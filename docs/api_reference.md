@@ -767,6 +767,10 @@ the not-in-slice list live in `docs/scripting.md`.
 - `gX_EditorModal_*` — internal bounded modal stack (GX-I043): `Clear`, `Open`,
   `Close`, `Active`, `Top`, `Count`, `IsOpen`. The top ID is the input owner's
   modal reason; `GX_EDITOR_MODAL_TRACE=1` logs open/close.
+- `gX_EditorCloseGuard_*` — internal close-guard registry (GX-I043): `Clear`,
+  `Register`, `Unregister`, `CanClose`, `Count`. The host asks once before
+  user-facing teardown; an active modal or the first vetoing tool blocks close.
+  `GX_EDITOR_CLOSE_TRACE=1` logs vetoes.
 - `gX_EditorNotify_*` — internal bounded notification queue (GX-I043): `Post`,
   `Tick`, `Clear`, `Count`, `Text`. The host draws the entries; tools do not
   own a second window or input layer.

@@ -215,8 +215,10 @@ gX_I0 gX_EditorNotify_Post(const gX_I8 *text, gX_I1 ok, gX_I32 frames);
 
 The first slice is landed: the picker, offline report and GFX dirty-close prompt
 register in `gX_EditorModal_*`; the input owner reports the top ID, and the host
-draws `gX_EditorNotify_*` toasts in a non-input, scale-aware corner area. The
-general modal draw/close-guard manager and per-tool migrations remain.
+draws `gX_EditorNotify_*` toasts in a non-input, scale-aware corner area.
+`gX_EditorCloseGuard_*` is the one close guard: an active modal or the first
+vetoing tool blocks user-facing teardown, and the GFX preset guard is registered
+there. A general modal draw manager and per-tool migrations remain.
 
 ### Undo transactions
 

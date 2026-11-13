@@ -46,6 +46,7 @@ extern "C" {
 extern "C" gX_I1 gX_Tools_Gfx_CloseGuard(gX_I0);
 extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0);
 #include "tools.h"
+#include "editor/editor_closeguard.h"
 #include "editor/editor_commands.h"
 #include "editor/editor_notify.h"
 #include "editor/editor_panels.h"
@@ -271,6 +272,11 @@ static gX_U32 host_panel_mask_from_legacy(gX_I1 scene, gX_I1 inspector,
     return mask;
 }
 
+static gX_I1 host_gfx_close_guard(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Gfx_CloseGuard();
+}
+
 static gX_I0 host_register_panels(gX_I0) {
     if (s_panelsRegistered) return;
     s_panelsRegistered = 1;
@@ -473,7 +479,7 @@ static gX_I1 host_close_editor(void) {
     //ai: a workspace switch closes the active tool, not the host toolbar;
     //   restore the host when this close came from the host itself. A dirty
     //   GFX preset vetoes every user-facing switch, not just the menu close.
-    if (!gX_Tools_Gfx_CloseGuard()) return 0;
+    if (!gX_EditorCloseGuard_CanClose()) return 0;
     gX_I1 hostWasOpen = s_hostOpen;
     gX_Tools_Close_Runtime();
     if (hostWasOpen) gX_EditorHost_SetOpen(1);
@@ -486,7 +492,7 @@ static gX_I0 host_close_editor_and_bar(void) {
     //   closes; hiding it immediately orphaned the popup and captured every
     //   native GUI click. A dirty GFX preset vetoes the close and opens its
     //   Save/Discard/Cancel prompt instead.
-    if (!gX_Tools_Gfx_CloseGuard()) return;
+    if (!gX_EditorCloseGuard_CanClose()) return;
     gX_Tools_Close_Runtime();
     gX_EditorHost_SetOpen(1);
     s_closeHostPending = 20;
@@ -731,6 +737,8 @@ static gX_I0 host_init_env(gX_I0) {
     if (s_inited) return;
     s_inited = 1;
     host_register_panels();
+    gX_EditorCloseGuard_Register((const gX_I8 *)"gfx.preset",
+        host_gfx_close_guard, NULL);
     host_register_commands();
     const gX_I8 *guard = getenv("GX_NO_SETTINGS_SAVE");
     s_guarded = (guard && guard[0] && guard[0] != '0') ? 1 : 0;
@@ -820,6 +828,15 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
             if (notify && notify[0] && notify[0] != '0')
                 gX_EditorNotify_Post(
                     (const gX_I8 *)"Notification test", 1, 120);
+        }
+    }
+    {
+        static gX_I1 closeEnvDone = 0;
+        if (!closeEnvDone && maindata.frameCount >= 50) {
+            const gX_I8 *closeEnv = getenv("GX_EDITOR_CLOSE");
+            closeEnvDone = 1;
+            if (closeEnv && closeEnv[0] && closeEnv[0] != '0')
+                host_close_editor_and_bar();
         }
     }
     {

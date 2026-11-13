@@ -153,6 +153,23 @@ def main():
             if not palette_run_ok:
                 failures.append("palette: command did not run from the palette")
 
+            modal_close = run({
+                "GX_EDITOR_HOST": "1",
+                "GX_EDITOR_CLOSE": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
+                "GX_AI_INPUT": "0.5 key 299 1",
+            }, frames=90)
+            modal_close_ok = (
+                "EDITOR_MODAL: open id=report" in modal_close
+                and "EDITOR_CLOSE_GUARD: veto id=report" in modal_close
+                and "EDITOR_HOST: open=0" not in modal_close)
+            print(f"{'modal-close':<12} "
+                  f"{'PASS' if modal_close_ok else 'FAIL'}  "
+                  f"report vetoes host close")
+            if not modal_close_ok:
+                failures.append("modal-close: a modal did not veto host close")
+
             click = run({
                 "GX_GUI_TRACE": "1",
                 "GX_AI_INPUT": "0.5 key 299 1; 1.0 move 350 425 100; "

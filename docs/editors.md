@@ -88,9 +88,10 @@ non-input, scale-aware corner area; workspace reset, save and dirty-block paths
 post through it.
 
 `GX_EDITOR_MODAL_TRACE=1` logs open/close and depth. `editor-input-check` pins
-picker/report open and picker close; `gfx-editor-layout-check` pins the dirty
-close prompt and workspace switch as modal; `editor-system-check` pins the
-notification area inside 1024×768 at 100/175%.
+picker/report open and picker close, plus a modal veto of a host close;
+`gfx-editor-layout-check` pins the dirty close prompt and workspace switch as
+modal and close-guard vetoed; `editor-system-check` pins the notification area
+inside 1024×768 at 100/175%.
 
 ### Input owner (2026-11-12)
 

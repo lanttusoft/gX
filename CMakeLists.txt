@@ -235,6 +235,7 @@ set(GX_SOURCES
     src/tools/imgui/rlImGui.cpp
     src/tools/imgui/imgui_gx.cpp
     src/tools/editor/editor.cpp
+    src/tools/editor/editor_closeguard.c
     src/tools/editor/editor_commands.c
     src/tools/editor/editor_documents.c
     src/tools/editor/editor_input.c

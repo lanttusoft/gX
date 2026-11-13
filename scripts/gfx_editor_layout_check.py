@@ -241,6 +241,7 @@ def check_preset_switch(name, dirty):
         "GX_EDITOR_SUITE_SWITCH": "Sky",
         "GX_EDITOR_MODAL_TRACE": "1",
         "GX_EDITOR_INPUT_TRACE": "1",
+        "GX_EDITOR_CLOSE_TRACE": "1",
     })
     if dirty:
         environment["GX_GFX_PRESET_TOUCH"] = "1"
@@ -267,6 +268,8 @@ def check_preset_switch(name, dirty):
                 f"{name}: dirty switch did not register a modal")
         require("EDITOR_INPUT: owner=modal reason=gfx.close" in log,
                 f"{name}: dirty switch did not raise the modal input owner")
+        require("EDITOR_CLOSE_GUARD: veto id=gfx.preset" in log,
+                f"{name}: dirty switch bypassed the close-guard registry")
         require("EDITOR_HOST: workspace=Sky" not in log,
                 f"{name}: workspace switched despite the dirty preset")
     else:
