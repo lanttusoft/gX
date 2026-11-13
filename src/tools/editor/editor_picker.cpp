@@ -12,6 +12,7 @@
 //ai: GX-I043 — shared picker. The caller supplies the item list and accept
 //   callback; this file owns search, keyboard/mouse selection and geometry.
 #include "editor_picker.h"
+#include "editor_modal.h"
 #include "../tools_ui_scale.h"
 #include "../../common/log.h"
 #include "../../common/alloc.h"
@@ -55,6 +56,7 @@ static gX_I0 editor_picker_clear(void)
         s_entries = NULL;
     }
     s_count = 0;
+    gX_EditorModal_Close((const gX_I8 *)"picker");
 }
 
 static gX_I1 editor_picker_matches(const gX_I8 *path)
@@ -137,6 +139,7 @@ gX_I0 gX_EditorPicker_Open(const gX_EditorPickerRequest *request)
     s_open = 1;
     s_pending = 1;
     s_traced = 0;
+    gX_EditorModal_Open((const gX_I8 *)"picker", (const gX_I8 *)"Picker");
     gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: open id=%s items=%d",
         s_id, s_count);
 }

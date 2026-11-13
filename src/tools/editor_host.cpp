@@ -41,11 +41,13 @@ extern "C" {
 }
 
 #include "imgui/imgui.h"
+#include "tools_ui_scale.h"
 
 extern "C" gX_I1 gX_Tools_Gfx_CloseGuard(gX_I0);
 extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0);
 #include "tools.h"
 #include "editor/editor_commands.h"
+#include "editor/editor_notify.h"
 #include "editor/editor_panels.h"
 
 #include <stdio.h>
@@ -551,6 +553,7 @@ static gX_I0 host_save_user_suite(const gX_I8 *name) {
     host_save_selection();
     s_saveOpen = 0;
     s_saveError[0] = '\0';
+    gX_EditorNotify_Post((const gX_I8 *)"Workspace saved", 1, 90);
     gX_TraceLog(gX_LOG_INFO, "EDITOR_HOST: suite saved=%s", (const char *)name);
 }
 
@@ -562,6 +565,9 @@ static gX_I0 host_delete_suite(gX_I32 index) {
         if (!host_close_editor()) {
             gX_TraceLog(gX_LOG_WARNING,
                 "EDITOR_HOST: suite delete blocked=dirty");
+            gX_EditorNotify_Post(
+                (const gX_I8 *)"Workspace blocked: save or discard first",
+                0, 150);
             s_pendingDelete = -1;
             return;
         }
@@ -588,6 +594,9 @@ static gX_I0 host_apply_suite(gX_I32 index) {
     host_save_layout();
     if (!host_close_editor()) {
         gX_TraceLog(gX_LOG_WARNING, "EDITOR_HOST: workspace blocked=dirty");
+        gX_EditorNotify_Post(
+            (const gX_I8 *)"Workspace blocked: save or discard first",
+            0, 150);
         return;
     }
     s_suite = index;
@@ -623,6 +632,7 @@ static gX_I0 host_reset_layout(gX_I0) {
             & host_panel_mask_valid());
     }
     s_layoutResetPending = 1;
+    gX_EditorNotify_Post((const gX_I8 *)"Layout reset", 1, 90);
     gX_TraceLog(gX_LOG_INFO, "EDITOR_HOST: layout reset=%s mask=0x%08x",
         (const char *)host_suite_name(s_suite), gX_EditorPanels_Mask());
 }
@@ -787,6 +797,7 @@ extern "C" gX_I0 gX_EditorHost_EnsureCommands(gX_I0) {
 
 extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
     host_init_env();
+    gX_EditorNotify_Tick();
     if (s_layoutResetPending && ImGui::GetCurrentContext()) {
         s_layoutResetPending = 0;
         ImGui::LoadIniSettingsFromMemory("");
@@ -800,6 +811,16 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
         gX_I32 pending = s_pendingSuite;
         s_pendingSuite = -2;
         if (pending >= 0) host_apply_suite(pending);
+    }
+    {
+        static gX_I1 notifyEnvDone = 0;
+        if (!notifyEnvDone && maindata.frameCount >= 5) {
+            const gX_I8 *notify = getenv("GX_EDITOR_NOTIFY");
+            notifyEnvDone = 1;
+            if (notify && notify[0] && notify[0] != '0')
+                gX_EditorNotify_Post(
+                    (const gX_I8 *)"Notification test", 1, 120);
+        }
     }
     {
         //ai: headless workspace switch, used to prove the dirty close guard
@@ -1120,6 +1141,46 @@ static gX_I0 host_draw_windows(void) {
     }
 }
 
+static gX_I0 host_draw_notifications(gX_I0) {
+    gX_I32 count = gX_EditorNotify_Count();
+    if (count <= 0) return;
+    ImGuiIO &io = ImGui::GetIO();
+    gX_F32 width = gX_Tools_UI_ScaleWidth(380.0f);
+    gX_F32 maxWidth = io.DisplaySize.x - 32.0f;
+    if (width > maxWidth) width = maxWidth;
+    if (width < 220.0f) width = 220.0f;
+    gX_F32 top = ImGui::GetFrameHeight() * 2.0f + 8.0f;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - width - 16.0f, top));
+    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar
+        | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize
+        | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav
+        | ImGuiWindowFlags_NoInputs;
+    if (ImGui::Begin("##gx_editor_notify", NULL, flags)) {
+        for (gX_I32 i = 0; i < count; i++) {
+            gX_I1 ok = 1;
+            const gX_I8 *text = gX_EditorNotify_Text(i, &ok, NULL);
+            if (!text) continue;
+            ImGui::TextColored(ok ? ImVec4(0.55f, 0.95f, 0.65f, 1.0f)
+                : ImVec4(1.0f, 0.75f, 0.40f, 1.0f), "%s",
+                (const char *)text);
+        }
+        static gX_I1 traced = 0;
+        const gX_I8 *trace = getenv("GX_TOOLS_LAYOUT_TRACE");
+        if (!traced && trace && trace[0]) {
+            traced = 1;
+            ImVec2 mn = ImGui::GetWindowPos();
+            ImVec2 mx = ImVec2(mn.x + ImGui::GetWindowSize().x,
+                mn.y + ImGui::GetWindowSize().y);
+            gX_TraceLog(gX_LOG_INFO,
+                "EDITOR_NOTIFY: window=%.0f,%.0f,%.0f,%.0f count=%d",
+                mn.x, mn.y, mx.x, mx.y, count);
+        }
+    }
+    ImGui::End();
+}
+
 extern "C" gX_I0 gX_EditorHost_Draw(gX_I0) {
     host_init_env();
     if (s_closeHostPending > 0) {
@@ -1134,4 +1195,5 @@ extern "C" gX_I0 gX_EditorHost_Draw(gX_I0) {
     host_draw_menu_bar();
     host_draw_suite_tabs();
     host_draw_windows();
+    host_draw_notifications();
 }

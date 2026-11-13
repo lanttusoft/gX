@@ -199,6 +199,8 @@ def check_preset_close(name):
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_GFX_PRESET_TOUCH": "1",
         "GX_GFX_PRESET_CLOSE": "1",
+        "GX_EDITOR_MODAL_TRACE": "1",
+        "GX_EDITOR_INPUT_TRACE": "1",
     })
     try:
         result = subprocess.run(
@@ -218,6 +220,10 @@ def check_preset_close(name):
             f"{name}: dirty close guard trace missing")
     require("GFX_PRESET: close prompt" in log,
             f"{name}: dirty close did not open the prompt")
+    require("EDITOR_MODAL: open id=gfx.close" in log,
+            f"{name}: dirty close did not register a modal")
+    require("EDITOR_INPUT: owner=modal reason=gfx.close" in log,
+            f"{name}: dirty close did not raise the modal input owner")
 
 
 def check_preset_switch(name, dirty):
@@ -233,6 +239,8 @@ def check_preset_switch(name, dirty):
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_EDITOR_HOST": "1",
         "GX_EDITOR_SUITE_SWITCH": "Sky",
+        "GX_EDITOR_MODAL_TRACE": "1",
+        "GX_EDITOR_INPUT_TRACE": "1",
     })
     if dirty:
         environment["GX_GFX_PRESET_TOUCH"] = "1"
@@ -255,11 +263,17 @@ def check_preset_switch(name, dirty):
                 f"{name}: workspace switch did not report the dirty block")
         require("GFX_PRESET: close prompt" in log,
                 f"{name}: dirty switch did not open the close prompt")
+        require("EDITOR_MODAL: open id=gfx.close" in log,
+                f"{name}: dirty switch did not register a modal")
+        require("EDITOR_INPUT: owner=modal reason=gfx.close" in log,
+                f"{name}: dirty switch did not raise the modal input owner")
         require("EDITOR_HOST: workspace=Sky" not in log,
                 f"{name}: workspace switched despite the dirty preset")
     else:
         require("EDITOR_HOST: workspace=Sky" in log,
                 f"{name}: clean workspace switch did not complete")
+        require("EDITOR_MODAL: open id=gfx.close" not in log,
+                f"{name}: clean switch registered a close modal")
 
 
 def check_common(name, row, width, height, minimum_stage):

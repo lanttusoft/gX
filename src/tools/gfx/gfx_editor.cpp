@@ -80,6 +80,7 @@
 #include "../editor_host.h"
 #include "../editor/editor_commands.h"
 #include "../editor/editor_documents.h"
+#include "../editor/editor_modal.h"
 #include "../editor/editor_picker.h"
 #include "../../wrappers/input.h"
 #include "../../wrappers/camera.h"
@@ -3147,6 +3148,8 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
     }
     if (s_presetCloseRequested) {
         s_presetCloseRequested = 0;
+        gX_EditorModal_Open((const gX_I8 *)"gfx.close",
+            (const gX_I8 *)"Unsaved GFX preset");
         ImGui::OpenPopup("Unsaved GFX preset changes");
         gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: close prompt");
     }
@@ -3157,6 +3160,7 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
         if (ImGui::Button("Save and close")) {
             gfx_preset_save_commit(gfx);
             if (!gX_EditorDocument_Dirty(document)) {
+                gX_EditorModal_Close((const gX_I8 *)"gfx.close");
                 ImGui::CloseCurrentPopup();
                 gX_Tools_Close_Runtime();
             }
@@ -3164,11 +3168,15 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
         ImGui::SameLine();
         if (ImGui::Button("Discard and close")) {
             gX_EditorDocument_ClearDirty(document);
+            gX_EditorModal_Close((const gX_I8 *)"gfx.close");
             ImGui::CloseCurrentPopup();
             gX_Tools_Close_Runtime();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        if (ImGui::Button("Cancel")) {
+            gX_EditorModal_Close((const gX_I8 *)"gfx.close");
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::EndPopup();
     }
 }

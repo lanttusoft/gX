@@ -29,6 +29,7 @@
 
 #include "gx_build_info.h"
 #include "../tools_ui_scale.h"
+#include "../editor/editor_modal.h"
 
 //ai: defined by the GFX editor; reports the selected scene camera separately
 //   from the free/editor camera that the live viewport uses.
@@ -246,7 +247,13 @@ static gX_I0 gX_Tools_Gfx_BugReport_Reset(gX_I0)
 
 static gX_I0 gX_Tools_Gfx_BugReport_Draw(gX_I0)
 {
-    if (!gX_BugReport.open) return;
+    if (!gX_BugReport.open)
+    {
+        gX_EditorModal_Close((const gX_I8 *)"report");
+        return;
+    }
+    gX_EditorModal_Open((const gX_I8 *)"report",
+        (const gX_I8 *)"Report bug");
     bool Open = true;
     gX_F32 width = gX_Tools_UI_ScaleWidth(560.0f);
     gX_F32 maxWidth = ImGui::GetIO().DisplaySize.x - 80.0f;
@@ -318,7 +325,11 @@ static gX_I0 gX_Tools_Gfx_BugReport_Draw(gX_I0)
     }
     ImGui::End();
     gX_BugReport.open = Open;
-    if (!Open) gX_TraceLog(gX_LOG_INFO, "BUG_REPORT: close");
+    if (!Open)
+    {
+        gX_EditorModal_Close((const gX_I8 *)"report");
+        gX_TraceLog(gX_LOG_INFO, "BUG_REPORT: close");
+    }
 }
 
 #endif

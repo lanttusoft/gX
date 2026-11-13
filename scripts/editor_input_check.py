@@ -126,10 +126,12 @@ def main():
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
             })
             palette_ok = (
                 "EDITOR_PALETTE: open commands=" in palette
                 and "EDITOR_PICKER: open id=editor.palette" in palette
+                and "EDITOR_MODAL: open id=picker" in palette
                 and "EDITOR_COMMAND: register editor.host.toggle" in palette)
             print(f"{'palette':<12} {'PASS' if palette_ok else 'FAIL'}  "
                   f"Ctrl+P command list")
@@ -139,10 +141,13 @@ def main():
             palette_run = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
                 "GX_AI_INPUT": "1.2 move 400 277 100; 1.35 click 400 277; "
                                "1.55 click 400 277",
             })
-            palette_run_ok = "EDITOR_COMMAND: run editor.open.gui" in palette_run
+            palette_run_ok = (
+                "EDITOR_COMMAND: run editor.open.gui" in palette_run
+                and "EDITOR_MODAL: close id=picker" in palette_run)
             print(f"{'palette':<12} {'PASS' if palette_run_ok else 'FAIL'}  "
                   f"double-click runs command")
             if not palette_run_ok:
@@ -201,10 +206,12 @@ def main():
 
             owner_report = run({
                 "GX_EDITOR_INPUT_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
                 "GX_AI_INPUT": "0.5 key 299 1",
             }, frames=70)
-            report_owner_ok = ("EDITOR_INPUT: owner=modal reason=report"
-                               in owner_report)
+            report_owner_ok = (
+                "EDITOR_INPUT: owner=modal reason=report" in owner_report
+                and "EDITOR_MODAL: open id=report" in owner_report)
             print(f"{'owner':<12} {'PASS' if report_owner_ok else 'FAIL'}  "
                   f"report=modal")
             if not report_owner_ok:
@@ -215,9 +222,11 @@ def main():
                 "GX_EDITOR_HOST": "1",
                 "GX_GFX_PRESET_PICKER": "1",
                 "GX_EDITOR_INPUT_TRACE": "1",
+                "GX_EDITOR_MODAL_TRACE": "1",
             }, frames=50)
-            picker_owner_ok = ("EDITOR_INPUT: owner=modal reason=picker"
-                               in owner_picker)
+            picker_owner_ok = (
+                "EDITOR_INPUT: owner=modal reason=picker" in owner_picker
+                and "EDITOR_MODAL: open id=picker" in owner_picker)
             print(f"{'owner':<12} {'PASS' if picker_owner_ok else 'FAIL'}  "
                   f"picker=modal")
             if not picker_owner_ok:

@@ -78,6 +78,20 @@ opens the palette headlessly; `editor-input-check` pins the command list and a
 double-click execution. The palette uses the same picker geometry and
 ellipsis rules as the preset browser.
 
+### Modal and notification stack (2026-11-13)
+
+The shared picker, offline report and GFX dirty-close prompt now register in a
+bounded modal stack (`gX_EditorModal_*`). The top ID is the input owner's modal
+reason, so `EDITOR_INPUT: owner=modal reason=gfx.close` is observable rather
+than inferred. The host draws short notifications from `gX_EditorNotify_*` in a
+non-input, scale-aware corner area; workspace reset, save and dirty-block paths
+post through it.
+
+`GX_EDITOR_MODAL_TRACE=1` logs open/close and depth. `editor-input-check` pins
+picker/report open and picker close; `gfx-editor-layout-check` pins the dirty
+close prompt and workspace switch as modal; `editor-system-check` pins the
+notification area inside 1024×768 at 100/175%.
+
 ### Input owner (2026-11-12)
 
 The editor kernel now has one per-frame input owner

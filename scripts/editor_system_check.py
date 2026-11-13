@@ -247,6 +247,32 @@ def main():
             if not host_state:
                 failures.append("state: host open-close failed")
 
+            #ai: shared notification area — a posted status must stay inside
+            #   the display at 100% and 175% and expire without blocking input.
+            for scale, label in (("1.00", "100%"), ("1.75", "175%")):
+                log = run(None, 100, extra={
+                    "GX_EDITOR_HOST": "1",
+                    "GX_EDITOR_NOTIFY": "1",
+                    "GX_TOOLS_LAYOUT_TRACE": "1",
+                    "GX_UI_SCALE": scale,
+                })
+                note = re.search(
+                    r"EDITOR_NOTIFY: window=([-\d.]+),([-\d.]+),"
+                    r"([-\d.]+),([-\d.]+) count=(\d+)", log)
+                note_ok = (
+                    "EDITOR_NOTIFY: post ok=1 text=Notification test" in log
+                    and bool(note))
+                if note_ok:
+                    v = [float(value) for value in note.groups()[:4]]
+                    note_ok = (v[0] >= 0 and v[1] >= 0
+                               and v[2] <= 1024 and v[3] <= 768
+                               and v[2] > v[0] and v[3] > v[1]
+                               and int(note.group(5)) >= 1)
+                print(f"{'notify':<12} {'PASS' if note_ok else 'FAIL'}  "
+                      f"toast inside {label}")
+                if not note_ok:
+                    failures.append(f"notify: toast failed at {label}")
+
             #ai: workspace panel registry — every GFX panel is registered,
             #   visibility round-trips through a v2 suite, Reset Layout restores
             #   the saved mask and clears the per-suite geometry, and legacy

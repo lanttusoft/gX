@@ -764,6 +764,12 @@ the not-in-slice list live in `docs/scripting.md`.
   `Set`, `Update`, `Owner`, `Reason`, `CapturesMouse`, `CapturesKeyboard`,
   `CapturesText`. Precedence is modal > ImGui > native GUI > game;
   `GX_EDITOR_INPUT_TRACE=1` logs transitions for gates.
+- `gX_EditorModal_*` — internal bounded modal stack (GX-I043): `Clear`, `Open`,
+  `Close`, `Active`, `Top`, `Count`, `IsOpen`. The top ID is the input owner's
+  modal reason; `GX_EDITOR_MODAL_TRACE=1` logs open/close.
+- `gX_EditorNotify_*` — internal bounded notification queue (GX-I043): `Post`,
+  `Tick`, `Clear`, `Count`, `Text`. The host draws the entries; tools do not
+  own a second window or input layer.
 - `gX_EditorPicker_*` — internal shared ImGui picker (GX-I043): `Open`, `Draw`,
   `IsOpen`. The caller supplies the item list and accept callback; the picker
   never writes or loads by itself.

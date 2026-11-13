@@ -35,6 +35,7 @@
 #include <stdlib.h>
 
 #include "tools.h"
+#include "editor/editor_modal.h"
 #include "editor_host.h"
 #include "../main.h"
 #include "../input.h"
@@ -527,6 +528,7 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
         || gui.auditTemplateID == gX_GUI_TEMPLATE_SHADERLAB) {
         tools_lab_hide(gui.auditTemplateID);
     }
+    gX_EditorModal_Close((const gX_I8 *)"gfx.close");
     gX_Tools_Editor_ClearEditLock();
     gX_Tools_Editor_SoloRestore();
     gX_Tools_Wavetable_Shutdown();

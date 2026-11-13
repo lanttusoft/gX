@@ -13,6 +13,7 @@
 //   their sources; this module combines them once per frame and keeps the
 //   mouse, keyboard and text capture decisions consistent.
 #include "editor_input.h"
+#include "editor_modal.h"
 #include "../../common/log.h"
 
 #include <stdlib.h>
@@ -89,13 +90,20 @@ gX_I0 gX_EditorInput_Update(gX_I0)
         (const gX_I8 *)"tools");
     if (imguiMouse || imguiKeyboard) gX_EditorInput_Set(
         GX_EDITOR_INPUT_IMGUI, (const gX_I8 *)"imgui");
-    if (gX_EditorPicker_IsOpen()) {
-        gX_EditorInput_Set(GX_EDITOR_INPUT_MODAL, (const gX_I8 *)"picker");
+    if (gX_EditorModal_Active()) {
+        gX_EditorInput_Set(GX_EDITOR_INPUT_MODAL, gX_EditorModal_Top());
         modal = 1;
-    }
-    if (gX_Tools_BugReport_IsOpen()) {
-        gX_EditorInput_Set(GX_EDITOR_INPUT_MODAL, (const gX_I8 *)"report");
-        modal = 1;
+    } else {
+        if (gX_EditorPicker_IsOpen()) {
+            gX_EditorInput_Set(GX_EDITOR_INPUT_MODAL,
+                (const gX_I8 *)"picker");
+            modal = 1;
+        }
+        if (gX_Tools_BugReport_IsOpen()) {
+            gX_EditorInput_Set(GX_EDITOR_INPUT_MODAL,
+                (const gX_I8 *)"report");
+            modal = 1;
+        }
     }
     s_captureMouse = (tools || modal || imguiMouse) ? 1 : 0;
     s_captureKeyboard = (modal || imguiKeyboard) ? 1 : 0;

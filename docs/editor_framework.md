@@ -200,10 +200,23 @@ host renders the active tool's menu from the table instead of hardcoded flags.
 
 ### Modal/notification manager
 
-- one modal stack, one input owner
+```c
+gX_I1 gX_EditorModal_Open(const gX_I8 *id, const gX_I8 *label);
+gX_I0 gX_EditorModal_Close(const gX_I8 *id);
+gX_I1 gX_EditorModal_Active(gX_I0);
+const gX_I8 *gX_EditorModal_Top(gX_I0);
+gX_I0 gX_EditorNotify_Post(const gX_I8 *text, gX_I1 ok, gX_I32 frames);
+```
+
+- one bounded modal stack, one input owner
 - explicit close guard and “dirty document” prompt
 - status/toast area shared by tools
 - no tool writes directly into another tool’s popup
+
+The first slice is landed: the picker, offline report and GFX dirty-close prompt
+register in `gX_EditorModal_*`; the input owner reports the top ID, and the host
+draws `gX_EditorNotify_*` toasts in a non-input, scale-aware corner area. The
+general modal draw/close-guard manager and per-tool migrations remain.
 
 ### Undo transactions
 
@@ -259,19 +272,24 @@ First slice landed:
   Workspace switches and deletes consult the active tool's close guard, so a
   dirty GFX preset cannot be discarded by changing suites.
 - The input-owner kernel (`src/tools/editor/editor_input.{h,c}`) combines the
-  remaining probes once per frame: modal (report/picker) > ImGui (tool chrome
-  or ImGui capture) > native GUI > game. Native GUI mouse/keyboard capture,
-  gameplay binds, the character queue and the Ctrl+P text-field guard read the
-  predicates. `GX_EDITOR_INPUT_TRACE=1` logs owner/reason changes, and
+  remaining probes once per frame: modal (report/picker/close prompt) > ImGui
+  (tool chrome or ImGui capture) > native GUI > game. Native GUI mouse/keyboard
+  capture, gameplay binds, the character queue and the Ctrl+P text-field guard
+  read the predicates. `GX_EDITOR_INPUT_TRACE=1` logs owner/reason changes, and
   `editor-input-check` pins title=game, GFX=imgui/tools, report=modal and
   picker=modal.
+- The modal/notification kernel (`src/tools/editor/editor_modal.{h,c}`,
+  `editor_notify.{h,c}`) registers the picker, report and GFX dirty-close
+  prompt in one bounded stack; the host draws short, non-input toasts. The
+  dirty prompt and workspace block are now visible through the shared status
+  path without a second window.
 
 The input handoff was tightened after the GUI-editor close bug: the host
 capture query is active-editor-aware, tool close waits for the invoking menu
 to finish, and ImGui capture is ignored when no frame was drawn recently.
 
-Still proposed: a general modal manager and undo transactions, plus migrating
-the other tools' internal panels as they gain separate windows. The input-owner
+Still proposed: a general modal draw/close-guard manager and undo transactions,
+plus migrating the other tools' internal panels as they gain separate windows. The input-owner
 stack is implemented as a per-frame predicate facade; the remaining direct
 probe call sites migrate incrementally.
 
