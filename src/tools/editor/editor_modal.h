@@ -20,9 +20,9 @@
 extern "C" {
 #endif
 
-#define GX_EDITOR_MODAL_MAX 8
-#define GX_EDITOR_MODAL_ID 64
-#define GX_EDITOR_MODAL_LABEL 128
+#define GX_EDITOR_MODAL_MAX 4
+#define GX_EDITOR_MODAL_ID 48
+#define GX_EDITOR_MODAL_LABEL 64
 
 gX_I0 gX_EditorModal_Clear(gX_I0);
 gX_I1 gX_EditorModal_Open(const gX_I8 *id, const gX_I8 *label);

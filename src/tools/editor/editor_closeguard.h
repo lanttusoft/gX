@@ -21,8 +21,8 @@
 extern "C" {
 #endif
 
-#define GX_EDITOR_CLOSE_GUARD_MAX 8
-#define GX_EDITOR_CLOSE_GUARD_ID 64
+#define GX_EDITOR_CLOSE_GUARD_MAX 4
+#define GX_EDITOR_CLOSE_GUARD_ID 48
 
 typedef gX_I1 (*gX_EditorCloseGuardFunc)(gX_I0 *user);
 

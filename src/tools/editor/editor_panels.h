@@ -21,10 +21,10 @@
 extern "C" {
 #endif
 
-#define GX_EDITOR_PANEL_MAX 24
-#define GX_EDITOR_PANEL_ID 64
-#define GX_EDITOR_PANEL_LABEL 96
-#define GX_EDITOR_PANEL_GROUP 32
+#define GX_EDITOR_PANEL_MAX 20
+#define GX_EDITOR_PANEL_ID 48
+#define GX_EDITOR_PANEL_LABEL 64
+#define GX_EDITOR_PANEL_GROUP 16
 
 typedef struct gX_EditorPanel
 {

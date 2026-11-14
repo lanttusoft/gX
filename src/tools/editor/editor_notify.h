@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 #define GX_EDITOR_NOTIFY_MAX 4
-#define GX_EDITOR_NOTIFY_TEXT 192
+#define GX_EDITOR_NOTIFY_TEXT 128
 
 gX_I0 gX_EditorNotify_Post(const gX_I8 *text, gX_I1 ok, gX_I32 frames);
 gX_I0 gX_EditorNotify_Tick(gX_I0);
