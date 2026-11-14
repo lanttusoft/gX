@@ -184,6 +184,9 @@ set(CMAKE_EXE_LINKER_FLAGS "${GX_SAVED_EXE_LINKER_FLAGS}")
 check_c_compiler_flag("-fno-common" GX_HAVE_FNO_COMMON)
 check_c_compiler_flag("-flto" GX_HAVE_LTO)
 check_c_compiler_flag("-fstack-protector-strong" GX_HAVE_STACK_PROTECTOR)
+check_c_compiler_flag("-fstack-clash-protection" GX_HAVE_STACK_CLASH)
+check_c_compiler_flag("-fcf-protection=full" GX_HAVE_CF_PROTECTION)
+check_c_compiler_flag("-Werror=format-security" GX_HAVE_FORMAT_SECURITY)
 if(GX_HAVE_FNO_COMMON)
     list(APPEND GX_FEATURE_FLAGS_C "-fno-common")
 endif()
@@ -195,7 +198,8 @@ foreach(feature IN ITEMS
         GX_HAVE_ATTR_NOINLINE GX_HAVE_ATTR_ALIGNED GX_HAVE_BUILTIN_POPCOUNT
         GX_HAVE_BUILTIN_RETURN_ADDRESS GX_HAVE_NORETURN GX_HAVE_ALIGNAS
         GX_HAVE_HAS_INCLUDE GX_HAVE_SANITIZE_ADDRESS GX_HAVE_SANITIZE_UNDEFINED
-        GX_HAVE_FNO_COMMON GX_HAVE_LTO GX_HAVE_COVERAGE GX_HAVE_STACK_PROTECTOR)
+        GX_HAVE_FNO_COMMON GX_HAVE_LTO GX_HAVE_COVERAGE GX_HAVE_STACK_PROTECTOR
+        GX_HAVE_STACK_CLASH GX_HAVE_CF_PROTECTION GX_HAVE_FORMAT_SECURITY)
     if(NOT ${feature})
         set(${feature} 0)
     endif()
@@ -257,7 +261,10 @@ foreach(pair IN ITEMS
         "fno_common=${GX_HAVE_FNO_COMMON}"
         "lto=${GX_HAVE_LTO}"
         "coverage=${GX_HAVE_COVERAGE}"
-        "stack_protector=${GX_HAVE_STACK_PROTECTOR}")
+        "stack_protector=${GX_HAVE_STACK_PROTECTOR}"
+        "stack_clash=${GX_HAVE_STACK_CLASH}"
+        "cf_protection=${GX_HAVE_CF_PROTECTION}"
+        "format_security=${GX_HAVE_FORMAT_SECURITY}")
     string(REPLACE "=TRUE" "=1" pair "${pair}")
     string(REPLACE "=FALSE" "=0" pair "${pair}")
     file(APPEND "${GX_COMPILER_FEATURE_REPORT}" "${pair}\n")

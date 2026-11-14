@@ -18,8 +18,10 @@ Start here:
   concepts such as ENPC, distributed role splits, alternate renderers,
   Vulkan/retro backends, self-modifying code, GR/QM physics labs, NP-hard
   optimization, multi-GPU, 2D/3D fluid, tessellation, neural-network and
-  diffusion-model experiments and AAA rendering directions; no plan, no
-  promise and no authorization to implement.
+  diffusion-model experiments, AAA rendering directions and a stable C ABI;
+  no plan, no promise and no authorization to implement.
+- [gX and the C ABI](c_abi.md) — source compatibility, module ABI and the
+  research case for a narrow binary-stable shim.
 - [gX proofs](https://github.com/lanttusoft/gx-proofs) — Lean 4 proof sources,
   audit contract and provenance.
 - [License](../LICENSE), [third-party notices](../license/NOTICE.md), [generated attributions](../license/ATTRIBUTIONS.md), [provenance source](../license/provenance.json).
@@ -44,7 +46,8 @@ Start here:
 - [Release hardening](release_hardening.md) — reproducible Release builds,
   SPDX SBOM, tracked-file secret scan and deterministic signed archives.
 - [Static analysis and type gates](static_analysis.md) — compiler probes,
-  libclang type audit and the clang-tidy diff gate.
+  libclang type audit, the clang-tidy diff gate, and opt-in hardening/Clang
+  build lanes.
 - [Lean size gate](lean_gate.md), [Lean proof audit](lean_proofs.md),
   [proof inventory](proof_inventory.md).
 - [Source-lineage audit](source_lineage_audit.md) — citation/self-reuse review

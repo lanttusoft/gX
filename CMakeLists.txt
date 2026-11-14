@@ -10,6 +10,10 @@ include(CompilerFlags)
 option(GX_SANITIZE "Build gX targets with ASan + UBSan" OFF)
 option(GX_TSAN "Build gX targets with ThreadSanitizer" OFF)
 option(GX_COVERAGE "Build gX targets with gcov coverage instrumentation" OFF)
+option(GX_HARDEN "Build gX targets with runtime hardening flags" OFF)
+if(GX_HARDEN AND NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR "GX_HARDEN requires GCC or Clang")
+endif()
 if(GX_SANITIZE AND (NOT GX_HAVE_SANITIZE_ADDRESS OR NOT GX_HAVE_SANITIZE_UNDEFINED))
     message(FATAL_ERROR "GX_SANITIZE requested but ASan/UBSan support was not detected")
 endif()
@@ -636,6 +640,55 @@ foreach(gx_target ITEMS ${PROJECT_NAME} gx_engine_core gx_shell gx_devcube)
             else()
                 set_property(TARGET ${gx_target} APPEND_STRING PROPERTY
                     LINK_FLAGS " --coverage")
+            endif()
+        endif()
+        if(GX_HARDEN)
+            if(GX_HAVE_STACK_PROTECTOR)
+                target_compile_options(${gx_target} PRIVATE
+                    -fstack-protector-strong)
+            endif()
+            if(GX_HAVE_STACK_CLASH)
+                target_compile_options(${gx_target} PRIVATE
+                    -fstack-clash-protection)
+            endif()
+            if(GX_HAVE_CF_PROTECTION)
+                target_compile_options(${gx_target} PRIVATE
+                    -fcf-protection=full)
+            endif()
+            if(GX_HAVE_FORMAT_SECURITY)
+                target_compile_options(${gx_target} PRIVATE
+                    -Wformat -Wformat-security -Werror=format-security)
+            endif()
+            # FORTIFY only has an effect with optimization; keep Debug clean.
+            if(UNIX AND NOT APPLE
+               AND CMAKE_BUILD_TYPE MATCHES "Release|RelWithDebInfo|MinSizeRel")
+                target_compile_options(${gx_target} PRIVATE
+                    -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2)
+            endif()
+            if(UNIX AND NOT APPLE
+               AND (gx_target STREQUAL PROJECT_NAME
+                    OR gx_target STREQUAL gx_engine_core))
+                target_compile_options(${gx_target} PRIVATE -fPIE)
+            endif()
+            if(gx_target STREQUAL PROJECT_NAME)
+                if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.13)
+                    if(UNIX AND NOT APPLE)
+                        target_link_options(${gx_target} PRIVATE
+                            -pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack
+                            -Wl,-z,separate-code)
+                    elseif(WIN32)
+                        target_link_options(${gx_target} PRIVATE
+                            -Wl,--dynamicbase,--nxcompat,--high-entropy-va)
+                    endif()
+                else()
+                    if(UNIX AND NOT APPLE)
+                        set_property(TARGET ${gx_target} APPEND_STRING PROPERTY
+                            LINK_FLAGS " -pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack -Wl,-z,separate-code")
+                    elseif(WIN32)
+                        set_property(TARGET ${gx_target} APPEND_STRING PROPERTY
+                            LINK_FLAGS " -Wl,--dynamicbase,--nxcompat,--high-entropy-va")
+                    endif()
+                endif()
             endif()
         endif()
     endif()

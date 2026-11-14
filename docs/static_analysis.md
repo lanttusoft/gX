@@ -84,6 +84,36 @@ make lint-check                 # gate
 python3 scripts/lint_check.py --all --advisory
 ```
 
+## Compiler hardening and Clang
+
+Two opt-in build lanes keep the default Debug/Release path unchanged:
+
+```bash
+make hardening-check   # Release + GX_HARDEN=ON, ELF checks and --test-only
+make clang-check       # Clang build, compiler-feature check and --test-only
+```
+
+`GX_HARDEN=ON` adds, when the compiler supports each flag:
+
+- `-fstack-protector-strong`, `-fstack-clash-protection`;
+- `-D_FORTIFY_SOURCE=2` in optimized builds;
+- `-fPIE` plus `-pie`, full RELRO (`-z relro -z now`) and non-exec stack;
+- `-Wformat-security`/`-Werror=format-security`;
+- `-fcf-protection=full` on supported x86 targets;
+- MinGW PE `--dynamicbase`, `--nxcompat`, `--high-entropy-va`.
+
+`hardening-check` runs `readelf` against the Release binary and requires PIE,
+GNU_RELRO, BIND_NOW, a non-executable stack, `__stack_chk_fail`, at least one
+FORTIFY checked-libc symbol, the hardening flags in the compile database, and
+a passing `--test-only`. This is an engineering check, not a security
+certification.
+
+Clang is already accepted by `compiler-check`; `clang-check` keeps the lane
+building against the Clang features and catches GCC-only drift. GCC remains the
+release reference and MinGW cross-compiler. Sanitizer/coverage/LTO/CFI stay
+separate opt-in lanes; Clang CFI (LTO + visibility) is parked because it can
+break the module/raylib boundary.
+
 ## Runtime instrumentation (opt-in)
 
 The compiler probes also gate two separate build configurations:

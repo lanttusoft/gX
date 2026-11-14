@@ -1646,6 +1646,21 @@ gl-audit:
 compiler-check: all
 	python3 scripts/compiler_feature_check.py
 
+#ai: opt-in Release hardening build + ELF mitigation inspection.
+.PHONY: hardening-check
+hardening-check:
+	cmake -B build/harden -DCMAKE_BUILD_TYPE=Release -DGX_HARDEN=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON .
+	cmake --build build/harden -j"$$(nproc)"
+	python3 scripts/hardening_check.py --binary build/harden/gX_build --compile-db build/harden/compile_commands.json --cache build/harden/CMakeCache.txt --test
+
+#ai: Clang build/type-contract/smoke lane; GCC stays the release reference.
+.PHONY: clang-check
+clang-check:
+	cmake -B build/clang -DCMAKE_BUILD_TYPE=Debug -DGX_HARDEN=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DGX_COMPUTE=OFF .
+	cmake --build build/clang -j"$$(nproc)"
+	python3 scripts/compiler_feature_check.py --report build/clang/generated/compiler_features.txt
+	./build/clang/gX_build --test-only
+
 #ai: libclang AST type audit; tooling tier (clang bindings required).
 .PHONY: type-audit-check
 type-audit-check:
