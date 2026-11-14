@@ -66,8 +66,12 @@ A CPU oracle may validate GPU output, but GPU output must not validate the CPU
 oracle. Every oracle chain must terminate in an independent ground; a chain
 that closes on itself is circular reasoning even when the two sides agree.
 Shared fixtures or shared code are correlation, not a cycle, but they must be
-marked dependent and discounted. The `independent` flag alone does not replace
-an acyclic grounding check.
+marked dependent and discounted. A CPU implementation that mirrors the shader
+source is a differential/source-correspondence model, not an independent
+oracle: it can catch divergence but shares the formula assumptions. Model that
+as a diamond (`formula -> CPU model -> GPU`, `formula -> GPU`), not a cycle,
+and discount the correlation. The `independent` flag alone does not replace an
+acyclic grounding check.
 
 ## Verification levels
 
