@@ -363,6 +363,22 @@ Run `make fogsprite-check` and use the `fogsprite` benchmark/matrix rows.
   fixtures, silhouette readability, and dedicated benchmark rows for rain,
   snow, and fog.
 
+### P2 — GTAO-derived specular occlusion — implemented
+
+PBR IBL now splits the indirect term into diffuse AO and a view/roughness-aware
+specular AO instead of multiplying both by the full GTAO factor:
+
+```text
+specularAO = clamp(pow(NdotV + ao, exp2(-16 * roughness - 1)) - 1 + ao, 0, 1)
+```
+
+`specularOcclusion` defaults to 1; `GX_T_SPECOCCL=0` restores the legacy
+full-AO path, and `GX_T_SPECOCCL_FORCE_AO` is the audit-only isolated A/B
+hook. `make gfx-specular-occlusion-check` pins formula/reference values,
+shader/C wiring, and a forced-AO showcase A/B. SSR and the legacy Phong
+environment path still use their existing occlusion rules; those are separate
+follow-ups. No screenshot pass/fail claim is made beyond the focused gate.
+
 ### SSR thin geometry — public regression
 
 `scripts/ssr_thin_check.py` reflects a 0.05×1.2×0.05 emissive pole in a public

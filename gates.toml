@@ -935,6 +935,16 @@ group = "tooling"
 cache = "never"
 description = "clang-tidy diff gate."
 
+#ai: PBR specular occlusion — GTAO-derived view/roughness term, forced-AO A/B.
+[gate.gfx-specular-occlusion]
+script = "gfx_specular_occlusion_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/gfx_specular_occlusion_check.py", "scripts/test_gfx_specular_occlusion.py", "resources/shader/standard.frag", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h"]
+description = "GTAO-derived PBR specular occlusion formula and A/B wiring gate."
+
 [gate.ssr-resolution]
 script = "ssr_resolution_check.py"
 args = []

@@ -269,6 +269,10 @@ uniform float detailDistFade = 20.0;
 //   enableSSAO (0 at LOW quality).
 uniform sampler2D ssaoMap;
 uniform int enableSSAO = 0;
+//ai: GTAO-derived specular occlusion strength; 0 = legacy full-AO IBL.
+uniform float specularOcclusion = 1.0;
+//ai: audit-only forced AO for the specular-occlusion fixture (-1 = GTAO).
+uniform float specularOcclusionForceAO = -1.0;
 //opencode: contact shadows (spike 2) - short-range sun occlusion map
 //   (screen space, half-res). Gated by enableContact (0 at LOW quality
 //   and unless GX_T_CONTACTAPPLY opts in).
@@ -1267,6 +1271,14 @@ vec3 pbr_direct_light(vec3 N, vec3 V, vec3 L, vec3 H,
     return (diffuse + specular) * lightRadiance * NdotL;
 }
 
+//ai: GTAO-derived specular occlusion. Full AO is too aggressive on glossy
+//    reflections at grazing angles; this preserves the view/roughness
+//    dependence while still closing the crease. 0 = legacy full-AO IBL.
+float gX_SpecularOcclusion(float ao, float NdotV, float roughness) {
+    float exponent = exp2(-16.0 * clamp(roughness, 0.0, 1.0) - 1.0);
+    return clamp(pow(max(NdotV + ao, 0.0), exponent) - 1.0 + ao, 0.0, 1.0);
+}
+
 //opencode: Paper 1 M1 - one-bounce cosine-hemisphere environment estimator.
 //   For Lambertian transport, cosine PDF cancels cos(theta)/PDF exactly, so
 //   each sample is the environment radiance multiplied by the diffuse BRDF
@@ -1617,9 +1629,19 @@ void main() {
                                  acos(clamp(R.y, -1.0, 1.0)) / 3.14159265);
                 specularIBL += texture(fogLutMap, flUv).rgb;
             }
-            vec3 iblColor = mix(diffuseIBL + specularIBL, vec3(0.0), 1.0 - envAmbientFactor);
             float ssaoFactor = (enableSSAO == 1) ? texture(ssaoMap, gl_FragCoord.xy / resolution).r : 1.0;
-            color.rgb = iblColor * occlusion * ssaoFactor;
+            //ai: audit-only forced AO applies to both terms so the A/B
+            //    isolates full-AO vs specular-AO, not the scene's GTAO mask.
+            if (specularOcclusionForceAO >= 0.0)
+                ssaoFactor = clamp(specularOcclusionForceAO, 0.0, 1.0);
+            //ai: split the AO use — diffuse keeps the full GTAO factor, while
+            //    specular uses the view/roughness-aware term. At strength 0
+            //    this is bit-identical to the old full-AO IBL path.
+            float specularAO = gX_SpecularOcclusion(ssaoFactor, NdotV, rough);
+            float specularAOMix = mix(ssaoFactor, specularAO, clamp(specularOcclusion, 0.0, 1.0));
+            vec3 iblColor = (diffuseIBL * ssaoFactor + specularIBL * specularAOMix)
+                * envAmbientFactor;
+            color.rgb = iblColor * occlusion;
             color.rgb += pbr_direct_light(N, V, L, H, albedo, F0, rough, metalness, radiance) * occlusion;
 #else
             //opencode: LOW quality - no IBL, direct light only with simple ambient

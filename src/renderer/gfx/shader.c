@@ -128,6 +128,8 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     //opencode: cache the independent per-model SSR receiver flag.
     GFX_SHADER_GETLOC(receiveSSR)
     GFX_SHADER_GETLOC(enableSSAO)
+    GFX_SHADER_GETLOC(specularOcclusion)
+    GFX_SHADER_GETLOC(specularOcclusionForceAO)
     
     GFX_SHADER_GETLOC(showPosition)
     GFX_SHADER_GETLOC(showTexCoord)
@@ -788,6 +790,46 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     if (shader->locations.enableSSAOLoc >= 0)
         gX_Shader_SetValue_Int(shader->shader, shader->locations.enableSSAOLoc,
             gfx->state.ENABLE_SSAO && gfx->ssao.blurMap.wrapper.loadingState.loaded ? 1 : 0);
+    //ai: specular occlusion strength — 0 keeps the historical full-AO IBL,
+    //    1 uses the view/roughness-aware term. GX_T_SPECOCCL=A/Bs it without
+    //    changing the SSAO gate; default 1 until the focused gate/measurement
+    //    says otherwise.
+    if (shader->locations.specularOcclusionLoc >= 0) {
+        static gX_I1 resolved = 0;
+        static gX_F32 strength = 1.0f;
+        if (!resolved) {
+            resolved = 1;
+            const gX_I8 *hook = getenv("GX_T_SPECOCCL");
+            if (hook && hook[0]) strength = (gX_F32)atof((const char *)hook);
+            if (strength < 0.0f) strength = 0.0f;
+            if (strength > 1.0f) strength = 1.0f;
+            if (hook && hook[0])
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "SPECOCCL strength=%.2f loc=%d", strength,
+                    shader->locations.specularOcclusionLoc);
+        }
+        gX_Shader_SetValue_Float(shader->shader,
+            shader->locations.specularOcclusionLoc, strength);
+    }
+    //ai: audit-only forced AO for the specular-occlusion fixture. Default -1
+    //    keeps the real GTAO sample; a 0..1 value isolates the formula.
+    if (shader->locations.specularOcclusionForceAOLoc >= 0) {
+        static gX_I1 forceResolved = 0;
+        static gX_F32 forceAO = -1.0f;
+        if (!forceResolved) {
+            forceResolved = 1;
+            const gX_I8 *hook = getenv("GX_T_SPECOCCL_FORCE_AO");
+            if (hook && hook[0]) forceAO = (gX_F32)atof((const char *)hook);
+            if (forceAO < 0.0f) forceAO = -1.0f;
+            if (forceAO > 1.0f) forceAO = 1.0f;
+            if (hook && hook[0])
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "SPECOCCL forceAO=%.2f loc=%d", forceAO,
+                    shader->locations.specularOcclusionForceAOLoc);
+        }
+        gX_Shader_SetValue_Float(shader->shader,
+            shader->locations.specularOcclusionForceAOLoc, forceAO);
+    }
     //opencode: bind the temporally accumulated GTAO when available
     //   (converged oracle rotation); otherwise the spatial blur map.
     //   Raylib's SetShaderValueTextureSlot only supports units 0-11

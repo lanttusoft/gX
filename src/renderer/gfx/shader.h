@@ -81,6 +81,12 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  receiveSSRLoc;
     //opencode: SSAO toggle — enables the ssaoMap sample in phong_ambient()
     gX_I32  enableSSAOLoc;
+    //ai: GTAO-derived specular occlusion strength (0 = legacy full-AO IBL,
+    //    1 = view/roughness-aware specular AO); uploaded from GX_T_SPECOCCL.
+    gX_I32  specularOcclusionLoc;
+    //ai: audit-only forced AO for the specular-occlusion fixture (-1 = use
+    //    the real GTAO sample); uploaded from GX_T_SPECOCCL_FORCE_AO.
+    gX_I32  specularOcclusionForceAOLoc;
 
     gX_I32  showPositionLoc;
     gX_I32  showTexCoordLoc;
