@@ -148,7 +148,7 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
         && getenv("GX_GL_BACKTRACE")) {
 #if defined(__linux__)
         void *frames[32];
-        int count = backtrace(frames, 32);
+        gX_I32 count = (gX_I32)backtrace(frames, 32);
         backtrace_symbols_fd(frames, count, STDERR_FILENO);
 #endif
     }

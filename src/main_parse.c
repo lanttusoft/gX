@@ -60,7 +60,7 @@ static gX_I32 gX_Parse_LogLevel(const gX_I8 *text) {
     if (!strcasecmp((const char *)text, "none")
         || !strcasecmp((const char *)text, "off")) return gX_LOG_NONE;
     char *end = NULL;
-    long value = strtol((const char *)text, &end, 10);
+    gX_I64 value = (gX_I64)strtol((const char *)text, &end, 10);
     if (end && end != (char *)text && *end == '\0'
         && value >= gX_LOG_ALL && value <= gX_LOG_NONE) {
         return (gX_I32)value;
@@ -565,10 +565,10 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
                     gX_I32 n = snprintf(gm, sizeof(gm), "%s", optarg ? optarg : "");
                     if (n > 0 && (gX_U32)n < sizeof(gm)) {
                         // format: subpath[:count] — count defaults to 1, capped at 64
-                        char *colon = strrchr(gm, ':');
+                        gX_I8 *colon = (gX_I8 *)strrchr((const char *)gm, ':');
                         arguments.guestCount = 1;
                         if (colon && colon != gm) {
-                            arguments.guestCount = atoi(colon + 1);
+                            arguments.guestCount = atoi((const char *)colon + 1);
                             if (arguments.guestCount < 1) arguments.guestCount = 1;
                             if (arguments.guestCount > 64) arguments.guestCount = 64;
                             *colon = 0;

@@ -4055,10 +4055,11 @@ static gX_I32 gX_Tests_Polisher(gX_I0)
     }
     // env parsing applies known names and ignores unknown ones (restore the
     //   previous value — a harness may have set GX_POLISHER for its own run)
-    const char *previousEnv = getenv("GX_POLISHER");
+    const gX_I8 *previousEnv = (const gX_I8 *)getenv("GX_POLISHER");
     gX_I8 savedEnv[256] = {0};
     if (previousEnv)
-        snprintf((char *)savedEnv, sizeof(savedEnv), "%s", previousEnv);
+        snprintf((char *)savedEnv, sizeof(savedEnv), "%s",
+            (const char *)previousEnv);
     setenv("GX_POLISHER", "TEST_INT_DEFVAL=7,NO_SUCH_DEFVAL=1", 1);
     gX_U32 countBefore = polisher.count;
     gX_Polisher_ApplyEnv();

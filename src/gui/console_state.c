@@ -122,8 +122,8 @@ static gX_I32 console_state_save(gX_I32 slot) {
     json_object_object_add(root, "cartridge",
         json_object_new_string((const char *)cartridge));
     {
-        char date[32] = "";
-        char clock[32] = "";
+        gX_I8 date[32] = "";
+        gX_I8 clock[32] = "";
         //ai: localtime is the portable form used by the rest of the tree;
         //   MinGW has no localtime_r.
         time_t now = time(NULL);
@@ -131,13 +131,13 @@ static gX_I32 console_state_save(gX_I32 slot) {
         struct tm *localTime = localtime(&now);
         if (localTime) {
             local = *localTime;
-            strftime(date, sizeof(date), "%Y-%m-%d", &local);
-            strftime(clock, sizeof(clock), "%H:%M", &local);
+            strftime((char *)date, sizeof(date), "%Y-%m-%d", &local);
+            strftime((char *)clock, sizeof(clock), "%H:%M", &local);
         }
         json_object_object_add(root, "created_date",
-            json_object_new_string(date));
+            json_object_new_string((const char *)date));
         json_object_object_add(root, "created_time",
-            json_object_new_string(clock));
+            json_object_new_string((const char *)clock));
     }
     {
         struct json_object *video = json_object_new_object();
@@ -273,9 +273,10 @@ static gX_I32 console_state_load(gX_I32 slot) {
     struct json_object *value = NULL;
     gX_I8 cartridge[32] = "y2k";
     if (json_object_object_get_ex(root, "cartridge", &value)) {
-        const char *name = json_object_get_string(value);
+        const gX_I8 *name = (const gX_I8 *)json_object_get_string(value);
         if (name && name[0])
-            snprintf((char *)cartridge, sizeof(cartridge), "%s", name);
+            snprintf((char *)cartridge, sizeof(cartridge), "%s",
+                (const char *)name);
     }
 
     if (json_object_object_get_ex(root, "video", &value)) {
@@ -287,14 +288,17 @@ static gX_I32 console_state_load(gX_I32 slot) {
         gX_F32 grain = (gX_F32)console_state_number(value, "grain", 0.0);
         //ai: an explicit mode survives a window-size change; legacy slots fall
         //   back to comparing the saved size with the saved/current window.
-        const char *modeText = NULL;
+        const gX_I8 *modeText = NULL;
         struct json_object *modeValue = NULL;
         if (json_object_object_get_ex(value, "mode", &modeValue)) {
-            const char *text = json_object_get_string(modeValue);
+            const gX_I8 *text =
+                (const gX_I8 *)json_object_get_string(modeValue);
             if (text) modeText = text;
         }
-        gX_I1 Native = (modeText && strcmp(modeText, "native") == 0) ? 1 : 0;
-        gX_I1 Virtual = (modeText && strcmp(modeText, "virtual") == 0) ? 1 : 0;
+        gX_I1 Native = (modeText
+            && strcmp((const char *)modeText, "native") == 0) ? 1 : 0;
+        gX_I1 Virtual = (modeText
+            && strcmp((const char *)modeText, "virtual") == 0) ? 1 : 0;
         if (!Native && !Virtual) {
             gX_U32 savedWindowWidth = (gX_U32)console_state_number(value,
                 "windowWidth", (gX_F64)maindata.windowWidth);
@@ -444,19 +448,23 @@ gX_I0 gX_ConsoleState_Describe(gX_I32 slot, gX_I8 *out, gX_I32 size) {
     struct json_object *root = json_object_from_file((const char *)path);
     if (!root) return;
     struct json_object *value = NULL;
-    const char *cartridge = "?";
-    const char *timeText = "";
+    const gX_I8 *cartridge = (const gX_I8 *)"?";
+    const gX_I8 *timeText = (const gX_I8 *)"";
     if (json_object_object_get_ex(root, "cartridge", &value)) {
-        const char *name = json_object_get_string(value);
+        const gX_I8 *name = (const gX_I8 *)json_object_get_string(value);
         if (name && name[0]) cartridge = name;
     }
     if (json_object_object_get_ex(root, "created_time", &value)) {
-        const char *stamp = json_object_get_string(value);
+        const gX_I8 *stamp = (const gX_I8 *)json_object_get_string(value);
         if (stamp) timeText = stamp;
     }
-    const char *label = strcmp((const char *)cartridge, "y2k") == 0 ? "Y2K CGI"
-        : (strcmp((const char *)cartridge, "ray-1") == 0 ? "RAY-1"
-        : (strcmp((const char *)cartridge, "particle") == 0 ? "SANDBOX" : cartridge));
-    snprintf((char *)out, (size_t)size, "%s  %s", label, timeText);
+    const gX_I8 *label = strcmp((const char *)cartridge, "y2k") == 0
+        ? (const gX_I8 *)"Y2K CGI"
+        : (strcmp((const char *)cartridge, "ray-1") == 0
+            ? (const gX_I8 *)"RAY-1"
+            : (strcmp((const char *)cartridge, "particle") == 0
+                ? (const gX_I8 *)"SANDBOX" : cartridge));
+    snprintf((char *)out, (size_t)size, "%s  %s", (const char *)label,
+        (const char *)timeText);
     json_object_put(root);
 }
