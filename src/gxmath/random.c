@@ -44,7 +44,7 @@
 *   rotation output). Reference: M.E. O'Neill, "PCG: A Family of Simple Fast
 *   Space-Efficient Statistically Good Algorithms for Random Number
 *   Generation" (2014); the reference implementation is Apache-2.0, which is
-*   compatible with this project's GPLv3.
+*   compatible with this project's GPL-3.0-or-later.
 *
 **********************************************************************************************/
 

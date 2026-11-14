@@ -14,7 +14,7 @@ python3 scripts/asset_clearance.py "$ASSET" \
   --origin author \
   --creator "Your chosen name" \
   --source "Created from scratch in Blender; no imported third-party assets" \
-  --license "project (GPLv3)" \
+  --license "project (GPL-3.0-or-later)" \
   --publish keep \
   --evidence "Original Blender project retained by creator" \
   > /tmp/opencode/asset-clearance.json

@@ -9,7 +9,7 @@ and the engineering contract stays in the repository contribution guide.
 
 > **Limitations:** AI tools can make mistakes. Review and the gates reduce
 > risk, but do not guarantee correctness, security or legal compliance. See
-> [`ai_disclosure.md`](ai_disclosure.md); gX is provided as-is under GPLv3.
+> [`ai_disclosure.md`](ai_disclosure.md); gX is provided as-is under GPL-3.0-or-later.
 
 ## Principle
 
@@ -54,7 +54,7 @@ generations (the author directed the output):
 | `resources/texture/misc/scorch.png` | impact-scorch decal |
 | `resources/audio/wavetable/*.f32` | additive wavetable fixtures for the synth's file loader (`scripts/gen_wavetables.py`) |
 
-**License stance (decided 2026-10-08).** These files ship under gX's GPLv3
+**License stance (decided 2026-10-08).** These files ship under gX's GPL-3.0-or-later
 like the rest of the project. Because some jurisdictions do not grant
 copyright for purely AI-generated works, gX claims no exclusivity over them:
 to the extent copyright does not apply, they may be used as if they were

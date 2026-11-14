@@ -1,7 +1,9 @@
 # gX — Third-Party Notices
 
-gX is licensed under GPLv3 (see `LICENSE`). This file lists third-party
-code, assets, and content bundled with gX, per their respective licenses.
+gX is licensed under GPL-3.0-or-later (see `LICENSE`). Original project-owned
+code and assets are also GPL-3.0-or-later unless a specific entry below states
+otherwise. This file lists third-party code, assets, and content bundled with
+gX, per their respective licenses.
 
 ## Code
 
@@ -139,7 +141,7 @@ code, assets, and content bundled with gX, per their respective licenses.
 
 - `resources/model/arena.glb`, `axis.glb`, `checkerboard.glb`, and
   `tree.glb` — author-created Blender exports; no third-party imports; licensed
-  as project material under GPLv3.
+  as project material under GPL-3.0-or-later.
 
 ### Third-party with attribution
 
@@ -185,7 +187,7 @@ code, assets, and content bundled with gX, per their respective licenses.
 
 ### AI-generated content (stance decided 2026-10-08)
 
-AI-generated assets recorded above ship under gX's GPLv3 like the rest of
+AI-generated assets recorded above ship under gX's GPL-3.0-or-later like the rest of
 the project. Because some jurisdictions do not grant copyright for purely
 AI-generated works, gX claims no exclusivity over them: to the extent
 copyright does not apply, they may be used as if they were public domain.

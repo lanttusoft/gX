@@ -184,7 +184,7 @@ timeout and process-failure assumptions.
 Networking is opt-in in any future build design; evaluate separate server/client/
 offline profiles with explicit budgets. Keep the default Release's recovered
 headroom visible; do not quietly add a network stack or lift its cap. Measure
-dependency/code/BSS/queue costs before admission and preserve GPLv3 compatibility.
+dependency/code/BSS/queue costs before admission and preserve GPL-3.0-or-later compatibility.
 No gameX network code, copyrighted assets or experiment data are imported.
 
 Before slice A: confirm cooperative-only scope, join timing, disconnect/AI policy,

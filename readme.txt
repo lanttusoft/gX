@@ -142,7 +142,7 @@ sponsorship, or endorsement is implied.
 
 License
 -------
-gX is licensed under GPLv3 (see LICENSE).
+gX is licensed under GPL-3.0-or-later (see LICENSE).
 
 Third-party components:
 - raylib (zlib/libpng) — external/raylib, see license/raylib/LICENSE

@@ -164,7 +164,7 @@ Turn-based; no real-time loop or GPU:
 - No game-specific `#ifdef` in engine sources.
 - Engine demos stay demos; lore/characters do not leak into `src/scene`.
 - Game pins an engine version/tag; engine and game release independently.
-- GPLv3 covers code; game assets keep their own provenance/licenses.
+- GPL-3.0-or-later covers code; game assets keep their own provenance/licenses.
 - Engine `make check` stays engine-only; game adds its own story/transcript
   gates.
 

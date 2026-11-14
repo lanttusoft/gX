@@ -11,7 +11,7 @@
   {
    "match": "resources/audio/wavetable/**",
    "origin": "ai-generated",
-   "license": "author-prompted generation (deterministic additive tables, scripts/gen_wavetables.py)",
+   "license": "GPL-3.0-or-later (author-prompted generation (deterministic additive tables, scripts/gen_wavetables.py))",
    "publish": "keep"
   },
   {
@@ -29,37 +29,37 @@
   {
    "match": "resources/model/button.glb",
    "origin": "author",
-   "license": "project (GPLv3)",
+   "license": "project (GPL-3.0-or-later)",
    "publish": "keep"
   },
   {
    "match": "resources/model/props/tubetech_vt.glb",
    "origin": "ai-generated",
-   "license": "author-prompted generation",
+   "license": "GPL-3.0-or-later (author-prompted generation)",
    "publish": "keep"
   },
   {
    "match": "resources/model/primitive/lightmap_fixture.glb",
    "origin": "ai-generated",
-   "license": "author-prompted generation",
+   "license": "GPL-3.0-or-later (author-prompted generation)",
    "publish": "keep"
   },
   {
    "match": "resources/model/primitive/**",
    "origin": "author",
-   "license": "project (GPLv3), procedural primitives",
+   "license": "project (GPL-3.0-or-later), procedural primitives",
    "publish": "keep"
   },
   {
    "match": "resources/model/probe/**",
    "origin": "author",
-   "license": "project (GPLv3), generated fixtures",
+   "license": "project (GPL-3.0-or-later), generated fixtures",
    "publish": "keep"
   },
   {
    "match": "resources/model/**",
    "origin": "author",
-   "license": "project (GPLv3), author-owned model data (material sidecars)",
+   "license": "project (GPL-3.0-or-later), author-owned model data (material sidecars)",
    "publish": "keep"
   },
   {
@@ -72,19 +72,19 @@
   {
    "match": "resources/texture/cookie_window.png",
    "origin": "ai-generated",
-   "license": "author-prompted generation (procedural 4x4 window gobo test pattern)",
+   "license": "GPL-3.0-or-later (author-prompted generation (procedural 4x4 window gobo test pattern))",
    "publish": "keep"
   },
   {
    "match": "resources/texture/lightmap_fixture.png",
    "origin": "ai-generated",
-   "license": "author-prompted generation",
+   "license": "GPL-3.0-or-later (author-prompted generation)",
    "publish": "keep"
   },
   {
    "match": "resources/texture/misc/scorch.png",
    "origin": "ai-generated",
-   "license": "author-prompted generation (procedural script, no third-party assets)",
+   "license": "GPL-3.0-or-later (author-prompted generation (procedural script, no third-party assets))",
    "publish": "keep"
   },
   {
@@ -96,7 +96,7 @@
   {
    "match": "resources/texture/**",
    "origin": "author",
-   "license": "project (GPLv3)",
+   "license": "project (GPL-3.0-or-later)",
    "publish": "keep"
   },
   {
@@ -109,43 +109,43 @@
   {
    "match": "resources/shader/**",
    "origin": "author",
-   "license": "project (GPLv3)",
+   "license": "project (GPL-3.0-or-later)",
    "publish": "keep"
   },
   {
    "match": "resources/script/**",
    "origin": "author",
-   "license": "project (GPLv3), scripting shell examples",
+   "license": "project (GPL-3.0-or-later), scripting shell examples",
    "publish": "keep"
   },
   {
    "match": "resources/style/**",
    "origin": "author",
-   "license": "project (GPLv3)",
+   "license": "project (GPL-3.0-or-later)",
    "publish": "keep"
   },
   {
    "match": "resources/text/**",
    "origin": "author",
-   "license": "project (GPLv3)",
+   "license": "project (GPL-3.0-or-later)",
    "publish": "keep"
   },
   {
    "match": "resources/tools/**",
    "origin": "author",
-   "license": "project (GPLv3), authored presets",
+   "license": "project (GPL-3.0-or-later), authored presets",
    "publish": "keep"
   },
   {
    "match": "resources/texture/orb.dds",
    "origin": "derived",
-   "license": "BC7 sidecar encoded from resources/texture/orb.png (project-owned)",
+   "license": "GPL-3.0-or-later (BC7 sidecar encoded from resources/texture/orb.png (project-owned))",
    "publish": "keep"
   },
   {
    "match": "resources/texture/misc/testcard.dds",
    "origin": "derived",
-   "license": "BC7 sidecar encoded from resources/texture/misc/testcard.png (project-owned)",
+   "license": "GPL-3.0-or-later (BC7 sidecar encoded from resources/texture/misc/testcard.png (project-owned))",
    "publish": "keep"
   }
  ]

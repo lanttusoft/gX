@@ -41,8 +41,8 @@ reviewer checklist is [`AI_CONTRIBUTING.md`](AI_CONTRIBUTING.md).
 
 ## Licensing, provenance, and scope
 
-- gX is GPLv3. By submitting a contribution you confirm that you can license it
-  under GPLv3 and that it contains no incompatible third-party code.
+- gX is GPL-3.0-or-later. By submitting a contribution you confirm that you can license it
+  under GPL-3.0-or-later and that it contains no incompatible third-party code.
 - Do not add gameX assets, story content, private scenes, screenshots, or
   proprietary material. This repository is the engine-only beta.
 - Every new model, texture, font, audio file, or other resource needs a
