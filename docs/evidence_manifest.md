@@ -20,6 +20,22 @@ It indexes existing evidence such as gate logs, proof inventory entries,
 It does not replace them, and a high confidence never promotes a claim past a
 failing gate or proof.
 
+## Claims are not evidence levels
+
+The verification levels are **evidence kinds**, not logical implications. A
+`formal` item is strong evidence for the model it proves; it does not
+automatically prove a `gate` claim about the C implementation, a different
+hardware scope or a weaker statement with a different quantifier.
+
+Explicit claim-to-claim implications would be a separate graph. The canonical
+example is **strong Goldbach ⇒ weak Goldbach**: if every even `n > 2` is the
+sum of two primes, then every odd `n > 5` is the sum of three primes, because
+`n − 3` is even and greater than 2. The edge needs its own argument, and scope
+matters: a finite strong-Goldbach check up to `N` supports weak Goldbach only
+up to `N + 3`, not the unbounded claim. Evidence for weak Goldbach never
+upgrades strong Goldbach. gX does not implement this graph today; the idea is
+recorded as GX-I055 in [`ideas.md`](ideas.md).
+
 ## Verification levels
 
 The level caps the weight an item may claim:
