@@ -44,6 +44,31 @@ and cycles, and should report the actual cycle path. Independent corroboration
 belongs in separate evidence items; it must not be encoded as mutual
 implication.
 
+## Validation graphs and oracles
+
+A second graph records **validation dependencies**: which artifact is used as
+the reference for which other artifact. It must also be acyclic. The safe shape
+is:
+
+```text
+analytic / published spec / known-answer constant
+        -> CPU oracle
+        -> GPU output
+```
+
+Not:
+
+```text
+CPU oracle -> GPU output -> CPU oracle
+```
+
+A CPU oracle may validate GPU output, but GPU output must not validate the CPU
+oracle. Every oracle chain must terminate in an independent ground; a chain
+that closes on itself is circular reasoning even when the two sides agree.
+Shared fixtures or shared code are correlation, not a cycle, but they must be
+marked dependent and discounted. The `independent` flag alone does not replace
+an acyclic grounding check.
+
 ## Verification levels
 
 The level caps the weight an item may claim:
