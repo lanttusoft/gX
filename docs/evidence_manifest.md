@@ -73,6 +73,36 @@ as a diamond (`formula -> CPU model -> GPU`, `formula -> GPU`), not a cycle,
 and discount the correlation. The `independent` flag alone does not replace an
 acyclic grounding check.
 
+## Modal claims
+
+“Can” and “must” are different claims. A single successful configuration is a
+**possibility** witness:
+
+```text
+◇ P   P holds in at least one declared world
+```
+
+A complete result over every world in the declared set can support:
+
+```text
+□ P   P holds in every declared world
+```
+
+One pass never proves `□ P`; a complete matrix proves it only relative to the
+declared hardware/driver/OS/configuration set. The accessibility relation must
+be stated before using a named modal system:
+
+- **K** — no frame conditions; safest default with an explicit world set.
+- **T** — reflexive: `□P -> P` because the actual world is accessible.
+- **S4** — reflexive and transitive; useful for version/driver chains.
+- **S5** — equivalence; every world sees every other; a strong claim.
+- **D** — serial; deontic “obligation implies permission,” not a hardware fact.
+
+Do not infer `∀x □P(x)` from `□∀x P(x)` or the reverse; world quantifiers and
+object quantifiers do not commute. Modality organizes claims; it does not
+replace gates, licenses or the evidence manifest. This is recorded as GX-I057
+in [`ideas.md`](ideas.md); no modal checker is implemented.
+
 ## Verification levels
 
 The level caps the weight an item may claim:
