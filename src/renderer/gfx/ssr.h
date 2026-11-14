@@ -103,6 +103,11 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  velMapLoc;       //opencode: M1-b velocity.w glass flag
     gX_I32  hasVelMapLoc;
     gX_I32  glassOnLoc;      //opencode: M1-b gate (GX_T_SSRGLASS)
+    //ai: GTAO-derived specular occlusion for reflected radiance.
+    gX_I32  ssaoMapLoc;
+    gX_I32  enableSpecularOcclusionLoc;
+    gX_I32  specularOcclusionLoc;
+    gX_I32  specularOcclusionForceAOLoc;
     //ai: cached opt-in shared-hybrid gap traversal control.
     gX_I32  hybridGapTraversalLoc;
     gX_I32  edgeFadeLoc;

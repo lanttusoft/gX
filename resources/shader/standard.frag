@@ -270,7 +270,7 @@ uniform float detailDistFade = 20.0;
 uniform sampler2D ssaoMap;
 uniform int enableSSAO = 0;
 //ai: GTAO-derived specular occlusion strength; 0 = legacy full-AO IBL.
-uniform float specularOcclusion = 1.0;
+uniform float specularOcclusion = 0.0;
 //ai: audit-only forced AO for the specular-occlusion fixture (-1 = GTAO).
 uniform float specularOcclusionForceAO = -1.0;
 //opencode: contact shadows (spike 2) - short-range sun occlusion map

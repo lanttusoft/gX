@@ -2937,6 +2937,51 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             if (gfx->ssr.debugModeLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.debugModeLoc, dbgMode);
+            //ai: bind the same GTAO term the forward PBR path uses. Unit 12
+            //    is free inside the SSR pass (depth/color/hiz/env/planar use
+            //    3/4/22/24/30); raw bind because raylib's slot path stops at 11.
+            {
+                static gX_I1 specResolved = 0;
+                static gX_F32 specStrength = 0.0f;
+                static gX_F32 specForceAO = -1.0f;
+                if (!specResolved) {
+                    specResolved = 1;
+                    const gX_I8 *hook = getenv("GX_T_SPECOCCL");
+                    if (hook && hook[0]) specStrength = (gX_F32)atof((const char *)hook);
+                    if (specStrength < 0.0f) specStrength = 0.0f;
+                    if (specStrength > 1.0f) specStrength = 1.0f;
+                    hook = getenv("GX_T_SPECOCCL_FORCE_AO");
+                    if (hook && hook[0]) specForceAO = (gX_F32)atof((const char *)hook);
+                    if (specForceAO < 0.0f) specForceAO = -1.0f;
+                    if (specForceAO > 1.0f) specForceAO = 1.0f;
+                }
+                if (gfx->ssr.specularOcclusionLoc >= 0)
+                    gX_Shader_SetValue_Float(sha, gfx->ssr.specularOcclusionLoc,
+                        specStrength);
+                if (gfx->ssr.specularOcclusionForceAOLoc >= 0)
+                    gX_Shader_SetValue_Float(sha, gfx->ssr.specularOcclusionForceAOLoc,
+                        specForceAO);
+                gX_Texture aoTex = {0};
+                gX_I1 aoOn = 0;
+                if (gfx->state.ENABLE_SSAO
+                    && gfx->ssao.blurMap.wrapper.loadingState.loaded) {
+                    aoTex = (gfx->ssao.gtaoFinalTex.id != 0)
+                        ? gfx->ssao.gtaoFinalTex
+                        : gfx->ssao.blurMap.wrapper.rt.texture;
+                    aoOn = (aoTex.id > 0) ? 1 : 0;
+                }
+                //ai: keep the sampler valid even when the branch is disabled
+                //    (unit 0 would otherwise collide with a material texture).
+                gX_Texture bindTex = aoOn
+                    ? aoTex : gfx->bloom.hdrScene.wrapper.rt.texture;
+                if (gfx->ssr.ssaoMapLoc >= 0 && bindTex.id > 0) {
+                    gX_RHI_Tex_BindOnUnit(bindTex.id, gX_GFX_TEXUNIT_SSAO);
+                    gX_RHI_Shader_Use(sha.id);
+                    gX_RHI_UniformInt(gfx->ssr.ssaoMapLoc, gX_GFX_TEXUNIT_SSAO);
+                }
+                if (gfx->ssr.enableSpecularOcclusionLoc >= 0)
+                    gX_RHI_UniformInt(gfx->ssr.enableSpecularOcclusionLoc, aoOn);
+            }
             //opencode: GLFW — use direct GL quad instead of rlgl batch
             gX_Drawing_DrawScreenQuad(0, 0,
                 (gX_F32)gfx->ssr.map.wrapper.width,

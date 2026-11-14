@@ -791,12 +791,11 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         gX_Shader_SetValue_Int(shader->shader, shader->locations.enableSSAOLoc,
             gfx->state.ENABLE_SSAO && gfx->ssao.blurMap.wrapper.loadingState.loaded ? 1 : 0);
     //ai: specular occlusion strength — 0 keeps the historical full-AO IBL,
-    //    1 uses the view/roughness-aware term. GX_T_SPECOCCL=A/Bs it without
-    //    changing the SSAO gate; default 1 until the focused gate/measurement
-    //    says otherwise.
+    //    1 uses the view/roughness-aware term. Opt-in via GX_T_SPECOCCL until
+    //    the console resize parity/visual gates admit a default-on change.
     if (shader->locations.specularOcclusionLoc >= 0) {
         static gX_I1 resolved = 0;
-        static gX_F32 strength = 1.0f;
+        static gX_F32 strength = 0.0f;
         if (!resolved) {
             resolved = 1;
             const gX_I8 *hook = getenv("GX_T_SPECOCCL");

@@ -46,6 +46,19 @@ def source_checks():
     if missing:
         raise RuntimeError(f"standard.frag missing specular-occlusion surface: {missing}")
 
+    ssr_path = ROOT / "resources/shader/gfx_ssr.frag"
+    ssr = ssr_path.read_text(encoding="utf-8")
+    required_ssr = (
+        "float gX_SpecularOcclusion",
+        "uniform sampler2D ssaoMap",
+        "uniform int enableSpecularOcclusion",
+        "uniform float specularOcclusion",
+        "accColor *= mix(1.0, specAO",
+    )
+    missing = [item for item in required_ssr if item not in ssr]
+    if missing:
+        raise RuntimeError(f"gfx_ssr.frag missing specular-occlusion surface: {missing}")
+
     renderer_path = ROOT / "src/renderer/gfx/shader.c"
     renderer = renderer_path.read_text(encoding="utf-8")
     required_renderer = (
@@ -57,6 +70,17 @@ def source_checks():
     missing = [item for item in required_renderer if item not in renderer]
     if missing:
         raise RuntimeError(f"shader.c missing specular-occlusion wiring: {missing}")
+
+    draw_path = ROOT / "src/renderer/gfx/draw.c"
+    draw = draw_path.read_text(encoding="utf-8")
+    required_draw = (
+        "gfx->ssr.enableSpecularOcclusionLoc",
+        "gfx->ssr.ssaoMapLoc",
+        "GX_T_SPECOCCL",
+    )
+    missing = [item for item in required_draw if item not in draw]
+    if missing:
+        raise RuntimeError(f"draw.c missing SSR specular-occlusion wiring: {missing}")
 
 
 def formula_checks():
@@ -78,14 +102,14 @@ def formula_checks():
                         f"rough={roughness} -> {value}")
 
 
-def capture(strength, directory):
+def capture(strength, directory, ssr=False):
     env = {
         "GX_SKIP_TESTS": "1",
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_SSAO": "1",
         "GX_T_SPECOCCL": strength,
         "GX_T_SPECOCCL_FORCE_AO": "0.2",
-        "GX_T_SSR": "0",
+        "GX_T_SSR": "1" if ssr else "0",
         "GX_T_TAA": "0",
         "GX_T_BLOOM": "0",
         "GX_T_FOG": "0",
@@ -100,7 +124,7 @@ def capture(strength, directory):
     return audit.load_rgb(shot)
 
 
-def live_ab():
+def live_ab(ssr=False):
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="gx-spec-ao-", dir="/tmp/opencode") as tmp:
         base = Path(tmp)
@@ -108,20 +132,38 @@ def live_ab():
         on_dir = base / "on"
         off_dir.mkdir()
         on_dir.mkdir()
-        off = capture("0", off_dir)
-        on = capture("1", on_dir)
+        off = capture("0", off_dir, ssr=ssr)
+        on = capture("1", on_dir, ssr=ssr)
     if off.shape != on.shape:
         raise RuntimeError(f"capture size mismatch: {off.shape} vs {on.shape}")
     diff = np.abs(off - on)
     mean = float(diff.mean())
     max_diff = float(diff.max())
     frac = float((diff.mean(axis=2) > 2.0).mean())
+    return off, on, mean, max_diff, frac
+
+
+def live_forward_ab():
+    off, on, mean, max_diff, frac = live_ab(ssr=False)
     if mean < 0.005:
-        raise RuntimeError(f"specular-occlusion A/B mean too small: {mean:.5f}")
+        raise RuntimeError(f"forward specular-occlusion A/B mean too small: {mean:.5f}")
     if max_diff < 4.0:
-        raise RuntimeError(f"specular-occlusion A/B max too small: {max_diff:.2f}")
+        raise RuntimeError(f"forward specular-occlusion A/B max too small: {max_diff:.2f}")
     if frac < 0.0005:
-        raise RuntimeError(f"specular-occlusion A/B affected fraction too small: {frac:.6f}")
+        raise RuntimeError(f"forward specular-occlusion A/B affected fraction too small: {frac:.6f}")
+    return mean, max_diff, frac
+
+
+def live_ssr_ab():
+    off, on, mean, max_diff, frac = live_ab(ssr=True)
+    if mean < 0.5:
+        raise RuntimeError(f"SSR specular-occlusion A/B mean too small: {mean:.5f}")
+    if max_diff < 8.0:
+        raise RuntimeError(f"SSR specular-occlusion A/B max too small: {max_diff:.2f}")
+    if frac < 0.005:
+        raise RuntimeError(f"SSR specular-occlusion A/B affected fraction too small: {frac:.6f}")
+    if audit.mean_luma(on) >= audit.mean_luma(off) - 1.0:
+        raise RuntimeError("SSR specular occlusion did not attenuate the forced-AO reflection")
     return mean, max_diff, frac
 
 
@@ -129,12 +171,14 @@ def main():
     try:
         source_checks()
         formula_checks()
-        mean, max_diff, frac = live_ab()
+        forward = live_forward_ab()
+        ssr = live_ssr_ab()
     except (OSError, RuntimeError) as error:
         print(f"SPECULAR_OCCLUSION: FAIL — {error}", file=sys.stderr)
         return 1
-    print(f"SPECULAR_OCCLUSION: PASS — formula/reference + forced-AO A/B "
-          f"mean={mean:.5f} max={max_diff:.1f} affected={frac:.5f}")
+    print(f"SPECULAR_OCCLUSION: PASS — formula/reference + forward A/B "
+          f"mean={forward[0]:.5f} max={forward[1]:.1f} affected={forward[2]:.5f} "
+          f"+ SSR A/B mean={ssr[0]:.5f} max={ssr[1]:.1f} affected={ssr[2]:.5f}")
     return 0
 
 

@@ -1876,6 +1876,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.velMapLoc = gX_Shader_GetLocation(sh, "velocityMap");
             gfx->ssr.hasVelMapLoc = gX_Shader_GetLocation(sh, "hasVelocityMap");
             gfx->ssr.glassOnLoc = gX_Shader_GetLocation(sh, "ssrGlassOn");
+            //ai: GTAO-derived specular occlusion for reflected radiance.
+            gfx->ssr.ssaoMapLoc = gX_Shader_GetLocation(sh, "ssaoMap");
+            gfx->ssr.enableSpecularOcclusionLoc = gX_Shader_GetLocation(sh, "enableSpecularOcclusion");
+            gfx->ssr.specularOcclusionLoc = gX_Shader_GetLocation(sh, "specularOcclusion");
+            gfx->ssr.specularOcclusionForceAOLoc = gX_Shader_GetLocation(sh, "specularOcclusionForceAO");
             //ai: follow shader reloads without per-frame location queries.
             gfx->ssr.hybridGapTraversalLoc = gX_Shader_GetLocation(sh, "hybridGapTraversal");
             gfx->ssr.edgeFadeLoc = gX_Shader_GetLocation(sh, "edgeFade");

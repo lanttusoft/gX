@@ -31,6 +31,11 @@ uniform samplerCube envMap;      //opencode: dynamic reflection cubemap (v0.1.11
 uniform sampler2D velocityMap;   //opencode: M1-b velocity.w glass flag (unit 21)
 uniform int hasVelocityMap = 0;  //opencode: M1-b 1 when the velocity buffer is bound
 uniform int ssrGlassOn = 1;      //opencode: M1-b gate (GX_T_SSRGLASS=0 restores marching)
+//ai: GTAO-derived specular occlusion for reflected radiance.
+uniform sampler2D ssaoMap;
+uniform int enableSpecularOcclusion = 0;
+uniform float specularOcclusion = 0.0;
+uniform float specularOcclusionForceAO = -1.0;
 uniform mat4 vp;
 uniform mat4 invVP;
 uniform vec3 cameraPos;
@@ -769,6 +774,13 @@ vec2 planarSampleUV(vec3 wp) {
     }
 
 
+//ai: same GTAO-derived specular-occlusion term as standard.frag; SSR
+//    reflections are attenuated by the receiver's crease occlusion.
+float gX_SpecularOcclusion(float ao, float NdotV, float roughness) {
+    float exponent = exp2(-16.0 * clamp(roughness, 0.0, 1.0) - 1.0);
+    return clamp(pow(max(NdotV + ao, 0.0), exponent) - 1.0 + ao, 0.0, 1.0);
+}
+
 void main() {
     //opencode: v0.3.8 - derive the world-space view axis from invVP
     {
@@ -1479,6 +1491,17 @@ void main() {
                 }
             }
         }
+    }
+
+    //ai: specular occlusion applies to the final reflected radiance (after
+    //    planar fallback replacement). Strength 0 keeps pre-slice behavior.
+    if (enableSpecularOcclusion == 1) {
+        float ao = texture(ssaoMap, uv).r;
+        if (specularOcclusionForceAO >= 0.0)
+            ao = clamp(specularOcclusionForceAO, 0.0, 1.0);
+        float ndotv = max(dot(normalize(normal), -viewDir), 0.0);
+        float specAO = gX_SpecularOcclusion(ao, ndotv, pxRough);
+        accColor *= mix(1.0, specAO, clamp(specularOcclusion, 0.0, 1.0));
     }
 
     finalColor = vec4(accColor, opacity * fresnel * fade * marginTerm * roughnessFade * waterBlend);
