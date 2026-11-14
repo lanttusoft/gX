@@ -36,6 +36,14 @@ up to `N + 3`, not the unbounded claim. Evidence for weak Goldbach never
 upgrades strong Goldbach. gX does not implement this graph today; the idea is
 recorded as GX-I055 in [`ideas.md`](ideas.md).
 
+The complement is a **cycle check**: the implication graph must be a directed
+acyclic graph. A self-edge or any cycle (`A ⇒ B ⇒ C ⇒ A`) is circular
+reasoning, not support, even if every node has evidence attached. The future
+`--check` path should reject unknown targets, duplicate claim IDs, self-edges
+and cycles, and should report the actual cycle path. Independent corroboration
+belongs in separate evidence items; it must not be encoded as mutual
+implication.
+
 ## Verification levels
 
 The level caps the weight an item may claim:
