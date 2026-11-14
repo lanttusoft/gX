@@ -72,6 +72,9 @@ the `GFX_LAYOUT` fit row used by the narrow-layout gate.
   `resources/settings.json` changes. `gui-layout-175-check` (and the
   `gui-layout-175` manifest gate) pins the common EscapeMenu/GuiTester/
   Settings text fit at 175%.
+- `gui-text-metric` (manifest gate `gui-text-metric`) runs the Theme Lab
+  layout dump at 100/125/150/175% and fails when a draw-truth `textRect` is
+  missing, empty or escapes the `selectionRect` the editor highlights.
 
 ## Follow-up
 

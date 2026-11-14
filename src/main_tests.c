@@ -783,9 +783,13 @@ static gX_I32 gX_Tests_GUI_TextLayout(gX_I0)
     // baseline: no shrink → the long label truncates with overflow
     gX_GUI_Element_Text_Layout layout = gX_GUI_Element_Text_Analyze(element, 0);
     if (!layout.hasText || !layout.truncated || layout.shrinkScale != 1.0f
-        || !layout.overflowX || layout.natural.x <= layout.rectWidth) {
-        gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 2 FAIL: trunc=%d shrink=%.2f over=%d",
-            (gX_I32)layout.truncated, layout.shrinkScale, (gX_I32)layout.overflowX);
+        || !layout.overflowX || layout.natural.x <= layout.rectWidth
+        || layout.lineCount != 1 || layout.bounds.width <= 0.0f
+        || layout.bounds.height <= 0.0f) {
+        gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 2 FAIL: trunc=%d shrink=%.2f over=%d lines=%u bounds=%.0fx%.0f",
+            (gX_I32)layout.truncated, layout.shrinkScale,
+            (gX_I32)layout.overflowX, layout.lineCount,
+            layout.bounds.width, layout.bounds.height);
         errors++;
     }
 
@@ -824,10 +828,13 @@ static gX_I32 gX_Tests_GUI_TextLayout(gX_I0)
     element->rect = (gX_Rectangle){0, 0, 120, 120};
     layout = gX_GUI_Element_Text_Analyze(element, 0);
     if (!layout.hasText || !layout.wraps || layout.truncated
-        || layout.measure.x > layout.rectWidth + 0.5f) {
-        gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 5 FAIL: wraps=%d trunc=%d measure=%.0fx%.0f",
+        || layout.measure.x > layout.rectWidth + 0.5f
+        || layout.lineCount < 2
+        || layout.bounds.width > layout.rectWidth + 0.5f) {
+        gX_TraceLog(gX_LOG_INFO, "GUI TEXT LAYOUT 5 FAIL: wraps=%d trunc=%d measure=%.0fx%.0f lines=%u bounds=%.0fx%.0f",
             (gX_I32)layout.wraps, (gX_I32)layout.truncated,
-            layout.measure.x, layout.measure.y);
+            layout.measure.x, layout.measure.y, layout.lineCount,
+            layout.bounds.width, layout.bounds.height);
         errors++;
     }
 

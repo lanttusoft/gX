@@ -219,6 +219,18 @@ typedef struct gX_GUI_Element_Text_Prepared {
     gX_I1        truncated;
 } gX_GUI_Element_Text_Prepared;
 
+//opencode: one geometry pass shared by draw and Analyze — keeps the dumped
+//   textRect identical to the pixels the draw path positions.
+typedef struct gX_GUI_Element_Text_Geometry {
+    gX_Rectangle bounds;       // union of drawn lines, element space
+    gX_F32v2     origin;       // top-left passed to the first draw line
+    gX_F32       lineHeight;
+    gX_F32       totalHeight;
+    gX_F32       maxLineWidth;
+    gX_U32       lineCount;
+    gX_I1        multiline;
+} gX_GUI_Element_Text_Geometry;
+
 static gX_GUI_Element_Text_Prepared gX_GUI_Element_Text_Prepare(
     gX_GUI_Element_Text *text, const gX_GUI_Element *element, gX_I1 measureNatural) {
     gX_GUI_Element_Text_Prepared p;
@@ -351,6 +363,65 @@ static gX_GUI_Element_Text_Prepared gX_GUI_Element_Text_Prepare(
     return p;
 }
 
+//opencode: draw-truth text geometry — line count/width, offset, center and
+//   line-height placement in one place. Draw and Analyze both use it so a
+//   layout dump can compare textRect with the actual glyph box, not a
+//   second measurement formula.
+static gX_GUI_Element_Text_Geometry gX_GUI_Element_Text_GeometryOf(
+    const gX_GUI_Element_Text *text, const gX_GUI_Element *element,
+    const gX_GUI_Element_Text_Prepared *prepared, const gX_I8 *drawText)
+{
+    gX_GUI_Element_Text_Geometry geometry;
+    memset(&geometry, 0, sizeof(geometry));
+    gX_F32 lineHeightMul = (text->lineSpacing != 0.0f)
+        ? (1.0f + text->lineSpacing) : gui.style.a11y.typeLineHeight;
+    if (lineHeightMul <= 0.0f) lineHeightMul = 1.0f;
+    geometry.lineHeight = prepared->fontsize * lineHeightMul;
+    geometry.lineCount = 1;
+    geometry.maxLineWidth = prepared->measure.x;
+    geometry.multiline = (strchr(drawText, '\n') != NULL);
+    if (geometry.multiline) {
+        geometry.lineCount = 1;
+        for (const gX_I8 *p = drawText; *p; p++)
+            if (*p == '\n') geometry.lineCount++;
+        geometry.maxLineWidth = 0.0f;
+        const gX_I8 *src = drawText;
+        while (*src) {
+            const gX_I8 *newline = strchr(src, '\n');
+            gX_U32 rawLineLen = newline ? (gX_U32)(newline - src)
+                                        : (gX_U32)strlen(src);
+            gX_U32 lineLen = rawLineLen;
+            gX_I8 lineBuf[gX_GUI_ELEMENT_TEXT_MAX];
+            if (lineLen >= sizeof(lineBuf)) lineLen = sizeof(lineBuf) - 1;
+            memcpy(lineBuf, src, lineLen);
+            lineBuf[lineLen] = '\0';
+            gX_F32 lineWidth = gX_RawString_Measure(
+                lineBuf, prepared->font, prepared->fontsize,
+                prepared->spacing).x;
+            if (lineWidth > geometry.maxLineWidth)
+                geometry.maxLineWidth = lineWidth;
+            src += rawLineLen;
+            if (*src == '\n') src++;
+        }
+    }
+    geometry.totalHeight = geometry.multiline
+        ? (gX_F32)geometry.lineCount * geometry.lineHeight
+        : prepared->measure.y;
+    geometry.origin.x = prepared->rect.x + text->offset.x;
+    geometry.origin.y = prepared->rect.y + text->offset.y;
+    if (!geometry.multiline && element->stateRendering.TEXT_CENTER_X)
+        geometry.origin.x += 0.5f * (prepared->rect.width - prepared->measure.x);
+    if (element->stateRendering.TEXT_CENTER_Y)
+        geometry.origin.y += 0.5f * (prepared->rect.height - geometry.totalHeight);
+    geometry.bounds.x = prepared->rect.x + text->offset.x;
+    geometry.bounds.y = geometry.origin.y;
+    if (element->stateRendering.TEXT_CENTER_X)
+        geometry.bounds.x += 0.5f * (prepared->rect.width - geometry.maxLineWidth);
+    geometry.bounds.width = geometry.maxLineWidth;
+    geometry.bounds.height = geometry.totalHeight;
+    return geometry;
+}
+
 //opencode: pure fit-scale math — the font scale a label needs so its natural
 //   single-line width fits the rect, floored at the readable minimum. Kept
 //   font-free so headless tests pin the floor without a window.
@@ -378,10 +449,12 @@ gX_GUI_Element_Text_Layout gX_GUI_Element_Text_Analyze(const gX_GUI_Element *ele
     layout.natural = prepared.natural.x > 0.0f ? prepared.natural : prepared.measure;
     layout.rectWidth = prepared.rect.width;
     layout.rectHeight = prepared.rect.height;
-    gX_F32 lineHeightMul = (text->lineSpacing != 0.0f)
-        ? (1.0f + text->lineSpacing) : gui.style.a11y.typeLineHeight;
-    if (lineHeightMul <= 0.0f) lineHeightMul = 1.0f;
-    layout.lineHeight = prepared.fontsize * lineHeightMul;
+    const gX_I8 *drawText = prepared.textFromBuf ? prepared.drawBuf : text->text;
+    gX_GUI_Element_Text_Geometry geometry = gX_GUI_Element_Text_GeometryOf(
+        text, element, &prepared, drawText);
+    layout.lineHeight = geometry.lineHeight;
+    layout.lineCount = geometry.lineCount;
+    layout.bounds = geometry.bounds;
     layout.shrinkScale = prepared.shrinkScale;
     layout.wraps = prepared.wrapped;
     layout.truncated = prepared.truncated;
@@ -413,7 +486,6 @@ static gX_I0 gX_GUI_Element_Text_Draw(gX_GUI_Element_Text *text, gX_GUI_Element 
     //opencode: drawBuf lives in this frame's copy — never keep a pointer
     //   stored in the returned struct (return-by-value would dangle).
     const gX_I8 *drawText  = prepared.textFromBuf ? prepared.drawBuf : text->text;
-    gX_F32v2     textlength = prepared.measure;
     gX_F32v2     offset = (gX_F32v2){0,0};
     gX_F32       angle  = 0.0f;
     gX_I1 shadow = (element->stateRendering.TEXT_SHADOW || gX_GUI_TextShadow_Forced())
@@ -440,30 +512,18 @@ static gX_I0 gX_GUI_Element_Text_Draw(gX_GUI_Element_Text *text, gX_GUI_Element 
         textcolor = gX_Color_Mul(textcolor, canvas->canvasHue);
     }
     
-    //opencode: multi-line — count newlines for correct centering.
+    //opencode: multi-line geometry — one shared pass with Analyze so a
+    //   layout dump's textRect is the same box the draw path uses.
     //   a11y line-height token: an explicit lineSpacing (extra multiplier over
     //   1.0) wins; the default 0 falls back to the theme's typeLineHeight
     //   token so multi-line text honors WCAG 1.4.12 spacing.
-    gX_F32 lineHeightMul = (text->lineSpacing != 0.0f) ? (1.0f + text->lineSpacing) : gui.style.a11y.typeLineHeight;
-    if (lineHeightMul <= 0.0f) lineHeightMul = 1.0f;
-    gX_F32 lineH = fontsize * lineHeightMul;
-    gX_I1 isMultiLine = (strchr(drawText, '\n') != NULL);
-    gX_F32 totalTextH = textlength.y;
-    gX_U32 lineCount = 1;
-    if (isMultiLine) {
-        for (const gX_I8 *p = drawText; *p; p++) if (*p == '\n') lineCount++;
-        totalTextH = (gX_F32)lineCount * lineH;
-    }
-    
-    gX_F32v2 textbox = (gX_F32v2){0,0};
-    textbox.x = rect.x+text->offset.x;
-    textbox.y = rect.y+text->offset.y;
-    
+    gX_GUI_Element_Text_Geometry geometry = gX_GUI_Element_Text_GeometryOf(
+        text, element, &prepared, drawText);
+    gX_F32 lineH = geometry.lineHeight;
+    gX_I1 isMultiLine = geometry.multiline;
+
     //opencode: for multi-line, X centering is handled per-line below (each line centers itself)
-    if (!isMultiLine && element->stateRendering.TEXT_CENTER_X) {
-        textbox.x += 0.50f*(rect.width - textlength.x);
-    }
-    if (element->stateRendering.TEXT_CENTER_Y) { textbox.y += 0.50f*(rect.height - totalTextH); }
+    gX_F32v2 textbox = geometry.origin;
     
     if (isMultiLine) {
         gX_I8 lineBuf[gX_GUI_ELEMENT_TEXT_MAX];

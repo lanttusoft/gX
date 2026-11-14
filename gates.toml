@@ -153,6 +153,16 @@ group = "gui"
 cache = "content"
 description = "gui-layout-175 audit gate."
 
+#ai: draw-truth textRect vs selectionRect at 100/125/150/175%.
+[gate.gui-text-metric]
+script = "gui_text_metric_check.py"
+args = []
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gui_text_metric_check.py", "scripts/layout_report.py", "src/ui/layout_debug.c", "src/gui/element/text.c", "src/gui/element/struct.h"]
+description = "GUI text/highlight geometry at four UI scales."
+
 [gate.dither]
 script = "dither_check.py"
 args = []

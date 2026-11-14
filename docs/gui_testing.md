@@ -112,25 +112,38 @@ a display, engine launch, scene name or AI probe.
 
 `scripts/layout_report.py` launches the scene matrix with `--layout-dump` and
 reports per-scene canvases, element counts, off-screen rects, same-canvas
-overlaps and text elements. It uses **scene flags only** — no AI probe,
-`--guiapi` or `--debug-ui`. The default matrix is `title`, `gfx`, `battle`,
-`showcase`, `showcase-y2k` and `themlab`; `--only` selects a comma-separated
-subset.
+overlaps, hierarchy and text elements. It uses **scene flags only** — no AI
+probe, `--guiapi` or `--debug-ui`. The default matrix is `title`, `gfx`,
+`battle`, `showcase`, `showcase-y2k` and `themlab`; `--only` selects a
+comma-separated subset.
+
+The dump is schema v2: each element carries `slot`, `id`, `parent`,
+`container`, `tag`, `group`, `layer`, `classes` and `children`; text elements
+also carry a screen-space `textRect` and `selectionRect` plus buffer-space
+`textMetrics`. `textRect` is the draw-truth glyph box after offset, centering,
+wrap, shrink and truncation; `selectionRect` is the rect the editor overlay
+highlights. A textRect outside its selectionRect is reported as a
+text/highlight mismatch, separately from generic overlaps.
 
 ```bash
 python3 scripts/layout_report.py --only title,themlab \
   --out /tmp/opencode/layout-report.md
 python3 scripts/layout_report.py --only themlab --format json \
-  --out /tmp/opencode/themlab-layout.json --frame 8 --width 1280 --height 720
+  --out /tmp/opencode/themlab-layout.json --frame 8 --width 1280 --height 720 \
+  --scale 1.75
 ```
 
-The report is diagnostic: off-screen rectangles and overlaps never make the
-command fail. Full-screen background elements are reported as a separate
-background count (and remain in JSON) so the foreground overlap table stays
-useful; containment and untyped-element context is kept on every row. The
-dump's `text` field is a boolean flag, not the string content. Renderer-only
-scenes can legitimately dump zero GUI canvases and are reported as such.
-Tool, scene-run and parse failures return nonzero; findings do not.
+The report is diagnostic: off-screen rectangles, overlaps and text/highlight
+mismatches never make the command fail. Full-screen background elements are
+reported as a separate background count (and remain in JSON) so the foreground
+overlap table stays useful; containment and untyped-element context is kept on
+every row. The dump's `text` field is a boolean flag, not the string content.
+Renderer-only scenes can legitimately dump zero GUI canvases and are reported
+as such. Tool, scene-run and parse failures return nonzero; findings do not.
+
+The permanent `make gui-text-metric` gate runs the Theme Lab dump at 100, 125,
+150 and 175% and fails if a textRect is missing/empty or escapes its
+selectionRect. It uses the same draw-truth geometry as the text draw path.
 
 At 2026-10-22 on `--title` + `--themlab` at 1024x768 frame 8 the report saw
 2 canvases, 83 elements, 0 off-screen, 55 foreground + 81 full-screen

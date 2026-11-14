@@ -19,8 +19,12 @@ python3 scripts/ui_diff.py /tmp/before.json /tmp/after.json --tol 2
 `--json <path>` writes `{"pass", "tolerance", "changes"}` for a harness. The
 gate is `make ui-diff-check` (unit tests only; no display).
 
-The current dump schema uses `screenW`, `screenH`, and per-canvas element
-`name`, `type`, `text`, `x`, `y`, `w`, `h`.
+The current dump schema (v2) adds `schema`, and per-canvas element `name`,
+`type`, `text`, `x`, `y`, `w`, `h`, plus `slot`, `id`, `parent`, `container`,
+`tag`, `group`, `layer`, `classes`, `children`, `selectionRect`, and — for text
+elements — `textRect` and `textMetrics`. `textRect`/`selectionRect` are in
+screen space; `textMetrics` stays in canvas-buffer units. The legacy v1 reader
+only needs the first set of fields.
 
 ## Resolution sweep
 

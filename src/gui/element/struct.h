@@ -338,6 +338,10 @@ typedef struct gX_GUI_Element_Text_Layout {
     gX_F32   rectWidth;
     gX_F32   rectHeight;
     gX_F32   lineHeight;
+    gX_U32   lineCount;
+    //opencode: draw-truth origin/size of the text in element space, after
+    //   offset and TEXT_CENTER_X/Y. Shadow/outline pixels are not included.
+    gX_Rectangle bounds;
     gX_F32   shrinkScale;  // font scale applied by auto-shrink (1 = none)
     gX_I1    wraps;
     gX_I1    truncated;

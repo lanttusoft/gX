@@ -9,9 +9,11 @@
 """Report structured layout dumps for the gX scene matrix.
 
 Each scene is launched at one fixed resolution/frame with --layout-dump. The
-dump schema is {"screenW","screenH","canvases":[{"name","elements":[
-{"name","type","text","x","y","w","h"}]}]}. Overlaps are reported with
-context (full-screen/containment) instead of being treated as defects.
+dump schema is {"schema":2,"screenW","screenH","canvases":[{"name","elements":[
+{"name","type","text","x","y","w","h","slot","id","parent","container","tag",
+"layer","children","selectionRect","textRect","textMetrics"}]}]}. Overlaps and
+text/highlight mismatches are reported with context instead of being treated
+as defects.
 
 Examples:
     python3 scripts/layout_report.py --only title,themlab
@@ -45,8 +47,10 @@ DEFAULT_FRAME = 8
 OFFSCREEN_EPS = 0.5
 OVERLAP_EPS = 0.5
 NOTES = (
-    "Findings are diagnostic; off-screen rects and overlaps do not fail the report.",
+    "Findings are diagnostic; off-screen rects, overlaps and text mismatches do not fail the report.",
     "The dump's text field is a boolean (element has text), not the string content.",
+    "textRect and selectionRect are screen-space; textMetrics stays in canvas-buffer units.",
+    "A textRect outside its selectionRect is reported as a text/highlight mismatch.",
     "Full-screen backgrounds and containment overlaps are context, not defects.",
     "Renderer-only scenes can legitimately produce zero GUI canvases.",
 )
@@ -118,6 +122,15 @@ def _rect(element):
     return tuple(float(element[key]) for key in ("x", "y", "w", "h"))
 
 
+def _optional_rect(value, field):
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"{field} must be an object")
+    return tuple(_number(value.get(key), f"{field}.{key}")
+                 for key in ("x", "y", "w", "h"))
+
+
 def _element_label(canvas_name, index, name):
     return f"{canvas_name}:{name or f'elem_{index}'}#{index}"
 
@@ -156,6 +169,7 @@ def analyze_dump(data, scene):
     offscreen = []
     overlaps = []
     text_elements = []
+    text_mismatches = []
     for canvas_index, canvas in enumerate(data["canvases"]):
         name = str(canvas.get("name") or f"canvas_{canvas_index}")
         elements = []
@@ -164,6 +178,16 @@ def analyze_dump(data, scene):
             element_name = str(element.get("name") or
                                f"elem_{element_index}")
             rect = _rect(element)
+            text_rect = _optional_rect(element.get("textRect"),
+                                       f"canvas {canvas_index} element "
+                                       f"{element_index} textRect")
+            selection_rect = _optional_rect(element.get("selectionRect"),
+                                            f"canvas {canvas_index} element "
+                                            f"{element_index} selectionRect")
+            text_metrics = element.get("textMetrics")
+            if text_metrics is not None and not isinstance(text_metrics, dict):
+                raise ValueError(f"canvas {canvas_index} element "
+                                 f"{element_index} textMetrics is not an object")
             entry = {
                 "index": element_index,
                 "name": element_name,
@@ -173,6 +197,17 @@ def analyze_dump(data, scene):
                 "y": rect[1],
                 "w": rect[2],
                 "h": rect[3],
+                "slot": element.get("slot"),
+                "id": element.get("id"),
+                "parent": element.get("parent"),
+                "container": bool(element.get("container")),
+                "tag": element.get("tag"),
+                "group": element.get("group"),
+                "layer": element.get("layer"),
+                "classes": str(element.get("classes") or ""),
+                "selection_rect": selection_rect,
+                "text_rect": text_rect,
+                "text_metrics": text_metrics,
             }
             elements.append(entry)
             labels.append(_element_label(name, element_index, element_name))
@@ -200,7 +235,23 @@ def analyze_dump(data, scene):
                     "index": element_index,
                     "type": entry["type"],
                     "rect": [x, y, w, h],
+                    "text_rect": list(text_rect) if text_rect else None,
+                    "selection_rect": (list(selection_rect)
+                                       if selection_rect else None),
                 })
+                highlight = selection_rect or rect
+                if text_rect and not _contains(highlight, text_rect):
+                    text_mismatches.append({
+                        "canvas": name,
+                        "element": element_name,
+                        "index": element_index,
+                        "type": entry["type"],
+                        "selection_rect": [round(value, 2)
+                                           for value in highlight],
+                        "text_rect": [round(value, 2)
+                                      for value in text_rect],
+                        "text_metrics": text_metrics,
+                    })
         for left in range(len(elements)):
             for right in range(left + 1, len(elements)):
                 first = elements[left]
@@ -242,6 +293,7 @@ def analyze_dump(data, scene):
     return {
         "scene": scene,
         "flag": SCENE_FLAGS.get(scene, ""),
+        "schema": data.get("schema", 1),
         "screenW": width,
         "screenH": height,
         "canvas_count": len(canvases),
@@ -253,16 +305,21 @@ def analyze_dump(data, scene):
         "foreground_overlaps": foreground,
         "background_overlaps": background,
         "text_elements": text_elements,
+        "text_mismatches": text_mismatches,
     }
 
 
-def capture_scene(scene, directory, frame, width, height, timeout=180):
+def capture_scene(scene, directory, frame, width, height, timeout=180,
+                  scale=1.0):
     import audit_common as audit
 
     dump = Path(directory) / f"{scene}.json"
+    environment = audit.scene_env(clean=True)
+    if scale != 1.0:
+        environment["GX_UI_SCALE"] = f"{scale:.2f}"
     result = audit.run_scene(
         SCENE_FLAGS[scene],
-        audit.scene_env(clean=True),
+        environment,
         width=width,
         height=height,
         fps=60,
@@ -279,18 +336,19 @@ def capture_scene(scene, directory, frame, width, height, timeout=180):
     return load_dump(dump)
 
 
-def build_report(scenes, frame, width, height, timeout=180):
+def build_report(scenes, frame, width, height, timeout=180, scale=1.0):
     reports = []
     with tempfile.TemporaryDirectory(prefix="gx-layout-report-") as directory:
         for scene in scenes:
             reports.append(analyze_dump(
                 capture_scene(scene, directory, frame, width, height,
-                              timeout=timeout),
+                              timeout=timeout, scale=scale),
                 scene))
     return {
         "width": width,
         "height": height,
         "frame": frame,
+        "scale": scale,
         "scenes": reports,
         "notes": list(NOTES),
         "totals": {
@@ -304,6 +362,8 @@ def build_report(scenes, frame, width, height, timeout=180):
             "background_overlaps": sum(
                 len(scene["background_overlaps"]) for scene in reports),
             "text": sum(scene["text_count"] for scene in reports),
+            "text_mismatches": sum(
+                len(scene["text_mismatches"]) for scene in reports),
         },
     }
 
@@ -323,15 +383,16 @@ def render_markdown(report):
         "Findings are diagnostic, not pass/fail assertions.",
         "",
         "| Scene | Canvases | Elements | Off-screen | Overlaps | "
-        "Background | Text |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "Background | Text | Text mismatches |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for scene in report["scenes"]:
         lines.append(
             f"| {_md_cell(scene['scene'])} | {scene['canvas_count']} | "
             f"{scene['element_count']} | {len(scene['offscreen'])} | "
             f"{len(scene['foreground_overlaps'])} | "
-            f"{len(scene['background_overlaps'])} | {scene['text_count']} |")
+            f"{len(scene['background_overlaps'])} | {scene['text_count']} | "
+            f"{len(scene['text_mismatches'])} |")
     lines.append("")
     for scene in report["scenes"]:
         lines.extend([
@@ -411,6 +472,27 @@ def render_markdown(report):
                     f"{rect[0]:.1f},{rect[1]:.1f} {rect[2]:.1f}x{rect[3]:.1f} |")
         else:
             lines.append("None.")
+        lines.extend([
+            "",
+            f"### Text/highlight mismatches ({len(scene['text_mismatches'])})",
+            "",
+        ])
+        if scene["text_mismatches"]:
+            lines.extend([
+                "| Canvas | Element | Type | Selection | Text |",
+                "|---|---|---|---|---|",
+            ])
+            for item in scene["text_mismatches"]:
+                selection = item["selection_rect"]
+                text = item["text_rect"]
+                lines.append(
+                    f"| {_md_cell(item['canvas'])} | {_md_cell(item['element'])} "
+                    f"| {_md_cell(item['type'])} | "
+                    f"{selection[0]:.1f},{selection[1]:.1f} "
+                    f"{selection[2]:.1f}x{selection[3]:.1f} | "
+                    f"{text[0]:.1f},{text[1]:.1f} {text[2]:.1f}x{text[3]:.1f} |")
+        else:
+            lines.append("None.")
         lines.append("")
     lines.extend(["## Notes", ""])
     lines.extend(f"- {note}" for note in report["notes"])
@@ -431,6 +513,8 @@ def main():
     parser.add_argument("--frame", type=int, default=DEFAULT_FRAME)
     parser.add_argument("--width", type=int, default=DEFAULT_WIDTH)
     parser.add_argument("--height", type=int, default=DEFAULT_HEIGHT)
+    parser.add_argument("--scale", type=float, default=1.0,
+                        help="tool UI scale passed as GX_UI_SCALE (default 1.0)")
     parser.add_argument("--timeout", type=int, default=180,
                         help="per-scene timeout in seconds")
     args = parser.parse_args()
@@ -438,10 +522,12 @@ def main():
         parser.error("--frame must be >= 1")
     if args.width < 1 or args.height < 1:
         parser.error("--width/--height must be >= 1")
+    if not 0.75 <= args.scale <= 2.0:
+        parser.error("--scale must be between 0.75 and 2.0")
     try:
         scenes = select_scenes(args.only)
         report = build_report(scenes, args.frame, args.width, args.height,
-                              timeout=args.timeout)
+                              timeout=args.timeout, scale=args.scale)
     except (RuntimeError, ValueError, OSError,
             subprocess.TimeoutExpired) as error:
         print(f"LAYOUT_REPORT: FAIL — {error}", file=sys.stderr)
@@ -459,7 +545,8 @@ def main():
     totals = report["totals"]
     print(f"LAYOUT_REPORT: {totals['canvases']} canvases, "
           f"{totals['elements']} elements, {totals['offscreen']} off-screen, "
-          f"{totals['overlaps']} overlaps, {totals['text']} text elements",
+          f"{totals['overlaps']} overlaps, {totals['text']} text elements, "
+          f"{totals['text_mismatches']} text/highlight mismatches",
           file=sys.stderr)
     return 0
 

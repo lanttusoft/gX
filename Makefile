@@ -364,6 +364,8 @@ check-fast: all
 	@echo "== [gX fast] GUI layout at 175% =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_layout_check.py --quick \
 		--scale 1.75 --output /tmp/opencode/gui_layout_175
+	@echo "== [gX fast] GUI text metric at 100/125/150/175% =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_text_metric_check.py
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -622,6 +624,14 @@ gui-layout-175-check: all
 	@echo "== [gX CI] GUI layout pass at 175% =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_layout_check.py --quick \
 		--scale 1.75 --output /tmp/opencode/gui_layout_175
+
+#ai: text/highlight geometry at 100/125/150/175% — layout-dump v2 textRect
+#   must exist and stay inside the selectionRect the editor highlights.
+.PHONY: gui-text-metric
+gui-text-metric: all
+	@echo "== [gX CI] GUI text metric =="
+	python3 -m unittest discover -s scripts -p test_gui_text_metric.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_text_metric_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

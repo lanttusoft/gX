@@ -34,6 +34,7 @@
 #include "../gui/gui.h"
 #include "../gui/canvas.h"
 #include "../gui/element/struct.h"
+#include "../gui/element/element.h"
 #include "../main.h"
 #include "../common/log.h"
 #include <string.h>
@@ -431,15 +432,70 @@ gX_I0 gX_UI_Layout_DrawStatePanel(gX_F32 screenW, gX_F32 screenH,
     #undef STYLE_FIELD_COUNT
 }
 
-//opencode: structured JSON layout dump — element name→rect per canvas with
-//   the screen transform already applied (matches what the composite draws).
-//   Data source for scripts/layout_report.py + layout_sweep.py.
+//opencode: JSON-escape element/canvas names. The previous dump wrote names
+//   raw, so a quote or control byte could corrupt the whole report.
+static gX_I0 gX_UI_Layout_JsonString(FILE *f, const gX_I8 *value) {
+    fputc('"', f);
+    if (value) {
+        for (const gX_U8 *p = (const gX_U8*)value; *p; p++) {
+            switch (*p) {
+                case '"':  fputs("\\\"", f); break;
+                case '\\': fputs("\\\\", f); break;
+                case '\b': fputs("\\b", f); break;
+                case '\f': fputs("\\f", f); break;
+                case '\n': fputs("\\n", f); break;
+                case '\r': fputs("\\r", f); break;
+                case '\t': fputs("\\t", f); break;
+                default:
+                    if (*p < 0x20) fprintf(f, "\\u%04x", (gX_U32)*p);
+                    else fputc((gX_I32)*p, f);
+                    break;
+            }
+        }
+    }
+    fputc('"', f);
+}
+
+static gX_GUI_Element_Layout *gX_UI_Layout_Container(gX_GUI_Element *element) {
+    if (!element || element->layouts.amount == 0 || !element->layouts.data)
+        return 0;
+    return &((gX_GUI_Element_Layout*)element->layouts.data)[0];
+}
+
+//opencode: layout hierarchy is stored as parent-owned child ids (the capture
+//   pass keeps nested containers disjoint). Resolve the owning container for
+//   the dump so a flat element list can be read as a tree.
+static gX_I32 gX_UI_Layout_ParentID(gX_GUI_Canvas *canvas,
+    gX_GUI_Element *elements, gX_U32 slot) {
+    gX_I32 target = (gX_I32)elements[slot].id;
+    gX_I32 parent = 0;
+    if (target <= 0) return 0;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (i == slot || !canvas->elements.meta[i].USED) continue;
+        gX_GUI_Element_Layout *layout = gX_UI_Layout_Container(&elements[i]);
+        if (!layout) continue;
+        for (gX_U32 child = 0; child < layout->childCount; child++) {
+            if (layout->children[child] == target) {
+                parent = (gX_I32)elements[i].id;
+                break;
+            }
+        }
+    }
+    return parent;
+}
+
+//opencode: structured JSON layout dump v2 — element name→rect per canvas plus
+//   id/parent/container/tag/layer, the child list, the editor selection rect
+//   and the draw-truth textRect/metrics. The screen transform is applied to
+//   rects so the report matches the composite; text metrics stay in canvas
+//   buffer units and are labelled accordingly. Data source for
+//   scripts/layout_report.py, layout_sweep.py and gui-text-metric.
 gX_I32 gX_UI_Layout_Dump(const gX_I8 *path) {
     if (!path || !path[0]) return 1;
     FILE *f = fopen(path, "w");
     if (!f) return 1;
     gX_GUI_Canvas *canvases = gui.canvases.data;
-    fprintf(f, "{\"screenW\":%d,\"screenH\":%d,\"canvases\":[\n",
+    fprintf(f, "{\"schema\":2,\"screenW\":%d,\"screenH\":%d,\"canvases\":[\n",
         (gX_I32)maindata.screenWidth, (gX_I32)maindata.screenHeight);
     gX_I1 firstCanvas = 1;
     for (gX_U32 ci = 0; ci < gui.canvases.amount; ci++) {
@@ -454,8 +510,10 @@ gX_I32 gX_UI_Layout_Dump(const gX_I8 *path) {
             scaleX = canvas->canvasBox.width / (gX_F32)canvas->buffer.width;
             scaleY = canvas->canvasBox.height / (gX_F32)canvas->buffer.height;
         }
-        fprintf(f, "%s{\"index\":%d,\"name\":\"%s\",\"elements\":[\n",
-            firstCanvas ? "" : ",\n", (gX_I32)ci, canvas->name);
+        fprintf(f, "%s{\"index\":%d,\"name\":", firstCanvas ? "" : ",\n",
+            (gX_I32)ci);
+        gX_UI_Layout_JsonString(f, canvas->name);
+        fprintf(f, ",\"elements\":[\n");
         firstCanvas = 0;
         gX_I1 firstEl = 1;
         for (gX_U32 ei = 0; ei < canvas->elements.amount; ei++) {
@@ -479,11 +537,58 @@ gX_I32 gX_UI_Layout_Dump(const gX_I8 *path) {
                 }
                 elName = nameBuf;
             }
-            fprintf(f, "%s{\"name\":\"%s\",\"type\":\"%s\",\"text\":%d,\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f}",
-                firstEl ? "" : ",\n", elName,
+            gX_GUI_Element_Layout *layout = gX_UI_Layout_Container(e);
+            gX_I32 parentID = gX_UI_Layout_ParentID(canvas, elements, ei);
+            gX_GUI_Element_Text_Layout textLayout;
+            memset(&textLayout, 0, sizeof(textLayout));
+            gX_I1 hasText = 0;
+            if (e->texts.amount > 0) {
+                textLayout = gX_GUI_Element_Text_Analyze(e, 0);
+                hasText = textLayout.hasText;
+            }
+            fprintf(f, "%s{\"name\":", firstEl ? "" : ",\n");
+            gX_UI_Layout_JsonString(f, elName);
+            fprintf(f,
+                ",\"type\":\"%s\",\"text\":%d,\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f"
+                ",\"slot\":%d,\"id\":%d,\"parent\":%d,\"container\":%d"
+                ",\"tag\":%d,\"group\":%d,\"layer\":%d,\"classes\":",
                 gX_GUI_Element_Type_String((gX_I32)e->type),
-                e->texts.amount > 0 ? 1 : 0,
+                hasText ? 1 : 0, x, y, w, h,
+                (gX_I32)ei, (gX_I32)e->id, parentID, layout ? 1 : 0,
+                (gX_I32)e->tag, (gX_I32)e->tag, (gX_I32)e->layer);
+            gX_UI_Layout_JsonString(f, e->cssClass);
+            fprintf(f, ",\"children\":[");
+            if (layout) {
+                for (gX_U32 child = 0; child < layout->childCount; child++) {
+                    fprintf(f, "%s%d", child ? "," : "",
+                        layout->children[child]);
+                }
+            }
+            fprintf(f,
+                "],\"selectionRect\":{\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f}",
                 x, y, w, h);
+            if (hasText) {
+                gX_F32 tx = offX + textLayout.bounds.x * scaleX;
+                gX_F32 ty = offY + textLayout.bounds.y * scaleY;
+                gX_F32 tw = textLayout.bounds.width * scaleX;
+                gX_F32 th = textLayout.bounds.height * scaleY;
+                fprintf(f,
+                    ",\"textRect\":{\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f}"
+                    ",\"textMetrics\":{\"space\":\"buffer\",\"measureW\":%.1f,"
+                    "\"measureH\":%.1f,\"naturalW\":%.1f,\"naturalH\":%.1f,"
+                    "\"lineHeight\":%.1f,\"lineCount\":%d,\"shrink\":%.3f,"
+                    "\"wraps\":%d,\"truncated\":%d,\"overflowX\":%d,"
+                    "\"overflowY\":%d}",
+                    tx, ty, tw, th,
+                    textLayout.measure.x, textLayout.measure.y,
+                    textLayout.natural.x, textLayout.natural.y,
+                    textLayout.lineHeight, (gX_I32)textLayout.lineCount,
+                    textLayout.shrinkScale, (gX_I32)textLayout.wraps,
+                    (gX_I32)textLayout.truncated,
+                    (gX_I32)textLayout.overflowX,
+                    (gX_I32)textLayout.overflowY);
+            }
+            fprintf(f, "}");
             firstEl = 0;
         }
         fprintf(f, "]}");

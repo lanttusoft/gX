@@ -67,9 +67,43 @@ def main():
     if elements < 1:
         print("LAYOUT_DUMP_CHECK: no elements", file=sys.stderr)
         return 1
+    if data.get("schema") != 2:
+        print("LAYOUT_DUMP_CHECK: schema is not 2", file=sys.stderr)
+        return 1
+    hierarchy_fields = 0
+    text_rects = 0
+    for canvas in canvases:
+        for element in canvas.get("elements", []):
+            for key in ("slot", "id", "parent", "container", "tag", "group",
+                        "layer", "children", "selectionRect"):
+                if key not in element:
+                    print(f"LAYOUT_DUMP_CHECK: element missing {key}",
+                          file=sys.stderr)
+                    return 1
+            if not isinstance(element["children"], list):
+                print("LAYOUT_DUMP_CHECK: children is not an array",
+                      file=sys.stderr)
+                return 1
+            hierarchy_fields += 1
+            if element.get("text"):
+                text_rect = element.get("textRect")
+                if not isinstance(text_rect, dict):
+                    print("LAYOUT_DUMP_CHECK: text element missing textRect",
+                          file=sys.stderr)
+                    return 1
+                for key in ("x", "y", "w", "h"):
+                    if not isinstance(text_rect.get(key), (int, float)):
+                        print(f"LAYOUT_DUMP_CHECK: textRect missing numeric {key}",
+                              file=sys.stderr)
+                        return 1
+                text_rects += 1
+    if hierarchy_fields < 1 or text_rects < 1:
+        print("LAYOUT_DUMP_CHECK: hierarchy or textRect was not exercised",
+              file=sys.stderr)
+        return 1
 
     print(f"LAYOUT_DUMP_CHECK: PASS — {len(canvases)} canvas, {elements} elements "
-          f"at frame {DUMP_FRAME}")
+          f"({text_rects} text rects) at frame {DUMP_FRAME}")
     return 0
 
 

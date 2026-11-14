@@ -12,9 +12,21 @@ from pathlib import Path
 import layout_report
 
 
-def element(name, kind, x, y, w, h, text=False):
-    return {"name": name, "type": kind, "text": 1 if text else 0,
-            "x": x, "y": y, "w": w, "h": h}
+def element(name, kind, x, y, w, h, text=False, selection_rect=None,
+            text_rect=None):
+    value = {"name": name, "type": kind, "text": 1 if text else 0,
+             "x": x, "y": y, "w": w, "h": h}
+    if selection_rect is not None:
+        value["selectionRect"] = dict(zip(("x", "y", "w", "h"),
+                                          selection_rect))
+    if text_rect is not None:
+        value["textRect"] = dict(zip(("x", "y", "w", "h"), text_rect))
+        value["textMetrics"] = {"space": "buffer", "measureW": text_rect[2],
+                                "measureH": text_rect[3], "naturalW": text_rect[2],
+                                "naturalH": text_rect[3], "lineHeight": text_rect[3],
+                                "lineCount": 1, "shrink": 1.0, "wraps": 0,
+                                "truncated": 0, "overflowX": 0, "overflowY": 0}
+    return value
 
 
 def synthetic_dump():
@@ -32,6 +44,27 @@ def synthetic_dump():
                 ],
             },
             {"name": "Empty", "elements": []},
+        ],
+    }
+
+
+def synthetic_v2_dump():
+    return {
+        "schema": 2,
+        "screenW": 100,
+        "screenH": 100,
+        "canvases": [
+            {
+                "name": "Main",
+                "elements": [
+                    element("fits", "LABEL", 10, 10, 40, 20, text=True,
+                            selection_rect=(10, 10, 40, 20),
+                            text_rect=(20, 14, 20, 10)),
+                    element("escapes", "LABEL", 10, 40, 20, 10, text=True,
+                            selection_rect=(10, 40, 20, 10),
+                            text_rect=(8, 40, 24, 10)),
+                ],
+            },
         ],
     }
 
@@ -85,6 +118,23 @@ class AnalysisTests(unittest.TestCase):
         contexts = {tuple(item["context"]) for item in scene["overlaps"]}
         self.assertTrue(any("full-screen" in context for context in contexts))
         self.assertTrue(any("contains" in context for context in contexts))
+
+    def test_text_rect_outside_selection_is_reported(self):
+        scene = layout_report.analyze_dump(synthetic_v2_dump(), "title")
+        self.assertEqual(scene["text_count"], 2)
+        self.assertEqual(len(scene["text_mismatches"]), 1)
+        mismatch = scene["text_mismatches"][0]
+        self.assertEqual(mismatch["element"], "escapes")
+        self.assertEqual(mismatch["text_rect"], [8.0, 40.0, 24.0, 10.0])
+        markdown = layout_report.render_markdown({
+            "width": 100, "height": 100, "frame": 8,
+            "scenes": [scene], "notes": list(layout_report.NOTES),
+            "totals": {"scenes": 1, "canvases": 1, "elements": 2,
+                       "offscreen": 0, "overlaps": 0, "text": 2,
+                       "text_mismatches": 1},
+        })
+        self.assertIn("### Text/highlight mismatches (1)", markdown)
+        self.assertIn("escapes", markdown)
 
     def test_ordering_is_deterministic(self):
         first = layout_report.analyze_dump(synthetic_dump(), "title")
