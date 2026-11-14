@@ -1,5 +1,10 @@
 # Paper 1 — The Rasterizer's Oracle: progressive pathtracing as an audit instrument
 
+<!-- //ai: research note; AI-assisted drafting and measurement tooling. -->
+
+Status: **research note** (measurements from the 2026-10 tree). Not
+peer-reviewed; numbers and gate results are revision-specific.
+
 *Two-minute version: a game engine that can't check its own lighting is
 flying blind. One sample per pixel, a new seed every frame, accumulated
 through the TAA history buffer you already own — and every lighting audit
@@ -483,3 +488,47 @@ better instrument in-engine: TEMP shader witness rows + CPU causal join
   sampler, NOT the copy, NOT precision (F16 quantum accounted), NOT
   jitter, NOT velocity path.
 - Gates on reverted tree: VALIDATE 0, kernel OK, suite/matrix PASS.
+
+## References
+
+- Robert L. Cook and Kenneth E. Torrance. “A Reflectance Model for Computer
+  Graphics.” *ACM Transactions on Graphics* 1(1):7–24, 1982.
+  <https://doi.org/10.1145/357290.357293> — microfacet BRDF baseline.
+- Bruce Walter, Stephen R. Marschner, Hongsong Li and Kenneth E. Torrance.
+  “Microfacet Models for Refraction through Rough Surfaces.” *EGSR 2007*,
+  pp. 195–206. <https://doi.org/10.2312/EGWR/EGSR07/195-206> — GGX distribution.
+- Christophe Schlick. “An Inexpensive BRDF Model for Physically-based
+  Rendering.” *Computer Graphics Forum* 13(3):233–246, 1994.
+  <https://doi.org/10.1111/1467-8659.1330233> — Schlick Fresnel/geometry.
+- Brian Karis. “High-Quality Temporal Supersampling.” *SIGGRAPH 2014
+  Advances in Real-Time Rendering in Games* course.
+  <https://advances.realtimerendering.com/s2014/index.html> — TAA history and
+  variance clipping.
+- J. H. Halton. “On the efficiency of certain quasi-random sequences of points
+  in evaluating multi-dimensional integrals.” *Numerische Mathematik*
+  2:84–90, 1960. <https://doi.org/10.1007/BF01386213> — Halton(2,3) jitter.
+- Eric Veach. “Robust Monte Carlo Methods for Light Transport Simulation.”
+  PhD thesis, Stanford University, 1997.
+  <https://graphics.stanford.edu/papers/veach_thesis/> — Monte Carlo transport
+  and multiple importance sampling.
+
+## Code and asset lineage
+
+The oracle reuses gX-owned `taa.c`, the TAA resolve shader, the GFX G-buffer
+and the CPU reference in `scripts/oracle_cpu_path.py`; it does not copy a
+third-party renderer. raylib and the shader/math references used by the
+renderer are covered by [`license/NOTICE.md`](../../license/NOTICE.md). No
+third-party assets were added.
+
+## AI assistance
+
+AI-assisted drafting and measurement tooling; the author of record owns the
+claims and the review. This is not an independently peer-reviewed publication.
+
+## Reproduction
+
+The named `oracle-*` gates in the text (for example
+`make oracle-path-check`, `make oracle-bounce-check`,
+`make oracle-hdr-check`, `make oracle-gpu-check`) are the focused evidence;
+captures use the fixed seed and frame conditions recorded in each gate. Results
+are tied to the 2026-10 tree and should be re-run on later revisions.

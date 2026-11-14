@@ -1,5 +1,10 @@
 # Paper 2 — Terrain belongs in the G-buffer
 
+<!-- //ai: research note; AI-assisted drafting and measurement tooling. -->
+
+Status: **research note** (measurements from the 2026-09 tree). Not
+peer-reviewed; numbers and gate results are revision-specific.
+
 *Two-minute version: screenspace effects shouldn't know what a mountain
 is. If raymarched terrain writes standard depth and color, eleven
 effects support infinite terrain with no terrain-specific code.*
@@ -267,3 +272,46 @@ planar-fog): depth + color + all classifiers.
 - Main-pass numbers bit-identical through the refactor (upload +
   stats cores extracted with proofs).
 - Gates: suite/matrix PASS, VALIDATE 0, kernel OK.
+
+## References
+
+- Takafumi Saito and Tokiichiro Takahashi. “Comprehensible Rendering of 3-D
+  Shapes.” *ACM SIGGRAPH Computer Graphics* 24(4):197–206, 1990.
+  <https://doi.org/10.1145/97880.97901> — G-buffer/deferred-style separation of
+  geometry attributes from shading.
+- Robert L. Cook and Kenneth E. Torrance. “A Reflectance Model for Computer
+  Graphics.” *ACM Transactions on Graphics* 1(1):7–24, 1982.
+  <https://doi.org/10.1145/357290.357293> — microfacet BRDF baseline.
+- Bruce Walter, Stephen R. Marschner, Hongsong Li and Kenneth E. Torrance.
+  “Microfacet Models for Refraction through Rough Surfaces.” *EGSR 2007*,
+  pp. 195–206. <https://doi.org/10.2312/EGWR/EGSR07/195-206> — GGX distribution.
+- Christophe Schlick. “An Inexpensive BRDF Model for Physically-based
+  Rendering.” *Computer Graphics Forum* 13(3):233–246, 1994.
+  <https://doi.org/10.1111/1467-8659.1330233> — Schlick Fresnel.
+- Brian Karis. “High-Quality Temporal Supersampling.” *SIGGRAPH 2014
+  Advances in Real-Time Rendering in Games* course.
+  <https://advances.realtimerendering.com/s2014/index.html> — velocity/TAA
+  context.
+- Inigo Quilez. “Raymarching Distance Fields.”
+  <https://iquilezles.org/articles/raymarchingdf/> — signed-distance
+  raymarching reference.
+
+## Code and asset lineage
+
+The terrain pass is gX-owned code in `src/renderer/raymarch/` and
+`src/renderer/gfx/`; it reuses the existing procedural terrain, GFX G-buffer
+and TAA/velocity paths. raylib and the cited shader/math references are
+covered by [`license/NOTICE.md`](../../license/NOTICE.md); no third-party
+terrain assets were added.
+
+## AI assistance
+
+AI-assisted drafting and measurement tooling; the author of record owns the
+claims and the review. This is not an independently peer-reviewed publication.
+
+## Reproduction
+
+The focused gates are the named `gfx-raymarch-*`, `gfx-battle-*` and
+`gfx-pp-*` checks in the text, with the captured frame and camera conditions
+recorded there. Results are tied to the 2026-09 tree and should be re-run on
+later revisions.

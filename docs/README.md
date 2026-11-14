@@ -161,6 +161,8 @@ Start here:
 - [gX — tooling scope](tooling_scope.md)
 - [gX — UI audit (layout, discoverability, ease of use)](ui_audit.md)
 - [gX — UI battle-scene audit (HUD review)](ui_battle_audit.md)
+- [Research papers — citing and attribution contract](papers/README.md) —
+  rasterizer-oracle and terrain G-buffer notes, their references and lineage.
 - [UI diff](ui_diff.md)
 - [gX — UI title-scene audit (front-end flows)](ui_title_audit.md)
 
