@@ -18,7 +18,8 @@ Start here:
   concepts such as ENPC, distributed role splits, alternate renderers,
   Vulkan/retro backends, self-modifying code, GR/QM physics labs, NP-hard
   optimization, multi-GPU, 2D/3D fluid, tessellation, neural-network and
-  diffusion-model experiments, AAA rendering directions and a stable C ABI;
+  diffusion-model experiments, AAA rendering directions, a stable C ABI,
+  formally verified text layout and a GPU differential/conformance lab;
   no plan, no promise and no authorization to implement.
 - [gX and the C ABI](c_abi.md) — source compatibility, module ABI and the
   research case for a narrow binary-stable shim.
@@ -163,6 +164,8 @@ Start here:
 - [gX — UI battle-scene audit (HUD review)](ui_battle_audit.md)
 - [Research papers — citing and attribution contract](papers/README.md) —
   rasterizer-oracle and terrain G-buffer notes, their references and lineage.
+- [Citations and external sources](citations.md) — the DOI/URL ledger used by
+  the papers, the claim it supports and the citation-not-license policy.
 - [UI diff](ui_diff.md)
 - [gX — UI title-scene audit (front-end flows)](ui_title_audit.md)
 

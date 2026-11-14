@@ -56,3 +56,17 @@ author's review are the evidence.
 
 - [Paper 1 — The Rasterizer's Oracle](paper_1_oracle.md)
 - [Paper 2 — Terrain belongs in the G-buffer](paper_2_gbuffer_terrain.md)
+
+## Citation ledger
+
+Every DOI used by a paper must also appear in
+[`docs/citations.md`](../citations.md), with the work, primary/secondary kind,
+the claim it supports, the rights/quotation note and the access date. The
+ledger is a finding aid, not a license: redistribution rights are recorded in
+[`license/NOTICE.md`](../../license/NOTICE.md) and
+[`license/provenance.json`](../../license/provenance.json).
+
+`make paper-attribution-check` enforces the mechanical contract: required
+sections, the `Status` and `//ai` markers, DOI syntax, ledger coverage, paper
+index links and the lineage links. It does not fetch the network or validate
+the truth of a claim.

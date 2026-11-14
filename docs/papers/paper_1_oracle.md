@@ -517,8 +517,9 @@ better instrument in-engine: TEMP shader witness rows + CPU causal join
 The oracle reuses gX-owned `taa.c`, the TAA resolve shader, the GFX G-buffer
 and the CPU reference in `scripts/oracle_cpu_path.py`; it does not copy a
 third-party renderer. raylib and the shader/math references used by the
-renderer are covered by [`license/NOTICE.md`](../../license/NOTICE.md). No
-third-party assets were added.
+renderer are covered by [`license/NOTICE.md`](../../license/NOTICE.md); the
+resource manifest is [`license/provenance.json`](../../license/provenance.json).
+No third-party assets were added.
 
 ## AI assistance
 

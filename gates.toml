@@ -967,6 +967,16 @@ cache = "content"
 inputs = ["scripts/sbom.py", "scripts/test_sbom.py", "sbom/", "license/", "external/raylib/src/raylib.h", "src/tools/imgui/imgui.h"]
 description = "SPDX 2.3 SBOM freshness and license inventory."
 
+#ai: citation ledger and paper-attribution contract; docs-only, no network.
+[gate.paper-attribution]
+script = "paper_attribution_check.py"
+args = ["--strict"]
+tier = ["quick"]
+group = "tooling"
+cache = "content"
+inputs = ["scripts/paper_attribution_check.py", "scripts/test_paper_attribution.py", "docs/papers/", "docs/citations.md", "license/"]
+description = "paper sections, status/AI markers, DOI syntax and citation-ledger coverage."
+
 [gate.reproducible-build]
 script = "reproducible_build_check.py"
 args = []

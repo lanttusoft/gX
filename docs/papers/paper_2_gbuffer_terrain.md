@@ -301,8 +301,9 @@ planar-fog): depth + color + all classifiers.
 The terrain pass is gX-owned code in `src/renderer/raymarch/` and
 `src/renderer/gfx/`; it reuses the existing procedural terrain, GFX G-buffer
 and TAA/velocity paths. raylib and the cited shader/math references are
-covered by [`license/NOTICE.md`](../../license/NOTICE.md); no third-party
-terrain assets were added.
+covered by [`license/NOTICE.md`](../../license/NOTICE.md); the resource
+manifest is [`license/provenance.json`](../../license/provenance.json). No
+third-party terrain assets were added.
 
 ## AI assistance
 
@@ -312,6 +313,7 @@ claims and the review. This is not an independently peer-reviewed publication.
 ## Reproduction
 
 The focused gates are the named `gfx-raymarch-*`, `gfx-battle-*` and
-`gfx-pp-*` checks in the text, with the captured frame and camera conditions
-recorded there. Results are tied to the 2026-09 tree and should be re-run on
-later revisions.
+`gfx-pp-*` checks in the text, for example `make gfx-raymarch-check`,
+`make gfx-battle-check` and `make gfx-pp-check`, with the captured frame and
+camera conditions recorded there. Results are tied to the 2026-09 tree and
+should be re-run on later revisions.

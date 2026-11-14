@@ -183,6 +183,7 @@ check: all
 	python3 scripts/secret_scan.py
 	python3 scripts/sbom.py --check
 	$(MAKE) -s asset-clearance-check
+	$(MAKE) -s paper-attribution-check
 	$(MAKE) -s compiler-check
 	@echo "== [gX CI] hardware report =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/hw_report_check.py
@@ -331,6 +332,7 @@ check-fast: all
 	@echo "== [gX fast] attribution =="
 	python3 scripts/attribution_audit.py --strict
 	python3 scripts/script_license_audit.py --strict
+	$(MAKE) -s paper-attribution-check
 	@echo "== [gX fast] compressed texture sidecars =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/texture_assets_check.py
 	@echo "== [gX fast] secret scan + SBOM =="
@@ -1235,6 +1237,14 @@ version-gate:
 .PHONY: attribution-check
 attribution-check:
 	python3 scripts/attribution_audit.py --strict
+
+#ai: research-paper attribution gate — sections, status/AI markers, DOI syntax,
+#   paper-index links and citation-ledger coverage. Docs-only; no network fetch.
+.PHONY: paper-attribution-check
+paper-attribution-check:
+	@echo "== [gX CI] research-paper attribution =="
+	python3 -m unittest discover -s scripts -p test_paper_attribution.py
+	python3 scripts/paper_attribution_check.py --strict
 
 #opencode: resource provenance manifest audit (generates license/ATTRIBUTIONS.md).
 provenance-check:
