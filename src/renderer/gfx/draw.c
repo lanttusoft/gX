@@ -2805,6 +2805,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_Float(sha, gfx->ssr.waterHalfSizeLoc,
                     ssrHalfSize);
             }
+            if (gfx->ssr.waterCenterLoc >= 0)
+                gX_Shader_SetValue_V2(sha, gfx->ssr.waterCenterLoc,
+                    gfx->water.poolCenter);
             //opencode: v0.1.15 — water SSR wave/ripple uniforms (analytic normal).
             //   Wave dirs/params match water_upload_uniforms (dirs in radians).
             if (ssrHasWater) {

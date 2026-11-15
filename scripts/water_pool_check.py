@@ -180,10 +180,14 @@ def source_checks():
         (fragment, "uniform float poolHalfSize"),
         (fragment, "float halfSize = poolHalfSize"),
         (ssr, "uniform float waterHalfSize"),
-        (ssr, "abs(worldPos.x) <= waterHalfSize"),
+        (ssr, "uniform vec2 waterCenter"),
+        (ssr, "abs(worldPos.x - waterCenter.x) <= waterHalfSize"),
         (ssr_header, "waterHalfSizeLoc"),
+        (ssr_header, "waterCenterLoc"),
         (update, '"waterHalfSize"'),
+        (update, '"waterCenter"'),
         (draw, "GX_WATER_POOL_EDGE_MARGIN"),
+        (draw, "gfx->ssr.waterCenterLoc"),
         (panel, "pool half size"),
     )
     missing = [item for source, item in required if item not in source]

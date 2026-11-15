@@ -86,6 +86,7 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  sunColorLoc;
     gX_I32  waterYLoc;
     gX_I32  waterHalfSizeLoc;
+    gX_I32  waterCenterLoc;
     gX_I32  hasWaterLoc;
     gX_I32  waterWaveCountLoc;
     gX_I32  waterWaveDirsLoc;

@@ -251,9 +251,13 @@ exact repeat and a rejected outside footstep. The depth-tint slice adds
 `depthTintEnabled`/`depthDensity`, using the existing scene-depth capture to
 keep shallow water light and move deeper water toward the deep color, with
 exact density-zero/missing-depth/repeat fallbacks; `make water-depth-tint-check`
-covers shallow/deep planes and the diagnostic factor ordering. Remaining: real
-gameplay/physics footstep bridge, footstep cadence/audio and the optional RTT
-atlas. Full matrix PASS — 122/122 at `c0a6d63`; the depth-tint gate runs in
+covers shallow/deep planes and the diagnostic factor ordering. The
+physics-entry bridge configures the bounded GFX surface over the `--physics`
+pool and feeds fluid surface entries into `SpawnFootstepRipple`;
+`make physics-water-entry-check` verifies entries=3/ripples=3, fixed-dt
+byte-identical repeat and a water-off zero control. Remaining:
+character/gameplay foot-contact bridge, footstep cadence/audio and the optional
+RTT atlas. Full matrix PASS — 122/122 at `c0a6d63`; the depth-tint gate runs in
 18.2 s, the bounded-pool gate in 12.8 s and the footstep gate in 8.7 s. No
 default pipeline change beyond the opt-in fields.
 

@@ -27,6 +27,7 @@ uniform float ripplePhase[16];
 uniform float rippleHeightScale = 1.0;
 //ai: authored visible pool extent; the default matches the 40x40 plane.
 uniform float poolHalfSize = 20.0;
+uniform vec2 poolCenter = vec2(0.0);
 
 uniform float time;
 uniform int   velocityMode = 0;
@@ -190,8 +191,8 @@ void main()
 
     //opencode: edge distance for shore foam - distance from nearest pool edge
     float halfSize = poolHalfSize;
-    float dx = abs(pos.x);
-    float dz = abs(pos.z);
+    float dx = abs(pos.x - poolCenter.x);
+    float dz = abs(pos.z - poolCenter.y);
     fragEdgeDist = min(halfSize - dx, halfSize - dz);
     fragEdgeDist = clamp(fragEdgeDist, 0.0, 2.0);  // margin = 2.0
 }

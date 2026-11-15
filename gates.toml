@@ -1025,6 +1025,16 @@ cache = "content"
 inputs = ["scripts/water_depth_tint_check.py", "scripts/test_water_depth_tint_check.py", "scripts/water_refraction_check.py", "scripts/water_pool_check.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "src/renderer/water.c", "src/renderer/water.h", "src/renderer/gfx/schema.c", "src/tools/gfx/water_panel.cpp", "resources/shader/water.frag"]
 description = "Depth-based shallow tint: shallow/deep A/B, diagnostic ordering and exact fallbacks."
 
+#ai: real physics fluid entries feed the bounded GFX pool surface.
+[gate.physics-water-entry]
+script = "physics_water_entry_check.py"
+args = []
+tier = ["quick"]
+group = "water"
+cache = "content"
+inputs = ["scripts/physics_water_entry_check.py", "scripts/test_physics_water_entry_check.py", "scripts/audit_common.py", "src/scene/physics.c", "src/renderer/water.c", "src/renderer/water.h", "src/renderer/gfx/schema.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/ssr.h", "src/tools/gfx/water_panel.cpp", "resources/shader/water.vert", "resources/shader/water.frag", "resources/shader/gfx_ssr.frag"]
+description = "Physics fluid entries feed the bounded GFX pool surface; fixed-dt repeat and water-off control."
+
 #ai: generated glass normal maps through the live refractive renderer.
 [gate.glass-normal]
 script = "glass_normal_check.py"

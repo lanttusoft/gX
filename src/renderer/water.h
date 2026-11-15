@@ -118,6 +118,7 @@ typedef struct gX_RendererWater {
     gX_I32 shader_rippleHeightScaleLoc;
     //ai: authored pool boundary shared by the surface edge and SSR footprint.
     gX_I32 shader_poolHalfSizeLoc;
+    gX_I32 shader_poolCenterLoc;
 
     // Sky/sun uniform locations
     gX_I32 shader_skyBoxLoc;
@@ -205,6 +206,8 @@ typedef struct gX_RendererWater {
     gX_F32 planeHeight;
     //ai: visible half extent of the square pool; 20 = the legacy 40x40 plane.
     gX_F32 poolHalfSize;
+    //ai: world-space pool center on the XZ plane; zero preserves legacy.
+    gX_F32v2 poolCenter;
     //ai: opt-in scene-depth tint; density 0 preserves the legacy height gradient.
     gX_I1 depthTintEnabled;
     gX_F32 depthDensity;

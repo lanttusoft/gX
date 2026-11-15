@@ -73,6 +73,7 @@ uniform int waterDepthTintDiagnostic;
 uniform float waterPlaneHeight;
 //ai: authored visible pool extent; the default matches the 40x40 plane.
 uniform float poolHalfSize = 20.0;
+uniform vec2 poolCenter = vec2(0.0);
 uniform float waterOffsetPixels;
 
 vec3 waterSceneTransmission(vec3 legacy, float alpha, vec3 normal)
@@ -425,8 +426,8 @@ void main()
         float edgeFade = 1.0;
         float halfSize = poolHalfSize;
         float margin = 2.0;
-        float dx = abs(fragPosition.x);
-        float dz = abs(fragPosition.z);
+        float dx = abs(fragPosition.x - poolCenter.x);
+        float dz = abs(fragPosition.z - poolCenter.y);
         if (dx > halfSize - margin)
             edgeFade = min(edgeFade, (halfSize - dx + margin) / margin);
         if (dz > halfSize - margin)

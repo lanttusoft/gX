@@ -84,6 +84,7 @@ uniform vec4 sunColor = vec4(1.0, 0.95, 0.85, 1.0); //opencode: vec4 - generic S
 uniform float waterY = -0.6;                  //opencode: water plane height (SSR origin)
 //ai: authored visible pool extent; keeps SSR off the transparent outside.
 uniform float waterHalfSize = 20.0;
+uniform vec2 waterCenter = vec2(0.0);
 uniform int hasWater = 0;
 //opencode: v0.1.15 - water SSR. The water surface normal is computed
 //   analytically (Gerstner + ripple, replicating water.vert) - the depth
@@ -831,8 +832,8 @@ void main() {
     //   old one-sided 2.2 bound also classified lake banks and trees as water.
     bool isWater = (hasWater == 1
         && abs(worldPos.y - waterY) < 0.8
-        && abs(worldPos.x) <= waterHalfSize
-        && abs(worldPos.z) <= waterHalfSize);
+        && abs(worldPos.x - waterCenter.x) <= waterHalfSize
+        && abs(worldPos.z - waterCenter.y) <= waterHalfSize);
 
     //opencode: robust normal - analytic screen-space derivatives of the
     //   reconstructed world position. The old 1px neighbour cross-product

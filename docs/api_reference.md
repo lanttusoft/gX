@@ -340,9 +340,10 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `(0.01, 0.01)`, including when loaded after an authored rate in the same process.
   <!-- //ai: authored pool bounds are backward-compatible. -->
   `water.poolHalfSize` sets the square full-water half-extent (default `20` = the
-  legacy 40x40 plane); the 2-unit edge fade extends outward. It is saved by the
-  GFX editor, propagated to the water and SSR shaders, and
-  `gX_RendererWater_Contains`/ripple spawns reject positions outside it.
+  legacy 40x40 plane); the 2-unit edge fade extends outward. `water.poolCenter`
+  places that square in world XZ (default `(0, 0)`). Both are saved by the GFX
+  editor, propagated to the water and SSR shaders, and
+  `gX_RendererWater_Contains`/ripple spawns reject positions outside the pool.
   <!-- //ai: opt-in depth tint retains the legacy gradient on fallback. -->
   `water.depthTintEnabled` and `water.depthDensity` opt into a scene-depth tint:
   shallow water keeps the light color and deeper water moves toward the deep

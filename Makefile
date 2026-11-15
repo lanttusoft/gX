@@ -388,6 +388,8 @@ check-fast: all
 	$(MAKE) -s water-pool-check
 	@echo "== [gX fast] depth shallow tint =="
 	$(MAKE) -s water-depth-tint-check
+	@echo "== [gX fast] physics water entry =="
+	$(MAKE) -s physics-water-entry-check
 	@echo "== [gX fast] generated glass normals =="
 	$(MAKE) -s glass-normal-check
 	@echo "== [gX fast] GFX editor guide =="
@@ -727,6 +729,13 @@ water-depth-tint-check: all
 	@echo "== [gX CI] depth shallow tint =="
 	python3 -m unittest discover -s scripts -p test_water_depth_tint_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_depth_tint_check.py
+
+#ai: real physics fluid entries feed the bounded GFX pool surface.
+.PHONY: physics-water-entry-check
+physics-water-entry-check: all
+	@echo "== [gX CI] physics water entry =="
+	python3 -m unittest discover -s scripts -p test_physics_water_entry_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/physics_water_entry_check.py
 
 #ai: live generated glass normal fixtures — injected map, distinct maps, no-map
 #   control and deterministic repeat.

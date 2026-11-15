@@ -126,6 +126,7 @@ gX_I32 gX_RendererWater_Load(gX_RendererWater *water)
     water->sunBrightnessVal = 1.5f;
     water->planeHeight = -0.6f;
     water->poolHalfSize = GX_WATER_POOL_HALF_SIZE_DEFAULT;
+    water->poolCenter = (gX_F32v2){0.0f, 0.0f};
     water->depthTintEnabled = false;
     water->depthDensity = GX_WATER_DEPTH_DENSITY_DEFAULT;
     water->tint = gX_WHITE;
@@ -222,6 +223,8 @@ static gX_I0 water_gpu_load(gX_I0 *arg)
         gX_Shader_GetLocation(water->shader, "rippleHeightScale");
     water->shader_poolHalfSizeLoc =
         gX_Shader_GetLocation(water->shader, "poolHalfSize");
+    water->shader_poolCenterLoc =
+        gX_Shader_GetLocation(water->shader, "poolCenter");
     for (gX_I32 i = 0; i < GX_WATER_MAX_RIPPLES; i++)
     {
         gX_I8 name[64];
@@ -419,6 +422,8 @@ static gX_I0 water_gpu_unload(gX_I0 *arg)
 
 //ai: deterministic shallow-pool lab source; gameplay owns real foot contacts.
 static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water);
+//ai: frame-29 trace is generic so physics/scene entry sources can use it too.
+static gX_I0 water_ripple_trace(gX_RendererWater *water);
 
 //ai: periodic sources can stop independently while ripples decay smoothly at any frame rate.
 gX_I0 gX_RendererWater_Update(gX_RendererWater *water)
@@ -559,6 +564,7 @@ gX_I0 gX_RendererWater_Update(gX_RendererWater *water)
             gX_Audio_Gen_Play(freq, 400, GX_AUDIO_WAVE_SINE, vol);
         }
     }
+    water_ripple_trace(water);
 }
 
 //opencode: upload shader uniforms common to both Draw and DrawTo
@@ -628,6 +634,9 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
     if (water->shader_poolHalfSizeLoc >= 0)
         gX_Shader_SetValue_Float(sha, water->shader_poolHalfSizeLoc,
             water->poolHalfSize);
+    if (water->shader_poolCenterLoc >= 0)
+        gX_Shader_SetValue_V2(sha, water->shader_poolCenterLoc,
+            water->poolCenter);
     for (gX_I32 i = 0; i < water->rippleCount && i < GX_WATER_MAX_RIPPLES; i++)
     {
         if (water->shader_ripplePosLoc[i] >= 0)
@@ -1030,8 +1039,8 @@ gX_I0 gX_RendererWater_SpawnRipple(gX_RendererWater *water, gX_F32 x, gX_F32 z,
 gX_I1 gX_RendererWater_Contains(gX_RendererWater *water, gX_F32 x, gX_F32 z)
 {
     if (!water || water->poolHalfSize <= 0.0f) return 1;
-    return fabsf(x) <= water->poolHalfSize
-        && fabsf(z) <= water->poolHalfSize;
+    return fabsf(x - water->poolCenter.x) <= water->poolHalfSize
+        && fabsf(z - water->poolCenter.y) <= water->poolHalfSize;
 }
 
 //ai: footsteps use a small bounded amplitude and recycle the weakest slot so
@@ -1092,18 +1101,21 @@ static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water)
         gX_RendererWater_SpawnFootstepRipple(water,
             water->poolHalfSize + 1.0f, 0.0f, testAmp);
     }
+}
+
+static gX_I0 water_ripple_trace(gX_RendererWater *water)
+{
     const gX_I8 *trace = getenv("GX_WATER_RIPPLE_TRACE");
-    if (trace && trace[0] != '0' && trace[0] != '\0'
-        && maindata.frameCount == 29) {
-        gX_F32 heightAbsSum = 0.0f;
-        for (gX_I32 i = 0; i < water->rippleCount; i++) {
-            heightAbsSum += fabsf(gX_RendererWater_GetHeight(water,
-                water->ripplePos[i].x, water->ripplePos[i].y));
-        }
-        gX_TraceLog(gX_LOG_NOTICE,
-            "WATER_RIPPLE_TRACE: count=%d heightScale=%.3f heightAbsSum=%.6f",
-            water->rippleCount, water->rippleHeightScale, heightAbsSum);
+    if (!trace || trace[0] == '0' || trace[0] == '\0'
+        || maindata.frameCount != 29) return;
+    gX_F32 heightAbsSum = 0.0f;
+    for (gX_I32 i = 0; i < water->rippleCount; i++) {
+        heightAbsSum += fabsf(gX_RendererWater_GetHeight(water,
+            water->ripplePos[i].x, water->ripplePos[i].y));
     }
+    gX_TraceLog(gX_LOG_NOTICE,
+        "WATER_RIPPLE_TRACE: count=%d heightScale=%.3f heightAbsSum=%.6f",
+        water->rippleCount, water->rippleHeightScale, heightAbsSum);
 }
 
 //opencode: evaluate Gerstner wave + ripple height at a world (x,z) position.

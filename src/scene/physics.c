@@ -701,6 +701,22 @@ static gX_I32 gX_ScenePhysics_SpawnIronPiece(gX_ScenePhysics *scene,
 static gX_I0 gX_ScenePhysics_SetWater(gX_ScenePhysics *scene,
     gX_RendererGFX *gfx, gX_I1 enabled) {
     scene->waterEnabled = enabled ? 1 : 0;
+    if (gfx) {
+        //ai: the pool's GFX surface is bounded to the basin and driven by the
+        //    same fluid-entry events as the splash bursts.
+        gfx->state.ENABLE_WATER = enabled ? 1 : 0;
+        gfx->water.automaticRipples = false;
+        gfx->water.calmWater = 1;
+        if (enabled) {
+            gfx->water.planeHeight = GX_SCENE_PHYSICS_POOL_SURFACE + 0.01f;
+            gfx->water.poolCenter = (gX_F32v2){
+                GX_SCENE_PHYSICS_POOL_CENTER_X,
+                GX_SCENE_PHYSICS_POOL_CENTER_Z};
+            gfx->water.poolHalfSize = GX_SCENE_PHYSICS_POOL_SIZE * 0.5f - 0.05f;
+            gfx->water.rippleHeightScale = 0.0f;
+            gfx->water.waveCount = 0;
+        }
+    }
     if (!enabled) {
         gX_PhysicsFluid_Reset();
         if (gfx && scene->waterModel >= 0) {
@@ -1638,6 +1654,29 @@ static gX_I1 gX_ScenePhysics_Underwater(gX_ScenePhysics *scene, gX_F32v3 pos) {
 //   Fluid entry events drain into white-blue splash bursts alongside.
 static gX_I0 gX_ScenePhysics_ImpactUpdate(gX_ScenePhysics *scene,
     gX_RendererGFX *gfx) {
+    //ai: fluid entries feed the GFX surface before the FX-only early return.
+    static gX_I32 s_physicsWaterEntries = 0;
+    gX_I32 bridgeCount = gX_PhysicsFluid_EventCount();
+    for (gX_I32 i = 0; i < bridgeCount; i++) {
+        gX_PhysicsFluid_Event event;
+        if (!gX_PhysicsFluid_EventGet(i, &event)) continue;
+        if (gfx && gfx->state.ENABLE_WATER && gfx->water.loadingstate.loaded) {
+            gX_F32 kick = event.speed / (event.speed + 4.0f);
+            gX_RendererWater_SpawnFootstepRipple(&gfx->water,
+                event.position.x, event.position.z, 0.02f + 0.04f * kick);
+        }
+        s_physicsWaterEntries++;
+    }
+    const gX_I8 *waterTrace = getenv("GX_PHYSICS_WATER_TRACE");
+    if (waterTrace && waterTrace[0] != '0' && waterTrace[0] != '\0'
+        && maindata.frameCount == 29) {
+        gX_TraceLog(gX_LOG_NOTICE,
+            "PHYSICS_WATER_TRACE: entries=%d ripples=%d half=%.2f center=%.1f,%.1f",
+            s_physicsWaterEntries, gfx ? gfx->water.rippleCount : 0,
+            gfx ? gfx->water.poolHalfSize : 0.0f,
+            gfx ? gfx->water.poolCenter.x : 0.0f,
+            gfx ? gfx->water.poolCenter.y : 0.0f);
+    }
     if (!scene->sparksEnabled && !scene->decalsEnabled && !scene->sfxEnabled) {
         scene->impactCount = 0;
         scene->impactHead = 0;
@@ -3464,6 +3503,17 @@ gX_I32 gX_ScenePhysics_Unload(gX_ScenePhysics *scene) {
         gX_PhysicsCollider_Destroy(physics.world, scene->moundCollider);
     }
     scene->moundCollider = gX_PHYSICS_COLLIDER_NULL;
+    //ai: do not leak the physics pool's GFX surface into the next scene.
+    gX_RendererGFX *gfx = gX_ScenePhysics_GFX();
+    if (gfx) {
+        gfx->state.ENABLE_WATER = 0;
+        gfx->water.planeHeight = 0.0f;
+        gfx->water.poolCenter = (gX_F32v2){0.0f, 0.0f};
+        gfx->water.poolHalfSize = GX_WATER_POOL_HALF_SIZE_DEFAULT;
+        gfx->water.automaticRipples = true;
+        gfx->water.calmWater = 0;
+        gfx->water.rippleHeightScale = 1.0f;
+    }
     scene->loaded = false;
     gX_TraceLog(gX_LOG_NOTICE, "PHYSICS_SCENE: Unloaded");
     return 0;
