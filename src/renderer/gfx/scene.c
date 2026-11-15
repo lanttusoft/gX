@@ -1272,6 +1272,57 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
     }
 
     if (arguments.showcaseMinimal) {
+        //ai: known-alpha compositing fixture on the proven minimal scene path.
+        if (arguments.transparencyLab) {
+            gfx->state.ENABLE_PROCEDURAL_SKY = 0;
+            gfx->state.ENABLE_SKYBOX = 0;
+            gfx->state.ENABLE_ACES_TONEMAP = 0;
+            gfx->state.ENABLE_AGX_TONEMAP = 0;
+            gfx->state.ENABLE_GAMMA_CORRECTION = 0;
+            gfx->state.ENABLE_LIGHTING_AMBIENT = 0;
+            gfx->state.ENABLE_LIGHTING_DIFFUSE = 0;
+            gfx->state.ENABLE_LIGHTING_SPECULAR = 0;
+            gfx->state.ENABLE_PHONG = 0;
+            gfx->state.ENABLE_GOURAUD = 0;
+            gfx->state.ENABLE_REFLECTIONS = 0;
+            gfx->state.ENABLE_SSR = 0;
+            gfx->state.ENABLE_SSAO = 0;
+            gfx->state.ENABLE_BLOOM = 0;
+            gfx->state.ENABLE_TAA = 0;
+            gfx->state.ENABLE_FOG = 0;
+            gfx->state.ENABLE_SHADOWS = 0;
+            gfx->sky.color = (gX_Color){0, 0, 0, 255};
+            gX_I1 swap = 0;
+            {
+                const gX_I8 *hook = getenv("GX_T_TRANSPARENCY_SWAP");
+                if (hook && hook[0] && hook[0] != '0') swap = 1;
+            }
+            for (gX_I32 i = 0; i < 2; i++) {
+                gX_I1 front = (i == 1) ? 1 : 0;
+                const gX_I8 *only = getenv("GX_T_TRANSPARENCY_ONE");
+                if (only && only[0]) {
+                    if ((!strcmp(only, "front") && !front)
+                        || (!strcmp(only, "back") && front))
+                        continue;
+                }
+                gX_RendererGFX_Model *m = gX_Heap_Add_Push_NoPtr(&gfx->models);
+                if (!m) break;
+                gX_RendererGFX_Model_Init(m, GX_RESOURCE_DIR "/model/primitive/cube.glb");
+                m->params.pos = (gX_F32v3){0.0f, 0.0f, front ? 0.6f : -0.6f};
+                m->params.scale = (gX_F32v3){2.4f, 2.4f, 0.05f};
+                m->params.rotation = (gX_F32v3){0.0f, 0.0f, 0.0f};
+                m->params.usePBR = 0;
+                m->params.albedo = 1.0f;
+                m->params.albedoTint = (front ^ swap)
+                    ? (gX_Color){255, 0, 0, 255} : (gX_Color){0, 255, 0, 255};
+                m->params.enableBlending = 1;
+                m->params.blendOpacity = 0.5f;
+                m->params.enableReflections = 0;
+                m->params.receiveSSR = 0;
+            }
+            return 0;
+        }
+
         const gX_I1 planarOracle = arguments.showcasePlanar;
 
         // near-mirror plane — slab top surface at y=+0.075 (pos.y=-0.075,

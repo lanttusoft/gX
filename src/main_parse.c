@@ -131,6 +131,8 @@ static gX_I0 gX_Parse_Help(const gX_I8 *name) {
         "      --ledrow               Showcase: night LED testbed (moonlit slab, PBR\n"
         "                             centerpiece, LED ring, orbit/blink/hue rig;\n"
         "                             GX_T_LEDORBIT/BLINK/HUE electives)\n"
+        "      --transparency-lab     Known-alpha 3D compositing fixture (two\n"
+        "                             overlapping transparent panes, fixed camera)\n"
         "      --showcase-y2k         Showcase: opt-in Bryce/Y2K abstract terrain\n"
         "                             study (glass, metal, neon; live editor-ready)\n"
         "      --forest               Showcase: dead-forest testbed (~36 guest trees\n"
@@ -303,6 +305,7 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"showcase-minimal", no_argument,   NULL, 0},
         {"reflectrow", no_argument,     NULL, 0},
         {"ledrow", no_argument,     NULL, 0},
+        {"transparency-lab", no_argument, NULL, 0},
         {"showcase-y2k", no_argument, NULL, 0},
         {"forest", no_argument,     NULL, 0},
         {"lake", no_argument,       NULL, 0},
@@ -657,6 +660,16 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
                     arguments.hasMasterIndex = true;
                     arguments.showcase = true;
                     arguments.showcaseLedRow = true;
+                }
+                //ai: known-alpha 3D compositing fixture on the proven minimal
+                //    showcase path; safe mode keeps effects/tonemap out.
+                if (!strcmp(long_options[option_index].name,"transparency-lab")) {
+                    arguments.masterIndex = gX_SCENE_RENDERER_GFX;
+                    arguments.hasMasterIndex = true;
+                    arguments.showcase = true;
+                    arguments.showcaseMinimal = true;
+                    arguments.gfxSafeMode = true;
+                    arguments.transparencyLab = true;
                 }
                 //opencode: opt-in visual direction study — never changes the
                 //   default GFX scene or any reflection verification fixture.

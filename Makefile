@@ -368,6 +368,8 @@ check-fast: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_text_metric_check.py
 	@echo "== [gX fast] specular occlusion =="
 	$(MAKE) -s gfx-specular-occlusion-check
+	@echo "== [gX fast] transparency conformance =="
+	$(MAKE) -s transparency-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -642,6 +644,14 @@ gfx-specular-occlusion-check: all
 	@echo "== [gX CI] specular occlusion =="
 	python3 -m unittest discover -s scripts -p test_gfx_specular_occlusion.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_specular_occlusion_check.py
+
+#ai: known-alpha 3D transparency conformance — two panes over a black clear,
+#   front/back-only controls, and the alpha-over composite prediction.
+.PHONY: transparency-check
+transparency-check: all
+	@echo "== [gX CI] transparency conformance =="
+	python3 -m unittest discover -s scripts -p test_transparency_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/transparency_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

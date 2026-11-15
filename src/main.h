@@ -76,6 +76,7 @@ typedef struct gX_MainArguments {
     gX_I1   consoleShell;       //ai: --console-shell — boot into the gX-240 shell menu
     gX_I1   showcaseForest;     //opencode: --forest dead-forest testbed: ~36 guest trees (guest fallback) + thick fog
     gX_I1   showcaseLake;       //opencode: --lake forest-ringed lake testbed: water plane + banks + tree ring + thin fog
+    gX_I1   transparencyLab;    //ai: --transparency-lab — known-alpha 3D compositing fixture
     gX_I1   layoutTest;   //opencode: --layout-test — deliberately broken scene for the auto-seat pass
     gX_I1   layoutCheck;  //opencode: --layout-check — headless layout verify (implies layout-test, exits after verdict)
     //opencode: v0.3.8 — guest assets: runtime-registered external resource

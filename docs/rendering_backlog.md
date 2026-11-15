@@ -384,6 +384,28 @@ both `2.613` (threshold `2.0`); spatial AO `2.605` and SSR strength `0.5`
 parity fix; legacy Phong remains a separate follow-up. No screenshot pass/fail
 claim is made beyond the focused gate.
 
+### P2 — Transparency conformance lab — implemented
+
+`--transparency-lab` is a deterministic known-alpha fixture on the proven
+minimal showcase path. It renders two back-to-front panes at alpha `0.5` over
+a black clear, with `GX_T_TRANSPARENCY_SWAP=1` reversing the front/back colors
+and `GX_T_TRANSPARENCY_ONE=front|back` emitting a single-pane control.
+
+`make transparency-check` captures front-only, back-only, both and swapped,
+then verifies the over-composite law:
+
+```text
+front-only = F
+back-only  = B
+both       = F + (1 - alpha) * B
+```
+
+It also checks channel ordering, black background corners and that the
+swapped capture reflects the opposite order. The prediction uses the measured
+front/back controls, so exposure, tonemap and material defaults do not enter
+the expected value. Intersecting panes, glass/refraction, transparent shadows,
+OIT and temporal/SSR interactions remain separate slices.
+
 ### SSR thin geometry — public regression
 
 `scripts/ssr_thin_check.py` reflects a 0.05×1.2×0.05 emissive pole in a public

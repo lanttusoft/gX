@@ -945,6 +945,16 @@ cache = "content"
 inputs = ["scripts/gfx_specular_occlusion_check.py", "scripts/test_gfx_specular_occlusion.py", "resources/shader/standard.frag", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h"]
 description = "GTAO-derived PBR specular occlusion formula and A/B wiring gate."
 
+#ai: known-alpha 3D transparency over-composite + order conformance.
+[gate.transparency]
+script = "transparency_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
+description = "known-alpha transparency over-composite and ordering gate."
+
 [gate.ssr-resolution]
 script = "ssr_resolution_check.py"
 args = []

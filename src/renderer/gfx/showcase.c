@@ -247,6 +247,14 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
             }
         }
         s_target = gX_Showcase_SceneCenter(gfx);
+        if (arguments.transparencyLab) {
+            s_yaw = 0.0f;
+            s_pitch = 0.0f;
+            s_dist = 6.0f;
+            s_target = (gX_F32v3){0.0f, 0.0f, 0.0f};
+            s_flyMode = 0;
+            s_hudVisible = 0;
+        }
         //opencode: --debug-view <0-12> — preset the raw-RT debug view at startup
         if (arguments.hasDebugView) {
             s_debugView = (gX_I32)arguments.debugView % 13;
