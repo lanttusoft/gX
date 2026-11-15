@@ -25,12 +25,13 @@ class FixtureTests(unittest.TestCase):
 class TraceTests(unittest.TestCase):
     def test_parse_trace(self):
         log = ("x\nWATER_WADE_TRACE: time=0.983 x=1.933 steps=5 left=2 "
-               "right=3 rejected=0 phase=0.244 spawned=0\n")
+               "right=3 rejected=0 audio=5 phase=0.244 spawned=0\n")
         trace = check.parse_trace(log)
         self.assertEqual(trace["steps"], 5)
         self.assertEqual(trace["left"], 2)
         self.assertEqual(trace["right"], 3)
         self.assertEqual(trace["rejected"], 0)
+        self.assertEqual(trace["audio"], 5)
         self.assertAlmostEqual(trace["x"], 1.933)
 
     def test_missing_trace_is_rejected(self):

@@ -1131,6 +1131,7 @@ gX_I32 gX_RendererWater_WadeSource_Update(gX_RendererWater *water,
             if (water->enableAudio) {
                 gX_Audio_Gen_Play(180.0f + (source->rightFoot ? 35.0f : 0.0f),
                     70, GX_AUDIO_WAVE_NOISE, 0.06f);
+                source->audioSteps++;
             }
             spawned++;
         } else {
@@ -1224,15 +1225,18 @@ static gX_I0 water_wade_test(gX_RendererWater *water)
     if (t > 1.0f) t = 1.0f;
     gX_F32 x = startX + (endX - startX) * t;
     gX_F32 speed = fabsf(endX - startX) / duration;
+    const gX_I8 *audioHook = getenv("GX_WATER_WADE_AUDIO");
+    if (audioHook && audioHook[0] == '1') water->enableAudio = 1;
     gX_I32 spawned = gX_RendererWater_WadeSource_Update(
         water, &source, x, z, speed);
     const gX_I8 *trace = getenv("GX_WATER_WADE_TRACE");
     if (trace && trace[0] != '0' && trace[0] != '\0') {
         gX_TraceLog(gX_LOG_NOTICE,
             "WATER_WADE_TRACE: time=%.3f x=%.3f steps=%d left=%d right=%d "
-            "rejected=%d phase=%.3f spawned=%d",
+            "rejected=%d audio=%d phase=%.3f spawned=%d",
             labTime, x, source.stepCount, source.leftSteps,
-            source.rightSteps, source.rejectedSteps, source.phase, spawned);
+            source.rightSteps, source.rejectedSteps, source.audioSteps,
+            source.phase, spawned);
     }
 }
 

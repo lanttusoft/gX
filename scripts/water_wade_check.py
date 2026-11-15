@@ -23,7 +23,8 @@ import water_footstep_check as foot
 OUT = Path("/tmp/opencode/water_wade_check")
 TRACE_RE = re.compile(
     r"WATER_WADE_TRACE: time=([-0-9.]+) x=([-0-9.]+) steps=(\d+) "
-    r"left=(\d+) right=(\d+) rejected=(\d+) phase=([0-9.]+) spawned=(\d+)")
+    r"left=(\d+) right=(\d+) rejected=(\d+) audio=(\d+) "
+    r"phase=([0-9.]+) spawned=(\d+)")
 FPS_CASES = (30, 60, 120)
 
 
@@ -49,12 +50,14 @@ def parse_trace(log):
         "left": int(match[3]),
         "right": int(match[4]),
         "rejected": int(match[5]),
-        "phase": float(match[6]),
-        "spawned": int(match[7]),
+        "audio": int(match[6]),
+        "phase": float(match[7]),
+        "spawned": int(match[8]),
     }
 
 
-def run_case(run, tag, fps, start, end, binary, z=0.0, duration=1.0):
+def run_case(run, tag, fps, start, end, binary, z=0.0, duration=1.0,
+             audio=False):
     document = fixture()
     source = run / f"{tag}.json"
     source.write_text(json.dumps(document))
@@ -68,6 +71,8 @@ def run_case(run, tag, fps, start, end, binary, z=0.0, duration=1.0):
         "GX_WATER_WADE_Z": str(z),
         "GX_WATER_WADE_DURATION": str(duration),
     }
+    if audio:
+        environment["GX_WATER_WADE_AUDIO"] = "1"
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=1024, height=768,
         frames=fps + 2, timeout=120, check=True, clean=True,
@@ -89,8 +94,11 @@ def source_checks():
         (header, "gX_RendererWater_WadeSource"),
         (header, "GX_WATER_WADE_STRIDE_DEFAULT"),
         (header, "gX_RendererWater_WadeSource_Update"),
+        (header, "gX_I32 audioSteps"),
         (water, "gX_RendererWater_WadeSource_Update"),
         (water, "GX_WATER_WADE_TEST"),
+        (water, "GX_WATER_WADE_AUDIO"),
+        (water, "source->audioSteps++"),
         (water, "gX_Audio_Gen_Play"),
         (water, "gX_RendererWater_Contains"),
         (water, "gX_RendererWater_SpawnFootstepRipple"),
@@ -114,6 +122,10 @@ def checks(out, binary):
         run, "repeat_a", 60, -2.0, 2.0, binary)
     repeat_b = run_case(
         run, "repeat_b", 60, -2.0, 2.0, binary)
+    audio_on = run_case(
+        run, "audio_on", 60, -2.0, 2.0, binary, audio=True)
+    audio_off = run_case(
+        run, "audio_off", 60, -2.0, 2.0, binary, audio=False)
 
     base = fps_traces[FPS_CASES[0]]
     require(base["steps"] >= 4,
@@ -135,17 +147,24 @@ def checks(out, binary):
             f"outside path rejected every in-pool step: {outside}")
     require(repeat_a == repeat_b,
             f"wading trace is not deterministic: {repeat_a} vs {repeat_b}")
+    require(audio_on["audio"] == audio_on["steps"] and audio_on["audio"] > 0,
+            f"audio hook missed an accepted step: {audio_on}")
+    require(audio_off["audio"] == 0,
+            f"audio hook fired while disabled: {audio_off}")
 
     metrics = {
         "fps": {str(fps): fps_traces[fps] for fps in FPS_CASES},
         "outside": outside,
+        "audio_on": audio_on,
+        "audio_off": audio_off,
         "repeat_exact": True,
     }
     (run / "report.json").write_text(json.dumps(metrics, indent=2) + "\n")
     print("WATER_WADE_CHECK: PASS "
           f"steps={base['steps']} left={base['left']} right={base['right']} "
           f"fps=30/60/120 outside={outside['steps']} accepted/"
-          f"{outside['rejected']} rejected repeat exact")
+          f"{outside['rejected']} rejected audio={audio_on['audio']}/"
+          f"{audio_off['audio']} repeat exact")
 
 
 def main():

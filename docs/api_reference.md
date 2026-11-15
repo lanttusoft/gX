@@ -354,7 +354,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   wading source: stride phase advances by XZ distance, feet alternate around
   the movement direction, outside-pool steps are rejected, and accepted steps
   spawn bounded footstep ripples. The optional `enableAudio` path plays a short
-  procedural step sound. Cadence is frame-rate independent.
+  procedural step sound; `audioSteps` counts accepted steps that reached the
+  hook, and `GX_WATER_WADE_AUDIO=1` exercises it in the lab gate. Cadence is
+  frame-rate independent.
   <!-- //ai: requested label styling retains old preset anchors. -->
   Labels also save `textAnchorTop`, `textGap`, `textWorldSize`, `textFit`,
   `textColor`, `textShadowColor` and `textShadowPixels`. New editor labels default

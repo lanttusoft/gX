@@ -99,6 +99,7 @@ typedef struct gX_RendererWater_WadeSource {
     gX_I32 leftSteps;
     gX_I32 rightSteps;
     gX_I32 rejectedSteps;
+    gX_I32 audioSteps;
     gX_I1 initialized;
     gX_I1 rightFoot;
 } gX_RendererWater_WadeSource;
