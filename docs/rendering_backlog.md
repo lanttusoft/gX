@@ -373,13 +373,16 @@ specularAO = clamp(pow(NdotV + ao, exp2(-16 * roughness - 1)) - 1 + ao, 0, 1)
 ```
 
 `specularOcclusion` defaults to **0** (legacy behavior); `GX_T_SPECOCCL=1`
-opts in, and `GX_T_SPECOCCL_FORCE_AO` is the audit-only isolated A/B hook.
-The same term attenuates SSR reflection radiance in `gfx_ssr.frag`.
+opts in, `GX_T_SPECOCCL_FORWARD`/`GX_T_SPECOCCL_SSR` isolate the paths, and
+`GX_T_SPECOCCL_FORCE_AO` is the audit-only isolated A/B hook. The same term
+attenuates SSR reflection radiance in `gfx_ssr.frag`.
 `make gfx-specular-occlusion-check` pins formula/reference values, shader/C
 wiring, a forward A/B and an SSR A/B. Default-on was held back by the console
-resize parity check (`2.613` vs `2.0`); revisit after the console/temporal path
-is understood. The legacy Phong environment path remains a separate follow-up.
-No screenshot pass/fail claim is made beyond the focused gate.
+resize parity check: off `0.615`, forward-only `0.615`, SSR-only `2.613`,
+both `2.613` (threshold `2.0`); spatial AO `2.605` and SSR strength `0.5`
+`1.44`, so the SSR path is the cause. Default-on needs a focused SSR/temporal
+parity fix; legacy Phong remains a separate follow-up. No screenshot pass/fail
+claim is made beyond the focused gate.
 
 ### SSR thin geometry — public regression
 

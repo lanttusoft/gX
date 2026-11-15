@@ -2946,7 +2946,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 static gX_F32 specForceAO = -1.0f;
                 if (!specResolved) {
                     specResolved = 1;
-                    const gX_I8 *hook = getenv("GX_T_SPECOCCL");
+                    const gX_I8 *hook = getenv("GX_T_SPECOCCL_SSR");
+                    if (!hook || !hook[0]) hook = getenv("GX_T_SPECOCCL");
                     if (hook && hook[0]) specStrength = (gX_F32)atof((const char *)hook);
                     if (specStrength < 0.0f) specStrength = 0.0f;
                     if (specStrength > 1.0f) specStrength = 1.0f;
@@ -2965,9 +2966,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_I1 aoOn = 0;
                 if (gfx->state.ENABLE_SSAO
                     && gfx->ssao.blurMap.wrapper.loadingState.loaded) {
-                    aoTex = (gfx->ssao.gtaoFinalTex.id != 0)
-                        ? gfx->ssao.gtaoFinalTex
-                        : gfx->ssao.blurMap.wrapper.rt.texture;
+                    aoTex = gfx->ssao.blurMap.wrapper.rt.texture;
                     aoOn = (aoTex.id > 0) ? 1 : 0;
                 }
                 //ai: keep the sampler valid even when the branch is disabled

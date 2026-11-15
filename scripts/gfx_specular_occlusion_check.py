@@ -63,6 +63,7 @@ def source_checks():
     renderer = renderer_path.read_text(encoding="utf-8")
     required_renderer = (
         "GX_T_SPECOCCL",
+        "GX_T_SPECOCCL_FORWARD",
         "GX_T_SPECOCCL_FORCE_AO",
         "specularOcclusionLoc",
         "specularOcclusionForceAOLoc",
@@ -77,6 +78,7 @@ def source_checks():
         "gfx->ssr.enableSpecularOcclusionLoc",
         "gfx->ssr.ssaoMapLoc",
         "GX_T_SPECOCCL",
+        "GX_T_SPECOCCL_SSR",
     )
     missing = [item for item in required_draw if item not in draw]
     if missing:

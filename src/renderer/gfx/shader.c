@@ -798,7 +798,8 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         static gX_F32 strength = 0.0f;
         if (!resolved) {
             resolved = 1;
-            const gX_I8 *hook = getenv("GX_T_SPECOCCL");
+            const gX_I8 *hook = getenv("GX_T_SPECOCCL_FORWARD");
+            if (!hook || !hook[0]) hook = getenv("GX_T_SPECOCCL");
             if (hook && hook[0]) strength = (gX_F32)atof((const char *)hook);
             if (strength < 0.0f) strength = 0.0f;
             if (strength > 1.0f) strength = 1.0f;
