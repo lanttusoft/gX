@@ -226,13 +226,24 @@ family and its live water/glass A/Bs are covered.
 
 ### P2 — Dynamic water normal-detail ripples — proposed (GX-I059)
 
-The analytic ripple pool in `water.c` and `water.frag` already provides 16
-moving ripple sources with phase/radius/amplitude fade. The proposed tier 1
-adds high-frequency normal detail by warping the generated
-`water_ripple_normal.png`/`water_wave_normal.png` with that existing ripple
-field, with no render target. Tier 2 would accumulate many wakes/rain ripples
-into a bounded RTT normal/height atlas with analytic fallback. Neither tier is
-implemented; a deterministic splash gate, zero-amplitude control, repeat and
+The target use is a **shallow wading pool**: the surface should stay near-flat
+while footstep/contact sources produce visible normal rings. The analytic
+ripple pool in `water.c` already provides 16 moving sources with
+phase/radius/amplitude fade, but `water.vert` also displaces the surface height
+from those same amplitudes, so the current system cannot separate “visible
+normal ripple” from “surface bump.” The plane is a fixed 40x40 quad with
+hardcoded ±20 edge foam, and no character/physics footstep source calls the
+ripple API; the physics fluid applier has entry events but is not wired to the
+visual water.
+
+Tier 1 would add a ripple height/normal split or height-scale control, explicit
+pool bounds/edge parameters, and a cadence/recycling bridge from foot contact
+or physics fluid entry to `gX_RendererWater_SpawnRipple`; it can also warp the
+generated `water_ripple_normal.png`/`water_wave_normal.png` with the existing
+ripple field for high-frequency detail. Tier 2 would accumulate many
+wakes/rain ripples into a bounded RTT normal/height atlas with analytic
+fallback. Neither tier is implemented; deterministic wading, bounded surface
+height deviation, normal A/B, zero-height/zero-normal controls, repeat and a
 frame-cost budget are required before any default change.
 
 ### P1 — Interlacing
