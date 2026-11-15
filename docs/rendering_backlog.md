@@ -224,6 +224,17 @@ two maps must differ (about 2.5k pixels), and a repeated capture must be exact.
 Optional BC5/BC4 sidecars remain a separate compression task; the fixture
 family and its live water/glass A/Bs are covered.
 
+### P2 — Dynamic water normal-detail ripples — proposed (GX-I059)
+
+The analytic ripple pool in `water.c` and `water.frag` already provides 16
+moving ripple sources with phase/radius/amplitude fade. The proposed tier 1
+adds high-frequency normal detail by warping the generated
+`water_ripple_normal.png`/`water_wave_normal.png` with that existing ripple
+field, with no render target. Tier 2 would accumulate many wakes/rain ripples
+into a bounded RTT normal/height atlas with analytic fallback. Neither tier is
+implemented; a deterministic splash gate, zero-amplitude control, repeat and
+frame-cost budget are required before any default change.
+
 ### P1 — Interlacing
 
 Prototype an opt-in display treatment with independently selectable horizontal,
@@ -492,8 +503,11 @@ excludes the visible glass band. In the reference run the masks are identical
 (sun/point `diff = 0`, base shadow `22,092`/`28,460` px). A mutation control
 that forced every model into the caster set produced `193,724`/`134,843` px
 of mask difference, so the fixture detects the regression. Alpha-tested cutout
-shadows are still a separate feature; this policy change does not implement a
-depth-alpha shader or OIT.
+shadows are still a separate feature; a depth-alpha prototype was reverted after
+`editor-host-check` reported repeated `GL_INVALID_OPERATION` 1282 in the cold
+console scene, and removing the sun depth sampler cleared it. A driver-safe
+depth-alpha variant is required before landing. This policy change does not
+implement OIT.
 
 ### SSR thin geometry — public regression
 
