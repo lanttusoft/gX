@@ -244,7 +244,8 @@ automatic rain off, then verifies normal-only change, height-scale delta,
 zero-height/nonzero-height traces and exact repeat. Remaining: real
 gameplay/physics footstep bridge, bounded pool geometry/edge foam, depth-based
 shallow tint/absorption, footstep cadence/audio and the optional RTT atlas.
-No default pipeline change beyond the opt-in field.
+Full matrix PASS — 120/120 at `597b47f` (runtime `d0c7b17`); the footstep gate
+runs in 8.9 s. No default pipeline change beyond the opt-in field.
 
 ### P1 — Interlacing
 
