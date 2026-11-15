@@ -125,6 +125,7 @@ gX_I32 gX_RendererWater_Load(gX_RendererWater *water)
     water->sunColorVec = (gX_F32v3){1.0f, 0.95f, 0.85f};
     water->sunBrightnessVal = 1.5f;
     water->planeHeight = -0.6f;
+    water->poolHalfSize = GX_WATER_POOL_HALF_SIZE_DEFAULT;
     water->tint = gX_WHITE;
     water->normalMapStrength = 0.6f;
     water->normalMapScale = (gX_F32v2){4.0f, 4.0f};
@@ -217,6 +218,8 @@ static gX_I0 water_gpu_load(gX_I0 *arg)
     water->shader_rippleCountLoc = gX_Shader_GetLocation(water->shader, "rippleCount");
     water->shader_rippleHeightScaleLoc =
         gX_Shader_GetLocation(water->shader, "rippleHeightScale");
+    water->shader_poolHalfSizeLoc =
+        gX_Shader_GetLocation(water->shader, "poolHalfSize");
     for (gX_I32 i = 0; i < GX_WATER_MAX_RIPPLES; i++)
     {
         gX_I8 name[64];
@@ -420,6 +423,11 @@ gX_I0 gX_RendererWater_Update(gX_RendererWater *water)
 {
     gX_LoadingState_Handler(&water->loadingstate, water_gpu_load, water_gpu_unload, water);
     if (!water->loadingstate.loaded) return;
+    //ai: keep hand-edited presets inside the authored pool contract.
+    if (water->poolHalfSize < GX_WATER_POOL_HALF_SIZE_MIN)
+        water->poolHalfSize = GX_WATER_POOL_HALF_SIZE_MIN;
+    if (water->poolHalfSize > GX_WATER_POOL_HALF_SIZE_DEFAULT)
+        water->poolHalfSize = GX_WATER_POOL_HALF_SIZE_DEFAULT;
 
     gX_F64 dt = gX_FrameTime_Get();
     water_ripple_test_footsteps(water);
@@ -611,6 +619,9 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
     if (water->shader_rippleHeightScaleLoc >= 0)
         gX_Shader_SetValue_Float(sha, water->shader_rippleHeightScaleLoc,
             water->rippleHeightScale);
+    if (water->shader_poolHalfSizeLoc >= 0)
+        gX_Shader_SetValue_Float(sha, water->shader_poolHalfSizeLoc,
+            water->poolHalfSize);
     for (gX_I32 i = 0; i < water->rippleCount && i < GX_WATER_MAX_RIPPLES; i++)
     {
         if (water->shader_ripplePosLoc[i] >= 0)
@@ -986,6 +997,7 @@ gX_I0 gX_RendererWater_DrawTo(gX_RendererWater *water, gX_RenderTexture *target,
 gX_I0 gX_RendererWater_SpawnRipple(gX_RendererWater *water, gX_F32 x, gX_F32 z,
                                     gX_F32 amplitude)
 {
+    if (!water || !gX_RendererWater_Contains(water, x, z)) return;
     if (water->rippleCount >= GX_WATER_MAX_RIPPLES) return;
     gX_I32 idx = water->rippleCount;
     water->ripplePos[idx] = (gX_F32v2){x, z};
@@ -996,12 +1008,22 @@ gX_I0 gX_RendererWater_SpawnRipple(gX_RendererWater *water, gX_F32 x, gX_F32 z,
     water->rippleCount++;
 }
 
+//ai: authored square pool test. A non-positive half-size keeps the legacy
+//    unbounded behavior for callers that construct the renderer manually.
+gX_I1 gX_RendererWater_Contains(gX_RendererWater *water, gX_F32 x, gX_F32 z)
+{
+    if (!water || water->poolHalfSize <= 0.0f) return 1;
+    return fabsf(x) <= water->poolHalfSize
+        && fabsf(z) <= water->poolHalfSize;
+}
+
 //ai: footsteps use a small bounded amplitude and recycle the weakest slot so
 //    a walking source cannot starve on the fixed 16-ripple pool.
 gX_I0 gX_RendererWater_SpawnFootstepRipple(gX_RendererWater *water,
                                     gX_F32 x, gX_F32 z, gX_F32 strength)
 {
     if (!water || !water->loadingstate.loaded) return;
+    if (!gX_RendererWater_Contains(water, x, z)) return;
     gX_F32 amplitude = strength > 0.0f ? strength : GX_WATER_RIPPLE_FOOTSTEP_AMP;
     if (amplitude > GX_WATER_RIPPLE_FOOTSTEP_MAX)
         amplitude = GX_WATER_RIPPLE_FOOTSTEP_MAX;
@@ -1046,6 +1068,13 @@ static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water)
         gX_RendererWater_SpawnFootstepRipple(water, steps[i].x, steps[i].z,
             testAmp * steps[i].scale);
     }
+    //ai: negative control — a step outside the authored pool must be rejected.
+    const gX_I8 *outsideHook = getenv("GX_WATER_RIPPLE_TEST_OUTSIDE");
+    if (outsideHook && outsideHook[0] != '0' && outsideHook[0] != '\0'
+        && maindata.frameCount == 24) {
+        gX_RendererWater_SpawnFootstepRipple(water,
+            water->poolHalfSize + 1.0f, 0.0f, testAmp);
+    }
     const gX_I8 *trace = getenv("GX_WATER_RIPPLE_TRACE");
     if (trace && trace[0] != '0' && trace[0] != '\0'
         && maindata.frameCount == 29) {
@@ -1066,6 +1095,7 @@ static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water)
 gX_F32 gX_RendererWater_GetHeight(gX_RendererWater *water, gX_F32 x, gX_F32 z)
 {
     if (!water || !water->loadingstate.loaded) return 0.0f;
+    if (!gX_RendererWater_Contains(water, x, z)) return 0.0f;
     gX_F32 t = (gX_F32)maindata.timeElapsed;
     gX_F32v2 pos = {x, z};
     gX_F32 totalY = 0.0f;

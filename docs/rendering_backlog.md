@@ -239,13 +239,19 @@ visual water.
 The tier 1 core now adds `rippleHeightScale` (default 1.0; 0 keeps ripple
 normals but removes geometric height), a water-panel control, a small clamped
 `gX_RendererWater_SpawnFootstepRipple` with weakest-slot recycling, and SSR
-ray-height scale propagation. `make water-footstep-check` forces flat waves and
-automatic rain off, then verifies normal-only change, height-scale delta,
-zero-height/nonzero-height traces and exact repeat. Remaining: real
-gameplay/physics footstep bridge, bounded pool geometry/edge foam, depth-based
-shallow tint/absorption, footstep cadence/audio and the optional RTT atlas.
-Full matrix PASS — 120/120 at `597b47f` (runtime `d0c7b17`); the footstep gate
-runs in 8.9 s. No default pipeline change beyond the opt-in field.
+ray-height scale propagation. The bounded-pool slice adds `poolHalfSize`
+(default 20 = the legacy 40x40 plane; the 2-unit fade extends outward), water
+vertex/fragment and SSR footprint propagation, `gX_RendererWater_Contains`
+bounds checks for both ripple spawn paths, and the water-panel control.
+`make water-footstep-check` forces flat waves and automatic rain off, then
+verifies normal-only change, height-scale delta, zero-height/nonzero-height
+traces and exact repeat. `make water-pool-check` projects the plane with the
+known camera and checks a bounded outside residual, exact interior invariance,
+exact repeat and a rejected outside footstep. Remaining: real
+gameplay/physics footstep bridge, depth-based shallow tint/absorption, footstep
+cadence/audio and the optional RTT atlas. Full matrix PASS — 120/120 at
+`597b47f` (runtime `d0c7b17`); the footstep gate runs in 8.9 s. No default
+pipeline change beyond the opt-in fields.
 
 ### P1 — Interlacing
 

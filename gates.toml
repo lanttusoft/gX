@@ -1005,6 +1005,16 @@ cache = "content"
 inputs = ["scripts/water_footstep_check.py", "scripts/test_water_footstep_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "src/renderer/water.c", "src/renderer/water.h", "src/renderer/gfx/schema.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/ssr.h", "src/tools/gfx/water_panel.cpp", "resources/shader/water.vert", "resources/shader/gfx_ssr.frag"]
 description = "Shallow-pool footstep ripples: normal-only flatness, height scale, SSR consistency and repeat."
 
+#ai: bounded shallow pool — authored extent, edge transparency and SSR footprint.
+[gate.water-pool]
+script = "water_pool_check.py"
+args = []
+tier = ["quick"]
+group = "water"
+cache = "content"
+inputs = ["scripts/water_pool_check.py", "scripts/test_water_pool_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "src/renderer/water.c", "src/renderer/water.h", "src/renderer/gfx/schema.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/ssr.h", "src/tools/gfx/water_panel.cpp", "resources/shader/water.vert", "resources/shader/water.frag", "resources/shader/gfx_ssr.frag"]
+description = "Bounded shallow pool: known-answer edge mask, interior invariance and bounds-checked footsteps."
+
 #ai: generated glass normal maps through the live refractive renderer.
 [gate.glass-normal]
 script = "glass_normal_check.py"

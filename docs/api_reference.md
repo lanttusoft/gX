@@ -338,6 +338,11 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `water.normalMapScroll` stores signed U/V UV-units-per-second rates in the Water
   tab. Zero stops scrolling without disabling normals; legacy presets default to
   `(0.01, 0.01)`, including when loaded after an authored rate in the same process.
+  <!-- //ai: authored pool bounds are backward-compatible. -->
+  `water.poolHalfSize` sets the square full-water half-extent (default `20` = the
+  legacy 40x40 plane); the 2-unit edge fade extends outward. It is saved by the
+  GFX editor, propagated to the water and SSR shaders, and
+  `gX_RendererWater_Contains`/ripple spawns reject positions outside it.
   <!-- //ai: requested label styling retains old preset anchors. -->
   Labels also save `textAnchorTop`, `textGap`, `textWorldSize`, `textFit`,
   `textColor`, `textShadowColor` and `textShadowPixels`. New editor labels default

@@ -2795,6 +2795,16 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasWaterLoc, ssrHasWater ? 1 : 0);
             if (gfx->ssr.waterYLoc >= 0)
                 gX_Shader_SetValue_Float(sha, gfx->ssr.waterYLoc, gfx->water.planeHeight);
+            if (gfx->ssr.waterHalfSizeLoc >= 0) {
+                //ai: SSR follows the visible pool; the default plane keeps its
+                //    legacy 0.5-unit raster margin instead of the 2-unit fade.
+                gX_F32 ssrHalfSize = gfx->water.poolHalfSize
+                    + GX_WATER_POOL_EDGE_MARGIN;
+                gX_F32 planeHalfSize = GX_WATER_PLANE_SIZE_X * 0.5f + 0.5f;
+                if (ssrHalfSize > planeHalfSize) ssrHalfSize = planeHalfSize;
+                gX_Shader_SetValue_Float(sha, gfx->ssr.waterHalfSizeLoc,
+                    ssrHalfSize);
+            }
             //opencode: v0.1.15 — water SSR wave/ripple uniforms (analytic normal).
             //   Wave dirs/params match water_upload_uniforms (dirs in radians).
             if (ssrHasWater) {

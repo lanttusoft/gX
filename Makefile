@@ -384,6 +384,8 @@ check-fast: all
 	$(MAKE) -s water-fixture-check
 	@echo "== [gX fast] shallow-pool footstep ripples =="
 	$(MAKE) -s water-footstep-check
+	@echo "== [gX fast] bounded shallow pool =="
+	$(MAKE) -s water-pool-check
 	@echo "== [gX fast] generated glass normals =="
 	$(MAKE) -s glass-normal-check
 	@echo "== [gX fast] GFX editor guide =="
@@ -709,6 +711,13 @@ water-footstep-check: all
 	@echo "== [gX CI] shallow-pool footstep ripples =="
 	python3 -m unittest discover -s scripts -p test_water_footstep_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_footstep_check.py
+
+#ai: bounded shallow-pool surface — authored extent, edge fade and SSR footprint.
+.PHONY: water-pool-check
+water-pool-check: all
+	@echo "== [gX CI] bounded shallow pool =="
+	python3 -m unittest discover -s scripts -p test_water_pool_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_pool_check.py
 
 #ai: live generated glass normal fixtures — injected map, distinct maps, no-map
 #   control and deterministic repeat.

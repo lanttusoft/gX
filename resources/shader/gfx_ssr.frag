@@ -82,6 +82,8 @@ uniform vec3 sunDir = vec3(0.0, 0.7, -0.7);   //opencode: analytic sun disc (LUT
 uniform float sunSize = 0.5;                  //opencode: sun angular radius in degrees
 uniform vec4 sunColor = vec4(1.0, 0.95, 0.85, 1.0); //opencode: vec4 - generic SetValues uploads gX_Color
 uniform float waterY = -0.6;                  //opencode: water plane height (SSR origin)
+//ai: authored visible pool extent; keeps SSR off the transparent outside.
+uniform float waterHalfSize = 20.0;
 uniform int hasWater = 0;
 //opencode: v0.1.15 - water SSR. The water surface normal is computed
 //   analytically (Gerstner + ripple, replicating water.vert) - the depth
@@ -825,12 +827,12 @@ void main() {
     //   buffer's per-triangle interpolation error on the far water (the
     //   reconstructed Y sawtooths across mesh segments - a tight bound flips
     //   the test at every segment boundary -> pulse lines every ~7px). The
-    //   mask follows the actual 40x40 water footprint and surface band; the
+    //   mask follows the authored water footprint and surface band; the
     //   old one-sided 2.2 bound also classified lake banks and trees as water.
     bool isWater = (hasWater == 1
         && abs(worldPos.y - waterY) < 0.8
-        && abs(worldPos.x) <= 20.5
-        && abs(worldPos.z) <= 20.5);
+        && abs(worldPos.x) <= waterHalfSize
+        && abs(worldPos.z) <= waterHalfSize);
 
     //opencode: robust normal - analytic screen-space derivatives of the
     //   reconstructed world position. The old 1px neighbour cross-product

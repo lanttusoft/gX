@@ -27,7 +27,8 @@ def fixture():
     preset['models'][0]['params']['textVisible'] = False
     preset['state']['ENABLE_WATER'] = True
     preset['water'] = {
-        'planeHeight': 0.0, 'tint': [180, 220, 200, 123],
+        'planeHeight': 0.0, 'poolHalfSize': 20.0,
+        'tint': [180, 220, 200, 123],
         'normalMapStrength': 0.0, 'normalMapScale': [3.0, 5.0],
         'proceduralNormalStrength': 1.0, 'proceduralNormalScale': 1.0,
         'normalMapScroll': [0.01, 0.01],

@@ -67,6 +67,8 @@ uniform int waterSceneDiagnostic;
 //ai: independent transient gate for the shallow contact foam.
 uniform int waterDepthFoamEnabled;
 uniform float waterPlaneHeight;
+//ai: authored visible pool extent; the default matches the 40x40 plane.
+uniform float poolHalfSize = 20.0;
 uniform float waterOffsetPixels;
 
 vec3 waterSceneTransmission(vec3 legacy, float alpha, vec3 normal)
@@ -378,7 +380,7 @@ void main()
         }
 
         float edgeFade = 1.0;
-        float halfSize = 20.0;
+        float halfSize = poolHalfSize;
         float margin = 2.0;
         float dx = abs(fragPosition.x);
         float dz = abs(fragPosition.z);

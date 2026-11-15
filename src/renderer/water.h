@@ -39,6 +39,11 @@ extern "C" {
 //opencode: water plane mesh
 #define GX_WATER_PLANE_SIZE_X   40.0f
 #define GX_WATER_PLANE_SIZE_Z   40.0f
+//ai: authored visible pool extent; the shader fades alpha at this boundary.
+//    The default keeps the legacy full 40x40 plane.
+#define GX_WATER_POOL_HALF_SIZE_DEFAULT 20.0f
+#define GX_WATER_POOL_HALF_SIZE_MIN      2.0f
+#define GX_WATER_POOL_EDGE_MARGIN        2.0f
 // N64 uses lower tessellation (32x32 = 1K verts) vs PC (128x128 = 16K verts)
 #define GX_WATER_PLANE_SEGMENTS 128 //opencode: 257^2 verts overflows the U16 index buffer — do not raise without U32 indices
 #define GX_WATER_MAX_WAVES      6
@@ -108,6 +113,8 @@ typedef struct gX_RendererWater {
     gX_I32 shader_ripplePhaseLoc[GX_WATER_MAX_RIPPLES];
     //ai: independent height scale; 0 keeps normal rings on a near-flat surface.
     gX_I32 shader_rippleHeightScaleLoc;
+    //ai: authored pool boundary shared by the surface edge and SSR footprint.
+    gX_I32 shader_poolHalfSizeLoc;
 
     // Sky/sun uniform locations
     gX_I32 shader_skyBoxLoc;
@@ -193,6 +200,8 @@ typedef struct gX_RendererWater {
 
     // Plane position / height
     gX_F32 planeHeight;
+    //ai: visible half extent of the square pool; 20 = the legacy 40x40 plane.
+    gX_F32 poolHalfSize;
 
     //opencode: buoyancy demo — floating test object
     gX_Model  buoyModel;              // sphere mesh
@@ -235,6 +244,10 @@ gX_I0 gX_RendererWater_SpawnRipple(gX_RendererWater *water, gX_F32 x, gX_F32 z,
 //    live ripple when the pool is full, and leaves periodic rain independent.
 gX_I0 gX_RendererWater_SpawnFootstepRipple(gX_RendererWater *water,
                                     gX_F32 x, gX_F32 z, gX_F32 strength);
+
+//ai: authored pool extent test. Ripple sources outside the visible pool are
+//    ignored; the default half-size 20 matches the legacy plane.
+gX_I1 gX_RendererWater_Contains(gX_RendererWater *water, gX_F32 x, gX_F32 z);
 
 //opencode: wave height query — evaluates Gerstner + ripple height at (x,z)
 //   at the current time. Returns displacement above planeHeight.

@@ -43,6 +43,9 @@ void gfx_editor_water_panel(gX_RendererGFX *gfx, gX_I32 *SelectedWave,
     if (ImGui::Checkbox("enable water", (bool *)&water)) gfx->state.ENABLE_WATER = water;
     ImGui::SeparatorText("Surface");
     ImGui::DragFloat("plane height", &gfx->water.planeHeight, 0.05f, -10.0f, 10.0f);
+    ImGui::SliderFloat("pool half size", &gfx->water.poolHalfSize,
+        GX_WATER_POOL_HALF_SIZE_MIN, GX_WATER_POOL_HALF_SIZE_DEFAULT, "%.1f");
+    TextWrapped("Visible square pool half-extent; smaller values fade the surface to transparent at the edge. 20 keeps the full plane.");
     ColorEdit("water tint", &gfx->water.tint);
     gX_I1 sceneRefraction = gfx->water.sceneRefractionEnabled ? 1 : 0;
     const char *refractionOverride = getenv("GX_WATER_REFRACTION");

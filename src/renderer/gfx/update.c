@@ -1855,6 +1855,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.sunSizeLoc = gX_Shader_GetLocation(sh, "sunSize");
             gfx->ssr.sunColorLoc = gX_Shader_GetLocation(sh, "sunColor");
             gfx->ssr.waterYLoc = gX_Shader_GetLocation(sh, "waterY");
+            gfx->ssr.waterHalfSizeLoc = gX_Shader_GetLocation(sh, "waterHalfSize");
             gfx->ssr.hasWaterLoc = gX_Shader_GetLocation(sh, "hasWater");
             //opencode: v0.1.15 — water SSR wave/ripple uniforms
             gfx->ssr.waterWaveCountLoc = gX_Shader_GetLocation(sh, "waterWaveCount");

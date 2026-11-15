@@ -983,6 +983,8 @@ static gX_SchemaField gfx_sun_fields[] = {
 //ai: water appearance, procedural/texture normal detail, and ripple fields are preset-authored.
 static gX_SchemaField gfx_water_fields[] = {
     GX_SCHEMA_F32("planeHeight", gX_RendererWater, planeHeight),
+    //ai: visible square pool half-extent; 20 preserves the legacy 40x40 plane.
+    GX_SCHEMA_F32("poolHalfSize", gX_RendererWater, poolHalfSize),
     GX_SCHEMA_COLOR("tint", gX_RendererWater, tint),
     GX_SCHEMA_F32("normalMapStrength", gX_RendererWater, normalMapStrength),
     GX_SCHEMA_V2("normalMapScale", gX_RendererWater, normalMapScale),

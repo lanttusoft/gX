@@ -25,6 +25,8 @@ uniform float rippleRadius[16];
 uniform float ripplePhase[16];
 //ai: 0 keeps ripple normals but removes their geometric height (shallow pool).
 uniform float rippleHeightScale = 1.0;
+//ai: authored visible pool extent; the default matches the 40x40 plane.
+uniform float poolHalfSize = 20.0;
 
 uniform float time;
 uniform int   velocityMode = 0;
@@ -186,8 +188,8 @@ void main()
     fragPosition  = worldPos.xyz;
     fragWaveHeight = totalY;
 
-    //opencode: edge distance for shore foam - distance from nearest plane edge
-    float halfSize = 20.0;  // GX_WATER_PLANE_SIZE_X / 2
+    //opencode: edge distance for shore foam - distance from nearest pool edge
+    float halfSize = poolHalfSize;
     float dx = abs(pos.x);
     float dz = abs(pos.z);
     fragEdgeDist = min(halfSize - dx, halfSize - dz);

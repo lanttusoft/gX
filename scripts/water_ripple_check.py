@@ -49,6 +49,7 @@ def lifecycle(out):
 #include <math.h>
 #include <stdio.h>
 typedef void gX_I0;
+typedef int gX_I1;
 typedef int gX_I32;
 typedef float gX_F32;
 typedef double gX_F64;
@@ -60,7 +61,14 @@ typedef struct {
     gX_F32v2 ripplePos[GX_WATER_MAX_RIPPLES];
     float rippleAmp[GX_WATER_MAX_RIPPLES], rippleRadius[GX_WATER_MAX_RIPPLES];
     float ripplePhase[GX_WATER_MAX_RIPPLES], rippleLifetime[GX_WATER_MAX_RIPPLES];
+    float poolHalfSize;
 } gX_RendererWater;
+//ai: the production SpawnRipple guard calls the public bounds test; the
+//   harness mirrors its legacy-unbounded path (zero half-size).
+static gX_I1 gX_RendererWater_Contains(gX_RendererWater *water, gX_F32 x, gX_F32 z) {
+    if (!water || water->poolHalfSize <= 0.0f) return 1;
+    return fabsf(x) <= water->poolHalfSize && fabsf(z) <= water->poolHalfSize;
+}
 int RandomCalls;
 float gX_F32_RandomRange(float a, float b) {RandomCalls++;return (a+b)*0.5f;}
 void tick(gX_RendererWater *water, double dt) {
