@@ -985,6 +985,16 @@ cache = "content"
 inputs = ["scripts/transparent_shadow_check.py", "scripts/test_transparent_shadow_check.py", "scripts/water_ripple_check.py", "src/renderer/gfx/glass_contract.h", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/draw.c", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
 description = "Post-capture transparent models do not cast opaque sun or point shadows."
 
+#ai: generated water normal fixtures through the live water renderer.
+[gate.water-fixture]
+script = "water_fixture_check.py"
+args = []
+tier = ["quick"]
+group = "water"
+cache = "content"
+inputs = ["scripts/water_fixture_check.py", "scripts/test_water_fixture_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "resources/texture/test/"]
+description = "Generated water normal maps: scroll, identity, zero-strength and repeat."
+
 [gate.ssr-resolution]
 script = "ssr_resolution_check.py"
 args = []

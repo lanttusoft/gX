@@ -208,9 +208,16 @@ exercise refraction/specular breakup without structural distortion.
 and channels, grayscale height data, canonical flat normal `128,128,255`, ramp
 orientation, unit-length `+Z` normals, wrapped normal seams, tileable height
 seams, water/glass bounds and byte-identical regeneration. It is a quick gate
-and runs in `check-fast`. Optional BC5/BC4 sidecars, live water UV-scroll and
-glass refraction/specular A/Bs, normal-strength zero and compressed-sidecar
-decode remain follow-ups; no runtime or default pipeline change is made here.
+and runs in `check-fast`.
+
+`make water-fixture-check` exercises the generated water maps through the live
+water renderer. It isolates the map with procedural normals, waves and
+automatic ripples off, then requires positive scroll movement, different
+ripple/wave images, a map-versus-none effect, an exact zero-strength/no-map
+control and an exact repeated capture. Reference deltas are about 604k changed
+pixels for scroll and 585k between the two maps. Optional BC5/BC4 sidecars,
+glass normal A/Bs and compressed-sidecar decode remain follow-ups; no runtime
+or default pipeline change is made here.
 
 ### P1 — Interlacing
 
