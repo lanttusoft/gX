@@ -35,4 +35,13 @@ static inline gX_I1 gfx_glass_post_capture(gX_I1 Refraction, gX_I1 Blending,
     return (Refraction && Quality >= 1) || (Blending && Opacity < 0.999f);
 }
 
+//ai: the opaque shadow passes share the same definition: a surface that needs
+//   the captured scene color for its visible pass must not cast an opaque
+//   shadow. Alpha-tested cutout shadows remain a separate feature.
+static inline gX_I1 gfx_shadow_caster(gX_I1 Refraction, gX_I1 Blending,
+    gX_F32 Opacity, gX_I32 Quality)
+{
+    return !gfx_glass_post_capture(Refraction, Blending, Opacity, Quality);
+}
+
 #endif

@@ -459,7 +459,29 @@ vacuous. Current captures are identical (`max = 0`) and the effect changes
 about 58k pixels.
 
 This validates capture order and current-frame freshness, not intersecting
-panes, OIT, transparent shadows or physical refraction accuracy.
+panes, OIT, alpha-tested cutout shadows or physical refraction accuracy.
+
+<!-- //ai: transparent-shadow caster policy for sun and point shadow passes. -->
+### P2 — Transparent-shadow policy — implemented
+
+The opaque shadow passes now share `gfx_shadow_caster()` with the same
+post-capture definition as the visible transparency routing:
+`gfx_shadow_caster = !gfx_glass_post_capture`. A refractive model at shader
+quality 1, or a model with blending below `0.999`, is excluded from both the
+sun and point shadow casters. Opaque models and non-refractive models at
+opacity 1 still cast. This removes the previous inconsistency where a
+full-opacity refractive model cast an opaque sun shadow while point shadows
+included blended glass regardless of opacity.
+
+`make transparent-shadow-check` uses a floor, an opaque caster and a large
+refractive glass plane. It captures sun and point shadow on/off pairs with and
+without the glass, then compares the shadow masks in a lower floor ROI that
+excludes the visible glass band. In the reference run the masks are identical
+(sun/point `diff = 0`, base shadow `22,092`/`28,460` px). A mutation control
+that forced every model into the caster set produced `193,724`/`134,843` px
+of mask difference, so the fixture detects the regression. Alpha-tested cutout
+shadows are still a separate feature; this policy change does not implement a
+depth-alpha shader or OIT.
 
 ### SSR thin geometry — public regression
 

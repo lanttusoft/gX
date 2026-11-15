@@ -374,6 +374,8 @@ check-fast: all
 	$(MAKE) -s material-fixtures-check
 	@echo "== [gX fast] glass refraction capture order =="
 	$(MAKE) -s glass-refraction-check
+	@echo "== [gX fast] transparent shadow policy =="
+	$(MAKE) -s transparent-shadow-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -673,6 +675,14 @@ glass-refraction-check: all
 	@echo "== [gX CI] glass refraction capture order =="
 	python3 -m unittest discover -s scripts -p test_glass_refraction_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/glass_refraction_check.py
+
+#ai: transparent-shadow policy — post-capture refractive/blended models must
+#   not cast opaque sun or point shadows; opaque caster control stays live.
+.PHONY: transparent-shadow-check
+transparent-shadow-check: all
+	@echo "== [gX CI] transparent shadow policy =="
+	python3 -m unittest discover -s scripts -p test_transparent_shadow_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/transparent_shadow_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

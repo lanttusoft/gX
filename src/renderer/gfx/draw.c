@@ -528,6 +528,9 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
 
         GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, mp) {
             if (!mp->loaded) continue;
+            if (!gfx_shadow_caster(mp->params.enableRefraction,
+                    mp->params.enableBlending, mp->params.blendOpacity,
+                    gfx->state.shaderQuality)) continue;
             gX_Model md2 = mp->model;
             gX_Model_AttachShader(&md2, gfx->pointDepth.shader.shader);
             //opencode: include rotation in SRT matrix including rotation

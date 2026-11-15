@@ -89,7 +89,9 @@ gX_I0 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
             {
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model) {
                     gX_I1 skip = render->depthMap
-                        ? (model->params.enableBlending && model->params.blendOpacity < 0.999f)
+                        ? !gfx_shadow_caster(
+                            model->params.enableRefraction, model->params.enableBlending,
+                            model->params.blendOpacity, gfx->state.shaderQuality)
                         : (render->skipBlended && gfx_glass_post_capture(
                             model->params.enableRefraction, model->params.enableBlending,
                             model->params.blendOpacity, gfx->state.shaderQuality));
