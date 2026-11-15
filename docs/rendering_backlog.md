@@ -182,8 +182,35 @@ current SSR-normal path advisory and opt-in.
 - Add light-sweep, normal-buffer, reflection, and cost metrics with a flat-map
   fallback for missing tangents, unsupported assets, and GL33-safe operation.
 
-Dependencies: tangent-frame validation, deterministic material fixtures, and
-the SSR normal-buffer evidence in `docs/reflection_pack.md`.
+Dependencies: tangent-frame validation, the checked-in deterministic material
+fixtures below, and the SSR normal-buffer evidence in
+`docs/reflection_pack.md`.
+
+<!-- //ai: deterministic material fixture set and regeneration contract. -->
+### P1 — Deterministic material fixtures — implemented
+
+`resources/texture/test/` contains ten 64x64 RGBA height/normal pairs generated
+by `scripts/gen_material_fixtures.py`:
+
+- shape/orientation controls: `flat`, `ramp`, `checker`, `brick`, `steps`,
+  `brushed`;
+- water controls: `water_ripple`, `water_wave`;
+- glass controls: `glass_smudge`, `glass_imperfection`.
+
+The generator uses fixed coordinates, periods and sinusoids with no random
+seed, model or third-party sample. Every normal is baked from the height map
+with wrapped central differences; the ramp is the intentional `+X` directional
+control and is not a tiling material. Water and glass heights stay centered
+near `0.5` with bounded height spans and lateral normal amplitudes so they can
+exercise refraction/specular breakup without structural distortion.
+
+`make material-fixtures-check` verifies the exact 20-file manifest, dimensions
+and channels, grayscale height data, canonical flat normal `128,128,255`, ramp
+orientation, unit-length `+Z` normals, wrapped normal seams, tileable height
+seams, water/glass bounds and byte-identical regeneration. It is a quick gate
+and runs in `check-fast`. Optional BC5/BC4 sidecars, live water UV-scroll and
+glass refraction/specular A/Bs, normal-strength zero and compressed-sidecar
+decode remain follow-ups; no runtime or default pipeline change is made here.
 
 ### P1 — Interlacing
 

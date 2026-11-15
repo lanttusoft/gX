@@ -955,6 +955,16 @@ cache = "content"
 inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
 description = "known-alpha transparency over-composite and ordering gate."
 
+#ai: deterministic generated height/normal fixtures and regeneration contract.
+[gate.material-fixtures]
+script = "material_fixture_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/gen_material_fixtures.py", "scripts/material_fixture_check.py", "scripts/test_material_fixture_check.py", "resources/texture/test/", "license/provenance.json"]
+description = "Deterministic material fixtures: manifest, normals, seams, bounds and byte stability."
+
 [gate.ssr-resolution]
 script = "ssr_resolution_check.py"
 args = []

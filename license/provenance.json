@@ -94,6 +94,12 @@
    "publish": "keep"
   },
   {
+   "match": "resources/texture/test/**",
+   "origin": "ai-generated",
+   "license": "GPL-3.0-or-later (author-prompted deterministic fixtures, scripts/gen_material_fixtures.py; no random seed or third-party sample)",
+   "publish": "keep"
+  },
+  {
    "match": "resources/texture/**",
    "origin": "author",
    "license": "project (GPL-3.0-or-later)",

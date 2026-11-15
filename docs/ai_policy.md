@@ -52,6 +52,7 @@ generations (the author directed the output):
 | `resources/texture/lightmap_fixture.png` | lightmap fixture texture |
 | `resources/texture/cookie_window.png` | window-grid spotlight light cookie |
 | `resources/texture/misc/scorch.png` | impact-scorch decal |
+| `resources/texture/test/*.png` | deterministic material height/normal fixtures (`scripts/gen_material_fixtures.py`) |
 | `resources/audio/wavetable/*.f32` | additive wavetable fixtures for the synth's file loader (`scripts/gen_wavetables.py`) |
 
 **License stance (decided 2026-10-08).** These files ship under gX's GPL-3.0-or-later

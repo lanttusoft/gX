@@ -370,6 +370,8 @@ check-fast: all
 	$(MAKE) -s gfx-specular-occlusion-check
 	@echo "== [gX fast] transparency conformance =="
 	$(MAKE) -s transparency-check
+	@echo "== [gX fast] generated material fixtures =="
+	$(MAKE) -s material-fixtures-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -652,6 +654,15 @@ transparency-check: all
 	@echo "== [gX CI] transparency conformance =="
 	python3 -m unittest discover -s scripts -p test_transparency_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/transparency_check.py
+
+#ai: deterministic generated material fixtures — manifest/dimensions, canonical
+#   flat normal, ramp orientation, unit-length normals, wrapped seams, bounded
+#   water/glass amplitudes and byte-identical regeneration.
+.PHONY: material-fixtures-check
+material-fixtures-check: all
+	@echo "== [gX CI] generated material fixtures =="
+	python3 -m unittest discover -s scripts -p test_material_fixture_check.py
+	python3 scripts/material_fixture_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

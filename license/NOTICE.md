@@ -131,6 +131,18 @@ gX, per their respective licenses.
   temporary directory with `GX_GFX_TEXTURE_CHECK=1 GX_GFX_TEXTURE_SIZE=128
   GX_GFX_TEXTURE_DIR=<temp>` and copy the seven `brushed_*.png` files; the
   check also writes seven generic fixture maps).
+<!-- //ai: deterministic material fixture set and regeneration contract. -->
+- `resources/texture/test/` — AI-generated (author-prompted, deterministic gX
+  material fixture set; no random seed, model or third-party sample;
+  regenerate with `scripts/gen_material_fixtures.py`): `flat_height.png`,
+  `flat_normal.png`, `ramp_height.png`, `ramp_normal.png`,
+  `checker_height.png`, `checker_normal.png`, `brick_height.png`,
+  `brick_normal.png`, `steps_height.png`, `steps_normal.png`,
+  `brushed_height.png` (fixture copy), `brushed_normal.png` (fixture copy),
+  `water_ripple_height.png`, `water_ripple_normal.png`,
+  `water_wave_height.png`, `water_wave_normal.png`,
+  `glass_smudge_height.png`, `glass_smudge_normal.png`,
+  `glass_imperfection_height.png`, `glass_imperfection_normal.png`.
 - `resources/audio/wavetable/*.f32` — AI-generated (author-prompted,
   procedural script; additive wavetables).
 - `resources/model/probe/*` — project-generated fixtures (see below).
