@@ -422,6 +422,8 @@ static gX_I0 water_gpu_unload(gX_I0 *arg)
 
 //ai: deterministic shallow-pool lab source; gameplay owns real foot contacts.
 static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water);
+//ai: deterministic wading-source path for cadence/bounds controls.
+static gX_I0 water_wade_test(gX_RendererWater *water);
 //ai: frame-29 trace is generic so physics/scene entry sources can use it too.
 static gX_I0 water_ripple_trace(gX_RendererWater *water);
 
@@ -442,6 +444,7 @@ gX_I0 gX_RendererWater_Update(gX_RendererWater *water)
 
     gX_F64 dt = gX_FrameTime_Get();
     water_ripple_test_footsteps(water);
+    water_wade_test(water);
 
     // --- Ripple manager ---
     // Spawn new ripples periodically
@@ -1069,6 +1072,75 @@ gX_I0 gX_RendererWater_SpawnFootstepRipple(gX_RendererWater *water,
     water->rippleLifetime[idx] = 0.0f;
 }
 
+gX_RendererWater_WadeSource gX_RendererWater_WadeSource_Defaults(
+    gX_F32 x, gX_F32 z)
+{
+    gX_RendererWater_WadeSource source = {0};
+    source.position = (gX_F32v2){x, z};
+    source.direction = (gX_F32v2){0.0f, 1.0f};
+    source.strideLength = GX_WATER_WADE_STRIDE_DEFAULT;
+    source.footOffset = GX_WATER_WADE_FOOT_OFFSET_DEFAULT;
+    source.stepAmplitude = GX_WATER_WADE_AMPLITUDE_DEFAULT;
+    source.rightFoot = 1;
+    return source;
+}
+
+gX_I0 gX_RendererWater_WadeSource_Reset(gX_RendererWater_WadeSource *source,
+    gX_F32 x, gX_F32 z)
+{
+    if (!source) return;
+    *source = gX_RendererWater_WadeSource_Defaults(x, z);
+    source->initialized = 1;
+}
+
+gX_I32 gX_RendererWater_WadeSource_Update(gX_RendererWater *water,
+    gX_RendererWater_WadeSource *source, gX_F32 x, gX_F32 z, gX_F32 speed)
+{
+    if (!water || !source || !water->loadingstate.loaded) return 0;
+    if (!source->initialized) gX_RendererWater_WadeSource_Reset(source, x, z);
+
+    gX_F32 dx = x - source->position.x;
+    gX_F32 dz = z - source->position.y;
+    gX_F32 distance = sqrtf(dx * dx + dz * dz);
+    if (distance > 0.0001f) {
+        source->direction = (gX_F32v2){dx / distance, dz / distance};
+        source->phase += distance / fmaxf(source->strideLength, 0.1f);
+    }
+    source->position = (gX_F32v2){x, z};
+
+    gX_F32 gain = speed > 0.0f ? speed / 1.5f : 1.0f;
+    if (gain < 0.5f) gain = 0.5f;
+    if (gain > 1.5f) gain = 1.5f;
+    gX_F32 amplitude = source->stepAmplitude * gain;
+    if (amplitude > GX_WATER_RIPPLE_FOOTSTEP_MAX)
+        amplitude = GX_WATER_RIPPLE_FOOTSTEP_MAX;
+
+    gX_I32 spawned = 0;
+    while (source->phase >= 1.0f && spawned < GX_WATER_WADE_MAX_STEPS) {
+        source->phase -= 1.0f;
+        gX_F32 side = source->rightFoot ? 1.0f : -1.0f;
+        gX_F32 fx = source->position.x
+            - source->direction.y * source->footOffset * side;
+        gX_F32 fz = source->position.y
+            + source->direction.x * source->footOffset * side;
+        if (gX_RendererWater_Contains(water, fx, fz)) {
+            gX_RendererWater_SpawnFootstepRipple(water, fx, fz, amplitude);
+            source->stepCount++;
+            if (source->rightFoot) source->rightSteps++;
+            else source->leftSteps++;
+            if (water->enableAudio) {
+                gX_Audio_Gen_Play(180.0f + (source->rightFoot ? 35.0f : 0.0f),
+                    70, GX_AUDIO_WAVE_NOISE, 0.06f);
+            }
+            spawned++;
+        } else {
+            source->rejectedSteps++;
+        }
+        source->rightFoot = !source->rightFoot;
+    }
+    return spawned;
+}
+
 //ai: deterministic shallow-pool lab source; gameplay owns real foot contacts.
 static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water)
 {
@@ -1116,6 +1188,52 @@ static gX_I0 water_ripple_trace(gX_RendererWater *water)
     gX_TraceLog(gX_LOG_NOTICE,
         "WATER_RIPPLE_TRACE: count=%d heightScale=%.3f heightAbsSum=%.6f",
         water->rippleCount, water->rippleHeightScale, heightAbsSum);
+}
+
+//ai: deterministic path for the wading-source cadence/bounds controls.
+static gX_I0 water_wade_test(gX_RendererWater *water)
+{
+    const gX_I8 *hook = getenv("GX_WATER_WADE_TEST");
+    if (!hook || hook[0] == '0' || hook[0] == '\0') return;
+    static gX_RendererWater_WadeSource source;
+    static gX_F32 labTime = 0.0f;
+    static gX_I1 initialized = 0;
+    gX_F32 startX = -2.0f;
+    gX_F32 endX = 2.0f;
+    gX_F32 z = 0.0f;
+    gX_F32 duration = 1.0f;
+    const gX_I8 *value = getenv("GX_WATER_WADE_START");
+    if (value && value[0]) startX = (gX_F32)atof(value);
+    value = getenv("GX_WATER_WADE_END");
+    if (value && value[0]) endX = (gX_F32)atof(value);
+    value = getenv("GX_WATER_WADE_Z");
+    if (value && value[0]) z = (gX_F32)atof(value);
+    value = getenv("GX_WATER_WADE_DURATION");
+    if (value && value[0]) duration = (gX_F32)atof(value);
+    if (duration <= 0.0f) duration = 1.0f;
+
+    if (!initialized) {
+        gX_RendererWater_WadeSource_Reset(&source, startX, z);
+        labTime = 0.0f;
+        initialized = 1;
+        water->rippleCount = 0;
+    }
+    labTime += (gX_F32)gX_FrameTime_Get();
+    gX_F32 t = labTime / duration;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    gX_F32 x = startX + (endX - startX) * t;
+    gX_F32 speed = fabsf(endX - startX) / duration;
+    gX_I32 spawned = gX_RendererWater_WadeSource_Update(
+        water, &source, x, z, speed);
+    const gX_I8 *trace = getenv("GX_WATER_WADE_TRACE");
+    if (trace && trace[0] != '0' && trace[0] != '\0') {
+        gX_TraceLog(gX_LOG_NOTICE,
+            "WATER_WADE_TRACE: time=%.3f x=%.3f steps=%d left=%d right=%d "
+            "rejected=%d phase=%.3f spawned=%d",
+            labTime, x, source.stepCount, source.leftSteps,
+            source.rightSteps, source.rejectedSteps, source.phase, spawned);
+    }
 }
 
 //opencode: evaluate Gerstner wave + ripple height at a world (x,z) position.

@@ -166,7 +166,7 @@ missing gate script or unknown group.
 ## Explicit supersede edges and redundancy audit
 
 <!-- //ai: tooling-only audit; explicit edges are the only skip evidence. -->
-As measured 2026-11-15, the manifest has 136 entries, 123 gates in the full
+As measured 2026-11-15, the manifest has 137 entries, 124 gates in the full
 matrix, and three explicit edges: `matrix-quick` → `matrix`, `gui-quick` →
 `gui-matrix`, and `gui-layout-quick` → `gui-layout`. `superseded_by` remains
 the only skip mechanism.

@@ -255,9 +255,13 @@ covers shallow/deep planes and the diagnostic factor ordering. The
 physics-entry bridge configures the bounded GFX surface over the `--physics`
 pool and feeds fluid surface entries into `SpawnFootstepRipple`;
 `make physics-water-entry-check` verifies entries=3/ripples=3, fixed-dt
-byte-identical repeat and a water-off zero control. Remaining:
-character/gameplay foot-contact bridge, footstep cadence/audio and the optional
-RTT atlas. Full matrix PASS — 123/123 at `81c1ba4`; the physics-entry gate runs in
+byte-identical repeat and a water-off zero control. The reusable wading source
+adds `gX_RendererWater_WadeSource_*`: distance-driven stride phase, alternating
+feet, bounds/recycling and a procedural audio hook; `make water-wade-check`
+verifies 5 accepted steps with 2/3 alternation at 30/60/120 fps, an outside
+1-accepted/1-rejected control and exact repeat. Remaining:
+character-controller/demo integration, audio validation and the optional RTT
+atlas. Full matrix PASS — 123/123 at `81c1ba4`; the physics-entry gate runs in
 6.4 s, the depth-tint gate in 19.5 s, the bounded-pool gate in 13.7 s and the
 footstep gate in 9.1 s. No default pipeline change beyond the opt-in fields.
 

@@ -390,6 +390,8 @@ check-fast: all
 	$(MAKE) -s water-depth-tint-check
 	@echo "== [gX fast] physics water entry =="
 	$(MAKE) -s physics-water-entry-check
+	@echo "== [gX fast] wading source =="
+	$(MAKE) -s water-wade-check
 	@echo "== [gX fast] generated glass normals =="
 	$(MAKE) -s glass-normal-check
 	@echo "== [gX fast] GFX editor guide =="
@@ -736,6 +738,13 @@ physics-water-entry-check: all
 	@echo "== [gX CI] physics water entry =="
 	python3 -m unittest discover -s scripts -p test_physics_water_entry_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/physics_water_entry_check.py
+
+#ai: reusable wading source — distance cadence, alternating feet and bounds.
+.PHONY: water-wade-check
+water-wade-check: all
+	@echo "== [gX CI] wading source =="
+	python3 -m unittest discover -s scripts -p test_water_wade_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_wade_check.py
 
 #ai: live generated glass normal fixtures — injected map, distinct maps, no-map
 #   control and deterministic repeat.

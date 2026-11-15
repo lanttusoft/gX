@@ -349,6 +349,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   shallow water keeps the light color and deeper water moves toward the deep
   color. It requires the scene refraction/depth capture; density `0`, a missing
   capture or an invalid depth falls back to the legacy height gradient.
+  <!-- //ai: caller-owned wading source advances stride by distance, not time. -->
+  `gX_RendererWater_WadeSource_Defaults/Reset/Update` provide a caller-owned
+  wading source: stride phase advances by XZ distance, feet alternate around
+  the movement direction, outside-pool steps are rejected, and accepted steps
+  spawn bounded footstep ripples. The optional `enableAudio` path plays a short
+  procedural step sound. Cadence is frame-rate independent.
   <!-- //ai: requested label styling retains old preset anchors. -->
   Labels also save `textAnchorTop`, `textGap`, `textWorldSize`, `textFit`,
   `textColor`, `textShadowColor` and `textShadowPixels`. New editor labels default

@@ -68,6 +68,11 @@ extern "C" {
 //    refusing new steps when the 16-ripple pool is full.
 #define GX_WATER_RIPPLE_FOOTSTEP_AMP   0.025f
 #define GX_WATER_RIPPLE_FOOTSTEP_MAX   0.08f
+//ai: reusable wading source defaults; stride phase advances by distance.
+#define GX_WATER_WADE_STRIDE_DEFAULT        0.75f
+#define GX_WATER_WADE_FOOT_OFFSET_DEFAULT   0.12f
+#define GX_WATER_WADE_AMPLITUDE_DEFAULT     GX_WATER_RIPPLE_FOOTSTEP_AMP
+#define GX_WATER_WADE_MAX_STEPS             8
 
 //opencode: standalone water camera
 #define GX_WATER_STANDALONE_CAM_POS_Y  2.0f
@@ -79,6 +84,24 @@ extern "C" {
 
 //opencode: forward decl for GFX integration
 typedef struct gX_RendererGFX gX_RendererGFX;
+
+//ai: caller-owned walking source. The phase advances by world distance, so
+//    the step cadence is frame-rate independent; feet alternate around the
+//    movement direction and outside-pool contacts are counted as rejected.
+typedef struct gX_RendererWater_WadeSource {
+    gX_F32v2 position;
+    gX_F32v2 direction;
+    gX_F32 phase;
+    gX_F32 strideLength;
+    gX_F32 footOffset;
+    gX_F32 stepAmplitude;
+    gX_I32 stepCount;
+    gX_I32 leftSteps;
+    gX_I32 rightSteps;
+    gX_I32 rejectedSteps;
+    gX_I1 initialized;
+    gX_I1 rightFoot;
+} gX_RendererWater_WadeSource;
 
 typedef struct gX_RendererWater {
     gX_I8 name[128];
@@ -257,6 +280,16 @@ gX_I0 gX_RendererWater_SpawnFootstepRipple(gX_RendererWater *water,
 //ai: authored pool extent test. Ripple sources outside the visible pool are
 //    ignored; the default half-size 20 matches the legacy plane.
 gX_I1 gX_RendererWater_Contains(gX_RendererWater *water, gX_F32 x, gX_F32 z);
+
+//ai: reusable wading source. Defaults/Reset initialize a caller-owned state;
+//    Update advances the stride by the XZ distance and spawns alternating
+//    footstep ripples inside the pool. Returns the number of accepted steps.
+gX_RendererWater_WadeSource gX_RendererWater_WadeSource_Defaults(
+    gX_F32 x, gX_F32 z);
+gX_I0 gX_RendererWater_WadeSource_Reset(gX_RendererWater_WadeSource *source,
+    gX_F32 x, gX_F32 z);
+gX_I32 gX_RendererWater_WadeSource_Update(gX_RendererWater *water,
+    gX_RendererWater_WadeSource *source, gX_F32 x, gX_F32 z, gX_F32 speed);
 
 //opencode: wave height query — evaluates Gerstner + ripple height at (x,z)
 //   at the current time. Returns displacement above planeHeight.
