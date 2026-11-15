@@ -59,6 +59,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_bug_replay.py
 	python3 -m unittest discover -s scripts -p test_version_suggest.py
 	python3 -m unittest discover -s scripts -p test_gate_manifest.py
+	#ai: explicit supersede edges are a DAG; advisory clusters never skip gates.
+	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 	#ai: GX-I040 — release orchestration is dry-run-first.
 	python3 -m unittest discover -s scripts -p test_release.py
 	#ai: M4 — one retry, with first-verdict provenance.
@@ -279,6 +281,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_bug_replay.py
 	python3 -m unittest discover -s scripts -p test_version_suggest.py
 	python3 -m unittest discover -s scripts -p test_gate_manifest.py
+	#ai: explicit supersede edges are a DAG; advisory clusters never skip gates.
+	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 	#ai: GX-I040 — release orchestration is dry-run-first.
 	python3 -m unittest discover -s scripts -p test_release.py
 	#ai: M4 — one retry, with first-verdict provenance.
@@ -1413,6 +1417,9 @@ audit-summary-full: all
 gates-check:
 	@echo "== [gX CI] gate manifest =="
 	python3 -m unittest discover -s scripts -p test_gate_manifest.py
+	#ai: gate redundancy audit — explicit edges only; advisory overlap is not a skip.
+	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
+	python3 scripts/gate_redundancy_audit.py --check
 
 #ai: GX-I018 stamp/freshness controls; no timestamp enters the repository.
 evidence-check:

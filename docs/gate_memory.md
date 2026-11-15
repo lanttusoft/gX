@@ -163,6 +163,35 @@ Shared files invalidate every gate; an unmapped build input conservatively
 selects all gates; `docs/` changes select none. The manifest test rejects a
 missing gate script or unknown group.
 
+## Explicit supersede edges and redundancy audit
+
+<!-- //ai: tooling-only audit; explicit edges are the only skip evidence. -->
+As measured 2026-11-15, the manifest has 133 entries, 120 gates in the full
+matrix, and three explicit edges: `matrix-quick` → `matrix`, `gui-quick` →
+`gui-matrix`, and `gui-layout-quick` → `gui-layout`. `superseded_by` remains
+the only skip mechanism.
+
+`scripts/gate_redundancy_audit.py` is a tooling-only structural audit. It runs
+from `make gates-check` and the manifest test discovery in `make check` and
+`check-fast`. It enforces:
+
+- every target exists; no self-edge or directed cycle. Cycle detection is the
+  GX-I055 three-colour DFS rule and reports the path.
+- a superseded gate is quick-tier only; its target is full-tier and not
+  quick-tier. A full-tier gate is never removed.
+- source and target keep the same script, group and cache policy; the target
+  command equals the source command without `--quick`.
+- duplicate `script + args` commands are rejected.
+- `select_tier` skips exactly the explicit edges in the full tier. The audit
+  compares every tier's selection with the declared tiers and fails on any
+  hidden skip.
+
+The audit also reports advisory group, shared-script and explicit-input
+clusters, plus the gate scripts that `make check` and `check-fast` invoke
+directly. Those overlaps are admission layering, not redundancy, and never
+cause a skip. A future cross-script `covered_by` edge would still need explicit
+semantic evidence and review; the audit proves structural safety, not coverage.
+
 ## Shared cache
 
 The cache is local to `build/` by default. To share passes across worktrees or
@@ -222,6 +251,8 @@ version/release gate.
 
 - `scripts/audit_cache.py` — key, cache file, `--show`.
 - `scripts/audit_summary.py` — gate list, scheduler, `--explain`.
+- `scripts/gate_redundancy_audit.py` — explicit-edge and redundancy audit.
+- `scripts/test_gate_redundancy_audit.py` — edge, duplicate and overlap controls.
 - `scripts/audit_cache_check.py` — clean/repeat/no-cache contract.
 - `scripts/test_audit_cache.py` — input, args, environment and explain tests.
 - `docs/architecture.md` — audit runner context.
