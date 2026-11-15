@@ -249,9 +249,9 @@ traces and exact repeat. `make water-pool-check` projects the plane with the
 known camera and checks a bounded outside residual, exact interior invariance,
 exact repeat and a rejected outside footstep. Remaining: real
 gameplay/physics footstep bridge, depth-based shallow tint/absorption, footstep
-cadence/audio and the optional RTT atlas. Full matrix PASS — 120/120 at
-`597b47f` (runtime `d0c7b17`); the footstep gate runs in 8.9 s. No default
-pipeline change beyond the opt-in fields.
+cadence/audio and the optional RTT atlas. Full matrix PASS — 121/121 at `ba384c1`; the bounded-pool gate runs in 12.7 s
+and the footstep gate in 8.8 s. No default pipeline change beyond the opt-in
+fields.
 
 ### P1 — Interlacing
 
