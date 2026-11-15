@@ -112,6 +112,7 @@ gX_I32 gX_RendererWater_Load(gX_RendererWater *water)
     // Init ripple pool
     water->rippleCount = 0;
     water->rippleTimer = 0.0f;
+    water->rippleHeightScale = 1.0f;
     water->automaticRipples = true;
     for (gX_I32 i = 0; i < GX_WATER_MAX_RIPPLES; i++)
     {
@@ -214,6 +215,8 @@ static gX_I0 water_gpu_load(gX_I0 *arg)
 
     // Ripple locations
     water->shader_rippleCountLoc = gX_Shader_GetLocation(water->shader, "rippleCount");
+    water->shader_rippleHeightScaleLoc =
+        gX_Shader_GetLocation(water->shader, "rippleHeightScale");
     for (gX_I32 i = 0; i < GX_WATER_MAX_RIPPLES; i++)
     {
         gX_I8 name[64];
@@ -409,6 +412,9 @@ static gX_I0 water_gpu_unload(gX_I0 *arg)
     water->loadingstate.loaded = false;
 }
 
+//ai: deterministic shallow-pool lab source; gameplay owns real foot contacts.
+static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water);
+
 //ai: periodic sources can stop independently while ripples decay smoothly at any frame rate.
 gX_I0 gX_RendererWater_Update(gX_RendererWater *water)
 {
@@ -416,6 +422,7 @@ gX_I0 gX_RendererWater_Update(gX_RendererWater *water)
     if (!water->loadingstate.loaded) return;
 
     gX_F64 dt = gX_FrameTime_Get();
+    water_ripple_test_footsteps(water);
 
     // --- Ripple manager ---
     // Spawn new ripples periodically
@@ -601,6 +608,9 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
 
     // Ripple uniforms
     gX_Shader_SetValue_Int(sha, water->shader_rippleCountLoc, water->rippleCount);
+    if (water->shader_rippleHeightScaleLoc >= 0)
+        gX_Shader_SetValue_Float(sha, water->shader_rippleHeightScaleLoc,
+            water->rippleHeightScale);
     for (gX_I32 i = 0; i < water->rippleCount && i < GX_WATER_MAX_RIPPLES; i++)
     {
         if (water->shader_ripplePosLoc[i] >= 0)
@@ -986,6 +996,70 @@ gX_I0 gX_RendererWater_SpawnRipple(gX_RendererWater *water, gX_F32 x, gX_F32 z,
     water->rippleCount++;
 }
 
+//ai: footsteps use a small bounded amplitude and recycle the weakest slot so
+//    a walking source cannot starve on the fixed 16-ripple pool.
+gX_I0 gX_RendererWater_SpawnFootstepRipple(gX_RendererWater *water,
+                                    gX_F32 x, gX_F32 z, gX_F32 strength)
+{
+    if (!water || !water->loadingstate.loaded) return;
+    gX_F32 amplitude = strength > 0.0f ? strength : GX_WATER_RIPPLE_FOOTSTEP_AMP;
+    if (amplitude > GX_WATER_RIPPLE_FOOTSTEP_MAX)
+        amplitude = GX_WATER_RIPPLE_FOOTSTEP_MAX;
+    gX_I32 idx = water->rippleCount;
+    if (idx >= GX_WATER_MAX_RIPPLES) {
+        idx = 0;
+        for (gX_I32 i = 1; i < GX_WATER_MAX_RIPPLES; i++) {
+            if (water->rippleAmp[i] < water->rippleAmp[idx]) idx = i;
+        }
+    } else {
+        water->rippleCount++;
+    }
+    water->ripplePos[idx] = (gX_F32v2){x, z};
+    water->rippleAmp[idx] = amplitude;
+    water->rippleRadius[idx] = GX_WATER_RIPPLE_SPAWN_RADIUS;
+    water->ripplePhase[idx] = 0.0f;
+    water->rippleLifetime[idx] = 0.0f;
+}
+
+//ai: deterministic shallow-pool lab source; gameplay owns real foot contacts.
+static gX_I0 water_ripple_test_footsteps(gX_RendererWater *water)
+{
+    const gX_I8 *hook = getenv("GX_WATER_RIPPLE_TEST");
+    if (!hook || hook[0] == '0' || hook[0] == '\0') return;
+    //ai: isolate the lab from the standalone buoy splash, which is also a ripple source.
+    if (maindata.frameCount == 2) water->rippleCount = 0;
+    gX_F32 testAmp = GX_WATER_RIPPLE_FOOTSTEP_AMP;
+    const gX_I8 *ampHook = getenv("GX_WATER_RIPPLE_TEST_AMP");
+    if (ampHook && ampHook[0]) testAmp = (gX_F32)atof(ampHook);
+    static const struct {
+        gX_I32 frame;
+        gX_F32 x;
+        gX_F32 z;
+        gX_F32 scale;
+    } steps[] = {
+        {8, -1.5f, -1.0f, 1.0f},
+        {14, 0.8f, -1.8f, 0.8f},
+        {20, -0.2f, -2.4f, 1.2f},
+    };
+    for (gX_U32 i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        if (maindata.frameCount != steps[i].frame) continue;
+        gX_RendererWater_SpawnFootstepRipple(water, steps[i].x, steps[i].z,
+            testAmp * steps[i].scale);
+    }
+    const gX_I8 *trace = getenv("GX_WATER_RIPPLE_TRACE");
+    if (trace && trace[0] != '0' && trace[0] != '\0'
+        && maindata.frameCount == 29) {
+        gX_F32 heightAbsSum = 0.0f;
+        for (gX_I32 i = 0; i < water->rippleCount; i++) {
+            heightAbsSum += fabsf(gX_RendererWater_GetHeight(water,
+                water->ripplePos[i].x, water->ripplePos[i].y));
+        }
+        gX_TraceLog(gX_LOG_NOTICE,
+            "WATER_RIPPLE_TRACE: count=%d heightScale=%.3f heightAbsSum=%.6f",
+            water->rippleCount, water->rippleHeightScale, heightAbsSum);
+    }
+}
+
 //opencode: evaluate Gerstner wave + ripple height at a world (x,z) position.
 //   Replicates the vertex shader math on the CPU for buoyancy, displacement, etc.
 //   Returns the wave height offset to add to the base planeHeight.
@@ -1015,7 +1089,7 @@ gX_F32 gX_RendererWater_GetHeight(gX_RendererWater *water, gX_F32 x, gX_F32 z)
             gX_F32 r = dist / water->rippleRadius[i];
             gX_F32 envelope = 1.0f - r * r;
             gX_F32 wave = sinf(dist * 3.0f - water->ripplePhase[i]);
-            totalY += water->rippleAmp[i] * wave * envelope;
+            totalY += water->rippleAmp[i] * water->rippleHeightScale * wave * envelope;
         }
     }
 

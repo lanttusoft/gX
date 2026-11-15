@@ -2823,6 +2823,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 }
                 if (gfx->ssr.waterRippleCountLoc >= 0)
                     gX_Shader_SetValue_Int(sha, gfx->ssr.waterRippleCountLoc, gfx->water.rippleCount);
+                if (gfx->ssr.waterRippleHeightScaleLoc >= 0)
+                    gX_Shader_SetValue_Float(sha, gfx->ssr.waterRippleHeightScaleLoc,
+                        gfx->water.rippleHeightScale);
                 for (gX_I32 ri = 0; ri < gfx->water.rippleCount && ri < GX_WATER_MAX_RIPPLES; ri++) {
                     if (gfx->ssr.waterRipplePosLoc >= 0)
                         gX_Shader_SetValue_V2(sha, gfx->ssr.waterRipplePosLoc + ri, gfx->water.ripplePos[ri]);

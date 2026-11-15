@@ -1868,6 +1868,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.waterRippleAmpLoc = gX_Shader_GetLocation(sh, "waterRippleAmp");
             gfx->ssr.waterRippleRadiusLoc = gX_Shader_GetLocation(sh, "waterRippleRadius");
             gfx->ssr.waterRipplePhaseLoc = gX_Shader_GetLocation(sh, "waterRipplePhase");
+            gfx->ssr.waterRippleHeightScaleLoc =
+                gX_Shader_GetLocation(sh, "waterRippleHeightScale");
             gfx->ssr.waterTimeLoc = gX_Shader_GetLocation(sh, "waterTime");
             //opencode: v0.1.11 — cubemap env fallback + edge/bounce tuning
             gfx->ssr.envMapLoc = gX_Shader_GetLocation(sh, "envMap");

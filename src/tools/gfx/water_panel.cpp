@@ -99,5 +99,8 @@ void gfx_editor_water_panel(gX_RendererGFX *gfx, gX_I32 *SelectedWave,
     if (ImGui::Checkbox("automatic water ripples", (bool *)&automaticRipples))
         gfx->water.automaticRipples = automaticRipples;
     TextWrapped("Stops new automatic ripples; existing ripples decay and splash ripples remain enabled.");
+    ImGui::SliderFloat("ripple height", &gfx->water.rippleHeightScale,
+        0.0f, 1.0f, "%.2f");
+    TextWrapped("0 keeps ripple normals while the surface stays near-flat; 1 uses full authored ripple height.");
 }
 #endif

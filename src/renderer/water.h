@@ -56,6 +56,10 @@ extern "C" {
 #define GX_WATER_RIPPLE_FADE_FACTOR    0.997f   // per-60Hz-step amplitude decay reference
 #define GX_WATER_RIPPLE_AMP_THRESHOLD  0.005f   // cull ripples below this amplitude
 #define GX_WATER_RIPPLE_MAX_LIFETIME   8.0f     // maximum ripple lifetime (seconds)
+//ai: footstep sources stay small and recycle the weakest slot instead of
+//    refusing new steps when the 16-ripple pool is full.
+#define GX_WATER_RIPPLE_FOOTSTEP_AMP   0.025f
+#define GX_WATER_RIPPLE_FOOTSTEP_MAX   0.08f
 
 //opencode: standalone water camera
 #define GX_WATER_STANDALONE_CAM_POS_Y  2.0f
@@ -102,6 +106,8 @@ typedef struct gX_RendererWater {
     gX_I32 shader_rippleAmpLoc[GX_WATER_MAX_RIPPLES];
     gX_I32 shader_rippleRadiusLoc[GX_WATER_MAX_RIPPLES];
     gX_I32 shader_ripplePhaseLoc[GX_WATER_MAX_RIPPLES];
+    //ai: independent height scale; 0 keeps normal rings on a near-flat surface.
+    gX_I32 shader_rippleHeightScaleLoc;
 
     // Sky/sun uniform locations
     gX_I32 shader_skyBoxLoc;
@@ -168,6 +174,8 @@ typedef struct gX_RendererWater {
     gX_F32   ripplePhase[GX_WATER_MAX_RIPPLES];
     gX_F32   rippleLifetime[GX_WATER_MAX_RIPPLES];
     gX_F32   rippleTimer;
+    //ai: 0 = normal-only rings, 1 = full authored ripple height (default).
+    gX_F32   rippleHeightScale;
     //ai: authored gate for periodic ripple sources only; explicit splashes remain independent.
     gX_I1    automaticRipples;
 
@@ -222,6 +230,11 @@ gX_I0 gX_RendererWater_DrawVelocity(gX_RendererWater *water,
 //opencode: spawn a ripple at world position
 gX_I0 gX_RendererWater_SpawnRipple(gX_RendererWater *water, gX_F32 x, gX_F32 z,
                                     gX_F32 amplitude);
+
+//ai: footstep/wading source. Clamps to a small amplitude, recycles the weakest
+//    live ripple when the pool is full, and leaves periodic rain independent.
+gX_I0 gX_RendererWater_SpawnFootstepRipple(gX_RendererWater *water,
+                                    gX_F32 x, gX_F32 z, gX_F32 strength);
 
 //opencode: wave height query — evaluates Gerstner + ripple height at (x,z)
 //   at the current time. Returns displacement above planeHeight.

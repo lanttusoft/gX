@@ -97,6 +97,7 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  waterRippleAmpLoc;
     gX_I32  waterRippleRadiusLoc;
     gX_I32  waterRipplePhaseLoc;
+    gX_I32  waterRippleHeightScaleLoc;
     gX_I32  waterTimeLoc;
     gX_I32  envMapLoc;       //opencode: dynamic reflection cubemap fallback (v0.1.11)
     gX_I32  hasEnvMapLoc;

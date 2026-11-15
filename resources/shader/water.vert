@@ -23,6 +23,8 @@ uniform vec2  ripplePos[16];
 uniform float rippleAmp[16];
 uniform float rippleRadius[16];
 uniform float ripplePhase[16];
+//ai: 0 keeps ripple normals but removes their geometric height (shallow pool).
+uniform float rippleHeightScale = 1.0;
 
 uniform float time;
 uniform int   velocityMode = 0;
@@ -74,7 +76,8 @@ vec3 displacedPosition(vec3 base, float t)
         if (dist < rippleRadius[i])
         {
             float r = dist / rippleRadius[i];
-            totalY += rippleAmp[i] * sin(dist * 3.0 - ripplePhase[i]) * (1.0 - r * r);
+            totalY += rippleAmp[i] * rippleHeightScale
+                * sin(dist * 3.0 - ripplePhase[i]) * (1.0 - r * r);
         }
     }
     pos.y += totalY;
@@ -150,7 +153,7 @@ void main()
             float r = dist / rippleRadius[i];
             float envelope = 1.0 - r * r;  // parabolic falloff
             float wave = sin(dist * 3.0 - ripplePhase[i]);
-            float ripple = rippleAmp[i] * wave * envelope;
+            float ripple = rippleAmp[i] * rippleHeightScale * wave * envelope;
             totalY += ripple;
 
             // Ripple normal contribution (derivative of ripple height)

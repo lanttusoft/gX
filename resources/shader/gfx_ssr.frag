@@ -98,6 +98,8 @@ uniform vec2  waterRipplePos[16];
 uniform float waterRippleAmp[16];
 uniform float waterRippleRadius[16];
 uniform float waterRipplePhase[16];
+//ai: normal-only ripple mode keeps the SSR ray height flat.
+uniform float waterRippleHeightScale = 1.0;
 uniform float waterTime = 0.0;
 //opencode: v0.1.11 - cubemap env fallback + edge dissolve + multi-bounce
 uniform int hasEnvMap = 0;                    //opencode: dynamic cubemap available (behind-camera content)
@@ -199,7 +201,7 @@ float waterHeightAt(vec2 pos) {
             float r = dist / max(waterRippleRadius[i], 0.001);
             float envelope = 1.0 - r * r;
             float wave = sin(dist * 3.0 - waterRipplePhase[i]);
-            h += waterRippleAmp[i] * wave * envelope;
+            h += waterRippleAmp[i] * waterRippleHeightScale * wave * envelope;
         }
     }
     return h;

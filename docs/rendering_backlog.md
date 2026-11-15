@@ -224,27 +224,27 @@ two maps must differ (about 2.5k pixels), and a repeated capture must be exact.
 Optional BC5/BC4 sidecars remain a separate compression task; the fixture
 family and its live water/glass A/Bs are covered.
 
-### P2 — Dynamic water normal-detail ripples — proposed (GX-I059)
+### P2 — Dynamic water normal-detail ripples — partial (tier 1 core)
 
 The target use is a **shallow wading pool**: the surface should stay near-flat
 while footstep/contact sources produce visible normal rings. The analytic
 ripple pool in `water.c` already provides 16 moving sources with
-phase/radius/amplitude fade, but `water.vert` also displaces the surface height
-from those same amplitudes, so the current system cannot separate “visible
+phase/radius/amplitude fade, but `water.vert` also displaced the surface height
+from those same amplitudes, so the original system could not separate “visible
 normal ripple” from “surface bump.” The plane is a fixed 40x40 quad with
 hardcoded ±20 edge foam, and no character/physics footstep source calls the
 ripple API; the physics fluid applier has entry events but is not wired to the
 visual water.
 
-Tier 1 would add a ripple height/normal split or height-scale control, explicit
-pool bounds/edge parameters, and a cadence/recycling bridge from foot contact
-or physics fluid entry to `gX_RendererWater_SpawnRipple`; it can also warp the
-generated `water_ripple_normal.png`/`water_wave_normal.png` with the existing
-ripple field for high-frequency detail. Tier 2 would accumulate many
-wakes/rain ripples into a bounded RTT normal/height atlas with analytic
-fallback. Neither tier is implemented; deterministic wading, bounded surface
-height deviation, normal A/B, zero-height/zero-normal controls, repeat and a
-frame-cost budget are required before any default change.
+The tier 1 core now adds `rippleHeightScale` (default 1.0; 0 keeps ripple
+normals but removes geometric height), a water-panel control, a small clamped
+`gX_RendererWater_SpawnFootstepRipple` with weakest-slot recycling, and SSR
+ray-height scale propagation. `make water-footstep-check` forces flat waves and
+automatic rain off, then verifies normal-only change, height-scale delta,
+zero-height/nonzero-height traces and exact repeat. Remaining: real
+gameplay/physics footstep bridge, bounded pool geometry/edge foam, depth-based
+shallow tint/absorption, footstep cadence/audio and the optional RTT atlas.
+No default pipeline change beyond the opt-in field.
 
 ### P1 — Interlacing
 
