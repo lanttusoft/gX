@@ -247,11 +247,15 @@ bounds checks for both ripple spawn paths, and the water-panel control.
 verifies normal-only change, height-scale delta, zero-height/nonzero-height
 traces and exact repeat. `make water-pool-check` projects the plane with the
 known camera and checks a bounded outside residual, exact interior invariance,
-exact repeat and a rejected outside footstep. Remaining: real
-gameplay/physics footstep bridge, depth-based shallow tint/absorption, footstep
-cadence/audio and the optional RTT atlas. Full matrix PASS — 121/121 at `ba384c1`; the bounded-pool gate runs in 12.7 s
-and the footstep gate in 8.8 s. No default pipeline change beyond the opt-in
-fields.
+exact repeat and a rejected outside footstep. The depth-tint slice adds
+`depthTintEnabled`/`depthDensity`, using the existing scene-depth capture to
+keep shallow water light and move deeper water toward the deep color, with
+exact density-zero/missing-depth/repeat fallbacks; `make water-depth-tint-check`
+covers shallow/deep planes and the diagnostic factor ordering. Remaining: real
+gameplay/physics footstep bridge, footstep cadence/audio and the optional RTT
+atlas. Full matrix PASS — 121/121 at `ba384c1`; the bounded-pool gate runs in
+12.7 s and the footstep gate in 8.8 s. No default pipeline change beyond the
+opt-in fields.
 
 ### P1 — Interlacing
 

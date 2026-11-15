@@ -44,6 +44,9 @@ extern "C" {
 #define GX_WATER_POOL_HALF_SIZE_DEFAULT 20.0f
 #define GX_WATER_POOL_HALF_SIZE_MIN      2.0f
 #define GX_WATER_POOL_EDGE_MARGIN        2.0f
+//ai: depth-tint density is per world unit; zero preserves the legacy gradient.
+#define GX_WATER_DEPTH_DENSITY_DEFAULT   0.35f
+#define GX_WATER_DEPTH_DENSITY_MAX       2.0f
 // N64 uses lower tessellation (32x32 = 1K verts) vs PC (128x128 = 16K verts)
 #define GX_WATER_PLANE_SEGMENTS 128 //opencode: 257^2 verts overflows the U16 index buffer — do not raise without U32 indices
 #define GX_WATER_MAX_WAVES      6
@@ -202,6 +205,9 @@ typedef struct gX_RendererWater {
     gX_F32 planeHeight;
     //ai: visible half extent of the square pool; 20 = the legacy 40x40 plane.
     gX_F32 poolHalfSize;
+    //ai: opt-in scene-depth tint; density 0 preserves the legacy height gradient.
+    gX_I1 depthTintEnabled;
+    gX_F32 depthDensity;
 
     //opencode: buoyancy demo — floating test object
     gX_Model  buoyModel;              // sphere mesh

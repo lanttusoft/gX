@@ -996,6 +996,9 @@ static gX_SchemaField gfx_water_fields[] = {
     GX_SCHEMA_BOOL("automaticRipples", gX_RendererWater, automaticRipples),
     //ai: 0 = normal-only ripple rings on a near-flat shallow surface.
     GX_SCHEMA_F32("rippleHeightScale", gX_RendererWater, rippleHeightScale),
+    //ai: opt-in scene-depth tint; density 0 keeps the legacy gradient.
+    GX_SCHEMA_BOOL("depthTintEnabled", gX_RendererWater, depthTintEnabled),
+    GX_SCHEMA_F32("depthDensity", gX_RendererWater, depthDensity),
     GX_SCHEMA_BOOL("sceneRefractionEnabled", gX_RendererWater, sceneRefractionEnabled),
     GX_SCHEMA_ARRAY("waveDirections", gX_RendererWater, waveDirections, F32, GX_WATER_MAX_WAVES),
     GX_SCHEMA_ARRAY("waveAmplitudes", gX_RendererWater, waveAmplitudes, F32, GX_WATER_MAX_WAVES),

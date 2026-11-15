@@ -126,6 +126,8 @@ gX_I32 gX_RendererWater_Load(gX_RendererWater *water)
     water->sunBrightnessVal = 1.5f;
     water->planeHeight = -0.6f;
     water->poolHalfSize = GX_WATER_POOL_HALF_SIZE_DEFAULT;
+    water->depthTintEnabled = false;
+    water->depthDensity = GX_WATER_DEPTH_DENSITY_DEFAULT;
     water->tint = gX_WHITE;
     water->normalMapStrength = 0.6f;
     water->normalMapScale = (gX_F32v2){4.0f, 4.0f};
@@ -428,6 +430,10 @@ gX_I0 gX_RendererWater_Update(gX_RendererWater *water)
         water->poolHalfSize = GX_WATER_POOL_HALF_SIZE_MIN;
     if (water->poolHalfSize > GX_WATER_POOL_HALF_SIZE_DEFAULT)
         water->poolHalfSize = GX_WATER_POOL_HALF_SIZE_DEFAULT;
+    if (water->depthDensity < 0.0f)
+        water->depthDensity = 0.0f;
+    if (water->depthDensity > GX_WATER_DEPTH_DENSITY_MAX)
+        water->depthDensity = GX_WATER_DEPTH_DENSITY_MAX;
 
     gX_F64 dt = gX_FrameTime_Get();
     water_ripple_test_footsteps(water);
@@ -896,6 +902,17 @@ static gX_I0 water_refraction_uniforms(gX_RendererWater *Water, gX_Matrix *View,
     if (ContactFoamLoc >= 0)
         gX_RHI_UniformInt(ContactFoamLoc,
             Valid && ContactFoamHook && strcmp((const char *)ContactFoamHook, "1") == 0 ? 1 : 0);
+    //ai: depth tint is authored, but only eligible when the depth capture is valid.
+    gX_I32 TintLoc = gX_Shader_GetLocation(Water->shader, "waterDepthTintEnabled");
+    if (TintLoc >= 0)
+        gX_RHI_UniformInt(TintLoc, Valid && Water->depthTintEnabled ? 1 : 0);
+    gX_I32 DensityLoc = gX_Shader_GetLocation(Water->shader, "waterDepthDensity");
+    if (DensityLoc >= 0)
+        gX_RHI_Uniform_Float(DensityLoc, Water->depthDensity);
+    gX_I32 TintDiagLoc = gX_Shader_GetLocation(Water->shader, "waterDepthTintDiagnostic");
+    if (TintDiagLoc >= 0)
+        gX_RHI_UniformInt(TintDiagLoc,
+            getenv("GX_WATER_DEPTH_TINT_DIAGNOSTIC") ? 1 : 0);
     gX_RHI_Uniform_Float(gX_Shader_GetLocation(Water->shader, "waterPlaneHeight"), Water->planeHeight);
     gX_RHI_Uniform_Float(gX_Shader_GetLocation(Water->shader, "waterOffsetPixels"), Pixels);
     gX_RHI_UniformInt(gX_Shader_GetLocation(Water->shader, "waterSceneColor"), gX_GFX_TEXUNIT_SCENE);

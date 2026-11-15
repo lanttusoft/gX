@@ -56,6 +56,18 @@ void gfx_editor_water_panel(gX_RendererGFX *gfx, gX_I32 *SelectedWave,
     TextWrapped("Above-water scene transmission; default off. Capture and diagnostic state are not saved.");
     if (refractionOverride)
         ImGui::TextDisabled("Launch override active: GX_WATER_REFRACTION=%s", refractionOverride);
+    ImGui::SeparatorText("Depth tint");
+    gX_I1 depthTint = gfx->water.depthTintEnabled ? 1 : 0;
+    gX_I1 depthAvailable = gfx->water.sceneRefractionEnabled
+        || (refractionOverride && refractionOverride[0] == '1'
+            && refractionOverride[1] == '\0');
+    ImGui::BeginDisabled(!depthAvailable);
+    if (ImGui::Checkbox("depth tint", (bool *)&depthTint))
+        gfx->water.depthTintEnabled = depthTint;
+    ImGui::SliderFloat("depth density", &gfx->water.depthDensity,
+        0.0f, GX_WATER_DEPTH_DENSITY_MAX, "%.2f");
+    ImGui::EndDisabled();
+    TextWrapped("Uses the scene depth capture: shallow water keeps the light tint, deeper water moves toward the deep color. Requires scene refraction/depth capture; density 0 keeps the legacy gradient.");
     ImGui::SeparatorText("Normal-map detail");
     ImGui::DragFloat("normal strength", &gfx->water.normalMapStrength, 0.02f, 0.0f, 2.0f);
     ImGui::DragFloat2("normal UV scale", (float *)&gfx->water.normalMapScale,

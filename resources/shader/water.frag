@@ -66,6 +66,10 @@ uniform int waterSceneValid;
 uniform int waterSceneDiagnostic;
 //ai: independent transient gate for the shallow contact foam.
 uniform int waterDepthFoamEnabled;
+//ai: opt-in scene-depth tint; density 0 preserves the legacy height gradient.
+uniform int waterDepthTintEnabled;
+uniform float waterDepthDensity = 0.35;
+uniform int waterDepthTintDiagnostic;
 uniform float waterPlaneHeight;
 //ai: authored visible pool extent; the default matches the 40x40 plane.
 uniform float poolHalfSize = 20.0;
@@ -158,6 +162,33 @@ float waterDepthContactFoam()
     float viewContact = 1.0 - smoothstep(0.05, 1.5, viewSeparation);
     float shallowContact = 1.0 - smoothstep(0.01, 1.25, shallowDepth);
     return 0.6 * viewContact * shallowContact * depthEdge;
+}
+
+//ai: water column between the surface and the current-frame scene depth.
+//   Returns a negative value when the pixel has no eligible submerged geometry.
+float waterSceneColumnDepth()
+{
+    if (waterSceneValid != 1 || underwater == 1)
+        return -1.0;
+    ivec2 size = textureSize(waterSceneDepth, 0);
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    float depth = texelFetch(waterSceneDepth, pixel, 0).r;
+    if (!(depth >= 0.0 && depth < 1.0)) return -1.0;
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    vec4 point = waterInverseVP * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    if (abs(point.w) <= 0.000001 || any(isnan(point)) || any(isinf(point)))
+        return -1.0;
+    vec3 world = point.xyz / point.w;
+    float waterViewDepth = -(matView * vec4(fragPosition, 1.0)).z;
+    float sceneViewDepth = -(matView * vec4(world, 1.0)).z;
+    float column = waterPlaneHeight - world.y;
+    if (any(isnan(world)) || any(isinf(world)) || isnan(waterViewDepth)
+        || isinf(waterViewDepth) || isnan(sceneViewDepth) || isinf(sceneViewDepth)
+        || isnan(column) || isinf(column) || waterViewDepth <= 0.0
+        || sceneViewDepth <= waterViewDepth + max(0.01, 0.001 * waterViewDepth)
+        || column <= 0.01)
+        return -1.0;
+    return column;
 }
 
 //ai: periodic value-noise derivatives add micro-ripple slopes without texture assets.
@@ -293,7 +324,19 @@ void main()
     //   the authoring tint still multiplies the result.
     vec3 shallowColor = vec3(0.05, 0.20, 0.25) * waterTint;
     vec3 deepColor    = vec3(0.00, 0.025, 0.075) * waterTint;
+    float depthColumn = -1.0;
     float depthFactor = clamp((fragPosition.y + 2.0) * 0.5, 0.0, 1.0);
+    if (waterDepthTintEnabled == 1 && waterDepthDensity > 0.0) {
+        depthColumn = waterSceneColumnDepth();
+        if (depthColumn >= 0.0)
+            depthFactor = exp(-depthColumn * waterDepthDensity);
+    }
+    if (waterDepthTintDiagnostic == 1) {
+        float encoded = depthColumn >= 0.0
+            ? clamp(depthColumn / 10.0, 0.0, 1.0) : 0.0;
+        finalColor = vec4(depthFactor, encoded, 0.0, 1.0);
+        return;
+    }
     vec3 waterColor = mix(deepColor, shallowColor, depthFactor);
 
     float NdotV = abs(dot(N, V));

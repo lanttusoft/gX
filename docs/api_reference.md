@@ -343,6 +343,11 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   legacy 40x40 plane); the 2-unit edge fade extends outward. It is saved by the
   GFX editor, propagated to the water and SSR shaders, and
   `gX_RendererWater_Contains`/ripple spawns reject positions outside it.
+  <!-- //ai: opt-in depth tint retains the legacy gradient on fallback. -->
+  `water.depthTintEnabled` and `water.depthDensity` opt into a scene-depth tint:
+  shallow water keeps the light color and deeper water moves toward the deep
+  color. It requires the scene refraction/depth capture; density `0`, a missing
+  capture or an invalid depth falls back to the legacy height gradient.
   <!-- //ai: requested label styling retains old preset anchors. -->
   Labels also save `textAnchorTop`, `textGap`, `textWorldSize`, `textFit`,
   `textColor`, `textShadowColor` and `textShadowPixels`. New editor labels default
