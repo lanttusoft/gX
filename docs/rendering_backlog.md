@@ -257,9 +257,9 @@ pool and feeds fluid surface entries into `SpawnFootstepRipple`;
 `make physics-water-entry-check` verifies entries=3/ripples=3, fixed-dt
 byte-identical repeat and a water-off zero control. Remaining:
 character/gameplay foot-contact bridge, footstep cadence/audio and the optional
-RTT atlas. Full matrix PASS — 122/122 at `c0a6d63`; the depth-tint gate runs in
-18.2 s, the bounded-pool gate in 12.8 s and the footstep gate in 8.7 s. No
-default pipeline change beyond the opt-in fields.
+RTT atlas. Full matrix PASS — 123/123 at `81c1ba4`; the physics-entry gate runs in
+6.4 s, the depth-tint gate in 19.5 s, the bounded-pool gate in 13.7 s and the
+footstep gate in 9.1 s. No default pipeline change beyond the opt-in fields.
 
 ### P1 — Interlacing
 
