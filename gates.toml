@@ -965,6 +965,16 @@ cache = "content"
 inputs = ["scripts/gen_material_fixtures.py", "scripts/material_fixture_check.py", "scripts/test_material_fixture_check.py", "resources/texture/test/", "license/provenance.json"]
 description = "Deterministic material fixtures: manifest, normals, seams, bounds and byte stability."
 
+#ai: glass/refraction capture order and full-opacity HDR freshness.
+[gate.glass-refraction]
+script = "glass_refraction_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/glass_refraction_check.py", "scripts/test_glass_refraction_check.py", "scripts/water_ripple_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "src/renderer/gfx/glass_contract.h", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb"]
+description = "Glass/refraction routing, capture freshness and refraction-effect gate."
+
 [gate.ssr-resolution]
 script = "ssr_resolution_check.py"
 args = []

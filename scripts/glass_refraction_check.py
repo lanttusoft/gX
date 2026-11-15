@@ -18,7 +18,7 @@ from water_ripple_check import compile_run
 from water_refraction_check import scene
 
 
-def native(out):
+def routing(out):
     source = (audit.ROOT / 'src/renderer/gfx/glass_contract.h').read_text()
     function = source[source.index('static inline gX_I1'):source.rindex('#endif')]
     harness = r'''
@@ -41,12 +41,19 @@ int main(void) {
 }
 '''
     compile_run(out, 'routing', harness)
+
+
+def source_checks():
     render = (audit.ROOT / 'src/renderer/gfx/gfx_render.c').read_text()
     draw = (audit.ROOT / 'src/renderer/gfx/draw.c').read_text()
     model = (audit.ROOT / 'src/renderer/gfx/model.c').read_text()
     pipeline = (audit.ROOT / 'src/renderer/gfx/gfx_pipeline.c').read_text()
     if 'gfx_glass_post_capture(' not in render or 'gfx_glass_post_capture(' not in draw:
         raise RuntimeError('Opaque/transparent routing no longer shares its tested predicate')
+    if 'render->skipBlended && gfx_glass_post_capture(' not in render:
+        raise RuntimeError('Opaque pass no longer excludes post-capture models through the predicate')
+    if 'if (!gfx_glass_post_capture(modelPtrs[mi].params.enableRefraction' not in draw:
+        raise RuntimeError('Transparent admission no longer uses the shared predicate')
     if 'model->params.enableRefraction && gfx->debugVis.refractionReady' not in model:
         raise RuntimeError('Refraction sampling lost phase-local capture readiness')
     if ('gfx->debugVis.refractionReady = false;' not in pipeline
@@ -55,6 +62,11 @@ int main(void) {
     copy_block = draw[draw.index('if (needRefraction &&'):draw.index('// Collect transparent models')]
     if 'gX_RHI_Blit(' not in copy_block or 'gX_Texture_Draw(' in copy_block:
         raise RuntimeError('Refraction copy reverted to shader/alpha-blended texture drawing')
+
+
+def native(out):
+    routing(out)
+    source_checks()
 
 
 def fixture():
@@ -110,6 +122,12 @@ def hdr(out, tag, preset, binary, moved, frame, target='hdr'):
     return array
 
 
+def compare(moved, fresh):
+    delta = np.abs(moved-fresh)
+    return {'max': float(delta.max()), 'mean': float(delta.mean()),
+            'changed_1e-5': int((delta.max(axis=2) > 1e-5).sum())}
+
+
 def checks(out, binary, preset_path=None, keep_ao=False):
     out.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix='run_', dir=out))
@@ -124,6 +142,7 @@ def checks(out, binary, preset_path=None, keep_ao=False):
         preset, index = fixture()
     metrics = {}
     failures = []
+    fresh_controls = {}
     for opacity in (0.5, 1.0):
         for enabled in (False, True):
             variant = copy.deepcopy(preset)
@@ -135,22 +154,28 @@ def checks(out, binary, preset_path=None, keep_ao=False):
                 tag = f'o{opacity}_r{int(enabled)}_f{frame}'
                 moved = hdr(run, tag+'_moved', variant, binary, True, frame)
                 fresh = hdr(run, tag+'_fresh', variant, binary, False, frame)
-                delta = np.abs(moved-fresh)
-                metrics[tag] = {'max': float(delta.max()), 'mean': float(delta.mean()),
-                                'changed_1e-5': int((delta.max(axis=2)>1e-5).sum())}
-                (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
+                metrics[tag] = compare(moved, fresh)
                 if metrics[tag]['max'] > 0.0011:
                     failures.append(tag)
+                if enabled:
+                    effect = compare(fresh, fresh_controls[(opacity, frame)])
+                    effect_tag = f'effect_o{opacity}_f{frame}'
+                    metrics[effect_tag] = effect
+                    if effect['max'] < 0.5 or effect['changed_1e-5'] < 1000:
+                        failures.append(effect_tag)
+                else:
+                    fresh_controls[(opacity, frame)] = fresh
+                (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
     (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
     if failures:
-        raise RuntimeError('HDR freshness bound failed for '+str(failures)+'; all case metrics retained at '+str(run))
-    print('GLASS_REFRACTION_CHECK: PASS native routing and immediate/settled full-opacity HDR freshness')
+        raise RuntimeError('HDR freshness/effect bound failed for '+str(failures)+'; all case metrics retained at '+str(run))
+    print('GLASS_REFRACTION_CHECK: PASS native routing, immediate/settled full-opacity HDR freshness and refraction-effect controls')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--binary', type=Path, default=audit.ROOT / 'build/water_refraction/gX_build')
-    parser.add_argument('--out', type=Path, default=Path('/tmp/opencode/grc'))
+    parser.add_argument('--binary', type=Path, default=audit.ROOT / 'build/gX_build')
+    parser.add_argument('--out', type=Path, default=Path('/tmp/opencode/glass_refraction_check'))
     parser.add_argument('--preset', type=Path)
     parser.add_argument('--keep-ao', action='store_true', help='retain authored GTAO for unresolved-history diagnostics')
     args = parser.parse_args()

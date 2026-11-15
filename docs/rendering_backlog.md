@@ -430,8 +430,36 @@ both       = F + (1 - alpha) * B
 It also checks channel ordering, black background corners and that the
 swapped capture reflects the opposite order. The prediction uses the measured
 front/back controls, so exposure, tonemap and material defaults do not enter
-the expected value. Intersecting panes, glass/refraction, transparent shadows,
-OIT and temporal/SSR interactions remain separate slices.
+the expected value. Glass/refraction capture order is covered by the next
+section; intersecting panes, transparent shadows, OIT and temporal/SSR
+interactions remain separate slices.
+
+<!-- //ai: glass/refraction capture-order gate and freshness/effect controls. -->
+### P2 — Glass/refraction capture-order conformance — implemented
+
+The opaque pass and the transparent admission loop share
+`gfx_glass_post_capture()` from `glass_contract.h`. Opacity one removes alpha
+blending, not the need for background color captured in the current frame, so
+refractive models at any opacity are admitted only after the scene-color copy.
+The copy uses `gX_RHI_Blit` (not an alpha-blended texture draw), and
+`debugVis.refractionReady` is reset before the transparent phase and set only
+after a complete same-size copy; `model.c` samples refraction only when that
+phase-local flag is true. The pipeline/draw path invalidates stale readiness
+on a missed frame.
+
+`make glass-refraction-check` compiles the exact predicate and asserts a
+finite-float truth table at `0.999f` and adjacent representable values, then
+checks the shared-predicate wiring, capture readiness and blit route in source.
+It runs eight HDR cases over opacity `0.5`/`1.0`, refraction off/on, and
+immediate (`frame 13`) and settled (`frame 29`) timing. Each moved-and-resized
+capture must match a fresh launch at the same camera and size within
+`0.0011` max channel delta. A refraction-on/off A/B must also change at least
+1,000 pixels with a max delta above `0.5`, so the freshness pass cannot be
+vacuous. Current captures are identical (`max = 0`) and the effect changes
+about 58k pixels.
+
+This validates capture order and current-frame freshness, not intersecting
+panes, OIT, transparent shadows or physical refraction accuracy.
 
 ### SSR thin geometry — public regression
 

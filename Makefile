@@ -372,6 +372,8 @@ check-fast: all
 	$(MAKE) -s transparency-check
 	@echo "== [gX fast] generated material fixtures =="
 	$(MAKE) -s material-fixtures-check
+	@echo "== [gX fast] glass refraction capture order =="
+	$(MAKE) -s glass-refraction-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -663,6 +665,14 @@ material-fixtures-check: all
 	@echo "== [gX CI] generated material fixtures =="
 	python3 -m unittest discover -s scripts -p test_material_fixture_check.py
 	python3 scripts/material_fixture_check.py
+
+#ai: glass/refraction capture order — shared predicate truth table, source
+#   wiring, full-opacity moved/resized vs fresh HDR identity and an effect A/B.
+.PHONY: glass-refraction-check
+glass-refraction-check: all
+	@echo "== [gX CI] glass refraction capture order =="
+	python3 -m unittest discover -s scripts -p test_glass_refraction_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/glass_refraction_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

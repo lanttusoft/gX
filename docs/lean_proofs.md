@@ -197,17 +197,20 @@ do not imply the auxiliary image sees the actual hit. The selected source
 clauses have mutation-tested drift guards; GPU visibility remains unproved.
 See [`ssr_coverage_contract.md`](ssr_coverage_contract.md).
 
-<!-- //ai: glass proofs record a current routing defect, not a certified renderer repair. -->
-`GfxGlassCapture` records the current opacity-one routing counterexample:
-refractive models could enter the opaque pass before the refraction-background
-copy. The native repair uses a shared post-capture routing predicate and
-phase-local capture readiness; its validation is tracked separately. The module proves
-conditional distinct-target/current-frame/current-camera obligations, plus
-ideal feedback recurrence algebra. A separate counterexample shows that an
-alpha-blended background draw retains history when HDR roughness alpha is used
-as coverage; the repaired copy uses a color framebuffer blit. Native routing, finite-float predicates,
-capture completion and texture/camera correspondence must still be tested.
-These theorems neither repair the engine nor certify moving-camera image quality.
+<!-- //ai: glass proofs record the routing counterexample that motivated the native repair. -->
+`GfxGlassCapture` records the opacity-one routing counterexample that
+motivated the native repair: refractive models could enter the opaque pass
+before the refraction-background copy. The native repair uses a shared
+post-capture routing predicate and phase-local capture readiness;
+`make glass-refraction-check` validates the predicate truth table, shared
+source wiring, full-opacity camera/resize freshness and a refraction-effect
+A/B. The module proves conditional distinct-target/current-frame/current-camera
+obligations, plus ideal feedback recurrence algebra. A separate counterexample
+shows that an alpha-blended background draw retains history when HDR roughness
+alpha is used as coverage; the repaired copy uses a color framebuffer blit.
+Native routing and finite-float predicates are now gated; capture completion,
+texture/camera correspondence and moving-camera image quality remain unproved.
+These theorems neither repair the engine nor certify image quality.
 
 The initial corpus contained 71 modules. Nineteen were unreachable from the
 configured gate roots. Explicitly building those modules exposed obsolete
