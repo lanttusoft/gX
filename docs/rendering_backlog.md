@@ -215,9 +215,14 @@ water renderer. It isolates the map with procedural normals, waves and
 automatic ripples off, then requires positive scroll movement, different
 ripple/wave images, a map-versus-none effect, an exact zero-strength/no-map
 control and an exact repeated capture. Reference deltas are about 604k changed
-pixels for scroll and 585k between the two maps. Optional BC5/BC4 sidecars,
-glass normal A/Bs and compressed-sidecar decode remain follow-ups; no runtime
-or default pipeline change is made here.
+pixels for scroll and 585k between the two maps.
+
+`make glass-normal-check` injects `glass_smudge_normal.png` and
+`glass_imperfection_normal.png` into the refractive sphere. Each map must change
+the glass against a no-map control (about 24k pixels above a 2/255 delta), the
+two maps must differ (about 2.5k pixels), and a repeated capture must be exact.
+Optional BC5/BC4 sidecars remain a separate compression task; the fixture
+family and its live water/glass A/Bs are covered.
 
 ### P1 — Interlacing
 

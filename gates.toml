@@ -995,6 +995,16 @@ cache = "content"
 inputs = ["scripts/water_fixture_check.py", "scripts/test_water_fixture_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "resources/texture/test/"]
 description = "Generated water normal maps: scroll, identity, zero-strength and repeat."
 
+#ai: generated glass normal maps through the live refractive renderer.
+[gate.glass-normal]
+script = "glass_normal_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/glass_normal_check.py", "scripts/test_glass_normal_check.py", "scripts/glass_refraction_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "resources/texture/test/"]
+description = "Generated glass normal maps: injected map, map identity, no-map control and repeat."
+
 [gate.ssr-resolution]
 script = "ssr_resolution_check.py"
 args = []

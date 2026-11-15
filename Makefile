@@ -378,6 +378,8 @@ check-fast: all
 	$(MAKE) -s transparent-shadow-check
 	@echo "== [gX fast] generated water fixtures =="
 	$(MAKE) -s water-fixture-check
+	@echo "== [gX fast] generated glass normals =="
+	$(MAKE) -s glass-normal-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -693,6 +695,14 @@ water-fixture-check: all
 	@echo "== [gX CI] generated water fixtures =="
 	python3 -m unittest discover -s scripts -p test_water_fixture_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_fixture_check.py
+
+#ai: live generated glass normal fixtures — injected map, distinct maps, no-map
+#   control and deterministic repeat.
+.PHONY: glass-normal-check
+glass-normal-check: all
+	@echo "== [gX CI] generated glass normals =="
+	python3 -m unittest discover -s scripts -p test_glass_normal_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/glass_normal_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.
