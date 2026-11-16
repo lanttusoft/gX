@@ -287,7 +287,9 @@ tiers without adding a second toolkit:
   6 long labels and 2 text-only empty sections. `make
   gfx-layout-analyzer-check` runs 7 display-free tests plus the structural
   gate. Runtime layout-dump geometry/visibility and an owner-reviewed findings
-  baseline are the next slice. This is an analysis tool, not a new dock.
+  baseline are the next slice. Full matrix PASS — 129/129 at `5e7328f`,
+  2,048.6 s wall / 4,038.4 s gate time, no retries. This is an analysis tool,
+  not a new dock.
 - **Basic mode (GX-I063).** Promote the existing BASIC/ADVANCED/EXPERT
   markers into a complete task contract: select, add/remove, transform,
   material basics, lights, camera, preset save/load, quality preset and help
