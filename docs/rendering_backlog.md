@@ -576,8 +576,9 @@ captures are exact; no `GL_INVALID_OPERATION`/`0x502` appears. Both the layered
 instanced and legacy per-face point paths bind the per-mesh cutout; the legacy
 path clears the flag before a non-cutout caster. `editor-host-check`,
 `transparent-shadow-check` and `layered-shadows-check` pass. The sun-only slice
-was 125/125 at `1e6aeb4`; the point extension matrix is recorded in the
-closeout. This does not implement OIT.
+was 125/125 at `1e6aeb4`; the point extension is also 125/125 at `3fd2724`
+(1,660.4 s wall / 3,278.6 s gate time; `cutout-shadow` 26.8 s). This does not
+implement OIT.
 
 ### SSR thin geometry — public regression
 
