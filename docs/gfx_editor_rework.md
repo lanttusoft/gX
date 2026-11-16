@@ -303,8 +303,18 @@ tiers without adding a second toolkit:
   130/130 at `16fbc0b`, 2,053.9 s wall / 4,064.3 s gate time (AUDIT_CACHE=0,
   no retries); Lean payload 3,991,099 B / BSS 2,691,360 B. A scripted task
   tour, runtime geometry merge and owner review of the exact task list remain.
+- **Scene object classifier/overlap detector (GX-I064) — implemented tooling
+  slice.** `scripts/gfx_scene_audit.py` reads a saved editor preset (or a
+  `GX_GFX_PRESET_SAVE` headless dump), classifies models/lights/cameras/
+  decals/emitters/water and material/shadow/reflection roles, builds
+  conservative world AABBs from GLB/glTF node transforms and OBJ vertices,
+  and reports overlaps, containment, duplicates, missing assets, multi-plane
+  planar, planar+SSR and mirror-pair conflicts. `make gfx-scene-audit-check`
+  runs 27 display-free tests plus CLI known-answer/determinism checks. An
+  in-editor live panel and exact OBB/triangle checks remain.
 
-Both are proposed only; thresholds and the task list need owner review.
+These are tooling-tier slices; thresholds and the Basic task list still need
+owner review.
 
 ## Peer-review gate
 

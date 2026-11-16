@@ -118,6 +118,16 @@ bloom/look/ssao/quality sections, and checks the 1024x768 layout at 100% and
 175% scale plus the static basic-control inventory. `make
 gfx-basic-mode-check` runs seven display-free tests first.
 
+### GFX editor scene audit
+
+`scripts/gfx_scene_audit.py` is the CPU-only classifier/overlap companion for
+saved GFX editor scenes. It reads the editor preset JSON directly, classifies
+models/lights/cameras/decals/emitters/water and reports conservative AABB
+overlaps, containment, duplicates, missing assets and reflection ownership
+findings. `make gfx-scene-audit-check` runs 27 display-free tests plus CLI
+known-answer and determinism checks. The AABB caveat and the live headless-save
+workflow are in [gfx_scene_audit.md](gfx_scene_audit.md).
+
 ### GFX editor hierarchy analyzer
 
 `scripts/gfx_layout_analyzer.py` is the static companion for the immediate-mode

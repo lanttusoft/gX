@@ -151,6 +151,8 @@ Start here:
   picker, documents, panel registry and input ownership (GX-I043).
 - [GFX editor rework](gfx_editor_rework.md) — hierarchy, identity, showcase and
   accessibility phases.
+- [GFX editor scene audit](gfx_scene_audit.md) — CPU-only object classifier and
+  conservative overlap/authoring detector for saved editor scenes.
 - [gX v0.2 Front-End Design Specification](frontend_design.md)
 - [GUI Template Audit (v0.1.40)](gui_audit.md)
 - [gX GUI Audit - 2026-09-12 (v0.6.32)](gui_audit_2026-09.md)

@@ -1045,6 +1045,16 @@ cache = "content"
 inputs = ["scripts/gfx_basic_mode_check.py", "scripts/test_gfx_basic_mode_check.py", "scripts/gfx_layout_analyzer.py", "src/tools/gfx/gfx_editor.cpp", "src/settings.c"]
 description = "Basic-mode lab/section surface, advanced-leakage rejection and 100/175% layout."
 
+#ai: CPU-only scene object classifier/overlap detector for GFX editor scenes.
+[gate.gfx-scene-audit]
+script = "gfx_scene_audit_check.py"
+args = []
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gfx_scene_audit.py", "scripts/gfx_scene_audit_check.py", "scripts/test_gfx_scene_audit.py", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb", "resources/model/teapot.glb"]
+description = "GFX editor scene classification, conservative AABB overlaps and deterministic reports."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"
