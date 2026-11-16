@@ -1035,6 +1035,16 @@ cache = "content"
 inputs = ["scripts/gfx_layout_analyzer.py", "scripts/test_gfx_layout_analyzer.py", "src/tools/gfx/gfx_editor.cpp"]
 description = "Static GFX editor hierarchy, tiers, label findings and structural thresholds."
 
+#ai: GFX editor Basic surface — visible labs/sections, no advanced leakage.
+[gate.gfx-basic-mode]
+script = "gfx_basic_mode_check.py"
+args = []
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gfx_basic_mode_check.py", "scripts/test_gfx_basic_mode_check.py", "scripts/gfx_layout_analyzer.py", "src/tools/gfx/gfx_editor.cpp", "src/settings.c"]
+description = "Basic-mode lab/section surface, advanced-leakage rejection and 100/175% layout."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"

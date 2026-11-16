@@ -282,7 +282,7 @@ tiers without adding a second toolkit:
   `scripts/gfx_layout_analyzer.py` parses the editor source into panel →
   section → control trees, resolves `gfx_ui_section` tiers and panel guards,
   and writes deterministic JSON/Markdown. Current inventory: 62 panels, 38
-  sections, 795 controls, depth 5, basic/advanced/expert 27/140/165; findings
+  sections, 795 controls, depth 5, basic/advanced/expert 27/351/165; findings
   include 3 duplicate labels, 1 ambiguous panel label, 34 shared control labels,
   6 long labels and 2 text-only empty sections. `make
   gfx-layout-analyzer-check` runs 7 display-free tests plus the structural
@@ -290,13 +290,17 @@ tiers without adding a second toolkit:
   baseline are the next slice. Full matrix PASS — 129/129 at `5e7328f`,
   2,048.6 s wall / 4,038.4 s gate time, no retries. This is an analysis tool,
   not a new dock.
-- **Basic mode (GX-I063).** Promote the existing BASIC/ADVANCED/EXPERT
-  markers into a complete task contract: select, add/remove, transform,
-  material basics, lights, camera, preset save/load, quality preset and help
-  must be reachable without advanced panels. Keep an explicit Advanced escape
-  hatch and gate the basic tree at 100–175% scale with a density/depth budget
-  and a short task tour. The analyzer now supplies the static evidence;
-  runtime geometry + an owner-reviewed task list remain.
+- **Basic mode (GX-I063) — curated surface implemented.** The remaining
+  advanced panels are tier-gated (texture slots, animation, rig, motion paths,
+  snapshots, 3D text, diagnostics, reflect, features, export, postprocess,
+  polisher, raymarch, particles). Basic keeps Models, Sky, World, FX, Lights
+  and Render; Water/Particles/Refl/Ray/Debug are hidden. The inspector shows a
+  Basic hint. `make gfx-basic-mode-check` renders all basic labs at 100% and
+  175%, rejects any advanced/expert visible surface, requires the essential
+  labs plus bloom/look/ssao/quality sections, checks the 1024x768 layout
+  (stage 377/184 px) and the static 27-control basic inventory; seven
+  display-free tests cover the trace and layout controls. A scripted task tour,
+  runtime geometry merge and owner review of the exact task list remain.
 
 Both are proposed only; thresholds and the task list need owner review.
 

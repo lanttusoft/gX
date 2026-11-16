@@ -108,6 +108,16 @@ python3 scripts/contact_sheet.py /tmp/opencode/shots/*.png \
 `make frontend-image-check` runs the synthetic unit tests; neither tool needs
 a display, engine launch, scene name or AI probe.
 
+### GFX editor Basic-mode gate
+
+`scripts/gfx_basic_mode_check.py` renders the editor at `GX_UI_LEVEL=basic`
+with all basic labs open, parses the `GFX_UI_LAB`/`GFX_UI_SECTION` visibility
+traces and the `GFX_LAYOUT` row, then rejects any advanced/expert surface
+visible in Basic. It requires Models/Sky/World/FX/Lights/Render and the
+bloom/look/ssao/quality sections, and checks the 1024x768 layout at 100% and
+175% scale plus the static basic-control inventory. `make
+gfx-basic-mode-check` runs seven display-free tests first.
+
 ### GFX editor hierarchy analyzer
 
 `scripts/gfx_layout_analyzer.py` is the static companion for the immediate-mode

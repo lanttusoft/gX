@@ -173,6 +173,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_reflection_independence_check.py
 	#ai: GFX editor hierarchy parser/finding controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_layout_analyzer.py
+	#ai: Basic-mode visible-surface/layout controls are display-free.
+	python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
 	#ai: tone-map and gamma controls disclose their HDR-composite dependency.
 	python3 scripts/test_gfx_tonemap_controls.py
 	#ai: conservative mesh bounds and per-model cache lifetime (owned native controls).
@@ -414,6 +416,8 @@ check-fast: all
 	$(MAKE) -s reflection-independence-check
 	@echo "== [gX fast] GFX editor hierarchy =="
 	$(MAKE) -s gfx-layout-analyzer-check
+	@echo "== [gX fast] GFX editor Basic mode =="
+	$(MAKE) -s gfx-basic-mode-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -813,6 +817,14 @@ gfx-layout-analyzer-check:
 	@echo "== [gX CI] GFX editor hierarchy =="
 	python3 -m unittest discover -s scripts -p test_gfx_layout_analyzer.py
 	python3 scripts/gfx_layout_analyzer.py --check 		--out-dir /tmp/opencode/gfx_layout_analyzer
+
+#ai: Basic-mode surface — essential labs/sections, no advanced leakage, and
+#   100/175% layout fit.
+.PHONY: gfx-basic-mode-check
+gfx-basic-mode-check:
+	@echo "== [gX CI] GFX editor Basic mode =="
+	python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_basic_mode_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

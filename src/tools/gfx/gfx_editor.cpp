@@ -433,6 +433,8 @@ static gX_I0 gfx_ui_level_selector(gX_I0)
     if (gX_Settings_UILevelOverrideActive()) {
         ImGui::TextDisabled("UI level: %s (GX_UI_LEVEL)",
             (const char *)gX_Settings_UILevelName(effective));
+        if (effective == GX_SETTINGS_UI_BASIC)
+            ImGui::TextDisabled("Basic keeps scene, transform, materials, lights, camera and quality; Advanced unlocks labs and tuning.");
         return;
     }
     ImGui::TextDisabled("UI level");
@@ -445,6 +447,8 @@ static gX_I0 gfx_ui_level_selector(gX_I0)
             settings.dirtyFlag = 1;
         }
     }
+    if (effective == GX_SETTINGS_UI_BASIC)
+        ImGui::TextDisabled("Basic keeps scene, transform, materials, lights, camera and quality; Advanced unlocks labs and tuning.");
     ImGui::Separator();
 }
 #include "bug_report.h"
@@ -3640,7 +3644,9 @@ static gX_I0 gfx_model_history_panel(gX_RendererGFX *gfx,
     if (ImGui::Button("Redo")) gfx_model_history_step(index, model, 1);
     ImGui::TextDisabled("undo=%d redo=%d · Ctrl+Z / Ctrl+Y", s_modelUndoCount, s_modelRedoCount);
     gX_GFX_Model_Snapshot *snapshot = &s_modelSnapshots[s_modelSnapshotSlot];
-    if (ImGui::CollapsingHeader("Snapshots")) {
+    if (gfx_ui_section((const gX_I8 *)"snapshots",
+            GX_SETTINGS_UI_ADVANCED)
+        && ImGui::CollapsingHeader("Snapshots")) {
         ImGui::SliderInt("snapshot slot", &s_modelSnapshotSlot, 0, GX_GFX_SNAPSHOT_CAP - 1);
         ImGui::InputText("snapshot name", s_modelSnapshotName, sizeof(s_modelSnapshotName));
         if (ImGui::Button("Save snapshot")) gfx_model_snapshot_save(gfx, model, index);
@@ -6475,6 +6481,8 @@ static gX_I0 gfx_model_inject_normal(gX_RendererGFX *gfx, gX_RendererGFX_Model *
 //   shared texture heap, preserving the path and slot in the scene preset.
 static gX_I0 gfx_model_texture_slots_panel(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model) {
+    if (!gfx_ui_section((const gX_I8 *)"texture_slots",
+            GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Texture slots")) return;
     int slot = s_selectedMapSlot;
     if (slot < 0) slot = 0;
@@ -7191,6 +7199,8 @@ static gX_I32 gfx_model_animation_timeline(gX_RendererGFX_Model *model,
 //   the skeleton every frame, so the controls only touch the model's animation
 //   parameters.
 static gX_I0 gfx_model_animation_panel(gX_RendererGFX_Model *model) {
+    if (!gfx_ui_section((const gX_I8 *)"animation",
+            GX_SETTINGS_UI_ADVANCED)) return;
     struct gX_RendererGFX_GLB_Data *glb = model->glbData;
     gX_I32 clipCount = glb ? glb->animCount : 0;
     if (clipCount <= 0) return;
@@ -7540,6 +7550,8 @@ static gX_I0 gfx_model_animation_panel(gX_RendererGFX_Model *model) {
 //   parsed GLB clips (target node, path, key count, duration) for the selected
 //   model. Posing and playback stay out until a keyframe timeline exists.
 static gX_I0 gfx_model_rig_panel(gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
+    if (!gfx_ui_section((const gX_I8 *)"rig",
+            GX_SETTINGS_UI_ADVANCED)) return;
     static gX_I8 s_rigTracePath[128] = {0};
     const gX_I8 *trace = getenv("GX_GFX_RIG_TRACE");
     if (!model->loaded) {
@@ -7855,7 +7867,9 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
     }
     gfx_model_rig_panel(gfx, model);
     gfx_model_animation_panel(model);
-    if (ImGui::CollapsingHeader("Diagnostics")) {
+    if (gfx_ui_section((const gX_I8 *)"model_diagnostics",
+            GX_SETTINGS_UI_ADVANCED)
+        && ImGui::CollapsingHeader("Diagnostics")) {
         gX_I1 textures = model->useTextures ? 1 : 0;
         if (ImGui::Checkbox("use textures", (bool *)&textures)) model->useTextures = textures ? 1 : 0;
         ImGui::Text("visibility: frustum=%s occlusion=%s", model->frustumVisible ? "yes" : "no",
@@ -8685,6 +8699,8 @@ static gX_I0 gfx_look_panel(gX_RendererGFX *gfx) {
 //   templates. The table is the source of truth; context-driven rows are
 //   read-only and cannot be toggled by the user.
 static gX_I0 gfx_features_panel(gX_RendererGFX *gfx) {
+    if (!gfx_ui_section((const gX_I8 *)"features",
+            GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Features")) return;
     const gX_I8 *costNames[] = { "cheap", "medium", "expensive" };
     ImGui::TextDisabled("Templates");
@@ -8896,6 +8912,8 @@ static gX_I0 gfx_skylab_panel(gX_RendererGFX *gfx) {
 }
 
 static gX_I0 gfx_reflect_panel(gX_RendererGFX *gfx) {
+    if (!gfx_ui_section((const gX_I8 *)"reflect",
+            GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Reflect")) return;
     gX_I1 se = gfx->state.ENABLE_SSR ? 1 : 0;
     if (ImGui::Checkbox("SSR", (bool *)&se)) gfx->state.ENABLE_SSR = se ? 1 : 0;
@@ -9558,6 +9576,8 @@ static gX_I0 gfx_weather_panel(gX_RendererGFX *gfx) {
 
 //opencode: compute-particle emitter authoring; emitters are included in presets.
 static gX_I0 gfx_particles_panel(gX_RendererGFX *gfx) {
+    if (!gfx_ui_section((const gX_I8 *)"particles",
+            GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("GPU particles (experimental)")) return;
     gX_I1 enabled = gfx->state.ENABLE_PARTICLES ? 1 : 0;
     if (ImGui::Checkbox("enable particle system", (bool *)&enabled))
@@ -9835,6 +9855,8 @@ static gX_I0 gfx_light_orbit_capture_center(gX_RendererGFX_Light *light) {
 //opencode: point-light path authoring exposes circular and waypoint motion
 //   next to the selected light's ordinary properties.
 static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light) {
+    if (!gfx_ui_section((const gX_I8 *)"light_motion_path",
+            GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Motion path")) return;
     bool enabled = light->orbitEnabled != 0;
     if (ImGui::Checkbox("Enable motion path", &enabled)) {
@@ -10014,6 +10036,8 @@ static gX_I0 gfx_model_orbit_capture_center(gX_RendererGFX_Model *model) {
 //opencode: model motion-path authoring mirrors the point-light circular path
 //   and adds a fixed-capacity waypoint polyline.
 static gX_I0 gfx_model_orbit_panel(gX_RendererGFX_Model *model) {
+    if (!gfx_ui_section((const gX_I8 *)"model_motion_path",
+            GX_SETTINGS_UI_ADVANCED)) return;
     //opencode: harness hook — expand the section and scroll it into view so
     //   virtual-input gates can reach the path controls without scrolling.
     const gX_I8 *pathFocusHook = getenv("GX_GFX_PATH_FOCUS");
@@ -10660,6 +10684,8 @@ static gX_I0 gfx_scene_texture_panel(gX_RendererGFX *gfx) {
 //   materials and lighting stay in the preset. The folder is overridable
 //   headlessly through GX_GFX_EXPORT_DIR.
 static gX_I0 gfx_scene_export_panel(gX_RendererGFX *gfx) {
+    if (!gfx_ui_section((const gX_I8 *)"export",
+            GX_SETTINGS_UI_ADVANCED)) return;
     ImGui::SeparatorText("Scene export");
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputTextWithHint("##exportName", "file prefix", s_exportName,
@@ -10986,6 +11012,8 @@ static gX_I0 gfx_raymarch_transform_reset(gX_RendererRaymarch *rm, gX_I32 index)
 //opencode: raymarch authoring panel (revival): live parameter editing plus
 //   the restored preset schema's save/load and a shader hot-reload button.
 static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
+    if (!gfx_ui_section((const gX_I8 *)"raymarch",
+            GX_SETTINGS_UI_EXPERT)) return;
     ImGui::SeparatorText("Raymarch");
     bool raymarchScene = (maindata.masterIndex == gX_SCENE_RENDERER_RAYMARCH);
     if (!raymarchScene) {
@@ -11620,6 +11648,8 @@ static gX_I8 s_polisherReport[2048] = {0};
 static gX_I1 s_polisherUiTraced = 0;
 
 static gX_I0 gfx_polisher_panel(gX_I0) {
+    if (!gfx_ui_section((const gX_I8 *)"polisher",
+            GX_SETTINGS_UI_ADVANCED)) return;
     if (polisher.count == 0) return;
     //ai: trace availability (not expansion) — the gate asserts the panel path.
     if (!s_polisherUiTraced) {
@@ -11677,6 +11707,8 @@ static gX_I0 gfx_polisher_panel(gX_I0) {
 }
 
 static gX_I0 gfx_pp_panel(gX_RendererPostProcess *pp) {
+    if (!gfx_ui_section((const gX_I8 *)"postprocess",
+            GX_SETTINGS_UI_ADVANCED)) return;
     ImGui::SeparatorText("Postprocess");
     //ai: the chain can post-process any scene, not only --pp: enabling it sets
     //   the embedded PP instance's usePP path and feeds it the canvas.
