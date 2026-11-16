@@ -167,6 +167,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_cutout_shadow_check.py
 	#ai: decorative-glass texture-slot and comparison controls are display-free.
 	python3 -m unittest discover -s scripts -p test_decorative_glass_check.py
+	#ai: stained-glass panel/material-slot controls are display-free.
+	python3 -m unittest discover -s scripts -p test_stained_glass_check.py
 	#ai: tone-map and gamma controls disclose their HDR-composite dependency.
 	python3 scripts/test_gfx_tonemap_controls.py
 	#ai: conservative mesh bounds and per-model cache lifetime (owned native controls).
@@ -402,6 +404,8 @@ check-fast: all
 	$(MAKE) -s glass-normal-check
 	@echo "== [gX fast] cellular decorative glass =="
 	$(MAKE) -s decorative-glass-check
+	@echo "== [gX fast] backlit stained glass =="
+	$(MAKE) -s stained-glass-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -777,6 +781,14 @@ decorative-glass-check: all
 	@echo "== [gX CI] cellular decorative glass =="
 	python3 -m unittest discover -s scripts -p test_decorative_glass_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/decorative_glass_check.py
+
+#ai: backlit stained-glass panel — full-UV panel, emissive color map, normal
+#   bevels, warm backlight and exact repeat.
+.PHONY: stained-glass-check
+stained-glass-check: all
+	@echo "== [gX CI] backlit stained glass =="
+	python3 -m unittest discover -s scripts -p test_stained_glass_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/stained_glass_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

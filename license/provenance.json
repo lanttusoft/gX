@@ -57,6 +57,12 @@
    "publish": "keep"
   },
   {
+   "match": "resources/model/probe/stained_glass_panel.glb",
+   "origin": "ai-generated",
+   "license": "GPL-3.0-or-later (author-prompted full-UV stained-glass panel mesh, scripts/gen_stained_glass_panel.py; no third-party sample)",
+   "publish": "keep"
+  },
+  {
    "match": "resources/model/probe/**",
    "origin": "author",
    "license": "project (GPL-3.0-or-later), generated fixtures",

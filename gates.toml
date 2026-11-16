@@ -1005,6 +1005,16 @@ cache = "content"
 inputs = ["scripts/decorative_glass_check.py", "scripts/test_decorative_glass_check.py", "scripts/cellular_glass.py", "scripts/gen_material_fixtures.py", "scripts/material_fixture_check.py", "resources/texture/test/decorative_glass_color.png", "resources/texture/test/decorative_glass_height.png", "resources/texture/test/decorative_glass_normal.png", "scripts/glass_refraction_check.py", "scripts/water_refraction_check.py", "scripts/water_ripple_check.py", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb", "resources/shader/standard.frag", "src/renderer/gfx/model.c"]
 description = "Cellular decorative-glass color/normal fixtures through the live refractive renderer."
 
+#ai: backlit cellular stained-glass panel — color, normal, backlight and repeat.
+[gate.stained-glass]
+script = "stained_glass_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/stained_glass_check.py", "scripts/test_stained_glass_check.py", "scripts/gen_stained_glass_panel.py", "resources/model/probe/stained_glass_panel.glb", "resources/texture/test/decorative_glass_color.png", "resources/texture/test/decorative_glass_normal.png", "scripts/cellular_glass.py", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb", "resources/shader/standard.frag", "src/renderer/gfx/model.c"]
+description = "Backlit stained-glass panel color/normal/backlight and repeat gate."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"
