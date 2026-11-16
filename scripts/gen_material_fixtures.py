@@ -5,8 +5,9 @@
 
 #ai: deterministic material-fixture generator. Every map is a pure function of
 #   pixel coordinates and fixed periods; no random seed, model or third-party
-#   sample is involved. The author directed the fixture set; the output PNGs
-#   are AI-generated project data under GPL-3.0-or-later.
+#   sample is involved. The fern cutout uses a fixed xorshift IFS stream. The
+#   author directed the fixture set; the output PNGs are AI-generated project
+#   data under GPL-3.0-or-later.
 """Generate tileable height/normal test fixtures for the gX material gates."""
 
 import argparse
@@ -15,9 +16,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import fractal_foliage
+
 
 SIZE = 64
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "resources" / "texture" / "test"
+CUTOUT = "foliage_cutout.png"
 
 
 def _fract(value):
@@ -175,6 +179,7 @@ def generate(out):
         save_rgba(out / f"{name}_height.png", gray)
         save_normal(out / f"{name}_normal.png",
                     normal_from_height(height, strength))
+    fractal_foliage.save(out / CUTOUT, SIZE)
 
 
 def main():
@@ -182,7 +187,8 @@ def main():
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
     generate(args.out)
-    print(f"MATERIAL_FIXTURES: wrote {len(FIXTURES) * 2} maps to {args.out}")
+    print(f"MATERIAL_FIXTURES: wrote {len(FIXTURES) * 2} maps + "
+          f"{CUTOUT} to {args.out}")
 
 
 if __name__ == "__main__":

@@ -517,7 +517,7 @@ vacuous. Current captures are identical (`max = 0`) and the effect changes
 about 58k pixels.
 
 This validates capture order and current-frame freshness, not intersecting
-panes, OIT, alpha-tested cutout shadows or physical refraction accuracy.
+panes, OIT, point-shadow cutout or physical refraction accuracy.
 
 <!-- //ai: transparent-shadow caster policy for sun and point shadow passes. -->
 ### P2 — Transparent-shadow policy — implemented
@@ -537,12 +537,26 @@ without the glass, then compares the shadow masks in a lower floor ROI that
 excludes the visible glass band. In the reference run the masks are identical
 (sun/point `diff = 0`, base shadow `22,092`/`28,460` px). A mutation control
 that forced every model into the caster set produced `193,724`/`134,843` px
-of mask difference, so the fixture detects the regression. Alpha-tested cutout
-shadows are still a separate feature; a depth-alpha prototype was reverted after
-`editor-host-check` reported repeated `GL_INVALID_OPERATION` 1282 in the cold
-console scene, and removing the sun depth sampler cleared it. A driver-safe
-depth-alpha variant is required before landing. This policy change does not
-implement OIT.
+of mask difference, so the fixture detects the regression.
+
+<!-- //ai: driver-safe sun-path alpha cutout; point path remains separate. -->
+### P2 — Alpha-tested cutout shadows (sun path) — implemented
+
+The sun depth program samples the material albedo on a depth-pass-only unit
+(`gX_GFX_TEXUNIT_CUTOUT`), applies the model cutoff and albedo UV scale/offset,
+and discards below the cutoff. The texture is the mesh's effective override
+albedo or native albedo; disabled models set `cutoutEnabled=0` and never sample
+it. Sampler state is never routed through the main program, which was the
+earlier 1282 failure mode.
+
+The fixture is a generated three-crossed-card GLB with full 0..1 card UVs
+(`scripts/gen_foliage_cards.py`) plus the deterministic IFS fern cutout
+(`scripts/fractal_foliage.py`). `make cutout-shadow-check` compares the opaque
+(cutoff 0) and cutout (0.5) sun shadow masks over a floor ROI: 82,093 -> 54,479
+px, 26,214 hole px, ratio 0.664; cutoff 1.01 yields 0 shadow px; identical
+captures are exact; no `GL_INVALID_OPERATION`/`0x502` appears. The
+`editor-host-check` cold-console path also passes. Point-shadow cutout remains a
+follow-up, and this does not implement OIT.
 
 ### SSR thin geometry — public regression
 

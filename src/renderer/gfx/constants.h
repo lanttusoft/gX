@@ -125,6 +125,8 @@ extern "C" {
 //ai: main-model terrain samplers; fog/compute aliases run in separate programs and passes.
 #define gX_GFX_TEXUNIT_TERRAIN_ALBEDO 28
 #define gX_GFX_TEXUNIT_TERRAIN_DETAIL 29
+//ai: sun-depth alpha cutout sampler (depth pass only; no main-pass co-binding).
+#define gX_GFX_TEXUNIT_CUTOUT      25
 
 //opencode: model texture binding slots — capped at 8 for 8-unit GPU safety.
 #define gX_GFX_MODEL_TEXTURE_SLOTS      8

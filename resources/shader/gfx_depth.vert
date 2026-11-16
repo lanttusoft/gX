@@ -16,6 +16,8 @@ uniform int gX_UseSkinning = 0;
 uniform mat4 matModelDepth;
 uniform mat4 matLightSpace;
 
+out vec2 fragTexCoord;
+
 void main() {
     vec3 localPosition = vertexPosition;
     float boneWeightSum = dot(vertexBoneWeights, vec4(1.0));
@@ -29,6 +31,7 @@ void main() {
         localPosition = (skin * vec4(vertexPosition, 1.0)).xyz;
     }
     gl_Position = matLightSpace * matModelDepth * vec4(localPosition, 1.0);
+    fragTexCoord = vertexTexCoord;
 }
  
  

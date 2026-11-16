@@ -34,7 +34,7 @@ class MaterialFixtureTests(unittest.TestCase):
         return target
 
     def test_generated_fixtures_validate(self):
-        self.assertEqual(check.validate(self.root), 20)
+        self.assertEqual(check.validate(self.root), 21)
 
     def test_generated_fixtures_are_byte_stable(self):
         check.check_regeneration(self.root)
@@ -114,6 +114,39 @@ class MaterialFixtureTests(unittest.TestCase):
             height = check.load_rgba(self.root / f"{name}_height.png")[..., 0]
             normal = check.load_rgba(self.root / f"{name}_normal.png")
             check.check_family_bounds(name, height, normal)
+
+    def test_foliage_cutout_has_holes(self):
+        data = check.load_rgba(self.root / fixtures.CUTOUT)
+        alpha = data[..., 3]
+        self.assertTrue((alpha == 0).any())
+        self.assertTrue((alpha == 255).any())
+        self.assertGreater(float((alpha == 0).mean()), 0.05)
+        check.check_foliage_cutout(self.root)
+
+    def test_opaque_foliage_cutout_is_rejected(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-material-test-", dir="/tmp/opencode") as temporary:
+            target = self.copy_fixtures(temporary)
+            path = target / fixtures.CUTOUT
+            data = np.asarray(Image.open(path)).copy()
+            data[..., 3] = 255
+            Image.fromarray(data, "RGBA").save(path)
+            with self.assertRaisesRegex(RuntimeError, "holes"):
+                check.validate(target)
+
+    def test_gray_foliage_cutout_is_rejected(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-material-test-", dir="/tmp/opencode") as temporary:
+            target = self.copy_fixtures(temporary)
+            path = target / fixtures.CUTOUT
+            data = np.asarray(Image.open(path)).copy()
+            gray = data[..., 0].copy()
+            data[..., 0] = gray
+            data[..., 1] = gray
+            data[..., 2] = gray
+            Image.fromarray(data, "RGBA").save(path)
+            with self.assertRaisesRegex(RuntimeError, "foliage green"):
+                check.validate(target)
 
 
 if __name__ == "__main__":

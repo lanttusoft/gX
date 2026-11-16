@@ -90,6 +90,12 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     shader->locations.nearPlaneLoc = gX_RHI_GetUniformLocation(shader->shader.id, "nearPlane");
     shader->locations.farPlaneLoc = gX_RHI_GetUniformLocation(shader->shader.id, "farPlane");
     shader->locations.depthMapLoc = gX_RHI_GetUniformLocation(shader->shader.id, "depthMap");
+    //ai: custom cutout uniforms exist only in the sun depth program.
+    GFX_SHADER_GETLOC(cutoutMap)
+    GFX_SHADER_GETLOC(cutoutEnabled)
+    GFX_SHADER_GETLOC(cutoutThreshold)
+    GFX_SHADER_GETLOC(cutoutUvScale)
+    GFX_SHADER_GETLOC(cutoutUvOffset)
     
     GFX_SHADER_GETLOC(resolution)
     GFX_SHADER_GETLOC(boneMatrices)

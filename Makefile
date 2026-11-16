@@ -163,6 +163,8 @@ check: all
 	python3 scripts/test_emissive_material_fallback.py
 	#ai: full-source alpha routes preserve MASK/BLEND isolation beyond the metadata cache.
 	python3 scripts/test_alpha_material_fallback.py
+	#ai: cutout shadow mask/fixture/GLB controls are display-free.
+	python3 -m unittest discover -s scripts -p test_cutout_shadow_check.py
 	#ai: tone-map and gamma controls disclose their HDR-composite dependency.
 	python3 scripts/test_gfx_tonemap_controls.py
 	#ai: conservative mesh bounds and per-model cache lifetime (owned native controls).
@@ -380,6 +382,8 @@ check-fast: all
 	$(MAKE) -s glass-refraction-check
 	@echo "== [gX fast] transparent shadow policy =="
 	$(MAKE) -s transparent-shadow-check
+	@echo "== [gX fast] alpha-tested cutout shadows =="
+	$(MAKE) -s cutout-shadow-check
 	@echo "== [gX fast] generated water fixtures =="
 	$(MAKE) -s water-fixture-check
 	@echo "== [gX fast] shallow-pool footstep ripples =="
@@ -701,6 +705,14 @@ transparent-shadow-check: all
 	@echo "== [gX CI] transparent shadow policy =="
 	python3 -m unittest discover -s scripts -p test_transparent_shadow_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/transparent_shadow_check.py
+
+#ai: driver-safe sun-depth alpha cutout — fractal foliage cards, opaque/cutoff
+#   controls, exact repeat and no GL_INVALID_OPERATION burst.
+.PHONY: cutout-shadow-check
+cutout-shadow-check: all
+	@echo "== [gX CI] alpha-tested cutout shadows =="
+	python3 -m unittest discover -s scripts -p test_cutout_shadow_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/cutout_shadow_check.py
 
 #ai: live generated water normal fixtures — scroll, map identity, zero strength
 #   and deterministic repeat.

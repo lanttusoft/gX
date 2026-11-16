@@ -2649,6 +2649,36 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 if (pDepthMask) gX_RHI_Depth_Write(1);
                 blendOn = 0;
             }
+            //ai: driver-safe sun-depth alpha cutout. Resolve the material
+            //   albedo in the depth pass, bind it on a depth-only unit and set
+            //   the per-model cutoff. Disabled models never sample it; no
+            //   sampler or uniform is routed through the main program.
+            if (depthMode && gfx->depth.locations.cutoutMapLoc >= 0) {
+                gX_U32 casterTexture = 0;
+                if (AlphaTest) {
+                    if (model->params.materialAlbedoMapActive
+                        && mi >= 0 && mi < gX_GFX_MODEL_MESH_MASK
+                        && model->params.effectiveAlbedoMap[mi] > 0)
+                        casterTexture = (gX_U32)model->params.effectiveAlbedoMap[mi];
+                    if (casterTexture == 0 && meshMat && meshMat->maps)
+                        casterTexture = meshMat->maps[gX_MATERIAL_MAP_ALBEDO].texture.id;
+                }
+                gX_RHI_Shader_Use(gfx->depth.shader.id);
+                if (casterTexture != 0)
+                    gX_RHI_Tex_BindOnUnit(casterTexture, gX_GFX_TEXUNIT_CUTOUT);
+                gX_RHI_UniformInt(gfx->depth.locations.cutoutMapLoc,
+                    gX_GFX_TEXUNIT_CUTOUT);
+                gX_RHI_UniformInt(gfx->depth.locations.cutoutEnabledLoc,
+                    (AlphaTest && casterTexture != 0) ? 1 : 0);
+                gX_RHI_Uniform_Float(gfx->depth.locations.cutoutThresholdLoc,
+                    AlphaCutoff);
+                gX_RHI_Uniform_Vec2(gfx->depth.locations.cutoutUvScaleLoc,
+                    model->params.albedoMapScale.x,
+                    model->params.albedoMapScale.y);
+                gX_RHI_Uniform_Vec2(gfx->depth.locations.cutoutUvOffsetLoc,
+                    model->params.albedoMapOffset.x,
+                    model->params.albedoMapOffset.y);
+            }
             gX_RendererGFX_Model_MeshBindMaps(model, mapProgram,
                 &mapShader->locations, meshmaterial, meshMat, mi,
                 injectedMapIDs, boundMaps, &boundMapFlags);

@@ -36,6 +36,12 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  viewPosLoc;
     gX_I32  nearPlaneLoc;
     gX_I32  farPlaneLoc;
+    //ai: depth-only alpha cutout sampler; -1 outside the sun depth program.
+    gX_I32  cutoutMapLoc;
+    gX_I32  cutoutEnabledLoc;
+    gX_I32  cutoutThresholdLoc;
+    gX_I32  cutoutUvScaleLoc;
+    gX_I32  cutoutUvOffsetLoc;
     
     gX_I32  resolutionLoc;
     gX_I32  cameraPositionLoc;

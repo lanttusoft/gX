@@ -26,7 +26,7 @@ EXPECTED = {
     f"{name}_{kind}.png"
     for name, _, _ in fixtures.FIXTURES
     for kind in ("height", "normal")
-}
+} | {fixtures.CUTOUT}
 TILEABLE = {name for name, _, _ in fixtures.FIXTURES if name != "ramp"}
 FAMILY_BOUNDS = {
     # low, high, max height span, max lateral normal component
@@ -150,6 +150,29 @@ def check_pair(directory, name, strength):
     check_family_bounds(name, gray, normal_data)
 
 
+def check_foliage_cutout(directory):
+    #ai: fractal fern cutout — binary alpha with real gaps, foliage colour and
+    #   enough silhouette transitions to exercise an alpha-tested shadow.
+    data = load_rgba(Path(directory) / fixtures.CUTOUT)
+    alpha = data[..., 3]
+    transparent = float((alpha == 0).mean())
+    opaque = float((alpha == 255).mean())
+    if transparent < 0.05 or opaque < 0.05:
+        raise RuntimeError(f"{fixtures.CUTOUT}: alpha has no useful holes")
+    if not np.array_equal(np.unique(alpha), np.array([0, 255])):
+        raise RuntimeError(f"{fixtures.CUTOUT}: alpha is not binary")
+    transitions = int(
+        (np.abs(np.diff(alpha.astype(np.int16), axis=1)) > 0).sum()
+        + (np.abs(np.diff(alpha.astype(np.int16), axis=0)) > 0).sum())
+    if transitions < 40:
+        raise RuntimeError(
+            f"{fixtures.CUTOUT}: silhouette is too simple ({transitions})")
+    rgb = data[..., :3].astype(np.float64)
+    mean = rgb.reshape(-1, 3).mean(axis=0)
+    if mean[1] <= mean[0] + 30.0 or mean[1] <= mean[2] + 30.0:
+        raise RuntimeError(f"{fixtures.CUTOUT}: colour is not foliage green")
+
+
 def validate(directory):
     directory = Path(directory)
     if not directory.is_dir():
@@ -163,6 +186,7 @@ def validate(directory):
         raise RuntimeError(f"unexpected fixtures: {', '.join(extra)}")
     for name, _, strength in fixtures.FIXTURES:
         check_pair(directory, name, strength)
+    check_foliage_cutout(directory)
     return len(EXPECTED)
 
 
@@ -188,15 +212,16 @@ def check_regeneration(directory):
 
 def main():
     try:
-        count = validate(FIXTURE_DIR)
+        validate(FIXTURE_DIR)
         check_regeneration(FIXTURE_DIR)
     except (OSError, RuntimeError) as error:
         print(f"MATERIAL_FIXTURES: FAIL — {error}", file=sys.stderr)
         return 1
-    print(f"MATERIAL_FIXTURES: PASS — {count} maps "
-          f"({count // 2} height + {count // 2} normal), {SIZE}x{SIZE}; "
+    print(f"MATERIAL_FIXTURES: PASS — {len(fixtures.FIXTURES) * 2} maps "
+          f"({len(fixtures.FIXTURES)} height + {len(fixtures.FIXTURES)} normal) "
+          f"+ {fixtures.CUTOUT}, {SIZE}x{SIZE}; "
           "flat/ramp/histogram/normal-unit/wrapped-seam/water-glass-bounds/"
-          "byte-deterministic")
+          "fractal-cutout/byte-deterministic")
     return 0
 
 

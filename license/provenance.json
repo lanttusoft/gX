@@ -51,6 +51,12 @@
    "publish": "keep"
   },
   {
+   "match": "resources/model/probe/foliage_cards.glb",
+   "origin": "ai-generated",
+   "license": "GPL-3.0-or-later (author-prompted procedural crossed-card mesh, scripts/gen_foliage_cards.py; no third-party sample)",
+   "publish": "keep"
+  },
+  {
    "match": "resources/model/probe/**",
    "origin": "author",
    "license": "project (GPL-3.0-or-later), generated fixtures",
@@ -96,7 +102,7 @@
   {
    "match": "resources/texture/test/**",
    "origin": "ai-generated",
-   "license": "GPL-3.0-or-later (author-prompted deterministic fixtures, scripts/gen_material_fixtures.py; no random seed or third-party sample)",
+   "license": "GPL-3.0-or-later (author-prompted deterministic fixtures, scripts/gen_material_fixtures.py + scripts/fractal_foliage.py; no random seed or third-party sample)",
    "publish": "keep"
   },
   {
