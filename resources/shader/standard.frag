@@ -102,6 +102,9 @@ uniform int enableReflections = 1;
 uniform int receiveSSR = 1;
 uniform int enableAlphaTest = 0;
 uniform int enableRefraction = 0;
+//ai: opt-in colored transmission — tint the refracted background by albedo.
+uniform int colorTransmission = 0;
+uniform float transmissionTintStrength = 1.0;
 //ai: opt-in environment replacement keeps the historical additive reflection default.
 uniform int balancedReflection = 0;
 uniform int planarReflection = 0;
@@ -413,6 +416,15 @@ vec3 gX_MaterialAlbedo(vec2 uv) {
     vec3 macro = terrainHasDetail == 1
         ? texture(terrainDetailMap, uv * terrainDetailScale).rgb * 2.0 : vec3(1.0);
     return gX_TerrainEncoded(clamp(mixed * macro, 0.0, 1.0));
+}
+
+vec3 gX_TransmissionTint(vec3 base, vec2 tex) {
+    vec3 tint = base;
+    if (enableMapAlbedo == 1 && hasAlbedoMap == 1) {
+        vec2 coord = albedoMapScale * tex - albedoMapOffset;
+        tint *= albedoMapFactor * gX_MaterialAlbedo(coord);
+    }
+    return tint;
 }
 
 vec3 gX_LightmapContribution(vec3 albedo, vec2 texCoords) {
@@ -1189,7 +1201,8 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
 
 //opencode: screen-space refraction - Snell's law + background sample, QUALITY >= 1 only
 #if QUALITY >= 1
-void refraction(inout vec4 color, in vec3 normal, inout Positions pos) {
+void refraction(inout vec4 color, in vec3 normal, inout Positions pos,
+    in vec3 transmissionTint) {
     vec3 viewDir = normalize(pos.viewpos - pos.fragpos);
     float ratio = 1.0 / refractiveIndex; // air to material
     vec3 refractDir = refract(viewDir, normalize(normal), ratio);
@@ -1200,6 +1213,11 @@ void refraction(inout vec4 color, in vec3 normal, inout Positions pos) {
     uv = clamp(uv, 0.0, 1.0);
     
     vec3 refractColor = texture(bgTex, uv).rgb;
+    if (colorTransmission == 1) {
+        vec3 tint = mix(vec3(1.0), clamp(transmissionTint, 0.0, 1.0),
+            clamp(transmissionTintStrength, 0.0, 1.0));
+        refractColor *= tint;
+    }
     
     // Fresnel: more reflection at grazing angles, more refraction head-on
     float fresnel = pow(1.0 - abs(dot(viewDir, normalize(normal))), 3.0);
@@ -1380,7 +1398,8 @@ void main() {
         }
     }
 #if QUALITY >= 1
-    if (enableRefraction == 1) refraction(color, normal, pos);
+    if (enableRefraction == 1) refraction(color, normal, pos,
+        gX_TransmissionTint(baseAlbedo * vc.rgb, fs_in.fragTexCoord));
 #endif
     //opencode: Reinhard tone mapping - prevents HDR clipping when sunBrightness > 1.0
     {
@@ -1901,7 +1920,8 @@ void main() {
     color.rgb += gX_LightmapContribution(baseColor.rgb, texcoord);
     //opencode: refraction + reflections - QUALITY >= 1 for refraction
 #if QUALITY >= 1
-    if (enableRefraction == 1) refraction(color, normal, pos);
+    if (enableRefraction == 1) refraction(color, normal, pos,
+        gX_TransmissionTint(baseColor.rgb, texcoord));
 #endif
     if (enableReflections == 1 || planarReflection == 1) reflection(color, normal, pos);
     //opencode: emissive - add after reflections so it's visible on the lit surface

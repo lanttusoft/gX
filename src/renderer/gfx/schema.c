@@ -537,6 +537,8 @@ static gX_SchemaField gfx_model_params_fields[] = {
     GX_SCHEMA_I32("injectedNormalMapID", gX_RendererGFX_Model_Parameters, injectedNormalMapID),
     GX_SCHEMA_F32("refractiveIndex",     gX_RendererGFX_Model_Parameters, refractiveIndex),
     GX_SCHEMA_BOOL("enableRefraction",   gX_RendererGFX_Model_Parameters, enableRefraction),
+    GX_SCHEMA_BOOL("colorTransmission",  gX_RendererGFX_Model_Parameters, colorTransmission),
+    GX_SCHEMA_F32("transmissionTintStrength", gX_RendererGFX_Model_Parameters, transmissionTintStrength),
     //opencode: 3D text label
     GX_SCHEMA_BOOL("textVisible",        gX_RendererGFX_Model_Parameters, textVisible),
     GX_SCHEMA_BOOL("textBillboard",      gX_RendererGFX_Model_Parameters, textBillboard),

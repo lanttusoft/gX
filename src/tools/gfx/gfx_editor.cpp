@@ -185,12 +185,14 @@ typedef struct GfxMirrorSnapshot {
     gX_I1 nonPlanarReflection;
     gX_I1 enableBlending;
     gX_I1 enableRefraction;
+    gX_I1 colorTransmission;
     gX_I1 hasNormalMap;
     gX_I32 injectedNormalMapID;
     gX_F32 metalness;
     gX_F32 roughness;
     gX_F32 blendOpacity;
     gX_F32 refractiveIndex;
+    gX_F32 transmissionTintStrength;
     gX_F32 emissiveFactor;
     gX_Color albedoTint;
     gX_Color emissiveColor;
@@ -5943,6 +5945,8 @@ static gX_I0 gfx_model_material_preset(gX_RendererGFX *gfx,
     model->params.blendOpacity = 1.0f;
     model->params.enableRefraction = 0;
     model->params.refractiveIndex = 1.5f;
+    model->params.colorTransmission = 0;
+    model->params.transmissionTintStrength = 1.0f;
     model->params.emissiveFactor = 0.0f;
     model->params.emissiveColor = (gX_Color){0, 0, 0, 255};
     if (preset == 0) {
@@ -6283,12 +6287,14 @@ static gX_I0 gfx_mirror_snapshot_store(gX_RendererGFX_Model *model)
     slot->nonPlanarReflection = model->params.nonPlanarReflection;
     slot->enableBlending = model->params.enableBlending;
     slot->enableRefraction = model->params.enableRefraction;
+    slot->colorTransmission = model->params.colorTransmission;
     slot->hasNormalMap = model->params.hasNormalMap;
     slot->injectedNormalMapID = model->params.injectedNormalMapID;
     slot->metalness = model->params.metalness;
     slot->roughness = model->params.roughness;
     slot->blendOpacity = model->params.blendOpacity;
     slot->refractiveIndex = model->params.refractiveIndex;
+    slot->transmissionTintStrength = model->params.transmissionTintStrength;
     slot->emissiveFactor = model->params.emissiveFactor;
     slot->albedoTint = model->params.albedoTint;
     slot->emissiveColor = model->params.emissiveColor;
@@ -6310,12 +6316,14 @@ static gX_I0 gfx_mirror_snapshot_restore(gX_RendererGFX_Model *model)
     model->params.nonPlanarReflection = slot->nonPlanarReflection;
     model->params.enableBlending = slot->enableBlending;
     model->params.enableRefraction = slot->enableRefraction;
+    model->params.colorTransmission = slot->colorTransmission;
     model->params.hasNormalMap = slot->hasNormalMap;
     model->params.injectedNormalMapID = slot->injectedNormalMapID;
     model->params.metalness = slot->metalness;
     model->params.roughness = slot->roughness;
     model->params.blendOpacity = slot->blendOpacity;
     model->params.refractiveIndex = slot->refractiveIndex;
+    model->params.transmissionTintStrength = slot->transmissionTintStrength;
     model->params.emissiveFactor = slot->emissiveFactor;
     model->params.albedoTint = slot->albedoTint;
     model->params.emissiveColor = slot->emissiveColor;
@@ -7749,6 +7757,15 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
         if (ImGui::Checkbox("emissive map", (bool *)&em)) model->params.hasEmissiveMap = em ? 1 : 0;
         ImGui::DragFloat("emissive factor", &model->params.emissiveFactor, 0.02f, 0.0f, 8.0f);
         gfx_color_edit("emissive color", &model->params.emissiveColor);
+        gX_I1 colorTransmission = model->params.colorTransmission ? 1 : 0;
+        if (ImGui::Checkbox("colored transmission", (bool *)&colorTransmission)) {
+            model->params.colorTransmission = colorTransmission ? 1 : 0;
+        }
+        if (model->params.colorTransmission) {
+            ImGui::DragFloat("transmission tint", &model->params.transmissionTintStrength,
+                0.01f, 0.0f, 1.0f);
+        }
+        ImGui::TextDisabled("Tints the refracted background; requires refraction.");
         ImGui::InputText("emissive material filter", model->params.emissiveMaterial,
             sizeof(model->params.emissiveMaterial));
         ImGui::TextDisabled("Optional material-name substring; empty applies the model-level emissive values.");

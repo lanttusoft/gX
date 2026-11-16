@@ -924,6 +924,8 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->params.injectedNormalMapID = -1; //opencode: disabled by default
     model->params.refractiveIndex = gX_GFX_REFRACTIVE_INDEX_DEF;
     model->params.enableRefraction = false;
+    model->params.colorTransmission = false;
+    model->params.transmissionTintStrength = 1.0f;
 
     //opencode: PBR defaults
     model->params.roughness = gX_GFX_ROUGHNESS_DEFAULT;
@@ -2098,6 +2100,10 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.enableRefractionLoc,
             model->params.enableRefraction && gfx->debugVis.refractionReady);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.refractiveIndexLoc, model->params.refractiveIndex);
+        gX_Shader_SetValue_Int(shaderProg, rshader->locations.colorTransmissionLoc,
+            model->params.colorTransmission);
+        gX_Shader_SetValue_Float(shaderProg, rshader->locations.transmissionTintStrengthLoc,
+            model->params.transmissionTintStrength);
         gX_I1 planarActive = gfx && model->params.planarReflection
             && gfx->state.ENABLE_PLANAR_REFLECTIONS
             && gfx->reflection.filledThisFrame

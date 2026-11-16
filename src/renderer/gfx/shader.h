@@ -316,6 +316,8 @@ typedef struct gX_RendererGFX_ShaderLocs {
     //opencode: refractive materials
     gX_I32  refractiveIndexLoc;
     gX_I32  enableRefractionLoc;
+    gX_I32  colorTransmissionLoc;
+    gX_I32  transmissionTintStrengthLoc;
     gX_I32  bgTexLoc;
     //opencode: SSAO map (the blurred output, sampled in phong_ambient)
     gX_I32  ssaoMapLoc;

@@ -83,7 +83,7 @@ def model(cube, name, path, params):
     return entry
 
 
-def fixture(color, normal, backlight=True):
+def fixture(color, normal, backlight=True, transmission=True):
     document = json.loads(TEMPLATE.read_text())
     cube = next(entry for entry in document["models"]
                 if entry.get("path", "").endswith("primitive/cube.glb"))
@@ -97,10 +97,12 @@ def fixture(color, normal, backlight=True):
         "albedo": 1.0,
         "albedoTint": [255, 255, 255, 255],
         "emissiveColor": [255, 255, 255, 255],
-        "emissiveFactor": 0.7,
-        "enableBlending": False,
+        "emissiveFactor": 0.0,
+        "enableBlending": True,
         "blendOpacity": 1.0,
-        "enableRefraction": False,
+        "enableRefraction": True,
+        "colorTransmission": transmission,
+        "transmissionTintStrength": 1.0,
         "enableReflections": False,
         "planarReflection": False,
         "nonPlanarReflection": False,
@@ -128,12 +130,12 @@ def fixture(color, normal, backlight=True):
     if backlight:
         document["models"].append(model(cube, "Backlight",
             "resources/model/primitive/cube.glb", {
-                "pos": [0.0, 1.2, 0.6],
-                "scale": [2.4, 3.2, 0.08],
+                "pos": [0.0, 1.2, 2.2],
+                "scale": [4.0, 5.0, 0.08],
                 "rotation": [0.0, 0.0, 0.0],
                 "usePBR": False,
-                "albedoTint": [255, 235, 200, 255],
-                "emissiveColor": [255, 225, 170, 255],
+                "albedoTint": [255, 240, 210, 255],
+                "emissiveColor": [255, 235, 190, 255],
                 "emissiveFactor": 1.0,
                 "enableReflections": False,
                 "planarReflection": False,
@@ -142,6 +144,26 @@ def fixture(color, normal, backlight=True):
                 "enableRefraction": False,
                 "textVisible": False,
             }))
+        for index, (x, y, color) in enumerate((
+                (-0.55, 0.9, [180, 40, 40, 255]),
+                (0.55, 1.25, [40, 120, 210, 255]),
+                (0.0, 1.65, [60, 160, 80, 255]))):
+            document["models"].append(model(cube, f"Backdrop{index}",
+                "resources/model/primitive/cube.glb", {
+                    "pos": [x, y, 0.9],
+                    "scale": [0.28, 0.28, 0.28],
+                    "rotation": [0.0, 0.0, 0.0],
+                    "usePBR": False,
+                    "albedoTint": color,
+                    "emissiveColor": color,
+                    "emissiveFactor": 1.0,
+                    "enableReflections": False,
+                    "planarReflection": False,
+                    "nonPlanarReflection": False,
+                    "enableBlending": False,
+                    "enableRefraction": False,
+                    "textVisible": False,
+                }))
     template_light = (copy.deepcopy(document["lights"][0])
                       if document["lights"] else {})
     document["lights"] = []
@@ -233,18 +255,45 @@ def capture(run, tag, document, binary):
     return image[y:y + height, x:x + width]
 
 
+def source_checks():
+    frag = (ROOT / "resources/shader/standard.frag").read_text()
+    schema = (ROOT / "src/renderer/gfx/schema.c").read_text()
+    shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+    model = (ROOT / "src/renderer/gfx/model.c").read_text()
+    required = (
+        ("uniform int colorTransmission", frag),
+        ("uniform float transmissionTintStrength", frag),
+        ("gX_TransmissionTint", frag),
+        ("refraction(color, normal, pos", frag),
+        ("colorTransmission", schema),
+        ("transmissionTintStrength", schema),
+        ("GFX_SHADER_GETLOC(colorTransmission)", shader),
+        ("GFX_SHADER_GETLOC(transmissionTintStrength)", shader),
+        ("colorTransmissionLoc", model),
+        ("transmissionTintStrengthLoc", model),
+    )
+    for needle, text in required:
+        if needle not in text:
+            raise RuntimeError(f"colored-transmission wiring missing: {needle}")
+
+
 def checks(out, binary):
     out.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
+    source_checks()
     cases = {
         "both": capture(run, "both", fixture(COLOR, NORMAL), binary),
+        "off": capture(run, "off",
+                       fixture(COLOR, NORMAL, transmission=False), binary),
         "color": capture(run, "color", fixture(COLOR, None), binary),
         "normal": capture(run, "normal", fixture(None, NORMAL), binary),
         "none": capture(run, "none", fixture(None, None), binary),
-        "dark": capture(run, "dark", fixture(COLOR, NORMAL, False), binary),
+        "dark": capture(run, "dark",
+                        fixture(COLOR, NORMAL, False), binary),
         "repeat": capture(run, "repeat", fixture(COLOR, NORMAL), binary),
     }
     metrics = {
+        "transmission_off_vs_both": compare(cases["off"], cases["both"]),
         "color_vs_none": compare(cases["color"], cases["none"]),
         "normal_vs_none": compare(cases["normal"], cases["none"]),
         "both_vs_color": compare(cases["both"], cases["color"]),
@@ -254,6 +303,8 @@ def checks(out, binary):
     }
     failures = []
     try:
+        require_change("transmission_off_vs_both",
+                       metrics["transmission_off_vs_both"], 5000, True)
         require_change("color_vs_none", metrics["color_vs_none"], 5000, True)
         require_change("normal_vs_none", metrics["normal_vs_none"], 1000, True)
         require_change("both_vs_color", metrics["both_vs_color"], 1000, True)
@@ -267,6 +318,8 @@ def checks(out, binary):
     if failures:
         raise RuntimeError("; ".join(failures) + f"; evidence retained at {run}")
     print("STAINED_GLASS_CHECK: PASS "
+          f"transmission={metrics['transmission_off_vs_both']['changed_roi']} "
+          "px(roi) "
           f"color={metrics['color_vs_none']['changed_roi']} px(roi) "
           f"normal={metrics['normal_vs_none']['changed_roi']} px(roi) "
           f"both-vs-color={metrics['both_vs_color']['changed_roi']} px(roi) "

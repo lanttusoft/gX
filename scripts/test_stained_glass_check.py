@@ -61,8 +61,12 @@ class StainedGlassFixtureTests(unittest.TestCase):
                          [{"path": check.COLOR}, {"path": check.NORMAL}])
         self.assertEqual(entry["textureID"][:3], [0, 0, 1])
         self.assertEqual(entry["texturePurpose"][:3], [0, 5, 2])
-        self.assertEqual(entry["params"]["emissiveFactor"], 0.7)
+        self.assertEqual(entry["params"]["emissiveFactor"], 0.0)
         self.assertIs(entry["params"]["hasNormalMap"], True)
+        self.assertIs(entry["params"]["enableRefraction"], True)
+        self.assertIs(entry["params"]["enableBlending"], True)
+        self.assertIs(entry["params"]["colorTransmission"], True)
+        self.assertEqual(entry["params"]["transmissionTintStrength"], 1.0)
         self.assertEqual(entry["params"]["rotation"], [0.0, 180.0, 0.0])
 
     def test_color_only_has_no_normal_slot(self):
@@ -84,17 +88,31 @@ class StainedGlassFixtureTests(unittest.TestCase):
         self.assertEqual(entry["textureID"], [-1] * 8)
         self.assertEqual(entry["texturePurpose"], [-1] * 8)
 
-    def test_backlight_is_an_emissive_plane_behind_the_panel(self):
+    def test_backlight_and_pattern_are_behind_the_panel(self):
         document = check.fixture(check.COLOR, check.NORMAL)
-        self.assertEqual(len(document["models"]), 2)
+        self.assertEqual(len(document["models"]), 5)
         backlight = document["models"][1]
         self.assertEqual(backlight["name"], "Backlight")
         self.assertEqual(backlight["params"]["emissiveFactor"], 1.0)
         self.assertGreater(backlight["params"]["pos"][2], 0.0)
-        self.assertGreater(backlight["params"]["scale"][0],
-                           1.6)
+        self.assertGreater(backlight["params"]["scale"][0], 1.6)
+        names = [model["name"] for model in document["models"]]
+        self.assertEqual(names[2:], ["Backdrop0", "Backdrop1", "Backdrop2"])
+        for backdrop in document["models"][2:]:
+            self.assertEqual(backdrop["params"]["emissiveFactor"], 1.0)
+            self.assertGreater(backdrop["params"]["pos"][2], 0.0)
         off = check.fixture(check.COLOR, check.NORMAL, False)
         self.assertEqual(len(off["models"]), 1)
+
+    def test_transmission_can_be_disabled(self):
+        document = check.fixture(check.COLOR, check.NORMAL,
+                                 transmission=False)
+        panel = document["models"][0]
+        self.assertIs(panel["params"]["colorTransmission"], False)
+        self.assertEqual(panel["params"]["transmissionTintStrength"], 1.0)
+
+    def test_source_wiring_is_present(self):
+        check.source_checks()
 
     def test_shadow_and_temporal_effects_stay_off(self):
         document = check.fixture(check.COLOR, check.NORMAL)

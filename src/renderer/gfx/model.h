@@ -293,6 +293,9 @@ typedef struct gX_RendererGFX_Model_Parameters {
     //opencode: refractive/glass materials
     gX_F32      refractiveIndex; // 1.0 = air (no refraction), 1.33 = water, 1.5 = glass
     gX_I1       enableRefraction;
+    //ai: tint the refracted background by the per-pixel albedo/color map.
+    gX_I1       colorTransmission;
+    gX_F32      transmissionTintStrength;
 
     //opencode: PBR metallic-roughness fields (used when usePBR==1)
     gX_F32      roughness;           // 0.0 (mirror) to 1.0 (rough), default 0.5
