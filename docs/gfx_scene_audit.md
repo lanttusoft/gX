@@ -95,4 +95,5 @@ scene (no high findings or warnings, bounded models), checks a synthetic
 `--strict` exit 1), proves all six object kinds are classified, and requires
 byte-identical JSON/Markdown across runs. `make gfx-scene-audit-check` runs
 the 27 display-free unit tests first. It launches no engine and needs no
-display.
+display. Full matrix: PASS — 131/131 at `1d41ea1`, 1,708.2 s wall /
+3,378.1 s gate time (AUDIT_CACHE=0, no retries); the gate itself took 1.1 s.

@@ -310,7 +310,9 @@ tiers without adding a second toolkit:
   conservative world AABBs from GLB/glTF node transforms and OBJ vertices,
   and reports overlaps, containment, duplicates, missing assets, multi-plane
   planar, planar+SSR and mirror-pair conflicts. `make gfx-scene-audit-check`
-  runs 27 display-free tests plus CLI known-answer/determinism checks. An
+  runs 27 display-free tests plus CLI known-answer/determinism checks. Full
+  matrix PASS — 131/131 at `1d41ea1`, 1,708.2 s wall / 3,378.1 s gate time
+  (AUDIT_CACHE=0, no retries); Lean payload 3,991,099 B / BSS 2,691,360 B. An
   in-editor live panel and exact OBB/triangle checks remain.
 
 These are tooling-tier slices; thresholds and the Basic task list still need
