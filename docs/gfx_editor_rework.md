@@ -299,8 +299,10 @@ tiers without adding a second toolkit:
   175%, rejects any advanced/expert visible surface, requires the essential
   labs plus bloom/look/ssao/quality sections, checks the 1024x768 layout
   (stage 377/184 px) and the static 27-control basic inventory; seven
-  display-free tests cover the trace and layout controls. A scripted task tour,
-  runtime geometry merge and owner review of the exact task list remain.
+  display-free tests cover the trace and layout controls. Full matrix PASS —
+  130/130 at `16fbc0b`, 2,053.9 s wall / 4,064.3 s gate time (AUDIT_CACHE=0,
+  no retries); Lean payload 3,991,099 B / BSS 2,691,360 B. A scripted task
+  tour, runtime geometry merge and owner review of the exact task list remain.
 
 Both are proposed only; thresholds and the task list need owner review.
 
