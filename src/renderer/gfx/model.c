@@ -1671,6 +1671,111 @@ static gX_I0 gX_RendererGFX_Model_MeshSkinning(gX_RendererGFX_Model *model,
     gX_RHI_UniformInt(useSkinningLoc, skin);
 }
 
+//ai: resolve the point-depth cutout state for one mesh. glTF MASK materials
+//   use their authored cutoff exactly like the main and sun paths.
+static gX_I1 gfx_model_mesh_alpha_cutout(const gX_RendererGFX_Model *model,
+    gX_I32 meshIndex, gX_F32 *cutoff)
+{
+    gX_I1 alphaTest = model->params.enableAlphaTest;
+    gX_F32 value = model->params.alphaCutoff;
+    if (model->glbData && model->model.meshMaterial && meshIndex >= 0
+        && meshIndex < model->model.meshCount) {
+        gX_I32 native = model->model.meshMaterial[meshIndex];
+        gX_I32 index = gfx_glb_material_index(native,
+            model->model.materialCount, model->glbData->sourceMaterialCount);
+        if (!alphaTest && index >= 0 && model->glbData->alphaModes
+            && model->glbData->alphaModes[index] == 1) {
+            alphaTest = 1;
+            value = model->glbData->alphaCutoffs[index];
+        }
+    }
+    if (cutoff) *cutoff = value;
+    return alphaTest;
+}
+
+gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
+    const gX_RendererGFX_Model *model)
+{
+    if (!model) return 0;
+    if (model->params.enableAlphaTest) return 1;
+    if (!model->glbData || !model->glbData->alphaModes) return 0;
+    for (gX_I32 mi = 0; mi < model->model.meshCount; mi++)
+        if (gfx_model_mesh_alpha_cutout(model, mi, NULL)) return 1;
+    return 0;
+}
+
+static gX_I0 gfx_model_point_shadow_bind_cutout(
+    gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I32 meshIndex)
+{
+    if (!model || !gfx || meshIndex < 0
+        || meshIndex >= model->model.meshCount) return;
+    gX_F32 cutoff = model->params.alphaCutoff;
+    gX_I1 alphaTest = gfx_model_mesh_alpha_cutout(model, meshIndex, &cutoff);
+    gX_U32 texture = 0;
+    gX_Material *meshMat = NULL;
+    if (model->model.meshMaterial && model->model.materialCount > 0) {
+        gX_U32 matIdx = model->model.meshMaterial[meshIndex];
+        if (matIdx < model->model.materialCount)
+            meshMat = &model->model.materials[matIdx];
+    }
+    if (alphaTest) {
+        if (model->params.materialAlbedoMapActive
+            && meshIndex < gX_GFX_MODEL_MESH_MASK
+            && model->params.effectiveAlbedoMap[meshIndex] > 0)
+            texture = (gX_U32)model->params.effectiveAlbedoMap[meshIndex];
+        if (texture == 0 && meshMat && meshMat->maps)
+            texture = meshMat->maps[gX_MATERIAL_MAP_ALBEDO].texture.id;
+    }
+    gX_RHI_Shader_Use(gfx->pointDepth.shader.shader.id);
+    if (texture != 0)
+        gX_RHI_Tex_BindOnUnit(texture, gX_GFX_TEXUNIT_CUTOUT);
+    gX_RHI_UniformInt(gfx->pointDepth.cutoutMapLoc, gX_GFX_TEXUNIT_CUTOUT);
+    gX_RHI_UniformInt(gfx->pointDepth.cutoutEnabledLoc,
+        (alphaTest && texture != 0) ? 1 : 0);
+    gX_RHI_Uniform_Float(gfx->pointDepth.cutoutThresholdLoc, cutoff);
+    gX_RHI_Uniform_Vec2(gfx->pointDepth.cutoutUvScaleLoc,
+        model->params.albedoMapScale.x, model->params.albedoMapScale.y);
+    gX_RHI_Uniform_Vec2(gfx->pointDepth.cutoutUvOffsetLoc,
+        model->params.albedoMapOffset.x, model->params.albedoMapOffset.y);
+}
+
+gX_I0 gX_RendererGFX_Model_PointShadow_DisableCutout(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    gX_RHI_Shader_Use(gfx->pointDepth.shader.shader.id);
+    gX_RHI_UniformInt(gfx->pointDepth.cutoutEnabledLoc, 0);
+}
+
+gX_I0 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
+    gX_RendererGFX_Model *model, gX_RendererGFX *gfx)
+{
+    if (!model || !gfx) return;
+    for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
+        gfx_model_point_shadow_bind_cutout(model, gfx, mi);
+        gX_Raw_Mesh_DrawInstanced(model->model.meshes[mi], 6);
+    }
+}
+
+gX_I0 gX_RendererGFX_Model_PointShadow_DrawMeshes(
+    gX_RendererGFX_Model *model, gX_RendererGFX *gfx)
+{
+    if (!model || !gfx) return;
+    if (gfx->pointDepth.boneMatricesLoc >= 0
+        && model->model.skeleton.boneCount > 0
+        && model->model.boneMatrices) {
+        gX_I32 bones = model->model.skeleton.boneCount;
+        if (bones > gX_GFX_SKIN_MAX_BONES) bones = gX_GFX_SKIN_MAX_BONES;
+        gX_RHI_UniformMatrix(gfx->pointDepth.boneMatricesLoc,
+            (gX_U32)bones, 1, &model->model.boneMatrices[0].m0);
+    }
+    for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
+        gfx_model_point_shadow_bind_cutout(model, gfx, mi);
+        gX_RendererGFX_Model_MeshSkinning(model,
+            gfx->pointDepth.useSkinningLoc, mi);
+        gX_Raw_Mesh_Draw(model->model.meshes[mi]);
+    }
+}
+
 //opencode: depth-program gX_UseSkinning location (the depth pass runs a
 //   different program, so the standard shader's loc index must not be reused).
 static gX_I32 g_depthSkinningSwitchLoc = -1;

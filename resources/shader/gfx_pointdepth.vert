@@ -23,6 +23,7 @@ uniform int gX_LayerBase;
 #endif
 
 out vec3 worldPos;
+out vec2 fragTexCoord;
 
 void main() {
     vec3 localPosition = vertexPosition;
@@ -37,6 +38,7 @@ void main() {
         localPosition = (skin * vec4(vertexPosition, 1.0)).xyz;
     }
     worldPos = (matModelDepth * vec4(localPosition, 1.0)).xyz;
+    fragTexCoord = vertexTexCoord;
 #if GX_GL_HAS_LAYERED_SHADOWS
     if (gX_LayeredShadow == 1) {
         gl_Layer = gX_LayerBase + gl_InstanceID;

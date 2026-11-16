@@ -158,6 +158,23 @@ class CutoutFixtureTests(unittest.TestCase):
         floor = document["models"][0]
         self.assertIs(floor["params"]["enableAlphaTest"], False)
 
+    def test_point_fixture_uses_the_point_shadow_path(self):
+        document = check.fixture(0.5, True, "point")
+        self.assertIs(document["state"]["ENABLE_POINT_SHADOWS"], True)
+        self.assertIs(document["state"]["ENABLE_SHADOWS"], False)
+        self.assertIs(document["sun"]["castShadows"], False)
+        self.assertEqual(len(document["lights"]), 1)
+        light = document["lights"][0]
+        self.assertIs(light["castShadows"], True)
+        self.assertEqual(light["type"], 1)
+        self.assertEqual(light["shadowSize"], 512)
+        self.assertEqual(light["shadowFar"], 40.0)
+
+    def test_point_fixture_off_has_no_shadow_pass(self):
+        document = check.fixture(0.5, False, "point")
+        self.assertIs(document["state"]["ENABLE_POINT_SHADOWS"], False)
+        self.assertIs(document["state"]["ENABLE_SHADOWS"], False)
+
     def test_floor_does_not_inherit_the_card_override(self):
         document = check.fixture(0.5, True)
         self.assertEqual(document["models"][0]["params"]["materialOverrides"], [])

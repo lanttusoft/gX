@@ -992,8 +992,8 @@ args = []
 tier = ["quick"]
 group = "render"
 cache = "content"
-inputs = ["scripts/cutout_shadow_check.py", "scripts/test_cutout_shadow_check.py", "scripts/gen_foliage_cards.py", "scripts/fractal_foliage.py", "scripts/gen_material_fixtures.py", "resources/model/probe/foliage_cards.glb", "resources/texture/test/foliage_cutout.png", "resources/shader/gfx_depth.frag", "resources/shader/gfx_depth.vert", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/constants.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
-description = "Alpha-tested foliage cards cast cutout sun shadows with exact cutoff controls."
+inputs = ["scripts/cutout_shadow_check.py", "scripts/test_cutout_shadow_check.py", "scripts/gen_foliage_cards.py", "scripts/fractal_foliage.py", "scripts/gen_material_fixtures.py", "resources/model/probe/foliage_cards.glb", "resources/texture/test/foliage_cutout.png", "resources/shader/gfx_depth.frag", "resources/shader/gfx_depth.vert", "resources/shader/gfx_pointdepth.frag", "resources/shader/gfx_pointdepth.vert", "src/renderer/gfx/model.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/point_depth.h", "src/renderer/gfx/constants.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+description = "Alpha-tested foliage cards cast cutout sun and point shadows with exact cutoff controls."
 
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]

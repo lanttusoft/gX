@@ -45,6 +45,13 @@ typedef struct gX_RendererGFX_PointDepth {
     gX_I32  layerBaseLoc;
     gX_I32  layeredMatsLoc;
     gX_I32  useSkinningLoc;
+    gX_I32  boneMatricesLoc;
+    //ai: point-depth alpha cutout, same dedicated-unit contract as the sun path.
+    gX_I32  cutoutMapLoc;
+    gX_I32  cutoutEnabledLoc;
+    gX_I32  cutoutThresholdLoc;
+    gX_I32  cutoutUvScaleLoc;
+    gX_I32  cutoutUvOffsetLoc;
     gX_I1   locsCached;
 } gX_RendererGFX_PointDepth;
 

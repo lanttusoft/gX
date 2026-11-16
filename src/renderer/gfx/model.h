@@ -408,6 +408,14 @@ gX_I1 gX_RendererGFX_Model_Occlusion_IsVisible(gX_RendererGFX *gfx, gX_RendererG
 gX_I0 gX_RendererGFX_Model_Occlusion_Poll(gX_RendererGFX *gfx, gX_RendererGFX_Model *model);
 gX_I0 gX_RendererGFX_Model_Occlusion_DrawBBox(gX_RendererGFX *gfx, gX_RendererGFX_Model *model);
 gX_I1 gX_RendererGFX_Model_Draw_Occluded(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode);
+//ai: point-depth alpha cutout — layered instanced and legacy per-face paths.
+gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
+    const gX_RendererGFX_Model *model);
+gX_I0 gX_RendererGFX_Model_PointShadow_DisableCutout(gX_RendererGFX *gfx);
+gX_I0 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
+    gX_RendererGFX_Model *model, gX_RendererGFX *gfx);
+gX_I0 gX_RendererGFX_Model_PointShadow_DrawMeshes(
+    gX_RendererGFX_Model *model, gX_RendererGFX *gfx);
 
 //opencode: camera framing — reposition orbit camera to show a model
 gX_I0 gX_RendererGFX_Model_FrameCamera(gX_RendererGFX *gfx, gX_RendererGFX_Model *model);

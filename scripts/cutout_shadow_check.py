@@ -3,13 +3,13 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: driver-safe sun depth-alpha cutout gate. The fixture uses procedurally
-#   generated crossed foliage cards and the deterministic fractal cutout, so a
-#   pass proves the depth program samples the material albedo on its dedicated
-#   unit, discards below the model cutoff, and raises no GL_INVALID_OPERATION
-#   burst. The cutoff-0 case is the opaque control; cutoff 1.01 must remove the
-#   shadow entirely.
-"""Check alpha-tested foliage cards cast cutout sun shadows without GL errors."""
+#ai: driver-safe sun/point depth-alpha cutout gate. The fixture uses
+#   procedurally generated crossed foliage cards and the deterministic fractal
+#   cutout, so a pass proves both depth programs sample the material albedo on
+#   the dedicated unit, discard below the model cutoff, and raise no
+#   GL_INVALID_OPERATION burst. The cutoff-0 case is the opaque control; cutoff
+#   1.01 must remove the shadow entirely.
+"""Check alpha-tested foliage cards cast cutout sun and point shadows."""
 
 import argparse
 import copy
@@ -111,38 +111,40 @@ def metrics(opaque_off, opaque_on, cutout_off, cutout_on,
     }
 
 
-def require_metrics(result):
+def require_metrics(result, label="shadow"):
     if result["opaque_count"] < 3000:
         raise RuntimeError(
-            f"opaque card shadow too small ({result['opaque_count']} px)")
+            f"{label}: opaque card shadow too small "
+            f"({result['opaque_count']} px)")
     if result["cutout_count"] < 800:
         raise RuntimeError(
-            f"cutout shadow missing ({result['cutout_count']} px)")
+            f"{label}: cutout shadow missing ({result['cutout_count']} px)")
     if not 0.15 <= result["ratio"] <= 0.90:
         raise RuntimeError(
-            f"cutout shadow ratio {result['ratio']:.3f} outside 0.15..0.90")
+            f"{label}: cutout shadow ratio {result['ratio']:.3f} "
+            "outside 0.15..0.90")
     allowed_outside = max(100, int(0.02 * result["opaque_count"]))
     if result["outside"] > allowed_outside:
         raise RuntimeError(
-            f"cutout shadow leaked outside the opaque silhouette by "
+            f"{label}: cutout shadow leaked outside the opaque silhouette by "
             f"{result['outside']} px (allowed {allowed_outside})")
     required_holes = max(300, int(0.10 * result["opaque_count"]))
     if result["holes"] < required_holes:
         raise RuntimeError(
-            f"cutout removed only {result['holes']} shadow px "
+            f"{label}: cutout removed only {result['holes']} shadow px "
             f"(required {required_holes})")
     allowed_discard = max(200, int(0.02 * result["opaque_count"]))
     if result["discard_count"] > allowed_discard:
         raise RuntimeError(
-            f"cutoff 1.01 still cast {result['discard_count']} shadow px "
-            f"(allowed {allowed_discard})")
+            f"{label}: cutoff 1.01 still cast {result['discard_count']} "
+            f"shadow px (allowed {allowed_discard})")
     if result["repeat_max"] > 1.0 or result["repeat_mask"] != 0:
         raise RuntimeError(
-            "identical cutout captures differ "
+            f"{label}: identical cutout captures differ "
             f"(max={result['repeat_max']:.3f}, mask={result['repeat_mask']})")
 
 
-def fixture(cutoff, shadows):
+def fixture(cutoff, shadows, mode="sun"):
     document = json.loads(TEMPLATE.read_text())
     cube = next(entry for entry in document["models"]
                 if entry.get("path", "").endswith("primitive/cube.glb"))
@@ -206,15 +208,40 @@ def fixture(cutoff, shadows):
         }],
     })
     document["models"] = [floor, cards]
-    document["lights"] = []
-    document["sun"].update({
-        "dir": [0.8, -1.0, 0.5],
-        "brightness": 2.0,
-        "castShadows": True,
-    })
+    if mode == "point":
+        light = copy.deepcopy(document["lights"][0])
+        light.update({
+            "pos": [-2.0, 8.0, -2.0],
+            "dir": [0.0, -1.0, 0.0],
+            "color": [255, 255, 255, 255],
+            "diffuseTint": [255, 255, 255, 255],
+            "specularTint": [255, 255, 255, 255],
+            "brightness": 8.0,
+            "type": 1,
+            "diffuseFactor": 1.0,
+            "specularFactor": 0.0,
+            "attenConst": 1.0,
+            "attenLinear": 0.02,
+            "attenQuad": 0.001,
+            "castShadows": True,
+            "shadowSize": 512,
+            "shadowFov": 90.0,
+            "shadowFar": 40.0,
+            "shadowRange": 0.0,
+            "cookieEnabled": False,
+        })
+        document["lights"] = [light]
+        document["sun"].update({"castShadows": False, "brightness": 0.0})
+    else:
+        document["lights"] = []
+        document["sun"].update({
+            "dir": [0.8, -1.0, 0.5],
+            "brightness": 2.0,
+            "castShadows": True,
+        })
     document["state"].update({
-        "ENABLE_SHADOWS": bool(shadows),
-        "ENABLE_POINT_SHADOWS": False,
+        "ENABLE_SHADOWS": bool(shadows and mode == "sun"),
+        "ENABLE_POINT_SHADOWS": bool(shadows and mode == "point"),
         "ENABLE_REFLECTIONS": False,
         "ENABLE_SSR": False,
         "ENABLE_SSAO": False,
@@ -279,9 +306,14 @@ def capture(run, tag, document, binary):
 def source_checks():
     frag = (ROOT / "resources/shader/gfx_depth.frag").read_text()
     vert = (ROOT / "resources/shader/gfx_depth.vert").read_text()
+    point_frag = (ROOT / "resources/shader/gfx_pointdepth.frag").read_text()
+    point_vert = (ROOT / "resources/shader/gfx_pointdepth.vert").read_text()
     model = (ROOT / "src/renderer/gfx/model.c").read_text()
     shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
     header = (ROOT / "src/renderer/gfx/shader.h").read_text()
+    point_header = (ROOT / "src/renderer/gfx/point_depth.h").read_text()
+    update = (ROOT / "src/renderer/gfx/update.c").read_text()
+    draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
     constants = (ROOT / "src/renderer/gfx/constants.h").read_text()
     required = (
         ("uniform sampler2D cutoutMap", frag),
@@ -298,6 +330,15 @@ def source_checks():
         ("cutoutEnabledLoc", header),
         ("cutoutThresholdLoc", header),
         ("#define gX_GFX_TEXUNIT_CUTOUT", constants),
+        ("uniform sampler2D cutoutMap", point_frag),
+        ("cutoutUvScale * fragTexCoord - cutoutUvOffset", point_frag),
+        ("texture(cutoutMap, cutoutUv).a < cutoutThreshold", point_frag),
+        ("fragTexCoord = vertexTexCoord", point_vert),
+        ("cutoutMapLoc", point_header),
+        ("pointDepth.cutoutMapLoc", update),
+        ("gX_RendererGFX_Model_PointShadow_NeedsCutout", draw),
+        ("gX_RendererGFX_Model_PointShadow_DrawMeshes", draw),
+        ("gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes", draw),
     )
     for needle, text in required:
         if needle not in text:
@@ -308,29 +349,36 @@ def checks(out, binary):
     out.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
     source_checks()
-    captures = {}
-    for tag, cutoff, shadows in (
-            ("opaque_off", 0.0, False),
-            ("opaque_on", 0.0, True),
-            ("cutout_off", 0.5, False),
-            ("cutout_on", 0.5, True),
-            ("cutout_repeat", 0.5, True),
-            ("discard_off", 1.01, False),
-            ("discard_on", 1.01, True)):
-        captures[tag] = capture(run, tag, fixture(cutoff, shadows), binary)
-    result = metrics(captures["opaque_off"], captures["opaque_on"],
-                     captures["cutout_off"], captures["cutout_on"],
-                     captures["discard_off"], captures["discard_on"],
-                     captures["cutout_repeat"])
-    (run / "report.json").write_text(json.dumps(result, indent=2) + "\n")
-    try:
-        require_metrics(result)
-    except RuntimeError as error:
-        raise RuntimeError(f"{error}; evidence retained at {run}") from error
+    report = {}
+    for mode in ("sun", "point"):
+        captures = {}
+        for tag, cutoff, shadows in (
+                ("opaque_off", 0.0, False),
+                ("opaque_on", 0.0, True),
+                ("cutout_off", 0.5, False),
+                ("cutout_on", 0.5, True),
+                ("cutout_repeat", 0.5, True),
+                ("discard_off", 1.01, False),
+                ("discard_on", 1.01, True)):
+            full_tag = f"{mode}_{tag}"
+            captures[tag] = capture(
+                run, full_tag, fixture(cutoff, shadows, mode), binary)
+        result = metrics(captures["opaque_off"], captures["opaque_on"],
+                         captures["cutout_off"], captures["cutout_on"],
+                         captures["discard_off"], captures["discard_on"],
+                         captures["cutout_repeat"])
+        report[mode] = result
+        require_metrics(result, mode)
+    (run / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    sun = report["sun"]
+    point = report["point"]
     print("CUTOUT_SHADOW_CHECK: PASS "
-          f"opaque={result['opaque_count']} cutout={result['cutout_count']} "
-          f"holes={result['holes']} ratio={result['ratio']:.3f} "
-          f"discard={result['discard_count']}")
+          f"sun opaque={sun['opaque_count']} cutout={sun['cutout_count']} "
+          f"holes={sun['holes']} ratio={sun['ratio']:.3f} "
+          f"discard={sun['discard_count']}; "
+          f"point opaque={point['opaque_count']} cutout={point['cutout_count']} "
+          f"holes={point['holes']} ratio={point['ratio']:.3f} "
+          f"discard={point['discard_count']}")
 
 
 def main():

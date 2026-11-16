@@ -890,11 +890,20 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->pointDepth.layerBaseLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "gX_LayerBase");
         gfx->pointDepth.layeredMatsLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "matPointLayers");
         gfx->pointDepth.useSkinningLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "gX_UseSkinning");
-        gX_TraceLog_GFX(gX_LOG_INFO, "pointDepth locs: lightSpace=%d lightPos=%d farPlane=%d matModel=%d layered=%d layerBase=%d layers=%d skin=%d",
+        //ai: point-depth alpha cutout locations (sun path has its own program).
+        gfx->pointDepth.boneMatricesLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "boneMatrices");
+        gfx->pointDepth.cutoutMapLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "cutoutMap");
+        gfx->pointDepth.cutoutEnabledLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "cutoutEnabled");
+        gfx->pointDepth.cutoutThresholdLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "cutoutThreshold");
+        gfx->pointDepth.cutoutUvScaleLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "cutoutUvScale");
+        gfx->pointDepth.cutoutUvOffsetLoc = gX_Shader_GetLocation(gfx->pointDepth.shader.shader, "cutoutUvOffset");
+        gX_TraceLog_GFX(gX_LOG_INFO, "pointDepth locs: lightSpace=%d lightPos=%d farPlane=%d matModel=%d layered=%d layerBase=%d layers=%d skin=%d bones=%d cutout=%d/%d/%d",
             gfx->pointDepth.lightSpaceLoc, gfx->pointDepth.lightPosLoc,
             gfx->pointDepth.farPlaneLoc, gfx->pointDepth.matModelLoc,
             gfx->pointDepth.layeredLoc, gfx->pointDepth.layerBaseLoc,
-            gfx->pointDepth.layeredMatsLoc, gfx->pointDepth.useSkinningLoc);
+            gfx->pointDepth.layeredMatsLoc, gfx->pointDepth.useSkinningLoc,
+            gfx->pointDepth.boneMatricesLoc, gfx->pointDepth.cutoutMapLoc,
+            gfx->pointDepth.cutoutEnabledLoc, gfx->pointDepth.cutoutThresholdLoc);
         gfx->pointDepth.locsCached = true;
         gfx->pointDepth.shader.locsStale = false;
     }

@@ -495,8 +495,7 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
             if (gfx->pointDepth.matModelLoc >= 0)
                 gX_Shader_SetValue_Matrix(gfx->pointDepth.shader.shader,
                     gfx->pointDepth.matModelLoc, trsPoint);
-            for (gX_I32 mi = 0; mi < mp->model.meshCount; mi++)
-                gX_Raw_Mesh_DrawInstanced(mp->model.meshes[mi], 6);
+            gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(mp, gfx);
         }
         if (gfx->pointDepth.layeredLoc >= 0)
             gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
@@ -562,11 +561,20 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
                 gX_Shader_SetValue_Matrix(gfx->pointDepth.shader.shader, gfx->pointDepth.matModelLoc, trsPoint);
             gX_Matrix saveT = md2.transform;
             md2.transform = trsPoint;
-            gX_Model_Parameters params = { 0 };
-            params.scale = 1.0f;
-            params.color = gX_WHITE;
-            gX_Model_Draw_Parameters(md2, params);
-                md2.transform = saveT;
+            if (gX_RendererGFX_Model_PointShadow_NeedsCutout(mp)) {
+                //ai: per-mesh cutout needs a raw loop; this path also uploads
+                //   bone matrices and the per-mesh skinning switch.
+                gX_RendererGFX_Model_PointShadow_DrawMeshes(mp, gfx);
+            } else {
+                //ai: clear a previous caster's cutout flag before the legacy
+                //   draw so the shared point program cannot discard this model.
+                gX_RendererGFX_Model_PointShadow_DisableCutout(gfx);
+                gX_Model_Parameters params = { 0 };
+                params.scale = 1.0f;
+                params.color = gX_WHITE;
+                gX_Model_Draw_Parameters(md2, params);
+            }
+            md2.transform = saveT;
         }
         gX_Batch_Flush();
     }
