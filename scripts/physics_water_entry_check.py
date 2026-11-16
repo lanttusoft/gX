@@ -29,9 +29,12 @@ PHYSICS_RE = re.compile(
 WATER_RE = re.compile(
     r"WATER_RIPPLE_TRACE: count=(\d+) heightScale=([0-9.]+) "
     r"heightAbsSum=([0-9.]+)")
+WADER_RE = re.compile(
+    r"PHYSICS_WADER_TRACE: steps=(\d+) left=(\d+) right=(\d+) "
+    r"rejected=(\d+) x=([-0-9.]+) z=([-0-9.]+)")
 
 
-def capture_case(run, tag, water, binary):
+def capture_case(run, tag, water, binary, wader=False, frames=30):
     directory = run / tag
     directory.mkdir()
     environment = {
@@ -42,10 +45,17 @@ def capture_case(run, tag, water, binary):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_AUDIT_WINDOW": "hidden",
     }
+    if wader:
+        environment.update({
+            "GX_PHYSICS_WADER": "1",
+            "GX_PHYSICS_WADER_TRACE": "1",
+            "GX_AI_INPUT": "0.2 pad 0 dpad-up 2000",
+        })
+        frames = 120
     result = audit.run_scene(
         "--physics", environment, binary=binary, width=1024, height=768,
-        frames=30, shot_frame=30, screenshot_dir=directory, timeout=120,
-        check=True, clean=True)
+        frames=frames, shot_frame=frames, screenshot_dir=directory,
+        timeout=180, check=True, clean=True)
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
     shot = audit.newest_shot(directory)
@@ -79,6 +89,21 @@ def parse_water(log):
     }
 
 
+def parse_wader(log):
+    matches = WADER_RE.findall(log)
+    if not matches:
+        raise RuntimeError("missing PHYSICS_WADER_TRACE")
+    match = matches[-1]
+    return {
+        "steps": int(match[0]),
+        "left": int(match[1]),
+        "right": int(match[2]),
+        "rejected": int(match[3]),
+        "x": float(match[4]),
+        "z": float(match[5]),
+    }
+
+
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
@@ -97,6 +122,11 @@ def source_checks():
         (physics, "gfx->water.poolHalfSize"),
         (physics, "gX_RendererWater_SpawnFootstepRipple"),
         (physics, "GX_PHYSICS_WATER_TRACE"),
+        (physics, "GX_PHYSICS_WADER"),
+        (physics, "PHYSICS_WADER_TRACE"),
+        (physics, "gX_RendererWater_WadeSource_Update"),
+        (physics, "input.binds[gX_BIND_MOVE_FORWARD]"),
+        (header, "gX_RendererWater_WadeSource_Update"),
         (header, "gX_F32v2 poolCenter"),
         (header, "GX_WATER_POOL_HALF_SIZE_DEFAULT"),
         (water, "shader_poolCenterLoc"),
@@ -118,12 +148,18 @@ def checks(out, binary):
     first_image, first_log = capture_case(run, "first", True, binary)
     second_image, second_log = capture_case(run, "second", True, binary)
     off_image, off_log = capture_case(run, "off", False, binary)
+    wader_image, wader_log = capture_case(
+        run, "wader", True, binary, wader=True)
+    wader_repeat_image, wader_repeat_log = capture_case(
+        run, "wader_repeat", True, binary, wader=True)
     first = parse_physics(first_log)
     second = parse_physics(second_log)
     off = parse_physics(off_log)
     first_water = parse_water(first_log)
     second_water = parse_water(second_log)
     off_water = parse_water(off_log)
+    wader = parse_wader(wader_log)
+    wader_repeat = parse_wader(wader_repeat_log)
 
     require(first["entries"] > 0,
             f"physics water-on produced no fluid entries: {first}")
@@ -153,6 +189,19 @@ def checks(out, binary):
             "physics water capture is not byte-identical")
     require(not np.array_equal(first_image, off_image),
             "water-on/off captures are identical")
+    require(wader["steps"] >= 2,
+            f"first-person wader produced too few steps: {wader}")
+    require(wader["z"] > -4.2,
+            f"first-person wader did not move into the pool: {wader}")
+    require(abs(wader["left"] - wader["right"]) <= 1,
+            f"first-person wader feet did not alternate: {wader}")
+    require(wader["rejected"] == 0,
+            f"first-person wader stepped outside the pool: {wader}")
+    require(wader == wader_repeat,
+            f"first-person wader trace is not deterministic: "
+            f"{wader} vs {wader_repeat}")
+    require(np.array_equal(wader_image, wader_repeat_image),
+            "first-person wader capture is not byte-identical")
 
     metrics = {
         "entries": first["entries"],
@@ -163,6 +212,7 @@ def checks(out, binary):
         "center_z": first["center_z"],
         "off_entries": off["entries"],
         "off_ripples": off["ripples"],
+        "wader": wader,
         "repeat_exact": True,
     }
     (run / "report.json").write_text(json.dumps(metrics, indent=2) + "\n")
@@ -170,6 +220,8 @@ def checks(out, binary):
           f"entries={metrics['entries']} ripples={metrics['ripples']} "
           f"half={metrics['half']:.2f} "
           f"center={metrics['center_x']:.1f},{metrics['center_z']:.1f} "
+          f"wader-steps={wader['steps']} "
+          f"wader=({wader['x']:.1f},{wader['z']:.1f}) "
           "repeat exact off=0")
 
 

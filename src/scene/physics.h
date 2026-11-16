@@ -584,6 +584,8 @@ typedef struct gX_ScenePhysics {
 
     //ai: entry camera set once — keeps user navigation across re-entries
     gX_I1 cameraSet;
+    //ai: opt-in first-person wader; camera XZ drives the water footstep source.
+    gX_I1 waderEnabled;
 } gX_ScenePhysics;
 
 gX_I32 gX_ScenePhysics_Load(gX_ScenePhysics *scene);

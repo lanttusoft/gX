@@ -44,6 +44,7 @@
 #include "../gxmath/constants.h"
 #include "../gxmath/quaternion.h"
 #include "../gxmath/vector3.h"
+#include "../input.h"
 #include "../main.h"
 #include "../physics/physics.h"
 #include "../physics/elements.h"
@@ -2774,6 +2775,25 @@ static gX_I0 gX_ScenePhysics_Ensure(gX_ScenePhysics *scene) {
         camera.camera3D.fovy = 60.0f;
     }
 
+    //ai: opt-in first-person wader — the camera walks the pool and its XZ
+    //    movement drives the reusable water footstep source.
+    const gX_I8 *envWader = (const gX_I8 *)getenv("GX_PHYSICS_WADER");
+    scene->waderEnabled = (envWader && envWader[0] == '1') ? 1 : 0;
+    if (scene->waderEnabled) {
+        camera.camera3D.position = (gX_F32v3){
+            GX_SCENE_PHYSICS_POOL_CENTER_X,
+            GX_SCENE_PHYSICS_POOL_SURFACE + 1.6f,
+            GX_SCENE_PHYSICS_POOL_CENTER_Z - 2.0f};
+        camera.camera3D.target = (gX_F32v3){
+            GX_SCENE_PHYSICS_POOL_CENTER_X,
+            GX_SCENE_PHYSICS_POOL_SURFACE + 1.2f,
+            GX_SCENE_PHYSICS_POOL_CENTER_Z + 1.0f};
+        camera.camera3D.fovy = 60.0f;
+        camera.state.MODE = gX_CAMERAMODE_STATIC;
+        camera.state.DO_BINDS = 0;
+        camera.state.DO_BINDS_MOVE = 0;
+    }
+
     gfx->common.physicsScene = true;
     gfx->common.demoSceneAdded = true;  //ai: suppress the default demo content
     gX_Physics_ResetFrameHistory();
@@ -3514,6 +3534,12 @@ gX_I32 gX_ScenePhysics_Unload(gX_ScenePhysics *scene) {
         gfx->water.calmWater = 0;
         gfx->water.rippleHeightScale = 1.0f;
     }
+    if (scene->waderEnabled) {
+        camera.state.MODE = gX_CAMERAMODE_FREE;
+        camera.state.DO_BINDS = 0;
+        camera.state.DO_BINDS_MOVE = 0;
+        scene->waderEnabled = 0;
+    }
     scene->loaded = false;
     gX_TraceLog(gX_LOG_NOTICE, "PHYSICS_SCENE: Unloaded");
     return 0;
@@ -3890,6 +3916,51 @@ gX_I0 gX_ScenePhysics_Update(gX_ScenePhysics *scene) {
     gX_ScenePhysics_SpawnNext(scene, gfx);
     gX_ScenePhysics_Sync(scene, gfx);
     gX_ScenePhysics_ImpactUpdate(scene, gfx);
+
+    //ai: opt-in first-person wader — camera XZ drives the reusable source.
+    if (scene->waderEnabled && gfx->state.ENABLE_WATER) {
+        static gX_RendererWater_WadeSource wader;
+        static gX_I1 waderInit = 0;
+        static gX_F32 waderLastX = 0.0f;
+        static gX_F32 waderLastZ = 0.0f;
+        if (!waderInit) {
+            gX_RendererWater_WadeSource_Reset(&wader,
+                camera.camera3D.position.x, camera.camera3D.position.z);
+            waderLastX = camera.camera3D.position.x;
+            waderLastZ = camera.camera3D.position.z;
+            waderInit = 1;
+        }
+        camera.camera3D.position.y = GX_SCENE_PHYSICS_POOL_SURFACE + 1.6f;
+        gX_F32 dt = (gX_F32)gX_FrameTime_Get();
+        if (dt <= 0.0f) dt = 1.0f / 60.0f;
+        if (dt > 0.1f) dt = 0.1f;
+        gX_F32 forward = (input.binds[gX_BIND_MOVE_FORWARD].state.DOWN ? 1.0f : 0.0f)
+            - (input.binds[gX_BIND_MOVE_BACKWARD].state.DOWN ? 1.0f : 0.0f);
+        gX_F32 strafe = (input.binds[gX_BIND_MOVE_RIGHT].state.DOWN ? 1.0f : 0.0f)
+            - (input.binds[gX_BIND_MOVE_LEFT].state.DOWN ? 1.0f : 0.0f);
+        gX_F32 walkSpeed = 1.5f;
+        camera.camera3D.position.x += strafe * walkSpeed * dt;
+        camera.camera3D.position.z += forward * walkSpeed * dt;
+        camera.camera3D.target.x = camera.camera3D.position.x;
+        camera.camera3D.target.y = camera.camera3D.position.y - 0.4f;
+        camera.camera3D.target.z = camera.camera3D.position.z + 1.0f;
+        gX_F32 dx = camera.camera3D.position.x - waderLastX;
+        gX_F32 dz = camera.camera3D.position.z - waderLastZ;
+        gX_F32 speed = sqrtf(dx * dx + dz * dz) / dt;
+        gX_RendererWater_WadeSource_Update(&gfx->water, &wader,
+            camera.camera3D.position.x, camera.camera3D.position.z, speed);
+        waderLastX = camera.camera3D.position.x;
+        waderLastZ = camera.camera3D.position.z;
+        const gX_I8 *waderTrace = getenv("GX_PHYSICS_WADER_TRACE");
+        if (waderTrace && waderTrace[0] != '0' && waderTrace[0] != '\0') {
+            gX_TraceLog(gX_LOG_NOTICE,
+                "PHYSICS_WADER_TRACE: steps=%d left=%d right=%d rejected=%d "
+                "x=%.2f z=%.2f",
+                wader.stepCount, wader.leftSteps, wader.rightSteps,
+                wader.rejectedSteps, camera.camera3D.position.x,
+                camera.camera3D.position.z);
+        }
+    }
 
     if (gX_Key_IsPressed(gX_KEY_R)) {
         gX_ScenePhysics_ResetContent(scene);

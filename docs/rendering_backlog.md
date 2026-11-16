@@ -259,8 +259,11 @@ byte-identical repeat and a water-off zero control. The reusable wading source
 adds `gX_RendererWater_WadeSource_*`: distance-driven stride phase, alternating
 feet, bounds/recycling and a procedural audio hook; `make water-wade-check`
 verifies 5 accepted steps with 2/3 alternation at 30/60/120 fps, an outside
-1-accepted/1-rejected control, exact repeat, and audio-hook counts 5/0.
-Remaining: character-controller/demo integration and the optional RTT atlas. Full matrix PASS — 124/124 at `1a29d09`; the wading gate runs in 17.2 s
+1-accepted/1-rejected control, exact repeat, and audio-hook counts 5/0. The
+first-person wader demo (`GX_PHYSICS_WADER=1`) walks the physics camera over
+the basin and drives the same source; the physics-entry gate now also requires
+3 alternating steps, no rejections and a byte-identical repeat. Remaining:
+visible character model/game-side controller polish and the optional RTT atlas. Full matrix PASS — 124/124 at `1a29d09`; the wading gate runs in 17.2 s
 (audio=5/0), the physics-entry gate in 6.0 s, the depth-tint gate in 18.7 s,
 the bounded-pool gate in 13.0 s and the footstep gate in 8.9 s. No default
 pipeline change beyond the opt-in fields.
