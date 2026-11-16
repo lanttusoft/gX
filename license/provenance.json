@@ -102,7 +102,7 @@
   {
    "match": "resources/texture/test/**",
    "origin": "ai-generated",
-   "license": "GPL-3.0-or-later (author-prompted deterministic fixtures, scripts/gen_material_fixtures.py + scripts/fractal_foliage.py; no random seed or third-party sample)",
+   "license": "GPL-3.0-or-later (author-prompted deterministic fixtures, scripts/gen_material_fixtures.py + scripts/fractal_foliage.py + scripts/cellular_glass.py; no random seed or third-party sample)",
    "publish": "keep"
   },
   {

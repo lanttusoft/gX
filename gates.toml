@@ -962,7 +962,7 @@ args = []
 tier = ["quick"]
 group = "render"
 cache = "content"
-inputs = ["scripts/gen_material_fixtures.py", "scripts/fractal_foliage.py", "scripts/material_fixture_check.py", "scripts/test_material_fixture_check.py", "resources/texture/test/", "license/provenance.json"]
+inputs = ["scripts/gen_material_fixtures.py", "scripts/fractal_foliage.py", "scripts/cellular_glass.py", "scripts/material_fixture_check.py", "scripts/test_material_fixture_check.py", "resources/texture/test/", "license/provenance.json"]
 description = "Deterministic material fixtures: manifest, normals, seams, bounds and byte stability."
 
 #ai: glass/refraction capture order and full-opacity HDR freshness.
@@ -994,6 +994,16 @@ group = "render"
 cache = "content"
 inputs = ["scripts/cutout_shadow_check.py", "scripts/test_cutout_shadow_check.py", "scripts/gen_foliage_cards.py", "scripts/fractal_foliage.py", "scripts/gen_material_fixtures.py", "resources/model/probe/foliage_cards.glb", "resources/texture/test/foliage_cutout.png", "resources/shader/gfx_depth.frag", "resources/shader/gfx_depth.vert", "resources/shader/gfx_pointdepth.frag", "resources/shader/gfx_pointdepth.vert", "src/renderer/gfx/model.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/point_depth.h", "src/renderer/gfx/constants.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
 description = "Alpha-tested foliage cards cast cutout sun and point shadows with exact cutoff controls."
+
+#ai: cellular decorative glass — deterministic palette/lead fixture and live A/B.
+[gate.decorative-glass]
+script = "decorative_glass_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/decorative_glass_check.py", "scripts/test_decorative_glass_check.py", "scripts/cellular_glass.py", "scripts/gen_material_fixtures.py", "scripts/material_fixture_check.py", "resources/texture/test/decorative_glass_color.png", "resources/texture/test/decorative_glass_height.png", "resources/texture/test/decorative_glass_normal.png", "scripts/glass_refraction_check.py", "scripts/water_refraction_check.py", "scripts/water_ripple_check.py", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb", "resources/shader/standard.frag", "src/renderer/gfx/model.c"]
+description = "Cellular decorative-glass color/normal fixtures through the live refractive renderer."
 
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]

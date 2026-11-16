@@ -5,9 +5,10 @@
 
 #ai: deterministic material-fixture generator. Every map is a pure function of
 #   pixel coordinates and fixed periods; no random seed, model or third-party
-#   sample is involved. The fern cutout uses a fixed xorshift IFS stream. The
-#   author directed the fixture set; the output PNGs are AI-generated project
-#   data under GPL-3.0-or-later.
+#   sample is involved. The fern cutout uses a fixed xorshift IFS stream and the
+#   decorative glass uses a fixed wrapped Worley lattice. The author directed
+#   the fixture set; the output PNGs are AI-generated project data under
+#   GPL-3.0-or-later.
 """Generate tileable height/normal test fixtures for the gX material gates."""
 
 import argparse
@@ -16,6 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import cellular_glass
 import fractal_foliage
 
 
@@ -180,6 +182,7 @@ def generate(out):
         save_normal(out / f"{name}_normal.png",
                     normal_from_height(height, strength))
     fractal_foliage.save(out / CUTOUT, SIZE)
+    cellular_glass.save(out)
 
 
 def main():
@@ -188,7 +191,7 @@ def main():
     args = parser.parse_args()
     generate(args.out)
     print(f"MATERIAL_FIXTURES: wrote {len(FIXTURES) * 2} maps + "
-          f"{CUTOUT} to {args.out}")
+          f"{CUTOUT} + decorative glass to {args.out}")
 
 
 if __name__ == "__main__":

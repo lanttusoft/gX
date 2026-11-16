@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import cellular_glass
 import gen_material_fixtures as fixtures
 
 
@@ -26,8 +27,14 @@ EXPECTED = {
     f"{name}_{kind}.png"
     for name, _, _ in fixtures.FIXTURES
     for kind in ("height", "normal")
-} | {fixtures.CUTOUT}
+} | {
+    fixtures.CUTOUT,
+    cellular_glass.COLOR,
+    cellular_glass.HEIGHT,
+    cellular_glass.NORMAL,
+}
 TILEABLE = {name for name, _, _ in fixtures.FIXTURES if name != "ramp"}
+TILEABLE.add("decorative_glass")
 FAMILY_BOUNDS = {
     # low, high, max height span, max lateral normal component
     "water": (0.25, 0.75, 0.40, 0.12),
@@ -35,7 +42,7 @@ FAMILY_BOUNDS = {
 }
 
 
-def load_rgba(path):
+def load_rgba(path, size=SIZE):
     if not path.is_file():
         raise RuntimeError(f"missing fixture: {path.name}")
     with Image.open(path) as image:
@@ -44,8 +51,8 @@ def load_rgba(path):
         if image.mode != "RGBA":
             raise RuntimeError(f"{path.name}: expected RGBA, got {image.mode}")
         data = np.asarray(image, dtype=np.uint8).copy()
-    if data.shape != (SIZE, SIZE, 4):
-        raise RuntimeError(f"{path.name}: expected {SIZE}x{SIZE} RGBA, "
+    if data.shape != (size, size, 4):
+        raise RuntimeError(f"{path.name}: expected {size}x{size} RGBA, "
                            f"got {data.shape}")
     return data
 
@@ -103,11 +110,11 @@ def check_family_bounds(name, gray, normal):
                 f"exceeds {lateral:.2f}")
 
 
-def check_pair(directory, name, strength):
+def check_pair(directory, name, strength, size=SIZE):
     height_path = directory / f"{name}_height.png"
     normal_path = directory / f"{name}_normal.png"
-    height_data = load_rgba(height_path)
-    normal_data = load_rgba(normal_path)
+    height_data = load_rgba(height_path, size)
+    normal_data = load_rgba(normal_path, size)
     check_gray_alpha(height_data, height_path.name)
     if not np.all(normal_data[..., 3] == 255):
         raise RuntimeError(f"{normal_path.name}: normal map alpha is not opaque")
@@ -173,6 +180,37 @@ def check_foliage_cutout(directory):
         raise RuntimeError(f"{fixtures.CUTOUT}: colour is not foliage green")
 
 
+def check_decorative_glass_color(directory):
+    #ai: decorative stained-glass cells — palette coverage, dark lead lines and
+    #   enough colour variation to be visible through a refractive surface.
+    data = load_rgba(Path(directory) / cellular_glass.COLOR,
+                     cellular_glass.SIZE)
+    if not np.all(data[..., 3] == 255):
+        raise RuntimeError(f"{cellular_glass.COLOR}: alpha is not opaque")
+    rgb = data[..., :3].astype(np.float64)
+    unique = len(np.unique(data[..., :3].reshape(-1, 3), axis=0))
+    if unique < 256:
+        raise RuntimeError(
+            f"{cellular_glass.COLOR}: only {unique} unique colours")
+    dark = float((rgb.mean(axis=2) < 80.0).mean())
+    if not 0.02 <= dark <= 0.45:
+        raise RuntimeError(
+            f"{cellular_glass.COLOR}: dark lead fraction {dark:.3f} "
+            "outside 0.02..0.45")
+    flat = rgb.reshape(-1, 3)
+    covered = 0
+    for color in cellular_glass.PALETTE:
+        distance = np.linalg.norm(flat - np.asarray(color, dtype=np.float64),
+                                  axis=1)
+        if int((distance < 30.0).sum()) >= 32:
+            covered += 1
+    if covered < 6:
+        raise RuntimeError(
+            f"{cellular_glass.COLOR}: only {covered} palette colours covered")
+    if float(rgb.std()) < 20.0:
+        raise RuntimeError(f"{cellular_glass.COLOR}: colour variation is flat")
+
+
 def validate(directory):
     directory = Path(directory)
     if not directory.is_dir():
@@ -187,6 +225,9 @@ def validate(directory):
     for name, _, strength in fixtures.FIXTURES:
         check_pair(directory, name, strength)
     check_foliage_cutout(directory)
+    check_pair(directory, "decorative_glass",
+               cellular_glass.NORMAL_STRENGTH, cellular_glass.SIZE)
+    check_decorative_glass_color(directory)
     return len(EXPECTED)
 
 
@@ -219,9 +260,9 @@ def main():
         return 1
     print(f"MATERIAL_FIXTURES: PASS — {len(fixtures.FIXTURES) * 2} maps "
           f"({len(fixtures.FIXTURES)} height + {len(fixtures.FIXTURES)} normal) "
-          f"+ {fixtures.CUTOUT}, {SIZE}x{SIZE}; "
+          f"+ {fixtures.CUTOUT} + 3 decorative-glass maps; "
           "flat/ramp/histogram/normal-unit/wrapped-seam/water-glass-bounds/"
-          "fractal-cutout/byte-deterministic")
+          "fractal-cutout/cellular-palette/byte-deterministic")
     return 0
 
 

@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import cellular_glass
 import gen_material_fixtures as fixtures
 import material_fixture_check as check
 
@@ -34,7 +35,7 @@ class MaterialFixtureTests(unittest.TestCase):
         return target
 
     def test_generated_fixtures_validate(self):
-        self.assertEqual(check.validate(self.root), 21)
+        self.assertEqual(check.validate(self.root), 24)
 
     def test_generated_fixtures_are_byte_stable(self):
         check.check_regeneration(self.root)
@@ -122,6 +123,42 @@ class MaterialFixtureTests(unittest.TestCase):
         self.assertTrue((alpha == 255).any())
         self.assertGreater(float((alpha == 0).mean()), 0.05)
         check.check_foliage_cutout(self.root)
+
+    def test_decorative_glass_pair_and_palette(self):
+        check.check_pair(self.root, "decorative_glass",
+                         cellular_glass.NORMAL_STRENGTH, cellular_glass.SIZE)
+        check.check_decorative_glass_color(self.root)
+        data = check.load_rgba(self.root / cellular_glass.COLOR,
+                               cellular_glass.SIZE)
+        self.assertFalse(
+            np.array_equal(data[..., 0], data[..., 1])
+            and np.array_equal(data[..., 0], data[..., 2]))
+
+    def test_flat_decorative_glass_color_is_rejected(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-material-test-", dir="/tmp/opencode") as temporary:
+            target = self.copy_fixtures(temporary)
+            path = target / cellular_glass.COLOR
+            data = np.asarray(Image.open(path)).copy()
+            data[..., :3] = cellular_glass.PALETTE[0]
+            Image.fromarray(data, "RGBA").save(path)
+            with self.assertRaisesRegex(RuntimeError, "unique colours"):
+                check.validate(target)
+
+    def test_gray_decorative_glass_color_is_rejected(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-material-test-", dir="/tmp/opencode") as temporary:
+            target = self.copy_fixtures(temporary)
+            path = target / cellular_glass.COLOR
+            data = np.asarray(Image.open(path)).copy()
+            gray = data[..., 1].copy()
+            data[..., 0] = gray
+            data[..., 1] = gray
+            data[..., 2] = gray
+            Image.fromarray(data, "RGBA").save(path)
+            with self.assertRaisesRegex(
+                    RuntimeError, "unique colours|palette colours covered"):
+                check.validate(target)
 
     def test_opaque_foliage_cutout_is_rejected(self):
         with tempfile.TemporaryDirectory(

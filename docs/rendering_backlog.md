@@ -224,22 +224,28 @@ two maps must differ (about 2.5k pixels), and a repeated capture must be exact.
 Optional BC5/BC4 sidecars remain a separate compression task; the fixture
 family and its live water/glass A/Bs are covered.
 
-<!-- //ai: proposed cellular decorative-glass fixture; not implemented. -->
-### P1 — Cellular decorative glass — proposed
+<!-- //ai: cellular decorative-glass fixture and live A/B. -->
+### P1 — Cellular decorative glass — implemented (texture-only)
 
-A deterministic 2D Worley/cellular field could seed a decorative-glass texture
-family rather than a new renderer path: per-cell palette colors for a
-stained-glass look, a distance-to-edge lead/bevel band, and a tangent-space
-normal baked from the same cell field or a matching height map. The generator
-would use a fixed wrapped lattice, seed/permutation and palette, with no random
-seed, model or third-party sample, and would extend the existing
-`resources/texture/test/` manifest and byte-regeneration check. The first slice
-is texture-only: a color map, height map, normal map and optional roughness/ORM
-map, injected through the existing material-override and refractive-glass A/B
-pattern. Open parameters are cell scale (tileable 4x4/8x8), palette size, lead
-width/black level, bevel profile and normal strength; a stained-glass panel
-with backlight/transmission and lead geometry is a later separate slice. Not
-implemented; ledger entry GX-I060 is not authorization.
+`scripts/cellular_glass.py` generates a 128x128, 6x6 wrapped Worley set:
+`decorative_glass_color.png` assigns a fixed eight-colour palette per cell with
+dark lead lines and a bevel highlight, `decorative_glass_height.png` contains
+the cell dome/groove and a tileable fine ripple, and
+`decorative_glass_normal.png` is the wrapped central-difference bake. The
+generator uses an integer hash, a fixed palette and no random seed, model or
+third-party sample. The material-fixture gate now covers the 24-file set,
+including palette coverage, lead fraction and tileable seams/regeneration.
+
+`make decorative-glass-check` injects the color through the model albedo slot
+and the normal through the texture heap into the existing refractive sphere.
+Against no-map, color changes 6,462 px and normal 32,062 px; the combination
+differs from color-only by 30,986 px and from normal-only by 4,669 px; the
+repeat is exact. Shadows, point shadows, SSR, TAA, SSAO and bloom stay off.
+
+The remaining work is a backlit stained-glass panel with transmission and lead
+geometry, optional roughness/ORM, and authoring controls for cell scale and
+palette. This slice is texture-only; it changes no shader, geometry or default
+pipeline behavior.
 
 ### P2 — Dynamic water normal-detail ripples — partial (tier 1 core)
 
