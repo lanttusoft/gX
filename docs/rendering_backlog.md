@@ -604,6 +604,26 @@ SSR floor fixture; the included/excluded pair must change the mirror region
 `randomshit.json` axis report; the private preset still needs its exact
 model/camera content to reproduce.
 
+### P1 — Reflection path agreement and freshness — audit (proposed)
+
+A read-only audit at `c76349e` complements the colored-transmission slice.
+Known holds remain: the direct cubemap reflection sign and the local box
+projection are legacy defaults (`gXProbeBoxCorrect=1` is the unadmitted
+correction); the exact-box/capture-owner candidate is unadmitted. New gaps:
+multiple unpaired planar receivers share the first capture/MVP; explicit
+cubemap/planar and SSR contributions are not tinted by the receiver's metallic
+F0/albedo; planar capture/MVP is not jitter-aligned under TAA; and reflection
+passes restore RGB blend factors as RGB+alpha. Gate coverage also omits
+cross-path agreement, capture freshness/cadence, reflected material response,
+pass-state ownership and capability fallback; `probe` refresh is static-scene
+vacuous and `probe`/`mirror` targets are not registered in `gates.toml`.
+
+Proposed first gate: a reflection ray/box known-answer fixture with an
+asymmetric six-face cubemap and an independent CPU reflection/ray-AABB oracle,
+keeping the corrected path opt-in. Follow with planar multi-plane ownership,
+capture freshness, material response and pass-state gates. Full audit:
+[reflection_audit_2026-11.md](reflection_audit_2026-11.md). Defaults unchanged.
+
 ### P2 — Reflection map / Gaussian splat
 
 Investigate two bounded reflection representations separately:

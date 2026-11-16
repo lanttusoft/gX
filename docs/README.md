@@ -120,6 +120,8 @@ Start here:
 - [Reflection alignment contract](reflection_alignment.md) — planar/SSR/env
   ownership, shared frame/plane/jitter and the numeric gate.
 - [gX Reflection Pack](reflection_pack.md)
+- [Reflection audit — November 2026](reflection_audit_2026-11.md) — path
+  agreement, freshness, material response and proposed gates.
 - [Rendering backlog](rendering_backlog.md)
 - [Sky render tests](sky_render_tests.md)
 - [SSR coverage and optional second camera](ssr_coverage_contract.md)
