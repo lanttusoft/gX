@@ -125,7 +125,7 @@ OPTION_RE = re.compile(
     r"GFX_REFLECT_OPT: name=(.*?) rect=\(([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)\)")
 
 
-def trace_reflection(preset, temp_root, option_name):
+def trace_reflection(preset, temp_root, option_name, need_follow=True):
     def run(actions=None, frames=60, follow_focus=False):
         environment = dict(os.environ)
         environment["GX_NO_SETTINGS_SAVE"] = "1"
@@ -169,6 +169,8 @@ def trace_reflection(preset, temp_root, option_name):
     rect = [float(value) for value in picked[1:]]
     option_click = (round((rect[0] + rect[2]) * 0.5),
                     round((rect[1] + rect[3]) * 0.5))
+    if not need_follow:
+        return mode_click, option_click, (0, 0)
     follow_log = run(
         (f"0.8 move {mode_click[0]} {mode_click[1]} 100;"
          f"1.0 click {mode_click[0]} {mode_click[1]};"
@@ -197,7 +199,7 @@ def edit_with_ui(preset, temp_root, width, height, confirm=None,
         stale.unlink()
     option_name = "Off (plain object)" if targetMode == "Off" else targetMode
     mode_click, option_click, follow_click = trace_reflection(
-        preset, temp_root, option_name)
+        preset, temp_root, option_name, need_follow=toggleFollow)
     actions = [
         f"0.8 move {mode_click[0]} {mode_click[1]} 250",
         f"1.0 click {mode_click[0]} {mode_click[1]}",
@@ -306,6 +308,32 @@ def check_values(label, path):
         raise RuntimeError(f"{label}: Planar only enabled environment reflections")
 
 
+#opencode: SSR-only must leave planar and environment reflection off and must
+#   not require a planar capture.
+def check_ssr_only_values(label, path):
+    document = json.loads(path.read_text())
+    params = document["models"][0]["params"]
+    expected = {
+        "planarReflection": False,
+        "nonPlanarReflection": False,
+        "enableReflections": False,
+        "receiveSSR": True,
+    }
+    differences = {
+        key: (value, params.get(key, "<missing>"))
+        for key, value in expected.items() if params.get(key) is not value
+    }
+    if differences:
+        raise RuntimeError(f"{label}: SSR-only fields differ: {differences}")
+    state = document.get("state", {})
+    if state.get("ENABLE_SSR") is not True:
+        raise RuntimeError(f"{label}: SSR-only did not enable global SSR")
+    if state.get("ENABLE_PLANAR_REFLECTIONS", True) is not False:
+        raise RuntimeError(f"{label}: SSR-only enabled planar captures")
+    if state.get("ENABLE_REFLECTIONS", True) is not False:
+        raise RuntimeError(f"{label}: SSR-only enabled environment reflections")
+
+
 #opencode: ensure choosing Off removes all per-model reflection receivers but
 #   leaves the scene-wide systems available to other mirror surfaces.
 def check_plain_values(label, path):
@@ -348,11 +376,14 @@ def main():
             roundtrip = temp_root / "roundtrip.json"
             plainPreset = temp_root / "plain_object.json"
             plainRoundtrip = temp_root / "plain_object_roundtrip.json"
+            ssrPreset = temp_root / "ssr_only.json"
+            ssrRoundtrip = temp_root / "ssr_only_roundtrip.json"
             def exercise():
                 #opencode: recreate the fixtures per attempt — a flaked attempt
                 #   may have partially saved the preset.
                 make_fixture(preset)
                 make_fixture(plainPreset, startPlanarWithSSR=True)
+                make_fixture(ssrPreset)
                 width, height = capture_layout(temp_root, preset)
                 edit_with_ui(preset, temp_root, width, height,
                     frame=450, expectSave=False, outputName="overwrite_prompt")
@@ -381,6 +412,21 @@ def main():
                 check_plain_values("plain-object editor save", plainPreset)
                 reload_and_save(plainPreset, plainRoundtrip, temp_root)
                 check_plain_values("plain-object reload/save", plainRoundtrip)
+                edit_with_ui(ssrPreset, temp_root, width, height,
+                    frame=450, expectSave=False, outputName="ssr_overwrite_prompt",
+                    targetMode="SSR only", toggleFollow=False)
+                ssrPromptScreens = list(
+                    (temp_root / "ssr_overwrite_prompt").glob("gXss_*.png"))
+                if not ssrPromptScreens:
+                    raise RuntimeError("SSR-only overwrite prompt screenshot missing")
+                ssrOverwriteX, _, ssrDialogY = overwrite_button_centers(max(
+                    ssrPromptScreens, key=lambda path: path.stat().st_mtime))
+                edit_with_ui(ssrPreset, temp_root, width, height,
+                    confirm=(ssrOverwriteX, ssrDialogY), targetMode="SSR only",
+                    toggleFollow=False, outputName="ssr_only_edit")
+                check_ssr_only_values("SSR-only editor save", ssrPreset)
+                reload_and_save(ssrPreset, ssrRoundtrip, temp_root)
+                check_ssr_only_values("SSR-only reload/save", ssrRoundtrip)
             last_error = None
             #opencode: three attempts — the overwrite-dialog probe can miss a
             #   prompt on a slow start, and each retry recreates the fixtures.
@@ -399,6 +445,7 @@ def main():
             print("GFX_REFLECTION_UI_CHECK: GX_AI_INPUT selected Planar only, enabled model-follow, and saved")
             print("GFX_REFLECTION_UI_CHECK: loaded preset retained those fields")
             print("GFX_REFLECTION_UI_CHECK: Off cleared per-model mirror and SSR reception without disabling global reflection gates")
+            print("GFX_REFLECTION_UI_CHECK: SSR only enabled reception without planar or environment reflection")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"GFX_REFLECTION_UI_CHECK: FAIL: {error}", file=sys.stderr)
         return 1

@@ -58,6 +58,18 @@ controls are implemented.
    texture-unit/cubemap size, missing depth texture; require a documented
    fallback, finite output and no repeated capture failure.
 
+## Registered independence gate
+
+`make reflection-independence-check` uses the public
+`resources/tools/gfx_reflection_lab.json` (no private `art.json`). It renders
+SSR-only, planar-only, both and neither, then requires:
+SSR-only and neither have no planar capture (`ORACLEDUMP f=` absent); planar-only
+and both do; planar-vs-neither mean ≥2.0 and ≥5% changed; SSR-vs-neither mean
+≥0.2 and ≥1% changed; both-vs-planar mean ≥0.2 and ≥1%; both-vs-SSR mean ≥2.0
+and ≥5%; SSR-only repeat is exact; no GL errors. Reference means are 27.25,
+3.13, 2.60 and 23.14. The original-art script remains Makefile-only because its
+private `art.json` is not in the public tree.
+
 ## Defaults
 
 No reflection default changed by this audit. The cubemap sign, exact box

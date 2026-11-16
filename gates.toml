@@ -1015,6 +1015,16 @@ cache = "content"
 inputs = ["scripts/stained_glass_check.py", "scripts/test_stained_glass_check.py", "scripts/gen_stained_glass_panel.py", "resources/model/probe/stained_glass_panel.glb", "resources/texture/test/decorative_glass_color.png", "resources/texture/test/decorative_glass_normal.png", "scripts/cellular_glass.py", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb", "resources/shader/standard.frag", "src/renderer/gfx/model.c", "src/renderer/gfx/model.h", "src/renderer/gfx/schema.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/tools/gfx/gfx_editor.cpp"]
 description = "Backlit stained-glass panel color/normal/backlight and repeat gate."
 
+#ai: public SSR/planar independence; SSR-only must not create a planar capture.
+[gate.reflection-independence]
+script = "reflection_independence_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/reflection_independence_check.py", "scripts/test_reflection_independence_check.py", "resources/tools/gfx_reflection_lab.json", "resources/model/checkerboard.glb", "resources/model/teapot.glb", "resources/model/primitive/sphere.glb", "resources/model/primitive/torus.glb", "resources/model/primitive/icosahedron.glb", "resources/model/primitive/cone.glb", "resources/model/primitive/cylinder.glb", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/model.c"]
+description = "SSR/planar independence on the public reflection lab; SSR-only has no planar capture."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"

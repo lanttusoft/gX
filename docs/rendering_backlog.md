@@ -618,7 +618,15 @@ cross-path agreement, capture freshness/cadence, reflected material response,
 pass-state ownership and capability fallback; `probe` refresh is static-scene
 vacuous and `probe`/`mirror` targets are not registered in `gates.toml`.
 
-Proposed first gate: a reflection ray/box known-answer fixture with an
+**Implemented independence gate:** `make reflection-independence-check` uses the
+public `gfx_reflection_lab.json` to render SSR-only, planar-only, both and
+neither. SSR-only/neither create no planar capture; plan-only/both do; the
+independent additions and exact repeat are measured (planar 27.25, SSR 3.13,
+SSR-add 2.60, planar-add 23.14 mean channel delta). The GFX editor now exposes
+SSR-only and Environment + SSR modes. The private original-art check remains
+Makefile-only because `art.json` is absent from the public tree.
+
+Next proposed gate: a reflection ray/box known-answer fixture with an
 asymmetric six-face cubemap and an independent CPU reflection/ray-AABB oracle,
 keeping the corrected path opt-in. Follow with planar multi-plane ownership,
 capture freshness, material response and pass-state gates. Full audit:

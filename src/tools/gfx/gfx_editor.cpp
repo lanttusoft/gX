@@ -6243,6 +6243,8 @@ static gX_I32 gfx_model_reflection_mode(const gX_RendererGFX_Model *model)
         return model->params.nonPlanarReflection
             ? (model->params.receiveSSR ? 4 : 5)
             : (model->params.receiveSSR ? 2 : 3);
+    if (model->params.receiveSSR)
+        return model->params.enableReflections ? 7 : 6;
     return model->params.enableReflections ? 1 : 0;
 }
 
@@ -6343,18 +6345,21 @@ static gX_I0 gfx_mirror_snapshots_clear(gX_I0)
 static gX_I0 gfx_model_reflection_mode_set(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_I32 mode) {
     if (!gfx || !model) return;
-    if (mode < 0 || mode > 5) mode = 0;
+    if (mode < 0 || mode > 7) mode = 0;
     gX_I32 previous = gfx_model_reflection_mode(model);
-    if (mode < 2) gfx_mirror_snapshot_restore(model);
-    model->params.enableReflections = mode == 1 ? 1 : 0;
-    model->params.planarReflection = mode >= 2 ? 1 : 0;
-    model->params.nonPlanarReflection = mode == 4 || mode == 5 ? 1 : 0;
+    //ai: leave planar/curved modes restores the pre-mirror material layer;
+    //   SSR-only and environment+SSR are non-planar states too.
+    if (mode < 2 || mode >= 6) gfx_mirror_snapshot_restore(model);
+    model->params.enableReflections = (mode == 1 || mode == 7) ? 1 : 0;
+    model->params.planarReflection = (mode >= 2 && mode <= 5) ? 1 : 0;
+    model->params.nonPlanarReflection = (mode == 4 || mode == 5) ? 1 : 0;
     //opencode: Off must clear the separate per-model SSR receiver as well.
-    model->params.receiveSSR = mode == 2 || mode == 4 ? 1 : 0;
-    if (mode == 2 || mode == 4) gfx->state.ENABLE_SSR = 1;
-    if (mode == 1) gfx->state.ENABLE_REFLECTIONS = 1;
-    if (mode >= 2) gfx->state.ENABLE_PLANAR_REFLECTIONS = 1;
-    if (mode >= 2) gfx_model_generate_reflection_plane(model);
+    model->params.receiveSSR = (mode == 2 || mode == 4 || mode == 6
+        || mode == 7) ? 1 : 0;
+    if (model->params.receiveSSR) gfx->state.ENABLE_SSR = 1;
+    if (mode == 1 || mode == 7) gfx->state.ENABLE_REFLECTIONS = 1;
+    if (mode >= 2 && mode <= 5) gfx->state.ENABLE_PLANAR_REFLECTIONS = 1;
+    if (mode >= 2 && mode <= 5) gfx_model_generate_reflection_plane(model);
     gX_TraceLog(gX_LOG_INFO, "GFX_REFLECT_STATE: model=%d from=%d to=%d path=%s",
         s_selModel, previous, mode, (const char *)model->path);
 }
@@ -6871,14 +6876,14 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
     const gX_I8 *reflectFocus = getenv("GX_GFX_REFLECT_FOCUS");
     static const gX_I8 *reflectionModes[] = {
         "Off (plain object)", "Environment", "Planar + SSR", "Planar only",
-        "Curved + SSR", "Curved only"};
+        "Curved + SSR", "Curved only", "SSR only", "Environment + SSR"};
     int reflectionMode = gfx_model_reflection_mode(model);
     if (reflectFocus && reflectFocus[0] && reflectFocus[0] != '0'
         && maindata.frameCount <= 30)
         ImGui::SetScrollHereY(0.0f);
     ImGui::BeginDisabled(!model->loaded);
     if (ImGui::BeginCombo("reflection mode", reflectionModes[reflectionMode])) {
-        for (gX_I32 mi = 0; mi < 6; mi++) {
+        for (gX_I32 mi = 0; mi < 8; mi++) {
             if (ImGui::Selectable(reflectionModes[mi], mi == reflectionMode))
                 gfx_model_reflection_mode_set(gfx, model, mi);
             if (reflectTrace && reflectTrace[0] && reflectTrace[0] != '0'
@@ -6911,13 +6916,15 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
     if (!model->loaded) ImGui::TextDisabled("Reflection modes require a loaded model mesh.");
     gfx_text_disabled_wrapped(
         "Off (plain object) disables this model's mirror/SSR reflections; its material settings and other mirrors stay active.");
-    if (reflectionMode == 1 && !gfx->state.ENABLE_REFLECTIONS) {
+    if ((reflectionMode == 1 || reflectionMode == 7)
+        && !gfx->state.ENABLE_REFLECTIONS) {
         ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f),
             "Inactive: environment reflections are globally off.");
         if (ImGui::Button("Enable environment reflections"))
             gfx->state.ENABLE_REFLECTIONS = 1;
     }
-    if (reflectionMode >= 2 && !gfx->state.ENABLE_PLANAR_REFLECTIONS) {
+    if (reflectionMode >= 2 && reflectionMode <= 5
+        && !gfx->state.ENABLE_PLANAR_REFLECTIONS) {
         ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f),
             "Inactive: planar captures are globally off.");
         if (ImGui::Button("Enable planar captures"))
@@ -6937,9 +6944,11 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
         if (ImGui::Button("Enable SSR for opted-in models")) gfx->state.ENABLE_SSR = 1;
     }
     if (ImGui::Button("SSR only on this model")) {
+        gfx_model_reflection_mode_set(gfx, model, 6);
         for (gX_U32 mi = 0; mi < gfx->models.amount; mi++) {
+            if (mi == (gX_U32)s_selModel) continue;
             gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)mi);
-            if (candidate) candidate->params.receiveSSR = mi == (gX_U32)s_selModel;
+            if (candidate) candidate->params.receiveSSR = 0;
         }
         gfx->state.ENABLE_SSR = 1;
     }
@@ -8890,17 +8899,18 @@ static gX_I0 gfx_reflect_panel(gX_RendererGFX *gfx) {
     if (!ImGui::CollapsingHeader("Reflect")) return;
     gX_I1 se = gfx->state.ENABLE_SSR ? 1 : 0;
     if (ImGui::Checkbox("SSR", (bool *)&se)) gfx->state.ENABLE_SSR = se ? 1 : 0;
-    ImGui::TextDisabled("SSR is global; Surface > receive SSR opts each model in or out.");
+    ImGui::TextDisabled("SSR is global and independent of planar captures; Surface > receive SSR opts each model in or out.");
     gX_I1 re = gfx->state.ENABLE_REFLECTIONS ? 1 : 0;
     if (ImGui::Checkbox("environment reflections", (bool *)&re))
         gfx->state.ENABLE_REFLECTIONS = re ? 1 : 0;
-    ImGui::TextDisabled("Controls model environment reflections; planar capture has its own gate.");
+    ImGui::TextDisabled("Environment cubemap/probe reflections are independent of both SSR and planar.");
     gX_I1 planar = gfx->state.ENABLE_PLANAR_REFLECTIONS ? 1 : 0;
     if (ImGui::Checkbox("planar captures", (bool *)&planar))
         gfx->state.ENABLE_PLANAR_REFLECTIONS = planar ? 1 : 0;
     gX_I1 av = gfx->state.ENABLE_SSR_AUXVIEW ? 1 : 0;
     if (ImGui::Checkbox("planar SSR fallback", (bool *)&av))
         gfx->state.ENABLE_SSR_AUXVIEW = av ? 1 : 0;
+    ImGui::TextDisabled("Fallback is optional; SSR-only models do not create a planar capture.");
     gX_I1 normalBuffer = gfx->ssr.normalBufferEnabled ? 1 : 0;
     if (ImGui::Checkbox("raster normal buffer (experimental)", (bool *)&normalBuffer))
         gfx_ssr_normal_buffer_set(gfx, normalBuffer);
