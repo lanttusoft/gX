@@ -702,13 +702,19 @@ static gX_I32 gX_ScenePhysics_SpawnIronPiece(gX_ScenePhysics *scene,
 static gX_I0 gX_ScenePhysics_SetWater(gX_ScenePhysics *scene,
     gX_RendererGFX *gfx, gX_I1 enabled) {
     scene->waterEnabled = enabled ? 1 : 0;
+    const gX_I8 *envGFXWater = (const gX_I8 *)getenv("GX_PHYSICS_GFX_WATER");
+    const gX_I8 *envWader = (const gX_I8 *)getenv("GX_PHYSICS_WADER");
+    gX_I1 useGFXWater = (envGFXWater && envGFXWater[0] == '1')
+        || (envWader && envWader[0] == '1');
     if (gfx) {
-        //ai: the pool's GFX surface is bounded to the basin and driven by the
-        //    same fluid-entry events as the splash bursts.
-        gfx->state.ENABLE_WATER = enabled ? 1 : 0;
-        gfx->water.automaticRipples = false;
-        gfx->water.calmWater = 1;
-        if (enabled) {
+        //ai: opt-in surface only; the default sandbox keeps its deterministic
+        //    cube-water look and console cartridge captures.
+        gfx->state.ENABLE_WATER = (enabled && useGFXWater) ? 1 : 0;
+        if (useGFXWater) {
+            gfx->water.automaticRipples = false;
+            gfx->water.calmWater = 1;
+        }
+        if (enabled && useGFXWater) {
             gfx->water.planeHeight = GX_SCENE_PHYSICS_POOL_SURFACE + 0.01f;
             gfx->water.poolCenter = (gX_F32v2){
                 GX_SCENE_PHYSICS_POOL_CENTER_X,

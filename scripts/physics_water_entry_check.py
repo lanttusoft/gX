@@ -39,6 +39,7 @@ def capture_case(run, tag, water, binary, wader=False, frames=30):
     directory.mkdir()
     environment = {
         "GX_PHYSICS_WATER": "1" if water else "0",
+        "GX_PHYSICS_GFX_WATER": "1",
         "GX_WATER_RIPPLE_TRACE": "1",
         "GX_PHYSICS_WATER_TRACE": "1",
         "GX_FIXED_DT": "0.0166666667",
@@ -122,6 +123,7 @@ def source_checks():
         (physics, "gfx->water.poolHalfSize"),
         (physics, "gX_RendererWater_SpawnFootstepRipple"),
         (physics, "GX_PHYSICS_WATER_TRACE"),
+        (physics, "GX_PHYSICS_GFX_WATER"),
         (physics, "GX_PHYSICS_WADER"),
         (physics, "PHYSICS_WADER_TRACE"),
         (physics, "gX_RendererWater_WadeSource_Update"),

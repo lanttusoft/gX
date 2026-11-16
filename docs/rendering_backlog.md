@@ -252,8 +252,9 @@ exact repeat and a rejected outside footstep. The depth-tint slice adds
 keep shallow water light and move deeper water toward the deep color, with
 exact density-zero/missing-depth/repeat fallbacks; `make water-depth-tint-check`
 covers shallow/deep planes and the diagnostic factor ordering. The
-physics-entry bridge configures the bounded GFX surface over the `--physics`
-pool and feeds fluid surface entries into `SpawnFootstepRipple`;
+opt-in physics-entry bridge (`GX_PHYSICS_GFX_WATER=1`/`GX_PHYSICS_WADER=1`)
+configures the bounded GFX surface over the `--physics` pool and feeds fluid
+surface entries into `SpawnFootstepRipple`;
 `make physics-water-entry-check` verifies entries=3/ripples=3, fixed-dt
 byte-identical repeat and a water-off zero control. The reusable wading source
 adds `gX_RendererWater_WadeSource_*`: distance-driven stride phase, alternating
