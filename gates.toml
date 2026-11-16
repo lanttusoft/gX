@@ -1033,7 +1033,7 @@ tier = ["quick"]
 group = "water"
 cache = "content"
 inputs = ["scripts/physics_water_entry_check.py", "scripts/test_physics_water_entry_check.py", "scripts/audit_common.py", "src/scene/physics.c", "src/renderer/water.c", "src/renderer/water.h", "src/renderer/gfx/schema.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/ssr.h", "src/tools/gfx/water_panel.cpp", "resources/shader/water.vert", "resources/shader/water.frag", "resources/shader/gfx_ssr.frag"]
-description = "Physics fluid entries feed the bounded GFX pool surface; fixed-dt repeat and water-off control."
+description = "Physics fluid entries feed the bounded GFX pool surface; fixed-dt repeat, water-off control and third-person wader."
 
 #ai: reusable wading-source cadence, alternation and bounds.
 [gate.water-wade]

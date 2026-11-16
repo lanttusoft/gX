@@ -31,7 +31,8 @@ WATER_RE = re.compile(
     r"heightAbsSum=([0-9.]+)")
 WADER_RE = re.compile(
     r"PHYSICS_WADER_TRACE: steps=(\d+) left=(\d+) right=(\d+) "
-    r"rejected=(\d+) x=([-0-9.]+) z=([-0-9.]+)")
+    r"rejected=(\d+) x=([-0-9.]+) z=([-0-9.]+) yaw=([-0-9.]+) "
+    r"model=(\d+)")
 
 
 def capture_case(run, tag, water, binary, wader=False, frames=30):
@@ -102,6 +103,8 @@ def parse_wader(log):
         "rejected": int(match[3]),
         "x": float(match[4]),
         "z": float(match[5]),
+        "yaw": float(match[6]),
+        "model": int(match[7]),
     }
 
 
@@ -128,6 +131,10 @@ def source_checks():
         (physics, "PHYSICS_WADER_TRACE"),
         (physics, "gX_RendererWater_WadeSource_Update"),
         (physics, "input.binds[gX_BIND_MOVE_FORWARD]"),
+        (physics, "gX_Mesh_GenCylinder"),
+        (physics, "gX_Mesh_GenSphere"),
+        (physics, "waderBodyModel"),
+        (physics, "waderHeadModel"),
         (header, "gX_RendererWater_WadeSource_Update"),
         (header, "gX_F32v2 poolCenter"),
         (header, "GX_WATER_POOL_HALF_SIZE_DEFAULT"),
@@ -192,18 +199,20 @@ def checks(out, binary):
     require(not np.array_equal(first_image, off_image),
             "water-on/off captures are identical")
     require(wader["steps"] >= 2,
-            f"first-person wader produced too few steps: {wader}")
+            f"wader demo produced too few steps: {wader}")
     require(wader["z"] > -4.2,
-            f"first-person wader did not move into the pool: {wader}")
+            f"wader demo did not move into the pool: {wader}")
     require(abs(wader["left"] - wader["right"]) <= 1,
-            f"first-person wader feet did not alternate: {wader}")
+            f"wader demo feet did not alternate: {wader}")
     require(wader["rejected"] == 0,
-            f"first-person wader stepped outside the pool: {wader}")
+            f"wader demo stepped outside the pool: {wader}")
+    require(wader["model"] == 1,
+            f"wader demo avatar is missing: {wader}")
     require(wader == wader_repeat,
-            f"first-person wader trace is not deterministic: "
+            f"wader demo trace is not deterministic: "
             f"{wader} vs {wader_repeat}")
     require(np.array_equal(wader_image, wader_repeat_image),
-            "first-person wader capture is not byte-identical")
+            "wader demo capture is not byte-identical")
 
     metrics = {
         "entries": first["entries"],

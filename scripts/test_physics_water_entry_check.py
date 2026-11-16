@@ -35,12 +35,13 @@ class TraceTests(unittest.TestCase):
 
     def test_parse_wader(self):
         log = ("x\nPHYSICS_WADER_TRACE: steps=3 left=1 right=2 rejected=0 "
-               "x=6.40 z=-1.67\n")
+               "x=6.40 z=-1.67 yaw=0.00 model=1\n")
         trace = check.parse_wader(log)
         self.assertEqual(trace["steps"], 3)
         self.assertEqual(trace["left"], 1)
         self.assertEqual(trace["right"], 2)
         self.assertEqual(trace["rejected"], 0)
+        self.assertEqual(trace["model"], 1)
         self.assertAlmostEqual(trace["z"], -1.67)
 
     def test_missing_wader_trace_is_rejected(self):

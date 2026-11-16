@@ -540,6 +540,8 @@ typedef struct gX_ScenePhysics {
     gX_I1 waterEnabled;
     gX_I1 buoysSpawned;
     gX_I32 waterModel;               // translucent volume, -1 = none
+    gX_I32 waderBodyModel;            // opt-in capsule avatar, -1 = none
+    gX_I32 waderHeadModel;            // opt-in head avatar, -1 = none
     gX_PhysicsCollider poolWall[4];  // basin statics (persist)
 
     //ai: magnets — bar-magnet props (element NONE) whose local moment is
@@ -584,7 +586,7 @@ typedef struct gX_ScenePhysics {
 
     //ai: entry camera set once — keeps user navigation across re-entries
     gX_I1 cameraSet;
-    //ai: opt-in first-person wader; camera XZ drives the water footstep source.
+    //ai: opt-in third-person wader demo; avatar XZ drives the water footstep source.
     gX_I1 waderEnabled;
 } gX_ScenePhysics;
 
