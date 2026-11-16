@@ -1025,6 +1025,16 @@ cache = "content"
 inputs = ["scripts/reflection_independence_check.py", "scripts/test_reflection_independence_check.py", "resources/tools/gfx_reflection_lab.json", "resources/model/checkerboard.glb", "resources/model/teapot.glb", "resources/model/primitive/sphere.glb", "resources/model/primitive/torus.glb", "resources/model/primitive/icosahedron.glb", "resources/model/primitive/cone.glb", "resources/model/primitive/cylinder.glb", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/model.c"]
 description = "SSR/planar independence on the public reflection lab; SSR-only has no planar capture."
 
+#ai: static GFX editor panel/section/control hierarchy and UX inventory.
+[gate.gfx-layout-analyzer]
+script = "gfx_layout_analyzer.py"
+args = ["--check"]
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gfx_layout_analyzer.py", "scripts/test_gfx_layout_analyzer.py", "src/tools/gfx/gfx_editor.cpp"]
+description = "Static GFX editor hierarchy, tiers, label findings and structural thresholds."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"

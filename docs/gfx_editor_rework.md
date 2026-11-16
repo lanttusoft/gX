@@ -278,18 +278,23 @@ The per-model reflection mode is a small state machine:
 Two follow-ups build on the existing layout-dump v2 and `gfx_ui_section`
 tiers without adding a second toolkit:
 
-- **Layout/hierarchy analyzer (GX-I062).** Parse `--layout-dump` v2 plus the
-  static section/control inventory into panel → tab → section → control trees.
-  Report depth/fan-out, density, duplicate/clipped labels, unreachable or
-  hidden controls, advanced leakage, scroll overflow, overlap and focus order.
-  Reuse `layout_report.py`/`ui_diff.py`; add a deterministic report and a
-  threshold gate for new findings. This is an analysis tool, not a new dock.
+- **Layout/hierarchy analyzer (GX-I062) — implemented static slice.**
+  `scripts/gfx_layout_analyzer.py` parses the editor source into panel →
+  section → control trees, resolves `gfx_ui_section` tiers and panel guards,
+  and writes deterministic JSON/Markdown. Current inventory: 62 panels, 38
+  sections, 795 controls, depth 5, basic/advanced/expert 27/140/165; findings
+  include 3 duplicate labels, 1 ambiguous panel label, 34 shared control labels,
+  6 long labels and 2 text-only empty sections. `make
+  gfx-layout-analyzer-check` runs 7 display-free tests plus the structural
+  gate. Runtime layout-dump geometry/visibility and an owner-reviewed findings
+  baseline are the next slice. This is an analysis tool, not a new dock.
 - **Basic mode (GX-I063).** Promote the existing BASIC/ADVANCED/EXPERT
   markers into a complete task contract: select, add/remove, transform,
   material basics, lights, camera, preset save/load, quality preset and help
   must be reachable without advanced panels. Keep an explicit Advanced escape
   hatch and gate the basic tree at 100–175% scale with a density/depth budget
-  and a short task tour. The analyzer supplies the evidence.
+  and a short task tour. The analyzer now supplies the static evidence;
+  runtime geometry + an owner-reviewed task list remain.
 
 Both are proposed only; thresholds and the task list need owner review.
 

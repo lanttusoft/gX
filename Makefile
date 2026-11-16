@@ -171,6 +171,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_stained_glass_check.py
 	#ai: reflection independence fixture/flags and metric controls are display-free.
 	python3 -m unittest discover -s scripts -p test_reflection_independence_check.py
+	#ai: GFX editor hierarchy parser/finding controls are display-free.
+	python3 -m unittest discover -s scripts -p test_gfx_layout_analyzer.py
 	#ai: tone-map and gamma controls disclose their HDR-composite dependency.
 	python3 scripts/test_gfx_tonemap_controls.py
 	#ai: conservative mesh bounds and per-model cache lifetime (owned native controls).
@@ -410,6 +412,8 @@ check-fast: all
 	$(MAKE) -s stained-glass-check
 	@echo "== [gX fast] reflection independence =="
 	$(MAKE) -s reflection-independence-check
+	@echo "== [gX fast] GFX editor hierarchy =="
+	$(MAKE) -s gfx-layout-analyzer-check
 	@echo "== [gX fast] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX fast] GFX editor layout =="
@@ -801,6 +805,14 @@ reflection-independence-check: all
 	@echo "== [gX CI] reflection independence =="
 	python3 -m unittest discover -s scripts -p test_reflection_independence_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/reflection_independence_check.py
+
+#ai: static GFX editor hierarchy/UX analyzer — panel/section/control tree,
+#   tier coverage, label findings and structural thresholds.
+.PHONY: gfx-layout-analyzer-check
+gfx-layout-analyzer-check:
+	@echo "== [gX CI] GFX editor hierarchy =="
+	python3 -m unittest discover -s scripts -p test_gfx_layout_analyzer.py
+	python3 scripts/gfx_layout_analyzer.py --check 		--out-dir /tmp/opencode/gfx_layout_analyzer
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.

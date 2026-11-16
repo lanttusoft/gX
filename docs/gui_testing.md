@@ -108,6 +108,21 @@ python3 scripts/contact_sheet.py /tmp/opencode/shots/*.png \
 `make frontend-image-check` runs the synthetic unit tests; neither tool needs
 a display, engine launch, scene name or AI probe.
 
+### GFX editor hierarchy analyzer
+
+`scripts/gfx_layout_analyzer.py` is the static companion for the immediate-mode
+GFX editor. It parses `gfx_editor.cpp` into panel → section → control trees,
+resolves `GX_SETTINGS_UI_BASIC/ADVANCED/EXPERT` tier blocks and panel guards,
+and reports counts, depth, tier distribution, duplicate/ambiguous/long labels
+and empty sections in JSON/Markdown. It does not replace the runtime
+layout-dump report: static source covers hidden/tiered sections, while
+layout-dump geometry remains authoritative for clipping, overlap and visibility.
+
+```bash
+python3 scripts/gfx_layout_analyzer.py --format both   --out-dir /tmp/opencode/gfx_layout_analyzer
+make gfx-layout-analyzer-check
+```
+
 ## Structured layout report
 
 `scripts/layout_report.py` launches the scene matrix with `--layout-dump` and
