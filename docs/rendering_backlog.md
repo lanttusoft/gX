@@ -250,9 +250,9 @@ backlight plane and a front fill light: color 141,070 px in the panel ROI,
 normal 40,505 px, both-vs-color 34,044 px, both-vs-normal 141,070 px,
 backlight 482,690 px, exact repeat; no GL errors. The remaining work is true
 transmission/lead geometry, optional roughness/ORM, and authoring controls for
-cell scale and palette. Full matrix PASS for the texture-only slice was 126/126
-at `150423f` (1,704.2 s wall / 3,369.6 s gate time); the panel extension matrix
-is recorded in the closeout.
+cell scale and palette. Full matrix PASS — 127/127 at `3bb6488`, 1,673.7 s wall
+/ 3,310.9 s gate time, no retries; `stained-glass` takes 11.8 s. The texture-only
+slice was 126/126 at `150423f`.
 
 ### P2 — Dynamic water normal-detail ripples — partial (tier 1 core)
 
