@@ -265,10 +265,10 @@ third-person wader demo (`GX_PHYSICS_WADER=1`) follows a simple visible sphere
 avatar over the basin with mouse yaw and pool clamping, and drives the same
 source; the physics-entry gate now also requires 3 alternating steps, a present
 avatar, no rejections and a byte-identical repeat. Remaining: game-side
-controller polish and the optional RTT atlas. Full matrix PASS — 124/124 at `af65666`; the physics-entry gate runs in
-15.2 s (wader-steps=3), the wading gate in 17.5 s (audio=5/0), the depth-tint
-gate in 18.6 s, the bounded-pool gate in 13.1 s and the footstep gate in 8.9 s.
-No default pipeline change beyond the opt-in fields.
+controller polish and the optional RTT atlas. Full matrix PASS — 124/124 at `050800a`; the physics-entry gate runs in
+15.9 s (wader-steps=3, avatar), the wading gate in 17.7 s (audio=5/0), the
+depth-tint gate in 18.8 s, the bounded-pool gate in 13.3 s and the footstep
+gate in 9.0 s. No default pipeline change beyond the opt-in fields.
 
 ### P1 — Interlacing
 
