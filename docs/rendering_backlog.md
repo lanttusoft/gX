@@ -224,6 +224,23 @@ two maps must differ (about 2.5k pixels), and a repeated capture must be exact.
 Optional BC5/BC4 sidecars remain a separate compression task; the fixture
 family and its live water/glass A/Bs are covered.
 
+<!-- //ai: proposed cellular decorative-glass fixture; not implemented. -->
+### P1 — Cellular decorative glass — proposed
+
+A deterministic 2D Worley/cellular field could seed a decorative-glass texture
+family rather than a new renderer path: per-cell palette colors for a
+stained-glass look, a distance-to-edge lead/bevel band, and a tangent-space
+normal baked from the same cell field or a matching height map. The generator
+would use a fixed wrapped lattice, seed/permutation and palette, with no random
+seed, model or third-party sample, and would extend the existing
+`resources/texture/test/` manifest and byte-regeneration check. The first slice
+is texture-only: a color map, height map, normal map and optional roughness/ORM
+map, injected through the existing material-override and refractive-glass A/B
+pattern. Open parameters are cell scale (tileable 4x4/8x8), palette size, lead
+width/black level, bevel profile and normal strength; a stained-glass panel
+with backlight/transmission and lead geometry is a later separate slice. Not
+implemented; ledger entry GX-I060 is not authorization.
+
 ### P2 — Dynamic water normal-detail ripples — partial (tier 1 core)
 
 The target use is a **shallow wading pool**: the surface should stay near-flat
