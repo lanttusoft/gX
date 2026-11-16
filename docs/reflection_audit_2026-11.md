@@ -68,7 +68,9 @@ and both do; planar-vs-neither mean ≥2.0 and ≥5% changed; SSR-vs-neither mea
 ≥0.2 and ≥1% changed; both-vs-planar mean ≥0.2 and ≥1%; both-vs-SSR mean ≥2.0
 and ≥5%; SSR-only repeat is exact; no GL errors. Reference means are 27.25,
 3.13, 2.60 and 23.14. The original-art script remains Makefile-only because its
-private `art.json` is not in the public tree.
+private `art.json` is not in the public tree. The public gate and the editor
+SSR-only/Environment + SSR modes are admitted by the 128/128 matrix at
+`1dd8441` (2,016.5 s wall / 3,974.2 s gate time, no retries).
 
 ## Defaults
 

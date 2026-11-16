@@ -624,7 +624,8 @@ neither. SSR-only/neither create no planar capture; plan-only/both do; the
 independent additions and exact repeat are measured (planar 27.25, SSR 3.13,
 SSR-add 2.60, planar-add 23.14 mean channel delta). The GFX editor now exposes
 SSR-only and Environment + SSR modes. The private original-art check remains
-Makefile-only because `art.json` is absent from the public tree.
+Makefile-only because `art.json` is absent from the public tree. Full matrix
+PASS — 128/128 at `1dd8441`, 2,016.5 s wall / 3,974.2 s gate time, no retries.
 
 Next proposed gate: a reflection ray/box known-answer fixture with an
 asymmetric six-face cubemap and an independent CPU reflection/ray-AABB oracle,

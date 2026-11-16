@@ -267,6 +267,9 @@ The per-model reflection mode is a small state machine:
   metal sphere over a planar checker floor. `make reflection-lab-check`
   asserts the strength ladder (off/0.5/1) and that a marker behind the plane
   is culled from the mirror.
+- `gfx-reflection-ui-check` drives Planar only, Off and SSR only, including
+  save/reload. `make reflection-independence-check` proves SSR-only creates no
+  planar capture and that SSR/planar add independently on the public lab.
 
 ## Proposed — layout hierarchy analyzer and Basic mode
 
