@@ -245,7 +245,8 @@ repeat is exact. Shadows, point shadows, SSR, TAA, SSAO and bloom stay off.
 The remaining work is a backlit stained-glass panel with transmission and lead
 geometry, optional roughness/ORM, and authoring controls for cell scale and
 palette. This slice is texture-only; it changes no shader, geometry or default
-pipeline behavior.
+pipeline behavior. Full matrix PASS — 126/126 at `150423f`, 1,704.2 s wall /
+3,369.6 s gate time, no retries; `decorative-glass` takes 9.0 s.
 
 ### P2 — Dynamic water normal-detail ripples — partial (tier 1 core)
 
