@@ -555,8 +555,10 @@ The fixture is a generated three-crossed-card GLB with full 0..1 card UVs
 (cutoff 0) and cutout (0.5) sun shadow masks over a floor ROI: 82,093 -> 54,479
 px, 26,214 hole px, ratio 0.664; cutoff 1.01 yields 0 shadow px; identical
 captures are exact; no `GL_INVALID_OPERATION`/`0x502` appears. The
-`editor-host-check` cold-console path also passes. Point-shadow cutout remains a
-follow-up, and this does not implement OIT.
+`editor-host-check` cold-console path also passes. Full matrix PASS — 125/125 at
+`1e6aeb4`, 1,727.3 s wall / 3,417.4 s gate time, no retries; the gate itself
+takes 14.1 s. Point-shadow cutout remains a follow-up, and this does not
+implement OIT.
 
 ### SSR thin geometry — public regression
 
