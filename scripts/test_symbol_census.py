@@ -151,8 +151,10 @@ int normal(void);
             subprocess.run(git + ["init"], check=True, capture_output=True)
             subprocess.run(git + ["add", "src/demo.c"], check=True,
                            capture_output=True)
+            #ai: isolate the disposable repo from global commit signing/config.
             subprocess.run(git + ["-c", "user.name=Census",
                                   "-c", "user.email=census@example.invalid",
+                                  "-c", "commit.gpgsign=false",
                                   "commit", "-m", "base"], check=True,
                            capture_output=True)
             path.write_text("int after(void) { return 2; }\n", encoding="utf-8")
