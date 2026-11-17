@@ -20,7 +20,9 @@ not by a green `make check`.
 A release candidate also requires the operations contract in
 [`publish_readiness.md`](publish_readiness.md) to be executed without open
 items. Until all three gates and the operations contract hold, gX stays a
-**public beta** and makes no RC, silver or gold claim.
+**public beta** and makes no RC, silver or gold **release** claim. Local
+certificate artifacts from the class system are evidence, not a release
+status.
 
 ## Current snapshot
 
@@ -79,7 +81,8 @@ Status values: **holds** (evidence current), **partial** (works, gaps named),
   are unsupported.
 - The remaining renderer modules are alpha demos except the beta set listed in
   [`architecture.md`](architecture.md) / [`editors.md`](editors.md).
-- No silver or gold certification claim is made while the ledger has open
+- Local silver/gold certificate artifacts may be issued from the class system,
+  but no release-level silver or gold claim is made while the ledger has open
   rows.
 - Watch item: a one-off unit-test SIGSEGV that has not reproduced (ASan,
   Valgrind and repeated boots clean).
@@ -184,6 +187,8 @@ Status values: **holds** (evidence current), **partial** (works, gaps named),
 | 2026-11-17 | Preset v2/external loading + subsystem audit/matrix/attribution at `5cb623f`, lexical symbol census at `8bd78d7`: v2 header/body dual-read with read-only comments, external assetRoot ancestor resolution, fail-closed traversal/symlink containment, picker same-frame delivery; antiparallel quaternion, JSON bounds/controls, schema `char[1]`, async model-slot, height-grid, SDF-font and RT rollback guards; image override coverage; matrix logical/physical documentation + GUI RHI layout fix; gxmath/SDF attribution. Full matrix PASS — **136/136** gates at `6e2005a`, 1,759.4 s wall / 3,479.8 s gate time (AUDIT_CACHE=0, no retries); `symbol-census` 4.4 s, `certify-check` 0.2 s. The preceding `8bd78d7` slice passed **135/135**. `check-fast` passed on the certificate slice. No tag/push; no RC claim. | owner/agent |
 
 | 2026-11-17 | Capability-aware gate statuses and evidence capture at `2a4f6c0`: `gate_capabilities.py` probes display/GPU, libclang, clang-tidy, proofs, Mathlib, lake, ODE, MinGW, Wine, compiler and platform; `gates.toml` now declares capability `mode`/`requires`/`required_for` on representative display and tooling gates. `audit_summary.py`/`gates.py` report `PASS`/`FAIL`/`SKIP`/`NOT-APPLICABLE`/`BLOCKED`, never cache a skip, and make a release-required skip block; `audit-summary-full` runs with release context. `evidence_capture.py` records command evidence with exit status, hashed logs and merge-by-name. `make check` and `check-fast` PASS; bronze certificate **CERTIFIED** (local artifact sha256 `f347861ba0e7f440b736ce46261c989721b4d205854cfe21e8ef039e3b8b3363`). Full matrix PASS — **136/136** gates, 1,707.7 s wall / 3,378.1 s gate time (AUDIT_CACHE=0, release context, 0 skipped/0 blocked, no retries). No tag/push; no RC claim. | owner/agent |
+
+| 2026-11-17 | Silver evidence at `d3196cd`: captured `make-check`, `math-check` and `proofs-full` PASS; full release-context matrix **136/136**, 1,681.7 s wall / 3,324.5 s gate time (AUDIT_CACHE=0, 0 skipped/0 blocked, no retries). Silver certificate **CERTIFIED** (local artifact sha256 `7eb97746c24626db8333ab2b62629e6558b2918e2541a6bfba2650b744713c14`). The disposable symbol-census git fixture now disables inherited commit signing. No tag/push; no RC claim. | owner/agent |
 
 ## Change rule
 

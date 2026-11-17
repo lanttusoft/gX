@@ -2,7 +2,7 @@
 
 <!-- //ai: GX-I071 certificate classes; named tiers are reserved classes. -->
 
-Status: first slice (2026-11-17); **bronze issued** at `2a4f6c0`. A **class** is a reusable evidence template;
+Status: first slice (2026-11-17); **bronze and silver issued**. A **class** is a reusable evidence template;
 an issued **certificate** is one immutable instance at a commit and
 environment. The named release tiers are reserved classes, not separate code
 paths. Requirements are additive: a child class may add gates or evidence,
@@ -87,6 +87,7 @@ certificate `NOT CERTIFIED` rather than passing silently.
 | Date | Class | Commit | Verdict | Evidence |
 |---|---|---|---|---|
 | 2026-11-17 | `bronze` | `2a4f6c07845d` | `CERTIFIED` | captured `make-check` PASS; local artifact SHA-256 `f347861ba0e7f440b736ce46261c989721b4d205854cfe21e8ef039e3b8b3363` |
+| 2026-11-17 | `silver` | `d3196cde562a` | `CERTIFIED` | `make-check`, `math-check`, `proofs-full` PASS; 136/136 release-context matrix; local artifact SHA-256 `7eb97746c24626db8333ab2b62629e6558b2918e2541a6bfba2650b744713c14` |
 
 The artifact is local evidence under the ignored `certificates/` tree; the
 certificate hash and the capture command are the durable record.
