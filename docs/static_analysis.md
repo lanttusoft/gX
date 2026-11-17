@@ -66,6 +66,35 @@ The default scope is the source changes since the latest tag, so a release
 tree is clean by construction. `--all` scans every database entry (slow,
 manual use).
 
+## Symbol census
+
+<!-- //ai: GX-I069 lexical symbol census; inventory, not a type gate. -->
+`scripts/symbol_census.py` is the lexical inventory sibling of the AST audit.
+It counts file-scope enums/enumerators, macros (object/function/include guard),
+function declarations/definitions, typedefs/types, globals/statics/externs and
+AI markers, and emits deterministic JSON/Markdown. It is not a compiler and
+does not replace libclang.
+
+```bash
+python3 scripts/symbol_census.py --format both --out-dir /tmp/opencode/symbol_census
+python3 scripts/symbol_census.py --diff HEAD~1
+python3 scripts/symbol_census.py --check --baseline scripts/fixtures/symbol_census_baseline.json
+```
+
+The baseline stores totals, per-subsystem totals and public `gX_*` header
+candidates; per-file counts stay in the generated report. `symbol-census-check`
+fails on parse errors or a removed/renamed public API candidate, and reports
+ordinary count changes without treating them as regressions. Regenerate the
+baseline deliberately:
+
+```bash
+make symbol-census-update-baseline
+```
+
+The lexical tier counts every preprocessor branch and does not expand macros.
+The libclang declaration/definition tier and the GX-I068 hierarchy merge remain
+later slices.
+
 ## Lint gate
 
 `scripts/lint_check.py` runs `clang-tidy` over the diff against the latest

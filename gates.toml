@@ -935,6 +935,16 @@ group = "tooling"
 cache = "never"
 description = "clang-tidy diff gate."
 
+#ai: GX-I069 lexical symbol census; baseline/public API and changed-file deltas.
+[gate.symbol-census]
+script = "symbol_census.py"
+args = ["--check", "--baseline", "scripts/fixtures/symbol_census_baseline.json"]
+tier = ["quick"]
+group = "tooling"
+cache = "content"
+inputs = ["scripts/symbol_census.py", "scripts/test_symbol_census.py", "scripts/fixtures/symbol_census_baseline.json", "src/"]
+description = "Lexical symbol census with deterministic JSON/Markdown, public API baseline and diff mode."
+
 #ai: PBR specular occlusion — GTAO-derived view/roughness term, forced-AO A/B.
 [gate.gfx-specular-occlusion]
 script = "gfx_specular_occlusion_check.py"

@@ -49,7 +49,7 @@ GATE_EVIDENCE ?=
 export GX_AUDIT_WINDOW ?= hidden
 
 .PHONY: reflection-lab-check shader-cache-check
-.PHONY: all check check-fast check-kernel release clean lean reflect-check reflect-check-fast ssr-normal-check dither-check palette-check interlace-check dof-resolution-check snow-check snowfall-check rain-check fogsprite-check probe-check splat-check mirror-check materials-check gfx-check gfx-check-fast gfx-scene-smoke gui-check gui-check-fast gui-scoreboard gui-visual-review gui-interaction-check gui-theme-check gui-layout-check gui-shadow-check gui-depth-check gui-glass-check gui-cursor-light-check gui-pause-blur-check gui-effect-contrast-check gui-benchmark gui-benchmark-check gfx-benchmark gfx-benchmark-check gfx-benchmark-release gfx-benchmark-reference-check raymarch-benchmark raymarch-benchmark-check gfx-visual-review gfx-patchwork-check gfx-quick gfx-grid-check gfx-snapshot-check gfx-picker-check gfx-light-picker-check gfx-motion-path-check dock-layout-check gfx-label-font-check gfx-animation-check bloom-audit bloom-audit-quick audit-summary audit-summary-full gfx-preset-overwrite-check gfx-art-picker-check gfx-art-blending-check gfx-mirror-alignment-check gfx-reflection-ui-check gfx-material-asset-check gfx-asset-roots-check gfx-bijection-check gfx-skin-bones-check gfx-camera-render-check ssr-resolution-check gfx-rt-diet-check provenance-check gfx-gl-level-ui-check gfx-prefab-check gfx-aero-check gfx-primitive-check gfx-texture-check wavetable-editor-check textwriter-editor-check textwriter-render-check sky-render-check analog-reduced-check colour-independence-check physics-editor-check gfx-export-check gfx-battle-check gfx-background-check gfx-pp-check gfx-raymarch-check gfx-raymarch-features-check error-handling-check error-check gfx-profile-check debug-check cache-check gfx-decal-bake-check version-check version-gate gfx-planar-material-check gfx-light-check gfx-art-light-check gfx-art-reflection-check gfx-shadow-check gfx-light-shadow-check material-maps-check lightmap-check lightmap-visual-review temporal-check temporal-check-fast warmup-check water-check horizon-check scoreboard fog-light-check wireframe-check particle-velocity-check compute-feature-check gl-level-check glsl130-check gl-legacy-native-check oracle-path-check oracle-bounce-check oracle-hdr-check oracle-gpu-check oracle-gpu-multibounce-check oracle-gpu-reflection-check compiler-check type-audit-check lint-check cppcheck-check sanitize-check tsan-check coverage-check fuzz-json size-report perf-stat gl-audit math-check proofs proofs-full hw-report-check sense-check editor-host-check editor-input-check cursor-check
+.PHONY: all check check-fast check-kernel release clean lean reflect-check reflect-check-fast ssr-normal-check dither-check palette-check interlace-check dof-resolution-check snow-check snowfall-check rain-check fogsprite-check probe-check splat-check mirror-check materials-check gfx-check gfx-check-fast gfx-scene-smoke gui-check gui-check-fast gui-scoreboard gui-visual-review gui-interaction-check gui-theme-check gui-layout-check gui-shadow-check gui-depth-check gui-glass-check gui-cursor-light-check gui-pause-blur-check gui-effect-contrast-check gui-benchmark gui-benchmark-check gfx-benchmark gfx-benchmark-check gfx-benchmark-release gfx-benchmark-reference-check raymarch-benchmark raymarch-benchmark-check gfx-visual-review gfx-patchwork-check gfx-quick gfx-grid-check gfx-snapshot-check gfx-picker-check gfx-light-picker-check gfx-motion-path-check dock-layout-check gfx-label-font-check gfx-animation-check bloom-audit bloom-audit-quick audit-summary audit-summary-full gfx-preset-overwrite-check gfx-art-picker-check gfx-art-blending-check gfx-mirror-alignment-check gfx-reflection-ui-check gfx-material-asset-check gfx-asset-roots-check gfx-bijection-check gfx-skin-bones-check gfx-camera-render-check ssr-resolution-check gfx-rt-diet-check provenance-check gfx-gl-level-ui-check gfx-prefab-check gfx-aero-check gfx-primitive-check gfx-texture-check wavetable-editor-check textwriter-editor-check textwriter-render-check sky-render-check analog-reduced-check colour-independence-check physics-editor-check gfx-export-check gfx-battle-check gfx-background-check gfx-pp-check gfx-raymarch-check gfx-raymarch-features-check error-handling-check error-check gfx-profile-check debug-check cache-check gfx-decal-bake-check version-check version-gate gfx-planar-material-check gfx-light-check gfx-art-light-check gfx-art-reflection-check gfx-shadow-check gfx-light-shadow-check material-maps-check lightmap-check lightmap-visual-review temporal-check temporal-check-fast warmup-check water-check horizon-check scoreboard fog-light-check wireframe-check particle-velocity-check compute-feature-check gl-level-check glsl130-check gl-legacy-native-check oracle-path-check oracle-bounce-check oracle-hdr-check oracle-gpu-check oracle-gpu-multibounce-check oracle-gpu-reflection-check compiler-check type-audit-check lint-check cppcheck-check sanitize-check tsan-check coverage-check fuzz-json size-report perf-stat gl-audit math-check proofs proofs-full hw-report-check sense-check symbol-census-check symbol-census-update-baseline editor-host-check editor-input-check cursor-check
 
 all:
 	bash build.sh $(BUILD_TYPE)
@@ -163,6 +163,8 @@ check: all
 	$(MAKE) -s reflection-regions-check
 	@echo "== [gX CI] external presets =="
 	$(MAKE) -s gfx-preset-external-check
+	@echo "== [gX CI] codebase symbol census =="
+	$(MAKE) -s symbol-census-check
 	@echo "== [gX CI] GFX editor live scene audit =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_scene_live_audit_check.py
 	@echo "== [gX CI] compressed texture sidecars =="
@@ -183,6 +185,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_reflection_independence_check.py
 	#ai: GFX editor hierarchy parser/finding controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_layout_analyzer.py
+	#ai: GX-I069 lexical symbol census controls are display-free.
+	python3 -m unittest discover -s scripts -p test_symbol_census.py
 	#ai: Basic-mode visible-surface/layout controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
 	#ai: GFX editor scene classifier/overlap controls are display-free.
@@ -436,6 +440,8 @@ check-fast: all
 	$(MAKE) -s reflection-independence-check
 	@echo "== [gX fast] GFX editor hierarchy =="
 	$(MAKE) -s gfx-layout-analyzer-check
+	@echo "== [gX fast] codebase symbol census =="
+	$(MAKE) -s symbol-census-check
 	@echo "== [gX fast] GFX editor Basic mode =="
 	$(MAKE) -s gfx-basic-mode-check
 	@echo "== [gX fast] GFX editor scene audit =="
@@ -1947,6 +1953,17 @@ clang-check:
 type-audit-check:
 	cmake -B build/lint -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON . >/dev/null
 	python3 scripts/type_audit.py --strict
+
+#ai: GX-I069 lexical symbol census — deterministic inventory, public API
+#   baseline and changed-file deltas. No engine build or GPU.
+.PHONY: symbol-census-check symbol-census-update-baseline
+symbol-census-check:
+	@echo "== [gX CI] codebase symbol census =="
+	python3 -m unittest discover -s scripts -p test_symbol_census.py
+	python3 scripts/symbol_census.py --check --baseline scripts/fixtures/symbol_census_baseline.json --format markdown --out-dir /tmp/opencode/symbol_census
+
+symbol-census-update-baseline:
+	python3 scripts/symbol_census.py --update-baseline scripts/fixtures/symbol_census_baseline.json
 
 #ai: clang-tidy diff gate; tooling tier (clang-tidy + clang-tidy-diff required).
 .PHONY: lint-check
