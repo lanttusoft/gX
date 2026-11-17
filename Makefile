@@ -191,6 +191,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_symbol_census.py
 	#ai: GX-I071 certificate class ladder, scoped coverage and artifact controls.
 	python3 -m unittest discover -s scripts -p test_certify.py
+	python3 -m unittest discover -s scripts -p test_gate_capabilities.py
+	python3 -m unittest discover -s scripts -p test_evidence_capture.py
 	#ai: Basic-mode visible-surface/layout controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
 	#ai: GFX editor scene classifier/overlap controls are display-free.
@@ -1595,7 +1597,7 @@ audit-summary: all
 #opencode: full GPU audit summary — adds the editor/preset gates.
 audit-summary-full: all
 	@echo "== [gX CI] GPU audit summary (full) =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --jobs $(AUDIT_JOBS)
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --context release --jobs $(AUDIT_JOBS)
 
 #opencode: gate manifest contract and changed-only planner.
 .PHONY: gates-check gates-list gates-plan gates-run evidence-check
@@ -1977,6 +1979,8 @@ symbol-census-update-baseline:
 certify-check:
 	@echo "== [gX CI] certificate classes =="
 	python3 -m unittest discover -s scripts -p test_certify.py
+	python3 -m unittest discover -s scripts -p test_gate_capabilities.py
+	python3 -m unittest discover -s scripts -p test_evidence_capture.py
 	python3 scripts/certify.py --check
 
 certify:

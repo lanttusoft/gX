@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import gate_capabilities
+
 try:
     import tomllib
 except ModuleNotFoundError:  # pragma: no cover - Python < 3.11 fallback
@@ -22,6 +24,8 @@ ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = ROOT / "gates.toml"
 TIERS = ("quick", "full", "compute", "tooling", "all")
 CACHE_POLICIES = ("content", "never", "ttl")
+MODES = ("required", "capability", "opt-in", "release-only")
+CONTEXTS = ("local", "check", "check-fast", "tooling", "release")
 
 
 def load(path=None):
@@ -47,6 +51,25 @@ def load(path=None):
         cache = entry.get("cache", defaults.get("cache", "content"))
         if cache not in CACHE_POLICIES:
             raise ValueError(f"gate {name}: unknown cache policy {cache}")
+        mode = entry.get("mode", "required")
+        if mode not in MODES:
+            raise ValueError(f"gate {name}: unknown mode {mode}")
+        requires = entry.get("requires", [])
+        if not isinstance(requires, list) or not all(
+                isinstance(item, str) for item in requires):
+            raise ValueError(f"gate {name}: requires must be a string list")
+        for capability in requires:
+            if capability not in gate_capabilities.PROBES:
+                raise ValueError(
+                    f"gate {name}: unknown capability {capability}")
+        required_for = entry.get("required_for", [])
+        if not isinstance(required_for, list) or not all(
+                isinstance(item, str) for item in required_for):
+            raise ValueError(f"gate {name}: required_for must be a string list")
+        for context in required_for:
+            if context not in CONTEXTS:
+                raise ValueError(
+                    f"gate {name}: unknown context {context}")
         gates.append({
             "name": name,
             "script": entry["script"],
@@ -59,6 +82,9 @@ def load(path=None):
             "description": entry.get("description", ""),
             "superseded_by": entry.get("superseded_by", ""),
             "inputs": list(entry.get("inputs", [])),
+            "mode": mode,
+            "requires": list(requires),
+            "required_for": list(required_for),
         })
     return {
         "path": path,

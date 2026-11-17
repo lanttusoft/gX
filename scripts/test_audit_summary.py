@@ -105,5 +105,104 @@ class RetryPolicyTests(unittest.TestCase):
         self.assertIn("AUDIT_SUMMARY: FAIL", result.stdout)
 
 
+#ai: GX-I071 capability gates skip locally, block in release context, and an
+#   explicit --only selection is never reported as a green skip.
+class CapabilityStatusTests(unittest.TestCase):
+    GATE = '''\
+import pathlib
+import sys
+
+print("CAPABILITY_GATE: PASS")
+pathlib.Path(sys.argv[1]).write_text("ran", encoding="utf-8")
+'''
+
+    def prepare(self, directory):
+        root = Path(directory)
+        script = root / "capability_gate.py"
+        script.write_text(self.GATE, encoding="utf-8")
+        marker = root / "marker.txt"
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.demo]
+            script = {json.dumps(str(script))}
+            args = [{json.dumps(str(marker))}]
+            tier = "full"
+            group = "content"
+            mode = "capability"
+            requires = ["display"]
+            required_for = ["release"]
+            '''), encoding="utf-8")
+        return manifest, marker
+
+    def run_summary(self, manifest, marker, *, display, context, only=False):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the runner fixture")
+        environment = dict(os.environ)
+        if display:
+            environment["DISPLAY"] = ":1"
+        else:
+            environment.pop("DISPLAY", None)
+        report = marker.parent / "report.json"
+        command = [sys.executable,
+                   str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+                   "--manifest", str(manifest), "--full", "--no-cache",
+                   "--context", context, "--json", str(report)]
+        if only:
+            command += ["--only", "demo"]
+        result = subprocess.run(command, cwd=gate_manifest.ROOT,
+                                env=environment, text=True,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=60)
+        data = json.loads(report.read_text()) if report.is_file() else {}
+        record = data.get("gates", [{}])[0]
+        return result, marker, record
+
+    def test_local_missing_capability_skips(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest, marker = self.prepare(temporary)
+            result, marker, record = self.run_summary(
+                manifest, marker, display=False, context="local")
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertFalse(marker.exists())
+            self.assertEqual(record["status"], "SKIP")
+            self.assertIn("AUDIT_SUMMARY: PASS", result.stdout)
+            self.assertIn("1 skipped", result.stdout)
+
+    def test_release_missing_capability_blocks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest, marker = self.prepare(temporary)
+            result, marker, record = self.run_summary(
+                manifest, marker, display=False, context="release")
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertFalse(marker.exists())
+            self.assertEqual(record["status"], "BLOCKED")
+            self.assertIn("AUDIT_SUMMARY: FAIL", result.stdout)
+
+    def test_explicit_selection_missing_capability_blocks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest, marker = self.prepare(temporary)
+            result, marker, record = self.run_summary(
+                manifest, marker, display=False, context="local", only=True)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertFalse(marker.exists())
+            self.assertEqual(record["status"], "BLOCKED")
+
+    def test_available_capability_runs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest, marker = self.prepare(temporary)
+            result, marker, record = self.run_summary(
+                manifest, marker, display=True, context="release")
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertTrue(marker.exists())
+            self.assertEqual(record["status"], "PASS")
+
+
 if __name__ == "__main__":
     unittest.main()

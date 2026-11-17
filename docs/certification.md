@@ -42,7 +42,17 @@ python3 scripts/certify.py --list
 python3 scripts/certify.py --class silver \
   --audit-json /tmp/opencode/audit-summary.json \
   --evidence-json /tmp/opencode/evidence.json
+
+python3 scripts/evidence_capture.py --name make-check \
+  --out certificates/evidence.json -- make check
+AUDIT_JSON=/tmp/opencode/audit-summary.json \
+  EVIDENCE_JSON=certificates/evidence.json \
+  make certify CLASS=silver
 ```
+
+`audit_summary.py --context release` turns a required capability skip into
+`BLOCKED`. `audit-summary-full` uses that context. A skip is not a pass and is
+never cached as one.
 
 The certificate is written under `certificates/` unless `--out` or
 `--no-write` is used. `CERTIFIED` requires every required gate and evidence

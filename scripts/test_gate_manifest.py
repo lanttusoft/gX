@@ -9,6 +9,7 @@
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -141,6 +142,50 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(len(tuples[0]), 5)
 
 
+#ai: GX-I071 capability/requirement metadata is additive manifest data.
+class CapabilityManifestTests(unittest.TestCase):
+    def load(self, extra=""):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "gates.toml"
+            path.write_text(textwrap.dedent(f'''\
+                [defaults]
+                timeout = 30
+
+                [groups.content]
+                inputs = ["docs/"]
+
+                [gate.demo]
+                script = "certify.py"
+                args = []
+                tier = "full"
+                group = "content"
+                {extra}
+                '''), encoding="utf-8")
+            return gate_manifest.load(path)
+
+    def test_mode_and_capabilities_are_loaded(self):
+        manifest = self.load(
+            'mode = "capability"\n'
+            'requires = ["display"]\n'
+            'required_for = ["release"]\n')
+        gate = manifest["gates"][0]
+        self.assertEqual(gate["mode"], "capability")
+        self.assertEqual(gate["requires"], ["display"])
+        self.assertEqual(gate["required_for"], ["release"])
+
+    def test_unknown_capability_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unknown capability"):
+            self.load('requires = ["not-a-probe"]\n')
+
+    def test_unknown_mode_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unknown mode"):
+            self.load('mode = "sometimes"\n')
+
+    def test_unknown_context_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "unknown context"):
+            self.load('required_for = ["production"]\n')
+
+
 #ai: M1 — an alternate manifest must reach the runner, not just the planner.
 class ManifestCliTests(unittest.TestCase):
     def manifest(self, directory):
@@ -162,7 +207,8 @@ class ManifestCliTests(unittest.TestCase):
             manifest = gate_manifest.load(path)
             arguments = SimpleNamespace(
                 tier="all", files=None, changed=None, jobs=1,
-                no_cache=True, evidence=None, manifest=str(path))
+                no_cache=True, evidence=None, manifest=str(path),
+                context="local")
             with mock.patch.object(gates.subprocess, "call",
                                    return_value=0) as call:
                 self.assertEqual(gates.command_run(manifest, arguments), 0)
@@ -170,6 +216,8 @@ class ManifestCliTests(unittest.TestCase):
             self.assertIn("--manifest", command)
             self.assertEqual(command[command.index("--manifest") + 1],
                              str(path.resolve()))
+            self.assertIn("--context", command)
+            self.assertEqual(command[command.index("--context") + 1], "local")
 
     def test_run_executes_the_alternate_manifest_script(self):
         binary = gate_manifest.ROOT / "build" / "gX_build"

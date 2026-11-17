@@ -265,6 +265,9 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
+mode = "capability"
+requires = ["display"]
+required_for = ["release"]
 description = "matrix audit gate."
 
 [gate.gui-matrix]
@@ -273,6 +276,9 @@ args = []
 tier = ["full"]
 group = "gui"
 cache = "content"
+mode = "capability"
+requires = ["display"]
+required_for = ["release"]
 description = "gui-matrix audit gate."
 
 [gate.cursor]
@@ -468,6 +474,9 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
+mode = "capability"
+requires = ["display"]
+required_for = ["release"]
 description = "mirror audit gate."
 
 [gate.light]
@@ -516,6 +525,9 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
+mode = "capability"
+requires = ["display"]
+required_for = ["release"]
 description = "full SSR/planar/cubemap/water/receiver reflection fidelity suite."
 
 [gate.ssr-prebloom]
@@ -908,6 +920,9 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
+mode = "capability"
+requires = ["display"]
+required_for = ["release"]
 description = "reflection-ui audit gate."
 
 
@@ -925,6 +940,9 @@ args = ["--strict"]
 tier = ["tooling"]
 group = "tooling"
 cache = "never"
+mode = "capability"
+requires = ["libclang"]
+required_for = ["release"]
 description = "libclang type audit (bool sentinels, raw-type ratchet)."
 
 [gate.lint]
@@ -933,6 +951,9 @@ args = []
 tier = ["tooling"]
 group = "tooling"
 cache = "never"
+mode = "capability"
+requires = ["clang-tidy"]
+required_for = ["release"]
 description = "clang-tidy diff gate."
 
 #ai: GX-I069 lexical symbol census; baseline/public API and changed-file deltas.
@@ -952,8 +973,8 @@ args = ["--check"]
 tier = ["quick"]
 group = "tooling"
 cache = "content"
-inputs = ["certificates.toml", "scripts/certify.py", "scripts/test_certify.py", "gates.toml"]
-description = "Certificate class manifest, reserved ladder and gate-coverage validation."
+inputs = ["certificates.toml", "scripts/certify.py", "scripts/test_certify.py", "scripts/gate_capabilities.py", "scripts/gate_manifest.py", "scripts/evidence_capture.py", "scripts/test_gate_capabilities.py", "scripts/test_evidence_capture.py", "gates.toml"]
+description = "Certificate class manifest, reserved ladder, capability metadata and gate-coverage validation."
 
 #ai: PBR specular occlusion — GTAO-derived view/roughness term, forced-AO A/B.
 [gate.gfx-specular-occlusion]

@@ -40,8 +40,11 @@ def command_list(manifest, arguments):
         print(json.dumps(gates, indent=2))
         return 0
     for gate in gates:
+        extra = f"mode={gate['mode']}"
+        if gate["requires"]:
+            extra += f" requires={','.join(gate['requires'])}"
         print(f"{gate['name']:22s} {','.join(gate['tiers']):10s} "
-              f"{gate['cache']:7s} {gate['script']} "
+              f"{gate['cache']:7s} {extra:34s} {gate['script']} "
               f"{' '.join(gate['args'])}")
     return 0
 
@@ -95,12 +98,15 @@ def command_run(manifest, arguments):
         command += ["--jobs", str(arguments.jobs)]
     if arguments.no_cache:
         command += ["--no-cache"]
+    command += ["--context", getattr(arguments, "context", "local")]
     print(f"GATES: running {len(names)} gate(s)")
     result = subprocess.call(command, cwd=ROOT)
     if arguments.evidence:
         stamp = evidence_stamp.make_stamp("c",
             "PASS" if result == 0 else "FAIL",
-            {"tier": arguments.tier, "jobs": arguments.jobs, "gates": names})
+            {"tier": arguments.tier, "jobs": arguments.jobs,
+             "context": getattr(arguments, "context", "local"),
+             "gates": names})
         evidence_stamp.write_stamp(arguments.evidence, stamp)
         print(f"EVIDENCE_STAMP: wrote {arguments.evidence}")
     return result
@@ -119,6 +125,9 @@ def command_explain(manifest, arguments):
     print(f"tier:        {','.join(gate['tiers'])}")
     print(f"group:       {gate['group']}")
     print(f"cache:       {gate['cache']}")
+    print(f"mode:        {gate['mode']}")
+    print(f"requires:    {','.join(gate['requires']) or '-'}")
+    print(f"required_for:{','.join(gate['required_for']) or '-'}")
     print(f"timeout:     {gate['timeout']}")
     print(f"retries:     {gate['retries']}")
     print("command:     " + " ".join(gate["command"]))
@@ -168,6 +177,8 @@ def main():
     run_parser.add_argument("--files", metavar="PATHS",
                             help="comma-separated changed paths")
     run_parser.add_argument("--jobs", type=int, default=1)
+    run_parser.add_argument("--context", choices=gate_manifest.CONTEXTS,
+                            default="local")
     run_parser.add_argument("--no-cache", action="store_true")
     run_parser.add_argument("--evidence", type=Path,
         help="Write an observational C gate evidence stamp.")

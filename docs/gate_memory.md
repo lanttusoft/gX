@@ -171,8 +171,33 @@ Gate coverage resolves from this manifest: `silver` and above require the full
 matrix, scoped classes require their named groups, and a missing/skipped
 required item produces a `NOT CERTIFIED` artifact. Optionality is therefore
 relative to a class, never a global gate flag. `certify-check` validates the
-class DAG and gate coverage. Capability probes and `SKIP`/`BLOCKED` runner
-statuses remain the next slice.
+class DAG and gate coverage.
+
+## Capability requirements
+
+A gate may declare:
+
+```toml
+mode = "capability"        # required | capability | opt-in | release-only
+requires = ["display"]
+required_for = ["release"]
+```
+
+`gate_capabilities.py` supplies side-effect-free probes (`display`, `gpu`,
+`libclang`, `clang-tidy`, `proofs-checkout`, `mathlib`, `lake`, `ode`, `mingw`,
+`wine`, `compiler`, `platform`). `audit_summary.py --context
+local|check|check-fast|tooling|release` evaluates them before running a gate:
+
+- `required`: missing capability is `BLOCKED`.
+- `capability`: missing capability is `SKIP` unless the context is listed in
+  `required_for`, or the gate was explicitly selected with `--only`, which is
+  `BLOCKED`.
+- `opt-in`: `SKIP` unless explicitly selected.
+- `release-only`: `SKIP` outside a release context.
+
+`SKIP` and `NOT-APPLICABLE` are not passes; `BLOCKED` fails the summary. Skips
+are never cached, and a cached pass is not reused if the capability probe now
+fails. `make audit-summary-full` uses `--context release`.
 
 ## Explicit supersede edges and redundancy audit
 
@@ -180,7 +205,8 @@ statuses remain the next slice.
 As measured 2026-11-17, the manifest has 149 entries, 136 gates in the full
 matrix, and three explicit edges: `matrix-quick` → `matrix`, `gui-quick` →
 `gui-matrix`, and `gui-layout-quick` → `gui-layout`. `superseded_by` remains
-the only skip mechanism.
+the only tier-selection skip mechanism; capability `SKIP`/`BLOCKED` statuses
+are explicit runner outcomes, recorded and never cached as passes.
 
 `scripts/gate_redundancy_audit.py` is a tooling-only structural audit. It runs
 from `make gates-check` and the manifest test discovery in `make check` and

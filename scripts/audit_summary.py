@@ -22,6 +22,7 @@ from pathlib import Path
 
 import audit_common as audit
 import audit_cache
+import gate_capabilities
 import gate_manifest
 
 
@@ -121,19 +122,22 @@ FALLBACK_GATES = [
 
 GATES = []
 MANIFEST = None
+META = {}
 
 
 def load_gates(path=None):
-    global GATES, MANIFEST
+    global GATES, MANIFEST, META
     manifest = gate_manifest.load(path)
     if path is not None and manifest is None:
         raise RuntimeError(f"manifest missing: {path}")
     MANIFEST = manifest
     if manifest:
         GATES = gate_manifest.as_tuples(manifest)
+        META = {gate["name"]: gate for gate in manifest["gates"]}
     else:
         GATES = [(name, script, script_args, (tier,), "content")
                  for name, script, script_args, tier in FALLBACK_GATES]
+        META = {}
 
 
 PASS_MARKERS = ("PASS", "PASSED")
@@ -146,6 +150,26 @@ def verdict_line(output):
         if "FAIL" in line:
             return line.strip()
     return output.strip().splitlines()[-1].strip() if output.strip() else "(no output)"
+
+def capability_check(meta, context, explicit, probes=None):
+    """Return (status, reason); PASS means the gate may run."""
+    mode = meta.get("mode", "required")
+    if mode == "opt-in" and not explicit:
+        return "SKIP", "opt-in gate not requested"
+    if mode == "release-only" and context != "release" and not explicit:
+        return "SKIP", "release-only gate outside release context"
+    requires = meta.get("requires", [])
+    if not requires:
+        return "PASS", ""
+    results = gate_capabilities.probe_all(requires, probes)
+    missing = [item for item in results if not item["available"]]
+    if not missing:
+        return "PASS", ""
+    detail = "; ".join(f"{item['name']}: {item['detail']}" for item in missing)
+    required_for = set(meta.get("required_for", []))
+    if explicit or mode == "required" or context in required_for:
+        return "BLOCKED", detail
+    return "SKIP", detail
 
 
 def main():
@@ -165,6 +189,10 @@ def main():
                         help="per-gate timeout in seconds (default: 1200)")
     parser.add_argument("--jobs", type=int, default=1, metavar="N",
                         help="run gates concurrently (default 1 = sequential)")
+    parser.add_argument("--context", choices=gate_manifest.CONTEXTS,
+                        default="local",
+                        help="requirement context for capability skips "
+                             "(default: local)")
     parser.add_argument("--no-cache", action="store_true",
                         help="ignore cached gate results")
     parser.add_argument("--cache-clear", action="store_true",
@@ -182,8 +210,13 @@ def main():
     names = {gate[0] for gate in GATES}
     if args.list:
         for name, script, script_args, tiers, cache_policy in GATES:
+            meta = META.get(name, {})
+            suffix = f"mode={meta.get('mode', 'required')}"
+            requires = meta.get("requires", [])
+            if requires:
+                suffix += f" requires={','.join(requires)}"
             print(f"{name:20s} {','.join(tiers):10s} {cache_policy:7s} "
-                  f"{script} {' '.join(script_args)}")
+                  f"{suffix:32s} {script} {' '.join(script_args)}")
         return 0
     selected = set(names)
     if args.only:
@@ -221,9 +254,15 @@ def main():
 
     def run_gate(gate):
         name, script, script_args, tiers, cache_policy = gate
+        status, reason = capability_check(META.get(name, {}), args.context,
+                                          bool(args.only))
+        if status != "PASS":
+            return {"gate": name, "ok": status == "SKIP", "status": status,
+                    "seconds": 0.0, "verdict": f"{status}: {reason}",
+                    "skip_reason": reason}
         script_path = Path(audit.ROOT) / "scripts" / script
         if not script_path.is_file():
-            return {"gate": name, "ok": False, "seconds": 0.0,
+            return {"gate": name, "ok": False, "status": "FAIL", "seconds": 0.0,
                     "verdict": "script missing"}
         use_gate_cache = use_cache and cache_policy == "content"
         parts = audit_cache.gate_parts(cache_base, script_path, script_args,
@@ -232,7 +271,8 @@ def main():
         if use_gate_cache:
             entry = audit_cache.lookup(cache, name, key)
             if entry:
-                return {"gate": name, "ok": True, "seconds": 0.0,
+                return {"gate": name, "ok": True, "status": "PASS",
+                        "seconds": 0.0,
                         "verdict": f"{entry['verdict']} (cached)",
                         "cached": True}
             if args.explain:
@@ -249,14 +289,16 @@ def main():
                 timeout=args.timeout)
             output = audit.strip_ansi(result.stdout)
             ok = result.returncode == 0
+            status = "PASS" if ok else "FAIL"
             verdict = verdict_line(output)
         except subprocess.TimeoutExpired:
             ok = False
+            status = "FAIL"
             verdict = f"timeout after {args.timeout:.0f}s"
         seconds = round(time.perf_counter() - start, 2)
         if ok and use_gate_cache:
             audit_cache.store(cache, name, key, seconds, verdict, script, parts)
-        return {"gate": name, "ok": ok, "seconds": seconds,
+        return {"gate": name, "ok": ok, "status": status, "seconds": seconds,
                 "verdict": verdict}
 
     summary_start = time.perf_counter()
@@ -283,7 +325,7 @@ def main():
         #   attached instead of running a third attempt.
         gate_by_name = {gate[0]: gate for gate in ordered}
         for index, record in enumerate(results):
-            if record["ok"]:
+            if record.get("status") != "FAIL":
                 continue
             print(f"{record['gate']:20s} retry-sequential "
                   f"({record['verdict']})", flush=True)
@@ -310,29 +352,41 @@ def main():
     wall = time.perf_counter() - summary_start
     if use_cache:
         audit_cache.save(cache)
-    failures = [record["gate"] for record in results if not record["ok"]]
+    failures = [record["gate"] for record in results
+                if record.get("status") == "FAIL"]
+    blocked = [record["gate"] for record in results
+               if record.get("status") == "BLOCKED"]
+    skipped = [record["gate"] for record in results
+               if record.get("status") in ("SKIP", "NOT-APPLICABLE")]
+    hard_failures = failures + blocked
+    passed = [record for record in results if record.get("status") == "PASS"]
     cached_count = sum(1 for record in results if record.get("cached"))
 
     total = sum(item["seconds"] for item in results)
     cached_note = f", {cached_count} cached" if cached_count else ""
+    counts = (f"failed {len(failures)}, skipped {len(skipped)}, "
+              f"blocked {len(blocked)}")
     if args.jobs > 1:
-        print(f"audit summary: {len(results) - len(failures)}/{len(results)} "
-              f"gates passed in {wall:.1f}s wall ({total:.1f}s gate time)"
-              f"{cached_note}")
+        print(f"audit summary: {len(passed)}/{len(results)} gates passed "
+              f"in {wall:.1f}s wall ({total:.1f}s gate time)"
+              f"{cached_note} ({counts})")
     else:
-        print(f"audit summary: {len(results) - len(failures)}/{len(results)} "
-              f"gates passed in {total:.1f}s{cached_note}")
+        print(f"audit summary: {len(passed)}/{len(results)} gates passed "
+              f"in {total:.1f}s{cached_note} ({counts})")
     if args.json:
         json_path = Path(args.json)
         json_path.parent.mkdir(parents=True, exist_ok=True)
         json_path.write_text(json.dumps(
-            {"full": args.full, "gates": results, "failures": failures,
+            {"full": args.full, "context": args.context, "gates": results,
+             "failures": hard_failures, "failed": failures,
+             "blocked": blocked, "skipped": skipped,
              "total_seconds": round(total, 2), "wall_seconds": round(wall, 2)},
             indent=2))
-    if failures:
-        print(f"AUDIT_SUMMARY: FAIL — {failures}")
+    if hard_failures:
+        print(f"AUDIT_SUMMARY: FAIL — {hard_failures}")
         return 1
-    print("AUDIT_SUMMARY: PASS")
+    print("AUDIT_SUMMARY: PASS"
+          + (f" ({len(skipped)} skipped)" if skipped else ""))
     return 0
 
 
