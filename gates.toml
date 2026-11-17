@@ -1065,6 +1065,16 @@ cache = "content"
 inputs = ["scripts/gfx_scene_live_audit_check.py", "src/tools/gfx/gfx_editor.cpp", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
 description = "Live GFX editor Scene Audit panel and headless trace for clean, overlap and transparent scenes."
 
+#ai: GX-I065 diagnostic reflection/refraction render-region ledger.
+[gate.reflection-regions]
+script = "reflection_regions_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/reflection_regions.py", "scripts/reflection_regions_check.py", "scripts/test_reflection_regions.py", "scripts/gfx_scene_audit.py", "resources/tools/gfx_reflection_regions.json", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb"]
+description = "Mirror/glass tile-region ledger, source chains, placement matrix and invariants."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"

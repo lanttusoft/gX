@@ -633,6 +633,19 @@ keeping the corrected path opt-in. Follow with planar multi-plane ownership,
 capture freshness, material response and pass-state gates. Full audit:
 [reflection_audit_2026-11.md](reflection_audit_2026-11.md). Defaults unchanged.
 
+### P2 — Reflection/refraction render regions — diagnostic ledger (GX-I065)
+
+A CPU-only, screen-space tile ledger groups tiles by their ordered visible
+layer stack and required sources (planar/SSR/probe/env/refraction). The first
+fixture is a vertical mirror with a smaller glass ball in front: centred gives
+`M` + `G|M`, partially offset adds `G`, fully offset removes `G|M`. The ledger
+checks source ownership, layer order, tile partition and determinism; it does
+not drive a pass or raymarch. `make reflection-regions-check` covers the
+placement matrix and invariants; the remaining slices are the editor
+overlay/ledger dump, exact GPU object-ID/stencil coverage, a Cornell-box
+combined fixture and transport envelopes (IOR/Fresnel/bounce/TIR). Full audit:
+[reflection_regions.md](reflection_regions.md).
+
 ### P2 — Reflection map / Gaussian splat
 
 Investigate two bounded reflection representations separately:

@@ -1,0 +1,124 @@
+{
+  "name": "reflection regions",
+  "description": "mirror wall and offset glass sphere for the GX-I065 tile-region ledger",
+  "created_date": "2026-11-17",
+  "created_time": "12:00:00",
+  "state": {
+    "shaderQuality": 1
+  },
+  "models": [
+    {
+      "path": "resources/model/primitive/cube.glb",
+      "params": {
+        "enableAlphaTest": false,
+        "alphaCutoff": 0.5,
+        "enableBlending": false,
+        "blendOpacity": 0.5,
+        "enableRefraction": false,
+        "usePBR": true,
+        "emissiveFactor": 0.0,
+        "instanceCount": 0,
+        "enableReflections": false,
+        "receiveSSR": false,
+        "planarReflection": true,
+        "nonPlanarReflection": false,
+        "mirrorPair": 0,
+        "excludeFromPlanarCapture": false,
+        "reflectionPlaneHeight": -3.0,
+        "reflectionNormal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "reflectionPlaneFollowsModel": false,
+        "pos": [
+          0.0,
+          2.0,
+          -3.0
+        ],
+        "scale": [
+          4.0,
+          3.0,
+          0.1
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "path": "resources/model/primitive/sphere.glb",
+      "params": {
+        "enableAlphaTest": false,
+        "alphaCutoff": 0.5,
+        "enableBlending": false,
+        "blendOpacity": 0.5,
+        "enableRefraction": true,
+        "usePBR": true,
+        "emissiveFactor": 0.0,
+        "instanceCount": 0,
+        "enableReflections": false,
+        "receiveSSR": false,
+        "planarReflection": false,
+        "nonPlanarReflection": false,
+        "mirrorPair": 0,
+        "excludeFromPlanarCapture": false,
+        "reflectionPlaneHeight": -1.0,
+        "reflectionNormal": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "reflectionPlaneFollowsModel": false,
+        "pos": [
+          3.2,
+          1.2,
+          0.0
+        ],
+        "scale": [
+          0.9,
+          0.9,
+          0.9
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "lights": [
+    {
+      "type": 1,
+      "pos": [
+        0.0,
+        4.0,
+        4.0
+      ],
+      "brightness": 1.2,
+      "castShadows": false
+    }
+  ],
+  "camera": {
+    "position": [
+      0.0,
+      2.0,
+      9.0
+    ],
+    "target": [
+      0.0,
+      1.5,
+      -3.0
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "fovy": 45.0,
+    "projection": 0
+  }
+}
