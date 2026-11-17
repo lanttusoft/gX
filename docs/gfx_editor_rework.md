@@ -315,7 +315,9 @@ tiers without adding a second toolkit:
   display-free tests plus CLI known-answer/determinism checks;
   `make gfx-scene-live-audit-check` drives the real editor scene plus synthetic
   overlap/transparent scenes. Remaining: exact OBB/triangle checks and an
-  owner-reviewed severity policy. Full matrix pending.
+  owner-reviewed severity policy. Full matrix PASS — 132/132 at `ad94db2`,
+  1,702.7 s wall / 3,367.2 s gate time (AUDIT_CACHE=0, no retries); Lean
+  payload 3,998,267 B / BSS 2,691,360 B.
 
 These are tooling-tier slices; thresholds and the Basic task list still need
 owner review.

@@ -438,7 +438,7 @@ def _material_classes(params, quality=1):
     classes = []
     alpha_test = bool(params.get("enableAlphaTest", False))
     blending = bool(params.get("enableBlending", False))
-    opacity = float(params.get("blendOpacity", 1.0))
+    opacity = float(params.get("blendOpacity", 0.5))
     refractive = bool(params.get("enableRefraction", False))
     if alpha_test:
         classes.append("alpha-test")
@@ -464,7 +464,7 @@ def _reflection_roles(params):
     roles = []
     if bool(params.get("planarReflection", False)):
         roles.append("planar-receiver")
-    if bool(params.get("receiveSSR", False)):
+    if bool(params.get("receiveSSR", True)):
         roles.append("ssr-receiver")
     if bool(params.get("enableReflections", False)):
         roles.append("environment-receiver")
@@ -536,7 +536,7 @@ def _same_transform(first, second):
 
 
 def _classify_models(document, warnings, base_dir):
-    quality = int(document.get("state", {}).get("shaderQuality", 1))
+    quality = int(document.get("state", {}).get("shaderQuality", 0))
     objects = []
     for index, entry in enumerate(document.get("models", [])):
         params = entry.get("params", {})
@@ -604,7 +604,7 @@ def _classify_models(document, warnings, base_dir):
             "post_capture": post_capture,
             "reflection_roles": _reflection_roles(params),
             "reflection_plane": {
-                "height": float(params.get("reflectionPlaneHeight", 0.0)),
+                "height": float(params.get("reflectionPlaneHeight", -1.0)),
                 "normal": [float(value) for value in params.get(
                     "reflectionNormal", [0.0, 1.0, 0.0])],
             },

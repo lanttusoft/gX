@@ -101,6 +101,9 @@ without reading the findings.
   in the tests for pair logic and treat real-scene findings as leads.
 - Skinned models use their bind-pose accessor bounds; the animated pose can
   exceed them.
+- Missing optional model fields use the engine defaults: `receiveSSR` true,
+  `blendOpacity` 0.5, reflection plane height -1, alpha cutoff 0.5 and
+  shader quality 0.
 - The report is deterministic: object order and JSON/Markdown rendering are
   stable for the same scene.
 
@@ -121,4 +124,5 @@ display. `gfx_scene_live_audit_check.py` drives the editor's live panel/trace:
 the real editor scene is clean, a synthetic cube overlap is medium, a blended
 intersection is high, and repeat runs are identical. The static tool's matrix
 was 131/131 at `1d41ea1`, 1,708.2 s wall / 3,378.1 s gate time (AUDIT_CACHE=0,
-no retries); the live slice is gated separately.
+no retries); the live-panel slice passed 132/132 at `ad94db2`, 1,702.7 s
+wall / 3,367.2 s gate time (AUDIT_CACHE=0, no retries).

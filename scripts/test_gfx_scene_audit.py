@@ -30,18 +30,18 @@ def model(path=CUBE, pos=(0.0, 0.0, 0.0), scale=(1.0, 1.0, 1.0),
         "enableAlphaTest": False,
         "alphaCutoff": 0.5,
         "enableBlending": False,
-        "blendOpacity": 1.0,
+        "blendOpacity": 0.5,
         "enableRefraction": False,
         "usePBR": False,
         "emissiveFactor": 0.0,
         "instanceCount": 0,
         "enableReflections": False,
-        "receiveSSR": False,
+        "receiveSSR": True,
         "planarReflection": False,
         "nonPlanarReflection": False,
         "mirrorPair": 0,
         "excludeFromPlanarCapture": False,
-        "reflectionPlaneHeight": 0.0,
+        "reflectionPlaneHeight": -1.0,
         "reflectionNormal": [0.0, 1.0, 0.0],
         "reflectionPlaneFollowsModel": False,
     }
@@ -196,6 +196,22 @@ class ClassificationTests(unittest.TestCase):
     def test_low_quality_refraction_casts_an_opaque_shadow(self):
         item = report(scene([model(enableRefraction=True)],
                             quality=0))["objects"][0]
+        self.assertTrue(item["shadow_caster"])
+        self.assertFalse(item["post_capture"])
+
+    def test_engine_defaults_for_absent_optional_fields(self):
+        entry = model(enableBlending=True, planarReflection=True)
+        for key in ("blendOpacity", "receiveSSR", "reflectionPlaneHeight"):
+            del entry["params"][key]
+        result = report(scene([entry]))
+        item = result["objects"][0]
+        self.assertIn("blended", item["material_classes"])
+        self.assertFalse(item["shadow_caster"])
+        self.assertIn("ssr-receiver", item["reflection_roles"])
+        self.assertAlmostEqual(item["reflection_plane"]["height"], -1.0)
+        document = scene([model(enableRefraction=True)])
+        del document["state"]
+        item = report(document)["objects"][0]
         self.assertTrue(item["shadow_caster"])
         self.assertFalse(item["post_capture"])
 
