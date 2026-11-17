@@ -25,6 +25,9 @@ save/
 .opencode/
 .claude/
 
+# GX-I071 issued certificate artifacts (local evidence, not release content).
+certificates/
+
 # local authoring artifacts
 art/
 

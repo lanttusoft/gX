@@ -1,0 +1,88 @@
+# gX certification classes
+
+<!-- //ai: GX-I071 certificate classes; named tiers are reserved classes. -->
+
+Status: first slice (2026-11-17). A **class** is a reusable evidence template;
+an issued **certificate** is one immutable instance at a commit and
+environment. The named release tiers are reserved classes, not separate code
+paths. Requirements are additive: a child class may add gates or evidence,
+never remove a parent requirement.
+
+## The ladder
+
+| Class | Extends | Adds | Full matrix? |
+|---|---|---|---|
+| `bronze` | `base` | `make check` evidence | No |
+| `silver` | `bronze` | full gate matrix, `proofs-full`, `math-check` | Yes |
+| `gold` | `silver` | version check, reproducible/archive packaging, dogfood walk | Yes |
+| `platinum` | `gold` | RC-ledger completeness, hardware coverage, operations sign-off | Yes |
+| `diamond` | `platinum` | external audit, long soak, cross-platform coverage, owner sign-off | Yes, owner-only |
+
+The `base` class requires provenance: commit, tree hash, binary hash,
+environment and a clean tree. A certificate is not `CERTIFIED` without them.
+
+## Scoped classes
+
+Scoped classes are siblings of the ladder, not lower tiers:
+
+| Class | Scope |
+|---|---|
+| `renderer-beta` | full gates in the `render` and `water` groups plus `check-fast` |
+| `editor-beta` | full gates in the `gui` group plus `check-fast` |
+| `tooling` | tooling-tier gates plus symbol-census and attribution evidence |
+| `security` | secret scan, SBOM, provenance, attribution and hardening evidence |
+
+A scoped class must not claim engine-wide silver/gold coverage.
+
+## Commands
+
+```bash
+python3 scripts/certify.py --check
+python3 scripts/certify.py --list
+python3 scripts/certify.py --class silver \
+  --audit-json /tmp/opencode/audit-summary.json \
+  --evidence-json /tmp/opencode/evidence.json
+```
+
+The certificate is written under `certificates/` unless `--out` or
+`--no-write` is used. `CERTIFIED` requires every required gate and evidence
+item to be `PASS`; any missing item, `FAIL`, `SKIP` or `BLOCKED` produces a
+`NOT CERTIFIED` artifact with the reasons. `NOT CERTIFIED` artifacts are
+written too; gaps are evidence, not something to hide.
+
+## Evidence format
+
+`--audit-json` accepts the `audit_summary.py --json` shape:
+
+```json
+{"gates": [{"gate": "symbol-census", "ok": true}]}
+```
+
+`--evidence-json` accepts a bundle:
+
+```json
+{"schema": 1, "evidence": [
+  {"name": "proofs-full", "status": "PASS", "path": "..."},
+  {"name": "make-check", "status": "PASS", "path": "..."}
+]}
+```
+
+Inline `--evidence name=status` is available for local checks. Evidence names
+are opaque in this first slice; a missing or misspelled name makes the
+certificate `NOT CERTIFIED` rather than passing silently.
+
+## Rules
+
+- The ladder is data in `certificates.toml`; `gates.toml` remains the execution
+  source of truth for gate commands, tiers, groups and inputs.
+- The full matrix is a class requirement (`gate_tier = "full"` on `silver` and
+  above), not a global gate flag.
+- A capability skip is missing evidence for a class that requires it. A
+  release-scoped class cannot paper over it.
+- `diamond` is owner-only and remains aspirational until its criteria are
+  written and reviewed.
+- A certificate is bound to its commit, tree, binary and environment. Cached
+  passes are not release evidence.
+- This layer records claims; it does not replace the RC ledger in
+  [`release_candidate.md`](release_candidate.md), the evidence manifest, or the
+  gate memory rules in [`gate_memory.md`](gate_memory.md).

@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2025-2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I071 certificate-class controls: reserved ladder, additive resolution,
+#   scoped gate groups, missing-evidence verdicts and deterministic artifacts.
+"""Unit tests for scripts/certify.py."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import certify
+
+
+ROOT = certify.ROOT
+
+
+class CertifyTests(unittest.TestCase):
+    def test_reserved_ladder(self):
+        classes = certify.load_classes()
+        self.assertEqual(certify.class_chain(classes, "silver"),
+                         ["base", "bronze", "silver"])
+        self.assertEqual(certify.class_chain(classes, "diamond"),
+                         ["base", "bronze", "silver", "gold",
+                          "platinum", "diamond"])
+        self.assertEqual(classes["diamond"]["issue"], "owner-only")
+        self.assertIn("proofs-full", certify.resolve_class(classes, "silver")["evidence"])
+        self.assertIn("make-check", certify.resolve_class(classes, "silver")["evidence"])
+
+    def test_tiers_select_different_gate_coverage(self):
+        classes = certify.load_classes()
+        bronze = certify.resolve_class(classes, "bronze")
+        silver = certify.resolve_class(classes, "silver")
+        self.assertEqual(certify.expand_gates(bronze), [])
+        self.assertEqual(len(certify.expand_gates(silver)), 136)
+
+    def test_scoped_classes_keep_their_groups(self):
+        classes = certify.load_classes()
+        renderer = certify.expand_gates(certify.resolve_class(classes, "renderer-beta"))
+        editor = certify.expand_gates(certify.resolve_class(classes, "editor-beta"))
+        self.assertTrue(renderer)
+        self.assertTrue(editor)
+        self.assertTrue(all(gate["group"] in ("render", "water")
+                            for gate in renderer))
+        self.assertTrue(all(gate["group"] == "gui" for gate in editor))
+        self.assertLess(len(renderer), 135)
+        self.assertLess(len(editor), 135)
+
+    def test_child_cannot_weaken_gate_tier(self):
+        resolved = {"gate_tier": "full"}
+        with self.assertRaisesRegex(ValueError, "cannot replace inherited gate_tier"):
+            certify.merge_requirement(resolved, {"gate_tier": "quick"},
+                                      "gate_tier", "gold")
+
+    def test_cycle_is_rejected(self):
+        manifest = """
+schema_version = 1
+[class.base]
+[class.bronze]
+extends = "base"
+[class.silver]
+extends = "bronze"
+[class.gold]
+extends = "silver"
+[class.platinum]
+extends = "gold"
+[class.diamond]
+extends = "platinum"
+[class.cycle-a]
+extends = "cycle-b"
+[class.cycle-b]
+extends = "cycle-a"
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "certificates.toml"
+            path.write_text(manifest, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cycle"):
+                certify.load_classes(path)
+
+    def test_missing_gate_produces_not_certified(self):
+        resolved = {
+            "class": "test",
+            "class_chain": ["base", "test"],
+            "description": "",
+            "provenance": [],
+            "evidence": ["e1"],
+            "gates": [],
+            "gate_groups": [],
+            "gate_tier": "",
+            "issue": "auto",
+        }
+        gates = [{"name": "g1", "group": "x"}]
+        provenance = {
+            "commit": "abc", "tree_hash": "def", "binary": "bin",
+            "binary_hash": "123", "clean_tree": True,
+            "environment": {"platform": "test"},
+        }
+        record = certify.certificate(resolved, gates, provenance,
+                                     {}, {"e1": "PASS"}, utc="2026-01-01T00:00:00Z")
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+        self.assertIn("g1", record["missing"])
+
+    def test_failed_gate_produces_failure(self):
+        resolved = {
+            "class": "test", "class_chain": ["base", "test"],
+            "description": "", "provenance": [], "evidence": [],
+            "gates": [], "gate_groups": [], "gate_tier": "", "issue": "auto",
+        }
+        gates = [{"name": "g1", "group": "x"}]
+        provenance = {
+            "commit": "abc", "tree_hash": "def", "binary": "bin",
+            "binary_hash": "123", "clean_tree": True,
+            "environment": {"platform": "test"},
+        }
+        record = certify.certificate(resolved, gates, provenance,
+                                     {"g1": "FAIL"}, {}, utc="2026-01-01T00:00:00Z")
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+        self.assertIn("g1", record["failures"])
+
+    def test_certified_artifact_is_deterministic(self):
+        resolved = {
+            "class": "test", "class_chain": ["base", "test"],
+            "description": "", "provenance": ["binary_hash", "clean_tree"],
+            "evidence": ["e1"], "gates": [], "gate_groups": [],
+            "gate_tier": "", "issue": "auto",
+        }
+        gates = [{"name": "g1", "group": "x"}]
+        provenance = {
+            "commit": "abc", "tree_hash": "def", "binary": "bin",
+            "binary_hash": "123", "clean_tree": True,
+            "environment": {"platform": "test"},
+        }
+        first = certify.certificate(resolved, gates, provenance,
+                                    {"g1": "PASS"}, {"e1": "PASS"},
+                                    utc="2026-01-01T00:00:00Z")
+        second = certify.certificate(resolved, gates, provenance,
+                                     {"g1": "PASS"}, {"e1": "PASS"},
+                                     utc="2026-01-01T00:00:00Z")
+        self.assertEqual(first["verdict"], "CERTIFIED")
+        self.assertEqual(json.dumps(first, sort_keys=True),
+                         json.dumps(second, sort_keys=True))
+
+    def test_owner_only_class_requires_signoff(self):
+        classes = certify.load_classes()
+        resolved = certify.resolve_class(classes, "diamond")
+        gates = certify.expand_gates(resolved)
+        provenance = {
+            "commit": "abc", "tree_hash": "def", "binary": "bin",
+            "binary_hash": "123", "clean_tree": True,
+            "environment": {"platform": "test"},
+        }
+        evidence = {name: "PASS" for name in resolved["evidence"]
+                    if name != "owner-signoff"}
+        record = certify.certificate(resolved, gates, provenance,
+                                     {}, evidence, utc="2026-01-01T00:00:00Z")
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+        self.assertIn("owner-signoff", record["missing"])
+
+    def test_audit_and_evidence_loaders(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            audit = Path(temporary) / "audit.json"
+            audit.write_text(json.dumps({
+                "gates": [{"gate": "g1", "ok": True},
+                          {"gate": "g2", "status": "SKIP"}]}),
+                encoding="utf-8")
+            statuses = certify.load_audit(audit)
+            self.assertEqual(statuses, {"g1": "PASS", "g2": "SKIP"})
+            evidence = Path(temporary) / "evidence.json"
+            evidence.write_text(json.dumps({
+                "evidence": [{"name": "proofs-full", "status": "PASS"}]}),
+                encoding="utf-8")
+            found, digest = certify.load_evidence_file(evidence)
+            self.assertEqual(found, {"proofs-full": "PASS"})
+            self.assertEqual(len(digest), 64)
+
+    def test_output_path_is_sanitized(self):
+        record = {
+            "utc": "2026-01-01T00:00:00Z",
+            "commit": "abcdef1234567890",
+            "class": "silver",
+        }
+        path = certify.output_path(record, ROOT / "certificates")
+        self.assertTrue(str(path).endswith("20260101T000000Z-abcdef123456-silver.json"))
+
+
+if __name__ == "__main__":
+    unittest.main()

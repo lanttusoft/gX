@@ -945,6 +945,16 @@ cache = "content"
 inputs = ["scripts/symbol_census.py", "scripts/test_symbol_census.py", "scripts/fixtures/symbol_census_baseline.json", "src/"]
 description = "Lexical symbol census with deterministic JSON/Markdown, public API baseline and diff mode."
 
+#ai: GX-I071 certificate class ladder, scoped gate coverage and evidence template.
+[gate.certify-check]
+script = "certify.py"
+args = ["--check"]
+tier = ["quick"]
+group = "tooling"
+cache = "content"
+inputs = ["certificates.toml", "scripts/certify.py", "scripts/test_certify.py", "gates.toml"]
+description = "Certificate class manifest, reserved ladder and gate-coverage validation."
+
 #ai: PBR specular occlusion — GTAO-derived view/roughness term, forced-AO A/B.
 [gate.gfx-specular-occlusion]
 script = "gfx_specular_occlusion_check.py"

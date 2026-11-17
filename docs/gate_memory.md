@@ -163,10 +163,21 @@ Shared files invalidate every gate; an unmapped build input conservatively
 selects all gates; `docs/` changes select none. The manifest test rejects a
 missing gate script or unknown group.
 
+## Certificate classes and optionality
+
+`certificates.toml` defines additive evidence classes; the named
+`bronze` → `silver` → `gold` → `platinum` → `diamond` ladder is reserved.
+Gate coverage resolves from this manifest: `silver` and above require the full
+matrix, scoped classes require their named groups, and a missing/skipped
+required item produces a `NOT CERTIFIED` artifact. Optionality is therefore
+relative to a class, never a global gate flag. `certify-check` validates the
+class DAG and gate coverage. Capability probes and `SKIP`/`BLOCKED` runner
+statuses remain the next slice.
+
 ## Explicit supersede edges and redundancy audit
 
 <!-- //ai: tooling-only audit; explicit edges are the only skip evidence. -->
-As measured 2026-11-17, the manifest has 147 entries, 134 gates in the full
+As measured 2026-11-17, the manifest has 149 entries, 136 gates in the full
 matrix, and three explicit edges: `matrix-quick` → `matrix`, `gui-quick` →
 `gui-matrix`, and `gui-layout-quick` → `gui-layout`. `superseded_by` remains
 the only skip mechanism.

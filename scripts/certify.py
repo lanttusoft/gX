@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2025-2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I071 certificate classes. A class is an additive evidence template;
+#   an issued certificate is one immutable instance at a commit/environment.
+#   Named tiers are reserved classes, not separate code paths. No gate logic
+#   is duplicated here: gate coverage resolves from gates.toml.
+"""Resolve gX certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts."""
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
+    tomllib = None
+
+import gate_manifest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MANIFEST = ROOT / "certificates.toml"
+DEFAULT_GATES = ROOT / "gates.toml"
+DEFAULT_BINARY = ROOT / "build" / "gX_build"
+DEFAULT_OUTPUT = ROOT / "certificates"
+SCHEMA_VERSION = 1
+RESERVED = ("bronze", "silver", "gold", "platinum", "diamond")
+ISSUE_MODES = ("auto", "owner-only")
+STATUS_VALUES = ("PASS", "FAIL", "SKIP", "BLOCKED", "NOT-APPLICABLE", "MISSING")
+
+
+def utc_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_utc(value):
+    if not isinstance(value, str) or not value.endswith("Z"):
+        raise ValueError(f"invalid UTC stamp: {value!r}")
+    return datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          check=False)
+
+
+def git_value(root, *args):
+    result = _git(root, *args)
+    if result.returncode != 0:
+        return ""
+    return result.stdout.decode("utf-8", "replace").strip()
+
+
+def git_dirty(root):
+    result = _git(root, "status", "--porcelain")
+    return bool(result.stdout.strip()) if result.returncode == 0 else True
+
+
+def load_classes(path=DEFAULT_MANIFEST):
+    if tomllib is None:
+        raise RuntimeError("Python 3.11+ tomllib is required for certificates.toml")
+    path = Path(path)
+    if not path.is_file():
+        raise RuntimeError(f"certificate manifest missing: {path}")
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"{path}: schema_version must be {SCHEMA_VERSION}")
+    raw = data.get("class", {})
+    if not isinstance(raw, dict) or "base" not in raw:
+        raise ValueError(f"{path}: [class.base] is required")
+    classes = {}
+    for name, entry in raw.items():
+        if not isinstance(entry, dict):
+            raise ValueError(f"class {name}: entry must be a table")
+        item = {
+            "name": name,
+            "description": entry.get("description", ""),
+            "extends": entry.get("extends", ""),
+            "provenance": list(entry.get("provenance", [])),
+            "evidence": list(entry.get("evidence", [])),
+            "gates": list(entry.get("gates", [])),
+            "gate_groups": list(entry.get("gate_groups", [])),
+            "gate_tier": entry.get("gate_tier", ""),
+            "issue": entry.get("issue", "auto"),
+        }
+        if item["issue"] not in ISSUE_MODES:
+            raise ValueError(f"class {name}: unknown issue mode {item['issue']}")
+        if item["extends"] and item["extends"] not in raw:
+            raise ValueError(f"class {name}: unknown parent {item['extends']}")
+        if item["extends"] == name:
+            raise ValueError(f"class {name}: self-parent")
+        if not all(isinstance(value, str)
+                   for value in item["provenance"] + item["evidence"]
+                   + item["gates"] + item["gate_groups"]):
+            raise ValueError(f"class {name}: requirement lists must be strings")
+        classes[name] = item
+    for name in RESERVED:
+        if name not in classes:
+            raise ValueError(f"reserved certificate class missing: {name}")
+    validate_chain(classes, "bronze", "base")
+    validate_chain(classes, "silver", "bronze")
+    validate_chain(classes, "gold", "silver")
+    validate_chain(classes, "platinum", "gold")
+    validate_chain(classes, "diamond", "platinum")
+    for name in classes:
+        chain = class_chain(classes, name)
+        if len(set(chain)) != len(chain):
+            raise ValueError(f"class {name}: extends cycle: {' -> '.join(chain)}")
+    return classes
+
+
+def validate_chain(classes, child, parent):
+    if classes[child]["extends"] != parent:
+        raise ValueError(f"class {child}: must extend {parent}")
+
+
+def class_chain(classes, name):
+    chain = []
+    seen = set()
+    current = name
+    while current:
+        if current in seen:
+            chain.append(current)
+            break
+        seen.add(current)
+        chain.append(current)
+        current = classes[current]["extends"]
+    return list(reversed(chain))
+
+
+def merge_requirement(target, source, field, class_name):
+    if field == "gate_tier":
+        if source[field]:
+            if target[field] and target[field] != source[field]:
+                raise ValueError(
+                    f"class {class_name}: cannot replace inherited gate_tier "
+                    f"{target[field]!r} with {source[field]!r}")
+            target[field] = source[field]
+        return
+    for value in source[field]:
+        if value not in target[field]:
+            target[field].append(value)
+
+
+def resolve_class(classes, name):
+    if name not in classes:
+        raise ValueError(f"unknown certificate class: {name}")
+    chain = class_chain(classes, name)
+    resolved = {
+        "class": name,
+        "class_chain": chain,
+        "description": classes[name]["description"],
+        "provenance": [],
+        "evidence": [],
+        "gates": [],
+        "gate_groups": [],
+        "gate_tier": "",
+        "issue": "auto",
+    }
+    for current in chain:
+        item = classes[current]
+        for field in ("provenance", "evidence", "gates", "gate_groups"):
+            merge_requirement(resolved, item, field, name)
+        if item["gate_tier"]:
+            merge_requirement(resolved, item, "gate_tier", name)
+        if item["issue"] == "owner-only":
+            resolved["issue"] = "owner-only"
+    for field in ("provenance", "evidence", "gates", "gate_groups"):
+        resolved[field] = sorted(set(resolved[field]))
+    return resolved
+
+
+def expand_gates(resolved, gates_path=DEFAULT_GATES):
+    manifest = gate_manifest.load(gates_path)
+    if manifest is None:
+        raise RuntimeError(f"gate manifest missing: {gates_path}")
+    selected = []
+    if resolved["gate_tier"]:
+        selected = gate_manifest.select_tier(manifest, resolved["gate_tier"])
+        if resolved["gate_groups"]:
+            allowed = set(resolved["gate_groups"])
+            selected = [gate for gate in selected
+                        if gate["group"] in allowed]
+    by_name = {gate["name"]: gate for gate in manifest["gates"]}
+    for name in resolved["gates"]:
+        if name not in by_name:
+            raise ValueError(f"class {resolved['class']}: unknown gate {name}")
+        if name not in {gate["name"] for gate in selected}:
+            selected.append(by_name[name])
+    return sorted(selected, key=lambda gate: gate["name"])
+
+
+def _status(value):
+    text = str(value).strip().upper()
+    if text in ("PASS", "PASSED", "OK", "CERTIFIED"):
+        return "PASS"
+    if text in ("FAIL", "FAILED", "ERROR"):
+        return "FAIL"
+    if text in ("SKIP", "SKIPPED"):
+        return "SKIP"
+    if text in ("BLOCKED", "MISSING", "NOT-RUN"):
+        return "BLOCKED"
+    if text in ("NOT-APPLICABLE", "N/A", "NA"):
+        return "NOT-APPLICABLE"
+    return text or "MISSING"
+
+
+def load_audit(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    results = {}
+    gates = data.get("gates")
+    if isinstance(gates, list):
+        for item in gates:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("gate") or item.get("name")
+            if not name:
+                continue
+            if "status" in item:
+                status = _status(item["status"])
+            elif "ok" in item:
+                status = "PASS" if item["ok"] else "FAIL"
+            else:
+                status = _status(item.get("verdict", "MISSING"))
+            results[name] = status
+    elif isinstance(gates, dict):
+        for name, value in gates.items():
+            results[name] = _status(value)
+    return results
+
+
+def load_evidence_file(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    items = {}
+    if isinstance(data, dict) and isinstance(data.get("evidence"), list):
+        source = data["evidence"]
+    elif isinstance(data, dict) and "name" in data and "status" in data:
+        source = [data]
+    elif isinstance(data, dict):
+        source = []
+        for name, value in data.items():
+            if isinstance(value, dict):
+                items[name] = _status(value.get("status", value.get("result")))
+            else:
+                items[name] = _status(value)
+    else:
+        source = []
+    for item in source:
+        if isinstance(item, dict) and item.get("name"):
+            items[item["name"]] = _status(item.get("status", item.get("result")))
+    return items, sha256_file(path)
+
+
+def load_evidence_files(paths):
+    items = {}
+    files = []
+    for path in paths:
+        found, digest = load_evidence_file(path)
+        items.update(found)
+        files.append({"path": str(Path(path)), "sha256": digest})
+    return items, files
+
+
+def parse_evidence_values(values):
+    items = {}
+    for value in values:
+        if "=" not in value:
+            raise ValueError(f"evidence must be NAME=STATUS: {value!r}")
+        name, status = value.split("=", 1)
+        if not name.strip():
+            raise ValueError(f"empty evidence name: {value!r}")
+        items[name.strip()] = _status(status)
+    return items
+
+
+def environment_info():
+    uname = os.uname() if hasattr(os, "uname") else None
+    return {
+        "platform": platform.platform(),
+        "machine": uname.machine if uname else platform.machine(),
+        "python": platform.python_version(),
+        "display": os.environ.get("DISPLAY", ""),
+    }
+
+
+def provenance_info(commit="", tree_hash="", binary="", root=ROOT):
+    revision = commit or git_value(root, "rev-parse", "HEAD")
+    tree = tree_hash or git_value(root, "rev-parse", "HEAD^{tree}")
+    dirty = git_dirty(root)
+    binary_path = Path(binary) if binary else DEFAULT_BINARY
+    binary_hash = sha256_file(binary_path) if binary_path.is_file() else ""
+    return {
+        "commit": revision,
+        "tree_hash": tree,
+        "binary": str(binary_path),
+        "binary_hash": binary_hash,
+        "clean_tree": not dirty,
+        "environment": environment_info(),
+    }
+
+
+def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance):
+    gate_results = []
+    missing = []
+    failures = []
+    for gate in gates:
+        status = audit_statuses.get(gate["name"], "MISSING")
+        gate_results.append({"name": gate["name"], "status": status})
+        if status == "PASS":
+            continue
+        if status == "FAIL":
+            failures.append(gate["name"])
+        else:
+            missing.append(gate["name"])
+    evidence_results = []
+    for name in resolved["evidence"]:
+        status = evidence_statuses.get(name, "MISSING")
+        evidence_results.append({"name": name, "status": status})
+        if status == "PASS":
+            continue
+        if status == "FAIL":
+            failures.append(name)
+        else:
+            missing.append(name)
+    for name in resolved["provenance"]:
+        if name == "clean_tree":
+            if not provenance.get("clean_tree"):
+                missing.append("clean_tree")
+        elif name == "environment":
+            if not provenance.get("environment"):
+                missing.append("environment")
+        elif not provenance.get(name):
+            missing.append(name)
+    if resolved["issue"] == "owner-only" and "owner-signoff" not in resolved["evidence"]:
+        missing.append("owner-signoff")
+    missing = sorted(set(missing))
+    failures = sorted(set(failures))
+    return gate_results, evidence_results, missing, failures
+
+
+def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
+                evidence_files=None, utc=""):
+    gate_results, evidence_results, missing, failures = evaluate(
+        resolved, gates, audit_statuses, evidence_statuses, provenance)
+    verdict = "CERTIFIED" if not missing and not failures else "NOT CERTIFIED"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "kind": "gx-certificate",
+        "class": resolved["class"],
+        "class_chain": resolved["class_chain"],
+        "utc": utc or utc_now(),
+        "commit": provenance["commit"],
+        "tree_hash": provenance["tree_hash"],
+        "binary": provenance["binary"],
+        "binary_hash": provenance["binary_hash"],
+        "clean_tree": bool(provenance["clean_tree"]),
+        "environment": provenance["environment"],
+        "requirements": {
+            "provenance": resolved["provenance"],
+            "gate_tier": resolved["gate_tier"],
+            "gate_groups": resolved["gate_groups"],
+            "gates": [gate["name"] for gate in gates],
+            "evidence": resolved["evidence"],
+            "issue": resolved["issue"],
+        },
+        "gate_results": gate_results,
+        "evidence_results": evidence_results,
+        "evidence_files": sorted(evidence_files or [],
+                                 key=lambda item: item["path"]),
+        "missing": missing,
+        "failures": failures,
+        "verdict": verdict,
+    }
+
+
+def output_path(record, directory=DEFAULT_OUTPUT):
+    stamp = record["utc"].replace("-", "").replace(":", "")
+    revision = (record["commit"] or "unknown")[:12]
+    return Path(directory) / f"{stamp}-{revision}-{record['class']}.json"
+
+
+def write_record(record, path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8")
+    return path
+
+
+def check_manifest(path=DEFAULT_MANIFEST, gates_path=DEFAULT_GATES):
+    classes = load_classes(path)
+    for name in classes:
+        resolved = resolve_class(classes, name)
+        expand_gates(resolved, gates_path)
+    return classes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--gates", type=Path, default=DEFAULT_GATES)
+    parser.add_argument("--class", dest="cert_class")
+    parser.add_argument("--check", action="store_true",
+                        help="validate the class manifest and exit")
+    parser.add_argument("--list", action="store_true",
+                        help="list classes and exit")
+    parser.add_argument("--audit-json", type=Path, action="append", default=[],
+                        help="audit_summary.py --json evidence")
+    parser.add_argument("--evidence-json", type=Path, action="append", default=[],
+                        help="JSON evidence bundle (repeatable)")
+    parser.add_argument("--evidence", action="append", default=[],
+                        metavar="NAME=STATUS",
+                        help="inline evidence assertion (repeatable)")
+    parser.add_argument("--commit", default="")
+    parser.add_argument("--tree-hash", default="")
+    parser.add_argument("--binary", default="")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--utc", default="")
+    parser.add_argument("--no-write", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+
+    try:
+        classes = load_classes(args.manifest)
+        if args.check:
+            for name in classes:
+                expand_gates(resolve_class(classes, name), args.gates)
+            print(f"CERTIFY: PASS — {len(classes)} classes, reserved ladder intact")
+            return 0
+        if args.list:
+            for name in sorted(classes):
+                resolved = resolve_class(classes, name)
+                gates = expand_gates(resolved, args.gates)
+                print(f"{name:16s} tier={resolved['gate_tier'] or '-':8s} "
+                      f"gates={len(gates):3d} evidence={len(resolved['evidence']):2d} "
+                      f"issue={resolved['issue']}")
+            return 0
+        if not args.cert_class:
+            parser.error("--class is required unless --check or --list is used")
+        resolved = resolve_class(classes, args.cert_class)
+        gates = expand_gates(resolved, args.gates)
+        audit_statuses = {}
+        for path in args.audit_json:
+            audit_statuses.update(load_audit(path))
+        evidence_statuses, evidence_files = load_evidence_files(args.evidence_json)
+        evidence_statuses.update(parse_evidence_values(args.evidence))
+        provenance = provenance_info(args.commit, args.tree_hash, args.binary)
+        record = certificate(resolved, gates, provenance, audit_statuses,
+                             evidence_statuses, evidence_files, args.utc)
+        if args.json:
+            print(json.dumps(record, indent=2, sort_keys=True))
+        if not args.no_write:
+            path = args.out or output_path(record)
+            write_record(record, path)
+            if not args.json:
+                print(f"CERTIFY: {record['verdict']} — {path}")
+        if record["verdict"] != "CERTIFIED":
+            for item in record["missing"]:
+                print(f"  missing: {item}", file=sys.stderr)
+            for item in record["failures"]:
+                print(f"  failed: {item}", file=sys.stderr)
+            return 1
+        return 0
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"CERTIFY: FAIL — {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -41,6 +41,9 @@ Start here:
 - [Release candidate ledger](release_candidate.md) — the three gates (author
   dogfooding, RC completeness, demand signals) and the completeness rows that
   gate an RC claim.
+- [Certification classes](certification.md) — bronze/silver/gold/platinum/diamond
+  as reserved certificate classes, scoped evidence classes and `NOT CERTIFIED`
+  artifacts.
 - [Publish readiness](publish_readiness.md) — the release operations contract:
   admission evidence, packaging, signing, publish, post-publish verification
   and rollback.

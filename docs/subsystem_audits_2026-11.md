@@ -83,7 +83,7 @@ gates.
   delivers the command).
 - `make check`: PASS (exit 0) after the audit fixes, including the Lean proof
   audit (60 modules, 1,347 theorem declarations, standard axioms only).
-- Full 134-gate matrix: pending this pass.
+- Full matrix: PASS — **135/135** at `8bd78d7`, 1,743.9 s wall / 3,448.3 s gate time (AUDIT_CACHE=0, no retries); the `symbol-census` gate took 4.0 s. The later `certify-check` adds a 136th full-matrix gate and is covered separately.
 
 No secret values or private paths were reproduced in this report; auditors were
 instructed to cite locations only.
