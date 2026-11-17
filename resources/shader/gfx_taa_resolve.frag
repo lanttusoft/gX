@@ -23,6 +23,7 @@ uniform mat4 invVP;            //opencode: inverse current view-projection
 uniform int reprojectionValid = 1;
 uniform vec2 resolution;
 uniform float blendFactor = 0.95; //opencode: history weight (0.9-0.97 typical)
+uniform float staticBlendFactor = 0.95; //ai: 60 Hz static floor converted to current dt
 uniform vec2 jitter = vec2(0.0);  //opencode: current frame jitter (inverse of rendering jitter)
 uniform vec2 prevJitter = vec2(0.0); //opencode: previous frame jitter
 uniform int oracleAccum = 0; //opencode: oracle (Paper 1) - accumulating
@@ -250,7 +251,8 @@ void main() {
     //   floor); the running-average oracle proves convergence is stable at
     //   high weights. Moving pixels keep the motion-adaptive weight, and the
     //   oracle keeps its own running-average weight (unbiasedness tests).
-    if (oracleAccum == 0 && motionWeight > 0.9 && weight < 0.95) weight = 0.95;
+    if (oracleAccum == 0 && motionWeight > 0.9 && weight < staticBlendFactor)
+        weight = staticBlendFactor;
 
     // Neighborhood clamping: clamp history to current frame's local range
     //   (skipped for oracle accumulation - see oracleAccum declaration).

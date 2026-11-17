@@ -212,6 +212,7 @@ gX_I32 gX_Tests_Renderer_SceneTransition(gX_I0);
 gX_I32 gX_Tests_FeatureManifest(gX_I0);
 #include "renderer/gfx/light.h"
 #include "renderer/gfx/temporal_history.h"
+#include "renderer/gfx/taa.h"
 #endif
 
 //opencode: temporal-history state-machine tests
@@ -434,6 +435,47 @@ static gX_I32 gX_Tests_TemporalHistory(gX_I0) {
     }
     errors += gX_Tests_TemporalHistory_ContractMatrix();
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "TEMPORAL HISTORY tests: all passed");
+    return errors;
+}
+
+//ai: TAA weights are authored at 60 Hz. These cases pin the frame-time
+//   conversion and its dt/base clamps so a fixed per-frame weight cannot return.
+static gX_I32 gX_Tests_TAA(gX_I0)
+{
+    gX_I32 errors = 0;
+    const gX_F32 tolerance = 1.0e-5f;
+    struct { gX_F32 base; gX_F32 dt; gX_F32 expected; const gX_I8 *label; }
+    cases[] = {
+        {0.95f, 1.0f / 60.0f, 0.9500000f, "60 Hz static floor"},
+        {0.95f, 1.0f / 30.0f, 0.9025000f, "30 Hz static floor"},
+        {0.95f, 1.0f / 120.0f, 0.9746794f, "120 Hz static floor"},
+        {0.85f, 1.0f / 60.0f, 0.8500000f, "60 Hz authored"},
+        {0.85f, 1.0f / 30.0f, 0.7225000f, "30 Hz authored"},
+        {0.85f, 1.0f / 120.0f, 0.9219544f, "120 Hz authored"},
+        {0.95f, 0.0f, 0.9500000f, "zero dt"},
+        {0.95f, -1.0f, 0.9500000f, "negative dt"},
+        {0.95f, NAN, 0.9500000f, "nan dt"},
+        {0.95f, 1.0f / 1000.0f, 0.9872590f, "high-rate clamp"},
+        {0.95f, 0.2f, 0.8145063f, "low-rate clamp"},
+        {NAN, 1.0f / 60.0f, 0.8500000f, "nan base"},
+        {1.5f, 1.0f / 60.0f, 0.9990000f, "high base clamp"},
+        {-0.5f, 1.0f / 60.0f, 0.0000000f, "low base clamp"},
+    };
+    for (gX_U32 index = 0; index < sizeof(cases) / sizeof(cases[0]); index++)
+    {
+        gX_F32 actual = gX_RendererGFX_TAA_TimeCorrect(cases[index].base,
+            cases[index].dt);
+        if (fabsf(actual - cases[index].expected) > tolerance)
+        {
+            gX_TraceLog(gX_LOG_INFO,
+                "TAA TIME %s FAIL: expected %.7f got %.7f",
+                cases[index].label, cases[index].expected, actual);
+            errors++;
+        }
+    }
+    gX_RendererGFX_TAA_Reset(NULL);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "TAA TIME tests: all passed");
     return errors;
 }
 
@@ -4519,6 +4561,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_FeatureManifest();
     errors += gX_Tests_Renderer_SceneTransition();
     errors += gX_Tests_TemporalHistory();
+    errors += gX_Tests_TAA();
     errors += gX_Tests_LightOrbit();
 #endif
     errors += gX_Tests_Wrap();

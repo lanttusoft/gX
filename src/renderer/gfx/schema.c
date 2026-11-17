@@ -1659,6 +1659,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         gfx->common.cookieAtlasDirty = 1;
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.gtaoTemporal);
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.ssgiTemporal);
+        gX_RendererGFX_TAA_Reset(gfx);
         gfx->ssao.gtaoFinalTex.id = 0;
         gfx->ssao.ssgiFinalTex.id = 0;
         gfx->ssao.temporalModesInitialized = false;

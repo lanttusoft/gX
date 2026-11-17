@@ -13,6 +13,7 @@
 
 import argparse
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -49,7 +50,8 @@ Y2K_STATIC_MEDIAN_MEAN_MAX = 0.60
 Y2K_STATIC_MEDIAN_FRAC_MAX = 0.04
 
 
-def burst(label, taa, spin=None, scene="--showcase", no_velocity=False):
+def burst(label, taa, spin=None, scene="--showcase", no_velocity=False,
+          delta_time=None):
     capture_dir = os.path.join(OUT, "raw", label)
     os.makedirs(capture_dir, exist_ok=True)
     for old in os.listdir(capture_dir):
@@ -59,7 +61,7 @@ def burst(label, taa, spin=None, scene="--showcase", no_velocity=False):
     #   burst path needs --ai-screenshot-after (audit_common screenshot_after).
     env = audit.scene_env({
         "GX_BURST": "1",
-        "GX_FIXED_DT": FIXED_DT,
+        "GX_FIXED_DT": delta_time or FIXED_DT,
         "GX_T_PARTICLES": "0",
         "GX_T_TAA": str(taa),
     }, clean=True)
@@ -103,6 +105,64 @@ def summarize(stats):
     return (statistics.median(means), statistics.median(fracs), steps)
 
 
+#ai: the resolve weight must track wall time, not frame count. This trace
+#   check runs the production resolve path at 30/60/120 Hz and asserts the
+#   uploaded history weight is pow(authored, dt*60) with both uniforms live.
+def check_blend_trace():
+    rows = []
+    for fps, delta_time in ((30, "0.0333333333"),
+                            (60, FIXED_DT),
+                            (120, "0.0083333333")):
+        environment = audit.scene_env({
+            "GX_FIXED_DT": delta_time,
+            "GX_TAA_BLEND_TRACE": "1",
+            "GX_T_TAA": "1",
+            "GX_T_PARTICLES": "0",
+        }, clean=True)
+        result = audit.run_scene(
+            "--showcase-y2k", environment, width=800, height=600, fps=None,
+            frames=8, shot_frame=None, screenshot_dir=None, timeout=120,
+            check=False)
+        if result.returncode != 0:
+            raise RuntimeError(f"blend trace {fps} Hz exited "
+                               f"{result.returncode}")
+        log = audit.strip_ansi(result.stdout or "")
+        matches = re.findall(
+            r"TAA_BLEND dt=([0-9.eE+-]+) authored=([0-9.eE+-]+) "
+            r"effective=([0-9.eE+-]+) static=([0-9.eE+-]+) "
+            r"blendLoc=(-?\d+) staticLoc=(-?\d+)", log)
+        if not matches:
+            raise RuntimeError(f"blend trace {fps} Hz missing")
+        dt, authored, effective, static, blend_loc, static_loc = matches[-1]
+        dt = float(dt)
+        authored = float(authored)
+        effective = float(effective)
+        static = float(static)
+        if int(blend_loc) < 0 or int(static_loc) < 0:
+            raise RuntimeError(
+                f"blend trace {fps} Hz uniforms not cached: "
+                f"blendLoc={blend_loc} staticLoc={static_loc}")
+        if abs(dt * fps - 1.0) > 0.001:
+            raise RuntimeError(f"blend trace {fps} Hz dt={dt}")
+        expected = authored ** (dt * 60.0)
+        expected_static = 0.95 ** (dt * 60.0)
+        if abs(effective - expected) > 2.0e-4:
+            raise RuntimeError(
+                f"blend trace {fps} Hz effective={effective:.6f}, "
+                f"expected {expected:.6f}")
+        if abs(static - expected_static) > 2.0e-4:
+            raise RuntimeError(
+                f"blend trace {fps} Hz static={static:.6f}, "
+                f"expected {expected_static:.6f}")
+        rows.append((fps, effective, static))
+    if not (rows[0][1] < rows[1][1] < rows[2][1]
+            and rows[0][2] < rows[1][2] < rows[2][2]):
+        raise RuntimeError(f"blend trace is not frame-rate compensated: {rows}")
+    print("blend trace: " + ", ".join(
+        f"{fps} Hz weight={effective:.4f} static={static:.4f}"
+        for fps, effective, static in rows))
+
+
 def main():
     #opencode: quick selection preserves each burst's full frame window while
     #   reducing the number of renderer launches for inner-loop feedback.
@@ -114,18 +174,26 @@ def main():
                         help="comma-separated temporal case names to run")
     args = parser.parse_args()
     case_specs = {
-        "static_taa_on": (1, None, "--showcase", False),
-        "static_taa_off": (0, None, "--showcase", False),
-        "spin_taa_on": (1, 2.0, "--showcase", False),
+        "static_taa_on": (1, None, "--showcase", False, None),
+        "static_taa_off": (0, None, "--showcase", False, None),
+        "spin_taa_on": (1, 2.0, "--showcase", False, None),
         #opencode: y2k scene — the pre-fix cubemap jitter leak + EMA current
         #   term showed 1.05 mean / 9.4% pixels changing per frame here.
-        "y2k_static_taa_on": (1, None, "--showcase-y2k", False),
-        "y2k_static_taa_off": (0, None, "--showcase-y2k", False),
-        "y2k_spin_taa_on": (1, 2.0, "--showcase-y2k", False),
+        "y2k_static_taa_on": (1, None, "--showcase-y2k", False, None),
+        "y2k_static_taa_off": (0, None, "--showcase-y2k", False, None),
+        "y2k_spin_taa_on": (1, 2.0, "--showcase-y2k", False, None),
+        #ai: the same Y2K motion at 30/120 Hz guards frame-rate independence;
+        #   a fixed per-frame weight trails twice as long at 30 Hz.
+        "y2k_static_taa_30fps": (1, None, "--showcase-y2k", False,
+                                 "0.0333333333"),
+        "y2k_spin_taa_30fps": (1, 2.0, "--showcase-y2k", False,
+                               "0.0333333333"),
+        "y2k_spin_taa_120fps": (1, 2.0, "--showcase-y2k", False,
+                                "0.0083333333"),
         #opencode: force the depth-reprojection fallback on geometry as well
         #   as sky, guarding both static convergence and camera-motion flow.
-        "y2k_static_fallback": (1, None, "--showcase-y2k", True),
-        "y2k_spin_fallback": (1, 2.0, "--showcase-y2k", True),
+        "y2k_static_fallback": (1, None, "--showcase-y2k", True, None),
+        "y2k_spin_fallback": (1, 2.0, "--showcase-y2k", True, None),
     }
     quick_cases = {"static_taa_on", "y2k_static_taa_on",
                    "y2k_static_fallback", "y2k_spin_fallback"}
@@ -141,10 +209,11 @@ def main():
     if not selected:
         parser.error("case selection is empty")
     rows = {}
-    for name, (taa, spin, scene, no_velocity) in case_specs.items():
+    for name, (taa, spin, scene, no_velocity, delta_time) in case_specs.items():
         if name in selected:
             rows[name] = burst(name, taa, spin=spin, scene=scene,
-                               no_velocity=no_velocity)
+                               no_velocity=no_velocity,
+                               delta_time=delta_time)
     stats = {name: summarize(pairs(frames))
              for name, frames in rows.items()}
     print("               median mean  median frac  steps")
@@ -165,6 +234,7 @@ def main():
         if (mean > mean_max or frac > frac_max
                 or steps > STATIC_STEP_COUNT_MAX):
             raise RuntimeError(f"{name}: drift above gate")
+    check_blend_trace()
     print("TEMPORAL: PASS")
 
 

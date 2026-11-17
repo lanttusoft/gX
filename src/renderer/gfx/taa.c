@@ -56,6 +56,54 @@
 #include "../../rhi/rhi_tex.h"
 //opencode: hunt - implicit-decl sweep
 
+//ai: authored TAA weights are 60 Hz reference weights. At lower frame rates the
+//   per-frame history weight must fall so the wall-clock trail stays bounded;
+//   at higher rates it must rise to preserve convergence. Clamp pathological
+//   dt values and keep the authored value authoritative in the UI/preset.
+gX_F32 gX_RendererGFX_TAA_TimeCorrect(gX_F32 base, gX_F32 deltaTime)
+{
+    if (!isfinite(base)) base = 0.85f;
+    if (base < 0.0f) base = 0.0f;
+    if (base > 0.999f) base = 0.999f;
+    if (!isfinite(deltaTime) || deltaTime <= 0.0f) deltaTime = 1.0f / 60.0f;
+    if (deltaTime < 1.0f / 240.0f) deltaTime = 1.0f / 240.0f;
+    if (deltaTime > 1.0f / 15.0f) deltaTime = 1.0f / 15.0f;
+    return powf(base, deltaTime * 60.0f);
+}
+
+//ai: history is only comparable while the feature set that produced it is
+//   unchanged; a preset toggle changes reflection/fog content discontinuously.
+static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
+{
+    gX_U32 signature = 2166136261u;
+    const gX_U32 flags[] = {
+        gfx->state.ENABLE_TAA ? 1u : 0u,
+        gfx->state.ENABLE_REFLECTIONS ? 1u : 0u,
+        gfx->state.ENABLE_SSR ? 1u : 0u,
+        gfx->state.ENABLE_SSR_AUXVIEW ? 1u : 0u,
+        gfx->state.ENABLE_PLANAR_REFLECTIONS ? 1u : 0u,
+        gfx->state.ENABLE_VOLUME_FOG ? 1u : 0u,
+        gfx->state.ENABLE_GODRAYS ? 1u : 0u
+    };
+    for (gX_U32 index = 0; index < sizeof(flags) / sizeof(flags[0]); index++)
+        signature = (signature ^ flags[index]) * 16777619u;
+    return signature;
+}
+
+//ai: reset both temporal targets on a scene/preset/feature discontinuity. The
+//   maps are cleared before the next resolve; the Halton sample index survives
+//   unless the oracle's running average needs a fresh sample count.
+gX_I0 gX_RendererGFX_TAA_Reset(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    gX_I32 sampleIndex = gfx->taa.temporal.frameIndex;
+    gX_RendererGFX_TemporalHistory_Reset(&gfx->taa.temporal);
+    const gX_I8 *oracle = getenv("GX_T_ORACLE");
+    gfx->taa.temporal.frameIndex = (oracle && oracle[0] != '0') ? 0 : sampleIndex;
+    gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
+    gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};
+}
+
 //ai: inspect object bytes via memcpy, not pointer arithmetic across individual matrix members.
 static gX_I1 gX_RendererGFX_TAA_MatrixFinite(gX_Matrix Matrix)
 {
@@ -73,6 +121,15 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
 {
     GX_PROFILE_ZONE_BEGIN("gfx:taa");
 
+    {
+        gX_U32 featureSignature = gX_RendererGFX_TAA_FeatureSignature(gfx);
+        if (featureSignature != gfx->taa.historySignature)
+        {
+            gfx->taa.historySignature = featureSignature;
+            gX_RendererGFX_TAA_Reset(gfx);
+        }
+    }
+
     if (!gfx->state.ENABLE_TAA || !gfx->taa.locsCached
         || !gfx->taa.historyMap.wrapper.loadingState.loaded
         || !gfx->taa.resolveMap.wrapper.loadingState.loaded
@@ -80,6 +137,20 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
     {
         GX_PROFILE_ZONE_END("gfx:taa");
         return;
+    }
+
+    //ai: a reset requested after the update-time clear (preset load or a
+    //   feature change) must clear here, not skip the resolve: skipping loses
+    //   a sample and shifts the Halton jitter phase for the rest of the run.
+    if (gX_RendererGFX_TemporalHistory_NeedsClear(&gfx->taa.temporal))
+    {
+        gX_Drawing_BeginTexture(gfx->taa.historyMap.wrapper.rt);
+        gX_Drawing_ClearBG((gX_Color){0, 0, 0, 0});
+        gX_Drawing_EndTexture();
+        gX_Drawing_BeginTexture(gfx->taa.resolveMap.wrapper.rt);
+        gX_Drawing_ClearBG((gX_Color){0, 0, 0, 0});
+        gX_Drawing_EndTexture();
+        gX_RendererGFX_TemporalHistory_MarkCleared(&gfx->taa.temporal);
     }
 
     const gX_I8 *GapHook = getenv("GX_TAA_HISTORY_GAP");
@@ -140,6 +211,19 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
     //   overlays/HUD run after), which is the correct accumulation input.
     gX_RenderTexture *taaSrc = gfx->common.compositeTarget ? gfx->common.compositeTarget : &renderer.canvas;
     gX_F32v2 res = {(gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight};
+    gX_F32 deltaTime = (gX_F32)gX_FrameTime_Get();
+    gX_F32 authoredBlend = gfx->taa.blendFactor;
+    gX_F32 effectiveBlend = gX_RendererGFX_TAA_TimeCorrect(authoredBlend, deltaTime);
+    gX_F32 effectiveStatic = gX_RendererGFX_TAA_TimeCorrect(0.95f, deltaTime);
+    {
+        const gX_I8 *blendTrace = getenv("GX_TAA_BLEND_TRACE");
+        if (blendTrace) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "TAA_BLEND dt=%.9g authored=%.9g effective=%.9g static=%.9g blendLoc=%d staticLoc=%d",
+                deltaTime, authoredBlend, effectiveBlend, effectiveStatic,
+                gfx->taa.blendFactorLoc, gfx->taa.staticBlendFactorLoc);
+        }
+    }
     //opencode: oracle (Paper 1) - INPUT witness: taaSrc RGB mean BEFORE the
     //   resolve draws (the routing copy overwrites taaSrc post-resolve, so a
     //   late read would witness our own output, not the fresh render).
@@ -270,7 +354,10 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
         gX_Shader_SetValue_Matrix(ts, gfx->taa.prevVPLoc, PreviousVP);
         gX_Shader_SetValue_Matrix(ts, gfx->taa.invVPLoc, invVP);
         gX_Shader_SetValue_V2(ts, gfx->taa.resolutionLoc, res);
-        gX_Shader_SetValue_Float(ts, gfx->taa.blendFactorLoc, gfx->taa.blendFactor);
+        gX_Shader_SetValue_Float(ts, gfx->taa.blendFactorLoc, effectiveBlend);
+        if (gfx->taa.staticBlendFactorLoc >= 0)
+            gX_Shader_SetValue_Float(ts, gfx->taa.staticBlendFactorLoc,
+                effectiveStatic);
         //opencode: oracle spike (Paper 1) - GX_T_ORACLE=1 turns the EMA into
         //   a running average (weight 1-1/N): static scenes must converge
         //   pixel-stable (variance -> 0). Jitter keeps running (Halton), so
@@ -517,6 +604,7 @@ gX_I0 gX_RendererGFX_TAA_CacheLocs(gX_RendererGFX *gfx)
         gfx->taa.reprojectionValidLoc = gX_Shader_GetLocation(ts, "reprojectionValid");
         gfx->taa.resolutionLoc  = gX_Shader_GetLocation(ts, "resolution");
         gfx->taa.blendFactorLoc = gX_Shader_GetLocation(ts, "blendFactor");
+        gfx->taa.staticBlendFactorLoc = gX_Shader_GetLocation(ts, "staticBlendFactor");
         gfx->taa.jitterLoc      = gX_Shader_GetLocation(ts, "jitter");
         gfx->taa.prevJitterLoc  = gX_Shader_GetLocation(ts, "prevJitter");
         gfx->taa.velocityMapLoc = gX_Shader_GetLocation(ts, "velocityMap");

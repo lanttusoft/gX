@@ -548,11 +548,11 @@ description = "grid audit gate."
 
 [gate.temporal]
 script = "gfx_temporal_check.py"
-args = ["--quick"]
+args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "temporal audit gate."
+description = "temporal audit gate: 30/60/120 Hz weights, ghost tail, stability."
 
 [gate.ssgi-temporal]
 script = "ssgi_cut_check.py"

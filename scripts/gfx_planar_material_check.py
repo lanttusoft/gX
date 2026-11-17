@@ -9,6 +9,7 @@
 import copy
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -112,13 +113,15 @@ def make_fixture(path, exclude_source, glass=False, sky=False):
 
 
 #opencode: capture one fixture with the editor's supported deterministic screenshot path.
-def capture(temp_root, name, preset):
+def capture_run(temp_root, name, preset, extra_env=None):
     directory = temp_root / name
     directory.mkdir(parents=True, exist_ok=True)
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(preset),
     }, clean=True)
+    if extra_env:
+        environment.update(extra_env)
     try:
         with audit.settings_preserved():
             result = audit.run_scene(
@@ -138,7 +141,13 @@ def capture(temp_root, name, preset):
     if not screenshots:
         raise RuntimeError(f"{name}: screenshot missing\n{result.stdout[-3000:]}")
     screenshot = max(screenshots, key=lambda path: path.stat().st_mtime)
-    return np.asarray(Image.open(screenshot).convert("RGB"), dtype=np.int16)
+    image = np.asarray(Image.open(screenshot).convert("RGB"), dtype=np.int16)
+    return image, audit.strip_ansi(result.stdout or "")
+
+
+def capture(temp_root, name, preset):
+    image, _ = capture_run(temp_root, name, preset)
+    return image
 
 
 #opencode: fixed mirror window shared by the opaque, glass and sky probes.
@@ -200,10 +209,37 @@ def main():
                 raise RuntimeError(
                     "glass/sky source missing from planar capture: "
                     f"green pixels={glass_green}")
+            #ai: resizing the colour RT must recreate the planar depth texture;
+            #   a stale depth attachment leaves the FBO incomplete and the
+            #   reflection blank (or the SSR validity mask reading old depth).
+            resized, resize_log = capture_run(
+                temp_root, "resized", included_preset,
+                {"GX_RESIZE_TEST": "1024x768",
+                 "GX_RESIZE_TEST_FRAME": "200"})
+            depth_sizes = re.findall(
+                r"PLANAR: depth resize (\d+)x(\d+)", resize_log)
+            complete = re.findall(
+                r"PLANAR: fbo=\d+ tex=\d+ complete=(\d+)", resize_log)
+            if [int(value) for value in depth_sizes[-1]] != [1024, 768]:
+                raise RuntimeError(
+                    f"planar depth did not follow resize: {depth_sizes}")
+            if len(depth_sizes) < 2:
+                raise RuntimeError(
+                    f"planar depth allocated once, not resized: {depth_sizes}")
+            if not complete or complete[-1] != "1":
+                raise RuntimeError(
+                    f"planar FBO incomplete after resize: {complete}")
+            resized_green = green_pixels(resized)
+            if resized_green < 5000:
+                raise RuntimeError(
+                    "planar reflection missing after resize: "
+                    f"green pixels={resized_green}")
             print("GFX_PLANAR_MATERIAL_CHECK: textured material preserved in planar capture")
             print(f"  green pixels: {included_green} included, {excluded_green} excluded")
             print(f"  capture difference: mean={delta.mean():.3f}, changed={changed:.2%}")
             print(f"  glass + procedural sky: green pixels={glass_green}")
+            print(f"  planar resize: {depth_sizes} complete={complete}")
+            print(f"  resized reflection: green pixels={resized_green}")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"GFX_PLANAR_MATERIAL_CHECK: FAIL: {error}", file=sys.stderr)
         return 1

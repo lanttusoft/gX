@@ -848,6 +848,9 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //opencode: TAA
     gfx->taa.enable = false;
     gfx->taa.blendFactor = 0.85f;
+    gfx->taa.blendFactorLoc = -1;
+    gfx->taa.staticBlendFactorLoc = -1;
+    gfx->taa.historySignature = 0;
     gX_RendererGFX_TemporalHistory_Init(&gfx->taa.temporal);
     gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
     gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};

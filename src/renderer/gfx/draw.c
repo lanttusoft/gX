@@ -1323,20 +1323,37 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 //   image that never responded to shader/material changes.
                 static gX_U32 s_planarFbo = 0;
                 static gX_U32 s_attachedTexId = 0;
+                static gX_U32 s_planarDepthWidth = 0;
+                static gX_U32 s_planarDepthHeight = 0;
+                gX_U32 planarWidth = (gX_U32)maindata.renderWidth;
+                gX_U32 planarHeight = (gX_U32)maindata.renderHeight;
                 if (s_planarFbo == 0) {
                     gX_RHI_FBO_Gen(1, &s_planarFbo);
                     gfx->reflection.planarFbo = s_planarFbo;
-                    //opencode: v0.3.8 - depth TEXTURE (sampleable) instead of
-                    //   an RBO: the planar-fog gen pass reads this depth
+                    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                }
+                //ai: the planar colour RT is recreated on resize, so a
+                //   once-allocated depth texture leaves the FBO incomplete or
+                //   the SSR validity mask reading stale depth. Recreate depth
+                //   with the colour attachment and force a full reattach.
+                if (g_planarDepthTex == 0
+                    || planarWidth != s_planarDepthWidth
+                    || planarHeight != s_planarDepthHeight)
+                {
+                    if (g_planarDepthTex > 0)
+                        gX_RHI_Tex_Delete(g_planarDepthTex);
                     g_planarDepthTex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "planar_depth");
                     gX_RHI_Tex_Storage2D(g_planarDepthTex, gX_RHI_TEXTURE_2D, 1,
-                        gX_RHI_DEPTH_COMPONENT24, (gX_U32)maindata.renderWidth,
-                        (gX_U32)maindata.renderHeight);
+                        gX_RHI_DEPTH_COMPONENT24, planarWidth, planarHeight);
                     gX_RHI_Tex_Param(g_planarDepthTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
                     gX_RHI_Tex_Param(g_planarDepthTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
                     gX_RHI_Tex_Param(g_planarDepthTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
-                    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                    s_planarDepthWidth = planarWidth;
+                    s_planarDepthHeight = planarHeight;
+                    s_attachedTexId = 0;
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PLANAR: depth resize %ux%u", planarWidth, planarHeight);
                 }
                 gX_U32 curTex = gfx->reflection.planar.wrapper.rt.texture.id;
                 if (curTex != 0 && curTex != s_attachedTexId) {

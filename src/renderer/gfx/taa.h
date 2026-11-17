@@ -58,6 +58,7 @@ typedef struct gX_RendererGFX_TAA {
     gX_I32  reprojectionValidLoc;
     gX_I32  resolutionLoc;
     gX_I32  blendFactorLoc;
+    gX_I32  staticBlendFactorLoc;
     gX_I32  jitterLoc;
     gX_I32  prevJitterLoc;
     gX_I32  velocityMapLoc;   //opencode: v0.1.38 motion vector buffer
@@ -69,6 +70,7 @@ typedef struct gX_RendererGFX_TAA {
     gX_U64  hybridSignature;
     //ai: advances only after a successful resolve commit, for raster and hybrid history alike.
     gX_U64  lastResolveFrame;
+    gX_U32  historySignature;
     gX_I1   hybridHistoryActive;
     gX_I1   locsCached;
 } gX_RendererGFX_TAA;
@@ -80,6 +82,10 @@ typedef struct gX_RendererGFX gX_RendererGFX;
 //   dead code - defined, never called - and is removed)
 gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_TAA_CacheLocs(gX_RendererGFX *gfx);
+//ai: convert the authored 60 Hz history weight to the current frame time.
+gX_F32 gX_RendererGFX_TAA_TimeCorrect(gX_F32 base, gX_F32 deltaTime);
+//ai: drop history on preset/feature discontinuities before the next resolve.
+gX_I0 gX_RendererGFX_TAA_Reset(gX_RendererGFX *gfx);
 
 #ifdef __cplusplus
 }

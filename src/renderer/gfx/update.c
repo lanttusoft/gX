@@ -1178,6 +1178,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->taa.reprojectionValidLoc = gX_Shader_GetLocation(ts, "reprojectionValid");
         gfx->taa.resolutionLoc  = gX_Shader_GetLocation(ts, "resolution");
         gfx->taa.blendFactorLoc = gX_Shader_GetLocation(ts, "blendFactor");
+        gfx->taa.staticBlendFactorLoc = gX_Shader_GetLocation(ts, "staticBlendFactor");
         gfx->taa.jitterLoc      = gX_Shader_GetLocation(ts, "jitter");
         gfx->taa.prevJitterLoc  = gX_Shader_GetLocation(ts, "prevJitter");
         //opencode: velocity-buffer locs were never queried (stayed 0, hitting

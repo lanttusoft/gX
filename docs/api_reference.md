@@ -396,6 +396,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   deferred loading remains with `gX_RendererGFX_RenderTexture_Update`
 - `gX_RendererGFX_TemporalHistory_*` — explicit temporal reset, clear,
   frame-index, ping-pong target selection, and post-pass commit state
+- `gX_RendererGFX_TAA_TimeCorrect` / `gX_RendererGFX_TAA_Reset` — convert the
+  authored 60 Hz history weight to the current frame time (clamped dt) and
+  drop TAA history on preset or reflection/fog feature discontinuities
 - `gX_RendererBackground_*`, `gX_RendererPostProcess_*`,
   `gX_RendererTextWriter_*`, `gX_RendererSky_*`, `gX_RendererWater_*`,
   `gX_RendererRaymarch_*`, `gX_RendererAnalog_*` (CRT/VHS), fractal,
