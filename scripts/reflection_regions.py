@@ -52,9 +52,12 @@ def _normalize(vector):
 
 
 def _camera(document, width, height):
-    camera = document.get("camera")
+    body = document.get("body")
+    if not isinstance(body, dict):
+        body = document
+    camera = body.get("camera")
     if not isinstance(camera, dict):
-        cameras = document.get("cameras")
+        cameras = body.get("cameras")
         if isinstance(cameras, list) and cameras:
             camera = cameras[0]
     if not isinstance(camera, dict):

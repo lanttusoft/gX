@@ -29,7 +29,11 @@
 #include "schema.h"
 
 #include <string.h>
+#include <strings.h>
 #include <time.h>
+#include <ctype.h>
+#include <limits.h>
+#include <sys/stat.h>
 
 #include "../../common/schema.h"
 #include "../../common/marshal/schema_json.h"
@@ -1240,6 +1244,283 @@ gX_I32 gX_RendererGFX_Preset_Save_New(gX_RendererGFX *gfx, const gX_I8 *path)
     return ret == 0 ? 0 : -1;
 }
 
+
+//ai: v2 header/body reader, comments and external asset-root resolution.
+#define GX_PRESET_MAX_BYTES       (16 * 1024 * 1024)
+#define GX_PRESET_MAX_ASSET_BYTES (512 * 1024 * 1024)
+#define GX_PRESET_MAX_DEPTH       8
+
+static gX_I1 gfx_preset_url(const gX_I8 *path)
+{
+    return path && (strstr((const char *)path, "://") != NULL
+        || strncmp((const char *)path, "data:", 5) == 0);
+}
+
+static gX_I1 gfx_preset_forbidden_path(const gX_I8 *path)
+{
+    if (!path) return 1;
+    return strcmp((const char *)path, "/proc") == 0
+        || strncmp((const char *)path, "/proc/", 6) == 0
+        || strcmp((const char *)path, "/sys") == 0
+        || strncmp((const char *)path, "/sys/", 5) == 0
+        || strcmp((const char *)path, "/dev") == 0
+        || strncmp((const char *)path, "/dev/", 5) == 0;
+}
+
+static gX_I1 gfx_preset_regular_file(const gX_I8 *path, gX_I64 maxBytes,
+    gX_I8 *resolved, gX_U32 capacity)
+{
+    if (!path || !path[0] || gfx_preset_url(path) || !resolved
+        || capacity < 2) return 0;
+    if (!realpath((const char *)path, (char *)resolved)) return 0;
+    if (gfx_preset_forbidden_path(resolved)) return 0;
+    struct stat info;
+    if (stat((const char *)resolved, &info) != 0
+        || !S_ISREG(info.st_mode) || info.st_size < 0
+        || (maxBytes > 0 && info.st_size > maxBytes)) return 0;
+    return 1;
+}
+
+static gX_I1 gfx_preset_asset_ext(const gX_I8 *path)
+{
+    if (!path) return 0;
+    const char *dot = strrchr((const char *)path, '.');
+    if (!dot || !dot[1]) return 0;
+    static const char *extensions[] = {
+        ".glb", ".gltf", ".obj", ".iqm", ".vox", ".m3d", ".dae",
+        ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds", ".ktx",
+        ".ktx2", ".hdr", ".ttf", ".otf",
+    };
+    for (gX_U32 i = 0; i < sizeof(extensions) / sizeof(extensions[0]); i++)
+        if (strcasecmp(dot, extensions[i]) == 0) return 1;
+    return 0;
+}
+
+static gX_I1 gfx_preset_asset_file_ok(const gX_I8 *path)
+{
+    gX_I8 resolved[1024];
+    if (!gfx_preset_asset_ext(path)) return 0;
+    return gfx_preset_regular_file(path, GX_PRESET_MAX_ASSET_BYTES,
+        resolved, sizeof(resolved));
+}
+
+static gX_I1 gfx_preset_sample_value(struct json_object *object,
+    const gX_I8 *key, gX_I8 *out, gX_U32 capacity)
+{
+    struct json_object *value = NULL;
+    if (!object || !key
+        || !json_object_object_get_ex(object, (const char *)key, &value)
+        || !value || json_object_get_type(value) != json_type_string)
+        return 0;
+    const gX_I8 *path = (const gX_I8 *)json_object_get_string(value);
+    if (!path || !path[0] || path[0] == '/' || gfx_preset_url(path)
+        || !gfx_preset_asset_ext(path)) return 0;
+    snprintf((char *)out, capacity, "%s", (const char *)path);
+    return 1;
+}
+
+static gX_I1 gfx_preset_sample_array(struct json_object *body,
+    const gX_I8 *key, const gX_I8 *childKey, gX_I8 *out, gX_U32 capacity)
+{
+    struct json_object *array = NULL;
+    if (!json_object_object_get_ex(body, (const char *)key, &array)
+        || !array || json_object_get_type(array) != json_type_array)
+        return 0;
+    gX_U32 count = (gX_U32)json_object_array_length(array);
+    for (gX_U32 i = 0; i < count; i++) {
+        struct json_object *entry = json_object_array_get_idx(array, i);
+        if (gfx_preset_sample_value(entry, childKey, out, capacity)) return 1;
+    }
+    return 0;
+}
+
+static gX_I1 gfx_preset_sample_asset(struct json_object *body,
+    gX_I8 *out, gX_U32 capacity)
+{
+    if (!body || !out || capacity < 2) return 0;
+    if (gfx_preset_sample_array(body, (const gX_I8 *)"models",
+            (const gX_I8 *)"path", out, capacity)) return 1;
+    if (gfx_preset_sample_array(body, (const gX_I8 *)"textures",
+            (const gX_I8 *)"path", out, capacity)) return 1;
+    if (gfx_preset_sample_array(body, (const gX_I8 *)"lights",
+            (const gX_I8 *)"cookiePath", out, capacity)) return 1;
+    struct json_object *object = NULL;
+    if (json_object_object_get_ex(body, "water", &object)
+        && gfx_preset_sample_value(object, (const gX_I8 *)"normalMapPath",
+            out, capacity)) return 1;
+    if (json_object_object_get_ex(body, "detail", &object)
+        && gfx_preset_sample_value(object, (const gX_I8 *)"mapPath",
+            out, capacity)) return 1;
+    if (json_object_object_get_ex(body, "sky", &object)) {
+        if (gfx_preset_sample_value(object, (const gX_I8 *)"skyboxPath",
+                out, capacity)) return 1;
+        if (gfx_preset_sample_value(object, (const gX_I8 *)"skyboxModelPath",
+                out, capacity)) return 1;
+    }
+    struct json_object *models = NULL;
+    if (json_object_object_get_ex(body, "models", &models)
+        && json_object_get_type(models) == json_type_array) {
+        gX_U32 count = (gX_U32)json_object_array_length(models);
+        for (gX_U32 i = 0; i < count; i++) {
+            struct json_object *entry = json_object_array_get_idx(models, i);
+            struct json_object *params = NULL;
+            if (!json_object_object_get_ex(entry, "params", &params)
+                || !params) continue;
+            if (gfx_preset_sample_value(params, (const gX_I8 *)"textFontPath",
+                    out, capacity)) return 1;
+            struct json_object *overrides = NULL;
+            if (!json_object_object_get_ex(params, "materialOverrides",
+                    &overrides)
+                || !overrides
+                || json_object_get_type(overrides) != json_type_array)
+                continue;
+            gX_U32 overrideCount = (gX_U32)json_object_array_length(overrides);
+            for (gX_U32 oi = 0; oi < overrideCount; oi++) {
+                struct json_object *override = json_object_array_get_idx(
+                    overrides, oi);
+                static const gX_I8 *keys[] = {
+                    (const gX_I8 *)"albedoMap", (const gX_I8 *)"emissiveMap",
+                    (const gX_I8 *)"terrainAlbedoMap",
+                    (const gX_I8 *)"terrainDetailMap",
+                };
+                for (gX_U32 ki = 0;
+                     ki < sizeof(keys) / sizeof(keys[0]); ki++)
+                    if (gfx_preset_sample_value(override, keys[ki], out,
+                            capacity)) return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static gX_I1 gfx_preset_dir_real(const gX_I8 *path, gX_I8 *resolved,
+    gX_U32 capacity)
+{
+    if (!path || !path[0] || gfx_preset_url(path) || !resolved
+        || capacity < 2) return 0;
+    if (!realpath((const char *)path, (char *)resolved)) return 0;
+    if (gfx_preset_forbidden_path(resolved)) return 0;
+    struct stat info;
+    return stat((const char *)resolved, &info) == 0
+        && S_ISDIR(info.st_mode) ? 1 : 0;
+}
+
+static gX_I1 gfx_preset_dir_of(const gX_I8 *path, gX_I8 *out,
+    gX_U32 capacity)
+{
+    if (!path || !out || capacity < 2) return 0;
+    snprintf((char *)out, capacity, "%s", (const char *)path);
+    char *slash = strrchr((char *)out, '/');
+    if (!slash) {
+        snprintf((char *)out, capacity, ".");
+        return 1;
+    }
+    if (slash == (char *)out) slash[1] = 0;
+    else *slash = 0;
+    return 1;
+}
+
+static gX_I1 gfx_preset_asset_root(struct json_object *body,
+    const gX_I8 *presetPath, struct json_object *header, gX_I8 *out,
+    gX_U32 capacity)
+{
+    gX_I8 presetDir[1024];
+    if (!gfx_preset_dir_of(presetPath, presetDir, sizeof(presetDir)))
+        return 0;
+    if (header) {
+        struct json_object *rootObj = NULL;
+        if (json_object_object_get_ex(header, "assetRoot", &rootObj)
+            && json_object_get_type(rootObj) == json_type_string) {
+            const gX_I8 *root = (const gX_I8 *)json_object_get_string(rootObj);
+            gX_I8 candidate[2048] = {0};
+            if (root && root[0]) {
+                size_t presetLength = strlen((const char *)presetDir);
+                size_t rootLength = strlen((const char *)root);
+                if (root[0] == '/') {
+                    if (rootLength < sizeof(candidate))
+                        memcpy(candidate, root, rootLength + 1);
+                } else if (presetLength + 1 + rootLength
+                        < sizeof(candidate)) {
+                    memcpy(candidate, presetDir, presetLength);
+                    candidate[presetLength] = '/';
+                    memcpy(candidate + presetLength + 1, root,
+                        rootLength + 1);
+                }
+                if (gfx_preset_dir_real(candidate, out, capacity)) {
+                    gX_TraceLog_GFX(gX_LOG_INFO,
+                        "GFX_PRESET: assetRoot=%s", (const char *)out);
+                    return 1;
+                }
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "GFX_PRESET: rejected assetRoot '%s'",
+                    (const char *)root);
+            }
+        }
+    }
+    gX_I8 sample[512] = {0};
+    gfx_preset_sample_asset(body, sample, sizeof(sample));
+    if (sample[0]) {
+        gX_I8 ancestor[1024];
+        snprintf((char *)ancestor, sizeof(ancestor), "%s",
+            (const char *)presetDir);
+        for (gX_I32 depth = 0; depth < 16; depth++) {
+            gX_I8 candidate[2048] = {0};
+            size_t ancestorLength = strlen((const char *)ancestor);
+            size_t sampleLength = strlen((const char *)sample);
+            if (ancestorLength + 1 + sampleLength < sizeof(candidate)) {
+                memcpy(candidate, ancestor, ancestorLength);
+                candidate[ancestorLength] = '/';
+                memcpy(candidate + ancestorLength + 1, sample,
+                    sampleLength + 1);
+            }
+            if (candidate[0] && gfx_preset_asset_file_ok(candidate)
+                && gfx_preset_dir_real(ancestor, out, capacity)) {
+                gX_TraceLog_GFX(gX_LOG_INFO,
+                    "GFX_PRESET: asset root inferred at %s",
+                    (const char *)out);
+                return 1;
+            }
+            char *slash = strrchr((char *)ancestor, '/');
+            if (!slash) break;
+            if (slash == (char *)ancestor) ancestor[1] = 0;
+            else *slash = 0;
+            if (!ancestor[0]) break;
+        }
+    }
+    return gfx_preset_dir_real(presetDir, out, capacity);
+}
+
+static gX_I32 gfx_preset_comment_count(struct json_object *root)
+{
+    struct json_object *comments = NULL;
+    if (!root || !json_object_object_get_ex(root, "comments", &comments)
+        || !comments) return 0;
+    enum json_type type = json_object_get_type(comments);
+    gX_I32 count = 0;
+    if (type == json_type_array)
+        count = (gX_I32)json_object_array_length(comments);
+    else if (type == json_type_object)
+        count = 1;
+    else if (type == json_type_string)
+        count = 1;
+    if (count < 0) count = 0;
+    if (count > 64) count = 64;
+    return count;
+}
+
+static const gX_I8 *gfx_preset_root_text(struct json_object *header,
+    struct json_object *body, const gX_I8 *key)
+{
+    struct json_object *value = NULL;
+    if (header && json_object_object_get_ex(header, key, &value)
+        && json_object_get_type(value) == json_type_string)
+        return (const gX_I8 *)json_object_get_string(value);
+    if (body && json_object_object_get_ex(body, key, &value)
+        && json_object_get_type(value) == json_type_string)
+        return (const gX_I8 *)json_object_get_string(value);
+    return NULL;
+}
+
 //opencode: retain JSON context and reload authored water-map ownership safely.
 //ai: preset replacement invalidates both SSAO temporal histories before the new scene renders.
 //ai: legacy presets restore enabled periodic ripple sources even after loading a disabled preset.
@@ -1247,7 +1528,50 @@ gX_I32 gX_RendererGFX_Preset_Save_New(gX_RendererGFX *gfx, const gX_I8 *path)
 gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
 {
     gX_TraceLog_GFX(gX_LOG_INFO, "Loading preset (new schema) from %s", path);
-    struct json_object *root = json_object_from_file(path);
+    gX_I8 resolved[1024];
+    if (!gfx_preset_regular_file(path, GX_PRESET_MAX_BYTES, resolved,
+            sizeof(resolved))) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "GFX_PRESET: unsafe or unreadable preset path '%s'",
+            path ? (const char *)path : "?");
+        return 1;
+    }
+    struct json_object *root = json_object_from_file(resolved);
+    if (!root) {
+        gX_TraceLog_GFX(gX_LOG_ERROR, "GFX_PRESET: cannot read '%s'",
+            (const char *)resolved);
+        return 1;
+    }
+    struct json_object *body = root;
+    struct json_object *header = NULL;
+    struct json_object *bodyObj = NULL;
+    gX_I1 version2 = 0;
+    if (json_object_object_get_ex(root, "body", &bodyObj)) {
+        if (json_object_get_type(bodyObj) != json_type_object) {
+            gX_TraceLog_GFX(gX_LOG_ERROR,
+                "GFX_PRESET: v2 body is not an object in '%s'",
+                (const char *)resolved);
+            json_object_put(root);
+            return 1;
+        }
+        body = bodyObj;
+        version2 = 1;
+        json_object_object_get_ex(root, "header", &header);
+    }
+    gX_I8 assetRoot[1024] = {0};
+    if (!gfx_preset_asset_root(body, resolved, header, assetRoot,
+            sizeof(assetRoot))) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "GFX_PRESET: cannot determine an asset root for '%s'",
+            (const char *)resolved);
+        json_object_put(root);
+        return 1;
+    }
+    gX_Path_SetOverrideDir(assetRoot);
+    gX_I32 commentCount = version2 ? gfx_preset_comment_count(root) : 0;
+    gX_TraceLog_GFX(gX_LOG_INFO,
+        "GFX_PRESET: schema=%s assetRoot=%s comments=%d",
+        version2 ? "v2" : "v1", (const char *)assetRoot, commentCount);
     gX_RendererGFX_ClearScene(gfx);
     gX_RendererGFX_Emitter_RemoveAll(gfx);
     snprintf(gfx->sky.skyboxPath, sizeof(gfx->sky.skyboxPath), "%s",
@@ -1256,11 +1580,19 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
     gfx->detail.map = (gX_Texture){0};
     gfx->detail.mapPath[0] = 0;
     gX_U32 fc = (gX_U32)(sizeof(gfx_root_fields) / sizeof(gfx_root_fields[0]));
-    gX_I32 ret = gX_Schema_JSON_Load(gfx_root_fields, fc, (gX_I0*)gfx, path);
+    gX_I32 ret = gX_Schema_JSON_LoadFromObjPath(gfx_root_fields, fc,
+        (gX_I0*)gfx, body, resolved);
     if (ret == 0) {
+        const gX_I8 *name = gfx_preset_root_text(header, body, "name");
+        const gX_I8 *description = gfx_preset_root_text(header, body,
+            "description");
+        if (name) snprintf(gfx->name, sizeof(gfx->name), "%s",
+            (const char *)name);
+        if (description) snprintf(gfx->description, sizeof(gfx->description),
+            "%s", (const char *)description);
         struct json_object *waterObj = NULL;
         struct json_object *automaticObj = NULL;
-        if (!root || !json_object_object_get_ex(root, "water", &waterObj)
+        if (!json_object_object_get_ex(body, "water", &waterObj)
             || !json_object_object_get_ex(waterObj, "automaticRipples", &automaticObj))
             gfx->water.automaticRipples = true;
         struct json_object *scrollObj = NULL;
@@ -1285,10 +1617,10 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
             renderer.state.usePP,
             renderer.state.useCompositor,
         };
-        if (root) json_object_object_get_ex(root, "camera", &cameraObj);
+        json_object_object_get_ex(body, "camera", &cameraObj);
         gX_Schema_JSON_LoadFromObjPath(gfx_camera_fields, cameraFieldCount,
             (gX_I0*)&camera.camera3D, cameraObj, "camera");
-        if (root) json_object_object_get_ex(root, "editor", &editorObj);
+        json_object_object_get_ex(body, "editor", &editorObj);
         {
             gX_Schema_JSON_LoadFromObjPath(gfx_editor_fields,
                 editorFieldCount, (gX_I0*)&editorState, editorObj, "editor");
@@ -1335,6 +1667,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         gX_RendererGFX_RT_DietSet(gfx->state.ENABLE_RT_DIET);
         gX_TraceLog_GFX(gX_LOG_INFO, "Load done");
     }
+    if (ret != 0) gX_Path_ClearOverride();
     if (root) json_object_put(root);
     return ret;
 }

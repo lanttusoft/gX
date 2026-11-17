@@ -90,15 +90,37 @@ static gX_I0 editor_picker_ellipsis(const gX_I8 *text, gX_F32 avail,
 static gX_I0 editor_picker_accept(const gX_I8 *path)
 {
     if (!path || !path[0]) return;
-    snprintf((char *)s_selected, sizeof(s_selected), "%s", path);
+    gX_I8 accepted[GX_EDITOR_PICKER_PATH];
+    snprintf((char *)accepted, sizeof(accepted), "%s", path);
+    snprintf((char *)s_selected, sizeof(s_selected), "%s",
+        (const char *)accepted);
     gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: accept id=%s path=%s",
         s_id, s_selected);
-    snprintf((char *)s_acceptPath, sizeof(s_acceptPath), "%s", s_selected);
+    snprintf((char *)s_acceptPath, sizeof(s_acceptPath), "%s",
+        (const char *)accepted);
     s_pendingAccept = s_accept;
     s_pendingUser = s_user;
     s_acceptPending = 1;
     s_open = 0;
     s_pending = 0;
+    gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: pending set id=%s path=%s",
+        s_id, s_acceptPath);
+}
+
+//ai: deliver pending accepts in-frame and on the next draw; the Open button
+//   passes s_selected and must not self-copy with snprintf.
+static gX_I0 editor_picker_deliver(void)
+{
+    if (!s_acceptPending) return;
+    s_acceptPending = 0;
+    gX_I0 (*accept)(const gX_I8 *, gX_I0 *) = s_pendingAccept;
+    gX_I0 *user = s_pendingUser;
+    gX_I8 path[GX_EDITOR_PICKER_PATH];
+    snprintf((char *)path, sizeof(path), "%s", s_acceptPath);
+    gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: deliver id=%s path=%s",
+        s_id, path);
+    editor_picker_clear();
+    if (accept) accept(path, user);
 }
 
 gX_I0 gX_EditorPicker_Open(const gX_EditorPickerRequest *request)
@@ -149,8 +171,23 @@ gX_I1 gX_EditorPicker_IsOpen(gX_I0)
     return s_open;
 }
 
+gX_I0 gX_EditorPicker_Accept(const gX_I8 *path)
+{
+    editor_picker_accept(path);
+}
+
+gX_I0 gX_EditorPicker_AcceptSelected(gX_I0)
+{
+    editor_picker_accept(s_selected);
+}
+
 gX_I0 gX_EditorPicker_Draw(gX_I0)
 {
+    if (s_acceptPending)
+    {
+        editor_picker_deliver();
+        return;
+    }
     if (!s_open || !s_entries) return;
     if (!ImGui::GetCurrentContext()) return;
     if (s_pending)
@@ -210,6 +247,9 @@ gX_I0 gX_EditorPicker_Draw(gX_I0)
                 ImGuiSelectableFlags_AllowDoubleClick))
         {
             snprintf((char *)s_selected, sizeof(s_selected), "%s", path);
+            if (getenv("GX_EDITOR_PICKER_TRACE"))
+                gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: select id=%s path=%s double=%d",
+                    s_id, path, ImGui::IsMouseDoubleClicked(0) ? 1 : 0);
             if (ImGui::IsMouseDoubleClicked(0)) {
                 editor_picker_accept(path);
                 ImGui::PopID();
@@ -231,8 +271,10 @@ gX_I0 gX_EditorPicker_Draw(gX_I0)
             ImVec2 imin = ImGui::GetItemRectMin();
             ImVec2 imax = ImGui::GetItemRectMax();
             gX_TraceLog(gX_LOG_INFO,
-                "EDITOR_PICKER: item id=%s path=%s avail=%.0f item=%.0f",
-                s_id, path, avail, imax.x - imin.x);
+                "EDITOR_PICKER: item id=%s path=%s avail=%.0f item=%.0f "
+                "rect=%.0f,%.0f,%.0f,%.0f",
+                s_id, path, avail, imax.x - imin.x,
+                imin.x, imin.y, imax.x, imax.y);
         }
         ImGui::PopID();
     }
@@ -242,8 +284,20 @@ gX_I0 gX_EditorPicker_Draw(gX_I0)
     {
         ImGui::TextDisabled("Double-click or Enter to open.");
         ImGui::BeginDisabled(!s_selected[0]);
-        if (ImGui::Button("Open")) editor_picker_accept(s_selected);
+        if (ImGui::Button("Open")) {
+            gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: open-click id=%s path=%s",
+                s_id, s_selected);
+            editor_picker_accept(s_selected);
+        }
         ImGui::EndDisabled();
+        if (getenv("GX_EDITOR_PICKER_TRACE")) {
+            ImVec2 bmin = ImGui::GetItemRectMin();
+            ImVec2 bmax = ImGui::GetItemRectMax();
+            gX_TraceLog(gX_LOG_INFO,
+                "EDITOR_PICKER: button id=%s name=Open enabled=%d "
+                "rect=%.0f,%.0f,%.0f,%.0f", s_id,
+                s_selected[0] ? 1 : 0, bmin.x, bmin.y, bmax.x, bmax.y);
+        }
         ImGui::SameLine();
         if (ImGui::Button("Cancel"))
         {
@@ -256,14 +310,5 @@ gX_I0 gX_EditorPicker_Draw(gX_I0)
     }
     if (s_acceptPending) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
-    if (s_acceptPending)
-    {
-        s_acceptPending = 0;
-        gX_I0 (*accept)(const gX_I8 *, gX_I0 *) = s_pendingAccept;
-        gX_I0 *user = s_pendingUser;
-        gX_I8 path[GX_EDITOR_PICKER_PATH];
-        snprintf((char *)path, sizeof(path), "%s", s_acceptPath);
-        editor_picker_clear();
-        if (accept) accept(path, user);
-    }
+    editor_picker_deliver();
 }

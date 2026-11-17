@@ -37,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <pthread.h>
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_matrix.h"
 #include "../rhi/rhi_state.h"
@@ -75,6 +76,7 @@ typedef struct gX_Model_AsyncSlot {
 } gX_Model_AsyncSlot;
 
 static gX_Model_AsyncSlot gX_modelAsyncQueue[GX_MODEL_ASYNC_MAX];
+static pthread_mutex_t gX_modelAsyncMutex = PTHREAD_MUTEX_INITIALIZER;
 
 //opencode: shared master-worker pool — lazily created on the first async
 //   parse, two CPU workers, never touches GL.
@@ -203,10 +205,21 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
 static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
 {
     gX_Model_AsyncSlot *slot = (gX_Model_AsyncSlot*)arg;
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = slot->path;
+    gX_I32 overrideResult = gX_Path_ResolveOverride("model", slot->path,
+        resolved, sizeof(resolved));
+    if (overrideResult < 0) {
+        snprintf(slot->errorMsg, sizeof(slot->errorMsg),
+            "Refused unsafe asset path %.200s", slot->path);
+        gX_AtomicI32_Store(&slot->done, 1);
+        return NULL;
+    }
+    if (overrideResult > 0) loadPath = resolved;
     // Read the file into memory
-    FILE *f = fopen(slot->path, "rb");
-    if (!f) { snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot open %.200s", slot->path); gX_AtomicI32_Store(&slot->done, 1); return NULL; }
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot seek %.200s", slot->path); gX_AtomicI32_Store(&slot->done, 1); return NULL; }
+    FILE *f = fopen(loadPath, "rb");
+    if (!f) { snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot open %.200s", loadPath); gX_AtomicI32_Store(&slot->done, 1); return NULL; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot seek %.200s", loadPath); gX_AtomicI32_Store(&slot->done, 1); return NULL; }
     long fileLen = ftell(f);
     if (fileLen <= 0 || (gX_U64)fileLen > 0xFFFFFFFFULL) { fclose(f); snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Invalid file size"); gX_AtomicI32_Store(&slot->done, 1); return NULL; }
     if (fseek(f, 0, SEEK_SET) != 0) { fclose(f); snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot seek %.200s", slot->path); gX_AtomicI32_Store(&slot->done, 1); return NULL; }
@@ -247,17 +260,24 @@ static gX_I0 gX_Model_AsyncPoolWork(gX_I0 *arg)
 gX_I0 gX_Model_AsyncLoadStart(const gX_I8 *path)
 {
     if (!path || !path[0]) return;
-    // Find a free slot
+    if (strlen((const char *)path) >= sizeof(gX_modelAsyncQueue[0].path)) {
+        gX_TraceLog(gX_LOG_WARNING, "MODEL: async path too long, skipping");
+        return;
+    }
     gX_Model_AsyncSlot *slot = NULL;
+    pthread_mutex_lock(&gX_modelAsyncMutex);
     for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
         if (!gX_modelAsyncQueue[i].busy) { slot = &gX_modelAsyncQueue[i]; break; }
     }
-    if (!slot) { gX_TraceLog(gX_LOG_WARNING, "MODEL: async queue full, loading synchronously"); return; }
-
-    memset(slot, 0, sizeof(*slot));
-    strncpy(slot->path, path, sizeof(slot->path) - 1);
-    slot->busy = true;
-    gX_AtomicI32_Init(&slot->done, 0);
+    if (slot) {
+        memset(slot, 0, sizeof(*slot));
+        snprintf((char *)slot->path, sizeof(slot->path), "%s",
+            (const char *)path);
+        slot->busy = true;
+        gX_AtomicI32_Init(&slot->done, 0);
+    }
+    pthread_mutex_unlock(&gX_modelAsyncMutex);
+    if (!slot) { gX_TraceLog(gX_LOG_WARNING, "MODEL: async queue full"); return; }
     if (!gX_Model_EnsurePool()) {
         snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot create async pool");
         gX_AtomicI32_Store(&slot->done, 1);
@@ -275,11 +295,17 @@ gX_I0 gX_Model_AsyncLoadStart(const gX_I8 *path)
 //opencode: check if an async OBJ load has completed
 gX_I1 gX_Model_AsyncLoadIsDone(const gX_I8 *path)
 {
+    gX_I1 done = false;
+    pthread_mutex_lock(&gX_modelAsyncMutex);
     for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
         gX_Model_AsyncSlot *slot = &gX_modelAsyncQueue[i];
-        if (slot->busy && strcmp(slot->path, path) == 0) return gX_AtomicI32_Load(&slot->done) != 0;
+        if (slot->busy && strcmp(slot->path, path) == 0) {
+            done = gX_AtomicI32_Load(&slot->done) != 0;
+            break;
+        }
     }
-    return false;
+    pthread_mutex_unlock(&gX_modelAsyncMutex);
+    return done;
 }
 
 //opencode: retrieve parsed OBJ data (main thread) and create a raylib Model from it.
@@ -290,11 +316,13 @@ gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
     Mesh rlMesh = {0};
     Model rlModel = {0};
     gX_Model_AsyncSlot *slot = NULL;
+    pthread_mutex_lock(&gX_modelAsyncMutex);
     for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
         if (gX_modelAsyncQueue[i].busy && strcmp(gX_modelAsyncQueue[i].path, path) == 0) {
             slot = &gX_modelAsyncQueue[i]; break;
         }
     }
+    pthread_mutex_unlock(&gX_modelAsyncMutex);
     if (!slot) return result;
 
     if (slot->errorMsg[0]) {
@@ -333,7 +361,9 @@ cleanup:
     free(slot->positions);
     free(slot->normals);
     free(slot->texcoords);
+    pthread_mutex_lock(&gX_modelAsyncMutex);
     memset(slot, 0, sizeof(*slot));
+    pthread_mutex_unlock(&gX_modelAsyncMutex);
     return result;
 }
 
@@ -406,9 +436,15 @@ gX_Mesh gX_Mesh_GenCylinderZ(gX_F32 radius, gX_F32 height, gX_I32 slices) {
 gX_Mesh gX_Mesh_GenHeightGrid(const gX_F32 *heights, gX_I32 widthSamples,
     gX_I32 depthSamples, gX_F32v3 size) {
     Mesh mes = {0};
-    if (!heights || widthSamples < 2 || depthSamples < 2) return gX_Mesh_ConvertFromBackend(mes);
-    gX_I32 vertexCount = widthSamples * depthSamples;
-    gX_I32 indexCount = (widthSamples - 1) * (depthSamples - 1) * 6;
+    if (!heights || widthSamples < 2 || depthSamples < 2)
+        return gX_Mesh_ConvertFromBackend(mes);
+    gX_I64 vertexCount64 = (gX_I64)widthSamples * (gX_I64)depthSamples;
+    gX_I64 indexCount64 = ((gX_I64)widthSamples - 1)
+        * ((gX_I64)depthSamples - 1) * 6;
+    if (vertexCount64 > 65535 || indexCount64 > 2147483647LL)
+        return gX_Mesh_ConvertFromBackend(mes);
+    gX_I32 vertexCount = (gX_I32)vertexCount64;
+    gX_I32 indexCount = (gX_I32)indexCount64;
     mes.vertexCount = vertexCount;
     mes.triangleCount = indexCount / 3;
     mes.vertices = (float *)MemAlloc((unsigned int)(vertexCount * 3)
@@ -539,14 +575,29 @@ gX_I0 gX_Mesh_GenTangents(gX_Mesh *mesh) {
 }
 
 gX_Model gX_Model_Load(const gX_I8 *path) {
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    //ai: external preset asset resolution; fail closed on root escapes.
+    gX_I32 overrideResult = gX_Path_ResolveOverride("model", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) {
+        gX_TraceLog(gX_LOG_ERROR, "MODEL: refused unsafe asset path '%s'",
+            path ? (const char *)path : "?");
+        return (gX_Model){0};
+    }
+    if (overrideResult > 0) {
+        loadPath = resolved;
+        gX_TraceLog(gX_LOG_TRACE, "MODEL: external resolve '%s' -> '%s'",
+            path ? (const char *)path : "?", (const char *)loadPath);
+    }
     //opencode: D12 — backend loader
-    Model modell = gX_Model_ConvertToBackend(raylib_Model_Load(path));
+    Model modell = gX_Model_ConvertToBackend(raylib_Model_Load(loadPath));
     //opencode: v0.3.8 - guest fallback: registered guest roots may carry the
     //   model when gX's own resources lack it (loaded from GX_ASSETS dirs)
     if (modell.meshCount == 0) {
-        const gX_I8 *guest = gX_Path_GuestFallback("model", path);
+        const gX_I8 *guest = gX_Path_GuestFallback("model", loadPath);
         if (guest) {
-            gX_TraceLog(gX_LOG_INFO, "MODEL: guest fallback '%s' -> '%s'", path ? path : "?", guest);
+            gX_TraceLog(gX_LOG_INFO, "MODEL: guest fallback '%s' -> '%s'", loadPath ? loadPath : "?", guest);
             modell = gX_Model_ConvertToBackend(raylib_Model_Load(guest));
         }
     }

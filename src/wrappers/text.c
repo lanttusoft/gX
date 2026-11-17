@@ -42,6 +42,7 @@
 
 #include "../common/config.h"
 #include "../common/types.h"
+#include "../common/path.h"
 
 
 #include <stdlib.h>
@@ -66,7 +67,14 @@ gX_Font gX_Font_GetDefault(gX_I0) {
 }
 
 gX_Font gX_Font_Load(const gX_I8 *path) {
-    Font font = LoadFont(path);
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    //ai: external preset asset resolution; fail closed on root escapes.
+    gX_I32 overrideResult = gX_Path_ResolveOverride("font", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return (gX_Font){0};
+    if (overrideResult > 0) loadPath = resolved;
+    Font font = LoadFont(loadPath);
     gX_Font result = gX_Font_ConvertFromBackend(font);
     return result;
 }
@@ -103,8 +111,15 @@ gX_Font gX_Font_LoadSDF(const gX_I8 *path, gX_I32 baseSize) {
     //   FONT_SDF + GenImageFontAtlas + LoadTextureFromImage), mirroring the
     //   newer raylib internals.
     gX_Font result = {0};
+    if (!path || !path[0] || baseSize <= 0) return result;
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    gX_I32 overrideResult = gX_Path_ResolveOverride("font", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return (gX_Font){0};
+    if (overrideResult > 0) loadPath = resolved;
     gX_I32 dataSize = 0;
-    gX_U8 *fileData = LoadFileData(path, &dataSize);
+    gX_U8 *fileData = LoadFileData(loadPath, &dataSize);
     if (!fileData) return result;
     gX_I32 glyphCount = 0;
     GlyphInfo *glyphs = LoadFontData(fileData, dataSize, baseSize, NULL, 0, FONT_SDF, &glyphCount);
@@ -121,6 +136,11 @@ gX_Font gX_Font_LoadSDF(const gX_I8 *path, gX_I32 baseSize) {
     result.recs = (gX_Rectangle*)recs;
     result.texture = gX_Texture_ConvertFromBackend(LoadTextureFromImage(atlas));
     UnloadImage(atlas);
+    if (result.texture.id == 0) {
+        free(glyphs);
+        if (recs) free(recs);
+        return (gX_Font){0};
+    }
     result.shader = gX_SDF_GetTextShader();
     return result;
 }
@@ -410,7 +430,13 @@ gX_I32 gX_Font_GetGlyphInfo(gX_Font font, gX_I32 codepoint) {
 
 //opencode: load font with custom codepoints
 gX_Font gX_Font_LoadEx(const gX_I8 *path, gX_I32 fontSize, gX_I32 *codepoints, gX_I32 codepointCount) {
-    Font fnt = LoadFontEx(path, fontSize, codepoints, codepointCount);
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    gX_I32 overrideResult = gX_Path_ResolveOverride("font", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return (gX_Font){0};
+    if (overrideResult > 0) loadPath = resolved;
+    Font fnt = LoadFontEx(loadPath, fontSize, codepoints, codepointCount);
     return gX_Font_ConvertFromBackend(fnt);
 }
 

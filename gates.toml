@@ -1075,6 +1075,16 @@ cache = "content"
 inputs = ["scripts/reflection_regions.py", "scripts/reflection_regions_check.py", "scripts/test_reflection_regions.py", "scripts/gfx_scene_audit.py", "resources/tools/gfx_reflection_regions.json", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb"]
 description = "Mirror/glass tile-region ledger, source chains, placement matrix and invariants."
 
+#ai: external preset v1/v2 dual-read, header/body/comments and assetRoot paths.
+[gate.gfx-preset-external]
+script = "gfx_preset_external_check.py"
+args = []
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gfx_preset_external_check.py", "scripts/test_gfx_preset_external_check.py", "src/renderer/gfx/schema.c", "src/common/path.c", "src/common/path.h", "src/wrappers/model.c", "src/wrappers/texture.c", "src/wrappers/image.c", "src/wrappers/text.c", "src/tools/gfx/gfx_editor.cpp", "src/tools/editor/editor_picker.cpp", "resources/model/primitive/cube.glb"]
+description = "External v1/v2 presets, header/comments, assetRoot resolution, picker delivery and unsafe-path rejection."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"

@@ -124,11 +124,18 @@ gfx-basic-mode-check` runs seven display-free tests first.
 saved GFX editor scenes. It reads the editor preset JSON directly, classifies
 models/lights/cameras/decals/emitters/water and reports conservative AABB
 overlaps, containment, duplicates, missing assets and reflection ownership
-findings. `make gfx-scene-audit-check` runs 28 display-free tests plus CLI
+findings. `make gfx-scene-audit-check` runs 29 display-free tests plus CLI
 known-answer and determinism checks. `make gfx-scene-live-audit-check` drives
 the editor's live Scene Audit panel/`GX_GFX_SCENE_AUDIT` trace on the real
 scene and synthetic overlap/transparent fixtures. The AABB caveat and the live
 workflow are in [gfx_scene_audit.md](gfx_scene_audit.md).
+
+### GFX preset envelope and external presets
+
+`make gfx-preset-external-check` builds an isolated external preset tree and
+checks v1/v2 dual-read, v2 comments, `assetRoot`/ancestor resolution, picker
+accept delivery and unsafe path rejection. Five display-free fixture/parser
+tests run first. See [presets.md](presets.md).
 
 ### GFX editor hierarchy analyzer
 

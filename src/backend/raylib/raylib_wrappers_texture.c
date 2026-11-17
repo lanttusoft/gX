@@ -199,6 +199,9 @@ RenderTexture2D raylib_RenderTexture_Load(gX_I32 width, gX_I32 height, gX_I1 dep
     if (depth) TraceLog(LOG_TRACE,"RAYLIB: using depth");
     if (floatingpoint) TraceLog(LOG_TRACE,"RAYLIB: using floating point");
     RenderTexture2D target = { 0 };
+    if (width <= 0 || height <= 0) return target;
+    if ((gX_U64)width * (gX_U64)height > 1073741824ULL / 4ULL)
+        return target;
 
     target.id = rlLoadFramebuffer();   // Load an empty framebuffer
 
@@ -221,19 +224,43 @@ RenderTexture2D raylib_RenderTexture_Load(gX_I32 width, gX_I32 height, gX_I1 dep
         //   half-float is 0x3C00.
         if (floatingpoint) {
             gX_U16 *blackData = (gX_U16 *)RL_CALLOC(width * height * 4, sizeof(gX_U16));
-            if (blackData == NULL) return target;
+            if (blackData == NULL) {
+                rlDisableFramebuffer();
+                rlUnloadFramebuffer(target.id);
+                target.id = 0;
+                return target;
+            }
             //opencode: set alpha=1.0 (half-float) for all pixels (calloc zeroes RGB).
             for (gX_I32 i = 0; i < width * height; i++) blackData[i*4 + 3] = 0x3C00;
             target.texture.id = rlLoadTexture(blackData, width, height, PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+            if (target.texture.id == 0) {
+                RL_FREE(blackData);
+                rlDisableFramebuffer();
+                rlUnloadFramebuffer(target.id);
+                target.id = 0;
+                return target;
+            }
             target.texture.format = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
             RL_FREE(blackData);
         }
         else {
             gX_U8 *blackData = (gX_U8 *)RL_CALLOC(width * height * 4, sizeof(gX_U8));
-            if (blackData == NULL) return target;
+            if (blackData == NULL) {
+                rlDisableFramebuffer();
+                rlUnloadFramebuffer(target.id);
+                target.id = 0;
+                return target;
+            }
             //opencode: set alpha=255 for all pixels (calloc only zeroes).
             for (gX_I32 i = 0; i < width * height; i++) blackData[i*4 + 3] = 255;
             target.texture.id = rlLoadTexture(blackData, width, height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, 1);
+            if (target.texture.id == 0) {
+                RL_FREE(blackData);
+                rlDisableFramebuffer();
+                rlUnloadFramebuffer(target.id);
+                target.id = 0;
+                return target;
+            }
             target.texture.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
             RL_FREE(blackData);
         }

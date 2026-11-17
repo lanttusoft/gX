@@ -161,6 +161,8 @@ check: all
 	$(MAKE) -s teapot-normals-check
 	@echo "== [gX CI] reflection regions =="
 	$(MAKE) -s reflection-regions-check
+	@echo "== [gX CI] external presets =="
+	$(MAKE) -s gfx-preset-external-check
 	@echo "== [gX CI] GFX editor live scene audit =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_scene_live_audit_check.py
 	@echo "== [gX CI] compressed texture sidecars =="
@@ -189,6 +191,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
 	#ai: reflection/refraction region ledger controls are display-free.
 	python3 -m unittest discover -s scripts -p test_reflection_regions.py
+	#ai: external preset parser/fixture controls are display-free.
+	python3 -m unittest discover -s scripts -p test_gfx_preset_external_check.py
 	#ai: live Scene Audit trace parser/fixture controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_scene_live_audit_check.py
 	#ai: tone-map and gamma controls disclose their HDR-composite dependency.
@@ -440,6 +444,8 @@ check-fast: all
 	$(MAKE) -s teapot-normals-check
 	@echo "== [gX fast] reflection regions =="
 	$(MAKE) -s reflection-regions-check
+	@echo "== [gX fast] external presets =="
+	$(MAKE) -s gfx-preset-external-check
 	@echo "== [gX fast] GFX editor live scene audit =="
 	$(MAKE) -s gfx-scene-live-audit-check
 	@echo "== [gX fast] GFX editor guide =="
@@ -863,6 +869,13 @@ gfx-scene-audit-check:
 teapot-normals-check:
 	@echo "== [gX CI] teapot seam normals =="
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
+
+#ai: external preset dual-read and asset-root gate.
+.PHONY: gfx-preset-external-check
+gfx-preset-external-check:
+	@echo "== [gX CI] external presets =="
+	python3 -m unittest discover -s scripts -p test_gfx_preset_external_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_preset_external_check.py
 
 #ai: diagnostic reflection/refraction tile-region ledger (GX-I065).
 .PHONY: reflection-regions-check

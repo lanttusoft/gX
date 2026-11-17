@@ -2,6 +2,8 @@
 
 <!-- //ai: 2026-10-22 source/system attribution pass from suggestions.md. -->
 
+<!-- //ai: attribution audit 2026-11-17 — gxmath/raymath and CPU SDF credit. -->
+
 Status: audit + gate (2026-10-22). This is **not** the asset/provenance audit:
 resources are covered by `provenance_audit.py`, fonts/media by
 `copyright_audit.py`, and the compiled binary's third-party libraries by
@@ -16,10 +18,10 @@ a deliberate license check.
 
 | System / lineage | Where used | Origin / license | Current credit | Status |
 |---|---|---|---|---|
-| raylib + raymath + stb/cgltf/tinyobj/miniaudio/par_shapes/glad/GLFW | engine backend, image/audio/model loading, `gxmath` base | zlib/MIT/public-domain (see raylib) | NOTICE + `license/raylib/LICENSE`; raymath source headers | credited |
+| raylib + raymath + stb/cgltf/tinyobj/miniaudio/par_shapes/glad/GLFW | engine backend, image/audio/model loading, `gxmath` base (renamed/modified raymath v1.5) | zlib/MIT/public-domain (see raylib) | NOTICE + `license/raylib/LICENSE`; every gxmath source/header retains the raymath v1.5 notice | credited |
 | three.js GTAOPass | `gfx_gtao.frag` port; Jimenez et al. 2016 algorithm | MIT | NOTICE + `license/three/LICENSE` | credited |
 | NVIDIA FXAA 3.11 / Timothy Lottes | `gfx_fxaa.frag` | 3-clause BSD | NOTICE + `license/fxaa/LICENSE` | credited |
-| Inigo Quilez SDF/smooth-min/normals | shared SDF and raymarch shader building blocks | MIT | NOTICE + `license/iq/LICENSE` | credited |
+| Inigo Quilez SDF/smooth-min/normals | shared SDF and raymarch shader building blocks; CPU SDF twins in `src/gxmath/sdf.c` | MIT | NOTICE + `license/iq/LICENSE`; `src/gxmath/sdf.h` source credit | credited |
 | Ashima Arts / Stefan Gustavson simplex noise | `common/noise.glsl` | MIT | NOTICE + `license/ashima/LICENSE` | credited |
 | ACES filmic fit (Narkowicz) / AgX (Sobotka) | tone mapping | published formulations; AgX MIT reference | NOTICE + `license/agx/LICENSE` | credited |
 | SSRT3-inspired SSGI | `gfx_ssgi.frag` horizon-gather model | algorithm citation | NOTICE | credited; no copied-code claim |
@@ -65,6 +67,11 @@ a deliberate license check.
 8. **Proof lineage is separate.** The separate `gx-proofs` repository carries
    the Mathlib/Lean notice and the gameX `lean/` salvage lineage; proofs are
    not part of the engine payload.
+9. **gxmath and CPU SDF attribution clarified.** The gxmath copyright holder
+   was corrected to lanttu; the raymath v1.5 renamed/modified-derivative and
+   retained-notice relationship is explicit in `gxmath.h` and NOTICE; and the
+   CPU SDF twins now carry the same Inigo Quilez MIT credit as the GLSL
+   primitives. `attribution-check` pins all three source markers.
 
 ## Gate
 
@@ -73,7 +80,8 @@ make attribution-check
 ```
 
 The gate checks the required systems, the source credit markers
-(`crt_core`, `crt_ntsc`, tangent snippet and renderer headers), the vendored
-and reference license files, and the Mathlib proof import. It does **not**
+(`crt_core`, `crt_ntsc`, `gxmath.h`, `sdf.h`, `matrix.h`, the tangent snippet
+and renderer headers), the vendored and reference license files, and the
+Mathlib proof import. It does **not**
 replace legal review of the “verify before publish” rows; the SSAO/IBL code
 is now an independent implementation rather than a tutorial-code dependency.

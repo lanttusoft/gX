@@ -1,11 +1,14 @@
 /**********************************************************************************************
 *
 *   gxmath/sdf.h
-*   Copyright (c) 2025 nauris
+*   Copyright (c) 2025 lanttu
 * 
 *   Uses functions from: raymath v1.5
-* 
-* 
+*
+*   SDF primitive formulations follow Inigo Quilez's published distance
+*   functions (MIT); see license/iq/LICENSE. CPU implementation for gX.
+*
+*
 *   <raymath> LICENSE: zlib/libpng
 * 
 *   Copyright (c) 2015-2023 Ramon Santamaria (@raysan5)
@@ -32,6 +35,7 @@
 
 #include "../common/types.h"
 
+//ai: attribution audit 2026-11-17 — Inigo Quilez SDF formulation credit.
 //opencode: Ported SDF primitives from gamemath to gxmath
 
 //opencode: gX_F32v3_SDF_RepeatInfinite

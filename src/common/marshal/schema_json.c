@@ -673,7 +673,11 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                         //opencode: cap at the declared buffer size (stringCap),
                         // fall back to gX_TextLine (128) for legacy schemas.
                         gX_U32 cap = f->stringCap > 0 ? f->stringCap : 128;
-                        if (cap > 1) cap--;
+                        if (cap < 2) {
+                            if (cap == 1) ((gX_I8 *)fieldPtr)[0] = 0;
+                            break;
+                        }
+                        cap--;
                         strncpy((gX_I8 *)fieldPtr, s, cap);
                         ((gX_I8 *)fieldPtr)[cap] = '\0';
                     }
@@ -999,7 +1003,12 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                                 {
                                     gX_U32 cap = f->stringCap > 0
                                                  ? f->stringCap : 128;
-                                    if (cap > 1) cap--;
+                                    if (cap < 2) {
+                                        if (cap == 1)
+                                            ((gX_I8 *)elemPtr)[0] = 0;
+                                        break;
+                                    }
+                                    cap--;
                                     strncpy((gX_I8 *)elemPtr, s, cap);
                                     ((gX_I8 *)elemPtr)[cap] = '\0';
                                 }

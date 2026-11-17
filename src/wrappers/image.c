@@ -32,6 +32,7 @@
 **********************************************************************************************/
 #include "wrappers_header.h"
 #include "image.h"
+#include "../common/path.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -44,19 +45,38 @@ static gX_I0 *gX_Image_AllocData(gX_I32 width, gX_I32 height) {
 
 //opencode: gX_Image_Load — load raw RGBA data from file
 gX_Image gX_Image_Load(const gX_I8 *path) {
-    Image img = LoadImage(path);
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    //ai: external preset asset resolution; fail closed on root escapes.
+    gX_I32 overrideResult = gX_Path_ResolveOverride("texture", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return (gX_Image){0};
+    if (overrideResult > 0) loadPath = resolved;
+    Image img = LoadImage(loadPath);
     return gX_Image_ConvertFromBackend(img);
 }
 
 //opencode: gX_Image_LoadRaw — wraps LoadImageRaw
 gX_Image gX_Image_LoadRaw(const gX_I8 *path, gX_I32 width, gX_I32 height, gX_I32 format, gX_I32 headerSize) {
-    Image img = LoadImageRaw(path, width, height, format, headerSize);
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    gX_I32 overrideResult = gX_Path_ResolveOverride("texture", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return (gX_Image){0};
+    if (overrideResult > 0) loadPath = resolved;
+    Image img = LoadImageRaw(loadPath, width, height, format, headerSize);
     return gX_Image_ConvertFromBackend(img);
 }
 
 //opencode: gX_Image_LoadAnim — wraps LoadImageAnim
 gX_Image gX_Image_LoadAnim(const gX_I8 *path, gX_I32 *frames) {
-    Image img = LoadImageAnim(path, frames);
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    gX_I32 overrideResult = gX_Path_ResolveOverride("texture", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return (gX_Image){0};
+    if (overrideResult > 0) loadPath = resolved;
+    Image img = LoadImageAnim(loadPath, frames);
     return gX_Image_ConvertFromBackend(img);
 }
 

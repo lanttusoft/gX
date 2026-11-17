@@ -1,7 +1,7 @@
 /**********************************************************************************************
 *
 *   gxmath/struct.h
-*   Copyright (c) 2025 nauris
+*   Copyright (c) 2025 lanttu
 * 
 *   Uses functions from: raymath v1.5
 * 

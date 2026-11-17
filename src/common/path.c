@@ -31,7 +31,10 @@
 #include "../main.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <limits.h>
+#include <pthread.h>
 #include <sys/stat.h>
 
 #define GX_PATH_MAX_DIRS    8
@@ -49,7 +52,9 @@ static struct {
     gX_I1  initialized;
     gX_PathAlias aliases[GX_PATH_MAX_ALIASES];
     gX_I32 aliasCount;
+    gX_I8  overrideDir[512];
 } s_path;
+static pthread_mutex_t s_overrideMutex = PTHREAD_MUTEX_INITIALIZER;
 
 gX_I0 gX_Path_Init(gX_I0)
 {
@@ -130,6 +135,128 @@ static gX_I1 fileExists(const gX_I8 *path)
 {
     struct stat st;
     return (stat(path, &st) == 0 && S_ISREG(st.st_mode));
+}
+
+//ai: external preset asset root; traversal/symlink escapes fail closed.
+//   This is deliberately independent of
+//   the registered search dirs so a preset can prefer its own tree.
+static gX_I1 path_has_traversal(const gX_I8 *subpath)
+{
+    if (!subpath || !subpath[0]) return 1;
+    const char *cursor = (const char *)subpath;
+    while (*cursor) {
+        while (*cursor == '/') cursor++;
+        const char *start = cursor;
+        while (*cursor && *cursor != '/') cursor++;
+        size_t length = (size_t)(cursor - start);
+        if (length == 2 && start[0] == '.' && start[1] == '.') return 1;
+    }
+    return 0;
+}
+
+static gX_I1 path_within_root(const gX_I8 *candidate, const gX_I8 *root)
+{
+    if (!candidate || !root || !root[0]) return 0;
+    size_t rootLength = strlen((const char *)root);
+    if (rootLength == 0) return 0;
+    if (rootLength > 1 && root[rootLength - 1] == '/') rootLength--;
+    if (strncmp((const char *)candidate, (const char *)root, rootLength) != 0)
+        return 0;
+    return candidate[rootLength] == 0 || candidate[rootLength] == '/';
+}
+
+gX_I0 gX_Path_SetOverrideDir(const gX_I8 *dir)
+{
+    if (!dir || !dir[0]) {
+        gX_Path_ClearOverride();
+        return;
+    }
+    gX_I8 resolved[PATH_MAX];
+    if (!realpath((const char *)dir, (char *)resolved)
+        || strlen((const char *)resolved) >= sizeof(s_path.overrideDir) - 1) {
+        gX_TraceLog(gX_LOG_WARNING, "PATH: invalid override dir '%s'", dir);
+        gX_Path_ClearOverride();
+        return;
+    }
+    size_t length = strlen((const char *)resolved);
+    pthread_mutex_lock(&s_overrideMutex);
+    memcpy(s_path.overrideDir, resolved, length + 1);
+    if (s_path.overrideDir[length - 1] != '/') {
+        s_path.overrideDir[length] = '/';
+        s_path.overrideDir[length + 1] = 0;
+    }
+    gX_I8 stored[sizeof(s_path.overrideDir)];
+    snprintf((char *)stored, sizeof(stored), "%s",
+        (const char *)s_path.overrideDir);
+    pthread_mutex_unlock(&s_overrideMutex);
+    gX_TraceLog(gX_LOG_INFO, "PATH: override dir '%s'", (const char *)stored);
+}
+
+gX_I0 gX_Path_ClearOverride(gX_I0)
+{
+    pthread_mutex_lock(&s_overrideMutex);
+    s_path.overrideDir[0] = 0;
+    pthread_mutex_unlock(&s_overrideMutex);
+}
+
+gX_I32 gX_Path_ResolveOverride(const gX_I8 *type, const gX_I8 *subpath,
+    gX_I8 *out, gX_U32 capacity)
+{
+    if (!subpath || !subpath[0] || !out || capacity == 0) return 0;
+    gX_I8 root[sizeof(s_path.overrideDir)];
+    pthread_mutex_lock(&s_overrideMutex);
+    snprintf((char *)root, sizeof(root), "%s", (const char *)s_path.overrideDir);
+    pthread_mutex_unlock(&s_overrideMutex);
+    if (!root[0]) return 0;
+    if (subpath[0] == '/' || strstr((const char *)subpath, "://"))
+        return 0;
+    if (path_has_traversal(subpath)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "PATH: refused traversal in asset path '%s'", subpath);
+        return -1;
+    }
+    for (gX_I32 pass = 0; pass < 2; pass++) {
+        if (pass == 0 && type && type[0]) {
+            for (gX_I32 ai = 0; ai < s_path.aliasCount; ai++) {
+                if (strcmp((const char *)s_path.aliases[ai].type,
+                        (const char *)type) != 0) continue;
+                gX_I8 candidate[PATH_MAX];
+                gX_I32 n = snprintf((char *)candidate, sizeof(candidate),
+                    "%s%s/%s", (const char *)root,
+                    (const char *)s_path.aliases[ai].alias,
+                    (const char *)subpath);
+                if (n <= 0 || (gX_U32)n >= sizeof(candidate)) continue;
+                if (!fileExists(candidate)) continue;
+                gX_I8 real[PATH_MAX];
+                if (!realpath((char *)candidate, (char *)real))
+                    return -1;
+                if (!path_within_root(real, root)) {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "PATH: refused asset escape '%s'", subpath);
+                    return -1;
+                }
+                snprintf((char *)out, capacity, "%s", (const char *)real);
+                return 1;
+            }
+        }
+        if (pass == 1) {
+            gX_I8 candidate[PATH_MAX];
+            gX_I32 n = snprintf((char *)candidate, sizeof(candidate), "%s%s",
+                (const char *)root, (const char *)subpath);
+            if (n <= 0 || (gX_U32)n >= sizeof(candidate)) return 0;
+            if (!fileExists(candidate)) return 0;
+            gX_I8 real[PATH_MAX];
+            if (!realpath((char *)candidate, (char *)real)) return -1;
+            if (!path_within_root(real, root)) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "PATH: refused asset escape '%s'", subpath);
+                return -1;
+            }
+            snprintf((char *)out, capacity, "%s", (const char *)real);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 //opencode: v0.3.8 - guest fallback (see path.h). Only reachable on load

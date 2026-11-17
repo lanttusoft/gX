@@ -111,9 +111,9 @@ static gX_I0 gX_GUI_Element_Texture_Draw(gX_GUI_Element_Texture *texture, gX_GUI
         
         if (element->stateRendering.USE_MATRIX) {
             gX_RHI_Matrix_Push();
-            gX_Matrix mat = element->params.matrix;
-            gX_F32a16 arr = gX_Matrix_To_F32a16(mat);
-            gX_RHI_Matrix_Mult(arr.v);
+            //ai: the RHI stack consumes the physical gX_Matrix layout, not
+            //   the logical row-major array from gX_Matrix_To_F32a16.
+            gX_RHI_Matrix_Mult(&element->params.matrix.m0);
             matrixPushed = true;
         }
         
@@ -156,9 +156,9 @@ static gX_I0 gX_GUI_Element_Texture_Draw(gX_GUI_Element_Texture *texture, gX_GUI
     else {
         if (element->stateRendering.USE_MATRIX) {
             gX_RHI_Matrix_Push();
-            gX_Matrix mat = element->params.matrix;
-            gX_F32a16 arr = gX_Matrix_To_F32a16(mat);
-            gX_RHI_Matrix_Mult(arr.v);
+            //ai: the RHI stack consumes the physical gX_Matrix layout, not
+            //   the logical row-major array from gX_Matrix_To_F32a16.
+            gX_RHI_Matrix_Mult(&element->params.matrix.m0);
             matrixPushed = true;
         }
         

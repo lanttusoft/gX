@@ -281,10 +281,10 @@ tiers without adding a second toolkit:
 - **Layout/hierarchy analyzer (GX-I062) — implemented static slice.**
   `scripts/gfx_layout_analyzer.py` parses the editor source into panel →
   section → control trees, resolves `gfx_ui_section` tiers and panel guards,
-  and writes deterministic JSON/Markdown. Current inventory: 63 panels, 38
-  sections, 796 controls, depth 5, basic/advanced/expert 27/352/165; findings
+  and writes deterministic JSON/Markdown. Current inventory: 63 panels, 39
+  sections, 797 controls, depth 5, basic/advanced/expert 27/352/165; findings
   include 3 duplicate labels, 1 ambiguous panel label, 34 shared control labels,
-  6 long labels and 2 text-only empty sections. `make
+  6 long labels and 3 text-only empty sections. `make
   gfx-layout-analyzer-check` runs 7 display-free tests plus the structural
   gate. Runtime layout-dump geometry/visibility and an owner-reviewed findings
   baseline are the next slice. Full matrix PASS — 129/129 at `5e7328f`,
@@ -318,6 +318,16 @@ tiers without adding a second toolkit:
   owner-reviewed severity policy. Full matrix PASS — 132/132 at `ad94db2`,
   1,702.7 s wall / 3,367.2 s gate time (AUDIT_CACHE=0, no retries); Lean
   payload 3,998,267 B / BSS 2,691,360 B.
+
+- **Preset envelope and external presets (GX-I066) — dual-read slice.**
+  v1 flat presets still write; v2 `header` + optional `comments` + `body`
+  presets read through the existing schema. External **Load path** and the
+  fixed picker Open/double-click/Enter delivery resolve relative assets through
+  the header `assetRoot`, preset directory and ancestors using a `gX_Path`
+  override. URL/special-path/size guards reject unsafe presets and asset roots;
+  v2 comments are read-only until the v2 writer and migration. `make
+  gfx-preset-external-check` covers the external tree, comments, picker and
+  rejection cases.
 
 These are tooling-tier slices; thresholds and the Basic task list still need
 owner review.

@@ -1,7 +1,7 @@
 /**********************************************************************************************
 *
 *   gxmath/matrix.h
-*   Copyright (c) 2025 nauris
+*   Copyright (c) 2025 lanttu
 * 
 *   Uses functions from: raymath v1.5
 * 
@@ -127,7 +127,8 @@ gX_Matrix gX_Matrix_Ortho(gX_F32 left, gX_F32 right, gX_F32 bottom, gX_F32 top, 
 // Get camera look-at matrix (view matrix)
 gX_Matrix gX_Matrix_LookAt(gX_F32v3 eye, gX_F32v3 target, gX_F32v3 up);
 
-// Get float array of matrix data
+// Get the logical row-major float array (m0..m15); this is not the
+// physical &matrix.m0 column-major layout used for uploads.
 gX_F32a16 gX_Matrix_To_F32a16(gX_Matrix mat);
 
 // Get matrix from four row vectors (x, y, z, translation)

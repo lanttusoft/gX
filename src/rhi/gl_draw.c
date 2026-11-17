@@ -597,8 +597,9 @@ static void Unitrace_Loc(gX_U32 prog, const gX_I8 *name, gX_I32 loc)
 }
 
 //opencode: RHI upload matrix uniform with transpose flag.
-//   gxmath matrices are row-major; GLSL expects column-major.
-//   Pass transpose=1 to convert during upload.
+//   gxmath's logical m-index is row-major, while the physical &matrix.m0
+//   layout is column-major. Pass transpose=1 with &matrix.m0 to upload the
+//   logical transpose that the `M * vec` shaders consume.
 gX_I0 gX_RHI_UniformMatrix(gX_I32 location, gX_U32 count,
     gX_I1 transpose, const gX_F32 *value)
 {

@@ -244,16 +244,31 @@ static gX_I1 gX_Texture_DDSSidecar(const gX_I8 *path, gX_I8 *out, size_t outSize
 }
 
 gX_Texture gX_Texture_Load(const gX_I8 *path) {
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    //ai: external preset asset resolution; fail closed on root escapes.
+    gX_I32 overrideResult = gX_Path_ResolveOverride("texture", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) {
+        gX_TraceLog(gX_LOG_ERROR, "TEXTURE: refused unsafe asset path '%s'",
+            path ? (const char *)path : "?");
+        return gX_Texture_LoadFromData(4, 4, g_fallbackTexturePixels);
+    }
+    if (overrideResult > 0) {
+        loadPath = resolved;
+        gX_TraceLog(gX_LOG_TRACE, "TEXTURE: external resolve '%s' -> '%s'",
+            path ? (const char *)path : "?", (const char *)loadPath);
+    }
     //ai: E6 — prefer a sibling .dds sidecar unless the audit hook disables
     //   it; a failed/unsupported compressed load falls back to the backend.
     gX_Texture textu = {0};
     gX_I8 ddsPath[1024] = {0};
     const gX_I8 *override = getenv("GX_NO_TEXTURE_DDS");
     gX_I1 allowDDS = !(override && override[0] == '1');
-    if (allowDDS && path) {
-        if (gX_Texture_PathEndsWith(path, ".dds")) {
-            snprintf(ddsPath, sizeof(ddsPath), "%s", path);
-        } else if (!gX_Texture_DDSSidecar(path, ddsPath, sizeof(ddsPath))) {
+    if (allowDDS && loadPath) {
+        if (gX_Texture_PathEndsWith(loadPath, ".dds")) {
+            snprintf(ddsPath, sizeof(ddsPath), "%s", loadPath);
+        } else if (!gX_Texture_DDSSidecar(loadPath, ddsPath, sizeof(ddsPath))) {
             ddsPath[0] = '\0';
         }
         if (ddsPath[0]) textu = gX_Texture_Load_DDS(ddsPath);
@@ -261,14 +276,14 @@ gX_Texture gX_Texture_Load(const gX_I8 *path) {
     if (textu.id == 0) {
         //opencode: D12 — backend loader (raylib_Texture_Load handles the GLFW
         //   immutable-storage re-upload internally)
-        textu = raylib_Texture_Load(path);
+        textu = raylib_Texture_Load(loadPath);
     }
     //opencode: v0.3.8 - guest fallback: registered guest roots may carry the
     //   texture when gX's own resources lack it (loaded from GX_ASSETS dirs)
     if (textu.id == 0) {
-        const gX_I8 *guest = gX_Path_GuestFallback("texture", path);
+        const gX_I8 *guest = gX_Path_GuestFallback("texture", loadPath);
         if (guest) {
-            gX_TraceLog(gX_LOG_INFO, "Texture guest fallback '%s' -> '%s'", path ? path : "?", guest);
+            gX_TraceLog(gX_LOG_INFO, "Texture guest fallback '%s' -> '%s'", loadPath ? loadPath : "?", guest);
             textu = raylib_Texture_Load(guest);
         }
     }
@@ -281,8 +296,14 @@ gX_Texture gX_Texture_Load(const gX_I8 *path) {
 }
 
 gX_Texture gX_Texture_Load_Cubemap(const gX_I8 *path, gX_I32 layout) {
+    gX_I8 resolved[1024];
+    const gX_I8 *loadPath = path;
+    gX_I32 overrideResult = gX_Path_ResolveOverride("texture", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return (gX_Texture){0};
+    if (overrideResult > 0) loadPath = resolved;
     //opencode: D12 — backend loader
-    gX_Texture texture = raylib_Texture_LoadCubemap(path, layout);
+    gX_Texture texture = raylib_Texture_LoadCubemap(loadPath, layout);
     if (texture.id) {
         gX_RHI_Tex_RegisterTarget(texture.id, gX_RHI_TEXTURE_CUBE_MAP);
     }

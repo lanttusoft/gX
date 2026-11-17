@@ -56,6 +56,16 @@ gX_I32 gX_Path_RegisterType(const gX_I8 *type, const gX_I8 *alias);
 // Returns a pointer to a static buffer (valid until next call) or NULL.
 const gX_I8 *gX_Path_Resolve(const gX_I8 *type, const gX_I8 *subpath);
 
+//opencode: external preset asset root. While set, callers try this directory
+//   before the normal load path. The caller owns the output buffer. Resolve
+//   returns 1=resolved, 0=no override match, -1=rejected (traversal, symlink
+//   escape or non-regular candidate); callers must fail closed on -1. Set/clear
+//   are synchronized against resolve for the async model loader.
+gX_I0 gX_Path_SetOverrideDir(const gX_I8 *dir);
+gX_I0 gX_Path_ClearOverride(gX_I0);
+gX_I32 gX_Path_ResolveOverride(const gX_I8 *type, const gX_I8 *subpath,
+    gX_I8 *out, gX_U32 capacity);
+
 //opencode: v0.3.8 - guest fallback for wrapper loaders. Derives the subpath
 //   after the first "/<type>/" segment of a full resource path (e.g.
 //   "resources/model/props/tubetech_vt.glb" -> "props/tubetech_vt.glb") and resolves it against

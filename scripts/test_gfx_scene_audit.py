@@ -386,6 +386,22 @@ class ReportTests(unittest.TestCase):
         self.assertIn("model[0]:cube.glb", text)
         self.assertIn("## Limits", text)
 
+    def test_v2_header_body_is_unwrapped(self):
+        source = ROOT / "resources" / "tools" / "gfx_editor.json"
+        body = json.loads(source.read_text(encoding="utf-8"))
+        document = {
+            "format": "gx.preset",
+            "version": 2,
+            "header": {"name": "v2 wrapper",
+                       "description": "header metadata"},
+            "comments": ["one"],
+            "body": body,
+        }
+        result = audit.audit(document, source, source.parent)
+        self.assertEqual(result["name"], "v2 wrapper")
+        self.assertEqual(result["summary"]["models"], 9)
+        self.assertEqual(result["summary"]["lights"], 4)
+
     def test_real_editor_preset_is_a_clean_scene(self):
         source = ROOT / "resources" / "tools" / "gfx_editor.json"
         document = json.loads(source.read_text(encoding="utf-8"))

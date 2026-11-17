@@ -33,6 +33,9 @@ REQUIRED = [
 SOURCE_CREDITS = [
     ("src/external/crt_core.c", "EMMIR"),
     ("src/external/crt_ntsc.c", "EMMIR"),
+    ("src/common/types/matrix.h", "raylib"),
+    ("src/gxmath/gxmath.h", "raymath v1.5"),
+    ("src/gxmath/sdf.h", "Inigo Quilez"),
     ("src/gxmath/vector3.h", "raymath v1.5"),
     ("resources/shader/gfx_gtao.frag", "three.js"),
     ("resources/shader/gfx_fxaa.frag", "Timothy Lottes"),

@@ -1,0 +1,111 @@
+# gX — GFX preset envelope and external presets
+
+<!-- //ai: v1/v2 dual-read, external asset roots and the path guard. -->
+
+Status: **dual-read v1/v2 implemented** (2026-11-17). Writes remain v1 until
+the public presets are migrated; v2 comments are read-only for now.
+
+## v1 (current write format)
+
+The existing flat root is still accepted:
+
+```json
+{
+  "name": "scene",
+  "description": "...",
+  "created_date": "2026-11-17",
+  "created_time": "12:00:00",
+  "state": { ... },
+  "models": [ ... ],
+  "lights": [ ... ]
+}
+```
+
+The editor keeps writing this shape. Existing presets and tools remain valid.
+
+## v2 (read format)
+
+```json
+{
+  "format": "gx.preset",
+  "version": 2,
+  "header": {
+    "name": "scene",
+    "description": "...",
+    "created_date": "2026-11-17",
+    "created_time": "12:00:00",
+    "tool": "gfx-editor",
+    "assetRoot": "."
+  },
+  "comments": [
+    { "author": "", "date": "2026-11-17", "text": "author note" },
+    "plain notes are accepted too"
+  ],
+  "body": {
+    "state": { ... },
+    "models": [ ... ],
+    "lights": [ ... ],
+    "camera": { ... }
+  }
+}
+```
+
+- `body` is passed through the existing GFX schema loader; the scene schema is
+  unchanged.
+- `header` is metadata only. `name`/`description` are applied to the renderer
+  scene name/description; unknown header fields are ignored.
+- `comments` is a top-level, human-authored array. The editor reads it into a
+  read-only **Comments (v2)** section. A v1 save drops comments; the panel says
+  so. A v2 writer and migration are the next slice.
+- `assetRoot` is optional. It is resolved relative to the preset file when
+  relative, must be a local directory, and only affects relative asset lookup.
+
+## External presets and assets
+
+Use **Load path** in the inspector to load the typed path (the picker remains
+the browsable local list). The picker's **Open**, double-click and Enter paths
+all deliver through the shared callback now. External paths show a warning in
+the load confirmation.
+
+For relative model/texture paths, the editor tries:
+
+1. the header `assetRoot` (v2);
+2. the preset directory;
+3. each ancestor of the preset directory (this finds a project root for a
+   preset stored under `<repo>/resources/tools/`);
+4. the current working directory, via the existing loader fallback.
+
+A `gX_Path` override makes the resolved root apply to model, texture, cubemap,
+image/cookie and font loads, including the async model loader. The preset keeps
+its original relative paths, so a later v1 save does not have to embed
+absolute paths.
+
+## Security guard
+
+- Preset paths must be local, regular `.json` files; URLs and `data:` are
+  rejected.
+- `/proc`, `/sys` and `/dev` (including the exact roots) are rejected for the
+  preset and for `assetRoot`.
+- Relative asset paths with `..`, and symlinks whose canonical target leaves
+  the resolved asset root, are rejected; the loader fails closed instead of
+  falling back to the original relative path. Absolute asset paths remain an
+  explicit trusted-input escape hatch and are not confined to `assetRoot`.
+- The preset is capped at 16 MiB; assets are capped at 512 MiB during path
+  validation.
+- `comments` and header fields are not trusted as paths; the declared asset
+  list is advisory only.
+- The existing shipped-preset save guard and overwrite confirmation remain.
+- Only load external presets you trust: they can reference local models,
+  textures and shaders that the existing loaders parse.
+
+## Gate
+
+```bash
+make gfx-preset-external-check
+python3 scripts/gfx_preset_external_check.py
+```
+
+The gate builds an isolated external tree with the existing cube primitive and
+checks v1/v2 loads, two v2 comments, ancestor asset-root inference, the picker
+accept callback, a rejected `/proc` asset root, and `/dev/null`/`/proc`
+preset rejection. Five display-free fixture/parser tests run first.

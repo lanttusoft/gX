@@ -857,13 +857,19 @@ def audit(document, source="<inline>", base_dir=None):
         raise ValueError("scene document must be a JSON object")
     if base_dir is None:
         base_dir = ROOT
+    header = document.get("header")
+    if not isinstance(header, dict):
+        header = {}
+    body = document.get("body")
+    if not isinstance(body, dict):
+        body = document
     warnings = []
-    objects = (_classify_models(document, warnings, Path(base_dir))
-               + _classify_lights(document)
-               + _classify_camera(document)
-               + _classify_decals(document)
-               + _classify_emitters(document)
-               + _classify_water(document))
+    objects = (_classify_models(body, warnings, Path(base_dir))
+               + _classify_lights(body)
+               + _classify_camera(body)
+               + _classify_decals(body)
+               + _classify_emitters(body)
+               + _classify_water(body))
     findings = _findings(objects)
     models = [item for item in objects if item["kind"] == "model"]
     summary = {
@@ -893,8 +899,9 @@ def audit(document, source="<inline>", base_dir=None):
     return {
         "schema": 1,
         "source": str(source),
-        "name": document.get("name", ""),
-        "description": document.get("description", ""),
+        "name": header.get("name", body.get("name", "")),
+        "description": header.get("description",
+                                   body.get("description", "")),
         "summary": summary,
         "objects": objects,
         "findings": findings,

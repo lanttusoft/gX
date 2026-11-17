@@ -7,6 +7,8 @@ gX, per their respective licenses.
 
 ## Code
 
+<!-- //ai: attribution audit 2026-11-17 — raymath derivative and CPU SDF credit. -->
+
 ### raylib 6.0 — zlib/libpng
 - Location: `external/raylib/` (vendored in the public beta); full license:
   `license/raylib/LICENSE`
@@ -21,9 +23,12 @@ gX, per their respective licenses.
   - `dr_flac` / `dr_mp3` / `dr_wav` — public domain (David Reid)
   - `jar_mod` / `jar_xm` — public domain (Joshua Reisenauer)
   - GLFW (included for cross-platform builds) — zlib (Marcus Geelnard)
-- **raymath v1.5** — zlib/libpng, Ramon Santamaria (@raysan5), part of the
-  raylib distribution. gX's `src/gxmath/` is based on/uses raymath v1.5; the
-  source headers retain the license. Credit and license reference:
+- **raymath v1.5** — zlib/libpng, Copyright (c) 2015-2023 Ramon Santamaria
+  (@raysan5), part of the raylib distribution. gX's `src/gxmath/` is a
+  renamed/modified derivative of raymath v1.5 (matrix, vector, scalar and
+  related helpers); the original copyright and zlib/libpng notice are
+  retained in each gxmath source/header. Upstream:
+  <https://github.com/raysan5/raylib/blob/master/src/raymath.h>. Full license:
   `license/raylib/LICENSE`.
 
 ### Renderer/shader references and adapted algorithms
@@ -35,8 +40,9 @@ gX, per their respective licenses.
   `resources/shader/gfx_fxaa.frag` follows the FXAA 3.11 formulation;
   see `license/fxaa/LICENSE` (3-clause BSD).
 - **Inigo Quilez SDF / smooth-min / normals** — shared SDF primitives and
-  operators in `resources/shader/common/` follow IQ's published formulations;
-  MIT, see `license/iq/LICENSE`.
+  operators in `resources/shader/common/` and their CPU counterparts in
+  `src/gxmath/sdf.c` follow IQ's published formulations; MIT, see
+  `license/iq/LICENSE`.
 - **Ashima Arts / Stefan Gustavson simplex noise** —
   `resources/shader/common/noise.glsl` uses the Ashima simplex-noise
   formulation; MIT, see `license/ashima/LICENSE`.

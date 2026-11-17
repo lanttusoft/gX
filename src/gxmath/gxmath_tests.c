@@ -177,6 +177,26 @@ static gX_I32 gX_Tests_Quaternions(gX_I0) {
     q2 = gX_F32Qua_FromMatrix(mat);
     CHECK(gX_F32Qua_Equals(q1, q2));
 
+    // Vector-to-vector: parallel, antiparallel, non-unit and zero inputs.
+    qr = gX_F32Qua_FromVector3ToVector3((gX_F32v3){1, 0, 0},
+        (gX_F32v3){1, 0, 0});
+    gX_F32v3 mapped = gX_F32v3_RotateByQuaternion((gX_F32v3){1, 0, 0}, qr);
+    CHECK_FEQ(mapped.x, 1.0f);
+    qr = gX_F32Qua_FromVector3ToVector3((gX_F32v3){1, 0, 0},
+        (gX_F32v3){-1, 0, 0});
+    mapped = gX_F32v3_RotateByQuaternion((gX_F32v3){1, 0, 0}, qr);
+    CHECK_FEQ(mapped.x, -1.0f);
+    CHECK_FEQ(mapped.y, 0.0f);
+    CHECK_FEQ(mapped.z, 0.0f);
+    qr = gX_F32Qua_FromVector3ToVector3((gX_F32v3){0, 2, 0},
+        (gX_F32v3){0, 0, 3});
+    mapped = gX_F32v3_RotateByQuaternion((gX_F32v3){0, 1, 0}, qr);
+    CHECK_FEQ(mapped.y, 0.0f);
+    CHECK_FEQ(mapped.z, 1.0f);
+    qr = gX_F32Qua_FromVector3ToVector3((gX_F32v3){0, 0, 0},
+        (gX_F32v3){1, 0, 0});
+    CHECK_FEQ(qr.w, 1.0f);
+
     // Slerp
     q1 = gX_F32Qua_Identity();
     q2 = gX_F32Qua_FromAxisAngle((gX_F32v3){0,1,0}, gX_PI);
@@ -198,6 +218,21 @@ static gX_I32 gX_Tests_MatrixCorrespondence(gX_I0)
     CHECK(sizeof(Labelled) == sizeof(Raw));
     memcpy(Raw,&Labelled,sizeof(Raw));
     for (gX_U32 Index = 0; Index < 16; Index++) CHECK(Raw[Index] == Expected[Index]);
+    //ai: logical m-index is row-major; &m0 is the physical column-major
+    //   layout, so translation is m12 logically and raw offset 3 physically.
+    gX_F32a16 Logical = gX_Matrix_To_F32a16(Labelled);
+    for (gX_U32 Index = 0; Index < 16; Index++)
+        CHECK_FEQ(Logical.v[Index],(gX_F32)Index);
+    gX_Matrix Translated = gX_Matrix_Translate(2.0f,3.0f,5.0f);
+    gX_F32 TranslatedRaw[16];
+    memcpy(TranslatedRaw,&Translated,sizeof(TranslatedRaw));
+    CHECK_FEQ(TranslatedRaw[3],2.0f);
+    CHECK_FEQ(TranslatedRaw[7],3.0f);
+    CHECK_FEQ(TranslatedRaw[11],5.0f);
+    gX_F32a16 TranslatedLogical = gX_Matrix_To_F32a16(Translated);
+    CHECK_FEQ(TranslatedLogical.v[12],2.0f);
+    CHECK_FEQ(TranslatedLogical.v[13],3.0f);
+    CHECK_FEQ(TranslatedLogical.v[14],5.0f);
     gX_Matrix Translate = gX_Matrix_Identity();
     gX_Matrix Scale = gX_Matrix_Identity();
     Translate.m12 = 2.0f;

@@ -101,8 +101,9 @@ gX_I0 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count);
 gX_I0 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices);
 
 //opencode: upload a 4×4 matrix uniform with optional transpose.
-//   Unlike rlSetUniformMatrix, this accepts a transpose flag for
-//   row-major → column-major conversion (gxmath convention).
+//   gxmath's logical m-index is row-major, while &matrix.m0 is physical
+//   column-major storage; transpose=1 uploads the logical transpose used
+//   by the `M * vec` shaders.
 gX_I0 gX_RHI_UniformMatrix(gX_I32 location, gX_U32 count,
     gX_I1 transpose, const gX_F32 *value);
 

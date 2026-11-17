@@ -49,6 +49,8 @@ Start here:
 - [Static analysis and type gates](static_analysis.md) — compiler probes,
   libclang type audit, the clang-tidy diff gate, and opt-in hardening/Clang
   build lanes.
+- [Subsystem audits — November 2026](subsystem_audits_2026-11.md) — read-only
+  gxmath/common/wrappers/backend audits and their remediation ledger.
 - [Lean size gate](lean_gate.md), [Lean proof audit](lean_proofs.md),
   [proof inventory](proof_inventory.md).
 - [Source-lineage audit](source_lineage_audit.md) — citation/self-reuse review
@@ -155,6 +157,8 @@ Start here:
   accessibility phases.
 - [GFX editor scene audit](gfx_scene_audit.md) — CPU-only object classifier and
   conservative overlap/authoring detector for saved editor scenes.
+- [GFX preset envelope and external presets](presets.md) — v1/v2 dual-read,
+  header/comments, asset roots and the external-path guard.
 - [gX v0.2 Front-End Design Specification](frontend_design.md)
 - [GUI Template Audit (v0.1.40)](gui_audit.md)
 - [gX GUI Audit - 2026-09-12 (v0.6.32)](gui_audit_2026-09.md)

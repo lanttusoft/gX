@@ -1,11 +1,16 @@
 /**********************************************************************************************
 *
 *   gxmath/gxmath.h
-*   Copyright (c) 2025 nauris
+*   Copyright (c) 2025 lanttu
 * 
 *   Uses functions from: raymath v1.5
-* 
-* 
+*
+*   gX's gxmath is a renamed/modified derivative of raymath v1.5
+*   (raylib, zlib/libpng). The original copyright and license notice are
+*   retained below. Upstream:
+*   https://github.com/raysan5/raylib/blob/master/src/raymath.h
+*
+*
 *   <raymath> LICENSE: zlib/libpng
 * 
 *   Copyright (c) 2015-2023 Ramon Santamaria (@raysan5)
@@ -27,6 +32,7 @@
 *
 **********************************************************************************************/
 
+//ai: attribution audit 2026-11-17 — lanttu copyright and raymath derivative credit.
 //opencode: Ported fast trig and math utilities from gamemath; umbrella header for all gxmath modules
 
 #ifndef GXMATH_H

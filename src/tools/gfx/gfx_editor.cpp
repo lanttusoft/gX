@@ -258,6 +258,11 @@ static gX_I1 s_fontFilesLoaded = 0;
 static gX_I8 s_materialSearch[128] = { 0 };
 //opencode: defer nested browser load confirmation to the inspector popup scope.
 static gX_I1 s_presetConfirmPending = 0;
+//ai: v2 header comments are read-only until the v2 writer/migration slice.
+#define GX_GFX_PRESET_COMMENTS 8
+static gX_I8 s_presetComments[GX_GFX_PRESET_COMMENTS][256];
+static gX_I32 s_presetCommentCount = 0;
+static gX_I1 s_presetV2 = 0;
 //opencode: existing preset files require an explicit overwrite confirmation.
 static gX_I1 s_presetOverwritePending = 0;
 static gX_I1 s_headlessPresetSaveDone = 0;
@@ -752,6 +757,7 @@ static gX_I1 s_headlessAssetRootCheckDone = 0;
 static gX_I1 s_headlessAssetBrowserDone = 0;
 //ai: GX-I043 — headless preset picker open for command/picker captures.
 static gX_I1 s_headlessPresetPickerDone = 0;
+static gX_I1 s_headlessPickerAcceptDone = 0;
 //ai: GX-I043 — mark the preset document dirty for document-state captures.
 static gX_I1 s_headlessPresetTouchDone = 0;
 static gX_I1 s_headlessSceneAuditDone = 0;
@@ -1381,6 +1387,59 @@ static gX_I0 gfx_preset_assets_release(gX_I0) {
     }
 }
 
+//ai: v2 comments are human notes, never schema fields or asset paths.
+static gX_I0 gfx_preset_comments_clear(gX_I0) {
+    s_presetCommentCount = 0;
+    s_presetV2 = 0;
+    for (gX_I32 i = 0; i < GX_GFX_PRESET_COMMENTS; i++)
+        s_presetComments[i][0] = 0;
+}
+
+static gX_I0 gfx_preset_comments_read(const gX_I8 *path) {
+    gfx_preset_comments_clear();
+    struct json_object *root = json_object_from_file((char *)path);
+    if (!root) return;
+    struct json_object *body = root;
+    struct json_object *bodyObj = NULL;
+    if (json_object_object_get_ex(root, "body", &bodyObj)
+        && gfx_material_json_is_type(bodyObj, json_type_object)) {
+        body = bodyObj;
+        s_presetV2 = 1;
+    }
+    struct json_object *comments = NULL;
+    if (json_object_object_get_ex(root, "comments", &comments) && comments) {
+        if (gfx_material_json_is_type(comments, json_type_array)) {
+            gX_U32 count = json_object_array_length(comments);
+            for (gX_U32 i = 0; i < count && s_presetCommentCount
+                    < GX_GFX_PRESET_COMMENTS; i++) {
+                struct json_object *entry = json_object_array_get_idx(comments, i);
+                if (!entry) continue;
+                if (gfx_material_json_is_type(entry, json_type_string)) {
+                    snprintf((char *)s_presetComments[s_presetCommentCount++],
+                        sizeof(s_presetComments[0]), "%s",
+                        json_object_get_string(entry));
+                } else if (gfx_material_json_is_type(entry, json_type_object)) {
+                    struct json_object *text = NULL;
+                    if (json_object_object_get_ex(entry, "text", &text)
+                        && gfx_material_json_is_type(text, json_type_string)) {
+                        snprintf((char *)s_presetComments[s_presetCommentCount++],
+                            sizeof(s_presetComments[0]), "%s",
+                            json_object_get_string(text));
+                    }
+                }
+            }
+        } else if (gfx_material_json_is_type(comments, json_type_string)) {
+            snprintf((char *)s_presetComments[s_presetCommentCount++],
+                sizeof(s_presetComments[0]), "%s",
+                json_object_get_string(comments));
+        }
+    }
+    (void)body;
+    gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: comments=%d v2=%d",
+        s_presetCommentCount, (gX_I32)s_presetV2);
+    json_object_put(root);
+}
+
 //ai: GX-I043 — one shared picker; accepting a preset only stages the path
 //   and opens the existing replace confirmation.
 static gX_I0 gfx_preset_picker_accept(const gX_I8 *path, gX_I0 *user) {
@@ -1389,6 +1448,7 @@ static gX_I0 gfx_preset_picker_accept(const gX_I8 *path, gX_I0 *user) {
     snprintf(s_presetPath, sizeof(s_presetPath), "%s", path);
     snprintf(s_presetSelectedPath, sizeof(s_presetSelectedPath), "%s", path);
     s_presetConfirmPending = 1;
+    s_inspectorPanelOpen = 1;
     gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: accept %s", s_presetPath);
 }
 
@@ -1487,8 +1547,13 @@ static gX_I0 gfx_cameras_preset_write(const gX_I8 *path) {
 static gX_I0 gfx_cameras_preset_read(const gX_I8 *path) {
     struct json_object *root = json_object_from_file((char *)path);
     if (!root) return;
+    struct json_object *body = root;
+    struct json_object *bodyObj = NULL;
+    if (json_object_object_get_ex(root, "body", &bodyObj)
+        && gfx_material_json_is_type(bodyObj, json_type_object))
+        body = bodyObj;
     struct json_object *array = NULL;
-    if (json_object_object_get_ex(root, "cameras", &array)
+    if (json_object_object_get_ex(body, "cameras", &array)
         && gfx_material_json_is_type(array, json_type_array)) {
         s_cameraCount = 0;
         gX_U32 entries = json_object_array_length(array);
@@ -2971,6 +3036,7 @@ static gX_I0 gfx_mirror_snapshots_clear(gX_I0);
 //opencode: reset transient editor state after a preset replaces the live
 //   model/light heaps, including the Sky Lab's derived sun sliders.
 static gX_I0 gfx_preset_load(gX_RendererGFX *gfx) {
+    gfx_preset_comments_clear();
     if (!s_presetPath[0]) {
         gfx_preset_set_status("Load failed: enter a preset path", 0);
         return;
@@ -2981,6 +3047,7 @@ static gX_I0 gfx_preset_load(gX_RendererGFX *gfx) {
         return;
     }
     if (gX_RendererGFX_Preset_Load_New(gfx, s_presetPath) == 0) {
+        gfx_preset_comments_read(s_presetPath);
         gfx_cameras_preset_read(s_presetPath);
         s_selLight = -1;
         s_selModel = -1;
@@ -3021,6 +3088,7 @@ static gX_I0 gfx_preset_load(gX_RendererGFX *gfx) {
         }
         gfx_preset_set_status("Preset loaded", 1);
     } else {
+        gfx_preset_comments_clear();
         gfx_preset_set_status("Preset load failed", 0);
         GX_ERROR_SET(GX_ERR_PARSE, "preset load failed: %s", s_presetPath);
     }
@@ -3035,6 +3103,7 @@ static gX_I1 gfx_preset_cmd_enabled(gX_I0 *user) {
 
 static gX_I0 gfx_preset_cmd_load(gX_I0 *user) {
     (void)user;
+    s_inspectorPanelOpen = 1;
     gfx_preset_picker_open();
 }
 
@@ -3122,6 +3191,20 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
             IM_COL32(255, 244, 224, 255)))
         gX_EditorCommands_Run("gfx.preset.save");
     if (ImGui::Button("Load preset")) gX_EditorCommands_Run("gfx.preset.load");
+    //ai: external typed path uses the same confirmation flow as the picker.
+    if (ImGui::Button("Load path")) {
+        if (!s_presetPath[0]) {
+            gfx_preset_set_status("Load failed: enter a preset path", 0);
+        } else {
+            s_inspectorPanelOpen = 1;
+            s_presetConfirmPending = 1;
+            gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: typed path %s",
+                s_presetPath);
+        }
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Load the typed path; external presets resolve assets "
+            "relative to the preset tree.");
     if (ImGui::Button("Reload current"))
         gX_EditorCommands_Run("gfx.preset.reload");
     if (s_presetStatus[0]) {
@@ -3130,12 +3213,24 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
             : ImVec4(1.0f, 0.45f, 0.35f, 1.0f);
         ImGui::TextColored(color, "%s", s_presetStatus);
     }
+    if (s_presetCommentCount > 0
+        && ImGui::CollapsingHeader("Comments (v2)")) {
+        for (gX_I32 ci = 0; ci < s_presetCommentCount; ci++)
+            ImGui::TextWrapped("%s", (const char *)s_presetComments[ci]);
+        if (s_presetV2)
+            ImGui::TextDisabled("v1 save drops comments until the v2 migration.");
+    }
     if (ImGui::BeginPopupModal("Confirm GFX preset load", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextWrapped("This replaces the live GFX scene and renderer settings.");
         if (gX_EditorDocument_Dirty(document))
             ImGui::TextColored(ImVec4(1.0f, 0.76f, 0.35f, 1.0f),
                 "Unsaved preset changes will be lost.");
         ImGui::Text("File: %s", s_presetPath);
+        if (s_presetPath[0] == '/' || strstr((const char *)s_presetPath, "..")
+            || !strstr((const char *)s_presetPath, "resources/"))
+            ImGui::TextColored(ImVec4(1.0f, 0.76f, 0.35f, 1.0f),
+                "External preset: local assets resolve under the preset tree; "
+                "only load files you trust.");
         if (ImGui::Button("Load and replace")) {
             gfx_preset_load(gfx);
             ImGui::CloseCurrentPopup();
@@ -8490,6 +8585,17 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         gfx_preset_picker_open();
         s_headlessPresetPickerDone = 1;
         gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: headless picker open");
+    }
+    const char *pickerAccept = getenv("GX_EDITOR_PICKER_ACCEPT");
+    if (pickerAccept && pickerAccept[0] && !s_headlessPickerAcceptDone
+        && maindata.frameCount >= 5 && gX_EditorPicker_IsOpen()) {
+        if (strcmp((const char *)pickerAccept, "@") == 0)
+            gX_EditorPicker_AcceptSelected();
+        else
+            gX_EditorPicker_Accept((const gX_I8 *)pickerAccept);
+        s_headlessPickerAcceptDone = 1;
+        gX_TraceLog(gX_LOG_INFO, "EDITOR_PICKER: headless accept %s",
+            pickerAccept);
     }
     const char *assetBrowser = getenv("GX_GFX_ASSET_BROWSER");
     if (assetBrowser && assetBrowser[0] && !s_headlessAssetBrowserDone

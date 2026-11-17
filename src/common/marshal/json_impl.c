@@ -41,6 +41,8 @@
 #include <string.h>
 #include <errno.h>
 #include <math.h>
+#include <stdint.h>
+#include <limits.h>
 
 #include "json_impl.h"
 
@@ -169,8 +171,17 @@ json_bool json_object_get_boolean(const struct json_object *obj) {
 int32_t json_object_get_int(const struct json_object *obj) {
     if (!obj) return 0;
     switch (obj->o_type) {
-        case json_type_int:     return (int32_t)obj->o.c_int64;
-        case json_type_double:  return (int32_t)obj->o.c_double;
+        case json_type_int:
+            if (obj->o.c_int64 > INT32_MAX) return INT32_MAX;
+            if (obj->o.c_int64 < INT32_MIN) return INT32_MIN;
+            return (int32_t)obj->o.c_int64;
+        case json_type_double: {
+            double value = obj->o.c_double;
+            if (!isfinite(value)) return 0;
+            if (value >= 2147483648.0) return INT32_MAX;
+            if (value <= -2147483649.0) return INT32_MIN;
+            return (int32_t)value;
+        }
         case json_type_boolean: return obj->o.c_boolean;
         default:                return 0;
     }
@@ -180,7 +191,13 @@ int64_t json_object_get_int64(const struct json_object *obj) {
     if (!obj) return 0;
     switch (obj->o_type) {
         case json_type_int:     return obj->o.c_int64;
-        case json_type_double:  return (int64_t)obj->o.c_double;
+        case json_type_double: {
+            double value = obj->o.c_double;
+            if (!isfinite(value)) return 0;
+            if (value >= 9223372036854775808.0) return INT64_MAX;
+            if (value <= -9223372036854775809.0) return INT64_MIN;
+            return (int64_t)value;
+        }
         case json_type_boolean: return obj->o.c_boolean;
         default:                return 0;
     }
@@ -546,6 +563,7 @@ static struct json_object *parse_string(parser *ps) {
                     return NULL;
             }
         } else {
+            if ((unsigned char)c < 0x20) { free(s.buf); return NULL; }
             sbuf_appendc(&s, c);
             ps->p++;
         }

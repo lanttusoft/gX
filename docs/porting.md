@@ -111,11 +111,21 @@ to take the feature-first path instead):
   `src/renderer/gfx/constants.h` (SSR=1 SCENE=2 DEPTH=3 ... CSM_ARRAY=10
   COOKIE=11 SHADOW=8).
 - **Matrix convention (REAFFIRMED 2026-09-07 — do not flip to GL_FALSE)**:
-  gxmath is row-major; upload with glUniformMatrix4fv GL_TRUE. Every
-  shader uses `M * vec` column form, and ~100 3D call sites pass
-  transpose=1 (`gX_RHI_UniformMatrix(..., 1, ...)`; the
-  `gX_Shader_SetValue_Matrix` wrapper hardcodes 1). Never raylib's
-  MatrixMultiply on gxmath data.
+  gxmath is row-major by logical `m` index: `m0..m3` are row 0, `m4..m7`
+  row 1, and `gX_Matrix_Multiply` is the ordinary row-major product. The
+  physical struct declaration is column-major (`m0,m4,m8,m12` is physical
+  row 0), so `&matrix.m0` is the transpose in row-major memory. Uploading
+  `&matrix.m0` with GL_TRUE gives GLSL the logical transpose, matching the
+  row-vector action `gX_F32v3_Transform` (`M^T * v`). Every shader uses
+  `M * vec` column form, and ~100 3D call sites pass transpose=1
+  (`gX_RHI_UniformMatrix(..., 1, ...)`; `gX_Shader_SetValue_Matrix` uses 1
+  for raw RHI programs and raylib's `SetShaderValueMatrix` for backend
+  programs). Never raylib's MatrixMultiply on gxmath data.
+  <!-- //ai: matrix logical/physical storage audit 2026-11-17. -->
+  - `gX_Matrix_To_F32a16` returns the logical row-major array, not the
+    physical `&m0` layout; the two need opposite upload flags.
+  - The RHI matrix stack (`gX_RHI_Matrix_Mult`) takes the physical layout
+    (`&matrix.m0`), not the `gX_Matrix_To_F32a16` array.
   - **Readback trap**: `glGetUniformfv` on a GL_TRUE upload returns the
     authored float order (round-trip identity) — a readback "match" says
     nothing about the flag. Only a render (or an asymmetric-matrix probe)

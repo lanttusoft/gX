@@ -47,6 +47,8 @@ typedef struct gX_EditorPickerRequest
 } gX_EditorPickerRequest;
 
 gX_I0 gX_EditorPicker_Open(const gX_EditorPickerRequest *request);
+gX_I0 gX_EditorPicker_Accept(const gX_I8 *path);
+gX_I0 gX_EditorPicker_AcceptSelected(gX_I0);
 gX_I0 gX_EditorPicker_Draw(gX_I0);
 gX_I1 gX_EditorPicker_IsOpen(gX_I0);
 

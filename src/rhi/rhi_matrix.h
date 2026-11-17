@@ -42,6 +42,8 @@ gX_I0     gX_RHI_Matrix_LoadIdentity(gX_I0);
 gX_I0     gX_RHI_Matrix_Translate(gX_F32 x, gX_F32 y, gX_F32 z);
 gX_I0     gX_RHI_Matrix_Rotate(gX_F32 angle, gX_F32 x, gX_F32 y, gX_F32 z);
 gX_I0     gX_RHI_Matrix_Scale(gX_F32 x, gX_F32 y, gX_F32 z);
+// mat is the physical gX_Matrix layout (&matrix.m0), not the logical
+// row-major array returned by gX_Matrix_To_F32a16().
 gX_I0     gX_RHI_Matrix_Mult(const gX_F32 *mat);
 gX_I0     gX_RHI_Matrix_Frustum(gX_F64 left, gX_F64 right, gX_F64 bottom, gX_F64 top, gX_F64 near, gX_F64 far);
 gX_I0     gX_RHI_Matrix_Ortho(gX_F64 left, gX_F64 right, gX_F64 bottom, gX_F64 top, gX_F64 near, gX_F64 far);

@@ -41,6 +41,8 @@
 #include "rhi/rhi_fbo.h"
 #include "rhi/rhi_tex.h"
 #include "rhi/rhi_event_log.h"
+#include "rhi/rhi_matrix.h"
+#include "gxmath/matrix.h"
 #include "common/types/3d.h"
 #include "resource/resource.h"
 #include "module/devcube_phase.h"
@@ -168,6 +170,30 @@ static gX_I32 gX_Tests_RHIErrorCodes(gX_I0)
     if (gX_RHI_Tex_Samples(0) != 0) errors++;
     if (gX_Error_Get()->code != GX_ERR_NONE) errors++;
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "RHI ERROR CODE tests: all passed");
+    return errors;
+}
+
+//ai: the RHI matrix stack consumes &matrix.m0 (physical layout); the logical
+//   row-major array from gX_Matrix_To_F32a16 is a different representation.
+static gX_I32 gX_Tests_RHIMatrixLayout(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Matrix translate = gX_Matrix_Translate(2.0f,3.0f,5.0f);
+    gX_F32a16 logical = gX_Matrix_To_F32a16(translate);
+    if (fabsf(logical.v[12] - 2.0f) > 0.0001f
+        || fabsf(logical.v[13] - 3.0f) > 0.0001f
+        || fabsf(logical.v[14] - 5.0f) > 0.0001f) errors++;
+    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+    gX_RHI_Matrix_Push();
+    gX_RHI_Matrix_LoadIdentity();
+    gX_RHI_Matrix_Mult(&translate.m0);
+    gX_Matrix result = gX_RHI_Matrix_GetModelview();
+    if (fabsf(result.m12 - 2.0f) > 0.0001f
+        || fabsf(result.m13 - 3.0f) > 0.0001f
+        || fabsf(result.m14 - 5.0f) > 0.0001f) errors++;
+    gX_RHI_Matrix_Pop();
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "RHI MATRIX layout tests: all passed");
     return errors;
 }
 
@@ -4444,6 +4470,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ScreenshotPath();
 #if gX_ENABLE_RENDERER == 1
     errors += gX_Tests_RHIErrorCodes();
+    errors += gX_Tests_RHIMatrixLayout();
 #endif
     errors += gX_Msg_Tests();
     errors += gX_HashMap_Tests();

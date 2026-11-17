@@ -32,6 +32,7 @@
 
 #include "quaternion.h"
 #include "scalar.h"
+#include "vector3.h"
 #include "macros.h"
 #include <math.h>
 
@@ -154,17 +155,28 @@ gX_F32Qua gX_F32Qua_Slerp(gX_F32Qua q1, gX_F32Qua q2, gX_F32 amount) {
 }
 
 gX_F32Qua gX_F32Qua_FromVector3ToVector3(gX_F32v3 from, gX_F32v3 to) {
-    gX_F32Qua r = {0};
-    gX_F32 cos2Theta = from.x*to.x + from.y*to.y + from.z*to.z;
+    gX_F32Qua identity = {0.0f, 0.0f, 0.0f, 1.0f};
+    gX_F32 fromLength = sqrtf(from.x*from.x + from.y*from.y + from.z*from.z);
+    gX_F32 toLength = sqrtf(to.x*to.x + to.y*to.y + to.z*to.z);
+    if (fromLength <= 1.0e-8f || toLength <= 1.0e-8f) return identity;
+    gX_F32v3 a = gX_F32v3_Normalize(from);
+    gX_F32v3 b = gX_F32v3_Normalize(to);
+    gX_F32 cosine = a.x*b.x + a.y*b.y + a.z*b.z;
+    if (cosine < -0.999999f) {
+        gX_F32v3 axis = fabsf(a.x) > fabsf(a.z)
+            ? (gX_F32v3){-a.y, a.x, 0.0f}
+            : (gX_F32v3){0.0f, -a.z, a.y};
+        axis = gX_F32v3_Normalize(axis);
+        if (axis.x*axis.x + axis.y*axis.y + axis.z*axis.z <= 1.0e-8f)
+            return identity;
+        return (gX_F32Qua){axis.x, axis.y, axis.z, 0.0f};
+    }
     gX_F32v3 cross = {
-        from.y*to.z - from.z*to.y,
-        from.z*to.x - from.x*to.z,
-        from.x*to.y - from.y*to.x
+        a.y*b.z - a.z*b.y,
+        a.z*b.x - a.x*b.z,
+        a.x*b.y - a.y*b.x
     };
-    r.x = cross.x;
-    r.y = cross.y;
-    r.z = cross.z;
-    r.w = 1.0f + cos2Theta;
+    gX_F32Qua r = {cross.x, cross.y, cross.z, 1.0f + cosine};
     return gX_F32Qua_Normalize(r);
 }
 
