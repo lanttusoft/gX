@@ -23,7 +23,7 @@
   {
    "match": "resources/model/teapot.glb",
    "origin": "public-domain",
-   "license": "Utah teapot dataset (public domain), project-exported",
+   "license": "Utah teapot dataset (public domain), project-exported; duplicated seam normals averaged by scripts/smooth_glb_normals.py",
    "publish": "keep"
   },
   {
