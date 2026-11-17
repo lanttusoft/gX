@@ -51,8 +51,9 @@ AUDIT_JSON=/tmp/opencode/audit-summary.json \
 ```
 
 `audit_summary.py --context release` turns a required capability skip into
-`BLOCKED`. `audit-summary-full` uses that context. A skip is not a pass and is
-never cached as one.
+`BLOCKED`. `audit-summary-full` uses that context and writes the machine-readable
+matrix to `certificates/audit-summary.json` by default (`AUDIT_SUMMARY_JSON` overrides
+the path). A skip is not a pass and is never cached as one.
 
 The certificate is written under `certificates/` unless `--out` or
 `--no-write` is used. `CERTIFIED` requires every required gate and evidence

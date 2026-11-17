@@ -31,6 +31,7 @@
 BUILD_TYPE ?= Debug
 #opencode: gate parallelism for the audit summaries (2 = light on the desktop).
 AUDIT_JOBS ?= 2
+AUDIT_SUMMARY_JSON ?= certificates/audit-summary.json
 
 #ai: opt-in math soak size; admission remains at the script default (64).
 MATH_SOAK_PROBES ?= 1024
@@ -1597,7 +1598,7 @@ audit-summary: all
 #opencode: full GPU audit summary — adds the editor/preset gates.
 audit-summary-full: all
 	@echo "== [gX CI] GPU audit summary (full) =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --context release --jobs $(AUDIT_JOBS)
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --context release --jobs $(AUDIT_JOBS) --json $(AUDIT_SUMMARY_JSON)
 
 #opencode: gate manifest contract and changed-only planner.
 .PHONY: gates-check gates-list gates-plan gates-run evidence-check
