@@ -1,0 +1,29 @@
+# gX tools
+
+<!-- //ai: generated from tools.toml by scripts/tool_index.py; do not edit by hand. -->
+
+Curated purpose, ownership and documentation index. Gate commands, tiers
+and inputs stay in `gates.toml`.
+
+| Tool | Kind | Purpose | Entry point | Gate | Status | Owner | Docs | Ideas |
+|---|---|---|---|---|---|---|---|---|
+| `audit-summary` | runner | Run the curated gate set and report one pass/skip/block table | `scripts/audit_summary.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
+| `certify` | evidence | Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts | `scripts/certify.py` | certify-check | experimental | tooling | [certification.md](certification.md) | GX-I071 |
+| `evidence-capture` | evidence | Capture command exit status and hashed logs into an evidence bundle | `scripts/evidence_capture.py` | - | experimental | tooling | [certification.md](certification.md) | GX-I071 |
+| `gate-capabilities` | analysis | Probe optional gate capabilities without installing dependencies | `scripts/gate_capabilities.py` | - | experimental | tooling | [gate_memory.md](gate_memory.md) | GX-I071 |
+| `gate-manifest` | runner | List, plan, run and explain gates from gates.toml | `scripts/gates.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
+| `gfx-layout-analyzer` | analysis | Inventory GFX editor panels, sections, controls and UX findings | `scripts/gfx_layout_analyzer.py` | gfx-layout-analyzer | stable | gui | [gfx_editor_rework.md](gfx_editor_rework.md) | GX-I062 |
+| `gfx-scene-audit` | analysis | Classify scene objects and report conservative overlap/reflection findings | `scripts/gfx_scene_audit.py` | gfx-scene-audit | stable | gui | [gfx_scene_audit.md](gfx_scene_audit.md) | GX-I064 |
+| `lint` | gate | Run the clang-tidy diff gate | `scripts/lint_check.py` | lint | stable | tooling | [static_analysis.md](static_analysis.md) | - |
+| `model-import` | generator | Convert external COLLADA sources offline for the GFX import path | `scripts/model_import.py` | model-import | stable | gui | [tooling_scope.md](tooling_scope.md) | - |
+| `preset-external` | gate | Validate v1/v2 presets, external asset roots and path containment | `scripts/gfx_preset_external_check.py` | gfx-preset-external | stable | gui | [presets.md](presets.md) | GX-I066 |
+| `proof-certify` | evidence | Record proof inventory, executed proof gates and reviewed gaps | `scripts/proof_certify.py` | - | stable | proofs | [lean_proofs.md](lean_proofs.md) | GX-I036 |
+| `reflection-regions` | analysis | Check reflection tile-region sources, partition and coverage | `scripts/reflection_regions.py` | reflection-regions | experimental | renderer | [reflection_pack.md](reflection_pack.md) | GX-I065 |
+| `release` | release | Dry-run-first release status, prepare, admit, package and owner handoff | `scripts/release.py` | - | stable | release | [publish_readiness.md](publish_readiness.md) | GX-I040 |
+| `sbom` | gate | Generate and verify the SPDX software bill of materials | `scripts/sbom.py` | sbom | stable | security | [release_hardening.md](release_hardening.md) | - |
+| `secret-scan` | gate | Scan tracked files for credentials and private material | `scripts/secret_scan.py` | secret-scan | stable | security | [release_hardening.md](release_hardening.md) | - |
+| `symbol-census` | analysis | Count and diff codebase symbols with a checked-in public API baseline | `scripts/symbol_census.py` | symbol-census | experimental | tooling | [static_analysis.md](static_analysis.md) | GX-I069 |
+| `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
+| `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
+
+Total: 18 tools.

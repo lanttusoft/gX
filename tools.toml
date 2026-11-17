@@ -1,0 +1,189 @@
+# gX tool registry (GX-I070)
+#
+# Curated, human-facing metadata for scripts and engine tools. Gate commands,
+# tiers, arguments and inputs stay in gates.toml; this file only says what a
+# tool is for, who owns it, where it is documented and which idea it serves.
+# Start curated; backfill the remaining gate scripts before enabling --strict
+# as an admission requirement.
+
+schema_version = 1
+
+[tool.audit-summary]
+path = "scripts/audit_summary.py"
+purpose = "Run the curated gate set and report one pass/skip/block table"
+kind = "runner"
+gate = ""
+docs = ["docs/gate_memory.md"]
+status = "stable"
+owner = "tooling"
+ideas = []
+
+[tool.certify]
+path = "scripts/certify.py"
+purpose = "Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts"
+kind = "evidence"
+gate = "certify-check"
+docs = ["docs/certification.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I071"]
+
+[tool.evidence-capture]
+path = "scripts/evidence_capture.py"
+purpose = "Capture command exit status and hashed logs into an evidence bundle"
+kind = "evidence"
+gate = ""
+docs = ["docs/certification.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I071"]
+
+[tool.gate-capabilities]
+path = "scripts/gate_capabilities.py"
+purpose = "Probe optional gate capabilities without installing dependencies"
+kind = "analysis"
+gate = ""
+docs = ["docs/gate_memory.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I071"]
+
+[tool.gate-manifest]
+path = "scripts/gates.py"
+purpose = "List, plan, run and explain gates from gates.toml"
+kind = "runner"
+gate = ""
+docs = ["docs/gate_memory.md"]
+status = "stable"
+owner = "tooling"
+ideas = []
+
+[tool.gfx-layout-analyzer]
+path = "scripts/gfx_layout_analyzer.py"
+purpose = "Inventory GFX editor panels, sections, controls and UX findings"
+kind = "analysis"
+gate = "gfx-layout-analyzer"
+docs = ["docs/gfx_editor_rework.md"]
+status = "stable"
+owner = "gui"
+ideas = ["GX-I062"]
+
+[tool.gfx-scene-audit]
+path = "scripts/gfx_scene_audit.py"
+purpose = "Classify scene objects and report conservative overlap/reflection findings"
+kind = "analysis"
+gate = "gfx-scene-audit"
+docs = ["docs/gfx_scene_audit.md"]
+status = "stable"
+owner = "gui"
+ideas = ["GX-I064"]
+
+[tool.lint]
+path = "scripts/lint_check.py"
+purpose = "Run the clang-tidy diff gate"
+kind = "gate"
+gate = "lint"
+docs = ["docs/static_analysis.md"]
+status = "stable"
+owner = "tooling"
+ideas = []
+
+[tool.model-import]
+path = "scripts/model_import.py"
+purpose = "Convert external COLLADA sources offline for the GFX import path"
+kind = "generator"
+gate = "model-import"
+docs = ["docs/tooling_scope.md"]
+status = "stable"
+owner = "gui"
+ideas = []
+
+[tool.preset-external]
+path = "scripts/gfx_preset_external_check.py"
+purpose = "Validate v1/v2 presets, external asset roots and path containment"
+kind = "gate"
+gate = "gfx-preset-external"
+docs = ["docs/presets.md"]
+status = "stable"
+owner = "gui"
+ideas = ["GX-I066"]
+
+[tool.proof-certify]
+path = "scripts/proof_certify.py"
+purpose = "Record proof inventory, executed proof gates and reviewed gaps"
+kind = "evidence"
+gate = ""
+docs = ["docs/lean_proofs.md"]
+status = "stable"
+owner = "proofs"
+ideas = ["GX-I036"]
+
+[tool.reflection-regions]
+path = "scripts/reflection_regions.py"
+purpose = "Check reflection tile-region sources, partition and coverage"
+kind = "analysis"
+gate = "reflection-regions"
+docs = ["docs/reflection_pack.md"]
+status = "experimental"
+owner = "renderer"
+ideas = ["GX-I065"]
+
+[tool.release]
+path = "scripts/release.py"
+purpose = "Dry-run-first release status, prepare, admit, package and owner handoff"
+kind = "release"
+gate = ""
+docs = ["docs/publish_readiness.md"]
+status = "stable"
+owner = "release"
+ideas = ["GX-I040"]
+
+[tool.sbom]
+path = "scripts/sbom.py"
+purpose = "Generate and verify the SPDX software bill of materials"
+kind = "gate"
+gate = "sbom"
+docs = ["docs/release_hardening.md"]
+status = "stable"
+owner = "security"
+ideas = []
+
+[tool.secret-scan]
+path = "scripts/secret_scan.py"
+purpose = "Scan tracked files for credentials and private material"
+kind = "gate"
+gate = "secret-scan"
+docs = ["docs/release_hardening.md"]
+status = "stable"
+owner = "security"
+ideas = []
+
+[tool.symbol-census]
+path = "scripts/symbol_census.py"
+purpose = "Count and diff codebase symbols with a checked-in public API baseline"
+kind = "analysis"
+gate = "symbol-census"
+docs = ["docs/static_analysis.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I069"]
+
+[tool.tool-index]
+path = "scripts/tool_index.py"
+purpose = "Validate tools.toml and generate the searchable docs/tools.md index"
+kind = "analysis"
+gate = "tools-check"
+docs = []
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I070"]
+
+[tool.type-audit]
+path = "scripts/type_audit.py"
+purpose = "Audit the gX type contract through libclang's typed AST"
+kind = "gate"
+gate = "type-audit"
+docs = ["docs/static_analysis.md"]
+status = "stable"
+owner = "tooling"
+ideas = []

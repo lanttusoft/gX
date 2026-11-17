@@ -202,7 +202,7 @@ fails. `make audit-summary-full` uses `--context release`.
 ## Explicit supersede edges and redundancy audit
 
 <!-- //ai: tooling-only audit; explicit edges are the only skip evidence. -->
-As measured 2026-11-17, the manifest has 149 entries, 136 gates in the full
+As measured 2026-11-17, the manifest has 150 entries, 137 gates in the full
 matrix, and three explicit edges: `matrix-quick` → `matrix`, `gui-quick` →
 `gui-matrix`, and `gui-layout-quick` → `gui-layout`. `superseded_by` remains
 the only tier-selection skip mechanism; capability `SKIP`/`BLOCKED` statuses

@@ -44,6 +44,8 @@ Start here:
 - [Certification classes](certification.md) — bronze/silver/gold/platinum/diamond
   as reserved certificate classes, scoped evidence classes and `NOT CERTIFIED`
   artifacts.
+- [Tool registry](tools.md) — generated purpose/owner/gate/docs index for
+  scripts and engine tools, with `tools-check` drift and reference validation.
 - [Publish readiness](publish_readiness.md) — the release operations contract:
   admission evidence, packaging, signing, publish, post-publish verification
   and rollback.

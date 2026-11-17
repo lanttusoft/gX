@@ -976,6 +976,16 @@ cache = "content"
 inputs = ["certificates.toml", "scripts/certify.py", "scripts/test_certify.py", "scripts/gate_capabilities.py", "scripts/gate_manifest.py", "scripts/evidence_capture.py", "scripts/test_gate_capabilities.py", "scripts/test_evidence_capture.py", "gates.toml"]
 description = "Certificate class manifest, reserved ladder, capability metadata and gate-coverage validation."
 
+#ai: GX-I070 curated tool metadata, ownership and generated index.
+[gate.tools-check]
+script = "tool_index.py"
+args = ["--check"]
+tier = ["quick"]
+group = "tooling"
+cache = "content"
+inputs = ["tools.toml", "scripts/tool_index.py", "scripts/test_tool_index.py", "docs/tools.md", "gates.toml"]
+description = "Tool registry validation and generated docs/tools.md drift check."
+
 #ai: PBR specular occlusion — GTAO-derived view/roughness term, forced-AO A/B.
 [gate.gfx-specular-occlusion]
 script = "gfx_specular_occlusion_check.py"
