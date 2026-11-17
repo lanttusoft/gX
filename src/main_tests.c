@@ -4390,6 +4390,35 @@ static gX_I32 gX_Tests_SettingsUI(void) {
             gX_TraceLog(gX_LOG_ERROR, "SETTINGS_UI_TEST FAIL: expert gate");
             errors++;
         }
+        //ai: per-domain overrides inherit the global level by default and
+        //   only affect their own domain.
+        gX_I32 savedMaterials = settings.uiLevelMaterials;
+        gX_I32 savedLights = settings.uiLevelLights;
+        settings.uiLevel = GX_SETTINGS_UI_BASIC;
+        settings.uiLevelMaterials = -1;
+        settings.uiLevelLights = -1;
+        if (gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_MATERIALS)
+                != GX_SETTINGS_UI_BASIC
+            || gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_LIGHTS)
+                != GX_SETTINGS_UI_BASIC) {
+            gX_TraceLog(gX_LOG_ERROR, "SETTINGS_UI_TEST FAIL: domain inherit");
+            errors++;
+        }
+        settings.uiLevelMaterials = GX_SETTINGS_UI_EXPERT;
+        settings.uiLevelLights = GX_SETTINGS_UI_ADVANCED;
+        if (gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_MATERIALS)
+                != GX_SETTINGS_UI_EXPERT
+            || !gX_Settings_UILevelAllowsDomain(
+                GX_SETTINGS_UI_DOMAIN_MATERIALS, GX_SETTINGS_UI_EXPERT)
+            || gX_Settings_UILevelAllowsDomain(
+                GX_SETTINGS_UI_DOMAIN_LIGHTS, GX_SETTINGS_UI_EXPERT)
+            || gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_LIGHTS)
+                != GX_SETTINGS_UI_ADVANCED) {
+            gX_TraceLog(gX_LOG_ERROR, "SETTINGS_UI_TEST FAIL: domain override");
+            errors++;
+        }
+        settings.uiLevelMaterials = savedMaterials;
+        settings.uiLevelLights = savedLights;
         settings.uiLevel = savedLevel;
     }
     //ai: virtual-screen apply must keep the window size out of the path and

@@ -375,25 +375,63 @@ static gX_RendererGFX *gfx_state(gX_I0) {
 typedef struct GfxUiTraceRow {
     const gX_I8 *name;
     gX_I32 level;
+    gX_I32 domain;
     gX_I1 isLab;
     gX_I1 visible;
 } GfxUiTraceRow;
 
 //ai: trace rows are stable string literals so the first-seen cache can key
-//   on pointers without owning any strings.
-static gX_I0 gfx_ui_trace(gX_I1 isLab, const gX_I8 *name,
-    gX_Settings_UILevel minimum, gX_I1 visible)
+//   on pointers without owning any strings. Domain rows append
+//   domain=materials|lights; older parsers read the prefix.
+static gX_I0 gfx_ui_trace_ex(gX_I1 isLab, const gX_I8 *name,
+    gX_Settings_UILevel minimum, gX_I1 visible, gX_I32 domain)
 {
     const gX_I8 *trace = getenv("GX_UI_TRACE");
     if (!trace || !trace[0] || trace[0] == '0') return;
-    static GfxUiTraceRow rows[64];
+    static GfxUiTraceRow rows[96];
     static gX_U32 rowCount = 0;
     gX_I32 level = (gX_I32)gX_Settings_UILevelEffective();
     for (gX_U32 i = 0; i < rowCount; i++) {
         if (rows[i].isLab != isLab || rows[i].name != name
-            || rows[i].level != level) continue;
+            || rows[i].level != level || rows[i].domain != domain) continue;
         if (rows[i].visible == visible) return;
         rows[i].visible = visible;
+        if (domain >= 0)
+            gX_TraceLog(gX_LOG_INFO,
+                "GFX_UI_%s: level=%s name=%s min=%s visible=%d domain=%s",
+                isLab ? "LAB" : "SECTION",
+                (const char *)gX_Settings_UILevelName(level),
+                (const char *)name,
+                (const char *)gX_Settings_UILevelName((gX_I32)minimum),
+                (gX_I32)visible,
+                (const char *)gX_Settings_UIDomainName(domain));
+        else
+            gX_TraceLog(gX_LOG_INFO,
+                "GFX_UI_%s: level=%s name=%s min=%s visible=%d",
+                isLab ? "LAB" : "SECTION",
+                (const char *)gX_Settings_UILevelName(level),
+                (const char *)name,
+                (const char *)gX_Settings_UILevelName((gX_I32)minimum),
+                (gX_I32)visible);
+        return;
+    }
+    if (rowCount >= sizeof(rows) / sizeof(rows[0])) return;
+    rows[rowCount].isLab = isLab;
+    rows[rowCount].name = name;
+    rows[rowCount].level = level;
+    rows[rowCount].domain = domain;
+    rows[rowCount].visible = visible;
+    rowCount++;
+    if (domain >= 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "GFX_UI_%s: level=%s name=%s min=%s visible=%d domain=%s",
+            isLab ? "LAB" : "SECTION",
+            (const char *)gX_Settings_UILevelName(level),
+            (const char *)name,
+            (const char *)gX_Settings_UILevelName((gX_I32)minimum),
+            (gX_I32)visible,
+            (const char *)gX_Settings_UIDomainName(domain));
+    else
         gX_TraceLog(gX_LOG_INFO,
             "GFX_UI_%s: level=%s name=%s min=%s visible=%d",
             isLab ? "LAB" : "SECTION",
@@ -401,21 +439,12 @@ static gX_I0 gfx_ui_trace(gX_I1 isLab, const gX_I8 *name,
             (const char *)name,
             (const char *)gX_Settings_UILevelName((gX_I32)minimum),
             (gX_I32)visible);
-        return;
-    }
-    if (rowCount >= sizeof(rows) / sizeof(rows[0])) return;
-    rows[rowCount].isLab = isLab;
-    rows[rowCount].name = name;
-    rows[rowCount].level = level;
-    rows[rowCount].visible = visible;
-    rowCount++;
-    gX_TraceLog(gX_LOG_INFO,
-        "GFX_UI_%s: level=%s name=%s min=%s visible=%d",
-        isLab ? "LAB" : "SECTION",
-        (const char *)gX_Settings_UILevelName(level),
-        (const char *)name,
-        (const char *)gX_Settings_UILevelName((gX_I32)minimum),
-        (gX_I32)visible);
+}
+
+static gX_I0 gfx_ui_trace(gX_I1 isLab, const gX_I8 *name,
+    gX_Settings_UILevel minimum, gX_I1 visible)
+{
+    gfx_ui_trace_ex(isLab, name, minimum, visible, -1);
 }
 
 static gX_I1 gfx_ui_section(const gX_I8 *name, gX_Settings_UILevel minimum)
@@ -423,6 +452,28 @@ static gX_I1 gfx_ui_section(const gX_I8 *name, gX_Settings_UILevel minimum)
     gX_I1 visible = gX_Settings_UILevelAllows(minimum);
     gfx_ui_trace(0, name, minimum, visible);
     return visible;
+}
+
+//ai: per-domain section gate for Materials/Lights detail overrides.
+static gX_I1 gfx_ui_domain_section(gX_Settings_UIDomain domain,
+    const gX_I8 *name, gX_Settings_UILevel minimum)
+{
+    gX_I1 visible = gX_Settings_UILevelAllowsDomain(domain, minimum);
+    gfx_ui_trace_ex(0, name, minimum, visible, (gX_I32)domain);
+    return visible;
+}
+
+//ai: panel-local Detail selector; -1 means inherit the global level.
+static gX_I0 gfx_ui_domain_selector(const gX_I8 *label, gX_I32 *value)
+{
+    static const gX_I8 *items[] = {
+        "Global", "Basic", "Advanced", "Expert"};
+    gX_I32 index = (*value >= GX_SETTINGS_UI_BASIC
+        && *value < GX_SETTINGS_UI_LEVEL_COUNT) ? *value + 1 : 0;
+    if (ImGui::Combo(label, &index, items, 4)) {
+        *value = index - 1;
+        settings.dirtyFlag = 1;
+    }
 }
 
 static gX_I1 gfx_ui_lab(const gX_I8 *label, gX_Settings_UILevel minimum)
@@ -6580,8 +6631,8 @@ static gX_I0 gfx_model_inject_normal(gX_RendererGFX *gfx, gX_RendererGFX_Model *
 //   shared texture heap, preserving the path and slot in the scene preset.
 static gX_I0 gfx_model_texture_slots_panel(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model) {
-    if (!gfx_ui_section((const gX_I8 *)"texture_slots",
-            GX_SETTINGS_UI_ADVANCED)) return;
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+            (const gX_I8 *)"texture_slots", GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Texture slots")) return;
     int slot = s_selectedMapSlot;
     if (slot < 0) slot = 0;
@@ -6620,8 +6671,8 @@ static gX_I0 gfx_model_texture_slots_panel(gX_RendererGFX *gfx,
 //   in Model_Parameters and therefore round-trip with the scene preset.
 static gX_I0 gfx_model_map_tuning_panel(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model) {
-    if (!gfx_ui_section((const gX_I8 *)"map_tuning",
-            GX_SETTINGS_UI_EXPERT)) return;
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+            (const gX_I8 *)"map_tuning", GX_SETTINGS_UI_EXPERT)) return;
     if (!ImGui::CollapsingHeader("Map tuning")) return;
     gX_I1 albedo = model->params.hasAlbedoMap ? 1 : 0;
     if (ImGui::Checkbox("albedo map", (bool *)&albedo)) model->params.hasAlbedoMap = albedo;
@@ -6793,8 +6844,8 @@ static gX_I0 gfx_item_rect4(gX_F32 *out) {
 //   editor; reload the model to rebuild its per-mesh resolved materials.
 static gX_I0 gfx_model_overrides_panel(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model) {
-    if (!gfx_ui_section((const gX_I8 *)"material_overrides",
-            GX_SETTINGS_UI_ADVANCED)) return;
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+            (const gX_I8 *)"material_overrides", GX_SETTINGS_UI_ADVANCED)) return;
     //opencode: harness hook — expand the section and scroll it into view so
     //   virtual-input gates can reach the map Browse buttons.
     const gX_I8 *focusHook = getenv("GX_GFX_MATMAP_FOCUS");
@@ -7929,6 +7980,7 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
             model->params.instanceCount = (gX_U32)instances;
     }
     if (ImGui::CollapsingHeader("Material")) {
+        gfx_ui_domain_selector("detail##materials", &settings.uiLevelMaterials);
         gX_I1 pbr = model->params.usePBR ? 1 : 0;
         if (ImGui::Checkbox("use PBR", (bool *)&pbr)) {
             model->params.usePBR = pbr ? 1 : 0;
@@ -9037,15 +9089,21 @@ static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light);
 //opencode: point-light orbit controls are authored alongside each light's settings.
 static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
     if (!ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) return;
-    ImGui::DragFloat3("sun dir", (float *)&gfx->sun.dir, 0.02f, -1.0f, 1.0f);
+    gfx_ui_domain_selector("detail##lights", &settings.uiLevelLights);
+    gX_I1 lightAdvanced = gfx_ui_domain_section(
+        GX_SETTINGS_UI_DOMAIN_LIGHTS, (const gX_I8 *)"light_advanced",
+        GX_SETTINGS_UI_ADVANCED);
     ImGui::DragFloat("sun brightness", &gfx->sun.brightness, 0.02f, 0.0f, 8.0f);
     gfx_color_edit("sun color", &gfx->sun.color);
-    gfx_color_edit("sun diffuse tint", &gfx->sun.diffuseTint);
-    gfx_color_edit("sun specular tint", &gfx->sun.specularTint);
-    ImGui::DragFloat("sun diffuse factor", &gfx->sun.diffuseFactor, 0.01f, 0.0f, 4.0f);
-    ImGui::DragFloat("sun specular factor", &gfx->sun.specularFactor, 0.01f, 0.0f, 4.0f);
     gX_I1 sunShadows = gfx->sun.castShadows ? 1 : 0;
     if (ImGui::Checkbox("sun casts shadows", (bool *)&sunShadows)) gfx->sun.castShadows = sunShadows;
+    if (lightAdvanced) {
+        ImGui::DragFloat3("sun dir", (float *)&gfx->sun.dir, 0.02f, -1.0f, 1.0f);
+        gfx_color_edit("sun diffuse tint", &gfx->sun.diffuseTint);
+        gfx_color_edit("sun specular tint", &gfx->sun.specularTint);
+        ImGui::DragFloat("sun diffuse factor", &gfx->sun.diffuseFactor, 0.01f, 0.0f, 4.0f);
+        ImGui::DragFloat("sun specular factor", &gfx->sun.specularFactor, 0.01f, 0.0f, 4.0f);
+    }
 
     //opencode: heap select list — index validated per frame (remove/add
     //   recycle slots; a stale selection resets instead of dangling).
@@ -9113,47 +9171,49 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
         ImGui::BeginDisabled(l->orbitEnabled && l->type == 1);
         ImGui::DragFloat3("pos", (float *)&l->pos, 0.1f);
         ImGui::EndDisabled();
-        gfx_light_orbit_panel(l);
-        ImGui::DragFloat3("dir", (float *)&l->dir, 0.02f, -1.0f, 1.0f);
         ImGui::DragFloat("brightness", &l->brightness, 0.02f, 0.0f, 8.0f);
         gfx_color_edit("color", &l->color);
-        gfx_color_edit("diffuse tint", &l->diffuseTint);
-        gfx_color_edit("specular tint", &l->specularTint);
-        ImGui::DragFloat("diffuse", &l->diffuseFactor, 0.01f, 0.0f, 2.0f);
-        ImGui::DragFloat("specular", &l->specularFactor, 0.01f, 0.0f, 2.0f);
-        ImGui::DragFloat("atten const", &l->attenConst, 0.01f, 0.0f, 4.0f);
-        ImGui::DragFloat("atten linear", &l->attenLinear, 0.005f, 0.0f, 2.0f);
-        ImGui::DragFloat("atten quad", &l->attenQuad, 0.005f, 0.0f, 2.0f);
-        ImGui::DragFloat("spot cone FOV", &l->fov, 0.5f, 1.0f, 179.0f);
         gX_I1 sh = l->castShadows ? 1 : 0;
         if (ImGui::Checkbox("cast shadows", (bool *)&sh)) l->castShadows = sh ? 1 : 0;
-        ImGui::DragFloat("shadow far", &l->shadowFar, 1.0f, 1.0f, 2000.0f);
-        ImGui::DragFloat("shadow range (0 = unlimited)", &l->shadowRange, 0.1f, 0.0f, 500.0f);
-        int shadowSize = (int)l->shadowSize;
-        if (shadowSize < 128) shadowSize = 128;
-        if (shadowSize > 4096) shadowSize = 4096;
-        if (ImGui::SliderInt("shadow resolution", &shadowSize, 128, 4096))
-            l->shadowSize = (gX_U32)shadowSize;
-        gX_I1 cookie = l->cookieEnabled ? 1 : 0;
-        if (ImGui::Checkbox("projected cookie", (bool *)&cookie)) {
-            l->cookieEnabled = cookie;
-            gfx->common.cookieAtlasDirty = 1;
+        if (lightAdvanced) {
+            gfx_light_orbit_panel(l);
+            ImGui::DragFloat3("dir", (float *)&l->dir, 0.02f, -1.0f, 1.0f);
+            gfx_color_edit("diffuse tint", &l->diffuseTint);
+            gfx_color_edit("specular tint", &l->specularTint);
+            ImGui::DragFloat("diffuse", &l->diffuseFactor, 0.01f, 0.0f, 2.0f);
+            ImGui::DragFloat("specular", &l->specularFactor, 0.01f, 0.0f, 2.0f);
+            ImGui::DragFloat("atten const", &l->attenConst, 0.01f, 0.0f, 4.0f);
+            ImGui::DragFloat("atten linear", &l->attenLinear, 0.005f, 0.0f, 2.0f);
+            ImGui::DragFloat("atten quad", &l->attenQuad, 0.005f, 0.0f, 2.0f);
+            ImGui::DragFloat("spot cone FOV", &l->fov, 0.5f, 1.0f, 179.0f);
+            ImGui::DragFloat("shadow far", &l->shadowFar, 1.0f, 1.0f, 2000.0f);
+            ImGui::DragFloat("shadow range (0 = unlimited)", &l->shadowRange, 0.1f, 0.0f, 500.0f);
+            int shadowSize = (int)l->shadowSize;
+            if (shadowSize < 128) shadowSize = 128;
+            if (shadowSize > 4096) shadowSize = 4096;
+            if (ImGui::SliderInt("shadow resolution", &shadowSize, 128, 4096))
+                l->shadowSize = (gX_U32)shadowSize;
+            gX_I1 cookie = l->cookieEnabled ? 1 : 0;
+            if (ImGui::Checkbox("projected cookie", (bool *)&cookie)) {
+                l->cookieEnabled = cookie;
+                gfx->common.cookieAtlasDirty = 1;
+            }
+            ImGui::InputText("cookie texture", s_normalTexturePath, sizeof(s_normalTexturePath));
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Browse##cookie"))
+                gfx_asset_browser_open(gfx, gX_GFX_ASSET_TEXTURES,
+                    gX_GFX_ASSET_TARGET_LIGHT_COOKIE, s_selLight, -1, -1, -1);
+            if (ImGui::Button("Set cookie from path")
+                && gfx_preset_file_exists(s_normalTexturePath))
+                gX_RendererGFX_Light_SetCookie(gfx, l, s_normalTexturePath);
+            ImGui::SameLine();
+            if (ImGui::Button("Clear cookie")) {
+                l->cookieEnabled = 0;
+                l->cookiePath[0] = 0;
+                gfx->common.cookieAtlasDirty = 1;
+            }
+            if (l->cookiePath[0]) ImGui::TextDisabled("cookie: %s", l->cookiePath);
         }
-        ImGui::InputText("cookie texture", s_normalTexturePath, sizeof(s_normalTexturePath));
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Browse##cookie"))
-            gfx_asset_browser_open(gfx, gX_GFX_ASSET_TEXTURES,
-                gX_GFX_ASSET_TARGET_LIGHT_COOKIE, s_selLight, -1, -1, -1);
-        if (ImGui::Button("Set cookie from path")
-            && gfx_preset_file_exists(s_normalTexturePath))
-            gX_RendererGFX_Light_SetCookie(gfx, l, s_normalTexturePath);
-        ImGui::SameLine();
-        if (ImGui::Button("Clear cookie")) {
-            l->cookieEnabled = 0;
-            l->cookiePath[0] = 0;
-            gfx->common.cookieAtlasDirty = 1;
-        }
-        if (l->cookiePath[0]) ImGui::TextDisabled("cookie: %s", l->cookiePath);
     }
 }
 
@@ -10486,8 +10546,8 @@ static gX_I0 gfx_light_orbit_capture_center(gX_RendererGFX_Light *light) {
 //opencode: point-light path authoring exposes circular and waypoint motion
 //   next to the selected light's ordinary properties.
 static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light) {
-    if (!gfx_ui_section((const gX_I8 *)"light_motion_path",
-            GX_SETTINGS_UI_ADVANCED)) return;
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_LIGHTS,
+            (const gX_I8 *)"light_motion_path", GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Motion path")) return;
     bool enabled = light->orbitEnabled != 0;
     if (ImGui::Checkbox("Enable motion path", &enabled)) {

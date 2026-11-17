@@ -49,6 +49,13 @@ typedef enum gX_Settings_UILevel {
     GX_SETTINGS_UI_LEVEL_COUNT
 } gX_Settings_UILevel;
 
+//ai: per-domain detail overrides; -1 inherits the global uiLevel.
+typedef enum gX_Settings_UIDomain {
+    GX_SETTINGS_UI_DOMAIN_MATERIALS = 0,
+    GX_SETTINGS_UI_DOMAIN_LIGHTS,
+    GX_SETTINGS_UI_DOMAIN_COUNT
+} gX_Settings_UIDomain;
+
 typedef enum gX_Settings_FieldType {
     GX_SETTINGS_FIELD_BOOL = 0,
     GX_SETTINGS_FIELD_I32,
@@ -123,6 +130,9 @@ typedef struct gX_Settings {
     gX_I32 toolGlLevel;
     //ai: Basic/Advanced/Expert presentation level (persisted).
     gX_I32 uiLevel;
+    //ai: per-domain overrides; -1 inherits uiLevel. Start with materials/lights.
+    gX_I32 uiLevelMaterials;
+    gX_I32 uiLevelLights;
     //opencode: browse-only asset roots for the GFX asset browser (colon
     //   separated). Paths are used in place — nothing is copied into the repo.
     gX_I8 toolAssetRoots[1024];
@@ -161,6 +171,11 @@ const gX_I8 *gX_Settings_Path(gX_I0);
 gX_U32 gX_Settings_FieldCount(gX_I0);
 const gX_Settings_FieldInfo *gX_Settings_FieldAt(gX_U32 index);
 const gX_I8 *gX_Settings_UILevelName(gX_I32 level);
+//ai: per-domain effective level and name; unknown domains inherit uiLevel.
+gX_I32 gX_Settings_UILevelForDomain(gX_Settings_UIDomain domain);
+gX_I1 gX_Settings_UILevelAllowsDomain(gX_Settings_UIDomain domain,
+    gX_Settings_UILevel level);
+const gX_I8 *gX_Settings_UIDomainName(gX_I32 domain);
 //ai: effective presentation level — GX_UI_LEVEL (basic|advanced|expert|0..2)
 //   overrides the persisted setting for headless surfaces without rewriting it.
 gX_I32 gX_Settings_UILevelParse(const gX_I8 *text);

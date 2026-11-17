@@ -22,10 +22,12 @@ quality, probe ownership, mirror planes or temporal jitter.
 Existing users keep their persisted level. Headless audit runs default to
 Advanced unless a gate explicitly tests the first-run surface.
 
-Basic is the **global** default, not a lock. A per-domain detail override
-(proposed for Materials and Lights first) lets a user raise one work area to
-Advanced or Expert while the rest of the scene stays Basic. The domain
-override inherits the global level by default and is persisted separately.
+Basic is the **global** default, not a lock. Materials and Lights now have a
+local **Detail** override: a user can raise one work area to Advanced or Expert
+while the rest of the scene stays Basic. The override inherits the global level
+by default, is persisted separately (`uiLevelMaterials` / `uiLevelLights`) and
+is covered by `gfx-ui-domains-check`. Render/Scene/Camera and a direct selector
+interaction gate remain.
 
 This follows the knowledge ladder in [UI maturity levels](ui_maturity.md):
 Basic expresses intent, Advanced exposes the practical feature set (and is the

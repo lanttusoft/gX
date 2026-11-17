@@ -32,11 +32,10 @@ editor gates keep exercising the full practical surface; a gate that tests the
 out-of-box experience must explicitly run with no level override and a missing
 settings file.
 
-## Local detail levels (proposed)
+## Local detail levels
 
 A single global level is too coarse once a user knows one area well. The
-proposed next slice is a **per-domain override**, starting with Materials and
-Lights:
+first **per-domain override** slice is implemented for Materials and Lights:
 
 - The global `uiLevel` remains the default/out-of-box preset.
 - A domain may override it (`inherit`, Basic, Advanced or Expert). `inherit`
@@ -50,18 +49,21 @@ Lights:
 - The GFX editor trace gains a domain field so a gate can prove that, for
   example, global Basic + Materials Expert shows material internals while
   Lights stays Basic.
-- `GX_UI_LEVEL_<DOMAIN>` environment overrides are proposed for headless
-  gates, analogous to `GX_UI_LEVEL`. Persisted overrides are separate fields
-  with `-1`/inherit defaults and survive save/load.
+- `GX_UI_LEVEL_MATERIALS` / `GX_UI_LEVEL_LIGHTS` are the headless overrides,
+  analogous to `GX_UI_LEVEL`. Persisted overrides are `uiLevelMaterials` and
+  `uiLevelLights` (`-1`/inherit, default) and load with ordinary settings.
+- The implemented gate `gfx-ui-domains-check` covers global Basic + Materials
+  Expert, global Basic + Lights Expert, inheritance from the global level, and
+  a settings file carrying local overrides.
 
 This keeps the out-of-box experience Basic while letting an expert open only
 the domain they are working in. It also matches the feature→editor map: a
 feature belongs to a domain, and the map can report its effective tier per
 domain.
 
-### First per-domain slice
+### Implemented first per-domain slice
 
-Start with Materials and Lights because they are the highest-density,
+Materials and Lights were the first pair because they are the highest-density,
 most-used authoring panels:
 
 - Domain ids: `MATERIALS`, `LIGHTS`, then `RENDER`, `SCENE`, `CAMERA`,
@@ -80,12 +82,13 @@ most-used authoring panels:
 - Put a small **Detail** combo in the Materials and Lights panel headers:
   `Global (level)`, `Basic`, `Advanced`, `Expert`. The global selector stays
   in the inspector header/Accessibility menu.
-- Gate: run global Basic with Materials Expert and Lights Basic; require
-  material-only internals to appear, Lights to stay Basic, the domain trace to
-  match, and the override to survive save/reload. Also verify that an older
-  settings file with no domain fields inherits the global level.
-- Only after that evaluate Render/Scene/Camera; do not add per-control
-  overrides.
+- Gate: `gfx-ui-domains-check` runs global Basic with Materials Expert and
+  Lights Basic, the inverse pair, an inherited Advanced case, and a settings
+  file with local overrides. The native settings tests pin inheritance and
+  domain isolation.
+- Remaining: exercise the panel **Detail** selector through virtual input,
+  add an explicit settings save/reload round-trip, and evaluate
+  Render/Scene/Camera. Do not add per-control overrides.
 
 ## Cognitive load and widget volume
 

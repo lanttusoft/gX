@@ -1097,6 +1097,16 @@ cache = "content"
 inputs = ["scripts/gfx_feature_editor_map.py", "scripts/test_gfx_feature_editor_map.py", "scripts/gfx_layout_analyzer.py", "src/renderer/gfx/features.c", "src/renderer/gfx/schema.c", "src/tools/gfx/gfx_editor.cpp", "docs/gfx_feature_editor_map.md"]
 description = "Renderer feature table to GFX editor controls, schema keys and Basic/Advanced/Expert tiers."
 
+#ai: GX-I074 — Materials/Lights per-domain detail overrides.
+[gate.gfx-ui-domains]
+script = "gfx_ui_domains_check.py"
+args = []
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gfx_ui_domains_check.py", "scripts/test_gfx_ui_domains_check.py", "src/settings.c", "src/settings.h", "src/tools/gfx/gfx_editor.cpp"]
+description = "Materials/Lights local detail overrides, global inheritance and settings load."
+
 [gate.gfx-basic-mode]
 script = "gfx_basic_mode_check.py"
 args = []
