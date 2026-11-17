@@ -281,8 +281,8 @@ tiers without adding a second toolkit:
 - **Layout/hierarchy analyzer (GX-I062) — implemented static slice.**
   `scripts/gfx_layout_analyzer.py` parses the editor source into panel →
   section → control trees, resolves `gfx_ui_section` tiers and panel guards,
-  and writes deterministic JSON/Markdown. Current inventory: 62 panels, 38
-  sections, 795 controls, depth 5, basic/advanced/expert 27/351/165; findings
+  and writes deterministic JSON/Markdown. Current inventory: 63 panels, 38
+  sections, 796 controls, depth 5, basic/advanced/expert 27/352/165; findings
   include 3 duplicate labels, 1 ambiguous panel label, 34 shared control labels,
   6 long labels and 2 text-only empty sections. `make
   gfx-layout-analyzer-check` runs 7 display-free tests plus the structural
@@ -309,11 +309,13 @@ tiers without adding a second toolkit:
   decals/emitters/water and material/shadow/reflection roles, builds
   conservative world AABBs from GLB/glTF node transforms and OBJ vertices,
   and reports overlaps, containment, duplicates, missing assets, multi-plane
-  planar, planar+SSR and mirror-pair conflicts. `make gfx-scene-audit-check`
-  runs 27 display-free tests plus CLI known-answer/determinism checks. Full
-  matrix PASS — 131/131 at `1d41ea1`, 1,708.2 s wall / 3,378.1 s gate time
-  (AUDIT_CACHE=0, no retries); Lean payload 3,991,099 B / BSS 2,691,360 B. An
-  in-editor live panel and exact OBB/triangle checks remain.
+  planar, planar+SSR and mirror-pair conflicts. The Advanced-tier **Scene
+  audit** panel audits the open scene without saving, and `GX_GFX_SCENE_AUDIT=1`
+  emits a headless live trace. `make gfx-scene-audit-check` runs 27
+  display-free tests plus CLI known-answer/determinism checks;
+  `make gfx-scene-live-audit-check` drives the real editor scene plus synthetic
+  overlap/transparent scenes. Remaining: exact OBB/triangle checks and an
+  owner-reviewed severity policy. Full matrix pending.
 
 These are tooling-tier slices; thresholds and the Basic task list still need
 owner review.

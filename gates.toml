@@ -1055,6 +1055,16 @@ cache = "content"
 inputs = ["scripts/gfx_scene_audit.py", "scripts/gfx_scene_audit_check.py", "scripts/test_gfx_scene_audit.py", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb", "resources/model/teapot.glb"]
 description = "GFX editor scene classification, conservative AABB overlaps and deterministic reports."
 
+#ai: live editor Scene Audit panel/trace — real scene, overlap and transparent cases.
+[gate.gfx-scene-audit-live]
+script = "gfx_scene_live_audit_check.py"
+args = []
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gfx_scene_live_audit_check.py", "src/tools/gfx/gfx_editor.cpp", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+description = "Live GFX editor Scene Audit panel and headless trace for clean, overlap and transparent scenes."
+
 #ai: generated water normal fixtures through the live water renderer.
 [gate.water-fixture]
 script = "water_fixture_check.py"

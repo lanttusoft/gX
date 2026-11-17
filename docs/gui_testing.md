@@ -125,7 +125,9 @@ saved GFX editor scenes. It reads the editor preset JSON directly, classifies
 models/lights/cameras/decals/emitters/water and reports conservative AABB
 overlaps, containment, duplicates, missing assets and reflection ownership
 findings. `make gfx-scene-audit-check` runs 27 display-free tests plus CLI
-known-answer and determinism checks. The AABB caveat and the live headless-save
+known-answer and determinism checks. `make gfx-scene-live-audit-check` drives
+the editor's live Scene Audit panel/`GX_GFX_SCENE_AUDIT` trace on the real
+scene and synthetic overlap/transparent fixtures. The AABB caveat and the live
 workflow are in [gfx_scene_audit.md](gfx_scene_audit.md).
 
 ### GFX editor hierarchy analyzer
