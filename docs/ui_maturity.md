@@ -7,6 +7,116 @@ Settings and editor surfaces have three presentation levels:
 - **Expert** — every persisted value with its type, current value,
   recommended range/unit, and a live override.
 
+The levels are a **knowledge ladder**, not just a row-count filter:
+
+- **Basic — intent, and the out-of-box experience.** A new settings file
+  starts here. The user says “make this a mirror”, “add a light” or “make it
+  look better”. Renderer vocabulary (SSR, probe, planar matrix, jitter,
+  dependency closure) stays hidden. One control per outcome.
+- **Advanced — practical feature set (where most users move next).** The user
+  knows the effect names and expects their main tuning: shadows, SSR, TAA,
+  bloom, reflection modes, material maps, quality. Expose the feature, not
+  every implementation detail.
+- **Expert — every persisted value.** All flags, dependencies, target/pass
+  ownership, raw ranges, debug views and per-material overrides. This is for
+  diagnosing or authoring the engine, not normal scene work.
+
+A feature may appear in Basic only as a single outcome-level control; its raw
+toggle and tuning belong in Advanced or Expert. If Basic needs a renderer
+concept to explain a control, the control is wrong. Basic is not “Advanced
+with fewer rows”, it is a different task level.
+
+New installs start in **Basic**. An existing persisted `uiLevel` is never
+overwritten on upgrade. Headless audit runs pin **Advanced** by default so
+editor gates keep exercising the full practical surface; a gate that tests the
+out-of-box experience must explicitly run with no level override and a missing
+settings file.
+
+## Local detail levels (proposed)
+
+A single global level is too coarse once a user knows one area well. The
+proposed next slice is a **per-domain override**, starting with Materials and
+Lights:
+
+- The global `uiLevel` remains the default/out-of-box preset.
+- A domain may override it (`inherit`, Basic, Advanced or Expert). `inherit`
+  is the default and preserves existing behaviour.
+- The effective level for a control is `domain override ?? global level`.
+- Domains are panel/task scopes, not individual controls: Materials, Lights,
+  Render, Scene, Camera, Document. Per-control toggles would fragment the UI
+  and make gates combinatorial; per-domain is the useful persistence boundary.
+- A small **Detail** selector in the domain panel header sets the override.
+  The global selector remains in the inspector header and Accessibility menu.
+- The GFX editor trace gains a domain field so a gate can prove that, for
+  example, global Basic + Materials Expert shows material internals while
+  Lights stays Basic.
+- `GX_UI_LEVEL_<DOMAIN>` environment overrides are proposed for headless
+  gates, analogous to `GX_UI_LEVEL`. Persisted overrides are separate fields
+  with `-1`/inherit defaults and survive save/load.
+
+This keeps the out-of-box experience Basic while letting an expert open only
+the domain they are working in. It also matches the feature→editor map: a
+feature belongs to a domain, and the map can report its effective tier per
+domain.
+
+### First per-domain slice
+
+Start with Materials and Lights because they are the highest-density,
+most-used authoring panels:
+
+- Domain ids: `MATERIALS`, `LIGHTS`, then `RENDER`, `SCENE`, `CAMERA`,
+  `DOCUMENT`.
+- Persist one override per domain (`-1`/inherit, 0/1/2). Missing fields in an
+  older settings file resolve to inherit, so upgrades keep the global level.
+- Effective level: `GX_UI_LEVEL_<DOMAIN>` override if valid, else the
+  persisted domain override if valid, else the global `uiLevel`.
+- Add `gX_Settings_UILevelForDomain(domain)` and
+  `gX_Settings_UILevelAllowsDomain(domain, minimum)`. Existing
+  `gX_Settings_UILevelAllows()` remains the global check for code that is not
+  domain-owned yet.
+- Add `gfx_ui_domain_section(domain, name, minimum)` for the editor. Extend
+  the trace to `GFX_UI_SECTION: level=... domain=... name=... min=...
+  visible=...`.
+- Put a small **Detail** combo in the Materials and Lights panel headers:
+  `Global (level)`, `Basic`, `Advanced`, `Expert`. The global selector stays
+  in the inspector header/Accessibility menu.
+- Gate: run global Basic with Materials Expert and Lights Basic; require
+  material-only internals to appear, Lights to stay Basic, the domain trace to
+  match, and the override to survive save/reload. Also verify that an older
+  settings file with no domain fields inherits the global level.
+- Only after that evaluate Render/Scene/Camera; do not add per-control
+  overrides.
+
+## Cognitive load and widget volume
+
+The levels are also a **widget-volume budget**. Hiding a feature is not enough
+if the remaining panel is a wall of sliders; too many widgets cause scanning
+cost and headache even when every control is individually understandable.
+
+- **Basic** is a task surface, not a dense mini-Advanced. Prefer one control
+  per outcome, presets/cards over numeric sliders, and only the controls that
+  are relevant to the current selection/mode. A Basic section that needs a
+  scrollbar or more than roughly 5–7 visible controls is still Advanced.
+- **Advanced** exposes feature-level controls and their main tuning, but keeps
+  sections collapsed until needed and does not dump raw implementation ranges.
+  A panel is still a task group, not an inventory.
+- **Expert** may be dense: every persisted value, raw range, dependency and
+  diagnostic is expected there.
+
+Progressive disclosure is part of the contract:
+
+- dependent controls appear only when their parent mode is active;
+- irrelevant controls are hidden, not merely disabled, where hiding does not
+  make the layout jump;
+- one preset/selector is preferred over N sliders when the intermediate values
+  are not meaningful to the user;
+- a Basic panel with a new concept or a new slider needs an owner review, not
+  just a tier label.
+
+The static hierarchy analyzer already reports panel/section/control counts.
+The Basic gate should eventually pin a runtime visible-control budget, and the
+feature→editor map should report control density per domain.
+
 The level is persisted as `settings.uiLevel` and selected in the native
 Settings panel (top row), under **Tools → Accessibility → UI level**, or in
 the GFX inspector header. `GX_UI_LEVEL=basic|advanced|expert` (or `0..2`)
@@ -34,6 +144,14 @@ Current native filtering:
 `src/tools/gfx/gfx_editor.cpp` gates whole labs and the fine-tuning sections
 with `gx_ui_section()` / `gx_ui_lab()`. A level change closes labs above the
 active tier; the `GX_GFX_PANEL_LABS` hook is filtered by the same gate.
+
+The Basic **task contract** — what a user must be able to finish without
+leaving Basic, the four-mode reflection selector, and the Look/Quality split —
+is defined in [GFX editor Basic mode](gfx_basic_mode.md). The current Basic
+gate pins visibility and layout; the scripted task tour is still proposed.
+The static [feature → editor map](gfx_feature_editor_map.md) reports which
+renderer features are reachable at each tier, so the knowledge ladder can be
+reviewed without reading the editor source.
 
 | Surface | Basic | Advanced | Expert |
 | --- | --- | --- | --- |

@@ -12,6 +12,7 @@ and inputs stay in `gates.toml`.
 | `evidence-capture` | evidence | Capture command exit status and hashed logs into an evidence bundle | `scripts/evidence_capture.py` | - | experimental | tooling | [certification.md](certification.md) | GX-I071 |
 | `gate-capabilities` | analysis | Probe optional gate capabilities without installing dependencies | `scripts/gate_capabilities.py` | - | experimental | tooling | [gate_memory.md](gate_memory.md) | GX-I071 |
 | `gate-manifest` | runner | List, plan, run and explain gates from gates.toml | `scripts/gates.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
+| `gfx-feature-editor-map` | analysis | Map renderer features to GFX editor controls, schema keys and UI tiers | `scripts/gfx_feature_editor_map.py` | gfx-feature-editor-map | experimental | gui | [gfx_feature_editor_map.md](gfx_feature_editor_map.md), [ui_maturity.md](ui_maturity.md) | GX-I073 |
 | `gfx-layout-analyzer` | analysis | Inventory GFX editor panels, sections, controls and UX findings | `scripts/gfx_layout_analyzer.py` | gfx-layout-analyzer | stable | gui | [gfx_editor_rework.md](gfx_editor_rework.md) | GX-I062 |
 | `gfx-scene-audit` | analysis | Classify scene objects and report conservative overlap/reflection findings | `scripts/gfx_scene_audit.py` | gfx-scene-audit | stable | gui | [gfx_scene_audit.md](gfx_scene_audit.md) | GX-I064 |
 | `lint` | gate | Run the clang-tidy diff gate | `scripts/lint_check.py` | lint | stable | tooling | [static_analysis.md](static_analysis.md) | - |
@@ -26,4 +27,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 18 tools.
+Total: 19 tools.

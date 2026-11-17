@@ -191,6 +191,9 @@ def scene_env(env=None, clean=False, **extra):
     if clean:
         strip_hooks(result)
     result["GX_NO_SETTINGS_SAVE"] = "1"
+    #ai: the out-of-box level is Basic; headless editor gates default to the
+    #   practical Advanced surface unless they explicitly pin a level.
+    result.setdefault("GX_UI_LEVEL", "advanced")
     #opencode: scene probes exercise the scene, not the unit suite; the suite
     #   runs explicitly in --test-only (make check and the contract gates) and
     #   `--test-only` still forces it. Keeping it out of every capture avoids

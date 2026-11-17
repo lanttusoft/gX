@@ -68,6 +68,16 @@ status = "stable"
 owner = "gui"
 ideas = ["GX-I062"]
 
+[tool.gfx-feature-editor-map]
+path = "scripts/gfx_feature_editor_map.py"
+purpose = "Map renderer features to GFX editor controls, schema keys and UI tiers"
+kind = "analysis"
+gate = "gfx-feature-editor-map"
+docs = ["docs/gfx_feature_editor_map.md", "docs/ui_maturity.md"]
+status = "experimental"
+owner = "gui"
+ideas = ["GX-I073"]
+
 [tool.gfx-scene-audit]
 path = "scripts/gfx_scene_audit.py"
 purpose = "Classify scene objects and report conservative overlap/reflection findings"

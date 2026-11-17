@@ -138,6 +138,8 @@ def trace_reflection(preset, temp_root, option_name, need_follow=True):
             "GX_GFX_PRESET_LOAD": str(preset),
             "GX_GFX_REFLECT_TRACE": "1",
             "GX_GFX_REFLECT_FOCUS": "1",
+            #ai: the UI driver exercises Advanced-only matrix/plane controls.
+            "GX_UI_LEVEL": "advanced",
         })
         if follow_focus:
             environment["GX_GFX_REFLECT_FOLLOW_FOCUS"] = "1"
@@ -225,6 +227,8 @@ def edit_with_ui(preset, temp_root, width, height, confirm=None,
         "GX_GFX_PRESET_SAVE_UI_FRAME": "330",
         "GX_GFX_REFLECT_FOCUS": "1",
         "GX_GFX_REFLECT_FOLLOW_FOCUS": "1",
+        #ai: Save/Planar/follow controls live in the Advanced reflection surface.
+        "GX_UI_LEVEL": "advanced",
         "GX_AI_INPUT": ";".join(actions),
         "GX_SCREENSHOT_DIR": str(screenshot_dir),
         "GX_SHOT_FRAME": str(frame),

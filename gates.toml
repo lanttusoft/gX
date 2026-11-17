@@ -1087,6 +1087,16 @@ inputs = ["scripts/gfx_layout_analyzer.py", "scripts/test_gfx_layout_analyzer.py
 description = "Static GFX editor hierarchy, tiers, label findings and structural thresholds."
 
 #ai: GFX editor Basic surface — visible labs/sections, no advanced leakage.
+#ai: GX-I073 — feature table to editor controls/schema/UI tiers.
+[gate.gfx-feature-editor-map]
+script = "gfx_feature_editor_map.py"
+args = ["--check"]
+tier = ["quick"]
+group = "gui"
+cache = "content"
+inputs = ["scripts/gfx_feature_editor_map.py", "scripts/test_gfx_feature_editor_map.py", "scripts/gfx_layout_analyzer.py", "src/renderer/gfx/features.c", "src/renderer/gfx/schema.c", "src/tools/gfx/gfx_editor.cpp", "docs/gfx_feature_editor_map.md"]
+description = "Renderer feature table to GFX editor controls, schema keys and Basic/Advanced/Expert tiers."
+
 [gate.gfx-basic-mode]
 script = "gfx_basic_mode_check.py"
 args = []

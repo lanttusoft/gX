@@ -36,10 +36,10 @@ LAYOUT_RE = re.compile(
     r"presetW=(\d+)/(\d+) labs=(\d+) rows=(\d+) footer=(\d+) (\d+)x(\d+)")
 ESSENTIAL_LABS = ("Models", "Sky", "World", "FX", "Lights", "Render")
 HIDDEN_LABS = ("Water", "Particles", "Refl", "Ray", "Debug")
-ESSENTIAL_SECTIONS = ("bloom", "look", "ssao", "quality")
+ESSENTIAL_SECTIONS = ("bloom", "look", "ssao", "quality", "reflection_basic")
 
 
-def run(tag, scale, binary):
+def run(tag, scale, binary, extra=None, force_level="basic"):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": os.environ.get("DISPLAY", ":1"),
@@ -49,11 +49,16 @@ def run(tag, scale, binary):
         "GX_DOCK_DISABLE": "1",
         "GX_FRAMES": str(FRAME),
         "GX_UI_SCALE": scale,
-        "GX_UI_LEVEL": "basic",
         "GX_GFX_PANEL_LABS": "0x3f",
         "GX_UI_TRACE": "1",
         "GX_GFX_LAYOUT_TRACE": "1",
     })
+    if force_level:
+        environment["GX_UI_LEVEL"] = force_level
+    else:
+        environment.pop("GX_UI_LEVEL", None)
+    if extra:
+        environment.update(extra)
     result = subprocess.run(
         [str(binary), "--gfx", "--gfx-editor",
          "--screenWidth", str(WIDTH), "--screenHeight", str(HEIGHT)],
@@ -128,6 +133,22 @@ def validate_surface(parsed):
     }
 
 
+def validate_reflection(parsed, log):
+    #ai: Basic keeps the four-mode selector and hides the eight-mode matrix.
+    basic = [item for item in parsed["sections"]
+             if item["name"] == "reflection_basic"]
+    advanced = [item for item in parsed["sections"]
+                if item["name"] == "reflection_advanced"]
+    if not basic or not basic[-1]["visible"]:
+        raise RuntimeError("Basic reflection section is not visible")
+    if advanced and advanced[-1]["visible"]:
+        raise RuntimeError("Advanced reflection section is visible in Basic")
+    if "GFX_REFLECT_BASIC_MODE:" not in log:
+        raise RuntimeError("Basic reflection selector was not drawn")
+    if "GFX_REFLECT_MODE:" in log:
+        raise RuntimeError("Advanced reflection matrix was drawn in Basic")
+
+
 def validate_layout(parsed, label):
     layout = parsed["layout"]
     if not layout:
@@ -153,6 +174,25 @@ def checks(out, binary):
         surface = validate_surface(parsed)
         layout = validate_layout(parsed, tag)
         report[tag] = {"surface": surface, "layout": layout}
+    reflection_log = run("basic-reflection", "1.00", binary, {
+        "GX_GFX_REFLECT_FOCUS": "1",
+        "GX_GFX_REFLECT_TRACE": "1",
+    })
+    parsed = parse(reflection_log)
+    validate_surface(parsed)
+    validate_reflection(parsed, reflection_log)
+    report["basic-reflection"] = {"selector": "basic"}
+    #ai: out-of-box — no GX_UI_LEVEL override and no persisted settings file
+    #   must resolve to Basic, not the headless Advanced audit default.
+    with audit.engine_default_settings():
+        default_log = run("basic-default", "1.00", binary, force_level=None)
+    parsed = parse(default_log)
+    validate_surface(parsed)
+    levels = {item["level"] for item in parsed["labs"] + parsed["sections"]}
+    if levels != {"Basic"}:
+        raise RuntimeError(
+            f"out-of-box UI level is {sorted(levels)}, expected Basic")
+    report["basic-default"] = {"level": "Basic"}
     source = hierarchy.DEFAULT_SOURCE.read_text(encoding="utf-8")
     static = hierarchy.analyze_source(source, hierarchy.DEFAULT_SOURCE)
     totals = hierarchy.check_report(static)
@@ -166,6 +206,7 @@ def checks(out, binary):
     print("GFX_BASIC_MODE_CHECK: PASS "
           f"labs={','.join(report['basic-100']['surface']['visible_labs'])}; "
           f"basic-controls={totals['tiers'].get('BASIC', 0)}; "
+          f"reflection=basic; default=Basic; "
           f"layout 100% stage={report['basic-100']['layout']['stage']} "
           f"175% stage={report['basic-175']['layout']['stage']}")
 

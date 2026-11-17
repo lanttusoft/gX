@@ -26,6 +26,8 @@ GFX_UI_SECTION: level=Basic name=bloom min=Basic visible=1
 GFX_UI_SECTION: level=Basic name=look min=Basic visible=1
 GFX_UI_SECTION: level=Basic name=ssao min=Basic visible=1
 GFX_UI_SECTION: level=Basic name=quality min=Basic visible=1
+GFX_UI_SECTION: level=Basic name=reflection_basic min=Basic visible=1
+GFX_UI_SECTION: level=Basic name=reflection_advanced min=Advanced visible=0
 GFX_UI_SECTION: level=Basic name=reflect min=Advanced visible=0
 GFX_LAYOUT: window=1024x768 scene=287 inspector=360 stage=377 viewport=1024 pick=1 buttons=1 preset=1 presetW=239/280 labs=1 rows=1 footer=1 353x42
 '''
@@ -65,6 +67,20 @@ class BasicSurfaceTests(unittest.TestCase):
                         "name=bloom min=Basic visible=0"))
         with self.assertRaisesRegex(RuntimeError, "essential basic section"):
             check.validate_surface(parsed)
+
+    def test_basic_reflection_selector_is_required(self):
+        parsed = check.parse(LOG)
+        with self.assertRaisesRegex(RuntimeError, "selector was not drawn"):
+            check.validate_reflection(parsed, LOG)
+        log = LOG + "GFX_REFLECT_BASIC_MODE: rect=(1,2,3,4)\n"
+        check.validate_reflection(check.parse(log), log)
+
+    def test_advanced_reflection_matrix_is_rejected(self):
+        parsed = check.parse(LOG)
+        log = LOG + "GFX_REFLECT_BASIC_MODE: rect=(1,2,3,4)\n" \
+            + "GFX_REFLECT_MODE: rect=(1,2,3,4)\n"
+        with self.assertRaisesRegex(RuntimeError, "matrix"):
+            check.validate_reflection(check.parse(log), log)
 
     def test_layout_rejects_clipping_and_tiny_stage(self):
         parsed = check.parse(LOG)

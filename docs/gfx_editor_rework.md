@@ -290,7 +290,12 @@ tiers without adding a second toolkit:
   baseline are the next slice. Full matrix PASS — 129/129 at `5e7328f`,
   2,048.6 s wall / 4,038.4 s gate time, no retries. This is an analysis tool,
   not a new dock.
-- **Basic mode (GX-I063) — curated surface implemented.** The remaining
+- **Basic mode (GX-I063) — curated surface implemented; task contract
+  proposed in [GFX editor Basic mode](gfx_basic_mode.md).** Per-domain detail
+  overrides (GX-I074) are the next granularity step: keep the out-of-box Basic
+  default, but let Materials or Lights override to Advanced/Expert locally.
+  GX-I075 adds the widget-volume budget: Basic must stay a task surface, not a
+  compressed Expert table. The remaining
   advanced panels are tier-gated (texture slots, animation, rig, motion paths,
   snapshots, 3D text, diagnostics, reflect, features, export, postprocess,
   polisher, raymarch, particles). Basic keeps Models, Sky, World, FX, Lights

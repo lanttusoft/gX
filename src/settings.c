@@ -109,7 +109,7 @@ const gX_I8 *gX_Settings_UILevelName(gX_I32 level)
         case GX_SETTINGS_UI_BASIC: return "Basic";
         case GX_SETTINGS_UI_ADVANCED: return "Advanced";
         case GX_SETTINGS_UI_EXPERT: return "Expert";
-        default: return "Advanced";
+        default: return "Basic";
     }
 }
 
@@ -127,7 +127,8 @@ gX_I32 gX_Settings_UILevelParse(const gX_I8 *text)
 }
 
 //ai: effective level for every surface; a valid GX_UI_LEVEL wins over the
-//   persisted value, and an out-of-range stored value falls back to Advanced.
+//   persisted value, and an out-of-range stored value falls back to the
+//   out-of-box Basic surface.
 gX_Settings_UILevel gX_Settings_UILevelEffective(gX_I0)
 {
     gX_I32 override = gX_Settings_UILevelParse((const gX_I8 *)getenv("GX_UI_LEVEL"));
@@ -135,7 +136,7 @@ gX_Settings_UILevel gX_Settings_UILevelEffective(gX_I0)
         return (gX_Settings_UILevel)override;
     if (settings.uiLevel < GX_SETTINGS_UI_BASIC
         || settings.uiLevel >= GX_SETTINGS_UI_LEVEL_COUNT)
-        return GX_SETTINGS_UI_ADVANCED;
+        return GX_SETTINGS_UI_BASIC;
     return (gX_Settings_UILevel)settings.uiLevel;
 }
 
@@ -407,7 +408,8 @@ gX_I32 gX_Settings_Init(gX_I0) {
     settings.toolUiScale = 1.25f;
     settings.toolAssetRoots[0] = 0;
     settings.toolGlLevel = 0;
-    settings.uiLevel = GX_SETTINGS_UI_ADVANCED;
+    //ai: out-of-box starts Basic; an existing settings file keeps its level.
+    settings.uiLevel = GX_SETTINGS_UI_BASIC;
     settings.toolKeyboardNav = 1;
     settings.uiThemePreset = GX_SETTINGS_UI_THEME_DEFAULT;
     s_appliedUiThemePreset = -1;
@@ -462,7 +464,8 @@ gX_I32 gX_Settings_Reset(gX_I0) {
     settings.toolUiScale  = 1.25f;
     settings.toolAssetRoots[0] = 0;
     settings.toolGlLevel = 0;
-    settings.uiLevel = GX_SETTINGS_UI_ADVANCED;
+    //ai: out-of-box starts Basic; an existing settings file keeps its level.
+    settings.uiLevel = GX_SETTINGS_UI_BASIC;
     settings.toolKeyboardNav = 1;
     settings.uiThemePreset = GX_SETTINGS_UI_THEME_DEFAULT;
     settings.targetFPS    = maindata.targetFPS;
@@ -515,7 +518,7 @@ gX_I32 gX_Settings_Load(gX_I0) {
         gX_Settings_ToolUIScale_Clamp(settings.toolUiScale));
     if (settings.uiLevel < GX_SETTINGS_UI_BASIC
         || settings.uiLevel >= GX_SETTINGS_UI_LEVEL_COUNT)
-        settings.uiLevel = GX_SETTINGS_UI_ADVANCED;
+        settings.uiLevel = GX_SETTINGS_UI_BASIC;
     settings.presentFilter = settings.presentFilter != 0 ? 1 : 0;
     settings.consoleSSAA2x = settings.consoleSSAA2x ? 1 : 0;
     {

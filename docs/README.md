@@ -160,6 +160,10 @@ Start here:
   picker, documents, panel registry and input ownership (GX-I043).
 - [GFX editor rework](gfx_editor_rework.md) — hierarchy, identity, showcase and
   accessibility phases.
+- [GFX editor Basic mode](gfx_basic_mode.md) — task contract, reflection mode
+  mapping, Look/Quality separation and the acceptance tour.
+- [Feature → GFX editor correspondence](gfx_feature_editor_map.md) — static
+  join from the renderer feature table to editor controls and UI tiers.
 - [GFX editor scene audit](gfx_scene_audit.md) — CPU-only object classifier and
   conservative overlap/authoring detector for saved editor scenes.
 - [GFX preset envelope and external presets](presets.md) — v1/v2 dual-read,

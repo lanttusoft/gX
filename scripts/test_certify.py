@@ -35,7 +35,7 @@ class CertifyTests(unittest.TestCase):
         bronze = certify.resolve_class(classes, "bronze")
         silver = certify.resolve_class(classes, "silver")
         self.assertEqual(certify.expand_gates(bronze), [])
-        self.assertEqual(len(certify.expand_gates(silver)), 137)
+        self.assertEqual(len(certify.expand_gates(silver)), 138)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
