@@ -59,6 +59,14 @@ typedef struct gX_RendererGFX_Velocity {
     gX_I32 modelLoc;
     gX_I32 prevModelLoc;
     gX_I32 glassLoc; //opencode: M1-b glass flag (uGlass)
+    //ai: reflected-content reactivity. Planar receiver pixels carry a
+    //   B>=4 payload when any reflected scene model moved or the model set
+    //   changed; TAA bypasses history there instead of trusting a static
+    //   receiver velocity while its reflected image is moving.
+    gX_I32 planarReactiveLoc;
+    gX_I1  planarReactive;
+    gX_U32 lastContentModelCount;
+    gX_I1  contentModelCountValid;
     gX_I1  locsCached;
 } gX_RendererGFX_Velocity;
 

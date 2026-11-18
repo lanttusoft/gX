@@ -190,6 +190,7 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
         gfx->velocity.modelLoc    = gX_Shader_GetLocation(sh, "gX_ModelMatrix");
         gfx->velocity.prevModelLoc= gX_Shader_GetLocation(sh, "uPrevModel");
         gfx->velocity.glassLoc    = gX_Shader_GetLocation(sh, "uGlass");
+        gfx->velocity.planarReactiveLoc = gX_Shader_GetLocation(sh, "uPlanarReactive");
         gfx->velocity.locsCached = true;
         gfx->velocity.shader.locsStale = false;
     }
@@ -226,6 +227,36 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
             prevUniform[12], prevUniform[13], prevUniform[14], prevUniform[15]);
     }
 
+    //ai: reflected-hit reactivity. A planar receiver can be static while the
+    //   image it samples moves; per-receiver velocity alone cannot describe
+    //   that. Detect a changed reflected scene before the draw pass and mark
+    //   planar receivers in the shared velocity payload so TAA bypasses
+    //   receiver history for that frame instead of trusting a stale image.
+    gX_U32 contentModels = 0;
+    gX_I1 contentMoved = false;
+    GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, contentModel)
+    {
+        if (!contentModel->loaded) continue;
+        contentModels++;
+        gX_Matrix contentTrs = velocity_model_matrix(contentModel);
+        if (!contentModel->prevModelValid
+            || velocity_matrix_changed(contentTrs, contentModel->prevModelMat))
+            contentMoved = true;
+    }
+    if (!gfx->velocity.contentModelCountValid
+        || contentModels != gfx->velocity.lastContentModelCount)
+        contentMoved = true;
+    gfx->velocity.lastContentModelCount = contentModels;
+    gfx->velocity.contentModelCountValid = true;
+    gfx->velocity.planarReactive =
+        gfx->state.ENABLE_TAA && (gfx->reflection.planarCount > 0)
+        && contentMoved;
+    if (traceActive)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "VELOCITY_TRACE planarReactive=%d contentModels=%u planarCount=%d",
+            (gX_I32)gfx->velocity.planarReactive, contentModels,
+            gfx->reflection.planarCount);
+
     gX_F32 maxModelDelta = 0.0f;
     gX_U32 changedModels = 0;
     gX_U32 trackedModels = 0;
@@ -259,6 +290,12 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
             gX_RHI_Uniform_Float(gfx->velocity.glassLoc,
                 (vm->params.enableBlending && vm->params.blendOpacity < 0.999f)
                     ? 0.0f : 1.0f);
+        //ai: only planar receivers carry the reflected-content reactive flag;
+        //   clear it for every other model so the previous draw cannot leak.
+        if (gfx->velocity.planarReactiveLoc >= 0)
+            gX_RHI_Uniform_Float(gfx->velocity.planarReactiveLoc,
+                (gfx->velocity.planarReactive && vm->params.planarReflection)
+                    ? 1.0f : 0.0f);
         if (gfx->velocity.modelLoc >= 0)
             gX_RHI_UniformMatrix(gfx->velocity.modelLoc, 1, 1, &trs.m0);
         //opencode: first frame a model appears → zero object motion

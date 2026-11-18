@@ -270,3 +270,24 @@ until their controls are implemented and run.
 No reflection default was changed by this audit. The known holds are not
 authorization to change the cubemap sign, box projection, capture owner,
 pre-bloom resolve or planar/SSR defaults.
+
+### Planar TAA ownership and reflected-hit reactivity (2026-11-18)
+
+- Planar captures now zero `taaJitter` for the mirror render and restore the
+  main-frame jitter before the forward pass. The stored mirror VP is already
+  unjittered, so capture and sampling no longer disagree by a sub-pixel phase.
+- `gX_RendererGFX_TAA_FeatureSignature` now covers planar count, per-plane
+  normal/distance/filled state, the two-bounce receiver, and per-model reflection ownership
+  (`planarReflection`, `enableReflections`, `reflectionSource`,
+  `excludeFromPlanarCapture`, `mirrorPair`). Plane join/split/move and receiver
+  mode edits reset history instead of carrying the old reflected image.
+- The velocity pass detects reflected-scene model-transform or model-set
+  changes and writes a `B=4+previousDepth` payload for planar receivers. TAA
+  detects that payload and emits the current frame for those pixels, avoiding
+  a receiver-history tail while the reflected image moves.
+- `gfx-planar-material-check` pins a static mirror with a fast orbiting green
+  target: TAA-on mirror green 13514 vs TAA-off 13506, mirror delta mean 0.024,
+  changed 0.12%.
+- Remaining: exact reflected-hit velocity/dual-source motion, animated/skinned
+  reflected content, moving-light reflections, and SSR aux jitter alignment.
+  The current receiver-wide bypass is conservative, not per-reflected-hit.

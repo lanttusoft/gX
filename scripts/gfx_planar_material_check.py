@@ -114,6 +114,90 @@ def make_fixture(path, exclude_source, glass=False, sky=False):
     path.write_text(json.dumps(fixture, indent=2) + "\n")
 
 
+#ai: reflected-hit motion fixture. A static mirror receives a fast orbiting
+#   green cube; the receiver's own velocity is zero while its reflected image
+#   moves every frame. TAA-on must not accumulate that image as a trail.
+def make_taa_fixture(path, taa):
+    fixture = json.loads(SOURCE_PRESET.read_text())
+    plane = copy.deepcopy(fixture["models"][1])
+    source = copy.deepcopy(fixture["models"][1])
+    plane["params"].update({
+        "pos": [0.0, 0.0, 0.0],
+        "scale": [8.0, 0.1, 8.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "planarReflection": True,
+        "enableReflections": False,
+        "receiveSSR": False,
+        "reflectionNormal": [0.0, 1.0, 0.0],
+        "reflectionPlaneHeight": 0.05,
+        "albedo": 1.0,
+        "albedoTint": [255, 255, 255, 255],
+        "usePBR": True,
+        "metalness": 1.0,
+        "roughness": 0.02,
+        "materialOverrides": [],
+    })
+    source["params"].update({
+        "pos": [2.0, 1.2, 0.0],
+        "scale": [0.55, 0.55, 0.55],
+        "rotation": [0.0, 25.0, 0.0],
+        "planarReflection": False,
+        "enableReflections": False,
+        "receiveSSR": False,
+        "albedo": 1.0,
+        "albedoTint": [0, 255, 0, 255],
+        "usePBR": False,
+        "emissiveFactor": 6.0,
+        "emissiveColor": [0, 255, 0, 255],
+        "materialOverrides": [],
+        "orbitEnabled": True,
+        "orbitPaused": False,
+        "orbitLoop": True,
+        "orbitPlane": 1,
+        "orbitCenter": [0.0, 1.2, 0.0],
+        "orbitRadius": 2.0,
+        "orbitSpeed": 720.0,
+        "orbitPhase": 0.0,
+        "orbitElapsed": 0.0,
+        "pathMode": 0,
+        "excludeFromPlanarCapture": False,
+    })
+    fixture["models"] = [plane, source]
+    fixture["lights"] = []
+    fixture["camera"] = {
+        "position": [4.0, 4.0, 6.0],
+        "target": [0.0, 0.2, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "fovy": 45.0,
+        "projection": 0,
+    }
+    fixture["state"].update({
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_PLANAR_REFLECTIONS": True,
+        "ENABLE_SSR": False,
+        "ENABLE_SSR_AUXVIEW": False,
+        "ENABLE_SSAO": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_FXAA": False,
+        "ENABLE_TAA": bool(taa),
+        "ENABLE_SKYBOX": False,
+        "ENABLE_PROCEDURAL_SKY": False,
+        "ENABLE_SHADOWS": False,
+        "ENABLE_POINT_SHADOWS": False,
+        "ENABLE_COOKIES": False,
+        "ENABLE_PARTICLES": False,
+        "ENABLE_VOLUME_FOG": False,
+        "ENABLE_FOG": False,
+        "ENABLE_MAP_ALBEDO": True,
+        "ENABLE_GAMMA_CORRECTION": True,
+        "ENABLE_ACES_TONEMAP": False,
+        "ENABLE_AGX_TONEMAP": False,
+        "exposure": 1.0,
+    })
+    fixture["sky"]["color"] = [0, 0, 0, 255]
+    path.write_text(json.dumps(fixture, indent=2) + "\n")
+
+
 #opencode: capture one fixture with the editor's supported deterministic screenshot path.
 def capture_run(temp_root, name, preset, extra_env=None):
     directory = temp_root / name
@@ -315,6 +399,37 @@ def main():
                 raise RuntimeError(
                     "failed two-bounce target did not fall back to the "
                     "one-bounce image")
+            #ai: reflected-hit TAA — a static mirror must not accumulate the
+            #   moving image it samples. TAA-on should match the fresh TAA-off
+            #   mirror instead of leaving an orbit trail.
+            taa_off_preset = temp_root / "taa_off.json"
+            taa_on_preset = temp_root / "taa_on.json"
+            make_taa_fixture(taa_off_preset, False)
+            make_taa_fixture(taa_on_preset, True)
+            taa_off, _ = capture_run(temp_root, "taa_off", taa_off_preset)
+            taa_on, taa_on_log = capture_run(
+                temp_root, "taa_on", taa_on_preset,
+                {"GX_TAA_FEATURE_TRACE": "1"})
+            off_green = green_pixels(taa_off)
+            on_green = green_pixels(taa_on)
+            region = mirror_region(taa_off)
+            taa_delta = np.abs(taa_off[region].astype(np.int16)
+                               - taa_on[region].astype(np.int16))
+            taa_changed = float((taa_delta > 10).any(axis=2).mean())
+            if "TAA_FEATURE_TRACE" not in taa_on_log:
+                raise RuntimeError(
+                    "reflected-hit fixture did not expose the TAA feature signature")
+            if "planes=1" not in taa_on_log:
+                raise RuntimeError(
+                    "TAA feature signature did not record the planar layout")
+            if on_green > off_green * 1.20 + 500:
+                raise RuntimeError(
+                    "moving reflection left a TAA history trail: "
+                    f"green on={on_green}, off={off_green}")
+            if float(taa_delta.mean()) > 1.0 or taa_changed > 0.01:
+                raise RuntimeError(
+                    "reactive planar TAA did not match the fresh frame: "
+                    f"mean={taa_delta.mean():.3f}, changed={taa_changed:.2%}")
             print("GFX_PLANAR_MATERIAL_CHECK: textured material preserved in planar capture")
             print(f"  green pixels: {included_green} included, {excluded_green} excluded")
             print(f"  capture difference: mean={delta.mean():.3f}, changed={changed:.2%}")
@@ -326,6 +441,8 @@ def main():
                   f"changed={axis_changed:.2%}")
             print(f"  axis two-bounce floor: mean={bounce_delta.mean():.3f}, "
                   f"changed={bounce_changed:.2%}")
+            print(f"  planar TAA reflected-hit: green on={on_green} off={off_green}, "
+                  f"delta mean={taa_delta.mean():.3f}, changed={taa_changed:.2%}")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"GFX_PLANAR_MATERIAL_CHECK: FAIL: {error}", file=sys.stderr)
         return 1

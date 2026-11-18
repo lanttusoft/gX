@@ -157,6 +157,12 @@ void main() {
     vec4 velocityTap = texture(velocityMap, uv);
     //ai: negative coverage belongs to SDF surfaces, not raster vectors behind them.
     bool hybridPixel = hasVelocityBuffer > 0 && velocityTap.b < -0.5;
+    //ai: planar receivers carry B>=4 when the reflected scene moved. The
+    //   receiver's own velocity describes the mirror surface, not the moving
+    //   image it samples, so trusting history here leaves a reflected-image
+    //   trail. Emit the current frame for this pixel and let the next frame
+    //   start from that clean sample.
+    bool planarReactive = hasVelocityBuffer > 0 && velocityTap.b >= 4.0;
     //opencode: unwritten pixels (water/particles before object replay) carry
     //   clear-zero RG but must use camera fallback, not a false static vector.
     if (hasVelocityBuffer == 1 && depth < 0.999 && velocityTap.b > 0.5) {
@@ -209,6 +215,11 @@ void main() {
     }
     if (hybridRejected) {
         finalColor = vec4(current,depth);
+        return;
+    }
+    //ai: reactive planar pixels keep the fresh image; no history read/clamp.
+    if (planarReactive) {
+        finalColor = vec4(current, depth);
         return;
     }
 

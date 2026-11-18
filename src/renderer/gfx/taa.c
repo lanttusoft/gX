@@ -32,6 +32,7 @@
 #include "../gfx.h"
 #include "taa.h"
 #include "../renderer.h"
+#include "boilerplate.h"
 
 #include "../../wrappers/wrappers.h"
 
@@ -73,6 +74,21 @@ gX_F32 gX_RendererGFX_TAA_TimeCorrect(gX_F32 base, gX_F32 deltaTime)
 
 //ai: history is only comparable while the feature set that produced it is
 //   unchanged; a preset toggle changes reflection/fog content discontinuously.
+//   Planar layout and per-model reflection ownership are part of that set:
+//   joining/splitting/moving a mirror changes the sampled image without a
+//   camera or feature-boolean change.
+static gX_U32 gX_RendererGFX_TAA_HashU32(gX_U32 signature, gX_U32 value)
+{
+    return (signature ^ value) * 16777619u;
+}
+
+static gX_U32 gX_RendererGFX_TAA_HashF32(gX_U32 signature, gX_F32 value)
+{
+    gX_U32 bits = 0;
+    memcpy(&bits, &value, sizeof(bits));
+    return gX_RendererGFX_TAA_HashU32(signature, bits);
+}
+
 static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
 {
     gX_U32 signature = 2166136261u;
@@ -86,7 +102,37 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
         gfx->state.ENABLE_GODRAYS ? 1u : 0u
     };
     for (gX_U32 index = 0; index < sizeof(flags) / sizeof(flags[0]); index++)
-        signature = (signature ^ flags[index]) * 16777619u;
+        signature = gX_RendererGFX_TAA_HashU32(signature, flags[index]);
+    //ai: per-plane ownership — count, plane, and two-bounce receiver.
+    signature = gX_RendererGFX_TAA_HashU32(signature,
+        (gX_U32)gfx->reflection.planarCount);
+    for (gX_I32 plane = 0; plane < gfx->reflection.planarCount
+            && plane < GFX_PLANAR_MAX; plane++) {
+        signature = gX_RendererGFX_TAA_HashF32(signature,
+            gfx->reflection.planarNormal[plane].x);
+        signature = gX_RendererGFX_TAA_HashF32(signature,
+            gfx->reflection.planarNormal[plane].y);
+        signature = gX_RendererGFX_TAA_HashF32(signature,
+            gfx->reflection.planarNormal[plane].z);
+        signature = gX_RendererGFX_TAA_HashF32(signature,
+            gfx->reflection.planarDist[plane]);
+        signature = gX_RendererGFX_TAA_HashU32(signature,
+            gfx->reflection.planarFilled[plane] ? 1u : 0u);
+    }
+    signature = gX_RendererGFX_TAA_HashU32(signature,
+        (gX_U32)gfx->reflection.planarBounceIndex);
+    //ai: per-model reflection ownership — plane toggles, pair tags, source and
+    //   capture-exclusion edits change the reflected image without a state flag.
+    GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model) {
+        if (!model->loaded) continue;
+        gX_U32 ownership = (model->params.planarReflection ? 1u : 0u)
+            | (model->params.enableReflections ? 2u : 0u)
+            | (model->params.reflectionSource ? 4u : 0u)
+            | (model->params.excludeFromPlanarCapture ? 8u : 0u);
+        signature = gX_RendererGFX_TAA_HashU32(signature, ownership);
+        signature = gX_RendererGFX_TAA_HashU32(signature,
+            (gX_U32)model->params.mirrorPair);
+    }
     return signature;
 }
 
@@ -125,6 +171,12 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
         gX_U32 featureSignature = gX_RendererGFX_TAA_FeatureSignature(gfx);
         if (featureSignature != gfx->taa.historySignature)
         {
+            if (getenv("GX_TAA_FEATURE_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "TAA_FEATURE_TRACE old=%u new=%u planes=%d models=%u",
+                    gfx->taa.historySignature, featureSignature,
+                    gfx->reflection.planarCount,
+                    (gX_U32)gfx->models.amount);
             gfx->taa.historySignature = featureSignature;
             gX_RendererGFX_TAA_Reset(gfx);
         }

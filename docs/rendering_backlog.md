@@ -618,7 +618,9 @@ Known holds remain: the direct cubemap reflection sign and the local box
 projection are legacy defaults (`gXProbeBoxCorrect=1` is the unadmitted
 correction); the exact-box/capture-owner candidate is unadmitted. New gaps:
 explicit cubemap/planar and SSR contributions are not tinted by the receiver's
-metallic F0/albedo; planar capture/MVP is not jitter-aligned under TAA; and
+metallic F0/albedo; planar capture/MVP is now unjitter-aligned under TAA
+(2026-11-18), and reflected-hit reactivity is a conservative whole-receiver
+history bypass rather than exact hit velocity; and
 reflection passes restore RGB blend factors as RGB+alpha. Multiple unpaired
 planar receivers are now captured per unique plane up to six (GX-I076), with
 `axis_mirrors.json` as the five-plane fixture. Gate coverage also omits

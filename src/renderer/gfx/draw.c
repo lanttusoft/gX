@@ -1413,6 +1413,19 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         }
         if (needRefl && gfx->reflection.planar.wrapper.loadingState.loaded)
         {
+        //ai: the planar capture uses the mirror VP for sampling. The main
+        //    frame applies Halton jitter in standard.vert; leaving it on here
+        //    makes the captured image disagree with the stored unjittered
+        //    mirror VP, which TAA resolves as a sub-pixel wobble. Capture
+        //    unjittered (like the cubemap/probe passes) and restore before
+        //    the main forward pass.
+        gX_I1 planarJitterZeroed = false;
+        if (gfx->shader.locations.taaJitterLoc >= 0) {
+            gX_Shader_SetValue_V2(gfx->shader.shader,
+                gfx->shader.locations.taaJitterLoc,
+                (gX_F32v2){0.0f, 0.0f});
+            planarJitterZeroed = true;
+        }
         //opencode: two-mirror plane loop — one render per facing plane.
         //   pairCount==0 keeps the legacy single render (planeDist/Normal
         //   from above); interior indentation is unchanged by the wrap.
@@ -2415,6 +2428,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             }
         //opencode: two-mirror plane loop close (interior indent unchanged).
         }
+        //ai: restore the main-frame jitter after every planar target has been
+        //    captured; the forward pass must still render jittered for TAA.
+        if (planarJitterZeroed)
+            gX_Shader_SetValue_V2(gfx->shader.shader,
+                gfx->shader.locations.taaJitterLoc, gfx->taa.jitter);
         //opencode: two-mirror feedback commit — fresh bounces to history
         //   with energy decay (pair scenes only; legacy untouched).
         if (pairCount == 2) gX_RendererGFX_Mirror_Commit(gfx);
