@@ -1,0 +1,83 @@
+# GFX display audit — 2026-11-18
+
+<!-- //ai: read-only post-slice audit; no GPU gates were run by the auditor. -->
+
+**Scope:** `2b2601a` — bloom, tonemapping, HDR/LDR boundary, Raw display,
+display routing, post/TAA interaction, and the gates that pin them.
+
+**Method:** read-only source audit by `openai/gpt-6.2-sol#xhigh`; committed
+blobs and the parent diff were read, plus the static display tests in memory.
+The auditor did not edit files and did not run GPU/display gates or
+`make check`. The LED-cluster slice was uncommitted at audit time and was
+excluded from this audit.
+
+**Verdict:** no P0. Six P1 findings and several P2 gaps. The normal raster
+path with valid resources runs one display transform for HDR (even with bloom
+off) and none for a true LDR scene. The bloom shader is HDR-compose-only.
+
+## P1 findings
+
+| # | Finding | Impact | Smallest fix |
+| --- | --- | --- | --- |
+| 1 | `displayFresh` records a submitted draw, not a validated image. The legacy RT loader can return handles on an incomplete FBO, the GFX loader sets `loaded=true`, and shader compile failure can fall back to the default program. | Present can show an untransformed, stale or blank image while the trace claims a fresh display. | Reject incomplete RTs and placeholder programs before drawing; validate distinct color attachments; mark display fresh only after a successful draw; consume only an explicit successful display or genuine LDR route. |
+| 2 | Display-target lifetime is still tied to optional effects. `bloom.scene` loads at init/resize but updates only under `HasEffects`; the display quad always uses global render dimensions. | Bloom-off HDR scenes can switch to LDR on resize; a smaller caller RT is cropped and a larger one is partly written. | Allocate/update the display intermediate whenever a valid HDR scene is rendered; use actual source/destination extents for fallback; make HDR ownership consistent across resize. |
+| 3 | The editor ray preview still runs the old fused composite shader, zeros bloom/SSGI, and uploads display uniforms that no longer exist. | Ray/split preview no longer tonemaps; highlights clip and raster/ray halves do not display-match. | Use one shared tonemap draw helper for raster and ray preview. |
+| 4 | “Raw look” clears twelve authored flags without restoring them. Raw also misses planar fog/fog-LUT producers, discards SSGI, and leaves SSR-prebomb routing tied to authored bloom. | Leaving Raw does not restore the previous look; fog can remain in reflections; SSGI cannot be soloed; bloom toggles can move SSR across the display boundary. | Make Raw look a reversible effective mask; apply it to fog producers/consumers; add explicit SSGI and SSR-prebomb predicates. |
+| 5 | Auto-exposure remains bloom-owned while exposure is display-owned. Raw freezes the last adapted value rather than a separate manual value. | A fresh bloom-off session and a bloom-on→off session can use different exposure for the same scene/settings. | Separate manual and adapted exposure; meter valid HDR input whenever auto-exposure is effective; choose a reproducible manual value for Raw. |
+| 6 | TAA on a caller RT writes the global canvas as well as the caller target (inherited from the parent). | Compositor-layer draws can overwrite unrelated canvas content. | Remove the duplicate canvas copy; keep the resolve on the actual presented target. |
+
+## P2 findings
+
+- `hdrComposite` is correctly sized and HDR on the successful path, but its
+  filter policy, named pass-audit registration and GFX unload are missing.
+  It is allocated even when no HDR compose is needed; `colorOnly` drops depth
+  only under RT diet.
+- Dither has two owners with FXAA. The tonemap writes dither into the float
+  intermediate; FXAA can add it again before RGBA8, while flat pixels early
+  return. Palette suppression is driven by the env request, not actual
+  palette eligibility, and the split changed the last Bayer row relative to
+  FXAA.
+- `GX_T_TONEMAP=0` selects Raw with gamma off. That is useful for numeric
+  oracles, but it also removes bloom from the `bloom_audit` “tonemap off”
+  variant, so that delta cannot isolate tonemapping. `GX_ORACLE_TAA=1` now
+  requests a resolve that Raw suppresses.
+- Raw TAA bypass works in ordinary frame sequencing; display-history
+  invalidation is partial. The Raw signature bit is checked only inside the
+  resolve, gamma/ACES/AgX reset history, grading/dither do not, and the
+  jitter reset happens after geometry has used it. Velocity can keep running
+  on authored TAA/MB flags during Raw.
+- The display gate proves less than it says: every capture uses `--gfx`,
+  which requires HDR, so the LDR fallback is not exercised. The filmic/Raw
+  comparison changes the whole post stack; equality of two fresh Raw launches
+  cannot prove a toggle, per-effect bypass, alpha, MSAA or caller-RT
+  ownership. The static suites passed four in-memory mutations: skipping the
+  display when bloom is off, adding noise in Raw, sampling `hdrComposite`
+  while writing it, and submitting two display draws.
+- Healthy LDR fallback and self-blit are handled, but there is no transfer
+  applied on the LDR route; RGBA8 storage alone is not an sRGB encode. The
+  self-blit guard compares FBO IDs, not shared color attachments.
+
+## Confirmed good
+
+- Normal raster HDR path: one display transform, bloom-off included.
+- Bloom compose is HDR-only with a bloom NaN guard.
+- Separate single-sample `hdrComposite`; MSAA resolves before sampling.
+- Raw bypasses optional post, TAA jitter/history, FXAA, palette and interlace.
+- `GX_T_TONEMAP=0` reaches numeric oracles through Raw with gamma off.
+- Resize, RT-diet recreation, unload and generic VRAM accounting cover
+  `hdrComposite`; filter/pass-audit/unload gaps are listed above.
+- Healthy LDR fallback returns before the shader and skips a same-FBO blit.
+
+## Recommended order
+
+1. Checked display freshness, RT/program admission and target lifetime
+   (P1-1/P1-2), plus `hdrComposite` lifecycle/filter/pass audit.
+2. Raw effective mask, fog/SSGI/SSR-prebomb predicates, exposure ownership
+   (P1-4/P1-5).
+3. Shared ray-preview tonemap (P1-3).
+4. TAA caller-RT ownership (P1-6 inherited), then a single dither owner and
+   the Raw jitter ordering (P2).
+5. Upgrade the gates: CPU routing with invalid FBO/program, stale producer,
+   aliased attachment, resize/diet and caller-RT cases; a fixed-exposure
+   asymmetric HDR patch for Raw/filmic, bloom-off, zero-intensity bloom,
+   localized glow and a separately forced true-LDR route.

@@ -123,6 +123,7 @@ Start here:
 - [GFX visual review](gfx_visual_review.md)
 <!-- //ai: report-only monthly snapshot; raw audit evidence remains outside the repository. -->
 - [Monthly GFX audit — November 2026](gfx_audit_2026-11.md) — snapshot results and retained findings.
+- [Display, bloom and tonemap audit — 2026-11-18](gfx_display_audit_2026-11.md) — post-slice read-only P1/P2 ledger; no P0.
 - [Reflection and normal-map contract](reflection_normal_contract.md) — geometric vs shading normal, planar/SSR/IBL spaces and detail-normal rules.
 <!-- //ai: scoped report-only follow-up; raw memory/gate evidence stays external. -->
 - [GFX memory and gate follow-up — November 2026](gfx_memory_gate_audit_2026-11.md) — runtime findings and gate sensitivity.
