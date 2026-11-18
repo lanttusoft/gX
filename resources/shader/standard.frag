@@ -157,6 +157,17 @@ uniform vec2 normalMapScale = vec2(10.0,10.0);
 uniform vec2 normalMapOffset = vec2(0.0,0.0);
 uniform vec2 heightMapScale = vec2(10.0,10.0);
 uniform vec2 heightMapOffset = vec2(0.0,0.0);
+//ai: optional logo/detail layer over the tiled base surface. The base normal
+//    and height maps remain the owner; detail height adds to parallax height,
+//    detail normal blends in tangent space.
+uniform int hasDetailNormalMap = 0;
+uniform float detailNormalMapFactor = 1.0;
+uniform vec2 detailNormalMapScale = vec2(1.0);
+uniform vec2 detailNormalMapOffset = vec2(0.0);
+uniform int hasDetailHeightMap = 0;
+uniform float detailHeightMapFactor = 1.0;
+uniform vec2 detailHeightMapScale = vec2(1.0);
+uniform vec2 detailHeightMapOffset = vec2(0.0);
 
 uniform vec4 emissiveColor = vec4(1.0);
 //opencode: editor markers need a genuinely unlit output on both the full and
@@ -194,6 +205,7 @@ uniform int terrainHasDetail = 0;
 uniform sampler2D terrainAlbedoMap, terrainDetailMap;
 uniform float terrainDetailScale = 0.1;
 uniform sampler2D roughnessMap, glossMap, occlusionMap, emissionMap, heightMap;
+uniform sampler2D detailNormalMap, detailHeightMap;
 //opencode: opt-in static lightmap, sampled with TEXCOORD_1. The baker writes
 //   linear additive irradiance; production remains disabled by hasLightmap=0.
 uniform sampler2D lightmapMap;
@@ -443,10 +455,18 @@ vec3 calc_normal(vec2 texCoords) {
     //opencode: fallback for zero normals - some models' normals don't reach
     //   the GPU from the VBO (UV mesh upload issue). Default to up-vector.
     if (length(normal) < 0.001) normal = vec3(0.0, 1.0, 0.0);
-    if ((enableMapNormal == 1) && (hasNormalMap == 1)) {
-        vec2 coord = normalMapScale * texCoords - normalMapOffset;
-        vec3 mapNormal = texture(normalMap, coord).rbg;
-        mapNormal = normalize(mapNormal * 2.0 - 1.0);
+    if ((enableMapNormal == 1) && ((hasNormalMap == 1) || (hasDetailNormalMap == 1))) {
+        vec3 mapNormal = vec3(0.0, 0.0, 1.0);
+        if (hasNormalMap == 1) {
+            vec2 coord = normalMapScale * texCoords - normalMapOffset;
+            mapNormal = normalize(texture(normalMap, coord).rbg * 2.0 - 1.0);
+        }
+        if (hasDetailNormalMap == 1) {
+            vec2 detailCoord = detailNormalMapScale * texCoords - detailNormalMapOffset;
+            vec3 detail = texture(detailNormalMap, detailCoord).rbg * 2.0 - 1.0;
+            mapNormal = normalize(vec3(mapNormal.xy + detail.xy * detailNormalMapFactor,
+                mapNormal.z * detail.z));
+        }
         normal = mix(vec3(0.0,1.0,0.0), mapNormal, normalMapFactor);
     }
     return normal;
@@ -458,10 +478,18 @@ vec3 calc_normal(vec2 texCoords) {
 vec3 calc_ssr_normal(vec2 texCoords) {
     vec3 normal = (enableFlat == 1) ? flatNormal : fs_in.fragNormal;
     if (length(normal) < 0.001) normal = vec3(0.0, 1.0, 0.0);
-    if ((enableMapNormal == 1) && (hasNormalMap == 1)) {
-        vec2 coord = normalMapScale * texCoords - normalMapOffset;
-        vec3 mapNormal = texture(normalMap, coord).rbg;
-        mapNormal = normalize(mapNormal * 2.0 - 1.0);
+    if ((enableMapNormal == 1) && ((hasNormalMap == 1) || (hasDetailNormalMap == 1))) {
+        vec3 mapNormal = vec3(0.0, 0.0, 1.0);
+        if (hasNormalMap == 1) {
+            vec2 coord = normalMapScale * texCoords - normalMapOffset;
+            mapNormal = normalize(texture(normalMap, coord).rbg * 2.0 - 1.0);
+        }
+        if (hasDetailNormalMap == 1) {
+            vec2 detailCoord = detailNormalMapScale * texCoords - detailNormalMapOffset;
+            vec3 detail = texture(detailNormalMap, detailCoord).rbg * 2.0 - 1.0;
+            mapNormal = normalize(vec3(mapNormal.xy + detail.xy * detailNormalMapFactor,
+                mapNormal.z * detail.z));
+        }
         mapNormal = normalize(mix(vec3(0.0, 1.0, 0.0), mapNormal, normalMapFactor));
         normal = normalize(transpose(fs_in.matTNB) * mapNormal);
     }
@@ -475,9 +503,19 @@ float linearViewDist(float ndcZ, float n, float f) {
 }
 
 float gX_Parallax_ReadHeight(vec2 uv) {
-    vec2 scale = max(heightMapScale, vec2(0.001));
-    float h = texture(heightMap, scale * uv - heightMapOffset).r;
-    return clamp((h - 0.4) / 0.15, 0.0, 1.0);
+    float h = 0.0;
+    if (hasHeightMap == 1) {
+        vec2 scale = max(heightMapScale, vec2(0.001));
+        h = clamp((texture(heightMap, scale * uv - heightMapOffset).r
+            - 0.4) / 0.15, 0.0, 1.0);
+    }
+    if (hasDetailHeightMap == 1) {
+        vec2 detailScale = max(detailHeightMapScale, vec2(0.001));
+        float detail = texture(detailHeightMap,
+            detailScale * uv - detailHeightMapOffset).r;
+        h = clamp(h + detail * detailHeightMapFactor, 0.0, 1.0);
+    }
+    return h;
 }
 
 //opencode: simple parallax (single tap) - kept for low-end fallback
@@ -529,7 +567,7 @@ vec2 ParallaxMapping2(vec2 texCoords, vec3 viewDir) {
 
 //opencode: parallax self-shadowing - trace light ray through height map
 float ParallaxShadow(vec2 texCoords, vec3 tangentLightDir) {
-    if (hasHeightMap == 0 || enableMapParallax == 0) return 1.0;
+    if ((hasHeightMap == 0 && hasDetailHeightMap == 0) || enableMapParallax == 0) return 1.0;
     
     float hs = 0.05 * max(heightMapFactor, 0.0);
     vec2 scaleV = max(heightMapScale, vec2(0.001));
@@ -1481,7 +1519,7 @@ void main() {
         }
         if (alpha < alphaCutoff) discard;
     }
-    if ((enableMapParallax == 1) && (hasHeightMap == 1)) {
+    if ((enableMapParallax == 1) && (hasHeightMap == 1 || hasDetailHeightMap == 1)) {
         vec3 tanViewDir = normalize(fs_in.tangentViewPosition - fs_in.tangentFragPosition);
         if (parallaxMode == 0) {
             texcoord = ParallaxMapping(texcoord, tanViewDir);
@@ -1492,7 +1530,7 @@ void main() {
 
     float parallaxShadow = 1.0;
 #if QUALITY >= 2
-    if ((enableMapParallax == 1) && (hasHeightMap == 1) && (parallaxMode >= 2)) {
+    if ((enableMapParallax == 1) && (hasHeightMap == 1 || hasDetailHeightMap == 1) && (parallaxMode >= 2)) {
         vec3 tanLightDir = normalize(fs_in.tangentLightPosition - fs_in.tangentFragPosition);
         parallaxShadow = ParallaxShadow(texcoord, tanLightDir);
     }

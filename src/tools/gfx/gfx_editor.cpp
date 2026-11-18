@@ -204,6 +204,9 @@ static GfxMirrorSnapshot *s_mirrorSnapshots = NULL;
 static gX_I8 s_modelPath[256] = "resources/model/primitive/cube.glb";
 //ai: new normal-map selections start with the shipped project texture, not a quarantined file.
 static gX_I8 s_normalTexturePath[256] = "resources/texture/texture_normal.png";
+//ai: detail overlay defaults target the generated project logo maps.
+static gX_I8 s_detailNormalTexturePath[256] = "resources/texture/gx_logo_normal.png";
+static gX_I8 s_detailHeightTexturePath[256] = "resources/texture/gx_logo_height.png";
 //opencode: Sky Lab time-of-day — derived from the live sun.dir on first
 //   open (s_sunInit), then drives sun.dir every drag. Elevation 5-85°,
 //   azimuth 0-360°. sun.dir points along light travel (-toSun).
@@ -6672,6 +6675,14 @@ static gX_I0 gfx_model_inject_normal(gX_RendererGFX *gfx, gX_RendererGFX_Model *
     }
 }
 
+//ai: add a detail overlay map from a path; both normal and height share the
+//    same live-authoring path checks as the base normal injection.
+static gX_I32 gfx_model_inject_detail_texture(gX_RendererGFX *gfx,
+    const gX_I8 *path) {
+    if (!gfx_preset_file_exists(path)) return -1;
+    return gX_RendererGFX_Texture_Add(gfx, path);
+}
+
 //opencode: assign any of the renderer's eight standard material maps from the
 //   shared texture heap, preserving the path and slot in the scene preset.
 static gX_I0 gfx_model_texture_slots_panel(gX_RendererGFX *gfx,
@@ -8111,6 +8122,73 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
             model->params.hasNormalMap = 0;
         }
         ImGui::TextDisabled("injected texture id: %d", model->params.injectedNormalMapID);
+    }
+    if (ImGui::CollapsingHeader("Detail maps (logo overlay)")) {
+        ImGui::TextDisabled("Adds a molded mark over the base normal/height maps; "
+            "the logo map sits in the base UV space.");
+        ImGui::PushID("detail_normal");
+        gX_I1 detailNormal = model->params.hasDetailNormalMap ? 1 : 0;
+        if (ImGui::Checkbox("use detail normal", (bool *)&detailNormal))
+            model->params.hasDetailNormalMap = detailNormal ? 1 : 0;
+        ImGui::DragFloat("detail normal strength",
+            &model->params.detailNormalMapFactor, 0.02f, 0.0f, 4.0f);
+        ImGui::DragFloat2("detail normal scale",
+            (float *)&model->params.detailNormalMapScale, 0.05f, 0.01f, 100.0f);
+        ImGui::DragFloat2("detail normal offset",
+            (float *)&model->params.detailNormalMapOffset, 0.01f, -10.0f, 10.0f);
+        ImGui::PushItemWidth(-FLT_MIN);
+        ImGui::InputText("detail normal path", s_detailNormalTexturePath,
+            sizeof(s_detailNormalTexturePath));
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Inject detail normal")) {
+            gX_I32 textureID = gfx_model_inject_detail_texture(gfx,
+                s_detailNormalTexturePath);
+            if (textureID >= 0) {
+                model->params.injectedDetailNormalMapID = textureID;
+                model->params.hasDetailNormalMap = 1;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Clear detail normal")) {
+            model->params.injectedDetailNormalMapID = -1;
+            model->params.hasDetailNormalMap = 0;
+        }
+        ImGui::TextDisabled("injected detail normal id: %d",
+            model->params.injectedDetailNormalMapID);
+        ImGui::PopID();
+        ImGui::Separator();
+        ImGui::PushID("detail_height");
+        gX_I1 detailHeight = model->params.hasDetailHeightMap ? 1 : 0;
+        if (ImGui::Checkbox("use detail height", (bool *)&detailHeight))
+            model->params.hasDetailHeightMap = detailHeight ? 1 : 0;
+        ImGui::DragFloat("detail height strength",
+            &model->params.detailHeightMapFactor, 0.02f, 0.0f, 4.0f);
+        ImGui::DragFloat2("detail height scale",
+            (float *)&model->params.detailHeightMapScale, 0.05f, 0.01f, 100.0f);
+        ImGui::DragFloat2("detail height offset",
+            (float *)&model->params.detailHeightMapOffset, 0.01f, -10.0f, 10.0f);
+        ImGui::PushItemWidth(-FLT_MIN);
+        ImGui::InputText("detail height path", s_detailHeightTexturePath,
+            sizeof(s_detailHeightTexturePath));
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Inject detail height")) {
+            gX_I32 textureID = gfx_model_inject_detail_texture(gfx,
+                s_detailHeightTexturePath);
+            if (textureID >= 0) {
+                model->params.injectedDetailHeightMapID = textureID;
+                model->params.hasDetailHeightMap = 1;
+            }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Clear detail height")) {
+            model->params.injectedDetailHeightMapID = -1;
+            model->params.hasDetailHeightMap = 0;
+        }
+        ImGui::TextDisabled("injected detail height id: %d",
+            model->params.injectedDetailHeightMapID);
+        ImGui::PopID();
+        ImGui::TextDisabled("Detail height adds to the parallax field; "
+            "enable parallax to displace. The base height map is optional.");
     }
     //opencode: UX pass — a collapsed "Label" header hid the only way to
     //   author 3D text; renamed and opened by default.

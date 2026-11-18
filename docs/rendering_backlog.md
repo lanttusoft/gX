@@ -172,6 +172,13 @@ current SSR-normal path advisory and opt-in.
 
 - Use deterministic flat-plane, curved-object, mirrored-UV, and grazing-light
   fixtures to compare flat, geometric, tangent-space, and detail-normal paths.
+- **Detail-layer slice (2026-11-18):** model `injectedDetailNormalMapID` /
+  `injectedDetailHeightMapID` now mix an optional logo layer over independent
+  base normal/height maps. The detail normal is blended in tangent space and
+  the detail height adds to the parallax field, including detail-only use.
+  `material-maps-check` pins off/normal/height/both on the brushed gX logo
+  plate; static coverage is `test_detail_maps.py`. Remaining work is per-material
+  assignment and reflected-hit ownership.
 - Verify tangent-frame construction, handedness, UV scale/offset, mip/LOD
   stability, normal-strength limits, and energy/roughness interaction.
 - Keep direct shading and screen-space consumers separate: a normal map may

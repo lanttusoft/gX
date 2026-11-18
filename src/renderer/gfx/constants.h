@@ -91,6 +91,10 @@ extern "C" {
 #define gX_GFX_TEXUNIT_CSM_ARRAY      10  // CSM cascade array texture
 #define gX_GFX_TEXUNIT_SSGI_RAW       25  // v0.3-M4 raw gather (pre-denoise)
 #define gX_GFX_TEXUNIT_SSR_NORMAL     27  //opencode: opt-in SSR shading-normal buffer
+//ai: logo/detail overlay maps are main-model-only; these units are not
+//    co-bound with the SSR-only Hi-Z and sky-LUT samples.
+#define gX_GFX_TEXUNIT_DETAIL_NORMAL  22
+#define gX_GFX_TEXUNIT_DETAIL_HEIGHT  23
 #define gX_GFX_TEXUNIT_FOG_CSM1      26   // v0.3.8 fog cascade copy layer 1
 #define gX_GFX_TEXUNIT_FOG_CSM2      28   // v0.3.8 fog cascade copy layer 2
 #define gX_GFX_TEXUNIT_FOG_CSM3      29   // v0.3.8 fog cascade copy layer 3

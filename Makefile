@@ -188,6 +188,8 @@ check: all
 	python3 scripts/test_ibl_face_mapping.py
 	#ai: gold stays a measured metal with its normal map and environment.
 	python3 scripts/test_gold_material.py
+	#ai: logo detail normal/height layers mix over independent base maps.
+	python3 scripts/test_detail_maps.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -383,6 +385,8 @@ check-fast: all
 	python3 scripts/test_ibl_face_mapping.py
 	#ai: gold stays a measured metal with its normal map and environment.
 	python3 scripts/test_gold_material.py
+	#ai: logo detail normal/height layers mix over independent base maps.
+	python3 scripts/test_detail_maps.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.

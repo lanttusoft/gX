@@ -287,6 +287,19 @@ typedef struct gX_RendererGFX_Model_Parameters {
 
     //opencode: texture injection — override model's normal map from textures heap
     gX_I32      injectedNormalMapID; // index into gfx->textures, -1 = disabled
+    //ai: detail overlay maps (logo over brushed surface). The base maps remain
+    //    independent; detail height feeds parallax and detail normal blends in
+    //    tangent space.
+    gX_I1       hasDetailNormalMap;
+    gX_I32      injectedDetailNormalMapID; // gfx->textures index, -1=off
+    gX_F32      detailNormalMapFactor;
+    gX_F32v2    detailNormalMapScale;
+    gX_F32v2    detailNormalMapOffset;
+    gX_I1       hasDetailHeightMap;
+    gX_I32      injectedDetailHeightMapID;
+    gX_F32      detailHeightMapFactor;
+    gX_F32v2    detailHeightMapScale;
+    gX_F32v2    detailHeightMapOffset;
 
     //opencode: gloss map texture — heap index, -1 = disabled
     gX_I32      glossMapID;

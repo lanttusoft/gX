@@ -106,6 +106,12 @@
    "publish": "keep"
   },
   {
+   "match": "resources/texture/gx_logo_*.png",
+   "origin": "author",
+   "license": "GPL-3.0-or-later (deterministic height/normal bake of the project-owned gx_title.png; scripts/gen_gx_logo_maps.py)",
+   "publish": "keep"
+  },
+  {
    "match": "resources/texture/test/**",
    "origin": "ai-generated",
    "license": "GPL-3.0-or-later (author-prompted deterministic fixtures, scripts/gen_material_fixtures.py + scripts/fractal_foliage.py + scripts/cellular_glass.py; no random seed or third-party sample)",

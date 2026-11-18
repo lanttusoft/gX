@@ -867,6 +867,17 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->params.heightMapOffset = (gX_F32v2){0.0f,0.0f};
     model->params.parallaxMode = gX_GFX_PARALLAX_MODE_DEF;
 
+    model->params.hasDetailNormalMap = false;
+    model->params.injectedDetailNormalMapID = -1;
+    model->params.detailNormalMapFactor = 1.0f;
+    model->params.detailNormalMapScale = (gX_F32v2){1.0f,1.0f};
+    model->params.detailNormalMapOffset = (gX_F32v2){0.0f,0.0f};
+    model->params.hasDetailHeightMap = false;
+    model->params.injectedDetailHeightMapID = -1;
+    model->params.detailHeightMapFactor = 1.0f;
+    model->params.detailHeightMapScale = (gX_F32v2){1.0f,1.0f};
+    model->params.detailHeightMapOffset = (gX_F32v2){0.0f,0.0f};
+
     model->params.enableReflections = false;
     model->params.balancedReflection = false;
     //opencode: keep existing SSR coverage unless a model opts out explicitly.
@@ -2020,6 +2031,12 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //   feature before the per-model uniform upload below.
         if (model->params.injectedNormalMapID >= 0)
             model->params.hasNormalMap = 1;
+        //ai: injected detail maps are enabled per draw so a preset can switch
+        //    the logo overlay on/off without reloading the mesh.
+        if (model->params.injectedDetailNormalMapID >= 0)
+            model->params.hasDetailNormalMap = 1;
+        if (model->params.injectedDetailHeightMapID >= 0)
+            model->params.hasDetailHeightMap = 1;
         for (gX_I32 mapSlot = 0; mapSlot < gX_GFX_MODEL_TEXTURE_SLOTS; mapSlot++) {
             if (model->textureID[mapSlot] < 0) continue;
             if (model->texturePurpose[mapSlot] == gX_MATERIAL_MAP_NORMAL)
@@ -2069,8 +2086,51 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.heightMapFactorLoc, model->params.heightMapFactor);
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.heightMapScaleLoc, model->params.heightMapScale);
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.heightMapOffsetLoc, model->params.heightMapOffset);
+        gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailNormalMapScaleLoc, model->params.detailNormalMapScale);
+        gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailNormalMapOffsetLoc, model->params.detailNormalMapOffset);
+        gX_Shader_SetValue_Float(shaderProg, rshader->locations.detailNormalMapFactorLoc, model->params.detailNormalMapFactor);
+        gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailHeightMapScaleLoc, model->params.detailHeightMapScale);
+        gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailHeightMapOffsetLoc, model->params.detailHeightMapOffset);
+        gX_Shader_SetValue_Float(shaderProg, rshader->locations.detailHeightMapFactorLoc, model->params.detailHeightMapFactor);
+        //ai: bind the logo overlay on main-model-only units and expose the
+        //    effective enable flags; missing heap entries fall back to off.
+        gX_I1 detailNormalBound = false;
+        gX_I1 detailHeightBound = false;
+        if (!depthMode && gfx && model->params.injectedDetailNormalMapID >= 0
+            && rshader->locations.detailNormalMapLoc >= 0
+            && (gX_U32)model->params.injectedDetailNormalMapID < gfx->textures.amount
+            && gfx->textures.meta[model->params.injectedDetailNormalMapID].USED) {
+            gX_RendererGFX_Texture *detailTex = gX_Heap_SeekPtr_Index(&gfx->textures,
+                (gX_U32)model->params.injectedDetailNormalMapID);
+            if (detailTex) {
+                gX_Shader_SetValue_TextureSlot(shaderProg,
+                    rshader->locations.detailNormalMapLoc,
+                    detailTex->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_NORMAL);
+                detailNormalBound = true;
+            }
+        }
+        if (!depthMode && gfx && model->params.injectedDetailHeightMapID >= 0
+            && rshader->locations.detailHeightMapLoc >= 0
+            && (gX_U32)model->params.injectedDetailHeightMapID < gfx->textures.amount
+            && gfx->textures.meta[model->params.injectedDetailHeightMapID].USED) {
+            gX_RendererGFX_Texture *detailTex = gX_Heap_SeekPtr_Index(&gfx->textures,
+                (gX_U32)model->params.injectedDetailHeightMapID);
+            if (detailTex) {
+                gX_Shader_SetValue_TextureSlot(shaderProg,
+                    rshader->locations.detailHeightMapLoc,
+                    detailTex->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_HEIGHT);
+                detailHeightBound = true;
+            }
+        }
+        gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasDetailNormalMapLoc,
+            detailNormalBound);
+        gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasDetailHeightMapLoc,
+            detailHeightBound);
+        //ai: the parallax quality selector must be uploaded per model so the
+        //    editor's detail-relief tuning works and mode 0 is a real fallback.
         if (rshader->locations.parallaxModeLoc >= 0)
-            gX_Shader_SetValue_Int(shaderProg, rshader->locations.parallaxModeLoc, model->params.parallaxMode);
+            gX_Shader_SetValue_Int(shaderProg, rshader->locations.parallaxModeLoc,
+                model->params.parallaxMode);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasAlbedoMapLoc, model->params.hasAlbedoMap);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasMetalnessMapLoc, model->params.hasMetalnessMap);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.albedoFactorLoc, model->params.albedo);

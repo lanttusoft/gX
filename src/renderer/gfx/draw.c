@@ -1003,6 +1003,36 @@ static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
             (gX_U32)model->params.injectedNormalMapID);
         if (texture) maps[gX_MATERIAL_MAP_NORMAL] = texture->wrapper.texture;
     }
+    //ai: the planar/mirror capture uses the same fragment shader; bind the
+    //    logo overlay on the shared main-model detail units.
+    gX_I1 planarDetailNormal = false;
+    gX_I1 planarDetailHeight = false;
+    if (model->params.injectedDetailNormalMapID >= 0
+        && gfx->shader.locations.detailNormalMapLoc >= 0
+        && (gX_U32)model->params.injectedDetailNormalMapID < gfx->textures.amount
+        && gfx->textures.meta[model->params.injectedDetailNormalMapID].USED) {
+        gX_RendererGFX_Texture *texture = gX_Heap_SeekPtr_Index(&gfx->textures,
+            (gX_U32)model->params.injectedDetailNormalMapID);
+        if (texture) {
+            gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
+                gfx->shader.locations.detailNormalMapLoc,
+                texture->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_NORMAL);
+            planarDetailNormal = true;
+        }
+    }
+    if (model->params.injectedDetailHeightMapID >= 0
+        && gfx->shader.locations.detailHeightMapLoc >= 0
+        && (gX_U32)model->params.injectedDetailHeightMapID < gfx->textures.amount
+        && gfx->textures.meta[model->params.injectedDetailHeightMapID].USED) {
+        gX_RendererGFX_Texture *texture = gX_Heap_SeekPtr_Index(&gfx->textures,
+            (gX_U32)model->params.injectedDetailHeightMapID);
+        if (texture) {
+            gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
+                gfx->shader.locations.detailHeightMapLoc,
+                texture->wrapper.texture, gX_GFX_TEXUNIT_DETAIL_HEIGHT);
+            planarDetailHeight = true;
+        }
+    }
     if (meshIndex >= 0 && meshIndex < gX_GFX_MODEL_MESH_MASK) {
         gX_I32 mask = model->params.materialMeshMask[meshIndex];
         if ((mask & gX_GFX_MMASK_ALBEDO_MAP)
@@ -1034,6 +1064,22 @@ static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
     gX_Shader_SetValue_Int(shader, locations->hasMetalnessMapLoc, hasMetalnessMap);
     gX_Shader_SetValue_Int(shader, locations->hasNormalMapLoc, hasNormalMap);
     gX_Shader_SetValue_Int(shader, locations->hasHeightMapLoc, hasHeightMap);
+    gX_Shader_SetValue_Int(shader, locations->hasDetailNormalMapLoc,
+        planarDetailNormal);
+    gX_Shader_SetValue_Int(shader, locations->hasDetailHeightMapLoc,
+        planarDetailHeight);
+    gX_Shader_SetValue_V2(shader, locations->detailNormalMapScaleLoc,
+        model->params.detailNormalMapScale);
+    gX_Shader_SetValue_V2(shader, locations->detailNormalMapOffsetLoc,
+        model->params.detailNormalMapOffset);
+    gX_Shader_SetValue_Float(shader, locations->detailNormalMapFactorLoc,
+        model->params.detailNormalMapFactor);
+    gX_Shader_SetValue_V2(shader, locations->detailHeightMapScaleLoc,
+        model->params.detailHeightMapScale);
+    gX_Shader_SetValue_V2(shader, locations->detailHeightMapOffsetLoc,
+        model->params.detailHeightMapOffset);
+    gX_Shader_SetValue_Float(shader, locations->detailHeightMapFactorLoc,
+        model->params.detailHeightMapFactor);
     gX_Shader_SetValue_Int(shader, locations->hasEmissiveMapLoc, hasEmissiveMap);
     gX_Shader_SetValue_Int(shader, locations->hasRoughnessMapLoc, hasRoughnessMap);
     gX_Shader_SetValue_Int(shader, locations->hasAoMapLoc, hasAoMap);

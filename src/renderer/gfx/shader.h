@@ -138,6 +138,18 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  heightMapOffsetLoc;
     gX_I32  heightMapFactorLoc;
 
+    //ai: optional detail overlay (logo). Main model shader only; -1 elsewhere.
+    gX_I32  hasDetailNormalMapLoc;
+    gX_I32  detailNormalMapLoc;
+    gX_I32  detailNormalMapScaleLoc;
+    gX_I32  detailNormalMapOffsetLoc;
+    gX_I32  detailNormalMapFactorLoc;
+    gX_I32  hasDetailHeightMapLoc;
+    gX_I32  detailHeightMapLoc;
+    gX_I32  detailHeightMapScaleLoc;
+    gX_I32  detailHeightMapOffsetLoc;
+    gX_I32  detailHeightMapFactorLoc;
+
     //opencode: static lightmap sampled with the mesh's second UV channel.
     gX_I32  hasLightmapLoc;
     gX_I32  lightmapMapLoc;

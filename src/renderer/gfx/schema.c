@@ -468,6 +468,17 @@ static gX_SchemaField gfx_model_params_fields[] = {
     GX_SCHEMA_F32("heightMapFactor",  gX_RendererGFX_Model_Parameters, heightMapFactor),
     GX_SCHEMA_V2("heightMapScale",    gX_RendererGFX_Model_Parameters, heightMapScale),
     GX_SCHEMA_V2("heightMapOffset",   gX_RendererGFX_Model_Parameters, heightMapOffset),
+    //ai: detail overlay maps for molded logo over a tiled base surface.
+    GX_SCHEMA_BOOL("hasDetailNormalMap", gX_RendererGFX_Model_Parameters, hasDetailNormalMap),
+    GX_SCHEMA_I32("injectedDetailNormalMapID", gX_RendererGFX_Model_Parameters, injectedDetailNormalMapID),
+    GX_SCHEMA_F32("detailNormalMapFactor", gX_RendererGFX_Model_Parameters, detailNormalMapFactor),
+    GX_SCHEMA_V2("detailNormalMapScale", gX_RendererGFX_Model_Parameters, detailNormalMapScale),
+    GX_SCHEMA_V2("detailNormalMapOffset", gX_RendererGFX_Model_Parameters, detailNormalMapOffset),
+    GX_SCHEMA_BOOL("hasDetailHeightMap", gX_RendererGFX_Model_Parameters, hasDetailHeightMap),
+    GX_SCHEMA_I32("injectedDetailHeightMapID", gX_RendererGFX_Model_Parameters, injectedDetailHeightMapID),
+    GX_SCHEMA_F32("detailHeightMapFactor", gX_RendererGFX_Model_Parameters, detailHeightMapFactor),
+    GX_SCHEMA_V2("detailHeightMapScale", gX_RendererGFX_Model_Parameters, detailHeightMapScale),
+    GX_SCHEMA_V2("detailHeightMapOffset", gX_RendererGFX_Model_Parameters, detailHeightMapOffset),
     //opencode: parallax quality (0=simple, 1=steep, 2=steep+self-shadow)
     GX_SCHEMA_I32("parallaxMode",     gX_RendererGFX_Model_Parameters, parallaxMode),
 

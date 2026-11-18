@@ -329,6 +329,16 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   position; omitted/zero preserves the legacy anchor), saved with the model and
   used by billboard/flat text. GFX water initialization supplies height zero;
   updates preserve the authored `water.planeHeight` used by rendering and SSR.
+  <!-- //ai: logo/detail layers stay independent of the base material maps. -->
+  Model detail layers use `injectedDetailNormalMapID` and
+  `injectedDetailHeightMapID` (texture-heap indices, `-1` off),
+  `hasDetailNormalMap`/`hasDetailHeightMap`, and per-layer
+  `*MapFactor`/`*MapScale`/`*MapOffset`. Detail normals blend in tangent space
+  after the base normal; detail height adds to the optional base parallax field,
+  so `parallaxMode` still owns displacement quality. The GFX
+  editor exposes both layers under **Detail maps (logo overlay)**. The shipped
+  `resources/tools/gx_logo_brushed_plate.json` maps the gX logo onto the cube
+  atlas top face over a brushed base.
   <!-- //ai: periodic ripple sources are independently authored and backward-compatible. -->
   `water.automaticRipples` is saved by the GFX editor and defaults to enabled
   when omitted by legacy presets. Disabling it stops new periodic ripples;

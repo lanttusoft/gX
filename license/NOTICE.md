@@ -126,6 +126,9 @@ gX, per their respective licenses.
 - `resources/texture/gx.png` — the gX logo, author-owned (pixel-art mark).
 - `resources/texture/gx_title.png` — title-screen derivative of the author-owned
   logo with the black matte made transparent.
+- `resources/texture/gx_logo_height.png` and `gx_logo_normal.png` — author-owned
+  derivatives of the gX logo, generated deterministically by
+  `scripts/gen_gx_logo_maps.py` for the optional detail normal/height layers.
 - `resources/texture/cookie_window.png` and `lightmap_fixture.png` —
   AI-generated (author-prompted).
 - `resources/texture/misc/scorch.png` — AI-generated (author-prompted,

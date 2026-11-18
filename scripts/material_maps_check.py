@@ -6,6 +6,8 @@
 #opencode: live-only normal/height/parallax material-map A/B gate. Captures run
 #   through audit_common (hidden window, parallel pool, settings safety).
 
+import copy
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +21,7 @@ ROOT = audit.ROOT
 BIN = audit.BIN
 OUT = Path("/tmp/opencode/material_maps")
 RAW = OUT / "raw"
+DETAIL_PRESET = ROOT / "resources/tools/gx_logo_brushed_plate.json"
 
 
 def request(map_mode="flat", parallax_mode=None):
@@ -73,6 +76,62 @@ def main():
         raise RuntimeError("parallax produced no measurable image change")
     if mode_delta[0] < 0.02 or mode_delta[1] < 0.0002:
         raise RuntimeError("parallax quality modes are indistinguishable")
+
+    #ai: logo/detail overlay A/B — the same preset with the detail layers
+    #    detached must leave the base brushed surface, so a nonzero delta pins
+    #    both normal blending and parallax-height mixing on a real model.
+    detail = json.loads(DETAIL_PRESET.read_text())
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    def detail_variant(name, normal_on, height_on):
+        document = copy.deepcopy(detail)
+        params = document["models"][0]["params"]
+        params["hasDetailNormalMap"] = normal_on
+        params["hasDetailHeightMap"] = height_on
+        if not normal_on:
+            params["injectedDetailNormalMapID"] = -1
+        if not height_on:
+            params["injectedDetailHeightMapID"] = -1
+        path = OUT / f"detail_{name}.json"
+        path.write_text(json.dumps(document, indent=2) + "\n")
+        return path
+
+    def detail_env(path):
+        return audit.scene_env({
+            "GX_T_TAA": "0",
+            "GX_GFX_PRESET_LOAD": str(path),
+            "GX_GFX_PANEL_SCENE": "0",
+            "GX_GFX_PANEL_INSPECTOR": "0",
+            "GX_GFX_PANEL_LABS": "0",
+            "GX_GFX_PANEL_ASSET": "0",
+            "GX_GFX_PANEL_FOOTER": "0",
+        }, clean=True)
+
+    detail_requests = {
+        "detail_off": ("--gfx", detail_env(detail_variant("off", False, False)),
+                       ("--gfx-editor",)),
+        "detail_normal": ("--gfx", detail_env(detail_variant("normal", True, False)),
+                          ("--gfx-editor",)),
+        "detail_height": ("--gfx", detail_env(detail_variant("height", False, True)),
+                          ("--gfx-editor",)),
+        "detail_both": ("--gfx", detail_env(detail_variant("both", True, True)),
+                        ("--gfx-editor",)),
+    }
+    detail_shots = pool.capture_all(detail_requests, shot_frame=60)
+    missing = sorted(set(detail_requests) - set(detail_shots))
+    if missing:
+        raise RuntimeError(f"detail-map captures missing: {missing}")
+    detail_base = image(detail_shots["detail_off"])
+    detail_results = {
+        "normal": delta(detail_base, image(detail_shots["detail_normal"])),
+        "height": delta(detail_base, image(detail_shots["detail_height"])),
+        "both": delta(detail_base, image(detail_shots["detail_both"])),
+    }
+    for name in ("normal", "height", "both"):
+        mean, frac = detail_results[name]
+        print(f"logo {name:8s} {mean:10.3f}  {frac:7.4f}")
+        if mean < 0.05 or frac < 0.0005:
+            raise RuntimeError(f"detail {name} produced no measurable image change")
     print("MATERIAL-MAPS: PASS")
 
 

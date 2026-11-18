@@ -95,6 +95,8 @@ static gX_I32 gX_GFX_TexUnit_Validate(gX_I0)
         {"GLOSS",         gX_GFX_TEXUNIT_GLOSS,          "MAIN"},
         {"REFRACTION",    gX_GFX_TEXUNIT_REFRACTION,     "MAIN"},
         {"DETAIL",        gX_GFX_TEXUNIT_DETAIL,         "MAIN"},
+        {"DETAIL_NORMAL", gX_GFX_TEXUNIT_DETAIL_NORMAL,  "MAIN"},
+        {"DETAIL_HEIGHT", gX_GFX_TEXUNIT_DETAIL_HEIGHT,  "MAIN"},
         {"IBL_IRRADIANCE",gX_GFX_TEXUNIT_IBL_IRRADIANCE, "MAIN"},
         {"IBL_PREFILTER", gX_GFX_TEXUNIT_IBL_PREFILTER,  "MAIN"},
         {"IBL_BRDF",      gX_GFX_TEXUNIT_IBL_BRDF,       "MAIN"},
