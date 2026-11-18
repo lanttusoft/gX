@@ -3868,6 +3868,38 @@ gX_I0 gX_RendererGFX_Draw_TextLabels(gX_RendererGFX *gfx)
     gX_GL_State_Pop();
 }
 
+//ai: explicit Y-up orbit preview. gX_Circle3D_Draw builds from a Z-up base;
+//   deriving the plane basis here keeps XY/XZ/YZ labels aligned with the
+//   Y-up world and the light/model orbit evaluator.
+static gX_I0 gfx_orbit_circle_preview(gX_F32v3 center, gX_F32 radius,
+    gX_I32 plane, gX_Color color)
+{
+    gX_F32v3 normal = plane == 0 ? (gX_F32v3){0.0f, 0.0f, 1.0f}
+        : plane == 2 ? (gX_F32v3){1.0f, 0.0f, 0.0f}
+        : (gX_F32v3){0.0f, 1.0f, 0.0f};
+    gX_F32v3 helper = fabsf(normal.y) > 0.9f
+        ? (gX_F32v3){1.0f, 0.0f, 0.0f}
+        : (gX_F32v3){0.0f, 1.0f, 0.0f};
+    gX_F32v3 u = gX_F32v3_Normalize(gX_F32v3_Cross(helper, normal));
+    gX_F32v3 v = gX_F32v3_Cross(normal, u);
+    gX_Batch_Begin(GX_BATCH_LINES);
+    gX_Batch_Color4ub(color.r, color.g, color.b, color.a);
+    for (gX_I32 step = 0; step < 36; step++)
+    {
+        gX_F32 a0 = (gX_F32)step * (2.0f * gX_PI / 36.0f);
+        gX_F32 a1 = (gX_F32)(step + 1) * (2.0f * gX_PI / 36.0f);
+        gX_F32v3 p0 = gX_F32v3_Add(center, gX_F32v3_Add(
+            gX_F32v3_MulScalar(u, cosf(a0) * radius),
+            gX_F32v3_MulScalar(v, sinf(a0) * radius)));
+        gX_F32v3 p1 = gX_F32v3_Add(center, gX_F32v3_Add(
+            gX_F32v3_MulScalar(u, cosf(a1) * radius),
+            gX_F32v3_MulScalar(v, sinf(a1) * radius)));
+        gX_Batch_Vertex3f(p0.x, p0.y, p0.z);
+        gX_Batch_Vertex3f(p1.x, p1.y, p1.z);
+    }
+    gX_Batch_End();
+}
+
 //opencode: preview one authored waypoint path — straight spans, or sampled
 //   Bezier spans with dim handle lines (out and in) when the handles are
 //   enabled. The in side mirrors the out side unless the handles are authored
@@ -4081,13 +4113,9 @@ gX_I0 gX_RendererGFX_Draw_DebugOverlays(gX_RendererGFX *gfx, gX_RenderTexture *o
                     continue;
                 }
                 if (orbitLights[li].orbitRadius <= 0.0f) continue;
-                gX_F32v3 axis = orbitLights[li].orbitPlane == 0
-                    ? (gX_F32v3){0.0f, 0.0f, 1.0f}
-                    : orbitLights[li].orbitPlane == 2
-                        ? (gX_F32v3){1.0f, 0.0f, 0.0f}
-                        : (gX_F32v3){0.0f, 1.0f, 0.0f};
-                gX_Circle3D_Draw((gX_Circle3D){orbitLights[li].orbitCenter,
-                    orbitLights[li].orbitRadius, axis, 0.0f}, pathColor);
+                gfx_orbit_circle_preview(orbitLights[li].orbitCenter,
+                    orbitLights[li].orbitRadius, orbitLights[li].orbitPlane,
+                    pathColor);
             }
             //opencode: authored model motion paths share the light preview style.
             gX_RendererGFX_Model *orbitModels = (gX_RendererGFX_Model*)gfx->models.data;
@@ -4106,13 +4134,8 @@ gX_I0 gX_RendererGFX_Draw_DebugOverlays(gX_RendererGFX *gfx, gX_RenderTexture *o
                     continue;
                 }
                 if (pathParams->orbitRadius <= 0.0f) continue;
-                gX_F32v3 axis = pathParams->orbitPlane == 0
-                    ? (gX_F32v3){0.0f, 0.0f, 1.0f}
-                    : pathParams->orbitPlane == 2
-                        ? (gX_F32v3){1.0f, 0.0f, 0.0f}
-                        : (gX_F32v3){0.0f, 1.0f, 0.0f};
-                gX_Circle3D_Draw((gX_Circle3D){pathParams->orbitCenter,
-                    pathParams->orbitRadius, axis, 0.0f},
+                gfx_orbit_circle_preview(pathParams->orbitCenter,
+                    pathParams->orbitRadius, pathParams->orbitPlane,
                     (gX_Color){120, 200, 255, 160});
             }
             if (gfx->state.SHOW_GIZMO)

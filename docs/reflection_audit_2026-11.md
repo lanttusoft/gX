@@ -101,6 +101,17 @@ approximation; exact nested reflection would need a directed pair with a
 twice-reflected camera. `gfx-planar-material-check` pins the floor change,
 exact repeat and failure fallback. Default remains single-bounce.
 
+### Background and refraction ownership (2026-11-18)
+
+- TAA now bypasses history for far-depth sky/void pixels. Screen-space sky
+  history accumulated the jitter phase into a diagonal smear under camera
+  motion; geometry TAA is unchanged. `temporal-check-fast` pins the subset.
+- Refractive and alpha-blended surfaces no longer receive the opaque-depth SSR
+  composite. The Glass material preset enables color transmission (0.6 tint),
+  and the combined glass art preset uses blending plus a cyan transmission
+  tint. `glass-refraction-check` and `test_refraction_contract.py` pin the
+  routing.
+
 ## Gate coverage notes
 
 - The broad `reflection-suite` covers SSR/planar/cubemap/water/receiver response

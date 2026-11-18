@@ -190,6 +190,8 @@ check: all
 	python3 scripts/test_gold_material.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
+	#ai: refraction owns its pixels; glass carries its transmission tint.
+	python3 scripts/test_refraction_contract.py
 	#ai: UV-less meshes get spherical UVs before tangent generation.
 	python3 scripts/test_uv_generation.py
 	#ai: planar ownership resets, source precedence and tag bounds are pinned.
@@ -383,6 +385,8 @@ check-fast: all
 	python3 scripts/test_gold_material.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
+	#ai: refraction owns its pixels; glass carries its transmission tint.
+	python3 scripts/test_refraction_contract.py
 	#ai: UV-less meshes get spherical UVs before tangent generation.
 	python3 scripts/test_uv_generation.py
 	#ai: planar ownership resets, source precedence and tag bounds are pinned.

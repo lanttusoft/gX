@@ -105,6 +105,13 @@ void main() {
         finalColor = vec4(current,depth);
         return;
     }
+    //ai: the sky/void has no stable geometry correspondence. Reusing its
+    //    screen-space history under camera motion accumulated the jitter
+    //    phase as a diagonal smear; sky gradients do not need TAA history.
+    if (depth >= 0.99999) {
+        finalColor = vec4(current, depth);
+        return;
+    }
 
     //opencode: v0.1.38 - velocity from the motion-vector buffer when present
     //   (geometry pass, unjittered VP both frames); fallback reconstructs the

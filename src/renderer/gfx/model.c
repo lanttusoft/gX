@@ -2182,6 +2182,13 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             && gfx->reflection.planarCount > 1
             && gfx->reflection.filledThisFrame)
             receiveSSR = 0;
+        //ai: SSR reconstructs from opaque depth and cannot own a refractive or
+        //    alpha-blended surface. Let the forward refraction/blend path win;
+        //    glass was otherwise painted with the opaque layer behind it.
+        if (model->params.enableRefraction
+            || (model->params.enableBlending
+                && model->params.blendOpacity < 0.999f))
+            receiveSSR = 0;
         if (rshader->locations.receiveSSRLoc >= 0)
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.receiveSSRLoc,
                 receiveSSR);

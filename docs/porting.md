@@ -152,7 +152,8 @@ to take the feature-first path instead):
   albedo map — the sampler reads one texel. `Model_GenerateMissingUVs()` now
   adds deterministic spherical UVs before tangent generation; authored UVs
   always win. The public teapot asset also carries generated spherical UVs
-  (`scripts/add_teapot_uvs.py`).
+  (`scripts/add_teapot_uvs.py`). The tool accepts an x/y/z pole axis; the
+  teapot uses local Z because its node rotation maps that to world Y.
 - **IBL convolution faces**: the irradiance/prefilter shaders must use the
   cubemap face V axis (`1.0 - fragTexCoord.y`) and the `-Z` look direction
   (`vec3(localFace, -1.0)`) after `transpose(mat3(captureView))`. A `+Z` or

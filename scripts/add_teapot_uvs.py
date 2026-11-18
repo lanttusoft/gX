@@ -6,8 +6,9 @@
 #ai: the public-domain teapot export has POSITION/NORMAL but no TEXCOORD_0, so
 #   an injected normal map samples a single texel and cannot show detail.
 #   Add a deterministic spherical TEXCOORD_0 to the existing mesh; topology,
-#   positions and normals are untouched.
-"""Add spherical UVs to resources/model/teapot.glb."""
+#   positions and normals are untouched. The pole axis is selectable because
+#   this asset is node-rotated from local Z height to world Y.
+"""Add or rotate spherical UVs in resources/model/teapot.glb."""
 
 import argparse
 import json
@@ -72,13 +73,21 @@ def read_positions(document, binary):
         strides=(stride, 4)).astype(np.float64)
 
 
-def spherical_uv(positions):
+def spherical_uv(positions, pole_axis="y"):
     center = (positions.min(axis=0) + positions.max(axis=0)) * 0.5
     relative = positions - center
     radius = np.linalg.norm(relative, axis=1)
     radius[radius < 1.0e-8] = 1.0
-    u = 0.5 + np.arctan2(relative[:, 2], relative[:, 0]) / (2.0 * math.pi)
-    v = 0.5 - np.arcsin(np.clip(relative[:, 1] / radius, -1.0, 1.0)) / math.pi
+    if pole_axis == "z":
+        u = 0.5 + np.arctan2(relative[:, 1], relative[:, 0]) / (2.0 * math.pi)
+        pole = relative[:, 2]
+    elif pole_axis == "x":
+        u = 0.5 + np.arctan2(relative[:, 2], relative[:, 1]) / (2.0 * math.pi)
+        pole = relative[:, 0]
+    else:
+        u = 0.5 + np.arctan2(relative[:, 2], relative[:, 0]) / (2.0 * math.pi)
+        pole = relative[:, 1]
+    v = 0.5 - np.arcsin(np.clip(pole / radius, -1.0, 1.0)) / math.pi
     return np.stack((u, v), axis=1).astype("<f4")
 
 
@@ -108,6 +117,9 @@ def check(document, binary):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--replace", action="store_true",
+                        help="rewrite an existing TEXCOORD_0")
+    parser.add_argument("--pole-axis", choices=("x", "y", "z"), default="y")
     parser.add_argument("--path", type=Path, default=TEAPOT)
     args = parser.parse_args()
     document, binary = load(args.path)
@@ -119,10 +131,37 @@ def main():
         return 0
     primitive, positions = read_positions(document, binary)
     if "TEXCOORD_0" in primitive["attributes"]:
-        values = check(document, binary)
-        print(f"TEAPOT_UV: already present count={len(values)}")
+        if not args.replace:
+            values = check(document, binary)
+            print(f"TEAPOT_UV: already present count={len(values)}")
+            return 0
+        accessor_index = primitive["attributes"]["TEXCOORD_0"]
+        accessor = document["accessors"][accessor_index]
+        if accessor.get("componentType") != 5126 or accessor.get("type") != "VEC2":
+            raise ValueError("teapot TEXCOORD_0 is not float VEC2")
+        view = document["bufferViews"][accessor["bufferView"]]
+        if view.get("buffer", 0) != 0:
+            raise ValueError("teapot TEXCOORD_0 is not in the embedded buffer")
+        count = int(accessor["count"])
+        if count != len(positions):
+            raise ValueError("teapot UV count does not match positions")
+        stride = int(view.get("byteStride", 8))
+        if stride < 8:
+            raise ValueError("teapot TEXCOORD_0 stride is too small")
+        offset = int(view.get("byteOffset", 0)) + int(
+            accessor.get("byteOffset", 0))
+        uv = spherical_uv(positions, args.pole_axis)
+        data = bytearray(binary)
+        for index, value in enumerate(uv):
+            struct.pack_into("<ff", data, offset + index * stride,
+                             float(value[0]), float(value[1]))
+        accessor["min"] = [float(uv[:, 0].min()), float(uv[:, 1].min())]
+        accessor["max"] = [float(uv[:, 0].max()), float(uv[:, 1].max())]
+        write(args.path, document, bytes(data))
+        values = check(document, bytes(data))
+        print(f"TEAPOT_UV: rotated pole={args.pole_axis} count={len(values)}")
         return 0
-    uv = spherical_uv(positions)
+    uv = spherical_uv(positions, args.pole_axis)
     if len(binary) % 4:
         binary += b"\x00" * (4 - len(binary) % 4)
     uv_offset = len(binary)
@@ -147,7 +186,7 @@ def main():
     document["buffers"][0]["byteLength"] = len(binary)
     write(args.path, document, binary)
     values = check(document, binary)
-    print(f"TEAPOT_UV: added count={len(values)}")
+    print(f"TEAPOT_UV: added pole={args.pole_axis} count={len(values)}")
     return 0
 
 

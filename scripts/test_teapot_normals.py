@@ -56,6 +56,13 @@ class TeapotNormalTests(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(uv)))
         self.assertGreaterEqual(float(uv.min()), 0.0)
         self.assertLessEqual(float(uv.max()), 1.0)
+        #ai: the teapot node rotates local Z height into world Y; the UV pole
+        #    axis must follow local Z so the normal map poles are vertical.
+        positions = scene_audit._accessor_values(
+            document, buffers, primitive["attributes"]["POSITION"])
+        relative = positions - positions.mean(axis=0)
+        correlation = float(np.corrcoef(relative[:, 2], uv[:, 1])[0, 1])
+        self.assertGreater(abs(correlation), 0.85, correlation)
 
     def test_duplicate_positions_share_normals(self):
         positions, normals = load_normals()

@@ -150,6 +150,37 @@ def main():
                 if travel < 0.5:
                     raise RuntimeError(f"model did not travel its path: {samples[:3]}")
 
+                #ai: the point-light circle shares the Y-up XZ convention; a
+                #   light must not leave the horizontal plane or the circle.
+                light = probe["lights"][0]
+                light.update({
+                    "orbitEnabled": True,
+                    "orbitPaused": False,
+                    "orbitLoop": True,
+                    "orbitPlane": 1,
+                    "pathMode": 0,
+                    "orbitCenter": list(CENTER),
+                    "orbitRadius": RADIUS,
+                    "orbitSpeed": 60.0,
+                    "orbitPhase": 0.0,
+                    "orbitElapsed": 0.0,
+                })
+                light_circle_preset = temp / "light_circle.json"
+                light_circle_preset.write_text(json.dumps(probe))
+                light_circle = run_editor(light_circle_preset, frames=180,
+                                          kind="light")
+                if len(light_circle) < 10:
+                    raise RuntimeError(
+                        f"too few light-circle samples: {len(light_circle)}")
+                for (x, y, z, elapsed, paused) in light_circle:
+                    if abs(y - CENTER[1]) > 0.01:
+                        raise RuntimeError(
+                            f"light left the XZ plane: {light_circle[:3]}")
+                    if abs((x - CENTER[0]) ** 2 + (z - CENTER[2]) ** 2
+                            - RADIUS ** 2) > 0.05:
+                        raise RuntimeError(
+                            f"light left the circle: {light_circle[:3]}")
+
                 #opencode: one-shot playback pauses after one revolution.
                 params.update({
                     "orbitLoop": False,

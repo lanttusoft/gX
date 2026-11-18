@@ -6141,6 +6141,10 @@ static gX_I0 gfx_model_material_preset(gX_RendererGFX *gfx,
         model->params.blendOpacity = 0.34f;
         model->params.enableRefraction = 1;
         model->params.refractiveIndex = 1.5f;
+        //ai: glass must carry its color into the refracted background; the
+        //    default transmission-off flag was why the tint looked ignored.
+        model->params.colorTransmission = 1;
+        model->params.transmissionTintStrength = 0.6f;
     } else if (preset == 4) {
         //opencode: brushed steel — metal tint, medium roughness.
         model->params.metalness = 0.90f;
