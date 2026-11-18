@@ -60,7 +60,7 @@ ideas = []
 
 [tool.gfx-layout-analyzer]
 path = "scripts/gfx_layout_analyzer.py"
-purpose = "Inventory GFX editor panels, sections, controls and UX findings"
+purpose = "Inventory GFX editor panels, controls, UX findings and Basic widget budgets"
 kind = "analysis"
 gate = "gfx-layout-analyzer"
 docs = ["docs/gfx_editor_rework.md"]

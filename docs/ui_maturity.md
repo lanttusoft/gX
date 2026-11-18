@@ -116,9 +116,12 @@ Progressive disclosure is part of the contract:
 - a Basic panel with a new concept or a new slider needs an owner review, not
   just a tier label.
 
-The static hierarchy analyzer already reports panel/section/control counts.
-The Basic gate should eventually pin a runtime visible-control budget, and the
-feature→editor map should report control density per domain.
+The hierarchy gate now enforces the explicit Basic section budget: a Basic
+section with more than seven controls fails `gfx-layout-analyzer`. The same
+report lists dense sections (>12 controls), dense panels (>40) and untiered
+dense sections, while runtime visible-control tracing and per-domain density
+remain follow-ups. Current snapshot: 0 Basic budget violations, 5 dense
+sections and 3 dense panels (all Advanced/Expert or untiered advisory).
 
 The level is persisted as `settings.uiLevel` and selected in the native
 Settings panel (top row), under **Tools → Accessibility → UI level**, or in

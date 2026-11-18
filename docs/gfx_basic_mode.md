@@ -41,7 +41,9 @@ many sliders and widgets cause scanning cost and headache even when each
 control is individually clear. Prefer one outcome per control, presets/cards
 over numeric sliders, and hide controls that are irrelevant to the current
 selection/mode. A Basic section that needs a scrollbar or more than roughly
-5–7 visible controls belongs in Advanced.
+5–7 visible controls belongs in Advanced. The hierarchy gate enforces this
+for explicit Basic sections (more than seven controls fails), while runtime
+visible-control tracing is still a follow-up.
 
 Every Basic control should answer one of these questions:
 

@@ -874,7 +874,7 @@ reflection-independence-check: all
 gfx-layout-analyzer-check:
 	@echo "== [gX CI] GFX editor hierarchy =="
 	python3 -m unittest discover -s scripts -p test_gfx_layout_analyzer.py
-	python3 scripts/gfx_layout_analyzer.py --check 		--out-dir /tmp/opencode/gfx_layout_analyzer
+	python3 scripts/gfx_layout_analyzer.py --check --budget --out-dir /tmp/opencode/gfx_layout_analyzer
 
 #ai: GX-I073 — static feature table -> editor controls/schema/UI tier map.
 .PHONY: gfx-feature-editor-map-check

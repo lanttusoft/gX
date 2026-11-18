@@ -40,6 +40,40 @@ static gX_I0 gfx_other_panel(gX_RendererGFX *gfx) {
 '''
 
 
+DENSE = r'''
+static gX_I0 gfx_dense_panel(gX_RendererGFX *gfx) {
+    gX_I1 basicVisible = gfx_ui_section((const gX_I8 *)"dense",
+        GX_SETTINGS_UI_BASIC);
+    gX_I1 detailVisible = gfx_ui_section((const gX_I8 *)"dense_detail",
+        GX_SETTINGS_UI_ADVANCED);
+    if (!basicVisible) return;
+    if (ImGui::CollapsingHeader("Dense basic")) {
+        ImGui::Checkbox("a1", &a);
+        ImGui::Checkbox("a2", &a);
+        ImGui::Checkbox("a3", &a);
+        ImGui::Checkbox("a4", &a);
+        ImGui::Checkbox("a5", &a);
+        ImGui::Checkbox("a6", &a);
+        ImGui::Checkbox("a7", &a);
+        ImGui::Checkbox("a8", &a);
+    }
+    if (detailVisible) {
+        if (ImGui::CollapsingHeader("Dense advanced")) {
+            ImGui::Checkbox("b1", &b);
+            ImGui::Checkbox("b2", &b);
+            ImGui::Checkbox("b3", &b);
+            ImGui::Checkbox("b4", &b);
+            ImGui::Checkbox("b5", &b);
+            ImGui::Checkbox("b6", &b);
+            ImGui::Checkbox("b7", &b);
+            ImGui::Checkbox("b8", &b);
+            ImGui::Checkbox("b9", &b);
+        }
+    }
+}
+'''
+
+
 class AnalyzerTests(unittest.TestCase):
     def test_panels_sections_controls_and_tiers(self):
         report = analyzer.analyze_source(SYNTHETIC, "synthetic")
@@ -89,6 +123,30 @@ class AnalyzerTests(unittest.TestCase):
         self.assertIn("GFX editor hierarchy analysis", text)
         self.assertIn("Demo", text)
         self.assertIn("Duplicate labels", text)
+
+    def test_basic_section_widget_budget(self):
+        report = analyzer.analyze_source(DENSE, "dense")
+        violations = report["findings"]["basic_section_budget_violations"]
+        self.assertEqual(len(violations), 1)
+        self.assertEqual(violations[0]["section"], "Dense basic")
+        self.assertEqual(violations[0]["controls"], 8)
+        with self.assertRaisesRegex(RuntimeError, "Basic section budget"):
+            analyzer.check_budget(report)
+        advanced = [
+            section for panel in report["panels"]
+            for section in panel["sections"]
+            if section["label"] == "Dense advanced"]
+        self.assertEqual(len(advanced), 1)
+        self.assertEqual(advanced[0]["tier"], "ADVANCED")
+
+    def test_real_source_has_no_basic_budget_violations(self):
+        report = analyzer.analyze_source(
+            analyzer.DEFAULT_SOURCE.read_text(encoding="utf-8"),
+            analyzer.DEFAULT_SOURCE)
+        totals = analyzer.check_budget(report)
+        self.assertEqual(totals["basic_budget_violations"], 0)
+        text = analyzer.render_markdown(report)
+        self.assertIn("Density (GX-I075)", text)
 
     def test_unmatched_brace_is_reported(self):
         report = analyzer.analyze_source(

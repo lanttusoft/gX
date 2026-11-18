@@ -45,6 +45,11 @@ FUNCTION_RE = re.compile(
     r'^[ \t]*(?:static\s+)?gX_I0\s+([A-Za-z_]\w*)\s*'
     r'\([^;{}]*\)\s*\{', re.MULTILINE)
 MAX_LABEL = 32
+#ai: cognitive-load budgets (GX-I075). Explicit Basic sections are hard
+#   budgets; denser Advanced/Expert and untiered reports are advisory.
+DENSE_SECTION_CONTROLS = 12
+DENSE_BASIC_SECTION_CONTROLS = 7
+DENSE_PANEL_CONTROLS = 40
 
 
 def _line_number(source, offset):
@@ -370,7 +375,68 @@ def _totals(panels, findings):
         "ambiguous_controls": len(findings["ambiguous_controls"]),
         "long_labels": len(findings["long_labels"]),
         "empty_sections": len(findings["empty_sections"]),
+        "dense_sections": len(findings["dense_sections"]),
+        "basic_budget_violations": len(
+            findings["basic_section_budget_violations"]),
+        "dense_panels": len(findings["dense_panels"]),
+        "untiered_dense_sections": len(findings["untiered_dense_sections"]),
         "parse_errors": len(findings["parse_errors"]),
+    }
+
+
+def _section_control_count(section):
+    return len(section["controls"]) + sum(
+        _section_control_count(child) for child in section["sections"])
+
+
+def _density_findings(panels):
+    dense_sections = []
+    basic_violations = []
+    dense_panels = []
+    untiered_dense = []
+    for panel in panels:
+        total = len(panel["controls"]) + sum(
+            _section_control_count(section) for section in panel["sections"])
+        if total > DENSE_PANEL_CONTROLS:
+            dense_panels.append({
+                "panel": panel["label"],
+                "function": panel["function"],
+                "tier": panel["tier"],
+                "controls": total,
+                "line": panel["line"],
+            })
+        def scan(sections, path):
+            for section in sections:
+                count = _section_control_count(section)
+                row = {
+                    "panel": panel["label"],
+                    "section": " > ".join(path + (section["label"],)),
+                    "tier": section["tier"],
+                    "controls": count,
+                    "line": section["line"],
+                }
+                if count > DENSE_SECTION_CONTROLS:
+                    dense_sections.append(row)
+                if (section["tier"] == "BASIC"
+                        and count > DENSE_BASIC_SECTION_CONTROLS):
+                    basic_violations.append(row)
+                if (section["tier"] == "UNSPECIFIED"
+                        and count > DENSE_SECTION_CONTROLS):
+                    untiered_dense.append(row)
+                scan(section["sections"],
+                     path + (section["label"],))
+        scan(panel["sections"], ())
+    return {
+        "dense_sections": sorted(
+            dense_sections, key=lambda item: (-item["controls"], item["line"])),
+        "basic_section_budget_violations": sorted(
+            basic_violations,
+            key=lambda item: (-item["controls"], item["line"])),
+        "dense_panels": sorted(
+            dense_panels, key=lambda item: (-item["controls"], item["line"])),
+        "untiered_dense_sections": sorted(
+            untiered_dense,
+            key=lambda item: (-item["controls"], item["line"])),
     }
 
 
@@ -439,7 +505,7 @@ def _findings(panels):
         for label, panels in sorted(control_panels.items())
         if len(panels) > 1
     ]
-    return {
+    findings = {
         "duplicate_labels": duplicates,
         "ambiguous_labels": ambiguous,
         "ambiguous_controls": ambiguous_controls,
@@ -450,6 +516,8 @@ def _findings(panels):
         "expert_controls": expert_controls,
         "parse_errors": [],
     }
+    findings.update(_density_findings(panels))
+    return findings
 
 
 def render_json(report):
@@ -497,6 +565,19 @@ def render_markdown(report):
             f"| {panel['label']} | `{panel['function']}` | {panel['tier']} "
             f"| {section_count} | {control_count} | {panel['line']} |")
     findings = report["findings"]
+    lines.extend(["", "## Density (GX-I075)", "",
+                  f"- Basic section budget violations: "
+                  f"{len(findings['basic_section_budget_violations'])}",
+                  f"- Dense sections (> {DENSE_SECTION_CONTROLS} controls): "
+                  f"{len(findings['dense_sections'])}",
+                  f"- Dense panels (> {DENSE_PANEL_CONTROLS} controls): "
+                  f"{len(findings['dense_panels'])}",
+                  f"- Untiered dense sections: "
+                  f"{len(findings['untiered_dense_sections'])}"])
+    for item in findings["basic_section_budget_violations"]:
+        lines.append(
+            f"- BASIC BUDGET: {item['panel']} / {item['section']} "
+            f"has {item['controls']} controls (line {item['line']})")
     for title, key in (
             ("Duplicate labels", "duplicate_labels"),
             ("Ambiguous panel labels", "ambiguous_labels"),
@@ -560,6 +641,17 @@ def check_report(report, min_panels=20, min_sections=30, min_controls=250):
     return totals
 
 
+def check_budget(report):
+    violations = report["findings"]["basic_section_budget_violations"]
+    if violations:
+        detail = ", ".join(
+            f"{item['panel']} / {item['section']} "
+            f"({item['controls']}>{DENSE_BASIC_SECTION_CONTROLS})"
+            for item in violations)
+        raise RuntimeError("Basic section budget exceeded: " + detail)
+    return report["totals"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
@@ -568,6 +660,8 @@ def main():
                         default="both")
     parser.add_argument("--check", action="store_true",
                         help="enforce structural thresholds and exit nonzero")
+    parser.add_argument("--budget", action="store_true",
+                        help="enforce the explicit Basic section widget budget")
     parser.add_argument("--min-panels", type=int, default=20)
     parser.add_argument("--min-sections", type=int, default=30)
     parser.add_argument("--min-controls", type=int, default=250)
@@ -579,6 +673,8 @@ def main():
         if args.check:
             totals = check_report(report, args.min_panels,
                                   args.min_sections, args.min_controls)
+        if args.budget:
+            totals = check_budget(report)
         args.out_dir.mkdir(parents=True, exist_ok=True)
         json_path = args.out_dir / "hierarchy.json"
         md_path = args.out_dir / "hierarchy.md"
@@ -598,7 +694,10 @@ def main():
           f"duplicates {totals['duplicate_labels']}, "
           f"ambiguous panels {totals['ambiguous_labels']}, "
           f"ambiguous controls {totals['ambiguous_controls']}, "
-          f"long {totals['long_labels']}, empty {totals['empty_sections']}")
+          f"long {totals['long_labels']}, empty {totals['empty_sections']}, "
+          f"dense sections {totals['dense_sections']}, "
+          f"basic budget {totals['basic_budget_violations']}, "
+          f"dense panels {totals['dense_panels']}")
     return 0
 
 

@@ -1079,12 +1079,12 @@ description = "SSR/planar independence on the public reflection lab; SSR-only ha
 #ai: static GFX editor panel/section/control hierarchy and UX inventory.
 [gate.gfx-layout-analyzer]
 script = "gfx_layout_analyzer.py"
-args = ["--check"]
+args = ["--check", "--budget"]
 tier = ["quick"]
 group = "gui"
 cache = "content"
 inputs = ["scripts/gfx_layout_analyzer.py", "scripts/test_gfx_layout_analyzer.py", "src/tools/gfx/gfx_editor.cpp"]
-description = "Static GFX editor hierarchy, tiers, label findings and structural thresholds."
+description = "Static GFX editor hierarchy, tiers, label findings, structural thresholds and the Basic widget budget."
 
 #ai: GFX editor Basic surface — visible labs/sections, no advanced leakage.
 #ai: GX-I073 — feature table to editor controls/schema/UI tiers.
