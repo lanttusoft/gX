@@ -139,7 +139,7 @@ Basic reflection actions must also:
 
 - enable the required global capture gate when a mode needs it;
 - auto-fit the planar plane from the selected mesh;
-- warn when two planar receivers use incompatible planes;
+- capture up to six distinct planar receiver planes; warn above the budget;
 - warn when a model is both planar and an SSR receiver;
 - warn when a `reflectionSource` has no planar receiver;
 - show “inactive” with a one-click fix when the global feature is off;
@@ -191,7 +191,7 @@ Basic shows only actionable, high-severity warnings:
 
 - missing or unreadable asset;
 - zero or non-finite transform;
-- multiple planar receivers with incompatible planes;
+- more than six distinct planar receiver planes;
 - planar + SSR on the same surface;
 - reflection source without a receiver;
 - no light in the scene;

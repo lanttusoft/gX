@@ -1624,10 +1624,20 @@ void main() {
             //   (forced to Blinn-Phong), so this block is only reachable at
             //   MEDIUM or HIGH, but guard explicitly for clarity.
 #if QUALITY >= 1
-            float NdotV = max(dot(N, V), 0.0);
-            vec3 R = reflect(-V, N);
+            //ai: the IBL cubemaps are world-space. Rotate the tangent-space
+            //    shading normal and view back before the lookups; using the
+            //    raw values mirrored the environment on normal-mapped models.
+            vec3 Nw = N;
+            vec3 Vw = V;
+            if ((enableMapNormal == 1) && (hasNormalMap == 1)) {
+                mat3 tangentToWorld = transpose(fs_in.matTNB);
+                Nw = normalize(tangentToWorld * N);
+                Vw = normalize(tangentToWorld * V);
+            }
+            float NdotV = max(dot(Nw, Vw), 0.0);
+            vec3 R = reflect(-Vw, Nw);
             vec3 kD = (1.0 - F0) * (1.0 - metalness);
-            vec3 irradiance = texture(irradianceMap, N).rgb;
+            vec3 irradiance = texture(irradianceMap, Nw).rgb;
             vec3 diffuseIBL = irradiance * albedo * kD;
             //opencode: cast shadows also pull down diffuse sky ambient; pure split-sum
             //   IBL is unshadowed and washed the PBR shadow out.
@@ -1810,11 +1820,15 @@ void main() {
         //   The full phong() function calls texture(cubeMap, ...), texture(ssaoMap, ...)
         //   which return NaN when the sampler has id=0 on compatibility profile.
         //   This path adds point light support (the original inline path only had sun).
-        //opencode: use world-space light direction for sun (lightPosition uniform).
-        //   pos.lightpos is TNB-transformed (tangent space) for normal map shading,
-        //   but the interpolated vertex normal (no normal map) is in world space -
-        //   dot(world_normal, tangent_dir) gives wrong NdotL.
-        vec3 ldir = normalize(lightPosition);
+        //ai: the sun direction must use the same space as the shading normal.
+        //    calc_normal() and pos are tangent-space with a normal map, and
+        //    world-space otherwise. Shadow bias stays in world space.
+        vec3 worldLdir = normalize(lightPosition);
+        vec3 ldir = ((enableMapNormal == 1) && (hasNormalMap == 1))
+            ? normalize(pos.lightpos) : worldLdir;
+        vec3 shadowNormal = normal;
+        if ((enableMapNormal == 1) && (hasNormalMap == 1))
+            shadowNormal = normalize(transpose(fs_in.matTNB) * normal);
         vec3 viewDir = normalize(pos.viewpos - pos.fragpos);
         vec3 ambient = (enableLightingAmbient == 1)
             ? phong_ambient(texcoord) : vec3(0.0);
@@ -1830,7 +1844,8 @@ void main() {
         if (enableLightingSpecular == 1)
             sunSpecular = phong_specular(normal, ldir, viewDir, sunColor, sunBrightness, texcoord) * (sunSpecularFactor * sunSpecularTint.rgb);
         if (enableShadows == 1)
-            shadow = gX_Shadow_PCF(fs_in.lightspaceFragPosition, normal, ldir, shadowMap);
+            shadow = gX_Shadow_PCF(fs_in.lightspaceFragPosition, shadowNormal,
+                worldLdir, shadowMap);
 
         // Point/spot lights contribute regardless of sun shadow - a surface in sun
         // shadow should still be lit by nearby point lights for a natural look.

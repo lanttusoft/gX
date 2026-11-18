@@ -45,6 +45,18 @@ class TeapotNormalTests(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(lengths)))
         np.testing.assert_allclose(lengths, 1.0, atol=1e-4)
 
+    def test_texcoords_exist_for_the_normal_map_path(self):
+        document, buffers = scene_audit._load_document(TEAPOT)
+        primitive = document["meshes"][0]["primitives"][0]
+        self.assertIn("TEXCOORD_0", primitive["attributes"])
+        uv = scene_audit._accessor_values(
+            document, buffers, primitive["attributes"]["TEXCOORD_0"])
+        self.assertIsNotNone(uv)
+        self.assertEqual(uv.shape, (3644, 2))
+        self.assertTrue(np.all(np.isfinite(uv)))
+        self.assertGreaterEqual(float(uv.min()), 0.0)
+        self.assertLessEqual(float(uv.max()), 1.0)
+
     def test_duplicate_positions_share_normals(self):
         positions, normals = load_normals()
         _unique, inverse, counts = np.unique(

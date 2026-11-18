@@ -67,6 +67,7 @@
 #include "../../rhi/rhi_buffer_audit.h"
 #include "../../rhi/batch.h"
 #include "reflection_plane.h"
+#include "rt_helpers.h"
 //opencode: hunt - implicit-decl sweep
 
 static gX_RendererGFX_Shader g_planarShader;
@@ -1090,6 +1091,41 @@ gX_I0 gX_RendererGFX_Draw_PointShadows(gX_RendererGFX *gfx)
 
 }
 
+//ai: multi-plane receiver helpers. Plane equality uses the same world-space
+//    normal/distance pair that the capture loop stored this frame.
+gX_I32 gX_RendererGFX_Planar_IndexForModel(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model)
+{
+    if (!gfx || !model || gfx->reflection.planarCount <= 1) return 0;
+    gX_F32v3 normal;
+    gX_F32 distance;
+    if (!gfx_reflection_plane_world(model, &normal, &distance)) return 0;
+    for (gX_I32 plane = 0; plane < gfx->reflection.planarCount; plane++)
+    {
+        gX_F32v3 stored = gfx->reflection.planarNormal[plane];
+        if (gX_F32v3_Dot(normal, stored) > 0.9995f
+            && fabsf(distance - gfx->reflection.planarDist[plane]) < 0.002f)
+            return plane;
+    }
+    return 0;
+}
+
+gX_Texture gX_RendererGFX_Planar_Texture(gX_RendererGFX *gfx, gX_I32 plane)
+{
+    if (!gfx) return (gX_Texture){0};
+    if (plane > 0 && plane < gfx->reflection.planarCount)
+        return gfx->reflection.planarExtra[plane - 1].wrapper.rt.texture;
+    return gfx->reflection.planar.wrapper.rt.texture;
+}
+
+gX_Matrix gX_RendererGFX_Planar_Mvp(gX_RendererGFX *gfx, gX_I32 plane)
+{
+    if (!gfx) return gX_Matrix_Identity();
+    if (plane > 0 && plane < gfx->reflection.planarCount)
+        return gfx->reflection.planarMvp[plane];
+    return gfx->reflection.mvp;
+}
+
 gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
 {
 
@@ -1104,6 +1140,12 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
     //   cubeUpdatedThisFrame was declared but never written at all.
     gfx->reflection.filledThisFrame = false;
     gfx->reflection.cubeUpdatedThisFrame = false;
+    //ai: ownership is per frame, not retained from the last capture. Reset it
+    //    outside the capture gate so disabling planar cannot leave a stale
+    //    multi-plane count that suppresses the authored SSR mask.
+    gfx->reflection.planarCount = 0;
+    for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++)
+        gfx->reflection.planarFilled[plane] = 0;
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
     if (gfx_probe_proxy_split_enabled() && !gfx->state.ENABLE_SSR
         && gfx->state.ENABLE_PROCEDURAL_SKY && gfx->proceduralSky.shader.id > 0)
@@ -1164,59 +1206,218 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         gX_I32 pairCount = 0;
         if (!needRefl && gfx->state.ENABLE_PLANAR_REFLECTIONS
             && gX_RendererGFX_Mirror_Active(gfx)) {
+            //ai: validate exactly one loaded receiver per tag before writing
+            //    the two-entry plane arrays. The old scan counted duplicate A
+            //    or B slots and could write pairNormal[2]/pairDist[2].
+            static gX_I1 pairTagWarning = 0;
+            gX_I1 pairValid = 1;
             for (gX_I32 tag = 1; tag <= 2; tag++) {
+                gX_I32 matches = 0;
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pmodel) {
                     if (!pmodel->loaded) continue;
                     if (!pmodel->params.planarReflection) continue;
                     if (pmodel->params.mirrorPair != tag) continue;
-                    if (!gfx_reflection_plane_world(pmodel,
-                            &pairNormal[pairCount], &pairDist[pairCount])) {
-                        pairNormal[pairCount].x = 0.0f; pairNormal[pairCount].y = 1.0f; pairNormal[pairCount].z = 0.0f;
-                        pairDist[pairCount] = 0.0f;
+                    matches++;
+                    if (matches == 1) {
+                        if (!gfx_reflection_plane_world(pmodel,
+                                &pairNormal[tag - 1], &pairDist[tag - 1])) {
+                            pairNormal[tag - 1].x = 0.0f;
+                            pairNormal[tag - 1].y = 1.0f;
+                            pairNormal[tag - 1].z = 0.0f;
+                            pairDist[tag - 1] = 0.0f;
+                        }
                     }
-                    pairCount++;
+                }
+                if (matches != 1) {
+                    pairValid = 0;
                     break;
                 }
             }
-            if (pairCount == 2) needRefl = true;
-            else pairCount = 0;
-        }
-        GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, rmodel) {
-            //opencode: v0.3.7 - reflectionSource slabs also own the mirror
-            //   view (showcase platform); their fill serves the aux routing
-            //   and stays gated on ENABLE_SSR_AUXVIEW like the reflectrow
-            //   force path
-            if (rmodel->loaded
-                && rmodel->params.mirrorPair == 0
-                && ((rmodel->params.planarReflection
-                        && gfx->state.ENABLE_PLANAR_REFLECTIONS)
-                    || (rmodel->params.reflectionSource
-                        && gfx->state.ENABLE_SSR
-                        && gfx->state.ENABLE_SSR_AUXVIEW)))
-            {
+            if (pairValid) {
+                pairCount = 2;
                 needRefl = true;
-                if (!gfx_reflection_plane_world(rmodel, &planeNormal, &planeDist)) {
-                    planeNormal.x = 0.0f; planeNormal.y = 1.0f; planeNormal.z = 0.0f;
-                    planeDist = 0.0f;
+                pairTagWarning = 0;
+            } else {
+                pairCount = 0;
+                if (!pairTagWarning) {
+                    gX_TraceLog_GFX(gX_LOG_WARNING,
+                        "MIRROR: pair tags require exactly one loaded A and B "
+                        "receiver; tagged pair disabled");
+                    pairTagWarning = 1;
                 }
-                break;
             }
+        }
+        //ai: group untagged planar receivers by their world plane. Up to
+        //    GFX_PLANAR_MAX unique planes are captured independently; plane 0
+        //    keeps the legacy target. A larger scene keeps the first six and
+        //    reports the overflow instead of silently aliasing every mirror.
+        gX_I32 planarOverflow = 0;
+        gX_I32 planarSeen = 0;
+        gX_I32 planarLimit = GFX_PLANAR_MAX;
+        {
+            const gX_I8 *limitHook = getenv("GX_PLANAR_MAX");
+            if (limitHook && limitHook[0]) {
+                gX_I32 requested = atoi((const char *)limitHook);
+                if (requested >= 1 && requested <= GFX_PLANAR_MAX)
+                    planarLimit = requested;
+            }
+        }
+        if (!needRefl && pairCount != 2) {
+            //ai: an explicit SSR auxiliary source owns plane 0. Untagged
+            //    planar receivers are added after it, so a wall mirror cannot
+            //    silently replace the source plane used by SSR.
+            if (gfx->state.ENABLE_SSR && gfx->state.ENABLE_SSR_AUXVIEW) {
+                GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, amodel) {
+                    if (!amodel->loaded || amodel->params.mirrorPair != 0
+                        || !amodel->params.reflectionSource)
+                        continue;
+                    if (gfx->reflection.planarCount != 0) continue;
+                    gX_F32v3 normal;
+                    gX_F32 distance;
+                    if (!gfx_reflection_plane_world(amodel, &normal, &distance)) {
+                        normal.x = 0.0f; normal.y = 1.0f; normal.z = 0.0f;
+                        distance = 0.0f;
+                    }
+                    gfx->reflection.planarNormal[0] = normal;
+                    gfx->reflection.planarDist[0] = distance;
+                    gfx->reflection.planarCount = 1;
+                    needRefl = true;
+                }
+            }
+            //ai: group untagged planar receivers by their world plane. Up to
+            //    GFX_PLANAR_MAX total planes are captured; plane 0 may be the
+            //    explicit SSR source. Rejected planes stay in a local seen
+            //    list so duplicate overflow receivers do not inflate the count.
+            gX_F32v3 seenNormal[16];
+            gX_F32 seenDist[16];
+            gX_I32 seenCount = 0;
+            planarSeen = gfx->reflection.planarCount;
+            for (gX_I32 plane = 0;
+                plane < gfx->reflection.planarCount && plane < 16; plane++) {
+                seenNormal[plane] = gfx->reflection.planarNormal[plane];
+                seenDist[plane] = gfx->reflection.planarDist[plane];
+                seenCount = plane + 1;
+            }
+            if (gfx->state.ENABLE_PLANAR_REFLECTIONS) {
+                GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pmodel) {
+                    if (!pmodel->loaded || !pmodel->params.planarReflection)
+                        continue;
+                    if (pmodel->params.mirrorPair > 0) continue;
+                    //ai: the source plane is already plane 0.
+                    if (pmodel->params.reflectionSource) continue;
+                    gX_F32v3 normal;
+                    gX_F32 distance;
+                    if (!gfx_reflection_plane_world(pmodel, &normal, &distance))
+                        continue;
+                    gX_I1 found = 0;
+                    for (gX_I32 plane = 0;
+                        plane < gfx->reflection.planarCount; plane++) {
+                        if (gX_F32v3_Dot(normal,
+                                gfx->reflection.planarNormal[plane]) > 0.9995f
+                            && fabsf(distance
+                                - gfx->reflection.planarDist[plane]) < 0.002f) {
+                            found = 1;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        for (gX_I32 plane = 0; plane < seenCount; plane++) {
+                            if (gX_F32v3_Dot(normal, seenNormal[plane]) > 0.9995f
+                                && fabsf(distance - seenDist[plane]) < 0.002f) {
+                                found = 1;
+                                break;
+                            }
+                        }
+                    }
+                    if (found) continue;
+                    planarSeen++;
+                    if (seenCount < 16) {
+                        seenNormal[seenCount] = normal;
+                        seenDist[seenCount] = distance;
+                        seenCount++;
+                    }
+                    if (gfx->reflection.planarCount >= planarLimit) {
+                        planarOverflow = 1;
+                        continue;
+                    }
+                    gX_I32 plane = gfx->reflection.planarCount++;
+                    gfx->reflection.planarNormal[plane] = normal;
+                    gfx->reflection.planarDist[plane] = distance;
+                }
+            }
+            if (gfx->reflection.planarCount > 0) {
+                needRefl = true;
+                planeNormal = gfx->reflection.planarNormal[0];
+                planeDist = gfx->reflection.planarDist[0];
+            }
+            if (planarOverflow) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "PLANAR: %d unique planes exceed the %d-plane budget; "
+                    "extra receivers fall back to plane 0",
+                    planarSeen, planarLimit);
+            }
+        }
+        if (needRefl && pairCount != 2
+            && gfx->reflection.planarCount == 0) {
+            gfx->reflection.planarCount = 1;
+            gfx->reflection.planarNormal[0] = planeNormal;
+            gfx->reflection.planarDist[0] = planeDist;
         }
         if (needRefl && gfx->reflection.planar.wrapper.loadingState.loaded)
         {
         //opencode: two-mirror plane loop — one render per facing plane.
         //   pairCount==0 keeps the legacy single render (planeDist/Normal
         //   from above); interior indentation is unchanged by the wrap.
-        gX_I32 planeRenders = (pairCount == 2) ? 2 : 1;
+        //ai: the same loop now covers each unique untagged receiver plane.
+        gX_I32 multiCount = (pairCount == 2) ? 0 : gfx->reflection.planarCount;
+        gX_I32 planeRenders = (pairCount == 2) ? 2
+            : (multiCount > 1 ? multiCount : 1);
         for (gX_I32 planeIndex = 0; planeIndex < planeRenders; planeIndex++) {
             if (pairCount == 2) {
                 planeDist = pairDist[planeIndex];
                 planeNormal = pairNormal[planeIndex];
                 gfx->mirror.renderingPlane = planeIndex;
+            } else if (multiCount > 1) {
+                if (planeIndex >= multiCount) break;
+                planeDist = gfx->reflection.planarDist[planeIndex];
+                planeNormal = gfx->reflection.planarNormal[planeIndex];
+                gfx->mirror.renderingPlane = -1;
             }
             gX_RenderTexture *planeRT = (pairCount == 2)
                 ? gX_RendererGFX_Mirror_PlaneTarget(gfx, planeIndex)
-                : &gfx->reflection.planar.wrapper.rt;
+                : (planeIndex > 0)
+                    ? &gfx->reflection.planarExtra[planeIndex - 1].wrapper.rt
+                    : &gfx->reflection.planar.wrapper.rt;
+            //ai: extra planes allocate lazily at the live render size. A
+            //    failed load skips that plane; receiver binding falls back.
+            if (planeIndex > 0 && pairCount != 2) {
+                gX_RendererGFX_RenderTexture *extra =
+                    &gfx->reflection.planarExtra[planeIndex - 1];
+                if (extra->wrapper.width != (gX_U32)maindata.renderWidth
+                    || extra->wrapper.height != (gX_U32)maindata.renderHeight) {
+                    gX_RendererGFX_RT_ReloadSized(extra,
+                        (gX_U32)maindata.renderWidth,
+                        (gX_U32)maindata.renderHeight);
+                    gX_RendererGFX_RenderTexture_Update(extra);
+                }
+                if (!extra->wrapper.loadingState.loaded) {
+                    gX_RendererGFX_RenderTexture_Update(extra);
+                    if (!extra->wrapper.loadingState.loaded) {
+                        gX_TraceLog_GFX(gX_LOG_WARNING,
+                            "PLANAR: plane=%d target unavailable", planeIndex);
+                        continue;
+                    }
+                }
+            }
+            //ai: never advertise a zero-sized/zero-id target as a capture.
+            if (planeRT->texture.id == 0 || planeRT->texture.width <= 0
+                || planeRT->texture.height <= 0) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "PLANAR: plane=%d target unavailable (id=%u %dx%d)",
+                    planeIndex, planeRT->texture.id,
+                    planeRT->texture.width, planeRT->texture.height);
+                continue;
+            }
             gX_Drawing_BeginTexture(*planeRT);
             gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT | gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
             //opencode: audit — clear to the scene bg (sky.color, same as the
@@ -1248,8 +1449,13 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //   oracle parity; both planes store per-plane mvps for sampling.
             if (planeIndex == 0) gfx->reflection.mvp = reflMvp;
             gX_RendererGFX_Mirror_StoreMvp(gfx, planeIndex, &reflMvp);
-            gfx->reflection.planeDist = planeDist;
-            gfx->reflection.planeNormal = planeNormal;
+            gfx->reflection.planarMvp[planeIndex] = reflMvp;
+            gfx->reflection.planarNormal[planeIndex] = planeNormal;
+            gfx->reflection.planarDist[planeIndex] = planeDist;
+            if (planeIndex == 0 || pairCount == 2) {
+                gfx->reflection.planeDist = planeDist;
+                gfx->reflection.planeNormal = planeNormal;
+            }
             //opencode: oracle calibration - verbatim mirror matrix + camera +
             //   frustum so an offline CPU oracle can verify the planar chain
             //   without reimplementing gxmath (row-major m0..m15, upload uses
@@ -1333,6 +1539,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
                     gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
                 }
+                if (s_planarFbo == 0) {
+                    gX_TraceLog_GFX(gX_LOG_ERROR, "PLANAR: plane 0 FBO unavailable");
+                    gX_Drawing_EndTexture();
+                    continue;
+                }
                 //ai: the planar colour RT is recreated on resize, so a
                 //   once-allocated depth texture leaves the FBO incomplete or
                 //   the SSR validity mask reading stale depth. Recreate depth
@@ -1400,6 +1611,12 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     s_mirrorWB = bw;
                     s_mirrorHB = bh;
                 }
+                if (s_mirrorFboB == 0 || s_mirrorDepthB == 0) {
+                    gX_TraceLog_GFX(gX_LOG_ERROR,
+                        "PLANAR: plane=%d scratch FBO unavailable", planeIndex);
+                    gX_Drawing_EndTexture();
+                    continue;
+                }
                 gX_U32 bTex = planeRT->texture.id;
                 if (bTex != 0 && bTex != s_mirrorAttachedB) {
                     gX_RHI_BindFBO(s_mirrorFboB);
@@ -1411,6 +1628,13 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     gX_RHI_BindFBO(s_mirrorFboB);
                 }
                 gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+            }
+            if (!gX_RHI_FBO_IsComplete()) {
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "PLANAR: plane=%d capture FBO incomplete; not marked fresh",
+                    planeIndex);
+                gX_Drawing_EndTexture();
+                continue;
             }
             gX_RHI_Viewport(0, 0, (gX_I32)planeRT->texture.width, (gX_I32)planeRT->texture.height);
             gX_Drawing_Begin3D(mirrorCam);
@@ -1968,7 +2192,18 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gX_Drawing_End3D();
             gX_RHI_Cull_Mode((gX_U32)prevCullRefl);
             gX_Drawing_EndTexture();
-            gfx->reflection.filledThisFrame = true;
+            //ai: plane 0 owns the shared aux/freshness flag; an extra that
+            //    succeeded cannot make a failed plane 0 look usable.
+            if (planeIndex == 0)
+                gfx->reflection.filledThisFrame = true;
+            if (planeIndex < GFX_PLANAR_MAX)
+                gfx->reflection.planarFilled[planeIndex] = 1;
+            if (multiCount > 1 && (maindata.frameCount % 30) == 0) {
+                gX_TraceLog_GFX(gX_LOG_INFO,
+                    "PLANAR: plane=%d/%d n=(%.2f,%.2f,%.2f) d=%.3f tex=%u",
+                    planeIndex, multiCount, planeNormal.x, planeNormal.y,
+                    planeNormal.z, planeDist, planeRT->texture.id);
+            }
             if (planeIndex == 0) {
             //opencode: planar terrain stats — validate the mirrored march
             //   against the CPU oracle (before planar-fog modifies color).

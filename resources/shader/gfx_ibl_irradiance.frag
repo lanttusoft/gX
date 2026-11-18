@@ -13,9 +13,13 @@ uniform mat4 captureView;
 out vec4 fragColor;
 
 void main() {
-    vec2 localFace = fragTexCoord * 2.0 - 1.0;
+    //ai: the screen quad's V=0 is the top row; GL cubemap faces store V=0
+    //    at the bottom. The sky capture already flips this; the convolution
+    //    must use the same mapping or every face is vertically mirrored and
+    //    the IBL cubemap seams at its edges.
+    vec2 localFace = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y) * 2.0 - 1.0;
     vec3 normal = normalize(transpose(mat3(captureView))
-        * normalize(vec3(localFace, 1.0)));
+        * normalize(vec3(localFace, -1.0)));
 
     vec3 basisUp = vec3(0.0, 1.0, 0.0);
     vec3 basisRight = normalize(cross(basisUp, normal));

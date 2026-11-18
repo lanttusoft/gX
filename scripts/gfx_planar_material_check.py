@@ -24,6 +24,8 @@ import audit_common as audit
 ROOT = audit.ROOT
 BIN = audit.BIN
 SOURCE_PRESET = ROOT / "resources" / "tools" / "gfx_editor.json"
+#ai: the axis-mirror art preset is the multi-plane stress fixture.
+AXIS_PRESET = ROOT / "resources" / "tools" / "axis_mirrors.json"
 
 
 #opencode: use the standard material map asset and a fixed horizontal mirror fixture.
@@ -166,6 +168,24 @@ def green_pixels(image):
                 & (green > blue * 1.1)).sum())
 
 
+#ai: parse the per-plane capture trace into a stable plane -> target map.
+def axis_planes(log):
+    pattern = re.compile(
+        r"PLANAR: plane=(\d+)/(\d+) "
+        r"n=\(([-\d.]+),([-\d.]+),([-\d.]+)\) d=([-\d.]+) tex=(\d+)")
+    planes = {}
+    for match in pattern.finditer(log):
+        index = int(match.group(1))
+        planes[index] = {
+            "count": int(match.group(2)),
+            "normal": tuple(round(float(match.group(offset)), 3)
+                            for offset in (3, 4, 5)),
+            "distance": round(float(match.group(6)), 3),
+            "texture": int(match.group(7)),
+        }
+    return planes
+
+
 #opencode: confirm the capture contains visible per-material texture color that vanishes when excluded.
 def main():
     if not BIN.is_file():
@@ -234,12 +254,46 @@ def main():
                 raise RuntimeError(
                     "planar reflection missing after resize: "
                     f"green pixels={resized_green}")
+            #ai: multi-plane stress art — five distinct mirrors must each get
+            #   their own capture target, and the result must differ from the
+            #   single-plane fallback.
+            axis_multi, axis_log = capture_run(
+                temp_root, "axis_multi", AXIS_PRESET,
+                {"GX_PLANAR_MAX": "6"})
+            axis_single, axis_single_log = capture_run(
+                temp_root, "axis_single", AXIS_PRESET,
+                {"GX_PLANAR_MAX": "1"})
+            planes = axis_planes(axis_log)
+            if sorted(planes) != [0, 1, 2, 3, 4]:
+                raise RuntimeError(
+                    f"axis mirrors did not capture five planes: {sorted(planes)}")
+            textures = {entry["texture"] for entry in planes.values()}
+            normals = {entry["normal"] for entry in planes.values()}
+            if len(textures) != 5 or len(normals) != 5:
+                raise RuntimeError(
+                    "axis mirrors reused a plane target/normal: "
+                    f"textures={sorted(textures)}, normals={sorted(normals)}")
+            if "plane=1/" in axis_single_log:
+                raise RuntimeError(
+                    "GX_PLANAR_MAX=1 still captured a second plane")
+            if "5 unique planes exceed the 1-plane budget" not in axis_single_log:
+                raise RuntimeError(
+                    "single-plane fallback did not report the multi-plane overflow")
+            axis_delta = np.abs(axis_multi - axis_single)
+            axis_changed = float((axis_delta.max(axis=2) > 10).mean())
+            if float(axis_delta.mean()) < 2.5 or axis_changed < 0.05:
+                raise RuntimeError(
+                    "multi-plane capture did not change the axis-mirror art: "
+                    f"mean={axis_delta.mean():.3f}, changed={axis_changed:.2%}")
             print("GFX_PLANAR_MATERIAL_CHECK: textured material preserved in planar capture")
             print(f"  green pixels: {included_green} included, {excluded_green} excluded")
             print(f"  capture difference: mean={delta.mean():.3f}, changed={changed:.2%}")
             print(f"  glass + procedural sky: green pixels={glass_green}")
             print(f"  planar resize: {depth_sizes} complete={complete}")
             print(f"  resized reflection: green pixels={resized_green}")
+            print(f"  axis mirrors: planes={sorted(planes)} textures={len(textures)}")
+            print(f"  axis multi-vs-single: mean={axis_delta.mean():.3f}, "
+                  f"changed={axis_changed:.2%}")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"GFX_PLANAR_MATERIAL_CHECK: FAIL: {error}", file=sys.stderr)
         return 1

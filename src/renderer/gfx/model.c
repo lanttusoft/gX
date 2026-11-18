@@ -986,12 +986,17 @@ static gX_I0 Model_InjectTopTint(gX_RendererGFX_Model *model)
         gX_Mesh *mesh = &model->model.meshes[mi];
         gX_U32 vc;
         gX_U8 *cols;
-        if (mesh->colors != NULL) continue;
         if (mesh->vertices == NULL || mesh->normals == NULL) continue;
         if (mesh->vertexCount < 1) continue;
         vc = (gX_U32)mesh->vertexCount;
-        cols = (gX_U8*)malloc((size_t)vc * 4);
-        if (!cols) continue;
+        //ai: an explicit top-tint override replaces authored vertex colors;
+        //    disabling it reloads the model and restores the file colors.
+        cols = mesh->colors;
+        if (cols == NULL) {
+            cols = (gX_U8*)malloc((size_t)vc * 4);
+            if (!cols) continue;
+            mesh->colors = cols;
+        }
         for (gX_U32 v = 0; v < vc; v++)
         {
             gX_Color c;
@@ -1002,21 +1007,96 @@ static gX_I0 Model_InjectTopTint(gX_RendererGFX_Model *model)
             cols[v * 4 + 2] = c.b;
             cols[v * 4 + 3] = 255;
         }
-        mesh->colors = cols;
         if (mesh->vaoId > 0 && mesh->vboId != NULL)
         {
-            gX_RHI_VAO_Bind(mesh->vaoId);
-            mesh->vboId[3] = gX_RHI_Buffer_Create("mesh_color");
-            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[3]);
-            gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER, (gX_U32)(vc * 4 * sizeof(gX_U8)),
-                mesh->colors, gX_RHI_STATIC_DRAW);
-            gX_RHI_Attrib_Pointer(3, 4, gX_RHI_UNSIGNED_BYTE, 1, 0, NULL);
-            gX_RHI_Attrib_Enable(3);
-            gX_RHI_VAO_Bind(0);
-            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+            if (mesh->vboId[3] == 0)
+            {
+                gX_RHI_VAO_Bind(mesh->vaoId);
+                mesh->vboId[3] = gX_RHI_Buffer_Create("mesh_color");
+                gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[3]);
+                gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER, (gX_U32)(vc * 4 * sizeof(gX_U8)),
+                    mesh->colors, gX_RHI_STATIC_DRAW);
+                gX_RHI_Attrib_Pointer(3, 4, gX_RHI_UNSIGNED_BYTE, 1, 0, NULL);
+                gX_RHI_Attrib_Enable(3);
+                gX_RHI_VAO_Bind(0);
+                gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+            }
+            else
+            {
+                gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[3]);
+                gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER, (gX_U32)(vc * 4 * sizeof(gX_U8)),
+                    mesh->colors, gX_RHI_STATIC_DRAW);
+                gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+            }
         }
     }
     return;
+}
+
+//ai: many imported meshes (and the original teapot export) carry no
+//   TEXCOORD_0. A normal/albedo map then samples one texel and looks inert.
+//   Generate a deterministic spherical fallback parameterization at load;
+//   authored UVs always win, and topology/positions/normals are untouched.
+static gX_I0 Model_GenerateMissingUVs(gX_RendererGFX_Model *model)
+{
+    gX_I32 generated = 0;
+    for (gX_U32 mi = 0; mi < (gX_U32)model->model.meshCount; mi++)
+    {
+        gX_Mesh *mesh = &model->model.meshes[mi];
+        if (mesh->texcoords != NULL || mesh->vertices == NULL) continue;
+        gX_U32 vc = (gX_U32)mesh->vertexCount;
+        if (vc < 1) continue;
+        gX_F32 min[3] = {mesh->vertices[0], mesh->vertices[1], mesh->vertices[2]};
+        gX_F32 max[3] = {min[0], min[1], min[2]};
+        for (gX_U32 v = 1; v < vc; v++)
+        {
+            for (gX_I32 axis = 0; axis < 3; axis++)
+            {
+                gX_F32 value = mesh->vertices[v * 3 + axis];
+                if (value < min[axis]) min[axis] = value;
+                if (value > max[axis]) max[axis] = value;
+            }
+        }
+        gX_F32 center[3] = {
+            (min[0] + max[0]) * 0.5f,
+            (min[1] + max[1]) * 0.5f,
+            (min[2] + max[2]) * 0.5f};
+        gX_F32 *uv = (gX_F32*)malloc((size_t)vc * 2 * sizeof(gX_F32));
+        if (!uv) continue;
+        for (gX_U32 v = 0; v < vc; v++)
+        {
+            gX_F32 dx = mesh->vertices[v * 3 + 0] - center[0];
+            gX_F32 dy = mesh->vertices[v * 3 + 1] - center[1];
+            gX_F32 dz = mesh->vertices[v * 3 + 2] - center[2];
+            gX_F32 radius = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (radius < 1.0e-8f) radius = 1.0f;
+            gX_F32 u = 0.5f + atan2f(dz, dx) / (2.0f * 3.14159265359f);
+            gX_F32 y = dy / radius;
+            if (y > 1.0f) y = 1.0f;
+            if (y < -1.0f) y = -1.0f;
+            uv[v * 2 + 0] = u;
+            uv[v * 2 + 1] = 0.5f - asinf(y) / 3.14159265359f;
+        }
+        mesh->texcoords = uv;
+        if (mesh->vaoId > 0 && mesh->vboId != NULL)
+        {
+            gX_RHI_VAO_Bind(mesh->vaoId);
+            if (mesh->vboId[1] == 0)
+                mesh->vboId[1] = gX_RHI_Buffer_Create("mesh_texcoord");
+            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[1]);
+            gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
+                (gX_U32)(vc * 2 * sizeof(gX_F32)), uv, gX_RHI_STATIC_DRAW);
+            gX_RHI_Attrib_Pointer(1, 2, gX_RHI_FLOAT, 0, 0, NULL);
+            gX_RHI_Attrib_Enable(1);
+            gX_RHI_VAO_Bind(0);
+            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+        }
+        generated++;
+    }
+    if (generated > 0)
+        gX_TraceLog_GFX(gX_LOG_INFO,
+            "UVGEN: '%s' generated spherical TEXCOORD_0 for %d mesh(es)",
+            model->path, generated);
 }
 
 gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
@@ -1071,6 +1151,9 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
 
 
 
+    //ai: run before tangent generation so a UV-less mesh gets both fallback
+    //    UVs and a consistent TBN for normal mapping.
+    Model_GenerateMissingUVs(model);
     //opencode: generate normals + tangents for meshes that lack them (e.g., OBJ files)
     // Guard against large meshes — tangent gen is O(n²) and can softlock
     for (gX_U32 mi = 0; mi < (gX_U32)model->model.meshCount; mi++) {
@@ -2089,9 +2172,19 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.enableReflectionsLoc,
             model->params.enableReflections && gfx->state.ENABLE_REFLECTIONS);
         //opencode: SSR reception is separate from direct environment shading.
+        //ai: in a multi-plane scene the SSR composite has only the plane-0
+        //    aux/depth view; applying it to other planar receivers produced
+        //    stair-step artifacts. Exact planar wins there; non-planar
+        //    receivers keep SSR, and single-plane scenes keep the additive
+        //    SSR+planar contract pinned by reflection-independence.
+        gX_I1 receiveSSR = model->params.receiveSSR;
+        if (model->params.planarReflection
+            && gfx->reflection.planarCount > 1
+            && gfx->reflection.filledThisFrame)
+            receiveSSR = 0;
         if (rshader->locations.receiveSSRLoc >= 0)
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.receiveSSRLoc,
-                model->params.receiveSSR);
+                receiveSSR);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.enableAlphaTestLoc, model->params.enableAlphaTest);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.alphaCutoffLoc, model->params.alphaCutoff);
         //ai: upload on every model, including OFF, so the opt-in cannot leak across receivers.
@@ -2350,6 +2443,14 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 if (tag > 1) tag = 1;
                 planeTex = gX_RendererGFX_Mirror_FreshTex(gfx, tag);
                 planeMvp = gX_RendererGFX_Mirror_FreshMvp(gfx, tag);
+            } else if (gfx->reflection.planarCount > 1) {
+                //ai: each receiver samples the capture of its own world plane.
+                gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
+                if (plane > 0 && plane < gfx->reflection.planarCount
+                    && gfx->reflection.planarFilled[plane]) {
+                    planeTex = gX_RendererGFX_Planar_Texture(gfx, plane);
+                    planeMvp = gX_RendererGFX_Planar_Mvp(gfx, plane);
+                }
             }
             gX_Shader_SetValue_TextureSlot(shaderProg, rshader->locations.reflTexLoc, planeTex, gX_GFX_TEXUNIT_REFLECTION);
             gX_Shader_SetValue_Matrix(shaderProg, rshader->locations.reflMVPLoc, planeMvp);

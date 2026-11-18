@@ -6109,8 +6109,11 @@ static gX_I0 gfx_model_material_preset(gX_RendererGFX *gfx,
     model->params.enableReflections = preset == 1 ? 0 : 1;
     model->params.planarReflection = 0;
     model->params.nonPlanarReflection = 0;
-    model->params.hasNormalMap = 0;
-    model->params.injectedNormalMapID = -1;
+    //ai: a material preset changes the surface response, not the authored
+    //    normal-map assignment; clearing it here hid normal detail on Gold.
+    model->params.albedo = 1.0f;
+    model->params.specularColor = (gX_F32v3){1.0f, 1.0f, 1.0f};
+    model->params.shininess = 32.0f;
     model->params.enableBlending = 0;
     model->params.blendOpacity = 1.0f;
     model->params.enableRefraction = 0;
@@ -6145,10 +6148,11 @@ static gX_I0 gfx_model_material_preset(gX_RendererGFX *gfx,
         model->params.albedoTint = (gX_Color){175, 182, 188, 255};
         model->params.enableReflections = 0;
     } else if (preset == 5) {
-        //opencode: gold — metal tint, tight highlight.
+        //ai: gold is a pure metal: F0/base tint is the measured linear gold
+        //    (~1.0/0.766/0.336); it needs environment IBL to read gold.
         model->params.metalness = 1.0f;
-        model->params.roughness = 0.22f;
-        model->params.albedoTint = (gX_Color){255, 190, 80, 255};
+        model->params.roughness = 0.26f;
+        model->params.albedoTint = (gX_Color){255, 196, 88, 255};
         model->params.enableReflections = 0;
     } else if (preset == 6) {
         //opencode: copper — warm metal.
@@ -6578,7 +6582,7 @@ static gX_I0 gfx_model_material_browser(gX_RendererGFX *gfx,
         "Pink emissive PBR surface with environment reflection.",
         "Cyan tinted blend with refraction and environment reflection.",
         "Cool metal with a medium roughness highlight.",
-        "Warm metal with a tight, bright highlight.",
+        "Measured gold metal; enable environment light to read gold.",
         "Warm red metal with a broader highlight.",
         "Dielectric paint with a broad, soft highlight.",
         "Rough dielectric surface for floors and walls."};
@@ -6636,6 +6640,27 @@ static gX_I0 gfx_model_material_browser(gX_RendererGFX *gfx,
 //   never changes a model until the user presses the button.
 static gX_I0 gfx_model_inject_normal(gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     if (!gfx_preset_file_exists(s_normalTexturePath)) return;
+    //ai: a normal map needs a UV parameterization; an untextured mesh samples
+    //    one texel and looks unchanged. Presets can still be authored before
+    //    the mesh loads, so this is a live authoring hint, not a hard block.
+    gX_I1 hasUV = 0;
+    if (model->loaded) {
+        for (gX_I32 meshIndex = 0; meshIndex < model->model.meshCount; meshIndex++) {
+            if (model->model.meshes[meshIndex].texcoords != NULL) {
+                hasUV = 1;
+                break;
+            }
+        }
+    } else {
+        //ai: the loader generates the missing parameterization; do not reject
+        //    an injection just because the async mesh is not resident yet.
+        hasUV = 1;
+    }
+    if (!hasUV) {
+        gfx_preset_set_status(
+            "Normal map needs TEXCOORD_0; this mesh has no UVs", 0);
+        return;
+    }
     gX_I32 textureID = gX_RendererGFX_Texture_Add(gfx, s_normalTexturePath);
     if (textureID >= 0) {
         model->params.injectedNormalMapID = textureID;
@@ -8027,8 +8052,17 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
         ImGui::DragFloat("albedo", &model->params.albedo, 0.01f, 0.0f, 2.0f);
         gfx_color_edit("albedo tint", &model->params.albedoTint);
         gX_I1 topTint = model->params.useTopTint ? 1 : 0;
-        if (ImGui::Checkbox("top-face tint", (bool *)&topTint)) model->params.useTopTint = topTint ? 1 : 0;
-        if (model->params.useTopTint) gfx_color_edit("top tint", &model->params.albedoTintTop);
+        if (ImGui::Checkbox("top-face tint", (bool *)&topTint)) {
+            model->params.useTopTint = topTint ? 1 : 0;
+            //ai: vertex-color injection happens at load; reload so enabling
+            //    or clearing the override is visible immediately.
+            gfx_model_reload(gfx, model);
+        }
+        if (model->params.useTopTint) {
+            gfx_color_edit("top tint", &model->params.albedoTintTop);
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                gfx_model_reload(gfx, model);
+        }
         if (model->params.usePBR) {
             ImGui::DragFloat("metalness", &model->params.metalness, 0.01f, 0.0f, 1.0f);
             ImGui::DragFloat("roughness", &model->params.roughness, 0.01f, 0.0f, 1.0f);
@@ -8422,6 +8456,7 @@ static gX_I0 gfx_live_audit_run(gX_RendererGFX *gfx,
     memset(models, 0, sizeof(models));
     gX_I32 modelCount = 0;
     gX_I32 mirrorCount = 0;
+    gX_I32 mirrorTagCount[3] = {0, 0, 0};
     gX_I1 capFound = 0;
     gX_F32 planeHeight[GX_GFX_LIVE_AUDIT_MAX_PLANES];
     gX_F32 planeNormal[GX_GFX_LIVE_AUDIT_MAX_PLANES][3];
@@ -8443,7 +8478,11 @@ static gX_I0 gfx_live_audit_run(gX_RendererGFX *gfx,
         if (model->params.planarReflection) audit->planar++;
         if (model->params.receiveSSR) audit->ssr++;
         if (model->params.enableReflections) audit->environment++;
-        if (model->params.mirrorPair > 0) mirrorCount++;
+        if (model->params.mirrorPair > 0) {
+            mirrorCount++;
+            if (model->params.mirrorPair <= 2)
+                mirrorTagCount[model->params.mirrorPair]++;
+        }
 
         gX_I8 label[96];
         snprintf((char *)label, sizeof(label), "model[%u]:%s",
@@ -8648,17 +8687,20 @@ static gX_I0 gfx_live_audit_run(gX_RendererGFX *gfx,
                 (const gX_I8 *)"camera position is inside the model AABB");
         }
     }
-    if (planeCount > 1)
+    //ai: multi-plane receivers are captured per unique plane up to the
+    //    renderer budget; only the overflow is an authoring finding now.
+    if (planeCount > GFX_PLANAR_MAX)
         gfx_live_audit_add(audit, 1,
             (const gX_I8 *)"multi-plane-planar", planarLabels,
-            (const gX_I8 *)"multiple planar receivers use different planes; "
-            "the engine shares one planar capture owner");
-    if (mirrorCount > 0 && mirrorCount != 2)
+            (const gX_I8 *)"distinct planar planes exceed the six-plane "
+            "capture budget; extra receivers fall back to plane 0");
+    if (mirrorCount > 0
+        && (mirrorTagCount[1] != 1 || mirrorTagCount[2] != 1))
         gfx_live_audit_add(audit, 1,
             (const gX_I8 *)"mirror-pair-count",
             (const gX_I8 *)"mirror receivers",
-            (const gX_I8 *)"two-mirror pair requires exactly two tagged "
-            "receivers");
+            (const gX_I8 *)"two-mirror pair requires exactly one A and one B "
+            "receiver");
     for (gX_U32 slot = 0; slot < gfx->decals.amount; slot++) {
         gX_RendererGFX_Decal *decal = gfx_decal_at(gfx, (gX_I32)slot);
         if (!decal) continue;

@@ -180,6 +180,20 @@ check: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/texture_assets_check.py
 	#ai: ambient-only Phong shading must preserve albedo texture variation.
 	python3 scripts/test_phong_ambient_albedo.py
+	#ai: a double-clicked filepath name must exclude its trailing period.
+	python3 scripts/test_imgui_word_selection.py
+	#ai: normal-map shading spaces stay tangent for lights, world for IBL.
+	python3 scripts/test_normal_map_spaces.py
+	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.
+	python3 scripts/test_ibl_face_mapping.py
+	#ai: gold stays a measured metal with its normal map and environment.
+	python3 scripts/test_gold_material.py
+	#ai: top-face tint replaces colors and reloads on editor changes.
+	python3 scripts/test_top_tint_contract.py
+	#ai: UV-less meshes get spherical UVs before tangent generation.
+	python3 scripts/test_uv_generation.py
+	#ai: planar ownership resets, source precedence and tag bounds are pinned.
+	python3 scripts/test_planar_ownership_contract.py
 	#ai: uncached file materials must not inherit another material's emission.
 	python3 scripts/test_emissive_material_fallback.py
 	#ai: full-source alpha routes preserve MASK/BLEND isolation beyond the metadata cache.
@@ -359,6 +373,20 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_reflection_alignment_check.py
 	python3 -m unittest discover -s scripts -p test_probe_nonplanar_reference.py
 	python3 -m unittest discover -s scripts -p test_evidence_stamp.py
+	#ai: a double-clicked filepath name must exclude its trailing period.
+	python3 scripts/test_imgui_word_selection.py
+	#ai: normal-map shading spaces stay tangent for lights, world for IBL.
+	python3 scripts/test_normal_map_spaces.py
+	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.
+	python3 scripts/test_ibl_face_mapping.py
+	#ai: gold stays a measured metal with its normal map and environment.
+	python3 scripts/test_gold_material.py
+	#ai: top-face tint replaces colors and reloads on editor changes.
+	python3 scripts/test_top_tint_contract.py
+	#ai: UV-less meshes get spherical UVs before tangent generation.
+	python3 scripts/test_uv_generation.py
+	#ai: planar ownership resets, source precedence and tag bounds are pinned.
+	python3 scripts/test_planar_ownership_contract.py
 	#ai: procedural mesh upload/unload capacity is tested without a GL context.
 	python3 scripts/test_raylib_mesh_upload.py
 	#ai: inventory regressions use owned disposable repositories, not real worktrees.

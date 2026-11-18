@@ -43,6 +43,9 @@ extern "C" {
 //   zero new texture units (same MAP_CUBEMAP slot), and the existing box
 //   projection consumes the probe position via cubePos unmodified.
 #define GFX_PROBE_MAX 4
+//ai: bounded multi-plane planar capture. Plane 0 keeps the legacy shared RT;
+//    each additional unique receiver plane owns one extra full-res target.
+#define GFX_PLANAR_MAX 6
 typedef struct gX_RendererGFX_Probe {
     gX_F32v3    pos;
     gX_Texture  cube;
@@ -88,7 +91,24 @@ typedef struct gX_RendererGFX_Reflection {
     gX_U32      planarFbo;          //opencode: planar terrain - dedicated
                                     //   FBO id (draw.c static mirrored here
                                     //   for stats readback after EndTexture)
+    //ai: multi-plane ownership — additional unique receiver planes. Plane 0
+    //    continues to use `planar`/`mvp`; extras fill 1..planarCount-1.
+    gX_RendererGFX_RenderTexture planarExtra[GFX_PLANAR_MAX - 1];
+    gX_Matrix   planarMvp[GFX_PLANAR_MAX];
+    gX_F32      planarDist[GFX_PLANAR_MAX];
+    gX_F32v3    planarNormal[GFX_PLANAR_MAX];
+    gX_I1       planarFilled[GFX_PLANAR_MAX];
+    gX_I32      planarCount;
 } gX_RendererGFX_Reflection;
+
+struct gX_RendererGFX;
+struct gX_RendererGFX_Model;
+//ai: receiver helpers — resolve a model's plane index and bind its target.
+gX_I32 gX_RendererGFX_Planar_IndexForModel(struct gX_RendererGFX *gfx,
+    struct gX_RendererGFX_Model *model);
+gX_Texture gX_RendererGFX_Planar_Texture(struct gX_RendererGFX *gfx,
+    gX_I32 plane);
+gX_Matrix gX_RendererGFX_Planar_Mvp(struct gX_RendererGFX *gfx, gX_I32 plane);
 
 #ifdef __cplusplus
 }

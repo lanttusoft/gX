@@ -41,9 +41,11 @@ vec3 sampleGgxHalf(vec2 xi, vec3 normal, float roughness) {
 }
 
 void main() {
-    vec2 localFace = fragTexCoord * 2.0 - 1.0;
+    //ai: match the cubemap face V axis (and the sky capture's Y flip), or the
+    //    prefiltered faces are vertically mirrored and seam at every edge.
+    vec2 localFace = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y) * 2.0 - 1.0;
     vec3 normal = normalize(transpose(mat3(captureView))
-        * normalize(vec3(localFace, 1.0)));
+        * normalize(vec3(localFace, -1.0)));
 
     vec3 sum = vec3(0.0);
     float weightSum = 0.0;

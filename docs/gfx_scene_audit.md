@@ -81,6 +81,10 @@ not assume SSR needs a planar capture.
 | medium | `model-overlap`, `coplanar-surfaces`, `multi-plane-planar`, `mirror-pair-count`, `unknown-model-bounds`, `instance-count-clamped`, `reflection-normal-zero`, `decal-size`, `decal-normal-zero`, `zero-scale` |
 | low | `contained-model`, `duplicate-placement`, `planar-receiver-ssr`, `light-enclosed-by-caster`, `camera-inside-model`, `emitter-zero-rate`, `alpha-cutoff-range` |
 
+`multi-plane-planar` now fires only when the distinct receiver planes exceed
+the engine's six-plane capture budget; each supported plane is captured
+independently and `axis_mirrors.json` is the five-plane regression fixture.
+
 These are authoring diagnostics, not engine admission. A contained prop or a
 light inside a lamp shade may be intentional; the tool reports the AABB fact
 and leaves the severity policy to review. Existing showcase scenes contain

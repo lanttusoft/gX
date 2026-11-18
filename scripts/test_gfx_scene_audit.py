@@ -352,8 +352,25 @@ class FindingTests(unittest.TestCase):
             model(pos=(5.0, 0.0, 0.0), planarReflection=True,
                   reflectionPlaneHeight=2.0, receiveSSR=True),
         ]))
-        self.assertIn("multi-plane-planar", kinds(result))
+        self.assertNotIn("multi-plane-planar", kinds(result))
         self.assertIn("planar-receiver-ssr", kinds(result))
+
+    def test_planar_budget_matches_engine(self):
+        source = (ROOT / "src/renderer/gfx/reflection.h").read_text()
+        self.assertIn("#define GFX_PLANAR_MAX 6", source)
+        self.assertEqual(audit.MAX_PLANAR_PLANES, 6)
+
+    def test_multi_plane_budget_overflow_is_reported(self):
+        result = report(scene([
+            model(pos=(float(index) * 5.0, 0.0, 0.0),
+                  planarReflection=True,
+                  reflectionPlaneHeight=float(index))
+            for index in range(7)
+        ]))
+        self.assertIn("multi-plane-planar", kinds(result))
+        finding = [item for item in result["findings"]
+                   if item["kind"] == "multi-plane-planar"][0]
+        self.assertIn("6-plane capture budget", finding["detail"])
 
     def test_mirror_pair_count(self):
         result = report(scene([model(mirrorPair=1)]))
@@ -361,6 +378,12 @@ class FindingTests(unittest.TestCase):
         result = report(scene([model(mirrorPair=1),
                                model(pos=(5.0, 0.0, 0.0), mirrorPair=2)]))
         self.assertNotIn("mirror-pair-count", kinds(result))
+        for tags in ((1, 1), (2, 2), (1, 1, 2), (1, 2, 2)):
+            result = report(scene([
+                model(pos=(float(index) * 5.0, 0.0, 0.0), mirrorPair=tag)
+                for index, tag in enumerate(tags)
+            ]))
+            self.assertIn("mirror-pair-count", kinds(result), tags)
 
     def test_decal_and_emitter_diagnostics(self):
         result = report(scene(

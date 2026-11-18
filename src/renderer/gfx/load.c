@@ -643,6 +643,15 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     GX_GFX_RT_INIT_LDR(gfx, sceneColorLDR);
 
     GX_GFX_RT_INIT_HDR(gfx, reflection.planar);
+    //ai: extra planar targets start unallocated; the capture path resizes and
+    //    lazily loads only the unique receiver planes present in the scene.
+    for (gX_I32 planarIndex = 0; planarIndex < GFX_PLANAR_MAX - 1; planarIndex++)
+    {
+        gX_RendererGFX_RT_InitSized(&gfx->reflection.planarExtra[planarIndex],
+            0, 0, true);
+        gfx->reflection.planarExtra[planarIndex].colorOnly = 1;
+    }
+    gfx->reflection.planarCount = 0;
 
     //opencode: SSR — shaders and RTs loaded but disabled by default (opt-in via preset or --gfx-enable)
     GX_GFX_RT_INIT_HDR(gfx, ssr.map);
@@ -1103,6 +1112,9 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     GX_GFX_RT_UNLOAD(gfx, ssao.ssgiAccumB);
     GX_GFX_RT_UNLOAD(gfx, bloom.hdrMSAA);
     GX_GFX_RT_UNLOAD(gfx, reflection.planar);
+    for (gX_I32 planarIndex = 0; planarIndex < GFX_PLANAR_MAX - 1; planarIndex++)
+        GX_GFX_RT_UNLOAD(gfx, reflection.planarExtra[planarIndex]);
+    gfx->reflection.planarCount = 0;
     GX_GFX_RT_UNLOAD(gfx, ssr.map);
     GX_GFX_RT_UNLOAD(gfx, ssr.normalMap);
     GX_GFX_RT_UNLOAD(gfx, ssr.skyLut);

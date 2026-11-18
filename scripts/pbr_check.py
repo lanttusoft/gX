@@ -104,6 +104,59 @@ def make_fixture(path, shadows, density=2.2):
     path.write_text(json.dumps(base, indent=1) + "\n")
 
 
+#ai: PBR top-face tint uses injected vertex colors. The cube has no file
+#   colors, so a green top and red sides prove the injection reached the PBR
+#   albedo path instead of collapsing to one tint.
+def make_top_tint_fixture(path):
+    base = json.loads(PRESET.read_text())
+    cube = json.loads(json.dumps(base["models"][0]))
+    cube["path"] = "resources/model/primitive/cube.glb"
+    cube["params"].update({
+        "pos": [0.0, 1.0, 0.0], "scale": [1.6, 1.6, 1.6],
+        "rotation": [0.0, 0.0, 0.0], "usePBR": True,
+        "albedo": 1.0, "albedoTint": [210, 70, 45, 255],
+        "albedoTintTop": [60, 200, 90, 255], "useTopTint": True,
+        "metalness": 0.0, "roughness": 0.8,
+        "enableReflections": False, "planarReflection": False,
+        "receiveSSR": False,
+    })
+    base["models"] = [cube]
+    base["lights"] = [{
+        "pos": [3.0, 4.0, 5.0], "dir": [-0.4, -1.0, -0.5],
+        "color": [255, 255, 255, 255], "brightness": 2.0, "type": 1,
+        "fov": 45.0, "diffuseTint": [255, 255, 255, 255],
+        "specularTint": [255, 255, 255, 255],
+        "diffuseFactor": 1.0, "specularFactor": 1.0,
+        "attenConst": 1.0, "attenLinear": 0.0, "attenQuad": 0.1,
+        "castShadows": False, "shadowSize": 1024, "shadowFov": 90.0,
+        "shadowFar": 50.0, "shadowRange": 0.0, "cookieEnabled": False,
+    }]
+    base["sky"]["strength"] = 1.0
+    base["sky"]["color"] = [255, 255, 255, 255]
+    base["sun"] = {
+        "dir": [-0.4, -0.8, -0.3], "color": [255, 255, 255, 255],
+        "brightness": 1.0, "castShadows": False,
+        "diffuseTint": [255, 255, 255, 255],
+        "specularTint": [255, 255, 255, 255],
+        "diffuseFactor": 1.0, "specularFactor": 1.0,
+    }
+    base["camera"] = {"position": [4.5, 4.0, 7.0], "target": [0.0, 1.0, 0.0],
+                      "up": [0.0, 1.0, 0.0], "fovy": 45.0,
+                      "projection": 0}
+    base["cameras"] = [{"name": "Camera 1", "description": "",
+                        "view": base["camera"]}]
+    base["state"].update({
+        "ENABLE_LIGHTING_AMBIENT": True,
+        "ENABLE_ENV_AMBIENT": False, "ENABLE_REFLECTIONS": False,
+        "ENABLE_PLANAR_REFLECTIONS": False, "ENABLE_SSR": False,
+        "ENABLE_PROCEDURAL_SKY": False, "ENABLE_FOG": False,
+        "ENABLE_VOLUME_FOG": False, "ENABLE_BLOOM": False,
+        "ENABLE_TAA": False, "ENABLE_AGX_TONEMAP": False,
+        "ENABLE_ACES_TONEMAP": True, "exposure": 1.0,
+    })
+    path.write_text(json.dumps(base, indent=1) + "\n")
+
+
 def run_editor(fixture, shot_dir, extra=None, burst=False):
     overrides = {
         "GX_FIXED_DT": "0.0166666667", "GX_FRAMES": str(FRAMES),
@@ -280,11 +333,38 @@ def main():
                             f"frame {index} "
                             f"({sphere_means[index]:.1f} vs "
                             f"{sphere_means[sky_change]:.1f})")
+            top_fixture = root / "top_tint.json"
+            top_dir = root / "top_tint"
+            top_dir.mkdir()
+            make_top_tint_fixture(top_fixture)
+            top_log, top_code = run_editor(top_fixture, top_dir)
+            if top_code != 0:
+                raise RuntimeError(f"top-tint run failed ({top_code})")
+            top_shots = sorted(top_dir.glob("gXss_*.png"))
+            if not top_shots:
+                raise RuntimeError("top-tint screenshot missing")
+            top = np.asarray(Image.open(top_shots[-1]).convert("RGB"),
+                             dtype=np.float32)
+            top_height, top_width = top.shape[:2]
+            roi = top[int(top_height * 0.12):int(top_height * 0.88),
+                      int(top_width * 0.12):int(top_width * 0.88)]
+            red, green, blue = (roi[:, :, 0], roi[:, :, 1], roi[:, :, 2])
+            green_pixels = int(((green > red * 1.2)
+                                & (green > blue * 1.1)
+                                & (green > 40.0)).sum())
+            red_pixels = int(((red > green * 1.2)
+                              & (red > blue * 1.1)
+                              & (red > 40.0)).sum())
+            if green_pixels < 4000 or red_pixels < 4000:
+                raise RuntimeError(
+                    "PBR top-face tint did not split the cube "
+                    f"(green={green_pixels}, red={red_pixels})")
             print(f"PBR_CHECK: PASS mean={on.mean():.1f} "
                   f"tint-spread={tint_spread:.2f} shadow-fraction={changed_fraction:.4f} "
                   f"refresh-delta={refresh_delta:.2f} "
                   f"stale-delta={stale_delta:.2f} "
-                  f"refresh-hold={last_old - sky_change + 1}")
+                  f"refresh-hold={last_old - sky_change + 1} "
+                  f"top-tint={green_pixels}/{red_pixels}")
     except (OSError, RuntimeError, ValueError) as error:
         print(f"PBR_CHECK: FAIL — {error}", file=sys.stderr)
         return 1

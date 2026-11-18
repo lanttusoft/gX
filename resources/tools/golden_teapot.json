@@ -62,8 +62,8 @@
       255,
       255
     ],
-    "ENABLE_ENV_AMBIENT": false,
-    "envAmbientFactor": 0.30000001192092896,
+    "ENABLE_ENV_AMBIENT": true,
+    "envAmbientFactor": 0.8,
     "textureFilter": 2,
     "shaderQuality": 1,
     "mipmapBias": 0.0,
@@ -101,7 +101,7 @@
     "SHOW_CAMERA_MARKERS": false,
     "ENABLE_WIREFRAME": false,
     "ENABLE_WATER": false,
-    "exposure": 0.800000011920929,
+    "exposure": 0.9,
     "ENABLE_PLANAR_REFLECTIONS": true
   },
   "ssao": {
@@ -252,22 +252,22 @@
     ],
     "color": [
       255,
-      255,
-      255,
+      232,
+      195,
       255
     ],
-    "brightness": 1.0,
+    "brightness": 0.8,
     "castShadows": false,
     "diffuseTint": [
       255,
-      255,
-      255,
+      232,
+      195,
       255
     ],
     "specularTint": [
       255,
-      255,
-      255,
+      238,
+      210,
       255
     ],
     "diffuseFactor": 1.0,
@@ -586,11 +586,11 @@
         ],
         "usePBR": true,
         "shininess": 32.0,
-        "albedo": 0.8999999761581421,
+        "albedo": 1.0,
         "albedoTint": [
           255,
-          190,
-          80,
+          196,
+          88,
           255
         ],
         "albedoTintTop": [
@@ -622,10 +622,10 @@
           0.0
         ],
         "hasNormalMap": true,
-        "normalMapFactor": 1.0,
+        "normalMapFactor": 0.45,
         "normalMapScale": [
-          2.0,
-          2.0
+          8.0,
+          8.0
         ],
         "normalMapOffset": [
           0.0,
@@ -682,7 +682,7 @@
         "alphaCutoff": 0.5,
         "enableBlending": false,
         "blendOpacity": 1.0,
-        "roughness": 0.2199999988079071,
+        "roughness": 0.26,
         "hasRoughnessMap": false,
         "roughnessMapFactor": 1.0,
         "roughnessMapScale": [
@@ -1193,10 +1193,55 @@
       ]
     }
   ],
-  "lights": [],
+  "lights": [
+    {
+      "pos": [
+        3.2,
+        3.6,
+        3.2
+      ],
+      "dir": [
+        -0.5,
+        -1.0,
+        -0.6
+      ],
+      "color": [
+        255,
+        195,
+        130,
+        255
+      ],
+      "brightness": 1.6,
+      "type": 1,
+      "fov": 45.0,
+      "diffuseTint": [
+        255,
+        195,
+        130,
+        255
+      ],
+      "specularTint": [
+        255,
+        215,
+        170,
+        255
+      ],
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.0,
+      "attenQuad": 0.22,
+      "castShadows": false,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0,
+      "cookieEnabled": false
+    }
+  ],
   "textures": [
     {
-      "path": "resources/texture/texture_normal.png"
+      "path": "resources/texture/test/brushed_normal.png"
     }
   ],
   "decals": [],

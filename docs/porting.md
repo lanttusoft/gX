@@ -147,6 +147,16 @@ to take the feature-first path instead):
     placement) — visual verify was the only honest gate here.
   - Multiply ORDER (proj·view·model vs model·view·proj) is per-path;
     verify empirically per scene (the Lean proofs don't settle it).
+<!-- //ai: UV fallback and IBL face-space traps found during the 2026-11-18 art pass. -->
+- **UV-less meshes**: a GLB/OBJ without `TEXCOORD_0` cannot show a normal or
+  albedo map — the sampler reads one texel. `Model_GenerateMissingUVs()` now
+  adds deterministic spherical UVs before tangent generation; authored UVs
+  always win. The public teapot asset also carries generated spherical UVs
+  (`scripts/add_teapot_uvs.py`).
+- **IBL convolution faces**: the irradiance/prefilter shaders must use the
+  cubemap face V axis (`1.0 - fragTexCoord.y`) and the `-Z` look direction
+  (`vec3(localFace, -1.0)`) after `transpose(mat3(captureView))`. A `+Z` or
+  unflipped face mirrors each face and seams on glossy metal.
 - **Raylib Y-flip**: render textures have UV(0,0) = bottom of visual content
   (rlOrtho Y-down). File textures don't flip. The backend auto-inverts
   src.height for RT sources.

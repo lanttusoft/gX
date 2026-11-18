@@ -12,10 +12,81 @@ controls are implemented.
 | --- | --- | --- |
 | High | Direct cubemap reflection uses the legacy `reflect(viewDir, normal)` sign. `standard.frag` defines `viewDir` as surface-to-camera, so the outgoing ray should be `reflect(-viewDir, normal)`; the correction is opt-in (`gXProbeBoxCorrect=1`). The docs already record the sign witness and the corrected path is unadmitted after a reflection-suite regression. | Known hold; default unchanged. |
 | High | Default local-cubemap box projection uses component-wise scaling, not one ray/AABB exit time; `docs/probe_box_contract.md` records the `(1,2,0)` counterexample. The default dynamic-capture consumer also recomputes a center from each receiver plane instead of the stored capture origin; the opt-in `gXProbeBoxCorrect` path uses `dynamicCapturePosition`. | Known hold; exact-box/capture-owner candidate remains unadmitted. |
-| Medium | Multiple unpaired planar receivers share the first capture and one MVP. `draw.c` selects the first eligible unpaired planar/source model and stops; each receiver uploads its own plane but samples the shared planar RT/MVP. Distinct planes can therefore show a reflection captured from another plane. | New gap; needs a multi-plane fixture. |
+| Medium | Multiple unpaired planar receivers share the first capture and one MVP. `draw.c` selects the first eligible unpaired planar/source model and stops; each receiver uploads its own plane but samples the shared planar RT/MVP. Distinct planes can therefore show a reflection captured from another plane. | **Resolved 2026-11-18:** untagged receivers are grouped by world plane and captured independently (plane 0 keeps the legacy target; up to 6 unique planes). `axis_mirrors.json` is the five-plane fixture, and `gfx-planar-material-check` compares it with the `GX_PLANAR_MAX=1` fallback. |
 | Medium | Explicit cubemap/planar and SSR reflection contributions are not tinted by the receiver's material F0/albedo. The PBR IBL split-sum path uses `F0 = mix(0.04, albedo, metalness)`; the extra cubemap/planar and SSR contributions use scalar Fresnel/reflection strength only. Transmission tint and reflection tint are distinct; do not automatically tint dielectric reflection. | New gap; colored metallic reflection needs its own contract. |
 | Medium | Planar capture/MVP is not jitter-aligned with a jittered main pass under TAA. The reflection-alignment contract forbids mixing a jittered main pass with an unjittered mirror VP and treats TAA-on as advisory; the product Y2K profile disables TAA. | Known advisory; product gate is TAA-off. |
 | Low | Reflection passes save RGB blend factors but restore them as both RGB and alpha, losing separate alpha factors; the transparent path restores both separately. Source-level state-leak risk, not reproduced as a GL error. | New low-risk state gap; add a state-restoration control. |
+
+### Multi-plane planar ownership (2026-11-18)
+
+- Untagged `planarReflection` receivers are grouped by their world-space
+  `dot(n,x)=d` plane at the start of the reflection stage. Each unique plane
+  gets its own mirrored camera, capture target and MVP; the first plane keeps
+  the legacy shared target for byte-compatible single-plane scenes.
+- The bound is `GFX_PLANAR_MAX` (6). Extra planes log a warning and fall back
+  to plane 0; `GX_PLANAR_MAX` lowers the bound for A/B controls. Cost scales
+  with the number of unique planes: each extra capture is a full scene pass
+  and owns a full-resolution HDR target, allocated lazily on first use.
+- Receivers select their target per draw, so a room can show a different
+  reflection on each wall/floor/ceiling. The axis art preset demonstrates five.
+- Single-bounce limitation still applies: planar receivers are excluded from
+  each other's captures. Two-mirror feedback (`mirrorPair` 1/2) keeps its
+  separate half-res history path and is unchanged.
+- Evidence: `gfx-planar-material-check` requires five distinct plane targets
+  and normals, the overflow warning at `GX_PLANAR_MAX=1`, and a measurable
+  multi-vs-single image difference on `axis_mirrors.json`.
+
+### PBR IBL face seams and multi-plane SSR (2026-11-18)
+
+- The irradiance/prefilter convolutions reconstructed face directions with an
+  unflipped V axis and `+Z`; every face was mirrored and glossy metal showed
+  six-face seams. Both shaders now use the sky capture's V flip and `-Z` look
+  direction. `test_ibl_face_mapping.py` pins the convention; a chrome sphere
+  is smooth after the change.
+- In multi-plane planar scenes the SSR composite has a single plane-0
+  aux/depth view. Planar receivers there keep exact planar reflection and stop
+  receiving SSR; non-planar receivers keep SSR. Single-plane scenes retain the
+  additive SSR+planar contract pinned by `reflection-independence`.
+  `axis_mirrors_ssr.json` is the combined fixture; per-plane SSR aux/depth
+  remains future work.
+- `axis_mirrors_ssr_glass.json` adds a refractive slab. Refraction is not
+  transparency by itself: the slab has blending off (`blendOpacity=1`), so it
+  reads as an opaque window; the editor Glass preset enables blending plus
+  optional color transmission. The preset remains a useful edge/refraction
+  stress case, not a claim that opaque refraction is glass.
+
+### GPT-6.2 Sol multi-plane audit (2026-11-18)
+
+Read-only source audit of the working tree at `72f77b1` plus the uncommitted
+multi-plane slice. Result: **0 P0 / 4 P1 / 7 P2**. Full report is kept as
+session scratch evidence; the durable summary and dispositions are below.
+
+P1 fixes landed in this slice:
+
+- **P1-1 stale SSR suppression:** `planarCount`/`planarFilled` now reset every
+  frame outside the capture gate; the SSR opt-out also requires current-frame
+  freshness. Turning planar capture off can no longer leave authored planar
+  receivers masked out of SSR.
+- **P1-2 explicit aux-source ownership:** an eligible `reflectionSource` owns
+  plane 0 before untagged receivers are collected; planar receivers are
+  appended as extra planes. A wall mirror can no longer silently replace the
+  SSR auxiliary source view.
+- **P1-3 failed-capture freshness:** zero/invalid targets, failed scratch FBOs
+  and incomplete capture FBOs are rejected before drawing; only plane 0 sets
+  `filledThisFrame`, and a plane is marked filled only after a completed pass.
+- **P1-4 duplicate mirror tags:** A/B selection now requires exactly one loaded
+  receiver per tag before writing the two-entry plane arrays; duplicate/missing
+  tags disable the pair path with a warning instead of an out-of-bounds write.
+  Offline/live scene audits now require tags `[1,2]`, not merely two tagged
+  models.
+
+Remaining P2s (recorded, not admitted as fixed): high-water extra-target
+retention/same-size diet reload; audit plane-count mismatch with runtime
+grouping; main-camera sky/plane-0 terrain+fog on extra planes; TAA reflected-hit
+motion and capture jitter; refraction missing from raw planar captures and the
+opacity-one glass fixture; the axis gate not proving per-receiver image
+ownership; curved planar projection still using tangent-space inputs under a
+normal map.
 
 ## Gate coverage notes
 
@@ -39,9 +110,10 @@ controls are implemented.
    documented origin/normal and `(1,2,0)` box witnesses; compare against an
    independent CPU reflection/ray-AABB oracle. Keep the corrected path opt-in
    until the visual regression is resolved.
-2. **Planar multi-plane ownership** — two unpaired receivers on distinct planes
-   with uniquely colored targets; require each receiver's reflected target
-   centroid to match its own CPU mirror projection within a fixed pixel bound.
+2. **Planar multi-plane ownership** — *implemented 2026-11-18.* Five axis
+   planes are captured independently and bound per receiver; the gate compares
+   the five-plane image with the `GX_PLANAR_MAX=1` fallback and checks distinct
+   plane targets/normals. A CPU centroid oracle for each plane remains open.
 3. **Capture freshness/cadence** — one camera, model and environment change;
    require the first eligible planar/cubemap/probe capture to match a fresh
    reference, a stale reference to exceed a minimum delta, and update counters
@@ -155,7 +227,7 @@ until their controls are implemented and run.
 
 | Path | Holds at source level | Broken / not proven |
 | --- | --- | --- |
-| Exact planar | Shared plane helper, reflected camera, projective sampling, receiver/source exclusion, reflective-side clip, fresh-frame gate, dimension-changing depth resize | Multi-plane ownership; jitter agreement; exposure; reload/static lifetime |
+| Exact planar | Shared plane helper, reflected camera, projective sampling, receiver/source exclusion, reflective-side clip, fresh-frame gate, dimension-changing depth resize, six-plane ownership | Jitter agreement; exposure; reload/static lifetime; receiver-to-receiver bounces |
 | SSR | Per-model opt-out, fresh-map routing, confidence output, environment fallback | Default post-bloom color agreement; glass depth ownership; reflected-hit temporal motion |
 | Environment / IBL | Baked-probe capture-position binding; corrected candidate isolated | Default outgoing sign, box projection, dynamic ownership; exclusive material/F0 composition |
 | Planar aux | Fresh-capture binding; empty available mask rejection; water exclusion | Missing-mask permissiveness; general ray visibility; paired frame consistency; fallback exclusivity |

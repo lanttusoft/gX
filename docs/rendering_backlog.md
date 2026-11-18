@@ -610,10 +610,11 @@ A read-only audit at `c76349e` complements the colored-transmission slice.
 Known holds remain: the direct cubemap reflection sign and the local box
 projection are legacy defaults (`gXProbeBoxCorrect=1` is the unadmitted
 correction); the exact-box/capture-owner candidate is unadmitted. New gaps:
-multiple unpaired planar receivers share the first capture/MVP; explicit
-cubemap/planar and SSR contributions are not tinted by the receiver's metallic
-F0/albedo; planar capture/MVP is not jitter-aligned under TAA; and reflection
-passes restore RGB blend factors as RGB+alpha. Gate coverage also omits
+explicit cubemap/planar and SSR contributions are not tinted by the receiver's
+metallic F0/albedo; planar capture/MVP is not jitter-aligned under TAA; and
+reflection passes restore RGB blend factors as RGB+alpha. Multiple unpaired
+planar receivers are now captured per unique plane up to six (GX-I076), with
+`axis_mirrors.json` as the five-plane fixture. Gate coverage also omits
 cross-path agreement, capture freshness/cadence, reflected material response,
 pass-state ownership and capability fallback; `probe` refresh is static-scene
 vacuous and `probe`/`mirror` targets are not registered in `gates.toml`.
@@ -629,8 +630,8 @@ PASS — 128/128 at `1dd8441`, 2,016.5 s wall / 3,974.2 s gate time, no retries.
 
 Next proposed gate: a reflection ray/box known-answer fixture with an
 asymmetric six-face cubemap and an independent CPU reflection/ray-AABB oracle,
-keeping the corrected path opt-in. Follow with planar multi-plane ownership,
-capture freshness, material response and pass-state gates. Full audit:
+keeping the corrected path opt-in. Follow with capture freshness, material
+response and pass-state gates. Full audit:
 [reflection_audit_2026-11.md](reflection_audit_2026-11.md). Defaults unchanged.
 
 ### P2 — Reflection/refraction render regions — diagnostic ledger (GX-I065)

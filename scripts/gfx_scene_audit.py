@@ -28,6 +28,8 @@ DEFAULT_OUT = Path("/tmp/opencode/gfx_scene_audit")
 EPS = 1.0e-4
 COPLANAR_EPS = 0.01
 MAX_DECODED_POSITIONS = 4_000_000
+#ai: keep in sync with GFX_PLANAR_MAX in src/renderer/gfx/reflection.h.
+MAX_PLANAR_PLANES = 6
 _GLB_CACHE = {}
 
 _COMPONENT_DTYPES = {
@@ -603,6 +605,7 @@ def _classify_models(document, warnings, base_dir):
             "shadow_caster": caster,
             "post_capture": post_capture,
             "reflection_roles": _reflection_roles(params),
+            "mirror_pair": int(params.get("mirrorPair", 0)),
             "reflection_plane": {
                 "height": float(params.get("reflectionPlaneHeight", -1.0)),
                 "normal": [float(value) for value in params.get(
@@ -816,12 +819,13 @@ def _findings(objects):
                tuple(round(value, 4) for value in
                      model["reflection_plane"]["normal"]))
               for model in planar}
-    if len(planes) > 1:
+    if len(planes) > MAX_PLANAR_PLANES:
         findings.append(_finding(
             "multi-plane-planar", "medium",
             [model["label"] for model in planar],
-            "multiple planar receivers use different planes; the engine "
-            "shares one planar capture owner"))
+            f"{len(planes)} distinct planar planes exceed the engine's "
+            f"{MAX_PLANAR_PLANES}-plane capture budget; extra receivers fall "
+            "back to plane 0"))
     for model in planar:
         if "ssr-receiver" in model["reflection_roles"]:
             findings.append(_finding(
@@ -830,11 +834,13 @@ def _findings(objects):
                 "intended blend, SSR does not require a planar capture"))
     pairs = [model for model in models
              if "mirror-pair" in model["reflection_roles"]]
-    if pairs and len(pairs) != 2:
+    pair_tags = sorted(model["mirror_pair"] for model in pairs)
+    if pairs and pair_tags != [1, 2]:
         findings.append(_finding(
             "mirror-pair-count", "medium",
             [model["label"] for model in pairs],
-            "two-mirror pair requires exactly two tagged receivers"))
+            "two-mirror pair requires exactly one A and one B "
+            f"receiver (found tags {pair_tags})"))
     for decal in [item for item in objects if item["kind"] == "decal"]:
         if decal["size"] <= 0.0:
             findings.append(_finding(
