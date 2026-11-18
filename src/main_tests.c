@@ -4394,9 +4394,11 @@ static gX_I32 gX_Tests_SettingsUI(void) {
         //   only affect their own domain.
         gX_I32 savedMaterials = settings.uiLevelMaterials;
         gX_I32 savedLights = settings.uiLevelLights;
+        gX_I32 savedRender = settings.uiLevelRender;
         settings.uiLevel = GX_SETTINGS_UI_BASIC;
         settings.uiLevelMaterials = -1;
         settings.uiLevelLights = -1;
+        settings.uiLevelRender = -1;
         if (gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_MATERIALS)
                 != GX_SETTINGS_UI_BASIC
             || gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_LIGHTS)
@@ -4406,6 +4408,7 @@ static gX_I32 gX_Tests_SettingsUI(void) {
         }
         settings.uiLevelMaterials = GX_SETTINGS_UI_EXPERT;
         settings.uiLevelLights = GX_SETTINGS_UI_ADVANCED;
+        settings.uiLevelRender = GX_SETTINGS_UI_BASIC;
         if (gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_MATERIALS)
                 != GX_SETTINGS_UI_EXPERT
             || !gX_Settings_UILevelAllowsDomain(
@@ -4413,12 +4416,15 @@ static gX_I32 gX_Tests_SettingsUI(void) {
             || gX_Settings_UILevelAllowsDomain(
                 GX_SETTINGS_UI_DOMAIN_LIGHTS, GX_SETTINGS_UI_EXPERT)
             || gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_LIGHTS)
-                != GX_SETTINGS_UI_ADVANCED) {
+                != GX_SETTINGS_UI_ADVANCED
+            || gX_Settings_UILevelForDomain(GX_SETTINGS_UI_DOMAIN_RENDER)
+                != GX_SETTINGS_UI_BASIC) {
             gX_TraceLog(gX_LOG_ERROR, "SETTINGS_UI_TEST FAIL: domain override");
             errors++;
         }
         settings.uiLevelMaterials = savedMaterials;
         settings.uiLevelLights = savedLights;
+        settings.uiLevelRender = savedRender;
         settings.uiLevel = savedLevel;
     }
     //ai: virtual-screen apply must keep the window size out of the path and

@@ -22,13 +22,13 @@ quality, probe ownership, mirror planes or temporal jitter.
 Existing users keep their persisted level. Headless audit runs default to
 Advanced unless a gate explicitly tests the first-run surface.
 
-Basic is the **global** default, not a lock. Materials and Lights now have a
-local **Detail** override: a user can raise one work area to Advanced or Expert
-while the rest of the scene stays Basic. The override inherits the global level
-by default, is persisted separately (`uiLevelMaterials` / `uiLevelLights`) and
-is covered by `gfx-ui-domains-check`, including an isolated save round-trip.
-Render/Scene/Camera, per-domain density and a direct selector interaction gate
-remain.
+Basic is the **global** default, not a lock. Materials, Lights and Render now
+have a local **Detail** override: a user can raise one work area to Advanced or
+Expert while the rest of the scene stays Basic. The override inherits the
+global level by default, is persisted separately (`uiLevelMaterials` /
+`uiLevelLights` / `uiLevelRender`) and is covered by `gfx-ui-domains-check`,
+including an isolated save round-trip. Scene/Camera/Document, per-domain
+density and a direct selector interaction gate remain.
 
 This follows the knowledge ladder in [UI maturity levels](ui_maturity.md):
 Basic expresses intent, Advanced exposes the practical feature set (and is the
@@ -146,8 +146,10 @@ Basic reflection actions must also:
 - keep the mode in an explicit enum, not three independent booleans.
 
 The four-mode selector is implemented in the Surface panel. It maps None,
-Environment, Planar mirror and Screen-space to engine modes 0, 1, 3 and 7; the
-eight-mode matrix is Advanced-only. The explicit enum is still the next
+Environment, Planar mirror and Screen-space to engine modes 0, 1, 3 and 6; the
+eight-mode matrix is Advanced-only. Screen-space is SSR-only so the direct
+environment reflection is not added on top; SSR supplies its own environment
+fallback on a miss. The explicit enum is still the next
 implementation step: `gfx_model_reflection_mode()` reconstructs the mode from
 `enableReflections`, `planarReflection`, `nonPlanarReflection` and
 `receiveSSR`, which the reflection contract warns against. Until the enum

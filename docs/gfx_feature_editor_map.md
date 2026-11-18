@@ -36,13 +36,18 @@ This tool joins the two inventories into one deterministic map.
 
 For each feature:
 
-- id, label, state field and preset key;
+- id, label, state field, preset key and owning domain (Materials, Lights,
+  Render, ...);
 - context-only marker when the predicate is not a simple scene flag;
 - dependencies and cost/passes/targets;
 - generic Features-panel availability;
 - direct editor references with panel, section, control label, kind and tier;
 - Basic/Advanced/Expert availability;
 - dedicated vs generic-only status.
+
+The editor hierarchy now records the domain on domain-gated sections and
+controls, so the map's Domain column and the per-domain detail model use the
+same source.
 
 Tier availability is cumulative in the product sense:
 
@@ -60,7 +65,8 @@ visibility. The Basic/editor-host/layout gates remain the runtime authority.
 
 The first repository run (2026-11-17) reports:
 
-- 22 features, 18 with a dedicated editor reference;
+- 22 features, 18 with a dedicated editor reference; the effect features map
+  to the Render domain, with context features generic-only;
 - 4 generic-only context features (raymarch, pause menu backdrop, battle
   scene, GFX demo scene);
 - 3 Basic-exposed features (SSAO/GTAO, bloom, SSR entry points);
@@ -112,10 +118,10 @@ parser errors.
 
 1. Register the tool and gate, then run it in `check`/`check-fast`.
 2. Add a finding for an untiered feature control that is visible in Basic.
-3. Add a per-feature domain (Materials, Lights, Render, Scene, Camera,
-   Document) and report effective availability under per-domain overrides,
-   plus control density (widgets per feature/domain) so Basic cannot become a
-   dense mini-Advanced.
+3. Extend the Domain column to effective availability under per-domain
+   overrides (the current column reports the source domain), plus control
+   density (widgets per feature/domain) so Basic cannot become a dense
+   mini-Advanced.
 4. Cross-check the map against `GX_UI_TRACE` lab/section/domain visibility so
    the static tier and the runtime surface cannot drift apart.
 5. Add a per-feature “expected tier” policy (for example: effects default to

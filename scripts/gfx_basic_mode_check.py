@@ -221,7 +221,9 @@ def main():
               file=sys.stderr)
         return 1
     try:
-        with audit.settings_preserved():
+        #ai: the Basic surface is the out-of-box contract; never inherit the
+        #   user's persisted uiLevel/domain overrides into this gate.
+        with audit.engine_default_settings():
             checks(args.out.resolve(), args.binary.resolve())
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"GFX_BASIC_MODE_CHECK: FAIL — {error}", file=sys.stderr)

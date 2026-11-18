@@ -38,7 +38,8 @@ def run(tag, level, domain_env, settings_path=None, save=False):
         "GX_GFX_PANEL_LABS": "0x3f",
         "GX_FRAMES": str(FRAME),
     }, clean=True)
-    for key in ("GX_UI_LEVEL_MATERIALS", "GX_UI_LEVEL_LIGHTS"):
+    for key in ("GX_UI_LEVEL_MATERIALS", "GX_UI_LEVEL_LIGHTS",
+                "GX_UI_LEVEL_RENDER"):
         environment.pop(key, None)
     environment.update(domain_env)
     if settings_path is not None:
@@ -99,6 +100,7 @@ def checks(binary):
     for name in ("texture_slots", "material_overrides", "map_tuning"):
         require(rows, "materials", name, True)
     require(rows, "lights", "light_advanced", False)
+    require(rows, "materials", "reflection_advanced", True)
     report["materials-expert"] = {
         name: rows[("materials", name)]["visible"]
         for name in ("texture_slots", "material_overrides", "map_tuning")}
@@ -111,13 +113,28 @@ def checks(binary):
         require(rows, "materials", name, False)
     require(rows, "materials", "map_tuning", False)
     require(rows, "lights", "light_advanced", True)
+    require(rows, "materials", "reflection_advanced", False)
     report["lights-expert"] = {
         "light_advanced": rows[("lights", "light_advanced")]["visible"]}
+
+    rows = run("render-expert", "basic", {
+        "GX_UI_LEVEL_MATERIALS": "basic",
+        "GX_UI_LEVEL_LIGHTS": "basic",
+        "GX_UI_LEVEL_RENDER": "expert",
+    })
+    for name in ("quality_aux", "features", "shader_tuning"):
+        require(rows, "render", name, True)
+    require(rows, "materials", "map_tuning", False)
+    require(rows, "lights", "light_advanced", False)
+    report["render-expert"] = {
+        name: rows[("render", name)]["visible"]
+        for name in ("quality_aux", "features", "shader_tuning")}
 
     manifest = {
         "uiLevel": 0,
         "uiLevelMaterials": 2,
         "uiLevelLights": 1,
+        "uiLevelRender": 2,
     }
     with tempfile.TemporaryDirectory(prefix="gfx_ui_domains_",
                                      dir="/tmp/opencode") as temporary:
@@ -127,9 +144,12 @@ def checks(binary):
     require(rows, "materials", "map_tuning", True, "Basic")
     require(rows, "materials", "texture_slots", True, "Basic")
     require(rows, "lights", "light_advanced", True, "Basic")
+    require(rows, "render", "quality_aux", True, "Basic")
+    require(rows, "materials", "reflection_advanced", True, "Basic")
     report["loaded-overrides"] = {
         "materials": "expert",
         "lights": "advanced",
+        "render": "expert",
         "global": "basic",
     }
 
@@ -140,20 +160,25 @@ def checks(binary):
         run("save-roundtrip", "basic", {}, settings_path, save=True)
         saved = json.loads(settings_path.read_text(encoding="utf-8"))
     for key, expected in (("uiLevel", 0), ("uiLevelMaterials", 2),
-                          ("uiLevelLights", 1)):
+                          ("uiLevelLights", 1), ("uiLevelRender", 2)):
         if saved.get(key) != expected:
             raise RuntimeError(
                 f"save-roundtrip: {key}={saved.get(key)!r}, expected {expected}")
     report["save-roundtrip"] = {"uiLevel": saved["uiLevel"],
                                 "materials": saved["uiLevelMaterials"],
-                                "lights": saved["uiLevelLights"]}
+                                "lights": saved["uiLevelLights"],
+                                "render": saved["uiLevelRender"]}
 
     rows = run("inherit", "advanced", {})
     for name in ("texture_slots", "material_overrides"):
         require(rows, "materials", name, True, "Advanced")
     require(rows, "materials", "map_tuning", False, "Advanced")
     require(rows, "lights", "light_advanced", True, "Advanced")
-    report["inherit"] = {"materials": "advanced", "lights": "advanced"}
+    require(rows, "render", "features", True, "Advanced")
+    require(rows, "render", "quality_aux", False, "Advanced")
+    require(rows, "materials", "reflection_advanced", True, "Advanced")
+    report["inherit"] = {"materials": "advanced", "lights": "advanced",
+                         "render": "advanced"}
     return report
 
 
@@ -166,12 +191,13 @@ def main():
               file=sys.stderr)
         return 1
     try:
-        with audit.settings_preserved():
+        #ai: domain cases isolate the global/domain levels from user settings.
+        with audit.engine_default_settings():
             checks(args.binary)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"GFX_UI_DOMAINS_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
-    print("GFX_UI_DOMAINS_CHECK: PASS materials/lights local overrides, "
+    print("GFX_UI_DOMAINS_CHECK: PASS materials/lights/render local overrides, "
           "inherit, settings load and save round-trip")
     return 0
 

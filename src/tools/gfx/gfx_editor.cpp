@@ -476,12 +476,11 @@ static gX_I0 gfx_ui_domain_selector(gX_Settings_UIDomain domain,
         settings.dirtyFlag = 1;
     }
     const gX_I8 *trace = getenv("GX_UI_DOMAIN_TRACE");
-    static gX_I1 tracedMaterials = 0;
-    static gX_I1 tracedLights = 0;
-    gX_I1 *traced = domain == GX_SETTINGS_UI_DOMAIN_MATERIALS
-        ? &tracedMaterials : &tracedLights;
-    if (trace && trace[0] && trace[0] != '0' && !*traced) {
-        *traced = 1;
+    static gX_I1 traced[GX_SETTINGS_UI_DOMAIN_COUNT] = {0};
+    gX_I1 *tracedDomain = (domain >= 0 && domain < GX_SETTINGS_UI_DOMAIN_COUNT)
+        ? &traced[domain] : &traced[0];
+    if (trace && trace[0] && trace[0] != '0' && !*tracedDomain) {
+        *tracedDomain = 1;
         ImVec2 tmin = ImGui::GetItemRectMin();
         ImVec2 tmax = ImGui::GetItemRectMax();
         gX_TraceLog(gX_LOG_INFO,
@@ -6531,6 +6530,8 @@ static gX_I0 gfx_model_reflection_mode_set(gX_RendererGFX *gfx,
     if (mode == 1 || mode == 7) gfx->state.ENABLE_REFLECTIONS = 1;
     if (mode >= 2 && mode <= 5) gfx->state.ENABLE_PLANAR_REFLECTIONS = 1;
     if (mode >= 2 && mode <= 5) gfx_model_generate_reflection_plane(model);
+    //ai: reflection ownership/content changed; do not blend the old surface history.
+    if (previous != mode) gX_RendererGFX_TAA_Reset(gfx);
     gX_TraceLog(gX_LOG_INFO, "GFX_REFLECT_STATE: model=%d from=%d to=%d path=%s",
         s_selModel, previous, mode, (const char *)model->path);
 }
@@ -7060,12 +7061,12 @@ static gX_I0 gfx_model_reflection_warnings(gX_RendererGFX *gfx,
 //   gfx_ui_section() inside gfx_models_panel would re-tier its whole control
 //   inventory in the static hierarchy analyzer.
 static gX_I0 gfx_model_surface_tier_trace(gX_I0) {
-    (void)gfx_ui_section((const gX_I8 *)"reflection_basic",
-        GX_SETTINGS_UI_BASIC);
-    (void)gfx_ui_section((const gX_I8 *)"reflection_advanced",
-        GX_SETTINGS_UI_ADVANCED);
-    (void)gfx_ui_section((const gX_I8 *)"surface_advanced",
-        GX_SETTINGS_UI_ADVANCED);
+    (void)gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+        (const gX_I8 *)"reflection_basic", GX_SETTINGS_UI_BASIC);
+    (void)gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+        (const gX_I8 *)"reflection_advanced", GX_SETTINGS_UI_ADVANCED);
+    (void)gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+        (const gX_I8 *)"surface_advanced", GX_SETTINGS_UI_ADVANCED);
 }
 
 //opencode: isolate model surface authoring from the long model/material inspector.
@@ -7073,11 +7074,14 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
     gfx_model_selection_sync(gfx);
     //ai: trace allowed sections even before a model is selected, so the Basic
     //   gate can pin the reflection surface without requiring scene input.
-    gX_I1 basicReflection = gfx_ui_section((const gX_I8 *)"reflection_basic",
+    gX_I1 basicReflection = gfx_ui_domain_section(
+        GX_SETTINGS_UI_DOMAIN_MATERIALS, (const gX_I8 *)"reflection_basic",
         GX_SETTINGS_UI_BASIC);
-    gX_I1 advancedReflection = gfx_ui_section((const gX_I8 *)"reflection_advanced",
+    gX_I1 advancedReflection = gfx_ui_domain_section(
+        GX_SETTINGS_UI_DOMAIN_MATERIALS, (const gX_I8 *)"reflection_advanced",
         GX_SETTINGS_UI_ADVANCED);
-    gX_I1 surfaceAdvanced = gfx_ui_section((const gX_I8 *)"surface_advanced",
+    gX_I1 surfaceAdvanced = gfx_ui_domain_section(
+        GX_SETTINGS_UI_DOMAIN_MATERIALS, (const gX_I8 *)"surface_advanced",
         GX_SETTINGS_UI_ADVANCED);
     gX_RendererGFX_Model *model = gfx_model_at(gfx, s_selModel);
     if (!model) {
@@ -7094,7 +7098,8 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
     //ai: Basic exposes one owner plus its fallback; the eight-way matrix stays Advanced.
     static const gX_I8 *basicReflectionModes[] = {
         "None", "Environment", "Planar mirror", "Screen-space"};
-    static const gX_I32 basicReflectionValues[] = {0, 1, 3, 7};
+    //ai: Screen-space maps to SSR-only; direct environment is not additive.
+    static const gX_I32 basicReflectionValues[] = {0, 1, 3, 6};
     int reflectionMode = gfx_model_reflection_mode(model);
     gX_I32 basicReflectionIndex = -1;
     for (gX_I32 bi = 0; bi < 4; bi++)
@@ -7141,8 +7146,10 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
     }
     if (advancedReflection) {
         gX_I1 excludeFromPlanarCapture = model->params.excludeFromPlanarCapture ? 1 : 0;
-        if (ImGui::Checkbox("exclude from planar capture", (bool *)&excludeFromPlanarCapture))
+        if (ImGui::Checkbox("exclude from planar capture", (bool *)&excludeFromPlanarCapture)) {
             model->params.excludeFromPlanarCapture = excludeFromPlanarCapture;
+            gX_RendererGFX_TAA_Reset(gfx);
+        }
         gfx_text_disabled_wrapped(
             "Use on backing geometry that occludes the mirror view.");
         ImGui::BeginDisabled(!model->loaded);
@@ -7174,6 +7181,8 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
         if (model->params.planarReflection) {
             ImGui::SliderFloat("planar strength",
                 &model->params.planarReflectionStrength, 0.0f, 1.0f, "%.2f");
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                gX_RendererGFX_TAA_Reset(gfx);
             gfx_text_disabled_wrapped(
                 "0 = the surface's own material, 1 = full planar mirror.");
         }
@@ -7186,6 +7195,7 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
         if (ImGui::Checkbox("receive SSR (this model)", (bool *)&receiveSSR)) {
             model->params.receiveSSR = receiveSSR ? 1 : 0;
             if (receiveSSR) gfx->state.ENABLE_SSR = 1;
+            gX_RendererGFX_TAA_Reset(gfx);
         }
         gfx_text_disabled_wrapped(
             "SSR is a separate global effect; this switch controls reception "
@@ -7202,10 +7212,14 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
         ImGui::BeginDisabled(!model->loaded);
         if (ImGui::Button("Make planar mirror", ImVec2(-FLT_MIN, 0.0f)))
             gfx_model_make_planar_mirror(gfx, model);
-        if (ImGui::Button("Generate best-fit plane", ImVec2(-FLT_MIN, 0.0f)))
+        if (ImGui::Button("Generate best-fit plane", ImVec2(-FLT_MIN, 0.0f))) {
             gfx_model_generate_reflection_plane(model);
-        if (ImGui::Button("Flip plane normal", ImVec2(-FLT_MIN, 0.0f)))
+            gX_RendererGFX_TAA_Reset(gfx);
+        }
+        if (ImGui::Button("Flip plane normal", ImVec2(-FLT_MIN, 0.0f))) {
             gfx_model_reflection_normal_flip(model);
+            gX_RendererGFX_TAA_Reset(gfx);
+        }
         ImGui::EndDisabled();
         gfx_text_disabled_wrapped(
             "Best-fit uses transformed mesh vertices. Flipping the normal "
@@ -7220,8 +7234,10 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
                 "Generate a plane to check whether this mesh is flat enough.");
         }
         gX_I1 followsModel = model->params.reflectionPlaneFollowsModel ? 1 : 0;
-        if (ImGui::Checkbox("plane follows model rotation", (bool *)&followsModel))
+        if (ImGui::Checkbox("plane follows model rotation", (bool *)&followsModel)) {
             gfx_model_reflection_plane_follow_set(model, followsModel);
+            gX_RendererGFX_TAA_Reset(gfx);
+        }
         const gX_I8 *followFocus = getenv("GX_GFX_REFLECT_FOLLOW_FOCUS");
         if (followFocus && followFocus[0] && followFocus[0] != '0'
             && maindata.frameCount >= 150)
@@ -9251,7 +9267,7 @@ static gX_I0 gfx_shadow_panel(gX_RendererGFX *gfx) {
 
 //opencode: controls for configurable standard-shader material and shadow constants.
 static gX_I0 gfx_shader_tuning_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"shader_tuning",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"shader_tuning",
             GX_SETTINGS_UI_EXPERT)) return;
     if (!ImGui::CollapsingHeader("Advanced shader tuning")) return;
     ImGui::DragFloat("parallax min layers", &gfx->state.parallaxMinLayers, 1.0f, 1.0f, 128.0f);
@@ -9266,11 +9282,11 @@ static gX_I0 gfx_shader_tuning_panel(gX_RendererGFX *gfx) {
 
 //ai: collapsing headers do not create ID scopes; disambiguate the FX intensity controls.
 static gX_I0 gfx_bloom_panel(gX_RendererGFX *gfx) {
-    gX_I1 basicVisible = gfx_ui_section((const gX_I8 *)"bloom",
+    gX_I1 basicVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"bloom",
         GX_SETTINGS_UI_BASIC);
-    gX_I1 shapeVisible = gfx_ui_section((const gX_I8 *)"bloom_shape",
+    gX_I1 shapeVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"bloom_shape",
         GX_SETTINGS_UI_ADVANCED);
-    gX_I1 autoVisible = gfx_ui_section((const gX_I8 *)"bloom_auto_exposure",
+    gX_I1 autoVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"bloom_auto_exposure",
         GX_SETTINGS_UI_EXPERT);
     if (!basicVisible || !ImGui::CollapsingHeader("Bloom")) return;
     gX_I1 bloom = gfx->state.ENABLE_BLOOM ? 1 : 0;
@@ -9298,13 +9314,13 @@ static gX_I0 gfx_bloom_panel(gX_RendererGFX *gfx) {
 
 //ai: make the composite-only tone controls visibly inactive on the raw-blit path.
 static gX_I0 gfx_look_panel(gX_RendererGFX *gfx) {
-    gX_I1 basicVisible = gfx_ui_section((const gX_I8 *)"look",
+    gX_I1 basicVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"look",
         GX_SETTINGS_UI_BASIC);
-    gX_I1 detailVisible = gfx_ui_section((const gX_I8 *)"look_detail",
+    gX_I1 detailVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"look_detail",
         GX_SETTINGS_UI_ADVANCED);
-    gX_I1 extrasVisible = gfx_ui_section((const gX_I8 *)"look_extras",
+    gX_I1 extrasVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"look_extras",
         GX_SETTINGS_UI_ADVANCED);
-    gX_I1 gpuVisible = gfx_ui_section((const gX_I8 *)"look_gpu",
+    gX_I1 gpuVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"look_gpu",
         GX_SETTINGS_UI_ADVANCED);
     if (!basicVisible || !ImGui::CollapsingHeader("Look")) return;
     ImGui::DragFloat("exposure", &gfx->state.exposure, 0.01f, 0.0f, 4.0f);
@@ -9407,7 +9423,7 @@ static gX_I0 gfx_look_panel(gX_RendererGFX *gfx) {
 //   templates. The table is the source of truth; context-driven rows are
 //   read-only and cannot be toggled by the user.
 static gX_I0 gfx_features_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"features",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"features",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Features")) return;
     const gX_I8 *costNames[] = { "cheap", "medium", "expensive" };
@@ -9461,11 +9477,11 @@ static gX_I0 gfx_features_panel(gX_RendererGFX *gfx) {
 }
 
 static gX_I0 gfx_quality_panel(gX_RendererGFX *gfx) {
-    gX_I1 basicVisible = gfx_ui_section((const gX_I8 *)"quality",
+    gX_I1 basicVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"quality",
         GX_SETTINGS_UI_BASIC);
-    gX_I1 shaderVisible = gfx_ui_section((const gX_I8 *)"quality_shader",
+    gX_I1 shaderVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"quality_shader",
         GX_SETTINGS_UI_ADVANCED);
-    gX_I1 auxVisible = gfx_ui_section((const gX_I8 *)"quality_aux",
+    gX_I1 auxVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"quality_aux",
         GX_SETTINGS_UI_EXPERT);
     if (!basicVisible || !ImGui::CollapsingHeader("Quality")) return;
     //opencode: ApplyQualityPreset is runtime-safe (showcase.c cycles it
@@ -9620,7 +9636,7 @@ static gX_I0 gfx_skylab_panel(gX_RendererGFX *gfx) {
 }
 
 static gX_I0 gfx_reflect_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"reflect",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"reflect",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Reflect")) return;
     gX_I1 se = gfx->state.ENABLE_SSR ? 1 : 0;
@@ -9689,7 +9705,7 @@ static gX_I0 gfx_reflect_panel(gX_RendererGFX *gfx) {
 }
 
 static gX_I0 gfx_fogvolume_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"fog_volume",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"fog_volume",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Fog Volume")) return;
     gX_I1 ve = gfx->state.ENABLE_VOLUME_FOG ? 1 : 0;
@@ -9723,7 +9739,7 @@ static gX_I0 gfx_water_normal_browse(gX_RendererGFX *gfx)
 }
 
 static gX_I0 gfx_csm_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"csm",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"csm",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Shadows (CSM)")) return;
     int cc = gfx->csm.cascadeCount;
@@ -9738,7 +9754,7 @@ static gX_I0 gfx_csm_panel(gX_RendererGFX *gfx) {
 }
 
 static gX_I0 gfx_godray_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"godrays",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"godrays",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Godrays")) return;
     gX_I1 ge = gfx->state.ENABLE_GODRAYS ? 1 : 0;
@@ -9753,7 +9769,7 @@ static gX_I0 gfx_godray_panel(gX_RendererGFX *gfx) {
 
 //ai: retain the visible intensity label while separating it from bloom's widget ID.
 static gX_I0 gfx_lensflare_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"lensflare",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"lensflare",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Lensflare")) return;
     gX_I1 le = gfx->state.ENABLE_LENS_FLARE ? 1 : 0;
@@ -9765,7 +9781,7 @@ static gX_I0 gfx_lensflare_panel(gX_RendererGFX *gfx) {
 
 //ai: PRISM-1 aperture diffraction — tunable HDR glint spikes.
 static gX_I0 gfx_diffraction_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"diffraction",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"diffraction",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Diffraction spikes")) return;
     gX_I1 enabled = gfx->state.ENABLE_DIFFRACTION ? 1 : 0;
@@ -9802,7 +9818,7 @@ static gX_I0 gfx_diffraction_panel(gX_RendererGFX *gfx) {
 }
 
 static gX_I0 gfx_toggles_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"render_toggles",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"render_toggles",
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Toggles")) return;
     gX_I1 pp = renderer.state.usePP ? 1 : 0;
@@ -9838,11 +9854,11 @@ static gX_I0 gfx_toggles_panel(gX_RendererGFX *gfx) {
 //opencode: SSAO/GTAO and SSGI controls include explicit labels for the
 //   experimental indirect-light contribution.
 static gX_I0 gfx_ssao_panel(gX_RendererGFX *gfx) {
-    gX_I1 basicVisible = gfx_ui_section((const gX_I8 *)"ssao",
+    gX_I1 basicVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"ssao",
         GX_SETTINGS_UI_BASIC);
-    gX_I1 kernelVisible = gfx_ui_section((const gX_I8 *)"ssao_kernel",
+    gX_I1 kernelVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"ssao_kernel",
         GX_SETTINGS_UI_ADVANCED);
-    gX_I1 ssgiVisible = gfx_ui_section((const gX_I8 *)"ssgi",
+    gX_I1 ssgiVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"ssgi",
         GX_SETTINGS_UI_EXPERT);
     if (!basicVisible || !ImGui::CollapsingHeader("SSAO / GTAO")) return;
     gX_I1 ssao = gfx->state.ENABLE_SSAO ? 1 : 0;
@@ -11226,7 +11242,7 @@ static gX_I0 gfx_scene_prefabs_panel(gX_RendererGFX *gfx) {
 //   normal-from-height bake and ORM channel packing, all exported as PNG into
 //   the generated-textures folder.
 static gX_I0 gfx_scene_texture_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"texture_tools",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"texture_tools",
             GX_SETTINGS_UI_ADVANCED)) return;
     (void)gfx;
     ImGui::SeparatorText("Texture tools");
@@ -11429,7 +11445,7 @@ static gX_I0 gfx_scene_export_panel(gX_RendererGFX *gfx) {
 //   applies at load (shader variants compile per level), so the request is
 //   persisted and the hint says restart.
 static gX_I0 gfx_scene_gl_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"gl_level",
+    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"gl_level",
             GX_SETTINGS_UI_EXPERT)) return;
     (void)gfx;
     ImGui::SeparatorText("GL level");
@@ -11506,7 +11522,7 @@ static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
     ImGui::SeparatorText("Scene stats");
     ImGui::TextDisabled("models %u/%u loaded · lights %u", loaded, models, lights);
     ImGui::TextDisabled("decals %u · emitters %u", decals, emitters);
-    if (gfx_ui_section((const gX_I8 *)"profiler",
+    if (gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"profiler",
             GX_SETTINGS_UI_ADVANCED)
         && ImGui::CollapsingHeader("Profiler")) {
         ImGui::TextDisabled("last frame %.2f ms", gX_Profiler_FrameMs());
@@ -11544,7 +11560,7 @@ static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
             ImGui::EndTable();
         }
     }
-    if (gfx_ui_section((const gX_I8 *)"watches",
+    if (gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"watches",
             GX_SETTINGS_UI_EXPERT)
         && ImGui::CollapsingHeader("Watches")) {
         if (ImGui::SmallButton("watch frame count##dbg"))
@@ -12987,6 +13003,8 @@ static gX_I0 gfx_lab_lights_draw(gX_RendererGFX *gfx)
 
 static gX_I0 gfx_lab_render_draw(gX_RendererGFX *gfx)
 {
+    gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_RENDER,
+        "detail##render", &settings.uiLevelRender);
     gfx_look_panel(gfx);
     gfx_ssao_panel(gfx);
     gfx_shader_tuning_panel(gfx);

@@ -53,6 +53,7 @@ typedef enum gX_Settings_UILevel {
 typedef enum gX_Settings_UIDomain {
     GX_SETTINGS_UI_DOMAIN_MATERIALS = 0,
     GX_SETTINGS_UI_DOMAIN_LIGHTS,
+    GX_SETTINGS_UI_DOMAIN_RENDER,
     GX_SETTINGS_UI_DOMAIN_COUNT
 } gX_Settings_UIDomain;
 
@@ -133,6 +134,7 @@ typedef struct gX_Settings {
     //ai: per-domain overrides; -1 inherits uiLevel. Start with materials/lights.
     gX_I32 uiLevelMaterials;
     gX_I32 uiLevelLights;
+    gX_I32 uiLevelRender;
     //opencode: browse-only asset roots for the GFX asset browser (colon
     //   separated). Paths are used in place — nothing is copied into the repo.
     gX_I8 toolAssetRoots[1024];

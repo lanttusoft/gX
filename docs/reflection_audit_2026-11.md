@@ -78,3 +78,99 @@ No reflection default changed by this audit. The cubemap sign, exact box
 projection, capture-owner binding, pre-bloom resolve and planar/SSR defaults
 remain as currently admitted. Any promotion needs its own gate and visual
 review; the existing known holds are not authorization to change them.
+
+## Follow-up audit — 2026-11-18 (GPT-6.1 Sol, read-only)
+
+<!-- //ai: read-only follow-up audit; source/doc review only, no builds or GPU captures. -->
+
+Scope: current working tree plus commit `08e22ae` (TAA time-correct weights
+and planar depth resize). A second read-only pass used OpenAI
+`openai/gpt-6.1-sol`; no files were edited and no GPU gate was run for this
+review. **No P0 was found.** The findings below remain source-level claims
+until their controls are implemented and run.
+
+### P1 gaps
+
+1. **Basic “Screen-space” was not fallback-only ownership.** The audited Basic
+   selector mapped Screen-space to engine mode 7 (`Environment + SSR`), which
+   enables direct environment reflection *and* SSR. The follow-up maps it to
+   mode 6 (SSR-only); SSR’s internal environment fallback remains. `standard.frag` adds environment
+   reflection, `gfx_ssr.frag` supplies its own environment on misses, and the
+   composite replaces the material output. This is not strictly “SSR, with
+   environment only on a miss”. PBR specular IBL is also separate from the
+   explicit reflection flags, so Basic **None** cannot be assumed to remove all
+   environment specular lighting. Test proposal: one receiver with color-coded
+   forward environment and SSR sources across all eight modes, including PBR
+   and partial-confidence edges.
+2. **Multiple unpaired planar receivers still share one capture.** `draw.c`
+   selects the first eligible unpaired model; all unpaired receivers sample the
+   shared texture/MVP while recomputing their own plane. Paired captures retain
+   plane-0 MVP while overwriting shared plane metadata on both iterations, and
+   SSR aux binds that shared MVP. Test proposal: horizontal/vertical receivers
+   with unique colored targets, an independent mirror oracle, pair tags and SSR
+   aux; model order must not change ownership.
+3. **TAA planar alignment and reflected-hit motion remain unresolved.** The
+   stored mirror VP excludes TAA jitter while the shared shader retains the
+   main-frame jitter; capture and sampling can disagree. TAA reprojects using
+   primary-surface depth/velocity, not reflected-hit motion, so a static mirror
+   with a moving reflected object appears static to the classifier. Test
+   proposal: fixed camera/mirror, moving emissive target, abrupt removal, TAA
+   on/off at 30/60/120 Hz; add jitter-phase UV agreement controls.
+4. **Per-model reflection changes did not invalidate TAA history.** The TAA
+   feature signature covers only seven global booleans. Mode, fitted plane,
+   plane flip, follow and capture-exclusion changes were not represented.
+   The current follow-up adds a history reset to the discrete reflection-mode
+   and plane edits; a rendered transition policy is still required.
+5. **Default cubemap geometry still violates the documented ray contract.**
+   The legacy `reflect(viewDir, normal)` sign, component-wise box projection and
+   per-receiver dynamic capture origin remain the default. The corrected
+   `gXProbeBoxCorrect` candidate stays unadmitted; do not promote or relax its
+   budgets from this audit.
+6. **Default SSR color order remains post-bloom.** `GX_SSR_PREBLOOM=1` is still
+   opt-in. Linear SSR output is composited after bloom/tonemap by default.
+   Planar exposure also needs a single-application check: `mirrorFill` claims
+   to skip exposure while `standard.frag` multiplies exposure unconditionally;
+   unit exposure conceals the discrepancy. Test proposal: non-emissive and
+   emissive targets at exposure 0.5/1/2 with native HDR readback, plus pre/post
+   bloom glow retention.
+
+### P2 gaps
+
+- The private planar FBO/depth statics have no renderer-unload cleanup and the
+  reattach path keys on numeric texture-ID change. Dimension-changing resize is
+  covered; same-size reload, texture-name reuse and context recreation are not.
+- SSR aux can replace misses, wrong-side hits and seams; a missing depth mask is
+  permissive and the available mask only tests nonempty content. This is not
+  reflection-ray visibility.
+- Transparent SSR mixes glass color/roughness with background depth/normals;
+  roughness encoding was repaired, not surface identity.
+- Static probe refresh equality can pass without proving changed capture
+  content. The older audit's note that `probe`/`mirror` are unregistered is now
+  stale: both are registered in `gates.toml`.
+- Reflection sections in the Surface panel still use global
+  `gfx_ui_section()`; the current follow-up routes them through the Materials
+  domain so Materials Expert under global Basic exposes the matrix.
+
+### Four-path assessment
+
+| Path | Holds at source level | Broken / not proven |
+| --- | --- | --- |
+| Exact planar | Shared plane helper, reflected camera, projective sampling, receiver/source exclusion, reflective-side clip, fresh-frame gate, dimension-changing depth resize | Multi-plane ownership; jitter agreement; exposure; reload/static lifetime |
+| SSR | Per-model opt-out, fresh-map routing, confidence output, environment fallback | Default post-bloom color agreement; glass depth ownership; reflected-hit temporal motion |
+| Environment / IBL | Baked-probe capture-position binding; corrected candidate isolated | Default outgoing sign, box projection, dynamic ownership; exclusive material/F0 composition |
+| Planar aux | Fresh-capture binding; empty available mask rejection; water exclusion | Missing-mask permissiveness; general ray visibility; paired frame consistency; fallback exclusivity |
+
+### Smallest next actions
+
+1. Add one asymmetric all-eight-mode ownership fixture covering Basic mappings,
+   two distinct planes and direct/aux frame metadata. Keep runtime defaults
+   unchanged.
+2. Add a synchronized moving-reflection/disappearance temporal oracle plus
+   per-model mode-change reset checks; remove “ghost tail” from the temporal
+   gate description until measured.
+3. Extend the planar fixture with nonunit exposure, same-size reload and native
+   depth/attachment freshness checks.
+
+No reflection default was changed by this audit. The known holds are not
+authorization to change the cubemap sign, box projection, capture owner,
+pre-bloom resolve or planar/SSR defaults.

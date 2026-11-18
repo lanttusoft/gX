@@ -340,6 +340,8 @@ def run(tag, scene, extra, frames=30, shot=20, extra_args=()):
         "GX_FIXED_DT": "0.0166666667",
         "GX_FRAMES": str(frames),
         "GX_NO_SETTINGS_SAVE": "1",
+        #ai: UI-level checks must not inherit persisted per-domain overrides.
+        "GX_SETTINGS_PATH": str(OUT / "missing-settings.json"),
     }
     overrides.update(extra)
     environment = audit.scene_env(overrides, clean=True)

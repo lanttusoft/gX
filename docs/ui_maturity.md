@@ -35,7 +35,8 @@ settings file.
 ## Local detail levels
 
 A single global level is too coarse once a user knows one area well. The
-first **per-domain override** slice is implemented for Materials and Lights:
+first **per-domain override** slice is implemented for Materials, Lights and
+Render:
 
 - The global `uiLevel` remains the default/out-of-box preset.
 - A domain may override it (`inherit`, Basic, Advanced or Expert). `inherit`
@@ -49,13 +50,15 @@ first **per-domain override** slice is implemented for Materials and Lights:
 - The GFX editor trace gains a domain field so a gate can prove that, for
   example, global Basic + Materials Expert shows material internals while
   Lights stays Basic.
-- `GX_UI_LEVEL_MATERIALS` / `GX_UI_LEVEL_LIGHTS` are the headless overrides,
-  analogous to `GX_UI_LEVEL`. Persisted overrides are `uiLevelMaterials` and
-  `uiLevelLights` (`-1`/inherit, default) and load with ordinary settings.
+- `GX_UI_LEVEL_MATERIALS` / `GX_UI_LEVEL_LIGHTS` / `GX_UI_LEVEL_RENDER` are
+  the headless overrides, analogous to `GX_UI_LEVEL`. Persisted overrides are
+  `uiLevelMaterials`, `uiLevelLights` and `uiLevelRender` (`-1`/inherit,
+  default) and load with ordinary settings.
 - The implemented gate `gfx-ui-domains-check` covers global Basic + Materials
-  Expert, global Basic + Lights Expert, inheritance from the global level, a
-  settings file carrying local overrides, and an engine save round-trip that
-  writes the domain fields back to the isolated settings file.
+  Expert, global Basic + Lights Expert, global Basic + Render Expert,
+  inheritance from the global level, a settings file carrying local overrides,
+  and an engine save round-trip that writes the domain fields back to the
+  isolated settings file.
 
 This keeps the out-of-box experience Basic while letting an expert open only
 the domain they are working in. It also matches the feature→editor map: a
@@ -65,7 +68,8 @@ domain.
 ### Implemented first per-domain slice
 
 Materials and Lights were the first pair because they are the highest-density,
-most-used authoring panels:
+most-used authoring panels; Render followed because it owns the effect and
+quality surface:
 
 - Domain ids: `MATERIALS`, `LIGHTS`, then `RENDER`, `SCENE`, `CAMERA`,
   `DOCUMENT`.
@@ -88,7 +92,7 @@ most-used authoring panels:
   file with local overrides. The native settings tests pin inheritance and
   domain isolation.
 - Remaining: exercise the panel **Detail** selector through virtual input
-  (presence is pinned statically), evaluate Render/Scene/Camera, and add
+  (presence is pinned statically), evaluate Scene/Camera/Document, and add
   per-domain control density. Do not add per-control overrides.
 
 ## Cognitive load and widget volume

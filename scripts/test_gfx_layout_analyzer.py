@@ -74,6 +74,18 @@ static gX_I0 gfx_dense_panel(gX_RendererGFX *gfx) {
 '''
 
 
+DOMAIN = r'''
+static gX_I0 gfx_domain_panel(gX_RendererGFX *gfx) {
+    gX_I1 detail = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER,
+        (const gX_I8 *)"render_detail", GX_SETTINGS_UI_ADVANCED);
+    if (!detail) return;
+    if (ImGui::CollapsingHeader("Render detail")) {
+        ImGui::Checkbox("enabled", &enabled);
+    }
+}
+'''
+
+
 class AnalyzerTests(unittest.TestCase):
     def test_panels_sections_controls_and_tiers(self):
         report = analyzer.analyze_source(SYNTHETIC, "synthetic")
@@ -147,6 +159,16 @@ class AnalyzerTests(unittest.TestCase):
         self.assertEqual(totals["basic_budget_violations"], 0)
         text = analyzer.render_markdown(report)
         self.assertIn("Density (GX-I075)", text)
+
+    def test_domain_sections_keep_tier_and_domain(self):
+        report = analyzer.analyze_source(DOMAIN, "domain")
+        panel = report["panels"][0]
+        self.assertEqual(panel["domain"], "RENDER")
+        section = panel["sections"][0]
+        self.assertEqual(section["label"], "Render detail")
+        self.assertEqual(section["tier"], "ADVANCED")
+        self.assertEqual(section["domain"], "RENDER")
+        self.assertEqual(section["controls"][0]["domain"], "RENDER")
 
     def test_unmatched_brace_is_reported(self):
         report = analyzer.analyze_source(

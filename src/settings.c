@@ -80,6 +80,7 @@ static const gX_Settings_FieldInfo gX_Settings_Fields[] = {
     //ai: per-domain detail overrides — -1 inherits the global level.
     GX_FIELD_I32("uiLevelMaterials", "Materials detail", uiLevelMaterials, GX_SETTINGS_UI_EXPERT, -1.0f, 2.0f, -1.0f),
     GX_FIELD_I32("uiLevelLights", "Lights detail", uiLevelLights, GX_SETTINGS_UI_EXPERT, -1.0f, 2.0f, -1.0f),
+    GX_FIELD_I32("uiLevelRender", "Render detail", uiLevelRender, GX_SETTINGS_UI_EXPERT, -1.0f, 2.0f, -1.0f),
     GX_FIELD_U32("screenWidth", "Virtual render width", screenWidth, GX_SETTINGS_UI_EXPERT, 320.0f, 3840.0f, 1024.0f, "px"),
     GX_FIELD_U32("screenHeight", "Virtual render height", screenHeight, GX_SETTINGS_UI_EXPERT, 240.0f, 2160.0f, 768.0f, "px"),
     GX_FIELD_U32("windowWidth", "Window width", windowWidth, GX_SETTINGS_UI_EXPERT, 320.0f, 3840.0f, 1024.0f, "px"),
@@ -150,6 +151,7 @@ const gX_I8 *gX_Settings_UIDomainName(gX_I32 domain)
     switch (domain) {
         case GX_SETTINGS_UI_DOMAIN_MATERIALS: return "materials";
         case GX_SETTINGS_UI_DOMAIN_LIGHTS: return "lights";
+        case GX_SETTINGS_UI_DOMAIN_RENDER: return "render";
         default: return "global";
     }
 }
@@ -159,6 +161,7 @@ static gX_I32 gX_Settings_UILevelDomainStored(gX_Settings_UIDomain domain)
     switch (domain) {
         case GX_SETTINGS_UI_DOMAIN_MATERIALS: return settings.uiLevelMaterials;
         case GX_SETTINGS_UI_DOMAIN_LIGHTS: return settings.uiLevelLights;
+        case GX_SETTINGS_UI_DOMAIN_RENDER: return settings.uiLevelRender;
         default: return -1;
     }
 }
@@ -172,6 +175,9 @@ gX_I32 gX_Settings_UILevelForDomain(gX_Settings_UIDomain domain)
             break;
         case GX_SETTINGS_UI_DOMAIN_LIGHTS:
             envName = (const gX_I8 *)"GX_UI_LEVEL_LIGHTS";
+            break;
+        case GX_SETTINGS_UI_DOMAIN_RENDER:
+            envName = (const gX_I8 *)"GX_UI_LEVEL_RENDER";
             break;
         default:
             break;
@@ -415,6 +421,7 @@ static gX_I32 gX_Settings_Schema_Init(gX_I0) {
     GX_SCHEMAJSON_ADDOBJECT_TERM(uiLevel,(settings.uiLevel),I32)
     GX_SCHEMAJSON_ADDOBJECT_TERM(uiLevelMaterials,(settings.uiLevelMaterials),I32)
     GX_SCHEMAJSON_ADDOBJECT_TERM(uiLevelLights,(settings.uiLevelLights),I32)
+    GX_SCHEMAJSON_ADDOBJECT_TERM(uiLevelRender,(settings.uiLevelRender),I32)
     GX_SCHEMAJSON_ADDOBJECT_TERM(toolKeyboardNav,(settings.toolKeyboardNav),I1)
     //opencode: browse-only asset roots survive restarts without touching presets.
     GX_SCHEMAJSON_ADDOBJECT_STRING(toolAssetRoots,(settings.toolAssetRoots))
@@ -469,6 +476,7 @@ gX_I32 gX_Settings_Init(gX_I0) {
     settings.uiLevel = GX_SETTINGS_UI_BASIC;
     settings.uiLevelMaterials = -1;
     settings.uiLevelLights = -1;
+    settings.uiLevelRender = -1;
     settings.toolKeyboardNav = 1;
     settings.uiThemePreset = GX_SETTINGS_UI_THEME_DEFAULT;
     s_appliedUiThemePreset = -1;
@@ -527,6 +535,7 @@ gX_I32 gX_Settings_Reset(gX_I0) {
     settings.uiLevel = GX_SETTINGS_UI_BASIC;
     settings.uiLevelMaterials = -1;
     settings.uiLevelLights = -1;
+    settings.uiLevelRender = -1;
     settings.toolKeyboardNav = 1;
     settings.uiThemePreset = GX_SETTINGS_UI_THEME_DEFAULT;
     settings.targetFPS    = maindata.targetFPS;
@@ -586,6 +595,9 @@ gX_I32 gX_Settings_Load(gX_I0) {
     if (settings.uiLevelLights < -1
         || settings.uiLevelLights >= GX_SETTINGS_UI_LEVEL_COUNT)
         settings.uiLevelLights = -1;
+    if (settings.uiLevelRender < -1
+        || settings.uiLevelRender >= GX_SETTINGS_UI_LEVEL_COUNT)
+        settings.uiLevelRender = -1;
     settings.presentFilter = settings.presentFilter != 0 ? 1 : 0;
     settings.consoleSSAA2x = settings.consoleSSAA2x ? 1 : 0;
     {

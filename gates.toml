@@ -552,7 +552,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "temporal audit gate: 30/60/120 Hz weights, ghost tail, stability."
+description = "temporal audit gate: 30/60/120 Hz weights, blend trace, stability."
 
 [gate.ssgi-temporal]
 script = "ssgi_cut_check.py"

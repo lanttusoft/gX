@@ -122,7 +122,7 @@ class FeatureMapTests(unittest.TestCase):
         first = feature_map.render_markdown(report)
         second = feature_map.render_markdown(report)
         self.assertEqual(first, second)
-        self.assertIn("| Feature | State | Basic | Advanced | Expert |", first)
+        self.assertIn("| Feature | Domain | State | Basic | Advanced | Expert |", first)
         self.assertIn("`ssr`", first)
 
 

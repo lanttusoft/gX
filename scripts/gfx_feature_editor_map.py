@@ -206,6 +206,8 @@ def _state_refs(source, state, panels, ranges):
             "kind": control["kind"] if control else "",
             "tier": control["tier"] if control else (
                 panel["tier"] if panel else "UNSPECIFIED"),
+            "domain": (control.get("domain") if control else
+                (panel.get("domain") if panel else None)),
         })
     unique = []
     seen = set()
@@ -225,6 +227,7 @@ def _generic_panel(panels):
                 "panel": panel["label"],
                 "function": panel["function"],
                 "tier": panel["tier"],
+                "domain": panel.get("domain"),
                 "line": panel["line"],
             }
     for panel in panels.values():
@@ -233,6 +236,7 @@ def _generic_panel(panels):
                 "panel": panel["label"],
                 "function": panel["function"],
                 "tier": panel["tier"],
+                "domain": panel.get("domain"),
                 "line": panel["line"],
             }
     return None
@@ -252,15 +256,20 @@ def build_map(feature_source, schema_source, editor_source,
         if state:
             mapped_states.add(state)
         tiers = sorted({ref["tier"] for ref in refs})
+        domains = sorted({ref["domain"] for ref in refs if ref["domain"]})
         if generic:
             tiers.append(generic["tier"])
             tiers = sorted(set(tiers))
+            if generic.get("domain") and generic["domain"] not in domains:
+                domains.append(generic["domain"])
+                domains.sort()
         mapped.append({
             **feature,
             "presetKey": schema.get(state, {}).get("key") if state else None,
             "presetType": schema.get(state, {}).get("type") if state else None,
             "genericPanel": generic,
             "editorRefs": refs,
+            "domains": domains,
             "tiers": tiers,
             #ai: the levels are cumulative; Advanced sees Basic and Expert sees
             #   both lower tiers. Exposure here is availability, not placement.
@@ -358,8 +367,8 @@ def render_markdown(report):
         f"{totals['dedicated']} · generic-only: {totals['generic_only']} · "
         f"context-only: {totals['context']}",
         "",
-        "| Feature | State | Basic | Advanced | Expert | Editor surface |",
-        "|---|---|---|---|---|---|",
+        "| Feature | Domain | State | Basic | Advanced | Expert | Editor surface |",
+        "|---|---|---|---|---|---|---|",
     ]
     for feature in report["features"]:
         surfaces = []
@@ -371,7 +380,9 @@ def render_markdown(report):
                 f"{report['genericPanel']['panel']} "
                 f"({report['genericPanel']['tier']})")
         lines.append(
-            f"| `{feature['id']}` | `{feature['state'] or 'context'}` "
+            f"| `{feature['id']}` | "
+            f"{', '.join(feature['domains']) or '—'} "
+            f"| `{feature['state'] or 'context'}` "
             f"| {'yes' if feature['basicExposed'] else '—'} "
             f"| {'yes' if feature['advancedExposed'] else '—'} "
             f"| {'yes' if feature['expertExposed'] else '—'} "

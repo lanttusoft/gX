@@ -34,10 +34,13 @@ CONTROL_RE = re.compile(
     r'Selectable|MenuItem|PlotLines)'
     r'|gfx_color_edit)\s*\(\s*"([^"]*)"')
 TIER_RE = re.compile(
-    r'gfx_ui_section\s*\(\s*(?:\(const\s+gX_I8\s*\*\)\s*)?'
-    r'"([^"]*)"\s*,\s*(GX_SETTINGS_UI_\w+)')
+    r'gfx_ui_(?:domain_)?section\s*\(\s*'
+    r'(?:GX_SETTINGS_UI_DOMAIN_(\w+)\s*,\s*)?'
+    r'(?:\(const\s+gX_I8\s*\*\)\s*)?"([^"]*)"\s*,\s*'
+    r'(GX_SETTINGS_UI_\w+)')
 TIER_ASSIGN_RE = re.compile(
-    r'gX_I1\s+(\w+)\s*=\s*gfx_ui_section\s*\(\s*'
+    r'gX_I1\s+(\w+)\s*=\s*gfx_ui_(?:domain_)?section\s*\(\s*'
+    r'(?:GX_SETTINGS_UI_DOMAIN_(\w+)\s*,\s*)?'
     r'(?:\(const\s+gX_I8\s*\*\)\s*)?"[^"]*"\s*,\s*'
     r'GX_SETTINGS_UI_(\w+)')
 TIER_BLOCK_RE = re.compile(r'if\s*\(\s*(\w+)\s*\)\s*\{')
@@ -171,13 +174,15 @@ def _first_group(regex, text):
     return match.groups() if match else (None, None)
 
 
-def _section_scan(body, base_offset, full_source, tier=None, tier_vars=None, depth=0):
+def _section_scan(body, base_offset, full_source, tier=None, tier_vars=None,
+                  domain=None, domain_vars=None, depth=0):
     body = _mask_comments(body)
     sections = []
     controls = []
     markers = []
     cursor = 0
     current_tier = tier
+    current_domain = domain
     while cursor < len(body):
         section_match = SECTION_RE.search(body, cursor)
         control_match = CONTROL_RE.search(body, cursor)
@@ -197,10 +202,12 @@ def _section_scan(body, base_offset, full_source, tier=None, tier_vars=None, dep
             if close_brace < 0:
                 raise ValueError(
                     f"unbalanced tier block '{block_match.group(1)}'")
+            block = block_match.group(1)
             child = _section_scan(
                 body[open_brace + 1:close_brace],
                 base_offset + open_brace + 1, full_source,
-                tier_vars[block_match.group(1)], tier_vars)
+                tier_vars[block], tier_vars,
+                (domain_vars or {}).get(block), domain_vars, depth + 1)
             sections.extend(child[0])
             controls.extend(child[1])
             markers.extend(child[2])
@@ -208,8 +215,9 @@ def _section_scan(body, base_offset, full_source, tier=None, tier_vars=None, dep
             continue
         if match is tier_match:
             markers.append({
-                "name": match.group(1),
-                "tier": match.group(2).replace("GX_SETTINGS_UI_", ""),
+                "name": match.group(2),
+                "tier": match.group(3).replace("GX_SETTINGS_UI_", ""),
+                "domain": match.group(1),
                 "line": _line_number(full_source, base_offset + match.start()),
             })
             cursor = match.end()
@@ -219,6 +227,7 @@ def _section_scan(body, base_offset, full_source, tier=None, tier_vars=None, dep
                 "kind": match.group(1) or "ColorEdit",
                 "label": match.group(2),
                 "tier": current_tier or "UNSPECIFIED",
+                "domain": current_domain,
                 "line": _line_number(full_source, base_offset + match.start()),
             })
             cursor = match.end()
@@ -244,6 +253,7 @@ def _section_scan(body, base_offset, full_source, tier=None, tier_vars=None, dep
                 "kind": match.group(1),
                 "label": match.group(2),
                 "tier": current_tier or "UNSPECIFIED",
+                "domain": current_domain,
                 "line": _line_number(full_source, base_offset + match.start()),
                 "sections": [],
                 "controls": [],
@@ -258,13 +268,15 @@ def _section_scan(body, base_offset, full_source, tier=None, tier_vars=None, dep
                 f"{_line_number(full_source, base_offset + match.start())}")
         child_body = body[open_brace + 1:close_brace]
         child = _section_scan(child_body, base_offset + open_brace + 1,
-                              full_source, current_tier, tier_vars, depth + 1)
+                              full_source, current_tier, tier_vars,
+                              current_domain, domain_vars, depth + 1)
         delegates = sorted(set(re.findall(
             r"\b(gfx_\w+_panel)\s*\(", child_body)))
         sections.append({
             "kind": match.group(1),
             "label": match.group(2),
             "tier": current_tier or "UNSPECIFIED",
+            "domain": current_domain,
             "line": _line_number(full_source, base_offset + match.start()),
             "sections": child[0],
             "controls": child[1],
@@ -289,28 +301,40 @@ def analyze_source(source, source_name="<synthetic>"):
         body = source[open_brace + 1:close_brace]
         if not any(token in body for token in (
                 "ImGui::CollapsingHeader", "ImGui::TreeNode",
-                "ImGui::BeginTabItem", "gfx_ui_section")) \
+                "ImGui::BeginTabItem", "gfx_ui_section",
+                "gfx_ui_domain_section")) \
                 and not CONTROL_RE.search(body):
             continue
         tier_vars = {
+            tier_match.group(1): tier_match.group(3)
+            for tier_match in TIER_ASSIGN_RE.finditer(body)
+        }
+        domain_vars = {
             tier_match.group(1): tier_match.group(2)
             for tier_match in TIER_ASSIGN_RE.finditer(body)
+            if tier_match.group(2)
         }
         guard = re.search(
             r'if\s*\([^;{]*!\s*(\w+)[^;{]*CollapsingHeader', body)
         header = re.search(r'ImGui::CollapsingHeader\s*\(\s*"([^"]*)"',
                            body)
+        first_marker = TIER_RE.search(body)
+        panel_domain = None
         if guard and guard.group(1) in tier_vars:
             panel_tier = tier_vars[guard.group(1)]
+            panel_domain = domain_vars.get(guard.group(1))
         elif tier_vars:
-            panel_tier = next(iter(tier_vars.values()))
+            first_var = next(iter(tier_vars))
+            panel_tier = tier_vars[first_var]
+            panel_domain = domain_vars.get(first_var)
         else:
-            first_marker = TIER_RE.search(body)
-            panel_tier = (first_marker.group(2).replace("GX_SETTINGS_UI_", "")
+            panel_tier = (first_marker.group(3).replace("GX_SETTINGS_UI_", "")
                           if first_marker else "UNSPECIFIED")
+            panel_domain = first_marker.group(1) if first_marker else None
         try:
             sections, controls, markers = _section_scan(
-                body, open_brace + 1, source, panel_tier, tier_vars)
+                body, open_brace + 1, source, panel_tier, tier_vars,
+                panel_domain, domain_vars)
         except ValueError as error:
             parse_errors.append(f"{name}: {error}")
             continue
@@ -320,6 +344,7 @@ def analyze_source(source, source_name="<synthetic>"):
             "function": name,
             "label": label,
             "tier": tier,
+            "domain": panel_domain,
             "line": _line_number(source, match.start()),
             "tier_markers": markers,
             "sections": sections,
