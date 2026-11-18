@@ -1,0 +1,321 @@
+# gX GFX pipeline contract
+
+<!-- //ai: stage/space/optionality contract; target state with explicit migration gaps. -->
+
+Status: contract proposal (2026-11-18). This defines what a pass is allowed to
+read, write and assume. It is not a frame-graph implementation yet, and it does
+not certify the current renderer as complete. The migration rows name the
+current deviation explicitly.
+
+Related:
+
+- [`architecture.md`](architecture.md) — subsystem layout and feature closure.
+- [`feature_manifest.md`](feature_manifest.md) — feature table and dependencies.
+- [`gfx_feature_study.md`](gfx_feature_study.md) — when a feature is worth using.
+- [`reflection_pack.md`](reflection_pack.md) — reflection ownership details.
+- [`gfx_shader_inventory.md`](gfx_shader_inventory.md) — shader/pass inventory.
+
+## 1. Vocabulary
+
+| Term | Meaning | gX examples |
+| --- | --- | --- |
+| **Asset preprocessing** | Work done before a frame, usually offline or at load/import time | texture compression/mips, normal/height bake, UV/tangent generation, IBL convolution, BRDF LUT, lightmap bake, SDF generation, shader cache |
+| **Frame prepass** | Per-frame auxiliary scene work required by later shading/effects | sun/point shadow maps, planar/probe captures, velocity buffer, depth/normal inputs, light clusters |
+| **In-processing effect** | Optional screen-space work that changes the scene image before display | SSAO/GTAO, SSGI, SSR, contact shadows, screen-space water detail |
+| **HDR compose** | Additive/multiplicative composition in scene-linear HDR before display | bloom add, SSGI add, SSR resolve, diffraction, god rays, lens flare, volume fog |
+| **Display transform** | The one required mapping from scene-linear HDR to display-referred output | exposure, ACES/AgX/Reinhard or Raw, gamma/sRGB, quantization dither |
+| **Postprocessing** | Creative/filter work on the display-referred image | TAA, motion blur, DOF, FXAA, vignette, saturation/contrast, palette, interlace |
+| **Presentation** | Final copy/composition to the output target | final blit, particle/weather overlays, HUD, RT view |
+| **Raw image** | Scene render + display transform, with no creative HDR compose or postprocessing | no bloom, SSR, TAA, DOF, motion blur, god rays, lens flare, volume fog, diffraction, vignette, grading, dither |
+
+“Raw” has two separate pieces:
+
+- **Raw display operator** — exposure → clamp → selected linear/sRGB transfer;
+  no filmic curve, vignette, grading or dither.
+- **Raw look** — a reversible *effective* effect mask that turns optional
+  post/in-processing contributions off for inspection. It must not mutate the
+  authored `ENABLE_*` flags.
+
+The Raw look must remain useful for debugging in-processing effects: the user
+can keep the Raw display operator and enable one in-processing effect at a
+time. A masked pass must also disable its producers, consumers and temporal
+history, not just its draw call.
+
+## 2. Stage contract
+
+The target order is:
+
+```
+asset preprocessing
+        ↓
+frame prepasses
+        ↓
+scene HDR render
+        ↓
+optional in-processing effects
+        ↓
+HDR compose
+        ↓
+display transform (Raw or filmic)
+        ↓
+optional postprocessing
+        ↓
+presentation / overlays / output
+```
+
+### 2.1 Asset preprocessing
+
+- Runs before the frame; never a pass in the frame graph.
+- Outputs are asset/data inputs (maps, LUTs, probes, baked lighting, compressed
+  textures, shader binaries).
+- A Raw view does not “disable” preprocessing; it shows the baked result.
+- Debugging is bake-vs-unbaked or source-vs-baked, not a runtime toggle.
+- Every baked output must have a provenance/generation path and a deterministic
+  regeneration command where practical.
+
+### 2.2 Frame prepasses
+
+- May read scene transforms, cameras and assets.
+- Write auxiliary targets only; do not apply the display transform.
+- Required prepasses for base shading (for example shadow maps) are part of the
+  scene render, not optional post.
+- Optional prepasses/effects must invalidate their consumers when disabled or
+  resized.
+- A prepass must never sample a target it is writing in the same draw.
+- A prepass target is not a display image; debug views may show it, but
+  production composition must treat its space explicitly.
+
+### 2.3 Scene HDR render
+
+- Writes the canonical scene colour target in linear HDR.
+- Scene shaders may apply exposure? **No**: scene exposure belongs to the
+  display transform. Material/lighting radiance stays linear until then.
+- Scene shaders must not apply ACES/AgX/Reinhard, gamma, vignette, dither or
+  palette quantization.
+- Alpha/coverage semantics must be documented per pass; a pass that writes
+  coverage must not accidentally replace radiance.
+- Water, labels, transparent surfaces and (eventually) particles belong here or
+  in an explicitly documented HDR overlay sub-stage, not after display.
+
+### 2.4 In-processing effects
+
+- Optional screen-space effects that change the scene image (SSAO/GTAO, SSGI,
+  SSR, contact shadows).
+- Read scene colour/depth/normal/velocity as declared; write their own targets.
+- Do not apply the display transform.
+- Must be individually bypassable without changing the base scene render.
+- A Raw display may keep these available for solo debugging; the Raw **look**
+  template turns them off by default.
+
+### 2.5 HDR compose
+
+- Additive/multiplicative composition in linear HDR:
+  `hdrComposite = scene + bloom + ssgi + optional HDR effects`.
+- Bloom extraction/blur/composition lives here. Bloom composition must not
+  tonemap, grade or dither.
+- Volume fog, god rays, lens flare and diffraction belong here if they are
+  physically scene-light contributions; if any remains display-referred, the
+  pass must say so and is a migration item.
+- Every HDR compose effect is optional and has a bypass predicate.
+- No LDR filter may read an HDR target without an explicit display transform.
+
+### 2.6 Display transform
+
+Exactly one display transform runs per presented frame.
+
+- Input: linear HDR scene/composite.
+- Output: display-referred LDR target (sRGB-encoded when gamma is enabled).
+- Owns: exposure, tone-map operator selection, gamma/sRGB, quantization dither.
+- Mode set: `Raw` (clamp + exposure + gamma only), `Reinhard`, `ACES`, `AgX`.
+- Raw must always be selectable, independently of bloom/TAA/SSR.
+- The display transform must run even when bloom and every optional effect are
+  off.
+- Vignette/saturation/contrast are **postprocessing**, not part of the required
+  display transform; Raw skips them.
+
+### 2.7 Postprocessing
+
+- Operates on display-referred LDR.
+- Owns TAA, motion blur, DOF, FXAA, vignette, grading, palette and interlace.
+- Each effect is optional and independently bypassable.
+- TAA/history must be invalidated on scene/preset/feature discontinuities and
+  on reflected-content reactivity; history from a different display transform
+  is not valid.
+- Palette/interlace, when enabled, are final presentation transforms after
+  overlays; otherwise they must move before overlays and say so.
+- Raw bypasses this entire stage. A debug “Raw + solo effect” may enable one
+  post effect explicitly.
+
+### 2.8 Presentation and overlays
+
+- Final copy to the output target.
+- Scene masks, particles/weather (until moved into HDR), HUD, overlays and RT
+  views occur after display. Their space must be declared.
+- HUD/overlays never participate in the production HDR/LDR image metrics.
+- The final presented image must be deterministic under fixed dt/frame count.
+
+## 3. Target-space rules
+
+| Target class | Space | Encoding | Allowed readers |
+| --- | --- | --- | --- |
+| Scene HDR | linear | RGBA16F / R11G11B10F | HDR compose, display transform, debug views |
+| HDR compose | linear | RGBA16F / R11G11B10F | display transform, debug views |
+| Display LDR | display-referred | RGBA8 sRGB/quantized | postprocessing, presentation, overlays |
+| Aux | pass-specific | depth/velocity/normal/coverage | declared consumers only |
+| Debug | pass-specific | any | debug views only; never production composition |
+
+Rules:
+
+1. HDR → LDR only through the display transform.
+2. LDR → HDR is forbidden in production.
+3. Every pass declares its target space, not just a texture name.
+4. A target is never read and written by the same draw.
+5. A disabled effect must not leave a stale target sampled by a consumer.
+6. Resize/reload invalidates targets and temporal history; the pass table must
+   not retain stale texture IDs.
+7. Raw output uses the same display-transform stage with the Raw operator; it
+   does not bypass the target-space boundary.
+8. A display pass requires a current producer and a valid attachment; “loaded”
+   alone is insufficient. A failed display route must log and fall back
+   explicitly, not write the wrong target.
+
+## 4. Optionality contract
+
+Every effect has three separate properties:
+
+- **implemented** — the pass exists;
+- **enabled** — the scene author wants it;
+- **available** — the current target/context/quality can run it.
+
+The raw path is a fourth property:
+
+- **displayed** — whether the effect contributes to the presented image after
+  the raw/optional mask is applied.
+
+A master raw/post mask must be derivable without mutating the authored
+`ENABLE_*` flags. The current code has per-effect flags but no master raw mask;
+that is a migration gap. The expected debug workflow is:
+
+1. choose Raw display;
+2. turn the optional effects off as a group (Raw look);
+3. enable one in-processing effect at a time to inspect its contribution;
+4. return to the authored look without losing the scene flags.
+
+## 5. Current deviations (2026-11-18)
+
+| Contract | Current state | Migration |
+| --- | --- | --- |
+| One display transform, always runs | Tonemap/grade/gamma/dither are fused in `gfx_bloom_composite.frag`; bloom-off skips them | Split bloom composite and tonemap; add Raw operator |
+| Bloom is HDR compose only | Bloom composite also tone-maps, vignettes, grades, gamma-encodes and dithers | Move display/referred work to the tonemap pass |
+| Raw is always available | No Raw display/look | Add Raw operator + Raw look/template + gate |
+| Post is independently optional | TAA/DOF/MB/etc. have flags, but target ownership is ad hoc | Add master raw/post mask and stage tags |
+| HDR/LDR boundary is explicit | `bloom.scene` is an HDR-typed target used for LDR output; fog/god rays add post-tonemap | Rename/retarget: sceneHDR → hdrComposite → displayLDR |
+| Volume fog is HDR compose | Added after tonemap in the current chain | Move before display when feasible |
+| TAA/DOF/MB are post-display | Run after present on the composite target | Keep as LDR post, document, or move to HDR in a separate slice |
+| Particles are scene content | Drawn after present | Move to HDR scene or declare an HDR overlay sub-stage |
+| Pass tags are validated | Read/write tags exist but full dataflow checking is future work | Add stage/space tags and hazard validation |
+
+## 6. Audit corrections (GPT-6.2 Sol, 2026-11-18)
+
+The read-only audit found two P0 risks and four P1 risks in the first draft.
+
+### P0 — routing and owner selection
+
+- Display can still be bypassed or overwritten: `HasEffects`, allocation
+  state, `compositeTarget` inheritance and the `posttarget` condition can
+  choose different sources/destinations. A shader split alone does not
+  guarantee the display result reaches the output or that caller-RT/canvas
+  paths agree.
+- One insertion point cannot preserve both the current look and the proposed
+  boundary. The fused transform currently precedes diffraction, god rays,
+  lens flare, default SSR and fog; SSR pre-bloom is a different route; fog
+  consumes `bloom.scene` with an explicit LDR clamp; lens flare samples the sky
+  seed. Moving display changes composition math. These need explicit routing
+  and parity witnesses, not a rename.
+
+Therefore **target ownership and presentation routing are part of slice 1**,
+before or together with the shader split. The display pass must receive an
+explicit source and destination; it must not infer them from
+`Feature_HasEffects` or inherited `compositeTarget`.
+
+### P1 — lifecycle and color math
+
+- “Loaded” is not “produced this draw”, “valid attachment”, or “fresh
+  scene-linear content”. Allocation, unload, diet resize and failed loads can
+  leave old handles or mark a target loaded. A display pass needs a valid
+  attachment and a current producer, with a logged degraded route on failure.
+- Exposure is currently split: forward shading multiplies `state.exposure`;
+  bloom/display has a second exposure. Auto-exposure meters before bloom/SSGI
+  and only when bloom is enabled. Moving exposure changes bloom thresholds and
+  reflected/direct agreement. The first split must preserve the bloom-on
+  numeric order and treat exposure migration as a separate slice.
+- The fused shader grades after mapping but before transfer, uses `pow(1/2.2)`
+  rather than exact sRGB, and dithers into a float target. A “clean” split that
+  grades in encoded LDR or quantizes earlier is not parity. Keep a
+  display-referred float intermediate if needed; distinguish semantic space,
+  transfer and storage format.
+- Dither has multiple potential owners (bloom composite, FXAA, palette). Define
+  exactly one dither owner per quantization step; Raw does not dither.
+- Raw solo is a dependency/history change: SSAO/SSGI, contact shadows, TAA
+  jitter/velocity and diffraction (bloom dependency) all cross pass and
+  allocation boundaries. Resolve *work* dependencies separately from
+  *contribution* dependencies; a solo SSGI may need AO infrastructure without
+  applying forward AO.
+- Post/presentation already have two owners: GFX runs particles/weather/splat,
+  motion blur/DOF/TAA after present; the engine `usePP` chain runs after GFX and
+  can inject the canvas. “Exactly one display transform” is scoped to each
+  production GFX `DrawTo` output; engine PP/console presentation is a separate
+  documented surface.
+- History must be invalidated when display mode, transfer, tonemap, grading or
+  dither policy changes; a TAA history produced under another display contract
+  is not comparable.
+
+### Gate changes
+
+- Add a CPU routing/lifecycle gate for all-off, bloom-on→off, direct canvas and
+  caller RT, resize/reload and unavailable resources: one fresh display
+  producer, valid attachments, distinct source/destination, no stray canvas
+  write, history reset on display change.
+- Add one asymmetric HDR fixture with patches below/above 1, fixed exposure/dt,
+  no overlays/dither. Check Raw clamp/transfer and filmic output with bloom off;
+  compare bloom-off vs bloom-on/intensity-zero at the same transform; require a
+  localized positive glow at nonzero intensity. Include an MSAA or caller-RT
+  case and check alpha separately.
+- Keep existing `gfx_pp_check`/`pp_routing_check` as regressions, not as
+  evidence for the GFX contract.
+
+## 7. Migration slices
+
+1. **Display split (next):** new `gfx_tonemap.frag`; bloom composite only adds
+   bloom/SSGI; tonemap always runs; Raw operator; bloom-off tonemap witness.
+2. **Raw look and debug solo:** Raw look template, master post mask, per-effect
+   solo path, editor control and preset field.
+3. **Target naming and boundary:** `sceneHDR`, `hdrComposite`, `displayLDR`;
+   update reads/writes tags and debug views.
+4. **HDR effect placement:** move volume fog and any display-referred HDR
+   effects before tonemap; document lens flare/god rays/diffraction spaces.
+5. **LDR post ownership:** decide TAA/DOF/MB ordering relative to present and
+   overlays; keep all on `displayLDR`.
+6. **Scene content ordering:** move particles/weather/decals to their declared
+   stage or label the current post-present composition honestly.
+7. **Validation:** stage/space tags, no-feedback and HDR→LDR checks, raw gates,
+   deterministic captures, color-impact report.
+
+## 8. Gates
+
+- `gfx-pp-check` and `pp-routing-check` — presentation/post chain ownership.
+- `bloom-audit` / `bloom-audit-quick` — bloom stage isolation and washout.
+- `temporal-check` — TAA history/reprojection.
+- `gfx-planar-material-check` and `reflection-independence-check` — reflection
+  ownership and planar capture.
+- `gfx-check` / `gfx-check-fast` — feature matrix.
+- `gates-check` — manifest consistency.
+- New: raw/display contract, bloom color-impact witness, bloom-off tonemap
+  witness, pass stage/space validation.
+
+## 9. Non-goals
+
+This contract does not claim a complete frame graph, automatic scheduling,
+physical correctness, a renderer performance certification, or that every
+current pass is already in its ideal stage. It defines the boundary and the
+migration order so a pass cannot silently change space or optionality.

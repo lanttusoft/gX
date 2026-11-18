@@ -145,6 +145,8 @@ See `docs/guest_assets.md`.
 - SSAO is no longer toggled by the shader-quality cascade; a PBR-driven
   quality raise cannot silently re-enable it. Lazy HDR allocation can
   therefore trust `NeedHdr`. The display transform still depends on bloom.
+  The target contract and migration order are in
+  [`gfx_pipeline_contract.md`](gfx_pipeline_contract.md).
 
 ## Threading model (2026-11-03)
 

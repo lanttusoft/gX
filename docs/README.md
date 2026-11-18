@@ -94,6 +94,9 @@ Start here:
 - [GFX feature study — situations and stacks](gfx_feature_study.md) — use-case
   guidance: exact planar/probe/IBL first, SSR/TAA as measured exceptions, with
   per-situation stacks, traps and evidence gates.
+- [GFX pipeline contract](gfx_pipeline_contract.md) — stage/space/optionality
+  boundaries: preprocessing, frame prepasses, HDR compose, one display
+  transform, LDR post, presentation, and the Raw-image path.
 - [UI maturity levels](ui_maturity.md) — Basic/Advanced/Expert settings and
   editor surfaces, the shared metadata table, `GX_UI_LEVEL` and the coverage
   gate.
