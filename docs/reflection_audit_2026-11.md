@@ -88,6 +88,19 @@ opacity-one glass fixture; the axis gate not proving per-receiver image
 ownership; curved planar projection still using tangent-space inputs under a
 normal map.
 
+### Two-bounce planar prototype (2026-11-18)
+
+`GX_PLANAR_BOUNCES=2` is opt-in and selects one receiver plane
+(`GX_PLANAR_BOUNCE_PLANE`, default 1). It renders that plane into a separate
+full-res target while including the other planar receivers with their
+immutable first-bounce RT/MVP; the receiving plane itself is excluded. This is
+a hard two-bounce cap, not temporal feedback, and leaves plane 0 plus the
+tagged A/B half-res feedback path unchanged. `GX_PLANAR_BOUNCE_FAIL=1` drops
+the second pass for fallback controls. The result is a projective
+approximation; exact nested reflection would need a directed pair with a
+twice-reflected camera. `gfx-planar-material-check` pins the floor change,
+exact repeat and failure fallback. Default remains single-bounce.
+
 ## Gate coverage notes
 
 - The broad `reflection-suite` covers SSR/planar/cubemap/water/receiver response

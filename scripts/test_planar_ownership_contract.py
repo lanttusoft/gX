@@ -44,7 +44,7 @@ class PlanarOwnershipContract(unittest.TestCase):
         self.assertLess(completeness, freshness)
         self.assertIn(
             "if (planeIndex == 0)\n"
-            "                gfx->reflection.filledThisFrame = true;", DRAW)
+            "                    gfx->reflection.filledThisFrame = true;", DRAW)
 
     def test_duplicate_pair_tags_are_bounded(self):
         start = DRAW.index("gX_I1 pairValid = 1;")

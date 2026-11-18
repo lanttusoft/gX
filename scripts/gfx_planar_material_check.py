@@ -285,6 +285,36 @@ def main():
                 raise RuntimeError(
                     "multi-plane capture did not change the axis-mirror art: "
                     f"mean={axis_delta.mean():.3f}, changed={axis_changed:.2%}")
+            #ai: opt-in second bounce — the floor target must change when it
+            #   samples the other mirrors' immutable first-bounce images.
+            axis_bounce, axis_bounce_log = capture_run(
+                temp_root, "axis_bounce2", AXIS_PRESET,
+                {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2"})
+            if "PLANAR: bounce plane=1/5" not in axis_bounce_log:
+                raise RuntimeError(
+                    "two-bounce planar pass did not capture the floor plane")
+            if "PLANAR: bounce" in axis_log:
+                raise RuntimeError(
+                    "default planar pass unexpectedly rendered a second bounce")
+            bounce_delta = np.abs(axis_bounce - axis_multi)
+            bounce_changed = float((bounce_delta.max(axis=2) > 2).mean())
+            if float(bounce_delta.mean()) < 0.75 or bounce_changed < 0.05:
+                raise RuntimeError(
+                    "two-bounce planar pass did not change the floor image: "
+                    f"mean={bounce_delta.mean():.3f}, changed={bounce_changed:.2%}")
+            axis_bounce_repeat, _ = capture_run(
+                temp_root, "axis_bounce2_repeat", AXIS_PRESET,
+                {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2"})
+            if not np.array_equal(axis_bounce, axis_bounce_repeat):
+                raise RuntimeError("two-bounce planar pass is not deterministic")
+            axis_bounce_fail, _ = capture_run(
+                temp_root, "axis_bounce2_fail", AXIS_PRESET,
+                {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2",
+                 "GX_PLANAR_BOUNCE_FAIL": "1"})
+            if not np.array_equal(axis_bounce_fail, axis_multi):
+                raise RuntimeError(
+                    "failed two-bounce target did not fall back to the "
+                    "one-bounce image")
             print("GFX_PLANAR_MATERIAL_CHECK: textured material preserved in planar capture")
             print(f"  green pixels: {included_green} included, {excluded_green} excluded")
             print(f"  capture difference: mean={delta.mean():.3f}, changed={changed:.2%}")
@@ -294,6 +324,8 @@ def main():
             print(f"  axis mirrors: planes={sorted(planes)} textures={len(textures)}")
             print(f"  axis multi-vs-single: mean={axis_delta.mean():.3f}, "
                   f"changed={axis_changed:.2%}")
+            print(f"  axis two-bounce floor: mean={bounce_delta.mean():.3f}, "
+                  f"changed={bounce_changed:.2%}")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"GFX_PLANAR_MATERIAL_CHECK: FAIL: {error}", file=sys.stderr)
         return 1

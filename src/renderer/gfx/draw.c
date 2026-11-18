@@ -1146,6 +1146,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
     gfx->reflection.planarCount = 0;
     for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++)
         gfx->reflection.planarFilled[plane] = 0;
+    gfx->reflection.planarBounceFilled = 0;
+    gfx->reflection.planarBounceIndex = -1;
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
     if (gfx_probe_proxy_split_enabled() && !gfx->state.ENABLE_SSR
         && gfx->state.ENABLE_PROCEDURAL_SKY && gfx->proceduralSky.shader.id > 0)
@@ -1372,7 +1374,34 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         gX_I32 multiCount = (pairCount == 2) ? 0 : gfx->reflection.planarCount;
         gX_I32 planeRenders = (pairCount == 2) ? 2
             : (multiCount > 1 ? multiCount : 1);
-        for (gX_I32 planeIndex = 0; planeIndex < planeRenders; planeIndex++) {
+        //ai: opt-in two-bounce prototype. One receiver plane gets a second
+        //    target rendered from the immutable first-bounce images; see
+        //    GX_PLANAR_BOUNCES. The tagged A/B feedback path stays separate.
+        gX_I32 planarBounces = 1;
+        {
+            const gX_I8 *hook = getenv("GX_PLANAR_BOUNCES");
+            if (hook && hook[0]) {
+                gX_I32 requested = atoi((const char *)hook);
+                if (requested >= 1 && requested <= 2) planarBounces = requested;
+            }
+        }
+        gX_I32 bounceIndex = -1;
+        if (planarBounces >= 2 && pairCount != 2 && multiCount > 1) {
+            gX_I32 requested = 1;
+            const gX_I8 *hook = getenv("GX_PLANAR_BOUNCE_PLANE");
+            if (hook && hook[0]) requested = atoi((const char *)hook);
+            if (requested < 0 || requested >= multiCount)
+                requested = multiCount > 1 ? 1 : 0;
+            bounceIndex = requested;
+            const gX_I8 *failHook = getenv("GX_PLANAR_BOUNCE_FAIL");
+            if (failHook && failHook[0] && failHook[0] != '0')
+                bounceIndex = -1;
+        }
+        gfx->reflection.planarBounceIndex = bounceIndex;
+        gX_I32 passCount = planeRenders + (bounceIndex >= 0 ? 1 : 0);
+        for (gX_I32 iteration = 0; iteration < passCount; iteration++) {
+            gX_I1 bouncePass = (iteration >= planeRenders);
+            gX_I32 planeIndex = bouncePass ? bounceIndex : iteration;
             if (pairCount == 2) {
                 planeDist = pairDist[planeIndex];
                 planeNormal = pairNormal[planeIndex];
@@ -1385,12 +1414,32 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             }
             gX_RenderTexture *planeRT = (pairCount == 2)
                 ? gX_RendererGFX_Mirror_PlaneTarget(gfx, planeIndex)
-                : (planeIndex > 0)
-                    ? &gfx->reflection.planarExtra[planeIndex - 1].wrapper.rt
-                    : &gfx->reflection.planar.wrapper.rt;
-            //ai: extra planes allocate lazily at the live render size. A
-            //    failed load skips that plane; receiver binding falls back.
-            if (planeIndex > 0 && pairCount != 2) {
+                : bouncePass
+                    ? &gfx->reflection.planarBounce.wrapper.rt
+                    : (planeIndex > 0)
+                        ? &gfx->reflection.planarExtra[planeIndex - 1].wrapper.rt
+                        : &gfx->reflection.planar.wrapper.rt;
+            //ai: extra planes and the bounce target allocate lazily at the
+            //    live render size. A failed load skips that plane.
+            if (bouncePass) {
+                gX_RendererGFX_RenderTexture *bounce =
+                    &gfx->reflection.planarBounce;
+                if (bounce->wrapper.width != (gX_U32)maindata.renderWidth
+                    || bounce->wrapper.height != (gX_U32)maindata.renderHeight) {
+                    gX_RendererGFX_RT_ReloadSized(bounce,
+                        (gX_U32)maindata.renderWidth,
+                        (gX_U32)maindata.renderHeight);
+                    gX_RendererGFX_RenderTexture_Update(bounce);
+                }
+                if (!bounce->wrapper.loadingState.loaded) {
+                    gX_RendererGFX_RenderTexture_Update(bounce);
+                    if (!bounce->wrapper.loadingState.loaded) {
+                        gX_TraceLog_GFX(gX_LOG_WARNING,
+                            "PLANAR: bounce target unavailable");
+                        continue;
+                    }
+                }
+            } else if (planeIndex > 0 && pairCount != 2) {
                 gX_RendererGFX_RenderTexture *extra =
                     &gfx->reflection.planarExtra[planeIndex - 1];
                 if (extra->wrapper.width != (gX_U32)maindata.renderWidth
@@ -1447,14 +1496,20 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gX_Matrix reflMvp = gX_Matrix_Multiply(reflView, reflProj);
             //opencode: two-mirror — plane 0 keeps the legacy shared mvp for
             //   oracle parity; both planes store per-plane mvps for sampling.
-            if (planeIndex == 0) gfx->reflection.mvp = reflMvp;
-            gX_RendererGFX_Mirror_StoreMvp(gfx, planeIndex, &reflMvp);
-            gfx->reflection.planarMvp[planeIndex] = reflMvp;
-            gfx->reflection.planarNormal[planeIndex] = planeNormal;
-            gfx->reflection.planarDist[planeIndex] = planeDist;
-            if (planeIndex == 0 || pairCount == 2) {
-                gfx->reflection.planeDist = planeDist;
-                gfx->reflection.planeNormal = planeNormal;
+            if (bouncePass) {
+                gfx->reflection.planarBounceMvp = reflMvp;
+                gfx->reflection.planarBounceNormal = planeNormal;
+                gfx->reflection.planarBounceDist = planeDist;
+            } else {
+                if (planeIndex == 0) gfx->reflection.mvp = reflMvp;
+                gX_RendererGFX_Mirror_StoreMvp(gfx, planeIndex, &reflMvp);
+                gfx->reflection.planarMvp[planeIndex] = reflMvp;
+                gfx->reflection.planarNormal[planeIndex] = planeNormal;
+                gfx->reflection.planarDist[planeIndex] = planeDist;
+                if (planeIndex == 0 || pairCount == 2) {
+                    gfx->reflection.planeDist = planeDist;
+                    gfx->reflection.planeNormal = planeNormal;
+                }
             }
             //opencode: oracle calibration - verbatim mirror matrix + camera +
             //   frustum so an offline CPU oracle can verify the planar chain
@@ -1522,7 +1577,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //opencode: two-mirror — plane 1 renders into its own RT FBO
             //   (no shared depth-texture apparatus); plane 0 keeps the
             //   proven dedicated FBO path exactly.
-            if (planeIndex == 0) {
+            if (planeIndex == 0 && !bouncePass) {
                 //opencode: v0.1.33 — re-attach EVERY frame: the wrapper can
                 //   recreate its color texture (resize/reload), orphaning a
                 //   once-cached attachment. Symptom was a FROZEN reflection
@@ -1734,9 +1789,24 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, rmodel) {
                     if (!rmodel->loaded) continue;
                     if (rmodel->params.excludeFromPlanarCapture) continue;
-                    if (rmodel->params.planarReflection
-                        && !gX_RendererGFX_Mirror_IsCounterpart(gfx, rmodel->params.mirrorPair)) continue;
-                    if (rmodel->params.reflectionSource) continue;
+                    if (bouncePass) {
+                        if (rmodel->params.reflectionSource) continue;
+                        if (rmodel->params.planarReflection
+                            && rmodel->params.mirrorPair > 0) continue;
+                        if (rmodel->params.planarReflection) {
+                            gX_I32 sourcePlane =
+                                gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
+                            if (sourcePlane == bounceIndex) continue;
+                            if (sourcePlane < 0
+                                || sourcePlane >= gfx->reflection.planarCount
+                                || !gfx->reflection.planarFilled[sourcePlane])
+                                continue;
+                        }
+                    } else {
+                        if (rmodel->params.planarReflection
+                            && !gX_RendererGFX_Mirror_IsCounterpart(gfx, rmodel->params.mirrorPair)) continue;
+                        if (rmodel->params.reflectionSource) continue;
+                    }
                     {
                         gX_I32 ucL = gX_RHI_GetUniformLocation(pid2, "uColor");
                         if (ucL >= 0) {
@@ -1839,9 +1909,24 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, rmodel) {
                     if (!rmodel->loaded) continue;
                     if (rmodel->params.excludeFromPlanarCapture) continue;
-                    if (rmodel->params.planarReflection
-                        && !gX_RendererGFX_Mirror_IsCounterpart(gfx, rmodel->params.mirrorPair)) continue;
-                    if (rmodel->params.reflectionSource) continue;
+                    if (bouncePass) {
+                        if (rmodel->params.reflectionSource) continue;
+                        if (rmodel->params.planarReflection
+                            && rmodel->params.mirrorPair > 0) continue;
+                        if (rmodel->params.planarReflection) {
+                            gX_I32 sourcePlane =
+                                gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
+                            if (sourcePlane == bounceIndex) continue;
+                            if (sourcePlane < 0
+                                || sourcePlane >= gfx->reflection.planarCount
+                                || !gfx->reflection.planarFilled[sourcePlane])
+                                continue;
+                        }
+                    } else {
+                        if (rmodel->params.planarReflection
+                            && !gX_RendererGFX_Mirror_IsCounterpart(gfx, rmodel->params.mirrorPair)) continue;
+                        if (rmodel->params.reflectionSource) continue;
+                    }
                     //ai: planar fill honors the model's double-sided/flip controls.
                     gX_I1 modelCullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
                     gX_I32 modelCullMode = 0;
@@ -2089,6 +2174,52 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                                 gfx->shader.locations.reflMVPLoc,
                                 gX_RendererGFX_Mirror_HistMvp(gfx, other));
                     }
+                    //ai: bounce pass includes other planar receivers and
+                    //    binds their immutable first-bounce target. The
+                    //    receiving plane itself is excluded above.
+                    if (bouncePass && rmodel->params.planarReflection
+                        && rmodel->params.mirrorPair == 0) {
+                        gX_I32 sourcePlane =
+                            gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
+                        if (sourcePlane != bounceIndex) {
+                            gX_F32v3 sourceNormal =
+                                rmodel->params.reflectionNormal;
+                            gX_F32 sourceDistance =
+                                rmodel->params.reflectionPlaneHeight;
+                            if (!gfx_reflection_plane_world(rmodel,
+                                    &sourceNormal, &sourceDistance)) {
+                                sourceNormal = (gX_F32v3){0.0f, 1.0f, 0.0f};
+                                sourceDistance = 0.0f;
+                            }
+                            if (gfx->shader.locations.planarReflectionLoc >= 0)
+                                gX_Shader_SetValue_Int(gfx->shader.shader,
+                                    gfx->shader.locations.planarReflectionLoc, 1);
+                            if (gfx->shader.locations.planarReflectionStrengthLoc >= 0)
+                                gX_Shader_SetValue_Float(gfx->shader.shader,
+                                    gfx->shader.locations.planarReflectionStrengthLoc,
+                                    rmodel->params.planarReflectionStrength);
+                            if (gfx->shader.locations.reflectionPlaneNormalLoc >= 0)
+                                gX_Shader_SetValue_V3(gfx->shader.shader,
+                                    gfx->shader.locations.reflectionPlaneNormalLoc,
+                                    sourceNormal);
+                            if (gfx->shader.locations.reflectionPlaneHeightLoc >= 0)
+                                gX_Shader_SetValue_Float(gfx->shader.shader,
+                                    gfx->shader.locations.reflectionPlaneHeightLoc,
+                                    sourceDistance);
+                            if (gfx->shader.locations.nonPlanarReflectionLoc >= 0)
+                                gX_Shader_SetValue_Int(gfx->shader.shader,
+                                    gfx->shader.locations.nonPlanarReflectionLoc, 0);
+                            if (gfx->shader.locations.reflTexLoc >= 0)
+                                gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
+                                    gfx->shader.locations.reflTexLoc,
+                                    gX_RendererGFX_Planar_Texture(gfx, sourcePlane),
+                                    gX_GFX_TEXUNIT_REFLECTION);
+                            if (gfx->shader.locations.reflMVPLoc >= 0)
+                                gX_Shader_SetValue_Matrix(gfx->shader.shader,
+                                    gfx->shader.locations.reflMVPLoc,
+                                    gX_RendererGFX_Planar_Mvp(gfx, sourcePlane));
+                        }
+                    }
                     gX_Matrix smat = gX_Matrix_Scale(rmodel->params.scale.x, rmodel->params.scale.y, rmodel->params.scale.z);
                     gX_Matrix rmat = gX_Matrix_RotateXYZ((gX_F32v3){
                         rmodel->params.rotation.x * gX_DEG2RAD,
@@ -2192,19 +2323,30 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gX_Drawing_End3D();
             gX_RHI_Cull_Mode((gX_U32)prevCullRefl);
             gX_Drawing_EndTexture();
-            //ai: plane 0 owns the shared aux/freshness flag; an extra that
-            //    succeeded cannot make a failed plane 0 look usable.
-            if (planeIndex == 0)
-                gfx->reflection.filledThisFrame = true;
-            if (planeIndex < GFX_PLANAR_MAX)
-                gfx->reflection.planarFilled[planeIndex] = 1;
-            if (multiCount > 1 && (maindata.frameCount % 30) == 0) {
-                gX_TraceLog_GFX(gX_LOG_INFO,
-                    "PLANAR: plane=%d/%d n=(%.2f,%.2f,%.2f) d=%.3f tex=%u",
-                    planeIndex, multiCount, planeNormal.x, planeNormal.y,
-                    planeNormal.z, planeDist, planeRT->texture.id);
+            if (bouncePass) {
+                gfx->reflection.planarBounceFilled = 1;
+                if ((maindata.frameCount % 30) == 0) {
+                    gX_TraceLog_GFX(gX_LOG_INFO,
+                        "PLANAR: bounce plane=%d/%d n=(%.2f,%.2f,%.2f) "
+                        "d=%.3f tex=%u",
+                        planeIndex, multiCount, planeNormal.x, planeNormal.y,
+                        planeNormal.z, planeDist, planeRT->texture.id);
+                }
+            } else {
+                //ai: plane 0 owns the shared aux/freshness flag; an extra
+                //    that succeeded cannot make a failed plane 0 look usable.
+                if (planeIndex == 0)
+                    gfx->reflection.filledThisFrame = true;
+                if (planeIndex < GFX_PLANAR_MAX)
+                    gfx->reflection.planarFilled[planeIndex] = 1;
+                if (multiCount > 1 && (maindata.frameCount % 30) == 0) {
+                    gX_TraceLog_GFX(gX_LOG_INFO,
+                        "PLANAR: plane=%d/%d n=(%.2f,%.2f,%.2f) d=%.3f tex=%u",
+                        planeIndex, multiCount, planeNormal.x, planeNormal.y,
+                        planeNormal.z, planeDist, planeRT->texture.id);
+                }
             }
-            if (planeIndex == 0) {
+            if (planeIndex == 0 && !bouncePass) {
             //opencode: planar terrain stats — validate the mirrored march
             //   against the CPU oracle (before planar-fog modifies color).
             gX_RendererGFX_Terrain_PlanarStats(gfx, gfx->reflection.planarFbo);

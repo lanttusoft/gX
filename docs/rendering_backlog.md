@@ -720,6 +720,11 @@ clamped 0..1) bounds feedback energy.
 Dependencies: benchmark system, reflection-map ownership, and temporal-history
 invalidation infrastructure.
 
+The later GX-I082 two-bounce prototype deliberately does **not** reuse this
+temporal feedback loop: it uses immutable same-frame first-bounce captures for
+a hard two-bounce cap. This tagged A/B path remains the facing-pair feedback
+system and is unchanged.
+
 ## Shared acceptance rules
 
 - Every item starts behind an environment variable or opt-in preset.

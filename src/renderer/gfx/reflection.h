@@ -99,6 +99,14 @@ typedef struct gX_RendererGFX_Reflection {
     gX_F32v3    planarNormal[GFX_PLANAR_MAX];
     gX_I1       planarFilled[GFX_PLANAR_MAX];
     gX_I32      planarCount;
+    //ai: opt-in second-bounce target for one receiver plane. It samples only
+    //    immutable first-bounce targets, so the hard two-bounce cap holds.
+    gX_RendererGFX_RenderTexture planarBounce;
+    gX_Matrix   planarBounceMvp;
+    gX_F32      planarBounceDist;
+    gX_F32v3    planarBounceNormal;
+    gX_I1       planarBounceFilled;
+    gX_I32      planarBounceIndex;
 } gX_RendererGFX_Reflection;
 
 struct gX_RendererGFX;

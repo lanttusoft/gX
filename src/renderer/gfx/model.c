@@ -2444,9 +2444,15 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 planeTex = gX_RendererGFX_Mirror_FreshTex(gfx, tag);
                 planeMvp = gX_RendererGFX_Mirror_FreshMvp(gfx, tag);
             } else if (gfx->reflection.planarCount > 1) {
-                //ai: each receiver samples the capture of its own world plane.
+                //ai: each receiver samples the capture of its own world plane;
+                //    the opt-in second-bounce receiver samples its dedicated
+                //    target instead.
                 gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
-                if (plane > 0 && plane < gfx->reflection.planarCount
+                if (plane == gfx->reflection.planarBounceIndex
+                    && gfx->reflection.planarBounceFilled) {
+                    planeTex = gfx->reflection.planarBounce.wrapper.rt.texture;
+                    planeMvp = gfx->reflection.planarBounceMvp;
+                } else if (plane > 0 && plane < gfx->reflection.planarCount
                     && gfx->reflection.planarFilled[plane]) {
                     planeTex = gX_RendererGFX_Planar_Texture(gfx, plane);
                     planeMvp = gX_RendererGFX_Planar_Mvp(gfx, plane);
