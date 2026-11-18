@@ -131,6 +131,8 @@ never remove/prune worktrees or delete branches without explicit approval.
 5. Report the exact commands and results. Do not claim a gate you did not
    run, and do not describe a beta as certified or release-grade.
 6. Leave tags, releases and publishing to the maintainer.
+7. When delegating to a GPT-family model, use the OpenAI provider
+   (`openai/gpt-*`), not a reseller or aggregator.
 
 <!-- //ai: advisory parallel-session coordination; never a hard lock or cleanup approval. -->
 ## Parallel sessions and the local agent bus
