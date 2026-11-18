@@ -492,6 +492,9 @@ reinjection (cheap multibounce); SSGI ships DEFAULT-ON.
 - standard.frag: applyLight(i,...) shared function; clustered path walks
   findLSB over mask — ascending order = legacy parity (verified 0 px diff).
 - ENABLE_CLUSTERED default on; GX_NO_CLUSTER=1 legacy fallback.
+- ENABLE_LED_CLUSTER default on; close decorative point lights merge in a
+  transient shade list. Authored lights, markers, shadows and cookies stay;
+  `GX_T_LEDCLUSTER=0` restores per-authored shading.
 - Ceiling: 32 slots (= uniform cap). Lifting needs compute/SSBO upgrade;
   the bitmask-grid interface survives it.
 - Debug lesson: GX_HEAP_FOREACH bodies + inserted probes — verify build

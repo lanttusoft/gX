@@ -180,16 +180,16 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
     n = 0;
     if (gfx->fogVolume.enablePointLights)
     {
-        gX_RendererGFX_Light *lptr = (gX_RendererGFX_Light*)gfx->lights.data;
+        gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
         for (gX_U32 li = 0;
-             li < gfx->lights.amount && n < GX_FOGVOL_MAX_POINT_LIGHTS; li++)
+             li < shade->span && n < GX_FOGVOL_MAX_POINT_LIGHTS; li++)
         {
-            gX_RendererGFX_Light *l;
+            gX_RendererGFX_ShadeLight *l;
             gX_I1 has;
-            if (!gfx->lights.meta[li].USED) continue;
-            l = &lptr[li];
+            if (!shade->used[li]) continue;
+            l = &shade->lights[li];
             if (l->sun || (l->type != 1 && l->type != 2)) continue;
-            has = (l->castShadows && l->shadowDepth.id > 0
+            has = (l->castShadows && l->hasShadowDepth
                 && ((gX_I32)li * 6 + 5) < ((gX_I32)gX_GFX_MAX_POINT_SHADOW_LIGHTS * 6)) ? 1 : 0;
             if (has && slots < GX_FOGVOL_MAX_PT_SHADOW)
             {
@@ -258,11 +258,11 @@ static gX_I0 FogVolume_UploadPoints(gX_RendererGFX *gfx)
     gX_F32 sdirs[GX_FOGVOL_MAX_POINT_LIGHTS * 4] = {0};
     gX_I32 n = 0;
     if (gfx->fogVolume.enablePointLights) {
-        gX_RendererGFX_Light *lptr = (gX_RendererGFX_Light*)gfx->lights.data;
+        gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
         for (gX_U32 li = 0;
-             li < gfx->lights.amount && n < GX_FOGVOL_MAX_POINT_LIGHTS; li++) {
-            if (!gfx->lights.meta[li].USED) continue;
-            gX_RendererGFX_Light *l = &lptr[li];
+             li < shade->span && n < GX_FOGVOL_MAX_POINT_LIGHTS; li++) {
+            if (!shade->used[li]) continue;
+            gX_RendererGFX_ShadeLight *l = &shade->lights[li];
             if (l->sun || (l->type != 1 && l->type != 2)) continue;
             poss[n * 4 + 0] = l->pos.x;
             poss[n * 4 + 1] = l->pos.y;

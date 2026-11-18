@@ -323,6 +323,283 @@ gX_I32 gX_RendererGFX_Light_RemoveAll(gX_RendererGFX *gfx) {
     return 0;
 }
 
+//ai: cluster only decorative point lights. Shadow casters and cookie owners
+//    keep their authored slot because the shader shadow/cookie arrays are
+//    indexed by that slot.
+#define GX_LED_CLUSTER_CORE_LEVEL 0.25f
+#define GX_LED_CLUSTER_DISTANCE_FRACTION 0.35f
+#define GX_LED_CLUSTER_CHROMA_DISTANCE 0.18f
+#define GX_LED_CLUSTER_RADIUS_RATIO 2.0f
+#define GX_LED_CLUSTER_EXTENT_MAX 12.0f
+#define GX_LED_CLUSTER_EXTENT_FRACTION 0.75f
+
+static gX_I0 gx_led_shade_copy(gX_RendererGFX_ShadeLight *dst,
+    const gX_RendererGFX_Light *src)
+{
+    memset(dst, 0, sizeof(*dst));
+    dst->type = src->type;
+    dst->fov = src->fov;
+    dst->pos = src->pos;
+    dst->dir = src->dir;
+    dst->brightness = src->brightness;
+    dst->color = src->color;
+    dst->attenConst = src->attenConst;
+    dst->attenLinear = src->attenLinear;
+    dst->attenQuad = src->attenQuad;
+    dst->diffuseFactor = src->diffuseFactor;
+    dst->specularFactor = src->specularFactor;
+    dst->sun = src->sun;
+    dst->castShadows = src->castShadows;
+    dst->cookieEnabled = src->cookieEnabled;
+    dst->hasShadowDepth = src->castShadows && src->shadowDepth.id > 0;
+    dst->shadowRange = src->shadowRange;
+    dst->shadowFar = src->shadowFar;
+    dst->memberCount = 1;
+}
+
+//ai: radius where attenuation falls to a quarter of its peak. The culling
+//    radius uses a much lower epsilon; clustering needs a perceptual core.
+static gX_F32 gx_led_core_radius(const gX_RendererGFX_Light *light)
+{
+    gX_F32 constant = light->attenConst > 1e-6f ? light->attenConst : 1e-6f;
+    gX_F32 linear = light->attenLinear > 0.0f ? light->attenLinear : 0.0f;
+    gX_F32 quad = light->attenQuad > 0.0f ? light->attenQuad : 0.0f;
+    gX_F32 target = constant * (1.0f / GX_LED_CLUSTER_CORE_LEVEL - 1.0f);
+    if (quad > 1e-8f) {
+        gX_F32 disc = linear * linear + 4.0f * quad * target;
+        if (disc < 0.0f) return 0.0f;
+        return (-linear + sqrtf(disc)) / (2.0f * quad);
+    }
+    if (linear > 1e-8f) return target / linear;
+    return 0.0f;
+}
+
+static gX_F32v3 gx_led_chroma(gX_Color color)
+{
+    gX_F32 red = (gX_F32)color.r / 255.0f;
+    gX_F32 green = (gX_F32)color.g / 255.0f;
+    gX_F32 blue = (gX_F32)color.b / 255.0f;
+    gX_F32 maximum = fmaxf(red, fmaxf(green, blue));
+    if (maximum <= 1e-6f) return (gX_F32v3){0.0f, 0.0f, 0.0f};
+    return (gX_F32v3){red / maximum, green / maximum, blue / maximum};
+}
+
+static gX_F32 gx_led_chroma_distance(gX_F32v3 first, gX_F32v3 second)
+{
+    gX_F32 red = first.x - second.x;
+    gX_F32 green = first.y - second.y;
+    gX_F32 blue = first.z - second.z;
+    return sqrtf(red * red + green * green + blue * blue) / 1.7320508f;
+}
+
+static gX_I1 gx_led_cluster_eligible(const gX_RendererGFX_Light *light)
+{
+    if (!light || light->sun || light->type != 1) return 0;
+    if (light->castShadows || light->cookieEnabled) return 0;
+    if (!(light->brightness > 0.0f)) return 0;
+    gX_F32v3 chroma = gx_led_chroma(light->color);
+    if (chroma.x <= 0.0f && chroma.y <= 0.0f && chroma.z <= 0.0f)
+        return 0;
+    return gx_led_core_radius(light) >= 0.05f;
+}
+
+static gX_F32 gx_led_group_extent(const gX_RendererGFX_Light *base,
+    const gX_I32 *members, gX_I32 count)
+{
+    gX_F32 extent = 0.0f;
+    for (gX_I32 first = 0; first < count; first++) {
+        for (gX_I32 second = first + 1; second < count; second++) {
+            gX_F32 x = base[members[first]].pos.x - base[members[second]].pos.x;
+            gX_F32 y = base[members[first]].pos.y - base[members[second]].pos.y;
+            gX_F32 z = base[members[first]].pos.z - base[members[second]].pos.z;
+            gX_F32 distance = sqrtf(x * x + y * y + z * z);
+            if (distance > extent) extent = distance;
+        }
+    }
+    return extent;
+}
+
+//ai: build the transient shading list. Clusters occupy the lowest member
+//    slot; shadow/cookie lights and ineligible lights are copied verbatim so
+//    every per-slot shadow array keeps its authored index.
+gX_I0 gX_RendererGFX_LightShading_Build(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
+    memset(shade, 0, sizeof(*shade));
+    gX_RendererGFX_Light *authored = (gX_RendererGFX_Light *)gfx->lights.data;
+    if (!authored || !gfx->lights.meta) return;
+
+    gX_I32 assigned[GX_GFX_MAX_SHADE_LIGHTS];
+    memset(assigned, 0, sizeof(assigned));
+    gX_U32 authoredUsed = 0;
+    gX_U32 limit = gfx->lights.amount;
+    if (limit > GX_GFX_MAX_SHADE_LIGHTS) limit = GX_GFX_MAX_SHADE_LIGHTS;
+    for (gX_U32 slot = 0; slot < limit; slot++) {
+        if (gfx->lights.meta[slot].USED) authoredUsed++;
+    }
+
+    if (gfx->state.ENABLE_LED_CLUSTER) {
+        for (gX_U32 seed = 0; seed < limit; seed++) {
+            if (!gfx->lights.meta[seed].USED || assigned[seed]
+                || !gx_led_cluster_eligible(&authored[seed])) continue;
+
+            gX_I32 members[GX_GFX_MAX_SHADE_LIGHTS];
+            gX_I32 count = 1;
+            members[0] = (gX_I32)seed;
+            assigned[seed] = 1;
+
+            gX_F32 totalBrightness = authored[seed].brightness;
+            gX_F32 centroidX = authored[seed].pos.x;
+            gX_F32 centroidY = authored[seed].pos.y;
+            gX_F32 centroidZ = authored[seed].pos.z;
+            gX_F32v3 chroma = gx_led_chroma(authored[seed].color);
+            gX_F32v3 chromaSum = (gX_F32v3){
+                chroma.x * totalBrightness,
+                chroma.y * totalBrightness,
+                chroma.z * totalBrightness};
+            gX_F32 diffuseSum = authored[seed].diffuseFactor * totalBrightness;
+            gX_F32 specularSum = authored[seed].specularFactor * totalBrightness;
+            gX_F32 maximumRadius = gx_led_core_radius(&authored[seed]);
+
+            for (;;) {
+                if (count >= GX_GFX_MAX_SHADE_LIGHTS) break;
+                gX_F32v3 clusterChroma = {
+                    chromaSum.x / totalBrightness,
+                    chromaSum.y / totalBrightness,
+                    chromaSum.z / totalBrightness};
+                gX_I32 best = -1;
+                gX_F32 bestDistance = 1e30f;
+                for (gX_U32 candidate = 0; candidate < limit; candidate++) {
+                    if (candidate == seed || assigned[candidate]
+                        || !gfx->lights.meta[candidate].USED
+                        || !gx_led_cluster_eligible(&authored[candidate]))
+                        continue;
+                    gX_F32 candidateRadius =
+                        gx_led_core_radius(&authored[candidate]);
+                    gX_F32 radiusRatio = maximumRadius / candidateRadius;
+                    if (radiusRatio > GX_LED_CLUSTER_RADIUS_RATIO
+                        || 1.0f / radiusRatio > GX_LED_CLUSTER_RADIUS_RATIO)
+                        continue;
+                    if (gx_led_chroma_distance(clusterChroma,
+                            gx_led_chroma(authored[candidate].color))
+                        > GX_LED_CLUSTER_CHROMA_DISTANCE)
+                        continue;
+                    gX_F32 x = authored[candidate].pos.x - centroidX;
+                    gX_F32 y = authored[candidate].pos.y - centroidY;
+                    gX_F32 z = authored[candidate].pos.z - centroidZ;
+                    gX_F32 distance = sqrtf(x * x + y * y + z * z);
+                    if (distance > GX_LED_CLUSTER_DISTANCE_FRACTION
+                        * fminf(maximumRadius, candidateRadius))
+                        continue;
+                    gX_I32 test[GX_GFX_MAX_SHADE_LIGHTS];
+                    for (gX_I32 index = 0; index < count; index++)
+                        test[index] = members[index];
+                    test[count] = (gX_I32)candidate;
+                    gX_F32 extent = gx_led_group_extent(authored, test,
+                        count + 1);
+                    gX_F32 extentLimit = fminf(GX_LED_CLUSTER_EXTENT_MAX,
+                        GX_LED_CLUSTER_EXTENT_FRACTION
+                        * fmaxf(maximumRadius, candidateRadius));
+                    if (extent > extentLimit) continue;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = (gX_I32)candidate;
+                    }
+                }
+                if (best < 0) break;
+
+                gX_F32 candidateBrightness = authored[best].brightness;
+                gX_F32 newTotal = totalBrightness + candidateBrightness;
+                centroidX = (centroidX * totalBrightness
+                    + authored[best].pos.x * candidateBrightness) / newTotal;
+                centroidY = (centroidY * totalBrightness
+                    + authored[best].pos.y * candidateBrightness) / newTotal;
+                centroidZ = (centroidZ * totalBrightness
+                    + authored[best].pos.z * candidateBrightness) / newTotal;
+                chroma = gx_led_chroma(authored[best].color);
+                chromaSum.x += chroma.x * candidateBrightness;
+                chromaSum.y += chroma.y * candidateBrightness;
+                chromaSum.z += chroma.z * candidateBrightness;
+                diffuseSum += authored[best].diffuseFactor
+                    * candidateBrightness;
+                specularSum += authored[best].specularFactor
+                    * candidateBrightness;
+                maximumRadius = fmaxf(maximumRadius,
+                    gx_led_core_radius(&authored[best]));
+                totalBrightness = newTotal;
+                members[count++] = best;
+                assigned[best] = 1;
+            }
+
+            if (count >= 2) {
+                gX_F32 maximum = fmaxf(chromaSum.x,
+                    fmaxf(chromaSum.y, chromaSum.z));
+                gX_RendererGFX_ShadeLight *cluster = &shade->lights[seed];
+                cluster->type = 1;
+                cluster->pos = (gX_F32v3){centroidX, centroidY, centroidZ};
+                cluster->brightness = maximum;
+                cluster->color = (gX_Color){
+                    (gX_U8)roundf(chromaSum.x / maximum * 255.0f),
+                    (gX_U8)roundf(chromaSum.y / maximum * 255.0f),
+                    (gX_U8)roundf(chromaSum.z / maximum * 255.0f),
+                    255};
+                cluster->diffuseFactor = diffuseSum / totalBrightness;
+                cluster->specularFactor = specularSum / totalBrightness;
+                cluster->memberCount = count;
+                for (gX_I32 index = 0; index < count; index++) {
+                    gX_I32 member = members[index];
+                    if (gx_led_core_radius(&authored[member])
+                        >= maximumRadius - 1e-5f) {
+                        cluster->attenConst = authored[member].attenConst;
+                        cluster->attenLinear = authored[member].attenLinear;
+                        cluster->attenQuad = authored[member].attenQuad;
+                        break;
+                    }
+                }
+                shade->used[seed] = 1;
+                if (seed + 1 > shade->span) shade->span = seed + 1;
+                shade->clusterCount++;
+                shade->mergedMembers += (gX_U32)count;
+                continue;
+            }
+            gx_led_shade_copy(&shade->lights[seed], &authored[seed]);
+            shade->used[seed] = 1;
+            if (seed + 1 > shade->span) shade->span = seed + 1;
+        }
+    }
+
+    for (gX_U32 slot = 0; slot < limit; slot++) {
+        if (!gfx->lights.meta[slot].USED || assigned[slot]
+            || shade->used[slot]) continue;
+        gx_led_shade_copy(&shade->lights[slot], &authored[slot]);
+        shade->used[slot] = 1;
+        if (slot + 1 > shade->span) shade->span = slot + 1;
+    }
+
+    const gX_I8 *trace = getenv("GX_LED_CLUSTER_TRACE");
+    if (trace && trace[0] && trace[0] != '0') {
+        gX_U32 shading = 0;
+        for (gX_U32 slot = 0; slot < shade->span; slot++)
+            if (shade->used[slot]) shading++;
+        gX_U32 signature = gfx->state.ENABLE_LED_CLUSTER ? 1u : 0u;
+        signature = signature * 33u + authoredUsed;
+        signature = signature * 33u + shading;
+        signature = signature * 33u + shade->clusterCount;
+        signature = signature * 33u + shade->mergedMembers;
+        signature = signature * 33u + shade->span;
+        static gX_U32 tracedSignature = 0xFFFFFFFFu;
+        if (signature != tracedSignature) {
+            tracedSignature = signature;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "LED_CLUSTER: enabled=%d authored=%u shading=%u clusters=%u "
+                "merged=%u span=%u",
+                gfx->state.ENABLE_LED_CLUSTER ? 1 : 0, authoredUsed, shading,
+                shade->clusterCount, shade->mergedMembers, shade->span);
+        }
+    }
+}
+
 //opencode: set a spot light's cookie from a texture path — stores the path and
 //   marks the cookie atlas dirty so the next lights upload rebuilds it.
 gX_I0 gX_RendererGFX_Light_SetCookie(gX_RendererGFX *gfx, gX_RendererGFX_Light *light, const gX_I8 *path) {

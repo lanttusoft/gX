@@ -301,7 +301,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   (`HasEffects`, `NeedHdr`, `HasSsgi`, `Trace`) used by the pass table, the
   render-target lifecycle and `GX_GFX_FEATURE_TRACE=1`.
 - `gX_RendererGFX_*` — 3D forward PBR: Model_Add/AddGeneratedMesh,
-  Light_Add and Light_Orbit_Update, Animation_Update,
+  Light_Add, Light_Orbit_Update and LightShading_Build (transient LED cluster
+  shade list; authored lights, markers, shadows and cookies stay separate),
+  Animation_Update,
   Animation_ClipRange, Animation_PoseKey, and the
   Animation_SidecarLoad/SidecarSave pair (GLB clip playback, trimmed
   playback ranges, pose overrides, `<model>.anim.json` authored-key

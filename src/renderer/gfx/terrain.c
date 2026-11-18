@@ -548,8 +548,10 @@ static gX_I0 Terrain_UploadUniforms(gX_RendererGFX *gfx, gX_Shader ts,
         gX_F32 pBright[4], pDiff[4];
         gX_F32v3 pAtten[4];
         gX_I32 nPts = 0;
-        GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, light) {
-            if (nPts >= 4) break;
+        for (gX_U32 slot = 0;
+             slot < gfx->shadeLights.span && nPts < 4; slot++) {
+            if (!gfx->shadeLights.used[slot]) continue;
+            gX_RendererGFX_ShadeLight *light = &gfx->shadeLights.lights[slot];
             if (light->sun) continue;
             if (light->type != 1) continue;
             pPos[nPts] = light->pos;
@@ -598,8 +600,10 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
             gfx->sky.color.b / 255.0f };
         gX_F32 cPos[4][3], cCol[4][3], cBright[4], cAtten[4][3], cDiff[4];
         gX_I32 cPts = 0;
-        GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, light) {
-            if (cPts >= 4) break;
+        for (gX_U32 slot = 0;
+             slot < gfx->shadeLights.span && cPts < 4; slot++) {
+            if (!gfx->shadeLights.used[slot]) continue;
+            gX_RendererGFX_ShadeLight *light = &gfx->shadeLights.lights[slot];
             if (light->sun) continue;
             if (light->type != 1) continue;
             cPos[cPts][0] = light->pos.x;

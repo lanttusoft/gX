@@ -262,6 +262,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         const gX_I8 *rawHook = getenv("GX_RAW_OUTPUT");
         if (rawHook && rawHook[0])
             gfx->state.ENABLE_RAW_OUTPUT = (gX_I1)atoi((const char *)rawHook);
+        //ai: deterministic LED-cluster A/B hook for the cluster gate.
+        const gX_I8 *ledHook = getenv("GX_T_LEDCLUSTER");
+        if (ledHook && ledHook[0])
+            gfx->state.ENABLE_LED_CLUSTER = (gX_I1)atoi((const char *)ledHook);
     }
 
     //opencode: flush deferred shader hot-reload swaps at frame start — swaps
@@ -844,6 +848,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_RendererGFX_Light_Update(gfx, light);
         }
     }
+    //ai: one transient shade list per frame, after orbit/animation/editor edits.
+    gX_RendererGFX_LightShading_Build(gfx);
 
     gX_RendererGFX_Texture_Update(&gfx->sky.skybox);
 

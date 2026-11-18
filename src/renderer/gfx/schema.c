@@ -775,6 +775,7 @@ static gX_SchemaField gfx_state_fields[] = {
     //   JSON-tunable; see docs/gfx_audit_2026-08.md finding #12)
     GX_SCHEMA_BOOL("ENABLE_FXAA",              gX_RendererGFX_State, ENABLE_FXAA),
     GX_SCHEMA_BOOL("ENABLE_CLUSTERED",         gX_RendererGFX_State, ENABLE_CLUSTERED),
+    GX_SCHEMA_BOOL("ENABLE_LED_CLUSTER",       gX_RendererGFX_State, ENABLE_LED_CLUSTER),
     GX_SCHEMA_BOOL("ENABLE_AGX_TONEMAP",       gX_RendererGFX_State, ENABLE_AGX_TONEMAP),
     GX_SCHEMA_BOOL("ENABLE_RAW_OUTPUT",        gX_RendererGFX_State, ENABLE_RAW_OUTPUT),
     // Rim lighting

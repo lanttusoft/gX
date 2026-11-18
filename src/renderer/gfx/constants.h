@@ -43,6 +43,10 @@ extern "C" {
 #define gX_GFX_MAX_LIGHTS_SSBO 64
 #endif
 
+//ai: transient shade-light slots. Decorative point lights may collapse into
+//    one cluster; authored lights remain in the heap for editing and shadows.
+#define GX_GFX_MAX_SHADE_LIGHTS 64
+
 //opencode: GFX heap capacity limits
 #define gX_GFX_MODELS_HEAP_MAX   1024
 #define gX_GFX_LIGHTS_HEAP_MAX   128

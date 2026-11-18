@@ -235,6 +235,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_gfx_scene_audit.py
 	#ai: teapot topology is closed genus 1; hard normals stay at authored junctions.
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
+	#ai: LED cluster LOD keeps authored lights and splits shadows/cookies.
+	python3 -m unittest discover -s scripts -p test_led_cluster_contract.py
 	#ai: reflection/refraction region ledger controls are display-free.
 	python3 -m unittest discover -s scripts -p test_reflection_regions.py
 	#ai: external preset parser/fixture controls are display-free.
@@ -296,6 +298,8 @@ check: all
 	$(MAKE) -s ssr-prebloom-check
 	#ai: one display transform; Raw bypasses post and keeps in-processing solo-able.
 	$(MAKE) -s gfx-display-raw-check
+	#ai: close decorative point lights collapse into one transient shade light.
+	$(MAKE) -s led-cluster-check
 	#ai: native reflected vs rebuilt camera orientation and conditional winding witnesses.
 	$(MAKE) -s reflection-handedness-check
 	#ai: near clipping before perspective divide and mixed-w winding negative controls.
@@ -528,6 +532,8 @@ check-fast: all
 	$(MAKE) -s gfx-scene-audit-check
 	@echo "== [gX fast] teapot topology and normals =="
 	$(MAKE) -s teapot-normals-check
+	@echo "== [gX fast] LED cluster LOD =="
+	$(MAKE) -s led-cluster-check
 	@echo "== [gX fast] reflection regions =="
 	$(MAKE) -s reflection-regions-check
 	@echo "== [gX fast] external presets =="
@@ -1319,6 +1325,12 @@ gfx-pp-check: all
 gfx-display-raw-check: all
 	@echo "== [gX CI] display transform and Raw =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_display_raw_check.py
+
+#ai: GX-I093 LED cluster LOD — eight close point lights become one shade light.
+.PHONY: led-cluster-check
+led-cluster-check: all
+	@echo "== [gX CI] LED cluster LOD =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/led_cluster_check.py
 
 #ai: label placement/history, water height preservation and production ImGui ID/edit isolation.
 .PHONY: diffraction-check

@@ -256,6 +256,9 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     //opencode: volumetric fog — off by default, subtle defaults when enabled.
     //opencode: v0.3.2 — CPU-culled tile clustering default-on; GX_NO_CLUSTER=1 falls back
     { const char* nc = getenv("GX_NO_CLUSTER"); gfx->state.ENABLE_CLUSTERED = !(nc && nc[0]=='1'); }
+    //ai: close decorative point lights merge in the transient shading list;
+    //    authored lights, markers, shadows and cookies stay unchanged.
+    gfx->state.ENABLE_LED_CLUSTER = true;
     gfx->state.ENABLE_VOLUME_FOG = false;
     //opencode: visible when enabled; scene fog color drives the tint by default.
     gfx->fogVolume.density       = 0.003f;

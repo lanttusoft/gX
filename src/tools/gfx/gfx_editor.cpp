@@ -9571,6 +9571,10 @@ static gX_I0 gfx_look_panel(gX_RendererGFX *gfx) {
         gX_I1 clustered = gfx->state.ENABLE_CLUSTERED ? 1 : 0;
         if (ImGui::Checkbox("CPU light clustering", (bool *)&clustered))
             gfx->state.ENABLE_CLUSTERED = clustered;
+        gX_I1 ledCluster = gfx->state.ENABLE_LED_CLUSTER ? 1 : 0;
+        if (ImGui::Checkbox("LED cluster light LOD", (bool *)&ledCluster))
+            gfx->state.ENABLE_LED_CLUSTER = ledCluster;
+        ImGui::TextDisabled("Close point lights share one shading light; shadows and cookies stay authored.");
         gX_I1 instancing = gfx->state.ENABLE_INSTANCING ? 1 : 0;
         if (ImGui::Checkbox("hardware instancing (experimental, GL 4.3)", (bool *)&instancing))
             gfx->state.ENABLE_INSTANCING = instancing;

@@ -180,6 +180,8 @@ typedef struct gX_RendererGFX_State {
     gX_I1   ENABLE_RAW_OUTPUT;
     //opencode: v0.3.2 — CPU-culled tile light clustering (Forward+)
     gX_I1   ENABLE_CLUSTERED;
+    //ai: merge close decorative point lights into one transient shading light.
+    gX_I1   ENABLE_LED_CLUSTER;
     gX_I1   ENABLE_GAMMA_CORRECTION; //opencode: final linear→sRGB gamma encode
     gX_I1   ENABLE_STENCIL;          //opencode: stencil testing
     gX_I1   ENABLE_STENCIL_OUTLINE;  //opencode: stencil-based outline effect
@@ -338,6 +340,7 @@ typedef struct gX_RendererGFX {
     
     gX_RendererGFX_Light sun;
     gX_Heap lights;
+    gX_RendererGFX_ShadeLights shadeLights;
     gX_Heap decals;
     gX_Model decalQuad;
     gX_RendererGFX_Common common;

@@ -810,6 +810,14 @@ group = "render"
 cache = "content"
 description = "display transform and Raw operator."
 
+[gate.led-cluster]
+script = "led_cluster_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+description = "LED cluster light LOD."
+
 [gate.postprocess]
 script = "gfx_pp_check.py"
 args = []

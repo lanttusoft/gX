@@ -62,7 +62,7 @@
 #define GX_CLUSTER_TILE       16
 
 //opencode: effective radius where quadratic attenuation falls below eps
-static float Cluster_EffectiveRadius(const gX_RendererGFX_Light *l)
+static float Cluster_EffectiveRadius(const gX_RendererGFX_ShadeLight *l)
 {
     const float eps = 0.004f;
     float kq = l->attenQuad > 0.0f ? l->attenQuad : 0.0001f;
@@ -88,16 +88,19 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
         / (2.0f * tanf(camera.camera3D.fovy * gX_DEG2RAD * 0.5f));
     gX_U32 usedCount = 0;
     memset(grid, 0, sizeof(gX_U32) * GX_CLUSTER_GRID_MAX * 2);
-    GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, light) {
-        unsigned slot = (unsigned)(light - (gX_RendererGFX_Light*)gfx->lights.data);
-        usedCount++;
-        if (!light->sun && slot <
+    gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
+    gX_U32 slotLimit = shade->span;
 #ifdef GX_COMPUTE
-            gX_GFX_MAX_LIGHTS_SSBO
+    if (slotLimit > gX_GFX_MAX_LIGHTS_SSBO)
+        slotLimit = gX_GFX_MAX_LIGHTS_SSBO;
 #else
-            32u
+    if (slotLimit > 32u) slotLimit = 32u;
 #endif
-        ) {
+    for (gX_U32 slot = 0; slot < slotLimit; slot++) {
+        if (!shade->used[slot]) continue;
+        gX_RendererGFX_ShadeLight *light = &shade->lights[slot];
+        usedCount++;
+        if (!light->sun) {
             gX_F32 radius = Cluster_EffectiveRadius(light);
             if (light->castShadows && light->shadowRange > 0.0f)
                 radius = fminf(radius, light->shadowRange);
@@ -225,7 +228,10 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
     gX_I1 noCompute = (noComputeEnv && noComputeEnv[0] == '1');
     if (gfx->clusters.cullInited && !noCompute) {
         static gX_F32 projData[gX_GFX_MAX_LIGHTS_SSBO * 4];
-        gX_U32 lightSpan = 0;
+        gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
+        gX_U32 lightSpan = shade->span;
+        if (lightSpan > gX_GFX_MAX_LIGHTS_SSBO)
+            lightSpan = gX_GFX_MAX_LIGHTS_SSBO;
         memset(projData, 0, sizeof(projData));
         {
             gX_F32 aspect = (gX_F32)rw / (gX_F32)rh;
@@ -233,10 +239,9 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
             gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
                 camera.frustum.near, camera.frustum.far);
             const float projScaleY = (gX_F32)rh / (2.0f * tanf(camera.camera3D.fovy * gX_DEG2RAD * 0.5f));
-            GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, light) {
-                gX_U32 slot = (gX_U32)(light - (gX_RendererGFX_Light*)gfx->lights.data);
-                if (slot >= gX_GFX_MAX_LIGHTS_SSBO) continue;
-                if (slot + 1 > lightSpan) lightSpan = slot + 1;
+            for (gX_U32 slot = 0; slot < lightSpan; slot++) {
+                if (!shade->used[slot]) continue;
+                gX_RendererGFX_ShadeLight *light = &shade->lights[slot];
                 if (!light->sun) {
                     float radius = Cluster_EffectiveRadius(light);
                     if (light->castShadows && light->shadowRange > 0.0f)

@@ -1,0 +1,429 @@
+{
+  "name": "LED cluster lab",
+  "description": "eight close warm point lights over a PBR floor for the GX-I093 LED cluster LOD gate",
+  "created_date": "2026-11-18",
+  "created_time": "23:00:00",
+  "state": {
+    "shaderQuality": 1,
+    "ENABLE_LED_CLUSTER": true,
+    "ENABLE_BLOOM": false,
+    "ENABLE_TAA": false,
+    "ENABLE_SSR": false,
+    "ENABLE_SSAO": false,
+    "ENABLE_SHADOWS": false,
+    "ENABLE_POINT_SHADOWS": false,
+    "ENABLE_FOG": false,
+    "ENABLE_PROCEDURAL_SKY": false,
+    "ENABLE_GAMMA_CORRECTION": true
+  },
+  "models": [
+    {
+      "path": "resources/model/primitive/cube.glb",
+      "params": {
+        "usePBR": true,
+        "metalness": 0.0,
+        "roughness": 0.55,
+        "pos": [
+          0.0,
+          -0.1,
+          0.0
+        ],
+        "scale": [
+          10.0,
+          0.1,
+          10.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "path": "resources/model/primitive/sphere.glb",
+      "params": {
+        "usePBR": true,
+        "metalness": 0.0,
+        "roughness": 0.35,
+        "pos": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "scale": [
+          0.7,
+          0.7,
+          0.7
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "lights": [
+    {
+      "type": 1,
+      "pos": [
+        0.45,
+        1.4,
+        0.0
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    },
+    {
+      "type": 1,
+      "pos": [
+        0.3181980515339464,
+        1.4,
+        0.31819805153394637
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    },
+    {
+      "type": 1,
+      "pos": [
+        2.7554552980815448e-17,
+        1.4,
+        0.45
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    },
+    {
+      "type": 1,
+      "pos": [
+        -0.31819805153394637,
+        1.4,
+        0.3181980515339464
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    },
+    {
+      "type": 1,
+      "pos": [
+        -0.45,
+        1.4,
+        5.5109105961630896e-17
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    },
+    {
+      "type": 1,
+      "pos": [
+        -0.3181980515339465,
+        1.4,
+        -0.31819805153394637
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    },
+    {
+      "type": 1,
+      "pos": [
+        -8.266365894244634e-17,
+        1.4,
+        -0.45
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    },
+    {
+      "type": 1,
+      "pos": [
+        0.3181980515339463,
+        1.4,
+        -0.3181980515339465
+      ],
+      "color": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "diffuseTint": [
+        255,
+        190,
+        140,
+        255
+      ],
+      "specularTint": [
+        255,
+        210,
+        170,
+        255
+      ],
+      "brightness": 4.0,
+      "diffuseFactor": 1.0,
+      "specularFactor": 1.0,
+      "attenConst": 1.0,
+      "attenLinear": 0.05,
+      "attenQuad": 0.8,
+      "castShadows": false,
+      "cookieEnabled": false,
+      "fov": 45.0,
+      "shadowSize": 1024,
+      "shadowFov": 90.0,
+      "shadowFar": 50.0,
+      "shadowRange": 0.0
+    }
+  ],
+  "camera": {
+    "position": [
+      0.0,
+      3.0,
+      6.0
+    ],
+    "target": [
+      0.0,
+      0.8,
+      0.0
+    ],
+    "up": [
+      0.0,
+      1.0,
+      0.0
+    ],
+    "fovy": 45.0,
+    "projection": 0
+  },
+  "sun": {
+    "dir": [
+      0.4,
+      -1.0,
+      0.3
+    ],
+    "color": [
+      255,
+      245,
+      230,
+      255
+    ],
+    "brightness": 0.15,
+    "diffuseTint": [
+      255,
+      245,
+      230,
+      255
+    ],
+    "specularTint": [
+      255,
+      245,
+      230,
+      255
+    ],
+    "diffuseFactor": 1.0,
+    "specularFactor": 1.0,
+    "fov": 45.0
+  }
+}

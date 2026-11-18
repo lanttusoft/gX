@@ -30,6 +30,7 @@
 #include "../../common/types.h"
 
 #include "camera.h"
+#include "constants.h"
 
 //opencode: fixed waypoint capacity for authored light motion paths.
 #define gX_GFX_LIGHT_WAYPOINTS 8
@@ -93,6 +94,38 @@ typedef struct gX_RendererGFX_Light {
     gX_F32      shadowRange; //opencode: max distance for shadow casting, 0=unlimited
 } gX_RendererGFX_Light;
 
+//ai: transient shading light. Point lights that are close, chromatically
+//    compatible, and free of shadow/cookie ownership may share one of these.
+//    Authored lights remain untouched for editing, markers and shadow passes.
+typedef struct gX_RendererGFX_ShadeLight {
+    gX_I32      type;
+    gX_F32      fov;
+    gX_F32v3    pos;
+    gX_F32v3    dir;
+    gX_F32      brightness;
+    gX_Color    color;
+    gX_F32      attenConst;
+    gX_F32      attenLinear;
+    gX_F32      attenQuad;
+    gX_F32      diffuseFactor;
+    gX_F32      specularFactor;
+    gX_I1       sun;
+    gX_I1       castShadows;
+    gX_I1       cookieEnabled;
+    gX_I1       hasShadowDepth;
+    gX_F32      shadowRange;
+    gX_F32      shadowFar;
+    gX_I32      memberCount;
+} gX_RendererGFX_ShadeLight;
+
+typedef struct gX_RendererGFX_ShadeLights {
+    gX_RendererGFX_ShadeLight lights[GX_GFX_MAX_SHADE_LIGHTS];
+    gX_I1       used[GX_GFX_MAX_SHADE_LIGHTS];
+    gX_U32      span;
+    gX_U32      clusterCount;
+    gX_U32      mergedMembers;
+} gX_RendererGFX_ShadeLights;
+
 typedef struct gX_RendererGFX gX_RendererGFX;
 
 gX_I32 gX_RendererGFX_Light_Init(  gX_RendererGFX_Light *light);
@@ -104,5 +137,7 @@ gX_I0 gX_RendererGFX_Light_Orbit_Update(gX_RendererGFX_Light *light,
 gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx);
 gX_I0  gX_RendererGFX_Light_SetCookie(gX_RendererGFX *gfx, gX_RendererGFX_Light *light, const gX_I8 *path);
+//ai: rebuild the transient shade list once per frame after light animation.
+gX_I0  gX_RendererGFX_LightShading_Build(gX_RendererGFX *gfx);
 
 #endif //RENDERER_GFX_LIGHT_H

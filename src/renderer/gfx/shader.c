@@ -982,12 +982,10 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //   layers, cookie rects/flags) already uses heap order, and the shader
     //   samples shadow layer i*6 — so the property arrays must be heap
     //   indexed too or packed/uniform indices diverge after any hole.
-    gX_U32 usedLightCount = 0;
-    {
-        for (gX_U32 li = 0; li < gfx->lights.amount; li++) {
-            if (gfx->lights.meta[li].USED) usedLightCount = li + 1;
-        }
-    }
+    if (gfx->shadeLights.span == 0 && gfx->lights.amount > 0)
+        gX_RendererGFX_LightShading_Build(gfx);
+    gX_RendererGFX_ShadeLights *shadeLights = &gfx->shadeLights;
+    gX_U32 usedLightCount = shadeLights->span;
     //opencode: v0.5.0 — clamp the uniform-path count to the fixed [32] arrays
     //   (the SSBO path below carries up to gX_GFX_MAX_LIGHTS_SSBO instead);
     //   without the clamp, >32 lights made the GLSL loop read OOB-uniforms.
@@ -1029,11 +1027,12 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         //   removal, RemoveAll + re-add) — the same hole bug fixed above
         //   for the uniform path. Holes stay zero-filled (type 0 inert).
         gX_F32 lightData[gX_GFX_MAX_LIGHTS_SSBO * 28] = {0};
-        gX_U32 ssboCount = 0;
-        GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, light) {
-            gX_U32 slot = (gX_U32)(light - (gX_RendererGFX_Light*)gfx->lights.data);
-            if (slot >= gX_GFX_MAX_LIGHTS_SSBO) continue;
-            if (slot + 1 > ssboCount) ssboCount = slot + 1;
+        gX_U32 ssboCount = shadeLights->span;
+        if (ssboCount > gX_GFX_MAX_LIGHTS_SSBO)
+            ssboCount = gX_GFX_MAX_LIGHTS_SSBO;
+        for (gX_U32 slot = 0; slot < ssboCount; slot++) {
+            if (!shadeLights->used[slot]) continue;
+            gX_RendererGFX_ShadeLight *light = &shadeLights->lights[slot];
             gX_F32 *d = &lightData[slot * 28];
             d[0] = light->pos.x;  d[1] = light->pos.y;  d[2] = light->pos.z;
             d[3] = (gX_F32)light->type;
@@ -1054,16 +1053,15 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             //   (gX_GFX_MAX_LIGHTS_SSBO * 24: 6 vec4s per light, std430)
             d[20] = 0.0f;
             if (gfx->state.ENABLE_POINT_SHADOWS &&
-                light->castShadows && light->shadowDepth.id > 0)
+                light->castShadows && light->hasShadowDepth)
                 d[20] = light->shadowFar;
 
             d[21] = 0.0f; d[22] = 0.0f; d[23] = 0.0f;
             //opencode: cookie atlas rect (vec4) — mirrors the uniform upload;
             //   (gX_GFX_MAX_LIGHTS_SSBO * 28: 7 vec4s per light, std430)
-            {
+            if (light->cookieEnabled) {
                 gX_Rectangle cr = gfx->common.cookieRects[slot];
                 d[24] = cr.x; d[25] = cr.y; d[26] = cr.width; d[27] = cr.height;
-
             }
         }
         if (!gfx->clusters.lightSsbo) {
@@ -1092,10 +1090,10 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         //   to 0 above); the fragment shader skips zero attenuation before
         //   dividing, so a hole cannot poison a valid later slot with inf*0.
         {
-            gX_RendererGFX_Light *lightBase = (gX_RendererGFX_Light*)gfx->lights.data;
-            for (gX_U32 li = 0; li < gfx->lights.amount && li < gX_GFX_MAX_LIGHTS; li++) {
-                if (!gfx->lights.meta[li].USED) continue;
-                gX_RendererGFX_Light *light = &lightBase[li];
+            for (gX_U32 li = 0; li < shadeLights->span
+                && li < gX_GFX_MAX_LIGHTS; li++) {
+                if (!shadeLights->used[li]) continue;
+                gX_RendererGFX_ShadeLight *light = &shadeLights->lights[li];
                 types[li] = light->type;
                 fovs[li] = light->fov;
                 brights[li] = light->brightness;
