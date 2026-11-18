@@ -31,9 +31,8 @@ class NormalMapSpaceContract(unittest.TestCase):
         start = self.shader.index("void calc_positions(inout Positions pos)")
         end = self.shader.index("\n}", start) + 2
         helper = self.shader[start:end]
-        self.assertIn(
-            "if ((enableMapNormal == 1) && (hasNormalMap == 1)) {", helper
-        )
+        self.assertIn("if (GX_TANGENT_NORMAL) {", helper)
+        self.assertIn("hasDetailNormalMap", self.shader)
         self.assertIn("pos.lightpos = fs_in.tangentLightPosition;", helper)
         self.assertIn("pos.viewpos = fs_in.tangentViewPosition;", helper)
         self.assertIn("pos.fragpos = fs_in.tangentFragPosition;", helper)
@@ -41,7 +40,7 @@ class NormalMapSpaceContract(unittest.TestCase):
     def test_live_phong_sun_uses_tangent_light_with_a_map(self):
         self.assertIn("vec3 worldLdir = normalize(lightPosition);", self.phong)
         self.assertIn(
-            "vec3 ldir = ((enableMapNormal == 1) && (hasNormalMap == 1))\n"
+            "vec3 ldir = (GX_TANGENT_NORMAL)\n"
             "            ? normalize(pos.lightpos) : worldLdir;", self.phong
         )
         self.assertIn(

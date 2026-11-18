@@ -237,6 +237,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
 	#ai: LED cluster LOD keeps authored lights and splits shadows/cookies.
 	python3 -m unittest discover -s scripts -p test_led_cluster_contract.py
+	#ai: reflections keep geometric-plane and shading-normal spaces separate.
+	python3 -m unittest discover -s scripts -p test_reflection_normal_contract.py
 	#ai: reflection/refraction region ledger controls are display-free.
 	python3 -m unittest discover -s scripts -p test_reflection_regions.py
 	#ai: external preset parser/fixture controls are display-free.

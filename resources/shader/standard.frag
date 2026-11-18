@@ -169,6 +169,10 @@ uniform float detailHeightMapFactor = 1.0;
 uniform vec2 detailHeightMapScale = vec2(1.0);
 uniform vec2 detailHeightMapOffset = vec2(0.0);
 
+//ai: one predicate for every tangent-space normal/view/position transform.
+//    Detail-only materials need the same basis as base-normal materials.
+#define GX_TANGENT_NORMAL ((enableMapNormal == 1) && ((hasNormalMap == 1) || (hasDetailNormalMap == 1)))
+
 uniform vec4 emissiveColor = vec4(1.0);
 //opencode: editor markers need a genuinely unlit output on both the full and
 //   GLFW compatibility shader paths, which intentionally have different lighting.
@@ -401,7 +405,7 @@ void calc_positions(inout Positions pos) {
     pos.viewpos = viewPosition;
     pos.fragpos = fs_in.fragPosition;
 
-    if ((enableMapNormal == 1) && (hasNormalMap == 1)) {
+    if (GX_TANGENT_NORMAL) {
         pos.lightpos = fs_in.tangentLightPosition;
         pos.viewpos = fs_in.tangentViewPosition;
         pos.fragpos = fs_in.tangentFragPosition;
@@ -455,7 +459,7 @@ vec3 calc_normal(vec2 texCoords) {
     //opencode: fallback for zero normals - some models' normals don't reach
     //   the GPU from the VBO (UV mesh upload issue). Default to up-vector.
     if (length(normal) < 0.001) normal = vec3(0.0, 1.0, 0.0);
-    if ((enableMapNormal == 1) && ((hasNormalMap == 1) || (hasDetailNormalMap == 1))) {
+    if (GX_TANGENT_NORMAL) {
         vec3 mapNormal = vec3(0.0, 0.0, 1.0);
         if (hasNormalMap == 1) {
             vec2 coord = normalMapScale * texCoords - normalMapOffset;
@@ -478,7 +482,7 @@ vec3 calc_normal(vec2 texCoords) {
 vec3 calc_ssr_normal(vec2 texCoords) {
     vec3 normal = (enableFlat == 1) ? flatNormal : fs_in.fragNormal;
     if (length(normal) < 0.001) normal = vec3(0.0, 1.0, 0.0);
-    if ((enableMapNormal == 1) && ((hasNormalMap == 1) || (hasDetailNormalMap == 1))) {
+    if (GX_TANGENT_NORMAL) {
         vec3 mapNormal = vec3(0.0, 0.0, 1.0);
         if (hasNormalMap == 1) {
             vec2 coord = normalMapScale * texCoords - normalMapOffset;
@@ -727,7 +731,7 @@ void phong(inout vec4 color, in vec3 normal, inout Positions pos, vec2 tex, floa
         if (L_SHADOWRANGE(i) > 0.0 && worldDist > L_SHADOWRANGE(i)) continue;
 
         vec3 lp = L_POS(i);
-        if ((enableMapNormal == 1) && (hasNormalMap == 1)) lp = fs_in.matTNB * lp;
+        if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
         vec3 delta = lp - pos.fragpos;
         float dist = length(delta);
         vec3 ldir = delta / dist;
@@ -1061,7 +1065,7 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
     vec3 traceExactSampleB = vec3(0.0);
     vec3 traceExactBlendedSample = vec3(0.0);
     int traceHasSecondary = 0;
-    if ((enableMapNormal == 1) && (hasNormalMap == 1)) {
+    if (GX_TANGENT_NORMAL) {
         refDir = transpose(fs_in.matTNB) * refDir;
     }
     if (gXProbeBoxCorrect == 1) refDir = normalize(refDir);
@@ -1093,8 +1097,17 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         //   block when reflClip is reassigned inside a branch (verified).
         vec3 reflHit = fs_in.fragPosition;
         if (nonPlanarReflection == 1) {
-            vec3 ln = normalize(normal);
-            vec3 rd = reflect(-viewDir, ln); //opencode: outgoing ray matches CPU oracle
+            //ai: local-plane intersection is world-space. Transform the
+            //    tangent-space shading normal and view once, then keep the
+            //    plane normal and fragment position in the same frame.
+            vec3 worldN = normalize(normal);
+            vec3 worldV = normalize(pos.viewpos - pos.fragpos);
+            if (GX_TANGENT_NORMAL) {
+                mat3 tangentToWorld = transpose(fs_in.matTNB);
+                worldN = normalize(tangentToWorld * normal);
+                worldV = normalize(tangentToWorld * (pos.viewpos - pos.fragpos));
+            }
+            vec3 rd = reflect(-worldV, worldN); //opencode: outgoing ray matches CPU oracle
             float denom = dot(reflectionPlaneNormal, rd);
             float hDist = reflectionPlaneHeight - dot(reflectionPlaneNormal, fs_in.fragPosition);
             float t = (hDist * denom > 0.001) ? (hDist / denom) : 0.0f;
@@ -1667,7 +1680,7 @@ void main() {
             //    raw values mirrored the environment on normal-mapped models.
             vec3 Nw = N;
             vec3 Vw = V;
-            if ((enableMapNormal == 1) && (hasNormalMap == 1)) {
+            if (GX_TANGENT_NORMAL) {
                 mat3 tangentToWorld = transpose(fs_in.matTNB);
                 Nw = normalize(tangentToWorld * N);
                 Vw = normalize(tangentToWorld * V);
@@ -1781,7 +1794,7 @@ void main() {
             if (L_SHADOWRANGE(i) > 0.0 && worldDist > L_SHADOWRANGE(i)) continue;
 
             vec3 lp = L_POS(i);
-            if ((enableMapNormal == 1) && (hasNormalMap == 1)) lp = fs_in.matTNB * lp;
+            if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
             vec3 delta = lp - pos.fragpos;
             float dist = length(delta);
             vec3 L = delta / dist;
@@ -1862,10 +1875,10 @@ void main() {
         //    calc_normal() and pos are tangent-space with a normal map, and
         //    world-space otherwise. Shadow bias stays in world space.
         vec3 worldLdir = normalize(lightPosition);
-        vec3 ldir = ((enableMapNormal == 1) && (hasNormalMap == 1))
+        vec3 ldir = (GX_TANGENT_NORMAL)
             ? normalize(pos.lightpos) : worldLdir;
         vec3 shadowNormal = normal;
-        if ((enableMapNormal == 1) && (hasNormalMap == 1))
+        if (GX_TANGENT_NORMAL)
             shadowNormal = normalize(transpose(fs_in.matTNB) * normal);
         vec3 viewDir = normalize(pos.viewpos - pos.fragpos);
         vec3 ambient = (enableLightingAmbient == 1)
@@ -1910,7 +1923,7 @@ void main() {
             if (L_SHADOWRANGE(i) > 0.0 && worldDist > L_SHADOWRANGE(i)) continue;
 
             vec3 lp = L_POS(i);
-            if ((enableMapNormal == 1) && (hasNormalMap == 1)) lp = fs_in.matTNB * lp;
+            if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
             vec3 delta = lp - pos.fragpos;
             float dist = length(delta);
             vec3 pldir = delta / dist;
