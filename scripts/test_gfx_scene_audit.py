@@ -86,13 +86,14 @@ def kinds(result):
 
 
 class BoundsTests(unittest.TestCase):
-    def test_glb_node_transform_is_applied(self):
+    #ai: the repaired teapot bakes its node rotation, so local Y is height.
+    def test_glb_world_bounds_are_reported(self):
         result = report(scene([model(TEAPOT)]))
         item = result["objects"][0]
         self.assertTrue(item["bounds_valid"])
         self.assertAlmostEqual(item["aabb_min"][1], 0.0, places=3)
-        self.assertAlmostEqual(item["aabb_max"][1], 3.15, places=3)
-        self.assertAlmostEqual(item["aabb_min"][0], -3.0, places=3)
+        self.assertAlmostEqual(item["aabb_max"][1], 3.13, places=3)
+        self.assertAlmostEqual(item["aabb_min"][0], -2.95, places=3)
         self.assertAlmostEqual(item["aabb_max"][0], 3.434, places=3)
 
     def test_scene_rotation_expands_the_world_aabb(self):

@@ -3,11 +3,10 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: the public-domain teapot export has POSITION/NORMAL but no TEXCOORD_0, so
-#   an injected normal map samples a single texel and cannot show detail.
-#   Add a deterministic spherical TEXCOORD_0 to the existing mesh; topology,
-#   positions and normals are untouched. The pole axis is selectable because
-#   this asset is node-rotated from local Z height to world Y.
+#ai: the public-domain teapot is a repaired closed genus-1 mesh with
+#   POSITION/NORMAL. The repair baked the source node rotation, so local Y is
+#   height; add a deterministic spherical TEXCOORD_0. The pole axis/center stay
+#   selectable because other exports may still carry a rotated local frame.
 """Add or rotate spherical UVs in resources/model/teapot.glb."""
 
 import argparse
@@ -75,9 +74,9 @@ def read_positions(document, binary):
 
 def spherical_uv(positions, pole_axis="y", pole_center=None):
     center = (positions.min(axis=0) + positions.max(axis=0)) * 0.5
-    #ai: the projection center can follow an authored pole (for the teapot,
-    #    the lid handle at local x=y=0) instead of the bbox center, which is
-    #    pulled sideways by the spout.
+    #ai: the projection center can follow an authored pole instead of the bbox
+    #    center, which the spout pulls sideways. The repaired Y-up teapot uses
+    #    (x,z)=(0,0), the lid handle.
     if pole_center is not None:
         if pole_axis == "z":
             center[0], center[1] = pole_center

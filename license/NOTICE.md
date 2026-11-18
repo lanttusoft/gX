@@ -180,9 +180,10 @@ gX, per their respective licenses.
   gX's SSAO/IBL shader code is an independent split-sum/GGX and depth-masked
   blur implementation; no LearnOpenGL tutorial **code** is shipped.
 - `resources/model/teapot.glb` — the **Utah teapot** (public-domain dataset),
-  project-exported; duplicated quadrant seam normals averaged by
-  `scripts/smooth_glb_normals.py` (45° crease, one intentional sharp junction
-  retained); no attribution required.
+  project-exported; the 19 source patches are welded and boolean-unioned into
+  one closed genus-1 surface with the lid rim and spout lip filled; angle-based
+  smooth normals keep hard edges at the authored junctions; no attribution
+  required.
 - `resources/model/button.glb` — project-authored (author's own).
 
 ### Models / textures (project-original)

@@ -158,7 +158,7 @@ check: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_editor_layout_check.py
 	@echo "== [gX CI] GFX editor scene audit =="
 	python3 scripts/gfx_scene_audit_check.py
-	@echo "== [gX CI] teapot seam normals =="
+	@echo "== [gX CI] teapot topology and normals =="
 	$(MAKE) -s teapot-normals-check
 	@echo "== [gX CI] reflection regions =="
 	$(MAKE) -s reflection-regions-check
@@ -233,7 +233,7 @@ check: all
 	python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
 	#ai: GFX editor scene classifier/overlap controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_scene_audit.py
-	#ai: teapot seam normals stay welded outside one intentional hard edge.
+	#ai: teapot topology is closed genus 1; hard normals stay at authored junctions.
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
 	#ai: reflection/refraction region ledger controls are display-free.
 	python3 -m unittest discover -s scripts -p test_reflection_regions.py
@@ -526,7 +526,7 @@ check-fast: all
 	$(MAKE) -s gfx-basic-mode-check
 	@echo "== [gX fast] GFX editor scene audit =="
 	$(MAKE) -s gfx-scene-audit-check
-	@echo "== [gX fast] teapot seam normals =="
+	@echo "== [gX fast] teapot topology and normals =="
 	$(MAKE) -s teapot-normals-check
 	@echo "== [gX fast] reflection regions =="
 	$(MAKE) -s reflection-regions-check
@@ -963,11 +963,11 @@ gfx-scene-audit-check:
 	python3 -m unittest discover -s scripts -p test_gfx_scene_audit.py
 	python3 scripts/gfx_scene_audit_check.py
 
-#ai: teapot seam normals — duplicated positions share a welded normal except
-#   the one known sharp junction.
+#ai: teapot topology/normals — closed genus 1, hard normals only at the lid
+#   rim/knob, handle/spout roots and spout lip.
 .PHONY: teapot-normals-check
 teapot-normals-check:
-	@echo "== [gX CI] teapot seam normals =="
+	@echo "== [gX CI] teapot topology and normals =="
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
 
 #ai: external preset dual-read and asset-root gate.
