@@ -218,6 +218,12 @@ int main(int argc,char **argv)
             with self.subTest(mode=mode):
                 self.run_case(mode)
 
+    def test_global_disable_clears_per_light_cookie_flags(self):
+        source = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        self.assertIn("disabledCookieFlags", source)
+        self.assertIn("if ((!gfx->state.ENABLE_COOKIES", source)
+        self.assertIn("lightsCookieEnabledLoc", source)
+
     def test_compute_uses_same_format_and_rejection_contract(self):
         for mode in range(14):
             with self.subTest(mode=mode):

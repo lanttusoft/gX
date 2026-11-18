@@ -1147,6 +1147,15 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
                 gX_RHI_Uniform_IntArray(shader->locations.lightsCookieEnabledLoc, gX_GFX_MAX_LIGHTS, cookieEnabledFlags);
             }
         }
+        //ai: disabling the global feature must clear stale per-light flags;
+        //   otherwise the last enabled cookie keeps attenuating the spot light.
+        if ((!gfx->state.ENABLE_COOKIES
+                || shader->locations.lightsCookieAtlasLoc < 0)
+            && shader->locations.lightsCookieEnabledLoc >= 0) {
+            gX_I32 disabledCookieFlags[gX_GFX_MAX_LIGHTS] = {0};
+            gX_RHI_Uniform_IntArray(shader->locations.lightsCookieEnabledLoc,
+                gX_GFX_MAX_LIGHTS, disabledCookieFlags);
+        }
     } // end if (lightsAmountLoc >= 0)
 }
 
