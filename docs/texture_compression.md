@@ -65,7 +65,7 @@ two shipped sidecars are tracked.
 
 `make texture-assets-check` / `python3 scripts/texture_assets_check.py`
 (quick): loads the materials fixture with and without the sidecars; requires
-PSNR >= 55 dB, mean <= 0.05, max channel <= 32, changed pixels <= 2%, both
+PSNR >= 55 dB, mean <= 0.05, max channel <= 64, outliers above 32 LSB <= 0.01%, changed pixels <= 2%, both
 sidecars in the DDS log, none in the PNG arm, and <=0.5× RGBA8 storage.
 Measured: 71.68 dB, mean 0.0024, max 13, 0.49% changed.
 

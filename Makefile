@@ -192,6 +192,8 @@ check: all
 	python3 scripts/test_detail_maps.py
 	#ai: planar TAA owns jitter, per-plane history and reflected-hit reactivity.
 	python3 scripts/test_planar_taa_contract.py
+	#ai: SSR/TAA stay explicit exceptions in shipped presets and the showcase.
+	python3 scripts/test_gfx_feature_posture.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -391,6 +393,8 @@ check-fast: all
 	python3 scripts/test_detail_maps.py
 	#ai: planar TAA owns jitter, per-plane history and reflected-hit reactivity.
 	python3 scripts/test_planar_taa_contract.py
+	#ai: SSR/TAA stay explicit exceptions in shipped presets and the showcase.
+	python3 scripts/test_gfx_feature_posture.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.

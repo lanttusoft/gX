@@ -23,6 +23,18 @@ no plastic materials, no noisy microdetail, no generic asset-store aesthetic,
 no UI clutter, no logos, no watermarks. Keep it stylized, deliberate,
 readable, technically clean, and visibly authored.
 
+## Feature posture
+
+Exact planar reflections and probe/IBL environment light come first. SSR is a
+targeted fallback for reflective/irregular receivers that need local parallax,
+not a default gloss layer: the showcase keeps it on metals and its mirror slab
+but leaves diffuse props out, and it must keep its environment fallback and
+receiver/transparent ownership rules. TAA is a measured stabilization pass for
+slow, stable shots; the default showcase and art presets leave it off, and the
+240p cartridge keeps its intentional pixel grid. Both effects remain available
+through their explicit toggles, `GX_T_*` audit hooks and reflection/temporal
+lab presets. See [`gfx_feature_study.md`](gfx_feature_study.md).
+
 ## Y2K showcase mapping
 
 - Scene: `--showcase-y2k` (`src/renderer/gfx/scene.c` Y2K branch,

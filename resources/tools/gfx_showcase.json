@@ -25,7 +25,7 @@
     "ENABLE_POINT_SHADOWS": false,
     "ENABLE_COOKIES": false,
     "ENABLE_BLOOM": false,
-    "ENABLE_SSR": true,
+    "ENABLE_SSR": false,
     "ENABLE_SSR_AUXVIEW": true,
     "ENABLE_MOTION_BLUR": false,
     "ENABLE_DOF": false,

@@ -91,6 +91,9 @@ Start here:
   layering, its exact-image guarantee and measured trade.
 - [Scene feature manifest](feature_manifest.md) — the feature table, dependency
   closure, `GX_GFX_PLAN` readout and remaining lazy-target work.
+- [GFX feature study — situations and stacks](gfx_feature_study.md) — use-case
+  guidance: exact planar/probe/IBL first, SSR/TAA as measured exceptions, with
+  per-situation stacks, traps and evidence gates.
 - [UI maturity levels](ui_maturity.md) — Basic/Advanced/Expert settings and
   editor surfaces, the shared metadata table, `GX_UI_LEVEL` and the coverage
   gate.

@@ -28,6 +28,10 @@ GFX_PLAN feature=point-shadows cost=2 passes=shadow targets=pointarray
 planner does not silently enable dependencies. `GFX_FEATURES` still reports
 the closure/loaded target state for the existing gate.
 
+Use-case selection guidance, including the exact-first posture for planar,
+probe/IBL, SSR and TAA, lives in
+[`gfx_feature_study.md`](gfx_feature_study.md).
+
 The editor-side reachability of each feature is reported by the static
 [feature → editor map](gfx_feature_editor_map.md): id/state/schema join,
 direct controls, generic Features panel and Basic/Advanced/Expert exposure.

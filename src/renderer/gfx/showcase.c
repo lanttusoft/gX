@@ -166,7 +166,11 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
         if (!arguments.gfxSafeMode) {
             gfx->state.ENABLE_BLOOM = 1;
             gfx->state.ENABLE_SSAO = 1;
-            gfx->state.ENABLE_SSR = 1; //opencode: SSR shipped v0.1.7 — showcase default on (R toggles)
+            //ai: SSR is a targeted metal/irregular-receiver fallback, not a
+            //    blanket gloss layer. The demo stage keeps it for its metal
+            //    floor/objects; the Y2K showcase and the saved default art
+            //    presets leave it off. R toggles it at runtime.
+            gfx->state.ENABLE_SSR = arguments.showcaseY2K ? 0 : 1;
             gfx->state.ENABLE_REFLECTIONS = 1;
             gfx->state.ENABLE_PROCEDURAL_SKY = 1;
             gfx->state.ENABLE_POINT_SHADOWS = 1;
@@ -356,14 +360,13 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
         }
     }
 
-    //opencode: TAA on by default in showcase (validated 2026-09-16:
-    //   same brightness, hf -30%, edges -36%, fps parity, motion crisp
-    //   after the E7 velocity fix). Env hook below still overrides, as
-    //   does the T key at runtime.
-    gfx->state.ENABLE_TAA = true;
-    //ai: the 240p console cartridge uses FXAA + optional 2x SSAA; the
-    //   showcase TAA default ghosts the small glints at this output size, so
-    //   keep it off for Y2K unless a probe opts in with GX_T_TAA=1.
+    //ai: TAA is opt-in in the showcase. Temporal stability is useful for a
+    //    measured slow-camera shot, but the default demo should not trade
+    //    crisp authored pixels for a modern accumulation tail. The T key,
+    //    GX_T_TAA and the temporal gates still exercise it.
+    gfx->state.ENABLE_TAA = false;
+    //ai: the 240p console cartridge keeps its explicit no-TAA profile; the
+    //    line remains as a guard for future cartridge defaults.
     if (arguments.cartridgeY2K) gfx->state.ENABLE_TAA = 0;
     //opencode: v0.1.38 — TAA harness hook: deterministic on/off for captures
     if (getenv("GX_T_TAA")) gfx->state.ENABLE_TAA = (gX_I1)atoi(getenv("GX_T_TAA"));

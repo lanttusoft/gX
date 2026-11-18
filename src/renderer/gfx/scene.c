@@ -1728,6 +1728,11 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
         //   the scene without SSR now, so the reflections toggle alone does
         //   something visible (was filling an RT nobody read).
         m->params.enableReflections = s->enableRefl;
+        //ai: SSR is not a blanket gloss pass. Keep it on reflective metals and
+        //    the mirror slab; leave diffuse props (button, checker cube/cone/
+        //    cylinder) out of the receiver set so they do not gain nonsensical
+        //    screen-space reflections.
+        m->params.receiveSSR = (s->metalness >= 0.5f) || s->enableRefl;
         //opencode: v0.3.7 - the platform slab owns the mirror view so the
         //   v0.3.6 seam/wrong-side replacement triggers engage on the demo
         //   cluster (torus foot / disc rim residue, audit #2)

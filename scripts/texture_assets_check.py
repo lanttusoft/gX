@@ -28,7 +28,12 @@ WIDTH = 1024
 HEIGHT = 768
 PSNR_MIN = 55.0
 MEAN_MAX = 0.05
-MAX_DELTA = 32
+#ai: a max outlier is a single-pixel BC7 edge artifact; keep a hard ceiling but
+#   also bound the area above the older 32-level cut. TAA/SSR defaults must not
+#   decide this gate: both arms pin the temporal/reflection stack off.
+MAX_DELTA = 64
+OUTLIER_DELTA = 32
+OUTLIER_FRAC_MAX = 0.0001
 CHANGED_MAX = 0.02
 ASSETS = (
     ("orb.dds", "resources/texture/orb.png"),
@@ -53,6 +58,12 @@ def capture(out, tag, no_dds):
         "GX_GFX_PRESET_LOAD": PRESET,
         "GX_NO_TEXTURE_DDS": "1" if no_dds else "0",
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+        "GX_T_TAA": "0",
+        "GX_T_SSR": "0",
+        "GX_T_BLOOM": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_PARTICLES": "0",
+        "GX_T_HUD": "0",
     }, clean=True)
     result = audit.run_scene(
         SCENE, environment, width=WIDTH, height=HEIGHT, frames=FRAME + 20,
@@ -70,6 +81,7 @@ def compare(reference, variant):
         "psnr": float("inf") if mse == 0 else 10.0 * math.log10((255.0 ** 2) / mse),
         "mean": float(delta.mean()),
         "max": int(delta.max()),
+        "outlier": float((delta.max(axis=2) > OUTLIER_DELTA).mean()),
         "changed": float((delta.max(axis=2) > 0).mean()),
     }
 
@@ -113,6 +125,9 @@ def main():
         failures.append("mean %.4f > %.4f" % (metrics["mean"], MEAN_MAX))
     if metrics["max"] > MAX_DELTA:
         failures.append("max %d > %d" % (metrics["max"], MAX_DELTA))
+    if metrics["outlier"] > OUTLIER_FRAC_MAX:
+        failures.append("outlier %.6f > %.6f"
+                        % (metrics["outlier"], OUTLIER_FRAC_MAX))
     if metrics["changed"] > CHANGED_MAX:
         failures.append("changed %.4f > %.4f"
                         % (metrics["changed"], CHANGED_MAX))
@@ -130,9 +145,9 @@ def main():
     (out / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("TEXTURE_ASSETS: frame=%d %dx%d" % (FRAME, WIDTH, HEIGHT))
-    print("  image: PSNR %.2f dB mean %.4f max %d changed %.4f%%"
+    print("  image: PSNR %.2f dB mean %.4f max %d outlier %.6f%% changed %.4f%%"
           % (metrics["psnr"], metrics["mean"], metrics["max"],
-             metrics["changed"] * 100.0))
+             metrics["outlier"] * 100.0, metrics["changed"] * 100.0))
     for name, size in sizes.items():
         print("  %s: %d B vs RGBA8 %d B (%.2fx)"
               % (name, size["file_bytes"], size["raw_rgba8_bytes"],

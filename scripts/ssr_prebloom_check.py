@@ -18,6 +18,9 @@ import audit_common as audit
 OUT = audit.SCRATCH / "ssr_prebloom_check"
 SCENE = "--showcase-y2k"
 BASE = {
+    #ai: pre-bloom is an SSR-path contract; enable SSR explicitly instead of
+    #    relying on the authored showcase default.
+    "GX_T_SSR": "1",
     "GX_T_TAA": "0",
     "GX_T_HUD": "0",
     "GX_CONSOLE_SSAA": "0",
