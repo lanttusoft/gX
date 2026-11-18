@@ -464,7 +464,8 @@ static gX_I1 gfx_ui_domain_section(gX_Settings_UIDomain domain,
 }
 
 //ai: panel-local Detail selector; -1 means inherit the global level.
-static gX_I0 gfx_ui_domain_selector(const gX_I8 *label, gX_I32 *value)
+static gX_I0 gfx_ui_domain_selector(gX_Settings_UIDomain domain,
+    const gX_I8 *label, gX_I32 *value)
 {
     static const gX_I8 *items[] = {
         "Global", "Basic", "Advanced", "Expert"};
@@ -473,6 +474,20 @@ static gX_I0 gfx_ui_domain_selector(const gX_I8 *label, gX_I32 *value)
     if (ImGui::Combo(label, &index, items, 4)) {
         *value = index - 1;
         settings.dirtyFlag = 1;
+    }
+    const gX_I8 *trace = getenv("GX_UI_DOMAIN_TRACE");
+    static gX_I1 tracedMaterials = 0;
+    static gX_I1 tracedLights = 0;
+    gX_I1 *traced = domain == GX_SETTINGS_UI_DOMAIN_MATERIALS
+        ? &tracedMaterials : &tracedLights;
+    if (trace && trace[0] && trace[0] != '0' && !*traced) {
+        *traced = 1;
+        ImVec2 tmin = ImGui::GetItemRectMin();
+        ImVec2 tmax = ImGui::GetItemRectMax();
+        gX_TraceLog(gX_LOG_INFO,
+            "GFX_UI_DOMAIN_SELECTOR: domain=%s rect=(%.0f,%.0f,%.0f,%.0f)",
+            (const char *)gX_Settings_UIDomainName((gX_I32)domain),
+            tmin.x, tmin.y, tmax.x, tmax.y);
     }
 }
 
@@ -7980,7 +7995,8 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
             model->params.instanceCount = (gX_U32)instances;
     }
     if (ImGui::CollapsingHeader("Material")) {
-        gfx_ui_domain_selector("detail##materials", &settings.uiLevelMaterials);
+        gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+            "detail##materials", &settings.uiLevelMaterials);
         gX_I1 pbr = model->params.usePBR ? 1 : 0;
         if (ImGui::Checkbox("use PBR", (bool *)&pbr)) {
             model->params.usePBR = pbr ? 1 : 0;
@@ -9089,7 +9105,8 @@ static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light);
 //opencode: point-light orbit controls are authored alongside each light's settings.
 static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
     if (!ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) return;
-    gfx_ui_domain_selector("detail##lights", &settings.uiLevelLights);
+    gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_LIGHTS,
+        "detail##lights", &settings.uiLevelLights);
     gX_I1 lightAdvanced = gfx_ui_domain_section(
         GX_SETTINGS_UI_DOMAIN_LIGHTS, (const gX_I8 *)"light_advanced",
         GX_SETTINGS_UI_ADVANCED);

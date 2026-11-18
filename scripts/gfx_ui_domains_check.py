@@ -31,7 +31,7 @@ SECTION_RE = re.compile(
     r"domain=(\w+)")
 
 
-def run(tag, level, domain_env, settings_path=None):
+def run(tag, level, domain_env, settings_path=None, save=False):
     environment = audit.scene_env({
         "GX_UI_LEVEL": level,
         "GX_UI_TRACE": "1",
@@ -44,6 +44,9 @@ def run(tag, level, domain_env, settings_path=None):
     if settings_path is not None:
         environment["GX_SETTINGS_PATH"] = str(settings_path)
         environment.pop("GX_UI_LEVEL", None)
+    if save:
+        environment.pop("GX_NO_SETTINGS_SAVE", None)
+        environment["GX_SETTINGS_SAVE_TEST"] = "1"
     result = subprocess.run(
         [str(BIN), "--gfx", "--gfx-editor", "--screenWidth", str(WIDTH),
          "--screenHeight", str(HEIGHT)],
@@ -130,6 +133,21 @@ def checks(binary):
         "global": "basic",
     }
 
+    with tempfile.TemporaryDirectory(prefix="gfx_ui_domains_save_",
+                                     dir="/tmp/opencode") as temporary:
+        settings_path = Path(temporary) / "settings.json"
+        settings_path.write_text(json.dumps(manifest), encoding="utf-8")
+        run("save-roundtrip", "basic", {}, settings_path, save=True)
+        saved = json.loads(settings_path.read_text(encoding="utf-8"))
+    for key, expected in (("uiLevel", 0), ("uiLevelMaterials", 2),
+                          ("uiLevelLights", 1)):
+        if saved.get(key) != expected:
+            raise RuntimeError(
+                f"save-roundtrip: {key}={saved.get(key)!r}, expected {expected}")
+    report["save-roundtrip"] = {"uiLevel": saved["uiLevel"],
+                                "materials": saved["uiLevelMaterials"],
+                                "lights": saved["uiLevelLights"]}
+
     rows = run("inherit", "advanced", {})
     for name in ("texture_slots", "material_overrides"):
         require(rows, "materials", name, True, "Advanced")
@@ -154,7 +172,7 @@ def main():
         print(f"GFX_UI_DOMAINS_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("GFX_UI_DOMAINS_CHECK: PASS materials/lights local overrides, "
-          "inherit and settings load")
+          "inherit, settings load and save round-trip")
     return 0
 
 

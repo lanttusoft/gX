@@ -20,6 +20,21 @@ GFX_UI_SECTION: level=Basic name=light_advanced min=Advanced visible=0 domain=li
 '''
 
 
+class DomainSourceTests(unittest.TestCase):
+    def test_domain_selectors_and_sections_are_wired(self):
+        source = check.ROOT.joinpath(
+            "src", "tools", "gfx", "gfx_editor.cpp").read_text(
+                encoding="utf-8")
+        self.assertIn(
+            "gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_MATERIALS", source)
+        self.assertIn(
+            "gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_LIGHTS", source)
+        for name in ("texture_slots", "map_tuning", "material_overrides"):
+            self.assertIn(f'(const gX_I8 *)"{name}"', source)
+        self.assertIn('(const gX_I8 *)"light_advanced"', source)
+        self.assertIn('(const gX_I8 *)"light_motion_path"', source)
+
+
 class DomainTraceTests(unittest.TestCase):
     def test_parser_reads_domain_rows(self):
         rows = check.parse_rows(LOG)
@@ -38,7 +53,7 @@ class DomainTraceTests(unittest.TestCase):
             check.require(rows, "lights", "light_advanced", True)
 
     def test_checks_validate_local_overrides_without_engine(self):
-        def fake_run(tag, level, domain_env, settings_path=None):
+        def fake_run(tag, level, domain_env, settings_path=None, save=False):
             if tag == "materials-expert":
                 return {
                     ("materials", "texture_slots"): {
@@ -70,6 +85,8 @@ class DomainTraceTests(unittest.TestCase):
                     ("lights", "light_advanced"): {
                         "level": "Basic", "min": "Advanced", "visible": True},
                 }
+            if tag == "save-roundtrip":
+                return {}
             if tag == "inherit":
                 return {
                     ("materials", "texture_slots"): {

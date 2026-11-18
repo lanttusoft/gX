@@ -802,4 +802,14 @@ gX_I0 gX_Settings_Update(gX_I0) {
         settings.saveFlag = false;
         gX_Settings_Save();
     }
+    //ai: headless settings round-trip hook — the gate points
+    //   GX_SETTINGS_PATH at an isolated file and removes GX_NO_SETTINGS_SAVE.
+    const gX_I8 *saveTest = getenv("GX_SETTINGS_SAVE_TEST");
+    if (saveTest && saveTest[0] && saveTest[0] != '0') {
+        static gX_I1 saveTestDone = 0;
+        if (!saveTestDone) {
+            saveTestDone = 1;
+            settings.saveFlag = true;
+        }
+    }
 }

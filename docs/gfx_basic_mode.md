@@ -26,8 +26,9 @@ Basic is the **global** default, not a lock. Materials and Lights now have a
 local **Detail** override: a user can raise one work area to Advanced or Expert
 while the rest of the scene stays Basic. The override inherits the global level
 by default, is persisted separately (`uiLevelMaterials` / `uiLevelLights`) and
-is covered by `gfx-ui-domains-check`. Render/Scene/Camera and a direct selector
-interaction gate remain.
+is covered by `gfx-ui-domains-check`, including an isolated save round-trip.
+Render/Scene/Camera, per-domain density and a direct selector interaction gate
+remain.
 
 This follows the knowledge ladder in [UI maturity levels](ui_maturity.md):
 Basic expresses intent, Advanced exposes the practical feature set (and is the
