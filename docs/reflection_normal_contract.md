@@ -87,6 +87,15 @@ ray origin stay on the macro surface. Do not write parallax height into depth.
 - `GX_TANGENT_NORMAL` is the single predicate for tangent-space normal
   transforms, including detail-only maps.
 
+## Beyond reflections
+
+The same geometric/tangent/world split applies to direct lighting, IBL, SSAO
+and SSGI, refraction, parallax self-shadow, the normal prepass, decals,
+terrain, water, particles and TAA velocity. Each consumer should declare which
+normal it needs rather than growing another `hasNormalMap` branch. The shared
+surface-normal interface is tracked as GX-I103; this document remains the
+reflection-specific application of that contract.
+
 ## Evidence
 
 - Static: `test_reflection_normal_contract.py` pins the macro, non-planar
