@@ -348,9 +348,18 @@ gX_I0 gX_Texture_SetFilter(gX_Texture texture, gX_I32 filter) {
                 ? gX_RHI_LINEAR_MIPMAP_LINEAR : gX_RHI_LINEAR;
             magFilter = gX_RHI_LINEAR;
             break;
-        case gX_TEXTURE_FILTER_ANISOTROPIC_4X: anisotropy = 4; break;
-        case gX_TEXTURE_FILTER_ANISOTROPIC_8X: anisotropy = 8; break;
-        case gX_TEXTURE_FILTER_ANISOTROPIC_16X: anisotropy = 16; break;
+        case gX_TEXTURE_FILTER_ANISOTROPIC_4X:
+        case gX_TEXTURE_FILTER_ANISOTROPIC_8X:
+        case gX_TEXTURE_FILTER_ANISOTROPIC_16X:
+            //ai: anisotropic filtering is trilinear plus the anisotropy limit;
+            //    it must also set min/mag or the texture keeps the loader's
+            //    point filter (the "nearest normal map" regression).
+            minFilter = texture.mipmaps > 1
+                ? gX_RHI_LINEAR_MIPMAP_LINEAR : gX_RHI_LINEAR;
+            magFilter = gX_RHI_LINEAR;
+            anisotropy = filter == gX_TEXTURE_FILTER_ANISOTROPIC_4X ? 4
+                : (filter == gX_TEXTURE_FILTER_ANISOTROPIC_8X ? 8 : 16);
+            break;
         default: return;
     }
     if (minFilter) {

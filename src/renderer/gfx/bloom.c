@@ -73,6 +73,8 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
     const char* dbgEnv = getenv("GX_NO_AE");
     if (dbgEnv && dbgEnv[0]=='1') return;
     if (!gfx->bloom.autoExposure) return;
+    //ai: Raw is a manual-exposure diagnostic path; do not adapt it.
+    if (gfx->state.ENABLE_RAW_OUTPUT) return;
     //opencode: Phase 1b — exposure feeds only the bloom composite shader,
     //   so skip the downsample + CPU readback stall when BLOOM is off
     //   (exposure stays at its init 1.0, consumed nowhere).
@@ -246,197 +248,178 @@ static gX_I0 Bloom_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Sha
 
 //opencode: SSGI fallback composite — bloom's shader normally adds the
 //   accumulated GI, but SSGI must remain visible when bloom is disabled.
-static gX_I0 Bloom_AddSsgi(gX_RendererGFX *gfx)
-{
-    if (!gfx->state.ENABLE_SSAO || !gfx->ssao.useSSGI
-        || gfx->ssao.ssgiFinalTex.id == 0) return;
-    gX_RenderTexture *tgt = gfx->common.compositeTarget
-        ? gfx->common.compositeTarget : &renderer.canvas;
-    if (!tgt || tgt->id == 0) return;
-    gX_Drawing_BeginTexture(*tgt);
-        gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
-        gX_I32 prevSrc, prevDst, prevEq;
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevSrc);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevDst);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevEq);
-        gX_RHI_Enable(gX_RHI_BLEND);
-        gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE);
-        gX_Texture_Draw(gfx->ssao.ssgiFinalTex, (gX_Texture_Draw_Params){
-            .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
-            .tint = gX_WHITE,
-            .scale = {1, 1}
-        });
-        gX_Batch_Flush();
-        gX_RHI_Blend_Equation((gX_U32)prevEq);
-        gX_RHI_Blend_Func_Separate((gX_U32)prevSrc, (gX_U32)prevDst,
-            (gX_U32)prevSrc, (gX_U32)prevDst);
-        if (!prevBlend) gX_RHI_Disable(gX_RHI_BLEND);
-    gX_Drawing_EndTexture();
-    return;
-}
-
+//ai: HDR compose + display transform. Bloom (and optional SSGI) are added in
+//    linear HDR; gfx_tonemap then performs the one HDR→display boundary. The
+//    old fused composite skipped tonemapping entirely when bloom was off.
 gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
 {
     GX_PROFILE_ZONE_BEGIN("gfx:bloom");
 
     Bloom_AutoExposure_Update(gfx);
 
-    //opencode: always copy hdrScene to composite target when available.
-    //   This runs regardless of bloom state so the scene is always visible.
-    //   The bloom pipeline (if enabled) will overwrite this copy with its
-    //   own composite; if disabled, this is the only copy to canvas.
-    if (gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
-        gX_RenderTexture *tgt = gfx->common.compositeTarget ? gfx->common.compositeTarget : &renderer.canvas;
-        gX_RHI_BindReadFBO(gfx->bloom.hdrScene.wrapper.rt.id);
-        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-        gX_RHI_BindDrawFBO(tgt->id);
-        gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-        gX_RHI_Blit(gfx->bloom.hdrScene.wrapper.rt.id, tgt->id,
-            0, 0,
-            (gX_U32)maindata.renderWidth, (gX_U32)maindata.renderHeight,
-            0, 0,
-            (gX_U32)tgt->texture.width, (gX_U32)tgt->texture.height,
-            gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-        gX_RHI_UnbindReadFBO();
-        gX_RHI_UnbindDrawFBO();
-    }
-
-    if (!gfx->state.ENABLE_BLOOM) {
-        Bloom_AddSsgi(gfx);
-        GX_PROFILE_ZONE_END("gfx:bloom");
-        return;
-    }
-    if (!gfx->bloom.extract.wrapper.loadingState.loaded ||
-        !gfx->bloom.ping.wrapper.loadingState.loaded ||
-        !gfx->bloom.pong.wrapper.loadingState.loaded ||
-        !gfx->bloom.scene.wrapper.loadingState.loaded)
-    {
-        //opencode: bloom RTs not loaded yet — skip, scene copy already in bloom.scene
-        Bloom_AddSsgi(gfx);
-        GX_PROFILE_ZONE_END("gfx:bloom");
-        return;
-    }
-    //opencode: shader-based bloom pipeline: extract → blurH → blurV → composite.
-    //   This replaces the old blit bypass (removed 2026-07-27) which copied raw
-    //   scene to compositeTarget with an unconditional return, skipping ACES
-    //   tonemapping, gamma correction, vignette, and all bloom effects.
-
-    //opencode: upload orthographic projection as mvp for all bloom shaders.
-    //   BeginTexture sets an ortho projection in the RHI matrix stack, but the
-    //   default vertex shader needs it as the mvp uniform. Without this, the
-    //   screen quad renders with identity transform → NDC coordinates outside
-    //   [-1,1] → fully clipped → black output.
-    gX_Shader extractS = gfx->bloom.extractShader.shader;
-    gX_Shader blurHS = gfx->bloom.blurHShader.shader;
-    gX_Shader blurVS = gfx->bloom.blurVShader.shader;
-    gX_Shader compositeS = gfx->bloom.compositeShader.shader;
-
-    gX_I32 extractSceneLoc = gfx->bloom.extractInputLoc;
-    gX_I32 extractThresholdLoc = gfx->bloom.extractThresholdLoc;
-    gX_I32 extractKneeLoc = gfx->bloom.extractKneeLoc;
-
-    gX_I32 compositeSceneLoc = gfx->bloom.compositeSceneLoc;
-    gX_I32 compositeBloomLoc = gfx->bloom.compositeBloomLoc;
-    gX_I32 compositeIntensityLoc = gfx->bloom.compositeIntensityLoc;
-    gX_I32 compositeExposureLoc = gfx->bloom.compositeExposureLoc;
-    gX_I32 compositeVignetteLoc = gfx->bloom.compositeVignetteLoc;
-    gX_I32 compositeSaturationLoc = gfx->bloom.compositeSaturationLoc;
-    gX_I32 compositeContrastLoc = gfx->bloom.compositeContrastLoc;
-    gX_I32 compositeACESLoc = gfx->bloom.compositeACESLoc;
-    gX_I32 compositeAgXLoc  = gfx->bloom.compositeAgXLoc;
-    gX_I32 compositeGammaLoc = gfx->bloom.compositeGammaLoc;
-    gX_I32 compositeDitherModeLoc = gfx->bloom.compositeDitherModeLoc;
-    gX_I32 compositeDitherSeedLoc = gfx->bloom.compositeDitherSeedLoc;
-    gX_I32 compositeDitherStrengthLoc = gfx->bloom.compositeDitherStrengthLoc;
-
-    // 1. Extract bright pixels from scene into extract RT
-    gX_Drawing_BeginTexture(gfx->bloom.extract.wrapper.rt);
-        gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT | gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
-        gX_Drawing_ClearBG((gX_Color){0,0,0,255});
-        Bloom_BeginScreenShader(extractS);
-        //opencode: bind uniforms AFTER BeginShader — batch flush can lose bindings
-        gX_Shader_SetValue_TextureSlot(extractS, extractSceneLoc, Bloom_SceneTexture(gfx), gX_GFX_TEXUNIT_SCENE);
-        gX_RHI_Uniform_Float(extractThresholdLoc, gfx->bloom.threshold);
-        gX_RHI_Uniform_Float(extractKneeLoc, gfx->bloom.knee);
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)gfx->bloom.extract.wrapper.width, (gX_F32)gfx->bloom.extract.wrapper.height);
-        gX_Drawing_EndShader();
-    gX_Drawing_EndTexture();
-
-    // 2. Horizontal blur: extract -> ping
-    Bloom_BlurPass(gfx, &gfx->bloom.ping.wrapper.rt, blurHS, gfx->bloom.extract.wrapper.rt.texture);
-
-    // 3. Vertical blur: ping -> pong
-    Bloom_BlurPass(gfx, &gfx->bloom.pong.wrapper.rt, blurVS, gfx->bloom.ping.wrapper.rt.texture);
-
-    //opencode: v0.1.18 — second blur iteration (pong -> ping -> pong). One
-    //   9-tap pass at half-res spreads a specular glint over ~14 screen px:
-    //   the halo peak retains too little energy to read at any sane intensity.
-    //   The second iteration doubles the effective radius and smooths the
-    //   falloff (classic dual-iteration bloom); composite still reads pong.
-    Bloom_BlurPass(gfx, &gfx->bloom.ping.wrapper.rt, blurHS, gfx->bloom.pong.wrapper.rt.texture);
-    Bloom_BlurPass(gfx, &gfx->bloom.pong.wrapper.rt, blurVS, gfx->bloom.ping.wrapper.rt.texture);
-
-    // 4. Composite: scene + bloom -> bloom.scene
-    gX_Drawing_BeginTexture(gfx->bloom.scene.wrapper.rt);
-        Bloom_BeginScreenShader(compositeS);
-        //opencode: bind textures on dedicated units
-        gX_RHI_Tex_BindOnUnit(Bloom_SceneTexture(gfx).id, gX_GFX_TEXUNIT_SCENE);
-        gX_RHI_Tex_BindOnUnit(gfx->bloom.pong.wrapper.rt.texture.id, gX_GFX_TEXUNIT_BLOOM_BLUR);
-        //opencode: v0.3-M4 Phase2 — SSGI additive reads the ACCUMULATED tex
-        //opencode: v0.3.4-fix - the -1 location trick skipped rlSetUniform so
-        //   the GLSL sampler never learned its unit and read whatever sat on
-        //   unit 0 (black in practice). Bind slot AND assign sampler unit.
-        if (gfx->ssao.useSSGI && gfx->ssao.ssgiMap.wrapper.loadingState.loaded) {
-            gX_Shader_SetValue_TextureSlot(gfx->bloom.compositeShader.shader,
-                -1, gfx->ssao.ssgiFinalTex, gX_GFX_TEXUNIT_SSGI_HIST);
-            if (gfx->bloom.compositeSsgiTexLoc >= 0) {
-                gX_RHI_UniformInt(gfx->bloom.compositeSsgiTexLoc,
-                    gX_GFX_TEXUNIT_SSGI_HIST);
-            }
-        }
-        gX_RHI_UniformInt(compositeSceneLoc, gX_GFX_TEXUNIT_SCENE);
-        gX_RHI_UniformInt(compositeBloomLoc, gX_GFX_TEXUNIT_BLOOM_BLUR);
-        gX_RHI_Uniform_Float(compositeIntensityLoc, gfx->bloom.intensity);
-        gX_RHI_Uniform_Float(compositeExposureLoc, gfx->bloom.exposure);
-        gX_RHI_Uniform_Float(compositeVignetteLoc, gfx->bloom.vignette);
-        gX_RHI_Uniform_Float(compositeSaturationLoc, gfx->bloom.saturation);
-        gX_RHI_Uniform_Float(compositeContrastLoc, gfx->bloom.contrast);
-        //opencode: 0x502 hunt — the composite shader declares no `resolution`
-        //   uniform (removed with it: compositeResLoc field/local/upload, which
-        //   sat at 0 and uploaded a vec2 into location 0, the vertex mvp mat4).
-        gX_RHI_UniformInt(compositeACESLoc, gfx->state.ENABLE_ACES_TONEMAP ? 1 : 0);
-        //opencode: v0.3.4-fix - fresh uniform queries here: cached struct
-        //   fields came back 0/0 for these two uniforms while the same live
-        //   program reported real locations (recreation ordering race);
-        //   per-frame query costs nothing and is order-proof.
-        {
-            gX_U32 cgId = gfx->bloom.compositeShader.shader.id;
-            gX_I32 texLoc = gX_RHI_GetUniformLocation(cgId, "ssgiTex");
-            gX_I32 gainLoc = gX_RHI_GetUniformLocation(cgId, "ssgiGain");
-            if (texLoc >= 0)
-                gX_RHI_UniformInt(texLoc, gX_GFX_TEXUNIT_SSGI_HIST);
-            if (gainLoc >= 0)
-                gX_RHI_Uniform_Float(gainLoc,
-                    (gfx->ssao.useSSGI && gfx->ssao.ssgiMap.wrapper.loadingState.loaded)
-                        ? 1.0f : 0.0f);
-        }
-        if (compositeAgXLoc >= 0) gX_RHI_UniformInt(compositeAgXLoc, gfx->state.ENABLE_AGX_TONEMAP ? 1 : 0);
-        gX_RHI_UniformInt(compositeGammaLoc, gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0);
-        //opencode: bloom audit hook — one-shot tonemap state echo so scripts can
-        //   pin which operator actually consumed the frame (locs confirm the
-        //   uniforms exist; a missing loc silently falls back to ACES).
-        if (getenv("GX_TONEMAP_TRACE")) {
-            static gX_I1 tonemapTraced = 0;
-            if (!tonemapTraced) {
-                tonemapTraced = 1;
+    //ai: no HDR target means the scene rendered directly to the LDR target.
+    //    That target is already display-referred; presenting it directly is
+    //    the LDR path, not a missing display transform. Do not read the
+    //    unloaded hdrScene or double-encode the LDR image.
+    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
+        if (gfx->sceneColorLDR.wrapper.loadingState.loaded
+            && gfx->sceneColorLDR.wrapper.rt.id != 0
+            && gfx->sceneColorLDR.wrapper.rt.texture.id != 0) {
+            gfx->common.displayTarget = &gfx->sceneColorLDR.wrapper.rt;
+            gfx->common.displayFresh = 1;
+            if (getenv("GX_TONEMAP_TRACE"))
                 gX_TraceLog(gX_LOG_NOTICE,
-                    "BLOOM: tonemap aces=%d agx=%d gamma=%d locs=%d/%d/%d no_agx=%s",
-                    gfx->state.ENABLE_ACES_TONEMAP, gfx->state.ENABLE_AGX_TONEMAP,
-                    gfx->state.ENABLE_GAMMA_CORRECTION, compositeACESLoc,
-                    compositeAgXLoc, compositeGammaLoc,
-                    getenv("GX_NO_AGX") ? getenv("GX_NO_AGX") : "-");
-            }
+                    "DISPLAY: LDR fallback target=%u",
+                    gfx->sceneColorLDR.wrapper.rt.texture.id);
+            GX_PROFILE_ZONE_END("gfx:bloom");
+            return;
         }
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DISPLAY: neither HDR nor LDR scene target is available");
+        GX_PROFILE_ZONE_END("gfx:bloom");
+        return;
+    }
+
+    gX_I1 raw = gfx->state.ENABLE_RAW_OUTPUT;
+    gX_Texture sceneTex = Bloom_SceneTexture(gfx);
+    gX_Texture hdrTex = sceneTex;
+    gX_I1 ssgiActive = !raw && gfx->state.ENABLE_SSAO
+        && gfx->ssao.useSSGI && gfx->ssao.ssgiFinalTex.id != 0;
+    gX_I1 compositeReady = gfx->bloom.compositeShader.loaded
+        && gfx->bloom.compositeShader.shader.id != 0;
+    gX_I1 bloomActive = !raw && gfx->state.ENABLE_BLOOM && compositeReady
+        && gfx->bloom.extract.wrapper.loadingState.loaded
+        && gfx->bloom.ping.wrapper.loadingState.loaded
+        && gfx->bloom.pong.wrapper.loadingState.loaded
+        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded;
+    gX_I1 needComposite = bloomActive || (ssgiActive && compositeReady
+        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded);
+
+    //ai: HDR compose only. The display target is explicit; never infer it from
+    //    feature booleans or a stale common.compositeTarget.
+    if (needComposite)
+    {
+        gX_Shader compositeS = gfx->bloom.compositeShader.shader;
+        if (bloomActive)
+        {
+            gX_Shader extractS = gfx->bloom.extractShader.shader;
+            gX_Shader blurHS = gfx->bloom.blurHShader.shader;
+            gX_Shader blurVS = gfx->bloom.blurVShader.shader;
+
+            gX_Drawing_BeginTexture(gfx->bloom.extract.wrapper.rt);
+                gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT | gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
+                gX_Drawing_ClearBG((gX_Color){0,0,0,255});
+                Bloom_BeginScreenShader(extractS);
+                gX_Shader_SetValue_TextureSlot(extractS,
+                    gfx->bloom.extractInputLoc, sceneTex, gX_GFX_TEXUNIT_SCENE);
+                gX_RHI_Uniform_Float(gfx->bloom.extractThresholdLoc, gfx->bloom.threshold);
+                gX_RHI_Uniform_Float(gfx->bloom.extractKneeLoc, gfx->bloom.knee);
+                gX_Drawing_DrawScreenQuad(0, 0,
+                    (gX_F32)gfx->bloom.extract.wrapper.width,
+                    (gX_F32)gfx->bloom.extract.wrapper.height);
+                gX_Drawing_EndShader();
+            gX_Drawing_EndTexture();
+
+            Bloom_BlurPass(gfx, &gfx->bloom.ping.wrapper.rt, blurHS,
+                gfx->bloom.extract.wrapper.rt.texture);
+            Bloom_BlurPass(gfx, &gfx->bloom.pong.wrapper.rt, blurVS,
+                gfx->bloom.ping.wrapper.rt.texture);
+            Bloom_BlurPass(gfx, &gfx->bloom.ping.wrapper.rt, blurHS,
+                gfx->bloom.pong.wrapper.rt.texture);
+            Bloom_BlurPass(gfx, &gfx->bloom.pong.wrapper.rt, blurVS,
+                gfx->bloom.ping.wrapper.rt.texture);
+        }
+
+        gX_Drawing_BeginTexture(gfx->bloom.hdrComposite.wrapper.rt);
+            Bloom_BeginScreenShader(compositeS);
+            gX_Shader_SetValue_TextureSlot(compositeS,
+                gfx->bloom.compositeSceneLoc, sceneTex, gX_GFX_TEXUNIT_SCENE);
+            if (bloomActive)
+                gX_Shader_SetValue_TextureSlot(compositeS,
+                    gfx->bloom.compositeBloomLoc,
+                    gfx->bloom.pong.wrapper.rt.texture,
+                    gX_GFX_TEXUNIT_BLOOM_BLUR);
+            else {
+                //ai: SSGI-only compose must never inherit a stale bloom
+                //    texture. Bind the neutral default even though intensity
+                //    is zero, so a missed uniform upload cannot resurrect the
+                //    previous frame's halo.
+                gX_Texture neutral = {0};
+                neutral.id = gX_RHI_Tex_GetDefault();
+                if (neutral.id != 0)
+                    gX_Shader_SetValue_TextureSlot(compositeS,
+                        gfx->bloom.compositeBloomLoc, neutral,
+                        gX_GFX_TEXUNIT_BLOOM_BLUR);
+            }
+            if (ssgiActive)
+                gX_Shader_SetValue_TextureSlot(compositeS,
+                    gfx->bloom.compositeSsgiTexLoc,
+                    gfx->ssao.ssgiFinalTex, gX_GFX_TEXUNIT_SSGI_HIST);
+            {
+                gX_I32 intensityLoc = gfx->bloom.compositeIntensityLoc;
+                if (intensityLoc < 0)
+                    intensityLoc = gX_RHI_GetUniformLocation(
+                        compositeS.id, "intensity");
+                if (intensityLoc >= 0)
+                    gX_RHI_Uniform_Float(intensityLoc,
+                        bloomActive ? gfx->bloom.intensity : 0.0f);
+            }
+            if (gfx->bloom.compositeSsgiGainLoc >= 0)
+                gX_RHI_Uniform_Float(gfx->bloom.compositeSsgiGainLoc,
+                    ssgiActive ? 1.0f : 0.0f);
+            gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+            gX_Drawing_EndShader();
+        gX_Drawing_EndTexture();
+        hdrTex = gfx->bloom.hdrComposite.wrapper.rt.texture;
+    }
+
+    //ai: exactly one display transform. It must run even when bloom and all
+    //    optional HDR effects are off.
+    gX_RenderTexture *displayTgt = gfx->common.compositeTarget;
+    if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0)
+        displayTgt = gfx->bloom.scene.wrapper.loadingState.loaded
+            ? &gfx->bloom.scene.wrapper.rt : &renderer.canvas;
+
+    if (!gfx->bloom.tonemapShader.loaded
+        || gfx->bloom.tonemapShader.shader.id == 0)
+    {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DISPLAY: tonemap shader unavailable; scene not display-transformed");
+        GX_PROFILE_ZONE_END("gfx:bloom");
+        return;
+    }
+
+    gX_Shader tonemapS = gfx->bloom.tonemapShader.shader;
+    gX_Drawing_BeginTexture(*displayTgt);
+        Bloom_BeginScreenShader(tonemapS);
+        gX_I32 sceneLoc = gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex");
+        if (sceneLoc >= 0)
+            gX_Shader_SetValue_TextureSlot(tonemapS, sceneLoc, hdrTex,
+                gX_GFX_TEXUNIT_SCENE);
+        gX_I32 loc = gX_RHI_GetUniformLocation(tonemapS.id, "exposure");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc, gfx->bloom.exposure);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "vignette");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            raw ? 0.0f : gfx->bloom.vignette);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "saturation");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            raw ? 1.0f : gfx->bloom.saturation);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "contrast");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            raw ? 1.0f : gfx->bloom.contrast);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableACES");
+        if (loc >= 0) gX_RHI_UniformInt(loc,
+            (!raw && gfx->state.ENABLE_ACES_TONEMAP) ? 1 : 0);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableAgX");
+        if (loc >= 0) gX_RHI_UniformInt(loc,
+            (!raw && gfx->state.ENABLE_AGX_TONEMAP) ? 1 : 0);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "rawDisplay");
+        if (loc >= 0) gX_RHI_UniformInt(loc, raw ? 1 : 0);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableGamma");
+        if (loc >= 0) gX_RHI_UniformInt(loc,
+            gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0);
+
         {
             gX_I32 ditherMode = 1;
             gX_F32 ditherSeed = 0.0f;
@@ -459,27 +442,40 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
             if (ditherStrength > 4.0f) ditherStrength = 4.0f;
             if (paletteMode < 0) paletteMode = 0;
             if (paletteMode > 2) paletteMode = 2;
-            //opencode: the final palette pass owns quantization dither; avoid
-            //   applying the same pattern before tonemapping.
-            if (paletteMode > 0) ditherMode = 0;
-            if (compositeDitherModeLoc >= 0) gX_RHI_UniformInt(compositeDitherModeLoc, ditherMode);
-            if (compositeDitherSeedLoc >= 0) gX_RHI_Uniform_Float(compositeDitherSeedLoc, ditherSeed);
-            if (compositeDitherStrengthLoc >= 0) gX_RHI_Uniform_Float(compositeDitherStrengthLoc, ditherStrength);
+            //opencode: the final palette pass owns quantization dither.
+            if (paletteMode > 0 || raw) ditherMode = 0;
+            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherMode");
+            if (loc >= 0) gX_RHI_UniformInt(loc, ditherMode);
+            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherSeed");
+            if (loc >= 0) gX_RHI_Uniform_Float(loc, ditherSeed);
+            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherStrength");
+            if (loc >= 0) gX_RHI_Uniform_Float(loc, ditherStrength);
         }
 
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+        if (getenv("GX_TONEMAP_TRACE")) {
+            gX_I32 signature = (raw ? 1 : 0)
+                | (gfx->state.ENABLE_ACES_TONEMAP ? 2 : 0)
+                | (gfx->state.ENABLE_AGX_TONEMAP ? 4 : 0)
+                | (gfx->state.ENABLE_GAMMA_CORRECTION ? 8 : 0);
+            static gX_I32 tracedSignature = -1;
+            if (signature != tracedSignature) {
+                tracedSignature = signature;
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "DISPLAY: raw=%d aces=%d agx=%d gamma=%d hdr=%u target=%u",
+                    raw, gfx->state.ENABLE_ACES_TONEMAP,
+                    gfx->state.ENABLE_AGX_TONEMAP,
+                    gfx->state.ENABLE_GAMMA_CORRECTION,
+                    hdrTex.id, displayTgt->texture.id);
+            }
+        }
+
+        gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
 
-    if (getenv("GX_COMPOSITE_TEX_STATS") && maindata.frameCount >= 30) {
-        static gX_I1 dumped = false;
-        if (!dumped) {
-            dumped = true;
-            Bloom_DumpCompositeRTStats("hdrScene", &gfx->bloom.hdrScene.wrapper.rt);
-            Bloom_DumpCompositeRTStats("pong", &gfx->bloom.pong.wrapper.rt);
-            Bloom_DumpCompositeRTStats("bloom.scene", &gfx->bloom.scene.wrapper.rt);
-        }
-    }
+    gfx->common.displayTarget = displayTgt;
+    gfx->common.displayFresh = 1;
 
     GX_PROFILE_ZONE_END("gfx:bloom");
 }

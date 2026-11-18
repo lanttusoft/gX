@@ -326,8 +326,10 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   opt-in probe is `python3 scripts/terrain_material_blend_check.py`.
   <!-- //ai: backward-compatible label placement and authored water height. -->
   Model label parameters include `textOffset` (world-axis offset added to model
-  position; omitted/zero preserves the legacy anchor), saved with the model and
-  used by billboard/flat text. GFX water initialization supplies height zero;
+  position; omitted/zero preserves the legacy anchor), `textSpacing` (relative
+  glyph advance, default `1.0`), and `textShadowColor`/`textShadowPixels`
+  (default offset `1.0`; opacity alone now enables a visible shadow). These are
+  saved with the model and used by billboard/flat text. GFX water initialization supplies height zero;
   updates preserve the authored `water.planeHeight` used by rendering and SSR.
   <!-- //ai: logo/detail layers stay independent of the base material maps. -->
   Model detail layers use `injectedDetailNormalMapID` and

@@ -257,6 +257,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //   effect hotkeys, model focus. Runs before the frame's rendering.
     extern gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx);
     gX_Showcase_Update(gfx);
+    //ai: deterministic Raw-display probe for display/comparison gates.
+    {
+        const gX_I8 *rawHook = getenv("GX_RAW_OUTPUT");
+        if (rawHook && rawHook[0])
+            gfx->state.ENABLE_RAW_OUTPUT = (gX_I1)atoi((const char *)rawHook);
+    }
 
     //opencode: flush deferred shader hot-reload swaps at frame start — swaps
     //   queued during the previous DrawTo (deferred so the old program is never
@@ -400,6 +406,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->bloom.blurHShader.reload = true;
             gfx->bloom.blurVShader.reload = true;
             gfx->bloom.compositeShader.reload = true;
+            gfx->bloom.tonemapShader.reload = true;
             // DOF sub-shaders
             gfx->dof.cocShader.reload = true;
             gfx->dof.blurShader.reload = true;
@@ -508,9 +515,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 
         gX_RendererGFX_RenderTexture *bloomRTs[] = {
             &gfx->bloom.hdrScene, &gfx->bloom.extract, &gfx->bloom.ping,
-            &gfx->bloom.pong, &gfx->bloom.scene
+            &gfx->bloom.pong, &gfx->bloom.hdrComposite, &gfx->bloom.scene
         };
-        for (gX_U32 i = 0; i < 5; i++)
+        for (gX_U32 i = 0; i < 6; i++)
         {
             if (bloomRTs[i]->wrapper.loadingState.loaded) gX_RendererGFX_RenderTexture_Unload(bloomRTs[i]);
             bloomRTs[i]->wrapper.loadingState.loaded = false;
@@ -527,6 +534,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->bloom.ping.wrapper.height     = maindata.renderHeight / 2;
         gfx->bloom.pong.wrapper.width      = maindata.renderWidth / 2;
         gfx->bloom.pong.wrapper.height     = maindata.renderHeight / 2;
+        gfx->bloom.hdrComposite.wrapper.width  = maindata.renderWidth;
+        gfx->bloom.hdrComposite.wrapper.height = maindata.renderHeight;
         gfx->bloom.scene.wrapper.width     = maindata.renderWidth;
         gfx->bloom.scene.wrapper.height    = maindata.renderHeight;
         //ai: opt-in pre-bloom SSR scene copy; load lazily only when active.
@@ -843,7 +852,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //   last frame). Previously this was AFTER shader update, causing a one-frame
     //   mismatch between what the scene rendered with and what TAA expected.
     //   When TAA is disabled, jitter is reset to zero to avoid sub-pixel offset.
-    if (gfx->state.ENABLE_TAA)
+    if (gfx->state.ENABLE_TAA && !gfx->state.ENABLE_RAW_OUTPUT)
     {
         gfx->taa.prevJitter = gfx->taa.jitter;
         gX_F32 h2 = 0.0f, h3 = 0.0f;
@@ -911,15 +920,19 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //opencode: update HDR→LDR passthrough shader
 
     //opencode: update bloom shaders and render textures
-    if (gfx->state.ENABLE_BLOOM) {
+    if (gfx->state.ENABLE_BLOOM || gX_RendererGFX_Feature_HasSsgi(gfx)) {
         gX_RendererGFX_Shader_Update(&gfx->bloom.extractShader, gfx);
         gX_RendererGFX_Shader_Update(&gfx->bloom.blurHShader, gfx);
         gX_RendererGFX_Shader_Update(&gfx->bloom.blurVShader, gfx);
         gX_RendererGFX_Shader_Update(&gfx->bloom.compositeShader, gfx);
-        gX_RendererGFX_Shader_Update(&gfx->bloom.luminanceShader, gfx); //opencode: v0.3-M1
     }
+    if (gfx->state.ENABLE_BLOOM)
+        gX_RendererGFX_Shader_Update(&gfx->bloom.luminanceShader, gfx); //opencode: v0.3-M1
+    //ai: the display transform is independent of bloom; load/update it always.
+    gX_RendererGFX_Shader_Update(&gfx->bloom.tonemapShader, gfx);
     // Cache bloom uniform locations once all shaders are loaded
-    if (gfx->state.ENABLE_BLOOM && (!gfx->bloom.locsCached
+    if ((gfx->state.ENABLE_BLOOM || gX_RendererGFX_Feature_HasSsgi(gfx))
+        && (!gfx->bloom.locsCached
         || gfx->bloom.extractShader.locsStale
         || gfx->bloom.blurHShader.locsStale
         || gfx->bloom.blurVShader.locsStale
@@ -1077,7 +1090,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     }
 
     //opencode: TAA update — shader, RTs, jitter
-    if (gfx->state.ENABLE_TAA) {
+    if (gfx->state.ENABLE_TAA && !gfx->state.ENABLE_RAW_OUTPUT) {
         gX_RendererGFX_Shader_Update(&gfx->taa.resolveShader, gfx);
         gX_RendererGFX_RenderTexture_Update(&gfx->taa.historyMap);
         gX_RendererGFX_RenderTexture_Update(&gfx->taa.resolveMap);
@@ -1549,6 +1562,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.extract);
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.ping);
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.pong);
+        gX_RendererGFX_RenderTexture_Update(&gfx->bloom.hdrComposite);
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.scene);
     }
     if (gfx->state.ENABLE_DIFFRACTION) {

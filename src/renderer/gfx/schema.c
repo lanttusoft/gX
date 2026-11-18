@@ -560,6 +560,7 @@ static gX_SchemaField gfx_model_params_fields[] = {
     GX_SCHEMA_STRING("textString",       gX_RendererGFX_Model_Parameters, textString),
     GX_SCHEMA_STRING("textFontPath",     gX_RendererGFX_Model_Parameters, textFontPath),
     GX_SCHEMA_F32("textFontSize",        gX_RendererGFX_Model_Parameters, textFontSize),
+    GX_SCHEMA_F32("textSpacing",         gX_RendererGFX_Model_Parameters, textSpacing),
     //ai: label placement is saved with model parameters and covered by parameter history copies.
     GX_SCHEMA_V3("textOffset",           gX_RendererGFX_Model_Parameters, textOffset),
     //ai: persisted label styling/top attachment.
@@ -775,6 +776,7 @@ static gX_SchemaField gfx_state_fields[] = {
     GX_SCHEMA_BOOL("ENABLE_FXAA",              gX_RendererGFX_State, ENABLE_FXAA),
     GX_SCHEMA_BOOL("ENABLE_CLUSTERED",         gX_RendererGFX_State, ENABLE_CLUSTERED),
     GX_SCHEMA_BOOL("ENABLE_AGX_TONEMAP",       gX_RendererGFX_State, ENABLE_AGX_TONEMAP),
+    GX_SCHEMA_BOOL("ENABLE_RAW_OUTPUT",        gX_RendererGFX_State, ENABLE_RAW_OUTPUT),
     // Rim lighting
     GX_SCHEMA_BOOL("ENABLE_RIM",               gX_RendererGFX_State, ENABLE_RIM),
     GX_SCHEMA_F32("rimIntensity",               gX_RendererGFX_State, rimIntensity),

@@ -73,8 +73,18 @@ def read_positions(document, binary):
         strides=(stride, 4)).astype(np.float64)
 
 
-def spherical_uv(positions, pole_axis="y"):
+def spherical_uv(positions, pole_axis="y", pole_center=None):
     center = (positions.min(axis=0) + positions.max(axis=0)) * 0.5
+    #ai: the projection center can follow an authored pole (for the teapot,
+    #    the lid handle at local x=y=0) instead of the bbox center, which is
+    #    pulled sideways by the spout.
+    if pole_center is not None:
+        if pole_axis == "z":
+            center[0], center[1] = pole_center
+        elif pole_axis == "x":
+            center[1], center[2] = pole_center
+        else:
+            center[0], center[2] = pole_center
     relative = positions - center
     radius = np.linalg.norm(relative, axis=1)
     radius[radius < 1.0e-8] = 1.0
@@ -120,6 +130,10 @@ def main():
     parser.add_argument("--replace", action="store_true",
                         help="rewrite an existing TEXCOORD_0")
     parser.add_argument("--pole-axis", choices=("x", "y", "z"), default="y")
+    parser.add_argument("--pole-center", type=float, nargs=2, default=None,
+                        metavar=("A", "B"),
+                        help="override the two coordinates perpendicular to the "
+                             "pole axis; z uses (x,y), x uses (y,z), y uses (x,z)")
     parser.add_argument("--path", type=Path, default=TEAPOT)
     args = parser.parse_args()
     document, binary = load(args.path)
@@ -150,7 +164,7 @@ def main():
             raise ValueError("teapot TEXCOORD_0 stride is too small")
         offset = int(view.get("byteOffset", 0)) + int(
             accessor.get("byteOffset", 0))
-        uv = spherical_uv(positions, args.pole_axis)
+        uv = spherical_uv(positions, args.pole_axis, args.pole_center)
         data = bytearray(binary)
         for index, value in enumerate(uv):
             struct.pack_into("<ff", data, offset + index * stride,
@@ -159,9 +173,10 @@ def main():
         accessor["max"] = [float(uv[:, 0].max()), float(uv[:, 1].max())]
         write(args.path, document, bytes(data))
         values = check(document, bytes(data))
-        print(f"TEAPOT_UV: rotated pole={args.pole_axis} count={len(values)}")
+        print(f"TEAPOT_UV: rotated pole={args.pole_axis} "
+              f"center={args.pole_center} count={len(values)}")
         return 0
-    uv = spherical_uv(positions, args.pole_axis)
+    uv = spherical_uv(positions, args.pole_axis, args.pole_center)
     if len(binary) % 4:
         binary += b"\x00" * (4 - len(binary) % 4)
     uv_offset = len(binary)
@@ -186,7 +201,8 @@ def main():
     document["buffers"][0]["byteLength"] = len(binary)
     write(args.path, document, binary)
     values = check(document, binary)
-    print(f"TEAPOT_UV: added pole={args.pole_axis} count={len(values)}")
+    print(f"TEAPOT_UV: added pole={args.pole_axis} "
+          f"center={args.pole_center} count={len(values)}")
     return 0
 
 

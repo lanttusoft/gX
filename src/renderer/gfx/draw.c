@@ -1787,6 +1787,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //   isolates planar rasterization from all uniform/type-mismatch
             //   hazards (NVIDIA debug showed component-count errors from
             //   raylib_Mesh_Draw's loc-based uploads in this offscreen pass).
+            //ai: keep a valid program bound while the optional planar debug
+            //    program is initialized; the display/HDR path may have ended
+            //    with no active program.
+            gX_RHI_Shader_Use(gfx->shader.shader.id);
             {
                 if (maindata.backendLoaded && !g_planarShader.loaded) {
                     gX_RendererGFX_Shader_Init(&g_planarShader,
@@ -1906,6 +1910,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 //   (sky-only RT). Raw path mirrors the solid branch; mirror
                 //   + model matrices uploaded above stay intact. Material
                 //   diffuse color uploaded explicitly (raylib did it).
+                //ai: the raw planar fill reuses the standard program but can
+                //    arrive after a display/HDR pass has unbound it. Bind it
+                //    explicitly before any uniform upload or draw.
+                gX_RHI_Shader_Use(gfx->shader.shader.id);
                 //opencode: map flags OFF — the raw path skips Model_Draw's
                 //   per-model flag uploads, leaving STALE hasAlbedoMap=1
                 //   behind: albedo *= black (unbound map units) while flat
@@ -3920,12 +3928,16 @@ gX_I0 gX_RendererGFX_Draw_TextLabels(gX_RendererGFX *gfx)
             gX_Billboard_Text_Draw_Styled(LabelPosition, LabelSize,
                 modelPtrs[bi].params.textString, modelPtrs[bi].params.textFontSize,
                 modelPtrs[bi].params.textColor, camera.camera3D.position, labelFont,
-                modelPtrs[bi].params.textShadowColor, modelPtrs[bi].params.textShadowPixels);
+                modelPtrs[bi].params.textShadowColor,
+                modelPtrs[bi].params.textShadowPixels,
+                modelPtrs[bi].params.textSpacing);
         } else {
             gX_Text3D_Draw_Styled(LabelPosition, LabelSize,
                 modelPtrs[bi].params.rotation, modelPtrs[bi].params.textString,
                 modelPtrs[bi].params.textFontSize, modelPtrs[bi].params.textColor,
-                labelFont, modelPtrs[bi].params.textShadowColor, modelPtrs[bi].params.textShadowPixels);
+                labelFont, modelPtrs[bi].params.textShadowColor,
+                modelPtrs[bi].params.textShadowPixels,
+                modelPtrs[bi].params.textSpacing);
         }
     }
     gX_Drawing_End3D();

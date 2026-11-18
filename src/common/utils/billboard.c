@@ -294,10 +294,12 @@ static gX_I0 text_rt_dump_once(gX_I0) {
 }
 
 //ai: fit measured glyph extents inside the fixed RT; oversized UI font values must not clip letters.
-static gX_F32 text_rt_fit_font(const gX_I8 *Text, gX_Font Font, gX_F32 FontSize, gX_F32v2 *Position)
+static gX_F32 text_rt_fit_font(const gX_I8 *Text, gX_Font Font, gX_F32 FontSize,
+    gX_F32 Spacing, gX_F32v2 *Position)
 {
     if (!isfinite(FontSize) || FontSize < 1.0f) FontSize = 1.0f;
-    gX_F32v2 Extent = gX_RawString_Measure(Text, Font, FontSize, 1.0f);
+    if (!isfinite(Spacing) || Spacing <= 0.0f) Spacing = 1.0f;
+    gX_F32v2 Extent = gX_RawString_Measure(Text, Font, FontSize, Spacing);
     for (gX_U32 Pass = 0; Pass < 8; Pass++)
     {
         gX_F32 Ratio = 1.0f;
@@ -305,7 +307,7 @@ static gX_F32 text_rt_fit_font(const gX_I8 *Text, gX_Font Font, gX_F32 FontSize,
         if (Extent.y * Ratio > TEXT_RT_HEIGHT - 8.0f) Ratio = (TEXT_RT_HEIGHT - 8.0f) / Extent.y;
         if (Ratio >= 1.0f) break;
         FontSize *= Ratio;
-        Extent = gX_RawString_Measure(Text, Font, FontSize, 1.0f);
+        Extent = gX_RawString_Measure(Text, Font, FontSize, Spacing);
     }
     *Position = (gX_F32v2){(TEXT_RT_WIDTH - Extent.x) * 0.5f, (TEXT_RT_HEIGHT - Extent.y) * 0.5f};
     return FontSize;
@@ -313,8 +315,9 @@ static gX_F32 text_rt_fit_font(const gX_I8 *Text, gX_Font Font, gX_F32 FontSize,
 
 //ai: normalize the requested raster font size to the available label texture before drawing.
 //opencode: render text string into the shared RT, then draw as camera-facing billboard
-gX_I0 gX_Billboard_Text_Draw_Styled(gX_F32v3 position, gX_F32v2 size, const gX_I8 *text, gX_F32 fontSize, gX_Color color, gX_F32v3 cameraPos, gX_Font font, gX_Color shadowColor, gX_F32 shadowPixels) {
+gX_I0 gX_Billboard_Text_Draw_Styled(gX_F32v3 position, gX_F32v2 size, const gX_I8 *text, gX_F32 fontSize, gX_Color color, gX_F32v3 cameraPos, gX_Font font, gX_Color shadowColor, gX_F32 shadowPixels, gX_F32 spacing) {
     shadowPixels = fminf(4.0f, fmaxf(0.0f, shadowPixels));
+    if (!isfinite(spacing) || spacing <= 0.0f) spacing = 1.0f;
     if (!text || text[0] == '\0') return;
     text_rt_ensure_init();
     if (!textRTReady) return;
@@ -328,11 +331,11 @@ gX_I0 gX_Billboard_Text_Draw_Styled(gX_F32v3 position, gX_F32v2 size, const gX_I
     {
         text_rt_sync_transform();
         gX_F32v2 textPos;
-        fontSize = text_rt_fit_font(text, font, fontSize, &textPos);
+        fontSize = text_rt_fit_font(text, font, fontSize, spacing, &textPos);
         if (shadowColor.a && shadowPixels > 0.0f)
             gX_RawString_Draw(text, font, gX_F32v2_Add(textPos, (gX_F32v2){shadowPixels, shadowPixels}),
-                (gX_F32v2){0,0}, 0.0f, fontSize, 1.0f, shadowColor);
-        gX_RawString_Draw(text, font, textPos, (gX_F32v2){0,0}, 0.0f, fontSize, 1.0f, color);
+                (gX_F32v2){0,0}, 0.0f, fontSize, spacing, shadowColor);
+        gX_RawString_Draw(text, font, textPos, (gX_F32v2){0,0}, 0.0f, fontSize, spacing, color);
     }
     gX_Drawing_EndTexture();
     text_target_pop(outer);
@@ -344,8 +347,9 @@ gX_I0 gX_Billboard_Text_Draw_Styled(gX_F32v3 position, gX_F32v2 size, const gX_I
 
 //opencode: render text into shared RT, then draw as fixed-orientation 3D quad
 //ai: the same composition preserves the authored position independently of fixed rotation and size.
-gX_I0 gX_Text3D_Draw_Styled(gX_F32v3 position, gX_F32v2 size, gX_F32v3 rotation, const gX_I8 *text, gX_F32 fontSize, gX_Color color, gX_Font font, gX_Color shadowColor, gX_F32 shadowPixels) {
+gX_I0 gX_Text3D_Draw_Styled(gX_F32v3 position, gX_F32v2 size, gX_F32v3 rotation, const gX_I8 *text, gX_F32 fontSize, gX_Color color, gX_Font font, gX_Color shadowColor, gX_F32 shadowPixels, gX_F32 spacing) {
     shadowPixels = fminf(4.0f, fmaxf(0.0f, shadowPixels));
+    if (!isfinite(spacing) || spacing <= 0.0f) spacing = 1.0f;
     if (!text || text[0] == '\0') return;
     text_rt_ensure_init();
     if (!textRTReady) return;
@@ -358,11 +362,11 @@ gX_I0 gX_Text3D_Draw_Styled(gX_F32v3 position, gX_F32v2 size, gX_F32v3 rotation,
         if (!gX_Font_IsReady(font)) font = gX_Font_GetDefault();
         text_rt_sync_transform();
         gX_F32v2 textPos;
-        fontSize = text_rt_fit_font(text, font, fontSize, &textPos);
+        fontSize = text_rt_fit_font(text, font, fontSize, spacing, &textPos);
         if (shadowColor.a && shadowPixels > 0.0f)
             gX_RawString_Draw(text, font, gX_F32v2_Add(textPos, (gX_F32v2){shadowPixels, shadowPixels}),
-                (gX_F32v2){0,0}, 0.0f, fontSize, 1.0f, shadowColor);
-        gX_RawString_Draw(text, font, textPos, (gX_F32v2){0,0}, 0.0f, fontSize, 1.0f, color);
+                (gX_F32v2){0,0}, 0.0f, fontSize, spacing, shadowColor);
+        gX_RawString_Draw(text, font, textPos, (gX_F32v2){0,0}, 0.0f, fontSize, spacing, color);
     }
     gX_Drawing_EndTexture();
     text_target_pop(outer);
@@ -392,7 +396,7 @@ gX_I0 gX_Billboard_Text_Draw(gX_F32v3 Position, gX_F32v2 Size, const gX_I8 *Text
     gX_F32 FontSize, gX_Color Color, gX_F32v3 CameraPos, gX_Font Font)
 {
     gX_Billboard_Text_Draw_Styled(Position, Size, Text, FontSize, Color, CameraPos, Font,
-        (gX_Color){0,0,0,0}, 0.0f);
+        (gX_Color){0,0,0,0}, 0.0f, 1.0f);
 }
 
 //ai: preserve the existing fixed-text API with neutral shadow defaults.
@@ -400,5 +404,5 @@ gX_I0 gX_Text3D_Draw(gX_F32v3 Position, gX_F32v2 Size, gX_F32v3 Rotation,
     const gX_I8 *Text, gX_F32 FontSize, gX_Color Color, gX_Font Font)
 {
     gX_Text3D_Draw_Styled(Position, Size, Rotation, Text, FontSize, Color, Font,
-        (gX_Color){0,0,0,0}, 0.0f);
+        (gX_Color){0,0,0,0}, 0.0f, 1.0f);
 }

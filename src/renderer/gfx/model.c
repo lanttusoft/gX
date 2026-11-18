@@ -776,6 +776,7 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->loadAsap = true;
     
     model->useTextures = true;
+    model->materialFilter = -1;
     for (int i = 0; i < gX_GFX_MODEL_TEXTURE_SLOTS; i++) {
         model->textureID[i] = -1;
         model->texturePurpose[i] = -1;
@@ -916,6 +917,7 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->params.textBillboard = true;
     model->params.textString[0] = '\0';
     model->params.textFontSize = gX_GFX_TEXT_FONT_SIZE_DEF;
+    model->params.textSpacing = 1.0f;
     model->params.textFontPath[0] = '\0';
     model->params.textOffset = (gX_F32v3){0.0f, 0.0f, 0.0f};
     model->params.textAnchorTop = false;
@@ -924,7 +926,9 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->params.textFit = false;
     model->params.textColor = gX_WHITE;
     model->params.textShadowColor = (gX_Color){0,0,0,0};
-    model->params.textShadowPixels = 0.0f;
+    //ai: a color/opacity edit no longer needs a hidden pixel offset edit to
+    //    make the shadow visible; explicit zero still disables it.
+    model->params.textShadowPixels = 1.0f;
     model->textFont = (gX_Font){0};
     model->textFontLoaded = 0;
     model->textFontPathLoaded[0] = '\0';
@@ -1620,6 +1624,23 @@ gX_I0 gX_RendererGFX_Model_Orbit_Update(gX_RendererGFX_Model *model,
     }
 }
 
+//ai: GLB material maps are backend-owned, not heap textures. Apply the same
+//   global filter policy to their 2D maps so embedded normal/albedo maps do
+//   not silently stay at the loader's point filter.
+static gX_I0 gfx_model_apply_material_filter(gX_RendererGFX_Model *model,
+    gX_I32 filter)
+{
+    if (!model || !model->loaded || !model->model.materials) return;
+    for (gX_I32 mi = 0; mi < model->model.materialCount; mi++) {
+        for (gX_I32 mapIndex = 0; mapIndex < gX_MATERIAL_MAP_CUBEMAP; mapIndex++) {
+            gX_Texture texture = model->model.materials[mi].maps[mapIndex].texture;
+            if (texture.id > 0)
+                gX_Texture_SetFilter(texture, filter);
+        }
+    }
+    model->materialFilter = filter;
+}
+
 gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
     if (model->loadAsap && maindata.backendLoaded && !(model->loaded)) {
         //opencode: check if async OBJ load has completed
@@ -1694,6 +1715,9 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
             model->loaded = false;
         }
     }
+    if (model->loaded && gfx
+        && model->materialFilter != gfx->state.textureFilter)
+        gfx_model_apply_material_filter(model, gfx->state.textureFilter);
 }
 
 //opencode: fill per-model material UBO from params, then upload once per model draw.

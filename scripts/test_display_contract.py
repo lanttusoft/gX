@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2025-2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: display-contract test — bloom compose is HDR-only; tonemap is a separate,
+#   always-running pass; Raw is a display operator, not a bloom precondition.
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BLOOM_FRAG = ROOT / "resources/shader/gfx_bloom_composite.frag"
+TONEMAP_FRAG = ROOT / "resources/shader/gfx_tonemap.frag"
+BLOOM_C = ROOT / "src/renderer/gfx/bloom.c"
+BLOOM_H = ROOT / "src/renderer/gfx/bloom.h"
+PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+LOAD = ROOT / "src/renderer/gfx/load.c"
+SCENE = ROOT / "src/renderer/gfx/scene.c"
+STATE = ROOT / "src/renderer/gfx.h"
+SCHEMA = ROOT / "src/renderer/gfx/schema.c"
+EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
+
+
+class DisplayContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.bloom_frag = BLOOM_FRAG.read_text()
+        cls.tonemap_frag = TONEMAP_FRAG.read_text()
+        cls.bloom_c = BLOOM_C.read_text()
+        cls.bloom_h = BLOOM_H.read_text()
+        cls.pipeline = PIPELINE.read_text()
+        cls.load = LOAD.read_text()
+        cls.scene = SCENE.read_text()
+        cls.state = STATE.read_text()
+        cls.schema = SCHEMA.read_text()
+        cls.editor = EDITOR.read_text()
+
+    def test_bloom_compose_has_no_display_math(self):
+        for forbidden in ("toneMapACES", "toneMapAgX", "toneMapReinhard",
+                          "linearToSrgb", "vignette", "saturation",
+                          "contrast", "ditherMode", "enableACES",
+                          "enableAgX"):
+            self.assertNotIn(forbidden, self.bloom_frag)
+        self.assertIn("sceneTex", self.bloom_frag)
+        self.assertIn("bloomTex", self.bloom_frag)
+        self.assertIn("ssgiTex", self.bloom_frag)
+
+    def test_tonemap_owns_display_and_raw(self):
+        for required in ("rawDisplay", "toneMapACES", "toneMapAgX",
+                         "toneMapReinhard", "linearToSrgb", "ditherMode",
+                         "vignette", "saturation", "contrast"):
+            self.assertIn(required, self.tonemap_frag)
+        self.assertIn("rawDisplay == 1", self.tonemap_frag)
+        self.assertIn("clamp(color * exposure", self.tonemap_frag)
+
+    def test_bloom_draw_always_runs_tonemap(self):
+        self.assertIn("tonemapShader", self.bloom_h)
+        self.assertIn("hdrComposite", self.bloom_h)
+        self.assertIn("gfx_tonemap.frag", self.load)
+        self.assertIn("hdrComposite", self.load)
+        self.assertIn("hdrComposite", self.bloom_c)
+        self.assertIn("gfx->common.displayFresh = 1", self.bloom_c)
+        self.assertNotIn("Bloom_AddSsgi", self.bloom_c)
+        #ai: the display pass must not be conditional on bloom being enabled.
+        start = self.bloom_c.index("gX_RendererGFX_Bloom_Draw")
+        body = self.bloom_c[start:]
+        self.assertIn("gX_RendererGFX_Bloom_Draw", body)
+        self.assertIn("rawDisplay", body)
+
+    def test_explicit_display_routing(self):
+        self.assertIn("displayTarget", self.pipeline)
+        self.assertIn("displayFresh", self.pipeline)
+        self.assertIn("Pass_On_OptionalPost", self.pipeline)
+        self.assertIn("displayFresh && gfx->common.displayTarget",
+                      self.pipeline)
+        self.assertIn("displayFresh = 0", self.pipeline)
+
+    def test_raw_state_schema_and_editor(self):
+        self.assertIn("ENABLE_RAW_OUTPUT", self.state)
+        self.assertIn('"ENABLE_RAW_OUTPUT"', self.schema)
+        self.assertIn("Raw", self.editor)
+        self.assertIn("Raw look", self.editor)
+        self.assertIn("ENABLE_RAW_OUTPUT = 1", self.editor)
+
+    def test_tonemap_debug_hook_selects_raw_when_off(self):
+        self.assertIn("ENABLE_RAW_OUTPUT = t ? 0 : 1", self.scene)
+
+
+if __name__ == "__main__":
+    unittest.main()

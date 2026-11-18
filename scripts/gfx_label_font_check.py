@@ -114,6 +114,37 @@ def main():
                 if int((default[..., 3] > 32).sum()) < 50:
                     raise RuntimeError("default label rendered no glyph pixels")
 
+                #ai: spacing must flow through text measurement and the draw.
+                params["textSpacing"] = 2.0
+                spaced_dump = temp / "spaced.bin"
+                spaced_preset = temp / "spaced.json"
+                spaced_preset.write_text(json.dumps(probe))
+                run_editor(spaced_preset, spaced_dump)
+                spaced = load_dump(spaced_dump)
+                spacing_delta = mean_delta(default, spaced)
+                if spacing_delta < 0.5:
+                    raise RuntimeError(
+                        f"text spacing changed only {spacing_delta:.3f} mean")
+                params["textSpacing"] = 1.0
+
+                #ai: an enabled shadow with a real offset must add covered
+                #    pixels outside the glyph body.
+                params["textShadowColor"] = [0, 0, 0, 255]
+                params["textShadowPixels"] = 2.0
+                shadow_dump = temp / "shadow.bin"
+                shadow_preset = temp / "shadow.json"
+                shadow_preset.write_text(json.dumps(probe))
+                run_editor(shadow_preset, shadow_dump)
+                shadow = load_dump(shadow_dump)
+                default_alpha = int((default[..., 3] > 32).sum())
+                shadow_alpha = int((shadow[..., 3] > 32).sum())
+                if shadow_alpha <= default_alpha:
+                    raise RuntimeError(
+                        "text shadow enabled but added no covered pixels "
+                        f"({default_alpha} -> {shadow_alpha})")
+                params["textShadowColor"] = [0, 0, 0, 0]
+                params["textShadowPixels"] = 0.0
+
                 #opencode: the scene-level check — the label pass must reach
                 #   the captured frame, not just the shared text RT.
                 label_on = temp / "label_on"
@@ -133,7 +164,9 @@ def main():
                         "label quad missing from the scene frame "
                         f"(pixels>40: {visible}, max {float(scene_delta.max()):.1f})")
                 print(f"GFX_LABEL_FONT_CHECK: scene label pixels={visible} "
-                      f"max={float(scene_delta.max()):.1f}")
+                      f"max={float(scene_delta.max()):.1f} "
+                      f"spacing_delta={spacing_delta:.3f} "
+                      f"shadow_pixels={default_alpha}->{shadow_alpha}")
 
                 params["textFontPath"] = FONT
                 custom_dump = temp / "custom.bin"

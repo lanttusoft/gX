@@ -63,6 +63,8 @@ typedef struct gX_RendererGFX_Bloom {
     gX_RendererGFX_Shader blurHShader;
     gX_RendererGFX_Shader blurVShader;
     gX_RendererGFX_Shader compositeShader;
+    //ai: display transform is separate from HDR compose; it always runs.
+    gX_RendererGFX_Shader tonemapShader;
 
     gX_RendererGFX_RenderTexture hdrScene;
     //ai: opt-in linear-HDR scene copy with SSR resolved before bloom/tonemap.
@@ -80,6 +82,9 @@ typedef struct gX_RendererGFX_Bloom {
     gX_RendererGFX_RenderTexture extract;
     gX_RendererGFX_RenderTexture ping;
     gX_RendererGFX_RenderTexture pong;
+    //ai: full-res linear HDR result of scene + bloom + SSGI. The LDR `scene`
+    //    target below is the display output, not an HDR compose target.
+    gX_RendererGFX_RenderTexture hdrComposite;
     gX_RendererGFX_RenderTexture scene;
 
     gX_I32      extractInputLoc;

@@ -63,6 +63,12 @@ class TeapotNormalTests(unittest.TestCase):
         relative = positions - positions.mean(axis=0)
         correlation = float(np.corrcoef(relative[:, 2], uv[:, 1])[0, 1])
         self.assertGreater(abs(correlation), 0.85, correlation)
+        #ai: the lid handle is at local (0,0); the spherical pole must sit
+        #    there rather than at the spout-shifted bbox center.
+        top = int(np.argmax(positions[:, 2]))
+        np.testing.assert_allclose(positions[top, :2], [0.0, 0.0], atol=1e-5)
+        self.assertAlmostEqual(float(uv[top, 0]), 0.5, places=4)
+        self.assertAlmostEqual(float(uv[top, 1]), 0.0, places=4)
 
     def test_duplicate_positions_share_normals(self):
         positions, normals = load_normals()

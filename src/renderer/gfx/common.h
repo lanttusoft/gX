@@ -59,6 +59,11 @@ typedef struct gX_RendererGFX_Common {
     //   until the first shadow-casting point light upgrades it to full.
     gX_I1       pointShadowPlaceholder;
     gX_RenderTexture *compositeTarget;
+    //ai: explicit display routing. Bloom_Draw owns the display transform and
+    //    records its fresh destination here; Present must prefer it over
+    //    inference from feature flags or target allocation.
+    gX_RenderTexture *displayTarget;
+    gX_I1 displayFresh;
     gX_Model    sphereMarker;
     gX_I1       sphereMarkerLoaded;
     gX_I1       demoSceneAdded;    //opencode: --gfx/--showcase demo content added once

@@ -3,9 +3,9 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: tone-map and gamma controls must disclose their composite-pass dependency.
+#ai: the display transform and gamma controls are independent of bloom; Raw is
+#   a display operator and the Raw look template must stay reachable.
 from pathlib import Path
-import re
 import unittest
 
 
@@ -20,24 +20,23 @@ class GfxTonemapControlsContract(unittest.TestCase):
         end = source.index("static gX_I0 gfx_quality_panel(", start)
         cls.panel = source[start:end]
 
-    def test_tone_controls_are_disabled_without_bloom_composite(self):
-        disabled = self.panel.index(
-            "ImGui::BeginDisabled(!gfx->state.ENABLE_BLOOM);"
-        )
-        tone_mapper = self.panel.index('ImGui::Combo("tone mapper"')
+    def test_display_transform_is_independent_of_bloom(self):
+        self.assertNotIn("BeginDisabled(!gfx->state.ENABLE_BLOOM);",
+                         self.panel)
+        self.assertNotIn(
+            "Tone mapping and gamma require the HDR composite", self.panel)
+        transform = self.panel.index('ImGui::Combo("display transform"')
         gamma = self.panel.index('ImGui::Checkbox("gamma correction"')
-        enabled = self.panel.index("ImGui::EndDisabled();", gamma)
-        self.assertLess(disabled, tone_mapper)
-        self.assertLess(tone_mapper, gamma)
-        self.assertLess(gamma, enabled)
+        self.assertLess(transform, gamma)
+        for label in ("Raw", "Reinhard", "ACES", "AgX"):
+            self.assertIn(f'"{label}"', self.panel)
 
-    def test_raw_blit_path_explains_why_controls_are_inactive(self):
-        self.assertRegex(
-            self.panel,
-            r'if\s*\(!gfx->state\.ENABLE_BLOOM\)\s*'
-            r'ImGui::TextDisabled\("Tone mapping and gamma require the '
-            r'HDR composite; enable it in Bloom\."\);',
-        )
+    def test_raw_look_is_available_and_explains_post_bypass(self):
+        self.assertIn("Raw look (post + in-processing off)", self.panel)
+        self.assertIn("ENABLE_RAW_OUTPUT = 1", self.panel)
+        self.assertIn(
+            "Raw = exposure + gamma; no bloom, grade, TAA, DOF, blur, "
+            "flare or dither.", self.panel)
 
 
 if __name__ == "__main__":

@@ -8207,7 +8207,22 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
         gX_I1 Fit = model->params.textFit ? 1 : 0;
         if (ImGui::Checkbox("preserve text aspect", (bool *)&Fit)) model->params.textFit = Fit;
         gfx_color_edit("text color / opacity", &model->params.textColor);
-        gfx_color_edit("shadow color / opacity", &model->params.textShadowColor);
+        {
+            gX_U8 previousShadowAlpha = model->params.textShadowColor.a;
+            gfx_color_edit("shadow color / opacity", &model->params.textShadowColor);
+            //ai: enabling a shadow by opacity must not silently leave the
+            //    pixel offset at zero. Explicit zero still disables it.
+            if (previousShadowAlpha == 0
+                && model->params.textShadowColor.a > 0
+                && model->params.textShadowPixels <= 0.0f)
+                model->params.textShadowPixels = 1.0f;
+        }
+        if (ImGui::Button("Enable text shadow")) {
+            model->params.textShadowColor = (gX_Color){0,0,0,220};
+            if (model->params.textShadowPixels <= 0.0f)
+                model->params.textShadowPixels = 2.0f;
+        }
+        ImGui::SameLine();
         ImGui::DragFloat("shadow pixels", &model->params.textShadowPixels, 0.1f, 0.0f, 4.0f);
         gX_I1 visible = model->params.textVisible ? 1 : 0;
         if (ImGui::Checkbox("show label", (bool *)&visible)) model->params.textVisible = visible ? 1 : 0;
@@ -8217,6 +8232,8 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
         gX_I1 billboard = model->params.textBillboard ? 1 : 0;
         if (ImGui::Checkbox("billboard", (bool *)&billboard)) model->params.textBillboard = billboard ? 1 : 0;
         ImGui::DragFloat("font size", &model->params.textFontSize, 0.5f, 1.0f, 256.0f);
+        ImGui::DragFloat("character spacing", &model->params.textSpacing,
+            0.01f, 0.25f, 4.0f);
         ImGui::TextDisabled("Raster size fits automatically; world size controls scene size.");
         if (!s_fontFilesLoaded) {
             s_fontFiles = LoadDirectoryFilesEx("resources/font", "FILES*", false);
@@ -9518,20 +9535,38 @@ static gX_I0 gfx_look_panel(gX_RendererGFX *gfx) {
         ImGui::DragFloat("rim power", &gfx->state.rimPower, 0.01f, 0.1f, 8.0f);
         gfx_color_edit("rim color", &gfx->state.rimColor);
     }
-    const gX_I8 *tonemappers[] = { "None", "ACES", "AgX" };
-    int tonemapper = gfx->state.ENABLE_AGX_TONEMAP ? 2
-        : (gfx->state.ENABLE_ACES_TONEMAP ? 1 : 0);
-    ImGui::BeginDisabled(!gfx->state.ENABLE_BLOOM);
-    if (ImGui::Combo("tone mapper", &tonemapper, tonemappers, 3)) {
-        gfx->state.ENABLE_ACES_TONEMAP = tonemapper == 1;
-        gfx->state.ENABLE_AGX_TONEMAP = tonemapper == 2;
+    const gX_I8 *tonemappers[] = { "Raw", "Reinhard", "ACES", "AgX" };
+    int tonemapper = gfx->state.ENABLE_RAW_OUTPUT ? 0
+        : (gfx->state.ENABLE_AGX_TONEMAP ? 3
+            : (gfx->state.ENABLE_ACES_TONEMAP ? 2 : 1));
+    if (ImGui::Combo("display transform", &tonemapper, tonemappers, 4)) {
+        gfx->state.ENABLE_RAW_OUTPUT = tonemapper == 0;
+        gfx->state.ENABLE_ACES_TONEMAP = tonemapper == 2;
+        gfx->state.ENABLE_AGX_TONEMAP = tonemapper == 3;
     }
     gX_I1 gamma = gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0;
     if (ImGui::Checkbox("gamma correction", (bool *)&gamma))
         gfx->state.ENABLE_GAMMA_CORRECTION = gamma;
-    ImGui::EndDisabled();
-    if (!gfx->state.ENABLE_BLOOM)
-        ImGui::TextDisabled("Tone mapping and gamma require the HDR composite; enable it in Bloom.");
+    if (ImGui::Button("Raw look (post + in-processing off)")) {
+        //ai: reversible look template, not a feature-table mutation. The Raw
+        //    display operator remains active so one in-processing effect can
+        //    be re-enabled for A/B inspection.
+        gfx->state.ENABLE_RAW_OUTPUT = 1;
+        gfx->state.ENABLE_BLOOM = 0;
+        gfx->state.ENABLE_TAA = 0;
+        gfx->state.ENABLE_MOTION_BLUR = 0;
+        gfx->state.ENABLE_DOF = 0;
+        gfx->state.ENABLE_GODRAYS = 0;
+        gfx->state.ENABLE_LENS_FLARE = 0;
+        gfx->state.ENABLE_DIFFRACTION = 0;
+        gfx->state.ENABLE_VOLUME_FOG = 0;
+        gfx->state.ENABLE_FXAA = 0;
+        gfx->state.ENABLE_SSR = 0;
+        gfx->state.ENABLE_SSAO = 0;
+        gfx->state.ENABLE_PARTICLES = 0;
+    }
+    ImGui::TextDisabled("Raw = exposure + gamma; no bloom, grade, TAA, DOF, blur, flare or dither.");
+    ImGui::TextDisabled("Use Raw + one in-processing effect to inspect its contribution.");
     if (gpuVisible) {
         gX_I1 clustered = gfx->state.ENABLE_CLUSTERED ? 1 : 0;
         if (ImGui::Checkbox("CPU light clustering", (bool *)&clustered))

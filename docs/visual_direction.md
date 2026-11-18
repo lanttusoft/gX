@@ -31,7 +31,8 @@ not a default gloss layer: the showcase keeps it on metals and its mirror slab
 but leaves diffuse props out, and it must keep its environment fallback and
 receiver/transparent ownership rules. TAA is a measured stabilization pass for
 slow, stable shots; the default showcase and art presets leave it off, and the
-240p cartridge keeps its intentional pixel grid. Both effects remain available
+240p cartridge keeps its intentional pixel grid. Bloom is a localized accent
+(LEDs, neon, small emissives), not a whole-frame lift. Both effects remain available
 through their explicit toggles, `GX_T_*` audit hooks and reflection/temporal
 lab presets. See [`gfx_feature_study.md`](gfx_feature_study.md).
 

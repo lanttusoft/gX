@@ -158,6 +158,12 @@ static gX_I1 Pass_On_SsrVis(gX_RendererGFX *gfx)
     return (!gfx->viewportGrid.rendering && gfx->state.SHOW_SSR_VISUALIZER
         && gfx->ssr.map.wrapper.loadingState.loaded);
 }
+//ai: Raw bypasses the optional post chain, but not the in-processing effects
+//    (SSAO/SSGI/SSR/contact) that a debug Raw look may solo.
+static gX_I1 Pass_On_OptionalPost(gX_RendererGFX *gfx)
+{
+    return gfx->state.ENABLE_RAW_OUTPUT ? 0 : 1;
+}
 static gX_I1 Pass_On_SceneCopy(gX_RendererGFX *gfx)
 {
     return gX_RendererGFX_Feature_HasEffects(gfx);
@@ -204,15 +210,15 @@ static gX_I1 Pass_On_Splat(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_MotionBlur(gX_RendererGFX *gfx)
 {
-    return gfx->state.ENABLE_MOTION_BLUR;
+    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR;
 }
 static gX_I1 Pass_On_Dof(gX_RendererGFX *gfx)
 {
-    return gfx->state.ENABLE_DOF;
+    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF;
 }
 static gX_I1 Pass_On_Taa(gX_RendererGFX *gfx)
 {
-    return gfx->state.ENABLE_TAA;
+    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA;
 }
 static gX_I1 Pass_On_RtView(gX_RendererGFX *gfx)
 {
@@ -665,7 +671,7 @@ static gX_I0 Pass_Run_Ssgi(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I1 Pass_On_Diffraction(gX_RendererGFX *gfx)
 {
-    return gfx->state.ENABLE_DIFFRACTION;
+    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DIFFRACTION;
 }
 static gX_I0 Pass_Run_Diffraction(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
@@ -898,7 +904,15 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //   then hdrScene (sky+opaque+water+transparent+labels+decals+particles),
     //   then sceneColorLDR fallback. hdrScene must win when effects are off
     //   or water/transparent/text content is dropped from the output.
-    if (gX_RendererGFX_Feature_HasEffects(gfx) && gfx->bloom.scene.wrapper.loadingState.loaded) {
+    //ai: the display pass records its fresh destination explicitly. Prefer it
+    //    over inference from feature flags/allocation; this keeps all-off and
+    //    caller-RT paths on the tonemapped result.
+    if (gfx->common.displayFresh && gfx->common.displayTarget
+        && gfx->common.displayTarget->id != 0
+        && gfx->common.displayTarget->texture.id > 0) {
+        srcId = gfx->common.displayTarget->id;
+        srcTexId = gfx->common.displayTarget->texture.id;
+    } else if (gX_RendererGFX_Feature_HasEffects(gfx) && gfx->bloom.scene.wrapper.loadingState.loaded) {
         srcId = gfx->bloom.scene.wrapper.rt.id;
         srcTexId = gfx->bloom.scene.wrapper.rt.texture.id;
     } else if (gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
@@ -916,7 +930,8 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //   sceneColorLDR (stale since the seed copy; fully overwritten by next
     //   frame's sky draw). Skipped when the source IS sceneColorLDR (would
     //   be a same-texture read/write feedback loop).
-    if (gfx->state.ENABLE_FXAA && gfx->fxaaShader.loaded &&
+    if (!gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_FXAA
+        && gfx->fxaaShader.loaded &&
         srcId > 0 && srcId != gfx->sceneColorLDR.wrapper.rt.id)
     {
         gX_Drawing_BeginTexture(gfx->sceneColorLDR.wrapper.rt);
@@ -971,17 +986,21 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     if (srcId > 0) {
         gX_U32 w = maindata.renderWidth;
         gX_U32 h = maindata.renderHeight;
-        gX_Batch_Flush();
-        gX_RHI_BindReadFBO(srcId);
-        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-        gX_RHI_BindDrawFBO(outTgt->id);
-        gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
         gX_U32 dstW = outputRT ? (gX_U32)outTgt->texture.width : w;
         gX_U32 dstH = outputRT ? (gX_U32)outTgt->texture.height : h;
-        gX_RHI_Blit(srcId, outTgt->id, 0, 0, w, h, 0, 0, dstW, dstH,
-            gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-        gX_RHI_UnbindReadFBO();
-        gX_RHI_UnbindDrawFBO();
+        //ai: a fallback display may already be on the output target; skipping
+        //    the self-blit keeps the fresh image and avoids read/write aliasing.
+        if (srcId != outTgt->id) {
+            gX_Batch_Flush();
+            gX_RHI_BindReadFBO(srcId);
+            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_BindDrawFBO(outTgt->id);
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_Blit(srcId, outTgt->id, 0, 0, w, h, 0, 0, dstW, dstH,
+                gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+            gX_RHI_UnbindReadFBO();
+            gX_RHI_UnbindDrawFBO();
+        }
         if (!outputRT) {
             gX_Renderer_SetCanvasDrawn(1);
             //opencode: the GFX pipeline composites its own content into the
@@ -995,7 +1014,8 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         //   the mirror RT instead of the composite (headless RT
         //   inspection; --debug-view 8 is showcase-only). Same blit
         //   idiom + destination as the composite above.
-        if (!gfx->viewportGrid.rendering && getenv("GX_PLANAR_VIEW")
+        if (srcId != outTgt->id && !gfx->viewportGrid.rendering
+            && getenv("GX_PLANAR_VIEW")
             && gfx->reflection.planar.wrapper.loadingState.loaded
             && gfx->reflection.planar.wrapper.rt.texture.id > 0
             && gfx->reflection.planar.wrapper.rt.id > 0) {
@@ -1129,7 +1149,8 @@ static gX_I0 Pass_Run_Hud(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 static gX_I1 Pass_On_Palette(gX_RendererGFX *gfx)
 {
     const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
-    return paletteHook && paletteHook[0] && atoi((const char *)paletteHook) > 0
+    return !gfx->state.ENABLE_RAW_OUTPUT
+        && paletteHook && paletteHook[0] && atoi((const char *)paletteHook) > 0
         && gfx->paletteShader.loaded && gfx->sceneColorLDR.wrapper.loadingState.loaded;
 }
 //opencode: final opt-in palette quantizer. It runs after present, post-blit
@@ -1196,7 +1217,8 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 static gX_I1 Pass_On_Interlace(gX_RendererGFX *gfx)
 {
     const gX_I8 *modeHook = getenv("GX_T_INTERLACE_MODE");
-    return modeHook && modeHook[0] && atoi((const char *)modeHook) > 0
+    return !gfx->state.ENABLE_RAW_OUTPUT
+        && modeHook && modeHook[0] && atoi((const char *)modeHook) > 0
         && gfx->interlaceShader.loaded && gfx->sceneColorLDR.wrapper.loadingState.loaded;
 }
 //opencode: final opt-in interlacing. It consumes the presented LDR target and
@@ -1586,10 +1608,10 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     {"ssgi",        Pass_On_Ssgi,       Pass_Run_Ssgi,        "hdrScene.depth,color", "ssgi.map,accum"},
     {"bloom",       NULL,               Pass_Run_Bloom,       "hdrScene/ssrScene",    "bloom.scene"},
     {"diffraction", Pass_On_Diffraction, Pass_Run_Diffraction, "hdrScene",           "compositeTarget,diffraction.map"},
-    {"godray",      NULL,               Pass_Run_Godray,      "hdrScene",             "compositeTarget"},
-    {"lensflare",   NULL,               Pass_Run_Lensflare,   "LDR,hdrScene.depth",   "compositeTarget"},
+    {"godray",      Pass_On_OptionalPost, Pass_Run_Godray,   "hdrScene",             "compositeTarget"},
+    {"lensflare",   Pass_On_OptionalPost, Pass_Run_Lensflare, "LDR,hdrScene.depth",  "compositeTarget"},
     {"ssr_comp",    Pass_On_SsrComp,    Pass_Run_SsrComp,     "ssr.map",              "bloom.scene"},
-    {"fog",         NULL,               Pass_Run_Fog,         "bloom.scene,depth",    "compositeTarget"},
+    {"fog",         Pass_On_OptionalPost, Pass_Run_Fog,       "bloom.scene,depth",    "compositeTarget"},
     //opencode: Step 2 — compositeTarget retarget (was DrawTo line 367 inside
     //   the effects block): post-blit effects must accumulate on outputRT,
     //   not on bloom.scene. The TAA-only exception also needs this retarget
@@ -1778,6 +1800,14 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     gX_RHI_EventLog_NextFrame();
     gX_RHI_BufferAudit_BeginFrame(maindata.frameCount);
     Pass_AuditTargets(gfx, outputRT);
+    //ai: explicit display routing. Start from the final LDR target; scene_copy
+    //    may redirect the compose target to bloom.scene. Bloom_Draw records the
+    //    fresh display destination for Present.
+    gfx->common.displayTarget = NULL;
+    gfx->common.displayFresh = 0;
+    gfx->common.compositeTarget = gfx->bloom.scene.wrapper.loadingState.loaded
+        ? &gfx->bloom.scene.wrapper.rt
+        : (outputRT ? outputRT : &renderer.canvas);
     //opencode: raylib/rlgl mutates GL state behind RHI's back (batch flushes,
     //   rlSetBlendMode, texture draws). Invalidate the RHI state caches each
     //   frame so cached skips never fire on stale values. Re-prime is cheap

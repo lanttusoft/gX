@@ -324,6 +324,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->state.ENABLE_BINDLESS = false;
     //opencode: ACES tone mapping — on by default (strictly better than Reinhard).
     gfx->state.ENABLE_ACES_TONEMAP = true;
+    gfx->state.ENABLE_RAW_OUTPUT = false;
     { const char* nx = getenv("GX_NO_AGX"); gfx->state.ENABLE_AGX_TONEMAP = !(nx && nx[0]=='1'); }   //opencode: v0.3-M1 — AgX default
     gfx->state.ENABLE_GAMMA_CORRECTION = true;
     gfx->state.ENABLE_STENCIL = false;
@@ -948,6 +949,8 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gX_RendererGFX_Shader_Init(&gfx->bloom.blurHShader, 0, GX_PATH("shader", "gfx_bloom_blur_h.frag"));
     gX_RendererGFX_Shader_Init(&gfx->bloom.blurVShader, 0, GX_PATH("shader", "gfx_bloom_blur_v.frag"));
     gX_RendererGFX_Shader_Init(&gfx->bloom.compositeShader, 0, GX_PATH("shader", "gfx_bloom_composite.frag"));
+    //ai: display transform is independent of bloom; always loaded and run.
+    gX_RendererGFX_Shader_Init(&gfx->bloom.tonemapShader, 0, GX_PATH("shader", "gfx_tonemap.frag"));
     //opencode: v0.3-M1 — auto-exposure: 64x64 luminance target + defaults
     gX_RendererGFX_Shader_Init(&gfx->bloom.luminanceShader, 0, GX_PATH("shader", "gfx_luminance.frag"));
     gfx->bloom.luminanceInputLoc = -1;
@@ -1018,6 +1021,15 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->bloom.scene.colorOnly = 1;
     gfx->bloom.scene.wrapper.loadingState.loadAsap = true;
 
+    //ai: full-res HDR compose target. The display transform reads this (or the
+    //    scene HDR directly when no HDR compose is needed) and writes `scene`.
+    gX_RendererGFX_RenderTexture_Init(&gfx->bloom.hdrComposite);
+    gfx->bloom.hdrComposite.wrapper.width = maindata.renderWidth;
+    gfx->bloom.hdrComposite.wrapper.height = maindata.renderHeight;
+    gfx->bloom.hdrComposite.hdr = true;
+    gfx->bloom.hdrComposite.colorOnly = 1;
+    gfx->bloom.hdrComposite.wrapper.loadingState.loadAsap = true;
+
     //opencode: sync global texture filter to all RT structs after init
     gX_RendererGFX_Textures_ApplyFilter(gfx);
 
@@ -1039,6 +1051,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         CHECK_RT_LOADASAP(gfx->bloom.luminanceRT, "luminanceRT");
     CHECK_RT_LOADASAP(gfx->sceneColorLDR, "sceneColorLDR");
     CHECK_RT_LOADASAP(gfx->bloom.scene, "bloom.scene");
+    CHECK_RT_LOADASAP(gfx->bloom.hdrComposite, "bloom.hdrComposite");
     // Effects RTs (loaded when feature enabled)
     CHECK_RT_LOADASAP(gfx->ssr.map, "ssrMap");
     CHECK_RT_LOADASAP(gfx->ssao.map, "ssaoMap");
@@ -1159,6 +1172,7 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     GX_GFX_RT_UNLOAD(gfx, bloom.extract);
     GX_GFX_RT_UNLOAD(gfx, bloom.ping);
     GX_GFX_RT_UNLOAD(gfx, bloom.pong);
+    GX_GFX_RT_UNLOAD(gfx, bloom.hdrComposite);
     GX_GFX_RT_UNLOAD(gfx, bloom.scene);
 
     //opencode: unload IBL resources

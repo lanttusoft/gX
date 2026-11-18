@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2025-2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: display/raw contract gate — bloom-off still tonemaps, Raw bypasses the
+#   optional post chain without mutating authored flags, in-processing effects
+#   remain solo-able, and the all-off LDR path does not go blank.
+
+import copy
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+import numpy as np
+
+import audit_common as audit
+
+
+ROOT = audit.ROOT
+PRESET = ROOT / "resources" / "tools" / "gfx_editor.json"
+WIDTH = 960
+HEIGHT = 720
+FRAME = 45
+
+POST_FLAGS = (
+    "ENABLE_BLOOM", "ENABLE_TAA", "ENABLE_MOTION_BLUR", "ENABLE_DOF",
+    "ENABLE_GODRAYS", "ENABLE_LENS_FLARE", "ENABLE_DIFFRACTION",
+    "ENABLE_VOLUME_FOG", "ENABLE_FXAA",
+)
+
+
+def base_state(document, raw, post_on, ssr_on):
+    state = document["state"]
+    state["ENABLE_RAW_OUTPUT"] = bool(raw)
+    for flag in POST_FLAGS:
+        state[flag] = bool(post_on)
+    state["ENABLE_SSR"] = bool(ssr_on)
+    state["ENABLE_SSAO"] = False
+    state["ENABLE_SSR_AUXVIEW"] = False
+    state["ENABLE_PLANAR_REFLECTIONS"] = False
+    state["ENABLE_REFLECTIONS"] = False
+    state["ENABLE_PARTICLES"] = False
+    state["ENABLE_FOG"] = False
+    state["ENABLE_SHADOWS"] = False
+    state["ENABLE_POINT_SHADOWS"] = False
+    return document
+
+
+def capture(root, tag, document):
+    directory = root / tag
+    directory.mkdir(exist_ok=True)
+    preset = root / f"{tag}.json"
+    preset.write_text(json.dumps(document))
+    env = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_TONEMAP_TRACE": "1",
+        "GX_GFX_PANEL_SCENE": "0",
+        "GX_GFX_PANEL_INSPECTOR": "0",
+        "GX_GFX_PANEL_LABS": "0",
+        "GX_GFX_PANEL_ASSET": "0",
+        "GX_GFX_PANEL_FOOTER": "0",
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene(
+            "--gfx", env, width=WIDTH, height=HEIGHT, fps=None,
+            frames=FRAME, shot_frame=FRAME - 5, screenshot_dir=directory,
+            timeout=180, check=True, extra_args=("--gfx-editor",))
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: screenshot missing")
+    image = audit.load_rgb(shot)
+    log = audit.strip_ansi(result.stdout or "")
+    return image, log
+
+
+def require_sane(tag, image):
+    if float(image.mean()) < 5.0 or float(image.std()) < 5.0:
+        raise RuntimeError(f"{tag}: blank/flat frame")
+    magenta = ((image[..., 0] > 250) & (image[..., 1] < 10)
+               & (image[..., 2] > 250))
+    if float(magenta.mean()) > 0.001:
+        raise RuntimeError(f"{tag}: magenta sentinel survives")
+
+
+def main():
+    if not audit.BIN.is_file():
+        print("DISPLAY_RAW_CHECK: missing binary", file=sys.stderr)
+        return 1
+    try:
+        source = json.loads(PRESET.read_text())
+        with tempfile.TemporaryDirectory(prefix="display_raw_",
+                                         dir="/tmp/opencode") as temporary:
+            root = Path(temporary)
+            raw_off = base_state(copy.deepcopy(source), False, False, False)
+            raw_on = base_state(copy.deepcopy(source), True, True, False)
+            raw_plain = base_state(copy.deepcopy(source), True, False, False)
+            raw_ssr = base_state(copy.deepcopy(source), True, False, True)
+            normal = base_state(copy.deepcopy(source), False, True, False)
+
+            ldr, ldr_log = capture(root, "ldr", raw_off)
+            raw_post, raw_post_log = capture(root, "raw_post", raw_on)
+            raw_plain_img, raw_plain_log = capture(root, "raw_plain", raw_plain)
+            raw_ssr_img, raw_ssr_log = capture(root, "raw_ssr", raw_ssr)
+            normal_img, normal_log = capture(root, "normal", normal)
+
+            require_sane("ldr", ldr)
+            require_sane("raw_post", raw_post)
+            require_sane("raw_plain", raw_plain_img)
+            require_sane("raw_ssr", raw_ssr_img)
+            require_sane("normal", normal_img)
+
+            if raw_post.shape != raw_plain_img.shape:
+                raise RuntimeError("raw capture size mismatch")
+            if not np.array_equal(raw_post, raw_plain_img):
+                delta = np.abs(raw_post - raw_plain_img)
+                raise RuntimeError(
+                    "Raw did not bypass post flags: "
+                    f"mean={delta.mean():.4f}, max={delta.max():.0f}")
+            normal_delta = float(np.abs(normal_img - raw_plain_img).mean())
+            if normal_delta < 0.5:
+                raise RuntimeError(
+                    f"filmic display did not differ from Raw ({normal_delta:.3f})")
+            ssr_delta = float(np.abs(raw_ssr_img - raw_plain_img).mean())
+            ssr_changed = float((np.abs(raw_ssr_img - raw_plain_img) > 2.0)
+                                .any(axis=2).mean())
+            if ssr_delta < 0.02 or ssr_changed < 0.001:
+                raise RuntimeError(
+                    "in-processing SSR solo did not change the Raw image: "
+                    f"mean={ssr_delta:.4f}, changed={ssr_changed:.4%}")
+
+            for tag, log, want in (
+                    ("raw_post", raw_post_log, "raw=1"),
+                    ("normal", normal_log, "raw=0")):
+                if f"DISPLAY: {want}" not in log:
+                    raise RuntimeError(
+                        f"{tag}: display trace missing {want}")
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"DISPLAY_RAW_CHECK: FAIL — {error}", file=sys.stderr)
+        return 1
+    print("DISPLAY_RAW_CHECK: PASS raw bypass exact, filmic/raw distinct, "
+          "SSR solo visible, LDR fallback live")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -58,10 +58,10 @@ gX_I0 gX_Text3D_Draw(gX_F32v3 position, gX_F32v2 size, gX_F32v3 rotation, const 
 //ai: optional shadow is rasterized into the shared label RT (pixel offset 0..4).
 gX_I0 gX_Billboard_Text_Draw_Styled(gX_F32v3 position, gX_F32v2 size, const gX_I8 *text,
     gX_F32 fontSize, gX_Color color, gX_F32v3 cameraPos, gX_Font font,
-    gX_Color shadowColor, gX_F32 shadowPixels);
+    gX_Color shadowColor, gX_F32 shadowPixels, gX_F32 spacing);
 gX_I0 gX_Text3D_Draw_Styled(gX_F32v3 position, gX_F32v2 size, gX_F32v3 rotation,
     const gX_I8 *text, gX_F32 fontSize, gX_Color color, gX_Font font,
-    gX_Color shadowColor, gX_F32 shadowPixels);
+    gX_Color shadowColor, gX_F32 shadowPixels, gX_F32 spacing);
 
 #ifdef __cplusplus
 }

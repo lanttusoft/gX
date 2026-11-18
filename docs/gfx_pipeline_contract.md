@@ -2,10 +2,11 @@
 
 <!-- //ai: stage/space/optionality contract; target state with explicit migration gaps. -->
 
-Status: contract proposal (2026-11-18). This defines what a pass is allowed to
-read, write and assume. It is not a frame-graph implementation yet, and it does
-not certify the current renderer as complete. The migration rows name the
-current deviation explicitly.
+Status: partial (2026-11-18). The first display slice is implemented: separate
+HDR bloom compose, an always-running display transform for HDR scenes, explicit
+display routing, LDR fallback, and the Raw operator/look. The remaining
+migration rows name the deviations explicitly. This is not a frame-graph
+implementation and does not certify the renderer as complete.
 
 Related:
 
@@ -205,11 +206,11 @@ that is a migration gap. The expected debug workflow is:
 
 | Contract | Current state | Migration |
 | --- | --- | --- |
-| One display transform, always runs | Tonemap/grade/gamma/dither are fused in `gfx_bloom_composite.frag`; bloom-off skips them | Split bloom composite and tonemap; add Raw operator |
-| Bloom is HDR compose only | Bloom composite also tone-maps, vignettes, grades, gamma-encodes and dithers | Move display/referred work to the tonemap pass |
-| Raw is always available | No Raw display/look | Add Raw operator + Raw look/template + gate |
-| Post is independently optional | TAA/DOF/MB/etc. have flags, but target ownership is ad hoc | Add master raw/post mask and stage tags |
-| HDR/LDR boundary is explicit | `bloom.scene` is an HDR-typed target used for LDR output; fog/god rays add post-tonemap | Rename/retarget: sceneHDR → hdrComposite → displayLDR |
+| One display transform, always runs | **Implemented:** `gfx_tonemap.frag` runs for HDR scenes regardless of bloom; LDR scenes present the existing LDR target directly | Keep the HDR/LDR split explicit; add more display witnesses |
+| Bloom is HDR compose only | **Implemented:** `gfx_bloom_composite.frag` only adds bloom/SSGI into `hdrComposite` | None in this slice |
+| Raw is always available | **Implemented:** Raw operator + Raw look button + `ENABLE_RAW_OUTPUT`; TAA jitter/history and the optional post passes are bypassed | Add per-effect solo UI and Raw preset authoring if needed |
+| Post is independently optional | **Partial:** Raw master bypasses optional post; in-processing effects remain controlled by authored flags | Add a reversible effective mask and per-effect solo UI |
+| HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap | Rename/retarget: sceneHDR → hdrComposite → displayLDR |
 | Volume fog is HDR compose | Added after tonemap in the current chain | Move before display when feasible |
 | TAA/DOF/MB are post-display | Run after present on the composite target | Keep as LDR post, document, or move to HDR in a separate slice |
 | Particles are scene content | Drawn after present | Move to HDR scene or declare an HDR overlay sub-stage |
@@ -310,8 +311,11 @@ explicit source and destination; it must not infer them from
   ownership and planar capture.
 - `gfx-check` / `gfx-check-fast` — feature matrix.
 - `gates-check` — manifest consistency.
-- New: raw/display contract, bloom color-impact witness, bloom-off tonemap
-  witness, pass stage/space validation.
+- **Implemented:** `gfx-display-raw-check` — Raw post bypass is exact,
+  filmic/raw differ, in-processing SSR solo is visible, and the all-off LDR
+  fallback stays live; `test_display_contract.py` pins the shader/pass split.
+- Remaining: a bloom color-impact witness and full stage/space dataflow
+  validation.
 
 ## 9. Non-goals
 

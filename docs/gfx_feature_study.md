@@ -70,6 +70,7 @@ naming a qualified fallback, not a requirement.
 | **Outdoor landscape / lake** | Procedural sky + IBL, CSM shadows, water with planar ownership first and SSR only for the irregular water case, height/volume fog, TAA only for a stable camera, optional god rays | Sun/sky authored; water bounds; fog mode chosen intentionally | `matchVoidColor` cannot match a procedural sky exactly; water and refractive surfaces do not receive the opaque-depth SSR composite; TAA sky needs the far-depth bypass | `sky-render-check`, `water-check`, `water-depth-tint-check`, `water-pool-check`, `fog-light-check`, `fog-volume` |
 | **Retro 240p / cartridge** | 320x240 presentation, palette/dither, low-res textures, exact planar floor, bloom and diffraction used deliberately, TAA off in the console profile | gX-240 presentation path and cartridge profile | The pixel grid is the point; TAA/SSR stacks can erase it; bloom is not a substitute for material contrast | `console-shell-check`, `console-osd-check`, `console-ssaa`, `console-prism`, `--cartridge-y2k` |
 | **Low-end / VRAM-constrained** | RT diet, lower MSAA, probe/env reflections, PBR-lite or Phong where appropriate, no SSR/TAA/SSGI unless measured | GL 3.3-safe targets; `ENABLE_RT_DIET`; smaller shadow maps | RT diet quantizes AO/SSGI/bloom on sharp specular edges; disabling TAA changes edge quality, not just cost | `gfx-rt-diet-check`, `glsl130-check`, `gfx-benchmark`, [`minimum_hardware.md`](minimum_hardware.md) |
+| **LED / accent lighting** | Emissive LED points plus localized bloom: high extract threshold, modest blur/intensity, contrast with a darker fixture | Authored emissive color/strength; bloom threshold/intensity set for the effect, not the whole frame | Low threshold, wide blur or high intensity lifts the whole frame and makes the LED read as haze; bloom should not replace the fixture/toon lighting | `bloom-audit` emissive probe, `--ledrow`, `gfx-check-fast` bloom row |
 | **Y2K / stylized showcase** | Emissive materials, glass/refraction, planar mirror floor, controlled bloom, rim light, fog, optional diffraction spikes | Authored preset; exact planar path for the mirror; tone-map/exposure discipline | SSR-free mirror is intentional in the console profile; piling bloom on emissives washes out the silhouette; glass owns its pixels through the forward path | `gfx_y2k.json`, `--showcase-y2k`, `glass-refraction-check`, `temporal-check` |
 | **Glass / refraction display** | Forward refraction with color transmission, alpha blending, planar/env fallback around the glass, simple background contrast | `enableRefraction`, `refractiveIndex`, `colorTransmission`, optional `enableBlending` | Refractive and alpha-blended surfaces do not receive the opaque-depth SSR composite; depth/velocity ownership is the forward path's | `glass-refraction-check`, `axis_mirrors_ssr_glass.json`, `test_refraction_contract.py` |
 | **Technical visualization / debug** | Depth/SSR/normal visualizers, plan/feature traces, scene audit, oracle modes, deterministic fixtures | Audit hooks and a copy of the scene; no beauty-default assumption | Diagnostic output is not an image-quality result; visualizers may bypass production composition | `gfx-scene-audit-check`, `oracle-path-check`, `oracle-hdr-check`, `feature-plan` |
@@ -124,8 +125,13 @@ naming a qualified fallback, not a requirement.
 - **Fog / volume fog** — use for depth separation and scale. Flat fog cannot
   reproduce a procedural-sky background by copying the clear color; the
   sky-aware policy is still open (GX-I086).
-- **Bloom** — use around genuinely bright content; keep it restrained so the
-  silhouette survives.
+- **Bloom** — fake, thresholded bloom is appropriate for localized accents:
+  LED points, neon tubes, small emissive fixtures. Keep the threshold high and
+  the footprint small; if the whole scene lifts, the threshold/intensity/blur
+  is wrong. Measured on the controlled showcase A/B (bloom 0 vs 6, all other
+  effects off): global mean RGB shift `0.55/0.48/0.49`, 3.1% of pixels above
+  Lab ΔE 2, 0% above ΔE 10, no clipping. Bloom is a local highlight lift, not a
+  global grade.
 - **God rays / lens flare / diffraction** — motivated camera effects; they
   should not be the only source of contrast.
 - **TAA** — use for slow cameras and stable geometry. It is not a fix for
@@ -193,6 +199,15 @@ naming a qualified fallback, not a requirement.
 2. Keep TAA off; use the intended SSAA/FXAA and 320x240 output.
 3. Use the planar floor and SSR-free mirror contract.
 4. Verify `console-shell-check`, `console-osd-check` and the cartridge rows.
+
+### LED accent bloom
+
+1. Start from `--ledrow` or a dark fixture with authored emissive LEDs.
+2. Set a high bloom threshold (so only the LEDs extract), a small blur and an
+   intensity that leaves the background/fixture unchanged.
+3. Verify with the `bloom-audit` emissive probe and the `gfx-check-fast` bloom
+   row; keep the changed-pixel footprint localized, not full-frame.
+4. Do not combine low thresholds with high intensity or auto-exposure hunting.
 
 ### Low-end
 

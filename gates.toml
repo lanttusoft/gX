@@ -802,6 +802,14 @@ group = "render"
 cache = "content"
 description = "raymarch audit gate."
 
+[gate.display-raw]
+script = "gfx_display_raw_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "display transform and Raw operator."
+
 [gate.postprocess]
 script = "gfx_pp_check.py"
 args = []

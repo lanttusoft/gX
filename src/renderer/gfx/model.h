@@ -265,6 +265,8 @@ typedef struct gX_RendererGFX_Model_Parameters {
     gX_I1       textBillboard;   // 1 = camera-facing billboard, 0 = flat 3D sign
     gX_I8       textString[128]; // the text to display
     gX_F32      textFontSize;    // font size in pixels
+    //ai: relative glyph advance; 1.0 is the font's natural spacing.
+    gX_F32      textSpacing;
     //opencode: optional custom label font path; empty = engine default font.
     gX_I8       textFontPath[128];
     //ai: world-axis offset from the model anchor; zero preserves legacy label placement.
@@ -348,6 +350,8 @@ typedef struct gX_RendererGFX_Model {
     gX_I1 asyncLoading;    //opencode: background thread is parsing this model
     gX_I1 depthMode;
     gX_I1 useTextures;
+    //ai: last global filter applied to GLB material maps; -1 = not yet applied.
+    gX_I32 materialFilter;
     gX_I32 textureID[gX_GFX_MODEL_TEXTURE_SLOTS];
     gX_I32 texturePurpose[gX_GFX_MODEL_TEXTURE_SLOTS];
     gX_TextLine path;

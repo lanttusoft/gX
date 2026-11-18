@@ -194,6 +194,12 @@ check: all
 	python3 scripts/test_planar_taa_contract.py
 	#ai: SSR/TAA stay explicit exceptions in shipped presets and the showcase.
 	python3 scripts/test_gfx_feature_posture.py
+	#ai: 3D label spacing and shadow opacity contract.
+	python3 scripts/test_text_label_contract.py
+	#ai: anisotropic filtering and GLB material-map filter propagation.
+	python3 scripts/test_texture_filter_contract.py
+	#ai: bloom compose stays HDR-only; tonemap and Raw are separate.
+	python3 scripts/test_display_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -235,7 +241,7 @@ check: all
 	python3 -m unittest discover -s scripts -p test_gfx_preset_external_check.py
 	#ai: live Scene Audit trace parser/fixture controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_scene_live_audit_check.py
-	#ai: tone-map and gamma controls disclose their HDR-composite dependency.
+	#ai: display-transform and gamma controls stay independent of bloom.
 	python3 scripts/test_gfx_tonemap_controls.py
 	#ai: conservative mesh bounds and per-model cache lifetime (owned native controls).
 	python3 scripts/gfx_mesh_culling_check.py --native-only
@@ -288,6 +294,8 @@ check: all
 	$(MAKE) -s reflect-check
 	#ai: opt-in linear-HDR SSR resolve before bloom; default post-bloom stays pinned.
 	$(MAKE) -s ssr-prebloom-check
+	#ai: one display transform; Raw bypasses post and keeps in-processing solo-able.
+	$(MAKE) -s gfx-display-raw-check
 	#ai: native reflected vs rebuilt camera orientation and conditional winding witnesses.
 	$(MAKE) -s reflection-handedness-check
 	#ai: near clipping before perspective divide and mixed-w winding negative controls.
@@ -395,6 +403,12 @@ check-fast: all
 	python3 scripts/test_planar_taa_contract.py
 	#ai: SSR/TAA stay explicit exceptions in shipped presets and the showcase.
 	python3 scripts/test_gfx_feature_posture.py
+	#ai: 3D label spacing and shadow opacity contract.
+	python3 scripts/test_text_label_contract.py
+	#ai: anisotropic filtering and GLB material-map filter propagation.
+	python3 scripts/test_texture_filter_contract.py
+	#ai: bloom compose stays HDR-only; tonemap and Raw are separate.
+	python3 scripts/test_display_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -1298,6 +1312,13 @@ gfx-pp-check: all
 	@echo "== [gX CI] postprocess chain =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_pp_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/pp_routing_check.py
+
+#ai: display transform + Raw operator. Raw must bypass post exactly, keep
+#   in-processing effects solo-able, and keep the all-off LDR path live.
+.PHONY: gfx-display-raw-check
+gfx-display-raw-check: all
+	@echo "== [gX CI] display transform and Raw =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_display_raw_check.py
 
 #ai: label placement/history, water height preservation and production ImGui ID/edit isolation.
 .PHONY: diffraction-check

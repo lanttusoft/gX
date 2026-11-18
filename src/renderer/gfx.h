@@ -174,6 +174,10 @@ typedef struct gX_RendererGFX_State {
     gX_I1   ENABLE_ACES_TONEMAP;
     //opencode: v0.3-M1 — AgX display transform (Sobotka), precedence over ACES
     gX_I1   ENABLE_AGX_TONEMAP;
+    //ai: Raw display transform. Bypasses filmic mapping, vignette, grading,
+    //    dither and the optional post chain; exposure + gamma remain. It does
+    //    not mutate the authored effect flags.
+    gX_I1   ENABLE_RAW_OUTPUT;
     //opencode: v0.3.2 — CPU-culled tile light clustering (Forward+)
     gX_I1   ENABLE_CLUSTERED;
     gX_I1   ENABLE_GAMMA_CORRECTION; //opencode: final linear→sRGB gamma encode

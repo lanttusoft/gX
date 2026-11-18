@@ -106,10 +106,15 @@ def check_scene_view(temp_root):
         raise RuntimeError(
             f"PP view scene is blank (mean {base.mean():.1f}, "
             f"std {base.std():.1f})")
-    delta = float(np.abs(base - pixelation).mean())
-    if delta < PIXELATION_MIN_DELTA:
+    diff = np.abs(base - pixelation)
+    delta = float(diff.mean())
+    changed = float((diff > 10.0).any(axis=2).mean())
+    #ai: tonemapped scenes can keep the mean low while the spatial effect is
+    #    large; require both a visible mean shift and a changed area.
+    if delta < 2.0 or changed < 0.02:
         raise RuntimeError(
-            f"chain has no effect on the gfx scene (delta {delta:.2f})")
+            "chain has no effect on the gfx scene "
+            f"(delta {delta:.2f}, changed {changed:.2%})")
     return delta
 
 
