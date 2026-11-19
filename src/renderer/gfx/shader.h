@@ -163,6 +163,7 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  fogColorLoc;
     gX_I32  heightFogDensityLoc;
     gX_I32  heightFogBaseLoc;
+    gX_I32  fogExposureBeforeBlendLoc;
     
     //ambient
     gX_I32  ambientColorLoc;

@@ -225,7 +225,8 @@ naming a qualified fallback, not a requirement.
 - Exact reflected-hit velocity/dual-source motion instead of the current
   receiver-wide reactive bypass (GX-I088).
 - Per-plane SSR aux/depth and receiver F0/albedo response (GX-I081).
-- Sky-aware fog or a measured limitation for `matchVoidColor` (GX-I086).
+- Flat-sky fog endpoint (fixed 2026-11-19, `fog-sky-check`) and a
+  direction-aware horizon blend for procedural/image skies (GX-I086).
 - Triplanar/atlas authoring helper for detail maps (GX-I087).
 - Measured cost bands per situation on the reference class, replacing the
   qualitative cost classes in this study.

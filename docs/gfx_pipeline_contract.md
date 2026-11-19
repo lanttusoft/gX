@@ -106,10 +106,17 @@ presentation / overlays / output
 ### 2.3 Scene HDR render
 
 - Writes the canonical scene colour target in linear HDR.
-- Scene shaders may apply exposure? **No**: scene exposure belongs to the
-  display transform. Material/lighting radiance stays linear until then.
+- Scene shaders may apply the legacy upstream `state.exposure` material gain
+  (a scene-linear control), but **not** the display exposure (`bloom.exposure`)
+  or the display transform. Material/lighting radiance stays linear until the
+  display boundary.
 - Scene shaders must not apply ACES/AgX/Reinhard, gamma, vignette, dither or
   palette quantization.
+- Flat-sky fog: when `matchVoidColor` links fog to the clear/sky color and the
+  visible sky is actually flat, the surface gain is applied **before** the fog
+  blend, so a fully fogged fragment reaches the sky color exactly. Procedural
+  and visible-image skies keep the legacy path until a direction-aware horizon
+  blend exists; alpha layers do not solve equal-RGB convergence.
 - Alpha/coverage semantics must be documented per pass; a pass that writes
   coverage must not accidentally replace radiance.
 - Water, labels, transparent surfaces and (eventually) particles belong here or

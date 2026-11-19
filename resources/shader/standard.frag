@@ -305,6 +305,9 @@ uniform float fogFar;
 uniform vec4  fogColor;
 uniform float heightFogDensity = 0.0;
 uniform float heightFogBase = 0.0;
+//ai: flat-sky matchVoidColor arm: expose the surface before the fog blend so
+//    a fully fogged fragment reaches the shared sky/clear color exactly.
+uniform int fogExposureBeforeBlend = 0;
 
 uniform vec4  sunColor = vec4(1,1,1,1), sunDiffuseTint = vec4(1,1,1,1), sunSpecularTint = vec4(1,1,1,1);
 uniform float sunBrightness = 1.0;
@@ -2014,7 +2017,22 @@ void main() {
 
         color.rgb *= mix(1.0, ssaoFactor, 0.6 * (1.0 - float(mirrorFill)));
     }
-    if (enableFog == 1)         fog(color);
+    //ai: a flat-sky fog target is scene radiance B, not a post-gain color.
+    //    Expose the surface before mix() so the saturated endpoint is B; the
+    //    legacy branch keeps exposure after the blend. Diagnostic overrides
+    //    keep the legacy path so their absolute values do not change.
+    float fogExposureApplied = 0.0;
+    bool diagnosticOutput = (showPosition == 1 || showTexCoord == 1
+        || showTexCoord2 == 1 || showNormal == 1 || showColor == 1
+        || showTangent == 1 || diagUniformMode != 0
+        || oracleDiffuseOnly == 1 || oracleBounce == 1 || oracleGgx == 1);
+    if (enableFog == 1) {
+        if (fogExposureBeforeBlend == 1 && !diagnosticOutput) {
+            color.rgb *= exposure;
+            fogExposureApplied = 1.0;
+        }
+        fog(color);
+    }
 
     if (showPosition == 1)  color = vec4(fs_in.fragPosition, 1.0);
     if (showTexCoord == 1)  color = vec4(fs_in.fragTexCoord, 1.0, 1.0);
@@ -2135,7 +2153,8 @@ void main() {
     //   extract starved to the 0.85-1.0 sliver). mirrorFill already emitted
     //   raw color, so all paths are consistent now; water/sky/particles
     //   never tonemapped (their linear output finally matches the models).
-    color.rgb *= exposure;
+    //ai: the flat-sky fog arm already applied exposure before mixing toward B.
+    if (fogExposureApplied == 0.0) color.rgb *= exposure;
     //opencode: dummy ref to prevent GLSL from eliminating lightsCookieMap
     color.rgb += texture(lightsCookieAtlas, lightsCookieRects[0].xy).rgb * 1e-6;
     color.rgb += float(lightsCookieEnabled[0]) * 1e-6;

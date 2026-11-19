@@ -381,6 +381,15 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
     if (getenv("GX_T_FOG")) gfx->state.ENABLE_VOLUME_FOG = (gX_I1)atoi(getenv("GX_T_FOG"));
     { const char* fd = getenv("GX_FOG_DENSITY"); if (fd) gfx->fogVolume.density = (gX_F32)atof(fd); }
     { const char* fs = getenv("GX_FOG_SCATTER"); if (fs) gfx->fogVolume.scattering = (gX_F32)atof(fs); }
+    //ai: flat distance-fog endpoint witness controls. All are test-only
+    //    overrides; production defaults are unchanged when unset.
+    if (getenv("GX_T_DISTFOG"))
+        gfx->state.ENABLE_FOG = (gX_I1)atoi(getenv("GX_T_DISTFOG"));
+    { const char* fn = getenv("GX_FOG_NEAR"); if (fn) gfx->fog.near = (gX_F32)atof(fn); }
+    { const char* ff = getenv("GX_FOG_FAR"); if (ff) gfx->fog.far = (gX_F32)atof(ff); }
+    if (getenv("GX_T_FOGMATCH"))
+        gfx->fog.matchVoidColor = (gX_I1)atoi(getenv("GX_T_FOGMATCH"));
+    { const char* ex = getenv("GX_T_EXPOSURE"); if (ex) gfx->state.exposure = (gX_F32)atof(ex); }
     //opencode: item-13 - point/spot-light inscatter kill switch (default on).
     if (getenv("GX_T_FOGPOINTS")) gfx->fogVolume.enablePointLights = (gX_I1)atoi(getenv("GX_T_FOGPOINTS"));
     //opencode: deterministic sun-radiance overrides for fog color/intensity probes.

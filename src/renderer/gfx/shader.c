@@ -205,6 +205,7 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     GFX_SHADER_GETLOC(fogColor)
     GFX_SHADER_GETLOC(heightFogDensity)
     GFX_SHADER_GETLOC(heightFogBase)
+    GFX_SHADER_GETLOC(fogExposureBeforeBlend)
 
     //opencode: detail texture
     GFX_SHADER_GETLOC(detailMap)
@@ -538,6 +539,20 @@ gX_I32 gX_RendererGFX_Shader_Unload(gX_RendererGFX_Shader *shader) {
 }
 
 //update
+
+//ai: exposure-before-fog is valid only for a true flat background; procedural
+//    and visible-image skies have direction-dependent radiance.
+static gX_I1 Shader_FlatSkyActive(const gX_RendererGFX *gfx)
+{
+    gX_I1 procedural = gfx->state.ENABLE_PROCEDURAL_SKY
+        && gfx->proceduralSky.shader.id > 0;
+    gX_I1 image = gfx->sky.visibleImageSky
+        && gfx->state.ENABLE_SKYBOX
+        && gfx->sky.skybox.wrapper.loadingState.loaded
+        && gfx->sky.skybox.wrapper.texture.id > 0
+        && gfx->proceduralSky.shader.id > 0;
+    return (procedural || image) ? 0 : 1;
+}
 
 static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx) {
 
@@ -930,6 +945,16 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     gX_Shader_SetValue_Color(shader->shader,shader->locations.fogColorLoc,  gfx->fog.color);
     gX_Shader_SetValue_Float(shader->shader,shader->locations.heightFogDensityLoc, gfx->fog.heightDensity);
     gX_Shader_SetValue_Float(shader->shader,shader->locations.heightFogBaseLoc,    gfx->fog.heightBase);
+    //ai: flat-sky matchVoidColor only: expose before the fog blend so the
+    //    saturated endpoint is the clear/sky color B, not exposure*B. The
+    //    negative-control hook forces the legacy after-fog gain for gates.
+    gX_I1 flatSky = gfx->fog.matchVoidColor && Shader_FlatSkyActive(gfx);
+    {
+        const gX_I8 *legacy = getenv("GX_T_FOG_EXPOSURE_AFTER");
+        if (legacy && legacy[0] == '1') flatSky = 0;
+    }
+    gX_Shader_SetValue_Int(shader->shader,
+        shader->locations.fogExposureBeforeBlendLoc, flatSky ? 1 : 0);
 
     //opencode: detail texture — force 0 when disabled (shader gates on detailStrength>0)
     gX_Shader_SetValue_Float(shader->shader,shader->locations.detailUVScaleLoc,   gfx->detail.uvScale);

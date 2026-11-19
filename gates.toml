@@ -235,6 +235,14 @@ group = "render"
 cache = "content"
 description = "fog-light audit gate."
 
+[gate.fog-sky]
+script = "fog_sky_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+description = "flat-sky fog endpoint audit gate."
+
 [gate.fog-volume]
 script = "fog_volume_check.py"
 args = []
