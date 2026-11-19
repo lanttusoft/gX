@@ -560,6 +560,8 @@ check-fast: all
 	$(MAKE) -s reflection-independence-check
 	@echo "== [gX fast] off-screen reflection witness =="
 	$(MAKE) -s offscreen-reflection-check
+	@echo "== [gX fast] light culling specular =="
+	$(MAKE) -s light-culling-specular-check
 	@echo "== [gX fast] GFX editor hierarchy =="
 	$(MAKE) -s gfx-layout-analyzer-check
 	@echo "== [gX fast] feature -> editor map =="
@@ -984,6 +986,14 @@ offscreen-reflection-check: all
 	@echo "== [gX CI] off-screen reflection witness =="
 	python3 -m unittest discover -s scripts -p test_offscreen_reflection_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/offscreen_reflection_check.py
+
+#ai: PBR light culling must retain a behind-camera light whose sphere still
+#    reaches visible geometry; the highlight is the visible witness.
+.PHONY: light-culling-specular-check
+light-culling-specular-check: all
+	@echo "== [gX CI] light culling specular =="
+	python3 -m unittest discover -s scripts -p test_light_culling_specular_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/light_culling_specular_check.py
 
 #ai: static GFX editor hierarchy/UX analyzer — panel/section/control tree,
 #   tier coverage, label findings and structural thresholds.

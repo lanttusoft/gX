@@ -119,6 +119,7 @@ FALLBACK_GATES = [
     ("skin-bones", "gfx_skin_bones_check.py", [], "full"),
     ("reflection-ui", "gfx_reflection_ui_check.py", [], "full"),
     ("offscreen-reflection", "offscreen_reflection_check.py", [], "quick"),
+    ("light-culling-specular", "light_culling_specular_check.py", [], "quick"),
 ]
 
 GATES = []

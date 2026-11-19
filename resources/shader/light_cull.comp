@@ -32,6 +32,15 @@ void main() {
     uint maskHi = 0u;
     for (int li = 0; li < lightCount; li++) {
         vec4 pli = pl.projLights[li];
+        uint bitLo = (li < 32) ? (1u << li) : 0u;
+        uint bitHi = (li >= 32) ? (1u << (li - 32)) : 0u;
+        // w = 1 is a conservative near-plane/behind-camera light: every tile
+        // must see it so off-screen specular highlights cannot disappear.
+        if (pli.w > 0.5) {
+            mask |= bitLo;
+            maskHi |= bitHi;
+            continue;
+        }
         if (pli.z <= 0.0) continue;
         float cx = pli.x;
         float cy = pli.y;
@@ -45,10 +54,8 @@ void main() {
         y1 = min(y1, int(tiles.y) - 1);
         if (tileIdx.x >= x0 && tileIdx.x <= x1 &&
             tileIdx.y >= y0 && tileIdx.y <= y1) {
-            if (li < 32)
-                mask |= (1u << li);
-            else
-                maskHi |= (1u << (li - 32));
+            mask |= bitLo;
+            maskHi |= bitHi;
         }
     }
 

@@ -74,6 +74,48 @@ static float Cluster_EffectiveRadius(const gX_RendererGFX_ShadeLight *l)
     return r;
 }
 
+//ai: conservative screen coverage for a light influence sphere. A light
+//    behind the near plane can still illuminate visible geometry and create
+//    a specular highlight, so reject only spheres that cannot reach the
+//    camera/near plane; those that can are conservatively added to all tiles.
+//    Returns 2 = all tiles, 1 = one screen disc, 0 = no visible influence.
+static gX_I32 Cluster_LightScreen(const gX_RendererGFX_ShadeLight *light,
+    gX_F32v3 cameraPos, gX_F32 nearPlane,
+    const gX_Matrix *view, const gX_Matrix *proj,
+    gX_F32 projScaleY, gX_I32 width, gX_I32 height,
+    gX_F32 *screenX, gX_F32 *screenY, gX_F32 *screenRadius)
+{
+    if (!light || light->sun) return 0;
+    gX_F32 radius = Cluster_EffectiveRadius(light);
+    if (light->castShadows && light->shadowRange > 0.0f)
+        radius = fminf(radius, light->shadowRange);
+    if (!(radius >= 0.05f)) return 0;
+    if (nearPlane <= 0.0f) nearPlane = 0.01f;
+    gX_F32 dx = light->pos.x - cameraPos.x;
+    gX_F32 dy = light->pos.y - cameraPos.y;
+    gX_F32 dz = light->pos.z - cameraPos.z;
+    gX_F32 cameraDistance = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (cameraDistance <= radius + nearPlane) return 2;
+
+    gX_F32 x = light->pos.x, y = light->pos.y, z = light->pos.z;
+    gX_F32 vx = view->m0*x + view->m4*y + view->m8*z + view->m12;
+    gX_F32 vy = view->m1*x + view->m5*y + view->m9*z + view->m13;
+    gX_F32 vz = view->m2*x + view->m6*y + view->m10*z + view->m14;
+    gX_F32 vw = view->m3*x + view->m7*y + view->m11*z + view->m15;
+    if (vz >= -nearPlane) return 0;
+    gX_F32 cw = proj->m3*vx + proj->m7*vy + proj->m11*vz + proj->m15*vw;
+    if (cw <= 0.001f) return 0;
+    gX_F32 ccx = proj->m0*vx + proj->m4*vy + proj->m8*vz + proj->m12*vw;
+    gX_F32 ccy = proj->m1*vx + proj->m5*vy + proj->m9*vz + proj->m13*vw;
+    gX_F32 depth = -vz;
+    gX_F32 sr = radius * projScaleY / (depth > 0.05f ? depth : 0.05f);
+    if (!isfinite(sr) || sr < 0.0f) return 0;
+    *screenX = (ccx / cw * 0.5f + 0.5f) * (gX_F32)width;
+    *screenY = (ccy / cw * 0.5f + 0.5f) * (gX_F32)height;
+    *screenRadius = sr;
+    return 1;
+}
+
 //opencode: CPU reference for the compute kernel — keep projection and tile
 //   bound math in one place so the parity hook compares the actual fallback.
 static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
@@ -100,41 +142,34 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
         if (!shade->used[slot]) continue;
         gX_RendererGFX_ShadeLight *light = &shade->lights[slot];
         usedCount++;
-        if (!light->sun) {
-            gX_F32 radius = Cluster_EffectiveRadius(light);
-            if (light->castShadows && light->shadowRange > 0.0f)
-                radius = fminf(radius, light->shadowRange);
-            if (radius >= 0.05f) {
-                gX_F32 x = light->pos.x, y = light->pos.y, z = light->pos.z;
-                gX_F32 vx = view.m0*x + view.m4*y + view.m8*z + view.m12;
-                gX_F32 vy = view.m1*x + view.m5*y + view.m9*z + view.m13;
-                gX_F32 vz = view.m2*x + view.m6*y + view.m10*z + view.m14;
-                gX_F32 vw = view.m3*x + view.m7*y + view.m11*z + view.m15;
-                gX_F32 cw = proj.m3*vx + proj.m7*vy + proj.m11*vz + proj.m15*vw;
-                if (cw > 0.001f && vz < -0.001f) {
-                    gX_F32 ccx = proj.m0*vx + proj.m4*vy + proj.m8*vz + proj.m12*vw;
-                    gX_F32 ccy = proj.m1*vx + proj.m5*vy + proj.m9*vz + proj.m13*vw;
-                    gX_F32 cx = (ccx / cw * 0.5f + 0.5f) * (gX_F32)maindata.renderWidth;
-                    gX_F32 cy = (ccy / cw * 0.5f + 0.5f) * (gX_F32)maindata.renderHeight;
-                    gX_F32 depth = -vz;
-                    gX_F32 sr = radius * projScaleY / (depth > 0.05f ? depth : 0.05f);
-                    gX_I32 x0 = (gX_I32)floorf((cx - sr) / GX_CLUSTER_TILE);
-                    gX_I32 x1 = (gX_I32)floorf((cx + sr) / GX_CLUSTER_TILE);
-                    gX_I32 y0 = (gX_I32)floorf((cy - sr) / GX_CLUSTER_TILE);
-                    gX_I32 y1 = (gX_I32)floorf((cy + sr) / GX_CLUSTER_TILE);
-                    x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0;
-                    x1 = x1 >= tilesX ? tilesX - 1 : x1;
-                    y1 = y1 >= tilesY ? tilesY - 1 : y1;
-                    const gX_U32 lo = (slot < 32u) ? (1u << slot) : 0u;
-                    const gX_U32 hi = (slot >= 32u) ? (1u << (slot - 32u)) : 0u;
-                    for (gX_I32 ty = y0; ty <= y1; ty++)
-                        for (gX_I32 tx = x0; tx <= x1; tx++) {
-                            grid[2 * (ty * tilesX + tx)] |= lo;
-                            grid[2 * (ty * tilesX + tx) + 1] |= hi;
-                        }
+        gX_F32 cx = 0.0f, cy = 0.0f, sr = 0.0f;
+        gX_I32 coverage = Cluster_LightScreen(light,
+            camera.camera3D.position, camera.frustum.near,
+            &view, &proj, projScaleY, maindata.renderWidth,
+            maindata.renderHeight, &cx, &cy, &sr);
+        if (coverage == 0) continue;
+        const gX_U32 lo = (slot < 32u) ? (1u << slot) : 0u;
+        const gX_U32 hi = (slot >= 32u) ? (1u << (slot - 32u)) : 0u;
+        if (coverage == 2) {
+            for (gX_I32 ty = 0; ty < tilesY; ty++)
+                for (gX_I32 tx = 0; tx < tilesX; tx++) {
+                    grid[2 * (ty * tilesX + tx)] |= lo;
+                    grid[2 * (ty * tilesX + tx) + 1] |= hi;
                 }
-            }
+            continue;
         }
+        gX_I32 x0 = (gX_I32)floorf((cx - sr) / GX_CLUSTER_TILE);
+        gX_I32 x1 = (gX_I32)floorf((cx + sr) / GX_CLUSTER_TILE);
+        gX_I32 y0 = (gX_I32)floorf((cy - sr) / GX_CLUSTER_TILE);
+        gX_I32 y1 = (gX_I32)floorf((cy + sr) / GX_CLUSTER_TILE);
+        x0 = x0 < 0 ? 0 : x0; y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 >= tilesX ? tilesX - 1 : x1;
+        y1 = y1 >= tilesY ? tilesY - 1 : y1;
+        for (gX_I32 ty = y0; ty <= y1; ty++)
+            for (gX_I32 tx = x0; tx <= x1; tx++) {
+                grid[2 * (ty * tilesX + tx)] |= lo;
+                grid[2 * (ty * tilesX + tx) + 1] |= hi;
+            }
     }
     return usedCount;
 }
@@ -242,27 +277,17 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
             for (gX_U32 slot = 0; slot < lightSpan; slot++) {
                 if (!shade->used[slot]) continue;
                 gX_RendererGFX_ShadeLight *light = &shade->lights[slot];
-                if (!light->sun) {
-                    float radius = Cluster_EffectiveRadius(light);
-                    if (light->castShadows && light->shadowRange > 0.0f)
-                        radius = fminf(radius, light->shadowRange);
-                    if (radius >= 0.05f) {
-                        float x = light->pos.x, y = light->pos.y, z = light->pos.z;
-                        float vx = view.m0*x + view.m4*y + view.m8*z  + view.m12;
-                        float vy = view.m1*x + view.m5*y + view.m9*z  + view.m13;
-                        float vz = view.m2*x + view.m6*y + view.m10*z + view.m14;
-                        float vw = view.m3*x + view.m7*y + view.m11*z + view.m15;
-                        float cw = proj.m3*vx + proj.m7*vy + proj.m11*vz + proj.m15*vw;
-                        if (cw > 0.001f && vz < -0.001f) {
-                            float ccx = proj.m0*vx + proj.m4*vy + proj.m8*vz  + proj.m12*vw;
-                            float ccy = proj.m1*vx + proj.m5*vy + proj.m9*vz  + proj.m13*vw;
-                            projData[slot*4 + 0] = (ccx / cw * 0.5f + 0.5f) * (gX_F32)rw;
-                            projData[slot*4 + 1] = (ccy / cw * 0.5f + 0.5f) * (gX_F32)rh;
-                            float depth = -vz;
-                            projData[slot*4 + 2] = radius * projScaleY / (depth > 0.05f ? depth : 0.05f);
-                            projData[slot*4 + 3] = 0.0f;
-                        }
-                    }
+                gX_F32 cx = 0.0f, cy = 0.0f, sr = 0.0f;
+                gX_I32 coverage = Cluster_LightScreen(light,
+                    camera.camera3D.position, camera.frustum.near,
+                    &view, &proj, projScaleY, rw, rh, &cx, &cy, &sr);
+                if (coverage == 2) {
+                    projData[slot*4 + 3] = 1.0f;
+                } else if (coverage == 1) {
+                    projData[slot*4 + 0] = cx;
+                    projData[slot*4 + 1] = cy;
+                    projData[slot*4 + 2] = sr;
+                    projData[slot*4 + 3] = 0.0f;
                 }
             }
         }

@@ -193,3 +193,20 @@ variant, runs the showcase with 64 total lights (60 injected), and enables
 compared bit-for-bit with the CPU reference; a nonzero tile or word mismatch
 fails the target. The projected-light SSBO is heap-slot indexed, matching the
 fragment light SSBO and preserving holes as inactive entries.
+
+## 12. Near-plane and behind-camera coverage (2026-11-19)
+
+The original CPU/compute projection added a light only when its center
+projected in front of the near plane. A point/spot light behind the camera can
+still illuminate visible geometry and produce a PBR specular highlight, so
+that light must be included even though its center has a non-positive clip
+`w`. `Cluster_LightScreen` now treats the light as an influence sphere:
+
+- if the sphere reaches the camera/near plane, conservatively add it to every
+  tile (`coverage == 2`; the compute projection stores a `w = 1` sentinel);
+- if it lies entirely behind the near plane, skip it;
+- otherwise project its center and screen radius as before.
+
+The CPU grid and compute kernel share the same decision.
+`light-culling-specular-check` pins the witness with a shiny sphere and a
+light behind the camera, including clustered/unclustered parity and repeat.
