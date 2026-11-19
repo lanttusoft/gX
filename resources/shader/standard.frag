@@ -162,6 +162,7 @@ uniform vec2 heightMapOffset = vec2(0.0,0.0);
 //    detail normal blends in tangent space.
 uniform int hasDetailNormalMap = 0;
 uniform float detailNormalMapFactor = 1.0;
+uniform float detailNormalMix = 1.0;
 uniform vec2 detailNormalMapScale = vec2(1.0);
 uniform vec2 detailNormalMapOffset = vec2(0.0);
 uniform int hasDetailHeightMap = 0;
@@ -471,8 +472,10 @@ vec3 calc_normal(vec2 texCoords) {
         if (hasDetailNormalMap == 1) {
             vec2 detailCoord = detailNormalMapScale * texCoords - detailNormalMapOffset;
             vec3 detail = texture(detailNormalMap, detailCoord).rbg * 2.0 - 1.0;
-            mapNormal = normalize(vec3(mapNormal.xy + detail.xy * detailNormalMapFactor,
-                mapNormal.z * detail.z));
+            vec3 combined = normalize(vec3(mapNormal.xy
+                + detail.xy * detailNormalMapFactor, mapNormal.z * detail.z));
+            mapNormal = normalize(mix(mapNormal, combined,
+                clamp(detailNormalMix, 0.0, 1.0)));
         }
         normal = mix(vec3(0.0,1.0,0.0), mapNormal, normalMapFactor);
     }
@@ -494,8 +497,10 @@ vec3 calc_ssr_normal(vec2 texCoords) {
         if (hasDetailNormalMap == 1) {
             vec2 detailCoord = detailNormalMapScale * texCoords - detailNormalMapOffset;
             vec3 detail = texture(detailNormalMap, detailCoord).rbg * 2.0 - 1.0;
-            mapNormal = normalize(vec3(mapNormal.xy + detail.xy * detailNormalMapFactor,
-                mapNormal.z * detail.z));
+            vec3 combined = normalize(vec3(mapNormal.xy
+                + detail.xy * detailNormalMapFactor, mapNormal.z * detail.z));
+            mapNormal = normalize(mix(mapNormal, combined,
+                clamp(detailNormalMix, 0.0, 1.0)));
         }
         mapNormal = normalize(mix(vec3(0.0, 1.0, 0.0), mapNormal, normalMapFactor));
         normal = normalize(transpose(fs_in.matTNB) * mapNormal);

@@ -8132,6 +8132,8 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
             model->params.hasDetailNormalMap = detailNormal ? 1 : 0;
         ImGui::DragFloat("detail normal strength",
             &model->params.detailNormalMapFactor, 0.02f, 0.0f, 4.0f);
+        ImGui::DragFloat("detail normal mix",
+            &model->params.detailNormalMix, 0.01f, 0.0f, 1.0f);
         ImGui::DragFloat2("detail normal scale",
             (float *)&model->params.detailNormalMapScale, 0.05f, 0.01f, 100.0f);
         ImGui::DragFloat2("detail normal offset",

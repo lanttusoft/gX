@@ -186,6 +186,7 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     GFX_SHADER_GETLOC(detailNormalMapScale)
     GFX_SHADER_GETLOC(detailNormalMapOffset)
     GFX_SHADER_GETLOC(detailNormalMapFactor)
+    GFX_SHADER_GETLOC(detailNormalMix)
     GFX_SHADER_GETLOC(hasDetailHeightMap)
     GFX_SHADER_GETLOC(detailHeightMap)
     GFX_SHADER_GETLOC(detailHeightMapScale)

@@ -83,14 +83,17 @@ def main():
     detail = json.loads(DETAIL_PRESET.read_text())
     OUT.mkdir(parents=True, exist_ok=True)
 
-    def detail_variant(name, normal_on, height_on):
+    def detail_variant(name, normal_on, height_on, keep_injected=False,
+                       normal_mix=None):
         document = copy.deepcopy(detail)
         params = document["models"][0]["params"]
         params["hasDetailNormalMap"] = normal_on
         params["hasDetailHeightMap"] = height_on
-        if not normal_on:
+        if normal_mix is not None:
+            params["detailNormalMix"] = normal_mix
+        if not normal_on and not keep_injected:
             params["injectedDetailNormalMapID"] = -1
-        if not height_on:
+        if not height_on and not keep_injected:
             params["injectedDetailHeightMapID"] = -1
         path = OUT / f"detail_{name}.json"
         path.write_text(json.dumps(document, indent=2) + "\n")
@@ -116,6 +119,20 @@ def main():
                           ("--gfx-editor",)),
         "detail_both": ("--gfx", detail_env(detail_variant("both", True, True)),
                         ("--gfx-editor",)),
+        #ai: injected IDs remain bound while the authoring flags are off; the
+        #    forced-on draw path would make this differ from detail_off.
+        "detail_off_kept": ("--gfx",
+                            detail_env(detail_variant("off_kept", False, False,
+                                                      keep_injected=True)),
+                            ("--gfx-editor",)),
+        "detail_mix0": ("--gfx",
+                        detail_env(detail_variant("mix0", True, False,
+                                                  normal_mix=0.0)),
+                        ("--gfx-editor",)),
+        "detail_mix1": ("--gfx",
+                        detail_env(detail_variant("mix1", True, False,
+                                                  normal_mix=1.0)),
+                        ("--gfx-editor",)),
     }
     detail_shots = pool.capture_all(detail_requests, shot_frame=60)
     missing = sorted(set(detail_requests) - set(detail_shots))
@@ -132,6 +149,21 @@ def main():
         print(f"logo {name:8s} {mean:10.3f}  {frac:7.4f}")
         if mean < 0.05 or frac < 0.0005:
             raise RuntimeError(f"detail {name} produced no measurable image change")
+    kept = image(detail_shots["detail_off_kept"])
+    kept_delta = delta(detail_base, kept)
+    print(f"logo off-kept {kept_delta[0]:10.3f}  {kept_delta[1]:7.4f}")
+    if kept_delta[0] != 0.0 or kept_delta[1] != 0.0:
+        raise RuntimeError(
+            "injected detail maps ignored the authored disable flags")
+    mix0_delta = delta(detail_base, image(detail_shots["detail_mix0"]))
+    mix1_delta = delta(image(detail_shots["detail_normal"]),
+                       image(detail_shots["detail_mix1"]))
+    print(f"logo mix0      {mix0_delta[0]:10.3f}  {mix0_delta[1]:7.4f}")
+    print(f"logo mix1      {mix1_delta[0]:10.3f}  {mix1_delta[1]:7.4f}")
+    if mix0_delta[0] != 0.0 or mix0_delta[1] != 0.0:
+        raise RuntimeError("detailNormalMix=0 did not isolate the base normal")
+    if mix1_delta[0] != 0.0 or mix1_delta[1] != 0.0:
+        raise RuntimeError("detailNormalMix=1 did not match the detail layer")
     print("MATERIAL-MAPS: PASS")
 
 

@@ -86,6 +86,11 @@ ray origin stay on the macro surface. Do not write parallax height into depth.
   `reflectionPlaneHeight`.
 - `GX_TANGENT_NORMAL` is the single predicate for tangent-space normal
   transforms, including detail-only maps.
+- Injected normal/detail IDs do not override the authored `hasNormalMap`,
+  `hasDetailNormalMap` or `hasDetailHeightMap` flags. `detailNormalMix` is the
+  0..1 blend between the base normal and the combined detail normal;
+  `detailNormalMapFactor` remains the layer strength. Both the forward and SSR
+  normal consumers use the same blend.
 
 ## Beyond reflections
 

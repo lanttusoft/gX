@@ -1065,15 +1065,17 @@ static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
     gX_Shader_SetValue_Int(shader, locations->hasNormalMapLoc, hasNormalMap);
     gX_Shader_SetValue_Int(shader, locations->hasHeightMapLoc, hasHeightMap);
     gX_Shader_SetValue_Int(shader, locations->hasDetailNormalMapLoc,
-        planarDetailNormal);
+        planarDetailNormal && model->params.hasDetailNormalMap);
     gX_Shader_SetValue_Int(shader, locations->hasDetailHeightMapLoc,
-        planarDetailHeight);
+        planarDetailHeight && model->params.hasDetailHeightMap);
     gX_Shader_SetValue_V2(shader, locations->detailNormalMapScaleLoc,
         model->params.detailNormalMapScale);
     gX_Shader_SetValue_V2(shader, locations->detailNormalMapOffsetLoc,
         model->params.detailNormalMapOffset);
     gX_Shader_SetValue_Float(shader, locations->detailNormalMapFactorLoc,
         model->params.detailNormalMapFactor);
+    gX_Shader_SetValue_Float(shader, locations->detailNormalMixLoc,
+        model->params.detailNormalMix);
     gX_Shader_SetValue_V2(shader, locations->detailHeightMapScaleLoc,
         model->params.detailHeightMapScale);
     gX_Shader_SetValue_V2(shader, locations->detailHeightMapOffsetLoc,

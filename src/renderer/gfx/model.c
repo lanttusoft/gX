@@ -871,6 +871,7 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->params.hasDetailNormalMap = false;
     model->params.injectedDetailNormalMapID = -1;
     model->params.detailNormalMapFactor = 1.0f;
+    model->params.detailNormalMix = 1.0f;
     model->params.detailNormalMapScale = (gX_F32v2){1.0f,1.0f};
     model->params.detailNormalMapOffset = (gX_F32v2){0.0f,0.0f};
     model->params.hasDetailHeightMap = false;
@@ -2051,23 +2052,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_U32 injectedMapIDs[gX_MATERIAL_MAP_HEIGHT + 1] = {0};
         gX_RendererGFX_Shader *rshader = &gfx->shader;
         gX_Shader shaderProg = rshader->shader;
-        //opencode: injected material-purpose maps must enable their shader
-        //   feature before the per-model uniform upload below.
-        if (model->params.injectedNormalMapID >= 0)
-            model->params.hasNormalMap = 1;
-        //ai: injected detail maps are enabled per draw so a preset can switch
-        //    the logo overlay on/off without reloading the mesh.
-        if (model->params.injectedDetailNormalMapID >= 0)
-            model->params.hasDetailNormalMap = 1;
-        if (model->params.injectedDetailHeightMapID >= 0)
-            model->params.hasDetailHeightMap = 1;
-        for (gX_I32 mapSlot = 0; mapSlot < gX_GFX_MODEL_TEXTURE_SLOTS; mapSlot++) {
-            if (model->textureID[mapSlot] < 0) continue;
-            if (model->texturePurpose[mapSlot] == gX_MATERIAL_MAP_NORMAL)
-                model->params.hasNormalMap = 1;
-            if (model->texturePurpose[mapSlot] == gX_MATERIAL_MAP_HEIGHT)
-                model->params.hasHeightMap = 1;
-        }
+        //ai: injected maps are enabled when they are injected; the per-model
+        //    has* flags remain the authoring toggles after that. Forcing them
+        //    here made the editor checkbox impossible to turn off.
         gX_I1 oracleGpuOn = gX_RendererGFX_OracleGPU_Enabled();
         gX_I1 oracleMatteOn = getenv("GX_T_ORACLE_MATTE")
             && getenv("GX_T_ORACLE_MATTE")[0] != '0';
@@ -2113,6 +2100,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailNormalMapScaleLoc, model->params.detailNormalMapScale);
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailNormalMapOffsetLoc, model->params.detailNormalMapOffset);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.detailNormalMapFactorLoc, model->params.detailNormalMapFactor);
+        gX_Shader_SetValue_Float(shaderProg, rshader->locations.detailNormalMixLoc, model->params.detailNormalMix);
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailHeightMapScaleLoc, model->params.detailHeightMapScale);
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.detailHeightMapOffsetLoc, model->params.detailHeightMapOffset);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.detailHeightMapFactorLoc, model->params.detailHeightMapFactor);
@@ -2147,9 +2135,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             }
         }
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasDetailNormalMapLoc,
-            detailNormalBound);
+            detailNormalBound && model->params.hasDetailNormalMap);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasDetailHeightMapLoc,
-            detailHeightBound);
+            detailHeightBound && model->params.hasDetailHeightMap);
         //ai: the parallax quality selector must be uploaded per model so the
         //    editor's detail-relief tuning works and mode 0 is a real fallback.
         if (rshader->locations.parallaxModeLoc >= 0)
@@ -2405,7 +2393,6 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (injTex && gfx->textures.meta[model->params.injectedNormalMapID].USED) {
                 meshmaterial->maps[gX_MATERIAL_MAP_NORMAL].texture = injTex->wrapper.texture;
                 injectedMapIDs[gX_MATERIAL_MAP_NORMAL] = injTex->wrapper.texture.id;
-                if (!model->params.hasNormalMap) model->params.hasNormalMap = true;
             }
         }
         //opencode: dynamic cubemap — override material cubemap for models with enableReflections.

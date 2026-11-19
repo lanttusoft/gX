@@ -295,6 +295,8 @@ typedef struct gX_RendererGFX_Model_Parameters {
     gX_I1       hasDetailNormalMap;
     gX_I32      injectedDetailNormalMapID; // gfx->textures index, -1=off
     gX_F32      detailNormalMapFactor;
+    //ai: 0 = base normal only, 1 = full combined detail blend.
+    gX_F32      detailNormalMix;
     gX_F32v2    detailNormalMapScale;
     gX_F32v2    detailNormalMapOffset;
     gX_I1       hasDetailHeightMap;

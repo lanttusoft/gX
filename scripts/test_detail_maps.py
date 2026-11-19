@@ -48,13 +48,15 @@ class DetailMapContract(unittest.TestCase):
         self.assertIn("uniform sampler2D detailNormalMap, detailHeightMap;",
                       self.shader)
         for name in ("hasDetailNormalMap", "detailNormalMapFactor",
-                     "detailNormalMapScale", "detailNormalMapOffset",
-                     "hasDetailHeightMap", "detailHeightMapFactor",
-                     "detailHeightMapScale", "detailHeightMapOffset"):
+                     "detailNormalMix", "detailNormalMapScale",
+                     "detailNormalMapOffset", "hasDetailHeightMap",
+                     "detailHeightMapFactor", "detailHeightMapScale",
+                     "detailHeightMapOffset"):
             self.assertIn(name, self.shader)
         self.assertGreaterEqual(self.shader.count("hasDetailNormalMap == 1"), 2)
         self.assertIn("detail.xy * detailNormalMapFactor", self.shader)
         self.assertIn("mapNormal.z * detail.z", self.shader)
+        self.assertEqual(self.shader.count("clamp(detailNormalMix, 0.0, 1.0)"), 2)
         self.assertIn("detail * detailHeightMapFactor", self.shader)
         #ai: each detail layer is usable on its own; the base layer is optional.
         self.assertIn("hasHeightMap == 0 && hasDetailHeightMap == 0",
@@ -64,9 +66,10 @@ class DetailMapContract(unittest.TestCase):
 
     def test_model_params_schema_and_units(self):
         for field in ("injectedDetailNormalMapID", "injectedDetailHeightMapID",
-                      "detailNormalMapFactor", "detailNormalMapScale",
-                      "detailNormalMapOffset", "detailHeightMapFactor",
-                      "detailHeightMapScale", "detailHeightMapOffset"):
+                      "detailNormalMapFactor", "detailNormalMix",
+                      "detailNormalMapScale", "detailNormalMapOffset",
+                      "detailHeightMapFactor", "detailHeightMapScale",
+                      "detailHeightMapOffset"):
             self.assertIn(field, self.model_h)
             self.assertIn(f'"{field}"', self.schema)
         self.assertIn("gX_GFX_TEXUNIT_DETAIL_NORMAL", self.constants)
@@ -79,8 +82,25 @@ class DetailMapContract(unittest.TestCase):
         self.assertIn("Detail maps (logo overlay)", self.editor)
         self.assertIn("Inject detail normal", self.editor)
         self.assertIn("Inject detail height", self.editor)
+        self.assertIn("detail normal mix", self.editor)
         self.assertIn("Clear detail normal", self.editor)
         self.assertIn("Clear detail height", self.editor)
+
+    def test_injected_flags_respect_authoring_toggle(self):
+        model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
+        self.assertNotIn(
+            "if (model->params.injectedNormalMapID >= 0)\n"
+            "            model->params.hasNormalMap = 1;", model_c)
+        self.assertNotIn(
+            "if (model->params.injectedDetailNormalMapID >= 0)\n"
+            "            model->params.hasDetailNormalMap = 1;", model_c)
+        self.assertNotIn(
+            "if (!model->params.hasNormalMap) "
+            "model->params.hasNormalMap = true;", model_c)
+        inject = self.editor.index("static gX_I0 gfx_model_inject_normal")
+        body = self.editor[inject:self.editor.index(
+            "static gX_I32 gfx_model_inject_detail_texture", inject)]
+        self.assertIn("model->params.hasNormalMap = 1;", body)
 
     def test_logo_maps_match_the_generator(self):
         for path in (HEIGHT, NORMAL, GEN):

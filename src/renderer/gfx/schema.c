@@ -472,6 +472,7 @@ static gX_SchemaField gfx_model_params_fields[] = {
     GX_SCHEMA_BOOL("hasDetailNormalMap", gX_RendererGFX_Model_Parameters, hasDetailNormalMap),
     GX_SCHEMA_I32("injectedDetailNormalMapID", gX_RendererGFX_Model_Parameters, injectedDetailNormalMapID),
     GX_SCHEMA_F32("detailNormalMapFactor", gX_RendererGFX_Model_Parameters, detailNormalMapFactor),
+    GX_SCHEMA_F32("detailNormalMix", gX_RendererGFX_Model_Parameters, detailNormalMix),
     GX_SCHEMA_V2("detailNormalMapScale", gX_RendererGFX_Model_Parameters, detailNormalMapScale),
     GX_SCHEMA_V2("detailNormalMapOffset", gX_RendererGFX_Model_Parameters, detailNormalMapOffset),
     GX_SCHEMA_BOOL("hasDetailHeightMap", gX_RendererGFX_Model_Parameters, hasDetailHeightMap),

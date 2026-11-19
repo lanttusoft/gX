@@ -144,6 +144,7 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  detailNormalMapScaleLoc;
     gX_I32  detailNormalMapOffsetLoc;
     gX_I32  detailNormalMapFactorLoc;
+    gX_I32  detailNormalMixLoc;
     gX_I32  hasDetailHeightMapLoc;
     gX_I32  detailHeightMapLoc;
     gX_I32  detailHeightMapScaleLoc;
