@@ -85,6 +85,53 @@ def require_sane(tag, image):
         raise RuntimeError(f"{tag}: magenta sentinel survives")
 
 
+def neutral_bloom_case():
+    #ai: Neutral is a display operator, not the Raw look mask. Bloom must still
+    #    change the image and the trace must report neutral/aces/agx/raw.
+    with tempfile.TemporaryDirectory(prefix="display_neutral_",
+                                     dir="/tmp/opencode") as temporary:
+        root = Path(temporary)
+        shots = {}
+        for tag, bloom in (("on", "1"), ("off", "0"), ("repeat", "1")):
+            directory = root / tag
+            directory.mkdir()
+            environment = audit.scene_env({
+                "GX_FIXED_DT": "0.0166666667",
+                "GX_NO_AE": "1",
+                "GX_TONEMAP_TRACE": "1",
+                "GX_T_HUD": "0",
+                "GX_T_TAA": "0",
+                "GX_T_FXAA": "0",
+                "GX_T_SSAO": "0",
+                "GX_T_SSR": "0",
+                "GX_T_REFL": "0",
+                "GX_T_BLOOM": bloom,
+            }, clean=True)
+            result = audit.run_scene(
+                "--showcase-y2k", environment, width=800, height=600,
+                fps=None, frames=41, shot_frame=40,
+                screenshot_dir=directory, timeout=120, check=True)
+            log = audit.strip_ansi(result.stdout or "")
+            if "DISPLAY: raw=0 neutral=1 aces=0 agx=0" not in log:
+                raise RuntimeError(f"neutral trace missing ({tag})")
+            shot = audit.newest_shot(directory)
+            if shot is None:
+                raise RuntimeError(f"neutral bloom capture missing ({tag})")
+            shots[tag] = audit.load_rgb(shot)
+            require_sane(f"neutral_{tag}", shots[tag])
+        delta = np.abs(shots["on"] - shots["off"])
+        mean = float(delta.mean())
+        changed = int((delta.max(axis=2) > 2).sum())
+        if mean < 0.20 or changed < 1000:
+            raise RuntimeError(
+                f"neutral display disabled bloom: mean={mean:.4f} "
+                f"changed={changed}")
+        repeat = np.abs(shots["on"] - shots["repeat"])
+        if int(repeat.max()) != 0:
+            raise RuntimeError("neutral bloom repeat is not exact")
+        print(f"neutral bloom: mean={mean:.3f} changed={changed} repeat exact")
+
+
 def main():
     if not audit.BIN.is_file():
         print("DISPLAY_RAW_CHECK: missing binary", file=sys.stderr)
@@ -137,11 +184,12 @@ def main():
                 if f"DISPLAY: {want}" not in log:
                     raise RuntimeError(
                         f"{tag}: display trace missing {want}")
+            neutral_bloom_case()
     except (OSError, ValueError, RuntimeError) as error:
         print(f"DISPLAY_RAW_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("DISPLAY_RAW_CHECK: PASS raw bypass exact, filmic/raw distinct, "
-          "SSR solo visible, LDR fallback live")
+          "SSR solo visible, LDR fallback live, neutral bloom live")
     return 0
 
 

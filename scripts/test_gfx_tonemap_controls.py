@@ -28,8 +28,10 @@ class GfxTonemapControlsContract(unittest.TestCase):
         transform = self.panel.index('ImGui::Combo("display transform"')
         gamma = self.panel.index('ImGui::Checkbox("gamma correction"')
         self.assertLess(transform, gamma)
-        for label in ("Raw", "Reinhard", "ACES", "AgX"):
+        for label in ("Neutral", "Reinhard", "ACES", "AgX"):
             self.assertIn(f'"{label}"', self.panel)
+        self.assertIn("ENABLE_RAW_OUTPUT = 0;", self.panel)
+        self.assertIn("ENABLE_NEUTRAL_DISPLAY = tonemapper == 0;", self.panel)
 
     def test_raw_look_is_reversible_and_explains_post_bypass(self):
         self.assertIn("Raw look (bypass optional post)", self.panel)

@@ -9540,12 +9540,15 @@ static gX_I0 gfx_look_panel(gX_RendererGFX *gfx) {
         ImGui::DragFloat("rim power", &gfx->state.rimPower, 0.01f, 0.1f, 8.0f);
         gfx_color_edit("rim color", &gfx->state.rimColor);
     }
-    const gX_I8 *tonemappers[] = { "Raw", "Reinhard", "ACES", "AgX" };
-    int tonemapper = gfx->state.ENABLE_RAW_OUTPUT ? 0
-        : (gfx->state.ENABLE_AGX_TONEMAP ? 3
-            : (gfx->state.ENABLE_ACES_TONEMAP ? 2 : 1));
+    const gX_I8 *tonemappers[] = { "Neutral", "Reinhard", "ACES", "AgX" };
+    int tonemapper = gfx->state.ENABLE_AGX_TONEMAP ? 3
+        : (gfx->state.ENABLE_ACES_TONEMAP ? 2
+            : (gfx->state.ENABLE_NEUTRAL_DISPLAY ? 0 : 1));
     if (ImGui::Combo("display transform", &tonemapper, tonemappers, 4)) {
-        gfx->state.ENABLE_RAW_OUTPUT = tonemapper == 0;
+        //ai: choosing a transform leaves the Raw diagnostic look. Neutral is a
+        //    display operator only; bloom/post remain active.
+        gfx->state.ENABLE_RAW_OUTPUT = 0;
+        gfx->state.ENABLE_NEUTRAL_DISPLAY = tonemapper == 0;
         gfx->state.ENABLE_ACES_TONEMAP = tonemapper == 2;
         gfx->state.ENABLE_AGX_TONEMAP = tonemapper == 3;
     }

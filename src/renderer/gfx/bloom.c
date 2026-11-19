@@ -353,6 +353,9 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
         loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableAgX");
         if (loc >= 0) gX_RHI_UniformInt(loc,
             (!raw && gfx->state.ENABLE_AGX_TONEMAP) ? 1 : 0);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "neutralDisplay");
+        if (loc >= 0) gX_RHI_UniformInt(loc,
+            (!raw && gfx->state.ENABLE_NEUTRAL_DISPLAY) ? 1 : 0);
         loc = gX_RHI_GetUniformLocation(tonemapS.id, "rawDisplay");
         if (loc >= 0) gX_RHI_UniformInt(loc, raw ? 1 : 0);
         loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableGamma");
@@ -397,13 +400,15 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
             gX_I32 signature = (raw ? 1 : 0)
                 | (gfx->state.ENABLE_ACES_TONEMAP ? 2 : 0)
                 | (gfx->state.ENABLE_AGX_TONEMAP ? 4 : 0)
-                | (gfx->state.ENABLE_GAMMA_CORRECTION ? 8 : 0);
+                | (gfx->state.ENABLE_GAMMA_CORRECTION ? 8 : 0)
+                | (gfx->state.ENABLE_NEUTRAL_DISPLAY ? 16 : 0);
             static gX_I32 tracedSignature = -1;
             if (signature != tracedSignature) {
                 tracedSignature = signature;
                 gX_TraceLog(gX_LOG_NOTICE,
-                    "DISPLAY: raw=%d aces=%d agx=%d gamma=%d hdr=%u target=%u",
-                    raw, gfx->state.ENABLE_ACES_TONEMAP,
+                    "DISPLAY: raw=%d neutral=%d aces=%d agx=%d gamma=%d hdr=%u target=%u",
+                    raw, gfx->state.ENABLE_NEUTRAL_DISPLAY,
+                    gfx->state.ENABLE_ACES_TONEMAP,
                     gfx->state.ENABLE_AGX_TONEMAP,
                     gfx->state.ENABLE_GAMMA_CORRECTION,
                     source.id, displayTgt->texture.id);

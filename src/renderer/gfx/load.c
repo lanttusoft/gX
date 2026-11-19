@@ -325,10 +325,12 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
 
     //opencode: bindless textures — off by default (opt-in; requires GL 4.x + extension).
     gfx->state.ENABLE_BINDLESS = false;
-    //opencode: ACES tone mapping — on by default (strictly better than Reinhard).
-    gfx->state.ENABLE_ACES_TONEMAP = true;
+    //ai: neutral display by default. ACES/AgX remain explicit authored
+    //    choices; Raw is a separate diagnostic look, not the default transform.
+    gfx->state.ENABLE_ACES_TONEMAP = false;
+    gfx->state.ENABLE_AGX_TONEMAP = false;
+    gfx->state.ENABLE_NEUTRAL_DISPLAY = true;
     gfx->state.ENABLE_RAW_OUTPUT = false;
-    { const char* nx = getenv("GX_NO_AGX"); gfx->state.ENABLE_AGX_TONEMAP = !(nx && nx[0]=='1'); }   //opencode: v0.3-M1 — AgX default
     gfx->state.ENABLE_GAMMA_CORRECTION = true;
     gfx->state.ENABLE_STENCIL = false;
     gfx->state.ENABLE_STENCIL_OUTLINE = false;

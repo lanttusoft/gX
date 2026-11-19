@@ -111,7 +111,8 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
         gfx->state.ENABLE_RAW_OUTPUT ? 1u : 0u,
         gfx->state.ENABLE_GAMMA_CORRECTION ? 1u : 0u,
         gfx->state.ENABLE_ACES_TONEMAP ? 1u : 0u,
-        gfx->state.ENABLE_AGX_TONEMAP ? 1u : 0u
+        gfx->state.ENABLE_AGX_TONEMAP ? 1u : 0u,
+        gfx->state.ENABLE_NEUTRAL_DISPLAY ? 1u : 0u
     };
     for (gX_U32 index = 0; index < sizeof(flags) / sizeof(flags[0]); index++)
         signature = gX_RendererGFX_TAA_HashU32(signature, flags[index]);

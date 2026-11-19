@@ -161,7 +161,12 @@ Exactly one display transform runs per presented frame.
   this is an approximation, not the piecewise sRGB OETF).
 - Owns: exposure, tone-map operator selection, gamma-2.2 transfer, quantization
   dither.
-- Mode set: `Raw` (clamp + exposure + gamma only), `Reinhard`, `ACES`, `AgX`.
+- Mode set: `Neutral` (exposure + clamp + transfer only; bloom and optional
+  post still run), `Raw` (the same display math, but the separate Raw look
+  mask bypasses optional post), `Reinhard`, `ACES`, `AgX`.
+- Neutral is the engine default. ACES/AgX are authored opt-ins, not defaults.
+  Selecting a display transform in the editor leaves the Raw look; the Raw
+  button is the explicit optional-post bypass.
 - Freshness: `displayFresh` currently certifies a successful draw submission,
   admitted metadata and the required `sceneTex` interface, not a GPU readback
   of the pixels. Readback-verified freshness remains a gate gap.

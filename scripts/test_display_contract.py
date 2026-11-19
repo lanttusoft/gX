@@ -21,6 +21,7 @@ SCENE = ROOT / "src/renderer/gfx/scene.c"
 STATE = ROOT / "src/renderer/gfx.h"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
+TAA = ROOT / "src/renderer/gfx/taa.c"
 
 
 class DisplayContract(unittest.TestCase):
@@ -36,6 +37,7 @@ class DisplayContract(unittest.TestCase):
         cls.state = STATE.read_text()
         cls.schema = SCHEMA.read_text()
         cls.editor = EDITOR.read_text()
+        cls.taa = TAA.read_text()
 
     def test_bloom_compose_has_no_display_math(self):
         for forbidden in ("toneMapACES", "toneMapAgX", "toneMapReinhard",
@@ -48,11 +50,12 @@ class DisplayContract(unittest.TestCase):
         self.assertIn("ssgiTex", self.bloom_frag)
 
     def test_tonemap_owns_display_and_raw(self):
-        for required in ("rawDisplay", "toneMapACES", "toneMapAgX",
-                         "toneMapReinhard", "linearToSrgb", "ditherMode",
-                         "vignette", "saturation", "contrast"):
+        for required in ("rawDisplay", "neutralDisplay", "toneMapACES",
+                         "toneMapAgX", "toneMapReinhard", "linearToSrgb",
+                         "ditherMode", "vignette", "saturation", "contrast"):
             self.assertIn(required, self.tonemap_frag)
         self.assertIn("rawDisplay == 1", self.tonemap_frag)
+        self.assertIn("neutralDisplay == 1", self.tonemap_frag)
         self.assertIn("clamp(color * exposure", self.tonemap_frag)
 
     def test_bloom_draw_always_runs_tonemap(self):
@@ -90,6 +93,16 @@ class DisplayContract(unittest.TestCase):
         self.assertIn(
             "ENABLE_RAW_OUTPUT = gfx->state.ENABLE_RAW_OUTPUT ? 0 : 1",
             self.editor)
+
+    def test_neutral_is_default_and_separate_from_raw_look(self):
+        self.assertIn("ENABLE_NEUTRAL_DISPLAY = true", self.load)
+        self.assertIn("ENABLE_ACES_TONEMAP = false", self.load)
+        self.assertIn("ENABLE_AGX_TONEMAP = false", self.load)
+        self.assertIn("ENABLE_NEUTRAL_DISPLAY", self.state)
+        self.assertIn('"ENABLE_NEUTRAL_DISPLAY"', self.schema)
+        self.assertIn('"Neutral"', self.editor)
+        self.assertIn("gfx->state.ENABLE_RAW_OUTPUT = 0;", self.editor)
+        self.assertIn("ENABLE_NEUTRAL_DISPLAY", self.taa)
 
     def test_tonemap_debug_hook_selects_raw_when_off(self):
         self.assertIn("ENABLE_RAW_OUTPUT = t ? 0 : 1", self.scene)

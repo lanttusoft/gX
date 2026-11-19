@@ -174,6 +174,10 @@ typedef struct gX_RendererGFX_State {
     gX_I1   ENABLE_ACES_TONEMAP;
     //opencode: v0.3-M1 — AgX display transform (Sobotka), precedence over ACES
     gX_I1   ENABLE_AGX_TONEMAP;
+    //ai: neutral display operator: exposure, clamp and transfer only. Bloom and
+    //    the optional post chain keep running; unlike the Raw look this is not
+    //    an effect-mask switch.
+    gX_I1   ENABLE_NEUTRAL_DISPLAY;
     //ai: Raw display transform. Bypasses filmic mapping, vignette, grading,
     //    dither and the optional post chain; exposure + gamma remain. It does
     //    not mutate the authored effect flags.

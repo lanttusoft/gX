@@ -291,8 +291,8 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
     if (getenv("GX_T_OCCL")) gfx->state.ENABLE_OCCLUSION_CULLING = (gX_I1)atoi(getenv("GX_T_OCCL"));
     //opencode: oracle - tonemap force hook (numeric debug echoes must reach
     //   the capture un-remapped: ACES/AgX/gamma would corrupt absolute UVs)
-    //ai: the display transform now runs even when bloom is off, so t=0 must
-    //    select the Raw operator rather than leaving the Reinhard fallback on.
+    //ai: the display transform now runs even when bloom is off. The debug hook
+    //    keeps the Raw operator for numeric echoes; the default path is Neutral.
     if (getenv("GX_T_TONEMAP")) {
         gX_I1 t = (gX_I1)atoi(getenv("GX_T_TONEMAP"));
         gfx->state.ENABLE_RAW_OUTPUT = t ? 0 : 1;

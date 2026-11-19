@@ -337,6 +337,9 @@ are in `docs/editors.md`.
   1.5/s, slow toward dark 0.6/s), clamps to [0.25, 6.0] and drives the same
   `exposure` uniform so bloom extract sees consistent brightness.
 - Overrides: `GX_NO_AE=1` disables adaptation; `GX_NO_AGX=1` falls back to ACES.
+- Current default (2026-11-19): **Neutral** display (exposure + clamp +
+  transfer); ACES/AgX are authored opt-ins. The editor's Raw look remains a
+  separate optional-post bypass.
 - Roadmap next (shipped through v0.3.2): GTAO -> volumetric fog ->
   SSGI (denoise + multibounce, default-on) -> Forward+ tile clustering
   (CPU-culled). Next frontier: lift the Forward+ 32-slot uniform ceiling

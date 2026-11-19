@@ -839,7 +839,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "display transform and Raw operator."
+description = "display transform and Raw operator; neutral display keeps bloom, Raw look bypasses post."
 
 [gate.led-cluster]
 script = "led_cluster_check.py"

@@ -38,8 +38,8 @@ class DisplaySharedTonemapContract(unittest.TestCase):
                 "gX_Drawing_DrawScreenQuad(0, 0, displayWidth, displayHeight)"),
             1)
         for uniform in ("exposure", "vignette", "saturation", "contrast",
-                        "enableACES", "enableAgX", "rawDisplay",
-                        "enableGamma", "ditherMode"):
+                        "enableACES", "enableAgX", "neutralDisplay",
+                        "rawDisplay", "enableGamma", "ditherMode"):
             self.assertIn(f'"{uniform}"', self.bloom_c)
 
     def test_ray_preview_uses_the_shared_transform_and_fails_closed(self):

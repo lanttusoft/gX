@@ -13,6 +13,7 @@ uniform float saturation = 1.0;
 uniform float contrast = 1.0;
 uniform int enableACES = 1;
 uniform int enableAgX = 0;
+uniform int neutralDisplay = 0;
 uniform int rawDisplay = 0;
 uniform int enableGamma = 1;
 uniform int ditherMode = 1;
@@ -120,6 +121,14 @@ void main() {
         color = toneMapAgX(color);
     else if (enableACES == 1)
         color = toneMapACES(color);
+    else if (neutralDisplay == 1) {
+        //ai: neutral operator: exposure, clamp, transfer. No filmic curve,
+        //    vignette, grading or dither; bloom was already composed in HDR.
+        color = clamp(color * exposure, 0.0, 1.0);
+        if (enableGamma == 1) color = linearToSrgb(color);
+        finalColor = vec4(color, 1.0);
+        return;
+    }
     else
         color = toneMapReinhard(color);
 
