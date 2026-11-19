@@ -1142,6 +1142,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
         gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};
         gfx->ssr.fogLutFrame = 0;
+        gfx->ssr.skyLutFrame = 0;
     }
     {
         gX_I1 GtaoActive = gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO;
@@ -1891,6 +1892,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.planarDeferLoc = gX_Shader_GetLocation(sh, "ssrPlanarDefer");
             gfx->ssr.hizMapLoc = gX_Shader_GetLocation(sh, "hizMap");
             gfx->ssr.skyLutMapLoc = gX_Shader_GetLocation(sh, "skyLutMap");
+            gfx->ssr.hasSkyLutLoc = gX_Shader_GetLocation(sh, "hasSkyLut");
+            gfx->ssr.skyLutFallbackLoc = gX_Shader_GetLocation(sh, "skyLutFallback");
             //opencode: v0.3.8 — fog delta LUT for sky escapes
             gfx->ssr.fogLutMapLoc = gX_Shader_GetLocation(sh, "fogLutMap");
             gfx->ssr.hasFogLutLoc = gX_Shader_GetLocation(sh, "hasFogLut");

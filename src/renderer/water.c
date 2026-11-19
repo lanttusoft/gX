@@ -45,6 +45,7 @@
 
 #include "renderer.h"
 #include "gfx.h"
+#include "gfx/draw.h"
 #include "gfx/features.h"
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_matrix.h"
@@ -243,6 +244,7 @@ static gX_I0 water_gpu_load(gX_I0 *arg)
     water->shader_skyBoxLoc    = gX_Shader_GetLocation(water->shader, "skyBox");
     water->shader_skyTex2DLoc  = gX_Shader_GetLocation(water->shader, "skyTex2D");
     water->shader_skyUse2DLoc  = gX_Shader_GetLocation(water->shader, "skyUse2D");
+    water->shader_skyGfxLutLoc = gX_Shader_GetLocation(water->shader, "skyGfxLut");
     water->shader_underwaterLoc = gX_Shader_GetLocation(water->shader, "underwater");
     water->shader_sunDirLoc    = gX_Shader_GetLocation(water->shader, "sunDir");
     water->shader_sunColorLoc  = gX_Shader_GetLocation(water->shader, "sunColor");
@@ -655,6 +657,7 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
 
     // Sky reflection — prefer cubemap (GFX's refl), fall back to 2D panorama
     gX_I1 skyIs2D = 0;
+    gX_I1 skyGfxLut = 0;
     if (water->gfxRef && water->gfxRef->reflection.cubeReady && water->shader_skyBoxLoc >= 0)
     {
         //opencode: v0.1.16 — GFX mode: when the procedural sky is active and
@@ -665,11 +668,13 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
         //   water draw in the pipeline.
         if (water->gfxRef->state.ENABLE_PROCEDURAL_SKY &&
             water->gfxRef->ssr.skyLut.wrapper.loadingState.loaded &&
+            gX_RendererGFX_Sky_LutFresh(water->gfxRef, 1) &&
             water->shader_skyTex2DLoc >= 0)
         {
             gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
                 water->gfxRef->ssr.skyLut.wrapper.rt.texture, 9);
             skyIs2D = 1;
+            skyGfxLut = 1;
         }
         else
         {
@@ -689,6 +694,9 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
     }
     if (water->shader_skyUse2DLoc >= 0)
         gX_Shader_SetValue_Int(sha, water->shader_skyUse2DLoc, skyIs2D ? 1 : 0);
+    if (water->shader_skyGfxLutLoc >= 0)
+        gX_Shader_SetValue_Int(sha, water->shader_skyGfxLutLoc,
+            skyGfxLut ? 1 : 0);
 
     if (water->shader_underwaterLoc >= 0)
         gX_Shader_SetValue_Int(sha, water->shader_underwaterLoc,

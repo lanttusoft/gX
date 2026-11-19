@@ -2803,11 +2803,11 @@ static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
 }
 
 //ai: only the scene background may opt into the loaded image; public LUT/capture calls remain procedural.
-static gX_I0 gfx_sky_draw_to(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect, gX_I1 ImageBackground)
+static gX_I1 gfx_sky_draw_to(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect, gX_I1 ImageBackground)
 {
-    if (gfx->proceduralSky.shader.id == 0) return;
-    if (!gfx->state.ENABLE_PROCEDURAL_SKY && !ImageBackground) return;
-    if (target.id == 0) return;
+    if (gfx->proceduralSky.shader.id == 0) return 0;
+    if (!gfx->state.ENABLE_PROCEDURAL_SKY && !ImageBackground) return 0;
+    if (target.id == 0) return 0;
 
     gX_Drawing_BeginTexture(target);
         gX_Drawing_ClearBG(gfx->sky.color);
@@ -2819,12 +2819,21 @@ static gX_I0 gfx_sky_draw_to(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1
                                 (gX_F32v3){0.0f, 1.0f, 0.0f},
                                 camera.camera3D.fovy * GX_SKY_FOV_MULTIPLIER, ImageBackground);
     gX_Drawing_EndTexture();
+    return 1;
 }
 
 //ai: preserve the existing procedural offscreen sky contract.
-gX_I0 gX_RendererGFX_Sky_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect)
+gX_I1 gX_RendererGFX_Sky_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect)
 {
-    gfx_sky_draw_to(gfx, target, equirect, 0);
+    return gfx_sky_draw_to(gfx, target, equirect, 0);
+}
+
+gX_I1 gX_RendererGFX_Sky_LutFresh(gX_RendererGFX *gfx, gX_I1 allowPrevious)
+{
+    if (!gfx || gfx->ssr.skyLutFrame == 0) return 0;
+    if (maindata.frameCount < gfx->ssr.skyLutFrame) return 0;
+    gX_U64 age = maindata.frameCount - gfx->ssr.skyLutFrame;
+    return (age == 0 || (allowPrevious && age == 1)) ? 1 : 0;
 }
 
 gX_I0 gX_RendererGFX_Draw_Sky(gX_RendererGFX *gfx)
@@ -3188,8 +3197,28 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             if (gfx->ssr.hizMapLoc >= 0 && gfx->ssr.hizTex.id > 0)
                 gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.hizMapLoc, gfx->ssr.hizTex, gX_GFX_TEXUNIT_HIZ);
-            if (gfx->ssr.skyLutMapLoc >= 0 && gfx->ssr.skyLut.wrapper.loadingState.loaded)
-                gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.skyLutMapLoc, gfx->ssr.skyLut.wrapper.rt.texture, gX_GFX_TEXUNIT_SKY_LUT);
+            {
+                gX_I1 skyFresh = gX_RendererGFX_Sky_LutFresh(gfx, 0);
+                if (gfx->ssr.skyLutMapLoc >= 0) {
+                    gX_U32 skyTex = (skyFresh
+                        && gfx->ssr.skyLut.wrapper.loadingState.loaded)
+                        ? gfx->ssr.skyLut.wrapper.rt.texture.id
+                        : gX_RHI_Tex_GetDefault();
+                    if (skyTex != 0)
+                        gX_Shader_SetValue_TextureSlot(sha,
+                            gfx->ssr.skyLutMapLoc,
+                            (gX_Texture){.id = skyTex},
+                            gX_GFX_TEXUNIT_SKY_LUT);
+                }
+                if (gfx->ssr.hasSkyLutLoc >= 0)
+                    gX_RHI_UniformInt(gfx->ssr.hasSkyLutLoc,
+                        skyFresh ? 1 : 0);
+                if (gfx->ssr.skyLutFallbackLoc >= 0)
+                    gX_RHI_Uniform_Vec3(gfx->ssr.skyLutFallbackLoc,
+                        gfx->sky.color.r / 255.0f,
+                        gfx->sky.color.g / 255.0f,
+                        gfx->sky.color.b / 255.0f);
+            }
             //opencode: v0.1.11 — dynamic reflection cubemap as the env fallback
             //   (captures behind-camera geometry; sky LUT used only when unavailable)
             gX_I1 ssrHasEnv = (gfx->reflection.cubeUpdatedThisFrame && gfx->reflection.dynamicCubemap.id > 0);

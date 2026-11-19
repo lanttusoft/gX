@@ -31,6 +31,7 @@
 #include <math.h>
 
 #include "../gfx.h"
+#include "draw.h"
 #include "features.h"
 #include "fog_volume.h"
 #include "../renderer.h"
@@ -489,6 +490,9 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
     if (!gfx->fogVolume.genShader.loaded) return;
     if (!gfx->ssr.fogLut.wrapper.loadingState.loaded) return;
     if (!gfx->ssr.skyLut.wrapper.loadingState.loaded) return;
+    //ai: the delta is against this frame's sky base; never build it from a
+    //    retained or never-produced sky LUT.
+    if (!gX_RendererGFX_Sky_LutFresh(gfx, 0)) return;
 
     gX_I32 lw = gfx->ssr.fogLut.wrapper.width;
     gX_I32 lh = gfx->ssr.fogLut.wrapper.height;

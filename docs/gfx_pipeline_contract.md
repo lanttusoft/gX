@@ -145,6 +145,10 @@ presentation / overlays / output
   LUT, and consumers may sample it only when the current or immediately
   preceding frame produced it; a retained or never-produced LUT is not a
   valid atmosphere source.
+- The procedural sky LUT is valid only when the current frame actually
+  produced it. SSR falls back to the authored flat sky color when production
+  did not run; the fog LUT requires a current sky base; GFX water uses the
+  unshifted LUT yaw while the standalone panorama keeps its historical offset.
 - Every HDR compose effect is optional and has a bypass predicate.
 - No LDR filter may read an HDR target without an explicit display transform.
 

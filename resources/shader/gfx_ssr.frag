@@ -18,6 +18,8 @@ uniform int normalAcceptMode = 0; //opencode: opt-in final phantom acceptance
 uniform int selfPlaneRejectEnabled = 1; //opencode: SSR edge-ray self-plane A/B
 uniform sampler2D hizMap;        // min-reduced Hi-Z chain (march + refinement)
 uniform sampler2D skyLutMap;     // equirect sky fallback LUT
+uniform int hasSkyLut = 0;       //ai: explicit flat fallback when stale/absent
+uniform vec3 skyLutFallback = vec3(0.0);
 uniform sampler2D fogLutMap;     //opencode: v0.3.8 - equirect fog delta LUT
 uniform int hasFogLut = 0;       //opencode: v0.3.8
 uniform sampler2D planarMap;     //opencode: v0.3.4 auxview - mirrored-camera RT
@@ -155,6 +157,9 @@ bool worldToUV(vec3 wpos, out vec2 uv) {
 //   v = 0 at BOTTOM = straight up (pitch = v*pi from +Y), u = yaw/(2pi) from +X
 //   (the +0.5 yaw offset would rotate the reflections 180? - removed 2026-08-18)
 vec3 skyColorAt(vec3 dir) {
+    //ai: never sample a retained/never-produced LUT; use the authored flat
+    //    background when the current-frame producer did not run.
+    if (hasSkyLut == 0) return skyLutFallback;
     vec2 lutUv = vec2(fract(atan(dir.z, dir.x) / (2.0 * PI)),
                       acos(clamp(dir.y, -1.0, 1.0)) / PI);
     vec3 col = texture(skyLutMap, lutUv).rgb;

@@ -503,8 +503,13 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
             gX_RHI_Tex_GenMipmap(colorId, gX_RHI_TEXTURE_2D);
         }
-        if (gfx->ssr.skyLut.wrapper.loadingState.loaded)
-            gX_RendererGFX_Sky_DrawTo(gfx, gfx->ssr.skyLut.wrapper.rt, 1);
+        if (gfx->ssr.skyLut.wrapper.loadingState.loaded) {
+            gX_I1 skyProduced = gX_RendererGFX_Sky_DrawTo(gfx,
+                gfx->ssr.skyLut.wrapper.rt, 1);
+            gfx->ssr.skyLutFrame = skyProduced ? maindata.frameCount : 0;
+        } else {
+            gfx->ssr.skyLutFrame = 0;
+        }
         //opencode: v0.3.8 - fog delta LUT: sky escapes in the SSR carry the
         //   same fog as the direct view (kills the mirror-horizon seam).
         //ai: Raw bypasses fog at the producer as well as the consumer.

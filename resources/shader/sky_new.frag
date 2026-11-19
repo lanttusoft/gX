@@ -119,7 +119,7 @@ void main() {
     {
         //opencode: equirect ray - world-anchored, independent of camera.
         //   Convention (mirrored in gfx_ssr.frag LUT sampling):
-        //   v=0 at bottom = straight up, v=1 = down; u=0.5 = +Z, u wraps 2pi
+        //   v=0 at bottom = straight up, v=1 = down; u=0.25 = +Z, u wraps 2pi
         //   rd = (cos(yaw)*sin(pitch), cos(pitch), sin(yaw)*sin(pitch))
         vec2 equ = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);   // y=0 at bottom (GL coords)
         float pitch = equ.y * pi;

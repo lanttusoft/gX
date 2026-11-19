@@ -148,6 +148,7 @@ typedef struct gX_RendererWater {
     gX_I32 shader_skyBoxLoc;
     gX_I32 shader_skyTex2DLoc;   // 2D panorama fallback
     gX_I32 shader_skyUse2DLoc;   // bool: 1=use skyTex2D, 0=use skyBox cubemap
+    gX_I32 shader_skyGfxLutLoc;  //ai: GFX SSS sky LUT uses no +0.5 yaw offset
     gX_I32 shader_underwaterLoc; // bool: 1=camera below water surface
     gX_I32 shader_sunDirLoc;
     gX_I32 shader_sunColorLoc;

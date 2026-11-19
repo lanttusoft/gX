@@ -8,6 +8,7 @@ uniform vec3  cpos, ctarget, cup;
 uniform samplerCube skyBox;
 uniform sampler2D  skyTex2D;
 uniform int        skyUse2D;
+uniform int        skyGfxLut;   //ai: GFX SSR sky LUT uses the unshifted yaw
 uniform int        underwater;   // 1 = camera below water surface
 uniform vec3  sunDir;
 uniform vec3  sunColor;
@@ -287,6 +288,19 @@ vec3 waveNormalAt(vec2 pos)
     return normalize(cross(tangent, bitangent));
 }
 
+//ai: GFX skyLut stores u = yaw/(2pi) from +X; the standalone panorama keeps
+//    its historical +0.5 offset. Keeping both in one helper prevents the
+//    reflection and underwater branches from drifting apart.
+vec2 equirectSkyUV(vec3 d)
+{
+    float u = atan(d.z, d.x) / 6.2832;
+    if (skyGfxLut == 1)
+        u = fract(u);
+    else
+        u += 0.5;
+    return vec2(u, acos(clamp(d.y, -1.0, 1.0)) / 3.1416);
+}
+
 //ai: combine procedural normals, world-space breakup, and opt-in depth foam with water shading.
 void main()
 {
@@ -367,8 +381,7 @@ void main()
         vec3 Rrefr = refract(-V, N, 1.333);
         vec3 skyAbove;
         if (skyUse2D == 1) {
-            vec2 uvRefr = vec2(atan(Rrefr.z, Rrefr.x) / 6.2832 + 0.5, acos(Rrefr.y) / 3.1416);
-            skyAbove = texture(skyTex2D, uvRefr).rgb;
+            skyAbove = texture(skyTex2D, equirectSkyUV(Rrefr)).rgb;
         } else {
             skyAbove = texture(skyBox, Rrefr).rgb;
         }
@@ -399,8 +412,7 @@ void main()
         vec3 R = reflect(-V, N);
         vec3 skyRefl;
         if (skyUse2D == 1) {
-            vec2 skyUV = vec2(atan(R.z, R.x) / 6.2832 + 0.5, acos(R.y) / 3.1416);
-            skyRefl = texture(skyTex2D, skyUV).rgb;
+            skyRefl = texture(skyTex2D, equirectSkyUV(R)).rgb;
         } else {
             skyRefl = texture(skyBox, R).rgb;
         }

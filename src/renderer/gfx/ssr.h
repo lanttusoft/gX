@@ -42,6 +42,9 @@ typedef struct gX_RendererGFX_SSR {
     gX_RendererGFX_RenderTexture map;           // SSR ray-march output
     gX_RendererGFX_RenderTexture normalMap;     //opencode: opt-in interpolated model normals
     gX_RendererGFX_RenderTexture skyLut;        // 128x64 equirect sky fallback LUT
+    //ai: last frame the procedural sky LUT actually rendered; consumers must
+    //    not sample a loaded-but-never-produced or retained LUT.
+    gX_U64 skyLutFrame;
     gX_RendererGFX_RenderTexture fogLut;        //opencode: v0.3.8 - 128x64 equirect fog delta LUT (sky escapes)
     //ai: last frame the LUT pass actually produced; consumers accept only a
     //    current/previous-frame LUT, never a retained or never-produced one.
@@ -82,6 +85,8 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  debugModeLoc;
     gX_I32  hizMapLoc;
     gX_I32  skyLutMapLoc;
+    gX_I32  hasSkyLutLoc;       //ai: explicit fallback when the LUT is stale
+    gX_I32  skyLutFallbackLoc;  //ai: flat sky/clear color fallback
     gX_I32  fogLutMapLoc;       //opencode: v0.3.8
     gX_I32  hasFogLutLoc;       //opencode: v0.3.8
     gX_I32  sunDirLoc;
