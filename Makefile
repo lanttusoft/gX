@@ -212,6 +212,8 @@ check: all
 	python3 scripts/test_display_router_contract.py
 	#ai: flat-sky fog endpoint applies exposure before the blend.
 	python3 scripts/test_fog_sky_contract.py
+	#ai: reflection fog LUT pitch matches the sky and carries a freshness stamp.
+	python3 scripts/test_fog_lut_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -441,6 +443,8 @@ check-fast: all
 	python3 scripts/test_display_router_contract.py
 	#ai: flat-sky fog endpoint applies exposure before the blend.
 	python3 scripts/test_fog_sky_contract.py
+	#ai: reflection fog LUT pitch matches the sky and carries a freshness stamp.
+	python3 scripts/test_fog_lut_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.

@@ -167,9 +167,12 @@ void main() {
     //   convention (sky_new.frag skyEquirect): the whole texel is a sky ray.
     vec3 marchEnd;
     if (lutMode == 1) {
-        vec2 equ = vec2(uv.x, 1.0 - uv.y);
-        float pitch = equ.y * 3.14159265;
-        float yaw = equ.x * 2.0 * 3.14159265;
+        //ai: match sky_new.frag's equirect pitch convention at the same output
+        //    texel. The old extra `1-uv.y` marched the opposite hemisphere
+        //    from the sky/volume row, so reflected horizons carried the wrong
+        //    fog delta.
+        float pitch = uv.y * 3.14159265;
+        float yaw = uv.x * 2.0 * 3.14159265;
         marchEnd = cameraPos + normalize(vec3(cos(yaw) * sin(pitch), cos(pitch), sin(yaw) * sin(pitch))) * 140.0;
     } else {
         marchEnd = worldFromDepth(rawDepth, uv);

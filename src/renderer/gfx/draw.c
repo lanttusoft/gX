@@ -3241,6 +3241,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //opencode: v0.3.8 - fog delta LUT binding (gated on fog being
             //   enabled: an unrendered LUT would add garbage to escapes)
             if (gX_RendererGFX_Feature_VolumeFogEnabled(gfx)
+                && gX_RendererGFX_FogVolume_LutFresh(gfx)
                 && gfx->ssr.fogLutMapLoc >= 0
                 && gfx->ssr.fogLut.wrapper.loadingState.loaded) {
                 gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.fogLutMapLoc,

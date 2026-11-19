@@ -141,6 +141,10 @@ presentation / overlays / output
 - Volume fog, god rays, lens flare and diffraction belong here if they are
   physically scene-light contributions; if any remains display-referred, the
   pass must say so and is a migration item.
+- The reflection fog LUT uses the same equirect pitch convention as the sky
+  LUT, and consumers may sample it only when the current or immediately
+  preceding frame produced it; a retained or never-produced LUT is not a
+  valid atmosphere source.
 - Every HDR compose effect is optional and has a bypass predicate.
 - No LDR filter may read an HDR target without an explicit display transform.
 

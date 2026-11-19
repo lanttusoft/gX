@@ -1137,6 +1137,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.ssgiTemporal);
         gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
         gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};
+        gfx->ssr.fogLutFrame = 0;
     }
     {
         gX_I1 GtaoActive = gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO;

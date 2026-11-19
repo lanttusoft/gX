@@ -43,6 +43,9 @@ typedef struct gX_RendererGFX_SSR {
     gX_RendererGFX_RenderTexture normalMap;     //opencode: opt-in interpolated model normals
     gX_RendererGFX_RenderTexture skyLut;        // 128x64 equirect sky fallback LUT
     gX_RendererGFX_RenderTexture fogLut;        //opencode: v0.3.8 - 128x64 equirect fog delta LUT (sky escapes)
+    //ai: last frame the LUT pass actually produced; consumers accept only a
+    //    current/previous-frame LUT, never a retained or never-produced one.
+    gX_U64 fogLutFrame;
 
     //opencode: min-reduced Hi-Z depth chain (dedicated R32F mip pyramid)
     gX_Texture  hizTex;

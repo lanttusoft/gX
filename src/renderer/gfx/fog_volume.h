@@ -126,6 +126,9 @@ typedef struct gX_RendererGFX gX_RendererGFX;
 gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx);
+//ai: a consumer may sample the LUT only when this frame or the immediately
+//    preceding frame produced it.
+gX_I1 gX_RendererGFX_FogVolume_LutFresh(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
     gX_F32 fovy, gX_Matrix invView, gX_Matrix invProj, gX_U32 depthTexId);
 gX_I0 gX_RendererGFX_FogVolume_CacheLocs(gX_RendererGFX *gfx);

@@ -476,6 +476,13 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 //   equirect texel (lutMode 1): the delta for a sky ray along each direction,
 //   anchored at the main camera. The SSR escape path adds it to the env
 //   fallback so reflected sky carries the same fog as direct sky.
+gX_I1 gX_RendererGFX_FogVolume_LutFresh(gX_RendererGFX *gfx)
+{
+    if (!gfx || gfx->ssr.fogLutFrame == 0) return 0;
+    if (maindata.frameCount < gfx->ssr.fogLutFrame) return 0;
+    return (maindata.frameCount - gfx->ssr.fogLutFrame <= 1) ? 1 : 0;
+}
+
 gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
 {
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
@@ -576,6 +583,7 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
         gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    gfx->ssr.fogLutFrame = maindata.frameCount;
 }
 
 //opencode: v0.3.8 - planar-reflection fog. The planar RT renders the

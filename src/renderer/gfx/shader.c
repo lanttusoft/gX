@@ -689,7 +689,8 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //   (mirror-horizon seam). Works for both ibl.ready and the fallback:
     //   either way the reflection samples an UNFOGGED environment.
     if (shader->locations.fogLutMapLoc >= 0 && gfx->ssr.fogLut.wrapper.loadingState.loaded
-        && gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) {
+        && gX_RendererGFX_Feature_VolumeFogEnabled(gfx)
+        && gX_RendererGFX_FogVolume_LutFresh(gfx)) {
         gX_Shader_SetValue_TextureSlot(shader->shader, shader->locations.fogLutMapLoc,
             gfx->ssr.fogLut.wrapper.rt.texture, gX_GFX_TEXUNIT_FOG_LUT);
         if (shader->locations.hasFogLutLoc >= 0)
