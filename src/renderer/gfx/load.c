@@ -973,7 +973,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->bloom.exposure = 1.0f;
     gfx->bloom.luminanceFrame = 0;
     gfx->bloom.luminanceRT.wrapper.loadingState.loadAsap =
-        (gfx->state.ENABLE_BLOOM && gfx->bloom.autoExposure) ? 1 : 0;
+        gfx->bloom.autoExposure ? 1 : 0;
     gX_RendererGFX_Shader_Init(&gfx->fxaaShader, 0, GX_PATH("shader", "gfx_fxaa.frag")); //opencode: v0.1.18
     //opencode: palette quantization is opt-in; keep its shader out of the
     //   production load path and startup shader set.
@@ -1050,7 +1050,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     // Core pipeline RTs
     if (gX_RendererGFX_Feature_NeedHdr(gfx))
         CHECK_RT_LOADASAP(gfx->bloom.hdrScene, "hdrScene");
-    if (gfx->state.ENABLE_BLOOM && gfx->bloom.autoExposure)
+    if (gfx->bloom.autoExposure)
         CHECK_RT_LOADASAP(gfx->bloom.luminanceRT, "luminanceRT");
     CHECK_RT_LOADASAP(gfx->sceneColorLDR, "sceneColorLDR");
     CHECK_RT_LOADASAP(gfx->bloom.scene, "bloom.scene");

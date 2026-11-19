@@ -181,8 +181,7 @@ static gX_I1 Pass_On_SsrBase(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_SsrPrebloom(gX_RendererGFX *gfx)
 {
-    return (gfx->state.SSR_PREBLOOM && gfx->state.ENABLE_BLOOM
-        && gfx->bloom.ssrScene.wrapper.loadingState.loaded);
+    return gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx);
 }
 static gX_I1 Pass_On_SsrComp(gX_RendererGFX *gfx)
 {
@@ -506,8 +505,10 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
         if (gfx->ssr.skyLut.wrapper.loadingState.loaded)
             gX_RendererGFX_Sky_DrawTo(gfx, gfx->ssr.skyLut.wrapper.rt, 1);
         //opencode: v0.3.8 - fog delta LUT: sky escapes in the SSR carry the
-        //   same fog as the direct view (kills the mirror-horizon seam)
-        gX_RendererGFX_FogVolume_LutPass(gfx);
+        //   same fog as the direct view (kills the mirror-horizon seam).
+        //ai: Raw bypasses fog at the producer as well as the consumer.
+        if (gX_RendererGFX_Feature_VolumeFogEnabled(gfx))
+            gX_RendererGFX_FogVolume_LutPass(gfx);
         gX_RendererGFX_SSR_HiZ_Chain(gfx);
     }
     gX_GL_DumpState("after_depth_mip");
@@ -631,12 +632,10 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RHI_Disable(gX_RHI_BLEND);
     //ai: pre-bloom SSR copies the linear scene into ssrScene, then resolves
     //   the SSR map there before bloom. The default post-bloom path keeps the
-    //   historical bloom.scene copy unchanged.
+    //   historical bloom.scene copy unchanged. Raw never takes the pre-bloom
+    //   route, so bloom flags cannot move SSR across the display boundary.
     gX_RenderTexture *copyTarget = &gfx->bloom.scene.wrapper.rt;
-    if (gfx->state.SSR_PREBLOOM && gfx->state.ENABLE_BLOOM
-        && gfx->state.ENABLE_SSR && gfx->ssr.drewThisFrame
-        && gfx->ssr.map.wrapper.loadingState.loaded
-        && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
+    if (gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx))
         copyTarget = &gfx->bloom.ssrScene.wrapper.rt;
     gX_Drawing_BeginTexture(*copyTarget);
         gX_Texture_Draw(srcTex, (gX_Texture_Draw_Params){

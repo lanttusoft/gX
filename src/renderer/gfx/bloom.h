@@ -119,6 +119,9 @@ typedef struct gX_RendererGFX gX_RendererGFX;
 
 //opencode: bloom draw
 gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx);
+//ai: manual exposure when auto is off or Raw is active; metered exposure
+//    otherwise. The display transform and ray preview share this value.
+gX_F32 gX_RendererGFX_Bloom_EffectiveExposure(gX_RendererGFX *gfx);
 
 #ifdef __cplusplus
 }

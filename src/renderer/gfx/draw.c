@@ -2422,7 +2422,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //   unfogged reflection painted a hard seam at the mirror horizon.
             //   Re-run the fog gen with the mirrored camera and composite the
             //   delta into the planar RT BEFORE the model pass samples it.
-            if (gfx->state.ENABLE_VOLUME_FOG && g_planarDepthTex > 0
+            if (gX_RendererGFX_Feature_VolumeFogEnabled(gfx)
+                && g_planarDepthTex > 0
                 && gfx->reflection.planar.wrapper.loadingState.loaded) {
                 gX_Matrix planarView = gX_Matrix_LookAt(mirrorCam.position, mirrorCam.target, mirrorCam.up);
                 gX_F32 pa = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
@@ -3239,7 +3240,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             //opencode: v0.3.8 - fog delta LUT binding (gated on fog being
             //   enabled: an unrendered LUT would add garbage to escapes)
-            if (gfx->state.ENABLE_VOLUME_FOG && gfx->ssr.fogLutMapLoc >= 0
+            if (gX_RendererGFX_Feature_VolumeFogEnabled(gfx)
+                && gfx->ssr.fogLutMapLoc >= 0
                 && gfx->ssr.fogLut.wrapper.loadingState.loaded) {
                 gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.fogLutMapLoc,
                     gfx->ssr.fogLut.wrapper.rt.texture, gX_GFX_TEXUNIT_FOG_LUT);

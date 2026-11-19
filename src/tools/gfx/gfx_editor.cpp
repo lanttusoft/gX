@@ -9436,7 +9436,7 @@ static gX_I0 gfx_bloom_panel(gX_RendererGFX *gfx) {
     ImGui::DragFloat("threshold", &gfx->bloom.threshold, 0.01f, 0.0f, 4.0f);
     ImGui::DragFloat("knee", &gfx->bloom.knee, 0.01f, 0.0f, 1.0f);
     ImGui::DragFloat("intensity##bloom", &gfx->bloom.intensity, 0.01f, 0.0f, 4.0f);
-    ImGui::DragFloat("composite exposure", &gfx->bloom.exposure, 0.01f, 0.0f, 4.0f);
+    ImGui::DragFloat("manual exposure", &gfx->bloom.exposure, 0.01f, 0.0f, 4.0f);
     if (shapeVisible) {
         ImGui::DragFloat("blur amount", &gfx->bloom.blurAmount, 0.01f, 0.0f, 4.0f);
         ImGui::DragFloat("vignette", &gfx->bloom.vignette, 0.01f, 0.0f, 2.0f);
@@ -9450,6 +9450,9 @@ static gX_I0 gfx_bloom_panel(gX_RendererGFX *gfx) {
         ImGui::DragFloat("exposure compensation", &gfx->bloom.exposureCompensation, 0.01f, -8.0f, 8.0f);
         ImGui::DragFloat("auto exposure min", &gfx->bloom.exposureMin, 0.01f, 0.01f, 8.0f);
         ImGui::DragFloat("auto exposure max", &gfx->bloom.exposureMax, 0.01f, 0.01f, 16.0f);
+        ImGui::Text("effective exposure %.3f (%s)",
+            gX_RendererGFX_Bloom_EffectiveExposure(gfx),
+            gfx->bloom.autoExposure ? "adapted, manual in Raw" : "manual");
     }
 }
 
@@ -9547,26 +9550,15 @@ static gX_I0 gfx_look_panel(gX_RendererGFX *gfx) {
     gX_I1 gamma = gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0;
     if (ImGui::Checkbox("gamma correction", (bool *)&gamma))
         gfx->state.ENABLE_GAMMA_CORRECTION = gamma;
-    if (ImGui::Button("Raw look (post + in-processing off)")) {
-        //ai: reversible look template, not a feature-table mutation. The Raw
-        //    display operator remains active so one in-processing effect can
-        //    be re-enabled for A/B inspection.
-        gfx->state.ENABLE_RAW_OUTPUT = 1;
-        gfx->state.ENABLE_BLOOM = 0;
-        gfx->state.ENABLE_TAA = 0;
-        gfx->state.ENABLE_MOTION_BLUR = 0;
-        gfx->state.ENABLE_DOF = 0;
-        gfx->state.ENABLE_GODRAYS = 0;
-        gfx->state.ENABLE_LENS_FLARE = 0;
-        gfx->state.ENABLE_DIFFRACTION = 0;
-        gfx->state.ENABLE_VOLUME_FOG = 0;
-        gfx->state.ENABLE_FXAA = 0;
-        gfx->state.ENABLE_SSR = 0;
-        gfx->state.ENABLE_SSAO = 0;
-        gfx->state.ENABLE_PARTICLES = 0;
-    }
-    ImGui::TextDisabled("Raw = exposure + gamma; no bloom, grade, TAA, DOF, blur, flare or dither.");
-    ImGui::TextDisabled("Use Raw + one in-processing effect to inspect its contribution.");
+    //ai: Raw is a reversible effective mask, not a feature-table mutation.
+    //    Authored flags survive, so leaving Raw restores the authored look and
+    //    in-processing SSR/SSGI/SSAO can be soloed while Raw is active.
+    if (ImGui::Button(gfx->state.ENABLE_RAW_OUTPUT
+            ? "Raw look: on (click for authored display)"
+            : "Raw look (bypass optional post)"))
+        gfx->state.ENABLE_RAW_OUTPUT = gfx->state.ENABLE_RAW_OUTPUT ? 0 : 1;
+    ImGui::TextDisabled("Raw = exposure + transfer; no bloom, grade, TAA, DOF, blur, flare, fog or dither.");
+    ImGui::TextDisabled("Authored flags stay intact; enable one in-processing effect to inspect it.");
     if (gpuVisible) {
         gX_I1 clustered = gfx->state.ENABLE_CLUSTERED ? 1 : 0;
         if (ImGui::Checkbox("CPU light clustering", (bool *)&clustered))

@@ -31,12 +31,16 @@ class GfxTonemapControlsContract(unittest.TestCase):
         for label in ("Raw", "Reinhard", "ACES", "AgX"):
             self.assertIn(f'"{label}"', self.panel)
 
-    def test_raw_look_is_available_and_explains_post_bypass(self):
-        self.assertIn("Raw look (post + in-processing off)", self.panel)
-        self.assertIn("ENABLE_RAW_OUTPUT = 1", self.panel)
+    def test_raw_look_is_reversible_and_explains_post_bypass(self):
+        self.assertIn("Raw look (bypass optional post)", self.panel)
         self.assertIn(
-            "Raw = exposure + gamma; no bloom, grade, TAA, DOF, blur, "
-            "flare or dither.", self.panel)
+            "ENABLE_RAW_OUTPUT = gfx->state.ENABLE_RAW_OUTPUT ? 0 : 1",
+            self.panel)
+        self.assertNotIn("ENABLE_BLOOM = 0", self.panel)
+        self.assertNotIn("ENABLE_SSR = 0", self.panel)
+        self.assertIn(
+            "Raw = exposure + transfer; no bloom, grade, TAA, DOF, blur, "
+            "flare, fog or dither.", self.panel)
 
 
 if __name__ == "__main__":

@@ -105,3 +105,28 @@ P1-1/P1-2 and the `hdrComposite` P2 lifecycle gaps are closed:
 Remaining from this audit: the raw effective mask/SSGI/fog/SSR-prebomb
 predicates and exposure ownership (P1-4/P1-5), the shared ray-preview tonemap
 (P1-3), TAA caller-RT ownership (P1-6), and the gate upgrades.
+
+## Slice 2 implementation (2026-11-19)
+
+P1-4/P1-5 are closed without mutating authored flags:
+
+- `gX_RendererGFX_Feature_FogEnabled`, `..._VolumeFogEnabled` and
+  `..._SsrPrebloomEnabled` are the single draw-time effective mask. The
+  forward/water fog uniform, fog-LUT producer (`FogVolume_LutPass`),
+  planar-reflection fog, IBL/SSR fog-LUT consumers and both SSR pre-bloom
+  routes ask these predicates. Raw removes fog consistently and bloom flags
+  cannot move SSR across the display boundary.
+- SSGI is no longer `!raw` in the HDR compose. The SSGI pass already runs as
+  an in-processing effect, so Raw can solo it with SSR/SSAO.
+- The editor Raw look button is a reversible toggle; it no longer clears the
+  twelve authored `ENABLE_*` flags. Leaving Raw restores the authored look.
+- `bloom.exposure` is the manual display exposure and `adaptedExposure` is the
+  meter. `gX_RendererGFX_Bloom_EffectiveExposure` selects one for the display
+  transform and the ray preview. Auto exposure meters a valid HDR scene even
+  when bloom is off, and Raw always uses the manual value.
+- `scripts/test_display_effective_mask.py` pins the predicates, reversible
+  button and exposure ownership. Focused `gfx-display-raw-check` and
+  `gfx-check-fast` passed.
+
+Remaining: shared ray-preview tonemap (P1-3), TAA caller-RT ownership (P1-6),
+the P2 dither/jitter cleanup and the gate upgrades.

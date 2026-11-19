@@ -159,6 +159,32 @@ gX_I1 gX_RendererGFX_Feature_HasSsgi(gX_RendererGFX *gfx)
     return (gfx->state.ENABLE_SSAO && gfx->ssao.useSSGI) ? 1 : 0;
 }
 
+//ai: the Raw display operator is an effective mask, not a scene edit. These
+//    predicates apply it at draw time so the authored ENABLE_* flags survive
+//    and leaving Raw restores the authored look without a snapshot.
+gX_I1 gX_RendererGFX_Feature_FogEnabled(gX_RendererGFX *gfx)
+{
+    if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
+    return gfx->state.ENABLE_FOG ? 1 : 0;
+}
+
+gX_I1 gX_RendererGFX_Feature_VolumeFogEnabled(gX_RendererGFX *gfx)
+{
+    if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
+    return gfx->state.ENABLE_VOLUME_FOG ? 1 : 0;
+}
+
+gX_I1 gX_RendererGFX_Feature_SsrPrebloomEnabled(gX_RendererGFX *gfx)
+{
+    if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
+    if (!gfx->state.SSR_PREBLOOM || !gfx->state.ENABLE_BLOOM
+        || !gfx->state.ENABLE_SSR) return 0;
+    if (!gfx->ssr.drewThisFrame
+        || !gfx->ssr.map.wrapper.loadingState.loaded
+        || !gfx->bloom.ssrScene.wrapper.loadingState.loaded) return 0;
+    return 1;
+}
+
 gX_I1 gX_RendererGFX_Feature_HasEffects(gX_RendererGFX *gfx)
 {
     gX_U32 mask = gX_RendererGFX_Feature_Mask(gfx);

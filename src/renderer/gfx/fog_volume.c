@@ -31,6 +31,7 @@
 #include <math.h>
 
 #include "../gfx.h"
+#include "features.h"
 #include "fog_volume.h"
 #include "../renderer.h"
 
@@ -71,7 +72,7 @@ static gX_I0 FogVolume_UploadColor(gX_RendererGFX *gfx)
 
 gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
 {
-    if (!gfx->state.ENABLE_VOLUME_FOG) return;
+    if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     if (gfx->fogVolume.copiesFrame == maindata.frameCount) return;
     gfx->fogVolume.copiesFrame = maindata.frameCount;
     if (!gfx->csm.inited || gfx->csm.cascadeCount < 1) return;
@@ -123,7 +124,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
     gX_I32 slots;
     const gX_I8 *hook;
     gX_U32 p;
-    if (!gfx->state.ENABLE_VOLUME_FOG) return;
+    if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     hook = getenv("GX_T_FOGPTSHADOW");
     if (hook && hook[0] == '0')
     {
@@ -321,7 +322,7 @@ static gX_I0 FogVolume_UploadPoints(gX_RendererGFX *gfx)
 
 gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 {
-    if (!gfx->state.ENABLE_VOLUME_FOG) return;
+    if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     if (!gfx->fogVolume.genMap.wrapper.loadingState.loaded) return;
     if (!gfx->fogVolume.genShader.loaded || !gfx->fogVolume.blendShader.loaded) return;
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
@@ -477,7 +478,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 //   fallback so reflected sky carries the same fog as direct sky.
 gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
 {
-    if (!gfx->state.ENABLE_VOLUME_FOG) return;
+    if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     if (!gfx->fogVolume.genShader.loaded) return;
     if (!gfx->ssr.fogLut.wrapper.loadingState.loaded) return;
     if (!gfx->ssr.skyLut.wrapper.loadingState.loaded) return;
@@ -587,7 +588,7 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
     gX_F32 fovy, gX_Matrix invView, gX_Matrix invProj, gX_U32 depthTexId)
 {
-    if (!gfx->state.ENABLE_VOLUME_FOG) return;
+    if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     if (!gfx->fogVolume.genMap.wrapper.loadingState.loaded) return;
     if (!gfx->fogVolume.genShader.loaded) return;
     if (!gfx->reflection.planar.wrapper.loadingState.loaded) return;

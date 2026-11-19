@@ -2,11 +2,12 @@
 
 <!-- //ai: stage/space/optionality contract; target state with explicit migration gaps. -->
 
-Status: partial (2026-11-18). The first display slice is implemented: separate
-HDR bloom compose, an always-running display transform for HDR scenes, explicit
-display routing, LDR fallback, and the Raw operator/look. The remaining
-migration rows name the deviations explicitly. This is not a frame-graph
-implementation and does not certify the renderer as complete.
+Status: partial (2026-11-19). The first two display slices are implemented:
+separate HDR bloom compose, an always-running display transform for HDR scenes,
+explicit display routing, LDR fallback, the Raw operator, and a reversible Raw
+effective mask with separate manual/adapted exposure. The remaining migration
+rows name the deviations explicitly. This is not a frame-graph implementation
+and does not certify the renderer as complete.
 
 Related:
 
@@ -27,20 +28,29 @@ Related:
 | **Display transform** | The one required mapping from scene-linear HDR to display-referred output | exposure, ACES/AgX/Reinhard or Raw, gamma/sRGB, quantization dither |
 | **Postprocessing** | Creative/filter work on the display-referred image | TAA, motion blur, DOF, FXAA, vignette, saturation/contrast, palette, interlace |
 | **Presentation** | Final copy/composition to the output target | final blit, particle/weather overlays, HUD, RT view |
-| **Raw image** | Scene render + display transform, with no creative HDR compose or postprocessing | no bloom, SSR, TAA, DOF, motion blur, god rays, lens flare, volume fog, diffraction, vignette, grading, dither |
+| **Raw image** | Scene render + display transform, with no creative HDR compose or postprocessing | no bloom, TAA, DOF, motion blur, god rays, lens flare, volume fog, diffraction, vignette, grading, dither; SSR/SSAO/SSGI may be soloed as in-processing effects |
 
 “Raw” has two separate pieces:
 
 - **Raw display operator** — exposure → clamp → selected linear/sRGB transfer;
   no filmic curve, vignette, grading or dither.
 - **Raw look** — a reversible *effective* effect mask that turns optional
-  post/in-processing contributions off for inspection. It must not mutate the
-  authored `ENABLE_*` flags.
+  post and fog contributions off for inspection. In-processing SSR/SSAO/SSGI
+  keep their own authored controls so one can be soloed. It must not mutate
+  the authored `ENABLE_*` flags.
 
 The Raw look must remain useful for debugging in-processing effects: the user
 can keep the Raw display operator and enable one in-processing effect at a
 time. A masked pass must also disable its producers, consumers and temporal
 history, not just its draw call.
+
+**Implemented 2026-11-19:** the mask is applied at draw time by
+`gX_RendererGFX_Feature_FogEnabled`, `..._VolumeFogEnabled` and
+`..._SsrPrebloomEnabled` (plus the existing `!raw` pass predicates). The
+editor button toggles Raw and no longer clears authored flags. Planar fog and
+water fog, the volume-fog LUT producer, planar-reflection fog and the IBL/SSR
+fog-LUT consumers share the mask; SSGI remains composited so Raw can solo
+SSR/SSAO/SSGI.
 
 ## 2. Stage contract
 
@@ -194,22 +204,23 @@ The raw path is a fourth property:
   the raw/optional mask is applied.
 
 A master raw/post mask must be derivable without mutating the authored
-`ENABLE_*` flags. The current code has per-effect flags but no master raw mask;
-that is a migration gap. The expected debug workflow is:
+`ENABLE_*` flags. The Raw display operator now supplies that mask for the
+optional post chain and fog; the per-effect feature panel remains the solo
+control for in-processing effects. The expected debug workflow is:
 
 1. choose Raw display;
 2. turn the optional effects off as a group (Raw look);
 3. enable one in-processing effect at a time to inspect its contribution;
 4. return to the authored look without losing the scene flags.
 
-## 5. Current deviations (2026-11-18)
+## 5. Current deviations (2026-11-19)
 
 | Contract | Current state | Migration |
 | --- | --- | --- |
 | One display transform, always runs | **Implemented:** `gfx_tonemap.frag` runs for HDR scenes regardless of bloom; LDR scenes present the existing LDR target directly | Keep the HDR/LDR split explicit; add more display witnesses |
 | Bloom is HDR compose only | **Implemented:** `gfx_bloom_composite.frag` only adds bloom/SSGI into `hdrComposite` | None in this slice |
-| Raw is always available | **Implemented:** Raw operator + Raw look button + `ENABLE_RAW_OUTPUT`; TAA jitter/history and the optional post passes are bypassed | Add per-effect solo UI and Raw preset authoring if needed |
-| Post is independently optional | **Partial:** Raw master bypasses optional post; in-processing effects remain controlled by authored flags | Add a reversible effective mask and per-effect solo UI |
+| Raw is always available | **Implemented:** Raw operator + reversible Raw look + `ENABLE_RAW_OUTPUT`; TAA jitter/history, optional post, bloom and fog are bypassed without mutating authored flags | Raw preset authoring if needed |
+| Post is independently optional | **Implemented:** the Raw effective mask covers optional post and fog; SSR/SSAO/SSGI remain authored and soloable while Raw is active | Optional per-effect solo shortcuts |
 | HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap | Rename/retarget: sceneHDR → hdrComposite → displayLDR |
 | Volume fog is HDR compose | Added after tonemap in the current chain | Move before display when feasible |
 | TAA/DOF/MB are post-display | Run after present on the composite target | Keep as LDR post, document, or move to HDR in a separate slice |
@@ -287,10 +298,13 @@ explicit source and destination; it must not infer them from
 
 ## 7. Migration slices
 
-1. **Display split (next):** new `gfx_tonemap.frag`; bloom composite only adds
-   bloom/SSGI; tonemap always runs; Raw operator; bloom-off tonemap witness.
-2. **Raw look and debug solo:** Raw look template, master post mask, per-effect
-   solo path, editor control and preset field.
+1. **Display split (done 2026-11-18):** new `gfx_tonemap.frag`; bloom composite
+   only adds bloom/SSGI; tonemap always runs; Raw operator; bloom-off tonemap
+   witness.
+2. **Raw look and debug solo (done 2026-11-19):** reversible Raw look, draw-time
+   post/fog/SSR-prebomb effective mask, SSGI solo, editor control; manual and
+   adapted exposure have separate owners. Optional per-effect solo shortcuts
+   remain.
 3. **Target naming and boundary:** `sceneHDR`, `hdrComposite`, `displayLDR`;
    update reads/writes tags and debug views.
 4. **HDR effect placement:** move volume fog and any display-referred HDR

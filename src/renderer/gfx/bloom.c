@@ -35,6 +35,7 @@
 
 #include "../gfx.h"
 #include "bloom.h"
+#include "features.h"
 #include "fullscreen_pass.h"
 #include "../renderer.h"
 
@@ -46,10 +47,7 @@
 //ai: bloom consumes the SSR-resolved linear scene when the opt-in pre-bloom
 //   path is active; otherwise the direct HDR scene is unchanged.
 static gX_Texture Bloom_SceneTexture(gX_RendererGFX *gfx) {
-    if (gfx->state.SSR_PREBLOOM && gfx->state.ENABLE_BLOOM
-        && gfx->state.ENABLE_SSR && gfx->ssr.drewThisFrame
-        && gfx->ssr.map.wrapper.loadingState.loaded
-        && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
+    if (gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx))
         return gfx->bloom.ssrScene.wrapper.rt.texture;
     return gfx->bloom.hdrScene.wrapper.rt.texture;
 }
@@ -75,10 +73,9 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
     if (!gfx->bloom.autoExposure) return;
     //ai: Raw is a manual-exposure diagnostic path; do not adapt it.
     if (gfx->state.ENABLE_RAW_OUTPUT) return;
-    //opencode: Phase 1b — exposure feeds only the bloom composite shader,
-    //   so skip the downsample + CPU readback stall when BLOOM is off
-    //   (exposure stays at its init 1.0, consumed nowhere).
-    if (!gfx->state.ENABLE_BLOOM) return;
+    //ai: exposure is display-owned, so meter whenever a valid HDR scene exists
+    //    instead of only while bloom is enabled. An LDR scene has no input.
+    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
     if (!gfx->bloom.luminanceRT.wrapper.loadingState.loaded) return;
     if (!gfx->bloom.luminanceShader.loaded) return;
 
@@ -86,9 +83,13 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
     gX_U32 lumH = gfx->bloom.luminanceRT.wrapper.height;
 
     // 1. downsample pass — HDR scene -> luminance RT
-    if (gfx->bloom.luminanceInputLoc < 0)
+    if (gfx->bloom.luminanceShader.locsStale)
+        gfx->bloom.luminanceInputLoc = -1;
+    if (gfx->bloom.luminanceInputLoc < 0) {
         gfx->bloom.luminanceInputLoc = gX_RHI_GetUniformLocation(
             gfx->bloom.luminanceShader.shader.id, "sceneTex");
+        gfx->bloom.luminanceShader.locsStale = false;
+    }
     gX_Drawing_BeginTexture(gfx->bloom.luminanceRT.wrapper.rt);
         gX_Drawing_BeginShader(gfx->bloom.luminanceShader.shader);
             gX_RHI_Tex_BindOnUnit(Bloom_SceneTexture(gfx).id, gX_GFX_TEXUNIT_SCENE);
@@ -137,7 +138,17 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
     float rate = (target < gfx->bloom.adaptedExposure) ? 1.5f : 0.6f;
     gfx->bloom.adaptedExposure += (target - gfx->bloom.adaptedExposure)
                                   * fminf(fmaxf(rate * (float)gX_FrameTime_Get(), 0.0f), 1.0f);
-    gfx->bloom.exposure = gfx->bloom.adaptedExposure;
+}
+
+//ai: display exposure has one owner. `exposure` is the authored/manual value,
+//    `adaptedExposure` is metered, and Raw always uses the manual value so a
+//    bloom-on→off or raw session cannot inherit a frozen adapted number.
+gX_F32 gX_RendererGFX_Bloom_EffectiveExposure(gX_RendererGFX *gfx)
+{
+    if (!gfx) return 1.0f;
+    if (gfx->state.ENABLE_RAW_OUTPUT || !gfx->bloom.autoExposure)
+        return gfx->bloom.exposure;
+    return gfx->bloom.adaptedExposure;
 }
 
 //opencode: one-shot float readback distinguishes non-finite composite inputs
@@ -294,7 +305,9 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     gX_I1 raw = gfx->state.ENABLE_RAW_OUTPUT;
     gX_Texture sceneTex = Bloom_SceneTexture(gfx);
     gX_Texture hdrTex = sceneTex;
-    gX_I1 ssgiActive = !raw && gfx->state.ENABLE_SSAO
+    //ai: SSGI is an in-processing effect; Raw may solo it even though it
+    //    bypasses the optional post chain.
+    gX_I1 ssgiActive = gfx->state.ENABLE_SSAO
         && gfx->ssao.useSSGI && gfx->ssao.ssgiFinalTex.id != 0;
     gX_I1 compositeReady = Bloom_ShaderReady(&gfx->bloom.compositeShader);
     gX_I1 bloomActive = !raw && gfx->state.ENABLE_BLOOM && compositeReady
@@ -424,7 +437,8 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
             gX_Shader_SetValue_TextureSlot(tonemapS, sceneLoc, hdrTex,
                 gX_GFX_TEXUNIT_SCENE);
         gX_I32 loc = gX_RHI_GetUniformLocation(tonemapS.id, "exposure");
-        if (loc >= 0) gX_RHI_Uniform_Float(loc, gfx->bloom.exposure);
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            gX_RendererGFX_Bloom_EffectiveExposure(gfx));
         loc = gX_RHI_GetUniformLocation(tonemapS.id, "vignette");
         if (loc >= 0) gX_RHI_Uniform_Float(loc,
             raw ? 0.0f : gfx->bloom.vignette);

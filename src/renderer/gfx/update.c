@@ -932,7 +932,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_Shader_Update(&gfx->bloom.blurVShader, gfx);
         gX_RendererGFX_Shader_Update(&gfx->bloom.compositeShader, gfx);
     }
-    if (gfx->state.ENABLE_BLOOM)
+    //ai: auto exposure meters display exposure, so it is not bloom-owned.
+    if (gfx->bloom.autoExposure)
         gX_RendererGFX_Shader_Update(&gfx->bloom.luminanceShader, gfx); //opencode: v0.3-M1
     //ai: the display transform is independent of bloom; load/update it always.
     gX_RendererGFX_Shader_Update(&gfx->bloom.tonemapShader, gfx);
@@ -1556,7 +1557,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_RendererGFX_RenderTexture_Update(&gfx->bloom.ssrScene);
         }
     }
-    if (gfx->state.ENABLE_BLOOM && gfx->bloom.autoExposure) {
+    //ai: display exposure is metered independently of bloom; the 64x64 target
+    //    is tiny and only loaded when auto exposure is authored.
+    if (gfx->bloom.autoExposure) {
         if (!gfx->bloom.luminanceRT.wrapper.loadingState.loaded)
             gfx->bloom.luminanceRT.wrapper.loadingState.loadAsap = true;
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.luminanceRT);

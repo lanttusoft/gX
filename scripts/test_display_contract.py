@@ -82,7 +82,9 @@ class DisplayContract(unittest.TestCase):
         self.assertIn('"ENABLE_RAW_OUTPUT"', self.schema)
         self.assertIn("Raw", self.editor)
         self.assertIn("Raw look", self.editor)
-        self.assertIn("ENABLE_RAW_OUTPUT = 1", self.editor)
+        self.assertIn(
+            "ENABLE_RAW_OUTPUT = gfx->state.ENABLE_RAW_OUTPUT ? 0 : 1",
+            self.editor)
 
     def test_tonemap_debug_hook_selects_raw_when_off(self):
         self.assertIn("ENABLE_RAW_OUTPUT = t ? 0 : 1", self.scene)

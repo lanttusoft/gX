@@ -1254,7 +1254,8 @@ gX_I0 gX_RendererGFX_OracleGPU_Present(gX_RendererGFX *gfx,
             gX_RHI_UniformInt(ssgiTextureLoc, gX_GFX_TEXUNIT_SSGI_HIST);
             gX_RHI_Uniform_Float(ssgiGainLoc, 0.0f);
             gX_RHI_Uniform_Float(gpu->displayIntensityLoc, 0.0f);
-            gX_RHI_Uniform_Float(gpu->displayExposureLoc, gfx->bloom.exposure);
+            gX_RHI_Uniform_Float(gpu->displayExposureLoc,
+                gX_RendererGFX_Bloom_EffectiveExposure(gfx));
             gX_RHI_Uniform_Float(gpu->displayVignetteLoc, gfx->bloom.vignette);
             gX_RHI_Uniform_Float(gpu->displaySaturationLoc, gfx->bloom.saturation);
             gX_RHI_Uniform_Float(gpu->displayContrastLoc, gfx->bloom.contrast);

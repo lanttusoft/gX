@@ -45,6 +45,7 @@
 
 #include "renderer.h"
 #include "gfx.h"
+#include "gfx/features.h"
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_matrix.h"
 #include "../rhi/rhi_buf.h"
@@ -595,7 +596,7 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
         gX_F32 fogFar = 1000.0f;
         gX_Color fogColor = (gX_Color){255, 255, 255, 255};
         if (water->gfxRef) {
-            fogEnabled = water->gfxRef->state.ENABLE_FOG;
+            fogEnabled = gX_RendererGFX_Feature_FogEnabled(water->gfxRef);
             fogNear = water->gfxRef->fog.near;
             fogFar = water->gfxRef->fog.far;
             fogColor = water->gfxRef->fog.color;

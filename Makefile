@@ -202,6 +202,8 @@ check: all
 	python3 scripts/test_display_contract.py
 	#ai: display targets/programs are admitted before Present; no raw fallback.
 	python3 scripts/test_display_routing_contract.py
+	#ai: Raw is a reversible effective mask; exposure has one owner.
+	python3 scripts/test_display_effective_mask.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -419,6 +421,8 @@ check-fast: all
 	python3 scripts/test_display_contract.py
 	#ai: display targets/programs are admitted before Present; no raw fallback.
 	python3 scripts/test_display_routing_contract.py
+	#ai: Raw is a reversible effective mask; exposure has one owner.
+	python3 scripts/test_display_effective_mask.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
