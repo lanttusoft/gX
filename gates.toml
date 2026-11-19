@@ -538,6 +538,18 @@ requires = ["display"]
 required_for = ["release"]
 description = "full SSR/planar/cubemap/water/receiver reflection fidelity suite."
 
+#ai: GX-I104 — content behind the camera is visible in the cubemap arm only.
+[gate.offscreen-reflection]
+script = "offscreen_reflection_check.py"
+args = []
+tier = ["quick"]
+group = "render"
+cache = "content"
+inputs = ["scripts/offscreen_reflection_check.py", "scripts/test_offscreen_reflection_check.py", "scripts/audit_common.py", "src/main.h", "src/main_parse.c", "src/renderer/gfx/scene.c", "src/renderer/gfx/showcase.c", "src/renderer/gfx/update.c", "resources/model/primitive/sphere.glb", "resources/model/primitive/cube.glb"]
+requires = ["display"]
+required_for = ["release"]
+description = "off-screen reflection witness: cubemap shows a cube behind the camera, SSR does not; hidden baseline, leak and repeat exact."
+
 [gate.ssr-prebloom]
 script = "ssr_prebloom_check.py"
 args = []

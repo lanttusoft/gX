@@ -358,6 +358,8 @@ explicit source and destination; it must not infer them from
   and stability rows.
 - `gfx-planar-material-check` and `reflection-independence-check` — reflection
   ownership and planar capture.
+- `offscreen-reflection-check` — cubemap sees behind-camera content while SSR
+  does not, with hidden-baseline, outside-ROI leak and exact-repeat controls.
 - `gfx-check` / `gfx-check-fast` — feature matrix.
 - `gates-check` — manifest consistency.
 - **Implemented:** `gfx-display-raw-check` — Raw post bypass is exact,

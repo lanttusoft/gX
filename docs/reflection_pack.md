@@ -246,6 +246,13 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   disabled. The gate requires finite, non-black frames plus a mean delta of at
   least `0.20` and at least 5% of the consumer ROI changing by more than 2
   levels. The ROI excludes the HUD and the lower mirror slab.
+- **Off-screen witness**: `--showcase-offscreen` and
+  `offscreen-reflection-check` place a bright cube entirely behind a fixed
+  camera aimed at a mirror sphere. The cubemap arm must show it; the SSR-only
+  arm (`GX_T_SSRENV=0`) and a hidden-cube baseline must be exact controls.
+  The gate also requires zero colour leakage outside the sphere ROI and an
+  exact repeat. `GX_PROBE_BOX_CORRECT=1` is pinned to place the head-on
+  witness at the sphere centre.
 - **Six-face audit**: with `GX_CUBEMAP_FACE_DEBUG=1`, the cubemap pass writes
   six unique colors and reads back the center of every face. The suite checks
   the expected target/up vectors, `TEXTURE_CUBE_MAP_SEAMLESS`, repeated face

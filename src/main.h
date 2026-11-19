@@ -66,6 +66,9 @@ typedef struct gX_MainArguments {
     gX_I1   showcase;       //opencode: --showcase — interactive GFX demo (orbit cam + effect toggles)
     gX_I1   showcaseWater;  //opencode: --showcase-water — showcase with the water surface enabled (floating-island layout)
     gX_I1   showcaseMinimal;    //opencode: v0.1.24 — --showcase-minimal — reflection verification scene: near-mirror plane + one floating cube
+    //ai: GX-I104 — off-screen cubemap witness: central mirror sphere plus a
+    //    bright cube outside the camera frustum.
+    gX_I1   showcaseOffscreen;
     gX_I1   showcasePlanar;     //opencode: v0.1.24 — --showcase-planar — minimal scene with the plane using the exact planar-reflection path (SSR oracle)
     gX_I1   showcaseReflectRow; //opencode: v0.3.4 --reflectrow reflection testbed: plane + material-sweep ball row
     gX_I1   showcaseLedRow;     //opencode: --ledrow night LED testbed: moonlit slab + PBR centerpiece + LED ring + animated rig

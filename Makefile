@@ -558,6 +558,8 @@ check-fast: all
 	$(MAKE) -s stained-glass-check
 	@echo "== [gX fast] reflection independence =="
 	$(MAKE) -s reflection-independence-check
+	@echo "== [gX fast] off-screen reflection witness =="
+	$(MAKE) -s offscreen-reflection-check
 	@echo "== [gX fast] GFX editor hierarchy =="
 	$(MAKE) -s gfx-layout-analyzer-check
 	@echo "== [gX fast] feature -> editor map =="
@@ -975,6 +977,13 @@ reflection-independence-check: all
 	@echo "== [gX CI] reflection independence =="
 	python3 -m unittest discover -s scripts -p test_reflection_independence_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/reflection_independence_check.py
+
+#ai: GX-I104 — cubemap sees a cube behind the camera; SSR cannot.
+.PHONY: offscreen-reflection-check
+offscreen-reflection-check: all
+	@echo "== [gX CI] off-screen reflection witness =="
+	python3 -m unittest discover -s scripts -p test_offscreen_reflection_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/offscreen_reflection_check.py
 
 #ai: static GFX editor hierarchy/UX analyzer — panel/section/control tree,
 #   tier coverage, label findings and structural thresholds.

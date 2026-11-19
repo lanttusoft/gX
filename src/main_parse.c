@@ -303,6 +303,7 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"showcase",    no_argument,        NULL, 0},
         {"showcase-water", no_argument,     NULL, 0},
         {"showcase-minimal", no_argument,   NULL, 0},
+        {"showcase-offscreen", no_argument, NULL, 0},
         {"reflectrow", no_argument,     NULL, 0},
         {"ledrow", no_argument,     NULL, 0},
         {"transparency-lab", no_argument, NULL, 0},
@@ -645,6 +646,13 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
                     arguments.hasMasterIndex = true;
                     arguments.showcase = true;
                     arguments.showcaseMinimal = true;
+                }
+                //ai: GX-I104 — off-screen cubemap vs screen-space witness.
+                if (!strcmp(long_options[option_index].name,"showcase-offscreen")) {
+                    arguments.masterIndex = gX_SCENE_RENDERER_GFX;
+                    arguments.hasMasterIndex = true;
+                    arguments.showcase = true;
+                    arguments.showcaseOffscreen = true;
                 }
                 //opencode: v0.3.4 - reflection material-sweep row testbed
                 if (!strcmp(long_options[option_index].name,"reflectrow")) {

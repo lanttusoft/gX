@@ -657,6 +657,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_I1 pristine = (maindata.masterIndex == gX_SCENE_BATTLE
                 || maindata.masterIndex == gX_SCENE_PHYSICS
                 || arguments.showcaseMinimal || arguments.showcasePlanar
+                || arguments.showcaseOffscreen
                 || arguments.showcaseReflectRow || arguments.showcaseLedRow
                 || arguments.showcaseY2K
                 || arguments.showcaseForest || arguments.showcaseLake) ? 1 : 0;

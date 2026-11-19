@@ -1274,6 +1274,98 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
         return 0;
     }
 
+    //ai: GX-I104 — an off-screen reflection witness. The mirror sphere is the
+    //    only visible consumer; the emissive cube sits entirely behind the
+    //    camera. A dynamic cubemap can reflect it, while an SSR-only arm with
+    //    its environment fallback disabled cannot see it at all.
+    if (arguments.showcaseOffscreen) {
+        gfx->sky.color = (gX_Color){24, 24, 28, 255};
+        gfx->state.exposure = 1.0f;
+        gfx->sun.brightness = 0.0f;
+        gfx->state.ENABLE_PROCEDURAL_SKY = 0;
+        gfx->state.ENABLE_SKYBOX = 0;
+        gfx->state.ENABLE_FOG = 0;
+        gfx->state.ENABLE_VOLUME_FOG = 0;
+        gfx->state.ENABLE_GODRAYS = 0;
+        gfx->state.ENABLE_BLOOM = 0;
+        gfx->state.ENABLE_TAA = 0;
+        gfx->state.ENABLE_FXAA = 0;
+        gfx->state.ENABLE_SSAO = 0;
+        gfx->state.ENABLE_SSR_AUXVIEW = 0;
+        gfx->state.ENABLE_PLANAR_REFLECTIONS = 0;
+        gfx->state.ENABLE_SHADOWS = 0;
+        gfx->state.ENABLE_POINT_SHADOWS = 0;
+        gfx->state.ENABLE_LAYERED_SHADOWS = 0;
+        gfx->state.ENABLE_COOKIES = 0;
+        gfx->state.ENABLE_ENV_AMBIENT = 0;
+        gfx->state.ENABLE_LIGHTING_AMBIENT = 0;
+        gfx->state.ENABLE_MOTION_BLUR = 0;
+        gfx->state.ENABLE_DOF = 0;
+        gfx->state.ENABLE_LENS_FLARE = 0;
+        gfx->state.ENABLE_PARTICLES = 0;
+        gfx->state.ENABLE_DECALS = 0;
+        gfx->state.ENABLE_WIREFRAME = 0;
+        gfx->state.ENABLE_WATER = 0;
+        gfx->state.ENABLE_REFLECTIONS = 0;
+        gfx->state.ENABLE_SSR = 0;
+        //ai: head-on metal has only 4% Fresnel; boost the opt-in balanced
+        //    environment mix so the centre witness is measurable without
+        //    changing the production reflection default.
+        gfx->reflection.bias = 4.0f;
+
+        gX_RendererGFX_Model *sphere = gX_Heap_Add_Push_NoPtr(&gfx->models);
+        if (sphere) {
+            gX_I8 path[256];
+            snprintf(path, sizeof(path), GX_RESOURCE_DIR "/model/primitive/sphere.glb");
+            gX_RendererGFX_Model_Init(sphere, path);
+            sphere->params.pos = (gX_F32v3){0.0f, 1.0f, 0.0f};
+            sphere->params.scale = (gX_F32v3){1.0f, 1.0f, 1.0f};
+            sphere->params.rotation = (gX_F32v3){0.0f, 0.0f, 0.0f};
+            sphere->params.usePBR = 1;
+            sphere->params.albedo = 0.02f;
+            sphere->params.metalness = 1.0f;
+            sphere->params.shininess = 256.0f;
+            sphere->params.roughness = 0.02f;
+            sphere->params.enableReflections = 1;
+            sphere->params.balancedReflection = 1;
+            sphere->params.receiveSSR = 1;
+            sphere->params.reflectionNormal = (gX_F32v3){0.0f, 1.0f, 0.0f};
+            sphere->params.reflectionPlaneHeight = 1.0f;
+        }
+
+        const gX_I8 *hideCube = getenv("GX_OFFSCREEN_HIDE");
+        gX_I1 cubeHidden = hideCube && hideCube[0] && hideCube[0] != '0';
+        if (!cubeHidden) {
+            gX_RendererGFX_Model *cube = gX_Heap_Add_Push_NoPtr(&gfx->models);
+            if (cube) {
+                gX_I8 path[256];
+                snprintf(path, sizeof(path), GX_RESOURCE_DIR "/model/primitive/cube.glb");
+                gX_RendererGFX_Model_Init(cube, path);
+                cube->params.pos = (gX_F32v3){0.0f, 1.0f, 9.0f};
+                cube->params.scale = (gX_F32v3){1.2f, 1.2f, 1.2f};
+                cube->params.rotation = (gX_F32v3){0.0f, 0.0f, 0.0f};
+                cube->params.usePBR = 1;
+                cube->params.albedo = 0.02f;
+                cube->params.metalness = 0.0f;
+                cube->params.roughness = 0.9f;
+                cube->params.receiveSSR = 0;
+                cube->params.emissiveColor = (gX_Color){0, 255, 0, 255};
+                cube->params.emissiveFactor = 8.0f;
+            }
+        }
+
+        if (getenv("GX_T_REFL"))
+            gfx->state.ENABLE_REFLECTIONS = (gX_I1)atoi(getenv("GX_T_REFL"));
+        if (getenv("GX_T_SSR"))
+            gfx->state.ENABLE_SSR = (gX_I1)atoi(getenv("GX_T_SSR"));
+        gX_TraceLog(gX_LOG_NOTICE,
+            "OFFSCREEN: models=%u cube=%d refl=%d ssr=%d",
+            gfx->models.amount, cubeHidden ? 0 : 1,
+            (gX_I32)gfx->state.ENABLE_REFLECTIONS,
+            (gX_I32)gfx->state.ENABLE_SSR);
+        return 0;
+    }
+
     if (arguments.showcaseMinimal) {
         //ai: known-alpha compositing fixture on the proven minimal scene path.
         if (arguments.transparencyLab) {

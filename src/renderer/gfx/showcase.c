@@ -578,6 +578,12 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
                 s_yaw = 12.0f; s_pitch = 13.0f; s_dist = 22.0f;
                 s_target = (gX_F32v3){0.0f, 0.8f, -4.0f};
             }
+            //ai: GX-I104 — look straight at the centre sphere; the emissive
+            //    witness cube is behind this camera at +Z.
+            if (arguments.showcaseOffscreen) {
+                s_yaw = 0.0f; s_pitch = 0.0f; s_dist = 5.0f;
+                s_target = (gX_F32v3){0.0f, 1.0f, 0.0f};
+            }
             if (envYaw) { s_yaw = (gX_F32)atof(envYaw); }
             if (envPitch) { s_pitch = (gX_F32)atof(envPitch); }
             if (envDist) { s_dist = (gX_F32)atof(envDist); }
