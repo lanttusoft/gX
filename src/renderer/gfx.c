@@ -326,6 +326,14 @@ gX_I32 gX_RendererGFX_Unload(gX_RendererGFX *gfx) {
     gX_RendererGFX_Shader_Unload(&gfx->depth);
     gX_RendererGFX_Shader_Unload(&gfx->depthVisualizer);
     gX_RendererGFX_Shader_Unload(&gfx->pointDepth.shader);
+    //ai: bloom and display programs are GFX-owned too; the display split added
+    //    a tonemap program that previously had no unload/unwatch path.
+    gX_RendererGFX_Shader_Unload(&gfx->bloom.extractShader);
+    gX_RendererGFX_Shader_Unload(&gfx->bloom.blurHShader);
+    gX_RendererGFX_Shader_Unload(&gfx->bloom.blurVShader);
+    gX_RendererGFX_Shader_Unload(&gfx->bloom.compositeShader);
+    gX_RendererGFX_Shader_Unload(&gfx->bloom.tonemapShader);
+    gX_RendererGFX_Shader_Unload(&gfx->bloom.luminanceShader);
     
     gX_RendererGFX_Unload_FreeRTs(gfx);
     

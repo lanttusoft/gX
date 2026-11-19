@@ -246,6 +246,15 @@ static gX_I0 Bloom_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Sha
     gX_RendererGFX_Fullscreen_End();
 }
 
+//ai: the loader may substitute the engine default program after a compile
+//    failure. A display/compose pass must reject that placeholder rather than
+//    treating a non-zero id as a working effect shader.
+static gX_I1 Bloom_ShaderReady(const gX_RendererGFX_Shader *shader)
+{
+    return shader && shader->loaded && shader->shader.id != 0
+        && shader->shader.id != gX_RHI_Shader_GetDefault();
+}
+
 //opencode: SSGI fallback composite — bloom's shader normally adds the
 //   accumulated GI, but SSGI must remain visible when bloom is disabled.
 //ai: HDR compose + display transform. Bloom (and optional SSGI) are added in
@@ -264,7 +273,9 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
         if (gfx->sceneColorLDR.wrapper.loadingState.loaded
             && gfx->sceneColorLDR.wrapper.rt.id != 0
-            && gfx->sceneColorLDR.wrapper.rt.texture.id != 0) {
+            && gfx->sceneColorLDR.wrapper.rt.texture.id != 0
+            && gfx->sceneColorLDR.wrapper.rt.texture.width > 0
+            && gfx->sceneColorLDR.wrapper.rt.texture.height > 0) {
             gfx->common.displayTarget = &gfx->sceneColorLDR.wrapper.rt;
             gfx->common.displayFresh = 1;
             if (getenv("GX_TONEMAP_TRACE"))
@@ -285,15 +296,21 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     gX_Texture hdrTex = sceneTex;
     gX_I1 ssgiActive = !raw && gfx->state.ENABLE_SSAO
         && gfx->ssao.useSSGI && gfx->ssao.ssgiFinalTex.id != 0;
-    gX_I1 compositeReady = gfx->bloom.compositeShader.loaded
-        && gfx->bloom.compositeShader.shader.id != 0;
+    gX_I1 compositeReady = Bloom_ShaderReady(&gfx->bloom.compositeShader);
     gX_I1 bloomActive = !raw && gfx->state.ENABLE_BLOOM && compositeReady
+        && Bloom_ShaderReady(&gfx->bloom.extractShader)
+        && Bloom_ShaderReady(&gfx->bloom.blurHShader)
+        && Bloom_ShaderReady(&gfx->bloom.blurVShader)
         && gfx->bloom.extract.wrapper.loadingState.loaded
         && gfx->bloom.ping.wrapper.loadingState.loaded
         && gfx->bloom.pong.wrapper.loadingState.loaded
-        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded;
+        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded
+        && gfx->bloom.hdrComposite.wrapper.rt.id != 0
+        && gfx->bloom.hdrComposite.wrapper.rt.texture.id != 0;
     gX_I1 needComposite = bloomActive || (ssgiActive && compositeReady
-        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded);
+        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded
+        && gfx->bloom.hdrComposite.wrapper.rt.id != 0
+        && gfx->bloom.hdrComposite.wrapper.rt.texture.id != 0);
 
     //ai: HDR compose only. The display target is explicit; never infer it from
     //    feature booleans or a stale common.compositeTarget.
@@ -380,9 +397,16 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0)
         displayTgt = gfx->bloom.scene.wrapper.loadingState.loaded
             ? &gfx->bloom.scene.wrapper.rt : &renderer.canvas;
-
-    if (!gfx->bloom.tonemapShader.loaded
-        || gfx->bloom.tonemapShader.shader.id == 0)
+    if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0
+        || displayTgt->texture.width <= 0 || displayTgt->texture.height <= 0
+        || hdrTex.id == 0 || displayTgt->texture.id == hdrTex.id)
+    {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DISPLAY: invalid source/display target; scene not presented");
+        GX_PROFILE_ZONE_END("gfx:bloom");
+        return;
+    }
+    if (!Bloom_ShaderReady(&gfx->bloom.tonemapShader))
     {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DISPLAY: tonemap shader unavailable; scene not display-transformed");
@@ -391,6 +415,8 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     }
 
     gX_Shader tonemapS = gfx->bloom.tonemapShader.shader;
+    gX_F32 displayWidth = (gX_F32)displayTgt->texture.width;
+    gX_F32 displayHeight = (gX_F32)displayTgt->texture.height;
     gX_Drawing_BeginTexture(*displayTgt);
         Bloom_BeginScreenShader(tonemapS);
         gX_I32 sceneLoc = gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex");
@@ -469,8 +495,7 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
             }
         }
 
-        gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+        gX_Drawing_DrawScreenQuad(0, 0, displayWidth, displayHeight);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
 

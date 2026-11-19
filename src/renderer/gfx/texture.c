@@ -83,6 +83,7 @@ gX_I0 gX_RendererGFX_Textures_ApplyFilter(gX_RendererGFX *gfx)
     SYNC_RT(bloom.extract);
     SYNC_RT(bloom.ping);
     SYNC_RT(bloom.pong);
+    SYNC_RT(bloom.hdrComposite);
     SYNC_RT(bloom.scene);
 
     //opencode: planar reflection
@@ -284,6 +285,24 @@ static gX_I0 gX_RendererGFX_RT_TrackVram(gX_RendererGFX_RenderTexture *map,
             (gX_F64)gX_RendererGFX_RT_VramTotal / (1024.0 * 1024.0));
 }
 
+//ai: a render target is usable only when its handles exist, its color/depth
+//    attachments are distinct and the bound framebuffer is complete. The
+//    legacy loader logs incomplete FBOs but still returns the handles, so this
+//    admission check is the authoritative gate before setting loaded=true.
+static gX_I1 gX_RendererGFX_RT_IsUsable(
+    const gX_RendererGFX_RenderTexture *map) {
+    if (!map) return 0;
+    const gX_RenderTexture *rt = &map->wrapper.rt;
+    if (rt->id == 0 || rt->texture.id == 0) return 0;
+    if (rt->depth.id != 0 && rt->depth.id == rt->texture.id) return 0;
+    if (!map->colorOnly && rt->depth.id == 0) return 0;
+    gX_RHI_FBO previous = gX_RHI_GetDrawFBOResolved();
+    gX_RHI_BindFBO((gX_RHI_FBO)rt->id);
+    gX_I1 complete = gX_RHI_FBO_IsComplete();
+    gX_RHI_BindFBO(previous);
+    return complete;
+}
+
 gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
     gX_I1 diet = gX_RendererGFX_RT_DietEnabled();
     gX_I1 colorOnly = (diet && map->colorOnly) ? 1 : 0;
@@ -313,6 +332,20 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
         if (map->hdr) map->wrapper.rt = gX_RenderTexture_Load_HDR(map->wrapper.width, map->wrapper.height);
         else          map->wrapper.rt = gX_RenderTexture_Load(map->wrapper.width, map->wrapper.height);
         effectiveFormat = map->hdr ? gX_RHI_RGBA16F : gX_RHI_RGBA8;
+    }
+    if (!gX_RendererGFX_RT_IsUsable(map)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "RT_LOAD: rejected incomplete target %ux%u hdr=%d colorOnly=%d "
+            "fbo=%u color=%u depth=%u",
+            map->wrapper.width, map->wrapper.height, map->hdr ? 1 : 0,
+            map->colorOnly ? 1 : 0, map->wrapper.rt.id,
+            map->wrapper.rt.texture.id, map->wrapper.rt.depth.id);
+        if (map->wrapper.rt.id != 0 || map->wrapper.rt.texture.id != 0)
+            gX_RenderTexture_Unload(map->wrapper.rt);
+        map->wrapper.rt = (gX_RenderTexture){0};
+        map->wrapper.loadingState.loaded = false;
+        map->wrapper.loadingState.loadAsap = false;
+        return -1;
     }
     //opencode: wrap + filter setup.
     //   CRITICAL: depth texture MUST use GL_NEAREST filtering. Linear filtering

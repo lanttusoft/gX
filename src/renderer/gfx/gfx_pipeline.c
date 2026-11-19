@@ -900,39 +900,43 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_RenderTexture *outTgt = outputRT ? outputRT : &renderer.canvas;
     gX_U32 srcId = 0;
     gX_U32 srcTexId = 0;
-    //opencode: blit source priority — bloom.scene (final effect composite),
-    //   then hdrScene (sky+opaque+water+transparent+labels+decals+particles),
-    //   then sceneColorLDR fallback. hdrScene must win when effects are off
-    //   or water/transparent/text content is dropped from the output.
-    //ai: the display pass records its fresh destination explicitly. Prefer it
-    //    over inference from feature flags/allocation; this keeps all-off and
-    //    caller-RT paths on the tonemapped result.
+    gX_U32 srcW = maindata.renderWidth;
+    gX_U32 srcH = maindata.renderHeight;
+    //ai: Present consumes only the explicit display result recorded by the
+    //    tonemap or genuine LDR route. Falling back to hdrScene here would
+    //    present an untreated image after a failed display pass.
     if (gfx->common.displayFresh && gfx->common.displayTarget
         && gfx->common.displayTarget->id != 0
-        && gfx->common.displayTarget->texture.id > 0) {
+        && gfx->common.displayTarget->texture.id > 0
+        && gfx->common.displayTarget->texture.width > 0
+        && gfx->common.displayTarget->texture.height > 0) {
         srcId = gfx->common.displayTarget->id;
         srcTexId = gfx->common.displayTarget->texture.id;
-    } else if (gX_RendererGFX_Feature_HasEffects(gfx) && gfx->bloom.scene.wrapper.loadingState.loaded) {
-        srcId = gfx->bloom.scene.wrapper.rt.id;
-        srcTexId = gfx->bloom.scene.wrapper.rt.texture.id;
-    } else if (gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
-        srcId = gfx->bloom.hdrScene.wrapper.rt.id;
-        srcTexId = gfx->bloom.hdrScene.wrapper.rt.texture.id;
-    } else if (gfx->sceneColorLDR.wrapper.loadingState.loaded) {
-        srcId = gfx->sceneColorLDR.wrapper.rt.id;
-        srcTexId = gfx->sceneColorLDR.wrapper.rt.texture.id;
+        srcW = (gX_U32)gfx->common.displayTarget->texture.width;
+        srcH = (gX_U32)gfx->common.displayTarget->texture.height;
     }
     gX_RendererGFX_DumpHDR(gfx);
     if (srcId == 0) {
-        gX_TraceLog_GFX(gX_LOG_ERROR, "DrawTo: no source RT available for final blit — canvas will be undefined");
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DrawTo: no fresh display target; presenting a cleared surface");
+        gX_Batch_Flush();
+        gX_RHI_BindDrawFBO(outTgt->id);
+        gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+        gX_RHI_UnbindDrawFBO();
+        if (!outputRT) {
+            gX_Renderer_SetCanvasDrawn(1);
+            gX_Renderer_SetCompositorDrawn(1);
+        }
     }
     //opencode: v0.1.18 — FXAA on the final composite, rendered into
     //   sceneColorLDR (stale since the seed copy; fully overwritten by next
     //   frame's sky draw). Skipped when the source IS sceneColorLDR (would
     //   be a same-texture read/write feedback loop).
     if (!gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_FXAA
-        && gfx->fxaaShader.loaded &&
-        srcId > 0 && srcId != gfx->sceneColorLDR.wrapper.rt.id)
+        && gfx->fxaaShader.loaded
+        && srcW == maindata.renderWidth && srcH == maindata.renderHeight
+        && srcId > 0 && srcId != gfx->sceneColorLDR.wrapper.rt.id)
     {
         gX_Drawing_BeginTexture(gfx->sceneColorLDR.wrapper.rt);
             gX_Drawing_BeginShader(gfx->fxaaShader.shader);
@@ -943,10 +947,10 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             }
             gX_Shader_SetValue_TextureSlot(gfx->fxaaShader.shader,
                 gX_RHI_GetUniformLocation(gfx->fxaaShader.shader.id, "sceneTex"),
-                (gX_Texture){ .id = srcTexId, .width = maindata.renderWidth, .height = maindata.renderHeight },
+                (gX_Texture){ .id = srcTexId, .width = (gX_I32)srcW, .height = (gX_I32)srcH },
                 gX_GFX_TEXUNIT_SCENE);
             gX_RHI_Uniform_Vec2(gX_RHI_GetUniformLocation(gfx->fxaaShader.shader.id, "resolution"),
-                (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+                (gX_F32)srcW, (gX_F32)srcH);
             {
                 gX_I32 ditherMode = 1;
                 gX_F32 ditherSeed = 0.0f;
@@ -982,12 +986,16 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
         srcId = gfx->sceneColorLDR.wrapper.rt.id;
+        srcW = maindata.renderWidth;
+        srcH = maindata.renderHeight;
     }
     if (srcId > 0) {
         gX_U32 w = maindata.renderWidth;
         gX_U32 h = maindata.renderHeight;
-        gX_U32 dstW = outputRT ? (gX_U32)outTgt->texture.width : w;
-        gX_U32 dstH = outputRT ? (gX_U32)outTgt->texture.height : h;
+        gX_U32 dstW = outTgt->texture.width > 0
+            ? (gX_U32)outTgt->texture.width : maindata.renderWidth;
+        gX_U32 dstH = outTgt->texture.height > 0
+            ? (gX_U32)outTgt->texture.height : maindata.renderHeight;
         //ai: a fallback display may already be on the output target; skipping
         //    the self-blit keeps the fresh image and avoids read/write aliasing.
         if (srcId != outTgt->id) {
@@ -996,7 +1004,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
             gX_RHI_BindDrawFBO(outTgt->id);
             gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            gX_RHI_Blit(srcId, outTgt->id, 0, 0, w, h, 0, 0, dstW, dstH,
+            gX_RHI_Blit(srcId, outTgt->id, 0, 0, srcW, srcH, 0, 0, dstW, dstH,
                 gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
             gX_RHI_UnbindReadFBO();
             gX_RHI_UnbindDrawFBO();
@@ -1690,6 +1698,7 @@ static gX_I0 Pass_AuditTargets(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     Pass_AuditTarget((const gX_I8 *)"bloom.extract", &gfx->bloom.extract);
     Pass_AuditTarget((const gX_I8 *)"bloom.ping", &gfx->bloom.ping);
     Pass_AuditTarget((const gX_I8 *)"bloom.pong", &gfx->bloom.pong);
+    Pass_AuditTarget((const gX_I8 *)"bloom.hdrComposite", &gfx->bloom.hdrComposite);
     Pass_AuditTarget((const gX_I8 *)"bloom.scene", &gfx->bloom.scene);
     Pass_AuditTarget((const gX_I8 *)"bloom.luminance", &gfx->bloom.luminanceRT);
     Pass_AuditTarget((const gX_I8 *)"reflection.planar", &gfx->reflection.planar);

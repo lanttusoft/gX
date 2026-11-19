@@ -81,3 +81,27 @@ off) and none for a true LDR scene. The bloom shader is HDR-compose-only.
    aliased attachment, resize/diet and caller-RT cases; a fixed-exposure
    asymmetric HDR patch for Raw/filmic, bloom-off, zero-intensity bloom,
    localized glow and a separately forced true-LDR route.
+
+## Slice 1 implementation (2026-11-19)
+
+P1-1/P1-2 and the `hdrComposite` P2 lifecycle gaps are closed:
+
+- `gX_RendererGFX_RenderTexture_Load` admits a target only after binding it and
+  checking `gX_RHI_FBO_IsComplete`; incomplete targets are unloaded and
+  `loaded` stays false. Bloom/display shader checks reject the engine default
+  program after a compile fallback.
+- `bloom.scene` is updated outside `HasEffects`, so the display intermediate
+  survives bloom-off and resize. The display quad, FXAA input and Present blit
+  use the real source/destination extents; a smaller caller RT is no longer
+  cropped and self-blits are skipped by FBO identity.
+- Present consumes only a validated fresh display result or the genuine LDR
+  route, and clears the output with an error trace when neither exists. The
+  old `hdrScene`/`bloom.scene`/LDR inference fallbacks are gone.
+- `bloom.hdrComposite` is filter-synced, registered in the named pass audit and
+  unloaded with the bloom programs.
+- `scripts/test_display_routing_contract.py` pins the failure routes statically.
+  Full `make check` passed on the slice.
+
+Remaining from this audit: the raw effective mask/SSGI/fog/SSR-prebomb
+predicates and exposure ownership (P1-4/P1-5), the shared ray-preview tonemap
+(P1-3), TAA caller-RT ownership (P1-6), and the gate upgrades.

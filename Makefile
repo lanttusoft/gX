@@ -200,6 +200,8 @@ check: all
 	python3 scripts/test_texture_filter_contract.py
 	#ai: bloom compose stays HDR-only; tonemap and Raw are separate.
 	python3 scripts/test_display_contract.py
+	#ai: display targets/programs are admitted before Present; no raw fallback.
+	python3 scripts/test_display_routing_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -415,6 +417,8 @@ check-fast: all
 	python3 scripts/test_texture_filter_contract.py
 	#ai: bloom compose stays HDR-only; tonemap and Raw are separate.
 	python3 scripts/test_display_contract.py
+	#ai: display targets/programs are admitted before Present; no raw fallback.
+	python3 scripts/test_display_routing_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.

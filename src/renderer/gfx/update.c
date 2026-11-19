@@ -1569,8 +1569,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.ping);
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.pong);
         gX_RendererGFX_RenderTexture_Update(&gfx->bloom.hdrComposite);
-        gX_RendererGFX_RenderTexture_Update(&gfx->bloom.scene);
     }
+    //ai: the display intermediate is not an optional effect. It must survive
+    //    bloom-off and resize so Present never falls back to an untreated HDR
+    //    target, and caller render targets still receive a display image.
+    gX_RendererGFX_RenderTexture_Update(&gfx->bloom.scene);
     if (gfx->state.ENABLE_DIFFRACTION) {
         gfx->diffraction.map.wrapper.loadingState.loadAsap = true;
         gX_RendererGFX_RenderTexture_Update(&gfx->diffraction.map);
