@@ -86,6 +86,9 @@ gX_I0 gX_RendererGFX_TAA_CacheLocs(gX_RendererGFX *gfx);
 gX_F32 gX_RendererGFX_TAA_TimeCorrect(gX_F32 base, gX_F32 deltaTime);
 //ai: drop history on preset/feature discontinuities before the next resolve.
 gX_I0 gX_RendererGFX_TAA_Reset(gX_RendererGFX *gfx);
+//ai: invalidate history on a feature/atmosphere/sky discontinuity before the
+//    frame's jitter is selected.
+gX_I0 gX_RendererGFX_TAA_CheckHistory(gX_RendererGFX *gfx);
 
 #ifdef __cplusplus
 }

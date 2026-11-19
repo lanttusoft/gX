@@ -252,7 +252,7 @@ control for in-processing effects. The expected debug workflow is:
 | Post is independently optional | **Implemented:** the Raw effective mask covers optional post and fog; SSR/SSAO/SSGI remain authored and soloable while Raw is active | Optional per-effect solo shortcuts |
 | HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap | Rename/retarget: sceneHDR → hdrComposite → displayLDR |
 | Volume fog is HDR compose | Added after tonemap in the current chain | Move before display when feasible |
-| TAA/DOF/MB are post-display | Run after present on the composite target; TAA now writes only the actual caller RT/canvas and history | Keep as LDR post, document, or move to HDR in a separate slice |
+| TAA/DOF/MB are post-display | Run after present on the composite target; TAA writes only the actual caller RT/canvas and history, and invalidates atmosphere/sky edits before jitter selection | Keep as LDR post, document, or move to HDR in a separate slice |
 | Particles are scene content | Drawn after present | Move to HDR scene or declare an HDR overlay sub-stage |
 | Pass tags are validated | Read/write tags exist but full dataflow checking is future work | Add stage/space tags and hazard validation |
 

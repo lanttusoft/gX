@@ -214,6 +214,8 @@ check: all
 	python3 scripts/test_fog_sky_contract.py
 	#ai: reflection fog LUT pitch matches the sky and carries a freshness stamp.
 	python3 scripts/test_fog_lut_contract.py
+	#ai: live fog/sky edits invalidate TAA history before jitter selection.
+	python3 scripts/test_fog_history_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -445,6 +447,8 @@ check-fast: all
 	python3 scripts/test_fog_sky_contract.py
 	#ai: reflection fog LUT pitch matches the sky and carries a freshness stamp.
 	python3 scripts/test_fog_lut_contract.py
+	#ai: live fog/sky edits invalidate TAA history before jitter selection.
+	python3 scripts/test_fog_history_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.

@@ -98,8 +98,15 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
         gfx->state.ENABLE_SSR ? 1u : 0u,
         gfx->state.ENABLE_SSR_AUXVIEW ? 1u : 0u,
         gfx->state.ENABLE_PLANAR_REFLECTIONS ? 1u : 0u,
+        gfx->state.ENABLE_FOG ? 1u : 0u,
         gfx->state.ENABLE_VOLUME_FOG ? 1u : 0u,
         gfx->state.ENABLE_GODRAYS ? 1u : 0u,
+        //ai: live atmosphere/sky edits change the presented image without a
+        //    feature boolean change; invalidate before the next jitter.
+        gfx->state.ENABLE_PROCEDURAL_SKY ? 1u : 0u,
+        gfx->state.ENABLE_SKYBOX ? 1u : 0u,
+        gfx->sky.visibleImageSky ? 1u : 0u,
+        gfx->fog.matchVoidColor ? 1u : 0u,
         //ai: display-transform changes invalidate temporal history too.
         gfx->state.ENABLE_RAW_OUTPUT ? 1u : 0u,
         gfx->state.ENABLE_GAMMA_CORRECTION ? 1u : 0u,
@@ -113,6 +120,25 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.vignette);
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.saturation);
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.contrast);
+    //ai: fog/sky ranges, colors and volume controls are part of the history
+    //    image even when no ENABLE_* flag changes.
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fog.near);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fog.far);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fog.heightDensity);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fog.heightBase);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->fog.color.r);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->fog.color.g);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->fog.color.b);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->sky.color.r);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->sky.color.g);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->sky.color.b);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fogVolume.density);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fogVolume.scattering);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fogVolume.heightFalloff);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->godray.density);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->godray.decay);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->godray.weight);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->godray.exposure);
     if (!gfx->bloom.autoExposure || gfx->state.ENABLE_RAW_OUTPUT
         || !gfx->bloom.meterValid)
         signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.exposure);
@@ -163,6 +189,23 @@ gX_I0 gX_RendererGFX_TAA_Reset(gX_RendererGFX *gfx)
     gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};
 }
 
+//ai: compare the history signature before the frame's jitter is chosen. A
+//    live atmosphere/sky/preset edit then invalidates history and starts the
+//    new look with a fresh jitter instead of one frame of the old jitter.
+gX_I0 gX_RendererGFX_TAA_CheckHistory(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    gX_U32 signature = gX_RendererGFX_TAA_FeatureSignature(gfx);
+    if (signature == gfx->taa.historySignature) return;
+    if (getenv("GX_TAA_FEATURE_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "TAA_FEATURE_TRACE old=%u new=%u planes=%d models=%u",
+            gfx->taa.historySignature, signature,
+            gfx->reflection.planarCount, (gX_U32)gfx->models.amount);
+    gfx->taa.historySignature = signature;
+    gX_RendererGFX_TAA_Reset(gfx);
+}
+
 //ai: inspect object bytes via memcpy, not pointer arithmetic across individual matrix members.
 static gX_I1 gX_RendererGFX_TAA_MatrixFinite(gX_Matrix Matrix)
 {
@@ -180,20 +223,9 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
 {
     GX_PROFILE_ZONE_BEGIN("gfx:taa");
 
-    {
-        gX_U32 featureSignature = gX_RendererGFX_TAA_FeatureSignature(gfx);
-        if (featureSignature != gfx->taa.historySignature)
-        {
-            if (getenv("GX_TAA_FEATURE_TRACE"))
-                gX_TraceLog_GFX(gX_LOG_NOTICE,
-                    "TAA_FEATURE_TRACE old=%u new=%u planes=%d models=%u",
-                    gfx->taa.historySignature, featureSignature,
-                    gfx->reflection.planarCount,
-                    (gX_U32)gfx->models.amount);
-            gfx->taa.historySignature = featureSignature;
-            gX_RendererGFX_TAA_Reset(gfx);
-        }
-    }
+    //ai: safety net if a caller changed state between Update and Resolve.
+    //    The normal path already checked before jitter selection.
+    gX_RendererGFX_TAA_CheckHistory(gfx);
 
     if (!gfx->state.ENABLE_TAA || !gfx->taa.locsCached
         || !gfx->taa.historyMap.wrapper.loadingState.loaded

@@ -855,6 +855,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 
     gX_RendererGFX_Texture_Update(&gfx->sky.skybox);
 
+    //ai: invalidate history before the jitter is chosen, so live fog/sky or
+    //    preset edits do not leave the current geometry on stale jitter.
+    gX_RendererGFX_TAA_CheckHistory(gfx);
+
     //opencode: compute Halton jitter for TAA BEFORE shader update so the main
     //   shader receives the CURRENT frame's jitter (not the stale value from
     //   last frame). Previously this was AFTER shader update, causing a one-frame
