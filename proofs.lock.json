@@ -1,11 +1,11 @@
 {
  "schema": 1,
  "repo": "https://github.com/lanttusoft/gx-proofs",
- "tag": "v0.19.0-proofs",
- "commit": "ff1a54676c87c3efd328e22491ceedc535492522",
+ "tag": "v0.19.1-proofs-local",
+ "commit": "87ebd3c04077428fef875e5adc0a28594784a1d5",
  "coreModules": 60,
- "fullModules": 125,
- "coreDeclarations": 1347,
- "fullDeclarations": 3071,
- "note": "Engine proof gate pin. The cursor/editor-host/IBL/queue batch (60 core / 125 total; 1,347 / 3,071 declarations) is published as v0.19.0-proofs; the sibling ../proofs checkout must be this tree."
+ "fullModules": 126,
+ "coreDeclarations": 1423,
+ "fullDeclarations": 3165,
+ "note": "Local unpublished display proof correspondence repair (60 core / 126 total; 1,423 / 3,165 declarations). Replaces the stale final-blit model, makes RT load failure explicit and adds the Mathlib-tier Raw/exposure contract. Publish/tag is a maintainer decision; the sibling ../proofs checkout must be this commit."
 }

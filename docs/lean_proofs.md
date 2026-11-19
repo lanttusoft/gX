@@ -6,10 +6,12 @@
 > source tarball or linked into the engine executable. `make proofs` and
 > `make proofs-full` expect a sibling `../proofs` checkout.
 
-The gate pins the published tree at `v0.19.0-proofs`
-(`ff1a54676c87c3efd328e22491ceedc535492522`). `proofs.lock.json` records 60
-core and 125 total modules; `scripts/proof_pin_check.py` rejects the archived
-private staging (`ef8569d`) or any other checkout before the build.
+The gate pins the local unpublished display proof repair at
+`v0.19.1-proofs-local` (`87ebd3c04077428fef875e5adc0a28594784a1d5`).
+`proofs.lock.json` records 60 core and 126 total modules;
+`scripts/proof_pin_check.py` rejects the archived private staging (`ef8569d`)
+or any other checkout before the build. Publishing or tagging this local
+proof branch is a maintainer decision.
 
 ## What the gates establish
 
@@ -40,16 +42,19 @@ every module to its namespace and counts authored axioms, definitions,
 structures, inductives, instances, lemmas and theorems. Lean has no
 `corollary` keyword; corollaries are `theorem` or `lemma` declarations.
 
-At this inventory the pinned corpus has 125 modules: 60 core, 47 Mathlib-GFX
-and 18 GxMath. The static source count is 1,489 `theorem` declarations plus 2
-`lemma` declarations, 807 `def`, 72 `structure`, 26 `inductive`, 11
+At this inventory the pinned corpus has 126 modules: 60 core, 48 Mathlib-GFX
+and 18 GxMath. The static source count is 1,510 `theorem` declarations plus 2
+`lemma` declarations, 817 `def`, 75 `structure`, 29 `inductive`, 11
 `instance`, 8 `abbrev`, and zero project `axiom`/`opaque` declarations. The
-core kernel audit reports 60 reachable modules and 1,347 theorem declarations;
-the full audit reports 125 modules and 3,071 declarations, including generated
-helpers, with standard axioms only. The v0.19.0 batch adds the cursor owner
-stack, the editor-host state machines/tabs/workspaces, IBL double-buffer
-ownership, the texture-unit budget and the bounded battle/input queues; all
-new modules are core tier. The small-matrix
+core kernel audit reports 60 reachable modules and 1,423 theorem declarations;
+the full audit reports 126 modules and 3,165 declarations, including generated
+helpers, with standard axioms only. The display repair replaces the stale
+final-blit fallback model with the current no-HDR-fallback, Raw effective-mask
+and presented-target contract; it also makes the render-texture load failure
+explicit and adds the Mathlib-tier Raw/exposure module. The v0.19.0 batch adds
+the cursor owner stack, the editor-host state machines/tabs/workspaces, IBL
+double-buffer ownership, the texture-unit budget and the bounded battle/input
+queues; all new modules are core tier. The small-matrix
 module adds 12 contracts for the 2×2/3×3 determinant/trace helpers; the F64v4
 module adds 4 lerp contracts; `GxMath.Quaternion` covers algebra/norm/inverse,
 rotation and branch-aware Lerp/Nlerp/Slerp contracts. Native vector action is

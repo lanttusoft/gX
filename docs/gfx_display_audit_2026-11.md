@@ -192,6 +192,10 @@ plan.
   path explicitly re-raises it. `editor-host-check` caught the initial
   omission, so `test_display_output_ownership.py` pins that pairing.
 
-`scripts/test_display_output_ownership.py` pins these contracts. Still open:
+`scripts/test_display_output_ownership.py` pins these contracts. Lean
+correspondence is repaired in the local `v0.19.1-proofs-local` pin: the stale
+`EffectSources` final-blit model is replaced, `RenderTextureLifecycle` is
+failure-aware, and `GxProofsGfx.Postprocess.DisplayTransform` covers the
+Raw/exposure math; `make proofs` and `make proofs-full` pass. Still open:
 readback-verified freshness, actual attachment identity beyond texture IDs,
-the fixed-numeric/caller-RT/alpha GPU gate and Lean correspondence.
+the fixed-numeric/caller-RT/alpha GPU gate and the proposed gate upgrades.

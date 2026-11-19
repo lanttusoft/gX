@@ -12,15 +12,15 @@ or `lemma` declarations.
 
 | Tier | Modules | Theorems | Lemmas | Defs | Structures | Inductives | Instances | Abbrevs | Axioms | Opaque |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `GxProofs` | 60 | 594 | 0 | 377 | 46 | 24 | 1 | 6 | 0 | 0 |
-| `GxProofsGfx` | 47 | 548 | 1 | 271 | 17 | 2 | 0 | 2 | 0 | 0 |
+| `GxProofs` | 60 | 606 | 0 | 382 | 48 | 27 | 1 | 6 | 0 | 0 |
+| `GxProofsGfx` | 48 | 557 | 1 | 276 | 18 | 2 | 0 | 2 | 0 | 0 |
 | `GxMath` | 18 | 347 | 1 | 159 | 9 | 0 | 10 | 0 | 0 | 0 |
-| **All** | **125** | **1489** | **2** | **807** | **72** | **26** | **11** | **8** | **0** | **0** |
+| **All** | **126** | **1510** | **2** | **817** | **75** | **29** | **11** | **8** | **0** | **0** |
 
 ## Root coverage
 
 - `GxProofs`: complete (60 modules)
-- `GxProofsGfx`: complete (47 modules)
+- `GxProofsGfx`: complete (48 modules)
 - `GxMath`: complete (18 modules)
 
 ## Domain map
@@ -34,7 +34,7 @@ Tier is the dependency set; domain is the subject area.
 | `kernel` | 5 |
 | `math` | 18 |
 | `matrix` | 3 |
-| `postprocess` | 4 |
+| `postprocess` | 5 |
 | `renderer` | 21 |
 | `ssr` | 5 |
 | `temporal` | 6 |
@@ -126,10 +126,12 @@ in this reviewed table.
 | `GxProofs.Random32` | A | 60 | grounded | guarded | PCG32 determinism underpins reproducible randomized tests. |
 | `GxProofs.ResourceLifecycle` | B | 60 | checked | checked | Resource load/unload state is shared by renderer assets. |
 | `GxProofs.RhiTarget` | B | 60 | checked | checked | FBO target selection affects pass routing. |
+| `GxProofsGfx.Postprocess.DisplayTransform` | B | 60 | checked | guarded | Raw/display range, branch independence and exposure bounds are the HDR-to-display boundary contract. |
 | `GxMath.NormalMatrix` | B | 55 | checked | checked | Normal-matrix scale identities have bounded renderer use. |
 | `GxProofs.BufferPool` | B | 55 | checked | checked | Pool bookkeeping correctness is bounded by allocator tests. |
 | `GxProofs.CascadeSplits` | B | 55 | checked | checked | Cascade split arithmetic affects shadow quality, not engine state. |
-| `GxProofs.RenderTextureLifecycle` | B | 55 | checked | checked | Render-target lifecycle leaks affect GPU resources and later frames. |
+| `GxProofs.EffectSources` | B | 55 | checked | checked | Display source, Raw effective-mask and presented-target routing are renderer pipeline policy; the no-HDR-fallback rule is current. |
+| `GxProofs.RenderTextureLifecycle` | B | 55 | checked | checked | Render-target load rejection/success and resize re-raise behavior affect GPU resources and later frames. |
 | `GxProofs.RhiTex` | B | 55 | checked | checked | Texture binding and cache identity affect sampling. |
 | `GxProofs.ShadowVP` | B | 55 | checked | checked | Shadow view/projection constants affect cascade coverage. |
 | `GxProofsGfx.Kernel.WindowResize` | B | 55 | checked | checked | Resize synchronization controls the viewport and window-sized GUI targets. |
@@ -138,7 +140,6 @@ in this reviewed table.
 | `GxMath.Vector64` | B | 50 | checked | checked | F64v4 lerp is a narrow numeric helper. |
 | `GxProofs.AiInput` | B | 50 | checked | checked | AI input routing is event-scoped and does not persist state. |
 | `GxProofs.DrawState` | B | 50 | checked | checked | Draw state ordering affects pass correctness with bounded scope. |
-| `GxProofs.EffectSources` | B | 50 | checked | checked | Effect-source routing is renderer pipeline policy. |
 | `GxProofs.IblSwap` | B | 50 | checked | guarded | IBL refresh ownership can drop a frame to the fallback map or double-free a pair. |
 | `GxProofs.RhiBatch` | B | 50 | checked | checked | Batch submission state affects draw correctness. |
 | `GxProofs.RhiBuf` | B | 50 | checked | checked | Buffer binding/cache state affects vertex/index submission. |
@@ -220,7 +221,7 @@ in this reviewed table.
 | `GxProofs.DockRestore` | `core` | C | 20 | checked | `GxProofs.DockRestore` | 4 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
 | `GxProofs.DrawState` | `core` | B | 50 | checked | `GxProofs.DrawState` | 15 | 0 | 13 | 0 | 1 | 0 | 0 | 0 |
 | `GxProofs.EditLock` | `core` | C | 20 | checked | `GxProofs.EditLock` | 6 | 0 | 4 | 0 | 0 | 0 | 0 | 0 |
-| `GxProofs.EffectSources` | `core` | B | 50 | checked | `GxProofs.EffectSources` | 14 | 0 | 5 | 0 | 0 | 0 | 0 | 0 |
+| `GxProofs.EffectSources` | `core` | B | 55 | checked | `GxProofs.EffectSources` | 25 | 0 | 13 | 2 | 2 | 0 | 0 | 0 |
 | `GxProofs.ElementState` | `core` | C | 20 | checked | `GxProofs.ElementState` | 6 | 0 | 3 | 2 | 0 | 0 | 0 | 0 |
 | `GxProofs.EmissiveFill` | `core` | B | 30 | checked | `GxProofs.EmissiveFill` | 8 | 0 | 3 | 1 | 0 | 0 | 0 | 0 |
 | `GxProofs.EventLog` | `core` | C | 20 | checked | `GxProofs.EventLog` | 6 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
@@ -245,7 +246,7 @@ in this reviewed table.
 | `GxProofs.Queues` | `core` | C | 25 | guarded | `GxProofs.Queues` | 6 | 0 | 6 | 0 | 0 | 0 | 0 | 0 |
 | `GxProofs.Random32` | `core` | A | 60 | guarded | `GxProofs.Random32` | 5 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
 | `GxProofs.ReflectFlags` | `core` | A | 65 | guarded | `GxProofs.ReflectFlags` | 34 | 0 | 20 | 1 | 5 | 0 | 0 | 0 |
-| `GxProofs.RenderTextureLifecycle` | `core` | B | 55 | checked | `GxProofs.RenderTextureLifecycle` | 10 | 0 | 8 | 1 | 0 | 0 | 0 | 0 |
+| `GxProofs.RenderTextureLifecycle` | `core` | B | 55 | checked | `GxProofs.RenderTextureLifecycle` | 11 | 0 | 5 | 1 | 1 | 0 | 0 | 0 |
 | `GxProofs.ResourceLifecycle` | `core` | B | 60 | checked | `GxProofs.ResourceLifecycle` | 8 | 0 | 3 | 0 | 1 | 0 | 0 | 0 |
 | `GxProofs.RhiBatch` | `core` | B | 50 | checked | `GxProofs.RhiBatch` | 6 | 0 | 7 | 1 | 1 | 0 | 0 | 0 |
 | `GxProofs.RhiBuf` | `core` | B | 50 | checked | `GxProofs.RhiBuf` | 4 | 0 | 6 | 1 | 0 | 0 | 0 | 0 |
@@ -281,6 +282,7 @@ in this reviewed table.
 | `GxProofsGfx.Matrix.MatrixBridge` | `matrix` | A | 70 | guarded | `GxProofsGfx.Matrix.MatrixBridge` | 5 | 0 | 2 | 0 | 0 | 0 | 0 | 0 |
 | `GxProofsGfx.Matrix.MatrixField` | `matrix` | A | 75 | guarded | `GxProofsGfx.MatrixField` | 6 | 0 | 4 | 1 | 0 | 0 | 0 | 0 |
 | `GxProofsGfx.Matrix.MatrixTuple` | `matrix` | A | 75 | guarded | `GxProofsGfx.MatrixTuple` | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 |
+| `GxProofsGfx.Postprocess.DisplayTransform` | `postprocess` | B | 60 | guarded | `GxProofsGfx.Postprocess.DisplayTransform` | 9 | 0 | 5 | 1 | 0 | 0 | 0 | 0 |
 | `GxProofsGfx.Postprocess.GtaoContracts` | `postprocess` | B | 55 | guarded | `GxProofsGfx.GtaoContracts` | 20 | 0 | 7 | 0 | 0 | 0 | 0 | 0 |
 | `GxProofsGfx.Postprocess.LensflareGhost` | `postprocess` | C | 25 | checked | `GxProofsGfx.LensflareGhost` | 5 | 0 | 5 | 0 | 0 | 0 | 0 | 0 |
 | `GxProofsGfx.Postprocess.PostprocessContracts` | `postprocess` | B | 50 | checked | `GxProofsGfx.PostprocessContracts` | 33 | 0 | 12 | 0 | 0 | 0 | 0 | 0 |

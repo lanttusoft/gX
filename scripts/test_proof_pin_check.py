@@ -43,13 +43,13 @@ def make_pin(path, **overrides):
 class PinTests(unittest.TestCase):
     def test_committed_pin(self):
         document = pin.load_pin(pin.DEFAULT_PIN)
-        self.assertEqual(document["tag"], "v0.19.0-proofs")
+        self.assertEqual(document["tag"], "v0.19.1-proofs-local")
         self.assertEqual(document["commit"],
-                         "ff1a54676c87c3efd328e22491ceedc535492522")
+                         "87ebd3c04077428fef875e5adc0a28594784a1d5")
         self.assertEqual(document["coreModules"], 60)
-        self.assertEqual(document["fullModules"], 125)
-        self.assertEqual(document["coreDeclarations"], 1347)
-        self.assertEqual(document["fullDeclarations"], 3071)
+        self.assertEqual(document["fullModules"], 126)
+        self.assertEqual(document["coreDeclarations"], 1423)
+        self.assertEqual(document["fullDeclarations"], 3165)
 
     def test_missing_key(self):
         with tempfile.TemporaryDirectory() as directory:
