@@ -208,6 +208,8 @@ check: all
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
 	python3 scripts/test_display_output_ownership.py
+	#ai: pure display admission/producer/Present/scene-copy truth table.
+	python3 scripts/test_display_router_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -431,6 +433,8 @@ check-fast: all
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
 	python3 scripts/test_display_output_ownership.py
+	#ai: pure display admission/producer/Present/scene-copy truth table.
+	python3 scripts/test_display_router_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.

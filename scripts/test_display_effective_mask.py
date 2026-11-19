@@ -74,9 +74,10 @@ class DisplayEffectiveMaskContract(unittest.TestCase):
         self.assertIn("if (gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx))\n"
                       "        return gfx->bloom.ssrScene.wrapper.rt.texture;",
                       self.bloom_c)
-        self.assertIn("if (gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx))\n"
-                      "        copyTarget = &gfx->bloom.ssrScene.wrapper.rt;",
+        self.assertIn("gX_RendererGFX_DisplayRouter_SceneCopy(", self.pipeline)
+        self.assertIn("route == GX_DISPLAY_SCENE_COPY_SSR_SCENE",
                       self.pipeline)
+        self.assertIn("gX_RendererGFX_Feature_SsrPrebloomEnabled", self.pipeline)
 
     def test_raw_look_is_reversible(self):
         panel = self.look_panel()

@@ -35,6 +35,7 @@
 
 #include "../gfx.h"
 #include "bloom.h"
+#include "display_router.h"
 #include "features.h"
 #include "fullscreen_pass.h"
 #include "../renderer.h"
@@ -293,29 +294,41 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
 {
     if (!gfx) return 0;
     gX_RenderTexture *displayTgt = destination;
-    if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0
-        || displayTgt->texture.width <= 0 || displayTgt->texture.height <= 0
-        || source.id == 0 || displayTgt->texture.id == source.id)
-    {
-        gX_TraceLog_GFX(gX_LOG_ERROR,
-            "DISPLAY: invalid source/display target; scene not presented");
-        return 0;
-    }
-    if (!Bloom_ShaderReady(&gfx->bloom.tonemapShader))
-    {
-        gX_TraceLog_GFX(gX_LOG_ERROR,
-            "DISPLAY: tonemap shader unavailable; scene not display-transformed");
+    gX_I1 shaderReady = Bloom_ShaderReady(&gfx->bloom.tonemapShader);
+    gX_Shader tonemapS = gfx->bloom.tonemapShader.shader;
+    gX_I32 sceneLoc = shaderReady
+        ? gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex") : -1;
+    gX_RendererGFX_DisplayRouter_AdmitResult admit = gX_RendererGFX_DisplayRouter_Admit(
+        maindata.backendLoaded ? 1 : 0,
+        source.id, source.id, source.width, source.height,
+        displayTgt ? displayTgt->id : 0,
+        displayTgt ? displayTgt->texture.id : 0,
+        displayTgt ? displayTgt->texture.width : 0,
+        displayTgt ? displayTgt->texture.height : 0,
+        shaderReady ? 1 : 0, sceneLoc >= 0 ? 1 : 0);
+    if (admit != GX_DISPLAY_ADMIT_OK) {
+        switch (admit) {
+            case GX_DISPLAY_ADMIT_NO_BACKEND:
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "DISPLAY: backend not loaded; scene not presented");
+                break;
+            case GX_DISPLAY_ADMIT_BAD_SHADER:
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "DISPLAY: tonemap shader unavailable; scene not display-transformed");
+                break;
+            case GX_DISPLAY_ADMIT_MISSING_UNIFORM:
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "DISPLAY: tonemap shader interface incomplete; scene not presented");
+                break;
+            default:
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "DISPLAY: invalid source/display target; scene not presented");
+                break;
+        }
         return 0;
     }
 
     gX_I1 raw = gfx->state.ENABLE_RAW_OUTPUT;
-    gX_Shader tonemapS = gfx->bloom.tonemapShader.shader;
-    gX_I32 sceneLoc = gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex");
-    if (sceneLoc < 0) {
-        gX_TraceLog_GFX(gX_LOG_ERROR,
-            "DISPLAY: tonemap shader interface incomplete; scene not presented");
-        return 0;
-    }
     gX_F32 displayWidth = (gX_F32)displayTgt->texture.width;
     gX_F32 displayHeight = (gX_F32)displayTgt->texture.height;
     gX_Drawing_BeginTexture(*displayTgt);
@@ -416,23 +429,30 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
 
     //ai: no HDR target means the scene rendered directly to the LDR target.
     //    That target is already display-referred; presenting it directly is
-    //    the LDR path, not a missing display transform. Do not read the
-    //    unloaded hdrScene or double-encode the LDR image.
-    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
-        if (gfx->sceneColorLDR.wrapper.loadingState.loaded
-            && gfx->sceneColorLDR.wrapper.rt.id != 0
-            && gfx->sceneColorLDR.wrapper.rt.texture.id != 0
-            && gfx->sceneColorLDR.wrapper.rt.texture.width > 0
-            && gfx->sceneColorLDR.wrapper.rt.texture.height > 0) {
-            gfx->common.displayTarget = &gfx->sceneColorLDR.wrapper.rt;
-            gfx->common.displayFresh = 1;
-            if (getenv("GX_TONEMAP_TRACE"))
-                gX_TraceLog(gX_LOG_NOTICE,
-                    "DISPLAY: LDR fallback target=%u",
-                    gfx->sceneColorLDR.wrapper.rt.texture.id);
-            GX_PROFILE_ZONE_END("gfx:bloom");
-            return;
-        }
+    //    the LDR path, not a missing display transform. The pure producer
+    //    route keeps HDR first and never turns LDR into an HDR fallback.
+    gX_I1 hdrLoaded = gfx->bloom.hdrScene.wrapper.loadingState.loaded
+        && gfx->bloom.hdrScene.wrapper.rt.id != 0
+        && gfx->bloom.hdrScene.wrapper.rt.texture.id != 0
+        && gfx->bloom.hdrScene.wrapper.rt.texture.width > 0
+        && gfx->bloom.hdrScene.wrapper.rt.texture.height > 0;
+    gX_I1 ldrValid = gfx->sceneColorLDR.wrapper.loadingState.loaded
+        && gfx->sceneColorLDR.wrapper.rt.id != 0
+        && gfx->sceneColorLDR.wrapper.rt.texture.id != 0
+        && gfx->sceneColorLDR.wrapper.rt.texture.width > 0
+        && gfx->sceneColorLDR.wrapper.rt.texture.height > 0;
+    gX_RendererGFX_DisplayRouter_ProducerResult producer = gX_RendererGFX_DisplayRouter_Producer(hdrLoaded, ldrValid);
+    if (producer == GX_DISPLAY_PRODUCER_LDR) {
+        gfx->common.displayTarget = &gfx->sceneColorLDR.wrapper.rt;
+        gfx->common.displayFresh = 1;
+        if (getenv("GX_TONEMAP_TRACE"))
+            gX_TraceLog(gX_LOG_NOTICE,
+                "DISPLAY: LDR target=%u",
+                gfx->sceneColorLDR.wrapper.rt.texture.id);
+        GX_PROFILE_ZONE_END("gfx:bloom");
+        return;
+    }
+    if (producer == GX_DISPLAY_PRODUCER_NONE) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DISPLAY: neither HDR nor LDR scene target is available");
         GX_PROFILE_ZONE_END("gfx:bloom");

@@ -77,8 +77,9 @@ class DisplayContract(unittest.TestCase):
         self.assertIn("displayTarget", self.pipeline)
         self.assertIn("displayFresh", self.pipeline)
         self.assertIn("Pass_On_OptionalPost", self.pipeline)
-        self.assertIn("displayFresh && gfx->common.displayTarget",
-                      self.pipeline)
+        self.assertIn(
+            "gX_RendererGFX_DisplayRouter_Present(gfx->common.displayFresh, displayValid)",
+            self.pipeline)
         self.assertIn("displayFresh = 0", self.pipeline)
 
     def test_raw_state_schema_and_editor(self):

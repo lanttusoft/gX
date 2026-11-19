@@ -35,10 +35,9 @@ class DisplayOutputOwnershipContract(unittest.TestCase):
                       self.features_c)
 
     def test_present_and_fxaa_compare_color_identity(self):
-        self.assertIn("srcTexId != outTgt->texture.id", self.pipeline)
-        self.assertIn(
-            "srcTexId != gfx->sceneColorLDR.wrapper.rt.texture.id",
-            self.pipeline)
+        self.assertIn("gX_RendererGFX_DisplayRouter_SameImage(srcTexId, outTgt->texture.id)",
+                      self.pipeline)
+        self.assertIn("gX_RendererGFX_DisplayRouter_SameImage(srcTexId,", self.pipeline)
         self.assertIn("gfx->sceneColorLDR.wrapper.loadingState.loaded",
                       self.pipeline)
         self.assertIn("srcTexId = gfx->sceneColorLDR.wrapper.rt.texture.id;",

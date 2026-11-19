@@ -36,6 +36,7 @@
 #include "../gfx.h"
 #include "../renderer.h"
 #include "gl_level.h"
+#include "display_router.h"
 #include "features.h"
 #include "fullscreen_pass.h"
 //ai: opt-in complete query sets retain native source frame/draw identity.
@@ -609,15 +610,24 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //   so with everything else off their output was silently discarded
     //   by the final blit (which never reads canvas). TAA/FXAA are
     //   self-sufficient (write into hdrScene/LDR, the blit sources).
-    if (!gfx->bloom.scene.wrapper.loadingState.loaded
-        || gfx->bloom.scene.wrapper.rt.id == 0
-        || gfx->bloom.scene.wrapper.rt.texture.id == 0) {
+    gX_I1 sceneReady = gfx->bloom.scene.wrapper.loadingState.loaded
+        && gfx->bloom.scene.wrapper.rt.id != 0
+        && gfx->bloom.scene.wrapper.rt.texture.id != 0;
+    gX_I1 outputValid = outputRT && outputRT->id != 0
+        && outputRT->texture.id != 0;
+    gX_I1 prebloom = gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx);
+    gX_RendererGFX_DisplayRouter_SceneCopyResult route = gX_RendererGFX_DisplayRouter_SceneCopy(
+        sceneReady, prebloom, outputValid);
+    if (route == GX_DISPLAY_SCENE_COPY_DIRECT_CALLER) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: composite scratch unavailable; presenting directly");
-        if (outputRT && outputRT->id != 0 && outputRT->texture.id != 0)
-            gfx->common.compositeTarget = outputRT;
-        else
-            gfx->common.compositeTarget = &renderer.canvas;
+        gfx->common.compositeTarget = outputRT;
+        return;
+    }
+    if (route == GX_DISPLAY_SCENE_COPY_DIRECT_CANVAS) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DrawTo: composite scratch unavailable; presenting directly");
+        gfx->common.compositeTarget = &renderer.canvas;
         return;
     }
     GX_PROFILE_ZONE_BEGIN("gfx:scene_copy");
@@ -642,9 +652,8 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //   the SSR map there before bloom. The default post-bloom path keeps the
     //   historical bloom.scene copy unchanged. Raw never takes the pre-bloom
     //   route, so bloom flags cannot move SSR across the display boundary.
-    gX_RenderTexture *copyTarget = &gfx->bloom.scene.wrapper.rt;
-    if (gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx))
-        copyTarget = &gfx->bloom.ssrScene.wrapper.rt;
+    gX_RenderTexture *copyTarget = route == GX_DISPLAY_SCENE_COPY_SSR_SCENE
+        ? &gfx->bloom.ssrScene.wrapper.rt : &gfx->bloom.scene.wrapper.rt;
     gX_Drawing_BeginTexture(*copyTarget);
         gX_Texture_Draw(srcTex, (gX_Texture_Draw_Params){
             .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
@@ -912,15 +921,17 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //ai: Present consumes only the explicit display result recorded by the
     //    tonemap or genuine LDR route. Falling back to hdrScene here would
     //    present an untreated image after a failed display pass.
-    if (gfx->common.displayFresh && gfx->common.displayTarget
-        && gfx->common.displayTarget->id != 0
-        && gfx->common.displayTarget->texture.id > 0
-        && gfx->common.displayTarget->texture.width > 0
-        && gfx->common.displayTarget->texture.height > 0) {
-        srcId = gfx->common.displayTarget->id;
-        srcTexId = gfx->common.displayTarget->texture.id;
-        srcW = (gX_U32)gfx->common.displayTarget->texture.width;
-        srcH = (gX_U32)gfx->common.displayTarget->texture.height;
+    gX_RenderTexture *displayTgt = gfx->common.displayTarget;
+    gX_I1 displayValid = displayTgt && displayTgt->id != 0
+        && displayTgt->texture.id > 0
+        && displayTgt->texture.width > 0
+        && displayTgt->texture.height > 0;
+    if (gX_RendererGFX_DisplayRouter_Present(gfx->common.displayFresh, displayValid)
+        == GX_DISPLAY_PRESENT_DISPLAY) {
+        srcId = displayTgt->id;
+        srcTexId = displayTgt->texture.id;
+        srcW = (gX_U32)displayTgt->texture.width;
+        srcH = (gX_U32)displayTgt->texture.height;
     }
     gX_RendererGFX_DumpHDR(gfx);
     if (srcId == 0) {
@@ -947,7 +958,8 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         && gfx->sceneColorLDR.wrapper.rt.texture.id != 0
         && srcW == maindata.renderWidth && srcH == maindata.renderHeight
         && srcId > 0
-        && srcTexId != gfx->sceneColorLDR.wrapper.rt.texture.id)
+        && !gX_RendererGFX_DisplayRouter_SameImage(srcTexId,
+            gfx->sceneColorLDR.wrapper.rt.texture.id))
     {
         gX_Drawing_BeginTexture(gfx->sceneColorLDR.wrapper.rt);
             gX_Drawing_BeginShader(gfx->fxaaShader.shader);
@@ -1007,7 +1019,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             ? (gX_U32)outTgt->texture.height : maindata.renderHeight;
         //ai: compare the attached color image, not just FBO names; a
         //    fallback display may already be on the output target.
-        if (srcTexId != outTgt->texture.id) {
+        if (!gX_RendererGFX_DisplayRouter_SameImage(srcTexId, outTgt->texture.id)) {
             gX_Batch_Flush();
             gX_RHI_BindReadFBO(srcId);
             gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
