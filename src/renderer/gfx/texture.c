@@ -296,10 +296,15 @@ static gX_I1 gX_RendererGFX_RT_IsUsable(
     if (rt->id == 0 || rt->texture.id == 0) return 0;
     if (rt->depth.id != 0 && rt->depth.id == rt->texture.id) return 0;
     if (!map->colorOnly && rt->depth.id == 0) return 0;
-    gX_RHI_FBO previous = gX_RHI_GetDrawFBOResolved();
+    //ai: binding the probe target touches both drawings; restore the real
+    //    read and draw bindings separately so a split read/draw caller is not
+    //    silently collapsed to the draw binding.
+    gX_RHI_FBO previousDraw = gX_RHI_GetDrawFBOResolved();
+    gX_RHI_FBO previousRead = gX_RHI_GetReadFBO();
     gX_RHI_BindFBO((gX_RHI_FBO)rt->id);
     gX_I1 complete = gX_RHI_FBO_IsComplete();
-    gX_RHI_BindFBO(previous);
+    gX_RHI_BindDrawFBO(previousDraw);
+    gX_RHI_BindReadFBO(previousRead);
     return complete;
 }
 

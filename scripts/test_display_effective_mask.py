@@ -93,6 +93,11 @@ class DisplayEffectiveMaskContract(unittest.TestCase):
         self.assertIn("gX_RendererGFX_Bloom_EffectiveExposure", self.bloom_c)
         self.assertNotIn("gfx->bloom.exposure = gfx->bloom.adaptedExposure;",
                          self.bloom_c)
+        exposure = self.bloom_c[
+            self.bloom_c.index(
+                "gX_F32 gX_RendererGFX_Bloom_EffectiveExposure"):]
+        self.assertIn("!isfinite(exposure) || exposure < 0.0f", exposure)
+        self.assertIn("exposure > 64.0f", exposure)
         self.assertIn("gX_RendererGFX_Bloom_EffectiveExposure(gfx));",
                       self.bloom_c)
         self.assertIn("manual exposure", self.editor)

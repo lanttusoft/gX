@@ -146,9 +146,14 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
 gX_F32 gX_RendererGFX_Bloom_EffectiveExposure(gX_RendererGFX *gfx)
 {
     if (!gfx) return 1.0f;
-    if (gfx->state.ENABLE_RAW_OUTPUT || !gfx->bloom.autoExposure)
-        return gfx->bloom.exposure;
-    return gfx->bloom.adaptedExposure;
+    gX_F32 exposure = (gfx->state.ENABLE_RAW_OUTPUT
+        || !gfx->bloom.autoExposure)
+        ? gfx->bloom.exposure : gfx->bloom.adaptedExposure;
+    //ai: the Reinhard denominator is undefined at exposure -1, and authored
+    //    schema/API values are not trusted to be finite or nonnegative.
+    if (!isfinite(exposure) || exposure < 0.0f) exposure = 1.0f;
+    if (exposure > 64.0f) exposure = 64.0f;
+    return exposure;
 }
 
 //opencode: one-shot float readback distinguishes non-finite composite inputs
@@ -264,6 +269,119 @@ static gX_I1 Bloom_ShaderReady(const gX_RendererGFX_Shader *shader)
 {
     return shader && shader->loaded && shader->shader.id != 0
         && shader->shader.id != gX_RHI_Shader_GetDefault();
+}
+
+//ai: one display-transform draw shared by the raster display pass and the
+//    independent ray preview. It owns exposure, the filmic/Raw choice,
+//    grading, transfer encode and dither; callers supply a linear HDR source
+//    and a display-referred destination.
+gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
+    gX_RenderTexture *destination)
+{
+    if (!gfx) return 0;
+    gX_RenderTexture *displayTgt = destination;
+    if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0
+        || displayTgt->texture.width <= 0 || displayTgt->texture.height <= 0
+        || source.id == 0 || displayTgt->texture.id == source.id)
+    {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DISPLAY: invalid source/display target; scene not presented");
+        return 0;
+    }
+    if (!Bloom_ShaderReady(&gfx->bloom.tonemapShader))
+    {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DISPLAY: tonemap shader unavailable; scene not display-transformed");
+        return 0;
+    }
+
+    gX_I1 raw = gfx->state.ENABLE_RAW_OUTPUT;
+    gX_Shader tonemapS = gfx->bloom.tonemapShader.shader;
+    gX_F32 displayWidth = (gX_F32)displayTgt->texture.width;
+    gX_F32 displayHeight = (gX_F32)displayTgt->texture.height;
+    gX_Drawing_BeginTexture(*displayTgt);
+        Bloom_BeginScreenShader(tonemapS);
+        gX_I32 sceneLoc = gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex");
+        if (sceneLoc >= 0)
+            gX_Shader_SetValue_TextureSlot(tonemapS, sceneLoc, source,
+                gX_GFX_TEXUNIT_SCENE);
+        gX_I32 loc = gX_RHI_GetUniformLocation(tonemapS.id, "exposure");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            gX_RendererGFX_Bloom_EffectiveExposure(gfx));
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "vignette");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            raw ? 0.0f : gfx->bloom.vignette);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "saturation");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            raw ? 1.0f : gfx->bloom.saturation);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "contrast");
+        if (loc >= 0) gX_RHI_Uniform_Float(loc,
+            raw ? 1.0f : gfx->bloom.contrast);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableACES");
+        if (loc >= 0) gX_RHI_UniformInt(loc,
+            (!raw && gfx->state.ENABLE_ACES_TONEMAP) ? 1 : 0);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableAgX");
+        if (loc >= 0) gX_RHI_UniformInt(loc,
+            (!raw && gfx->state.ENABLE_AGX_TONEMAP) ? 1 : 0);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "rawDisplay");
+        if (loc >= 0) gX_RHI_UniformInt(loc, raw ? 1 : 0);
+        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableGamma");
+        if (loc >= 0) gX_RHI_UniformInt(loc,
+            gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0);
+
+        {
+            gX_I32 ditherMode = 1;
+            gX_F32 ditherSeed = 0.0f;
+            gX_F32 ditherStrength = 1.5f;
+            gX_I32 paletteMode = 0;
+            const gX_I8 *modeHook = getenv("GX_T_DITHER_MODE");
+            const gX_I8 *seedHook = getenv("GX_T_DITHER_SEED");
+            const gX_I8 *strengthHook = getenv("GX_T_DITHER_STRENGTH");
+            const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
+            const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
+            if (modeHook && modeHook[0]) ditherMode = atoi((const char *)modeHook);
+            if (seedHook && seedHook[0]) ditherSeed = (gX_F32)atof((const char *)seedHook);
+            if (strengthHook && strengthHook[0]) ditherStrength = (gX_F32)atof((const char *)strengthHook);
+            if (paletteHook && paletteHook[0]) paletteMode = atoi((const char *)paletteHook);
+            if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
+                ditherSeed += (gX_F32)maindata.frameCount;
+            if (ditherMode < 0) ditherMode = 0;
+            if (ditherMode > 3) ditherMode = 3;
+            if (ditherStrength < 0.0f) ditherStrength = 0.0f;
+            if (ditherStrength > 4.0f) ditherStrength = 4.0f;
+            if (paletteMode < 0) paletteMode = 0;
+            if (paletteMode > 2) paletteMode = 2;
+            //opencode: the final palette pass owns quantization dither.
+            if (paletteMode > 0 || raw) ditherMode = 0;
+            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherMode");
+            if (loc >= 0) gX_RHI_UniformInt(loc, ditherMode);
+            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherSeed");
+            if (loc >= 0) gX_RHI_Uniform_Float(loc, ditherSeed);
+            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherStrength");
+            if (loc >= 0) gX_RHI_Uniform_Float(loc, ditherStrength);
+        }
+
+        if (getenv("GX_TONEMAP_TRACE")) {
+            gX_I32 signature = (raw ? 1 : 0)
+                | (gfx->state.ENABLE_ACES_TONEMAP ? 2 : 0)
+                | (gfx->state.ENABLE_AGX_TONEMAP ? 4 : 0)
+                | (gfx->state.ENABLE_GAMMA_CORRECTION ? 8 : 0);
+            static gX_I32 tracedSignature = -1;
+            if (signature != tracedSignature) {
+                tracedSignature = signature;
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "DISPLAY: raw=%d aces=%d agx=%d gamma=%d hdr=%u target=%u",
+                    raw, gfx->state.ENABLE_ACES_TONEMAP,
+                    gfx->state.ENABLE_AGX_TONEMAP,
+                    gfx->state.ENABLE_GAMMA_CORRECTION,
+                    source.id, displayTgt->texture.id);
+            }
+        }
+
+        gX_Drawing_DrawScreenQuad(0, 0, displayWidth, displayHeight);
+        gX_Drawing_EndShader();
+    gX_Drawing_EndTexture();
+    return 1;
 }
 
 //opencode: SSGI fallback composite — bloom's shader normally adds the
@@ -410,108 +528,10 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0)
         displayTgt = gfx->bloom.scene.wrapper.loadingState.loaded
             ? &gfx->bloom.scene.wrapper.rt : &renderer.canvas;
-    if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0
-        || displayTgt->texture.width <= 0 || displayTgt->texture.height <= 0
-        || hdrTex.id == 0 || displayTgt->texture.id == hdrTex.id)
-    {
-        gX_TraceLog_GFX(gX_LOG_ERROR,
-            "DISPLAY: invalid source/display target; scene not presented");
+    if (!gX_RendererGFX_Display_Draw(gfx, hdrTex, displayTgt)) {
         GX_PROFILE_ZONE_END("gfx:bloom");
         return;
     }
-    if (!Bloom_ShaderReady(&gfx->bloom.tonemapShader))
-    {
-        gX_TraceLog_GFX(gX_LOG_ERROR,
-            "DISPLAY: tonemap shader unavailable; scene not display-transformed");
-        GX_PROFILE_ZONE_END("gfx:bloom");
-        return;
-    }
-
-    gX_Shader tonemapS = gfx->bloom.tonemapShader.shader;
-    gX_F32 displayWidth = (gX_F32)displayTgt->texture.width;
-    gX_F32 displayHeight = (gX_F32)displayTgt->texture.height;
-    gX_Drawing_BeginTexture(*displayTgt);
-        Bloom_BeginScreenShader(tonemapS);
-        gX_I32 sceneLoc = gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex");
-        if (sceneLoc >= 0)
-            gX_Shader_SetValue_TextureSlot(tonemapS, sceneLoc, hdrTex,
-                gX_GFX_TEXUNIT_SCENE);
-        gX_I32 loc = gX_RHI_GetUniformLocation(tonemapS.id, "exposure");
-        if (loc >= 0) gX_RHI_Uniform_Float(loc,
-            gX_RendererGFX_Bloom_EffectiveExposure(gfx));
-        loc = gX_RHI_GetUniformLocation(tonemapS.id, "vignette");
-        if (loc >= 0) gX_RHI_Uniform_Float(loc,
-            raw ? 0.0f : gfx->bloom.vignette);
-        loc = gX_RHI_GetUniformLocation(tonemapS.id, "saturation");
-        if (loc >= 0) gX_RHI_Uniform_Float(loc,
-            raw ? 1.0f : gfx->bloom.saturation);
-        loc = gX_RHI_GetUniformLocation(tonemapS.id, "contrast");
-        if (loc >= 0) gX_RHI_Uniform_Float(loc,
-            raw ? 1.0f : gfx->bloom.contrast);
-        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableACES");
-        if (loc >= 0) gX_RHI_UniformInt(loc,
-            (!raw && gfx->state.ENABLE_ACES_TONEMAP) ? 1 : 0);
-        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableAgX");
-        if (loc >= 0) gX_RHI_UniformInt(loc,
-            (!raw && gfx->state.ENABLE_AGX_TONEMAP) ? 1 : 0);
-        loc = gX_RHI_GetUniformLocation(tonemapS.id, "rawDisplay");
-        if (loc >= 0) gX_RHI_UniformInt(loc, raw ? 1 : 0);
-        loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableGamma");
-        if (loc >= 0) gX_RHI_UniformInt(loc,
-            gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0);
-
-        {
-            gX_I32 ditherMode = 1;
-            gX_F32 ditherSeed = 0.0f;
-            gX_F32 ditherStrength = 1.5f;
-            gX_I32 paletteMode = 0;
-            const gX_I8 *modeHook = getenv("GX_T_DITHER_MODE");
-            const gX_I8 *seedHook = getenv("GX_T_DITHER_SEED");
-            const gX_I8 *strengthHook = getenv("GX_T_DITHER_STRENGTH");
-            const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
-            const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
-            if (modeHook && modeHook[0]) ditherMode = atoi((const char *)modeHook);
-            if (seedHook && seedHook[0]) ditherSeed = (gX_F32)atof((const char *)seedHook);
-            if (strengthHook && strengthHook[0]) ditherStrength = (gX_F32)atof((const char *)strengthHook);
-            if (paletteHook && paletteHook[0]) paletteMode = atoi((const char *)paletteHook);
-            if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
-                ditherSeed += (gX_F32)maindata.frameCount;
-            if (ditherMode < 0) ditherMode = 0;
-            if (ditherMode > 3) ditherMode = 3;
-            if (ditherStrength < 0.0f) ditherStrength = 0.0f;
-            if (ditherStrength > 4.0f) ditherStrength = 4.0f;
-            if (paletteMode < 0) paletteMode = 0;
-            if (paletteMode > 2) paletteMode = 2;
-            //opencode: the final palette pass owns quantization dither.
-            if (paletteMode > 0 || raw) ditherMode = 0;
-            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherMode");
-            if (loc >= 0) gX_RHI_UniformInt(loc, ditherMode);
-            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherSeed");
-            if (loc >= 0) gX_RHI_Uniform_Float(loc, ditherSeed);
-            loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherStrength");
-            if (loc >= 0) gX_RHI_Uniform_Float(loc, ditherStrength);
-        }
-
-        if (getenv("GX_TONEMAP_TRACE")) {
-            gX_I32 signature = (raw ? 1 : 0)
-                | (gfx->state.ENABLE_ACES_TONEMAP ? 2 : 0)
-                | (gfx->state.ENABLE_AGX_TONEMAP ? 4 : 0)
-                | (gfx->state.ENABLE_GAMMA_CORRECTION ? 8 : 0);
-            static gX_I32 tracedSignature = -1;
-            if (signature != tracedSignature) {
-                tracedSignature = signature;
-                gX_TraceLog(gX_LOG_NOTICE,
-                    "DISPLAY: raw=%d aces=%d agx=%d gamma=%d hdr=%u target=%u",
-                    raw, gfx->state.ENABLE_ACES_TONEMAP,
-                    gfx->state.ENABLE_AGX_TONEMAP,
-                    gfx->state.ENABLE_GAMMA_CORRECTION,
-                    hdrTex.id, displayTgt->texture.id);
-            }
-        }
-
-        gX_Drawing_DrawScreenQuad(0, 0, displayWidth, displayHeight);
-        gX_Drawing_EndShader();
-    gX_Drawing_EndTexture();
 
     gfx->common.displayTarget = displayTgt;
     gfx->common.displayFresh = 1;

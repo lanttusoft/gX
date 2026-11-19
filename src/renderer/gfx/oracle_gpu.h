@@ -96,19 +96,6 @@ typedef struct gX_RendererGFX_OracleGPU {
     gX_I32  previewModeLoc;
     //opencode: compute sampler for the cached base-color texture array.
     gX_I32  albedoTextureArrayLoc;
-    gX_I32  displaySceneLoc;
-    gX_I32  displayBloomLoc;
-    gX_I32  displayIntensityLoc;
-    gX_I32  displayExposureLoc;
-    gX_I32  displayVignetteLoc;
-    gX_I32  displaySaturationLoc;
-    gX_I32  displayContrastLoc;
-    gX_I32  displayACESLoc;
-    gX_I32  displayAgXLoc;
-    gX_I32  displayGammaLoc;
-    gX_I32  displayDitherModeLoc;
-    gX_I32  displayDitherSeedLoc;
-    gX_I32  displayDitherStrengthLoc;
 } gX_RendererGFX_OracleGPU;
 
 gX_I0 gX_RendererGFX_OracleGPU_Init(gX_RendererGFX *gfx);

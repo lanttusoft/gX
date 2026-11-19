@@ -36,6 +36,8 @@ class DisplayRoutingContract(unittest.TestCase):
         self.assertIn("gX_RHI_FBO_IsComplete", self.texture)
         self.assertIn("map->wrapper.loadingState.loadAsap = false", self.texture)
         self.assertIn("gX_TraceLog_GFX(gX_LOG_ERROR,\n            \"RT_LOAD: rejected incomplete target", self.texture)
+        self.assertIn("previousRead", self.texture)
+        self.assertIn("gX_RHI_BindReadFBO(previousRead)", self.texture)
 
     def test_display_program_and_freshness_are_validated(self):
         self.assertIn("Bloom_ShaderReady", self.bloom)

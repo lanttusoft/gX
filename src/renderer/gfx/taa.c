@@ -517,10 +517,17 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
 
     // Copy TAA resolve result to composited output AND to history buffer (defensively disable blend)
     gX_RHI_Disable(gX_RHI_BLEND);
+    //ai: the beauty copy follows the actual presented target extent; a
+    //    smaller caller RT must not crop and a larger one must not receive a
+    //    partial image. The private history copy stays at resolve extent.
+    gX_F32 copyW = taaSrc->texture.width > 0
+        ? (gX_F32)taaSrc->texture.width : res.x;
+    gX_F32 copyH = taaSrc->texture.height > 0
+        ? (gX_F32)taaSrc->texture.height : res.y;
     // First copy to output
     gX_Drawing_BeginTexture(*taaSrc);
         gX_Texture_Draw(taaResolve->wrapper.rt.texture, (gX_Texture_Draw_Params){
-            .dst = (gX_Rectangle){0, 0, res.x, res.y},
+            .dst = (gX_Rectangle){0, 0, copyW, copyH},
             .tint = gX_WHITE,
             .scale = {1, 1}
         });
@@ -535,20 +542,9 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
             });
         gX_Drawing_EndTexture();
     }
-    //opencode: post-present output routing - present already ran this frame,
-    //   so when there is no compositeTarget (no HasEffects members: TAA-only
-    //   and similar configs) the resolve must ALSO land on the canvas or it
-    //   is silently dead (hdrScene gets repainted by next frame's opaque).
-    //   With a compositeTarget the taaSrc copy above already hits canvas.
-    if (taaSrc != &renderer.canvas) {
-        gX_Drawing_BeginTexture(renderer.canvas);
-            gX_Texture_Draw(taaResolve->wrapper.rt.texture, (gX_Texture_Draw_Params){
-                .dst = (gX_Rectangle){0, 0, res.x, res.y},
-                .tint = gX_WHITE,
-                .scale = {1, 1}
-            });
-        gX_Drawing_EndTexture();
-    }
+    //ai: the resolve above already wrote taaSrc, which is the actual presented
+    //    target (the caller RT when one was supplied, the canvas otherwise).
+    //    A second canvas copy overwrites unrelated compositor content.
     if (prevBlendTAA) gX_RHI_Enable(gX_RHI_BLEND);
     if (prevDepthTAA) gX_RHI_Enable(gX_RHI_DEPTH_TEST);
     if (prevCullTAA) gX_RHI_Enable(gX_RHI_CULL_FACE);

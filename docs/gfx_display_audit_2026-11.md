@@ -130,3 +130,45 @@ P1-4/P1-5 are closed without mutating authored flags:
 
 Remaining: shared ray-preview tonemap (P1-3), TAA caller-RT ownership (P1-6),
 the P2 dither/jitter cleanup and the gate upgrades.
+
+## Slice 3 implementation (2026-11-19)
+
+P1-3/P1-6 are closed:
+
+- `gX_RendererGFX_Display_Draw` is the single display-transform draw in
+  `bloom.c`. `Bloom_Draw` supplies the raster HDR source and display target;
+  the GL4.3 ray preview supplies its accumulated preview texture and preview
+  display target. Exposure, the Raw/filmic choice, vignette/saturation/
+  contrast, ACES/AgX, gamma, dither and the source/destination validation all
+  live in one place. The old fused `gfx_bloom_composite.frag` preview path and
+  its dead display-uniform fields are gone.
+- The TAA resolve now copies only to `taaSrc` (the caller RT when supplied,
+  the canvas otherwise) and to history. The duplicate `renderer.canvas` copy
+  is removed, so a compositor-layer draw cannot overwrite unrelated canvas
+  content.
+- `scripts/test_display_shared_tonemap.py` pins the shared helper, the
+  ray-preview caller, the removed preview uniforms and the TAA single-target
+  write. The existing display routing/effective-mask contracts remain green.
+
+### Invariant-audit follow-up (2026-11-19)
+
+The read-only math/Lean audit in
+[`gfx_display_invariant_audit_2026-11.md`](gfx_display_invariant_audit_2026-11.md)
+found one slice-3 P1 and several P2/gaps. Closed here:
+
+- The ray preview now **fails closed**: if the shared display transform is
+  rejected, it returns before copying the untreated linear preview, leaving
+  the raster image intact.
+- The RT admission probe restores the real read and draw bindings separately.
+- Display exposure is sanitized to a finite nonnegative value (fallback 1.0,
+  upper bound 64) before the shader, so the Reinhard denominator cannot hit
+  the `-1` singularity.
+- The TAA beauty copy uses the presented target extents; a smaller caller RT
+  is not cropped and a larger one is not partially filled.
+
+Still open and not claimed as complete: `displayFresh` certifies a successful
+submission, not a readback-verified image; caller-scratch/alias routing and the
+TAA alpha policy remain P2; the pinned Lean `EffectSources` still models the
+old untreated-HDR fallback and has no theorem for Raw/exposure/presented-target
+ownership. The audit's proposed theorem set and gate controls are the repair
+plan.

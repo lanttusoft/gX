@@ -63,11 +63,15 @@ class DisplayContract(unittest.TestCase):
         self.assertIn("hdrComposite", self.bloom_c)
         self.assertIn("gfx->common.displayFresh = 1", self.bloom_c)
         self.assertNotIn("Bloom_AddSsgi", self.bloom_c)
-        #ai: the display pass must not be conditional on bloom being enabled.
+        #ai: Bloom_Draw must delegate to the shared display transform; the
+        #    operator itself lives in the helper so the ray preview shares it.
         start = self.bloom_c.index("gX_RendererGFX_Bloom_Draw")
         body = self.bloom_c[start:]
-        self.assertIn("gX_RendererGFX_Bloom_Draw", body)
-        self.assertIn("rawDisplay", body)
+        self.assertIn("gX_RendererGFX_Display_Draw(gfx, hdrTex, displayTgt)",
+                      body)
+        helper = self.bloom_c[
+            self.bloom_c.index("gX_I1 gX_RendererGFX_Display_Draw("):start]
+        self.assertIn("rawDisplay", helper)
 
     def test_explicit_display_routing(self):
         self.assertIn("displayTarget", self.pipeline)

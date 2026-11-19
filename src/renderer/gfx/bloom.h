@@ -122,6 +122,10 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx);
 //ai: manual exposure when auto is off or Raw is active; metered exposure
 //    otherwise. The display transform and ray preview share this value.
 gX_F32 gX_RendererGFX_Bloom_EffectiveExposure(gX_RendererGFX *gfx);
+//ai: the one display-transform draw. Raster display and the ray preview call
+//    this with their own linear HDR source and display-referred destination.
+gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
+    gX_RenderTexture *destination);
 
 #ifdef __cplusplus
 }

@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "../gfx.h"
+#include "bloom.h"
 #include "oracle_gpu.h"
 #include "boilerplate.h"
 #include "gl_level.h"
@@ -1194,95 +1195,13 @@ gX_I0 gX_RendererGFX_OracleGPU_Present(gX_RendererGFX *gfx,
 
     previewTexture = (gX_Texture){.id = gpu->previewTexture,
         .width = gpu->previewWidth, .height = gpu->previewHeight};
-    if (gfx->state.ENABLE_BLOOM && gfx->bloom.compositeShader.loaded) {
-        gX_Shader shader = gfx->bloom.compositeShader.shader;
-        gX_Matrix mvp;
-        gX_I32 ssgiTextureLoc;
-        gX_I32 ssgiGainLoc;
-        gX_I32 ditherMode = 1;
-        gX_I32 paletteMode = 0;
-        gX_F32 ditherSeed = 0.0f;
-        gX_F32 ditherStrength = 1.5f;
-        const gX_I8 *ditherModeHook = getenv("GX_T_DITHER_MODE");
-        const gX_I8 *ditherSeedHook = getenv("GX_T_DITHER_SEED");
-        const gX_I8 *ditherStrengthHook = getenv("GX_T_DITHER_STRENGTH");
-        const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
-        const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
-        if (ditherModeHook && ditherModeHook[0])
-            ditherMode = atoi((const char *)ditherModeHook);
-        if (ditherSeedHook && ditherSeedHook[0])
-            ditherSeed = (gX_F32)atof((const char *)ditherSeedHook);
-        if (ditherStrengthHook && ditherStrengthHook[0])
-            ditherStrength = (gX_F32)atof((const char *)ditherStrengthHook);
-        if (paletteHook && paletteHook[0])
-            paletteMode = atoi((const char *)paletteHook);
-        if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
-            ditherSeed += (gX_F32)maindata.frameCount;
-        if (ditherMode < 0) ditherMode = 0;
-        if (ditherMode > 3) ditherMode = 3;
-        if (ditherStrength < 0.0f) ditherStrength = 0.0f;
-        if (ditherStrength > 4.0f) ditherStrength = 4.0f;
-        if (paletteMode < 0) paletteMode = 0;
-        if (paletteMode > 2) paletteMode = 2;
-        if (paletteMode > 0) ditherMode = 0;
-        gX_Drawing_BeginTexture(gpu->previewDisplayTarget);
-            gX_Drawing_BeginShader(shader);
-            mvp = gX_RHI_Matrix_GetProjection();
-            gX_RHI_UniformMatrix(gX_RHI_GetUniformLocation(shader.id, "mvp"),
-                1, 1, &mvp.m0);
-            gpu->displaySceneLoc = gX_RHI_GetUniformLocation(shader.id, "sceneTex");
-            gpu->displayBloomLoc = gX_RHI_GetUniformLocation(shader.id, "bloomTex");
-            gpu->displayIntensityLoc = gX_RHI_GetUniformLocation(shader.id, "intensity");
-            gpu->displayExposureLoc = gX_RHI_GetUniformLocation(shader.id, "exposure");
-            gpu->displayVignetteLoc = gX_RHI_GetUniformLocation(shader.id, "vignette");
-            gpu->displaySaturationLoc = gX_RHI_GetUniformLocation(shader.id, "saturation");
-            gpu->displayContrastLoc = gX_RHI_GetUniformLocation(shader.id, "contrast");
-            gpu->displayACESLoc = gX_RHI_GetUniformLocation(shader.id, "enableACES");
-            gpu->displayAgXLoc = gX_RHI_GetUniformLocation(shader.id, "enableAgX");
-            gpu->displayGammaLoc = gX_RHI_GetUniformLocation(shader.id, "enableGamma");
-            gpu->displayDitherModeLoc = gX_RHI_GetUniformLocation(shader.id, "ditherMode");
-            gpu->displayDitherSeedLoc = gX_RHI_GetUniformLocation(shader.id, "ditherSeed");
-            gpu->displayDitherStrengthLoc = gX_RHI_GetUniformLocation(shader.id,
-                "ditherStrength");
-            ssgiTextureLoc = gX_RHI_GetUniformLocation(shader.id, "ssgiTex");
-            ssgiGainLoc = gX_RHI_GetUniformLocation(shader.id, "ssgiGain");
-            gX_RHI_Tex_BindOnUnit(previewTexture.id, gX_GFX_TEXUNIT_SCENE);
-            gX_RHI_Tex_BindOnUnit(previewTexture.id, gX_GFX_TEXUNIT_BLOOM_BLUR);
-            gX_RHI_Tex_BindOnUnit(previewTexture.id, gX_GFX_TEXUNIT_SSGI_HIST);
-            gX_RHI_UniformInt(gpu->displaySceneLoc, gX_GFX_TEXUNIT_SCENE);
-            gX_RHI_UniformInt(gpu->displayBloomLoc, gX_GFX_TEXUNIT_BLOOM_BLUR);
-            gX_RHI_UniformInt(ssgiTextureLoc, gX_GFX_TEXUNIT_SSGI_HIST);
-            gX_RHI_Uniform_Float(ssgiGainLoc, 0.0f);
-            gX_RHI_Uniform_Float(gpu->displayIntensityLoc, 0.0f);
-            gX_RHI_Uniform_Float(gpu->displayExposureLoc,
-                gX_RendererGFX_Bloom_EffectiveExposure(gfx));
-            gX_RHI_Uniform_Float(gpu->displayVignetteLoc, gfx->bloom.vignette);
-            gX_RHI_Uniform_Float(gpu->displaySaturationLoc, gfx->bloom.saturation);
-            gX_RHI_Uniform_Float(gpu->displayContrastLoc, gfx->bloom.contrast);
-            gX_RHI_UniformInt(gpu->displayACESLoc,
-                gfx->state.ENABLE_ACES_TONEMAP ? 1 : 0);
-            gX_RHI_UniformInt(gpu->displayAgXLoc,
-                gfx->state.ENABLE_AGX_TONEMAP ? 1 : 0);
-            gX_RHI_UniformInt(gpu->displayGammaLoc,
-                gfx->state.ENABLE_GAMMA_CORRECTION ? 1 : 0);
-            gX_RHI_UniformInt(gpu->displayDitherModeLoc, ditherMode);
-            gX_RHI_Uniform_Float(gpu->displayDitherSeedLoc, ditherSeed);
-            gX_RHI_Uniform_Float(gpu->displayDitherStrengthLoc, ditherStrength);
-            gX_Drawing_DrawScreenQuad(0, 0,
-                (gX_F32)gpu->previewDisplayWidth,
-                (gX_F32)gpu->previewDisplayHeight);
-            gX_Drawing_EndShader();
-        gX_Drawing_EndTexture();
-    } else {
-        gX_Drawing_BeginTexture(gpu->previewDisplayTarget);
-            gX_Texture_Draw(previewTexture, (gX_Texture_Draw_Params){
-                .dst = {0, 0, (gX_F32)gpu->previewDisplayWidth,
-                    (gX_F32)gpu->previewDisplayHeight},
-                .tint = (gX_Color){255, 255, 255, 255},
-                .scale = {1, 1}
-            });
-        gX_Drawing_EndTexture();
-    }
+    //ai: the ray preview and the raster path share one display transform, so
+    //    exposure, the filmic/Raw choice, grading and transfer cannot drift.
+    //    If the transform cannot be admitted, leave the raster result intact
+    //    rather than publishing the untreated linear preview.
+    if (!gX_RendererGFX_Display_Draw(gfx, previewTexture,
+            &gpu->previewDisplayTarget))
+        return;
 
     targetWidth = target->texture.width;
     targetHeight = target->texture.height;

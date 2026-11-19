@@ -25,15 +25,16 @@ Related:
 | **Frame prepass** | Per-frame auxiliary scene work required by later shading/effects | sun/point shadow maps, planar/probe captures, velocity buffer, depth/normal inputs, light clusters |
 | **In-processing effect** | Optional screen-space work that changes the scene image before display | SSAO/GTAO, SSGI, SSR, contact shadows, screen-space water detail |
 | **HDR compose** | Additive/multiplicative composition in scene-linear HDR before display | bloom add, SSGI add, SSR resolve, diffraction, god rays, lens flare, volume fog |
-| **Display transform** | The one required mapping from scene-linear HDR to display-referred output | exposure, ACES/AgX/Reinhard or Raw, gamma/sRGB, quantization dither |
+| **Display transform** | The one required mapping from scene-linear HDR to display-referred output | exposure, ACES/AgX/Reinhard or Raw, gamma-2.2 transfer approximation, quantization dither |
 | **Postprocessing** | Creative/filter work on the display-referred image | TAA, motion blur, DOF, FXAA, vignette, saturation/contrast, palette, interlace |
 | **Presentation** | Final copy/composition to the output target | final blit, particle/weather overlays, HUD, RT view |
 | **Raw image** | Scene render + display transform, with no creative HDR compose or postprocessing | no bloom, TAA, DOF, motion blur, god rays, lens flare, volume fog, diffraction, vignette, grading, dither; SSR/SSAO/SSGI may be soloed as in-processing effects |
 
 “Raw” has two separate pieces:
 
-- **Raw display operator** — exposure → clamp → selected linear/sRGB transfer;
-  no filmic curve, vignette, grading or dither.
+- **Raw display operator** — exposure → clamp → selected linear/gamma-2.2
+  transfer (an approximation, not the piecewise sRGB OETF); no filmic curve,
+  vignette, grading or dither.
 - **Raw look** — a reversible *effective* effect mask that turns optional
   post and fog contributions off for inspection. In-processing SSR/SSAO/SSGI
   keep their own authored controls so one can be soloed. It must not mutate
@@ -51,6 +52,12 @@ editor button toggles Raw and no longer clears authored flags. Planar fog and
 water fog, the volume-fog LUT producer, planar-reflection fog and the IBL/SSR
 fog-LUT consumers share the mask; SSGI remains composited so Raw can solo
 SSR/SSAO/SSGI.
+
+Known migration exceptions: default SSR composites its resolved contribution
+after the display transform, so the single-boundary guarantee covers the
+tone-map branch and not that post-tonemap SSR contribution; moving SSR to HDR
+for all paths is future work. Particles, weather and splat are post-present
+overlays and are not part of the Raw effective mask.
 
 ## 2. Stage contract
 
@@ -135,9 +142,14 @@ presentation / overlays / output
 Exactly one display transform runs per presented frame.
 
 - Input: linear HDR scene/composite.
-- Output: display-referred LDR target (sRGB-encoded when gamma is enabled).
-- Owns: exposure, tone-map operator selection, gamma/sRGB, quantization dither.
+- Output: display-referred LDR target (gamma-2.2-encoded when gamma is enabled;
+  this is an approximation, not the piecewise sRGB OETF).
+- Owns: exposure, tone-map operator selection, gamma-2.2 transfer, quantization
+  dither.
 - Mode set: `Raw` (clamp + exposure + gamma only), `Reinhard`, `ACES`, `AgX`.
+- Freshness: `displayFresh` currently certifies a successful draw submission
+  and admitted metadata, not a GPU readback of the pixels. Readback-verified
+  freshness remains a gate gap.
 - Raw must always be selectable, independently of bloom/TAA/SSR.
 - The display transform must run even when bloom and every optional effect are
   off.
@@ -217,13 +229,13 @@ control for in-processing effects. The expected debug workflow is:
 
 | Contract | Current state | Migration |
 | --- | --- | --- |
-| One display transform, always runs | **Implemented:** `gfx_tonemap.frag` runs for HDR scenes regardless of bloom; LDR scenes present the existing LDR target directly | Keep the HDR/LDR split explicit; add more display witnesses |
+| One display transform, always runs | **Implemented:** `gfx_tonemap.frag` runs for HDR scenes regardless of bloom; LDR scenes present the existing LDR target directly; the ray preview calls the same `gX_RendererGFX_Display_Draw` helper as the raster path | Keep the HDR/LDR split explicit; add more display witnesses |
 | Bloom is HDR compose only | **Implemented:** `gfx_bloom_composite.frag` only adds bloom/SSGI into `hdrComposite` | None in this slice |
 | Raw is always available | **Implemented:** Raw operator + reversible Raw look + `ENABLE_RAW_OUTPUT`; TAA jitter/history, optional post, bloom and fog are bypassed without mutating authored flags | Raw preset authoring if needed |
 | Post is independently optional | **Implemented:** the Raw effective mask covers optional post and fog; SSR/SSAO/SSGI remain authored and soloable while Raw is active | Optional per-effect solo shortcuts |
 | HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap | Rename/retarget: sceneHDR → hdrComposite → displayLDR |
 | Volume fog is HDR compose | Added after tonemap in the current chain | Move before display when feasible |
-| TAA/DOF/MB are post-display | Run after present on the composite target | Keep as LDR post, document, or move to HDR in a separate slice |
+| TAA/DOF/MB are post-display | Run after present on the composite target; TAA now writes only the actual caller RT/canvas and history | Keep as LDR post, document, or move to HDR in a separate slice |
 | Particles are scene content | Drawn after present | Move to HDR scene or declare an HDR overlay sub-stage |
 | Pass tags are validated | Read/write tags exist but full dataflow checking is future work | Add stage/space tags and hazard validation |
 
@@ -309,8 +321,9 @@ explicit source and destination; it must not infer them from
    update reads/writes tags and debug views.
 4. **HDR effect placement:** move volume fog and any display-referred HDR
    effects before tonemap; document lens flare/god rays/diffraction spaces.
-5. **LDR post ownership:** decide TAA/DOF/MB ordering relative to present and
-   overlays; keep all on `displayLDR`.
+5. **LDR post ownership (TAA target fixed 2026-11-19):** decide TAA/DOF/MB
+   ordering relative to present and overlays; keep all on `displayLDR`. TAA no
+   longer writes the global canvas when a caller RT is presented.
 6. **Scene content ordering:** move particles/weather/decals to their declared
    stage or label the current post-present composition honestly.
 7. **Validation:** stage/space tags, no-feedback and HDR→LDR checks, raw gates,
