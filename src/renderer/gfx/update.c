@@ -486,6 +486,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             (gX_U32)maindata.renderWidth, (gX_U32)maindata.renderHeight);
         //opencode: v0.1.38 — velocity buffer follows render resolution
         gfx->velocity.map.wrapper.loadingState.loaded = false;
+        //ai: a successful load consumes loadAsap; resize must raise it again.
+        gfx->velocity.map.wrapper.loadingState.loadAsap = true;
         gfx->velocity.map.wrapper.width = maindata.renderWidth;
         gfx->velocity.map.wrapper.height = maindata.renderHeight;
         gfx->velocity.hasPrevVP = false; //opencode: camera jump on resize

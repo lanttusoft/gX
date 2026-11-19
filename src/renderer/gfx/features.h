@@ -64,6 +64,9 @@ gX_I1 gX_RendererGFX_Feature_HasSsgi(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_Feature_FogEnabled(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_Feature_VolumeFogEnabled(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_Feature_SsrPrebloomEnabled(gX_RendererGFX *gfx);
+//ai: actual palette eligibility, not the raw env request; the palette pass
+//   and every earlier dither owner must agree on this.
+gX_I1 gX_RendererGFX_Feature_PaletteActive(gX_RendererGFX *gfx);
 //opencode: current scene color target — HDR when allocated, LDR otherwise.
 gX_RenderTexture *gX_RendererGFX_Feature_SceneColorTarget(gX_RendererGFX *gfx);
 //opencode: GX_GFX_FEATURE_TRACE=1 one-shot closure readout.

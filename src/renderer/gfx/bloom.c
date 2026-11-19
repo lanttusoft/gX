@@ -69,15 +69,20 @@ static gX_Texture Bloom_SceneTexture(gX_RendererGFX *gfx) {
 static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
 {
     const char* dbgEnv = getenv("GX_NO_AE");
-    if (dbgEnv && dbgEnv[0]=='1') return;
+    if (dbgEnv && dbgEnv[0]=='1') { gfx->bloom.meterValid = 0; return; }
     if (!gfx->bloom.autoExposure) return;
     //ai: Raw is a manual-exposure diagnostic path; do not adapt it.
-    if (gfx->state.ENABLE_RAW_OUTPUT) return;
+    if (gfx->state.ENABLE_RAW_OUTPUT) { gfx->bloom.meterValid = 0; return; }
     //ai: exposure is display-owned, so meter whenever a valid HDR scene exists
     //    instead of only while bloom is enabled. An LDR scene has no input.
-    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
-    if (!gfx->bloom.luminanceRT.wrapper.loadingState.loaded) return;
-    if (!gfx->bloom.luminanceShader.loaded) return;
+    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded
+        || !gfx->bloom.luminanceRT.wrapper.loadingState.loaded
+        || !gfx->bloom.luminanceShader.loaded
+        || gfx->bloom.luminanceShader.shader.id == 0
+        || gfx->bloom.luminanceShader.shader.id == gX_RHI_Shader_GetDefault()) {
+        gfx->bloom.meterValid = 0;
+        return;
+    }
 
     gX_U32 lumW = gfx->bloom.luminanceRT.wrapper.width;
     gX_U32 lumH = gfx->bloom.luminanceRT.wrapper.height;
@@ -127,6 +132,13 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
         logSum += log2((double)l + 1e-4);
     }
     gfx->bloom.luminanceAvg = (gX_F32)exp2(logSum / (double)nPix);
+    //ai: a non-finite meter is not evidence; keep the manual fallback.
+    if (!isfinite(gfx->bloom.luminanceAvg)
+        || gfx->bloom.luminanceAvg < 0.0f) {
+        gfx->bloom.meterValid = 0;
+        return;
+    }
+    gfx->bloom.meterValid = 1;
 
     // Krawczyk key from measured average
     float key = 1.03f - 2.0f / (2.0f + log2f(gfx->bloom.luminanceAvg + 1.0f));
@@ -146,9 +158,10 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
 gX_F32 gX_RendererGFX_Bloom_EffectiveExposure(gX_RendererGFX *gfx)
 {
     if (!gfx) return 1.0f;
-    gX_F32 exposure = (gfx->state.ENABLE_RAW_OUTPUT
-        || !gfx->bloom.autoExposure)
-        ? gfx->bloom.exposure : gfx->bloom.adaptedExposure;
+    gX_I1 useAdapted = !gfx->state.ENABLE_RAW_OUTPUT
+        && gfx->bloom.autoExposure && gfx->bloom.meterValid;
+    gX_F32 exposure = useAdapted
+        ? gfx->bloom.adaptedExposure : gfx->bloom.exposure;
     //ai: the Reinhard denominator is undefined at exposure -1, and authored
     //    schema/API values are not trusted to be finite or nonnegative.
     if (!isfinite(exposure) || exposure < 0.0f) exposure = 1.0f;
@@ -297,14 +310,18 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
 
     gX_I1 raw = gfx->state.ENABLE_RAW_OUTPUT;
     gX_Shader tonemapS = gfx->bloom.tonemapShader.shader;
+    gX_I32 sceneLoc = gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex");
+    if (sceneLoc < 0) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DISPLAY: tonemap shader interface incomplete; scene not presented");
+        return 0;
+    }
     gX_F32 displayWidth = (gX_F32)displayTgt->texture.width;
     gX_F32 displayHeight = (gX_F32)displayTgt->texture.height;
     gX_Drawing_BeginTexture(*displayTgt);
         Bloom_BeginScreenShader(tonemapS);
-        gX_I32 sceneLoc = gX_RHI_GetUniformLocation(tonemapS.id, "sceneTex");
-        if (sceneLoc >= 0)
-            gX_Shader_SetValue_TextureSlot(tonemapS, sceneLoc, source,
-                gX_GFX_TEXUNIT_SCENE);
+        gX_Shader_SetValue_TextureSlot(tonemapS, sceneLoc, source,
+            gX_GFX_TEXUNIT_SCENE);
         gX_I32 loc = gX_RHI_GetUniformLocation(tonemapS.id, "exposure");
         if (loc >= 0) gX_RHI_Uniform_Float(loc,
             gX_RendererGFX_Bloom_EffectiveExposure(gfx));
@@ -333,26 +350,28 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
             gX_I32 ditherMode = 1;
             gX_F32 ditherSeed = 0.0f;
             gX_F32 ditherStrength = 1.5f;
-            gX_I32 paletteMode = 0;
             const gX_I8 *modeHook = getenv("GX_T_DITHER_MODE");
             const gX_I8 *seedHook = getenv("GX_T_DITHER_SEED");
             const gX_I8 *strengthHook = getenv("GX_T_DITHER_STRENGTH");
             const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
-            const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
             if (modeHook && modeHook[0]) ditherMode = atoi((const char *)modeHook);
             if (seedHook && seedHook[0]) ditherSeed = (gX_F32)atof((const char *)seedHook);
             if (strengthHook && strengthHook[0]) ditherStrength = (gX_F32)atof((const char *)strengthHook);
-            if (paletteHook && paletteHook[0]) paletteMode = atoi((const char *)paletteHook);
             if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
                 ditherSeed += (gX_F32)maindata.frameCount;
             if (ditherMode < 0) ditherMode = 0;
             if (ditherMode > 3) ditherMode = 3;
             if (ditherStrength < 0.0f) ditherStrength = 0.0f;
             if (ditherStrength > 4.0f) ditherStrength = 4.0f;
-            if (paletteMode < 0) paletteMode = 0;
-            if (paletteMode > 2) paletteMode = 2;
-            //opencode: the final palette pass owns quantization dither.
-            if (paletteMode > 0 || raw) ditherMode = 0;
+            //ai: one final dither owner. Palette wins when it is actually
+            //    eligible; FXAA owns the final quantization when it will run;
+            //    Raw never dithers.
+            gX_I1 fxaaOwnsDither = !raw && gfx->state.ENABLE_FXAA
+                && gfx->fxaaShader.loaded
+                && gfx->sceneColorLDR.wrapper.loadingState.loaded;
+            if (gX_RendererGFX_Feature_PaletteActive(gfx)
+                || fxaaOwnsDither || raw)
+                ditherMode = 0;
             loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherMode");
             if (loc >= 0) gX_RHI_UniformInt(loc, ditherMode);
             loc = gX_RHI_GetUniformLocation(tonemapS.id, "ditherSeed");

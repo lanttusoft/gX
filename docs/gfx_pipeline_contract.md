@@ -147,9 +147,15 @@ Exactly one display transform runs per presented frame.
 - Owns: exposure, tone-map operator selection, gamma-2.2 transfer, quantization
   dither.
 - Mode set: `Raw` (clamp + exposure + gamma only), `Reinhard`, `ACES`, `AgX`.
-- Freshness: `displayFresh` currently certifies a successful draw submission
-  and admitted metadata, not a GPU readback of the pixels. Readback-verified
-  freshness remains a gate gap.
+- Freshness: `displayFresh` currently certifies a successful draw submission,
+  admitted metadata and the required `sceneTex` interface, not a GPU readback
+  of the pixels. Readback-verified freshness remains a gate gap.
+- Output ownership: a missing composite scratch selects the explicit caller RT
+  or canvas rather than writing an unrelated target; Present/FXAA compare the
+  attached color texture, not FBO names; TAA preserves presented alpha and
+  uses the presented extent.
+- Dither owner: the palette pass when actually eligible, else FXAA when it
+  runs, else the display transform; Raw never dithers.
 - Raw must always be selectable, independently of bloom/TAA/SSR.
 - The display transform must run even when bloom and every optional effect are
   off.

@@ -384,6 +384,9 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
     //   (FBO becomes incomplete). Planar reflections fall back gracefully.
 
     map->wrapper.loadingState.loaded = true;
+    //ai: keep the load/reload state machine explicit; a successful load
+    //    consumes the request, a resize/diet path raises it again.
+    map->wrapper.loadingState.loadAsap = false;
     return 0;
 }
 

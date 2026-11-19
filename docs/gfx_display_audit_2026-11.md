@@ -172,3 +172,26 @@ TAA alpha policy remain P2; the pinned Lean `EffectSources` still models the
 old untreated-HDR fallback and has no theorem for Raw/exposure/presented-target
 ownership. The audit's proposed theorem set and gate controls are the repair
 plan.
+
+### P2 output-ownership slice (2026-11-19)
+
+- A missing composite scratch now fails closed: SceneCopy chooses the explicit
+  caller RT or canvas as `compositeTarget` and skips the copy/SSR chain, and
+  the pre-bloom predicate also requires a loaded `bloom.scene`.
+- Present and FXAA compare the attached color texture, not FBO names, and FXAA
+  requires a loaded LDR scratch.
+- The TAA beauty copy uses the presented extent and preserves destination
+  alpha with a color-mask write; display grading and manual/fallback exposure
+  are part of the history signature.
+- Dither has one final owner: the palette pass when actually eligible, else
+  FXAA when it runs, else the display transform; Raw never dithers.
+- Auto exposure now requires a finite meter readback (`meterValid`); a missing
+  or invalid meter uses the manual value instead of a frozen adapted value.
+  The display helper also requires the `sceneTex` interface.
+- A successful RT load now consumes `loadAsap`; the velocity-target resize
+  path explicitly re-raises it. `editor-host-check` caught the initial
+  omission, so `test_display_output_ownership.py` pins that pairing.
+
+`scripts/test_display_output_ownership.py` pins these contracts. Still open:
+readback-verified freshness, actual attachment identity beyond texture IDs,
+the fixed-numeric/caller-RT/alpha GPU gate and Lean correspondence.

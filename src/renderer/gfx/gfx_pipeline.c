@@ -600,7 +600,7 @@ static gX_I0 Pass_Run_Clusters(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RendererGFX_LightClusters_Build(gfx);
     return;
 }
-static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *)
+static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
     //opencode: hunt - the composite chain (scene copy + compositeTarget)
     //   must engage for ANY effect that reads/writes it, not just the
@@ -609,8 +609,16 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *)
     //   so with everything else off their output was silently discarded
     //   by the final blit (which never reads canvas). TAA/FXAA are
     //   self-sufficient (write into hdrScene/LDR, the blit sources).
-    if (!gfx->bloom.scene.wrapper.loadingState.loaded) {
-        gX_TraceLog_GFX(gX_LOG_WARNING, "DrawTo: gfx_hasEffects but bloom.scene not loaded — effects may read stale data");
+    if (!gfx->bloom.scene.wrapper.loadingState.loaded
+        || gfx->bloom.scene.wrapper.rt.id == 0
+        || gfx->bloom.scene.wrapper.rt.texture.id == 0) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "DrawTo: composite scratch unavailable; presenting directly");
+        if (outputRT && outputRT->id != 0 && outputRT->texture.id != 0)
+            gfx->common.compositeTarget = outputRT;
+        else
+            gfx->common.compositeTarget = &renderer.canvas;
+        return;
     }
     GX_PROFILE_ZONE_BEGIN("gfx:scene_copy");
     gX_Texture srcTex;
@@ -934,8 +942,12 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //   be a same-texture read/write feedback loop).
     if (!gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_FXAA
         && gfx->fxaaShader.loaded
+        && gfx->sceneColorLDR.wrapper.loadingState.loaded
+        && gfx->sceneColorLDR.wrapper.rt.id != 0
+        && gfx->sceneColorLDR.wrapper.rt.texture.id != 0
         && srcW == maindata.renderWidth && srcH == maindata.renderHeight
-        && srcId > 0 && srcId != gfx->sceneColorLDR.wrapper.rt.id)
+        && srcId > 0
+        && srcTexId != gfx->sceneColorLDR.wrapper.rt.texture.id)
     {
         gX_Drawing_BeginTexture(gfx->sceneColorLDR.wrapper.rt);
             gX_Drawing_BeginShader(gfx->fxaaShader.shader);
@@ -954,26 +966,23 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 gX_I32 ditherMode = 1;
                 gX_F32 ditherSeed = 0.0f;
                 gX_F32 ditherStrength = 1.5f;
-                gX_I32 paletteMode = 0;
                 const gX_I8 *modeHook = getenv("GX_T_DITHER_MODE");
                 const gX_I8 *seedHook = getenv("GX_T_DITHER_SEED");
                 const gX_I8 *strengthHook = getenv("GX_T_DITHER_STRENGTH");
                 const gX_I8 *animateHook = getenv("GX_T_DITHER_ANIMATE");
-                const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
                 if (modeHook && modeHook[0]) ditherMode = atoi((const char *)modeHook);
                 if (seedHook && seedHook[0]) ditherSeed = (gX_F32)atof((const char *)seedHook);
                 if (strengthHook && strengthHook[0]) ditherStrength = (gX_F32)atof((const char *)strengthHook);
-                if (paletteHook && paletteHook[0]) paletteMode = atoi((const char *)paletteHook);
                 if (animateHook && animateHook[0] && atoi((const char *)animateHook) != 0)
                     ditherSeed += (gX_F32)maindata.frameCount;
                 if (ditherMode < 0) ditherMode = 0;
                 if (ditherMode > 3) ditherMode = 3;
                 if (ditherStrength < 0.0f) ditherStrength = 0.0f;
                 if (ditherStrength > 4.0f) ditherStrength = 4.0f;
-                if (paletteMode < 0) paletteMode = 0;
-                if (paletteMode > 2) paletteMode = 2;
-                //opencode: the final palette pass owns quantization dither.
-                if (paletteMode > 0) ditherMode = 0;
+                //ai: palette owns quantization when it is actually eligible;
+                //    otherwise FXAA is the one final dither owner.
+                if (gX_RendererGFX_Feature_PaletteActive(gfx))
+                    ditherMode = 0;
                 gX_I32 modeLoc = gX_RHI_GetUniformLocation(gfx->fxaaShader.shader.id, "ditherMode");
                 gX_I32 seedLoc = gX_RHI_GetUniformLocation(gfx->fxaaShader.shader.id, "ditherSeed");
                 gX_I32 strengthLoc = gX_RHI_GetUniformLocation(gfx->fxaaShader.shader.id, "ditherStrength");
@@ -985,6 +994,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
         srcId = gfx->sceneColorLDR.wrapper.rt.id;
+        srcTexId = gfx->sceneColorLDR.wrapper.rt.texture.id;
         srcW = maindata.renderWidth;
         srcH = maindata.renderHeight;
     }
@@ -995,9 +1005,9 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             ? (gX_U32)outTgt->texture.width : maindata.renderWidth;
         gX_U32 dstH = outTgt->texture.height > 0
             ? (gX_U32)outTgt->texture.height : maindata.renderHeight;
-        //ai: a fallback display may already be on the output target; skipping
-        //    the self-blit keeps the fresh image and avoids read/write aliasing.
-        if (srcId != outTgt->id) {
+        //ai: compare the attached color image, not just FBO names; a
+        //    fallback display may already be on the output target.
+        if (srcTexId != outTgt->texture.id) {
             gX_Batch_Flush();
             gX_RHI_BindReadFBO(srcId);
             gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
@@ -1155,10 +1165,7 @@ static gX_I0 Pass_Run_Hud(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 }
 static gX_I1 Pass_On_Palette(gX_RendererGFX *gfx)
 {
-    const gX_I8 *paletteHook = getenv("GX_T_PALETTE_MODE");
-    return !gfx->state.ENABLE_RAW_OUTPUT
-        && paletteHook && paletteHook[0] && atoi((const char *)paletteHook) > 0
-        && gfx->paletteShader.loaded && gfx->sceneColorLDR.wrapper.loadingState.loaded;
+    return gX_RendererGFX_Feature_PaletteActive(gfx);
 }
 //opencode: final opt-in palette quantizer. It runs after present, post-blit
 //   effects, overlays, and HUD, using sceneColorLDR as a non-feedback scratch.

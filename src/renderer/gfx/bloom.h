@@ -53,6 +53,10 @@ typedef struct gX_RendererGFX_Bloom {
     gX_F32      exposureMin;
     gX_F32      exposureMax;
     gX_F32      adaptedExposure;
+    //ai: true only after a finite HDR luminance readback; an unavailable or
+    //    invalid meter falls back to the manual exposure instead of a stale
+    //    adapted value.
+    gX_I1       meterValid;
     gX_F32      luminanceAvg;
     gX_I32      luminanceFrame;         //opencode: readback cadence counter
     gX_RendererGFX_Shader luminanceShader;

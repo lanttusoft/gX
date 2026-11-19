@@ -108,6 +108,14 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
     };
     for (gX_U32 index = 0; index < sizeof(flags) / sizeof(flags[0]); index++)
         signature = gX_RendererGFX_TAA_HashU32(signature, flags[index]);
+    //ai: display-referred grading and a manual gain change alter the history
+    //    image; continuous auto-exposure motion stays out of the signature.
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.vignette);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.saturation);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.contrast);
+    if (!gfx->bloom.autoExposure || gfx->state.ENABLE_RAW_OUTPUT
+        || !gfx->bloom.meterValid)
+        signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.exposure);
     //ai: per-plane ownership — count, plane, and two-bounce receiver.
     signature = gX_RendererGFX_TAA_HashU32(signature,
         (gX_U32)gfx->reflection.planarCount);
@@ -524,6 +532,11 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
         ? (gX_F32)taaSrc->texture.width : res.x;
     gX_F32 copyH = taaSrc->texture.height > 0
         ? (gX_F32)taaSrc->texture.height : res.y;
+    //ai: the resolve alpha carries private depth metadata; preserve the
+    //    presented target's alpha (scene mask/coverage) on the beauty copy.
+    gX_I32 savedColorMask[4];
+    gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedColorMask);
+    gX_RHI_Color_Mask(1, 1, 1, 0);
     // First copy to output
     gX_Drawing_BeginTexture(*taaSrc);
         gX_Texture_Draw(taaResolve->wrapper.rt.texture, (gX_Texture_Draw_Params){
@@ -532,6 +545,8 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
             .scale = {1, 1}
         });
     gX_Drawing_EndTexture();
+    gX_RHI_Color_Mask(savedColorMask[0] != 0, savedColorMask[1] != 0,
+        savedColorMask[2] != 0, savedColorMask[3] != 0);
     // Then copy to history for next frame
     if (taaResolve != &gfx->taa.historyMap) {
         gX_Drawing_BeginTexture(gfx->taa.historyMap.wrapper.rt);

@@ -970,6 +970,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->bloom.exposureMin = 0.25f;
     gfx->bloom.exposureMax = 6.0f;
     gfx->bloom.adaptedExposure = 1.0f;
+    gfx->bloom.meterValid = false;
     gfx->bloom.exposure = 1.0f;
     gfx->bloom.luminanceFrame = 0;
     gfx->bloom.luminanceRT.wrapper.loadingState.loadAsap =

@@ -181,8 +181,18 @@ gX_I1 gX_RendererGFX_Feature_SsrPrebloomEnabled(gX_RendererGFX *gfx)
         || !gfx->state.ENABLE_SSR) return 0;
     if (!gfx->ssr.drewThisFrame
         || !gfx->ssr.map.wrapper.loadingState.loaded
-        || !gfx->bloom.ssrScene.wrapper.loadingState.loaded) return 0;
+        || !gfx->bloom.ssrScene.wrapper.loadingState.loaded
+        || !gfx->bloom.scene.wrapper.loadingState.loaded) return 0;
     return 1;
+}
+
+gX_I1 gX_RendererGFX_Feature_PaletteActive(gX_RendererGFX *gfx)
+{
+    if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
+    const gX_I8 *hook = getenv("GX_T_PALETTE_MODE");
+    if (!hook || !hook[0] || atoi((const char *)hook) <= 0) return 0;
+    return (gfx->paletteShader.loaded
+        && gfx->sceneColorLDR.wrapper.loadingState.loaded) ? 1 : 0;
 }
 
 gX_I1 gX_RendererGFX_Feature_HasEffects(gX_RendererGFX *gfx)

@@ -7,8 +7,12 @@ the fail-closed fix. **Post-audit resolution (2026-11-19):** the P1 ray-preview
 fail-open is fixed (the preview returns before any untreated copy), the RT
 probe restores read and draw separately, display exposure is finite and
 nonnegative, and the TAA beauty copy uses the presented target extent.
-Remaining: readback-verified freshness, caller-scratch/alias routing, the TAA
-alpha policy, Lean proof correspondence and the proposed gate controls below.
+Post-P2 slice (2026-11-19): missing composite scratch fails closed, Present/
+FXAA compare attached color textures, the TAA beauty copy preserves alpha and
+uses the presented extent, dither has one eligible owner, and the meter falls
+back to manual until a finite readback. Remaining: readback-verified
+freshness, attachment identity beyond texture IDs, Lean proof correspondence
+and the proposed gate controls below.
 
 ## Verdict
 

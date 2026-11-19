@@ -206,6 +206,8 @@ check: all
 	python3 scripts/test_display_effective_mask.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
+	#ai: P2 output ownership, dither ownership and meter validity.
+	python3 scripts/test_display_output_ownership.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -427,6 +429,8 @@ check-fast: all
 	python3 scripts/test_display_effective_mask.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
+	#ai: P2 output ownership, dither ownership and meter validity.
+	python3 scripts/test_display_output_ownership.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
