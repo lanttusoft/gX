@@ -560,7 +560,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "temporal audit gate: 30/60/120 Hz weights, blend trace, stability."
+description = "temporal audit gate: 30/60/120/240 Hz weights, blend trace, stability."
 
 [gate.ssgi-temporal]
 script = "ssgi_cut_check.py"
@@ -1238,7 +1238,7 @@ tier = ["quick"]
 group = "water"
 cache = "content"
 inputs = ["scripts/water_wade_check.py", "scripts/test_water_wade_check.py", "scripts/water_footstep_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "src/renderer/water.c", "src/renderer/water.h", "src/renderer/gfx/schema.c", "resources/shader/water.vert", "resources/shader/water.frag", "resources/shader/gfx_ssr.frag"]
-description = "Wading source: distance-driven cadence, alternating feet, bounds and 30/60/120 fps repeat."
+description = "Wading source: distance-driven cadence, alternating feet, bounds and 30/60/120/240 fps repeat."
 
 #ai: generated glass normal maps through the live refractive renderer.
 [gate.glass-normal]

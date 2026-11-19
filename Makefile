@@ -218,6 +218,8 @@ check: all
 	python3 scripts/test_fog_history_contract.py
 	#ai: sky LUT must be produced, and GFX water uses the unshifted yaw.
 	python3 scripts/test_sky_lut_contract.py
+	#ai: requested 30/60/120/240 Hz matrix stays covered by both temporal suites.
+	python3 -m unittest discover -s scripts -p test_fps_matrix.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -453,6 +455,8 @@ check-fast: all
 	python3 scripts/test_fog_history_contract.py
 	#ai: sky LUT must be produced, and GFX water uses the unshifted yaw.
 	python3 scripts/test_sky_lut_contract.py
+	#ai: requested 30/60/120/240 Hz matrix stays covered by both temporal suites.
+	python3 -m unittest discover -s scripts -p test_fps_matrix.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -1850,7 +1854,8 @@ lightmap-visual-review: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/lightmap_visual_review.py
 
 #opencode: temporal stability gate — consecutive-frame drift within one
-#   GX_BURST run (shimmer-class regressions). Requires a live GPU display.
+#   GX_BURST run (shimmer-class regressions). TAA blend trace and Y2K
+#   static/motion rows run at 30/60/120/240 Hz. Requires a live GPU display.
 temporal-check: all
 	@echo "== [gX CI] temporal stability gate =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_temporal_check.py

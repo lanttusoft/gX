@@ -4,8 +4,8 @@
 # This file is part of gX. See LICENSE.
 
 #ai: wading-source cadence gate. Drives the reusable source over a deterministic
-#   inside-pool path at 30/60/120 fps; stride phase is distance-driven, so the
-#   accepted step count and left/right alternation must agree across frame rates.
+#   inside-pool path at 30/60/120/240 fps; stride phase is distance-driven, so
+#   the accepted step count and left/right alternation must agree across rates.
 """Check speed-driven wading cadence, alternation and pool bounds."""
 
 import argparse
@@ -25,7 +25,7 @@ TRACE_RE = re.compile(
     r"WATER_WADE_TRACE: time=([-0-9.]+) x=([-0-9.]+) steps=(\d+) "
     r"left=(\d+) right=(\d+) rejected=(\d+) audio=(\d+) "
     r"phase=([0-9.]+) spawned=(\d+)")
-FPS_CASES = (30, 60, 120)
+FPS_CASES = (30, 60, 120, 240)
 
 
 def fixture(pool_half=6.0):
@@ -162,7 +162,8 @@ def checks(out, binary):
     (run / "report.json").write_text(json.dumps(metrics, indent=2) + "\n")
     print("WATER_WADE_CHECK: PASS "
           f"steps={base['steps']} left={base['left']} right={base['right']} "
-          f"fps=30/60/120 outside={outside['steps']} accepted/"
+          f"fps={'/'.join(str(fps) for fps in FPS_CASES)} "
+          f"outside={outside['steps']} accepted/"
           f"{outside['rejected']} rejected audio={audio_on['audio']}/"
           f"{audio_off['audio']} repeat exact")
 

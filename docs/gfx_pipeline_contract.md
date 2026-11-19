@@ -354,7 +354,8 @@ explicit source and destination; it must not infer them from
 
 - `gfx-pp-check` and `pp-routing-check` — presentation/post chain ownership.
 - `bloom-audit` / `bloom-audit-quick` — bloom stage isolation and washout.
-- `temporal-check` — TAA history/reprojection.
+- `temporal-check` — TAA history/reprojection and 30/60/120/240 Hz weights
+  and stability rows.
 - `gfx-planar-material-check` and `reflection-independence-check` — reflection
   ownership and planar capture.
 - `gfx-check` / `gfx-check-fast` — feature matrix.

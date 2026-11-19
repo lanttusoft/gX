@@ -30,6 +30,15 @@ TARGET_FRAME = 120
 BURST_LEN = 12
 FIXED_DT = "0.016666667"
 RNG_SEED = "1337"
+#ai: requested frame-rate matrix. TAA weights are 60 Hz authored; the temporal
+#   rows also exercise authored motion and static convergence at the edges.
+FPS_CASES = (30, 60, 120, 240)
+FPS_DELTA_TIME = {
+    30: "0.0333333333",
+    60: FIXED_DT,
+    120: "0.0083333333",
+    240: "0.0041666667",
+}
 
 STATIC_MEDIAN_MEAN_MAX = 0.60
 STATIC_MEDIAN_FRAC_MAX = 0.03
@@ -106,15 +115,13 @@ def summarize(stats):
 
 
 #ai: the resolve weight must track wall time, not frame count. This trace
-#   check runs the production resolve path at 30/60/120 Hz and asserts the
+#   check runs the production resolve path at 30/60/120/240 Hz and asserts the
 #   uploaded history weight is pow(authored, dt*60) with both uniforms live.
 def check_blend_trace():
     rows = []
-    for fps, delta_time in ((30, "0.0333333333"),
-                            (60, FIXED_DT),
-                            (120, "0.0083333333")):
+    for fps in FPS_CASES:
         environment = audit.scene_env({
-            "GX_FIXED_DT": delta_time,
+            "GX_FIXED_DT": FPS_DELTA_TIME[fps],
             "GX_TAA_BLEND_TRACE": "1",
             "GX_T_TAA": "1",
             "GX_T_PARTICLES": "0",
@@ -155,12 +162,46 @@ def check_blend_trace():
                 f"blend trace {fps} Hz static={static:.6f}, "
                 f"expected {expected_static:.6f}")
         rows.append((fps, effective, static))
-    if not (rows[0][1] < rows[1][1] < rows[2][1]
-            and rows[0][2] < rows[1][2] < rows[2][2]):
+    if len(rows) != len(FPS_CASES) or any(
+            not (rows[index][1] < rows[index + 1][1]
+                 and rows[index][2] < rows[index + 1][2])
+            for index in range(len(rows) - 1)):
         raise RuntimeError(f"blend trace is not frame-rate compensated: {rows}")
     print("blend trace: " + ", ".join(
         f"{fps} Hz weight={effective:.4f} static={static:.4f}"
         for fps, effective, static in rows))
+
+
+#ai: case matrix is module-level so the display-free contract test can assert
+#   that 30/60/120/240 Hz static and motion rows stay present.
+CASE_SPECS = {
+    "static_taa_on": (1, None, "--showcase", False, None),
+    "static_taa_off": (0, None, "--showcase", False, None),
+    "spin_taa_on": (1, 2.0, "--showcase", False, None),
+    #opencode: y2k scene — the pre-fix cubemap jitter leak + EMA current
+    #   term showed 1.05 mean / 9.4% pixels changing per frame here.
+    "y2k_static_taa_on": (1, None, "--showcase-y2k", False, None),
+    "y2k_static_taa_off": (0, None, "--showcase-y2k", False, None),
+    "y2k_spin_taa_on": (1, 2.0, "--showcase-y2k", False, None),
+    #ai: the same Y2K static/motion cases at 30/60/120/240 Hz guard
+    #   frame-rate independence; a fixed per-frame weight trails longer at 30.
+    "y2k_static_taa_30fps": (1, None, "--showcase-y2k", False,
+                             FPS_DELTA_TIME[30]),
+    "y2k_spin_taa_30fps": (1, 2.0, "--showcase-y2k", False,
+                           FPS_DELTA_TIME[30]),
+    "y2k_static_taa_120fps": (1, None, "--showcase-y2k", False,
+                              FPS_DELTA_TIME[120]),
+    "y2k_spin_taa_120fps": (1, 2.0, "--showcase-y2k", False,
+                            FPS_DELTA_TIME[120]),
+    "y2k_static_taa_240fps": (1, None, "--showcase-y2k", False,
+                              FPS_DELTA_TIME[240]),
+    "y2k_spin_taa_240fps": (1, 2.0, "--showcase-y2k", False,
+                            FPS_DELTA_TIME[240]),
+    #opencode: force the depth-reprojection fallback on geometry as well
+    #   as sky, guarding both static convergence and camera-motion flow.
+    "y2k_static_fallback": (1, None, "--showcase-y2k", True, None),
+    "y2k_spin_fallback": (1, 2.0, "--showcase-y2k", True, None),
+}
 
 
 def main():
@@ -173,28 +214,7 @@ def main():
     parser.add_argument("--only", metavar="NAMES",
                         help="comma-separated temporal case names to run")
     args = parser.parse_args()
-    case_specs = {
-        "static_taa_on": (1, None, "--showcase", False, None),
-        "static_taa_off": (0, None, "--showcase", False, None),
-        "spin_taa_on": (1, 2.0, "--showcase", False, None),
-        #opencode: y2k scene — the pre-fix cubemap jitter leak + EMA current
-        #   term showed 1.05 mean / 9.4% pixels changing per frame here.
-        "y2k_static_taa_on": (1, None, "--showcase-y2k", False, None),
-        "y2k_static_taa_off": (0, None, "--showcase-y2k", False, None),
-        "y2k_spin_taa_on": (1, 2.0, "--showcase-y2k", False, None),
-        #ai: the same Y2K motion at 30/120 Hz guards frame-rate independence;
-        #   a fixed per-frame weight trails twice as long at 30 Hz.
-        "y2k_static_taa_30fps": (1, None, "--showcase-y2k", False,
-                                 "0.0333333333"),
-        "y2k_spin_taa_30fps": (1, 2.0, "--showcase-y2k", False,
-                               "0.0333333333"),
-        "y2k_spin_taa_120fps": (1, 2.0, "--showcase-y2k", False,
-                                "0.0083333333"),
-        #opencode: force the depth-reprojection fallback on geometry as well
-        #   as sky, guarding both static convergence and camera-motion flow.
-        "y2k_static_fallback": (1, None, "--showcase-y2k", True, None),
-        "y2k_spin_fallback": (1, 2.0, "--showcase-y2k", True, None),
-    }
+    case_specs = CASE_SPECS
     quick_cases = {"static_taa_on", "y2k_static_taa_on",
                    "y2k_static_fallback", "y2k_spin_fallback"}
     selected = set(case_specs)
