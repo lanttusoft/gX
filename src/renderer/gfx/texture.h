@@ -35,6 +35,10 @@
 //opencode: consolidated — embeds Texture_Wrapper instead of duplicating its fields
 typedef struct gX_RendererGFX_Texture {
     gX_Texture_Wrapper wrapper;
+    //ai: asset identity/lifetime metadata. The heap index remains the stable
+    //    compatibility handle for model textureID/preset references.
+    gX_I32 refCount;
+    gX_U64 assetGeneration;
 } gX_RendererGFX_Texture;
 
 //opencode: consolidated — embeds RenderTexture_Wrapper instead of duplicating
@@ -51,9 +55,22 @@ typedef struct gX_RendererGFX_RenderTexture {
     gX_U64 dietEpoch;   // reload generation for the preset/editor diet toggle
 } gX_RendererGFX_RenderTexture;
 
+//opencode: forward decl for gX_RendererGFX (defined in gfx.h)
+typedef struct gX_RendererGFX gX_RendererGFX;
+
 gX_I32 gX_RendererGFX_Texture_Init(     gX_RendererGFX_Texture *texture);
 gX_I32 gX_RendererGFX_Texture_Load(     gX_RendererGFX_Texture *texture);
 gX_I32 gX_RendererGFX_Texture_Unload(   gX_RendererGFX_Texture *texture);
+
+//ai: texture-asset identity. Canonicalization removes separators/./.. noise;
+//    Find returns an existing 2D asset, Add dedups and retains, Retain/Release
+//    drive the explicit lifetime count. Heap indices remain the compatibility
+//    handles used by models and presets.
+gX_I32 gX_RendererGFX_Texture_CanonicalPath(const gX_I8 *path, gX_I8 *out,
+    gX_U32 capacity);
+gX_I32 gX_RendererGFX_Texture_Find(gX_RendererGFX *gfx, const gX_I8 *path);
+gX_I32 gX_RendererGFX_Texture_Retain(gX_RendererGFX *gfx, gX_I32 index);
+gX_I32 gX_RendererGFX_Texture_Release(gX_RendererGFX *gfx, gX_I32 index);
 
 gX_I32 gX_RendererGFX_RenderTexture_Init(  gX_RendererGFX_RenderTexture *map);
 //ai: global render-target diet switch. Presets/editor set it; the audit
@@ -67,9 +84,6 @@ gX_I32 gX_RendererGFX_RenderTexture_Unload(gX_RendererGFX_RenderTexture *map);
 
 gX_I0 gX_RendererGFX_Texture_Update(        gX_RendererGFX_Texture *texture);
 gX_I0 gX_RendererGFX_RenderTexture_Update(  gX_RendererGFX_RenderTexture *map);
-
-//opencode: forward decl for gX_RendererGFX (defined in gfx.h)
-typedef struct gX_RendererGFX gX_RendererGFX;
 
 //opencode: sync global textureFilter to all RT structs and loaded textures.
 //   Sets the filter field on every render texture in the GFX struct and applies

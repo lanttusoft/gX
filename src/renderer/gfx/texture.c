@@ -42,6 +42,61 @@
 
 //opencode: GL for glTexParameterf (LOD bias)
 
+//ai: canonical texture identity. Separators, empty components and . / .. are
+//    normalized so runtime duplicate paths share one asset. Relative leading
+//    .. components are retained; absolute paths clamp at root.
+gX_I32 gX_RendererGFX_Texture_CanonicalPath(const gX_I8 *path, gX_I8 *out,
+    gX_U32 capacity)
+{
+    if (!path || !out || capacity < 2 || !path[0]) return -1;
+    const gX_I8 *p = path;
+    gX_I1 absolute = (p[0] == '/' || p[0] == '\\');
+    gX_U32 length = 0;
+    if (absolute) out[length++] = '/';
+    while (*p) {
+        while (*p == '/' || *p == '\\') p++;
+        const gX_I8 *start = p;
+        while (*p && *p != '/' && *p != '\\') p++;
+        gX_U32 count = (gX_U32)(p - start);
+        if (count == 0) continue;
+        if (count == 1 && start[0] == '.') continue;
+        if (count == 2 && start[0] == '.' && start[1] == '.') {
+            if (length == 0) {
+                if (absolute) continue;
+                if (length + 2 >= capacity) return -1;
+                memcpy(out + length, "..", 2);
+                length += 2;
+                continue;
+            }
+            if (absolute && length == 1) continue;
+            gX_I1 lastIsDotDot = (length >= 2 && out[length - 2] == '.'
+                && out[length - 1] == '.'
+                && (length == 2 || out[length - 3] == '/'));
+            if (lastIsDotDot) {
+                if (length + 3 >= capacity) return -1;
+                out[length++] = '/';
+                memcpy(out + length, "..", 2);
+                length += 2;
+                continue;
+            }
+            if (out[length - 1] == '/') length--;
+            while (length > 0 && out[length - 1] != '/') length--;
+            if (absolute && length == 0) out[length++] = '/';
+            continue;
+        }
+        if (length > 0 && out[length - 1] != '/') {
+            if (length + 1 >= capacity) return -1;
+            out[length++] = '/';
+        }
+        if (length + count >= capacity) return -1;
+        memcpy(out + length, start, count);
+        length += count;
+    }
+    if (length == 0) return -1;
+    out[length] = 0;
+    return 0;
+}
+
 //opencode: helper to apply filter + LOD bias to one GL texture.
 //   Updates raylib's filter mode AND sets the mipmap LOD bias.
 //   NOTE: depth textures are NOT passed through this function — they must
@@ -175,6 +230,8 @@ gX_I32 gX_RendererGFX_Texture_Init(gX_RendererGFX_Texture *texture) {
     //   reused heap memory blocked the load (preset textures never loaded).
     texture->wrapper.loadingState.loaded = false;
     texture->wrapper.loadingState.reload = false;
+    texture->refCount = 1;
+    texture->assetGeneration = 1;
     return 0;
 }
 
@@ -447,13 +504,75 @@ gX_I0 gX_RendererGFX_RenderTexture_Update(gX_RendererGFX_RenderTexture *map) {
     }
 }
 
+static gX_I32 gfx_texture_canonical_at(gX_RendererGFX_Texture *tex,
+    gX_I8 *out, gX_U32 capacity)
+{
+    if (!tex) return -1;
+    return gX_RendererGFX_Texture_CanonicalPath(tex->wrapper.path, out,
+        capacity);
+}
+
+gX_I32 gX_RendererGFX_Texture_Find(gX_RendererGFX *gfx, const gX_I8 *path) {
+    if (!gfx || !path) return -1;
+    gX_I8 canonical[256];
+    if (gX_RendererGFX_Texture_CanonicalPath(path, canonical,
+            sizeof(canonical)) != 0) return -1;
+    for (gX_U32 index = 0; index < gfx->textures.amount; index++) {
+        if (!gfx->textures.meta[index].USED) continue;
+        gX_RendererGFX_Texture *tex =
+            gX_Heap_SeekPtr_Index(&gfx->textures, index);
+        if (!tex || tex->wrapper.isSkybox) continue;
+        gX_I8 stored[256];
+        if (gfx_texture_canonical_at(tex, stored, sizeof(stored)) != 0)
+            continue;
+        if (strcmp(stored, canonical) == 0) return (gX_I32)index;
+    }
+    return -1;
+}
+
 //opencode: dynamic scene management via heap
 gX_I32 gX_RendererGFX_Texture_Add(gX_RendererGFX *gfx, const gX_I8 *path) {
+    if (!gfx || !path || !path[0]) return -1;
+    gX_I8 canonical[256];
+    if (gX_RendererGFX_Texture_CanonicalPath(path, canonical,
+            sizeof(canonical)) != 0) return -1;
+    gX_I32 existing = gX_RendererGFX_Texture_Find(gfx, canonical);
+    if (existing >= 0) {
+        gX_RendererGFX_Texture *found =
+            gX_Heap_SeekPtr_Index(&gfx->textures, (gX_U32)existing);
+        if (found) found->refCount++;
+        return existing;
+    }
     gX_RendererGFX_Texture *tex = gX_Heap_Add_FirstEmpty_NoPtr(&gfx->textures);
     if (!tex) return -1;
     gX_RendererGFX_Texture_Init(tex);
-    strcpy(tex->wrapper.path, path);
+    strcpy(tex->wrapper.path, canonical);
     return (gX_I32)((gX_U8*)tex - (gX_U8*)gfx->textures.data) / (gX_I32)sizeof(gX_RendererGFX_Texture);
+}
+
+gX_I32 gX_RendererGFX_Texture_Retain(gX_RendererGFX *gfx, gX_I32 index) {
+    if (!gfx || index < 0 || (gX_U32)index >= gfx->textures.amount) return -1;
+    if (!gfx->textures.meta[index].USED) return -1;
+    gX_RendererGFX_Texture *tex =
+        gX_Heap_SeekPtr_Index(&gfx->textures, (gX_U32)index);
+    if (!tex) return -1;
+    tex->refCount++;
+    return tex->refCount;
+}
+
+gX_I32 gX_RendererGFX_Texture_Release(gX_RendererGFX *gfx, gX_I32 index) {
+    if (!gfx || index < 0 || (gX_U32)index >= gfx->textures.amount) return -1;
+    if (!gfx->textures.meta[index].USED) return -1;
+    gX_RendererGFX_Texture *tex =
+        gX_Heap_SeekPtr_Index(&gfx->textures, (gX_U32)index);
+    if (!tex) return -1;
+    if (tex->refCount > 1) {
+        tex->refCount--;
+        return tex->refCount;
+    }
+    if (tex->wrapper.loadingState.loaded) gX_RendererGFX_Texture_Unload(tex);
+    gX_Heap_Remove_Index_NoPtr(&gfx->textures, (gX_U32)index);
+    return 0;
 }
 
 gX_I32 gX_RendererGFX_Texture_Remove(gX_RendererGFX *gfx, gX_U32 index) {

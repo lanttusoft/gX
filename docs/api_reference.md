@@ -300,6 +300,13 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 - `gX_RendererGFX_Feature_*` — shared scene-feature closure predicates
   (`HasEffects`, `NeedHdr`, `HasSsgi`, `Trace`) used by the pass table, the
   render-target lifecycle and `GX_GFX_FEATURE_TRACE=1`.
+- `gX_RendererGFX_Texture_CanonicalPath` / `gX_RendererGFX_Texture_Find` /
+  `gX_RendererGFX_Texture_Retain` / `gX_RendererGFX_Texture_Release` —
+  canonical texture identity and explicit lifetime for runtime assets.
+  `Texture_Add` deduplicates canonical paths; heap indices remain the
+  compatibility handles stored in model `textureID` and presets. Preset schema
+  loads still allocate their authored slot order until the larger registry
+  migration.
 - `gX_RendererGFX_*` — 3D forward PBR: Model_Add/AddGeneratedMesh,
   Light_Add, Light_Orbit_Update and LightShading_Build (transient LED cluster
   shade list; authored lights, markers, shadows and cookies stay separate),

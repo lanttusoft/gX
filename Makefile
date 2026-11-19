@@ -220,6 +220,8 @@ check: all
 	python3 scripts/test_sky_lut_contract.py
 	#ai: requested 30/60/120/240 Hz matrix stays covered by both temporal suites.
 	python3 -m unittest discover -s scripts -p test_fps_matrix.py
+	#ai: GX-I108 texture identity, dedup and explicit lifetime contract.
+	python3 -m unittest discover -s scripts -p test_texture_registry.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -457,6 +459,8 @@ check-fast: all
 	python3 scripts/test_sky_lut_contract.py
 	#ai: requested 30/60/120/240 Hz matrix stays covered by both temporal suites.
 	python3 -m unittest discover -s scripts -p test_fps_matrix.py
+	#ai: GX-I108 texture identity, dedup and explicit lifetime contract.
+	python3 -m unittest discover -s scripts -p test_texture_registry.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -979,6 +983,13 @@ reflection-independence-check: all
 	@echo "== [gX CI] reflection independence =="
 	python3 -m unittest discover -s scripts -p test_reflection_independence_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/reflection_independence_check.py
+
+#ai: GX-I108 first slice — canonical texture identity and explicit lifetime.
+.PHONY: texture-registry-check
+texture-registry-check: all
+	@echo "== [gX CI] texture registry =="
+	python3 -m unittest discover -s scripts -p test_texture_registry.py
+	./build/gX_build --test-only
 
 #ai: GX-I104 — cubemap sees a cube behind the camera; SSR cannot.
 .PHONY: offscreen-reflection-check

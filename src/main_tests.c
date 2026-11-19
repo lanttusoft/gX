@@ -210,9 +210,11 @@ gX_I32 gX_Tests_SceneImpactSound(gX_I0);
 gX_I32 gX_Tests_SceneSynthVis(gX_I0);
 gX_I32 gX_Tests_Renderer_SceneTransition(gX_I0);
 gX_I32 gX_Tests_FeatureManifest(gX_I0);
+#include "renderer/gfx.h"
 #include "renderer/gfx/light.h"
 #include "renderer/gfx/temporal_history.h"
 #include "renderer/gfx/taa.h"
+#include "renderer/gfx/texture.h"
 #endif
 
 //opencode: temporal-history state-machine tests
@@ -478,6 +480,77 @@ static gX_I32 gX_Tests_TAA(gX_I0)
     gX_RendererGFX_TAA_Reset(NULL);
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "TAA TIME tests: all passed");
+    return errors;
+}
+
+//ai: texture identity is pure path normalization; the registry stores this
+//    canonical form so duplicate runtime assets share one heap entry.
+static gX_I32 gX_Tests_TexturePath(gX_I0)
+{
+    gX_I32 errors = 0;
+    struct { const gX_I8 *input; const gX_I8 *expected; gX_I32 ok; } cases[] = {
+        {"res/texture/a.png", "res/texture/a.png", 0},
+        {"./res//texture/./a.png", "res/texture/a.png", 0},
+        {"res\\texture\\a.png", "res/texture/a.png", 0},
+        {"res/texture/sub/../a.png", "res/texture/a.png", 0},
+        {"/res//texture/../a.png", "/res/a.png", 0},
+        {"../texture/a.png", "../texture/a.png", 0},
+        {"../../a.png", "../../a.png", 0},
+        {"res/../../a.png", "../a.png", 0},
+        {"", "", -1},
+    };
+    for (gX_U32 index = 0; index < sizeof(cases) / sizeof(cases[0]); index++)
+    {
+        gX_I8 output[512] = {0};
+        gX_I32 result = gX_RendererGFX_Texture_CanonicalPath(
+            cases[index].input, output, sizeof(output));
+        if (result != cases[index].ok
+            || (result == 0 && strcmp(output, cases[index].expected) != 0))
+        {
+            gX_TraceLog(gX_LOG_INFO,
+                "TEXTURE PATH FAIL: '%s' -> '%s' (result=%d)",
+                cases[index].input, output, result);
+            errors++;
+        }
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "TEXTURE PATH tests: all passed");
+    return errors;
+}
+
+//ai: heap-backed registry checks use a private, backend-free texture heap.
+static gX_I32 gX_Tests_TextureRegistry(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_RendererGFX *gfx = calloc(1, sizeof(*gfx));
+    if (!gfx) return 1;
+    gX_Heap_SetBlockSize(&gfx->textures, (gX_U32)sizeof(gX_RendererGFX_Texture));
+    if (gX_Heap_Init(&gfx->textures) != 0)
+    {
+        free(gfx);
+        return 1;
+    }
+    gX_I32 first = gX_RendererGFX_Texture_Add(gfx,
+        "res/texture/registry.png");
+    gX_I32 second = gX_RendererGFX_Texture_Add(gfx,
+        "./res//texture/../texture/registry.png");
+    gX_I32 third = gX_RendererGFX_Texture_Add(gfx,
+        "res/texture/registry.png");
+    if (first < 0 || first != second || first != third) errors++;
+    gX_RendererGFX_Texture *texture = gX_Heap_SeekPtr_Index(&gfx->textures,
+        (gX_U32)(first < 0 ? 0 : first));
+    if (!texture || texture->refCount != 3) errors++;
+    if (gX_RendererGFX_Texture_Retain(gfx, first) != 4) errors++;
+    if (gX_RendererGFX_Texture_Release(gfx, first) != 3) errors++;
+    if (gX_RendererGFX_Texture_Release(gfx, first) != 2) errors++;
+    if (gX_RendererGFX_Texture_Release(gfx, first) != 1) errors++;
+    if (gX_RendererGFX_Texture_Release(gfx, first) != 0) errors++;
+    if (gX_RendererGFX_Texture_Find(gfx, "res/texture/registry.png") >= 0)
+        errors++;
+    gX_Heap_DeInit(&gfx->textures);
+    free(gfx);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "TEXTURE REGISTRY tests: all passed");
     return errors;
 }
 
@@ -4599,6 +4672,8 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_Renderer_SceneTransition();
     errors += gX_Tests_TemporalHistory();
     errors += gX_Tests_TAA();
+    errors += gX_Tests_TexturePath();
+    errors += gX_Tests_TextureRegistry();
     errors += gX_Tests_LightOrbit();
 #endif
     errors += gX_Tests_Wrap();

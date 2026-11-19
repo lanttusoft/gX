@@ -3383,10 +3383,6 @@ static gX_I32 gfx_texture_find_or_add(gX_RendererGFX *gfx, const gX_I8 *path) {
     if (!gfx || !path || !path[0]
         || strlen(path) >= sizeof(((gX_RendererGFX_Texture *)0)->wrapper.path)
         || !gfx_preset_file_exists(path)) return -1;
-    for (gX_U32 ti = 0; ti < gfx->textures.amount; ti++) {
-        gX_RendererGFX_Texture *texture = gfx_texture_at(gfx, (gX_I32)ti);
-        if (texture && strcmp(texture->wrapper.path, path) == 0) return (gX_I32)ti;
-    }
     return gX_RendererGFX_Texture_Add(gfx, path);
 }
 
