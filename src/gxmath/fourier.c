@@ -33,9 +33,16 @@
 #include "constants.h"
 #include <math.h>
 
-//opencode: CMPLXF fallback for MinGW (not defined in older complex.h)
-#ifndef CMPLXF
-#define CMPLXF(x, y) ((gX_F32_complex){ (x), (y) })
+//ai: GX-I115 M1 — CMPLXF is optional and older MinGW headers omit it. A
+//    complex scalar cannot be brace-initialized with two elements: that form
+//    keeps the real part and stores zero in the imaginary part. Construct the
+//    twiddle with complex arithmetic instead. The explicit force switch lets a
+//    native CPU probe exercise this branch on platforms that do define CMPLXF.
+#if defined(GX_FOURIER_FORCE_FALLBACK) || !defined(CMPLXF)
+#define GX_FOURIER_TWIDDLE(real, imag) \
+    ((gX_F32_complex)((gX_F32)(real) + (gX_F32)(imag) * _Complex_I))
+#else
+#define GX_FOURIER_TWIDDLE(real, imag) CMPLXF((real), (imag))
 #endif
 #include <stdlib.h>
 
@@ -60,7 +67,7 @@ gX_Fourier_Workspace* gX_Fourier_Workspace_Create(gX_U32 log2_n) {
 
     for (gX_U32 i = 0; i < ws->n / 2; i++) {
         gX_F32 arg = -2.0f * gX_PI * (gX_F32)i / (gX_F32)ws->n;
-        ws->roots[i] = CMPLXF(cosf(arg), sinf(arg));
+        ws->roots[i] = GX_FOURIER_TWIDDLE(cosf(arg), sinf(arg));
     }
 
     return ws;

@@ -141,6 +141,19 @@ Parseval is `Σ |DFT(x)|² = n Σ |x|²`, including both complex channels.
 The iterative radix-2 implementation, sine-bin phase and IEEE error remain
 outside these proofs. There is no native inverse FFT: `idft` is a specification.
 
+<!-- //ai: GX-I115 M1 — the optional CMPLXF fallback is a separate native path. -->
+`test_fourier_fallback_native.py` compiles the production `fourier.c` twice:
+normally and with `GX_FOURIER_FORCE_FALLBACK`. Both must pass a shifted complex
+impulse and a signed sine bin; the old two-element scalar brace initializer is
+a negative control and must fail. This pins the MinGW fallback's real and
+imaginary twiddles without claiming Windows execution.
+
+<!-- //ai: GX-I115 M2 — normalized easing endpoints and joints are native tests. -->
+The native `gX_Tests_Easing` group checks every advertised `gX_Easing` endpoint,
+the circular mirror symmetry and midpoint, finite circular samples, and the
+BackInOut midpoint, endpoint and two-sided continuity. Intentional back
+overshoot is required to stay finite, not clamped away.
+
 `GxMath.Calculus` proves exact forward-difference constants/identity/square/
 affine/linearity identities and one affine Newton step.
 <!-- //ai: cubic integral exactness follows only after a bridge from the native parity loop. -->

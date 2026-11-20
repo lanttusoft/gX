@@ -375,6 +375,59 @@ static gX_I32 gX_Tests_Vector64(gX_I0)
     return errors;
 }
 
+//ai: GX-I115 M2 — normalized easing endpoints and the circular/back joints
+//   must stay finite and continuous. Back/elastic may overshoot by design.
+static gX_I32 gX_Tests_Easing(gX_I0) {
+    gX_I32 errors = 0;
+    const gX_Easing all[] = {
+        gX_EASE_LINEAR, gX_EASE_QUAD_IN, gX_EASE_QUAD_OUT,
+        gX_EASE_QUAD_IN_OUT, gX_EASE_CUBIC_IN, gX_EASE_CUBIC_OUT,
+        gX_EASE_CUBIC_IN_OUT, gX_EASE_QUART_IN, gX_EASE_QUART_OUT,
+        gX_EASE_QUART_IN_OUT, gX_EASE_QUINT_IN, gX_EASE_QUINT_OUT,
+        gX_EASE_QUINT_IN_OUT, gX_EASE_SINE_IN, gX_EASE_SINE_OUT,
+        gX_EASE_SINE_IN_OUT, gX_EASE_EXPO_IN, gX_EASE_EXPO_OUT,
+        gX_EASE_EXPO_IN_OUT, gX_EASE_CIRC_IN, gX_EASE_CIRC_OUT,
+        gX_EASE_CIRC_IN_OUT, gX_EASE_BACK_IN, gX_EASE_BACK_OUT,
+        gX_EASE_BACK_IN_OUT, gX_EASE_ELASTIC_IN, gX_EASE_ELASTIC_OUT,
+        gX_EASE_ELASTIC_IN_OUT, gX_EASE_BOUNCE_IN, gX_EASE_BOUNCE_OUT,
+        gX_EASE_BOUNCE_IN_OUT, gX_EASE_SMOOTHSTEP,
+    };
+    for (gX_U32 i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+        CHECK_FEQ(gX_Easing_Apply(all[i], 0.0f), 0.0f);
+        CHECK_FEQ(gX_Easing_Apply(all[i], 1.0f), 1.0f);
+    }
+
+    const gX_F32 circSamples[] = {0.25f, 0.5f, 0.75f, 0.99f};
+    for (gX_U32 i = 0; i < sizeof(circSamples) / sizeof(circSamples[0]); i++) {
+        gX_F32 v = gX_Easing_Apply(gX_EASE_CIRC_IN_OUT, circSamples[i]);
+        CHECK(isfinite(v));
+        CHECK(v >= -0.0001f && v <= 1.0001f);
+    }
+    CHECK_FEQ(gX_Easing_Apply(gX_EASE_CIRC_IN_OUT, 0.5f), 0.5f);
+    for (gX_F32 d = 0.1f; d < 0.5f; d += 0.1f) {
+        gX_F32 lo = gX_Easing_Apply(gX_EASE_CIRC_IN_OUT, 0.5f - d);
+        gX_F32 hi = gX_Easing_Apply(gX_EASE_CIRC_IN_OUT, 0.5f + d);
+        CHECK_FEQ(lo + hi, 1.0f);
+    }
+
+    CHECK_FEQ(gX_Easing_Apply(gX_EASE_BACK_IN_OUT, 0.5f), 0.5f);
+    CHECK_FEQ(gX_Easing_Apply(gX_EASE_BACK_IN_OUT, 1.0f), 1.0f);
+    for (gX_F32 d = 0.001f; d < 0.5f; d += 0.1f) {
+        gX_F32 lo = gX_Easing_Apply(gX_EASE_BACK_IN_OUT, 0.5f - d);
+        gX_F32 hi = gX_Easing_Apply(gX_EASE_BACK_IN_OUT, 0.5f + d);
+        CHECK(isfinite(lo) && isfinite(hi));
+        CHECK_FEQ(lo + hi, 1.0f);
+    }
+    gX_F32 backMin = 1.0f, backMax = 0.0f;
+    for (gX_I32 i = 0; i <= 100; i++) {
+        gX_F32 v = gX_Easing_Apply(gX_EASE_BACK_IN_OUT, (gX_F32)i / 100.0f);
+        if (v < backMin) backMin = v;
+        if (v > backMax) backMax = v;
+    }
+    CHECK(backMin < -0.0001f || backMax > 1.0001f);
+    return errors;
+}
+
 gX_I32 gX_Tests_Math(gX_I0) {
     gX_I32 errors = 0;
     errors += gX_Tests_MatrixCorrespondence();
@@ -385,6 +438,7 @@ gX_I32 gX_Tests_Math(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "GX_TESTS: Running math tests");
     gX_TraceLog(gX_LOG_INFO, "GX_TESTS: ====================");
     errors += gX_Tests_Vectors();
+    errors += gX_Tests_Easing();
     errors += gX_Tests_Convert();
     errors += gX_Tests_Quaternions();
     gX_TraceLog(gX_LOG_INFO, "GX_TESTS: ====================");

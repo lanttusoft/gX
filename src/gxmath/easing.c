@@ -163,10 +163,27 @@ gX_F32 gX_F32_EaseExpoOut(gX_F32 t)       { return (t >= 1.0f) ? 1.0f : 1.0f - p
 gX_F32 gX_F32_EaseExpoInOut(gX_F32 t)     { return (t <= 0.0f || t >= 1.0f) ? t : (t < 0.5f) ? 0.5f * powf(2.0f, 20.0f * t - 10.0f) : 1.0f - 0.5f * powf(2.0f, -20.0f * t + 10.0f); }
 gX_F32 gX_F32_EaseCircIn(gX_F32 t)        { return 1.0f - sqrtf(1.0f - t * t); }
 gX_F32 gX_F32_EaseCircOut(gX_F32 t)       { gX_F32 f = 1.0f - t; return sqrtf(1.0f - f * f); }
-gX_F32 gX_F32_EaseCircInOut(gX_F32 t)     { return (t < 0.5f) ? 0.5f * (1.0f - sqrtf(1.0f - 4.0f * t * t)) : 0.5f * (sqrtf(1.0f - (3.0f - 2.0f * t) * (3.0f - 2.0f * t)) + 1.0f); }
+//ai: GX-I115 M2 — upper branch shifts into [-1,0] before squaring; the old
+//    (3-2t) term went negative and sqrt produced NaN for t in [0.5,1).
+gX_F32 gX_F32_EaseCircInOut(gX_F32 t) {
+    if (t < 0.5f) return 0.5f * (1.0f - sqrtf(1.0f - 4.0f * t * t));
+    gX_F32 f = 2.0f * t - 2.0f;
+    return 0.5f * (sqrtf(1.0f - f * f) + 1.0f);
+}
 gX_F32 gX_F32_EaseBackIn(gX_F32 t)        { gX_F32 s = 1.70158f; return t * t * ((s + 1.0f) * t - s); }
 gX_F32 gX_F32_EaseBackOut(gX_F32 t)       { gX_F32 f = 1.0f - t; gX_F32 s = 1.70158f; return 1.0f - f * f * ((s + 1.0f) * f - s); }
-gX_F32 gX_F32_EaseBackInOut(gX_F32 t)     { gX_F32 s = 1.70158f; gX_F32 s2 = s * 1.525f; return (t < 0.5f) ? 0.5f * (2.0f * t * 2.0f * t * ((s2 + 1.0f) * 2.0f * t - s2)) : 0.5f * (2.0f * t - 2.0f * (1.0f - t) * (1.0f - t) * ((s2 + 1.0f) * (1.0f - t) - s2) + 1.0f); }
+//ai: GX-I115 M2 — the upper branch uses the shifted variable (2t-2) with the
+//    positive back term; the old (1-t) form returned 1.5 at t=1 and jumped at
+//    the midpoint.
+gX_F32 gX_F32_EaseBackInOut(gX_F32 t) {
+    gX_F32 s = 1.70158f * 1.525f;
+    if (t < 0.5f) {
+        gX_F32 f = 2.0f * t;
+        return 0.5f * (f * f * ((s + 1.0f) * f - s));
+    }
+    gX_F32 f = 2.0f * t - 2.0f;
+    return 0.5f * (f * f * ((s + 1.0f) * f + s) + 2.0f);
+}
 gX_F32 gX_F32_EaseElasticIn(gX_F32 t)     { return (t <= 0.0f || t >= 1.0f) ? t : -powf(2.0f, 10.0f * t - 10.0f) * sinf((t * 10.0f - 10.75f) * 2.0f * (gX_F32)gX_PI / 3.0f); }
 gX_F32 gX_F32_EaseElasticOut(gX_F32 t)    { return (t <= 0.0f || t >= 1.0f) ? t : powf(2.0f, -10.0f * t) * sinf((t * 10.0f - 0.75f) * 2.0f * (gX_F32)gX_PI / 3.0f) + 1.0f; }
 gX_F32 gX_F32_EaseElasticInOut(gX_F32 t)  { return (t <= 0.0f || t >= 1.0f) ? t : (t < 0.5f) ? -0.5f * powf(2.0f, 20.0f * t - 10.0f) * sinf((20.0f * t - 11.125f) * 2.0f * (gX_F32)gX_PI / 4.5f) : 0.5f * powf(2.0f, -20.0f * t + 10.0f) * sinf((20.0f * t - 11.125f) * 2.0f * (gX_F32)gX_PI / 4.5f) + 1.0f; }

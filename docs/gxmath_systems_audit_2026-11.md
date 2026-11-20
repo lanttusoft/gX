@@ -1,6 +1,7 @@
 # gX gxmath — read-only GPT-6.2 Sol audit
 
-Status: read-only audit at `2a9ae1d`; no gxmath code changes yet.
+Status: read-only audit at `2a9ae1d`; M1 FFT fallback and M2 easing joints
+implemented 2026-11-20, remaining findings open.
 
 <!-- //ai: read-only gxmath audit; findings are not yet implemented. -->
 

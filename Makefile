@@ -322,6 +322,8 @@ check: all
 	#ai: invariant checks that do not reuse the differential formula oracle.
 	python3 -m unittest discover -s scripts -p test_math_property_check.py
 	python3 scripts/math_property_check.py
+	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
+	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	#ai: exact stored-float residual bounds with separate measured CPU uncertainty.
 	$(MAKE) -s reprojection-residual-check
 	#ai: depth/UV/jitter input sensitivity with conditional simulated quantization.
@@ -547,6 +549,8 @@ check-fast: all
 	python3 scripts/math_random_check.py
 	python3 -m unittest discover -s scripts -p test_math_property_check.py
 	python3 scripts/math_property_check.py
+	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
+	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	@echo "== [gX fast] devcube lab module =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_devcube_check.py
 	@echo "== [gX fast] editor host toolbar =="
@@ -2339,6 +2343,8 @@ math-check: all
 	python3 -m unittest discover -s scripts -p 'test_simpson_*.py'
 	#ai: quaternion/vector/matrix convention witnesses and bounded native rotation probes.
 	python3 -m unittest discover -s scripts -p 'test_quaternion_rotation_*.py'
+	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
+	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	python3 -m unittest discover -s scripts -p test_math_pass.py
 	python3 scripts/math_pass.py
 	python3 -m unittest discover -s scripts -p test_math_random_check.py
