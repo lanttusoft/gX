@@ -670,7 +670,14 @@ gX_I32 gX_Settings_Save(gX_I0) {
         return 0;
     }
     json.schema = &settings.schema;
-    gX_JSON_Save((const char *)gX_Settings_Path());
+    gX_I32 result = gX_JSON_Save((const char *)gX_Settings_Path());
+    if (result != 0) {
+        //ai: GX-I116 K3 — keep dirty and the previous file; the caller/UI can
+        //    retry instead of believing the failed save was persisted.
+        gX_TraceLog(gX_LOG_ERROR,
+            "Settings save failed (%d) — dirty state preserved", result);
+        return result;
+    }
     settings.dirtyFlag = false;
     gX_TraceLog(gX_LOG_INFO, "Settings saved");
     return 0;

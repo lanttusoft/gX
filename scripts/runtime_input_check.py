@@ -78,6 +78,19 @@ def main():
         oom = work / "oom.json"
         oom.write_text('{"n":2,"a":[null,true,"",{"u":"\\u20ac\\n"}],"long":"' + 'x' * 300 + '"}')
         run([str(work / "json"), "oom", str(oom)], env=env, preexec_fn=limits)
+        #ai: GX-I116 K3 — checked staged writer: success round-trips, a missing
+        #   destination directory reports failure instead of success.
+        run([str(work / "json"), "write-ok", str(work / "write-ok.json")],
+            env=env, preexec_fn=limits)
+        run([str(work / "json"), "write-fail",
+             str(work / "missing-dir" / "settings.json")],
+            env=env, preexec_fn=limits)
+        #ai: /dev/full opens and accepts buffered bytes, then fails at close;
+        #   only the checked writer reports that. Skip as root to avoid a
+        #   temporary file in /dev.
+        if os.path.exists("/dev/full") and os.geteuid() != 0:
+            run([str(work / "json"), "write-fail", "/dev/full"],
+                env=env, preexec_fn=limits)
         for extra, accepted in [(0, 1), (1, 0)]:
             path = work / f"size_{extra}.json"
             with path.open("wb") as stream:

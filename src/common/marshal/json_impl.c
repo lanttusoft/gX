@@ -758,13 +758,42 @@ struct json_object *json_object_from_file(const char *filename) {
     return root;
 }
 
+//ai: GX-I116 K3 — stage the write beside the destination, check flush/close,
+//   then replace. The old direct write could truncate the live file and still
+//   return success when the final close failed. Single-writer contract.
 int json_object_to_file_ext(const char *filename, struct json_object *obj, int flags) {
+    if (!filename) return -1;
     const char *str = json_object_to_json_string_ext(obj, flags);
     if (!str) return -1;
-    FILE *f = fopen(filename, "wb");
-    if (!f) return -1;
+    size_t nameLen = strlen(filename);
+    char *temp = (char *)malloc(nameLen + 5);
+    if (!temp) return -1;
+    memcpy(temp, filename, nameLen);
+    memcpy(temp + nameLen, ".tmp", 5);
+    FILE *f = fopen(temp, "wb");
+    if (!f) {
+        free(temp);
+        return -1;
+    }
     size_t len = strlen(str);
-    size_t w = fwrite(str, 1, len, f);
-    fclose(f);
-    return (w == len) ? 0 : -1;
+    size_t written = fwrite(str, 1, len, f);
+    int flushStatus = fflush(f);
+    int closeStatus = fclose(f);
+    if (written != len || flushStatus != 0 || closeStatus != 0) {
+        remove(temp);
+        free(temp);
+        return -1;
+    }
+#ifdef _WIN32
+    //ai: rename-over-existing is not portable on Windows; the fully written
+    //    temp file still protects the old content until this point.
+    remove(filename);
+#endif
+    if (rename(temp, filename) != 0) {
+        remove(temp);
+        free(temp);
+        return -1;
+    }
+    free(temp);
+    return 0;
 }

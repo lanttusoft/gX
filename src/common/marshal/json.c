@@ -421,6 +421,12 @@ gX_I32 gX_JSON_Save(const gX_I8 *path) {
     }
     
     gX_TraceLog_COMMON(gX_LOG_DEBUG,"json.root: %s", json_object_get_string(json.root));
+    if (errors != 0) {
+        //ai: GX-I116 K3 — never publish a partially built document.
+        gX_TraceLog_COMMON(gX_LOG_ERROR,
+            "json save: object construction failed (%d)", errors);
+        return errors;
+    }
     int flags = 0;
     flags |= JSON_C_TO_STRING_SPACED;
     flags |= JSON_C_TO_STRING_PRETTY;

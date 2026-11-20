@@ -4843,6 +4843,44 @@ static gX_I32 gX_Tests_SettingsUI(void) {
         maindata.presentFilter = savedFilter;
         maindata.renderScale = savedRenderScale;
     }
+    //ai: GX-I116 K3 — a failed settings write must report failure and keep the
+    //   dirty flag. The missing parent directory makes the staged writer fail.
+    {
+        gX_I1 savedDirty = settings.dirtyFlag;
+        const gX_I8 *oldPath = getenv("GX_SETTINGS_PATH");
+        gX_I8 oldPathCopy[1024] = {0};
+        gX_I1 hadOldPath = oldPath && oldPath[0] != '\0';
+        if (hadOldPath) {
+            snprintf((char *)oldPathCopy, sizeof(oldPathCopy), "%s",
+                (const char *)oldPath);
+        }
+        gX_I1 hadNoSave = getenv("GX_NO_SETTINGS_SAVE") != NULL;
+        const gX_I8 *scratch = getenv("GX_SCRATCH");
+        if (!scratch || !scratch[0]) scratch = (const gX_I8 *)"/tmp/opencode";
+        gX_I8 missing[512];
+        snprintf((char *)missing, sizeof(missing),
+            "%s/gx_settings_fail_%ld/settings.json",
+            (const char *)scratch, (long)getpid());
+        setenv("GX_SETTINGS_PATH", (const char *)missing, 1);
+        unsetenv("GX_NO_SETTINGS_SAVE");
+        settings.dirtyFlag = 1;
+        gX_I32 result = gX_Settings_Save();
+        if (result == 0 || !settings.dirtyFlag) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "SETTINGS_UI_TEST FAIL: failed save cleared dirty (%d/%d)",
+                result, settings.dirtyFlag);
+            errors++;
+        }
+        settings.dirtyFlag = savedDirty;
+        if (hadOldPath)
+            setenv("GX_SETTINGS_PATH", (const char *)oldPathCopy, 1);
+        else
+            unsetenv("GX_SETTINGS_PATH");
+        if (hadNoSave)
+            setenv("GX_NO_SETTINGS_SAVE", "1", 1);
+        else
+            unsetenv("GX_NO_SETTINGS_SAVE");
+    }
     return errors;
 }
 
