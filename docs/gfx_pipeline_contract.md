@@ -47,7 +47,7 @@ history, not just its draw call.
 
 **Implemented 2026-11-19:** the mask is applied at draw time by
 `gX_RendererGFX_Feature_FogEnabled`, `..._VolumeFogEnabled` and
-`..._SsrPrebloomEnabled` (plus the existing `!raw` pass predicates). The
+`..._SsrHdrEnabled` (plus the existing `!raw` pass predicates). The
 editor button toggles Raw and no longer clears authored flags. Planar fog and
 water fog, the volume-fog LUT producer, planar-reflection fog and the IBL/SSR
 fog-LUT consumers share the mask; SSGI remains composited so Raw can solo
@@ -262,6 +262,16 @@ tokens or already-linear HDR/cubemap inputs. A zero base color or tint is valid
 black; only a genuinely absent material slot defaults to white, and that default
 is supplied at the C binding boundary rather than inferred in the shader.
 
+### SSR resolve route
+
+HDR SSR is the default (`SSR_HDR=1`): `ssr.map` resolves into the linear
+`ssrScene` after `scene_copy`, before bloom/SSGI and the display transform.
+It does not require bloom or `bloom.scene`, and Bloom consumes the resolved
+linear scene when present. `SSR_HDR=0` (or the legacy `GX_SSR_PREBLOOM` alias)
+keeps the historical post-display composite into `bloom.scene`. Raw remains on
+the legacy solo route. The two modes are separate contracts, not a selectable
+color space.
+
 ## 4. Optionality contract
 
 Every effect has three separate properties:
@@ -312,10 +322,10 @@ The read-only audit found two P0 risks and four P1 risks in the first draft.
   paths agree.
 - One insertion point cannot preserve both the current look and the proposed
   boundary. The fused transform currently precedes diffraction, god rays,
-  lens flare, default SSR and fog; SSR pre-bloom is a different route; fog
-  consumes `bloom.scene` with an explicit LDR clamp; lens flare samples the sky
-  seed. Moving display changes composition math. These need explicit routing
-  and parity witnesses, not a rename.
+  lens flare and default SSR; SSR HDR is now the default and the legacy
+  post-display route remains selectable. Lens flare samples the sky seed.
+  Moving display changes composition math. These need explicit routing and
+  parity witnesses, not a rename.
 
 Therefore **target ownership and presentation routing are part of slice 1**,
 before or together with the shader split. The display pass must receive an

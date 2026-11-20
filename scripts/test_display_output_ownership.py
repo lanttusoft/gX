@@ -31,8 +31,12 @@ class DisplayOutputOwnershipContract(unittest.TestCase):
         self.assertIn("gfx->common.compositeTarget = outputRT;", self.pipeline)
         self.assertIn("gfx->common.compositeTarget = &renderer.canvas;",
                       self.pipeline)
-        self.assertIn("!gfx->bloom.scene.wrapper.loadingState.loaded",
+        self.assertIn("gfx->bloom.scene.wrapper.loadingState.loaded",
+                      self.pipeline)
+        self.assertIn("gfx->bloom.ssrScene.wrapper.loadingState.loaded",
                       self.features_c)
+        self.assertNotIn("!gfx->bloom.scene.wrapper.loadingState.loaded",
+                         self.features_c)
 
     def test_present_and_fxaa_compare_color_identity(self):
         self.assertIn("gX_RendererGFX_DisplayRouter_SameImage(srcTexId, outTgt->texture.id)",

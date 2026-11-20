@@ -567,7 +567,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "opt-in linear-HDR SSR resolve before bloom and SSR-off no-op gate."
+description = "HDR vs legacy SSR resolve, including bloom-off HDR and SSR-off no-op."
 
 [gate.grid]
 script = "gfx_grid_check.py"

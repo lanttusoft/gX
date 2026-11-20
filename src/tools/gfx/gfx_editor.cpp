@@ -9808,6 +9808,12 @@ static gX_I0 gfx_reflect_panel(gX_RendererGFX *gfx) {
     if (!ImGui::CollapsingHeader("Reflect")) return;
     gX_I1 se = gfx->state.ENABLE_SSR ? 1 : 0;
     if (ImGui::Checkbox("SSR", (bool *)&se)) gfx->state.ENABLE_SSR = se ? 1 : 0;
+    gX_I1 ssrHdr = gfx->state.SSR_HDR ? 1 : 0;
+    if (ImGui::Checkbox("HDR reflect resolve", (bool *)&ssrHdr))
+        gfx->state.SSR_HDR = ssrHdr ? 1 : 0;
+    gfx_text_disabled_wrapped(
+        "HDR resolves SSR in the linear scene before display; off keeps the "
+        "legacy post-display composite.");
     ImGui::TextDisabled("SSR is global and independent of planar captures; Surface > receive SSR opts each model in or out.");
     gX_I1 re = gfx->state.ENABLE_REFLECTIONS ? 1 : 0;
     if (ImGui::Checkbox("environment reflections", (bool *)&re))

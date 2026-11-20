@@ -767,6 +767,9 @@ static gX_SchemaField gfx_state_fields[] = {
     GX_SCHEMA_BOOL("ENABLE_COOKIES",           gX_RendererGFX_State, ENABLE_COOKIES),
     GX_SCHEMA_BOOL("ENABLE_BLOOM",             gX_RendererGFX_State, ENABLE_BLOOM),
     GX_SCHEMA_BOOL("ENABLE_SSR",               gX_RendererGFX_State, ENABLE_SSR),
+    //ai: GX-I112 C2b — absent preset fields keep the HDR default; explicit
+    //    false selects the legacy post-display composite.
+    GX_SCHEMA_BOOL("SSR_HDR",                  gX_RendererGFX_State, SSR_HDR),
     GX_SCHEMA_BOOL("ENABLE_SSR_AUXVIEW",       gX_RendererGFX_State, ENABLE_SSR_AUXVIEW),
     GX_SCHEMA_BOOL("ENABLE_MOTION_BLUR",       gX_RendererGFX_State, ENABLE_MOTION_BLUR),
     GX_SCHEMA_BOOL("ENABLE_DOF",               gX_RendererGFX_State, ENABLE_DOF),

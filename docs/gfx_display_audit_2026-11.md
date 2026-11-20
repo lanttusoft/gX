@@ -111,9 +111,9 @@ predicates and exposure ownership (P1-4/P1-5), the shared ray-preview tonemap
 P1-4/P1-5 are closed without mutating authored flags:
 
 - `gX_RendererGFX_Feature_FogEnabled`, `..._VolumeFogEnabled` and
-  `..._SsrPrebloomEnabled` are the single draw-time effective mask. The
+  `..._SsrHdrEnabled` are the single draw-time effective mask. The
   forward/water fog uniform, fog-LUT producer (`FogVolume_LutPass`),
-  planar-reflection fog, IBL/SSR fog-LUT consumers and both SSR pre-bloom
+  planar-reflection fog, IBL/SSR fog-LUT consumers and both HDR/legacy SSR
   routes ask these predicates. Raw removes fog consistently and bloom flags
   cannot move SSR across the display boundary.
 - SSGI is no longer `!raw` in the HDR compose. The SSGI pass already runs as
@@ -176,8 +176,8 @@ plan.
 ### P2 output-ownership slice (2026-11-19)
 
 - A missing composite scratch now fails closed: SceneCopy chooses the explicit
-  caller RT or canvas as `compositeTarget` and skips the copy/SSR chain, and
-  the pre-bloom predicate also requires a loaded `bloom.scene`.
+  caller RT or canvas as `compositeTarget` and skips the copy/SSR chain. The
+  HDR SSR predicate requires a loaded `ssrScene` and is independent of bloom.
 - Present and FXAA compare the attached color texture, not FBO names, and FXAA
   requires a loaded LDR scratch.
 - The TAA beauty copy uses the presented extent and preserves destination

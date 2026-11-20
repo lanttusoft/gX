@@ -155,10 +155,15 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.maxDistance = gX_GFX_SSR_MAX_DISTANCE;
     gfx->ssr.depthBias = gX_GFX_SSR_DEPTH_BIAS;
     gfx->state.ENABLE_SSR_AUXVIEW = true;   //opencode: v0.3.4 auxview ships on
-    gfx->state.SSR_PREBLOOM = false;
+    //ai: GX-I112 C2b — HDR SSR is the default and no longer bloom-coupled.
+    //    The old pre-bloom env name remains an explicit compatibility alias.
+    gfx->state.SSR_HDR = true;
     {
-        const gX_I8 *ssrPre = getenv("GX_SSR_PREBLOOM");
-        if (ssrPre && ssrPre[0] == '1') gfx->state.SSR_PREBLOOM = true;
+        const gX_I8 *ssrHdr = getenv("GX_SSR_HDR");
+        const gX_I8 *ssrLegacy = getenv("GX_SSR_PREBLOOM");
+        if (ssrHdr && ssrHdr[0]) gfx->state.SSR_HDR = ssrHdr[0] != '0';
+        else if (ssrLegacy && ssrLegacy[0])
+            gfx->state.SSR_HDR = ssrLegacy[0] == '1';
     }
     gfx->ssr.opacity = gX_GFX_SSR_OPACITY;
     gfx->ssr.roughness = 0.2f; //opencode: was 0.3 — smoother = stronger reflections

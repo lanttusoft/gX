@@ -1556,10 +1556,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             && !gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) {
             gX_RendererGFX_MSAA_Create(gfx);
         }
-        //ai: pre-bloom SSR needs its own linear-HDR scene copy; the target is
-        //   created lazily when the opt-in path is active.
-        if (gfx->state.SSR_PREBLOOM && gfx->state.ENABLE_SSR
-            && gfx->state.ENABLE_BLOOM
+        //ai: HDR SSR owns a linear scene copy independent of bloom; the target
+        //   is created lazily when the route is active.
+        if (gfx->state.SSR_HDR && gfx->state.ENABLE_SSR
             && gfx->bloom.hdrScene.wrapper.loadingState.loaded
             && !gfx->bloom.ssrScene.wrapper.loadingState.loaded) {
             gfx->bloom.ssrScene.wrapper.loadingState.loadAsap = true;

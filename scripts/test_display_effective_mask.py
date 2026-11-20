@@ -61,23 +61,23 @@ class DisplayEffectiveMaskContract(unittest.TestCase):
         self.assertNotIn("!raw", self.bloom_c[start:end])
         self.assertIn("ssgiActive && compositeReady", self.bloom_c)
 
-    def test_ssr_prebloom_routing_is_one_predicate(self):
-        self.assertIn("gX_RendererGFX_Feature_SsrPrebloomEnabled",
+    def test_ssr_hdr_routing_is_one_predicate(self):
+        self.assertIn("gX_RendererGFX_Feature_SsrHdrEnabled",
                       self.features_h)
-        self.assertIn("gX_RendererGFX_Feature_SsrPrebloomEnabled",
+        self.assertIn("gX_RendererGFX_Feature_SsrHdrEnabled",
                       self.features_c)
-        self.assertNotIn("gfx->state.SSR_PREBLOOM", self.pipeline)
+        self.assertNotIn("gfx->state.SSR_HDR", self.pipeline)
         self.assertLess(
-            self.pipeline.index("Pass_On_SsrPrebloom"),
+            self.pipeline.index("Pass_On_SsrHdr"),
             self.pipeline.index(
-                "gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx)"))
-        self.assertIn("if (gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx))\n"
+                "gX_RendererGFX_Feature_SsrHdrEnabled(gfx)"))
+        self.assertIn("if (gX_RendererGFX_Feature_SsrHdrEnabled(gfx))\n"
                       "        return gfx->bloom.ssrScene.wrapper.rt.texture;",
                       self.bloom_c)
         self.assertIn("gX_RendererGFX_DisplayRouter_SceneCopy(", self.pipeline)
         self.assertIn("route == GX_DISPLAY_SCENE_COPY_SSR_SCENE",
                       self.pipeline)
-        self.assertIn("gX_RendererGFX_Feature_SsrPrebloomEnabled", self.pipeline)
+        self.assertIn("gX_RendererGFX_Feature_SsrHdrEnabled", self.pipeline)
 
     def test_raw_look_is_reversible(self):
         panel = self.look_panel()

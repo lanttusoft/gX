@@ -5,8 +5,10 @@
 
 #opencode: public thin-axis SSR regression. A bright 0.05 x 1.2 x 0.05 pole
 #   stands above a mirror floor with planar reflections off and SSR on; the
-#   included/excluded pair must change the mirror region. This is the public
-#   proxy for the private randomshit.json axis report.
+#   included/excluded pair must change the mirror region and add green in that
+#   difference. Both the default HDR resolve and the legacy post-display
+#   composite are exercised; absolute hue is not required after tone mapping.
+#   This is the public proxy for the private randomshit.json axis report.
 
 import argparse
 import copy
@@ -25,7 +27,7 @@ import audit_common as audit
 ROOT = audit.ROOT
 SOURCE_PRESET = ROOT / "resources" / "tools" / "gfx_editor.json"
 MIRROR_CHANGED_MIN = 0.01
-MIRROR_GREEN_MIN = 1000
+MIRROR_GREEN_DELTA_MIN = 1000
 
 
 def make_fixture(path, include_source):
@@ -116,12 +118,13 @@ def make_fixture(path, include_source):
     path.write_text(json.dumps(fixture, indent=1) + "\n")
 
 
-def capture(temp_root, name, preset):
+def capture(temp_root, name, preset, mode):
     directory = temp_root / name
     directory.mkdir(parents=True, exist_ok=True)
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.016666667",
         "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_SSR_HDR": "1" if mode == "hdr" else "0",
     }, clean=True)
     result = audit.run_scene("--gfx", environment, width=1536, height=1016,
         fps=None, shot_frame=120, screenshot_dir=directory, timeout=120,
@@ -154,38 +157,61 @@ def main():
         with tempfile.TemporaryDirectory(prefix="ssr_thin_",
                                          dir="/tmp/opencode") as temporary:
             root = Path(temporary)
-            included_preset = root / "included.json"
-            excluded_preset = root / "excluded.json"
-            make_fixture(included_preset, True)
-            make_fixture(excluded_preset, False)
+            results = {}
             with audit.settings_preserved():
-                included = capture(root, "included", included_preset)
-                excluded = capture(root, "excluded", excluded_preset)
-            if included.shape != excluded.shape:
+                for mode in ("hdr", "legacy"):
+                    included_preset = root / f"{mode}_included.json"
+                    excluded_preset = root / f"{mode}_excluded.json"
+                    make_fixture(included_preset, True)
+                    make_fixture(excluded_preset, False)
+                    included = capture(root, f"{mode}_included",
+                        included_preset, mode)
+                    excluded = capture(root, f"{mode}_excluded",
+                        excluded_preset, mode)
+                    if included.shape != excluded.shape:
+                        raise RuntimeError(
+                            f"{mode}: capture size mismatch: "
+                            f"{included.shape} vs {excluded.shape}")
+                    region = mirror_region(included)
+                    signed = (included[region].astype(np.int32)
+                              - excluded[region].astype(np.int32))
+                    changed = float((np.abs(signed).max(axis=2) > 10).mean())
+                    green_delta = int(((signed[:, :, 1] > 10)
+                        & (signed[:, :, 1] > signed[:, :, 0])
+                        & (signed[:, :, 1] > signed[:, :, 2])).sum())
+                    results[mode] = {
+                        "changed": changed,
+                        "green_delta": green_delta,
+                        "delta_mean": float(np.abs(signed).mean()),
+                        "included": included,
+                    }
+                    print(f"{mode}: changed={changed:.4f} "
+                          f"green_delta={green_delta} "
+                          f"delta_mean={results[mode]['delta_mean']:.3f}")
+                    if (changed < MIRROR_CHANGED_MIN
+                            or green_delta < MIRROR_GREEN_DELTA_MIN):
+                        raise RuntimeError(
+                            f"{mode}: thin-source reflection missing from SSR "
+                            f"mirror: changed={changed:.4f} "
+                            f"(min {MIRROR_CHANGED_MIN}), "
+                            f"green_delta={green_delta} "
+                            f"(min {MIRROR_GREEN_DELTA_MIN})")
+            mode_delta = float(np.abs(
+                results["hdr"]["included"].astype(np.float32)
+                - results["legacy"]["included"].astype(np.float32)).mean())
+            if mode_delta <= 0.5:
                 raise RuntimeError(
-                    f"capture size mismatch: {included.shape} vs {excluded.shape}")
-            region = mirror_region(included)
-            delta = np.abs(included[region].astype(np.int32)
-                           - excluded[region].astype(np.int32))
-            changed = float((delta.max(axis=2) > 10).mean())
-            part = included[region]
-            green = int(((part[:, :, 1] > 150)
-                         & (part[:, :, 1] > part[:, :, 0] * 1.35)
-                         & (part[:, :, 1] > part[:, :, 2] * 1.1)).sum())
-            print(f"mirror changed={changed:.4f} green={green} "
-                  f"delta_mean={delta.mean():.3f}")
-            if changed < MIRROR_CHANGED_MIN or green < MIRROR_GREEN_MIN:
-                raise RuntimeError(
-                    "thin-source reflection missing from SSR mirror: "
-                    f"changed={changed:.4f} (min {MIRROR_CHANGED_MIN}), "
-                    f"green={green} (min {MIRROR_GREEN_MIN})")
+                    "HDR/legacy SSR frames are not distinguishable "
+                    f"({mode_delta:.3f})")
             if args.report:
                 args.report.write_text(json.dumps({
-                    "changed": changed,
-                    "green": green,
-                    "delta_mean": float(delta.mean()),
+                    "hdr": {k: v for k, v in results["hdr"].items()
+                            if k != "included"},
+                    "legacy": {k: v for k, v in results["legacy"].items()
+                               if k != "included"},
+                    "mode_delta": mode_delta,
                     "mirror_changed_min": MIRROR_CHANGED_MIN,
-                    "mirror_green_min": MIRROR_GREEN_MIN,
+                    "mirror_green_delta_min": MIRROR_GREEN_DELTA_MIN,
                 }, indent=2) + "\n")
         print("SSR_THIN: PASS — thin pole reflected by SSR")
         return 0

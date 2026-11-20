@@ -329,7 +329,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
     //ai: GX-I112 C2a — generate and composite against the resolved linear
     //    scene before bloom; pre-bloom SSR makes ssrScene the scene source.
-    gX_I1 prebloomScene = gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx)
+    gX_I1 prebloomScene = gX_RendererGFX_Feature_SsrHdrEnabled(gfx)
         && gfx->bloom.ssrScene.wrapper.loadingState.loaded
         && gfx->bloom.ssrScene.wrapper.rt.texture.id != 0;
     gX_RenderTexture *fogTarget = prebloomScene

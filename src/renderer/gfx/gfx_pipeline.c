@@ -180,17 +180,17 @@ static gX_I1 Pass_On_SsrBase(gX_RendererGFX *gfx)
     return (gfx->state.ENABLE_SSR && gfx->ssr.drewThisFrame
         && gfx->ssr.map.wrapper.loadingState.loaded);
 }
-static gX_I1 Pass_On_SsrPrebloom(gX_RendererGFX *gfx)
+static gX_I1 Pass_On_SsrHdr(gX_RendererGFX *gfx)
 {
-    return gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx);
+    return gX_RendererGFX_Feature_SsrHdrEnabled(gfx);
 }
 static gX_I1 Pass_On_SsrComp(gX_RendererGFX *gfx)
 {
-    return Pass_On_SsrBase(gfx) && !Pass_On_SsrPrebloom(gfx);
+    return Pass_On_SsrBase(gfx) && !Pass_On_SsrHdr(gfx);
 }
 static gX_I1 Pass_On_SsrResolve(gX_RendererGFX *gfx)
 {
-    return Pass_On_SsrBase(gfx) && Pass_On_SsrPrebloom(gfx);
+    return Pass_On_SsrBase(gfx) && Pass_On_SsrHdr(gfx);
 }
 static gX_I1 Pass_On_DepthVis(gX_RendererGFX *gfx)
 {
@@ -620,9 +620,9 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         && gfx->bloom.scene.wrapper.rt.texture.id != 0;
     gX_I1 outputValid = outputRT && outputRT->id != 0
         && outputRT->texture.id != 0;
-    gX_I1 prebloom = gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx);
+    gX_I1 hdrSsr = gX_RendererGFX_Feature_SsrHdrEnabled(gfx);
     gX_RendererGFX_DisplayRouter_SceneCopyResult route = gX_RendererGFX_DisplayRouter_SceneCopy(
-        sceneReady, prebloom, outputValid);
+        sceneReady, hdrSsr, outputValid);
     if (route == GX_DISPLAY_SCENE_COPY_DIRECT_CALLER) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: composite scratch unavailable; presenting directly");
@@ -653,10 +653,10 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &scPB_D);
     gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &scPB_Eq);
     gX_RHI_Disable(gX_RHI_BLEND);
-    //ai: pre-bloom SSR copies the linear scene into ssrScene, then resolves
-    //   the SSR map there before bloom. The default post-bloom path keeps the
-    //   historical bloom.scene copy unchanged. Raw never takes the pre-bloom
-    //   route, so bloom flags cannot move SSR across the display boundary.
+    //ai: HDR SSR copies the linear scene into ssrScene, then resolves the SSR
+    //    map there before display. The legacy path keeps the post-display
+    //    bloom.scene composite. Raw never takes the HDR route, so bloom flags
+    //    cannot move SSR across the display boundary.
     gX_RenderTexture *copyTarget = route == GX_DISPLAY_SCENE_COPY_SSR_SCENE
         ? &gfx->bloom.ssrScene.wrapper.rt : &gfx->bloom.scene.wrapper.rt;
     gX_Drawing_BeginTexture(*copyTarget);
@@ -1723,6 +1723,7 @@ static gX_I0 Pass_AuditTargets(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     Pass_AuditTarget((const gX_I8 *)"bloom.pong", &gfx->bloom.pong);
     Pass_AuditTarget((const gX_I8 *)"bloom.hdrComposite", &gfx->bloom.hdrComposite);
     Pass_AuditTarget((const gX_I8 *)"bloom.scene", &gfx->bloom.scene);
+    Pass_AuditTarget((const gX_I8 *)"bloom.ssrScene", &gfx->bloom.ssrScene);
     Pass_AuditTarget((const gX_I8 *)"bloom.luminance", &gfx->bloom.luminanceRT);
     Pass_AuditTarget((const gX_I8 *)"reflection.planar", &gfx->reflection.planar);
     Pass_AuditTarget((const gX_I8 *)"ssr.map", &gfx->ssr.map);

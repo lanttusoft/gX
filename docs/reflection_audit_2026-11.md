@@ -222,13 +222,14 @@ until their controls are implemented and run.
    per-receiver dynamic capture origin remain the default. The corrected
    `gXProbeBoxCorrect` candidate stays unadmitted; do not promote or relax its
    budgets from this audit.
-6. **Default SSR color order remains post-bloom.** `GX_SSR_PREBLOOM=1` is still
-   opt-in. Linear SSR output is composited after bloom/tonemap by default.
-   Planar exposure also needs a single-application check: `mirrorFill` claims
-   to skip exposure while `standard.frag` multiplies exposure unconditionally;
-   unit exposure conceals the discrepancy. Test proposal: non-emissive and
-   emissive targets at exposure 0.5/1/2 with native HDR readback, plus pre/post
-   bloom glow retention.
+6. **SSR color order is now HDR by default (C2b).** `SSR_HDR=1` resolves
+   `ssr.map` into the linear `ssrScene` before bloom/display and no longer
+   requires bloom. `SSR_HDR=0` retains the legacy post-display composite for
+   comparison. Planar exposure still needs a single-application check:
+   `mirrorFill` claims to skip exposure while `standard.frag` multiplies
+   exposure unconditionally; unit exposure conceals the discrepancy. Test
+   proposal: non-emissive and emissive targets at exposure 0.5/1/2 with native
+   HDR readback, plus pre/post bloom glow retention in both SSR modes.
 
 ### P2 gaps
 

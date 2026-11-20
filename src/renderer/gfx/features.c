@@ -174,15 +174,13 @@ gX_I1 gX_RendererGFX_Feature_VolumeFogEnabled(gX_RendererGFX *gfx)
     return gfx->state.ENABLE_VOLUME_FOG ? 1 : 0;
 }
 
-gX_I1 gX_RendererGFX_Feature_SsrPrebloomEnabled(gX_RendererGFX *gfx)
+gX_I1 gX_RendererGFX_Feature_SsrHdrEnabled(gX_RendererGFX *gfx)
 {
     if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
-    if (!gfx->state.SSR_PREBLOOM || !gfx->state.ENABLE_BLOOM
-        || !gfx->state.ENABLE_SSR) return 0;
+    if (!gfx->state.SSR_HDR || !gfx->state.ENABLE_SSR) return 0;
     if (!gfx->ssr.drewThisFrame
         || !gfx->ssr.map.wrapper.loadingState.loaded
-        || !gfx->bloom.ssrScene.wrapper.loadingState.loaded
-        || !gfx->bloom.scene.wrapper.loadingState.loaded) return 0;
+        || !gfx->bloom.ssrScene.wrapper.loadingState.loaded) return 0;
     return 1;
 }
 

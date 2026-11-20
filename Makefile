@@ -206,6 +206,8 @@ check: all
 	python3 scripts/test_display_routing_contract.py
 	#ai: Raw is a reversible effective mask; exposure has one owner.
 	python3 scripts/test_display_effective_mask.py
+	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
+	python3 scripts/test_ssr_hdr_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
@@ -453,6 +455,8 @@ check-fast: all
 	python3 scripts/test_display_routing_contract.py
 	#ai: Raw is a reversible effective mask; exposure has one owner.
 	python3 scripts/test_display_effective_mask.py
+	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
+	python3 scripts/test_ssr_hdr_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.

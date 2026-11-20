@@ -3,10 +3,10 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: opt-in pre-bloom SSR resolve gate. The default post-bloom path must stay
-#   pixel-identical when SSR is off; with SSR on, the pre-bloom path must
-#   produce a valid frame and differ from the post-bloom composite. This is a
-#   behavior/no-regression gate, not a visual-quality claim.
+#ai: GX-I112 C2b HDR SSR resolve gate. HDR resolves before display independently
+#   of bloom; the legacy post-display composite remains selectable. SSR-off
+#   frames must stay identical across the mode switch. This is a behavior/no-
+#   regression gate, not a visual-quality claim.
 
 import sys
 
@@ -49,33 +49,47 @@ def capture(tag, extra):
 
 def main():
     if not audit.BIN.is_file():
-        print("SSR_PREBLOOM: missing binary", file=sys.stderr)
+        print("SSR_HDR: missing binary", file=sys.stderr)
         return 1
     try:
-        post = capture("post", {"GX_SSR_PREBLOOM": "0"})
-        pre = capture("pre", {"GX_SSR_PREBLOOM": "1"})
-        for name, image in (("post", post), ("pre", pre)):
+        legacy = capture("legacy", {"GX_SSR_HDR": "0"})
+        hdr = capture("hdr", {"GX_SSR_HDR": "1"})
+        for name, image in (("legacy", legacy), ("hdr", hdr)):
             if image.mean() < 5.0 or image.std() < 8.0:
                 raise RuntimeError(f"{name}: blank/flat frame")
-        delta = np.abs(pre - post)
+        delta = np.abs(hdr - legacy)
         if delta.mean() <= 0.5:
             raise RuntimeError(
-                f"pre-bloom did not change the SSR frame ({delta.mean():.3f})")
+                f"HDR SSR did not change the frame ({delta.mean():.3f})")
 
-        off_post = capture("nossr_post", {"GX_T_SSR": "0",
-            "GX_SSR_PREBLOOM": "0"})
-        off_pre = capture("nossr_pre", {"GX_T_SSR": "0",
-            "GX_SSR_PREBLOOM": "1"})
-        off_delta = np.abs(off_pre - off_post)
+        hdr_nobloom = capture("hdr_nobloom", {
+            "GX_SSR_HDR": "1", "GX_T_BLOOM": "0"})
+        nossr_nobloom = capture("nossr_nobloom", {
+            "GX_T_SSR": "0", "GX_SSR_HDR": "1", "GX_T_BLOOM": "0"})
+        for name, image in (("hdr_nobloom", hdr_nobloom),
+                            ("nossr_nobloom", nossr_nobloom)):
+            if image.mean() < 5.0 or image.std() < 8.0:
+                raise RuntimeError(f"{name}: blank/flat frame")
+        nobloom_delta = np.abs(hdr_nobloom - nossr_nobloom)
+        if nobloom_delta.mean() <= 0.5:
+            raise RuntimeError(
+                "HDR SSR did not resolve without bloom "
+                f"({nobloom_delta.mean():.3f})")
+
+        off_legacy = capture("nossr_legacy", {"GX_T_SSR": "0",
+            "GX_SSR_HDR": "0"})
+        off_hdr = capture("nossr_hdr", {"GX_T_SSR": "0",
+            "GX_SSR_HDR": "1"})
+        off_delta = np.abs(off_hdr - off_legacy)
         if off_delta.max() > 1:
             raise RuntimeError(
-                "SSR-off frame changed with GX_SSR_PREBLOOM "
+                "SSR-off frame changed with GX_SSR_HDR "
                 f"(max {off_delta.max():.0f})")
     except (OSError, RuntimeError, ValueError) as error:
-        print(f"SSR_PREBLOOM: FAIL — {error}", file=sys.stderr)
+        print(f"SSR_HDR: FAIL — {error}", file=sys.stderr)
         return 1
-    print(f"SSR_PREBLOOM: PASS post/pre valid, delta {delta.mean():.3f}; "
-        "SSR-off frames identical")
+    print(f"SSR_HDR: PASS hdr/legacy valid, delta {delta.mean():.3f}; "
+        f"bloom-off delta {nobloom_delta.mean():.3f}; SSR-off frames identical")
     return 0
 
 

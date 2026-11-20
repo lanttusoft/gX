@@ -99,7 +99,9 @@ typedef struct gX_RendererGFX_State {
     gX_I1   RELOAD; // reload RTs on resolution change
     gX_I1   ENABLE_SSR;
     gX_I1   ENABLE_SSR_AUXVIEW;    //opencode: v0.3.4 hybrid miss->planar fallback
-    gX_I1   SSR_PREBLOOM;          //ai: resolve SSR in linear HDR before bloom
+    //ai: GX-I112 C2b — resolve SSR into the linear scene before display.
+    //    Off is the explicit legacy post-display composite.
+    gX_I1   SSR_HDR;
 
     //opencode: post-process toggles (motion blur, DOF, TAA)
     gX_I1   ENABLE_MOTION_BLUR;

@@ -84,14 +84,15 @@ class MetricTests(unittest.TestCase):
                 "drift", {"max": 1.0, "changed_2": 1,
                           "inside_changed": 1, "outside_changed": 0})
 
-    def test_require_exact_inside_ignores_outside_change(self):
-        check.require_exact_inside(
+    def test_require_stable_inside_ignores_outside_change(self):
+        check.require_stable_inside(
             "core", {"max": 9.0, "changed_2": 10,
-                     "inside_changed": 0, "outside_changed": 10})
-        with self.assertRaisesRegex(RuntimeError, "interior changed"):
-            check.require_exact_inside(
+                     "inside_changed": 2, "outside_changed": 10})
+        with self.assertRaisesRegex(RuntimeError, "beyond tolerance"):
+            check.require_stable_inside(
                 "core", {"max": 9.0, "changed_2": 10,
-                         "inside_changed": 1, "outside_changed": 9})
+                         "inside_changed": check.CORE_CHANGED_MAX + 1,
+                         "outside_changed": 9})
 
     def test_require_range(self):
         check.require_range("ok", 10, minimum=5, maximum=15)

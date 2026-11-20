@@ -45,10 +45,10 @@
 #include "../../main.h"
 #include "../../camera.h"
 
-//ai: bloom consumes the SSR-resolved linear scene when the opt-in pre-bloom
-//   path is active; otherwise the direct HDR scene is unchanged.
+//ai: bloom consumes the SSR-resolved linear scene when HDR SSR is active;
+//   otherwise the direct HDR scene is unchanged.
 static gX_Texture Bloom_SceneTexture(gX_RendererGFX *gfx) {
-    if (gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx))
+    if (gX_RendererGFX_Feature_SsrHdrEnabled(gfx))
         return gfx->bloom.ssrScene.wrapper.rt.texture;
     return gfx->bloom.hdrScene.wrapper.rt.texture;
 }

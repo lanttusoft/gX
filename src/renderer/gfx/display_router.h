@@ -115,13 +115,13 @@ typedef enum gX_RendererGFX_DisplayRouter_SceneCopyResult {
 } gX_RendererGFX_DisplayRouter_SceneCopyResult;
 
 static inline gX_RendererGFX_DisplayRouter_SceneCopyResult gX_RendererGFX_DisplayRouter_SceneCopy(
-    int sceneReady, int prebloomEligible, int outputValid)
+    int sceneReady, int hdrSsrEligible, int outputValid)
 {
     if (!sceneReady)
         return outputValid
             ? GX_DISPLAY_SCENE_COPY_DIRECT_CALLER
             : GX_DISPLAY_SCENE_COPY_DIRECT_CANVAS;
-    if (prebloomEligible) return GX_DISPLAY_SCENE_COPY_SSR_SCENE;
+    if (hdrSsrEligible) return GX_DISPLAY_SCENE_COPY_SSR_SCENE;
     return GX_DISPLAY_SCENE_COPY_SCENE;
 }
 
