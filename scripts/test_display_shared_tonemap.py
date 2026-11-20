@@ -21,6 +21,7 @@ class DisplaySharedTonemapContract(unittest.TestCase):
         cls.oracle = (ROOT / "src/renderer/gfx/oracle_gpu.c").read_text()
         cls.oracle_h = (ROOT / "src/renderer/gfx/oracle_gpu.h").read_text()
         cls.taa = (ROOT / "src/renderer/gfx/taa.c").read_text()
+        cls.pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
         cls.makefile = (ROOT / "Makefile").read_text()
 
     def test_one_shared_display_helper(self):
@@ -29,8 +30,13 @@ class DisplaySharedTonemapContract(unittest.TestCase):
         self.assertEqual(
             self.bloom_c.count("gX_I1 gX_RendererGFX_Display_Draw("), 1)
         start = self.bloom_c.index("gX_I0 gX_RendererGFX_Bloom_Draw")
-        self.assertIn("gX_RendererGFX_Display_Draw(gfx, hdrTex, displayTgt)",
-                      self.bloom_c[start:])
+        self.assertNotIn("gX_RendererGFX_Display_Draw", self.bloom_c[start:])
+        display_start = self.pipeline.index("static gX_I0 Pass_Run_Display")
+        display_end = self.pipeline.index(
+            "static gX_I0 Pass_Run_Lensflare", display_start)
+        self.assertIn(
+            "gX_RendererGFX_Display_Draw(gfx, source->texture, displayTgt)",
+            self.pipeline[display_start:display_end])
         self.assertEqual(
             self.bloom_c.count("gX_Drawing_BeginTexture(*displayTgt)"), 1)
         self.assertEqual(

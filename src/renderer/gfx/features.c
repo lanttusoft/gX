@@ -221,6 +221,21 @@ gX_I1 gX_RendererGFX_Feature_NeedHdr(gX_RendererGFX *gfx)
     return 0;
 }
 
+gX_RenderTexture *gX_RendererGFX_Feature_LinearSceneTarget(gX_RendererGFX *gfx)
+{
+    if (!gfx) return NULL;
+    if (gX_RendererGFX_Feature_SsrHdrEnabled(gfx)
+        && gfx->bloom.ssrScene.wrapper.loadingState.loaded
+        && gfx->bloom.ssrScene.wrapper.rt.id != 0
+        && gfx->bloom.ssrScene.wrapper.rt.texture.id != 0)
+        return &gfx->bloom.ssrScene.wrapper.rt;
+    if (gfx->bloom.hdrScene.wrapper.loadingState.loaded
+        && gfx->bloom.hdrScene.wrapper.rt.id != 0
+        && gfx->bloom.hdrScene.wrapper.rt.texture.id != 0)
+        return &gfx->bloom.hdrScene.wrapper.rt;
+    return NULL;
+}
+
 gX_U32 gX_RendererGFX_Feature_Count(gX_I0)
 {
     return (gX_U32)GX_GFX_FEATURE_COUNT;

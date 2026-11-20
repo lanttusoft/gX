@@ -1,8 +1,9 @@
 # gX color imaging systems — read-only audit
 
 Status: read-only audit at `414affc`; C1 opt-in glTF color decode, C2a
-volume fog in linear HDR, C2b HDR SSR default, C3 legacy direct-LDR tagging and
-C4 black-vs-missing implemented 2026-11-20, remaining findings open.
+volume fog in linear HDR, C2b HDR SSR default, C2c HDR optical placement with
+a declared display-domain lens flare, C3 legacy direct-LDR tagging and C4
+black-vs-missing implemented 2026-11-20, remaining findings open.
 
 <!-- //ai: audit draft; findings are from source and offline checks, not an admission. -->
 
@@ -220,3 +221,16 @@ included/excluded mirror difference rather than an absolute hue threshold,
 because the HDR arm is tone-mapped before presentation. Raw remains on the
 legacy solo route. The default visual change is intentional; per-preset
 color/look acceptance remains a review item.
+
+C2c separates HDR compose from display. `Bloom_Draw` now always records a
+linear `hdrComposeTarget`; when diffraction or god rays are active it stages a
+private `hdrComposite` copy instead of writing the source scene. Those effects
+generate from the resolved linear scene (not the bloomed compose image) and
+composite only into `hdrComposite`, then the new `display` pass performs the
+one exposure/tone/transfer transform. Lens flare is
+deliberately not in that group: it is an artistic display-domain overlay, runs
+after the transform against `displayTarget`, and traces `domain=display`.
+`optical_hdr_check` requires `HDR_COMPOSE -> diffraction/godray -> display ->
+lensflare` target identity and order plus a visible contribution from each
+effect; `test_optical_hdr_contract.py` pins the pass table and source targets.
+The `SSR_HDR=0` legacy composite remains the explicit post-display exception.

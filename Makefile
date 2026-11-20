@@ -208,6 +208,8 @@ check: all
 	python3 scripts/test_display_effective_mask.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
+	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
+	python3 scripts/test_optical_hdr_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
@@ -332,6 +334,8 @@ check: all
 	$(MAKE) -s reflect-check
 	#ai: opt-in linear-HDR SSR resolve before bloom; default post-bloom stays pinned.
 	$(MAKE) -s ssr-prebloom-check
+	#ai: GX-I112 C2c — diffraction/god rays in HDR; lens flare display overlay.
+	$(MAKE) -s optical-hdr-check
 	#ai: one display transform; Raw bypasses post and keeps in-processing solo-able.
 	$(MAKE) -s gfx-display-raw-check
 	#ai: flat-sky fog reaches the sky at full fog; legacy gain must fail.
@@ -457,6 +461,8 @@ check-fast: all
 	python3 scripts/test_display_effective_mask.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
+	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
+	python3 scripts/test_optical_hdr_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
@@ -1462,6 +1468,11 @@ reflection-alignment-check: all
 ssr-prebloom-check: all
 	@echo "== [gX CI] SSR pre-bloom resolve =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/ssr_prebloom_check.py
+
+.PHONY: optical-hdr-check
+optical-hdr-check: all
+	@echo "== [gX CI] optical HDR placement =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/optical_hdr_check.py
 
 .PHONY: cartridge-check
 cartridge-check: all

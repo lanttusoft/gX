@@ -24,13 +24,15 @@
 **********************************************************************************************/
 
 
-//ai: aperture diffraction spikes — generate a half-res star map from HDR
-//   highlights, then add it back to hdrScene before bloom/tone mapping.
+//ai: aperture diffraction spikes — GX-I112 C2c generates a half-res star map
+//   from the resolved linear scene, then adds it into the private linear HDR
+//   compose target before the one display transform.
 #include <string.h>
 #include <math.h>
 
 #include "../gfx.h"
 #include "diffraction.h"
+#include "features.h"
 #include "../renderer.h"
 
 #include "../../wrappers/wrappers.h"
@@ -78,7 +80,19 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
 {
     if (!gfx->state.ENABLE_DIFFRACTION) return;
     if (!gfx->diffraction.shader.loaded) return;
-    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
+    if (!gfx->common.hdrEffectsStaged) {
+        static gX_I1 loggedStage = 0;
+        if (!loggedStage) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "diffraction: HDR stage unavailable — skipped");
+            loggedStage = 1;
+        }
+        return;
+    }
+    gX_RenderTexture *hdr = gfx->common.hdrComposeTarget;
+    if (!hdr || hdr->id == 0 || hdr->texture.id == 0) return;
+    gX_RenderTexture *source = gX_RendererGFX_Feature_LinearSceneTarget(gfx);
+    if (!source) return;
     if (!gfx->diffraction.map.wrapper.loadingState.loaded) return;
 
     GX_PROFILE_ZONE_BEGIN("gfx:diffraction");
@@ -88,21 +102,22 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
         if (!logged) {
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "diffraction: threshold=%.2f knee=%.2f intensity=%.2f "
-                "length=%.3f chromatic=%.2f blades=%d taps=%d map=%dx%d",
+                "length=%.3f chromatic=%.2f blades=%d taps=%d map=%dx%d "
+                "domain=hdr source=%u target=%u",
                 gfx->diffraction.threshold, gfx->diffraction.knee,
                 gfx->diffraction.intensity, gfx->diffraction.length,
                 gfx->diffraction.chromatic, gfx->diffraction.blades,
                 gfx->diffraction.taps,
                 (gX_I32)gfx->diffraction.map.wrapper.width,
-                (gX_I32)gfx->diffraction.map.wrapper.height);
+                (gX_I32)gfx->diffraction.map.wrapper.height,
+                source->texture.id, hdr->texture.id);
             logged = 1;
         }
     }
 
-    gX_RenderTexture *source = &gfx->bloom.hdrScene.wrapper.rt;
     gX_RenderTexture *target = &gfx->diffraction.map.wrapper.rt;
 
-    //ai: generate the half-res star map from the current HDR scene.
+    //ai: generate the half-res star map from the resolved linear scene.
     gX_Drawing_BeginTexture(*target);
         gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
         gX_Shader shader = gfx->diffraction.shader.shader;
@@ -137,10 +152,9 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
 
-    //ai: add the star map to the presented composite; running after bloom
-    //   keeps the spikes sharp instead of blurring them into the halo.
-    gX_RenderTexture *composite = gfx->common.compositeTarget
-        ? gfx->common.compositeTarget : &gfx->bloom.scene.wrapper.rt;
+    //ai: add the star map to the linear HDR image before display; running
+    //   after bloom keeps the spikes sharp instead of blurring them.
+    gX_RenderTexture *composite = hdr;
     gX_I1 previousBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
     gX_I32 previousSrc = 0, previousDst = 0, previousEq = 0;
     gX_I32 previousSrcA = 0, previousDstA = 0, previousEqA = 0;
@@ -155,8 +169,9 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE,
             gX_RHI_ONE, gX_RHI_ONE);
         gX_Texture_Draw(target->texture, (gX_Texture_Draw_Params){
-            .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth,
-                (gX_F32)maindata.renderHeight},
+            .dst = (gX_Rectangle){0, 0,
+                (gX_F32)composite->texture.width,
+                (gX_F32)composite->texture.height},
             .tint = gX_WHITE, .scale = {1, 1}
         });
         gX_Batch_Flush();

@@ -58,7 +58,7 @@ class DisplayContract(unittest.TestCase):
         self.assertIn("neutralDisplay == 1", self.tonemap_frag)
         self.assertIn("clamp(color * exposure", self.tonemap_frag)
 
-    def test_bloom_draw_always_runs_tonemap(self):
+    def test_hdr_compose_and_display_pass_are_separate(self):
         self.assertIn("tonemapShader", self.bloom_h)
         self.assertIn("hdrComposite", self.bloom_h)
         self.assertIn("gfx_tonemap.frag", self.load)
@@ -66,12 +66,20 @@ class DisplayContract(unittest.TestCase):
         self.assertIn("hdrComposite", self.bloom_c)
         self.assertIn("gfx->common.displayFresh = 1", self.bloom_c)
         self.assertNotIn("Bloom_AddSsgi", self.bloom_c)
-        #ai: Bloom_Draw must delegate to the shared display transform; the
-        #    operator itself lives in the helper so the ray preview shares it.
+        #ai: Bloom_Draw now stops at the linear HDR image; the always-running
+        #    display pass owns the shared transform used by the ray preview.
         start = self.bloom_c.index("gX_RendererGFX_Bloom_Draw")
         body = self.bloom_c[start:]
-        self.assertIn("gX_RendererGFX_Display_Draw(gfx, hdrTex, displayTgt)",
-                      body)
+        self.assertIn("gfx->common.hdrComposeTarget", body)
+        self.assertNotIn("gX_RendererGFX_Display_Draw", body)
+        display_start = self.pipeline.index("static gX_I0 Pass_Run_Display")
+        display_end = self.pipeline.index(
+            "static gX_I0 Pass_Run_Lensflare", display_start)
+        display = self.pipeline[display_start:display_end]
+        self.assertIn(
+            "gX_RendererGFX_Display_Draw(gfx, source->texture, displayTgt)",
+            display)
+        self.assertIn("DISPLAY_PASS", display)
         helper = self.bloom_c[
             self.bloom_c.index("gX_I1 gX_RendererGFX_Display_Draw("):start]
         self.assertIn("rawDisplay", helper)

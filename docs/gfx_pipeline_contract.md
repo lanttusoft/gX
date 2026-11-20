@@ -24,8 +24,9 @@ Related:
 | **Asset preprocessing** | Work done before a frame, usually offline or at load/import time | texture compression/mips, normal/height bake, UV/tangent generation, IBL convolution, BRDF LUT, lightmap bake, SDF generation, shader cache |
 | **Frame prepass** | Per-frame auxiliary scene work required by later shading/effects | sun/point shadow maps, planar/probe captures, velocity buffer, depth/normal inputs, light clusters |
 | **In-processing effect** | Optional screen-space work that changes the scene image before display | SSAO/GTAO, SSGI, SSR, contact shadows, screen-space water detail |
-| **HDR compose** | Additive/multiplicative composition in scene-linear HDR before display | bloom add, SSGI add, SSR resolve, diffraction, god rays, lens flare, volume fog |
+| **HDR compose** | Additive/multiplicative composition in scene-linear HDR before display | bloom add, SSGI add, SSR resolve, diffraction, god rays, volume fog |
 | **Display transform** | The one required mapping from scene-linear HDR to display-referred output | exposure, ACES/AgX/Reinhard or Raw, gamma-2.2 transfer approximation, quantization dither |
+| **Display overlay** | Artistic work on the display-referred image after the one transform | lens flare, particles/weather/splat, HUD |
 | **Postprocessing** | Creative/filter work on the display-referred image | TAA, motion blur, DOF, FXAA, vignette, saturation/contrast, palette, interlace |
 | **Presentation** | Final copy/composition to the output target | final blit, particle/weather overlays, HUD, RT view |
 | **Raw image** | Scene render + display transform, with no creative HDR compose or postprocessing | no bloom, TAA, DOF, motion blur, god rays, lens flare, volume fog, diffraction, vignette, grading, dither; SSR/SSAO/SSGI may be soloed as in-processing effects |
@@ -53,11 +54,12 @@ water fog, the volume-fog LUT producer, planar-reflection fog and the IBL/SSR
 fog-LUT consumers share the mask; SSGI remains composited so Raw can solo
 SSR/SSAO/SSGI.
 
-Known migration exceptions: default SSR composites its resolved contribution
-after the display transform, so the single-boundary guarantee covers the
-tone-map branch and not that post-tonemap SSR contribution; moving SSR to HDR
-for all paths is future work. Particles, weather and splat are post-present
-overlays and are not part of the Raw effective mask.
+Known migration exceptions: the legacy `SSR_HDR=0` route composites its
+resolved contribution after the display transform by contract; HDR SSR is the
+default. Lens flare is an explicit display-domain artistic overlay: it runs
+after the one transform and is not scene-linear light or HDR compose.
+Particles, weather and splat are post-present overlays and are not part of the
+Raw effective mask.
 
 ## 2. Stage contract
 
@@ -138,14 +140,18 @@ presentation / overlays / output
   `hdrComposite = scene + bloom + ssgi + optional HDR effects`.
 - Bloom extraction/blur/composition lives here. Bloom composition must not
   tonemap, grade or dither.
-- Volume fog, god rays, lens flare and diffraction belong here if they are
-  physically scene-light contributions; if any remains display-referred, the
-  pass must say so and is a migration item.
-- Volume fog now generates its delta from the resolved linear scene and
-  composites it back into that linear scene before bloom. Bloom, SSGI and the
-  display transform therefore see the fogged scene, and bright sources are
-  attenuated rather than added after the fact. Planar fog and the SSR fog LUT
-  keep their declared domains.
+- Volume fog, god rays and diffraction belong here as scene-light
+  contributions. `HDR_COMPOSE` stages a private `hdrComposite` copy; those
+  effects generate from the resolved linear scene and write only that private
+  target, and the separate `display` pass is the only consumer that applies
+  exposure, the tone curve and transfer. Lens flare is
+  a declared display-domain overlay instead: it writes `displayTarget` after
+  the transform and must never be described as HDR light.
+- Volume fog generates its delta from the resolved linear scene and composites
+  it back into that linear scene before bloom. Bloom, SSGI and the display
+  transform therefore see the fogged scene, and bright sources are attenuated
+  rather than added after the fact. Planar fog and the SSR fog LUT keep their
+  declared domains.
 - The reflection fog LUT uses the same equirect pitch convention as the sky
   LUT, and consumers may sample it only when the current or immediately
   preceding frame produced it; a retained or never-produced LUT is not a
@@ -295,7 +301,7 @@ control for in-processing effects. The expected debug workflow is:
 3. enable one in-processing effect at a time to inspect its contribution;
 4. return to the authored look without losing the scene flags.
 
-## 5. Current deviations (2026-11-19)
+## 5. Current deviations (2026-11-20)
 
 | Contract | Current state | Migration |
 | --- | --- | --- |
@@ -303,7 +309,7 @@ control for in-processing effects. The expected debug workflow is:
 | Bloom is HDR compose only | **Implemented:** `gfx_bloom_composite.frag` only adds bloom/SSGI into `hdrComposite` | None in this slice |
 | Raw is always available | **Implemented:** Raw operator + reversible Raw look + `ENABLE_RAW_OUTPUT`; TAA jitter/history, optional post, bloom and fog are bypassed without mutating authored flags | Raw preset authoring if needed |
 | Post is independently optional | **Implemented:** the Raw effective mask covers optional post and fog; SSR/SSAO/SSGI remain authored and soloable while Raw is active | Optional per-effect solo shortcuts |
-| HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap. The direct no-HDR LDR producer is explicitly legacy unencoded, not display beauty | Rename/retarget: sceneHDR → hdrComposite → displayLDR; parity staging is separate |
+| HDR/LDR boundary is explicit | **Implemented on the main HDR path:** `hdrComposite` is the private linear compose target; diffraction and god rays add to it and the separate `display` pass transforms it into `bloom.scene`. Lens flare is an explicit display overlay. The `SSR_HDR=0` legacy route and the direct no-HDR LDR producer keep their declared post-display/unencoded contracts | Rename/retarget: sceneHDR → hdrComposite → displayLDR; parity staging is separate |
 | Volume fog is HDR compose | **Implemented:** delta generated from and composited into the linear scene before bloom; planar/LUT paths unchanged | None in this slice |
 | TAA/DOF/MB are post-display | Run after present on the composite target; TAA writes only the actual caller RT/canvas and history, and invalidates atmosphere/sky edits before jitter selection | Keep as LDR post, document, or move to HDR in a separate slice |
 | Particles are scene content | Drawn after present | Move to HDR scene or declare an HDR overlay sub-stage |
@@ -321,11 +327,10 @@ The read-only audit found two P0 risks and four P1 risks in the first draft.
   guarantee the display result reaches the output or that caller-RT/canvas
   paths agree.
 - One insertion point cannot preserve both the current look and the proposed
-  boundary. The fused transform currently precedes diffraction, god rays,
-  lens flare and default SSR; SSR HDR is now the default and the legacy
-  post-display route remains selectable. Lens flare samples the sky seed.
-  Moving display changes composition math. These need explicit routing and
-  parity witnesses, not a rename.
+  boundary. HDR compose now feeds diffraction and god rays before the separate
+  display pass; lens flare is an explicit display overlay and the legacy SSR
+  route remains selectable. Moving display changes composition math, so these
+  need explicit routing and parity witnesses, not a rename.
 
 Therefore **target ownership and presentation routing are part of slice 1**,
 before or together with the shader split. The display pass must receive an
@@ -389,8 +394,10 @@ explicit source and destination; it must not infer them from
    remain.
 3. **Target naming and boundary:** `sceneHDR`, `hdrComposite`, `displayLDR`;
    update reads/writes tags and debug views.
-4. **HDR effect placement:** move volume fog and any display-referred HDR
-   effects before tonemap; document lens flare/god rays/diffraction spaces.
+4. **HDR effect placement (done 2026-11-20):** volume fog, diffraction and
+   god rays run before the display pass; lens flare is documented and gated as
+   a display-domain overlay. The `optical-hdr-check` gate pins the target/order
+   contract and each effect's visible contribution.
 5. **LDR post ownership (TAA target fixed 2026-11-19):** decide TAA/DOF/MB
    ordering relative to present and overlays; keep all on `displayLDR`. TAA no
    longer writes the global canvas when a caller RT is presented.

@@ -59,9 +59,15 @@ typedef struct gX_RendererGFX_Common {
     //   until the first shadow-casting point light upgrades it to full.
     gX_I1       pointShadowPlaceholder;
     gX_RenderTexture *compositeTarget;
-    //ai: explicit display routing. Bloom_Draw owns the display transform and
-    //    records its fresh destination here; Present must prefer it over
-    //    inference from feature flags or target allocation.
+    //ai: GX-I112 C2c — Bloom owns HDR compose, the display pass owns the one
+    //    transform. hdrComposeTarget is the linear image optical effects may
+    //    extend; hdrEffectsStaged means it is a private composite copy, not
+    //    the source scene itself.
+    gX_RenderTexture *hdrComposeTarget;
+    gX_I1 hdrEffectsStaged;
+    //ai: explicit display routing. The display pass records its fresh
+    //    destination here; Present must prefer it over inference from feature
+    //    flags or target allocation.
     gX_RenderTexture *displayTarget;
     gX_I1 displayFresh;
     gX_Model    sphereMarker;

@@ -24,12 +24,15 @@
 **********************************************************************************************/
 
 
-//opencode: god ray post-process — screen-space volumetric light scattering
+//ai: GX-I112 C2c god rays — screen-space scattering generated from the
+//   resolved linear scene and composited into the private linear HDR compose
+//   target before the one display transform.
 #include <string.h>
 #include <math.h>
 
 #include "../gfx.h"
 #include "godray.h"
+#include "features.h"
 #include "../renderer.h"
 
 #include "../../wrappers/wrappers.h"
@@ -67,6 +70,28 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
         gX_TraceLog_GFX(gX_LOG_WARNING, "godray: hdrScene not loaded");
         return;
     }
+    if (!gfx->common.hdrEffectsStaged) {
+        static gX_I1 loggedStage = 0;
+        if (!loggedStage) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "godray: HDR stage unavailable — skipped");
+            loggedStage = 1;
+        }
+        return;
+    }
+    gX_RenderTexture *hdr = gfx->common.hdrComposeTarget;
+    if (!hdr || hdr->id == 0 || hdr->texture.id == 0) return;
+    gX_RenderTexture *source = gX_RendererGFX_Feature_LinearSceneTarget(gfx);
+    if (!source) return;
+    {
+        static gX_I1 loggedDomain = 0;
+        if (!loggedDomain) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "godray: domain=hdr source=%u target=%u",
+                source->texture.id, hdr->texture.id);
+            loggedDomain = 1;
+        }
+    }
 
     GX_PROFILE_ZONE_BEGIN("gfx:godray");
 
@@ -96,7 +121,7 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
         gX_Drawing_BeginShader(genS);
         //opencode: bind textures after BeginShader to avoid batch flush issues
         gX_Shader_SetValue_TextureSlot(genS, gfx->godray.genSceneColorLoc,
-            gfx->bloom.hdrScene.wrapper.rt.texture, gX_GFX_TEXUNIT_SCENE);
+            source->texture, gX_GFX_TEXUNIT_SCENE);
         //opencode: the generation pass uses scene depth to exclude foreground
         //   PBR speculars from the ray source while keeping geometry occlusion.
         gX_Shader_SetValue_TextureSlot(genS, gfx->godray.genSceneDepthLoc,
@@ -127,9 +152,9 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
     gX_Drawing_EndTexture();
 
 
-    //opencode: 2) Composite godrays over scene — draw genMap additive onto bloom.scene
+    //ai: composite the scattering additively into the same linear HDR image.
     {
-        gX_RenderTexture *tgt = gfx->common.compositeTarget ? gfx->common.compositeTarget : &gfx->bloom.hdrScene.wrapper.rt;
+        gX_RenderTexture *tgt = hdr;
         gX_Drawing_BeginTexture(*tgt);
             gX_I1 prevBlendGod = gX_RHI_IsEnabled(gX_RHI_BLEND);
             gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
@@ -139,7 +164,8 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
             gX_RHI_Enable(gX_RHI_BLEND);
             gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE);
             gX_Texture_Draw(gfx->godray.genMap.wrapper.rt.texture, (gX_Texture_Draw_Params){
-                .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
+                .dst = (gX_Rectangle){0, 0,
+                    (gX_F32)tgt->texture.width, (gX_F32)tgt->texture.height},
                 .tint = gX_WHITE,
                 .scale = {1, 1}
             });

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2025-2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I112 C2c optical placement gate. Diffraction and god rays must write
+#   the same private linear HDR target the display pass transforms; lens flare
+#   must write the display target after that transform. Each effect must also
+#   remain visible on a scene where it is authored. This pins placement and
+#   contribution, not art direction.
+
+import re
+import sys
+
+import audit_common as audit
+
+
+OUT = audit.SCRATCH / "optical_hdr_check"
+SHOWCASE = "--showcase"
+CARTRIDGE = "--cartridge-y2k"
+BASE = {
+    "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+    "GX_NO_AE": "1",
+    "GX_T_HUD": "0",
+    "GX_T_TAA": "0",
+    "GX_T_BLOOM": "0",
+    "GX_T_SSR": "0",
+    "GX_T_FOG": "0",
+    "GX_T_DIFFRACTION": "0",
+    "GX_T_GODRAY": "0",
+    "GX_T_LENSFLARE": "0",
+}
+CARTRIDGE_BASE = {
+    "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+    "GX_T_TAA": "0",
+}
+
+
+def capture(tag, extra, *, scene=SHOWCASE, base=BASE, width=640, height=480,
+            frames=90, shot_frame=80, trace=False):
+    directory = OUT / tag
+    directory.mkdir(parents=True, exist_ok=True)
+    for old in directory.glob("*.png"):
+        old.unlink()
+    environment = dict(base)
+    environment.update(extra)
+    if trace:
+        environment["GX_TONEMAP_TRACE"] = "1"
+    result = audit.run_scene(scene, audit.scene_env(environment, clean=True),
+        width=width, height=height, frames=frames, shot_frame=shot_frame,
+        screenshot_dir=directory, timeout=180, check=False)
+    log = audit.strip_ansi(result.stdout or "")
+    shot = audit.newest_shot(directory)
+    if result.returncode != 0 or shot is None:
+        raise RuntimeError(f"{tag}: exit {result.returncode}, shot={shot}")
+    if "[ ERROR ]" in log or "GL_DEBUG [HIGH]" in log:
+        raise RuntimeError(f"{tag}: engine/GL error in log")
+    return audit.load_rgb(shot), log
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def main():
+    if not audit.BIN.is_file():
+        print(f"OPTICAL_HDR: missing binary: {audit.BIN}", file=sys.stderr)
+        return 1
+    try:
+        _, log = capture("trace", {
+            "GX_T_DIFFRACTION": "1",
+            "GX_T_GODRAY": "1",
+            "GX_T_LENSFLARE": "1",
+        }, trace=True)
+        hdr = re.search(r"HDR_COMPOSE: target=(\d+) staged=1 effects=1", log)
+        diffraction = re.search(
+            r"diffraction: .*domain=hdr source=(\d+) target=(\d+)", log)
+        godray = re.search(
+            r"godray: domain=hdr source=(\d+) target=(\d+)", log)
+        display = re.search(
+            r"DISPLAY_PASS: source=(\d+) target=(\d+) domain=display", log)
+        lensflare = re.search(
+            r"lensflare: domain=display target=(\d+)", log)
+        require(hdr, "linear HDR compose trace missing")
+        require(diffraction, "diffraction HDR-domain trace missing")
+        require(godray, "god-ray HDR-domain trace missing")
+        require(display, "display-pass trace missing")
+        require(lensflare, "lens-flare display-domain trace missing")
+
+        hdr_id = hdr.group(1)
+        display_source = display.group(1)
+        display_target = display.group(2)
+        require(diffraction.group(2) == hdr_id,
+            "diffraction did not write the HDR compose target")
+        require(godray.group(2) == hdr_id,
+            "god rays did not write the HDR compose target")
+        require(diffraction.group(1) != hdr_id
+                and godray.group(1) != hdr_id,
+            "optical effect generated from its own compose target")
+        require(display_source == hdr_id,
+            "display did not transform the HDR compose target")
+        require(display_target != hdr_id,
+            "display target aliases the HDR compose target")
+        require(lensflare.group(1) == display_target,
+            "lens flare did not write the display target")
+
+        order = [hdr, diffraction, godray, display, lensflare]
+        positions = [log.find(match.group(0)) for match in order]
+        require(all(position >= 0 for position in positions),
+            "optical trace line missing")
+        require(positions == sorted(positions),
+            "optical pass order is not HDR effects -> display -> lens flare")
+
+        off, _ = capture("diffraction_off", {
+            "GX_CARTRIDGE_DIFFRACTION": "0",
+            "GX_T_DIFFRACTION": "0",
+        }, scene=CARTRIDGE, base=CARTRIDGE_BASE, width=1024, height=768,
+            frames=120, shot_frame=100)
+        on, _ = capture("diffraction_on", {
+            "GX_CARTRIDGE_DIFFRACTION": "1",
+            "GX_T_DIFFRACTION": "1",
+        }, scene=CARTRIDGE, base=CARTRIDGE_BASE, width=1024, height=768,
+            frames=120, shot_frame=100)
+        delta = audit.mean_abs_diff(off, on)
+        changed = audit.diff_frac(off, on, cut=8.0)
+        require(delta > 0.07 and changed > 0.002,
+            "diffraction does not visibly contribute "
+            f"(mean={delta:.3f}, changed={changed:.3%})")
+
+        off, _ = capture("showcase_off", {})
+        for effect, toggle in (("godray", "GX_T_GODRAY"),
+                               ("lensflare", "GX_T_LENSFLARE")):
+            image, _ = capture(effect, {toggle: "1"})
+            delta = audit.mean_abs_diff(off, image)
+            changed = audit.diff_frac(off, image, cut=4.0)
+            require(delta > 0.02 and changed > 0.001,
+                f"{effect} does not visibly contribute "
+                f"(mean={delta:.3f}, changed={changed:.3%})")
+
+        print("OPTICAL_HDR: PASS")
+        print(f"  hdr target={hdr_id} display target={display_target}")
+        print("  diffraction/godray=HDR before display; "
+              "lensflare=display overlay")
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"OPTICAL_HDR: FAIL — {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

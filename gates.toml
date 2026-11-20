@@ -569,6 +569,15 @@ group = "render"
 cache = "content"
 description = "HDR vs legacy SSR resolve, including bloom-off HDR and SSR-off no-op."
 
+[gate.optical-hdr]
+script = "optical_hdr_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "Diffraction and god rays stay linear HDR before display; lens flare is a declared display overlay."
+
 [gate.grid]
 script = "gfx_grid_check.py"
 args = []

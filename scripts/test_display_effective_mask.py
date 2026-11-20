@@ -59,7 +59,9 @@ class DisplayEffectiveMaskContract(unittest.TestCase):
         start = self.bloom_c.index("gX_I1 ssgiActive")
         end = self.bloom_c.index("gX_I1 compositeReady", start)
         self.assertNotIn("!raw", self.bloom_c[start:end])
-        self.assertIn("ssgiActive && compositeReady", self.bloom_c)
+        self.assertIn(
+            "(ssgiActive || hdrEffectsActive) && compositeReady",
+            self.bloom_c)
 
     def test_ssr_hdr_routing_is_one_predicate(self):
         self.assertIn("gX_RendererGFX_Feature_SsrHdrEnabled",

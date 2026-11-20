@@ -57,6 +57,9 @@ typedef struct gX_RendererGFX_FeatureInfo {
 gX_I1 gX_RendererGFX_Feature_HasEffects(gX_RendererGFX *gfx);
 //opencode: scene-linear HDR color/depth is required.
 gX_I1 gX_RendererGFX_Feature_NeedHdr(gX_RendererGFX *gfx);
+//ai: GX-I112 C2c — resolved linear scene (ssrScene when HDR SSR is active)
+//   without bloom/SSGI compose; optical effects generate from this image.
+gX_RenderTexture *gX_RendererGFX_Feature_LinearSceneTarget(gX_RendererGFX *gfx);
 //opencode: SSGI is enabled inside the SSAO group.
 gX_I1 gX_RendererGFX_Feature_HasSsgi(gX_RendererGFX *gfx);
 //ai: Raw effective-mask predicates. Authored fog and SSR-prebomb flags stay

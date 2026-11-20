@@ -125,6 +125,7 @@ typedef enum gX_GFX_PassId {
     PASS_BLOOM,
     PASS_DIFFRACTION,
     PASS_GODRAY,
+    PASS_DISPLAY,
     PASS_LENSFLARE,
     PASS_SSR_COMP,
     PASS_POSTTARGET,
@@ -709,6 +710,28 @@ static gX_I0 Pass_Run_Godray(gX_RendererGFX *gfx, gX_RenderTexture *)
     GX_PROFILE_ZONE_END("gfx:godrays");
     gX_RHI_Debug_PopGroup();
     return;
+}
+static gX_I0 Pass_Run_Display(gX_RendererGFX *gfx, gX_RenderTexture *)
+{
+    if (gfx->common.displayFresh) return;
+    gX_RenderTexture *source = gfx->common.hdrComposeTarget;
+    if (!source || source->id == 0 || source->texture.id == 0) return;
+    gX_RenderTexture *displayTgt = gfx->common.compositeTarget;
+    if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0)
+        displayTgt = gfx->bloom.scene.wrapper.loadingState.loaded
+            ? &gfx->bloom.scene.wrapper.rt : &renderer.canvas;
+    if (!gX_RendererGFX_Display_Draw(gfx, source->texture, displayTgt)) return;
+    gfx->common.displayTarget = displayTgt;
+    gfx->common.displayFresh = 1;
+    {
+        static gX_I1 loggedDisplay = 0;
+        if (!loggedDisplay) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "DISPLAY_PASS: source=%u target=%u domain=display",
+                source->texture.id, displayTgt->texture.id);
+            loggedDisplay = 1;
+        }
+    }
 }
 static gX_I0 Pass_Run_Lensflare(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
@@ -1639,9 +1662,10 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     {"ssgi",        Pass_On_Ssgi,       Pass_Run_Ssgi,        "hdrScene.depth,color", "ssgi.map,accum"},
     {"fog",         Pass_On_OptionalPost, Pass_Run_Fog,       "hdrScene/ssrScene,depth", "fogVolume.genMap"},
     {"bloom",       NULL,               Pass_Run_Bloom,       "hdrScene/ssrScene",    "bloom.scene"},
-    {"diffraction", Pass_On_Diffraction, Pass_Run_Diffraction, "hdrScene",           "compositeTarget,diffraction.map"},
-    {"godray",      Pass_On_OptionalPost, Pass_Run_Godray,   "hdrScene",             "compositeTarget"},
-    {"lensflare",   Pass_On_OptionalPost, Pass_Run_Lensflare, "LDR,hdrScene.depth",  "compositeTarget"},
+    {"diffraction", Pass_On_Diffraction, Pass_Run_Diffraction, "hdrComposite",       "hdrComposite,diffraction.map"},
+    {"godray",      Pass_On_OptionalPost, Pass_Run_Godray,   "hdrComposite,depth",   "hdrComposite"},
+    {"display",     NULL,               Pass_Run_Display,    "hdrComposite/hdrScene", "bloom.scene"},
+    {"lensflare",   Pass_On_OptionalPost, Pass_Run_Lensflare, "displayTarget,sceneColorLDR,hdrScene.depth", "displayTarget"},
     {"ssr_comp",    Pass_On_SsrComp,    Pass_Run_SsrComp,     "ssr.map",              "bloom.scene"},
     //opencode: Step 2 — compositeTarget retarget (was DrawTo line 367 inside
     //   the effects block): post-blit effects must accumulate on outputRT,
@@ -1838,6 +1862,8 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     //    fresh display destination for Present.
     gfx->common.displayTarget = NULL;
     gfx->common.displayFresh = 0;
+    gfx->common.hdrComposeTarget = NULL;
+    gfx->common.hdrEffectsStaged = 0;
     gfx->common.compositeTarget = gfx->bloom.scene.wrapper.loadingState.loaded
         ? &gfx->bloom.scene.wrapper.rt
         : (outputRT ? outputRT : &renderer.canvas);

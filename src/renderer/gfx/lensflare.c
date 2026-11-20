@@ -24,12 +24,15 @@
 **********************************************************************************************/
 
 
-//opencode: lens flares — procedural screen-space flare based on sun position
+//ai: GX-I112 C2c lens flare — a declared display-domain artistic overlay. It
+//   is not scene-linear light, so it runs after the one display transform and
+//   never contributes to bloom, exposure, the tone curve or transfer.
 #include <string.h>
 #include <math.h>
 
 #include "../gfx.h"
 #include "lensflare.h"
+#include "display_router.h"
 #include "../renderer.h"
 
 #include "../../wrappers/wrappers.h"
@@ -58,8 +61,21 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
         gX_TraceLog_GFX(gX_LOG_WARNING, "lensflare: shader not loaded");
         return;
     }
-    if (!gfx->bloom.scene.wrapper.loadingState.loaded) {
-        gX_TraceLog_GFX(gX_LOG_WARNING, "lensflare: bloom.scene not loaded");
+    gX_RenderTexture *tgt = gfx->common.displayFresh
+        ? gfx->common.displayTarget : NULL;
+    if (!tgt || tgt->id == 0 || tgt->texture.id == 0) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "lensflare: no fresh display target");
+        return;
+    }
+    if (gX_RendererGFX_DisplayRouter_SameImage(tgt->texture.id,
+            gfx->sceneColorLDR.wrapper.rt.texture.id)) {
+        static gX_I1 loggedFeedback = 0;
+        if (!loggedFeedback) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "lensflare: skipped on unencoded LDR display target");
+            loggedFeedback = 1;
+        }
         return;
     }
 
@@ -72,16 +88,16 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
     {
         static gX_I1 logged = false;
         if (!logged) {
-            gX_TraceLog_GFX(gX_LOG_NOTICE, "lensflare: sunUV=(%.3f,%.3f) intensity=%.2f dispersal=%.2f hdrSceneDepth=%d bloomScene=%d",
-                sunUV.x, sunUV.y, gfx->lensflare.intensity, gfx->lensflare.dispersal,
+            gX_TraceLog_GFX(gX_LOG_NOTICE, "lensflare: domain=display target=%u sunUV=(%.3f,%.3f) intensity=%.2f dispersal=%.2f hdrSceneDepth=%d bloomScene=%d",
+                tgt->texture.id, sunUV.x, sunUV.y, gfx->lensflare.intensity, gfx->lensflare.dispersal,
                 gfx->bloom.hdrScene.wrapper.loadingState.loaded,
                 gfx->bloom.scene.wrapper.loadingState.loaded);
             logged = true;
         }
     }
 
-    //opencode: single-pass full-screen lens flare — additive blend into hdrScene (HDR space)
-    gX_RenderTexture *tgt = gfx->common.compositeTarget ? gfx->common.compositeTarget : &gfx->bloom.hdrScene.wrapper.rt;
+    //ai: display-domain overlay — additive blend onto the transformed image,
+    //    sourced from the separate LDR sky seed for occlusion/brightness.
     gX_Drawing_BeginTexture(*tgt);
         gX_I1 prevBlendFlare = gX_RHI_IsEnabled(gX_RHI_BLEND);
         gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;

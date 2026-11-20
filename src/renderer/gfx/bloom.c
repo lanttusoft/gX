@@ -53,6 +53,14 @@ static gX_Texture Bloom_SceneTexture(gX_RendererGFX *gfx) {
     return gfx->bloom.hdrScene.wrapper.rt.texture;
 }
 
+//ai: GX-I112 C2c — scene-derived optical effects that must composite into the
+//    linear image before display. Lens flare is a declared display-domain
+//    overlay and is deliberately excluded.
+static gX_I1 Bloom_HdrEffectsActive(gX_RendererGFX *gfx) {
+    if (gfx->state.ENABLE_RAW_OUTPUT) return 0;
+    return (gfx->state.ENABLE_DIFFRACTION || gfx->state.ENABLE_GODRAYS) ? 1 : 0;
+}
+
 #include "../../common/log.h"
 #include "../../common/macros.h"
 #include "../../common/profiler.h"
@@ -448,6 +456,8 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         && gfx->sceneColorLDR.wrapper.rt.texture.height > 0;
     gX_RendererGFX_DisplayRouter_ProducerResult producer = gX_RendererGFX_DisplayRouter_Producer(hdrLoaded, ldrValid);
     if (producer == GX_DISPLAY_PRODUCER_LDR_UNENCODED) {
+        gfx->common.hdrComposeTarget = NULL;
+        gfx->common.hdrEffectsStaged = 0;
         gfx->common.displayTarget = &gfx->sceneColorLDR.wrapper.rt;
         gfx->common.displayFresh = 1;
         if (getenv("GX_TONEMAP_TRACE"))
@@ -466,12 +476,14 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
 
     gX_I1 raw = gfx->state.ENABLE_RAW_OUTPUT;
     gX_Texture sceneTex = Bloom_SceneTexture(gfx);
-    gX_Texture hdrTex = sceneTex;
     //ai: SSGI is an in-processing effect; Raw may solo it even though it
     //    bypasses the optional post chain.
     gX_I1 ssgiActive = gfx->state.ENABLE_SSAO
         && gfx->ssao.useSSGI && gfx->ssao.ssgiFinalTex.id != 0;
     gX_I1 compositeReady = Bloom_ShaderReady(&gfx->bloom.compositeShader);
+    gX_I1 compositeValid = gfx->bloom.hdrComposite.wrapper.loadingState.loaded
+        && gfx->bloom.hdrComposite.wrapper.rt.id != 0
+        && gfx->bloom.hdrComposite.wrapper.rt.texture.id != 0;
     gX_I1 bloomActive = !raw && gfx->state.ENABLE_BLOOM && compositeReady
         && Bloom_ShaderReady(&gfx->bloom.extractShader)
         && Bloom_ShaderReady(&gfx->bloom.blurHShader)
@@ -479,16 +491,16 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         && gfx->bloom.extract.wrapper.loadingState.loaded
         && gfx->bloom.ping.wrapper.loadingState.loaded
         && gfx->bloom.pong.wrapper.loadingState.loaded
-        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded
-        && gfx->bloom.hdrComposite.wrapper.rt.id != 0
-        && gfx->bloom.hdrComposite.wrapper.rt.texture.id != 0;
-    gX_I1 needComposite = bloomActive || (ssgiActive && compositeReady
-        && gfx->bloom.hdrComposite.wrapper.loadingState.loaded
-        && gfx->bloom.hdrComposite.wrapper.rt.id != 0
-        && gfx->bloom.hdrComposite.wrapper.rt.texture.id != 0);
+        && compositeValid;
+    gX_I1 hdrEffectsActive = Bloom_HdrEffectsActive(gfx);
+    //ai: C2c stages a private linear copy whenever an HDR optical effect needs
+    //    somewhere to composite; the source scene is never written in place.
+    gX_I1 needComposite = bloomActive
+        || ((ssgiActive || hdrEffectsActive) && compositeReady && compositeValid);
+    gX_I1 hdrEffectsStaged = needComposite && hdrEffectsActive;
 
-    //ai: HDR compose only. The display target is explicit; never infer it from
-    //    feature booleans or a stale common.compositeTarget.
+    //ai: HDR compose only. The display transform is a separate pass so
+    //    diffraction and god rays can add to this linear image first.
     if (needComposite)
     {
         gX_Shader compositeS = gfx->bloom.compositeShader.shader;
@@ -563,22 +575,27 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
                 (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
-        hdrTex = gfx->bloom.hdrComposite.wrapper.rt.texture;
     }
 
-    //ai: exactly one display transform. It must run even when bloom and all
-    //    optional HDR effects are off.
-    gX_RenderTexture *displayTgt = gfx->common.compositeTarget;
-    if (!displayTgt || displayTgt->id == 0 || displayTgt->texture.id == 0)
-        displayTgt = gfx->bloom.scene.wrapper.loadingState.loaded
-            ? &gfx->bloom.scene.wrapper.rt : &renderer.canvas;
-    if (!gX_RendererGFX_Display_Draw(gfx, hdrTex, displayTgt)) {
-        GX_PROFILE_ZONE_END("gfx:bloom");
-        return;
-    }
+    //ai: exactly one display transform, owned by the separate display pass. It
+    //    must run even when bloom and all optional HDR effects are off.
+    gfx->common.hdrComposeTarget = needComposite
+        ? &gfx->bloom.hdrComposite.wrapper.rt
+        : (gX_RendererGFX_Feature_SsrHdrEnabled(gfx)
+            && gfx->bloom.ssrScene.wrapper.loadingState.loaded
+            ? &gfx->bloom.ssrScene.wrapper.rt
+            : &gfx->bloom.hdrScene.wrapper.rt);
+    gfx->common.hdrEffectsStaged = hdrEffectsStaged;
 
-    gfx->common.displayTarget = displayTgt;
-    gfx->common.displayFresh = 1;
+    if (hdrEffectsStaged) {
+        static gX_I1 loggedStage = 0;
+        if (!loggedStage) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "HDR_COMPOSE: target=%u staged=1 effects=%d",
+                gfx->common.hdrComposeTarget->texture.id, hdrEffectsActive);
+            loggedStage = 1;
+        }
+    }
 
     GX_PROFILE_ZONE_END("gfx:bloom");
 }
