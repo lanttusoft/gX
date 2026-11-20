@@ -726,6 +726,24 @@ addition as `tanh (atanh u + atanh v)` — in
   and exit clean; the tuning data path is pinned in `--test-only`.
 - Renderer scene-transition unit tests cover the physics content-owner matrix.
 
+## Audit (2026-11-20)
+
+GPT-6.2 Sol's read-only audit found no P0 but confirmed that the wrapper is not
+yet a general-purpose physics API. Priority items: one-pair contact history can
+false-EXIT/re-enter; scene Euler reconstruction gives the inverse render
+rotation for asymmetric poses; X/Y capsule/cylinder geometry disagrees with its
+inertia; feedback reallocation leaves stale ODE pointers; explicit solver
+threading hangs on re-enable; wrapped terrain is shifted by half a tile; shape
+admission and editor-number validation need transactional bounds.
+
+The authored single-threaded sandbox, primitive settling, ordinary serial
+joints, shape-relative COM placement and the one-way water force/visual split
+remain credible within their documented scope. First slice: pair-history
+repair plus an exact ENTER/STAY/EXIT CPU gate, then feedback lifetime and
+asymmetric pose/geometry tests. Do not start with a solver rewrite,
+multithreading or a new water simulation. Full report:
+[`physics_systems_audit_2026-11.md`](physics_systems_audit_2026-11.md).
+
 ## Deferred (gameX side, not ported yet)
 
 - soft-body / deformable props;
