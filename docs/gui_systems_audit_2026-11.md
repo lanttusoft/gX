@@ -1,6 +1,7 @@
 # gX GUI systems audit — 2026-11-20
 
-Status: read-only audit at `c2d0be0`; no GUI code changes yet.
+Status: read-only audit at `c2d0be0`; G1 dialog callback lifetime implemented
+2026-11-20, remaining findings open.
 
 <!-- //ai: read-only GUI systems audit; findings are not yet implemented. -->
 

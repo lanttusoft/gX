@@ -3,8 +3,9 @@
 The GUI has four complementary test paths:
 
 - `make check` runs the headless `--test-only` suite, including GUI input,
-  dialogs, text input, CSS, layout, canvas transforms, dock target resize,
-  the WM resize sync and cramped-dock fallback, markup
+  dialogs (including real OK/Cancel data dispatch, deferred close lifetime and
+  focus restoration), text input, CSS, layout, canvas transforms, dock target
+  resize, the WM resize sync and cramped-dock fallback, markup
   callback/visibility/ownership/deep cleanup, and ImGui editor press capture.
 - `make gui-check` captures every registered template against a title-scene
   baseline and gates on crashes, missing captures, unexpected blank templates,

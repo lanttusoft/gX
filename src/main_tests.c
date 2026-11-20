@@ -2670,6 +2670,24 @@ static gX_I0 gX_Test_DialogOnCancel(gX_I0 *arg) {
     gX_Test_DialogCancelCount++;
 }
 
+//ai: GX-I114 G1 — find the real dialog button by its label and require the
+//   click data module that drives the dangerous callback path.
+static gX_GUI_Element *gX_Test_DialogButton(gX_I32 canvasIndex,
+    const gX_I8 *label) {
+    gX_GUI_Canvas *canvas = gX_GUI_Canvas_FromIndex(canvasIndex);
+    if (!canvas || !canvas->elements.data || !canvas->elements.meta) return NULL;
+    for (gX_U32 i = 0; i < canvas->elements.amount; i++) {
+        if (!canvas->elements.meta[i].USED) continue;
+        gX_GUI_Element *element =
+            &((gX_GUI_Element*)canvas->elements.data)[i];
+        gX_GUI_Element_Text *text = gX_GUI_Element_Text_Get(element, 0);
+        if (!text || strcmp(text->text, label) != 0) continue;
+        if (!gX_GUI_Element_Data_Get(element, 0)) continue;
+        return element;
+    }
+    return NULL;
+}
+
 //opencode: modal stack + dialog tests — nested open/pop with inner focus
 //   restore, stack-full rejection, and dialog open/close callback routing.
 static gX_I32 gX_Tests_GUI_Dialog(gX_I0)
@@ -2839,6 +2857,137 @@ static gX_I32 gX_Tests_GUI_Dialog(gX_I0)
         gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 8 FAIL: cancel routed %d/%d",
             gX_Test_DialogOkCount, gX_Test_DialogCancelCount);
         errors++;
+    }
+
+    //ai: GX-I114 G1 — activate the real buttons through their data modules.
+    //    The callback must only request close: the dialog stays open and the
+    //    action count stays zero until the update boundary flushes. Old code
+    //    closed synchronously and freed the data heap under this dispatch.
+    if (gX_guiTemplateCount == 0) gX_GUI_Template_InitRegistry();
+    gX_Test_DialogOkCount = 0;
+    gX_Test_DialogCancelCount = 0;
+    if (!gX_GUI_Focus_Set(0, 0))
+    {
+        gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 9 FAIL: pre-dialog focus rejected");
+        errors++;
+    }
+    if (gX_GUI_Dialog_Open("Quit", "Quit to desktop?", "Quit", "Cancel",
+        gX_Test_DialogOnOk, NULL, gX_Test_DialogOnCancel, NULL) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 9 FAIL: reopen rejected");
+        errors++;
+    }
+    gX_GUI_Canvas *dialogCanvas = gX_GUI_Canvas_FromIndex(gui.dialogCanvasIndex);
+    if (!dialogCanvas)
+    {
+        gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 9 FAIL: dialog canvas missing");
+        errors++;
+    }
+    else
+    {
+        gX_GUI_Canvas_Clear(dialogCanvas);
+        gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_DIALOG,
+            gui.dialogCanvasIndex);
+        gX_GUI_Element *ok = gX_Test_DialogButton(gui.dialogCanvasIndex, "Quit");
+        gX_GUI_Element_Data *okData = ok ? gX_GUI_Element_Data_Get(ok, 0) : NULL;
+        if (!ok || !okData)
+        {
+            gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 9 FAIL: OK button missing");
+            errors++;
+        }
+        else
+        {
+            okData->executeAnyway = true;
+            gX_GUI_Element_Update_Datas(ok);
+            if (gX_Test_DialogOkCount != 0 || !gX_GUI_Dialog_IsOpen())
+            {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI DIALOG 9 FAIL: OK closed during dispatch (%d open=%d)",
+                    gX_Test_DialogOkCount, gX_GUI_Dialog_IsOpen());
+                errors++;
+            }
+            gX_GUI_Dialog_FlushPending();
+            if (gX_Test_DialogOkCount != 1
+                || gX_Test_DialogCancelCount != 0)
+            {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI DIALOG 9 FAIL: OK routed %d/%d",
+                    gX_Test_DialogOkCount, gX_Test_DialogCancelCount);
+                errors++;
+            }
+            if (gX_GUI_Dialog_IsOpen() || gX_GUI_Modal_IsOpen())
+            {
+                gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 9 FAIL: OK did not close");
+                errors++;
+            }
+            if (gui.focusCanvasID != 0 || gui.focusElementID != 0)
+            {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI DIALOG 9 FAIL: focus not restored (%d,%d)",
+                    gui.focusCanvasID, gui.focusElementID);
+                errors++;
+            }
+        }
+
+        gX_Test_DialogOkCount = 0;
+        gX_Test_DialogCancelCount = 0;
+        if (gX_GUI_Dialog_Open("Quit", "Quit to desktop?", "Quit", "Cancel",
+            gX_Test_DialogOnOk, NULL, gX_Test_DialogOnCancel, NULL) != 0)
+        {
+            gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 10 FAIL: reopen rejected");
+            errors++;
+        }
+        dialogCanvas = gX_GUI_Canvas_FromIndex(gui.dialogCanvasIndex);
+        if (!dialogCanvas)
+        {
+            gX_TraceLog(gX_LOG_INFO, "GUI DIALOG 10 FAIL: dialog canvas missing");
+            errors++;
+        }
+        else
+        {
+            gX_GUI_Canvas_Clear(dialogCanvas);
+            gX_GUI_Template_Dispatch(gX_GUI_TEMPLATE_DIALOG,
+            gui.dialogCanvasIndex);
+            gX_GUI_Element *cancel =
+                gX_Test_DialogButton(gui.dialogCanvasIndex, "Cancel");
+            gX_GUI_Element_Data *cancelData =
+                cancel ? gX_GUI_Element_Data_Get(cancel, 0) : NULL;
+            if (!cancel || !cancelData)
+            {
+                gX_TraceLog(gX_LOG_INFO,
+                    "GUI DIALOG 10 FAIL: Cancel button missing");
+                errors++;
+            }
+            else
+            {
+                cancelData->executeAnyway = true;
+                gX_GUI_Element_Update_Datas(cancel);
+                if (gX_Test_DialogCancelCount != 0
+                    || !gX_GUI_Dialog_IsOpen())
+                {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI DIALOG 10 FAIL: Cancel closed during dispatch "
+                        "(%d open=%d)", gX_Test_DialogCancelCount,
+                        gX_GUI_Dialog_IsOpen());
+                    errors++;
+                }
+                gX_GUI_Dialog_FlushPending();
+                if (gX_Test_DialogOkCount != 0
+                    || gX_Test_DialogCancelCount != 1)
+                {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI DIALOG 10 FAIL: Cancel routed %d/%d",
+                        gX_Test_DialogOkCount, gX_Test_DialogCancelCount);
+                    errors++;
+                }
+                if (gX_GUI_Dialog_IsOpen() || gX_GUI_Modal_IsOpen())
+                {
+                    gX_TraceLog(gX_LOG_INFO,
+                        "GUI DIALOG 10 FAIL: Cancel did not close");
+                    errors++;
+                }
+            }
+        }
     }
     for (gX_U32 i = 0; i < 4; i++)
     {

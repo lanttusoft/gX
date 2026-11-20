@@ -237,6 +237,8 @@ gX_I32 gX_GUI_Dialog_Open(const gX_I8 *title, const gX_I8 *message,
     gui.dialogOnOkData = onOkData;
     gui.dialogOnCancel = onCancel;
     gui.dialogOnCancelData = onCancelData;
+    gui.dialogClosePending = 0;
+    gui.dialogCloseConfirmed = 0;
     gui.dialogOpen = true;
     gX_GUI_AddMake(gX_GUI_TEMPLATE_DIALOG, gui.dialogCanvasIndex);
     {
@@ -257,6 +259,8 @@ gX_I32 gX_GUI_Dialog_Open(const gX_I8 *title, const gX_I8 *message,
 gX_I0 gX_GUI_Dialog_Close(gX_I1 confirmed) {
     gX_I0 (*cb)(gX_I0 *userData) = NULL;
     gX_I0 *cbData = NULL;
+    gui.dialogClosePending = 0;
+    gui.dialogCloseConfirmed = 0;
     if (!gui.dialogOpen) return;
     gX_GUI_Trace_Event(confirmed ? "dialog-ok" : "dialog-cancel",
         gui.dialogCanvasIndex, -1, gui.dialogTitle);
@@ -282,7 +286,25 @@ gX_I0 gX_GUI_Dialog_Close(gX_I1 confirmed) {
             gui.canvases.meta[gui.dialogCanvasIndex].DRAW = false;
         }
     }
+    gX_GUI_PointerCapture_Clear();
     if (cb) cb(cbData);
+}
+
+//ai: GX-I114 G1 — a button callback runs inside the element data heap that
+//    owns it; closing synchronously would free that heap before dispatch
+//    returns. Record the intent and let the update boundary close safely.
+gX_I0 gX_GUI_Dialog_RequestClose(gX_I1 confirmed) {
+    if (!gui.dialogOpen) return;
+    gui.dialogClosePending = 1;
+    gui.dialogCloseConfirmed = confirmed;
+}
+
+gX_I0 gX_GUI_Dialog_FlushPending(gX_I0) {
+    if (!gui.dialogClosePending) return;
+    gX_I1 confirmed = gui.dialogCloseConfirmed;
+    gui.dialogClosePending = 0;
+    gui.dialogCloseConfirmed = 0;
+    gX_GUI_Dialog_Close(confirmed);
 }
 
 gX_I1 gX_GUI_Dialog_IsOpen(gX_I0) {

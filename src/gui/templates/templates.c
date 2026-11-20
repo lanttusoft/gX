@@ -688,18 +688,21 @@ gX_I0 gX_GUI_Template_Message(gX_I32 canvasindex) {
 
 //=============================================================================
 // Dialog — modal confirm/alert (F1). Dim backdrop + centered panel with title,
-//   message, OK and optional Cancel. Buttons close via Dialog_Close so the
-//   stored onOk/onCancel fires and the modal stack pops to the menu (if any).
+//   message, OK and optional Cancel. Buttons request close; the update
+//   boundary drains it after dispatch so the stored onOk/onCancel fires and
+//   the modal stack pops to the menu (if any).
 //=============================================================================
 
+//ai: GX-I114 G1 — buttons request close; Dialog_Close would clear the canvas
+//    and free this callback's data heap while dispatch is still on its stack.
 static gX_I0 gX_Dialog_OnOk_Clicked(gX_I0 *arg) {
     (void)arg;
-    gX_GUI_Dialog_Close(true);
+    gX_GUI_Dialog_RequestClose(true);
 }
 
 static gX_I0 gX_Dialog_OnCancel_Clicked(gX_I0 *arg) {
     (void)arg;
-    gX_GUI_Dialog_Close(false);
+    gX_GUI_Dialog_RequestClose(false);
 }
 
 gX_I0 gX_GUI_Template_Dialog(gX_I32 canvasindex);

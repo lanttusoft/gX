@@ -570,6 +570,10 @@ gX_U32  makeAmount;
     //opencode: modal dialog state — one confirm/alert at a time on its own
     //   canvas (blocked background via the modal scope above).
     gX_I1  dialogOpen;
+    //ai: GX-I114 G1 — a button callback may request close, but the canvas and
+    //    its data heap are still executing; the update boundary drains this.
+    gX_I1  dialogClosePending;
+    gX_I1  dialogCloseConfirmed;
     gX_I8  dialogTitle[128];
     gX_I8  dialogMessage[256];
     gX_I8  dialogOkLabel[32];
@@ -754,6 +758,10 @@ gX_I32 gX_GUI_Dialog_Open(const gX_I8 *title, const gX_I8 *message,
     gX_I0 (*onOk)(gX_I0 *userData), gX_I0 *onOkData,
     gX_I0 (*onCancel)(gX_I0 *userData), gX_I0 *onCancelData);
 gX_I0 gX_GUI_Dialog_Close(gX_I1 confirmed);
+//ai: GX-I114 G1 — callbacks request close; the update boundary flushes it
+//    after element dispatch so no callback storage is freed under the caller.
+gX_I0 gX_GUI_Dialog_RequestClose(gX_I1 confirmed);
+gX_I0 gX_GUI_Dialog_FlushPending(gX_I0);
 gX_I1 gX_GUI_Dialog_IsOpen(gX_I0);
 gX_I0 gX_GUI_PointerCapture_Clear(gX_I0);
 gX_I1 gX_GUI_PointerCapture_Begin(gX_I32 canvasID, gX_I32 elementID);

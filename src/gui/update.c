@@ -935,6 +935,11 @@ gX_I0 gX_GUI_Update(gX_I0) {
     }
 
     if (maindata.masterIndexSwitched && !gX_GUI_Modal_IsOpen()) gX_GUI_Focus_First();
+
+    //ai: GX-I114 G1 — drain a dialog close requested inside element dispatch
+    //    only after every canvas update has returned. The dialog canvas and
+    //    its callback data heap are no longer executing at this point.
+    gX_GUI_Dialog_FlushPending();
     if (!input.mouse.leftButton.DOWN) gX_GUI_PointerCapture_Clear();
 
 }
