@@ -131,6 +131,7 @@ Start here:
 - [Color imaging systems audit — 2026-11-20](gfx_color_systems_audit_2026-11.md) — color spaces, HDR/LDR, transfer, exposure/grade and capture boundaries; no P0.
 - [Physics systems audit — 2026-11-20](physics_systems_audit_2026-11.md) — ODE wrapper, events, poses, shapes, feedback and threading; no P0, wrapper not yet general-purpose.
 - [GUI systems audit — 2026-11-20](gui_systems_audit_2026-11.md) — native GUI/editor callbacks, input/focus, layout/draw and persistence; no P0, callback/layout contracts need hardening.
+- [gxmath systems audit — 2026-11-20](gxmath_systems_audit_2026-11.md) — matrix/quaternion conventions, FFT, easing, SDF, SIMD and edge domains; no P0, FFT fallback and easing defects.
 - [Reflection and normal-map contract](reflection_normal_contract.md) — geometric vs shading normal, planar/SSR/IBL spaces and detail-normal rules.
 <!-- //ai: scoped report-only follow-up; raw memory/gate evidence stays external. -->
 - [GFX memory and gate follow-up — November 2026](gfx_memory_gate_audit_2026-11.md) — runtime findings and gate sensitivity.
