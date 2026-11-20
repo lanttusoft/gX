@@ -70,6 +70,7 @@ gX_I32 gX_Tests_Physics_Heightfield(gX_I0);
 gX_I32 gX_Tests_Physics_Thermal(gX_I0);
 gX_I32 gX_Tests_Physics_Fluid(gX_I0);
 gX_I32 gX_Tests_Physics_Events(gX_I0);
+gX_I32 gX_Tests_Physics_EventHistory(gX_I0);
 gX_I32 gX_Tests_Physics_Destroy(gX_I0);
 gX_I32 gX_Tests_Physics_Tuning(gX_I0);
 
@@ -105,6 +106,13 @@ static gX_I32 g_eventsCount_(gX_PhysicsContactPhase phase, gX_U64 tagA, gX_U64 t
         gX_U64 b = g_eventTagB[i];
         if ((a == tagA && b == tagB) || (a == tagB && b == tagA)) n++;
     }
+    return n;
+}
+
+static gX_I32 g_eventsPhaseCount_(gX_PhysicsContactPhase phase) {
+    gX_I32 n = 0;
+    for (gX_U32 i = 0; i < g_eventTotal; i++)
+        if (g_eventPhases[i] == phase) n++;
     return n;
 }
 
@@ -185,6 +193,7 @@ gX_I32 gX_Tests_Physics(gX_I0) {
     errors += gX_Tests_Physics_Thermal();
     errors += gX_Tests_Physics_Fluid();
     errors += gX_Tests_Physics_Events();
+    errors += gX_Tests_Physics_EventHistory();
     errors += gX_Tests_Physics_Destroy();
     errors += gX_Tests_Physics_Tuning();
 
@@ -715,9 +724,10 @@ gX_I32 gX_Tests_Physics_Events(gX_I0) {
         errors++;
     }
 
-    //ai: teleport away → next step fires EXIT for the box/ground pair.
+    //ai: teleport away → next step fires EXIT for the box/ground pair. Keep
+    //   the body clear of the static y=8 fixture so no second pair exists.
     g_eventsReset_();
-    gX_PhysicsBody_SetPosition(box, (gX_F32v3){0.0f, 8.0f, 0.0f});
+    gX_PhysicsBody_SetPosition(box, (gX_F32v3){0.0f, 12.0f, 0.0f});
     g_step_(world, 1);
     if (g_eventsCount_(gX_PHYSICS_PHASE_EXIT, 0xABCDu, 1u) != 1) {
         gX_TraceLog(gX_LOG_ERROR, "FAIL: box EXIT after teleport count=%d (expected 1)",
@@ -803,6 +813,149 @@ gX_I32 gX_Tests_Physics_Events(gX_I0) {
     gX_PhysicsCollider_Destroy(world, ground);
     gX_PhysicsWorld_Destroy(world);
     gX_TraceLog(gX_LOG_INFO, "GX_TESTS: physics events — %d errors", errors);
+    return errors;
+}
+
+//ai: GX-I113 E1 — exact pair history. A persistent pair must be ENTER once,
+//   STAY on every continuous step, EXIT on separation, and no event after
+//   deletion. The 17-pair arm exercises both independently grown buffers.
+gX_I32 gX_Tests_Physics_EventHistory(gX_I0) {
+    gX_I32 errors = 0;
+    gX_PhysicsWorld world = gX_PhysicsWorld_Create();
+    if (world.internal == 0) return 0;
+    gX_PhysicsWorld_SetGravity(world, (gX_F32v3){0.0f, 0.0f, 0.0f});
+    gX_PhysicsWorld_SetEventCallback(world, physicsTestEventCB_, NULL);
+
+    gX_PhysicsCollider sensor = gX_PhysicsWorld_AddStaticBox(world,
+        (gX_F32v3){2.0f, 2.0f, 2.0f}, (gX_F32v3){0.0f, 0.0f, 0.0f});
+    gX_PhysicsCollider_SetSensor(sensor, 1);
+    gX_PhysicsCollider_SetUserTag(sensor, 0xB2u);
+    gX_PhysicsBody body = gX_PhysicsBody_AddBox(world,
+        (gX_F32v3){0.5f, 0.5f, 0.5f}, 1.0f,
+        (gX_F32v3){0.0f, 0.0f, 0.0f});
+    gX_PhysicsBody_SetUserTag(body, 0xA1u);
+    gX_PhysicsBody_SetAutoDisable(body, 0);
+    if (sensor.internal == 0 || body.internal == 0) {
+        gX_TraceLog(gX_LOG_ERROR, "FAIL: event-history fixture creation");
+        errors++;
+    } else {
+        g_eventsReset_();
+        g_step_(world, 1);
+        if (g_eventTotal != 1
+            || g_eventPhases[0] != gX_PHYSICS_PHASE_ENTER
+            || g_eventCounts[0] == 0
+            || g_eventsCount_(gX_PHYSICS_PHASE_ENTER, 0xA1u, 0xB2u) != 1) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "FAIL: event-history ENTER phase total=%u", g_eventTotal);
+            errors++;
+        }
+        for (gX_I32 i = 0; i < 2; i++) {
+            g_eventsReset_();
+            g_step_(world, 1);
+            if (g_eventTotal != 1
+                || g_eventPhases[0] != gX_PHYSICS_PHASE_STAY
+                || g_eventCounts[0] == 0) {
+                gX_TraceLog(gX_LOG_ERROR,
+                    "FAIL: event-history STAY[%d] total=%u phase=%d", i,
+                    g_eventTotal,
+                    g_eventTotal ? (gX_I32)g_eventPhases[0] : -1);
+                errors++;
+            }
+        }
+
+        gX_PhysicsBody_SetPosition(body, (gX_F32v3){10.0f, 0.0f, 0.0f});
+        g_eventsReset_();
+        g_step_(world, 1);
+        if (g_eventTotal != 1
+            || g_eventPhases[0] != gX_PHYSICS_PHASE_EXIT
+            || g_eventCounts[0] != 0) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "FAIL: event-history EXIT total=%u", g_eventTotal);
+            errors++;
+        }
+
+        gX_PhysicsBody_SetPosition(body, (gX_F32v3){0.0f, 0.0f, 0.0f});
+        g_eventsReset_();
+        g_step_(world, 1);
+        if (g_eventTotal != 1
+            || g_eventPhases[0] != gX_PHYSICS_PHASE_ENTER
+            || g_eventCounts[0] == 0) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "FAIL: event-history re-ENTER total=%u", g_eventTotal);
+            errors++;
+        }
+
+        g_eventsReset_();
+        gX_PhysicsCollider_Destroy(world, sensor);
+        sensor = gX_PHYSICS_COLLIDER_NULL;
+        g_step_(world, 1);
+        if (g_eventTotal != 0) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "FAIL: event-history deletion emitted %u events", g_eventTotal);
+            errors++;
+        }
+    }
+    if (body.internal != 0) gX_PhysicsBody_Destroy(world, body);
+    if (sensor.internal != 0) gX_PhysicsCollider_Destroy(world, sensor);
+    gX_PhysicsWorld_Destroy(world);
+
+    gX_PhysicsWorld many = gX_PhysicsWorld_Create();
+    if (many.internal == 0) return errors;
+    gX_PhysicsWorld_SetGravity(many, (gX_F32v3){0.0f, 0.0f, 0.0f});
+    gX_PhysicsWorld_SetEventCallback(many, physicsTestEventCB_, NULL);
+    gX_PhysicsBody manyBody = gX_PhysicsBody_AddBox(many,
+        (gX_F32v3){0.5f, 0.5f, 0.5f}, 1.0f,
+        (gX_F32v3){0.0f, 0.0f, 0.0f});
+    gX_PhysicsBody_SetUserTag(manyBody, 0xA3u);
+    gX_PhysicsBody_SetAutoDisable(manyBody, 0);
+    gX_PhysicsCollider sensors[17];
+    for (gX_I32 i = 0; i < 17; i++) {
+        sensors[i] = gX_PhysicsWorld_AddStaticBox(many,
+            (gX_F32v3){0.75f, 0.75f, 0.75f},
+            (gX_F32v3){(gX_F32)(i - 8) * 0.05f, 0.0f, 0.0f});
+        gX_PhysicsCollider_SetSensor(sensors[i], 1);
+        gX_PhysicsCollider_SetUserTag(sensors[i], (gX_U64)(0x100 + i));
+    }
+    if (manyBody.internal == 0) {
+        gX_TraceLog(gX_LOG_ERROR, "FAIL: event-history many-pair body");
+        errors++;
+    } else {
+        g_eventsReset_();
+        g_step_(many, 1);
+        if (g_eventTotal != 17
+            || g_eventsPhaseCount_(gX_PHYSICS_PHASE_ENTER) != 17) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "FAIL: event-history many ENTER total=%u", g_eventTotal);
+            errors++;
+        }
+        for (gX_I32 i = 0; i < 2; i++) {
+            g_eventsReset_();
+            g_step_(many, 1);
+            if (g_eventTotal != 17
+                || g_eventsPhaseCount_(gX_PHYSICS_PHASE_STAY) != 17) {
+                gX_TraceLog(gX_LOG_ERROR,
+                    "FAIL: event-history many STAY[%d] total=%u", i,
+                    g_eventTotal);
+                errors++;
+            }
+        }
+        g_eventsReset_();
+        gX_PhysicsCollider_Destroy(many, sensors[0]);
+        g_step_(many, 1);
+        if (g_eventTotal != 16
+            || g_eventsPhaseCount_(gX_PHYSICS_PHASE_EXIT) != 0) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "FAIL: event-history many deletion total=%u", g_eventTotal);
+            errors++;
+        }
+    }
+    if (manyBody.internal != 0) gX_PhysicsBody_Destroy(many, manyBody);
+    for (gX_I32 i = 1; i < 17; i++)
+        if (sensors[i].internal != 0) gX_PhysicsCollider_Destroy(many, sensors[i]);
+    gX_PhysicsWorld_Destroy(many);
+
+    gX_TraceLog(gX_LOG_INFO,
+        "GX_TESTS: physics event history — %d errors", errors);
     return errors;
 }
 

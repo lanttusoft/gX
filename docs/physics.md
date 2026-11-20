@@ -64,7 +64,16 @@ convex/tri-mesh bodies, static colliders, ground planes, heightfield terrain,
 materials, collision
 filters, sensors, user tags, forces/torques, raycasts, joints (ball/hinge/
 slider/universal/fixed/hinge2/AMotor/piston), and ENTER/STAY/EXIT contact
-events. The piston is a slide along its axis plus a free rotation about it
+events.
+
+<!-- //ai: GX-I113 E1 contact-pair history semantics. -->
+Contact events are pair transitions, not per-contact reports: a pair
+fires ENTER once, STAY on each later step while it keeps colliding, and EXIT
+on the first step it separates. The previous/current pair sets have
+independent capacities; if a set cannot grow, that step suppresses invented
+transitions, retains the last complete history and retries next step, and
+destroying a body or collider purges its pairs silently. The piston is a
+slide along its axis plus a free rotation about it
 (the drill/screw DOF): the group-1 params drive the slide, the *2 variants
 the rotation (ODE measures the rotation from an arbitrary reference — use
 rates). The heightfield builder samples a caller grid row-major (x fastest),
@@ -654,7 +663,9 @@ addition as `tanh (atanh u + atanh v)` — in
 
 - `./build/gX_build --test-only` — wrapper suites: world isolation/settling,
   joints (anchor/axis round-trips, limits), forces, raycast, sensors, contact
-  events (ENTER/STAY/EXIT, sensor pairs, destroy-mid-contact), the ragdoll
+  events (ENTER/STAY/EXIT, sensor pairs, destroy-mid-contact) and the exact
+  pair-history contract (one ENTER, per-step STAY, teleport EXIT, no event
+  after deletion, and >16-pair growth on both buffers), the ragdoll
   articulation (T-pose layout, settle bounds, disable/destroy, the rescaled
   tonne-convention bone masses), the element
   table invariants (density/molar mass plus thermal, contact, look and
@@ -738,10 +749,10 @@ admission and editor-number validation need transactional bounds.
 
 The authored single-threaded sandbox, primitive settling, ordinary serial
 joints, shape-relative COM placement and the one-way water force/visual split
-remain credible within their documented scope. First slice: pair-history
-repair plus an exact ENTER/STAY/EXIT CPU gate, then feedback lifetime and
-asymmetric pose/geometry tests. Do not start with a solver rewrite,
-multithreading or a new water simulation. Full report:
+remain credible within their documented scope. E1 (pair-history repair plus
+the exact ENTER/STAY/EXIT CPU gate) is implemented; feedback lifetime,
+asymmetric pose/geometry and the remaining P1s are still open. Do not start
+with a solver rewrite, multithreading or a new water simulation. Full report:
 [`physics_systems_audit_2026-11.md`](physics_systems_audit_2026-11.md).
 
 ## Deferred (gameX side, not ported yet)

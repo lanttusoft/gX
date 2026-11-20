@@ -77,7 +77,14 @@ typedef struct gX_PhysicsWorldData_ {
     gX_PhysicsPair_ *pairsNow;    // pairs colliding this step
     gX_U32 pairCountPrev;
     gX_U32 pairCountNow;
-    gX_U32 pairCapacity;
+    //ai: capacities belong to their buffers; swapping the pointers must swap
+    //    the matching capacity or a null buffer can satisfy the capacity fast path.
+    gX_U32 pairCapacityPrev;
+    gX_U32 pairCapacityNow;
+    //ai: an allocation failure invalidates one step's history. Suppress EXIT
+    //    and retry from the last complete previous set instead of inventing
+    //    a transition from partial data.
+    gX_I1 pairHistoryDegraded;
     //ai: joint feedback registry — ODE writes into caller-owned structures,
     //   so the world owns one per enabled joint (freed at world destroy,
     //   pruned when a joint is destroyed).
@@ -295,23 +302,27 @@ static void nearCallback(gX_I0 *data, dGeomID o1, dGeomID o2) {
     if (state->eventCB && numc > 0) {
         dGeomID cA, cB;
         pairCanonical_(o1, o2, &cA, &cB);
-        if (!pairFind_(state->pairsNow, state->pairCountNow, cA, cB)) {
-            if (pairGrow_(&state->pairsNow, &state->pairCapacity,
+        if (!pairFind_(state->pairsNow, state->pairCountNow, cA, cB)
+            && !state->pairHistoryDegraded) {
+            if (!pairGrow_(&state->pairsNow, &state->pairCapacityNow,
                     state->pairCountNow + 1)) {
+                state->pairHistoryDegraded = 1;
+                state->pairCountNow = 0;
+            } else {
                 state->pairsNow[state->pairCountNow].gA = cA;
                 state->pairsNow[state->pairCountNow].gB = cB;
                 state->pairCountNow++;
+                gX_PhysicsContactEvent event;
+                event.phase = pairFind_(state->pairsPrev, state->pairCountPrev,
+                    cA, cB) ? gX_PHYSICS_PHASE_STAY : gX_PHYSICS_PHASE_ENTER;
+                event.bodyA = pb1;
+                event.bodyB = pb2;
+                event.tagA = data1 ? data1->userTag : 0u;
+                event.tagB = data2 ? data2->userTag : 0u;
+                event.contactCount = (gX_U32)numc;
+                event.contacts = gxc;
+                state->eventCB(state->eventUserData, &event);
             }
-            gX_PhysicsContactEvent event;
-            event.phase = pairFind_(state->pairsPrev, state->pairCountPrev,
-                cA, cB) ? gX_PHYSICS_PHASE_STAY : gX_PHYSICS_PHASE_ENTER;
-            event.bodyA = pb1;
-            event.bodyB = pb2;
-            event.tagA = data1 ? data1->userTag : 0u;
-            event.tagB = data2 ? data2->userTag : 0u;
-            event.contactCount = (gX_U32)numc;
-            event.contacts = gxc;
-            state->eventCB(state->eventUserData, &event);
         }
     }
 
@@ -522,7 +533,14 @@ gX_I0 gX_PhysicsWorld_Step(gX_PhysicsWorld world, gX_F32 dt) {
 
 //opencode: after collision detection, fire EXIT for pairs that stopped
 //   colliding this step, then roll the pair sets for the next step.
+//ai: a degraded step keeps the last complete previous set and retries next
+//   step; firing EXIT or rolling partial history would fabricate transitions.
 static gX_I0 sweepEvents_(gX_PhysicsWorldData_ *state) {
+    if (state->pairHistoryDegraded) {
+        state->pairCountNow = 0;
+        state->pairHistoryDegraded = 0;
+        return;
+    }
     if (state->eventCB) {
         for (gX_U32 i = 0; i < state->pairCountPrev; i++) {
             dGeomID gA = state->pairsPrev[i].gA;
@@ -548,6 +566,9 @@ static gX_I0 sweepEvents_(gX_PhysicsWorldData_ *state) {
     gX_PhysicsPair_ *tmp = state->pairsPrev;
     state->pairsPrev = state->pairsNow;
     state->pairsNow = tmp;
+    gX_U32 capacityTmp = state->pairCapacityPrev;
+    state->pairCapacityPrev = state->pairCapacityNow;
+    state->pairCapacityNow = capacityTmp;
     state->pairCountPrev = state->pairCountNow;
     state->pairCountNow = 0;
 }
