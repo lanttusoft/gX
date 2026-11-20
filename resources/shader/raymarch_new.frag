@@ -12,7 +12,8 @@
 #ifndef CF_HYBRID_MASK
 #define CF_HYBRID_MASK 0
 #endif
-#if CF_OBJECTS || CF_LIGHTS
+//ai: vegetation uses the basic cone/cylinder SDFs even when objects/lights are off.
+#if CF_OBJECTS || CF_LIGHTS || CF_VEGETATION
 #include "common/sdf_basic.glsl"
 #endif
 #if CF_OBJECTS || CF_SDF_SMOOTH || CF_SDF_REPEAT
@@ -414,7 +415,8 @@ float rmSdTerrain(vec3 p, float dist) {
     float slopeBound = 16.0 * abs(amp * uvScale)
         * max(abs(terrainScale.x), abs(terrainScale.z));
     return (p.y - amp * h) / sqrt(1.0 + 2.0 * slopeBound * slopeBound);
-#elif CF_FBMNOISE3D
+#else
+#if CF_FBMNOISE3D
     float n = 0.0;
     float f = freqScale * terrainScale.x;
     float a = 1.0;
@@ -430,6 +432,7 @@ float rmSdTerrain(vec3 p, float dist) {
 #else
     vec2 uv = freqScale * terrainScale.xz * sampleXZ;
     return p.y - amp * rmPNoise(uv, int(terrainParameters.z));
+#endif
 #endif
 }
 

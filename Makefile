@@ -222,6 +222,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_fps_matrix.py
 	#ai: GX-I108 texture identity, dedup and explicit lifetime contract.
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
+	#ai: GX-I111 raymarch vegetation/noise permutation dependency contract.
+	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -461,6 +463,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_fps_matrix.py
 	#ai: GX-I108 texture identity, dedup and explicit lifetime contract.
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
+	#ai: GX-I111 raymarch vegetation/noise permutation dependency contract.
+	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
