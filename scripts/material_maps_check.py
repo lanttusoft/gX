@@ -100,8 +100,14 @@ def main():
         return path
 
     def detail_env(path):
+        #ai: the exact off/off-kept and mix A/Bs need one stable frame. With
+        #    real dt and auto-exposure the extra injected textures changed the
+        #    startup/adaptation trajectory and shifted the whole image by one
+        #    code, which is a capture artifact rather than a detail-map leak.
         return audit.scene_env({
             "GX_T_TAA": "0",
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_T_BLOOMAE": "0",
             "GX_GFX_PRESET_LOAD": str(path),
             "GX_GFX_PANEL_SCENE": "0",
             "GX_GFX_PANEL_INSPECTOR": "0",
