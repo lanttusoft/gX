@@ -1,7 +1,8 @@
 # gX color imaging systems — read-only audit
 
-Status: read-only audit at `414affc`; C1 opt-in glTF color decode and C4
-black-vs-missing implemented 2026-11-20, remaining findings open.
+Status: read-only audit at `414affc`; C1 opt-in glTF color decode, C3
+legacy direct-LDR tagging and C4 black-vs-missing implemented 2026-11-20,
+remaining findings open.
 
 <!-- //ai: audit draft; findings are from source and offline checks, not an admission. -->
 
@@ -191,3 +192,11 @@ no-map uniform branch the planar raw fill also uses: black, gray and missing
 factor panels stay separated, and `GX_T_NO_ALBEDO_MAP` is a diagnostic hook,
 not a production default. `test_albedo_black_contract.py` and the C albedo test
 cover the zero/white/alpha contract.
+
+C3 now names the no-HDR producer `GX_DISPLAY_PRODUCER_LDR_UNENCODED` and records
+`unencoded=1 exposure=0 transfer=0` on the display trace; the editor labels the
+route and `fog_sky_check` requires the fields. This is the explicit legacy-route
+contract, not visual parity: the direct target is still clipped linear-UNORM and
+is not encoded beauty. A separate linear staging image (or float staging for
+full HDR range) remains the parity follow-up. No per-material gamma or
+self-sampling RT was added.

@@ -9439,6 +9439,9 @@ static gX_I0 gfx_bloom_panel(gX_RendererGFX *gfx) {
     gX_I1 bloom = gfx->state.ENABLE_BLOOM ? 1 : 0;
     if (ImGui::Checkbox("enable HDR composite + bloom", (bool *)&bloom))
         gfx->state.ENABLE_BLOOM = bloom;
+    if (gfx->common.displayTarget == &gfx->sceneColorLDR.wrapper.rt)
+        gfx_text_disabled_wrapped(
+            "Direct LDR: legacy unencoded UNORM; no exposure or transfer applied.");
     ImGui::DragFloat("threshold", &gfx->bloom.threshold, 0.01f, 0.0f, 4.0f);
     ImGui::DragFloat("knee", &gfx->bloom.knee, 0.01f, 0.0f, 1.0f);
     ImGui::DragFloat("intensity##bloom", &gfx->bloom.intensity, 0.01f, 0.0f, 4.0f);

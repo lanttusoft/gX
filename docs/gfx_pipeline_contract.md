@@ -228,6 +228,16 @@ Rules:
    alone is insufficient. A failed display route must log and fall back
    explicitly, not write the wrong target.
 
+**Direct LDR exception (legacy, unencoded):** when no HDR producer is active,
+the scene shader writes `sceneColorLDR` as linear-UNORM RGBA8. That target is
+clipped at 1 and has not received display exposure, a tone operator or a
+transfer encode. Present consumes it as a pass-through producer; it is not
+encoded display beauty and is not parity with Neutral. The trace records
+`DISPLAY: LDR target=… unencoded=1 exposure=0 transfer=0`, and the editor labels
+the route. Visual parity requires a separate linear staging image (or float
+staging for full HDR range) and is a later slice; no per-material gamma,
+self-sampling RT or UI encode is allowed as a shortcut.
+
 ### Asset color interpretation
 
 | Asset role | Space | Owner | Default / opt-in |
@@ -278,7 +288,7 @@ control for in-processing effects. The expected debug workflow is:
 | Bloom is HDR compose only | **Implemented:** `gfx_bloom_composite.frag` only adds bloom/SSGI into `hdrComposite` | None in this slice |
 | Raw is always available | **Implemented:** Raw operator + reversible Raw look + `ENABLE_RAW_OUTPUT`; TAA jitter/history, optional post, bloom and fog are bypassed without mutating authored flags | Raw preset authoring if needed |
 | Post is independently optional | **Implemented:** the Raw effective mask covers optional post and fog; SSR/SSAO/SSGI remain authored and soloable while Raw is active | Optional per-effect solo shortcuts |
-| HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap | Rename/retarget: sceneHDR → hdrComposite → displayLDR |
+| HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap. The direct no-HDR LDR producer is explicitly legacy unencoded, not display beauty | Rename/retarget: sceneHDR → hdrComposite → displayLDR; parity staging is separate |
 | Volume fog is HDR compose | Added after tonemap in the current chain | Move before display when feasible |
 | TAA/DOF/MB are post-display | Run after present on the composite target; TAA writes only the actual caller RT/canvas and history, and invalidates atmosphere/sky edits before jitter selection | Keep as LDR post, document, or move to HDR in a separate slice |
 | Particles are scene content | Drawn after present | Move to HDR scene or declare an HDR overlay sub-stage |

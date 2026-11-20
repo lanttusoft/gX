@@ -433,9 +433,9 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     Bloom_AutoExposure_Update(gfx);
 
     //ai: no HDR target means the scene rendered directly to the LDR target.
-    //    That target is already display-referred; presenting it directly is
-    //    the LDR path, not a missing display transform. The pure producer
-    //    route keeps HDR first and never turns LDR into an HDR fallback.
+    //    That is a legacy linear-UNORM pass-through: RGBA8 storage, exposure,
+    //    tone and transfer are not applied. Present it only as that explicit
+    //    route, never as encoded beauty or an HDR fallback.
     gX_I1 hdrLoaded = gfx->bloom.hdrScene.wrapper.loadingState.loaded
         && gfx->bloom.hdrScene.wrapper.rt.id != 0
         && gfx->bloom.hdrScene.wrapper.rt.texture.id != 0
@@ -447,12 +447,12 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         && gfx->sceneColorLDR.wrapper.rt.texture.width > 0
         && gfx->sceneColorLDR.wrapper.rt.texture.height > 0;
     gX_RendererGFX_DisplayRouter_ProducerResult producer = gX_RendererGFX_DisplayRouter_Producer(hdrLoaded, ldrValid);
-    if (producer == GX_DISPLAY_PRODUCER_LDR) {
+    if (producer == GX_DISPLAY_PRODUCER_LDR_UNENCODED) {
         gfx->common.displayTarget = &gfx->sceneColorLDR.wrapper.rt;
         gfx->common.displayFresh = 1;
         if (getenv("GX_TONEMAP_TRACE"))
             gX_TraceLog(gX_LOG_NOTICE,
-                "DISPLAY: LDR target=%u",
+                "DISPLAY: LDR target=%u unencoded=1 exposure=0 transfer=0",
                 gfx->sceneColorLDR.wrapper.rt.texture.id);
         GX_PROFILE_ZONE_END("gfx:bloom");
         return;

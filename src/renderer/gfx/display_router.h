@@ -66,19 +66,21 @@ static inline gX_RendererGFX_DisplayRouter_AdmitResult gX_RendererGFX_DisplayRou
     return GX_DISPLAY_ADMIT_OK;
 }
 
-//ai: producer route. A loaded HDR scene always takes the display transform;
-//    the LDR target is a genuine alternate producer, never an HDR fallback.
+//ai: producer route. A loaded HDR scene always takes the display transform.
+//    LDR_UNENCODED is the legacy direct route: the scene shader wrote RGBA8
+//    linear-UNORM, clipped at 1, with no exposure/tone/transfer. It is a real
+//    producer but not encoded display beauty and not parity with Neutral.
 typedef enum gX_RendererGFX_DisplayRouter_ProducerResult {
     GX_DISPLAY_PRODUCER_NONE = 0,
     GX_DISPLAY_PRODUCER_HDR,
-    GX_DISPLAY_PRODUCER_LDR
+    GX_DISPLAY_PRODUCER_LDR_UNENCODED
 } gX_RendererGFX_DisplayRouter_ProducerResult;
 
 static inline gX_RendererGFX_DisplayRouter_ProducerResult gX_RendererGFX_DisplayRouter_Producer(
     int hdrLoaded, int ldrValid)
 {
     if (hdrLoaded) return GX_DISPLAY_PRODUCER_HDR;
-    if (ldrValid) return GX_DISPLAY_PRODUCER_LDR;
+    if (ldrValid) return GX_DISPLAY_PRODUCER_LDR_UNENCODED;
     return GX_DISPLAY_PRODUCER_NONE;
 }
 

@@ -125,6 +125,9 @@ def check_arm(name, image, log, hdr):
     else:
         if "DISPLAY: LDR target=" not in log:
             failures.append(f"{name}: LDR display trace missing")
+        for field in ("unencoded=1", "exposure=0", "transfer=0"):
+            if field not in log:
+                failures.append(f"{name}: LDR trace missing {field}")
     return failures, (sky, far, mid, near), (far_res, mid_res, near_res)
 
 

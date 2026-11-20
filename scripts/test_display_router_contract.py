@@ -54,8 +54,8 @@ int main(void) {
         "producer-hdr-first");
     check(gX_RendererGFX_DisplayRouter_Producer(1, 0) == GX_DISPLAY_PRODUCER_HDR,
         "producer-hdr");
-    check(gX_RendererGFX_DisplayRouter_Producer(0, 1) == GX_DISPLAY_PRODUCER_LDR,
-        "producer-ldr");
+    check(gX_RendererGFX_DisplayRouter_Producer(0, 1)
+        == GX_DISPLAY_PRODUCER_LDR_UNENCODED, "producer-ldr-unencoded");
     check(gX_RendererGFX_DisplayRouter_Producer(0, 0) == GX_DISPLAY_PRODUCER_NONE,
         "producer-none");
 
@@ -111,6 +111,14 @@ class DisplayRouterContract(unittest.TestCase):
         self.assertIn("gX_RendererGFX_DisplayRouter_Present(", self.pipeline)
         self.assertIn("gX_RendererGFX_DisplayRouter_SceneCopy(", self.pipeline)
         self.assertIn("gX_RendererGFX_DisplayRouter_SameImage(", self.pipeline)
+
+    def test_ldr_route_is_tagged_unencoded(self):
+        self.assertIn("GX_DISPLAY_PRODUCER_LDR_UNENCODED", self.header)
+        self.assertIn("unencoded=1 exposure=0 transfer=0", self.bloom)
+        self.assertIn("legacy linear-UNORM pass-through", self.bloom)
+        self.assertNotIn("already display-referred", self.bloom)
+        self.assertIn("Direct LDR: legacy unencoded UNORM",
+                      (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text())
 
     def test_truth_table_compiles_and_runs(self):
         compiler = os.environ.get("CC", "cc")
