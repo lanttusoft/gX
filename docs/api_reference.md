@@ -314,6 +314,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   Model parameter `gltfColorDecode` (default false) applies that path to glTF
   base-color and emissive maps on load/reload. Normal, height, ORM, roughness,
   metalness and AO maps remain raw; legacy presets do not set the field.
+- `gX_RendererGFX_AlbedoTint_Apply` — applies per-model gain and tint to a
+  material base color. A zero base or tint remains authored black; only a
+  genuinely absent material color defaults to white at bind time.
 - `gX_RendererGFX_*` — 3D forward PBR: Model_Add/AddGeneratedMesh,
   Light_Add, Light_Orbit_Update and LightShading_Build (transient LED cluster
   shade list; authored lights, markers, shadows and cookies stay separate),

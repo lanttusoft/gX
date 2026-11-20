@@ -228,6 +228,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
 	#ai: GX-I112 color/data map interpretation and exact IEC sRGB KAT.
 	python3 -m unittest discover -s scripts -p test_color_decode_contract.py
+	#ai: GX-I112 C4 zero albedo is black, not an absence sentinel.
+	python3 -m unittest discover -s scripts -p test_albedo_black_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -471,6 +473,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
 	#ai: GX-I112 color/data map interpretation and exact IEC sRGB KAT.
 	python3 -m unittest discover -s scripts -p test_color_decode_contract.py
+	#ai: GX-I112 C4 zero albedo is black, not an absence sentinel.
+	python3 -m unittest discover -s scripts -p test_albedo_black_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.

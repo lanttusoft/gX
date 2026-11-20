@@ -320,6 +320,8 @@ uniform vec4  rimColor = vec4(1.0);
 uniform float rimIntensity = 0.5;
 uniform float rimPower = 2.0;
 
+//ai: zero is a valid authored base color; missing material color is white at
+//    the C binding boundary, never inferred from a black texel/factor.
 uniform vec4 albedoColor, metalnessColor;
 
 uniform int lightsAmount = 0;
@@ -1418,7 +1420,6 @@ void main() {
         return;
     }
     vec3 baseAlbedo = albedoColor.rgb;
-    if (hasAlbedoMap == 0 && length(baseAlbedo) < 0.001) baseAlbedo = vec3(1.0);
     vec4 vc = fs_in.fragColor;
     if (vc.r == 0.0 && vc.g == 0.0 && vc.b == 0.0 && vc.a == 0.0) vc = vec4(1.0);
     vec4 color = vc * vec4(baseAlbedo, 1.0);
@@ -1500,7 +1501,6 @@ void main() {
         return;
     }
     vec3 baseAlbedo = albedoColor.rgb;
-    if (hasAlbedoMap == 0 && length(baseAlbedo) < 0.001) baseAlbedo = vec3(1.0);
     vec4 vc = fs_in.fragColor;
     if (vc.r == 0.0 && vc.g == 0.0 && vc.b == 0.0 && vc.a == 0.0) vc = vec4(1.0);
     vec4 baseColor = vc * vec4(baseAlbedo, 1.0);

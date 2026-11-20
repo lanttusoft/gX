@@ -623,7 +623,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "glTF base-color/emissive sRGB decode with data-map control."
+description = "glTF color decode plus black-vs-missing base color and data-map control."
 
 [gate.particle-velocity]
 script = "particle_velocity_check.py"

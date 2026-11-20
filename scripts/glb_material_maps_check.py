@@ -122,7 +122,7 @@ int main(void)
 #ai: generate owned multi-material GLBs with controllable factors, maps and checker albedo.
 def fixture(path, emissive_tail=False, textureless=False, water_material=False, material_order=None,
             surface_case=None, surface_uniform=False, albedo_pattern=False,
-            large_material_count=0, albedo_gray=None):
+            large_material_count=0, albedo_gray=None, factor_panel_colors=None):
     binary = bytearray()
     views, accessors, primitives, images = [], [], [], []
 
@@ -192,7 +192,12 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
         material = {'name': 'owned_panel_'+str(panel) if panel >= 0
                     else 'owned_unused_'+str(material_index), 'doubleSided': True}
         if surface_case == 'factor':
-            pbr['baseColorFactor'] = factor_colors[panel] if panel >= 0 else [1, 1, 1, 1]
+            if factor_panel_colors is None:
+                pbr['baseColorFactor'] = factor_colors[panel] if panel >= 0 else [1, 1, 1, 1]
+            elif panel < 0:
+                pbr['baseColorFactor'] = [1, 1, 1, 1]
+            elif factor_panel_colors[panel] is not None:
+                pbr['baseColorFactor'] = factor_panel_colors[panel]
         elif surface_case in scalar_factors:
             if panel >= 0:
                 value = scalar_factors[surface_case][0 if surface_uniform else panel]

@@ -1,7 +1,7 @@
 # gX color imaging systems — read-only audit
 
-Status: read-only audit at `414affc`; C1 opt-in glTF color decode implemented
-2026-11-20, remaining findings open.
+Status: read-only audit at `414affc`; C1 opt-in glTF color decode and C4
+black-vs-missing implemented 2026-11-20, remaining findings open.
 
 <!-- //ai: audit draft; findings are from source and offline checks, not an admission. -->
 
@@ -183,3 +183,11 @@ legacy 2.2 transfer default are unchanged. `test_color_decode_contract.py`
 covers the role matrix and IEC sRGB points; `gfx-color-decode-check` is the
 paired GPU witness (mid-gray albedo must darken, normal-map-only fixture must
 stay byte-identical). C2–C10 remain open.
+
+C4 removes the shader's zero-to-white base-color fallback from both forward
+arms. Black is now preserved, while a genuinely absent material slot still
+defaults to white at the C binding boundary. The paired GPU witness forces the
+no-map uniform branch the planar raw fill also uses: black, gray and missing
+factor panels stay separated, and `GX_T_NO_ALBEDO_MAP` is a diagnostic hook,
+not a production default. `test_albedo_black_contract.py` and the C albedo test
+cover the zero/white/alpha contract.

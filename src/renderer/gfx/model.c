@@ -618,6 +618,8 @@ gX_I0 gX_RendererGFX_Model_MeshSurface(gX_RendererGFX_Model *model, gX_Shader sh
     return;
 }
 
+static gX_I1 gfx_model_force_no_albedo(void);
+
 //ai: bind each primitive's GLB maps, apply overrides, and optionally select one diagnostic material.
 gX_I0 gX_RendererGFX_Model_MeshBindMaps(gX_RendererGFX_Model *model,
     gX_Shader shaderProg,
@@ -670,6 +672,8 @@ gX_I0 gX_RendererGFX_Model_MeshBindMaps(gX_RendererGFX_Model *model,
             boundMaps[mapIndex] = textureID;
         }
     }
+    if (gfx_model_force_no_albedo())
+        mapFlags &= ~(1 << gX_MATERIAL_MAP_ALBEDO);
     if (boundFlags && *boundFlags != mapFlags)
     {
         gX_RHI_Shader_Use(shaderProg.id);
@@ -1119,6 +1123,18 @@ static gX_I0 Model_GenerateMissingUVs(gX_RendererGFX_Model *model)
         gX_TraceLog_GFX(gX_LOG_INFO,
             "UVGEN: '%s' generated spherical TEXCOORD_0 for %d mesh(es)",
             model->path, generated);
+}
+
+static gX_I1 gfx_model_force_no_albedo(void)
+{
+    static gX_I1 checked = 0;
+    static gX_I1 forced = 0;
+    if (!checked) {
+        const gX_I8 *hook = getenv("GX_T_NO_ALBEDO_MAP");
+        forced = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+        checked = 1;
+    }
+    return forced;
 }
 
 static gX_I1 gfx_model_path_is_gltf(const gX_I8 *path)
@@ -2279,7 +2295,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         if (rshader->locations.parallaxModeLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.parallaxModeLoc,
                 model->params.parallaxMode);
-        gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasAlbedoMapLoc, model->params.hasAlbedoMap);
+        gX_Shader_SetValue_Int(shaderProg,
+            rshader->locations.hasAlbedoMapLoc,
+            gfx_model_force_no_albedo() ? 0 : model->params.hasAlbedoMap);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasMetalnessMapLoc, model->params.hasMetalnessMap);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.albedoFactorLoc, model->params.albedo);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.metalnessFactorLoc, model->params.metalness);
@@ -3047,7 +3065,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             {
                 const gX_I8 *Names[] = {"emissiveFactor", "emissiveColor", "enablePhong",
                     "usePBR", "hasLightmap", "enableReflections", "enableRefraction",
-                    "hasAlbedoMap", "enableAlphaTest", "alphaCutoff", "blendOpacity"};
+                    "hasAlbedoMap", "albedoColor", "enableAlphaTest",
+                    "alphaCutoff", "blendOpacity"};
                 gX_I32 TraceMaterial = model->glbData
                     ? gfx_glb_material_index((gX_I32)matIdx, m.materialCount,
                         model->glbData->sourceMaterialCount) : -1;

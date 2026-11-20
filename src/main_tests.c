@@ -567,6 +567,34 @@ static gX_I32 gX_Tests_TextureRegistry(gX_I0)
     return errors;
 }
 
+//ai: GX-I112 C4 — a zero base/tint is authored black, not a missing-value
+//    sentinel; white remains the identity default.
+static gX_I32 gX_Tests_AlbedoBlackContract(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Color black = {0, 0, 0, 255};
+    gX_Color white = {255, 255, 255, 255};
+    gX_Color nearBlack = {1, 1, 1, 255};
+    gX_Color result = gX_RendererGFX_AlbedoTint_Apply(black, 1.0f, white);
+    if (result.r != 0 || result.g != 0 || result.b != 0 || result.a != 255)
+        errors++;
+    result = gX_RendererGFX_AlbedoTint_Apply(white, 1.0f, black);
+    if (result.r != 0 || result.g != 0 || result.b != 0 || result.a != 255)
+        errors++;
+    result = gX_RendererGFX_AlbedoTint_Apply(white, 1.0f, white);
+    if (result.r != 255 || result.g != 255 || result.b != 255
+        || result.a != 255) errors++;
+    result = gX_RendererGFX_AlbedoTint_Apply(white, 1.0f, nearBlack);
+    if (result.r != 1 || result.g != 1 || result.b != 1) errors++;
+    result = gX_RendererGFX_AlbedoTint_Apply(
+        (gX_Color){10, 20, 30, 128}, 1.0f, black);
+    if (result.a != 128) errors++;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "ALBEDO BLACK tests: all passed (zero is valid, alpha preserved)");
+    return errors;
+}
+
 //ai: GX-I112 C1 — color/data map roles and exact IEC sRGB known answers.
 static gX_I32 gX_Tests_ColorDecodeContract(gX_I0)
 {
@@ -4731,6 +4759,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_TexturePath();
     errors += gX_Tests_TextureRegistry();
     errors += gX_Tests_ColorDecodeContract();
+    errors += gX_Tests_AlbedoBlackContract();
     errors += gX_Tests_LightOrbit();
 #endif
     errors += gX_Tests_Wrap();
