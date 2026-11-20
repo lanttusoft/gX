@@ -121,12 +121,12 @@ typedef enum gX_GFX_PassId {
     PASS_SCENE_COPY,
     PASS_SSR_RESOLVE,
     PASS_SSGI,
+    PASS_FOG,
     PASS_BLOOM,
     PASS_DIFFRACTION,
     PASS_GODRAY,
     PASS_LENSFLARE,
     PASS_SSR_COMP,
-    PASS_FOG,
     PASS_POSTTARGET,
     PASS_DEPTHVIS,
     PASS_PRESENT,
@@ -773,9 +773,9 @@ static gX_I0 Pass_Run_SsrResolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_Fog(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    //opencode: v0.3-M3 — fog must composite AFTER the SSR pass: SSR
-    //   rewrites bloom.scene from its own map (pre-fog content), which
-    //   silently buried the fog blend when both were enabled.
+    //ai: GX-I112 C2a — generate the fog delta from the resolved linear scene
+    //    before bloom. Bloom_Draw adds it to hdrComposite before display; it
+    //    must not run after the display transform or sample bloom.scene.
     gX_RHI_Debug_PushGroup("GFX_FogVolume");
     GX_PROFILE_ZONE_BEGIN("gfx:fogvolume");
     gX_RendererGFX_FogVolume_Draw(gfx);
@@ -1637,12 +1637,12 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     {"scene_copy",  Pass_On_SceneCopy,  Pass_Run_SceneCopy,   "hdrScene/LDR",         "bloom.scene/ssrScene"},
     {"ssr_resolve", Pass_On_SsrResolve, Pass_Run_SsrResolve,  "ssr.map,ssrScene",     "bloom.ssrScene"},
     {"ssgi",        Pass_On_Ssgi,       Pass_Run_Ssgi,        "hdrScene.depth,color", "ssgi.map,accum"},
+    {"fog",         Pass_On_OptionalPost, Pass_Run_Fog,       "hdrScene/ssrScene,depth", "fogVolume.genMap"},
     {"bloom",       NULL,               Pass_Run_Bloom,       "hdrScene/ssrScene",    "bloom.scene"},
     {"diffraction", Pass_On_Diffraction, Pass_Run_Diffraction, "hdrScene",           "compositeTarget,diffraction.map"},
     {"godray",      Pass_On_OptionalPost, Pass_Run_Godray,   "hdrScene",             "compositeTarget"},
     {"lensflare",   Pass_On_OptionalPost, Pass_Run_Lensflare, "LDR,hdrScene.depth",  "compositeTarget"},
     {"ssr_comp",    Pass_On_SsrComp,    Pass_Run_SsrComp,     "ssr.map",              "bloom.scene"},
-    {"fog",         Pass_On_OptionalPost, Pass_Run_Fog,       "bloom.scene,depth",    "compositeTarget"},
     //opencode: Step 2 — compositeTarget retarget (was DrawTo line 367 inside
     //   the effects block): post-blit effects must accumulate on outputRT,
     //   not on bloom.scene. The TAA-only exception also needs this retarget

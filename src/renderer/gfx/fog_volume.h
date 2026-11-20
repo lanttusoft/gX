@@ -55,6 +55,9 @@ typedef struct gX_RendererGFX_FogVolume {
     gX_RendererGFX_Shader blendShader;
 
     gX_RendererGFX_RenderTexture genMap;  //opencode: half-res fog accumulation
+    //ai: GX-I112 C2a — main-view HDR delta is generated before bloom and
+    //    consumed by Bloom_Draw only when it belongs to the current frame.
+    gX_U32 genFrame;
 
     gX_I32  genSceneDepthLoc;
     gX_I32  genSceneColorLoc;

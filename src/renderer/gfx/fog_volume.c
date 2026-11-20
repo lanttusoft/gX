@@ -327,6 +327,15 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
     if (!gfx->fogVolume.genMap.wrapper.loadingState.loaded) return;
     if (!gfx->fogVolume.genShader.loaded || !gfx->fogVolume.blendShader.loaded) return;
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
+    //ai: GX-I112 C2a — generate and composite against the resolved linear
+    //    scene before bloom; pre-bloom SSR makes ssrScene the scene source.
+    gX_I1 prebloomScene = gX_RendererGFX_Feature_SsrPrebloomEnabled(gfx)
+        && gfx->bloom.ssrScene.wrapper.loadingState.loaded
+        && gfx->bloom.ssrScene.wrapper.rt.texture.id != 0;
+    gX_RenderTexture *fogTarget = prebloomScene
+        ? &gfx->bloom.ssrScene.wrapper.rt : &gfx->bloom.hdrScene.wrapper.rt;
+    gX_Texture linearScene = fogTarget->texture;
+    if (linearScene.id == 0) return;
 
     GX_PROFILE_ZONE_BEGIN("gfx:fog_volume");
 
@@ -383,7 +392,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
         gX_Drawing_BeginShader(genS);
         gX_RHI_Shader_Use(genS.id);
         //opencode: bind uniforms AFTER BeginShader
-        gX_RHI_Tex_BindOnUnit(gfx->bloom.scene.wrapper.rt.texture.id, gX_GFX_TEXUNIT_SCENE);
+        gX_RHI_Tex_BindOnUnit(linearScene.id, gX_GFX_TEXUNIT_SCENE);
         gX_RHI_UniformInt(gfx->fogVolume.genSceneColorLoc, gX_GFX_TEXUNIT_SCENE);
         gX_RHI_Tex_BindOnUnit(gfx->bloom.hdrScene.wrapper.rt.depth.id, gX_GFX_TEXUNIT_DEPTH);
         gX_RHI_UniformInt(gfx->fogVolume.genSceneDepthLoc, gX_GFX_TEXUNIT_DEPTH);
@@ -433,42 +442,52 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 
         gX_RHI_Uniform_Float(gfx->fogVolume.genHgLoc, gfx->fogVolume.hgAsymmetry);
         gX_RHI_UniformInt(gfx->fogVolume.genLutModeLoc, 0);   //opencode: v0.3.8 - the LUT pass shares this program
-        //opencode: O-blowout - main-view delta lands on post-ACES content
+        //ai: GX-I112 C2a — the main-view delta is consumed by the linear HDR
+        //    composite before display; the legacy LDR cap must stay off.
         if (gfx->fogVolume.genClampLdrLoc >= 0)
-            gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 1);
+            gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0);
 
         gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)gw, (gX_F32)gh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
 
-    //opencode: 2) Composite — additive Texture_Draw of the precomputed delta
-    //   (godray.c recipe: the rlgl batch path is the proven-reliable route
-    //   into bloom.scene; custom BeginShader+DrawScreenQuad/raw quads have
-    //   been observed to silently no-op in this context)
+    //ai: composite the HDR fog delta in place before bloom. Preserve hdrScene
+    //    alpha because it carries the per-pixel SSR roughness.
     {
-        gX_RenderTexture *tgt = gfx->common.compositeTarget ? gfx->common.compositeTarget : &gfx->bloom.hdrScene.wrapper.rt;
-        gX_Drawing_BeginTexture(*tgt);
-            gX_I1 prevBlendFog = gX_RHI_IsEnabled(gX_RHI_BLEND);
-            gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevBlendSrc);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevBlendDst);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevBlendEq);
-            gX_RHI_Enable(gX_RHI_BLEND);
-            gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE);
-            gX_Texture_Draw(gfx->fogVolume.genMap.wrapper.rt.texture, (gX_Texture_Draw_Params){
-                .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
-                .tint = gX_WHITE,
-                .scale = {1, 1}
-            });
+        gX_I1 previousBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
+        gX_I32 previousSrc = 0, previousDst = 0, previousEq = 0;
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &previousSrc);
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &previousDst);
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &previousEq);
+        gX_RHI_Enable(gX_RHI_BLEND);
+        gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE,
+            gX_RHI_ZERO, gX_RHI_ONE);
+        gX_Drawing_BeginTexture(*fogTarget);
+            gX_Texture_Draw(gfx->fogVolume.genMap.wrapper.rt.texture,
+                (gX_Texture_Draw_Params){
+                    .dst = (gX_Rectangle){0, 0,
+                        (gX_F32)maindata.renderWidth,
+                        (gX_F32)maindata.renderHeight},
+                    .tint = gX_WHITE,
+                    .scale = {1, 1}
+                });
             gX_Batch_Flush();
-            gX_RHI_Blend_Equation((gX_U32)prevBlendEq);
-            gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrc, (gX_U32)prevBlendDst);
-            if (!prevBlendFog) gX_RHI_Disable(gX_RHI_BLEND);
         gX_Drawing_EndTexture();
+        gX_RHI_Blend_Equation((gX_U32)previousEq);
+        gX_RHI_Blend_Func_Separate((gX_U32)previousSrc, (gX_U32)previousDst,
+            (gX_U32)previousSrc, (gX_U32)previousDst);
+        if (!previousBlend) gX_RHI_Disable(gX_RHI_BLEND);
     }
-
-
-
+    gfx->fogVolume.genFrame = (gX_U32)maindata.frameCount;
+    if (getenv("GX_TONEMAP_TRACE")) {
+        gX_TraceLog(gX_LOG_NOTICE,
+            "FOG: gen linear target=%u source=%u clamp=0 frame=%u",
+            gfx->fogVolume.genMap.wrapper.rt.texture.id, linearScene.id,
+            gfx->fogVolume.genFrame);
+        gX_TraceLog(gX_LOG_NOTICE,
+            "FOG: composite hdr target=%u alpha=preserve frame=%u",
+            fogTarget->texture.id, gfx->fogVolume.genFrame);
+    }
 
     GX_PROFILE_ZONE_END("gfx:fog_volume");
 }

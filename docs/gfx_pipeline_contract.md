@@ -141,6 +141,11 @@ presentation / overlays / output
 - Volume fog, god rays, lens flare and diffraction belong here if they are
   physically scene-light contributions; if any remains display-referred, the
   pass must say so and is a migration item.
+- Volume fog now generates its delta from the resolved linear scene and
+  composites it back into that linear scene before bloom. Bloom, SSGI and the
+  display transform therefore see the fogged scene, and bright sources are
+  attenuated rather than added after the fact. Planar fog and the SSR fog LUT
+  keep their declared domains.
 - The reflection fog LUT uses the same equirect pitch convention as the sky
   LUT, and consumers may sample it only when the current or immediately
   preceding frame produced it; a retained or never-produced LUT is not a
@@ -289,7 +294,7 @@ control for in-processing effects. The expected debug workflow is:
 | Raw is always available | **Implemented:** Raw operator + reversible Raw look + `ENABLE_RAW_OUTPUT`; TAA jitter/history, optional post, bloom and fog are bypassed without mutating authored flags | Raw preset authoring if needed |
 | Post is independently optional | **Implemented:** the Raw effective mask covers optional post and fog; SSR/SSAO/SSGI remain authored and soloable while Raw is active | Optional per-effect solo shortcuts |
 | HDR/LDR boundary is explicit | **Partial:** `hdrComposite` is the linear HDR compose target; `bloom.scene` remains the LDR display target. Fog/god rays still add post-tonemap. The direct no-HDR LDR producer is explicitly legacy unencoded, not display beauty | Rename/retarget: sceneHDR → hdrComposite → displayLDR; parity staging is separate |
-| Volume fog is HDR compose | Added after tonemap in the current chain | Move before display when feasible |
+| Volume fog is HDR compose | **Implemented:** delta generated from and composited into the linear scene before bloom; planar/LUT paths unchanged | None in this slice |
 | TAA/DOF/MB are post-display | Run after present on the composite target; TAA writes only the actual caller RT/canvas and history, and invalidates atmosphere/sky edits before jitter selection | Keep as LDR post, document, or move to HDR in a separate slice |
 | Particles are scene content | Drawn after present | Move to HDR scene or declare an HDR overlay sub-stage |
 | Pass tags are validated | Read/write tags exist but full dataflow checking is future work | Add stage/space tags and hazard validation |

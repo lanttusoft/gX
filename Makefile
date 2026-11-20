@@ -218,6 +218,8 @@ check: all
 	python3 scripts/test_fog_lut_contract.py
 	#ai: live fog/sky edits invalidate TAA history before jitter selection.
 	python3 scripts/test_fog_history_contract.py
+	#ai: GX-I112 C2a — volume fog is generated and composited in linear HDR.
+	python3 scripts/test_fog_hdr_contract.py
 	#ai: sky LUT must be produced, and GFX water uses the unshifted yaw.
 	python3 scripts/test_sky_lut_contract.py
 	#ai: requested 30/60/120/240 Hz matrix stays covered by both temporal suites.
@@ -463,6 +465,8 @@ check-fast: all
 	python3 scripts/test_fog_lut_contract.py
 	#ai: live fog/sky edits invalidate TAA history before jitter selection.
 	python3 scripts/test_fog_history_contract.py
+	#ai: GX-I112 C2a — volume fog is generated and composited in linear HDR.
+	python3 scripts/test_fog_hdr_contract.py
 	#ai: sky LUT must be produced, and GFX water uses the unshifted yaw.
 	python3 scripts/test_sky_lut_contract.py
 	#ai: requested 30/60/120/240 Hz matrix stays covered by both temporal suites.

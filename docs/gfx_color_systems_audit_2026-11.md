@@ -1,8 +1,8 @@
 # gX color imaging systems — read-only audit
 
-Status: read-only audit at `414affc`; C1 opt-in glTF color decode, C3
-legacy direct-LDR tagging and C4 black-vs-missing implemented 2026-11-20,
-remaining findings open.
+Status: read-only audit at `414affc`; C1 opt-in glTF color decode, C2a
+volume fog in linear HDR, C3 legacy direct-LDR tagging and C4 black-vs-missing
+implemented 2026-11-20, remaining findings open.
 
 <!-- //ai: audit draft; findings are from source and offline checks, not an admission. -->
 
@@ -200,3 +200,13 @@ contract, not visual parity: the direct target is still clipped linear-UNORM and
 is not encoded beauty. A separate linear staging image (or float staging for
 full HDR range) remains the parity follow-up. No per-material gamma or
 self-sampling RT was added.
+
+C2a moves the main volume-fog delta into the linear HDR path: generation now
+samples `hdrScene` (or `ssrScene` for pre-bloom SSR), the legacy LDR cap is off,
+and the delta is composited back into that linear scene before bloom. Bloom,
+SSGI and the display transform therefore see the fogged scene, so bright
+sources are attenuated rather than added after the fact. Planar fog and the SSR
+fog LUT retain their existing domains. The composite preserves `hdrScene` alpha
+(SSR roughness). `fog-volume-check` requires the `FOG: gen linear ... clamp=0`
+and `FOG: composite hdr ... alpha=preserve` traces, and
+`test_fog_hdr_contract.py` pins the ordering.

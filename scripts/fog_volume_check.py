@@ -55,6 +55,7 @@ def capture(temp_root, name, preset):
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_TONEMAP_TRACE": "1",
     }, clean=True)
     with audit.settings_preserved():
         result = audit.run_scene(
@@ -67,7 +68,7 @@ def capture(temp_root, name, preset):
     screenshot = audit.newest_shot(directory)
     if screenshot is None:
         raise RuntimeError(f"{name}: screenshot missing\n{result.stdout[-3000:]}")
-    return audit.load_rgb(screenshot)
+    return audit.load_rgb(screenshot), audit.strip_ansi(result.stdout or "")
 
 
 def channel_means(image):
@@ -102,13 +103,19 @@ def main():
             make_fixture(no_match_blue, density=0.02, color=(64, 64, 255, 255),
                          match_scene=False, scene_fog=(255, 0, 0, 255))
 
-            off_image = capture(root, "off", off)
-            on_image = capture(root, "on", on)
-            red_image = capture(root, "red", red)
-            blue_image = capture(root, "blue", blue)
-            match_image = capture(root, "match_red", match_red)
-            no_match_image = capture(root, "no_match_blue", no_match_blue)
+            off_image, off_log = capture(root, "off", off)
+            on_image, on_log = capture(root, "on", on)
+            red_image, red_log = capture(root, "red", red)
+            blue_image, _ = capture(root, "blue", blue)
+            match_image, _ = capture(root, "match_red", match_red)
+            no_match_image, _ = capture(root, "no_match_blue", no_match_blue)
 
+            for name, log in (("on", on_log), ("red", red_log)):
+                if ("FOG: gen linear" not in log
+                        or "clamp=0" not in log
+                        or "FOG: composite hdr" not in log):
+                    raise RuntimeError(
+                        f"{name}: fog did not take the linear HDR path")
             visibility = audit.mean_abs_diff(off_image, on_image)
             visible_fraction = audit.diff_frac(off_image, on_image, cut=4.0)
             if visibility < 0.5 or visible_fraction < 0.02:
