@@ -309,7 +309,12 @@ static gX_I32 gX_Backend_Init(gX_I0) {
         if (auditWindow)
             SetConfigFlags(auditWindowHidden ? FLAG_WINDOW_HIDDEN
                                              : FLAG_WINDOW_UNFOCUSED);
-        gX_Backend_Load(maindata.windowWidth,maindata.windowHeight,maindata.name);
+        errors = gX_Backend_Load(maindata.windowWidth,maindata.windowHeight,maindata.name);
+        if (errors != 0) {
+            gX_TraceLog_MAIN(gX_LOG_ERROR,
+                "MAIN: backend window acquisition failed");
+            return errors;
+        }
         //opencode: benchmark-only uncapped presentation; simulation timing is
         //   still fixed by GX_FIXED_DT, so measured frames are repeatable.
         if (getenv("GX_BENCHMARK_UNCAPPED")) gX_TargetFPS_Set(0.0f);
@@ -380,9 +385,12 @@ static gX_I32 gX_Backend_Init(gX_I0) {
         }
     }
     if (maindata.backendAudioUse) {
-        gX_BackendAudio_Load();
-        gX_MasterVolume_Set(maindata.masterVolume);
-        maindata.backendAudioLoaded = true;
+        //ai: GX-I116 K2 — audio is optional; only publish readiness when the
+        //    device actually opened, and never let it fail the window boot.
+        if (gX_BackendAudio_Load() == 0) {
+            gX_MasterVolume_Set(maindata.masterVolume);
+            maindata.backendAudioLoaded = true;
+        }
     }
     
     return errors;
@@ -460,12 +468,22 @@ static gX_I0 gX_RegisterGuestAssets(gX_I0)
     }
 }
 
+//ai: GX-I116 K2 — keep the first failed stage across later stage results.
+static gX_I0 gX_Load_Note(gX_I32 *firstError, gX_I32 error) {
+    if (error != 0 && *firstError == 0) *firstError = error;
+}
+
 gX_I32 gX_Load(gX_I0) {
     gX_I32 errors = 0;
+    gX_I32 firstError = 0;
     
     gX_TraceLog_MAIN(gX_LOG_INFO,"Loading stuff");
     
     errors = gX_MainData_Init();
+    if (errors != 0) {
+        gX_TraceLog_MAIN(gX_LOG_ERROR, "MAIN: maindata init failed");
+        return errors;
+    }
     gX_RegisterGuestAssets();   //opencode: v0.3.8 - before any resource load
     //opencode: run header - dump every GX_* env var the run saw (hooks apply
     //   silently across 46+ sites; this one line shows the effective input)
@@ -489,12 +507,27 @@ gX_I32 gX_Load(gX_I0) {
     gX_Settings_Init(); //opencode: gX — settings lifecycle (theme/audio/window prefs)
     gX_Settings_Load(); // silent fail if no save file
     errors = gX_GameData_Load();
+    gX_Load_Note(&firstError, errors);
     errors = gX_Input_Load();
+    gX_Load_Note(&firstError, errors);
     errors = gX_Camera_Init();
+    gX_Load_Note(&firstError, errors);
     errors = gX_Random_Init();
+    gX_Load_Note(&firstError, errors);
+    if (firstError != 0) {
+        gX_TraceLog_MAIN(gX_LOG_ERROR,
+            "MAIN: pre-backend stage failed (%d); load not started", firstError);
+        return firstError;
+    }
     //opencode: gX — backend (GL context) must init before any GPU resource
     //   creation (renderer/gui create textures, shaders, FBOs at load)
     errors = gX_Backend_Init();
+    if (errors != 0) {
+        gX_TraceLog_MAIN(gX_LOG_ERROR,
+            "MAIN: backend init failed; load not committed");
+        return errors;
+    }
+    maindata.loadStarted = true;
     //opencode: native desktop GL 3.x requires its legacy-GLSL preprocessor
     // dialect (130/140/150) before batch, GUI, resource, and renderer
     // shader loading.
@@ -540,6 +573,7 @@ gX_I32 gX_Load(gX_I0) {
         }
     }
     errors = gX_ResourceManager_Load();
+    gX_Load_Note(&firstError, errors);
 #if gX_ENABLE_GUI == 1
     //opencode: v0.4.0 — mark the startup scene switch so the title entrance
     //   plays a short fade-from-black instead of the skew-slide swing (the
@@ -547,9 +581,11 @@ gX_I32 gX_Load(gX_I0) {
     //   state reset (gui.c saves/restores it).
     gui.state.INITIAL_LOAD = true;
     errors = gX_GUI_Load();
+    gX_Load_Note(&firstError, errors);
 #endif
 #if gX_ENABLE_RENDERER == 1
     errors = gX_Renderer_Load();
+    gX_Load_Note(&firstError, errors);
     if (s_plainLaunchHint) {
         extern gX_I0 gX_Showcase_PlainLaunchHint_Set(gX_I0);
         gX_Showcase_PlainLaunchHint_Set();
@@ -564,19 +600,23 @@ gX_I32 gX_Load(gX_I0) {
     //ai: shared physics world — before the scene loads so scene-owned
     //   bodies can spawn into it during scene load.
     errors = gX_Physics_Init();
+    gX_Load_Note(&firstError, errors);
 #endif
 #if gX_ENABLE_SCENE == 1
     errors = gX_Scene_Load();
+    gX_Load_Note(&firstError, errors);
     if (arguments.cartridgeParticle)
         gX_ScenePhysics_Cartridge_Apply(&scene.physicsScene);
 #endif
     errors = gX_Audio_Load();
+    gX_Load_Note(&firstError, errors);
 
     //opencode: dynamic modules load after audio and before the tools/markup
     //   builds so module-provided markup handlers are in place (gx_shell
     //   loads the scripting engine + console here). Explicit --module/GX_MODULE
     //   failures fail the boot; modules/ auto-scan misses only warn.
     errors += gX_Module_LoadConfigured();
+    gX_Load_Note(&firstError, errors);
 
     //opencode: shell args without a module are warned about (the args stay in
     //   the default CLI so one binary serves both profiles).
@@ -712,7 +752,10 @@ gX_I32 gX_Load(gX_I0) {
         }
     }
     
-    gX_TraceLog_MAIN(gX_LOG_INFO,"Loading done");
+    if (firstError != 0) errors = firstError;
+    maindata.loadCommitted = (errors == 0) ? 1 : 0;
+    gX_TraceLog_MAIN(gX_LOG_INFO,"Loading done (committed=%d)",
+        maindata.loadCommitted);
     
     if (errors > 0) {
         gX_TraceLog(gX_LOG_WARNING,"MAIN: errors: %i",errors);

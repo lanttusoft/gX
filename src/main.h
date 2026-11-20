@@ -440,6 +440,10 @@ typedef struct gX_MainData {
     gX_I1       backendLoaded;
     gX_I1       backendAudioUse;
     gX_I1       backendAudioLoaded;
+    //ai: GX-I116 K2 — distinguish a started boot from a committed one so a
+    //    failed/never-started load does not run full teardown or save settings.
+    gX_I1       loadStarted;
+    gX_I1       loadCommitted;
     gX_Color    bgColor;
     gX_F32      masterVolume;
     gX_U64      configFlags;

@@ -54,9 +54,9 @@ extern "C" {
 #include "wrappers_gl.h"
 
 // Backend lifecycle
-gX_I0 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *title);
+gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *title);
 gX_I0 gX_Backend_Unload(gX_I0);
-gX_I0 gX_BackendAudio_Load(gX_I0);
+gX_I32 gX_BackendAudio_Load(gX_I0);
 gX_I0 gX_BackendAudio_Unload(gX_I0);
 
 // Window

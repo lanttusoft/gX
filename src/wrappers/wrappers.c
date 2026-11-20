@@ -54,8 +54,15 @@ static gX_F64 gX_Time_GetSeconds(gX_I0) {
 
 gX_I32 exitKey;
 
-gX_I0 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
+gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
     GX_WRAPPER_BACKEND_PROLOGUE
+    //ai: GX-I116 K2 — deterministic CPU-only failure control for the startup
+    //    unwind gate. It must fail before InitWindow creates anything.
+    if (getenv("GX_FORCE_BACKEND_FAIL")) {
+        gX_TraceLog_WRAPPERS(gX_LOG_ERROR,
+            "Backend: forced failure (GX_FORCE_BACKEND_FAIL)");
+        return 1;
+    }
     gX_TraceLog_WRAPPERS(gX_LOG_NOTICE, "Backend: InitWindow(%ux%u, \"%s\")", width, height, name ? name : "");
     SetTraceLogCallback(gX_TraceLog_Print);
     //ai: public-beta UI is locked to its design resolution until the A2 reflow
@@ -63,13 +70,14 @@ gX_I0 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
     maindata.configFlags &= ~(gX_U32)0x00000004;
     SetConfigFlags((unsigned int)maindata.configFlags);
     InitWindow((gX_I32)width,(gX_I32)height,(const char*)name);
-    SetWindowMinSize(320, 240);
     if (!IsWindowReady()) {
-        gX_TraceLog_WRAPPERS(gX_LOG_FATAL, "Backend: InitWindow failed (no display?)");
-        return;
+        gX_TraceLog_WRAPPERS(gX_LOG_ERROR, "Backend: InitWindow failed (no display?)");
+        return 1;
     }
+    SetWindowMinSize(320, 240);
     gX_RHI_SetProcAddressFn((gX_RHI_ProcAddressFn)raylib_GetProcAddress());
     GX_WRAPPER_BACKEND_EPILOGUE
+    return 0;
 }
 
 gX_I0 gX_Backend_Unload(gX_I0) {
@@ -78,10 +86,16 @@ gX_I0 gX_Backend_Unload(gX_I0) {
     GX_WRAPPER_BACKEND_EPILOGUE
 }
 
-gX_I0 gX_BackendAudio_Load(gX_I0) {
+gX_I32 gX_BackendAudio_Load(gX_I0) {
     GX_WRAPPER_BACKEND_PROLOGUE
     InitAudioDevice();
+    if (!IsAudioDeviceReady()) {
+        gX_TraceLog_WRAPPERS(gX_LOG_WARNING,
+            "Backend: audio device unavailable — continuing without it");
+        return 1;
+    }
     GX_WRAPPER_BACKEND_EPILOGUE
+    return 0;
 }
 
 gX_I0 gX_BackendAudio_Unload(gX_I0) {

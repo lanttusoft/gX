@@ -137,6 +137,14 @@ load/reload/unload validate type, live slot and path lengths before publishing.
 Loader-result truth, owned destructor migration and hot-reload replacement
 policy remain follow-ups.
 
+Startup readiness is explicit: `gX_Backend_Load` and `gX_BackendAudio_Load`
+report whether the window/device actually opened, audio remains optional,
+`gX_Load` records the first failed stage and a commit flag, and `gX_Unload`
+keeps the first error while persisting settings only after a committed load.
+`startup-failure-check` forces the backend open to fail and requires a nonzero
+exit with a byte-identical settings file. Post-backend stage unwind order and
+the remaining audio/GUI/renderer teardown gaps are still open.
+
 ## Verification matrix
 
 | Config | Build | `--test-only` | Boot (loop, clean unload, exit 0) |

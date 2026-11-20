@@ -1,8 +1,9 @@
 # gX kernel audit — GPT‑6.2 Sol, 2026‑11‑20
 
 Status: read-only audit at `c812ccc`; K1 cluster-off guards/stubs and
-`check-kernel-cpu`, K3 checked JSON/settings save and K4 admission validation
-implemented 2026-11-20; remaining findings open.
+`check-kernel-cpu`, K3 checked JSON/settings save, K4 admission validation and
+the K2 startup-readiness/commit slice implemented 2026-11-20/21; remaining
+findings open.
 
 <!-- //ai: read-only kernel audit; K1 is implemented, other findings are not. -->
 

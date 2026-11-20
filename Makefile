@@ -134,6 +134,8 @@ check: all
 	python3 scripts/cli_contract_check.py
 	#ai: native allocation rollback and bounded file-backed JSON admission controls.
 	$(MAKE) -s runtime-input-check
+	#ai: GX-I116 K2 — forced backend failure must exit before commit/persistence.
+	python3 scripts/startup_failure_check.py
 	#ai: GX-I116 K1 — cluster-off executable must build, link and run CPU tests.
 	$(MAKE) -s check-kernel-cpu
 	#ai: archive policy preview and isolated tagged-export negative controls.
@@ -379,6 +381,11 @@ script-license-check:
 runtime-input-check:
 	python3 scripts/runtime_input_check.py
 
+#ai: GX-I116 K2 — mandatory backend failure must not commit or rewrite settings.
+.PHONY: startup-failure-check
+startup-failure-check: all
+	python3 scripts/startup_failure_check.py
+
 #ai: public source exports omit the private packaging policy tooling; skip it
 #    there and run the full check in the proof-bearing release staging tree.
 .PHONY: packaging-export-check
@@ -525,6 +532,8 @@ check-fast: all
 	  grep -q "TEST_ONLY: 0 errors" $${GX_SCRATCH:-/tmp/opencode}/gx_test_only_fast.log && test $$status -eq 0
 	@echo "== [gX fast] CLI contract =="
 	python3 scripts/cli_contract_check.py
+	#ai: GX-I116 K2 — forced backend failure must exit before commit/persistence.
+	python3 scripts/startup_failure_check.py
 	@echo "== [gX fast] attribution =="
 	python3 scripts/attribution_audit.py --strict
 	python3 scripts/script_license_audit.py --strict

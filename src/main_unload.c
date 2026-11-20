@@ -53,11 +53,13 @@
 static gX_I32 gX_Backend_DeInit(gX_I0) {
     gX_I32 errors = 0;
     
-    if (maindata.backendUse || maindata.backendLoaded) {
+    //ai: GX-I116 K2 — only unwind a stage that actually opened. `backendUse`
+    //   and `backendAudioUse` are requests, not acquired resources.
+    if (maindata.backendLoaded) {
         gX_Backend_Unload();
         maindata.backendLoaded = false;
     }
-    if (maindata.backendAudioUse || maindata.backendAudioLoaded) {
+    if (maindata.backendAudioLoaded) {
         gX_BackendAudio_Unload();
         maindata.backendAudioLoaded = false;
     }
@@ -68,6 +70,16 @@ static gX_I32 gX_Backend_DeInit(gX_I0) {
 gX_I32 gX_Unload(gX_I0);
 gX_I32 gX_Unload(gX_I0) {
     gX_I32 errors = 0;
+    //ai: GX-I116 K2 — first failure wins; later deinit results are logged
+    //   without replacing it. Settings only persist after a committed load.
+#define GX_UNLOAD_NOTE(expr) do { \
+        gX_I32 stepError = (expr); \
+        if (stepError != 0) { \
+            if (errors == 0) errors = stepError; \
+            else gX_TraceLog(gX_LOG_WARNING, \
+                "MAIN: secondary unload error: %i", stepError); \
+        } \
+    } while (0)
     
     gX_TraceLog_MAIN(gX_LOG_INFO,"Unloading stuff");
     
@@ -76,29 +88,30 @@ gX_I32 gX_Unload(gX_I0) {
     gX_Module_PreUnload();
     gX_Module_Unload();
     
-    gX_Settings_Save(); //opencode: gX — persist settings on exit
-    errors = gX_Audio_Unload();
+    if (maindata.loadCommitted) //opencode: gX — persist settings on exit
+        GX_UNLOAD_NOTE(gX_Settings_Save());
+    GX_UNLOAD_NOTE(gX_Audio_Unload());
     
-    errors = gX_GUI_Unload();
+    GX_UNLOAD_NOTE(gX_GUI_Unload());
 
 #if gX_ENABLE_RENDERER == 1
-    errors = gX_Renderer_Unload();
+    GX_UNLOAD_NOTE(gX_Renderer_Unload());
 #endif
 
 #if gX_ENABLE_SCENE == 1
-    errors = gX_Scene_Unload();
+    GX_UNLOAD_NOTE(gX_Scene_Unload());
 #endif
 
 #if gX_ENABLE_PHYSICS == 1
-    errors = gX_Physics_Shutdown();
+    GX_UNLOAD_NOTE(gX_Physics_Shutdown());
 #endif
 
-    errors = gX_ResourceManager_Unload();
+    GX_UNLOAD_NOTE(gX_ResourceManager_Unload());
     
-    errors = gX_Input_Unload();
+    GX_UNLOAD_NOTE(gX_Input_Unload());
     
     gX_Shader_Trace_Shutdown();
-    errors = gX_Backend_DeInit();
+    GX_UNLOAD_NOTE(gX_Backend_DeInit());
     
     gX_TraceLog_MAIN(gX_LOG_INFO,"Unloading done");
     
@@ -106,5 +119,6 @@ gX_I32 gX_Unload(gX_I0) {
         gX_TraceLog(gX_LOG_WARNING,"MAIN: errors: %i",errors);
     }
     
+#undef GX_UNLOAD_NOTE
     return errors;
 }

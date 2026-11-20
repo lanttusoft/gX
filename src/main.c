@@ -264,7 +264,9 @@ error:
         //   surfaces when nothing else failed (was: unload overwrote every
         //   boot error, so a failed load still exited 0).
         gX_I32 earlierErrors = errors;
-        gX_I32 unloadErrors = gX_Unload();
+        //ai: GX-I116 K2 — a boot that never started must not run full
+        //   teardown or persist settings.
+        gX_I32 unloadErrors = maindata.loadStarted ? gX_Unload() : 0;
         errors = earlierErrors > 0 ? earlierErrors : unloadErrors;
     }
 
