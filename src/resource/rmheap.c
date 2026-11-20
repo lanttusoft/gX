@@ -36,6 +36,36 @@
 
 #include "../main.h"
 
+//ai: GX-I116 K4 — admission helpers. A slot is only usable when its heap is
+//   sized and the slot is marked used; metadata paths must fit their fixed
+//   gX_TextLine storage before the loader publishes anything.
+static gX_I1 gX_RMHeap_IsLoadType(gX_I32 type) {
+    switch (type) {
+        case gX_DATATYPE_STRUCT_TEXTURE:
+        case gX_DATATYPE_STRUCT_SHADER:
+        case gX_DATATYPE_STRUCT_FONT:
+        case gX_DATATYPE_STRUCT_MODEL:
+        case gX_DATATYPE_STRUCT_SOUND:
+        case gX_DATATYPE_STRUCT_MUSIC:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static gX_I1 gX_RMHeap_IsValueType(gX_I32 type) {
+    return type == gX_DATATYPE_STRUCT_RENDERTEXTURE;
+}
+
+static gX_I1 gX_RMHeap_PathFits(const gX_I8 *path) {
+    return !path || strlen(path) < sizeof(gX_TextLine);
+}
+
+static gX_I1 gX_RMHeap_SlotUsed(gX_Heap *rmheap, gX_U32 index) {
+    return rmheap && rmheap->meta && index < rmheap->amount
+        && rmheap->meta[index].USED;
+}
+
 gX_I0 gX_RMHeap_Clear(gX_Heap *rmheap) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_Clear","RESOURCE_HEAP: Clearing heap")
     for (gX_U32 i = 0; i < rmheap->amount; i++) {
@@ -126,9 +156,18 @@ static gX_I0 gX_RMHeap_Unload_Slot(gX_I0 *slotPtr, gX_I32 type) {
 
 gX_I0 *gX_RMHeap_Load(gX_Heap *rmheap, const gX_I8 *path1, const gX_I8 *path2) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_Load","RESOURCE_HEAP: Loading to heap")
+    if (!rmheap || !gX_RMHeap_IsLoadType(rmheap->type)
+        || ((!path1 || !path1[0]) && (!path2 || !path2[0]))
+        || !gX_RMHeap_PathFits(path1) || !gX_RMHeap_PathFits(path2)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected resource load (type %i, invalid path/meta)",
+            rmheap ? rmheap->type : -1);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
     gX_I32 slotIndex = -1;
     gX_I0 *slot = gX_Heap_Add_FirstEmpty_NoPtr_GetIndex(rmheap,&slotIndex);
-    if (!slot) {
+    if (!slot || slotIndex < 0 || (gX_U32)slotIndex >= rmheap->amount) {
         gX_TraceLog_RESOURCE(gX_LOG_ERROR, "Failed to allocate slot in heap (type %i)", rmheap->type);
         gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
         return 0;
@@ -139,8 +178,14 @@ gX_I0 *gX_RMHeap_Load(gX_Heap *rmheap, const gX_I8 *path1, const gX_I8 *path2) {
     
     gX_RMHeap_Load_Slot(slot,rmheap->type,path1,path2);
     
-    if (path1) gX_Heap_SetFileName( rmheap, (gX_U32)slotIndex, path1);
-    if (path2) gX_Heap_SetFileName2(rmheap, (gX_U32)slotIndex, path2);
+    if ((path1 && gX_Heap_SetFileName(rmheap, (gX_U32)slotIndex, path1))
+        || (path2 && gX_Heap_SetFileName2(rmheap, (gX_U32)slotIndex, path2))) {
+        gX_Heap_Remove_Index_NoPtr(rmheap, (gX_U32)slotIndex);
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected resource metadata (type %i)", rmheap->type);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
     gX_TraceLog_RESOURCE(gX_LOG_INFO, "Loaded [%s]%s type=%i slot=%i", path1 ? path1 : "", path2 ? path2 : "", rmheap->type, slotIndex);
     gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Loading done")
     return slot;
@@ -148,28 +193,80 @@ gX_I0 *gX_RMHeap_Load(gX_Heap *rmheap, const gX_I8 *path1, const gX_I8 *path2) {
 
 gX_I0 *gX_RMHeap_LoadFileName(gX_Heap *rmheap, const gX_I8 *dir, const gX_I8 *fn1, const gX_I8 *fn2) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_Load","RESOURCE_HEAP: Loading to heap")
+    if (!rmheap || !gX_RMHeap_IsLoadType(rmheap->type)
+        || ((!fn1 || !fn1[0]) && (!fn2 || !fn2[0]))
+        || !gX_RMHeap_PathFits(fn1) || !gX_RMHeap_PathFits(fn2)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected file resource load (type %i, invalid name)",
+            rmheap ? rmheap->type : -1);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
+    const gX_I8 *prefix = dir ? dir : (const gX_I8 *)"";
+    gX_I8 path1[1024] = {0};
+    gX_I8 path2[1024] = {0};
+    if (fn1 && snprintf(path1, sizeof(path1), "%s%s", prefix, fn1)
+            >= (gX_I32)sizeof(path1)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected resource path (truncated)");
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
+    if (fn2 && snprintf(path2, sizeof(path2), "%s%s", prefix, fn2)
+            >= (gX_I32)sizeof(path2)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected resource path (truncated)");
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
+
     gX_I32 slotIndex = -1;
     gX_I0 *slot = gX_Heap_Add_FirstEmpty_NoPtr_GetIndex(rmheap,&slotIndex);
-    gX_Heap_ClearBlock(rmheap, (gX_U32)slotIndex);
+    if (!slot || slotIndex < 0 || (gX_U32)slotIndex >= rmheap->amount) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Failed to allocate slot in heap (type %i)", rmheap->type);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
+    if (gX_Heap_ClearBlock(rmheap, (gX_U32)slotIndex) != 0) {
+        gX_Heap_Remove_Index_NoPtr(rmheap, (gX_U32)slotIndex);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
     
     gX_TraceLog_RESOURCE(gX_LOG_TRACE,"slotIndex %i",slotIndex);
     
-    //opencode: use snprintf to prevent buffer overflow on long paths
-    gX_I8 path1[1024] = {0};
-    gX_I8 path2[1024] = {0};
-    if (fn1) snprintf(path1, sizeof(path1), "%s%s", dir, fn1);
-    if (fn2) snprintf(path2, sizeof(path2), "%s%s", dir, fn2);
     gX_RMHeap_Load_Slot(slot,rmheap->type,path1,path2);
     
-    if (fn1) gX_Heap_SetFileName( rmheap, (gX_U32)slotIndex, fn1);
-    if (fn2) gX_Heap_SetFileName2(rmheap, (gX_U32)slotIndex, fn2);
+    if ((fn1 && gX_Heap_SetFileName(rmheap, (gX_U32)slotIndex, fn1))
+        || (fn2 && gX_Heap_SetFileName2(rmheap, (gX_U32)slotIndex, fn2))) {
+        gX_Heap_Remove_Index_NoPtr(rmheap, (gX_U32)slotIndex);
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected resource metadata (type %i)", rmheap->type);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
     gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Loading done")
     return slot;
 }
 
 gX_I0 *gX_RMHeap_Reload(gX_Heap *rmheap, gX_U32 index, const gX_I8 *path1, const gX_I8 *path2) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_Reload","RESOURCE_HEAP: Reloading to heap")
+    if (!rmheap || !gX_RMHeap_IsLoadType(rmheap->type)
+        || !gX_RMHeap_SlotUsed(rmheap, index)
+        || ((!path1 || !path1[0]) && (!path2 || !path2[0]))
+        || !gX_RMHeap_PathFits(path1) || !gX_RMHeap_PathFits(path2)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected resource reload (type %i, index %u)",
+            rmheap ? rmheap->type : -1, index);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
+        return 0;
+    }
     gX_I0 *slot = gX_Heap_SeekPtr_Index(rmheap,index);
+    if (!slot) {
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
+        return 0;
+    }
 
     gX_RMHeap_Unload_Slot(slot, rmheap->type);
     gX_RMHeap_Load_Slot(slot,rmheap->type,path1,path2);
@@ -182,11 +279,23 @@ gX_I0 *gX_RMHeap_Reload(gX_Heap *rmheap, gX_U32 index, const gX_I8 *path1, const
 
 gX_I0 *gX_RMHeap_LoadValues(gX_Heap *rmheap, gX_F32 val1, gX_F32 val2) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_LoadValues","RESOURCE_HEAP: Loading values to heap")
-    
+    if (!rmheap || !gX_RMHeap_IsValueType(rmheap->type)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected value resource load (type %i)",
+            rmheap ? rmheap->type : -1);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
     //opencode: fix index — use GetIndex directly instead of broken SeekIndex_FirstEmpty
     gX_I32 slotIndex = -1;
     gX_I0 *slot = gX_Heap_Add_FirstEmpty_NoPtr_GetIndex(rmheap, &slotIndex);
-    
+    if (!slot || slotIndex < 0 || (gX_U32)slotIndex >= rmheap->amount) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Failed to allocate value slot (type %i)", rmheap->type);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Load failed")
+        return 0;
+    }
+    gX_Heap_ClearBlock(rmheap, (gX_U32)slotIndex);
     gX_RMHeap_LoadValues_Slot(slot,rmheap->type,val1,val2);
     gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Loading done")
     return slot;
@@ -194,7 +303,19 @@ gX_I0 *gX_RMHeap_LoadValues(gX_Heap *rmheap, gX_F32 val1, gX_F32 val2) {
 
 gX_I0 *gX_RMHeap_ReloadValues(gX_Heap *rmheap, gX_U32 index, gX_F32 val1, gX_F32 val2) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_ReloadValues","RESOURCE_HEAP: Reloading values to heap")
+    if (!rmheap || !gX_RMHeap_IsValueType(rmheap->type)
+        || !gX_RMHeap_SlotUsed(rmheap, index)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected value reload (type %i, index %u)",
+            rmheap ? rmheap->type : -1, index);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
+        return 0;
+    }
     gX_I0 *slot = gX_Heap_SeekPtr_Index(rmheap,index);
+    if (!slot) {
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
+        return 0;
+    }
 
     gX_RMHeap_Unload_Slot(slot, rmheap->type);
     gX_RMHeap_LoadValues_Slot(slot,rmheap->type,val1,val2);
@@ -204,8 +325,15 @@ gX_I0 *gX_RMHeap_ReloadValues(gX_Heap *rmheap, gX_U32 index, gX_F32 val1, gX_F32
 
 gX_I0 gX_RMHeap_Unload(gX_Heap *rmheap, gX_U32 index) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_Unload","RESOURCE_HEAP: Unloading from heap")
+    if (!gX_RMHeap_SlotUsed(rmheap, index)) {
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Unload skipped")
+        return;
+    }
     gX_I0 *slot = gX_Heap_Remove_Index_NoPtr(rmheap,index);
-    
+    if (!slot) {
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Unload failed")
+        return;
+    }
     gX_RMHeap_Unload_Slot(slot, rmheap->type);
     gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Unloading done")
 }
@@ -260,14 +388,16 @@ gX_I0 *gX_RMHeap_GetPtr_FileName( gX_Heap *rmheap, const gX_I8 *filename) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_GetPtr_FileName",
                          gX_Text_Format("RESOURCE_HEAP: Getting ptr for filename %s",filename))
     gX_I0 *result = 0;
-    if (!filename || !filename[0]) {
+    if (!rmheap || !rmheap->fileName || !rmheap->meta
+        || !filename || !filename[0]) {
         gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: null filename")
         return result;
     }
     gX_U32 i = 0;
     for (i = 0; i < rmheap->amount; i++) {
         gX_TraceLog_RESOURCE(gX_LOG_TRACE,"i: %i",i);
-        if (!strcmp(rmheap->fileName[i],filename)) {
+        if (rmheap->meta[i].USED
+            && !strcmp(rmheap->fileName[i],filename)) {
             gX_TraceLog_RESOURCE(gX_LOG_TRACE,"found: %i",i);
             result = gX_Heap_SeekPtr_Index(rmheap, i);
             break;
@@ -288,12 +418,14 @@ gX_I0 *gX_RMHeap_GetPtr_FileName2(gX_Heap *rmheap, const gX_I8 *filename2) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_GetPtr_FileName2",
                          gX_Text_Format("RESOURCE_HEAP: Getting ptr for filename2 %s",filename2))
     gX_I0 *result = 0;
-    if (!filename2 || !filename2[0] || !rmheap->fileName2) return result;
+    if (!rmheap || !filename2 || !filename2[0] || !rmheap->fileName2
+        || !rmheap->meta) return result;
     
     gX_U32 i = 0;
     for (i = 0; i < rmheap->amount; i++) {
         gX_TraceLog_RESOURCE(gX_LOG_TRACE,"i: %i",i);
-        if (!strcmp(rmheap->fileName2[i],filename2)) {
+        if (rmheap->meta[i].USED
+            && !strcmp(rmheap->fileName2[i],filename2)) {
             gX_TraceLog_RESOURCE(gX_LOG_TRACE,"found: %i",i);
             result = gX_Heap_SeekPtr_Index(rmheap, i);
             break;

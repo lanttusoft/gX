@@ -1576,6 +1576,86 @@ static gX_I32 gX_Tests_ScrollMath(gX_I0) {
     return errors;
 }
 
+//ai: GX-I116 K4 — RM admission must reject bad indices, overlong metadata,
+//   full heaps and unsupported types before touching a slot or loader.
+static gX_I32 gX_Tests_ResourceAdmission(gX_I0) {
+    gX_I32 errors = 0;
+    gX_Heap heap;
+    gX_Heap_Zero(&heap);
+    gX_Heap_SetBlockSize(&heap, (gX_U32)sizeof(gX_Texture));
+    gX_Heap_SetMax(&heap, 2);
+    gX_Heap_SetAmount(&heap, 0);
+    gX_Heap_SetType(&heap, gX_DATATYPE_STRUCT_TEXTURE);
+    heap.state.ENABLE_FILENAME = true;
+    heap.state.ENABLE_FILENAME2 = true;
+    if (gX_Heap_Init(&heap) != 0) return 1;
+
+    gX_I32 first = -1, second = -1;
+    if (!gX_Heap_Add_FirstEmpty_NoPtr_GetIndex(&heap, &first)
+        || !gX_Heap_Add_FirstEmpty_NoPtr_GetIndex(&heap, &second)
+        || first != 0 || second != 1) {
+        gX_TraceLog(gX_LOG_INFO, "RM ADMISSION FAIL: slot setup");
+        errors++;
+    }
+    if (gX_Heap_SetFileName(&heap, 0, "a.png") != 0
+        || gX_Heap_SetFileName(&heap, 1, "b.png") != 0) {
+        gX_TraceLog(gX_LOG_INFO, "RM ADMISSION FAIL: valid filename rejected");
+        errors++;
+    }
+    if (gX_Heap_SetFileName(&heap, 2, "c.png") == 0
+        || strcmp(heap.fileName[1], "b.png") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "RM ADMISSION FAIL: invalid filename index clamped");
+        errors++;
+    }
+    gX_I8 longName[256];
+    memset(longName, 'x', sizeof(longName) - 1);
+    longName[sizeof(longName) - 1] = '\0';
+    if (gX_Heap_SetFileName(&heap, 0, longName) == 0
+        || strcmp(heap.fileName[0], "a.png") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "RM ADMISSION FAIL: overlong filename changed slot");
+        errors++;
+    }
+    if (gX_RMHeap_LoadFileName(&heap, "dir/", "new.png", NULL) != NULL) {
+        gX_TraceLog(gX_LOG_INFO, "RM ADMISSION FAIL: full heap published");
+        errors++;
+    }
+    if (gX_RMHeap_Reload(&heap, 9, "x.png", NULL) != NULL) {
+        gX_TraceLog(gX_LOG_INFO, "RM ADMISSION FAIL: invalid reload accepted");
+        errors++;
+    }
+    gX_RMHeap_Unload(&heap, 9);
+    gX_I32 savedType = heap.type;
+    heap.type = -1;
+    if (gX_RMHeap_Load(&heap, "x.png", NULL) != NULL) {
+        gX_TraceLog(gX_LOG_INFO, "RM ADMISSION FAIL: unsupported type loaded");
+        errors++;
+    }
+    heap.type = savedType;
+    gX_I8 longPath[256];
+    memset(longPath, 'p', sizeof(longPath) - 1);
+    longPath[sizeof(longPath) - 1] = '\0';
+    gX_U32 before = heap.amount;
+    if (gX_RMHeap_Load(&heap, longPath, NULL) != NULL
+        || heap.amount != before) {
+        gX_TraceLog(gX_LOG_INFO,
+            "RM ADMISSION FAIL: overlong load added a slot");
+        errors++;
+    }
+    gX_RMHeap_Unload(&heap, 0);
+    if (gX_RMHeap_GetPtr_FileName(&heap, "a.png") != NULL) {
+        gX_TraceLog(gX_LOG_INFO,
+            "RM ADMISSION FAIL: unloaded slot still found");
+        errors++;
+    }
+    gX_RMHeap_Unload(&heap, 1);
+    gX_Heap_DeInit(&heap);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "RM ADMISSION tests: all passed");
+    return errors;
+}
+
 //opencode: JSON round-trip tests (self-contained parser replacing json-c)
 static gX_I32 gX_Tests_JSON(gX_I0) {
     gX_I32 errors = 0;
@@ -4905,6 +4985,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_Input();
     errors += gX_Tests_Input_Transitions();
     errors += gX_Tests_JSON();
+    errors += gX_Tests_ResourceAdmission();
     errors += gX_Tests_ShaderCompiler();
     errors += gX_Tests_GUI_ShaderLifetime();
     errors += gX_Tests_GUI_ResourceLifetime();

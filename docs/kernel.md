@@ -132,6 +132,11 @@ growth, prefix preservation, clear-tail bytes and cleanup; its errors contribute
 to the full and kernel test verdicts. These tests do not certify allocation
 failure/zero-size semantics, tracker saturation or thread safety.
 
+Resource metadata setters reject invalid indices and overlong names; RM
+load/reload/unload validate type, live slot and path lengths before publishing.
+Loader-result truth, owned destructor migration and hot-reload replacement
+policy remain follow-ups.
+
 ## Verification matrix
 
 | Config | Build | `--test-only` | Boot (loop, clean unload, exit 0) |

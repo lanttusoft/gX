@@ -514,22 +514,28 @@ gX_I32 gX_Heap_SetAmount(gX_Heap *heap, gX_U32 amount) {
     return 0;
 }
 
-gX_I32 gX_Heap_SetFileName(gX_Heap *heap, gX_U32 index, const gX_I8 *filename) {
-    if (!heap->fileName || heap->amount == 0) return 1;
-    
-    gX_U32 realIndex = (index >= heap->amount) ? heap->amount - 1 : index;
-    strcpy(heap->fileName[realIndex], filename);
-    heap->meta[realIndex].HAS_FILENAME = true;
+//ai: GX-I116 K4 — reject invalid indices and overlong metadata instead of
+//   clamping to the last slot and overflowing the fixed gX_TextLine buffer.
+static gX_I32 gX_Heap_SetFileNameSlot(gX_TextLine *slots, gX_Heap *heap,
+    gX_U32 index, const gX_I8 *name, gX_I1 second) {
+    if (!heap || !slots || !heap->meta || !name) return 1;
+    if (heap->amount == 0 || index >= heap->amount) return 1;
+    size_t len = strlen(name);
+    if (len >= sizeof(gX_TextLine)) return 1;
+    memcpy(slots[index], name, len + 1);
+    if (second) heap->meta[index].HAS_FILENAME2 = true;
+    else heap->meta[index].HAS_FILENAME = true;
     return 0;
 }
 
+gX_I32 gX_Heap_SetFileName(gX_Heap *heap, gX_U32 index, const gX_I8 *filename) {
+    return gX_Heap_SetFileNameSlot(heap ? heap->fileName : NULL, heap,
+        index, filename, false);
+}
+
 gX_I32 gX_Heap_SetFileName2(gX_Heap *heap, gX_U32 index, const gX_I8 *filename2) {
-    if (!heap->fileName2 || heap->amount == 0) return 1;
-    
-    gX_U32 realIndex = (index >= heap->amount) ? heap->amount - 1 : index;
-    strcpy(heap->fileName2[realIndex], filename2);
-    heap->meta[realIndex].HAS_FILENAME2 = true;
-    return 0;
+    return gX_Heap_SetFileNameSlot(heap ? heap->fileName2 : NULL, heap,
+        index, filename2, true);
 }
 
 // ============================================================
