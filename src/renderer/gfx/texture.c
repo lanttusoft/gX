@@ -224,6 +224,79 @@ gX_I0 gX_RendererGFX_Textures_ApplyFilter(gX_RendererGFX *gfx)
     }
 }
 
+gX_Texture gX_RendererGFX_Texture_DecodeSRGB(gX_Texture source,
+    const gX_I8 *name)
+{
+    gX_Texture decoded = {0};
+    if (source.id == 0 || source.width <= 0 || source.height <= 0)
+        return decoded;
+    gX_Image image = gX_Image_LoadFromTexture(source);
+    if (!image.data || image.width <= 0 || image.height <= 0) {
+        gX_Image_Unload(image);
+        gX_TraceLog(gX_LOG_WARNING,
+            "TEXTURE: sRGB decode skipped id=%u (readback unavailable)",
+            source.id);
+        return decoded;
+    }
+    gX_Image_Format(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    if (image.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+        gX_Image_Unload(image);
+        gX_TraceLog(gX_LOG_WARNING,
+            "TEXTURE: sRGB decode skipped id=%u (not RGBA8)", source.id);
+        return decoded;
+    }
+    gX_I32 minFilter = gX_RHI_Tex_GetParam(source.id,
+        gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER);
+    gX_I32 magFilter = gX_RHI_Tex_GetParam(source.id,
+        gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER);
+    gX_I32 wrapS = gX_RHI_Tex_GetParam(source.id,
+        gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S);
+    gX_I32 wrapT = gX_RHI_Tex_GetParam(source.id,
+        gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T);
+    gX_U32 width = (gX_U32)image.width;
+    gX_U32 height = (gX_U32)image.height;
+    gX_U32 id = gX_RHI_Tex_Create2D_Immutable(width, height,
+        gX_RHI_SRGB8_ALPHA8, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE,
+        image.data, name);
+    gX_Image_Unload(image);
+    if (id == 0) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "TEXTURE: sRGB decode failed id=%u (GPU storage unavailable)",
+            source.id);
+        return decoded;
+    }
+    gX_I32 levels = 1;
+    gX_U32 levelWidth = width;
+    gX_U32 levelHeight = height;
+    while ((levelWidth > 1 || levelHeight > 1) && levels < 16) {
+        levelWidth = (levelWidth + 1) / 2;
+        levelHeight = (levelHeight + 1) / 2;
+        levels++;
+    }
+    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAX_LEVEL,
+        levels - 1);
+    if (levels > 1) gX_RHI_Tex_GenMipmap(id, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER,
+        minFilter ? minFilter : (levels > 1
+            ? gX_RHI_LINEAR_MIPMAP_LINEAR : gX_RHI_LINEAR));
+    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER,
+        magFilter ? magFilter : gX_RHI_LINEAR);
+    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S,
+        wrapS ? wrapS : gX_RHI_REPEAT);
+    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T,
+        wrapT ? wrapT : gX_RHI_REPEAT);
+    gX_RHI_Tex_UnitInit();
+    decoded.id = id;
+    decoded.width = (gX_I32)width;
+    decoded.height = (gX_I32)height;
+    decoded.mipmaps = levels;
+    decoded.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    gX_TraceLog(gX_LOG_INFO,
+        "TEXTURE: sRGB decode id=%u -> id=%u (%ux%u, %d levels)",
+        source.id, id, width, height, levels);
+    return decoded;
+}
+
 gX_I32 gX_RendererGFX_Texture_Init(gX_RendererGFX_Texture *texture) {
     texture->wrapper.loadingState.loadAsap = true;
     //opencode: mirror the RenderTexture_Init guard — a stale loaded=true from

@@ -617,6 +617,14 @@ group = "render"
 cache = "content"
 description = "material-maps audit gate."
 
+[gate.gfx-color-decode]
+script = "gfx_color_decode_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "glTF base-color/emissive sRGB decode with data-map control."
+
 [gate.particle-velocity]
 script = "particle_velocity_check.py"
 args = []

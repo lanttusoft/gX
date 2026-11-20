@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2025-2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I112 C1 — glTF color/data interpretation, opt-in schema and exact IEC
+#   sRGB known answers. CPU-only; the GPU color-decode gate is separate.
+
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COLOR_H = ROOT / "src/renderer/gfx/color_decode.h"
+TEXTURE_C = ROOT / "src/renderer/gfx/texture.c"
+MODEL_C = ROOT / "src/renderer/gfx/model.c"
+SCHEMA = ROOT / "src/renderer/gfx/schema.c"
+EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
+RHI_ENUMS = ROOT / "src/rhi/rhi_enums.h"
+RHI_TEX = ROOT / "src/rhi/rhi_tex.c"
+MAKEFILE = ROOT / "Makefile"
+GATES = ROOT / "gates.toml"
+CONTRACT = ROOT / "docs/gfx_pipeline_contract.md"
+API = ROOT / "docs/api_reference.md"
+
+
+class ColorDecodeContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.color_h = COLOR_H.read_text()
+        cls.texture = TEXTURE_C.read_text()
+        cls.model = MODEL_C.read_text()
+        cls.schema = SCHEMA.read_text()
+        cls.editor = EDITOR.read_text()
+        cls.rhi_enums = RHI_ENUMS.read_text()
+        cls.rhi_tex = RHI_TEX.read_text()
+        cls.makefile = MAKEFILE.read_text()
+        cls.gates = GATES.read_text()
+        cls.contract = CONTRACT.read_text()
+        cls.api = API.read_text()
+
+    def test_cpu_known_answers_and_role_matrix(self):
+        source = r'''
+#include <assert.h>
+#include <math.h>
+#include "src/renderer/gfx/color_decode.h"
+#include "src/rhi/rhi_enums.h"
+#include "src/gxmath/convert.h"
+int main(void) {
+    assert(gX_RendererGFX_Texture_MapUsesColorDecode(gX_MATERIAL_MAP_ALBEDO));
+    assert(gX_RendererGFX_Texture_MapUsesColorDecode(gX_MATERIAL_MAP_EMISSION));
+    const int dataMaps[] = {
+        gX_MATERIAL_MAP_METALNESS, gX_MATERIAL_MAP_NORMAL,
+        gX_MATERIAL_MAP_ROUGHNESS, gX_MATERIAL_MAP_OCCLUSION,
+        gX_MATERIAL_MAP_HEIGHT, gX_MATERIAL_MAP_CUBEMAP,
+        gX_MATERIAL_MAP_IRRADIANCE, gX_MATERIAL_MAP_PREFILTER,
+        gX_MATERIAL_MAP_BRDF};
+    for (unsigned i = 0; i < sizeof(dataMaps) / sizeof(dataMaps[0]); i++)
+        assert(!gX_RendererGFX_Texture_MapUsesColorDecode(dataMaps[i]));
+    assert(gX_RHI_SRGB8_ALPHA8 == 0x8C43);
+    assert(fabsf(gX_F32_Convert_SRGB2Linear(0.0f)) < 1e-7f);
+    assert(fabsf(gX_F32_Convert_SRGB2Linear(1.0f) - 1.0f) < 1e-6f);
+    assert(fabsf(gX_F32_Convert_SRGB2Linear(128.0f / 255.0f)
+        - 0.215860531f) < 2e-6f);
+    assert(fabsf(gX_F32_Convert_Linear2SRGB(0.215860531f)
+        - 128.0f / 255.0f) < 2e-6f);
+    assert(fabsf(gX_F32_Convert_Linear2SRGB(1.0f) - 1.0f) < 1e-6f);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="color_decode_",
+                                         dir="/tmp/opencode") as folder:
+            binary = Path(folder) / "color_decode"
+            result = subprocess.run(
+                ["cc", "-std=c99", "-O2", "-I", str(ROOT), "-x", "c", "-",
+                 str(ROOT / "src/gxmath/convert.c"), "-lm", "-o", str(binary)],
+                input=source, text=True, capture_output=True, check=False)
+            if result.returncode != 0:
+                self.fail(result.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True,
+                                 check=False)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_decoder_uses_srgb_storage_and_preserves_state(self):
+        for needle in ("gX_RHI_SRGB8_ALPHA8", "gX_Image_LoadFromTexture",
+                       "gX_RHI_Tex_GetParam", "gX_RHI_Tex_GenMipmap",
+                       "gX_RHI_Tex_UnitInit"):
+            self.assertIn(needle, self.texture)
+        self.assertGreaterEqual(self.texture.count("gX_RHI_Tex_GetParam"), 4)
+        self.assertIn("gX_RHI_SRGB8_ALPHA8", self.rhi_tex)
+        self.assertIn("gX_RHI_SRGB8_ALPHA8", self.rhi_enums)
+
+    def test_model_gate_is_opt_in_and_role_scoped(self):
+        self.assertIn(
+            "model->params.gltfColorDecode && gfx_model_path_is_gltf(model->path)",
+            self.model)
+        self.assertIn("gX_RendererGFX_Texture_MapUsesColorDecode(mapIndex)",
+                      self.model)
+        self.assertIn("gfx_model_texture_referenced(model, sourceIDs[si])",
+                      self.model)
+        self.assertIn("model->decodedTextureIDs", self.model)
+        self.assertIn("model->decodedTextureCount", self.model)
+        self.assertIn("gX_Texture_Unload(decoded);", self.model)
+        self.assertIn("GX_SCHEMA_BOOL_DEF(\"gltfColorDecode\"",
+                      self.schema)
+        self.assertIn("gltfColorDecode, 0)", self.schema)
+        self.assertIn("model->params.gltfColorDecode = false;", self.model)
+        self.assertIn("\"glTF color decode\"", self.editor)
+        self.assertIn("gfx_model_reload(gfx, model);", self.editor)
+
+    def test_gate_and_contract_are_wired(self):
+        self.assertIn("test_color_decode_contract.py", self.makefile)
+        self.assertIn("[gate.gfx-color-decode]", self.gates)
+        self.assertIn("gltfColorDecode", self.contract)
+        self.assertIn("Texture_DecodeSRGB", self.api)
+        self.assertIn("gltfColorDecode", self.api)
+        self.assertIn("Normal, height, ORM", self.contract)
+
+
+if __name__ == "__main__":
+    unittest.main()

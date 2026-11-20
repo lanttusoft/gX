@@ -25,6 +25,7 @@
 
 
 #include <string.h>
+#include <strings.h>
 #include <math.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -40,6 +41,7 @@
 #include "glb_loader.h"
 #include "material_contract.h"
 #include "mesh_visibility.h"
+#include "color_decode.h"
 
 #include "../../wrappers/wrappers.h"
 #include "../../wrappers/misc.h"
@@ -773,6 +775,8 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->meshBounds = NULL;
     model->meshBoundsOwner = NULL;
     model->meshBoundsCount = 0;
+    model->decodedTextureIDs = NULL;
+    model->decodedTextureCount = 0;
     model->loadAsap = true;
     
     model->useTextures = true;
@@ -832,6 +836,8 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     memset(model->params.poseOverrides, 0, sizeof(model->params.poseOverrides));
     //opencode: default to Phong (legacy) for backward compat with existing presets
     model->params.usePBR = false;
+    //ai: GX-I112 C1 is opt-in; legacy imports keep their raw-code samples.
+    model->params.gltfColorDecode = false;
     //ai: per-model surface controls stay off for legacy presets.
     model->params.doubleSided = false;
     model->params.flipNormals = false;
@@ -1115,6 +1121,123 @@ static gX_I0 Model_GenerateMissingUVs(gX_RendererGFX_Model *model)
             model->path, generated);
 }
 
+static gX_I1 gfx_model_path_is_gltf(const gX_I8 *path)
+{
+    if (!path) return 0;
+    const gX_I8 *extension = strrchr(path, '.');
+    if (!extension) return 0;
+    return strcasecmp(extension, ".glb") == 0
+        || strcasecmp(extension, ".gltf") == 0;
+}
+
+static gX_I1 gfx_model_texture_referenced(
+    const gX_RendererGFX_Model *model, gX_U32 textureID)
+{
+    if (!model || !model->model.materials) return 0;
+    for (gX_I32 mi = 0; mi < model->model.materialCount; mi++) {
+        const gX_Material *material = &model->model.materials[mi];
+        if (!material->maps) continue;
+        for (gX_I32 mapIndex = 0;
+             mapIndex <= gX_MATERIAL_MAP_BRDF; mapIndex++) {
+            if (material->maps[mapIndex].texture.id == textureID)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static gX_I0 gfx_model_decode_gltf_color_maps(gX_RendererGFX_Model *model)
+{
+    if (!model || !model->model.materials
+        || model->model.materialCount <= 0) return;
+    gX_I32 capacity = model->model.materialCount * 2;
+    if (capacity <= 0) return;
+    gX_U32 *sourceIDs = (gX_U32*)calloc((size_t)capacity, sizeof(gX_U32));
+    gX_Texture *decoded = (gX_Texture*)calloc((size_t)capacity,
+        sizeof(gX_Texture));
+    if (!sourceIDs || !decoded) {
+        free(sourceIDs);
+        free(decoded);
+        return;
+    }
+    gX_U32 defaultTexture = gX_RHI_Tex_GetDefault();
+    gX_U32 sourceCount = 0;
+    gX_U32 decodedMaps = 0;
+    gX_U32 skipped = 0;
+    for (gX_I32 mi = 0; mi < model->model.materialCount; mi++) {
+        gX_Material *material = &model->model.materials[mi];
+        if (!material->maps) continue;
+        for (gX_I32 mapIndex = 0;
+             mapIndex <= gX_MATERIAL_MAP_BRDF; mapIndex++) {
+            if (!gX_RendererGFX_Texture_MapUsesColorDecode(mapIndex))
+                continue;
+            gX_Texture source = material->maps[mapIndex].texture;
+            if (source.id == 0 || source.id == defaultTexture) continue;
+            gX_I32 cacheIndex = -1;
+            for (gX_U32 si = 0; si < sourceCount; si++) {
+                if (sourceIDs[si] == source.id) {
+                    cacheIndex = (gX_I32)si;
+                    break;
+                }
+            }
+            if (cacheIndex < 0) {
+                if (sourceCount >= (gX_U32)capacity) {
+                    skipped++;
+                    continue;
+                }
+                cacheIndex = (gX_I32)sourceCount;
+                sourceIDs[sourceCount] = source.id;
+                decoded[sourceCount] = gX_RendererGFX_Texture_DecodeSRGB(
+                    source, "gltf_color");
+                sourceCount++;
+                if (decoded[cacheIndex].id == 0) {
+                    skipped++;
+                    continue;
+                }
+            }
+            if (decoded[cacheIndex].id == 0) {
+                skipped++;
+                continue;
+            }
+            material->maps[mapIndex].texture = decoded[cacheIndex];
+            decodedMaps++;
+            gX_TraceLog_GFX(gX_LOG_INFO,
+                "GLTF_COLOR_DECODE: map=%s src=%u dst=%u",
+                gX_MaterialMapIndex_String(mapIndex), source.id,
+                decoded[cacheIndex].id);
+        }
+    }
+    for (gX_U32 si = 0; si < sourceCount; si++) {
+        if (!gfx_model_texture_referenced(model, sourceIDs[si])) {
+            gX_Texture original = {0};
+            original.id = sourceIDs[si];
+            gX_Texture_Unload(original);
+        }
+    }
+    gX_U32 decodedUnique = 0;
+    for (gX_U32 si = 0; si < sourceCount; si++)
+        if (decoded[si].id > 0) decodedUnique++;
+    if (decodedUnique > 0) {
+        model->decodedTextureIDs = (gX_U32*)malloc(
+            (size_t)decodedUnique * sizeof(gX_U32));
+        if (model->decodedTextureIDs) {
+            gX_U32 writeIndex = 0;
+            for (gX_U32 si = 0; si < sourceCount; si++) {
+                if (decoded[si].id > 0)
+                    model->decodedTextureIDs[writeIndex++] = decoded[si].id;
+            }
+            model->decodedTextureCount = (gX_I32)decodedUnique;
+        }
+    }
+    if (decodedMaps > 0 || skipped > 0) {
+        gX_TraceLog_GFX(gX_LOG_INFO,
+            "GLTF_COLOR_DECODE: maps=%u textures=%u skipped=%u path=%s",
+            decodedMaps, sourceCount, skipped, model->path);
+    }
+    free(sourceIDs);
+    free(decoded);
+}
+
 gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
     gfx_model_mesh_bounds_clear(model);
     //opencode: warn on large model files (>5 MB) that may cause raylib to softlock
@@ -1165,7 +1288,10 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
         return -1;
     }
 
-
+    //ai: GX-I112 C1 — opt-in glTF base/emissive sRGB decode. The data-map
+    //    control is role-based: normal/height/ORM/AO slots never enter this path.
+    if (model->params.gltfColorDecode && gfx_model_path_is_gltf(model->path))
+        gfx_model_decode_gltf_color_maps(model);
 
     //ai: run before tangent generation so a UV-less mesh gets both fallback
     //    UVs and a consistent TBN for normal mapping.
@@ -1521,6 +1647,16 @@ gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *mo
     } else {
         gX_Model_Unload(model->model);
     }
+    //ai: GX-I112 C1 — raylib owns backend material maps but does not free their
+    //    textures; release the decoded color textures this load created.
+    for (gX_I32 ti = 0; ti < model->decodedTextureCount; ti++) {
+        gX_Texture decoded = {0};
+        decoded.id = model->decodedTextureIDs[ti];
+        gX_Texture_Unload(decoded);
+    }
+    free(model->decodedTextureIDs);
+    model->decodedTextureIDs = NULL;
+    model->decodedTextureCount = 0;
     model->loaded = false;
     if (model->textFontLoaded) {
         gX_Font_Unload(model->textFont);

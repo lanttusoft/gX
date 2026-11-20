@@ -122,7 +122,7 @@ int main(void)
 #ai: generate owned multi-material GLBs with controllable factors, maps and checker albedo.
 def fixture(path, emissive_tail=False, textureless=False, water_material=False, material_order=None,
             surface_case=None, surface_uniform=False, albedo_pattern=False,
-            large_material_count=0):
+            large_material_count=0, albedo_gray=None):
     binary = bytearray()
     views, accessors, primitives, images = [], [], [], []
 
@@ -168,7 +168,7 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
         primitives.append({'attributes': {'POSITION': pos, 'NORMAL': normal, 'TEXCOORD_0': uv},
                            'material': material_indices[panel]})
         if surface_case is None:
-            image_color = color
+            image_color = albedo_gray if albedo_gray is not None else color
         elif surface_case in map_colors:
             image_color = map_colors[surface_case][panel]
         else:

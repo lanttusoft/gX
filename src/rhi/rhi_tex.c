@@ -225,6 +225,7 @@ static gX_I1 gX_TexFallbackFormatType(gX_I32 internalFormat, gX_I32 *format, gX_
 {
     switch (internalFormat) {
         case gX_RHI_RGBA8:
+        case gX_RHI_SRGB8_ALPHA8:
             *format = gX_RHI_RGBA; *type = gX_RHI_UNSIGNED_BYTE; return 1;
         case gX_RHI_RGB8:
             *format = gX_RHI_RGB; *type = gX_RHI_UNSIGNED_BYTE; return 1;
@@ -287,6 +288,14 @@ gX_U32 gX_RHI_Tex_CreateCubemap(gX_U32 size,
 gX_I0 gX_RHI_Tex_Param(gX_U32 texId, gX_I32 target, gX_I32 pname, gX_I32 param) {
     if (texId) glBindTexture((gX_U32)target, texId);
     glTexParameteri(target, pname, param);
+}
+
+gX_I32 gX_RHI_Tex_GetParam(gX_U32 texId, gX_I32 target, gX_I32 pname) {
+    GLint value = 0;
+    if (texId == 0) return 0;
+    glBindTexture((GLenum)target, texId);
+    glGetTexParameteriv((GLenum)target, (GLenum)pname, &value);
+    return (gX_I32)value;
 }
 
 gX_I0 gX_RHI_Tex_GenMipmap(gX_U32 texId, gX_U32 target) {

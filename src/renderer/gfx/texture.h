@@ -72,6 +72,11 @@ gX_I32 gX_RendererGFX_Texture_Find(gX_RendererGFX *gfx, const gX_I8 *path);
 gX_I32 gX_RendererGFX_Texture_Retain(gX_RendererGFX *gfx, gX_I32 index);
 gX_I32 gX_RendererGFX_Texture_Release(gX_RendererGFX *gfx, gX_I32 index);
 
+//ai: GX-I112 C1 — make an sRGB-decoding GPU texture from an already-loaded
+//    RGBA8 source. RGB is decoded by the sampler; alpha and data maps stay raw.
+gX_Texture gX_RendererGFX_Texture_DecodeSRGB(gX_Texture source,
+    const gX_I8 *name);
+
 gX_I32 gX_RendererGFX_RenderTexture_Init(  gX_RendererGFX_RenderTexture *map);
 //ai: global render-target diet switch. Presets/editor set it; the audit
 //   `GX_RT_DIET` env overrides it. Changing the value bumps a generation that

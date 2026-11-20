@@ -435,6 +435,8 @@ static gX_SchemaField gfx_model_params_fields[] = {
     //opencode: lighting model — 0=Phong (default), 1=PBR. Per-model opt-in
     //   for the Cook-Torrance + IBL path. Existing presets load with Phong.
     GX_SCHEMA_BOOL("usePBR",  gX_RendererGFX_Model_Parameters, usePBR),
+    //ai: GX-I112 C1 — opt-in glTF color decode; absent in legacy presets = off.
+    GX_SCHEMA_BOOL_DEF("gltfColorDecode", gX_RendererGFX_Model_Parameters, gltfColorDecode, 0),
     GX_SCHEMA_BOOL_DEF("doubleSided", gX_RendererGFX_Model_Parameters, doubleSided, 0),
     GX_SCHEMA_BOOL_DEF("flipNormals", gX_RendererGFX_Model_Parameters, flipNormals, 0),
 

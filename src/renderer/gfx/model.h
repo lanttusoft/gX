@@ -151,6 +151,9 @@ typedef struct gX_RendererGFX_Model_Parameters {
     //   and Cook-Torrance PBR. Per-model flag, lets existing presets keep
     //   their Phong shading while new models opt into PBR.
     gX_I1   usePBR;
+    //ai: GX-I112 C1 — opt-in sRGB decode for glTF base-color/emissive maps.
+    //    Data maps (normal/height/ORM/AO) remain raw. Default off for presets.
+    gX_I1   gltfColorDecode;
     //ai: per-model surface controls for imported/one-sided assets.
     gX_I1   doubleSided;
     gX_I1   flipNormals;
@@ -397,6 +400,11 @@ typedef struct gX_RendererGFX_Model {
     gX_I32 lightStartIdx;
     gX_I32 lightCount;
     struct gX_RendererGFX_GLB_Data *glbData;
+
+    //ai: GX-I112 C1 — sRGB-decoded color textures owned by this model load.
+    //    They replace backend material-map entries, which raylib does not free.
+    gX_U32 *decodedTextureIDs;
+    gX_I32 decodedTextureCount;
 
     //opencode: lazily loaded per-model label font (empty path = default font).
     gX_Font textFont;

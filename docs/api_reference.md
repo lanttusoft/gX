@@ -307,6 +307,13 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   compatibility handles stored in model `textureID` and presets. Preset schema
   loads still allocate their authored slot order until the larger registry
   migration.
+- `gX_RendererGFX_Texture_DecodeSRGB` — create an sRGB-decoding GPU texture
+  from an already-loaded RGBA8 source. RGB is decoded at sample time; alpha
+  and data-map values are unchanged.
+  <!-- //ai: GX-I112 C1 opt-in glTF color interpretation. -->
+  Model parameter `gltfColorDecode` (default false) applies that path to glTF
+  base-color and emissive maps on load/reload. Normal, height, ORM, roughness,
+  metalness and AO maps remain raw; legacy presets do not set the field.
 - `gX_RendererGFX_*` — 3D forward PBR: Model_Add/AddGeneratedMesh,
   Light_Add, Light_Orbit_Update and LightShading_Build (transient LED cluster
   shade list; authored lights, markers, shadows and cookies stay separate),

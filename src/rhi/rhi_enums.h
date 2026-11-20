@@ -170,6 +170,7 @@
 #define gX_RHI_SHADER_IMAGE_ACCESS_BARRIER_BIT              0x00000020 // GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
 #define gX_RHI_TEXTURE_FETCH_BARRIER_BIT                    0x00000008 // GL_TEXTURE_FETCH_BARRIER_BIT
 #define gX_RHI_RGBA8                                       0x8058   // GL_RGBA8
+#define gX_RHI_SRGB8_ALPHA8                                0x8C43   // GL_SRGB8_ALPHA8
 #define gX_RHI_SAMPLER_2D                                  0x8B5E   // GL_SAMPLER_2D
 #define gX_RHI_SAMPLER_CUBE                                0x8B60   // GL_SAMPLER_CUBE
 #define gX_RHI_SAMPLES_PASSED                              0x8914   // GL_SAMPLES_PASSED

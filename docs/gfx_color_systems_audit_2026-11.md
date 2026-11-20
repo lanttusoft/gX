@@ -1,6 +1,7 @@
 # gX color imaging systems — read-only audit
 
-Status: read-only audit at `414affc`; no code changes yet.
+Status: read-only audit at `414affc`; C1 opt-in glTF color decode implemented
+2026-11-20, remaining findings open.
 
 <!-- //ai: audit draft; findings are from source and offline checks, not an admission. -->
 
@@ -171,3 +172,14 @@ The sibling `../proofs` checkout resolves to the `proofs.lock.json` commit `87eb
 - Scratch C via `mktemp -d <scratch>/gx-color-cpu.XXXXXX`, `cc -std=c99 -O2 -ffunction-sections -fdata-sections -I src/gxmath -I src -x c - src/gxmath/convert.c -Wl,--gc-sections -lm -o "$tmp/srgb"` and execute. Harness checked hardcoded encode outputs at `0,.001,.0031308,.018,.18,.5,1` (2e-6), decode knee (2e-7), monotone 256 byte decode and rounded 256 encoded round trips. **0 mismatches**; max normalized byte round-trip error `5.96046448e-08`; decode 128 `0.215860531`; white encode float `0.99999994` (nearest byte 255).
 - `python3 -B -` inline independent IEC-vs-2.2 formulas, 1,000,001 sample search with analytic toe stationary point, neutral-value/filter examples, ACES clamp/AgX max EV examples, and DDS header inspection via `git ls-files -z '*.dds'` + `struct.unpack_from`. Worst observed `0.03352387672` at `x≈0.002162` (analytic toe `0.03352387684` at `0.002162272758`; ≈8.5486 codes before rounding). Tracked `orb.dds` and `misc/testcard.dds` are DX10 `98` (BC7 UNORM), not `99` (BC7 sRGB). This is CPU arithmetic/file inspection, **no GPU evidence**.
 - No `make check`, `check-fast`, proof builds, app launches, screenshots, or display gates run; the in-flight admission was left alone.
+
+## First slice landed (2026-11-20)
+
+C1 now has a per-model opt-in `gltfColorDecode`. On load/reload it rebuilds glTF
+base-color and emissive maps as `GL_SRGB8_ALPHA8` textures, preserving source
+sampler and mip state; alpha and data maps stay raw. A texture shared by a color
+and a data slot keeps its raw copy for the data slot. Existing presets and the
+legacy 2.2 transfer default are unchanged. `test_color_decode_contract.py`
+covers the role matrix and IEC sRGB points; `gfx-color-decode-check` is the
+paired GPU witness (mid-gray albedo must darken, normal-map-only fixture must
+stay byte-identical). C2–C10 remain open.

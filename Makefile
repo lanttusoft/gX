@@ -178,6 +178,8 @@ check: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_scene_live_audit_check.py
 	@echo "== [gX CI] compressed texture sidecars =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/texture_assets_check.py
+	@echo "== [gX CI] glTF color decode vs data maps =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
 	#ai: ambient-only Phong shading must preserve albedo texture variation.
 	python3 scripts/test_phong_ambient_albedo.py
 	#ai: a double-clicked filepath name must exclude its trailing period.
@@ -224,6 +226,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
 	#ai: GX-I111 raymarch vegetation/noise permutation dependency contract.
 	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
+	#ai: GX-I112 color/data map interpretation and exact IEC sRGB KAT.
+	python3 -m unittest discover -s scripts -p test_color_decode_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -465,6 +469,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
 	#ai: GX-I111 raymarch vegetation/noise permutation dependency contract.
 	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
+	#ai: GX-I112 color/data map interpretation and exact IEC sRGB KAT.
+	python3 -m unittest discover -s scripts -p test_color_decode_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -503,6 +509,8 @@ check-fast: all
 	$(MAKE) -s paper-attribution-check
 	@echo "== [gX fast] compressed texture sidecars =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/texture_assets_check.py
+	@echo "== [gX fast] glTF color decode vs data maps =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
 	@echo "== [gX fast] secret scan + SBOM =="
 	python3 -m unittest discover -s scripts -p test_secret_scan.py
 	python3 -m unittest discover -s scripts -p test_sbom.py
@@ -1868,6 +1876,12 @@ gfx-light-shadow-check: all
 material-maps-check: all
 	@echo "== [gX CI] material-map normal/parallax gate =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/material_maps_check.py
+
+#ai: GX-I112 C1 — opt-in glTF base/emissive decode with data-map control.
+.PHONY: gfx-color-decode-check
+gfx-color-decode-check: all
+	@echo "== [gX CI] glTF color decode vs data maps =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
 
 #ai: pixel-level ambient Phong albedo regression uses a temporary owned checker GLB.
 .PHONY: phong-ambient-check

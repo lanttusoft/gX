@@ -215,6 +215,8 @@ gX_I32 gX_Tests_FeatureManifest(gX_I0);
 #include "renderer/gfx/temporal_history.h"
 #include "renderer/gfx/taa.h"
 #include "renderer/gfx/texture.h"
+#include "renderer/gfx/color_decode.h"
+#include "gxmath/convert.h"
 #endif
 
 //opencode: temporal-history state-machine tests
@@ -562,6 +564,49 @@ static gX_I32 gX_Tests_TextureRegistry(gX_I0)
     free(gfx);
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "TEXTURE REGISTRY tests: all passed");
+    return errors;
+}
+
+//ai: GX-I112 C1 — color/data map roles and exact IEC sRGB known answers.
+static gX_I32 gX_Tests_ColorDecodeContract(gX_I0)
+{
+    gX_I32 errors = 0;
+    const gX_I32 colorMaps[] = {
+        gX_MATERIAL_MAP_ALBEDO,
+        gX_MATERIAL_MAP_EMISSION,
+    };
+    const gX_I32 dataMaps[] = {
+        gX_MATERIAL_MAP_METALNESS,
+        gX_MATERIAL_MAP_NORMAL,
+        gX_MATERIAL_MAP_ROUGHNESS,
+        gX_MATERIAL_MAP_OCCLUSION,
+        gX_MATERIAL_MAP_HEIGHT,
+        gX_MATERIAL_MAP_CUBEMAP,
+        gX_MATERIAL_MAP_IRRADIANCE,
+        gX_MATERIAL_MAP_PREFILTER,
+        gX_MATERIAL_MAP_BRDF,
+    };
+    for (gX_U32 index = 0;
+         index < sizeof(colorMaps) / sizeof(colorMaps[0]); index++) {
+        if (!gX_RendererGFX_Texture_MapUsesColorDecode(colorMaps[index]))
+            errors++;
+    }
+    for (gX_U32 index = 0;
+         index < sizeof(dataMaps) / sizeof(dataMaps[0]); index++) {
+        if (gX_RendererGFX_Texture_MapUsesColorDecode(dataMaps[index]))
+            errors++;
+    }
+    if (gX_RHI_SRGB8_ALPHA8 != 0x8C43) errors++;
+    if (fabsf(gX_F32_Convert_SRGB2Linear(0.0f)) > 1.0e-7f) errors++;
+    if (fabsf(gX_F32_Convert_SRGB2Linear(1.0f) - 1.0f) > 1.0e-6f) errors++;
+    if (fabsf(gX_F32_Convert_SRGB2Linear(128.0f / 255.0f)
+        - 0.215860531f) > 2.0e-6f) errors++;
+    if (fabsf(gX_F32_Convert_Linear2SRGB(0.215860531f)
+        - 128.0f / 255.0f) > 2.0e-6f) errors++;
+    if (fabsf(gX_F32_Convert_Linear2SRGB(1.0f) - 1.0f) > 1.0e-6f) errors++;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "COLOR DECODE tests: all passed (color/data roles + IEC sRGB)");
     return errors;
 }
 
@@ -4685,6 +4730,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_TAA();
     errors += gX_Tests_TexturePath();
     errors += gX_Tests_TextureRegistry();
+    errors += gX_Tests_ColorDecodeContract();
     errors += gX_Tests_LightOrbit();
 #endif
     errors += gX_Tests_Wrap();

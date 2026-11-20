@@ -228,6 +228,22 @@ Rules:
    alone is insufficient. A failed display route must log and fall back
    explicitly, not write the wrong target.
 
+### Asset color interpretation
+
+| Asset role | Space | Owner | Default / opt-in |
+| --- | --- | --- | --- |
+| glTF base-color and emissive maps | sRGB-encoded RGB, linear alpha | texture import | Opt-in `gltfColorDecode`; loads as `GL_SRGB8_ALPHA8` and decodes once at sample time |
+| PNG/JPEG/OBJ base-color and emissive maps | legacy stored code values | texture import | Legacy default remains raw until the typed path is extended |
+| Normal, height, ORM, roughness, metalness, AO, lightmap, masks | linear/data | texture import | Always raw; never sRGB-decoded |
+| Material factors, vertex colors, `gX_Color`, UI theme | consumer-defined | material/UI | Not decoded by the texture path |
+
+`gltfColorDecode` is per model, defaults off, is applied on load/reload, and
+does not alter legacy preset bytes. It changes only the base-color and emissive
+map slots; the paired data control is role-based, so a texture used in both a
+color and a data slot keeps its raw copy for the data slot. The opt-in is not a
+global sRGB switch and does not decode material factors, glTF `COLOR_0`, UI
+tokens or already-linear HDR/cubemap inputs.
+
 ## 4. Optionality contract
 
 Every effect has three separate properties:
