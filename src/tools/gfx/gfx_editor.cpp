@@ -13461,6 +13461,7 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
 #if gX_ENABLE_RENDERER == 1
     s_shortcutFooterOpen = 1;
 #endif
+#if gX_ENABLE_RENDERER == 1
     s_guideOpen = 0;
     {
         const char *guideEnv = getenv("GX_GFX_GUIDE");
@@ -13468,6 +13469,7 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
             gfx_guide_set(1);
         }
     }
+#endif
     {
         const gX_I8 *sceneEnv = getenv("GX_GFX_PANEL_SCENE");
         const gX_I8 *inspEnv = getenv("GX_GFX_PANEL_INSPECTOR");
@@ -13559,6 +13561,8 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
 }
 
 //ai: compact narrow-layout trace (GX_GFX_LAYOUT_TRACE) for the layout gate.
+//   GX-I116 K1 — s_layoutMetrics exists only in the renderer build.
+#if gX_ENABLE_RENDERER == 1
 static gX_I0 gfx_editor_layout_trace(gX_F32 scrW, gX_F32 scrH,
     gX_F32 sceneW, gX_F32 inspectorW) {
     const gX_I8 *trace = getenv("GX_GFX_LAYOUT_TRACE");
@@ -13578,6 +13582,7 @@ static gX_I0 gfx_editor_layout_trace(gX_F32 scrW, gX_F32 scrH,
         s_layoutMetrics.labRows, s_layoutMetrics.footerMode,
         s_layoutMetrics.footerW, s_layoutMetrics.footerH);
 }
+#endif
 
 //opencode: retain child-window item widths so drag controls have room for labels.
 extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0);
@@ -13863,8 +13868,10 @@ extern "C" gX_I0 gX_Tools_BugReport_DrawGlobal(gX_I0) {
     gX_Tools_Gfx_BugReport_Draw();
 }
 #else
-extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0) { return 0; }
+//ai: GX-I116 K1 — these are void APIs; a value return is a compile error in
+//   kernel-only builds. Keep the bool query false.
+extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0) {}
 extern "C" gX_I1 gX_Tools_BugReport_IsOpen(gX_I0) { return 0; }
-extern "C" gX_I0 gX_Tools_BugReport_DrawGlobal(gX_I0) { return 0; }
+extern "C" gX_I0 gX_Tools_BugReport_DrawGlobal(gX_I0) {}
 #endif
 

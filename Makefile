@@ -50,7 +50,7 @@ GATE_EVIDENCE ?=
 export GX_AUDIT_WINDOW ?= hidden
 
 .PHONY: reflection-lab-check shader-cache-check
-.PHONY: all check check-fast check-kernel release clean lean reflect-check reflect-check-fast ssr-normal-check dither-check palette-check interlace-check dof-resolution-check snow-check snowfall-check rain-check fogsprite-check probe-check splat-check mirror-check materials-check gfx-check gfx-check-fast gfx-scene-smoke gui-check gui-check-fast gui-scoreboard gui-visual-review gui-interaction-check gui-theme-check gui-layout-check gui-shadow-check gui-depth-check gui-glass-check gui-cursor-light-check gui-pause-blur-check gui-effect-contrast-check gui-benchmark gui-benchmark-check gfx-benchmark gfx-benchmark-check gfx-benchmark-release gfx-benchmark-reference-check raymarch-benchmark raymarch-benchmark-check gfx-visual-review gfx-patchwork-check gfx-quick gfx-grid-check gfx-snapshot-check gfx-picker-check gfx-light-picker-check gfx-motion-path-check dock-layout-check gfx-label-font-check gfx-animation-check bloom-audit bloom-audit-quick audit-summary audit-summary-full gfx-preset-overwrite-check gfx-art-picker-check gfx-art-blending-check gfx-mirror-alignment-check gfx-reflection-ui-check gfx-material-asset-check gfx-asset-roots-check gfx-bijection-check gfx-skin-bones-check gfx-camera-render-check ssr-resolution-check gfx-rt-diet-check provenance-check gfx-gl-level-ui-check gfx-prefab-check gfx-aero-check gfx-primitive-check gfx-texture-check wavetable-editor-check textwriter-editor-check textwriter-render-check sky-render-check analog-reduced-check colour-independence-check physics-editor-check gfx-export-check gfx-battle-check gfx-background-check gfx-pp-check gfx-raymarch-check gfx-raymarch-features-check error-handling-check error-check gfx-profile-check debug-check cache-check gfx-decal-bake-check version-check version-gate gfx-planar-material-check gfx-feature-editor-map-check gfx-ui-domains-check gfx-light-check gfx-art-light-check gfx-art-reflection-check gfx-shadow-check gfx-light-shadow-check material-maps-check lightmap-check lightmap-visual-review temporal-check temporal-check-fast warmup-check water-check horizon-check scoreboard fog-sky-check fog-light-check wireframe-check particle-velocity-check compute-feature-check gl-level-check glsl130-check gl-legacy-native-check oracle-path-check oracle-bounce-check oracle-hdr-check oracle-gpu-check oracle-gpu-multibounce-check oracle-gpu-reflection-check compiler-check type-audit-check lint-check cppcheck-check sanitize-check tsan-check coverage-check fuzz-json size-report perf-stat gl-audit math-check proofs proofs-full hw-report-check sense-check symbol-census-check symbol-census-update-baseline certify certify-check tools-check editor-host-check editor-input-check cursor-check
+.PHONY: all check check-fast check-kernel check-kernel-cpu release clean lean reflect-check reflect-check-fast ssr-normal-check dither-check palette-check interlace-check dof-resolution-check snow-check snowfall-check rain-check fogsprite-check probe-check splat-check mirror-check materials-check gfx-check gfx-check-fast gfx-scene-smoke gui-check gui-check-fast gui-scoreboard gui-visual-review gui-interaction-check gui-theme-check gui-layout-check gui-shadow-check gui-depth-check gui-glass-check gui-cursor-light-check gui-pause-blur-check gui-effect-contrast-check gui-benchmark gui-benchmark-check gfx-benchmark gfx-benchmark-check gfx-benchmark-release gfx-benchmark-reference-check raymarch-benchmark raymarch-benchmark-check gfx-visual-review gfx-patchwork-check gfx-quick gfx-grid-check gfx-snapshot-check gfx-picker-check gfx-light-picker-check gfx-motion-path-check dock-layout-check gfx-label-font-check gfx-animation-check bloom-audit bloom-audit-quick audit-summary audit-summary-full gfx-preset-overwrite-check gfx-art-picker-check gfx-art-blending-check gfx-mirror-alignment-check gfx-reflection-ui-check gfx-material-asset-check gfx-asset-roots-check gfx-bijection-check gfx-skin-bones-check gfx-camera-render-check ssr-resolution-check gfx-rt-diet-check provenance-check gfx-gl-level-ui-check gfx-prefab-check gfx-aero-check gfx-primitive-check gfx-texture-check wavetable-editor-check textwriter-editor-check textwriter-render-check sky-render-check analog-reduced-check colour-independence-check physics-editor-check gfx-export-check gfx-battle-check gfx-background-check gfx-pp-check gfx-raymarch-check gfx-raymarch-features-check error-handling-check error-check gfx-profile-check debug-check cache-check gfx-decal-bake-check version-check version-gate gfx-planar-material-check gfx-feature-editor-map-check gfx-ui-domains-check gfx-light-check gfx-art-light-check gfx-art-reflection-check gfx-shadow-check gfx-light-shadow-check material-maps-check lightmap-check lightmap-visual-review temporal-check temporal-check-fast warmup-check water-check horizon-check scoreboard fog-sky-check fog-light-check wireframe-check particle-velocity-check compute-feature-check gl-level-check glsl130-check gl-legacy-native-check oracle-path-check oracle-bounce-check oracle-hdr-check oracle-gpu-check oracle-gpu-multibounce-check oracle-gpu-reflection-check compiler-check type-audit-check lint-check cppcheck-check sanitize-check tsan-check coverage-check fuzz-json size-report perf-stat gl-audit math-check proofs proofs-full hw-report-check sense-check symbol-census-check symbol-census-update-baseline certify certify-check tools-check editor-host-check editor-input-check cursor-check
 
 all:
 	bash build.sh $(BUILD_TYPE)
@@ -134,6 +134,8 @@ check: all
 	python3 scripts/cli_contract_check.py
 	#ai: native allocation rollback and bounded file-backed JSON admission controls.
 	$(MAKE) -s runtime-input-check
+	#ai: GX-I116 K1 — cluster-off executable must build, link and run CPU tests.
+	$(MAKE) -s check-kernel-cpu
 	#ai: archive policy preview and isolated tagged-export negative controls.
 	$(MAKE) -s packaging-export-check
 	#ai: clean-checkout default dependencies and strict bloom-intensity metric negatives.
@@ -693,17 +695,28 @@ dialogue-editor-check:
 #   then unit tests + a short NULL boot (exit 0, clean unload). Separate
 #   from check (own build dir, own cost); run before tagging kernel work.
 #   The boot step needs a display (run under Xvfb headless).
-check-kernel:
-	cmake -B build/kernel -DGX_ENABLE_RENDERER=OFF -DCMAKE_BUILD_TYPE=Debug -DGX_COMPUTE=OFF
-	cmake --build build/kernel -j$$(nproc)
-	@echo "== [gX kernel] unit tests =="
-#ai: H1 — same admission rule as check-fast: exit status and zero errors.
-	@status=0; ./build/kernel/gX_build --test-only > $${GX_SCRATCH:-/tmp/opencode}/gx_test_only_kernel_fast.log 2>&1 || status=$$?; \
-	  cat $${GX_SCRATCH:-/tmp/opencode}/gx_test_only_kernel_fast.log; \
-	  grep -q "TEST_ONLY: 0 errors" $${GX_SCRATCH:-/tmp/opencode}/gx_test_only_kernel_fast.log && test $$status -eq 0
+check-kernel: check-kernel-cpu
 	@echo "== [gX kernel] NULL boot (30 frames, clean unload) =="
 	GX_FRAMES=30 GX_NO_SETTINGS_SAVE=1 ./build/kernel/gX_build --ai-screenshot-final >/dev/null 2>&1
 	@echo "== [gX kernel] OK =="
+
+#ai: GX-I116 K1 — display-independent kernel admission. The cluster-off
+#   executable must compile, link and pass --test-only with no display env;
+#   compile_commands.json must contain no renderer/scene sources.
+.PHONY: check-kernel-cpu
+check-kernel-cpu:
+	@echo "== [gX kernel] CPU-only build + tests (renderer-off, ODE on) =="
+	cmake -B build/kernel -DGX_ENABLE_RENDERER=OFF -DGX_USE_ODE=ON \
+		-DCMAKE_BUILD_TYPE=Debug -DGX_COMPUTE=OFF \
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+	cmake --build build/kernel --target gX_build -j$$(nproc)
+	python3 scripts/kernel_cpu_check.py build/kernel
+	@echo "== [gX kernel] CPU-only build + tests (scene-off, ODE off) =="
+	cmake -B build/kernel-scene-off -DGX_ENABLE_SCENE=OFF -DGX_USE_ODE=OFF \
+		-DCMAKE_BUILD_TYPE=Debug -DGX_COMPUTE=OFF \
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+	cmake --build build/kernel-scene-off --target gX_build -j$$(nproc)
+	python3 scripts/kernel_cpu_check.py build/kernel-scene-off
 
 #opencode: scripting shell gate — the shell builds as the gx_shell dynamic
 #   module now (docs/dynamic_modules.md); probes load it through GX_MODULE and

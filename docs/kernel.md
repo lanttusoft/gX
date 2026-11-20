@@ -61,11 +61,17 @@ cmake --build build/kernel -j$(nproc)
 GX_FRAMES=30 ./build/kernel/gX_build --ai-screenshot-final   # NULL boot
 ```
 
-Or the CI wrapper (needs a display — Xvfb headless):
+Or the CI wrappers:
 
 ```bash
-make check-kernel   # cluster-off build → tests → 30-frame NULL boot
+make check-kernel-cpu   # cluster-off build/link + --test-only, no display
+make check-kernel       # CPU admission + 30-frame NULL boot (needs a display)
 ```
+
+`check-kernel-cpu` configures both `-DGX_ENABLE_RENDERER=OFF -DGX_USE_ODE=ON`
+and `-DGX_ENABLE_SCENE=OFF -DGX_USE_ODE=OFF`, links the real executable, checks
+that `compile_commands.json` contains no `src/renderer/` or `src/scene/` source,
+and runs `--test-only` with `DISPLAY`/`WAYLAND_DISPLAY` removed.
 
 A kernel-only boot runs the normal loop with `masterIndex = gX_SCENE_NULL`
 (no scene switch — the startup switch is compiled out; CLI `--scene` still
@@ -91,11 +97,12 @@ Audit state (every site verified):
 | `common/utils.h` | game/character.h (absent header) | pre-existing GAME guard |
 | `wrappers/drawing.c` | renderer frame hooks | pre-existing RENDERER guards |
 | `main.c` | empty RENDERER guard stub | leftover, harmless |
-| `tools/*` | gui only | clean, no guards needed |
+| `tools/*` | several tool TUs parse guarded cluster headers; GFX editor fallback | guarded; K1 fixed at `gfx_editor.cpp` |
 | `game/*` | none (kernel-clean includes) | clean by construction |
 
 The link is the enforcer: any new reference to an absent cluster symbol
-fails `build/kernel` at link time. `make check-kernel` keeps it green.
+fails `build/kernel` at link time. `make check-kernel-cpu` keeps the link and
+the display-free tests green; `make check-kernel` adds the NULL boot.
 
 ## Focused allocator regression
 
@@ -128,7 +135,9 @@ failure/zero-size semantics, tracker saturation or thread safety.
 | Config | Build | `--test-only` | Boot (loop, clean unload, exit 0) |
 |--------|-------|---------------|-----------------------------------|
 | full | ✅ | 0 errors | ✅ (title switch) |
-| kernel-only (RENDERER=OFF) | ✅ | 0 errors (no background tests) | ✅ (NULL, 30 frames, GUI draws) |
+| kernel CPU (RENDERER=OFF, ODE ON) | ✅ | 0 errors, no display | n/a |
+| kernel CPU (SCENE=OFF, ODE OFF) | ✅ | 0 errors, no display | n/a |
+| kernel display (RENDERER=OFF) | ✅ | 0 errors (no background tests) | ✅ (NULL, 30 frames, GUI draws) |
 
 ## Lean 4 kernel proofs
 
@@ -150,4 +159,4 @@ enforced by `make check-kernel`, not by these Lean contracts.
 - `src/main_load.c` — Init (moduleinfo population), Reset, Refresh, Load
 - `src/main_update.c` — scene-switch handshake (conditional responders)
 - `src/main.h` — `gX_MainData` / `gX_MainData_ModuleInfo`
-- `Makefile` — `check-kernel` target
+- `Makefile` — `check-kernel-cpu` (CPU/link) and `check-kernel` (NULL boot) targets
