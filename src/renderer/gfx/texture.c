@@ -514,7 +514,7 @@ static gX_I32 gfx_texture_canonical_at(gX_RendererGFX_Texture *tex,
 
 gX_I32 gX_RendererGFX_Texture_Find(gX_RendererGFX *gfx, const gX_I8 *path) {
     if (!gfx || !path) return -1;
-    gX_I8 canonical[256];
+    gX_I8 canonical[sizeof(((gX_RendererGFX_Texture *)0)->wrapper.path)];
     if (gX_RendererGFX_Texture_CanonicalPath(path, canonical,
             sizeof(canonical)) != 0) return -1;
     for (gX_U32 index = 0; index < gfx->textures.amount; index++) {
@@ -522,7 +522,7 @@ gX_I32 gX_RendererGFX_Texture_Find(gX_RendererGFX *gfx, const gX_I8 *path) {
         gX_RendererGFX_Texture *tex =
             gX_Heap_SeekPtr_Index(&gfx->textures, index);
         if (!tex || tex->wrapper.isSkybox) continue;
-        gX_I8 stored[256];
+        gX_I8 stored[sizeof(((gX_RendererGFX_Texture *)0)->wrapper.path)];
         if (gfx_texture_canonical_at(tex, stored, sizeof(stored)) != 0)
             continue;
         if (strcmp(stored, canonical) == 0) return (gX_I32)index;
@@ -533,7 +533,7 @@ gX_I32 gX_RendererGFX_Texture_Find(gX_RendererGFX *gfx, const gX_I8 *path) {
 //opencode: dynamic scene management via heap
 gX_I32 gX_RendererGFX_Texture_Add(gX_RendererGFX *gfx, const gX_I8 *path) {
     if (!gfx || !path || !path[0]) return -1;
-    gX_I8 canonical[256];
+    gX_I8 canonical[sizeof(((gX_RendererGFX_Texture *)0)->wrapper.path)];
     if (gX_RendererGFX_Texture_CanonicalPath(path, canonical,
             sizeof(canonical)) != 0) return -1;
     gX_I32 existing = gX_RendererGFX_Texture_Find(gfx, canonical);

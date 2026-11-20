@@ -547,6 +547,17 @@ static gX_I32 gX_Tests_TextureRegistry(gX_I0)
     if (gX_RendererGFX_Texture_Release(gfx, first) != 0) errors++;
     if (gX_RendererGFX_Texture_Find(gfx, "res/texture/registry.png") >= 0)
         errors++;
+    gX_U32 heapBefore = gfx->textures.amount;
+    gX_U32 pathCapacity = (gX_U32)sizeof(((gX_RendererGFX_Texture *)0)->wrapper.path);
+    gX_I8 longPath[192];
+    memset(longPath, 'a', pathCapacity);
+    longPath[pathCapacity] = 0;
+    if (gX_RendererGFX_Texture_Add(gfx, longPath) != -1) errors++;
+    if (gfx->textures.amount != heapBefore) errors++;
+    longPath[pathCapacity - 1] = 0;
+    gX_I32 fits = gX_RendererGFX_Texture_Add(gfx, longPath);
+    if (fits < 0) errors++;
+    else if (gX_RendererGFX_Texture_Release(gfx, fits) != 0) errors++;
     gX_Heap_DeInit(&gfx->textures);
     free(gfx);
     if (errors == 0)

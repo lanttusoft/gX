@@ -44,6 +44,9 @@ class TextureRegistryContract(unittest.TestCase):
         self.assertIn("if (tex->refCount > 1)", self.source)
         self.assertIn("gX_Heap_Remove_Index_NoPtr(&gfx->textures", self.source)
         self.assertIn("texture->refCount = 1;", self.source)
+        self.assertIn("sizeof(((gX_RendererGFX_Texture *)0)->wrapper.path)",
+                      self.source)
+        self.assertIn("longPath", self.tests)
 
     def test_preset_indices_remain_the_compatibility_handle(self):
         self.assertIn("gfx_texture_add", self.schema)
