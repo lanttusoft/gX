@@ -127,6 +127,7 @@ Start here:
 - [Raymarch terrain/hybrid audit — 2026-11-19](gfx_raymarch_terrain_audit_2026-11.md) — backdrop/raster composition and Bryce-style gap; no P0.
 - [Raymarch correctness audit — 2026-11-19](gfx_raymarch_correctness_audit_2026-11.md) — SDF/march/shading correctness, P1 step-vs-hit and permutation issues; no P0.
 - [Texture asset lifecycle audit — 2026-11-20](gfx_texture_asset_audit_2026-11.md) — GX-I108 slice-1 review, P1 path bounds and ownership/load-state gaps; no P0.
+- [Shader permutation/admission audit — 2026-11-20](gfx_shader_admission_audit_2026-11.md) — permutation, link/interface admission and sampler ownership; no P0.
 - [Reflection and normal-map contract](reflection_normal_contract.md) — geometric vs shading normal, planar/SSR/IBL spaces and detail-normal rules.
 <!-- //ai: scoped report-only follow-up; raw memory/gate evidence stays external. -->
 - [GFX memory and gate follow-up — November 2026](gfx_memory_gate_audit_2026-11.md) — runtime findings and gate sensitivity.
