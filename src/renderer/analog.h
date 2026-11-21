@@ -44,12 +44,14 @@ extern "C" {
 #include "../wrappers/image.h"
 
 #include "analog/ntsc_pal.h"
+#include "analog/row_fft.h"
 #include "analog/analog_shader.h"
 #include "analog/vhs/vhs.h"
 
 #define GX_ANALOG_MODE_NTSC_PAL  0
 #define GX_ANALOG_MODE_LEGACY    1
 #define GX_ANALOG_MODE_VHS       2
+#define GX_ANALOG_MODE_FFT       3
 
 //opencode: restructured for 3-system architecture
 typedef struct gX_RendererAnalog {
@@ -86,6 +88,9 @@ typedef struct gX_RendererAnalog {
 
     //opencode: CPU-side input image (for NTSC/PAL path that needs pixel data)
     gX_Image inputImg;
+
+    //ai: row-scanline FFT luma lab (CPU baseline; GPU compute path follows).
+    gX_Analog_RowFFT rowFft;
 } gX_RendererAnalog;
 
 gX_I32 gX_RendererAnalog_Load(gX_RendererAnalog *analog);

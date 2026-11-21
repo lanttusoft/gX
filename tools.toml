@@ -118,6 +118,16 @@ status = "experimental"
 owner = "renderer"
 ideas = ["GX-I121"]
 
+[tool.row-fft]
+path = "scripts/row_fft_check.py"
+purpose = "Run the CPU row-scanline FFT analog mode, capture, and row KAT"
+kind = "gate"
+gate = "row-fft"
+docs = ["docs/analog_row_fft.md"]
+status = "experimental"
+owner = "renderer"
+ideas = ["GX-I122"]
+
 [tool.gfx-ui-domains]
 path = "scripts/gfx_ui_domains_check.py"
 purpose = "Check Materials/Lights per-domain detail overrides and inheritance"

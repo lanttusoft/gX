@@ -367,6 +367,7 @@ if(GX_ENABLE_RENDERER)
         src/renderer/analog.c
         src/renderer/analog/analog_shader.c
         src/renderer/analog/ntsc_pal.c
+        src/renderer/analog/row_fft.c
         src/renderer/analog/vhs/vhs.c
         src/external/crt_core.c
         src/external/crt_ntsc.c

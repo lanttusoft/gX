@@ -58,6 +58,7 @@ gX_I32 gX_RendererAnalog_Load(gX_RendererAnalog *analog) {
     analog->inputTexture = (gX_Texture){0};
     analog->legacyShaderLoaded = 0;
     analog->vhsShaderLoaded = 0;
+    analog->rowFft = (gX_Analog_RowFFT){0};
 
     //opencode: CPU-side input image for NTSC/PAL path and GPU path default
     analog->inputImg = gX_Image_Load(GX_PATH("texture", "misc/testcard.png"));
@@ -90,6 +91,7 @@ gX_I32 gX_RendererAnalog_Unload(gX_RendererAnalog *analog) {
 
     //opencode: free NTSC/PAL CPU resources
     gX_Analog_NTSCPAL_Uninit(&analog->ntscPal);
+    gX_Analog_RowFFT_Uninit(&analog->rowFft);
 
     //opencode: unload shaders
     if (analog->legacyShaderLoaded && analog->legacyShader.id > 0) {
@@ -181,6 +183,26 @@ gX_I0 gX_RendererAnalog_Update(gX_RendererAnalog *analog) {
         }
     }
 
+    if (analog->mode == GX_ANALOG_MODE_FFT) {
+        if (!analog->rowFft.ready && analog->inputImg.data) {
+            if (gX_Analog_RowFFT_Init(&analog->rowFft,
+                    (gX_U32)analog->inputImg.width,
+                    (gX_U32)analog->inputImg.height, 0.32f) != 0)
+                gX_TraceLog_RENDERER(gX_LOG_WARNING,
+                    "ANALOG: row FFT init failed");
+        }
+        if (analog->rowFft.ready && !analog->rowFft.processed
+            && analog->inputImg.data) {
+            gX_Analog_RowFFT_Process(&analog->rowFft,
+                (const gX_U32*)analog->inputImg.data,
+                analog->inputImg.width, analog->inputImg.height);
+            gX_TraceLog_RENDERER(gX_LOG_NOTICE,
+                "ANALOG: row FFT luma filter %ux%u (CPU baseline)",
+                (gX_U32)analog->inputImg.width,
+                (gX_U32)analog->inputImg.height);
+        }
+    }
+
     //opencode: LEGACY and VHS modes have no CPU update work
 }
 
@@ -248,6 +270,22 @@ gX_I0 gX_RendererAnalog_DrawTo(gX_RendererAnalog *analog, gX_RenderTexture *outp
                 break;
             }
 
+            case GX_ANALOG_MODE_FFT: {
+                if (analog->rowFft.ready && analog->rowFft.output.id > 0) {
+                    gX_Analog_RowFFT_Draw(&analog->rowFft);
+                } else {
+                    gX_Texture_Draw(analog->inputTexture,
+                        (gX_Texture_Draw_Params){
+                        .dst = (gX_Rectangle){0, 0,
+                            (gX_F32)maindata.renderWidth,
+                            (gX_F32)maindata.renderHeight},
+                        .scale = {1, 1},
+                        .tint = gX_WHITE
+                    });
+                }
+                break;
+            }
+
             case GX_ANALOG_MODE_VHS: {
                 //opencode: GPU VHS path
                 if (!analog->vhsShaderLoaded || analog->vhsShader.id == 0) {
@@ -306,6 +344,7 @@ gX_I0 gX_RendererAnalog_SetInput(gX_RendererAnalog *analog, gX_Texture texture) 
     }
 
     //opencode: replace existing input texture
+    gX_Analog_RowFFT_Uninit(&analog->rowFft);
     if (analog->hasInputTexture && analog->inputTexture.id > 0) {
         gX_Texture_Unload(analog->inputTexture);
     }
@@ -314,7 +353,7 @@ gX_I0 gX_RendererAnalog_SetInput(gX_RendererAnalog *analog, gX_Texture texture) 
 }
 
 gX_I0 gX_RendererAnalog_SetMode(gX_RendererAnalog *analog, gX_I32 mode) {
-    if (mode >= GX_ANALOG_MODE_NTSC_PAL && mode <= GX_ANALOG_MODE_VHS) {
+    if (mode >= GX_ANALOG_MODE_NTSC_PAL && mode <= GX_ANALOG_MODE_FFT) {
         analog->mode = mode;
     }
 }
@@ -324,6 +363,7 @@ const gX_I8 *gX_RendererAnalog_ModeString(gX_I32 mode) {
         case GX_ANALOG_MODE_NTSC_PAL: return "NTSC/PAL (CPU)";
         case GX_ANALOG_MODE_LEGACY:   return "Legacy analog.frag (GPU)";
         case GX_ANALOG_MODE_VHS:      return "VHS (GPU)";
+        case GX_ANALOG_MODE_FFT:      return "Row FFT (CPU baseline)";
         default:                      return "Unknown";
     }
 }

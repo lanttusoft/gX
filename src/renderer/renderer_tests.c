@@ -30,6 +30,7 @@
 //ai: hybrid toggles are metadata-only and testable without a GL context.
 #if gX_ENABLE_RENDERER
 #include "renderer.h"
+#include "analog/row_fft.h"
 #include <string.h>
 #include <stdlib.h>
 #endif
@@ -185,6 +186,7 @@ gX_I32 gX_Tests_Renderer_SceneTransition(gX_I0) {
             "RENDERER_SCENE_TEST FAIL: Physics-to-Physics switch cleared content");
         errors++;
     }
+    errors += gX_Analog_RowFFT_Test();
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "RENDERER_SCENE_TESTS: all passed");
     return errors;

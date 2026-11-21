@@ -471,7 +471,8 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `gX_RendererTeletext_*`, `gX_RendererWireframe_*`, `gX_RendererWS2D_*`,
   `gX_RendererClock_*`, `gX_RendererBG_*` / `gX_RenBG_*`, `gX_WS2D_*`
 - `gX_Background_*` — background polisher helpers
-- `gX_Analog_*` — analog renderer internals (NTSCPAL, VHS, legacy shaders);
+- `gX_Analog_*` — analog renderer internals (NTSCPAL, VHS, legacy shaders,
+  CPU row-scanline FFT luma lab);
   `gX_TextWriter_*` — textwriter internals (tags/effects/ruby, choice
   collection: `<option line='N'>` entries fill the writer list on
   load/next/jump, `SelectChoice` jumps; TXT load/save with the shipped-text

@@ -187,6 +187,8 @@ static gX_I0 gX_Parse_Help(const gX_I8 *name) {
         "      --editor               Jump to editor scene\n"
         "      --rooms                Jump to rooms scene\n"
         "      --analog               Jump to analog CRT scene\n"
+        "      --analog-mode <m>      Analog mode: ntsc, legacy, vhs or fft\n"
+        "                              (fft = row-scanline luma filter lab)\n"
         "      --clock                Jump to PS2 clock scene\n"
         "      --sky                  Jump to sky scene\n"
         "      --teletext             Jump to teletext scene\n"
@@ -316,6 +318,7 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"layout-check", no_argument,  NULL, 0},
         {"showcase-planar", no_argument,    NULL, 0},
         {"analog",      no_argument,        NULL, 0},
+        {"analog-mode", required_argument,  NULL, 0},
         {"background",  no_argument,        NULL, 0},
         {"bg-imgpro",         required_argument,  NULL, 0},
         {"bg-harness",        no_argument,        NULL, 0},
@@ -773,6 +776,18 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
                 if (!strcmp(long_options[option_index].name,"analog")) {
                     arguments.masterIndex = gX_SCENE_RENDERER_ANALOG;
                     arguments.hasMasterIndex = true;
+                }
+                if (!strcmp(long_options[option_index].name,"analog-mode")) {
+                    arguments.hasAnalogMode = true;
+                    if (!strcmp(optarg, "ntsc")) arguments.analogMode = 0;
+                    else if (!strcmp(optarg, "legacy")) arguments.analogMode = 1;
+                    else if (!strcmp(optarg, "vhs")) arguments.analogMode = 2;
+                    else if (!strcmp(optarg, "fft")) arguments.analogMode = 3;
+                    else {
+                        arguments.hasAnalogMode = false;
+                        fprintf(stderr,
+                            "PARSE: --analog-mode expects ntsc, legacy, vhs or fft\n");
+                    }
                 }
                 if (!strcmp(long_options[option_index].name,"background")) {
                     arguments.masterIndex = gX_SCENE_RENDERER_BACKGROUND;

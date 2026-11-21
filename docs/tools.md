@@ -25,6 +25,7 @@ and inputs stay in `gates.toml`.
 | `proof-certify` | evidence | Record proof inventory, executed proof gates and reviewed gaps | `scripts/proof_certify.py` | - | stable | proofs | [lean_proofs.md](lean_proofs.md) | GX-I036 |
 | `reflection-regions` | analysis | Check reflection tile-region sources, partition and coverage | `scripts/reflection_regions.py` | reflection-regions | experimental | renderer | [reflection_pack.md](reflection_pack.md) | GX-I065 |
 | `release` | release | Dry-run-first release status, prepare, admit, package and owner handoff | `scripts/release.py` | - | stable | release | [publish_readiness.md](publish_readiness.md) | GX-I040 |
+| `row-fft` | gate | Run the CPU row-scanline FFT analog mode, capture, and row KAT | `scripts/row_fft_check.py` | row-fft | experimental | renderer | [analog_row_fft.md](analog_row_fft.md) | GX-I122 |
 | `sbom` | gate | Generate and verify the SPDX software bill of materials | `scripts/sbom.py` | sbom | stable | security | [release_hardening.md](release_hardening.md) | - |
 | `secret-scan` | gate | Scan tracked files for credentials and private material | `scripts/secret_scan.py` | secret-scan | stable | security | [release_hardening.md](release_hardening.md) | - |
 | `shader-inventory` | analysis | Classify shader stage/version/includes/references and generate the checked inventory | `scripts/gen_shader_inventory.py` | shader-inventory | experimental | renderer | [gfx_shader_inventory.md](gfx_shader_inventory.md) | GX-I121 |
@@ -32,4 +33,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 24 tools.
+Total: 25 tools.

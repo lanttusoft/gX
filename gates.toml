@@ -762,6 +762,14 @@ group = "render"
 cache = "content"
 description = "compute shader binding/dispatch/offline-compile audit gate."
 
+[gate.row-fft]
+script = "row_fft_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "CPU row-FFT analog lab audit gate."
+
 [gate.textwriter-editor]
 script = "textwriter_editor_check.py"
 args = []

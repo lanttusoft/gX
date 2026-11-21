@@ -343,7 +343,7 @@ typedef struct gX_MainArguments {
     gX_I1   hasFractalPreset;
     gX_TextLine256 fractalPresetPath;
 
-    //opencode: --analog-mode <ntsc|legacy|vhs> sets analog renderer mode at startup
+    //opencode: --analog-mode <ntsc|legacy|vhs|fft> sets analog renderer mode
     gX_I1   hasAnalogMode;
     gX_I32  analogMode;
 
