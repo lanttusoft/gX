@@ -730,6 +730,14 @@ group = "audio"
 cache = "content"
 description = "synth-lab audit gate."
 
+[gate.gx-diagnose]
+script = "gx_diagnose_check.py"
+args = []
+tier = ["full"]
+group = "tooling"
+cache = "content"
+description = "local diagnostic report audit gate."
+
 [gate.textwriter-editor]
 script = "textwriter_editor_check.py"
 args = []

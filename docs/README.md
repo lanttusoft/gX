@@ -226,6 +226,8 @@ Start here:
 - [Asset provenance intake reports](asset_clearance.md)
 - [Attribution audit — code and systems](attribution_audit.md)
 - [gX debugging](debugging.md)
+- [Local diagnostics report](diagnostics.md) — local-only quick machine and
+  engine report, anonymous default, explicit identifier opt-in and no upload.
 - [Gate memory and audit/test unification](gate_memory.md)
 - [gX error handling](error_handling.md)
 - [gX error hints — every error carries its recipe](error_hints.md)

@@ -78,6 +78,16 @@ status = "experimental"
 owner = "gui"
 ideas = ["GX-I073"]
 
+[tool.gx-diagnose]
+path = "scripts/gx_diagnose.py"
+purpose = "Produce a local-only anonymous diagnostic report with engine, hardware, test and smoke facts"
+kind = "analysis"
+gate = "gx-diagnose"
+docs = ["docs/diagnostics.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I120"]
+
 [tool.gfx-ui-domains]
 path = "scripts/gfx_ui_domains_check.py"
 purpose = "Check Materials/Lights per-domain detail overrides and inheritance"

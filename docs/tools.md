@@ -16,6 +16,7 @@ and inputs stay in `gates.toml`.
 | `gfx-layout-analyzer` | analysis | Inventory GFX editor panels, controls, UX findings and Basic widget budgets | `scripts/gfx_layout_analyzer.py` | gfx-layout-analyzer | stable | gui | [gfx_editor_rework.md](gfx_editor_rework.md) | GX-I062 |
 | `gfx-scene-audit` | analysis | Classify scene objects and report conservative overlap/reflection findings | `scripts/gfx_scene_audit.py` | gfx-scene-audit | stable | gui | [gfx_scene_audit.md](gfx_scene_audit.md) | GX-I064 |
 | `gfx-ui-domains` | gate | Check Materials/Lights per-domain detail overrides and inheritance | `scripts/gfx_ui_domains_check.py` | gfx-ui-domains | experimental | gui | [ui_maturity.md](ui_maturity.md), [gfx_basic_mode.md](gfx_basic_mode.md) | GX-I074 |
+| `gx-diagnose` | analysis | Produce a local-only anonymous diagnostic report with engine, hardware, test and smoke facts | `scripts/gx_diagnose.py` | gx-diagnose | experimental | tooling | [diagnostics.md](diagnostics.md) | GX-I120 |
 | `lint` | gate | Run the clang-tidy diff gate | `scripts/lint_check.py` | lint | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 | `model-import` | generator | Convert external COLLADA sources offline for the GFX import path | `scripts/model_import.py` | model-import | stable | gui | [tooling_scope.md](tooling_scope.md) | - |
 | `preset-external` | gate | Validate v1/v2 presets, external asset roots and path containment | `scripts/gfx_preset_external_check.py` | gfx-preset-external | stable | gui | [presets.md](presets.md) | GX-I066 |
@@ -28,4 +29,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 20 tools.
+Total: 21 tools.

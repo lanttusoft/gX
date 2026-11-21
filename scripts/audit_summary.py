@@ -91,6 +91,7 @@ FALLBACK_GATES = [
     ("asset-roots", "gfx_asset_roots_check.py", [], "full"),
     ("wavetable-editor", "wavetable_editor_check.py", [], "full"),
     ("synth-lab", "synth_lab_check.py", [], "full"),
+    ("gx-diagnose", "gx_diagnose_check.py", [], "full"),
     ("textwriter-editor", "textwriter_editor_check.py", [], "full"),
     ("background-editor", "background_editor_check.py", [], "full"),
     ("sky-editor", "sky_editor_check.py", [], "full"),
