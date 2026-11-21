@@ -75,6 +75,27 @@ GX_DIAGNOSE: compare comparable — 3 differences, 1 regressions, 1 environment
   caveats: both worktrees are dirty; code identity is not proven
 ```
 
+## Render feature matrix
+
+```bash
+python3 scripts/gx_diagnose.py render --out reports/ \
+  --frames 90 --repeats 2 --features ssao,ssr,bloom
+```
+
+Render mode runs the fixed `--showcase` scene at 1024x768 with all matrix
+features off, then enables one feature at a time. It requests the existing
+`--gfx-profile` stage CSV, discards warm-up rows, repeats the baseline and
+each feature run, and reports:
+
+- baseline total p50/p95;
+- per-feature p50 delta, percent delta, top positive stage and noise range;
+- `high`/`medium`/`low` confidence, or `unverified` for a single repeat;
+- dependency notes, for example SSAO also enables the default SSGI path.
+
+It never claims a certified benchmark. A high-confidence delta means
+“observed on this host under this recipe”; it is not a root-cause proof. GPU
+timestamps must be available; otherwise the matrix is reported `unavailable`.
+
 ## Schema
 
 `schema: gx.diagnostic_report/1` with top-level sections:
@@ -86,8 +107,10 @@ GX_DIAGNOSE: compare comparable — 3 differences, 1 regressions, 1 environment
 | `display` | hidden audit window and requested resolution |
 | `audio` | device availability |
 | `gpu` | vendor class, GL/ES/shader level, caps, limits, tier and reason |
-| `runs` | unit-test/title-smoke/hardware-report status, exit code and duration |
-| `findings` | quick-mode facts such as below-minimum caps or failed runs |
+| `recipe` | mode, scene/resolution, frames/repeats, settings isolation and network contract |
+| `runs` | quick tests/smoke or render hardware/feature-matrix status |
+| `feature_matrix` | render mode: baseline, per-feature deltas, top stage, noise and confidence |
+| `findings` | facts such as below-minimum caps, failed runs or observed feature hotspots |
 | `privacy` | mode and the omitted-field declaration |
 | `limits` | explicit non-benchmark/non-certification statement |
 
@@ -97,12 +120,14 @@ GX_DIAGNOSE: compare comparable — 3 differences, 1 regressions, 1 environment
 make gx-diagnose-check
 ```
 
-The gate runs the unit controls, one real quick report, schema/privacy checks,
-and asserts that raw identifiers, hostname and home path are absent by default.
+The gate runs the unit controls, one real quick report, one small render
+feature matrix, compare same/regression/not-comparable controls, schema/privacy
+checks, and asserts that raw identifiers, hostname and home path are absent by
+default.
 
 ## Planned GX-I120 slices
 
-- Render mode with GPU stage CSV, CPU zones and a per-feature cost matrix.
+- CPU-zone correlation alongside the GPU feature matrix.
 - Deterministic heuristics, with facts and hypotheses kept separate.
 - `pr-notes` draft with reproduction, suspected area and focused gates.
 - Never auto-upload, auto-file or auto-edit.

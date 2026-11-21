@@ -9,7 +9,9 @@
 
 import copy
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import gx_diagnose
 
@@ -79,6 +81,55 @@ class QuickReportTests(unittest.TestCase):
         self.assertNotIn("GeForce", encoded)
         self.assertNotIn("580.196.07", encoded)
         self.assertEqual(document["findings"], [])
+
+    def test_profile_stats_and_feature_delta(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "profile.csv"
+            path.write_text(
+                "frame,draw,readback_frame,total_ms,ssao_ms\n"
+                "1,0,2,10.0,1.0\n"
+                "2,1,3,8.0,1.0\n"
+                "3,2,4,6.0,2.0\n"
+                "4,3,5,4.0,2.0\n", encoding="utf-8")
+            stats = gx_diagnose.profile_stats(path, 2)
+            self.assertIsNotNone(stats)
+            self.assertEqual(stats["stages"]["total"]["p50_ms"], 6.0)
+            feature = gx_diagnose.feature_result(
+                "ssao", "GX_T_SSAO", [stats], [stats], 2)
+            self.assertEqual(feature["status"], "measured")
+            self.assertEqual(feature["delta_p50_ms"], 0.0)
+            self.assertEqual(feature["confidence"], "none")
+
+    def test_render_document_is_anonymous_by_default(self):
+        matrix = {
+            "status": "pass",
+            "scene": "showcase",
+            "resolution": "1024x768",
+            "frames": 40,
+            "repeats": 2,
+            "warmup_frames": 8,
+            "notes": {"ssao": "test"},
+            "baseline": {"total_p50_ms": 5.0, "total_p95_ms": 6.0},
+            "features": [{
+                "name": "ssao", "hook": "GX_T_SSAO", "status": "measured",
+                "baseline_total_p50_ms": 5.0, "feature_total_p50_ms": 7.0,
+                "delta_p50_ms": 2.0, "delta_pct": 40.0, "noise_ms": 0.2,
+                "top_stage": "ssgi", "top_stage_delta_ms": 1.8,
+                "confidence": "high",
+            }],
+        }
+        document = gx_diagnose.make_render_document(
+            {"version": "0.46.0", "channel": "beta", "label": "v0.46.0",
+             "revision": "abc", "dirty": False, "build_type": "Debug",
+             "compiler": "cc"},
+            {"status": "pass", "tier": "recommended"},
+            {"available": True}, matrix, False, 40, 2)
+        encoded = json.dumps(document)
+        self.assertEqual(document["mode"], "render")
+        self.assertEqual(document["privacy"]["mode"], "anonymous")
+        self.assertNotIn("NVIDIA", encoded)
+        self.assertIn("feature_hotspot",
+                      {item["kind"] for item in document["findings"]})
 
     def _report(self, **overrides):
         report = {

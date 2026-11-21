@@ -131,12 +131,36 @@ def main():
                 (output / "compare-other.json").read_text(encoding="utf-8"))
             if other_doc["comparability"]["status"] != "not_comparable":
                 raise RuntimeError("revision mismatch was not rejected")
+
+            render = run([sys.executable, str(SCRIPT), "render",
+                          "--out", str(output / "render"),
+                          "--frames", "40", "--repeats", "1",
+                          "--features", "ssao,bloom"], 300)
+            if render.returncode != 0:
+                raise RuntimeError(f"render report failed\n{render.stdout[-2000:]}")
+            render_files = sorted((output / "render").glob("gx-report-*.json"))
+            if len(render_files) != 1:
+                raise RuntimeError("render report JSON missing")
+            render_doc = json.loads(
+                render_files[0].read_text(encoding="utf-8"))
+            if render_doc.get("mode") != "render":
+                raise RuntimeError("render report has wrong mode")
+            if render_doc.get("privacy", {}).get("mode") != "anonymous":
+                raise RuntimeError("render report is not anonymous")
+            matrix = render_doc.get("feature_matrix", {})
+            if matrix.get("status") != "pass":
+                raise RuntimeError("feature matrix unavailable")
+            names = {item.get("name") for item in matrix.get("features", [])}
+            if names != {"ssao", "bloom"}:
+                raise RuntimeError("render matrix feature set wrong")
+            if "renderer" in render_doc.get("gpu", {}):
+                raise RuntimeError("render report leaked raw GPU identifiers")
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(f"GX_DIAGNOSE_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
-    print("GX_DIAGNOSE_CHECK: PASS (unit controls, real quick report, "
-          "anonymous default, passing runs, compare same/regression/"
-          "not-comparable)")
+    print("GX_DIAGNOSE_CHECK: PASS (unit controls, real quick/render reports, "
+          "anonymous default, compare same/regression/not-comparable, "
+          "feature matrix)")
     return 0
 
 

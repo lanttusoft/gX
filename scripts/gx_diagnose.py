@@ -11,6 +11,7 @@
 import argparse
 import datetime
 import json
+import math
 import os
 import platform
 import re
@@ -47,6 +48,35 @@ VERSION_RE = re.compile(r"v?(\d+\.\d+\.\d+)(?:_([0-9A-Za-z]+))?\s+\(([^)]+)\)")
 CACHE_BUILD_RE = re.compile(r"^CMAKE_BUILD_TYPE:[A-Z]+=(.*)$", re.M)
 CACHE_CC_RE = re.compile(r"^CMAKE_C_COMPILER:[A-Z]+=(.*)$", re.M)
 CACHE_CXX_RE = re.compile(r"^CMAKE_CXX_COMPILER:[A-Z]+=(.*)$", re.M)
+
+FEATURE_HOOKS = (
+    ("shadows", "GX_T_SHADOWS"),
+    ("ssao", "GX_T_SSAO"),
+    ("ssr", "GX_T_SSR"),
+    ("bloom", "GX_T_BLOOM"),
+    ("volume-fog", "GX_T_FOG"),
+    ("particles", "GX_T_PARTICLES"),
+    ("dof", "GX_T_DOF"),
+    ("motion-blur", "GX_T_MOTIONBLUR"),
+    ("fxaa", "GX_T_FXAA"),
+    ("taa", "GX_T_TAA"),
+    ("lens-flare", "GX_T_LENSFLARE"),
+)
+
+FEATURE_NOTES = {
+    "shadows": "sun-shadow path",
+    "ssao": "GX_T_SSAO also enables the default SSGI path; the top stage "
+            "may be ssgi rather than ssao",
+    "ssr": "HDR screen-space reflections",
+    "bloom": "toggles the HDR bloom composite/display path",
+    "volume-fog": "uses shadow inputs; may be a no-op without shadows",
+    "particles": "particle update/render buffers",
+    "dof": "depth-of-field chain",
+    "motion-blur": "velocity/motion-blur chain",
+    "fxaa": "display-domain FXAA",
+    "taa": "temporal accumulation/resolve",
+    "lens-flare": "display-domain overlay; may depend on bloom",
+}
 
 PRIVACY_OMITTED = (
     "hostname",
@@ -360,6 +390,17 @@ def build_findings(hardware, audio, tests, smoke):
     return findings
 
 
+def privacy_block(include_identifiers):
+    return {
+        "mode": "identifiers" if include_identifiers else "anonymous",
+        "include_identifiers": include_identifiers,
+        "omitted": [] if include_identifiers else list(PRIVACY_OMITTED),
+        "note": ("raw hardware identifiers were explicitly included"
+                 if include_identifiers else
+                 "no direct identifiers collected by default"),
+    }
+
+
 def make_document(engine, hardware, audio, tests, smoke, include_identifiers):
     now = datetime.datetime.now(datetime.timezone.utc)
     report_id = secrets.token_hex(4)
@@ -369,14 +410,7 @@ def make_document(engine, hardware, audio, tests, smoke, include_identifiers):
         "report_id": report_id,
         "created_utc": now.isoformat(timespec="seconds"),
         "mode": "quick",
-        "privacy": {
-            "mode": "identifiers" if include_identifiers else "anonymous",
-            "include_identifiers": include_identifiers,
-            "omitted": [] if include_identifiers else list(PRIVACY_OMITTED),
-            "note": ("raw hardware identifiers were explicitly included"
-                     if include_identifiers else
-                     "no direct identifiers collected by default"),
-        },
+        "privacy": privacy_block(include_identifiers),
         "engine": engine,
         "machine": {
             "os": os_info(),
@@ -790,7 +824,10 @@ def write_report(document, out_dir, markdown=True):
     md_path = None
     if markdown:
         md_path = out_dir / f"{stem}.md"
-        md_path.write_text(markdown_report(document), encoding="utf-8")
+        text = (markdown_render(document)
+                if document.get("mode") == "render"
+                else markdown_report(document))
+        md_path.write_text(text, encoding="utf-8")
     return json_path, md_path
 
 
@@ -839,10 +876,414 @@ def quick_report(out_dir, include_identifiers, markdown=True):
     return write_report(document, out_dir, markdown)
 
 
+def median(values):
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2.0
+
+
+def percentile(values, fraction):
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    index = int(round((len(ordered) - 1) * fraction))
+    index = max(0, min(index, len(ordered) - 1))
+    return ordered[index]
+
+
+def profile_stats(path, warmup_frames):
+    if not path.is_file():
+        return None
+    lines = [line for line in path.read_text(
+        encoding="utf-8", errors="replace").splitlines() if line.strip()]
+    if len(lines) < 2:
+        return None
+    header = lines[0].split(",")
+    if len(header) < 4 or header[2] != "readback_frame":
+        return None
+    stages = [name[:-3] if name.endswith("_ms") else name
+              for name in header[3:]]
+    rows = []
+    for line in lines[1:]:
+        fields = line.split(",")
+        if len(fields) != len(header):
+            continue
+        try:
+            frame = int(float(fields[0]))
+            values = [float(value) for value in fields[3:]]
+        except ValueError:
+            continue
+        if not all(math.isfinite(value) for value in values):
+            continue
+        if frame < warmup_frames:
+            continue
+        rows.append(values)
+    if len(rows) < 2:
+        return None
+    stage_stats = {}
+    for index, stage in enumerate(stages):
+        values = [row[index] for row in rows]
+        stage_stats[stage] = {
+            "p50_ms": median(values),
+            "p95_ms": percentile(values, 0.95),
+        }
+    return {"frames": len(rows), "stages": stage_stats}
+
+
+def feature_result(name, hook, baseline_stats, feature_stats, repeats):
+    baseline_stats = [item for item in baseline_stats if item]
+    feature_stats = [item for item in feature_stats if item]
+    if not baseline_stats or not feature_stats:
+        return {
+            "name": name,
+            "hook": hook,
+            "status": "unavailable",
+            "confidence": "none",
+        }
+    baseline_totals = [item["stages"].get("total", {}).get("p50_ms")
+                       for item in baseline_stats]
+    feature_totals = [item["stages"].get("total", {}).get("p50_ms")
+                      for item in feature_stats]
+    baseline_totals = [value for value in baseline_totals if value is not None]
+    feature_totals = [value for value in feature_totals if value is not None]
+    if not baseline_totals or not feature_totals:
+        return {
+            "name": name,
+            "hook": hook,
+            "status": "unavailable",
+            "confidence": "none",
+        }
+    baseline = median(baseline_totals)
+    suspect = median(feature_totals)
+    baseline_spread = max(baseline_totals) - min(baseline_totals)
+    feature_spread = max(feature_totals) - min(feature_totals)
+    noise = max(baseline_spread, feature_spread)
+    delta = suspect - baseline
+    stage_deltas = {}
+    for stage in baseline_stats[0]["stages"]:
+        baseline_values = [item["stages"].get(stage, {}).get("p50_ms")
+                           for item in baseline_stats]
+        feature_values = [item["stages"].get(stage, {}).get("p50_ms")
+                          for item in feature_stats]
+        baseline_values = [value for value in baseline_values
+                           if value is not None]
+        feature_values = [value for value in feature_values
+                          if value is not None]
+        if baseline_values and feature_values:
+            stage_deltas[stage] = (median(feature_values)
+                                   - median(baseline_values))
+    top_stage = "none"
+    stage_delta = 0.0
+    for stage, value in stage_deltas.items():
+        if stage == "total":
+            continue
+        if value > stage_delta:
+            top_stage = stage
+            stage_delta = value
+    if repeats < 2:
+        confidence = "unverified"
+    elif delta <= 0.0:
+        confidence = "none"
+    elif delta > max(0.1, noise * 2.0):
+        confidence = "high"
+    elif delta > noise:
+        confidence = "medium"
+    else:
+        confidence = "low"
+    return {
+        "name": name,
+        "hook": hook,
+        "status": "measured",
+        "baseline_total_p50_ms": round(baseline, 3),
+        "feature_total_p50_ms": round(suspect, 3),
+        "delta_p50_ms": round(delta, 3),
+        "delta_pct": round(delta / baseline * 100.0, 1)
+        if baseline > 0.0 else None,
+        "noise_ms": round(noise, 3),
+        "top_stage": top_stage,
+        "top_stage_delta_ms": round(stage_delta, 3),
+        "confidence": confidence,
+    }
+
+
+def make_render_document(engine, hardware, audio, matrix,
+                         include_identifiers, frames, repeats):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    findings = []
+    if hardware.get("tier") == "below-minimum":
+        findings.append(finding(
+            "hardware_below_minimum", "high", "high",
+            "detected OpenGL caps are below gX's minimum shader/FBO tier"))
+    if matrix["status"] != "pass":
+        findings.append(finding(
+            "feature_matrix_unavailable", "medium", "high",
+            "GPU timestamp profiling did not produce usable stage rows"))
+    measured = [item for item in matrix["features"]
+                if item["status"] == "measured"
+                and item["confidence"] in ("high", "medium")
+                and item["delta_p50_ms"] > 0.0]
+    for item in sorted(measured, key=lambda row: -row["delta_p50_ms"])[:3]:
+        findings.append(finding(
+            "feature_hotspot", "info", item["confidence"],
+            f"{item['name']} added {item['delta_p50_ms']:.2f} ms "
+            f"({item['delta_pct']}%) in this run; top stage "
+            f"{item['top_stage']}"))
+    document = {
+        "schema": SCHEMA,
+        "generator": GENERATOR,
+        "report_id": secrets.token_hex(4),
+        "created_utc": now.isoformat(timespec="seconds"),
+        "mode": "render",
+        "privacy": privacy_block(include_identifiers),
+        "engine": engine,
+        "machine": {
+            "os": os_info(),
+            "cpu": cpu_info(include_identifiers),
+            "memory": memory_info(include_identifiers),
+        },
+        "display": {
+            "mode": "hidden audit window",
+            "requested": "1024x768",
+        },
+        "audio": audio,
+        "gpu": hardware,
+        "recipe": {
+            "mode": "render",
+            "scene": "showcase",
+            "resolution": "1024x768",
+            "frames": frames,
+            "repeats": repeats,
+            "warmup_frames": max(5, frames // 5),
+            "fixed_dt": "0.0166666667",
+            "settings": "defaults (isolated path)",
+            "network": "none",
+        },
+        "runs": {
+            "hardware_report": {
+                "status": hardware.get("status", "unavailable"),
+            },
+            "feature_matrix": {"status": matrix["status"]},
+        },
+        "feature_matrix": matrix,
+        "findings": findings,
+        "limits": [
+            "observed feature cost is not a benchmark certification",
+            "GPU stage timers and driver behavior are host-specific",
+            "single-run results are marked unverified",
+            "no network access or upload",
+        ],
+    }
+    return document
+
+
+def markdown_render(document):
+    matrix = document["feature_matrix"]
+    engine = document["engine"]
+    lines = [
+        "# gX render diagnostic",
+        "",
+        f"- Report: `{document['report_id']}`",
+        f"- Created: {document['created_utc']}",
+        f"- Mode: render",
+        f"- Privacy: {document['privacy']['mode']}",
+        "",
+        "## Engine",
+        "",
+        f"- Version: {engine['version']} ({engine['channel']})",
+        f"- Revision: `{engine['revision']}`"
+        + (" (dirty)" if engine['dirty'] else ""),
+        f"- Build: {engine['build_type']} / {engine['compiler']}",
+        "",
+        "## Recipe",
+        "",
+        f"- Scene: {document['recipe']['scene']}",
+        f"- Resolution: {document['recipe']['resolution']}",
+        f"- Frames: {document['recipe']['frames']} × "
+        f"{document['recipe']['repeats']} repeat(s)",
+        f"- Warm-up: {document['recipe']['warmup_frames']} frames",
+        "",
+        "## Feature cost",
+        "",
+    ]
+    if matrix["status"] == "pass":
+        lines.append(f"- Baseline total p50: "
+                     f"{matrix['baseline']['total_p50_ms']:.2f} ms")
+        lines += [
+            "",
+            "| Feature | Δ p50 | Δ % | Top stage | Noise | Confidence |",
+            "| --- | ---: | ---: | --- | ---: | --- |",
+        ]
+        for item in matrix["features"]:
+            if item["status"] != "measured":
+                lines.append(f"| {item['name']} | — | — | — | — | "
+                             f"{item['confidence']} |")
+                continue
+            lines.append(
+                f"| {item['name']} | {item['delta_p50_ms']:+.2f} ms | "
+                f"{item['delta_pct']:+.1f}% | {item['top_stage']} | "
+                f"{item['noise_ms']:.2f} ms | {item['confidence']} |")
+        if matrix.get("notes"):
+            lines += ["", "Notes:", ""]
+            for name, note in matrix["notes"].items():
+                if note:
+                    lines.append(f"- `{name}`: {note}")
+    else:
+        lines.append("- GPU timestamp profiling unavailable.")
+    lines += ["", "## Findings", ""]
+    if document["findings"]:
+        for item in document["findings"]:
+            lines.append(f"- **{item['kind']}** [{item['severity']}, "
+                         f"{item['confidence']}] — {item['summary']}")
+    else:
+        lines.append("- No render-mode findings.")
+    lines += ["", "## Limits", ""]
+    for item in document["limits"]:
+        lines.append(f"- {item}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_report(out_dir, include_identifiers, frames=90, repeats=2,
+                  features=None, markdown=True):
+    if not BIN.is_file():
+        raise RuntimeError("missing build/gX_build; run ./build.sh first")
+    if frames < 20 or frames > 300:
+        raise RuntimeError("frames must be in 20..300")
+    if repeats < 1 or repeats > 3:
+        raise RuntimeError("repeats must be in 1..3")
+    requested = features or [name for name, _ in FEATURE_HOOKS]
+    hooks = dict(FEATURE_HOOKS)
+    unknown = [name for name in requested if name not in hooks]
+    if unknown:
+        raise RuntimeError("unknown feature(s): " + ", ".join(unknown))
+    engine = engine_identity()
+    warmup = max(5, frames // 5)
+    base_env = {
+        "GX_SKIP_TESTS": "1",
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_FRAMES": str(frames),
+        "GX_NO_AE": "1",
+        "GX_T_HUD": "0",
+        "GX_T_BLOOMAE": "0",
+        "GX_T_LIGHT_MARKERS": "0",
+    }
+    for _, hook in FEATURE_HOOKS:
+        base_env[hook] = "0"
+    with tempfile.TemporaryDirectory(prefix="gx_render_") as temporary:
+        temp = Path(temporary)
+        settings = temp / "settings.json"
+        hardware_run = run_recipe(
+            "hardware_report",
+            ["--hw-report", "--title", "--screenWidth", "1024",
+             "--screenHeight", "768"],
+            settings,
+            {"GX_HW_REPORT": "1", "GX_FRAMES": "5",
+             "GX_SKIP_TESTS": "1", "GX_FIXED_DT": "0.0166666667"},
+            120)
+        hardware = parse_hardware_report(hardware_run["log"],
+                                         include_identifiers)
+        baseline_stats = []
+        for repeat in range(repeats):
+            csv_path = temp / f"baseline-{repeat}.csv"
+            run = run_recipe(
+                "feature_baseline",
+                ["--showcase", "--screenWidth", "1024",
+                 "--screenHeight", "768", "--targetFPS", "240",
+                 f"--gfx-profile={csv_path}"],
+                settings, base_env, 180)
+            baseline_stats.append(profile_stats(csv_path, warmup))
+        feature_rows = []
+        for name in requested:
+            hook = hooks[name]
+            feature_stats = []
+            for repeat in range(repeats):
+                csv_path = temp / f"{name}-{repeat}.csv"
+                env = dict(base_env)
+                env[hook] = "1"
+                run_recipe(
+                    "feature_" + name,
+                    ["--showcase", "--screenWidth", "1024",
+                     "--screenHeight", "768", "--targetFPS", "240",
+                     f"--gfx-profile={csv_path}"],
+                    settings, env, 180)
+                feature_stats.append(profile_stats(csv_path, warmup))
+            feature_rows.append(feature_result(
+                name, hook, baseline_stats, feature_stats, repeats))
+    usable_baseline = [item for item in baseline_stats if item]
+    matrix = {
+        "status": "pass" if usable_baseline else "unavailable",
+        "scene": "showcase",
+        "resolution": "1024x768",
+        "frames": frames,
+        "repeats": repeats,
+        "warmup_frames": warmup,
+        "notes": {name: FEATURE_NOTES.get(name, "")
+                  for name in requested},
+        "features": feature_rows,
+    }
+    if usable_baseline:
+        totals = [item["stages"].get("total", {}).get("p50_ms")
+                  for item in usable_baseline]
+        totals = [value for value in totals if value is not None]
+        p95s = [item["stages"].get("total", {}).get("p95_ms")
+                for item in usable_baseline]
+        p95s = [value for value in p95s if value is not None]
+        if totals:
+            matrix["baseline"] = {
+                "total_p50_ms": round(median(totals), 3),
+                "total_p95_ms": round(median(p95s), 3) if p95s else None,
+            }
+        else:
+            matrix["status"] = "unavailable"
+    audio = audio_info(hardware_run["log"])
+    document = make_render_document(
+        engine, hardware, audio, matrix, include_identifiers, frames, repeats)
+    return write_report(document, out_dir, markdown)
+
+
+def render_main(arguments):
+    parser = argparse.ArgumentParser(
+        description="Local GPU feature-cost diagnostic (GX-I120).")
+    parser.add_argument("--out", default="reports",
+                        help="output directory (default: reports)")
+    parser.add_argument("--include-identifiers", action="store_true",
+                        help="include raw CPU/GPU/driver identifiers")
+    parser.add_argument("--frames", type=int, default=90,
+                        help="frames per run (20..300, default 90)")
+    parser.add_argument("--repeats", type=int, default=2,
+                        help="runs per baseline/feature (1..3, default 2)")
+    parser.add_argument("--features", default="",
+                        help="comma-separated feature names (default: all)")
+    parser.add_argument("--no-markdown", action="store_true",
+                        help="write JSON only")
+    arguments = parser.parse_args(arguments)
+    features = [name.strip() for name in arguments.features.split(",")
+                if name.strip()]
+    try:
+        json_path, md_path = render_report(
+            Path(arguments.out), arguments.include_identifiers,
+            arguments.frames, arguments.repeats, features,
+            not arguments.no_markdown)
+    except (OSError, RuntimeError) as error:
+        print(f"GX_DIAGNOSE: FAIL — {error}", file=sys.stderr)
+        return 1
+    print("GX_DIAGNOSE: render report written")
+    print(f"  JSON: {json_path}")
+    if md_path:
+        print(f"  Markdown: {md_path}")
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "compare":
         return compare_main(argv[1:])
+    if argv and argv[0] == "render":
+        return render_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Local-only gX diagnostic report (GX-I120).")
     parser.add_argument("--out", default="reports",
