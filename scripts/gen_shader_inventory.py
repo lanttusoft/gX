@@ -37,6 +37,33 @@ INCLUDE_RE = re.compile(r'^\s*#include\s+"([^"]+)"', re.M)
 LOCAL_X_RE = re.compile(r"local_size_x\s*=\s*(\d+)")
 LOCAL_Y_RE = re.compile(r"local_size_y\s*=\s*(\d+)")
 LOCAL_Z_RE = re.compile(r"local_size_z\s*=\s*(\d+)")
+LICENSE_REF_RE = re.compile(r"license/[A-Za-z0-9_./-]+")
+EXTERNAL_CLAIM_RE = re.compile(
+    r"\b(?:copyright|MIT|BSD|CC0|natron|gist\.github|https?://)\b",
+    re.IGNORECASE)
+
+
+def family_for(relative):
+    if relative.startswith("common/"):
+        return "common"
+    if relative.startswith("postprocess/"):
+        return "postprocess"
+    name = Path(relative).name
+    if name.startswith(("analog", "vhs")):
+        return "analog"
+    if name.startswith("gui"):
+        return "gui"
+    if name.startswith(("debug_", "planar_debug")):
+        return "debug"
+    if name.startswith("raymarch") or name in ("sky.frag", "fractal.frag",
+                                               "fractal_math.glsl"):
+        return "legacy/raymarch"
+    if name.startswith("gfx_") or name in (
+            "standard.frag", "standard.vert", "water.frag", "water.vert",
+            "sky_new.frag", "billboard.frag", "model.vert", "map.frag",
+            "map.vert", "glass.frag", "generate.frag"):
+        return "gfx"
+    return "core"
 
 
 def shader_files():
@@ -91,8 +118,12 @@ def parse_shader(path):
             int(y_match.group(1)) if y_match else 1,
             int(z_match.group(1)) if z_match else 1,
         ]
+    license_refs = sorted({value.rstrip(".,;:)")
+                           for value in LICENSE_REF_RE.findall(text)})
+    claim = bool(EXTERNAL_CLAIM_RE.search(text))
     return {
         "file": relative,
+        "family": family_for(relative),
         "stage": stage_for(path, text),
         "version": (version.group(1) + (f" {version.group(2)}"
                     if version.group(2) else "")) if version else None,
@@ -102,6 +133,8 @@ def parse_shader(path):
         "main": bool(re.search(r"\bvoid\s+main\s*\(", text)),
         "lines": text.count("\n") + (1 if text and not text.endswith("\n") else 0),
         "bytes": len(text.encode("utf-8")),
+        "license_refs": license_refs,
+        "third_party_review": claim and not license_refs,
     }
 
 
@@ -164,20 +197,32 @@ def build_inventory():
         entry["included_by"] = sorted(set(includes_by.get(entry["file"], [])))
         entry["referenced"] = bool(entry["references"] or entry["included_by"])
     stages = {}
+    families = {}
     missing_versions = []
+    license_refs = []
+    third_party_review = []
     for entry in entries:
         stages[entry["stage"]] = stages.get(entry["stage"], 0) + 1
+        families[entry["family"]] = families.get(entry["family"], 0) + 1
         if entry["stage"] in ("vertex", "fragment", "geometry", "compute") \
                 and not entry["version"]:
             missing_versions.append(entry["file"])
+        for reference in entry["license_refs"]:
+            license_refs.append({"file": entry["file"],
+                                 "reference": reference})
+        if entry["third_party_review"]:
+            third_party_review.append(entry["file"])
     return {
         "schema": SCHEMA,
         "files": len(entries),
         "stages": stages,
+        "families": families,
         "missing_versions": missing_versions,
         "unresolved_includes": unresolved,
         "orphans": sorted(entry["file"] for entry in entries
                           if not entry["referenced"]),
+        "license_refs": license_refs,
+        "third_party_review": sorted(third_party_review),
         "entries": entries,
     }
 
@@ -199,8 +244,8 @@ def render_inventory(report):
         "",
         "Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).",
         "",
-        "| File | Stage | Version | Role | Includes | Referenced by (textual) |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| File | Family | Stage | Version | Role | Includes | Referenced by (textual) |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for entry in report["entries"]:
         includes = ", ".join(entry["includes"]) or "—"
@@ -210,12 +255,25 @@ def render_inventory(report):
         used = ", ".join(refs) if refs else ("orphan" if not entry["referenced"]
                                              else "—")
         lines.append(
-            f"| `{entry['file']}` | {entry['stage']} | "
+            f"| `{entry['file']}` | {entry['family']} | {entry['stage']} | "
             f"{entry['version'] or '—'} | {entry['role']} | {includes} | "
             f"{used} |")
     lines += ["", "## Counts", ""]
     for stage in sorted(report["stages"]):
         lines.append(f"- {stage}: {report['stages'][stage]}")
+    lines += ["", "## Families", ""]
+    for family in sorted(report["families"]):
+        lines.append(f"- {family}: {report['families'][family]}")
+    if report["third_party_review"]:
+        lines += ["", "## Third-party/license review", ""]
+        lines.append("Name/URL claims without a `license/` reference; "
+                     "report-only:")
+        for name in report["third_party_review"]:
+            lines.append(f"- `{name}`")
+    if report["license_refs"]:
+        lines += ["", "## License references", ""]
+        for item in report["license_refs"]:
+            lines.append(f"- `{item['file']}` -> `{item['reference']}`")
     if report["missing_versions"]:
         lines += ["", "## Missing versions", ""]
         for name in report["missing_versions"]:

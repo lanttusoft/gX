@@ -48,6 +48,17 @@ def main():
                 raise RuntimeError("standalone shaders without #version")
             if data.get("unresolved_includes"):
                 raise RuntimeError("unresolved shader includes")
+            if sum(data.get("families", {}).values()) != data.get("files"):
+                raise RuntimeError("family counts do not cover all files")
+            refs = {(item["file"], item["reference"])
+                    for item in data.get("license_refs", [])}
+            for expected in (
+                    ("common/noise.glsl", "license/ashima/LICENSE"),
+                    ("common/sdf_basic.glsl", "license/iq/LICENSE"),
+                    ("gfx_gtao.frag", "license/three/LICENSE"),
+                    ("gfx_fxaa.frag", "license/fxaa/LICENSE")):
+                if expected not in refs:
+                    raise RuntimeError(f"license reference missing: {expected}")
             entries = {entry["file"]: entry for entry in data["entries"]}
             for name in ("light_cull.comp", "oracle_gpu.comp",
                          "gfx_particle_update.glsl"):
@@ -57,7 +68,8 @@ def main():
         print(f"SHADER_INVENTORY_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("SHADER_INVENTORY_CHECK: PASS (unit controls, index current, "
-          "stage/version/include classification, compute assets)")
+          "stage/version/include/family classification, license references, "
+          "compute assets)")
     return 0
 
 

@@ -27,6 +27,18 @@ class ShaderInventoryTests(unittest.TestCase):
         self.assertEqual(entry["version"], "430")
         self.assertIsNotNone(entry["local_size"])
 
+    def test_families_and_license_references(self):
+        self.assertEqual(inventory.family_for("common/noise.glsl"), "common")
+        self.assertEqual(inventory.family_for("postprocess/blur.frag"),
+                         "postprocess")
+        self.assertEqual(inventory.family_for("analog.frag"), "analog")
+        self.assertEqual(inventory.family_for("gfx_ssr.frag"), "gfx")
+        self.assertEqual(inventory.family_for("vhs_tape.frag"), "analog")
+        gtao = inventory.parse_shader(
+            inventory.SHADER_DIR / "gfx_gtao.frag")
+        self.assertIn("license/three/LICENSE", gtao["license_refs"])
+        self.assertFalse(gtao["third_party_review"])
+
     def test_fragment_include_and_role(self):
         entry = inventory.parse_shader(
             inventory.SHADER_DIR / "vhs_format.frag")
@@ -46,6 +58,15 @@ class ShaderInventoryTests(unittest.TestCase):
         self.assertGreater(report["stages"].get("compute", 0), 0)
         self.assertEqual(report["missing_versions"], [])
         self.assertEqual(report["unresolved_includes"], [])
+        self.assertEqual(sum(report["families"].values()), report["files"])
+        refs = {(item["file"], item["reference"])
+                for item in report["license_refs"]}
+        for expected in (
+                ("common/noise.glsl", "license/ashima/LICENSE"),
+                ("common/sdf_basic.glsl", "license/iq/LICENSE"),
+                ("gfx_gtao.frag", "license/three/LICENSE"),
+                ("gfx_fxaa.frag", "license/fxaa/LICENSE")):
+            self.assertIn(expected, refs)
         files = {entry["file"] for entry in report["entries"]}
         for name in ("light_cull.comp", "oracle_gpu.comp",
                      "gfx_particle_update.glsl"):
