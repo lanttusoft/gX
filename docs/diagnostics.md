@@ -121,6 +121,22 @@ No rule may claim a hardware cause without cap evidence, and
 `H_ENVIRONMENT_CAUSE` is deliberately medium: correlation is not a root-cause
 proof. Suggestions are read-only commands or settings, never automatic edits.
 
+## PR notes
+
+```bash
+python3 scripts/gx_diagnose.py pr-notes before.json after.json \
+  --out reports/PR_NOTES.md
+```
+
+This drafts a local Markdown review packet from the comparison: report IDs,
+observed differences, hypotheses, reproduction commands, verification
+checklist and contribution checklist. It never edits source, calls GitHub or
+submits anything. The author reviews it, trims private context, runs the
+focused gate and `make check-fast`, and opens the PR manually.
+
+The draft is evidence, not a proven root cause; maintainer approval remains
+required.
+
 ## Schema
 
 `schema: gx.diagnostic_report/1` with top-level sections:
@@ -154,6 +170,5 @@ default.
 ## Planned GX-I120 slices
 
 - CPU-zone correlation alongside the GPU feature matrix.
-- Deterministic heuristics, with facts and hypotheses kept separate.
-- `pr-notes` draft with reproduction, suspected area and focused gates.
+- Shader-failure heuristics when a captured log is explicitly supplied.
 - Never auto-upload, auto-file or auto-edit.

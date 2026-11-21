@@ -121,6 +121,20 @@ def main():
                     item["rule"] for item in changed_doc["hypotheses"]}:
                 raise RuntimeError("regression hypothesis missing")
 
+            notes_path = output / "PR_NOTES.md"
+            notes = run([sys.executable, str(SCRIPT), "pr-notes",
+                         str(files[0]), str(suspect_path),
+                         "--out", str(notes_path)], 120)
+            if notes.returncode != 0:
+                raise RuntimeError(f"PR notes failed\n{notes.stdout[-2000:]}")
+            notes_text = notes_path.read_text(encoding="utf-8")
+            for heading in ("## Diagnostic comparison", "## Hypotheses",
+                            "## Reproduction", "## Verification"):
+                if heading not in notes_text:
+                    raise RuntimeError(f"PR notes missing {heading}")
+            if "H_UNEXPLAINED_REGRESSION" not in notes_text:
+                raise RuntimeError("PR notes missing the regression hypothesis")
+
             not_comparable = json.loads(text)
             not_comparable["report_id"] = "other"
             not_comparable["engine"]["revision"] = "different"
@@ -167,7 +181,7 @@ def main():
         return 1
     print("GX_DIAGNOSE_CHECK: PASS (unit controls, real quick/render reports, "
           "anonymous default, compare same/regression/not-comparable, "
-          "feature matrix, deterministic hypotheses)")
+          "feature matrix, deterministic hypotheses, PR-note draft)")
     return 0
 
 

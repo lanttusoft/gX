@@ -257,6 +257,22 @@ class QuickReportTests(unittest.TestCase):
         self.assertIn("run recipe differs",
                       compare["comparability"]["reasons"])
 
+    def test_pr_notes_are_a_review_draft(self):
+        baseline = self._report()
+        suspect = self._report()
+        suspect["report_id"] = "suspect"
+        suspect["runs"] = {"unit_tests": {"status": "fail"},
+                           "title_smoke": {"status": "pass"}}
+        compare = gx_diagnose.compare_reports(baseline, suspect)
+        text = gx_diagnose.pr_notes_text(compare)
+        for heading in ("## Diagnostic comparison", "## Observed difference",
+                        "## Hypotheses", "## Reproduction", "## Verification",
+                        "## Contribution"):
+            self.assertIn(heading, text)
+        self.assertIn("H_UNEXPLAINED_REGRESSION", text)
+        self.assertIn("make check-fast", text)
+        self.assertNotIn("/mnt/", text)
+
     def test_below_minimum_and_failed_runs_are_findings(self):
         hardware = {"status": "pass", "tier": "below-minimum"}
         tests = {"status": "fail", "exit_code": 1, "errors": 1,
