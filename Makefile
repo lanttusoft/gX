@@ -190,6 +190,8 @@ check: all
 	python3 scripts/test_imgui_word_selection.py
 	#ai: GX-I117 I2 — native keyboard/text/camera share one admission snapshot.
 	python3 scripts/test_native_input_admission_contract.py
+	#ai: GX-I117 I4 — rays/picks stay in logical game pixels.
+	python3 scripts/test_pointer_units_contract.py
 	#ai: normal-map shading spaces stay tangent for lights, world for IBL.
 	python3 scripts/test_normal_map_spaces.py
 	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.
@@ -452,6 +454,8 @@ check-fast: all
 	python3 scripts/test_imgui_word_selection.py
 	#ai: GX-I117 I2 — native keyboard/text/camera share one admission snapshot.
 	python3 scripts/test_native_input_admission_contract.py
+	#ai: GX-I117 I4 — rays/picks stay in logical game pixels.
+	python3 scripts/test_pointer_units_contract.py
 	#ai: normal-map shading spaces stay tangent for lights, world for IBL.
 	python3 scripts/test_normal_map_spaces.py
 	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.

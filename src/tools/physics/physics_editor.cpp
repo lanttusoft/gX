@@ -60,6 +60,7 @@
 #include "../../wrappers/input.h"
 #include "../../wrappers/physics.h"
 #include "../../camera.h"
+#include "../../gui/gui.h"
 #include "../../main.h"
 //ai: vector ops (gX_F32v3_Add/MulScalar...) come from gxmath; in the
 //   kernel profile the renderer headers are gone, so include it explicitly
@@ -139,13 +140,18 @@ static gX_I0 *PeEditor_Renderer(gX_I0) {
     return 0;
 }
 
-//ai: the gun's aim — the screen-centre ray plus the model under the
-//   crosshair, resolved to a sandbox object by the scene.
+//ai: crosshair aim in logical game pixels — map the live viewport centre
+//   instead of assuming the raw client midpoint is the game centre.
+static gX_F32v2 PeEditor_Crosshair(gX_I0) {
+    gX_Rectangle viewport = gX_GUI_ViewportBox_Get();
+    return gX_GUI_ScreenToGame(viewport.x + viewport.width * 0.5f,
+        viewport.y + viewport.height * 0.5f);
+}
+
+//ai: the gun's aim — the crosshair ray plus the model under the crosshair,
+//   resolved to a sandbox object by the scene.
 static gX_ScenePhysics_Aim PeEditor_Aim(gX_I0) {
-    gX_F32v2 center = {
-        (gX_F32)GetScreenWidth() * 0.5f,
-        (gX_F32)GetScreenHeight() * 0.5f
-    };
+    gX_F32v2 center = PeEditor_Crosshair();
     gX_I0 *gfx = PeEditor_Renderer();
     gX_I32 picked = -1;
 #if gX_ENABLE_RENDERER == 1
@@ -168,9 +174,7 @@ static gX_F32v3 PeEditor_AimPoint(gX_ScenePhysics_Aim aim, gX_Ray ray) {
 //   current tool's action; runs from the panel draw while the mode is on.
 static gX_I0 PeEditor_ToolgunFrame(gX_I0) {
     gX_Tools_Toolgun_Step();
-    gX_Ray ray = gX_Mouse_GetRay(
-        (gX_F32v2){(gX_F32)GetScreenWidth() * 0.5f,
-            (gX_F32)GetScreenHeight() * 0.5f}, camera.camera3D);
+    gX_Ray ray = gX_Mouse_GetRay(PeEditor_Crosshair(), camera.camera3D);
     gX_ScenePhysics_Aim aim = PeEditor_Aim();
     gX_Tools_Toolgun_SetAim(aim.kind != gX_SCENE_PHYSICS_AIM_NONE);
     gX_I1 primaryDown = gX_Tools_Toolgun_Fire(0);

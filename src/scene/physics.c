@@ -3125,8 +3125,11 @@ gX_I0 gX_ScenePhysics_ToolUnpin(gX_ScenePhysics *scene,
 //   stands down and only the keyboard shortcuts run.
 static gX_I0 gX_ScenePhysics_Interact(gX_ScenePhysics *scene,
     gX_RendererGFX *gfx, gX_I1 mouseEnabled) {
-    gX_Ray ray = gX_Mouse_GetRay(gX_Mouse_GetPos(), camera.camera3D);
-    gX_I32 picked = gX_RendererGFX_Model_Pick(gfx, gX_Mouse_GetPos(), NULL);
+    //ai: rays and model picks take logical game pixels; input.mouse.coord is
+    //   the routed dock/viewport point, not the raw window position.
+    gX_F32v2 pointer = input.mouse.coord;
+    gX_Ray ray = gX_Mouse_GetRay(pointer, camera.camera3D);
+    gX_I32 picked = gX_RendererGFX_Model_Pick(gfx, pointer, NULL);
     gX_I32 hovered = gX_ScenePhysics_PropForModel(scene, picked);
     gX_I32 hoveredLink = gX_ScenePhysics_LinkForModel(scene, picked);
     gX_I32 hoveredRagdoll = gX_ScenePhysics_PickRagdoll(scene, picked);

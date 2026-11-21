@@ -65,7 +65,7 @@ with_settings_preserved = audit.with_settings_preserved
 
 
 def run_editor_log(preset_path, frames, save=None, path_trace=False,
-                   ai_input=None):
+                   ai_input=None, extra_args=()):
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_FRAMES": str(frames),
@@ -80,7 +80,7 @@ def run_editor_log(preset_path, frames, save=None, path_trace=False,
     if ai_input:
         environment["GX_AI_INPUT"] = ai_input
     result = subprocess.run(
-        [str(BIN), "--gfx", "--gfx-editor"],
+        [str(BIN), "--gfx", "--gfx-editor", *extra_args],
         cwd=ROOT, env=environment, text=True,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
     )
@@ -444,6 +444,51 @@ def main():
                 if MOTION_RE.findall(baseline_log) == MOTION_RE.findall(drag_log):
                     raise RuntimeError(
                         "handle drag did not change the sampled path")
+
+                #ai: render-target scale must not leak into pointer units —
+                #   the trace still reports the same window point and picking
+                #   consumes game px, so the same grab works at 0.5x.
+                scaled_log = run_editor_log(
+                    handle_preset, frames=180, path_trace=True,
+                    extra_args=("--renderScale", "0.5"))
+                scaled_out = path_handles(scaled_log, index=1, side="out")
+                scaled_in = path_handles(scaled_log, index=1, side="in")
+                if not scaled_out or not scaled_in:
+                    raise RuntimeError("render-scale handle trace missing")
+                scaled_x = float(scaled_out[-1][4])
+                scaled_y = float(scaled_out[-1][5])
+                if (abs(scaled_x - out_x) > 1.5
+                        or abs(scaled_y - out_y) > 1.5):
+                    raise RuntimeError(
+                        f"render-scale trace changed the out window point: "
+                        f"{scaled_x:.1f},{scaled_y:.1f} vs "
+                        f"{out_x:.1f},{out_y:.1f}")
+                if (abs(float(scaled_in[-1][4])
+                            - float(baseline_in[-1][4])) > 1.5
+                        or abs(float(scaled_in[-1][5])
+                            - float(baseline_in[-1][5])) > 1.5):
+                    raise RuntimeError(
+                        "render-scale trace changed the in window point: "
+                        f"{scaled_in[-1][4:6]} vs {baseline_in[-1][4:6]}")
+                scaled_input = (
+                    f"1.0 move {scaled_x:.1f} {scaled_y:.1f} 200;"
+                    f"1.2 drag {scaled_x:.1f} {scaled_y:.1f} "
+                    f"{scaled_x + 120.0:.1f} {scaled_y:.1f} 400")
+                scaled_drag_log = run_editor_log(
+                    handle_preset, frames=180, path_trace=True,
+                    ai_input=scaled_input,
+                    extra_args=("--renderScale", "0.5"))
+                if "handle grab" not in scaled_drag_log:
+                    raise RuntimeError(
+                        "render-scale viewport did not grab the out handle")
+                scaled_drag_out = path_handles(
+                    scaled_drag_log, index=1, side="out")
+                scaled_moved = [float(scaled_drag_out[-1][8 + axis])
+                                for axis in range(3)]
+                if abs(scaled_moved[0]) + abs(scaled_moved[2]) < 0.05:
+                    raise RuntimeError(
+                        f"render-scale handle drag did not move the tangent: "
+                        f"{scaled_moved}")
 
                 #opencode: dragging the in side of a mirrored path switches to
                 #   independent handles while the out side stays put.

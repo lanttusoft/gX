@@ -4946,6 +4946,29 @@ static gX_F32v3 gfx_camera_forward(gX_Camera3D *cam) {
         cam->target.z - cam->position.z});
 }
 
+//ai: render-target pixels -> logical game pixels. World-to-screen projects
+//   into the scene RT, while rays, picks and virtual-input points use the
+//   game surface; keep the conversion in one place.
+static gX_F32v2 gfx_editor_rt_to_game(gX_F32v2 rt) {
+    gX_F32 renderWidth = (maindata.renderWidth > 0)
+        ? (gX_F32)maindata.renderWidth : 1.0f;
+    gX_F32 renderHeight = (maindata.renderHeight > 0)
+        ? (gX_F32)maindata.renderHeight : 1.0f;
+    return (gX_F32v2){rt.x / renderWidth * (gX_F32)maindata.screenWidth,
+        rt.y / renderHeight * (gX_F32)maindata.screenHeight};
+}
+
+//ai: logical game pixels -> window pixels inside the live viewport.
+static gX_F32v2 gfx_editor_game_to_window(gX_F32v2 game) {
+    gX_Rectangle viewport = gX_GUI_ViewportBox_Get();
+    gX_F32 screenWidth = (maindata.screenWidth > 0)
+        ? (gX_F32)maindata.screenWidth : 1.0f;
+    gX_F32 screenHeight = (maindata.screenHeight > 0)
+        ? (gX_F32)maindata.screenHeight : 1.0f;
+    return (gX_F32v2){viewport.x + game.x / screenWidth * viewport.width,
+        viewport.y + game.y / screenHeight * viewport.height};
+}
+
 //opencode: project a world point into window coordinates inside the docked
 //   viewport; points behind the live camera or off the stage are hidden.
 static gX_I1 gfx_editor_world_to_window(gX_F32v3 world, ImVec2 *out) {
@@ -4954,16 +4977,12 @@ static gX_I1 gfx_editor_world_to_window(gX_F32v3 world, ImVec2 *out) {
     gX_F32v3 relative = gfx_vec3_sub(world, camera.camera3D.position);
     if (gfx_vec3_dot(gfx_camera_forward(&camera.camera3D), relative) <= 0.001f)
         return 0;
-    gX_F32 renderWidth = (maindata.renderWidth > 0)
-        ? (gX_F32)maindata.renderWidth : 1.0f;
-    gX_F32 renderHeight = (maindata.renderHeight > 0)
-        ? (gX_F32)maindata.renderHeight : 1.0f;
-    gX_F32v2 screen = gX_Camera_GetWorldToScreen(world, camera.camera3D);
-    gX_F32 x = viewport.x + screen.x / renderWidth * viewport.width;
-    gX_F32 y = viewport.y + screen.y / renderHeight * viewport.height;
-    if (x < viewport.x || x > viewport.x + viewport.width
-        || y < viewport.y || y > viewport.y + viewport.height) return 0;
-    *out = ImVec2(x, y);
+    gX_F32v2 window = gfx_editor_game_to_window(gfx_editor_rt_to_game(
+        gX_Camera_GetWorldToScreen(world, camera.camera3D)));
+    if (window.x < viewport.x || window.x > viewport.x + viewport.width
+        || window.y < viewport.y || window.y > viewport.y + viewport.height)
+        return 0;
+    *out = ImVec2(window.x, window.y);
     return 1;
 }
 
@@ -5175,10 +5194,10 @@ static gX_I1 gfx_editor_path_handle_pick(gX_RendererGFX *gfx, gX_F32v2 gameMouse
             if (!gfx_path_handle_position(waypoints, tangents, tangentsIn,
                     independent, i, side, &position))
                 continue;
-            gX_F32v2 screen = gX_Camera_GetWorldToScreen(position,
-                camera.camera3D);
-            gX_F32 dx = screen.x - gameMouse.x;
-            gX_F32 dy = screen.y - gameMouse.y;
+            gX_F32v2 handleGame = gfx_editor_rt_to_game(
+                gX_Camera_GetWorldToScreen(position, camera.camera3D));
+            gX_F32 dx = handleGame.x - gameMouse.x;
+            gX_F32 dy = handleGame.y - gameMouse.y;
             gX_F32 distance = dx * dx + dy * dy;
             if (distance < best) {
                 best = distance;
@@ -5334,16 +5353,16 @@ static gX_I0 gfx_editor_path_trace(gX_RendererGFX *gfx) {
                 camera.camera3D);
             //opencode: the viewport may be a scaled region of the window, so
             //   report window coordinates the virtual-input bridge can use.
-            gX_Rectangle viewport = gX_GUI_ViewportBox_Get();
-            gX_F32 viewScale = (maindata.screenWidth > 0)
-                ? viewport.width / (gX_F32)maindata.screenWidth : 1.0f;
+            //ai: screen is render-target px; convert through game px before
+            //   mapping into the viewport.
+            gX_F32v2 window = gfx_editor_game_to_window(
+                gfx_editor_rt_to_game(screen));
             gX_TraceLog(gX_LOG_INFO,
                 "GFX_PATHHANDLE: kind=%s index=%d side=%s independent=%d "
                 "sx=%.1f sy=%.1f rx=%.1f ry=%.1f "
                 "wx=%.4f wy=%.4f wz=%.4f",
                 isLight ? "light" : "model", i, side == 0 ? "out" : "in",
-                independent, viewport.x + screen.x * viewScale,
-                viewport.y + screen.y * viewScale, screen.x, screen.y,
+                independent, window.x, window.y, screen.x, screen.y,
                 position.x, position.y, position.z);
         }
     }

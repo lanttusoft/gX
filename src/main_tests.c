@@ -73,6 +73,8 @@
 #include "settings.h"
 #include "wrappers/model.h"
 #include "wrappers/text.h"
+#include "wrappers/camera.h"
+#include "wrappers/input.h"
 
 //opencode: release-lean guard — the unit-test suite is a development gate
 //   (make check runs it on the Debug build); Release keeps only a stub so the
@@ -4415,6 +4417,25 @@ static gX_I32 gX_Tests_GUI_WMResize(gX_I0)
             gui.viewportBox.x, gui.viewportBox.y);
         errors++;
     }
+    //ai: window->game is the ray/pick contract — pin an off-centre point and
+    //   the inverse round-trip inside the aspect-fit viewport.
+    gX_F32v2 gamePoint = gX_GUI_ScreenToGame(
+        expected.x + expected.width * 0.25f,
+        expected.y + expected.height * 0.75f);
+    gX_F32 gameX = (gX_F32)maindata.screenWidth * 0.25f;
+    gX_F32 gameY = (gX_F32)maindata.screenHeight * 0.75f;
+    gX_Rectangle roundTrip = gX_GUI_GameToScreen(
+        (gX_Rectangle){gamePoint.x, gamePoint.y, 0.0f, 0.0f});
+    if (fabsf(gamePoint.x - gameX) > 0.5f
+        || fabsf(gamePoint.y - gameY) > 0.5f
+        || fabsf(roundTrip.x - (expected.x + expected.width * 0.25f)) > 0.5f
+        || fabsf(roundTrip.y - (expected.y + expected.height * 0.75f)) > 0.5f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GUI WM RESIZE FAIL: window/game map off (%.1f,%.1f -> %.1f,%.1f)",
+            expected.x + expected.width * 0.25f,
+            expected.y + expected.height * 0.75f, gamePoint.x, gamePoint.y);
+        errors++;
+    }
     if (gui.ping.width != 1280 || gui.ping.height != 720
         || gui.pong.width != 1280 || gui.pong.height != 720
         || gui.composite.background.width != 1280
@@ -4492,6 +4513,66 @@ static gX_I32 gX_Tests_GUI_WMResize(gX_I0)
     gX_Free(savedPool);
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "GUI WM RESIZE tests: all passed");
+    return errors;
+}
+
+//ai: pointer-unit contract — world-to-screen projects in render-target px,
+//   while rays and picks consume logical game px. Project an off-centre point
+//   at 0.5 render scale, map through the same RT->game transform, and require
+//   the ray to pass through it.
+static gX_I32 gX_Tests_CameraPointerContract(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_U16 savedScreenWidth = maindata.screenWidth;
+    gX_U16 savedScreenHeight = maindata.screenHeight;
+    gX_U16 savedRenderWidth = maindata.renderWidth;
+    gX_U16 savedRenderHeight = maindata.renderHeight;
+    maindata.screenWidth = 1024;
+    maindata.screenHeight = 768;
+    maindata.renderWidth = 512;
+    maindata.renderHeight = 384;
+
+    gX_Camera3D cam = {0};
+    cam.position = (gX_F32v3){0.0f, 0.0f, 6.0f};
+    cam.target = (gX_F32v3){0.0f, 0.0f, 0.0f};
+    cam.up = (gX_F32v3){0.0f, 1.0f, 0.0f};
+    cam.fovy = 60.0f;
+    cam.projection = gX_CAMERA_PERSPECTIVE;
+    gX_F32v3 world = {1.0f, 2.0f, 0.0f};
+    gX_F32v2 rt = gX_Camera_GetWorldToScreen(world, cam);
+    gX_F32v2 game = {
+        rt.x / (gX_F32)maindata.renderWidth * (gX_F32)maindata.screenWidth,
+        rt.y / (gX_F32)maindata.renderHeight * (gX_F32)maindata.screenHeight};
+    gX_Ray ray = gX_Mouse_GetRay(game, cam);
+    if (fabsf(ray.direction.z) <= 0.0001f) {
+        gX_TraceLog(gX_LOG_INFO,
+            "CAMERA POINTER FAIL: ray is parallel to the Z=0 plane");
+        errors++;
+    } else {
+        gX_F32 distance = -ray.position.z / ray.direction.z;
+        gX_F32v3 hit = {
+            ray.position.x + ray.direction.x * distance,
+            ray.position.y + ray.direction.y * distance,
+            ray.position.z + ray.direction.z * distance};
+        if (distance <= 0.0f
+            || fabsf(hit.x - world.x) > 0.02f
+            || fabsf(hit.y - world.y) > 0.02f
+            || fabsf(hit.z - world.z) > 0.02f) {
+            gX_TraceLog(gX_LOG_INFO,
+                "CAMERA POINTER FAIL: RT (%.1f,%.1f) game (%.1f,%.1f) hit "
+                "(%.3f,%.3f,%.3f), expected (%.3f,%.3f,%.3f)",
+                rt.x, rt.y, game.x, game.y, hit.x, hit.y, hit.z,
+                world.x, world.y, world.z);
+            errors++;
+        }
+    }
+
+    maindata.screenWidth = savedScreenWidth;
+    maindata.screenHeight = savedScreenHeight;
+    maindata.renderWidth = savedRenderWidth;
+    maindata.renderHeight = savedRenderHeight;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "CAMERA POINTER tests: all passed");
     return errors;
 }
 
@@ -5079,6 +5160,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_MarkupRecursiveCleanup();
     errors += gX_Tests_GUI_MarkupOwnership();
     errors += gX_Tests_GUI_WMResize();
+    errors += gX_Tests_CameraPointerContract();
     gX_I32 imguiInputErrors = gX_Tools_Editor_TestInputCapture();
     if (imguiInputErrors == 0)
         gX_TraceLog(gX_LOG_INFO, "GUI IMGUI input tests: all passed");
