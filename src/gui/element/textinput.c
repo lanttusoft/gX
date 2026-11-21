@@ -440,9 +440,19 @@ static gX_I0 gX_TI_CopySelection(gX_GUI_Element_TextInput *ti) {
 
 static gX_I0 gX_GUI_Element_TextInput_Update(gX_GUI_Element_TextInput *ti,
     gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
-    (void)canvas;
     if (!ti || !element) return;
     if (!element->state.FOCUSED) { ti->cursorVisible = true; ti->blinkTimer = 0; return; }
+    //ai: GX-I117 I2 — a focused text element still needs the frame's text
+    //    admission; tool capture, edit-lock and outgoing transitions block
+    //    navigation, deletion, clipboard and commit together.
+    if (!gui.nativeTextAllowed || (canvas && canvas->editLock)
+        || gui.transition.out.execute) {
+        ti->cursorVisible = true;
+        ti->blinkTimer = 0;
+        gX_Input_ClearCharQueue();
+        return;
+    }
+    gui.nativeTextConsumed = 1;
 
     //opencode: cursor blink — ~0.5s half-period
     ti->blinkTimer += (gX_F32)gX_FrameTime_Get();
@@ -497,6 +507,15 @@ static gX_I0 gX_GUI_Element_TextInput_Update(gX_GUI_Element_TextInput *ti,
         if (!shift) { ti->selectionStart = ti->length; ti->hasSelection = false; }
     }
 
+    //ai: apply the frame's printable batch before Enter commits, so the last
+    //    typed characters are not dropped by the commit callback.
+    gX_I32 c;
+    while ((c = gX_GetCharPressed()) != 0) {
+        gX_GUI_Element_TextInput_InsertChar(ti, (gX_I8)c);
+        ti->cursorVisible = true;
+        ti->blinkTimer = 0.0f;
+    }
+
     // delete / backspace / enter (Ctrl+Backspace/Delete removes whole words)
     if (input.keyboard.keys[gX_KEY_BACKSPACE].state.PRESSED) {
         if (ctrl) gX_GUI_Element_TextInput_DeleteWordLeft(ti);
@@ -510,14 +529,6 @@ static gX_I0 gX_GUI_Element_TextInput_Update(gX_GUI_Element_TextInput *ti,
         input.keyboard.keys[gX_KEY_KP_ENTER].state.PRESSED) {
         ti->committed = true;
         if (ti->onCommit) ti->onCommit(ti->onCommitUserData);
-    }
-
-    // printable characters
-    gX_I32 c;
-    while ((c = gX_GetCharPressed()) != 0) {
-        gX_GUI_Element_TextInput_InsertChar(ti, (gX_I8)c);
-        ti->cursorVisible = true;
-        ti->blinkTimer = 0.0f;
     }
 
     //opencode: sync to external buffer every frame (cheap, keeps caller fresh)
@@ -632,13 +643,14 @@ gX_GUI_ELEMENT_MODULE_FUNCDEF_ADD(   TextInput,textinput,TEXTINPUT)
 gX_GUI_ELEMENT_MODULE_FUNCDEF_REMOVE(TextInput,textinput)
 gX_GUI_ELEMENT_MODULE_FUNCDEF_CLEARMODULE( TextInput,textinput)
 
-gX_I0 gX_GUI_Element_Update_TextInputs(gX_GUI_Element *element) {
+gX_I0 gX_GUI_Element_Update_TextInputs(gX_GUI_Element *element,
+    gX_GUI_Canvas *canvas) {
     gX_Heap heapStruct = element->textinputs;
     if (heapStruct.amount > 0) {
         gX_GUI_Element_TextInput *heapPtr = heapStruct.data;
         for (gX_U32 i = 0; i < heapStruct.amount; i++) {
             gX_GUI_Element_TextInput *ti = &heapPtr[i];
-            gX_GUI_Element_TextInput_Update(ti, element, NULL);
+            gX_GUI_Element_TextInput_Update(ti, element, canvas);
         }
     }
 }

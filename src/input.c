@@ -1343,8 +1343,22 @@ gX_I0 gX_Input_Update(gX_I0) {
     else gX_Input_Neutralize_Binds();
     //opencode: enqueue characters for the textinput widget (after virtual
     //   input override so AI/script key presses synthesize chars too)
-    if (!gX_Tools_RuntimeActive() && !gX_EditorInput_CapturesKeyboard())
-        gX_Input_Update_CharQueue();
+    //ai: GX-I117 I2 — shortcut chords do not also produce printable bytes, and
+    //    blocked/captured text owners drop the batch instead of replaying it.
+    {
+        gX_I1 shortcutDown =
+            input.keyboard.keys[gX_KEY_LEFT_CONTROL].state.DOWN
+            || input.keyboard.keys[gX_KEY_RIGHT_CONTROL].state.DOWN
+            || input.keyboard.keys[gX_KEY_LEFT_ALT].state.DOWN
+            || input.keyboard.keys[gX_KEY_RIGHT_ALT].state.DOWN
+            || input.keyboard.keys[gX_KEY_LEFT_SUPER].state.DOWN
+            || input.keyboard.keys[gX_KEY_RIGHT_SUPER].state.DOWN;
+        if (!shortcutDown && !gX_Tools_RuntimeActive()
+            && !gX_EditorInput_CapturesKeyboard())
+            gX_Input_Update_CharQueue();
+        else
+            gX_Input_ClearCharQueue();
+    }
     
     //opencode: use input system's PRESSED state (not raylib gX_Key_IsPressed)
     //so AI virtual key presses work correctly

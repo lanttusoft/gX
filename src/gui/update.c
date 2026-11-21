@@ -414,6 +414,16 @@ gX_I0 gX_GUI_Update(gX_I0) {
     gX_I1 imguiMouse = gX_Tools_ImGui_WantsMouse();
     gX_EditorInput_Update();
     gui.toolsInputCaptured = gX_EditorInput_CapturesMouse() ? 1 : 0;
+    {
+        //ai: GX-I117 I2 — native keyboard and text get one admission result
+        //    from the editor owner snapshot. Pointer has its existing path.
+        gX_I1 editorKeyboard = gX_EditorInput_CapturesKeyboard();
+        gX_I1 editorText = gX_EditorInput_CapturesText();
+        gui.nativeKeyboardAllowed = (!gui.toolsInputCaptured && !editorKeyboard) ? 1 : 0;
+        gui.nativeTextAllowed = (!editorKeyboard && !editorText) ? 1 : 0;
+        gui.nativeTextConsumed = 0;
+        if (!gui.nativeTextAllowed) gX_Input_ClearCharQueue();
+    }
     if (gX_GUI_Trace_Enabled() && input.mouse.leftButton.PRESSED)
         gX_TraceLog(gX_LOG_INFO,
             "GUITRACE: input owner runtime=%d hostActive=%d picker=%d report=%d imguiMouse=%d captured=%d owner=%d reason=%s",
@@ -749,8 +759,7 @@ gX_I0 gX_GUI_Update(gX_I0) {
 
     //opencode: keyboard focus update — Tab/Shift+Tab cycling, Enter/Space activation
     //opencode: gamepad D-pad navigation — Up/Down cycle focus, A button activates
-    if (gui.focusEnabled && !gui.toolsInputCaptured
-        && !gX_EditorInput_CapturesKeyboard()) {
+    if (gui.focusEnabled && gui.nativeKeyboardAllowed) {
         gX_I1 tabPressed = input.keyboard.keys[gX_KEY_TAB].state.PRESSED;
         gX_I1 shiftDown = input.keyboard.keys[gX_KEY_LEFT_SHIFT].state.DOWN
                        || input.keyboard.keys[gX_KEY_RIGHT_SHIFT].state.DOWN;
@@ -933,6 +942,11 @@ gX_I0 gX_GUI_Update(gX_I0) {
         }
         GX_PROFILE_ZONE_END("gui:canvas_updates");
     }
+
+    //ai: GX-I117 I2 — bytes typed with no admitted text owner are dropped
+    //    rather than surviving into a later focus. The dedicated gX queue is
+    //    separate from the raylib/ImGui character queue.
+    if (!gui.nativeTextConsumed) gX_Input_ClearCharQueue();
 
     if (maindata.masterIndexSwitched && !gX_GUI_Modal_IsOpen()) gX_GUI_Focus_First();
 

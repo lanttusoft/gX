@@ -207,7 +207,8 @@ extern gX_I0 gX_GUI_Element_Update_Colors(gX_GUI_Element *element);
 extern gX_I0 gX_GUI_Element_Update_Datas(gX_GUI_Element *element);
 extern gX_I0 gX_GUI_Element_Update_Sounds(gX_GUI_Element *element);
 extern gX_I0 gX_GUI_Element_Update_Timers(gX_GUI_Element *element);
-extern gX_I0 gX_GUI_Element_Update_TextInputs(gX_GUI_Element *element);
+extern gX_I0 gX_GUI_Element_Update_TextInputs(gX_GUI_Element *element,
+    gX_GUI_Canvas *canvas);
 
 gX_I0 gX_GUI_Element_MakeClickable(gX_GUI_Element *element) {
     if (!element) return;
@@ -375,7 +376,7 @@ static gX_I0 gX_GUI_Element_Update_State(gX_GUI_Element *element, gX_GUI_Canvas 
 
     //opencode: keyboard focus activation — Enter/Space acts as left click on focused element
     if (state->FOCUSED && state->CLICKABLE_LEFT && !canvas->editLock
-        && !gui.toolsInputCaptured
+        && gui.nativeKeyboardAllowed
         //opencode: audit — never activate a hidden/disabled/removed control
         //   (stale focus after rebuild must not fire the occupant of a slot)
         && gX_GUI_Canvas_Element_Eligible(canvas, element->id)) {
@@ -431,7 +432,7 @@ gX_I0 gX_GUI_Element_Update(gX_GUI_Element *element, gX_GUI_Canvas *canvas) {
     gX_GUI_Element_Update_Datas(element);
     gX_GUI_Element_Update_Sounds(element);
     gX_GUI_Element_Update_Timers(element);
-    gX_GUI_Element_Update_TextInputs(element);
+    gX_GUI_Element_Update_TextInputs(element, canvas);
     
 }
 

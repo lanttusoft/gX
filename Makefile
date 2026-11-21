@@ -188,6 +188,8 @@ check: all
 	python3 scripts/test_phong_ambient_albedo.py
 	#ai: a double-clicked filepath name must exclude its trailing period.
 	python3 scripts/test_imgui_word_selection.py
+	#ai: GX-I117 I2 — native keyboard/text/camera share one admission snapshot.
+	python3 scripts/test_native_input_admission_contract.py
 	#ai: normal-map shading spaces stay tangent for lights, world for IBL.
 	python3 scripts/test_normal_map_spaces.py
 	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.
@@ -448,6 +450,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_evidence_stamp.py
 	#ai: a double-clicked filepath name must exclude its trailing period.
 	python3 scripts/test_imgui_word_selection.py
+	#ai: GX-I117 I2 — native keyboard/text/camera share one admission snapshot.
+	python3 scripts/test_native_input_admission_contract.py
 	#ai: normal-map shading spaces stay tangent for lights, world for IBL.
 	python3 scripts/test_normal_map_spaces.py
 	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.

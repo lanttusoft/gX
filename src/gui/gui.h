@@ -545,6 +545,12 @@ gX_U32  makeAmount;
     //opencode: keyboard focus / accessibility
     gX_I1  focusEnabled;
     gX_I1  toolsInputCaptured;
+    //ai: GX-I117 I2 — one native admission snapshot for keyboard/text. Element
+    //    activation and focused text editing both consume this, not ad-hoc
+    //    editor flags.
+    gX_I1  nativeKeyboardAllowed;
+    gX_I1  nativeTextAllowed;
+    gX_I1  nativeTextConsumed;
     gX_I32 focusCanvasID;   // -1 if no focus
     gX_I32 focusElementID;  // -1 if no focus
     //ai: deferred focus restore across a label refresh (same canvas/slot).
