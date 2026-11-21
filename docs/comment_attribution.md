@@ -105,14 +105,29 @@ Avoid:
 
 - tag, fields, unknown keys, duplicate keys and malformed values;
 - legacy aliases;
-- scope: `file`, `function_header`, `function_body` or `inline`;
-- attribution: `ai`, handle, `none` or `third_party`;
+- scope: `header`, `nested` (brace depth > 0; approximate function body) or
+  `inline`;
+- attribution: `ai`, handle or `none`;
 - private material in any comment, marked or not;
 - third-party source/license claims without a matching notice entry.
 
-Only secrets, private material and unknown third-party claims are gate
-candidates. Missing tags, unmarked comments and body comments are report-only;
-the marker convention is not a decoration requirement.
+Only private material is a gate failure in the first slice. Missing tags,
+unmarked comments, nested/body comments, malformed tags and third-party claims
+are report-only; the marker convention is not a decoration requirement.
+
+Run the report:
+
+```bash
+python3 scripts/comment_audit.py resources/shader \
+  --json /tmp/opencode/comments.json --human /tmp/opencode/human.txt
+python3 scripts/comment_audit.py --all --strict
+make comment-audit-check
+```
+
+`--all` scans tracked source/Markdown files; the default is
+`resources/shader`. `--human` writes the unmarked non-inline rationale list
+after filtering separators and commented-out code. The gate runs the unit
+controls and a full tracked-file report with `--strict`.
 
 ## Relationship to AI policy
 

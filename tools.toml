@@ -88,6 +88,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I120"]
 
+[tool.comment-audit]
+path = "scripts/comment_audit.py"
+purpose = "Parse comment attribution tags, classify unmarked/body comments and gate private material"
+kind = "gate"
+gate = "comment-audit"
+docs = ["docs/comment_attribution.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I121"]
+
 [tool.gfx-ui-domains]
 path = "scripts/gfx_ui_domains_check.py"
 purpose = "Check Materials/Lights per-domain detail overrides and inheritance"

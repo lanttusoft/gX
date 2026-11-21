@@ -738,6 +738,14 @@ group = "tooling"
 cache = "content"
 description = "local diagnostic report audit gate."
 
+[gate.comment-audit]
+script = "comment_audit_check.py"
+args = []
+tier = ["full"]
+group = "tooling"
+cache = "content"
+description = "comment attribution and private-material audit gate."
+
 [gate.textwriter-editor]
 script = "textwriter_editor_check.py"
 args = []
