@@ -94,6 +94,7 @@ FALLBACK_GATES = [
     ("gx-diagnose", "gx_diagnose_check.py", [], "full"),
     ("comment-audit", "comment_audit_check.py", [], "full"),
     ("shader-inventory", "shader_inventory_check.py", [], "full"),
+    ("compute-shader", "compute_shader_check.py", [], "full"),
     ("textwriter-editor", "textwriter_editor_check.py", [], "full"),
     ("background-editor", "background_editor_check.py", [], "full"),
     ("sky-editor", "sky_editor_check.py", [], "full"),

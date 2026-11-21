@@ -126,7 +126,9 @@ def text_corpus():
             continue
         if name in ("scripts/gen_shader_inventory.py",
                     "scripts/shader_inventory_check.py",
-                    "scripts/test_shader_inventory.py"):
+                    "scripts/test_shader_inventory.py",
+                    "scripts/compute_shader_check.py",
+                    "scripts/test_compute_shader_check.py"):
             continue
         try:
             corpus.append((name, path.read_text(encoding="utf-8",

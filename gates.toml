@@ -754,6 +754,14 @@ group = "render"
 cache = "content"
 description = "shader inventory and generated-index audit gate."
 
+[gate.compute-shader]
+script = "compute_shader_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "compute shader binding/dispatch/offline-compile audit gate."
+
 [gate.textwriter-editor]
 script = "textwriter_editor_check.py"
 args = []
