@@ -401,6 +401,148 @@ def privacy_block(include_identifiers):
     }
 
 
+def hypothesis(rule, confidence, conclusion, because, next_steps):
+    return {
+        "rule": rule,
+        "confidence": confidence,
+        "conclusion": conclusion,
+        "because": list(because),
+        "next": list(next_steps),
+    }
+
+
+def quick_hypotheses(document):
+    hypotheses = []
+    gpu = document.get("gpu", {})
+    engine = document.get("engine", {})
+    runs = document.get("runs", {})
+    if gpu.get("status") != "pass":
+        hypotheses.append(hypothesis(
+            "H_GPU_REPORT_UNAVAILABLE", "high",
+            "the hardware capability report is incomplete",
+            ["gpu.status is not pass"],
+            ["run --hw-report on the same machine",
+             "check driver/context creation and the log for GL errors"]))
+    if gpu.get("tier") == "below-minimum":
+        hypotheses.append(hypothesis(
+            "H_HARDWARE_BELOW_MINIMUM", "high",
+            "the machine is below gX's minimum shader/FBO tier",
+            ["gpu.tier=below-minimum"],
+            ["run --hw-report", "use GLSL 3.30/FBO-capable hardware or driver",
+             "try the same build on a supported machine before filing a bug"]))
+    if runs.get("unit_tests", {}).get("status") not in (None, "pass"):
+        hypotheses.append(hypothesis(
+            "H_UNIT_TEST_FAILURE", "high",
+            "the offline unit suite failed",
+            ["runs.unit_tests.status is not pass"],
+            ["run --test-only and capture the first error",
+             "compare with a clean revision/worktree"]))
+    if runs.get("title_smoke", {}).get("status") not in (None, "pass"):
+        hypotheses.append(hypothesis(
+            "H_STARTUP_SMOKE_FAILURE", "high",
+            "the fixed title smoke did not exit cleanly",
+            ["runs.title_smoke.status is not pass"],
+            ["rerun with GX_LOG_FILE and inspect the first ERROR",
+             "check backend/audio/asset readiness before blaming rendering"]))
+    if document.get("audio", {}).get("available") is False:
+        hypotheses.append(hypothesis(
+            "H_AUDIO_UNAVAILABLE", "high",
+            "the audio device did not initialize",
+            ["audio.available=false"],
+            ["check the output device and driver",
+             "rendering and input tests remain valid without audio"]))
+    if engine.get("dirty"):
+        hypotheses.append(hypothesis(
+            "H_DIRTY_WORKTREE", "high",
+            "the report comes from a dirty worktree",
+            ["engine.dirty=true"],
+            ["build a clean revision before code-regression comparisons",
+             "keep this report as environment evidence only"]))
+    return hypotheses
+
+
+def render_hypotheses(document):
+    hypotheses = quick_hypotheses(document)
+    matrix = document.get("feature_matrix", {})
+    if matrix.get("status") != "pass":
+        hypotheses.append(hypothesis(
+            "H_GPU_PROFILE_UNAVAILABLE", "high",
+            "GPU timestamp stage profiling was unavailable",
+            ["feature_matrix.status is not pass"],
+            ["check GL timestamp-query support",
+             "use the CPU/unit lanes and a different host for feature-cost A/B"]))
+    else:
+        for item in matrix.get("features", []):
+            if item.get("status") != "measured":
+                continue
+            if item.get("confidence") not in ("high", "medium"):
+                continue
+            if item.get("delta_p50_ms", 0.0) <= 0.0:
+                continue
+            hypotheses.append(hypothesis(
+                "H_FEATURE_COST", item["confidence"],
+                f"{item['name']} has a measurable positive cost in this run",
+                [f"delta_p50_ms={item['delta_p50_ms']}",
+                 f"noise_ms={item['noise_ms']}",
+                 f"top_stage={item['top_stage']}"],
+                ["compare the same report recipe on another machine",
+                 "inspect the top stage and its capability path",
+                 "do not treat a single host as a performance certification"]))
+    return hypotheses
+
+
+def compare_hypotheses(document):
+    hypotheses = []
+    summary = document.get("comparability", {})
+    differences = document.get("differences", [])
+    if summary.get("status") == "not_comparable":
+        hypotheses.append(hypothesis(
+            "H_NOT_COMPARABLE", "high",
+            "the reports do not share a code/run identity",
+            summary.get("reasons", []),
+            ["regenerate both reports from the same revision and recipe",
+             "keep environment-only comparisons labeled as such"]))
+    if summary.get("caveats"):
+        hypotheses.append(hypothesis(
+            "H_DIRTY_WORKTREE", "high",
+            "both reports come from dirty worktrees",
+            summary.get("caveats", []),
+            ["verify the same source state before attributing a regression",
+             "use a clean build for the final before/after"]))
+    regressions = [item for item in differences
+                   if item.get("classification") == "regression"]
+    environment = [item for item in differences
+                   if item.get("classification") == "environment"]
+    if regressions and environment:
+        hypotheses.append(hypothesis(
+            "H_ENVIRONMENT_CAUSE", "medium",
+            "a run regression coincides with an environment/capability "
+            "difference",
+            [f"regression: {item['field']}" for item in regressions[:3]]
+            + [f"environment: {item['field']}" for item in environment[:3]],
+            ["compare the exact cap/flag and driver class",
+             "test the failing run with the missing capability disabled",
+             "do not call the environment a proven root cause"]))
+    elif regressions:
+        hypotheses.append(hypothesis(
+            "H_UNEXPLAINED_REGRESSION", "medium",
+            "a run regressed without an observed environment difference",
+            [f"regression: {item['field']}" for item in regressions[:4]],
+            ["capture the failing log and rerun the same recipe",
+             "compare the exact revision and dirty state",
+             "inspect the focused gate for the failing surface"]))
+    unexplained = [item for item in differences
+                   if item.get("classification") == "unexplained"]
+    if unexplained and not regressions:
+        hypotheses.append(hypothesis(
+            "H_UNEXPLAINED_DIFFERENCE", "low",
+            "a non-run fact differs with the same revision/recipe",
+            [f"difference: {item['field']}" for item in unexplained[:4]],
+            ["inspect the affected report section",
+             "rerun to distinguish a one-off from a stable difference"]))
+    return hypotheses
+
+
 def make_document(engine, hardware, audio, tests, smoke, include_identifiers):
     now = datetime.datetime.now(datetime.timezone.utc)
     report_id = secrets.token_hex(4)
@@ -446,7 +588,23 @@ def make_document(engine, hardware, audio, tests, smoke, include_identifiers):
         ],
     }
     document["privacy"]["report_id_is_random"] = True
+    document["hypotheses"] = quick_hypotheses(document)
     return document
+
+
+def append_hypotheses(lines, document):
+    lines += ["", "## Hypotheses", ""]
+    hypotheses = document.get("hypotheses", [])
+    if not hypotheses:
+        lines.append("- No hypothesis rules matched.")
+        return
+    for item in hypotheses:
+        lines.append(f"- **{item['rule']}** [{item['confidence']}] — "
+                     f"{item['conclusion']}")
+        if item.get("because"):
+            lines.append("  - because: " + "; ".join(item["because"]))
+        if item.get("next"):
+            lines.append("  - next: " + "; ".join(item["next"]))
 
 
 def markdown_report(document):
@@ -506,6 +664,7 @@ def markdown_report(document):
                          f"{item['confidence']}] — {item['summary']}")
     else:
         lines.append("- No quick-mode findings.")
+    append_hypotheses(lines, document)
     lines += [
         "",
         "## Limits",
@@ -682,7 +841,7 @@ def compare_reports(baseline, suspect):
                            if item["classification"] == "unexplained"),
     }
     now = datetime.datetime.now(datetime.timezone.utc)
-    return {
+    document = {
         "schema": COMPARE_SCHEMA,
         "report_id": secrets.token_hex(4),
         "created_utc": now.isoformat(timespec="seconds"),
@@ -710,6 +869,8 @@ def compare_reports(baseline, suspect):
             "no network access or upload",
         ],
     }
+    document["hypotheses"] = compare_hypotheses(document)
+    return document
 
 
 def markdown_compare(document):
@@ -756,6 +917,7 @@ def markdown_compare(document):
                          f"{item['confidence']}] — {item['summary']}")
     else:
         lines.append("- No differences or findings.")
+    append_hypotheses(lines, document)
     lines += ["", "## Limits", ""]
     for item in document["limits"]:
         lines.append(f"- {item}")
@@ -1077,6 +1239,7 @@ def make_render_document(engine, hardware, audio, matrix,
             "no network access or upload",
         ],
     }
+    document["hypotheses"] = render_hypotheses(document)
     return document
 
 
@@ -1140,6 +1303,7 @@ def markdown_render(document):
                          f"{item['confidence']}] — {item['summary']}")
     else:
         lines.append("- No render-mode findings.")
+    append_hypotheses(lines, document)
     lines += ["", "## Limits", ""]
     for item in document["limits"]:
         lines.append(f"- {item}")

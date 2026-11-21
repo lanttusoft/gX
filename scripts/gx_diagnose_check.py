@@ -80,6 +80,8 @@ def main():
                     raise RuntimeError(f"{name} did not pass")
             if "full logs" not in text and "full_logs" not in text:
                 raise RuntimeError("report does not declare logs omitted")
+            if not isinstance(document.get("hypotheses"), list):
+                raise RuntimeError("quick report has no hypotheses list")
 
             same = run([sys.executable, str(SCRIPT), "compare",
                         str(files[0]), str(files[0]),
@@ -115,6 +117,9 @@ def main():
             if "run_regression" not in {
                     item["kind"] for item in changed_doc["findings"]}:
                 raise RuntimeError("regression finding missing")
+            if "H_UNEXPLAINED_REGRESSION" not in {
+                    item["rule"] for item in changed_doc["hypotheses"]}:
+                raise RuntimeError("regression hypothesis missing")
 
             not_comparable = json.loads(text)
             not_comparable["report_id"] = "other"
@@ -155,12 +160,14 @@ def main():
                 raise RuntimeError("render matrix feature set wrong")
             if "renderer" in render_doc.get("gpu", {}):
                 raise RuntimeError("render report leaked raw GPU identifiers")
+            if not isinstance(render_doc.get("hypotheses"), list):
+                raise RuntimeError("render report has no hypotheses list")
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(f"GX_DIAGNOSE_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("GX_DIAGNOSE_CHECK: PASS (unit controls, real quick/render reports, "
           "anonymous default, compare same/regression/not-comparable, "
-          "feature matrix)")
+          "feature matrix, deterministic hypotheses)")
     return 0
 
 

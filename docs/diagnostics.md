@@ -96,6 +96,31 @@ It never claims a certified benchmark. A high-confidence delta means
 “observed on this host under this recipe”; it is not a root-cause proof. GPU
 timestamps must be available; otherwise the matrix is reported `unavailable`.
 
+## Hypotheses
+
+Facts and hypotheses are separate. A hypothesis carries a stable rule ID,
+confidence, conclusion, `because` evidence and `next` checks. It never
+overwrites a measured fact.
+
+| Rule | Fires when | Confidence |
+|---|---|---|
+| `H_GPU_REPORT_UNAVAILABLE` | hardware caps block incomplete | high |
+| `H_HARDWARE_BELOW_MINIMUM` | detected tier is below-minimum | high |
+| `H_UNIT_TEST_FAILURE` | unit suite did not finish cleanly | high |
+| `H_STARTUP_SMOKE_FAILURE` | title smoke did not exit cleanly | high |
+| `H_AUDIO_UNAVAILABLE` | audio device did not initialize | high |
+| `H_DIRTY_WORKTREE` | report/comparison comes from dirty source | high |
+| `H_GPU_PROFILE_UNAVAILABLE` | render mode has no timestamp rows | high |
+| `H_FEATURE_COST` | feature delta is positive and high/medium confidence | as measured |
+| `H_NOT_COMPARABLE` | revision/dirty/recipe identity differs | high |
+| `H_ENVIRONMENT_CAUSE` | regression plus a cap/OS/CPU difference | medium |
+| `H_UNEXPLAINED_REGRESSION` | regression without an environment difference | medium |
+| `H_UNEXPLAINED_DIFFERENCE` | non-run difference with the same recipe | low |
+
+No rule may claim a hardware cause without cap evidence, and
+`H_ENVIRONMENT_CAUSE` is deliberately medium: correlation is not a root-cause
+proof. Suggestions are read-only commands or settings, never automatic edits.
+
 ## Schema
 
 `schema: gx.diagnostic_report/1` with top-level sections:
@@ -111,6 +136,7 @@ timestamps must be available; otherwise the matrix is reported `unavailable`.
 | `runs` | quick tests/smoke or render hardware/feature-matrix status |
 | `feature_matrix` | render mode: baseline, per-feature deltas, top stage, noise and confidence |
 | `findings` | facts such as below-minimum caps, failed runs or observed feature hotspots |
+| `hypotheses` | deterministic rule ID, confidence, because evidence and next checks |
 | `privacy` | mode and the omitted-field declaration |
 | `limits` | explicit non-benchmark/non-certification statement |
 

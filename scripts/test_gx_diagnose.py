@@ -81,6 +81,26 @@ class QuickReportTests(unittest.TestCase):
         self.assertNotIn("GeForce", encoded)
         self.assertNotIn("580.196.07", encoded)
         self.assertEqual(document["findings"], [])
+        self.assertNotIn("H_HARDWARE_BELOW_MINIMUM",
+                         {item["rule"]
+                          for item in document.get("hypotheses", [])})
+
+    def test_hypotheses_for_below_minimum_and_dirty(self):
+        document = gx_diagnose.make_document(
+            {"version": "0.46.0", "channel": "beta", "label": "v0.46.0",
+             "revision": "abc", "dirty": True, "build_type": "Debug",
+             "compiler": "cc"},
+            {"status": "pass", "tier": "below-minimum"},
+            {"available": False},
+            {"status": "fail", "exit_code": 1, "errors": 1,
+             "duration_ms": 1},
+            {"status": "fail", "exit_code": 1, "duration_ms": 1},
+            False)
+        rules = {item["rule"] for item in document["hypotheses"]}
+        for rule in ("H_HARDWARE_BELOW_MINIMUM", "H_UNIT_TEST_FAILURE",
+                     "H_STARTUP_SMOKE_FAILURE", "H_AUDIO_UNAVAILABLE",
+                     "H_DIRTY_WORKTREE"):
+            self.assertIn(rule, rules)
 
     def test_profile_stats_and_feature_delta(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -130,6 +150,8 @@ class QuickReportTests(unittest.TestCase):
         self.assertNotIn("NVIDIA", encoded)
         self.assertIn("feature_hotspot",
                       {item["kind"] for item in document["findings"]})
+        self.assertIn("H_FEATURE_COST",
+                      {item["rule"] for item in document["hypotheses"]})
 
     def _report(self, **overrides):
         report = {
@@ -200,6 +222,8 @@ class QuickReportTests(unittest.TestCase):
                          "not_comparable")
         kinds = {item["kind"] for item in compare["findings"]}
         self.assertIn("not_comparable", kinds)
+        self.assertIn("H_NOT_COMPARABLE",
+                      {item["rule"] for item in compare["hypotheses"]})
 
     def test_compare_regression_and_environment(self):
         baseline = self._report()
@@ -219,6 +243,8 @@ class QuickReportTests(unittest.TestCase):
         kinds = {item["kind"] for item in compare["findings"]}
         self.assertIn("run_regression", kinds)
         self.assertIn("possible_environment_cause", kinds)
+        self.assertIn("H_ENVIRONMENT_CAUSE",
+                      {item["rule"] for item in compare["hypotheses"]})
 
     def test_compare_recipe_mismatch_is_not_comparable(self):
         baseline = self._report()
