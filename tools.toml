@@ -98,6 +98,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I121"]
 
+[tool.shader-inventory]
+path = "scripts/gen_shader_inventory.py"
+purpose = "Classify shader stage/version/includes/references and generate the checked inventory"
+kind = "analysis"
+gate = "shader-inventory"
+docs = ["docs/gfx_shader_inventory.md"]
+status = "experimental"
+owner = "renderer"
+ideas = ["GX-I121"]
+
 [tool.gfx-ui-domains]
 path = "scripts/gfx_ui_domains_check.py"
 purpose = "Check Materials/Lights per-domain detail overrides and inheritance"

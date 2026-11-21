@@ -746,6 +746,14 @@ group = "tooling"
 cache = "content"
 description = "comment attribution and private-material audit gate."
 
+[gate.shader-inventory]
+script = "shader_inventory_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "shader inventory and generated-index audit gate."
+
 [gate.textwriter-editor]
 script = "textwriter_editor_check.py"
 args = []

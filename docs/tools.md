@@ -26,8 +26,9 @@ and inputs stay in `gates.toml`.
 | `release` | release | Dry-run-first release status, prepare, admit, package and owner handoff | `scripts/release.py` | - | stable | release | [publish_readiness.md](publish_readiness.md) | GX-I040 |
 | `sbom` | gate | Generate and verify the SPDX software bill of materials | `scripts/sbom.py` | sbom | stable | security | [release_hardening.md](release_hardening.md) | - |
 | `secret-scan` | gate | Scan tracked files for credentials and private material | `scripts/secret_scan.py` | secret-scan | stable | security | [release_hardening.md](release_hardening.md) | - |
+| `shader-inventory` | analysis | Classify shader stage/version/includes/references and generate the checked inventory | `scripts/gen_shader_inventory.py` | shader-inventory | experimental | renderer | [gfx_shader_inventory.md](gfx_shader_inventory.md) | GX-I121 |
 | `symbol-census` | analysis | Count and diff codebase symbols with a checked-in public API baseline | `scripts/symbol_census.py` | symbol-census | experimental | tooling | [static_analysis.md](static_analysis.md) | GX-I069 |
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 22 tools.
+Total: 23 tools.
