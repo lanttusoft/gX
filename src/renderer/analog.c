@@ -210,11 +210,13 @@ gX_I0 gX_RendererAnalog_Update(gX_RendererAnalog *analog) {
             gX_Analog_RowFFT_Process(&analog->rowFft,
                 (const gX_U32*)analog->inputImg.data,
                 analog->inputImg.width, analog->inputImg.height);
-            gX_TraceLog_RENDERER(gX_LOG_NOTICE,
-                "ANALOG: row FFT luma filter %ux%u (%s)",
-                (gX_U32)analog->inputImg.width,
-                (gX_U32)analog->inputImg.height,
-                analog->rowFft.gpuReady ? "GPU compute" : "CPU fallback");
+            if (analog->rowFft.processed)
+                gX_TraceLog_RENDERER(gX_LOG_NOTICE,
+                    "ANALOG: row FFT luma filter %ux%u (%s)",
+                    (gX_U32)analog->inputImg.width,
+                    (gX_U32)analog->inputImg.height,
+                    analog->rowFft.gpuReady
+                        ? "GPU compute" : "CPU fallback");
         }
     }
 
@@ -286,18 +288,17 @@ gX_I0 gX_RendererAnalog_DrawTo(gX_RendererAnalog *analog, gX_RenderTexture *outp
             }
 
             case GX_ANALOG_MODE_FFT: {
-                if (analog->rowFft.ready) {
-                    gX_Analog_RowFFT_Draw(&analog->rowFft);
-                } else {
-                    gX_Texture_Draw(analog->inputTexture,
-                        (gX_Texture_Draw_Params){
-                        .dst = (gX_Rectangle){0, 0,
-                            (gX_F32)maindata.renderWidth,
-                            (gX_F32)maindata.renderHeight},
-                        .scale = {1, 1},
-                        .tint = gX_WHITE
-                    });
-                }
+                if (analog->rowFft.ready
+                    && gX_Analog_RowFFT_Draw(&analog->rowFft))
+                    break;
+                gX_Texture_Draw(analog->inputTexture,
+                    (gX_Texture_Draw_Params){
+                    .dst = (gX_Rectangle){0, 0,
+                        (gX_F32)maindata.renderWidth,
+                        (gX_F32)maindata.renderHeight},
+                    .scale = {1, 1},
+                    .tint = gX_WHITE
+                });
                 break;
             }
 

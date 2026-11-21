@@ -29,7 +29,8 @@ The C side must match:
 - `analog/row_fft.c`: source image 0 (`rgba32f`), luma image 1 (`r32f`), one
   256-thread workgroup per scanline (`height × 1 × 1`), the `hasCompute`
   gate and the `CPU fallback` branch. The compose fragment shader recombines
-  filtered luma with the original chroma.
+  filtered luma with chroma that is horizontally blurred, delayed and
+  ghosted; the CPU path uses the same compose shader.
 
 ## Gate
 

@@ -120,7 +120,7 @@ ideas = ["GX-I121"]
 
 [tool.row-fft]
 path = "scripts/row_fft_check.py"
-purpose = "Run the CPU row-scanline FFT analog mode, capture, and row KAT"
+purpose = "Run the CPU row-FFT analog mode with shared chroma, capture, NumPy oracle and row KAT"
 kind = "gate"
 gate = "row-fft"
 docs = ["docs/analog_row_fft.md"]

@@ -10,7 +10,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | File | Family | Stage | Version | Role | Includes | Referenced by (textual) |
 | --- | --- | --- | --- | --- | --- | --- |
 | `analog.frag` | analog | fragment | 330 | from game1 | — | src/common/shader_compiler.c, src/renderer/analog.c, src/renderer/analog.h |
-| `analog_fft_compose.frag` | analog | fragment | 330 | [ai: idea=GX-I122, reason="recombine filtered luma with original chroma"] | — | src/renderer/analog/row_fft.c |
+| `analog_fft_compose.frag` | analog | fragment | 330 | [ai: idea=GX-I122, reason="filtered luma plus chroma bandwidth/delay/ghost"] | — | src/renderer/analog/row_fft.c |
 | `background.frag` | core | fragment | 330 | derived from bg_postprocess.frag from game1 | — | src/common/shader_compiler.c, src/renderer/background.c |
 | `background_new.frag` | core | fragment | 330 | dual-layer background shader — mat4 transform + 8 sinusoid modes + HDMA + 2 texture layers + blend + | — | src/renderer/background.c |
 | `billboard.frag` | gfx | fragment | 330 | — | — | src/wrappers/shader.c |

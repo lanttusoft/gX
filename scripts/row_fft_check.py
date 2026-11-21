@@ -4,8 +4,9 @@
 # This file is part of gX. See LICENSE.
 
 #ai: GX-I122 CPU row-FFT lab gate — the visible analog mode must route, run
-#   the CPU luma filter, match an independent NumPy oracle, and pass the row
-#   KAT. The GPU compute parity lane is row_fft_compute_check.py.
+#   the CPU luma filter, match an independent NumPy oracle including the
+#   shared chroma stage, and pass the row KAT. The GPU compute parity lane is
+#   row_fft_compute_check.py.
 
 import os
 import re
@@ -43,33 +44,56 @@ def run(args, env):
 
 
 #ai: independent NumPy oracle for the same row contract. It keeps I/Q from
-#   the source, filters luma only, and uses the next power of two. This
-#   catches a filter/reconstruction mistake that a CPU-vs-GPU comparison
-#   would share.
+#   the source, filters luma only, then applies the shared chroma bandwidth,
+#   delay and ghost stage. This catches a filter/reconstruction mistake that a
+#   CPU-vs-GPU comparison would share.
+LUMA_CUTOFF = 0.32
+CHROMA_CUTOFF = 0.35
+CHROMA_DELAY = 2
+CHROMA_GHOST = 0.25
+CHROMA_RADIUS = int((1.0 - CHROMA_CUTOFF) * 4.0 + 0.5)
+
+
+def blur_chroma(channel, radius):
+    if radius <= 0:
+        return channel.copy()
+    _, width = channel.shape
+    padded = np.pad(channel, ((0, 0), (radius, radius)), mode="edge")
+    total = np.zeros_like(channel)
+    for offset in range(radius * 2 + 1):
+        total += padded[:, offset:offset + width]
+    return total / float(radius * 2 + 1)
+
+
 def reference_capture(source):
     height, width, _ = source.shape
     fft_size = 1
     while fft_size < width:
         fft_size <<= 1
-    cutoff = 0.32
     frequencies = np.minimum(np.arange(fft_size),
                              fft_size - np.arange(fft_size))
     response = 1.0 / (1.0 + ((frequencies / (fft_size / 2.0))
-                             / cutoff) ** 4)
-    output = np.empty_like(source, dtype=np.float64)
+                             / LUMA_CUTOFF) ** 4)
+    rgb = source.astype(np.float64) / 255.0
+    luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    filtered = np.empty_like(luma)
     for y in range(height):
-        r = source[y, :, 0].astype(np.float64)
-        g = source[y, :, 1].astype(np.float64)
-        b = source[y, :, 2].astype(np.float64)
-        luma = 0.299 * r + 0.587 * g + 0.114 * b
-        spectrum = np.fft.fft(np.pad(luma, (0, fft_size - width)))
-        filtered = np.real(np.fft.ifft(spectrum * response))[:width]
-        i = 0.596 * r - 0.274 * g - 0.322 * b
-        q = 0.211 * r - 0.523 * g + 0.312 * b
-        output[y, :, 0] = filtered + 0.956 * i + 0.621 * q
-        output[y, :, 1] = filtered - 0.272 * i - 0.647 * q
-        output[y, :, 2] = filtered - 1.106 * i + 1.703 * q
-    return np.clip(np.floor(output + 0.5), 0, 255).astype(np.uint8)
+        spectrum = np.fft.fft(np.pad(luma[y], (0, fft_size - width)))
+        filtered[y] = np.real(np.fft.ifft(spectrum * response))[:width]
+
+    i = 0.596 * rgb[:, :, 0] - 0.274 * rgb[:, :, 1] - 0.322 * rgb[:, :, 2]
+    q = 0.211 * rgb[:, :, 0] - 0.523 * rgb[:, :, 1] + 0.312 * rgb[:, :, 2]
+    i = blur_chroma(i, CHROMA_RADIUS)
+    q = blur_chroma(q, CHROMA_RADIUS)
+    delay = np.clip(np.arange(width) - CHROMA_DELAY, 0, width - 1)
+    i = (1.0 - CHROMA_GHOST) * i + CHROMA_GHOST * i[:, delay]
+    q = (1.0 - CHROMA_GHOST) * q + CHROMA_GHOST * q[:, delay]
+
+    output = np.empty_like(rgb)
+    output[:, :, 0] = filtered + 0.956 * i + 0.621 * q
+    output[:, :, 1] = filtered - 0.272 * i - 0.647 * q
+    output[:, :, 2] = filtered - 1.106 * i + 1.703 * q
+    return np.clip(np.floor(output * 255.0 + 0.5), 0, 255).astype(np.uint8)
 
 
 def main():
@@ -127,7 +151,7 @@ def main():
         for failure in failures:
             print(f"ROW_FFT_CHECK: FAIL — {failure}")
         return 1
-    print("ROW_FFT_CHECK: PASS (CLI mode, CPU luma filter, NumPy oracle, "
+    print("ROW_FFT_CHECK: PASS (CLI mode, CPU luma+chroma, NumPy oracle, "
           "capture, row KAT)")
     return 0
 

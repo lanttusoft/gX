@@ -25,7 +25,7 @@ and inputs stay in `gates.toml`.
 | `proof-certify` | evidence | Record proof inventory, executed proof gates and reviewed gaps | `scripts/proof_certify.py` | - | stable | proofs | [lean_proofs.md](lean_proofs.md) | GX-I036 |
 | `reflection-regions` | analysis | Check reflection tile-region sources, partition and coverage | `scripts/reflection_regions.py` | reflection-regions | experimental | renderer | [reflection_pack.md](reflection_pack.md) | GX-I065 |
 | `release` | release | Dry-run-first release status, prepare, admit, package and owner handoff | `scripts/release.py` | - | stable | release | [publish_readiness.md](publish_readiness.md) | GX-I040 |
-| `row-fft` | gate | Run the CPU row-scanline FFT analog mode, capture, and row KAT | `scripts/row_fft_check.py` | row-fft | experimental | renderer | [analog_row_fft.md](analog_row_fft.md) | GX-I122 |
+| `row-fft` | gate | Run the CPU row-FFT analog mode with shared chroma, capture, NumPy oracle and row KAT | `scripts/row_fft_check.py` | row-fft | experimental | renderer | [analog_row_fft.md](analog_row_fft.md) | GX-I122 |
 | `row-fft-compute` | gate | Build the GL 4.3 compute row FFT and compare GPU output with the CPU oracle | `scripts/row_fft_compute_check.py` | row-fft-compute | experimental | renderer | [analog_row_fft.md](analog_row_fft.md), [compute_shaders.md](compute_shaders.md) | GX-I122 |
 | `sbom` | gate | Generate and verify the SPDX software bill of materials | `scripts/sbom.py` | sbom | stable | security | [release_hardening.md](release_hardening.md) | - |
 | `secret-scan` | gate | Scan tracked files for credentials and private material | `scripts/secret_scan.py` | secret-scan | stable | security | [release_hardening.md](release_hardening.md) | - |

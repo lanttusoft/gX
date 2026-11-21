@@ -27,6 +27,7 @@
 
 #include "row_fft.h"
 
+#include "../../common/enum.h"
 #include "../../common/log.h"
 #include "../../common/path.h"
 #include "../../common/shader_compiler.h"
@@ -56,26 +57,14 @@ static gX_U32 row_fft_log2(gX_U32 value)
     return log;
 }
 
+//ai: the FFT and compose stages work in normalized [0,1] so the CPU and GPU
+//   paths can share the same luma texture contract.
 static gX_F32 row_fft_luma(gX_U32 pixel)
 {
-    gX_F32 r = (gX_F32)(pixel & 0xFFu);
-    gX_F32 g = (gX_F32)((pixel >> 8) & 0xFFu);
-    gX_F32 b = (gX_F32)((pixel >> 16) & 0xFFu);
+    gX_F32 r = (gX_F32)(pixel & 0xFFu) / 255.0f;
+    gX_F32 g = (gX_F32)((pixel >> 8) & 0xFFu) / 255.0f;
+    gX_F32 b = (gX_F32)((pixel >> 16) & 0xFFu) / 255.0f;
     return 0.299f * r + 0.587f * g + 0.114f * b;
-}
-
-static gX_U32 row_fft_pack(gX_F32 r, gX_F32 g, gX_F32 b, gX_U32 alpha)
-{
-    if (r < 0.0f) r = 0.0f;
-    if (r > 255.0f) r = 255.0f;
-    if (g < 0.0f) g = 0.0f;
-    if (g > 255.0f) g = 255.0f;
-    if (b < 0.0f) b = 0.0f;
-    if (b > 255.0f) b = 255.0f;
-    return ((gX_U32)(r + 0.5f))
-        | ((gX_U32)(g + 0.5f) << 8)
-        | ((gX_U32)(b + 0.5f) << 16)
-        | ((alpha & 0xFFu) << 24);
 }
 
 static gX_I0 row_fft_inverse(gX_Fourier_Workspace *workspace,
@@ -88,12 +77,168 @@ static gX_I0 row_fft_inverse(gX_Fourier_Workspace *workspace,
         data[i] = conjf(data[i]) / (gX_F32)size;
 }
 
+static gX_I0 row_fft_texture_params(gX_U32 texture)
+{
+    gX_RHI_Tex_Param(texture, gX_RHI_TEXTURE_2D,
+        gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR);
+    gX_RHI_Tex_Param(texture, gX_RHI_TEXTURE_2D,
+        gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_LINEAR);
+    gX_RHI_Tex_Param(texture, gX_RHI_TEXTURE_2D,
+        gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
+    gX_RHI_Tex_Param(texture, gX_RHI_TEXTURE_2D,
+        gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
+}
+
+static gX_I0 row_fft_compose_unload(gX_Analog_RowFFT_Compose *compose)
+{
+    if (!compose) return;
+    if (compose->shader.id > 0
+        && compose->shader.id != gX_RHI_Shader_GetDefault())
+        gX_Shader_Unload(compose->shader);
+    memset(compose, 0, sizeof(*compose));
+}
+
+static gX_I32 row_fft_compose_load(gX_Analog_RowFFT_Compose *compose)
+{
+    compose->shader = gX_Shader_Load_Ex(NULL,
+        GX_PATH("shader", "analog_fft_compose.frag"), NULL);
+    if (compose->shader.id == 0
+        || compose->shader.id == gX_RHI_Shader_GetDefault()) {
+        memset(compose, 0, sizeof(*compose));
+        return 0;
+    }
+    compose->locInput = gX_Shader_GetLocation(compose->shader,
+        "inputTexture");
+    compose->locLuma = gX_Shader_GetLocation(compose->shader,
+        "lumaTexture");
+    compose->locResolution = gX_Shader_GetLocation(compose->shader,
+        "resolution");
+    compose->locRadius = gX_Shader_GetLocation(compose->shader,
+        "chromaRadius");
+    compose->locDelay = gX_Shader_GetLocation(compose->shader,
+        "chromaDelay");
+    compose->locGhost = gX_Shader_GetLocation(compose->shader,
+        "chromaGhost");
+    if (compose->locInput < 0 || compose->locLuma < 0
+        || compose->locResolution < 0 || compose->locRadius < 0
+        || compose->locDelay < 0 || compose->locGhost < 0) {
+        row_fft_compose_unload(compose);
+        return 0;
+    }
+    return 1;
+}
+
+static gX_I0 row_fft_compose_draw(gX_Analog_RowFFT *fft,
+    gX_Analog_RowFFT_Compose *compose, gX_Texture source, gX_Texture luma)
+{
+    gX_F32 resolution[2] = { (gX_F32)fft->width, (gX_F32)fft->height };
+    gX_F32 radius = (gX_F32)fft->chromaRadius;
+    gX_F32 delay = fft->chromaDelay;
+    gX_F32 ghost = fft->chromaGhost;
+    gX_Drawing_BeginShader(compose->shader);
+    gX_Shader_SetValue_TextureSlot(compose->shader, compose->locInput,
+        source, 0);
+    gX_Shader_SetValue_TextureSlot(compose->shader, compose->locLuma,
+        luma, 1);
+    gX_Shader_SetValue(compose->shader, compose->locResolution, resolution,
+        gX_SHADER_UNIFORM_VEC2);
+    gX_Shader_SetValue(compose->shader, compose->locRadius, &radius,
+        gX_SHADER_UNIFORM_FLOAT);
+    gX_Shader_SetValue(compose->shader, compose->locDelay, &delay,
+        gX_SHADER_UNIFORM_FLOAT);
+    gX_Shader_SetValue(compose->shader, compose->locGhost, &ghost,
+        gX_SHADER_UNIFORM_FLOAT);
+    gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth,
+        (gX_F32)maindata.renderHeight);
+    gX_Drawing_EndShader();
+}
+
+static gX_F32 *row_fft_source_floats(const gX_U32 *pixels,
+    gX_I32 width, gX_I32 height, gX_U32 outWidth, gX_U32 outHeight)
+{
+    gX_F32 *data = (gX_F32*)malloc((size_t)outWidth * outHeight * 4
+        * sizeof(gX_F32));
+    if (!data) return NULL;
+    for (gX_U32 y = 0; y < outHeight; y++) {
+        for (gX_U32 x = 0; x < outWidth; x++) {
+            gX_U32 pixel = 0;
+            if ((gX_I32)x < width && (gX_I32)y < height)
+                pixel = pixels[y * (gX_U32)width + x];
+            size_t index = ((size_t)y * outWidth + x) * 4;
+            data[index + 0] = (gX_F32)(pixel & 0xFFu) / 255.0f;
+            data[index + 1] = (gX_F32)((pixel >> 8) & 0xFFu) / 255.0f;
+            data[index + 2] = (gX_F32)((pixel >> 16) & 0xFFu) / 255.0f;
+            data[index + 3] = (gX_F32)(pixel >> 24) / 255.0f;
+        }
+    }
+    return data;
+}
+
+static gX_I32 row_fft_upload_source(gX_U32 image, const gX_U32 *pixels,
+    gX_I32 width, gX_I32 height, gX_U32 outWidth, gX_U32 outHeight)
+{
+    gX_F32 *data = row_fft_source_floats(pixels, width, height,
+        outWidth, outHeight);
+    if (!data) return 0;
+    gX_RHI_Tex_Upload(image, gX_RHI_TEXTURE_2D, 0, 0, 0,
+        outWidth, outHeight, gX_RHI_RGBA, gX_RHI_FLOAT, data);
+    free(data);
+    return 1;
+}
+
+static gX_I0 row_fft_cpu_cleanup(gX_Analog_RowFFT *fft)
+{
+    if (!fft) return;
+    row_fft_compose_unload(&fft->cpuCompose);
+    if (fft->cpuSrc > 0) gX_RHI_Tex_Delete(fft->cpuSrc);
+    if (fft->cpuDst > 0) gX_RHI_Tex_Delete(fft->cpuDst);
+    fft->cpuSrc = 0;
+    fft->cpuDst = 0;
+    fft->cpuSrcTex = (gX_Texture){0};
+    fft->cpuDstTex = (gX_Texture){0};
+    fft->cpuReady = 0;
+}
+
+static gX_I32 row_fft_cpu_upload(gX_Analog_RowFFT *fft,
+    const gX_U32 *pixels, gX_I32 width, gX_I32 height)
+{
+    if (!fft->cpuReady) {
+        if (fft->cpuTried) return 0;
+        fft->cpuTried = 1;
+        fft->cpuSrc = gX_RHI_Tex_Create2D_Immutable(fft->width, fft->height,
+            gX_RHI_RGBA32F, gX_RHI_RGBA, gX_RHI_FLOAT, NULL,
+            "row_fft_cpu_src");
+        fft->cpuDst = gX_RHI_Tex_Create2D_Immutable(fft->width, fft->height,
+            gX_RHI_R32F, gX_RHI_RED, gX_RHI_FLOAT, NULL, "row_fft_cpu_luma");
+        if (!fft->cpuSrc || !fft->cpuDst
+            || !row_fft_compose_load(&fft->cpuCompose)) {
+            gX_TraceLog_RENDERER(gX_LOG_WARNING,
+                "ANALOG_ROW_FFT: CPU compose unavailable");
+            row_fft_cpu_cleanup(fft);
+            return 0;
+        }
+        row_fft_texture_params(fft->cpuSrc);
+        row_fft_texture_params(fft->cpuDst);
+        fft->cpuSrcTex = (gX_Texture){fft->cpuSrc, (gX_I32)fft->width,
+            (gX_I32)fft->height, 1, 0};
+        fft->cpuDstTex = (gX_Texture){fft->cpuDst, (gX_I32)fft->width,
+            (gX_I32)fft->height, 1, 0};
+        fft->cpuReady = 1;
+    }
+    if (!row_fft_upload_source(fft->cpuSrc, pixels, width, height,
+            fft->width, fft->height)) {
+        row_fft_cpu_cleanup(fft);
+        return 0;
+    }
+    gX_RHI_Tex_Upload(fft->cpuDst, gX_RHI_TEXTURE_2D, 0, 0, 0,
+        fft->width, fft->height, gX_RHI_RED, gX_RHI_FLOAT, fft->lumaImg);
+    return 1;
+}
+
 static gX_I0 row_fft_gpu_cleanup(gX_Analog_RowFFT *fft)
 {
     if (!fft) return;
-    if (fft->compose.id > 0
-        && fft->compose.id != gX_RHI_Shader_GetDefault())
-        gX_Shader_Unload(fft->compose);
+    row_fft_compose_unload(&fft->gpuCompose);
     if (fft->gpuProgram > 0) gX_RHI_Shader_Delete(fft->gpuProgram);
     if (fft->gpuSrc > 0) gX_RHI_Tex_Delete(fft->gpuSrc);
     if (fft->gpuDst > 0) gX_RHI_Tex_Delete(fft->gpuDst);
@@ -101,7 +246,6 @@ static gX_I0 row_fft_gpu_cleanup(gX_Analog_RowFFT *fft)
     fft->gpuProgram = 0;
     fft->gpuSrc = 0;
     fft->gpuDst = 0;
-    fft->compose = (gX_Shader){0};
     fft->gpuSrcTex = (gX_Texture){0};
     fft->gpuDstTex = (gX_Texture){0};
     fft->gpuUploaded = 0;
@@ -134,38 +278,29 @@ static gX_I32 row_fft_gpu_init(gX_Analog_RowFFT *fft)
         gX_RHI_RGBA32F, gX_RHI_RGBA, gX_RHI_FLOAT, NULL, "row_fft_src");
     fft->gpuDst = gX_RHI_Tex_Create2D_Immutable(fft->width, fft->height,
         gX_RHI_R32F, gX_RHI_RED, gX_RHI_FLOAT, NULL, "row_fft_luma");
-    if (!fft->gpuSrc || !fft->gpuDst) {
+    if (!fft->gpuSrc || !fft->gpuDst
+        || !row_fft_compose_load(&fft->gpuCompose)) {
         gX_TraceLog_RENDERER(gX_LOG_WARNING,
-            "ANALOG_ROW_FFT: GPU texture allocation failed");
+            "ANALOG_ROW_FFT: GPU texture/compose allocation failed");
         row_fft_gpu_cleanup(fft);
         return 0;
     }
+    row_fft_texture_params(fft->gpuSrc);
+    row_fft_texture_params(fft->gpuDst);
     fft->gpuSrcTex = (gX_Texture){fft->gpuSrc, (gX_I32)fft->width,
         (gX_I32)fft->height, 1, 0};
     fft->gpuDstTex = (gX_Texture){fft->gpuDst, (gX_I32)fft->width,
         (gX_I32)fft->height, 1, 0};
-    fft->compose = gX_Shader_Load_Ex(NULL,
-        GX_PATH("shader", "analog_fft_compose.frag"), NULL);
-    if (fft->compose.id == 0
-        || fft->compose.id == gX_RHI_Shader_GetDefault()) {
-        gX_TraceLog_RENDERER(gX_LOG_WARNING,
-            "ANALOG_ROW_FFT: compose shader unavailable");
-        row_fft_gpu_cleanup(fft);
-        return 0;
-    }
-    fft->locInput = gX_Shader_GetLocation(fft->compose, "inputTexture");
-    fft->locLuma = gX_Shader_GetLocation(fft->compose, "lumaTexture");
     fft->locWidth = gX_RHI_GetUniformLocation(fft->gpuProgram, "width");
     fft->locHeight = gX_RHI_GetUniformLocation(fft->gpuProgram, "height");
     fft->locFftSize = gX_RHI_GetUniformLocation(fft->gpuProgram, "fftSize");
     fft->locLog2Size = gX_RHI_GetUniformLocation(fft->gpuProgram,
         "log2Size");
     fft->locCutoff = gX_RHI_GetUniformLocation(fft->gpuProgram, "cutoff");
-    if (fft->locInput < 0 || fft->locLuma < 0 || fft->locWidth < 0
-        || fft->locHeight < 0 || fft->locFftSize < 0
+    if (fft->locWidth < 0 || fft->locHeight < 0 || fft->locFftSize < 0
         || fft->locLog2Size < 0 || fft->locCutoff < 0) {
         gX_TraceLog_RENDERER(gX_LOG_WARNING,
-            "ANALOG_ROW_FFT: compute/compose interface incomplete");
+            "ANALOG_ROW_FFT: compute interface incomplete");
         row_fft_gpu_cleanup(fft);
         return 0;
     }
@@ -181,24 +316,11 @@ static gX_I32 row_fft_gpu_process(gX_Analog_RowFFT *fft,
 {
     if (!row_fft_gpu_init(fft)) return 0;
     if (!fft->gpuUploaded) {
-        size_t count = (size_t)fft->width * fft->height * 4;
-        gX_F32 *data = (gX_F32*)malloc(count * sizeof(gX_F32));
-        if (!data) return 0;
-        for (gX_U32 y = 0; y < fft->height; y++) {
-            for (gX_U32 x = 0; x < fft->width; x++) {
-                gX_U32 pixel = 0;
-                if ((gX_I32)x < width && (gX_I32)y < height)
-                    pixel = pixels[y * (gX_U32)width + x];
-                size_t index = ((size_t)y * fft->width + x) * 4;
-                data[index + 0] = (gX_F32)(pixel & 0xFFu) / 255.0f;
-                data[index + 1] = (gX_F32)((pixel >> 8) & 0xFFu) / 255.0f;
-                data[index + 2] = (gX_F32)((pixel >> 16) & 0xFFu) / 255.0f;
-                data[index + 3] = (gX_F32)(pixel >> 24) / 255.0f;
-            }
+        if (!row_fft_upload_source(fft->gpuSrc, pixels, width, height,
+                fft->width, fft->height)) {
+            row_fft_gpu_cleanup(fft);
+            return 0;
         }
-        gX_RHI_Tex_Upload(fft->gpuSrc, gX_RHI_TEXTURE_2D, 0, 0, 0,
-            fft->width, fft->height, gX_RHI_RGBA, gX_RHI_FLOAT, data);
-        free(data);
         fft->gpuUploaded = 1;
     }
     gX_RHI_Shader_Use(fft->gpuProgram);
@@ -229,14 +351,20 @@ gX_I32 gX_Analog_RowFFT_Init(gX_Analog_RowFFT *fft,
     fft->height = height;
     fft->fftSize = row_fft_pow2(width);
     fft->cutoff = (cutoff > 0.0f && cutoff < 1.0f) ? cutoff : 0.32f;
-    fft->outputImg = (gX_U32*)calloc((size_t)width * height,
-        sizeof(gX_U32));
-    if (!fft->outputImg) return -1;
+    //ai: the first chroma lab defaults; both CPU and GPU compose use them.
+    fft->chromaCutoff = 0.35f;
+    fft->chromaDelay = 2.0f;
+    fft->chromaGhost = 0.25f;
+    fft->chromaRadius = (gX_U32)((1.0f - fft->chromaCutoff)
+        * (gX_F32)GX_ANALOG_ROW_FFT_CHROMA_RADIUS_MAX + 0.5f);
+    fft->lumaImg = (gX_F32*)calloc((size_t)width * height,
+        sizeof(gX_F32));
+    if (!fft->lumaImg) return -1;
     fft->workspace = gX_Fourier_Workspace_Create(
         row_fft_log2(fft->fftSize));
     if (!fft->workspace) {
-        free(fft->outputImg);
-        fft->outputImg = NULL;
+        free(fft->lumaImg);
+        fft->lumaImg = NULL;
         return -1;
     }
     fft->ready = 1;
@@ -246,17 +374,17 @@ gX_I32 gX_Analog_RowFFT_Init(gX_Analog_RowFFT *fft,
 gX_I0 gX_Analog_RowFFT_Uninit(gX_Analog_RowFFT *fft)
 {
     if (!fft) return;
+    row_fft_cpu_cleanup(fft);
     row_fft_gpu_cleanup(fft);
-    if (fft->output.id > 0) gX_Texture_Unload(fft->output);
     if (fft->workspace) gX_Fourier_Workspace_Destroy(fft->workspace);
-    free(fft->outputImg);
+    free(fft->lumaImg);
     memset(fft, 0, sizeof(*fft));
 }
 
 gX_I0 gX_Analog_RowFFT_ProcessCPU(gX_Analog_RowFFT *fft,
     const gX_U32 *pixels, gX_I32 width, gX_I32 height)
 {
-    if (!fft || !fft->ready || !fft->outputImg || !pixels
+    if (!fft || !fft->ready || !fft->lumaImg || !pixels
         || width <= 0 || height <= 0) return;
     gX_U32 copyWidth = (gX_U32)width < fft->width
         ? (gX_U32)width : fft->width;
@@ -281,23 +409,14 @@ gX_I0 gX_Analog_RowFFT_ProcessCPU(gX_Analog_RowFFT *fft,
             row[k] *= response;
         }
         row_fft_inverse(fft->workspace, row);
-        for (gX_U32 x = 0; x < copyWidth; x++) {
-            gX_U32 pixel = pixels[y * (gX_U32)width + x];
-            gX_F32 r = (gX_F32)(pixel & 0xFFu);
-            gX_F32 g = (gX_F32)((pixel >> 8) & 0xFFu);
-            gX_F32 b = (gX_F32)((pixel >> 16) & 0xFFu);
-            gX_F32 i0 = 0.596f * r - 0.274f * g - 0.322f * b;
-            gX_F32 q0 = 0.211f * r - 0.523f * g + 0.312f * b;
-            gX_F32 filtered = crealf(row[x]);
-            gX_F32 nr = filtered + 0.956f * i0 + 0.621f * q0;
-            gX_F32 ng = filtered - 0.272f * i0 - 0.647f * q0;
-            gX_F32 nb = filtered - 1.106f * i0 + 1.703f * q0;
-            fft->outputImg[y * fft->width + x] =
-                row_fft_pack(nr, ng, nb, pixel >> 24);
-        }
+        for (gX_U32 x = 0; x < copyWidth; x++)
+            fft->lumaImg[y * fft->width + x] = crealf(row[x]);
         for (gX_U32 x = copyWidth; x < fft->width; x++)
-            fft->outputImg[y * fft->width + x] = 0;
+            fft->lumaImg[y * fft->width + x] = 0.0f;
     }
+    for (gX_U32 y = copyHeight; y < fft->height; y++)
+        memset(fft->lumaImg + y * fft->width, 0,
+            (size_t)fft->width * sizeof(gX_F32));
     fft->processed = 1;
     free(row);
 }
@@ -305,42 +424,34 @@ gX_I0 gX_Analog_RowFFT_ProcessCPU(gX_Analog_RowFFT *fft,
 gX_I0 gX_Analog_RowFFT_Process(gX_Analog_RowFFT *fft,
     const gX_U32 *pixels, gX_I32 width, gX_I32 height)
 {
-    if (fft && fft->ready && gX_GL.hasCompute
+    if (!fft || !fft->ready || !pixels || width <= 0 || height <= 0) return;
+    if (gX_GL.hasCompute
         && row_fft_gpu_process(fft, pixels, width, height)) {
         fft->processed = 1;
         return;
     }
     gX_Analog_RowFFT_ProcessCPU(fft, pixels, width, height);
-    if (!fft || !fft->ready) return;
-    if (fft->output.id == 0) {
-        fft->output = gX_Texture_LoadFromData(fft->width, fft->height,
-            (const gX_U8*)fft->outputImg);
-    } else {
-        gX_Texture_Update(fft->output, (const gX_I0*)fft->outputImg);
-    }
-}
-
-gX_I0 gX_Analog_RowFFT_Draw(gX_Analog_RowFFT *fft)
-{
-    if (!fft || !fft->ready) return;
-    if (fft->gpuReady && fft->compose.id > 0) {
-        gX_Drawing_BeginShader(fft->compose);
-        gX_Shader_SetValue_TextureSlot(fft->compose, fft->locInput,
-            fft->gpuSrcTex, 0);
-        gX_Shader_SetValue_TextureSlot(fft->compose, fft->locLuma,
-            fft->gpuDstTex, 1);
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth,
-            (gX_F32)maindata.renderHeight);
-        gX_Drawing_EndShader();
+    if (!row_fft_cpu_upload(fft, pixels, width, height)) {
+        fft->processed = 0;
         return;
     }
-    if (fft->output.id == 0) return;
-    gX_Texture_Draw(fft->output, (gX_Texture_Draw_Params){
-        .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth,
-            (gX_F32)maindata.renderHeight},
-        .scale = {1, 1},
-        .tint = (gX_Color){255, 255, 255, 255}
-    });
+    fft->processed = 1;
+}
+
+gX_I1 gX_Analog_RowFFT_Draw(gX_Analog_RowFFT *fft)
+{
+    if (!fft || !fft->ready) return 0;
+    if (fft->gpuReady && fft->gpuCompose.shader.id > 0) {
+        row_fft_compose_draw(fft, &fft->gpuCompose, fft->gpuSrcTex,
+            fft->gpuDstTex);
+        return 1;
+    }
+    if (fft->cpuReady && fft->cpuCompose.shader.id > 0) {
+        row_fft_compose_draw(fft, &fft->cpuCompose, fft->cpuSrcTex,
+            fft->cpuDstTex);
+        return 1;
+    }
+    return 0;
 }
 
 //ai: CPU KAT — constant row preserved, high-frequency row attenuated, and a
@@ -364,30 +475,29 @@ gX_I32 gX_Analog_RowFFT_Test(gX_I0)
         }
     }
     gX_Analog_RowFFT_ProcessCPU(&fft, pixels, 32, 3);
-    gX_U32 flat = fft.outputImg[0];
-    gX_U32 flatRef = pixels[0];
-    gX_I32 flatR = (gX_I32)(flat & 0xFFu);
-    gX_I32 flatRefR = (gX_I32)(flatRef & 0xFFu);
-    if (abs(flatR - flatRefR) > 2) {
+    gX_F32 tolerance = 2.0f / 255.0f;
+    gX_F32 flat = fft.lumaImg[0];
+    gX_F32 flatRef = 128.0f / 255.0f;
+    if (fabsf(flat - flatRef) > tolerance) {
         gX_TraceLog(gX_LOG_ERROR,
-            "ANALOG_ROW_FFT: constant row changed (%d vs %d)",
-            flatR, flatRefR);
+            "ANALOG_ROW_FFT: constant row changed (%.4f vs %.4f)",
+            flat, flatRef);
         errors++;
     }
-    gX_I32 row0R = (gX_I32)(fft.outputImg[8] & 0xFFu);
-    gX_I32 row1R = (gX_I32)(fft.outputImg[32 + 8] & 0xFFu);
-    if (abs(row0R - row1R) > 2) {
+    gX_F32 row0 = fft.lumaImg[8];
+    gX_F32 row1 = fft.lumaImg[32 + 8];
+    if (fabsf(row0 - row1) > tolerance) {
         gX_TraceLog(gX_LOG_ERROR,
-            "ANALOG_ROW_FFT: rows are not independent (%d vs %d)",
-            row0R, row1R);
+            "ANALOG_ROW_FFT: rows are not independent (%.4f vs %.4f)",
+            row0, row1);
         errors++;
     }
-    gX_I32 highEnergy = 0;
+    gX_F32 highEnergy = 0.0f;
     for (gX_I32 x = 1; x < 32; x += 2)
-        highEnergy += abs((gX_I32)(fft.outputImg[64 + x] & 0xFFu) - 128);
-    if (highEnergy > 32) {
+        highEnergy += fabsf(fft.lumaImg[64 + x] - 0.5f);
+    if (highEnergy > 32.0f / 255.0f) {
         gX_TraceLog(gX_LOG_ERROR,
-            "ANALOG_ROW_FFT: high-frequency row not attenuated (%d)",
+            "ANALOG_ROW_FFT: high-frequency row not attenuated (%.4f)",
             highEnergy);
         errors++;
     }

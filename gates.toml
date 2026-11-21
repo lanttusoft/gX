@@ -768,7 +768,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "CPU row-FFT analog lab audit gate."
+description = "CPU row-FFT analog lab with shared chroma, NumPy oracle and row KAT."
 
 [gate.row-fft-compute]
 script = "row_fft_compute_check.py"

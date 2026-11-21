@@ -220,8 +220,9 @@ Start here:
 - [Accessibility controls](accessibility.md)
 - [Visual accessibility audit (low vision focus)](accessibility_visual.md)
 - [Analog reduced-motion behavior](analog_reduced_motion.md)
-- [Analog row-scanline FFT](analog_row_fft.md) — CPU luma-filter oracle and
-  GL 4.3 compute lab for the analog scene, with parity evidence.
+- [Analog row-scanline FFT](analog_row_fft.md) — CPU luma-filter oracle, GL 4.3
+  compute lab and shared chroma stage for the analog scene, with parity
+  evidence.
 - [Colour-independence audit](colour_independence_audit.md)
 
 ## Validation and reference
