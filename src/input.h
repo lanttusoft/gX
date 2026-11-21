@@ -207,6 +207,9 @@ typedef struct gX_Input {
 
     //opencode: let the active GFX editor free camera process movement binds.
     gX_I1   toolCameraInputEnabled;
+    //ai: GX-I117 I1 — one per-frame admission result; consumers must not
+    //    replay bind/look state that capture blocked.
+    gX_I1   gameplayInputAllowed;
 
 } gX_Input;
     

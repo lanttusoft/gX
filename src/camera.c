@@ -411,6 +411,10 @@ gX_I0 gX_Camera_Update(gX_I0) {
     if (maindata.masterIndexSwitched) {
         gX_Camera_Respond();
     }
+
+    //ai: GX-I117 I1 — capture/modal ownership blocks camera commands; an
+    //    explicit tool freecam lease is admitted by the input snapshot.
+    if (!input.gameplayInputAllowed) return;
     
     if (camera.state.DO_BINDS) {
         gX_Camera_Binds();

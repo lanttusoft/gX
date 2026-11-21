@@ -68,6 +68,7 @@
 #include "gui/templates/template_registry.h"
 #include "gxmath/constants.h"
 #include "input.h"
+#include "camera.h"
 #include "common/enum.h"
 #include "settings.h"
 #include "wrappers/model.h"
@@ -827,6 +828,26 @@ static gX_I32 gX_Tests_Input(gX_I0) {
     if (!named.PRESSED || missing.DOWN || gX_Input_Get_Bind_State_Name(NULL).DOWN) {
         gX_TraceLog(gX_LOG_INFO, "INPUT 14 FAIL: named bind lookup");
         errors++;
+    }
+
+    //ai: GX-I117 I1 — camera commands must not consume look while admission
+    //   is blocked. Guard the zeroed controller using a copy/restore.
+    {
+        gX_Camera savedCamera = camera;
+        gX_I1 savedSwitch = maindata.masterIndexSwitched;
+        maindata.masterIndexSwitched = 0;
+        memset(&camera, 0, sizeof(camera));
+        input.gameplayInputAllowed = 0;
+        input.mouse.coordDelta = (gX_F32v2){100.0f, 0.0f};
+        gX_F32v3 before = camera.camera3D.position;
+        gX_Camera_Update();
+        if (memcmp(&before, &camera.camera3D.position, sizeof(before)) != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "INPUT 15 FAIL: camera consumed blocked look");
+            errors++;
+        }
+        camera = savedCamera;
+        maindata.masterIndexSwitched = savedSwitch;
     }
 
     input = savedInput;

@@ -1170,6 +1170,14 @@ static gX_I0 gX_Input_Update_Binds(gX_I0) {
     }
 }
 
+//ai: GX-I117 I1 — when capture blocks bind projection, do not leave the last
+//   projected DOWN/PRESSED state visible to cameras and gameplay.
+static gX_I0 gX_Input_Neutralize_Binds(gX_I0) {
+    for (gX_U32 i = 0; i < input.bindAmount; i++) {
+        input.binds[i].state = (gX_Input_State){0};
+    }
+}
+
 //ai: Start opens the cartridge pause menu; cover every console profile and
 //   require its own scene so a stale boot flag cannot affect other demos.
 static gX_I1 gX_Input_ConsoleController_Enabled(gX_I0)
@@ -1272,8 +1280,13 @@ gX_I0 gX_Input_Update(gX_I0) {
     //opencode: runtime tools suppress gameplay binds except for an explicitly
     //   activated editor camera, which uses the existing scene camera binds.
     gX_EditorInput_Update();
-    gX_I1 updateBinds = (!gX_Tools_RuntimeActive() || input.toolCameraInputEnabled)
-        && !gX_EditorInput_CapturesKeyboard();
+    gX_I1 toolCamera = input.toolCameraInputEnabled;
+    gX_I1 editorMouse = gX_EditorInput_CapturesMouse();
+    gX_I1 editorKeyboard = gX_EditorInput_CapturesKeyboard();
+    gX_I1 updateBinds = (!gX_Tools_RuntimeActive() || toolCamera)
+        && (!editorKeyboard || toolCamera);
+    input.gameplayInputAllowed = updateBinds
+        && (!editorMouse || toolCamera);
 
     GX_PROFILE_ZONE_BEGIN("input:devices");
     gX_Input_Update_Keyboard();
@@ -1327,6 +1340,7 @@ gX_I0 gX_Input_Update(gX_I0) {
     gX_GUI_ConsoleIdle_Update();
     gX_Input_CaptureBind();
     if (updateBinds) gX_Input_Update_Binds();
+    else gX_Input_Neutralize_Binds();
     //opencode: enqueue characters for the textinput widget (after virtual
     //   input override so AI/script key presses synthesize chars too)
     if (!gX_Tools_RuntimeActive() && !gX_EditorInput_CapturesKeyboard())

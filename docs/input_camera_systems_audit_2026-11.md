@@ -1,6 +1,7 @@
 # gX input, cursor and camera audit — GPT‑6.2 Sol, 2026‑11‑21
 
-Status: read-only audit at `23ca14c`; no input/camera code changes yet.
+Status: read-only audit at `23ca14c`; I1 blocked-bind neutralization and
+camera admission implemented 2026-11-21; remaining findings open.
 
 <!-- //ai: read-only input/camera audit; findings are not yet implemented. -->
 
