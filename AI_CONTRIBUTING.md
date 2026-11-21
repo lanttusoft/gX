@@ -13,9 +13,11 @@ workflow is [`AGENTS.md`](AGENTS.md), and the limitations are in
 1. **A human owns it.** AI output is a draft. The author of record reviews
    it, can explain it, and owns the license and the claims. Scope,
    architecture, visual direction and publishing decisions are human.
-2. **Mark it.** Put `//ai:` above AI-authored code, `#ai:` in
-   shell/Makefile, or `<!-- //ai: -->` in Markdown. The historical
-   `//opencode:` alias stays valid. Mark the change, not every line.
+2. **Mark it.** Put `//[ai: ...]` above AI-authored code, `#[ai: ...]` in
+   shell/Makefile, or `<!-- [ai: ...] -->` in Markdown. The historical
+   `//ai:` / `//opencode:` aliases stay valid. Mark the change, not every
+   line; optional fields are earned, not mandatory. See
+   [`docs/comment_attribution.md`](docs/comment_attribution.md).
 3. **Gate it.** `make check` is admission. Run `--test-only`, `make
    check-fast` and the focused gate for the surface you touched. A green
    local gate beats a confident paragraph.

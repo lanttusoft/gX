@@ -24,9 +24,11 @@ and the engineering contract stays in the repository contribution guide.
 
 ## Working rules
 
-- **Mark** AI-authored changes: `//ai:` (legacy alias `//opencode:`), `#ai:`
-  in shell/Makefile, `<!-- //ai: -->` in markdown. Marking keeps the project
-  auditable for the public release; details in the harness marker conventions.
+- **Mark** AI-authored changes: `//[ai: ...]` (legacy `//ai:` and
+  `//opencode:` remain accepted), `#[ai: ...]` in shell/Makefile,
+  `<!-- [ai: ...] -->` in markdown. Fields are optional and must earn their
+  place; see [`comment_attribution.md`](comment_attribution.md). Marking keeps
+  the project auditable for the public release.
 - **Review** before landing. AI output is read by a human and passes the
   applicable gate; no unreviewed change lands.
 - **Write like a person.** AI-drafted prose drops the telltale generated

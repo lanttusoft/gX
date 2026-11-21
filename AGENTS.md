@@ -84,9 +84,12 @@ make version-check               # version format/consistency
 
 ## AI attribution and review
 
-- Mark AI-authored changes with `//ai:` above the affected code (`#ai:` in
-  shell/Makefile, `<!-- //ai: -->` in Markdown). One marker per logical
-  change is enough; do not decorate every line.
+- Mark AI-authored changes with `//[ai: ...]` above the affected code
+  (`#[ai: ...]` in shell/Makefile, `<!-- [ai: ...] -->` in Markdown). Legacy
+  `//ai:` / `//opencode:` markers remain accepted. One marker per logical
+  change is enough; do not decorate every line. The optional `key=value`
+  fields, placement and audit rules are in
+  [`docs/comment_attribution.md`](docs/comment_attribution.md).
 - AI output is a draft until a human reviews it. The author of record owns
   the change, its license and its claims.
 - Do not add AI-generated assets without a `license/provenance.json` entry

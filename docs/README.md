@@ -67,6 +67,8 @@ Start here:
   against a private archive or vendored corpus.
 - [AI policy](ai_policy.md) — contribution marking, asset provenance and the
   license stance for AI-assisted contributions.
+- [Comment attribution](comment_attribution.md) — optional `//[tag: ...]`
+  markers, earned `key=value` fields, placement and report-only audit rules.
 - [Peer-review gate](peer_review_gate.md) — three-lens UX/editor review:
   7/10 minimum, 8/10 target, with evidence.
 - [Bug injection / mutation pilot](bug_injection.md) — disposable historical
