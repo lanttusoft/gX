@@ -516,9 +516,25 @@ static struct {
     gX_I1  processorAttached;
 } g_reverbState = {0};
 
+static void gX_Audio_Reverb_ProcessAdapter(void *buffer, unsigned int frames);
+
+//ai: GX-I116 K5 — detach the reverb before its delay line is freed. The old
+//   unload only cleared the bookkeeping bit, leaving a live mixed callback
+//   borrowing the buffer.
+static gX_I0 gX_Audio_Reverb_Detach(gX_I0) {
+#if defined(GAME_BACKEND_RAYLIB)
+    if (g_reverbState.processorAttached) {
+        if (IsAudioDeviceReady())
+            DetachAudioMixedProcessor(gX_Audio_Reverb_ProcessAdapter);
+        g_reverbState.processorAttached = 0;
+    }
+#endif
+}
+
 gX_I32 gX_Audio_Unload(gX_I0) {
     gX_TRACELOG_PROLOGUE("Audio_Unload","AUDIO: Unloading audio")
     gX_Audio_Music_Unload();
+    gX_Audio_Reverb_Detach();
     
     //opencode: free reverb delay line (compression P3 — heap-lazy)
     if (g_reverbState.buf) {
@@ -576,9 +592,36 @@ gX_I32 gX_Audio_Music_Load(const gX_I8 *name) {
 }
 
 gX_I32 gX_Audio_Music_Unload(gX_I0) {
-    if (audio.music.external) return 1;
+    //ai: GX-I116 K5 — borrowed RM music is never destroyed by the consumer;
+    //   clear the alias. Owned streams are stopped, unloaded once and zeroed,
+    //   so shutdown/repeated unload cannot free the same decoder twice.
+    if (audio.music.external) {
+        if (audio.music.loaded) gX_Music_Stop(audio.music.music);
+        audio.music.music = (gX_Music){0};
+        audio.music.loaded = false;
+        audio.music.external = false;
+        audio.music.params.play = false;
+        audio.music.params.pause = false;
+        audio.music.path[0] = '\0';
+        return 0;
+    }
+    if (!audio.music.music.ctxData
+        && audio.music.music.stream.buffer == 0) {
+        audio.music.music = (gX_Music){0};
+        audio.music.loaded = false;
+        audio.music.external = false;
+        audio.music.params.play = false;
+        audio.music.params.pause = false;
+        return 0;
+    }
+    gX_Music_Stop(audio.music.music);
     gX_Music_Unload(audio.music.music);
+    audio.music.music = (gX_Music){0};
     audio.music.loaded = false;
+    audio.music.external = false;
+    audio.music.params.play = false;
+    audio.music.params.pause = false;
+    audio.music.path[0] = '\0';
     return 0;
 }
 
@@ -589,7 +632,19 @@ gX_I32 gX_Audio_Music_LoadResourceIndex(gX_I32 index) {
     }
     
     gX_Heap *musicHeap = gX_ResourceManager_GetHeap_Type(gX_DATATYPE_STRUCT_MUSIC);
-    gX_Music *musics = musicHeap->data;
+    if (!musicHeap || !musicHeap->data || !musicHeap->meta
+        || index < 0 || (gX_U32)index >= musicHeap->amount
+        || !musicHeap->meta[index].USED) {
+        gX_TraceLog_AUDIO(gX_LOG_WARNING,
+            "AUDIO: music resource index %d unavailable", index);
+        return 1;
+    }
+    gX_Music *musics = (gX_Music*)musicHeap->data;
+    if (musics[index].frameCount == 0) {
+        gX_TraceLog_AUDIO(gX_LOG_WARNING,
+            "AUDIO: music resource index %d has no stream", index);
+        return 1;
+    }
     
     audio.music.music = musics[index];
     audio.music.loaded = true;
@@ -598,6 +653,7 @@ gX_I32 gX_Audio_Music_LoadResourceIndex(gX_I32 index) {
 }
 
 gX_I32 gX_Audio_Music_Play(gX_I0) {
+    if (!audio.music.loaded) return 1;
     gX_Music_Play(audio.music.music);
     audio.music.params.play = true;
     audio.music.params.pause = false;
@@ -605,12 +661,14 @@ gX_I32 gX_Audio_Music_Play(gX_I0) {
 }
 
 gX_I32 gX_Audio_Music_Pause(gX_I0) {
+    if (!audio.music.loaded) return 1;
     gX_Music_Pause(audio.music.music);
     audio.music.params.pause = true;
     return 0;
 }
 
 gX_I32 gX_Audio_Music_Stop(gX_I0) {
+    if (!audio.music.loaded) return 1;
     gX_Music_Stop(audio.music.music);
     audio.music.params.play = false;
     return 0;
@@ -835,6 +893,7 @@ gX_I0 gX_Audio_Reverb_Set(gX_F32 roomSize, gX_F32 damping, gX_F32 wet) {
     g_audioReverb.wet = (wet < 0.0f) ? 0.0f : (wet > 1.0f) ? 1.0f : wet;
     g_audioReverb.dry = 1.0f - wet * 0.5f;
     g_audioReverb.enabled = (wet > 0.01f) ? 1 : 0;
+    if (!g_audioReverb.enabled) gX_Audio_Reverb_Detach();
     //opencode: allocate the delay line on first enable (compression P3)
     if (g_audioReverb.enabled && !g_reverbState.inited) {
         if (!g_reverbState.buf) {

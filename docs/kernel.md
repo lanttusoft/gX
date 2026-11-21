@@ -145,6 +145,12 @@ keeps the first error while persisting settings only after a committed load.
 exit with a byte-identical settings file. Post-backend stage unwind order and
 the remaining audio/GUI/renderer teardown gaps are still open.
 
+Audio teardown detaches the reverb mixed processor before freeing its delay
+buffer. Music unload distinguishes owned streams (stop, unload, zero) from
+borrowed RM music (stop/clear the alias without destroying the owner), and
+resource-index lookup validates the heap, slot and stream before borrowing.
+Device-disable/offline-engine readiness remains a follow-up.
+
 ## Verification matrix
 
 | Config | Build | `--test-only` | Boot (loop, clean unload, exit 0) |

@@ -251,6 +251,47 @@ static gX_I32 sfx_test_settings_sync(void) {
     return errors;
 }
 
+//ai: GX-I116 K5 — music unload is idempotent for zero/borrowed handles and
+//   never destroys an RM-owned stream; invalid resource indices are rejected
+//   before the heap is dereferenced.
+static gX_I32 sfx_test_music_lifecycle(void) {
+    gX_I32 errors = 0;
+    gX_Audio_Music saved = audio.music;
+
+    memset(&audio.music, 0, sizeof(audio.music));
+    SFX_TEST_ASSERT(gX_Audio_Music_Unload() == 0,
+        "zero music unload");
+    SFX_TEST_ASSERT(gX_Audio_Music_Unload() == 0,
+        "repeated zero music unload");
+    SFX_TEST_ASSERT(!audio.music.loaded && !audio.music.external,
+        "zero music state clear");
+
+    audio.music.loaded = true;
+    audio.music.external = true;
+    audio.music.music.frameCount = 1;
+    SFX_TEST_ASSERT(gX_Audio_Music_Unload() == 0,
+        "borrowed music unload");
+    SFX_TEST_ASSERT(!audio.music.loaded && !audio.music.external
+        && audio.music.music.frameCount == 0,
+        "borrowed music alias cleared");
+
+    audio.music.loaded = true;
+    audio.music.external = false;
+    audio.music.music = (gX_Music){0};
+    SFX_TEST_ASSERT(gX_Audio_Music_Unload() == 0,
+        "zero-handle owned music unload");
+    SFX_TEST_ASSERT(!audio.music.loaded && !audio.music.external,
+        "zero-handle owned music state clear");
+
+    SFX_TEST_ASSERT(gX_Audio_Music_LoadResourceIndex(-1) != 0,
+        "negative music index rejected");
+    SFX_TEST_ASSERT(gX_Audio_Music_LoadResourceIndex(9999) != 0,
+        "out-of-range music index rejected");
+
+    audio.music = saved;
+    return errors;
+}
+
 gX_I32 gX_Tests_AudioSFX(gX_I0) {
     gX_I32 errors = 0;
     errors += sfx_test_build_wave();
@@ -258,6 +299,7 @@ gX_I32 gX_Tests_AudioSFX(gX_I0) {
     errors += sfx_test_mixer_bus();
     errors += sfx_test_settings_sync();
     errors += sfx_test_reverb_damping();
+    errors += sfx_test_music_lifecycle();
     gX_TraceLog(gX_LOG_INFO, "SFX_TESTS: %d errors", errors);
     return errors;
 }
