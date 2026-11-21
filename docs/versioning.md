@@ -8,14 +8,74 @@ version numbers, release classes and validation gates.
 Versions use `vMAJOR.MINOR.PATCH[_W]`:
 
 - `MAJOR.MINOR.PATCH` is the SemVer core.
-- `_W` is a variant or pre-release suffix (`_rc1`, `_beta2`, `_hotfix`);
-  it keeps the numeric core and uses the minimal gate.
+- `_W` is a variant, development or pre-release suffix (`_W`, `_dev1`,
+  `_alpha1`, `_beta2`, `_rc1`, `_hotfix`); it keeps the numeric core. The gate
+  tier depends on the suffix: candidate phases use candidate admission,
+  `_devN` uses the declared smoke subset, and a plain variant uses the minimal
+  tier.
 - Tags are annotated and signed. The tag target is the release commit.
 - `readme.txt` is the canonical version. `README.md`, the latest
   `CHANGELOG.md` section, `src/common/data.c`, `src/gui/templates/titlegx.c`
   and `src/gui/templates/settings.c` mirror it.
 
 `make version-check` enforces the mirrors and the tag relationship.
+
+## Post-1.0 prerelease numbering (proposed)
+
+Status: proposed for the first post-1.0 major; not in force yet. It keeps the
+existing `vMAJOR.MINOR.PATCH[_W]` tag syntax and tooling rather than switching
+to SemVer hyphen pre-releases in the same change.
+
+The numeric core is the **target stable version**. Pre-alpha snapshots, alpha,
+beta and RC move only the phase counter:
+
+| Stage | Example tag | Numeric core | Branch |
+| --- | --- | --- | --- |
+| Pre-alpha (optional snapshot) | `v2.0.0_dev1` | `2.0.0` | `experimental/2.0` |
+| Alpha | `v2.0.0_alpha1` | `2.0.0` | `experimental/2.0` |
+| Beta | `v2.0.0_beta1` | `2.0.0` | `release/2.0` |
+| RC | `v2.0.0_rc1` | `2.0.0` | `release/2.0` |
+| Stable | `v2.0.0` | `2.0.0` | `main` |
+| Patch | `v2.0.1` | `2.0.1` | current stable line |
+| Minor prerelease | `v2.1.0_rc1` | `2.1.0` | `release/2.1` |
+| Next major | `v3.0.0_alpha1` | `3.0.0` | `experimental/3.0` |
+
+Rules:
+
+- Counters are `dev1`, ..., `alpha1`, `alpha2`, ..., `beta1`, ..., `rc1`, ...
+  with no dot or hyphen, matching the current `_W` parser. Never reuse or
+  decrement a counter.
+- Phase order is **pre-alpha/dev < alpha < beta < rc < stable**. A later phase
+  starts a new counter at 1; the release tooling must sort by phase before
+  counter, not by tag text.
+- Pre-alpha is not a release phase and normally has no tag. It covers
+  prototypes and research spikes before a target major and scope are accepted;
+  it may be discarded and never satisfies an RC row. If a snapshot must be
+  named, use `_devN` on experimental only and record it as an internal marker,
+  not a supported release. Do not introduce parallel `_exp`, `_indev`,
+  `_research` or `_prealpha` spellings for the same state.
+- Do not bump `PATCH` for ordinary fixes inside a pre-alpha/alpha/beta/RC cycle.
+  Fixes advance the phase counter until the stable core ships.
+- If the scope changes from a major to a minor (or the reverse), retarget the
+  numeric core and restart the phase counter; record why in the changelog.
+- Pre-release tags are annotated and signed on their experimental/release
+  branch. Stable tags are on `main`. No post-1.0 dev/alpha/beta/RC tag is
+  created on `main`.
+- `readme.txt`, `README.md`, the changelog header, runtime/UI strings and SBOM
+  carry the full suffix during a prerelease, with the matching DEV/ALPHA/BETA/
+  RC phase label rather than always “BETA”. A `_devN` snapshot is labelled
+  development/internal, not pre-alpha or release-candidate quality.
+- `Release-Class` records the **target class** (`major` for `2.0.0`,
+  `minor` for `2.1.0`, `patch` for a patch target). Alpha/beta/RC candidates
+  use the full candidate admission, not the current minimal `_W` variant tier;
+  a stable promotion from RC uses the target class and full admission.
+  `_devN` snapshots are internal markers: run the declared smoke subset, do
+  not treat them as candidate admission or as an RC prerequisite.
+  `version_check.py`/`release.py` need a phase-aware exception for suffix-only
+  increments and for stripping the suffix at stable promotion.
+- Ordinary post-1.0 patches are stable versions (`2.0.1`), not `_hotfix`
+  suffixes. `_hotfixN` is reserved for re-spinning the same numeric fix when a
+  new patch number would misrepresent the change.
 
 ## Change classes
 

@@ -38,6 +38,11 @@ Start here:
   archive/prune linkage.
 - [Versioning policy](versioning.md) — official MAJOR/MINOR/PATCH rules,
   `Release-Class` metadata and the change classifier.
+- [Release branching: RC, 1.0 and post-1.0](release_branching.md) — proposed
+  future contract for `main`/`experimental/<major>`/`release/<major>`,
+  readiness-based promotion, RC freeze and post-1.0 pre-alpha/alpha/beta/RC
+  flow with target-core phase numbering and optional `_devN` snapshots; current
+  stage is middle/late beta, no RC claim, no branches created.
 - [Release candidate ledger](release_candidate.md) — the three gates (author
   dogfooding, RC completeness, demand signals) and the completeness rows that
   gate an RC claim.
