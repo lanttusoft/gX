@@ -660,6 +660,12 @@ gX_I32 gX_Load(gX_I0) {
         extern gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0);
         gX_Tools_OpenWavetable_Runtime();
     }
+    //ai: --synth-lab opens the playable demo synth (no routing; synthvis
+    //   already owns the same physical keys).
+    if (arguments.hasSynthLab) {
+        extern gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0);
+        gX_Tools_OpenSynth_Runtime();
+    }
     //opencode: --textwriter-editor opens the textwriter editor (the CLI
     //   parse routes to the textwriter scene unless overridden).
     if (arguments.hasTextwriterEditor) {
@@ -730,6 +736,7 @@ gX_I32 gX_Load(gX_I0) {
             extern gX_I0 gX_Tools_OpenGfx_Runtime(gX_I0);
             extern gX_I0 gX_Tools_OpenScript_Runtime(gX_I0);
             extern gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0);
+            extern gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0);
             extern gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0);
             extern gX_I0 gX_Tools_OpenPhysics_Runtime(gX_I0);
             extern gX_I0 gX_Tools_OpenRail_Runtime(gX_I0);
@@ -743,12 +750,13 @@ gX_I32 gX_Load(gX_I0) {
             else if (!strcmp(openEnv, "gfx")) gX_Tools_OpenGfx_Runtime();
             else if (!strcmp(openEnv, "script")) gX_Tools_OpenScript_Runtime();
             else if (!strcmp(openEnv, "wavetable")) gX_Tools_OpenWavetable_Runtime();
+            else if (!strcmp(openEnv, "synth")) gX_Tools_OpenSynth_Runtime();
             else if (!strcmp(openEnv, "textwriter")) gX_Tools_OpenTextwriter_Runtime();
             else if (!strcmp(openEnv, "physics")) gX_Tools_OpenPhysics_Runtime();
             else if (!strcmp(openEnv, "rail")) gX_Tools_OpenRail_Runtime();
             else if (!strcmp(openEnv, "background")) gX_Tools_OpenBackground_Runtime();
             else if (!strcmp(openEnv, "sky")) gX_Tools_OpenSky_Runtime();
-            else gX_TraceLog(gX_LOG_WARNING, "MAIN: GX_TOOLS_OPEN expects editor|theme|themlab|materials|shaderlab|gfx|script|wavetable|textwriter|physics|rail|background|sky — got '%s'", openEnv);
+            else gX_TraceLog(gX_LOG_WARNING, "MAIN: GX_TOOLS_OPEN expects editor|theme|themlab|materials|shaderlab|gfx|script|wavetable|textwriter|physics|rail|background|sky|synth — got '%s'", openEnv);
         }
     }
     

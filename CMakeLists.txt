@@ -252,6 +252,8 @@ set(GX_SOURCES
     src/tools/gfx/gfx_editor.cpp
     #opencode: synth wavetable authoring panel (draw/generate + .f32 fixtures).
     src/tools/synth/wavetable_editor.cpp
+    #ai: playable synth instrument with LMMS key rows, tuning and patches.
+    src/tools/synth/synth_lab.cpp
     #opencode: textwriter authoring panel (lines/tags/choices + preview).
     src/tools/textwriter/textwriter_editor.cpp
     #opencode: background tuning body (shared by the GFX + background editors).
@@ -820,6 +822,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         #opencode: the wavetable editor is a tool UI (pointer-driven, opens on
         #   demand) — it takes the extra size tier like the physics cold set.
         src/tools/synth/wavetable_editor.cpp
+        #ai: the synth lab is the same class of tool UI.
+        src/tools/synth/synth_lab.cpp
         #opencode: the textwriter editor is the same class of tool UI.
         src/tools/textwriter/textwriter_editor.cpp
         #ai: the physics editor is the same class of tool UI.

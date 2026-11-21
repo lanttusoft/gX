@@ -15,7 +15,7 @@ ideas (including the parked SID-flavor work).
 | Filter core + master filter | `src/audio/filter.{h,c}` | the shared **TPT/ZDF state-variable filter** (LP/HP/BP, full 0..1 cutoff range — no Chamberlin `2*sin` saturation) and the optional **master filter** on the final mix, kept at the mixed-processor chain *tail* as the engines attach lazily; off by default, persisted with the settings, scriptable via `Audio_*` |
 | Tests | `synth_tests.c`, `opx_tests.c`, `pad_tests.c`, `sfx_tests.c` | offline render cores — no audio device needed (`--test-only`) |
 | Surfaces | `src/scripting/tour/tour_synth.cpp`, `tour_opx.cpp`, `tour_pad.cpp`, `tour_audio.cpp`, `src/scene/synthvis.c`, `resources/script/synth/synth.as`, `resources/script/audio/opx_pad_demo.as`, `opx_bell_demo.as`, `resources/audio/presets/opx_large_bell.json` | the shell tour APIs for the engines/audio, the playable synthvis scene, the synth instrument script, the OPX/PAD ambient demo and the large-bell OPX demo (both self-tested by the scripting gate) |
-| Tools | `src/tools/synth/wavetable_editor.cpp` | wavetable authoring panel (`--wavetable-editor`) |
+| Tools | `src/tools/synth/wavetable_editor.cpp`, `src/tools/synth/synth_lab.cpp` | wavetable authoring panel (`--wavetable-editor`); Synth Lab playable demo-synth instrument (`--synth-lab`, `GX_TOOLS_OPEN=synth`) with LMMS key rows, scope, envelope/filter/LFO/FM/delay/arp controls, A4 tuning (440 default), transpose/octave and patch I/O |
 
 ## Wiring conventions
 
@@ -71,11 +71,13 @@ ideas (including the parked SID-flavor work).
 3. **PAD follow-ups** — an ImGui pad editor (layers/chorus/filter)
    *(presets, tour bindings and the demo landed 2026-10-16)*, per-layer
    waveform select (pulse/noise/wavetable beyond saw/tri), unison voice
-   allocation.
+   allocation. Synth Lab (GX-I119, 2026-11-21) currently exposes the demo
+   synth only; PAD remains a follow-up tab.
 4. **OPX follow-ups** — a DX-style 8-op editor panel *(presets, tour
    bindings and the demo landed 2026-10-16)*, per-op keyboard
    scaling/velocity sensitivity, a global pitch EG, LFOs, DX7 `.syx` import
-   (user-supplied data only).
+   (user-supplied data only). Synth Lab does not yet expose OPX; its script
+   demo remains the playable surface.
 5. **Scene ambience beds** — procedural wind/water/machine drones with a
    scene opt-in (title/sandbox/battle), reusing the SFX pool's generation
    style.

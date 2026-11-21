@@ -331,6 +331,10 @@ gX_I1  gX_Synth_IsAttached(gX_I0);
 gX_I0  gX_Synth_SetMuted(gX_I1 muted);
 gX_I1  gX_Synth_IsMuted(gX_I0);
 
+//ai: equal-temperament frequency from an A4 reference (440 default).
+//   `semitonesFromA4` is midi - 69; invalid/non-finite references fall back.
+gX_F32 gX_Synth_TunedFrequency(gX_F32 a4, gX_I32 semitonesFromA4);
+
 // Returns voice index (0–7) or -1 if all voices busy
 gX_I32 gX_Synth_NoteOn(gX_F32 freq, gX_F32 velocity, gX_I32 waveform);
 gX_I32 gX_Synth_NoteOnEx(gX_F32 freq, gX_F32 velocity, gX_I32 waveform, gX_I32 patchIndex);

@@ -165,6 +165,8 @@ static gX_I0 gX_Parse_Help(const gX_I8 *name) {
         "                              with --masterIndex N to edit elsewhere)\n"
         "      --wavetable-editor    gX Tools: synth wavetable editor (draw/\n"
         "                              generate, preview, raw .f32 load/save)\n"
+        "      --synth-lab           gX Tools: playable synth (LMMS key rows,\n"
+        "                              tuning/transpose, patch load/save)\n"
         "      --textwriter-editor   gX Tools: textwriter editor (lines/tags/\n"
         "                              choices with live scene preview)\n"
         "      --physics-editor      gX Tools: physics sandbox/applier tuning\n"
@@ -330,6 +332,8 @@ gX_I32 gX_Parse(int argc, char **argv) {
         {"gfx-editor",        no_argument,        NULL, 0},
         //opencode: --wavetable-editor — synth wavetable authoring panel.
         {"wavetable-editor",  no_argument,        NULL, 0},
+        //ai: --synth-lab — playable demo synth panel.
+        {"synth-lab",         no_argument,        NULL, 0},
         //opencode: --textwriter-editor — textwriter authoring panel.
         {"textwriter-editor", no_argument,        NULL, 0},
         //ai: --physics-editor — sandbox/applier tuning panel.
@@ -883,6 +887,11 @@ if (!strcmp(long_options[option_index].name,"guest-model")) {
                 //   scene (title by default). Opened in main_load.
                 if (!strcmp(long_options[option_index].name,"wavetable-editor")) {
                     arguments.hasWavetableEditor = true;
+                }
+                //ai: --synth-lab — playable synth; no routing (works over
+                //   any scene, and avoids double note handling on synthvis).
+                if (!strcmp(long_options[option_index].name,"synth-lab")) {
+                    arguments.hasSynthLab = true;
                 }
                 //opencode: --textwriter-editor — textwriter editor. Routes to
                 //   the textwriter scene by default (the preview surface); an

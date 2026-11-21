@@ -163,6 +163,8 @@ typedef struct gX_MainArguments {
     gX_I1   hasGfxEditor;
     //opencode: --wavetable-editor — synth wavetable editor (no routing)
     gX_I1   hasWavetableEditor;
+    //ai: --synth-lab — playable demo synth (no routing)
+    gX_I1   hasSynthLab;
     //ai: --physics-editor — sandbox/applier tuning (routes to the scene)
     gX_I1   hasPhysicsEditor;
     //opencode: --rail-editor — module-drawn camera rail editor (no routing)

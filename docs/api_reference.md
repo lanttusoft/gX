@@ -524,7 +524,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `gX_Synth_WT_LoadFile` / `gX_Synth_WT_SaveFile` — raw float32
   1..2048 samples, 0/1 status; saves refuse shipped fixture paths under the
   harness guard), arpeggiator, delay, portamento; scope buffer
-  for lissajous/oscillo/spectrum renderers. `gX_Synth_Update` (per-frame
+  for lissajous/oscillo/spectrum renderers. `gX_Synth_TunedFrequency`
+  converts an A4 reference (440 default) and semitones-from-A4 into an
+  equal-tempered frequency; invalid/non-finite references fall back to 440. `gX_Synth_Update` (per-frame
   driver: arp/sequencer ticking + lazy mixer attach/detach),
   `gX_Synth_Render` (offline stereo core shared by the raylib mixed
   processor and the unit tests), `gX_Synth_IsAttached`. Output is muted by
@@ -848,15 +850,17 @@ the not-in-slice list live in `docs/scripting.md`.
   `GX_TOOLS_TOOLGUN=1`/its Toolgun button)
 - `gX_Tools_Open*_Runtime` — open the in-app tools from their buttons (the
   GUI editor, theme editor, theme lab, GFX editor, wavetable editor,
-  textwriter editor, physics editor, camera rail editor, background editor
-  and sky editor; the script debugger opens through its runtime flag only).
+  synth lab, textwriter editor, physics editor, camera rail editor,
+  background editor and sky editor; the script debugger opens through its
+  runtime flag only).
   Openers: `Editor`, `Theme`, `ThemLab`, `Materials`, `ShaderLab`, `Gfx`,
-  `Script`, `Wavetable`, `Textwriter`, `Physics`, `Rail`, `Background`,
-  `Sky`. CLI equivalents: `--tools`, `--theme-editor`, `--themlab`,
-  `--materialslab`, `--shaderlab`, `--gfx-editor`, `--script-editor`,
-  `--wavetable-editor`, `--textwriter-editor`, `--physics-editor`,
-  `--rail-editor`, `--background-editor`, `--sky-editor`. `GX_TOOLS_OPEN` =
-  editor|theme|themlab|materials|shaderlab|gfx|script|wavetable|textwriter|physics|rail|background|sky
+  `Script`, `Wavetable`, `Synth`, `Textwriter`, `Physics`, `Rail`,
+  `Background`, `Sky`. CLI equivalents: `--tools`, `--theme-editor`,
+  `--themlab`, `--materialslab`, `--shaderlab`, `--gfx-editor`,
+  `--script-editor`, `--wavetable-editor`, `--synth-lab`,
+  `--textwriter-editor`, `--physics-editor`, `--rail-editor`,
+  `--background-editor`, `--sky-editor`. `GX_TOOLS_OPEN` =
+  editor|theme|themlab|materials|shaderlab|gfx|script|wavetable|textwriter|physics|rail|background|sky|synth
   is the headless hook; the rail panel is drawn by the gx_shell module.
 - `gX_Tools_Close_Runtime` — close all runtime tools (window X closes one)
 - `gX_Tools_Gfx_CloseGuard` — veto a GFX-editor close when its preset document

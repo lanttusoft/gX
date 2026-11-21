@@ -88,6 +88,7 @@ static const HostEditor kEditors[] = {
     { "Background", "alpha/WIP", gX_Tools_RuntimeBackgroundFlag, gX_Tools_OpenBackground_Runtime, 1 },
     { "Physics",    "alpha/WIP", gX_Tools_RuntimePhysicsFlag,    gX_Tools_OpenPhysics_Runtime,    1 },
     { "Wavetable",  "alpha/WIP", gX_Tools_RuntimeWavetableFlag,  gX_Tools_OpenWavetable_Runtime,  1 },
+    { "Synth",      "alpha/WIP", gX_Tools_RuntimeSynthFlag,      gX_Tools_OpenSynth_Runtime,      1 },
     { "Textwriter", "alpha/WIP", gX_Tools_RuntimeTextwriterFlag, gX_Tools_OpenTextwriter_Runtime, 1 },
     { "Rail",       "alpha/WIP", gX_Tools_RuntimeRailFlag,       gX_Tools_OpenRail_Runtime,       1 },
     { "GFX",        "beta",      gX_Tools_RuntimeGfxFlag,        gX_Tools_OpenGfx_Runtime,        1 },
@@ -123,12 +124,13 @@ static const struct {
     { "Background",  3, 1, 1, 0 },
     { "Physics",     4, 1, 1, 0 },
     { "Audio",       5, 1, 1, 0 },
-    { "Writing",     6, 1, 1, 0 },
+    { "Synth",       6, 1, 1, 0 },
+    { "Writing",     7, 1, 1, 0 },
     { "GUI",         0, 1, 1, 0 },
     { "Theme",       1, 1, 1, 0 },
     //ai: the GFX workspace opens the Models lab; Focus keeps the stage clean.
-    { "GFX",         8, 1, 1, 1 },
-    { "GFX Focus",   8, 0, 1, 0 },
+    { "GFX",         9, 1, 1, 1 },
+    { "GFX Focus",   9, 0, 1, 0 },
 };
 static const gX_I32 kBuiltinSuiteCount =
     (gX_I32)(sizeof(kBuiltinSuites) / sizeof(kBuiltinSuites[0]));

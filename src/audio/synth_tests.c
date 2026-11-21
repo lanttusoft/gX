@@ -603,8 +603,30 @@ static gX_I32 syn_test_bus_gain(void) {
     return errors;
 }
 
+//ai: tuned frequency contract — A4 reference, equal temperament and the
+//   invalid-reference fallback used by the Synth Lab keyboard.
+static gX_I32 syn_test_tuned_frequency(void) {
+    gX_I32 errors = 0;
+    SYN_TEST_ASSERT(fabsf(gX_Synth_TunedFrequency(440.0f, 0) - 440.0f)
+        < 0.001f, "A4 440");
+    SYN_TEST_ASSERT(fabsf(gX_Synth_TunedFrequency(440.0f, -9)
+        - 261.625565f) < 0.01f, "C4 from A4 440");
+    SYN_TEST_ASSERT(fabsf(gX_Synth_TunedFrequency(440.0f, 12)
+        - 880.0f) < 0.01f, "A5 one octave up");
+    SYN_TEST_ASSERT(fabsf(gX_Synth_TunedFrequency(432.0f, 0)
+        - 432.0f) < 0.001f, "A4 432");
+    SYN_TEST_ASSERT(fabsf(gX_Synth_TunedFrequency(432.0f, -9)
+        - 256.868958f) < 0.01f, "C4 from A4 432");
+    SYN_TEST_ASSERT(fabsf(gX_Synth_TunedFrequency(0.0f, 0)
+        - 440.0f) < 0.001f, "zero reference falls back to 440");
+    SYN_TEST_ASSERT(fabsf(gX_Synth_TunedFrequency(NAN, 0)
+        - 440.0f) < 0.001f, "non-finite reference falls back to 440");
+    return errors;
+}
+
 gX_I32 gX_Tests_Synth(gX_I0) {
     gX_I32 errors = 0;
+    errors += syn_test_tuned_frequency();
     errors += syn_test_mute();
     errors += syn_test_silence();
     errors += syn_test_note_sounds();

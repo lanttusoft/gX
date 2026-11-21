@@ -1,0 +1,23 @@
+{
+	"name": "synth lab",
+	"waveform": 2,
+	"attackTime": 0.01,
+	"decayTime": 0.18,
+	"sustainLevel": 0.65,
+	"releaseTime": 0.35,
+	"filterMode": 0,
+	"filterCutoff": 0.55,
+	"filterRes": 0.15,
+	"lfoTarget": 0,
+	"lfoFreq": 5.0,
+	"lfoDepth": 0.0,
+	"lfoWaveform": 0,
+	"pulseWidth": 0.5,
+	"portamentoTime": 0.0,
+	"fmAlgorithm": 0,
+	"fmOp1Ratio": 1.0,
+	"fmOp1Level": 0.0,
+	"fmOp2Ratio": 1.0,
+	"fmOp2Level": 0.0,
+	"fmFeedback": 0.0
+}

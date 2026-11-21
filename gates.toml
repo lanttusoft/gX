@@ -722,6 +722,14 @@ group = "audio"
 cache = "content"
 description = "wavetable-editor audit gate."
 
+[gate.synth-lab]
+script = "synth_lab_check.py"
+args = []
+tier = ["full"]
+group = "audio"
+cache = "content"
+description = "synth-lab audit gate."
+
 [gate.textwriter-editor]
 script = "textwriter_editor_check.py"
 args = []

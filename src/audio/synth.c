@@ -608,6 +608,13 @@ static gX_I32 gX_Synth_FindVoice(gX_I0) {
     return oldest;
 }
 
+//ai: equal-temperament tuning from A4; the keyboard/tool owns transpose and
+//   octave, while this helper keeps the frequency math in one tested place.
+gX_F32 gX_Synth_TunedFrequency(gX_F32 a4, gX_I32 semitonesFromA4) {
+    if (!isfinite(a4) || a4 <= 0.0f) a4 = 440.0f;
+    return a4 * powf(2.0f, (gX_F32)semitonesFromA4 / 12.0f);
+}
+
 //opencode: play a note
 gX_I32 gX_Synth_NoteOn(gX_F32 freq, gX_F32 velocity, gX_I32 waveform) {
     gX_I32 slot = gX_Synth_FindVoice();

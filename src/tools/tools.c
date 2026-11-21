@@ -96,6 +96,9 @@ static const gX_ToolStatus gX_ToolStatusTable[] = {
     { "Script Debugger",
       "Scripting debugger and console, opt-in module builds (alpha, WIP)",
       "script", GX_TOOL_TIER_ALPHA },
+    { "Synth Lab",
+      "Playable synth with LMMS keys, tuning and patch I/O (alpha, WIP)",
+      "synth", GX_TOOL_TIER_ALPHA },
 };
 
 gX_I32 gX_Tools_Status_Count(gX_I0)
@@ -127,6 +130,7 @@ static gX_I8 s_editorPendingPath[256] = {0};
 static gX_I1 s_runtimeTheme = 0;
 static gX_I1 s_runtimeGfx = 0;
 static gX_I1 s_runtimeWavetable = 0;
+static gX_I1 s_runtimeSynth = 0;
 static gX_I1 s_runtimeTextwriter = 0;
 static gX_I1 s_runtimeRail = 0;
 static gX_I1 s_runtimeBackground = 0;
@@ -187,6 +191,7 @@ static gX_I0 tools_open_runtime_by_name(const gX_I8 *name) {
     else if (!strcmp((const char *)name, "gfx")) gX_Tools_OpenGfx_Runtime();
     else if (!strcmp((const char *)name, "script")) gX_Tools_OpenScript_Runtime();
     else if (!strcmp((const char *)name, "wavetable")) gX_Tools_OpenWavetable_Runtime();
+    else if (!strcmp((const char *)name, "synth")) gX_Tools_OpenSynth_Runtime();
     else if (!strcmp((const char *)name, "textwriter")) gX_Tools_OpenTextwriter_Runtime();
     else if (!strcmp((const char *)name, "physics")) gX_Tools_OpenPhysics_Runtime();
     else if (!strcmp((const char *)name, "rail")) gX_Tools_OpenRail_Runtime();
@@ -337,7 +342,7 @@ gX_I0 gX_Tools_ThemLab_Init(gX_I0) {
 //   window-X close buttons write back to the same flags.
 gX_I1 gX_Tools_RuntimeActive(gX_I0) {
     return (s_runtimeEditor || s_runtimeTheme || s_runtimeGfx || s_runtimeScript
-            || s_runtimeWavetable || s_runtimeTextwriter
+            || s_runtimeWavetable || s_runtimeSynth || s_runtimeTextwriter
             || s_runtimePhysics || s_runtimeRail
             || s_runtimeBackground || s_runtimeSky) ? 1 : 0;
 }
@@ -347,11 +352,14 @@ gX_I1 gX_Tools_RuntimeActive(gX_I0) {
 //opencode: openers are exclusive — every runtime flag clears before the
 //   opener sets its own (the ImGui chain draws one tool at a time).
 static gX_I0 gX_Tools_ClearRuntimeFlags(gX_I0) {
+    extern gX_I0 gX_Tools_Synth_Shutdown(gX_I0);
+    if (s_runtimeSynth) gX_Tools_Synth_Shutdown();
     s_runtimeEditor = 0;
     s_runtimeTheme = 0;
     s_runtimeGfx = 0;
     s_runtimeScript = 0;
     s_runtimeWavetable = 0;
+    s_runtimeSynth = 0;
     s_runtimeTextwriter = 0;
     s_runtimePhysics = 0;
     s_runtimeRail = 0;
@@ -433,6 +441,17 @@ gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0) {
     gX_Tools_ClearRuntimeFlags();
     s_runtimeWavetable = 1;
     gX_TraceLog(gX_LOG_INFO, "Tools: wavetable editor opened at runtime");
+}
+
+//ai: synth lab — playable demo synth with LMMS key rows, tuning and patches.
+gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0) {
+    extern gX_I0 gX_Tools_Synth_Reset(gX_I0);
+    gX_GUI_Load_ImGui();
+    gX_Tools_SetImGuiThemeMode(0);
+    gX_Tools_ClearRuntimeFlags();
+    gX_Tools_Synth_Reset();
+    s_runtimeSynth = 1;
+    gX_TraceLog(gX_LOG_INFO, "Tools: synth lab opened at runtime");
 }
 
 //opencode: textwriter editor — line/tag/choice authoring over the live
@@ -520,6 +539,7 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
     extern gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0);
     extern gX_I0 gX_Tools_Editor_SoloRestore(gX_I0);
     extern gX_I0 gX_Tools_Wavetable_Shutdown(gX_I0);
+    extern gX_I0 gX_Tools_Synth_Shutdown(gX_I0);
     extern gX_I0 gX_Tools_Physics_Shutdown(gX_I0);
     //ai: v0.44.1 — close the paired Theme Lab and any active GUI lab before
     //   flags reset, otherwise the preview canvas stays visible.
@@ -532,6 +552,7 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
     gX_Tools_Editor_ClearEditLock();
     gX_Tools_Editor_SoloRestore();
     gX_Tools_Wavetable_Shutdown();
+    gX_Tools_Synth_Shutdown();
     gX_Tools_Physics_Shutdown();
     //opencode: do not leave runtime camera binds or captured cursor owners
     //   behind after closing tools.
@@ -543,6 +564,7 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
     s_runtimeGfx = 0;
     s_runtimeScript = 0;
     s_runtimeWavetable = 0;
+    s_runtimeSynth = 0;
     s_runtimeTextwriter = 0;
     s_runtimePhysics = 0;
     s_runtimeRail = 0;
@@ -566,6 +588,7 @@ gX_I1 *gX_Tools_RuntimeThemeFlag(gX_I0) { return &s_runtimeTheme; }
 gX_I1 *gX_Tools_RuntimeGfxFlag(gX_I0) { return &s_runtimeGfx; }
 gX_I1 *gX_Tools_RuntimeScriptFlag(gX_I0) { return &s_runtimeScript; }
 gX_I1 *gX_Tools_RuntimeWavetableFlag(gX_I0) { return &s_runtimeWavetable; }
+gX_I1 *gX_Tools_RuntimeSynthFlag(gX_I0) { return &s_runtimeSynth; }
 gX_I1 *gX_Tools_RuntimeTextwriterFlag(gX_I0) { return &s_runtimeTextwriter; }
 gX_I1 *gX_Tools_RuntimePhysicsFlag(gX_I0) { return &s_runtimePhysics; }
 gX_I1 *gX_Tools_RuntimeRailFlag(gX_I0) { return &s_runtimeRail; }
@@ -575,6 +598,7 @@ gX_I1 *gX_Tools_RuntimeSkyFlag(gX_I0) { return &s_runtimeSky; }
 //ai: scripting debugger — opens the ImGui panel (drawn by the gx_shell
 //   module; the default build gets a hint instead).
 gX_I0 gX_Tools_OpenScript_Runtime(gX_I0) {
+    extern gX_I0 gX_Tools_Synth_Shutdown(gX_I0);
     if (!gX_Module_ToolsAvailable()) {
         gX_TraceLog(gX_LOG_WARNING,
             "Tools: scripting debugger needs the gx_shell module (docs/dynamic_modules.md)");
@@ -582,11 +606,13 @@ gX_I0 gX_Tools_OpenScript_Runtime(gX_I0) {
     }
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);
+    if (s_runtimeSynth) gX_Tools_Synth_Shutdown();
     s_runtimeScript = 1;
     s_runtimeEditor = 0;
     s_runtimeTheme = 0;
     s_runtimeGfx = 0;
     s_runtimeWavetable = 0;
+    s_runtimeSynth = 0;
     s_runtimeTextwriter = 0;
     gX_TraceLog(gX_LOG_INFO, "Tools: scripting debugger opened at runtime");
 }

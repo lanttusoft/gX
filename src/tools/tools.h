@@ -69,6 +69,8 @@ gX_I0 gX_Tools_OpenShaderLab_Runtime(gX_I0);
 gX_I0 gX_Tools_OpenGfx_Runtime(gX_I0);
 //opencode: wavetable editor — synth wavetable authoring + .f32 fixtures.
 gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0);
+//ai: synth lab — playable demo synth with LMMS keys, tuning and patches.
+gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0);
 //opencode: textwriter editor — line/tag/choice authoring with scene preview.
 gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0);
 //ai: physics editor — sandbox/applier tuning with JSON presets.
@@ -101,6 +103,7 @@ gX_I32 gX_Tools_Gfx_LabPanelCount(gX_I0);
 const gX_I8 *gX_Tools_Gfx_LabPanelLabel(gX_I32 index);
 gX_I1 *gX_Tools_RuntimeScriptFlag(gX_I0);
 gX_I1 *gX_Tools_RuntimeWavetableFlag(gX_I0);
+gX_I1 *gX_Tools_RuntimeSynthFlag(gX_I0);
 gX_I1 *gX_Tools_RuntimeTextwriterFlag(gX_I0);
 gX_I1 *gX_Tools_RuntimePhysicsFlag(gX_I0);
 gX_I1 *gX_Tools_RuntimeRailFlag(gX_I0);

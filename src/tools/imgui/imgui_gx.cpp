@@ -53,9 +53,11 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_BugReport_DrawGlobal(gX_I0);
 extern "C" gX_I0 gX_EditorPicker_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0);
+extern "C" gX_I0 gX_Tools_Synth_Draw(gX_I0);
 extern "C" gX_I1 *gX_Tools_RuntimeGfxFlag(gX_I0);
 extern "C" gX_I1 *gX_Tools_RuntimeEditorFlag(gX_I0);
 extern "C" gX_I1 *gX_Tools_RuntimeWavetableFlag(gX_I0);
+extern "C" gX_I1 *gX_Tools_RuntimeSynthFlag(gX_I0);
 extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0);
 extern "C" gX_I1 *gX_Tools_RuntimeTextwriterFlag(gX_I0);
 extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0);
@@ -642,6 +644,8 @@ static gX_I0 gX_GUI_ImGui_Draw2D(gX_I0) {
             gX_Module_ToolsDraw();
         else if (*gX_Tools_RuntimeGfxFlag())
             gX_Tools_Gfx_Draw();
+        else if (*gX_Tools_RuntimeSynthFlag())
+            gX_Tools_Synth_Draw();
         else if (*gX_Tools_RuntimeWavetableFlag())
             gX_Tools_Wavetable_Draw();
         else if (*gX_Tools_RuntimeTextwriterFlag())
