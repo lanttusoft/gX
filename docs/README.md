@@ -133,6 +133,7 @@ Start here:
 - [GUI systems audit — 2026-11-20](gui_systems_audit_2026-11.md) — native GUI/editor callbacks, input/focus, layout/draw and persistence; no P0, callback/layout contracts need hardening.
 - [gxmath systems audit — 2026-11-20](gxmath_systems_audit_2026-11.md) — matrix/quaternion conventions, FFT, easing, SDF, SIMD and edge domains; no P0, FFT fallback and easing defects.
 - [Kernel systems audit — 2026-11-20](kernel_systems_audit_2026-11.md) — cluster-off build/link, lifecycle, settings/RM/audio teardown and gate coverage; no P0, kernel-only build restored.
+- [Input, cursor and camera systems audit — 2026-11-21](input_camera_systems_audit_2026-11.md) — channel ownership, focus/capture, bindings, camera modes and picking; no P0, input ownership not exclusive.
 - [Reflection and normal-map contract](reflection_normal_contract.md) — geometric vs shading normal, planar/SSR/IBL spaces and detail-normal rules.
 <!-- //ai: scoped report-only follow-up; raw memory/gate evidence stays external. -->
 - [GFX memory and gate follow-up — November 2026](gfx_memory_gate_audit_2026-11.md) — runtime findings and gate sensitivity.
