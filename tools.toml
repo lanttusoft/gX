@@ -80,7 +80,7 @@ ideas = ["GX-I073"]
 
 [tool.gx-diagnose]
 path = "scripts/gx_diagnose.py"
-purpose = "Produce a local-only anonymous diagnostic report with engine, hardware, test and smoke facts"
+purpose = "Produce and compare local-only anonymous diagnostic reports with engine, hardware, test and smoke facts"
 kind = "analysis"
 gate = "gx-diagnose"
 docs = ["docs/diagnostics.md"]

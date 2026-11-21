@@ -27,6 +27,7 @@ BIN = ROOT / "build" / "gX_build"
 README = ROOT / "readme.txt"
 CMAKE_CACHE = ROOT / "build" / "CMakeCache.txt"
 SCHEMA = "gx.diagnostic_report/1"
+COMPARE_SCHEMA = "gx.diagnostic_compare/1"
 GENERATOR = "scripts/gx_diagnose.py"
 MAX_LOG_BYTES = 4 * 1024 * 1024
 
@@ -386,6 +387,17 @@ def make_document(engine, hardware, audio, tests, smoke, include_identifiers):
             "mode": "hidden audit window",
             "requested": "1024x768",
         },
+        "recipe": {
+            "mode": "quick",
+            "binary": "build/gX_build",
+            "resolution": "1024x768",
+            "hardware_frames": 5,
+            "smoke_frames": 30,
+            "fixed_dt": "0.0166666667",
+            "settings": "defaults (isolated path)",
+            "tests": "--test-only",
+            "network": "none",
+        },
         "audio": audio,
         "gpu": hardware,
         "runs": {
@@ -471,6 +483,302 @@ def markdown_report(document):
     return "\n".join(lines)
 
 
+def load_report(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("schema") != SCHEMA:
+        raise RuntimeError(f"{path}: not a {SCHEMA} report")
+    return data
+
+
+def add_difference(differences, field, baseline, suspect, classification):
+    if baseline == suspect:
+        return
+    differences.append({
+        "field": field,
+        "baseline": baseline,
+        "suspect": suspect,
+        "classification": classification,
+    })
+
+
+def compare_reports(baseline, suspect):
+    reasons = []
+    caveats = []
+    if baseline.get("mode") != suspect.get("mode"):
+        reasons.append("mode differs")
+    baseline_engine = baseline.get("engine", {})
+    suspect_engine = suspect.get("engine", {})
+    if baseline_engine.get("revision") != suspect_engine.get("revision"):
+        reasons.append("revision differs")
+    baseline_dirty = bool(baseline_engine.get("dirty"))
+    suspect_dirty = bool(suspect_engine.get("dirty"))
+    if baseline_dirty != suspect_dirty:
+        reasons.append("dirty state differs")
+    elif baseline_dirty and suspect_dirty:
+        caveats.append("both worktrees are dirty; code identity is not proven")
+    baseline_recipe = baseline.get("recipe")
+    suspect_recipe = suspect.get("recipe")
+    if baseline_recipe != suspect_recipe:
+        reasons.append("run recipe differs")
+    comparable = not reasons
+
+    differences = []
+    add_difference(differences, "mode", baseline.get("mode"),
+                   suspect.get("mode"),
+                   "same" if comparable else "not_comparable")
+    for key in ("version", "channel", "revision", "dirty", "build_type",
+                "compiler"):
+        classification = ("not_comparable" if key in ("revision", "dirty")
+                          else "configuration")
+        add_difference(differences, f"engine.{key}",
+                       baseline_engine.get(key), suspect_engine.get(key),
+                       classification)
+    add_difference(differences, "recipe", baseline_recipe, suspect_recipe,
+                   "not_comparable" if not comparable else "same")
+
+    baseline_machine = baseline.get("machine", {})
+    suspect_machine = suspect.get("machine", {})
+    for section in ("os", "cpu", "memory"):
+        baseline_value = baseline_machine.get(section, {})
+        suspect_value = suspect_machine.get(section, {})
+        for key in sorted(set(baseline_value) | set(suspect_value)):
+            add_difference(differences, f"machine.{section}.{key}",
+                           baseline_value.get(key), suspect_value.get(key),
+                           "environment")
+    baseline_display = baseline.get("display", {})
+    suspect_display = suspect.get("display", {})
+    for key in sorted(set(baseline_display) | set(suspect_display)):
+        add_difference(differences, f"display.{key}",
+                       baseline_display.get(key), suspect_display.get(key),
+                       "configuration")
+
+    baseline_gpu = baseline.get("gpu", {})
+    suspect_gpu = suspect.get("gpu", {})
+    for key in ("status", "tier", "vendor_class", "gl", "es", "shader_model"):
+        add_difference(differences, f"gpu.{key}", baseline_gpu.get(key),
+                       suspect_gpu.get(key), "environment")
+    for group in ("flags", "limits"):
+        baseline_values = baseline_gpu.get(group, {})
+        suspect_values = suspect_gpu.get(group, {})
+        for key in sorted(set(baseline_values) | set(suspect_values)):
+            add_difference(differences, f"gpu.{group}.{key}",
+                           baseline_values.get(key), suspect_values.get(key),
+                           "environment")
+    add_difference(differences, "audio.available",
+                   baseline.get("audio", {}).get("available"),
+                   suspect.get("audio", {}).get("available"), "environment")
+
+    baseline_runs = baseline.get("runs", {})
+    suspect_runs = suspect.get("runs", {})
+    for run_name in sorted(set(baseline_runs) | set(suspect_runs)):
+        baseline_status = baseline_runs.get(run_name, {}).get("status")
+        suspect_status = suspect_runs.get(run_name, {}).get("status")
+        if baseline_status == suspect_status:
+            continue
+        if not comparable:
+            classification = "not_comparable"
+        elif baseline_status == "pass" and suspect_status != "pass":
+            classification = "regression"
+        elif baseline_status != "pass" and suspect_status == "pass":
+            classification = "improvement"
+        else:
+            classification = "unexplained"
+        add_difference(differences, f"runs.{run_name}.status",
+                       baseline_status, suspect_status, classification)
+
+    baseline_findings = {(item.get("kind"), item.get("summary"))
+                         for item in baseline.get("findings", [])}
+    suspect_findings = {(item.get("kind"), item.get("summary"))
+                        for item in suspect.get("findings", [])}
+    for kind, summary in sorted(suspect_findings - baseline_findings):
+        add_difference(differences, f"finding.{kind}", None, summary,
+                       "unexplained" if comparable else "not_comparable")
+    for kind, summary in sorted(baseline_findings - suspect_findings):
+        add_difference(differences, f"finding.{kind}", summary, None,
+                       "improvement" if comparable else "not_comparable")
+
+    returned = []
+    if reasons:
+        returned.append(finding(
+            "not_comparable", "high", "high",
+            "reports differ in " + ", ".join(reasons)))
+    if caveats:
+        returned.append(finding(
+            "dirty_worktree", "low", "high",
+            "both reports come from dirty worktrees; code identity is "
+            "not proven"))
+    has_regression = any(item["classification"] == "regression"
+                         for item in differences)
+    for item in differences:
+        if item["classification"] == "regression":
+            returned.append(finding(
+                "run_regression", "high", "high",
+                f"{item['field']} changed from pass to "
+                f"{item['suspect']}"))
+        elif item["classification"] == "environment" and (
+                item["field"].startswith("gpu.")
+                or item["field"].startswith("machine.")):
+            if has_regression:
+                returned.append(finding(
+                    "possible_environment_cause", "low", "medium",
+                    f"{item['field']} differs; inspect caps/OS/CPU context"))
+            elif not comparable:
+                returned.append(finding(
+                    "environment_difference", "low", "medium",
+                    f"{item['field']} differs; reports are not comparable"))
+        elif item["classification"] == "unexplained":
+            returned.append(finding(
+                "unexplained_difference", "medium", "low",
+                f"{item['field']} differs with the same revision/recipe"))
+
+    status = ("not_comparable" if reasons else
+              ("comparable_with_caveat" if caveats else "comparable"))
+    summary = {
+        "status": status,
+        "reasons": reasons,
+        "caveats": caveats,
+        "differences": len(differences),
+        "regressions": sum(1 for item in differences
+                           if item["classification"] == "regression"),
+        "improvements": sum(1 for item in differences
+                            if item["classification"] == "improvement"),
+        "environment": sum(1 for item in differences
+                           if item["classification"] == "environment"),
+        "unexplained": sum(1 for item in differences
+                           if item["classification"] == "unexplained"),
+    }
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return {
+        "schema": COMPARE_SCHEMA,
+        "report_id": secrets.token_hex(4),
+        "created_utc": now.isoformat(timespec="seconds"),
+        "baseline": {
+            "report_id": baseline.get("report_id"),
+            "created_utc": baseline.get("created_utc"),
+            "revision": baseline_engine.get("revision"),
+            "dirty": baseline_engine.get("dirty"),
+            "mode": baseline.get("mode"),
+        },
+        "suspect": {
+            "report_id": suspect.get("report_id"),
+            "created_utc": suspect.get("created_utc"),
+            "revision": suspect_engine.get("revision"),
+            "dirty": suspect_engine.get("dirty"),
+            "mode": suspect.get("mode"),
+        },
+        "comparability": summary,
+        "differences": differences,
+        "findings": returned,
+        "limits": [
+            "quick mode does not measure frame time; durations are not "
+            "performance evidence",
+            "correlation is not a root-cause proof",
+            "no network access or upload",
+        ],
+    }
+
+
+def markdown_compare(document):
+    baseline = document["baseline"]
+    suspect = document["suspect"]
+    summary = document["comparability"]
+    lines = [
+        "# gX diagnostic comparison",
+        "",
+        f"- Report: `{document['report_id']}`",
+        f"- Created: {document['created_utc']}",
+        f"- Status: **{summary['status']}**",
+        "",
+        "## Reports",
+        "",
+        f"- Baseline: `{baseline['report_id']}` "
+        f"(revision `{baseline['revision']}`, mode {baseline['mode']})",
+        f"- Suspect: `{suspect['report_id']}` "
+        f"(revision `{suspect['revision']}`, mode {suspect['mode']})",
+    ]
+    if summary["reasons"]:
+        lines += ["", "Not comparable because:", ""]
+        for reason in summary["reasons"]:
+            lines.append(f"- {reason}")
+    if summary.get("caveats"):
+        lines += ["", "Caveats:", ""]
+        for caveat in summary["caveats"]:
+            lines.append(f"- {caveat}")
+    lines += [
+        "",
+        "## Differences",
+        "",
+        "| Field | Baseline | Suspect | Class |",
+        "| --- | --- | --- | --- |",
+    ]
+    for item in document["differences"]:
+        lines.append(
+            f"| `{item['field']}` | {item['baseline']} | "
+            f"{item['suspect']} | {item['classification']} |")
+    lines += ["", "## Findings", ""]
+    if document["findings"]:
+        for item in document["findings"]:
+            lines.append(f"- **{item['kind']}** [{item['severity']}, "
+                         f"{item['confidence']}] — {item['summary']}")
+    else:
+        lines.append("- No differences or findings.")
+    lines += ["", "## Limits", ""]
+    for item in document["limits"]:
+        lines.append(f"- {item}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def compare_main(arguments):
+    parser = argparse.ArgumentParser(
+        description="Compare two local gX diagnostic reports.")
+    parser.add_argument("baseline")
+    parser.add_argument("suspect")
+    parser.add_argument("--json", type=Path, help="write comparison JSON")
+    parser.add_argument("--markdown", type=Path,
+                        help="write comparison Markdown")
+    parser.add_argument("--out", type=Path,
+                        help="write both to this directory")
+    arguments = parser.parse_args(arguments)
+    try:
+        baseline = load_report(arguments.baseline)
+        suspect = load_report(arguments.suspect)
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"GX_DIAGNOSE: FAIL — {error}", file=sys.stderr)
+        return 1
+    document = compare_reports(baseline, suspect)
+    json_path = arguments.json
+    markdown_path = arguments.markdown
+    if arguments.out:
+        arguments.out.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
+            "%Y%m%d-%H%M%S")
+        stem = f"gx-compare-{stamp}-{document['report_id']}"
+        json_path = arguments.out / f"{stem}.json"
+        markdown_path = arguments.out / f"{stem}.md"
+    if json_path:
+        json_path.parent.mkdir(parents=True, exist_ok=True)
+        json_path.write_text(json.dumps(document, indent=2) + "\n",
+                             encoding="utf-8")
+    if markdown_path:
+        markdown_path.parent.mkdir(parents=True, exist_ok=True)
+        markdown_path.write_text(markdown_compare(document), encoding="utf-8")
+    summary = document["comparability"]
+    print(f"GX_DIAGNOSE: compare {summary['status']} — "
+          f"{summary['differences']} differences, "
+          f"{summary['regressions']} regressions, "
+          f"{summary['environment']} environment")
+    if summary["reasons"]:
+        print("  reasons: " + "; ".join(summary["reasons"]))
+    if summary.get("caveats"):
+        print("  caveats: " + "; ".join(summary["caveats"]))
+    if json_path:
+        print(f"  JSON: {json_path}")
+    if markdown_path:
+        print(f"  Markdown: {markdown_path}")
+    return 0
+
+
 def write_report(document, out_dir, markdown=True):
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
@@ -531,7 +839,10 @@ def quick_report(out_dir, include_identifiers, markdown=True):
     return write_report(document, out_dir, markdown)
 
 
-def main():
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "compare":
+        return compare_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Local-only gX diagnostic report (GX-I120).")
     parser.add_argument("--out", default="reports",
@@ -540,7 +851,7 @@ def main():
                         help="include raw CPU/GPU/driver identifiers")
     parser.add_argument("--no-markdown", action="store_true",
                         help="write JSON only")
-    arguments = parser.parse_args()
+    arguments = parser.parse_args(argv)
     try:
         json_path, md_path = quick_report(
             Path(arguments.out), arguments.include_identifiers,

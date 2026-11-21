@@ -7,6 +7,7 @@
 #   run-result verdicts, findings and the anonymous default. These are local
 #   unit tests; the gate adds one real report run.
 
+import copy
 import json
 import unittest
 
@@ -78,6 +79,106 @@ class QuickReportTests(unittest.TestCase):
         self.assertNotIn("GeForce", encoded)
         self.assertNotIn("580.196.07", encoded)
         self.assertEqual(document["findings"], [])
+
+    def _report(self, **overrides):
+        report = {
+            "schema": gx_diagnose.SCHEMA,
+            "mode": "quick",
+            "report_id": "baseline",
+            "created_utc": "2026-11-21T00:00:00+00:00",
+            "privacy": {"mode": "anonymous", "include_identifiers": False},
+            "engine": {"version": "0.46.0", "channel": "beta",
+                       "revision": "abc", "dirty": False,
+                       "build_type": "Debug", "compiler": "cc"},
+            "recipe": {"mode": "quick", "resolution": "1024x768"},
+            "machine": {"os": {"family": "Linux", "arch": "x86_64",
+                               "kernel": "6.0"},
+                        "cpu": {"core_class": "5-8"},
+                        "memory": {"class": "8-15 GiB"}},
+            "display": {"requested": "1024x768"},
+            "audio": {"available": True},
+            "gpu": {"status": "pass", "tier": "recommended",
+                    "vendor_class": "nvidia", "gl": "3.3",
+                    "shader_model": 330,
+                    "flags": {"compute": 1}, "limits": {"texture_units": 32}},
+            "runs": {"unit_tests": {"status": "pass"},
+                     "title_smoke": {"status": "pass"}},
+            "findings": [],
+        }
+        for key, value in overrides.items():
+            report[key] = value
+        return report
+
+    def test_compare_same_report_is_comparable(self):
+        baseline = self._report()
+        compare = gx_diagnose.compare_reports(baseline, copy.deepcopy(baseline))
+        self.assertEqual(compare["comparability"]["status"], "comparable")
+        self.assertEqual(compare["differences"], [])
+        self.assertEqual(compare["findings"], [])
+        self.assertIn("**comparable**",
+                      gx_diagnose.markdown_compare(compare))
+
+    def test_dirty_worktree_is_a_caveat(self):
+        baseline = self._report()
+        baseline["engine"] = dict(baseline["engine"], dirty=True)
+        compare = gx_diagnose.compare_reports(baseline,
+                                              copy.deepcopy(baseline))
+        self.assertEqual(compare["comparability"]["status"],
+                         "comparable_with_caveat")
+        self.assertIn("dirty_worktree",
+                      {item["kind"] for item in compare["findings"]})
+
+    def test_dirty_state_mismatch_is_not_comparable(self):
+        baseline = self._report()
+        suspect = self._report()
+        suspect["report_id"] = "suspect"
+        suspect["engine"] = dict(suspect["engine"], dirty=True)
+        compare = gx_diagnose.compare_reports(baseline, suspect)
+        self.assertEqual(compare["comparability"]["status"],
+                         "not_comparable")
+        self.assertIn("dirty state differs",
+                      compare["comparability"]["reasons"])
+
+    def test_compare_revision_mismatch_is_not_comparable(self):
+        baseline = self._report()
+        suspect = self._report()
+        suspect["report_id"] = "suspect"
+        suspect["engine"] = dict(suspect["engine"], revision="def")
+        compare = gx_diagnose.compare_reports(baseline, suspect)
+        self.assertEqual(compare["comparability"]["status"],
+                         "not_comparable")
+        kinds = {item["kind"] for item in compare["findings"]}
+        self.assertIn("not_comparable", kinds)
+
+    def test_compare_regression_and_environment(self):
+        baseline = self._report()
+        suspect = self._report()
+        suspect["report_id"] = "suspect"
+        suspect["runs"] = {"unit_tests": {"status": "fail"},
+                           "title_smoke": {"status": "pass"}}
+        suspect["gpu"] = dict(suspect["gpu"],
+                              flags={"compute": 0})
+        compare = gx_diagnose.compare_reports(baseline, suspect)
+        classifications = {(item["field"], item["classification"])
+                           for item in compare["differences"]}
+        self.assertIn(("runs.unit_tests.status", "regression"),
+                      classifications)
+        self.assertIn(("gpu.flags.compute", "environment"),
+                      classifications)
+        kinds = {item["kind"] for item in compare["findings"]}
+        self.assertIn("run_regression", kinds)
+        self.assertIn("possible_environment_cause", kinds)
+
+    def test_compare_recipe_mismatch_is_not_comparable(self):
+        baseline = self._report()
+        suspect = self._report()
+        suspect["report_id"] = "suspect"
+        suspect["recipe"] = dict(suspect["recipe"], resolution="1280x720")
+        compare = gx_diagnose.compare_reports(baseline, suspect)
+        self.assertEqual(compare["comparability"]["status"],
+                         "not_comparable")
+        self.assertIn("run recipe differs",
+                      compare["comparability"]["reasons"])
 
     def test_below_minimum_and_failed_runs_are_findings(self):
         hardware = {"status": "pass", "tier": "below-minimum"}

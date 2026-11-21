@@ -80,11 +80,63 @@ def main():
                     raise RuntimeError(f"{name} did not pass")
             if "full logs" not in text and "full_logs" not in text:
                 raise RuntimeError("report does not declare logs omitted")
+
+            same = run([sys.executable, str(SCRIPT), "compare",
+                        str(files[0]), str(files[0]),
+                        "--json", str(output / "compare-same.json")], 120)
+            if same.returncode != 0:
+                raise RuntimeError(f"same-report compare failed\n{same.stdout}")
+            same_doc = json.loads(
+                (output / "compare-same.json").read_text(encoding="utf-8"))
+            if same_doc.get("schema") != "gx.diagnostic_compare/1":
+                raise RuntimeError("wrong compare schema")
+            if same_doc["comparability"]["status"] not in (
+                    "comparable", "comparable_with_caveat"):
+                raise RuntimeError("same report was not comparable")
+            if same_doc["differences"]:
+                raise RuntimeError("same report produced differences")
+
+            suspect = json.loads(text)
+            suspect["report_id"] = "suspect"
+            suspect["runs"]["unit_tests"]["status"] = "fail"
+            suspect_path = output / "suspect.json"
+            suspect_path.write_text(json.dumps(suspect), encoding="utf-8")
+            changed = run([sys.executable, str(SCRIPT), "compare",
+                           str(files[0]), str(suspect_path),
+                           "--json", str(output / "compare-regression.json")],
+                          120)
+            if changed.returncode != 0:
+                raise RuntimeError(f"regression compare failed\n{changed.stdout}")
+            changed_doc = json.loads(
+                (output / "compare-regression.json").read_text(
+                    encoding="utf-8"))
+            if changed_doc["comparability"]["regressions"] < 1:
+                raise RuntimeError("regression was not classified")
+            if "run_regression" not in {
+                    item["kind"] for item in changed_doc["findings"]}:
+                raise RuntimeError("regression finding missing")
+
+            not_comparable = json.loads(text)
+            not_comparable["report_id"] = "other"
+            not_comparable["engine"]["revision"] = "different"
+            other_path = output / "other.json"
+            other_path.write_text(json.dumps(not_comparable),
+                                  encoding="utf-8")
+            other = run([sys.executable, str(SCRIPT), "compare",
+                         str(files[0]), str(other_path),
+                         "--json", str(output / "compare-other.json")], 120)
+            if other.returncode != 0:
+                raise RuntimeError(f"not-comparable compare failed\n{other.stdout}")
+            other_doc = json.loads(
+                (output / "compare-other.json").read_text(encoding="utf-8"))
+            if other_doc["comparability"]["status"] != "not_comparable":
+                raise RuntimeError("revision mismatch was not rejected")
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         print(f"GX_DIAGNOSE_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("GX_DIAGNOSE_CHECK: PASS (unit controls, real quick report, "
-          "anonymous default, passing runs)")
+          "anonymous default, passing runs, compare same/regression/"
+          "not-comparable)")
     return 0
 
 
