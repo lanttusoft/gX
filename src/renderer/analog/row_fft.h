@@ -33,6 +33,7 @@ extern "C" {
 #endif
 
 #include "../../common/types.h"
+#include "../../wrappers/shader.h"
 #include "../../wrappers/texture.h"
 
 #define GX_ANALOG_ROW_FFT_MAX 1024
@@ -50,6 +51,24 @@ typedef struct gX_Analog_RowFFT {
     struct gX_Fourier_Workspace *workspace;
     gX_I1 ready;
     gX_I1 processed;
+
+    //ai: GL 4.3 compute path; gpuReady=0 keeps the CPU oracle.
+    gX_I1 gpuReady;
+    gX_I1 gpuTried;
+    gX_U32 gpuProgram;
+    gX_U32 gpuSrc;
+    gX_U32 gpuDst;
+    gX_Texture gpuSrcTex;
+    gX_Texture gpuDstTex;
+    gX_Shader compose;
+    gX_I32 locInput;
+    gX_I32 locLuma;
+    gX_I32 locWidth;
+    gX_I32 locHeight;
+    gX_I32 locFftSize;
+    gX_I32 locLog2Size;
+    gX_I32 locCutoff;
+    gX_I1 gpuUploaded;
 } gX_Analog_RowFFT;
 
 gX_I32 gX_Analog_RowFFT_Init(gX_Analog_RowFFT *fft,

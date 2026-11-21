@@ -770,6 +770,14 @@ group = "render"
 cache = "content"
 description = "CPU row-FFT analog lab audit gate."
 
+[gate.row-fft-compute]
+script = "row_fft_compute_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "GL 4.3 compute row-FFT lab and CPU/GPU parity gate."
+
 [gate.textwriter-editor]
 script = "textwriter_editor_check.py"
 args = []

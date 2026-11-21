@@ -47,7 +47,7 @@
 gX_I32 gX_RendererAnalog_Load(gX_RendererAnalog *analog) {
     gX_TRACELOG_PROLOGUE("RendererAnalog_Load","RENDERER_ANALOG: Loading")
     strcpy(analog->name, "[gX] Analog");
-    strcpy(analog->description, "analog CRT simulation — 3 modes: NTSC/PAL, analog.frag, VHS (alpha)");
+    strcpy(analog->description, "analog CRT simulation — 4 modes: NTSC/PAL, analog.frag, VHS, row FFT");
     gX_TraceLog_RENDERER(gX_LOG_GREEN, "name: %s", analog->name);
     gX_TraceLog_RENDERER(gX_LOG_GREEN, "desc: %s", analog->description);
 
@@ -62,6 +62,18 @@ gX_I32 gX_RendererAnalog_Load(gX_RendererAnalog *analog) {
 
     //opencode: CPU-side input image for NTSC/PAL path and GPU path default
     analog->inputImg = gX_Image_Load(GX_PATH("texture", "misc/testcard.png"));
+    //ai: the CPU modes read 32-bit pixels; a 24-bit source would be
+    //   misinterpreted and overrun. Normalize once at load.
+    if (analog->inputImg.data
+        && analog->inputImg.format
+            != gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+        gX_Image_Format(&analog->inputImg,
+            gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    if (analog->inputImg.data
+        && analog->inputImg.format
+            != gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+        gX_TraceLog_RENDERER(gX_LOG_WARNING,
+            "ANALOG: input image is not RGBA8; CPU modes disabled");
 
     //opencode: init NTSC/PAL sub-module
     analog->ntscPal = GX_ANALOG_NTSCPAL_DEFAULTS;
@@ -192,14 +204,17 @@ gX_I0 gX_RendererAnalog_Update(gX_RendererAnalog *analog) {
                     "ANALOG: row FFT init failed");
         }
         if (analog->rowFft.ready && !analog->rowFft.processed
-            && analog->inputImg.data) {
+            && analog->inputImg.data
+            && analog->inputImg.format
+                == gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
             gX_Analog_RowFFT_Process(&analog->rowFft,
                 (const gX_U32*)analog->inputImg.data,
                 analog->inputImg.width, analog->inputImg.height);
             gX_TraceLog_RENDERER(gX_LOG_NOTICE,
-                "ANALOG: row FFT luma filter %ux%u (CPU baseline)",
+                "ANALOG: row FFT luma filter %ux%u (%s)",
                 (gX_U32)analog->inputImg.width,
-                (gX_U32)analog->inputImg.height);
+                (gX_U32)analog->inputImg.height,
+                analog->rowFft.gpuReady ? "GPU compute" : "CPU fallback");
         }
     }
 
@@ -271,7 +286,7 @@ gX_I0 gX_RendererAnalog_DrawTo(gX_RendererAnalog *analog, gX_RenderTexture *outp
             }
 
             case GX_ANALOG_MODE_FFT: {
-                if (analog->rowFft.ready && analog->rowFft.output.id > 0) {
+                if (analog->rowFft.ready) {
                     gX_Analog_RowFFT_Draw(&analog->rowFft);
                 } else {
                     gX_Texture_Draw(analog->inputTexture,
@@ -363,7 +378,7 @@ const gX_I8 *gX_RendererAnalog_ModeString(gX_I32 mode) {
         case GX_ANALOG_MODE_NTSC_PAL: return "NTSC/PAL (CPU)";
         case GX_ANALOG_MODE_LEGACY:   return "Legacy analog.frag (GPU)";
         case GX_ANALOG_MODE_VHS:      return "VHS (GPU)";
-        case GX_ANALOG_MODE_FFT:      return "Row FFT (CPU baseline)";
+        case GX_ANALOG_MODE_FFT:      return "Row FFT (CPU/GPU)";
         default:                      return "Unknown";
     }
 }

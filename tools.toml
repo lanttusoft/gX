@@ -128,6 +128,16 @@ status = "experimental"
 owner = "renderer"
 ideas = ["GX-I122"]
 
+[tool.row-fft-compute]
+path = "scripts/row_fft_compute_check.py"
+purpose = "Build the GL 4.3 compute row FFT and compare GPU output with the CPU oracle"
+kind = "gate"
+gate = "row-fft-compute"
+docs = ["docs/analog_row_fft.md", "docs/compute_shaders.md"]
+status = "experimental"
+owner = "renderer"
+ideas = ["GX-I122"]
+
 [tool.gfx-ui-domains]
 path = "scripts/gfx_ui_domains_check.py"
 purpose = "Check Materials/Lights per-domain detail overrides and inheritance"

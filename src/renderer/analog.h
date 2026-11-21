@@ -31,10 +31,11 @@
 extern "C" {
 #endif
 
-//opencode: analog CRT renderer — 3 mutually exclusive modes:
+//opencode: analog CRT renderer — 4 mutually exclusive modes:
 //   NTSC_PAL : CPU EMMIR modulate/demodulate (threaded)
 //   LEGACY : GPU analog.frag shader
 //   VHS : GPU vhs.frag with tape/machine/format components
+//   FFT : CPU oracle and GL 4.3 compute row-scanline luma lab
 
 #include "../common/types.h"
 #include "../common/types/state.h"
@@ -89,7 +90,7 @@ typedef struct gX_RendererAnalog {
     //opencode: CPU-side input image (for NTSC/PAL path that needs pixel data)
     gX_Image inputImg;
 
-    //ai: row-scanline FFT luma lab (CPU baseline; GPU compute path follows).
+    //ai: row-scanline FFT luma lab (CPU oracle and GPU compute).
     gX_Analog_RowFFT rowFft;
 } gX_RendererAnalog;
 

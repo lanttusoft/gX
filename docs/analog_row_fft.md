@@ -1,8 +1,9 @@
-<!-- //ai: GX-I122 CPU row-FFT lab first slice. -->
+<!-- //ai: GX-I122 row-FFT lab; CPU oracle plus GL 4.3 compute parity. -->
 # Analog row-scanline FFT
 
-Status: first slice, GX-I122. The CPU baseline is visible in the analog
-scene; the GL 4.3 compute lab is the next slice.
+Status: beta lab, GX-I122. The CPU baseline is visible in the analog scene on
+the default GL 3.3 build; the GL 4.3 compute path is wired into the same mode
+and checked against the CPU oracle.
 
 ## Use
 
@@ -11,10 +12,12 @@ scene; the GL 4.3 compute lab is the next slice.
 ```
 
 The analog scene processes its testcard input once and displays the filtered
-result. The CLI reports `Row FFT (CPU baseline)` and logs the input size.
+result. The CLI reports `Row FFT (CPU/GPU)`; the run log names the actual path
+as `CPU fallback` or `GPU compute`.
 
 ## Contract
 
+- Normalize the CPU input to RGBA8; the testcard is a 24-bit PNG.
 - Convert each scanline from RGB to YIQ.
 - FFT luma only; keep I/Q unchanged.
 - Zero-pad each row to the next power of two (max 1024).
@@ -27,20 +30,37 @@ result. The CLI reports `Row FFT (CPU baseline)` and logs the input size.
 The CPU path is the oracle and GL 3.3 fallback. It is not a performance
 claim; the current testcard process is a one-shot lab, not a 60 Hz promise.
 
+The compute path runs `row_fft_lab.comp` with one 256-thread workgroup per
+scanline, reads an `rgba32f` source image, writes an `r32f` luma image, and
+composes filtered luma with the original chroma in
+`analog_fft_compose.frag`. It is selected only when `gX_GL.hasCompute` and the
+compute program compiles; any failure keeps the CPU path.
+
 ## Limits
 
 - Chroma bandwidth, chroma delay, ghosting, time-base errors and dropouts are
   not modeled yet.
 - Cutoff is fixed in the first slice.
-- The GPU compute FFT lab is not yet wired into the analog renderer.
-- The existing `analog.frag`/VHS modes remain unchanged and default.
+- The effect is one-shot on the testcard, not a per-frame 60 Hz pipeline.
+- The compute path is a lab, not a default replacement for `analog.frag` or
+  VHS; the existing modes remain unchanged and default.
+- No performance threshold has been set yet.
 
-## Gate
+## Gates
 
 ```bash
 make row-fft-check
+make row-fft-compute-check
 ```
 
-It checks the CLI mode route, the CPU luma filter log, a real capture, and the
-row KAT (constant row, row independence, high-frequency attenuation). The KAT
-also runs in `--test-only` via the renderer suite.
+`row-fft-check` checks the CLI mode route, the CPU luma filter log, a real
+capture that differs from the raw input, an independent NumPy oracle match
+(mean ≤ 0.05, max ≤ 2 LSB, changed ≤ 2%), and the row KAT (constant row, row
+independence, high-frequency attenuation). The KAT also runs in `--test-only`
+via the renderer suite.
+
+`row-fft-compute-check` builds `build/compute` with `GX_COMPUTE=ON`, requires
+the `row_fft_lab` compile/ready/GPU markers, and compares the GPU compose
+capture with the CPU oracle (mean ≤ 0.05, max ≤ 2 LSB, changed ≤ 2%). Both
+captures must differ from the raw testcard, so a silent CPU fallback cannot
+pass.

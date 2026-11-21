@@ -1,0 +1,97 @@
+//[ai: idea=GX-I122, reason="row-scanline FFT lab; one workgroup per scanline"]
+// GL 4.3 compute row FFT: luma-only forward/filter/inverse in shared memory.
+// One workgroup handles one image row; rows are independent.
+#version 430
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(rgba32f, binding = 0) uniform readonly image2D sourceImage;
+layout(r32f, binding = 1) uniform writeonly image2D lumaImage;
+
+uniform int width;
+uniform int height;
+uniform int fftSize;
+uniform int log2Size;
+uniform float cutoff;
+
+shared vec2 samples[1024];
+
+uint reverse_bits(uint value, int bits)
+{
+    uint result = 0u;
+    for (int i = 0; i < bits; i++) {
+        result = (result << 1) | (value & 1u);
+        value >>= 1;
+    }
+    return result;
+}
+
+void main()
+{
+    int row = int(gl_WorkGroupID.x);
+    if (row >= height) return;
+    int tid = int(gl_LocalInvocationID.x);
+
+    for (int i = tid; i < fftSize; i += 256) {
+        vec2 value = vec2(0.0);
+        if (i < width) {
+            vec3 rgb = imageLoad(sourceImage, ivec2(i, row)).rgb;
+            value.x = dot(rgb, vec3(0.299, 0.587, 0.114));
+        }
+        samples[i] = value;
+    }
+    barrier();
+
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            for (int i = tid; i < fftSize; i += 256)
+                samples[i].y = -samples[i].y;
+            barrier();
+        }
+        for (int i = tid; i < fftSize; i += 256) {
+            int j = int(reverse_bits(uint(i), log2Size));
+            if (j > i) {
+                vec2 temp = samples[i];
+                samples[i] = samples[j];
+                samples[j] = temp;
+            }
+        }
+        barrier();
+        for (int len = 2; len <= fftSize; len <<= 1) {
+            int halfLen = len >> 1;
+            for (int i = tid; i < fftSize / 2; i += 256) {
+                int group = i / halfLen;
+                int j = i - group * halfLen;
+                int a = group * len + j;
+                int b = a + halfLen;
+                float angle = -6.28318530718 * float(j) / float(len);
+                vec2 w = vec2(cos(angle), sin(angle));
+                vec2 v = samples[b];
+                vec2 t = vec2(w.x * v.x - w.y * v.y,
+                               w.x * v.y + w.y * v.x);
+                vec2 u = samples[a];
+                samples[a] = u + t;
+                samples[b] = u - t;
+            }
+            barrier();
+        }
+        if (pass == 0) {
+            for (int i = tid; i < fftSize; i += 256) {
+                float frequency = float(min(i, fftSize - i))
+                    / float(fftSize / 2);
+                float ratio = frequency / cutoff;
+                float response = 1.0
+                    / (1.0 + ratio * ratio * ratio * ratio);
+                samples[i] *= response;
+            }
+            barrier();
+        }
+    }
+
+    for (int i = tid; i < fftSize; i += 256) {
+        if (i < width) {
+            float luma = samples[i].x / float(fftSize);
+            imageStore(lumaImage, ivec2(i, row), vec4(luma, 0.0, 0.0, 1.0));
+        }
+    }
+}

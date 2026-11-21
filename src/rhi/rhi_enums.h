@@ -166,9 +166,13 @@
 #define gX_RHI_RGB8                                        0x8051   // GL_RGB8
 #define gX_RHI_RGBA                                        0x1908   // GL_RGBA
 #define gX_RHI_RGBA16F                                     0x881A   // GL_RGBA16F
+#define gX_RHI_RGBA32F                                     0x8814   // GL_RGBA32F
+#define gX_RHI_READ_ONLY                                    0x88B8   // GL_READ_ONLY
+#define gX_RHI_WRITE_ONLY                                   0x88B9   // GL_WRITE_ONLY
 #define gX_RHI_READ_WRITE                                   0x88BA   // GL_READ_WRITE
 #define gX_RHI_SHADER_IMAGE_ACCESS_BARRIER_BIT              0x00000020 // GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
 #define gX_RHI_TEXTURE_FETCH_BARRIER_BIT                    0x00000008 // GL_TEXTURE_FETCH_BARRIER_BIT
+#define gX_RHI_TEXTURE_UPDATE_BARRIER_BIT                   0x00000100 // GL_TEXTURE_UPDATE_BARRIER_BIT
 #define gX_RHI_RGBA8                                       0x8058   // GL_RGBA8
 #define gX_RHI_SRGB8_ALPHA8                                0x8C43   // GL_SRGB8_ALPHA8
 #define gX_RHI_SAMPLER_2D                                  0x8B5E   // GL_SAMPLER_2D

@@ -4,8 +4,8 @@
 # This file is part of gX. See LICENSE.
 
 #ai: GX-I122 CPU row-FFT lab gate — the visible analog mode must route, run
-#   the CPU luma filter and capture, and the row KAT must pass. The GPU
-#   compute path is a separate follow-up gate.
+#   the CPU luma filter, match an independent NumPy oracle, and pass the row
+#   KAT. The GPU compute parity lane is row_fft_compute_check.py.
 
 import os
 import re
@@ -14,11 +14,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 import audit_common as audit
 
 
 ROOT = audit.ROOT
 BIN = audit.BIN
+TESTCARD = ROOT / "resources" / "texture" / "misc" / "testcard.png"
 TIMEOUT = 180
 
 
@@ -39,6 +42,36 @@ def run(args, env):
                           capture_output=True, text=True, timeout=TIMEOUT)
 
 
+#ai: independent NumPy oracle for the same row contract. It keeps I/Q from
+#   the source, filters luma only, and uses the next power of two. This
+#   catches a filter/reconstruction mistake that a CPU-vs-GPU comparison
+#   would share.
+def reference_capture(source):
+    height, width, _ = source.shape
+    fft_size = 1
+    while fft_size < width:
+        fft_size <<= 1
+    cutoff = 0.32
+    frequencies = np.minimum(np.arange(fft_size),
+                             fft_size - np.arange(fft_size))
+    response = 1.0 / (1.0 + ((frequencies / (fft_size / 2.0))
+                             / cutoff) ** 4)
+    output = np.empty_like(source, dtype=np.float64)
+    for y in range(height):
+        r = source[y, :, 0].astype(np.float64)
+        g = source[y, :, 1].astype(np.float64)
+        b = source[y, :, 2].astype(np.float64)
+        luma = 0.299 * r + 0.587 * g + 0.114 * b
+        spectrum = np.fft.fft(np.pad(luma, (0, fft_size - width)))
+        filtered = np.real(np.fft.ifft(spectrum * response))[:width]
+        i = 0.596 * r - 0.274 * g - 0.322 * b
+        q = 0.211 * r - 0.523 * g + 0.312 * b
+        output[y, :, 0] = filtered + 0.956 * i + 0.621 * q
+        output[y, :, 1] = filtered - 0.272 * i - 0.647 * q
+        output[y, :, 2] = filtered - 1.106 * i + 1.703 * q
+    return np.clip(np.floor(output + 0.5), 0, 255).astype(np.uint8)
+
+
 def main():
     failures = []
     with tempfile.TemporaryDirectory(
@@ -46,22 +79,42 @@ def main():
         shots = Path(temp) / "shots"
         shots.mkdir()
         result = run(["--analog", "--analog-mode", "fft",
-                      "--screenWidth", "1024", "--screenHeight", "768",
+                      "--screenWidth", "640", "--screenHeight", "480",
                       "--ai-screenshot-final"],
                      clean_env(GX_FRAMES="60", GX_SHOT_FRAME="50",
                                GX_SCREENSHOT_DIR=str(shots)))
         log = audit.strip_ansi(result.stdout + result.stderr)
         if result.returncode != 0:
             failures.append(f"analog FFT run exited {result.returncode}")
-        if "ANALOG: mode set from CLI to Row FFT (CPU baseline)" not in log:
+        if "ANALOG: mode set from CLI to Row FFT (CPU/GPU)" not in log:
             failures.append("row FFT mode did not route from the CLI")
-        if "ANALOG: row FFT luma filter 640x480 (CPU baseline)" not in log:
-            failures.append("row FFT filter did not run")
+        if "ANALOG: row FFT luma filter 640x480 (CPU fallback)" not in log:
+            failures.append("row FFT CPU fallback did not run")
+        if "(GPU compute)" in log:
+            failures.append("default build unexpectedly used the GPU path")
         if re.search(r"ANALOG_ROW_FFT:.*(FAIL|not independent|not attenuated)",
                      log):
             failures.append("row FFT KAT failure in the scene log")
-        if not list(shots.glob("*.png")):
+        shot = audit.newest_shot(shots)
+        if shot is None:
             failures.append("row FFT capture produced no screenshot")
+        else:
+            first = audit.load_rgb(shot)
+            raw = audit.load_rgb(TESTCARD)
+            if first.shape != raw.shape:
+                failures.append("row FFT capture size differs from the testcard")
+            else:
+                delta = np.abs(first - raw)
+                if delta.mean() < 0.1 or (delta.max(axis=2) > 2).mean() < 0.01:
+                    failures.append("row FFT capture looks like the raw input")
+                reference = reference_capture(raw)
+                error = np.abs(first.astype(np.int16)
+                               - reference.astype(np.int16))
+                if (error.mean() > 0.05 or error.max() > 2
+                        or (error.max(axis=2) > 0).mean() > 0.02):
+                    failures.append(
+                        "CPU capture differs from the NumPy oracle "
+                        f"(mean={error.mean():.4f} max={error.max()})")
 
         tests = run(["--test-only"], clean_env())
         test_log = audit.strip_ansi(tests.stdout + tests.stderr)
@@ -74,7 +127,8 @@ def main():
         for failure in failures:
             print(f"ROW_FFT_CHECK: FAIL — {failure}")
         return 1
-    print("ROW_FFT_CHECK: PASS (CLI mode, CPU luma filter, capture, row KAT)")
+    print("ROW_FFT_CHECK: PASS (CLI mode, CPU luma filter, NumPy oracle, "
+          "capture, row KAT)")
     return 0
 
 

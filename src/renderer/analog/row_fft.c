@@ -28,9 +28,14 @@
 #include "row_fft.h"
 
 #include "../../common/log.h"
+#include "../../common/path.h"
+#include "../../common/shader_compiler.h"
 #include "../../gxmath/fourier.h"
 #include "../../main.h"
+#include "../../rhi/rhi.h"
+#include "../../rhi/rhi_tex.h"
 #include "../../wrappers/wrappers.h"
+#include "../gfx/gl_level.h"
 
 #include <complex.h>
 #include <math.h>
@@ -83,6 +88,136 @@ static gX_I0 row_fft_inverse(gX_Fourier_Workspace *workspace,
         data[i] = conjf(data[i]) / (gX_F32)size;
 }
 
+static gX_I0 row_fft_gpu_cleanup(gX_Analog_RowFFT *fft)
+{
+    if (!fft) return;
+    if (fft->compose.id > 0
+        && fft->compose.id != gX_RHI_Shader_GetDefault())
+        gX_Shader_Unload(fft->compose);
+    if (fft->gpuProgram > 0) gX_RHI_Shader_Delete(fft->gpuProgram);
+    if (fft->gpuSrc > 0) gX_RHI_Tex_Delete(fft->gpuSrc);
+    if (fft->gpuDst > 0) gX_RHI_Tex_Delete(fft->gpuDst);
+    fft->gpuReady = 0;
+    fft->gpuProgram = 0;
+    fft->gpuSrc = 0;
+    fft->gpuDst = 0;
+    fft->compose = (gX_Shader){0};
+    fft->gpuSrcTex = (gX_Texture){0};
+    fft->gpuDstTex = (gX_Texture){0};
+    fft->gpuUploaded = 0;
+}
+
+static gX_I32 row_fft_gpu_init(gX_Analog_RowFFT *fft)
+{
+    if (!fft) return 0;
+    if (fft->gpuReady) return 1;
+    if (!gX_GL.hasCompute || fft->gpuTried) return 0;
+    fft->gpuTried = 1;
+    gX_U64 length = 0;
+    gX_I8 *source = gX_Shader_Compiler_Preprocess(
+        GX_PATH("shader", "row_fft_lab.comp"), NULL, &length);
+    if (!source) {
+        gX_TraceLog_RENDERER(gX_LOG_WARNING,
+            "ANALOG_ROW_FFT: compute source preprocess failed");
+        return 0;
+    }
+    gX_I8 error[1024] = {0};
+    fft->gpuProgram = gX_RHI_Shader_Compile_Compute(source,
+        "row_fft_lab", error, sizeof(error));
+    free(source);
+    if (fft->gpuProgram == 0) {
+        gX_TraceLog_RENDERER(gX_LOG_WARNING,
+            "ANALOG_ROW_FFT: compute compile failed: %s", error);
+        return 0;
+    }
+    fft->gpuSrc = gX_RHI_Tex_Create2D_Immutable(fft->width, fft->height,
+        gX_RHI_RGBA32F, gX_RHI_RGBA, gX_RHI_FLOAT, NULL, "row_fft_src");
+    fft->gpuDst = gX_RHI_Tex_Create2D_Immutable(fft->width, fft->height,
+        gX_RHI_R32F, gX_RHI_RED, gX_RHI_FLOAT, NULL, "row_fft_luma");
+    if (!fft->gpuSrc || !fft->gpuDst) {
+        gX_TraceLog_RENDERER(gX_LOG_WARNING,
+            "ANALOG_ROW_FFT: GPU texture allocation failed");
+        row_fft_gpu_cleanup(fft);
+        return 0;
+    }
+    fft->gpuSrcTex = (gX_Texture){fft->gpuSrc, (gX_I32)fft->width,
+        (gX_I32)fft->height, 1, 0};
+    fft->gpuDstTex = (gX_Texture){fft->gpuDst, (gX_I32)fft->width,
+        (gX_I32)fft->height, 1, 0};
+    fft->compose = gX_Shader_Load_Ex(NULL,
+        GX_PATH("shader", "analog_fft_compose.frag"), NULL);
+    if (fft->compose.id == 0
+        || fft->compose.id == gX_RHI_Shader_GetDefault()) {
+        gX_TraceLog_RENDERER(gX_LOG_WARNING,
+            "ANALOG_ROW_FFT: compose shader unavailable");
+        row_fft_gpu_cleanup(fft);
+        return 0;
+    }
+    fft->locInput = gX_Shader_GetLocation(fft->compose, "inputTexture");
+    fft->locLuma = gX_Shader_GetLocation(fft->compose, "lumaTexture");
+    fft->locWidth = gX_RHI_GetUniformLocation(fft->gpuProgram, "width");
+    fft->locHeight = gX_RHI_GetUniformLocation(fft->gpuProgram, "height");
+    fft->locFftSize = gX_RHI_GetUniformLocation(fft->gpuProgram, "fftSize");
+    fft->locLog2Size = gX_RHI_GetUniformLocation(fft->gpuProgram,
+        "log2Size");
+    fft->locCutoff = gX_RHI_GetUniformLocation(fft->gpuProgram, "cutoff");
+    if (fft->locInput < 0 || fft->locLuma < 0 || fft->locWidth < 0
+        || fft->locHeight < 0 || fft->locFftSize < 0
+        || fft->locLog2Size < 0 || fft->locCutoff < 0) {
+        gX_TraceLog_RENDERER(gX_LOG_WARNING,
+            "ANALOG_ROW_FFT: compute/compose interface incomplete");
+        row_fft_gpu_cleanup(fft);
+        return 0;
+    }
+    fft->gpuReady = 1;
+    gX_TraceLog_RENDERER(gX_LOG_NOTICE,
+        "ANALOG_ROW_FFT: GPU row FFT ready (%ux%u, fft %u)",
+        fft->width, fft->height, fft->fftSize);
+    return 1;
+}
+
+static gX_I32 row_fft_gpu_process(gX_Analog_RowFFT *fft,
+    const gX_U32 *pixels, gX_I32 width, gX_I32 height)
+{
+    if (!row_fft_gpu_init(fft)) return 0;
+    if (!fft->gpuUploaded) {
+        size_t count = (size_t)fft->width * fft->height * 4;
+        gX_F32 *data = (gX_F32*)malloc(count * sizeof(gX_F32));
+        if (!data) return 0;
+        for (gX_U32 y = 0; y < fft->height; y++) {
+            for (gX_U32 x = 0; x < fft->width; x++) {
+                gX_U32 pixel = 0;
+                if ((gX_I32)x < width && (gX_I32)y < height)
+                    pixel = pixels[y * (gX_U32)width + x];
+                size_t index = ((size_t)y * fft->width + x) * 4;
+                data[index + 0] = (gX_F32)(pixel & 0xFFu) / 255.0f;
+                data[index + 1] = (gX_F32)((pixel >> 8) & 0xFFu) / 255.0f;
+                data[index + 2] = (gX_F32)((pixel >> 16) & 0xFFu) / 255.0f;
+                data[index + 3] = (gX_F32)(pixel >> 24) / 255.0f;
+            }
+        }
+        gX_RHI_Tex_Upload(fft->gpuSrc, gX_RHI_TEXTURE_2D, 0, 0, 0,
+            fft->width, fft->height, gX_RHI_RGBA, gX_RHI_FLOAT, data);
+        free(data);
+        fft->gpuUploaded = 1;
+    }
+    gX_RHI_Shader_Use(fft->gpuProgram);
+    gX_RHI_Image_Bind(fft->gpuSrc, 0, gX_RHI_READ_ONLY, gX_RHI_RGBA32F);
+    gX_RHI_Image_Bind(fft->gpuDst, 1, gX_RHI_WRITE_ONLY, gX_RHI_R32F);
+    gX_RHI_UniformInt(fft->locWidth, (gX_I32)fft->width);
+    gX_RHI_UniformInt(fft->locHeight, (gX_I32)fft->height);
+    gX_RHI_UniformInt(fft->locFftSize, (gX_I32)fft->fftSize);
+    gX_RHI_UniformInt(fft->locLog2Size,
+        (gX_I32)row_fft_log2(fft->fftSize));
+    gX_RHI_Uniform_Float(fft->locCutoff, fft->cutoff);
+    gX_RHI_DispatchCompute(fft->height, 1, 1);
+    gX_RHI_MemoryBarrier(gX_RHI_SHADER_IMAGE_ACCESS_BARRIER_BIT
+        | gX_RHI_TEXTURE_FETCH_BARRIER_BIT
+        | gX_RHI_TEXTURE_UPDATE_BARRIER_BIT);
+    gX_RHI_Shader_Use(0);
+    return 1;
+}
+
 gX_I32 gX_Analog_RowFFT_Init(gX_Analog_RowFFT *fft,
     gX_U32 width, gX_U32 height, gX_F32 cutoff)
 {
@@ -111,6 +246,7 @@ gX_I32 gX_Analog_RowFFT_Init(gX_Analog_RowFFT *fft,
 gX_I0 gX_Analog_RowFFT_Uninit(gX_Analog_RowFFT *fft)
 {
     if (!fft) return;
+    row_fft_gpu_cleanup(fft);
     if (fft->output.id > 0) gX_Texture_Unload(fft->output);
     if (fft->workspace) gX_Fourier_Workspace_Destroy(fft->workspace);
     free(fft->outputImg);
@@ -169,6 +305,11 @@ gX_I0 gX_Analog_RowFFT_ProcessCPU(gX_Analog_RowFFT *fft,
 gX_I0 gX_Analog_RowFFT_Process(gX_Analog_RowFFT *fft,
     const gX_U32 *pixels, gX_I32 width, gX_I32 height)
 {
+    if (fft && fft->ready && gX_GL.hasCompute
+        && row_fft_gpu_process(fft, pixels, width, height)) {
+        fft->processed = 1;
+        return;
+    }
     gX_Analog_RowFFT_ProcessCPU(fft, pixels, width, height);
     if (!fft || !fft->ready) return;
     if (fft->output.id == 0) {
@@ -181,7 +322,19 @@ gX_I0 gX_Analog_RowFFT_Process(gX_Analog_RowFFT *fft,
 
 gX_I0 gX_Analog_RowFFT_Draw(gX_Analog_RowFFT *fft)
 {
-    if (!fft || !fft->ready || fft->output.id == 0) return;
+    if (!fft || !fft->ready) return;
+    if (fft->gpuReady && fft->compose.id > 0) {
+        gX_Drawing_BeginShader(fft->compose);
+        gX_Shader_SetValue_TextureSlot(fft->compose, fft->locInput,
+            fft->gpuSrcTex, 0);
+        gX_Shader_SetValue_TextureSlot(fft->compose, fft->locLuma,
+            fft->gpuDstTex, 1);
+        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth,
+            (gX_F32)maindata.renderHeight);
+        gX_Drawing_EndShader();
+        return;
+    }
+    if (fft->output.id == 0) return;
     gX_Texture_Draw(fft->output, (gX_Texture_Draw_Params){
         .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth,
             (gX_F32)maindata.renderHeight},

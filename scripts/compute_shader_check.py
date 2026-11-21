@@ -4,8 +4,8 @@
 # This file is part of gX. See LICENSE.
 
 #ai: GX-I121 compute admission — exact version/workgroup/binding facts for
-#   the three compute assets, their C binding/dispatch/fallback contract and
-#   an offline glslang compile. No GPU execution; the GPU feature gate stays
+#   the compute assets, their C binding/dispatch/fallback contract and an
+#   offline glslang compile. No GPU execution; the GPU feature gate stays
 #   compute-feature-check.
 
 import re
@@ -26,8 +26,10 @@ BUFFER_RE = re.compile(
     r"layout\s*\(\s*std430\s*,\s*binding\s*=\s*(\d+)\s*\)\s*"
     r"(?:readonly\s+)?buffer\s+(\w+)")
 IMAGE_RE = re.compile(
-    r"layout\s*\(\s*(rgba?16f|rgba?32f|rgba?8|rgba?16|rgba?32|rg32ui|"
-    r"r32ui)\s*,\s*binding\s*=\s*(\d+)\s*\)\s*uniform\s+[iu]?image2D")
+    r"layout\s*\(\s*(r32f|rgba?16f|rgba?32f|rgba?8|rgba?16|rgba?32|rg32ui|"
+    r"r32ui)\s*,\s*binding\s*=\s*(\d+)\s*\)\s*uniform\s+"
+    r"(?:(?:readonly|writeonly|coherent|volatile|restrict)\s+)*"
+    r"[iu]?image2D")
 
 EXPECTED = {
     "light_cull.comp": {
@@ -41,6 +43,10 @@ EXPECTED = {
     "gfx_particle_update.glsl": {
         "version": 430, "local": (64, 1, 1),
         "buffers": {0}, "images": set(),
+    },
+    "row_fft_lab.comp": {
+        "version": 430, "local": (256, 1, 1),
+        "buffers": set(), "images": {0, 1},
     },
 }
 
@@ -67,6 +73,18 @@ SOURCE_CONTRACTS = {
         "gX_RHI_SSBO_Bind(gpu->bvhIndexSsbo, 4)",
         "(width + 7u) / 8u",
         "(height + 7u) / 8u",
+    ),
+    "src/renderer/analog/row_fft.c": (
+        "gX_GL.hasCompute",
+        "row_fft_lab",
+        "gX_RHI_Image_Bind(fft->gpuSrc, 0, gX_RHI_READ_ONLY, gX_RHI_RGBA32F)",
+        "gX_RHI_Image_Bind(fft->gpuDst, 1, gX_RHI_WRITE_ONLY, gX_RHI_R32F)",
+        "gX_RHI_DispatchCompute(fft->height, 1, 1)",
+    ),
+    "src/renderer/analog.c": (
+        "gX_Analog_RowFFT_Process(&analog->rowFft",
+        "CPU fallback",
+        "gX_Analog_RowFFT_Draw(&analog->rowFft)",
     ),
 }
 
@@ -152,7 +170,7 @@ def main():
         for issue in issues:
             print(f"COMPUTE_SHADER_CHECK: FAIL — {issue}", file=sys.stderr)
         return 1
-    print("COMPUTE_SHADER_CHECK: PASS (3 compute assets, version/workgroup/"
+    print("COMPUTE_SHADER_CHECK: PASS (4 compute assets, version/workgroup/"
           "bindings, C dispatch/fallback contract, glslang compile)")
     return 0
 
