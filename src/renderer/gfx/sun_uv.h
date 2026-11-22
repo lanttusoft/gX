@@ -37,10 +37,12 @@ extern "C" {
 typedef struct gX_RendererGFX gX_RendererGFX;
 
 //opencode: compute sun screen-space UV from the directional light direction.
-//   Projects sun direction through view-projection to get NDC, maps to UV.
-//   Returns uv in [0,1] range, clamped to valid screen edges.
+//   Projects sun direction through view-projection to get NDC, maps to raw UV.
 //   outBehind: set to true if sun is behind the camera (w <= 0).
-gX_F32v2 gX_RendererGFX_GetSunScreenUV(gX_RendererGFX *gfx, gX_I1 *outBehind);
+//   outOnScreen: set to true when the raw UV is inside [0,1]; callers decide
+//   whether to clamp (god rays) or cull (lens flare).
+gX_F32v2 gX_RendererGFX_GetSunScreenUV(gX_RendererGFX *gfx, gX_I1 *outBehind,
+    gX_I1 *outOnScreen);
 
 #ifdef __cplusplus
 }

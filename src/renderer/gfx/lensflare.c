@@ -29,6 +29,7 @@
 //   never contributes to bloom, exposure, the tone curve or transfer.
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 
 #include "../gfx.h"
 #include "lensflare.h"
@@ -83,17 +84,34 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
 
     //opencode: compute sun screen-space UV (shared helper — same projection as godray)
     gX_I1 sunBehind = false;
-    gX_F32v2 sunUV = gX_RendererGFX_GetSunScreenUV(gfx, &sunBehind);
-    if (sunBehind) { GX_PROFILE_ZONE_END("gfx:lensflare"); return; }
+    gX_I1 sunOnScreen = false;
+    gX_F32v2 sunUV = gX_RendererGFX_GetSunScreenUV(gfx, &sunBehind,
+        &sunOnScreen);
+    const gX_I8 *sunTrace = getenv("GX_LENSFLARE_TRACE");
+    if (sunTrace && sunTrace[0])
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "LENSFLARE_SUN raw=(%.3f,%.3f) onscreen=%d behind=%d",
+            sunUV.x, sunUV.y, (gX_I32)sunOnScreen, (gX_I32)sunBehind);
     {
         static gX_I1 logged = false;
         if (!logged) {
-            gX_TraceLog_GFX(gX_LOG_NOTICE, "lensflare: domain=display target=%u sunUV=(%.3f,%.3f) intensity=%.2f dispersal=%.2f hdrSceneDepth=%d bloomScene=%d",
-                tgt->texture.id, sunUV.x, sunUV.y, gfx->lensflare.intensity, gfx->lensflare.dispersal,
+            gX_TraceLog_GFX(gX_LOG_NOTICE, "lensflare: domain=display target=%u sunUV=(%.3f,%.3f) onscreen=%d intensity=%.2f dispersal=%.2f hdrSceneDepth=%d bloomScene=%d",
+                tgt->texture.id, sunUV.x, sunUV.y, (gX_I32)sunOnScreen,
+                gfx->lensflare.intensity, gfx->lensflare.dispersal,
                 gfx->bloom.hdrScene.wrapper.loadingState.loaded,
                 gfx->bloom.scene.wrapper.loadingState.loaded);
             logged = true;
         }
+    }
+    //ai: GX-I136 — an offscreen sun is not a lens flare source. Only god rays
+    //    keep the clamped edge-shaft policy.
+    if (sunBehind || !sunOnScreen) {
+        if (sunTrace && sunTrace[0])
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "LENSFLARE_CULL raw=(%.3f,%.3f) onscreen=%d behind=%d",
+                sunUV.x, sunUV.y, (gX_I32)sunOnScreen, (gX_I32)sunBehind);
+        GX_PROFILE_ZONE_END("gfx:lensflare");
+        return;
     }
 
     //ai: display-domain overlay — additive blend onto the transformed image,

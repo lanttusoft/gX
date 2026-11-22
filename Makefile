@@ -229,6 +229,8 @@ check: all
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
 	python3 scripts/test_optical_hdr_contract.py
+	#ai: GX-I136 offscreen sun must not paint a lens flare; god rays clamp.
+	python3 scripts/test_lensflare_cull_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
@@ -508,6 +510,8 @@ check-fast: all
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
 	python3 scripts/test_optical_hdr_contract.py
+	#ai: GX-I136 offscreen sun must not paint a lens flare; god rays clamp.
+	python3 scripts/test_lensflare_cull_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.

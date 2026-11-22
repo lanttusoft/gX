@@ -146,7 +146,9 @@ presentation / overlays / output
   target, and the separate `display` pass is the only consumer that applies
   exposure, the tone curve and transfer. Lens flare is
   a declared display-domain overlay instead: it writes `displayTarget` after
-  the transform and must never be described as HDR light.
+  the transform and must never be described as HDR light. Lens flare culls a
+  front-facing offscreen sun from the raw projected UV; god rays keep their
+  explicit clamped edge-shaft policy.
 - Volume fog generates its delta from the resolved linear scene and composites
   it back into that linear scene before bloom. Bloom, SSGI and the display
   transform therefore see the fogged scene, and bright sources are attenuated

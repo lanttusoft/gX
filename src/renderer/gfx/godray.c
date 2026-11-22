@@ -101,7 +101,13 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
 
     //opencode: compute sun screen-space UV (shared helper)
     gX_I1 sunBehind = false;
-    gX_F32v2 sunUV = gX_RendererGFX_GetSunScreenUV(gfx, &sunBehind);
+    gX_F32v2 sunUV = gX_RendererGFX_GetSunScreenUV(gfx, &sunBehind, NULL);
+    //ai: god rays keep the historical clamped edge-shaft policy; only the
+    //    lens flare treats an offscreen sun as no effect.
+    if (sunUV.x < 0.0f) sunUV.x = 0.0f;
+    if (sunUV.x > 1.0f) sunUV.x = 1.0f;
+    if (sunUV.y < 0.0f) sunUV.y = 0.0f;
+    if (sunUV.y > 1.0f) sunUV.y = 1.0f;
     if (sunBehind) {
         //opencode: log once — this fires every frame during orbit with godrays on
         static gX_I1 loggedSunBehind = false;

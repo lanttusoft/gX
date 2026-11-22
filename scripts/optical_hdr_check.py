@@ -81,7 +81,8 @@ def main():
         display = re.search(
             r"DISPLAY_PASS: source=(\d+) target=(\d+) domain=display", log)
         lensflare = re.search(
-            r"lensflare: domain=display target=(\d+)", log)
+            r"lensflare: domain=display target=(\d+) sunUV=\(([-\d.]+),([-\d.]+)\) onscreen=(\d)",
+            log)
         require(hdr, "linear HDR compose trace missing")
         require(diffraction, "diffraction HDR-domain trace missing")
         require(godray, "god-ray HDR-domain trace missing")
@@ -104,6 +105,8 @@ def main():
             "display target aliases the HDR compose target")
         require(lensflare.group(1) == display_target,
             "lens flare did not write the display target")
+        require(lensflare.group(4) == "0",
+            "default showcase sun should be offscreen for the cull case")
 
         order = [hdr, diffraction, godray, display, lensflare]
         positions = [log.find(match.group(0)) for match in order]
@@ -129,8 +132,7 @@ def main():
             f"(mean={delta:.3f}, changed={changed:.3%})")
 
         off, _ = capture("showcase_off", {})
-        for effect, toggle in (("godray", "GX_T_GODRAY"),
-                               ("lensflare", "GX_T_LENSFLARE")):
+        for effect, toggle in (("godray", "GX_T_GODRAY"),):
             image, _ = capture(effect, {toggle: "1"})
             delta = audit.mean_abs_diff(off, image)
             changed = audit.diff_frac(off, image, cut=4.0)
@@ -138,10 +140,45 @@ def main():
                 f"{effect} does not visibly contribute "
                 f"(mean={delta:.3f}, changed={changed:.3%})")
 
+        #ai: GX-I136 — the showcase sun is offscreen and must not paint an edge
+        #    flare. The shader-level lensflare-check owns positive on-screen
+        #    star rendering; this gate owns the C admission/cull split.
+        flare_off, _ = capture("lensflare_offscreen_off", {
+            "GX_T_SUNDIR": "1,-0.8,1",
+            "GX_LENSFLARE_TRACE": "1",
+        })
+        flare_on, flare_log = capture("lensflare_offscreen_on", {
+            "GX_T_SUNDIR": "1,-0.8,1",
+            "GX_T_LENSFLARE": "1",
+            "GX_LENSFLARE_TRACE": "1",
+        })
+        require("LENSFLARE_CULL" in flare_log,
+            "offscreen lens flare was not culled")
+        cull_delta = audit.mean_abs_diff(flare_off, flare_on)
+        cull_changed = audit.diff_frac(flare_off, flare_on, cut=4.0)
+        require(cull_delta < 0.01 and cull_changed < 0.0001,
+            "offscreen lens flare painted the edge "
+            f"(mean={cull_delta:.3f}, changed={cull_changed:.3%})")
+
+        _, onscreen_log = capture("lensflare_onscreen", {
+            "GX_CAM_PITCH": "-15",
+            "GX_T_LENSFLARE": "1",
+            "GX_LENSFLARE_TRACE": "1",
+        })
+        hits = re.findall(
+            r"LENSFLARE_SUN raw=\(([-\d.]+),([-\d.]+)\) onscreen=(\d) behind=(\d)",
+            onscreen_log)
+        require(hits and hits[-1][2] == "1",
+            "on-screen lens flare pose was not admitted")
+        require("LENSFLARE_CULL" not in onscreen_log,
+            "on-screen lens flare was culled")
+
         print("OPTICAL_HDR: PASS")
         print(f"  hdr target={hdr_id} display target={display_target}")
         print("  diffraction/godray=HDR before display; "
               "lensflare=display overlay")
+        print(f"  lensflare offscreen cull: mean={cull_delta:.3f}, "
+              f"changed={cull_changed:.3%}")
     except (OSError, ValueError, RuntimeError) as error:
         print(f"OPTICAL_HDR: FAIL — {error}", file=sys.stderr)
         return 1

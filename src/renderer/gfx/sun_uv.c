@@ -39,7 +39,8 @@
 #include "../../gxmath/vector3.h"
 #include "../../gxmath/constants.h"
 
-gX_F32v2 gX_RendererGFX_GetSunScreenUV(gX_RendererGFX *gfx, gX_I1 *outBehind)
+gX_F32v2 gX_RendererGFX_GetSunScreenUV(gX_RendererGFX *gfx, gX_I1 *outBehind,
+    gX_I1 *outOnScreen)
 {
     gX_F32v3 sunDir = gX_F32v3_Scale(gfx->sun.dir, -1.0f);
 
@@ -68,11 +69,10 @@ gX_F32v2 gX_RendererGFX_GetSunScreenUV(gX_RendererGFX *gfx, gX_I1 *outBehind)
     gX_F32v2 ndc = {sunClip.x / sunClip.w, sunClip.y / sunClip.w};
 
     gX_F32v2 uv = {(ndc.x + 1.0f) * 0.5f, (ndc.y + 1.0f) * 0.5f};
-
-    if (uv.x < 0.0f) uv.x = 0.0f;
-    if (uv.x > 1.0f) uv.x = 1.0f;
-    if (uv.y < 0.0f) uv.y = 0.0f;
-    if (uv.y > 1.0f) uv.y = 1.0f;
+    //ai: report raw UV plus visibility; callers own clamping and offscreen policy.
+    if (outOnScreen)
+        *outOnScreen = (!behind && uv.x >= 0.0f && uv.x <= 1.0f
+            && uv.y >= 0.0f && uv.y <= 1.0f) ? 1 : 0;
 
     return uv;
 }
