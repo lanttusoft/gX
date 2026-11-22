@@ -460,6 +460,11 @@ vec3 gX_LightmapContribution(vec3 albedo, vec2 texCoords) {
     return albedo * irradiance * max(lightmapStrength, 0.0);
 }
 
+vec3 gX_SafeNormalize(vec3 value, vec3 fallback) {
+    float lengthValue = length(value);
+    return lengthValue > 0.0001 ? value / lengthValue : fallback;
+}
+
 vec3 calc_normal(vec2 texCoords) {
     vec3 normal = (enableFlat == 1) ? flatNormal : fs_in.fragNormal.xyz;
     //opencode: fallback for zero normals - some models' normals don't reach
@@ -469,19 +474,21 @@ vec3 calc_normal(vec2 texCoords) {
         vec3 mapNormal = vec3(0.0, 0.0, 1.0);
         if (hasNormalMap == 1) {
             vec2 coord = normalMapScale * texCoords - normalMapOffset;
-            mapNormal = normalize(texture(normalMap, coord).rbg * 2.0 - 1.0);
+            mapNormal = gX_SafeNormalize(
+                texture(normalMap, coord).rbg * 2.0 - 1.0, vec3(0.0,0.0,1.0));
         }
         if (hasDetailNormalMap == 1) {
             vec2 detailCoord = detailNormalMapScale * texCoords - detailNormalMapOffset;
             vec3 detail = texture(detailNormalMap, detailCoord).rbg * 2.0 - 1.0;
-            vec3 combined = normalize(vec3(mapNormal.xy
-                + detail.xy * detailNormalMapFactor, mapNormal.z * detail.z));
-            mapNormal = normalize(mix(mapNormal, combined,
-                clamp(detailNormalMix, 0.0, 1.0)));
+            vec3 combined = gX_SafeNormalize(vec3(mapNormal.xy
+                + detail.xy * detailNormalMapFactor, mapNormal.z * detail.z),
+                mapNormal);
+            mapNormal = gX_SafeNormalize(mix(mapNormal, combined,
+                clamp(detailNormalMix, 0.0, 1.0)), mapNormal);
         }
         normal = mix(vec3(0.0,1.0,0.0), mapNormal, normalMapFactor);
     }
-    return normal;
+    return gX_SafeNormalize(normal, vec3(0.0, 1.0, 0.0));
 }
 
 //opencode: SSR normal target — preserve the interpolated vertex normal and
@@ -494,18 +501,23 @@ vec3 calc_ssr_normal(vec2 texCoords) {
         vec3 mapNormal = vec3(0.0, 0.0, 1.0);
         if (hasNormalMap == 1) {
             vec2 coord = normalMapScale * texCoords - normalMapOffset;
-            mapNormal = normalize(texture(normalMap, coord).rbg * 2.0 - 1.0);
+            mapNormal = gX_SafeNormalize(
+                texture(normalMap, coord).rbg * 2.0 - 1.0, vec3(0.0,0.0,1.0));
         }
         if (hasDetailNormalMap == 1) {
             vec2 detailCoord = detailNormalMapScale * texCoords - detailNormalMapOffset;
             vec3 detail = texture(detailNormalMap, detailCoord).rbg * 2.0 - 1.0;
-            vec3 combined = normalize(vec3(mapNormal.xy
-                + detail.xy * detailNormalMapFactor, mapNormal.z * detail.z));
-            mapNormal = normalize(mix(mapNormal, combined,
-                clamp(detailNormalMix, 0.0, 1.0)));
+            vec3 combined = gX_SafeNormalize(vec3(mapNormal.xy
+                + detail.xy * detailNormalMapFactor, mapNormal.z * detail.z),
+                mapNormal);
+            mapNormal = gX_SafeNormalize(mix(mapNormal, combined,
+                clamp(detailNormalMix, 0.0, 1.0)), mapNormal);
         }
-        mapNormal = normalize(mix(vec3(0.0, 1.0, 0.0), mapNormal, normalMapFactor));
-        normal = normalize(transpose(fs_in.matTNB) * mapNormal);
+        mapNormal = gX_SafeNormalize(
+            mix(vec3(0.0, 1.0, 0.0), mapNormal, normalMapFactor),
+            vec3(0.0, 1.0, 0.0));
+        normal = gX_SafeNormalize(
+            transpose(fs_in.matTNB) * mapNormal, vec3(0.0, 1.0, 0.0));
     }
     return normalize(normal);
 }

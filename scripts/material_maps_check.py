@@ -22,6 +22,7 @@ BIN = audit.BIN
 OUT = audit.SCRATCH / "material_maps"
 RAW = OUT / "raw"
 DETAIL_PRESET = ROOT / "resources/tools/gx_logo_brushed_plate.json"
+TEAPOT_PRESET = ROOT / "resources/tools/golden_teapot3.json"
 
 
 def request(map_mode="flat", parallax_mode=None):
@@ -84,13 +85,15 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
 
     def detail_variant(name, normal_on, height_on, keep_injected=False,
-                       normal_mix=None):
+                       normal_mix=None, use_pbr=None):
         document = copy.deepcopy(detail)
         params = document["models"][0]["params"]
         params["hasDetailNormalMap"] = normal_on
         params["hasDetailHeightMap"] = height_on
         if normal_mix is not None:
             params["detailNormalMix"] = normal_mix
+        if use_pbr is not None:
+            params["usePBR"] = use_pbr
         if not normal_on and not keep_injected:
             params["injectedDetailNormalMapID"] = -1
         if not height_on and not keep_injected:
@@ -108,6 +111,44 @@ def main():
             "GX_T_TAA": "0",
             "GX_FIXED_DT": "0.0166666667",
             "GX_T_BLOOMAE": "0",
+            "GX_GFX_PRESET_LOAD": str(path),
+            "GX_GFX_PANEL_SCENE": "0",
+            "GX_GFX_PANEL_INSPECTOR": "0",
+            "GX_GFX_PANEL_LABS": "0",
+            "GX_GFX_PANEL_ASSET": "0",
+            "GX_GFX_PANEL_FOOTER": "0",
+        }, clean=True)
+
+    teapot = json.loads(TEAPOT_PRESET.read_text())
+
+    def teapot_variant(name, use_pbr, normal_on=True, empty=False):
+        document = copy.deepcopy(teapot)
+        if empty:
+            # Keep the checkerboard floor and scene text; remove only the
+            # teapot so the mask isolates the teapot, its shadow and reflection.
+            document["models"] = document["models"][1:]
+        else:
+            params = document["models"][0]["params"]
+            params["usePBR"] = use_pbr
+            if not normal_on:
+                params["hasNormalMap"] = False
+                params["normalMapFactor"] = 0.0
+                params["injectedNormalMapID"] = -1
+        for light in document.get("lights", []):
+            light["orbitEnabled"] = False
+        document["state"]["ENABLE_TAA"] = False
+        document["state"]["ENABLE_MOTION_BLUR"] = False
+        document["state"]["SHOW_LIGHT_MARKERS"] = False
+        document.setdefault("bloom", {})["autoExposure"] = False
+        path = OUT / f"teapot_{name}.json"
+        path.write_text(json.dumps(document, indent=2) + "\n")
+        return path
+
+    def teapot_env(path):
+        return audit.scene_env({
+            "GX_T_TAA": "0",
+            "GX_T_BLOOMAE": "0",
+            "GX_FIXED_DT": "0.0166666667",
             "GX_GFX_PRESET_LOAD": str(path),
             "GX_GFX_PANEL_SCENE": "0",
             "GX_GFX_PANEL_INSPECTOR": "0",
@@ -139,11 +180,42 @@ def main():
                         detail_env(detail_variant("mix1", True, False,
                                                   normal_mix=1.0)),
                         ("--gfx-editor",)),
+        #ai: GX-I125 — non-PBR Phong with the authored normal map must not
+        #    produce pure-black pixels from a non-unit post-mix normal.
+        "detail_nopbr": ("--gfx",
+                         detail_env(detail_variant("nopbr", True, False,
+                                                   use_pbr=False)),
+                         ("--gfx-editor",)),
+    }
+
+    teapot_requests = {
+        #ai: GX-I125 — the reported teapot itself, not the logo cube.
+        "teapot_pbr": ("--gfx",
+                       teapot_env(teapot_variant("pbr", True)),
+                       ("--gfx-editor",)),
+        "teapot_nopbr": ("--gfx",
+                         teapot_env(teapot_variant("nopbr", False)),
+                         ("--gfx-editor",)),
+        "teapot_nopbr_normal_off": ("--gfx",
+                                    teapot_env(teapot_variant(
+                                        "nopbr_normal_off", False,
+                                        normal_on=False)),
+                                    ("--gfx-editor",)),
+        "teapot_empty": ("--gfx",
+                         teapot_env(teapot_variant("empty", True, empty=True)),
+                         ("--gfx-editor",)),
     }
     detail_shots = pool.capture_all(detail_requests, shot_frame=60)
     missing = sorted(set(detail_requests) - set(detail_shots))
     if missing:
         raise RuntimeError(f"detail-map captures missing: {missing}")
+    #ai: GX-I125 — teapot captures are serial so they cannot perturb the
+    #    exact logo detail A/B above.
+    teapot_pool = audit.CapturePool(jobs=1, raw_dir=RAW)
+    teapot_shots = teapot_pool.capture_all(teapot_requests, shot_frame=60)
+    missing = sorted(set(teapot_requests) - set(teapot_shots))
+    if missing:
+        raise RuntimeError(f"teapot captures missing: {missing}")
     detail_base = image(detail_shots["detail_off"])
     detail_results = {
         "normal": delta(detail_base, image(detail_shots["detail_normal"])),
@@ -165,6 +237,39 @@ def main():
     mix1_delta = delta(image(detail_shots["detail_normal"]),
                        image(detail_shots["detail_mix1"]))
     print(f"logo mix0      {mix0_delta[0]:10.3f}  {mix0_delta[1]:7.4f}")
+    nopbr = image(detail_shots["detail_nopbr"])
+    height, width, _ = nopbr.shape
+    nopbr_roi = nopbr[int(height * 0.2):int(height * 0.8),
+                      int(width * 0.2):int(width * 0.8)]
+    nopbr_black = float((nopbr_roi.max(axis=2) < 8).mean())
+    print(f"logo nopbr     black={nopbr_black:.6f}")
+    if nopbr_black > 0.0002:
+        raise RuntimeError(
+            f"non-PBR teapot produced black pixels ({nopbr_black:.6f})")
+
+    teapot_pbr = image(teapot_shots["teapot_pbr"])
+    teapot_nopbr = image(teapot_shots["teapot_nopbr"])
+    teapot_normal_off = image(teapot_shots["teapot_nopbr_normal_off"])
+    teapot_empty = image(teapot_shots["teapot_empty"])
+    height, width, _ = teapot_pbr.shape
+    roi = (slice(int(height * 0.2), int(height * 0.8)),
+           slice(int(width * 0.2), int(width * 0.8)))
+    pbr_roi = teapot_pbr[roi]
+    empty_roi = teapot_empty[roi]
+    mask = np.max(np.abs(pbr_roi - empty_roi), axis=2) > 8.0
+    coverage = float(mask.mean())
+    if coverage < 0.02:
+        raise RuntimeError(f"teapot mask coverage too low ({coverage:.4f})")
+    for label, frame in (("pbr", teapot_pbr), ("nopbr", teapot_nopbr),
+                         ("normal_off", teapot_normal_off)):
+        pixels = frame[roi]
+        black = int(((pixels.max(axis=2) < 8) & mask).sum())
+        fraction = float(black / max(1, int(mask.sum())))
+        print(f"teapot {label:10s} black={fraction:.6f} px={black} "
+              f"mask={coverage:.4f}")
+        if fraction > 0.0002:
+            raise RuntimeError(
+                f"teapot {label} produced black pixels ({fraction:.6f})")
     print(f"logo mix1      {mix1_delta[0]:10.3f}  {mix1_delta[1]:7.4f}")
     if mix0_delta[0] != 0.0 or mix0_delta[1] != 0.0:
         raise RuntimeError("detailNormalMix=0 did not isolate the base normal")
