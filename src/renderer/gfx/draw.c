@@ -30,6 +30,7 @@
 #include <stdio.h>
 
 #include "../../common/log.h"
+#include "../../common/alloc.h"
 //ai: debug-only live depth allocation diagnostics; Release contains no probe hook.
 #include "../../rhi/rhi_depth_probe.h"
 #include "../../common/macros.h"
@@ -3022,6 +3023,52 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     gX_RendererGFX_SSR_DumpNormals(gfx);
 }
 
+//ai: opt-in native Hi-Z dump for the min-reduction known-answer gate.
+//    Writes level 0 and every reduced level as R32F rows in GL readback order.
+static gX_I0 gfx_hiz_dump_levels(gX_RendererGFX *gfx)
+{
+    const gX_I8 *path = getenv("GX_HIZ_DUMP");
+    if (!path || !path[0]) return;
+    if (!gfx || !gfx->ssr.hizInited || gfx->ssr.hizTex.id == 0
+        || gfx->ssr.hizFbo == 0) return;
+
+    FILE *file = fopen((const char *)path, "wb");
+    if (!file)
+    {
+        gX_TraceLog_GFX(gX_LOG_WARNING, "HIZ_DUMP: cannot open %s", path);
+        return;
+    }
+    gX_U32 width = maindata.renderWidth;
+    gX_U32 height = maindata.renderHeight;
+    gX_U32 levels = (gX_U32)gfx->ssr.hizLevels;
+    gX_U8 magic[8] = {'H','I','Z','D','0','0','0','1'};
+    fwrite(magic, sizeof(magic), 1, file);
+    fwrite(&width, sizeof(width), 1, file);
+    fwrite(&height, sizeof(height), 1, file);
+    fwrite(&levels, sizeof(levels), 1, file);
+    for (gX_I32 level = 0; level < gfx->ssr.hizLevels; level++)
+    {
+        gX_U32 levelWidth = width >> level;
+        gX_U32 levelHeight = height >> level;
+        if (levelWidth == 0) levelWidth = 1;
+        if (levelHeight == 0) levelHeight = 1;
+        gX_U64 count = (gX_U64)levelWidth * (gX_U64)levelHeight;
+        gX_F32 *pixels = (gX_F32 *)gX_Malloc((gX_U32)(count * sizeof(gX_F32)));
+        if (!pixels) break;
+        gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id,
+            gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, level);
+        gX_RHI_BindFBO(gfx->ssr.hizFbo);
+        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+        gX_RHI_ReadPixels(0, 0, levelWidth, levelHeight,
+            gX_RHI_RED, gX_RHI_FLOAT, pixels);
+        fwrite(&levelWidth, sizeof(levelWidth), 1, file);
+        fwrite(&levelHeight, sizeof(levelHeight), 1, file);
+        fwrite(pixels, sizeof(gX_F32), (size_t)count, file);
+        gX_Free(pixels);
+    }
+    fclose(file);
+}
+
 gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
 {
     if (!gfx->ssr.hizInited || gfx->ssr.hizTex.id == 0 || gfx->ssr.hizFbo == 0) return;
@@ -3034,6 +3081,7 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
     //ai: whole-chain save/restore — blend alpha, viewport, program, active
     //    texture, and the previous FBO must all survive the Hi-Z pass.
     gX_GL_State_Push();
+    gX_Matrix savedProjection = gX_RHI_Matrix_GetProjection();
     gX_RHI_Disable(gX_RHI_BLEND);
 
     gX_Shader hz = gfx->ssr.hizShader.shader;
@@ -3044,26 +3092,88 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
     gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizDepthMapLoc, gfx->bloom.hdrScene.wrapper.rt.depth, gX_GFX_TEXUNIT_DEPTH);
     gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizHizMapLoc, gfx->ssr.hizTex, gX_GFX_TEXUNIT_HIZ);
 
+    gX_I1 hizScratchFix = 0;
+    {
+        const gX_I8 *hook = getenv("GX_SSR_HIZ_SCRATCH");
+        if (hook && hook[0]) hizScratchFix = atoi((const char *)hook) != 0;
+    }
+    if (gfx->ssr.hizScratchModeLoc >= 0)
+        gX_Shader_SetValue_Int(hz, gfx->ssr.hizScratchModeLoc,
+            hizScratchFix ? 1 : 0);
+
     //opencode: level 0 — exact copy of the hdrScene depth
+    gX_RHI_BindFBO(gfx->ssr.hizFbo);
+    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
     gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id, gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, 0);
     gX_RHI_Viewport(0, 0, (gX_I32)w, (gX_I32)h);
     gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 0);
     gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, 0);
+    if (hizScratchFix)
+        gX_RHI_Matrix_SetProjection(gX_Matrix_Ortho(
+            0.0f, (gX_F32)w, (gX_F32)h, 0.0f, 0.0f, 1.0f));
     gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)w, (gX_F32)h);
 
-    //opencode: levels 1..N — 2x2 MIN reduction (conservative for ray marching)
-    for (gX_I32 lvl = 1; lvl < gfx->ssr.hizLevels; lvl++)
+    if (hizScratchFix)
     {
-        gX_U32 lw = ((gX_U32)w >> lvl) > 0 ? ((gX_U32)w >> lvl) : 1;
-        gX_U32 lh = ((gX_U32)h >> lvl) > 0 ? ((gX_U32)h >> lvl) : 1;
-        gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id, gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, lvl);
-        gX_RHI_Viewport(0, 0, (gX_I32)lw, (gX_I32)lh);
-        gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
-        gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 1);
-        gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, lvl - 1);
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+        //ai: reduce into scratch, then copy scratch into the destination mip.
+        //    The admitted default still uses the legacy single-texture pass
+        //    until the corrected chain clears the visual reflection suite.
+        for (gX_I32 lvl = 1; lvl < gfx->ssr.hizLevels; lvl++)
+        {
+            gX_U32 lw = ((gX_U32)w >> lvl) > 0 ? ((gX_U32)w >> lvl) : 1;
+            gX_U32 lh = ((gX_U32)h >> lvl) > 0 ? ((gX_U32)h >> lvl) : 1;
+
+            gX_RHI_Matrix_SetProjection(gX_Matrix_Ortho(
+                0.0f, (gX_F32)lw, (gX_F32)lh, 0.0f, 0.0f, 1.0f));
+            gX_RHI_BindFBO(gfx->ssr.hizScratchFbo);
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizScratchTex.id,
+                gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, 0);
+            gX_RHI_Viewport(0, 0, (gX_I32)lw, (gX_I32)lh);
+            gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizHizMapLoc,
+                gfx->ssr.hizTex, gX_GFX_TEXUNIT_HIZ);
+            gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 1);
+            gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, lvl - 1);
+            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+
+            gX_RHI_BindFBO(gfx->ssr.hizFbo);
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id,
+                gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, lvl);
+            gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizHizMapLoc,
+                gfx->ssr.hizScratchTex, gX_GFX_TEXUNIT_HIZ);
+            gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 2);
+            gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, 0);
+            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+        }
+    }
+    else
+    {
+        //opencode: admitted legacy chain — single texture, original sampling.
+        for (gX_I32 lvl = 1; lvl < gfx->ssr.hizLevels; lvl++)
+        {
+            gX_U32 lw = ((gX_U32)w >> lvl) > 0 ? ((gX_U32)w >> lvl) : 1;
+            gX_U32 lh = ((gX_U32)h >> lvl) > 0 ? ((gX_U32)h >> lvl) : 1;
+            gX_RHI_BindFBO(gfx->ssr.hizFbo);
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id,
+                gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, lvl);
+            gX_RHI_Viewport(0, 0, (gX_I32)lw, (gX_I32)lh);
+            gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+            gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizHizMapLoc,
+                gfx->ssr.hizTex, gX_GFX_TEXUNIT_HIZ);
+            gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 1);
+            gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, lvl - 1);
+            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+        }
     }
 
+    gfx_hiz_dump_levels(gfx);
+    //ai: restore the RHI matrix stack, not only the backend projection saved
+    //    by gX_GL_State_Push; otherwise later screen-quad passes inherit the
+    //    last 1x1 Hi-Z ortho.
+    gX_RHI_Matrix_SetProjection(savedProjection);
     gX_GL_State_Pop();
     gX_GL_DumpState("after_hiz_chain");
 }
@@ -3462,6 +3572,11 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //   ssrDebugMode > 0 overrides SHOW_SSR_VISUALIZER for AI probing
             gX_I32 dbgMode = (gfx->state.ssrDebugMode > 0) ? gfx->state.ssrDebugMode :
                              (gfx->state.SHOW_SSR_VISUALIZER ? 1 : 0);
+            //ai: fixed-camera route attribution hook for the SSR audit gate.
+            {
+                const gX_I8 *dbgHook = getenv("GX_T_SSRDEBUG");
+                if (dbgHook && dbgHook[0]) dbgMode = atoi((const char *)dbgHook);
+            }
             //opencode: hunt - one-shot debug-path audit (dead visualizer triage)
             {
                 static gX_I1 dbgAudited = 0;

@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu
+# This file is part of gX. See LICENSE.
+
+#ai: display-free contract for GX-I130. Hi-Z reduction reads a scratch target
+#   instead of sampling the attached mip chain; the live gate owns the CPU
+#   min oracle and fixed-camera route classification.
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HIZ = ROOT / "resources/shader/gfx_hiz.frag"
+DRAW = ROOT / "src/renderer/gfx/draw.c"
+LOAD = ROOT / "src/renderer/gfx/load.c"
+UPDATE = ROOT / "src/renderer/gfx/update.c"
+SSR_H = ROOT / "src/renderer/gfx/ssr.h"
+GATE = ROOT / "scripts/ssr_hiz_route_check.py"
+MAKEFILE = ROOT / "Makefile"
+
+
+class SsrHizRouteContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.hiz = HIZ.read_text()
+        cls.draw = DRAW.read_text()
+        cls.load = LOAD.read_text()
+        cls.update = UPDATE.read_text()
+        cls.ssr_h = SSR_H.read_text()
+        cls.gate = GATE.read_text()
+        cls.makefile = MAKEFILE.read_text()
+
+    def test_reduction_does_not_sample_the_attached_chain(self):
+        self.assertIn("hizScratchTex", self.ssr_h)
+        self.assertIn("hizScratchFbo", self.ssr_h)
+        self.assertIn("gX_RHI_BindFBO(gfx->ssr.hizScratchFbo)", self.draw)
+        self.assertIn("gfx->ssr.hizScratchTex, gX_GFX_TEXUNIT_HIZ", self.draw)
+        self.assertIn("gfx->ssr.hizScratchTex.id", self.load)
+        self.assertIn("gfx->ssr.hizScratchFbo", self.update)
+        self.assertIn("GX_SSR_HIZ_SCRATCH", self.draw)
+        self.assertIn("admitted legacy chain", self.draw)
+        self.assertIn("hizScratchMode", self.hiz)
+
+    def test_shader_has_scratch_copy_and_odd_tail_taps(self):
+        self.assertIn("else if (mode == 2)", self.hiz)
+        self.assertIn("texelFetch(hizMap, ivec2(gl_FragCoord.xy), 0)", self.hiz)
+        self.assertIn("base.x + 2 < srcSize.x", self.hiz)
+        self.assertIn("base.y + 2 < srcSize.y", self.hiz)
+        self.assertIn("base = ivec2(gl_FragCoord.xy) * 2", self.hiz)
+
+    def test_native_dump_and_route_hooks_exist(self):
+        self.assertIn("GX_HIZ_DUMP", self.draw)
+        self.assertIn("'H','I','Z','D','0','0','0','1'", self.draw)
+        self.assertIn("GX_T_SSRDEBUG", self.draw)
+        self.assertIn("GX_RT_VIEW", self.gate)
+        self.assertIn("reduce_level", self.gate)
+        self.assertIn("ROUTE_DEBUG_MODES", self.gate)
+
+    def test_gate_is_registered(self):
+        self.assertIn("ssr-hiz-route-check", self.makefile)
+        self.assertIn("test_ssr_hiz_route_contract.py", self.makefile)
+
+
+if __name__ == "__main__":
+    unittest.main()

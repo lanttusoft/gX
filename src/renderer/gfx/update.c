@@ -1772,8 +1772,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         {
             if (gfx->ssr.hizTex.id > 0) gX_RHI_Tex_Delete(gfx->ssr.hizTex.id);
             if (gfx->ssr.hizFbo > 0) gX_RHI_FBO_Delete(gfx->ssr.hizFbo);
+            if (gfx->ssr.hizScratchTex.id > 0) gX_RHI_Tex_Delete(gfx->ssr.hizScratchTex.id);
+            if (gfx->ssr.hizScratchFbo > 0) gX_RHI_FBO_Delete(gfx->ssr.hizScratchFbo);
             gfx->ssr.hizTex.id = 0;
             gfx->ssr.hizFbo = 0;
+            gfx->ssr.hizScratchTex.id = 0;
+            gfx->ssr.hizScratchFbo = 0;
             gfx->ssr.hizInited = false;
         }
         //opencode: one-shot Hi-Z texture + FBO creation (immutable storage so
@@ -1793,12 +1797,27 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
             }
+            gX_U32 hizScratch = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "ssr_hiz_scratch");
+            if (hizScratch)
+            {
+                gX_RHI_Tex_Storage2D(hizScratch, gX_RHI_TEXTURE_2D, 1, gX_RHI_R32F, hizW, hizH);
+                gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
+                gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+                gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
+                gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
+            }
             gX_U32 hizFbo = gX_RHI_FBO_Create(hizTex, 0, "ssr_hiz_fbo");
-            if (hizFbo && hizTex && !gX_RHI_FBO_IsComplete())
+            gX_U32 scratchFbo = gX_RHI_FBO_Create(hizScratch, 0, "ssr_hiz_scratch_fbo");
+            if ((hizFbo && hizTex && !gX_RHI_FBO_IsComplete())
+                || (scratchFbo && hizScratch && !gX_RHI_FBO_IsComplete()))
             {
                 gX_TraceLog_GFX(gX_LOG_ERROR, "SSR Hi-Z FBO incomplete — Hi-Z disabled");
-                gX_RHI_FBO_Delete(hizFbo);
-                gX_RHI_Tex_Delete(hizTex);
+                if (scratchFbo) gX_RHI_FBO_Delete(scratchFbo);
+                if (hizScratch) gX_RHI_Tex_Delete(hizScratch);
+                if (hizFbo) gX_RHI_FBO_Delete(hizFbo);
+                if (hizTex) gX_RHI_Tex_Delete(hizTex);
+                scratchFbo = 0;
+                hizScratch = 0;
                 hizFbo = 0;
                 hizTex = 0;
             }
@@ -1807,8 +1826,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.hizTex.width = hizW;
             gfx->ssr.hizTex.height = hizH;
             gfx->ssr.hizFbo = hizFbo;
+            gfx->ssr.hizScratchTex.id = hizScratch;
+            gfx->ssr.hizScratchTex.width = hizScratch ? hizW : 0;
+            gfx->ssr.hizScratchTex.height = hizScratch ? hizH : 0;
+            gfx->ssr.hizScratchFbo = scratchFbo;
             gfx->ssr.hizLevels = levels;
-            gfx->ssr.hizInited = true;
+            gfx->ssr.hizInited = hizFbo && scratchFbo;
             gX_TraceLog_GFX(gX_LOG_INFO, "SSR Hi-Z created (%ux%u, %d levels)", hizW, hizH, levels);
         }
     }
@@ -1953,6 +1976,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.hizDepthMapLoc = gX_Shader_GetLocation(hz, "depthMap");
             gfx->ssr.hizHizMapLoc   = gX_Shader_GetLocation(hz, "hizMap");
             gfx->ssr.hizModeLoc     = gX_Shader_GetLocation(hz, "mode");
+            gfx->ssr.hizScratchModeLoc = gX_Shader_GetLocation(hz, "hizScratchMode");
             gfx->ssr.hizSrcLevelLoc = gX_Shader_GetLocation(hz, "srcLevel");
             ssrHizLocsCached = true;
             gfx->ssr.hizShader.locsStale = false;

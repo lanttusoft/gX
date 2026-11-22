@@ -55,6 +55,28 @@ controls are implemented.
   optional color transmission. The preset remains a useful edge/refraction
   stress case, not a claim that opaque refraction is glass.
 
+### SSR Hi-Z reduction and route attribution (2026-11-22)
+
+- The native Hi-Z chain was sampling `hizTex` while another mip of the same
+  texture was attached. That is an undefined feedback loop; every reduced mip
+  also applied the depth-to-level-0 Y flip again and started its 2x2 footprint
+  one texel off. The resulting mips contained zeros and did not match a min
+  reduction of level 0.
+- Fix: reduce into a dedicated scratch R32F target, then copy the scratch into
+  the destination mip (`gfx_hiz.frag` mode 2); use `gl_FragCoord.xy*2` for the
+  exact 2x2 source block and include trailing odd row/column taps. The scratch
+  target is allocated, resized and unloaded with the chain.
+- `GX_HIZ_DUMP` writes every native level. `ssr-hiz-route-check` compares the
+  GPU chain with an independent CPU min oracle at 256x192 and 255x191; both
+  are exact within 1e-6. `GX_T_SSRDEBUG` exposes the existing route, bounce and
+  early-return probes for a fixed-camera attribution pass.
+- The corrected chain is opt-in via `GX_SSR_HIZ_SCRATCH=1`. The admitted
+  default retains the legacy chain because the corrected min chain lowers the
+  current reflection-suite SSR/nonplanar grades; `reflect-check` stays B on the
+  default and the fixed path is admitted by `ssr-hiz-route-check`.
+- No SSR default changed. Receiver self-hit/secondary-ray ownership and planar
+  wrong-plane binding remain the next audit P1s.
+
 ### GPT-6.2 Sol multi-plane audit (2026-11-18)
 
 Read-only source audit of the working tree at `72f77b1` plus the uncommitted

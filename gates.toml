@@ -626,6 +626,14 @@ group = "render"
 cache = "content"
 description = "material-maps audit gate."
 
+[gate.ssr-hiz-route]
+script = "ssr_hiz_route_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "Native Hi-Z min-reduction known answer and fixed-camera SSR route attribution."
+
 [gate.lighting-model]
 script = "lighting_model_check.py"
 args = []

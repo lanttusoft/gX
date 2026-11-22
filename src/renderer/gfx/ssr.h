@@ -53,6 +53,10 @@ typedef struct gX_RendererGFX_SSR {
     //opencode: min-reduced Hi-Z depth chain (dedicated R32F mip pyramid)
     gX_Texture  hizTex;
     gX_U32      hizFbo;
+    //ai: reduction scratch prevents sampling hizTex while another mip is
+    //    attached (undefined feedback loop).
+    gX_Texture  hizScratchTex;
+    gX_U32      hizScratchFbo;
     gX_I32      hizLevels;
     gX_I1       hizInited;
 
@@ -153,6 +157,7 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  hizDepthMapLoc;
     gX_I32  hizHizMapLoc;
     gX_I32  hizModeLoc;
+    gX_I32  hizScratchModeLoc;
     gX_I32  hizSrcLevelLoc;
 
     //opencode: state

@@ -1154,8 +1154,12 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     GX_GFX_RT_UNLOAD(gfx, ssr.fogLut);
     if (gfx->ssr.hizTex.id > 0)                        gX_RHI_Tex_Delete(gfx->ssr.hizTex.id);
     if (gfx->ssr.hizFbo > 0)                          gX_RHI_FBO_Delete(gfx->ssr.hizFbo);
+    if (gfx->ssr.hizScratchTex.id > 0)                 gX_RHI_Tex_Delete(gfx->ssr.hizScratchTex.id);
+    if (gfx->ssr.hizScratchFbo > 0)                    gX_RHI_FBO_Delete(gfx->ssr.hizScratchFbo);
     gfx->ssr.hizTex.id = 0;
     gfx->ssr.hizFbo = 0;
+    gfx->ssr.hizScratchTex.id = 0;
+    gfx->ssr.hizScratchFbo = 0;
     gfx->ssr.hizInited = false;
 
     GX_GFX_RT_UNLOAD(gfx, ssao.map);
