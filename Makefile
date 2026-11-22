@@ -150,7 +150,7 @@ check: all
 	@echo "== [gX CI] diffraction shape =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/diffraction_shape_check.py
 	@echo "== [gX CI] Y2K cartridge =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/cartridge_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name cartridge -- python3 scripts/cartridge_check.py
 	@echo "== [gX CI] console shell =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_shell -- python3 scripts/console_shell_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_osd -- python3 scripts/console_osd_check.py
@@ -184,7 +184,7 @@ check: all
 	@echo "== [gX CI] GFX editor live scene audit =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_scene_live_audit_check.py
 	@echo "== [gX CI] compressed texture sidecars =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/texture_assets_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name texture_assets -- python3 scripts/texture_assets_check.py
 	@echo "== [gX CI] glTF color decode vs data maps =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
 	#ai: ambient-only Phong shading must preserve albedo texture variation.
@@ -553,7 +553,7 @@ check-fast: all
 	python3 scripts/script_license_audit.py --strict
 	$(MAKE) -s paper-attribution-check
 	@echo "== [gX fast] compressed texture sidecars =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/texture_assets_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name texture_assets -- python3 scripts/texture_assets_check.py
 	@echo "== [gX fast] glTF color decode vs data maps =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
 	@echo "== [gX fast] secret scan + SBOM =="
@@ -968,7 +968,7 @@ glass-refraction-check: all
 transparent-shadow-check: all
 	@echo "== [gX CI] transparent shadow policy =="
 	python3 -m unittest discover -s scripts -p test_transparent_shadow_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/transparent_shadow_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name transparent_shadow -- python3 scripts/transparent_shadow_check.py
 
 #ai: driver-safe sun-depth alpha cutout — fractal foliage cards, opaque/cutoff
 #   controls, exact repeat and no GL_INVALID_OPERATION burst.
@@ -984,7 +984,7 @@ cutout-shadow-check: all
 water-fixture-check: all
 	@echo "== [gX CI] generated water fixtures =="
 	python3 -m unittest discover -s scripts -p test_water_fixture_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_fixture_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name water_fixture -- python3 scripts/water_fixture_check.py
 
 #ai: shallow-pool footstep ripples — flat surface, normal-only height scale,
 #   deterministic footstep source and SSR height consistency.
@@ -992,21 +992,21 @@ water-fixture-check: all
 water-footstep-check: all
 	@echo "== [gX CI] shallow-pool footstep ripples =="
 	python3 -m unittest discover -s scripts -p test_water_footstep_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_footstep_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name water_footstep -- python3 scripts/water_footstep_check.py
 
 #ai: bounded shallow-pool surface — authored extent, edge fade and SSR footprint.
 .PHONY: water-pool-check
 water-pool-check: all
 	@echo "== [gX CI] bounded shallow pool =="
 	python3 -m unittest discover -s scripts -p test_water_pool_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_pool_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name water_pool -- python3 scripts/water_pool_check.py
 
 #ai: depth-based shallow tint — scene-depth factor, legacy fallbacks and A/B.
 .PHONY: water-depth-tint-check
 water-depth-tint-check: all
 	@echo "== [gX CI] depth shallow tint =="
 	python3 -m unittest discover -s scripts -p test_water_depth_tint_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_depth_tint_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name water_depth_tint -- python3 scripts/water_depth_tint_check.py
 
 #ai: real physics fluid entries feed the bounded GFX pool surface.
 .PHONY: physics-water-entry-check
@@ -1020,7 +1020,7 @@ physics-water-entry-check: all
 water-wade-check: all
 	@echo "== [gX CI] wading source =="
 	python3 -m unittest discover -s scripts -p test_water_wade_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_wade_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name water_wade -- python3 scripts/water_wade_check.py
 
 #ai: live generated glass normal fixtures — injected map, distinct maps, no-map
 #   control and deterministic repeat.
@@ -1028,7 +1028,7 @@ water-wade-check: all
 glass-normal-check: all
 	@echo "== [gX CI] generated glass normals =="
 	python3 -m unittest discover -s scripts -p test_glass_normal_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/glass_normal_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name glass_normal -- python3 scripts/glass_normal_check.py
 
 #ai: cellular decorative glass — tileable palette/lead fixture plus a live
 #   color/normal A/B on the refractive sphere with an exact repeat.
@@ -1036,7 +1036,7 @@ glass-normal-check: all
 decorative-glass-check: all
 	@echo "== [gX CI] cellular decorative glass =="
 	python3 -m unittest discover -s scripts -p test_decorative_glass_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/decorative_glass_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name decorative_glass -- python3 scripts/decorative_glass_check.py
 
 #ai: backlit stained-glass panel — full-UV panel, emissive color map, normal
 #   bevels, warm backlight and exact repeat.
@@ -1044,7 +1044,7 @@ decorative-glass-check: all
 stained-glass-check: all
 	@echo "== [gX CI] backlit stained glass =="
 	python3 -m unittest discover -s scripts -p test_stained_glass_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/stained_glass_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name stained_glass -- python3 scripts/stained_glass_check.py
 
 #ai: registered reflection independence — SSR-only must not create a planar
 #   capture and both effects must add independently on the public lab.
@@ -1052,7 +1052,7 @@ stained-glass-check: all
 reflection-independence-check: all
 	@echo "== [gX CI] reflection independence =="
 	python3 -m unittest discover -s scripts -p test_reflection_independence_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/reflection_independence_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_independence -- python3 scripts/reflection_independence_check.py
 
 #ai: GX-I108 first slice — canonical texture identity and explicit lifetime.
 .PHONY: texture-registry-check
@@ -1507,17 +1507,17 @@ reflection-alignment-check: all
 .PHONY: ssr-prebloom-check
 ssr-prebloom-check: all
 	@echo "== [gX CI] SSR pre-bloom resolve =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/ssr_prebloom_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name ssr_prebloom -- python3 scripts/ssr_prebloom_check.py
 
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/optical_hdr_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name optical_hdr -- python3 scripts/optical_hdr_check.py
 
 .PHONY: cartridge-check
 cartridge-check: all
 	@echo "== [gX CI] Y2K cartridge =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/cartridge_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name cartridge -- python3 scripts/cartridge_check.py
 
 #ai: gX-240 shell boot view, video route and cartridge select.
 .PHONY: console-check
@@ -2217,7 +2217,7 @@ lineage-audit:
 #ai: committed compressed sidecars — image budget + storage gate.
 .PHONY: texture-assets-check
 texture-assets-check: all
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/texture_assets_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name texture_assets -- python3 scripts/texture_assets_check.py
 
 #ai: E6 compressed texture sidecars — encode, probe and PSNR/VRAM gate.
 .PHONY: texture-compression-check

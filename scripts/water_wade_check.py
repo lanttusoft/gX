@@ -20,7 +20,7 @@ import audit_common as audit
 import water_footstep_check as foot
 
 
-OUT = Path("/tmp/opencode/water_wade_check")
+OUT = audit.SCRATCH / "water_wade_check"
 TRACE_RE = re.compile(
     r"WATER_WADE_TRACE: time=([-0-9.]+) x=([-0-9.]+) steps=(\d+) "
     r"left=(\d+) right=(\d+) rejected=(\d+) audio=(\d+) "

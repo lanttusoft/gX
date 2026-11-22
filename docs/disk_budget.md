@@ -35,9 +35,11 @@ records it as `scratch` in the JSON report. `--keep-evidence` retains passing
 roots too. Scripts that honor `audit.SCRATCH` inherit the per-gate root
 without changes.
 
-The first adopted scripts are `glass_refraction_check.py` and
-`cutout_shadow_check.py`; the console/editor gates use the wrapper. Other
-gates keep their existing scratch behavior until adopted.
+`glass_refraction_check.py` and `cutout_shadow_check.py` use the helper
+directly; the console/editor, glass, water, cartridge, optical, reflection,
+SSR-prebloom and texture-asset gates use the wrapper. The full `make check`
+path is covered. Other scripts with fixed roots outside that path still need
+adoption.
 
 ## Report
 
@@ -64,16 +66,16 @@ is deterministic apart from the filesystem state it measures.
 ## Measured result
 
 The 2026-11-21 baseline was 5.7 GB in the scratch root, dominated by repeated
-`glass_refraction_check`, console and `cutout_shadow_check` runs. After the
-first slice, one full `make check` retained about **56 MiB** in the scratch
-root (the logout had cleared the old tree, so this is a fresh-run measurement,
-not a deletion claim). A second full run grew the root to about **94 MiB**;
-the adopted gates did not grow, and the increase came from the remaining
-unadopted gates: `decorative_glass_check` (12.3 MiB), `stained_glass_check`
-(11.1 MiB), `transparent_shadow_check` (10.3 MiB), `glass_normal_check`
-(9.4 MiB), `cartridge_check` (8.4 MiB) and the water checks. `build/`
-remained about 1.6 GiB and the shader cache about 29 MiB; both are report-only
-until a cleanup policy is agreed.
+`glass_refraction_check`, console and `cutout_shadow_check` runs. The first
+pass retained about 56 MiB after one full `make check`; a second pre-pass run
+grew to about 94 MiB from the remaining unadopted gates. After the second
+pass moved the remaining hardcoded roots to `audit.SCRATCH` and wrapped those
+gates, a fresh-`GX_SCRATCH` full `make check` retained **280 KiB**, consisting
+only of `gx_test_only.log` and `gx_test_only_kernel.log`; no gate evidence
+directories remained. The old pre-slice `/tmp/opencode` tree still contains
+about 94 MiB of historical evidence and was not deleted. `build/` remained
+about 1.6 GiB and the shader cache about 29 MiB; both are report-only until a
+cleanup policy is agreed.
 
 ## Safety
 

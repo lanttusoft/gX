@@ -23,7 +23,7 @@ from glass_refraction_check import fixture as glass_fixture
 from water_refraction_check import capture
 
 
-OUT = Path("/tmp/opencode/decorative_glass_check")
+OUT = audit.SCRATCH / "decorative_glass_check"
 COLOR = "resources/texture/test/decorative_glass_color.png"
 NORMAL = "resources/texture/test/decorative_glass_normal.png"
 

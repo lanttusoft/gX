@@ -24,7 +24,7 @@ import audit_common as audit
 from water_refraction_check import capture, scene
 
 
-OUT = Path("/tmp/opencode/water_pool_check")
+OUT = audit.SCRATCH / "water_pool_check"
 POOL_HALF = 6.0
 POOL_MARGIN = 2.0
 CORE_HALF = POOL_HALF - POOL_MARGIN

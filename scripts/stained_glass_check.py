@@ -24,7 +24,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/stained_glass_check")
+OUT = audit.SCRATCH / "stained_glass_check"
 TEMPLATE = ROOT / "resources" / "tools" / "gfx_editor.json"
 PANEL = "resources/model/probe/stained_glass_panel.glb"
 COLOR = "resources/texture/test/decorative_glass_color.png"

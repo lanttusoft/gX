@@ -24,7 +24,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/reflection_independence")
+OUT = audit.SCRATCH / "reflection_independence"
 PRESET = ROOT / "resources" / "tools" / "gfx_reflection_lab.json"
 WIDTH = 1024
 HEIGHT = 768

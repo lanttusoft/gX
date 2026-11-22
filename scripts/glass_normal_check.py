@@ -23,7 +23,7 @@ from glass_refraction_check import fixture as glass_fixture
 from water_refraction_check import capture
 
 
-OUT = Path("/tmp/opencode/glass_normal_check")
+OUT = audit.SCRATCH / "glass_normal_check"
 SMUDGE = "resources/texture/test/glass_smudge_normal.png"
 IMPERFECTION = "resources/texture/test/glass_imperfection_normal.png"
 

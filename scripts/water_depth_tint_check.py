@@ -23,7 +23,7 @@ from water_refraction_check import capture, scene
 from water_pool_check import pool_mask
 
 
-OUT = Path("/tmp/opencode/water_depth_tint_check")
+OUT = audit.SCRATCH / "water_depth_tint_check"
 SHALLOW = -0.5
 DEEP = -4.0
 DENSITY = 0.5

@@ -24,7 +24,7 @@ from water_ripple_check import compile_run
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/transparent_shadow_check")
+OUT = audit.SCRATCH / "transparent_shadow_check"
 TEMPLATE = ROOT / "resources" / "tools" / "gfx_editor.json"
 WIDTH = 1024
 HEIGHT = 768

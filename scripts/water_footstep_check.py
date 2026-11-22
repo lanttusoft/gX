@@ -22,7 +22,7 @@ import audit_common as audit
 from water_refraction_check import capture, scene
 
 
-OUT = Path("/tmp/opencode/water_footstep_check")
+OUT = audit.SCRATCH / "water_footstep_check"
 TRACE_RE = re.compile(
     r"WATER_RIPPLE_TRACE: count=(\d+) heightScale=([0-9.]+) "
     r"heightAbsSum=([0-9.]+)")

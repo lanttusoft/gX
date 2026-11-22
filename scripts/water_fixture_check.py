@@ -22,7 +22,7 @@ import audit_common as audit
 from water_refraction_check import capture, scene
 
 
-OUT = Path("/tmp/opencode/water_fixture_check")
+OUT = audit.SCRATCH / "water_fixture_check"
 RIPPLE = "resources/texture/test/water_ripple_normal.png"
 WAVE = "resources/texture/test/water_wave_normal.png"
 SCROLL = [0.12, 0.08]
