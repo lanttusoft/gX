@@ -282,6 +282,7 @@ check: all
 	python3 -m unittest discover -s scripts -p test_gfx_scene_audit.py
 	#ai: teapot topology is closed genus 1; hard normals stay at authored junctions.
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
+	python3 -m unittest discover -s scripts -p test_cylinder_normals.py
 	#ai: LED cluster LOD keeps authored lights and splits shadows/cookies.
 	python3 -m unittest discover -s scripts -p test_led_cluster_contract.py
 	#ai: reflections keep geometric-plane and shading-normal spaces separate.
@@ -435,6 +436,7 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_gate_scratch.py
 	python3 -m unittest discover -s scripts -p test_disk_report.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
+	python3 -m unittest discover -s scripts -p test_cylinder_normals.py
 	#ai: display-free rejection controls for console layout and controller traversal.
 	python3 -m unittest discover -s scripts -p test_console_shell_check.py
 	#ai: H3 — GUI capture helpers must reject a failing engine exit.
@@ -1119,6 +1121,13 @@ gfx-scene-audit-check:
 teapot-normals-check:
 	@echo "== [gX CI] teapot topology and normals =="
 	python3 -m unittest discover -s scripts -p test_teapot_normals.py
+
+#ai: primitive cylinder — smooth radial sides, flat axial caps, hard rim split.
+.PHONY: cylinder-normals-check
+cylinder-normals-check:
+	@echo "== [gX CI] primitive cylinder normals =="
+	python3 -m unittest discover -s scripts -p test_cylinder_normals.py
+	python3 scripts/smooth_cylinder_normals.py --asset resources/model/primitive/cylinder.glb
 
 #ai: external preset dual-read and asset-root gate.
 .PHONY: gfx-preset-external-check
