@@ -217,6 +217,7 @@ gX_I32 gX_Tests_FeatureManifest(gX_I0);
 #include "renderer/gfx/light.h"
 #include "renderer/gfx/temporal_history.h"
 #include "renderer/gfx/taa.h"
+#include "renderer/gfx/view_effect.h"
 #include "renderer/gfx/texture.h"
 #include "renderer/gfx/color_decode.h"
 #include "gxmath/convert.h"
@@ -5066,6 +5067,195 @@ static gX_I32 gX_Tests_SettingsUI(void) {
     return errors;
 }
 
+#if gX_ENABLE_RENDERER == 1
+static gX_I1 gX_Tests_ViewEffect_MatrixFinite(const gX_Matrix *matrix)
+{
+    const gX_F32 *values = &matrix->m0;
+    for (gX_I32 index = 0; index < 16; index++)
+    {
+        if (!isfinite(values[index])) return 0;
+    }
+    return 1;
+}
+
+static gX_I32 gX_Tests_ViewEffect_MatrixDelta(gX_Matrix left, gX_Matrix right,
+    gX_F32 tolerance)
+{
+    const gX_F32 *a = &left.m0;
+    const gX_F32 *b = &right.m0;
+    gX_I32 changed = 0;
+    for (gX_I32 index = 0; index < 16; index++)
+    {
+        if (fabsf(a[index] - b[index]) > tolerance) changed++;
+    }
+    return changed;
+}
+
+static gX_I0 gX_Tests_ViewEffect_Config(gX_RendererGFX_ViewEffect *effect)
+{
+    gX_RendererGFX_ViewEffect_Reset(effect);
+    effect->enabled = 1;
+    effect->amplitude = 0.25f;
+    effect->angle = 1.5f;
+    effect->frequency = 2.2f;
+    effect->phase = 30.0f;
+    effect->seed = 7u;
+    effect->decay = 0.0f;
+    effect->duration = 0.0f;
+    effect->reducedMotion = 0;
+}
+
+static gX_I32 gX_Tests_ViewEffect(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_Matrix identity = gX_Matrix_Identity();
+    gX_Matrix result;
+    gX_Matrix repeat;
+    gX_RendererGFX_ViewEffect effect;
+
+    gX_RendererGFX_ViewEffect_Reset(&effect);
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 1.25, &result);
+    if (memcmp(&result, &identity, sizeof(result)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: reset was not identity");
+        errors++;
+    }
+
+    effect.enabled = 1;
+    effect.reducedMotion = 1;
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 1.25, &result);
+    if (memcmp(&result, &identity, sizeof(result)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: reduced motion was not identity");
+        errors++;
+    }
+
+    effect.reducedMotion = 0;
+    effect.amplitude = 0.0f;
+    effect.angle = 0.0f;
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 1.25, &result);
+    if (memcmp(&result, &identity, sizeof(result)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: zero amplitude was not identity");
+        errors++;
+    }
+
+    gX_Tests_ViewEffect_Config(&effect);
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 1.25, &result);
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 1.25, &repeat);
+    if (memcmp(&result, &repeat, sizeof(result)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: repeat mismatch");
+        errors++;
+    }
+    if (!gX_Tests_ViewEffect_MatrixFinite(&result))
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: KAT matrix not finite");
+        errors++;
+    }
+    const gX_Matrix katMatrix = {
+        .m0 = 0.999887586f, .m1 = 0.0104281371f,
+        .m2 = -0.0107686194f, .m3 = 0.0f,
+        .m4 = -0.0104177184f, .m5 = 0.999945164f,
+        .m6 = 0.0010231596f, .m7 = 0.0f,
+        .m8 = 0.0107786991f, .m9 = -0.000910860195f,
+        .m10 = 0.999941468f, .m11 = 0.0f,
+        .m12 = 0.146566987f, .m13 = 0.132758692f,
+        .m14 = -0.0412197039f, .m15 = 1.0f
+    };
+    if (gX_Tests_ViewEffect_MatrixDelta(result, katMatrix, 1e-5f) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: KAT matrix mismatch");
+        errors++;
+    }
+
+    effect.duration = 1.0f;
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 2.0, &result);
+    if (memcmp(&result, &identity, sizeof(result)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: expired duration not identity");
+        errors++;
+    }
+
+    gX_Tests_ViewEffect_Config(&effect);
+    effect.amplitude = 1.0e30f;
+    effect.angle = 1.0e30f;
+    effect.frequency = 1.0e30f;
+    effect.decay = 1.0e30f;
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 1.0e30, &result);
+    if (!gX_Tests_ViewEffect_MatrixFinite(&result))
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: clamp produced non-finite matrix");
+        errors++;
+    }
+    const gX_F32 *clamped = &result.m0;
+    for (gX_I32 index = 0; index < 16; index++)
+    {
+        if (fabsf(clamped[index]) > 1.0001f)
+        {
+            gX_TraceLog(gX_LOG_INFO,
+                "VIEW EFFECT FAIL: clamp[%d]=%.9g exceeded unit bound",
+                index, (double)clamped[index]);
+            errors++;
+            break;
+        }
+    }
+
+    gX_Camera3D base = {
+        .position = {1.0f, 2.0f, 3.0f},
+        .target = {4.0f, 2.5f, 3.0f},
+        .up = {0.0f, 1.0f, 0.0f},
+        .fovy = 60.0f,
+        .projection = gX_CAMERA_PERSPECTIVE
+    };
+    gX_Camera3D baseCopy = base;
+    gX_Camera3D applied;
+    gX_Matrix appliedView;
+    gX_Matrix baseView = gX_Matrix_LookAt(base.position, base.target, base.up);
+    gX_RendererGFX_ViewEffect_ApplyMatrix(NULL, &base, &applied, &appliedView);
+    if (memcmp(&base, &baseCopy, sizeof(base)) != 0
+        || memcmp(&applied, &base, sizeof(base)) != 0
+        || memcmp(&appliedView, &baseView, sizeof(baseView)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: identity camera apply changed state");
+        errors++;
+    }
+    gX_Tests_ViewEffect_Config(&effect);
+    gX_RendererGFX_ViewEffect_Evaluate(&effect, 1.25, &result);
+    gX_RendererGFX_ViewEffect_ApplyMatrix(&result, &base, &applied, &appliedView);
+    if (memcmp(&base, &baseCopy, sizeof(base)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: apply mutated gameplay camera");
+        errors++;
+    }
+    if (!gX_Tests_ViewEffect_MatrixFinite(&appliedView))
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: applied view not finite");
+        errors++;
+    }
+    if (fabsf(applied.position.x - base.position.x)
+            + fabsf(applied.position.y - base.position.y)
+            + fabsf(applied.position.z - base.position.z) < 1.0e-6f)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: render camera did not move");
+        errors++;
+    }
+
+    effect.time = 5.0;
+    gX_RendererGFX_ViewEffect_Trigger(&effect);
+    if (effect.time != 0.0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT FAIL: trigger did not reset time");
+        errors++;
+    }
+
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "VIEW EFFECT tests: all passed");
+    return errors;
+}
+
+#endif
+
 gX_I32 gX_Tests(gX_I0);
 //ai: allocator regression failures participate in the test-only admission verdict.
 gX_I32 gX_Tests(gX_I0) {
@@ -5131,6 +5321,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ColorDecodeContract();
     errors += gX_Tests_AlbedoBlackContract();
     errors += gX_Tests_LightOrbit();
+    errors += gX_Tests_ViewEffect();
 #endif
     errors += gX_Tests_Wrap();
     errors += gX_Tests_GUI_TextLayout();

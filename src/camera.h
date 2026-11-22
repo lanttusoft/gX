@@ -160,6 +160,10 @@ typedef struct gX_Camera {
     gX_Camera2D camera2Dvalues[8];
     
     gX_Camera3D camera3D;
+    //ai: render-only view after view effects; gameplay camera3D is never
+    //    modified by the renderer.
+    gX_Camera3D render3D;
+    gX_Matrix   renderView;
     gX_Camera3D camera3DInitial;
     gX_Camera3D camera3Dvalues[8];
     

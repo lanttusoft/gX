@@ -626,6 +626,14 @@ group = "render"
 cache = "content"
 description = "material-maps audit gate."
 
+[gate.view-effect]
+script = "view_effect_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "View-space shake: fixed gameplay/shadows, sky/UI, TAA and planar ownership."
+
 [gate.gfx-color-decode]
 script = "gfx_color_decode_check.py"
 args = []

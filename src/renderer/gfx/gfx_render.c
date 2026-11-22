@@ -78,9 +78,9 @@ gX_I0 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
             {
                 extern gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader*, gX_RendererGFX*);
                 gX_RendererGFX_Shader_Update(&gfx->shader, gfx);
-                gX_Matrix vM = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+                gX_Matrix vM = camera.renderView;
                 gX_F32 a = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-                gX_Matrix pM = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, a, camera.frustum.near, camera.frustum.far);
+                gX_Matrix pM = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, a, camera.frustum.near, camera.frustum.far);
                 gX_RHI_UniformMatrix(gfx->shader.locations.matViewLoc, 1, 1, &vM.m0);
                 gX_RHI_UniformMatrix(gfx->shader.locations.matProjectionLoc, 1, 1, &pM.m0);
                 //opencode: verify key uniforms at draw time

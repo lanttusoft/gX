@@ -112,10 +112,15 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
         gfx->state.ENABLE_GAMMA_CORRECTION ? 1u : 0u,
         gfx->state.ENABLE_ACES_TONEMAP ? 1u : 0u,
         gfx->state.ENABLE_AGX_TONEMAP ? 1u : 0u,
-        gfx->state.ENABLE_NEUTRAL_DISPLAY ? 1u : 0u
+        gfx->state.ENABLE_NEUTRAL_DISPLAY ? 1u : 0u,
+        //ai: a view-effect toggle or Reduce Motion transition is a view cut.
+        gfx->viewEffect.enabled ? 1u : 0u,
+        gfx->viewEffect.active ? 1u : 0u,
+        gfx->viewEffect.reducedMotion ? 1u : 0u
     };
     for (gX_U32 index = 0; index < sizeof(flags) / sizeof(flags[0]); index++)
         signature = gX_RendererGFX_TAA_HashU32(signature, flags[index]);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->viewEffect.seed);
     //ai: display-referred grading and a manual gain change alter the history
     //    image; continuous auto-exposure motion stays out of the signature.
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->bloom.vignette);
@@ -388,9 +393,9 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
     }
 
     // Compute inverse VP for world position reconstruction
-    gX_Matrix curView = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix curView = camera.renderView;
     gX_F32 curAspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix curProj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, curAspect,
+    gX_Matrix curProj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, curAspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix curVP = gX_Matrix_Multiply(curView, curProj);
     const gX_I8 *UnsafeProbe = getenv("GX_TAA_UNSAFE_REPROJECTION");

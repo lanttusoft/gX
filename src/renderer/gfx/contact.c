@@ -113,10 +113,10 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
     gX_I32 gh = (gX_I32)gfx->contact.map.wrapper.height;
     if (gw < 1 || gh < 1) { GX_PROFILE_ZONE_END("gfx:contact"); return; }
 
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix view = camera.renderView;
     gX_Matrix invView = gX_Matrix_Invert(view);
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix invProj = gX_Matrix_Invert(proj);
     //opencode: view then projection (row-major storage: matrices transpose
@@ -138,7 +138,7 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
         gX_Shader_SetValue_Matrix(genS, gfx->contact.genInvProjLoc, invProj);
         gX_Shader_SetValue_Matrix(genS, gfx->contact.genInvViewLoc, invView);
         gX_Shader_SetValue_Matrix(genS, gfx->contact.genViewProjLoc, viewProj);
-        gX_Shader_SetValue_V3(genS, gfx->contact.genCamPosLoc, camera.camera3D.position);
+        gX_Shader_SetValue_V3(genS, gfx->contact.genCamPosLoc, camera.render3D.position);
         gX_Shader_SetValue_V3(genS, gfx->contact.genSunDirLoc, sunDir);
         gX_Shader_SetValue_V2(genS, gfx->contact.genResLoc,
             (gX_F32v2){(gX_F32)gw, (gX_F32)gh});

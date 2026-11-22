@@ -325,6 +325,7 @@ typedef struct gX_RendererGFX_Render {
 #include "gfx/weather.h"
 #include "gfx/splat.h"
 #include "gfx/mirror.h"
+#include "gfx/view_effect.h"
 
 //ai: the optional CSV profiler is separately allocated only when requested.
 struct gX_RendererGFX_Profile;
@@ -384,6 +385,8 @@ typedef struct gX_RendererGFX {
     //   CURRENT frame as previous (history sampled in place; motion
     //   compensation silently lost, masked only by the 3x3 clamp).
     gX_Matrix  taaPrevVP;
+    //ai: render-only view-space effect state; the gameplay camera is untouched.
+    gX_RendererGFX_ViewEffect viewEffect;
 
     gX_RendererGFX_MotionBlur motionBlur;
     gX_RendererGFX_Velocity velocity; //opencode: v0.1.38 motion vector buffer

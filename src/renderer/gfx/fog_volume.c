@@ -346,10 +346,10 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
     if (gw < 1 || gh < 1) { GX_PROFILE_ZONE_END("gfx:fog_volume"); return; }
 
     //opencode: compute view + inverse view matrices for reconstructing world pos from depth
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix view = camera.renderView;
     gX_Matrix invView = gX_Matrix_Invert(view);
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix invProj = gX_Matrix_Invert(proj);
 
@@ -399,8 +399,8 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
         gX_RHI_Uniform_Vec3(gfx->fogVolume.genSunDirLoc, sunDir.x, sunDir.y, sunDir.z);
         FogVolume_SetSunRadiance(gfx);
         FogVolume_UploadPoints(gfx);   //opencode: item-13
-        gX_RHI_Uniform_Vec3(gfx->fogVolume.genCamPosLoc, camera.camera3D.position.x,
-            camera.camera3D.position.y, camera.camera3D.position.z);
+        gX_RHI_Uniform_Vec3(gfx->fogVolume.genCamPosLoc, camera.render3D.position.x,
+            camera.render3D.position.y, camera.render3D.position.z);
         gX_RHI_Uniform_Float(gfx->fogVolume.genDensityLoc, gfx->fogVolume.density);
         gX_RHI_Uniform_Float(gfx->fogVolume.genHeightFalloffLoc, gfx->fogVolume.heightFalloff);
         gX_RHI_Uniform_Float(gfx->fogVolume.genScatteringLoc, gfx->fogVolume.scattering);
@@ -521,9 +521,9 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
 
     gX_F32v3 sunDir = gX_F32v3_Scale(gfx->sun.dir, -1.0f);
 
-    gX_Matrix lutView = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix lutView = camera.renderView;
     gX_F32 lutAspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix lutProj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, lutAspect,
+    gX_Matrix lutProj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, lutAspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix lutInvView = gX_Matrix_Invert(lutView);
     gX_Matrix lutInvProj = gX_Matrix_Invert(lutProj);
@@ -560,8 +560,8 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
         //   at every other reflection point), so force count 0 here.
         if (gfx->fogVolume.genPointCountLoc >= 0)
             gX_RHI_UniformInt(gfx->fogVolume.genPointCountLoc, 0);
-        gX_RHI_Uniform_Vec3(gfx->fogVolume.genCamPosLoc, camera.camera3D.position.x,
-            camera.camera3D.position.y, camera.camera3D.position.z);
+        gX_RHI_Uniform_Vec3(gfx->fogVolume.genCamPosLoc, camera.render3D.position.x,
+            camera.render3D.position.y, camera.render3D.position.z);
         gX_RHI_Uniform_Float(gfx->fogVolume.genDensityLoc, gfx->fogVolume.density);
         gX_RHI_Uniform_Float(gfx->fogVolume.genHeightFalloffLoc, gfx->fogVolume.heightFalloff);
         gX_RHI_Uniform_Float(gfx->fogVolume.genScatteringLoc, gfx->fogVolume.scattering);

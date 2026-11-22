@@ -430,6 +430,11 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 - `gX_RendererGFX_TAA_TimeCorrect` / `gX_RendererGFX_TAA_Reset` — convert the
   authored 60 Hz history weight to the current frame time (clamped dt) and
   drop TAA history on preset or reflection/fog feature discontinuities
+- `gX_RendererGFX_ViewEffect_*` — deterministic render-only view-space shake
+  state: Reset/Trigger/Evaluate/ApplyMatrix/Update/Refresh. The effect composes
+  `matrix * gameplayView`; Update/Refresh write only the render camera and view,
+  never `camera.camera3D`. Reduce Motion, zero amplitude and expired duration
+  return the unchanged gameplay pose.
 - `gX_RendererBackground_*`, `gX_RendererPostProcess_*`,
   `gX_RendererTextWriter_*`, `gX_RendererSky_*`, `gX_RendererWater_*`,
   `gX_RendererRaymarch_*`, `gX_RendererAnalog_*` (CRT/VHS), fractal,

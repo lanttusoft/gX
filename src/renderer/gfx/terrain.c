@@ -967,9 +967,9 @@ gX_I0 gX_RendererGFX_Terrain_Draw(gX_RendererGFX *gfx)
 
     //opencode: same VP construction as the rasterizer (taa.c/draw.c) — the
     //   depth contract IS this matrix: clip = VP * hit must match.
-    gX_Matrix curView = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix curView = camera.renderView;
     gX_F32 curAspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix curProj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, curAspect,
+    gX_Matrix curProj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, curAspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix curVP = gX_Matrix_Multiply(curView, curProj);
     gX_Matrix invVP = gX_Matrix_Invert(curVP);
@@ -1217,9 +1217,9 @@ gX_I0 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx)
     if (!gfx->second.rt) return;
 
     //opencode: same unjittered VP as the velocity.c model path.
-    gX_Matrix curView = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix curView = camera.renderView;
     gX_F32 curAspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix curProj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, curAspect,
+    gX_Matrix curProj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, curAspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix curVP = gX_Matrix_Multiply(curView, curProj);
     gX_Matrix invVP = gX_Matrix_Invert(curVP);

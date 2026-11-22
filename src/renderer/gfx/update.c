@@ -856,6 +856,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 
     gX_RendererGFX_Texture_Update(&gfx->sky.skybox);
 
+    //ai: one deterministic view-effect sample per real frame, before temporal
+    //    history and shader uploads consume the render view.
+    gX_RendererGFX_ViewEffect_Update(gfx, gX_FrameTime_Get());
+
     //ai: invalidate history before the jitter is chosen, so live fog/sky or
     //    preset edits do not leave the current geometry on stale jitter.
     gX_RendererGFX_TAA_CheckHistory(gfx);

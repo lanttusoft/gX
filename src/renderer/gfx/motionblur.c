@@ -66,9 +66,9 @@ gX_I0 gX_RendererGFX_MotionBlur_Draw(gX_RendererGFX *gfx)
     gX_RenderTexture *mblurSrc = gfx->common.compositeTarget ? gfx->common.compositeTarget : &renderer.canvas;
 
     // Compute inverse VP for world position reconstruction
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix view = camera.renderView;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix vp = gX_Matrix_Multiply(view, proj);
     gX_Matrix invVP = gX_Matrix_Invert(vp);

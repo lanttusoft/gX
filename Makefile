@@ -50,7 +50,7 @@ GATE_EVIDENCE ?=
 export GX_AUDIT_WINDOW ?= hidden
 
 .PHONY: reflection-lab-check shader-cache-check
-.PHONY: all check check-fast check-kernel check-kernel-cpu release clean lean reflect-check reflect-check-fast ssr-normal-check dither-check palette-check interlace-check dof-resolution-check snow-check snowfall-check rain-check fogsprite-check probe-check splat-check mirror-check materials-check gfx-check gfx-check-fast gfx-scene-smoke gui-check gui-check-fast gui-scoreboard gui-visual-review gui-interaction-check gui-theme-check gui-layout-check gui-shadow-check gui-depth-check gui-glass-check gui-cursor-light-check gui-pause-blur-check gui-effect-contrast-check gui-benchmark gui-benchmark-check gfx-benchmark gfx-benchmark-check gfx-benchmark-release gfx-benchmark-reference-check raymarch-benchmark raymarch-benchmark-check gfx-visual-review gfx-patchwork-check gfx-quick gfx-grid-check gfx-snapshot-check gfx-picker-check gfx-light-picker-check gfx-motion-path-check dock-layout-check gfx-label-font-check gfx-animation-check bloom-audit bloom-audit-quick audit-summary audit-summary-full gfx-preset-overwrite-check gfx-art-picker-check gfx-art-blending-check gfx-mirror-alignment-check gfx-reflection-ui-check gfx-material-asset-check gfx-asset-roots-check gfx-bijection-check gfx-skin-bones-check gfx-camera-render-check ssr-resolution-check gfx-rt-diet-check provenance-check gfx-gl-level-ui-check gfx-prefab-check gfx-aero-check gfx-primitive-check gfx-texture-check wavetable-editor-check synth-lab-check gx-diagnose-check comment-audit-check shader-inventory-check compute-shader-check row-fft-check row-fft-compute-check textwriter-editor-check textwriter-render-check sky-render-check analog-reduced-check colour-independence-check physics-editor-check gfx-export-check gfx-battle-check gfx-background-check gfx-pp-check gfx-raymarch-check gfx-raymarch-features-check error-handling-check error-check gfx-profile-check debug-check cache-check gfx-decal-bake-check version-check version-gate gfx-planar-material-check gfx-feature-editor-map-check gfx-ui-domains-check gfx-light-check gfx-art-light-check gfx-art-reflection-check gfx-shadow-check gfx-light-shadow-check material-maps-check lightmap-check lightmap-visual-review temporal-check temporal-check-fast warmup-check water-check horizon-check scoreboard fog-sky-check fog-light-check wireframe-check particle-velocity-check compute-feature-check gl-level-check glsl130-check gl-legacy-native-check oracle-path-check oracle-bounce-check oracle-hdr-check oracle-gpu-check oracle-gpu-multibounce-check oracle-gpu-reflection-check compiler-check type-audit-check lint-check cppcheck-check sanitize-check tsan-check coverage-check fuzz-json size-report perf-stat gl-audit math-check proofs proofs-full hw-report-check sense-check symbol-census-check symbol-census-update-baseline certify certify-check tools-check editor-host-check editor-input-check cursor-check
+.PHONY: all check check-fast check-kernel check-kernel-cpu release clean lean reflect-check reflect-check-fast ssr-normal-check dither-check palette-check interlace-check dof-resolution-check snow-check snowfall-check rain-check fogsprite-check probe-check splat-check mirror-check materials-check gfx-check gfx-check-fast gfx-scene-smoke gui-check gui-check-fast gui-scoreboard gui-visual-review gui-interaction-check gui-theme-check gui-layout-check gui-shadow-check gui-depth-check gui-glass-check gui-cursor-light-check gui-pause-blur-check gui-effect-contrast-check gui-benchmark gui-benchmark-check gfx-benchmark gfx-benchmark-check gfx-benchmark-release gfx-benchmark-reference-check raymarch-benchmark raymarch-benchmark-check gfx-visual-review gfx-patchwork-check gfx-quick gfx-grid-check gfx-snapshot-check gfx-picker-check gfx-light-picker-check gfx-motion-path-check dock-layout-check gfx-label-font-check gfx-animation-check bloom-audit bloom-audit-quick audit-summary audit-summary-full gfx-preset-overwrite-check gfx-art-picker-check gfx-art-blending-check gfx-mirror-alignment-check gfx-reflection-ui-check gfx-material-asset-check gfx-asset-roots-check gfx-bijection-check gfx-skin-bones-check gfx-camera-render-check ssr-resolution-check gfx-rt-diet-check provenance-check gfx-gl-level-ui-check gfx-prefab-check gfx-aero-check gfx-primitive-check gfx-texture-check wavetable-editor-check synth-lab-check gx-diagnose-check comment-audit-check shader-inventory-check compute-shader-check row-fft-check row-fft-compute-check textwriter-editor-check textwriter-render-check sky-render-check analog-reduced-check colour-independence-check physics-editor-check gfx-export-check gfx-battle-check gfx-background-check gfx-pp-check gfx-raymarch-check gfx-raymarch-features-check error-handling-check error-check gfx-profile-check debug-check cache-check gfx-decal-bake-check version-check version-gate gfx-planar-material-check gfx-feature-editor-map-check gfx-ui-domains-check gfx-light-check gfx-art-light-check gfx-art-reflection-check gfx-shadow-check gfx-light-shadow-check material-maps-check lightmap-check lightmap-visual-review temporal-check temporal-check-fast view-effect-check warmup-check water-check horizon-check scoreboard fog-sky-check fog-light-check wireframe-check particle-velocity-check compute-feature-check gl-level-check glsl130-check gl-legacy-native-check oracle-path-check oracle-bounce-check oracle-hdr-check oracle-gpu-check oracle-gpu-multibounce-check oracle-gpu-reflection-check compiler-check type-audit-check lint-check cppcheck-check sanitize-check tsan-check coverage-check fuzz-json size-report perf-stat gl-audit math-check proofs proofs-full hw-report-check sense-check symbol-census-check symbol-census-update-baseline certify certify-check tools-check editor-host-check editor-input-check cursor-check
 
 all:
 	bash build.sh $(BUILD_TYPE)
@@ -205,6 +205,8 @@ check: all
 	python3 scripts/test_detail_maps.py
 	#ai: planar TAA owns jitter, per-plane history and reflected-hit reactivity.
 	python3 scripts/test_planar_taa_contract.py
+	#ai: GX-I127 render camera is separate; consumers and UI are pinned.
+	python3 -m unittest discover -s scripts -p test_view_effect_contract.py
 	#ai: SSR/TAA stay explicit exceptions in shipped presets and the showcase.
 	python3 scripts/test_gfx_feature_posture.py
 	#ai: 3D label spacing and shadow opacity contract.
@@ -474,6 +476,8 @@ check-fast: all
 	python3 scripts/test_detail_maps.py
 	#ai: planar TAA owns jitter, per-plane history and reflected-hit reactivity.
 	python3 scripts/test_planar_taa_contract.py
+	#ai: GX-I127 render camera is separate; consumers and UI are pinned.
+	python3 -m unittest discover -s scripts -p test_view_effect_contract.py
 	#ai: SSR/TAA stay explicit exceptions in shipped presets and the showcase.
 	python3 scripts/test_gfx_feature_posture.py
 	#ai: 3D label spacing and shadow opacity contract.
@@ -1977,6 +1981,11 @@ gfx-light-shadow-check: all
 	@echo "== [gX CI] GFX light and shadow suites =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_light_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_shadow_check.py
+
+#ai: GX-I127 view-space shake gate — render-only view, fixed gameplay/shadows.
+view-effect-check: all
+	@echo "== [gX CI] view-space shake gate =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/view_effect_check.py
 
 #opencode: opt-in normal/height/parallax material-map A/B gate. This is live
 #   GPU-only because it validates raster shading and UV displacement visually.

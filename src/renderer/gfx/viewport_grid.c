@@ -157,6 +157,8 @@ static gX_I0 gX_RendererGFX_ViewportGrid_ApplySafeState(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_ViewportGrid_Draw(gX_RendererGFX *gfx)
 {
     gX_Camera3D savedCamera;
+    gX_Camera3D savedRenderCamera;
+    gX_Matrix savedRenderView;
     gX_RendererGFX_State savedState;
     gX_Matrix savedMotionBlurVP;
     gX_Matrix savedTaaVP;
@@ -166,6 +168,8 @@ gX_I0 gX_RendererGFX_ViewportGrid_Draw(gX_RendererGFX *gfx)
     if (!gX_RendererGFX_ViewportGrid_EnsureTargets(gfx)) return;
 
     savedCamera = camera.camera3D;
+    savedRenderCamera = camera.render3D;
+    savedRenderView = camera.renderView;
     savedState = gfx->state;
     savedMotionBlurVP = gfx->motionBlurPrevVP;
     savedTaaVP = gfx->taaPrevVP;
@@ -179,6 +183,8 @@ gX_I0 gX_RendererGFX_ViewportGrid_Draw(gX_RendererGFX *gfx)
         gX_RendererGFX_DrawTo(gfx, &gfx->viewportGrid.targets[i]);
     }
     camera.camera3D = savedCamera;
+    camera.render3D = savedRenderCamera;
+    camera.renderView = savedRenderView;
     gfx->state = savedState;
     gfx->motionBlurPrevVP = savedMotionBlurVP;
     gfx->taaPrevVP = savedTaaVP;

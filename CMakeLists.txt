@@ -431,6 +431,7 @@ if(GX_ENABLE_RENDERER)
         src/renderer/gfx/texture.c
         src/renderer/gfx/update.c
         src/renderer/gfx/velocity.c
+        src/renderer/gfx/view_effect.c
         src/renderer/gfx/viewport_grid.c
         src/renderer/background.c
         src/renderer/background/param.c

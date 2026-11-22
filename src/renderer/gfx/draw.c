@@ -288,9 +288,14 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
                 cgfx->shader.locations.viewPosLoc, faceCam->position);
     }
 
-    gX_Camera3D mainCam = camera.camera3D;
+    //ai: cubemap faces are probe views, not the shaken main view; swap only
+    //    the render-only camera and restore it before the opaque pass.
+    gX_Camera3D mainRenderCam = camera.render3D;
+    gX_Matrix mainRenderView = camera.renderView;
     gX_I1 frustumCulling = cgfx->state.ENABLE_FRUSTUM_CULLING;
-    camera.camera3D = *faceCam;
+    camera.render3D = *faceCam;
+    camera.renderView = gX_Matrix_LookAt(faceCam->position, faceCam->target,
+        faceCam->up);
     cgfx->state.ENABLE_FRUSTUM_CULLING = false;
     GX_HEAP_FOREACH(cgfx->models, gX_RendererGFX_Model, m) {
         if (!m->loaded) continue;
@@ -299,7 +304,8 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
         gX_RendererGFX_Model_Draw(m, cgfx, false);
     }
     cgfx->state.ENABLE_FRUSTUM_CULLING = frustumCulling;
-    camera.camera3D = mainCam;
+    camera.render3D = mainRenderCam;
+    camera.renderView = mainRenderView;
     gX_Batch_Flush();
 
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
@@ -314,11 +320,10 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     //opencode: leave raylib's matrix state aligned with the main camera; the
     //   following opaque pass still uses raylib_Mesh_Draw for model uploads.
     {
-        gX_Matrix mainView = gX_Matrix_LookAt(camera.camera3D.position,
-            camera.camera3D.target, camera.camera3D.up);
+        gX_Matrix mainView = camera.renderView;
         gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
         gX_Matrix mainProjection = gX_Matrix_Perspective(
-            camera.camera3D.fovy * gX_DEG2RAD, aspect,
+            camera.render3D.fovy * gX_DEG2RAD, aspect,
             camera.frustum.near, camera.frustum.far);
         gX_GL_Matrix_SetModelView(mainView);
         gX_GL_Matrix_SetProjection(mainProjection);
@@ -608,7 +613,7 @@ gX_I0 gX_RendererGFX_SSGI_Draw(gX_RendererGFX *gfx)
     GX_PROFILE_ZONE_BEGIN("gfx:ssgi");
 
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix invProj = gX_Matrix_Invert(proj);
     gX_I32 gw = gfx->ssao.ssgiMap.wrapper.width;
@@ -767,7 +772,7 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
 
     //opencode: compute view + projection matrices
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
     //opencode: invProj for view-space reconstruction from NDC.
     //   CRITICAL: must be inverse(projection) NOT inverse(view*projection).
@@ -1537,11 +1542,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gX_Drawing_ClearBG(gfx->sky.color);
 
             // Mirror camera across the plane — general plane form: dot(n,x) = d
-            gX_F32v3 camPos  = camera.camera3D.position;
-            gX_F32v3 camTgt = camera.camera3D.target;
-            gX_F32v3 camUp  = camera.camera3D.up;
+            gX_F32v3 camPos  = camera.render3D.position;
+            gX_F32v3 camTgt = camera.render3D.target;
+            gX_F32v3 camUp  = camera.render3D.up;
             gX_F32v3 n = planeNormal;
-            gX_Camera3D mirrorCam = camera.camera3D;
+            gX_Camera3D mirrorCam = camera.render3D;
             gX_F32 dPos = gX_F32v3_Dot(camPos, n) - planeDist;
             gX_F32 dTgt = gX_F32v3_Dot(camTgt, n) - planeDist;
             gX_F32 dUp  = gX_F32v3_Dot(camUp, n);
@@ -1552,7 +1557,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             // Compute mirrored view-projection matrix for the shader
             gX_Matrix reflView = gX_Matrix_LookAt(mirrorCam.position, mirrorCam.target, mirrorCam.up);
             gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-            gX_Matrix reflProj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+            gX_Matrix reflProj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
                 camera.frustum.near, camera.frustum.far);
             gX_Matrix reflMvp = gX_Matrix_Multiply(reflView, reflProj);
             //opencode: two-mirror — plane 0 keeps the legacy shared mvp for
@@ -1593,7 +1598,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         planeDist, planeNormal.x, planeNormal.y, planeNormal.z,
                         camPos.x, camPos.y, camPos.z,
                         camTgt.x, camTgt.y, camTgt.z,
-                        camUp.x, camUp.y, camUp.z, camera.camera3D.fovy,
+                        camUp.x, camUp.y, camUp.z, camera.render3D.fovy,
                         camera.frustum.near, camera.frustum.far,
                         maindata.renderWidth, maindata.renderHeight);
                 }
@@ -2384,10 +2389,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_RHI_UniformInt(gfx->shader.locations.mirrorFillLoc, 0);
             if (gfx->shader.locations.viewPosLoc >= 0)
                 gX_Shader_SetValue_V3(gfx->shader.shader,
-                    gfx->shader.locations.viewPosLoc, camera.camera3D.position);
+                    gfx->shader.locations.viewPosLoc, camera.render3D.position);
             if (gfx->shader.locations.cameraPositionLoc >= 0)
                 gX_Shader_SetValue_V3(gfx->shader.shader,
-                    gfx->shader.locations.cameraPositionLoc, camera.camera3D.position);
+                    gfx->shader.locations.cameraPositionLoc, camera.render3D.position);
 
             gX_Drawing_End3D();
             gX_RHI_Cull_Mode((gX_U32)prevCullRefl);
@@ -2505,7 +2510,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         GX_PROFILE_ZONE_BEGIN("gfx:cubemap");
 
         //opencode: cubemap position — reflect camera across the reflective plane
-        gX_F32v3 cubePos = camera.camera3D.position;
+        gX_F32v3 cubePos = camera.render3D.position;
         {
             GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, cm) {
                 if (!cm->loaded) continue;
@@ -2814,12 +2819,12 @@ static gX_I1 gfx_sky_draw_to(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1
     gX_Drawing_BeginTexture(target);
         gX_Drawing_ClearBG(gfx->sky.color);
         //opencode: rotation-only sky camera — position at origin, direction from view matrix
-        gX_Matrix viewNoTrans = gX_Camera_GetViewNoTranslate(&camera.camera3D);
+        gX_Matrix viewNoTrans = gX_Camera_GetViewNoTranslate(&camera.render3D);
         gX_F32v3 skyFwd = {-viewNoTrans.m2, -viewNoTrans.m6, -viewNoTrans.m10};
         gfx_sky_upload_and_draw(gfx, (gX_F32)target.texture.width, (gX_F32)target.texture.height,
                                 equirect, (gX_F32v3){0.0f, 0.0f, 0.0f}, skyFwd,
                                 (gX_F32v3){0.0f, 1.0f, 0.0f},
-                                camera.camera3D.fovy * GX_SKY_FOV_MULTIPLIER, ImageBackground);
+                                camera.render3D.fovy * GX_SKY_FOV_MULTIPLIER, ImageBackground);
     gX_Drawing_EndTexture();
     return 1;
 }
@@ -2907,9 +2912,9 @@ gX_I0 gX_RendererGFX_Draw_Water(gX_RendererGFX *gfx)
     // Set GFX reference for sun/cubemap access
     gfx->water.gfxRef = gfx;
 
-    gX_Matrix viewMat = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix viewMat = camera.renderView;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix projMat = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix projMat = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
 
     gX_RenderTexture *waterTarget = gX_RendererGFX_Feature_SceneColorTarget(gfx);
@@ -2918,7 +2923,7 @@ gX_I0 gX_RendererGFX_Draw_Water(gX_RendererGFX *gfx)
         return;
     }
     gX_RendererWater_DrawTo(&gfx->water, waterTarget,
-                             &camera.camera3D, &viewMat, &projMat);
+                             &camera.render3D, &viewMat, &projMat);
 
     GX_PROFILE_ZONE_END("gfx:water");
 }
@@ -3112,9 +3117,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 
             // Compute view-projection and inverse
             // (GX_PROFILE_ZONE_END at line 809 after the texture draw)
-            gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+            gX_Matrix view = camera.renderView;
             gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-            gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+            gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
                 camera.frustum.near, camera.frustum.far);
             //opencode: TAA jitter — the G-buffer was rendered with the
             //   clip-space jitter applied (standard.vert), so reconstructing
@@ -3235,7 +3240,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 for (gX_U32 epi = 0; epi < gfx->reflection.probeCount; epi++) {
                     gX_RendererGFX_Probe *ep = &gfx->reflection.probes[epi];
                     if (!ep->baked || ep->cube.id == 0) continue;
-                    gX_F32v3 ed = gX_F32v3_Sub(camera.camera3D.position, ep->pos);
+                    gX_F32v3 ed = gX_F32v3_Sub(camera.render3D.position, ep->pos);
                     gX_F32 dist = gX_F32v3_Length(ed);
                     if (bestD < 0.0f || dist < bestD) {
                         bestD = dist;
@@ -3360,7 +3365,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             gX_Shader_SetValue_Matrix(sha, gfx->ssr.vpLoc, vp);
             gX_Shader_SetValue_Matrix(sha, gfx->ssr.invVPLoc, invVP);
-            gX_Shader_SetValue_V3(sha, gfx->ssr.camPosLoc, camera.camera3D.position);
+            gX_Shader_SetValue_V3(sha, gfx->ssr.camPosLoc, camera.render3D.position);
             if (gfx->ssr.reducedLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.reducedLoc,
                     gfx->ssr.map.wrapper.width < maindata.renderWidth ? 1 : 0);
@@ -3585,7 +3590,7 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
         gX_F32 transparentDists[gX_GFX_MAX_TRANSPARENT];
         gX_U32 transparentCount = 0;
 
-        gX_F32v3 camPos = camera.camera3D.position;
+        gX_F32v3 camPos = camera.render3D.position;
         for (gX_U32 mi = 0; mi < gfx->models.amount && transparentCount < gX_GFX_MAX_TRANSPARENT; mi++)
         {
             if (!gfx->models.meta[mi].USED || !modelPtrs[mi].loaded) continue;
@@ -3660,7 +3665,7 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
 
             gX_RHI_Enable(gX_RHI_DEPTH_TEST);
             gX_Drawing_BeginTexture(*transparentTarget);
-            gX_Drawing_Begin3D(camera.camera3D);
+            gX_Drawing_Begin3D(camera.render3D);
 
             for (gX_U32 ti = 0; ti < transparentCount; ti++)
             {
@@ -3685,7 +3690,7 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
                 gX_RHI_Blend_Func_Separate(gX_RHI_ZERO, gX_RHI_ONE,
                     gX_RHI_ONE, gX_RHI_ZERO);
                 gX_Drawing_BeginTexture(*transparentTarget);
-                gX_Drawing_Begin3D(camera.camera3D);
+                gX_Drawing_Begin3D(camera.render3D);
                 for (gX_U32 ti = 0; ti < transparentCount; ti++) {
                     gX_U32 mi = transparentIndices[ti];
                     gX_RendererGFX_Model_Draw(&modelPtrs[mi], gfx, false);
@@ -3726,7 +3731,7 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
         gX_RHI_Depth_Write(0);
         gX_RHI_Enable(gX_RHI_BLEND);
         gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA);
-        gX_Drawing_Begin3D(camera.camera3D);
+        gX_Drawing_Begin3D(camera.render3D);
         //opencode: draw through the GFX main shader (marker pattern), NOT
         //   the default material: DrawModelEx binds the default program and
         //   leaks it, darkening every later pass (verified in-capture), and
@@ -3939,7 +3944,7 @@ gX_I0 gX_RendererGFX_Draw_TextLabels(gX_RendererGFX *gfx)
     //ai: restore the caller's depth/write/blend/program/FBO/viewport state,
     //    not a guessed opaque-pass default.
     gX_GL_State_Push();
-    gX_Drawing_Begin3D(camera.camera3D);
+    gX_Drawing_Begin3D(camera.render3D);
     //opencode: the billboard quads are raylib mesh draws, which read rlgl's
     //   matrices; Begin3D only sets the RHI stack, so sync rlgl to the camera
     //   state or the quads transform with stale 2D/GUI matrices.
@@ -3961,7 +3966,7 @@ gX_I0 gX_RendererGFX_Draw_TextLabels(gX_RendererGFX *gfx)
         if (modelPtrs[bi].params.textBillboard) {
             gX_Billboard_Text_Draw_Styled(LabelPosition, LabelSize,
                 modelPtrs[bi].params.textString, modelPtrs[bi].params.textFontSize,
-                modelPtrs[bi].params.textColor, camera.camera3D.position, labelFont,
+                modelPtrs[bi].params.textColor, camera.render3D.position, labelFont,
                 modelPtrs[bi].params.textShadowColor,
                 modelPtrs[bi].params.textShadowPixels,
                 modelPtrs[bi].params.textSpacing);
@@ -4099,7 +4104,7 @@ gX_I0 gX_RendererGFX_Draw_DebugOverlays(gX_RendererGFX *gfx, gX_RenderTexture *o
         //   restored so subsequent 3D draws are unaffected.
         if (gfx->state.SHOW_LIGHT_MARKERS && gfx->common.sphereMarkerLoaded)
         {
-            gX_Drawing_Begin3D(camera.camera3D);
+            gX_Drawing_Begin3D(camera.render3D);
             gX_RendererGFX_Light *lightPtrs = gfx->lights.data;
                 gX_Shader sha = gfx->shader.shader;
                 gX_RendererGFX_ShaderLocs *locs = &gfx->shader.locations;
@@ -4166,17 +4171,17 @@ gX_I0 gX_RendererGFX_Draw_DebugOverlays(gX_RendererGFX *gfx, gX_RenderTexture *o
         //opencode: geometry shader demo — renders a test cube with geo explode effect
         if (gfx->state.ENABLE_GEO_DEMO && gfx->geoDemo.loaded && gfx->geoDemo.program.id > 0)
         {
-            gX_Drawing_Begin3D(camera.camera3D);
+            gX_Drawing_Begin3D(camera.render3D);
             gX_Model m = gfx->geoDemo.model;
             // Position the cube to the right of the scene center
             gX_Matrix modelMat = gX_Matrix_Multiply(
                 gX_Matrix_Scale(1.2f, 1.2f, 1.2f),
                 gX_Matrix_Translate(2.5f, 0.0f, 0.0f));
             gX_Matrix viewMat = gX_Matrix_LookAt(
-                camera.camera3D.position,
-                camera.camera3D.target,
-                camera.camera3D.up);
-            gX_F32 fov = camera.camera3D.fovy * gX_DEG2RAD;
+                camera.render3D.position,
+                camera.render3D.target,
+                camera.render3D.up);
+            gX_F32 fov = camera.render3D.fovy * gX_DEG2RAD;
             gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
             gX_Matrix projMat = gX_Matrix_Perspective(fov, aspect, 0.1f, 100.0f);
 
@@ -4185,7 +4190,7 @@ gX_I0 gX_RendererGFX_Draw_DebugOverlays(gX_RendererGFX *gfx, gX_RenderTexture *o
             gX_Shader_SetValue_Matrix(gfx->geoDemo.program, gfx->geoDemo.matViewLoc, viewMat);
             gX_Shader_SetValue_Matrix(gfx->geoDemo.program, gfx->geoDemo.matProjectionLoc, projMat);
             gX_Shader_SetValue_Float(gfx->geoDemo.program, gfx->geoDemo.explodeLoc, gfx->geoDemo.explodeFactor);
-            gX_Shader_SetValue_V3(gfx->geoDemo.program, gfx->geoDemo.viewPosLoc, camera.camera3D.position);
+            gX_Shader_SetValue_V3(gfx->geoDemo.program, gfx->geoDemo.viewPosLoc, camera.render3D.position);
 
             // Attach geo shader and draw
             gX_Model_AttachShader(&m, gfx->geoDemo.program);
@@ -4199,7 +4204,7 @@ gX_I0 gX_RendererGFX_Draw_DebugOverlays(gX_RendererGFX *gfx, gX_RenderTexture *o
 
         //opencode: debug visualizations (grid, gizmo, bounding boxes)
         {
-            gX_Drawing_Begin3D(camera.camera3D);
+            gX_Drawing_Begin3D(camera.render3D);
             if (gfx->state.SHOW_GRID)
             {
                 gX_Grid_Draw(20, 1.0f);

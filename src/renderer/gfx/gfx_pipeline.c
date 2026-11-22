@@ -1827,6 +1827,9 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
         gX_RendererGFX_ViewportGrid_Draw(gfx);
         return;
     }
+    //ai: rebind the render-only camera to the current gameplay pose for this
+    //    DrawTo (viewport-grid tiles and caller captures change it per call).
+    gX_RendererGFX_ViewEffect_Refresh(gfx);
     //opencode: defer shader hot-reload swaps during the render pass — the
     //   swap deletes the old program, which may be the one currently bound
     //   (Shader_Update runs inside Render_Draw per pass)
@@ -2011,9 +2014,9 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     gX_Shader_Compiler_SetDeferSwaps(0);
 
     {
-        gX_Matrix curView = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+        gX_Matrix curView = camera.renderView;
         gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-        gX_Matrix curProj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
+        gX_Matrix curProj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
         gfx->motionBlurPrevVP = gX_Matrix_Multiply(curView, curProj);
         //opencode: TAA's private snapshot AFTER all passes ran (motion blur
         //   overwrote the shared one mid-pipeline) - next frame's fallback

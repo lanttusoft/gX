@@ -76,7 +76,8 @@ static gX_I0 gX_RendererGFX_Scene_PickerOverlap(gX_RendererGFX *gfx)
 //opencode: raycast model picking — game-viewport pixels, returns model index or -1
 gX_I32 gX_RendererGFX_Model_Pick(gX_RendererGFX *gfx, gX_F32v2 screenPos, gX_F32 *outDistance)
 {
-    gX_Ray ray = gX_Mouse_GetRay(screenPos, camera.camera3D);
+    //ai: picking follows the image that was rendered, not the gameplay pose.
+    gX_Ray ray = gX_Mouse_GetRay(screenPos, camera.render3D);
     gX_I32 closestIdx = -1;
     gX_F32 closestDist = 999999.0f;
 

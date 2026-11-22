@@ -2,7 +2,7 @@
 
 <!-- //ai: 2026-10-22 visual accessibility inventory and pass; low-vision first. -->
 
-Status: audit + landed A1/A3/A4/A5/A6/A8 (2026-10-22), with A2/A7 open. Scope:
+Status: audit + landed A1/A3/A4/A5/A6/A8/A9 (2026-11-22), with A2/A7 open. Scope:
 visual accessibility for people without perfect eyesight — contrast, text
 size, scaling, colour-independent state, focus visibility and
 motion/photosensitivity. Screen-reader output and full keyboard-only workflows
@@ -34,6 +34,7 @@ are related but separate audits.
 | A6 | **Focus-ring contrast matrix landed.** `gui-state-contrast-check` now checks the focus ring against canvas/raised/overlay/sunken, panel/button/selected, title menu/save and battle/escape surfaces in every shipped theme. The inverse surface has no focusable consumer yet; add its pair when one exists. | `scripts/gui_state_contrast_check.py` | **done** | `gui-state-contrast-check` (226 checks) |
 | A7 | **High-DPI / small-window text sizing is not pinned.** Native text scales with `screenWidth/1024`; 800×600 gives ~0.78×, while tool scale is separate. | `src/gui/element/text.c:242–246`; Packet D sweep pending | medium | layout/resolution sweep + minimum-text rule |
 | A8 | **User-facing page landed.** `docs/accessibility.md` collects Reduce Motion, themes/contrast, tool sizing, keyboard/terminal controls and known limits. | `docs/accessibility.md`, docs index, readme | low | keep in sync with new controls |
+| A9 | **Landed.** GX-I127 view-space shake maps to identity under Reduce Motion; `view-effect-check` compares the reduced capture byte-identically to the effect-off capture and keeps gameplay/sun/CSM hashes fixed. | `src/renderer/gfx/view_effect.c`; `view-effect-check` | **done** | — |
 
 ## Proposed pass
 

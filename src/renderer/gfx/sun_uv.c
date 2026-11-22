@@ -43,9 +43,9 @@ gX_F32v2 gX_RendererGFX_GetSunScreenUV(gX_RendererGFX *gfx, gX_I1 *outBehind)
 {
     gX_F32v3 sunDir = gX_F32v3_Scale(gfx->sun.dir, -1.0f);
 
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix view = camera.renderView;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
 
     gX_F32v4 sunView;

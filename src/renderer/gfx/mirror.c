@@ -85,9 +85,9 @@ gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx)
     if (energy < 0.0f) energy = 0.0f;
     if (energy > 1.0f) energy = 1.0f;
     mirror->energy = energy;
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix view = camera.renderView;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
     gX_Matrix vp = gX_Matrix_Multiply(view, proj);
     gX_I1 same = 1;
     // cppcheck-suppress objectIndex

@@ -118,8 +118,8 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
     //opencode: UNJITTERED VP — standard.vert adds taaJitter in clip space at
     //   render time; keeping these matrices clean lets the resolve subtract
     //   0.5*(jitter - prevJitter) explicitly.
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+    gX_Matrix view = camera.renderView;
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
     gX_Matrix currVP = gX_Matrix_Multiply(view, proj);
     gfx->velocity.cameraMoved = gfx->velocity.hasPrevVP
@@ -135,9 +135,9 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
             "VELOCITY_TRACE frame=%llu hasPrev=%d camera=(%.9g,%.9g,%.9g) target=(%.9g,%.9g,%.9g) fovy=%.9g",
             (unsigned long long)maindata.frameCount,
             (gX_I32)gfx->velocity.hasPrevVP,
-            camera.camera3D.position.x, camera.camera3D.position.y, camera.camera3D.position.z,
-            camera.camera3D.target.x, camera.camera3D.target.y, camera.camera3D.target.z,
-            camera.camera3D.fovy);
+            camera.render3D.position.x, camera.render3D.position.y, camera.render3D.position.z,
+            camera.render3D.target.x, camera.render3D.target.y, camera.render3D.target.z,
+            camera.render3D.fovy);
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "VELOCITY_TRACE currVP=[%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g]",
             currVP.m0, currVP.m1, currVP.m2, currVP.m3,

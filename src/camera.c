@@ -52,6 +52,8 @@ gX_I0 gX_Camera_Request_View(const gX_Camera3D *view) {
     s_requestedView = *view;
     s_requestedViewPending = 1;
     camera.camera3D = *view;
+    camera.render3D = *view;
+    camera.renderView = gX_Matrix_LookAt(view->position, view->target, view->up);
     camera.state.MODE = gX_CAMERAMODE_FREE;
 }
 
@@ -102,6 +104,9 @@ gX_I32 gX_Camera_Reset(gX_I0) {
     camera.camera3D.up = (gX_F32v3){0.0f,1.0f,0.0f};
     camera.camera3D.fovy = 90.0f;
     camera.camera3D.projection = gX_CAMERA_PERSPECTIVE;
+    camera.render3D = camera.camera3D;
+    camera.renderView = gX_Matrix_LookAt(camera.camera3D.position,
+        camera.camera3D.target, camera.camera3D.up);
     
     camera.limits.fovMin = 0.1f;
     camera.limits.fovMax = 179.9f;

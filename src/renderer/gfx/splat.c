@@ -226,9 +226,9 @@ gX_I0 gX_RendererGFX_Splat_Update(gX_RendererGFX *gfx)
     }
     Splat_ApplyEnv(splat);
     if (splat->targetCount <= 0 || !splat->posX) { splat->activeCount = 0; return; }
-    gX_F32 dx = camera.camera3D.position.x - camera.camera3D.target.x;
-    gX_F32 dy = camera.camera3D.position.y - camera.camera3D.target.y;
-    gX_F32 dz = camera.camera3D.position.z - camera.camera3D.target.z;
+    gX_F32 dx = camera.render3D.position.x - camera.render3D.target.x;
+    gX_F32 dy = camera.render3D.position.y - camera.render3D.target.y;
+    gX_F32 dz = camera.render3D.position.z - camera.render3D.target.z;
     gX_F32 dist = sqrtf(dx * dx + dy * dy + dz * dz);
     gX_I32 active = splat->targetCount;
     if (dist > 22.0f) active = active / 4;
@@ -251,15 +251,15 @@ gX_I0 gX_RendererGFX_Splat_Draw(gX_RendererGFX *gfx)
         splat->uHalfView = gX_RHI_GetUniformLocation(splat->renderProg, "halfView");
         splat->locsCached = 1;
     }
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix view = camera.renderView;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
     gX_Matrix vp = gX_Matrix_Multiply(view, proj);
-    gX_F32 halfTan = tanf(camera.camera3D.fovy * gX_DEG2RAD * 0.5f);
+    gX_F32 halfTan = tanf(camera.render3D.fovy * gX_DEG2RAD * 0.5f);
     gX_F32 focalY = ((gX_F32)maindata.renderHeight * 0.5f) / halfTan;
     gX_F32 focalX = focalY;
-    gX_F32v3 forward = gX_F32v3_Normalize(gX_F32v3_Sub(camera.camera3D.target, camera.camera3D.position));
-    gX_F32v3 right = gX_F32v3_Normalize(gX_F32v3_Cross(forward, camera.camera3D.up));
+    gX_F32v3 forward = gX_F32v3_Normalize(gX_F32v3_Sub(camera.render3D.target, camera.render3D.position));
+    gX_F32v3 right = gX_F32v3_Normalize(gX_F32v3_Cross(forward, camera.render3D.up));
     gX_F32v3 upv = gX_F32v3_Cross(right, forward);
     gX_I32 active = splat->activeCount;
     if (active > (gX_I32)gX_SPLAT_MAX) active = (gX_I32)gX_SPLAT_MAX;
@@ -268,9 +268,9 @@ gX_I0 gX_RendererGFX_Splat_Draw(gX_RendererGFX *gfx)
     for (gX_I32 i = 0; i < active; i++)
     {
         gX_U32 index = (gX_U32)i;
-        gX_F32 relX = splat->posX[index] - camera.camera3D.position.x;
-        gX_F32 relY = splat->posY[index] - camera.camera3D.position.y;
-        gX_F32 relZ = splat->posZ[index] - camera.camera3D.position.z;
+        gX_F32 relX = splat->posX[index] - camera.render3D.position.x;
+        gX_F32 relY = splat->posY[index] - camera.render3D.position.y;
+        gX_F32 relZ = splat->posZ[index] - camera.render3D.position.z;
         gX_F32 viewX = relX * right.x + relY * right.y + relZ * right.z;
         gX_F32 viewY = relX * upv.x + relY * upv.y + relZ * upv.z;
         gX_F32 viewZ = relX * forward.x + relY * forward.y + relZ * forward.z;

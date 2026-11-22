@@ -776,7 +776,8 @@ gX_I0 gX_RendererWater_DrawVelocity(gX_RendererWater *water,
     depthWasEnabled = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
     gX_RHI_Disable(gX_RHI_DEPTH_TEST);
     gX_RHI_Shader_Use(water->shader.id);
-    water_upload_uniforms(water, &camera.camera3D);
+    //ai: velocity is rendered only from the GFX pass; use its render-only view.
+    water_upload_uniforms(water, &camera.render3D);
     if (water->shader_velocityModeLoc >= 0)
         gX_RHI_UniformInt(water->shader_velocityModeLoc, 1);
     if (water->shader_velocityCurrVPLoc >= 0)

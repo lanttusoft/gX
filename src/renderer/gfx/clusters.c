@@ -122,12 +122,11 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
     gX_I32 tilesX, gX_I32 tilesY)
 {
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position,
-        camera.camera3D.target, camera.camera3D.up);
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD,
+    gX_Matrix view = camera.renderView;
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD,
         aspect, camera.frustum.near, camera.frustum.far);
     const gX_F32 projScaleY = (gX_F32)maindata.renderHeight
-        / (2.0f * tanf(camera.camera3D.fovy * gX_DEG2RAD * 0.5f));
+        / (2.0f * tanf(camera.render3D.fovy * gX_DEG2RAD * 0.5f));
     gX_U32 usedCount = 0;
     memset(grid, 0, sizeof(gX_U32) * GX_CLUSTER_GRID_MAX * 2);
     gX_RendererGFX_ShadeLights *shade = &gfx->shadeLights;
@@ -144,7 +143,7 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
         usedCount++;
         gX_F32 cx = 0.0f, cy = 0.0f, sr = 0.0f;
         gX_I32 coverage = Cluster_LightScreen(light,
-            camera.camera3D.position, camera.frustum.near,
+            camera.render3D.position, camera.frustum.near,
             &view, &proj, projScaleY, maindata.renderWidth,
             maindata.renderHeight, &cx, &cy, &sr);
         if (coverage == 0) continue;
@@ -270,16 +269,16 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
         memset(projData, 0, sizeof(projData));
         {
             gX_F32 aspect = (gX_F32)rw / (gX_F32)rh;
-            gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
-            gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+            gX_Matrix view = camera.renderView;
+            gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
                 camera.frustum.near, camera.frustum.far);
-            const float projScaleY = (gX_F32)rh / (2.0f * tanf(camera.camera3D.fovy * gX_DEG2RAD * 0.5f));
+            const float projScaleY = (gX_F32)rh / (2.0f * tanf(camera.render3D.fovy * gX_DEG2RAD * 0.5f));
             for (gX_U32 slot = 0; slot < lightSpan; slot++) {
                 if (!shade->used[slot]) continue;
                 gX_RendererGFX_ShadeLight *light = &shade->lights[slot];
                 gX_F32 cx = 0.0f, cy = 0.0f, sr = 0.0f;
                 gX_I32 coverage = Cluster_LightScreen(light,
-                    camera.camera3D.position, camera.frustum.near,
+                    camera.render3D.position, camera.frustum.near,
                     &view, &proj, projScaleY, rw, rh, &cx, &cy, &sr);
                 if (coverage == 2) {
                     projData[slot*4 + 3] = 1.0f;

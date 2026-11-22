@@ -78,8 +78,8 @@ static gX_I0 Weather_VerticalBand(gX_RendererGFX_Weather *weather, gX_F32 *Botto
 {
     gX_F32 Height = weather->spawnTop - weather->floorY;
     if (Height <= 0.0f) Height = 1.0f;
-    *Bottom = fmaxf(weather->floorY, camera.camera3D.position.y - Height * 0.5f);
-    *Top = fmaxf(weather->floorY + Height, camera.camera3D.position.y + Height * 0.5f);
+    *Bottom = fmaxf(weather->floorY, camera.render3D.position.y - Height * 0.5f);
+    *Top = fmaxf(weather->floorY + Height, camera.render3D.position.y + Height * 0.5f);
 }
 
 //ai: populate the current spawning band; collision respawns start above its ceiling.
@@ -169,8 +169,8 @@ static gX_I0 Weather_RespawnFog(gX_RendererGFX_Weather *weather, gX_U32 index, g
     gX_F32 pickFour = (gX_F32)(weather->fogRng >> 8) * (1.0f / 16777216.0f);
     weather->fogPosX[index] = centerX + (pickOne * 2.0f - 1.0f) * weather->halfExtent * 2.0f;
     weather->fogPosZ[index] = centerZ + (pickTwo * 2.0f - 1.0f) * weather->halfExtent * 2.0f;
-    weather->fogPosY[index] = camera.camera3D.position.y - 1.80f + pickThree * 2.80f;
-    if (!initial) weather->fogPosY[index] = camera.camera3D.position.y - 1.80f + pickThree * 1.50f;
+    weather->fogPosY[index] = camera.render3D.position.y - 1.80f + pickThree * 2.80f;
+    if (!initial) weather->fogPosY[index] = camera.render3D.position.y - 1.80f + pickThree * 1.50f;
     weather->fogAlpha[index] = 0.50f + pickFour * 0.50f;
     weather->fogSize[index] = 0.70f + pickThree * 0.60f;
     return;
@@ -452,12 +452,12 @@ gX_I0 gX_RendererGFX_Weather_Update(gX_RendererGFX *gfx)
         if (step <= 0.0f) step = 0.0166667f;
     }
     weather->timeAccum += step;
-    gX_F32 dx = camera.camera3D.position.x - camera.camera3D.target.x;
-    gX_F32 dy = camera.camera3D.position.y - camera.camera3D.target.y;
-    gX_F32 dz = camera.camera3D.position.z - camera.camera3D.target.z;
+    gX_F32 dx = camera.render3D.position.x - camera.render3D.target.x;
+    gX_F32 dy = camera.render3D.position.y - camera.render3D.target.y;
+    gX_F32 dz = camera.render3D.position.z - camera.render3D.target.z;
     gX_F32 dist = sqrtf(dx * dx + dy * dy + dz * dz);
-    gX_F32 centerX = camera.camera3D.position.x;
-    gX_F32 centerZ = camera.camera3D.position.z;
+    gX_F32 centerX = camera.render3D.position.x;
+    gX_F32 centerZ = camera.render3D.position.z;
     gX_F32 spawnBottom, spawnTop;
     Weather_VerticalBand(weather, &spawnBottom, &spawnTop);
     if (gfx->state.ENABLE_SNOWFALL && weather->targetCount > 0
@@ -602,7 +602,7 @@ gX_I0 gX_RendererGFX_Weather_Update(gX_RendererGFX *gfx)
             weather->fogPosZ[index] += weather->fogWindZ * step;
             weather->fogPosX[index] = Weather_Wrap(weather->fogPosX[index], centerX, weather->halfExtent * 2.0f);
             weather->fogPosZ[index] = Weather_Wrap(weather->fogPosZ[index], centerZ, weather->halfExtent * 2.0f);
-            weather->fogPosY[index] = Weather_Wrap(weather->fogPosY[index], camera.camera3D.position.y - 0.40f, 1.40f);
+            weather->fogPosY[index] = Weather_Wrap(weather->fogPosY[index], camera.render3D.position.y - 0.40f, 1.40f);
         }
     }
     else weather->fogActive = 0;
@@ -637,9 +637,9 @@ gX_I0 gX_RendererGFX_Weather_Draw(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Weather *weather = &gfx->weather;
     if (!maindata.backendLoaded) return;
-    gX_Matrix view = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+    gX_Matrix view = camera.renderView;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
+    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
     gX_Matrix vp = gX_Matrix_Multiply(view, proj);
     if (gfx->state.ENABLE_SNOWFALL && weather->loaded && weather->renderProg > 0
         && weather->vao > 0 && weather->vbo > 0 && weather->activeCount > 0
@@ -761,17 +761,17 @@ gX_I0 gX_RendererGFX_Weather_Draw(gX_RendererGFX *gfx)
         for (gX_I32 i = 1; i < sprites; i++)
         {
             gX_U32 key = fogOrder[i];
-            gX_F32 keyDx = weather->fogPosX[key] - camera.camera3D.position.x;
-            gX_F32 keyDy = weather->fogPosY[key] - camera.camera3D.position.y;
-            gX_F32 keyDz = weather->fogPosZ[key] - camera.camera3D.position.z;
+            gX_F32 keyDx = weather->fogPosX[key] - camera.render3D.position.x;
+            gX_F32 keyDy = weather->fogPosY[key] - camera.render3D.position.y;
+            gX_F32 keyDz = weather->fogPosZ[key] - camera.render3D.position.z;
             gX_F32 keyDist = keyDx * keyDx + keyDy * keyDy + keyDz * keyDz;
             gX_I32 j = i - 1;
             while (j >= 0)
             {
                 gX_U32 cur = fogOrder[j];
-                gX_F32 curDx = weather->fogPosX[cur] - camera.camera3D.position.x;
-                gX_F32 curDy = weather->fogPosY[cur] - camera.camera3D.position.y;
-                gX_F32 curDz = weather->fogPosZ[cur] - camera.camera3D.position.z;
+                gX_F32 curDx = weather->fogPosX[cur] - camera.render3D.position.x;
+                gX_F32 curDy = weather->fogPosY[cur] - camera.render3D.position.y;
+                gX_F32 curDz = weather->fogPosZ[cur] - camera.render3D.position.z;
                 gX_F32 curDist = curDx * curDx + curDy * curDy + curDz * curDz;
                 if (curDist >= keyDist) break;
                 fogOrder[j + 1] = fogOrder[j];
@@ -779,9 +779,9 @@ gX_I0 gX_RendererGFX_Weather_Draw(gX_RendererGFX *gfx)
             }
             fogOrder[j + 1] = key;
         }
-        gX_F32v3 forward = gX_F32v3_Sub(camera.camera3D.target, camera.camera3D.position);
+        gX_F32v3 forward = gX_F32v3_Sub(camera.render3D.target, camera.render3D.position);
         forward = gX_F32v3_Normalize(forward);
-        gX_F32v3 right = gX_F32v3_Normalize(gX_F32v3_Cross(forward, camera.camera3D.up));
+        gX_F32v3 right = gX_F32v3_Normalize(gX_F32v3_Cross(forward, camera.render3D.up));
         gX_F32v3 upv = gX_F32v3_Cross(right, forward);
         gX_F32 *fogVertices = weather->fogUpload;
         for (gX_I32 i = 0; i < sprites; i++)
@@ -791,14 +791,14 @@ gX_I0 gX_RendererGFX_Weather_Draw(gX_RendererGFX *gfx)
             gX_F32 cx = weather->fogPosX[index];
             gX_F32 cy = weather->fogPosY[index];
             gX_F32 cz = weather->fogPosZ[index];
-            gX_F32 distDx = cx - camera.camera3D.position.x;
-            gX_F32 distDy = cy - camera.camera3D.position.y;
-            gX_F32 distDz = cz - camera.camera3D.position.z;
+            gX_F32 distDx = cx - camera.render3D.position.x;
+            gX_F32 distDy = cy - camera.render3D.position.y;
+            gX_F32 distDz = cz - camera.render3D.position.z;
             gX_F32 dist = sqrtf(distDx * distDx + distDy * distDy + distDz * distDz);
             gX_F32 distFade = 1.20f - dist / 25.0f;
             if (distFade > 1.0f) distFade = 1.0f;
             if (distFade < 0.15f) distFade = 0.15f;
-            gX_F32 heightFade = 1.50f - (cy - camera.camera3D.position.y + 2.0f) / 3.0f;
+            gX_F32 heightFade = 1.50f - (cy - camera.render3D.position.y + 2.0f) / 3.0f;
             if (heightFade > 1.0f) heightFade = 1.0f;
             if (heightFade < 0.30f) heightFade = 0.30f;
             gX_F32 alpha = weather->fogOpacity * weather->fogAlpha[index] * distFade * heightFade;

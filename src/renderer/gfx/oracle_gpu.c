@@ -399,16 +399,16 @@ static gX_U64 gX_OracleGPU_SampleSignature(gX_RendererGFX *gfx,
 {
     gX_U64 hash = 14695981039346656037ULL;
     hash = gX_OracleGPU_HashValue(hash, &sceneSignature, sizeof(sceneSignature));
-    hash = gX_OracleGPU_HashValue(hash, &camera.camera3D.position,
-        sizeof(camera.camera3D.position));
-    hash = gX_OracleGPU_HashValue(hash, &camera.camera3D.target,
-        sizeof(camera.camera3D.target));
-    hash = gX_OracleGPU_HashValue(hash, &camera.camera3D.up,
-        sizeof(camera.camera3D.up));
-    hash = gX_OracleGPU_HashValue(hash, &camera.camera3D.fovy,
-        sizeof(camera.camera3D.fovy));
-    hash = gX_OracleGPU_HashValue(hash, &camera.camera3D.projection,
-        sizeof(camera.camera3D.projection));
+    hash = gX_OracleGPU_HashValue(hash, &camera.render3D.position,
+        sizeof(camera.render3D.position));
+    hash = gX_OracleGPU_HashValue(hash, &camera.render3D.target,
+        sizeof(camera.render3D.target));
+    hash = gX_OracleGPU_HashValue(hash, &camera.render3D.up,
+        sizeof(camera.render3D.up));
+    hash = gX_OracleGPU_HashValue(hash, &camera.render3D.fovy,
+        sizeof(camera.render3D.fovy));
+    hash = gX_OracleGPU_HashValue(hash, &camera.render3D.projection,
+        sizeof(camera.render3D.projection));
     hash = gX_OracleGPU_HashValue(hash, &maindata.renderWidth,
         sizeof(maindata.renderWidth));
     hash = gX_OracleGPU_HashValue(hash, &maindata.renderHeight,
@@ -1075,8 +1075,8 @@ gX_I0 gX_RendererGFX_OracleGPU_Draw(gX_RendererGFX *gfx)
                 && light->castShadows) ? 1.0f : 0.0f};
         pointCount++;
     }
-    forward = gX_OracleGPU_Normalize(gX_F32v3_Sub(camera.camera3D.target, camera.camera3D.position));
-    right = gX_OracleGPU_Normalize(gX_F32v3_Cross(forward, camera.camera3D.up));
+    forward = gX_OracleGPU_Normalize(gX_F32v3_Sub(camera.render3D.target, camera.render3D.position));
+    right = gX_OracleGPU_Normalize(gX_F32v3_Cross(forward, camera.render3D.up));
     up = gX_OracleGPU_Normalize(gX_F32v3_Cross(right, forward));
     sunDirection = gX_OracleGPU_Normalize(gX_F32v3_Scale(gfx->sun.dir, -1.0f));
     sunRadiance = (gX_F32v3){
@@ -1086,7 +1086,7 @@ gX_I0 gX_RendererGFX_OracleGPU_Draw(gX_RendererGFX *gfx)
             * (gX_F32)gfx->sun.diffuseTint.g / 255.0f,
         (gX_F32)gfx->sun.color.b / 255.0f * gfx->sun.brightness * gfx->sun.diffuseFactor
             * (gX_F32)gfx->sun.diffuseTint.b / 255.0f};
-    tanHalfFov = tanf(camera.camera3D.fovy * gX_DEG2RAD * 0.5f);
+    tanHalfFov = tanf(camera.render3D.fovy * gX_DEG2RAD * 0.5f);
     if (previewActive) {
         width = gpu->previewWidth;
         height = gpu->previewHeight;
@@ -1125,16 +1125,16 @@ gX_I0 gX_RendererGFX_OracleGPU_Draw(gX_RendererGFX *gfx)
     gX_RHI_SSBO_Bind(gpu->bvhSsbo, 3);
     gX_RHI_SSBO_Bind(gpu->bvhIndexSsbo, 4);
     gX_RHI_Uniform_Vec2(gpu->resolutionLoc, (gX_F32)width, (gX_F32)height);
-    gX_RHI_Uniform_Vec3(gpu->cameraPositionLoc, camera.camera3D.position.x,
-        camera.camera3D.position.y, camera.camera3D.position.z);
+    gX_RHI_Uniform_Vec3(gpu->cameraPositionLoc, camera.render3D.position.x,
+        camera.render3D.position.y, camera.render3D.position.z);
     gX_RHI_Uniform_Vec3(gpu->cameraForwardLoc, forward.x, forward.y, forward.z);
     gX_RHI_Uniform_Vec3(gpu->cameraRightLoc, right.x, right.y, right.z);
     gX_RHI_Uniform_Vec3(gpu->cameraUpLoc, up.x, up.y, up.z);
     gX_RHI_Uniform_Float(gpu->tanHalfFovLoc, tanHalfFov);
     gX_RHI_UniformInt(gpu->cameraProjectionLoc,
-        camera.camera3D.projection == gX_CAMERA_ORTHOGRAPHIC ? 1 : 0);
+        camera.render3D.projection == gX_CAMERA_ORTHOGRAPHIC ? 1 : 0);
     gX_RHI_Uniform_Float(gpu->orthoHalfHeightLoc,
-        camera.camera3D.fovy * 0.5f);
+        camera.render3D.fovy * 0.5f);
     gX_RHI_Uniform_Float(gpu->aspectLoc, aspect);
     gX_RHI_UniformInt(gpu->pointCountLoc, (gX_I32)pointCount);
     gX_RHI_UniformVec4(gpu->pointPositionsLoc, GX_ORACLE_GPU_MAX_POINT_LIGHTS,

@@ -67,6 +67,8 @@
 
 gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
 {
+    //ai: view effects are opt-in; reset also supplies deterministic defaults.
+    gX_RendererGFX_ViewEffect_Reset(&gfx->viewEffect);
     //opencode: zero all state flags first (heap allocation may leave garbage bits)
     memset(&gfx->state, 0, sizeof(gfx->state));
 
@@ -465,7 +467,8 @@ gX_I32 gX_RendererGFX_Render_Init(gX_RendererGFX_Render *render, gX_RendererGFX 
     {
         render->depthMap = false;
         render->clearColor = &gfx->sky.color;
-        render->camera = &camera.camera3D;
+        //ai: the main raster path consumes the render-only view camera.
+        render->camera = &camera.render3D;
         //opencode: when bloom is enabled, render the opaque scene to hdrScene
         //   (16-bit float) so the bloom composite can read it. Without this,
         //   the opaque pass only renders to sceneColorLDR (8-bit) and the

@@ -2966,15 +2966,14 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             && !gfx->state.ENABLE_TAA && !gfx->state.ENABLE_REFLECTIONS
             && !model->ownsMesh && isfinite(model->params.waveAmplitude)
             && model->params.waveAmplitude == 0.0f
-            && camera.camera3D.projection == gX_CAMERA_PERSPECTIVE;
+            && camera.render3D.projection == gX_CAMERA_PERSPECTIVE;
         gX_Matrix MeshMVP = {0};
         if (MeshCulling)
         {
             extern gX_Camera camera;
             gfx_model_mesh_bounds_ensure(model);
-            gX_Matrix View = gX_Matrix_LookAt(camera.camera3D.position,
-                camera.camera3D.target, camera.camera3D.up);
-            gX_Matrix Projection = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD,
+            gX_Matrix View = camera.renderView;
+            gX_Matrix Projection = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD,
                 (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight,
                 camera.frustum.near, camera.frustum.far);
             MeshMVP = gX_Matrix_Multiply(m.transform, View);

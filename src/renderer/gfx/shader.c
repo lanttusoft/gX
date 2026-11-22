@@ -778,22 +778,22 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //opencode: lightPosition = direction FROM surface TO light (= -sun.dir)
     gX_F32v3 lightDir = gX_F32v3_Scale(gfx->sun.dir, -1.0f);
     gX_Shader_SetValue_V3(shader->shader,shader->locations.lightPosLoc, lightDir);
-    gX_Shader_SetValue_V3(shader->shader,shader->locations.viewPosLoc,  camera.camera3D.position);
+    gX_Shader_SetValue_V3(shader->shader,shader->locations.viewPosLoc,  camera.render3D.position);
     
     gX_F32v2 res = (gX_F32v2){maindata.renderWidth,maindata.renderHeight};
     gX_Shader_SetValue_V2(shader->shader,shader->locations.resolutionLoc, res);
-    gX_Shader_SetValue_V3(shader->shader,shader->locations.cameraPositionLoc,   camera.camera3D.position);
-    gX_Shader_SetValue_V3(shader->shader,shader->locations.cameraTargetLoc,     camera.camera3D.target);
-    gX_Shader_SetValue_V3(shader->shader,shader->locations.cameraUpLoc,         camera.camera3D.up);
-    gX_Shader_SetValue_Float(shader->shader,shader->locations.cameraFovLoc,     camera.camera3D.fovy);
+    gX_Shader_SetValue_V3(shader->shader,shader->locations.cameraPositionLoc,   camera.render3D.position);
+    gX_Shader_SetValue_V3(shader->shader,shader->locations.cameraTargetLoc,     camera.render3D.target);
+    gX_Shader_SetValue_V3(shader->shader,shader->locations.cameraUpLoc,         camera.render3D.up);
+    gX_Shader_SetValue_Float(shader->shader,shader->locations.cameraFovLoc,     camera.render3D.fovy);
     //opencode: global time — drives the wave displacement (waveAmplitude > 0)
     if (shader->locations.gxTimeLoc >= 0)
         gX_Shader_SetValue_Float(shader->shader, shader->locations.gxTimeLoc, (gX_F32)gX_FrameTime_Get());
     //opencode: upload view/projection matrices (raylib doesn't update these for custom shaders)
     {
-        gX_Matrix viewMat = gX_Matrix_LookAt(camera.camera3D.position, camera.camera3D.target, camera.camera3D.up);
+        gX_Matrix viewMat = camera.renderView;
         gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-        gX_Matrix projMat = gX_Matrix_Perspective(camera.camera3D.fovy * gX_DEG2RAD, aspect,
+        gX_Matrix projMat = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
             camera.frustum.near, camera.frustum.far);
         gX_Shader_SetValue_Matrix(shader->shader, shader->locations.matViewLoc, viewMat);
         gX_Shader_SetValue_Matrix(shader->shader, shader->locations.matProjectionLoc, projMat);

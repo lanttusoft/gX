@@ -1083,6 +1083,19 @@ static gX_SchemaField gfx_taa_fields[] = {
     GX_SCHEMA_F32("blendFactor", gX_RendererGFX_TAA, blendFactor),
 };
 
+//ai: authored view-space shake parameters. Runtime sample time, matrix and
+//    reduced-motion state are not presets.
+static gX_SchemaField gfx_view_effect_fields[] = {
+    GX_SCHEMA_BOOL("enabled", gX_RendererGFX_ViewEffect, enabled),
+    GX_SCHEMA_F32("amplitude", gX_RendererGFX_ViewEffect, amplitude),
+    GX_SCHEMA_F32("angle", gX_RendererGFX_ViewEffect, angle),
+    GX_SCHEMA_F32("frequency", gX_RendererGFX_ViewEffect, frequency),
+    GX_SCHEMA_F32("phase", gX_RendererGFX_ViewEffect, phase),
+    GX_SCHEMA_U32("seed", gX_RendererGFX_ViewEffect, seed),
+    GX_SCHEMA_F32("decay", gX_RendererGFX_ViewEffect, decay),
+    GX_SCHEMA_F32("duration", gX_RendererGFX_ViewEffect, duration),
+};
+
 // ---------------------------------------------------------------------------
 // Field arrays — detail texture (3 fields)
 // ---------------------------------------------------------------------------
@@ -1144,6 +1157,9 @@ static gX_SchemaField gfx_root_fields[] = {
     GX_SCHEMA_OBJECT("taa",   gX_RendererGFX, taa,
                      gfx_taa_fields,
                      (gX_U32)(sizeof(gfx_taa_fields) / sizeof(gfx_taa_fields[0]))),
+    GX_SCHEMA_OBJECT("viewEffect", gX_RendererGFX, viewEffect,
+                     gfx_view_effect_fields,
+                     (gX_U32)(sizeof(gfx_view_effect_fields) / sizeof(gfx_view_effect_fields[0]))),
     GX_SCHEMA_OBJECT("sky",   gX_RendererGFX, sky,
                      gfx_sky_fields,
                      (gX_U32)(sizeof(gfx_sky_fields) / sizeof(gfx_sky_fields[0]))),
