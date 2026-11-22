@@ -66,6 +66,9 @@ check: all
 	python3 -m unittest discover -s scripts -p test_release.py
 	#ai: M4 — one retry, with first-verdict provenance.
 	python3 -m unittest discover -s scripts -p test_audit_summary.py
+	python3 -m unittest discover -s scripts -p test_audit_common.py
+	python3 -m unittest discover -s scripts -p test_gate_scratch.py
+	python3 -m unittest discover -s scripts -p test_disk_report.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: console layout/focus gates must reject missing telemetry and broken controls.
 	python3 -m unittest discover -s scripts -p test_console_shell_check.py
@@ -149,14 +152,14 @@ check: all
 	@echo "== [gX CI] Y2K cartridge =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/cartridge_check.py
 	@echo "== [gX CI] console shell =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_shell_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_osd_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_playback_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_ssaa_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_prism_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_ray1_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_particle_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_grain_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_shell -- python3 scripts/console_shell_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_osd -- python3 scripts/console_osd_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_playback -- python3 scripts/console_playback_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_ssaa -- python3 scripts/console_ssaa_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_prism -- python3 scripts/console_prism_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_ray1 -- python3 scripts/console_ray1_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_particle -- python3 scripts/console_particle_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_grain -- python3 scripts/console_grain_check.py
 	@echo "== [gX CI] GFX editor guide + layout =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_editor_guide_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_editor_layout_check.py
@@ -428,6 +431,9 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_release.py
 	#ai: M4 — one retry, with first-verdict provenance.
 	python3 -m unittest discover -s scripts -p test_audit_summary.py
+	python3 -m unittest discover -s scripts -p test_audit_common.py
+	python3 -m unittest discover -s scripts -p test_gate_scratch.py
+	python3 -m unittest discover -s scripts -p test_disk_report.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: display-free rejection controls for console layout and controller traversal.
 	python3 -m unittest discover -s scripts -p test_console_shell_check.py
@@ -573,7 +579,7 @@ check-fast: all
 	@echo "== [gX fast] devcube lab module =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_devcube_check.py
 	@echo "== [gX fast] editor host toolbar =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/editor_host_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name editor_host -- python3 scripts/editor_host_check.py
 	@echo "== [gX fast] GUI editor usability =="
 	python3 scripts/gui_editor_check.py
 	@echo "== [gX fast] editor input arbitration =="
@@ -896,7 +902,7 @@ cursor-check: all
 
 editor-host-check: all
 	@echo "== [gX CI] editor host toolbar =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/editor_host_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name editor_host -- python3 scripts/editor_host_check.py
 	@echo "== [gX CI] GUI editor usability =="
 	python3 scripts/gui_editor_check.py
 	@echo "== [gX CI] GFX editor guide =="
@@ -1526,14 +1532,14 @@ console-check: all
 	python3 -m unittest discover -s scripts -p test_console_particle_check.py
 	python3 -m unittest discover -s scripts -p test_console_ssaa4x_probe.py
 	python3 -m unittest discover -s scripts -p test_console_grain_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_shell_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_osd_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_playback_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_ssaa_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_prism_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_ray1_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_particle_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/console_grain_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_shell -- python3 scripts/console_shell_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_osd -- python3 scripts/console_osd_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_playback -- python3 scripts/console_playback_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_ssaa -- python3 scripts/console_ssaa_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_prism -- python3 scripts/console_prism_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_ray1 -- python3 scripts/console_ray1_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_particle -- python3 scripts/console_particle_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_grain -- python3 scripts/console_grain_check.py
 
 #ai: one-off GX-I008 4x SSAA probe; never part of the admission matrix.
 .PHONY: ssaa4x-probe
@@ -2290,6 +2296,12 @@ tools-check:
 	@echo "== [gX CI] tool registry =="
 	python3 -m unittest discover -s scripts -p test_tool_index.py
 	python3 scripts/tool_index.py --check
+
+#ai: GX-I123 report-only generated-file budget; no deletion.
+.PHONY: disk-check
+disk-check:
+	@echo "== [gX tooling] generated-file disk budget =="
+	python3 scripts/disk_report.py
 
 #ai: clang-tidy diff gate; tooling tier (clang-tidy + clang-tidy-diff required).
 .PHONY: lint-check

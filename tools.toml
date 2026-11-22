@@ -267,3 +267,23 @@ docs = ["docs/static_analysis.md"]
 status = "stable"
 owner = "tooling"
 ideas = []
+
+[tool.disk-report]
+path = "scripts/disk_report.py"
+purpose = "Report scratch, build, shader-cache and rescue usage against budgets without deleting"
+kind = "analysis"
+gate = ""
+docs = ["docs/disk_budget.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I123"]
+
+[tool.gate-scratch]
+path = "scripts/gate_scratch.py"
+purpose = "Run one gate against a per-run GX_SCRATCH and clean it on success"
+kind = "runner"
+gate = ""
+docs = ["docs/disk_budget.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I123"]

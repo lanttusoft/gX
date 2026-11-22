@@ -7,6 +7,7 @@
 #   and must keep the first verdict and duration in the report.
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -75,15 +76,20 @@ class RetryPolicyTests(unittest.TestCase):
             tier = "full"
             group = "content"
             '''), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
         result = subprocess.run(
             [sys.executable,
              str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
              "--manifest", str(manifest), "--only", "flaky",
              "--jobs", "2", "--no-cache", "--json", str(report)],
-            cwd=gate_manifest.ROOT, text=True,
+            cwd=gate_manifest.ROOT, env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
         attempts = int(counter.read_text())
         data = json.loads(report.read_text()) if report.is_file() else {}
+        self.assertEqual(
+            list((root / "scratch").glob("gx_gate_*")), [],
+            result.stdout)
         return result, attempts, data.get("gates", [{}])[0]
 
     def test_one_retry_succeeds_and_records_first_verdict(self):
@@ -202,6 +208,87 @@ pathlib.Path(sys.argv[1]).write_text("ran", encoding="utf-8")
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertTrue(marker.exists())
             self.assertEqual(record["status"], "PASS")
+
+
+#ai: GX-I123 — the summary runner gives every gate its own GX_SCRATCH and
+#   removes it on success; failures and --keep-evidence retain it.
+class ScratchRetentionTests(unittest.TestCase):
+    GATE = '''\
+import os
+import pathlib
+import sys
+
+root = pathlib.Path(os.environ["GX_SCRATCH"])
+(root / "marker.txt").write_text("kept\\n", encoding="utf-8")
+pathlib.Path(sys.argv[1]).write_text(str(root), encoding="utf-8")
+sys.exit(int(sys.argv[2]))
+'''
+
+    def run_summary(self, fail, keep=False):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the runner fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "scratch_gate.py"
+        script.write_text(self.GATE, encoding="utf-8")
+        marker = root / "scratch.txt"
+        report = root / "report.json"
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+            retries = 0
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.scratch]
+            script = {json.dumps(relative)}
+            args = [{json.dumps(str(marker))}, "{fail}"]
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        command = [sys.executable,
+                   str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+                   "--manifest", str(manifest), "--only", "scratch",
+                   "--no-cache", "--json", str(report)]
+        if keep:
+            command.append("--keep-evidence")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        result = subprocess.run(command, cwd=gate_manifest.ROOT,
+                                env=environment, text=True,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=60)
+        data = json.loads(report.read_text()) if report.is_file() else {}
+        recorded = Path(marker.read_text()) if marker.is_file() else None
+        if recorded is not None:
+            self.addCleanup(shutil.rmtree, recorded, ignore_errors=True)
+        return result, recorded, data.get("gates", [{}])[0]
+
+    def test_success_cleans_scratch(self):
+        result, recorded, record = self.run_summary(0)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIsNotNone(recorded)
+        self.assertFalse(recorded.exists())
+        self.assertNotIn("scratch", record)
+
+    def test_failure_keeps_scratch(self):
+        result, recorded, record = self.run_summary(1)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertTrue(recorded.is_dir())
+        self.assertTrue((recorded / "marker.txt").is_file())
+        self.assertEqual(record.get("scratch"), str(recorded))
+        self.assertIn("evidence", result.stdout)
+
+    def test_keep_evidence_retains_success(self):
+        result, recorded, record = self.run_summary(0, keep=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(recorded.is_dir())
+        self.assertEqual(record.get("scratch"), str(recorded))
 
 
 if __name__ == "__main__":

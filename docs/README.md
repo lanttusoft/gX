@@ -231,6 +231,8 @@ Start here:
 - [Asset provenance intake reports](asset_clearance.md)
 - [Attribution audit — code and systems](attribution_audit.md)
 - [gX debugging](debugging.md)
+- [Generated-file retention and disk budget](disk_budget.md) — per-run gate
+  scratch cleanup, failure evidence retention and report-only budgets.
 - [Local diagnostics report](diagnostics.md) — local-only quick machine and
   engine report, anonymous default, explicit identifier opt-in and no upload.
 - [Gate memory and audit/test unification](gate_memory.md)
@@ -246,4 +248,6 @@ The audit gate matrix is defined in `gates.toml`; each gate documents its own co
 Audit and benchmark scripts write disposable evidence under
 `${GX_SCRATCH:-/tmp/opencode}`. Documents that quote a path below that root
 describe a session-local capture, not a shipped resource; set `GX_SCRATCH` to
-relocate the scratch tree on another machine.
+relocate the scratch tree on another machine. Gates that use
+`audit.scratch_run` remove their own run on success; failed runs stay for
+debugging. See [generated-file retention](disk_budget.md).

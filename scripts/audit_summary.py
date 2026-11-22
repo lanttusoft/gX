@@ -15,8 +15,10 @@ import argparse
 import concurrent.futures
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -208,6 +210,8 @@ def main():
                         help="clear the gate cache before running")
     parser.add_argument("--explain", action="store_true",
                         help="print why each uncached gate will run")
+    parser.add_argument("--keep-evidence", action="store_true",
+                        help="keep per-gate scratch dirs even when the gate passes")
     args = parser.parse_args()
 
     try:
@@ -289,11 +293,16 @@ def main():
                       flush=True)
         elif args.explain:
             print(f"{name:20s} run (cache={cache_policy})", flush=True)
+        audit.SCRATCH.mkdir(parents=True, exist_ok=True)
+        gate_scratch = Path(tempfile.mkdtemp(
+            prefix=f"gx_gate_{name}_", dir=audit.SCRATCH))
+        gate_environment = dict(environment)
+        gate_environment["GX_SCRATCH"] = str(gate_scratch)
         start = time.perf_counter()
         try:
             result = subprocess.run(
                 ["python3", str(script_path)] + script_args,
-                cwd=audit.ROOT, env=environment, text=True,
+                cwd=audit.ROOT, env=gate_environment, text=True,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 timeout=args.timeout)
             output = audit.strip_ansi(result.stdout)
@@ -305,10 +314,29 @@ def main():
             status = "FAIL"
             verdict = f"timeout after {args.timeout:.0f}s"
         seconds = round(time.perf_counter() - start, 2)
+        keep_scratch = args.keep_evidence or audit.keep_evidence()
+        if ok and not keep_scratch:
+            shutil.rmtree(gate_scratch, ignore_errors=True)
+        if gate_scratch.exists() and not ok:
+            try:
+                empty = not any(gate_scratch.iterdir())
+            except OSError:
+                empty = False
+            if empty:
+                try:
+                    gate_scratch.rmdir()
+                except OSError:
+                    pass
+        scratch = str(gate_scratch) if gate_scratch.exists() else ""
+        if scratch:
+            print(f"{name:20s} evidence {scratch}", flush=True)
         if ok and use_gate_cache:
             audit_cache.store(cache, name, key, seconds, verdict, script, parts)
-        return {"gate": name, "ok": ok, "status": status, "seconds": seconds,
-                "verdict": verdict}
+        record = {"gate": name, "ok": ok, "status": status,
+                  "seconds": seconds, "verdict": verdict}
+        if scratch:
+            record["scratch"] = scratch
+        return record
 
     summary_start = time.perf_counter()
     print(f"audit summary: {len(ordered)} gates"
@@ -338,10 +366,13 @@ def main():
                 continue
             print(f"{record['gate']:20s} retry-sequential "
                   f"({record['verdict']})", flush=True)
+            first_scratch = record.get("scratch", "")
             retry = run_gate(gate_by_name[record["gate"]])
             retry["retried"] = True
             retry["first_verdict"] = record["verdict"]
             retry["first_seconds"] = record["seconds"]
+            if first_scratch:
+                retry["first_scratch"] = first_scratch
             retry["seconds"] += record["seconds"]
             retry["parallel_verdict"] = record["verdict"]
             retry["verdict"] += " (sequential retry)"

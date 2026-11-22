@@ -17,7 +17,6 @@ import json
 from pathlib import Path
 import re
 import sys
-import tempfile
 
 import numpy as np
 
@@ -345,9 +344,7 @@ def source_checks():
             raise RuntimeError(f"cutout source wiring missing: {needle}")
 
 
-def checks(out, binary):
-    out.mkdir(parents=True, exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
+def checks_run(run, binary):
     source_checks()
     report = {}
     for mode in ("sun", "point"):
@@ -381,10 +378,17 @@ def checks(out, binary):
           f"discard={point['discard_count']}")
 
 
+def checks(out, binary, keep=False):
+    with audit.scratch_run("cutout_shadow_check", root=out, keep=keep) as run:
+        checks_run(run, binary)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=BIN)
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--keep-evidence", action="store_true",
+                        help="keep the run directory on success")
     args = parser.parse_args()
     if not args.binary.is_file():
         print(f"CUTOUT_SHADOW_CHECK: missing binary {args.binary}",
@@ -392,7 +396,8 @@ def main():
         return 1
     try:
         with audit.settings_preserved():
-            checks(args.out.resolve(), args.binary.resolve())
+            checks(args.out.resolve(), args.binary.resolve(),
+                   args.keep_evidence)
     except (OSError, RuntimeError) as error:
         print(f"CUTOUT_SHADOW_CHECK: FAIL — {error}", file=sys.stderr)
         return 1

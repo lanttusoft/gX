@@ -11,9 +11,11 @@ and inputs stay in `gates.toml`.
 | `certify` | evidence | Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts | `scripts/certify.py` | certify-check | experimental | tooling | [certification.md](certification.md) | GX-I071 |
 | `comment-audit` | gate | Parse comment attribution tags, classify unmarked/body comments and gate private material | `scripts/comment_audit.py` | comment-audit | experimental | tooling | [comment_attribution.md](comment_attribution.md) | GX-I121 |
 | `compute-shader` | gate | Pin compute shader versions/workgroups/bindings, C dispatch/fallback and offline compile | `scripts/compute_shader_check.py` | compute-shader | experimental | renderer | [compute_shaders.md](compute_shaders.md) | GX-I121 |
+| `disk-report` | analysis | Report scratch, build, shader-cache and rescue usage against budgets without deleting | `scripts/disk_report.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
 | `evidence-capture` | evidence | Capture command exit status and hashed logs into an evidence bundle | `scripts/evidence_capture.py` | - | experimental | tooling | [certification.md](certification.md) | GX-I071 |
 | `gate-capabilities` | analysis | Probe optional gate capabilities without installing dependencies | `scripts/gate_capabilities.py` | - | experimental | tooling | [gate_memory.md](gate_memory.md) | GX-I071 |
 | `gate-manifest` | runner | List, plan, run and explain gates from gates.toml | `scripts/gates.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
+| `gate-scratch` | runner | Run one gate against a per-run GX_SCRATCH and clean it on success | `scripts/gate_scratch.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
 | `gfx-feature-editor-map` | analysis | Map renderer features to GFX editor controls, schema keys and UI tiers | `scripts/gfx_feature_editor_map.py` | gfx-feature-editor-map | experimental | gui | [gfx_feature_editor_map.md](gfx_feature_editor_map.md), [ui_maturity.md](ui_maturity.md) | GX-I073 |
 | `gfx-layout-analyzer` | analysis | Inventory GFX editor panels, controls, UX findings and Basic widget budgets | `scripts/gfx_layout_analyzer.py` | gfx-layout-analyzer | stable | gui | [gfx_editor_rework.md](gfx_editor_rework.md) | GX-I062 |
 | `gfx-scene-audit` | analysis | Classify scene objects and report conservative overlap/reflection findings | `scripts/gfx_scene_audit.py` | gfx-scene-audit | stable | gui | [gfx_scene_audit.md](gfx_scene_audit.md) | GX-I064 |
@@ -34,4 +36,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 26 tools.
+Total: 28 tools.

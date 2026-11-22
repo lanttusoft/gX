@@ -9,7 +9,6 @@ import copy
 import json
 from pathlib import Path
 import struct
-import tempfile
 
 import numpy as np
 
@@ -128,9 +127,7 @@ def compare(moved, fresh):
             'changed_1e-5': int((delta.max(axis=2) > 1e-5).sum())}
 
 
-def checks(out, binary, preset_path=None, keep_ao=False):
-    out.mkdir(parents=True, exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix='run_', dir=out))
+def checks_run(run, binary, preset_path=None, keep_ao=False):
     native(run)
     if preset_path:
         preset = json.loads(preset_path.read_text())
@@ -172,12 +169,19 @@ def checks(out, binary, preset_path=None, keep_ao=False):
     print('GLASS_REFRACTION_CHECK: PASS native routing, immediate/settled full-opacity HDR freshness and refraction-effect controls')
 
 
+def checks(out, binary, preset_path=None, keep_ao=False, keep=False):
+    with audit.scratch_run("glass_refraction_check", root=out, keep=keep) as run:
+        checks_run(run, binary, preset_path, keep_ao)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', type=Path, default=audit.ROOT / 'build/gX_build')
     parser.add_argument('--out', type=Path, default=Path('/tmp/opencode/glass_refraction_check'))
     parser.add_argument('--preset', type=Path)
     parser.add_argument('--keep-ao', action='store_true', help='retain authored GTAO for unresolved-history diagnostics')
+    parser.add_argument('--keep-evidence', action='store_true', help='keep the run directory on success')
     args = parser.parse_args()
     with audit.settings_preserved():
-        checks(args.out.resolve(), args.binary.resolve(), args.preset, args.keep_ao)
+        checks(args.out.resolve(), args.binary.resolve(), args.preset,
+               args.keep_ao, args.keep_evidence)

@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -137,6 +138,43 @@ def settings_preserved():
     previous = settings.read_bytes() if settings.exists() else None
     with _settings_override(seed_bytes=previous):
         yield
+
+
+#ai: GX-I123 — per-run gate scratch. A passing run removes its own directory;
+#   a failure or GX_KEEP_EVIDENCE keeps it and prints the path. The helper only
+#   removes directories it created, never a caller's pre-existing path.
+def keep_evidence(value=None):
+    if value is None:
+        value = os.environ.get("GX_KEEP_EVIDENCE", "")
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+@contextlib.contextmanager
+def scratch_run(name, root=None, keep=None):
+    """Yield a run dir directly under root (default SCRATCH/name)."""
+    base = Path(root) if root is not None else (SCRATCH / name)
+    base_existed = base.exists()
+    base.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="run_", dir=base))
+    keep_run = keep_evidence(keep)
+    try:
+        yield run
+    except BaseException:
+        print(f"EVIDENCE: failure evidence kept at {run}", file=sys.stderr)
+        raise
+    else:
+        if keep_run:
+            print(f"EVIDENCE: kept at {run}")
+            return
+        shutil.rmtree(run, ignore_errors=True)
+        if run.exists():
+            print(f"EVIDENCE: cleanup incomplete at {run}",
+                  file=sys.stderr)
+        if not base_existed:
+            try:
+                base.rmdir()
+            except OSError:
+                pass
 
 
 #ai: M8 — console gates need a deterministic 320x240 Soft profile; an ignored
