@@ -70,6 +70,8 @@ typedef struct gX_RendererGFX_ShaderLocs {
     //   1 = Cook-Torrance + IBL (uses metallic/roughness/ao). Standard.frag
     //   branches between the two shading paths based on this uniform.
     gX_I32  usePBRLoc;
+    //ai: GX-I126 effective lighting model (0..4, -1 legacy fallthrough).
+    gX_I32  lightingModelLoc;
     //opencode: Paper 1 M2 — opt-in Lambert parity fixture gate. Production
     //   draws upload zero; the oracle fixture suppresses IBL/specular only.
     gX_I32  oracleDiffuseOnlyLoc;

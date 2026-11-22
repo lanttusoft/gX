@@ -5068,6 +5068,119 @@ static gX_I32 gX_Tests_SettingsUI(void) {
 }
 
 #if gX_ENABLE_RENDERER == 1
+static gX_I32 gX_Tests_LightingModel(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_RendererGFX gfx;
+    gX_RendererGFX_Model model;
+    memset(&gfx, 0, sizeof(gfx));
+    memset(&model, 0, sizeof(model));
+    gfx.state.shaderQuality = 1;
+    gfx.state.ENABLE_PHONG = 1;
+    model.params.lightingModel = gX_LIGHTING_MODEL_UNSET;
+    model.params.usePBR = 0;
+
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_PHONG)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: legacy Phong");
+        errors++;
+    }
+    gfx.state.ENABLE_GOURAUD = 1;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_GOURAUD)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: Gouraud precedence");
+        errors++;
+    }
+    model.params.usePBR = 1;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_GOURAUD)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: PBR beat Gouraud");
+        errors++;
+    }
+    gfx.state.ENABLE_GOURAUD = 0;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_PBR)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: legacy PBR alias");
+        errors++;
+    }
+    gfx.state.shaderQuality = 0;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_PHONG)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: legacy PBR at Low");
+        errors++;
+    }
+    gfx.state.shaderQuality = 1;
+    model.params.usePBR = 0;
+    gfx.state.ENABLE_PHONG = 0;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_UNSET)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: legacy fallthrough");
+        errors++;
+    }
+
+    gfx.state.ENABLE_GOURAUD = 1;
+    model.params.lightingModel = gX_LIGHTING_MODEL_UNLIT;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_UNLIT)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: explicit Unlit");
+        errors++;
+    }
+    model.params.lightingModel = gX_LIGHTING_MODEL_FLAT;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_FLAT)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: explicit Flat");
+        errors++;
+    }
+    model.params.lightingModel = gX_LIGHTING_MODEL_PHONG;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_PHONG)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: explicit Phong");
+        errors++;
+    }
+    model.params.lightingModel = gX_LIGHTING_MODEL_PBR;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_PBR)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: explicit PBR");
+        errors++;
+    }
+    gfx.state.shaderQuality = 0;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_PHONG)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: PBR at Low fallback");
+        errors++;
+    }
+    model.params.lightingModel = 99;
+    if (gX_RendererGFX_Model_LightingModel(&gfx, &model)
+            != gX_LIGHTING_MODEL_UNSET
+        || !model.lightingModelWarned)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: invalid authored value");
+        errors++;
+    }
+    if (strcmp((const char *)gX_RendererGFX_LightingModel_String(
+            gX_LIGHTING_MODEL_PBR), "PBR") != 0
+        || strcmp((const char *)gX_RendererGFX_LightingModel_String(
+            gX_LIGHTING_MODEL_UNSET), "Legacy") != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL FAIL: string table");
+        errors++;
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "LIGHTING MODEL tests: all passed");
+    return errors;
+}
+
 static gX_I1 gX_Tests_ViewEffect_MatrixFinite(const gX_Matrix *matrix)
 {
     const gX_F32 *values = &matrix->m0;
@@ -5322,6 +5435,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_AlbedoBlackContract();
     errors += gX_Tests_LightOrbit();
     errors += gX_Tests_ViewEffect();
+    errors += gX_Tests_LightingModel();
 #endif
     errors += gX_Tests_Wrap();
     errors += gX_Tests_GUI_TextLayout();

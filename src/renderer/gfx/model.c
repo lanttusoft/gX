@@ -840,6 +840,9 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     memset(model->params.poseOverrides, 0, sizeof(model->params.poseOverrides));
     //opencode: default to Phong (legacy) for backward compat with existing presets
     model->params.usePBR = false;
+    //ai: GX-I126 — absent authored model keeps the legacy resolver.
+    model->params.lightingModel = gX_LIGHTING_MODEL_UNSET;
+    model->lightingModelWarned = false;
     //ai: GX-I112 C1 is opt-in; legacy imports keep their raw-code samples.
     model->params.gltfColorDecode = false;
     //ai: per-model surface controls stay off for legacy presets.
@@ -1907,6 +1910,68 @@ gX_Color gX_RendererGFX_AlbedoTint_Apply(gX_Color base, gX_F32 albedo, gX_Color 
     out.a = base.a;
     return out;
 }
+//ai: GX-I126 — one authored model selection, with a distinct legacy state.
+const gX_I8 *gX_RendererGFX_LightingModel_String(gX_I32 model)
+{
+    switch (model)
+    {
+        case gX_LIGHTING_MODEL_UNLIT: return (const gX_I8 *)"Unlit";
+        case gX_LIGHTING_MODEL_FLAT: return (const gX_I8 *)"Flat";
+        case gX_LIGHTING_MODEL_GOURAUD: return (const gX_I8 *)"Gouraud";
+        case gX_LIGHTING_MODEL_PHONG: return (const gX_I8 *)"Phong";
+        case gX_LIGHTING_MODEL_PBR: return (const gX_I8 *)"PBR";
+        case gX_LIGHTING_MODEL_UNSET: return (const gX_I8 *)"Legacy";
+        default: return (const gX_I8 *)"undefined";
+    }
+}
+
+gX_I32 gX_RendererGFX_LightingModel_SceneModel(const gX_RendererGFX_State *state)
+{
+    if (!state) return gX_LIGHTING_MODEL_UNSET;
+    if (state->ENABLE_GOURAUD) return gX_LIGHTING_MODEL_GOURAUD;
+    if (state->ENABLE_PHONG
+        || (state->ENABLE_FLAT && !state->ENABLE_GOURAUD))
+        return gX_LIGHTING_MODEL_PHONG;
+    return gX_LIGHTING_MODEL_UNSET;
+}
+
+gX_I32 gX_RendererGFX_Model_LightingModel(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model)
+{
+    if (!gfx || !model) return gX_LIGHTING_MODEL_UNSET;
+
+    gX_I32 authored = model->params.lightingModel;
+    if (authored < gX_LIGHTING_MODEL_UNSET
+        || authored > gX_LIGHTING_MODEL_PBR)
+    {
+        if (!model->lightingModelWarned)
+        {
+            model->lightingModelWarned = true;
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "LIGHTING_MODEL: %s authored=%d outside -1..4 — using legacy resolver",
+                model->path, authored);
+        }
+        return gX_LIGHTING_MODEL_UNSET;
+    }
+    if (authored >= gX_LIGHTING_MODEL_UNLIT)
+    {
+        if (authored == gX_LIGHTING_MODEL_PBR
+            && gfx->state.shaderQuality < 1)
+            return gX_LIGHTING_MODEL_PHONG;
+        return authored;
+    }
+
+    gX_I32 sceneModel = gX_RendererGFX_LightingModel_SceneModel(&gfx->state);
+    if (sceneModel == gX_LIGHTING_MODEL_GOURAUD)
+        return sceneModel;
+    if (model->params.usePBR && gfx->state.shaderQuality >= 1)
+        return gX_LIGHTING_MODEL_PBR;
+    if (gfx->state.ENABLE_PHONG
+        || (gfx->state.ENABLE_FLAT && !gfx->state.ENABLE_GOURAUD))
+        return gX_LIGHTING_MODEL_PHONG;
+    return gX_LIGHTING_MODEL_UNSET;
+}
+
 //opencode: world matrix from params (scale → rotate → translate), shared by
 //   the draw path, frustum culling, and the skeleton debug overlay.
 gX_Matrix gX_RendererGFX_Model_WorldMatrix(const gX_RendererGFX_Model *model) {
@@ -2304,6 +2369,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.modelShininessLoc, model->params.shininess);
         if (rshader->locations.usePBRLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.usePBRLoc, model->params.usePBR);
+        if (rshader->locations.lightingModelLoc >= 0)
+            gX_Shader_SetValue_Int(shaderProg, rshader->locations.lightingModelLoc,
+                gX_RendererGFX_Model_LightingModel(gfx, model));
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.albedoMapScaleLoc, model->params.albedoMapScale);
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.albedoMapOffsetLoc, model->params.albedoMapOffset);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.albedoMapFactorLoc, model->params.albedoMapFactor);
@@ -3363,6 +3431,13 @@ gX_I0 gX_RendererGFX_Model_DrawInstanced(gX_RendererGFX *gfx, gX_U32 modelIndex,
         gX_Shader_SetValue_Int(gfx->shader.shader,
             gfx->shader.locations.flipNormalsLoc,
             model->params.flipNormals ? 1 : 0);
+    if (gfx->shader.locations.usePBRLoc >= 0)
+        gX_Shader_SetValue_Int(gfx->shader.shader,
+            gfx->shader.locations.usePBRLoc, model->params.usePBR);
+    if (gfx->shader.locations.lightingModelLoc >= 0)
+        gX_Shader_SetValue_Int(gfx->shader.shader,
+            gfx->shader.locations.lightingModelLoc,
+            gX_RendererGFX_Model_LightingModel(gfx, model));
 
     //opencode: upload instanceCount + instanceMatrices uniforms.
     //   instanceMatrices is uploaded element-by-element, each with GL_TRUE transpose.

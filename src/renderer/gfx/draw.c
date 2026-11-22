@@ -2159,6 +2159,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     if (gfx->shader.locations.usePBRLoc >= 0)
                         gX_Shader_SetValue_Int(gfx->shader.shader,
                             gfx->shader.locations.usePBRLoc, rmodel->params.usePBR);
+                    if (gfx->shader.locations.lightingModelLoc >= 0)
+                        gX_Shader_SetValue_Int(gfx->shader.shader,
+                            gfx->shader.locations.lightingModelLoc,
+                            gX_RendererGFX_Model_LightingModel(gfx, rmodel));
                     gX_Shader_SetValue_Float(gfx->shader.shader,
                         gfx->shader.locations.albedoFactorLoc, rmodel->params.albedo);
                     //opencode: planar fill carries the tinted albedo too —
@@ -3830,6 +3834,11 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
             gX_Shader_SetValue_Int(sha, locs->enableReflectionsLoc, 0);
             if (locs->usePBRLoc >= 0)
                 gX_Shader_SetValue_Int(sha, locs->usePBRLoc, 1);
+            //ai: decals keep their existing forced-PBR shading through the
+            //    explicit model selector, not the legacy alias.
+            if (locs->lightingModelLoc >= 0)
+                gX_Shader_SetValue_Int(sha, locs->lightingModelLoc,
+                    gX_LIGHTING_MODEL_PBR);
             gX_Shader_SetValue_Float(sha, locs->blendOpacityLoc,
                 (d->alpha >= 1.0f) ? 0.998f : d->alpha);
             for (gX_I32 mi = 0; mi < decalCopy.meshCount; mi++) {

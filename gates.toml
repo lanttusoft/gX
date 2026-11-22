@@ -626,6 +626,14 @@ group = "render"
 cache = "content"
 description = "material-maps audit gate."
 
+[gate.lighting-model]
+script = "lighting_model_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "Five-model teapot matrix; legacy=Phong, usePBR alias, PBR-Low=Phong."
+
 [gate.view-effect]
 script = "view_effect_check.py"
 args = []

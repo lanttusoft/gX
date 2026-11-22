@@ -314,6 +314,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   Model parameter `gltfColorDecode` (default false) applies that path to glTF
   base-color and emissive maps on load/reload. Normal, height, ORM, roughness,
   metalness and AO maps remain raw; legacy presets do not set the field.
+- `gX_RendererGFX_LightingModel_String` / `gX_RendererGFX_LightingModel_SceneModel`
+  / `gX_RendererGFX_Model_LightingModel` — canonical per-model lighting model
+  (`params.lightingModel`: Unlit 0, Flat 1, Gouraud 2, Phong 3, PBR 4; -1
+  legacy/unset). The model resolver keeps the old scene precedence for omitted
+  keys and falls explicit PBR back to Phong at Low quality without changing
+  the authored value.
 - `gX_RendererGFX_AlbedoTint_Apply` — applies per-model gain and tint to a
   material base color. A zero base or tint remains authored black; only a
   genuinely absent material color defaults to white at bind time.

@@ -36,6 +36,7 @@ extern "C" {
 
 //opencode: forward decl for add/remove functions (defined in gfx.h after model.h include)
 typedef struct gX_RendererGFX gX_RendererGFX;
+typedef struct gX_RendererGFX_State gX_RendererGFX_State;
 //ai: forward declaration breaks the gfx/model/shader header include cycle.
 typedef struct gX_RendererGFX_ShaderLocs gX_RendererGFX_ShaderLocs;
 
@@ -89,6 +90,19 @@ typedef struct gX_RendererGFX_MaterialOverride {
 
 //opencode: fixed pose-override capacity for authored per-bone transforms.
 #define gX_GFX_MODEL_POSE_OVERRIDES 8
+
+//ai: GX-I126 canonical lighting-model order. -1 is the legacy/unset state so
+//    an omitted preset key never means Unlit.
+typedef enum gX_RendererGFX_LightingModel {
+    gX_LIGHTING_MODEL_UNSET = -1,
+    gX_LIGHTING_MODEL_UNLIT = 0,
+    gX_LIGHTING_MODEL_FLAT = 1,
+    gX_LIGHTING_MODEL_GOURAUD = 2,
+    gX_LIGHTING_MODEL_PHONG = 3,
+    gX_LIGHTING_MODEL_PBR = 4
+} gX_RendererGFX_LightingModel;
+
+const gX_I8 *gX_RendererGFX_LightingModel_String(gX_I32 model);
 
 typedef struct gX_RendererGFX_Model_Parameters {
     gX_F32v3 pos;
@@ -151,6 +165,9 @@ typedef struct gX_RendererGFX_Model_Parameters {
     //   and Cook-Torrance PBR. Per-model flag, lets existing presets keep
     //   their Phong shading while new models opt into PBR.
     gX_I1   usePBR;
+    //ai: GX-I126 authored lighting model; -1 inherits the legacy scene/PBR
+    //    resolver, 0..4 select Unlit/Flat/Gouraud/Phong/PBR explicitly.
+    gX_I32  lightingModel;
     //ai: GX-I112 C1 — opt-in sRGB decode for glTF base-color/emissive maps.
     //    Data maps (normal/height/ORM/AO) remain raw. Default off for presets.
     gX_I1   gltfColorDecode;
@@ -392,6 +409,8 @@ typedef struct gX_RendererGFX_Model {
     gX_I1  qualitySaved;
     gX_I1  savedUsePBR;
     gX_I32 savedParallaxMode;
+    //ai: one diagnostic per model for an invalid authored lighting model.
+    gX_I1  lightingModelWarned;
     //opencode: generated-mesh model (gX_RendererGFX_Model_AddGeneratedMesh) —
     //   owns the mesh + material memory and must unload it
     gX_I1  ownsMesh;
@@ -417,6 +436,13 @@ typedef struct gX_RendererGFX_Model {
     gX_Matrix prevModelMat;
     gX_I1     prevModelValid;
 } gX_RendererGFX_Model;
+
+//ai: GX-I126 effective model resolver. SceneModel is the legacy global
+//    fallback; Model_LightingModel applies the per-model authored choice and
+//    the PBR-at-LOW fallback.
+gX_I32 gX_RendererGFX_LightingModel_SceneModel(const gX_RendererGFX_State *state);
+gX_I32 gX_RendererGFX_Model_LightingModel(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model);
 
 gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path);
 gX_I32 gX_RendererGFX_Model_Load(  gX_RendererGFX_Model *model, gX_RendererGFX *gfx);

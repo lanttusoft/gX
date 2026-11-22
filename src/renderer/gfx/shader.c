@@ -124,6 +124,7 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     //opencode: PBR toggle uniform — per-model selection between Blinn-Phong
     //   (legacy) and Cook-Torrance + IBL paths.
     GFX_SHADER_GETLOC(usePBR)
+    GFX_SHADER_GETLOC(lightingModel)
     GFX_SHADER_GETLOC(oracleDiffuseOnly)
     GFX_SHADER_GETLOC(oracleGgx)
     GFX_SHADER_GETLOC(oracleBounce)
@@ -817,6 +818,12 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     gX_Shader_SetValue_Int(shader->shader,shader->locations.enablePhongLoc,
         gfx->state.ENABLE_PHONG
             || (gfx->state.ENABLE_FLAT && !gfx->state.ENABLE_GOURAUD));
+    //ai: GX-I126 — non-model draws keep the legacy scene resolver; model draws
+    //    override this one uniform with their authored/effective model.
+    if (shader->locations.lightingModelLoc >= 0)
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.lightingModelLoc,
+            gX_RendererGFX_LightingModel_SceneModel(&gfx->state));
     if (shader->locations.enableFlatLoc >= 0)
         gX_Shader_SetValue_Int(shader->shader,shader->locations.enableFlatLoc, gfx->state.ENABLE_FLAT);
 

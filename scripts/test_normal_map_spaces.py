@@ -21,11 +21,11 @@ class NormalMapSpaceContract(unittest.TestCase):
         marker = "//opencode: full PBR/Phong path - used on raylib backend"
         main = cls.shader.index("void main()", cls.shader.index(marker))
         cls.phong = cls.shader[
-            cls.shader.index("} else if (enablePhong == 1) {", main):
+            cls.shader.index("} else if (lightingModel == 3) {", main):
             cls.shader.index("float shadowAttn", main)]
         cls.pbr = cls.shader[
-            cls.shader.index("} else if (usePBR == 1", main):
-            cls.shader.index("} else if (enablePhong == 1) {", main)]
+            cls.shader.index("} else if (lightingModel == 4)", main):
+            cls.shader.index("} else if (lightingModel == 3) {", main)]
 
     def test_calc_positions_selects_tangent_space_with_a_map(self):
         start = self.shader.index("void calc_positions(inout Positions pos)")

@@ -37,7 +37,7 @@ class PhongAmbientAlbedoContract(unittest.TestCase):
         marker = "//opencode: full PBR/Phong path - used on raylib backend"
         live_main = self.shader.index("void main()", self.shader.index(marker))
         phong_branch = self.shader.index(
-            "} else if (enablePhong == 1) {", live_main
+            "} else if (lightingModel == 3) {", live_main
         )
         branch_end = self.shader.index("float shadowAttn", phong_branch)
         branch = self.shader[phong_branch:branch_end]
@@ -50,7 +50,7 @@ class PhongAmbientAlbedoContract(unittest.TestCase):
         marker = "//opencode: full PBR/Phong path - used on raylib backend"
         live_main = self.shader.index("void main()", self.shader.index(marker))
         phong_branch = self.shader.index(
-            "} else if (enablePhong == 1) {", live_main
+            "} else if (lightingModel == 3) {", live_main
         )
         branch_end = self.shader.index("float shadowAttn", phong_branch)
         branch = self.shader[phong_branch:branch_end]

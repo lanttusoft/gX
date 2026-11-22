@@ -117,6 +117,8 @@ uniform int nonPlanarReflection = 0;
 uniform vec3 reflectionPlaneNormal = vec3(0.0, 1.0, 0.0);
 uniform float reflectionPlaneHeight = 0.0;
 uniform int usePBR = 0;
+//ai: GX-I126 effective model; -1 is the legacy fallthrough resolver.
+uniform int lightingModel = -1;
 //opencode: Paper 1 M2 — opt-in diffuse-only raster parity fixture.
 uniform int oracleDiffuseOnly = 0;
 //opencode: Paper 1 M3 — opt-in direct GGX parity fixture.
@@ -492,10 +494,20 @@ vec3 calc_normal(vec2 texCoords) {
     return gX_SafeNormalize(normal, vec3(0.0, 1.0, 0.0));
 }
 
+//ai: GX-I126 Flat uses the geometric face normal, oriented by the provoking
+//    vertex normal; degenerate triangles fall back to that vertex normal.
+vec3 gX_FaceNormal() {
+    vec3 face = cross(dFdx(fs_in.fragPosition), dFdy(fs_in.fragPosition));
+    if (dot(face, flatNormal) < 0.0) face = -face;
+    return gX_SafeNormalize(face,
+        gX_SafeNormalize(flatNormal, vec3(0.0, 1.0, 0.0)));
+}
+
 //opencode: SSR normal target — preserve the interpolated vertex normal and
 //   apply the material normal map in world space without changing production
 //   lighting's legacy tangent-space path.
 vec3 calc_ssr_normal(vec2 texCoords) {
+    if (lightingModel == 1) return gX_FaceNormal();
     vec3 normal = (enableFlat == 1) ? flatNormal : fs_in.fragNormal;
     if (length(normal) < 0.001) normal = vec3(0.0, 1.0, 0.0);
     if (GX_TANGENT_NORMAL) {
@@ -1581,18 +1593,14 @@ void main() {
         return;
     }
 
-    if (enableGouraud == 1) {
+    if (lightingModel == 2) {
         vec3 lit = color.rgb;
         if (enableMapAlbedo == 1 && hasAlbedoMap == 1) {
             vec2 coord = albedoMapScale * texcoord - albedoMapOffset;
             lit *= albedoMapFactor * gX_MaterialAlbedo(coord);
         }
         color.rgb = lit * fs_in.gouraudLight;
-    } else if (usePBR == 1
-#if QUALITY < 1
-        && false
-#endif
-    ) {
+    } else if (lightingModel == 4) {
         //opencode: Cook-Torrance PBR direct lighting path
 #if QUALITY < 1
         //opencode: LOW quality - this branch is dead; compiler eliminates it.
@@ -1893,7 +1901,7 @@ void main() {
             }
             color.rgb += emissive;
         }
-    } else if (enablePhong == 1) {
+    } else if (lightingModel == 3) {
         //opencode: inline simplified phong - avoids unbound sampler NaN on NVIDIA GLFW
         //   The full phong() function calls texture(cubeMap, ...), texture(ssaoMap, ...)
         //   which return NaN when the sampler has id=0 on compatibility profile.
@@ -2007,19 +2015,64 @@ void main() {
 
         float shadowAttn = 1.0 - shadow * 0.85;
         color.rgb = color.rgb * (ambient + sunDiffuse * shadowAttn + pointDiffuse + sunSpecular * shadowAttn + pointSpecular);
+    } else if (lightingModel == 1) {
+        //ai: GX-I126 Flat — face-normal ambient + direct diffuse, no mapped
+        //    normal, specular, cookies or shadows in this first slice.
+        vec3 faceN = gX_FaceNormal();
+        vec3 worldLdir = normalize(lightPosition);
+        vec3 ambient = (enableLightingAmbient == 1)
+            ? phong_ambient(texcoord) : vec3(0.0);
+        vec3 diffuse = vec3(0.0);
+        if (enableLightingDiffuse == 1) {
+            diffuse += phong_diffuse(faceN, worldLdir, sunColor,
+                sunBrightness, texcoord)
+                * (sunDiffuseFactor * sunDiffuseTint.rgb);
+            for (int i = 0; i < lightsAmount; i++) {
+                vec3 delta = L_POS(i) - fs_in.fragPosition;
+                float dist = length(delta);
+                if (dist <= 0.0001) continue;
+                if (L_SHADOWRANGE(i) > 0.0 && dist > L_SHADOWRANGE(i))
+                    continue;
+                if (L_TYPE(i) == 2) {
+                    vec3 worldLightDir = normalize(L_DIR(i));
+                    vec3 worldToFrag = normalize(
+                        fs_in.fragPosition - L_POS(i));
+                    float cosAng = max(dot(worldToFrag, worldLightDir), 0.0);
+                    float halfAngle = L_FOV(i) * 0.5 * 0.0174533;
+                    if (cosAng < cos(halfAngle)) continue;
+                }
+                float denom = L_ATTEN(i).x + L_ATTEN(i).y * dist
+                    + L_ATTEN(i).z * dist * dist;
+                if (denom <= 0.0) continue;
+                diffuse += phong_diffuse(faceN, delta / dist, L_COLOR(i),
+                    L_BRIGHT(i), texcoord) * (L_DIFF(i) / denom);
+            }
+        }
+        color.rgb = color.rgb * (ambient + diffuse);
+    } else if (lightingModel == 0) {
+        //ai: GX-I126 Unlit — tinted/textured base color plus the shared
+        //    emissive, alpha, detail, fog and display stages.
+        if (enableMapAlbedo == 1 && hasAlbedoMap == 1) {
+            vec2 coord = albedoMapScale * texcoord - albedoMapOffset;
+            color.rgb *= albedoMapFactor * gX_MaterialAlbedo(coord);
+        }
     }
     //opencode: add static baked irradiance after dynamic forward lighting and
     //   before reflection/refraction, so the map contributes to the base
     //   surface but does not overwrite view-dependent terms.
-    color.rgb += gX_LightmapContribution(baseColor.rgb, texcoord);
+    if (lightingModel != 0)
+        color.rgb += gX_LightmapContribution(baseColor.rgb, texcoord);
     //opencode: refraction + reflections - QUALITY >= 1 for refraction
+    //ai: Unlit receives neither screen-space path.
 #if QUALITY >= 1
-    if (enableRefraction == 1) refraction(color, normal, pos,
+    if (lightingModel != 0 && enableRefraction == 1) refraction(color, normal, pos,
         gX_TransmissionTint(baseColor.rgb, texcoord));
 #endif
-    if (enableReflections == 1 || planarReflection == 1) reflection(color, normal, pos);
+    if (lightingModel != 0
+        && (enableReflections == 1 || planarReflection == 1))
+        reflection(color, normal, pos);
     //opencode: emissive - add after reflections so it's visible on the lit surface
-    if (usePBR != 1) { // PBR path already handles emissive above
+    if (lightingModel != 4) { // the PBR branch already handles emissive above
         vec3 emissive = emissiveColor.rgb * emissiveFactor;
         if (hasEmissiveMap == 1) {
             vec2 coord = emissiveMapScale * fs_in.fragTexCoord - emissiveMapOffset;
@@ -2036,7 +2089,7 @@ void main() {
     //   Branchless (float casts) - the translator DCEs branched
     //   reassignments (verified in the planar block above). SSAO runs before
     //   fog so a fully fogged surface converges to the fog color.
-    {
+    if (lightingModel != 0) {
         float ssaoGate = (1.0 - float(mirrorFill)) * float(enableSSAO == 1);
         float ssaoFactor = mix(1.0, texture(ssaoMap, gl_FragCoord.xy / resolution).r, ssaoGate);
 
@@ -2202,7 +2255,8 @@ void main() {
     //opencode: per-pixel roughness in the alpha (MRT loc-1 is driver-broken)
     //opencode: alpha stores roughness for receivers; values above one mark
     //   surfaces that explicitly opt out of SSR without a new render target.
-    float ssrOutputAlpha = (receiveSSR == 1) ? ssrRoughness : 2.0;
+    float ssrOutputAlpha = (lightingModel == 0)
+        ? 2.0 : ((receiveSSR == 1) ? ssrRoughness : 2.0);
     finalColor = vec4(color.rgb, (blendOpacity < 0.999) ? color.a : ssrOutputAlpha);
     //opencode: M1 - roughness-alpha repair (transparent pass 2): emit the
     //   material roughness so SSR reads roughness, not blended opacity.

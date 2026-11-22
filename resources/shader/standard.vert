@@ -37,6 +37,8 @@ uniform int gX_UseSkinning = 0;
 uniform int flipNormals = 0;
 
 uniform int enableGouraud = 0;
+//ai: GX-I126 effective model; 2 = Gouraud, -1 = legacy fallthrough.
+uniform int lightingModel = -1;
 uniform vec4 sunColor, sunDiffuseTint, sunSpecularTint;
 uniform float sunBrightness, sunDiffuseFactor, sunSpecularFactor;
 //opencode: per-model material uniforms (replaces former UBO - glGetUniformBlockIndex
@@ -158,7 +160,7 @@ void main() {
 
     vs_out.lightspaceFragPosition = matLightSpace * vec4(vs_out.fragPosition, 1.0);
 
-    if (enableGouraud == 1) {
+    if (lightingModel == 2) {
         vec3 N = normalize(normalMat * localNormal);
         vec3 L = normalize(lightPosition);
         vec3 V = normalize(viewPosition - vs_out.fragPosition);

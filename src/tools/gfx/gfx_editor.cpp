@@ -181,6 +181,7 @@ typedef struct GfxMirrorSnapshot {
     gX_I8 path[256];
     gX_I1 valid;
     gX_I1 usePBR;
+    gX_I32 lightingModel;
     gX_I1 enableReflections;
     gX_I1 receiveSSR;
     gX_I1 planarReflection;
@@ -1768,6 +1769,7 @@ static gX_I32 gfx_primitive_add(gX_RendererGFX *gfx, gX_I32 type, gX_F32 size,
     gX_RendererGFX_Model *model = gfx_model_at(gfx, index);
     if (model) {
         model->params.usePBR = 1;
+        model->params.lightingModel = gX_LIGHTING_MODEL_PBR;
         model->params.metalness = 0.1f;
         model->params.roughness = 0.45f;
         model->params.albedoTint = (gX_Color){196, 226, 240, 255};
@@ -2733,6 +2735,8 @@ static gX_I1 gfx_prefab_capture(gX_RendererGFX *gfx, const gX_I8 *name,
         gfx_camera_json_vec3(entry, "rotation", model->params.rotation);
         json_object_object_add(entry, "usePBR",
             json_object_new_boolean(model->params.usePBR ? 1 : 0));
+        json_object_object_add(entry, "lightingModel",
+            json_object_new_int(model->params.lightingModel));
         json_object_object_add(entry, "metalness",
             json_object_new_double((gX_F64)model->params.metalness));
         json_object_object_add(entry, "roughness",
@@ -2965,6 +2969,9 @@ static gX_I32 gfx_prefab_place(gX_RendererGFX *gfx, const gX_I8 *path,
             gfx_camera_json_read_vec3(entry, "scale", &model->params.scale);
             gfx_camera_json_read_vec3(entry, "rotation", &model->params.rotation);
             model->params.usePBR = gfx_prefab_read_bool(entry, "usePBR", 1);
+            //ai: GX-I126 — old prefabs without the key keep the legacy resolver.
+            model->params.lightingModel =
+                gfx_prefab_read_i32(entry, "lightingModel", -1);
             model->params.metalness = gfx_prefab_read_f32(entry, "metalness", 0.0f);
             model->params.roughness = gfx_prefab_read_f32(entry, "roughness", 1.0f);
             model->params.enableReflections =
@@ -6124,6 +6131,7 @@ static gX_I0 gfx_model_material_preset(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_I32 preset) {
     if (!gfx || !model) return;
     model->params.usePBR = 1;
+    model->params.lightingModel = gX_LIGHTING_MODEL_PBR;
     model->params.enableReflections = preset == 1 ? 0 : 1;
     model->params.planarReflection = 0;
     model->params.nonPlanarReflection = 0;
@@ -6479,6 +6487,7 @@ static gX_I0 gfx_mirror_snapshot_store(gX_RendererGFX_Model *model)
     slot->model = s_selModel;
     snprintf((char *)slot->path, sizeof(slot->path), "%s", (const char *)model->path);
     slot->usePBR = model->params.usePBR;
+    slot->lightingModel = model->params.lightingModel;
     slot->enableReflections = model->params.enableReflections;
     slot->receiveSSR = model->params.receiveSSR;
     slot->planarReflection = model->params.planarReflection;
@@ -6508,6 +6517,7 @@ static gX_I0 gfx_mirror_snapshot_restore(gX_RendererGFX_Model *model)
         return;
     }
     model->params.usePBR = slot->usePBR;
+    model->params.lightingModel = slot->lightingModel;
     model->params.enableReflections = slot->enableReflections;
     model->params.receiveSSR = slot->receiveSSR;
     model->params.planarReflection = slot->planarReflection;
@@ -8076,17 +8086,21 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
     if (ImGui::CollapsingHeader("Material")) {
         gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_MATERIALS,
             "detail##materials", &settings.uiLevelMaterials);
-        gX_I1 pbr = model->params.usePBR ? 1 : 0;
-        if (ImGui::Checkbox("use PBR", (bool *)&pbr)) {
-            model->params.usePBR = pbr ? 1 : 0;
-            //opencode: PBR needs MEDIUM; LOW compiled direct-only PBR and
-            //   read as black metal / white porcelain. Raise on first use.
-            if (pbr && gfx->state.shaderQuality < 1) {
-                //opencode: the update guard raises and reloads; leave the
-                //   shaderQuality transition visible to it.
-                gfx->state.qualityPreset = 1;
-            }
-        }
+        //ai: GX-I126 — one canonical per-model selector; absent is legacy.
+        int authoredModel = model->params.lightingModel;
+        int lightingChoice = authoredModel < 0 ? 0 : authoredModel + 1;
+        const char *lightingModels[] = {
+            "Legacy (scene)", "Unlit", "Flat", "Gouraud", "Phong", "PBR"
+        };
+        if (ImGui::Combo("lighting model", &lightingChoice,
+                lightingModels, 6))
+            model->params.lightingModel = lightingChoice - 1;
+        if (model->params.lightingModel == gX_LIGHTING_MODEL_PBR
+            && gfx->state.shaderQuality < 1)
+            ImGui::TextDisabled("PBR renders as Phong at Low quality.");
+        if (model->params.lightingModel < 0)
+            ImGui::TextDisabled("Legacy alias: usePBR=%d",
+                model->params.usePBR ? 1 : 0);
         ImGui::DragFloat("albedo", &model->params.albedo, 0.01f, 0.0f, 2.0f);
         gfx_color_edit("albedo tint", &model->params.albedoTint);
         gX_I1 topTint = model->params.useTopTint ? 1 : 0;
@@ -8101,7 +8115,9 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
             if (ImGui::IsItemDeactivatedAfterEdit())
                 gfx_model_reload(gfx, model);
         }
-        if (model->params.usePBR) {
+        gX_I1 pbrUi = (model->params.lightingModel == gX_LIGHTING_MODEL_PBR)
+            || (model->params.lightingModel < 0 && model->params.usePBR);
+        if (pbrUi) {
             ImGui::DragFloat("metalness", &model->params.metalness, 0.01f, 0.0f, 1.0f);
             ImGui::DragFloat("roughness", &model->params.roughness, 0.01f, 0.0f, 1.0f);
             ImGui::DragFloat("ambient occlusion", &model->params.ao, 0.01f, 0.0f, 1.0f);
