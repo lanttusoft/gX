@@ -9,6 +9,7 @@
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,100 @@ def channel_means(image):
     return tuple(float(image[:, :, channel].mean()) for channel in range(3))
 
 
+def read_rt(path):
+    data = path.read_bytes()
+    if len(data) < 20 or data[:8] != b"GXRTF32\0":
+        raise RuntimeError(f"invalid RT dump header: {path}")
+    width, height, channels = struct.unpack_from("<III", data, 8)
+    values = np.frombuffer(data, dtype="<f4", offset=20)
+    if (width < 1 or height < 1 or channels not in (1, 4)
+            or values.size != width * height * channels):
+        raise RuntimeError(f"invalid RT dump payload: {path}")
+    return values.reshape(height, width, channels).copy()
+
+
+#ai: GX-I135 — camera and scene moved together must produce the same fog map;
+#   a world reconstruction that scales camera translation by W does not.
+def make_translation_fixtures(root):
+    base = json.loads(SOURCE_PRESET.read_text())
+    base["state"].update({
+        "ENABLE_VOLUME_FOG": True,
+        "ENABLE_FOG": False,
+        "ENABLE_SSR": False,
+        "ENABLE_SSAO": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_TAA": True,
+        "ENABLE_FXAA": False,
+        "ENABLE_GODRAYS": False,
+        "ENABLE_PARTICLES": False,
+        "ENABLE_LENS_FLARE": False,
+        "ENABLE_SHADOWS": False,
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_PLANAR_REFLECTIONS": False,
+        "ENABLE_MOTION_BLUR": False,
+        "ENABLE_DOF": False,
+        "ENABLE_RAW_OUTPUT": False,
+    })
+    base["fogVolume"].update({
+        "density": 0.02,
+        "heightFalloff": 1.2,
+        "scattering": 1.0,
+        "hgAsymmetry": 0.85,
+        "color": [255, 64, 64, 255],
+        "matchSceneFog": False,
+    })
+    base["camera"] = {
+        "position": [6.4, 4.0, 8.2],
+        "target": [0.0, 0.95, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "fovy": 45.0,
+        "projection": 0,
+    }
+    base["lights"] = []
+    translated = json.loads(json.dumps(base))
+    translated["camera"]["position"][0] += 10.0
+    translated["camera"]["target"][0] += 10.0
+    for model in translated.get("models", []):
+        params = model.setdefault("params", {})
+        position = list(params.get("pos", [0.0, 0.0, 0.0]))
+        position[0] += 10.0
+        params["pos"] = position
+    base_path = root / "translation_base.json"
+    translated_path = root / "translation_moved.json"
+    base_path.write_text(json.dumps(base, indent=2) + "\n")
+    translated_path.write_text(json.dumps(translated, indent=2) + "\n")
+    return base_path, translated_path
+
+
+#ai: GX-I135 — dump the native main fog map for a translated-camera A/B.
+def capture_fog_map(root, name, preset):
+    directory = root / name
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_RT_VIEW": "fog",
+        "GX_RT_DUMP_DIR": str(directory),
+        "GX_RT_DUMP_FRAME": "120",
+        "GX_RT_DUMP_COUNT": "1",
+        "GX_TONEMAP_TRACE": "1",
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene(
+            "--gfx", environment, width=1024, height=768, fps=None,
+            shot_frame=120, screenshot_dir=directory, timeout=120,
+            extra_args=("--gfx-editor",))
+    if result.returncode != 0:
+        raise RuntimeError(f"{name}: process failed ({result.returncode})\n"
+                           f"{result.stdout[-3000:]}")
+    dumps = list(directory.glob("*.gxrt"))
+    if not dumps:
+        raise RuntimeError(f"{name}: fog map dump missing\n"
+                           f"{result.stdout[-3000:]}")
+    return read_rt(dumps[0])
+
+
+
 def main():
     if not BIN.is_file():
         print(f"FOG_VOLUME_CHECK: binary missing: {BIN}", file=sys.stderr)
@@ -109,6 +204,25 @@ def main():
             blue_image, _ = capture(root, "blue", blue)
             match_image, _ = capture(root, "match_red", match_red)
             no_match_image, _ = capture(root, "no_match_blue", no_match_blue)
+
+            translation_base, translation_moved = make_translation_fixtures(root)
+            base_map = capture_fog_map(root, "translation_base",
+                                       translation_base)
+            moved_map = capture_fog_map(root, "translation_moved",
+                                        translation_moved)
+            if not (np.isfinite(base_map).all()
+                    and np.isfinite(moved_map).all()):
+                raise RuntimeError("translated fog map is not finite")
+            map_delta = np.abs(base_map - moved_map)
+            map_mean = float(map_delta.mean())
+            map_max = float(map_delta.max())
+            map_changed = float((map_delta.max(axis=2) > 1e-4).mean())
+            if (map_mean > 0.005 or map_max > 0.25
+                    or map_changed > 0.10):
+                raise RuntimeError(
+                    "fog does not survive a joint camera/scene translation: "
+                    f"mean={map_mean:.6f}, max={map_max:.6f}, "
+                    f"changed={map_changed:.4f}")
 
             for name, log in (("on", on_log), ("red", red_log)):
                 if ("FOG: gen linear" not in log
@@ -147,6 +261,8 @@ def main():
                   f"changed={visible_fraction:.2%}")
             print(f"  tint delta: mean={tint_delta:.3f}")
             print(f"  match scene fog: match={match_arm}, no_match={no_match_arm}")
+            print(f"  translation invariance: mean={map_mean:.6f}, "
+                  f"max={map_max:.6f}, changed={map_changed:.4f}")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"FOG_VOLUME_CHECK: FAIL: {error}", file=sys.stderr)
         return 1

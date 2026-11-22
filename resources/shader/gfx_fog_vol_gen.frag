@@ -76,6 +76,9 @@ vec3 worldFromDepth(float depth, vec2 uv) {
     vec4 clipPos = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec4 viewPos = invProjection * clipPos;
     viewPos.xyz /= viewPos.w;
+    //ai: the inverse view is affine; the reconstructed point must enter it
+    //    with w=1 or the camera translation is scaled by the projection W.
+    viewPos.w = 1.0;
     vec4 worldPos = invView * viewPos;
     return worldPos.xyz;
 }

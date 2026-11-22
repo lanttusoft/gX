@@ -494,7 +494,10 @@ def main():
             f"loaded state is not visible ({loaded_mean:.1f}/{loaded_std:.1f})")
 
         boot_mean, boot_std = image_stats(boot)
-        require(5.0 < boot_mean < 100.0,
+        #ai: GX-I135 corrected fog world reconstruction raises the Y2K boot
+        #    mean from 99.7 to 102.6 at the authored density; 110 keeps the
+        #    non-blank/overbright intent without pinning the old buggy render.
+        require(5.0 < boot_mean < 110.0,
             f"cartridge mean luma {boot_mean:.1f}")
         require(boot_std > 8.0, f"cartridge image is flat ({boot_std:.1f})")
         delta = float(np.abs(boot.astype(np.float32)

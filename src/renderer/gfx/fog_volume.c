@@ -321,6 +321,7 @@ static gX_I0 FogVolume_UploadPoints(gX_RendererGFX *gfx)
     return;
 }
 
+//ai: GX-I135 — main fog reconstructs against the TAA-jittered projection.
 gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 {
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
@@ -351,7 +352,10 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
     gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
-    gX_Matrix invProj = gX_Matrix_Invert(proj);
+    gX_Matrix jitterT = gX_Matrix_Translate(gfx->taa.jitter.x,
+        gfx->taa.jitter.y, 0.0f);
+    gX_Matrix projJ = gX_Matrix_Multiply(proj, jitterT);
+    gX_Matrix invProj = gX_Matrix_Invert(projJ);
 
     //opencode: sun direction toward light (negate sun.dir which is direction light travels)
     gX_F32v3 sunDir = gX_F32v3_Scale(gfx->sun.dir, -1.0f);
