@@ -17,7 +17,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/palette_check")
+OUT = audit.SCRATCH / "palette_check"
 RAW = OUT / "raw"
 SEED_ARGS = ("--seed", "424242")
 FIXTURE_WIDTH = 256

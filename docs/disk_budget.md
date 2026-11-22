@@ -72,7 +72,10 @@ grew to about 94 MiB from the remaining unadopted gates. After the second
 pass moved the remaining hardcoded roots to `audit.SCRATCH` and wrapped those
 gates, a fresh-`GX_SCRATCH` full `make check` retained **280 KiB**, consisting
 only of `gx_test_only.log` and `gx_test_only_kernel.log`; no gate evidence
-directories remained. The old pre-slice `/tmp/opencode` tree still contains
+directories remained. A third pass moved the remaining 36 gate scripts to
+`audit.SCRATCH` and wrapped the opt-in render checks; a fresh full check
+retained **476 KiB**, with only the test logs and a small `fog_sky_check`
+directory. The old pre-slice `/tmp/opencode` tree still contains
 about 94 MiB of historical evidence and was not deleted. `build/` remained
 about 1.6 GiB and the shader cache about 29 MiB; both are report-only until a
 cleanup policy is agreed.

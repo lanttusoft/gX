@@ -32,7 +32,7 @@ import audit_common as audit
 ROOT = audit.ROOT
 BUILD_DIR = ROOT / "build" / "compute"
 BIN = BUILD_DIR / "gX_build"
-DEFAULT_OUT = Path("/tmp/opencode/particle_velocity_check")
+DEFAULT_OUT = audit.SCRATCH / "particle_velocity_check"
 FRAME = "120"
 TIMEOUT = 300
 

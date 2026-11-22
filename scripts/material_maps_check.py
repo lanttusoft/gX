@@ -19,7 +19,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/material_maps")
+OUT = audit.SCRATCH / "material_maps"
 RAW = OUT / "raw"
 DETAIL_PRESET = ROOT / "resources/tools/gx_logo_brushed_plate.json"
 

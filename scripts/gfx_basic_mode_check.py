@@ -22,7 +22,7 @@ import gfx_layout_analyzer as hierarchy
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/gfx_basic_mode")
+OUT = audit.SCRATCH / "gfx_basic_mode"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 80

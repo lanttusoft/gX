@@ -21,7 +21,7 @@ import audit_common as audit
 from gfx_buffer_audit import read_dump
 
 
-OUT = Path("/tmp/opencode/sky_azimuth_check")
+OUT = audit.SCRATCH / "sky_azimuth_check"
 FRAME = 40
 WIDTH = 1024
 HEIGHT = 768

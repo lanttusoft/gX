@@ -29,7 +29,7 @@ BIN = audit.BIN
 
 #opencode: absolute geometry in this gate's assertions — keep the engine size.
 audit.keep_engine_size()
-OUT = Path("/tmp/opencode/horizon_check")
+OUT = audit.SCRATCH / "horizon_check"
 HALF_WIDTH = 100
 
 WATER_SKY_ROWS = (60, 150)

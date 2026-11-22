@@ -21,7 +21,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/mirror_check")
+OUT = audit.SCRATCH / "mirror_check"
 RAW = OUT / "raw"
 SEED_ARGS = ("--seed", "424242")
 

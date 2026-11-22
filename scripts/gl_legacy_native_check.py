@@ -33,7 +33,7 @@ import audit_common as audit
 
 
 BIN = audit.BIN
-DEFAULT_OUT = Path("/tmp/opencode/gl_legacy_native")
+DEFAULT_OUT = audit.SCRATCH / "gl_legacy_native"
 TIMEOUT = 240
 SHOT_FRAME = 60
 #opencode: every rung runs with all later effects off; only the context hook,

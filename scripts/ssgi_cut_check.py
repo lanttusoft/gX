@@ -20,7 +20,7 @@ import audit_common as audit
 from gfx_buffer_audit import read_dump
 
 
-OUT = Path("/tmp/opencode/ssgi_cut_check")
+OUT = audit.SCRATCH / "ssgi_cut_check"
 FIRST_FRAME = 40
 FRAME_COUNT = 12
 LAST_FRAME = FIRST_FRAME + FRAME_COUNT - 1

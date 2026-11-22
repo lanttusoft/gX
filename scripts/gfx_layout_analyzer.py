@@ -20,10 +20,12 @@ import re
 import sys
 from pathlib import Path
 
+import audit_common as audit
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE = ROOT / "src" / "tools" / "gfx" / "gfx_editor.cpp"
-DEFAULT_OUT = Path("/tmp/opencode/gfx_layout_analyzer")
+DEFAULT_OUT = audit.SCRATCH / "gfx_layout_analyzer"
 SECTION_RE = re.compile(
     r'(?:if\s*\(\s*)?ImGui::(CollapsingHeader|TreeNode|BeginTabItem)'
     r'\s*\(\s*"([^"]*)"')

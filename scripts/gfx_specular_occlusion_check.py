@@ -19,7 +19,7 @@ import audit_common as audit
 
 
 ROOT = audit.ROOT
-OUT = Path("/tmp/opencode/gfx_specular_occlusion")
+OUT = audit.SCRATCH / "gfx_specular_occlusion"
 FRAME = 40
 WIDTH = 1024
 HEIGHT = 768

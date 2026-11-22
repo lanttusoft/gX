@@ -33,7 +33,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/sky_render_check")
+OUT = audit.SCRATCH / "sky_render_check"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 8

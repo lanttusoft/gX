@@ -21,7 +21,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/gfx_scene_live_audit")
+OUT = audit.SCRATCH / "gfx_scene_live_audit"
 EDITOR_PRESET = ROOT / "resources" / "tools" / "gfx_editor.json"
 CUBE = "resources/model/primitive/cube.glb"
 SUMMARY_RE = re.compile(

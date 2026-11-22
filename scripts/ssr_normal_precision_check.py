@@ -126,7 +126,7 @@ def main():
     args = parser.parse_args()
     output = args.output
     if output is None:
-        parent = Path("/tmp/opencode/ssr_normal_precision_check")
+        parent = audit.SCRATCH / "ssr_normal_precision_check"
         parent.mkdir(parents=True, exist_ok=True)
         output = Path(tempfile.mkdtemp(prefix="run_", dir=parent))
     return 0 if capture(output, args.binary, args.before_binary) else 1

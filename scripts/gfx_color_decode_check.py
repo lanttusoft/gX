@@ -24,7 +24,7 @@ from glb_material_maps_check import fixture
 
 
 ROOT = audit.ROOT
-OUT = Path("/tmp/opencode/gfx_color_decode")
+OUT = audit.SCRATCH / "gfx_color_decode"
 WIDTH = 800
 HEIGHT = 600
 FRAME = 29

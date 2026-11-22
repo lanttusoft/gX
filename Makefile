@@ -164,7 +164,7 @@ check: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_editor_guide_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_editor_layout_check.py
 	@echo "== [gX CI] GFX editor scene audit =="
-	python3 scripts/gfx_scene_audit_check.py
+	python3 scripts/gate_scratch.py --name gfx_scene_audit -- python3 scripts/gfx_scene_audit_check.py
 	@echo "== [gX CI] teapot topology and normals =="
 	$(MAKE) -s teapot-normals-check
 	@echo "== [gX CI] reflection regions =="
@@ -182,11 +182,11 @@ check: all
 	@echo "== [gX CI] tool registry =="
 	$(MAKE) -s tools-check
 	@echo "== [gX CI] GFX editor live scene audit =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_scene_live_audit_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_scene_live_audit -- python3 scripts/gfx_scene_live_audit_check.py
 	@echo "== [gX CI] compressed texture sidecars =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name texture_assets -- python3 scripts/texture_assets_check.py
 	@echo "== [gX CI] glTF color decode vs data maps =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_color_decode -- python3 scripts/gfx_color_decode_check.py
 	#ai: ambient-only Phong shading must preserve albedo texture variation.
 	python3 scripts/test_phong_ambient_albedo.py
 	#ai: a double-clicked filepath name must exclude its trailing period.
@@ -555,7 +555,7 @@ check-fast: all
 	@echo "== [gX fast] compressed texture sidecars =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name texture_assets -- python3 scripts/texture_assets_check.py
 	@echo "== [gX fast] glTF color decode vs data maps =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_color_decode -- python3 scripts/gfx_color_decode_check.py
 	@echo "== [gX fast] secret scan + SBOM =="
 	python3 -m unittest discover -s scripts -p test_secret_scan.py
 	python3 -m unittest discover -s scripts -p test_sbom.py
@@ -581,7 +581,7 @@ check-fast: all
 	@echo "== [gX fast] editor host toolbar =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name editor_host -- python3 scripts/editor_host_check.py
 	@echo "== [gX fast] GUI editor usability =="
-	python3 scripts/gui_editor_check.py
+	python3 scripts/gate_scratch.py --name gui_editor -- python3 scripts/gui_editor_check.py
 	@echo "== [gX fast] editor input arbitration =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/editor_input_check.py
 	@echo "== [gX fast] GUI layout at 175% =="
@@ -904,7 +904,7 @@ editor-host-check: all
 	@echo "== [gX CI] editor host toolbar =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name editor_host -- python3 scripts/editor_host_check.py
 	@echo "== [gX CI] GUI editor usability =="
-	python3 scripts/gui_editor_check.py
+	python3 scripts/gate_scratch.py --name gui_editor -- python3 scripts/gui_editor_check.py
 	@echo "== [gX CI] GFX editor guide =="
 	python3 scripts/gfx_editor_guide_check.py
 	@echo "== [gX CI] GFX editor layout =="
@@ -935,7 +935,7 @@ gui-text-metric: all
 gfx-specular-occlusion-check: all
 	@echo "== [gX CI] specular occlusion =="
 	python3 -m unittest discover -s scripts -p test_gfx_specular_occlusion.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_specular_occlusion_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_specular_occlusion -- python3 scripts/gfx_specular_occlusion_check.py
 
 #ai: known-alpha 3D transparency conformance — two panes over a black clear,
 #   front/back-only controls, and the alpha-over composite prediction.
@@ -943,7 +943,7 @@ gfx-specular-occlusion-check: all
 transparency-check: all
 	@echo "== [gX CI] transparency conformance =="
 	python3 -m unittest discover -s scripts -p test_transparency_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/transparency_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name transparency -- python3 scripts/transparency_check.py
 
 #ai: deterministic generated material fixtures — manifest/dimensions, canonical
 #   flat normal, ramp orientation, unit-length normals, wrapped seams, bounded
@@ -1013,7 +1013,7 @@ water-depth-tint-check: all
 physics-water-entry-check: all
 	@echo "== [gX CI] physics water entry =="
 	python3 -m unittest discover -s scripts -p test_physics_water_entry_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/physics_water_entry_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name physics_water_entry -- python3 scripts/physics_water_entry_check.py
 
 #ai: reusable wading source — distance cadence, alternating feet and bounds.
 .PHONY: water-wade-check
@@ -1066,7 +1066,7 @@ texture-registry-check: all
 offscreen-reflection-check: all
 	@echo "== [gX CI] off-screen reflection witness =="
 	python3 -m unittest discover -s scripts -p test_offscreen_reflection_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/offscreen_reflection_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name offscreen_reflection -- python3 scripts/offscreen_reflection_check.py
 
 #ai: PBR light culling must retain a behind-camera light whose sphere still
 #    reaches visible geometry; the highlight is the visible witness.
@@ -1074,7 +1074,7 @@ offscreen-reflection-check: all
 light-culling-specular-check: all
 	@echo "== [gX CI] light culling specular =="
 	python3 -m unittest discover -s scripts -p test_light_culling_specular_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/light_culling_specular_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name light_culling_specular -- python3 scripts/light_culling_specular_check.py
 
 #ai: static GFX editor hierarchy/UX analyzer — panel/section/control tree,
 #   tier coverage, label findings and structural thresholds.
@@ -1096,7 +1096,7 @@ gfx-feature-editor-map-check:
 gfx-ui-domains-check:
 	@echo "== [gX CI] per-domain detail =="
 	python3 -m unittest discover -s scripts -p test_gfx_ui_domains_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_ui_domains_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_ui_domains -- python3 scripts/gfx_ui_domains_check.py
 
 #ai: Basic-mode surface — essential labs/sections, no advanced leakage, and
 #   100/175% layout fit.
@@ -1104,14 +1104,14 @@ gfx-ui-domains-check:
 gfx-basic-mode-check:
 	@echo "== [gX CI] GFX editor Basic mode =="
 	python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_basic_mode_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_basic_mode -- python3 scripts/gfx_basic_mode_check.py
 
 #ai: CPU-only scene object classifier/overlap detector for saved editor scenes.
 .PHONY: gfx-scene-audit-check
 gfx-scene-audit-check:
 	@echo "== [gX CI] GFX editor scene audit =="
 	python3 -m unittest discover -s scripts -p test_gfx_scene_audit.py
-	python3 scripts/gfx_scene_audit_check.py
+	python3 scripts/gate_scratch.py --name gfx_scene_audit -- python3 scripts/gfx_scene_audit_check.py
 
 #ai: teapot topology/normals — closed genus 1, hard normals only at the lid
 #   rim/knob, handle/spout roots and spout lip.
@@ -1125,21 +1125,21 @@ teapot-normals-check:
 gfx-preset-external-check:
 	@echo "== [gX CI] external presets =="
 	python3 -m unittest discover -s scripts -p test_gfx_preset_external_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_preset_external_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_preset_external -- python3 scripts/gfx_preset_external_check.py
 
 #ai: diagnostic reflection/refraction tile-region ledger (GX-I065).
 .PHONY: reflection-regions-check
 reflection-regions-check:
 	@echo "== [gX CI] reflection regions =="
 	python3 -m unittest discover -s scripts -p test_reflection_regions.py
-	python3 scripts/reflection_regions_check.py
+	python3 scripts/gate_scratch.py --name reflection_regions -- python3 scripts/reflection_regions_check.py
 
 #ai: live editor Scene Audit panel/headless trace — no preset save required.
 .PHONY: gfx-scene-live-audit-check
 gfx-scene-live-audit-check:
 	@echo "== [gX CI] GFX editor live scene audit =="
 	python3 -m unittest discover -s scripts -p test_gfx_scene_live_audit_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_scene_live_audit_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_scene_live_audit -- python3 scripts/gfx_scene_live_audit_check.py
 
 #opencode: text-shadow gate — themed tokens reach bitmap + SDF drawing,
 #   zeroed tokens disable cleanly, and text still fits with shadows forced.
@@ -1668,7 +1668,7 @@ textwriter-editor-check: all
 textwriter-render-check: all
 	@echo "== [gX CI] textwriter render matrix =="
 	python3 -m unittest discover -s scripts -p test_textwriter_render_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/textwriter_render_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name textwriter_render -- python3 scripts/textwriter_render_check.py
 
 #opencode: background editor — both open paths with scene routing, the panel
 #   draw trace, and the shipped sample preset staying loadable.
@@ -1687,20 +1687,20 @@ sky-editor-check: all
 sky-render-check: all
 	@echo "== [gX CI] sky render matrix =="
 	python3 -m unittest discover -s scripts -p test_sky_render_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/sky_render_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name sky_render -- python3 scripts/sky_render_check.py
 
 #ai: Reduce Motion removes the analog CRT/VHS/static glitch path; the clean
 #   input must stay static while the normal path remains animated.
 analog-reduced-check: all
 	@echo "== [gX CI] analog reduced-motion =="
 	python3 -m unittest discover -s scripts -p test_analog_reduced_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/analog_reduced_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name analog_reduced -- python3 scripts/analog_reduced_check.py
 
 #ai: colour-independence cue guard plus diagnostic colour-vision simulations.
 colour-independence-check: all
 	@echo "== [gX CI] colour-independence review =="
 	python3 -m unittest discover -s scripts -p test_colour_independence_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/colour_independence_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name colour_independence -- python3 scripts/colour_independence_check.py
 
 #opencode: UI audit — tool wiring matrix + panel conventions (+ captures with
 #   --capture DIR for the vision review recorded in docs/ui_audit.md).
@@ -1713,7 +1713,7 @@ ui-audit: all
 .PHONY: gui-editor-check
 gui-editor-check: all
 	@echo "== [gX CI] GUI editor usability =="
-	python3 scripts/gui_editor_check.py
+	python3 scripts/gate_scratch.py --name gui_editor -- python3 scripts/gui_editor_check.py
 
 #ai: v0.44.1 — cross-editor lifecycle/toolbars/lab cleanup gate.
 .PHONY: editor-system-check
@@ -1979,7 +1979,7 @@ material-maps-check: all
 .PHONY: gfx-color-decode-check
 gfx-color-decode-check: all
 	@echo "== [gX CI] glTF color decode vs data maps =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_color_decode_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_color_decode -- python3 scripts/gfx_color_decode_check.py
 
 #ai: pixel-level ambient Phong albedo regression uses a temporary owned checker GLB.
 .PHONY: phong-ambient-check

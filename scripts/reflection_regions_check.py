@@ -12,6 +12,8 @@
 import argparse
 import json
 from pathlib import Path
+
+import audit_common as audit
 import shutil
 import subprocess
 import sys
@@ -20,7 +22,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "reflection_regions.py"
 FIXTURE = ROOT / "resources" / "tools" / "gfx_reflection_regions.json"
-DEFAULT_OUT = Path("/tmp/opencode/reflection_regions_check")
+DEFAULT_OUT = audit.SCRATCH / "reflection_regions_check"
 
 
 def run(preset, out_dir):

@@ -12,6 +12,8 @@
 import argparse
 import json
 from pathlib import Path
+
+import audit_common as audit
 import shutil
 import subprocess
 import sys
@@ -20,7 +22,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "gfx_scene_audit.py"
 EDITOR_PRESET = ROOT / "resources" / "tools" / "gfx_editor.json"
-DEFAULT_OUT = Path("/tmp/opencode/gfx_scene_audit_check")
+DEFAULT_OUT = audit.SCRATCH / "gfx_scene_audit_check"
 CUBE = "resources/model/primitive/cube.glb"
 
 

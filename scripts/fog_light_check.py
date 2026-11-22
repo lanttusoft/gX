@@ -29,7 +29,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/opencode/foglight")
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else audit.SCRATCH / "foglight"
 CAPTURE_DIR = OUT / "raw"
 TIMEOUT = 120
 

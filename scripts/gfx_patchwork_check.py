@@ -37,7 +37,7 @@ from PIL import Image, ImageDraw, ImageFont
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/gfx_patchwork")
+OUT = audit.SCRATCH / "gfx_patchwork"
 DEFAULT_SIZE = "320x320"
 DEFAULT_CROP = 64
 DEFAULT_FRAMES = 30

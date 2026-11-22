@@ -27,7 +27,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-DEFAULT_OUT = Path("/tmp/opencode/gfx_grid_check")
+DEFAULT_OUT = audit.SCRATCH / "gfx_grid_check"
 TIMEOUT = 180
 
 

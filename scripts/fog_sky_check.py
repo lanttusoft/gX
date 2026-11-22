@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/fog_sky_check")
+OUT = audit.SCRATCH / "fog_sky_check"
 WIDTH = 960
 HEIGHT = 640
 FRAMES = 90

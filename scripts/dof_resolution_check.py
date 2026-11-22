@@ -17,7 +17,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/dof_resolution_check")
+OUT = audit.SCRATCH / "dof_resolution_check"
 RAW = OUT / "raw"
 SEED_ARGS = ("--seed", "424242")
 RESOLUTIONS = {"full": "0", "half": "1", "quarter": "2"}

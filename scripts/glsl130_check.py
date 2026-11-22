@@ -22,7 +22,7 @@ import numpy as np
 import audit_common as audit
 
 
-DEFAULT_OUT = Path("/tmp/opencode/glsl130_check")
+DEFAULT_OUT = audit.SCRATCH / "glsl130_check"
 TIMEOUT = 120
 SHOT_FRAME = 60
 #opencode: the production baseline runs with every later effect off; the rows

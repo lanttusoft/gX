@@ -17,7 +17,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/interlace_check")
+OUT = audit.SCRATCH / "interlace_check"
 RAW = OUT / "raw"
 SEED_ARGS = ("--seed", "424242")
 MODES = {"off": "0", "horizontal": "1", "vertical": "2", "dot": "3"}

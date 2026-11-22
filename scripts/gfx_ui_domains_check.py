@@ -22,7 +22,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/gfx_ui_domains")
+OUT = audit.SCRATCH / "gfx_ui_domains"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 60

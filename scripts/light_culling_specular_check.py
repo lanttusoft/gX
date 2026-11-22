@@ -21,7 +21,7 @@ import numpy as np
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/light_culling_specular_check")
+OUT = audit.SCRATCH / "light_culling_specular_check"
 PRESET = audit.ROOT / "resources/tools/gfx_editor.json"
 WIDTH = 960
 HEIGHT = 720

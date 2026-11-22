@@ -22,7 +22,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/physics_water_entry_check")
+OUT = audit.SCRATCH / "physics_water_entry_check"
 PHYSICS_RE = re.compile(
     r"PHYSICS_WATER_TRACE: entries=(\d+) ripples=(\d+) half=([0-9.]+) "
     r"center=([-0-9.]+),([-0-9.]+)")

@@ -18,7 +18,7 @@ import audit_common as audit
 
 ROOT = Path(audit.ROOT)
 DEFAULT_BIN = ROOT / "build" / "gX_build"
-DEFAULT_OUT = Path("/tmp/opencode/raymarch_shared_bench")
+DEFAULT_OUT = audit.SCRATCH / "raymarch_shared_bench"
 WIDTH = 1600
 HEIGHT = 900
 WARMUP = 60

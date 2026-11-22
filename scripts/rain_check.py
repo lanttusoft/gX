@@ -17,7 +17,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/rain_check")
+OUT = audit.SCRATCH / "rain_check"
 RAW = OUT / "raw"
 SEED_ARGS = ("--seed", "424242")
 

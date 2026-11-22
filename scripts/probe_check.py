@@ -20,7 +20,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/probe_check")
+OUT = audit.SCRATCH / "probe_check"
 RAW = OUT / "raw"
 SEED_ARGS = ("--seed", "424242")
 

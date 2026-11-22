@@ -27,7 +27,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/colour_independence_check")
+OUT = audit.SCRATCH / "colour_independence_check"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 60

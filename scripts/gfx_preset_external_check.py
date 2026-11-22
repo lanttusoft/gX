@@ -21,7 +21,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-DEFAULT_OUT = Path("/tmp/opencode/gfx_preset_external_check")
+DEFAULT_OUT = audit.SCRATCH / "gfx_preset_external_check"
 CUBE = ROOT / "resources" / "model" / "primitive" / "cube.glb"
 SUMMARY_RE = re.compile(
     r"GFX_SCENE_AUDIT_LIVE: status=(\w+) models=(\d+) lights=(\d+) "

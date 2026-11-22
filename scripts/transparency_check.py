@@ -18,7 +18,7 @@ import numpy as np
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/transparency")
+OUT = audit.SCRATCH / "transparency"
 FRAME = 15
 WIDTH = 1024
 HEIGHT = 768

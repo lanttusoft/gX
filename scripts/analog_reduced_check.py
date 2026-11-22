@@ -26,7 +26,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/analog_reduced_check")
+OUT = audit.SCRATCH / "analog_reduced_check"
 WIDTH = 1024
 HEIGHT = 768
 EARLY_FRAME = 8

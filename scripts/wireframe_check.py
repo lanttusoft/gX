@@ -23,7 +23,7 @@ import numpy as np
 import audit_common as audit
 
 
-OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/opencode/wireframe")
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else audit.SCRATCH / "wireframe"
 
 
 def main():

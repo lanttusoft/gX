@@ -22,7 +22,7 @@ import numpy as np
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/title_flow_check")
+OUT = audit.SCRATCH / "title_flow_check"
 FRAMES = 340
 SHOT_FRAME = 300
 DELTA_MIN = 0.5   # a view switch changes a large part of the frame

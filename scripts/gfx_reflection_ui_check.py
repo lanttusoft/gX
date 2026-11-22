@@ -250,7 +250,7 @@ def edit_with_ui(preset, temp_root, width, height, confirm=None,
     if expectSave and not saved:
         screenshots = list(screenshot_dir.glob("gXss_*.png"))
         if screenshots:
-            failed_capture = Path("/tmp/opencode/gfx_reflection_ui_failed.png")
+            failed_capture = audit.SCRATCH / "gfx_reflection_ui_failed.png"
             shutil.copyfile(max(screenshots, key=lambda path: path.stat().st_mtime),
                             failed_capture)
             capture_note = f"; screenshot retained at {failed_capture}"

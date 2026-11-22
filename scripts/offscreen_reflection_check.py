@@ -23,7 +23,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/offscreen_reflection_check")
+OUT = audit.SCRATCH / "offscreen_reflection_check"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 30

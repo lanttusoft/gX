@@ -34,7 +34,7 @@ BUILD_DIR = ROOT / "build" / "compute"
 BIN = BUILD_DIR / "gX_build"
 GL33_BUILD_DIR = ROOT / "build" / "forward33"
 GL33_BIN = GL33_BUILD_DIR / "gX_build"
-DEFAULT_OUT = Path("/tmp/opencode/compute_feature_check")
+DEFAULT_OUT = audit.SCRATCH / "compute_feature_check"
 TIMEOUT = 300
 
 

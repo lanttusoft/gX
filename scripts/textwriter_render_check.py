@@ -30,7 +30,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/textwriter_render_check")
+OUT = audit.SCRATCH / "textwriter_render_check"
 WIDTH = 1024
 HEIGHT = 768
 ROI = (40, 40, 900, 500)

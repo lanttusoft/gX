@@ -19,7 +19,7 @@ from PIL import Image
 import audit_common as audit
 
 
-OUT = Path("/tmp/opencode/dither_check")
+OUT = audit.SCRATCH / "dither_check"
 MODES = {"off": "0", "ign": "1", "bayer": "2", "noise": "3"}
 SEED = "17"
 SEED_ARGS = ("--seed", "424242")

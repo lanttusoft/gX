@@ -25,7 +25,7 @@ import audit_common as audit
 
 ROOT = audit.ROOT
 BIN = audit.BIN
-OUT = Path("/tmp/opencode/cutout_shadow_check")
+OUT = audit.SCRATCH / "cutout_shadow_check"
 TEMPLATE = ROOT / "resources" / "tools" / "gfx_editor.json"
 CARDS = "resources/model/probe/foliage_cards.glb"
 CUTOUT = "test/foliage_cutout.png"
