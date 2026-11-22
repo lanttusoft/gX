@@ -3522,10 +3522,25 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //   path; the old y-flip compensated upside-down RT content and
             //   re-inverts it now that the fill winding is fixed). Opt-out
             //   via GX_PLANAR_AUX=0 (env fallback, v0.6.26 look).
-            gX_I1 planarAuxOn = 1;
+            //ai: one aux RT can represent only one plane. Multi-plane scenes
+            //    must fall through to env for non-planar SSR receivers rather
+            //    than sampling plane 0 as if it were their own plane.
+            gX_I1 planarAuxOn = gfx->reflection.planarCount <= 1;
             {
                 const char *ae = getenv("GX_PLANAR_AUX");
                 if (ae != NULL && ae[0] == '0') planarAuxOn = 0;
+            }
+            {
+                const gX_I8 *auxTrace = getenv("GX_SSR_AUX_TRACE");
+                if (auxTrace && auxTrace[0])
+                {
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "SSR_AUX planes=%d enabled=%d filled=%d",
+                        gfx->reflection.planarCount,
+                        (planarAuxOn && gfx->state.ENABLE_SSR_AUXVIEW
+                            && gfx->reflection.filledThisFrame) ? 1 : 0,
+                        (gX_I32)gfx->reflection.filledThisFrame);
+                }
             }
             if (planarAuxOn && gfx->state.ENABLE_SSR_AUXVIEW
                 && gfx->reflection.filledThisFrame

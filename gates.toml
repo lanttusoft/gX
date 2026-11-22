@@ -626,6 +626,14 @@ group = "render"
 cache = "content"
 description = "material-maps audit gate."
 
+[gate.ssr-aux-plane]
+script = "ssr_aux_plane_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "One-plane SSR aux remains active; multi-plane scenes ignore the single plane-0 fallback."
+
 [gate.ssr-hiz-route]
 script = "ssr_hiz_route_check.py"
 args = []

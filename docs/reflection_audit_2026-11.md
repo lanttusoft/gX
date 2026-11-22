@@ -74,8 +74,12 @@ controls are implemented.
   default retains the legacy chain because the corrected min chain lowers the
   current reflection-suite SSR/nonplanar grades; `reflect-check` stays B on the
   default and the fixed path is admitted by `ssr-hiz-route-check`.
-- No SSR default changed. Receiver self-hit/secondary-ray ownership and planar
-  wrong-plane binding remain the next audit P1s.
+- Planar wrong-plane binding is guarded: the SSR aux RT/VP is a single
+  plane-0 view, so it is disabled whenever more than one world plane is
+  active. `ssr-aux-plane-check` keeps one-plane aux behavior and proves the
+  five-plane scene is identical with aux on/off.
+- No SSR default changed beyond that multi-plane guard. Receiver
+  self-hit/secondary-ray ownership remains the next audit P1.
 
 ### GPT-6.2 Sol multi-plane audit (2026-11-18)
 
