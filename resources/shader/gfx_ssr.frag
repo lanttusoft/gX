@@ -110,6 +110,7 @@ uniform float waterTime = 0.0;
 uniform int hasEnvMap = 0;                    //opencode: dynamic cubemap available (behind-camera content)
 uniform float edgeFade = 0.08;                //opencode: screen-edge dissolve band (fraction of screen)
 uniform int maxBounces = 1;                   //opencode: extra ray bounces after the first hit
+uniform int selfDepthFollow = 1;              //ai: 1 = self-plane depth follows each bounce
 uniform float bounceAtten = 0.4;              //opencode: per-bounce energy attenuation
 
 out vec4 finalColor;
@@ -305,6 +306,7 @@ struct MarchResult {
     //opencode: v0.1.26 - contact-zone diagnostics (debug view 11)
     int confirmRejects; // LOD-0 confirmation rejections
     int phantomRejects; // phantom-crossing validation rejections
+    int selfRejects;    // same-surface/self-plane ownership rejections
     int crossCount;     // sign-flip crossings encountered
     float lastCrossLod; // Hi-Z lod at the last crossing
     //opencode: item-15 - front-to-behind silhouette grazes (the march only
@@ -333,7 +335,7 @@ vec3 hitNormalAt(vec2 hv);
 //   else the crossing was mip aliasing (blocky edge bands - neighbours cross
 //   at different march steps).
 MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
-                     float maxT, float maxLodVal, vec2 selfUv, float dOrigSurface) {
+                     float maxT, float maxLodVal, vec2 selfUv, float dSelfSurface) {
     MarchResult r;
     r.hitPos = vec3(0.0);
     r.hitUV = vec2(0.0);
@@ -348,6 +350,7 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
     r.state = 0;
     r.confirmRejects = 0;
     r.phantomRejects = 0;
+    r.selfRejects = 0;
     r.crossCount = 0;
     r.lastCrossLod = 0.0;
     r.grazeCount = 0;
@@ -499,9 +502,10 @@ MarchResult marchRay(vec3 rayStart, vec3 reflectDir, float stepSz, int maxStep,
             //   band so genuine far-away reflections off the same material
             //   are untouched.
             if (selfPlaneRejectEnabled != 0
-                       && i < 12 && abs(sceneDist - dOrigSurface) < 0.05
+                       && i < 12 && abs(sceneDist - dSelfSurface) < 0.05
                        && length(rayUv - selfUv) < 0.02) {
                 r.phantomRejects++;
+                r.selfRejects++;
                 t = t + lastStep;
                 prevDiff = diff; prevRaw = sceneRaw; lastStep = step;
                 continue;
@@ -1109,11 +1113,23 @@ void main() {
     int curMax = min(traceMaxSteps, 128);
     float curMaxT = maxDistance;
     vec2 selfUv = uv;
+    //ai: the self-plane guard must follow the bounce surface, not stay pinned
+    //    to the original receiver. A secondary ray that re-crosses its own
+    //    hit surface is a self-hit even when that depth differs from the
+    //    primary receiver.
+    float dSelfSurface = dOrigSurface;
+    int primarySelfRejects = 0;
+    int secondarySelfRejects = 0;
 
     for (int b = 0; b <= maxBounces; b++) {
+        //ai: audit A/B — pinning the original receiver depth reproduces the
+        //    pre-GX-I132 secondary ownership behavior.
+        float selfDepth = (selfDepthFollow == 0) ? dOrigSurface : dSelfSurface;
         MarchResult mr = marchRay(curStart, curDir, curStep, curMax, curMaxT, maxLod, selfUv,
-                                  viewZ(worldPos));
+                                  selfDepth);
         if (!firstSet) { firstMr = mr; firstSet = true; }
+        if (b == 0) primarySelfRejects += mr.selfRejects;
+        else secondarySelfRejects += mr.selfRejects;
         finalMargin = min(finalMargin, mr.minMargin);
         finalBounce = b;
         float reachB = max(float(mr.steps) * curStep, 0.001);
@@ -1137,6 +1153,7 @@ void main() {
             curMax = 48;
             curMaxT = maxDistance - mr.trav;
             selfUv = mr.hitUV;
+            dSelfSurface = viewZ(mr.hitPos);
             accMul *= bounceAtten;
         } else {
             //opencode: v0.1.17 - water pixels are GEOMETRY-ONLY: the env
@@ -1258,6 +1275,14 @@ void main() {
         float pr = clamp(float(firstMr.phantomRejects) / 3.0, 0.0, 1.0);
         float cc = clamp(float(firstMr.crossCount) / 3.0, 0.0, 1.0);
         finalColor = vec4(cr, pr, cc, 1.0); //opencode: opaque - diagnostic map
+        return;
+    }
+    if (debugMode == 33) {
+        //ai: self/previous-surface ownership probe. R = secondary-bounce self
+        //    rejects (the dSelfSurface path), G = primary self rejects.
+        finalColor = vec4(clamp(float(secondarySelfRejects) / 3.0, 0.0, 1.0),
+                          clamp(float(primarySelfRejects) / 3.0, 0.0, 1.0),
+                          0.0, 1.0);
         return;
     }
     if (debugMode == 12) {

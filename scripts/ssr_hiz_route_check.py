@@ -161,7 +161,8 @@ def route_document():
     return document
 
 
-def route_capture(run, tag, document, debug=None, ssr=True):
+def route_capture(run, tag, document, debug=None, ssr=True, bounces=None,
+                  self_follow=None):
     directory = run / tag
     directory.mkdir()
     preset = run / f"{tag}.json"
@@ -182,6 +183,10 @@ def route_capture(run, tag, document, debug=None, ssr=True):
         "GX_GFX_PANEL_FOOTER": "0",
         **({"GX_T_SSRDEBUG": str(debug)} if debug is not None else {}),
     }, clean=True)
+    if bounces is not None:
+        env["GX_SSR_BOUNCES"] = str(bounces)
+    if self_follow is not None:
+        env["GX_SSR_SELF_FOLLOW"] = "1" if self_follow else "0"
     if debug is not None:
         env["GX_RT_VIEW"] = "ssr"
         env["GX_RT_DUMP_DIR"] = str(directory)
@@ -245,6 +250,40 @@ def check_routes(run):
     early = route_capture(run, "route_debug15", document,
                           debug=ROUTE_DEBUG_MODES["early"])
     early_white = float((early.min(axis=2) > 0.9).mean())
+    secondary = route_capture(run, "route_self_secondary", document,
+                              debug=33, bounces=2, self_follow=True)
+    secondary_repeat = route_capture(run, "route_self_secondary_repeat",
+                                     document, debug=33, bounces=2,
+                                     self_follow=True)
+    if not np.array_equal(secondary, secondary_repeat):
+        raise RuntimeError("secondary self probe is not deterministic")
+    secondary_self = float((secondary[:, :, 0] > 0.0).mean())
+    pinned = route_capture(run, "route_self_pinned", document,
+                           debug=33, bounces=2, self_follow=False)
+    pinned_self = float((pinned[:, :, 0] > 0.0).mean())
+    if secondary_self <= 1e-5:
+        raise RuntimeError(
+            f"secondary bounce did not exercise self ownership: "
+            f"{secondary_self:.9g}")
+    if not np.array_equal(secondary[:, :, 1], pinned[:, :, 1]):
+        raise RuntimeError("self-depth A/B changed primary self rejects")
+    if pinned_self < secondary_self * 1.5:
+        raise RuntimeError(
+            f"pinned self depth did not over-reject: "
+            f"follow={secondary_self:.9g} pinned={pinned_self:.9g}")
+
+    beauty_follow = route_capture(run, "beauty_self_follow", document,
+                                  bounces=2, self_follow=True)
+    beauty_pinned = route_capture(run, "beauty_self_pinned", document,
+                                  bounces=2, self_follow=False)
+    beauty_delta = np.abs(beauty_follow.astype(np.int16)
+                          - beauty_pinned.astype(np.int16))
+    beauty_mean = float(beauty_delta.mean())
+    beauty_changed = float((beauty_delta.max(axis=2) > 2).mean())
+    if beauty_mean < 2e-4 or beauty_changed < 2e-5:
+        raise RuntimeError(
+            f"self-depth A/B did not change the beauty image: "
+            f"mean={beauty_mean:.9g} changed={beauty_changed:.9g}")
     return {
         "geometry": geometry,
         "sky": sky,
@@ -252,6 +291,10 @@ def check_routes(run):
         "bounce0": bounce0,
         "bounce1": bounce1,
         "early_white": early_white,
+        "secondary_self": secondary_self,
+        "pinned_self": pinned_self,
+        "self_mean": beauty_mean,
+        "self_changed": beauty_changed,
         "mean_delta": float(difference.mean()),
         "changed": float((difference.max(axis=2) > 2).mean()),
     }
@@ -270,7 +313,11 @@ def checks(out):
           f"env={route['environment']:.4f}")
     print("SSR bounces "
           f"b0={route['bounce0']:.4f} b1={route['bounce1']:.4f} "
-          f"early_white={route['early_white']:.4f}")
+          f"early_white={route['early_white']:.4f} "
+          f"secondary_self={route['secondary_self']:.6f} "
+          f"pinned_self={route['pinned_self']:.6f}")
+    print(f"SSR self A/B mean={route['self_mean']:.6f} "
+          f"changed={route['self_changed']:.6f}")
     print(f"SSR on/off mean={route['mean_delta']:.3f} "
           f"changed={route['changed']:.2%}")
 

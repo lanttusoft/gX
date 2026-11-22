@@ -13,6 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 HIZ = ROOT / "resources/shader/gfx_hiz.frag"
+SSR = ROOT / "resources/shader/gfx_ssr.frag"
 DRAW = ROOT / "src/renderer/gfx/draw.c"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 UPDATE = ROOT / "src/renderer/gfx/update.c"
@@ -57,6 +58,14 @@ class SsrHizRouteContract(unittest.TestCase):
         self.assertIn("GX_RT_VIEW", self.gate)
         self.assertIn("reduce_level", self.gate)
         self.assertIn("ROUTE_DEBUG_MODES", self.gate)
+        self.assertIn("dSelfSurface", SSR.read_text())
+        self.assertIn("secondarySelfRejects", SSR.read_text())
+        self.assertIn("selfDepthFollow", SSR.read_text())
+        self.assertIn("GX_SSR_SELF_FOLLOW", self.draw)
+        self.assertIn("GX_SSR_BOUNCES", self.draw)
+        self.assertIn("secondary_self", self.gate)
+        self.assertIn("pinned_self", self.gate)
+        self.assertIn("beauty_self_pinned", self.gate)
 
     def test_gate_is_registered(self):
         self.assertIn("ssr-hiz-route-check", self.makefile)

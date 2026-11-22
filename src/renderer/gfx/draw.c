@@ -3404,8 +3404,26 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             if (gfx->ssr.edgeFadeLoc >= 0)
                 gX_Shader_SetValue_Float(sha, gfx->ssr.edgeFadeLoc, gfx->ssr.edgeFade);
+            if (gfx->ssr.selfDepthFollowLoc >= 0)
+            {
+                gX_I32 follow = 1;
+                const gX_I8 *followHook = getenv("GX_SSR_SELF_FOLLOW");
+                if (followHook && followHook[0])
+                    follow = atoi((const char *)followHook) != 0;
+                gX_Shader_SetValue_Int(sha, gfx->ssr.selfDepthFollowLoc, follow);
+            }
             if (gfx->ssr.maxBouncesLoc >= 0)
-                gX_Shader_SetValue_Int(sha, gfx->ssr.maxBouncesLoc, gfx->ssr.maxBounces);
+            {
+                gX_I32 bounces = gfx->ssr.maxBounces;
+                const gX_I8 *bounceHook = getenv("GX_SSR_BOUNCES");
+                if (bounceHook && bounceHook[0])
+                {
+                    bounces = atoi((const char *)bounceHook);
+                    if (bounces < 0) bounces = 0;
+                    if (bounces > 3) bounces = 3;
+                }
+                gX_Shader_SetValue_Int(sha, gfx->ssr.maxBouncesLoc, bounces);
+            }
             if (gfx->ssr.bounceAttenLoc >= 0)
                 gX_Shader_SetValue_Float(sha, gfx->ssr.bounceAttenLoc, gfx->ssr.bounceAtten);
             if (gfx->ssr.sunDirLoc >= 0)

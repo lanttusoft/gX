@@ -78,8 +78,27 @@ controls are implemented.
   plane-0 view, so it is disabled whenever more than one world plane is
   active. `ssr-aux-plane-check` keeps one-plane aux behavior and proves the
   five-plane scene is identical with aux on/off.
-- No SSR default changed beyond that multi-plane guard. Receiver
-  self-hit/secondary-ray ownership remains the next audit P1.
+- No SSR default changed beyond that multi-plane guard.
+
+### SSR secondary self-hit ownership (2026-11-22)
+
+- The primary receiver self-plane guard was correct only for the first
+  ray. The bounce loop passed `viewZ(worldPos)` (the original receiver)
+  into every `marchRay`; after a geometry hit the guard compared the new
+  surface against the old receiver depth, so secondary ownership was
+  neither true self-hit rejection nor consistent with the bounced ray.
+- Fix: seed `dSelfSurface` from the receiver and update it to
+  `viewZ(mr.hitPos)` before each secondary bounce; the `marchRay`
+  parameter is named for the surface it guards. Debug 33 reports
+  secondary self rejects in R and primary in G.
+- A/B: `GX_SSR_SELF_FOLLOW=0` pins the old receiver depth through the
+  `selfDepthFollow` uniform. In `gfx_reflection_lab` the fixed path
+  rejects 24 secondary self-hit pixels; the pinned path rejects 66 (42
+  false positives). Primary self rejects are byte-identical, and the
+  beauty A/B changes mean 0.001068 / 66 px. This is a correctness fix,
+  not a visible-quality claim for the default scene.
+- No default changed. `ssr-hiz-route-check`, reflection independence,
+  planar material, aux-plane and `reflect-check` (B) pass.
 
 ### GPT-6.2 Sol multi-plane audit (2026-11-18)
 

@@ -220,6 +220,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.hasFogLutLoc = -1;    //opencode: v0.3.8
     gfx->ssr.edgeFadeLoc = -1;
     gfx->ssr.maxBouncesLoc = -1;
+    gfx->ssr.selfDepthFollowLoc = -1;
     gfx->ssr.bounceAttenLoc = -1;
     gfx->state.ssrDebugMode = 0;
 
