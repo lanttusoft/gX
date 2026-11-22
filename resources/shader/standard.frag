@@ -462,7 +462,8 @@ vec3 gX_LightmapContribution(vec3 albedo, vec2 texCoords) {
 
 vec3 gX_SafeNormalize(vec3 value, vec3 fallback) {
     float lengthValue = length(value);
-    return lengthValue > 0.0001 ? value / lengthValue : fallback;
+    return (!isnan(lengthValue) && !isinf(lengthValue)
+        && lengthValue > 0.0001) ? value / lengthValue : fallback;
 }
 
 vec3 calc_normal(vec2 texCoords) {
@@ -519,7 +520,7 @@ vec3 calc_ssr_normal(vec2 texCoords) {
         normal = gX_SafeNormalize(
             transpose(fs_in.matTNB) * mapNormal, vec3(0.0, 1.0, 0.0));
     }
-    return normalize(normal);
+    return gX_SafeNormalize(normal, vec3(0.0, 1.0, 0.0));
 }
 
 //opencode: linear view-space distance from NDC depth (for CSM cascade selection)
@@ -687,6 +688,9 @@ vec3 phong_specular(vec3 normal, vec3 lightdir, vec3 viewdir, vec4 lightColor, f
 void phong(inout vec4 color, in vec3 normal, inout Positions pos, vec2 tex, float parShadow) {
     vec3 lightDir = normalize(pos.lightpos);
     vec3 viewDir = normalize(pos.viewpos - pos.fragpos);
+    vec3 worldNormal = GX_TANGENT_NORMAL
+        ? gX_SafeNormalize(transpose(fs_in.matTNB) * normal, vec3(0.0, 1.0, 0.0))
+        : normal;
 
     vec3 ambient  = vec3(0.0,0.0,0.0);
     vec3 diffuse  = vec3(0.0,0.0,0.0);
@@ -797,7 +801,7 @@ void phong(inout vec4 color, in vec3 normal, inout Positions pos, vec2 tex, floa
                 pointShadow = 0.0;
             } else {
                 float bias = pointShadowBias;
-                bias += max(pointShadowExtra * (1.0 - dot(normal, -normalize(ltf))), 0.0);
+                bias += max(pointShadowExtra * (1.0 - dot(worldNormal, -normalize(ltf))), 0.0);
                 bias = max(bias, pointShadowMinBias);
                 pointShadow = gX_PointShadow_PCF(pointShadowMaps, ltf,
                     L_FARPLANE(i), bias, i * 6);
@@ -1597,6 +1601,9 @@ void main() {
 #endif
         vec3 N = normalize(normal);
         vec3 V = normalize(pos.viewpos - pos.fragpos);
+        vec3 worldN = GX_TANGENT_NORMAL
+            ? gX_SafeNormalize(transpose(fs_in.matTNB) * N, vec3(0.0, 1.0, 0.0))
+            : N;
 
         // sample albedo - use baseColor which includes vertex color * material albedo
         vec3 albedo = baseColor.rgb;
@@ -1853,7 +1860,7 @@ void main() {
                 vec3 ltf = fs_in.fragPosition - L_POS(i);
                 if (L_SHADOWRANGE(i) <= 0.0 || length(ltf) <= L_SHADOWRANGE(i)) {
                     float bias = pointShadowBias;
-                    bias += max(pointShadowExtra * (1.0 - dot(N, -normalize(ltf))), 0.0);
+                    bias += max(pointShadowExtra * (1.0 - dot(worldN, -normalize(ltf))), 0.0);
                     bias = max(bias, pointShadowMinBias);
                     pointShadow = gX_PointShadow_PCF(pointShadowMaps, ltf,
                         L_FARPLANE(i), bias, i * 6);
@@ -1899,7 +1906,8 @@ void main() {
             ? normalize(pos.lightpos) : worldLdir;
         vec3 shadowNormal = normal;
         if (GX_TANGENT_NORMAL)
-            shadowNormal = normalize(transpose(fs_in.matTNB) * normal);
+            shadowNormal = gX_SafeNormalize(
+                transpose(fs_in.matTNB) * normal, vec3(0.0, 1.0, 0.0));
         vec3 viewDir = normalize(pos.viewpos - pos.fragpos);
         vec3 ambient = (enableLightingAmbient == 1)
             ? phong_ambient(texcoord) : vec3(0.0);
@@ -1984,7 +1992,7 @@ void main() {
                 vec3 ltf = fs_in.fragPosition - L_POS(i);
                 if (L_SHADOWRANGE(i) <= 0.0 || length(ltf) <= L_SHADOWRANGE(i)) {
                     float bias = pointShadowBias;
-                    bias += max(pointShadowExtra * (1.0 - dot(normal, -normalize(ltf))), 0.0);
+                    bias += max(pointShadowExtra * (1.0 - dot(shadowNormal, -normalize(ltf))), 0.0);
                     bias = max(bias, pointShadowMinBias);
                     pointShadow = gX_PointShadow_PCF(pointShadowMaps, ltf,
                         L_FARPLANE(i), bias, i * 6);

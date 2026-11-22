@@ -43,14 +43,42 @@ class NormalMapSpaceContract(unittest.TestCase):
             "vec3 ldir = (GX_TANGENT_NORMAL)\n"
             "            ? normalize(pos.lightpos) : worldLdir;", self.phong
         )
+        self.assertIn("shadowNormal = gX_SafeNormalize(", self.phong)
         self.assertIn(
-            "shadowNormal = normalize(transpose(fs_in.matTNB) * normal);",
+            "transpose(fs_in.matTNB) * normal, vec3(0.0, 1.0, 0.0));",
             self.phong
         )
         self.assertIn(
             "gX_Shadow_PCF(fs_in.lightspaceFragPosition, shadowNormal,\n"
             "                worldLdir, shadowMap);", self.phong
         )
+
+    def test_point_shadow_bias_uses_world_space(self):
+        self.assertIn("vec3 worldN = GX_TANGENT_NORMAL", self.pbr)
+        self.assertIn("dot(worldN, -normalize(ltf))", self.pbr)
+        self.assertIn("dot(shadowNormal, -normalize(ltf))", self.phong)
+        start = self.shader.index("void phong(")
+        end = self.shader.index("\n}\n\n#if QUALITY", start) + 2
+        helper = self.shader[start:end]
+        self.assertIn("vec3 worldNormal = GX_TANGENT_NORMAL", helper)
+        self.assertIn("dot(worldNormal, -normalize(ltf))", helper)
+
+    def test_safe_normalize_rejects_non_finite_length(self):
+        start = self.shader.index("vec3 gX_SafeNormalize(vec3 value")
+        end = self.shader.index("\n}", start) + 2
+        helper = self.shader[start:end]
+        self.assertIn("!isnan(lengthValue)", helper)
+        self.assertIn("!isinf(lengthValue)", helper)
+
+    def test_ssr_normal_final_return_is_safe(self):
+        start = self.shader.index("vec3 calc_ssr_normal(vec2 texCoords)")
+        end = self.shader.index("\n}", start) + 2
+        helper = self.shader[start:end]
+        self.assertIn(
+            "return gX_SafeNormalize(normal, vec3(0.0, 1.0, 0.0));",
+            helper
+        )
+        self.assertNotIn("return normalize(normal);", helper)
 
     def test_pbr_ibl_rotates_tangent_normal_and_view_to_world(self):
         self.assertIn(

@@ -44,7 +44,8 @@ class ReflectionNormalContract(unittest.TestCase):
 
     def test_ssr_normal_path_is_world_space(self):
         start = self.standard.index("vec3 calc_ssr_normal")
-        end = self.standard.index("return normalize(normal);", start)
+        end = self.standard.index(
+            "return gX_SafeNormalize(normal, vec3(0.0, 1.0, 0.0));", start)
         block = self.standard[start:end]
         self.assertIn("transpose(fs_in.matTNB) * mapNormal", block)
         self.assertIn("hasDetailNormalMap", block)
