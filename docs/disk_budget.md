@@ -65,13 +65,15 @@ is deterministic apart from the filesystem state it measures.
 
 The 2026-11-21 baseline was 5.7 GB in the scratch root, dominated by repeated
 `glass_refraction_check`, console and `cutout_shadow_check` runs. After the
-first slice, a full `make check` retained about **56 MiB** in the scratch root
-(the logout had cleared the old tree, so this is a fresh-run measurement, not
-a deletion claim). The remaining largest entries were `cartridge_check`
-(8.4 MiB), `decorative_glass_check` (6.1 MiB), `stained_glass_check`
-(5.5 MiB), `transparent_shadow_check` (5.1 MiB) and `glass_normal_check`
-(4.7 MiB). `build/` remained about 1.6 GiB and the shader cache about 29 MiB;
-both are report-only until a cleanup policy is agreed.
+first slice, one full `make check` retained about **56 MiB** in the scratch
+root (the logout had cleared the old tree, so this is a fresh-run measurement,
+not a deletion claim). A second full run grew the root to about **94 MiB**;
+the adopted gates did not grow, and the increase came from the remaining
+unadopted gates: `decorative_glass_check` (12.3 MiB), `stained_glass_check`
+(11.1 MiB), `transparent_shadow_check` (10.3 MiB), `glass_normal_check`
+(9.4 MiB), `cartridge_check` (8.4 MiB) and the water checks. `build/`
+remained about 1.6 GiB and the shader cache about 29 MiB; both are report-only
+until a cleanup policy is agreed.
 
 ## Safety
 
