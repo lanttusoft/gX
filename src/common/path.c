@@ -26,6 +26,7 @@
 
 //opencode: multi-tier resource path resolution — search dirs, type aliases, fallback
 #include "path.h"
+#include "platform.h"
 #include "log.h"
 #include "shader_compiler.h"
 #include "../main.h"
@@ -172,7 +173,7 @@ gX_I0 gX_Path_SetOverrideDir(const gX_I8 *dir)
         return;
     }
     gX_I8 resolved[PATH_MAX];
-    if (!realpath((const char *)dir, (char *)resolved)
+    if (gX_Platform_RealPath(dir, resolved, sizeof(resolved)) != 0
         || strlen((const char *)resolved) >= sizeof(s_path.overrideDir) - 1) {
         gX_TraceLog(gX_LOG_WARNING, "PATH: invalid override dir '%s'", dir);
         gX_Path_ClearOverride();
@@ -228,7 +229,7 @@ gX_I32 gX_Path_ResolveOverride(const gX_I8 *type, const gX_I8 *subpath,
                 if (n <= 0 || (gX_U32)n >= sizeof(candidate)) continue;
                 if (!fileExists(candidate)) continue;
                 gX_I8 real[PATH_MAX];
-                if (!realpath((char *)candidate, (char *)real))
+                if (gX_Platform_RealPath(candidate, real, sizeof(real)) != 0)
                     return -1;
                 if (!path_within_root(real, root)) {
                     gX_TraceLog(gX_LOG_WARNING,
@@ -246,7 +247,8 @@ gX_I32 gX_Path_ResolveOverride(const gX_I8 *type, const gX_I8 *subpath,
             if (n <= 0 || (gX_U32)n >= sizeof(candidate)) return 0;
             if (!fileExists(candidate)) return 0;
             gX_I8 real[PATH_MAX];
-            if (!realpath((char *)candidate, (char *)real)) return -1;
+            if (gX_Platform_RealPath(candidate, real, sizeof(real)) != 0)
+                return -1;
             if (!path_within_root(real, root)) {
                 gX_TraceLog(gX_LOG_WARNING,
                     "PATH: refused asset escape '%s'", subpath);

@@ -39,6 +39,7 @@
 #include "../../common/marshal/schema_json.h"
 #include "../../common/log.h"
 #include "../../common/path.h"
+#include "../../common/platform.h"
 
 #include "../gfx.h"
 #include "../renderer.h"
@@ -1312,7 +1313,7 @@ static gX_I1 gfx_preset_regular_file(const gX_I8 *path, gX_I64 maxBytes,
 {
     if (!path || !path[0] || gfx_preset_url(path) || !resolved
         || capacity < 2) return 0;
-    if (!realpath((const char *)path, (char *)resolved)) return 0;
+    if (gX_Platform_RealPath(path, resolved, capacity) != 0) return 0;
     if (gfx_preset_forbidden_path(resolved)) return 0;
     struct stat info;
     if (stat((const char *)resolved, &info) != 0
@@ -1438,7 +1439,7 @@ static gX_I1 gfx_preset_dir_real(const gX_I8 *path, gX_I8 *resolved,
 {
     if (!path || !path[0] || gfx_preset_url(path) || !resolved
         || capacity < 2) return 0;
-    if (!realpath((const char *)path, (char *)resolved)) return 0;
+    if (gX_Platform_RealPath(path, resolved, capacity) != 0) return 0;
     if (gfx_preset_forbidden_path(resolved)) return 0;
     struct stat info;
     return stat((const char *)resolved, &info) == 0

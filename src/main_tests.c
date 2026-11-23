@@ -5369,12 +5369,39 @@ static gX_I32 gX_Tests_ViewEffect(gX_I0)
 
 #endif
 
+static gX_I32 gX_Tests_PlatformRealPath(void)
+{
+    gX_I8 small[4];
+    gX_I8 full[1024];
+    gX_I32 errors = 0;
+    if (gX_Platform_RealPath(".", small, sizeof(small)) == 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "PLATFORM PATH FAIL: tiny buffer accepted");
+        errors++;
+    }
+    if (gX_Platform_RealPath(".", full, sizeof(full)) != 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "PLATFORM PATH FAIL: current dir rejected");
+        errors++;
+    }
+    if (gX_Platform_RealPath("gx_missing_path_contract_12345", full,
+            sizeof(full)) == 0)
+    {
+        gX_TraceLog(gX_LOG_INFO, "PLATFORM PATH FAIL: missing path accepted");
+        errors++;
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "PLATFORM PATH tests: all passed");
+    return errors;
+}
+
 gX_I32 gX_Tests(gX_I0);
 //ai: allocator regression failures participate in the test-only admission verdict.
 gX_I32 gX_Tests(gX_I0) {
     gX_I32 errors = 0;
     
     errors += gX_Alloc_Tests();
+    errors += gX_Tests_PlatformRealPath();
     errors += gX_Tests_ScreenshotPath();
 #if gX_ENABLE_RENDERER == 1
     errors += gX_Tests_RHIErrorCodes();

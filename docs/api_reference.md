@@ -812,8 +812,9 @@ the not-in-slice list live in `docs/scripting.md`.
 ## tools (ImGui suite, deterministic editor chrome)
 
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,
-  `MakeDirectory`, `SetEnv` (Win32 and POSIX implementations in
-  `src/common/platform.h`)
+  `MakeDirectory`, `SetEnv`, `RealPath` (Win32 and POSIX implementations in
+  `src/common/platform.h`; `RealPath` lives in `src/common/platform.c` so
+  POSIX feature macros stay out of shared headers)
 - `gX_Tools_*` — runtime open/close + CLI inits (`--tools`, `--theme-editor`)
 - `gX_EditorHost_*` — always-summonable global host (F9): menu bar, editor
   registry, workspace suites and per-suite layouts. `Toggle`, `SetOpen`,

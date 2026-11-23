@@ -139,6 +139,7 @@ set(GX_SOURCES
     src/common/utils.c
     src/common/shader_compiler.c
     src/common/path.c
+    src/common/platform.c
     src/common/msg.c
     src/common/hardware.c
     src/common/hashmap.c
