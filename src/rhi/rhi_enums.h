@@ -202,6 +202,7 @@
 #define gX_RHI_TEXTURE_2D_MULTISAMPLE                      0x9100   // GL_TEXTURE_2D_MULTISAMPLE
 #define gX_RHI_TEXTURE_BASE_LEVEL                          0x813C   // GL_TEXTURE_BASE_LEVEL
 #define gX_RHI_TEXTURE_BINDING_2D                          0x8069   // GL_TEXTURE_BINDING_2D
+#define gX_RHI_TEXTURE_BINDING_2D_MULTISAMPLE              0x9104   // GL_TEXTURE_BINDING_2D_MULTISAMPLE
 #define gX_RHI_TEXTURE_BORDER_COLOR                        0x1004   // GL_TEXTURE_BORDER_COLOR
 #define gX_RHI_TEXTURE_COMPARE_MODE                        0x884C   // GL_TEXTURE_COMPARE_MODE
 #define gX_RHI_TEXTURE_CUBE_MAP                            0x8513   // GL_TEXTURE_CUBE_MAP

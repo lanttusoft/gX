@@ -444,7 +444,21 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
     gX_I1 customLoaded = 0;
     gX_I32 requested = diet ? map->dietFormat : 0;
     gX_I32 effectiveFormat = map->hdr ? gX_RHI_RGBA16F : gX_RHI_RGBA8;
-    if (diet && (requested || colorOnly)) {
+    //ai: G02 — MSAA depth resolve needs the scene and multisample depths to
+    //    share a sized format; raylib's unsized depth can resolve to 32F.
+    if (map->depth24 && !colorOnly) {
+        gX_I32 depthColorFormat = map->hdr ? gX_RHI_RGBA16F : gX_RHI_RGBA8;
+        gX_I32 depthColorType = map->hdr ? gX_RHI_FLOAT
+            : gX_RHI_UNSIGNED_BYTE;
+        map->wrapper.rt = gX_RenderTexture_Load_Format(
+            map->wrapper.width, map->wrapper.height,
+            depthColorFormat, gX_RHI_RGBA, depthColorType, 1, "gfx_depth24");
+        if (map->wrapper.rt.id != 0) {
+            customLoaded = 1;
+            effectiveFormat = depthColorFormat;
+        }
+    }
+    if (!customLoaded && diet && (requested || colorOnly)) {
         gX_I32 internalFormat = requested ? requested : effectiveFormat;
         gX_I32 format = 0;
         gX_I32 type = 0;

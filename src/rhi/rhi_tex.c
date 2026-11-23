@@ -298,6 +298,20 @@ gX_I32 gX_RHI_Tex_GetParam(gX_U32 texId, gX_I32 target, gX_I32 pname) {
     return (gX_I32)value;
 }
 
+gX_I32 gX_RHI_Tex_InternalFormat(gX_U32 texId, gX_I32 target) {
+    GLint format = 0;
+    gX_I32 previous = 0;
+    if (texId == 0) return 0;
+    gX_I32 binding = (target == gX_RHI_TEXTURE_2D_MULTISAMPLE)
+        ? gX_RHI_TEXTURE_BINDING_2D_MULTISAMPLE : gX_RHI_TEXTURE_BINDING_2D;
+    gX_RHI_GetIntegerv((gX_U32)binding, &previous);
+    glBindTexture((GLenum)target, texId);
+    glGetTexLevelParameteriv((GLenum)target, 0, GL_TEXTURE_INTERNAL_FORMAT,
+        &format);
+    glBindTexture((GLenum)target, (GLuint)previous);
+    return (gX_I32)format;
+}
+
 gX_I0 gX_RHI_Tex_GenMipmap(gX_U32 texId, gX_U32 target) {
     if (texId) glBindTexture((GLenum)target, texId);
     glGenerateMipmap((GLenum)target);

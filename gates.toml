@@ -109,6 +109,15 @@ group = "render"
 cache = "content"
 description = "bloom audit gate."
 
+[gate.msaa-depth-resolve]
+script = "msaa_depth_resolve_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "MSAA color and depth publish together; depth resolve formats match and failures clear far."
+
 [gate.scene-smoke]
 script = "gfx_scene_smoke.py"
 args = []

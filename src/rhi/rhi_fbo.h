@@ -142,5 +142,6 @@ gX_I0 gX_RHI_DrawBuffers(gX_I32 count, const gX_U32 *bufs);
 gX_I0 gX_RHI_Viewport(gX_I32 x, gX_I32 y, gX_I32 w, gX_I32 h);
 gX_I0 gX_RHI_Clear(gX_U32 mask);
 gX_I0 gX_RHI_ClearColor(gX_F32 r, gX_F32 g, gX_F32 b, gX_F32 a);
+gX_I0 gX_RHI_ClearDepth(gX_F64 depth);
 
 #endif

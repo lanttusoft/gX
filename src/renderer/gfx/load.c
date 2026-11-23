@@ -646,6 +646,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gX_RendererGFX_ViewportGrid_Init(gfx);
 
     GX_GFX_RT_INIT_HDR(gfx, bloom.hdrScene);
+    gfx->bloom.hdrScene.depth24 = 1;
     gfx->bloom.hdrScene.wrapper.loadingState.loadAsap =
         gX_RendererGFX_Feature_NeedHdr(gfx);
     GX_GFX_RT_INIT_HDR(gfx, bloom.ssrScene);

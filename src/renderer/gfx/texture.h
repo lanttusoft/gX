@@ -51,6 +51,9 @@ typedef struct gX_RendererGFX_RenderTexture {
     //   colorOnly drops the unused depth attachment when the diet is on.
     gX_I32 dietFormat;
     gX_I1 colorOnly;
+    //ai: G02 — explicit 24-bit depth for targets whose depth is MSAA-resolved;
+    //    the driver-chosen legacy depth format can be 32F and break the blit.
+    gX_I1 depth24;
     gX_U64 vramBytes;   // estimated color+depth storage for the lab report
     gX_U64 dietEpoch;   // reload generation for the preset/editor diet toggle
 } gX_RendererGFX_RenderTexture;

@@ -420,17 +420,22 @@ static gX_I0 Pass_Run_Terrain(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RendererGFX_Terrain_Draw(gfx);
     return;
 }
+//ai: reuse the native RT float-readback format for the focused shared-depth oracle.
+static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
+    gX_RenderTexture *target, gX_I1 depthTarget);
+
 static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
     //opencode: resolve MSAA BEFORE water — water samples scene color as a
     //   sampler2D, which is invalid on the multisample texture (Phase 1:
     //   the named hdrMSAA target is never sampled, only resolved here).
     gX_RendererGFX_MSAA_Resolve(gfx);
+    //ai: G02 — dump depth immediately after resolve, before water/SDF writes.
+    if (getenv("GX_T_MSAA_DEPTH_DUMP"))
+        Pass_Dump_RtViewTarget("msaa_resolved_depth",
+            &gfx->bloom.hdrScene.wrapper.rt, 1);
     return;
 }
-//ai: reuse the native RT float-readback format for the focused shared-depth oracle.
-static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
-    gX_RenderTexture *target, gX_I1 depthTarget);
 
 //ai: shared SDF depth enters after MSAA resolve and before water/screen-space consumers.
 static gX_I1 Pass_On_RaymarchDepth(gX_RendererGFX *gfx)

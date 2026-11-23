@@ -180,27 +180,42 @@ gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
     //   2026-09-07). Split blits are legal on every driver; color lands
     //   first so a depth-blit failure can never blank the frame.
     gX_RHI_Blit(msaaFbo, dstFbo, 0, 0, w, h, 0, 0, w, h, gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-    //opencode: Step-3-bis — Mesa software rasterizers (llvmpipe/softpipe/
-    //   swrast) reject even the split DEPTH resolve (INVALID_OPERATION,
-    //   verified via apitrace) — there the dst depth stays cleared and
-    //   depth-driven effects (SSR march, GTAO) degrade gracefully while
-    //   color stays correct. Skip the doomed blit (once-detected) so it
-    //   doesn't spam the GL error state every frame.
+    //ai: G02 — the scene and multisample depths now share a 24-bit format,
+    //    so llvmpipe can resolve too. Probe the actual blit and fall back to a
+    //    known far clear instead of consuming retained depth if it fails.
+    gX_I1 depthOk = 0;
     {
-        static gX_I1 depthResolveProbed = 0;
-        static gX_I1 depthResolveOk = 1;
-        if (!depthResolveProbed) {
-            depthResolveProbed = 1;
-            const gX_I8 *rend = gX_RHI_GetString(gX_RHI_RENDERER);
-            if (rend && (strstr((const char *)rend, "llvmpipe") ||
-                         strstr((const char *)rend, "softpipe") ||
-                         strstr((const char *)rend, "swrast"))) {
-                depthResolveOk = 0;
-                gX_TraceLog_GFX(gX_LOG_WARNING, "MSAA depth resolve unsupported on '%s' — depth effects degrade, color unaffected", (const char *)rend);
-            }
+        const gX_I8 *forceFail = getenv("GX_T_MSAA_DEPTH_FAIL");
+        if (!(forceFail && forceFail[0] == '1')) {
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            gX_RHI_Blit(msaaFbo, dstFbo, 0, 0, w, h, 0, 0, w, h,
+                gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
+            depthOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
         }
-        if (depthResolveOk)
-            gX_RHI_Blit(msaaFbo, dstFbo, 0, 0, w, h, 0, 0, w, h, gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
+    }
+    if (!depthOk) {
+        gX_RHI_BindFBO(dstFbo);
+        gX_RHI_Depth_Write(1);
+        gX_RHI_ClearDepth(1.0);
+        gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+    }
+    {
+        static gX_I32 loggedDepthOk = -1;
+        const gX_I8 *trace = getenv("GX_MSAA_DEPTH_TRACE");
+        if (trace || loggedDepthOk != (gX_I32)depthOk) {
+            loggedDepthOk = (gX_I32)depthOk;
+            gX_TraceLog_GFX(depthOk ? gX_LOG_NOTICE : gX_LOG_WARNING,
+                "MSAA_DEPTH: resolved=%d fallback=%s scene=%u/%d msaa=%u/%d",
+                (gX_I32)depthOk, depthOk ? "none" : "clear_far",
+                gfx->bloom.hdrScene.wrapper.rt.depth.id,
+                gX_RHI_Tex_InternalFormat(
+                    gfx->bloom.hdrScene.wrapper.rt.depth.id,
+                    gX_RHI_TEXTURE_2D),
+                gfx->bloom.hdrMSAA.wrapper.rt.depth.id,
+                gX_RHI_Tex_InternalFormat(
+                    gfx->bloom.hdrMSAA.wrapper.rt.depth.id,
+                    gX_RHI_TEXTURE_2D_MULTISAMPLE));
+        }
     }
     gX_RHI_UnbindFBO();
 }

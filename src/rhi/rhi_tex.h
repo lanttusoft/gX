@@ -68,6 +68,9 @@ gX_I0 gX_RHI_Tex_Param(gX_U32 texId, gX_I32 target, gX_I32 pname, gX_I32 param);
 //   the texture or parameter is unavailable.
 gX_I32 gX_RHI_Tex_GetParam(gX_U32 texId, gX_I32 target, gX_I32 pname);
 
+// Read the allocated level-0 internal format, restoring the previous binding.
+gX_I32 gX_RHI_Tex_InternalFormat(gX_U32 texId, gX_I32 target);
+
 // Set a single float texture parameter (glTexParameterf).
 //   texId=0 means "currently bound texture".
 gX_I0 gX_RHI_Tex_Paramf(gX_U32 texId, gX_I32 target, gX_I32 pname, gX_F32 param);

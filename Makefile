@@ -225,6 +225,8 @@ check: all
 	python3 scripts/test_display_routing_contract.py
 	#ai: Raw is a reversible effective mask; exposure has one owner.
 	python3 scripts/test_display_effective_mask.py
+	#ai: G02 — MSAA depth resolve format, post-resolve dump and far fallback.
+	python3 scripts/test_msaa_depth_resolve_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -510,6 +512,8 @@ check-fast: all
 	python3 scripts/test_display_routing_contract.py
 	#ai: Raw is a reversible effective mask; exposure has one owner.
 	python3 scripts/test_display_effective_mask.py
+	#ai: G02 — MSAA depth resolve format, post-resolve dump and far fallback.
+	python3 scripts/test_msaa_depth_resolve_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -1620,6 +1624,12 @@ gfx-authoring-check: all
 	python3 scripts/label_top_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_authoring_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/label_style_check.py
+
+#ai: G02 — llvmpipe MSAA depth resolve, matching formats and far-clear fallback.
+.PHONY: msaa-depth-resolve-check
+msaa-depth-resolve-check: all
+	python3 scripts/test_msaa_depth_resolve_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/msaa_depth_resolve_check.py
 
 #opencode: raymarch revival pin (preset schema round-trip + scene frame).
 #ai: focused hybrid visibility oracle retains raw captures, logs and reproduction commands.

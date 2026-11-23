@@ -362,6 +362,10 @@ gX_I0 gX_RHI_ClearColor(gX_F32 r, gX_F32 g, gX_F32 b, gX_F32 a) {
     glClearColor(r, g, b, a);
 }
 
+gX_I0 gX_RHI_ClearDepth(gX_F64 depth) {
+    glClearDepth(depth);
+}
+
 gX_I0 gX_RHI_FBO_AttachLayer(gX_U32 texId, gX_I32 attachment, gX_I32 level, gX_I32 layer) {
     glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, (GLenum)attachment,
         (GLuint)texId, (GLint)level, (GLint)layer);
