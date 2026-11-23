@@ -233,6 +233,8 @@ check: all
 	python3 scripts/test_lensflare_cull_contract.py
 	#ai: GX-I138 portable path canonicalization and capacity contract.
 	python3 scripts/test_platform_path_contract.py
+	#ai: GX-I139 portable Windows beta package contract.
+	python3 scripts/test_windows_portable_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
@@ -516,6 +518,8 @@ check-fast: all
 	python3 scripts/test_lensflare_cull_contract.py
 	#ai: GX-I138 portable path canonicalization and capacity contract.
 	python3 scripts/test_platform_path_contract.py
+	#ai: GX-I139 portable Windows beta package contract.
+	python3 scripts/test_windows_portable_contract.py
 	#ai: raster and ray preview share one display transform; TAA owns one target.
 	python3 scripts/test_display_shared_tonemap.py
 	#ai: P2 output ownership, dither ownership and meter validity.
@@ -1402,6 +1406,14 @@ mingw-scripting-check:
 	else \
 		echo "mingw-scripting-check: wine not found — cross-build only"; \
 	fi
+
+#ai: GX-I139 portable Windows beta ZIP (local artifact; no publication).
+.PHONY: windows-portable windows-portable-check
+windows-portable:
+	./build-mingw.sh
+	python3 scripts/windows_portable.py --output build/windows-portable
+windows-portable-check:
+	python3 scripts/windows_portable_check.py --build
 
 #ai: Windows cross-build + Wine unit-test smoke (needs mingw-w64; wine is
 #   optional — the cross-build still runs without it).

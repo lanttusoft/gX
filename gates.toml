@@ -1446,6 +1446,18 @@ group = "tooling"
 cache = "content"
 description = "deterministic source archive, sidecar and clean extraction."
 
+#ai: GX-I139 portable Windows beta ZIP; committed assets only, manifest and Wine smoke.
+[gate.windows-portable]
+script = "windows_portable_check.py"
+args = ["--build"]
+tier = ["full"]
+group = "tooling"
+cache = "content"
+mode = "capability"
+requires = ["mingw"]
+inputs = ["scripts/windows_portable.py", "scripts/windows_portable_check.py", "scripts/test_windows_portable_contract.py", "build-mingw.sh", "cmake/toolchains/mingw-w64.cmake", "CMakeLists.txt", "src/", "resources/", "license/", "sbom/", "readme.txt", "LICENSE"]
+description = "portable Windows x86_64 beta ZIP: tracked assets, manifest/licenses/SBOM and extracted --test-only under Wine."
+
 [gate.layered-shadows]
 script = "gfx_layered_shadows_check.py"
 args = []

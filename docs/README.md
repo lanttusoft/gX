@@ -87,7 +87,7 @@ Start here:
 - [Active-ragdoll lab — body-first contract](active_ragdoll_lab.md)
 - [gX — Architecture](architecture.md)
 - [Platform support](platforms.md) — Linux supported; Windows beta; macOS source-only
-- [Windows 10/11 onboarding research — 2026-11-23](windows_onboarding_2026-11.md) — WSL2 cross-build route, portable-ZIP options and the GX-I138 path repair.
+- [Windows 10/11 onboarding research — 2026-11-23](windows_onboarding_2026-11.md) — WSL2 cross-build route, implemented local portable-ZIP gate and the GX-I138 path repair.
 - [gX — audio subsystem](audio.md)
 - [gX — Backend Study (L0: what raylib-only means, and what a second target costs)](backends.md)
 - [Battle client/server proposal — 2026-10-05](battle_multiplayer_plan.md)

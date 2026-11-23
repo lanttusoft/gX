@@ -18,9 +18,10 @@ the supported tier.
   same calls also risked a `PATH_MAX` write into 1024-byte buffers.
 - `GX-I138` fixes the portability/capacity issue. `./build-mingw.sh` and
   `make mingw-check` (Wine unit suite + devcube module smoke) now pass.
-- Packaging is still missing: no portable ZIP, installer, code signing,
-  Windows CI or native Windows hardware matrix. `GX-I139` records that as a
-  proposed, separate decision.
+- A **local portable ZIP and layout/Wine gate** are implemented as
+  `GX-I139`: `make windows-portable` and `make windows-portable-check`.
+  There is still no published asset, installer, code signing, Windows CI or
+  native Windows hardware matrix.
 
 ## New-user route today (Windows 10/11)
 
@@ -112,9 +113,17 @@ compression, and the exe is currently Debug-only.
 
 ## Packaging options
 
-### A. Portable Windows ZIP (shortest)
+### A. Portable Windows ZIP — implemented locally (GX-I139)
 
-`gX-v<version>-windows-x86_64.zip` containing:
+```bash
+make windows-portable
+# build/windows-portable/gX-v<version>-debug-windows-x86_64.zip
+# build/windows-portable/gX-v<version>-debug-windows-x86_64.zip.sha256
+
+make windows-portable-check
+```
+
+The package contains:
 
 ```text
 gX_build.exe
@@ -127,9 +136,17 @@ license/NOTICE.md
 sbom/gX.spdx.json
 ```
 
-Build it from the documented cross-build, attach checksums, and link the
-matching source tarball. Unsigned beta is acceptable if clearly labelled;
-SmartScreen may warn. No installer, registry writes or auto-update.
+It is built from the documented cross-build and **committed** resources,
+licenses and SBOM; local user settings and untracked presets are excluded.
+`PACKAGE-MANIFEST.json` records sizes/hashes and `BUILD-INFO.txt` records the
+commit and dirty state. The ZIP is a local artifact, not a published release
+asset. It is an unsigned Debug beta; SmartScreen may warn. No installer,
+registry writes or auto-update.
+
+The local gate currently reports 314 files / 293 resources, a ~25.1 MB ZIP,
+and a passing extracted `--test-only` under Wine. The artifact name is
+`gX-v<version>-debug-windows-x86_64.zip`; a future Release package should
+drop the `-debug` suffix and add signing/release evidence.
 
 ### B. Native MSYS2 build + ZIP
 
@@ -144,15 +161,16 @@ Installer, code-signing certificate/reputation, update channel and Windows
 CI are separate release-engineering decisions. GitHub Actions is
 intentionally disabled; the local release process remains authoritative.
 
-## Proposed gates for GX-I139
+## Implemented gates for GX-I139
 
-- **Static:** `platform.c` owns canonicalization; no raw `realpath` in
-  callers; capacity/existence checks; release-package manifest.
-- **Cross-build:** `./build-mingw.sh` and `make mingw-check` (unit suite +
-  devcube module under Wine).
-- **Portable layout:** `windows-portable-check` verifies exe/DLLs,
-  `resources/`, notices/SBOM, no absolute build paths, checksum sidecar and
-  `--test-only` from the extracted ZIP under Wine.
+- **Static:** `test_platform_path_contract.py` keeps canonicalization in
+  `platform.c`, capacity/existence checked and out of raw callers.
+- **Package contract:** `test_windows_portable_contract.py` pins committed
+  assets only, user-settings/preset exclusion, manifest/licenses/SBOM and the
+  extracted `--test-only` smoke.
+- **Portable layout:** `windows-portable-check` builds the cross target,
+  stages and ZIPs the package, validates every manifest hash and runs the
+  extracted `--test-only` under Wine when available.
 - **Real Windows:** native 10/11 x64 smoke for `--title`, `--gfx`,
   `--showcase-y2k`, `--console-shell`, `--test-only`, module and scripting,
   with GPU/driver recorded. Wine is not a substitute for this row.
@@ -174,7 +192,11 @@ intentionally disabled; the local release process remains authoritative.
 
 ## Not verified
 
-No native Windows 10/11 machine, real GPU/driver, installer, code signing,
-portable ZIP or native MSYS2 build was tested for this note. The cross-build
-and unit/module smoke ran under Wine on Linux. Support claims remain with
-the maintainer.
+No native Windows 10/11 machine, real GPU/driver, installer, code signing
+or native MSYS2 build was tested for this note. The portable ZIP was staged
+and validated locally, and its extracted `--test-only` suite ran under Wine
+on Linux. The ZIP is not published. Full `make check` did not complete green
+on the research host because of repeated X11 `BadRRCrtc` display flakes in
+different gates; the affected gates pass standalone, and the focused
+package, check-fast, gates-check, sanitize and kernel checks pass. Support
+claims remain with the maintainer.

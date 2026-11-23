@@ -32,8 +32,10 @@ make mingw-check          # cross-build + Wine --test-only
 
 The executable is statically linked against the MinGW runtime (`-static`),
 so it only imports Windows system DLLs. Ship `resources/` next to it; the
-engine resolves the resource root from the executable location. For the
-current first-run route, packaging limits and the GX-I138 path repair, see
+engine resolves the resource root from the executable location. A local
+portable ZIP can be staged with `make windows-portable` and validated with
+`make windows-portable-check`; no Windows binary asset is published yet.
+For the first-run route, packaging limits and the GX-I138 path repair, see
 [windows_onboarding_2026-11.md](windows_onboarding_2026-11.md).
 
 What works today: the full unit suite under Wine, the GFX demo scene with
