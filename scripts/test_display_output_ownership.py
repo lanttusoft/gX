@@ -87,8 +87,9 @@ class DisplayOutputOwnershipContract(unittest.TestCase):
         self.assertIn("map->wrapper.loadingState.loaded = true;", self.texture)
         self.assertIn("map->wrapper.loadingState.loadAsap = false;",
                       self.texture)
+        #ai: G09 — velocity resize owns an unload-then-reload helper.
         self.assertIn(
-            "gfx->velocity.map.wrapper.loadingState.loadAsap = true;",
+            "gX_RendererGFX_RT_ReloadSized(&gfx->velocity.map",
             self.update)
 
     def test_gate_is_wired(self):

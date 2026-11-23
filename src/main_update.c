@@ -171,8 +171,47 @@ static gX_I32 gX_MainData_RefreshResponses(gX_I0) {
     return errors;
 }
 
+//ai: G09 — repeat a real virtual resize so the velocity reload path is
+//    exercised without relying on the desktop window manager.
+static gX_I0 gX_MainData_ResizeStress(gX_I0) {
+    const gX_I8 *hook = getenv("GX_RESIZE_STRESS");
+    if (!hook || !hook[0]) return;
+    static gX_U32 widths[2] = {0, 0};
+    static gX_U32 heights[2] = {0, 0};
+    static gX_I32 parsed = -1;
+    static gX_I32 step = 0;
+    static gX_I32 start = 20;
+    static gX_I32 every = 2;
+    if (parsed < 0) {
+        parsed = 0;
+        const gX_I8 *at = getenv("GX_RESIZE_STRESS_FRAME");
+        if (at && at[0]) start = atoi((const char *)at);
+        const gX_I8 *ev = getenv("GX_RESIZE_STRESS_EVERY");
+        if (ev && ev[0]) every = atoi((const char *)ev);
+        if (every < 1) every = 1;
+        if (sscanf((const char *)hook, "%ux%u,%ux%u",
+                &widths[0], &heights[0], &widths[1], &heights[1]) == 4)
+            parsed = 2;
+    }
+    if (parsed != 2 || step >= 20 || maindata.refreshOngoing) return;
+    if ((gX_I32)maindata.frameCount < start + step * every) return;
+    gX_U32 w = widths[step & 1];
+    gX_U32 h = heights[step & 1];
+    if (w < 64 || w > 4096 || h < 64 || h > 4096) return;
+    maindata.renderOverride = 1;
+    maindata.renderOverrideWidth = (gX_U16)w;
+    maindata.renderOverrideHeight = (gX_U16)h;
+    maindata.virtualScreen = 1;
+    maindata.refresh = true;
+    gX_TraceLog(gX_LOG_INFO,
+        "MAIN: resize stress -> %ux%u at frame %llu step=%d",
+        w, h, (unsigned long long)maindata.frameCount, step);
+    step++;
+}
+
 gX_I32 gX_MainData_Update_Before(gX_I0) {
     gX_I32 errors = 0;
+    gX_MainData_ResizeStress();
     
     //ai: resolution/buffer audit hook — change the virtual scene target at a
     //   frame so the gate can verify every render target reloads at the new

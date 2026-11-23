@@ -118,6 +118,15 @@ cache = "content"
 requires = ["display"]
 description = "MSAA color and depth publish together; depth resolve formats match and failures clear far."
 
+[gate.velocity-resize]
+script = "velocity_resize_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "Repeated resizes keep one live velocity FBO/color/depth tuple and a stable render-target total."
+
 [gate.scene-smoke]
 script = "gfx_scene_smoke.py"
 args = []

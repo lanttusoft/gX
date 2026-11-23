@@ -74,8 +74,7 @@ extern "C" {
 
 //opencode: unload RT if loaded
 #define GX_GFX_RT_UNLOAD(gfx, field) \
-    if ((gfx)->field.wrapper.loadingState.loaded) \
-        gX_RendererGFX_RenderTexture_Unload(&(gfx)->field)
+    gX_RendererGFX_RenderTexture_Unload(&(gfx)->field)
 
 //opencode: reload RT (unload + reset to loadAsap)
 #define GX_GFX_RT_RELOAD(gfx, field) \

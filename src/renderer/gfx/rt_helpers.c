@@ -39,8 +39,7 @@ gX_I0 gX_RendererGFX_RT_InitSized(gX_RendererGFX_RenderTexture *map,
 gX_I0 gX_RendererGFX_RT_ReloadSized(gX_RendererGFX_RenderTexture *map,
     gX_U32 width, gX_U32 height)
 {
-    if (map->wrapper.loadingState.loaded)
-        gX_RendererGFX_RenderTexture_Unload(map);
+    gX_RendererGFX_RenderTexture_Unload(map);
     map->wrapper.width = width;
     map->wrapper.height = height;
     map->wrapper.loadingState.loaded = false;

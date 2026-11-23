@@ -394,6 +394,10 @@ static gX_U32 gX_RendererGFX_RT_PixelBytes(gX_I32 internalFormat) {
 static gX_U64 gX_RendererGFX_RT_VramTotal = 0;
 static gX_I32 gX_RendererGFX_RT_VramTrace = -1;
 
+gX_U64 gX_RendererGFX_RT_VramBytes(gX_I0) {
+    return gX_RendererGFX_RT_VramTotal;
+}
+
 static gX_I0 gX_RendererGFX_RT_TrackVram(gX_RendererGFX_RenderTexture *map,
     gX_I32 internalFormat) {
     gX_U64 bytes = (gX_U64)map->wrapper.width * (gX_U64)map->wrapper.height
@@ -541,7 +545,12 @@ gX_I32 gX_RendererGFX_Texture_Unload(gX_RendererGFX_Texture *texture) {
 }
 
 gX_I32 gX_RendererGFX_RenderTexture_Unload(gX_RendererGFX_RenderTexture *map) {
-    if (map->wrapper.loadingState.loaded) gX_RenderTexture_Unload(map->wrapper.rt);
+    //ai: G09 — a stale handle can survive loaded=false after an old resize;
+    //    delete it before the next load overwrites it, then clear the tuple.
+    if (map->wrapper.loadingState.loaded || map->wrapper.rt.id != 0) {
+        gX_RenderTexture_Unload(map->wrapper.rt);
+        map->wrapper.rt = (gX_RenderTexture){0};
+    }
     //opencode: delete stencil renderbuffer
     if (map->stencilRbo > 0) { gX_RHI_RBO_Delete(map->stencilRbo); map->stencilRbo = 0; }
     if (map->vramBytes > 0) {

@@ -485,11 +485,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RT_ReloadSized(&gfx->taa.resolveMap,
             (gX_U32)maindata.renderWidth, (gX_U32)maindata.renderHeight);
         //opencode: v0.1.38 — velocity buffer follows render resolution
-        gfx->velocity.map.wrapper.loadingState.loaded = false;
-        //ai: a successful load consumes loadAsap; resize must raise it again.
-        gfx->velocity.map.wrapper.loadingState.loadAsap = true;
-        gfx->velocity.map.wrapper.width = maindata.renderWidth;
-        gfx->velocity.map.wrapper.height = maindata.renderHeight;
+        //ai: G09 — unload the old velocity tuple before the next load; a bare
+        //    loaded=false would orphan its FBO/color/depth handles.
+        gX_RendererGFX_RT_ReloadSized(&gfx->velocity.map,
+            (gX_U32)maindata.renderWidth, (gX_U32)maindata.renderHeight);
         gfx->velocity.hasPrevVP = false; //opencode: camera jump on resize
         gX_RendererGFX_TemporalHistory_Reset(&gfx->taa.temporal);
         gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
@@ -1126,6 +1125,19 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         || (gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO)) {
         gX_RendererGFX_Shader_Update(&gfx->velocity.shader, gfx);
         gX_RendererGFX_RenderTexture_Update(&gfx->velocity.map);
+        if (getenv("GX_T_VELOCITY_RESIZE_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "VELOCITY_STATE frame=%llu size=%ux%u fbo=%u color=%u "
+                "depth=%u vram=%llu total=%llu loaded=%d",
+                (unsigned long long)maindata.frameCount,
+                gfx->velocity.map.wrapper.width,
+                gfx->velocity.map.wrapper.height,
+                gfx->velocity.map.wrapper.rt.id,
+                gfx->velocity.map.wrapper.rt.texture.id,
+                gfx->velocity.map.wrapper.rt.depth.id,
+                (unsigned long long)gfx->velocity.map.vramBytes,
+                (unsigned long long)gX_RendererGFX_RT_VramBytes(),
+                gfx->velocity.map.wrapper.loadingState.loaded ? 1 : 0);
     }
     //opencode: RT inspector (GX_RT_VIEW) — viewer shader + locs, live only
     //   while the hook is set so default runs pay nothing.
