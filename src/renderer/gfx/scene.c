@@ -1510,13 +1510,22 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             //   sun-independent bloom source for the harness (the sky-driven
             //   bloom row flakes on cloud drift). Default off.
             if (getenv("GX_T_EMISSIVEMAP")) {
+                const char *dc = getenv("GX_DIAG_COLOR");
+                gX_I1 diagGreen = dc && dc[0] == 'G';
                 cubeModel->params.hasEmissiveMap = 1;
                 cubeModel->params.emissiveMapFactor = 1.0f;
-                cubeModel->params.emissiveColor = (gX_Color){255, 0, 255, 255};
-                //opencode: factor 6 (not 3): magenta luminance is only
-                //   0.28/1.0, so 3.0 lands exactly on the 0.85 extract
-                //   threshold knee and extracts ~nothing. 6.0 -> lum ~1.7.
-                cubeModel->params.emissiveFactor = 6.0f;
+                if (diagGreen) {
+                    //ai: GX-I142 — green is not the magenta shader sentinel;
+                    //    factor 2.4 matches magenta's ~1.7 extracted luma.
+                    cubeModel->params.emissiveColor = (gX_Color){0, 255, 0, 255};
+                    cubeModel->params.emissiveFactor = 2.4f;
+                } else {
+                    cubeModel->params.emissiveColor = (gX_Color){255, 0, 255, 255};
+                    //opencode: factor 6 (not 3): magenta luminance is only
+                    //   0.28/1.0, so 3.0 lands exactly on the 0.85 extract
+                    //   threshold knee and extracts ~nothing. 6.0 -> lum ~1.7.
+                    cubeModel->params.emissiveFactor = 6.0f;
+                }
                 cubeModel->params.albedo = 0.02f;
             }
             //opencode: cubemap gate fixture — make the minimal floating cube

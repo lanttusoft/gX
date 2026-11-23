@@ -50,9 +50,10 @@ BASE = {**BASE_OFF, "GX_T_BLOOM": "1", "GX_T_BLOOMINT": "6",
         "GX_T_BLOOMAE": "0"}
 CONTROL = {**BASE, "GX_T_BLOOMINT": "0"}
 
+#ai: GX-I142 — the green diagnostic source is not the magenta error sentinel.
 #ai: strict spatial ramps need a shipped emissive source above the unchanged 10-step pixel cut.
 INTENSITY_SOURCE = {
-    "GX_DIAG_CUBE": "1", "GX_T_EMISSIVEMAP": "1",
+    "GX_DIAG_CUBE": "1", "GX_DIAG_COLOR": "G", "GX_T_EMISSIVEMAP": "1",
     "GX_T_BLOOMTHRESH": "0.85", "GX_T_BLOOMKNEE": "0.3",
     "GX_T_BLOOMBLUR": "1", "GX_T_BLOOMEXPOSURE": "1",
     "GX_T_BLOOMSAT": "1", "GX_T_BLOOMCONTRAST": "1", "GX_T_VIGNETTE": "0.5",
@@ -104,9 +105,11 @@ def requests_for(families):
     add("tonemap", "tonemap_aces", SHOWCASE, {**BASE, "GX_NO_AGX": "1"})
     add("autoexposure", "ae_on", SHOWCASE, {**BASE, "GX_T_BLOOMAE": "1"})
     add("emissive", "emissive_control", EMISSIVE,
-        {**CONTROL, "GX_DIAG_CUBE": "1", "GX_T_EMISSIVEMAP": "1"})
+        {**CONTROL, "GX_DIAG_CUBE": "1", "GX_DIAG_COLOR": "G",
+         "GX_T_EMISSIVEMAP": "1"})
     add("emissive", "emissive_glow", EMISSIVE,
-        {**BASE, "GX_DIAG_CUBE": "1", "GX_T_EMISSIVEMAP": "1"})
+        {**BASE, "GX_DIAG_CUBE": "1", "GX_DIAG_COLOR": "G",
+         "GX_T_EMISSIVEMAP": "1"})
     add("msaa", "msaa_control", SHOWCASE, {**CONTROL, "GX_T_MSAA": "4"})
     add("msaa", "msaa_glow", SHOWCASE, {**BASE, "GX_T_MSAA": "4"})
     if requests:
