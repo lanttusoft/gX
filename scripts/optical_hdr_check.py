@@ -189,12 +189,33 @@ def main():
         require("LENSFLARE_CULL" not in onscreen_log,
             "on-screen lens flare was culled")
 
+        #ai: GX-I141 — seed inherited additive blend state before the HDR
+        #    compose. The compose must replace, so the injected-additive frame
+        #    must match the normal replace frame exactly.
+        compose_base = {"GX_T_DIFFRACTION": "1"}
+        compose_replace, _ = capture(
+            "compose_replace", compose_base, scene="--showcase-minimal",
+            frames=81, shot_frame=80)
+        compose_add, compose_log = capture(
+            "compose_add", {**compose_base, "GX_T_BLOOM_COMPOSE_ADD": "1"},
+            scene="--showcase-minimal", frames=81, shot_frame=80)
+        require("HDR_COMPOSE: target=" in compose_log
+                and "staged=1 effects=1" in compose_log,
+            "compose-add probe did not stage HDR")
+        compose_delta = audit.mean_abs_diff(compose_replace, compose_add)
+        compose_changed = audit.diff_frac(compose_replace, compose_add, cut=0.5)
+        require(compose_delta < 0.01 and compose_changed < 0.0001,
+            "inherited additive compose state changed the HDR image "
+            f"(mean={compose_delta:.4f}, changed={compose_changed:.4%})")
+
         print("OPTICAL_HDR: PASS")
         print(f"  hdr target={hdr_id} display target={display_target}")
         print("  diffraction/godray=HDR before display; "
               "lensflare=display overlay")
         print(f"  lensflare offscreen cull: mean={cull_delta:.3f}, "
               f"changed={cull_changed:.3%}")
+        print(f"  compose-add A/B: mean={compose_delta:.6f}, "
+              f"changed={compose_changed:.6%}")
     except (OSError, ValueError, RuntimeError) as error:
         print(f"OPTICAL_HDR: FAIL — {error}", file=sys.stderr)
         return 1

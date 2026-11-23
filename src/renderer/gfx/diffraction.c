@@ -166,6 +166,7 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
     gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_ALPHA, &previousEqA);
     gX_Drawing_BeginTexture(*composite);
         gX_RHI_Enable(gX_RHI_BLEND);
+        gX_RHI_Blend_Equation(gX_RHI_FUNC_ADD);
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE,
             gX_RHI_ONE, gX_RHI_ONE);
         gX_Texture_Draw(target->texture, (gX_Texture_Draw_Params){

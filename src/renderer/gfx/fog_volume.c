@@ -464,6 +464,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
         gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &previousDst);
         gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &previousEq);
         gX_RHI_Enable(gX_RHI_BLEND);
+        gX_RHI_Blend_Equation(gX_RHI_FUNC_ADD);
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE,
             gX_RHI_ZERO, gX_RHI_ONE);
         gX_Drawing_BeginTexture(*fogTarget);
@@ -722,6 +723,7 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
         gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevBlendDst);
         gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevBlendEq);
         gX_RHI_Enable(gX_RHI_BLEND);
+        gX_RHI_Blend_Equation(gX_RHI_FUNC_ADD);
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE);
         gX_Texture_Draw(gfx->fogVolume.genMap.wrapper.rt.texture, (gX_Texture_Draw_Params){
             .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},

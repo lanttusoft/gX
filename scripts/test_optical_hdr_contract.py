@@ -20,6 +20,7 @@ DIFFRACTION = ROOT / "src/renderer/gfx/diffraction.c"
 GODRAY = ROOT / "src/renderer/gfx/godray.c"
 LENSFLARE = ROOT / "src/renderer/gfx/lensflare.c"
 PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+FOG = ROOT / "src/renderer/gfx/fog_volume.c"
 UPDATE = ROOT / "src/renderer/gfx/update.c"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
@@ -39,6 +40,7 @@ class OpticalHdrContract(unittest.TestCase):
         cls.godray = GODRAY.read_text()
         cls.lensflare = LENSFLARE.read_text()
         cls.pipeline = PIPELINE.read_text()
+        cls.fog = FOG.read_text()
         cls.update = UPDATE.read_text()
         cls.load = LOAD.read_text()
         cls.editor = EDITOR.read_text()
@@ -128,6 +130,21 @@ class OpticalHdrContract(unittest.TestCase):
             "if (enabled) gfx->state.ENABLE_BLOOM = 1;", self.editor)
         self.assertIn("GX_T_SSAO", self.check)
         self.assertIn("cold optical run forced bloom", self.check)
+
+    def test_hdr_compose_forces_replace_and_additive_equation(self):
+        start = self.bloom.index("if (needComposite)")
+        end = self.bloom.index("gfx->common.hdrComposeTarget", start)
+        compose = self.bloom[start:end]
+        self.assertIn("GX_T_BLOOM_COMPOSE_ADD", compose)
+        self.assertIn("composePrevBlend", compose)
+        self.assertIn("gX_RHI_Disable(gX_RHI_BLEND);", compose)
+        for name, source in (("diffraction", self.diffraction),
+                             ("godray", self.godray),
+                             ("fog", self.fog)):
+            self.assertIn("gX_RHI_Blend_Equation(gX_RHI_FUNC_ADD);",
+                          source, name)
+        self.assertIn("GX_T_BLOOM_COMPOSE_ADD", self.check)
+        self.assertIn("compose-add A/B", self.check)
 
     def test_gate_and_docs_pin_the_contract(self):
         for needle in ("HDR_COMPOSE", "DISPLAY_PASS", "domain=hdr",

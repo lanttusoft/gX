@@ -534,6 +534,34 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
                 gfx->bloom.ping.wrapper.rt.texture);
         }
 
+        //ai: GX-I141 — compose owns a replace write. Save the incoming blend
+        //    state, seed an optional inherited-additive test hook, then force
+        //    blending off so stale HDR content cannot accumulate.
+        gX_I1 composePrevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
+        gX_I32 composePrevSrc = 0, composePrevDst = 0, composePrevEq = 0;
+        gX_I32 composePrevSrcA = 0, composePrevDstA = 0, composePrevEqA = 0;
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &composePrevSrc);
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &composePrevDst);
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &composePrevEq);
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_ALPHA, &composePrevSrcA);
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_ALPHA, &composePrevDstA);
+        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_ALPHA, &composePrevEqA);
+        {
+            const gX_I8 *composeAdd = getenv("GX_T_BLOOM_COMPOSE_ADD");
+            if (composeAdd && composeAdd[0] == '1') {
+                static gX_I1 composeAddLogged = 0;
+                if (!composeAddLogged) {
+                    composeAddLogged = 1;
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "BLOOM_COMPOSE add_hook=1 blend_before=%d",
+                        (gX_I32)composePrevBlend);
+                }
+                gX_RHI_Enable(gX_RHI_BLEND);
+                gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE,
+                    gX_RHI_ONE, gX_RHI_ONE);
+            }
+        }
+        gX_RHI_Disable(gX_RHI_BLEND);
         gX_Drawing_BeginTexture(gfx->bloom.hdrComposite.wrapper.rt);
             Bloom_BeginScreenShader(compositeS);
             gX_Shader_SetValue_TextureSlot(compositeS,
@@ -575,6 +603,13 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
                 (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
+        gX_RHI_Blend_Equation_Separate((gX_U32)composePrevEq,
+            (gX_U32)composePrevEqA);
+        gX_RHI_Blend_Func_Separate((gX_U32)composePrevSrc,
+            (gX_U32)composePrevDst, (gX_U32)composePrevSrcA,
+            (gX_U32)composePrevDstA);
+        if (composePrevBlend) gX_RHI_Enable(gX_RHI_BLEND);
+        else gX_RHI_Disable(gX_RHI_BLEND);
     }
 
     //ai: exactly one display transform, owned by the separate display pass. It
