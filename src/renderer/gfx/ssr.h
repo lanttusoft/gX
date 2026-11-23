@@ -49,6 +49,9 @@ typedef struct gX_RendererGFX_SSR {
     //ai: last frame the LUT pass actually produced; consumers accept only a
     //    current/previous-frame LUT, never a retained or never-produced one.
     gX_U64 fogLutFrame;
+    //ai: GX-I143 — texture generation token for the LUT; a diet/reload that
+    //    replaces storage invalidates the frame stamp.
+    gX_U32 fogLutTexId;
 
     //opencode: min-reduced Hi-Z depth chain (dedicated R32F mip pyramid)
     gX_Texture  hizTex;

@@ -63,11 +63,18 @@ class FogLutContract(unittest.TestCase):
 
     def test_lut_has_a_freshness_stamp(self):
         self.assertIn("fogLutFrame", self.ssr_h)
+        self.assertIn("fogLutTexId", self.ssr_h)
         self.assertIn("gX_RendererGFX_FogVolume_LutFresh", self.fog)
         self.assertIn("gfx->ssr.fogLutFrame = maindata.frameCount;", self.fog)
+        self.assertIn(
+            "gfx->ssr.fogLutTexId = gfx->ssr.fogLut.wrapper.rt.texture.id",
+            self.fog)
         self.assertIn("gX_RendererGFX_FogVolume_LutFresh(gfx)", self.shader)
-        self.assertIn("gX_RendererGFX_FogVolume_LutFresh(gfx)", self.draw)
+        #ai: GX-I143 — SSR runs after the producer and requires the current
+        #    generation; forward IBL keeps the age-one allowance.
+        self.assertIn("gX_RendererGFX_FogVolume_LutCurrent(gfx)", self.draw)
         self.assertIn("gfx->ssr.fogLutFrame = 0;", self.update)
+        self.assertIn("gfx->ssr.fogLutTexId = 0;", self.update)
         self.assertTrue(lut_fresh(10, 10))
         self.assertTrue(lut_fresh(10, 9))
         self.assertFalse(lut_fresh(10, 8))

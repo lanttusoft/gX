@@ -8,6 +8,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -141,6 +142,104 @@ def make_translation_fixtures(root):
     return base_path, translated_path
 
 
+#ai: GX-I143 — inspector freshness fixture: volume fog and SSR on, no TAA.
+def make_fresh_fixture(path):
+    make_fixture(path, density=0.02, color=(255, 255, 255, 255),
+                 match_scene=False)
+    fixture = json.loads(path.read_text())
+    fixture["state"].update({
+        "ENABLE_VOLUME_FOG": True,
+        "ENABLE_SSR": True,
+        "ENABLE_SSR_AUXVIEW": False,
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_PLANAR_REFLECTIONS": False,
+        "ENABLE_SSAO": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_TAA": False,
+        "ENABLE_SHADOWS": False,
+    })
+    path.write_text(json.dumps(fixture, indent=2) + "\n")
+
+
+def capture_view(root, name, preset, view, extra=None):
+    directory = root / name
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_RT_VIEW": view,
+        "GX_RT_DUMP_DIR": str(directory),
+        "GX_RT_DUMP_FRAME": "120",
+        "GX_RT_DUMP_COUNT": "1",
+        "GX_TONEMAP_TRACE": "1",
+        **(extra or {}),
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene(
+            "--gfx", environment, width=1024, height=768, fps=None,
+            shot_frame=120, screenshot_dir=directory, timeout=120,
+            extra_args=("--gfx-editor",))
+    if result.returncode != 0:
+        raise RuntimeError(f"{name}: process failed ({result.returncode})\n"
+                           f"{result.stdout[-3000:]}")
+    log = audit.strip_ansi(result.stdout or "")
+    return sorted(directory.glob("*.gxrt")), log
+
+
+#ai: GX-I143 — main fog/LUT inspector freshness and SSR current-LUT admission.
+def check_freshness(root):
+    fresh = root / "fresh.json"
+    make_fresh_fixture(fresh)
+    fog_dumps, fog_log = capture_view(root, "fog_fresh", fresh, "fog")
+    if not fog_dumps or "RT_VIEW fog fresh=1" not in fog_log:
+        raise RuntimeError("fresh main fog inspector dump/trace missing")
+    stale_dumps, stale_log = capture_view(
+        root, "fog_stale", fresh, "fog",
+        {"GX_T_FOG_SKIP_MAIN": "1", "GX_T_FOG_SKIP_PLANAR": "1"})
+    if stale_dumps or "RT_VIEW fog fresh=0" not in stale_log:
+        raise RuntimeError("never-produced main fog inspector was not suppressed")
+    retained_dumps, retained_log = capture_view(
+        root, "fog_retained", fresh, "fog",
+        {"GX_T_FOG_SKIP_MAIN": "120", "GX_T_FOG_SKIP_PLANAR": "120"})
+    if retained_dumps or "RT_VIEW fog fresh=0" not in retained_log:
+        raise RuntimeError("retained main fog inspector was not suppressed")
+
+    lut_dumps, lut_log = capture_view(root, "fogLut_fresh", fresh, "fogLut")
+    if not lut_dumps or "RT_VIEW fogLut fresh=1" not in lut_log:
+        raise RuntimeError("fresh fog LUT inspector dump/trace missing")
+    lut_stale_dumps, lut_stale_log = capture_view(
+        root, "fogLut_stale", fresh, "fogLut",
+        {"GX_T_FOG_SKIP_LUT": "1"})
+    if lut_stale_dumps or "RT_VIEW fogLut fresh=0" not in lut_stale_log:
+        raise RuntimeError("never-produced fog LUT inspector was not suppressed")
+    lut_retained_dumps, lut_retained_log = capture_view(
+        root, "fogLut_retained", fresh, "fogLut",
+        {"GX_T_FOG_SKIP_LUT": "120"})
+    if lut_retained_dumps or "RT_VIEW fogLut fresh=0" not in lut_retained_log:
+        raise RuntimeError("retained fog LUT inspector was not suppressed")
+
+    _, ssr_log = capture_view(
+        root, "ssr_fog_fresh", fresh, "fog",
+        {"GX_SSR_FOG_TRACE": "1"})
+    fresh_hits = re.findall(r"SSR_FOG_LUT current=(\d) age=(\d+)", ssr_log)
+    if not fresh_hits or fresh_hits[-1] != ("1", "0"):
+        raise RuntimeError("SSR did not admit the current fog LUT")
+    _, ssr_one_log = capture_view(
+        root, "ssr_fog_one", fresh, "fog",
+        {"GX_T_FOG_SKIP_LUT": "120", "GX_SSR_FOG_TRACE": "1"})
+    one_hits = re.findall(r"SSR_FOG_LUT current=(\d) age=(\d+)", ssr_one_log)
+    if not one_hits or one_hits[-1] != ("0", "1"):
+        raise RuntimeError("SSR admitted a one-frame-old fog LUT")
+    _, ssr_two_log = capture_view(
+        root, "ssr_fog_two", fresh, "fog",
+        {"GX_T_FOG_SKIP_LUT_FROM": "119", "GX_SSR_FOG_TRACE": "1"})
+    two_hits = re.findall(r"SSR_FOG_LUT current=(\d) age=(\d+)", ssr_two_log)
+    if not two_hits or two_hits[-1] != ("0", "2"):
+        raise RuntimeError("SSR admitted a two-frame-old fog LUT")
+    print("  freshness: fog=current/stale, fogLut=current/stale, "
+          "SSR=current/stale")
+
+
 #ai: GX-I135 — dump the native main fog map for a translated-camera A/B.
 def capture_fog_map(root, name, preset):
     directory = root / name
@@ -223,6 +322,8 @@ def main():
                     "fog does not survive a joint camera/scene translation: "
                     f"mean={map_mean:.6f}, max={map_max:.6f}, "
                     f"changed={map_changed:.4f}")
+
+            check_freshness(root)
 
             for name, log in (("on", on_log), ("red", red_log)):
                 if ("FOG: gen linear" not in log

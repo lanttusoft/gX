@@ -561,6 +561,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         GX_GFX_RT_RELOAD(gfx, fogVolume.genMap);
         gfx->fogVolume.genMap.wrapper.width = maindata.renderWidth / 2;
         gfx->fogVolume.genMap.wrapper.height = maindata.renderHeight / 2;
+        gfx->fogVolume.genFrame = 0;
+        gfx->fogVolume.genWriter = 0;
+        gfx->fogVolume.genTexId = 0;
 
         GX_GFX_RT_RELOAD(gfx, diffraction.map);
         gfx->diffraction.map.wrapper.width = maindata.renderWidth / 2;
@@ -1153,7 +1156,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
         gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};
         gfx->ssr.fogLutFrame = 0;
+        gfx->ssr.fogLutTexId = 0;
         gfx->ssr.skyLutFrame = 0;
+        gfx->fogVolume.genFrame = 0;
+        gfx->fogVolume.genWriter = 0;
+        gfx->fogVolume.genTexId = 0;
     }
     {
         gX_I1 GtaoActive = gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO;

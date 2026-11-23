@@ -920,6 +920,10 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     GX_GFX_RT_INIT_HALF_HDR(gfx, fogVolume.genMap);
     gfx->fogVolume.genMap.colorOnly = 1;
     gfx->fogVolume.genFrame = 0;
+    gfx->fogVolume.genWriter = 0;
+    gfx->fogVolume.genTexId = 0;
+    gfx->ssr.fogLutFrame = 0;
+    gfx->ssr.fogLutTexId = 0;
     GX_GFX_SHADER_INIT(gfx, fogVolume.genShader, "gfx_fog_vol_gen.frag");
     GX_GFX_SHADER_INIT(gfx, fogVolume.blendShader, "gfx_fog_vol_blend.frag");
     //opencode: v0.3-M3 — god rays: falloff lowered so density reaches eye

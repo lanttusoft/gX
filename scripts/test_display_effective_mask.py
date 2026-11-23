@@ -43,8 +43,17 @@ class DisplayEffectiveMaskContract(unittest.TestCase):
         self.assertIn("gX_RendererGFX_Feature_FogEnabled(gfx)", self.shader)
         self.assertIn("gX_RendererGFX_Feature_VolumeFogEnabled(gfx)",
                       self.shader)
+        #ai: GX-I143 — SSR shares the mask through LutCurrent instead of an
+        #    inline predicate; planar fog keeps the direct predicate.
         self.assertEqual(self.draw.count(
-            "gX_RendererGFX_Feature_VolumeFogEnabled(gfx)"), 2)
+            "gX_RendererGFX_Feature_VolumeFogEnabled(gfx)"), 1)
+        self.assertIn("gX_RendererGFX_FogVolume_LutCurrent(gfx)", self.draw)
+        lut_start = self.fog.index(
+            "gX_I1 gX_RendererGFX_FogVolume_LutCurrent")
+        lut_end = self.fog.index(
+            "gX_I0 gX_RendererGFX_FogVolume_LutPass", lut_start)
+        self.assertIn("gX_RendererGFX_Feature_VolumeFogEnabled(gfx)",
+                      self.fog[lut_start:lut_end])
         self.assertIn("gX_RendererGFX_Feature_FogEnabled(water->gfxRef)",
                       self.water)
         self.assertEqual(self.fog.count(

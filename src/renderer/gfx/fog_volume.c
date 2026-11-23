@@ -59,6 +59,25 @@
 #include "../../rhi/rhi_gl.h"
 //opencode: v0.3.8 - per-frame cascade copies (extracted so the fog LUT
 //   pass and the main gen share one refresh per frame)
+//ai: GX-I143 — test hooks: "1" always skips, a number skips that exact frame.
+static gX_I1 FogVolume_SkipFrameHook(const gX_I8 *name)
+{
+    const gX_I8 *value = getenv((const char *)name);
+    if (!value || !value[0] || value[0] == '0') return 0;
+    if (!strcmp((const char *)value, "1")) return 1;
+    return (gX_U64)strtoull((const char *)value, NULL, 10)
+        == maindata.frameCount;
+}
+
+//ai: GX-I143 — test hook: skip from the named frame onward.
+static gX_I1 FogVolume_SkipFromHook(const gX_I8 *name)
+{
+    const gX_I8 *value = getenv((const char *)name);
+    if (!value || !value[0] || value[0] == '0') return 0;
+    return maindata.frameCount
+        >= (gX_U64)strtoull((const char *)value, NULL, 10);
+}
+
 //ai: scene fog color can drive the volume tint without a second source of truth.
 static gX_I0 FogVolume_UploadColor(gX_RendererGFX *gfx)
 {
@@ -325,6 +344,7 @@ static gX_I0 FogVolume_UploadPoints(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 {
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
+    if (FogVolume_SkipFrameHook((const gX_I8 *)"GX_T_FOG_SKIP_MAIN")) return;
     if (!gfx->fogVolume.genMap.wrapper.loadingState.loaded) return;
     if (!gfx->fogVolume.genShader.loaded || !gfx->fogVolume.blendShader.loaded) return;
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
@@ -483,15 +503,18 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
             (gX_U32)previousSrc, (gX_U32)previousDst);
         if (!previousBlend) gX_RHI_Disable(gX_RHI_BLEND);
     }
-    gfx->fogVolume.genFrame = (gX_U32)maindata.frameCount;
+    gfx->fogVolume.genFrame = maindata.frameCount;
+    gfx->fogVolume.genWriter = 1;
+    gfx->fogVolume.genTexId = gfx->fogVolume.genMap.wrapper.rt.texture.id;
     if (getenv("GX_TONEMAP_TRACE")) {
         gX_TraceLog(gX_LOG_NOTICE,
-            "FOG: gen linear target=%u source=%u clamp=0 frame=%u",
+            "FOG: gen linear target=%u source=%u clamp=0 frame=%llu",
             gfx->fogVolume.genMap.wrapper.rt.texture.id, linearScene.id,
-            gfx->fogVolume.genFrame);
+            (unsigned long long)gfx->fogVolume.genFrame);
         gX_TraceLog(gX_LOG_NOTICE,
-            "FOG: composite hdr target=%u alpha=preserve frame=%u",
-            fogTarget->texture.id, gfx->fogVolume.genFrame);
+            "FOG: composite hdr target=%u alpha=preserve frame=%llu",
+            fogTarget->texture.id,
+            (unsigned long long)gfx->fogVolume.genFrame);
     }
 
     GX_PROFILE_ZONE_END("gfx:fog_volume");
@@ -504,13 +527,30 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 gX_I1 gX_RendererGFX_FogVolume_LutFresh(gX_RendererGFX *gfx)
 {
     if (!gfx || gfx->ssr.fogLutFrame == 0) return 0;
+    if (gfx->ssr.fogLutTexId == 0
+        || gfx->ssr.fogLutTexId != gfx->ssr.fogLut.wrapper.rt.texture.id)
+        return 0;
     if (maindata.frameCount < gfx->ssr.fogLutFrame) return 0;
     return (maindata.frameCount - gfx->ssr.fogLutFrame <= 1) ? 1 : 0;
+}
+
+//ai: GX-I143 — SSR runs after the LUT producer and must require the current
+//    draw/generation; forward IBL intentionally keeps the age-one allowance.
+gX_I1 gX_RendererGFX_FogVolume_LutCurrent(gX_RendererGFX *gfx)
+{
+    if (!gfx || !gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return 0;
+    if (gfx->ssr.fogLutFrame != maindata.frameCount) return 0;
+    if (gfx->ssr.fogLutTexId == 0
+        || gfx->ssr.fogLutTexId != gfx->ssr.fogLut.wrapper.rt.texture.id)
+        return 0;
+    return 1;
 }
 
 gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
 {
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
+    if (FogVolume_SkipFrameHook((const gX_I8 *)"GX_T_FOG_SKIP_LUT")) return;
+    if (FogVolume_SkipFromHook((const gX_I8 *)"GX_T_FOG_SKIP_LUT_FROM")) return;
     if (!gfx->fogVolume.genShader.loaded) return;
     if (!gfx->ssr.fogLut.wrapper.loadingState.loaded) return;
     if (!gfx->ssr.skyLut.wrapper.loadingState.loaded) return;
@@ -612,6 +652,7 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
     gfx->ssr.fogLutFrame = maindata.frameCount;
+    gfx->ssr.fogLutTexId = gfx->ssr.fogLut.wrapper.rt.texture.id;
 }
 
 //opencode: v0.3.8 - planar-reflection fog. The planar RT renders the
@@ -625,6 +666,7 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
     gX_F32 fovy, gX_Matrix invView, gX_Matrix invProj, gX_U32 depthTexId)
 {
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
+    if (FogVolume_SkipFrameHook((const gX_I8 *)"GX_T_FOG_SKIP_PLANAR")) return;
     if (!gfx->fogVolume.genMap.wrapper.loadingState.loaded) return;
     if (!gfx->fogVolume.genShader.loaded) return;
     if (!gfx->reflection.planar.wrapper.loadingState.loaded) return;
@@ -735,6 +777,9 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
         gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrc, (gX_U32)prevBlendDst);
         if (!prevBlendFog) gX_RHI_Disable(gX_RHI_BLEND);
     gX_Drawing_EndTexture();
+    gfx->fogVolume.genFrame = maindata.frameCount;
+    gfx->fogVolume.genWriter = 2;
+    gfx->fogVolume.genTexId = gfx->fogVolume.genMap.wrapper.rt.texture.id;
 }
 
 gX_I0 gX_RendererGFX_FogVolume_CacheLocs(gX_RendererGFX *gfx)

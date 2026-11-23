@@ -15,7 +15,12 @@ FOG_C = ROOT / "src/renderer/gfx/fog_volume.c"
 FOG_H = ROOT / "src/renderer/gfx/fog_volume.h"
 BLOOM_C = ROOT / "src/renderer/gfx/bloom.c"
 PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+DRAW = ROOT / "src/renderer/gfx/draw.c"
+SHADER = ROOT / "src/renderer/gfx/shader.c"
+SSR_H = ROOT / "src/renderer/gfx/ssr.h"
 UPDATE = ROOT / "src/renderer/gfx/update.c"
+LOAD = ROOT / "src/renderer/gfx/load.c"
+SCHEMA = ROOT / "src/renderer/gfx/schema.c"
 CHECK = ROOT / "scripts/fog_volume_check.py"
 MAKEFILE = ROOT / "Makefile"
 CONTRACT = ROOT / "docs/gfx_pipeline_contract.md"
@@ -28,7 +33,12 @@ class FogHdrContract(unittest.TestCase):
         cls.header = FOG_H.read_text()
         cls.bloom = BLOOM_C.read_text()
         cls.pipeline = PIPELINE.read_text()
+        cls.draw = DRAW.read_text()
+        cls.shader = SHADER.read_text()
+        cls.ssr_header = SSR_H.read_text()
         cls.update = UPDATE.read_text()
+        cls.load = LOAD.read_text()
+        cls.schema = SCHEMA.read_text()
         cls.check = CHECK.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.contract = CONTRACT.read_text()
@@ -39,12 +49,63 @@ class FogHdrContract(unittest.TestCase):
         self.assertIn("gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0)",
                       self.fog)
         self.assertIn("fogVolume.genFrame", self.fog)
-        self.assertIn("gX_U32 genFrame", self.header)
+        self.assertIn("gX_U64 genFrame", self.header)
         start = self.fog.index("gX_I0 gX_RendererGFX_FogVolume_Draw")
         end = self.fog.index("gX_I1 gX_RendererGFX_FogVolume_LutFresh", start)
         draw = self.fog[start:end]
         self.assertNotIn("gfx->bloom.scene.wrapper.rt.texture.id", draw)
         self.assertIn("FOG: gen linear", draw)
+
+    def test_fog_and_lut_consumers_require_current_generation(self):
+        #ai: GX-I143 — a loaded target is not fresh by itself. The producer
+        #    stamps frame/writer/texture generation; SSR and the inspector
+        #    require the current main-view generation, while forward IBL keeps
+        #    the documented age-one allowance.
+        for token in ("gX_I32 genWriter", "gX_U32 genTexId",
+                      "gX_RendererGFX_FogVolume_LutCurrent"):
+            self.assertIn(token, self.header)
+        self.assertIn("gX_U32 fogLutTexId", self.ssr_header)
+        for token in ("GX_T_FOG_SKIP_MAIN", "GX_T_FOG_SKIP_LUT",
+                      "GX_T_FOG_SKIP_LUT_FROM", "GX_T_FOG_SKIP_PLANAR"):
+            self.assertIn(token, self.fog)
+            self.assertIn(token, self.check)
+        self.assertIn("genWriter = 1", self.fog)
+        self.assertIn("genWriter = 2", self.fog)
+        self.assertIn("fogLutTexId = gfx->ssr.fogLut.wrapper.rt.texture.id",
+                      self.fog)
+        current = self.fog[
+            self.fog.index("gX_I1 gX_RendererGFX_FogVolume_LutCurrent"):
+            self.fog.index("gX_I0 gX_RendererGFX_FogVolume_LutPass")]
+        self.assertIn("gfx->ssr.fogLutFrame != maindata.frameCount", current)
+        self.assertIn("gfx->ssr.fogLutTexId", current)
+
+        ssr = self.draw[
+            self.draw.index("gX_I0 gX_RendererGFX_Draw_SSR"):
+            self.draw.index("gX_I0 gX_RendererGFX_Draw_Transparent")]
+        self.assertIn("gX_RendererGFX_FogVolume_LutCurrent", ssr)
+        self.assertIn("SSR_FOG_LUT current=", ssr)
+        self.assertNotIn("gX_RendererGFX_FogVolume_LutFresh", ssr)
+        self.assertIn("gX_RendererGFX_FogVolume_LutFresh", self.shader)
+
+        for token in ("RT_VIEW fog fresh=", "genWriter == 1",
+                      "RT_VIEW fogLut fresh=",
+                      "gX_RendererGFX_FogVolume_LutCurrent"):
+            self.assertIn(token, self.pipeline)
+        self.assertIn("fogLutTexId = 0", self.update)
+        self.assertGreaterEqual(self.update.count("genWriter = 0"), 2)
+        self.assertIn("fogLutTexId = 0", self.load)
+        self.assertIn("genWriter = 0", self.load)
+        self.assertIn("fogLutTexId = 0", self.schema)
+        self.assertIn("genWriter = 0", self.schema)
+        for token in ("RT_VIEW fog fresh=1", "RT_VIEW fog fresh=0",
+                      "RT_VIEW fogLut fresh=1", "RT_VIEW fogLut fresh=0",
+                      "SSR_FOG_LUT current=", "fog_retained",
+                      "fogLut_retained", "ssr_fog_one", "ssr_fog_two",
+                      'fresh_hits[-1] != ("1", "0")',
+                      'one_hits[-1] != ("0", "1")',
+                      'two_hits[-1] != ("0", "2")',
+                      "freshness: fog=current/stale"):
+            self.assertIn(token, self.check)
 
     def test_composite_is_in_linear_scene_before_display(self):
         self.assertIn("fogTarget", self.fog)

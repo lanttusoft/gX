@@ -1701,6 +1701,11 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.gtaoTemporal);
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.ssgiTemporal);
         gX_RendererGFX_TAA_Reset(gfx);
+        gfx->ssr.fogLutFrame = 0;
+        gfx->ssr.fogLutTexId = 0;
+        gfx->fogVolume.genFrame = 0;
+        gfx->fogVolume.genWriter = 0;
+        gfx->fogVolume.genTexId = 0;
         gfx->ssao.gtaoFinalTex.id = 0;
         gfx->ssao.ssgiFinalTex.id = 0;
         gfx->ssao.temporalModesInitialized = false;

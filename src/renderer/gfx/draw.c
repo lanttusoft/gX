@@ -3390,8 +3390,22 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             //opencode: v0.3.8 - fog delta LUT binding (gated on fog being
             //   enabled: an unrendered LUT would add garbage to escapes)
-            if (gX_RendererGFX_Feature_VolumeFogEnabled(gfx)
-                && gX_RendererGFX_FogVolume_LutFresh(gfx)
+            //ai: GX-I143 — SSR runs after the LUT producer and requires the
+            //    current draw/generation; forward IBL keeps the age-one policy.
+            gX_I1 ssrFogLut = gX_RendererGFX_FogVolume_LutCurrent(gfx);
+            {
+                const gX_I8 *fogTrace = getenv("GX_SSR_FOG_TRACE");
+                if (fogTrace && fogTrace[0])
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "SSR_FOG_LUT current=%d age=%llu tex=%u",
+                        (gX_I32)ssrFogLut,
+                        (unsigned long long)(maindata.frameCount
+                            >= gfx->ssr.fogLutFrame
+                            ? maindata.frameCount - gfx->ssr.fogLutFrame
+                            : 0),
+                        (gX_U32)gfx->ssr.fogLutTexId);
+            }
+            if (ssrFogLut
                 && gfx->ssr.fogLutMapLoc >= 0
                 && gfx->ssr.fogLut.wrapper.loadingState.loaded) {
                 gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.fogLutMapLoc,

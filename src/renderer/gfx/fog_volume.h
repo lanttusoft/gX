@@ -55,9 +55,11 @@ typedef struct gX_RendererGFX_FogVolume {
     gX_RendererGFX_Shader blendShader;
 
     gX_RendererGFX_RenderTexture genMap;  //opencode: half-res fog accumulation
-    //ai: GX-I112 C2a — main-view HDR delta is generated before bloom and
-    //    consumed by Bloom_Draw only when it belongs to the current frame.
-    gX_U32 genFrame;
+    //ai: GX-I143 — main/planar provenance. genWriter: 0 none, 1 main, 2 planar.
+    //    The inspector accepts only a current main-view write.
+    gX_U64 genFrame;
+    gX_I32 genWriter;
+    gX_U32 genTexId;
 
     gX_I32  genSceneDepthLoc;
     gX_I32  genSceneColorLoc;
@@ -132,6 +134,7 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx);
 //ai: a consumer may sample the LUT only when this frame or the immediately
 //    preceding frame produced it.
 gX_I1 gX_RendererGFX_FogVolume_LutFresh(gX_RendererGFX *gfx);
+gX_I1 gX_RendererGFX_FogVolume_LutCurrent(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
     gX_F32 fovy, gX_Matrix invView, gX_Matrix invProj, gX_U32 depthTexId);
 gX_I0 gX_RendererGFX_FogVolume_CacheLocs(gX_RendererGFX *gfx);

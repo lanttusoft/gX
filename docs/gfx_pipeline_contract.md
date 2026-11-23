@@ -158,9 +158,14 @@ presentation / overlays / output
   rather than added after the fact. Planar fog and the SSR fog LUT keep their
   declared domains.
 - The reflection fog LUT uses the same equirect pitch convention as the sky
-  LUT, and consumers may sample it only when the current or immediately
-  preceding frame produced it; a retained or never-produced LUT is not a
-  valid atmosphere source.
+  LUT. A producer stamps the frame, writer and texture generation. Forward IBL
+  may sample the current or immediately preceding frame; SSR runs after the
+  producer and requires the current generation. A retained, never-produced or
+  storage-replaced LUT is not a valid atmosphere source. The `fog` and
+  `fogLut` inspector views require the same current generation and report a
+  stale view instead of dumping retained content. The fog gate injects
+  never-produced, one-frame-retained and two-frame-retained producer skips so
+  admission is checked at write ages 0, 1 and 2.
 - The procedural sky LUT is valid only when the current frame actually
   produced it. SSR falls back to the authored flat sky color when production
   did not run; the fog LUT requires a current sky base; GFX water uses the

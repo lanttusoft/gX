@@ -38,6 +38,7 @@
 #include "gl_level.h"
 #include "display_router.h"
 #include "features.h"
+#include "fog_volume.h"
 #include "fullscreen_pass.h"
 //ai: opt-in complete query sets retain native source frame/draw identity.
 #include "profile.h"
@@ -1514,19 +1515,37 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         && gfx->ssao.ssgiAccumB.wrapper.loadingState.loaded) {
         srcTex = gfx->ssao.ssgiAccumB.wrapper.rt.texture;
         srcTarget = &gfx->ssao.ssgiAccumB.wrapper.rt; haveTex = 1;
-    } else if ((!strcmp((const char *)name, "fog")
-            || !strcmp((const char *)name, "fogNoTAA"))
-        && gfx->fogVolume.genMap.wrapper.loadingState.loaded) {
-        srcTex = gfx->fogVolume.genMap.wrapper.rt.texture;
-        srcTarget = &gfx->fogVolume.genMap.wrapper.rt; haveTex = 1;
+    } else if (!strcmp((const char *)name, "fog")
+            || !strcmp((const char *)name, "fogNoTAA")) {
+        //ai: GX-I143 — only a current main-view write is a valid fog inspector
+        //    source; planar-only or retained content is reported as stale.
+        gX_I1 fresh = gfx->fogVolume.genMap.wrapper.loadingState.loaded
+            && gfx->fogVolume.genFrame == maindata.frameCount
+            && gfx->fogVolume.genWriter == 1
+            && gfx->fogVolume.genTexId
+                == gfx->fogVolume.genMap.wrapper.rt.texture.id;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "RT_VIEW fog fresh=%d frame=%llu writer=%d",
+            (gX_I32)fresh, (unsigned long long)gfx->fogVolume.genFrame,
+            gfx->fogVolume.genWriter);
+        if (fresh) {
+            srcTex = gfx->fogVolume.genMap.wrapper.rt.texture;
+            srcTarget = &gfx->fogVolume.genMap.wrapper.rt; haveTex = 1;
+        }
     } else if (!strcmp((const char *)name, "skyLut")
         && gfx->ssr.skyLut.wrapper.loadingState.loaded) {
         srcTex = gfx->ssr.skyLut.wrapper.rt.texture;
         srcTarget = &gfx->ssr.skyLut.wrapper.rt; haveTex = 1;
-    } else if (!strcmp((const char *)name, "fogLut")
-        && gfx->ssr.fogLut.wrapper.loadingState.loaded) {
-        srcTex = gfx->ssr.fogLut.wrapper.rt.texture;
-        srcTarget = &gfx->ssr.fogLut.wrapper.rt; haveTex = 1;
+    } else if (!strcmp((const char *)name, "fogLut")) {
+        gX_I1 fresh = gX_RendererGFX_FogVolume_LutCurrent(gfx);
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "RT_VIEW fogLut fresh=%d frame=%llu tex=%u",
+            (gX_I32)fresh, (unsigned long long)gfx->ssr.fogLutFrame,
+            (gX_U32)gfx->ssr.fogLutTexId);
+        if (fresh) {
+            srcTex = gfx->ssr.fogLut.wrapper.rt.texture;
+            srcTarget = &gfx->ssr.fogLut.wrapper.rt; haveTex = 1;
+        }
     } else if (!strcmp((const char *)name, "history")) {
         gX_RendererGFX_RenderTexture *taaHistory =
             gX_RendererGFX_TemporalHistory_CurrentTarget(&gfx->taa.temporal,
