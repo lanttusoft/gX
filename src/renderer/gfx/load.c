@@ -313,13 +313,11 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
         if (value && value[0]) gfx->diffraction.blades = atoi(value);
         value = getenv("GX_T_DIFFRACTION_TAPS");
         if (value && value[0]) gfx->diffraction.taps = atoi(value);
-        if (gfx->state.ENABLE_DIFFRACTION) gfx->state.ENABLE_BLOOM = 1;
     }
     {
         const gX_I8 *fixture = getenv("GX_T_DIFFRACTION_FIXTURE");
         if (fixture && fixture[0] == '1') {
             gfx->state.ENABLE_DIFFRACTION = 1;
-            gfx->state.ENABLE_BLOOM = 1;
             gfx->state.ENABLE_PROCEDURAL_SKY = 0;
             gfx->state.ENABLE_SKYBOX = 0;
             gfx->state.ENABLE_ENV_AMBIENT = 0;

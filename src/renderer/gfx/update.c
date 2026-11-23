@@ -937,7 +937,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //opencode: update HDR→LDR passthrough shader
 
     //opencode: update bloom shaders and render textures
-    if (gfx->state.ENABLE_BLOOM || gX_RendererGFX_Feature_HasSsgi(gfx)) {
+    //ai: GX-I140 — diffraction/god rays stage HDR without bloom; the composite
+    //    shader and its locations must be ready in a cold optical-only run.
+    gX_I1 hdrOptical = (gfx->state.ENABLE_DIFFRACTION
+        || gfx->state.ENABLE_GODRAYS) ? 1 : 0;
+    if (gfx->state.ENABLE_BLOOM || gX_RendererGFX_Feature_HasSsgi(gfx)
+        || hdrOptical) {
         gX_RendererGFX_Shader_Update(&gfx->bloom.extractShader, gfx);
         gX_RendererGFX_Shader_Update(&gfx->bloom.blurHShader, gfx);
         gX_RendererGFX_Shader_Update(&gfx->bloom.blurVShader, gfx);
@@ -949,7 +954,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //ai: the display transform is independent of bloom; load/update it always.
     gX_RendererGFX_Shader_Update(&gfx->bloom.tonemapShader, gfx);
     // Cache bloom uniform locations once all shaders are loaded
-    if ((gfx->state.ENABLE_BLOOM || gX_RendererGFX_Feature_HasSsgi(gfx))
+    if ((gfx->state.ENABLE_BLOOM || gX_RendererGFX_Feature_HasSsgi(gfx)
+        || hdrOptical)
         && (!gfx->bloom.locsCached
         || gfx->bloom.extractShader.locsStale
         || gfx->bloom.blurHShader.locsStale

@@ -9993,10 +9993,8 @@ static gX_I0 gfx_diffraction_panel(gX_RendererGFX *gfx) {
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Diffraction spikes")) return;
     gX_I1 enabled = gfx->state.ENABLE_DIFFRACTION ? 1 : 0;
-    if (ImGui::Checkbox("enable diffraction##diffraction", (bool *)&enabled)) {
+    if (ImGui::Checkbox("enable diffraction##diffraction", (bool *)&enabled))
         gfx->state.ENABLE_DIFFRACTION = enabled ? 1 : 0;
-        if (enabled) gfx->state.ENABLE_BLOOM = 1;
-    }
     ImGui::TextDisabled("Bright HDR glints only; scene-authored.");
     ImGui::DragFloat("threshold##diffraction", &gfx->diffraction.threshold,
         0.05f, 0.0f, 20.0f);

@@ -132,7 +132,7 @@ static const gX_RendererGFX_FeatureSpec gX_FeatureSpecs[GX_GFX_FEATURE_COUNT] = 
     {"particles", "Particles", feature_particles, 0, 0, 1, 1, "particles", "particle.buffers"},
     {"planar-reflections", "Planar reflections", feature_planar, 0, 0, 0, 2, "reflections", "planar.rt"},
     {"fxaa", "FXAA", feature_fxaa, 0, 0, 0, 0, "fxaa", "post.ldr"},
-    {"diffraction", "Diffraction spikes", feature_diffraction, GX_FEATURE_BIT(GX_GFX_FEATURE_BLOOM), 1, 1, 1, "diffraction", "compositeTarget,diffraction.map"},
+    {"diffraction", "Diffraction spikes", feature_diffraction, 0, 1, 1, 1, "diffraction", "compositeTarget,diffraction.map"},
     {"raymarch", "Raymarch renderer", feature_raymarch, 0, 1, 0, 2, "raymarch_depth", "hdrScene.depth"},
     {"gui-menu", "Pause menu backdrop", feature_gui_menu, 0, 1, 0, 0, "gui", "gui.ping"},
     {"battle", "Battle scene", feature_battle, 0, 1, 0, 1, "battle", "hdrScene"},
@@ -420,7 +420,8 @@ gX_I0 gX_RendererGFX_Feature_Trace(gX_RendererGFX *gfx)
     traced = 1;
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "GFX_FEATURES hasEffects=%d needHdr=%d ssgi=%d bloom=%d ssr=%d fog=%d "
-        "dof=%d motion=%d particles=%d | hdrLoaded=%d bloomSceneLoaded=%d",
+        "dof=%d motion=%d particles=%d | hdrLoaded=%d bloomSceneLoaded=%d "
+        "hdrCompositeLoaded=%d",
         gX_RendererGFX_Feature_HasEffects(gfx),
         gX_RendererGFX_Feature_NeedHdr(gfx),
         gX_RendererGFX_Feature_HasSsgi(gfx),
@@ -431,5 +432,6 @@ gX_I0 gX_RendererGFX_Feature_Trace(gX_RendererGFX *gfx)
         gfx->state.ENABLE_MOTION_BLUR ? 1 : 0,
         gfx->state.ENABLE_PARTICLES ? 1 : 0,
         gfx->bloom.hdrScene.wrapper.loadingState.loaded ? 1 : 0,
-        gfx->bloom.scene.wrapper.loadingState.loaded ? 1 : 0);
+        gfx->bloom.scene.wrapper.loadingState.loaded ? 1 : 0,
+        gfx->bloom.hdrComposite.wrapper.loadingState.loaded ? 1 : 0);
 }

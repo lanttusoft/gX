@@ -25,14 +25,20 @@ BASE = {
     "GX_T_TAA": "0",
     "GX_T_BLOOM": "0",
     "GX_T_SSR": "0",
+    "GX_T_SSAO": "0",
     "GX_T_FOG": "0",
     "GX_T_DIFFRACTION": "0",
     "GX_T_GODRAY": "0",
     "GX_T_LENSFLARE": "0",
 }
+#ai: GX-I140 — hold HDR staging constant while bloom/SSGI stay off. SSAO
+#   requires HDR but does not load the bloom composite shader.
+STAGED_BASE = {**BASE, "GX_T_SSAO": "1"}
 CARTRIDGE_BASE = {
     "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
     "GX_T_TAA": "0",
+    "GX_T_BLOOM": "0",
+    "GX_T_SSAO": "1",
 }
 
 
@@ -74,6 +80,7 @@ def main():
             "GX_T_LENSFLARE": "1",
         }, trace=True)
         hdr = re.search(r"HDR_COMPOSE: target=(\d+) staged=1 effects=1", log)
+        state = re.search(r"STATE: ssr=\d+ bloom=(\d+)", log)
         diffraction = re.search(
             r"diffraction: .*domain=hdr source=(\d+) target=(\d+)", log)
         godray = re.search(
@@ -84,6 +91,8 @@ def main():
             r"lensflare: domain=display target=(\d+) sunUV=\(([-\d.]+),([-\d.]+)\) onscreen=(\d)",
             log)
         require(hdr, "linear HDR compose trace missing")
+        require(state, "state trace missing")
+        require(state.group(1) == "0", "cold optical run forced bloom on")
         require(diffraction, "diffraction HDR-domain trace missing")
         require(godray, "god-ray HDR-domain trace missing")
         require(display, "display-pass trace missing")
@@ -120,20 +129,27 @@ def main():
             "GX_T_DIFFRACTION": "0",
         }, scene=CARTRIDGE, base=CARTRIDGE_BASE, width=1024, height=768,
             frames=120, shot_frame=100)
-        on, _ = capture("diffraction_on", {
+        on, on_log = capture("diffraction_on", {
             "GX_CARTRIDGE_DIFFRACTION": "1",
             "GX_T_DIFFRACTION": "1",
         }, scene=CARTRIDGE, base=CARTRIDGE_BASE, width=1024, height=768,
             frames=120, shot_frame=100)
+        require("HDR_COMPOSE: target=" in on_log
+                and "staged=1 effects=1" in on_log,
+            "cold diffraction did not stage HDR")
+        require("diffraction: " in on_log and "domain=hdr" in on_log,
+            "cold diffraction did not reach the HDR pass")
+        require(re.search(r"STATE: ssr=\d+ bloom=0", on_log) is not None,
+            "cold diffraction forced bloom on")
         delta = audit.mean_abs_diff(off, on)
         changed = audit.diff_frac(off, on, cut=8.0)
         require(delta > 0.07 and changed > 0.002,
             "diffraction does not visibly contribute "
             f"(mean={delta:.3f}, changed={changed:.3%})")
 
-        off, _ = capture("showcase_off", {})
+        off, _ = capture("showcase_off", {}, base=STAGED_BASE)
         for effect, toggle in (("godray", "GX_T_GODRAY"),):
-            image, _ = capture(effect, {toggle: "1"})
+            image, _ = capture(effect, {toggle: "1"}, base=STAGED_BASE)
             delta = audit.mean_abs_diff(off, image)
             changed = audit.diff_frac(off, image, cut=4.0)
             require(delta > 0.02 and changed > 0.001,
@@ -146,12 +162,12 @@ def main():
         flare_off, _ = capture("lensflare_offscreen_off", {
             "GX_T_SUNDIR": "1,-0.8,1",
             "GX_LENSFLARE_TRACE": "1",
-        })
+        }, base=STAGED_BASE)
         flare_on, flare_log = capture("lensflare_offscreen_on", {
             "GX_T_SUNDIR": "1,-0.8,1",
             "GX_T_LENSFLARE": "1",
             "GX_LENSFLARE_TRACE": "1",
-        })
+        }, base=STAGED_BASE)
         require("LENSFLARE_CULL" in flare_log,
             "offscreen lens flare was not culled")
         cull_delta = audit.mean_abs_diff(flare_off, flare_on)
@@ -164,7 +180,7 @@ def main():
             "GX_CAM_PITCH": "-15",
             "GX_T_LENSFLARE": "1",
             "GX_LENSFLARE_TRACE": "1",
-        })
+        }, base=STAGED_BASE)
         hits = re.findall(
             r"LENSFLARE_SUN raw=\(([-\d.]+),([-\d.]+)\) onscreen=(\d) behind=(\d)",
             onscreen_log)

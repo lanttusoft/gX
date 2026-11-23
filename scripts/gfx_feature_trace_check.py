@@ -20,7 +20,8 @@ BIN = ROOT / "build" / "gX_build"
 TRACE = re.compile(
     r"GFX_FEATURES hasEffects=(\d+) needHdr=(\d+) ssgi=(\d+) "
     r"bloom=(\d+) ssr=(\d+) fog=(\d+) dof=(\d+) motion=(\d+) "
-    r"particles=(\d+) \| hdrLoaded=(\d+) bloomSceneLoaded=(\d+)")
+    r"particles=(\d+) \| hdrLoaded=(\d+) bloomSceneLoaded=(\d+) "
+    r"hdrCompositeLoaded=(\d+)")
 PLAN = re.compile(
     r"GFX_PLAN mask=0x([0-9a-fA-F]+) count=(\d+) needHdr=(\d+) "
     r"effects=(\d+) missing=0x([0-9a-fA-F]+)")
@@ -71,11 +72,15 @@ def main():
         dof, dof_plan = run({"GX_T_DOF": "1"})
         dep, dep_plan = run({"GX_T_FOG": "1", "GX_T_SHADOWS": "0"})
         # hasEffects, needHdr, ssgi, bloom, ssr, fog, dof, motion, particles,
-        # hdrLoaded, bloomSceneLoaded
-        if off[0] != 0 or off[9] != 0 or off[10] != 0 \
+        # hdrLoaded, bloomSceneLoaded, hdrCompositeLoaded. bloom.scene is the
+        # always-loaded display intermediate; hdrComposite is the effect target.
+        if off[0] != 0 or off[9] != 0 or off[11] != 0 \
                 or off_plan[2] != 0 or off_plan[3] != 0:
             raise RuntimeError(f"all-off effect/HDR closure is not empty: {off} {off_plan}")
-        if dof[0] != 1 or dof[6] != 1 or dof[9] != 1 or dof[10] != 1:
+        if off[10] != 1:
+            raise RuntimeError(f"all-off display intermediate missing: {off}")
+        if dof[0] != 1 or dof[6] != 1 or dof[9] != 1 or dof[10] != 1 \
+                or dof[11] != 1:
             raise RuntimeError(f"DOF-only closure did not load HDR/composite: {dof}")
         if dof_plan[1] < 1 or dof_plan[2] != 1 or dof_plan[3] != 1:
             raise RuntimeError(f"DOF plan did not request HDR/effects: {dof_plan}")
@@ -85,7 +90,7 @@ def main():
         print(f"GFX_FEATURE_TRACE_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("GFX_FEATURE_TRACE_CHECK: PASS all-off closure empty; "
-          "DOF-only loads bloom.scene")
+          "display intermediate loaded; DOF-only loads hdrComposite")
     return 0
 
 

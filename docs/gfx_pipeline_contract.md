@@ -358,7 +358,7 @@ explicit source and destination; it must not infer them from
 - Dither has multiple potential owners (bloom composite, FXAA, palette). Define
   exactly one dither owner per quantization step; Raw does not dither.
 - Raw solo is a dependency/history change: SSAO/SSGI, contact shadows, TAA
-  jitter/velocity and diffraction (bloom dependency) all cross pass and
+  jitter/velocity and diffraction (HDR staging, not bloom) all cross pass and
   allocation boundaries. Resolve *work* dependencies separately from
   *contribution* dependencies; a solo SSGI may need AO infrastructure without
   applying forward AO.
