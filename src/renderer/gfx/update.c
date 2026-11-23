@@ -597,6 +597,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             (gX_U32)maindata.renderWidth / 2, (gX_U32)maindata.renderHeight / 2);
         gX_RendererGFX_RT_ReloadSized(&gfx->ssao.gtaoAccumB,
             (gX_U32)maindata.renderWidth / 2, (gX_U32)maindata.renderHeight / 2);
+        gfx->ssao.gtaoFinalTex = (gX_Texture){0};
+        gfx->ssao.gtaoFinalEpoch = 0;
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.gtaoTemporal);
         gX_RendererGFX_RT_ReloadSized(&gfx->ssao.ssgiMap,
             (gX_U32)maindata.renderWidth / 2, (gX_U32)maindata.renderHeight / 2);
@@ -606,6 +608,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             (gX_U32)maindata.renderWidth / 2, (gX_U32)maindata.renderHeight / 2);
         gX_RendererGFX_RT_ReloadSized(&gfx->ssao.ssgiAccumB,
             (gX_U32)maindata.renderWidth / 2, (gX_U32)maindata.renderHeight / 2);
+        gfx->ssao.ssgiFinalTex = (gX_Texture){0};
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.ssgiTemporal);
         GX_GFX_RT_RELOAD(gfx, debugVis.refractionBg);
         gfx->debugVis.refractionBg.wrapper.width = maindata.renderWidth;
@@ -1167,6 +1170,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.ssgiTemporal);
         gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
         gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};
+        gfx->ssao.gtaoFinalTex = (gX_Texture){0};
+        gfx->ssao.gtaoFinalEpoch = 0;
+        gfx->ssao.ssgiFinalTex = (gX_Texture){0};
         gfx->ssr.fogLutFrame = 0;
         gfx->ssr.fogLutTexId = 0;
         gfx->ssr.skyLutFrame = 0;
@@ -1202,6 +1208,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_Drawing_EndTexture();
         }
         gfx->ssao.gtaoFinalTex = (gX_Texture){0};
+        gfx->ssao.gtaoFinalEpoch = 0;
         gfx->ssao.ssgiFinalTex = (gX_Texture){0};
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.gtaoTemporal);
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.ssgiTemporal);

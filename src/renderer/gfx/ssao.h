@@ -88,6 +88,9 @@ typedef struct gX_RendererGFX_SSAO {
     gX_I32  gtaoAccCameraMovedLoc;
     gX_I32  gtaoAccResLoc;
     gX_Texture gtaoFinalTex;
+    //ai: G05 — diet/resize generation that produced gtaoFinalTex; a reload
+    //    can reuse the same GL name, so the token is part of admission.
+    gX_U64 gtaoFinalEpoch;
 
     gX_I1   locsCached;
 

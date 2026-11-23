@@ -127,6 +127,15 @@ cache = "content"
 requires = ["display"]
 description = "Repeated resizes keep one live velocity FBO/color/depth tuple and a stable render-target total."
 
+[gate.gtao-resize]
+script = "gtao_resize_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "GTAO's cached final texture drops on resize and only current accumulation/blur handles are bound."
+
 [gate.scene-smoke]
 script = "gfx_scene_smoke.py"
 args = []

@@ -1707,6 +1707,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         gfx->fogVolume.genWriter = 0;
         gfx->fogVolume.genTexId = 0;
         gfx->ssao.gtaoFinalTex.id = 0;
+        gfx->ssao.gtaoFinalEpoch = 0;
         gfx->ssao.ssgiFinalTex.id = 0;
         gfx->ssao.temporalModesInitialized = false;
         //ai: apply the preset's render-target diet request after the state is

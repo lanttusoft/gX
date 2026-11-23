@@ -876,6 +876,7 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
         if (!gX_RendererGFX_TemporalHistory_BeginPass(&gfx->ssao.gtaoTemporal,
                 &gfx->ssao.gtaoAccumA, &gfx->ssao.gtaoAccumB, &temporalTargets)) {
             gfx->ssao.gtaoFinalTex = gfx->ssao.blurMap.wrapper.rt.texture;
+            gfx->ssao.gtaoFinalEpoch = gX_RendererGFX_RT_DietEpoch();
             return;
         }
         gX_RenderTexture *dst = &temporalTargets.write->wrapper.rt;
@@ -912,9 +913,12 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
         gX_Drawing_EndTexture();
         gX_RendererGFX_TemporalHistory_CommitPass(&gfx->ssao.gtaoTemporal);
         gfx->ssao.gtaoFinalTex = dst->texture;
+        gfx->ssao.gtaoFinalEpoch = gX_RendererGFX_RT_DietEpoch();
     }
-    else
+    else {
         gfx->ssao.gtaoFinalTex = gfx->ssao.blurMap.wrapper.rt.texture;
+        gfx->ssao.gtaoFinalEpoch = gX_RendererGFX_RT_DietEpoch();
+    }
 }
 
 gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)

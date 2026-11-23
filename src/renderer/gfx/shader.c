@@ -883,10 +883,27 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //   read texture 0 (white) → SSAO was a no-op. Raw GL bind + sampler
     //   set instead.
     if (gfx->ssao.blurMap.wrapper.loadingState.loaded && shader->locations.ssaoMapLoc >= 0) {
-        gX_Texture aoTex = (gfx->ssao.gtaoFinalTex.id != 0)
-            ? gfx->ssao.gtaoFinalTex : gfx->ssao.blurMap.wrapper.rt.texture;
+        //ai: G05 — the cached alias is valid only while it names the current
+        //    blur or accumulation target; a reloaded/stale handle falls back.
+        gX_Texture blurTex = gfx->ssao.blurMap.wrapper.rt.texture;
+        gX_Texture aoTex = gfx->ssao.gtaoFinalTex;
+        gX_I1 aoValid = aoTex.id != 0
+            && gfx->ssao.gtaoFinalEpoch == gX_RendererGFX_RT_DietEpoch()
+            && (aoTex.id == blurTex.id
+                || aoTex.id == gfx->ssao.gtaoAccumA.wrapper.rt.texture.id
+                || aoTex.id == gfx->ssao.gtaoAccumB.wrapper.rt.texture.id);
+        if (!aoValid) aoTex = blurTex;
         gX_RHI_Tex_BindOnUnit(aoTex.id, gX_GFX_TEXUNIT_SSAO);
         gX_RHI_UniformInt(shader->locations.ssaoMapLoc, gX_GFX_TEXUNIT_SSAO);
+        if (getenv("GX_T_SSAO_BIND_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SSAO_BIND frame=%llu tex=%u source=%s final=%u blur=%u "
+                "accumA=%u accumB=%u",
+                (unsigned long long)maindata.frameCount, aoTex.id,
+                aoTex.id == blurTex.id ? "blur" : "gtao",
+                gfx->ssao.gtaoFinalTex.id, blurTex.id,
+                gfx->ssao.gtaoAccumA.wrapper.rt.texture.id,
+                gfx->ssao.gtaoAccumB.wrapper.rt.texture.id);
     }
     //opencode: contact shadows (spike 2) - separate APPLY hook so gen and
     //   use A/B independently (GX_T_CONTACT runs the march; APPLY consumes

@@ -229,6 +229,8 @@ check: all
 	python3 scripts/test_msaa_depth_resolve_contract.py
 	#ai: G09 — velocity resize unloads the old FBO/color/depth tuple.
 	python3 scripts/test_velocity_resize_contract.py
+	#ai: G05 — GTAO alias drops on resize and carries a diet generation.
+	python3 scripts/test_gtao_resize_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -518,6 +520,8 @@ check-fast: all
 	python3 scripts/test_msaa_depth_resolve_contract.py
 	#ai: G09 — velocity resize unloads the old FBO/color/depth tuple.
 	python3 scripts/test_velocity_resize_contract.py
+	#ai: G05 — GTAO alias drops on resize and carries a diet generation.
+	python3 scripts/test_gtao_resize_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -1640,6 +1644,12 @@ msaa-depth-resolve-check: all
 velocity-resize-check: all
 	python3 scripts/test_velocity_resize_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/velocity_resize_check.py
+
+#ai: G05 — GTAO alias is dropped on resize and restored only from current data.
+.PHONY: gtao-resize-check
+gtao-resize-check: all
+	python3 scripts/test_gtao_resize_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gtao_resize_check.py
 
 #opencode: raymarch revival pin (preset schema round-trip + scene frame).
 #ai: focused hybrid visibility oracle retains raw captures, logs and reproduction commands.

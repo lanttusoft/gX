@@ -743,6 +743,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->ssao.gtaoAccumB.colorOnly = 1;
     gX_RendererGFX_TemporalHistory_Init(&gfx->ssao.gtaoTemporal);
     gfx->ssao.gtaoFinalTex.id = 0;
+    gfx->ssao.gtaoFinalEpoch = 0;
     GX_GFX_SHADER_INIT(gfx, ssao.ssgiShader, "gfx_ssgi.frag"); //opencode: v0.3-M4
     //opencode: v0.3-M4 Phase2 — denoise chain
     GX_GFX_SHADER_INIT(gfx, ssao.ssgiBlurShader, "gfx_ssgi_blur.frag");
