@@ -148,6 +148,61 @@ control, exposure 0.5/2, metallic/F0 sweep, roughness sweep, homogeneous-fog
 control and an exact-repeat arm. Boundary pixels must satisfy the same blend
 contract as the interiors.
 
+### Reflection source debug map (proposed)
+
+<!-- //ai: GX-I157 proposed source/reason/confidence debug palette; diagnostic only. -->
+
+A mixed-reflection debug view must answer **which source owns this pixel** and
+**why**, using the same arbitration as production. Reimplementing the choice in
+a debug shader would let the visualization disagree with the image.
+
+Modes:
+
+| Mode | Output |
+| --- | --- |
+| `source` | Flat source id: planar, SSR direct, SSR bounce, probe A, probe B, dynamic cube, sky LUT, IBL |
+| `reason` | Flat miss reason: offscreen, backface/thickness, step budget, rough, no depth, no source |
+| `confidence` | Grayscale accepted-hit/fallback confidence |
+| `weight` | Probe A/B weights, or source contribution weight |
+| `seam` | Source-boundary radiance delta / seam heat |
+
+Proposed source palette (final values pinned by the gate and checked for
+color-blind separability):
+
+| Source | Color role |
+| --- | --- |
+| None / unsupported | black |
+| Exact planar | blue |
+| SSR direct | green |
+| SSR bounce | teal |
+| Probe A | orange |
+| Probe B | amber |
+| Dynamic cube | magenta |
+| Sky LUT | cyan |
+| IBL only | white |
+| Stale / rejected | red |
+
+Invariants:
+
+1. The debug map consumes the production source-selection result; it does not
+   duplicate the branch logic.
+2. Debug colors are constant display-referred values, not lit or exposed scene
+   radiance. The debug path bypasses the normal display transform so the
+   palette is stable.
+3. Debug off is byte-identical to the production image.
+4. A stale or unavailable source keeps its own rejected color; it is not
+   silently painted as the next tier.
+5. The palette and legend live in one contract, including a color-blind
+   separability check.
+6. A numeric source-id/reason readback exists for gates; a screenshot alone is
+   not evidence.
+
+Proposed gate `reflection-source-debug-check`: a fixture with planar, SSR,
+probe-only, sky-only and stale-source regions. Capture each mode, assert the
+palette per ROI, assert the reason map for an injected miss, require debug-off
+identity and exact repeat, and mutate the source selection to prove the map
+follows production rather than a stale copy.
+
 ### Live procedural-sky IBL
 
 
