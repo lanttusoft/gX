@@ -231,6 +231,8 @@ check: all
 	python3 scripts/test_velocity_resize_contract.py
 	#ai: G05 — GTAO alias drops on resize and carries a diet generation.
 	python3 scripts/test_gtao_resize_contract.py
+	#ai: PBR night IBL source must be current and respect ENABLE_SKYBOX.
+	python3 scripts/test_pbr_night_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -522,6 +524,8 @@ check-fast: all
 	python3 scripts/test_velocity_resize_contract.py
 	#ai: G05 — GTAO alias drops on resize and carries a diet generation.
 	python3 scripts/test_gtao_resize_contract.py
+	#ai: PBR night IBL source must be current and respect ENABLE_SKYBOX.
+	python3 scripts/test_pbr_night_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -1650,6 +1654,12 @@ velocity-resize-check: all
 gtao-resize-check: all
 	python3 scripts/test_gtao_resize_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gtao_resize_check.py
+
+#ai: PBR night preset must rebuild IBL from the current environment source.
+.PHONY: pbr-night-check
+pbr-night-check: all
+	python3 scripts/test_pbr_night_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/pbr_night_check.py
 
 #opencode: raymarch revival pin (preset schema round-trip + scene frame).
 #ai: focused hybrid visibility oracle retains raw captures, logs and reproduction commands.

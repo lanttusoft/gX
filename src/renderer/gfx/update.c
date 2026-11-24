@@ -1173,6 +1173,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->ssao.gtaoFinalTex = (gX_Texture){0};
         gfx->ssao.gtaoFinalEpoch = 0;
         gfx->ssao.ssgiFinalTex = (gX_Texture){0};
+        gX_RendererGFX_IBL_Invalidate(gfx);
         gfx->ssr.fogLutFrame = 0;
         gfx->ssr.fogLutTexId = 0;
         gfx->ssr.skyLutFrame = 0;
@@ -1331,11 +1332,46 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         && gfx->ibl.skyCubeReady && gfx->ibl.skyCube.id > 0) ? 1 : 0;
     //opencode: the sky-only capture happens in Draw_Reflections, after this
     //   update. Wait one frame instead of locking the static image skybox in.
+    //ai: a non-procedural source is admitted only after this frame's dynamic
+    //    capture; a sticky cubeReady can belong to the previous preset/scene.
+    //ai: PBR night/preset source — procedural sky, an explicitly enabled
+    //    image skybox, or the current dynamic cube. A disabled skybox asset
+    //    must never light PBR by accident.
+    gX_I1 iblImageSky = !gfx->state.ENABLE_PROCEDURAL_SKY
+        && gfx->state.ENABLE_SKYBOX
+        && gfx->sky.skybox.wrapper.texture.id > 0;
     gX_I1 iblSourceReady = gfx->state.ENABLE_PROCEDURAL_SKY
-        ? iblSkyCube : gfx->reflection.cubeReady;
+        ? iblSkyCube
+        : (iblImageSky || (gfx->reflection.cubeReady
+            && gfx->reflection.cubeUpdatedThisFrame));
     //ai: on a live refresh the old pair stays bound while the new pair is
     //   built; both are committed together below.
     gX_I1 iblRefresh = gfx->ibl.refreshRequested && gfx->ibl.ready;
+    gX_U32 iblSourceTex = 0;
+    const char *iblSource = "none";
+    if (iblSkyCube) {
+        iblSourceTex = gfx->ibl.skyCube.id;
+        iblSource = "procedural";
+    } else if (iblImageSky) {
+        iblSourceTex = gfx->sky.skybox.wrapper.texture.id;
+        iblSource = "image";
+    } else if (gfx->reflection.cubeReady
+            && gfx->reflection.cubeUpdatedThisFrame) {
+        iblSourceTex = gfx->reflection.dynamicCubemap.id;
+        iblSource = "dynamic";
+    }
+    if (getenv("GX_IBL_SOURCE_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "IBL_SOURCE frame=%llu source=%s tex=%u procedural=%d skyCube=%d "
+            "cubeReady=%d cubeUpdated=%d ready=%d models=%u lights=%u env=%d",
+            (unsigned long long)maindata.frameCount, iblSource, iblSourceTex,
+            gfx->state.ENABLE_PROCEDURAL_SKY ? 1 : 0,
+            gfx->ibl.skyCubeReady ? 1 : 0,
+            gfx->reflection.cubeReady ? 1 : 0,
+            gfx->reflection.cubeUpdatedThisFrame ? 1 : 0,
+            gfx->ibl.ready ? 1 : 0,
+            gfx->models.amount, gfx->lights.amount,
+            gfx->state.ENABLE_ENV_AMBIENT ? 1 : 0);
     gX_Texture oldIrr = gfx->ibl.irradianceMap;
     gX_Texture oldPre = gfx->ibl.prefilterMap;
     gX_Texture newIrr = (gX_Texture){0};
@@ -1402,8 +1438,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         // ---- 2. Irradiance cubemap (32x32 RGB16F) ----
         //opencode: prefer the sky-only procedural capture; the image skybox is
         //   a separate, usually darker art asset and must not light PBR.
-        gX_U32 skyboxId = iblSkyCube
-            ? gfx->ibl.skyCube.id : gfx->sky.skybox.wrapper.texture.id;
+        gX_U32 skyboxId = iblSourceTex;
         gX_Shader irrS = gfx->ibl.irradianceShader.shader;
         if (skyboxId > 0 && (gfx->ibl.irradianceMap.id == 0 || iblRefresh)
             && irrS.id > 0)

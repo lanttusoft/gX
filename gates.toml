@@ -136,6 +136,15 @@ cache = "content"
 requires = ["display"]
 description = "GTAO's cached final texture drops on resize and only current accumulation/blur handles are bound."
 
+[gate.pbr-night]
+script = "pbr_night_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "A dark preset rebuilds PBR IBL from the current environment source and still responds to a point light."
+
 [gate.scene-smoke]
 script = "gfx_scene_smoke.py"
 args = []

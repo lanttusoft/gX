@@ -170,6 +170,11 @@ presentation / overlays / output
   produced it. SSR falls back to the authored flat sky color when production
   did not run; the fog LUT requires a current sky base; GFX water uses the
   unshifted LUT yaw while the standalone panorama keeps its historical offset.
+- PBR IBL has an explicit environment source: the procedural sky when enabled,
+  the image skybox only when `ENABLE_SKYBOX` is enabled, otherwise the current
+  dynamic reflection cube. Preset/scene changes invalidate the IBL pair; a
+  disabled image-skybox asset must never light PBR, and a dark preset must not
+  retain the previous day environment.
 - Every HDR compose effect is optional and has a bypass predicate.
 - No LDR filter may read an HDR target without an explicit display transform.
 

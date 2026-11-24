@@ -66,6 +66,9 @@ typedef struct gX_RendererGFX_IBL {
 
 struct gX_RendererGFX;
 gX_I0 gX_RendererGFX_IBL_PrepareSkyCube(struct gX_RendererGFX *gfx);
+//ai: drop the generated IBL pair/source token so the next frame rebuilds it
+//    from the current preset environment instead of the previous scene.
+gX_I0 gX_RendererGFX_IBL_Invalidate(struct gX_RendererGFX *gfx);
 
 #ifdef __cplusplus
 }

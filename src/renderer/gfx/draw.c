@@ -350,6 +350,21 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
 //   The static image skybox is commonly much darker than the visible
 //   procedural sky; using it made metals black and dielectrics read like
 //   porcelain. This capture contains the procedural sky only (no models).
+gX_I0 gX_RendererGFX_IBL_Invalidate(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    gfx->ibl.ready = 0;
+    gfx->ibl.skyCubeReady = 0;
+    gfx->ibl.failed = 0;
+    gfx->ibl.sourceHash = 0;
+    gfx->ibl.refreshPending = 0;
+    gfx->ibl.refreshRequested = 0;
+    gfx->ibl.refreshSettleFrames = 0;
+    gfx->ibl.refreshFrame = 0;
+    gfx->ibl.refreshChangeFrame = 0;
+    gfx->reflection.cubeUpdatedThisFrame = 0;
+}
+
 gX_I0 gX_RendererGFX_IBL_PrepareSkyCube(gX_RendererGFX *gfx)
 {
     if (!gfx || !gfx->state.ENABLE_ENV_AMBIENT) return;
