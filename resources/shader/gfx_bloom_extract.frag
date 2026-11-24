@@ -13,7 +13,7 @@ void main() {
     finalColor = vec4(1.0, 0.0, 1.0, 1.0);
     //opencode: Y-flip - screen Y-down vs texture Y-up convention
     vec2 uv = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);
-    vec3 color = texture(sceneTex, uv).rgb;
+    vec3 color = textureLod(sceneTex, uv, 0.0).rgb;
     float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
     //opencode: v0.1.18 - soft-knee extraction. The old form
     //   (bright = max(lum - thr, 0); color *= bright) scaled by the ABSOLUTE

@@ -106,6 +106,10 @@ gX_RenderTexture gX_RenderTexture_Load_HDR( gX_U32 width, gX_U32 height);
 gX_RenderTexture gX_RenderTexture_Load_Format(gX_U32 width, gX_U32 height,
     gX_I32 internalFormat, gX_I32 format, gX_I32 type, gX_I1 depth,
     const gX_I8 *name);
+//ai: G04 — format-aware target with an explicit mip count.
+gX_RenderTexture gX_RenderTexture_Load_Format_Levels(gX_U32 width,
+    gX_U32 height, gX_I32 levels, gX_I32 internalFormat, gX_I32 format,
+    gX_I32 type, gX_I1 depth, const gX_I8 *name);
 gX_I0            gX_RenderTexture_Unload(   gX_RenderTexture rt);
 gX_I0            gX_RenderTexture_Draw(     gX_RenderTexture rt);
 

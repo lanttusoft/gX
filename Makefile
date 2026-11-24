@@ -1598,6 +1598,13 @@ ssr-scene-seed-check: all
 	python3 -m unittest discover -s scripts -p test_ssr_scene_seed_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name ssr_scene_seed -- python3 scripts/ssr_scene_seed_check.py
 
+#ai: G04 — HDR scene mips are pre-fog SSR input; post-SSR consumers use LOD 0.
+.PHONY: hdr-mip-freshness-check
+hdr-mip-freshness-check: all
+	@echo "== [gX CI] HDR mip freshness =="
+	python3 -m unittest discover -s scripts -p test_hdr_mip_freshness_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name hdr_mip_freshness -- python3 scripts/hdr_mip_freshness_check.py
+
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="

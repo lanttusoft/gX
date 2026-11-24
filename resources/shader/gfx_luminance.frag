@@ -12,10 +12,10 @@ out vec4 finalColor;
 void main() {
     //opencode: 4-tap box - at 64x64 output the extra taps buy little; keep cheap
     vec2 uv = fragTexCoord;
-    vec3 c = texture(sceneTex, uv).rgb;
-    c += texture(sceneTex, uv + vec2( 0.5 / 2048.0,  0.5 / 2048.0)).rgb;
-    c += texture(sceneTex, uv + vec2(-0.5 / 2048.0,  0.5 / 2048.0)).rgb;
-    c += texture(sceneTex, uv + vec2( 0.5 / 2048.0, -0.5 / 2048.0)).rgb;
+    vec3 c = textureLod(sceneTex, uv, 0.0).rgb;
+    c += textureLod(sceneTex, uv + vec2( 0.5 / 2048.0,  0.5 / 2048.0), 0.0).rgb;
+    c += textureLod(sceneTex, uv + vec2(-0.5 / 2048.0,  0.5 / 2048.0), 0.0).rgb;
+    c += textureLod(sceneTex, uv + vec2( 0.5 / 2048.0, -0.5 / 2048.0), 0.0).rgb;
     c *= 0.25;
 
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));

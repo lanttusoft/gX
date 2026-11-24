@@ -454,8 +454,16 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
         gX_I32 depthColorFormat = map->hdr ? gX_RHI_RGBA16F : gX_RHI_RGBA8;
         gX_I32 depthColorType = map->hdr ? gX_RHI_FLOAT
             : gX_RHI_UNSIGNED_BYTE;
-        map->wrapper.rt = gX_RenderTexture_Load_Format(
-            map->wrapper.width, map->wrapper.height,
+        //ai: G04 — the HDR scene keeps a real mip chain for SSR roughness;
+        //    the depth24 immutable path must not silently clamp MAX_LEVEL to 0.
+        gX_I32 levels = 1;
+        if (map->hdr) {
+            gX_U32 extent = map->wrapper.width > map->wrapper.height
+                ? map->wrapper.width : map->wrapper.height;
+            while (extent > 1) { extent >>= 1; levels++; }
+        }
+        map->wrapper.rt = gX_RenderTexture_Load_Format_Levels(
+            map->wrapper.width, map->wrapper.height, levels,
             depthColorFormat, gX_RHI_RGBA, depthColorType, 1, "gfx_depth24");
         if (map->wrapper.rt.id != 0) {
             customLoaded = 1;

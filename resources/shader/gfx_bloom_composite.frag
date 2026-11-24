@@ -18,7 +18,7 @@ void main() {
     finalColor = vec4(1.0, 0.0, 1.0, 1.0);
     vec2 uv = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);
 
-    vec3 color = texture(sceneTex, uv).rgb;
+    vec3 color = textureLod(sceneTex, uv, 0.0).rgb;
     if (intensity > 0.0) {
         vec3 bloom = texture(bloomTex, uv).rgb;
         bloom = vec3(bloom.r == bloom.r ? bloom.r : 0.0,

@@ -270,7 +270,7 @@ void main() {
     //   pass can be a plain additive Texture_Draw (the rlgl batch path is
     //   the only one proven to reach bloom.scene reliably):
     //   delta = scene*T + inscatter*sunColor - scene
-    vec3 sceneCol = texture(sceneColor, uv).rgb;
+    vec3 sceneCol = textureLod(sceneColor, uv, 0.0).rgb;
     float T = max(transmittance, 0.12); //opencode: never fully black out
     vec3 insc = inscattered;
     if (isnan(insc.r) || isnan(insc.g) || isnan(insc.b))

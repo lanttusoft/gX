@@ -505,14 +505,15 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_RHI_Tex_Param(depthId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
         }
     }
+    gX_U32 colorId = gfx->bloom.hdrScene.wrapper.rt.texture.id;
     if (gfx->state.ENABLE_SSR)
     {
         gX_RendererGFX_SSR_DrawNormals(gfx);
-        gX_U32 colorId = gfx->bloom.hdrScene.wrapper.rt.texture.id;
         if (colorId > 0)
         {
             gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
             gX_RHI_Tex_GenMipmap(colorId, gX_RHI_TEXTURE_2D);
+            gfx->common.hdrMipsFrame = (gX_U32)maindata.frameCount;
         }
         if (gfx->ssr.skyLut.wrapper.loadingState.loaded) {
             gX_I1 skyProduced = gX_RendererGFX_Sky_DrawTo(gfx,
@@ -528,6 +529,26 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_RendererGFX_FogVolume_LutPass(gfx);
         gX_RendererGFX_SSR_HiZ_Chain(gfx);
     }
+    else if (colorId > 0)
+    {
+        //ai: G04 — no SSR means no scene mip consumer; restore level 0.
+        gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR);
+        gfx->common.hdrMipsFrame = 0;
+    }
+    if (getenv("GX_T_HDR_MIP_TRACE"))
+    {
+        gX_I32 minFilter = gX_RHI_Tex_GetParam(colorId,
+            gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER);
+        gX_I32 maxLevel = gX_RHI_Tex_GetParam(colorId,
+            gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAX_LEVEL);
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "HDR_MIPS: frame=%llu phase=inputs ssr=%d tex=%u token=%llu "
+            "min=0x%x maxLevel=%d",
+            (unsigned long long)maindata.frameCount,
+            (gX_I32)gfx->state.ENABLE_SSR, colorId,
+            (unsigned long long)gfx->common.hdrMipsFrame,
+            minFilter, maxLevel);
+    }
     gX_GL_DumpState("after_depth_mip");
     return;
 }
@@ -538,6 +559,24 @@ static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RendererGFX_Draw_SSR(gfx);
     GX_PROFILE_ZONE_END("gfx:ssr");
     gX_GL_DumpState("after_ssr_draw");
+
+    //ai: G04 — scene-color mips are pre-fog SSR input only. Restore level 0
+    //    for every post-SSR consumer; a retained chain is not current data.
+    const gX_I8 *restoreHook = getenv("GX_T_HDR_MIP_RESTORE");
+    gX_I1 restoreLinear = !(restoreHook && restoreHook[0] == '0');
+    gX_U32 colorId = gfx->bloom.hdrScene.wrapper.rt.texture.id;
+    if (restoreLinear && colorId > 0)
+    {
+        gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D,
+            gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR);
+        gfx->common.hdrMipsFrame = 0;
+    }
+    if (getenv("GX_T_HDR_MIP_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "HDR_MIPS: frame=%llu phase=post_ssr filter=%s token=%llu",
+            (unsigned long long)maindata.frameCount,
+            restoreLinear ? "linear" : "mipmap",
+            (unsigned long long)gfx->common.hdrMipsFrame);
 
     //opencode: close the GFX_SSR debug group here — its pop was inside the
     //   ENABLE_BLOOM-gated effects block, leaking 1 push per frame whenever

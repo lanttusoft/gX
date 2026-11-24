@@ -78,6 +78,8 @@ typedef struct gX_RendererGFX_Common {
     //ai: G06 — current frame's scene-copy seed; stale seeds never admit SSR.
     gX_U32 sceneCopyFrame;
     gX_I32 sceneCopyTarget;
+    //ai: G04 — scene-color mips are an SSR-internal pre-fog chain.
+    gX_U64 hdrMipsFrame;
     gX_Model    sphereMarker;
     gX_I1       sphereMarkerLoaded;
     gX_I1       demoSceneAdded;    //opencode: --gfx/--showcase demo content added once

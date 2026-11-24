@@ -244,18 +244,19 @@ static gX_I1 gX_TexFallbackFormatType(gX_I32 internalFormat, gX_I32 *format, gX_
     return 0;
 }
 
-gX_U32 gX_RHI_Tex_Create2D_Immutable(gX_U32 width, gX_U32 height,
-    gX_I32 internalFormat, gX_I32 format, gX_I32 type, const void *data,
-    const gX_I8 *name)
+gX_U32 gX_RHI_Tex_Create2D_ImmutableLevels(gX_U32 width, gX_U32 height,
+    gX_I32 levels, gX_I32 internalFormat, gX_I32 format, gX_I32 type,
+    const void *data, const gX_I8 *name)
 {
     gX_U32 tex = 0;
+    if (levels < 1) levels = 1;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
     GLint prevAlign;
     glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlign);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     if (gX_TexHasImmutableStorage()) {
-        glTexStorage2D(GL_TEXTURE_2D, 1, internalFormat, (gX_I32)width, (gX_I32)height);
+        glTexStorage2D(GL_TEXTURE_2D, levels, internalFormat, (gX_I32)width, (gX_I32)height);
         if (data) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (gX_I32)width, (gX_I32)height, format, type, data);
     } else {
         //opencode: native GL 3.0 without ARB_texture_storage has no
@@ -265,10 +266,18 @@ gX_U32 gX_RHI_Tex_Create2D_Immutable(gX_U32 width, gX_U32 height,
         glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, (gX_I32)width, (gX_I32)height, 0, format, type, data);
     }
     glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
     gX_RHI_Debug_Label(tex, GL_TEXTURE, name);
     gX_TexTarget_Register(tex, GL_TEXTURE_2D);
     return tex;
+}
+
+gX_U32 gX_RHI_Tex_Create2D_Immutable(gX_U32 width, gX_U32 height,
+    gX_I32 internalFormat, gX_I32 format, gX_I32 type, const void *data,
+    const gX_I8 *name)
+{
+    return gX_RHI_Tex_Create2D_ImmutableLevels(width, height, 1,
+        internalFormat, format, type, data, name);
 }
 
 gX_U32 gX_RHI_Tex_CreateCubemap(gX_U32 size,

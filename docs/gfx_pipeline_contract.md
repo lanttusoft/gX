@@ -161,6 +161,12 @@ presentation / overlays / output
 - Read scene colour/depth/normal/velocity as declared; write their own targets.
 - Do not apply the display transform.
 - Must be individually bypassable without changing the base scene render.
+- Scene-color mips are an SSR-internal pre-fog chain: they are generated
+  before the SSR march and used for roughness-filtered hit sampling. The
+  mipmap min filter is restored to linear after the march (and when SSR is
+  off), and every post-SSR consumer (bloom extraction/meter, fog, diffraction,
+  lens flare, display compose) samples explicit level 0. A retained chain is
+  never a post-fog color source.
 - A Raw display may keep these available for solo debugging; the Raw **look**
   template turns them off by default.
 

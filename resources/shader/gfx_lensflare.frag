@@ -29,7 +29,7 @@ void main() {
     vec2 metric = vec2(resolution.x / max(resolution.y, 1.0), 1.0);
     vec2 axis = vec2(0.5) - sunScreenPos;
     float sourceOcc = occlusion(sunScreenPos);
-    vec3 sourceColor = texture(sceneColor, sunScreenPos).rgb;
+    vec3 sourceColor = textureLod(sceneColor, sunScreenPos, 0.0).rgb;
     float sourceLum = dot(sourceColor, vec3(0.2126, 0.7152, 0.0722));
 
     vec3 flare = vec3(0.0);

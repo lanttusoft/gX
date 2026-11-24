@@ -51,11 +51,11 @@ void main() {
             if (tap > taps) break;
             float distance = float(tap) / float(max(taps, 1));
             vec2 offset = dir * stepUV * float(tap);
-            vec3 cR = texture(sceneColor,
-                uv + offset * (1.0 + clamp(chromatic, 0.0, 1.0) * 0.35)).rgb;
-            vec3 cG = texture(sceneColor, uv + offset).rgb;
-            vec3 cB = texture(sceneColor,
-                uv + offset * (1.0 - clamp(chromatic, 0.0, 1.0) * 0.35)).rgb;
+            vec3 cR = textureLod(sceneColor,
+                uv + offset * (1.0 + clamp(chromatic, 0.0, 1.0) * 0.35), 0.0).rgb;
+            vec3 cG = textureLod(sceneColor, uv + offset, 0.0).rgb;
+            vec3 cB = textureLod(sceneColor,
+                uv + offset * (1.0 - clamp(chromatic, 0.0, 1.0) * 0.35), 0.0).rgb;
             float weight = (1.0 - distance) * (1.0 - distance);
             sum.r += cR.r * highlight(luma(cR)) * weight;
             sum.g += cG.g * highlight(luma(cG)) * weight;

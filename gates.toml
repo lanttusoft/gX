@@ -666,6 +666,17 @@ requires = ["display"]
 inputs = ["scripts/ssr_scene_seed_check.py", "scripts/test_ssr_scene_seed_contract.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/features.c", "src/renderer/gfx/features.h", "src/renderer/gfx/common.h", "src/renderer/gfx/bloom.c", "src/renderer/gfx.c", "resources/shader/gfx_ssr.frag"]
 description = "HDR and legacy SSR composites require this frame's scene-copy seed; a failed bloom.scene/ssrScene copy falls back to the scene target and never publishes a retained magenta scratch."
 
+#ai: G04 — HDR scene mips are an SSR-internal pre-fog chain.
+[gate.hdr-mip-freshness]
+script = "hdr_mip_freshness_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/hdr_mip_freshness_check.py", "scripts/test_hdr_mip_freshness_contract.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/common.h", "src/renderer/gfx/texture.c", "src/wrappers/texture.c", "src/wrappers/texture.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "resources/shader/gfx_bloom_extract.frag", "resources/shader/gfx_luminance.frag", "resources/shader/gfx_diffraction.frag", "resources/shader/gfx_fog_vol_gen.frag", "resources/shader/gfx_lensflare.frag", "resources/shader/gfx_bloom_composite.frag", "resources/shader/gfx_tonemap.frag", "resources/shader/gfx_ssr.frag"]
+description = "Legacy SSR generates pre-fog scene mips; post-SSR consumers use explicit level 0, the mipmap filter is restored after the march, and the HDR target exposes a real mip chain."
+
 [gate.optical-hdr]
 script = "optical_hdr_check.py"
 args = []

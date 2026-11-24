@@ -106,7 +106,7 @@ float ditherSample(vec2 pixel) {
 void main() {
     finalColor = vec4(1.0, 0.0, 1.0, 1.0);
     vec2 uv = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);
-    vec3 color = max(texture(sceneTex, uv).rgb, vec3(0.0));
+    vec3 color = max(textureLod(sceneTex, uv, 0.0).rgb, vec3(0.0));
 
     //ai: Raw is the diagnostic display transform: exposure, clamp, transfer.
     //    It deliberately skips the filmic curve, vignette, grading and dither.

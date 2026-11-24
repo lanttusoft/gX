@@ -54,6 +54,10 @@ gX_U32 gX_RHI_Tex_Gen(gX_U32 target, const gX_I8 *name);
 gX_U32 gX_RHI_Tex_Create2D_Immutable(gX_U32 width, gX_U32 height,
     gX_I32 internalFormat, gX_I32 format, gX_I32 type, const void *data,
     const gX_I8 *name);
+//ai: G04 — immutable 2D texture with an explicit mip level count.
+gX_U32 gX_RHI_Tex_Create2D_ImmutableLevels(gX_U32 width, gX_U32 height,
+    gX_I32 levels, gX_I32 internalFormat, gX_I32 format, gX_I32 type,
+    const void *data, const gX_I8 *name);
 
 // Create a cubemap texture (6 faces, each size×size). Returns texture ID (0 = failure).
 //   name: optional label for GL_KHR_debug (pass NULL for anonymous).

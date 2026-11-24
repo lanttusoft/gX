@@ -1007,7 +1007,7 @@ void main() {
 
     //opencode: HDR alpha carries roughness in [0,1]; >1 marks an explicit
     //   per-model SSR opt-out. Water remains a dedicated SSR receiver.
-    float packedRoughness = texture(colorMap, uv).a;
+    float packedRoughness = textureLod(colorMap, uv, 0.0).a;
     if (debugMode == 31) {
         bool receivesSSR = isWater || packedRoughness <= 1.0;
         finalColor = receivesSSR ? vec4(0.0, 1.0, 0.0, 1.0)

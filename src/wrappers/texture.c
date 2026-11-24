@@ -517,12 +517,12 @@ gX_RenderTexture gX_RenderTexture_Load_HDR(gX_U32 width, gX_U32 height) {
 //   attachment (most fullscreen targets never read one), and an empty
 //   struct on an incomplete FBO so the caller can fall back to the legacy
 //   loader instead of rendering into an unusable target.
-gX_RenderTexture gX_RenderTexture_Load_Format(gX_U32 width, gX_U32 height,
-    gX_I32 internalFormat, gX_I32 format, gX_I32 type, gX_I1 depth,
-    const gX_I8 *name) {
+gX_RenderTexture gX_RenderTexture_Load_Format_Levels(gX_U32 width,
+    gX_U32 height, gX_I32 levels, gX_I32 internalFormat, gX_I32 format,
+    gX_I32 type, gX_I1 depth, const gX_I8 *name) {
     gX_RenderTexture rt = {0};
-    gX_U32 color = gX_RHI_Tex_Create2D_Immutable(width, height,
-        internalFormat, format, type, NULL, name);
+    gX_U32 color = gX_RHI_Tex_Create2D_ImmutableLevels(width, height,
+        levels, internalFormat, format, type, NULL, name);
     if (!color) return rt;
     gX_U32 depthTex = 0;
     if (depth) {
@@ -550,7 +550,7 @@ gX_RenderTexture gX_RenderTexture_Load_Format(gX_U32 width, gX_U32 height,
     rt.texture.id = color;
     rt.texture.width = (gX_I32)width;
     rt.texture.height = (gX_I32)height;
-    rt.texture.mipmaps = 1;
+    rt.texture.mipmaps = levels < 1 ? 1 : levels;
     rt.texture.format = (internalFormat == gX_RHI_RGBA8 || internalFormat == gX_RHI_R8)
         ? PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
         : PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
@@ -564,6 +564,13 @@ gX_RenderTexture gX_RenderTexture_Load_Format(gX_U32 width, gX_U32 height,
     gX_Texture_RT_Track(color);
     gX_RHI_BufferAudit_RegisterTarget(rt.id, color, depthTex, width, height, name);
     return rt;
+}
+
+gX_RenderTexture gX_RenderTexture_Load_Format(gX_U32 width, gX_U32 height,
+    gX_I32 internalFormat, gX_I32 format, gX_I32 type, gX_I1 depth,
+    const gX_I8 *name) {
+    return gX_RenderTexture_Load_Format_Levels(width, height, 1,
+        internalFormat, format, type, depth, name);
 }
 
 gX_I0 gX_RenderTexture_Unload(gX_RenderTexture rt) {
