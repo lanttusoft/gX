@@ -509,6 +509,7 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
     if (gfx->state.ENABLE_SSR)
     {
         gX_RendererGFX_SSR_DrawNormals(gfx);
+        gX_RendererGFX_SSR_DrawMaterial(gfx);
         if (colorId > 0)
         {
             gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
@@ -557,6 +558,7 @@ static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RHI_Debug_PushGroup("GFX_SSR");
     GX_PROFILE_ZONE_BEGIN("gfx:ssr");
     gX_RendererGFX_Draw_SSR(gfx);
+    gX_RendererGFX_SSR_DumpMapStats(gfx);
     GX_PROFILE_ZONE_END("gfx:ssr");
     gX_GL_DumpState("after_ssr_draw");
 

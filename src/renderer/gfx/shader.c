@@ -281,6 +281,7 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     GFX_SHADER_GETLOC(gX_ModelMatrix)
     GFX_SHADER_GETLOC(matNormal)
     GFX_SHADER_GETLOC(ssrNormalPass)
+    GFX_SHADER_GETLOC(ssrMaterialPass)
 
     //opencode: PBR roughness/AO
     GFX_SHADER_GETLOC(hasRoughnessMap)

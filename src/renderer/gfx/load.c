@@ -183,6 +183,8 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.colorMapLoc = -1;
     gfx->ssr.normalMapLoc = -1;
     gfx->ssr.hasNormalMapLoc = -1;
+    gfx->ssr.materialMapLoc = -1;
+    gfx->ssr.hasMaterialMapLoc = -1;
     gfx->ssr.normalFallbackAngleLoc = -1;
     gfx->ssr.normalLiftModeLoc = -1;
     gfx->ssr.normalLiftHybridAngleLoc = -1;
@@ -690,6 +692,17 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         gfx->ssr.normalMap.hdr = true;
         gfx->ssr.normalMap.wrapper.loadingState.loadAsap = gfx->ssr.normalBufferEnabled;
     }
+    //ai: GX-I164 — opt-in receiver F0/source prepass for SSR.
+    {
+        const gX_I8 *f0Hook = getenv("GX_T_REFLECTION_F0");
+        gfx->ssr.materialBufferEnabled = f0Hook && f0Hook[0] == '1';
+        gfx->ssr.materialPass = false;
+        gX_RendererGFX_RenderTexture_Init(&gfx->ssr.materialMap);
+        gfx->ssr.materialMap.wrapper.width = maindata.renderWidth;
+        gfx->ssr.materialMap.wrapper.height = maindata.renderHeight;
+        gfx->ssr.materialMap.wrapper.loadingState.loadAsap =
+            gfx->ssr.materialBufferEnabled;
+    }
     GX_GFX_SHADER_INIT(gfx, ssr.shader, "gfx_ssr.frag");
 
 
@@ -1156,6 +1169,7 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     gfx->reflection.planarBounceIndex = -1;
     GX_GFX_RT_UNLOAD(gfx, ssr.map);
     GX_GFX_RT_UNLOAD(gfx, ssr.normalMap);
+    GX_GFX_RT_UNLOAD(gfx, ssr.materialMap);
     GX_GFX_RT_UNLOAD(gfx, ssr.skyLut);
     GX_GFX_RT_UNLOAD(gfx, ssr.fogLut);
     if (gfx->ssr.hizTex.id > 0)                        gX_RHI_Tex_Delete(gfx->ssr.hizTex.id);

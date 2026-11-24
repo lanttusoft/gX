@@ -699,6 +699,17 @@ requires = ["display"]
 inputs = ["scripts/reflection_f0_identity_check.py", "scripts/test_reflection_f0_identity_contract.py", "resources/shader/standard.frag", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "resources/tools/gfx_reflection_lab.json"]
 description = "Opt-in receiver F0 tints a red metal cubemap reflection, dims the planar arm, and leaves a no-reflection control unchanged."
 
+#ai: GX-I164 — SSR receiver-F0 material prepass.
+[gate.ssr-reflection-f0]
+script = "ssr_reflection_f0_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/ssr_reflection_f0_check.py", "scripts/test_ssr_reflection_f0_contract.py", "src/renderer/gfx/ssr.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/constants.h", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag", "resources/tools/gfx_reflection_lab.json"]
+description = "SSR consumes an opt-in receiver F0/source prepass; the bound material map tints an all-red metal scene, the unbound map does not, and SSR-off stays unchanged."
+
 [gate.optical-hdr]
 script = "optical_hdr_check.py"
 args = []

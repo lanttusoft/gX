@@ -11,6 +11,9 @@ uniform sampler2D normalMap;      //opencode: opt-in interpolated model normals
 //ai: shared hybrid rays may cross empty screen-space gaps before reaching visible geometry.
 uniform int hybridGapTraversal = 0;
 uniform int hasNormalMap = 0;
+//ai: GX-I164 — receiver F0 RGB + source id (alpha) prepass.
+uniform sampler2D materialMap;
+uniform int hasMaterialMap = 0;
 uniform float normalFallbackAngle = 0.0; //opencode: opt-in edge fallback in radians
 uniform int normalLiftMode = 0; //opencode: opt-in ray-start lift experiment
 uniform float normalLiftHybridAngle = 0.0174533; //opencode: hybrid lift threshold
@@ -1322,6 +1325,13 @@ void main() {
                                     : vec4(0.90, 0.10, 0.90, 1.0));
         return;
     }
+    if (debugMode == 26) {
+        //ai: GX-I164 — receiver F0/source material map (magenta = unavailable).
+        finalColor = hasMaterialMap == 1
+            ? vec4(texture(materialMap, uv).rgb, 1.0)
+            : vec4(1.0, 0.0, 1.0, 1.0);
+        return;
+    }
     if (debugMode == 17) {
         //opencode: SSR lab - direct primary-ray environment sample, isolating
         //   cubemap/LUT content from screen-space hit sampling.
@@ -1392,9 +1402,17 @@ void main() {
     //   high views); opaque surfaces keep the physical 4% term. Without the
     //   term, SSR blended flat at 0.8 opacity: model tops reflecting the bright
     //   sky washed out and the grazing floor showed no mirror reflections.
-    float fresnel = isWater
-        ? mix(0.12, 1.0, pow(1.0 - max(dot(viewDir, normal), 0.0), 5.0))
-        : mix(0.04, 1.0, pow(1.0 - max(dot(viewDir, normal), 0.0), 5.0));
+    //ai: GX-I164 — the receiver F0 prepass makes the opaque response match
+    //    the forward planar/probe path; water keeps its authored scalar floor.
+    vec3 receiverF0 = vec3(0.04);
+    if (hasMaterialMap == 1)
+        receiverF0 = clamp(texture(materialMap, uv).rgb, 0.0, 1.0);
+    float fresnelNdotV = max(dot(viewDir, normal), 0.0);
+    vec3 fresnelColor = isWater
+        ? vec3(mix(0.12, 1.0, pow(1.0 - fresnelNdotV, 5.0)))
+        : receiverF0 + (vec3(1.0) - receiverF0)
+            * pow(1.0 - fresnelNdotV, 5.0);
+    float fresnel = dot(fresnelColor, vec3(1.0 / 3.0));
 
     //opencode: composite fade - geometry chains fade by the first hit's
     //   traversal; env chains use the traversal fade (same curve as the
@@ -1422,7 +1440,7 @@ void main() {
     float cleanEscape = (firstMr.hitType == 3 || firstMr.crossCount == 0) ? 1.0 : 0.0;
     float marginTerm = mix(finalMargin, 1.0, cleanEscape);
 
-    accColor *= fresnel * fade * marginTerm * (1.0 - pxRough * pxRough);
+    accColor *= fresnelColor * fade * marginTerm * (1.0 - pxRough * pxRough);
 
     //ai: optional hybrid mirror-view lookup; the matrix projection alone does
     //   not certify off-plane visibility. Even equal reflection directions can
@@ -1520,7 +1538,7 @@ void main() {
                     float grazW = smoothstep(0.03, 0.3,
                         dot(normalize(reflectDir), planeNormal));
                     if (auxConf > 0.05 && grazW > 0.001) {
-                        vec3 mirrorCol = pcol * fresnel * auxMargin
+                        vec3 mirrorCol = pcol * fresnelColor * auxMargin
                                        * roughnessFade * auxConf;
                         accColor = mix(accColor, mirrorCol, grazW);
                         fade = max(fade, edgeFA * auxConf * grazW);
@@ -1529,7 +1547,7 @@ void main() {
                     //opencode: v0.3.6 - no finalMargin penalty on replacement:
                     //   the mirror-RT sample is valid wherever it exists
                     accColor = mix(accColor,
-                        pcol * fresnel * roughnessFade,
+                        pcol * fresnelColor * roughnessFade,
                         edgeFA * 0.9);
                 }
             }
@@ -1547,6 +1565,11 @@ void main() {
         accColor *= mix(1.0, specAO, clamp(specularOcclusion, 0.0, 1.0));
     }
 
+    if (debugMode == 34) {
+        //ai: GX-I164 — sampled receiver F0 at the final composite point.
+        finalColor = vec4(receiverF0, 1.0);
+        return;
+    }
     finalColor = vec4(accColor, opacity * fresnel * fade * marginTerm * roughnessFade * waterBlend);
     //opencode: hunt - planar defer (see uniform note): transparent output
     //   lets the forward-planar mirror own plane pixels. Covers hits AND

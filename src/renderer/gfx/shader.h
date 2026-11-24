@@ -313,6 +313,7 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  gX_ModelMatrixLoc; // custom model matrix — raylib doesn't overwrite this
     gX_I32  matNormalLoc;
     gX_I32  ssrNormalPassLoc; //opencode: opt-in SSR normal-only draw
+    gX_I32  ssrMaterialPassLoc; //ai: GX-I164 — receiver F0/source-only draw
 
     //opencode: GPU skinning — bone matrices + per-model switch
     gX_I32  boneMatricesLoc;

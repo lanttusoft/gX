@@ -175,9 +175,10 @@ presentation / overlays / output
   slices.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
-  weights planar/probe/cubemap radiance after the source lookup. Default is
-  off; the SSR composite still uses the legacy scalar response until a
-  material/F0 buffer exists.
+  weights planar/probe/cubemap radiance after the source lookup. The same
+  opt-in enables a compact RGBA8 prepass (F0 RGB, source id in alpha) consumed
+  by the SSR pass, so opaque SSR receivers use the same response; water keeps
+  its authored scalar floor. Default is off and no shipped preset changes.
 - A Raw display may keep these available for solo debugging; the Raw **look**
   template turns them off by default.
 

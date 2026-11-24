@@ -3126,6 +3126,77 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     gX_RendererGFX_SSR_DumpNormals(gfx);
 }
 
+//ai: GX-I164 — debug-only numeric readback of the SSR map for gate evidence.
+gX_I0 gX_RendererGFX_SSR_DumpMapStats(gX_RendererGFX *gfx)
+{
+    if (!getenv("GX_T_SSR_MAP_STATS")
+        || !gfx->ssr.map.wrapper.loadingState.loaded) return;
+    gX_U32 width = gfx->ssr.map.wrapper.width;
+    gX_U32 height = gfx->ssr.map.wrapper.height;
+    if (width == 0 || height == 0) return;
+    gX_U64 count = (gX_U64)width * (gX_U64)height;
+    gX_F32 *pixels = (gX_F32 *)gX_Malloc((gX_U32)(count * 4u * sizeof(gX_F32)));
+    if (!pixels) return;
+    gX_RHI_BindFBO(gfx->ssr.map.wrapper.rt.id);
+    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
+    gX_RHI_UnbindFBO();
+    gX_F64 sum[4] = {0.0, 0.0, 0.0, 0.0};
+    for (gX_U64 i = 0; i < count; i++) {
+        sum[0] += pixels[i * 4u + 0u];
+        sum[1] += pixels[i * 4u + 1u];
+        sum[2] += pixels[i * 4u + 2u];
+        sum[3] += pixels[i * 4u + 3u];
+    }
+    gX_Free(pixels);
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "SSR_MAP_STATS: frame=%llu size=%ux%u mean=%.6f,%.6f,%.6f,%.6f",
+        (unsigned long long)maindata.frameCount, width, height,
+        sum[0] / (gX_F64)count, sum[1] / (gX_F64)count,
+        sum[2] / (gX_F64)count, sum[3] / (gX_F64)count);
+}
+
+//ai: GX-I164 — receiver F0/source prepass for the SSR material contract.
+gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx)
+{
+    if (getenv("GX_T_REFLECTION_MATERIAL_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SSR_MATERIAL: frame=%llu enabled=%d loaded=%d tex=%u",
+            (unsigned long long)maindata.frameCount,
+            (gX_I32)gfx->ssr.materialBufferEnabled,
+            (gX_I32)gfx->ssr.materialMap.wrapper.loadingState.loaded,
+            gfx->ssr.materialMap.wrapper.rt.texture.id);
+    if (!gfx->ssr.materialBufferEnabled
+        || !gfx->ssr.materialMap.wrapper.loadingState.loaded) return;
+
+    gX_RendererGFX_Render materialRender = gfx->second;
+    gX_Color clearMaterial = (gX_Color){0, 0, 0, 0};
+    materialRender.rt = &gfx->ssr.materialMap.wrapper.rt;
+    materialRender.clearColor = &clearMaterial;
+    materialRender.skipBlended = true;
+    materialRender.depthMap = false;
+    gX_Drawing_BeginTexture(*(materialRender.rt));
+        gX_Drawing_ClearBG(clearMaterial);
+        gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
+    gX_Drawing_EndTexture();
+    materialRender.skipColorClear = true;
+
+    gX_I1 blendWasEnabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
+    gX_RHI_Disable(gX_RHI_BLEND);
+    gX_GL_State_Push();
+    gfx->ssr.materialPass = true;
+    gX_RendererGFX_Render_Draw(&materialRender, gfx);
+    gfx->ssr.materialPass = false;
+    gX_GL_State_Pop();
+    if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
+    if (getenv("GX_T_REFLECTION_MATERIAL_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SSR_MATERIAL: frame=%llu enabled=%d loaded=%d tex=%u",
+            (unsigned long long)maindata.frameCount,
+            (gX_I32)gfx->ssr.materialBufferEnabled, 1,
+            gfx->ssr.materialMap.wrapper.rt.texture.id);
+}
+
 //ai: opt-in native Hi-Z dump for the min-reduction known-answer gate.
 //    Writes level 0 and every reduced level as R32F rows in GL readback order.
 static gX_I0 gfx_hiz_dump_levels(gX_RendererGFX *gfx)
@@ -3374,6 +3445,30 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_RHI_Shader_Use(sha.id);
                 gX_RHI_UniformInt(gfx->ssr.hasNormalMapLoc, 0);
             }
+            //ai: GX-I164 — receiver F0/source prepass.
+            const gX_I8 *materialBindHook = getenv("GX_T_REFLECTION_MATERIAL_BIND");
+            gX_I1 materialBound = gfx->ssr.materialBufferEnabled
+                && gfx->ssr.materialMap.wrapper.loadingState.loaded
+                && !(materialBindHook && materialBindHook[0] == '0');
+            if (materialBound && gfx->ssr.materialMapLoc >= 0) {
+                gX_RHI_Tex_BindOnUnit(gfx->ssr.materialMap.wrapper.rt.texture.id,
+                    gX_GFX_TEXUNIT_SSR_MATERIAL);
+                gX_RHI_Shader_Use(sha.id);
+                gX_RHI_UniformInt(gfx->ssr.materialMapLoc,
+                    gX_GFX_TEXUNIT_SSR_MATERIAL);
+                if (gfx->ssr.hasMaterialMapLoc >= 0)
+                    gX_RHI_UniformInt(gfx->ssr.hasMaterialMapLoc, 1);
+            } else if (gfx->ssr.hasMaterialMapLoc >= 0) {
+                gX_RHI_Shader_Use(sha.id);
+                gX_RHI_UniformInt(gfx->ssr.hasMaterialMapLoc, 0);
+            }
+            if (getenv("GX_T_REFLECTION_MATERIAL_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "SSR_MATERIAL_BIND: frame=%llu has=%d tex=%u loc=%d hasLoc=%d",
+                    (unsigned long long)maindata.frameCount,
+                    (gX_I32)materialBound,
+                    gfx->ssr.materialMap.wrapper.rt.texture.id,
+                    gfx->ssr.materialMapLoc, gfx->ssr.hasMaterialMapLoc);
             if (gfx->ssr.normalFallbackAngleLoc >= 0) {
                 const gX_I8 *fallbackHook = getenv("GX_SSR_NORMAL_FALLBACK_DEG");
                 if (fallbackHook && fallbackHook[0]) {

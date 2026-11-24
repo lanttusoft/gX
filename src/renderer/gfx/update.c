@@ -598,6 +598,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.normalMap.wrapper.width = maindata.renderWidth;
             gfx->ssr.normalMap.wrapper.height = maindata.renderHeight;
         }
+        if (gfx->ssr.materialBufferEnabled) {
+            GX_GFX_RT_RELOAD(gfx, ssr.materialMap);
+            gfx->ssr.materialMap.wrapper.width = maindata.renderWidth;
+            gfx->ssr.materialMap.wrapper.height = maindata.renderHeight;
+        }
         GX_GFX_RT_RELOAD(gfx, ssao.map);
         gfx->ssao.map.wrapper.width = maindata.renderWidth / 2;
         gfx->ssao.map.wrapper.height = maindata.renderHeight / 2;
@@ -1854,6 +1859,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.map);
         if (gfx->ssr.normalBufferEnabled)
             gX_RendererGFX_RenderTexture_Update(&gfx->ssr.normalMap);
+        if (gfx->ssr.materialBufferEnabled)
+            gX_RendererGFX_RenderTexture_Update(&gfx->ssr.materialMap);
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.skyLut);
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.fogLut);   //opencode: v0.3.8
         gX_RendererGFX_Shader_Update(&gfx->ssr.shader, gfx);
@@ -1977,6 +1984,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.colorMapLoc = gX_Shader_GetLocation(sh, "colorMap");
             gfx->ssr.normalMapLoc = gX_Shader_GetLocation(sh, "normalMap");
             gfx->ssr.hasNormalMapLoc = gX_Shader_GetLocation(sh, "hasNormalMap");
+            gfx->ssr.materialMapLoc = gX_Shader_GetLocation(sh, "materialMap");
+            gfx->ssr.hasMaterialMapLoc = gX_Shader_GetLocation(sh, "hasMaterialMap");
             gfx->ssr.normalFallbackAngleLoc = gX_Shader_GetLocation(sh, "normalFallbackAngle");
             gfx->ssr.normalLiftModeLoc = gX_Shader_GetLocation(sh, "normalLiftMode");
             gfx->ssr.normalLiftHybridAngleLoc = gX_Shader_GetLocation(sh, "normalLiftHybridAngle");

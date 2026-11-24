@@ -56,6 +56,7 @@ uniform int enableFlat = 0;
 uniform int gX_PlanarClipEnabled = 0;
 uniform vec4 gX_PlanarClip = vec4(0.0, 1.0, 0.0, 0.0);
 uniform int ssrNormalPass = 0; //opencode: emit interpolated normal for opt-in SSR
+uniform int ssrMaterialPass = 0; //ai: GX-I164 — emit receiver F0 + source id
 uniform int enableLightingAmbient = 1;
 uniform int enableLightingDiffuse = 1;
 uniform int enableLightingSpecular = 1;
@@ -1612,6 +1613,25 @@ void main() {
 #endif
 
     vec3 normal = calc_normal(texcoord);
+
+    if (ssrMaterialPass == 1) {
+        //ai: GX-I164 — receiver F0 RGB + source id for the SSR material buffer.
+        vec3 albedo = baseColor.rgb;
+        if (enableMapAlbedo == 1 && hasAlbedoMap == 1) {
+            vec2 coord = albedoMapScale * texcoord - albedoMapOffset;
+            albedo *= albedoMapFactor * gX_MaterialAlbedo(coord);
+        }
+        float metalness = metalnessFactor;
+        if (enableMapMetalness == 1 && hasMetalnessMap == 1) {
+            vec2 coord = metalnessMapScale * texcoord - metalnessMapOffset;
+            metalness = texture(metalnessMap, coord).b * metalnessFactor;
+        }
+        vec3 f0 = mix(vec3(0.04), albedo, metalness) * specularColor;
+        finalColor = vec4(clamp(f0, 0.0, 1.0),
+            float(reflectionSource) / 255.0);
+        outRoughness = 0.5;
+        return;
+    }
 
     if (ssrNormalPass == 1) {
         finalColor = vec4(calc_ssr_normal(texcoord) * 0.5 + 0.5, 1.0);

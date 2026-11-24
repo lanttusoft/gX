@@ -2281,6 +2281,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         if (!depthMode && rshader->locations.ssrNormalPassLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.ssrNormalPassLoc,
                 gfx->ssr.normalPass ? 1 : 0);
+        if (!depthMode && rshader->locations.ssrMaterialPassLoc >= 0)
+            gX_Shader_SetValue_Int(shaderProg, rshader->locations.ssrMaterialPassLoc,
+                gfx->ssr.materialPass ? 1 : 0);
 
         //opencode: Paper 1 M2 matte fixture — upload the specular gate at the
         //   draw boundary as well as the frame-global update. Reflection and
