@@ -32,6 +32,12 @@ class TransparentShadowTests(unittest.TestCase):
         self.assertTrue(document["lights"][0]["castShadows"])
         self.assertTrue(document["state"]["ENABLE_POINT_SHADOWS"])
 
+    def test_layered_fixture_requests_layer_path(self):
+        document = check.fixture(True, True, True, layered=True)
+        self.assertTrue(document["state"]["ENABLE_LAYERED_SHADOWS"])
+        self.assertTrue(document["state"]["ENABLE_POINT_SHADOWS"])
+        self.assertTrue(document["models"][2]["params"]["enableRefraction"])
+
     def test_sun_fixture_enables_sun_shadows_only(self):
         document = check.fixture(False, True, False)
         self.assertEqual(document["lights"], [])

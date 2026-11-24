@@ -521,6 +521,11 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
                 &light->shadowViews[0].m0);
         GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, mp) {
             if (!mp->loaded) continue;
+            //ai: L04 — layered point shadows use the same post-capture glass
+            //    exclusion as the six-pass route; cutout stays per-mesh.
+            if (!gfx_shadow_caster(mp->params.enableRefraction,
+                    mp->params.enableBlending, mp->params.blendOpacity,
+                    gfx->state.shaderQuality)) continue;
             gX_Matrix tmat = gX_Matrix_Translate(mp->params.pos.x,
                 mp->params.pos.y, mp->params.pos.z);
             gX_Matrix rmat = gX_Matrix_RotateXYZ((gX_F32v3){

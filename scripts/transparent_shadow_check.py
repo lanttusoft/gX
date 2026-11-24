@@ -70,7 +70,7 @@ def model(cube, position, scale, tint, extra=None):
     return entry
 
 
-def fixture(glass, shadows, point):
+def fixture(glass, shadows, point, layered=False):
     document = json.loads(TEMPLATE.read_text())
     cube = next(entry for entry in document["models"]
                 if entry.get("path", "").endswith("primitive/cube.glb"))
@@ -126,6 +126,7 @@ def fixture(glass, shadows, point):
     document["state"].update({
         "ENABLE_SHADOWS": bool(shadows and not point),
         "ENABLE_POINT_SHADOWS": bool(shadows and point),
+        "ENABLE_LAYERED_SHADOWS": bool(layered),
         "ENABLE_REFLECTIONS": False,
         "ENABLE_SSR": False,
         "ENABLE_SSAO": False,
@@ -157,7 +158,7 @@ def fixture(glass, shadows, point):
     return document
 
 
-def capture(run, tag, document, binary):
+def capture(run, tag, document, binary, layered=False):
     directory = run / tag
     directory.mkdir()
     preset = run / f"{tag}.json"
@@ -173,6 +174,8 @@ def capture(run, tag, document, binary):
         "GX_T_BLOOM": "0",
         "GX_T_FOG": "0",
         "GX_NO_SETTINGS_SAVE": "1",
+        **({"GX_GL43_CONTEXT": "1", "GX_LAYERED_SHADOWS": "1"}
+           if layered else {}),
     }, clean=True)
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
@@ -260,8 +263,9 @@ def source_checks():
         raise RuntimeError("shared transparency predicates are missing")
     if "? !gfx_shadow_caster(" not in render:
         raise RuntimeError("sun shadow pass does not use the shared caster predicate")
-    if "if (!gfx_shadow_caster(mp->params.enableRefraction" not in draw:
-        raise RuntimeError("point shadow pass does not use the shared caster predicate")
+    if draw.count("if (!gfx_shadow_caster(mp->params.enableRefraction") < 2:
+        raise RuntimeError("six-pass and layered point shadow passes do not "
+                           "share the caster predicate")
 
 
 def checks(out, binary):
@@ -271,16 +275,26 @@ def checks(out, binary):
     source_checks()
     metrics = {}
     failures = []
-    for point in (True, False):
-        label = "point" if point else "sun"
+    arms = (("point", True, False), ("point_layered", True, True),
+            ("sun", False, False))
+    for label, point, layered in arms:
         base_off = capture(run, f"{label}_base_off",
-                           fixture(False, False, point), binary)
+                           fixture(False, False, point, layered), binary,
+                           layered)
         base_on = capture(run, f"{label}_base_on",
-                          fixture(False, True, point), binary)
+                          fixture(False, True, point, layered), binary,
+                          layered)
         glass_off = capture(run, f"{label}_glass_off",
-                            fixture(True, False, point), binary)
+                            fixture(True, False, point, layered), binary,
+                            layered)
         glass_on = capture(run, f"{label}_glass_on",
-                           fixture(True, True, point), binary)
+                           fixture(True, True, point, layered), binary,
+                           layered)
+        if layered:
+            log = (run / f"{label}_base_on" / "renderer.log").read_text()
+            if "LAYERED_SHADOWS: active" not in log:
+                raise RuntimeError(
+                    f"{label}: layered path did not activate")
         metrics[label] = shadow_metrics(base_off, base_on, glass_off, glass_on)
         try:
             require_shadow_match(label, metrics[label])
@@ -292,7 +306,10 @@ def checks(out, binary):
     print("TRANSPARENT_SHADOW_CHECK: PASS "
           f"sun diff={metrics['sun']['mask_diff']} "
           f"point diff={metrics['point']['mask_diff']} "
-          f"(base {metrics['sun']['base_count']}/{metrics['point']['base_count']} px)")
+          f"layered diff={metrics['point_layered']['mask_diff']} "
+          f"(base {metrics['sun']['base_count']}/"
+          f"{metrics['point']['base_count']}/"
+          f"{metrics['point_layered']['base_count']} px)")
 
 
 def main():

@@ -109,6 +109,10 @@ presentation / overlays / output
 - Point-shadow production admits only authored slots inside the shared
   64-light six-layer range. A slot beyond that range is skipped and reported,
   never clamped onto the last admitted light's layers.
+- Every opaque shadow route (sun, six-pass point and layered point) excludes
+  post-capture refractive/blended models through the shared
+  `gfx_shadow_caster()` predicate; alpha-tested cutout shadows stay a
+  per-mesh feature.
 - A prepass must never sample a target it is writing in the same draw.
 - A prepass target is not a display image; debug views may show it, but
   production composition must treat its space explicitly.
