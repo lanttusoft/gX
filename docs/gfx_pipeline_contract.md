@@ -118,6 +118,11 @@ presentation / overlays / output
   failed or out-of-range write falls back to lit transport instead of a
   retained map. A CSM-shaped light without array storage publishes the actual
   single-map VP and cascade count `1`.
+- Volume-fog shadow samples use only copies whose source producer wrote this
+  frame and whose copy completed. A stale, rejected or unavailable copy
+  publishes an unshadowed march; a multi-to-single cascade transition resets
+  the admitted count, VPs and splits, and a point tile appears only for a
+  current slot copy.
 - A prepass must never sample a target it is writing in the same draw.
 - A prepass target is not a display image; debug views may show it, but
   production composition must treat its space explicitly.

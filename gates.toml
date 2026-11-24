@@ -304,6 +304,17 @@ group = "render"
 cache = "content"
 description = "fog-volume audit gate."
 
+#ai: G25 — fog shadow samples require a current, successful copy.
+[gate.fog-shadow-admission]
+script = "fog_shadow_admission_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/fog_shadow_admission_check.py", "scripts/test_fog_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/fog_volume.h", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/shader.c", "src/renderer/gfx.h", "resources/shader/gfx_fog_vol_gen.frag", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+description = "Fog shadow copies require this frame's source write; stale or rejected copies fall back unshadowed and a multi-to-single transition resets count/VP."
+
 [gate.uniform-trace]
 script = "uniform_trace_check.py"
 args = []

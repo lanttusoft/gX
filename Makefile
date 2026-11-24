@@ -2251,6 +2251,14 @@ fog-volume-check: all
 	@echo "== [gX CI] fog volume visibility/tint =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/fog_volume_check.py
 
+#ai: G25 fog shadow-copy admission — stale or rejected copies must publish an
+#   unshadowed march, and a multi-to-single transition must reset count/VP.
+.PHONY: fog-shadow-admission-check
+fog-shadow-admission-check: all
+	@echo "== [gX CI] fog shadow-copy admission =="
+	python3 -m unittest discover -s scripts -p test_fog_shadow_admission_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name fog_shadow_admission -- python3 scripts/fog_shadow_admission_check.py
+
 #opencode: opt-in uniform-type attribution (names wrong-type uploads).
 .PHONY: uniform-trace-check
 uniform-trace-check: all

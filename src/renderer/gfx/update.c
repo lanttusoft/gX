@@ -810,6 +810,18 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->sun.camera.near = 0.1f;
         gfx->sun.camera.far = sceneSize * 4.0f;
 
+        //ai: G25 test hook — switch the authored cascade count after a warm run.
+        const gX_I8 *csmTransition = getenv("GX_T_CSM_TRANSITION");
+        if (csmTransition && csmTransition[0]) {
+            const gX_I8 *colon = strchr((const char *)csmTransition, ':');
+            if (colon) {
+                gX_U64 at = (gX_U64)strtoull((const char *)csmTransition, NULL, 10);
+                gX_I32 count = atoi((const char *)colon + 1);
+                if (maindata.frameCount >= at && count >= 1 && count <= 4)
+                    gfx->csm.cascadeCount = count;
+            }
+        }
+
         //opencode: per-cascade view-space splits + ortho frustum sizes.
         //   World distances approximate view-space depth (good enough for the
         //   shader's split test); frustumSize_i covers the view cone at split_i.

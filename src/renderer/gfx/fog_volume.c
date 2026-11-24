@@ -92,10 +92,20 @@ static gX_I0 FogVolume_UploadColor(gX_RendererGFX *gfx)
 
 gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
 {
+    gX_U64 frame = maindata.frameCount;
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
-    if (gfx->fogVolume.copiesFrame == maindata.frameCount) return;
-    gfx->fogVolume.copiesFrame = maindata.frameCount;
-    if (!gfx->csm.inited || gfx->csm.cascadeCount < 1) return;
+    if (gfx->fogVolume.copiesFrame == frame) return;
+    gfx->fogVolume.copiesFrame = frame;
+    gfx->fogVolume.csmCopyCount = 0;
+    gfx->fogVolume.csmCopyFrame = 0;
+    if (!gX_RendererGFX_Shadow_FrameCurrent(
+            gfx->shadowState.sunFrame, frame)) return;
+    gfx->fogVolume.csmCopyVP[0] = gfx->shadowState.sunVP[0];
+    gfx->fogVolume.csmCopyCount = 1;
+    gfx->fogVolume.csmCopyFrame = (gX_U32)frame;
+    gX_I32 wanted = gfx->shadowState.sunCascades;
+    if (wanted > 4) wanted = 4;
+    if (wanted < 2 || !gfx->csm.inited || gfx->csm.arrayTexId == 0) return;
     if (!gfx->fogVolume.copiesInited) {
         for (int ci = 0; ci < 4; ci++) {
             gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "fog_csm_copy");
@@ -117,17 +127,21 @@ gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
         gX_RHI_FBO_Gen(1, &gfx->fogVolume.csmSrcFbo);
         gfx->fogVolume.copiesInited = true;
     }
+    const gX_I8 *failHook = getenv("GX_T_FOG_CSM_COPY_FAIL");
+    gX_I32 failLayer = failHook && failHook[0] ? atoi((const char *)failHook) : 0;
     gX_F32 blitW = (gX_F32)gX_GFX_SHADOW_MAP_SIZE, blitH = (gX_F32)gX_GFX_SHADOW_MAP_SIZE;
     //opencode: cascade 0 lives in sun.camera.map, not csm.array layer 0.
-    for (int ci = 1; ci < 4; ci++) {
-        int layer = ci;
-        if (layer >= gfx->csm.cascadeCount) break;
+    for (int ci = 1; ci < wanted; ci++) {
+        if (failLayer > 0 && ci >= failLayer) break;
         gX_RHI_BindFBO(gfx->fogVolume.csmSrcFbo);
-        gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, layer);
+        gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, ci);
+        if (!gX_RHI_FBO_IsComplete()) break;
         gX_RHI_Blit(gfx->fogVolume.csmSrcFbo, gfx->fogVolume.csmCopyFbo[ci],
             0, 0, (gX_U32)blitW, (gX_U32)blitH,
             0, 0, (gX_U32)blitW, (gX_U32)blitH,
             gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
+        gfx->fogVolume.csmCopyVP[ci] = gfx->shadowState.sunVP[ci];
+        gfx->fogVolume.csmCopyCount = ci + 1;
     }
 }
 
@@ -143,9 +157,14 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
     gX_I32 n;
     gX_I32 slots;
     const gX_I8 *hook;
+    const gX_I8 *failHook;
+    gX_I32 failHeap;
     gX_U32 p;
+    gX_U64 frame = maindata.frameCount;
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     hook = getenv("GX_T_FOGPTSHADOW");
+    failHook = getenv("GX_T_FOG_PT_COPY_FAIL");
+    failHeap = failHook && failHook[0] ? atoi((const char *)failHook) : -2;
     if (hook && hook[0] == '0')
     {
         for (n = 0; n < GX_FOGVOL_MAX_POINT_LIGHTS; n++)
@@ -158,8 +177,8 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
         }
         return;
     }
-    if (gfx->fogVolume.ptShadowFrame == maindata.frameCount) return;
-    gfx->fogVolume.ptShadowFrame = maindata.frameCount;
+    if (gfx->fogVolume.ptShadowFrame == frame) return;
+    gfx->fogVolume.ptShadowFrame = frame;
     for (n = 0; n < GX_FOGVOL_MAX_POINT_LIGHTS; n++)
     {
         gfx->fogVolume.ptShadowTiles[n * 4 + 0] = 0.0f;
@@ -211,6 +230,9 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
             l = &shade->lights[li];
             if (l->sun || (l->type != 1 && l->type != 2)) continue;
             has = (l->castShadows && l->hasShadowDepth
+                && gX_RendererGFX_Shadow_FrameCurrent(
+                    gfx->shadowState.pointFrame[li], frame)
+                && failHeap != (gX_I32)li && failHeap != -1
                 && ((gX_I32)li * 6 + 5) < ((gX_I32)gX_GFX_MAX_POINT_SHADOW_LIGHTS * 6)) ? 1 : 0;
             if (has && slots < GX_FOGVOL_MAX_PT_SHADOW)
             {
@@ -253,6 +275,27 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
     return;
 }
 
+//ai: G25 — report admitted fog shadow sources, not requested state.
+gX_I0 gX_RendererGFX_FogVolume_TraceShadowAdmission(gX_RendererGFX *gfx)
+{
+    static gX_U64 logged = 0;
+    gX_U64 frame = maindata.frameCount;
+    gX_I32 tiles = 0;
+    if (!getenv("GX_T_FOG_SHADOW_TRACE") || logged == frame) return;
+    logged = frame;
+    for (gX_I32 n = 0; n < GX_FOGVOL_MAX_POINT_LIGHTS; n++)
+        if (gfx->fogVolume.ptShadowTiles[n * 4 + 3] >= 0.5f) tiles++;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "FOG_SHADOW: frame=%llu csm=%d requested=%d tiles=%d "
+        "tile0=(%.3f,%.1f,%.0f,%.0f)",
+        (unsigned long long)frame, gfx->fogVolume.csmCopyCount,
+        gfx->csm.cascadeCount, tiles,
+        (gX_F64)gfx->fogVolume.ptShadowTiles[0],
+        (gX_F64)gfx->fogVolume.ptShadowTiles[1],
+        (gX_F64)gfx->fogVolume.ptShadowTiles[2],
+        (gX_F64)gfx->fogVolume.ptShadowTiles[3]);
+}
+
 //opencode: fog inscatter shares directional sun radiance in every gen pass.
 static gX_I0 FogVolume_SetSunRadiance(gX_RendererGFX *gfx)
 {
@@ -261,6 +304,47 @@ static gX_I0 FogVolume_SetSunRadiance(gX_RendererGFX *gfx)
         (gX_F32)gfx->sun.color.g / 255.0f,
         (gX_F32)gfx->sun.color.b / 255.0f);
     gX_RHI_Uniform_Float(gfx->fogVolume.genSunBrightnessLoc, gfx->sun.brightness);
+}
+
+//ai: G25 — bind only the cascade copies admitted for this frame's source.
+static gX_I0 FogVolume_UploadShadowAdmission(gX_RendererGFX *gfx)
+{
+    gX_I32 count = gfx->fogVolume.csmCopyCount;
+    gX_U32 smId = 0;
+    if (gfx->fogVolume.csmCopyFrame != (gX_U32)maindata.frameCount) count = 0;
+    if (count < 0) count = 0;
+    if (count > 4) count = 4;
+    if (gfx->sun.camera.map)
+        smId = gfx->sun.camera.map->depth.id;
+    if (smId > 0 && gfx->fogVolume.genShadowMapLoc >= 0) {
+        gX_RHI_Tex_BindOnUnit(smId, gX_GFX_TEXUNIT_SHADOW);
+        gX_RHI_UniformInt(gfx->fogVolume.genShadowMapLoc, gX_GFX_TEXUNIT_SHADOW);
+    }
+    if (gfx->fogVolume.genShadowEnableLoc >= 0)
+        gX_RHI_UniformInt(gfx->fogVolume.genShadowEnableLoc, count > 0 ? 1 : 0);
+    if (count <= 0) {
+        if (gfx->fogVolume.genCascadeCountLoc >= 0)
+            gX_RHI_UniformInt(gfx->fogVolume.genCascadeCountLoc, 0);
+        return;
+    }
+    if (gfx->fogVolume.genLayer0MatLoc >= 0)
+        gX_RHI_UniformMatrix(gfx->fogVolume.genLayer0MatLoc, 1, 1,
+            &gfx->fogVolume.csmCopyVP[0].m0);
+    if (count > 1) {
+        gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[1], gX_GFX_TEXUNIT_FOG_CSM1);
+        gX_RHI_UniformInt(gfx->fogVolume.genCsmTex1Loc, gX_GFX_TEXUNIT_FOG_CSM1);
+        gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[2], gX_GFX_TEXUNIT_FOG_CSM2);
+        gX_RHI_UniformInt(gfx->fogVolume.genCsmTex2Loc, gX_GFX_TEXUNIT_FOG_CSM2);
+        gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[3], gX_GFX_TEXUNIT_FOG_CSM3);
+        gX_RHI_UniformInt(gfx->fogVolume.genCsmTex3Loc, gX_GFX_TEXUNIT_FOG_CSM3);
+        gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp1Loc, 1, 1, &gfx->fogVolume.csmCopyVP[1].m0);
+        gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp2Loc, 1, 1, &gfx->fogVolume.csmCopyVP[2].m0);
+        gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp3Loc, 1, 1, &gfx->fogVolume.csmCopyVP[3].m0);
+        gX_RHI_Uniform_Vec3(gfx->fogVolume.genCsmSplitsLoc,
+            gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2]);
+    }
+    if (gfx->fogVolume.genCascadeCountLoc >= 0)
+        gX_RHI_UniformInt(gfx->fogVolume.genCascadeCountLoc, count);
 }
 
 //opencode: item-13 - pack USED non-sun point (type 1) and spot (type 2)
@@ -385,6 +469,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
     gX_RendererGFX_FogVolume_UpdateCascadeCopies(gfx);
     //opencode: point-shadow atlas tiles (same once-per-frame discipline)
     FogVolume_UpdatePointShadowCopies(gfx);
+    gX_RendererGFX_FogVolume_TraceShadowAdmission(gfx);
 
     //opencode: 1) Generate — half-res fog accumulation
     gX_Drawing_BeginTexture(gfx->fogVolume.genMap.wrapper.rt);
@@ -433,36 +518,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
         gX_RHI_UniformMatrix(gfx->fogVolume.genInvProjLoc, 1, 1, &invProj.m0);
         gX_RHI_UniformMatrix(gfx->fogVolume.genInvViewLoc, 1, 1, &invView.m0);
         //opencode: cascade 0 is the dedicated 2D sun map; array copies begin at 1.
-        {
-            gX_U32 smId = 0;
-            if (gfx->sun.camera.map)
-                smId = gfx->sun.camera.map->depth.id;
-            if (smId > 0 && gfx->fogVolume.genShadowMapLoc >= 0) {
-                gX_RHI_Tex_BindOnUnit(smId, gX_GFX_TEXUNIT_SHADOW);
-                gX_RHI_UniformInt(gfx->fogVolume.genShadowMapLoc, gX_GFX_TEXUNIT_SHADOW);
-            }
-        }
-        {
-            gX_Matrix layer0 = (gfx->csm.cascadeCount > 1) ? gfx->csm.vps[0]
-                                                           : gfx->sun.camera.viewProjection;
-            gX_RHI_UniformMatrix(gfx->fogVolume.genLayer0MatLoc, 1, 1, &layer0.m0);
-        }
-        //opencode: v0.3.8 - cascade copies 1..3 + split distances: far-field
-        //   fog shadows over the whole CSM range (was hard-capped at 40u)
-        if (gfx->csm.cascadeCount > 1) {
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[1], gX_GFX_TEXUNIT_FOG_CSM1);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex1Loc, gX_GFX_TEXUNIT_FOG_CSM1);
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[2], gX_GFX_TEXUNIT_FOG_CSM2);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex2Loc, gX_GFX_TEXUNIT_FOG_CSM2);
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[3], gX_GFX_TEXUNIT_FOG_CSM3);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex3Loc, gX_GFX_TEXUNIT_FOG_CSM3);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp1Loc, 1, 1, &gfx->csm.vps[1].m0);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp2Loc, 1, 1, &gfx->csm.vps[2].m0);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp3Loc, 1, 1, &gfx->csm.vps[3].m0);
-            gX_RHI_Uniform_Vec3(gfx->fogVolume.genCsmSplitsLoc,
-                gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2]);
-            gX_RHI_UniformInt(gfx->fogVolume.genCascadeCountLoc, gfx->csm.cascadeCount);
-        }
+        FogVolume_UploadShadowAdmission(gfx);
 
         gX_RHI_Uniform_Float(gfx->fogVolume.genHgLoc, gfx->fogVolume.hgAsymmetry);
         gX_RHI_UniformInt(gfx->fogVolume.genLutModeLoc, 0);   //opencode: v0.3.8 - the LUT pass shares this program
@@ -614,34 +670,7 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
         gX_RHI_Uniform_Vec2(gfx->fogVolume.genResLoc, (gX_F32)lw, (gX_F32)lh);
         gX_RHI_UniformMatrix(gfx->fogVolume.genInvProjLoc, 1, 1, &lutInvProj.m0);
         gX_RHI_UniformMatrix(gfx->fogVolume.genInvViewLoc, 1, 1, &lutInvView.m0);
-        {
-            gX_U32 smId = 0;
-            if (gfx->sun.camera.map)
-                smId = gfx->sun.camera.map->depth.id;
-            if (smId > 0 && gfx->fogVolume.genShadowMapLoc >= 0) {
-                gX_RHI_Tex_BindOnUnit(smId, gX_GFX_TEXUNIT_SHADOW);
-                gX_RHI_UniformInt(gfx->fogVolume.genShadowMapLoc, gX_GFX_TEXUNIT_SHADOW);
-            }
-        }
-        {
-            gX_Matrix layer0 = (gfx->csm.cascadeCount > 1) ? gfx->csm.vps[0]
-                                                           : gfx->sun.camera.viewProjection;
-            gX_RHI_UniformMatrix(gfx->fogVolume.genLayer0MatLoc, 1, 1, &layer0.m0);
-        }
-        if (gfx->csm.cascadeCount > 1) {
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[1], gX_GFX_TEXUNIT_FOG_CSM1);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex1Loc, gX_GFX_TEXUNIT_FOG_CSM1);
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[2], gX_GFX_TEXUNIT_FOG_CSM2);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex2Loc, gX_GFX_TEXUNIT_FOG_CSM2);
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[3], gX_GFX_TEXUNIT_FOG_CSM3);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex3Loc, gX_GFX_TEXUNIT_FOG_CSM3);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp1Loc, 1, 1, &gfx->csm.vps[1].m0);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp2Loc, 1, 1, &gfx->csm.vps[2].m0);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp3Loc, 1, 1, &gfx->csm.vps[3].m0);
-            gX_RHI_Uniform_Vec3(gfx->fogVolume.genCsmSplitsLoc,
-                gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2]);
-            gX_RHI_UniformInt(gfx->fogVolume.genCascadeCountLoc, gfx->csm.cascadeCount);
-        }
+        FogVolume_UploadShadowAdmission(gfx);
         gX_RHI_Uniform_Float(gfx->fogVolume.genHgLoc, gfx->fogVolume.hgAsymmetry);
         //opencode: O-blowout - LUT feeds SSR escapes + IBL globally: keep HDR
         //   (the LDR cap visibly darkened all specular reflections); the sun
@@ -674,6 +703,8 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
 
     //opencode: point-shadow atlas tiles (world-space lights: mirror-valid)
     FogVolume_UpdatePointShadowCopies(gfx);
+    //ai: G25 — the planar pass consumes this frame's admitted cascade copies.
+    gX_RendererGFX_FogVolume_UpdateCascadeCopies(gfx);
 
     gX_I32 gw = (gX_I32)gfx->fogVolume.genMap.wrapper.width;
     gX_I32 gh = (gX_I32)gfx->fogVolume.genMap.wrapper.height;
@@ -719,34 +750,7 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
         gX_RHI_Uniform_Vec2(gfx->fogVolume.genResLoc, (gX_F32)gw, (gX_F32)gh);
         gX_RHI_UniformMatrix(gfx->fogVolume.genInvProjLoc, 1, 1, &invProj.m0);
         gX_RHI_UniformMatrix(gfx->fogVolume.genInvViewLoc, 1, 1, &invView.m0);
-        {
-            gX_U32 smId = 0;
-            if (gfx->sun.camera.map)
-                smId = gfx->sun.camera.map->depth.id;
-            if (smId > 0 && gfx->fogVolume.genShadowMapLoc >= 0) {
-                gX_RHI_Tex_BindOnUnit(smId, gX_GFX_TEXUNIT_SHADOW);
-                gX_RHI_UniformInt(gfx->fogVolume.genShadowMapLoc, gX_GFX_TEXUNIT_SHADOW);
-            }
-        }
-        {
-            gX_Matrix layer0 = (gfx->csm.cascadeCount > 1) ? gfx->csm.vps[0]
-                                                           : gfx->sun.camera.viewProjection;
-            gX_RHI_UniformMatrix(gfx->fogVolume.genLayer0MatLoc, 1, 1, &layer0.m0);
-        }
-        if (gfx->csm.cascadeCount > 1) {
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[1], gX_GFX_TEXUNIT_FOG_CSM1);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex1Loc, gX_GFX_TEXUNIT_FOG_CSM1);
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[2], gX_GFX_TEXUNIT_FOG_CSM2);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex2Loc, gX_GFX_TEXUNIT_FOG_CSM2);
-            gX_RHI_Tex_BindOnUnit(gfx->fogVolume.csmCopyTex[3], gX_GFX_TEXUNIT_FOG_CSM3);
-            gX_RHI_UniformInt(gfx->fogVolume.genCsmTex3Loc, gX_GFX_TEXUNIT_FOG_CSM3);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp1Loc, 1, 1, &gfx->csm.vps[1].m0);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp2Loc, 1, 1, &gfx->csm.vps[2].m0);
-            gX_RHI_UniformMatrix(gfx->fogVolume.genCsmVp3Loc, 1, 1, &gfx->csm.vps[3].m0);
-            gX_RHI_Uniform_Vec3(gfx->fogVolume.genCsmSplitsLoc,
-                gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2]);
-            gX_RHI_UniformInt(gfx->fogVolume.genCascadeCountLoc, gfx->csm.cascadeCount);
-        }
+        FogVolume_UploadShadowAdmission(gfx);
         gX_RHI_Uniform_Float(gfx->fogVolume.genHgLoc, gfx->fogVolume.hgAsymmetry);
         gX_RHI_UniformInt(gfx->fogVolume.genLutModeLoc, 0);   //opencode: v0.3.8 - the LUT pass shares this program
         //opencode: O-blowout - planar RT is pre-tonemap HDR: keep full range
@@ -808,6 +812,7 @@ gX_I0 gX_RendererGFX_FogVolume_CacheLocs(gX_RendererGFX *gfx)
     gfx->fogVolume.genCsmSplitsLoc  = gX_Shader_GetLocation(genS, "csmSplits");
     gfx->fogVolume.genCascadeCountLoc = gX_Shader_GetLocation(genS, "cascadeCount");
     gfx->fogVolume.genLayer0MatLoc  = gX_Shader_GetLocation(genS, "layer0Mat");
+    gfx->fogVolume.genShadowEnableLoc = gX_Shader_GetLocation(genS, "shadowEnabled");
     gfx->fogVolume.genCsmTex1Loc    = gX_Shader_GetLocation(genS, "csmTex1");
     gfx->fogVolume.genCsmTex2Loc    = gX_Shader_GetLocation(genS, "csmTex2");
     gfx->fogVolume.genCsmTex3Loc    = gX_Shader_GetLocation(genS, "csmTex3");

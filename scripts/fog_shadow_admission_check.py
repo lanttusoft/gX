@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: G25 fog shadow-copy admission gate. A stale or rejected copy must publish
+#   an unshadowed march; a multi-to-single cascade transition must reset the
+#   count/VP, and point tiles appear only after a current producer write.
+"""Check that fog samples only current, successful shadow copies."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+import numpy as np
+
+import audit_common as audit
+import transparent_shadow_check as fixture_source
+
+
+ROOT = audit.ROOT
+BIN = audit.BIN
+OUT = audit.SCRATCH / "fog_shadow_admission_check"
+WIDTH = 1024
+HEIGHT = 768
+FRAME = 90
+TRANSITION_FRAME = 40
+SKIP_FROM = 40
+ROI_TOP = 0.20
+ROI_BOTTOM = 0.95
+ROI_X0 = 0.05
+ROI_X1 = 0.95
+MIN_DIFF_MEAN = 1.0
+MIN_DIFF_FRACTION = 0.25
+MAX_MATCH_MEAN = 0.2
+MAX_MATCH_FRACTION = 0.002
+TRACE_RE = re.compile(
+    r"FOG_SHADOW: frame=(\d+) csm=(-?\d+) requested=(-?\d+) "
+    r"tiles=(\d+) tile0=\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)")
+
+
+def fixture(point=False, shadows=True, cascades=2):
+    document = fixture_source.fixture(False, shadows, point)
+    document["csm"]["cascadeCount"] = cascades
+    document["state"].update({
+        "ENABLE_VOLUME_FOG": True,
+        "ENABLE_FOG": False,
+    })
+    document["fogVolume"].update({
+        "density": 0.02,
+        "heightFalloff": 1.2,
+        "scattering": 1.0,
+        "hgAsymmetry": 0.85,
+    })
+    return document
+
+
+def sun_off():
+    document = fixture(cascades=2)
+    document["state"]["ENABLE_SHADOWS"] = False
+    document["sun"]["castShadows"] = False
+    return document
+
+
+def point_off():
+    document = fixture(point=True)
+    document["state"]["ENABLE_POINT_SHADOWS"] = False
+    document["lights"][0]["castShadows"] = False
+    return document
+
+
+def capture(run, tag, document, environment=None):
+    directory = run / tag
+    directory.mkdir()
+    preset = run / (tag + ".json")
+    preset.write_text(json.dumps(document))
+    values = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_DOCK_TRACE": "1",
+        "GX_AI_INPUT": "0.2 key 295 1",
+        "GX_T_TAA": "0",
+        "GX_T_SSR": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_T_FOG": "0",
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_T_FOG_SHADOW_TRACE": "1",
+    }
+    values.update(environment or {})
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(values, clean=True), binary=BIN,
+        width=WIDTH, height=HEIGHT, frames=FRAME + 1, shot_frame=FRAME,
+        screenshot_dir=directory, timeout=240, check=True,
+        extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: no screenshot")
+    image = audit.load_rgb(shot)
+    x, y, width, height = audit.dock_viewport(log, image.shape[1], image.shape[0])
+    return image[y:y + height, x:x + width], log
+
+
+def roi(image):
+    height, width = image.shape[:2]
+    mask = np.zeros((height, width), dtype=bool)
+    mask[int(height * ROI_TOP):int(height * ROI_BOTTOM),
+         int(width * ROI_X0):int(width * ROI_X1)] = True
+    return mask
+
+
+def delta(first, second):
+    mask = roi(first)
+    difference = np.abs(first - second)
+    return (float(difference[mask].mean()),
+            float((difference.max(axis=2) > 2.0)[mask].mean()))
+
+
+def require_match(label, first, second):
+    mean, fraction = delta(first, second)
+    if mean > MAX_MATCH_MEAN or fraction > MAX_MATCH_FRACTION:
+        raise RuntimeError(
+            f"{label}: images differ by mean {mean:.3f} "
+            f"(allowed {MAX_MATCH_MEAN}) and {fraction:.3%} pixels "
+            f"(allowed {MAX_MATCH_FRACTION:.1%})")
+    return mean, fraction
+
+
+def require_difference(label, first, second):
+    mean, fraction = delta(first, second)
+    if mean < MIN_DIFF_MEAN or fraction < MIN_DIFF_FRACTION:
+        raise RuntimeError(
+            f"{label}: shadow response too small (mean {mean:.3f}, "
+            f"{fraction:.3%} pixels)")
+    return mean, fraction
+
+
+def admission(log):
+    matches = TRACE_RE.findall(log or "")
+    if not matches:
+        raise RuntimeError("no FOG_SHADOW trace")
+    frame, csm, requested, tiles, u0, far, layer, has = matches[-1]
+    return {
+        "frame": int(frame),
+        "csm": int(csm),
+        "requested": int(requested),
+        "tiles": int(tiles),
+        "tile_u0": float(u0),
+        "tile_far": float(far),
+        "tile_layer": float(layer),
+        "tile_has": float(has),
+    }
+
+
+def require_admission(label, log, **expected):
+    fields = admission(log)
+    if fields["frame"] != FRAME:
+        raise RuntimeError(f"{label}: stale trace frame {fields['frame']}")
+    for key, value in expected.items():
+        if abs(float(fields[key]) - float(value)) > 0.001:
+            raise RuntimeError(
+                f"{label}: {key}={fields[key]} expected {value} ({fields})")
+    return fields
+
+
+def checks(out, binary):
+    global BIN
+    BIN = binary
+    out.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
+    csm_two, csm_two_log = capture(run, "csm_two", fixture(cascades=2))
+    require_admission("csm two", csm_two_log, csm=2, requested=2, tiles=0)
+    csm_one, csm_one_log = capture(run, "csm_one", fixture(cascades=1))
+    require_admission("csm one", csm_one_log, csm=1, requested=1, tiles=0)
+
+    transition, transition_log = capture(
+        run, "csm_transition", fixture(cascades=2),
+        {"GX_T_CSM_TRANSITION": f"{TRANSITION_FRAME}:1"})
+    require_admission("csm transition", transition_log, csm=1, requested=1)
+    require_match("multi-to-single reset", transition, csm_one)
+
+    missing, missing_log = capture(
+        run, "csm_missing", fixture(cascades=4),
+        {"GX_T_CSM_STORAGE": "0"})
+    require_admission("csm missing storage", missing_log, csm=1, requested=4)
+    require_match("single-map source", missing, csm_one)
+
+    off, off_log = capture(run, "sun_off", sun_off())
+    require_admission("sun off", off_log, csm=0, requested=2)
+    require_difference("sun shadows", csm_two, off)
+
+    skip, skip_log = capture(
+        run, "sun_skip", fixture(cascades=2),
+        {"GX_T_SHADOW_SKIP_SUN": str(SKIP_FROM)})
+    require_admission("sun skip", skip_log, csm=0, requested=2)
+    require_match("sun skip fallback", skip, off)
+
+    fail, fail_log = capture(
+        run, "csm_copy_fail", fixture(cascades=2),
+        {"GX_T_FOG_CSM_COPY_FAIL": "1"})
+    require_admission("csm copy fail", fail_log, csm=1, requested=2)
+
+    point_on, point_on_log = capture(run, "point_on", fixture(point=True))
+    require_admission("point on", point_on_log, tiles=1, requested=2,
+                      tile_far=30.0, tile_layer=0.0, tile_has=1.0)
+    point_off_image, point_off_log = capture(run, "point_off", point_off())
+    require_admission("point off", point_off_log, tiles=0)
+    require_difference("point shadows", point_on, point_off_image)
+
+    point_skip, point_skip_log = capture(
+        run, "point_skip", fixture(point=True),
+        {"GX_T_SHADOW_SKIP_POINT": str(SKIP_FROM)})
+    require_admission("point skip", point_skip_log, tiles=0)
+    require_match("point skip fallback", point_skip, point_off_image)
+
+    point_fail, point_fail_log = capture(
+        run, "point_copy_fail", fixture(point=True),
+        {"GX_T_FOG_PT_COPY_FAIL": "0"})
+    require_admission("point copy fail", point_fail_log, tiles=0)
+
+    print("FOG_SHADOW_ADMISSION_CHECK: PASS "
+          f"csm transition={delta(transition, csm_one)[0]:.3f} "
+          f"missing={delta(missing, csm_one)[0]:.3f} "
+          f"sun skip={delta(skip, off)[0]:.3f} "
+          f"point skip={delta(point_skip, point_off_image)[0]:.3f}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=BIN)
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    if not args.binary.is_file():
+        print(f"FOG_SHADOW_ADMISSION_CHECK: missing binary {args.binary}",
+              file=sys.stderr)
+        return 1
+    try:
+        with audit.settings_preserved():
+            checks(args.out.resolve(), args.binary.resolve())
+    except (OSError, RuntimeError) as error:
+        print(f"FOG_SHADOW_ADMISSION_CHECK: FAIL — {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
