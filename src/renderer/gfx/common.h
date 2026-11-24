@@ -35,6 +35,11 @@ extern "C" {
 #include "constants.h"
 #include "../../common/types.h"
 
+//ai: G06 — which composite scratch the scene-copy pass seeded this frame.
+#define gX_GFX_SCENE_COPY_NONE 0
+#define gX_GFX_SCENE_COPY_BLOOM 1
+#define gX_GFX_SCENE_COPY_SSR 2
+
 //opencode: shared utilities used across the GFX pipeline.
 //   These don't belong to any single subsystem.
 typedef struct gX_RendererGFX_Common {
@@ -70,6 +75,9 @@ typedef struct gX_RendererGFX_Common {
     //    flags or target allocation.
     gX_RenderTexture *displayTarget;
     gX_I1 displayFresh;
+    //ai: G06 — current frame's scene-copy seed; stale seeds never admit SSR.
+    gX_U32 sceneCopyFrame;
+    gX_I32 sceneCopyTarget;
     gX_Model    sphereMarker;
     gX_I1       sphereMarkerLoaded;
     gX_I1       demoSceneAdded;    //opencode: --gfx/--showcase demo content added once

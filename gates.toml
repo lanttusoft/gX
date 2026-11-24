@@ -644,6 +644,17 @@ group = "render"
 cache = "content"
 description = "HDR vs legacy SSR resolve, including bloom-off HDR and SSR-off no-op."
 
+#ai: G06 — failed scene copy must not admit retained SSR composites.
+[gate.ssr-scene-seed]
+script = "ssr_scene_seed_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/ssr_scene_seed_check.py", "scripts/test_ssr_scene_seed_contract.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/features.c", "src/renderer/gfx/features.h", "src/renderer/gfx/common.h", "src/renderer/gfx/bloom.c", "src/renderer/gfx.c", "resources/shader/gfx_ssr.frag"]
+description = "HDR and legacy SSR composites require this frame's scene-copy seed; a failed bloom.scene/ssrScene copy falls back to the scene target and never publishes a retained magenta scratch."
+
 [gate.optical-hdr]
 script = "optical_hdr_check.py"
 args = []

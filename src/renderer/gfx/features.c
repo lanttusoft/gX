@@ -174,13 +174,29 @@ gX_I1 gX_RendererGFX_Feature_VolumeFogEnabled(gX_RendererGFX *gfx)
     return gfx->state.ENABLE_VOLUME_FOG ? 1 : 0;
 }
 
-gX_I1 gX_RendererGFX_Feature_SsrHdrEnabled(gX_RendererGFX *gfx)
+gX_I1 gX_RendererGFX_Feature_SceneCopyCurrent(gX_RendererGFX *gfx,
+    gX_I32 Target)
+{
+    if (!gfx || gfx->common.sceneCopyFrame == 0) return 0;
+    return gfx->common.sceneCopyFrame == (gX_U32)maindata.frameCount
+        && gfx->common.sceneCopyTarget == Target;
+}
+
+gX_I1 gX_RendererGFX_Feature_SsrHdrEligible(gX_RendererGFX *gfx)
 {
     if (!gfx || gfx->state.ENABLE_RAW_OUTPUT) return 0;
     if (!gfx->state.SSR_HDR || !gfx->state.ENABLE_SSR) return 0;
     if (!gfx->ssr.drewThisFrame
         || !gfx->ssr.map.wrapper.loadingState.loaded
         || !gfx->bloom.ssrScene.wrapper.loadingState.loaded) return 0;
+    return 1;
+}
+
+gX_I1 gX_RendererGFX_Feature_SsrHdrEnabled(gX_RendererGFX *gfx)
+{
+    if (!gX_RendererGFX_Feature_SsrHdrEligible(gfx)) return 0;
+    if (!gX_RendererGFX_Feature_SceneCopyCurrent(gfx,
+            gX_GFX_SCENE_COPY_SSR)) return 0;
     return 1;
 }
 

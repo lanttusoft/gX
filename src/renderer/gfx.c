@@ -187,6 +187,8 @@ gX_I32 gX_RendererGFX_Load(gX_RendererGFX *gfx) {
     
     gX_RendererGFX_Load_SetDefaults(gfx);
     memset(&gfx->shadowState, 0, sizeof(gfx->shadowState));
+    gfx->common.sceneCopyFrame = 0;
+    gfx->common.sceneCopyTarget = gX_GFX_SCENE_COPY_NONE;
     gX_RendererGFX_OracleGPU_Init(gfx);
     gX_GFX_TexUnit_Validate();
     

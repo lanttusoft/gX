@@ -1591,6 +1591,13 @@ ssr-prebloom-check: all
 	@echo "== [gX CI] SSR pre-bloom resolve =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name ssr_prebloom -- python3 scripts/ssr_prebloom_check.py
 
+#ai: G06 — SSR composites require this frame's scene-copy seed.
+.PHONY: ssr-scene-seed-check
+ssr-scene-seed-check: all
+	@echo "== [gX CI] SSR scene-copy seed =="
+	python3 -m unittest discover -s scripts -p test_ssr_scene_seed_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name ssr_scene_seed -- python3 scripts/ssr_scene_seed_check.py
+
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="

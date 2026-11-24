@@ -66,7 +66,11 @@ gX_I1 gX_RendererGFX_Feature_HasSsgi(gX_RendererGFX *gfx);
 //   untouched; producers and consumers ask these before contributing.
 gX_I1 gX_RendererGFX_Feature_FogEnabled(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_Feature_VolumeFogEnabled(gX_RendererGFX *gfx);
+gX_I1 gX_RendererGFX_Feature_SsrHdrEligible(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_Feature_SsrHdrEnabled(gX_RendererGFX *gfx);
+//ai: G06 — the scene-copy pass seeded this target on the current frame.
+gX_I1 gX_RendererGFX_Feature_SceneCopyCurrent(gX_RendererGFX *gfx,
+    gX_I32 Target);
 //ai: actual palette eligibility, not the raw env request; the palette pass
 //   and every earlier dither owner must agree on this.
 gX_I1 gX_RendererGFX_Feature_PaletteActive(gX_RendererGFX *gfx);

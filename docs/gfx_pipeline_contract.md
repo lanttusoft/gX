@@ -166,6 +166,11 @@ presentation / overlays / output
   `hdrComposite = scene + bloom + ssgi + optional HDR effects`.
 - Bloom extraction/blur/composition lives here. Bloom composition must not
   tonemap, grade or dither.
+- A composite scratch is admitted only when the current frame's scene-copy
+  pass seeded that exact target. A missing or failed `bloom.scene`/`ssrScene`
+  copy publishes no seed: HDR resolve and the legacy post-display composite
+  are skipped, and downstream fog/bloom/display consume the scene target
+  instead of a retained scratch.
 - Volume fog, god rays and diffraction belong here as scene-light
   contributions. `HDR_COMPOSE` stages a private `hdrComposite` copy; those
   effects generate from the resolved linear scene and write only that private

@@ -52,10 +52,11 @@ class SsrHdrContract(unittest.TestCase):
         self.assertIn("\"HDR reflect resolve\"", self.editor)
 
     def test_hdr_predicate_is_bloom_independent(self):
-        start = self.features_c.index("gX_RendererGFX_Feature_SsrHdrEnabled")
+        start = self.features_c.index("gX_RendererGFX_Feature_SsrHdrEligible")
         end = self.features_c.index("gX_RendererGFX_Feature_PaletteActive", start)
         predicate = self.features_c[start:end]
         self.assertIn("gfx->state.SSR_HDR", predicate)
+        self.assertIn("gX_RendererGFX_Feature_SceneCopyCurrent", predicate)
         self.assertNotIn("ENABLE_BLOOM", predicate)
         self.assertNotIn("bloom.scene", predicate)
         self.assertIn("gX_RendererGFX_Feature_SsrHdrEnabled", self.features_h)

@@ -188,7 +188,9 @@ static gX_I1 Pass_On_SsrHdr(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_SsrComp(gX_RendererGFX *gfx)
 {
-    return Pass_On_SsrBase(gfx) && !Pass_On_SsrHdr(gfx);
+    return Pass_On_SsrBase(gfx) && !Pass_On_SsrHdr(gfx)
+        && gX_RendererGFX_Feature_SceneCopyCurrent(gfx,
+            gX_GFX_SCENE_COPY_BLOOM);
 }
 static gX_I1 Pass_On_SsrResolve(gX_RendererGFX *gfx)
 {
@@ -615,6 +617,30 @@ static gX_I0 Pass_Run_Clusters(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RendererGFX_LightClusters_Build(gfx);
     return;
 }
+//ai: G06 test seed — paint a scratch magenta so an unseeded read is visible.
+static gX_I0 SceneCopy_ClearMagenta(gX_RenderTexture_Wrapper *Target)
+{
+    if (!Target || !Target->loadingState.loaded || Target->rt.id == 0) return;
+    gX_Drawing_BeginTexture(Target->rt);
+    gX_Drawing_ClearBG((gX_Color){255, 0, 255, 255});
+    gX_Drawing_EndTexture();
+}
+
+static gX_I0 SceneCopy_Seed(gX_RendererGFX *gfx, const gX_I8 *Names)
+{
+    if (!Names || !Names[0]) return;
+    gX_I1 seedSsr = strstr((const char *)Names, "ssr") != NULL
+        || strstr((const char *)Names, "both") != NULL;
+    gX_I1 seedScene = strstr((const char *)Names, "scene") != NULL
+        || strstr((const char *)Names, "both") != NULL;
+    if (seedSsr) SceneCopy_ClearMagenta(&gfx->bloom.ssrScene.wrapper);
+    if (seedScene) SceneCopy_ClearMagenta(&gfx->bloom.scene.wrapper);
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "SCENE_COPY_SEED: frame=%llu ssr=%d scene=%d",
+        (unsigned long long)maindata.frameCount, (gX_I32)seedSsr,
+        (gX_I32)seedScene);
+}
+
 static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
     //opencode: hunt - the composite chain (scene copy + compositeTarget)
@@ -624,24 +650,41 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //   so with everything else off their output was silently discarded
     //   by the final blit (which never reads canvas). TAA/FXAA are
     //   self-sufficient (write into hdrScene/LDR, the blit sources).
-    gX_I1 sceneReady = gfx->bloom.scene.wrapper.loadingState.loaded
+    //ai: G06 — publish the seed this frame; a retained scratch never qualifies.
+    gfx->common.sceneCopyFrame = 0;
+    gfx->common.sceneCopyTarget = gX_GFX_SCENE_COPY_NONE;
+    SceneCopy_Seed(gfx, getenv("GX_T_SCENE_COPY_SEED"));
+    const gX_I8 *failHook = getenv("GX_T_SCENE_COPY_FAIL");
+    gX_I1 forceFail = failHook && failHook[0] && failHook[0] != '0';
+    gX_I1 sceneReady = !forceFail
+        && gfx->bloom.scene.wrapper.loadingState.loaded
         && gfx->bloom.scene.wrapper.rt.id != 0
         && gfx->bloom.scene.wrapper.rt.texture.id != 0;
     gX_I1 outputValid = outputRT && outputRT->id != 0
         && outputRT->texture.id != 0;
-    gX_I1 hdrSsr = gX_RendererGFX_Feature_SsrHdrEnabled(gfx);
+    gX_I1 hdrSsr = gX_RendererGFX_Feature_SsrHdrEligible(gfx);
     gX_RendererGFX_DisplayRouter_SceneCopyResult route = gX_RendererGFX_DisplayRouter_SceneCopy(
         sceneReady, hdrSsr, outputValid);
     if (route == GX_DISPLAY_SCENE_COPY_DIRECT_CALLER) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: composite scratch unavailable; presenting directly");
         gfx->common.compositeTarget = outputRT;
+        if (getenv("GX_T_SCENE_COPY_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d",
+                (unsigned long long)maindata.frameCount, (gX_I32)route,
+                gfx->common.sceneCopyTarget, (gX_I32)forceFail);
         return;
     }
     if (route == GX_DISPLAY_SCENE_COPY_DIRECT_CANVAS) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: composite scratch unavailable; presenting directly");
         gfx->common.compositeTarget = &renderer.canvas;
+        if (getenv("GX_T_SCENE_COPY_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d",
+                (unsigned long long)maindata.frameCount, (gX_I32)route,
+                gfx->common.sceneCopyTarget, (gX_I32)forceFail);
         return;
     }
     GX_PROFILE_ZONE_BEGIN("gfx:scene_copy");
@@ -679,6 +722,14 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     if (scPB_Blend) gX_RHI_Enable(gX_RHI_BLEND);
     GX_PROFILE_ZONE_END("gfx:scene_copy");
 
+    gfx->common.sceneCopyFrame = (gX_U32)maindata.frameCount;
+    gfx->common.sceneCopyTarget = route == GX_DISPLAY_SCENE_COPY_SSR_SCENE
+        ? gX_GFX_SCENE_COPY_SSR : gX_GFX_SCENE_COPY_BLOOM;
+    if (getenv("GX_T_SCENE_COPY_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)route,
+            gfx->common.sceneCopyTarget, (gX_I32)forceFail);
     gfx->common.compositeTarget = &gfx->bloom.scene.wrapper.rt;
     return;
 }
@@ -793,12 +844,15 @@ static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target
 
 static gX_I0 Pass_Run_SsrComp(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    if (!gfx->bloom.scene.wrapper.loadingState.loaded) return;
+    if (!gX_RendererGFX_Feature_SceneCopyCurrent(gfx,
+            gX_GFX_SCENE_COPY_BLOOM)) return;
     Pass_Run_SsrComposite(gfx, &gfx->bloom.scene.wrapper.rt);
 }
 
 static gX_I0 Pass_Run_SsrResolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    if (!gX_RendererGFX_Feature_SceneCopyCurrent(gfx,
+            gX_GFX_SCENE_COPY_SSR)) return;
     if (!gfx->bloom.ssrScene.wrapper.loadingState.loaded) return;
     Pass_Run_SsrComposite(gfx, &gfx->bloom.ssrScene.wrapper.rt);
 }
