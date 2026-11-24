@@ -2621,6 +2621,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //   Planar models need it too: the projective fallback samples the
         //   env cubemap where the mirror camera cannot see (grazing angles);
         //   without this the sampler holds stale/black content there.
+        gX_I32 reflectionSource = gX_REFLECTION_SOURCE_NONE;
+        gX_F32 reflectionBlendB = 0.0f;
         if (gfx && (model->params.enableReflections || model->params.planarReflection) && gfx->reflection.cubeReady) {
             //opencode: probe grid MVP-1.5 — direct AND planar consumers bind
             //   the nearest baked probe instead of the mirror-camera capture;
@@ -2718,11 +2720,43 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             }
             if (rshader->locations.probeBlendBLoc >= 0)
                 gX_Shader_SetValue_Float(shaderProg, rshader->locations.probeBlendBLoc, probeBlendB);
-            gX_Shader_SetValue_V3(shaderProg, rshader->locations.cubeSizeLoc,
-                (gX_F32v3){50.0f, 12.0f, 50.0f});
+            if (rshader->locations.cubeSizeLoc >= 0)
+                gX_Shader_SetValue_V3(shaderProg, rshader->locations.cubeSizeLoc,
+                    (gX_F32v3){50.0f, 12.0f, 50.0f});
             gfx_probe_sky_upload(shaderProg, gfx,
                 meshmaterial->maps[gX_MATERIAL_MAP_CUBEMAP].texture.id,
                 probeCubeB.id);
+            //ai: GX-I162 — forward source tier for the trace/debug palette.
+            if (model->params.planarReflection)
+                reflectionSource = gX_REFLECTION_SOURCE_PLANAR;
+            else if (useProbe)
+                reflectionSource = probeBlendB > 0.5f
+                    ? gX_REFLECTION_SOURCE_PROBE_B
+                    : gX_REFLECTION_SOURCE_PROBE_A;
+            else
+                reflectionSource = gX_REFLECTION_SOURCE_DYNAMIC;
+            reflectionBlendB = probeBlendB;
+        }
+        if (reflectionSource == gX_REFLECTION_SOURCE_NONE) {
+            if (model->params.planarReflection)
+                reflectionSource = gX_REFLECTION_SOURCE_PLANAR;
+            else if (model->params.enableReflections)
+                reflectionSource = gX_REFLECTION_SOURCE_SKY_LUT;
+        }
+        if (rshader->locations.reflectionSourceLoc >= 0)
+            gX_Shader_SetValue_Int(shaderProg,
+                rshader->locations.reflectionSourceLoc, reflectionSource);
+        {
+            const gX_I8 *reflectionTrace = getenv("GX_T_REFLECTION_TRACE");
+            if (reflectionTrace && reflectionTrace[0]
+                && maindata.frameCount == (gX_U64)strtoull(
+                    (const char *)reflectionTrace, NULL, 10))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "REFLECTION_SOURCE: frame=%llu model=%s source=%s blend=%.3f",
+                    (unsigned long long)maindata.frameCount,
+                    (const char *)model->path,
+                    (const char *)gX_RendererGFX_ReflectionSource_Name(
+                        reflectionSource), reflectionBlendB);
         }
         //opencode: refractive material — bind bgTex sampler (dedicated unit 23
         //   to avoid conflict with SSAO blur which also uses TEXUNIT_AUX=20).

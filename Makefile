@@ -1605,6 +1605,13 @@ hdr-mip-freshness-check: all
 	python3 -m unittest discover -s scripts -p test_hdr_mip_freshness_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name hdr_mip_freshness -- python3 scripts/hdr_mip_freshness_check.py
 
+#ai: GX-I162 — forward source tiers are traced and debug-color-coded.
+.PHONY: reflection-source-debug-check
+reflection-source-debug-check: all
+	@echo "== [gX CI] reflection source trace/debug =="
+	python3 -m unittest discover -s scripts -p test_reflection_source_debug_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_source_debug -- python3 scripts/reflection_source_debug_check.py
+
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="

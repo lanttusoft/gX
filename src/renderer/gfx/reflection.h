@@ -43,6 +43,33 @@ extern "C" {
 //   zero new texture units (same MAP_CUBEMAP slot), and the existing box
 //   projection consumes the probe position via cubePos unmodified.
 #define GFX_PROBE_MAX 4
+//ai: GX-I162 — source ids shared by the forward trace/debug palette.
+typedef enum gX_RendererGFX_ReflectionSource {
+    gX_REFLECTION_SOURCE_NONE = 0,
+    gX_REFLECTION_SOURCE_PLANAR = 1,
+    gX_REFLECTION_SOURCE_SSR = 2,
+    gX_REFLECTION_SOURCE_PROBE_A = 3,
+    gX_REFLECTION_SOURCE_PROBE_B = 4,
+    gX_REFLECTION_SOURCE_DYNAMIC = 5,
+    gX_REFLECTION_SOURCE_SKY_LUT = 6,
+    gX_REFLECTION_SOURCE_IBL = 7,
+    gX_REFLECTION_SOURCE_REJECTED = 8
+} gX_RendererGFX_ReflectionSource;
+
+static inline const gX_I8 *gX_RendererGFX_ReflectionSource_Name(gX_I32 Source)
+{
+    switch (Source) {
+        case gX_REFLECTION_SOURCE_PLANAR: return (const gX_I8 *)"planar";
+        case gX_REFLECTION_SOURCE_SSR: return (const gX_I8 *)"ssr";
+        case gX_REFLECTION_SOURCE_PROBE_A: return (const gX_I8 *)"probeA";
+        case gX_REFLECTION_SOURCE_PROBE_B: return (const gX_I8 *)"probeB";
+        case gX_REFLECTION_SOURCE_DYNAMIC: return (const gX_I8 *)"dynamic";
+        case gX_REFLECTION_SOURCE_SKY_LUT: return (const gX_I8 *)"skyLut";
+        case gX_REFLECTION_SOURCE_IBL: return (const gX_I8 *)"ibl";
+        case gX_REFLECTION_SOURCE_REJECTED: return (const gX_I8 *)"rejected";
+        default: return (const gX_I8 *)"none";
+    }
+}
 //ai: bounded multi-plane planar capture. Plane 0 keeps the legacy shared RT;
 //    each additional unique receiver plane owns one extra full-res target.
 #define GFX_PLANAR_MAX 6

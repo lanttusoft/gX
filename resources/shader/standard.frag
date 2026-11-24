@@ -109,6 +109,9 @@ uniform float transmissionTintStrength = 1.0;
 uniform int balancedReflection = 0;
 uniform int planarReflection = 0;
 uniform float planarReflectionStrength = 1.0; //ai: per-model mirror blend (0..1)
+//ai: GX-I162 — forward source tier and debug palette switch.
+uniform int reflectionSource = 0;
+uniform int reflectionDebug = 0;
 uniform int mirrorFill = 0; //opencode: 1 inside the planar mirror fill: emit linear HDR (skip tonemap/exposure/SSAO) so the RT is tonemapped once, in main
 //opencode: non-planar reflection - per-fragment local-plane lookup (GTA4/5
 //   style): reflect the view ray across the fragment's own plane and
@@ -1086,6 +1089,19 @@ vec4 gX_Proxy_Diagnostic(vec3 worldNormal)
     return vec4(0.0);
 }
 #endif
+
+//ai: GX-I162 — stable source palette for the forward reflection debug view.
+vec3 gX_ReflectionSourceColor(int source) {
+    if (source == 1) return vec3(0.10, 0.35, 1.00); // planar blue
+    if (source == 2) return vec3(0.10, 0.90, 0.25); // SSR green
+    if (source == 3) return vec3(1.00, 0.45, 0.05); // probe A orange
+    if (source == 4) return vec3(1.00, 0.80, 0.10); // probe B amber
+    if (source == 5) return vec3(0.90, 0.10, 0.90); // dynamic magenta
+    if (source == 6) return vec3(0.10, 0.80, 1.00); // sky LUT cyan
+    if (source == 7) return vec3(1.00);             // IBL white
+    if (source == 8) return vec3(1.00, 0.05, 0.05); // rejected red
+    return vec3(0.15);                              // none gray
+}
 
 void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
     vec3 viewDir = normalize(pos.viewpos - pos.fragpos);
@@ -2314,5 +2330,7 @@ void main() {
             finalColor = vec4(gXProbeTraceExactBlendedSample,
                 probeBlendB);
     }
+    if (reflectionDebug == 1)
+        finalColor = vec4(gX_ReflectionSourceColor(reflectionSource), 1.0);
 }
 #endif // GX_GLFW_FRAG

@@ -299,6 +299,9 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  cubeMapBLoc;
     gX_I32  cubePosBLoc;
     gX_I32  probeBlendBLoc;
+    //ai: GX-I162 — per-receiver source id and debug palette switch.
+    gX_I32  reflectionSourceLoc;
+    gX_I32  reflectionDebugLoc;
     //opencode: view/projection matrices (manually uploaded — raylib doesn't update
     //   these for custom shaders when camera moves)
     gX_I32  matViewLoc;

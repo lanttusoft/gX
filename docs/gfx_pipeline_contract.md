@@ -167,6 +167,12 @@ presentation / overlays / output
   off), and every post-SSR consumer (bloom extraction/meter, fog, diffraction,
   lens flare, display compose) samples explicit level 0. A retained chain is
   never a post-fog color source.
+- Reflection source ids are explicit: planar, SSR, probe A/B, dynamic cube,
+  sky LUT, IBL and rejected. The forward receiver trace reports the selected
+  tier; `GX_REFLECTION_DEBUG=1` color-codes it, and SSR debug mode 19 uses the
+  same palette for hit/sky/fallback. Debug off is byte-identical. A unified
+  per-pixel source buffer and the actual SSR probe fallback remain later
+  slices.
 - A Raw display may keep these available for solo debugging; the Raw **look**
   template turns them off by default.
 

@@ -677,6 +677,17 @@ requires = ["display"]
 inputs = ["scripts/hdr_mip_freshness_check.py", "scripts/test_hdr_mip_freshness_contract.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/common.h", "src/renderer/gfx/texture.c", "src/wrappers/texture.c", "src/wrappers/texture.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "resources/shader/gfx_bloom_extract.frag", "resources/shader/gfx_luminance.frag", "resources/shader/gfx_diffraction.frag", "resources/shader/gfx_fog_vol_gen.frag", "resources/shader/gfx_lensflare.frag", "resources/shader/gfx_bloom_composite.frag", "resources/shader/gfx_tonemap.frag", "resources/shader/gfx_ssr.frag"]
 description = "Legacy SSR generates pre-fog scene mips; post-SSR consumers use explicit level 0, the mipmap filter is restored after the march, and the HDR target exposes a real mip chain."
 
+#ai: GX-I162 — forward/SSR reflection source trace and debug palette.
+[gate.reflection-source-debug]
+script = "reflection_source_debug_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/reflection_source_debug_check.py", "scripts/test_reflection_source_debug_contract.py", "src/renderer/gfx/reflection.h", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors.json"]
+description = "Forward planar/probe/dynamic and SSR hit/sky/fallback sources are traced and color-coded; debug off is byte-identical."
+
 [gate.optical-hdr]
 script = "optical_hdr_check.py"
 args = []

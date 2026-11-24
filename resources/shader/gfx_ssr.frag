@@ -1314,6 +1314,14 @@ void main() {
                                     : vec4(0.0, 0.0, 1.0, 1.0));
         return;
     }
+    if (debugMode == 19) {
+        //ai: GX-I162 — source palette: SSR hit green, in-screen sky cyan,
+        //    environment fallback magenta.
+        finalColor = firstMr.hitType == 1 ? vec4(0.10, 0.90, 0.25, 1.0)
+            : (firstMr.hitType == 3 ? vec4(0.10, 0.80, 1.00, 1.0)
+                                    : vec4(0.90, 0.10, 0.90, 1.0));
+        return;
+    }
     if (debugMode == 17) {
         //opencode: SSR lab - direct primary-ray environment sample, isolating
         //   cubemap/LUT content from screen-space hit sampling.
