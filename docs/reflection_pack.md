@@ -87,6 +87,67 @@ Not part of the first slice: hardware ray tracing, a production software BVH,
 temporal reflection-history reuse, or a default-on promotion. Those need their
 own scope, budget and gates.
 
+### Color identity across sources
+
+<!-- //ai: GX-I156 proposed radiometric identity contract; no defaults changed. -->
+
+Seamless mixing needs two different guarantees:
+
+- **geometric continuity** — the hierarchy picks a source without a visible
+  boundary (GX-I155);
+- **radiometric identity** — every source returns the same linear radiance for
+  the same incoming environment and the same receiver response (GX-I156).
+
+Let `L_src(p, d)` be the scene-linear RGB radiance a source returns for receiver
+point `p` and outgoing direction `d`, **before** receiver weighting. Let
+`R(p)` be the receiver response (Fresnel/F0, metallic tint, roughness). The
+composite is:
+
+```text
+reflection(p, d) = R(p) * sum_i w_i * L_i(p, d),   w_i >= 0, sum_i w_i = 1
+```
+
+`R` is applied once after source selection. A source must not apply its own
+F0/tint, display exposure, tonemap, gamma or dither.
+
+Invariants:
+
+1. For one environment and direction, all source radiances agree in linear RGB
+   within a declared filtering tolerance.
+2. Every capture uses the same scene-linear state: exposure, sky, sun and fog
+   policy, no display transform.
+3. The same sky/sun function feeds planar, probe, dynamic-cube and sky-LUT
+   paths; the analytic sun disc is added exactly once.
+4. Fog/atmosphere is applied once at a declared stage. A source must not return
+   already-fogged radiance while another returns unfogged radiance.
+5. Roughness selects a filter level, not a tint. Planar, probe, cubemap and SSR
+   use the same LOD policy for the same roughness.
+6. Source weights are nonnegative and sum to one; a stale or unavailable source
+   contributes zero weight, never a retained color.
+7. Transparent/refractive surfaces remain forward-owned (GX-I084) and are out
+   of the opaque reflection blend.
+
+Known mismatches to resolve before claiming seamlessness:
+
+- explicit cubemap/planar and SSR contributions use scalar Fresnel/reflection
+  strength, while PBR IBL uses split-sum `F0 = mix(0.04, albedo, metalness)`;
+- planar exposure has a single/double-application question (`mirrorFill` vs
+  `standard.frag`);
+- SSR HDR resolve and the legacy post-bloom path are not color-order
+  equivalent;
+- the dynamic cube clears to flat sky and adds an analytic sun disc, while the
+  sky LUT/probe captures carry the sky function directly;
+- fog and roughness filtering are not applied at the same stage on every path.
+
+Proposed gate `reflection-color-identity`: a uniform-radiance enclosure with a
+mirror plane, a rough metal sphere, a curved metal receiver and an off-screen
+wall. Isolate planar, SSR, probe, dynamic-cube and sky-LUT arms; read linear
+HDR, not tonemapped PNGs. Require per-channel mean/max delta, chromaticity
+delta and energy ratio within declared tolerances, a sun-disc-present-once
+control, exposure 0.5/2, metallic/F0 sweep, roughness sweep, homogeneous-fog
+control and an exact-repeat arm. Boundary pixels must satisfy the same blend
+contract as the interiors.
+
 ### Live procedural-sky IBL
 
 
