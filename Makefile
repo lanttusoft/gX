@@ -233,6 +233,8 @@ check: all
 	python3 scripts/test_gtao_resize_contract.py
 	#ai: PBR night IBL source must be current and respect ENABLE_SKYBOX.
 	python3 scripts/test_pbr_night_contract.py
+	#ai: L02/L03 cluster dimension and point-shadow slot admission.
+	python3 scripts/test_light_bounds_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -526,6 +528,8 @@ check-fast: all
 	python3 scripts/test_gtao_resize_contract.py
 	#ai: PBR night IBL source must be current and respect ENABLE_SKYBOX.
 	python3 scripts/test_pbr_night_contract.py
+	#ai: L02/L03 cluster dimension and point-shadow slot admission.
+	python3 scripts/test_light_bounds_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -1660,6 +1664,12 @@ gtao-resize-check: all
 pbr-night-check: all
 	python3 scripts/test_pbr_night_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/pbr_night_check.py
+
+#ai: L02/L03 CPU admission for tile storage and point-shadow slots.
+.PHONY: light-bounds-check
+light-bounds-check: all
+	python3 scripts/test_light_bounds_contract.py
+	python3 scripts/light_bounds_check.py
 
 #opencode: raymarch revival pin (preset schema round-trip + scene frame).
 #ai: focused hybrid visibility oracle retains raw captures, logs and reproduction commands.

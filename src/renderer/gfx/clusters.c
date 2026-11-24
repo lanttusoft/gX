@@ -59,8 +59,6 @@
 #include "../../rhi/rhi_gl.h"
 #include "../../rhi/rhi_tex.h"
 
-#define GX_CLUSTER_TILE       16
-
 //opencode: effective radius where quadratic attenuation falls below eps
 static float Cluster_EffectiveRadius(const gX_RendererGFX_ShadeLight *l)
 {
@@ -233,6 +231,26 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
     const gX_I32 tilesX = (rw + GX_CLUSTER_TILE - 1) / GX_CLUSTER_TILE;
     const gX_I32 tilesY = (rh + GX_CLUSTER_TILE - 1) / GX_CLUSTER_TILE;
 
+    //ai: L02 — never write/dispatch an oversized tile grid. Consumers fall
+    //    back to the bounded legacy light loop until a valid view returns.
+    if (!gX_RendererGFX_LightClusters_Admit(rw, rh)) {
+        static gX_I32 lastWidth = -1, lastHeight = -1;
+        if (rw != lastWidth || rh != lastHeight) {
+            lastWidth = rw;
+            lastHeight = rh;
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "CLUSTERS: grid invalid %dx%d tiles=%dx%d max=%d; "
+                "using non-clustered lighting", rw, rh, tilesX, tilesY,
+                GX_CLUSTER_GRID_SIDE);
+        }
+        gfx->clusters.gridValid = 0;
+        gfx->clusters.tilesX = 0;
+        gfx->clusters.tilesY = 0;
+        GX_PROFILE_ZONE_END("gfx:light_clusters");
+        return;
+    }
+    gfx->clusters.gridValid = 1;
+
     memset(gfx->clusters.grid, 0, sizeof(gfx->clusters.grid));
 
     //opencode: GX_BENCH=1 — measure the grid-build segment (benchmark hook)
@@ -371,6 +389,7 @@ gX_I0 gX_RendererGFX_LightClusters_Init(gX_RendererGFX *gfx)
     memset(gfx->clusters.grid, 0, sizeof(gfx->clusters.grid));
     gfx->clusters.tilesX = 0;
     gfx->clusters.tilesY = 0;
+    gfx->clusters.gridValid = 1;
     gfx->clusters.inited = true;
     gX_TraceLog(gX_LOG_NOTICE, "CLUSTERS: Init ran (GX_COMPUTE=%d)",
 #ifdef GX_COMPUTE

@@ -145,6 +145,14 @@ cache = "content"
 requires = ["display"]
 description = "A dark preset rebuilds PBR IBL from the current environment source and still responds to a point light."
 
+[gate.light-bounds]
+script = "light_bounds_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+description = "Forward+ tile storage rejects oversized views and point-shadow slots >=64 are skipped, not clamped."
+
 [gate.scene-smoke]
 script = "gfx_scene_smoke.py"
 args = []

@@ -29,11 +29,25 @@
 #include "../gfx.h"
 
 //opencode: grid bitmask storage — 256x256 tiles max (4096px wide at 16px tiles)
+#define GX_CLUSTER_TILE 16
 #define GX_CLUSTER_GRID_SIDE 256
 #define GX_CLUSTER_GRID_MAX  (GX_CLUSTER_GRID_SIDE * GX_CLUSTER_GRID_SIDE)
 
+//ai: L02 — reject an oversized view before any grid write/dispatch. A valid
+//    view must fit both tile axes and the positive render dimensions.
+static inline gX_I1 gX_RendererGFX_LightClusters_Admit(gX_I32 width,
+    gX_I32 height)
+{
+    if (width <= 0 || height <= 0) return 0;
+    gX_I32 tilesX = (width + GX_CLUSTER_TILE - 1) / GX_CLUSTER_TILE;
+    gX_I32 tilesY = (height + GX_CLUSTER_TILE - 1) / GX_CLUSTER_TILE;
+    return (tilesX <= GX_CLUSTER_GRID_SIDE
+        && tilesY <= GX_CLUSTER_GRID_SIDE) ? 1 : 0;
+}
+
 typedef struct gX_RendererGFX_LightClusters {
     gX_I1   inited;
+    gX_I1   gridValid;
     gX_U32  gridTex;
     gX_I32  tilesX;
     gX_I32  tilesY;

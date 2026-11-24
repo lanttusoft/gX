@@ -215,6 +215,7 @@ gX_I32 gX_Tests_Renderer_SceneTransition(gX_I0);
 gX_I32 gX_Tests_FeatureManifest(gX_I0);
 #include "renderer/gfx.h"
 #include "renderer/gfx/light.h"
+#include "renderer/gfx/clusters.h"
 #include "renderer/gfx/temporal_history.h"
 #include "renderer/gfx/taa.h"
 #include "renderer/gfx/view_effect.h"
@@ -5068,6 +5069,33 @@ static gX_I32 gX_Tests_SettingsUI(void) {
 }
 
 #if gX_ENABLE_RENDERER == 1
+//ai: L02/L03 — CPU-only boundary admission for the tile grid and the shared
+//    point-shadow layer ranges. No GL or display is needed.
+static gX_I32 gX_Tests_LightBounds(gX_I0)
+{
+    gX_I32 errors = 0;
+    if (!gX_RendererGFX_LightClusters_Admit(4096, 4096)) {
+        gX_TraceLog(gX_LOG_INFO, "LIGHT BOUNDS FAIL: 4096 should admit");
+        errors++;
+    }
+    if (gX_RendererGFX_LightClusters_Admit(4097, 4096)
+        || gX_RendererGFX_LightClusters_Admit(5120, 4096)
+        || gX_RendererGFX_LightClusters_Admit(4096, 4097)
+        || gX_RendererGFX_LightClusters_Admit(0, 0)) {
+        gX_TraceLog(gX_LOG_INFO, "LIGHT BOUNDS FAIL: oversized/empty admitted");
+        errors++;
+    }
+    if (!gX_RendererGFX_PointShadow_SlotAdmit(63)
+        || gX_RendererGFX_PointShadow_SlotAdmit(64)
+        || gX_RendererGFX_PointShadow_SlotAdmit(127)) {
+        gX_TraceLog(gX_LOG_INFO, "LIGHT BOUNDS FAIL: shadow slot 63/64");
+        errors++;
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "LIGHT_BOUNDS: PASS (tile 4096/4097/5120, shadow 63/64)");
+    return errors;
+}
+
 static gX_I32 gX_Tests_LightingModel(gX_I0)
 {
     gX_I32 errors = 0;
@@ -5463,6 +5491,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_LightOrbit();
     errors += gX_Tests_ViewEffect();
     errors += gX_Tests_LightingModel();
+    errors += gX_Tests_LightBounds();
 #endif
     errors += gX_Tests_Wrap();
     errors += gX_Tests_GUI_TextLayout();

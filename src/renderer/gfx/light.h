@@ -35,6 +35,13 @@
 //opencode: fixed waypoint capacity for authored light motion paths.
 #define gX_GFX_LIGHT_WAYPOINTS 8
 
+//ai: L03 — authored light slots outside the shared shadow array are not
+//    admitted as point-shadow writers (never clamped onto the last slot).
+static inline gX_I1 gX_RendererGFX_PointShadow_SlotAdmit(gX_U32 slot)
+{
+    return slot < (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS;
+}
+
 typedef struct gX_RendererGFX_Light {
     gX_I1   sun;
     gX_I32  type;

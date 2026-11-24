@@ -1052,7 +1052,8 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     gX_Shader_SetValue_Int(shader->shader,shader->locations.lightsAmountLoc, (gX_I32)usedLightCount);
 
     //opencode: v0.3.2 — Forward+ tile grid bind + enable flag
-    if (gfx->state.ENABLE_CLUSTERED && gfx->clusters.inited) {
+    if (gfx->state.ENABLE_CLUSTERED && gfx->clusters.inited
+        && gfx->clusters.gridValid) {
         gX_Texture gridTex = {0}; gridTex.id = gfx->clusters.gridTex;
         gX_Shader_SetValue_TextureSlot(shader->shader,
             gX_Shader_GetLocation(shader->shader, "lightGridTex"), gridTex, 29);

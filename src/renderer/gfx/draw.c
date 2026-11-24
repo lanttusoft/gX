@@ -453,6 +453,19 @@ static gX_I1 gX_RendererGFX_PointShadow_LayeredWanted(gX_RendererGFX *gfx) {
 static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX_Light *light)
 {
     if (!light->castShadows || light->shadowFboID == 0) return;
+    //ai: L03 — the shared array has 64 six-layer ranges. A slot beyond it is
+    //    not a consumer and must not overwrite the last admitted light.
+    gX_U32 lightIdx = (gX_U32)(light - (gX_RendererGFX_Light*)gfx->lights.data);
+    if (!gX_RendererGFX_PointShadow_SlotAdmit(lightIdx)) {
+        static gX_I32 loggedSlot = -1;
+        if (loggedSlot != (gX_I32)lightIdx) {
+            loggedSlot = (gX_I32)lightIdx;
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "POINT_SHADOW: skip authored slot %u (limit %u)",
+                lightIdx, (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS);
+        }
+        return;
+    }
     gX_TraceLog(gX_LOG_TRACE2, "SHADOW: point pass at (%.1f,%.1f,%.1f) size=%u",
         (gX_F64)light->pos.x, (gX_F64)light->pos.y, (gX_F64)light->pos.z,
         light->shadowSize);
@@ -472,8 +485,6 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
     gX_RHI_Disable(gX_RHI_CULL_FACE); // render both sides for the shadow cube
 
     //opencode: the light's layer base in the shared 2D array — layer = lightIdx*6+face
-    gX_U32 lightIdx = (gX_U32)(light - (gX_RendererGFX_Light*)gfx->lights.data);
-    if (lightIdx >= gX_GFX_MAX_POINT_SHADOW_LIGHTS) lightIdx = gX_GFX_MAX_POINT_SHADOW_LIGHTS - 1;
 
     //ai: E5 lab path — one instanced pass writes all six layers through
     //   gl_Layer. Static casters only; a skinned model falls back to the

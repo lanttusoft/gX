@@ -101,6 +101,12 @@ presentation / overlays / output
   scene render, not optional post.
 - Optional prepasses/effects must invalidate their consumers when disabled or
   resized.
+- Clustered lighting is admitted only for a view whose 16px tile grid fits the
+  fixed 256×256 storage; an oversized/empty view falls back to bounded
+  non-clustered iteration before any grid write or dispatch.
+- Point-shadow production admits only authored slots inside the shared
+  64-light six-layer range. A slot beyond that range is skipped and reported,
+  never clamped onto the last admitted light's layers.
 - A prepass must never sample a target it is writing in the same draw.
 - A prepass target is not a display image; debug views may show it, but
   production composition must treat its space explicitly.
