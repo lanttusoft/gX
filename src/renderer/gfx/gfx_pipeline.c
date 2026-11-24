@@ -251,6 +251,7 @@ static gX_I0 Pass_Run_Shadow(gX_RendererGFX *gfx, gX_RenderTexture *)
     GX_PROFILE_ZONE_BEGIN("gfx:shadow");
     gX_RendererGFX_Draw_Shadow(gfx);
     gX_RendererGFX_Draw_PointShadows(gfx);
+    gX_RendererGFX_Shadow_TraceAdmission(gfx);
     GX_PROFILE_ZONE_END("gfx:shadow");
     gX_RHI_Debug_PopGroup();
     return;

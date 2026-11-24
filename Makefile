@@ -1028,6 +1028,15 @@ transparent-shadow-check: all
 	python3 -m unittest discover -s scripts -p test_transparent_shadow_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name transparent_shadow -- python3 scripts/transparent_shadow_check.py
 
+#ai: L05 shadow current-write admission — a suppressed producer must fall back
+#   to lit transport, and a CSM-shaped light without array storage must upload
+#   the actual single-map VP/count.
+.PHONY: shadow-admission-check
+shadow-admission-check: all
+	@echo "== [gX CI] shadow current-write admission =="
+	python3 -m unittest discover -s scripts -p test_shadow_admission_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name shadow_admission -- python3 scripts/shadow_admission_check.py
+
 #ai: driver-safe sun-depth alpha cutout — fractal foliage cards, opaque/cutoff
 #   controls, exact repeat and no GL_INVALID_OPERATION burst.
 .PHONY: cutout-shadow-check

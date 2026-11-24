@@ -42,6 +42,14 @@ static inline gX_I1 gX_RendererGFX_PointShadow_SlotAdmit(gX_U32 slot)
     return slot < (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS;
 }
 
+//ai: L05 — a producer stamp admits sampling only when it is this frame's
+//    nonzero write. Zero means never produced; an older stamp is stale.
+static inline gX_I1 gX_RendererGFX_Shadow_FrameCurrent(gX_U64 Stamp,
+    gX_U64 Frame)
+{
+    return Stamp != 0 && Stamp == Frame;
+}
+
 typedef struct gX_RendererGFX_Light {
     gX_I1   sun;
     gX_I32  type;

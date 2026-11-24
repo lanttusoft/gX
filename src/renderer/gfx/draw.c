@@ -449,9 +449,19 @@ static gX_I1 gX_RendererGFX_PointShadow_LayeredWanted(gX_RendererGFX *gfx) {
     return wanted && gX_GL.hasLayeredShadows && gX_GL.hasInstancing;
 }
 
+//ai: L05 test hook — skip the producer from the named frame onward so a warm
+//    retained map can be tested for stale admission.
+static gX_I1 gfx_shadow_skip_from(const char *name)
+{
+    const gX_I8 *value = getenv(name);
+    if (!value || !value[0] || value[0] == '0') return 0;
+    return maindata.frameCount >= (gX_U64)strtoull((const char *)value, NULL, 10);
+}
+
 //opencode: point light shadow cubemap depth pass (6 faces, raw OpenGL)
 static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX_Light *light)
 {
+    if (gfx_shadow_skip_from("GX_T_SHADOW_SKIP_POINT")) return;
     if (!light->castShadows || light->shadowFboID == 0) return;
     //ai: L03 — the shared array has 64 six-layer ranges. A slot beyond it is
     //    not a consumer and must not overwrite the last admitted light.
@@ -556,6 +566,7 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
         gX_RHI_UnbindFBO();
         gX_RHI_BindFBO(prevFbo);
         gX_GL_State_Pop();
+        gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;
         return;
     }
 
@@ -647,6 +658,7 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
     gX_RHI_UnbindFBO();
     gX_RHI_BindFBO(prevFbo);
     gX_GL_State_Pop();
+    gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;
 }
 
 //opencode: v0.3-M4 — SSGI gather pass (experimental, GX_SSGI=1)
@@ -955,6 +967,7 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
 {
 
+    if (gfx_shadow_skip_from("GX_T_SHADOW_SKIP_SUN")) return;
     //opencode: shadow depth pass — skip entirely when shadows disabled
     if (gfx->state.ENABLE_SHADOWS)
     {
@@ -1020,12 +1033,20 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             gfx->sun.camera.map = savedRT;
             gfx->first.rt = savedFirstRT;
 
+            gfx->shadowState.sunFrame = maindata.frameCount;
+            gfx->shadowState.sunCascades = count;
+            for (gX_I32 ci = 0; ci < count; ci++)
+                gfx->shadowState.sunVP[ci] = gfx->csm.vps[ci];
+
             GX_PROFILE_ZONE_END("gfx:csm_shadow");
         }
         else
         {
             GX_PROFILE_ZONE_BEGIN("gfx:shadow");
             gX_RendererGFX_Render_Draw(&gfx->first, gfx); // sun shadow map (single cascade)
+            gfx->shadowState.sunFrame = maindata.frameCount;
+            gfx->shadowState.sunCascades = 1;
+            gfx->shadowState.sunVP[0] = gfx->sun.camera.viewProjection;
             GX_PROFILE_ZONE_END("gfx:shadow");
         }
     }
@@ -1193,6 +1214,25 @@ gX_I0 gX_RendererGFX_Draw_PointShadows(gX_RendererGFX *gfx)
         }
     }
 
+}
+
+//ai: L05 — report post-production admission, not the requested allocation.
+gX_I0 gX_RendererGFX_Shadow_TraceAdmission(gX_RendererGFX *gfx)
+{
+    if (!getenv("GX_T_SHADOW_ADMIT_TRACE")) return;
+    gX_U64 frame = maindata.frameCount;
+    gX_I1 sunCurrent = gX_RendererGFX_Shadow_FrameCurrent(
+        gfx->shadowState.sunFrame, frame);
+    gX_U32 pointCurrent = 0;
+    for (gX_U32 pi = 0; pi < gX_GFX_MAX_POINT_SHADOW_LIGHTS; pi++)
+        if (gX_RendererGFX_Shadow_FrameCurrent(
+                gfx->shadowState.pointFrame[pi], frame))
+            pointCurrent++;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "SHADOW_ADMIT: frame=%llu sun=%d cascades=%d point=%u requested=%d",
+        (unsigned long long)frame, sunCurrent ? 1 : 0,
+        sunCurrent ? gfx->shadowState.sunCascades : 0, pointCurrent,
+        gfx->csm.cascadeCount);
 }
 
 //ai: multi-plane receiver helpers. Plane equality uses the same world-space

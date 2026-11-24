@@ -1241,6 +1241,17 @@ cache = "content"
 inputs = ["scripts/transparent_shadow_check.py", "scripts/test_transparent_shadow_check.py", "scripts/water_ripple_check.py", "src/renderer/gfx/glass_contract.h", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/draw.c", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
 description = "Post-capture transparent models do not cast opaque sun or point shadows."
 
+#ai: L05 — forward shadow sampling requires current production, not allocation.
+[gate.shadow-admission]
+script = "shadow_admission_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/shadow_admission_check.py", "scripts/test_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/gfx.c", "src/renderer/gfx.h", "src/renderer/gfx/light.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+description = "Forward sun/CSM and point shadow sampling requires this frame's producer write; skipped producers fall back lit and CSM without storage uses the single-map VP/count."
+
 #ai: driver-safe sun depth-alpha cutout; fractal cards, cutoff-0/1.01 controls.
 [gate.cutout-shadow]
 script = "cutout_shadow_check.py"

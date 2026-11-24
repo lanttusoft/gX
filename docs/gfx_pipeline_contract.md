@@ -113,6 +113,11 @@ presentation / overlays / output
   post-capture refractive/blended models through the shared
   `gfx_shadow_caster()` predicate; alpha-tested cutout shadows stay a
   per-mesh feature.
+- Forward shadow sampling is admitted only from a nonzero current-frame
+  producer stamp: the sun/CSM map or the point slot's six layers. A skipped,
+  failed or out-of-range write falls back to lit transport instead of a
+  retained map. A CSM-shaped light without array storage publishes the actual
+  single-map VP and cascade count `1`.
 - A prepass must never sample a target it is writing in the same draw.
 - A prepass target is not a display image; debug views may show it, but
   production composition must treat its space explicitly.

@@ -558,6 +558,14 @@ static gX_I1 Shader_FlatSkyActive(const gX_RendererGFX *gfx)
 
 static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx) {
 
+    //ai: L05 — forward shadow sampling is admitted only from this frame's
+    //    producer stamps, never from requested or allocated shadow state.
+    const gX_U64 shadowFrame = maindata.frameCount;
+    const gX_I1 sunShadowCurrent = gX_RendererGFX_Shadow_FrameCurrent(
+        gfx->shadowState.sunFrame, shadowFrame);
+    const gX_I32 sunShadowCascades = sunShadowCurrent
+        ? gfx->shadowState.sunCascades : 0;
+
     //opencode: UBO upload was abandoned — the shader uses individual uniforms instead
     //   (preprocessor injects STANDARD_UNIFORM_TEXT, not a std140 UBO block).
     //   The uboStandard stays 0 because glGetUniformBlockIndex returns INVALID_INDEX.
@@ -622,10 +630,10 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     }
     //opencode: CSM VP matrices + split distances + cascade count
     if (shader->locations.csmVPLoc >= 0) {
-        gX_Shader_SetValue_Matrix(shader->shader, shader->locations.csmVPLoc, gfx->csm.vps[0]);
-        for (gX_I32 ci = 1; ci < gfx->csm.cascadeCount && ci < 4; ci++) {
+        gX_Shader_SetValue_Matrix(shader->shader, shader->locations.csmVPLoc, gfx->shadowState.sunVP[0]);
+        for (gX_I32 ci = 1; ci < sunShadowCascades && ci < 4; ci++) {
             gX_I32 vpLoc = shader->locations.csmVPLoc + ci;
-            gX_Shader_SetValue_Matrix(shader->shader, vpLoc, gfx->csm.vps[ci]);
+            gX_Shader_SetValue_Matrix(shader->shader, vpLoc, gfx->shadowState.sunVP[ci]);
         }
     }
     if (shader->locations.csmSplitsLoc >= 0) {
@@ -634,15 +642,15 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     }
     if (shader->locations.csmBlendScaleLoc >= 0)
         gX_Shader_SetValue_Float(shader->shader, shader->locations.csmBlendScaleLoc, gfx->csm.blendScale);
-    gX_Shader_SetValue_Int(shader->shader, shader->locations.cascadeCountLoc, gfx->csm.cascadeCount);
+    gX_Shader_SetValue_Int(shader->shader, shader->locations.cascadeCountLoc, sunShadowCascades);
     
     //opencode: matLightSpace drives fs_in.lightspaceFragPosition, which the
     //   shader uses for cascade 0 (shadowMap). In CSM mode that must be
     //   cascade 0's VP, not the full-scene VP.
-    if (gfx->csm.cascadeCount > 1)
-        gX_Shader_SetValue_Matrix(shader->shader, shader->locations.lightSpaceLoc, gfx->csm.vps[0]);
-    else
-        gX_Shader_SetValue_Matrix(shader->shader, shader->locations.lightSpaceLoc, gfx->sun.camera.viewProjection);
+    if (shader->locations.lightSpaceLoc >= 0)
+        gX_Shader_SetValue_Matrix(shader->shader, shader->locations.lightSpaceLoc,
+            sunShadowCurrent ? gfx->shadowState.sunVP[0]
+                             : gfx->sun.camera.viewProjection);
     
     //opencode: cascade selection linearizes MAIN-view depth, so these must
     //   be the main camera planes (0.1/1000) — the old sun-camera values
@@ -741,6 +749,9 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             if (gfx->state.ENABLE_POINT_SHADOWS &&
                 li < gfx->lights.amount &&
                 gfx->lights.meta[li].USED &&
+                gX_RendererGFX_PointShadow_SlotAdmit(li) &&
+                gX_RendererGFX_Shadow_FrameCurrent(
+                    gfx->shadowState.pointFrame[li], shadowFrame) &&
                 lightPtrs[li].castShadows &&
                 lightPtrs[li].shadowDepth.id > 0) {
                 farPlane = lightPtrs[li].shadowFar;
@@ -829,7 +840,8 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
 
     gX_Shader_SetValue_Int(shader->shader,shader->locations.enableFogLoc,
         gX_RendererGFX_Feature_FogEnabled(gfx));
-    gX_Shader_SetValue_Int(shader->shader,shader->locations.enableShadowsLoc,   gfx->state.ENABLE_SHADOWS);
+    gX_Shader_SetValue_Int(shader->shader,shader->locations.enableShadowsLoc,
+        (gfx->state.ENABLE_SHADOWS && sunShadowCurrent) ? 1 : 0);
     gX_Shader_SetValue_Int(shader->shader,shader->locations.enableReflectionsLoc,   gfx->state.ENABLE_REFLECTIONS);
     //opencode: SSAO gate — when ENABLE_SSAO is on and the ssaoBlurMap is loaded,
     //   multiply phong_ambient() by the SSAO factor (single texture sample).
@@ -1107,6 +1119,9 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             //   (gX_GFX_MAX_LIGHTS_SSBO * 24: 6 vec4s per light, std430)
             d[20] = 0.0f;
             if (gfx->state.ENABLE_POINT_SHADOWS &&
+                gX_RendererGFX_PointShadow_SlotAdmit(slot) &&
+                gX_RendererGFX_Shadow_FrameCurrent(
+                    gfx->shadowState.pointFrame[slot], shadowFrame) &&
                 light->castShadows && light->hasShadowDepth)
                 d[20] = light->shadowFar;
 

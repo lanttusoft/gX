@@ -42,6 +42,7 @@ gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx);
 
 //opencode: per-pass draw wrappers for the main render loop
 gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx);
+gX_I0 gX_RendererGFX_Shadow_TraceAdmission(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Draw_PointShadows(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Draw_Sky(gX_RendererGFX *gfx);

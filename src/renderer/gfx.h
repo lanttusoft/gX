@@ -327,6 +327,15 @@ typedef struct gX_RendererGFX_Render {
 #include "gfx/mirror.h"
 #include "gfx/view_effect.h"
 
+//ai: L05 — what the shadow producers actually wrote this frame. Forward
+//    sampling is admitted from these stamps, never from requested state.
+typedef struct gX_RendererGFX_ShadowState {
+    gX_U64    sunFrame;
+    gX_I32    sunCascades;
+    gX_Matrix sunVP[4];
+    gX_U64    pointFrame[gX_GFX_MAX_POINT_SHADOW_LIGHTS];
+} gX_RendererGFX_ShadowState;
+
 //ai: the optional CSV profiler is separately allocated only when requested.
 struct gX_RendererGFX_Profile;
 typedef struct gX_RendererGFX {
@@ -346,6 +355,8 @@ typedef struct gX_RendererGFX {
     gX_RendererGFX_Detail detail;
     
     gX_RendererGFX_Light sun;
+    //ai: L05 — current-frame shadow production stamps for forward admission.
+    gX_RendererGFX_ShadowState shadowState;
     gX_Heap lights;
     gX_RendererGFX_ShadeLights shadeLights;
     gX_Heap decals;

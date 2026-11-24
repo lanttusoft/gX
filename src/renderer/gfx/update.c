@@ -1009,7 +1009,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     }
 
     //opencode: CSM shadow map deferred init — create 2D array depth texture + FBO
-    if (!gfx->csm.inited && gfx->csm.arrayTexId == 0)
+    //ai: L05 test hook — force the single-map fallback with CSM shape present.
+    const gX_I8 *csmStorageHook = getenv("GX_T_CSM_STORAGE");
+    if (!(csmStorageHook && csmStorageHook[0] == '0')
+        && !gfx->csm.inited && gfx->csm.arrayTexId == 0)
     {
         gX_U32 w = gX_GFX_SHADOW_MAP_SIZE;
         gX_U32 h = gX_GFX_SHADOW_MAP_SIZE;
