@@ -9,6 +9,9 @@ uniform samplerCube skyBox;
 uniform sampler2D  skyTex2D;
 uniform int        skyUse2D;
 uniform int        skyGfxLut;   //ai: GFX SSR sky LUT uses the unshifted yaw
+//ai: G08 — flat sky when no current cubemap/LUT source is admissible.
+uniform int        skyFallback;
+uniform vec3       skyFallbackColor;
 uniform int        underwater;   // 1 = camera below water surface
 uniform vec3  sunDir;
 uniform vec3  sunColor;
@@ -380,7 +383,9 @@ void main()
         // Sky refraction through surface (Snell's window)
         vec3 Rrefr = refract(-V, N, 1.333);
         vec3 skyAbove;
-        if (skyUse2D == 1) {
+        if (skyFallback == 1) {
+            skyAbove = skyFallbackColor;
+        } else if (skyUse2D == 1) {
             skyAbove = texture(skyTex2D, equirectSkyUV(Rrefr)).rgb;
         } else {
             skyAbove = texture(skyBox, Rrefr).rgb;
@@ -411,7 +416,9 @@ void main()
         // === ABOVE WATER: reflection + specular ===
         vec3 R = reflect(-V, N);
         vec3 skyRefl;
-        if (skyUse2D == 1) {
+        if (skyFallback == 1) {
+            skyRefl = skyFallbackColor;
+        } else if (skyUse2D == 1) {
             skyRefl = texture(skyTex2D, equirectSkyUV(R)).rgb;
         } else {
             skyRefl = texture(skyBox, R).rgb;

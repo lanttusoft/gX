@@ -2211,6 +2211,13 @@ water-check: all
 	@echo "== [gX CI] water object-reflection pin =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_water_check.py
 
+#ai: G08 — water samples only current sky sources; allocated faces are not fresh.
+.PHONY: water-sky-freshness-check
+water-sky-freshness-check: all
+	@echo "== [gX CI] water sky-source freshness =="
+	python3 -m unittest discover -s scripts -p test_water_sky_freshness_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name water_sky_freshness -- python3 scripts/water_sky_freshness_check.py
+
 .PHONY: water-refraction-check
 water-refraction-check: all
 	@echo "== [gX CI] water refraction runtime controls =="

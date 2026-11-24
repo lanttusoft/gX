@@ -245,6 +245,8 @@ static gX_I0 water_gpu_load(gX_I0 *arg)
     water->shader_skyTex2DLoc  = gX_Shader_GetLocation(water->shader, "skyTex2D");
     water->shader_skyUse2DLoc  = gX_Shader_GetLocation(water->shader, "skyUse2D");
     water->shader_skyGfxLutLoc = gX_Shader_GetLocation(water->shader, "skyGfxLut");
+    water->shader_skyFallbackLoc = gX_Shader_GetLocation(water->shader, "skyFallback");
+    water->shader_skyFallbackColorLoc = gX_Shader_GetLocation(water->shader, "skyFallbackColor");
     water->shader_underwaterLoc = gX_Shader_GetLocation(water->shader, "underwater");
     water->shader_sunDirLoc    = gX_Shader_GetLocation(water->shader, "sunDir");
     water->shader_sunColorLoc  = gX_Shader_GetLocation(water->shader, "sunColor");
@@ -655,48 +657,104 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
             gX_Shader_SetValue_Float(sha, water->shader_ripplePhaseLoc[i], water->ripplePhase[i]);
     }
 
-    // Sky reflection — prefer cubemap (GFX's refl), fall back to 2D panorama
+    // Sky reflection — current LUT, then current cube, then panorama, then flat.
     gX_I1 skyIs2D = 0;
     gX_I1 skyGfxLut = 0;
-    if (water->gfxRef && water->gfxRef->reflection.cubeReady && water->shader_skyBoxLoc >= 0)
+    gX_I1 skyFallback = 0;
+    const char *skyRoute = "fallback";
+    gX_I1 gfxLutFresh = 0;
+    gX_I1 cubeFresh = 0;
+    gX_U64 lutAge = 0;
+    const gX_I8 *panoHook = getenv("GX_T_WATER_SKY_PANORAMA");
+    gX_I1 allowPanorama = !(panoHook && panoHook[0] == '0');
+    if (water->gfxRef)
     {
-        //opencode: v0.1.16 — GFX mode: when the procedural sky is active and
-        //   the SSR sky LUT (real procedural sky, equirect, regenerated every
-        //   frame) is loaded, use the 2D panorama path — sharper than the
-        //   512² dynamic cubemap (re-rendered every 2nd frame) and unaffected
-        //   by its face seams. 1-frame stale: the LUT is generated after the
-        //   water draw in the pipeline.
-        if (water->gfxRef->state.ENABLE_PROCEDURAL_SKY &&
-            water->gfxRef->ssr.skyLut.wrapper.loadingState.loaded &&
-            gX_RendererGFX_Sky_LutFresh(water->gfxRef, 1) &&
-            water->shader_skyTex2DLoc >= 0)
+        cubeFresh = water->gfxRef->reflection.cubeReady
+            && water->gfxRef->reflection.cubeUpdatedThisFrame
+            && water->gfxRef->reflection.dynamicCubemap.id > 0;
+        if (water->gfxRef->ssr.skyLutFrame != 0
+            && maindata.frameCount >= water->gfxRef->ssr.skyLutFrame)
+            lutAge = maindata.frameCount - water->gfxRef->ssr.skyLutFrame;
+        gfxLutFresh = water->gfxRef->state.ENABLE_PROCEDURAL_SKY
+            && water->gfxRef->ssr.skyLut.wrapper.loadingState.loaded
+            && gX_RendererGFX_Sky_LutFresh(water->gfxRef, 1)
+            && water->shader_skyTex2DLoc >= 0;
+        if (gfxLutFresh)
         {
+            //opencode: v0.1.16 — the procedural LUT is sharper than the
+            //   512² cube and has no face seams; one-frame age is expected
+            //   because the water draw runs before LUT production.
             gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
                 water->gfxRef->ssr.skyLut.wrapper.rt.texture, 9);
             skyIs2D = 1;
             skyGfxLut = 1;
+            skyRoute = "lut";
         }
-        else
+        else if (cubeFresh && water->shader_skyBoxLoc >= 0)
         {
             gX_Shader_SetValue_CubemapSlot(sha, water->shader_skyBoxLoc,
                 water->gfxRef->reflection.dynamicCubemap, 7);
+            skyRoute = "cube";
+        }
+        else if (allowPanorama && water->skyCubemapLoaded
+            && water->skyCubemap.id > 0
+            && water->shader_skyTex2DLoc >= 0)
+        {
+            gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
+                water->skyCubemap, 9);
+            skyIs2D = 1;
+            skyRoute = "panorama";
+        }
+        else
+        {
+            skyFallback = 1;
         }
     }
-    else if (water->skyCubemapLoaded && water->skyCubemap.id > 0)
+    else if (allowPanorama && water->skyCubemapLoaded
+        && water->skyCubemap.id > 0)
     {
         //opencode: standalone mode uses a 2D panorama loaded as skyCubemap.
         //   Bind it as a 2D texture and tell the shader to use equirectangular
         //   sampling via skyUse2D=1. The samplerCube skyBox will be unbound but
         //   won't be sampled since the shader checks skyUse2D first.
         if (water->shader_skyTex2DLoc >= 0)
-            gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc, water->skyCubemap, 9);
+            gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
+                water->skyCubemap, 9);
         skyIs2D = 1;
+        skyRoute = "panorama";
+    }
+    else
+    {
+        skyFallback = 1;
     }
     if (water->shader_skyUse2DLoc >= 0)
-        gX_Shader_SetValue_Int(sha, water->shader_skyUse2DLoc, skyIs2D ? 1 : 0);
+        gX_Shader_SetValue_Int(sha, water->shader_skyUse2DLoc,
+            skyIs2D ? 1 : 0);
     if (water->shader_skyGfxLutLoc >= 0)
         gX_Shader_SetValue_Int(sha, water->shader_skyGfxLutLoc,
             skyGfxLut ? 1 : 0);
+    if (water->shader_skyFallbackLoc >= 0)
+        gX_Shader_SetValue_Int(sha, water->shader_skyFallbackLoc,
+            skyFallback ? 1 : 0);
+    if (water->shader_skyFallbackColorLoc >= 0)
+    {
+        gX_F32v3 fallbackColor = {0.05f, 0.12f, 0.18f};
+        if (water->gfxRef)
+            fallbackColor = (gX_F32v3){
+                (gX_F32)water->gfxRef->sky.color.r / 255.0f,
+                (gX_F32)water->gfxRef->sky.color.g / 255.0f,
+                (gX_F32)water->gfxRef->sky.color.b / 255.0f};
+        gX_Shader_SetValue_V3(sha, water->shader_skyFallbackColorLoc,
+            fallbackColor);
+    }
+    if (getenv("GX_T_WATER_SKY_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "WATER_SKY: frame=%llu route=%s cubeReady=%d cubeFresh=%d "
+            "lutFresh=%d lutAge=%llu fallback=%d",
+            (unsigned long long)maindata.frameCount, skyRoute,
+            water->gfxRef ? (gX_I32)water->gfxRef->reflection.cubeReady : 0,
+            (gX_I32)cubeFresh, (gX_I32)gfxLutFresh,
+            (unsigned long long)lutAge, (gX_I32)skyFallback);
 
     if (water->shader_underwaterLoc >= 0)
         gX_Shader_SetValue_Int(sha, water->shader_underwaterLoc,

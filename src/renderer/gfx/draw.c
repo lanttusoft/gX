@@ -2561,8 +2561,18 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
     //   leaving unit 12 stale and corrupting the following opaque pass (blue/purple speckle
     //   on surfaces when SSAO was on).
     //   v0.1.11: SSR is now a cubemap consumer too (env fallback) — render when SSR is on.
-    if (gfx->reflection.cubeReady && (gfx->state.ENABLE_REFLECTIONS
-        || gfx->state.ENABLE_PLANAR_REFLECTIONS || gfx->state.ENABLE_SSR))
+    //ai: G08 — water is a cubemap consumer too; a water-only scene must not
+    //    sample a never-rendered or retired face set.
+    const gX_I8 *cubeSkipHook = getenv("GX_T_CUBEMAP_SKIP_FROM");
+    gX_I1 cubeSkip = cubeSkipHook && cubeSkipHook[0]
+        && maindata.frameCount >= (gX_U64)strtoull(
+            (const char *)cubeSkipHook, NULL, 10);
+    gX_I1 waterUsesCubeOuter = gfx->state.ENABLE_WATER
+        && gfx->water.loadingstate.loaded;
+    if (!cubeSkip && gfx->reflection.cubeReady
+        && (gfx->state.ENABLE_REFLECTIONS
+            || gfx->state.ENABLE_PLANAR_REFLECTIONS
+            || gfx->state.ENABLE_SSR || waterUsesCubeOuter))
     {
         //opencode: v0.1.36 — per-surface gating (reflection pack Phase B):
         //   classify WHY the cubemap would be consumed before rendering 6

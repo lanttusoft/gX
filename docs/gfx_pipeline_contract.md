@@ -149,6 +149,10 @@ presentation / overlays / output
   coverage must not accidentally replace radiance.
 - Water, labels, transparent surfaces and (eventually) particles belong here or
   in an explicitly documented HDR overlay sub-stage, not after display.
+- Water sky reflections use a current procedural LUT, a current dynamic cube
+  face set, or a declared panorama/flat fallback. An allocated but
+  never-rendered or retired cube is not a source; the water consumer also
+  keeps the capture gate alive in a water-only scene.
 
 ### 2.4 In-processing effects
 

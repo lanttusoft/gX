@@ -155,11 +155,21 @@ def main():
             ('procedural_normals_stronger', {'proceduralNormalStrength': 2.0}, 0.1),
             ('procedural_normals_scaled', {'proceduralNormalScale': 2.5}, 0.1),
         ]
+        #ai: G08 — the label fixture's flat dark sky cannot show a procedural
+        #    normal reflection response. Use the procedural-sky LUT surface as
+        #    the reference for normal-strength rows instead of the old
+        #    unrendered cube. Other authored rows keep their original fixture.
+        normal_base = copy.deepcopy(preset)
+        normal_base['state']['ENABLE_PROCEDURAL_SKY'] = True
+        normal_base['state']['ENABLE_SSR'] = True
+        normal_surface, _ = capture('normal_surface', normal_base)
         for name, params, minimum in variants:
-            variant = copy.deepcopy(preset)
+            normal_row = name.startswith('procedural_normals')
+            source = normal_base if normal_row else preset
+            variant = copy.deepcopy(source)
             variant['water'].update(params)
             image, _ = capture(name, variant)
-            metrics[name] = delta(surface, image)
+            metrics[name] = delta(normal_surface if normal_row else surface, image)
             if metrics[name] < minimum:
                 raise RuntimeError('Authored water ' + name + ' has no demonstrated effect')
 

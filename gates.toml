@@ -527,6 +527,17 @@ group = "water"
 cache = "content"
 description = "water-refraction audit gate."
 
+#ai: G08 — water sky reflections require a current LUT/cube; stale faces fall back.
+[gate.water-sky-freshness]
+script = "water_sky_freshness_check.py"
+args = []
+tier = ["full"]
+group = "water"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/water_sky_freshness_check.py", "scripts/test_water_sky_freshness_contract.py", "scripts/gfx_water_authoring_check.py", "scripts/gfx_authoring_check.py", "src/renderer/water.c", "src/renderer/water.h", "src/renderer/gfx/draw.c", "resources/shader/water.frag"]
+description = "Water-only scenes render the cube they consume; a stale or retired cube falls through to the fresh LUT, panorama or flat sky, never retained faces."
+
 [gate.dof-resolution]
 script = "dof_resolution_check.py"
 args = []
