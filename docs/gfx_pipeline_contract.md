@@ -103,7 +103,9 @@ presentation / overlays / output
   resized.
 - Clustered lighting is admitted only for a view whose 16px tile grid fits the
   fixed 256×256 storage; an oversized/empty view falls back to bounded
-  non-clustered iteration before any grid write or dispatch.
+  non-clustered iteration before any grid write or dispatch. The grid is built
+  before the opaque consumer every frame, and a mask bit beyond the current
+  `lightsAmount` is rejected rather than selecting a retained tail record.
 - Point-shadow production admits only authored slots inside the shared
   64-light six-layer range. A slot beyond that range is skipped and reported,
   never clamped onto the last admitted light's layers.

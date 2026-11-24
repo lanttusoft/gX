@@ -235,6 +235,8 @@ check: all
 	python3 scripts/test_pbr_night_contract.py
 	#ai: L02/L03 cluster dimension and point-shadow slot admission.
 	python3 scripts/test_light_bounds_contract.py
+	#ai: L01 Forward+ tile grid feeds the current opaque draw.
+	python3 scripts/test_light_cluster_schedule_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -530,6 +532,8 @@ check-fast: all
 	python3 scripts/test_pbr_night_contract.py
 	#ai: L02/L03 cluster dimension and point-shadow slot admission.
 	python3 scripts/test_light_bounds_contract.py
+	#ai: L01 Forward+ tile grid feeds the current opaque draw.
+	python3 scripts/test_light_cluster_schedule_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
 	python3 scripts/test_ssr_hdr_contract.py
 	#ai: GX-I112 C2c — optical effects declare HDR or display-domain placement.
@@ -1670,6 +1674,12 @@ pbr-night-check: all
 light-bounds-check: all
 	python3 scripts/test_light_bounds_contract.py
 	python3 scripts/light_bounds_check.py
+
+#ai: L01 live pass order and current tile-grid span.
+.PHONY: cluster-schedule-check
+cluster-schedule-check: all
+	python3 scripts/test_light_cluster_schedule_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/cluster_schedule_check.py
 
 #opencode: raymarch revival pin (preset schema round-trip + scene frame).
 #ai: focused hybrid visibility oracle retains raw captures, logs and reproduction commands.

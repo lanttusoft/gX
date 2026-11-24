@@ -1817,6 +1817,9 @@ void main() {
         }
         for (int si = 0; si < slotCount; si++) {
             int i = (clusteredEnabled == 1) ? slotIdx[si] : si;
+            //ai: a grid bit beyond the current upload span is stale; never
+            //    let it select a retained tail light record.
+            if (i < 0 || i >= lightsAmount) continue;
             //opencode: oracle estimator (Paper 1) - evaluate only picked
             //   lights; the scale below unbiases the averaged samples.
             int oracleHits = 0;

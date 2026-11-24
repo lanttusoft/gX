@@ -153,6 +153,15 @@ group = "render"
 cache = "content"
 description = "Forward+ tile storage rejects oversized views and point-shadow slots >=64 are skipped, not clamped."
 
+[gate.cluster-schedule]
+script = "cluster_schedule_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "The Forward+ tile grid is built before the opaque consumer and carries a current light span."
+
 [gate.scene-smoke]
 script = "gfx_scene_smoke.py"
 args = []

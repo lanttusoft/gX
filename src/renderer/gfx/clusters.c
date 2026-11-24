@@ -250,6 +250,11 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
         return;
     }
     gfx->clusters.gridValid = 1;
+    if (getenv("GX_T_CLUSTER_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "CLUSTERS: build frame=%llu tiles=%dx%d span=%u",
+            (unsigned long long)maindata.frameCount, tilesX, tilesY,
+            gfx->shadeLights.span);
 
     memset(gfx->clusters.grid, 0, sizeof(gfx->clusters.grid));
 

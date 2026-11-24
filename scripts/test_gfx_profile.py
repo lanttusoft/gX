@@ -45,7 +45,7 @@ class ProfilePassContract(unittest.TestCase):
             self.assertLess(identifiers.index(start), identifiers.index(end))
             indices.extend(range(identifiers.index(start), identifiers.index(end)))
         self.assertEqual(indices, list(range(len(self.names))))
-        self.assertEqual(self.names[9:15], ["labels", "transparent", "oracle_gpu", "ssr_inputs", "ssr", "ssr_vis"])
+        self.assertEqual(self.names[10:16], ["labels", "transparent", "oracle_gpu", "ssr_inputs", "ssr", "ssr_vis"])
 
     def test_ssr_timer_contains_only_actual_ssr_draw(self):
         draw = self.source[self.source.index("gX_I0 gX_RendererGFX_DrawTo("):]

@@ -106,6 +106,7 @@ typedef enum gX_GFX_PassId {
     PASS_SHADOW = 0,
     PASS_REFLECTIONS,
     PASS_SCENE_SETUP,
+    PASS_CLUSTERS,
     PASS_OPAQUE,
     PASS_TERRAIN,
     PASS_VELOCITY,
@@ -118,7 +119,6 @@ typedef enum gX_GFX_PassId {
     PASS_SSR_INPUTS,
     PASS_SSR,
     PASS_SSR_VIS,
-    PASS_CLUSTERS,
     PASS_SCENE_COPY,
     PASS_SSR_RESOLVE,
     PASS_SSGI,
@@ -1660,6 +1660,7 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     {"shadow",      NULL,               Pass_Run_Shadow,      "models",               "sun.map,csm,pointarray"},
     {"reflections", NULL,               Pass_Run_Reflections, "models,sky",           "planar,cubemap"},
     {"scene_setup", NULL,               Pass_Run_SceneSetup,  "-",                    "LDR,sky,seed,second.rt"},
+    {"clusters",    NULL,               Pass_Run_Clusters,    "lights",               "tile grid"},
     {"opaque",      NULL,               Pass_Run_Opaque,      "models",               "second.rt"},
     {"terrain",     NULL,               Pass_Run_Terrain,     "-",                    "second.rt depth"},
     {"velocity",    NULL,               Pass_Run_Velocity,    "VP matrices",          "velocity.map"},
@@ -1680,7 +1681,6 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     {"ssr_inputs",  NULL,               Pass_Run_SsrInputs,   "hdrScene",             "normalMap,mips,skyLut,fogLut,hiz"},
     {"ssr",         NULL,               Pass_Run_Ssr,         "hdrScene,hiz,LUTs",    "ssr.map"},
     {"ssr_vis",     Pass_On_SsrVis,     Pass_Run_SsrVis,      "ssr.map",              "hdrScene"},
-    {"clusters",    NULL,               Pass_Run_Clusters,    "lights",               "tile grid"},
     {"scene_copy",  Pass_On_SceneCopy,  Pass_Run_SceneCopy,   "hdrScene/LDR",         "bloom.scene/ssrScene"},
     {"ssr_resolve", Pass_On_SsrResolve, Pass_Run_SsrResolve,  "ssr.map,ssrScene",     "bloom.ssrScene"},
     {"ssgi",        Pass_On_Ssgi,       Pass_Run_Ssgi,        "hdrScene.depth,color", "ssgi.map,accum"},
@@ -1935,16 +1935,23 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
 
     gX_RendererGFX_Profile_StageBegin(gfx->profile, GX_GFX_PROFILE_REFLECTIONS);
     if (gfx->timersInited) gX_RHI_Query_Timer_Begin(&gfx->timerReflections);
-    Pass_RunRange(gfx, outputRT, PASS_REFLECTIONS, PASS_SCENE_SETUP);
+    //ai: L01 — scene setup is grouped with reflections; the cluster build is
+    //    its own interval and runs before the opaque consumer.
+    Pass_RunRange(gfx, outputRT, PASS_REFLECTIONS, PASS_CLUSTERS);
     if (gfx->timersInited) gX_RHI_Query_Timer_End(&gfx->timerReflections);
     gX_RendererGFX_Profile_StageEnd(gfx->profile, GX_GFX_PROFILE_REFLECTIONS);
+    GX_GL_CHECK();
+
+    gX_RendererGFX_Profile_StageBegin(gfx->profile, GX_GFX_PROFILE_CLUSTERS);
+    Pass_RunRange(gfx, outputRT, PASS_CLUSTERS, PASS_OPAQUE);
+    gX_RendererGFX_Profile_StageEnd(gfx->profile, GX_GFX_PROFILE_CLUSTERS);
     GX_GL_CHECK();
 
     gX_RendererGFX_Profile_StageBegin(gfx->profile, GX_GFX_PROFILE_OPAQUE);
     if (gfx->timersInited) gX_RHI_Query_Timer_Begin(&gfx->timerOpaque);
     gX_RHI_Debug_PushGroup("GFX_Scene");
     GX_PROFILE_ZONE_BEGIN("gfx:sky_and_opaque");
-    Pass_RunRange(gfx, outputRT, PASS_SCENE_SETUP, PASS_LABELS);
+    Pass_RunRange(gfx, outputRT, PASS_OPAQUE, PASS_LABELS);
 
     GX_PROFILE_ZONE_END("gfx:sky_and_opaque");
     gX_RHI_Debug_PopGroup();
@@ -1974,12 +1981,8 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     gX_RendererGFX_Profile_StageEnd(gfx->profile, GX_GFX_PROFILE_SSR);
 
     gX_RendererGFX_Profile_StageBegin(gfx->profile, GX_GFX_PROFILE_SSR_VIS);
-    Pass_RunRange(gfx, outputRT, PASS_SSR_VIS, PASS_CLUSTERS);
+    Pass_RunRange(gfx, outputRT, PASS_SSR_VIS, PASS_SCENE_COPY);
     gX_RendererGFX_Profile_StageEnd(gfx->profile, GX_GFX_PROFILE_SSR_VIS);
-
-    gX_RendererGFX_Profile_StageBegin(gfx->profile, GX_GFX_PROFILE_CLUSTERS);
-    Pass_RunRange(gfx, outputRT, PASS_CLUSTERS, PASS_SCENE_COPY);
-    gX_RendererGFX_Profile_StageEnd(gfx->profile, GX_GFX_PROFILE_CLUSTERS);
 
     gX_RendererGFX_Profile_StageBegin(gfx->profile, GX_GFX_PROFILE_SCENE_COPY);
     Pass_RunRange(gfx, outputRT, PASS_SCENE_COPY, PASS_SSGI);
