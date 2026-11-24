@@ -457,7 +457,8 @@ static gX_I0 Pass_Run_RaymarchDepth(gX_RendererGFX *gfx, gX_RenderTexture *)
     //ai: ownership follows the resolved shared depth, not raster geometry hidden behind an SDF.
     const gX_I8 *temporalHook = getenv("GX_RAYMARCH_TEMPORAL");
     if (temporalHook && temporalHook[0] != '0' && gfx->state.ENABLE_TAA
-        && gfx->velocity.hasPrevVP && gfx->velocity.map.wrapper.loadingState.loaded)
+        && gX_RendererGFX_Velocity_Current(&gfx->velocity,
+            maindata.frameCount))
         gX_RendererRaymarch_DrawSharedTemporal(renderer.raymarch.data,
             &gfx->velocity.map.wrapper.rt,gfx->bloom.hdrScene.wrapper.rt.depth);
     if (!getenv("GX_RT_VIEW"))

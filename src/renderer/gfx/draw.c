@@ -793,7 +793,8 @@ gX_I0 gX_RendererGFX_SSGI_Draw(gX_RendererGFX *gfx)
             if (gfx->ssao.ssgiAccHistoryValidLoc >= 0)
                 gX_Shader_SetValue_Int(acS, gfx->ssao.ssgiAccHistoryValidLoc,
                     gfx->ssao.ssgiTemporal.historyValid ? 1 : 0);
-            if (gfx->velocity.map.wrapper.loadingState.loaded && gfx->velocity.hasPrevVP) {
+            if (gX_RendererGFX_Velocity_Current(&gfx->velocity,
+                    maindata.frameCount)) {
                 gX_Shader_SetValue_TextureSlot(acS, gfx->ssao.ssgiAccVelLoc,
                     gfx->velocity.map.wrapper.rt.texture, gX_GFX_TEXUNIT_VELOCITY);
                 gX_Shader_SetValue_Int(acS, gfx->ssao.ssgiAccHasVelLoc, 1);
@@ -937,7 +938,8 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
             if (gfx->ssao.gtaoAccHistoryValidLoc >= 0)
                 gX_Shader_SetValue_Int(acS, gfx->ssao.gtaoAccHistoryValidLoc,
                     gfx->ssao.gtaoTemporal.historyValid ? 1 : 0);
-            if (gfx->velocity.map.wrapper.loadingState.loaded && gfx->velocity.hasPrevVP) {
+            if (gX_RendererGFX_Velocity_Current(&gfx->velocity,
+                    maindata.frameCount)) {
                 gX_Shader_SetValue_TextureSlot(acS, gfx->ssao.gtaoAccVelLoc,
                     gfx->velocity.map.wrapper.rt.texture, gX_GFX_TEXUNIT_VELOCITY);
                 gX_Shader_SetValue_Int(acS, gfx->ssao.gtaoAccHasVelLoc, 1);
@@ -946,8 +948,9 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
             }
             if (gfx->ssao.gtaoAccCameraMovedLoc >= 0)
                 gX_Shader_SetValue_Int(acS, gfx->ssao.gtaoAccCameraMovedLoc,
-                    gfx->velocity.map.wrapper.loadingState.loaded
-                        && gfx->velocity.hasPrevVP && gfx->velocity.cameraMoved ? 1 : 0);
+                    gX_RendererGFX_Velocity_Current(&gfx->velocity,
+                        maindata.frameCount)
+                        && gfx->velocity.cameraMoved ? 1 : 0);
             gX_Shader_SetValue_V2(acS, gfx->ssao.gtaoAccResLoc,
                 (gX_F32v2){(gX_F32)dst->texture.width, (gX_F32)dst->texture.height});
             gX_Drawing_DrawScreenQuad(0, 0,
@@ -3464,7 +3467,19 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //   (dedicated SSR unit: 21 collides with FOG_LUT later in
             //   this same draw; safe default when the map is missing =
             //   march everything, pre-M1-b).
-            if (gfx->velocity.map.wrapper.loadingState.loaded) {
+            //ai: G07 — a retained warm map is not current data.
+            gX_I1 velocityCurrent = gX_RendererGFX_Velocity_Current(
+                &gfx->velocity, maindata.frameCount);
+            if (getenv("GX_T_VELOCITY_ADMIT_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "SSR_VELOCITY: frame=%llu admitted=%d written=%llu "
+                    "hasPrev=%d loaded=%d",
+                    (unsigned long long)maindata.frameCount,
+                    (gX_I32)velocityCurrent,
+                    (unsigned long long)gfx->velocity.writtenFrame,
+                    (gX_I32)gfx->velocity.hasPrevVP,
+                    (gX_I32)gfx->velocity.map.wrapper.loadingState.loaded);
+            if (velocityCurrent) {
                 gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.velMapLoc,
                     gfx->velocity.map.wrapper.rt.texture, gX_GFX_TEXUNIT_SSR_VELOCITY);
                 if (gfx->ssr.hasVelMapLoc >= 0)

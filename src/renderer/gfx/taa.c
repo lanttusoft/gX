@@ -506,7 +506,18 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
         //   hasPrevVP every draw, so the hook must live here, not in Update).
         gX_I1 noVelocity = (getenv("GX_T_NOVELOCITY") != NULL
             && getenv("GX_T_NOVELOCITY")[0] != '0');
-        if (gfx->velocity.map.wrapper.loadingState.loaded && gfx->velocity.hasPrevVP) {
+        gX_I1 velocityCurrent = gX_RendererGFX_Velocity_Current(
+            &gfx->velocity, maindata.frameCount);
+        if (getenv("GX_T_VELOCITY_ADMIT_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "TAA_VELOCITY: frame=%llu admitted=%d written=%llu "
+                "hasPrev=%d loaded=%d",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)velocityCurrent,
+                (unsigned long long)gfx->velocity.writtenFrame,
+                (gX_I32)gfx->velocity.hasPrevVP,
+                (gX_I32)gfx->velocity.map.wrapper.loadingState.loaded);
+        if (velocityCurrent) {
             if (gfx->taa.velocityMapLoc >= 0)
                 gX_Shader_SetValue_TextureSlot(ts, gfx->taa.velocityMapLoc,
                     gfx->velocity.map.wrapper.rt.texture, gX_GFX_TEXUNIT_VELOCITY);

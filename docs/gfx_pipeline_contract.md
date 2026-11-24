@@ -123,6 +123,10 @@ presentation / overlays / output
   publishes an unshadowed march; a multi-to-single cascade transition resets
   the admitted count, VPs and splits, and a point tile appears only for a
   current slot copy.
+- Velocity consumers admit the buffer only from a nonzero current-frame write
+  stamp with a valid previous VP. A skipped, failed or resource-missing
+  producer publishes no-velocity (depth fallback), never a retained warm map;
+  resize and scene load clear the stamp.
 - A prepass must never sample a target it is writing in the same draw.
 - A prepass target is not a display image; debug views may show it, but
   production composition must treat its space explicitly.

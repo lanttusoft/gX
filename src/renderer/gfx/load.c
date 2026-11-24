@@ -895,6 +895,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //opencode: v0.1.38 — velocity buffer (motion vectors for TAA/SSGI)
     gfx->velocity.hasPrevVP = false;
     gfx->velocity.cameraMoved = false;
+    gfx->velocity.writtenFrame = 0;
     gfx->velocity.locsCached = false;
     GX_GFX_RT_INIT_HDR(gfx, velocity.map);
     gfx->velocity.map.filter = gX_TEXTURE_FILTER_POINT;

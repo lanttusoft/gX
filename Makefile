@@ -1666,6 +1666,14 @@ velocity-resize-check: all
 	python3 scripts/test_velocity_resize_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/velocity_resize_check.py
 
+#ai: G07 — velocity consumers require this frame's producer write; a retained
+#   warm map is not current data.
+.PHONY: velocity-admission-check
+velocity-admission-check: all
+	@echo "== [gX CI] velocity current-write admission =="
+	python3 -m unittest discover -s scripts -p test_velocity_admission_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name velocity_admission -- python3 scripts/velocity_admission_check.py
+
 #ai: G05 — GTAO alias is dropped on resize and restored only from current data.
 .PHONY: gtao-resize-check
 gtao-resize-check: all

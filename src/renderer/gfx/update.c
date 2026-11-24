@@ -89,9 +89,18 @@ static gX_I0 glass_test_move(gX_RendererGFX *Gfx)
     }
 }
 
-//ai: bounded headless transitions exercise authored runtime state, not launch overrides or shader reloads.
-static gX_I0 water_refraction_test_toggle(gX_RendererGFX *Gfx)
+//ai: G07 test hook — disable TAA from a warm frame so SSR-only can be tested
+//    against a retained velocity map.
+static gX_I0 taa_test_off_from(gX_RendererGFX *Gfx)
 {
+    const gX_I8 *Hook = getenv("GX_T_TAA_OFF_FROM");
+    if (!Hook || !Hook[0]) return;
+    if (maindata.frameCount >= (gX_U64)strtoull((const char *)Hook, NULL, 10))
+        Gfx->state.ENABLE_TAA = 0;
+}
+
+//ai: bounded headless transitions exercise authored runtime state, not launch overrides or shader reloads.
+static gX_I0 water_refraction_test_toggle(gX_RendererGFX *Gfx){
     const gX_I8 *Hook = getenv("GX_WATER_REFRACTION_TEST_TOGGLE");
     if (!Hook) return;
     if (maindata.frameCount == 12) Gfx->water.sceneRefractionEnabled = true;
@@ -257,6 +266,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //   effect hotkeys, model focus. Runs before the frame's rendering.
     extern gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx);
     gX_Showcase_Update(gfx);
+    taa_test_off_from(gfx);
     //ai: deterministic Raw-display probe for display/comparison gates.
     {
         const gX_I8 *rawHook = getenv("GX_RAW_OUTPUT");
@@ -490,6 +500,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RT_ReloadSized(&gfx->velocity.map,
             (gX_U32)maindata.renderWidth, (gX_U32)maindata.renderHeight);
         gfx->velocity.hasPrevVP = false; //opencode: camera jump on resize
+        gfx->velocity.writtenFrame = 0;
         gX_RendererGFX_TemporalHistory_Reset(&gfx->taa.temporal);
         gfx->taa.jitter = (gX_F32v2){0.0f, 0.0f};
         gfx->taa.prevJitter = (gX_F32v2){0.0f, 0.0f};

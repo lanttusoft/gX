@@ -53,6 +53,9 @@ typedef struct gX_RendererGFX_Velocity {
     gX_Matrix prevVP;                    //opencode: previous frame VP (unjittered)
     gX_I1      hasPrevVP;
     gX_I1      cameraMoved;
+    //ai: G07 — current-frame write stamp; hasPrevVP alone can outlive a
+    //    skipped or failed producer and admit a retained map.
+    gX_U64     writtenFrame;
 
     gX_I32 currVPLoc;
     gX_I32 prevVPLoc;
@@ -71,6 +74,16 @@ typedef struct gX_RendererGFX_Velocity {
 } gX_RendererGFX_Velocity;
 
 typedef struct gX_RendererGFX gX_RendererGFX;
+
+//ai: G07 — a velocity consumer admits the buffer only when this frame's
+//    producer wrote it and the previous VP is valid.
+static inline gX_I1 gX_RendererGFX_Velocity_Current(
+    const gX_RendererGFX_Velocity *Velocity, gX_U64 Frame)
+{
+    return Velocity != 0 && Velocity->writtenFrame != 0
+        && Velocity->writtenFrame == Frame && Velocity->hasPrevVP
+        && Velocity->map.wrapper.loadingState.loaded;
+}
 
 //opencode: render the velocity buffer (after opaque pass)
 gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx);

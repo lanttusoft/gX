@@ -92,7 +92,8 @@ gX_I0 gX_RendererGFX_MotionBlur_Draw(gX_RendererGFX *gfx)
         //   A/B, same hook as the TAA resolve).
         gX_I1 noVelocity = (getenv("GX_T_NOVELOCITY") != NULL
             && getenv("GX_T_NOVELOCITY")[0] != '0');
-        if (!noVelocity && gfx->velocity.map.wrapper.loadingState.loaded && gfx->velocity.hasPrevVP) {
+        if (!noVelocity && gX_RendererGFX_Velocity_Current(
+                &gfx->velocity, maindata.frameCount)) {
             if (gfx->motionBlur.velocityMapLoc >= 0)
                 gX_Shader_SetValue_TextureSlot(mbS, gfx->motionBlur.velocityMapLoc,
                     gfx->velocity.map.wrapper.rt.texture, gX_GFX_TEXUNIT_VELOCITY);

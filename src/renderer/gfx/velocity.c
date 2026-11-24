@@ -95,6 +95,17 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
 {
     GX_PROFILE_ZONE_BEGIN("gfx:velocity");
 
+    gfx->velocity.writtenFrame = 0;
+    const gX_I8 *skipHook = getenv("GX_T_VELOCITY_SKIP_FROM");
+    if (skipHook && skipHook[0]
+        && maindata.frameCount >= (gX_U64)strtoull((const char *)skipHook, NULL, 10))
+    {
+        gfx->velocity.hasPrevVP = false;
+        gfx->velocity.cameraMoved = false;
+        GX_PROFILE_ZONE_END("gfx:velocity");
+        return;
+    }
+
     gX_I1 gtaoTemporalActive = gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO
         && gfx->ssao.gtaoAccumShader.loaded
         && gfx->ssao.gtaoAccumA.wrapper.loadingState.loaded
@@ -109,6 +120,8 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
     }
     if (!gfx->velocity.shader.loaded || !gfx->velocity.map.wrapper.loadingState.loaded)
     {
+        gfx->velocity.hasPrevVP = false;
+        gfx->velocity.cameraMoved = false;
         GX_PROFILE_ZONE_END("gfx:velocity");
         return;
     }
@@ -327,6 +340,7 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
     //opencode: store this frame's VP as next frame's previous
     gfx->velocity.prevVP = currVP;
     gfx->velocity.hasPrevVP = true;
+    gfx->velocity.writtenFrame = maindata.frameCount;
     if (velPrevDepthTest) gX_RHI_Enable(gX_RHI_DEPTH_TEST);
     else gX_RHI_Disable(gX_RHI_DEPTH_TEST);
     gX_RHI_Depth_Write(velPrevDepthWrite);

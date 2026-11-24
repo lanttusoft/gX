@@ -127,6 +127,17 @@ cache = "content"
 requires = ["display"]
 description = "Repeated resizes keep one live velocity FBO/color/depth tuple and a stable render-target total."
 
+#ai: G07 — retained velocity maps are not admitted after a skipped producer.
+[gate.velocity-admission]
+script = "velocity_admission_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/velocity_admission_check.py", "scripts/test_velocity_admission_contract.py", "src/renderer/gfx/velocity.c", "src/renderer/gfx/velocity.h", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "src/renderer/gfx/load.c", "resources/tools/axis_mirrors_ssr_glass.json"]
+description = "SSR/TAA/SSGI/GTAO/motion-blur velocity consumers require this frame's producer write; a warm retained map is rejected and a live producer still admits."
+
 [gate.gtao-resize]
 script = "gtao_resize_check.py"
 args = []
