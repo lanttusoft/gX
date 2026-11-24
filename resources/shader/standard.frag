@@ -112,6 +112,9 @@ uniform float planarReflectionStrength = 1.0; //ai: per-model mirror blend (0..1
 //ai: GX-I162 — forward source tier and debug palette switch.
 uniform int reflectionSource = 0;
 uniform int reflectionDebug = 0;
+//ai: GX-I156 — opt-in receiver F0 response for direct reflections.
+uniform int reflectionF0 = 0;
+vec3 gX_ReflectionReceiverF0 = vec3(0.04);
 uniform int mirrorFill = 0; //opencode: 1 inside the planar mirror fill: emit linear HDR (skip tonemap/exposure/SSAO) so the RT is tonemapped once, in main
 //opencode: non-planar reflection - per-fragment local-plane lookup (GTA4/5
 //   style): reflect the view ray across the fragment's own plane and
@@ -1284,9 +1287,17 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
     //opencode: v0.1.35 - planar reflections REPLACE rather than add: an
     //   exact mirror image must not wash out under the surface's own
     //   lighting (bright-lit floor regions turned the mirrored cube pale).
+    float cosT = clamp(dot(normalize(normal), viewDir), 0.0, 1.0);
+    vec3 fresVec = vec3(0.04 + 0.96 * pow(1.0 - cosT, 5.0));
+    if (reflectionF0 == 1)
+        fresVec = gX_ReflectionReceiverF0
+            + (vec3(1.0) - gX_ReflectionReceiverF0)
+                * pow(1.0 - cosT, 5.0);
     if (planarReflection == 1) {
         //ai: strength lets a planar receiver sit between its own material and
         //   a full mirror; default 1.0 keeps the exact mirror reads.
+        //ai: GX-I156 — opt-in F0 response tints/weights the mirror radiance.
+        if (reflectionF0 == 1) ref *= fresVec;
         float planarMix = clamp((reflectionBias + 0.45) * planarReflectionStrength,
             0.0, 1.0);
         color.rgb = mix(color.rgb, ref, planarMix);
@@ -1295,11 +1306,10 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         //opencode: Schlick fresnel on the additive env term — dielectric
         //   head-on reflects ~4%, grazing ~100%. The unweighted add washed
         //   the whole slab (56% px brighter); now ghosts stay, wash goes.
-        float cosT = clamp(dot(normalize(normal), viewDir), 0.0, 1.0);
-        float fres = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
+        float fres = dot(fresVec, vec3(1.0 / 3.0));
         //ai: bound only the opt-in interpolation weight, not HDR source radiance.
         vec3 reflected = mix(color.rgb, ref, clamp(reflectionBias * fres, 0.0, 1.0));
-        vec3 additive = color.rgb + reflectionBias * fres * ref;
+        vec3 additive = color.rgb + reflectionBias * fresVec * ref;
         color.rgb = balancedReflection == 1 ? reflected : additive;
     }
 }
@@ -1662,6 +1672,8 @@ void main() {
 
         //opencode: PBR F0 - mix dielectric (0.04) and metallic (albedo), then tint with specularColor
         vec3 F0 = mix(vec3(0.04), albedo, metalness) * specularColor;
+        //ai: GX-I156 — direct planar/probe/cubemap reflections share this F0.
+        gX_ReflectionReceiverF0 = F0;
 
         // Sun (directional light)
         float sunShadow = 0.0;

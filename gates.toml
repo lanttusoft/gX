@@ -688,6 +688,17 @@ requires = ["display"]
 inputs = ["scripts/reflection_source_debug_check.py", "scripts/test_reflection_source_debug_contract.py", "src/renderer/gfx/reflection.h", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors.json"]
 description = "Forward planar/probe/dynamic and SSR hit/sky/fallback sources are traced and color-coded; debug off is byte-identical."
 
+#ai: GX-I156 — opt-in F0 response for direct forward reflections.
+[gate.reflection-f0-identity]
+script = "reflection_f0_identity_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/reflection_f0_identity_check.py", "scripts/test_reflection_f0_identity_contract.py", "resources/shader/standard.frag", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "resources/tools/gfx_reflection_lab.json"]
+description = "Opt-in receiver F0 tints a red metal cubemap reflection, dims the planar arm, and leaves a no-reflection control unchanged."
+
 [gate.optical-hdr]
 script = "optical_hdr_check.py"
 args = []

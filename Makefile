@@ -1612,6 +1612,13 @@ reflection-source-debug-check: all
 	python3 -m unittest discover -s scripts -p test_reflection_source_debug_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_source_debug -- python3 scripts/reflection_source_debug_check.py
 
+#ai: GX-I156 — opt-in receiver F0 response for direct reflections.
+.PHONY: reflection-f0-identity-check
+reflection-f0-identity-check: all
+	@echo "== [gX CI] reflection F0 identity =="
+	python3 -m unittest discover -s scripts -p test_reflection_f0_identity_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_f0_identity -- python3 scripts/reflection_f0_identity_check.py
+
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="

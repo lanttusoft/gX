@@ -331,6 +331,7 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     GFX_SHADER_GETLOC(probeBlendB)
     GFX_SHADER_GETLOC(reflectionSource)
     GFX_SHADER_GETLOC(reflectionDebug)
+    GFX_SHADER_GETLOC(reflectionF0)
     //opencode: refractive materials
     GFX_SHADER_GETLOC(refractiveIndex)
     GFX_SHADER_GETLOC(enableRefraction)
@@ -854,6 +855,12 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             && debugSource[0] != '0' ? 1 : 0;
         gX_Shader_SetValue_Int(shader->shader,
             shader->locations.reflectionDebugLoc, (gX_I32)debugOn);
+    }
+    if (shader->locations.reflectionF0Loc >= 0) {
+        const gX_I8 *f0Hook = getenv("GX_T_REFLECTION_F0");
+        gX_I1 f0On = f0Hook && f0Hook[0] == '1' ? 1 : 0;
+        gX_Shader_SetValue_Int(shader->shader,
+            shader->locations.reflectionF0Loc, (gX_I32)f0On);
     }
     //opencode: SSAO gate — when ENABLE_SSAO is on and the ssaoBlurMap is loaded,
     //   multiply phong_ambient() by the SSAO factor (single texture sample).
