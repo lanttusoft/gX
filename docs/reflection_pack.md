@@ -15,7 +15,80 @@ in the gX GFX forward renderer. Status: **Beta** (SSR receiver-routing closure,
 | **Dynamic cubemap** | `gX_Cubemap_RenderEx`, 6 faces/frame | IBL fallback + SSR env fallback + direct samplers | direct A/B + face audit (A) |
 | **IBL** | BRDF LUT + irradiance + prefilter | All PBR when `ENABLE_ENV_AMBIENT` and maps generated | live procedural-sky refresh |
 
+## Reflection source hierarchy (proposed 2026-11-24)
+
+<!-- //ai: GX-I155 design record; no renderer behavior or default changed. -->
+
+Status: **proposed**. This section names the intended source order and
+ownership contract; it is not an implementation or a fidelity claim. The
+existing techniques above keep their current routing and defaults.
+
+The hierarchy answers one question: which source owns a reflection pixel when
+SSR cannot see the hit? It is a source pyramid, not another screen-space
+effect.
+
+| Priority | Source | Owns | Missing-data role |
+|---|---|---|---|
+| 0 | Exact planar capture | Tagged planar receivers | Exact mirror; SSR suppressed there |
+| 1 | SSR current hit | Non-planar receivers | Near-field parallax and contact reflections |
+| 2 | Local probe A/B | SSR miss, off-screen or out-of-frustum | Behind-camera and off-plane geometry |
+| 3 | Dynamic cubemap | No valid local probe | One-origin world fallback |
+| 4 | Sky LUT / IBL | No local capture | Infinite environment |
+
+Probe A/B blending is the only intra-tier blend. Outside that pair, one source
+owns the pixel; SSR and probe radiance are blended by confidence, never added.
+
+### Miss taxonomy
+
+- **OFFSCREEN** — the ray leaves the view. Sample the probe along the exit
+  direction, not the screen-edge color.
+- **BACKFACE / THICKNESS** — the crossing is not a reliable surface. Use the
+  probe or IBL; never reuse the front surface.
+- **STEP_BUDGET** — the march exhausted its budget. Use the probe.
+- **ROUGH** — do not trace a rough reflection. Use the prefiltered probe/IBL
+  level and keep SSR for low roughness.
+- **NO_DEPTH** — use IBL.
+
+### Ownership and freshness invariants
+
+1. Planar exact wins on a tagged plane; SSR is suppressed there (GX-I081).
+2. SSR fallback selects probes by **receiver**, not by camera.
+3. Probe lookup uses the exit direction and exact ray/AABB box projection; an
+   outside-box origin falls back to the unprojected direction.
+4. Two-nearest probes crossfade with a declared weight, not a hard switch.
+5. Every source has a freshness token; a stale source yields to the next tier.
+6. Refractive and alpha-blended surfaces stay on the forward path (GX-I084).
+7. A debug view reports source id, miss reason and confidence.
+
+### Existing pieces and gaps
+
+`GX_PROBE_GRID` already bakes four 128² probes and crossfades the nearest two
+for direct env, planar fallback and SSR env. The gaps are that SSR selects the
+probe by camera position, samples it direction-only without box projection,
+and the grid remains opt-in/static. The box-projection candidate
+(`GX_PROBE_BOX_CORRECT`) is diagnostic and failed unchanged full-image
+budgets; it is not a drop-in fix.
+
+### First slice
+
+Reuse the existing probe grid and bind the receiver's nearest two probes,
+centers, boxes and blend weight into SSR. On an SSR miss, classify the reason,
+use the exact ray/AABB exit, and replace the global env fallback with the local
+probe when valid. Keep the dynamic cubemap and sky LUT as lower tiers and keep
+the slice opt-in.
+
+Proposed gate `ssr-probe-fallback`: an off-screen/behind-camera colored wall
+and an irregular metal receiver; SSR-only must show the global environment,
+the probe arm the wall in the off-screen mask; require distinct miss masks, no
+screen-edge reuse, no A/B seam, exact planar suppression, refresh after a
+scene/light change, exact repeat and a freshness mutation control.
+
+Not part of the first slice: hardware ray tracing, a production software BVH,
+temporal reflection-history reuse, or a default-on promotion. Those need their
+own scope, budget and gates.
+
 ### Live procedural-sky IBL
+
 
 The IBL source is the sky-only procedural cubemap. When the authored sky
 atmosphere or sun direction changes, the renderer invalidates the sky cube and
