@@ -43,6 +43,8 @@ typedef struct gX_RendererGFX_SSR {
     gX_RendererGFX_RenderTexture normalMap;     //opencode: opt-in interpolated model normals
     //ai: GX-I164 — opt-in receiver F0 RGB + source id in alpha.
     gX_RendererGFX_RenderTexture materialMap;
+    //ai: GX-I165 — per-pixel resolved source id + confidence.
+    gX_RendererGFX_RenderTexture sourceMap;
     gX_RendererGFX_RenderTexture skyLut;        // 128x64 equirect sky fallback LUT
     //ai: last frame the procedural sky LUT actually rendered; consumers must
     //    not sample a loaded-but-never-produced or retained LUT.
@@ -75,7 +77,14 @@ typedef struct gX_RendererGFX_SSR {
     gX_I1       normalPass;                     //opencode: main shader emits normal only
     //ai: GX-I164 — opt-in receiver material prepass for SSR F0 identity.
     gX_I1       materialBufferEnabled;
+    //ai: GX-I165 — F0 is consumed only with the explicit F0 opt-in; the
+    //    source-map debug target can fill the same buffer without changing
+    //    SSR beauty.
+    gX_I1       materialF0Enabled;
     gX_I1       materialPass;
+    //ai: GX-I165 — source-map resolve target/lifetime.
+    gX_I1       sourceMapEnabled;
+    gX_RendererGFX_Shader sourceMapShader;
 
     //opencode: shaders
     gX_RendererGFX_Shader shader;               // ray-march SSR
@@ -89,6 +98,12 @@ typedef struct gX_RendererGFX_SSR {
     //ai: GX-I164 — receiver F0/source prepass.
     gX_I32  materialMapLoc;
     gX_I32  hasMaterialMapLoc;
+    //ai: GX-I165 — source resolve uniforms.
+    gX_I32  sourceMapMaterialLoc;
+    gX_I32  sourceMapSsrLoc;
+    gX_I32  sourceMapHasMaterialLoc;
+    gX_I32  sourceMapHasSsrLoc;
+    gX_I32  sourceMapResLoc;
     gX_I32  normalFallbackAngleLoc;             //opencode: opt-in edge fallback threshold
     gX_I32  normalLiftModeLoc;                  //opencode: opt-in lift-off experiment
     gX_I32  normalLiftHybridAngleLoc;           //opencode: hybrid lift angle threshold

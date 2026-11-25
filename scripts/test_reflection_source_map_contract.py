@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: display-free controls for GX-I165 unified reflection source map.
+import unittest
+
+import reflection_source_map_check as check
+
+
+ROOT = check.ROOT
+
+
+class ReflectionSourceMapTests(unittest.TestCase):
+    def test_target_lifetime_and_env(self):
+        ssr = (ROOT / "src/renderer/gfx/ssr.h").read_text()
+        for token in ("sourceMap", "sourceMapEnabled", "materialF0Enabled",
+                      "sourceMapShader", "sourceMapMaterialLoc",
+                      "sourceMapHasSsrLoc", "sourceMapResLoc"):
+            self.assertIn(token, ssr)
+        load = (ROOT / "src/renderer/gfx/load.c").read_text()
+        self.assertIn("GX_T_REFLECTION_SOURCE_MAP", load)
+        self.assertIn("GX_T_REFLECTION_F0", load)
+        self.assertIn("materialF0Enabled", load)
+        self.assertIn("sourceMap.wrapper.loadingState.loadAsap", load)
+        self.assertIn("GX_GFX_RT_UNLOAD(gfx, ssr.sourceMap)", load)
+        update = (ROOT / "src/renderer/gfx/update.c").read_text()
+        self.assertIn("ssr.sourceMap", update)
+        self.assertIn("sourceMapShader", update)
+        self.assertIn("sourceMapEnabled", update)
+
+    def test_resolve_pass_and_source_stats(self):
+        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        self.assertIn("PASS_REFLECTION_SOURCE", pipeline)
+        self.assertIn('"reflection_source"', pipeline)
+        self.assertIn("Pass_Run_ReflectionSource", pipeline)
+        self.assertIn("REFLECTION_SOURCE_MAP:", pipeline)
+        self.assertIn("GX_T_REFLECTION_SOURCE_STATS", pipeline)
+        self.assertIn("gX_GL_State_Push();", pipeline)
+        self.assertIn("gX_RendererGFX_SSR_DrawMaterial(gfx);", pipeline)
+        self.assertIn("gfx->ssr.sourceMapEnabled", pipeline)
+
+    def test_material_binding_is_f0_only(self):
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        self.assertIn("gfx->ssr.materialF0Enabled", draw)
+        self.assertIn("gfx->ssr.materialBufferEnabled", draw)
+        self.assertIn("ssrMaterialPassLoc, 0", draw)
+        self.assertIn("ssrNormalPassLoc, 0", draw)
+        self.assertIn("materialRender.skipOcclusion = true;", draw)
+        render = (ROOT / "src/renderer/gfx/gfx_render.c").read_text()
+        self.assertIn("render->skipOcclusion", render)
+        self.assertIn("gX_RendererGFX_Model_Draw(model, gfx", render)
+
+    def test_source_map_shader_contract(self):
+        shader = (ROOT / "resources/shader/gfx_reflection_source.frag").read_text()
+        self.assertIn("textureLod(materialMap, uv, 0.0).a * 255.0", shader)
+        self.assertIn("textureLod(ssrMap, uv, 0.0).a", shader)
+        self.assertIn("int source = confidence > 0.01 ? 2 : forwardSource;",
+                      shader)
+        self.assertIn("float(source) / 255.0", shader)
+        self.assertIn("float(forwardSource) / 255.0", shader)
+        self.assertIn("vec4(float(source) / 255.0, confidence,", shader)
+
+    def test_gate_fixture_and_thresholds(self):
+        document = check.lab_fixture(True)
+        self.assertTrue(document["state"]["ENABLE_SSR"])
+        self.assertFalse(document["state"]["ENABLE_REFLECTIONS"])
+        self.assertTrue(document["state"]["ENABLE_PLANAR_REFLECTIONS"])
+        self.assertTrue(all(model["params"]["receiveSSR"]
+                            for model in document["models"]))
+        self.assertTrue(any(model["params"].get("planarReflection")
+                            for model in document["models"]))
+        self.assertGreater(check.MIN_AXIS_PLANAR, 0)
+        self.assertGreater(check.MIN_PROBE, 0)
+        self.assertGreater(check.MIN_DYNAMIC, 0)
+        self.assertGreater(check.MIN_SSR, 0)
+        self.assertGreater(check.MIN_SSR_PLANAR, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

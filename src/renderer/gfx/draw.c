@@ -3104,6 +3104,7 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     normalRender.rt = &gfx->ssr.normalMap.wrapper.rt;
     normalRender.clearColor = &clearNormal;
     normalRender.skipBlended = true;
+    normalRender.skipOcclusion = true;
     //opencode: normal RTs have their own depth attachment. Clear both buffers
     //   before the shared render loop; otherwise its first depth-tested draw
     //   sees undefined depth and coverage varies by driver/frame.
@@ -3119,6 +3120,11 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     gfx->ssr.normalPass = true;
     gX_RendererGFX_Render_Draw(&normalRender, gfx);
     gfx->ssr.normalPass = false;
+    //ai: GX-I165 — the uniform is program state, not the CPU flag; clear it so
+    //    a later draw on the same program cannot inherit the data-only branch.
+    if (gfx->shader.locations.ssrNormalPassLoc >= 0)
+        gX_Shader_SetValue_Int(gfx->shader.shader,
+            gfx->shader.locations.ssrNormalPassLoc, 0);
     if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
     //ai: SDF normals compete against raster normals through this target's private depth.
     if (renderer.state.raymarchDepth == 2 && renderer.raymarch.data && renderer.raymarch.amount > 0)
@@ -3174,6 +3180,7 @@ gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx)
     materialRender.rt = &gfx->ssr.materialMap.wrapper.rt;
     materialRender.clearColor = &clearMaterial;
     materialRender.skipBlended = true;
+    materialRender.skipOcclusion = true;
     materialRender.depthMap = false;
     gX_Drawing_BeginTexture(*(materialRender.rt));
         gX_Drawing_ClearBG(clearMaterial);
@@ -3187,6 +3194,11 @@ gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx)
     gfx->ssr.materialPass = true;
     gX_RendererGFX_Render_Draw(&materialRender, gfx);
     gfx->ssr.materialPass = false;
+    //ai: GX-I165 — clear the program-side flag after the data prepass; a
+    //    later draw that does not re-upload it must not render F0/source data.
+    if (gfx->shader.locations.ssrMaterialPassLoc >= 0)
+        gX_Shader_SetValue_Int(gfx->shader.shader,
+            gfx->shader.locations.ssrMaterialPassLoc, 0);
     gX_GL_State_Pop();
     if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
     if (getenv("GX_T_REFLECTION_MATERIAL_TRACE"))
@@ -3447,7 +3459,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             //ai: GX-I164 — receiver F0/source prepass.
             const gX_I8 *materialBindHook = getenv("GX_T_REFLECTION_MATERIAL_BIND");
-            gX_I1 materialBound = gfx->ssr.materialBufferEnabled
+            gX_I1 materialBound = gfx->ssr.materialF0Enabled
+                && gfx->ssr.materialBufferEnabled
                 && gfx->ssr.materialMap.wrapper.loadingState.loaded
                 && !(materialBindHook && materialBindHook[0] == '0');
             if (materialBound && gfx->ssr.materialMapLoc >= 0) {
@@ -3464,11 +3477,11 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             if (getenv("GX_T_REFLECTION_MATERIAL_TRACE"))
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
-                    "SSR_MATERIAL_BIND: frame=%llu has=%d tex=%u loc=%d hasLoc=%d",
+                    "SSR_MATERIAL_BIND: frame=%llu has=%d f0=%d tex=%u",
                     (unsigned long long)maindata.frameCount,
                     (gX_I32)materialBound,
-                    gfx->ssr.materialMap.wrapper.rt.texture.id,
-                    gfx->ssr.materialMapLoc, gfx->ssr.hasMaterialMapLoc);
+                    (gX_I32)gfx->ssr.materialF0Enabled,
+                    gfx->ssr.materialMap.wrapper.rt.texture.id);
             if (gfx->ssr.normalFallbackAngleLoc >= 0) {
                 const gX_I8 *fallbackHook = getenv("GX_SSR_NORMAL_FALLBACK_DEG");
                 if (fallbackHook && fallbackHook[0]) {

@@ -603,6 +603,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.materialMap.wrapper.width = maindata.renderWidth;
             gfx->ssr.materialMap.wrapper.height = maindata.renderHeight;
         }
+        if (gfx->ssr.sourceMapEnabled) {
+            GX_GFX_RT_RELOAD(gfx, ssr.sourceMap);
+            gfx->ssr.sourceMap.wrapper.width = maindata.renderWidth;
+            gfx->ssr.sourceMap.wrapper.height = maindata.renderHeight;
+        }
         GX_GFX_RT_RELOAD(gfx, ssao.map);
         gfx->ssao.map.wrapper.width = maindata.renderWidth / 2;
         gfx->ssao.map.wrapper.height = maindata.renderHeight / 2;
@@ -1859,8 +1864,6 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.map);
         if (gfx->ssr.normalBufferEnabled)
             gX_RendererGFX_RenderTexture_Update(&gfx->ssr.normalMap);
-        if (gfx->ssr.materialBufferEnabled)
-            gX_RendererGFX_RenderTexture_Update(&gfx->ssr.materialMap);
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.skyLut);
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.fogLut);   //opencode: v0.3.8
         gX_RendererGFX_Shader_Update(&gfx->ssr.shader, gfx);
@@ -1934,6 +1937,14 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.hizInited = hizFbo && scratchFbo;
             gX_TraceLog_GFX(gX_LOG_INFO, "SSR Hi-Z created (%ux%u, %d levels)", hizW, hizH, levels);
         }
+    }
+    //ai: GX-I165 — the material/source debug targets are independent of SSR
+    //    enable; only the SSR map and its staging stay behind the SSR gate.
+    if (gfx->ssr.materialBufferEnabled)
+        gX_RendererGFX_RenderTexture_Update(&gfx->ssr.materialMap);
+    if (gfx->ssr.sourceMapEnabled) {
+        gX_RendererGFX_RenderTexture_Update(&gfx->ssr.sourceMap);
+        gX_RendererGFX_Shader_Update(&gfx->ssr.sourceMapShader, gfx);
     }
     gX_RendererGFX_RenderTexture_Update(&gfx->debugVis.refractionBg);
     if (gfx->state.ENABLE_SSAO) {
@@ -2068,6 +2079,22 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.bounceAttenLoc = gX_Shader_GetLocation(sh, "bounceAtten");
             ssrLocsCached = true;
             gfx->ssr.shader.locsStale = false;
+        }
+    }
+    //ai: GX-I165 — source-map resolve shader locations.
+    {
+        static gX_I1 sourceLocsCached = false;
+        if ((!sourceLocsCached || gfx->ssr.sourceMapShader.locsStale)
+            && gfx->ssr.sourceMapShader.loaded)
+        {
+            gX_Shader sm = gfx->ssr.sourceMapShader.shader;
+            gfx->ssr.sourceMapMaterialLoc = gX_Shader_GetLocation(sm, "materialMap");
+            gfx->ssr.sourceMapSsrLoc = gX_Shader_GetLocation(sm, "ssrMap");
+            gfx->ssr.sourceMapHasMaterialLoc = gX_Shader_GetLocation(sm, "hasMaterial");
+            gfx->ssr.sourceMapHasSsrLoc = gX_Shader_GetLocation(sm, "hasSsr");
+            gfx->ssr.sourceMapResLoc = gX_Shader_GetLocation(sm, "resolution");
+            sourceLocsCached = true;
+            gfx->ssr.sourceMapShader.locsStale = false;
         }
     }
     //opencode: SSR Hi-Z shader locations (cached once)

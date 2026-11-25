@@ -1626,6 +1626,13 @@ ssr-reflection-f0-check: all
 	python3 -m unittest discover -s scripts -p test_ssr_reflection_f0_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name ssr_reflection_f0 -- python3 scripts/ssr_reflection_f0_check.py
 
+#ai: GX-I165 — unified per-pixel reflection source map.
+.PHONY: reflection-source-map-check
+reflection-source-map-check: all
+	@echo "== [gX CI] reflection source map =="
+	python3 -m unittest discover -s scripts -p test_reflection_source_map_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_source_map -- python3 scripts/reflection_source_map_check.py
+
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="

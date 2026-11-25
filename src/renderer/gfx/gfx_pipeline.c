@@ -49,6 +49,7 @@
 #include "../../camera.h"
 
 #include "../../common/log.h"
+#include "../../common/alloc.h"
 #include "../../common/utils/shader.h"
 //opencode: hunt - SetValue_* prototypes (implicit decl promoted float args to double, zeroing uploads)
 #include "../../common/macros.h"
@@ -121,6 +122,7 @@ typedef enum gX_GFX_PassId {
     PASS_SSR_VIS,
     PASS_SCENE_COPY,
     PASS_SSR_RESOLVE,
+    PASS_REFLECTION_SOURCE,
     PASS_SSGI,
     PASS_FOG,
     PASS_BLOOM,
@@ -507,9 +509,14 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
     }
     gX_U32 colorId = gfx->bloom.hdrScene.wrapper.rt.texture.id;
     if (gfx->state.ENABLE_SSR)
-    {
         gX_RendererGFX_SSR_DrawNormals(gfx);
+    //ai: GX-I165 — source-map-only runs need the forward id prepass even when
+    //    SSR is off; F0-only prepass remains gated by the SSR consumer.
+    if (gfx->ssr.sourceMapEnabled
+        || (gfx->state.ENABLE_SSR && gfx->ssr.materialF0Enabled))
         gX_RendererGFX_SSR_DrawMaterial(gfx);
+    if (gfx->state.ENABLE_SSR)
+    {
         if (colorId > 0)
         {
             gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
@@ -896,6 +903,74 @@ static gX_I0 Pass_Run_SsrResolve(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_GFX_SCENE_COPY_SSR)) return;
     if (!gfx->bloom.ssrScene.wrapper.loadingState.loaded) return;
     Pass_Run_SsrComposite(gfx, &gfx->bloom.ssrScene.wrapper.rt);
+}
+
+//ai: GX-I165 — forward source id + SSR confidence into one numeric map.
+static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
+{
+    if (!gfx->ssr.sourceMapEnabled
+        || !gfx->ssr.sourceMap.wrapper.loadingState.loaded
+        || !gfx->ssr.sourceMapShader.loaded
+        || gfx->ssr.sourceMapShader.shader.id == 0) return;
+    gX_I1 hasMaterial = gfx->ssr.materialBufferEnabled
+        && gfx->ssr.materialMap.wrapper.loadingState.loaded;
+    gX_I1 hasSsr = gfx->ssr.drewThisFrame
+        && gfx->ssr.map.wrapper.loadingState.loaded;
+    gX_Shader shader = gfx->ssr.sourceMapShader.shader;
+    gX_RenderTexture *target = &gfx->ssr.sourceMap.wrapper.rt;
+    gX_GL_State_Push();
+    gX_Drawing_BeginTexture(*target);
+        gX_RHI_Shader_Use(shader.id);
+        if (gfx->ssr.sourceMapMaterialLoc >= 0 && hasMaterial) {
+            gX_RHI_Tex_BindOnUnit(gfx->ssr.materialMap.wrapper.rt.texture.id,
+                gX_GFX_TEXUNIT_SCENE);
+            gX_RHI_UniformInt(gfx->ssr.sourceMapMaterialLoc,
+                gX_GFX_TEXUNIT_SCENE);
+        }
+        if (gfx->ssr.sourceMapSsrLoc >= 0 && hasSsr) {
+            gX_RHI_Tex_BindOnUnit(gfx->ssr.map.wrapper.rt.texture.id,
+                gX_GFX_TEXUNIT_DEPTH);
+            gX_RHI_UniformInt(gfx->ssr.sourceMapSsrLoc,
+                gX_GFX_TEXUNIT_DEPTH);
+        }
+        if (gfx->ssr.sourceMapHasMaterialLoc >= 0)
+            gX_RHI_UniformInt(gfx->ssr.sourceMapHasMaterialLoc,
+                hasMaterial ? 1 : 0);
+        if (gfx->ssr.sourceMapHasSsrLoc >= 0)
+            gX_RHI_UniformInt(gfx->ssr.sourceMapHasSsrLoc, hasSsr ? 1 : 0);
+        if (gfx->ssr.sourceMapResLoc >= 0)
+            gX_RHI_Uniform_Vec2(gfx->ssr.sourceMapResLoc,
+                (gX_F32)target->texture.width,
+                (gX_F32)target->texture.height);
+        gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)target->texture.width,
+            (gX_F32)target->texture.height);
+    gX_Drawing_EndTexture();
+    gX_GL_State_Pop();
+    if (getenv("GX_T_REFLECTION_SOURCE_STATS")) {
+        gX_U32 width = target->texture.width;
+        gX_U32 height = target->texture.height;
+        gX_U64 count = (gX_U64)width * (gX_U64)height;
+        gX_U8 *pixels = (gX_U8 *)gX_Malloc((gX_U32)(count * 4u));
+        if (pixels) {
+            gX_U32 ids[16] = {0};
+            gX_GL_State_Push();
+            gX_RHI_BindFBO(target->id);
+            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA,
+                gX_RHI_UNSIGNED_BYTE, pixels);
+            gX_GL_State_Pop();
+            for (gX_U64 i = 0; i < count; i++)
+                ids[(gX_U32)pixels[i * 4u] & 15u]++;
+            gX_Free(pixels);
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "REFLECTION_SOURCE_MAP: frame=%llu none=%u planar=%u "
+                "ssr=%u probeA=%u probeB=%u dynamic=%u sky=%u ibl=%u",
+                (unsigned long long)maindata.frameCount,
+                ids[0], ids[1], ids[2], ids[3], ids[4], ids[5],
+                ids[6], ids[7]);
+        }
+    }
 }
 static gX_I0 Pass_Run_Fog(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
@@ -1780,6 +1855,7 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     {"ssr_vis",     Pass_On_SsrVis,     Pass_Run_SsrVis,      "ssr.map",              "hdrScene"},
     {"scene_copy",  Pass_On_SceneCopy,  Pass_Run_SceneCopy,   "hdrScene/LDR",         "bloom.scene/ssrScene"},
     {"ssr_resolve", Pass_On_SsrResolve, Pass_Run_SsrResolve,  "ssr.map,ssrScene",     "bloom.ssrScene"},
+    {"reflection_source", NULL,         Pass_Run_ReflectionSource, "material,ssr.map", "reflectionSource"},
     {"ssgi",        Pass_On_Ssgi,       Pass_Run_Ssgi,        "hdrScene.depth,color", "ssgi.map,accum"},
     {"fog",         Pass_On_OptionalPost, Pass_Run_Fog,       "hdrScene/ssrScene,depth", "fogVolume.genMap"},
     {"bloom",       NULL,               Pass_Run_Bloom,       "hdrScene/ssrScene",    "bloom.scene"},

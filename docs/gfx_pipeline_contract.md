@@ -171,8 +171,16 @@ presentation / overlays / output
   sky LUT, IBL and rejected. The forward receiver trace reports the selected
   tier; `GX_REFLECTION_DEBUG=1` color-codes it, and SSR debug mode 19 uses the
   same palette for hit/sky/fallback. Debug off is byte-identical. A unified
-  per-pixel source buffer and the actual SSR probe fallback remain later
-  slices.
+  per-pixel debug source map now resolves the forward id and SSR confidence
+  (`GX_T_REFLECTION_SOURCE_MAP=1`, GX-I165); production source arbitration and
+  the actual SSR probe fallback remain later slices.
+- The source map is an RGBA8 diagnostic target: R is the final source id, G is
+  the current-frame SSR confidence, B is the forward source id and A is 1. The
+  SSR id is `2` when confidence is above `0.01`; otherwise the forward id is
+  preserved. It runs independently of SSR enable, while the material prepass
+  is still skipped for F0-only scenes. `GX_T_REFLECTION_SOURCE_STATS=1` logs
+  the per-id pixel counts. The map is debug-only: enabling it, with or without
+  F0, leaves the rendered beauty viewport byte-identical.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
   weights planar/probe/cubemap radiance after the source lookup. The same

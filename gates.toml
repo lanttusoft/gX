@@ -710,6 +710,17 @@ requires = ["display"]
 inputs = ["scripts/ssr_reflection_f0_check.py", "scripts/test_ssr_reflection_f0_contract.py", "src/renderer/gfx/ssr.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/constants.h", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag", "resources/tools/gfx_reflection_lab.json"]
 description = "SSR consumes an opt-in receiver F0/source prepass; the bound material map tints an all-red metal scene, the unbound map does not, and SSR-off stays unchanged."
 
+#ai: GX-I165 — unified per-pixel reflection source map.
+[gate.reflection-source-map]
+script = "reflection_source_map_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/reflection_source_map_check.py", "scripts/test_reflection_source_map_contract.py", "src/renderer/gfx.h", "src/renderer/gfx/ssr.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/gfx_render.c", "resources/shader/gfx_reflection_source.frag", "resources/tools/axis_mirrors.json", "resources/tools/gfx_reflection_lab.json"]
+description = "The numeric source map classifies planar, probe, dynamic-cube and SSR owners; the debug map, with or without F0, leaves the beauty image byte-identical."
+
 [gate.optical-hdr]
 script = "optical_hdr_check.py"
 args = []

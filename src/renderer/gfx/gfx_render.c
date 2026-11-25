@@ -97,7 +97,12 @@ gX_I0 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
                             model->params.blendOpacity, gfx->state.shaderQuality));
                     if (model->loaded && !skip) {
                         if (!render->depthMap) {
-                            gX_RendererGFX_Model_Draw_Occluded(model, gfx, render->depthMap);
+                            if (render->skipOcclusion)
+                                gX_RendererGFX_Model_Draw(model, gfx,
+                                    render->depthMap);
+                            else
+                                gX_RendererGFX_Model_Draw_Occluded(model, gfx,
+                                    render->depthMap);
                         } else {
                             gX_RendererGFX_Model_Draw(model, gfx, render->depthMap);
                         }

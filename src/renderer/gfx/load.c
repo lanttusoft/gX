@@ -185,6 +185,11 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.hasNormalMapLoc = -1;
     gfx->ssr.materialMapLoc = -1;
     gfx->ssr.hasMaterialMapLoc = -1;
+    gfx->ssr.sourceMapMaterialLoc = -1;
+    gfx->ssr.sourceMapSsrLoc = -1;
+    gfx->ssr.sourceMapHasMaterialLoc = -1;
+    gfx->ssr.sourceMapHasSsrLoc = -1;
+    gfx->ssr.sourceMapResLoc = -1;
     gfx->ssr.normalFallbackAngleLoc = -1;
     gfx->ssr.normalLiftModeLoc = -1;
     gfx->ssr.normalLiftHybridAngleLoc = -1;
@@ -457,6 +462,7 @@ gX_I32 gX_RendererGFX_Render_Init(gX_RendererGFX_Render *render, gX_RendererGFX 
     render->lightCameraSun = false;
     render->skipBlended = false;
     render->skipColorClear = false;
+    render->skipOcclusion = false;
     if (depth)
     {
         render->depthMap = true;
@@ -695,7 +701,11 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //ai: GX-I164 — opt-in receiver F0/source prepass for SSR.
     {
         const gX_I8 *f0Hook = getenv("GX_T_REFLECTION_F0");
-        gfx->ssr.materialBufferEnabled = f0Hook && f0Hook[0] == '1';
+        const gX_I8 *mapHook = getenv("GX_T_REFLECTION_SOURCE_MAP");
+        gfx->ssr.sourceMapEnabled = mapHook && mapHook[0] == '1';
+        gfx->ssr.materialF0Enabled = f0Hook && f0Hook[0] == '1';
+        gfx->ssr.materialBufferEnabled = gfx->ssr.materialF0Enabled
+            || gfx->ssr.sourceMapEnabled;
         gfx->ssr.materialPass = false;
         gX_RendererGFX_RenderTexture_Init(&gfx->ssr.materialMap);
         gfx->ssr.materialMap.wrapper.width = maindata.renderWidth;
@@ -703,7 +713,17 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         gfx->ssr.materialMap.wrapper.loadingState.loadAsap =
             gfx->ssr.materialBufferEnabled;
     }
+    //ai: GX-I165 — per-pixel source map resolve target.
+    {
+        gX_RendererGFX_RenderTexture_Init(&gfx->ssr.sourceMap);
+        gfx->ssr.sourceMap.wrapper.width = maindata.renderWidth;
+        gfx->ssr.sourceMap.wrapper.height = maindata.renderHeight;
+        gfx->ssr.sourceMap.colorOnly = 1;
+        gfx->ssr.sourceMap.wrapper.loadingState.loadAsap =
+            gfx->ssr.sourceMapEnabled;
+    }
     GX_GFX_SHADER_INIT(gfx, ssr.shader, "gfx_ssr.frag");
+    GX_GFX_SHADER_INIT(gfx, ssr.sourceMapShader, "gfx_reflection_source.frag");
 
 
     //opencode: SSR sky fallback LUT (128x64 equirect RGBA16F) + Hi-Z chain
@@ -1170,6 +1190,7 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     GX_GFX_RT_UNLOAD(gfx, ssr.map);
     GX_GFX_RT_UNLOAD(gfx, ssr.normalMap);
     GX_GFX_RT_UNLOAD(gfx, ssr.materialMap);
+    GX_GFX_RT_UNLOAD(gfx, ssr.sourceMap);
     GX_GFX_RT_UNLOAD(gfx, ssr.skyLut);
     GX_GFX_RT_UNLOAD(gfx, ssr.fogLut);
     if (gfx->ssr.hizTex.id > 0)                        gX_RHI_Tex_Delete(gfx->ssr.hizTex.id);

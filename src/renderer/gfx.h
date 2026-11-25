@@ -299,6 +299,9 @@ typedef struct gX_RendererGFX_Render {
     gX_I1       lightCameraSun;
     gX_I1       skipBlended;
     gX_I1       skipColorClear;
+    //ai: GX-I165 — data prepasses must not poll/advance visibility queries or
+    //    inherit last-frame culling; draw the full model set deterministically.
+    gX_I1       skipOcclusion;
     gX_Camera3D *camera;
     
     gX_RenderTexture *rt;
