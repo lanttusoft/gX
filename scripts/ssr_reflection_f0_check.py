@@ -3,9 +3,9 @@
 # Copyright (c) 2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I164 SSR receiver-F0 gate. The opt-in material prepass must tint an
-#   SSR-only red metal receiver, while direct reflections stay disabled and
-#   the SSR-off control remains unchanged.
+#ai: GX-I164/GX-I156 SSR receiver-F0 gate. The opt-in material prepass must
+#   tint an SSR-only red metal receiver, the corrected F0 response must reach
+#   beauty (not just the debug map), and the SSR-off control stays unchanged.
 """Check the SSR receiver-F0 material prepass."""
 
 import argparse
@@ -29,6 +29,9 @@ FRAME = 60
 MIN_RED_BOUND = 20000
 MAX_RED_UNBOUND = 10000
 MIN_RED_DELTA = 10000
+MIN_BEAUTY_RATIO_SHIFT = 0.02
+MIN_BEAUTY_MEAN = 0.5
+MIN_BEAUTY_PIXELS = 1000
 MAX_CONTROL_MEAN = 0.05
 BASE = {
     "GX_T_TAA": "0",
@@ -133,6 +136,28 @@ def checks(out, binary):
                            if "SSR_MATERIAL:" in line][-1]:
         raise RuntimeError("material prepass did not enable")
 
+    debug, _ = capture(run, "source_mask", document, {
+        "GX_T_REFLECTION_F0": "1", "GX_T_SSRDEBUG": "19",
+        "GX_RT_VIEW": "ssr"})
+    mask = green_mask(debug)
+    if int(mask.sum()) < MIN_BEAUTY_PIXELS:
+        raise RuntimeError(f"SSR source mask too small ({int(mask.sum())})")
+    base_r, base_g, _ = mean_rgb(base, mask)
+    f0_r, f0_g, _ = mean_rgb(f0, mask)
+    base_ratio = base_r / max(base_g, 1e-3)
+    f0_ratio = f0_r / max(f0_g, 1e-3)
+    beauty = np.abs(base[mask] - f0[mask])
+    beauty_mean = float(beauty.mean())
+    beauty_pixels = int((beauty.max(axis=1) > 2).sum())
+    if f0_ratio < base_ratio + MIN_BEAUTY_RATIO_SHIFT:
+        raise RuntimeError(
+            f"SSR beauty F0 response did not tint (R/G {base_ratio:.3f} -> "
+            f"{f0_ratio:.3f})")
+    if beauty_mean < MIN_BEAUTY_MEAN or beauty_pixels < MIN_BEAUTY_PIXELS:
+        raise RuntimeError(
+            f"SSR beauty F0 response too weak (mean {beauty_mean:.3f}, "
+            f"pixels {beauty_pixels})")
+
     bound_map, bound_log = capture(run, "f0_map", document, {
         "GX_T_REFLECTION_F0": "1", "GX_T_SSRDEBUG": "34",
         "GX_RT_VIEW": "ssr"})
@@ -162,6 +187,8 @@ def checks(out, binary):
 
     print("SSR_REFLECTION_F0_CHECK: PASS "
           f"bound={red_bound} unbound={red_unbound} "
+          f"beauty_rg={base_ratio:.3f}->{f0_ratio:.3f} "
+          f"beauty={beauty_mean:.3f}/{beauty_pixels} "
           f"control={control_mean:.4f}")
 
 

@@ -1619,7 +1619,7 @@ reflection-f0-identity-check: all
 	python3 -m unittest discover -s scripts -p test_reflection_f0_identity_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_f0_identity -- python3 scripts/reflection_f0_identity_check.py
 
-#ai: GX-I164 — SSR consumes the receiver F0/source material prepass.
+#ai: GX-I164/GX-I156 — SSR consumes the receiver F0/source prepass and corrected response.
 .PHONY: ssr-reflection-f0-check
 ssr-reflection-f0-check: all
 	@echo "== [gX CI] SSR reflection F0 =="

@@ -113,6 +113,8 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  probeBoxLoc;
     //ai: GX-I155 — forward planar ownership, independent of the aux view.
     gX_I32  hasPlanarOwnerLoc;
+    //ai: GX-I156 — corrected receiver response on the F0 opt-in path.
+    gX_I32  receiverF0ResponseLoc;
     gX_I32  normalFallbackAngleLoc;             //opencode: opt-in edge fallback threshold
     gX_I32  normalLiftModeLoc;                  //opencode: opt-in lift-off experiment
     gX_I32  normalLiftHybridAngleLoc;           //opencode: hybrid lift angle threshold

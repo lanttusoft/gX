@@ -3847,6 +3847,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
                     (gfx->reflection.filledThisFrame
                         && gfx->reflection.planarCount > 0) ? 1 : 0);
+            if (gfx->ssr.receiverF0ResponseLoc >= 0)
+                gX_Shader_SetValue_Int(sha, gfx->ssr.receiverF0ResponseLoc,
+                    gfx->ssr.materialF0Enabled ? 1 : 0);
             {
                 const gX_I8 *auxTrace = getenv("GX_SSR_AUX_TRACE");
                 if (auxTrace && auxTrace[0])

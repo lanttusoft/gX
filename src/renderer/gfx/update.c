@@ -2013,6 +2013,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.probeCountLoc = gX_Shader_GetLocation(sh, "probeCount");
             gfx->ssr.probeBoxLoc = gX_Shader_GetLocation(sh, "probeBox");
             gfx->ssr.hasPlanarOwnerLoc = gX_Shader_GetLocation(sh, "hasPlanarOwner");
+            gfx->ssr.receiverF0ResponseLoc = gX_Shader_GetLocation(sh, "receiverF0Response");
             gfx->ssr.normalFallbackAngleLoc = gX_Shader_GetLocation(sh, "normalFallbackAngle");
             gfx->ssr.normalLiftModeLoc = gX_Shader_GetLocation(sh, "normalLiftMode");
             gfx->ssr.normalLiftHybridAngleLoc = gX_Shader_GetLocation(sh, "normalLiftHybridAngle");

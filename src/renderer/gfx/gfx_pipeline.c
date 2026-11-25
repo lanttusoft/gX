@@ -866,7 +866,14 @@ static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target
     gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &pbD);
     gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &pbEq);
     gX_RHI_Enable(gX_RHI_BLEND);
-    gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA);
+    //ai: GX-I156 — the corrected F0 path stores premultiplied radiance; the
+    //    legacy F0-off path keeps its historical SRC_ALPHA composite.
+    if (gfx->ssr.materialF0Enabled)
+        gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE_MINUS_SRC_ALPHA,
+            gX_RHI_ONE, gX_RHI_ONE_MINUS_SRC_ALPHA);
+    else
+        gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA,
+            gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA);
     gX_Drawing_BeginTexture(*target);
         gX_Texture_Draw(gfx->ssr.map.wrapper.rt.texture, (gX_Texture_Draw_Params){
             .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},

@@ -31,6 +31,8 @@ uniform sampler2D planarDepthMap; // audit - mirror depth validity mask
 uniform int   hasPlanarDepth = 0; // audit - 1 when the depth mask is bound
 //ai: GX-I155 — current forward-planar ownership, independent of the aux view.
 uniform int   hasPlanarOwner = 0;
+//ai: GX-I156 — corrected receiver response is opt-in with GX_T_REFLECTION_F0.
+uniform int   receiverF0Response = 0;
 uniform float planeDist = 0.075;  //opencode: v0.3.6 planar precision
 uniform vec3  planeNormal = vec3(0.0, 1.0, 0.0);  //opencode: v0.3.6
 uniform mat4  planarVP;          //opencode: v0.3.4 auxview - mirror-cam view-proj
@@ -1193,7 +1195,9 @@ void main() {
         float gFade = max(1.0 - pxRough * pxRough, 0.05);
         //opencode: rgb uses the UNFLOORED factor like the escape tail
         //   (line ~1076); alpha uses the floored one (finalColor line).
-        vec3 gAcc = gCol * gFres * (1.0 - pxRough * pxRough);
+        vec3 gAcc = receiverF0Response == 1
+            ? gCol * gFres * gFade * opacity * waterBlend
+            : gCol * gFres * (1.0 - pxRough * pxRough);
         float gAlpha = opacity * gFres * gFade * waterBlend;
         bool gOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                         && abs(dot(normal, planeNormal)) > 0.80;
@@ -1500,7 +1504,13 @@ void main() {
     vec3 receiverF0 = vec3(0.04);
     if (hasMaterialMap == 1)
         receiverF0 = clamp(texture(materialMap, uv).rgb, 0.0, 1.0);
-    float fresnelNdotV = max(dot(viewDir, normal), 0.0);
+    //ai: GX-I156 — viewDir is camera-to-surface; the camera-facing normal
+    //    needs the negated view vector. The old sign made F0 cancel to white.
+    //    The corrected sign is opt-in with GX_T_REFLECTION_F0 so the legacy
+    //    default remains byte-identical.
+    float fresnelNdotV = receiverF0Response == 1
+        ? max(dot(-viewDir, normal), 0.0)
+        : max(dot(viewDir, normal), 0.0);
     vec3 fresnelColor = isWater
         ? vec3(mix(0.12, 1.0, pow(1.0 - fresnelNdotV, 5.0)))
         : receiverF0 + (vec3(1.0) - receiverF0)
@@ -1532,8 +1542,17 @@ void main() {
     //   margin gradient). Geometry hits and post-crossing escapes keep it.
     float cleanEscape = (firstMr.hitType == 3 || firstMr.crossCount == 0) ? 1.0 : 0.0;
     float marginTerm = mix(finalMargin, 1.0, cleanEscape);
+    float roughnessFade = max(1.0 - pxRough * pxRough, 0.05);
+    float responseRoughness = receiverF0Response == 1
+        ? roughnessFade : (1.0 - pxRough * pxRough);
+    float responseScale = receiverF0Response == 1
+        ? opacity * waterBlend : 1.0;
 
-    accColor *= fresnelColor * fade * marginTerm * (1.0 - pxRough * pxRough);
+    //ai: GX-I156 — RGB is premultiplied by the same response/coverage weight
+    //    as alpha on the corrected path; the composite then uses ONE /
+    //    ONE_MINUS_SRC_ALPHA instead of the legacy SRC_ALPHA.
+    accColor *= fresnelColor * fade * marginTerm * responseRoughness
+        * responseScale;
 
     //ai: optional hybrid mirror-view lookup; the matrix projection alone does
     //   not certify off-plane visibility. Even equal reflection directions can
@@ -1541,7 +1560,6 @@ void main() {
     //   heuristic for curved receivers, not a general second-camera ray hit.
     //   Routes select misses with depth activity, wrong-side hits or plane
     //   seams; they do not require an unavailable cubemap contribution.
-    float roughnessFade = max(1.0 - pxRough * pxRough, 0.05);
     //opencode: v0.3.6 planar precision - routing rules. The v0.3.4 exit-point
     //   projection put candidates at FAILED hit positions, which mapped into
     //   wall/floor areas of the mirror RT instead of the true sightline
@@ -1632,7 +1650,8 @@ void main() {
                         dot(normalize(reflectDir), planeNormal));
                     if (auxConf > 0.05 && grazW > 0.001) {
                         vec3 mirrorCol = pcol * fresnelColor * auxMargin
-                                       * roughnessFade * auxConf;
+                                       * roughnessFade * auxConf
+                                       * responseScale;
                         accColor = mix(accColor, mirrorCol, grazW);
                         fade = max(fade, edgeFA * auxConf * grazW);
                     }
@@ -1640,7 +1659,8 @@ void main() {
                     //opencode: v0.3.6 - no finalMargin penalty on replacement:
                     //   the mirror-RT sample is valid wherever it exists
                     accColor = mix(accColor,
-                        pcol * fresnelColor * roughnessFade,
+                        pcol * fresnelColor * roughnessFade
+                            * responseScale,
                         edgeFA * 0.9);
                 }
             }

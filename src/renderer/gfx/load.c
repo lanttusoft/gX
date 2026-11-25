@@ -197,6 +197,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.probeCountLoc = -1;
     gfx->ssr.probeBoxLoc = -1;
     gfx->ssr.hasPlanarOwnerLoc = -1;
+    gfx->ssr.receiverF0ResponseLoc = -1;
     gfx->ssr.probeFallbackEnabled = 0;
     gfx->ssr.normalFallbackAngleLoc = -1;
     gfx->ssr.normalLiftModeLoc = -1;

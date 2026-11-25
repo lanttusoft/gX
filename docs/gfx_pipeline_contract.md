@@ -193,7 +193,11 @@ presentation / overlays / output
   weights planar/probe/cubemap radiance after the source lookup. The same
   opt-in enables a compact RGBA8 prepass (F0 RGB, source id in alpha) consumed
   by the SSR pass, so opaque SSR receivers use the same response; water keeps
-  its authored scalar floor. Default is off and no shipped preset changes.
+  its authored scalar floor. On the F0 path the SSR view sign is corrected and
+  the map is premultiplied (response/coverage in RGB and alpha, composite
+  `ONE / ONE_MINUS_SRC_ALPHA`) so F0 is applied once. The F0-off path keeps the
+  legacy response and `SRC_ALPHA` composite byte-identical. Default is off and
+  no shipped preset changes.
 - A Raw display may keep these available for solo debugging; the Raw **look**
   template turns them off by default.
 

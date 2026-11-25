@@ -133,6 +133,13 @@ Invariants:
 7. Transparent/refractive surfaces remain forward-owned (GX-I084) and are out
    of the opaque reflection blend.
 
+**Receiver-response slice implemented (2026-11-25).** The F0 path now uses
+the camera-facing `N·V` sign, stores premultiplied response/coverage in the SSR
+map, and composites with `ONE / ONE_MINUS_SRC_ALPHA`; the F0-off path keeps the
+legacy response and composite. `ssr-reflection-f0` requires an SSR-mask beauty
+delta (R/G 1.016->1.185, 14.063 mean over 41,453 pixels) and fails when the
+sign is reverted. The remaining mismatches below are still open.
+
 Known mismatches to resolve before claiming seamlessness:
 
 - explicit cubemap/planar and SSR contributions use scalar Fresnel/reflection

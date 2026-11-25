@@ -708,7 +708,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/ssr_reflection_f0_check.py", "scripts/test_ssr_reflection_f0_contract.py", "src/renderer/gfx/ssr.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/constants.h", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag", "resources/tools/gfx_reflection_lab.json"]
-description = "SSR consumes an opt-in receiver F0/source prepass; the bound material map tints an all-red metal scene, the unbound map does not, and SSR-off stays unchanged."
+description = "SSR consumes an opt-in receiver F0/source prepass; the bound material map tints an all-red metal scene, the corrected F0 beauty response passes, sign mutation fails, and SSR-off stays unchanged."
 
 #ai: GX-I165 — unified per-pixel reflection source map.
 [gate.reflection-source-map]
