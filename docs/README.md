@@ -146,6 +146,8 @@ Start here:
 - [Input, cursor and camera systems audit — 2026-11-21](input_camera_systems_audit_2026-11.md) — channel ownership, focus/capture, bindings, camera modes and picking; no P0, input ownership not exclusive.
 - [GFX buffer and pipeline audit — 2026-11-22](gfx_buffer_pipeline_audit_2026-11.md) — effect enablement, stale-buffer ownership, pass order and formal-verification candidates; 0 P0 / 13 P1 / 14 P2.
 - [Lighting systems audit — 2026-11-24](lighting_systems_audit_2026-11.md) — sun/point/spot transport, shadows, Forward+ grid, material response and gate coverage; 0 P0 / 5 P1 / 8 P2.
+- [RHI boundary audit — 2026-11-25](rhi_boundary_audit_2026-11.md) — GL façade vs single owner, sampler/FBO/state/shader-cache debt and the first bridge fixtures; no P0.
+- [Reflection-pack debt audit — 2026-11-26](reflection_debt_audit_2026-11.md) — planar/SSR source-vs-receiver ownership, capture lifetime and gate gaps; high debt, no P0.
 - [Reflection and normal-map contract](reflection_normal_contract.md) — geometric vs shading normal, planar/SSR/IBL spaces and detail-normal rules.
 <!-- //ai: scoped report-only follow-up; raw memory/gate evidence stays external. -->
 - [GFX memory and gate follow-up — November 2026](gfx_memory_gate_audit_2026-11.md) — runtime findings and gate sensitivity.
