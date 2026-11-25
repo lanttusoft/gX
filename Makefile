@@ -1640,6 +1640,13 @@ ssr-probe-fallback-check: all
 	python3 -m unittest discover -s scripts -p test_ssr_probe_fallback_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name ssr_probe_fallback -- python3 scripts/ssr_probe_fallback_check.py
 
+#ai: GX-I156 — planar capture exposure ownership.
+.PHONY: reflection-capture-exposure-check
+reflection-capture-exposure-check: all
+	@echo "== [gX CI] reflection capture exposure =="
+	python3 -m unittest discover -s scripts -p test_reflection_capture_exposure_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_capture_exposure -- python3 scripts/reflection_capture_exposure_check.py
+
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="

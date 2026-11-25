@@ -115,6 +115,8 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  hasPlanarOwnerLoc;
     //ai: GX-I156 — corrected receiver response on the F0 opt-in path.
     gX_I32  receiverF0ResponseLoc;
+    //ai: GX-I156 — planar capture was rendered unexposed.
+    gX_I32  captureExposureLoc;
     gX_I32  normalFallbackAngleLoc;             //opencode: opt-in edge fallback threshold
     gX_I32  normalLiftModeLoc;                  //opencode: opt-in lift-off experiment
     gX_I32  normalLiftHybridAngleLoc;           //opencode: hybrid lift angle threshold

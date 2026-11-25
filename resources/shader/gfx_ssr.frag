@@ -33,6 +33,8 @@ uniform int   hasPlanarDepth = 0; // audit - 1 when the depth mask is bound
 uniform int   hasPlanarOwner = 0;
 //ai: GX-I156 — corrected receiver response is opt-in with GX_T_REFLECTION_F0.
 uniform int   receiverF0Response = 0;
+//ai: GX-I156 — planar capture is unexposed when capture exposure is enabled.
+uniform float captureExposure = 1.0;
 uniform float planeDist = 0.075;  //opencode: v0.3.6 planar precision
 uniform vec3  planeNormal = vec3(0.0, 1.0, 0.0);  //opencode: v0.3.6
 uniform mat4  planarVP;          //opencode: v0.3.4 auxview - mirror-cam view-proj
@@ -1624,7 +1626,8 @@ void main() {
             if (hasPlanarDepth == 1)
                 depthOk = texture(planarDepthMap, clamp(suvA, 0.0, 1.0)).r < 0.999;
             if (edgeFA > 0.001 && depthOk) {
-                vec3 pcol = texture(planarMap, clamp(suvA, 0.0, 1.0)).rgb;
+                vec3 pcol = texture(planarMap, clamp(suvA, 0.0, 1.0)).rgb
+                    * captureExposure;
                 if (auxMiss) {
                     //opencode: v0.3.4-polish retained - far-march misses keep
                     //   the env path (sky reflections must not gray out)

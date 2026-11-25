@@ -138,7 +138,11 @@ the camera-facing `N·V` sign, stores premultiplied response/coverage in the SSR
 map, and composites with `ONE / ONE_MINUS_SRC_ALPHA`; the F0-off path keeps the
 legacy response and composite. `ssr-reflection-f0` requires an SSR-mask beauty
 delta (R/G 1.016->1.185, 14.063 mean over 41,453 pixels) and fails when the
-sign is reverted. The remaining mismatches below are still open.
+sign is reverted. The planar capture exposure slice is also implemented: opt-in
+`GX_T_REFLECTION_CAPTURE_EXPOSURE=1` keeps planar geometry/terrain unexposed and
+lets the receiver apply exposure once; SSR planar aux compensates with
+`captureExposure`. Native HDR ratio: legacy E^2 52.75, capture owner 4.00.
+Dynamic/probe captures and the remaining mismatches below are still open.
 
 Known mismatches to resolve before claiming seamlessness:
 

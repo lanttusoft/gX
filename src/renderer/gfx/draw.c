@@ -1329,6 +1329,22 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
     if (planarCaptureEnabled)
     {
         GX_PROFILE_ZONE_BEGIN("gfx:planar_reflection");
+        //ai: GX-I156 — capture owner: keep planar radiance unexposed; the
+        //    forward receiver applies state.exposure once.
+        gX_F32 captureSavedExposure = gfx->state.exposure;
+        gX_I32 captureExposureLoc = gfx->shader.locations.exposureLoc;
+        if (gfx->reflection.captureExposureEnabled) {
+            gfx->state.exposure = 1.0f;
+            if (captureExposureLoc >= 0)
+                gX_Shader_SetValue_Float(gfx->shader.shader,
+                    captureExposureLoc, 1.0f);
+        }
+        if (getenv("GX_T_REFLECTION_CAPTURE_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "REFLECTION_CAPTURE: frame=%llu enabled=%d saved=%.3f active=%.3f",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)gfx->reflection.captureExposureEnabled,
+                captureSavedExposure, gfx->state.exposure);
         gfx->reflection.filledThisFrame = false;
         gX_I1 needRefl = false;
         gX_F32 planeDist = -1.0f;
@@ -2551,6 +2567,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         //   with energy decay (pair scenes only; legacy untouched).
         if (pairCount == 2) gX_RendererGFX_Mirror_Commit(gfx);
         }
+        gfx->state.exposure = captureSavedExposure;
+        if (gfx->reflection.captureExposureEnabled && captureExposureLoc >= 0)
+            gX_Shader_SetValue_Float(gfx->shader.shader,
+                captureExposureLoc, captureSavedExposure);
         GX_PROFILE_ZONE_END("gfx:planar_reflection");
     }
 
@@ -3850,6 +3870,10 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             if (gfx->ssr.receiverF0ResponseLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.receiverF0ResponseLoc,
                     gfx->ssr.materialF0Enabled ? 1 : 0);
+            if (gfx->ssr.captureExposureLoc >= 0)
+                gX_Shader_SetValue_Float(sha, gfx->ssr.captureExposureLoc,
+                    gfx->reflection.captureExposureEnabled
+                        ? gfx->state.exposure : 1.0f);
             {
                 const gX_I8 *auxTrace = getenv("GX_SSR_AUX_TRACE");
                 if (auxTrace && auxTrace[0])

@@ -732,6 +732,17 @@ requires = ["display"]
 inputs = ["scripts/ssr_probe_fallback_check.py", "scripts/test_ssr_probe_fallback_contract.py", "src/renderer/gfx/constants.h", "src/renderer/gfx/ssr.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "resources/shader/gfx_ssr.frag", "resources/tools/gfx_reflection_lab.json"]
 description = "The opt-in SSR local-probe fallback changes the SSR map and image with four baked probes, while the default path, missing-probe route, SSR-off source map and repeats stay unchanged."
 
+#ai: GX-I156 — planar capture exposure ownership.
+[gate.reflection-capture-exposure]
+script = "reflection_capture_exposure_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/reflection_capture_exposure_check.py", "scripts/test_reflection_capture_exposure_contract.py", "scripts/gfx_planar_material_check.py", "src/renderer/gfx/reflection.h", "src/renderer/gfx/load.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/update.c", "resources/shader/gfx_ssr.frag", "resources/tools/gfx_editor.json"]
+description = "Planar capture exposure is opt-in: native HDR reflection geometry scales as E once, while the legacy arm scales as E^2; default behavior is unchanged."
+
 [gate.optical-hdr]
 script = "optical_hdr_check.py"
 args = []

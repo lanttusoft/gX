@@ -112,6 +112,8 @@ typedef struct gX_RendererGFX_Reflection {
     //   treatment (was gated inside ENABLE_REFLECTIONS).
     gX_I1       cubeUpdatedThisFrame;
     gX_F32      bias;
+    //ai: GX-I156 — render planar captures without the receiver scene gain.
+    gX_I1       captureExposureEnabled;
     gX_I1       filledThisFrame;    //opencode: v0.3.4 auxview - planar RT contains fresh mirror content
     gX_F32      planeDist;          //opencode: v0.3.6 - mirror plane (dot(n,x)=d)
     gX_F32v3    planeNormal;        //opencode: v0.3.6

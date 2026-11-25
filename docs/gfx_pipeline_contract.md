@@ -188,6 +188,12 @@ presentation / overlays / output
   Probes replace the global dynamic-cube/sky fallback only on misses; with
   the flag off, the legacy camera-nearest probe route is preserved.
   `GX_T_SSR_PROBE_TRACE` reports enabled/ready/count.
+- Planar reflection captures have opt-in exposure ownership
+  (`GX_T_REFLECTION_CAPTURE_EXPOSURE=1`): capture geometry and terrain render
+  unexposed, the forward receiver applies `state.exposure` once, and SSR's
+  planar aux multiplies the captured sample by the current exposure. The
+  legacy arm keeps the historical `E^2` planar geometry. Dynamic/probe captures
+  remain a later slice.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
   weights planar/probe/cubemap radiance after the source lookup. The same

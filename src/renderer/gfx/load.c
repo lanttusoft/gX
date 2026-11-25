@@ -178,6 +178,11 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.finalDepthThreshold = gX_GFX_SSR_FINAL_DEPTH_THRESHOLD;
     gfx->ssr.hitFacingThreshold = gX_GFX_SSR_HIT_FACING_THRESHOLD;
     gfx->reflection.bias = gX_GFX_REFLECTION_BIAS_DEFAULT;
+    //ai: GX-I156 — opt-in exposure ownership for planar captures.
+    {
+        const gX_I8 *captureHook = getenv("GX_T_REFLECTION_CAPTURE_EXPOSURE");
+        gfx->reflection.captureExposureEnabled = captureHook && captureHook[0] == '1';
+    }
     //opencode: initialize SSR uniform locations to -1 (avoid uploading to loc 0 before caching)
     gfx->ssr.depthMapLoc = -1;
     gfx->ssr.colorMapLoc = -1;
@@ -198,6 +203,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.probeBoxLoc = -1;
     gfx->ssr.hasPlanarOwnerLoc = -1;
     gfx->ssr.receiverF0ResponseLoc = -1;
+    gfx->ssr.captureExposureLoc = -1;
     gfx->ssr.probeFallbackEnabled = 0;
     gfx->ssr.normalFallbackAngleLoc = -1;
     gfx->ssr.normalLiftModeLoc = -1;
