@@ -148,6 +148,7 @@ Start here:
 - [Lighting systems audit — 2026-11-24](lighting_systems_audit_2026-11.md) — sun/point/spot transport, shadows, Forward+ grid, material response and gate coverage; 0 P0 / 5 P1 / 8 P2.
 - [RHI boundary audit — 2026-11-25](rhi_boundary_audit_2026-11.md) — GL façade vs single owner, sampler/FBO/state/shader-cache debt and the first bridge fixtures; no P0.
 - [Reflection-pack debt audit — 2026-11-26](reflection_debt_audit_2026-11.md) — planar/SSR source-vs-receiver ownership, capture lifetime and gate gaps; high debt, no P0.
+- [Planar-to-SSR fallback audit — 2026-11-25](planar_ssr_fallback_audit_2026-11.md) — masked one-terminal-hit fallback, capture depth vs ownership and committed-route source map; ownership slice landed.
 - [Reflection and normal-map contract](reflection_normal_contract.md) — geometric vs shading normal, planar/SSR/IBL spaces and detail-normal rules.
 <!-- //ai: scoped report-only follow-up; raw memory/gate evidence stays external. -->
 - [GFX memory and gate follow-up — November 2026](gfx_memory_gate_audit_2026-11.md) — runtime findings and gate sensitivity.
