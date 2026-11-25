@@ -341,12 +341,16 @@ void main() {
     vec3 primaryBary;
     bool primaryHit = oracleHit(rayOrigin, direction, primaryDistance,
         primaryIndex, primaryBary);
-    //ai: GX-I167 — standalone perfect-mirror reference. Planar receivers act
+    //ai: GX-I167 — standalone ideal-mirror reference. Planar receivers act
     //    as full mirrors (no Fresnel/roughness), so mirror-in-mirror content
-    //    is visible; the production planar path also replaces the receiver
-    //    at strength 1.0. Non-planar hits keep direct GGX plus a small
-    //    ambient lift. reflectionOnly isolates the planar radiance so capture
-    //    holes read as black.
+    //    is visible; production blends by (reflectionBias + 0.45) * strength
+    //    and may apply RGB Fresnel, so this is a visibility target rather
+    //    than a color/coverage parity target. Non-planar hits keep direct
+    //    GGX plus a small ambient lift. reflectionOnly isolates planar
+    //    radiance; it is not a planar ownership mask.
+    //ai: GX-I167 audit — trace N reflected segments plus the terminal hit.
+    //    A mirror hit after the budget contributes zero instead of an
+    //    untraced sky sample, so a sealed mirror box cannot gain light.
     if (referenceMode == 1) {
         vec3 radiance = vec3(0.0);
         vec3 refOrigin = rayOrigin;
@@ -354,7 +358,7 @@ void main() {
         bool first = true;
         int mirrorBounces = 0;
         int maxMirrorBounces = clamp(referenceBounces, 1, 4);
-        for (int bounce = 0; bounce < 4; bounce++) {
+        for (int bounce = 0; bounce < 5; bounce++) {
             float hitDistance;
             int hitIndex;
             vec3 hitBary;
@@ -375,6 +379,11 @@ void main() {
             }
             OracleTriangle hitTriangle = triangles[hitIndex];
             vec3 hitNormal = oracleNormal(hitTriangle, hitBary, refDirection);
+            vec3 hitEdgeA = hitTriangle.p1.xyz - hitTriangle.p0.xyz;
+            vec3 hitEdgeB = hitTriangle.p2.xyz - hitTriangle.p0.xyz;
+            vec3 hitGeometric = normalize(cross(hitEdgeA, hitEdgeB));
+            if (dot(hitGeometric, refDirection) > 0.0)
+                hitGeometric = -hitGeometric;
             vec3 hitPoint = refOrigin + refDirection * hitDistance;
             bool mirror = hitTriangle.flags.x > 0.5
                 || (referenceAll == 1 && hitTriangle.material.x >= 0.5);
@@ -388,13 +397,12 @@ void main() {
                 break;
             }
             if (mirrorBounces >= maxMirrorBounces) {
-                radiance += oracleEnvironment(normalize(
-                    reflect(refDirection, hitNormal)));
+                //ai: GX-I167 audit — conservative truncation, not sky.
                 break;
             }
             mirrorBounces++;
-            refOrigin = hitPoint + hitNormal * 1.0e-4;
-            refDirection = normalize(reflect(refDirection, hitNormal));
+            refOrigin = hitPoint + hitGeometric * 1.0e-4;
+            refDirection = normalize(reflect(refDirection, hitGeometric));
             first = false;
         }
         radiance *= exposure;

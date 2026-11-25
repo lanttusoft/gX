@@ -10749,7 +10749,7 @@ static gX_I0 gfx_ray_preview_panel(gX_RendererGFX *gfx) {
             gfx->oracleGpu.previewSamples = 0;
             gfx->oracleGpu.sampleSignature = 0;
         }
-        ImGui::TextWrapped("Planar receivers become perfect mirrors; two "
+        ImGui::TextWrapped("Planar receivers become ideal mirrors; up to four "
             "bounces show mirror-in-mirror content. Reflection-only is black "
             "outside the mirror chain.");
     }

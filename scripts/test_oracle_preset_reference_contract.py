@@ -20,7 +20,9 @@ class OraclePresetReferenceTests(unittest.TestCase):
                 "GX_T_ORACLE_GPU_REFERENCE_ONLY",
                 "GX_T_ORACLE_GPU_REFERENCE_BOUNCES",
                 "GX_T_ORACLE_GPU_REFERENCE_ALL",
+                "GX_T_ORACLE_GPU_REFERENCE_TRACE",
                 "GX_T_ORACLE_GPU_PREVIEW_WIDTH",
+                "ORACLE_REFERENCE:",
                 "referenceMode", "referenceOnly", "referenceBounces",
                 "referenceAll",
                 "gX_RendererGFX_OracleGPU_ReferenceEnabled",
@@ -48,12 +50,18 @@ class OraclePresetReferenceTests(unittest.TestCase):
                 "uniform int referenceBounces;",
                 "uniform int referenceAll;",
                 "hitTriangle.flags.x > 0.5",
-                "normalize(reflect(refDirection, hitNormal))",
+                "hitGeometric",
+                "normalize(reflect(refDirection, hitGeometric))",
                 "oracleMaterialAlbedo(hitTriangle, hitBary)",
                 "oracleDirectGGX(hitPoint, hitNormal",
                 "referenceOnly == 0",
+                "bounce < 5",
+                "mirrorBounces >= maxMirrorBounces",
                 "previewMode == 1"):
             self.assertIn(token, shader)
+        #ai: GX-I167 audit — the cap must not inject an untraced sky sample.
+        self.assertNotIn("radiance += oracleEnvironment(normalize(",
+                         shader)
 
     def test_pass_gate_and_pipeline(self):
         pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
@@ -72,7 +80,13 @@ class OraclePresetReferenceTests(unittest.TestCase):
         self.assertGreater(reference.MIN_BOUNCE_CHANGED, 0.0)
         self.assertGreater(reference.MIN_MOVED_CHANGED, 0.0)
         self.assertGreater(reference.MIN_REFERENCE_DELTA, 0.0)
+        self.assertGreater(reference.MIN_FLAG_CHANGED, 0.0)
         self.assertLess(reference.MOVED_DELTA, reference.BOUNCE_DELTA)
+        flag_on = reference.fixture(floor_planar=True, floor_metalness=0.0)
+        flag_off = reference.fixture(floor_planar=False, floor_metalness=0.0)
+        self.assertTrue(flag_on["models"][1]["params"]["planarReflection"])
+        self.assertFalse(flag_off["models"][1]["params"]["planarReflection"])
+        self.assertEqual(flag_on["models"][1]["params"]["metalness"], 0.0)
 
     def test_opt_in_target_and_docs(self):
         makefile = (ROOT / "Makefile").read_text()

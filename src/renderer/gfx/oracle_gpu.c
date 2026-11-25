@@ -126,7 +126,7 @@ static gX_I1 gX_OracleGPU_ReflectionOn(gX_I0)
     return gX_OracleGPU_HookOn() && hook && hook[0] != '0';
 }
 
-//ai: GX-I167 — perfect-mirror reference hooks. The reference is a standalone
+//ai: GX-I167 — ideal-mirror reference hooks. The reference is a standalone
 //    transport, not the additive M8 audit contribution, so it does not require
 //    GX_T_ORACLE_GPU=1; the compute pass still needs a GL4.3 context.
 static gX_I1 gX_OracleGPU_ReferenceOn(gX_I0)
@@ -150,7 +150,9 @@ static gX_I1 gX_OracleGPU_ReferenceAll(gX_I0)
 static gX_I32 gX_OracleGPU_ReferenceBounces(gX_I0)
 {
     const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_REFERENCE_BOUNCES");
-    gX_I32 count = hook ? (gX_I32)atoi((const char *)hook) : 2;
+    //ai: GX-I167 audit — four segments plus the terminal hit give the useful
+    //    reference image; the gate still proves the 1->2 bounce separately.
+    gX_I32 count = hook ? (gX_I32)atoi((const char *)hook) : 4;
     if (count < 1) count = 1;
     if (count > 4) count = 4;
     return count;
@@ -1204,6 +1206,19 @@ gX_I0 gX_RendererGFX_OracleGPU_Draw(gX_RendererGFX *gfx)
         height = gfx->bloom.hdrScene.wrapper.rt.texture.height;
         aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
         targetTexture = gfx->bloom.hdrScene.wrapper.rt.texture.id;
+    }
+    //ai: GX-I167 audit — the gate needs dispatch proof, not just a compile.
+    if (referenceActive && getenv("GX_T_ORACLE_GPU_REFERENCE_TRACE")) {
+        static gX_I1 referenceTraceLogged = 0;
+        if (!referenceTraceLogged) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "ORACLE_REFERENCE: frame=%llu mode=%d only=%d bounces=%d "
+                "all=%d size=%ux%u",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)referenceActive, gpu->referenceOnly,
+                gpu->referenceBounces, gpu->referenceAll, width, height);
+            referenceTraceLogged = 1;
+        }
     }
 
     gX_Batch_Flush();

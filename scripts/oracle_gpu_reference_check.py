@@ -3,7 +3,7 @@
 # Copyright (c) 2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I167 — CPU/GPU parity for the standalone perfect-mirror reference.
+#ai: GX-I167 — CPU/GPU parity for the standalone ideal-mirror reference.
 #   The fixture has no authored planar flags, so both arms use metalness >=
 #   0.5 as the mirror predicate (GX_T_ORACLE_GPU_REFERENCE_ALL=1).
 

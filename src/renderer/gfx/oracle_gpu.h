@@ -55,7 +55,7 @@ typedef struct gX_RendererGFX_OracleGPU {
     gX_U32  previewHeight;
     gX_U32  previewSamples;
     gX_I32  previewMode;
-    //ai: GX-I167 — standalone perfect-mirror reference controls.
+    //ai: GX-I167 — standalone ideal-mirror reference controls.
     gX_I32  referenceMode;
     gX_I32  referenceOnly;
     gX_I32  referenceBounces;

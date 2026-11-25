@@ -192,46 +192,60 @@ proves the machinery; the Monte Carlo estimator follows.
   0.004933, and exact repeated capture. Rough glossy sampling and deeper
   reflective bounces remain later slices.
 
-## M9 log — preset perfect-mirror reference
+## M9 log — preset ideal-mirror reference
 
 - `GX_T_ORACLE_GPU_REFERENCE=1` turns the oracle into a standalone
-  perfect-mirror reference instead of an additive M8 contribution. The compute
+  ideal-mirror reference instead of an additive M8 contribution. The compute
   pass replaces the full-resolution HDR scene; the editor viewport, HDR dump
   and display transform all see the same image. A per-triangle `flags` word
-  carries `planarReflection`, so planar receivers become full mirrors without
+  carries `planarReflection`, so planar receivers become ideal mirrors without
   a second scene lookup. Non-planar hits keep direct GGX plus a small ambient
   lift; misses use the analytic environment.
 - `GX_T_ORACLE_GPU_REFERENCE_BOUNCES=1..4` controls the mirror-chain depth
-  (default 2). `GX_T_ORACLE_GPU_REFERENCE_ONLY=1` isolates the planar radiance
-  so capture holes read as black. `GX_T_ORACLE_GPU_REFERENCE_ALL=1` treats
-  metalness >= 0.5 surfaces as mirrors for CPU/fixture parity where no authored
-  planar flag exists. The hook is independent of `GX_T_ORACLE_GPU` and runs on
-  the GL4.3 preview/compute path only.
+  (default 4). The loop traces N reflected segments plus the terminal
+  intersection. A mirror hit after the budget contributes zero rather than an
+  untraced sky sample, so a sealed mirror box cannot gain light; the cost is
+  conservative black where the chain is truncated. `GX_T_ORACLE_GPU_REFERENCE_ONLY=1`
+  isolates planar radiance; it is not a planar ownership mask or a capture-hole
+  detector. `GX_T_ORACLE_GPU_REFERENCE_ALL=1` treats metalness >= 0.5 surfaces
+  as mirrors for CPU/fixture parity where no authored planar flag exists. The
+  hook is independent of `GX_T_ORACLE_GPU` and runs on the GL4.3
+  preview/compute path only. Mirror rays spawn from the hit triangle's
+  geometric normal; direct GGX keeps the interpolated shading normal.
 - `scripts/oracle_preset_reference.py` loads `axis_mirrors_ssr.json` on a
   temporary copy with downstream consumers disabled (SSR, forward reflections,
   bloom, TAA, fog, SSAO, shadows), then captures beauty, reflection-only,
-  one-bounce, a moved-object control and the raster control from linear HDR
-  dumps. `make oracle-preset-reference-check` runs the contract test and the
-  capture gate.
+  one-bounce, moved-object, planar-flag and raster controls from linear HDR
+  dumps. The planar-flag control keeps the floor at metalness 0.0 and toggles
+  only `planarReflection`, so it isolates the uploaded flag rather than
+  `_ALL`. The captures require an `ORACLE_REFERENCE` dispatch trace, finite HDR
+  and exact repeat. `make oracle-preset-reference-check` runs the contract
+  test and the capture gate.
 - `scripts/oracle_gpu_reference_check.py` shares the M5/M8 reflectrow fixture
   and compares the full reference image with a new CPU
-  `render_gpu_reference` walk (same metalness threshold, direct GGX, ambient
-  lift and analytic environment). The reflectrow fixture keeps its material
-  ladder by running the reflection arm, while the reference branch takes
-  precedence in the shader. The initial run passed with linear-HDR MAE
-  0.000094, P95 0.000431, maximum 0.001720 and exact repeated capture.
+  `render_gpu_reference` walk (same metalness threshold, geometric mirror
+  normal, terminal-hit policy, direct GGX, ambient lift and analytic
+  environment). The reflectrow fixture keeps its material ladder by running
+  the reflection arm, while the reference branch takes precedence in the
+  shader. The current run passed with linear-HDR MAE 0.000093, P95 0.000431,
+  maximum 0.001720 and exact repeated capture.
 - The reference shows the five planar receivers reflecting the axis, the
   sphere and each other, including mirror-in-mirror copies that the current
   planar capture excludes. Measured on the validation NVIDIA display:
-  repeat max error 0.0; reference-vs-raster changed 0.9997 (mean 0.138459);
-  reflection-only coverage 0.9638; bounce 1->2 changed 0.2832 (mean 0.011916);
-  moving the axis and sphere out of the room changed 0.0898 (mean 0.007655) of
-  the reflection-only pixels. The moved-object control proves the image
-  contains reflected scene geometry, not just the environment.
-- Limits: perfect specular only, no glossy lobe, refraction, transparency,
-  fog, sky LUT or hardware RT. Every triangle of a planar model is treated as
-  a mirror. This is the visual/numeric reference for the opt-in planar->SSR
-  fallback and is never a production reflection path.
+  repeat max error 0.0; reference-vs-raster changed 0.9997 (mean 0.157064);
+  four-bounce reflection-only coverage 0.6784; bounce 1->2 changed 0.1291
+  (mean 0.016302); moving the axis and sphere out of the room changed 0.1286
+  (mean 0.010992); toggling only the floor planar flag changed 0.5582 (mean
+  0.057618). The moved-object and flag controls prove the image contains
+  reflected scene geometry and depends on the uploaded planar ownership.
+- Limits: ideal specular only, no glossy lobe, refraction, transparency, fog,
+  sky LUT or hardware RT. Every triangle of a planar model is treated as a
+  mirror (two-sided whole-model classification). Production planar blends by
+  `clamp((reflectionBias + 0.45) * planarReflectionStrength)` and may apply
+  RGB Fresnel; the preset's strengths are below 1, so this is an ideal-mirror
+  visibility reference, not production color or coverage parity. The preview
+  path is a separate capped-resolution exception. This is never a production
+  reflection path.
 
 ## Spike 1 log — accumulation machinery (DONE 2026-09-10)
 - GX_T_ORACLE=1 override live in taa.c (running-average weight 1-1/N,

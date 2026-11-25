@@ -566,32 +566,88 @@ predictor with zero/single-axis isolation captures.
 
 ## Planar-to-SSR fallback (proposed)
 
-<!-- //ai: GX-I167 — reference before implementation; single extra bounce. -->
+<!-- //ai: GX-I168 — audit before implementation; one terminal screen-space hit. -->
 A planar capture excludes planar receivers, so untagged planar-to-planar
 reflection is a **single-bounce beta limitation**; the tagged `mirrorPair` A/B
 path is the only supported mutual case. The useful fallback is screen-space:
-`hdrScene` already contains the other planar receiver's composited color, so an
-SSR ray from one planar receiver can hit it.
+`hdrScene` already contains the other planar receiver's forward-planar color,
+so an SSR ray from one planar receiver can hit it. The pass order is safe for
+this: reflections run before opaque shading, SSR reads `hdrScene` and writes a
+separate map, and scene copy seeds the HDR resolve afterward. Do **not** feed
+SSR-resolved or previous-frame color into the march; that would create extra
+reflection generations and a feedback surface.
 
-The proposed slice is opt-in (`GX_T_PLANAR_SSR_FALLBACK=1`) and does not turn
-SSR on for every planar pixel:
+The proposed slice is opt-in (`GX_T_PLANAR_SSR_FALLBACK=1`), not an
+`ssrPlanarDefer` toggle. Two independent suppressors must be bypassed only for
+qualified origins:
 
-1. Bind the planar capture's depth/coverage mask even when the aux view is off.
-2. Keep exact planar ownership where the planar depth is valid.
-3. Where the planar capture is missing/covered by another planar receiver, let
-   one extra SSR bounce fill the hole.
-4. Keep planar-first ownership, confidence blending and a per-pixel source id
-   (planar vs SSR fallback); do not claim recursive planar.
-5. Fall through to probe/dynamic/sky only when the fallback misses off-screen.
+1. The C-side multi-plane rule forces planar models to `receiveSSR=0`
+   (`model.c`); forward shading packs `2.0` into HDR alpha and SSR returns on
+   it.
+2. The shader-side `ssrPlanarDefer`/`hasPlanarOwner` conjunction zeroes RGBA on
+   plane-hinted pixels, including misses, and the aux-off route leaves the
+   plane coefficients and depth state unqualified.
+
+The first implementation must produce **ownership**, not infer it from capture
+depth. An untagged planar receiver is omitted from the capture, so a valid wall
+depth behind the omitted mirror is not evidence that the planar capture owns
+the pixel; clear depth can also accompany legitimate sky. Produce a visible
+receiver/plane ID plus planar validity at main-view pixels, sharing the forward
+draw's plane selection, projection, sidedness, cutout and depth visibility.
+Prove coverage separately: depth-test omitted mirrors in a coverage-only
+capture, or conservatively project a validated SSR hit on B into A's capture
+and prove B is nearer than the captured surface. Use exact, unmipped ID/
+coverage fetches, strict positive-W/in-bounds checks, a declared depth space
+and a precision/slope tolerance; publish color, depth/coverage, VP, dimensions
+and plane ID as one current-frame/current-storage record. Fail closed on stale
+or missing data, never silently substitute plane 0, and keep fallback decisions
+and composite at full resolution (the fixture's quarter-res SSR would upsample
+owner boundaries).
+
+The composite is one accepted, front-facing terminal hit on a **different**
+eligible planar receiver; fetch its current pre-SSR color and do not add a
+second marched term. Exact-planar pixels get zero fallback RGB/alpha. For a
+hole, use bounded confidence to replace, not add:
+`out = (1 - c) * baseline + c * candidate`, with the receiver response applied
+once; on the F0 path use camera-facing Schlick and premultiplied
+`ONE / ONE_MINUS_SRC_ALPHA`. Do not apply aux `captureExposure` to `hdrScene`
+samples, which already carry the main-scene gain. Rejected steps/backfaces/
+budget keep the baseline; an explicit off-screen miss may select a fresh
+probe→dynamic→sky/IBL source by exit direction, never edge color. The source
+map must report the committed route (exact planar, planar→SSR hit, or the actual
+lower tier), not a generic `alpha > 0.01` SSR label.
+
+This remains an approximation: B's sampled color is its main-camera view, not
+the direction A's reflected ray requires. Gate on the screen-space-reachable
+subset and ownership/coverage, not pixel parity with the oracle reference.
 
 `resources/tools/axis_mirrors_ssr.json` is the fixture: five planar receivers,
-SSR on, aux view off, a reflective sphere and an axis model. The perfect-mirror
+SSR on, aux view off, a reflective sphere and an axis model. The ideal-mirror
 oracle reference in `scripts/oracle_preset_reference.py` shows what the planar
 captures should contain, including mirror-in-mirror copies; run
-`make oracle-preset-reference-check` on a GL4.3 display. The gate plan is:
-planar-only misses the other mirror; planar+fallback shows it; SSR-off,
-planar-off and exact-repeat controls; no feedback/ghost or screen-edge reuse;
-and a mutation that restores unconditional `ssrPlanarDefer` must fail.
+`make oracle-preset-reference-check` on a GL4.3 display.
+
+Proposed gate, after ownership lands:
+
+- Arms: planar-only; planar+ordinary SSR with fallback off; fallback on and
+  exact repeat; SSR-off and planar-off controls; landmark moved/recolored;
+  warm producer skip, odd resize and same-size preset reload; tagged-pair and
+  transparent/refractive controls.
+- Require zero fallback IDs on exact-planar, wrong-plane, self-hit and rejected
+  edge pixels; byte-identical planar-owned HDR; no stale/aliased target
+  admission; and a predeclared eroded A-hole ROI with at least 64 pixels of the
+  correct A→B IDs and a landmark-correlated linear-RGB delta above 0.01 that is
+  absent in the negative arms. With the capture-exposure opt-in, an isolated
+  fallback signal should scale near 4× between exposure 0.5 and 2, not 16×.
+- Mutations that must fail: restore the multi-plane `receiveSSR` mask; restore
+  unconditional `ssrPlanarDefer`; substitute plane-0 depth; ignore the
+  generation; clamp edge UVs; permit a same-plane or second hit; use
+  straight-alpha blending on premultiplied output.
+
+Implementation order: ownership and coverage first, then the dedicated terminal
+hit and full-res resolve, then the beauty/source-map gate. No recursive planar
+claim, off-screen reconstruction, oracle beauty parity, tagged-pair rewrite or
+default/preset change.
 
 ## Known limits
 

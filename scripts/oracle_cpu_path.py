@@ -596,9 +596,11 @@ def render_gpu_reflection(bvh, materials, width, height, shadows=False):
 
 def render_gpu_reference(bvh, materials, width, height, bounces=2,
                          only=False, mirror_threshold=0.5):
-    #ai: GX-I167 — CPU contract for the standalone perfect-mirror reference.
+    #ai: GX-I167 — CPU contract for the standalone ideal-mirror reference.
     #   The GPU marks planar receivers; this fixture has no authored planar
     #   flags, so the shared fallback treats metalness >= threshold as a mirror.
+    #   The terminal ray after the budget is traced: a mirror hit there
+    #   contributes zero instead of an untraced sky sample.
     image = np.zeros((height, width, 3), dtype=np.float64)
     for y in range(height):
         for x in range(width):
@@ -606,7 +608,7 @@ def render_gpu_reference(bvh, materials, width, height, bounces=2,
             radiance = np.zeros(3, dtype=np.float64)
             first = True
             mirror_bounces = 0
-            for _bounce in range(4):
+            for _bounce in range(5):
                 hit = bvh.hit(origin, direction)
                 if hit is None:
                     if not first or not only:
@@ -623,17 +625,20 @@ def render_gpu_reference(bvh, materials, width, height, bounces=2,
                             metalness, roughness, shadows=False)
                         radiance += albedo * 0.12
                     break
+                triangle_points = bvh.triangles[triangle]
+                edge_a = triangle_points[1] - triangle_points[0]
+                edge_b = triangle_points[2] - triangle_points[0]
+                geometric = np.cross(edge_a, edge_b)
+                geometric /= max(float(np.linalg.norm(geometric)), 1.0e-12)
+                if float(np.dot(geometric, direction)) > 0.0:
+                    geometric = -geometric
                 if mirror_bounces >= bounces:
-                    reflected = direction - 2.0 * float(
-                        np.dot(direction, normal)) * normal
-                    reflected /= max(float(np.linalg.norm(reflected)), 1.0e-12)
-                    radiance += environment(reflected)
                     break
                 mirror_bounces += 1
                 direction = direction - 2.0 * float(
-                    np.dot(direction, normal)) * normal
+                    np.dot(direction, geometric)) * geometric
                 direction /= max(float(np.linalg.norm(direction)), 1.0e-12)
-                origin = point + normal * 1.0e-4
+                origin = point + geometric * 1.0e-4
                 first = False
             image[y, x] = radiance
     return image

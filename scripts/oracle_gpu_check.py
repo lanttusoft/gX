@@ -37,6 +37,7 @@ def capture(name, bounces=1, reflection=False, reference=False, only=False):
         "GX_T_ORACLE_GPU_REFERENCE_ALL": "1" if reference else "0",
         "GX_T_ORACLE_GPU_REFERENCE_ONLY": "1" if only else "0",
         "GX_T_ORACLE_GPU_REFERENCE_BOUNCES": str(bounces),
+        "GX_T_ORACLE_GPU_REFERENCE_TRACE": "1" if reference else "0",
         "GX_T_ORACLE_BOUNCE": "1",
         "GX_T_HDRDUMP": "1",
         "GX_HDRDUMP_FRAME": str(FRAME),
@@ -65,12 +66,14 @@ def capture(name, bounces=1, reflection=False, reference=False, only=False):
     #opencode: GX_FRAMES bounds the run at the dump frame (no screenshot flag).
     result = audit.run_scene("--reflectrow", env, width=WIDTH, height=HEIGHT,
                              fps=None, frames=FRAME, timeout=120, check=True,
-                             extra_args=("--preset", "2"))
+                             extra_args=("--preset", "2"), clean=True)
     if "user=430" not in result.stdout and "user=440" not in result.stdout \
             and "user=450" not in result.stdout and "user=460" not in result.stdout:
         raise RuntimeError("M5 requires an opt-in GL4.3+ context")
     if "compute compile OK" not in result.stdout:
         raise RuntimeError("M5 compute shader did not compile")
+    if reference and "ORACLE_REFERENCE:" not in result.stdout:
+        raise RuntimeError("M9 reference dispatch trace missing")
     if not os.path.isfile(target):
         raise RuntimeError("GPU HDR dump was not produced")
     with open(target, "rb") as stream:
@@ -80,7 +83,10 @@ def capture(name, bounces=1, reflection=False, reference=False, only=False):
         raise RuntimeError("invalid GPU HDR dump header")
     if payload.size != width * height * channels:
         raise RuntimeError("invalid GPU HDR dump payload size")
-    return payload.reshape(height, width, channels).copy()
+    image = payload.reshape(height, width, channels).copy()
+    if not np.isfinite(image).all():
+        raise RuntimeError("GPU HDR dump contains nonfinite pixels")
+    return image
 
 
 def main():
