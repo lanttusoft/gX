@@ -12,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXTURE = ROOT / "src/wrappers/texture.c"
+UPDATE = ROOT / "src/renderer/gfx/update.c"
 MODEL_H = ROOT / "src/renderer/gfx/model.h"
 MODEL_C = ROOT / "src/renderer/gfx/model.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
@@ -21,6 +22,7 @@ class TextureFilterContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.texture = TEXTURE.read_text()
+        cls.update = UPDATE.read_text()
         cls.model_h = MODEL_H.read_text()
         cls.model_c = MODEL_C.read_text()
         cls.editor = EDITOR.read_text()
@@ -32,6 +34,21 @@ class TextureFilterContract(unittest.TestCase):
         self.assertIn("gX_RHI_LINEAR_MIPMAP_LINEAR", body)
         self.assertIn("gX_RHI_LINEAR", body)
         self.assertIn("anisotropy =", body)
+
+    def test_anisotropic_2d_uses_rhi_min_mag(self):
+        start = self.texture.index(
+            "if ((target == 0 || target == gX_RHI_TEXTURE_2D)")
+        end = self.texture.index("if (target == 0)", start)
+        body = self.texture[start:end]
+        self.assertIn("filter < gX_TEXTURE_FILTER_ANISOTROPIC_4X", body)
+        self.assertIn("raylib_Texture_SetFilter", body)
+        self.assertIn("target = gX_RHI_TEXTURE_2D", self.texture[start:end + 80])
+
+    def test_asset_filter_trace_and_gate(self):
+        self.assertIn("GX_T_TEXTURE_FILTER_TRACE", self.update)
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("texture-filter-asset-check", makefile)
+        self.assertIn("texture_filter_asset_check.py", makefile)
 
     def test_global_filter_reaches_glb_material_maps(self):
         self.assertIn("materialFilter", self.model_h)

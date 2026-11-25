@@ -2250,6 +2250,21 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 tex->wrapper.filterChanged = true;
             }
             gX_RendererGFX_Texture_Update(tex);
+            if (getenv("GX_T_TEXTURE_FILTER_TRACE")
+                && tex->wrapper.loadingState.loaded
+                && tex->wrapper.texture.id > 0) {
+                gX_U32 id = tex->wrapper.texture.id;
+                gX_I32 minimum = gX_RHI_Tex_GetParam(id, gX_RHI_TEXTURE_2D,
+                    gX_RHI_TEXTURE_MIN_FILTER);
+                gX_I32 maximum = gX_RHI_Tex_GetParam(id, gX_RHI_TEXTURE_2D,
+                    gX_RHI_TEXTURE_MAG_FILTER);
+                gX_I32 anisotropy = gX_RHI_Tex_GetParam(id, gX_RHI_TEXTURE_2D,
+                    gX_RHI_TEXTURE_MAX_ANISOTROPY);
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "TEXTURE_FILTER: path=%s id=%u filter=%d min=%d mag=%d aniso=%d",
+                    tex->wrapper.path, id, tex->wrapper.filter,
+                    minimum, maximum, anisotropy);
+            }
         }
     }
 

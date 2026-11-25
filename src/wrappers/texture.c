@@ -325,10 +325,16 @@ gX_I0 gX_Texture_SetFilter(gX_Texture texture, gX_I32 filter) {
     //   "target doesn't match".
     gX_U32 target = gX_RHI_Tex_GetTarget(texture.id);
     if (target == gX_RHI_TEXTURE_2D_MULTISAMPLE) return;
-    if (target == 0 || target == gX_RHI_TEXTURE_2D) {
+    //ai: raylib's 2D anisotropic branch sets only the anisotropy limit and
+    //    leaves the loader's nearest min/mag in place. Route anisotropic 2D
+    //    through the RHI min/mag path below; keep raylib for point/bilinear/
+    //    trilinear, where its min/mag handling is correct.
+    if ((target == 0 || target == gX_RHI_TEXTURE_2D)
+        && filter < gX_TEXTURE_FILTER_ANISOTROPIC_4X) {
         raylib_Texture_SetFilter(texture, filter);
         return;
     }
+    if (target == 0) target = gX_RHI_TEXTURE_2D;
     gX_I32 minFilter = 0;
     gX_I32 magFilter = 0;
     gX_I32 anisotropy = 0;
