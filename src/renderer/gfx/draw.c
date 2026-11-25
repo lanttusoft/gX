@@ -1288,8 +1288,15 @@ gX_I0 gX_RendererGFX_Planar_DepthCleanup(gX_RendererGFX *gfx)
         gX_RHI_Tex_Delete(g_planarDepthTex);
         g_planarDepthTex = 0;
     }
+    for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
+        gX_U32 id = gfx->reflection.planarCoverageDepthTex[plane];
+        if (id > 0) gX_RHI_Tex_Delete(id);
+        gfx->reflection.planarCoverageDepthTex[plane] = 0;
+    }
     gfx->reflection.planarDepthWidth = 0;
     gfx->reflection.planarDepthHeight = 0;
+    gfx->reflection.planarCoverageWidth = 0;
+    gfx->reflection.planarCoverageHeight = 0;
 }
 
 //ai: GX-I168 — sample each filled plane's capture depth and report its range.
@@ -1324,6 +1331,27 @@ static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
             if (value > maximum) maximum = value;
             if (value < 0.999f) geometry++;
         }
+        gX_U64 coverageGeometry = 0;
+        gX_U64 holes = 0;
+        gX_U32 coverageTexture =
+            gfx->reflection.planarCoverageDepthTex[plane];
+        if (coverageTexture > 0) {
+            gX_F32 *coverage = (gX_F32 *)gX_Malloc(
+                (gX_U32)(count * sizeof(gX_F32)));
+            if (coverage) {
+                glBindTexture(GL_TEXTURE_2D, coverageTexture);
+                glGetTexImage(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT,
+                    GL_FLOAT, coverage);
+                for (gX_U64 index = 0; index < count; index++) {
+                    gX_F32 value = coverage[index];
+                    if (!isfinite(value)) continue;
+                    if (value < 0.999f) coverageGeometry++;
+                    if (value < 0.999f && value < pixels[index] - 0.002f)
+                        holes++;
+                }
+                gX_Free(coverage);
+            }
+        }
         gX_Free(pixels);
         gX_Texture color = (plane == 0)
             ? gfx->reflection.planar.wrapper.rt.texture
@@ -1349,10 +1377,12 @@ static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "PLANAR_DEPTH_STATS: frame=%llu plane=%d tex=%u size=%ux%u "
             "min=%.6f max=%.6f geometry=%llu finite=%llu "
+            "coverage_geometry=%llu holes=%llu "
             "color=%.6f,%.6f,%.6f",
             (unsigned long long)maindata.frameCount, plane, texture,
             width, height, minimum, maximum,
             (unsigned long long)geometry, (unsigned long long)finite,
+            (unsigned long long)coverageGeometry, (unsigned long long)holes,
             colorMean[0], colorMean[1], colorMean[2]);
     }
     glBindTexture(GL_TEXTURE_2D, (GLuint)previousTexture);
@@ -1681,6 +1711,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     : (planeIndex > 0)
                         ? &gfx->reflection.planarExtra[planeIndex - 1].wrapper.rt
                         : &gfx->reflection.planar.wrapper.rt;
+            gX_U32 captureFbo = 0;
+            gX_U32 captureColorDepth = 0;
+            gX_U32 coverageDepth = 0;
             //ai: extra planes and the bounce target allocate lazily at the
             //    live render size. A failed load skips that plane.
             if (bouncePass) {
@@ -1889,6 +1922,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gfx->reflection.planarDepthTex[0] = g_planarDepthTex;
                 gfx->reflection.planarDepthWidth = planarWidth;
                 gfx->reflection.planarDepthHeight = planarHeight;
+                captureFbo = s_planarFbo;
+                captureColorDepth = g_planarDepthTex;
                 gX_U32 curTex = gfx->reflection.planar.wrapper.rt.texture.id;
                 if (curTex != 0 && curTex != s_attachedTexId) {
                     gX_RHI_BindFBO(s_planarFbo);
@@ -1972,6 +2007,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 } else {
                     gX_RHI_BindFBO(s_mirrorFboB);
                 }
+                captureFbo = s_mirrorFboB;
+                captureColorDepth = depthTex;
                 gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
             }
             if (!gX_RHI_FBO_IsComplete()) {
@@ -1980,6 +2017,35 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     planeIndex);
                 gX_Drawing_EndTexture();
                 continue;
+            }
+            if (gfx->reflection.planarCoverageEnabled && !bouncePass
+                && pairCount != 2) {
+                coverageDepth =
+                    gfx->reflection.planarCoverageDepthTex[planeIndex];
+                gX_I32 cw = planeRT->texture.width;
+                gX_I32 ch = planeRT->texture.height;
+                if (coverageDepth == 0
+                    || (gX_I32)gfx->reflection.planarCoverageWidth != cw
+                    || (gX_I32)gfx->reflection.planarCoverageHeight != ch) {
+                    if (coverageDepth > 0) gX_RHI_Tex_Delete(coverageDepth);
+                    coverageDepth = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D,
+                        (const gX_I8 *)"planar_coverage_depth");
+                    gX_RHI_Tex_Storage2D(coverageDepth, gX_RHI_TEXTURE_2D, 1,
+                        gX_RHI_DEPTH_COMPONENT24, (gX_U32)cw, (gX_U32)ch);
+                    gX_RHI_Tex_Param(coverageDepth, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
+                    gX_RHI_Tex_Param(coverageDepth, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+                    gX_RHI_Tex_Param(coverageDepth, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
+                    gfx->reflection.planarCoverageDepthTex[planeIndex] =
+                        coverageDepth;
+                    gfx->reflection.planarCoverageWidth = (gX_U32)cw;
+                    gfx->reflection.planarCoverageHeight = (gX_U32)ch;
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PLANAR_COVERAGE_DEPTH: plane=%d tex=%u size=%dx%d",
+                        planeIndex, coverageDepth, cw, ch);
+                }
             }
             gX_RHI_Viewport(0, 0, (gX_I32)planeRT->texture.width, (gX_I32)planeRT->texture.height);
             gX_Drawing_Begin3D(mirrorCam);
@@ -2003,6 +2069,70 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     gX_RHI_UniformMatrix(gfx->shader.locations.matViewLoc, 1, 1, &rvM.m0);
                 if (gfx->shader.locations.matProjectionLoc >= 0)
                     gX_RHI_UniformMatrix(gfx->shader.locations.matProjectionLoc, 1, 1, &rpM.m0);
+            }
+            if (coverageDepth > 0) {
+                //ai: GX-I168 — coverage-only depth: include the other planar
+                //    receivers, exclude the source plane. The depth shader
+                //    reads matLightSpace, so point it at the mirror VP.
+                gX_Matrix covView = gX_Matrix_LookAt(mirrorCam.position,
+                    mirrorCam.target, mirrorCam.up);
+                gX_F32 covAspect = (gX_F32)maindata.renderWidth
+                    / (gX_F32)maindata.renderHeight;
+                gX_Matrix covProj = gX_Matrix_Perspective(
+                    mirrorCam.fovy * gX_DEG2RAD, covAspect,
+                    camera.frustum.near, camera.frustum.far);
+                gX_Matrix covVP = gX_Matrix_Multiply(covView, covProj);
+                gX_RHI_BindFBO(captureFbo);
+                gX_RHI_FBO_AttachTexture(coverageDepth,
+                    gX_RHI_DEPTH_ATTACHMENT, gX_RHI_TEXTURE_2D);
+                gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+                gX_RHI_Color_Mask(0, 0, 0, 0);
+                gX_I32 covPrevFront = (gX_I32)gX_RHI_CCW;
+                gX_RHI_GetIntegerv(gX_RHI_FRONT_FACE, &covPrevFront);
+                const gX_I8 *covFlip = getenv("GX_T_PLANAR_COVERAGE_FLIP");
+                gX_RHI_FrontFace((covFlip && covFlip[0] == '1')
+                    ? gX_RHI_CW : gX_RHI_CCW);
+                gX_Matrix covSavedSunVP = gfx->sun.camera.viewProjection;
+                gfx->sun.camera.viewProjection = covVP;
+                gX_I1 covSavedFrustum = gfx->state.ENABLE_FRUSTUM_CULLING;
+                gX_I1 covSavedOcclusion = gfx->state.ENABLE_OCCLUSION_CULLING;
+                gfx->state.ENABLE_FRUSTUM_CULLING = 0;
+                gfx->state.ENABLE_OCCLUSION_CULLING = 0;
+                gX_I32 covDrawn = 0;
+                gX_I32 covSkipped = 0;
+                GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, cmodel) {
+                    if (!cmodel->loaded) continue;
+                    if (!cmodel->params.planarReflection
+                        || gX_RendererGFX_Planar_IndexForModel(gfx, cmodel)
+                            == planeIndex) {
+                        covSkipped++;
+                        continue;
+                    }
+                    if (gfx_glass_post_capture(cmodel->params.enableRefraction,
+                            cmodel->params.enableBlending,
+                            cmodel->params.blendOpacity,
+                            gfx->state.shaderQuality)) {
+                        covSkipped++;
+                        continue;
+                    }
+                    covDrawn++;
+                    gX_RendererGFX_Model_Draw(cmodel, gfx, true);
+                }
+                if (getenv("GX_T_PLANAR_COVERAGE_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PLANAR_COVERAGE_DRAW: frame=%llu plane=%d "
+                        "fbo=%u depth=%u drawn=%d skipped=%d",
+                        (unsigned long long)maindata.frameCount, planeIndex,
+                        captureFbo, coverageDepth, covDrawn, covSkipped);
+                gfx->state.ENABLE_FRUSTUM_CULLING = covSavedFrustum;
+                gfx->state.ENABLE_OCCLUSION_CULLING = covSavedOcclusion;
+                gfx->sun.camera.viewProjection = covSavedSunVP;
+                gX_RHI_FrontFace((gX_U32)covPrevFront);
+                gX_RHI_Color_Mask(1, 1, 1, 1);
+                gX_RHI_BindFBO(captureFbo);
+                gX_RHI_FBO_AttachTexture(captureColorDepth,
+                    gX_RHI_DEPTH_ATTACHMENT, gX_RHI_TEXTURE_2D);
+                gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
             }
 
             //opencode: v0.1.30 — break the FEEDBACK LOOP: unit 19 (reflTex)

@@ -18,7 +18,9 @@ class PlanarOwnerTests(unittest.TestCase):
         for token in ("planarOwnerEnabled", "planarOwnerPass",
                       "planarOwnerFrame", "planarOwner",
                       "planarDepthTex", "planarDepthWidth",
-                      "planarDepthHeight"):
+                      "planarDepthHeight", "planarCoverageEnabled",
+                      "planarCoverageDepthTex", "planarCoverageWidth",
+                      "planarCoverageHeight"):
             self.assertIn(token, reflection)
         shader = (ROOT / "src/renderer/gfx/shader.h").read_text()
         for token in ("planarOwnerPassLoc", "planarOwnerIdLoc"):
@@ -61,11 +63,15 @@ class PlanarOwnerTests(unittest.TestCase):
         for token in ("PLANAR_OWNER_STATS:", "PLANAR_OWNER:",
                       "gX_RendererGFX_Planar_DrawOwner",
                       "PLANAR_DEPTH_STATS:", "GX_T_PLANAR_DEPTH_STATS",
-                      "gfx_planar_depth_stats",
+                      "GX_T_PLANAR_COVERAGE",
+                      "PLANAR_COVERAGE_DEPTH:", "PLANAR_COVERAGE_DRAW:",
+                      "coverage_geometry", "gfx_planar_depth_stats",
                       "gX_RendererGFX_Planar_DepthCleanup"):
             self.assertIn(token, draw)
         self.assertIn("gX_RendererGFX_Planar_DepthCleanup(gfx)",
             (ROOT / "src/renderer/gfx/load.c").read_text())
+        self.assertIn("gfx->reflection.planarCoverageEnabled",
+            (ROOT / "src/renderer/gfx/update.c").read_text())
 
     def test_fixture_and_thresholds(self):
         document = check.fixture()
@@ -78,9 +84,15 @@ class PlanarOwnerTests(unittest.TestCase):
         self.assertGreater(check.MIN_TOTAL_OWNER, check.MIN_FLAG_DROP)
         self.assertGreater(check.MIN_ONPLANE, 0)
         self.assertGreater(check.MIN_DEPTH_GEOMETRY, 0)
+        self.assertGreater(check.MIN_COVERAGE_HOLES, 0)
+        self.assertFalse(check.fixture(single_plane=True)
+                         ["models"][0]["params"]["planarReflection"])
+        self.assertTrue(check.fixture(single_plane=True)
+                        ["models"][1]["params"]["planarReflection"])
         self.assertTrue(check.DEPTH_RE.search(
             "PLANAR_DEPTH_STATS: frame=30 plane=0 tex=1 size=1024x768 "
             "min=0.500000 max=1.000000 geometry=10 finite=786432 "
+            "coverage_geometry=20 holes=5 "
             "color=0.500000,0.500000,0.500000"))
 
     def test_opt_in_target(self):

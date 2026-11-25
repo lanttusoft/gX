@@ -930,7 +930,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     }
 
     gX_RendererGFX_Shader_Update(&gfx->shader, gfx);
-    if (gfx->state.ENABLE_SHADOWS)
+    //ai: GX-I168 — the coverage-only depth pass needs the depth shader even
+    //    when the shadow producer is disabled.
+    if (gfx->state.ENABLE_SHADOWS || gfx->reflection.planarCoverageEnabled)
         gX_RendererGFX_Shader_Update(&gfx->depth, gfx);
     gX_RendererGFX_Shader_Update(&gfx->depthVisualizer, gfx);
     gX_RendererGFX_Shader_Update(&gfx->proceduralSky, gfx);

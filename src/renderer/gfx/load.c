@@ -188,10 +188,15 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->reflection.planarOwnerEnabled = 0;
     gfx->reflection.planarOwnerPass = 0;
     gfx->reflection.planarOwnerFrame = 0;
-    for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++)
+    for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
         gfx->reflection.planarDepthTex[plane] = 0;
+        gfx->reflection.planarCoverageDepthTex[plane] = 0;
+    }
     gfx->reflection.planarDepthWidth = 0;
     gfx->reflection.planarDepthHeight = 0;
+    gfx->reflection.planarCoverageEnabled = 0;
+    gfx->reflection.planarCoverageWidth = 0;
+    gfx->reflection.planarCoverageHeight = 0;
     //opencode: initialize SSR uniform locations to -1 (avoid uploading to loc 0 before caching)
     gfx->ssr.depthMapLoc = -1;
     gfx->ssr.colorMapLoc = -1;
@@ -708,6 +713,9 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         GX_GFX_RT_INIT_LDR(gfx, reflection.planarOwner);
         gfx->reflection.planarOwner.wrapper.loadingState.loadAsap =
             gfx->reflection.planarOwnerEnabled;
+        const gX_I8 *coverageHook = getenv("GX_T_PLANAR_COVERAGE");
+        gfx->reflection.planarCoverageEnabled =
+            coverageHook && coverageHook[0] == '1';
     }
 
     //opencode: SSR — shaders and RTs loaded but disabled by default (opt-in via preset or --gfx-enable)

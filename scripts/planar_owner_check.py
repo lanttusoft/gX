@@ -33,16 +33,18 @@ MIN_TOTAL_OWNER = 100000
 MIN_ONPLANE = 100000
 MIN_FLAG_DROP = 1000
 MIN_DEPTH_GEOMETRY = 1000
+MIN_COVERAGE_HOLES = 100
 STATS_RE = re.compile(
     r"PLANAR_OWNER_STATS: frame=(\d+) size=(\d+)x(\d+) "
     r"ids=([\d,]+) onplane=([\d,]+)")
 DEPTH_RE = re.compile(
     r"PLANAR_DEPTH_STATS: frame=(\d+) plane=(\d+) tex=(\d+) "
     r"size=(\d+)x(\d+) min=([-0-9.]+) max=([-0-9.]+) "
-    r"geometry=(\d+) finite=(\d+) color=([-0-9.]+),([-0-9.]+),([-0-9.]+)")
+    r"geometry=(\d+) finite=(\d+) coverage_geometry=(\d+) holes=(\d+) "
+    r"color=([-0-9.]+),([-0-9.]+),([-0-9.]+)")
 
 
-def fixture(planar_off=False):
+def fixture(planar_off=False, single_plane=False):
     data = json.loads(PRESET.read_text())
     data["state"].update({
         "ENABLE_SSR": False,
@@ -56,6 +58,9 @@ def fixture(planar_off=False):
     })
     if planar_off:
         data["models"][0]["params"]["planarReflection"] = False
+    if single_plane:
+        for index in (0, 2, 3, 4):
+            data["models"][index]["params"]["planarReflection"] = False
     return data
 
 
@@ -74,7 +79,7 @@ def read_hdr(path):
     return image
 
 
-def capture(run, tag, document, owner=True):
+def capture(run, tag, document, owner=True, coverage=True):
     directory = run / tag
     directory.mkdir()
     preset = run / (tag + ".json")
@@ -87,6 +92,7 @@ def capture(run, tag, document, owner=True):
         "GX_T_PLANAR_OWNER_STATS": "1" if owner else "0",
         "GX_T_PLANAR_OWNER_TRACE": "1" if owner else "0",
         "GX_T_PLANAR_DEPTH_STATS": "1" if owner else "0",
+        "GX_T_PLANAR_COVERAGE": "1" if coverage else "0",
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
         "GX_T_HDRDUMP": "1",
         "GX_HDRDUMP_FRAME": str(FRAME),
@@ -129,7 +135,7 @@ def stats(log, tag):
     return {"ids": values, "onplane": planes}
 
 
-def depth_stats(log, tag):
+def depth_stats(log, tag, min_planes=5):
     matches = DEPTH_RE.findall(log)
     if not matches:
         raise RuntimeError(f"{tag}: planar depth stats missing")
@@ -146,7 +152,9 @@ def depth_stats(log, tag):
         maximum = float(match[6])
         geometry = int(match[7])
         finite = int(match[8])
-        color = (float(match[9]), float(match[10]), float(match[11]))
+        coverage_geometry = int(match[9])
+        holes = int(match[10])
+        color = (float(match[11]), float(match[12]), float(match[13]))
         if width != WIDTH or height != HEIGHT:
             raise RuntimeError(f"{tag}: plane {plane} depth extent mismatch")
         if texture == 0:
@@ -157,11 +165,17 @@ def depth_stats(log, tag):
             raise RuntimeError(f"{tag}: plane {plane} depth range invalid")
         if geometry < 0 or geometry > finite:
             raise RuntimeError(f"{tag}: plane {plane} geometry count invalid")
+        if coverage_geometry < 0 or coverage_geometry > finite:
+            raise RuntimeError(f"{tag}: plane {plane} coverage count invalid")
+        if holes < 0 or holes > coverage_geometry:
+            raise RuntimeError(f"{tag}: plane {plane} hole count invalid")
         if not all(np.isfinite(value) for value in color):
             raise RuntimeError(f"{tag}: plane {plane} color mean nonfinite")
-        planes[plane] = (minimum, maximum, geometry, color)
-    if len(planes) < 5:
-        raise RuntimeError(f"{tag}: fewer than five depth planes ({len(planes)})")
+        planes[plane] = (minimum, maximum, geometry, coverage_geometry,
+                         holes, color)
+    if len(planes) < min_planes:
+        raise RuntimeError(
+            f"{tag}: fewer than {min_planes} depth planes ({len(planes)})")
     return planes
 
 
@@ -177,13 +191,15 @@ def main():
 
     owner, owner_log = capture(run, "owner", document, owner=True)
     repeat, repeat_log = capture(run, "owner_repeat", document, owner=True)
-    raster, raster_log = capture(run, "owner_off", document, owner=False)
+    raster, raster_log = capture(run, "owner_off", document, owner=False,
+        coverage=False)
     flag_off, flag_log = capture(
         run, "flag_off", fixture(planar_off=True), owner=True)
     ssr_document = fixture()
     ssr_document["state"]["ENABLE_SSR"] = True
     ssr_owner, _ = capture(run, "ssr_owner", ssr_document, owner=True)
-    ssr_off, _ = capture(run, "ssr_off", ssr_document, owner=False)
+    ssr_off, _ = capture(run, "ssr_off", ssr_document, owner=False,
+        coverage=False)
 
     first = stats(owner_log, "owner")
     second = stats(repeat_log, "owner_repeat")
@@ -193,8 +209,20 @@ def main():
     if depth != depth_repeat:
         raise RuntimeError("planar depth stats are not deterministic")
     depth_geometry = sum(value[2] for value in depth.values())
+    coverage_holes = sum(value[4] for value in depth.values())
     if depth_geometry < MIN_DEPTH_GEOMETRY:
         raise RuntimeError(f"planar depth geometry too small ({depth_geometry})")
+    if coverage_holes < MIN_COVERAGE_HOLES:
+        raise RuntimeError(
+            f"planar coverage holes too small ({coverage_holes})")
+    single_plane, single_log = capture(
+        run, "single_plane", fixture(single_plane=True), owner=True,
+        coverage=True)
+    single_depth = depth_stats(single_log, "single_plane", min_planes=1)
+    single_holes = sum(value[4] for value in single_depth.values())
+    if single_holes != 0:
+        raise RuntimeError(
+            f"single-plane coverage control has {single_holes} holes")
     if "PLANAR_OWNER_STATS:" in raster_log:
         raise RuntimeError("owner-off control emitted owner stats")
     if "PLANAR_OWNER_TRACE:" in raster_log:
@@ -238,6 +266,7 @@ def main():
           f"ids={','.join(str(value) for value in ids)} "
           f"onplane={','.join(str(value) for value in onplane[1:])} "
           f"depth_planes={len(depth)} depth_geometry={depth_geometry} "
+          f"coverage_holes={coverage_holes} single_holes={single_holes} "
           f"flag_drop={drop} beauty=identity ssr=identity repeat=identity")
     return 0
 
