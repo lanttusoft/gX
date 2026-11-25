@@ -619,6 +619,7 @@ static gX_I0 Pass_Run_Transparent(gX_RendererGFX *gfx, gX_RenderTexture *)
 static gX_I1 Pass_On_OracleGPU(gX_RendererGFX *gfx)
 {
     return (gX_RendererGFX_OracleGPU_Enabled()
+        || gX_RendererGFX_OracleGPU_ReferenceEnabled(gfx)
         || (gfx->oracleGpu.previewMode != GX_GFX_RAY_PREVIEW_RASTER
             && gX_RendererGFX_OracleGPU_Available()))
         && gfx->bloom.hdrScene.wrapper.loadingState.loaded;

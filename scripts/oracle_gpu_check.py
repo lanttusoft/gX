@@ -22,15 +22,21 @@ FRAME = 40
 EXPOSURE = 0.80
 
 
-def capture(name, bounces=1, reflection=False):
+def capture(name, bounces=1, reflection=False, reference=False, only=False):
     target = os.path.join(OUT, name + ".bin")
     env = audit.scene_env({
         #opencode: this gate is GL4.3-only, so it requests the opt-in context
         #   itself (the engine default stays GL3.3).
         "GX_GL43_CONTEXT": "1",
         "GX_T_ORACLE_GPU": "1",
-        "GX_T_ORACLE_GPU_REFLECTION": "1" if reflection else "0",
+        #opencode: the reflectrow fixture enables the material ladder only when
+        #   the reflection arm is on; the reference needs the same fixture.
+        "GX_T_ORACLE_GPU_REFLECTION": "1" if (reflection or reference) else "0",
         "GX_T_ORACLE_GPU_BOUNCES": str(bounces),
+        "GX_T_ORACLE_GPU_REFERENCE": "1" if reference else "0",
+        "GX_T_ORACLE_GPU_REFERENCE_ALL": "1" if reference else "0",
+        "GX_T_ORACLE_GPU_REFERENCE_ONLY": "1" if only else "0",
+        "GX_T_ORACLE_GPU_REFERENCE_BOUNCES": str(bounces),
         "GX_T_ORACLE_BOUNCE": "1",
         "GX_T_HDRDUMP": "1",
         "GX_HDRDUMP_FRAME": str(FRAME),

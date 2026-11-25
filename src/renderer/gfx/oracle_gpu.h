@@ -55,6 +55,11 @@ typedef struct gX_RendererGFX_OracleGPU {
     gX_U32  previewHeight;
     gX_U32  previewSamples;
     gX_I32  previewMode;
+    //ai: GX-I167 — standalone perfect-mirror reference controls.
+    gX_I32  referenceMode;
+    gX_I32  referenceOnly;
+    gX_I32  referenceBounces;
+    gX_I32  referenceAll;
     //opencode: cached GL4.3 array for per-mesh base-color texture sampling.
     gX_U32  albedoTextureArray;
     gX_U64  sceneSignature;
@@ -94,6 +99,10 @@ typedef struct gX_RendererGFX_OracleGPU {
     gX_I32  reflectionModeLoc;
     gX_I32  sampleIndexLoc;
     gX_I32  previewModeLoc;
+    gX_I32  referenceModeLoc;
+    gX_I32  referenceOnlyLoc;
+    gX_I32  referenceBouncesLoc;
+    gX_I32  referenceAllLoc;
     //opencode: compute sampler for the cached base-color texture array.
     gX_I32  albedoTextureArrayLoc;
 } gX_RendererGFX_OracleGPU;
@@ -101,6 +110,7 @@ typedef struct gX_RendererGFX_OracleGPU {
 gX_I0 gX_RendererGFX_OracleGPU_Init(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_OracleGPU_Available(gX_I0);
 gX_I1 gX_RendererGFX_OracleGPU_Enabled(gX_I0);
+gX_I1 gX_RendererGFX_OracleGPU_ReferenceEnabled(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_OracleGPU_Draw(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_OracleGPU_Present(gX_RendererGFX *gfx,
     gX_RenderTexture *outputRT);

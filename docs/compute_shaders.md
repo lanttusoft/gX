@@ -22,7 +22,9 @@ The C side must match:
   otherwise.
 - `oracle_gpu.c`: scene/accumulation images 0/1, triangle/BVH/index SSBOs
   2/3/4, dispatch `ceil(width/8) × ceil(height/8) × 1`, and the
-  `hasCompute && hasSSBO` gate.
+  `hasCompute && hasSSBO` gate. The opt-in M9 reference
+  (`GX_T_ORACLE_GPU_REFERENCE`) replaces the full-resolution HDR image and
+  runs a bounded perfect-mirror chain; it is independent of the M5/M8 hooks.
 - `particle.c`: particle SSBO 0, dispatch covering
   `[emitOffset, emitOffset+count)` in 64-wide groups, and the explicit
   “GPU path unavailable (no compute)” fallback.

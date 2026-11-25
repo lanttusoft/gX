@@ -10723,6 +10723,36 @@ static gX_I0 gfx_ray_preview_panel(gX_RendererGFX *gfx) {
         ImGui::TextDisabled("Raster view: preview idle.");
         return;
     }
+    //ai: GX-I167 — perfect-mirror reference for planar/SSR adjudication.
+    bool reference = gfx->oracleGpu.referenceMode ? true : false;
+    if (ImGui::Checkbox("Mirror reference", &reference)) {
+        gfx->oracleGpu.referenceMode = reference ? 1 : 0;
+        gfx->oracleGpu.previewSamples = 0;
+        gfx->oracleGpu.sampleSignature = 0;
+    }
+    if (reference) {
+        bool reflectionOnly = gfx->oracleGpu.referenceOnly ? true : false;
+        if (ImGui::Checkbox("Reflection only", &reflectionOnly)) {
+            gfx->oracleGpu.referenceOnly = reflectionOnly ? 1 : 0;
+            gfx->oracleGpu.previewSamples = 0;
+            gfx->oracleGpu.sampleSignature = 0;
+        }
+        int referenceBounces = gfx->oracleGpu.referenceBounces;
+        if (ImGui::SliderInt("Mirror bounces", &referenceBounces, 1, 4)) {
+            gfx->oracleGpu.referenceBounces = referenceBounces;
+            gfx->oracleGpu.previewSamples = 0;
+            gfx->oracleGpu.sampleSignature = 0;
+        }
+        bool referenceAll = gfx->oracleGpu.referenceAll ? true : false;
+        if (ImGui::Checkbox("All metal mirrors", &referenceAll)) {
+            gfx->oracleGpu.referenceAll = referenceAll ? 1 : 0;
+            gfx->oracleGpu.previewSamples = 0;
+            gfx->oracleGpu.sampleSignature = 0;
+        }
+        ImGui::TextWrapped("Planar receivers become perfect mirrors; two "
+            "bounces show mirror-in-mirror content. Reflection-only is black "
+            "outside the mirror chain.");
+    }
     if (ImGui::Button("Reset samples")) {
         gfx->oracleGpu.previewSamples = 0;
         gfx->oracleGpu.sampleSignature = 0;

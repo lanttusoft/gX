@@ -564,6 +564,35 @@ predictor with zero/single-axis isolation captures.
   0.0625 helps at ~37% cost. Production answer is TAA convergence, not
   finer marching.
 
+## Planar-to-SSR fallback (proposed)
+
+<!-- //ai: GX-I167 — reference before implementation; single extra bounce. -->
+A planar capture excludes planar receivers, so untagged planar-to-planar
+reflection is a **single-bounce beta limitation**; the tagged `mirrorPair` A/B
+path is the only supported mutual case. The useful fallback is screen-space:
+`hdrScene` already contains the other planar receiver's composited color, so an
+SSR ray from one planar receiver can hit it.
+
+The proposed slice is opt-in (`GX_T_PLANAR_SSR_FALLBACK=1`) and does not turn
+SSR on for every planar pixel:
+
+1. Bind the planar capture's depth/coverage mask even when the aux view is off.
+2. Keep exact planar ownership where the planar depth is valid.
+3. Where the planar capture is missing/covered by another planar receiver, let
+   one extra SSR bounce fill the hole.
+4. Keep planar-first ownership, confidence blending and a per-pixel source id
+   (planar vs SSR fallback); do not claim recursive planar.
+5. Fall through to probe/dynamic/sky only when the fallback misses off-screen.
+
+`resources/tools/axis_mirrors_ssr.json` is the fixture: five planar receivers,
+SSR on, aux view off, a reflective sphere and an axis model. The perfect-mirror
+oracle reference in `scripts/oracle_preset_reference.py` shows what the planar
+captures should contain, including mirror-in-mirror copies; run
+`make oracle-preset-reference-check` on a GL4.3 display. The gate plan is:
+planar-only misses the other mirror; planar+fallback shows it; SSR-off,
+planar-off and exact-repeat controls; no feedback/ghost or screen-edge reuse;
+and a mutation that restores unconditional `ssrPlanarDefer` must fail.
+
 ## Known limits
 
 - SSR structural ceiling: far faces absent from screen space (~74%).

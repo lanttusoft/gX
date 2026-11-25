@@ -104,7 +104,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `map.frag` | gfx | fragment | 330 | — | — | gates.toml, scripts/resource_deps.py, scripts/test_display_contract.py |
 | `map.vert` | gfx | vertex | 330 | — | — | scripts/resource_deps.py, src/resource/loaddefaults.c, src/wrappers/shader.c |
 | `model.vert` | gfx | vertex | 330 | — | — | src/resource/loaddefaults.c |
-| `oracle_gpu.comp` | core | compute | 430 | Paper 1 M5-M8 — GL4.3 BVH transport for the audit and editor preview. | — | src/renderer/gfx/oracle_gpu.c |
+| `oracle_gpu.comp` | core | compute | 430 | Paper 1 M5-M9 — GL4.3 BVH transport, surface bounces and perfect-mirror reference. | — | scripts/test_oracle_preset_reference_contract.py, src/renderer/gfx/oracle_gpu.c |
 | `planar_debug.frag` | debug | fragment | 330 | v0.1.33 - solid-color output for planar pipeline verification | — | src/renderer/gfx/draw.c |
 | `planar_debug.vert` | debug | vertex | 330 | v0.1.33 - minimal planar-reflection debug shader (pipeline proof) | — | src/renderer/gfx/draw.c |
 | `postprocess/aberration.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/postprocess/shader.c |

@@ -68,6 +68,7 @@ typedef struct gX_RendererGFX_OracleGPU_Triangle {
     gX_F32 uv1[4];
     gX_F32 uv2[4];
     gX_F32 textureUV[4];
+    gX_F32 flags[4];
 } gX_RendererGFX_OracleGPU_Triangle;
 
 typedef struct gX_RendererGFX_OracleGPU_Texture {
@@ -123,6 +124,61 @@ static gX_I1 gX_OracleGPU_ReflectionOn(gX_I0)
 {
     const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_REFLECTION");
     return gX_OracleGPU_HookOn() && hook && hook[0] != '0';
+}
+
+//ai: GX-I167 — perfect-mirror reference hooks. The reference is a standalone
+//    transport, not the additive M8 audit contribution, so it does not require
+//    GX_T_ORACLE_GPU=1; the compute pass still needs a GL4.3 context.
+static gX_I1 gX_OracleGPU_ReferenceOn(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_REFERENCE");
+    return hook && hook[0] != '0';
+}
+
+static gX_I1 gX_OracleGPU_ReferenceOnly(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_REFERENCE_ONLY");
+    return hook && hook[0] != '0';
+}
+
+static gX_I1 gX_OracleGPU_ReferenceAll(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_REFERENCE_ALL");
+    return hook && hook[0] != '0';
+}
+
+static gX_I32 gX_OracleGPU_ReferenceBounces(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_REFERENCE_BOUNCES");
+    gX_I32 count = hook ? (gX_I32)atoi((const char *)hook) : 2;
+    if (count < 1) count = 1;
+    if (count > 4) count = 4;
+    return count;
+}
+
+//opencode: env-only preview selection keeps the reference usable in a
+//   headless capture without serializing a diagnostic view into a preset.
+//   The mirror reference itself is a full-resolution HDR replacement; only an
+//   explicit preview hook routes it through the small editor preview target.
+static gX_I32 gX_OracleGPU_PreviewMode(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_PREVIEW");
+    if (hook && hook[0] != '\0' && hook[0] != '0') {
+        if (hook[0] == 's' || hook[0] == 'S')
+            return GX_GFX_RAY_PREVIEW_SIDE_BY_SIDE;
+        return GX_GFX_RAY_PREVIEW_RAY;
+    }
+    return GX_GFX_RAY_PREVIEW_RASTER;
+}
+
+static gX_U32 gX_OracleGPU_PreviewWidth(gX_I1 reference)
+{
+    const gX_I8 *hook = getenv("GX_T_ORACLE_GPU_PREVIEW_WIDTH");
+    gX_I32 width = hook ? (gX_I32)atoi((const char *)hook)
+        : (reference ? 960 : 320);
+    if (width < 160) width = 160;
+    if (width > 1920) width = 1920;
+    return (gX_U32)width;
 }
 
 static gX_F32v3 gX_OracleGPU_Normalize(gX_F32v3 value)
@@ -357,6 +413,8 @@ static gX_U64 gX_OracleGPU_SceneSignature(gX_RendererGFX *gfx)
         hash = gX_OracleGPU_HashValue(hash, &model->params.pos, sizeof(model->params.pos));
         hash = gX_OracleGPU_HashValue(hash, &model->params.rotation, sizeof(model->params.rotation));
         hash = gX_OracleGPU_HashValue(hash, &model->params.scale, sizeof(model->params.scale));
+        hash = gX_OracleGPU_HashValue(hash, &model->params.planarReflection,
+            sizeof(model->params.planarReflection));
         hash = gX_OracleGPU_HashValue(hash, &model->params.metalness,
             sizeof(model->params.metalness));
         hash = gX_OracleGPU_HashValue(hash, &model->params.roughness,
@@ -399,6 +457,15 @@ static gX_U64 gX_OracleGPU_SampleSignature(gX_RendererGFX *gfx,
 {
     gX_U64 hash = 14695981039346656037ULL;
     hash = gX_OracleGPU_HashValue(hash, &sceneSignature, sizeof(sceneSignature));
+    //ai: GX-I167 — reference controls reset progressive samples when changed.
+    hash = gX_OracleGPU_HashValue(hash, &gfx->oracleGpu.referenceMode,
+        sizeof(gfx->oracleGpu.referenceMode));
+    hash = gX_OracleGPU_HashValue(hash, &gfx->oracleGpu.referenceOnly,
+        sizeof(gfx->oracleGpu.referenceOnly));
+    hash = gX_OracleGPU_HashValue(hash, &gfx->oracleGpu.referenceBounces,
+        sizeof(gfx->oracleGpu.referenceBounces));
+    hash = gX_OracleGPU_HashValue(hash, &gfx->oracleGpu.referenceAll,
+        sizeof(gfx->oracleGpu.referenceAll));
     hash = gX_OracleGPU_HashValue(hash, &camera.render3D.position,
         sizeof(camera.render3D.position));
     hash = gX_OracleGPU_HashValue(hash, &camera.render3D.target,
@@ -710,6 +777,11 @@ static gX_I1 gX_OracleGPU_AppendModel(
                 sizeof(triangle.uv1));
             memcpy(triangle.uv2, (gX_F32[4]){uv2.x, uv2.y, 0.0f, 0.0f},
                 sizeof(triangle.uv2));
+            //ai: GX-I167 — planar ownership travels with the triangle so the
+            //    mirror reference does not need a second scene lookup.
+            memcpy(triangle.flags, (gX_F32[4]){
+                model->params.planarReflection ? 1.0f : 0.0f,
+                0.0f, 0.0f, 0.0f}, sizeof(triangle.flags));
             if (textureLayer > 0) {
                 for (gX_U32 textureIndex = 0; textureIndex < textureCount;
                      textureIndex++) {
@@ -800,6 +872,14 @@ static gX_I1 gX_OracleGPU_EnsureProgram(gX_RendererGFX *gfx)
     gpu->reflectionModeLoc = gX_RHI_GetUniformLocation(gpu->program, "reflectionMode");
     gpu->sampleIndexLoc = gX_RHI_GetUniformLocation(gpu->program, "sampleIndex");
     gpu->previewModeLoc = gX_RHI_GetUniformLocation(gpu->program, "previewMode");
+    gpu->referenceModeLoc = gX_RHI_GetUniformLocation(gpu->program,
+        "referenceMode");
+    gpu->referenceOnlyLoc = gX_RHI_GetUniformLocation(gpu->program,
+        "referenceOnly");
+    gpu->referenceBouncesLoc = gX_RHI_GetUniformLocation(gpu->program,
+        "referenceBounces");
+    gpu->referenceAllLoc = gX_RHI_GetUniformLocation(gpu->program,
+        "referenceAll");
     gpu->albedoTextureArrayLoc = gX_RHI_GetUniformLocation(gpu->program,
         "albedoTextureArray");
     return 1;
@@ -808,12 +888,25 @@ static gX_I1 gX_OracleGPU_EnsureProgram(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_OracleGPU_Init(gX_RendererGFX *gfx)
 {
     memset(&gfx->oracleGpu, 0, sizeof(gfx->oracleGpu));
+    //ai: GX-I167 — opt-in reference selects the preview transport by env so a
+    //    headless capture does not need an editor interaction.
+    gfx->oracleGpu.previewMode = gX_OracleGPU_PreviewMode();
+    gfx->oracleGpu.referenceMode = gX_OracleGPU_ReferenceOn() ? 1 : 0;
+    gfx->oracleGpu.referenceOnly = gX_OracleGPU_ReferenceOnly() ? 1 : 0;
+    gfx->oracleGpu.referenceBounces = gX_OracleGPU_ReferenceBounces();
+    gfx->oracleGpu.referenceAll = gX_OracleGPU_ReferenceAll() ? 1 : 0;
 }
 
 gX_I1 gX_RendererGFX_OracleGPU_Enabled(gX_I0)
 {
     return gX_OracleGPU_HookOn() && gX_RendererGFX_OracleGPU_Available()
         ? 1 : 0;
+}
+
+gX_I1 gX_RendererGFX_OracleGPU_ReferenceEnabled(gX_RendererGFX *gfx)
+{
+    return gfx && gfx->oracleGpu.referenceMode
+        && gX_RendererGFX_OracleGPU_Available() ? 1 : 0;
 }
 
 //opencode: one capability predicate shared by the editor and compute pass.
@@ -829,16 +922,19 @@ static gX_I1 gX_OracleGPU_EnsurePreviewTargets(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_OracleGPU *gpu = &gfx->oracleGpu;
     gX_I1 sideBySide = gpu->previewMode == GX_GFX_RAY_PREVIEW_SIDE_BY_SIDE;
-    gX_U32 width = sideBySide ? 160u : 320u;
+    gX_U32 baseWidth = gX_OracleGPU_PreviewWidth(gpu->referenceMode);
+    gX_U32 width = sideBySide ? baseWidth / 2u : baseWidth;
     gX_U32 displayWidth;
     gX_U32 height;
+    gX_U32 heightCap = gpu->referenceMode ? 1080u : 384u;
+    if (width < 80u) width = 80u;
     if (maindata.renderWidth <= 0 || maindata.renderHeight <= 0) return 0;
     displayWidth = (gX_U32)maindata.renderWidth / (sideBySide ? 2u : 1u);
     if (displayWidth == 0) return 0;
     height = (gX_U32)lroundf((gX_F32)width * (gX_F32)maindata.renderHeight
         / (gX_F32)displayWidth);
     if (height < 96) height = 96;
-    if (height > 384) height = 384;
+    if (height > heightCap) height = heightCap;
     if ((gpu->previewTexture > 0 || gpu->previewAccumTexture > 0)
         && (gpu->previewWidth != width || gpu->previewHeight != height)) {
         if (gpu->previewTexture > 0) {
@@ -964,8 +1060,13 @@ gX_I0 gX_RendererGFX_OracleGPU_Draw(gX_RendererGFX *gfx)
     gX_U64 sampleSignature;
     gX_I1 previewActive = gpu->previewMode != GX_GFX_RAY_PREVIEW_RASTER
         && gX_RendererGFX_OracleGPU_Available();
+    //ai: GX-I167 — the reference replaces the full-resolution HDR scene, so
+    //    the editor viewport, HDR dump and display transform all see it.
+    gX_I1 referenceActive = gpu->referenceMode
+        && gX_RendererGFX_OracleGPU_ReferenceEnabled(gfx);
 
-    if (!previewActive && !gX_RendererGFX_OracleGPU_Enabled()) return;
+    if (!previewActive && !referenceActive
+        && !gX_RendererGFX_OracleGPU_Enabled()) return;
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
     if (previewActive && !gX_OracleGPU_EnsurePreviewTargets(gfx)) return;
     if (!gX_OracleGPU_EnsureProgram(gfx)) return;
@@ -1158,6 +1259,11 @@ gX_I0 gX_RendererGFX_OracleGPU_Draw(gX_RendererGFX *gfx)
     gX_RHI_UniformInt(gpu->sampleIndexLoc,
         previewActive ? (gX_I32)gpu->previewSamples : 0);
     gX_RHI_UniformInt(gpu->previewModeLoc, previewActive ? 1 : 0);
+    gX_RHI_UniformInt(gpu->referenceModeLoc,
+        referenceActive ? 1 : 0);
+    gX_RHI_UniformInt(gpu->referenceOnlyLoc, gpu->referenceOnly);
+    gX_RHI_UniformInt(gpu->referenceBouncesLoc, gpu->referenceBounces);
+    gX_RHI_UniformInt(gpu->referenceAllLoc, gpu->referenceAll);
     gX_RHI_DispatchCompute((width + 7u) / 8u, (height + 7u) / 8u, 1);
     gX_RHI_MemoryBarrier(gX_RHI_SHADER_IMAGE_ACCESS_BARRIER_BIT
         | gX_RHI_TEXTURE_FETCH_BARRIER_BIT);
