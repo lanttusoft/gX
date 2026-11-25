@@ -12,6 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXTURE = ROOT / "src/wrappers/texture.c"
+GFX_TEXTURE = ROOT / "src/renderer/gfx/texture.c"
 UPDATE = ROOT / "src/renderer/gfx/update.c"
 MODEL_H = ROOT / "src/renderer/gfx/model.h"
 MODEL_C = ROOT / "src/renderer/gfx/model.c"
@@ -22,6 +23,7 @@ class TextureFilterContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.texture = TEXTURE.read_text()
+        cls.gfx_texture = GFX_TEXTURE.read_text()
         cls.update = UPDATE.read_text()
         cls.model_h = MODEL_H.read_text()
         cls.model_c = MODEL_C.read_text()
@@ -44,11 +46,31 @@ class TextureFilterContract(unittest.TestCase):
         self.assertIn("raylib_Texture_SetFilter", body)
         self.assertIn("target = gX_RHI_TEXTURE_2D", self.texture[start:end + 80])
 
+    def test_anisotropy_resets_on_downgrade(self):
+        start = self.texture.index(
+            "if ((target == 0 || target == gX_RHI_TEXTURE_2D)")
+        end = self.texture.index("if (target == 0)", start)
+        body = self.texture[start:end]
+        self.assertIn("gX_RHI_TEXTURE_MAX_ANISOTROPY, 1.0f", body)
+        self.assertIn("gX_I32 anisotropy = 1;", self.texture)
+
     def test_asset_filter_trace_and_gate(self):
         self.assertIn("GX_T_TEXTURE_FILTER_TRACE", self.update)
+        self.assertIn("GX_T_TEXTURE_FILTER_STEPS", self.update)
+        self.assertIn("GX_T_TEXTURE_FILTER_BIAS_STEPS", self.update)
         makefile = (ROOT / "Makefile").read_text()
         self.assertIn("texture-filter-asset-check", makefile)
         self.assertIn("texture_filter_asset_check.py", makefile)
+
+    def test_bias_only_replay_reaches_loaded_targets(self):
+        self.assertIn("filterLodBias", self.gfx_texture)
+        self.assertIn("biasDirty_", self.gfx_texture)
+        self.assertIn("gX_RHI_TEXTURE_LOD_BIAS, map->filterLodBias",
+                      self.gfx_texture)
+        self.assertIn("gX_RHI_TEXTURE_LOD_BIAS,\n                        gfx->state.mipmapBias",
+                      self.update)
+        gate = (ROOT / "scripts/texture_filter_asset_check.py").read_text()
+        self.assertIn("bias-replay=0.5,-0.5", gate)
 
     def test_global_filter_reaches_glb_material_maps(self):
         self.assertIn("materialFilter", self.model_h)

@@ -71,3 +71,25 @@ Two small fixtures, no renderer-default change:
 
 The GLFW backend remains the historical reference for a single-owner path;
 reviving it is a scope decision, not a prerequisite for these fixes.
+
+## Remediation log
+
+<!-- //ai: sampler-state slice of GX-I171. -->
+
+- **2026-11-25 — same-object sampler reset and bias replay.** Anisotropy is
+  reset to 1 on a point/bilinear/trilinear downgrade for 2D and registered
+  cube/array targets. The requested limit clamps to
+  `gX_RHI_Caps.maxAnisotropy`, detected from
+  `GL_EXT_texture_filter_anisotropic`, so an unsupported context skips the
+  extension parameter instead of emitting it. Bias-only changes now replay to
+  loaded render targets (per-target `filterLodBias`), late 2D loads inherit
+  the current bias, and filter/bias writes use the object's registered target
+  instead of hardcoded `GL_TEXTURE_2D`.
+  `GX_T_TEXTURE_FILTER_STEPS` and `GX_T_TEXTURE_FILTER_BIAS_STEPS` replay
+  deterministic steps on one live object;
+  `texture-filter-asset-check` witnesses `5/16 -> 2/1 -> 0/1 -> 5/16` and
+  `0.5 -> -0.5` target-bias replay.
+
+Remaining from the audit: the CPU fake-GL ownership/failure fixture, the
+split-FBO/state round-trip, the borrowed-shader fallback and the transactional
+allocation/MSAA contracts.

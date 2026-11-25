@@ -220,6 +220,7 @@
 #define gX_RHI_TEXTURE_LOD_BIAS                            0x8501   // GL_TEXTURE_LOD_BIAS
 #define gX_RHI_TEXTURE_MAG_FILTER                          0x2800   // GL_TEXTURE_MAG_FILTER
 #define gX_RHI_TEXTURE_MAX_ANISOTROPY                      0x84FE   // GL_TEXTURE_MAX_ANISOTROPY_EXT
+#define gX_RHI_MAX_TEXTURE_MAX_ANISOTROPY                  0x84FF   // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
 #define gX_RHI_TEXTURE_MAX_LEVEL                           0x813D   // GL_TEXTURE_MAX_LEVEL
 #define gX_RHI_TEXTURE_MIN_FILTER                          0x2801   // GL_TEXTURE_MIN_FILTER
 #define gX_RHI_TEXTURE_WIDTH                               0x1000   // GL_TEXTURE_WIDTH

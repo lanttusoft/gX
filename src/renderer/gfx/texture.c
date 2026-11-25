@@ -38,6 +38,7 @@
 #include "../../rhi/rhi_tex.h"
 #include "../../rhi/rhi_fbo.h"
 #include <stdlib.h>
+#include <math.h>
 //opencode: hunt - implicit-decl sweep
 
 //opencode: GL for glTexParameterf (LOD bias)
@@ -105,8 +106,13 @@ static gX_I0 gX_ApplyTexParamsToGL(gX_Texture tex, gX_I32 filter, gX_F32 lodBias
 {
     gX_Texture_SetFilter(tex, filter);
     if (tex.id > 0) {
-        gX_RHI_Tex_Bind(tex.id, gX_RHI_TEXTURE_2D);
-        gX_RHI_Tex_Paramf(tex.id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_LOD_BIAS, lodBias);
+        //ai: use the object's registered target instead of assuming 2D;
+        //    multisample targets reject sampler parameters entirely.
+        gX_U32 target = gX_RHI_Tex_GetTarget(tex.id);
+        if (target == gX_RHI_TEXTURE_2D_MULTISAMPLE) return;
+        if (target == 0) target = gX_RHI_TEXTURE_2D;
+        gX_RHI_Tex_Paramf(tex.id, (gX_I32)target, gX_RHI_TEXTURE_LOD_BIAS,
+            lodBias);
     }
 }
 
@@ -126,9 +132,30 @@ gX_I0 gX_RendererGFX_Textures_ApplyFilter(gX_RendererGFX *gfx)
     do { \
         gX_RendererGFX_RenderTexture *rt_ = &gfx->rtField; \
         gX_I32 oldFilter_ = rt_->filter; \
+        gX_F32 oldBias_ = rt_->filterLodBias; \
         rt_->filter = filter; \
-        if (rt_->wrapper.loadingState.loaded && oldFilter_ != filter) { \
+        rt_->filterLodBias = lodBias; \
+        gX_I1 filterDirty_ = oldFilter_ != filter; \
+        gX_I1 biasDirty_ = fabsf(oldBias_ - lodBias) > 0.0001f; \
+        if (rt_->wrapper.loadingState.loaded \
+            && (filterDirty_ || biasDirty_)) { \
             gX_ApplyTexParamsToGL(rt_->wrapper.rt.texture, filter, lodBias); \
+            if (getenv("GX_T_TEXTURE_FILTER_TRACE") \
+                && rt_->wrapper.rt.texture.id > 0) { \
+                gX_U32 id_ = rt_->wrapper.rt.texture.id; \
+                gX_TraceLog_GFX(gX_LOG_NOTICE, \
+                    "RT_FILTER: rt=%s frame=%llu id=%u filter=%d " \
+                    "min=%d mag=%d aniso=%d bias=%.4f", #rtField, \
+                    (unsigned long long)maindata.frameCount, id_, filter, \
+                    gX_RHI_Tex_GetParam(id_, gX_RHI_TEXTURE_2D, \
+                        gX_RHI_TEXTURE_MIN_FILTER), \
+                    gX_RHI_Tex_GetParam(id_, gX_RHI_TEXTURE_2D, \
+                        gX_RHI_TEXTURE_MAG_FILTER), \
+                    gX_RHI_Tex_GetParam(id_, gX_RHI_TEXTURE_2D, \
+                        gX_RHI_TEXTURE_MAX_ANISOTROPY), \
+                    gX_RHI_Tex_GetParamf(id_, gX_RHI_TEXTURE_2D, \
+                        gX_RHI_TEXTURE_LOD_BIAS)); \
+            } \
         } \
     } while(0)
 
@@ -186,8 +213,11 @@ gX_I0 gX_RendererGFX_Textures_ApplyFilter(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture *sunMap = (gX_RendererGFX_RenderTexture*)gfx->maps.data;
         if (sunMap && gfx->maps.amount > 0) {
             gX_I32 oldF = sunMap->filter;
+            gX_F32 oldB = sunMap->filterLodBias;
             sunMap->filter = filter;
-            if (sunMap->wrapper.loadingState.loaded && oldF != filter) {
+            sunMap->filterLodBias = lodBias;
+            if (sunMap->wrapper.loadingState.loaded
+                && (oldF != filter || fabsf(oldB - lodBias) > 0.0001f)) {
                 if (gfx->sun.camera.map) {
                     //opencode: color only — depth stays GL_NEAREST
                     gX_ApplyTexParamsToGL(gfx->sun.camera.map->texture, filter, lodBias);
@@ -208,8 +238,11 @@ gX_I0 gX_RendererGFX_Textures_ApplyFilter(gX_RendererGFX *gfx)
                 tw->filterChanged = true;
                 //opencode: apply LOD bias directly (not tracked by wrapper)
                 if (tw->texture.id > 0) {
-                    gX_RHI_Tex_Bind(tw->texture.id, gX_RHI_TEXTURE_2D);
-                    gX_RHI_Tex_Paramf(tw->texture.id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_LOD_BIAS, lodBias);
+                    gX_U32 target = gX_RHI_Tex_GetTarget(tw->texture.id);
+                    if (target == 0) target = gX_RHI_TEXTURE_2D;
+                    if (target != gX_RHI_TEXTURE_2D_MULTISAMPLE)
+                        gX_RHI_Tex_Paramf(tw->texture.id, (gX_I32)target,
+                            gX_RHI_TEXTURE_LOD_BIAS, lodBias);
                 }
             }
         }
@@ -328,6 +361,7 @@ gX_I32 gX_RendererGFX_RenderTexture_Init(gX_RendererGFX_RenderTexture *map) {
     map->wrapper.width = gX_GFX_SHADOW_CUBE_SIZE; //opencode: increased from 1024 for sharper shadows
     map->wrapper.height = gX_GFX_SHADOW_CUBE_SIZE;
     map->filter = gX_TEXTURE_FILTER_BILINEAR; //opencode: default, overridden by gfx->state.textureFilter
+    map->filterLodBias = 0.0f;
     map->dietFormat = 0;
     map->colorOnly = 0;
     map->dietEpoch = gX_RendererGFX_RT_DietEpoch();
@@ -530,6 +564,11 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
     }
     gX_Texture_SetWrap(map->wrapper.rt.texture, gX_TEXTURE_WRAP_CLAMP);
     gX_Texture_SetFilter(map->wrapper.rt.texture, map->filter);
+    //ai: a target loaded after the policy change must replay the current LOD
+    //    bias too, not only the filter mode.
+    if (map->wrapper.rt.texture.id > 0)
+        gX_RHI_Tex_Paramf(map->wrapper.rt.texture.id, gX_RHI_TEXTURE_2D,
+            gX_RHI_TEXTURE_LOD_BIAS, map->filterLodBias);
     if (map->wrapper.rt.id != 0)
         gX_RendererGFX_RT_TrackVram(map, effectiveFormat);
 

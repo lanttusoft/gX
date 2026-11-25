@@ -62,6 +62,7 @@ typedef struct gX_RHI_Caps {
     gX_I32 maxTextureSize;         // GL_MAX_TEXTURE_SIZE (largest square dimension)
     gX_I32 maxUniformComponents;   // GL_MAX_VERTEX_UNIFORM_COMPONENTS
     gX_I32 maxColorAttachments;    // GL_MAX_COLOR_ATTACHMENTS
+    gX_F32 maxAnisotropy;          // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT (<=1 = unsupported)
     gX_I1 isGLES;                  // OpenGL ES context (vs desktop GL)
     gX_I1 hasFBO;                  // framebuffer objects (GL 3.0+ / ES 3.0+)
     gX_I1 hasTransformFeedback;    // transform feedback (GL 3.0+ / ES 3.0+)

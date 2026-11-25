@@ -307,6 +307,14 @@ gX_I32 gX_RHI_Tex_GetParam(gX_U32 texId, gX_I32 target, gX_I32 pname) {
     return (gX_I32)value;
 }
 
+gX_F32 gX_RHI_Tex_GetParamf(gX_U32 texId, gX_I32 target, gX_I32 pname) {
+    GLfloat value = 0.0f;
+    if (texId == 0) return 0.0f;
+    glBindTexture((GLenum)target, texId);
+    glGetTexParameterfv((GLenum)target, (GLenum)pname, &value);
+    return (gX_F32)value;
+}
+
 gX_I32 gX_RHI_Tex_InternalFormat(gX_U32 texId, gX_I32 target) {
     GLint format = 0;
     gX_I32 previous = 0;

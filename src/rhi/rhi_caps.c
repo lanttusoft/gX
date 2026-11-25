@@ -112,6 +112,12 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
     gX_RHI_GetIntegerv(GL_MAX_TEXTURE_SIZE, &gX_Caps.maxTextureSize);
     gX_RHI_GetIntegerv(GL_MAX_VERTEX_UNIFORM_COMPONENTS, &gX_Caps.maxUniformComponents);
     gX_RHI_GetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &gX_Caps.maxColorAttachments);
+    //ai: anisotropic filtering is an extension limit, not a core version
+    //    feature; report 1 (unsupported) unless the extension is present.
+    gX_Caps.maxAnisotropy = 1.0f;
+    if (hasExt("GL_EXT_texture_filter_anisotropic"))
+        gX_RHI_GetFloatv(gX_RHI_MAX_TEXTURE_MAX_ANISOTROPY,
+            &gX_Caps.maxAnisotropy);
 
     // --- feature flags (hardware support, ignores user level gating) ---
     // Base FBO/transform-feedback features (GL 3.0+ / ES 3.0+):

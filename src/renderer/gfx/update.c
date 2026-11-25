@@ -28,6 +28,7 @@
 //   point-light orbit motion before light/shadow matrices are refreshed.
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <math.h>
 
 #include "../../common/log.h"
@@ -287,6 +288,66 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //opencode: file-scope one-shot flags — reset on RELOAD so freshly recreated
     //   SSAO maps get re-cleared after a resize
     static gX_I1 ssaoCleared = false;
+
+    //ai: GX-I171 sampler-transition witness — replay explicit filter/bias
+    //    steps on the same live objects so anisotropy reset and LOD-bias
+    //    replay are observable. Diagnostic only; unset in normal runs.
+    {
+        const gX_I8 *filterSteps = getenv("GX_T_TEXTURE_FILTER_STEPS");
+        static const gX_I8 *filterCursor = NULL;
+        static gX_I1 filterStarted = false;
+        static gX_I1 filterDone = false;
+        if (filterSteps && filterSteps[0] && !filterDone) {
+            if (!filterStarted) {
+                filterCursor = filterSteps;
+                filterStarted = true;
+            }
+            gX_I32 value = 0;
+            gX_I32 at = 0;
+            gX_I32 used = 0;
+            while (filterCursor && *filterCursor
+                && sscanf((const char *)filterCursor, "%d@%d%n",
+                    &value, &at, &used) == 2) {
+                if ((gX_I32)maindata.frameCount < at) break;
+                gfx->state.textureFilter = value;
+                gX_RendererGFX_Textures_ApplyFilter(gfx);
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "TEXTURE_FILTER_STEP: filter=%d at=%llu", value,
+                    (unsigned long long)maindata.frameCount);
+                filterCursor += used;
+                if (*filterCursor == ',') filterCursor++;
+                else filterDone = true;
+            }
+            if (filterCursor && !*filterCursor) filterDone = true;
+        }
+        const gX_I8 *biasSteps = getenv("GX_T_TEXTURE_FILTER_BIAS_STEPS");
+        static const gX_I8 *biasCursor = NULL;
+        static gX_I1 biasStarted = false;
+        static gX_I1 biasDone = false;
+        if (biasSteps && biasSteps[0] && !biasDone) {
+            if (!biasStarted) {
+                biasCursor = biasSteps;
+                biasStarted = true;
+            }
+            gX_F32 value = 0.0f;
+            gX_I32 at = 0;
+            gX_I32 used = 0;
+            while (biasCursor && *biasCursor
+                && sscanf((const char *)biasCursor, "%f@%d%n",
+                    &value, &at, &used) == 2) {
+                if ((gX_I32)maindata.frameCount < at) break;
+                gfx->state.mipmapBias = value;
+                gX_RendererGFX_Textures_ApplyFilter(gfx);
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "TEXTURE_BIAS_STEP: bias=%.4f at=%llu", value,
+                    (unsigned long long)maindata.frameCount);
+                biasCursor += used;
+                if (*biasCursor == ',') biasCursor++;
+                else biasDone = true;
+            }
+            if (biasCursor && !*biasCursor) biasDone = true;
+        }
+    }
 
     //opencode: detect texture filter changes and re-apply to all loaded textures
     {
@@ -2242,6 +2303,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //opencode: heap iteration for textures
     {
         GX_HEAP_FOREACH(gfx->textures, gX_RendererGFX_Texture, tex) {
+            gX_I1 wasLoaded = tex->wrapper.loadingState.loaded;
             //ai: newly loaded ordinary heap textures inherit the current policy without a settings toggle.
             if (!tex->wrapper.isSkybox && (!tex->wrapper.loadingState.loaded
                 || tex->wrapper.filter != gfx->state.textureFilter))
@@ -2250,6 +2312,17 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 tex->wrapper.filterChanged = true;
             }
             gX_RendererGFX_Texture_Update(tex);
+            if (!wasLoaded && tex->wrapper.loadingState.loaded
+                && tex->wrapper.texture.id > 0) {
+                //ai: a late load must inherit the current LOD bias, not wait
+                //    for the next global filter change.
+                gX_U32 target = gX_RHI_Tex_GetTarget(tex->wrapper.texture.id);
+                if (target == 0) target = gX_RHI_TEXTURE_2D;
+                if (target != gX_RHI_TEXTURE_2D_MULTISAMPLE)
+                    gX_RHI_Tex_Paramf(tex->wrapper.texture.id,
+                        (gX_I32)target, gX_RHI_TEXTURE_LOD_BIAS,
+                        gfx->state.mipmapBias);
+            }
             if (getenv("GX_T_TEXTURE_FILTER_TRACE")
                 && tex->wrapper.loadingState.loaded
                 && tex->wrapper.texture.id > 0) {
@@ -2260,10 +2333,14 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                     gX_RHI_TEXTURE_MAG_FILTER);
                 gX_I32 anisotropy = gX_RHI_Tex_GetParam(id, gX_RHI_TEXTURE_2D,
                     gX_RHI_TEXTURE_MAX_ANISOTROPY);
+                gX_F32 bias = gX_RHI_Tex_GetParamf(id, gX_RHI_TEXTURE_2D,
+                    gX_RHI_TEXTURE_LOD_BIAS);
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
-                    "TEXTURE_FILTER: path=%s id=%u filter=%d min=%d mag=%d aniso=%d",
-                    tex->wrapper.path, id, tex->wrapper.filter,
-                    minimum, maximum, anisotropy);
+                    "TEXTURE_FILTER: path=%s id=%u frame=%llu filter=%d "
+                    "min=%d mag=%d aniso=%d bias=%.4f",
+                    tex->wrapper.path, id,
+                    (unsigned long long)maindata.frameCount,
+                    tex->wrapper.filter, minimum, maximum, anisotropy, bias);
             }
         }
     }

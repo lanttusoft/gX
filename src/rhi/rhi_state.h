@@ -82,8 +82,9 @@ gX_I0 gX_RHI_Depth_Func(gX_U32 func);
 // Set polygon rasterization mode — wraps glPolygonMode (gX_RHI_FILL, gX_RHI_LINE, gX_RHI_POINT).
 gX_I0 gX_RHI_PolygonMode(gX_U32 face, gX_U32 mode);
 
-// State queries — wraps glGetIntegerv, glGetBooleanv, glGetError
+// State queries — wraps glGetIntegerv, glGetFloatv, glGetBooleanv, glGetError
 gX_I0 gX_RHI_GetIntegerv(gX_U32 pname, gX_I32 *data);
+gX_I0 gX_RHI_GetFloatv(gX_U32 pname, gX_F32 *data);
 gX_I0 gX_RHI_GetBooleanv(gX_U32 pname, gX_I1 *data);
 gX_U32 gX_RHI_GetError(gX_I0);
 

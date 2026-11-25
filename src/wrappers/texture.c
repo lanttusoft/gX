@@ -325,6 +325,11 @@ gX_I0 gX_Texture_SetFilter(gX_Texture texture, gX_I32 filter) {
     //   "target doesn't match".
     gX_U32 target = gX_RHI_Tex_GetTarget(texture.id);
     if (target == gX_RHI_TEXTURE_2D_MULTISAMPLE) return;
+    gX_F32 maxAnisotropy = 1.0f;
+    if (texture.id > 0) {
+        maxAnisotropy = gX_RHI_GetCaps()->maxAnisotropy;
+        if (maxAnisotropy < 1.0f) maxAnisotropy = 1.0f;
+    }
     //ai: raylib's 2D anisotropic branch sets only the anisotropy limit and
     //    leaves the loader's nearest min/mag in place. Route anisotropic 2D
     //    through the RHI min/mag path below; keep raylib for point/bilinear/
@@ -332,12 +337,17 @@ gX_I0 gX_Texture_SetFilter(gX_Texture texture, gX_I32 filter) {
     if ((target == 0 || target == gX_RHI_TEXTURE_2D)
         && filter < gX_TEXTURE_FILTER_ANISOTROPIC_4X) {
         raylib_Texture_SetFilter(texture, filter);
+        //ai: raylib's point/bilinear/trilinear branches never clear a previous
+        //    anisotropy limit; reset the same object so a downgrade is total.
+        if (texture.id && maxAnisotropy > 1.0f)
+            gX_RHI_Tex_Paramf(texture.id, gX_RHI_TEXTURE_2D,
+                gX_RHI_TEXTURE_MAX_ANISOTROPY, 1.0f);
         return;
     }
     if (target == 0) target = gX_RHI_TEXTURE_2D;
     gX_I32 minFilter = 0;
     gX_I32 magFilter = 0;
-    gX_I32 anisotropy = 0;
+    gX_I32 anisotropy = 1;
     switch (filter) {
         case gX_TEXTURE_FILTER_POINT:
             minFilter = texture.mipmaps > 1
@@ -365,6 +375,8 @@ gX_I0 gX_Texture_SetFilter(gX_Texture texture, gX_I32 filter) {
             magFilter = gX_RHI_LINEAR;
             anisotropy = filter == gX_TEXTURE_FILTER_ANISOTROPIC_4X ? 4
                 : (filter == gX_TEXTURE_FILTER_ANISOTROPIC_8X ? 8 : 16);
+            if ((gX_F32)anisotropy > maxAnisotropy)
+                anisotropy = (gX_I32)maxAnisotropy;
             break;
         default: return;
     }
@@ -373,10 +385,11 @@ gX_I0 gX_Texture_SetFilter(gX_Texture texture, gX_I32 filter) {
             gX_RHI_TEXTURE_MIN_FILTER, minFilter);
         gX_RHI_Tex_Param(texture.id, (gX_I32)target,
             gX_RHI_TEXTURE_MAG_FILTER, magFilter);
-    }
-    if (anisotropy) {
-        gX_RHI_Tex_Paramf(texture.id, (gX_I32)target,
-            gX_RHI_TEXTURE_MAX_ANISOTROPY, (gX_F32)anisotropy);
+        //ai: always write the limit, including 1 for a non-anisotropic
+        //    downgrade, so no object keeps a stale anisotropy multiplier.
+        if (maxAnisotropy > 1.0f)
+            gX_RHI_Tex_Paramf(texture.id, (gX_I32)target,
+                gX_RHI_TEXTURE_MAX_ANISOTROPY, (gX_F32)anisotropy);
     }
 }
 

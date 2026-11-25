@@ -46,6 +46,9 @@ typedef struct gX_RendererGFX_RenderTexture {
     gX_RenderTexture_Wrapper wrapper;
     gX_I1 hdr;      // use HDR float16 format
     gX_I32 filter;  // texture filter to apply
+    //ai: last applied sampler LOD bias; lets a bias-only change replay to a
+    //    loaded target without forcing a filter change.
+    gX_F32 filterLodBias;
     gX_U32 stencilRbo; //opencode: stencil renderbuffer ID (0 = no stencil)
     //ai: compression-lab diet request — 0 keeps the legacy hdr/LDR format;
     //   colorOnly drops the unused depth attachment when the diet is on.
