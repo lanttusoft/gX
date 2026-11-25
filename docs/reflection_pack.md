@@ -628,9 +628,12 @@ depth buffer; non-planar models write zero but still occlude, and pair-tagged
 receivers are excluded. `planar-owner-check` on `axis_mirrors_ssr.json`
 reports five distinct ids (121,765 / 327,154 / 115,569 / 114,651 / 78,797
 pixels), on-plane counts equal to each id, a 121,765-pixel drop when one
-model's planar flag is disabled, exact beauty identity and exact repeat. The
-map has no beauty reader yet: coverage proof, the terminal screen-space hit,
-full-res resolve/composite and the committed-route source map remain.
+model's planar flag is disabled, exact beauty identity and exact repeat. Every
+captured plane now exposes sampleable D24 depth; the same gate reports five
+planes and 32,167 geometry pixels (floor and back wall; the wall/ceiling mirror
+views are sky-only). The map has no beauty reader yet: coverage proof, the
+terminal screen-space hit, full-res resolve/composite and the committed-route
+source map remain.
 
 `resources/tools/axis_mirrors_ssr.json` is the fixture: five planar receivers,
 SSR on, aux view off, a reflective sphere and an axis model. The ideal-mirror

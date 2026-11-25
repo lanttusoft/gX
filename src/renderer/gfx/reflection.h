@@ -128,6 +128,11 @@ typedef struct gX_RendererGFX_Reflection {
     gX_F32v3    planarNormal[GFX_PLANAR_MAX];
     gX_I1       planarFilled[GFX_PLANAR_MAX];
     gX_I32      planarCount;
+    //ai: GX-I168 — sampleable depth for every captured plane. The coverage
+    //    slice compares this capture depth against a coverage-only capture.
+    gX_U32      planarDepthTex[GFX_PLANAR_MAX];
+    gX_U32      planarDepthWidth;
+    gX_U32      planarDepthHeight;
     //ai: opt-in second-bounce target for one receiver plane. It samples only
     //    immutable first-bounce targets, so the hard two-bounce cap holds.
     gX_RendererGFX_RenderTexture planarBounce;

@@ -16,7 +16,9 @@ class PlanarOwnerTests(unittest.TestCase):
     def test_owner_fields_and_locations(self):
         reflection = (ROOT / "src/renderer/gfx/reflection.h").read_text()
         for token in ("planarOwnerEnabled", "planarOwnerPass",
-                      "planarOwnerFrame", "planarOwner"):
+                      "planarOwnerFrame", "planarOwner",
+                      "planarDepthTex", "planarDepthWidth",
+                      "planarDepthHeight"):
             self.assertIn(token, reflection)
         shader = (ROOT / "src/renderer/gfx/shader.h").read_text()
         for token in ("planarOwnerPassLoc", "planarOwnerIdLoc"):
@@ -57,8 +59,13 @@ class PlanarOwnerTests(unittest.TestCase):
         self.assertIn('"planar_owner"', pipeline)
         draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
         for token in ("PLANAR_OWNER_STATS:", "PLANAR_OWNER:",
-                      "gX_RendererGFX_Planar_DrawOwner"):
+                      "gX_RendererGFX_Planar_DrawOwner",
+                      "PLANAR_DEPTH_STATS:", "GX_T_PLANAR_DEPTH_STATS",
+                      "gfx_planar_depth_stats",
+                      "gX_RendererGFX_Planar_DepthCleanup"):
             self.assertIn(token, draw)
+        self.assertIn("gX_RendererGFX_Planar_DepthCleanup(gfx)",
+            (ROOT / "src/renderer/gfx/load.c").read_text())
 
     def test_fixture_and_thresholds(self):
         document = check.fixture()
@@ -70,6 +77,11 @@ class PlanarOwnerTests(unittest.TestCase):
         self.assertGreater(check.MIN_OWNER_PIXELS, 0)
         self.assertGreater(check.MIN_TOTAL_OWNER, check.MIN_FLAG_DROP)
         self.assertGreater(check.MIN_ONPLANE, 0)
+        self.assertGreater(check.MIN_DEPTH_GEOMETRY, 0)
+        self.assertTrue(check.DEPTH_RE.search(
+            "PLANAR_DEPTH_STATS: frame=30 plane=0 tex=1 size=1024x768 "
+            "min=0.500000 max=1.000000 geometry=10 finite=786432 "
+            "color=0.500000,0.500000,0.500000"))
 
     def test_opt_in_target(self):
         makefile = (ROOT / "Makefile").read_text()

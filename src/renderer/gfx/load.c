@@ -41,6 +41,7 @@
 #include "../../wrappers/wrappers.h"
 #include "../../rhi/rhi_buf.h"
 #include "load.h"
+#include "draw.h"
 #include "boilerplate.h"
 #include "bloom.h"
 #include "features.h"
@@ -187,6 +188,10 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->reflection.planarOwnerEnabled = 0;
     gfx->reflection.planarOwnerPass = 0;
     gfx->reflection.planarOwnerFrame = 0;
+    for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++)
+        gfx->reflection.planarDepthTex[plane] = 0;
+    gfx->reflection.planarDepthWidth = 0;
+    gfx->reflection.planarDepthHeight = 0;
     //opencode: initialize SSR uniform locations to -1 (avoid uploading to loc 0 before caching)
     gfx->ssr.depthMapLoc = -1;
     gfx->ssr.colorMapLoc = -1;
@@ -1215,6 +1220,7 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
         GX_GFX_RT_UNLOAD(gfx, reflection.planarExtra[planarIndex]);
     GX_GFX_RT_UNLOAD(gfx, reflection.planarBounce);
     GX_GFX_RT_UNLOAD(gfx, reflection.planarOwner);
+    gX_RendererGFX_Planar_DepthCleanup(gfx);
     gfx->reflection.planarCount = 0;
     gfx->reflection.planarBounceIndex = -1;
     GX_GFX_RT_UNLOAD(gfx, ssr.map);

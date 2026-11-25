@@ -32,9 +32,14 @@ MIN_OWNER_PIXELS = 1000
 MIN_TOTAL_OWNER = 100000
 MIN_ONPLANE = 100000
 MIN_FLAG_DROP = 1000
+MIN_DEPTH_GEOMETRY = 1000
 STATS_RE = re.compile(
     r"PLANAR_OWNER_STATS: frame=(\d+) size=(\d+)x(\d+) "
     r"ids=([\d,]+) onplane=([\d,]+)")
+DEPTH_RE = re.compile(
+    r"PLANAR_DEPTH_STATS: frame=(\d+) plane=(\d+) tex=(\d+) "
+    r"size=(\d+)x(\d+) min=([-0-9.]+) max=([-0-9.]+) "
+    r"geometry=(\d+) finite=(\d+) color=([-0-9.]+),([-0-9.]+),([-0-9.]+)")
 
 
 def fixture(planar_off=False):
@@ -81,6 +86,7 @@ def capture(run, tag, document, owner=True):
         "GX_T_PLANAR_OWNER": "1" if owner else "0",
         "GX_T_PLANAR_OWNER_STATS": "1" if owner else "0",
         "GX_T_PLANAR_OWNER_TRACE": "1" if owner else "0",
+        "GX_T_PLANAR_DEPTH_STATS": "1" if owner else "0",
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
         "GX_T_HDRDUMP": "1",
         "GX_HDRDUMP_FRAME": str(FRAME),
@@ -123,6 +129,42 @@ def stats(log, tag):
     return {"ids": values, "onplane": planes}
 
 
+def depth_stats(log, tag):
+    matches = DEPTH_RE.findall(log)
+    if not matches:
+        raise RuntimeError(f"{tag}: planar depth stats missing")
+    last_frame = max(int(match[0]) for match in matches)
+    planes = {}
+    for match in matches:
+        if int(match[0]) != last_frame:
+            continue
+        plane = int(match[1])
+        texture = int(match[2])
+        width = int(match[3])
+        height = int(match[4])
+        minimum = float(match[5])
+        maximum = float(match[6])
+        geometry = int(match[7])
+        finite = int(match[8])
+        color = (float(match[9]), float(match[10]), float(match[11]))
+        if width != WIDTH or height != HEIGHT:
+            raise RuntimeError(f"{tag}: plane {plane} depth extent mismatch")
+        if texture == 0:
+            raise RuntimeError(f"{tag}: plane {plane} depth texture missing")
+        if finite != WIDTH * HEIGHT:
+            raise RuntimeError(f"{tag}: plane {plane} depth is not finite")
+        if not (0.0 <= minimum <= maximum <= 1.0):
+            raise RuntimeError(f"{tag}: plane {plane} depth range invalid")
+        if geometry < 0 or geometry > finite:
+            raise RuntimeError(f"{tag}: plane {plane} geometry count invalid")
+        if not all(np.isfinite(value) for value in color):
+            raise RuntimeError(f"{tag}: plane {plane} color mean nonfinite")
+        planes[plane] = (minimum, maximum, geometry, color)
+    if len(planes) < 5:
+        raise RuntimeError(f"{tag}: fewer than five depth planes ({len(planes)})")
+    return planes
+
+
 def main():
     global OUT
     parser = argparse.ArgumentParser(description=__doc__)
@@ -146,6 +188,13 @@ def main():
     first = stats(owner_log, "owner")
     second = stats(repeat_log, "owner_repeat")
     off = stats(flag_log, "flag_off")
+    depth = depth_stats(owner_log, "owner")
+    depth_repeat = depth_stats(repeat_log, "owner_repeat")
+    if depth != depth_repeat:
+        raise RuntimeError("planar depth stats are not deterministic")
+    depth_geometry = sum(value[2] for value in depth.values())
+    if depth_geometry < MIN_DEPTH_GEOMETRY:
+        raise RuntimeError(f"planar depth geometry too small ({depth_geometry})")
     if "PLANAR_OWNER_STATS:" in raster_log:
         raise RuntimeError("owner-off control emitted owner stats")
     if "PLANAR_OWNER_TRACE:" in raster_log:
@@ -188,6 +237,7 @@ def main():
     print("PLANAR_OWNER_CHECK: PASS "
           f"ids={','.join(str(value) for value in ids)} "
           f"onplane={','.join(str(value) for value in onplane[1:])} "
+          f"depth_planes={len(depth)} depth_geometry={depth_geometry} "
           f"flag_drop={drop} beauty=identity ssr=identity repeat=identity")
     return 0
 

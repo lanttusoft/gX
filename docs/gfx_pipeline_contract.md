@@ -201,6 +201,9 @@ presentation / overlays / output
   receivers are excluded. The target is diagnostic ownership evidence only;
   no beauty path consumes it yet. The gate requires five distinct ids on
   `axis_mirrors_ssr.json`, exact beauty identity and a planar-flag control.
+  Every captured plane also exposes sampleable D24 depth;
+  `GX_T_PLANAR_DEPTH_STATS` reports per-plane min/max/geometry for the
+  coverage comparison.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
   weights planar/probe/cubemap radiance after the source lookup. The same
