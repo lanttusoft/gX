@@ -621,6 +621,17 @@ This remains an approximation: B's sampled color is its main-camera view, not
 the direction A's reflected ray requires. Gate on the screen-space-reachable
 subset and ownership/coverage, not pixel parity with the oracle reference.
 
+**Ownership slice implemented (2026-11-25).** `GX_T_PLANAR_OWNER=1` allocates a
+full-res RGBA8 map and an opt-in prepass. R is the authored plane index + 1, G
+is on-plane confidence. The prepass draws every opaque model into its own
+depth buffer; non-planar models write zero but still occlude, and pair-tagged
+receivers are excluded. `planar-owner-check` on `axis_mirrors_ssr.json`
+reports five distinct ids (121,765 / 327,154 / 115,569 / 114,651 / 78,797
+pixels), on-plane counts equal to each id, a 121,765-pixel drop when one
+model's planar flag is disabled, exact beauty identity and exact repeat. The
+map has no beauty reader yet: coverage proof, the terminal screen-space hit,
+full-res resolve/composite and the committed-route source map remain.
+
 `resources/tools/axis_mirrors_ssr.json` is the fixture: five planar receivers,
 SSR on, aux view off, a reflective sphere and an axis model. The ideal-mirror
 oracle reference in `scripts/oracle_preset_reference.py` shows what the planar
@@ -644,10 +655,10 @@ Proposed gate, after ownership lands:
   generation; clamp edge UVs; permit a same-plane or second hit; use
   straight-alpha blending on premultiplied output.
 
-Implementation order: ownership and coverage first, then the dedicated terminal
-hit and full-res resolve, then the beauty/source-map gate. No recursive planar
-claim, off-screen reconstruction, oracle beauty parity, tagged-pair rewrite or
-default/preset change.
+Implementation order: the ownership map is in place; coverage proof is next,
+then the dedicated terminal hit and full-res resolve, then the beauty/source
+map gate. No recursive planar claim, off-screen reconstruction, oracle beauty
+parity, tagged-pair rewrite or default/preset change.
 
 ## Known limits
 

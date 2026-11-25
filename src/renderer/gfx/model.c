@@ -2284,6 +2284,21 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         if (!depthMode && rshader->locations.ssrMaterialPassLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.ssrMaterialPassLoc,
                 gfx->ssr.materialPass ? 1 : 0);
+        //ai: GX-I168 — ownership prepass: authored plane id + on-plane validity.
+        if (!depthMode && rshader->locations.planarOwnerPassLoc >= 0) {
+            gX_I32 ownerId = 0;
+            if (gfx->reflection.planarOwnerPass
+                && model->params.planarReflection
+                && model->params.mirrorPair == 0) {
+                gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
+                if (plane >= 0 && plane < GFX_PLANAR_MAX) ownerId = plane + 1;
+            }
+            gX_Shader_SetValue_Int(shaderProg,
+                rshader->locations.planarOwnerPassLoc,
+                gfx->reflection.planarOwnerPass ? 1 : 0);
+            gX_Shader_SetValue_Int(shaderProg,
+                rshader->locations.planarOwnerIdLoc, ownerId);
+        }
 
         //opencode: Paper 1 M2 matte fixture — upload the specular gate at the
         //   draw boundary as well as the frame-global update. Reflection and

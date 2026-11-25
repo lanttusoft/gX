@@ -493,6 +493,20 @@ static gX_I0 Pass_Run_Labels(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_RHI_Debug_PopGroup();
     return;
 }
+//ai: GX-I168 — visible planar receiver/plane ownership prepass.
+static gX_I1 Pass_On_PlanarOwner(gX_RendererGFX *gfx)
+{
+    return gfx->reflection.planarOwnerEnabled
+        && gfx->reflection.planarOwner.wrapper.loadingState.loaded
+        && gfx->bloom.hdrScene.wrapper.loadingState.loaded;
+}
+static gX_I0 Pass_Run_PlanarOwner(gX_RendererGFX *gfx, gX_RenderTexture *)
+{
+    GX_PROFILE_ZONE_BEGIN("gfx:planar_owner");
+    gX_RendererGFX_Planar_DrawOwner(gfx);
+    GX_PROFILE_ZONE_END("gfx:planar_owner");
+    return;
+}
 static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
     //opencode: SSR inputs — color mips (rough-surface blur), sky LUT, Hi-Z chain.
@@ -1857,6 +1871,8 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     //   glass (no depth write - origins keep background depth, documented
     //   limitation); clusters/scene_copy/ssgi all run later, unaffected.
     {"transparent", NULL,               Pass_Run_Transparent, "hdrScene",             "hdrScene,refractionBg"},
+    //ai: GX-I168 — ownership is produced before SSR arbitration; no beauty reader yet.
+    {"planar_owner", Pass_On_PlanarOwner, Pass_Run_PlanarOwner, "models",             "planarOwner"},
     {"oracle_gpu",   Pass_On_OracleGPU,  Pass_Run_OracleGPU,   "hdrScene,models",      "hdrScene"},
     {"ssr_inputs",  NULL,               Pass_Run_SsrInputs,   "hdrScene",             "normalMap,mips,skyLut,fogLut,hiz"},
     {"ssr",         NULL,               Pass_Run_Ssr,         "hdrScene,hiz,LUTs",    "ssr.map"},

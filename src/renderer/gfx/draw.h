@@ -54,6 +54,7 @@ gX_I1 gX_RendererGFX_Sky_LutFresh(gX_RendererGFX *gfx, gX_I1 allowPrevious);
 gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx);
+gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_SSR_DumpMapStats(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Draw_Opaque(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx);

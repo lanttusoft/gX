@@ -586,6 +586,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         GX_GFX_RT_RELOAD(gfx, reflection.planar);
         gfx->reflection.planar.wrapper.width = maindata.renderWidth;
         gfx->reflection.planar.wrapper.height = maindata.renderHeight;
+        if (gfx->reflection.planarOwnerEnabled) {
+            GX_GFX_RT_RELOAD(gfx, reflection.planarOwner);
+            gfx->reflection.planarOwner.wrapper.width = maindata.renderWidth;
+            gfx->reflection.planarOwner.wrapper.height = maindata.renderHeight;
+            gfx->reflection.planarOwnerFrame = 0;
+        }
         GX_GFX_RT_RELOAD(gfx, ssr.map);
         {
             gX_I32 ssrDivisor = gfx->ssr.resolutionDivisor;
@@ -1946,6 +1952,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_RenderTexture_Update(&gfx->ssr.sourceMap);
         gX_RendererGFX_Shader_Update(&gfx->ssr.sourceMapShader, gfx);
     }
+    if (gfx->reflection.planarOwnerEnabled)
+        gX_RendererGFX_RenderTexture_Update(&gfx->reflection.planarOwner);
     gX_RendererGFX_RenderTexture_Update(&gfx->debugVis.refractionBg);
     if (gfx->state.ENABLE_SSAO) {
         gX_RendererGFX_Shader_Update(&gfx->ssao.gtaoShader, gfx); //opencode: v0.3-M2

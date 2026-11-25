@@ -3232,6 +3232,79 @@ gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx)
             gfx->ssr.materialMap.wrapper.rt.texture.id);
 }
 
+//ai: GX-I168 — visible planar receiver/plane ownership probe. Draws every
+//    opaque model into a private depth buffer; planar models write plane id +
+//    on-plane confidence, non-planar models write zero but still occlude.
+gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx)
+{
+    if (!gfx || !gfx->reflection.planarOwnerEnabled
+        || !gfx->reflection.planarOwner.wrapper.loadingState.loaded) return;
+    gX_RendererGFX_Render ownerRender = gfx->second;
+    gX_Color clearOwner = (gX_Color){0, 0, 0, 0};
+    ownerRender.rt = &gfx->reflection.planarOwner.wrapper.rt;
+    ownerRender.clearColor = &clearOwner;
+    ownerRender.skipBlended = true;
+    ownerRender.skipOcclusion = true;
+    ownerRender.depthMap = false;
+    gX_Drawing_BeginTexture(*(ownerRender.rt));
+        gX_Drawing_ClearBG(clearOwner);
+        gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
+    gX_Drawing_EndTexture();
+    ownerRender.skipColorClear = true;
+    gX_I1 blendWasEnabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
+    gX_RHI_Disable(gX_RHI_BLEND);
+    gX_GL_State_Push();
+    gfx->reflection.planarOwnerPass = true;
+    gX_RendererGFX_Render_Draw(&ownerRender, gfx);
+    gfx->reflection.planarOwnerPass = false;
+    if (gfx->shader.locations.planarOwnerPassLoc >= 0)
+        gX_Shader_SetValue_Int(gfx->shader.shader,
+            gfx->shader.locations.planarOwnerPassLoc, 0);
+    gX_GL_State_Pop();
+    if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
+    gfx->reflection.planarOwnerFrame = maindata.frameCount;
+
+    if (getenv("GX_T_PLANAR_OWNER_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "PLANAR_OWNER: frame=%llu size=%ux%u",
+            (unsigned long long)maindata.frameCount,
+            gfx->reflection.planarOwner.wrapper.width,
+            gfx->reflection.planarOwner.wrapper.height);
+    if (getenv("GX_T_PLANAR_OWNER_STATS")) {
+        gX_U32 width = gfx->reflection.planarOwner.wrapper.width;
+        gX_U32 height = gfx->reflection.planarOwner.wrapper.height;
+        gX_U64 count = (gX_U64)width * (gX_U64)height;
+        gX_U8 *pixels = (gX_U8 *)gX_Malloc((gX_U32)(count * 4u));
+        if (!pixels) return;
+        gX_RHI_BindReadFBO(gfx->reflection.planarOwner.wrapper.rt.id);
+        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+        gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA,
+            gX_RHI_UNSIGNED_BYTE, pixels);
+        gX_RHI_UnbindReadFBO();
+        gX_U64 ids[GFX_PLANAR_MAX + 1] = {0};
+        gX_U64 onPlane[GFX_PLANAR_MAX + 1] = {0};
+        for (gX_U64 index = 0; index < count; index++) {
+            gX_U32 id = pixels[index * 4u];
+            if (id > GFX_PLANAR_MAX) id = 0;
+            ids[id]++;
+            if (pixels[index * 4u + 1u] > 127u) onPlane[id]++;
+        }
+        gX_Free(pixels);
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "PLANAR_OWNER_STATS: frame=%llu size=%ux%u "
+            "ids=%llu,%llu,%llu,%llu,%llu,%llu,%llu "
+            "onplane=%llu,%llu,%llu,%llu,%llu,%llu",
+            (unsigned long long)maindata.frameCount, width, height,
+            (unsigned long long)ids[0], (unsigned long long)ids[1],
+            (unsigned long long)ids[2], (unsigned long long)ids[3],
+            (unsigned long long)ids[4], (unsigned long long)ids[5],
+            (unsigned long long)ids[6],
+            (unsigned long long)onPlane[1], (unsigned long long)onPlane[2],
+            (unsigned long long)onPlane[3], (unsigned long long)onPlane[4],
+            (unsigned long long)onPlane[5], (unsigned long long)onPlane[6]);
+    }
+}
+
 //ai: opt-in native Hi-Z dump for the min-reduction known-answer gate.
 //    Writes level 0 and every reduced level as R32F rows in GL readback order.
 static gX_I0 gfx_hiz_dump_levels(gX_RendererGFX *gfx)

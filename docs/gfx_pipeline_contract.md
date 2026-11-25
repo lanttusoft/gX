@@ -194,6 +194,13 @@ presentation / overlays / output
   planar aux multiplies the captured sample by the current exposure. The
   legacy arm keeps the historical `E^2` planar geometry. Dynamic/probe captures
   remain a later slice.
+- The opt-in planar ownership probe (`GX_T_PLANAR_OWNER=1`) writes a
+  full-res RGBA8 target: R is the authored plane index + 1 and G is the
+  on-plane confidence. It draws every opaque model into a private depth
+  buffer; non-planar models write zero but still occlude, and pair-tagged
+  receivers are excluded. The target is diagnostic ownership evidence only;
+  no beauty path consumes it yet. The gate requires five distinct ids on
+  `axis_mirrors_ssr.json`, exact beauty identity and a planar-flag control.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
   weights planar/probe/cubemap radiance after the source lookup. The same

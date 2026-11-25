@@ -57,6 +57,9 @@ uniform int gX_PlanarClipEnabled = 0;
 uniform vec4 gX_PlanarClip = vec4(0.0, 1.0, 0.0, 0.0);
 uniform int ssrNormalPass = 0; //opencode: emit interpolated normal for opt-in SSR
 uniform int ssrMaterialPass = 0; //ai: GX-I164 — emit receiver F0 + source id
+//ai: GX-I168 — visible planar receiver/plane ownership probe.
+uniform int planarOwnerPass = 0;
+uniform int planarOwnerId = 0;
 uniform int enableLightingAmbient = 1;
 uniform int enableLightingDiffuse = 1;
 uniform int enableLightingSpecular = 1;
@@ -1594,6 +1597,18 @@ void main() {
             alpha = texture(albedoMap, coord).a;
         }
         if (alpha < alphaCutoff) discard;
+    }
+    if (planarOwnerPass == 1) {
+        //ai: GX-I168 — ownership-only draw: plane id + on-plane confidence.
+        //    Non-planar models write zero but still populate the owner depth.
+        float onPlane = 1.0 - smoothstep(0.01, 0.03,
+            abs(dot(fs_in.fragPosition, reflectionPlaneNormal)
+                - reflectionPlaneHeight));
+        finalColor = planarOwnerId > 0
+            ? vec4(float(planarOwnerId) / 255.0, onPlane, 0.0, 1.0)
+            : vec4(0.0);
+        outRoughness = 0.5;
+        return;
     }
     if ((enableMapParallax == 1) && (hasHeightMap == 1 || hasDetailHeightMap == 1)) {
         vec3 tanViewDir = normalize(fs_in.tangentViewPosition - fs_in.tangentFragPosition);

@@ -183,6 +183,10 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
         const gX_I8 *captureHook = getenv("GX_T_REFLECTION_CAPTURE_EXPOSURE");
         gfx->reflection.captureExposureEnabled = captureHook && captureHook[0] == '1';
     }
+    //ai: GX-I168 — opt-in visible planar ownership probe.
+    gfx->reflection.planarOwnerEnabled = 0;
+    gfx->reflection.planarOwnerPass = 0;
+    gfx->reflection.planarOwnerFrame = 0;
     //opencode: initialize SSR uniform locations to -1 (avoid uploading to loc 0 before caching)
     gfx->ssr.depthMapLoc = -1;
     gfx->ssr.colorMapLoc = -1;
@@ -692,6 +696,14 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gX_RendererGFX_RT_InitSized(&gfx->reflection.planarBounce, 0, 0, true);
     gfx->reflection.planarBounce.colorOnly = 1;
     gfx->reflection.planarBounceIndex = -1;
+    //ai: GX-I168 — opt-in owner target; full-res RGBA8 with its own depth.
+    {
+        const gX_I8 *ownerHook = getenv("GX_T_PLANAR_OWNER");
+        gfx->reflection.planarOwnerEnabled = ownerHook && ownerHook[0] == '1';
+        GX_GFX_RT_INIT_LDR(gfx, reflection.planarOwner);
+        gfx->reflection.planarOwner.wrapper.loadingState.loadAsap =
+            gfx->reflection.planarOwnerEnabled;
+    }
 
     //opencode: SSR — shaders and RTs loaded but disabled by default (opt-in via preset or --gfx-enable)
     GX_GFX_RT_INIT_HDR(gfx, ssr.map);
@@ -1202,6 +1214,7 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     for (gX_I32 planarIndex = 0; planarIndex < GFX_PLANAR_MAX - 1; planarIndex++)
         GX_GFX_RT_UNLOAD(gfx, reflection.planarExtra[planarIndex]);
     GX_GFX_RT_UNLOAD(gfx, reflection.planarBounce);
+    GX_GFX_RT_UNLOAD(gfx, reflection.planarOwner);
     gfx->reflection.planarCount = 0;
     gfx->reflection.planarBounceIndex = -1;
     GX_GFX_RT_UNLOAD(gfx, ssr.map);

@@ -136,6 +136,12 @@ typedef struct gX_RendererGFX_Reflection {
     gX_F32v3    planarBounceNormal;
     gX_I1       planarBounceFilled;
     gX_I32      planarBounceIndex;
+    //ai: GX-I168 — visible receiver/plane ownership probe. R = plane id + 1,
+    //    G = on-plane confidence; the gate reads it before beauty arbitration.
+    gX_I1       planarOwnerEnabled;
+    gX_I1       planarOwnerPass;
+    gX_U64      planarOwnerFrame;
+    gX_RendererGFX_RenderTexture planarOwner;
 } gX_RendererGFX_Reflection;
 
 struct gX_RendererGFX;
