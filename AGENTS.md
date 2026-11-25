@@ -135,7 +135,10 @@ never remove/prune worktrees or delete branches without explicit approval.
    run, and do not describe a beta as certified or release-grade.
 6. Leave tags, releases and publishing to the maintainer.
 7. When delegating to a GPT-family model, use the OpenAI provider
-   (`openai/gpt-*`), not a reseller or aggregator.
+   (`openai/gpt-*`), not a reseller or aggregator. For GPT-6.2 Sol audits,
+   the exact model ID is `openai/gpt-6.2-sol` (append the requested reasoning
+   variant, such as `#xhigh`); do not substitute a suffixed catalog variant or
+   another provider.
 
 <!-- //ai: advisory parallel-session coordination; never a hard lock or cleanup approval. -->
 ## Parallel sessions and the local agent bus
