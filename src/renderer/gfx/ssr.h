@@ -84,6 +84,8 @@ typedef struct gX_RendererGFX_SSR {
     gX_I1       materialPass;
     //ai: GX-I165 — source-map resolve target/lifetime.
     gX_I1       sourceMapEnabled;
+    //ai: GX-I155 — opt-in per-receiver local-probe fallback for SSR misses.
+    gX_I1       probeFallbackEnabled;
     gX_RendererGFX_Shader sourceMapShader;
 
     //opencode: shaders
@@ -104,6 +106,13 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  sourceMapHasMaterialLoc;
     gX_I32  sourceMapHasSsrLoc;
     gX_I32  sourceMapResLoc;
+    //ai: GX-I155 — receiver-local probe fallback inputs.
+    gX_I32  probeMapLoc[4];
+    gX_I32  probePosLoc[4];
+    gX_I32  probeCountLoc;
+    gX_I32  probeBoxLoc;
+    //ai: GX-I155 — forward planar ownership, independent of the aux view.
+    gX_I32  hasPlanarOwnerLoc;
     gX_I32  normalFallbackAngleLoc;             //opencode: opt-in edge fallback threshold
     gX_I32  normalLiftModeLoc;                  //opencode: opt-in lift-off experiment
     gX_I32  normalLiftHybridAngleLoc;           //opencode: hybrid lift angle threshold

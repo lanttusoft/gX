@@ -190,6 +190,14 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.sourceMapHasMaterialLoc = -1;
     gfx->ssr.sourceMapHasSsrLoc = -1;
     gfx->ssr.sourceMapResLoc = -1;
+    for (gX_U32 pi = 0; pi < 4; pi++) {
+        gfx->ssr.probeMapLoc[pi] = -1;
+        gfx->ssr.probePosLoc[pi] = -1;
+    }
+    gfx->ssr.probeCountLoc = -1;
+    gfx->ssr.probeBoxLoc = -1;
+    gfx->ssr.hasPlanarOwnerLoc = -1;
+    gfx->ssr.probeFallbackEnabled = 0;
     gfx->ssr.normalFallbackAngleLoc = -1;
     gfx->ssr.normalLiftModeLoc = -1;
     gfx->ssr.normalLiftHybridAngleLoc = -1;
@@ -702,7 +710,9 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     {
         const gX_I8 *f0Hook = getenv("GX_T_REFLECTION_F0");
         const gX_I8 *mapHook = getenv("GX_T_REFLECTION_SOURCE_MAP");
+        const gX_I8 *probeHook = getenv("GX_T_SSR_PROBE_FALLBACK");
         gfx->ssr.sourceMapEnabled = mapHook && mapHook[0] == '1';
+        gfx->ssr.probeFallbackEnabled = probeHook && probeHook[0] == '1';
         gfx->ssr.materialF0Enabled = f0Hook && f0Hook[0] == '1';
         gfx->ssr.materialBufferEnabled = gfx->ssr.materialF0Enabled
             || gfx->ssr.sourceMapEnabled;

@@ -1997,6 +1997,22 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.hasNormalMapLoc = gX_Shader_GetLocation(sh, "hasNormalMap");
             gfx->ssr.materialMapLoc = gX_Shader_GetLocation(sh, "materialMap");
             gfx->ssr.hasMaterialMapLoc = gX_Shader_GetLocation(sh, "hasMaterialMap");
+            //ai: GX-I155 — local probe fallback inputs.
+            {
+                static const gX_I8 *mapNames[4] = {
+                    (const gX_I8 *)"probeMap0", (const gX_I8 *)"probeMap1",
+                    (const gX_I8 *)"probeMap2", (const gX_I8 *)"probeMap3"};
+                static const gX_I8 *posNames[4] = {
+                    (const gX_I8 *)"probePos0", (const gX_I8 *)"probePos1",
+                    (const gX_I8 *)"probePos2", (const gX_I8 *)"probePos3"};
+                for (gX_U32 pi = 0; pi < 4; pi++) {
+                    gfx->ssr.probeMapLoc[pi] = gX_Shader_GetLocation(sh, mapNames[pi]);
+                    gfx->ssr.probePosLoc[pi] = gX_Shader_GetLocation(sh, posNames[pi]);
+                }
+            }
+            gfx->ssr.probeCountLoc = gX_Shader_GetLocation(sh, "probeCount");
+            gfx->ssr.probeBoxLoc = gX_Shader_GetLocation(sh, "probeBox");
+            gfx->ssr.hasPlanarOwnerLoc = gX_Shader_GetLocation(sh, "hasPlanarOwner");
             gfx->ssr.normalFallbackAngleLoc = gX_Shader_GetLocation(sh, "normalFallbackAngle");
             gfx->ssr.normalLiftModeLoc = gX_Shader_GetLocation(sh, "normalLiftMode");
             gfx->ssr.normalLiftHybridAngleLoc = gX_Shader_GetLocation(sh, "normalLiftHybridAngle");

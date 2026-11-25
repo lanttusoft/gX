@@ -29,10 +29,24 @@ uniform sampler2D planarMap;     //opencode: v0.3.4 auxview - mirrored-camera RT
 uniform int   hasPlanar = 0;      //opencode: v0.3.4 auxview enable
 uniform sampler2D planarDepthMap; // audit - mirror depth validity mask
 uniform int   hasPlanarDepth = 0; // audit - 1 when the depth mask is bound
+//ai: GX-I155 — current forward-planar ownership, independent of the aux view.
+uniform int   hasPlanarOwner = 0;
 uniform float planeDist = 0.075;  //opencode: v0.3.6 planar precision
 uniform vec3  planeNormal = vec3(0.0, 1.0, 0.0);  //opencode: v0.3.6
 uniform mat4  planarVP;          //opencode: v0.3.4 auxview - mirror-cam view-proj
 uniform samplerCube envMap;      //opencode: dynamic reflection cubemap (v0.1.11)
+//ai: GX-I155 — receiver-local probe fallback. Four baked probes are bound
+//    after the opaque pass; the shader selects the nearest two per pixel.
+uniform samplerCube probeMap0;
+uniform samplerCube probeMap1;
+uniform samplerCube probeMap2;
+uniform samplerCube probeMap3;
+uniform vec3 probePos0 = vec3(0.0);
+uniform vec3 probePos1 = vec3(0.0);
+uniform vec3 probePos2 = vec3(0.0);
+uniform vec3 probePos3 = vec3(0.0);
+uniform int probeCount = 0;
+uniform vec3 probeBox = vec3(50.0, 12.0, 50.0);
 uniform sampler2D velocityMap;   //opencode: M1-b velocity.w glass flag (unit 21)
 uniform int hasVelocityMap = 0;  //opencode: M1-b 1 when the velocity buffer is bound
 uniform int ssrGlassOn = 1;      //opencode: M1-b gate (GX_T_SSRGLASS=0 restores marching)
@@ -174,17 +188,92 @@ vec3 skyColorAt(vec3 dir) {
     return col;
 }
 
-//opencode: environment fallback (v0.1.11) - the dynamic reflection cubemap
-//   when available (captures geometry BEHIND the camera, which the screen-space
-//   buffers never contain), else the equirect sky LUT. The cubemap faces are
-//   cleared to flat sky color (no sun), so the analytic sun disc is added on
-//   the cubemap path ONLY: skyColorAt already carries the disc, and the old
-//   unconditional add painted it 2x with no env map.
-//opencode: env roughness - cubemap sampled at the same roughness LOD as
+//ai: GX-I155 — probe cube selection and exact ray/AABB projection. The
+//    forward path uses the same box half-extents; outside-box receivers keep
+//    the unprojected outgoing direction.
+vec3 probePosAt(int index) {
+    if (index == 0) return probePos0;
+    if (index == 1) return probePos1;
+    if (index == 2) return probePos2;
+    return probePos3;
+}
+
+vec3 probeCubeAt(int index, vec3 dir, float lod) {
+    if (index == 0) return textureLod(probeMap0, dir, lod).rgb;
+    if (index == 1) return textureLod(probeMap1, dir, lod).rgb;
+    if (index == 2) return textureLod(probeMap2, dir, lod).rgb;
+    return textureLod(probeMap3, dir, lod).rgb;
+}
+
+vec3 probeLookupDirection(vec3 origin, vec3 direction, vec3 center) {
+    vec3 localOrigin = origin - center;
+    if (any(greaterThan(abs(localOrigin), probeBox))) return direction;
+    float exitTime = 3.402823e38;
+    for (int axis = 0; axis < 3; axis++) {
+        if (direction[axis] != 0.0) {
+            float boundary = (direction[axis] > 0.0)
+                ? probeBox[axis] : -probeBox[axis];
+            exitTime = min(exitTime,
+                (boundary - localOrigin[axis]) / direction[axis]);
+        }
+    }
+    if (exitTime >= 3.402823e38) return direction;
+    vec3 lookup = localOrigin + direction * exitTime;
+    if (dot(lookup, lookup) == 0.0) return direction;
+    return lookup;
+}
+
+bool probeFallbackAt(vec3 origin, vec3 direction, float rough,
+    out vec3 color) {
+    color = vec3(0.0);
+    if (probeCount <= 0) return false;
+    float nearest = 3.402823e38;
+    float second = 3.402823e38;
+    int nearestIndex = -1;
+    int secondIndex = -1;
+    for (int i = 0; i < 4; i++) {
+        if (i >= probeCount) break;
+        float distance = length(origin - probePosAt(i));
+        if (distance < nearest) {
+            second = nearest;
+            secondIndex = nearestIndex;
+            nearest = distance;
+            nearestIndex = i;
+        } else if (distance < second) {
+            second = distance;
+            secondIndex = i;
+        }
+    }
+    if (nearestIndex < 0) return false;
+    vec3 lookupA = probeLookupDirection(origin, direction,
+        probePosAt(nearestIndex));
+    color = probeCubeAt(nearestIndex, lookupA, rough * 3.0);
+    if (secondIndex >= 0) {
+        float t = clamp((second - nearest) / 3.0, 0.0, 1.0);
+        float blendB = 0.5 * (1.0 - t);
+        if (blendB > 0.001) {
+            vec3 lookupB = probeLookupDirection(origin, direction,
+                probePosAt(secondIndex));
+            color = mix(color,
+                probeCubeAt(secondIndex, lookupB, rough * 3.0), blendB);
+        }
+    }
+    return true;
+}
+
+//opencode: environment fallback (v0.1.11) - local probes first when enabled,
+//   then the dynamic reflection cubemap (captures geometry BEHIND the camera),
+//   else the equirect sky LUT. The cubemap faces are cleared to flat sky color
+//   (no sun), so the analytic sun disc is added on the cubemap path ONLY:
+//   probes/skyColorAt already carry the authored sky.
+//opencode: env roughness - sources are sampled at the same roughness LOD as
 //   geometry hits (pxRough*3.0; faces carry generated mips like the scene
 //   color mips), so rough misses blur consistently with rough hits instead
 //   of staying mirror-sharp while geometry smears.
-vec3 envColorAt(vec3 dir, float rough) {
+vec3 envColorAt(vec3 origin, vec3 dir, float rough) {
+    vec3 probeColor = vec3(0.0);
+    if (probeFallbackAt(origin, dir, rough, probeColor))
+        return probeColor;
     if (hasEnvMap == 1) {
         vec3 col = textureLod(envMap, dir, rough * 3.0).rgb;
         vec3 sunN = normalize(sunDir);
@@ -1064,6 +1153,9 @@ void main() {
     bool firstSet = false;
     vec3 curDir = reflectDir;
     vec3 curStart = rayStart;
+    //ai: GX-I155 — the probe lookup uses the actual receiver origin, not the
+    //    lifted march start; bounces advance it to the preceding hit.
+    vec3 lookupOrigin = worldPos;
     //opencode: grazing water rays over the lake span many pixels per world
     //   unit; the default fine step accepts unstable silhouette crossings and
     //   creates a black/white impulse field. Keep normal SSR at its tuned step,
@@ -1091,7 +1183,7 @@ void main() {
     //   planar-defer for on-plane origins).
     if (ssrGlassOn == 1 && hasVelocityMap == 1
         && texture(velocityMap, uv).a < 0.5) {
-        vec3 gCol = envColorAt(reflectDir, pxRough);
+        vec3 gCol = envColorAt(worldPos, reflectDir, pxRough);
         if (hasFogLut == 1) {
             vec2 flUv = vec2(fract(atan(reflectDir.z, reflectDir.x) / (2.0 * PI)),
                              acos(clamp(reflectDir.y, -1.0, 1.0)) / PI);
@@ -1105,7 +1197,7 @@ void main() {
         float gAlpha = opacity * gFres * gFade * waterBlend;
         bool gOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                         && abs(dot(normal, planeNormal)) > 0.80;
-        if (ssrPlanarDefer == 1 && hasPlanar == 1 && gOnPlane) {
+        if (ssrPlanarDefer == 1 && hasPlanarOwner == 1 && gOnPlane) {
             finalColor = vec4(0.0);
             return;
         }
@@ -1151,6 +1243,7 @@ void main() {
             vec3 viewAtHit = normalize(mr.hitPos - cameraPos);
             vec3 outDir = normalize(reflect(viewAtHit, hn));
             curStart = mr.hitPos + outDir * (curStep * 2.0 * 0.75);
+            lookupOrigin = mr.hitPos;
             curDir = outDir;
             curStep = stepSize * 2.0;   //opencode: coarser steps for indirect bounces
             curMax = 48;
@@ -1172,7 +1265,7 @@ void main() {
                 //   fade (cap 0.6 keeps grazing floors from flashing the env).
                 //   v0.1.12: the hard 0.6 clamp was a kink at trav/reach=0.7
                 //   (brightness transition ring) - now a smooth taper.
-                vec3 col = envColorAt(curDir, pxRough);
+                vec3 col = envColorAt(lookupOrigin, curDir, pxRough);
                 //opencode: v0.3.8 - reflected sky gets the same fog as direct
                 //   sky: add the per-direction fog delta from the LUT (the
                 //   direct view's fog composite only covers the surface ray,
@@ -1335,7 +1428,7 @@ void main() {
     if (debugMode == 17) {
         //opencode: SSR lab - direct primary-ray environment sample, isolating
         //   cubemap/LUT content from screen-space hit sampling.
-        finalColor = vec4(envColorAt(reflectDir, pxRough), 1.0);
+        finalColor = vec4(envColorAt(worldPos, reflectDir, pxRough), 1.0);
         return;
     }
     if (debugMode == 18) {
@@ -1576,7 +1669,7 @@ void main() {
     //   misses: march approximations and full-strength sky escapes would
     //   overdraw the exact mirror (washout); aux content is the same RT
     //   the forward path already sampled, so nothing is lost.
-    if (ssrPlanarDefer == 1 && hasPlanar == 1 && originOnPlane) {
+    if (ssrPlanarDefer == 1 && hasPlanarOwner == 1 && originOnPlane) {
         finalColor = vec4(0.0);
         return;
     }

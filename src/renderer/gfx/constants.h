@@ -131,6 +131,12 @@ extern "C" {
                                             //   the SSR pass (never co-resident with a main-pass model
                                             //   draw); unit 30 is unsafe here (GX_T_CONTACTAPPLY binds it
                                             //   in the same per-model upload sequence).
+//ai: GX-I155 — SSR-pass-only local probe cubes. These units are bound after
+//    the opaque pass; the fog-copy/SSGI aliases are not sampled by SSR.
+#define gX_GFX_TEXUNIT_SSR_PROBE0    25
+#define gX_GFX_TEXUNIT_SSR_PROBE1    26
+#define gX_GFX_TEXUNIT_SSR_PROBE2    28
+#define gX_GFX_TEXUNIT_SSR_PROBE3    29
 #define gX_GFX_TEXUNIT_ORACLE_ALBEDO  29  // opencode: compute-only base-color texture array; pass-local alias.
 //ai: main-model terrain samplers; fog/compute aliases run in separate programs and passes.
 #define gX_GFX_TEXUNIT_TERRAIN_ALBEDO 28

@@ -1633,6 +1633,13 @@ reflection-source-map-check: all
 	python3 -m unittest discover -s scripts -p test_reflection_source_map_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_source_map -- python3 scripts/reflection_source_map_check.py
 
+#ai: GX-I155 — receiver-local SSR probe fallback.
+.PHONY: ssr-probe-fallback-check
+ssr-probe-fallback-check: all
+	@echo "== [gX CI] SSR probe fallback =="
+	python3 -m unittest discover -s scripts -p test_ssr_probe_fallback_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name ssr_probe_fallback -- python3 scripts/ssr_probe_fallback_check.py
+
 .PHONY: optical-hdr-check
 optical-hdr-check: all
 	@echo "== [gX CI] optical HDR placement =="

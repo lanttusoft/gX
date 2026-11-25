@@ -181,6 +181,13 @@ presentation / overlays / output
   is still skipped for F0-only scenes. `GX_T_REFLECTION_SOURCE_STATS=1` logs
   the per-id pixel counts. The map is debug-only: enabling it, with or without
   F0, leaves the rendered beauty viewport byte-identical.
+- SSR misses can use receiver-local probes with
+  `GX_T_SSR_PROBE_FALLBACK=1`: up to four baked probes bind to the SSR pass,
+  the shader selects the nearest two from the receiver world position, box-
+  projects the exit ray against the shared probe box and crossfades them.
+  Probes replace the global dynamic-cube/sky fallback only on misses; with
+  the flag off, the legacy camera-nearest probe route is preserved.
+  `GX_T_SSR_PROBE_TRACE` reports enabled/ready/count.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
   weights planar/probe/cubemap radiance after the source lookup. The same

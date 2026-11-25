@@ -69,13 +69,19 @@ and the grid remains opt-in/static. The box-projection candidate
 (`GX_PROBE_BOX_CORRECT`) is diagnostic and failed unchanged full-image
 budgets; it is not a drop-in fix.
 
-### First slice
+### First slice (implemented 2026-11-25)
 
-Reuse the existing probe grid and bind the receiver's nearest two probes,
-centers, boxes and blend weight into SSR. On an SSR miss, classify the reason,
-use the exact ray/AABB exit, and replace the global env fallback with the local
-probe when valid. Keep the dynamic cubemap and sky LUT as lower tiers and keep
-the slice opt-in.
+Opt-in `GX_T_SSR_PROBE_FALLBACK=1` binds up to four baked probes to the SSR
+pass. The shader selects the nearest two from the receiver world position,
+box-projects the exit ray against the shared probe box, and crossfades them
+0.5/0.5 at equal distance. Probes replace the global dynamic-cube/sky fallback
+only on misses; the default off path, missing-probe fallback and SSR-off route
+stay unchanged. `ssr-probe-fallback-check` measured a legacy-vs-per-pixel SSR
+delta of 0.011111, a probe-vs-none delta of 0.050300, a 4.091-mean /
+39,466-pixel image change, exact repeat and a forward control; forcing
+`probeCount=0` fails the gate. Miss-reason classification, per-pixel production
+arbitration, a planar-suppression witness and freshness generations remain
+later work.
 
 Proposed gate `ssr-probe-fallback`: an off-screen/behind-camera colored wall
 and an irregular metal receiver; SSR-only must show the global environment,

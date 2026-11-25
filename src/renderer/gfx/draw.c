@@ -2711,11 +2711,14 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         if (gfx->reflection.probeCount > 0 && maindata.frameCount >= 30) {
             //opencode: probe consumers mirror the cubemap gate (direct and
             //   planar models both sample the env cubemap now).
-            gX_I1 haveConsumer = false;
-            GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pm) {
-                if (!pm->loaded) continue;
-                if (pm->params.enableReflections || pm->params.planarReflection) {
-                    haveConsumer = true; break;
+            gX_I1 haveConsumer = gfx->state.ENABLE_SSR
+                && gfx->ssr.probeFallbackEnabled;
+            if (!haveConsumer) {
+                GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pm) {
+                    if (!pm->loaded) continue;
+                    if (pm->params.enableReflections || pm->params.planarReflection) {
+                        haveConsumer = true; break;
+                    }
                 }
             }
             gX_I1 needBake = !gfx->reflection.probesReady && haveConsumer;
@@ -3555,12 +3558,11 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //   (captures behind-camera geometry; sky LUT used only when unavailable)
             gX_I1 ssrHasEnv = (gfx->reflection.cubeUpdatedThisFrame && gfx->reflection.dynamicCubemap.id > 0);
             gX_Texture ssrEnvTex = gfx->reflection.dynamicCubemap;
-            //opencode: probe grid — SSR env fallback from the nearest baked
-            //   probe (better-centered than the mirror-camera capture for
-            //   off-screen near content; sky-dominated exits are unaffected).
-            //   envColorAt samples by direction only, so rebinding the shared
-            //   SSR_ENV slot needs no shader change and no new units.
-            if (gfx->reflection.probesReady && gfx->reflection.probeCount > 0) {
+            gX_I1 legacyProbe = 0;
+            //ai: GX-I155 — preserve the HEAD grid-on/fallback-off route.
+            if (!gfx->ssr.probeFallbackEnabled
+                && gfx->reflection.probesReady
+                && gfx->reflection.probeCount > 0) {
                 gX_F32 bestD = -1.0f;
                 for (gX_U32 epi = 0; epi < gfx->reflection.probeCount; epi++) {
                     gX_RendererGFX_Probe *ep = &gfx->reflection.probes[epi];
@@ -3572,15 +3574,69 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                         ssrEnvTex = ep->cube;
                     }
                 }
-                if (bestD >= 0.0f) ssrHasEnv = true;
+                if (bestD >= 0.0f) {
+                    ssrHasEnv = true;
+                    legacyProbe = 1;
+                }
             }
-            //opencode: SSR lab - force the sky-LUT miss path without changing
-            //   the scene's forward reflection state.
+            //opencode: SSR lab - force the dynamic-cube miss path without
+            //   changing the scene's forward reflection state.
             { const gX_I8 *se = getenv("GX_T_SSRENV"); if (se && se[0] == '0') ssrHasEnv = false; }
             if (gfx->ssr.envMapLoc >= 0 && ssrHasEnv)
                 gX_Shader_SetValue_CubemapSlot(sha, gfx->ssr.envMapLoc, ssrEnvTex, gX_GFX_TEXUNIT_SSR_ENV);
             if (gfx->ssr.hasEnvMapLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasEnvMapLoc, ssrHasEnv ? 1 : 0);
+            //ai: GX-I155 — receiver-local probe fallback. The shader selects the
+            //    nearest two baked probes per pixel and box-projects the exit
+            //    ray; this is opt-in so the default dynamic/sky path is unchanged.
+            {
+                static const gX_U32 probeUnits[4] = {
+                    gX_GFX_TEXUNIT_SSR_PROBE0, gX_GFX_TEXUNIT_SSR_PROBE1,
+                    gX_GFX_TEXUNIT_SSR_PROBE2, gX_GFX_TEXUNIT_SSR_PROBE3};
+                gX_RendererGFX_Probe *boundProbes[4] = {0};
+                gX_U32 probeCount = 0;
+                if (gfx->ssr.probeFallbackEnabled && gfx->reflection.probesReady) {
+                    for (gX_U32 epi = 0; epi < gfx->reflection.probeCount
+                        && probeCount < 4; epi++) {
+                        gX_RendererGFX_Probe *ep = &gfx->reflection.probes[epi];
+                        if (!ep->baked) continue;
+                        if (ep->cube.id == 0) continue;
+                        boundProbes[probeCount++] = ep;
+                    }
+                }
+                gX_Texture probeFallback = gfx->ibl.dummyCubemap;
+                if (probeCount > 0) probeFallback = boundProbes[0]->cube;
+                for (gX_U32 pi = 0; pi < 4; pi++) {
+                    gX_Texture cube = probeFallback;
+                    gX_F32v3 pos = {0.0f, 0.0f, 0.0f};
+                    if (pi < probeCount) {
+                        cube = boundProbes[pi]->cube;
+                        pos = boundProbes[pi]->pos;
+                    }
+                    if (cube.id > 0) {
+                        gX_RHI_Tex_BindOnUnit(cube.id, probeUnits[pi]);
+                        if (gfx->ssr.probeMapLoc[pi] >= 0) {
+                            gX_RHI_Shader_Use(sha.id);
+                            gX_RHI_UniformInt(gfx->ssr.probeMapLoc[pi],
+                                (gX_I32)probeUnits[pi]);
+                        }
+                    }
+                    if (gfx->ssr.probePosLoc[pi] >= 0)
+                        gX_RHI_Uniform_Vec3(gfx->ssr.probePosLoc[pi],
+                            pos.x, pos.y, pos.z);
+                }
+                if (gfx->ssr.probeCountLoc >= 0)
+                    gX_RHI_UniformInt(gfx->ssr.probeCountLoc, (gX_I32)probeCount);
+                if (gfx->ssr.probeBoxLoc >= 0)
+                    gX_RHI_Uniform_Vec3(gfx->ssr.probeBoxLoc, 50.0f, 12.0f, 50.0f);
+                if (getenv("GX_T_SSR_PROBE_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "SSR_PROBE: frame=%llu enabled=%d ready=%d count=%u legacy=%d fallback=%u",
+                        (unsigned long long)maindata.frameCount,
+                        (gX_I32)gfx->ssr.probeFallbackEnabled,
+                        (gX_I32)gfx->reflection.probesReady,
+                        probeCount, (gX_I32)legacyProbe, probeFallback.id);
+            }
             //opencode: M1-b — velocity.w glass flag for the env-escape
             //   (dedicated SSR unit: 21 collides with FOG_LUT later in
             //   this same draw; safe default when the map is missing =
@@ -3785,6 +3841,12 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 const char *ae = getenv("GX_PLANAR_AUX");
                 if (ae != NULL && ae[0] == '0') planarAuxOn = 0;
             }
+            //ai: GX-I155 — planar suppression follows a current forward-planar
+            //    capture, not the optional aux view.
+            if (gfx->ssr.hasPlanarOwnerLoc >= 0)
+                gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
+                    (gfx->reflection.filledThisFrame
+                        && gfx->reflection.planarCount > 0) ? 1 : 0);
             {
                 const gX_I8 *auxTrace = getenv("GX_SSR_AUX_TRACE");
                 if (auxTrace && auxTrace[0])
