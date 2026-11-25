@@ -29,16 +29,27 @@ All existing perf tooling applies unchanged: `--ai-screenshot-final`,
 ## Editor browse roots
 
 The GFX editor's asset browser indexes the same guest roots and adds an
-in-session manager: type a folder into **Add root** (the folder may hold
-`model/`/`models/` and `texture/`/`textures/` subdirectories, like the
-`GX_ASSETS` roots) and the browser rescans. Roots added this way persist in
-the locally generated `settings.json` under `resources/` (`toolAssetRoots`, colon-separated) so they survive
-restarts without touching any preset; **remove** drops one from the list.
+in-session manager: type any folder into **Add root** and the browser rescans.
+A root is a plain directory tree — `model/`/`models/` and `texture/`/`textures/`
+are optional. The browser indexes supported model and texture extensions
+recursively, so a flat pile of models or an arbitrary folder depth is visible
+in the same search box. Roots added this way persist in the locally generated
+`settings.json` under `resources/` (`toolAssetRoots`, colon-separated) so they
+survive restarts without touching any preset; **remove** drops one from the
+list. Scan listings are capped at 32,768 files per kind; larger roots log a
+warning instead of consuming the editor.
 
 Browsing is strictly read-in-place: assigned assets keep their external path,
 nothing is copied into the repository, and the copyright audit never sees
 foreign content — you can point the browser at an external asset tree, author with it
-locally, and keep those files out of gX entirely.
+locally, and keep those files out of gX entirely. Only runtime-supported
+extensions are indexed: GLB/GLTF/OBJ/IQM/VOX/M3D plus DAE as a visible
+source-only entry. FBX and Maya `.mb` are not runtime formats; convert them
+to GLB before adding them.
+
+The flat index is the current browser. A hierarchical directory view is a
+follow-up (see GX-I172 in [`ideas.md`](ideas.md)); the root-wide recursive
+index already makes an unstructured model pile searchable.
 
 ## Layer 1 — Guest roots
 

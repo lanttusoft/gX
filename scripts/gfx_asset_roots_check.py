@@ -41,12 +41,16 @@ def main():
             temp = Path(temporary)
             env_root = temp / "env_root"
             settings_root = temp / "settings_root"
+            flat_root = temp / "flat_root"
             (env_root / "model").mkdir(parents=True)
             (env_root / "texture").mkdir(parents=True)
             (settings_root / "model").mkdir(parents=True)
+            (flat_root / "pile" / "deeper").mkdir(parents=True)
             shutil.copyfile(PROBE, env_root / "model" / "envprobe.glb")
             shutil.copyfile(TEXTURE, env_root / "texture" / "envorb.png")
             shutil.copyfile(PROBE, settings_root / "model" / "settingsprobe.glb")
+            shutil.copyfile(PROBE, flat_root / "pile" / "deeper" / "flatprobe.glb")
+            shutil.copyfile(TEXTURE, flat_root / "pile" / "deeper" / "flatorb.png")
 
             #opencode: populate the generated-textures folder first — the
             #   browser's local texture grid must index it at startup.
@@ -64,7 +68,7 @@ def main():
                 environment = audit.scene_env({
                     "GX_FIXED_DT": "0.0166666667",
                     "GX_FRAMES": "60",
-                    "GX_ASSETS": str(env_root),
+                    "GX_ASSETS": f"{env_root}:{flat_root}",
                     "GX_GFX_ASSET_ROOT_ADD": str(settings_root),
                     "GX_ASSET_TRACE": "1",
                     "GX_GFX_TEXTURE_DIR": str(generated_dir),
@@ -81,12 +85,12 @@ def main():
                 raise RuntimeError("asset scan trace missing")
             roots, models, textures, guest_models, guest_textures, generated = (
                 int(value) for value in rows[-1])
-            if roots < 2:
+            if roots < 3:
                 raise RuntimeError(f"only {roots} guest root(s) indexed")
-            if guest_models < 2 or guest_textures < 1:
+            if guest_models < 3 or guest_textures < 2:
                 raise RuntimeError(
-                    f"guest assets missing from the index: "
-                    f"models={guest_models} textures={guest_textures}")
+                    "guest assets missing from the index (layout + flat "
+                    f"roots): models={guest_models} textures={guest_textures}")
             if models <= guest_models:
                 raise RuntimeError(
                     f"local resources missing from the index: {models} total "
@@ -102,8 +106,9 @@ def main():
     except (OSError, RuntimeError, ValueError) as error:
         print(f"GFX_ASSET_ROOTS_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
-    print("GFX_ASSET_ROOTS_CHECK: PASS GX_ASSETS and settings-backed browse "
-          f"roots indexed ({models} models / {textures} textures, "
+    print("GFX_ASSET_ROOTS_CHECK: PASS GX_ASSETS, settings-backed and "
+          "flat-tree browse roots indexed "
+          f"({models} models / {textures} textures, "
           f"{guest_models} guest models, {generated} generated)")
     return 0
 

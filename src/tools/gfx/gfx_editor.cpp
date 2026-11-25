@@ -538,6 +538,14 @@ static gX_RendererRaymarch *gfx_raymarch_active(gX_I0);
 
 #define GX_GFX_ASSET_SOURCE_CAP (GX_GFX_ASSET_ROOT_SOURCE_CAP * 2)
 #define GX_GFX_ASSET_THUMBNAIL_CAP 64
+//ai: guest roots are arbitrary trees, not a fixed model/ or texture/ layout.
+//    Index runtime-supported extensions recursively and cap the per-kind
+//    listing so an accidental giant root cannot exhaust the editor.
+#define GX_GFX_ASSET_MODEL_FILTER \
+    ".glb;.gltf;.obj;.iqm;.vox;.m3d;.dae"
+#define GX_GFX_ASSET_TEXTURE_FILTER \
+    ".png;.jpg;.jpeg;.bmp;.tga;.gif;.hdr;.qoi;.psd;.pic;.dds;.ktx"
+#define GX_GFX_ASSET_SCAN_FILE_CAP 32768
 enum {
     gX_GFX_ASSET_MODELS,
     gX_GFX_ASSET_TEXTURES
@@ -4039,20 +4047,35 @@ static gX_I0 gfx_assets_scan(gX_I0) {
         }
     }
     for (gX_U32 ri = 0; ri + 1 < s_assetSourceCount; ri++) {
-        gX_I8 modelDirectory[320];
-        gX_I8 textureDirectory[320];
-        for (gX_U32 di = 0; di < 2; di++) {
-            gX_U32 sourceIndex = (ri + 1) * 2 + di;
-            snprintf(modelDirectory, sizeof(modelDirectory), "%.*s/%s", 255,
-                s_assetGuestRoots[ri], modelDirectories[di]);
-            snprintf(textureDirectory, sizeof(textureDirectory), "%.*s/%s", 255,
-                s_assetGuestRoots[ri], textureDirectories[di]);
-            if (DirectoryExists(modelDirectory))
-                s_modelAssetSources[sourceIndex] = LoadDirectoryFilesEx(
-                    modelDirectory, "FILES*", true);
-            if (DirectoryExists(textureDirectory))
-                s_textureAssetSources[sourceIndex] = LoadDirectoryFilesEx(
-                    textureDirectory, "FILES*", true);
+        const gX_I8 *guestRoot = s_assetGuestRoots[ri];
+        gX_U32 sourceIndex = (ri + 1) * 2;
+        if (!DirectoryExists((const char *)guestRoot)) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "GfxEd: guest root is not a directory: %s", guestRoot);
+            continue;
+        }
+        //ai: no model/ or texture/ requirement — a guest root is a plain tree.
+        //    A flat pile of models or an arbitrary folder depth indexes the
+        //    same way; the existing search box filters the whole root.
+        gX_U32 modelCount = GetDirectoryFileCountEx(
+            (const char *)guestRoot, GX_GFX_ASSET_MODEL_FILTER, true);
+        if (modelCount > GX_GFX_ASSET_SCAN_FILE_CAP) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "GfxEd: guest model scan skipped (%u > %u files): %s",
+                modelCount, GX_GFX_ASSET_SCAN_FILE_CAP, guestRoot);
+        } else {
+            s_modelAssetSources[sourceIndex] = LoadDirectoryFilesEx(
+                (const char *)guestRoot, GX_GFX_ASSET_MODEL_FILTER, true);
+        }
+        gX_U32 textureCount = GetDirectoryFileCountEx(
+            (const char *)guestRoot, GX_GFX_ASSET_TEXTURE_FILTER, true);
+        if (textureCount > GX_GFX_ASSET_SCAN_FILE_CAP) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "GfxEd: guest texture scan skipped (%u > %u files): %s",
+                textureCount, GX_GFX_ASSET_SCAN_FILE_CAP, guestRoot);
+        } else {
+            s_textureAssetSources[sourceIndex + 1] = LoadDirectoryFilesEx(
+                (const char *)guestRoot, GX_GFX_ASSET_TEXTURE_FILTER, true);
         }
     }
     gfx_asset_sort_sources();
@@ -4521,7 +4544,7 @@ static gX_I0 gfx_asset_browser_window(gX_RendererGFX *gfx) {
             static gX_I8 rootInput[256] = {0};
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.62f);
             ImGui::InputTextWithHint("##gfxAssetRoot",
-                "Add asset root (folder with model/ or texture/)",
+                "Add asset root (any folder, recursive scan)",
                 rootInput, sizeof(rootInput));
             ImGui::SameLine();
             if (ImGui::Button("Add root")) {
@@ -11730,7 +11753,7 @@ static gX_I0 gfx_scene_sources_panel(gX_RendererGFX *gfx) {
     static gX_I8 rootInput[256] = {0};
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 92.0f);
     ImGui::InputTextWithHint("##sceneAssetRoot",
-        "Add asset root (model/ + texture/)", rootInput, sizeof(rootInput));
+        "Add asset root (any folder)", rootInput, sizeof(rootInput));
     ImGui::SameLine();
     if (ImGui::Button("Add root##scene") && rootInput[0]) {
         if (gfx_asset_settings_root_add(rootInput))
