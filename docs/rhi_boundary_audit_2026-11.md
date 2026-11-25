@@ -1,0 +1,73 @@
+# gX — RHI boundary audit
+
+<!-- //ai: read-only RHI boundary audit; remediation not implemented. -->
+
+Status: read-only audit at `fd2bb81`; no source or default change. The
+anisotropic 2D texture fix in that commit is confirmed.
+
+## Method
+
+Read-only `openai/gpt-6.2-sol` audit of the RHI (`src/rhi/`), the raylib
+backend (`src/backend/raylib/`), the wrapper seam (`src/wrappers/`) and the
+direct-GL sites in `src/renderer/gfx/`. No builds, unit tests or GPU gates
+were run by the auditor.
+
+Motivating case: `gX_Texture_SetFilter` delegated 2D textures to raylib's
+`SetTextureFilter`, whose anisotropic branch set only the anisotropy limit
+and left the loader's `GL_NEAREST` min/mag in place. The target-aware RHI
+path already set linear min/mag, but 2D never reached it. The runtime trace
+now reports filter 5, min/mag 9729 and limit 16.
+
+Historical context: the gameX GLFW backend was the single-owner path — GLFW
+created the context and input, gX owned GL state. [`backends.md`](backends.md)
+records it as roughly 3,800 lines of raylib modules replaced
+(draw2d/matrix/batch/text). The public tree currently ships only the raylib
+backend, so the dual-owner problem described here is the cost of that bridge,
+not a missing renderer feature.
+
+## Verdict
+
+No P0. gX has a GL façade rather than one owner of GL state and resource
+lifetime. The highest-risk boundary gaps are below; each is a candidate for
+a focused fixture before any renderer-default change.
+
+## P1 findings
+
+| Finding | Evidence | First test |
+| --- | --- | --- |
+| Borrowed raylib default shader can enter the owned hot-reload/raw registry and later be deleted. | `src/wrappers/shader.c:522`, `src/renderer/gfx/shader.c:417`, `src/common/shader_compiler.c:1372` | Inject initial compile/link failure then a valid edit; assert default ID/table and native text survive, no fallback enters the cache/owned registry, and a failed geometry stage is not admitted as V+F. |
+| Formatted RT teardown bypasses RHI target/unit/FBO bookkeeping; raylib deletes the currently attached depth and clears both FBO bindings. | `src/wrappers/texture.c:526`, `src/rhi/rhi_tex.c:329`, `src/backend/raylib/raylib_wrappers_texture.c:280` | CPU fake-GL: repeated create/reallocate/unload with name reuse, distinct read/draw bindings and a borrowed depth; check registry, cache and actual attachments. |
+| State save/restore is not a round trip: blend equations restore before factors; VAO/texture/sampler/scissor are not saved; FBOs restore through cached binds. | `src/rhi/gl_state.c:84`, `src/rhi/rhi_state.c:181`, `src/wrappers/drawing.c:288` | Seed asymmetric blend state, split FBOs, CW winding and program zero; round-trip native flush → RHI draw → restore and a nested scope. |
+| Sampler policy diverges: anisotropic → point/bilinear/trilinear does not reset the anisotropy limit; LOD-only changes skip loaded RTs; bias/filter code hardcodes 2D. | `src/wrappers/texture.c:321`, `src/renderer/gfx/update.c:293`, `src/renderer/gfx/texture.c:104` | Same-object point → 16× → trilinear → point, then bias-only edits and late load/resize; inspect min/mag, float anisotropy/bias, wrap and levels on 2D/cube/array/MSAA. |
+| Allocation failure is not transactional in CSM, Hi-Z and FBO-name paths; a partial tuple can be published. | `src/renderer/gfx/update.c:1052`, `src/renderer/gfx/update.c:1902`, `src/rhi/rhi_fbo.c:91` | Fail first/second texture, FBO name and attachment independently; assert no partial tuple, no default-FBO attachment, no leaked half on retry. |
+| MSAA depth resolve is not a complete contract: legacy unsized depth can be 32F; color failure is drained before the separate depth blit; the blit replaces both FBO bindings. | `src/renderer/gfx/texture.c:426`, `src/renderer/gfx/draw.c:166`, `src/rhi/rhi_fbo.c:223` | Extend `msaa-depth-resolve-check` with legacy depth, color failure and split bindings; verify actual color/depth pixels and binding postconditions. |
+| Unit tracking is advisory: one entry per unit cannot represent simultaneous 2D/cube/array binds; Hi-Z can sample an attached mip without isolation. | `src/rhi/gl_draw.c:505`, `src/wrappers/shader.c:916`, `src/renderer/gfx/draw.c:3622` | Per-draw fixture with two sampler types, slot aliases and an attached texture; compare Hi-Z with a CPU min pyramid on odd sizes. |
+
+## P2 findings
+
+- Mip/format metadata can disagree with storage; ordinary 2D filtering uses
+  raylib for point/bilinear/trilinear while cube/array use RHI; mip-less PNGs
+  fall back to linear for trilinear/anisotropic; immutable-level fallback
+  advertises levels it may not have generated.
+- Buffer/compute ownership is caller-side: VAO/EBO and index width are
+  part of the raylib ABI, no shared range/orphan contract, and barriers are
+  consumer-specific.
+- Shader cache/location contracts need cold/warm/invalid-binary and
+  recycled-ID negative tests.
+- Portability: GLES is not a working port; anisotropy has no capability
+  check; a complete FBO does not prove its depth is a sampleable texture;
+  the generic `0x502` benign label has no call attribution.
+- Validation logs rather than rejects and can itself change texture binding
+  state; scalar NaN injection is not type-aware.
+
+## First slice
+
+Two small fixtures, no renderer-default change:
+
+1. A CPU fake-GL ownership/failure test for the target registry, RT teardown
+   and borrowed-shader fallback.
+2. A strict GL 3.3 fixture for same-object sampler transitions, split-FBO
+   restore and a raylib/RHI state round-trip.
+
+The GLFW backend remains the historical reference for a single-owner path;
+reviving it is a scope decision, not a prerequisite for these fixes.
