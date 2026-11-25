@@ -1,0 +1,145 @@
+# gX — Reflection-pack debt audit
+
+<!-- //ai: read-only reflection debt audit; remediation not implemented. -->
+
+Date: 2026-11-26. Base: `5079a20`. Method: read-only `openai/gpt-6.2-sol`
+audit of the reflection source hierarchy and its implementation. No builds,
+gates or proofs were run. The audit is architecture/debt review, not a new
+fidelity claim.
+
+## Verdict
+
+**Overall: high debt, concentrated at the planar/SSR ownership boundary. No
+P0 established.**
+
+The pack has working producers, bounded modes and useful runtime witnesses.
+The main debt is that *a capture exists*, *a model requests planar* and *this
+visible pixel owns a valid planar sample* are treated as interchangeable.
+Forward shading, SSR defer, the owner prepass and the source visualizer can
+disagree at the same pixel.
+
+| Area | Debt | Concentration |
+|---|---|---|
+| Correctness | High | Curved/off-plane admission, wrong-plane fallback, aux overriding SSR |
+| Ownership/state | High | Plane-0 coupling, pair history, unequal freshness checks |
+| Gates | Moderate–high | Good isolated A/Bs; weak evidence at ownership transitions |
+| Design | High | Independent shading routes, not one source hierarchy |
+| Performance | Moderate | Late defer, broad six-face capture, extra depth/storage |
+| Docs | Moderate | Historical recipes and proposed invariants mixed with current behavior |
+
+## Implemented routes
+
+These are not one production priority chain. Captures run before opaque;
+water/transparency, owner/material diagnostics and SSR inputs follow; SSR
+renders into its own map; scene copy and HDR resolve follow. The legacy SSR
+composite is post-display.
+
+| Source | Ownership and fallback | Current witness |
+|---|---|---|
+| **Exact planar** | Mirrored camera captures clipped geometry and terrain; forward `standard.frag` projects through the capture MVP and mixes with probe/cube by `pconf`. Plane 0 gates forward admission and is the default binding if another plane is missing or unmatched. Tagged pairs use separate history. | `reflect-check`, `gfx-planar-material-check`, `reflection-independence-check`, owner diagnostics, `mirror-check` |
+| **SSR current hit** | Current pre-resolve scene color mips, depth/Hi-Z and reconstructed normals; optional RGBA16F raster normals use `standard.frag`. Geometry hits sample scene color; sky/exit/overrun reach environment. Roughness >0.85 and missing depth produce no overlay. | `reflect-check`, `ssr-hiz-route-check`, `ssr-prebloom-check`, `ssr-scene-seed-check`, F0/normal lanes |
+| **Probe A/B** | Up to four cubes, baked one per frame after frame 30 with a consumer; admitted when all baked, retained or refreshed round-robin. Forward picks around model position; legacy SSR picks around camera. Optional SSR probe fallback selects two at the receiver. | `probe-check`, `ssr-probe-fallback-check` |
+| **Dynamic cube** | Six faces plus mips from the camera reflected across the first applicable model plane; capture excludes reflective/planar models to avoid recursion. Forward admits on `cubeReady`; SSR/water/IBL also require a write flag. | `offscreen-reflection-check`, direct-cube A/B, six-face audit, water-sky freshness |
+| **Sky LUT / IBL** | SSR inputs produce a directional LUT; SSR requires this frame or uses flat sky. Water accepts the previous LUT. Split-sum IBL is separate forward lighting, not SSR's last sampler. | `pbr-check`, `pbr-night`, water/sky freshness lanes |
+
+`docs/reflection_pack.md` labels the ordered hierarchy as a proposal; its
+current section overstates defer accuracy and understates capture triggers.
+SSR aux can request capture without a planar receiver; a planar-only scene can
+render cubes; ordinary shading can retain IBL under SSR. The x-flipped
+screen-UV recipe describes a geometric convention, not today's forward MVP
+lookup.
+
+## P1 debt
+
+| Class | Finding | Evidence |
+|---|---|---|
+| Correctness | `planarReflection` groups a whole model and enables its forward branch. `pconf` fades actual plane distance over 1–25 cm, so nearby off-plane slab sides or a curved patch can get the photo. `nonPlanarReflection` tests the projected intersection without validating the photographed hit. In multi-plane scenes the whole planar-flagged model loses SSR, including curved/off-plane or zero-weight pixels. | `model.c:2492–2547`, `standard.frag:1151–1251,2325` |
+| Correctness | `ssrPlanarDefer` scans model flags; `hasPlanarOwner` is a frame-level fill/count, not owner-map membership. `gOnPlane`/`originOnPlane` use distance <0.10 and absolute normal alignment >0.80. An unrelated coplanar/near-plane opaque origin can lose SSR; a receiver with a tilted shading normal can keep it. Aux-off leaves plane coefficients default/retained; the final defer lacks an explicit water exclusion. | `draw.c:3721–3727,4177–4246`, `gfx_ssr.frag:1204–1208,1574–1697` |
+| Correctness | A non-water off-plane origin can take the aux path on a miss with depth activity or a wrong-side hit. It samples the reflected origin; only an on-plane aux miss uses closest approach. Positive W, edge fade and occupied D24 are not reflected-ray visibility; missing depth permits sampling. Aux can overwrite a lower-tier result or a classified hit. | `gfx_ssr.frag:1586–1659`; Lean off-plane counterexample |
+| Ownership | Unmatched/overflow receivers resolve to plane 0; an unfilled extra silently binds plane 0; a failed plane 0 can suppress valid extras. The owner prepass can publish an ID without a matching fresh capture. | `draw.c:1243–1257,2767–2773`, `model.c:2288–2300,2789–2815` |
+| Ownership | Static attachment caches, global plane-0 depth and shared extent fields for per-plane depth arrays. On resize a writer can update the shared extent before later slots check their older storage. `cubemap.c` returns no success/face mask; draw still publishes fresh/baked, and direct consumers can read retained faces on a deliberate producer skip. | `draw.c:1880–2047`, `cubemap.c:164–241`, `draw.c:2944–3035` |
+| Gates | Owner histogram/identity gates certify a diagnostic writer, not per-pixel arbitration. The source map calls any confidence >0.01 "SSR", including environment/aux; forward IDs are model-level, including planar when its contribution is zero. Probe B cannot win the forward >0.5 label with its capped weight. | `planar_owner_check.py:193–263`, `gfx_reflection_source.frag:15–21`, `model.c:2747–2762` |
+| Design/color | Legacy planar geometry can apply exposure twice; opt-in fixes planar geometry/terrain and compensates aux, not all sources. Plane-0-only volume fog and an env-map sun term on the legacy probe binding prevent radiometric identity. | `draw.c:1448–1457,2781–2800,3897–3926`, `gfx_ssr.frag:277–288` |
+
+**Source is not receiver.** The authored `reflectionSource` can nominate a
+capture plane without receiving its image; `receiveSSR=0` only opts out as an
+SSR origin. A curved object visible in a mirror is correct. Painting the
+object itself from that photo is suspect unless it is the explicit analytic
+approximation (`GX_NONPLANAR_TEST`). `GX_T_PLANAR_OWNER` records R=plane+1 and
+G=actual-position confidence, behind private opaque depth and alpha test; pair
+receivers get no ID. It does not test projection/coverage or feed defer; its
+confidence is neither `pconf` nor the SSR plane heuristic.
+
+## Multi-plane and tagged pairs
+
+- Six planes by default; `GX_PLANAR_MAX` can lower the cap. Heap-order first
+  match groups normals with dot >0.9995 and distances within 0.002. Same-facing
+  coplanar duplicates share a capture; opposite normals are distinct sided
+  planes. The explicit aux source gets slot 0 before receivers. Overflow is
+  logged, but aliasing to 0 is not safe ownership; overflow dedup tracks only
+  16 entries.
+- Plane-follow rotates the normal and translates distance, then normalizes
+  both; it is not general scale/deformation tracking
+  (`reflection_plane.h:64–83`).
+- Pair A/B checks exactly one loaded tagged receiver per side in the capture
+  writer. A uses the legacy RT, B a separate fresh RT; each reads counterpart
+  history, then commits decayed copies. `Mirror_Active` checks existence, not
+  uniqueness or per-side write success. History clear keys on camera/size/
+  exposure, not plane transform/identity; history MVP accessors share mutable
+  capture MVPs. Pair capture leaves `planarCount=0` yet can bind aux: B
+  overwrites shared coefficients while aux binds A color/depth/VP.
+- Settled limit: untagged first-bounce capture omits planar receivers.
+  `GX_PLANAR_BOUNCES=2` is a bounded experimental extra capture, not general
+  mirror recursion or the terminal SSR fallback.
+
+## Gates
+
+Source pins catch wiring drift; coverage correspondence has mutation and
+comment negatives. `test_ssr_gap_check.py` tests fixture/oracle math and
+rejects synthetic occlusion/zero diagnostics; the opt-in live gap check
+validates a flat receiver with aux off. The Lean coverage/ray modules prove
+conditional routing and exact parallax, not texture readiness or GPU
+visibility.
+
+Runtime witnesses are useful but narrow: independence tests effect
+separation; aux-plane tests single/multi image deltas, not correct origins;
+planar-owner tests five IDs, repeat, flag drop, single-plane zero holes and
+unchanged HDR, not a reader or spatial validity. Its hole count uses a fixed
+device-depth epsilon. Probe fallback has no-probe/repeat controls; F0/source/
+exposure have recorded mutations. Exposure tests forward geometry scaling, not
+aux, pair or terrain ownership. The optional GL4.3 preset oracle tests
+ideal-mirror visibility with bounce/move/flag controls, not raster parity.
+`planar-owner-check` and the preset oracle have Make targets but no manifest
+entries. Wrong defer or wrong-plane fallback can pass these aggregate/
+identity tests.
+
+## Remediation order
+
+1. **GX-I168 + GX-I167:** Pin native owner ID, coverage and actual SSR output
+   in separate eroded ROIs: flat mirror, thick edge, curved flagged/unflagged
+   receiver, unrelated coplanar occluder and tilted plane. Move/recolor a
+   landmark; use aux off/on and missing-depth controls. Use the oracle for
+   eligible visibility, not beauty parity. Then make exact-planar admission/
+   defer share one visible-surface decision; reject plane-0 substitution.
+2. **GX-I168 + GX-I171:** Publish per-plane color/depth/VP/extent/writer
+   generations together. Gate warm skip/failure, odd resize, same-size reload,
+   overflow, duplicate tags and rotating pair; assert no stale plane or
+   mismatched pair record. Preserve the pair algorithm.
+3. **GX-I168:** Then add the opt-in full-res hole resolve: one terminal
+   front-facing hit on a different eligible mirror, current pre-SSR color,
+   confidence replacement. Require exact baseline outside the hole and
+   mutations for wrong-plane depth, unconditional defer, stale generation,
+   edge clamp, self/second hit and wrong blend.
+4. **GX-I155/GX-I156:** Pin committed tier and reason on probe bisector, screen
+   exit, cube skip, refresh and multi-plane seams; use colored sources and
+   exact disabled controls. Extend native HDR exposure 0.5→2 scaling to aux/
+   terrain and source handoffs; test sun-once and F0-once separately.
+5. **GX-I169:** Register or explicitly classify diagnostic lanes; reconcile
+   docs and remove proven dead state separately. Profile before reducing
+   passes.
+
+## Settled limits
+
+Do not reopen the single-bounce beta limit, tagged A/B feedback design, or the
+opt-in fallback policy. No default or shipped-preset change without both a
+focused gate and visual evidence.
