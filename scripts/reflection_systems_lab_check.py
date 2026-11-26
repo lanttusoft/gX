@@ -44,6 +44,7 @@ def capture(run):
             "GX_GFX_PRESET_LOAD": str(PRESET),
             "GX_T_REFLECTION_SOURCE_MAP": "1",
             "GX_T_REFLECTION_SOURCE_STATS": "1",
+            "GX_T_REFLECTION_F0": "1",
             "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
             "GX_T_BLOOM": "0",
             "GX_T_TAA": "0",

@@ -654,7 +654,8 @@ source map remain.
 `resources/tools/reflection_systems_lab.json` is the interactive systems lab:
 a planar checkerboard floor, Cornell-style planar enclosure, ceiling light
 and four coloured mirror balls covering environment, SSR, environment+SSR and
-rough SSR. `resources/tools/axis_mirrors_ssr.json` is the five-plane fixture:
+rough SSR. Launch it with `GX_T_REFLECTION_F0=1` to tint the metal reflections;
+without F0 the environment highlights dominate and the ball colours are weak. `resources/tools/axis_mirrors_ssr.json` is the five-plane fixture:
 five planar receivers, SSR on, aux view off, a reflective sphere and an axis
 model. The ideal-mirror
 oracle reference in `scripts/oracle_preset_reference.py` shows what the planar

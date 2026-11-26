@@ -254,7 +254,8 @@ The per-model reflection mode is a small state machine:
 - Entering a planar/curved state fits the plane and enables the global
   capture gate; leaving planar states clears the per-model flags. The fit
   uses the camera-facing support face for solid slabs, not the mid-plane.
-  `reflection_systems_lab.json` is the systems fixture. SSR-only and
+  `reflection_systems_lab.json` is the systems fixture; launch it with
+  `GX_T_REFLECTION_F0=1` for coloured metal reflections. SSR-only and
   Environment + SSR do not create a planar capture; `planar SSR fallback`
   (`ENABLE_SSR_AUXVIEW`) is the only optional bridge.
 - **Make planar mirror** pushes a polished material layer; switching back to
