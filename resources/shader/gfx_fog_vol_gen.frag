@@ -40,6 +40,8 @@ uniform mat4  csmVp2;
 uniform mat4  csmVp3;
 uniform vec3  csmSplits = vec3(0.0);
 uniform int   cascadeCount = 1;
+//ai: GX-I174 — farthest distance covered by the admitted cascade copies.
+uniform float csmValidFar = 1.0e30;
 //ai: G25 — 0 means no admitted current shadow source; the march stays lit.
 uniform int   shadowEnabled = 1;
 uniform float hgAsymmetry = 0.55;
@@ -110,6 +112,7 @@ float csmTest(vec3 wp, mat4 vp, sampler2D depthTex) {
 //   (was cascade-0 only with a hard 40u unshadowed cutoff)
 float shadowAtWorld(vec3 wp, float t) {
     if (shadowEnabled == 0) return 1.0;
+    if (t > csmValidFar) return 1.0;
     if (cascadeCount > 1 && csmSplits.x > 0.0) {
         if (t > csmSplits.z && cascadeCount >= 4) return csmTest(wp, csmVp3, csmTex3);
         if (t > csmSplits.y && cascadeCount >= 3) return csmTest(wp, csmVp2, csmTex2);

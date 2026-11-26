@@ -90,6 +90,23 @@ static gX_I0 FogVolume_UploadColor(gX_RendererGFX *gfx)
             gfx->fogVolume.color.b / 255.0f);
 }
 
+//ai: GX-I174 — farthest distance covered by the currently admitted copy
+//    prefix. The last source cascade reaches the camera far plane; a partial
+//    prefix stops at the boundary before the first missing cascade.
+static gX_F32 FogVolume_CsmValidFar(gX_RendererGFX *gfx)
+{
+    gX_I32 count = gfx->fogVolume.csmCopyCount;
+    if (count <= 0) return 0.0f;
+    gX_I32 sourceCascades = gfx->shadowState.sunCascades;
+    if (sourceCascades > 1 && count < sourceCascades) {
+        gX_I32 splitIndex = count - 1;
+        if (splitIndex >= 0 && splitIndex < 3)
+            return gfx->csm.splits[splitIndex];
+    }
+    if (camera.frustum.far > 0.001f) return camera.frustum.far;
+    return 1.0e6f;
+}
+
 gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
 {
     gX_U64 frame = maindata.frameCount;
@@ -98,11 +115,13 @@ gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
     gfx->fogVolume.copiesFrame = frame;
     gfx->fogVolume.csmCopyCount = 0;
     gfx->fogVolume.csmCopyFrame = 0;
+    gfx->fogVolume.csmCopyValidFar = 0.0f;
     if (!gX_RendererGFX_Shadow_FrameCurrent(
             gfx->shadowState.sunFrame, frame)) return;
     gfx->fogVolume.csmCopyVP[0] = gfx->shadowState.sunVP[0];
     gfx->fogVolume.csmCopyCount = 1;
     gfx->fogVolume.csmCopyFrame = (gX_U32)frame;
+    gfx->fogVolume.csmCopyValidFar = FogVolume_CsmValidFar(gfx);
     gX_I32 wanted = gfx->shadowState.sunCascades;
     if (wanted > 4) wanted = 4;
     if (wanted < 2 || !gfx->csm.inited || gfx->csm.arrayTexId == 0) return;
@@ -136,12 +155,16 @@ gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
         gX_RHI_BindFBO(gfx->fogVolume.csmSrcFbo);
         gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, ci);
         if (!gX_RHI_FBO_IsComplete()) break;
+        (void)gX_RHI_GetError();
         gX_RHI_Blit(gfx->fogVolume.csmSrcFbo, gfx->fogVolume.csmCopyFbo[ci],
             0, 0, (gX_U32)blitW, (gX_U32)blitH,
             0, 0, (gX_U32)blitW, (gX_U32)blitH,
             gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
+        //ai: GX-I174 — publish a prefix only after a successful blit.
+        if (gX_RHI_GetError() != 0) break;
         gfx->fogVolume.csmCopyVP[ci] = gfx->shadowState.sunVP[ci];
         gfx->fogVolume.csmCopyCount = ci + 1;
+        gfx->fogVolume.csmCopyValidFar = FogVolume_CsmValidFar(gfx);
     }
 }
 
@@ -159,12 +182,19 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
     const gX_I8 *hook;
     const gX_I8 *failHook;
     gX_I32 failHeap;
+    gX_I32 failFace = -1;
     gX_U32 p;
     gX_U64 frame = maindata.frameCount;
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     hook = getenv("GX_T_FOGPTSHADOW");
     failHook = getenv("GX_T_FOG_PT_COPY_FAIL");
     failHeap = failHook && failHook[0] ? atoi((const char *)failHook) : -2;
+    {
+        const gX_I8 *faceHook = getenv("GX_T_FOG_PT_COPY_FACE_FAIL");
+        if (faceHook && faceHook[0])
+            failFace = atoi((const char *)faceHook);
+        if (failFace < 0 || failFace > 5) failFace = -1;
+    }
     if (hook && hook[0] == '0')
     {
         for (n = 0; n < GX_FOGVOL_MAX_POINT_LIGHTS; n++)
@@ -216,6 +246,13 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
         gfx->fogVolume.ptShadowAtlasTex = tex;
         gfx->fogVolume.ptShadowInited = 1;
     }
+    //ai: GX-I174 — do not publish any tile into an incomplete atlas.
+    gX_RHI_BindFBO(gfx->fogVolume.ptShadowAtlasFbo);
+    if (!gX_RHI_FBO_IsComplete()) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "PTSHADOW: atlas FBO incomplete; fog stays lit");
+        return;
+    }
     slots = 0;
     n = 0;
     if (gfx->fogVolume.enablePointLights)
@@ -246,30 +283,57 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
             n++;
         }
     }
+    gX_I32 published = 0;
     for (n = 0; n < GX_FOGVOL_MAX_POINT_LIGHTS; n++)
     {
         gX_I32 heap;
         gX_I32 slot;
         if (gfx->fogVolume.ptShadowTiles[n * 4 + 3] < 0.5f) continue;
         heap = gfx->fogVolume.ptShadowHeapIdx[n];
-        slot = (gX_I32)(gfx->fogVolume.ptShadowTiles[n * 4 + 0] * (gX_F32)GX_FOGVOL_MAX_PT_SHADOW);        for (gX_I32 f = 0; f < 6; f++)
+        slot = (gX_I32)(gfx->fogVolume.ptShadowTiles[n * 4 + 0]
+            * (gX_F32)GX_FOGVOL_MAX_PT_SHADOW);
+        gX_I1 copied = 1;
+        for (gX_I32 f = 0; f < 6; f++)
         {
+            if (failFace == f) { copied = 0; break; }
             gX_U32 dx = (gX_U32)((slot * 6 + f)) * p;
             gX_RHI_BindFBO(gfx->fogVolume.ptShadowSrcFbo);
             gX_RHI_FBO_AttachLayer(gfx->common.pointShadowArray,
                 gX_RHI_DEPTH_ATTACHMENT, 0, heap * 6 + f);
+            if (!gX_RHI_FBO_IsComplete()) { copied = 0; break; }
+            (void)gX_RHI_GetError();
             gX_RHI_Blit(gfx->fogVolume.ptShadowSrcFbo, gfx->fogVolume.ptShadowAtlasFbo,
                 0, 0, p, p, dx, 0, p, p,
                 gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
+            if (gX_RHI_GetError() != 0) { copied = 0; break; }
         }
+        if (!copied)
+        {
+            //ai: GX-I174 — a failed face must not leave a partially copied
+            //    tile visible; the fog falls back lit for this light.
+            gfx->fogVolume.ptShadowTiles[n * 4 + 0] = 0.0f;
+            gfx->fogVolume.ptShadowTiles[n * 4 + 1] = 0.0f;
+            gfx->fogVolume.ptShadowTiles[n * 4 + 2] = 0.0f;
+            gfx->fogVolume.ptShadowTiles[n * 4 + 3] = 0.0f;
+            gfx->fogVolume.ptShadowHeapIdx[n] = -1;
+            if (getenv("GX_T_FOG_PT_COPY_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "FOG_PT_COPY: heap=%d slot=%d face=%d failed=1",
+                    heap, slot, failFace);
+            continue;
+        }
+        published++;
+        if (getenv("GX_T_FOG_PT_COPY_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "FOG_PT_COPY: heap=%d slot=%d failed=0", heap, slot);
     }
     {
         static gX_I1 logged = 0;
-        if (!logged && slots > 0)
+        if (!logged && published > 0)
         {
             logged = 1;
             gX_TraceLog_GFX(gX_LOG_NOTICE, "PTSHADOW: atlas=%u slots=%d",
-                gfx->fogVolume.ptShadowAtlasTex, slots);
+                gfx->fogVolume.ptShadowAtlasTex, published);
         }
     }
     return;
@@ -286,10 +350,11 @@ gX_I0 gX_RendererGFX_FogVolume_TraceShadowAdmission(gX_RendererGFX *gfx)
     for (gX_I32 n = 0; n < GX_FOGVOL_MAX_POINT_LIGHTS; n++)
         if (gfx->fogVolume.ptShadowTiles[n * 4 + 3] >= 0.5f) tiles++;
     gX_TraceLog_GFX(gX_LOG_NOTICE,
-        "FOG_SHADOW: frame=%llu csm=%d requested=%d tiles=%d "
-        "tile0=(%.3f,%.1f,%.0f,%.0f)",
+        "FOG_SHADOW: frame=%llu csm=%d requested=%d valid_far=%.1f "
+        "tiles=%d tile0=(%.3f,%.1f,%.0f,%.0f)",
         (unsigned long long)frame, gfx->fogVolume.csmCopyCount,
-        gfx->csm.cascadeCount, tiles,
+        gfx->csm.cascadeCount, (gX_F64)gfx->fogVolume.csmCopyValidFar,
+        tiles,
         (gX_F64)gfx->fogVolume.ptShadowTiles[0],
         (gX_F64)gfx->fogVolume.ptShadowTiles[1],
         (gX_F64)gfx->fogVolume.ptShadowTiles[2],
@@ -323,10 +388,19 @@ static gX_I0 FogVolume_UploadShadowAdmission(gX_RendererGFX *gfx)
     if (gfx->fogVolume.genShadowEnableLoc >= 0)
         gX_RHI_UniformInt(gfx->fogVolume.genShadowEnableLoc, count > 0 ? 1 : 0);
     if (count <= 0) {
+        gfx->fogVolume.csmCopyValidFar = 0.0f;
         if (gfx->fogVolume.genCascadeCountLoc >= 0)
             gX_RHI_UniformInt(gfx->fogVolume.genCascadeCountLoc, 0);
+        if (gfx->fogVolume.genCsmValidFarLoc >= 0)
+            gX_RHI_Uniform_Float(gfx->fogVolume.genCsmValidFarLoc, 0.0f);
         return;
     }
+    //ai: GX-I174 — a partial cascade prefix must leave the interval beyond
+    //    its last admitted split lit instead of stretching that map. The
+    //    update publishes the admitted distance with the copy tuple.
+    if (gfx->fogVolume.genCsmValidFarLoc >= 0)
+        gX_RHI_Uniform_Float(gfx->fogVolume.genCsmValidFarLoc,
+            gfx->fogVolume.csmCopyValidFar);
     if (gfx->fogVolume.genLayer0MatLoc >= 0)
         gX_RHI_UniformMatrix(gfx->fogVolume.genLayer0MatLoc, 1, 1,
             &gfx->fogVolume.csmCopyVP[0].m0);
@@ -811,6 +885,7 @@ gX_I0 gX_RendererGFX_FogVolume_CacheLocs(gX_RendererGFX *gfx)
     gfx->fogVolume.genCsmVPLoc      = gX_Shader_GetLocation(genS, "csmVP");
     gfx->fogVolume.genCsmSplitsLoc  = gX_Shader_GetLocation(genS, "csmSplits");
     gfx->fogVolume.genCascadeCountLoc = gX_Shader_GetLocation(genS, "cascadeCount");
+    gfx->fogVolume.genCsmValidFarLoc = gX_Shader_GetLocation(genS, "csmValidFar");
     gfx->fogVolume.genLayer0MatLoc  = gX_Shader_GetLocation(genS, "layer0Mat");
     gfx->fogVolume.genShadowEnableLoc = gX_Shader_GetLocation(genS, "shadowEnabled");
     gfx->fogVolume.genCsmTex1Loc    = gX_Shader_GetLocation(genS, "csmTex1");

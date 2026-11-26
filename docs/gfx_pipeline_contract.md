@@ -117,12 +117,15 @@ presentation / overlays / output
   producer stamp: the sun/CSM map or the point slot's six layers. A skipped,
   failed or out-of-range write falls back to lit transport instead of a
   retained map. A CSM-shaped light without array storage publishes the actual
-  single-map VP and cascade count `1`.
+  single-map VP and cascade count `1`. Terrain consumes the same validated
+  sun/CSM tuple and selects its cascade from the marched `hitDepth`, not the
+  screen-quad raster depth.
 - Volume-fog shadow samples use only copies whose source producer wrote this
   frame and whose copy completed. A stale, rejected or unavailable copy
   publishes an unshadowed march; a multi-to-single cascade transition resets
-  the admitted count, VPs and splits, and a point tile appears only for a
-  current slot copy.
+  the admitted count, VPs and splits. A point tile is published only after all
+  six face copies succeed, and a partial CSM prefix leaves the interval beyond
+  its last admitted split lit instead of stretching the last map.
 - Velocity consumers admit the buffer only from a nonzero current-frame write
   stamp with a valid previous VP. A skipped, failed or resource-missing
   producer publishes no-velocity (depth fallback), never a retained warm map;

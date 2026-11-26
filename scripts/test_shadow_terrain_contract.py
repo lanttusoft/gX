@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I174 — source contract for terrain's validated sun/CSM tuple and
+#   marched-hit cascade selection.
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LIGHT = ROOT / "src/renderer/gfx/light.h"
+DRAW = ROOT / "src/renderer/gfx/draw.c"
+TERRAIN = ROOT / "src/renderer/gfx/terrain.c"
+SHADER = ROOT / "resources/shader/gfx_terrain_depth.frag"
+MAKEFILE = ROOT / "Makefile"
+GATE = ROOT / "scripts/terrain_shadow_check.py"
+
+
+class ShadowTerrainContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.light = LIGHT.read_text()
+        cls.draw = DRAW.read_text()
+        cls.terrain = TERRAIN.read_text()
+        cls.shader = SHADER.read_text()
+        cls.makefile = MAKEFILE.read_text()
+        cls.gate = GATE.read_text()
+
+    def test_sun_tuple(self):
+        self.assertIn("gX_RendererGFX_ShadowSun", self.light)
+        self.assertIn("gX_RendererGFX_Shadow_GetSun", self.light)
+        self.assertIn("gX_RendererGFX_Shadow_GetSun", self.draw)
+        self.assertIn("gX_RendererGFX_Shadow_FrameCurrent", self.draw)
+        self.assertIn("gX_RHI_TEXTURE_2D", self.draw)
+
+    def test_terrain_uses_tuple(self):
+        self.assertIn("gX_RendererGFX_Shadow_GetSun", self.terrain)
+        self.assertIn("TERRAIN_SHADOW", self.terrain)
+        self.assertIn("sunShadow.cascades", self.terrain)
+        self.assertIn("sunShadow.map0Tex", self.terrain)
+        start = self.terrain.index("gX_RendererGFX_ShadowSun sunShadow")
+        end = self.terrain.index("if (gfx->terrain.shNearLoc", start)
+        body = self.terrain[start:end]
+        self.assertNotIn("gfx->state.ENABLE_SHADOWS ? 1 : 0", body)
+
+    def test_hit_depth_selection(self):
+        self.assertIn("float hitDepth", self.shader)
+        self.assertIn("gl_FragDepth = hitDepth;", self.shader)
+        self.assertIn("linearViewDist(hitDepth", self.shader)
+        self.assertNotIn("linearViewDist(gl_FragCoord.z", self.shader)
+
+    def test_gate_target(self):
+        self.assertIn("terrain-shadow-check", self.makefile)
+        self.assertIn("terrain_shadow_check.py", self.makefile)
+        self.assertIn("GX_T_SHADOW_SKIP_SUN", self.gate)
+        self.assertIn("GX_T_CSM_STORAGE", self.gate)
+
+
+if __name__ == "__main__":
+    unittest.main()

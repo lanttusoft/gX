@@ -39,7 +39,8 @@ MAX_MATCH_MEAN = 0.2
 MAX_MATCH_FRACTION = 0.002
 TRACE_RE = re.compile(
     r"FOG_SHADOW: frame=(\d+) csm=(-?\d+) requested=(-?\d+) "
-    r"tiles=(\d+) tile0=\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)")
+    r"valid_far=([-\d.]+) tiles=(\d+) "
+    r"tile0=\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)")
 
 
 def fixture(point=False, shadows=True, cascades=2):
@@ -144,11 +145,12 @@ def admission(log):
     matches = TRACE_RE.findall(log or "")
     if not matches:
         raise RuntimeError("no FOG_SHADOW trace")
-    frame, csm, requested, tiles, u0, far, layer, has = matches[-1]
+    frame, csm, requested, valid_far, tiles, u0, far, layer, has = matches[-1]
     return {
         "frame": int(frame),
         "csm": int(csm),
         "requested": int(requested),
+        "valid_far": float(valid_far),
         "tiles": int(tiles),
         "tile_u0": float(u0),
         "tile_far": float(far),
@@ -174,9 +176,17 @@ def checks(out, binary):
     out.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
     csm_two, csm_two_log = capture(run, "csm_two", fixture(cascades=2))
-    require_admission("csm two", csm_two_log, csm=2, requested=2, tiles=0)
+    csm_two_fields = require_admission(
+        "csm two", csm_two_log, csm=2, requested=2, tiles=0)
     csm_one, csm_one_log = capture(run, "csm_one", fixture(cascades=1))
-    require_admission("csm one", csm_one_log, csm=1, requested=1, tiles=0)
+    csm_one_fields = require_admission(
+        "csm one", csm_one_log, csm=1, requested=1, tiles=0)
+    if csm_two_fields["valid_far"] < 100.0:
+        raise RuntimeError(
+            f"csm two: valid_far={csm_two_fields['valid_far']} is too short")
+    if csm_one_fields["valid_far"] < 100.0:
+        raise RuntimeError(
+            f"csm one: valid_far={csm_one_fields['valid_far']} is too short")
 
     transition, transition_log = capture(
         run, "csm_transition", fixture(cascades=2),
@@ -191,7 +201,7 @@ def checks(out, binary):
     require_match("single-map source", missing, csm_one)
 
     off, off_log = capture(run, "sun_off", sun_off())
-    require_admission("sun off", off_log, csm=0, requested=2)
+    require_admission("sun off", off_log, csm=0, requested=2, valid_far=0)
     require_difference("sun shadows", csm_two, off)
 
     skip, skip_log = capture(
@@ -203,7 +213,12 @@ def checks(out, binary):
     fail, fail_log = capture(
         run, "csm_copy_fail", fixture(cascades=2),
         {"GX_T_FOG_CSM_COPY_FAIL": "1"})
-    require_admission("csm copy fail", fail_log, csm=1, requested=2)
+    fail_fields = require_admission(
+        "csm copy fail", fail_log, csm=1, requested=2)
+    if not (0.0 < fail_fields["valid_far"] < csm_two_fields["valid_far"]):
+        raise RuntimeError(
+            "csm copy fail: valid_far does not stop at the admitted split "
+            f"({fail_fields['valid_far']} vs {csm_two_fields['valid_far']})")
 
     point_on, point_on_log = capture(run, "point_on", fixture(point=True))
     require_admission("point on", point_on_log, tiles=1, requested=2,
@@ -222,6 +237,13 @@ def checks(out, binary):
         run, "point_copy_fail", fixture(point=True),
         {"GX_T_FOG_PT_COPY_FAIL": "0"})
     require_admission("point copy fail", point_fail_log, tiles=0)
+
+    point_face_fail, point_face_log = capture(
+        run, "point_face_fail", fixture(point=True),
+        {"GX_T_FOG_PT_COPY_FACE_FAIL": "3",
+         "GX_T_FOG_PT_COPY_TRACE": "1"})
+    require_admission("point face fail", point_face_log, tiles=0)
+    require_match("point face fail fallback", point_face_fail, point_fail)
 
     print("FOG_SHADOW_ADMISSION_CHECK: PASS "
           f"csm transition={delta(transition, csm_one)[0]:.3f} "

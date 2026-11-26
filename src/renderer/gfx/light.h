@@ -50,6 +50,23 @@ static inline gX_I1 gX_RendererGFX_Shadow_FrameCurrent(gX_U64 Stamp,
     return Stamp != 0 && Stamp == Frame;
 }
 
+//ai: GX-I174 — one validated sun/CSM target tuple. Consumers must use the
+//    current tuple or disable sampling; requested cascade state is not proof.
+typedef struct gX_RendererGFX_ShadowSun {
+    gX_I1   current;
+    gX_I32  cascades;
+    gX_Matrix vp[4];
+    gX_Matrix lightSpace;
+    gX_U32  map0Tex;
+    gX_U32  arrayTex;
+    gX_U32  mapWidth;
+    gX_U32  mapHeight;
+} gX_RendererGFX_ShadowSun;
+
+struct gX_RendererGFX;
+gX_I1 gX_RendererGFX_Shadow_GetSun(struct gX_RendererGFX *gfx,
+    gX_RendererGFX_ShadowSun *out);
+
 typedef struct gX_RendererGFX_Light {
     gX_I1   sun;
     gX_I32  type;

@@ -1225,6 +1225,41 @@ gX_I0 gX_RendererGFX_Draw_PointShadows(gX_RendererGFX *gfx)
 
 }
 
+//ai: GX-I174 — one validated sun/CSM tuple. A current producer stamp is
+//    necessary; the cascade array and 2D map must also be present. Consumers
+//    that bypass this helper are the bug GX-I174 records.
+gX_I1 gX_RendererGFX_Shadow_GetSun(gX_RendererGFX *gfx,
+    gX_RendererGFX_ShadowSun *out)
+{
+    if (!gfx || !out) return 0;
+    gX_U64 frame = maindata.frameCount;
+    if (!gX_RendererGFX_Shadow_FrameCurrent(
+            gfx->shadowState.sunFrame, frame)) return 0;
+    gX_I32 cascades = gfx->shadowState.sunCascades;
+    if (cascades < 1 || cascades > 4) return 0;
+    if (!gfx->sun.camera.map || gfx->sun.camera.map->depth.id == 0)
+        return 0;
+    gX_U32 map0Tex = gfx->sun.camera.map->depth.id;
+    gX_U32 map0Target = gX_RHI_Tex_GetTarget(map0Tex);
+    if (map0Target != 0 && map0Target != gX_RHI_TEXTURE_2D) return 0;
+    gX_U32 arrayTex = 0;
+    if (cascades > 1) {
+        arrayTex = gfx->csm.arrayTexId;
+        if (arrayTex == 0) return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    out->current = 1;
+    out->cascades = cascades;
+    for (gX_I32 i = 0; i < cascades; i++)
+        out->vp[i] = gfx->shadowState.sunVP[i];
+    out->lightSpace = out->vp[0];
+    out->map0Tex = map0Tex;
+    out->arrayTex = arrayTex;
+    out->mapWidth = gfx->sun.camera.map->depth.width;
+    out->mapHeight = gfx->sun.camera.map->depth.height;
+    return 1;
+}
+
 //ai: L05 — report post-production admission, not the requested allocation.
 gX_I0 gX_RendererGFX_Shadow_TraceAdmission(gX_RendererGFX *gfx)
 {

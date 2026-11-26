@@ -1037,6 +1037,13 @@ shadow-admission-check: all
 	python3 -m unittest discover -s scripts -p test_shadow_admission_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name shadow_admission -- python3 scripts/shadow_admission_check.py
 
+#ai: GX-I174 — terrain must consume the validated sun/CSM tuple.
+.PHONY: terrain-shadow-check
+terrain-shadow-check: all
+	@echo "== [gX CI] terrain shadow tuple =="
+	python3 scripts/test_shadow_terrain_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name terrain_shadow -- python3 scripts/terrain_shadow_check.py
+
 #ai: driver-safe sun-depth alpha cutout — fractal foliage cards, opaque/cutoff
 #   controls, exact repeat and no GL_INVALID_OPERATION burst.
 .PHONY: cutout-shadow-check

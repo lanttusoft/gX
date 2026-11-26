@@ -135,3 +135,24 @@ depth while retaining MASK, and keep neutral visibility on unavailable data.
 Preserve gxmath transpose conventions and the lighting-model hierarchy. A
 dedicated spot map, colored transmission or fog storage rewrite is not
 required for the first fixes.
+
+## Implementation update — 2026-11-26
+
+First P1 slice landed without changing defaults:
+
+- `gX_RendererGFX_Shadow_GetSun` returns one validated current sun/CSM tuple
+  (stamp, cascade count, 2D map, array, VPs). Terrain consumes it and selects
+  cascades from the marched hit depth, not the screen-quad raster depth.
+- Fog CSM copies publish a layer only after a complete, error-free blit; a
+  partial prefix tracks `csmValidFar` and leaves the interval beyond its last
+  admitted split lit.
+- Point fog tiles are published only after all six faces copy successfully.
+  `GX_T_FOG_PT_COPY_FACE_FAIL` injects a failed face and the light remains
+  unshadowed; the tile is cleared.
+- Gates: `terrain-shadow-check` (`csm=4`, warm skip off, single-map fallback)
+  and the extended `fog-shadow-admission-check` (CSM prefix `valid_far`, point
+  face failure). Full admission remains the outer gate.
+
+Still open: the other P1s (transactional target lifecycle, local range/FOV,
+cookie publication), CSM split/projection design, and the broader image
+witness matrix.

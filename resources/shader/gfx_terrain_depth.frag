@@ -152,7 +152,10 @@ void main() {
     if (!hit) discard;
     vec3 hitP = ro + rd * t;
     vec4 clip = viewProj * vec4(hitP, 1.0);
-    gl_FragDepth = (clip.z / clip.w) * 0.5 + 0.5;
+    //ai: GX-I174 — cascade selection must use the marched hit depth, not
+    //    the rasterizer's quad depth. gl_FragDepth is write-only.
+    float hitDepth = (clip.z / clip.w) * 0.5 + 0.5;
+    gl_FragDepth = hitDepth;
     //opencode: spike 2 — shared-path shading: finite-difference normal,
     //   two-tone procedural albedo, sun + ambient + points, linear HDR
     //   (exposure, no tonemap — M9, same as standard.frag main). No
@@ -193,7 +196,7 @@ void main() {
     if (enableShadows == 1) {
         float shad;
         if (cascadeCount > 1 && csmSplits.x > 0.0) {
-            float vDist = linearViewDist(gl_FragCoord.z, nearPlane, farPlane);
+            float vDist = linearViewDist(hitDepth, nearPlane, farPlane);
             int csmLayer = 0;
             vec4 lsPos = csmVP[0] * vec4(hitP, 1.0);
             if (vDist > csmSplits.z && cascadeCount >= 4) {

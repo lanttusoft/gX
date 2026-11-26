@@ -471,34 +471,65 @@ static gX_I0 Terrain_UploadUniforms(gX_RendererGFX *gfx, gX_Shader ts,
     //   shader.c: cascade-0 single map with the 2D-target guard,
     //   array via the target-aware path, VPs, splits, planes).
     {
-        gX_Shader_SetValue_Int(ts, gfx->terrain.shEnableLoc, gfx->state.ENABLE_SHADOWS ? 1 : 0);
+        //ai: GX-I174 — terrain consumes the same validated tuple as the
+        //    forward path. A requested flag or stale cascade is not a sample.
+        gX_RendererGFX_ShadowSun sunShadow = {0};
+        gX_I1 shadowOn = gfx->state.ENABLE_SHADOWS
+            && gX_RendererGFX_Shadow_GetSun(gfx, &sunShadow);
+        if (getenv("GX_T_TERRAIN_SHADOW_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "TERRAIN_SHADOW: frame=%llu valid=%d cascades=%d "
+                "requested=%d map=%u array=%u",
+                (unsigned long long)maindata.frameCount,
+                shadowOn ? 1 : 0, shadowOn ? sunShadow.cascades : 0,
+                gfx->csm.cascadeCount, sunShadow.map0Tex,
+                sunShadow.arrayTex);
+        gX_Shader_SetValue_Int(ts, gfx->terrain.shEnableLoc,
+            shadowOn ? 1 : 0);
         gX_Shader_SetValue_Float(ts, gfx->terrain.shBiasMaxLoc, gfx->state.shadowBiasMax);
         gX_Shader_SetValue_Float(ts, gfx->terrain.shBiasMinLoc, gfx->state.shadowBiasMin);
-        if (gfx->sun.camera.map && gfx->sun.camera.map->depth.id > 0
-            && gX_RHI_Tex_GetTarget(gfx->sun.camera.map->depth.id) != gX_RHI_TEXTURE_2D_ARRAY) {
+        if (shadowOn) {
+            gX_Texture map0 = {0};
+            map0.id = sunShadow.map0Tex;
+            map0.width = (gX_I16)sunShadow.mapWidth;
+            map0.height = (gX_I16)sunShadow.mapHeight;
             gX_Shader_SetValue_TextureSlot(ts, gfx->terrain.shMapLoc,
-                gfx->sun.camera.map->depth, gX_GFX_TEXUNIT_SHADOW);
+                map0, gX_GFX_TEXUNIT_SHADOW);
+            if (gfx->terrain.shArrayLoc >= 0) {
+                if (sunShadow.arrayTex > 0)
+                    gX_RHI_Tex_BindOnUnit(sunShadow.arrayTex,
+                        gX_GFX_TEXUNIT_CSM_ARRAY);
+                gX_RHI_Shader_Use(ts.id);
+                gX_RHI_UniformInt(gfx->terrain.shArrayLoc,
+                    gX_GFX_TEXUNIT_CSM_ARRAY);
+            }
+            if (gfx->terrain.shVPLoc >= 0) {
+                gX_Shader_SetValue_Matrix(ts, gfx->terrain.shVPLoc,
+                    sunShadow.vp[0]);
+                for (gX_I32 ci = 1; ci < sunShadow.cascades && ci < 4; ci++)
+                    gX_Shader_SetValue_Matrix(ts, gfx->terrain.shVPLoc + ci,
+                        sunShadow.vp[ci]);
+            }
+            if (gfx->terrain.shSplitsLoc >= 0)
+                gX_Shader_SetValue_V3(ts, gfx->terrain.shSplitsLoc,
+                    ((gX_F32v3){ gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2] }));
+            if (gfx->terrain.shBlendLoc >= 0)
+                gX_Shader_SetValue_Float(ts, gfx->terrain.shBlendLoc, gfx->csm.blendScale);
+            if (gfx->terrain.shCascadeLoc >= 0)
+                gX_Shader_SetValue_Int(ts, gfx->terrain.shCascadeLoc,
+                    sunShadow.cascades);
+            if (gfx->terrain.shSunVPLoc >= 0)
+                gX_Shader_SetValue_Matrix(ts, gfx->terrain.shSunVPLoc,
+                    sunShadow.lightSpace);
+        } else {
+            if (gfx->terrain.shCascadeLoc >= 0)
+                gX_Shader_SetValue_Int(ts, gfx->terrain.shCascadeLoc, 0);
+            if (gfx->terrain.shArrayLoc >= 0) {
+                gX_RHI_Shader_Use(ts.id);
+                gX_RHI_UniformInt(gfx->terrain.shArrayLoc,
+                    gX_GFX_TEXUNIT_CSM_ARRAY);
+            }
         }
-        if (gfx->terrain.shArrayLoc >= 0) {
-            if (gfx->csm.arrayTexId > 0)
-                gX_RHI_Tex_BindOnUnit(gfx->csm.arrayTexId, gX_GFX_TEXUNIT_CSM_ARRAY);
-            gX_RHI_Shader_Use(ts.id);
-            gX_RHI_UniformInt(gfx->terrain.shArrayLoc, gX_GFX_TEXUNIT_CSM_ARRAY);
-        }
-        if (gfx->terrain.shVPLoc >= 0) {
-            gX_Shader_SetValue_Matrix(ts, gfx->terrain.shVPLoc, gfx->csm.vps[0]);
-            for (gX_I32 ci = 1; ci < gfx->csm.cascadeCount && ci < 4; ci++)
-                gX_Shader_SetValue_Matrix(ts, gfx->terrain.shVPLoc + ci, gfx->csm.vps[ci]);
-        }
-        if (gfx->terrain.shSplitsLoc >= 0)
-            gX_Shader_SetValue_V3(ts, gfx->terrain.shSplitsLoc,
-                ((gX_F32v3){ gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2] }));
-        if (gfx->terrain.shBlendLoc >= 0)
-            gX_Shader_SetValue_Float(ts, gfx->terrain.shBlendLoc, gfx->csm.blendScale);
-        if (gfx->terrain.shCascadeLoc >= 0)
-            gX_Shader_SetValue_Int(ts, gfx->terrain.shCascadeLoc, gfx->csm.cascadeCount);
-        if (gfx->terrain.shSunVPLoc >= 0)
-            gX_Shader_SetValue_Matrix(ts, gfx->terrain.shSunVPLoc, gfx->sun.camera.viewProjection);
         if (gfx->terrain.shNearLoc >= 0)
             gX_Shader_SetValue_Float(ts, gfx->terrain.shNearLoc, camera.frustum.near);
         if (gfx->terrain.shFarLoc >= 0)

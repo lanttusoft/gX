@@ -80,6 +80,8 @@ typedef struct gX_RendererGFX_FogVolume {
     gX_I32  genCsmVPLoc;
     gX_I32  genCsmSplitsLoc;
     gX_I32  genCascadeCountLoc;
+    //ai: GX-I174 — farthest distance covered by the admitted copy prefix.
+    gX_I32  genCsmValidFarLoc;
     gX_I32  genLayer0MatLoc;
     gX_I32  genShadowEnableLoc;
     gX_I32  genHgLoc;
@@ -93,6 +95,8 @@ typedef struct gX_RendererGFX_FogVolume {
     //ai: G25 — copies admitted for this frame's source; count 0 = unshadowed.
     gX_I32  csmCopyCount;
     gX_U32  csmCopyFrame;
+    //ai: GX-I174 — distance covered by the admitted copy prefix.
+    gX_F32  csmCopyValidFar;
     gX_Matrix csmCopyVP[4];
     gX_I32  genCsmTex1Loc;
     gX_I32  genCsmTex2Loc;
