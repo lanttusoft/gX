@@ -17,7 +17,9 @@ class ReflectionSourceMapTests(unittest.TestCase):
         ssr = (ROOT / "src/renderer/gfx/ssr.h").read_text()
         for token in ("sourceMap", "sourceMapEnabled", "materialF0Enabled",
                       "sourceMapShader", "sourceMapMaterialLoc",
-                      "sourceMapHasSsrLoc", "sourceMapResLoc"):
+                      "sourceMapHasSsrLoc", "sourceMapResLoc",
+                      "sourceMapOwnerLoc", "sourceMapHasOwnerLoc",
+                      "sourceMapFallbackLoc"):
             self.assertIn(token, ssr)
         load = (ROOT / "src/renderer/gfx/load.c").read_text()
         self.assertIn("GX_T_REFLECTION_SOURCE_MAP", load)
@@ -36,6 +38,7 @@ class ReflectionSourceMapTests(unittest.TestCase):
         self.assertIn('"reflection_source"', pipeline)
         self.assertIn("Pass_Run_ReflectionSource", pipeline)
         self.assertIn("REFLECTION_SOURCE_MAP:", pipeline)
+        self.assertIn("fallback=%u", pipeline)
         self.assertIn("GX_T_REFLECTION_SOURCE_STATS", pipeline)
         self.assertIn("gX_GL_State_Push();", pipeline)
         self.assertIn("gX_RendererGFX_SSR_DrawMaterial(gfx);", pipeline)
@@ -56,8 +59,10 @@ class ReflectionSourceMapTests(unittest.TestCase):
         shader = (ROOT / "resources/shader/gfx_reflection_source.frag").read_text()
         self.assertIn("textureLod(materialMap, uv, 0.0).a * 255.0", shader)
         self.assertIn("textureLod(ssrMap, uv, 0.0).a", shader)
-        self.assertIn("int source = confidence > 0.01 ? 2 : forwardSource;",
+        self.assertIn("int source = confidence > 0.01", shader)
+        self.assertIn("(planarSsrFallback == 1 && ownerId > 0) ? 8 : 2",
                       shader)
+        self.assertIn("uniform sampler2D planarOwnerMap;", shader)
         self.assertIn("float(source) / 255.0", shader)
         self.assertIn("float(forwardSource) / 255.0", shader)
         self.assertIn("vec4(float(source) / 255.0, confidence,", shader)
@@ -76,6 +81,7 @@ class ReflectionSourceMapTests(unittest.TestCase):
         self.assertGreater(check.MIN_DYNAMIC, 0)
         self.assertGreater(check.MIN_SSR, 0)
         self.assertGreater(check.MIN_SSR_PLANAR, 0)
+        self.assertGreater(check.MIN_FALLBACK, 0)
 
 
 if __name__ == "__main__":

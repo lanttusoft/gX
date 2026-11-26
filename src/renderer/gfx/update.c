@@ -2199,6 +2199,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.sourceMapHasMaterialLoc = gX_Shader_GetLocation(sm, "hasMaterial");
             gfx->ssr.sourceMapHasSsrLoc = gX_Shader_GetLocation(sm, "hasSsr");
             gfx->ssr.sourceMapResLoc = gX_Shader_GetLocation(sm, "resolution");
+            gfx->ssr.sourceMapOwnerLoc = gX_Shader_GetLocation(sm, "planarOwnerMap");
+            gfx->ssr.sourceMapHasOwnerLoc = gX_Shader_GetLocation(sm, "hasPlanarOwnerMap");
+            gfx->ssr.sourceMapFallbackLoc = gX_Shader_GetLocation(sm, "planarSsrFallback");
             sourceLocsCached = true;
             gfx->ssr.sourceMapShader.locsStale = false;
         }

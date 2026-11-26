@@ -177,7 +177,7 @@ Modes:
 
 | Mode | Output |
 | --- | --- |
-| `source` | Flat source id: planar, SSR direct, SSR bounce, probe A, probe B, dynamic cube, sky LUT, IBL |
+| `source` | Flat source id: planar, SSR direct, SSR bounce, planar→SSR fallback, probe A, probe B, dynamic cube, sky LUT, IBL |
 | `reason` | Flat miss reason: offscreen, backface/thickness, step budget, rough, no depth, no source |
 | `confidence` | Grayscale accepted-hit/fallback confidence |
 | `weight` | Probe A/B weights, or source contribution weight |
@@ -690,8 +690,9 @@ baseline controls; repeat is exact.
 `planar-ssr-fallback-check` on `axis_mirrors_ssr.json` reports
 `changed=384,779` pixels, `mean=0.0127`, `max=0.1484`, `route=391,491`,
 `zero_owner=0` and `overlap=384,779`; forcing plane 0 coverage changes
-282,385 pixels. Still open: the committed-route source-map id, landmark
-move/recolor and the remaining mutation arms.
+282,385 pixels. The source map now labels the committed route as id `8`
+(388,458 pixels in the source-map gate). Still open: landmark move/recolor
+and the remaining mutation arms.
 
 ## Known limits
 

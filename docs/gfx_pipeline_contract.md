@@ -170,8 +170,8 @@ presentation / overlays / output
   off), and every post-SSR consumer (bloom extraction/meter, fog, diffraction,
   lens flare, display compose) samples explicit level 0. A retained chain is
   never a post-fog color source.
-- Reflection source ids are explicit: planar, SSR, probe A/B, dynamic cube,
-  sky LUT, IBL and rejected. The forward receiver trace reports the selected
+- Reflection source ids are explicit: planar, SSR, planar→SSR fallback,
+  probe A/B, dynamic cube, sky LUT, IBL and rejected. The forward receiver trace reports the selected
   tier; `GX_REFLECTION_DEBUG=1` color-codes it, and SSR debug mode 19 uses the
   same palette for hit/sky/fallback. Debug off is byte-identical. A unified
   per-pixel debug source map now resolves the forward id and SSR confidence
@@ -179,9 +179,10 @@ presentation / overlays / output
   the actual SSR probe fallback remain later slices.
 - The source map is an RGBA8 diagnostic target: R is the final source id, G is
   the current-frame SSR confidence, B is the forward source id and A is 1. The
-  SSR id is `2` when confidence is above `0.01`; otherwise the forward id is
-  preserved. It runs independently of SSR enable, while the material prepass
-  is still skipped for F0-only scenes. `GX_T_REFLECTION_SOURCE_STATS=1` logs
+  SSR id is `2` when confidence is above `0.01`; a committed planar→SSR
+  fallback is id `8` when the current owner map marks a planar origin.
+  Otherwise the forward id is preserved. It runs independently of SSR enable,
+  while the material prepass is still skipped for F0-only scenes. `GX_T_REFLECTION_SOURCE_STATS=1` logs
   the per-id pixel counts. The map is debug-only: enabling it, with or without
   F0, leaves the rendered beauty viewport byte-identical.
 - SSR misses can use receiver-local probes with

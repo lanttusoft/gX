@@ -106,6 +106,10 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  sourceMapHasMaterialLoc;
     gX_I32  sourceMapHasSsrLoc;
     gX_I32  sourceMapResLoc;
+    //ai: GX-I173 phase 3 — committed planar->SSR route in the source map.
+    gX_I32  sourceMapOwnerLoc;
+    gX_I32  sourceMapHasOwnerLoc;
+    gX_I32  sourceMapFallbackLoc;
     //ai: GX-I155 — receiver-local probe fallback inputs.
     gX_I32  probeMapLoc[4];
     gX_I32  probePosLoc[4];

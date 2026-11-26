@@ -25,6 +25,7 @@ BIN = audit.BIN
 OUT = audit.SCRATCH / "reflection_source_map_check"
 LAB = ROOT / "resources/tools/gfx_reflection_lab.json"
 AXIS = ROOT / "resources/tools/axis_mirrors.json"
+FALLBACK = ROOT / "resources/tools/axis_mirrors_ssr.json"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 60
@@ -33,9 +34,11 @@ MIN_PROBE = 100000
 MIN_DYNAMIC = 100000
 MIN_SSR = 10000
 MIN_SSR_PLANAR = 100000
+MIN_FALLBACK = 10000
 STATS = re.compile(
     r"REFLECTION_SOURCE_MAP: frame=(\d+) none=(\d+) planar=(\d+) "
-    r"ssr=(\d+) probeA=(\d+) probeB=(\d+) dynamic=(\d+) sky=(\d+) ibl=(\d+)")
+    r"ssr=(\d+) probeA=(\d+) probeB=(\d+) dynamic=(\d+) sky=(\d+) "
+    r"ibl=(\d+) fallback=(\d+)")
 BASE = {
     "GX_T_TAA": "0",
     "GX_T_BLOOM": "0",
@@ -104,7 +107,7 @@ def source_stats(log, tag):
     if int(values[0]) != FRAME:
         raise RuntimeError(f"{tag}: stats frame {values[0]} != {FRAME}")
     keys = ("none", "planar", "ssr", "probeA", "probeB", "dynamic",
-            "sky", "ibl")
+            "sky", "ibl", "fallback")
     return {key: int(value) for key, value in zip(keys, values[1:])}
 
 
@@ -151,6 +154,31 @@ def checks(out, binary):
             f"axis: planar source too weak ({axis['planar']})")
     if axis["ssr"] != 0:
         raise RuntimeError(f"axis: SSR source without SSR ({axis['ssr']})")
+
+    fallback_doc = json.loads(FALLBACK.read_text())
+    fallback_doc["state"].update({
+        "ENABLE_SSR": True,
+        "SSR_HDR": True,
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_TAA": False,
+        "ENABLE_FOG": False,
+    })
+    _, fallback_log = capture(
+        run, "fallback", document=fallback_doc,
+        environment={
+            "GX_T_REFLECTION_SOURCE_MAP": "1",
+            "GX_T_REFLECTION_SOURCE_STATS": "1",
+            "GX_T_REFLECTION_F0": "1",
+            "GX_T_PLANAR_SSR_FALLBACK": "1",
+            "GX_T_SSR_RES": "1",
+        })
+    fallback = source_stats(fallback_log, "fallback")
+    if fallback["fallback"] < MIN_FALLBACK:
+        raise RuntimeError(
+            f"fallback: planar->SSR route too weak ({fallback['fallback']})")
+    if fallback["ssr"] == 0:
+        raise RuntimeError("fallback: ordinary SSR source disappeared")
 
     _, probe_log = capture(
         run, "probe", scene="--showcase",
@@ -234,6 +262,7 @@ def checks(out, binary):
     print("REFLECTION_SOURCE_MAP_CHECK: PASS "
           f"axis={axis['planar']} probe={probe['probeA']} "
           f"dynamic={dynamic['dynamic']} ssr={ssr['ssr']} "
+          f"fallback={fallback['fallback']} "
           f"beauty={map_mean:.6f}/{f0_mean:.6f}/{off_mean:.6f}")
 
 

@@ -963,6 +963,26 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
                 hasMaterial ? 1 : 0);
         if (gfx->ssr.sourceMapHasSsrLoc >= 0)
             gX_RHI_UniformInt(gfx->ssr.sourceMapHasSsrLoc, hasSsr ? 1 : 0);
+        //ai: GX-I173 phase 3 — label a committed planar->SSR route, not every
+        //    confident SSR pixel. The owner map is full-res and current.
+        gX_I1 fallbackRoute = gfx->reflection.planarSsrFallback > 0
+            && gfx->ssr.materialF0Enabled
+            && gfx->reflection.planarCoverageEnabled
+            && gfx->reflection.planarOwner.wrapper.loadingState.loaded
+            && gfx->reflection.planarOwnerFrame == maindata.frameCount;
+        if (fallbackRoute && gfx->ssr.sourceMapOwnerLoc >= 0) {
+            gX_RHI_Tex_BindOnUnit(
+                gfx->reflection.planarOwner.wrapper.rt.texture.id,
+                gX_GFX_TEXUNIT_PLANAR_OWNER_MAIN);
+            gX_RHI_UniformInt(gfx->ssr.sourceMapOwnerLoc,
+                gX_GFX_TEXUNIT_PLANAR_OWNER_MAIN);
+        }
+        if (gfx->ssr.sourceMapHasOwnerLoc >= 0)
+            gX_RHI_UniformInt(gfx->ssr.sourceMapHasOwnerLoc,
+                fallbackRoute ? 1 : 0);
+        if (gfx->ssr.sourceMapFallbackLoc >= 0)
+            gX_RHI_UniformInt(gfx->ssr.sourceMapFallbackLoc,
+                fallbackRoute ? 1 : 0);
         if (gfx->ssr.sourceMapResLoc >= 0)
             gX_RHI_Uniform_Vec2(gfx->ssr.sourceMapResLoc,
                 (gX_F32)target->texture.width,
@@ -990,10 +1010,11 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_Free(pixels);
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "REFLECTION_SOURCE_MAP: frame=%llu none=%u planar=%u "
-                "ssr=%u probeA=%u probeB=%u dynamic=%u sky=%u ibl=%u",
+                "ssr=%u probeA=%u probeB=%u dynamic=%u sky=%u ibl=%u "
+                "fallback=%u",
                 (unsigned long long)maindata.frameCount,
                 ids[0], ids[1], ids[2], ids[3], ids[4], ids[5],
-                ids[6], ids[7]);
+                ids[6], ids[7], ids[8]);
         }
     }
 }

@@ -191,5 +191,6 @@ coverage-only depth in the source plane's capture. Same-plane/self hits,
 missing owner data, a zero capture mask, missing coverage, F0-off, planar-off
 and SSR-off are exact baseline controls. `planar-ssr-fallback-check` reports
 384,779 changed pixels with zero changed pixels outside the planar owner mask.
-Still open: committed-route source-map id, landmark move/recolor and the
-remaining mutation arms; resize/reload transaction witnesses remain.
+The unified source map labels the committed fallback route as id `8`
+(388,458 pixels). Still open: landmark move/recolor and the remaining
+mutation arms; resize/reload transaction witnesses remain.
