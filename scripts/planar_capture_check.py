@@ -188,11 +188,28 @@ def main():
     if not np.array_equal(same, base):
         raise RuntimeError("same-size reload changed the beauty frame")
 
+    reloaded, reload_log = owner.capture(
+        run, "same_reload", owner.fixture(), owner=True, coverage=False,
+        extra_env={
+            "GX_T_PLANAR_CAPTURE_TRACE": "1",
+            "GX_GFX_PRESET_RELOAD": str(run / "same_reload.json"),
+            "GX_GFX_PRESET_RELOAD_FRAME": "20",
+        })
+    if "GFX_PRESET: reload at frame 20" not in reload_log:
+        raise RuntimeError("preset reload hook did not fire")
+    owner.depth_stats(reload_log, "same_reload")
+    reload_active = active_planes(parse_rows(reload_log))
+    if not {0, 1, 2, 3, 4}.issubset(reload_active):
+        raise RuntimeError("preset reload deactivated a receiver")
+    if not np.array_equal(reloaded, base):
+        raise RuntimeError("preset reload changed the beauty frame")
+
     print("PLANAR_CAPTURE_CHECK: PASS "
           f"base_planes={len(base_active)} "
           f"fail1_planes={len(fail1_active)} fail1_pixels={fail1_pixels} "
           f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels} "
-          f"resize={resize_w}x{resize_h} same_size=identity")
+          f"resize={resize_w}x{resize_h} same_size=identity "
+          "same_reload=identity")
     return 0
 
 

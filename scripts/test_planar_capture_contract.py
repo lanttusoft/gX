@@ -17,6 +17,7 @@ REFLECTION_H = ROOT / "src/renderer/gfx/reflection.h"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 MAKEFILE = ROOT / "Makefile"
 GATE = ROOT / "scripts/planar_capture_check.py"
+EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 
 
 class PlanarCaptureContract(unittest.TestCase):
@@ -66,6 +67,8 @@ class PlanarCaptureContract(unittest.TestCase):
         self.assertIn("resize={resize_w}x{resize_h}", self.gate)
         self.assertIn("GX_RESIZE_TEST", self.gate)
         self.assertIn("same_size=identity", self.gate)
+        self.assertIn("GX_GFX_PRESET_RELOAD", self.gate)
+        self.assertIn("GX_GFX_PRESET_RELOAD", EDITOR.read_text())
 
     def test_runtime_target(self):
         self.assertIn("planar-capture-check", self.makefile)

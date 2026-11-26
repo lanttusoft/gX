@@ -694,8 +694,9 @@ baseline controls; repeat is exact.
 recolour arm changes 154,927 route pixels with fallback on vs 126,065 with it
 off. The source map labels the committed route
 as id `8` (388,458 pixels). The resize witness alternates 1024x768/641x479 and ends with all five planes
-at 641x479 and active; a same-size reload stays byte-identical. Still open:
-the remaining mutation arms and an actual preset reload witness.
+at 641x479 and active; a same-size reload and a preset reload at frame 20
+stay byte-identical. Still open: the remaining mutation arms and multi-plane
+selection.
 
 ## Known limits
 

@@ -273,6 +273,7 @@ static gX_I1 s_headlessPresetSaveDone = 0;
 //ai: audit hook — open the real save dialog without depending on panel geometry.
 static gX_I1 s_headlessPresetSaveUiDone = 0;
 static gX_I1 s_headlessPresetLoadDone = 0;
+static gX_I1 s_headlessPresetReloadDone = 0;
 static gX_I1 s_headlessSnapshotSmokeDone = 0;
 static gX_I1 s_scenePanelOpen = 1;
 static gX_I1 s_inspectorPanelOpen = 1;
@@ -9258,6 +9259,18 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         gfx_preset_load(gfx);
         s_headlessPresetLoadDone = 1;
     }
+    const char *reloadPath = getenv("GX_GFX_PRESET_RELOAD");
+    const char *reloadFrameEnv = getenv("GX_GFX_PRESET_RELOAD_FRAME");
+    gX_U32 reloadAt = reloadFrameEnv ? (gX_U32)atoi(reloadFrameEnv) : 20;
+    if (reloadPath && reloadPath[0] && !s_headlessPresetReloadDone
+        && maindata.frameCount >= reloadAt) {
+        strncpy(s_presetPath, reloadPath, sizeof(s_presetPath) - 1);
+        s_presetPath[sizeof(s_presetPath) - 1] = 0;
+        gfx_preset_load(gfx);
+        gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: reload at frame %llu",
+            (unsigned long long)maindata.frameCount);
+        s_headlessPresetReloadDone = 1;
+    }
     const char *presetClose = getenv("GX_GFX_PRESET_CLOSE");
     if (presetClose && presetClose[0] && !s_headlessPresetCloseDone
         && maindata.frameCount >= 3) {
@@ -13636,6 +13649,7 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
     s_headlessPresetSaveDone = 0;
     s_headlessPresetSaveUiDone = 0;
     s_headlessPresetLoadDone = 0;
+    s_headlessPresetReloadDone = 0;
     s_headlessSnapshotSmokeDone = 0;
 #if gX_ENABLE_RENDERER == 1
     //opencode: material-asset editor state lives inside the renderer guard.
