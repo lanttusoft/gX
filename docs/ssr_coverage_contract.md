@@ -7,6 +7,13 @@ This is an engine-only proof/debug slice, not Source-map parity work. Rendering
 defaults, assets and author presets are unchanged. The existing auxiliary view
 is a **mirrored plane camera**, not an arbitrary second camera or ray tracer.
 
+Implementation note (2026-11-26, GX-I168 phase 1): the shader auxiliary route
+now carries an additional fail-closed owner premise
+(`planarAuxOwned`). The Lean conditional is unchanged and the new guard can
+only suppress the old route; it adds no visibility or image-quality claim. The
+source correspondence test pins both the owner guard and the old route
+expression.
+
 ## What Lean 4 establishes
 
 `GxProofs/SsrCoverage.lean` (separate proof repository, not included) is in the blocking core gate:
