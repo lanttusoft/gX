@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I173 phase 3 — source contract for the opt-in terminal
+#   planar-to-planar screen-space fallback.
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LOAD = ROOT / "src/renderer/gfx/load.c"
+DRAW = ROOT / "src/renderer/gfx/draw.c"
+SSR = ROOT / "src/renderer/gfx/ssr.h"
+REFLECTION = ROOT / "src/renderer/gfx/reflection.h"
+SHADER = ROOT / "resources/shader/gfx_ssr.frag"
+PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+GATE = ROOT / "scripts/planar_ssr_fallback_check.py"
+MAKEFILE = ROOT / "Makefile"
+GATES = ROOT / "gates.toml"
+
+
+class PlanarSsrFallbackContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.load = LOAD.read_text()
+        cls.draw = DRAW.read_text()
+        cls.ssr = SSR.read_text()
+        cls.reflection = REFLECTION.read_text()
+        cls.shader = SHADER.read_text()
+        cls.pipeline = PIPELINE.read_text()
+
+    def test_opt_in_and_owner_enable(self):
+        self.assertIn("GX_T_PLANAR_SSR_FALLBACK", self.load)
+        self.assertIn("planarSsrFallback", self.reflection)
+        self.assertIn("planarSsrFallback > 0) divisor = 1",
+            (ROOT / "src/renderer/gfx/update.c").read_text())
+        self.assertIn("GX_T_PLANAR_FALLBACK_NOMAP", self.draw)
+        self.assertIn("GX_T_PLANAR_FALLBACK_MASK", self.draw)
+        self.assertIn("fallbackEffective", self.draw)
+        self.assertIn("materialF0Enabled", self.draw)
+        self.assertIn("planarCaptureMask", self.ssr)
+        self.assertIn("planarSsrFallbackLoc", self.ssr)
+
+    def test_shader_route(self):
+        self.assertIn("uniform int   planarSsrFallback = 0;", self.shader)
+        self.assertIn("uniform int   planarCaptureMask = 0;", self.shader)
+        self.assertIn("gX_PlanarOwnerIdConfAt", self.shader)
+        self.assertIn("textureLod(planarOwnerMap", self.shader)
+        self.assertIn("hitId != originId || planarSsrFallback == 2",
+            self.shader)
+        self.assertIn("(planarCaptureMask & (1 << originBit)) != 0",
+            self.shader)
+        self.assertIn("(planarCaptureMask & (1 << hitBit)) != 0",
+            self.shader)
+        self.assertIn("fallbackCommitted", self.shader)
+        self.assertIn("coverage = fallbackCommitted ? fallbackWeight : opacity",
+            self.shader)
+        self.assertIn("planarFallbackPixel", self.shader)
+        self.assertIn("ssrPlanarDefer == 1 && hasPlanarOwner == 1",
+            self.shader)
+        self.assertIn("packedRoughness > 1.5 && packedRoughness < 2.5",
+            self.shader)
+
+    def test_composite_and_controls(self):
+        self.assertIn("GX_HDRDUMP_RT", self.pipeline)
+        self.assertIn('"ssr"', self.pipeline)
+        gate = GATE.read_text()
+        for control in ("GX_T_PLANAR_FALLBACK_MASK",
+                        "GX_T_PLANAR_FALLBACK_NOMAP",
+                        "GX_T_SSRDEBUG", "GX_T_SSR_MAP_DUMP"):
+            self.assertIn(control, gate)
+        self.assertIn("PLANAR_SSR_FALLBACK_CHECK: PASS", gate)
+
+    def test_gate_registered(self):
+        self.assertIn("planar-ssr-fallback-check", MAKEFILE.read_text())
+        self.assertIn("[gate.planar-ssr-fallback]", GATES.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

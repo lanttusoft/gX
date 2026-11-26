@@ -1915,7 +1915,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 envDivisor = (hook && hook[0]) ? atoi((const char *)hook) : 0;
             }
             gX_I32 divisor = gfx->ssr.resolutionDivisor;
-            if (envDivisor == 2 || envDivisor == 4) divisor = envDivisor;
+            if (envDivisor == 1 || envDivisor == 2 || envDivisor == 4)
+                divisor = envDivisor;
+            //ai: GX-I173 phase 3 — fallback ownership/route decisions are
+            //    per-pixel; a reduced march would upsample owner boundaries.
+            if (gfx->reflection.planarSsrFallback > 0) divisor = 1;
             if (divisor != 2 && divisor != 4) divisor = 1;
             gX_U32 wantW = maindata.renderWidth / (gX_U32)divisor;
             gX_U32 wantH = maindata.renderHeight / (gX_U32)divisor;
@@ -2088,6 +2092,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.hasPlanarOwnerMapLoc = gX_Shader_GetLocation(sh, "hasPlanarOwnerMap");
             gfx->ssr.planarOwnerGateLoc = gX_Shader_GetLocation(sh, "planarOwnerGate");
             gfx->ssr.planarOwnerIdLoc = gX_Shader_GetLocation(sh, "planarOwnerId");
+            gfx->ssr.planarSsrFallbackLoc = gX_Shader_GetLocation(sh, "planarSsrFallback");
+            gfx->ssr.planarCaptureMaskLoc = gX_Shader_GetLocation(sh, "planarCaptureMask");
             gfx->ssr.receiverF0ResponseLoc = gX_Shader_GetLocation(sh, "receiverF0Response");
             gfx->ssr.captureExposureLoc = gX_Shader_GetLocation(sh, "captureExposure");
             gfx->ssr.normalFallbackAngleLoc = gX_Shader_GetLocation(sh, "normalFallbackAngle");

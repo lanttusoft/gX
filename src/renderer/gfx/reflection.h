@@ -174,6 +174,8 @@ typedef struct gX_RendererGFX_Reflection {
     //    The opt-in gate reads R*G*B before beauty arbitration.
     gX_I1       planarOwnerEnabled;
     gX_I1       planarOwnerGate;
+    //ai: GX-I173 phase 3 — opt-in terminal planar-to-planar screen-space hit.
+    gX_I32      planarSsrFallback; // 0=off, 1=strict A->B, 2=same-plane mutation
     gX_I1       planarOwnerPass;
     gX_U64      planarOwnerFrame;
     gX_RendererGFX_RenderTexture planarOwner;

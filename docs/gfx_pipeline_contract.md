@@ -224,6 +224,14 @@ presentation / overlays / output
   receiver goes inactive instead of aliasing plane 0. Pair A/B history and
   the explicit second bounce keep their dedicated targets. The terminal hole
   resolve and committed-route source map remain separate slices.
+- The opt-in terminal planar-to-planar fallback
+  (`GX_T_PLANAR_SSR_FALLBACK=1`, with `GX_T_REFLECTION_F0=1`) lets a planar
+  receiver replace a screen-space hole with one accepted front-facing SSR hit
+  on a different, currently captured planar receiver. It reads the full-res
+  owner map at the origin and hit, forces a full-res march, rejects
+  same-plane/self hits, missing/stale owner data and missing capture bits,
+  and keeps the forward baseline otherwise. It is off by default; no shipped
+  preset changes.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
   weights planar/probe/cubemap radiance after the source lookup. The same

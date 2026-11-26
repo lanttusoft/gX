@@ -224,6 +224,8 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.hasPlanarOwnerMapLoc = -1;
     gfx->ssr.planarOwnerGateLoc = -1;
     gfx->ssr.planarOwnerIdLoc = -1;
+    gfx->ssr.planarSsrFallbackLoc = -1;
+    gfx->ssr.planarCaptureMaskLoc = -1;
     gfx->ssr.receiverF0ResponseLoc = -1;
     gfx->ssr.captureExposureLoc = -1;
     gfx->ssr.probeFallbackEnabled = 0;
@@ -718,10 +720,18 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     {
         const gX_I8 *ownerHook = getenv("GX_T_PLANAR_OWNER");
         const gX_I8 *gateHook = getenv("GX_T_PLANAR_OWNER_GATE");
+        const gX_I8 *fallbackHook = getenv("GX_T_PLANAR_SSR_FALLBACK");
         gfx->reflection.planarOwnerGate = gateHook && gateHook[0] == '1';
+        gfx->reflection.planarSsrFallback =
+            (fallbackHook && fallbackHook[0]) ? atoi((const char *)fallbackHook) : 0;
+        if (gfx->reflection.planarSsrFallback < 0)
+            gfx->reflection.planarSsrFallback = 0;
+        if (gfx->reflection.planarSsrFallback > 2)
+            gfx->reflection.planarSsrFallback = 2;
         gfx->reflection.planarOwnerEnabled =
             (ownerHook && ownerHook[0] == '1')
-            || gfx->reflection.planarOwnerGate;
+            || gfx->reflection.planarOwnerGate
+            || gfx->reflection.planarSsrFallback;
         GX_GFX_RT_INIT_LDR(gfx, reflection.planarOwner);
         gfx->reflection.planarOwner.wrapper.loadingState.loadAsap =
             gfx->reflection.planarOwnerEnabled;

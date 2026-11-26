@@ -1067,6 +1067,11 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
     if (rtHook && strcmp((const char *)rtHook, "ldr") == 0
         && gfx->sceneColorLDR.wrapper.loadingState.loaded)
         rt = &gfx->sceneColorLDR.wrapper.rt;
+    //ai: GX-I173 phase 3 — dump the resolved SSR scene, not only the pre-SSR
+    //    scene, so the fallback composite can be witnessed without UI pixels.
+    else if (rtHook && strcmp((const char *)rtHook, "ssr") == 0
+        && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
+        rt = &gfx->bloom.ssrScene.wrapper.rt;
     gX_U32 width = (gX_U32)rt->texture.width;
     gX_U32 height = (gX_U32)rt->texture.height;
     gX_U64 pixelsCount = (gX_U64)width * (gX_U64)height * 4u;

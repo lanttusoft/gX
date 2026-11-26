@@ -118,6 +118,9 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  hasPlanarOwnerMapLoc;
     gX_I32  planarOwnerGateLoc;
     gX_I32  planarOwnerIdLoc;
+    //ai: GX-I173 phase 3 — opt-in fallback + current per-plane capture mask.
+    gX_I32  planarSsrFallbackLoc;
+    gX_I32  planarCaptureMaskLoc;
     //ai: GX-I156 — corrected receiver response on the F0 opt-in path.
     gX_I32  receiverF0ResponseLoc;
     //ai: GX-I156 — planar capture was rendered unexposed.

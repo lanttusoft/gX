@@ -3569,6 +3569,21 @@ gX_I0 gX_RendererGFX_SSR_DumpMapStats(gX_RendererGFX *gfx)
     gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
     gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
     gX_RHI_UnbindFBO();
+    //ai: GX-I173 phase 3 — opt-in raw SSR dump for the fallback route gate.
+    {
+        const gX_I8 *dump = getenv("GX_T_SSR_MAP_DUMP");
+        if (dump && dump[0]) {
+            FILE *file = fopen((const char *)dump, "wb");
+            if (file) {
+                gX_U8 magic[8] = {'S','S','R','M','A','P','0','1'};
+                gX_U32 extent[2] = {width, height};
+                fwrite(magic, 1, sizeof(magic), file);
+                fwrite(extent, sizeof(gX_U32), 2, file);
+                fwrite(pixels, sizeof(gX_F32), (size_t)(count * 4u), file);
+                fclose(file);
+            }
+        }
+    }
     gX_F64 sum[4] = {0.0, 0.0, 0.0, 0.0};
     for (gX_U64 i = 0; i < count; i++) {
         sum[0] += pixels[i * 4u + 0u];
@@ -3701,6 +3716,38 @@ gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx)
             (unsigned long long)onPlane[1], (unsigned long long)onPlane[2],
             (unsigned long long)onPlane[3], (unsigned long long)onPlane[4],
             (unsigned long long)onPlane[5], (unsigned long long)onPlane[6]);
+    }
+    //ai: GX-I173 phase 3 — opt-in owner dump for the fallback ROI gate.
+    //    Raw RGBA8 rows in GL readback order (bottom-up), with an 8-byte
+    //    magic plus width/height.
+    {
+        const gX_I8 *dump = getenv("GX_T_PLANAR_OWNER_DUMP");
+        if (dump && dump[0]) {
+            gX_U32 width = gfx->reflection.planarOwner.wrapper.width;
+            gX_U32 height = gfx->reflection.planarOwner.wrapper.height;
+            gX_U64 count = (gX_U64)width * (gX_U64)height;
+            gX_U8 *pixels = (gX_U8 *)gX_Malloc((gX_U32)(count * 4u));
+            if (pixels) {
+                gX_RHI_BindReadFBO(gfx->reflection.planarOwner.wrapper.rt.id);
+                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA,
+                    gX_RHI_UNSIGNED_BYTE, pixels);
+                gX_RHI_UnbindReadFBO();
+                FILE *file = fopen((const char *)dump, "wb");
+                if (file) {
+                    gX_U8 magic[8] = {'P','L','A','N','O','W','0','1'};
+                    gX_U32 extent[2] = {width, height};
+                    fwrite(magic, 1, sizeof(magic), file);
+                    fwrite(extent, sizeof(gX_U32), 2, file);
+                    fwrite(pixels, 4, (size_t)count, file);
+                    fclose(file);
+                } else {
+                    gX_TraceLog_GFX(gX_LOG_WARNING,
+                        "PLANAR_OWNER_DUMP: cannot open %s", dump);
+                }
+                gX_Free(pixels);
+            }
+        }
     }
 }
 
@@ -4355,7 +4402,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //    the shader fails closed instead of sampling plane 0.
             {
                 gX_I1 ownerGateOn = gfx->reflection.planarOwnerGate;
-                gX_I1 ownerMapReady = ownerGateOn
+                gX_I1 fallbackOn = gfx->reflection.planarSsrFallback > 0;
+                gX_I1 ownerMapReady = (ownerGateOn || fallbackOn)
                     && gfx->reflection.planarOwner.wrapper.loadingState.loaded
                     && gfx->reflection.planarOwnerFrame == maindata.frameCount;
                 if (gfx->ssr.planarOwnerGateLoc >= 0)
@@ -4368,6 +4416,36 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 if (gfx->ssr.planarOwnerIdLoc >= 0)
                     gX_Shader_SetValue_Int(sha,
                         gfx->ssr.planarOwnerIdLoc, 1);
+                if (getenv("GX_T_PLANAR_FALLBACK_NOMAP"))
+                    ownerMapReady = 0;
+                // The terminal hit reuses the corrected F0/premultiplied
+                // response; without that opt-in the legacy alpha path would
+                // apply the receiver weight twice. Fail closed, not weaker.
+                gX_I1 fallbackEffective = fallbackOn && ownerMapReady
+                    && gfx->ssr.materialF0Enabled;
+                if (gfx->ssr.planarSsrFallbackLoc >= 0)
+                    gX_Shader_SetValue_Int(sha,
+                        gfx->ssr.planarSsrFallbackLoc,
+                        fallbackEffective
+                            ? gfx->reflection.planarSsrFallback : 0);
+                gX_I32 captureMask = 0;
+                if (fallbackOn) {
+                    for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
+                        gX_RendererGFX_PlanarCapture capture = {0};
+                        if (gX_RendererGFX_Planar_GetCapture(
+                                gfx, plane, &capture))
+                            captureMask |= 1 << plane;
+                    }
+                }
+                {
+                    const gX_I8 *maskHook =
+                        getenv("GX_T_PLANAR_FALLBACK_MASK");
+                    if (maskHook && maskHook[0])
+                        captureMask = atoi((const char *)maskHook);
+                }
+                if (gfx->ssr.planarCaptureMaskLoc >= 0)
+                    gX_Shader_SetValue_Int(sha,
+                        gfx->ssr.planarCaptureMaskLoc, captureMask);
                 if (ownerMapReady
                     && gfx->ssr.planarOwnerMapLoc >= 0) {
                     gX_Shader_SetValue_TextureSlot(sha,
@@ -4375,6 +4453,16 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                         gfx->reflection.planarOwner.wrapper.rt.texture,
                         gX_GFX_TEXUNIT_PLANAR_OWNER_SSR);
                 }
+                if (getenv("GX_T_PLANAR_SSR_FALLBACK_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PLANAR_SSR_FALLBACK: frame=%llu enabled=%d map=%d "
+                        "f0=%d capture_mask=0x%x defer=%d planar=%d owner=%d",
+                        (unsigned long long)maindata.frameCount,
+                        fallbackEffective ? 1 : 0, ownerMapReady ? 1 : 0,
+                        gfx->ssr.materialF0Enabled ? 1 : 0,
+                        (gX_U32)captureMask, ssrPlanarDefer,
+                        gfx->reflection.planarCount,
+                        (gX_I32)gfx->reflection.filledThisFrame);
             }
             if (gfx->ssr.receiverF0ResponseLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.receiverF0ResponseLoc,

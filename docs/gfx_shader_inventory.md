@@ -83,7 +83,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `gfx_ssgi_blur.frag` | gfx | fragment | 330 | v0.3-M4 Phase2 - SSGI spatial denoise: depth-guided 8-tap blur. | — | src/renderer/gfx/load.c |
 | `gfx_ssr.frag` | gfx | fragment | 330 | screen-space reflections - Hi-Z (min-reduced) ray march with | — | gates.toml, scripts/gfx_specular_occlusion_check.py, scripts/oracle_planar.py |
 | `gfx_taa_resolve.frag` | gfx | fragment | 330 | TAA (temporal anti-aliasing) resolve shader | — | scripts/test_planar_taa_contract.py, src/renderer/gfx/load.c |
-| `gfx_terrain_depth.frag` | gfx | fragment | 330 | Paper 2 spike — terrain depth march (G-buffer contract proof). | common/shadow.glsl | scripts/csm_contract_check.py, src/renderer/gfx/load.c |
+| `gfx_terrain_depth.frag` | gfx | fragment | 330 | Paper 2 spike — terrain depth march (G-buffer contract proof). | common/shadow.glsl | gates.toml, scripts/csm_contract_check.py, scripts/test_shadow_terrain_contract.py |
 | `gfx_terrain_velocity.frag` | gfx | fragment | 330 | Paper 2 spike 3 — camera-motion vectors for non-model pixels. | — | scripts/gtao_contract_check.py, src/renderer/gfx/load.c |
 | `gfx_tonemap.frag` | gfx | fragment | 330 | display transform — the only HDR→display boundary. Scene-linear input, | — | gates.toml, scripts/test_display_contract.py, scripts/test_hdr_mip_freshness_contract.py |
 | `gfx_velocity.frag` | gfx | fragment | 330 | v0.1.38 - velocity buffer fragment stage. | — | scripts/gtao_contract_check.py, scripts/test_planar_taa_contract.py, src/renderer/gfx/load.c |

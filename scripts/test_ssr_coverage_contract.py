@@ -17,7 +17,9 @@ SHADER_CLAUSES = {
     "seam": "bool auxSeam = (hasPlanar == 1 && !isWater && firstMr.hitType == 1 && originOnPlane && finalMargin < 0.35);",
     #ai: GX-I168 phase 1 — the Lean model's aux route gains a fail-closed
     #    owner premise; the gate can only suppress the old route.
-    "planar_owned": "bool planarAuxOwned = planarOwnerGate == 0 || gX_PlanarOwnerAt(uv, float(planarOwnerId)) > 0.5;",
+    #ai: GX-I173 phase 3 — the SSR owner reader is per-pixel; the Lean
+    #    model's fail-closed owner premise is unchanged.
+    "planar_owned": "bool planarAuxOwned = planarOwnerGate == 0 || planarOwnedAtUv;",
     "route": "if ((auxMiss || auxWrongSide || auxSeam) && planarAuxOwned)",
     "depth": "bool depthOk = true; if (hasPlanarDepth == 1) depthOk = texture(planarDepthMap, clamp(suvA, 0.0, 1.0)).r < 0.999; if (edgeFA > 0.001 && depthOk)",
     "origin_projection": "float dn = dot(wp, planeNormal) - planeDist; vec3 wm = wp - planeNormal * (2.0 * dn);",

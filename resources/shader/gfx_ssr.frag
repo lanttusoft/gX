@@ -37,6 +37,9 @@ uniform sampler2D planarOwnerMap;
 uniform int   hasPlanarOwnerMap = 0;
 uniform int   planarOwnerGate = 0;
 uniform int   planarOwnerId = 1;
+//ai: GX-I173 phase 3 — one terminal planar-to-planar screen-space hit.
+uniform int   planarSsrFallback = 0;
+uniform int   planarCaptureMask = 0;
 //ai: GX-I156 — corrected receiver response is opt-in with GX_T_REFLECTION_F0.
 uniform int   receiverF0Response = 0;
 //ai: GX-I156 — planar capture is unexposed when capture exposure is enabled.
@@ -894,10 +897,19 @@ vec2 planarSampleUV(vec3 wp) {
 float gX_PlanarOwnerAt(vec2 screenUv, float expectedId) {
     if (planarOwnerGate == 0) return 1.0;
     if (hasPlanarOwnerMap == 0) return 0.0;
-    vec4 owner = texture(planarOwnerMap, screenUv);
+    vec4 owner = textureLod(planarOwnerMap, screenUv, 0.0);
     float id = floor(owner.r * 255.0 + 0.5);
     float idMatch = 1.0 - step(1.5, abs(id - expectedId));
     return idMatch * smoothstep(0.15, 0.55, owner.g * owner.b);
+}
+
+//ai: GX-I173 phase 3 — the SSR pass is full-screen, so its receiver plane
+//    must come from the owner map at this pixel, not a draw-time uniform.
+vec2 gX_PlanarOwnerIdConfAt(vec2 screenUv) {
+    if (hasPlanarOwnerMap == 0) return vec2(0.0);
+    vec4 owner = textureLod(planarOwnerMap, screenUv, 0.0);
+    float id = floor(owner.r * 255.0 + 0.5);
+    return vec2(id, smoothstep(0.15, 0.55, owner.g * owner.b));
 }
 
 
@@ -933,6 +945,13 @@ void main() {
     //    row-stable (no-op at native resolution).
     if (ssrReduced == 1)
         uv += 0.5 / vec2(textureSize(depthMap, 0));
+
+    //ai: GX-I173 phase 3 — full-res receiver plane at this pixel. The SSR
+    //    pass has no draw-time model, so per-pixel ownership is the authority.
+    vec2 planarOwnerAtUv = (planarSsrFallback > 0 || planarOwnerGate == 1)
+        ? gX_PlanarOwnerIdConfAt(uv) : vec2(0.0);
+    bool planarOwnedAtUv = planarOwnerAtUv.x > 0.5
+        && planarOwnerAtUv.y > 0.5;
 
     float rawDepth = texture(depthMap, uv).r;
     if (rawDepth > 0.999) {
@@ -1127,11 +1146,21 @@ void main() {
                                  : vec4(1.0, 0.0, 0.0, 1.0);
         return;
     }
-    if (!isWater && packedRoughness > 1.0) {
+    //ai: GX-I173 phase 3 — a planar receiver carries alpha 2.0 because the
+    //    multi-plane rule opts it out of ordinary SSR. The opt-in fallback
+    //    admits only owner-map planar pixels with that exact marker; other
+    //    opt-outs keep the early exit.
+    bool planarFallbackPixel = planarSsrFallback > 0
+        && ssrPlanarDefer == 1 && hasPlanarOwner == 1 && planarOwnedAtUv
+        && packedRoughness > 1.5 && packedRoughness < 2.5;
+    if (!isWater && packedRoughness > 1.0 && !planarFallbackPixel) {
         finalColor = vec4(0.0);
         return;
     }
     float pxRough = clamp(packedRoughness, 0.0, 1.0);
+    // A planar mirror has no packed roughness in the opt-out marker; use the
+    // same low roughness the forward mirror path presents.
+    if (planarFallbackPixel) pxRough = 0.03;
 
     //opencode: v0.1.15 - water pixels: the blended alpha (0.6-0.95 water
     //   opacity over the scene) would ride the alpha channel as a fake
@@ -1221,8 +1250,7 @@ void main() {
         bool gOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                         && abs(dot(normal, planeNormal)) > 0.80;
         if (planarOwnerGate == 1)
-            gOnPlane = gOnPlane
-                && gX_PlanarOwnerAt(uv, float(planarOwnerId)) > 0.5;
+            gOnPlane = gOnPlane && planarOwnedAtUv;
         if (ssrPlanarDefer == 1 && hasPlanarOwner == 1 && gOnPlane) {
             finalColor = vec4(0.0);
             return;
@@ -1567,8 +1595,38 @@ void main() {
     float roughnessFade = max(1.0 - pxRough * pxRough, 0.05);
     float responseRoughness = receiverF0Response == 1
         ? roughnessFade : (1.0 - pxRough * pxRough);
+
+    //ai: GX-I173 phase 3 — an omitted planar receiver can see another planar
+    //    receiver through the current pre-SSR screen color. Commit exactly one
+    //    accepted, front-facing terminal hit on a different, currently
+    //    captured plane; same-plane/self hits and edge samples keep the
+    //    forward planar baseline. No plane-0 substitution.
+    bool fallbackCommitted = false;
+    float fallbackWeight = 0.0;
+    if (planarSsrFallback > 0 && ssrPlanarDefer == 1 && hasPlanarOwner == 1
+        && !isWater && firstMr.hitType == 1 && planarOwnedAtUv) {
+        vec2 hitOwner = gX_PlanarOwnerIdConfAt(firstMr.hitUV);
+        int originId = int(planarOwnerAtUv.x + 0.5);
+        int hitId = int(hitOwner.x + 0.5);
+        int originBit = originId - 1;
+        int hitBit = hitId - 1;
+        bool inBounds = all(greaterThanEqual(firstMr.hitUV, vec2(0.0)))
+            && all(lessThanEqual(firstMr.hitUV, vec2(1.0)));
+        if (inBounds && originBit >= 0 && originBit < 31
+            && (planarCaptureMask & (1 << originBit)) != 0
+            && hitId > 0
+            && (hitId != originId || planarSsrFallback == 2)
+            && hitOwner.y > 0.5
+            && hitBit >= 0 && hitBit < 31
+            && (planarCaptureMask & (1 << hitBit)) != 0) {
+            accColor = textureLod(colorMap, firstMr.hitUV, 0.0).rgb;
+            fallbackCommitted = true;
+            fallbackWeight = clamp(hitOwner.y, 0.0, 0.85);
+        }
+    }
+    float coverage = fallbackCommitted ? fallbackWeight : opacity;
     float responseScale = receiverF0Response == 1
-        ? opacity * waterBlend : 1.0;
+        ? coverage * waterBlend : 1.0;
 
     //ai: GX-I156 — RGB is premultiplied by the same response/coverage weight
     //    as alpha on the corrected path; the composite then uses ONE /
@@ -1597,8 +1655,7 @@ void main() {
     bool originOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                          && abs(dot(normal, planeNormal)) > 0.80;
     if (planarOwnerGate == 1)
-        originOnPlane = originOnPlane
-            && gX_PlanarOwnerAt(uv, float(planarOwnerId)) > 0.5;
+        originOnPlane = originOnPlane && planarOwnedAtUv;
     //opencode: item-15 - auxMiss requires depth activity along the march
     //   (accepted/rejected crossings or silhouette grazes). A march that
     //   sailed clean never neared geometry: its TRUE reflection is
@@ -1616,8 +1673,7 @@ void main() {
     //ai: GX-I168 phase 1 — planar aux is only legal where the visible
     //    owner mask says this pixel is a planar receiver. An off-plane
     //    curved receiver routes to probe/cubemap instead of the mirror photo.
-    bool planarAuxOwned = planarOwnerGate == 0
-        || gX_PlanarOwnerAt(uv, float(planarOwnerId)) > 0.5;
+    bool planarAuxOwned = planarOwnerGate == 0 || planarOwnedAtUv;
     if ((auxMiss || auxWrongSide || auxSeam) && planarAuxOwned) {
         //opencode: item-15 - auxMiss samples the photo at the march
         //   closest-approach point (projected directly: the point is
@@ -1714,13 +1770,26 @@ void main() {
         finalColor = vec4(receiverF0, 1.0);
         return;
     }
-    finalColor = vec4(accColor, opacity * fresnel * fade * marginTerm * roughnessFade * waterBlend);
+    if (debugMode == 35) {
+        //ai: GX-I173 phase 3 — A/B owner ids and committed fallback state.
+        vec2 hitOwnerDbg = firstMr.hitType == 1
+            ? gX_PlanarOwnerIdConfAt(firstMr.hitUV) : vec2(0.0);
+        finalColor = vec4(planarOwnerAtUv.x / 255.0, hitOwnerDbg.x / 255.0,
+            fallbackCommitted ? 1.0 : 0.0, 1.0);
+        return;
+    }
+    finalColor = vec4(accColor, coverage * fresnel * fade * marginTerm * roughnessFade * waterBlend);
     //opencode: hunt - planar defer (see uniform note): transparent output
     //   lets the forward-planar mirror own plane pixels. Covers hits AND
     //   misses: march approximations and full-strength sky escapes would
     //   overdraw the exact mirror (washout); aux content is the same RT
     //   the forward path already sampled, so nothing is lost.
-    if (ssrPlanarDefer == 1 && hasPlanarOwner == 1 && originOnPlane) {
+    //ai: GX-I173 phase 3 — a committed A->B terminal hit replaces the hole;
+    //    everything else stays deferred to the exact forward planar sample.
+    bool planarDeferPixel = ssrPlanarDefer == 1 && hasPlanarOwner == 1
+        && (originOnPlane
+            || (planarSsrFallback > 0 && planarOwnedAtUv));
+    if (planarDeferPixel && !fallbackCommitted) {
         finalColor = vec4(0.0);
         return;
     }
