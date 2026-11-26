@@ -188,6 +188,17 @@ def main():
             raise RuntimeError(
                 f"{zero_owner} changed pixels have no planar owner")
 
+        wrong_coverage, _ = capture(run, "wrong_coverage", fixture(), {
+            "GX_T_PLANAR_SSR_FALLBACK": FALLBACK,
+            "GX_T_PLANAR_FALLBACK_COVERAGE_PLANE": "0"})
+        wrong_delta = diff(wrong_coverage, fallback)
+        if wrong_delta["pixels"] < 1000 \
+                or wrong_delta["mean"] < 0.0005:
+            raise RuntimeError(
+                "wrong-coverage mutation did not change the committed set "
+                f"(mean={wrong_delta['mean']:.6f} "
+                f"pixels={wrong_delta['pixels']})")
+
         route_path = run / "route.f32"
         capture(run, "route", fixture(), {
             "GX_T_PLANAR_SSR_FALLBACK": FALLBACK,
@@ -210,7 +221,8 @@ def main():
               f"max={delta['max']:.4f} route={int(route.sum())} "
               f"zero_owner={zero_owner} repeat=identity "
               f"mask0=identity nomap=identity nocov=identity f0_off=identity "
-              f"planar_off=identity ssr_off=identity overlap={overlap}")
+              f"planar_off=identity ssr_off=identity wrong_cov={wrong_delta['pixels']} "
+              f"overlap={overlap}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"PLANAR_SSR_FALLBACK_CHECK: FAIL — {error}", file=sys.stderr)

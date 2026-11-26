@@ -38,6 +38,7 @@ class PlanarSsrFallbackContract(unittest.TestCase):
             (ROOT / "src/renderer/gfx/update.c").read_text())
         self.assertIn("GX_T_PLANAR_FALLBACK_NOMAP", self.draw)
         self.assertIn("GX_T_PLANAR_FALLBACK_MASK", self.draw)
+        self.assertIn("GX_T_PLANAR_FALLBACK_COVERAGE_PLANE", self.draw)
         self.assertIn("fallbackEffective", self.draw)
         self.assertIn("materialF0Enabled", self.draw)
         self.assertIn("planarCaptureMask", self.ssr)
@@ -79,6 +80,7 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         for control in ("GX_T_PLANAR_FALLBACK_MASK",
                         "GX_T_PLANAR_FALLBACK_NOMAP",
                         "GX_T_PLANAR_FALLBACK_NOCOVERAGE",
+                        "GX_T_PLANAR_FALLBACK_COVERAGE_PLANE",
                         "GX_T_SSRDEBUG", "GX_T_SSR_MAP_DUMP"):
             self.assertIn(control, gate)
         self.assertIn("PLANAR_SSR_FALLBACK_CHECK: PASS", gate)

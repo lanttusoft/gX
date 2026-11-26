@@ -689,8 +689,9 @@ capture mask, missing coverage, F0-off, planar-off and SSR-off are exact
 baseline controls; repeat is exact.
 `planar-ssr-fallback-check` on `axis_mirrors_ssr.json` reports
 `changed=384,779` pixels, `mean=0.0127`, `max=0.1484`, `route=391,491`,
-`zero_owner=0` and `overlap=384,779`. Still open: the committed-route
-source-map id, landmark move/recolor and the remaining mutation arms.
+`zero_owner=0` and `overlap=384,779`; forcing plane 0 coverage changes
+282,385 pixels. Still open: the committed-route source-map id, landmark
+move/recolor and the remaining mutation arms.
 
 ## Known limits
 

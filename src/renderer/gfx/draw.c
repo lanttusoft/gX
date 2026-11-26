@@ -4454,9 +4454,18 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     gX_RHI_UniformMatrix(gfx->ssr.planarCaptureVPLoc,
                         (gX_U32)GFX_PLANAR_MAX, 1, &captureVP[0].m0);
                 if (fallbackEffective) {
+                    const gX_I8 *covPlaneHook =
+                        getenv("GX_T_PLANAR_FALLBACK_COVERAGE_PLANE");
+                    gX_I32 forcedCov = (covPlaneHook && covPlaneHook[0])
+                        ? atoi((const char *)covPlaneHook) : -1;
+                    if (forcedCov < 0 || forcedCov >= GFX_PLANAR_MAX)
+                        forcedCov = -1;
                     for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
                         gX_U32 coverageDepth =
                             gfx->reflection.planarCoverageDepthTex[plane];
+                        if (forcedCov >= 0)
+                            coverageDepth =
+                                gfx->reflection.planarCoverageDepthTex[forcedCov];
                         if (coverageDepth == 0
                             || gfx->ssr.planarCoverageLoc[plane] < 0)
                             continue;
