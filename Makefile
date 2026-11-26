@@ -2204,6 +2204,7 @@ planar-ssr-fallback-check: all
 #ai: GX-I173 — reflection-system lab fixture (planar/SSR/env/rough balls).
 reflection-systems-lab-check: all
 	@echo "== [gX CI] reflection systems lab =="
+	python3 scripts/test_reflection_capture_reset_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_systems_lab -- python3 scripts/reflection_systems_lab_check.py
 
 #opencode: four-axis point-shadow placement and bias/acne sensitivity on private fixtures.

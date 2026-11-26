@@ -24,6 +24,7 @@ ROOT = audit.ROOT
 BIN = audit.BIN
 OUT = audit.SCRATCH / "reflection_systems_lab_check"
 PRESET = ROOT / "resources/tools/reflection_systems_lab.json"
+SHOWCASE = ROOT / "resources/tools/gfx_showcase.json"
 WIDTH = 1280
 HEIGHT = 720
 FRAME = 30
@@ -36,21 +37,24 @@ STATS = re.compile(
     r"ibl=(\d+) fallback=(\d+)")
 
 
-def capture(run):
-    directory = run / "lab"
+def capture(run, tag="lab", extra_env=None, frame=FRAME):
+    directory = run / tag
     directory.mkdir()
+    environment = {
+        "GX_GFX_PRESET_LOAD": str(PRESET),
+        "GX_T_REFLECTION_SOURCE_MAP": "1",
+        "GX_T_REFLECTION_SOURCE_STATS": "1",
+        "GX_T_REFLECTION_F0": "1",
+        "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+    }
+    if extra_env:
+        environment.update(extra_env)
     result = audit.run_scene(
-        "--gfx", audit.scene_env({
-            "GX_GFX_PRESET_LOAD": str(PRESET),
-            "GX_T_REFLECTION_SOURCE_MAP": "1",
-            "GX_T_REFLECTION_SOURCE_STATS": "1",
-            "GX_T_REFLECTION_F0": "1",
-            "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
-            "GX_T_BLOOM": "0",
-            "GX_T_TAA": "0",
-        }, clean=True),
-        binary=BIN, width=WIDTH, height=HEIGHT, frames=FRAME + 1,
-        shot_frame=FRAME, screenshot_dir=directory, timeout=180, check=True,
+        "--gfx", audit.scene_env(environment, clean=True),
+        binary=BIN, width=WIDTH, height=HEIGHT, frames=frame + 1,
+        shot_frame=frame, screenshot_dir=directory, timeout=180, check=True,
         extra_args=("--gfx-editor",), clean=True)
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
@@ -75,7 +79,7 @@ def capture(run):
         "none": none, "planar": planar, "ssr": ssr, "probeA": pa,
         "probeB": pb, "dynamic": dynamic, "sky": sky, "ibl": ibl,
         "fallback": fallback,
-    }
+    }, log
 
 
 def main():
@@ -87,7 +91,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=OUT))
     try:
-        stats = capture(run)
+        stats, lab_log = capture(run)
         if stats["planar"] < MIN_PLANAR:
             raise RuntimeError(f"planar tier too weak ({stats['planar']})")
         if stats["ssr"] < MIN_SSR:
@@ -95,9 +99,32 @@ def main():
         if stats["dynamic"] < MIN_DYNAMIC:
             raise RuntimeError(
                 f"environment/dynamic tier too weak ({stats['dynamic']})")
+        # Scene-switch arm: bake probes on the showcase, then load the lab.
+        stale_stats, stale_log = capture(
+            run, "reload",
+            {
+                "GX_GFX_PRESET_LOAD": str(SHOWCASE),
+                "GX_GFX_PRESET_RELOAD": str(PRESET),
+                "GX_GFX_PRESET_RELOAD_FRAME": "35",
+                "GX_PROBE_GRID": "1",
+            }, frame=60)
+        if "REFLECTION_CAPTURE_RESET:" not in stale_log:
+            raise RuntimeError("preset reload did not reset reflection captures")
+        if stale_log.count("probe grid:") < 2:
+            raise RuntimeError("preset reload did not rebake the probe grid")
+        if stale_stats["planar"] < MIN_PLANAR:
+            raise RuntimeError(
+                f"reload planar tier too weak ({stale_stats['planar']})")
+        stale_env = (stale_stats["dynamic"] + stale_stats["probeA"]
+                     + stale_stats["probeB"])
+        if stale_env < MIN_DYNAMIC:
+            raise RuntimeError(
+                f"reload environment tier too weak ({stale_env})")
+
         print("REFLECTION_SYSTEMS_LAB_CHECK: PASS "
               f"planar={stats['planar']} ssr={stats['ssr']} "
-              f"dynamic={stats['dynamic']} fallback={stats['fallback']}")
+              f"dynamic={stats['dynamic']} fallback={stats['fallback']} "
+              "reset=1 rebaked=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"REFLECTION_SYSTEMS_LAB_CHECK: FAIL — {error}", file=sys.stderr)

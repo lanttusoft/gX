@@ -651,7 +651,9 @@ terminal screen-space hit, full-res resolve/composite and committed-route
 source map remain.
 
 `resources/tools/axis_mirrors_ssr.json` is the five-plane ownership fixture.
-`resources/tools/reflection_systems_lab.json` is the interactive systems lab:
+Preset/scene loads invalidate the dynamic reflection cubemap and probe grid;
+retained probe faces from the previous scene must never appear in a new
+mirror. `resources/tools/reflection_systems_lab.json` is the interactive systems lab:
 a planar checkerboard floor, Cornell-style planar enclosure, ceiling light
 and four coloured mirror balls covering environment, SSR, environment+SSR and
 rough SSR. Launch it with `GX_T_REFLECTION_F0=1` to tint the metal reflections;

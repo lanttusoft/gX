@@ -1405,6 +1405,45 @@ gX_Matrix gX_RendererGFX_Planar_Mvp(gX_RendererGFX *gfx, gX_I32 plane)
     return gfx->reflection.planarMvp[plane];
 }
 
+//ai: GX-I173 — preset/scene changes invalidate retained environment captures.
+//    Probe-grid and dynamic-cube faces are not per-frame; a stale teapot from
+//    the previous scene otherwise reappears inside the new mirror balls.
+gX_I0 gX_RendererGFX_Reflection_InvalidateScene(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    if (gfx->reflection.cubeFboID > 0)
+        gX_RHI_FBO_Delete(gfx->reflection.cubeFboID);
+    if (gfx->reflection.cubeDepthRbo > 0)
+        gX_RHI_RBO_Delete(gfx->reflection.cubeDepthRbo);
+    if (gfx->reflection.dynamicCubemap.id > 0)
+        gX_RHI_Tex_Delete(gfx->reflection.dynamicCubemap.id);
+    gfx->reflection.cubeFboID = 0;
+    gfx->reflection.cubeDepthRbo = 0;
+    gfx->reflection.dynamicCubemap.id = 0;
+    gfx->reflection.cubeReady = false;
+    gfx->reflection.cubeUpdatedThisFrame = false;
+    for (gX_U32 pi = 0; pi < (gX_U32)GFX_PROBE_MAX; pi++) {
+        if (gfx->reflection.probes[pi].fboID > 0)
+            gX_RHI_FBO_Delete(gfx->reflection.probes[pi].fboID);
+        if (gfx->reflection.probes[pi].depthRbo > 0)
+            gX_RHI_RBO_Delete(gfx->reflection.probes[pi].depthRbo);
+        if (gfx->reflection.probes[pi].cube.id > 0)
+            gX_RHI_Tex_Delete(gfx->reflection.probes[pi].cube.id);
+        gfx->reflection.probes[pi].fboID = 0;
+        gfx->reflection.probes[pi].depthRbo = 0;
+        gfx->reflection.probes[pi].cube.id = 0;
+        gfx->reflection.probes[pi].baked = false;
+        gfx->reflection.probes[pi].skyOnly = false;
+    }
+    gfx->reflection.probeCount = 0;
+    gfx->reflection.probesReady = false;
+    gfx->reflection.nextProbe = 0;
+    gfx->reflection.filledThisFrame = false;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "REFLECTION_CAPTURE_RESET: frame=%llu probes=0 cube=0",
+        (unsigned long long)maindata.frameCount);
+}
+
 //ai: GX-I168 — release the sampleable per-plane capture depth.
 gX_I0 gX_RendererGFX_Planar_DepthCleanup(gX_RendererGFX *gfx)
 {

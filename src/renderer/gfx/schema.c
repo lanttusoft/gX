@@ -1713,6 +1713,8 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         //ai: the preset may change the sky/reflection environment; never keep
         //    sampled IBL generated from the previous scene.
         gX_RendererGFX_IBL_Invalidate(gfx);
+        //ai: GX-I173 — probe/dynamic-cube captures are scene content too.
+        gX_RendererGFX_Reflection_InvalidateScene(gfx);
         //ai: apply the preset's render-target diet request after the state is
         //   loaded; allocated targets reload lazily on the next update.
         gX_RendererGFX_RT_DietSet(gfx->state.ENABLE_RT_DIET);

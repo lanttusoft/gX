@@ -197,6 +197,9 @@ gX_I1 gX_RendererGFX_Planar_GetCapture(struct gX_RendererGFX *gfx,
 gX_Texture gX_RendererGFX_Planar_Texture(struct gX_RendererGFX *gfx,
     gX_I32 plane);
 gX_Matrix gX_RendererGFX_Planar_Mvp(struct gX_RendererGFX *gfx, gX_I32 plane);
+//ai: GX-I173 — a preset changes the scene, so retained dynamic-cube/probe
+//    captures are no longer current. Delete them and let update recreate/bake.
+gX_I0 gX_RendererGFX_Reflection_InvalidateScene(struct gX_RendererGFX *gfx);
 
 #ifdef __cplusplus
 }
