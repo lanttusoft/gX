@@ -274,6 +274,7 @@ static gX_I1 s_headlessPresetSaveDone = 0;
 static gX_I1 s_headlessPresetSaveUiDone = 0;
 static gX_I1 s_headlessPresetLoadDone = 0;
 static gX_I1 s_headlessPresetReloadDone = 0;
+static gX_I1 s_headlessReflectFitDone = 0;
 static gX_I1 s_headlessSnapshotSmokeDone = 0;
 static gX_I1 s_scenePanelOpen = 1;
 static gX_I1 s_inspectorPanelOpen = 1;
@@ -6400,10 +6401,37 @@ static gX_I1 gfx_model_generate_reflection_plane(gX_RendererGFX_Model *model) {
                 camera.camera3D.position.z - worldCenter.z};
             if (gfx_vec3_dot(normal, toCamera) < 0.0f)
                 normal = (gX_F32v3){-normal.x, -normal.y, -normal.z};
-            gfx_reflection_plane_store_world(model, normal,
-                gfx_vec3_dot(normal, worldCenter));
+            //ai: GX-I168 — a solid slab/cylinder is not flat at its centroid.
+            //    Put the mirror plane on the camera-facing support face, not
+            //    half a thickness inside the mesh, so the visible cap can pass
+            //    the owner-position confidence.
+            gX_F32 faceDistance = -1.0e30f;
+            for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
+                gX_Mesh *mesh = &model->model.meshes[mi];
+                if (!mesh->vertices || mesh->vertexCount <= 0) continue;
+                for (gX_I32 vi = 0; vi < mesh->vertexCount; vi++) {
+                    gX_F32v3 point = gfx_model_plane_transform_point(model,
+                        rotation, (gX_F32v3){mesh->vertices[vi * 3],
+                            mesh->vertices[vi * 3 + 1],
+                            mesh->vertices[vi * 3 + 2]});
+                    gX_F32v3 world = {
+                        model->params.pos.x + point.x,
+                        model->params.pos.y + point.y,
+                        model->params.pos.z + point.z};
+                    gX_F32 projection = gfx_vec3_dot(normal, world);
+                    if (projection > faceDistance) faceDistance = projection;
+                }
+            }
+            if (faceDistance < -1.0e29f)
+                faceDistance = gfx_vec3_dot(normal, worldCenter);
+            gfx_reflection_plane_store_world(model, normal, faceDistance);
             s_planarFitModel = s_selModel;
             s_planarFitRatio = sqrtf(minEigenvalue / maxEigenvalue);
+            if (getenv("GX_GFX_REFLECT_TRACE"))
+                gX_TraceLog(gX_LOG_INFO,
+                    "GFX_REFLECT_FIT: path=%s ratio=%.4f center=%.4f "
+                    "face=%.4f", model->path, s_planarFitRatio,
+                    gfx_vec3_dot(normal, worldCenter), faceDistance);
             return 1;
         }
     }
@@ -9270,6 +9298,18 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: reload at frame %llu",
             (unsigned long long)maindata.frameCount);
         s_headlessPresetReloadDone = 1;
+    }
+    const char *fitModelEnv = getenv("GX_GFX_REFLECT_FIT");
+    const char *fitFrameEnv = getenv("GX_GFX_REFLECT_FIT_FRAME");
+    gX_U32 fitFrame = fitFrameEnv ? (gX_U32)atoi(fitFrameEnv) : 5;
+    if (fitModelEnv && fitModelEnv[0] && maindata.frameCount >= fitFrame
+        && !s_headlessReflectFitDone) {
+        gX_I32 index = atoi(fitModelEnv);
+        gX_RendererGFX_Model *model = gfx_model_at(gfx, index);
+        gX_I1 fit = model && gfx_model_generate_reflection_plane(model);
+        gX_TraceLog(fit ? gX_LOG_INFO : gX_LOG_WARNING,
+            "GFX_REFLECT_FIT: index=%d ok=%d", index, fit ? 1 : 0);
+        s_headlessReflectFitDone = 1;
     }
     const char *presetClose = getenv("GX_GFX_PRESET_CLOSE");
     if (presetClose && presetClose[0] && !s_headlessPresetCloseDone
@@ -13650,6 +13690,7 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
     s_headlessPresetSaveUiDone = 0;
     s_headlessPresetLoadDone = 0;
     s_headlessPresetReloadDone = 0;
+    s_headlessReflectFitDone = 0;
     s_headlessSnapshotSmokeDone = 0;
 #if gX_ENABLE_RENDERER == 1
     //opencode: material-asset editor state lives inside the renderer guard.

@@ -286,6 +286,10 @@ uniform samplerCube cubeMapB;
 uniform vec3 cubePosB = vec3(0.0);
 uniform float probeBlendB = 0.0;
 uniform sampler2D reflTex;
+//ai: GX-I168 — empty planar pixels are not valid reflections; fall back to
+//    the environment instead of sampling clear/black mirror color.
+uniform sampler2D planarDepthMap;
+uniform int hasPlanarDepth = 0;
 #if QUALITY >= 1
 uniform sampler2D bgTex; //opencode: background for refraction - only needed for QUALITY >= 1
 #endif
@@ -1252,10 +1256,16 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
                     owner.g * owner.b);
             }
         }
+        float planarDepthOk = 1.0;
+        if (hasPlanarDepth == 1) {
+            float mirrorDepth = texture(planarDepthMap,
+                clamp(puv, 0.0, 1.0)).r;
+            planarDepthOk = mirrorDepth < 0.999 ? 1.0 : 0.0;
+        }
         float pconf = smoothstep(-0.02, 0.02, reflClip.w)
             * smoothstep(0.0, 0.03, min(pedge.x, pedge.y))
             * (1.0 - smoothstep(0.01, 0.25, abs(dot(reflectionPlaneNormal, reflHit) - reflectionPlaneHeight)))
-            * ownerMask;
+            * ownerMask * planarDepthOk;
         vec3 pref = texture(reflTex, puv).rgb;
         vec3 pSampleDir = gX_Probe_BoxDirection(fs_in.fragPosition,
             refDir, cubePos, cubeSize, gXProbeSkyOnlyA);

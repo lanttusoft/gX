@@ -190,8 +190,8 @@ owner map at origin and hit, forcing a full-res march, and matching the
 coverage-only depth in the source plane's capture. Same-plane/self hits,
 missing owner data, a zero capture mask, missing coverage, F0-off, planar-off
 and SSR-off are exact baseline controls. `planar-ssr-fallback-check` reports
-384,779 changed pixels with zero changed pixels outside the planar owner mask.
-The landmark recolour arm changes 154,927 route pixels with fallback on vs
+386,310 changed pixels with zero changed pixels outside the planar owner mask.
+The landmark recolour arm changes 154,928 route pixels with fallback on vs
 126,065 with it off, and the unified source map labels the committed route as
 id `8` (388,458 pixels). The resize witness alternates 1024x768/641x479 and ends with all five
 planes at 641x479 and active; a same-size reload stays byte-identical with all

@@ -115,6 +115,7 @@ extern "C" {
 #define gX_GFX_TEXUNIT_GTAO_ACCUM_HIST 31 // opencode: GTAO accum history (parity pair)
 #define gX_GFX_TEXUNIT_CONTACT        30  // opencode: contact-shadow map (spike 2; 0/1 batch-danger, 21 shared, all else taken)
 #define gX_GFX_TEXUNIT_SSGI_PREV      28
+#define gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN 27 // main planar/curved depth mask (SSR normal uses 27 only in its own pass)
 #define gX_GFX_TEXUNIT_SSR_PLANAR     30  // v0.3.4 auxview: mirrored-camera RT for SSR miss fallback  // v0.3-M4 Phase3: previous frame GI (multibounce)
 #define gX_GFX_TEXUNIT_SSR_VELOCITY   1  // opencode: M1-b velocity.w glass flag
                                             //   in the SSR program (21 collides

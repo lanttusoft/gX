@@ -274,6 +274,9 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  reflTexLoc;
     gX_I32  reflMVPLoc;
     gX_I32  planarReflectionLoc;
+    //ai: GX-I168 — planar capture depth validity for forward/curved sampling.
+    gX_I32  planarDepthMapLoc;
+    gX_I32  hasPlanarDepthLoc;
     gX_I32  planarReflectionStrengthLoc;
     //opencode: mirror fill renders linear (no tonemap/exposure/SSAO) so the
     //   RT holds display-independent content tonemapped once in main

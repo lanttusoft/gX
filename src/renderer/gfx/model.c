@@ -2897,6 +2897,19 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     gX_GFX_TEXUNIT_REFLECTION);
                 gX_Shader_SetValue_Matrix(shaderProg,
                     rshader->locations.reflMVPLoc, planeMvp);
+                gX_Texture planeDepth = {0};
+                planeDepth.id = planarCapture.depthTex;
+                planeDepth.width = (gX_I32)planarCapture.width;
+                planeDepth.height = (gX_I32)planarCapture.height;
+                if (rshader->locations.planarDepthMapLoc >= 0
+                    && planeDepth.id > 0)
+                    gX_Shader_SetValue_TextureSlot(shaderProg,
+                        rshader->locations.planarDepthMapLoc, planeDepth,
+                        gX_GFX_TEXUNIT_PLANAR_DEPTH_MAIN);
+                if (rshader->locations.hasPlanarDepthLoc >= 0)
+                    gX_Shader_SetValue_Int(shaderProg,
+                        rshader->locations.hasPlanarDepthLoc,
+                        planeDepth.id > 0 ? 1 : 0);
             } else {
                 //ai: fail closed rather than sampling a stale/default mirror.
                 gX_Shader_SetValue_Int(shaderProg,

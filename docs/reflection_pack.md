@@ -650,8 +650,13 @@ the receiver becomes inactive rather than aliasing plane 0. The per-pixel
 terminal screen-space hit, full-res resolve/composite and committed-route
 source map remain.
 
-`resources/tools/axis_mirrors_ssr.json` is the fixture: five planar receivers,
-SSR on, aux view off, a reflective sphere and an axis model. The ideal-mirror
+`resources/tools/axis_mirrors_ssr.json` is the five-plane ownership fixture.
+`resources/tools/reflection_systems_lab.json` is the interactive systems lab:
+a planar checkerboard floor, Cornell-style planar enclosure, ceiling light
+and four coloured mirror balls covering environment, SSR, environment+SSR and
+rough SSR. `resources/tools/axis_mirrors_ssr.json` is the five-plane fixture:
+five planar receivers, SSR on, aux view off, a reflective sphere and an axis
+model. The ideal-mirror
 oracle reference in `scripts/oracle_preset_reference.py` shows what the planar
 captures should contain, including mirror-in-mirror copies; run
 `make oracle-preset-reference-check` on a GL4.3 display.
@@ -688,10 +693,10 @@ is on, so owner boundaries are not upsampled. Missing owner data, a zero
 capture mask, missing coverage, F0-off, planar-off and SSR-off are exact
 baseline controls; repeat is exact.
 `planar-ssr-fallback-check` on `axis_mirrors_ssr.json` reports
-`changed=384,779` pixels, `mean=0.0127`, `max=0.1484`, `route=391,491`,
-`zero_owner=0` and `overlap=384,779`; forcing plane 0 coverage changes
-282,385 pixels and permitting same-plane hits changes 133. The landmark
-recolour arm changes 154,927 route pixels with fallback on vs 126,065 with it
+`changed=386,310` pixels, `mean=0.0131`, `max=0.1477`, `route=391,491`,
+`zero_owner=0` and `overlap=386,310`; forcing plane 0 coverage changes
+282,734 pixels and permitting same-plane hits changes 145. The landmark
+recolour arm changes 154,928 route pixels with fallback on vs 126,065 with it
 off. The source map labels the committed route
 as id `8` (388,458 pixels). The resize witness alternates 1024x768/641x479 and ends with all five planes
 at 641x479 and active; a same-size reload and a preset reload at frame 20
