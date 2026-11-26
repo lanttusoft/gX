@@ -1,0 +1,68 @@
+# gX scripts
+
+<!-- //ai: navigation index for the flat script tree; no mass move yet. -->
+
+This directory is still mostly flat (about 620 Python files). This page is the
+working index; a future layout will mirror `src/` domains. No mass move has
+happened.
+
+## Stable entry points
+
+Keep these at the top level or provide a compatibility shim if the tree is
+ever reorganized:
+
+- `audit_common.py` — shared gate/capture helpers; imported by many gates.
+- `gate_scratch.py` — run one gate with isolated scratch and cleanup.
+- `gates.py` — gate manifest/plan/run CLI.
+- `tool_index.py` — validate `tools.toml` and generate `docs/tools.md`.
+- `repo_ecosystem.py` — local multi-repo inventory and ledger.
+- `worktree_inventory.py` — per-repository branch/worktree inventory.
+- `release.py`, `sbom.py`, `secret_scan.py`, `certify.py` — release/evidence
+  entry points.
+
+## Current naming convention
+
+- `test_*.py` — unit/contract tests, discovered by `unittest`.
+- `*_check.py` — runtime or source gates, usually referenced by
+  `gates.toml`/`Makefile`.
+- `gfx_*`, `rhi_*`, `ssr_*`, `reflection_*`, `oracle_*`, `shadow_*`,
+  `light*`, `fog_*`, `water*`, `terrain*`, `sky_*`, `bloom_*`, `taa_*`,
+  `dof_*` — renderer/GFX probes and gates.
+- `gui_*`, `ui_*`, `editor_*`, `dock_*`, `layout_*`, `theme_*`, `cursor_*`
+  — editor/GUI.
+- `physics_*`, `audio_*`, `synth_*`, `scene_*`, `asset_*`, `preset_*`
+  — subsystem checks.
+- `release_*`, `proof_*`, `lean_*`, `sbom_*`, `secret_*`, `certify_*`
+  — release/proof tooling.
+
+## Target layout (future)
+
+```text
+scripts/
+  README.md
+  lib/            shared helpers and stable CLIs
+  gates/
+    renderer/gfx/
+    renderer/postprocess/
+    rhi/
+    tools/editor/
+    ...
+  tests/
+  audits/         one-off probes and evidence generators
+  fixtures/
+  release/
+  tools/
+```
+
+Rules for new files:
+
+- Put the file under the `src/` seam that owns the contract.
+- Cross-cutting tooling goes in `lib/` or `gates/` root, not an arbitrary
+  subsystem.
+- Keep the stable entry points above at the root until the migration is
+  deliberate.
+- Update `gates.toml`, `Makefile`, `tools.toml` and `docs/tools.md` in the
+  same change as any move.
+
+A local census maps the current files to proposed paths; it is not committed
+and is not cleanup authorization.
