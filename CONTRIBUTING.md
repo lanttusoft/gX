@@ -16,6 +16,35 @@ Run the specific renderer, scene, or feature gate touched by a change. The full
 release audit matrix is part of the release process; a contribution should at
 minimum build, pass the unit tests, and pass its own focused gate.
 
+<!-- //ai: refactor budget; avoids treating every audit finding as a rewrite. -->
+## Refactor budget
+
+Refactoring is a capital expense, not routine maintenance. Fix locally unless
+the failure keeps moving.
+
+A structural refactor is justified when at least one of these holds:
+
+- the same bug class recurs across consumers or ownership boundaries after
+  local fixes;
+- a required feature is blocked by the current structure;
+- the gates cannot distinguish correct from broken behavior;
+- an ownership or state decision is duplicated and every fix adds another
+  exception.
+
+When refactoring:
+
+- define the target invariant before slicing — one owner, one decision, one
+  transaction;
+- keep behavior-preserving gates and exact baselines; preserve public API,
+  ABI, preset/save formats and settled limits;
+- do one deep refactor per subsystem at a time, not a sequence of shape
+  changes; freeze the scope and stop if it pulls in unrelated systems;
+- record the decision and its revisit trigger in [`docs/ideas.md`](docs/ideas.md).
+
+High but stable debt is acceptable for the beta when the contract is met,
+failures are bounded, and the limitation is gated or documented. Do not bundle
+unrelated subsystems into one refactor.
+
 ## Code style
 
 - C99/POSIX-style C, with gX custom types (`gX_I8`..`gX_I64`, `gX_F32`,

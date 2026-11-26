@@ -34,6 +34,9 @@ and the engineering contract stays in the repository contribution guide.
 - **Write like a person.** AI-drafted prose drops the telltale generated
   patterns — filler, stacked rhetorical constructions, false profundity —
   and says only what the project needs.
+- **Spend refactors deliberately.** Structural refactors follow the
+  [refactor budget](../CONTRIBUTING.md#refactor-budget); fix locally until the
+  same failure keeps moving.
 - **Record assets.** An AI-generated or AI-assisted resource gets an entry
   in `license/provenance.json` with `"origin": "ai-generated"`; the intake
   flow is [`asset_clearance.md`](asset_clearance.md).
