@@ -125,6 +125,9 @@ extern "C" {
 //    their own sampler set: 24 is unused by standard; 13 is unused by SSR.
 #define gX_GFX_TEXUNIT_PLANAR_OWNER_MAIN 24
 #define gX_GFX_TEXUNIT_PLANAR_OWNER_SSR  13
+//ai: GX-I173 phase 3 — six coverage-only depths, one per planar receiver.
+//    Units 14-19 are unused by the SSR program's other samplers.
+#define gX_GFX_TEXUNIT_PLANAR_COVERAGE_BASE 14
 //ai: GX-I164 — SSR-only material prepass (F0 RGB + source id A).
 #define gX_GFX_TEXUNIT_SSR_MATERIAL   20
                                             //   (was 52 — INVALID: exceeds the 32-unit limit,

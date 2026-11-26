@@ -1413,7 +1413,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/planar_ssr_fallback_check.py", "scripts/test_planar_ssr_fallback_contract.py", "scripts/planar_owner_check.py", "src/renderer/gfx/load.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/reflection.h", "src/renderer/gfx/gfx_pipeline.c", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors_ssr.json"]
+inputs = ["scripts/planar_ssr_fallback_check.py", "scripts/test_planar_ssr_fallback_contract.py", "scripts/planar_owner_check.py", "src/renderer/gfx/load.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/reflection.h", "src/renderer/gfx/constants.h", "src/renderer/gfx/gfx_pipeline.c", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors_ssr.json"]
 description = "An opt-in planar receiver replaces a screen-space hole with one current, different-plane captured receiver; missing owner/capture data, same-plane hits and SSR-off keep the baseline."
 
 #ai: driver-safe sun depth-alpha cutout; fractal cards, cutoff-0/1.01 controls.

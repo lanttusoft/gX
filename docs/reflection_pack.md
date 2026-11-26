@@ -681,16 +681,16 @@ parity, tagged-pair rewrite or default/preset change.
 **Terminal fallback slice implemented (2026-11-26).** The opt-in
 `GX_T_PLANAR_SSR_FALLBACK=1` path (with `GX_T_REFLECTION_F0=1`) reads the
 full-res owner map at the origin and at the accepted SSR hit, requires a
-different plane with a current capture bit on both sides, and commits one
-front-facing terminal hit from the current pre-SSR color. The march is forced
-to full resolution while the fallback is on, so owner boundaries are not
-upsampled. Missing owner data, a zero capture mask, F0-off, planar-off and SSR-off
-are exact baseline controls; repeat is exact.
+different plane with a current capture bit on both sides, projects the hit
+into the source plane's capture VP, and requires the coverage-only depth to
+match the hit depth. The march is forced to full resolution while the fallback
+is on, so owner boundaries are not upsampled. Missing owner data, a zero
+capture mask, missing coverage, F0-off, planar-off and SSR-off are exact
+baseline controls; repeat is exact.
 `planar-ssr-fallback-check` on `axis_mirrors_ssr.json` reports
-`changed=390,369` pixels, `mean=0.0127`, `max=0.1484`, `route=397,641`,
-`zero_owner=0` and `overlap=390,369`. Still open: the coverage/nearer-surface
-proof, committed-route source-map id, landmark move/recolor and the remaining
-mutation arms.
+`changed=384,779` pixels, `mean=0.0127`, `max=0.1484`, `route=391,491`,
+`zero_owner=0` and `overlap=384,779`. Still open: the committed-route
+source-map id, landmark move/recolor and the remaining mutation arms.
 
 ## Known limits
 

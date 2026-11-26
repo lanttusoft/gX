@@ -2094,6 +2094,13 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.planarOwnerIdLoc = gX_Shader_GetLocation(sh, "planarOwnerId");
             gfx->ssr.planarSsrFallbackLoc = gX_Shader_GetLocation(sh, "planarSsrFallback");
             gfx->ssr.planarCaptureMaskLoc = gX_Shader_GetLocation(sh, "planarCaptureMask");
+            gfx->ssr.planarCaptureVPLoc = gX_Shader_GetLocation(sh, "planarCaptureVP[0]");
+            for (gX_U32 pi = 0; pi < 6; pi++) {
+                gX_I8 name[48];
+                snprintf(name, sizeof(name), "planarCoverage%u", pi);
+                gfx->ssr.planarCoverageLoc[pi] =
+                    gX_Shader_GetLocation(sh, name);
+            }
             gfx->ssr.receiverF0ResponseLoc = gX_Shader_GetLocation(sh, "receiverF0Response");
             gfx->ssr.captureExposureLoc = gX_Shader_GetLocation(sh, "captureExposure");
             gfx->ssr.normalFallbackAngleLoc = gX_Shader_GetLocation(sh, "normalFallbackAngle");

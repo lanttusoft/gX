@@ -4421,20 +4421,51 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 // The terminal hit reuses the corrected F0/premultiplied
                 // response; without that opt-in the legacy alpha path would
                 // apply the receiver weight twice. Fail closed, not weaker.
+                gX_I1 coverageReady =
+                    gfx->reflection.planarCoverageEnabled;
+                gX_I32 captureMask = 0;
+                gX_Matrix captureVP[GFX_PLANAR_MAX];
+                for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++)
+                    captureVP[plane] = gX_Matrix_Identity();
+                for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
+                    gX_RendererGFX_PlanarCapture capture = {0};
+                    if (!gX_RendererGFX_Planar_GetCapture(
+                            gfx, plane, &capture)) continue;
+                    captureMask |= 1 << plane;
+                    captureVP[plane] = capture.mvp;
+                    if (!fallbackOn) continue;
+                    gX_U32 coverageDepth =
+                        gfx->reflection.planarCoverageDepthTex[plane];
+                    if (coverageDepth == 0
+                        || gfx->reflection.planarCoverageWidth[plane]
+                            != capture.width
+                        || gfx->reflection.planarCoverageHeight[plane]
+                            != capture.height)
+                        coverageReady = 0;
+                }
                 gX_I1 fallbackEffective = fallbackOn && ownerMapReady
-                    && gfx->ssr.materialF0Enabled;
+                    && gfx->ssr.materialF0Enabled && coverageReady;
                 if (gfx->ssr.planarSsrFallbackLoc >= 0)
                     gX_Shader_SetValue_Int(sha,
                         gfx->ssr.planarSsrFallbackLoc,
                         fallbackEffective
                             ? gfx->reflection.planarSsrFallback : 0);
-                gX_I32 captureMask = 0;
-                if (fallbackOn) {
+                if (fallbackEffective && gfx->ssr.planarCaptureVPLoc >= 0)
+                    gX_RHI_UniformMatrix(gfx->ssr.planarCaptureVPLoc,
+                        (gX_U32)GFX_PLANAR_MAX, 1, &captureVP[0].m0);
+                if (fallbackEffective) {
                     for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
-                        gX_RendererGFX_PlanarCapture capture = {0};
-                        if (gX_RendererGFX_Planar_GetCapture(
-                                gfx, plane, &capture))
-                            captureMask |= 1 << plane;
+                        gX_U32 coverageDepth =
+                            gfx->reflection.planarCoverageDepthTex[plane];
+                        if (coverageDepth == 0
+                            || gfx->ssr.planarCoverageLoc[plane] < 0)
+                            continue;
+                        gX_RHI_Tex_BindOnUnit(coverageDepth,
+                            (gX_U32)(gX_GFX_TEXUNIT_PLANAR_COVERAGE_BASE
+                                + plane));
+                        gX_Shader_SetValue_Int(sha,
+                            gfx->ssr.planarCoverageLoc[plane],
+                            gX_GFX_TEXUNIT_PLANAR_COVERAGE_BASE + plane);
                     }
                 }
                 {
@@ -4456,11 +4487,13 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 if (getenv("GX_T_PLANAR_SSR_FALLBACK_TRACE"))
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "PLANAR_SSR_FALLBACK: frame=%llu enabled=%d map=%d "
-                        "f0=%d capture_mask=0x%x defer=%d planar=%d owner=%d",
+                        "f0=%d coverage=%d capture_mask=0x%x defer=%d "
+                        "planar=%d owner=%d",
                         (unsigned long long)maindata.frameCount,
                         fallbackEffective ? 1 : 0, ownerMapReady ? 1 : 0,
                         gfx->ssr.materialF0Enabled ? 1 : 0,
-                        (gX_U32)captureMask, ssrPlanarDefer,
+                        coverageReady ? 1 : 0, (gX_U32)captureMask,
+                        ssrPlanarDefer,
                         gfx->reflection.planarCount,
                         (gX_I32)gfx->reflection.filledThisFrame);
             }

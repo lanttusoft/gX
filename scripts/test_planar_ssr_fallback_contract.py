@@ -42,12 +42,21 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         self.assertIn("materialF0Enabled", self.draw)
         self.assertIn("planarCaptureMask", self.ssr)
         self.assertIn("planarSsrFallbackLoc", self.ssr)
+        self.assertIn("planarCaptureVPLoc", self.ssr)
+        self.assertIn("planarCoverageLoc[6]", self.ssr)
+        self.assertIn("GX_T_PLANAR_FALLBACK_NOCOVERAGE", self.load)
+        self.assertIn("PLANAR_COVERAGE_BASE 14",
+            (ROOT / "src/renderer/gfx/constants.h").read_text())
 
     def test_shader_route(self):
         self.assertIn("uniform int   planarSsrFallback = 0;", self.shader)
         self.assertIn("uniform int   planarCaptureMask = 0;", self.shader)
         self.assertIn("gX_PlanarOwnerIdConfAt", self.shader)
         self.assertIn("textureLod(planarOwnerMap", self.shader)
+        self.assertIn("uniform mat4  planarCaptureVP[6];", self.shader)
+        self.assertIn("gX_PlanarCoverageDepthAt", self.shader)
+        self.assertIn("coverageProof", self.shader)
+        self.assertIn("abs(covD - hitD) <= 0.0005", self.shader)
         self.assertIn("hitId != originId || planarSsrFallback == 2",
             self.shader)
         self.assertIn("(planarCaptureMask & (1 << originBit)) != 0",
@@ -69,6 +78,7 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         gate = GATE.read_text()
         for control in ("GX_T_PLANAR_FALLBACK_MASK",
                         "GX_T_PLANAR_FALLBACK_NOMAP",
+                        "GX_T_PLANAR_FALLBACK_NOCOVERAGE",
                         "GX_T_SSRDEBUG", "GX_T_SSR_MAP_DUMP"):
             self.assertIn(control, gate)
         self.assertIn("PLANAR_SSR_FALLBACK_CHECK: PASS", gate)

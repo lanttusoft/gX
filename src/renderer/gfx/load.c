@@ -226,6 +226,9 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.planarOwnerIdLoc = -1;
     gfx->ssr.planarSsrFallbackLoc = -1;
     gfx->ssr.planarCaptureMaskLoc = -1;
+    gfx->ssr.planarCaptureVPLoc = -1;
+    for (gX_U32 pi = 0; pi < 6; pi++)
+        gfx->ssr.planarCoverageLoc[pi] = -1;
     gfx->ssr.receiverF0ResponseLoc = -1;
     gfx->ssr.captureExposureLoc = -1;
     gfx->ssr.probeFallbackEnabled = 0;
@@ -736,8 +739,13 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         gfx->reflection.planarOwner.wrapper.loadingState.loadAsap =
             gfx->reflection.planarOwnerEnabled;
         const gX_I8 *coverageHook = getenv("GX_T_PLANAR_COVERAGE");
+        const gX_I8 *noCoverageHook =
+            getenv("GX_T_PLANAR_FALLBACK_NOCOVERAGE");
         gfx->reflection.planarCoverageEnabled =
-            coverageHook && coverageHook[0] == '1';
+            (coverageHook && coverageHook[0] == '1')
+            || gfx->reflection.planarSsrFallback > 0;
+        if (noCoverageHook && noCoverageHook[0] == '1')
+            gfx->reflection.planarCoverageEnabled = 0;
     }
 
     //opencode: SSR — shaders and RTs loaded but disabled by default (opt-in via preset or --gfx-enable)

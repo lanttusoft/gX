@@ -40,6 +40,15 @@ uniform int   planarOwnerId = 1;
 //ai: GX-I173 phase 3 — one terminal planar-to-planar screen-space hit.
 uniform int   planarSsrFallback = 0;
 uniform int   planarCaptureMask = 0;
+//ai: GX-I173 phase 3 — A-plane capture VP and coverage-only depths; the
+//    first terminal hit must be the planar surface visible in A's mirror.
+uniform mat4  planarCaptureVP[6];
+uniform sampler2D planarCoverage0;
+uniform sampler2D planarCoverage1;
+uniform sampler2D planarCoverage2;
+uniform sampler2D planarCoverage3;
+uniform sampler2D planarCoverage4;
+uniform sampler2D planarCoverage5;
 //ai: GX-I156 — corrected receiver response is opt-in with GX_T_REFLECTION_F0.
 uniform int   receiverF0Response = 0;
 //ai: GX-I156 — planar capture is unexposed when capture exposure is enabled.
@@ -912,6 +921,17 @@ vec2 gX_PlanarOwnerIdConfAt(vec2 screenUv) {
     return vec2(id, smoothstep(0.15, 0.55, owner.g * owner.b));
 }
 
+//ai: GX-I173 phase 3 — coverage-only depth for receiver plane `id` (1-based).
+float gX_PlanarCoverageDepthAt(int id, vec2 screenUv) {
+    if (id == 1) return textureLod(planarCoverage0, screenUv, 0.0).r;
+    if (id == 2) return textureLod(planarCoverage1, screenUv, 0.0).r;
+    if (id == 3) return textureLod(planarCoverage2, screenUv, 0.0).r;
+    if (id == 4) return textureLod(planarCoverage3, screenUv, 0.0).r;
+    if (id == 5) return textureLod(planarCoverage4, screenUv, 0.0).r;
+    if (id == 6) return textureLod(planarCoverage5, screenUv, 0.0).r;
+    return 1.0;
+}
+
 
 //ai: same GTAO-derived specular-occlusion term as standard.frag; SSR
 //    reflections are attenuated by the receiver's crease occlusion.
@@ -1612,13 +1632,30 @@ void main() {
         int hitBit = hitId - 1;
         bool inBounds = all(greaterThanEqual(firstMr.hitUV, vec2(0.0)))
             && all(lessThanEqual(firstMr.hitUV, vec2(1.0)));
+        bool coverageProof = false;
+        if (originBit >= 0 && originBit < 6) {
+            vec4 cp = planarCaptureVP[originBit]
+                * vec4(firstMr.hitPos, 1.0);
+            if (cp.w > 1.0e-5) {
+                vec3 ndc = cp.xyz / cp.w;
+                vec2 covUv = ndc.xy * 0.5 + 0.5;
+                float hitD = ndc.z * 0.5 + 0.5;
+                float covD = gX_PlanarCoverageDepthAt(originId, covUv);
+                coverageProof =
+                    all(greaterThanEqual(covUv, vec2(0.0)))
+                    && all(lessThanEqual(covUv, vec2(1.0)))
+                    && covD < 0.999
+                    && abs(covD - hitD) <= 0.0005;
+            }
+        }
         if (inBounds && originBit >= 0 && originBit < 31
             && (planarCaptureMask & (1 << originBit)) != 0
             && hitId > 0
             && (hitId != originId || planarSsrFallback == 2)
             && hitOwner.y > 0.5
             && hitBit >= 0 && hitBit < 31
-            && (planarCaptureMask & (1 << hitBit)) != 0) {
+            && (planarCaptureMask & (1 << hitBit)) != 0
+            && coverageProof) {
             accColor = textureLod(colorMap, firstMr.hitUV, 0.0).rgb;
             fallbackCommitted = true;
             fallbackWeight = clamp(hitOwner.y, 0.0, 0.85);

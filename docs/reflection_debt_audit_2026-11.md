@@ -186,11 +186,10 @@ the remaining negative/mutation arms.
 **Terminal fallback slice (2026-11-26).** The opt-in
 `GX_T_PLANAR_SSR_FALLBACK=1` path now commits one front-facing terminal SSR
 hit on a different, currently captured planar receiver, using the full-res
-owner map at origin and hit and forcing a full-res march. Same-plane/self
-hits, missing owner data, a zero capture mask, F0-off, planar-off and SSR-off
-are exact baseline controls. `planar-ssr-fallback-check` reports 390,369
-changed pixels with zero changed pixels outside the planar owner mask. Still
-open:
-coverage/nearer-surface proof, committed-route source-map id, landmark
-move/recolor and the remaining mutation arms; resize/reload transaction
-witnesses remain.
+owner map at origin and hit, forcing a full-res march, and matching the
+coverage-only depth in the source plane's capture. Same-plane/self hits,
+missing owner data, a zero capture mask, missing coverage, F0-off, planar-off
+and SSR-off are exact baseline controls. `planar-ssr-fallback-check` reports
+384,779 changed pixels with zero changed pixels outside the planar owner mask.
+Still open: committed-route source-map id, landmark move/recolor and the
+remaining mutation arms; resize/reload transaction witnesses remain.
