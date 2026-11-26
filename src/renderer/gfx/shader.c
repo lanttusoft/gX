@@ -495,7 +495,13 @@ gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
     gX_RendererGFX_Shader_Load_Locations(shader);
     gX_RendererGFX_Shader_BindTextureUniforms(shader);
     shader->loaded = true;
-    gX_GL_RawRegister(shader->shader.id);
+    //ai: GX-I171 — a failed compile borrows raylib's default program. It is
+    //    not owned by gX, so it must not enter the raw-dispatch registry or
+    //    the hot-reload watch list that can delete the old program.
+    gX_I1 borrowedDefault = shader->shader.id > 0
+        && shader->shader.id == gX_RHI_Shader_GetDefault();
+    if (shader->shader.id > 0 && !borrowedDefault)
+        gX_GL_RawRegister(shader->shader.id);
     gX_TraceLog_GFX(gX_LOG_NOTICE,"loaded shader [%s:%s] id=%u",shader->vertPath,shader->fragPath,shader->shader.id);
 
     //opencode: initialize std140 UBO for the standard block (binding 0)
@@ -523,10 +529,12 @@ gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
     }
 
     //opencode: watch for hot-reload with callback, store defines for recompile
-    gX_Shader_Compiler_Watch_Ex(shader->shader, vert, frag, NULL,
-        gX_RendererGFX_Shader_OnReload, (gX_I0 *)shader);
-    if (definesPtr) {
-        gX_Shader_Compiler_SetDefines(shader->shader, definesPtr);
+    if (shader->shader.id > 0 && !borrowedDefault) {
+        gX_Shader_Compiler_Watch_Ex(shader->shader, vert, frag, NULL,
+            gX_RendererGFX_Shader_OnReload, (gX_I0 *)shader);
+        if (definesPtr) {
+            gX_Shader_Compiler_SetDefines(shader->shader, definesPtr);
+        }
     }
     return 0;
 }
@@ -535,7 +543,8 @@ gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
 
 gX_I32 gX_RendererGFX_Shader_Unload(gX_RendererGFX_Shader *shader) {
     //opencode: unwatch before unload
-    if (shader->shader.id > 0) {
+    if (shader->shader.id > 0
+        && shader->shader.id != gX_RHI_Shader_GetDefault()) {
         gX_GL_RawUnregister(shader->shader.id);
         gX_Shader_Compiler_Unwatch(shader->shader);
     }
@@ -1384,7 +1393,9 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
         //opencode: register as raw program so SetValue dispatches through GL directly
         //   instead of raylib's SetShaderValue (which treats locations as RL_SHADER_LOC_*
         //   indices and misroutes custom uniforms like "focalDistance", "depthMap", etc.)
-        if (shader->shader.id > 0) gX_GL_RawRegister(shader->shader.id);
+        if (shader->shader.id > 0
+            && shader->shader.id != gX_RHI_Shader_GetDefault())
+            gX_GL_RawRegister(shader->shader.id);
     }
     //opencode: check each shader once per frame. Later same-frame callers must
     //   not re-check: a mid-frame program swap strands earlier uniform uploads
@@ -1397,8 +1408,10 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
         //opencode: if hot-reload created a new program, re-register it for raw GL dispatch
         //   CheckReload swaps shader->id internally but does NOT call RawRegister.
         if (shader->shader.id != prevId && shader->shader.id > 0) {
-            gX_GL_RawUnregister(prevId);
-            gX_GL_RawRegister(shader->shader.id);
+            if (prevId != gX_RHI_Shader_GetDefault())
+                gX_GL_RawUnregister(prevId);
+            if (shader->shader.id != gX_RHI_Shader_GetDefault())
+                gX_GL_RawRegister(shader->shader.id);
         }
     }
     //opencode: defer reload to next frame boundary to avoid use-after-free during draw

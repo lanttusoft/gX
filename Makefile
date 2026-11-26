@@ -49,7 +49,7 @@ GATE_EVIDENCE ?=
 #   presentation would skew measured wall cost.
 export GX_AUDIT_WINDOW ?= hidden
 
-.PHONY: reflection-lab-check shader-cache-check
+.PHONY: reflection-lab-check shader-cache-check rhi-fake-gl-check rhi-gl33-check
 .PHONY: all check check-fast check-kernel check-kernel-cpu release clean lean reflect-check reflect-check-fast ssr-normal-check dither-check palette-check interlace-check dof-resolution-check snow-check snowfall-check rain-check fogsprite-check probe-check splat-check mirror-check materials-check gfx-check gfx-check-fast gfx-scene-smoke gui-check gui-check-fast gui-scoreboard gui-visual-review gui-interaction-check gui-theme-check gui-layout-check gui-shadow-check gui-depth-check gui-glass-check gui-cursor-light-check gui-pause-blur-check gui-effect-contrast-check gui-benchmark gui-benchmark-check gfx-benchmark gfx-benchmark-check gfx-benchmark-release gfx-benchmark-reference-check raymarch-benchmark raymarch-benchmark-check gfx-visual-review gfx-patchwork-check gfx-quick gfx-grid-check gfx-snapshot-check gfx-picker-check gfx-light-picker-check gfx-motion-path-check dock-layout-check gfx-label-font-check gfx-animation-check bloom-audit bloom-audit-quick audit-summary audit-summary-full gfx-preset-overwrite-check gfx-art-picker-check gfx-art-blending-check gfx-mirror-alignment-check gfx-reflection-ui-check gfx-material-asset-check gfx-asset-roots-check gfx-bijection-check gfx-skin-bones-check gfx-camera-render-check ssr-resolution-check gfx-rt-diet-check provenance-check gfx-gl-level-ui-check gfx-prefab-check gfx-aero-check gfx-primitive-check gfx-texture-check texture-filter-asset-check wavetable-editor-check synth-lab-check gx-diagnose-check comment-audit-check shader-inventory-check compute-shader-check row-fft-check row-fft-compute-check textwriter-editor-check textwriter-render-check sky-render-check analog-reduced-check colour-independence-check physics-editor-check gfx-export-check gfx-battle-check gfx-background-check gfx-pp-check gfx-raymarch-check gfx-raymarch-features-check error-handling-check error-check gfx-profile-check debug-check cache-check gfx-decal-bake-check version-check version-gate gfx-planar-material-check planar-owner-check planar-owner-gate-check planar-capture-check gfx-feature-editor-map-check gfx-ui-domains-check gfx-light-check gfx-art-light-check gfx-art-reflection-check gfx-shadow-check gfx-light-shadow-check material-maps-check lightmap-check lightmap-visual-review temporal-check temporal-check-fast view-effect-check lighting-model-check ssr-hiz-route-check ssr-aux-plane-check warmup-check water-check horizon-check scoreboard fog-sky-check fog-light-check wireframe-check particle-velocity-check compute-feature-check gl-level-check glsl130-check gl-legacy-native-check oracle-path-check oracle-bounce-check oracle-hdr-check oracle-gpu-check oracle-gpu-multibounce-check oracle-gpu-reflection-check oracle-gpu-reference-check oracle-preset-reference-check compiler-check type-audit-check lint-check cppcheck-check sanitize-check tsan-check coverage-check fuzz-json size-report perf-stat gl-audit math-check proofs proofs-full hw-report-check sense-check symbol-census-check symbol-census-update-baseline certify certify-check tools-check editor-host-check editor-input-check cursor-check
 
 all:
@@ -219,6 +219,8 @@ check: all
 	python3 scripts/test_text_label_contract.py
 	#ai: anisotropic filtering and GLB material-map filter propagation.
 	python3 scripts/test_texture_filter_contract.py
+	#ai: GX-I171 — RHI state round-trip, borrowed shader and fixture contract.
+	python3 scripts/test_rhi_boundary_contract.py
 	#ai: bloom compose stays HDR-only; tonemap and Raw are separate.
 	python3 scripts/test_display_contract.py
 	#ai: display targets/programs are admitted before Present; no raw fallback.
@@ -516,6 +518,8 @@ check-fast: all
 	python3 scripts/test_text_label_contract.py
 	#ai: anisotropic filtering and GLB material-map filter propagation.
 	python3 scripts/test_texture_filter_contract.py
+	#ai: GX-I171 — RHI state round-trip, borrowed shader and fixture contract.
+	python3 scripts/test_rhi_boundary_contract.py
 	#ai: bloom compose stays HDR-only; tonemap and Raw are separate.
 	python3 scripts/test_display_contract.py
 	#ai: display targets/programs are admitted before Present; no raw fallback.
@@ -1036,6 +1040,19 @@ shadow-admission-check: all
 	@echo "== [gX CI] shadow current-write admission =="
 	python3 -m unittest discover -s scripts -p test_shadow_admission_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name shadow_admission -- python3 scripts/shadow_admission_check.py
+
+#ai: GX-I171 — CPU fake-GL ownership/failure and strict GL 3.3 round-trip.
+.PHONY: rhi-fake-gl-check
+rhi-fake-gl-check: all
+	@echo "== [gX CI] RHI fake-GL ownership =="
+	python3 scripts/test_rhi_boundary_contract.py
+	python3 scripts/gate_scratch.py --name rhi_fake_gl -- python3 scripts/rhi_fake_gl_check.py
+
+.PHONY: rhi-gl33-check
+rhi-gl33-check: all
+	@echo "== [gX CI] RHI GL 3.3 round-trip =="
+	python3 scripts/test_rhi_boundary_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name rhi_gl33 -- python3 scripts/rhi_gl33_check.py
 
 #ai: GX-I174 — terrain must consume the validated sun/CSM tuple.
 .PHONY: terrain-shadow-check

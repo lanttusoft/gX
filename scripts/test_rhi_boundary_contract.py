@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I171 — source contract for the GL state round-trip, the borrowed
+#   default shader and the two RHI boundary fixtures.
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+GL_STATE_C = ROOT / "src/rhi/gl_state.c"
+GL_STATE_H = ROOT / "src/rhi/gl_state.h"
+GFX_SHADER = ROOT / "src/renderer/gfx/shader.c"
+MAKEFILE = ROOT / "Makefile"
+GATES = ROOT / "gates.toml"
+FAKE_GATE = ROOT / "scripts/rhi_fake_gl_check.py"
+GL33_GATE = ROOT / "scripts/rhi_gl33_check.py"
+FAKE_HARNESS = ROOT / "scripts/fixtures/rhi_fake_gl/harness.c"
+GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
+
+
+class RhiBoundaryContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.state_c = GL_STATE_C.read_text()
+        cls.state_h = GL_STATE_H.read_text()
+        cls.shader = GFX_SHADER.read_text()
+        cls.makefile = MAKEFILE.read_text()
+        cls.gates = GATES.read_text()
+
+    def test_blend_restore_order(self):
+        restore = self.state_c[self.state_c.index("gX_I0 gX_GL_State_Restore"):
+            self.state_c.index("gX_I0 gX_GL_State_Push")]
+        factors = restore.index("gX_RHI_Blend_Func_Separate")
+        equation = restore.index("gX_RHI_Blend_Equation_Separate")
+        self.assertLess(factors, equation)
+
+    def test_scissor_box_round_trip(self):
+        self.assertIn("gX_I32 scissorBox[4];", self.state_h)
+        self.assertIn("gX_RHI_SCISSOR_BOX, s->scissorBox", self.state_c)
+        self.assertIn("gX_RHI_Scissor(s->scissorBox[0]", self.state_c)
+        self.assertIn("DIFF_ARRAY(scissorBox, 4", self.state_c)
+
+    def test_polygon_mode_snapshot_is_initialized(self):
+        save = self.state_c[self.state_c.index("gX_I0 gX_GL_State_Save"):
+            self.state_c.index("gX_I0 gX_GL_State_Restore")]
+        self.assertIn("s->polygonMode[0] = -1;", save)
+        self.assertIn("s->polygonMode[1] = -1;", save)
+        self.assertIn("if (s->polygonMode[1] == -1)", save)
+        restore = self.state_c[self.state_c.index("gX_I0 gX_GL_State_Restore"):
+            self.state_c.index("gX_I0 gX_GL_State_Push")]
+        self.assertIn("gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK", restore)
+
+    def test_borrowed_default_not_registered(self):
+        load = self.shader[self.shader.index("gX_I32 gX_RendererGFX_Shader_Load("):
+            self.shader.index("//unload")]
+        self.assertIn("borrowedDefault", load)
+        self.assertIn("shader->shader.id == gX_RHI_Shader_GetDefault()", load)
+        register = load.index("gX_GL_RawRegister(shader->shader.id)")
+        guard = load.index("if (shader->shader.id > 0 && !borrowedDefault)")
+        self.assertLess(guard, register)
+        watch = load.index("gX_Shader_Compiler_Watch_Ex")
+        watch_guard = load.index(
+            "if (shader->shader.id > 0 && !borrowedDefault) {")
+        self.assertLess(watch_guard, watch)
+        unload = self.shader[self.shader.index(
+            "gX_I32 gX_RendererGFX_Shader_Unload"):
+            self.shader.index("//update")]
+        self.assertIn("shader->shader.id != gX_RHI_Shader_GetDefault()", unload)
+
+    def test_fixtures_and_targets_exist(self):
+        for path in (FAKE_GATE, GL33_GATE, FAKE_HARNESS, GL33_MAIN,
+                     ROOT / "scripts/fixtures/rhi_fake_gl/glad.h",
+                     ROOT / "scripts/fixtures/rhi_fake_gl/fake_gl.c"):
+            self.assertTrue(path.is_file(), str(path))
+        self.assertIn("rhi-fake-gl-check", self.makefile)
+        self.assertIn("rhi-gl33-check", self.makefile)
+        self.assertIn("[gate.rhi-fake-gl]", self.gates)
+        self.assertIn("[gate.rhi-gl33]", self.gates)
+
+    def test_fixture_controls(self):
+        harness = FAKE_HARNESS.read_text()
+        self.assertIn("fake_gl_fail_gen_fbo", harness)
+        self.assertIn("fake_gl_incomplete_fbo", harness)
+        self.assertIn("test_name_reuse", harness)
+        self.assertIn("test_split_bind_and_blit", harness)
+        main = GL33_MAIN.read_text()
+        self.assertIn("GLFW_CONTEXT_VERSION_MAJOR, 3", main)
+        self.assertIn("GLFW_CONTEXT_VERSION_MINOR, 3", main)
+        self.assertIn("gX_TEXTURE_FILTER_ANISOTROPIC_16X", main)
+        self.assertIn("GL_FUNC_SUBTRACT", main)
+        self.assertIn("GL_SCISSOR_BOX", main)
+
+
+if __name__ == "__main__":
+    unittest.main()

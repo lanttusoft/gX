@@ -1,0 +1,281 @@
+/*
+ *   [gX: scripts/fixtures/rhi_gl33/main.c]
+ *   gX — a game engine
+ *
+ *   Copyright (c) 2026 lanttu, opencode
+ *
+ *   SPDX-License-Identifier: GPL-3.0-or-later
+ *   This file is part of gX. See LICENSE.
+ */
+
+//ai: GX-I171 — strict GL 3.3 sampler/split-FBO/state round-trip fixture.
+/* Strict GL 3.3 round-trip fixture: same-object sampler transitions on a
+   single live texture, target-aware 2D-array filtering, and the
+   gX_GL_State save/restore contract with split FBO bindings and an
+   asymmetric blend equation. Uses the engine's own RHI/wrapper symbols. */
+#include <glad.h>
+#include <GLFW/glfw3.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common/types.h"
+#include "common/enum.h"
+#include "rhi/rhi.h"
+#include "rhi/rhi_tex.h"
+#include "rhi/rhi_fbo.h"
+#include "rhi/rhi_state.h"
+#include "rhi/rhi_caps.h"
+#include "rhi/rhi_enums.h"
+#include "rhi/gl_state.h"
+#include "wrappers/texture.h"
+#include "main.h"
+
+static int g_failures;
+
+#define EXPECT(cond, ...) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+        fprintf(stderr, __VA_ARGS__); \
+        fprintf(stderr, "\n"); \
+        g_failures++; \
+    } \
+} while (0)
+
+/* The fixture owns only a slice of engine state; main data stays zeroed. */
+gX_MainData maindata;
+
+static gX_Texture make_texture(gX_U32 id, gX_I32 size, gX_I32 mipmaps)
+{
+    gX_Texture texture = {0};
+    texture.id = id;
+    texture.width = size;
+    texture.height = size;
+    texture.mipmaps = mipmaps;
+    return texture;
+}
+
+static void test_sampler_transitions(gX_U32 maxAniso)
+{
+    gX_U32 tex = gX_RHI_Tex_Create2D_ImmutableLevels(64, 64, 5,
+        GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, NULL, "sampler");
+    EXPECT(tex != 0, "sampler texture creation failed");
+    gX_RHI_Tex_GenMipmap(tex, GL_TEXTURE_2D);
+    gX_Texture texture = make_texture(tex, 64, 5);
+
+    gX_Texture_SetFilter(texture, gX_TEXTURE_FILTER_ANISOTROPIC_16X);
+    gX_F32 wantAniso = maxAniso < 16.0f ? maxAniso : 16.0f;
+    gX_I32 min = 0, mag = 0;
+    gX_F32 aniso = 0.0f;
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag);
+    GLfloat value = 0.0f;
+    glGetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, &value);
+    aniso = value;
+    EXPECT(min == GL_LINEAR_MIPMAP_LINEAR, "16x min=0x%x", min);
+    EXPECT(mag == GL_LINEAR, "16x mag=0x%x", mag);
+    EXPECT(aniso == wantAniso, "16x aniso=%.1f want %.1f", aniso, wantAniso);
+    EXPECT(glGetError() == GL_NO_ERROR, "16x sampler raised GL error");
+
+    gX_Texture_SetFilter(texture, gX_TEXTURE_FILTER_TRILINEAR);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag);
+    glGetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, &value);
+    aniso = value;
+    EXPECT(min == GL_LINEAR_MIPMAP_LINEAR, "trilinear min=0x%x", min);
+    EXPECT(mag == GL_LINEAR, "trilinear mag=0x%x", mag);
+    EXPECT(aniso == 1.0f, "trilinear kept aniso %.1f", aniso);
+    EXPECT(glGetError() == GL_NO_ERROR, "trilinear sampler raised GL error");
+
+    gX_Texture_SetFilter(texture, gX_TEXTURE_FILTER_POINT);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag);
+    glGetTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, &value);
+    aniso = value;
+    EXPECT(min == GL_NEAREST_MIPMAP_NEAREST, "point min=0x%x", min);
+    EXPECT(mag == GL_NEAREST, "point mag=0x%x", mag);
+    EXPECT(aniso == 1.0f, "point kept aniso %.1f", aniso);
+    EXPECT(glGetError() == GL_NO_ERROR, "point sampler raised GL error");
+
+    gX_U32 array = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "sampler_array");
+    gX_RHI_Tex_Storage3D(array, gX_RHI_TEXTURE_2D_ARRAY, 1,
+        gX_RHI_RGBA8, 32, 32, 4);
+    gX_Texture arrayTexture = make_texture(array, 32, 1);
+    gX_Texture_SetFilter(arrayTexture, gX_TEXTURE_FILTER_ANISOTROPIC_4X);
+    gX_F32 wantArrayAniso = maxAniso < 4.0f ? maxAniso : 4.0f;
+    glBindTexture(GL_TEXTURE_2D_ARRAY, array);
+    glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, &min);
+    glGetTexParameteriv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, &mag);
+    glGetTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY,
+        &value);
+    aniso = value;
+    EXPECT(min == GL_LINEAR, "array min=0x%x", min);
+    EXPECT(mag == GL_LINEAR, "array mag=0x%x", mag);
+    EXPECT(aniso == wantArrayAniso, "array aniso=%.1f want %.1f", aniso,
+        wantArrayAniso);
+    EXPECT(glGetError() == GL_NO_ERROR, "array sampler raised GL error");
+
+    gX_RHI_Tex_Delete(tex);
+    gX_RHI_Tex_Delete(array);
+}
+
+static void mutate_state(void)
+{
+    gX_RHI_Disable(gX_RHI_BLEND);
+    gX_RHI_Blend_Equation_Separate(GL_FUNC_ADD, GL_FUNC_ADD);
+    gX_RHI_Blend_Func_Separate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
+    gX_RHI_Disable(gX_RHI_CULL_FACE);
+    gX_RHI_FrontFace(gX_RHI_CCW);
+    gX_RHI_Depth_Write(1);
+    gX_RHI_Depth_Func(GL_LESS);
+    gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+    gX_RHI_Scissor(0, 0, 1, 1);
+    gX_RHI_Viewport(0, 0, 1, 1);
+    gX_RHI_Color_Mask(1, 1, 1, 1);
+    gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK, GL_FILL);
+    gX_RHI_Shader_Use(0);
+}
+
+static void test_state_roundtrip(void)
+{
+    gX_U32 colorA = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "stateA");
+    gX_U32 colorB = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "stateB");
+    gX_U32 colorC = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "stateC");
+    gX_RHI_FBO a = gX_RHI_FBO_Create(colorA, 0, "stateA");
+    gX_RHI_FBO b = gX_RHI_FBO_Create(colorB, 0, "stateB");
+    gX_RHI_FBO c = gX_RHI_FBO_Create(colorC, 0, "stateC");
+
+    gX_RHI_BindDrawFBO(a);
+    gX_RHI_BindReadFBO(b);
+    gX_RHI_Enable(gX_RHI_BLEND);
+    gX_RHI_Blend_Func_Separate(GL_SRC_ALPHA, GL_ONE,
+        GL_ONE_MINUS_SRC_ALPHA, GL_ZERO);
+    gX_RHI_Blend_Equation_Separate(GL_FUNC_SUBTRACT,
+        GL_FUNC_REVERSE_SUBTRACT);
+    gX_RHI_Enable(gX_RHI_CULL_FACE);
+    gX_RHI_Cull_Mode(GL_FRONT);
+    gX_RHI_FrontFace(gX_RHI_CW);
+    gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+    gX_RHI_Depth_Write(0);
+    gX_RHI_Depth_Func(GL_LEQUAL);
+    gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+    gX_RHI_Scissor(3, 5, 17, 19);
+    gX_RHI_Viewport(7, 11, 123, 45);
+    gX_RHI_Color_Mask(1, 0, 1, 1);
+    gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK, GL_LINE);
+    gX_RHI_Shader_Use(0);
+
+    gX_GL_State before = {0};
+    gX_GL_State_Save(&before);
+
+    mutate_state();
+    gX_GL_State_Restore(&before);
+
+    gX_GL_State after = {0};
+    gX_GL_State_Save(&after);
+    gX_GL_State_Diff(&before, &after, "gl33_roundtrip");
+
+    GLint equation[2] = {0, 0};
+    glGetIntegerv(GL_BLEND_EQUATION_RGB, &equation[0]);
+    glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &equation[1]);
+    EXPECT(equation[0] == GL_FUNC_SUBTRACT,
+        "blend equation RGB=0x%x want 0x%x", equation[0], GL_FUNC_SUBTRACT);
+    EXPECT(equation[1] == GL_FUNC_REVERSE_SUBTRACT,
+        "blend equation alpha=0x%x want 0x%x", equation[1],
+        GL_FUNC_REVERSE_SUBTRACT);
+
+    GLint factors[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_BLEND_SRC_RGB, &factors[0]);
+    glGetIntegerv(GL_BLEND_DST_RGB, &factors[1]);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &factors[2]);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &factors[3]);
+    EXPECT(factors[0] == GL_SRC_ALPHA && factors[1] == GL_ONE
+        && factors[2] == GL_ONE_MINUS_SRC_ALPHA && factors[3] == GL_ZERO,
+        "blend factors lost: %d %d %d %d", factors[0], factors[1],
+        factors[2], factors[3]);
+
+    GLint scissor[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_SCISSOR_BOX, scissor);
+    EXPECT(scissor[0] == 3 && scissor[1] == 5
+        && scissor[2] == 17 && scissor[3] == 19,
+        "scissor box lost: %d %d %d %d", scissor[0], scissor[1],
+        scissor[2], scissor[3]);
+
+    EXPECT(gX_RHI_GetDrawFBO() == a, "draw FBO restored as %u want %u",
+        gX_RHI_GetDrawFBO(), a);
+    EXPECT(gX_RHI_GetReadFBO() == b, "read FBO restored as %u want %u",
+        gX_RHI_GetReadFBO(), b);
+
+    gX_GL_State_Push();
+    mutate_state();
+    gX_GL_State_Pop();
+    glGetIntegerv(GL_BLEND_EQUATION_RGB, &equation[0]);
+    EXPECT(equation[0] == GL_FUNC_SUBTRACT,
+        "nested pop lost blend equation (0x%x)", equation[0]);
+    EXPECT(gX_RHI_GetDrawFBO() == a && gX_RHI_GetReadFBO() == b,
+        "nested pop lost split FBOs (%u/%u)", gX_RHI_GetDrawFBO(),
+        gX_RHI_GetReadFBO());
+    EXPECT(glGetError() == GL_NO_ERROR, "state round-trip raised GL error");
+
+    gX_RHI_BindFBO(c);
+    gX_RHI_FBO_Delete(a);
+    gX_RHI_FBO_Delete(b);
+    gX_RHI_FBO_Delete(c);
+    gX_RHI_Tex_Delete(colorA);
+    gX_RHI_Tex_Delete(colorB);
+    gX_RHI_Tex_Delete(colorC);
+}
+
+int main(void)
+{
+    if (!glfwInit()) {
+        fprintf(stderr, "RHI_GL33_CHECK: FAIL — glfwInit\n");
+        return 1;
+    }
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    GLFWwindow *window = glfwCreateWindow(64, 64, "gx-rhi-gl33", NULL, NULL);
+    if (!window) {
+        fprintf(stderr, "RHI_GL33_CHECK: FAIL — window/context\n");
+        glfwTerminate();
+        return 1;
+    }
+    glfwMakeContextCurrent(window);
+    if (!gladLoadGL((GLADloadfunc)glfwGetProcAddress)) {
+        fprintf(stderr, "RHI_GL33_CHECK: FAIL — gladLoadGL\n");
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return 1;
+    }
+
+    const char *version = (const char *)glGetString(GL_VERSION);
+    printf("RHI_GL33_CHECK: context=%s\n", version ? version : "?");
+    EXPECT(version && strncmp(version, "3.3", 3) == 0,
+        "context is not strict GL 3.3: %s", version ? version : "?");
+
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    EXPECT(caps && caps->glMajor == 3 && caps->glMinor == 3,
+        "caps report %d.%d", caps ? caps->glMajor : -1,
+        caps ? caps->glMinor : -1);
+
+    test_sampler_transitions(caps->maxAnisotropy);
+    test_state_roundtrip();
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+    if (g_failures != 0) {
+        fprintf(stderr, "RHI_GL33_CHECK: FAIL (%d assertions)\n", g_failures);
+        return 1;
+    }
+    printf("RHI_GL33_CHECK: PASS sampler=2D/array state=blend/scissor/fbo\n");
+    return 0;
+}

@@ -63,6 +63,7 @@ gX_I0 gX_GL_State_Save(gX_GL_State *s) {
     gX_RHI_GetIntegerv(gX_RHI_DEPTH_WRITEMASK, (gX_I32*)&s->depthMask);
     gX_RHI_GetIntegerv(gX_RHI_DEPTH_FUNC, &s->depthFunc);
     s->scissorEnabled = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+    gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, s->scissorBox);
     gX_RHI_GetIntegerv(gX_RHI_ACTIVE_TEXTURE, &s->activeTexture);
     gX_RHI_GetIntegerv(gX_RHI_VIEWPORT, s->viewport);
     gX_RHI_GetIntegerv(gX_RHI_CURRENT_PROGRAM, &s->currentProgram);
@@ -76,15 +77,25 @@ gX_I0 gX_GL_State_Save(gX_GL_State *s) {
     //   draws land in the default framebuffer. Always query the real GL state.
     gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &s->drawFbo);
     gX_RHI_GetIntegerv(gX_RHI_READ_FRAMEBUFFER_BINDING, &s->readFbo);
+    //ai: GX-I171 — some drivers write only the front mode for
+    //    GL_POLYGON_MODE. A sentinel distinguishes a real back mode from an
+    //    untouched slot, so the snapshot is never half-uninitialized.
+    s->polygonMode[0] = -1;
+    s->polygonMode[1] = -1;
     gX_RHI_GetIntegerv(gX_RHI_POLYGON_MODE, s->polygonMode);
+    if (s->polygonMode[1] == -1)
+        s->polygonMode[1] = s->polygonMode[0];
     s->backendModelview = gX_GL_Matrix_GetModelView();
     s->backendProjection = gX_GL_Matrix_GetProjection();
 }
 
 gX_I0 gX_GL_State_Restore(gX_GL_State *s) {
     if (s->blendEnabled)      gX_RHI_Enable(gX_RHI_BLEND);        else gX_RHI_Disable(gX_RHI_BLEND);
-    gX_RHI_Blend_Equation_Separate((gX_U32)s->blendEquationRGB, (gX_U32)s->blendEquationAlpha);
+    //ai: GX-I171 — factors first: gX_RHI_Blend_Func_Separate resets the
+    //    equation to ADD, so restoring the equation before the factors lost
+    //    a subtract/reverse-subtract seed.
     gX_RHI_Blend_Func_Separate((gX_U32)s->srcRGB, (gX_U32)s->dstRGB, (gX_U32)s->srcA, (gX_U32)s->dstA);
+    gX_RHI_Blend_Equation_Separate((gX_U32)s->blendEquationRGB, (gX_U32)s->blendEquationAlpha);
     if (s->cullFaceEnabled)   gX_RHI_Enable(gX_RHI_CULL_FACE);    else gX_RHI_Disable(gX_RHI_CULL_FACE);
     gX_RHI_Cull_Mode((gX_U32)s->cullFaceMode);
     gX_RHI_FrontFace((gX_U32)s->frontFace);
@@ -92,12 +103,16 @@ gX_I0 gX_GL_State_Restore(gX_GL_State *s) {
     gX_RHI_Depth_Write(s->depthMask ? 1 : 0);
     gX_RHI_Depth_Func((gX_U32)s->depthFunc);
     if (s->scissorEnabled)    gX_RHI_Enable(gX_RHI_SCISSOR_TEST); else gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+    gX_RHI_Scissor(s->scissorBox[0], s->scissorBox[1],
+        s->scissorBox[2], s->scissorBox[3]);
     gX_RHI_ActiveTexture((gX_U32)s->activeTexture);
     gX_RHI_Viewport(s->viewport[0], s->viewport[1], s->viewport[2], s->viewport[3]);
     gX_RHI_Shader_Use((gX_U32)s->currentProgram);
     gX_RHI_Color_Mask(s->colorMask[0], s->colorMask[1], s->colorMask[2], s->colorMask[3]);
     gX_RHI_BindDrawFBO((gX_RHI_FBO)s->drawFbo);
     gX_RHI_BindReadFBO((gX_RHI_FBO)s->readFbo);
+    //ai: GX-I171 — core profile rejects GL_FRONT/GL_BACK for polygon mode;
+    //    the engine draws with one mode for both faces.
     gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK, (gX_U32)s->polygonMode[0]);
     gX_GL_Matrix_SetModelView(s->backendModelview);
     gX_GL_Matrix_SetProjection(s->backendProjection);
@@ -164,6 +179,7 @@ gX_I0 gX_GL_State_Diff(const gX_GL_State *before, const gX_GL_State *after, cons
         DIFF_FIELD(depthMask, "%d"); DIFF_FIELD(depthFunc, "%d");
     }
     DIFF_FIELD(scissorEnabled, "%d");
+    DIFF_ARRAY(scissorBox, 4, "%d");
     DIFF_FIELD(activeTexture, "%d");
     DIFF_ARRAY(viewport, 4, "%d");
     DIFF_FIELD(currentProgram, "%d");

@@ -1,8 +1,8 @@
 # gX — RHI boundary audit
 
-<!-- //ai: read-only RHI boundary audit; remediation not implemented. -->
+<!-- //ai: RHI boundary audit with incremental remediation slices. -->
 
-Status: read-only audit at `fd2bb81`; no source or default change. The
+Status: audit at `fd2bb81`; remediation is tracked in the log below. The
 anisotropic 2D texture fix in that commit is confirmed.
 
 ## Method
@@ -74,7 +74,7 @@ reviving it is a scope decision, not a prerequisite for these fixes.
 
 ## Remediation log
 
-<!-- //ai: sampler-state slice of GX-I171. -->
+<!-- //ai: fixture and state-round-trip slice of GX-I171. -->
 
 - **2026-11-25 — same-object sampler reset and bias replay.** Anisotropy is
   reset to 1 on a point/bilinear/trilinear downgrade for 2D and registered
@@ -90,6 +90,22 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   `texture-filter-asset-check` witnesses `5/16 -> 2/1 -> 0/1 -> 5/16` and
   `0.5 -> -0.5` target-bias replay.
 
-Remaining from the audit: the CPU fake-GL ownership/failure fixture, the
-split-FBO/state round-trip, the borrowed-shader fallback and the transactional
-allocation/MSAA contracts.
+- **2026-11-26 — first fixtures and state round-trip.** `rhi-fake-gl-check`
+  compiles `rhi_tex.c` and `rhi_fbo.c` against a CPU fake GL surface and
+  covers target registration, unit eviction, name reuse, split binds,
+  incomplete-FBO rollback and injected name-allocation failure.
+  `rhi-gl33-check` links the engine archive into a hidden strict GL 3.3
+  context and covers one live object through anisotropic -> trilinear ->
+  point, target-aware 2D-array filtering, and a split-FBO save/restore.
+  The fixtures found three state gaps, now fixed: blend factors restore
+  before the equation (the factor helper resets ADD), the scissor box is
+  saved/restored/diffed, and the polygon-mode snapshot initializes its back
+  slot because some drivers write only the front value for
+  `GL_POLYGON_MODE` (the core profile still restores one mode for both
+  faces). A fallback compile that borrows raylib's default shader is no
+  longer raw-registered or hot-reload watched, so a later edit cannot swap
+  and delete the borrowed program.
+
+Remaining from the audit: transactional CSM/Hi-Z allocation, MSAA resolve
+split-binding preflight, VAO/texture/sampler unit round-trip, and Hi-Z
+attached-mip isolation.

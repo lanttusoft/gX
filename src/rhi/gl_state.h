@@ -51,6 +51,9 @@ typedef struct {
     gX_U32 depthMask;
     gX_I32 depthFunc;
     gX_U32 scissorEnabled;
+    //ai: GX-I171 — the enable bit alone is not the scissor state; a GUI or
+    //    diagnostic pass can leave a smaller box behind the enable.
+    gX_I32 scissorBox[4];
     gX_I32 activeTexture;
     gX_I32 viewport[4];
     gX_I32 currentProgram;

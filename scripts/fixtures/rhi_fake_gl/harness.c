@@ -1,0 +1,317 @@
+/*
+ *   [gX: scripts/fixtures/rhi_fake_gl/harness.c]
+ *   gX — a game engine
+ *
+ *   Copyright (c) 2026 lanttu, opencode
+ *
+ *   SPDX-License-Identifier: GPL-3.0-or-later
+ *   This file is part of gX. See LICENSE.
+ */
+
+//ai: GX-I171 — CPU fake-GL ownership/failure fixture. It exercises the RHI
+//    target registry, unit eviction, name reuse and transactional FBO create
+//    without a display, driver or real GL context.
+/* CPU fake-GL ownership/failure fixture for the RHI target registry, texture
+   teardown and FBO lifecycle. No display, driver or real GL context. */
+#include <glad.h>
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "rhi/rhi_tex.h"
+#include "rhi/rhi_fbo.h"
+#include "rhi/rhi_caps.h"
+#include "rhi/rhi_buffer_audit.h"
+#include "rhi/rhi_enums.h"
+#include "common/error.h"
+
+extern int fake_gl_reuse_names;
+extern int fake_gl_fail_gen_texture;
+extern int fake_gl_fail_gen_fbo;
+extern int fake_gl_incomplete_fbo;
+extern int fake_gl_delete_textures;
+extern int fake_gl_delete_fbos;
+extern int fake_gl_blit_count;
+extern int fake_gl_last_blit_src;
+extern int fake_gl_last_blit_dst;
+extern int fake_gl_gen_texture_count;
+void fake_gl_reset(void);
+
+static int g_failures;
+
+#define EXPECT(cond, ...) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+        fprintf(stderr, __VA_ARGS__); \
+        fprintf(stderr, "\n"); \
+        g_failures++; \
+    } \
+} while (0)
+
+static gX_RHI_Caps g_caps = {
+    .glMajor = 3, .glMinor = 3, .shaderModel = 330,
+    .maxTextureUnits = 16, .maxTextureSize = 4096,
+    .maxAnisotropy = 16.0f,
+    .hasFBO = 1, .hasMSTexture = 1, .hasImmutableStorage = 0
+};
+
+const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
+{
+    return &g_caps;
+}
+
+void gX_RHI_Caps_Invalidate(gX_I0)
+{
+}
+
+void gX_TraceLog(gX_I32 logType, const gX_I8 *text, ...)
+{
+    (void)logType; (void)text;
+}
+
+void gX_Error_Set(gX_Error code, const gX_I8 *file, gX_I32 line,
+    const gX_I8 *format, ...)
+{
+    (void)code; (void)file; (void)line; (void)format;
+}
+
+void gX_RHI_Debug_Label(gX_U32 identifier, gX_U32 glEnum, const gX_I8 *label)
+{
+    (void)identifier; (void)glEnum; (void)label;
+}
+
+void gX_RHI_BufferAudit_TextureBind(gX_U32 texture, gX_U32 unit,
+    gX_U32 target)
+{
+    (void)texture; (void)unit; (void)target;
+}
+
+void gX_RHI_BufferAudit_FboCheck(gX_RHI_BufferAuditBindMode mode,
+    gX_U32 requested, gX_U32 cachedDraw, gX_U32 cachedRead, gX_I1 issuedBind)
+{
+    (void)mode; (void)requested; (void)cachedDraw; (void)cachedRead;
+    (void)issuedBind;
+}
+
+void gX_RHI_BufferAudit_Clear(gX_U32 mask)
+{
+    (void)mask;
+}
+
+void gX_RHI_BufferAudit_Blit(gX_U32 source, gX_U32 destination,
+    gX_U32 srcX, gX_U32 srcY, gX_U32 srcWidth, gX_U32 srcHeight,
+    gX_U32 dstX, gX_U32 dstY, gX_U32 dstWidth, gX_U32 dstHeight,
+    gX_U32 mask, gX_U32 filter)
+{
+    (void)source; (void)destination; (void)srcX; (void)srcY;
+    (void)srcWidth; (void)srcHeight; (void)dstX; (void)dstY;
+    (void)dstWidth; (void)dstHeight; (void)mask; (void)filter;
+}
+
+static gX_U32 g_fboSwitches;
+
+gX_I0 gX_RHI_IncFBOSwitch(gX_I0)
+{
+    g_fboSwitches++;
+}
+
+gX_I0 gX_RHI_GetIntegerv(gX_U32 pname, gX_I32 *data)
+{
+    glGetIntegerv((GLenum)pname, data);
+}
+
+gX_U32 gX_RHI_GetError(gX_I0)
+{
+    return (gX_U32)glGetError();
+}
+
+static void test_registry_and_units(void)
+{
+    fake_gl_reset();
+    gX_RHI_Tex_UnitInit();
+
+    gX_U32 split = gX_RHI_Tex_Create2D(64, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "split");
+    gX_U32 cube = gX_RHI_Tex_CreateCubemap(16, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, "cube");
+    gX_U32 array = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "array");
+    gX_RHI_Tex_Storage3D(array, gX_RHI_TEXTURE_2D_ARRAY, 1,
+        gX_RHI_DEPTH_COMPONENT24, 32, 32, 4);
+
+    EXPECT(split != 0 && cube != 0 && array != 0,
+        "texture creation failed (%u %u %u)", split, cube, array);
+    EXPECT(gX_RHI_Tex_GetTarget(split) == gX_RHI_TEXTURE_2D,
+        "2D target lost: %u", gX_RHI_Tex_GetTarget(split));
+    EXPECT(gX_RHI_Tex_GetTarget(cube) == gX_RHI_TEXTURE_CUBE_MAP,
+        "cube target lost: %u", gX_RHI_Tex_GetTarget(cube));
+    EXPECT(gX_RHI_Tex_GetTarget(array) == gX_RHI_TEXTURE_2D_ARRAY,
+        "array target lost: %u", gX_RHI_Tex_GetTarget(array));
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "texture setup raised a fake GL error");
+
+    gX_RHI_Tex_SetUnit(3, cube, gX_RHI_TEXTURE_CUBE_MAP);
+    gX_RHI_Tex_SetUnit(4, split, gX_RHI_TEXTURE_2D);
+    EXPECT(gX_RHI_Tex_GetBoundOnUnit(3) == cube,
+        "cube unit binding lost");
+    EXPECT(gX_RHI_Tex_GetUnitTarget(3) == gX_RHI_TEXTURE_CUBE_MAP,
+        "cube unit target lost");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnit(4) == split,
+        "2D unit binding lost");
+
+    gX_RHI_Tex_Delete(cube);
+    EXPECT(gX_RHI_Tex_GetTarget(cube) == 0,
+        "deleted cube stayed registered as %u",
+        gX_RHI_Tex_GetTarget(cube));
+    EXPECT(gX_RHI_Tex_GetBoundOnUnit(3) == 0,
+        "deleted cube stayed bound on unit 3");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnit(4) == split,
+        "unrelated unit 4 evicted");
+    EXPECT(fake_gl_delete_textures == 1,
+        "GL delete not issued once (%d)", fake_gl_delete_textures);
+
+    gX_RHI_Tex_Delete(array);
+    EXPECT(gX_RHI_Tex_GetTarget(array) == 0,
+        "deleted array stayed registered");
+    gX_RHI_Tex_Delete(split);
+    EXPECT(gX_RHI_Tex_GetTarget(split) == 0,
+        "deleted 2D stayed registered");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnit(4) == 0,
+        "deleted 2D stayed bound on unit 4");
+    EXPECT(gX_RHI_Tex_GetTarget(9999) == 0,
+        "unknown id reported a target");
+    gX_RHI_Tex_Delete(9999);
+    EXPECT(glGetError() == GL_NO_ERROR, "delete of unknown id raised GL error");
+}
+
+static void test_name_reuse(void)
+{
+    fake_gl_reset();
+    fake_gl_reuse_names = 1;
+    gX_RHI_Tex_UnitInit();
+
+    gX_U32 first = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "first");
+    gX_I32 firstWidth = 0;
+    glBindTexture(GL_TEXTURE_2D, first);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &firstWidth);
+    gX_RHI_Tex_Delete(first);
+    EXPECT(gX_RHI_Tex_GetTarget(first) == 0, "old target survived delete");
+
+    gX_U32 reused = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "reused");
+    EXPECT(reused == first, "fake driver did not reuse the freed name (%u/%u)",
+        reused, first);
+    EXPECT(gX_RHI_Tex_GetTarget(reused) == gX_RHI_TEXTURE_2D_ARRAY,
+        "reused name kept stale target %u", gX_RHI_Tex_GetTarget(reused));
+}
+
+static void test_fbo_failures(void)
+{
+    fake_gl_reset();
+    gX_U32 color = gX_RHI_Tex_Create2D(64, 64, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "color");
+    gX_U32 depth = gX_RHI_Tex_Create2D(64, 64, GL_DEPTH_COMPONENT24,
+        GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL, "depth");
+
+    gX_RHI_FBO ok = gX_RHI_FBO_Create(color, depth, "ok");
+    EXPECT(ok != 0, "complete FBO creation failed");
+    EXPECT(gX_RHI_GetDrawFBO() == ok && gX_RHI_GetReadFBO() == ok,
+        "complete FBO not tracked (%u/%u)", gX_RHI_GetDrawFBO(),
+        gX_RHI_GetReadFBO());
+    EXPECT(gX_RHI_FBO_IsComplete(), "complete FBO reported incomplete");
+
+    fake_gl_fail_gen_fbo = 1;
+    gX_RHI_FBO denied = gX_RHI_FBO_Create(color, depth, "denied");
+    fake_gl_fail_gen_fbo = 0;
+    EXPECT(denied == 0, "name allocation failure returned %u", denied);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "name failure left a GL error queued");
+    EXPECT(gX_RHI_GetDrawFBO() == ok,
+        "name failure clobbered the cached draw FBO (%u/%u)",
+        gX_RHI_GetDrawFBO(), ok);
+
+    fake_gl_incomplete_fbo = 1;
+    int deletedBefore = fake_gl_delete_fbos;
+    gX_RHI_FBO broken = gX_RHI_FBO_Create(color, depth, "broken");
+    fake_gl_incomplete_fbo = 0;
+    EXPECT(broken == 0, "incomplete FBO published as %u", broken);
+    EXPECT(fake_gl_delete_fbos == deletedBefore + 1,
+        "incomplete FBO name leaked (%d -> %d)", deletedBefore,
+        fake_gl_delete_fbos);
+    EXPECT(gX_RHI_GetDrawFBO() == 0 && gX_RHI_GetReadFBO() == 0,
+        "incomplete FBO left stale cache (%u/%u)", gX_RHI_GetDrawFBO(),
+        gX_RHI_GetReadFBO());
+
+    gX_RHI_FBO_Delete(ok);
+    EXPECT(gX_RHI_GetDrawFBO() == 0 && gX_RHI_GetReadFBO() == 0,
+        "deleted FBO stayed cached");
+    gX_RHI_Tex_Delete(color);
+    gX_RHI_Tex_Delete(depth);
+}
+
+static void test_split_bind_and_blit(void)
+{
+    fake_gl_reset();
+    gX_U32 colorA = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "A");
+    gX_U32 colorB = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "B");
+    gX_RHI_FBO a = gX_RHI_FBO_Create(colorA, 0, "A");
+    gX_RHI_FBO b = gX_RHI_FBO_Create(colorB, 0, "B");
+
+    gX_RHI_BindDrawFBO(a);
+    gX_RHI_BindReadFBO(b);
+    EXPECT(gX_RHI_GetDrawFBO() == a && gX_RHI_GetReadFBO() == b,
+        "split bind lost (%u/%u vs %u/%u)", gX_RHI_GetDrawFBO(),
+        gX_RHI_GetReadFBO(), a, b);
+
+    gX_RHI_Blit(b, a, 0, 0, 32, 32, 0, 0, 32, 32,
+        GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    EXPECT(fake_gl_blit_count == 1, "blit did not reach GL");
+    EXPECT(fake_gl_last_blit_src == (int)b,
+        "blit source was %d, want %u", fake_gl_last_blit_src, b);
+    EXPECT(fake_gl_last_blit_dst == (int)a,
+        "blit destination was %d, want %u", fake_gl_last_blit_dst, a);
+    EXPECT(gX_RHI_GetDrawFBO() == a && gX_RHI_GetReadFBO() == b,
+        "blit destroyed the post-blit split binding (%u/%u)",
+        gX_RHI_GetDrawFBO(), gX_RHI_GetReadFBO());
+
+    gX_RHI_BindFBO(a);
+    EXPECT(gX_RHI_GetDrawFBO() == a && gX_RHI_GetReadFBO() == a,
+        "joint bind did not update both sides");
+    gX_RHI_UnbindFBO();
+    EXPECT(gX_RHI_GetDrawFBO() == 0 && gX_RHI_GetReadFBO() == 0,
+        "unbind left a tracked FBO");
+
+    gX_RHI_FBO_Delete(a);
+    gX_RHI_FBO_Delete(b);
+    gX_RHI_Tex_Delete(colorA);
+    gX_RHI_Tex_Delete(colorB);
+}
+
+static void test_empty_create(void)
+{
+    fake_gl_reset();
+    gX_RHI_FBO black = gX_RHI_FBO_Create(0, 0, "black");
+    EXPECT(black != 0, "colorless FBO creation failed");
+    EXPECT(gX_RHI_FBO_IsComplete(), "colorless FBO reported incomplete");
+    gX_RHI_FBO_Delete(black);
+    EXPECT(fake_gl_delete_fbos == 1, "colorless FBO delete missing");
+}
+
+int main(void)
+{
+    test_registry_and_units();
+    test_name_reuse();
+    test_fbo_failures();
+    test_split_bind_and_blit();
+    test_empty_create();
+
+    if (g_failures != 0) {
+        fprintf(stderr, "RHI_FAKE_GL_CHECK: FAIL (%d assertions)\n", g_failures);
+        return 1;
+    }
+    printf("RHI_FAKE_GL_CHECK: PASS scenarios=5 fbo_switches=%u\n",
+        g_fboSwitches);
+    return 0;
+}
