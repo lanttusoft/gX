@@ -90,6 +90,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_console_grain_check.py
 	python3 -m unittest discover -s scripts -p test_reflection_alignment_check.py
 	python3 -m unittest discover -s scripts -p test_probe_nonplanar_reference.py
+	#ai: GX-I173 — box helper/curved exact-flag source contract must stay wired.
+	python3 -m unittest discover -s scripts -p test_probe_box_contract.py
 	python3 -m unittest discover -s scripts -p test_evidence_stamp.py
 	#ai: local inventory must preserve notes and never confuse worktree identities.
 	python3 -m unittest discover -s scripts -p test_worktree_inventory.py
@@ -487,6 +489,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_console_grain_check.py
 	python3 -m unittest discover -s scripts -p test_reflection_alignment_check.py
 	python3 -m unittest discover -s scripts -p test_probe_nonplanar_reference.py
+	#ai: GX-I173 — box helper/curved exact-flag source contract must stay wired.
+	python3 -m unittest discover -s scripts -p test_probe_box_contract.py
 	python3 -m unittest discover -s scripts -p test_evidence_stamp.py
 	#ai: a double-clicked filepath name must exclude its trailing period.
 	python3 scripts/test_imgui_word_selection.py

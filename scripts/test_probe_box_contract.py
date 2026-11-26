@@ -257,12 +257,42 @@ class ProbeBoxContract(unittest.TestCase):
         self.assertIn("dynamicSkyOnly = !g_cubemap_hasLocal;", draw)
         self.assertIn("probe->skyOnly = !g_cubemap_hasLocal;", draw)
         shader = (root / "resources/shader/standard.frag").read_text()
-        helper = shader.split("vec3 gX_Probe_BoxDirection", 1)[1]
-        helper = helper.split("void reflection", 1)[0]
-        self.assertLess(helper.index("if (gXProbeBoxCorrect == 0)"),
+        #ai: GX-I173 — the helper is split into a mode variant and a global
+        #    wrapper; the curved samplers pass an explicit exact flag.
+        helper = shader.split("vec3 gX_Probe_BoxDirectionMode", 1)[1]
+        helper = helper.split("vec3 gX_Probe_BoxDirection(", 1)[0]
+        self.assertLess(helper.index("if (exact == 0)"),
                         helper.index("if (skyOnly == 1) return direction;"))
-        self.assertEqual(shader.count("cubeSize, gXProbeSkyOnlyA)"), 2)
-        self.assertEqual(shader.count("cubeSize, gXProbeSkyOnlyB)"), 2)
+        self.assertIn("gX_Probe_BoxDirectionMode(origin, direction, center", shader)
+        self.assertIn("halfExtents, skyOnly, gXProbeBoxCorrect);", shader)
+        self.assertEqual(shader.count("cubeSize, gXProbeSkyOnlyA)"), 1)
+        self.assertEqual(shader.count("cubeSize, gXProbeSkyOnlyB)"), 1)
+        self.assertEqual(shader.count("gXProbeSkyOnlyA, envExact"), 1)
+        self.assertEqual(shader.count("gXProbeSkyOnlyB, envExact"), 1)
+
+    def test_curved_capture_origin_and_sky_upload(self):
+        #ai: GX-I173 — the exact curved fallback must use the producer's
+        #    recorded origin, and sky-only must be uploaded on every draw.
+        root = Path(__file__).resolve().parent.parent
+        model = (root / "src/renderer/gfx/model.c").read_text()
+        start = model.index("gX_I1 curvedExactActive")
+        end = model.index("if (rshader->locations.reflectionPlaneNormalLoc", start)
+        block = model[start:end]
+        self.assertIn("!curvedLegacyBox", block)
+        center = model.index("if (curvedExactActive || globalCorrect)")
+        center_end = model.index("gX_Shader_SetValue_V3(shaderProg, "
+            "rshader->locations.cubePosLoc", center)
+        self.assertIn("gfx->reflection.dynamicCapturePosition",
+                      model[center:center_end])
+        upload = model.split("static gX_I0 gfx_probe_sky_upload", 1)[1]
+        upload = upload.split("//ai: opt-in capture hook", 1)[0]
+        self.assertNotIn("if (!hook", upload)
+        self.assertIn("primaryTexture == gfx->reflection.dynamicCubemap.id",
+                      upload)
+        self.assertIn("primarySkyOnly = probe->skyOnly;", upload)
+        self.assertIn("secondarySkyOnly = probe->skyOnly;", upload)
+        self.assertIn("gXProbeSkyOnlyA", upload)
+        self.assertIn("gXProbeSkyOnlyB", upload)
 
     def test_asymmetric_face_correspondence(self):
         witnesses = ((Q(3), Q(1), Q(-2)), (Q(-3), Q(1), Q(2)),

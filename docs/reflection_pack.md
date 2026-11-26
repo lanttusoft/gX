@@ -408,7 +408,8 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   4. **the water pass** samples it for its sky reflection
      (`ENABLE_WATER && loaded`) — a water-only scene with SSR off must
      still render faces or the reflection collapses to black.
-  A planar-only scene renders zero cubemap faces.
+  Admitted planar receivers are cubemap consumers too through the projection
+  fallback, so a planar-only scene can render faces.
 - **Water**: object reflections come from SSR with analytic Gerstner wave
   normals (`isWater` branch in gfx_ssr.frag); the water pass itself paints
   the sky via the dynamic cubemap. Water and planar reflections coexist: SSR
@@ -439,16 +440,22 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   plane-membership gate are aligned with the CPU oracle. The environment
   fallback for an explicit curved receiver uses one ray/AABB exit and the
   corrected outgoing ray, so it no longer draws the legacy component-wise
-  box seams along the cardinal axes. Flat receivers and the global
+  box seams along the cardinal axes. The exact fallback binds the producer's
+  recorded `dynamicCapturePosition` and the dynamic probe's `skyOnly` flag;
+  the flat legacy path keeps its receiver-plane reconstruction. Explicit
+  curved receivers also keep the authored SSR tier in multi-plane scenes;
+  flat planar receivers still suppress SSR. Flat receivers and the global
   `GX_PROBE_BOX_CORRECT` opt-in are unchanged; `GX_T_CURVED_LEGACY_BOX=1` is
   the gate's legacy-control witness only.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
-  env, planar fallback, and SSR env. One probe bakes per frame until all
-  four are ready, then the grid is static. `GX_PROBE_REFRESH=N` re-bakes one
-  probe every N frames, round-robin; a preset/scene load deletes the grid and
-  the next update rebakes it. Moving lights or models does not invalidate the
-  grid by itself. With the grid on, `GX_PROBE_BLEND` defaults on: the nearest
+  env, planar fallback, and SSR env. One allocated probe bakes per eligible
+  draw frame at frame 30 or later, until all allocated probes are ready; the
+  grid is then static. `GX_PROBE_REFRESH=N` re-bakes one probe every N frames,
+  round-robin, and can run without a consumer. A successful preset load
+  deletes the grid and the next update rebakes it; built-in `ClearScene`
+  transitions do not invalidate it. Moving lights or models does not
+  invalidate the grid by itself. With the grid on, `GX_PROBE_BLEND` defaults on: the nearest
   probe is sampled on the normal material map, the second-nearest on unit 31,
   and its weight falls from 0.5 at the bisector to 0 over a 3m distance gap.
   `GX_PROBE_BLEND=0` restores the MVP-1 nearest-only path.

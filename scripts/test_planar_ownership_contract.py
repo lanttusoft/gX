@@ -27,7 +27,8 @@ class PlanarOwnershipContract(unittest.TestCase):
 
     def test_ssr_suppression_requires_current_fresh_ownership(self):
         self.assertIn(
-            "&& gfx->reflection.planarCount > 1\n"
+            "&& !model->params.nonPlanarReflection\n"
+            "            && gfx->reflection.planarCount > 1\n"
             "            && gfx->reflection.filledThisFrame", MODEL)
 
     def test_model_init_clears_runtime_source_owner(self):

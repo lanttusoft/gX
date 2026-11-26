@@ -2200,9 +2200,13 @@ static gX_I0 gfx_probe_trace_upload(gX_Shader shader)
 static gX_I0 gfx_probe_sky_upload(gX_Shader shader, gX_RendererGFX *gfx,
     gX_U32 primaryTexture, gX_U32 secondaryTexture)
 {
-    const gX_I8 *hook = getenv("GX_PROBE_BOX_CORRECT");
-    if (!hook || strcmp((const char *)hook, "1") != 0) return;
-    gX_I1 primarySkyOnly = gfx->reflection.dynamicSkyOnly;
+    //ai: GX-I173 — sky-only classification is uploaded for every reflective
+    //    draw, not only when the global box-correction hook is enabled. The
+    //    explicit curved exact path needs the dynamic capture's flag, and a
+    //    retained 1 must never leak into the next model.
+    gX_I1 primarySkyOnly = (primaryTexture != 0
+        && primaryTexture == gfx->reflection.dynamicCubemap.id)
+        ? gfx->reflection.dynamicSkyOnly : 0;
     gX_I1 secondarySkyOnly = 0;
     for (gX_U32 index = 0; index < gfx->reflection.probeCount; index++)
     {
@@ -2212,10 +2216,14 @@ static gX_I0 gfx_probe_sky_upload(gX_Shader shader, gX_RendererGFX *gfx,
         if (probe->cube.id == secondaryTexture) secondarySkyOnly = probe->skyOnly;
     }
     gX_RHI_Shader_Use(shader.id);
-    gX_RHI_UniformInt(gX_RHI_GetUniformLocation(shader.id,
-        (const gX_I8 *)"gXProbeSkyOnlyA"), primarySkyOnly ? 1 : 0);
-    gX_RHI_UniformInt(gX_RHI_GetUniformLocation(shader.id,
-        (const gX_I8 *)"gXProbeSkyOnlyB"), secondarySkyOnly ? 1 : 0);
+    gX_I32 skyOnlyALoc = gX_RHI_GetUniformLocation(shader.id,
+        (const gX_I8 *)"gXProbeSkyOnlyA");
+    gX_I32 skyOnlyBLoc = gX_RHI_GetUniformLocation(shader.id,
+        (const gX_I8 *)"gXProbeSkyOnlyB");
+    if (skyOnlyALoc >= 0)
+        gX_RHI_UniformInt(skyOnlyALoc, primarySkyOnly ? 1 : 0);
+    if (skyOnlyBLoc >= 0)
+        gX_RHI_UniformInt(skyOnlyBLoc, secondarySkyOnly ? 1 : 0);
 }
 
 //ai: opt-in capture hook pins reflection consumers to one baked probe without affecting default selection.
@@ -2517,14 +2525,15 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //    receivers keep SSR, and single-plane scenes keep the additive
         //    SSR+planar contract pinned by reflection-independence.
         //ai: GX-I168 phase 1 — the multi-plane SSR suppression applies only
-        //    to receivers admitted as planar. A curved model that carries the
-        //    authored flag keeps SSR; the owner gate must not turn it into a
-        //    mirror.
+        //    to flat receivers admitted as planar. An explicit curved model
+        //    keeps the SSR tier the author selected; the owner gate must not
+        //    turn it into a mirror.
         gX_I1 planarAdmitted = !gfx->reflection.planarOwnerGate
             || gX_RendererGFX_Planar_ModelAdmitted(model);
         gX_I1 receiveSSR = model->params.receiveSSR;
         if (model->params.planarReflection
             && planarAdmitted
+            && !model->params.nonPlanarReflection
             && gfx->reflection.planarCount > 1
             && gfx->reflection.filledThisFrame)
             receiveSSR = 0;
@@ -2630,12 +2639,14 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 (planarActive && model->params.nonPlanarReflection) ? 1 : 0);
         //ai: GX-I173 — the explicit curved path always gets the exact env
         //    projection; the hook is the gate's legacy-control witness only.
+        const gX_I8 *curvedLegacyHook = getenv("GX_T_CURVED_LEGACY_BOX");
+        gX_I1 curvedLegacyBox = curvedLegacyHook && curvedLegacyHook[0]
+            && strcmp((const char *)curvedLegacyHook, "0") != 0;
+        gX_I1 curvedExactActive = planarActive
+            && model->params.nonPlanarReflection && !curvedLegacyBox;
         if (rshader->locations.curvedExactBoxLoc >= 0) {
-            const gX_I8 *legacyBox = getenv("GX_T_CURVED_LEGACY_BOX");
-            gX_I1 legacy = legacyBox && legacyBox[0]
-                && strcmp((const char *)legacyBox, "0") != 0;
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.curvedExactBoxLoc,
-                legacy ? 0 : 1);
+                curvedLegacyBox ? 0 : 1);
         }
         if (rshader->locations.reflectionPlaneNormalLoc >= 0)
             gX_Shader_SetValue_V3(shaderProg, rshader->locations.reflectionPlaneNormalLoc,
@@ -2820,10 +2831,17 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     gX_Shader_SetValue_V3(shaderProg, rshader->locations.cubePosBLoc, probeCenterB);
             } else {
                 meshmaterial->maps[gX_MATERIAL_MAP_CUBEMAP].texture = gfx->reflection.dynamicCubemap;
-                //ai: candidate binding uses capture ownership; legacy remains the default.
+                //ai: GX-I173 — the exact curved fallback and the global
+                //    corrected path must use the producer's recorded capture
+                //    origin. The flat legacy path keeps its receiver-plane
+                //    reconstruction; the curved legacy hook also keeps it.
                 const gX_I8 *correctHook = getenv("GX_PROBE_BOX_CORRECT");
-                gX_F32v3 cubeCenter = gfx->reflection.dynamicCapturePosition;
-                if (!correctHook || strcmp((const char *)correctHook, "1") != 0) {
+                gX_I1 globalCorrect = correctHook
+                    && strcmp((const char *)correctHook, "1") == 0;
+                gX_F32v3 cubeCenter;
+                if (curvedExactActive || globalCorrect) {
+                    cubeCenter = gfx->reflection.dynamicCapturePosition;
+                } else {
                     cubeCenter = camera.camera3D.position;
                     gX_F32 d = gX_F32v3_Dot(cubeCenter, worldReflectionNormal)
                         - worldReflectionDistance;

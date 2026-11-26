@@ -30,7 +30,8 @@ MIN_CURVED_PIXELS = 1000
 MIN_CURVED_DELTA = 0.05
 
 
-def curved_fixture(planar=True, nonplanar=False, ssr=False):
+def curved_fixture(planar=True, nonplanar=False, ssr=False,
+                   receive_ssr=None):
     data = json.loads(PRESET.read_text())
     data["state"].update({
         "ENABLE_SSR": bool(ssr),
@@ -46,6 +47,8 @@ def curved_fixture(planar=True, nonplanar=False, ssr=False):
     sphere = data["models"][6]
     sphere["params"]["planarReflection"] = bool(planar)
     sphere["params"]["nonPlanarReflection"] = bool(nonplanar)
+    if receive_ssr is not None:
+        sphere["params"]["receiveSSR"] = bool(receive_ssr)
     sphere["params"]["pos"][1] = 0.45
     return data
 
@@ -65,6 +68,43 @@ def capture(run, tag, document, gate, extra_env=None):
         extra.update(extra_env)
     return owner.capture(run, tag, document, owner=True, coverage=False,
         extra_env=extra or None)
+
+
+def screen_capture(run, tag, document, extra_env=None):
+    directory = run / tag
+    directory.mkdir()
+    preset = run / (tag + ".json")
+    preset.write_text(json.dumps(document))
+    environment = {
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+        "GX_T_SSR_RES": "1",
+        "GX_T_SSRDEBUG": "31",
+    }
+    if extra_env:
+        environment.update(extra_env)
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(environment, clean=True), binary=BIN,
+        width=1024, height=768, frames=31, shot_frame=30,
+        screenshot_dir=directory, timeout=240, check=True,
+        extra_args=("--gfx-editor",), clean=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: screenshot missing")
+    return audit.load_rgb(shot)
+
+
+def green_fraction(image):
+    rgb = image[..., :3]
+    red = rgb[..., 0]
+    green = rgb[..., 1]
+    blue = rgb[..., 2]
+    return float(((green > 150.0) & (green > red + 60.0)
+        & (green > blue + 60.0)).mean())
 
 
 def main():
@@ -124,6 +164,28 @@ def main():
             "curved exact-box path did not differ from legacy control: "
             f"{legacy}")
 
+    #ai: GX-I173 — explicit curved receivers keep the authored SSR tier in a
+    #    multi-plane scene. The receiver debug (31) colors admitted SSR
+    #    receivers green; a whole-frame HDR readback is before the composite,
+    #    so this arm reads the final screenshot instead.
+    def curved_ssr_document(receive_ssr):
+        data = curved_fixture(True, True, True, receive_ssr)
+        sphere = data["models"][6]["params"]
+        sphere["scale"] = [2.0, 2.0, 2.0]
+        sphere["pos"][1] = 1.4
+        data["ssr"]["resolutionDivisor"] = 1
+        return data
+    curved_ssr_on = screen_capture(run, "curved_ssr_on",
+        curved_ssr_document(True))
+    curved_ssr_off = screen_capture(run, "curved_ssr_off",
+        curved_ssr_document(False))
+    green_on = green_fraction(curved_ssr_on)
+    green_off = green_fraction(curved_ssr_off)
+    if green_on - green_off < 0.01:
+        raise RuntimeError(
+            "explicit curved receiver was not admitted to the SSR pass: "
+            f"green_on={green_on:.4f} green_off={green_off:.4f}")
+
     ssr_off, _ = capture(run, "ssr_off", curved_fixture(True, False, True),
         gate=False)
     ssr_planar_off, _ = capture(run, "ssr_planar_off",
@@ -145,6 +207,7 @@ def main():
           f"max{curved_delta['max']:.4f} "
           f"curved_gate=identity explicit=identity "
           f"curved_box={legacy['pixels']}px/max{legacy['max']:.4f} "
+          f"curved_ssr=green{green_on:.4f}/{green_off:.4f} "
           f"ssr_control={ssr_control['pixels']}px ssr_gate=identity")
     return 0
 
