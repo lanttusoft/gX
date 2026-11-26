@@ -284,6 +284,9 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     GFX_SHADER_GETLOC(ssrMaterialPass)
     GFX_SHADER_GETLOC(planarOwnerPass)
     GFX_SHADER_GETLOC(planarOwnerId)
+    GFX_SHADER_GETLOC(planarOwnerMap)
+    GFX_SHADER_GETLOC(hasPlanarOwnerMap)
+    GFX_SHADER_GETLOC(planarOwnerGate)
 
     //opencode: PBR roughness/AO
     GFX_SHADER_GETLOC(hasRoughnessMap)

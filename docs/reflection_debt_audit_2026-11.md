@@ -143,3 +143,26 @@ identity tests.
 Do not reopen the single-bounce beta limit, tagged A/B feedback design, or the
 opt-in fallback policy. No default or shipped-preset change without both a
 focused gate and visual evidence.
+
+## Implementation update — 2026-11-26
+
+The first ownership slice landed without changing defaults:
+
+- The owner prepass now runs after scene setup and before opaque, so the
+  beauty and SSR readers see the current mask.
+- The mask writes R=plane id + 1, G=position confidence, B=surface-normal
+  alignment; the existing diagnostic G counts are unchanged.
+- A conservative AABB thin-axis admission rejects volumetric models unless
+  `nonPlanarReflection` is explicit. Flat meshes now keep a valid
+  zero-thickness AABB.
+- `GX_T_PLANAR_OWNER_GATE=1` requires the receiver's own plane id and G*B
+  confidence in forward planar sampling and SSR defer/aux. Missing/stale
+  data fails closed; no plane-0 substitution.
+- `planar-owner-gate-check`: flat receivers are byte-identical, the curved
+  planar-flagged control (35,257 changed pixels, max 1.0768) becomes exactly
+  the planar-off image with the gate on, the explicit curved path is
+  unchanged, and the SSR-on curved arm is also exact.
+
+Still open from the audit: terminal hole resolve, capture transaction/
+generation records, multi-plane selection, committed-route source map and
+the remaining negative/mutation arms.

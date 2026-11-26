@@ -60,6 +60,12 @@ uniform int ssrMaterialPass = 0; //ai: GX-I164 — emit receiver F0 + source id
 //ai: GX-I168 — visible planar receiver/plane ownership probe.
 uniform int planarOwnerPass = 0;
 uniform int planarOwnerId = 0;
+//ai: GX-I168 phase 1 — opt-in beauty gate. R=plane id+1, G=position
+//    confidence, B=surface-normal alignment. A gate-enabled draw must find
+//    its own id and a confident G*B sample or planar is disabled.
+uniform sampler2D planarOwnerMap;
+uniform int hasPlanarOwnerMap = 0;
+uniform int planarOwnerGate = 0;
 uniform int enableLightingAmbient = 1;
 uniform int enableLightingDiffuse = 1;
 uniform int enableLightingSpecular = 1;
@@ -1227,9 +1233,29 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         //   bit-exact. Folded into this declaration: reflClip must keep its
         //   single-assignment shape (NVIDIA DCE, verified) and the block
         //   stays branchless.
+        //ai: GX-I168 phase 1 — the visible owner mask is the receiver
+        //    authority. It must name this draw's plane and have both
+        //    position (G) and surface-normal (B) confidence. Missing or
+        //    stale owner data fails closed rather than falling back to a
+        //    model flag or plane 0.
+        float ownerMask = 1.0;
+        if (planarOwnerGate == 1) {
+            if (hasPlanarOwnerMap == 0 || planarOwnerId <= 0) {
+                ownerMask = 0.0;
+            } else {
+                vec2 ownerUv = gl_FragCoord.xy / resolution;
+                vec4 owner = texture(planarOwnerMap, ownerUv);
+                float ownerId = floor(owner.r * 255.0 + 0.5);
+                float idMatch = 1.0 - step(1.5,
+                    abs(ownerId - float(planarOwnerId)));
+                ownerMask = idMatch * smoothstep(0.15, 0.55,
+                    owner.g * owner.b);
+            }
+        }
         float pconf = smoothstep(-0.02, 0.02, reflClip.w)
             * smoothstep(0.0, 0.03, min(pedge.x, pedge.y))
-            * (1.0 - smoothstep(0.01, 0.25, abs(dot(reflectionPlaneNormal, reflHit) - reflectionPlaneHeight)));
+            * (1.0 - smoothstep(0.01, 0.25, abs(dot(reflectionPlaneNormal, reflHit) - reflectionPlaneHeight)))
+            * ownerMask;
         vec3 pref = texture(reflTex, puv).rgb;
         vec3 pSampleDir = gX_Probe_BoxDirection(fs_in.fragPosition,
             refDir, cubePos, cubeSize, gXProbeSkyOnlyA);
@@ -1600,12 +1626,21 @@ void main() {
     }
     if (planarOwnerPass == 1) {
         //ai: GX-I168 — ownership-only draw: plane id + on-plane confidence.
+        //    G stays position confidence for the existing diagnostic gate;
+        //    B adds surface-normal alignment for the strict beauty gate.
         //    Non-planar models write zero but still populate the owner depth.
+        vec3 ownerNormal = gX_SafeNormalize(fs_in.fragNormal,
+            vec3(0.0, 1.0, 0.0));
+        if (GX_TANGENT_NORMAL)
+            ownerNormal = gX_SafeNormalize(
+                transpose(fs_in.matTNB) * ownerNormal, vec3(0.0, 1.0, 0.0));
+        float normalFit = abs(dot(ownerNormal,
+            gX_SafeNormalize(reflectionPlaneNormal, vec3(0.0, 1.0, 0.0))));
         float onPlane = 1.0 - smoothstep(0.01, 0.03,
             abs(dot(fs_in.fragPosition, reflectionPlaneNormal)
                 - reflectionPlaneHeight));
         finalColor = planarOwnerId > 0
-            ? vec4(float(planarOwnerId) / 255.0, onPlane, 0.0, 1.0)
+            ? vec4(float(planarOwnerId) / 255.0, onPlane, normalFit, 1.0)
             : vec4(0.0);
         outRoughness = 0.5;
         return;

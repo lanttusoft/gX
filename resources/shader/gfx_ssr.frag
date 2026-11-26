@@ -31,6 +31,12 @@ uniform sampler2D planarDepthMap; // audit - mirror depth validity mask
 uniform int   hasPlanarDepth = 0; // audit - 1 when the depth mask is bound
 //ai: GX-I155 — current forward-planar ownership, independent of the aux view.
 uniform int   hasPlanarOwner = 0;
+//ai: GX-I168 phase 1 — per-pixel owner-mask reader. R=plane id+1,
+//    G=position confidence, B=surface-normal alignment.
+uniform sampler2D planarOwnerMap;
+uniform int   hasPlanarOwnerMap = 0;
+uniform int   planarOwnerGate = 0;
+uniform int   planarOwnerId = 1;
 //ai: GX-I156 — corrected receiver response is opt-in with GX_T_REFLECTION_F0.
 uniform int   receiverF0Response = 0;
 //ai: GX-I156 — planar capture is unexposed when capture exposure is enabled.
@@ -883,6 +889,17 @@ vec2 planarSampleUV(vec3 wp) {
     return vec2((ndcA.x + 1.0) * 0.5, (ndcA.y + 1.0) * 0.5);
     }
 
+//ai: GX-I168 phase 1 — strict planar ownership for SSR defer/aux. The
+//    screen UV is the same unflipped RT lookup used by depthMap/colorMap.
+float gX_PlanarOwnerAt(vec2 screenUv, float expectedId) {
+    if (planarOwnerGate == 0) return 1.0;
+    if (hasPlanarOwnerMap == 0) return 0.0;
+    vec4 owner = texture(planarOwnerMap, screenUv);
+    float id = floor(owner.r * 255.0 + 0.5);
+    float idMatch = 1.0 - step(1.5, abs(id - expectedId));
+    return idMatch * smoothstep(0.15, 0.55, owner.g * owner.b);
+}
+
 
 //ai: same GTAO-derived specular-occlusion term as standard.frag; SSR
 //    reflections are attenuated by the receiver's crease occlusion.
@@ -1203,6 +1220,9 @@ void main() {
         float gAlpha = opacity * gFres * gFade * waterBlend;
         bool gOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                         && abs(dot(normal, planeNormal)) > 0.80;
+        if (planarOwnerGate == 1)
+            gOnPlane = gOnPlane
+                && gX_PlanarOwnerAt(uv, float(planarOwnerId)) > 0.5;
         if (ssrPlanarDefer == 1 && hasPlanarOwner == 1 && gOnPlane) {
             finalColor = vec4(0.0);
             return;
@@ -1576,6 +1596,9 @@ void main() {
         ? dot(normalize(reflectDir), normalize(hnAUX)) : -1.0;
     bool originOnPlane = abs(dot(worldPos, planeNormal) - planeDist) < 0.10
                          && abs(dot(normal, planeNormal)) > 0.80;
+    if (planarOwnerGate == 1)
+        originOnPlane = originOnPlane
+            && gX_PlanarOwnerAt(uv, float(planarOwnerId)) > 0.5;
     //opencode: item-15 - auxMiss requires depth activity along the march
     //   (accepted/rejected crossings or silhouette grazes). A march that
     //   sailed clean never neared geometry: its TRUE reflection is
@@ -1590,7 +1613,12 @@ void main() {
                          && dnWrong > 0.05);
     bool auxSeam = (hasPlanar == 1 && !isWater && firstMr.hitType == 1
                     && originOnPlane && finalMargin < 0.35);
-    if (auxMiss || auxWrongSide || auxSeam) {
+    //ai: GX-I168 phase 1 — planar aux is only legal where the visible
+    //    owner mask says this pixel is a planar receiver. An off-plane
+    //    curved receiver routes to probe/cubemap instead of the mirror photo.
+    bool planarAuxOwned = planarOwnerGate == 0
+        || gX_PlanarOwnerAt(uv, float(planarOwnerId)) > 0.5;
+    if ((auxMiss || auxWrongSide || auxSeam) && planarAuxOwned) {
         //opencode: item-15 - auxMiss samples the photo at the march
         //   closest-approach point (projected directly: the point is
         //   already in the room) instead of the origin's mirror. Origin

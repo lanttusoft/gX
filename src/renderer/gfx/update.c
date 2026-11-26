@@ -2084,6 +2084,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.probeCountLoc = gX_Shader_GetLocation(sh, "probeCount");
             gfx->ssr.probeBoxLoc = gX_Shader_GetLocation(sh, "probeBox");
             gfx->ssr.hasPlanarOwnerLoc = gX_Shader_GetLocation(sh, "hasPlanarOwner");
+            gfx->ssr.planarOwnerMapLoc = gX_Shader_GetLocation(sh, "planarOwnerMap");
+            gfx->ssr.hasPlanarOwnerMapLoc = gX_Shader_GetLocation(sh, "hasPlanarOwnerMap");
+            gfx->ssr.planarOwnerGateLoc = gX_Shader_GetLocation(sh, "planarOwnerGate");
+            gfx->ssr.planarOwnerIdLoc = gX_Shader_GetLocation(sh, "planarOwnerId");
             gfx->ssr.receiverF0ResponseLoc = gX_Shader_GetLocation(sh, "receiverF0Response");
             gfx->ssr.captureExposureLoc = gX_Shader_GetLocation(sh, "captureExposure");
             gfx->ssr.normalFallbackAngleLoc = gX_Shader_GetLocation(sh, "normalFallbackAngle");

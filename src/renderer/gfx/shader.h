@@ -314,9 +314,13 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  matNormalLoc;
     gX_I32  ssrNormalPassLoc; //opencode: opt-in SSR normal-only draw
     gX_I32  ssrMaterialPassLoc; //ai: GX-I164 — receiver F0/source-only draw
-    //ai: GX-I168 — visible plane id + on-plane validity draw.
+    //ai: GX-I168 — visible plane id + on-plane validity draw, and the
+    //    opt-in beauty gate reader (owner mask + per-draw plane id).
     gX_I32  planarOwnerPassLoc;
     gX_I32  planarOwnerIdLoc;
+    gX_I32  planarOwnerMapLoc;
+    gX_I32  hasPlanarOwnerMapLoc;
+    gX_I32  planarOwnerGateLoc;
 
     //opencode: GPU skinning — bone matrices + per-model switch
     gX_I32  boneMatricesLoc;

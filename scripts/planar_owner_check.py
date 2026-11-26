@@ -79,7 +79,7 @@ def read_hdr(path):
     return image
 
 
-def capture(run, tag, document, owner=True, coverage=True):
+def capture(run, tag, document, owner=True, coverage=True, extra_env=None):
     directory = run / tag
     directory.mkdir()
     preset = run / (tag + ".json")
@@ -106,6 +106,8 @@ def capture(run, tag, document, owner=True, coverage=True):
         "GX_T_ENVAMBIENT": "0",
         "GX_T_SKY": "0",
     }
+    if extra_env:
+        environment.update(extra_env)
     result = audit.run_scene(
         "--gfx", audit.scene_env(environment, clean=True), binary=BIN,
         width=WIDTH, height=HEIGHT, frames=FRAME + 1, shot_frame=FRAME,

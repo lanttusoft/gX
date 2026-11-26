@@ -726,6 +726,14 @@ gX_I0 gX_RendererGFX_Model_MeshBindMaps(gX_RendererGFX_Model *model,
     return;
 }
 
+//ai: a flat plane has a valid zero-thickness AABB. The old strict
+//    min<max test rejected every perfectly planar mesh, which also left
+//    planar receivers without bounds for admission/culling.
+static gX_I1 gfx_aabb_valid(const gX_F32 *bmin, const gX_F32 *bmax) {
+    return bmax[0] >= bmin[0] && bmax[1] >= bmin[1] && bmax[2] >= bmin[2]
+        && (bmax[0] > bmin[0] || bmax[1] > bmin[1] || bmax[2] > bmin[2]);
+}
+
 //opencode: reposition orbit camera to frame a model's bounding box
 gX_I0 gX_RendererGFX_Model_FrameCamera(gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     (void)gfx;
@@ -1504,7 +1512,7 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
                 }
             }
         }
-        if (bmin[0] < bmax[0] && bmin[1] < bmax[1] && bmin[2] < bmax[2])
+        if (gfx_aabb_valid(bmin, bmax))
         {
             model->aabbMin[0] = bmin[0]; model->aabbMin[1] = bmin[1]; model->aabbMin[2] = bmin[2];
             model->aabbMax[0] = bmax[0]; model->aabbMax[1] = bmax[1]; model->aabbMax[2] = bmax[2];
@@ -1830,7 +1838,7 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
                                 }
                             }
                         }
-                        if (bmin[0] < bmax[0] && bmin[1] < bmax[1] && bmin[2] < bmax[2]) {
+                        if (gfx_aabb_valid(bmin, bmax)) {
                             model->aabbMin[0] = bmin[0]; model->aabbMin[1] = bmin[1]; model->aabbMin[2] = bmin[2];
                             model->aabbMax[0] = bmax[0]; model->aabbMax[1] = bmax[1]; model->aabbMax[2] = bmax[2];
                             model->aabbValid = true;
@@ -2285,11 +2293,20 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.ssrMaterialPassLoc,
                 gfx->ssr.materialPass ? 1 : 0);
         //ai: GX-I168 — ownership prepass: authored plane id + on-plane validity.
+        //    Phase 1 also admits only flat receivers when the gate is enabled;
+        //    the explicit nonPlanarReflection approximation stays out of the
+        //    strict owner map. The id is uploaded on every draw so a previous
+        //    planar model cannot leak it into a later non-planar draw.
+        gX_I1 ownerAdmitted = !gfx->reflection.planarOwnerGate
+            || gX_RendererGFX_Planar_ModelAdmitted(model);
         if (!depthMode && rshader->locations.planarOwnerPassLoc >= 0) {
             gX_I32 ownerId = 0;
-            if (gfx->reflection.planarOwnerPass
+            if ((gfx->reflection.planarOwnerPass
+                    || gfx->reflection.planarOwnerGate)
                 && model->params.planarReflection
-                && model->params.mirrorPair == 0) {
+                && !model->params.nonPlanarReflection
+                && model->params.mirrorPair == 0
+                && ownerAdmitted) {
                 gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
                 if (plane >= 0 && plane < GFX_PLANAR_MAX) ownerId = plane + 1;
             }
@@ -2298,6 +2315,13 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gfx->reflection.planarOwnerPass ? 1 : 0);
             gX_Shader_SetValue_Int(shaderProg,
                 rshader->locations.planarOwnerIdLoc, ownerId);
+            if (gfx->reflection.planarOwnerPass
+                && getenv("GX_T_PLANAR_ADMIT_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "PLANAR_OWNER_ID: path=%s planar=%d gate=%d admit=%d id=%d",
+                    model->path, model->params.planarReflection ? 1 : 0,
+                    gfx->reflection.planarOwnerGate ? 1 : 0,
+                    ownerAdmitted ? 1 : 0, ownerId);
         }
 
         //opencode: Paper 1 M2 matte fixture — upload the specular gate at the
@@ -2489,8 +2513,15 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //    stair-step artifacts. Exact planar wins there; non-planar
         //    receivers keep SSR, and single-plane scenes keep the additive
         //    SSR+planar contract pinned by reflection-independence.
+        //ai: GX-I168 phase 1 — the multi-plane SSR suppression applies only
+        //    to receivers admitted as planar. A curved model that carries the
+        //    authored flag keeps SSR; the owner gate must not turn it into a
+        //    mirror.
+        gX_I1 planarAdmitted = !gfx->reflection.planarOwnerGate
+            || gX_RendererGFX_Planar_ModelAdmitted(model);
         gX_I1 receiveSSR = model->params.receiveSSR;
         if (model->params.planarReflection
+            && planarAdmitted
             && gfx->reflection.planarCount > 1
             && gfx->reflection.filledThisFrame)
             receiveSSR = 0;
@@ -2517,9 +2548,45 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.transmissionTintStrengthLoc,
             model->params.transmissionTintStrength);
         gX_I1 planarActive = gfx && model->params.planarReflection
+            && planarAdmitted
             && gfx->state.ENABLE_PLANAR_REFLECTIONS
             && gfx->reflection.filledThisFrame
             && gfx->reflection.planar.wrapper.loadingState.loaded;
+        //ai: GX-I168 phase 1 — beauty gate reads the visible owner mask and
+        //    the receiver's own plane id. Pair mirrors and the explicit
+        //    curved approximation keep their existing contracts.
+        if (!gfx->reflection.planarOwnerPass) {
+            gX_I1 ownerGateActive = gfx->reflection.planarOwnerGate
+                && planarActive
+                && !model->params.nonPlanarReflection
+                && model->params.mirrorPair == 0;
+            gX_I32 ownerId = 0;
+            if (ownerGateActive) {
+                gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
+                if (plane >= 0 && plane < GFX_PLANAR_MAX) ownerId = plane + 1;
+            }
+            gX_I1 ownerMapReady = ownerGateActive
+                && gfx->reflection.planarOwner.wrapper.loadingState.loaded
+                && gfx->reflection.planarOwnerFrame == maindata.frameCount;
+            if (rshader->locations.planarOwnerGateLoc >= 0)
+                gX_Shader_SetValue_Int(shaderProg,
+                    rshader->locations.planarOwnerGateLoc,
+                    ownerGateActive ? 1 : 0);
+            if (rshader->locations.planarOwnerIdLoc >= 0)
+                gX_Shader_SetValue_Int(shaderProg,
+                    rshader->locations.planarOwnerIdLoc, ownerId);
+            if (rshader->locations.hasPlanarOwnerMapLoc >= 0)
+                gX_Shader_SetValue_Int(shaderProg,
+                    rshader->locations.hasPlanarOwnerMapLoc,
+                    ownerMapReady ? 1 : 0);
+            if (ownerMapReady
+                && rshader->locations.planarOwnerMapLoc >= 0) {
+                gX_Shader_SetValue_TextureSlot(shaderProg,
+                    rshader->locations.planarOwnerMapLoc,
+                    gfx->reflection.planarOwner.wrapper.rt.texture,
+                    gX_GFX_TEXUNIT_PLANAR_OWNER_MAIN);
+            }
+        }
         gX_F32v3 worldReflectionNormal = model->params.reflectionNormal;
         gX_F32 worldReflectionDistance = model->params.reflectionPlaneHeight;
         if (!gfx_reflection_plane_world(model,
@@ -3640,7 +3707,7 @@ gX_I32 gX_RendererGFX_Model_AddGeneratedMesh(gX_RendererGFX *gfx, gX_Mesh mesh) 
             if (vy > bmax[1]) bmax[1] = vy;
             if (vz > bmax[2]) bmax[2] = vz;
         }
-        if (bmin[0] < bmax[0] && bmin[1] < bmax[1] && bmin[2] < bmax[2]) {
+        if (gfx_aabb_valid(bmin, bmax)) {
             model->aabbMin[0] = bmin[0]; model->aabbMin[1] = bmin[1]; model->aabbMin[2] = bmin[2];
             model->aabbMax[0] = bmax[0]; model->aabbMax[1] = bmax[1]; model->aabbMax[2] = bmax[2];
             model->aabbValid = true;

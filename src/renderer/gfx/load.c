@@ -186,6 +186,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     }
     //ai: GX-I168 — opt-in visible planar ownership probe.
     gfx->reflection.planarOwnerEnabled = 0;
+    gfx->reflection.planarOwnerGate = 0;
     gfx->reflection.planarOwnerPass = 0;
     gfx->reflection.planarOwnerFrame = 0;
     for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
@@ -216,6 +217,10 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.probeCountLoc = -1;
     gfx->ssr.probeBoxLoc = -1;
     gfx->ssr.hasPlanarOwnerLoc = -1;
+    gfx->ssr.planarOwnerMapLoc = -1;
+    gfx->ssr.hasPlanarOwnerMapLoc = -1;
+    gfx->ssr.planarOwnerGateLoc = -1;
+    gfx->ssr.planarOwnerIdLoc = -1;
     gfx->ssr.receiverF0ResponseLoc = -1;
     gfx->ssr.captureExposureLoc = -1;
     gfx->ssr.probeFallbackEnabled = 0;
@@ -709,7 +714,11 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //ai: GX-I168 — opt-in owner target; full-res RGBA8 with its own depth.
     {
         const gX_I8 *ownerHook = getenv("GX_T_PLANAR_OWNER");
-        gfx->reflection.planarOwnerEnabled = ownerHook && ownerHook[0] == '1';
+        const gX_I8 *gateHook = getenv("GX_T_PLANAR_OWNER_GATE");
+        gfx->reflection.planarOwnerGate = gateHook && gateHook[0] == '1';
+        gfx->reflection.planarOwnerEnabled =
+            (ownerHook && ownerHook[0] == '1')
+            || gfx->reflection.planarOwnerGate;
         GX_GFX_RT_INIT_LDR(gfx, reflection.planarOwner);
         gfx->reflection.planarOwner.wrapper.loadingState.loadAsap =
             gfx->reflection.planarOwnerEnabled;

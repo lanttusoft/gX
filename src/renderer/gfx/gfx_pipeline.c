@@ -107,6 +107,9 @@ typedef enum gX_GFX_PassId {
     PASS_SHADOW = 0,
     PASS_REFLECTIONS,
     PASS_SCENE_SETUP,
+    //ai: GX-I168 phase 1 — the owner mask must be current before opaque
+    //    shading reads it (it was previously a post-transparent diagnostic).
+    PASS_PLANAR_OWNER,
     PASS_CLUSTERS,
     PASS_OPAQUE,
     PASS_TERRAIN,
@@ -116,7 +119,6 @@ typedef enum gX_GFX_PassId {
     PASS_WATER,
     PASS_LABELS,
     PASS_TRANSPARENT,
-    PASS_PLANAR_OWNER,
     PASS_ORACLE_GPU,
     PASS_SSR_INPUTS,
     PASS_SSR,
@@ -1855,6 +1857,8 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     {"shadow",      NULL,               Pass_Run_Shadow,      "models",               "sun.map,csm,pointarray"},
     {"reflections", NULL,               Pass_Run_Reflections, "models,sky",           "planar,cubemap"},
     {"scene_setup", NULL,               Pass_Run_SceneSetup,  "-",                    "LDR,sky,seed,second.rt"},
+    //ai: GX-I168 phase 1 — owner mask before opaque; beauty reads it.
+    {"planar_owner", Pass_On_PlanarOwner, Pass_Run_PlanarOwner, "models",             "planarOwner"},
     {"clusters",    NULL,               Pass_Run_Clusters,    "lights",               "tile grid"},
     {"opaque",      NULL,               Pass_Run_Opaque,      "models",               "second.rt"},
     {"terrain",     NULL,               Pass_Run_Terrain,     "-",                    "second.rt depth"},
@@ -1872,8 +1876,6 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     //   glass (no depth write - origins keep background depth, documented
     //   limitation); clusters/scene_copy/ssgi all run later, unaffected.
     {"transparent", NULL,               Pass_Run_Transparent, "hdrScene",             "hdrScene,refractionBg"},
-    //ai: GX-I168 — ownership is produced before SSR arbitration; no beauty reader yet.
-    {"planar_owner", Pass_On_PlanarOwner, Pass_Run_PlanarOwner, "models",             "planarOwner"},
     {"oracle_gpu",   Pass_On_OracleGPU,  Pass_Run_OracleGPU,   "hdrScene,models",      "hdrScene"},
     {"ssr_inputs",  NULL,               Pass_Run_SsrInputs,   "hdrScene",             "normalMap,mips,skyLut,fogLut,hiz"},
     {"ssr",         NULL,               Pass_Run_Ssr,         "hdrScene,hiz,LUTs",    "ssr.map"},

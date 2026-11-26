@@ -633,9 +633,15 @@ captured plane now exposes sampleable D24 depth; the same gate reports five
 planes and 32,167 geometry pixels (floor and back wall; the wall/ceiling mirror
 views are sky-only). The opt-in coverage-only pass renders the other planar
 receivers into a second depth target: the five-plane fixture reports 2,529,887
-hole pixels and the single-plane control reports zero. The map has no beauty
-reader yet: the per-pixel comparison, terminal screen-space hit, full-res
-resolve/composite and committed-route source map remain.
+hole pixels and the single-plane control reports zero. Phase 1 adds a reader for the receiver gate: the owner pass now runs before
+opaque, B carries surface-normal alignment, and the opt-in
+`GX_T_PLANAR_OWNER_GATE=1` requires the receiver's own plane id plus G*B
+confidence for forward planar sampling and SSR defer/aux. A conservative
+AABB admission rejects volumetric models unless `nonPlanarReflection` is
+explicit; flat receivers remain byte-identical and the curved gate arm equals
+its planar-off control, including with SSR on. The per-pixel terminal
+screen-space hit, full-res resolve/composite and committed-route source map
+remain.
 
 `resources/tools/axis_mirrors_ssr.json` is the fixture: five planar receivers,
 SSR on, aux view off, a reflective sphere and an axis model. The ideal-mirror

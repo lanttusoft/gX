@@ -120,6 +120,11 @@ extern "C" {
                                             //   in the SSR program (21 collides
                                             //   with FOG_LUT in the same draw)
 #define gX_GFX_TEXUNIT_SSR_PLANAR_DEPTH 31  // audit: planar depth validity mask (31 = last free unit)
+//ai: GX-I168 phase 1 — visible owner mask readers. The main-model and SSR
+//    programs are separate draws, so they can reuse a unit that is free in
+//    their own sampler set: 24 is unused by standard; 13 is unused by SSR.
+#define gX_GFX_TEXUNIT_PLANAR_OWNER_MAIN 24
+#define gX_GFX_TEXUNIT_PLANAR_OWNER_SSR  13
 //ai: GX-I164 — SSR-only material prepass (F0 RGB + source id A).
 #define gX_GFX_TEXUNIT_SSR_MATERIAL   20
                                             //   (was 52 — INVALID: exceeds the 32-unit limit,

@@ -86,6 +86,11 @@ static gX_I1 g_cubemap_hasLocal = 0;
 static gX_I1 g_cubemap_sky_only = 0;
 static gX_U32 g_cubemap_render_size = 0;
 
+//ai: GX-I168 phase 1 — forward declaration: cubemap capture runs before the
+//    planar helper definition but must exclude only admitted mirrors.
+static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model);
+
 //ai: compile-isolated coverage experiment; default builds contain no readback hooks.
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
 static gX_I1 gfx_probe_proxy_split_enabled(gX_I0)
@@ -315,7 +320,8 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     cgfx->state.ENABLE_FRUSTUM_CULLING = false;
     GX_HEAP_FOREACH(cgfx->models, gX_RendererGFX_Model, m) {
         if (!m->loaded) continue;
-        if (m->params.enableReflections || m->params.planarReflection) continue;
+        if (m->params.enableReflections
+            || gfx_model_planar_source(cgfx, m)) continue;
         g_cubemap_hasLocal = 1;
         gX_RendererGFX_Model_Draw(m, cgfx, false);
     }
@@ -1257,6 +1263,48 @@ gX_I32 gX_RendererGFX_Planar_IndexForModel(gX_RendererGFX *gfx,
     return 0;
 }
 
+//ai: GX-I168 phase 1 — a planar receiver must be geometrically flat enough
+//    for the one-plane capture. Use the model AABB's thin-axis ratio (the
+//    same 0.12 threshold the editor reports) unless the authored curved
+//    approximation explicitly accepts a non-planar surface.
+gX_I1 gX_RendererGFX_Planar_ModelAdmitted(
+    const gX_RendererGFX_Model *model)
+{
+    if (!model || !model->loaded || !model->aabbValid) return 0;
+    if (model->params.nonPlanarReflection) return 1;
+    gX_F32 extent[3] = {
+        (model->aabbMax[0] - model->aabbMin[0]) * fabsf(model->params.scale.x),
+        (model->aabbMax[1] - model->aabbMin[1]) * fabsf(model->params.scale.y),
+        (model->aabbMax[2] - model->aabbMin[2]) * fabsf(model->params.scale.z)
+    };
+    gX_F32 maxExtent = fmaxf(fmaxf(extent[0], extent[1]), extent[2]);
+    gX_F32 minExtent = fminf(fminf(extent[0], extent[1]), extent[2]);
+    gX_I1 admitted = maxExtent >= 0.000001f
+        && (minExtent / maxExtent) <= 0.12f;
+    const gX_I8 *trace = getenv("GX_T_PLANAR_ADMIT_TRACE");
+    if (trace && trace[0])
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "PLANAR_ADMIT: path=%s loaded=%d aabb=%d ext=%.4f,%.4f,%.4f "
+            "ratio=%.4f admitted=%d",
+            model->path, model->loaded ? 1 : 0, model->aabbValid ? 1 : 0,
+            extent[0], extent[1], extent[2],
+            maxExtent > 0.000001f ? minExtent / maxExtent : -1.0f,
+            admitted);
+    return admitted;
+}
+
+//ai: GX-I168 phase 1 — a planar-flagged model is a mirror source/receiver
+//    only when the gate admits it as flat. Non-admitted models still draw
+//    normally and may appear in a mirror, but they do not define a plane.
+static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model)
+{
+    if (!gfx || !model || !model->params.planarReflection) return 0;
+    if (gfx->reflection.planarOwnerGate
+        && !gX_RendererGFX_Planar_ModelAdmitted(model)) return 0;
+    return 1;
+}
+
 gX_Texture gX_RendererGFX_Planar_Texture(gX_RendererGFX *gfx, gX_I32 plane)
 {
     if (!gfx) return (gX_Texture){0};
@@ -1496,7 +1544,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_I32 matches = 0;
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pmodel) {
                     if (!pmodel->loaded) continue;
-                    if (!pmodel->params.planarReflection) continue;
+                    if (!gfx_model_planar_source(gfx, pmodel)) continue;
                     if (pmodel->params.mirrorPair != tag) continue;
                     matches++;
                     if (matches == 1) {
@@ -1550,7 +1598,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             if (gfx->state.ENABLE_SSR && gfx->state.ENABLE_SSR_AUXVIEW) {
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, amodel) {
                     if (!amodel->loaded || amodel->params.mirrorPair != 0
-                        || !amodel->params.reflectionSource)
+                        || !amodel->params.reflectionSource
+                        || !gfx_model_planar_source(gfx, amodel))
                         continue;
                     if (gfx->reflection.planarCount != 0) continue;
                     gX_F32v3 normal;
@@ -1581,7 +1630,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             }
             if (gfx->state.ENABLE_PLANAR_REFLECTIONS) {
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pmodel) {
-                    if (!pmodel->loaded || !pmodel->params.planarReflection)
+                    if (!pmodel->loaded || !gfx_model_planar_source(gfx, pmodel))
                         continue;
                     if (pmodel->params.mirrorPair > 0) continue;
                     //ai: the source plane is already plane 0.
@@ -2102,7 +2151,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_I32 covSkipped = 0;
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, cmodel) {
                     if (!cmodel->loaded) continue;
-                    if (!cmodel->params.planarReflection
+                    if (!gfx_model_planar_source(gfx, cmodel)
                         || gX_RendererGFX_Planar_IndexForModel(gfx, cmodel)
                             == planeIndex) {
                         covSkipped++;
@@ -2215,9 +2264,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     if (rmodel->params.excludeFromPlanarCapture) continue;
                     if (bouncePass) {
                         if (rmodel->params.reflectionSource) continue;
-                        if (rmodel->params.planarReflection
+                        if (gfx_model_planar_source(gfx, rmodel)
                             && rmodel->params.mirrorPair > 0) continue;
-                        if (rmodel->params.planarReflection) {
+                        if (gfx_model_planar_source(gfx, rmodel)) {
                             gX_I32 sourcePlane =
                                 gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
                             if (sourcePlane == bounceIndex) continue;
@@ -2227,7 +2276,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                                 continue;
                         }
                     } else {
-                        if (rmodel->params.planarReflection
+                        if (gfx_model_planar_source(gfx, rmodel)
                             && !gX_RendererGFX_Mirror_IsCounterpart(gfx, rmodel->params.mirrorPair)) continue;
                         if (rmodel->params.reflectionSource) continue;
                     }
@@ -2339,9 +2388,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     if (rmodel->params.excludeFromPlanarCapture) continue;
                     if (bouncePass) {
                         if (rmodel->params.reflectionSource) continue;
-                        if (rmodel->params.planarReflection
+                        if (gfx_model_planar_source(gfx, rmodel)
                             && rmodel->params.mirrorPair > 0) continue;
-                        if (rmodel->params.planarReflection) {
+                        if (gfx_model_planar_source(gfx, rmodel)) {
                             gX_I32 sourcePlane =
                                 gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
                             if (sourcePlane == bounceIndex) continue;
@@ -2351,7 +2400,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                                 continue;
                         }
                     } else {
-                        if (rmodel->params.planarReflection
+                        if (gfx_model_planar_source(gfx, rmodel)
                             && !gX_RendererGFX_Mirror_IsCounterpart(gfx, rmodel->params.mirrorPair)) continue;
                         if (rmodel->params.reflectionSource) continue;
                     }
@@ -2609,7 +2658,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     //ai: bounce pass includes other planar receivers and
                     //    binds their immutable first-bounce target. The
                     //    receiving plane itself is excluded above.
-                    if (bouncePass && rmodel->params.planarReflection
+                    if (bouncePass && gfx_model_planar_source(gfx, rmodel)
                         && rmodel->params.mirrorPair == 0) {
                         gX_I32 sourcePlane =
                             gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
@@ -2856,7 +2905,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //opencode: planar models consume the env cubemap through the
             //   projective fallback (grazing angles), so they must trigger
             //   the cube render like env-reflective models do.
-            if (cm->params.enableReflections || cm->params.planarReflection) { anyReflective = true; break; }
+            if (cm->params.enableReflections
+                || gfx_model_planar_source(gfx, cm)) { anyReflective = true; break; }
         }
         gX_I1 ssrPassWillRun = gfx->state.ENABLE_SSR;
         //opencode: v0.1.37 — the water pass samples the dynamic cubemap for
@@ -2887,7 +2937,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         {
             GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, cm) {
                 if (!cm->loaded) continue;
-                if (cm->params.enableReflections || cm->params.planarReflection)
+                if (cm->params.enableReflections
+                    || gfx_model_planar_source(gfx, cm))
                 {
                     gX_F32v3 n = cm->params.reflectionNormal;
                     gX_F32 planeDist = cm->params.reflectionPlaneHeight;
@@ -2981,7 +3032,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             if (!haveConsumer) {
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pm) {
                     if (!pm->loaded) continue;
-                    if (pm->params.enableReflections || pm->params.planarReflection) {
+                    if (pm->params.enableReflections
+                        || gfx_model_planar_source(gfx, pm)) {
                         haveConsumer = true; break;
                     }
                 }
@@ -3721,7 +3773,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
     gX_I32 ssrPlanarDefer = 0;
     {
         GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, dm) {
-            if (dm->loaded && dm->params.planarReflection) { ssrPlanarDefer = 1; break; }
+            if (dm->loaded
+                && gfx_model_planar_source(gfx, dm)) { ssrPlanarDefer = 1; break; }
         }
         //opencode: hunt - GX_T_DEFER forces the defer switch for A/B runs
         { const gX_I8 *td = getenv("GX_T_DEFER"); if (td && td[0]) ssrPlanarDefer = atoi(td); }
@@ -4185,6 +4238,32 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
                     (gfx->reflection.filledThisFrame
                         && gfx->reflection.planarCount > 0) ? 1 : 0);
+            //ai: GX-I168 phase 1 — bind the visible owner mask to SSR.
+            //    Missing/stale owner data keeps the gate on with no map so
+            //    the shader fails closed instead of sampling plane 0.
+            {
+                gX_I1 ownerGateOn = gfx->reflection.planarOwnerGate;
+                gX_I1 ownerMapReady = ownerGateOn
+                    && gfx->reflection.planarOwner.wrapper.loadingState.loaded
+                    && gfx->reflection.planarOwnerFrame == maindata.frameCount;
+                if (gfx->ssr.planarOwnerGateLoc >= 0)
+                    gX_Shader_SetValue_Int(sha,
+                        gfx->ssr.planarOwnerGateLoc, ownerGateOn ? 1 : 0);
+                if (gfx->ssr.hasPlanarOwnerMapLoc >= 0)
+                    gX_Shader_SetValue_Int(sha,
+                        gfx->ssr.hasPlanarOwnerMapLoc,
+                        ownerMapReady ? 1 : 0);
+                if (gfx->ssr.planarOwnerIdLoc >= 0)
+                    gX_Shader_SetValue_Int(sha,
+                        gfx->ssr.planarOwnerIdLoc, 1);
+                if (ownerMapReady
+                    && gfx->ssr.planarOwnerMapLoc >= 0) {
+                    gX_Shader_SetValue_TextureSlot(sha,
+                        gfx->ssr.planarOwnerMapLoc,
+                        gfx->reflection.planarOwner.wrapper.rt.texture,
+                        gX_GFX_TEXUNIT_PLANAR_OWNER_SSR);
+                }
+            }
             if (gfx->ssr.receiverF0ResponseLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.receiverF0ResponseLoc,
                     gfx->ssr.materialF0Enabled ? 1 : 0);

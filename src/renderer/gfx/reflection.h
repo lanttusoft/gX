@@ -147,8 +147,10 @@ typedef struct gX_RendererGFX_Reflection {
     gX_I1       planarBounceFilled;
     gX_I32      planarBounceIndex;
     //ai: GX-I168 — visible receiver/plane ownership probe. R = plane id + 1,
-    //    G = on-plane confidence; the gate reads it before beauty arbitration.
+    //    G = on-plane confidence, B = surface-normal alignment, A = 1.
+    //    The opt-in gate reads R*G*B before beauty arbitration.
     gX_I1       planarOwnerEnabled;
+    gX_I1       planarOwnerGate;
     gX_I1       planarOwnerPass;
     gX_U64      planarOwnerFrame;
     gX_RendererGFX_RenderTexture planarOwner;
@@ -159,6 +161,11 @@ struct gX_RendererGFX_Model;
 //ai: receiver helpers — resolve a model's plane index and bind its target.
 gX_I32 gX_RendererGFX_Planar_IndexForModel(struct gX_RendererGFX *gfx,
     struct gX_RendererGFX_Model *model);
+//ai: GX-I168 phase 1 — conservative receiver planarity admission. A flat
+//    slab passes a thin-axis AABB ratio; a sphere/volume fails unless the
+//    explicit nonPlanarReflection approximation is authored.
+gX_I1 gX_RendererGFX_Planar_ModelAdmitted(
+    const struct gX_RendererGFX_Model *model);
 gX_Texture gX_RendererGFX_Planar_Texture(struct gX_RendererGFX *gfx,
     gX_I32 plane);
 gX_Matrix gX_RendererGFX_Planar_Mvp(struct gX_RendererGFX *gfx, gX_I32 plane);
