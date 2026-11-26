@@ -251,6 +251,10 @@ uniform vec3 cubeSize = vec3(30.0); //opencode: bounding box half-extents
 uniform int gXProbeTraceMode = 0;
 //ai: candidate correction remains opt-in until unchanged reflection gates admit it.
 uniform int gXProbeBoxCorrect = 0;
+//ai: GX-I173 — the explicit curved approximation always uses exact ray/AABB
+//    projection; the legacy component-wise box drew cardinal seams. The
+//    uniform exists for the legacy-control witness only.
+uniform int gXCurvedExactBox = 1;
 //ai: direction-only captures must not acquire finite-box positional parallax.
 uniform int gXProbeSkyOnlyA = 0;
 uniform int gXProbeSkyOnlyB = 0;
@@ -898,11 +902,11 @@ vec3 gXProbeTrace_BoxDirection(vec3 origin, vec3 direction,
 
 //ai: one forward ray/AABB exit time; parallel axes do not constrain the exit.
 //   Outside-box origins and degenerate lookups retain the outgoing world ray.
-vec3 gX_Probe_BoxDirection(vec3 origin, vec3 direction,
-    vec3 center, vec3 halfExtents, int skyOnly)
+vec3 gX_Probe_BoxDirectionMode(vec3 origin, vec3 direction,
+    vec3 center, vec3 halfExtents, int skyOnly, int exact)
 {
     vec3 localOrigin = origin - center;
-    if (gXProbeBoxCorrect == 0)
+    if (exact == 0)
         return (localOrigin + direction * halfExtents
             / max(abs(direction), vec3(0.001))) / halfExtents;
     if (skyOnly == 1) return direction;
@@ -920,6 +924,13 @@ vec3 gX_Probe_BoxDirection(vec3 origin, vec3 direction,
     vec3 lookup = localOrigin + direction * exitTime;
     if (dot(lookup, lookup) == 0.0) return direction;
     return lookup;
+}
+
+vec3 gX_Probe_BoxDirection(vec3 origin, vec3 direction,
+    vec3 center, vec3 halfExtents, int skyOnly)
+{
+    return gX_Probe_BoxDirectionMode(origin, direction, center,
+        halfExtents, skyOnly, gXProbeBoxCorrect);
 }
 
 //ai: the proxy fixture's adjacency math needs GLSL 330 bit-cast builtins;
@@ -1267,16 +1278,24 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
             * (1.0 - smoothstep(0.01, 0.25, abs(dot(reflectionPlaneNormal, reflHit) - reflectionPlaneHeight)))
             * ownerMask * planarDepthOk;
         vec3 pref = texture(reflTex, puv).rgb;
-        vec3 pSampleDir = gX_Probe_BoxDirection(fs_in.fragPosition,
-            refDir, cubePos, cubeSize, gXProbeSkyOnlyA);
+        //ai: GX-I173 — an explicit curved receiver has no single plane to
+        //    mirror the env capture through; use the exact outgoing ray and
+        //    one ray/AABB exit so the fallback is continuous across ±axes.
+        int curvedExact = (nonPlanarReflection == 1 && gXCurvedExactBox == 1
+            && gXProbeBoxCorrect == 0) ? 1 : 0;
+        vec3 envRefDir = refDir;
+        if (curvedExact == 1) envRefDir = -refDir;
+        int envExact = (curvedExact == 1 || gXProbeBoxCorrect == 1) ? 1 : 0;
+        vec3 pSampleDir = gX_Probe_BoxDirectionMode(fs_in.fragPosition,
+            envRefDir, cubePos, cubeSize, gXProbeSkyOnlyA, envExact);
         vec3 cref = texture(cubeMap, pSampleDir).rgb;
         traceSampleDirection = normalize(pSampleDir);
         traceSampleA = cref;
         traceBlendedSample = cref;
         //opencode: probe-grid blend — same box projection through probe B.
         if (probeBlendB > 0.001) {
-            vec3 pSampleDirB = gX_Probe_BoxDirection(fs_in.fragPosition,
-                refDir, cubePosB, cubeSize, gXProbeSkyOnlyB);
+            vec3 pSampleDirB = gX_Probe_BoxDirectionMode(fs_in.fragPosition,
+                envRefDir, cubePosB, cubeSize, gXProbeSkyOnlyB, envExact);
             vec3 crefB = texture(cubeMapB, pSampleDirB).rgb;
             traceSampleDirectionB = normalize(pSampleDirB);
             traceSampleB = crefB;

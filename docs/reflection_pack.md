@@ -434,16 +434,25 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   (model.c:802); the planar RT must exist, so the scene still needs ≥1
   planar surface. `nonPlanarReflection` defaults to false — enabled only
   by the `GX_NONPLANAR_TEST=1` fixture (scene.c), which adds a chrome
-  sphere to `--showcase-planar`. The outgoing local reflection ray, projective
-  `reflMVP` sample, and plane-membership gate are aligned with the CPU oracle;
-  the production path remains disabled.
+  sphere to `--showcase-planar`, and by the editor's curved reflection mode.
+  The outgoing local reflection ray, projective `reflMVP` sample, and
+  plane-membership gate are aligned with the CPU oracle. The environment
+  fallback for an explicit curved receiver uses one ray/AABB exit and the
+  corrected outgoing ray, so it no longer draws the legacy component-wise
+  box seams along the cardinal axes. Flat receivers and the global
+  `GX_PROBE_BOX_CORRECT` opt-in are unchanged; `GX_T_CURVED_LEGACY_BOX=1` is
+  the gate's legacy-control witness only.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
-  env, planar fallback, and SSR env. With the grid on, `GX_PROBE_BLEND`
-  defaults on: the nearest probe is sampled on the normal material map,
-  the second-nearest on unit 31, and its weight falls from 0.5 at the
-  bisector to 0 over a 3m distance gap. `GX_PROBE_BLEND=0` restores the
-  MVP-1 nearest-only path. `GX_RT_VIEW=probe0-3/cube` inspects.
+  env, planar fallback, and SSR env. One probe bakes per frame until all
+  four are ready, then the grid is static. `GX_PROBE_REFRESH=N` re-bakes one
+  probe every N frames, round-robin; a preset/scene load deletes the grid and
+  the next update rebakes it. Moving lights or models does not invalidate the
+  grid by itself. With the grid on, `GX_PROBE_BLEND` defaults on: the nearest
+  probe is sampled on the normal material map, the second-nearest on unit 31,
+  and its weight falls from 0.5 at the bisector to 0 over a 3m distance gap.
+  `GX_PROBE_BLEND=0` restores the MVP-1 nearest-only path.
+  `GX_RT_VIEW=probe0-3/cube` inspects.
 - **TAA default on** in showcase: retains SSR, hf −30%, edge −36%, fps
   unchanged (11=11). Harnesses pin `GX_T_TAA` explicitly for determinism.
 - **Direct cubemap verification**: `reflect_suite.py` runs an isolated A/B on
@@ -657,7 +666,11 @@ mirror. `resources/tools/reflection_systems_lab.json` is the interactive systems
 a planar checkerboard floor, Cornell-style planar enclosure, ceiling light
 and four coloured mirror balls covering environment, SSR, environment+SSR and
 rough SSR. Launch it with `GX_T_REFLECTION_F0=1` to tint the metal reflections;
-without F0 the environment highlights dominate and the ball colours are weak. `resources/tools/axis_mirrors_ssr.json` is the five-plane fixture:
+without F0 the environment highlights dominate and the ball colours are weak.
+The editor's curved mode on any ball exercises the exact-box environment
+fallback; the old component-wise look is reproducible only with
+`GX_T_CURVED_LEGACY_BOX=1`. `resources/tools/axis_mirrors_ssr.json` is the
+five-plane fixture:
 five planar receivers, SSR on, aux view off, a reflective sphere and an axis
 model. The ideal-mirror
 oracle reference in `scripts/oracle_preset_reference.py` shows what the planar

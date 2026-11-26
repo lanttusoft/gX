@@ -59,10 +59,12 @@ def diff(left, right):
     }
 
 
-def capture(run, tag, document, gate):
-    extra = {"GX_T_PLANAR_OWNER_GATE": "1"} if gate else None
+def capture(run, tag, document, gate, extra_env=None):
+    extra = {"GX_T_PLANAR_OWNER_GATE": "1"} if gate else {}
+    if extra_env:
+        extra.update(extra_env)
     return owner.capture(run, tag, document, owner=True, coverage=False,
-        extra_env=extra)
+        extra_env=extra or None)
 
 
 def main():
@@ -110,6 +112,18 @@ def main():
             "explicit nonPlanarReflection path changed with the gate: "
             f"max={explicit['max']:.6f} pixels={explicit['pixels']}")
 
+    #ai: GX-I173 — the explicit curved path must not fall back to the legacy
+    #    component-wise box; the diagnostic hook is the witness control.
+    explicit_legacy, _ = capture(run, "explicit_legacy",
+        curved_fixture(True, True), gate=False,
+        extra_env={"GX_T_CURVED_LEGACY_BOX": "1"})
+    legacy = diff(explicit_off, explicit_legacy)
+    if legacy["pixels"] < MIN_CURVED_PIXELS \
+            or legacy["max"] < MIN_CURVED_DELTA:
+        raise RuntimeError(
+            "curved exact-box path did not differ from legacy control: "
+            f"{legacy}")
+
     ssr_off, _ = capture(run, "ssr_off", curved_fixture(True, False, True),
         gate=False)
     ssr_planar_off, _ = capture(run, "ssr_planar_off",
@@ -130,6 +144,7 @@ def main():
           f"flat=identity curved_control={curved_delta['pixels']}px/"
           f"max{curved_delta['max']:.4f} "
           f"curved_gate=identity explicit=identity "
+          f"curved_box={legacy['pixels']}px/max{legacy['max']:.4f} "
           f"ssr_control={ssr_control['pixels']}px ssr_gate=identity")
     return 0
 

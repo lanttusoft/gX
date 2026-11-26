@@ -30,6 +30,15 @@ class PlanarOwnershipContract(unittest.TestCase):
             "&& gfx->reflection.planarCount > 1\n"
             "            && gfx->reflection.filledThisFrame", MODEL)
 
+    def test_model_init_clears_runtime_source_owner(self):
+        #ai: GX-I173 — reflectionSource is a built-in-scene runtime flag and is
+        #    not serialized. Preset models are added through Model_Init, so the
+        #    default must clear a previous scene's fill-only owner.
+        start = MODEL.index("gX_I32 gX_RendererGFX_Model_Init(")
+        end = MODEL.index("model->params.emissiveColor", start)
+        self.assertIn("model->params.reflectionSource = false;",
+                      MODEL[start:end])
+
     def test_explicit_source_is_collected_before_receivers(self):
         source = DRAW.index("params.reflectionSource", DRAW.index(
             "if (!needRefl && pairCount != 2)"))

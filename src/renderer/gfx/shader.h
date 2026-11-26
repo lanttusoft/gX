@@ -283,6 +283,8 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  mirrorFillLoc;
     //opencode: non-planar reflection (GTA4/5 style per-fragment local plane)
     gX_I32  nonPlanarReflectionLoc;
+    //ai: GX-I173 — explicit curved receivers use exact ray/AABB env lookup.
+    gX_I32  curvedExactBoxLoc;
     gX_I32  reflectionPlaneNormalLoc;
     gX_I32  reflectionPlaneHeightLoc;
     //opencode: procedural wave displacement (vertex shader)

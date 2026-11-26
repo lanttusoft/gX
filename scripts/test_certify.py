@@ -36,9 +36,9 @@ class CertifyTests(unittest.TestCase):
         silver = certify.resolve_class(classes, "silver")
         self.assertEqual(certify.expand_gates(bronze), [])
         #ai: GX-I168/GX-I171/GX-I173/GX-I174 — terrain-shadow, rhi-gl33,
-        #    planar-ssr-fallback, reflection-systems-lab and planar-face-fit
-        #    join the full tier.
-        self.assertEqual(len(certify.expand_gates(silver)), 182)
+        #    planar-ssr-fallback, reflection-systems-lab, planar-face-fit and
+        #    planar-owner-gate join the full tier.
+        self.assertEqual(len(certify.expand_gates(silver)), 183)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()

@@ -903,6 +903,9 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
 
     model->params.enableReflections = false;
     model->params.balancedReflection = false;
+    //ai: runtime mirror-view ownership is not serialized; a preset load must
+    //    not inherit the previous scene's fill-only source flag.
+    model->params.reflectionSource = false;
     //opencode: keep existing SSR coverage unless a model opts out explicitly.
     model->params.receiveSSR = true;
     model->params.planarReflection = false;
@@ -2625,6 +2628,15 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         if (rshader->locations.nonPlanarReflectionLoc >= 0)
             gX_Shader_SetValue_Int(shaderProg, rshader->locations.nonPlanarReflectionLoc,
                 (planarActive && model->params.nonPlanarReflection) ? 1 : 0);
+        //ai: GX-I173 — the explicit curved path always gets the exact env
+        //    projection; the hook is the gate's legacy-control witness only.
+        if (rshader->locations.curvedExactBoxLoc >= 0) {
+            const gX_I8 *legacyBox = getenv("GX_T_CURVED_LEGACY_BOX");
+            gX_I1 legacy = legacyBox && legacyBox[0]
+                && strcmp((const char *)legacyBox, "0") != 0;
+            gX_Shader_SetValue_Int(shaderProg, rshader->locations.curvedExactBoxLoc,
+                legacy ? 0 : 1);
+        }
         if (rshader->locations.reflectionPlaneNormalLoc >= 0)
             gX_Shader_SetValue_V3(shaderProg, rshader->locations.reflectionPlaneNormalLoc,
                 worldReflectionNormal);
