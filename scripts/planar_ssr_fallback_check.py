@@ -195,6 +195,13 @@ def main():
             raise RuntimeError(
                 f"{zero_owner} changed pixels have no planar owner")
 
+        same_plane, _ = capture(run, "same_plane", fixture(), {
+            "GX_T_PLANAR_SSR_FALLBACK": "2"})
+        same_delta = diff(same_plane, fallback)
+        if same_delta["pixels"] < 1:
+            raise RuntimeError(
+                "same-plane mutation did not change the committed set")
+
         wrong_coverage, _ = capture(run, "wrong_coverage", fixture(), {
             "GX_T_PLANAR_SSR_FALLBACK": FALLBACK,
             "GX_T_PLANAR_FALLBACK_COVERAGE_PLANE": "0"})
@@ -244,7 +251,8 @@ def main():
               f"max={delta['max']:.4f} route={int(route.sum())} "
               f"zero_owner={zero_owner} repeat=identity "
               f"mask0=identity nomap=identity nocov=identity f0_off=identity "
-              f"planar_off=identity ssr_off=identity wrong_cov={wrong_delta['pixels']} "
+              f"planar_off=identity ssr_off=identity same_plane={same_delta['pixels']} "
+              f"wrong_cov={wrong_delta['pixels']} "
               f"landmark={tinted_pixels}/{tinted_off_pixels} "
               f"overlap={overlap}")
         return 0
