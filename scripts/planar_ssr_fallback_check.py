@@ -10,6 +10,7 @@
 """Check the opt-in planar-to-planar screen-space fallback."""
 
 import argparse
+import copy
 import json
 from pathlib import Path
 import struct
@@ -44,6 +45,12 @@ def fixture(planar_off=False, ssr=True):
         document["state"]["ENABLE_SSR"] = True
         for model in document["models"]:
             model["params"]["planarReflection"] = False
+    return document
+
+
+def tint_fixture():
+    document = copy.deepcopy(fixture())
+    document["models"][1]["params"]["albedoTint"] = [255, 0, 0, 255]
     return document
 
 
@@ -199,6 +206,9 @@ def main():
                 f"(mean={wrong_delta['mean']:.6f} "
                 f"pixels={wrong_delta['pixels']})")
 
+        tinted, _ = capture(run, "tinted", tint_fixture(), {
+            "GX_T_PLANAR_SSR_FALLBACK": FALLBACK})
+        tinted_off, _ = capture(run, "tinted_off", tint_fixture())
         route_path = run / "route.f32"
         capture(run, "route", fixture(), {
             "GX_T_PLANAR_SSR_FALLBACK": FALLBACK,
@@ -216,12 +226,26 @@ def main():
                 f"only {overlap}/{int(changed.sum())} changed pixels follow "
                 "the committed route")
 
+        # Landmark arm: recolour a planar receiver that appears as the B side
+        # of the route. The fallback-on arm must gain changed pixels inside the
+        # route versus the same recolour with fallback off.
+        tinted_delta = diff(tinted, fallback)["mask"] & route
+        tinted_off_delta = diff(tinted_off, base)["mask"] & route
+        tinted_pixels = int(tinted_delta.sum())
+        tinted_off_pixels = int(tinted_off_delta.sum())
+        if tinted_pixels < MIN_CHANGED_PIXELS \
+                or tinted_pixels < tinted_off_pixels + 10000:
+            raise RuntimeError(
+                "landmark recolour did not follow the fallback route "
+                f"(on={tinted_pixels} off={tinted_off_pixels})")
+
         print("PLANAR_SSR_FALLBACK_CHECK: PASS "
               f"changed={delta['pixels']} mean={delta['mean']:.4f} "
               f"max={delta['max']:.4f} route={int(route.sum())} "
               f"zero_owner={zero_owner} repeat=identity "
               f"mask0=identity nomap=identity nocov=identity f0_off=identity "
               f"planar_off=identity ssr_off=identity wrong_cov={wrong_delta['pixels']} "
+              f"landmark={tinted_pixels}/{tinted_off_pixels} "
               f"overlap={overlap}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:

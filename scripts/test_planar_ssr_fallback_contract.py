@@ -84,6 +84,8 @@ class PlanarSsrFallbackContract(unittest.TestCase):
                         "GX_T_SSRDEBUG", "GX_T_SSR_MAP_DUMP"):
             self.assertIn(control, gate)
         self.assertIn("PLANAR_SSR_FALLBACK_CHECK: PASS", gate)
+        self.assertIn("albedoTint", gate)
+        self.assertIn("landmark", gate)
 
     def test_gate_registered(self):
         self.assertIn("planar-ssr-fallback-check", MAKEFILE.read_text())

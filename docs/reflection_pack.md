@@ -690,9 +690,10 @@ baseline controls; repeat is exact.
 `planar-ssr-fallback-check` on `axis_mirrors_ssr.json` reports
 `changed=384,779` pixels, `mean=0.0127`, `max=0.1484`, `route=391,491`,
 `zero_owner=0` and `overlap=384,779`; forcing plane 0 coverage changes
-282,385 pixels. The source map now labels the committed route as id `8`
-(388,458 pixels in the source-map gate). Still open: landmark move/recolor
-and the remaining mutation arms.
+282,385 pixels. The landmark recolour arm changes 154,927 route pixels with
+fallback on vs 126,065 with it off. The source map labels the committed route
+as id `8` (388,458 pixels). Still open: the remaining mutation arms and
+resize/reload transaction witnesses.
 
 ## Known limits
 
