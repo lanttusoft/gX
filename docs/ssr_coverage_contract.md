@@ -7,12 +7,16 @@ This is an engine-only proof/debug slice, not Source-map parity work. Rendering
 defaults, assets and author presets are unchanged. The existing auxiliary view
 is a **mirrored plane camera**, not an arbitrary second camera or ray tracer.
 
-Implementation note (2026-11-26, GX-I168 phase 1): the shader auxiliary route
-now carries an additional fail-closed owner premise
+Implementation note (2026-11-26, GX-I168 phases 1–2): the shader auxiliary
+route now carries an additional fail-closed owner premise
 (`planarAuxOwned`). The Lean conditional is unchanged and the new guard can
 only suppress the old route; it adds no visibility or image-quality claim. The
-source correspondence test pins both the owner guard and the old route
-expression.
+C binding now consumes `planarAuxValid` and checks the capture frame and
+generation inside `gX_RendererGFX_Planar_GetCapture`; the old direct
+`filledThisFrame` clause is no longer the binding gate. The proof model's
+stale-capture condition is represented by those frame/generation predicates.
+The source correspondence test pins the owner guard, the old route expression,
+the capture-valid selector, both freshness predicates and the binding.
 
 ## What Lean 4 establishes
 
