@@ -64,6 +64,8 @@ class PlanarCaptureContract(unittest.TestCase):
         self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", self.gate)
         self.assertIn("GX_RESIZE_STRESS", self.gate)
         self.assertIn("resize={resize_w}x{resize_h}", self.gate)
+        self.assertIn("GX_RESIZE_TEST", self.gate)
+        self.assertIn("same_size=identity", self.gate)
 
     def test_runtime_target(self):
         self.assertIn("planar-capture-check", self.makefile)

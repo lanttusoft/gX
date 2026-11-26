@@ -47,10 +47,12 @@ def parse_rows(log):
     return rows
 
 
-def capture(run, tag, fail_plane=None):
+def capture(run, tag, fail_plane=None, extra_env=None):
     extra = {"GX_T_PLANAR_CAPTURE_TRACE": "1"}
     if fail_plane is not None:
         extra["GX_T_PLANAR_CAPTURE_FAIL"] = str(fail_plane)
+    if extra_env:
+        extra.update(extra_env)
     image, log = owner.capture(
         run, tag, owner.fixture(), owner=True, coverage=False,
         extra_env=extra)
@@ -170,11 +172,27 @@ def main():
 
     resize_w, resize_h = resize_capture(run)
 
+    same, same_log = owner.capture(
+        run, "same_size", owner.fixture(), owner=True, coverage=False,
+        extra_env={
+            "GX_T_PLANAR_CAPTURE_TRACE": "1",
+            "GX_RESIZE_TEST": "1024x768",
+            "GX_RESIZE_TEST_FRAME": "20",
+        })
+    same_depth = owner.depth_stats(same_log, "same_size")
+    if len(same_depth) < 5:
+        raise RuntimeError("same-size reload lost a plane")
+    same_active = active_planes(parse_rows(same_log))
+    if not {0, 1, 2, 3, 4}.issubset(same_active):
+        raise RuntimeError("same-size reload deactivated a receiver")
+    if not np.array_equal(same, base):
+        raise RuntimeError("same-size reload changed the beauty frame")
+
     print("PLANAR_CAPTURE_CHECK: PASS "
           f"base_planes={len(base_active)} "
           f"fail1_planes={len(fail1_active)} fail1_pixels={fail1_pixels} "
           f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels} "
-          f"resize={resize_w}x{resize_h}")
+          f"resize={resize_w}x{resize_h} same_size=identity")
     return 0
 
 
