@@ -639,9 +639,16 @@ opaque, B carries surface-normal alignment, and the opt-in
 confidence for forward planar sampling and SSR defer/aux. A conservative
 AABB admission rejects volumetric models unless `nonPlanarReflection` is
 explicit; flat receivers remain byte-identical and the curved gate arm equals
-its planar-off control, including with SSR on. The per-pixel terminal
-screen-space hit, full-res resolve/composite and committed-route source map
-remain.
+its planar-off control, including with SSR on.
+
+Phase 2 adds the validated per-plane tuple: color, sampleable depth,
+per-plane extents, VP, writer frame and generation are read through
+`gX_RendererGFX_Planar_GetCapture`. An unmatched receiver returns `-1` and
+fails closed; pair A/B history and the explicit second bounce keep their
+dedicated targets. `planar-capture-check` invalidates one plane and proves
+the receiver becomes inactive rather than aliasing plane 0. The per-pixel
+terminal screen-space hit, full-res resolve/composite and committed-route
+source map remain.
 
 `resources/tools/axis_mirrors_ssr.json` is the fixture: five planar receivers,
 SSR on, aux view off, a reflective sphere and an axis model. The ideal-mirror

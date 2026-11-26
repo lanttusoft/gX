@@ -191,13 +191,16 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->reflection.planarOwnerFrame = 0;
     for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
         gfx->reflection.planarDepthTex[plane] = 0;
+        gfx->reflection.planarDepthWidth[plane] = 0;
+        gfx->reflection.planarDepthHeight[plane] = 0;
+        gfx->reflection.planarCaptureFrame[plane] = 0;
+        gfx->reflection.planarCaptureGeneration[plane] = 0;
         gfx->reflection.planarCoverageDepthTex[plane] = 0;
+        gfx->reflection.planarCoverageWidth[plane] = 0;
+        gfx->reflection.planarCoverageHeight[plane] = 0;
     }
-    gfx->reflection.planarDepthWidth = 0;
-    gfx->reflection.planarDepthHeight = 0;
+    gfx->reflection.planarGeneration = 1;
     gfx->reflection.planarCoverageEnabled = 0;
-    gfx->reflection.planarCoverageWidth = 0;
-    gfx->reflection.planarCoverageHeight = 0;
     //opencode: initialize SSR uniform locations to -1 (avoid uploading to loc 0 before caching)
     gfx->ssr.depthMapLoc = -1;
     gfx->ssr.colorMapLoc = -1;

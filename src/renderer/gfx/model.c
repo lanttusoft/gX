@@ -2547,11 +2547,31 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             model->params.colorTransmission);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.transmissionTintStrengthLoc,
             model->params.transmissionTintStrength);
+        //ai: GX-I168 phase 2 — bind only a validated current capture for this
+        //    receiver's own plane. Pair history and the explicit second
+        //    bounce keep their dedicated targets; an unmatched plane never
+        //    falls back to plane 0.
+        gX_I32 planarPlane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
+        gX_RendererGFX_PlanarCapture planarCapture = {0};
+        gX_I1 planarCaptureValid = gX_RendererGFX_Planar_GetCapture(gfx,
+            planarPlane, &planarCapture);
+        gX_I1 planarPairActive = model->params.mirrorPair > 0
+            && gX_RendererGFX_Mirror_Active(gfx);
+        gX_I1 planarBounceActive = planarPlane >= 0
+            && planarPlane == gfx->reflection.planarBounceIndex
+            && gfx->reflection.planarBounceFilled;
         gX_I1 planarActive = gfx && model->params.planarReflection
             && planarAdmitted
             && gfx->state.ENABLE_PLANAR_REFLECTIONS
-            && gfx->reflection.filledThisFrame
-            && gfx->reflection.planar.wrapper.loadingState.loaded;
+            && (planarPairActive || planarBounceActive || planarCaptureValid);
+        if (getenv("GX_T_PLANAR_CAPTURE_TRACE")
+            && model->params.planarReflection)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "PLANAR_BIND: path=%s plane=%d capture=%d pair=%d bounce=%d "
+                "active=%d",
+                model->path, planarPlane, planarCaptureValid ? 1 : 0,
+                planarPairActive ? 1 : 0, planarBounceActive ? 1 : 0,
+                planarActive ? 1 : 0);
         //ai: GX-I168 phase 1 — beauty gate reads the visible owner mask and
         //    the receiver's own plane id. Pair mirrors and the explicit
         //    curved approximation keep their existing contracts.
@@ -2561,10 +2581,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 && !model->params.nonPlanarReflection
                 && model->params.mirrorPair == 0;
             gX_I32 ownerId = 0;
-            if (ownerGateActive) {
-                gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
-                if (plane >= 0 && plane < GFX_PLANAR_MAX) ownerId = plane + 1;
-            }
+            if (ownerGateActive && planarPlane >= 0
+                && planarPlane < GFX_PLANAR_MAX) ownerId = planarPlane + 1;
             gX_I1 ownerMapReady = ownerGateActive
                 && gfx->reflection.planarOwner.wrapper.loadingState.loaded
                 && gfx->reflection.planarOwnerFrame == maindata.frameCount;
@@ -2854,31 +2872,36 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //   (two-mirror pair slabs sample their own fresh bounce; legacy
         //   single-plane scenes keep the shared planar RT exactly).
         if (planarActive) {
-            gX_Texture planeTex = gfx->reflection.planar.wrapper.rt.texture;
-            gX_Matrix planeMvp = gfx->reflection.mvp;
-            if (model->params.mirrorPair > 0 && gX_RendererGFX_Mirror_Active(gfx)) {
+            gX_Texture planeTex = {0};
+            gX_Matrix planeMvp = gX_Matrix_Identity();
+            gX_I1 planeReady = 0;
+            if (planarPairActive) {
                 gX_I32 tag = model->params.mirrorPair - 1;
                 if (tag < 0) tag = 0;
                 if (tag > 1) tag = 1;
                 planeTex = gX_RendererGFX_Mirror_FreshTex(gfx, tag);
                 planeMvp = gX_RendererGFX_Mirror_FreshMvp(gfx, tag);
-            } else if (gfx->reflection.planarCount > 1) {
-                //ai: each receiver samples the capture of its own world plane;
-                //    the opt-in second-bounce receiver samples its dedicated
-                //    target instead.
-                gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
-                if (plane == gfx->reflection.planarBounceIndex
-                    && gfx->reflection.planarBounceFilled) {
-                    planeTex = gfx->reflection.planarBounce.wrapper.rt.texture;
-                    planeMvp = gfx->reflection.planarBounceMvp;
-                } else if (plane > 0 && plane < gfx->reflection.planarCount
-                    && gfx->reflection.planarFilled[plane]) {
-                    planeTex = gX_RendererGFX_Planar_Texture(gfx, plane);
-                    planeMvp = gX_RendererGFX_Planar_Mvp(gfx, plane);
-                }
+                planeReady = planeTex.id > 0;
+            } else if (planarBounceActive) {
+                planeTex = gfx->reflection.planarBounce.wrapper.rt.texture;
+                planeMvp = gfx->reflection.planarBounceMvp;
+                planeReady = planeTex.id > 0;
+            } else if (planarCaptureValid) {
+                planeTex = planarCapture.color;
+                planeMvp = planarCapture.mvp;
+                planeReady = planeTex.id > 0;
             }
-            gX_Shader_SetValue_TextureSlot(shaderProg, rshader->locations.reflTexLoc, planeTex, gX_GFX_TEXUNIT_REFLECTION);
-            gX_Shader_SetValue_Matrix(shaderProg, rshader->locations.reflMVPLoc, planeMvp);
+            if (planeReady) {
+                gX_Shader_SetValue_TextureSlot(shaderProg,
+                    rshader->locations.reflTexLoc, planeTex,
+                    gX_GFX_TEXUNIT_REFLECTION);
+                gX_Shader_SetValue_Matrix(shaderProg,
+                    rshader->locations.reflMVPLoc, planeMvp);
+            } else {
+                //ai: fail closed rather than sampling a stale/default mirror.
+                gX_Shader_SetValue_Int(shaderProg,
+                    rshader->locations.planarReflectionLoc, 0);
+            }
         }
         //opencode: SSAO map binding — RAW GL (raylib's SetShaderValueTextureSlot only
     //   supports units 0-11 via rlSetTexture; the SSAO unit is 12, so the raylib

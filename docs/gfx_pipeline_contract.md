@@ -214,8 +214,13 @@ presentation / overlays / output
   confident G*B sample. Flat receivers stay byte-identical; the gate's
   curved arm equals its planar-off control, including with SSR on, while the
   explicit curved path is unchanged. Missing/stale owner data fails closed;
-  plane 0 is not substituted. The terminal hole resolve and committed-route
-  source map remain separate slices.
+  plane 0 is not substituted. Phase 2 adds a validated
+  `gX_RendererGFX_PlanarCapture` tuple (color, sampleable depth, per-plane
+  extents, VP, writer frame/generation). Unmatched receivers return `-1` and
+  fail closed; `planar-capture-check` invalidates one plane and proves the
+  receiver goes inactive instead of aliasing plane 0. Pair A/B history and
+  the explicit second bounce keep their dedicated targets. The terminal hole
+  resolve and committed-route source map remain separate slices.
 - Direct forward reflections have an opt-in receiver F0 response
   (`GX_T_REFLECTION_F0=1`): PBR `F0 = mix(0.04, albedo, metalness)` tints and
   weights planar/probe/cubemap radiance after the source lookup. The same

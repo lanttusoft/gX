@@ -166,3 +166,22 @@ The first ownership slice landed without changing defaults:
 Still open from the audit: terminal hole resolve, capture transaction/
 generation records, multi-plane selection, committed-route source map and
 the remaining negative/mutation arms.
+
+## Second ownership slice — 2026-11-26
+
+- Regular planar receivers now read one validated
+  `gX_RendererGFX_PlanarCapture` tuple: color, sampleable depth, per-plane
+  width/height, VP, writer frame and generation.
+- Shared depth/coverage extents are gone; each plane owns its dimensions.
+  Cleanup bumps a generation, so a stale tuple cannot pair with a recreated
+  target.
+- `gX_RendererGFX_Planar_IndexForModel` returns `-1` for an unmatched plane.
+  Forward and SSR consumers fail closed instead of substituting plane 0.
+  Pair A/B history and the explicit second-bounce target keep their dedicated
+  paths.
+- `planar-capture-check` invalidates plane 1 and plane 0 in turn:
+  `base_planes=5`, `fail1_planes=4` (327,154 changed pixels),
+  `fail0_planes=4` (121,765 changed pixels); no other receiver changes.
+
+Remaining: terminal hole resolve, full-res resolve/composite, committed-route
+source map and the resize/reload transaction witnesses.

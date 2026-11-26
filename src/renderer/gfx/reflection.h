@@ -36,6 +36,23 @@ extern "C" {
 #include "../../gxmath/matrix.h"
 #include "texture.h"
 
+//ai: GX-I168 phase 2 — one validated capture record per regular planar
+//    plane. Consumers use this instead of pairing a plane index with shared
+//    color/depth/VP/extent state; a stale or incomplete tuple is rejected,
+//    never replaced with plane 0.
+typedef struct gX_RendererGFX_PlanarCapture {
+    gX_I32     plane;
+    gX_Texture color;
+    gX_U32     depthTex;
+    gX_U32     width;
+    gX_U32     height;
+    gX_Matrix  mvp;
+    gX_F32v3   normal;
+    gX_F32     dist;
+    gX_U64     frame;
+    gX_U64     generation;
+} gX_RendererGFX_PlanarCapture;
+
 //opencode: probe grid MVP-1 — static baked cubemap probes for
 //   parallax-correct direct reflections. The single mirror-camera capture
 //   is tuned for the floor; off-plane surfaces eat parallax error. Probes
@@ -131,13 +148,19 @@ typedef struct gX_RendererGFX_Reflection {
     //ai: GX-I168 — sampleable depth for every captured plane. The coverage
     //    slice compares this capture depth against a coverage-only capture.
     gX_U32      planarDepthTex[GFX_PLANAR_MAX];
-    gX_U32      planarDepthWidth;
-    gX_U32      planarDepthHeight;
+    gX_U32      planarDepthWidth[GFX_PLANAR_MAX];
+    gX_U32      planarDepthHeight[GFX_PLANAR_MAX];
+    //ai: GX-I168 phase 2 — one writer stamp/generation per plane so a
+    //    resized or partially captured plane cannot pair with another
+    //    plane's extent or VP.
+    gX_U64      planarCaptureFrame[GFX_PLANAR_MAX];
+    gX_U64      planarCaptureGeneration[GFX_PLANAR_MAX];
+    gX_U64      planarGeneration;
     //ai: GX-I168 — coverage-only depth includes the other planar receivers.
     gX_I1       planarCoverageEnabled;
     gX_U32      planarCoverageDepthTex[GFX_PLANAR_MAX];
-    gX_U32      planarCoverageWidth;
-    gX_U32      planarCoverageHeight;
+    gX_U32      planarCoverageWidth[GFX_PLANAR_MAX];
+    gX_U32      planarCoverageHeight[GFX_PLANAR_MAX];
     //ai: opt-in second-bounce target for one receiver plane. It samples only
     //    immutable first-bounce targets, so the hard two-bounce cap holds.
     gX_RendererGFX_RenderTexture planarBounce;
@@ -166,6 +189,9 @@ gX_I32 gX_RendererGFX_Planar_IndexForModel(struct gX_RendererGFX *gfx,
 //    explicit nonPlanarReflection approximation is authored.
 gX_I1 gX_RendererGFX_Planar_ModelAdmitted(
     const struct gX_RendererGFX_Model *model);
+//ai: GX-I168 phase 2 — accept only a complete, current capture tuple.
+gX_I1 gX_RendererGFX_Planar_GetCapture(struct gX_RendererGFX *gfx,
+    gX_I32 plane, gX_RendererGFX_PlanarCapture *out);
 gX_Texture gX_RendererGFX_Planar_Texture(struct gX_RendererGFX *gfx,
     gX_I32 plane);
 gX_Matrix gX_RendererGFX_Planar_Mvp(struct gX_RendererGFX *gfx, gX_I32 plane);

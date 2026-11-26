@@ -1249,10 +1249,10 @@ gX_I0 gX_RendererGFX_Shadow_TraceAdmission(gX_RendererGFX *gfx)
 gX_I32 gX_RendererGFX_Planar_IndexForModel(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model)
 {
-    if (!gfx || !model || gfx->reflection.planarCount <= 1) return 0;
+    if (!gfx || !model || gfx->reflection.planarCount <= 0) return -1;
     gX_F32v3 normal;
     gX_F32 distance;
-    if (!gfx_reflection_plane_world(model, &normal, &distance)) return 0;
+    if (!gfx_reflection_plane_world(model, &normal, &distance)) return -1;
     for (gX_I32 plane = 0; plane < gfx->reflection.planarCount; plane++)
     {
         gX_F32v3 stored = gfx->reflection.planarNormal[plane];
@@ -1260,7 +1260,8 @@ gX_I32 gX_RendererGFX_Planar_IndexForModel(gX_RendererGFX *gfx,
             && fabsf(distance - gfx->reflection.planarDist[plane]) < 0.002f)
             return plane;
     }
-    return 0;
+    //ai: GX-I168 phase 2 — no plane-0 substitution for an unmatched model.
+    return -1;
 }
 
 //ai: GX-I168 phase 1 — a planar receiver must be geometrically flat enough
@@ -1305,20 +1306,68 @@ static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
     return 1;
 }
 
+//ai: GX-I168 phase 2 — diagnostic capture rejection for the no-fallback
+//    witness; unset in normal runs.
+static gX_I1 gfx_planar_capture_failed(gX_I32 plane)
+{
+    const gX_I8 *hook = getenv("GX_T_PLANAR_CAPTURE_FAIL");
+    if (!hook || !hook[0]) return 0;
+    return atoi((const char *)hook) == plane;
+}
+
+//ai: GX-I168 phase 2 — a capture is usable only while its color, sampleable
+//    depth, extent, VP and writer generation all describe the same current
+//    plane. No fallback to plane 0 and no retained partial tuple.
+gX_I1 gX_RendererGFX_Planar_GetCapture(gX_RendererGFX *gfx, gX_I32 plane,
+    gX_RendererGFX_PlanarCapture *out)
+{
+    if (!gfx || !out || plane < 0 || plane >= GFX_PLANAR_MAX
+        || plane >= gfx->reflection.planarCount) return 0;
+    if (gfx_planar_capture_failed(plane)) return 0;
+    if (!gfx->reflection.planarFilled[plane]) return 0;
+    if (gfx->reflection.planarCaptureFrame[plane] != maindata.frameCount)
+        return 0;
+    if (gfx->reflection.planarCaptureGeneration[plane]
+        != gfx->reflection.planarGeneration) return 0;
+    const gX_RendererGFX_RenderTexture *rt = (plane == 0)
+        ? &gfx->reflection.planar
+        : &gfx->reflection.planarExtra[plane - 1];
+    if (!rt->wrapper.loadingState.loaded
+        || rt->wrapper.rt.texture.id == 0) return 0;
+    gX_U32 width = rt->wrapper.rt.texture.width;
+    gX_U32 height = rt->wrapper.rt.texture.height;
+    if (width == 0 || height == 0
+        || gfx->reflection.planarDepthTex[plane] == 0) return 0;
+    if (gfx->reflection.planarDepthWidth[plane] != width
+        || gfx->reflection.planarDepthHeight[plane] != height) return 0;
+    memset(out, 0, sizeof(*out));
+    out->plane = plane;
+    out->color = rt->wrapper.rt.texture;
+    out->depthTex = gfx->reflection.planarDepthTex[plane];
+    out->width = width;
+    out->height = height;
+    out->mvp = gfx->reflection.planarMvp[plane];
+    out->normal = gfx->reflection.planarNormal[plane];
+    out->dist = gfx->reflection.planarDist[plane];
+    out->frame = gfx->reflection.planarCaptureFrame[plane];
+    out->generation = gfx->reflection.planarCaptureGeneration[plane];
+    return 1;
+}
+
 gX_Texture gX_RendererGFX_Planar_Texture(gX_RendererGFX *gfx, gX_I32 plane)
 {
-    if (!gfx) return (gX_Texture){0};
-    if (plane > 0 && plane < gfx->reflection.planarCount)
+    if (!gfx || plane < 0 || plane >= gfx->reflection.planarCount
+        || !gfx->reflection.planarFilled[plane]) return (gX_Texture){0};
+    if (plane > 0)
         return gfx->reflection.planarExtra[plane - 1].wrapper.rt.texture;
     return gfx->reflection.planar.wrapper.rt.texture;
 }
 
 gX_Matrix gX_RendererGFX_Planar_Mvp(gX_RendererGFX *gfx, gX_I32 plane)
 {
-    if (!gfx) return gX_Matrix_Identity();
-    if (plane > 0 && plane < gfx->reflection.planarCount)
-        return gfx->reflection.planarMvp[plane];
-    return gfx->reflection.mvp;
+    if (!gfx || plane < 0 || plane >= gfx->reflection.planarCount
+        || !gfx->reflection.planarFilled[plane]) return gX_Matrix_Identity();
+    return gfx->reflection.planarMvp[plane];
 }
 
 //ai: GX-I168 — release the sampleable per-plane capture depth.
@@ -1340,27 +1389,32 @@ gX_I0 gX_RendererGFX_Planar_DepthCleanup(gX_RendererGFX *gfx)
         gX_U32 id = gfx->reflection.planarCoverageDepthTex[plane];
         if (id > 0) gX_RHI_Tex_Delete(id);
         gfx->reflection.planarCoverageDepthTex[plane] = 0;
+        gfx->reflection.planarDepthWidth[plane] = 0;
+        gfx->reflection.planarDepthHeight[plane] = 0;
+        gfx->reflection.planarCaptureFrame[plane] = 0;
+        gfx->reflection.planarCaptureGeneration[plane] = 0;
+        gfx->reflection.planarCoverageWidth[plane] = 0;
+        gfx->reflection.planarCoverageHeight[plane] = 0;
     }
-    gfx->reflection.planarDepthWidth = 0;
-    gfx->reflection.planarDepthHeight = 0;
-    gfx->reflection.planarCoverageWidth = 0;
-    gfx->reflection.planarCoverageHeight = 0;
+    gfx->reflection.planarGeneration++;
+    if (gfx->reflection.planarGeneration == 0)
+        gfx->reflection.planarGeneration = 1;
 }
 
 //ai: GX-I168 — sample each filled plane's capture depth and report its range.
 static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
 {
     if (!getenv("GX_T_PLANAR_DEPTH_STATS")) return;
-    gX_U32 width = gfx->reflection.planarDepthWidth;
-    gX_U32 height = gfx->reflection.planarDepthHeight;
-    if (width == 0 || height == 0) return;
-    gX_U64 count = (gX_U64)width * (gX_U64)height;
     GLint previousTexture = 0;
     GLint previousActive = GL_TEXTURE0;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActive);
     glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
     for (gX_I32 plane = 0; plane < gfx->reflection.planarCount; plane++) {
+        gX_U32 width = gfx->reflection.planarDepthWidth[plane];
+        gX_U32 height = gfx->reflection.planarDepthHeight[plane];
+        if (width == 0 || height == 0) continue;
+        gX_U64 count = (gX_U64)width * (gX_U64)height;
         gX_U32 texture = gfx->reflection.planarDepthTex[plane];
         if (texture == 0 || !gfx->reflection.planarFilled[plane]) continue;
         gX_F32 *pixels = (gX_F32 *)gX_Malloc((gX_U32)(count * sizeof(gX_F32)));
@@ -1383,7 +1437,9 @@ static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
         gX_U64 holes = 0;
         gX_U32 coverageTexture =
             gfx->reflection.planarCoverageDepthTex[plane];
-        if (coverageTexture > 0) {
+        if (coverageTexture > 0
+            && gfx->reflection.planarCoverageWidth[plane] == width
+            && gfx->reflection.planarCoverageHeight[plane] == height) {
             gX_F32 *coverage = (gX_F32 *)gX_Malloc(
                 (gX_U32)(count * sizeof(gX_F32)));
             if (coverage) {
@@ -1969,8 +2025,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         "PLANAR: depth resize %ux%u", planarWidth, planarHeight);
                 }
                 gfx->reflection.planarDepthTex[0] = g_planarDepthTex;
-                gfx->reflection.planarDepthWidth = planarWidth;
-                gfx->reflection.planarDepthHeight = planarHeight;
+                gfx->reflection.planarDepthWidth[0] = planarWidth;
+                gfx->reflection.planarDepthHeight[0] = planarHeight;
                 captureFbo = s_planarFbo;
                 captureColorDepth = g_planarDepthTex;
                 gX_U32 curTex = gfx->reflection.planar.wrapper.rt.texture.id;
@@ -2022,8 +2078,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 }
                 gX_U32 depthTex = gfx->reflection.planarDepthTex[planeIndex];
                 if (depthTex == 0
-                    || (gX_I32)gfx->reflection.planarDepthWidth != bw
-                    || (gX_I32)gfx->reflection.planarDepthHeight != bh) {
+                    || (gX_I32)gfx->reflection.planarDepthWidth[planeIndex] != bw
+                    || (gX_I32)gfx->reflection.planarDepthHeight[planeIndex] != bh) {
                     if (depthTex > 0) gX_RHI_Tex_Delete(depthTex);
                     depthTex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D,
                         (const gX_I8 *)"planar_depth_extra");
@@ -2036,8 +2092,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     gX_RHI_Tex_Param(depthTex, gX_RHI_TEXTURE_2D,
                         gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
                     gfx->reflection.planarDepthTex[planeIndex] = depthTex;
-                    gfx->reflection.planarDepthWidth = (gX_U32)bw;
-                    gfx->reflection.planarDepthHeight = (gX_U32)bh;
+                    gfx->reflection.planarDepthWidth[planeIndex] = (gX_U32)bw;
+                    gfx->reflection.planarDepthHeight[planeIndex] = (gX_U32)bh;
                     s_mirrorDepthAttachedB = 0;
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "PLANAR_DEPTH: plane=%d tex=%u size=%dx%d",
@@ -2074,8 +2130,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_I32 cw = planeRT->texture.width;
                 gX_I32 ch = planeRT->texture.height;
                 if (coverageDepth == 0
-                    || (gX_I32)gfx->reflection.planarCoverageWidth != cw
-                    || (gX_I32)gfx->reflection.planarCoverageHeight != ch) {
+                    || (gX_I32)gfx->reflection.planarCoverageWidth[planeIndex] != cw
+                    || (gX_I32)gfx->reflection.planarCoverageHeight[planeIndex] != ch) {
                     if (coverageDepth > 0) gX_RHI_Tex_Delete(coverageDepth);
                     coverageDepth = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D,
                         (const gX_I8 *)"planar_coverage_depth");
@@ -2089,8 +2145,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
                     gfx->reflection.planarCoverageDepthTex[planeIndex] =
                         coverageDepth;
-                    gfx->reflection.planarCoverageWidth = (gX_U32)cw;
-                    gfx->reflection.planarCoverageHeight = (gX_U32)ch;
+                    gfx->reflection.planarCoverageWidth[planeIndex] = (gX_U32)cw;
+                    gfx->reflection.planarCoverageHeight[planeIndex] = (gX_U32)ch;
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "PLANAR_COVERAGE_DEPTH: plane=%d tex=%u size=%dx%d",
                         planeIndex, coverageDepth, cw, ch);
@@ -2151,9 +2207,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_I32 covSkipped = 0;
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, cmodel) {
                     if (!cmodel->loaded) continue;
+                    gX_I32 covPlane =
+                        gX_RendererGFX_Planar_IndexForModel(gfx, cmodel);
                     if (!gfx_model_planar_source(gfx, cmodel)
-                        || gX_RendererGFX_Planar_IndexForModel(gfx, cmodel)
-                            == planeIndex) {
+                        || covPlane < 0 || covPlane == planeIndex) {
                         covSkipped++;
                         continue;
                     }
@@ -2818,8 +2875,18 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 //    that succeeded cannot make a failed plane 0 look usable.
                 if (planeIndex == 0)
                     gfx->reflection.filledThisFrame = true;
-                if (planeIndex < GFX_PLANAR_MAX)
+                if (planeIndex < GFX_PLANAR_MAX) {
                     gfx->reflection.planarFilled[planeIndex] = 1;
+                    //ai: GX-I168 phase 2 — pair planes use their own history
+                    //    contract; regular captures publish a validated
+                    //    frame/generation tuple.
+                    if (pairCount != 2) {
+                        gfx->reflection.planarCaptureFrame[planeIndex] =
+                            maindata.frameCount;
+                        gfx->reflection.planarCaptureGeneration[planeIndex] =
+                            gfx->reflection.planarGeneration;
+                    }
+                }
                 if (multiCount > 1 && (maindata.frameCount % 30) == 0) {
                     gX_TraceLog_GFX(gX_LOG_INFO,
                         "PLANAR: plane=%d/%d n=(%.2f,%.2f,%.2f) d=%.3f tex=%u",
@@ -4227,7 +4294,17 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //ai: one aux RT can represent only one plane. Multi-plane scenes
             //    must fall through to env for non-planar SSR receivers rather
             //    than sampling plane 0 as if it were their own plane.
-            gX_I1 planarAuxOn = gfx->reflection.planarCount <= 1;
+            //ai: GX-I168 phase 2 — aux receives only a validated plane-0
+            //    tuple. Pair A/B keeps its dedicated history binding; an
+            //    incomplete regular capture disables aux instead of aliasing.
+            gX_RendererGFX_PlanarCapture planarCapture0 = {0};
+            gX_I1 planarCapture0Valid =
+                gX_RendererGFX_Planar_GetCapture(gfx, 0, &planarCapture0);
+            gX_I1 planarPairAux = gfx->reflection.planarCount == 0
+                && gX_RendererGFX_Mirror_Active(gfx);
+            gX_I1 planarAuxValid = planarCapture0Valid || planarPairAux;
+            gX_I1 planarAuxOn = gfx->reflection.planarCount <= 1
+                && planarAuxValid;
             {
                 const char *ae = getenv("GX_PLANAR_AUX");
                 if (ae != NULL && ae[0] == '0') planarAuxOn = 0;
@@ -4276,28 +4353,42 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 if (auxTrace && auxTrace[0])
                 {
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
-                        "SSR_AUX planes=%d enabled=%d filled=%d",
+                        "SSR_AUX planes=%d enabled=%d filled=%d valid=%d",
                         gfx->reflection.planarCount,
-                        (planarAuxOn && gfx->state.ENABLE_SSR_AUXVIEW
-                            && gfx->reflection.filledThisFrame) ? 1 : 0,
-                        (gX_I32)gfx->reflection.filledThisFrame);
+                        (planarAuxOn && gfx->state.ENABLE_SSR_AUXVIEW) ? 1 : 0,
+                        (gX_I32)gfx->reflection.filledThisFrame,
+                        planarAuxValid ? 1 : 0);
                 }
             }
             if (planarAuxOn && gfx->state.ENABLE_SSR_AUXVIEW
-                && gfx->reflection.filledThisFrame
                 && gfx->ssr.planarMapLoc >= 0) {
                 gX_Texture ptex = {0};
-                ptex.id = gfx->reflection.planar.wrapper.rt.texture.id;
-                ptex.width = (gX_I16)gfx->reflection.planar.wrapper.rt.texture.width;
-                ptex.height = (gX_I16)gfx->reflection.planar.wrapper.rt.texture.height;
+                gX_U32 depthTex = 0;
+                gX_Matrix planeMvp = gX_Matrix_Identity();
+                gX_F32 planeD = 0.0f;
+                gX_F32v3 planeN = {0.0f, 1.0f, 0.0f};
+                if (planarCapture0Valid) {
+                    ptex = planarCapture0.color;
+                    depthTex = planarCapture0.depthTex;
+                    planeMvp = planarCapture0.mvp;
+                    planeD = planarCapture0.dist;
+                    planeN = planarCapture0.normal;
+                } else {
+                    // Pair A/B legacy history target.
+                    ptex = gfx->reflection.planar.wrapper.rt.texture;
+                    depthTex = g_planarDepthTex;
+                    planeMvp = gfx->reflection.mvp;
+                    planeD = gfx->reflection.planeDist;
+                    planeN = gfx->reflection.planeNormal;
+                }
                 gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.planarMapLoc,
                     ptex, gX_GFX_TEXUNIT_SSR_PLANAR);
                 //opencode: audit — planar depth validity mask: empty mirror
                 //   pixels (depth clear = far) fall through to env instead of
                 //   painting the clear color as a brown veil / dark tiles.
-                if (gfx->ssr.planarDepthMapLoc >= 0 && g_planarDepthTex > 0) {
+                if (gfx->ssr.planarDepthMapLoc >= 0 && depthTex > 0) {
                     gX_Texture pdtex = {0};
-                    pdtex.id = g_planarDepthTex;
+                    pdtex.id = depthTex;
                     pdtex.width = (gX_I16)maindata.renderWidth;
                     pdtex.height = (gX_I16)maindata.renderHeight;
                     gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.planarDepthMapLoc,
@@ -4305,17 +4396,17 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 }
                 if (gfx->ssr.hasPlanarDepthLoc >= 0)
                     gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarDepthLoc,
-                        (g_planarDepthTex > 0) ? 1 : 0);
+                        (depthTex > 0) ? 1 : 0);
                 if (gfx->ssr.hasPlanarLoc >= 0)
                     gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarLoc, 1);
                 gX_Shader_SetValue_Matrix(sha, gfx->ssr.planarVPLoc,
-                    gfx->reflection.mvp);
+                    planeMvp);
                 if (gfx->ssr.planeDistLoc >= 0)
                     gX_Shader_SetValue_Float(sha, gfx->ssr.planeDistLoc,
-                        gfx->reflection.planeDist);
+                        planeD);
                 if (gfx->ssr.planeNormalLoc >= 0)
                     gX_Shader_SetValue_V3(sha, gfx->ssr.planeNormalLoc,
-                        gfx->reflection.planeNormal);
+                        planeN);
             } else if (gfx->ssr.hasPlanarLoc >= 0) {
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarLoc, 0);
             }
