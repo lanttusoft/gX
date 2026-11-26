@@ -9,6 +9,7 @@
 """Check validated per-plane planar capture admission."""
 
 import argparse
+import json
 import re
 import sys
 import tempfile
@@ -25,6 +26,11 @@ BIND_RE = re.compile(
     r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
     r"bounce=(\d+) active=(\d+)")
 MIN_CHANGED_PIXELS = 1000
+RESIZE_RE = re.compile(
+    r"PLANAR_DEPTH_STATS: frame=(\d+) plane=(\d+) tex=(\d+) "
+    r"size=(\d+)x(\d+)")
+RESIZE_TRACE = re.compile(
+    r"MAIN: resize stress -> (\d+)x(\d+) at frame (\d+) step=(\d+)")
 
 
 def parse_rows(log):
@@ -52,6 +58,64 @@ def capture(run, tag, fail_plane=None):
     if not rows:
         raise RuntimeError(f"{tag}: no PLANAR_BIND trace")
     return image, rows
+
+
+def resize_capture(run):
+    directory = run / "resize"
+    directory.mkdir()
+    preset = run / "resize.json"
+    preset.write_text(json.dumps(owner.fixture()))
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_GL43_CONTEXT": "1",
+        "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+        "GX_RESIZE_STRESS": "1024x768,641x479",
+        "GX_RESIZE_STRESS_FRAME": "10",
+        "GX_RESIZE_STRESS_EVERY": "2",
+        "GX_T_PLANAR_OWNER": "1",
+        "GX_T_PLANAR_CAPTURE_TRACE": "1",
+        "GX_T_PLANAR_DEPTH_STATS": "1",
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+        "GX_T_FOG": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_SHADOWS": "0",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, binary=audit.BIN, width=1024, height=768,
+        frames=44, shot_frame=43, timeout=300, check=True,
+        extra_args=("--gfx-editor",), clean=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    if "Preset loaded" not in log:
+        raise RuntimeError("resize: preset did not load")
+    if "GL_DEBUG [HIGH]" in log or "[ ERROR" in log:
+        raise RuntimeError("resize: engine/GL error")
+    stats = RESIZE_RE.findall(log)
+    if not stats:
+        raise RuntimeError("resize: no planar depth stats")
+    last = max(int(row[0]) for row in stats)
+    planes = {}
+    for frame, plane, texture, width, height in stats:
+        if int(frame) != last:
+            continue
+        planes[int(plane)] = (int(texture), int(width), int(height))
+    if len(planes) < 5:
+        raise RuntimeError(f"resize: only {len(planes)} planar planes")
+    extents = {(width, height) for _, width, height in planes.values()}
+    if len(extents) != 1:
+        raise RuntimeError(f"resize: mixed plane extents {extents}")
+    if any(texture == 0 for texture, _, _ in planes.values()):
+        raise RuntimeError("resize: plane depth texture missing")
+    rows = [row for row in parse_rows(log)
+            if row["capture"] == 1 and row["active"] == 1]
+    if len({row["plane"] for row in rows}) < 5:
+        raise RuntimeError("resize: a receiver went inactive")
+    trace = RESIZE_TRACE.findall(log)
+    if not trace:
+        raise RuntimeError("resize: no resize stress trace")
+    width, height = extents.pop()
+    return width, height
 
 
 def active_planes(rows):
@@ -104,10 +168,13 @@ def main():
     if fail0_pixels < MIN_CHANGED_PIXELS or fail0_max <= 0.0:
         raise RuntimeError("plane 0 failure did not change the image")
 
+    resize_w, resize_h = resize_capture(run)
+
     print("PLANAR_CAPTURE_CHECK: PASS "
           f"base_planes={len(base_active)} "
           f"fail1_planes={len(fail1_active)} fail1_pixels={fail1_pixels} "
-          f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels}")
+          f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels} "
+          f"resize={resize_w}x{resize_h}")
     return 0
 
 

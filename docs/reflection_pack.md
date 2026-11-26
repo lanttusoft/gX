@@ -692,8 +692,9 @@ baseline controls; repeat is exact.
 `zero_owner=0` and `overlap=384,779`; forcing plane 0 coverage changes
 282,385 pixels. The landmark recolour arm changes 154,927 route pixels with
 fallback on vs 126,065 with it off. The source map labels the committed route
-as id `8` (388,458 pixels). Still open: the remaining mutation arms and
-resize/reload transaction witnesses.
+as id `8` (388,458 pixels). The resize witness alternates 1024x768/641x479 and ends with all five planes
+at 641x479 and active. Still open: the remaining mutation arms and a same-size
+preset reload witness.
 
 ## Known limits
 
