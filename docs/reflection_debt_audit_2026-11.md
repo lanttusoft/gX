@@ -195,5 +195,6 @@ The landmark recolour arm changes 154,927 route pixels with fallback on vs
 126,065 with it off, and the unified source map labels the committed route as
 id `8` (388,458 pixels). The resize witness alternates 1024x768/641x479 and ends with all five
 planes at 641x479 and active; a same-size reload stays byte-identical with all
-five planes active. Still open: the remaining mutation arms and an actual
-preset reload witness.
+five planes active. Permitting same-plane terminal hits changes 133 route
+pixels. Still open: the remaining mutation arms and an actual preset reload
+witness.
