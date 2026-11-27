@@ -245,3 +245,13 @@ explicit curved origin when the owner alpha is curved; the hit still requires
 exact planar confidence and a current capture. `planar-owner-gate-check`
 reports `owner_fallback=3121px/0.0445`; the default path is unchanged and the
 visual/default decision remains open.
+
+**Planar mirror sky (2026-11-27).** The planar capture previously drew its
+procedural sky with the main camera while the models were already mirrored.
+The mirror RT therefore mixed a mirrored floor/scene with the main view's
+sky/ground band, which is visible as a wrong sky reflection on a planar
+receiver. The capture now uses the mirrored camera; the old main-camera path
+is the `GX_T_PLANAR_SKY_LEGACY=1` control. `planar-sky-check` presents the
+mirror RT (`GX_PLANAR_VIEW=1`) and measures a bottom-left sky patch: exact
+B-G 25.6 versus legacy G-B 48.0, with an exact repeat. This is a camera-space
+fix, not a new sky or reflection default.

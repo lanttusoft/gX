@@ -521,6 +521,16 @@ x negates, y/z preserve exactly, and clip-w of unreflected X equals clip-w
 of R(X) from the main camera (above-plane geometry can never fall behind
 the virtual camera).
 
+## Mirror-RT sky camera
+
+The planar capture draws the procedural sky with the **mirrored** camera.
+Models were already mirrored, but the old main-camera sky left the mirror RT
+with the main view's sky/ground band, so a planar receiver could show a
+sky reflection that disagreed with its mirrored geometry. The main-camera
+path is the `GX_T_PLANAR_SKY_LEGACY=1` control. `planar-sky-check` presents
+the mirror RT (`GX_PLANAR_VIEW=1`) and measures a bottom-left sky patch:
+exact B-G 25.6 versus legacy G-B 48.0, with an exact repeat.
+
 ## gxmath rotation convention (oracle-critical)
 
 `gX_Matrix_RotateXYZ` stores the Rz·Ry·Rx layout row-major; transforms use

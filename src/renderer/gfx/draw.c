@@ -164,6 +164,13 @@ static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
                                      gX_F32v3 cpos, gX_F32v3 ctarget, gX_F32v3 cup,
                                      gX_F32 fovy, gX_I1 ImageBackground);
 
+//ai: the planar capture must draw its sky from the mirrored camera, not the
+//    main camera; otherwise the mirror RT contains the main view's sky/ground
+//    band while its models are mirrored (GX-I173 planar sky witness).
+static gX_I1 gfx_sky_draw_to_camera(gX_RendererGFX *gfx,
+    gX_RenderTexture target, gX_I1 equirect, gX_Camera3D *cam,
+    gX_I1 ImageBackground);
+
 //opencode: Phase 1 — MSAA resolve: copy the NAMED hdrMSAA target into
 //   hdrScene. No handle swapping (the old MSAA_Bind rewrote hdrScene's
 //   ids mid-frame); hdrScene keeps single-sample handles all frame, so
@@ -2045,7 +2052,16 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
 
             gX_I32 prevCullRefl = gX_RHI_BACK;
             gX_RHI_GetIntegerv(gX_RHI_CULL_FACE_MODE, &prevCullRefl);
-            gX_RendererGFX_Sky_DrawTo(gfx, *planeRT, 0);
+            //ai: the sky in the planar RT is a mirror image too. Using the
+            //    main camera here left the models mirrored but the sky/ground
+            //    band unmirrored, so the planar receiver showed the wrong sky.
+            //    GX_T_PLANAR_SKY_LEGACY=1 keeps the old main-camera control.
+            {
+                const gX_I8 *legacySky = getenv("GX_T_PLANAR_SKY_LEGACY");
+                gX_Camera3D *skyCam = (legacySky && legacySky[0] == '1')
+                    ? &camera.render3D : &mirrorCam;
+                gfx_sky_draw_to_camera(gfx, *planeRT, 0, skyCam, 0);
+            }
 
             gX_Drawing_BeginTexture(*planeRT);
             gX_RHI_Viewport(0, 0, (gX_I32)planeRT->texture.width, (gX_I32)planeRT->texture.height);
@@ -3411,23 +3427,31 @@ static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
 }
 
 //ai: only the scene background may opt into the loaded image; public LUT/capture calls remain procedural.
-static gX_I1 gfx_sky_draw_to(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect, gX_I1 ImageBackground)
+static gX_I1 gfx_sky_draw_to_camera(gX_RendererGFX *gfx,
+    gX_RenderTexture target, gX_I1 equirect, gX_Camera3D *cam,
+    gX_I1 ImageBackground)
 {
     if (gfx->proceduralSky.shader.id == 0) return 0;
     if (!gfx->state.ENABLE_PROCEDURAL_SKY && !ImageBackground) return 0;
-    if (target.id == 0) return 0;
+    if (target.id == 0 || !cam) return 0;
 
     gX_Drawing_BeginTexture(target);
         gX_Drawing_ClearBG(gfx->sky.color);
         //opencode: rotation-only sky camera — position at origin, direction from view matrix
-        gX_Matrix viewNoTrans = gX_Camera_GetViewNoTranslate(&camera.render3D);
+        gX_Matrix viewNoTrans = gX_Camera_GetViewNoTranslate(cam);
         gX_F32v3 skyFwd = {-viewNoTrans.m2, -viewNoTrans.m6, -viewNoTrans.m10};
         gfx_sky_upload_and_draw(gfx, (gX_F32)target.texture.width, (gX_F32)target.texture.height,
                                 equirect, (gX_F32v3){0.0f, 0.0f, 0.0f}, skyFwd,
-                                (gX_F32v3){0.0f, 1.0f, 0.0f},
-                                camera.render3D.fovy * GX_SKY_FOV_MULTIPLIER, ImageBackground);
+                                cam->up,
+                                cam->fovy * GX_SKY_FOV_MULTIPLIER, ImageBackground);
     gX_Drawing_EndTexture();
     return 1;
+}
+
+static gX_I1 gfx_sky_draw_to(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect, gX_I1 ImageBackground)
+{
+    return gfx_sky_draw_to_camera(gfx, target, equirect, &camera.render3D,
+        ImageBackground);
 }
 
 //ai: preserve the existing procedural offscreen sky contract.
