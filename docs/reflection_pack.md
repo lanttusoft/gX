@@ -553,6 +553,19 @@ histories, while `GX_T_MIRROR_PAIR_HISTORY_LEGACY=1` keeps the stale image as
 the control;
 `GX_T_MIRROR_PAIR_MOVE=1` moves slab A at frame 12 for that witness.
 
+## Cubemap/IBL capture state
+
+`gX_GL_State` snapshots `TEXTURE_CUBE_MAP_SEAMLESS` and split draw/read
+bindings, restoring split bindings only for caller FBOs. Cubemap
+`Render`/`RenderEx` additionally snapshot and restore the RHI
+modelview/projection/mode, so the sky-only callback's ortho matrices cannot
+escape. The IBL block snapshots before binding its scratch FBO, then restores
+the caller FBO, split bindings, viewport, matrices and program before deleting
+the scratch FBO. `cubemap-state-check` exercises IBL plus the probe grid and
+requires `CUBEMAP_STATE fbo_ok/seamless_ok/rhi_ok=1`, an equal `IBL_STATE`
+draw/read pair, and no `GL_STATE_DIFF` for either capture. `rhi-gl33-check`
+covers split-FBO and nested-state pop.
+
 ## Dynamic-cube origin ownership
 
 The dynamic cube is captured once from the first eligible receiver plane and

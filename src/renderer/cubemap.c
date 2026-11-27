@@ -39,6 +39,7 @@
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_tex.h"
 #include "../rhi/rhi_state.h"
+#include "../rhi/rhi_matrix.h"
 #include "../rhi/gl_state.h"
 
 //ai: opt-in raw HDR face readback after drawing; never replaces cubemap content or changes shading.
@@ -119,8 +120,15 @@ gX_I0 gX_Cubemap_Render(gX_Texture cubemap, gX_U32 size,
 {
     if (cubemap.id == 0 || !drawFn || size == 0) return;
 
+    gX_GL_State beforeState;
+    gX_GL_State_Save(&beforeState);
+    gX_I32 prevFbo = 0;
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+    gX_I1 prevSeamless = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
+    gX_Matrix prevRhiModelview = gX_RHI_Matrix_GetModelview();
+    gX_Matrix prevRhiProjection = gX_RHI_Matrix_GetProjection();
+    gX_U32 prevRhiMode = gX_RHI_Matrix_GetMode();
     gX_GL_State_Push();
-    gX_U32 prevFbo = gX_RHI_GetDrawFBO();
 
     gX_U32 depthRbo = gX_RHI_RBO_Create(size, size, gX_RHI_DEPTH_COMPONENT24);
     gX_U32 fbo = gX_RHI_FBO_Create(0, 0, "cubemap_render");
@@ -154,11 +162,30 @@ gX_I0 gX_Cubemap_Render(gX_Texture cubemap, gX_U32 size,
     gX_RHI_Tex_GenMipmap(cubemap.id, gX_RHI_TEXTURE_CUBE_MAP);
     gX_RHI_FBO_Delete(fbo);
     gX_RHI_RBO_Delete(depthRbo);
-    gX_RHI_BindFBO(prevFbo);
+    gX_RHI_BindFBO((gX_RHI_FBO)prevFbo);
 cleanup:
     //opencode: use one cleanup Pop so static scope accounting matches both
     //   the successful path and the partial-allocation failure path.
     gX_GL_State_Pop();
+    gX_RHI_Matrix_Mode(prevRhiMode);
+    gX_RHI_Matrix_SetModelview(prevRhiModelview);
+    gX_RHI_Matrix_SetProjection(prevRhiProjection);
+    if (getenv("GX_CUBEMAP_STATE_TRACE"))
+    {
+        gX_GL_State afterState;
+        gX_GL_State_Save(&afterState);
+        gX_Matrix nowModelview = gX_RHI_Matrix_GetModelview();
+        gX_Matrix nowProjection = gX_RHI_Matrix_GetProjection();
+        gX_I1 fboOk = gX_RHI_GetDrawFBO() == prevFbo;
+        gX_I1 seamlessOk = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS)
+            == prevSeamless;
+        gX_I1 rhiOk = memcmp(&nowModelview, &prevRhiModelview, sizeof(gX_Matrix)) == 0
+            && memcmp(&nowProjection, &prevRhiProjection, sizeof(gX_Matrix)) == 0;
+        gX_TraceLog(gX_LOG_NOTICE,
+            "CUBEMAP_STATE: path=render fbo_ok=%d seamless_ok=%d rhi_ok=%d",
+            fboOk, seamlessOk, rhiOk);
+        gX_GL_State_Diff(&beforeState, &afterState, "cubemap_render_capture");
+    }
 }
 
 gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
@@ -169,8 +196,15 @@ gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
     if (cubemap.id == 0 || !drawFn || size == 0) return 0;
 
     gX_I1 success = 1;
+    gX_GL_State beforeState;
+    gX_GL_State_Save(&beforeState);
+    gX_I32 prevFbo = 0;
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+    gX_I1 prevSeamless = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
+    gX_Matrix prevRhiModelview = gX_RHI_Matrix_GetModelview();
+    gX_Matrix prevRhiProjection = gX_RHI_Matrix_GetProjection();
+    gX_U32 prevRhiMode = gX_RHI_Matrix_GetMode();
     gX_GL_State_Push();
-    gX_U32 prevFbo = gX_RHI_GetDrawFBO();
 
     gX_U32 useFbo = fbo;
     gX_U32 useDepth = depthRbo;
@@ -243,7 +277,26 @@ cleanup:
         gX_RHI_FBO_Delete(useFbo);
         gX_RHI_RBO_Delete(useDepth);
     }
-    gX_RHI_BindFBO(prevFbo);
+    gX_RHI_BindFBO((gX_RHI_FBO)prevFbo);
     gX_GL_State_Pop();
+    gX_RHI_Matrix_Mode(prevRhiMode);
+    gX_RHI_Matrix_SetModelview(prevRhiModelview);
+    gX_RHI_Matrix_SetProjection(prevRhiProjection);
+    if (getenv("GX_CUBEMAP_STATE_TRACE"))
+    {
+        gX_GL_State afterState;
+        gX_GL_State_Save(&afterState);
+        gX_Matrix nowModelview = gX_RHI_Matrix_GetModelview();
+        gX_Matrix nowProjection = gX_RHI_Matrix_GetProjection();
+        gX_I1 fboOk = gX_RHI_GetDrawFBO() == prevFbo;
+        gX_I1 seamlessOk = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS)
+            == prevSeamless;
+        gX_I1 rhiOk = memcmp(&nowModelview, &prevRhiModelview, sizeof(gX_Matrix)) == 0
+            && memcmp(&nowProjection, &prevRhiProjection, sizeof(gX_Matrix)) == 0;
+        gX_TraceLog(gX_LOG_NOTICE,
+            "CUBEMAP_STATE: path=renderEx fbo_ok=%d seamless_ok=%d rhi_ok=%d",
+            fboOk, seamlessOk, rhiOk);
+        gX_GL_State_Diff(&beforeState, &afterState, "cubemap_capture");
+    }
     return success;
 }

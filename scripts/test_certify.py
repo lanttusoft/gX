@@ -39,8 +39,8 @@ class CertifyTests(unittest.TestCase):
         #    planar-ssr-fallback, reflection-systems-lab, planar-face-fit,
         #    planar-owner-gate, sky-ground-band, planar-sky, obj-ngon,
         #    capture-screen-space, planar-scope, ssr-aux-pair,
-        #    dynamic-origin and hybrid-camera join the full tier.
-        self.assertEqual(len(certify.expand_gates(silver)), 191)
+        #    dynamic-origin, hybrid-camera and cubemap-state join the full tier.
+        self.assertEqual(len(certify.expand_gates(silver)), 192)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()

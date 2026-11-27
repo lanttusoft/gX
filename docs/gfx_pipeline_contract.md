@@ -218,6 +218,9 @@ presentation / overlays / output
   (`GX_T_PLANAR_COVERAGE=1`) renders the other planar receivers into a second
   depth target; the stats report coverage and hole counts. The single-plane
   control has zero holes.
+  Cubemap and IBL captures snapshot the caller FBO, split draw/read bindings,
+  seamless cap and RHI matrices; the sky-only callback cannot leave ortho
+  installed. `cubemap-state-check` covers the IBL and probe-grid captures.
   Capture target scopes use the actual dedicated FBO; a bounded
   `gX_Drawing_BeginTexture`/`EndTexture` stack restores an enclosing FBO,
   viewport and projection for nested targets, while top-level ends keep the

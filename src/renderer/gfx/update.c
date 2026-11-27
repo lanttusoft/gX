@@ -58,6 +58,7 @@
 #include "shader.h"
 #include "texture.h"
 #include "load.h"
+#include "../../rhi/gl_state.h"
 
 //opencode: needed for IBL/cubemap init
 #include "../../rhi/rhi_fbo.h"
@@ -1514,6 +1515,15 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RHI_FBO savedFbo = gX_RHI_GetDrawFBO();
         gX_Matrix savedProjection = gX_RHI_Matrix_GetProjection();
         gX_Matrix savedModelview = gX_RHI_Matrix_GetModelview();
+        gX_I32 savedDrawBuffer = 0;
+        gX_I32 savedReadBuffer = 0;
+        gX_RHI_GetIntegerv(gX_RHI_DRAW_BUFFER0, &savedDrawBuffer);
+        gX_RHI_GetIntegerv(gX_RHI_READ_BUFFER, &savedReadBuffer);
+        //ai: GX-I176 C07 — snapshot before binding the IBL scratch FBO so a
+        //    split draw/read binding or seamless cap cannot leak out.
+        gX_GL_State iblBeforeState;
+        gX_GL_State_Save(&iblBeforeState);
+        gX_GL_State_Push();
 
         const gX_I32 lutSize = gX_GFX_IBL_LUT_SIZE;
         gX_U32 capFbo = 0;
@@ -1542,6 +1552,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
                 gX_RHI_Shader_Use((gX_U32)savedProg);
                 gX_RHI_BindFBO(savedFbo);
+                if (savedFbo != 0) {
+                    gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
+                    gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
+                }
+                gX_GL_State_Pop();
                 return;
             }
             gX_RHI_Viewport(0, 0, lutSize, lutSize);
@@ -1600,6 +1615,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
                 gX_RHI_Shader_Use((gX_U32)savedProg);
                 gX_RHI_BindFBO((gX_RHI_FBO)savedFbo);
+                if (savedFbo != 0) {
+                    gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
+                    gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
+                }
+                gX_GL_State_Pop();
                 return;
             }
             for (gX_I32 face = 0; face < 6; face++)
@@ -1677,6 +1697,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
                 gX_RHI_Shader_Use((gX_U32)savedProg);
                 gX_RHI_BindFBO((gX_RHI_FBO)savedFbo);
+                if (savedFbo != 0) {
+                    gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
+                    gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
+                }
+                gX_GL_State_Pop();
                 return;
             }
             for (gX_I32 mip = 0; mip < preMips; mip++)
@@ -1733,6 +1758,26 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
         gX_RHI_Shader_Use((gX_U32)savedProg);
         gX_RHI_BindFBO((gX_RHI_FBO)savedFbo);
+        if (savedFbo != 0) {
+            gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
+            gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
+        }
+        gX_GL_State_Pop();
+        if (getenv("GX_IBL_STATE_TRACE")) {
+            gX_I32 nowDraw = 0;
+            gX_I32 nowRead = 0;
+            gX_RHI_GetIntegerv(gX_RHI_DRAW_BUFFER0, &nowDraw);
+            gX_RHI_GetIntegerv(gX_RHI_READ_BUFFER, &nowRead);
+            gX_GL_State iblAfterState;
+            gX_GL_State_Save(&iblAfterState);
+            gX_GL_State_Diff(&iblBeforeState, &iblAfterState, "ibl_capture");
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "IBL_STATE: draw=%d/%d read=%d/%d fbo=%d seamless=%d",
+                savedDrawBuffer, nowDraw, savedReadBuffer, nowRead,
+                gX_RHI_GetDrawFBO() == savedFbo ? 1 : 0,
+                gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS)
+                    == iblBeforeState.seamlessEnabled ? 1 : 0);
+        }
         gfx->ibl.ready = (gfx->ibl.brdfLut.id > 0 && gfx->ibl.irradianceMap.id > 0 && gfx->ibl.prefilterMap.id > 0);
         if (gfx->ibl.ready)
             gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL ready — all 3 textures generated");

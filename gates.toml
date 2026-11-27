@@ -636,6 +636,17 @@ required_for = ["release"]
 description = "full SSR/planar/cubemap/water/receiver reflection fidelity suite."
 
 #ai: GX-I104 — content behind the camera is visible in the cubemap arm only.
+#ai: GX-I176 C07 — cubemap/IBL capture state isolation.
+[gate.cubemap-state]
+script = "cubemap_state_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/cubemap_state_check.py", "scripts/test_cubemap_state_contract.py", "src/renderer/cubemap.c", "src/renderer/gfx/update.c", "src/rhi/gl_state.c", "src/rhi/gl_state.h", "src/rhi/rhi_enums.h"]
+description = "IBL sky and dynamic/probe cubemap captures restore the caller FBO, split draw/read bindings, seamless cap and RHI matrices; the sky-only callback cannot leave its ortho matrices installed."
+
 [gate.offscreen-reflection]
 script = "offscreen_reflection_check.py"
 args = []

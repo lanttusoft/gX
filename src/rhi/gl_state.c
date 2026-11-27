@@ -77,6 +77,9 @@ gX_I0 gX_GL_State_Save(gX_GL_State *s) {
     //   draws land in the default framebuffer. Always query the real GL state.
     gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &s->drawFbo);
     gX_RHI_GetIntegerv(gX_RHI_READ_FRAMEBUFFER_BINDING, &s->readFbo);
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_BUFFER0, &s->drawBuffer);
+    gX_RHI_GetIntegerv(gX_RHI_READ_BUFFER, &s->readBuffer);
+    s->seamlessEnabled = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
     //ai: GX-I171 — some drivers write only the front mode for
     //    GL_POLYGON_MODE. A sentinel distinguishes a real back mode from an
     //    untouched slot, so the snapshot is never half-uninitialized.
@@ -111,6 +114,16 @@ gX_I0 gX_GL_State_Restore(gX_GL_State *s) {
     gX_RHI_Color_Mask(s->colorMask[0], s->colorMask[1], s->colorMask[2], s->colorMask[3]);
     gX_RHI_BindDrawFBO((gX_RHI_FBO)s->drawFbo);
     gX_RHI_BindReadFBO((gX_RHI_FBO)s->readFbo);
+    //ai: GX-I176 C07 — default-framebuffer draw/read are GL_BACK; only a
+    //    caller FBO can carry split attachment bindings.
+    if (s->drawFbo != 0)
+        gX_RHI_DrawBuffer((gX_U32)s->drawBuffer);
+    if (s->readFbo != 0)
+        gX_RHI_ReadBuffer((gX_U32)s->readBuffer);
+    if (s->seamlessEnabled)
+        gX_RHI_Enable(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
+    else
+        gX_RHI_Disable(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
     //ai: GX-I171 — core profile rejects GL_FRONT/GL_BACK for polygon mode;
     //    the engine draws with one mode for both faces.
     gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK, (gX_U32)s->polygonMode[0]);
@@ -186,6 +199,9 @@ gX_I0 gX_GL_State_Diff(const gX_GL_State *before, const gX_GL_State *after, cons
     DIFF_ARRAY(colorMask, 4, "%d");
     DIFF_FIELD(drawFbo, "%d");
     DIFF_FIELD(readFbo, "%d");
+    DIFF_FIELD(drawBuffer, "%d");
+    DIFF_FIELD(readBuffer, "%d");
+    DIFF_FIELD(seamlessEnabled, "%d");
     DIFF_ARRAY(polygonMode, 2, "%d");
     if (memcmp(&before->backendModelview, &after->backendModelview, sizeof(gX_Matrix)) != 0) {
         if (!any) { gX_TraceLog(gX_LOG_WARNING, "GL_STATE_DIFF %s:", label); any = 1; }

@@ -59,6 +59,10 @@ typedef struct {
     gX_I32 currentProgram;
     gX_I32 colorMask[4];
     gX_I32 drawFbo, readFbo;
+    //ai: GX-I176 C07 — cubemap/IBL captures must restore the split color
+    //    bindings and the seamless-sampling cap they touch.
+    gX_I32 drawBuffer, readBuffer;
+    gX_U32 seamlessEnabled;
     gX_I32 polygonMode[2];
     gX_Matrix backendModelview;
     gX_Matrix backendProjection;

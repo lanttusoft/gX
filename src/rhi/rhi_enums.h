@@ -87,6 +87,7 @@
 #define gX_RHI_DONT_CARE                                   0x1100   // GL_DONT_CARE
 #define gX_RHI_DRAW_BUFFER0                                0x8825   // GL_DRAW_BUFFER0
 #define gX_RHI_DRAW_BUFFER1                                0x8826   // GL_DRAW_BUFFER1
+#define gX_RHI_READ_BUFFER                                 0x0C02   // GL_READ_BUFFER
 #define gX_RHI_DRAW_FRAMEBUFFER                            0x8CA9   // GL_DRAW_FRAMEBUFFER
 #define gX_RHI_DRAW_FRAMEBUFFER_BINDING                    0x8CA6   // GL_DRAW_FRAMEBUFFER_BINDING
 #define gX_RHI_DST_COLOR                                   0x0306   // GL_DST_COLOR
