@@ -531,6 +531,11 @@ pins the helper trace (`main=0` during capture, `main=1` restore), the main
 SSAO delta and the unchanged planar 3D ROI; `GX_T_CAPTURE_SCREEN_SPACE_LEGACY=1`
 is the old main-camera-input control.
 
+The capture's wrapper texture scope is closed after the initial clear; the
+dedicated geometry FBO selects its draw/read buffers only after binding.
+`planar-scope-check` runs the buffer audit over `--showcase-planar` and
+requires zero `frame_scope_leak` lines.
+
 ## Mirror-RT sky camera
 
 The planar capture draws the procedural sky with the **mirrored** camera.

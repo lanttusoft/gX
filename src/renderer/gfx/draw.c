@@ -1973,6 +1973,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //   escape the depth mask read as scene, not a brown veil.
             gX_Drawing_ClearBG(gfx->sky.color);
             gX_Drawing_ClearBG(gfx->sky.color);
+            //ai: GX-I176 C06 — close the initial wrapper scope; the sky has its
+            //    own Begin/End and the dedicated geometry FBO opens the next one.
+            gX_Drawing_EndTexture();
 
             // Mirror camera across the plane — general plane form: dot(n,x) = d
             gX_F32v3 camPos  = camera.render3D.position;
@@ -2099,8 +2102,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 if (s_planarFbo == 0) {
                     gX_RHI_FBO_Gen(1, &s_planarFbo);
                     gfx->reflection.planarFbo = s_planarFbo;
-                    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
                 }
                 if (s_planarFbo == 0) {
                     gX_TraceLog_GFX(gX_LOG_ERROR, "PLANAR: plane 0 FBO unavailable");
@@ -2150,6 +2151,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 } else {
                     gX_RHI_BindFBO(s_planarFbo);
                 }
+                //ai: GX-I176 C06 — select the dedicated FBO's draw/read buffers
+                //    only after it is bound.
+                gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
                 //opencode: audit — the depth texture is exclusive to this
                 //   FBO (the wrapper-FBO clear above never touches it): clear
                 //   it here or it holds garbage and the SSR depth-validity

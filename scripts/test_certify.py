@@ -37,9 +37,9 @@ class CertifyTests(unittest.TestCase):
         self.assertEqual(certify.expand_gates(bronze), [])
         #ai: GX-I168/GX-I171/GX-I173/GX-I174 — terrain-shadow, rhi-gl33,
         #    planar-ssr-fallback, reflection-systems-lab, planar-face-fit,
-        #    planar-owner-gate, sky-ground-band, planar-sky, obj-ngon and
-        #    capture-screen-space join the full tier.
-        self.assertEqual(len(certify.expand_gates(silver)), 187)
+        #    planar-owner-gate, sky-ground-band, planar-sky, obj-ngon,
+        #    capture-screen-space and planar-scope join the full tier.
+        self.assertEqual(len(certify.expand_gates(silver)), 188)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
