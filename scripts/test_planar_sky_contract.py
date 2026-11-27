@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DRAW = (ROOT / "src" / "renderer" / "gfx" / "draw.c").read_text()
+PIPELINE = (ROOT / "src" / "renderer" / "gfx" / "gfx_pipeline.c").read_text()
 GATE = (ROOT / "scripts" / "planar_sky_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
 
@@ -30,12 +31,24 @@ class PlanarSkyContract(unittest.TestCase):
             "gfx_sky_draw_to_camera(gfx, target, equirect,", DRAW)
         self.assertIn("&camera.render3D", DRAW)
 
+    def test_diagnostic_uses_a_current_capture_and_own_extent(self):
+        self.assertIn("gX_RendererGFX_Planar_GetCapture", PIPELINE)
+        self.assertIn("GX_T_PLANAR_VIEW_TRACE", PIPELINE)
+        self.assertIn("planarView.width", PIPELINE)
+        self.assertIn("planarView.height", PIPELINE)
+        self.assertIn("planarValid ? 1 : 0", PIPELINE)
+        self.assertNotIn(
+            "gX_RHI_Blit(gfx->reflection.planar.wrapper.rt.id", PIPELINE)
+
     def test_gate_has_both_arms_and_a_repeat(self):
         self.assertIn("GX_PLANAR_VIEW", GATE)
         self.assertIn("GX_T_PLANAR_SKY_LEGACY", GATE)
         self.assertIn("exact_repeat", GATE)
         self.assertIn("MIN_EXACT_BLUE", GATE)
         self.assertIn("MIN_LEGACY_GREEN", GATE)
+        self.assertIn("repeat=pixelwise", GATE)
+        self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", GATE)
+        self.assertIn("assert_stale", GATE)
         self.assertIn("[gate.planar-sky]", MANIFEST)
 
 

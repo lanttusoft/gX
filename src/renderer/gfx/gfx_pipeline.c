@@ -1296,25 +1296,39 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             //   → the gfx output vanished (black canvas).
             gX_Renderer_SetCompositorDrawn(1);
         }
-        //opencode: Step-0 planar diagnostic — GX_PLANAR_VIEW=1 presents
-        //   the mirror RT instead of the composite (headless RT
-        //   inspection; --debug-view 8 is showcase-only). Same blit
-        //   idiom + destination as the composite above.
+        //ai: GX-I176 C11 — present only a validated current capture and
+        //    blit the capture's own extent. The old handle-only check could
+        //    show a stale RT and stretched a scene-sized source rectangle.
         if (srcId != outTgt->id && !gfx->viewportGrid.rendering
-            && getenv("GX_PLANAR_VIEW")
-            && gfx->reflection.planar.wrapper.loadingState.loaded
-            && gfx->reflection.planar.wrapper.rt.texture.id > 0
-            && gfx->reflection.planar.wrapper.rt.id > 0) {
-            gX_Batch_Flush();
-            gX_RHI_BindReadFBO(gfx->reflection.planar.wrapper.rt.id);
-            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            gX_RHI_BindDrawFBO(outTgt->id);
-            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            gX_RHI_Blit(gfx->reflection.planar.wrapper.rt.id, outTgt->id,
-                0, 0, w, h, 0, 0, dstW, dstH,
-                gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-            gX_RHI_UnbindReadFBO();
-            gX_RHI_UnbindDrawFBO();
+            && getenv("GX_PLANAR_VIEW")) {
+            gX_RendererGFX_PlanarCapture planarView = {0};
+            gX_I1 planarValid = gfx->reflection.planarFbo > 0
+                && gX_RendererGFX_Planar_GetCapture(gfx, 0, &planarView);
+            if (planarValid) {
+                gX_Batch_Flush();
+                gX_RHI_BindReadFBO(gfx->reflection.planarFbo);
+                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_BindDrawFBO(outTgt->id);
+                gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_Blit(gfx->reflection.planarFbo, outTgt->id,
+                    0, 0, (gX_I32)planarView.width,
+                    (gX_I32)planarView.height, 0, 0, dstW, dstH,
+                    gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+                gX_RHI_UnbindReadFBO();
+                gX_RHI_UnbindDrawFBO();
+            }
+            if (getenv("GX_T_PLANAR_VIEW_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "PLANAR_VIEW: plane=0 scene=%llu capture=%llu "
+                    "generation=%u valid=%d source=%ux%u dest=%ux%u "
+                    "fbo=%u color=%u",
+                    (unsigned long long)maindata.frameCount,
+                    (unsigned long long)planarView.frame,
+                    planarView.generation, planarValid ? 1 : 0,
+                    planarValid ? planarView.width : 0,
+                    planarValid ? planarView.height : 0, dstW, dstH,
+                    planarValid ? gfx->reflection.planarFbo : 0,
+                    planarValid ? planarView.color.id : 0);
         }
     }
     return;

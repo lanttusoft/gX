@@ -218,6 +218,10 @@ presentation / overlays / output
   (`GX_T_PLANAR_COVERAGE=1`) renders the other planar receivers into a second
   depth target; the stats report coverage and hole counts. The single-plane
   control has zero holes.
+  `GX_PLANAR_VIEW` presents only a validated current plane-0 capture at the
+  capture's own extent; a rejected tuple leaves the composite, and the
+  diagnostic traces scene/capture/generation/valid/source/dest. The planar-sky
+  gate repeats full frames pixelwise and covers the stale fallback.
   Point-shadow captures use the canonical 90-degree face projection; owned
   cubemap FBOs carry a temporary color attachment; the raymarch face API uses
   one face-sized ortho quad. `cube-projection-check` covers both.

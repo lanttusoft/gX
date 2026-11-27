@@ -623,7 +623,15 @@ with the main view's sky/ground band, so a planar receiver could show a
 sky reflection that disagreed with its mirrored geometry. The main-camera
 path is the `GX_T_PLANAR_SKY_LEGACY=1` control. `planar-sky-check` presents
 the mirror RT (`GX_PLANAR_VIEW=1`) and measures a bottom-left sky patch:
-exact B-G 25.6 versus legacy G-B 48.0, with an exact repeat.
+exact B-G 25.6 versus legacy G-B 48.0.
+
+The diagnostic presents only a validated current plane-0 capture from
+`gX_RendererGFX_Planar_GetCapture`, blits that capture's own width/height, and
+traces `PLANAR_VIEW` scene/capture/generation/valid/source/dest/fbo/color. A
+rejected tuple leaves the composite in place. The gate compares two exact
+frames pixelwise (`max=0`), requires the frame-30 trace to be current at
+960x600, and runs `GX_T_PLANAR_CAPTURE_FAIL=0` to prove the stale arm is
+pixel-identical to the normal composite.
 
 ## gxmath rotation convention (oracle-critical)
 
