@@ -54,7 +54,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `gfx_gtao.frag` | gfx | fragment | 330 | v0.3-M2 - Ground-Truth Ambient Occlusion (Jimenez et al. 2016), | — | sbom/gX.spdx.json, scripts/attribution_audit.py, scripts/gtao_contract_check.py |
 | `gfx_gtao_accum.frag` | gfx | fragment | 330 | GTAO temporal accumulation (SSGI-Phase2 mirror, AO+depth history). | — | scripts/gtao_contract_check.py, src/renderer/gfx/load.c |
 | `gfx_hiz.frag` | gfx | fragment | 330 | SSR Hi-Z min-reduction chain. | — | scripts/test_ssr_hiz_route_contract.py, src/renderer/gfx/load.c |
-| `gfx_ibl_brdf.frag` | gfx | fragment | 330 | split-sum BRDF integration LUT — independent gX implementation of | — | src/renderer/gfx/load.c |
+| `gfx_ibl_brdf.frag` | gfx | fragment | 330 | split-sum BRDF integration LUT — independent gX implementation of | — | scripts/test_ibl_brdf_roughness_contract.py, src/renderer/gfx/load.c |
 | `gfx_ibl_irradiance.frag` | gfx | fragment | 330 | diffuse irradiance convolution — independent gX hemisphere | — | scripts/test_ibl_face_mapping.py, src/renderer/gfx/load.c |
 | `gfx_ibl_prefilter.frag` | gfx | fragment | 330 | roughness-prefiltered environment — independent gX GGX | — | scripts/test_ibl_face_mapping.py, src/renderer/gfx/load.c |
 | `gfx_interlace.frag` | gfx | fragment | 330 | — | — | src/renderer/gfx/load.c |

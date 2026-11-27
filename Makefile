@@ -203,6 +203,8 @@ check: all
 	python3 scripts/test_normal_map_spaces.py
 	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.
 	python3 scripts/test_ibl_face_mapping.py
+	#ai: GX-I176 C05 — BRDF LUT roughness follows native V.
+	python3 scripts/test_ibl_brdf_roughness_contract.py
 	#ai: gold stays a measured metal with its normal map and environment.
 	python3 scripts/test_gold_material.py
 	#ai: logo detail normal/height layers mix over independent base maps.
@@ -508,6 +510,8 @@ check-fast: all
 	python3 scripts/test_normal_map_spaces.py
 	#ai: IBL convolution faces share the cubemap V axis and -Z look direction.
 	python3 scripts/test_ibl_face_mapping.py
+	#ai: GX-I176 C05 — BRDF LUT roughness follows native V.
+	python3 scripts/test_ibl_brdf_roughness_contract.py
 	#ai: gold stays a measured metal with its normal map and environment.
 	python3 scripts/test_gold_material.py
 	#ai: logo detail normal/height layers mix over independent base maps.

@@ -76,6 +76,9 @@ vec2 integrateSplitSum(float nDotV, float roughness) {
 
 void main() {
     float nDotV = clamp(fragTexCoord.x, 0.0, 1.0);
-    float roughness = max(fragTexCoord.y, 0.001);
+    //ai: GX-I176 C05 — the quad's bottom row has fragTexCoord.y=1 but native
+    //    storage V=0. Write roughness increasing with native V so the
+    //    consumer's (NdotV, rough) lookup is not inverted.
+    float roughness = max(1.0 - fragTexCoord.y, 0.001);
     fragColor = vec4(integrateSplitSum(nDotV, roughness), 0.0, 1.0);
 }
