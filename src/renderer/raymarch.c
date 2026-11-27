@@ -842,6 +842,9 @@ static gX_I0 gX_RendererRaymarch_Shader_SetLocs(gX_RendererRaymarch *rm, gX_Came
     //ai: cubemap/standalone callers must never inherit shared TAA camera jitter.
     gX_Shader_SetValue_V2(rm->shader.shader.shader,
         gX_RHI_GetUniformLocation(rm->shader.shader.shader.id,"hybridJitter"),(gX_F32v2){0});
+    //ai: GX-I176 C04 — standalone/cubemap keep target-res ray construction.
+    gX_Shader_SetValue_V2(rm->shader.shader.shader,
+        gX_RHI_GetUniformLocation(rm->shader.shader.shader.id,"hybridSourceRes"),(gX_F32v2){0});
     gX_Shader_SetValue_Float(rm->shader.shader.shader, rm->shader.shader.locs.locTime, time);
     gX_Shader_SetValue_V2(rm->shader.shader.shader, rm->shader.shader.locs.locRes,
                           (gX_F32v2){maindata.renderWidth,maindata.renderHeight});
@@ -1818,8 +1821,15 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
     }
     gX_RHI_Query_Timer_Begin(&rm->timerTotal);
 
-    //opencode: use internal camera when flagged
-    gX_Camera3D cam = !hybridMode && rm->state.useInternalCamera ? rm->camera.camera.camera3D : camera.camera3D;
+    //ai: GX-I176 C04 — hybrid passes share the host render camera; standalone
+    //    keeps the internal/gameplay selection. The legacy camera is a control.
+    const gX_I8 *legacyCamHook = getenv(
+        "GX_T_RAYMARCH_HYBRID_LEGACY");
+    gX_I1 legacyHybridCam = legacyCamHook && legacyCamHook[0] == '1';
+    gX_Camera3D cam = !hybridMode
+        ? (rm->state.useInternalCamera ? rm->camera.camera.camera3D
+            : camera.camera3D)
+        : (legacyHybridCam ? camera.camera3D : camera.render3D);
     //ai: pausing stops the clock, not its value; frozen presets can scrub time.
     gX_F32 time = rm->state.time;
 
@@ -1911,10 +1921,45 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
                 const gX_I8 *temporalHook = getenv("GX_RAYMARCH_TEMPORAL");
                 gX_RendererGFX *temporalGfx = renderer.gfx.data;
                 gX_F32v2 temporalJitter = {0};
-                if (hybridMode >= 2 && temporalHook && temporalHook[0] != '0'
-                    && temporalGfx && temporalGfx->state.ENABLE_TAA)
+                gX_I1 temporalOn = temporalHook && temporalHook[0] != '0'
+                    && temporalGfx && temporalGfx->state.ENABLE_TAA;
+                //ai: GX-I176 C04 — mode 1 shares the raster source too; the
+                //    legacy control keeps the old mode>=2-only jitter.
+                if (hybridMode > 0 && temporalOn
+                    && (!legacyHybridCam || hybridMode >= 2))
                     temporalJitter = temporalGfx->taa.jitter;
                 gX_Shader_SetValue_V2(shader,gX_RHI_GetUniformLocation(shader.id,"hybridJitter"),temporalJitter);
+                {
+                    gX_I32 sourceLoc = gX_RHI_GetUniformLocation(
+                        shader.id, "hybridSourceRes");
+                    gX_F32v2 sourceRes = (hybridMode > 0 && !legacyHybridCam)
+                        ? (gX_F32v2){(gX_F32)maindata.renderWidth,
+                            (gX_F32)maindata.renderHeight}
+                        : (gX_F32v2){0, 0};
+                    gX_Shader_SetValue_V2(shader, sourceLoc, sourceRes);
+                    if (getenv("GX_T_RAYMARCH_HYBRID_TRACE"))
+                        gX_TraceLog(gX_LOG_NOTICE,
+                            "RAYMARCH_HYBRID: frame=%llu time=%.4f "
+                            "mode=%d legacy=%d "
+                            "cam=(%.4f,%.4f,%.4f) "
+                            "render=(%.4f,%.4f,%.4f) "
+                            "gameplay=(%.4f,%.4f,%.4f) "
+                            "jitter=(%.4f,%.4f) source=(%.0f,%.0f) "
+                            "target=(%.0f,%.0f)",
+                            (unsigned long long)maindata.frameCount,
+                            (double)time,
+                            hybridMode, legacyHybridCam ? 1 : 0,
+                            cam.position.x, cam.position.y, cam.position.z,
+                            camera.render3D.position.x,
+                            camera.render3D.position.y,
+                            camera.render3D.position.z,
+                            camera.camera3D.position.x,
+                            camera.camera3D.position.y,
+                            camera.camera3D.position.z,
+                            temporalJitter.x, temporalJitter.y,
+                            sourceRes.x, sourceRes.y,
+                            (gX_F32)rw, (gX_F32)rh);
+                }
                 gX_RHI_UniformInt(gX_RHI_GetUniformLocation(shader.id,"hybridTemporalAnimated"),rm->state.useInternalTime);
                 if (hybridMode)
                 {
@@ -2006,7 +2051,7 @@ gX_I0 gX_RendererRaymarch_DrawHybrid(gX_RendererRaymarch *rm,
     gX_RenderTexture *outputRT, gX_Texture rasterDepth)
 {
     if (!rasterDepth.id || !outputRT || !rm->shader.shader.loadingState.loaded
-        || camera.camera3D.projection != 0) return;
+        || camera.render3D.projection != 0) return;
     //ai: isolate the color-only fill's depth/blend state from the host pass.
     gX_Batch_Flush();
     gX_GL_State_Push();
@@ -2021,7 +2066,7 @@ static gX_I0 rm_draw_shared(gX_RendererRaymarch *rm,
     gX_RenderTexture *outputRT, gX_I32 mode, gX_Texture rasterDepth)
 {
     if (!outputRT || !outputRT->id || !outputRT->depth.id
-        || !rm->shader.shader.loadingState.loaded || camera.camera3D.projection != 0) return;
+        || !rm->shader.shader.loadingState.loaded || camera.render3D.projection != 0) return;
     gX_Batch_Flush();
     gX_GL_State_Push();
     rm_draw(rm,outputRT,rasterDepth,mode);
@@ -2094,7 +2139,7 @@ gX_I0 gX_RendererRaymarch_DrawSharedTemporal(gX_RendererRaymarch *rm,
 {
     if (!outputRT || !outputRT->id || !sharedDepth.id
         || sharedDepth.id == outputRT->depth.id || !rm->shader.shader.loadingState.loaded
-        || camera.camera3D.projection != 0) return;
+        || camera.render3D.projection != 0) return;
     gX_Batch_Flush();
     gX_GL_State_Push();
     rm_draw(rm,outputRT,sharedDepth,4);

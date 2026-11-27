@@ -11,6 +11,17 @@ primary hit into the same depth attachment (hardware LESS). Misses and clipped
 hits write nothing. Mode 1 below remains the independent post-effects
 visibility path; production default is off.
 
+Every nonzero hybrid mode builds its rays from the host `camera.render3D`
+(the same camera as the raster and SSR), not the gameplay camera. The low-res
+color fill maps its target pixel to the host raster extent before ray
+construction, so a rounded `parameters.renderScale` target cannot change the
+aspect, and all shared modes use the host TAA jitter. `GX_T_RAYMARCH_HYBRID_LEGACY=1`
+keeps the former gameplay camera, target-res mapping and mode-1 zero jitter as
+the control; standalone/backdrop and cubemap draws reset the shared source
+extent and keep their own camera selection. `hybrid-camera-check` verifies the
+SDF depth against analytic render/gameplay rays under fixed translation shake
+and the low-res mode-1 target/source/jitter wiring.
+
 ## Compositing order
 
 The two renderers keep separate scene representations; the merge order is
@@ -476,6 +487,8 @@ All are environment variables; see `scripts/gfx_raymarch_check.py` and
 | `GX_GFX_RAYMARCH_FEATURE=<name>` + `_STATE=0\|1` | one-shot flag toggle (terrain, water, fog, clouds, volfog, objects, lights, proxy, …; `objecttexture` sets a textured fixture) |
 | `GX_GFX_RAYMARCH_DEFINES="…"` | full `CF_*` define override |
 | `GX_GFX_RAYMARCH_RENDERSCALE=0.25` | pin the module render scale |
+| `GX_T_RAYMARCH_HYBRID_LEGACY=1` | control: gameplay camera, target-res mapping and mode-1 zero jitter |
+| `GX_T_RAYMARCH_HYBRID_TRACE=1` | trace hybrid mode, camera, jitter, source and target extents |
 | `GX_RAYMARCH_STEPS=<n>` | pin march steps (benchmark/quality tuning) |
 | `GX_RAYMARCH_BOUNCES=<n>` | pin march bounces (benchmark/quality tuning) |
 | `GX_GFX_RAYMARCH_GALLERY=1\|2\|3` | built-in primitive row / empty / new-types row |

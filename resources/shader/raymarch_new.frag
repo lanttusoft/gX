@@ -185,6 +185,8 @@ uniform sampler2D hybridRasterDepth;
 uniform vec2 hybridClip;
 //ai: shared static-camera reprojection uses the same clip-space jitter as raster beauty.
 uniform vec2 hybridJitter;
+//ai: GX-I176 C04 — source render extent for aspect/jitter; zero = target extent.
+uniform vec2 hybridSourceRes = vec2(0.0);
 uniform int hybridTemporalAnimated;
 vec3 rayDir(float fov, vec2 size, vec2 pos) {
     vec2 xy = pos - 0.5*size;
@@ -1312,12 +1314,17 @@ void main() {
     gl_FragDepth = gl_FragCoord.z;
     //ai: gl_FragCoord already names pixel centers; do not shift the camera half a pixel.
     vec2 screenCoord = gl_FragCoord.xy;
+    //ai: GX-I176 C04 — map the target pixel to the host source extent before
+    //    constructing the ray; a rounded low-res target otherwise changes aspect.
+    vec2 sourceRes = (hybridSourceRes.x > 0.0 && hybridSourceRes.y > 0.0)
+        ? hybridSourceRes : res;
+    vec2 sourceCoord = screenCoord * sourceRes / res;
     //ai: ray construction unprojects raster's positive clip-space Halton offset.
-    vec2 rayCoord = screenCoord - hybridJitter * res.xy * 0.5;
+    vec2 rayCoord = sourceCoord - hybridJitter * sourceRes * 0.5;
     rmData data;
     init(data);
     data.pos = camPos;
-    data.dir = setCamera( camPos, camTarget, camUp)*rayDir(pi*camFov/180.0,res.xy,rayCoord);
+    data.dir = setCamera( camPos, camTarget, camUp)*rayDir(pi*camFov/180.0,sourceRes,rayCoord);
     //ai: atmosphere follows the primary camera segment, not a reflected direction.
     vec3 primaryDir = data.dir;
     data.color = firstColor;

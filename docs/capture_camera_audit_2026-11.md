@@ -26,7 +26,7 @@ view.
 | **P1 C01** | **Capture geometry consumes main-view screen-space inputs. FIXED (2026-11-27).** `gfx_pipeline.c:1882-1889` schedules reflections before this view's grid. The standard program kept `clusteredEnabled`, `enableSSAO` and contact enabled; the mirror/cubemap setup overrode camera/lighting but not those consumers. Light tiles were indexed by capture pixel but built for the main view; AO/contact sampled `gl_FragCoord / resolution`. `gX_RendererGFX_Shader_SetCaptureScreenSpace` now scopes all three off for planar and cubemap model draws and restores them for the main pass. `capture-screen-space-check`: main SSAO delta 17.02, planar 3D ROI 0.0000/0.0, trace main=0 -> main=1; the legacy control keeps main=1 through the capture. A poisoned AO/contact field remains the stronger visual follow-up. |
 | **P1 C02** | **Tagged SSR aux has mixed plane ownership. Pair tuple fixed (2026-11-27).** The pair loop writes A's `reflection.mvp` but the shared normal/distance ended with B; the aux path bound A's color/D24/VP with B's `n,d`. It now requires a current A write (`filledThisFrame`) and uses A's `planarDist[0]`/`planarNormal[0]`; `GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed tuple as the control. `ssr-aux-pair-check` reports exact `n=(1,0,0)` vs legacy `n=(-1,0,0)` and a 6.05-mean image delta. **Bounce depth remains open:** a private bounce D24 was attempted and passed the pair gate, but made the two-bounce material floor identical (mean 0.000); it was reverted. The shared D24 first-bounce overwrite and per-side history/plane tracking remain follow-ups. |
 | **P1 C03** | **Legacy forward dynamic-cube reader invents the eye. FIXED (2026-11-27).** The producer reflects once across the first eligible plane and records that position; the default reader mirrored `camera.camera3D.position` across each receiver's plane and admitted `cubeReady` without a current completed cube. The consumer now requires `cubeUpdatedThisFrame` and a nonzero dynamic cube, uses the producer's `dynamicCapturePosition` for every consumer, and keeps the old per-receiver gameplay-camera origin behind `GX_T_DYNAMIC_LEGACY_ORIGIN=1`. `dynamic-origin-check`: fixed translation shake on the two-plane pair fixture; current consumers match `recorded=(13.5912,3.6943,5.7276)`, legacy splits into `(-1.768,3.804,5.768)` / `(-9.768,3.804,5.768)`, image delta 1.768 mean / 38.41% pixels; `GX_T_CUBEMAP_SKIP_FROM=25` captures nothing and reports `current=0`. The corrected env origin also reduces the probe-vs-env near delta (`probe-check`: 0.0174 mean / 0.0001 fraction vs 0.0220 / 0.0010 before), so that gate now has a 0.005 mean floor plus a 0.00005 fraction floor; a zero response still fails. `water-check` fails at `sky-top 5.029` identically at pre-C03, recorded as pre-existing. The planar owner gate also re-baselines with the corrected env origin: `curved_control=774820/max1.7526`, `owner_fallback=3146/0.0514`, seam legacy max 90.92; exact p99.9 5.67 is unchanged. |
-| **P1 C04** | **Hybrid SDF uses the gameplay camera against render-camera buffers.** All nonzero `hybridMode` paths use `camera.camera3D`, while GFX refreshes `camera.render3D` and opaque/SSR use it. Under view shake, SDF silhouettes, depth comparisons, normals and vector ownership name different rays. Pass the host render camera and source projection/jitter to all depth-sharing modes; keep standalone/backdrop camera selection separate. |
+| **P1 C04** | **Hybrid SDF uses the gameplay camera against render-camera buffers. FIXED (2026-11-27).** All nonzero `hybridMode` paths used `camera.camera3D`, while GFX refreshes `camera.render3D` and opaque/SSR use it. Under view shake, SDF silhouettes, depth comparisons, normals and vector ownership named different rays. Hybrid modes now select `camera.render3D`; standalone/backdrop keep the internal/gameplay selection. The low-res color fill maps its target pixel to the host raster extent (mode 1 at `renderScale=0.35` is 224x168 against a 640x480 source) and starts from the host projection aspect, while all shared modes receive the common TAA jitter (mode 1 previously had none). `GX_T_RAYMARCH_HYBRID_LEGACY=1` keeps the gameplay camera, target-res mapping and mode-1 zero jitter as the control; standalone/cubemap draws reset the shared source extent to zero. `hybrid-camera-check` fixes translation shake and compares combined depth against analytic sphere rays: current SDF depth matches `render=(-0.1765,-0.1093,7.9599)` at 4.05e-7 and misses the gameplay camera by 0.0203; legacy matches `gameplay=(0,0,8)` at 2.52e-7 and misses the render camera by 0.022; current-vs-legacy depth differs on 55,361 pixels (max 0.0216), static depth is identical, and repeat is exact. Mode 1/4/5 share the TAA jitter set; legacy mode 1 stays zero and source extent zero. |
 | **P1 C05** | **IBL BRDF LUT reads inverted roughness. FIXED (2026-11-27).** The producer integrated `roughness=fragTexCoord.y`; the consumer looks up `(NdotV, rough)` in native storage, so a `.1` material received `.9` coefficients while sampling the low-roughness prefilter mip. The producer now writes `1.0 - fragTexCoord.y`, making roughness increase with native V. `test_ibl_brdf_roughness_contract.py` pins the mapping and the consumer; `pbr-night-check` passes. `pbr-check`'s IBL-refresh arm reports delta 3.44 on this software display, identical with the old and new line, so it is not a BRDF regression. The asymmetric roughness-ramp GPU witness remains a follow-up. |
 | P2 C06 | Planar target scope leaks: the initial `BeginTexture` had no matching end; procedural sky pushes/pops its own target; the later begin ends at the capture end or a failure exit. **Scope leak fixed (2026-11-27):** the initial clear is closed before the sky, and the dedicated FBO's draw/read buffers are selected only after binding. `planar-scope-check` runs `GX_GFX_BUFFER_AUDIT=1` and requires zero `frame_scope_leak` lines. The dedicated FBO/wrapper scope identity and nested viewport/projection restore remain separate follow-ups. |
 | P2 C07 | Cubemap and IBL setup leak state outside their advertised captures: seamless filtering is enabled outside the saved cap set; sky-only callback leaves RHI ortho installed; IBL binds its own FBO before saving state and deletes it on success; convolution loses split read bindings. Use true caller FBOs and local RHI matrix snapshots; establish known clear/scissor/write-mask state inside the capture. |
@@ -52,7 +52,8 @@ view.
   planar paths use the producer tuple. No extra camera render.
 - **Sky/fog LUTs:** rotation-only main basis for sky; fog keeps the main
   position for positional fog; both store bottom row `+Y`, yaw from `+X`.
-- **Hybrid SDF:** currently gameplay camera; see C04.
+- **Hybrid SDF:** host render camera and raster source extent/jitter since C04;
+  standalone/backdrop keep the internal/gameplay camera.
 - **Sun/CSM/point/spot:** world-space light cameras, independent of the view
   capture; point/spot faces use canonical 90° bases.
 
@@ -63,7 +64,8 @@ Existing gates: `planar-sky-check` pins the repaired vs legacy planar sky at
 orientation; `planar-owner-gate-check`, `planar-capture-check`,
 `planar-ssr-fallback-check`, `ssr-aux-plane-check` and `mirror-check` cover
 ownership/routes; `reflection-systems-lab-check` covers tier counts and probe
-generation.
+generation; `hybrid-camera-check` pins the hybrid SDF render camera, host
+source extent/jitter and the legacy control.
 
 The first hardening slice is partially landed:
 
@@ -81,13 +83,19 @@ The first hardening slice is partially landed:
 4. Re-run `reflect-check-fast`, `planar-owner-gate-check`, `view-effect-check`
    and `cluster-schedule-check`.
 
-Separate follow-ups: C02 bounce depth and per-side history; C04 hybrid render
-camera; C06-C11 state/freshness/jitter/point-shadow audit items. C02's pair tuple and C05 BRDF roughness are fixed
-with display-free/gated witnesses; C05's GPU roughness-ramp witness remains.
+Separate follow-ups: C02 bounce depth and per-side history; C06-C11
+state/freshness/jitter/point-shadow audit items. C02's pair tuple and C05 BRDF
+roughness are fixed with display-free/gated witnesses; C05's GPU
+roughness-ramp witness remains.
 `gfx_planar_material_check` now uses an empty settings seed so user UI state
 cannot change its fixture. `mirror-check` (settle 2.536) and the
 `ssr-aux-plane-check` single-plane arm (mean 0.0448) fail identically on this
 environment at pre-C01 commits; they are recorded as pre-existing.
+`gfx-raymarch-depth-check` mode 1 (front axial holes 1.0),
+`gfx-raymarch-shared-depth-check` DOF consumer (delta 0.0495, control 1.3389)
+and `gfx_raymarch_temporal_check.py` (previous-depth max error 0.9815) fail
+with identical numbers at `531369c`, before C04; they are pre-existing mode-1
+overlay/consumer and reprojection issues, not camera regressions.
 
 ## Scope
 

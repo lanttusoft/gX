@@ -291,6 +291,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
 	#ai: GX-I111 raymarch vegetation/noise permutation dependency contract.
 	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
+	#ai: GX-I176 C04 — hybrid SDF camera/source ownership.
+	python3 -m unittest discover -s scripts -p test_hybrid_camera_contract.py
 	#ai: GX-I112 color/data map interpretation and exact IEC sRGB KAT.
 	python3 -m unittest discover -s scripts -p test_color_decode_contract.py
 	#ai: GX-I112 C4 zero albedo is black, not an absence sentinel.
@@ -608,6 +610,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
 	#ai: GX-I111 raymarch vegetation/noise permutation dependency contract.
 	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
+	#ai: GX-I176 C04 — hybrid SDF camera/source ownership.
+	python3 -m unittest discover -s scripts -p test_hybrid_camera_contract.py
 	#ai: GX-I112 color/data map interpretation and exact IEC sRGB KAT.
 	python3 -m unittest discover -s scripts -p test_color_decode_contract.py
 	#ai: GX-I112 C4 zero albedo is black, not an absence sentinel.
@@ -1839,6 +1843,12 @@ gfx-raymarch-shared-bench-check: all
 .PHONY: gfx-raymarch-surface-check
 gfx-raymarch-surface-check: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_surface_check.py
+
+#ai: GX-I176 C04 — hybrid SDF uses the host render camera and source extent.
+.PHONY: hybrid-camera-check
+hybrid-camera-check: all
+	python3 scripts/test_hybrid_camera_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name hybrid_camera -- python3 scripts/hybrid_camera_check.py
 
 #ai: attributed hybrid SSR hits/misses, distinct from surface-buffer wiring.
 .PHONY: gfx-raymarch-reflection-check

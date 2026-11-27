@@ -808,6 +808,17 @@ group = "render"
 cache = "content"
 description = "One-plane SSR aux remains active; multi-plane scenes ignore the single plane-0 fallback."
 
+#ai: GX-I176 C04 — hybrid SDF camera/source ownership.
+[gate.hybrid-camera]
+script = "hybrid_camera_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/hybrid_camera_check.py", "scripts/test_hybrid_camera_contract.py", "src/renderer/raymarch.c", "resources/shader/raymarch_new.frag"]
+description = "Under fixed translation shake, hybrid SDF depth matches the host render camera ray and the legacy control matches the gameplay camera; low-res mode 1 maps its target pixels to the host raster extent and all shared modes receive the common TAA jitter."
+
 #ai: GX-I176 C03 — dynamic-cube producer/consumer origin ownership.
 [gate.dynamic-origin]
 script = "dynamic_origin_check.py"

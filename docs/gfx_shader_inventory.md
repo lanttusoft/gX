@@ -162,7 +162,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `postprocess/pixelation.frag` | postprocess | fragment | 330 | postprocess pixelation shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/vignette.frag` | postprocess | fragment | 330 | postprocess vignette shader | — | src/renderer/postprocess/shader.c |
 | `raymarch.vert` | legacy/raymarch | vertex | 330 | — | — | scripts/gfx_raymarch_features.py, src/renderer/raymarch.c |
-| `raymarch_new.frag` | legacy/raymarch | fragment | 330 | NVIDIA otherwise expands nested SDF/refinement/shadow loops into huge programs. | common/sdf_basic.glsl, common/sdf_ops.glsl, common/sdf_deform.glsl, common/noise.glsl | scripts/gfx_raymarch_features.py, scripts/test_raymarch_shader_dependencies.py, src/renderer/raymarch.c |
+| `raymarch_new.frag` | legacy/raymarch | fragment | 330 | NVIDIA otherwise expands nested SDF/refinement/shadow loops into huge programs. | common/sdf_basic.glsl, common/sdf_ops.glsl, common/sdf_deform.glsl, common/noise.glsl | gates.toml, scripts/gfx_raymarch_features.py, scripts/test_hybrid_camera_contract.py |
 | `refractcube.frag` | core | fragment | 330 | — | — | src/resource/loaddefaults.c |
 | `row_fft_lab.comp` | core | compute | 430 | [ai: idea=GX-I122, reason="row-scanline FFT lab; one workgroup per scanline"] | — | src/renderer/analog/row_fft.c |
 | `sdfmag.frag` | core | fragment | 330 | — | — | src/gui/gui.c, src/gui/templates/templates.c |
