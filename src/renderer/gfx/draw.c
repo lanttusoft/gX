@@ -3179,9 +3179,20 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                             gfx->reflection.cubeSize, cubePos, clearCol,
                             &gfx_cubemap_draw_face,
                             gfx->reflection.cubeFboID, gfx->reflection.cubeDepthRbo);
-        //ai: retain the capture origin rather than reconstructing it per receiver plane.
-        gfx->reflection.dynamicCapturePosition = cubePos;
-        gfx->reflection.dynamicSkyOnly = cubeOk && !g_cubemap_hasLocal;
+        //ai: GX-I176 C03 — retain the origin only with the completed texture;
+        //    consumers reject a non-current cube instead of inventing an eye.
+        if (cubeOk) {
+            gfx->reflection.dynamicCapturePosition = cubePos;
+            gfx->reflection.dynamicSkyOnly = !g_cubemap_hasLocal;
+        } else {
+            gfx->reflection.dynamicSkyOnly = 0;
+        }
+        if (getenv("GX_DYNAMIC_ORIGIN_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "DYNAMIC_CAPTURE: frame=%llu pos=(%.4f,%.4f,%.4f) ok=%d "
+                "skyOnly=%d", (unsigned long long)maindata.frameCount,
+                cubePos.x, cubePos.y, cubePos.z, cubeOk ? 1 : 0,
+                gfx->reflection.dynamicSkyOnly ? 1 : 0);
 
         // Restore specular for main render
         gX_Shader_SetValue_Int(gfx->shader.shader, gfx->shader.locations.enableLightingSpecularLoc,

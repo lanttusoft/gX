@@ -808,6 +808,17 @@ group = "render"
 cache = "content"
 description = "One-plane SSR aux remains active; multi-plane scenes ignore the single plane-0 fallback."
 
+#ai: GX-I176 C03 — dynamic-cube producer/consumer origin ownership.
+[gate.dynamic-origin]
+script = "dynamic_origin_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/dynamic_origin_check.py", "scripts/test_dynamic_origin_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/view_effect.c", "src/renderer/gfx/scene.c"]
+description = "Under fixed translation shake on the two-plane pair fixture, the current dynamic cube's consumers use the producer's recorded origin; the legacy control splits into the two receiver-plane origins; a warm-skipped cube captures nothing and fails closed."
+
 #ai: GX-I176 C02 — tagged pair aux must bind one current A tuple.
 [gate.ssr-aux-pair]
 script = "ssr_aux_pair_check.py"

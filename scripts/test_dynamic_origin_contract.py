@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I176 C03 — display-free contract for dynamic-cube origin ownership.
+"""Pin producer-recorded origin, current face-set gate and legacy control."""
+
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent.parent
+DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
+MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
+GATE = (ROOT / "scripts/dynamic_origin_check.py").read_text()
+MANIFEST = (ROOT / "gates.toml").read_text()
+
+
+class DynamicOriginContract(unittest.TestCase):
+    def test_producer_records_only_completed_capture(self):
+        self.assertIn("if (cubeOk)", DRAW)
+        self.assertIn("dynamicCapturePosition = cubePos", DRAW)
+        self.assertIn("DYNAMIC_CAPTURE", DRAW)
+
+    def test_consumer_uses_current_recorded_origin(self):
+        self.assertIn("dynamicCurrent", MODEL)
+        self.assertIn("cubeUpdatedThisFrame", MODEL)
+        self.assertIn("GX_T_DYNAMIC_LEGACY_ORIGIN", MODEL)
+        self.assertIn("dynamicCapturePosition", MODEL)
+        self.assertIn("DYNAMIC_ORIGIN", MODEL)
+
+    def test_gate_is_registered(self):
+        self.assertIn("DYNAMIC_CAPTURE", GATE)
+        self.assertIn("GX_T_DYNAMIC_LEGACY_ORIGIN", GATE)
+        self.assertIn("GX_T_CUBEMAP_SKIP_FROM", GATE)
+        self.assertIn("[gate.dynamic-origin]", MANIFEST)
+
+
+if __name__ == "__main__":
+    unittest.main()

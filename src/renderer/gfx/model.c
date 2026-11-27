@@ -2782,7 +2782,12 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //   without this the sampler holds stale/black content there.
         gX_I32 reflectionSource = gX_REFLECTION_SOURCE_NONE;
         gX_F32 reflectionBlendB = 0.0f;
-        if (gfx && (model->params.enableReflections || model->params.planarReflection) && gfx->reflection.cubeReady) {
+        //ai: GX-I176 C03 — a stale face set is not a reflection source.
+        gX_I1 dynamicCurrent = gfx
+            && gfx->reflection.cubeUpdatedThisFrame
+            && gfx->reflection.dynamicCubemap.id > 0;
+        if (gfx && (model->params.enableReflections || model->params.planarReflection)
+            && (gfx->reflection.cubeReady || dynamicCurrent)) {
             //opencode: probe grid MVP-1.5 — direct AND planar consumers bind
             //   the nearest baked probe instead of the mirror-camera capture;
             //   the shared cubemap slot needs no new texture units and the
@@ -2862,19 +2867,25 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                         probeCubeB, gX_GFX_TEXUNIT_PROBE_B);
                 if (rshader->locations.cubePosBLoc >= 0)
                     gX_Shader_SetValue_V3(shaderProg, rshader->locations.cubePosBLoc, probeCenterB);
-            } else {
+            } else if (dynamicCurrent) {
                 meshmaterial->maps[gX_MATERIAL_MAP_CUBEMAP].texture = gfx->reflection.dynamicCubemap;
-                //ai: GX-I173 — the exact curved fallback and the global
-                //    corrected path must use the producer's recorded capture
-                //    origin. The flat legacy path keeps its receiver-plane
-                //    reconstruction; the curved legacy hook also keeps it.
+                //ai: GX-I173/GX-I176 C03 — the dynamic cube was captured from
+                //    the producer's origin. Use that origin for every consumer;
+                //    GX_T_DYNAMIC_LEGACY_ORIGIN=1 keeps the old per-receiver
+                //    gameplay-camera reconstruction as the control.
                 const gX_I8 *correctHook = getenv("GX_PROBE_BOX_CORRECT");
                 gX_I1 globalCorrect = correctHook
                     && strcmp((const char *)correctHook, "1") == 0;
+                const gX_I8 *legacyOriginHook = getenv(
+                    "GX_T_DYNAMIC_LEGACY_ORIGIN");
+                gX_I1 legacyOrigin = legacyOriginHook
+                    && legacyOriginHook[0] == '1';
                 gX_F32v3 cubeCenter;
-                if (curvedExactActive || globalCorrect) {
+                gX_I1 usedLegacy = 0;
+                if (curvedExactActive || globalCorrect || !legacyOrigin) {
                     cubeCenter = gfx->reflection.dynamicCapturePosition;
                 } else {
+                    usedLegacy = 1;
                     cubeCenter = camera.camera3D.position;
                     gX_F32 d = gX_F32v3_Dot(cubeCenter, worldReflectionNormal)
                         - worldReflectionDistance;
@@ -2883,6 +2894,25 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 }
                 gX_Shader_SetValue_V3(shaderProg, rshader->locations.cubePosLoc,
                     cubeCenter);
+                if (getenv("GX_DYNAMIC_ORIGIN_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "DYNAMIC_ORIGIN: frame=%llu model=%s current=%d "
+                        "legacy=%d recorded=(%.4f,%.4f,%.4f) "
+                        "used=(%.4f,%.4f,%.4f)",
+                        (unsigned long long)maindata.frameCount, model->path,
+                        dynamicCurrent ? 1 : 0, usedLegacy,
+                        gfx->reflection.dynamicCapturePosition.x,
+                        gfx->reflection.dynamicCapturePosition.y,
+                        gfx->reflection.dynamicCapturePosition.z,
+                        cubeCenter.x, cubeCenter.y, cubeCenter.z);
+            } else if (getenv("GX_DYNAMIC_ORIGIN_TRACE")) {
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "DYNAMIC_ORIGIN: frame=%llu model=%s current=0 "
+                    "legacy=0 recorded=(%.4f,%.4f,%.4f) used=(0,0,0)",
+                    (unsigned long long)maindata.frameCount, model->path,
+                    gfx->reflection.dynamicCapturePosition.x,
+                    gfx->reflection.dynamicCapturePosition.y,
+                    gfx->reflection.dynamicCapturePosition.z);
             }
             if (rshader->locations.probeBlendBLoc >= 0)
                 gX_Shader_SetValue_Float(shaderProg, rshader->locations.probeBlendBLoc, probeBlendB);

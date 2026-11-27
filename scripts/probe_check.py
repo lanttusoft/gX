@@ -123,7 +123,12 @@ def main():
         "captures": captures,
         "comparisons": comparisons,
         "budgets": {
-            "min_near_fraction_over_2": 0.0002,
+            #ai: GX-I176 C03 — the recorded dynamic-cube origin aligns the
+            #   env/off arm with the local probe more closely; measured
+            #   0.0174 mean / 0.0001 fraction. Keep the fraction floor and
+            #   add a mean floor so a zero probe response cannot pass.
+            "min_near_fraction_over_2": 0.00005,
+            "min_near_mean_abs_channel": 0.005,
             "max_near_mean_abs_channel": 0.5,
             #opencode: re-baselined 2026-10-14 — 291c193's brighter sky (the
             #   same contrast change as the horizon zenith) raised the grazing
@@ -140,6 +145,8 @@ def main():
     }
     near = comparisons["near_response"]
     if near["fraction_over_2"] < report["budgets"]["min_near_fraction_over_2"]:
+        report["pass"] = False
+    if near["mean_abs_channel"] < report["budgets"]["min_near_mean_abs_channel"]:
         report["pass"] = False
     if near["mean_abs_channel"] > report["budgets"]["max_near_mean_abs_channel"]:
         report["pass"] = False

@@ -542,6 +542,16 @@ A-color/B-plane control. The optional second bounce still shares the
 first-bounce D24, so its depth claim remains open; `ssr-aux-pair-check` pins
 the pair tuple.
 
+## Dynamic-cube origin ownership
+
+The dynamic cube is captured once from the first eligible receiver plane and
+records that world-space origin. Every current-cube consumer uses the recorded
+origin; `GX_T_DYNAMIC_LEGACY_ORIGIN=1` keeps the old per-receiver
+gameplay-camera reconstruction as the control. A warm-skipped or failed face
+set is not a reflection source, so consumers fail closed instead of sampling
+stale faces. `dynamic-origin-check` covers fixed translation shake, the
+two-plane split and the warm-skip arm.
+
 ## Mirror-RT sky camera
 
 The planar capture draws the procedural sky with the **mirrored** camera.

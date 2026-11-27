@@ -279,7 +279,9 @@ class ProbeBoxContract(unittest.TestCase):
                         callback.index("g_cubemap_hasLocal = 1;"))
         self.assertLess(callback.index("g_cubemap_hasLocal = 1;"),
                         callback.index("gX_RendererGFX_Model_Draw(m"))
-        self.assertIn("dynamicSkyOnly = cubeOk && !g_cubemap_hasLocal;", draw)
+        #ai: GX-I176 C03 — sky-only is committed only with a completed cube.
+        self.assertIn("if (cubeOk) {", draw)
+        self.assertIn("dynamicSkyOnly = !g_cubemap_hasLocal;", draw)
         self.assertIn("probe->skyOnly = probeOk && !g_cubemap_hasLocal;", draw)
         shader = (root / "resources/shader/standard.frag").read_text()
         #ai: GX-I173 — the helper is split into a mode variant and a global
@@ -304,7 +306,8 @@ class ProbeBoxContract(unittest.TestCase):
         end = model.index("if (rshader->locations.reflectionPlaneNormalLoc", start)
         block = model[start:end]
         self.assertIn("!curvedLegacyBox", block)
-        center = model.index("if (curvedExactActive || globalCorrect)")
+        center = model.index(
+            "if (curvedExactActive || globalCorrect || !legacyOrigin)")
         center_end = model.index("gX_Shader_SetValue_V3(shaderProg, "
             "rshader->locations.cubePosLoc", center)
         self.assertIn("gfx->reflection.dynamicCapturePosition",
