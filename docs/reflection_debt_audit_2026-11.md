@@ -206,3 +206,11 @@ partially written probes ineligible, refresh is consumer-gated, and
 `ClearScene` invalidates the grid. The lab reload arm reports
 `probe_gen=2/4 probe_states=4`; completion still does not prove per-face
 content or readback correctness.
+
+**Curved weight witness (2026-11-27).** The default-off
+`GX_T_PLANAR_WEIGHT_DEBUG=1` hook and the scaled curved-sphere arm record
+88,150 photo-hit / 0 photo-miss pixels against the SSR receiver mask. The
+explicit curved planar confidence is saturated across the receiver, so the
+per-pixel weight/ownership P1 is not a rare edge case; it needs a new
+arbitration contract, not a threshold tweak. The arm is diagnostic and does
+not claim that SSR and planar are correctly arbitrated.

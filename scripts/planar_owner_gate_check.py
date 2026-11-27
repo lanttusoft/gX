@@ -70,7 +70,7 @@ def capture(run, tag, document, gate, extra_env=None):
         extra_env=extra or None)
 
 
-def screen_capture(run, tag, document, extra_env=None):
+def screen_capture(run, tag, document, extra_env=None, ssr_debug=True):
     directory = run / tag
     directory.mkdir()
     preset = run / (tag + ".json")
@@ -81,8 +81,9 @@ def screen_capture(run, tag, document, extra_env=None):
         "GX_T_BLOOM": "0",
         "GX_T_TAA": "0",
         "GX_T_SSR_RES": "1",
-        "GX_T_SSRDEBUG": "31",
     }
+    if ssr_debug:
+        environment["GX_T_SSRDEBUG"] = "31"
     if extra_env:
         environment.update(extra_env)
     result = audit.run_scene(
@@ -98,13 +99,16 @@ def screen_capture(run, tag, document, extra_env=None):
     return audit.load_rgb(shot)
 
 
-def green_fraction(image):
+def green_mask(image):
     rgb = image[..., :3]
     red = rgb[..., 0]
     green = rgb[..., 1]
     blue = rgb[..., 2]
-    return float(((green > 150.0) & (green > red + 60.0)
-        & (green > blue + 60.0)).mean())
+    return (green > 150.0) & (green > red + 60.0) & (green > blue + 60.0)
+
+
+def green_fraction(image):
+    return float(green_mask(image).mean())
 
 
 def main():
@@ -168,12 +172,17 @@ def main():
     #    multi-plane scene. The receiver debug (31) colors admitted SSR
     #    receivers green; a whole-frame HDR readback is before the composite,
     #    so this arm reads the final screenshot instead.
-    def curved_ssr_document(receive_ssr):
-        data = curved_fixture(True, True, True, receive_ssr)
-        sphere = data["models"][6]["params"]
+    def curved_ssr_document(receive_ssr, enable_ssr=True):
+        data = curved_fixture(True, True, enable_ssr, receive_ssr)
+        data["models"] = [model for model in data["models"]
+            if not model["path"].endswith("axis.glb")]
+        sphere = next(model["params"] for model in data["models"]
+            if model["path"].endswith("sphere.glb"))
         sphere["scale"] = [2.0, 2.0, 2.0]
         sphere["pos"][1] = 1.4
         data["ssr"]["resolutionDivisor"] = 1
+        data["state"]["ENABLE_SSR"] = bool(enable_ssr)
+        data["state"]["ENABLE_SSR_AUXVIEW"] = bool(enable_ssr)
         return data
     curved_ssr_on = screen_capture(run, "curved_ssr_on",
         curved_ssr_document(True))
@@ -185,6 +194,26 @@ def main():
         raise RuntimeError(
             "explicit curved receiver was not admitted to the SSR pass: "
             f"green_on={green_on:.4f} green_off={green_off:.4f}")
+    #ai: GX-I173 — per-pixel witness: the forward planar confidence versus
+    #    the SSR receiver mask. The weight arm disables SSR so the debug
+    #    colour is not composited; the receiver mask comes from debug 31.
+    weight_image = screen_capture(run, "curved_weight",
+        curved_ssr_document(True, False), ssr_debug=False,
+        extra_env={"GX_T_PLANAR_WEIGHT_DEBUG": "1"})
+    sphere = green_mask(curved_ssr_on)
+    weight = weight_image[..., 0]
+    photo_hit = sphere & (weight > 64.0)
+    photo_miss = sphere & (weight < 13.0)
+    hit_count = int(photo_hit.sum())
+    miss_count = int(photo_miss.sum())
+    #ai: GX-I173 — this arm records the native weight versus the receiver
+    #    mask. A saturated weight (miss=0) is the known P1, not a pass claim:
+    #    the per-pixel arbitration is still open. Only the receiver presence
+    #    and a measurable weight population are required here.
+    if hit_count < 500:
+        raise RuntimeError(
+            "curved planar weight witness has no measurable photo hit: "
+            f"hit={hit_count} miss={miss_count}")
 
     ssr_off, _ = capture(run, "ssr_off", curved_fixture(True, False, True),
         gate=False)
@@ -208,6 +237,7 @@ def main():
           f"curved_gate=identity explicit=identity "
           f"curved_box={legacy['pixels']}px/max{legacy['max']:.4f} "
           f"curved_ssr=green{green_on:.4f}/{green_off:.4f} "
+          f"weight={hit_count}/{miss_count} "
           f"ssr_control={ssr_control['pixels']}px ssr_gate=identity")
     return 0
 

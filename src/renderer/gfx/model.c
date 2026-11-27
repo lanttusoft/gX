@@ -2630,6 +2630,13 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_Shader_SetValue_Float(shaderProg,
                 rshader->locations.planarReflectionStrengthLoc,
                 model->params.planarReflectionStrength);
+        if (rshader->locations.planarWeightDebugLoc >= 0) {
+            const gX_I8 *weightDebug = getenv("GX_T_PLANAR_WEIGHT_DEBUG");
+            gX_I1 debugOn = weightDebug && weightDebug[0]
+                && strcmp((const char *)weightDebug, "0") != 0;
+            gX_Shader_SetValue_Int(shaderProg,
+                rshader->locations.planarWeightDebugLoc, debugOn ? 1 : 0);
+        }
         //opencode: non-planar reflection — per-fragment local plane + the
         //   global mirror plane the RT was rendered from. Uploaded for
         //   every planar-reflection model (its own plane matches the

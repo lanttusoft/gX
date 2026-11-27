@@ -278,6 +278,8 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  planarDepthMapLoc;
     gX_I32  hasPlanarDepthLoc;
     gX_I32  planarReflectionStrengthLoc;
+    //ai: GX-I173 — diagnostic planar confidence/owner witness.
+    gX_I32  planarWeightDebugLoc;
     //opencode: mirror fill renders linear (no tonemap/exposure/SSAO) so the
     //   RT holds display-independent content tonemapped once in main
     gX_I32  mirrorFillLoc;

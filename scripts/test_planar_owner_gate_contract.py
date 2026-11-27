@@ -87,6 +87,17 @@ class PlanarOwnerGateContract(unittest.TestCase):
         self.assertIn("GX_T_PLANAR_OWNER_GATE", self.gate)
         self.assertIn("nonPlanarReflection", self.gate)
 
+    def test_curved_weight_witness_is_diagnostic(self):
+        #ai: GX-I173 — the weight hook records native planar confidence but
+        #    does not change the default path or certify arbitration.
+        self.assertIn("uniform int planarWeightDebug", self.standard)
+        self.assertIn("planarDebugR", self.standard)
+        self.assertIn("planarWeightDebugLoc", self.model)
+        self.assertIn("GX_T_PLANAR_WEIGHT_DEBUG", self.model)
+        self.assertIn("GX_T_PLANAR_WEIGHT_DEBUG", self.gate)
+        self.assertIn("weight=", self.gate)
+        self.assertIn("hit_count", self.gate)
+
 
 if __name__ == "__main__":
     unittest.main()

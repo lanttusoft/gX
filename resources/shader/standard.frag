@@ -60,6 +60,8 @@ uniform int ssrMaterialPass = 0; //ai: GX-I164 — emit receiver F0 + source id
 //ai: GX-I168 — visible planar receiver/plane ownership probe.
 uniform int planarOwnerPass = 0;
 uniform int planarOwnerId = 0;
+//ai: GX-I173 — diagnostic only: R=planar confidence, G=depth valid, B=owner.
+uniform int planarWeightDebug = 0;
 //ai: GX-I168 phase 1 — opt-in beauty gate. R=plane id+1, G=position
 //    confidence, B=surface-normal alignment. A gate-enabled draw must find
 //    its own id and a confident G*B sample or planar is disabled.
@@ -1169,6 +1171,10 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         }
     }
     vec3 ref;
+    //ai: GX-I173 — outer planar witness values; pconf is block-scoped above.
+    float planarDebugR = 0.0;
+    float planarDebugG = 0.0;
+    float planarDebugB = 0.0;
     if (planarReflection == 1) {
         //opencode: non-planar reflection (GTA4/5 style) - per-fragment local
         //   plane from the shading normal; reflect the view ray across it and
@@ -1277,6 +1283,9 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
             * smoothstep(0.0, 0.03, min(pedge.x, pedge.y))
             * (1.0 - smoothstep(0.01, 0.25, abs(dot(reflectionPlaneNormal, reflHit) - reflectionPlaneHeight)))
             * ownerMask * planarDepthOk;
+        planarDebugR = step(0.5, pconf);
+        planarDebugG = step(0.5, planarDepthOk);
+        planarDebugB = step(0.5, ownerMask);
         vec3 pref = texture(reflTex, puv).rgb;
         //ai: GX-I173 — an explicit curved receiver has no single plane to
         //    mirror the env capture through; use the exact outgoing ray and
@@ -1360,6 +1369,10 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         float planarMix = clamp((reflectionBias + 0.45) * planarReflectionStrength,
             0.0, 1.0);
         color.rgb = mix(color.rgb, ref, planarMix);
+        //ai: GX-I173 — diagnostic witness for the curved planar/SSR
+        //    arbitration; binary so exposure/tonemap cannot change the label.
+        if (planarWeightDebug == 1)
+            color.rgb = vec3(planarDebugR, planarDebugG, planarDebugB);
     }
     else {
         //opencode: Schlick fresnel on the additive env term — dielectric

@@ -446,7 +446,9 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   curved receivers also keep the authored SSR tier in multi-plane scenes;
   flat planar receivers still suppress SSR. Flat receivers and the global
   `GX_PROBE_BOX_CORRECT` opt-in are unchanged; `GX_T_CURVED_LEGACY_BOX=1` is
-  the gate's legacy-control witness only.
+  the gate's legacy-control witness only. `GX_T_PLANAR_WEIGHT_DEBUG=1` is a
+  diagnostic readback: R=planar confidence, G=depth valid, B=owner. It is
+  default-off and used by the curved weight witness.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
   env, planar fallback, and SSR env. One allocated probe bakes per eligible
