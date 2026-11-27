@@ -218,6 +218,11 @@ presentation / overlays / output
   (`GX_T_PLANAR_COVERAGE=1`) renders the other planar receivers into a second
   depth target; the stats report coverage and hole counts. The single-plane
   control has zero holes.
+  Capture target scopes use the actual dedicated FBO; a bounded
+  `gX_Drawing_BeginTexture`/`EndTexture` stack restores an enclosing FBO,
+  viewport and projection for nested targets, while top-level ends keep the
+  legacy unbind-to-default contract. `GX_DRAW_TARGET_TRACE=1` exposes the
+  begin/end pair and restored FBO/viewport.
   Phase 1 adds the opt-in beauty/SSR receiver gate
   (`GX_T_PLANAR_OWNER_GATE=1`): the owner pass runs after scene setup and
   before opaque, a conservative AABB thin-axis admission rejects volumetric

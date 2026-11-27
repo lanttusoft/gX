@@ -63,6 +63,24 @@
 
 gX_DrawingInfo drawinfo;
 
+//ai: GX-I176 C06 — nested render-target scopes restore the previous FBO,
+//   viewport and projection/modelview instead of always unbinding to 0.
+#define GX_DRAW_TARGET_SCOPE_MAX 8
+typedef struct {
+    gX_U32 fbo;
+    gX_I32 vpX;
+    gX_I32 vpY;
+    gX_I32 vpW;
+    gX_I32 vpH;
+    gX_I32 drawVpX;
+    gX_I32 drawVpY;
+    gX_I32 drawVpW;
+    gX_I32 drawVpH;
+    gX_I1 matricesPushed;
+} gX_Drawing_TargetScope;
+static gX_Drawing_TargetScope s_drawTargetScopes[GX_DRAW_TARGET_SCOPE_MAX];
+static gX_I32 s_drawTargetDepth = 0;
+
 //opencode: aspect-ratio-preserving viewport — centers content within the window
 //   while maintaining screen aspect ratio, with black letterbox/pillarbox bars.
 static gX_I0 gX_Drawing_SetViewport(gX_I0) {
@@ -290,6 +308,34 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
     //opencode: flush the backend-native queue before redirecting the FBO.
     raylib_Drawing_Flush();
     gX_Batch_Flush();
+    if (s_drawTargetDepth < GX_DRAW_TARGET_SCOPE_MAX)
+    {
+        gX_Drawing_TargetScope *scope = &s_drawTargetScopes[s_drawTargetDepth];
+        gX_I32 previousFbo = 0;
+        gX_I32 previousViewport[4] = {0};
+        gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &previousFbo);
+        gX_RHI_GetIntegerv(gX_RHI_VIEWPORT, previousViewport);
+        scope->fbo = (gX_U32)previousFbo;
+        scope->vpX = previousViewport[0];
+        scope->vpY = previousViewport[1];
+        scope->vpW = previousViewport[2];
+        scope->vpH = previousViewport[3];
+        scope->drawVpX = drawinfo.vpX;
+        scope->drawVpY = drawinfo.vpY;
+        scope->drawVpW = drawinfo.vpW;
+        scope->drawVpH = drawinfo.vpH;
+        scope->matricesPushed = 1;
+        gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+        gX_RHI_Matrix_Push();
+        gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+        gX_RHI_Matrix_Push();
+        s_drawTargetDepth++;
+    }
+    else
+    {
+        gX_TraceLog_WRAPPERS(gX_LOG_WARNING,
+            "DRAW: target scope stack full; nested restore unavailable");
+    }
     //opencode: register and scope each target around its render-to-texture pass.
     gX_RHI_BufferAudit_RegisterTarget(rt.id, rt.texture.id, rt.depth.id,
         rt.texture.width, rt.texture.height, NULL);
@@ -305,6 +351,12 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
     gX_RHI_Matrix_Ortho(0, (gX_F64)rt.texture.width, (gX_F64)rt.texture.height, 0, 0.0, 1.0);
     gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
     gX_RHI_Matrix_LoadIdentity();
+    if (getenv("GX_DRAW_TARGET_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE,
+            "DRAW_TARGET: begin frame=%llu fbo=%u color=%u depth=%u "
+            "vp=%dx%d stack=%d",
+            (unsigned long long)maindata.frameCount, rt.id, rt.texture.id,
+            rt.depth.id, drawinfo.vpW, drawinfo.vpH, s_drawTargetDepth);
 //opencode: PS2 stub — GS render-to-texture not yet implemented
     //opencode: mark canvas as drawn this frame (used by CaptureBackground).
 #if gX_ENABLE_RENDERER == 1
@@ -327,14 +379,73 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
     gX_RHI_BufferAudit_TargetEnd();
     //opencode: gX's RHI batch is separate from raylib's native queue; both have
     //   now been drained before the framebuffer and viewport are restored.
-    gX_RHI_UnbindFBO();
-    gX_RHI_InvalidateFBO();
-    gX_Drawing_SetViewport();
-    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
-    gX_RHI_Matrix_LoadIdentity();
-    gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth, (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
-    gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
-    gX_RHI_Matrix_LoadIdentity();
+    gX_I32 scopeDepth = s_drawTargetDepth;
+    if (scopeDepth > 0)
+    {
+        gX_Drawing_TargetScope scope =
+            s_drawTargetScopes[--s_drawTargetDepth];
+        if (scope.matricesPushed)
+        {
+            gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+            gX_RHI_Matrix_Pop();
+            gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+            gX_RHI_Matrix_Pop();
+        }
+        if (scopeDepth > 1)
+        {
+            //ai: nested target: restore the enclosing capture exactly.
+            gX_RHI_BindFBO(scope.fbo);
+            gX_RHI_InvalidateFBO();
+            if (scope.vpW > 0 && scope.vpH > 0)
+            {
+                drawinfo.vpX = scope.drawVpX;
+                drawinfo.vpY = scope.drawVpY;
+                drawinfo.vpW = scope.drawVpW;
+                drawinfo.vpH = scope.drawVpH;
+                gX_RHI_Viewport(scope.vpX, scope.vpY, scope.vpW, scope.vpH);
+            }
+            else
+            {
+                gX_Drawing_SetViewport();
+            }
+            if (getenv("GX_DRAW_TARGET_TRACE"))
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "DRAW_TARGET: end frame=%llu restore=%u vp=%dx%d stack=%d",
+                    (unsigned long long)maindata.frameCount, scope.fbo,
+                    drawinfo.vpW, drawinfo.vpH, s_drawTargetDepth);
+        }
+        else
+        {
+            //ai: top-level target keeps the historical unbind-to-default
+            //    contract; nested scopes are the ones that need identity.
+            gX_RHI_UnbindFBO();
+            gX_RHI_InvalidateFBO();
+            gX_Drawing_SetViewport();
+            gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+            gX_RHI_Matrix_LoadIdentity();
+            gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth, (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
+            gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+            gX_RHI_Matrix_LoadIdentity();
+            if (getenv("GX_DRAW_TARGET_TRACE"))
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "DRAW_TARGET: end frame=%llu restore=0 vp=%dx%d stack=%d",
+                    (unsigned long long)maindata.frameCount,
+                    drawinfo.vpW, drawinfo.vpH, s_drawTargetDepth);
+        }
+    }
+    else
+    {
+        //ai: an unmatched EndTexture keeps the legacy full-window restore so
+        //    existing failure paths cannot leave the default target bound.
+        gX_RHI_UnbindFBO();
+        gX_RHI_InvalidateFBO();
+        gX_Drawing_SetViewport();
+        gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+        gX_RHI_Matrix_LoadIdentity();
+        gX_RHI_Matrix_Ortho(0, (gX_F64)maindata.screenWidth, (gX_F64)maindata.screenHeight, 0, 0.0, 1.0);
+        gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+        gX_RHI_Matrix_LoadIdentity();
+    }
 }
 
 static gX_U32 g_prevShaderId = 0;

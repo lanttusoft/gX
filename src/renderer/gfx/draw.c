@@ -1929,6 +1929,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gX_U32 captureFbo = 0;
             gX_U32 captureColorDepth = 0;
             gX_U32 coverageDepth = 0;
+            gX_U32 captureRestoreFbo = 0;
             //ai: extra planes and the bounce target allocate lazily at the
             //    live render size. A failed load skips that plane.
             if (bouncePass) {
@@ -1984,9 +1985,15 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //   escape the depth mask read as scene, not a brown veil.
             gX_Drawing_ClearBG(gfx->sky.color);
             gX_Drawing_ClearBG(gfx->sky.color);
-            //ai: GX-I176 C06 — close the initial wrapper scope; the sky has its
-            //    own Begin/End and the dedicated geometry FBO opens the next one.
+            //ai: GX-I176 C06 — close the initial clear scope before the
+            //    dedicated geometry target opens; the sky is nested inside it.
             gX_Drawing_EndTexture();
+            {
+                gX_I32 restoreFbo = 0;
+                gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING,
+                    &restoreFbo);
+                captureRestoreFbo = (gX_U32)restoreFbo;
+            }
 
             // Mirror camera across the plane — general plane form: dot(n,x) = d
             gX_F32v3 camPos  = camera.render3D.position;
@@ -2077,19 +2084,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
 
             gX_I32 prevCullRefl = gX_RHI_BACK;
             gX_RHI_GetIntegerv(gX_RHI_CULL_FACE_MODE, &prevCullRefl);
-            //ai: the sky in the planar RT is a mirror image too. Using the
-            //    main camera here left the models mirrored but the sky/ground
-            //    band unmirrored, so the planar receiver showed the wrong sky.
-            //    GX_T_PLANAR_SKY_LEGACY=1 keeps the old main-camera control.
-            {
-                const gX_I8 *legacySky = getenv("GX_T_PLANAR_SKY_LEGACY");
-                gX_Camera3D *skyCam = (legacySky && legacySky[0] == '1')
-                    ? &camera.render3D : &mirrorCam;
-                gfx_sky_draw_to_camera(gfx, *planeRT, 0, skyCam, 0);
-            }
-
-            gX_Drawing_BeginTexture(*planeRT);
-            gX_RHI_Viewport(0, 0, (gX_I32)planeRT->texture.width, (gX_I32)planeRT->texture.height);
             //opencode: v0.1.29 — mirror the PROVEN RenderEx context exactly:
             //   dedicated FBO with depth RBO + explicit draw/read buffers,
             //   color attachment = the SAME planar texture the wrapper FBO
@@ -2127,7 +2121,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 if (s_bounceFbo == 0) {
                     gX_TraceLog_GFX(gX_LOG_ERROR,
                         "PLANAR: bounce FBO unavailable");
-                    gX_Drawing_EndTexture();
                     continue;
                 }
                 gX_U32 depthTex = gfx->reflection.planarBounceDepthTex;
@@ -2191,7 +2184,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 }
                 if (s_planarFbo == 0) {
                     gX_TraceLog_GFX(gX_LOG_ERROR, "PLANAR: plane 0 FBO unavailable");
-                    gX_Drawing_EndTexture();
                     continue;
                 }
                 //ai: the planar colour RT is recreated on resize, so a
@@ -2272,7 +2264,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 if (s_mirrorFboB == 0) {
                     gX_TraceLog_GFX(gX_LOG_ERROR,
                         "PLANAR: plane=%d scratch FBO unavailable", planeIndex);
-                    gX_Drawing_EndTexture();
                     continue;
                 }
                 gX_U32 depthTex = gfx->reflection.planarDepthTex[planeIndex];
@@ -2319,7 +2310,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_TraceLog_GFX(gX_LOG_ERROR,
                     "PLANAR: plane=%d capture FBO incomplete; not marked fresh",
                     planeIndex);
-                gX_Drawing_EndTexture();
                 continue;
             }
             if (gfx->reflection.planarCoverageEnabled && !bouncePass
@@ -2350,6 +2340,24 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         "PLANAR_COVERAGE_DEPTH: plane=%d tex=%u size=%dx%d",
                         planeIndex, coverageDepth, cw, ch);
                 }
+            }
+            //ai: GX-I176 C06 — the geometry scope must name the dedicated FBO
+            //    actually bound, not the wrapper FBO that was only used for
+            //    the initial clear and sky.
+            gX_RenderTexture captureTarget = *planeRT;
+            captureTarget.id = captureFbo;
+            captureTarget.depth.id = captureColorDepth;
+            gX_RHI_BindFBO(captureRestoreFbo);
+            gX_RHI_InvalidateFBO();
+            gX_Drawing_BeginTexture(captureTarget);
+            //ai: GX-I176 C06 — the sky is a nested target inside the dedicated
+            //    geometry scope; EndTexture must restore this FBO/viewport/
+            //    projection, not unbind to the default framebuffer.
+            {
+                const gX_I8 *legacySky = getenv("GX_T_PLANAR_SKY_LEGACY");
+                gX_Camera3D *skyCam = (legacySky && legacySky[0] == '1')
+                    ? &camera.render3D : &mirrorCam;
+                gfx_sky_draw_to_camera(gfx, *planeRT, 0, skyCam, 0);
             }
             gX_RHI_Viewport(0, 0, (gX_I32)planeRT->texture.width, (gX_I32)planeRT->texture.height);
             gX_Drawing_Begin3D(mirrorCam);

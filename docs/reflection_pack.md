@@ -531,10 +531,15 @@ pins the helper trace (`main=0` during capture, `main=1` restore), the main
 SSAO delta and the unchanged planar 3D ROI; `GX_T_CAPTURE_SCREEN_SPACE_LEGACY=1`
 is the old main-camera-input control.
 
-The capture's wrapper texture scope is closed after the initial clear; the
-dedicated geometry FBO selects its draw/read buffers only after binding.
-`planar-scope-check` runs the buffer audit over `--showcase-planar` and
-requires zero `frame_scope_leak` lines.
+The capture's initial wrapper texture scope is closed after the clear; the
+dedicated geometry FBO selects its draw/read buffers only after binding and is
+the FBO named by the geometry scope. `gX_Drawing_BeginTexture`/`EndTexture`
+keep a bounded target stack: a nested target (the planar sky) restores the
+enclosing FBO, viewport and projection/modelview, while a top-level end keeps
+the historical unbind-to-default contract. `planar-scope-check` runs the
+buffer audit plus `GX_DRAW_TARGET_TRACE=1` over `--showcase-planar` and
+requires zero `frame_scope_leak`, zero target-identity mismatches and a nested
+FBO/viewport restore.
 
 The tagged A/B SSR auxiliary path requires a current A capture and binds
 A's own plane coefficients; `GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed

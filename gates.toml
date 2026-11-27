@@ -1470,8 +1470,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/planar_scope_check.py", "scripts/test_planar_scope_contract.py", "src/renderer/gfx/draw.c", "src/rhi/rhi_buffer_audit.c"]
-description = "The planar capture closes its initial wrapper texture scope and selects the dedicated FBO's draw/read buffers only after binding; the buffer audit reports zero frame_scope_leak lines over a showcase-planar run."
+inputs = ["scripts/planar_scope_check.py", "scripts/test_planar_scope_contract.py", "src/renderer/gfx/draw.c", "src/wrappers/drawing.c", "src/rhi/rhi_buffer_audit.c"]
+description = "The planar geometry scope names the actual dedicated FBO, nested sky restores the enclosing FBO/viewport/projection, and the buffer audit reports zero frame_scope_leak, zero target-identity mismatches and a nested restore over a showcase-planar run."
 
 #ai: GX-I168 — solid slabs use the visible support face for planar fitting.
 [gate.planar-face-fit]
