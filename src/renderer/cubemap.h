@@ -62,7 +62,8 @@ gX_I0 gX_Cubemap_Destroy(gX_Texture cubemap);
 gX_I0 gX_Cubemap_Render(gX_Texture cubemap, gX_U32 size,
                          gX_F32v3 position, gX_F32v3 clearColor,
                          gX_Cubemap_DrawFace drawFn);
-gX_I0 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
+//ai: GX-I173 — returns 1 only when all six faces rendered with a complete FBO.
+gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
                            gX_F32v3 position, gX_F32v3 clearColor,
                            gX_Cubemap_DrawFace drawFn,
                            gX_U32 fbo, gX_U32 depthRbo);

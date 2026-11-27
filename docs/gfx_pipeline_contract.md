@@ -192,10 +192,12 @@ presentation / overlays / output
   Probes replace the global dynamic-cube/sky fallback only on misses; with
   the flag off, the legacy camera-nearest probe route is preserved.
   `GX_T_SSR_PROBE_TRACE` reports enabled/ready/count.
-- Preset/scene loads invalidate the dynamic reflection cubemap and probe grid;
-  retained probe faces from the previous scene are never sampled by the new
-  scene. Probe rebakes start after the load and direct consumers fall back to
-  the recreated dynamic cube until all probes are ready.
+- Preset/scene loads and `ClearScene` transitions invalidate the dynamic
+  reflection cubemap and probe grid; retained probe faces from the previous
+  scene are never sampled by the new scene. A probe becomes ready only after
+  a successful six-face capture in the current generation. Probe rebakes start
+  after the load and direct consumers fall back to the recreated dynamic cube
+  until all allocated probes are ready; a failed refresh clears readiness.
 - Planar reflection captures have opt-in exposure ownership
   (`GX_T_REFLECTION_CAPTURE_EXPOSURE=1`): capture geometry and terrain render
   unexposed, the forward receiver applies `state.exposure` once, and SSR's

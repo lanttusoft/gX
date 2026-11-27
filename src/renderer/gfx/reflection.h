@@ -96,6 +96,9 @@ typedef struct gX_RendererGFX_Probe {
     gX_U32      fboID;
     gX_U32      depthRbo;
     gX_I1       baked;
+    //ai: GX-I173 — a probe is usable only after a successful six-face render
+    //    in the current scene generation.
+    gX_U32      bakedGeneration;
     //ai: capture-level classification; mixed captures still need per-sample coverage.
     gX_I1       skyOnly;
 } gX_RendererGFX_Probe;
@@ -114,6 +117,7 @@ typedef struct gX_RendererGFX_Reflection {
     gX_U32      probeCount;
     gX_U32      probeSize;
     gX_U32      nextProbe;
+    gX_U32      probeGeneration;
     gX_I1       probesReady;
     gX_Matrix   cubeViews[6];
     gX_U32      cubeSize;

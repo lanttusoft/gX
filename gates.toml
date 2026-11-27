@@ -1447,8 +1447,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/reflection_systems_lab_check.py", "resources/tools/reflection_systems_lab.json", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag"]
-description = "The reflection lab loads a checkerboard planar floor, Cornell-style enclosure, ceiling light and four coloured mirror balls exercising planar, SSR, environment and rough reflection tiers."
+inputs = ["scripts/reflection_systems_lab_check.py", "resources/tools/reflection_systems_lab.json", "src/renderer/cubemap.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/reflection.h", "src/renderer/gfx/scene.c", "src/renderer/gfx/update.c", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag"]
+description = "The reflection lab loads a checkerboard planar floor, Cornell-style enclosure, ceiling light and four coloured mirror balls exercising planar, SSR, environment and rough reflection tiers; the reload arm requires a successful four-probe generation and six-face completion."
 
 #ai: driver-safe sun depth-alpha cutout; fractal cards, cutoff-0/1.01 controls.
 [gate.cutout-shadow]

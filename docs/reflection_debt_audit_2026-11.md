@@ -198,3 +198,11 @@ planes at 641x479 and active; a same-size reload stays byte-identical with all
 five planes active. A same-size preset reload stays byte-identical with all
 five planes active. Permitting same-plane terminal hits changes 133 route
 pixels. Still open: the remaining mutation arms and multi-plane selection.
+
+**Probe lifecycle slice (2026-11-27).** `gX_Cubemap_RenderEx` now reports
+six-face completion, and a probe is published only after a successful capture
+in the current generation. `bakedGeneration`/`probeGeneration` make stale or
+partially written probes ineligible, refresh is consumer-gated, and
+`ClearScene` invalidates the grid. The lab reload arm reports
+`probe_gen=2/4 probe_states=4`; completion still does not prove per-face
+content or readback correctness.

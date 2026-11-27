@@ -12,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DRAW = ROOT / "src/renderer/gfx/draw.c"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
+SCENE = ROOT / "src/renderer/gfx/scene.c"
+CUBEMAP = ROOT / "src/renderer/cubemap.c"
 GATE = ROOT / "scripts/reflection_systems_lab_check.py"
 
 
@@ -20,6 +22,8 @@ class ReflectionCaptureResetContract(unittest.TestCase):
     def setUpClass(cls):
         cls.draw = DRAW.read_text()
         cls.schema = SCHEMA.read_text()
+        cls.scene = SCENE.read_text()
+        cls.cubemap = CUBEMAP.read_text()
         cls.gate = GATE.read_text()
 
     def test_reset_function_deletes_cube_and_probes(self):
@@ -39,11 +43,34 @@ class ReflectionCaptureResetContract(unittest.TestCase):
             "gX_RendererGFX_Reflection_InvalidateScene(gfx)", start)
         self.assertGreater(reset, start)
 
-    def test_gate_checks_reset_and_rebake(self):
+    def test_cubemap_render_publishes_success_only_after_faces(self):
+        self.assertIn("gX_I1 gX_Cubemap_RenderEx", self.cubemap)
+        self.assertIn("gX_I1 success = 1;", self.cubemap)
+        self.assertIn("if (!gX_RHI_FBO_IsComplete())", self.cubemap)
+        self.assertIn("if (success)\n        gX_RHI_Tex_GenMipmap", self.cubemap)
+        self.assertIn("return success;", self.cubemap)
+
+    def test_probe_readiness_requires_generation(self):
+        self.assertIn("probeGeneration", self.draw)
+        self.assertIn("bakedGeneration", self.draw)
+        self.assertIn("probeOk", self.draw)
+        self.assertIn("check->bakedGeneration", self.draw)
+        self.assertIn("PROBE_STATE:", self.draw)
+
+    def test_clear_scene_invalidates_retained_grid(self):
+        start = self.scene.index("gX_RendererGFX_ClearScene")
+        end = self.scene.index("return 0;", start)
+        self.assertIn("gX_RendererGFX_Reflection_InvalidateScene(gfx)",
+                      self.scene[start:end])
+
+    def test_gate_checks_reset_rebake_and_probe_state(self):
         self.assertIn("GX_GFX_PRESET_RELOAD", self.gate)
         self.assertIn("REFLECTION_CAPTURE_RESET:", self.gate)
         self.assertIn('stale_log.count("probe grid:") < 2', self.gate)
         self.assertIn("GX_PROBE_GRID", self.gate)
+        self.assertIn("PROBE_STATE", self.gate)
+        self.assertIn("probe_state", self.gate)
+        self.assertIn("probe_gen=", self.gate)
 
 
 if __name__ == "__main__":

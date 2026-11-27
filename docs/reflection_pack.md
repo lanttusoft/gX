@@ -450,12 +450,14 @@ current routing invariants and a separate, unimplemented optional-camera policy.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
   env, planar fallback, and SSR env. One allocated probe bakes per eligible
-  draw frame at frame 30 or later, until all allocated probes are ready; the
-  grid is then static. `GX_PROBE_REFRESH=N` re-bakes one probe every N frames,
-  round-robin, and can run without a consumer. A successful preset load
-  deletes the grid and the next update rebakes it; built-in `ClearScene`
-  transitions do not invalidate it. Moving lights or models does not
-  invalidate the grid by itself. With the grid on, `GX_PROBE_BLEND` defaults on: the nearest
+  draw frame at frame 30 or later, until all allocated probes hold a
+  successful six-face capture in the current scene generation; the grid is
+  then static. `GX_PROBE_REFRESH=N` re-bakes one probe every N frames,
+  round-robin, only while a consumer exists. A successful preset load or a
+  built-in `ClearScene` transition invalidates the grid; the next update
+  rebakes it. A failed bake clears that probe's readiness and the grid falls
+  back to the environment path instead of sampling a partial cube. Moving
+  lights or models still does not invalidate the grid by itself. With the grid on, `GX_PROBE_BLEND` defaults on: the nearest
   probe is sampled on the normal material map, the second-nearest on unit 31,
   and its weight falls from 0.5 at the bisector to 0 over a 3m distance gap.
   `GX_PROBE_BLEND=0` restores the MVP-1 nearest-only path.

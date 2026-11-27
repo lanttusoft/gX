@@ -419,7 +419,7 @@ gX_I0 gX_RendererGFX_IBL_PrepareSkyCube(gX_RendererGFX *gfx)
     g_cubemap_hasLocal = 0;
     g_cubemap_sky_only = 1;
     g_cubemap_render_size = size;
-    gX_Cubemap_RenderEx(gfx->ibl.skyCube, size,
+    gX_I1 skyOk = gX_Cubemap_RenderEx(gfx->ibl.skyCube, size,
         (gX_F32v3){0.0f, 0.0f, 0.0f},
         (gX_F32v3){0.0f, 0.0f, 0.0f},
         gfx_cubemap_draw_face, fbo, depthRbo);
@@ -427,8 +427,12 @@ gX_I0 gX_RendererGFX_IBL_PrepareSkyCube(gX_RendererGFX *gfx)
     g_cubemap_render_size = 0;
     gX_RHI_FBO_Delete(fbo);
     gX_RHI_RBO_Delete(depthRbo);
-    gfx->ibl.skyCubeReady = 1;
-    gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL sky cube captured (%ux%u)", size, size);
+    //ai: GX-I173 — never publish a partially written sky cube as ready.
+    gfx->ibl.skyCubeReady = skyOk;
+    if (skyOk)
+        gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL sky cube captured (%ux%u)", size, size);
+    else
+        gX_TraceLog_GFX(gX_LOG_WARNING, "IBL sky cube capture failed (%ux%u)", size, size);
 }
 
 //ai: E5 layered point shadows — selected by the preset/editor field, the
@@ -1433,15 +1437,18 @@ gX_I0 gX_RendererGFX_Reflection_InvalidateScene(gX_RendererGFX *gfx)
         gfx->reflection.probes[pi].depthRbo = 0;
         gfx->reflection.probes[pi].cube.id = 0;
         gfx->reflection.probes[pi].baked = false;
+        gfx->reflection.probes[pi].bakedGeneration = 0;
         gfx->reflection.probes[pi].skyOnly = false;
     }
     gfx->reflection.probeCount = 0;
     gfx->reflection.probesReady = false;
     gfx->reflection.nextProbe = 0;
     gfx->reflection.filledThisFrame = false;
+    gfx->reflection.probeGeneration++;
     gX_TraceLog_GFX(gX_LOG_NOTICE,
-        "REFLECTION_CAPTURE_RESET: frame=%llu probes=0 cube=0",
-        (unsigned long long)maindata.frameCount);
+        "REFLECTION_CAPTURE_RESET: frame=%llu probes=0 cube=0 generation=%u",
+        (unsigned long long)maindata.frameCount,
+        gfx->reflection.probeGeneration);
 }
 
 //ai: GX-I168 — release the sampleable per-plane capture depth.
@@ -3133,13 +3140,13 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             (gX_F32)gfx->sky.color.b / 255.0f
         };
 
-        gX_Cubemap_RenderEx(gfx->reflection.dynamicCubemap, gfx->reflection.cubeSize,
-                            cubePos, clearCol,
+        gX_I1 cubeOk = gX_Cubemap_RenderEx(gfx->reflection.dynamicCubemap,
+                            gfx->reflection.cubeSize, cubePos, clearCol,
                             &gfx_cubemap_draw_face,
                             gfx->reflection.cubeFboID, gfx->reflection.cubeDepthRbo);
         //ai: retain the capture origin rather than reconstructing it per receiver plane.
         gfx->reflection.dynamicCapturePosition = cubePos;
-        gfx->reflection.dynamicSkyOnly = !g_cubemap_hasLocal;
+        gfx->reflection.dynamicSkyOnly = cubeOk && !g_cubemap_hasLocal;
 
         // Restore specular for main render
         gX_Shader_SetValue_Int(gfx->shader.shader, gfx->shader.locations.enableLightingSpecularLoc,
@@ -3153,7 +3160,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         //opencode: reflection audit — the 6 faces just rendered; consumers
         //   gate on this (not sticky cubeReady) so skipped frames fall back
         //   to the sky LUT instead of sampling stale faces.
-        gfx->reflection.cubeUpdatedThisFrame = true;
+        gfx->reflection.cubeUpdatedThisFrame = cubeOk;
 
         GX_PROFILE_ZONE_END("gfx:cubemap");
         }
@@ -3183,7 +3190,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             const gX_I8 *refreshHook = getenv("GX_PROBE_REFRESH");
             gX_I32 refreshEvery = (refreshHook && atoi((const char *)refreshHook) > 0)
                 ? (gX_I32)atoi((const char *)refreshHook) : 0;
-            gX_I1 needRefresh = (!needBake && refreshEvery > 0
+            gX_I1 needRefresh = (!needBake && haveConsumer && refreshEvery > 0
                 && (maindata.frameCount % (gX_U64)refreshEvery) == 0);
             if (needBake || needRefresh) {
                 gX_U32 pi = gfx->reflection.nextProbe % gfx->reflection.probeCount;
@@ -3204,11 +3211,14 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 };
                 g_cubemap_gfx = gfx;
                 g_cubemap_hasLocal = 0;
-                gX_Cubemap_RenderEx(probe->cube, gfx->reflection.probeSize,
-                    probe->pos, probeClear,
+                gX_I1 probeOk = gX_Cubemap_RenderEx(probe->cube,
+                    gfx->reflection.probeSize, probe->pos, probeClear,
                     &gfx_cubemap_draw_face,
                     probe->fboID, probe->depthRbo);
-                probe->skyOnly = !g_cubemap_hasLocal;
+                probe->baked = probeOk;
+                probe->bakedGeneration = probeOk
+                    ? gfx->reflection.probeGeneration : 0;
+                probe->skyOnly = probeOk && !g_cubemap_hasLocal;
                 gX_Shader_SetValue_Int(gfx->shader.shader, gfx->shader.locations.enableLightingSpecularLoc,
                     gfx->state.ENABLE_LIGHTING_SPECULAR ? 1 : 0);
                 gX_Shader_SetValue_Int(gfx->shader.shader, gfx->shader.locations.enableReflectionsLoc,
@@ -3218,15 +3228,28 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_V2(gfx->shader.shader, gfx->shader.locations.taaJitterLoc,
                     gfx->taa.jitter);
                 GX_PROFILE_ZONE_END("gfx:probe");
-                probe->baked = true;
                 gfx->reflection.nextProbe = (pi + 1) % gfx->reflection.probeCount;
-                if (!needRefresh) {
-                    gX_I1 allBaked = true;
-                    for (gX_U32 qi = 0; qi < gfx->reflection.probeCount; qi++) {
-                        if (!gfx->reflection.probes[qi].baked) { allBaked = false; break; }
+                //ai: GX-I173 — readiness requires every allocated probe to
+                //    hold a successful capture from the current generation.
+                gX_I1 allBaked = true;
+                for (gX_U32 qi = 0; qi < gfx->reflection.probeCount; qi++) {
+                    gX_RendererGFX_Probe *check = &gfx->reflection.probes[qi];
+                    if (!check->baked
+                        || check->bakedGeneration
+                            != gfx->reflection.probeGeneration) {
+                        allBaked = false;
+                        break;
                     }
-                    gfx->reflection.probesReady = allBaked;
                 }
+                gfx->reflection.probesReady = allBaked;
+                if (getenv("GX_T_PROBE_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PROBE_STATE: frame=%llu index=%u ok=%d "
+                        "ready=%d generation=%u",
+                        (unsigned long long)maindata.frameCount, pi,
+                        probeOk ? 1 : 0,
+                        gfx->reflection.probesReady ? 1 : 0,
+                        gfx->reflection.probeGeneration);
             }
         }
     }

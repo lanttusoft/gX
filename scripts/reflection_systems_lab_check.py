@@ -35,6 +35,11 @@ STATS = re.compile(
     r"REFLECTION_SOURCE_MAP: frame=(\d+) none=(\d+) planar=(\d+) "
     r"ssr=(\d+) probeA=(\d+) probeB=(\d+) dynamic=(\d+) sky=(\d+) "
     r"ibl=(\d+) fallback=(\d+)")
+PROBE_STATE = re.compile(
+    r"PROBE_STATE: frame=(\d+) index=(\d+) ok=(\d+) ready=(\d+) "
+    r"generation=(\d+)")
+PROBE_RESET = re.compile(
+    r"REFLECTION_CAPTURE_RESET: frame=(\d+) probes=0 cube=0 generation=(\d+)")
 
 
 def capture(run, tag="lab", extra_env=None, frame=FRAME):
@@ -45,6 +50,7 @@ def capture(run, tag="lab", extra_env=None, frame=FRAME):
         "GX_T_REFLECTION_SOURCE_MAP": "1",
         "GX_T_REFLECTION_SOURCE_STATS": "1",
         "GX_T_REFLECTION_F0": "1",
+        "GX_T_PROBE_TRACE": "1",
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
         "GX_T_BLOOM": "0",
         "GX_T_TAA": "0",
@@ -82,6 +88,37 @@ def capture(run, tag="lab", extra_env=None, frame=FRAME):
     }, log
 
 
+def reset_generation(log):
+    resets = [int(gen) for _frame, gen in PROBE_RESET.findall(log)]
+    if not resets:
+        raise RuntimeError("capture reset trace missing")
+    return resets[-1]
+
+
+def probe_state(log, label):
+    resets = [int(gen) for _frame, gen in PROBE_RESET.findall(log)]
+    if not resets:
+        raise RuntimeError(f"{label}: capture reset trace missing")
+    generation = resets[-1]
+    rows = [(int(frame), int(index), int(ok), int(ready), int(gen))
+        for frame, index, ok, ready, gen in PROBE_STATE.findall(log)]
+    current = [row for row in rows if row[4] == generation]
+    if len({row[1] for row in current if row[2] == 1}) < 4:
+        raise RuntimeError(
+            f"{label}: fewer than four successful probe bakes in generation "
+            f"{generation}")
+    seen = set()
+    for _frame, index, ok, ready, _gen in current:
+        if ok == 1:
+            seen.add(index)
+        if ready == 1 and len(seen) < 4:
+            raise RuntimeError(
+                f"{label}: probe grid became ready before four bakes")
+    if not current or current[-1][3] != 1:
+        raise RuntimeError(f"{label}: probe grid never became ready")
+    return generation, len(current)
+
+
 def main():
     global OUT
     parser = argparse.ArgumentParser(description=__doc__)
@@ -92,6 +129,9 @@ def main():
     run = Path(tempfile.mkdtemp(prefix="run_", dir=OUT))
     try:
         stats, lab_log = capture(run)
+        # The direct lab does not enable GX_PROBE_GRID; only the reload arm
+        # owns the probe-grid witness. Keep its reset generation as baseline.
+        lab_generation = reset_generation(lab_log)
         if stats["planar"] < MIN_PLANAR:
             raise RuntimeError(f"planar tier too weak ({stats['planar']})")
         if stats["ssr"] < MIN_SSR:
@@ -112,6 +152,10 @@ def main():
             raise RuntimeError("preset reload did not reset reflection captures")
         if stale_log.count("probe grid:") < 2:
             raise RuntimeError("preset reload did not rebake the probe grid")
+        reload_generation, reload_states = probe_state(stale_log, "reload")
+        if reload_generation <= lab_generation:
+            raise RuntimeError(
+                "preset reload did not advance the probe generation")
         if stale_stats["planar"] < MIN_PLANAR:
             raise RuntimeError(
                 f"reload planar tier too weak ({stale_stats['planar']})")
@@ -124,6 +168,8 @@ def main():
         print("REFLECTION_SYSTEMS_LAB_CHECK: PASS "
               f"planar={stats['planar']} ssr={stats['ssr']} "
               f"dynamic={stats['dynamic']} fallback={stats['fallback']} "
+              f"probe_gen={lab_generation}/{reload_generation} "
+              f"probe_states={reload_states} "
               "reset=1 rebaked=1")
         return 0
     except (OSError, RuntimeError) as error:

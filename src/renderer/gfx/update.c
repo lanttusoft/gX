@@ -1893,6 +1893,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gfx->reflection.probes[pi].fboID = pfbo;
                 gfx->reflection.probes[pi].depthRbo = pdepth;
                 gfx->reflection.probes[pi].baked = false;
+                gfx->reflection.probes[pi].bakedGeneration = 0;
                 //ai: only a completed capture can establish direction-only content.
                 gfx->reflection.probes[pi].skyOnly = false;
                 made++;

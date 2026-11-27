@@ -254,8 +254,8 @@ class ProbeBoxContract(unittest.TestCase):
                         callback.index("g_cubemap_hasLocal = 1;"))
         self.assertLess(callback.index("g_cubemap_hasLocal = 1;"),
                         callback.index("gX_RendererGFX_Model_Draw(m"))
-        self.assertIn("dynamicSkyOnly = !g_cubemap_hasLocal;", draw)
-        self.assertIn("probe->skyOnly = !g_cubemap_hasLocal;", draw)
+        self.assertIn("dynamicSkyOnly = cubeOk && !g_cubemap_hasLocal;", draw)
+        self.assertIn("probe->skyOnly = probeOk && !g_cubemap_hasLocal;", draw)
         shader = (root / "resources/shader/standard.frag").read_text()
         #ai: GX-I173 — the helper is split into a mode variant and a global
         #    wrapper; the curved samplers pass an explicit exact flag.

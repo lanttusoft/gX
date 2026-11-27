@@ -161,13 +161,14 @@ cleanup:
     gX_GL_State_Pop();
 }
 
-gX_I0 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
+gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
                            gX_F32v3 position, gX_F32v3 clearColor,
                            gX_Cubemap_DrawFace drawFn,
                            gX_U32 fbo, gX_U32 depthRbo)
 {
-    if (cubemap.id == 0 || !drawFn || size == 0) return;
+    if (cubemap.id == 0 || !drawFn || size == 0) return 0;
 
+    gX_I1 success = 1;
     gX_GL_State_Push();
     gX_U32 prevFbo = gX_RHI_GetDrawFBO();
 
@@ -178,6 +179,7 @@ gX_I0 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
         useDepth = gX_RHI_RBO_Create(size, size, gX_RHI_DEPTH_COMPONENT24);
         useFbo = gX_RHI_FBO_Create(0, 0, "cubemap_faces");
         if (!useFbo || !useDepth) {
+            success = 0;
             goto cleanup;
         }
         gX_RHI_BindFBO(useFbo);
@@ -200,6 +202,10 @@ gX_I0 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
     gX_I1 seamless = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
     for (int face = 0; face < 6; face++) {
         gX_RHI_FBO_AttachCubeFace(cubemap.id, face);
+        if (!gX_RHI_FBO_IsComplete()) {
+            success = 0;
+            break;
+        }
         gX_RHI_Viewport(0, 0, (gX_I32)size, (gX_I32)size);
         gX_F32v3 faceColor = faceDebug ? faceDebugColors[face] : clearColor;
         gX_RHI_ClearColor(faceColor.x, faceColor.y, faceColor.z, 1.0f);
@@ -228,7 +234,8 @@ gX_I0 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
         gx_cubemap_hdr_dump(size, face);
     }
 
-    gX_RHI_Tex_GenMipmap(cubemap.id, gX_RHI_TEXTURE_CUBE_MAP);
+    if (success)
+        gX_RHI_Tex_GenMipmap(cubemap.id, gX_RHI_TEXTURE_CUBE_MAP);
 cleanup:
     //opencode: converge owned-resource release and state restoration so the
     //   static GL scope audit sees one Pop for the one Push.
@@ -238,4 +245,5 @@ cleanup:
     }
     gX_RHI_BindFBO(prevFbo);
     gX_GL_State_Pop();
+    return success;
 }

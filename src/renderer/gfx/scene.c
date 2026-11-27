@@ -126,6 +126,9 @@ gX_I32 gX_RendererGFX_ClearScene(gX_RendererGFX *gfx)
     {
         if (gfx->maps.meta[i].USED) gfx->maps.meta[i].USED = false;
     }
+    //ai: GX-I173 — scene-owner transitions are scene changes too; a retained
+    //    probe grid must not carry the previous scene's content.
+    gX_RendererGFX_Reflection_InvalidateScene(gfx);
     return 0;
 }
 
