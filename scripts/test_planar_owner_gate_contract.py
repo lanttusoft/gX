@@ -99,7 +99,11 @@ class PlanarOwnerGateContract(unittest.TestCase):
         self.assertIn("curvedNormalWeight", self.standard)
         self.assertIn("curvedNormalWeightLoc", self.model)
         self.assertIn("weight=", self.gate)
+        self.assertIn("default_weight=", self.gate)
         self.assertIn("hit_count", self.gate)
+        self.assertIn("GX_T_CURVED_DIR_DEBUG", self.gate)
+        self.assertIn("seam_metric", self.gate)
+        self.assertIn("seam=", self.gate)
 
 
 if __name__ == "__main__":

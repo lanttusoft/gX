@@ -223,7 +223,9 @@ default off remains.
 
 **CPU seam witness (2026-11-27).** `test_probe_box_contract.py` samples a
 180×360 direction grid: the exact ray/AABB lookup's maximum adjacent angular
-step is 1.51°, versus 50.92° for the legacy component-wise box. This is a
-direction-field continuity proof, not GPU cubemap content or an eroded
-sphere-ROI witness; the remaining horizontal band still needs the latter
-before any content attribution.
+step is 1.51°, versus 50.92° for the legacy component-wise box. The GPU
+direction-encoded HDR arm adds an alpha-sentinel sphere ROI: exact p99.9
+5.67° / max 9.48° versus legacy p99.9 85.01° / max 100.76°. This is
+direction-field continuity, not cubemap radiance; the remaining horizontal
+band is consistent with content, but the independent sky/ground-transition
+variation is still open.

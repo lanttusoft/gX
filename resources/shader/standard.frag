@@ -64,6 +64,10 @@ uniform int planarOwnerId = 0;
 uniform int planarWeightDebug = 0;
 //ai: GX-I173 — diagnostic curved normal-alignment confidence, default off.
 uniform int curvedNormalWeight = 0;
+//ai: GX-I173 — diagnostic direction-encoded curved lookup, default off.
+uniform int curvedDirDebug = 0;
+vec3 gX_CurvedDirDebugColor = vec3(0.0);
+int gX_CurvedDirDebugValid = 0;
 //ai: GX-I168 phase 1 — opt-in beauty gate. R=plane id+1, G=position
 //    confidence, B=surface-normal alignment. A gate-enabled draw must find
 //    its own id and a confident G*B sample or planar is disabled.
@@ -1310,6 +1314,10 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         vec3 pSampleDir = gX_Probe_BoxDirectionMode(fs_in.fragPosition,
             envRefDir, cubePos, cubeSize, gXProbeSkyOnlyA, envExact);
         vec3 cref = texture(cubeMap, pSampleDir).rgb;
+        if (nonPlanarReflection == 1) {
+            gX_CurvedDirDebugColor = normalize(pSampleDir) * 0.5 + 0.5;
+            gX_CurvedDirDebugValid = 1;
+        }
         traceSampleDirection = normalize(pSampleDir);
         traceSampleA = cref;
         traceBlendedSample = cref;
@@ -2468,5 +2476,8 @@ void main() {
     }
     if (reflectionDebug == 1)
         finalColor = vec4(gX_ReflectionSourceColor(reflectionSource), 1.0);
+    //ai: GX-I173 — raw direction/alpha sentinel for the HDR seam witness.
+    if (curvedDirDebug == 1 && gX_CurvedDirDebugValid == 1)
+        finalColor = vec4(gX_CurvedDirDebugColor, 0.321);
 }
 #endif // GX_GLFW_FRAG

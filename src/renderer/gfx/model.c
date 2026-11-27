@@ -2644,6 +2644,13 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_Shader_SetValue_Int(shaderProg,
                 rshader->locations.curvedNormalWeightLoc, weightOn ? 1 : 0);
         }
+        if (rshader->locations.curvedDirDebugLoc >= 0) {
+            const gX_I8 *dirDebug = getenv("GX_T_CURVED_DIR_DEBUG");
+            gX_I1 debugOn = dirDebug && dirDebug[0]
+                && strcmp((const char *)dirDebug, "0") != 0;
+            gX_Shader_SetValue_Int(shaderProg,
+                rshader->locations.curvedDirDebugLoc, debugOn ? 1 : 0);
+        }
         //opencode: non-planar reflection — per-fragment local plane + the
         //   global mirror plane the RT was rendered from. Uploaded for
         //   every planar-reflection model (its own plane matches the

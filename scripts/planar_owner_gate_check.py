@@ -107,6 +107,27 @@ def green_mask(image):
     return (green > 150.0) & (green > red + 60.0) & (green > blue + 60.0)
 
 
+def seam_metric(image):
+    mask = np.abs(image[..., 3] - 0.321) < 0.01
+    eroded = mask.copy()
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1),
+                   (1, 1), (-1, -1), (1, -1), (-1, 1)):
+        eroded &= np.roll(mask, (dy, dx), (0, 1))
+    direction = image[..., :3] * 2.0 - 1.0
+    length = np.linalg.norm(direction, axis=2)
+    direction /= np.maximum(length[..., None], 1.0e-6)
+    values = []
+    for dy, dx in ((1, 0), (0, 1)):
+        pair = eroded & np.roll(eroded, (dy, dx), (0, 1))
+        left = direction[pair]
+        right = np.roll(direction, (dy, dx), (0, 1))[pair]
+        dot = np.clip((left * right).sum(axis=1), -1.0, 1.0)
+        values.append(np.degrees(np.arccos(dot)))
+    values = np.concatenate(values)
+    return (float(np.percentile(values, 99.9)), float(values.max()),
+        int(mask.sum()))
+
+
 def green_fraction(image):
     return float(green_mask(image).mean())
 
@@ -221,6 +242,27 @@ def main():
             "curved normal-weight witness has no photo-hit/miss split: "
             f"hit={hit_count} miss={miss_count}")
 
+    #ai: GX-I173 — direction-encoded HDR sentinel arm. The alpha sentinel
+    #    isolates the curved sphere; the eroded ROI removes its silhouette.
+    direction_document = curved_ssr_document(True, False)
+    dir_exact, _ = owner.capture(run, "seam_exact", direction_document,
+        owner=True, coverage=False,
+        extra_env={"GX_T_CURVED_DIR_DEBUG": "1"})
+    dir_legacy, _ = owner.capture(run, "seam_legacy", direction_document,
+        owner=True, coverage=False,
+        extra_env={"GX_T_CURVED_DIR_DEBUG": "1",
+                   "GX_T_CURVED_LEGACY_BOX": "1"})
+    exact_p999, exact_max, exact_mask = seam_metric(dir_exact)
+    legacy_p999, legacy_max, legacy_mask = seam_metric(dir_legacy)
+    if exact_mask < 1000 or legacy_mask != exact_mask:
+        raise RuntimeError(
+            "direction seam mask missing or mismatched: "
+            f"exact={exact_mask} legacy={legacy_mask}")
+    if exact_p999 >= 10.0 or legacy_p999 <= 30.0:
+        raise RuntimeError(
+            "direction seam witness failed: "
+            f"exact_p99.9={exact_p999:.2f} legacy_p99.9={legacy_p999:.2f}")
+
     ssr_off, _ = capture(run, "ssr_off", curved_fixture(True, False, True),
         gate=False)
     ssr_planar_off, _ = capture(run, "ssr_planar_off",
@@ -245,6 +287,7 @@ def main():
           f"curved_ssr=green{green_on:.4f}/{green_off:.4f} "
           f"weight={hit_count}/{miss_count} "
           f"default_weight={default_hit}/{default_miss} "
+          f"seam={exact_p999:.2f}/{legacy_p999:.2f} "
           f"ssr_control={ssr_control['pixels']}px ssr_gate=identity")
     return 0
 

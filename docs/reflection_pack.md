@@ -454,7 +454,10 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   but a lab beauty A/B changed only 344 ball pixels >2, so it is not a
   production default. The CPU seam witness reports a 1.51° maximum adjacent
   step for the exact lookup versus 50.92° for the legacy box over a 180×360
-  direction grid; GPU cubemap-content/ROI attribution remains open.
+  direction grid. The GPU HDR direction-encoded arm reports exact p99.9
+  5.67° / max 9.48° versus legacy p99.9 85.01° / max 100.76° on an eroded
+  alpha-sentinel sphere ROI. The direction field is continuous; radiance/
+  sky-transition attribution remains open.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
   env, planar fallback, and SSR env. One allocated probe bakes per eligible
