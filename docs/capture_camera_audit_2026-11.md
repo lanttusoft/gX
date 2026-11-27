@@ -1,0 +1,88 @@
+# Offscreen capture camera ownership audit — 2026-11-27
+
+Read-only review by **GPT-6.2 Sol (`openai/gpt-6.2-sol`)** at `7e951f9`,
+with the planar-sky change landed in `156c862`. Source and display-free checks
+only; no build, GPU gate or repository edit was performed by the reviewer.
+The audit covers the GFX frame graph, the renderer entry points that feed or
+share capture code, and adjacent shadow/depth producers.
+
+## Verdict
+
+**No P0 established.** The planar-sky fix is correct: at the normal capture
+extent, sky and models use the same reflected forward/up, vertical FOV and
+storage orientation. A roll or tilted plane does not require another UV flip.
+The supplied gate detects the original wrong-camera route, but its single
+sky-colour patch does not establish per-ray registration or state restoration.
+
+The highest-value follow-up is to stop mirror and cubemap geometry from
+reading the **main view's** screen-space lighting: the Forward+ light grid,
+SSAO and contact-shadow maps were built for the main camera, not the capture
+view.
+
+## Findings
+
+| Priority | Finding |
+|---|---|
+| **P1 C01** | **Capture geometry consumes main-view screen-space inputs.** `gfx_pipeline.c:1882-1889` schedules reflections before this view's grid. The standard program keeps `clusteredEnabled`, `enableSSAO` and contact enabled; the mirror/cubemap setup overrides camera/lighting but not those consumers. Light tiles are indexed by capture pixel but built for the main view; AO/contact sample `gl_FragCoord / resolution`. Cube model draws can also bind the AO texture themselves. Scope `clusteredEnabled=0`, `enableSSAO=0` and `enableContact=0` around capture geometry and use the nonclustered lights. Decide world-space sun/CSM coverage for reflection/probe views separately. |
+| **P1 C02** | **Tagged SSR aux has mixed plane ownership.** The pair loop writes A's `reflection.mvp` but the shared normal/distance ends with B. With aux enabled, `planarCount==0 && Mirror_Active` admits the pair without a current A write, binding A's color/D24/VP with B's `n,d`. `GX_PLANAR_BOUNCES=2` reuses the chosen plane's D24 for both captures, clears/writes it again, and leaves the first stamp valid; SSR coverage can then compare against a depth map that includes later content. Fail closed for tagged aux or bind one current A tuple including `n,d`; give bounce its own D24 or keep the first D24 immutable and decline bounce depth claims. |
+| **P1 C03** | **Legacy forward dynamic-cube reader invents the eye.** The producer reflects once across the first eligible plane and records that position. Default forward binding mirrors `camera.camera3D.position` across each receiver's plane and admits `cubeReady` without a current completed cube. Reuse the recorded producer position only with the matching completed texture; keep the legacy box math separate and measure the delta before changing default source selection. |
+| **P1 C04** | **Hybrid SDF uses the gameplay camera against render-camera buffers.** All nonzero `hybridMode` paths use `camera.camera3D`, while GFX refreshes `camera.render3D` and opaque/SSR use it. Under view shake, SDF silhouettes, depth comparisons, normals and vector ownership name different rays. Pass the host render camera and source projection/jitter to all depth-sharing modes; keep standalone/backdrop camera selection separate. |
+| **P1 C05** | **IBL BRDF LUT reads inverted roughness.** The producer integrates `roughness=fragTexCoord.y`; the consumer looks up `(NdotV, rough)` in native storage. A `.1` material receives `.9` coefficients while sampling the low-roughness prefilter mip. Fix exactly one edge, preferably write roughness increasing with native V; add a two-row numeric oracle and an asymmetric roughness-ramp PBR fixture. |
+| P2 C06 | Planar target scope leaks: the initial `BeginTexture` has no matching end; procedural sky pushes/pops its own target; the later begin ends at the capture end or a failure exit. `BeginTexture`/`EndTexture` do not preserve nested FBOs, viewport, projection or scissor. Balance the initial clear for sky/flat arms and own the dedicated FBO clear/buffer selection in its bound scope. |
+| P2 C07 | Cubemap and IBL setup leak state outside their advertised captures: seamless filtering is enabled outside the saved cap set; sky-only callback leaves RHI ortho installed; IBL binds its own FBO before saving state and deletes it on success; convolution loses split read bindings. Use true caller FBOs and local RHI matrix snapshots; establish known clear/scissor/write-mask state inside the capture. |
+| P2 C08 | Sky/fog angular convention is correct; seam, source and per-view freshness are weaker. RT loader clamps both axes; water accepts age-one sky LUT; `skyLutFrame` has no texture generation; fog keys by frame + fog texture, not producing view/sky generation. Match longitude wrap and token to the admitted sky/base generation. |
+| P2 C09 | Projection/jitter differs at composition boundaries: water DrawTo supplies unjittered P against jittered scene depth; contact/SSAO use unjittered matrices against raster jitter; planar sky receives RT aspect while geometry/VP/coverage/fog recompute from scene extent (currently equal). Pin active draw jitter where shared depth is consumed/written and label unjittered sky/overlay policy. |
+| P2 C10 | Raymarch cube API has the face camera but not a face-sized projection; point-shadow non-90° FOV is incompatible with canonical sampling. Use one face-size ortho quad with 90° face rays when RM is next used; validate/canonicalize point-shadow FOV or supply matching projections. |
+| P2 C11 | `GX_PLANAR_VIEW` tests handles, not current-capture freshness; it blits a scene-sized source rectangle and presents through the normal pipeline. `planar-sky-check` repeats an ROI mean, not a pixelwise exact frame. Gate-check a current capture/own extent or dump raw plane color+D24; include source closure in content-cache inputs. |
+
+## Capture matrix summary
+
+- **Main scene, SSR, water, fog:** current DrawTo `camera.render3D` with matching
+  `camera.renderView`, scene aspect/clips and standard jitter.
+- **Planar color/geometry:** literal reflected camera per plane; procedural sky
+  uses the same reflected basis. Stored VP and coverage use the same unjittered
+  projection; forward sampling uses the capture VP without an extra flip.
+- **Planar owner/coverage:** owner = main camera, raster list; coverage =
+  reflected camera with a temporary depth-shader VP. The owner map's screen UV
+  expects the main view; the coverage depth expects the mirror VP.
+- **Dynamic cube / probe / IBL:** square 90° face cameras with canonical
+  `+X,-X,+Y,-Y,+Z,-Z` targets and `-Y,-Y,+Z,-Z,-Y,-Y` ups. Sky is rotation-only
+  from the canonical face basis, independent of the face eye.
+- **SSR normal/material/source/Hi-Z:** main camera and jitter; auxiliary/terminal
+  planar paths use the producer tuple. No extra camera render.
+- **Sky/fog LUTs:** rotation-only main basis for sky; fog keeps the main
+  position for positional fog; both store bottom row `+Y`, yaw from `+X`.
+- **Hybrid SDF:** currently gameplay camera; see C04.
+- **Sun/CSM/point/spot:** world-space light cameras, independent of the view
+  capture; point/spot faces use canonical 90° bases.
+
+## Verification and sequencing
+
+Existing gates: `planar-sky-check` pins the repaired vs legacy planar sky at
+960x600 and a repeat mean; `reflect-check` covers reflection fidelity and cube
+orientation; `planar-owner-gate-check`, `planar-capture-check`,
+`planar-ssr-fallback-check`, `ssr-aux-plane-check` and `mirror-check` cover
+ownership/routes; `reflection-systems-lab-check` covers tier counts and probe
+generation.
+
+The first hardening slice should:
+
+1. Scope `clusteredEnabled=0`, `enableSSAO=0` and `enableContact=0` around
+   mirror and cubemap geometry; keep world-space lights/shadows.
+2. Balance the planar target scope and own the dedicated FBO clear/buffer
+   selection.
+3. Extend `planar-sky-check` with a rolled/tilted planar arm, odd aspect
+   (`961x601`), asymmetric sky marker and off-centre landmark/depth projections
+   against a CPU ray oracle; mutate the mirror up/aspect/camera independently.
+4. Re-run `reflect-check-fast`, `planar-owner-gate-check`, `view-effect-check`
+   and `cluster-schedule-check`.
+
+Separate follow-ups: C02 tagged pair/bounce depth; C03 dynamic origin and face
+state; C04 hybrid render camera; C05 BRDF roughness; C06-C11 state/freshness/
+jitter/point-shadow audit items.
+
+## Scope
+
+No renderer rewrite, default/preset change or asset intake is proposed. This is
+a camera/ownership audit, not a claim that every capture path is visually
+certified.

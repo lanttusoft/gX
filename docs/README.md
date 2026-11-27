@@ -151,6 +151,7 @@ Start here:
 - [Shadow systems audit — 2026-11-26](shadow_systems_audit_2026-11.md) — CSM/point/spot/cookie/fog producers, admission, caster/bias and gate gaps; high debt, no P0.
 - [RHI boundary audit — 2026-11-25](rhi_boundary_audit_2026-11.md) — GL façade vs single owner, sampler/FBO/state/shader-cache debt and the first bridge fixtures; no P0.
 - [Reflection-pack debt audit — 2026-11-26](reflection_debt_audit_2026-11.md) — planar/SSR source-vs-receiver ownership, capture lifetime and gate gaps; high debt, no P0.
+- [Offscreen capture camera ownership audit — 2026-11-27](capture_camera_audit_2026-11.md) — mirrored-sky fix confirmed; P1 screen-space capture inputs, tagged SSR/plane and dynamic-cube origin debt; no P0.
 - [OBJ n-gon and sync-shape loading audit — 2026-11-27](obj_loading_audit_2026-11.md) — fixed-array P0 fixed; emitted shape ranges, overlong-line guard, regressions and remaining P1/P2 loader debt.
 - [Planar-to-SSR fallback audit — 2026-11-25](planar_ssr_fallback_audit_2026-11.md) — masked one-terminal-hit fallback, capture depth vs ownership and committed-route source map; ownership slice landed.
 - [Reflection and normal-map contract](reflection_normal_contract.md) — geometric vs shading normal, planar/SSR/IBL spaces and detail-normal rules.
