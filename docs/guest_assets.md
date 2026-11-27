@@ -58,6 +58,12 @@ index already makes an unstructured model pile searchable.
 - Roots are registered through the path system (`src/common/path.c` —
   `gX_Path_Init` / `gX_Path_AddSearchDir`), **after** `gX_Path_Init` so
   they never enter the shader compiler's include-path chain.
+- Recursive asset scans do **not** follow symlinked/reparse-point
+  directories, so a guest root containing `loop -> parent` (or a symlink to
+  `/`) cannot make the browser recurse forever. Symlinked files still index
+  normally. The guard is in the vendored `LoadDirectoryFilesEx` /
+  `GetDirectoryFileCountEx` walk and is covered by `--test-only`.
+
 - **Fallback-only priority**: guests are appended after the default dirs,
   so gX's own resources always win. A guest file can never shadow an
   engine asset — in particular a guest shader can never replace gX's

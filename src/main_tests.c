@@ -30,6 +30,9 @@
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 #include "common/alloc.h"
 #include "common/error.h"
@@ -72,6 +75,7 @@
 #include "common/enum.h"
 #include "settings.h"
 #include "wrappers/model.h"
+#include "wrappers/file.h"
 #include "wrappers/text.h"
 #include "wrappers/camera.h"
 #include "wrappers/input.h"
@@ -2254,6 +2258,47 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "MODEL OBJ parse tests: all passed");
     return errors;
+}
+
+//ai: GX-I177 — recursive asset scans must skip symlinked directories; a
+//    guest root containing loop -> parent must not recurse forever.
+static gX_I32 gX_Tests_DirectoryLoopGuard(gX_I0) {
+#if defined(_WIN32)
+    return 0;
+#else
+    gX_I32 errors = 0;
+    gX_I8 root[256];
+    gX_I8 model[320];
+    gX_I8 file[384];
+    gX_I8 link[384];
+    snprintf(root, sizeof(root), "/tmp/gx_dir_loop_%ld", (long)getpid());
+    rmdir(root);
+    if (mkdir(root, 0700) != 0) return 1;
+    snprintf(model, sizeof(model), "%s/model", root);
+    if (mkdir(model, 0700) != 0) { rmdir(root); return 1; }
+    snprintf(file, sizeof(file), "%s/real.glb", model);
+    FILE *fp = fopen(file, "wb");
+    if (!fp) { rmdir(model); rmdir(root); return 1; }
+    fputs("x", fp);
+    fclose(fp);
+    snprintf(link, sizeof(link), "%s/loop", model);
+    if (symlink(root, link) != 0) {
+        unlink(file); rmdir(model); rmdir(root); return 1;
+    }
+    gX_I32 count = gX_File_Directory_CountRecursive(model, "FILES*.glb");
+    if (count != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "DIRECTORY loop guard count=%d want 1", count);
+        errors++;
+    }
+    unlink(link);
+    unlink(file);
+    rmdir(model);
+    rmdir(root);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "directory symlink loop guard: all passed");
+    return errors;
+#endif
 }
 
 //ai: tangent generation must follow indexed triangles and reject partial
@@ -5542,6 +5587,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_ShaderLifetime();
     errors += gX_Tests_GUI_ResourceLifetime();
     errors += gX_Tests_ModelObjParse();
+    errors += gX_Tests_DirectoryLoopGuard();
     errors += gX_Tests_MeshTangents();
     errors += gX_Tests_Threading();
     errors += gX_Tests_SkinUploadClamp();

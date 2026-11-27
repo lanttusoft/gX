@@ -70,6 +70,8 @@ check: all
 	python3 -m unittest discover -s scripts -p test_gate_scratch.py
 	python3 -m unittest discover -s scripts -p test_disk_report.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
+	#ai: GX-I177 — recursive asset scans skip symlink loops.
+	python3 scripts/test_asset_symlink_loop_contract.py
 	#ai: GX-I175 — bounded OBJ n-gons and emitted shape ranges.
 	python3 scripts/test_obj_ngon_contract.py
 	#ai: console layout/focus gates must reject missing telemetry and broken controls.
@@ -480,6 +482,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_gate_scratch.py
 	python3 -m unittest discover -s scripts -p test_disk_report.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
+	#ai: GX-I177 — recursive asset scans skip symlink loops.
+	python3 scripts/test_asset_symlink_loop_contract.py
 	#ai: GX-I175 — bounded OBJ n-gons and emitted shape ranges.
 	python3 scripts/test_obj_ngon_contract.py
 	python3 -m unittest discover -s scripts -p test_cylinder_normals.py

@@ -77,6 +77,15 @@ gX_I32 gX_File_Directory_List(const gX_I8 *path, gX_File_Directory *out) {
     return out->count;
 }
 
+//ai: GX-I177 — test/admission surface for the vendored recursive scanner's
+//    symlink guard; returns the recursive file count for a raylib filter.
+gX_I32 gX_File_Directory_CountRecursive(const gX_I8 *path, const gX_I8 *filter)
+{
+    if (!path || !filter) return -1;
+    return (gX_I32)GetDirectoryFileCountEx((const char *)path,
+        (const char *)filter, true);
+}
+
 const gX_I8 *gX_Directory_Working_Get(gX_I0) {
     return GetWorkingDirectory();
 }

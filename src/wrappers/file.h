@@ -50,6 +50,8 @@ typedef struct gX_File_Directory {
 } gX_File_Directory;
 
 gX_I32 gX_File_Directory_List(const gX_I8 *path, gX_File_Directory *out);
+//ai: GX-I177 — recursive count used by the symlink-loop guard regression.
+gX_I32 gX_File_Directory_CountRecursive(const gX_I8 *path, const gX_I8 *filter);
 
 const gX_I8 *gX_Directory_Working_Get(gX_I0);
     

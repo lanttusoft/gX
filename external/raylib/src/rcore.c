@@ -161,6 +161,8 @@
     extern "C" {
     #endif
     __declspec(dllimport) unsigned long __stdcall GetModuleFileNameA(struct HINSTANCE__ *hModule, char *lpFilename, unsigned long nSize);
+    //ai: GX-I177 — recursive scanner symlink/reparse-point guard.
+    __declspec(dllimport) unsigned long __stdcall GetFileAttributesA(const char *lpFileName);
     __declspec(dllimport) unsigned long __stdcall GetModuleFileNameW(struct HINSTANCE__ *hModule, wchar_t *lpFilename, unsigned long nSize);
     __declspec(dllimport) int __stdcall WideCharToMultiByte(unsigned int cp, unsigned long flags, const wchar_t *widestr, int cchwide, char *str, int cbmb, const char *defchar, int *used_default);
     __declspec(dllimport) unsigned int __stdcall timeBeginPeriod(unsigned int uPeriod);
@@ -184,6 +186,10 @@
 
 #if !defined(S_ISREG) && defined(S_IFMT) && defined(S_IFREG)
     #define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
+#endif
+//ai: GX-I177 — POSIX symlink detection fallback for recursive scans.
+#if !defined(S_ISLNK) && defined(S_IFMT) && defined(S_IFLNK)
+    #define S_ISLNK(m) (((m) & S_IFMT) == S_IFLNK)
 #endif
 
 #if defined(_WIN32) && (defined(_MSC_VER) || defined(__TINYC__))
@@ -2841,6 +2847,23 @@ bool IsPathFile(const char *path)
     return S_ISREG(result.st_mode);
 }
 
+//ai: GX-I177 — never recurse through a symlinked/reparse-point directory.
+//    stat() follows links, so a guest root containing "loop -> parent" or
+//    Wine's "z: -> /" otherwise makes the recursive asset scan unbounded.
+static bool IsPathSymlink(const char *path)
+{
+#if defined(_WIN32)
+    const unsigned long invalidAttributes = 0xFFFFFFFFu;
+    const unsigned long reparsePoint = 0x00000400u;
+    unsigned long attributes = GetFileAttributesA(path);
+    return (attributes != invalidAttributes) && ((attributes & reparsePoint) != 0);
+#else
+    struct stat result = { 0 };
+    if (lstat(path, &result) != 0) return false;
+    return S_ISLNK(result.st_mode);
+#endif
+}
+
 // Check if fileName is valid for the platform/OS
 bool IsFileNameValid(const char *fileName)
 {
@@ -2978,7 +3001,7 @@ unsigned int GetDirectoryFileCountEx(const char *basePath, const char *filter, b
                 else
                 {
                     if ((filter != NULL) && ((strstr(filter, FILE_FILTER_TAG_ALL) != NULL) || (strstr(filter, FILE_FILTER_TAG_DIR_ONLY) != NULL))) fileCounter++;
-                    if (scanSubdirs) fileCounter += GetDirectoryFileCountEx(path, filter, scanSubdirs);
+                    if (scanSubdirs && !IsPathSymlink(path)) fileCounter += GetDirectoryFileCountEx(path, filter, scanSubdirs);
                 }
             }
         }
@@ -4315,7 +4338,7 @@ static void ScanDirectoryFiles(const char *basePath, FilePathList *files, const 
                         files->count++;
                     }
 
-                    if (scanSubdirs) ScanDirectoryFiles(path, files, filter, expectedFileCount, scanSubdirs);
+                    if (scanSubdirs && !IsPathSymlink(path)) ScanDirectoryFiles(path, files, filter, expectedFileCount, scanSubdirs);
                 }
             }
         }
