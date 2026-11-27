@@ -808,6 +808,17 @@ group = "render"
 cache = "content"
 description = "One-plane SSR aux remains active; multi-plane scenes ignore the single plane-0 fallback."
 
+#ai: GX-I176 C02 — tagged pair aux must bind one current A tuple.
+[gate.ssr-aux-pair]
+script = "ssr_aux_pair_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/ssr_aux_pair_check.py", "scripts/test_ssr_aux_pair_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/scene.c"]
+description = "The tagged A/B pair SSR aux trace carries A's +X normal and plane distance, while GX_T_SSR_AUX_PAIR_LEGACY=1 keeps B's -X tuple as the control; the two images differ."
+
 [gate.ssr-hiz-route]
 script = "ssr_hiz_route_check.py"
 args = []

@@ -24,7 +24,7 @@ view.
 | Priority | Finding |
 |---|---|
 | **P1 C01** | **Capture geometry consumes main-view screen-space inputs. FIXED (2026-11-27).** `gfx_pipeline.c:1882-1889` schedules reflections before this view's grid. The standard program kept `clusteredEnabled`, `enableSSAO` and contact enabled; the mirror/cubemap setup overrode camera/lighting but not those consumers. Light tiles were indexed by capture pixel but built for the main view; AO/contact sampled `gl_FragCoord / resolution`. `gX_RendererGFX_Shader_SetCaptureScreenSpace` now scopes all three off for planar and cubemap model draws and restores them for the main pass. `capture-screen-space-check`: main SSAO delta 17.02, planar 3D ROI 0.0000/0.0, trace main=0 -> main=1; the legacy control keeps main=1 through the capture. A poisoned AO/contact field remains the stronger visual follow-up. |
-| **P1 C02** | **Tagged SSR aux has mixed plane ownership.** The pair loop writes A's `reflection.mvp` but the shared normal/distance ends with B. With aux enabled, `planarCount==0 && Mirror_Active` admits the pair without a current A write, binding A's color/D24/VP with B's `n,d`. `GX_PLANAR_BOUNCES=2` reuses the chosen plane's D24 for both captures, clears/writes it again, and leaves the first stamp valid; SSR coverage can then compare against a depth map that includes later content. Fail closed for tagged aux or bind one current A tuple including `n,d`; give bounce its own D24 or keep the first D24 immutable and decline bounce depth claims. |
+| **P1 C02** | **Tagged SSR aux has mixed plane ownership. Pair tuple fixed (2026-11-27).** The pair loop writes A's `reflection.mvp` but the shared normal/distance ended with B; the aux path bound A's color/D24/VP with B's `n,d`. It now requires a current A write (`filledThisFrame`) and uses A's `planarDist[0]`/`planarNormal[0]`; `GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed tuple as the control. `ssr-aux-pair-check` reports exact `n=(1,0,0)` vs legacy `n=(-1,0,0)` and a 6.05-mean image delta. **Bounce depth remains open:** a private bounce D24 was attempted and passed the pair gate, but made the two-bounce material floor identical (mean 0.000); it was reverted. The shared D24 first-bounce overwrite and per-side history/plane tracking remain follow-ups. |
 | **P1 C03** | **Legacy forward dynamic-cube reader invents the eye.** The producer reflects once across the first eligible plane and records that position. Default forward binding mirrors `camera.camera3D.position` across each receiver's plane and admits `cubeReady` without a current completed cube. Reuse the recorded producer position only with the matching completed texture; keep the legacy box math separate and measure the delta before changing default source selection. |
 | **P1 C04** | **Hybrid SDF uses the gameplay camera against render-camera buffers.** All nonzero `hybridMode` paths use `camera.camera3D`, while GFX refreshes `camera.render3D` and opaque/SSR use it. Under view shake, SDF silhouettes, depth comparisons, normals and vector ownership name different rays. Pass the host render camera and source projection/jitter to all depth-sharing modes; keep standalone/backdrop camera selection separate. |
 | **P1 C05** | **IBL BRDF LUT reads inverted roughness. FIXED (2026-11-27).** The producer integrated `roughness=fragTexCoord.y`; the consumer looks up `(NdotV, rough)` in native storage, so a `.1` material received `.9` coefficients while sampling the low-roughness prefilter mip. The producer now writes `1.0 - fragTexCoord.y`, making roughness increase with native V. `test_ibl_brdf_roughness_contract.py` pins the mapping and the consumer; `pbr-night-check` passes. `pbr-check`'s IBL-refresh arm reports delta 3.44 on this software display, identical with the old and new line, so it is not a BRDF regression. The asymmetric roughness-ramp GPU witness remains a follow-up. |
@@ -81,10 +81,14 @@ The first hardening slice is partially landed:
 4. Re-run `reflect-check-fast`, `planar-owner-gate-check`, `view-effect-check`
    and `cluster-schedule-check`.
 
-Separate follow-ups: C02 tagged pair/bounce depth; C03 dynamic origin and face
-state; C04 hybrid render camera; C06-C11 state/freshness/jitter/point-shadow
-audit items. C05 BRDF roughness is fixed with a display-free mapping contract;
-its GPU roughness-ramp witness remains.
+Separate follow-ups: C02 bounce depth and per-side history; C03 dynamic origin
+and face state; C04 hybrid render camera; C06-C11 state/freshness/jitter/
+point-shadow audit items. C02's pair tuple and C05 BRDF roughness are fixed
+with display-free/gated witnesses; C05's GPU roughness-ramp witness remains.
+`gfx_planar_material_check` now uses an empty settings seed so user UI state
+cannot change its fixture. `mirror-check` (settle 2.536) and the
+`ssr-aux-plane-check` single-plane arm (mean 0.0448) fail identically on this
+environment at pre-C01 commits; they are recorded as pre-existing.
 
 ## Scope
 

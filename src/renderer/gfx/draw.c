@@ -4506,7 +4506,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             gX_I1 planarCapture0Valid =
                 gX_RendererGFX_Planar_GetCapture(gfx, 0, &planarCapture0);
             gX_I1 planarPairAux = gfx->reflection.planarCount == 0
-                && gX_RendererGFX_Mirror_Active(gfx);
+                && gX_RendererGFX_Mirror_Active(gfx)
+                && gfx->reflection.filledThisFrame;
             gX_I1 planarAuxValid = planarCapture0Valid || planarPairAux;
             gX_I1 planarAuxOn = gfx->reflection.planarCount <= 1
                 && planarAuxValid;
@@ -4673,8 +4674,19 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     ptex = gfx->reflection.planar.wrapper.rt.texture;
                     depthTex = g_planarDepthTex;
                     planeMvp = gfx->reflection.mvp;
-                    planeD = gfx->reflection.planeDist;
-                    planeN = gfx->reflection.planeNormal;
+                    //ai: GX-I176 C02 — pair aux must use A's own current n,d;
+                    //    the shared planeNormal/Dist end with B after the pair
+                    //    loop. The legacy hook keeps the mixed control.
+                    planeD = gfx->reflection.planarDist[0];
+                    planeN = gfx->reflection.planarNormal[0];
+                    {
+                        const gX_I8 *legacyPair = getenv(
+                            "GX_T_SSR_AUX_PAIR_LEGACY");
+                        if (legacyPair && legacyPair[0] == '1') {
+                            planeD = gfx->reflection.planeDist;
+                            planeN = gfx->reflection.planeNormal;
+                        }
+                    }
                 }
                 gX_Shader_SetValue_TextureSlot(sha, gfx->ssr.planarMapLoc,
                     ptex, gX_GFX_TEXUNIT_SSR_PLANAR);
@@ -4702,6 +4714,11 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 if (gfx->ssr.planeNormalLoc >= 0)
                     gX_Shader_SetValue_V3(sha, gfx->ssr.planeNormalLoc,
                         planeN);
+                if (getenv("GX_SSR_AUX_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "SSR_AUX_TUPLE: pair=%d n=(%.3f,%.3f,%.3f) d=%.3f",
+                        planarPairAux ? 1 : 0, planeN.x, planeN.y, planeN.z,
+                        planeD);
             } else if (gfx->ssr.hasPlanarLoc >= 0) {
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarLoc, 0);
             }

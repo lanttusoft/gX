@@ -536,6 +536,12 @@ dedicated geometry FBO selects its draw/read buffers only after binding.
 `planar-scope-check` runs the buffer audit over `--showcase-planar` and
 requires zero `frame_scope_leak` lines.
 
+The tagged A/B SSR auxiliary path requires a current A capture and binds
+A's own plane coefficients; `GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed
+A-color/B-plane control. The optional second bounce still shares the
+first-bounce D24, so its depth claim remains open; `ssr-aux-pair-check` pins
+the pair tuple.
+
 ## Mirror-RT sky camera
 
 The planar capture draws the procedural sky with the **mirrored** camera.
