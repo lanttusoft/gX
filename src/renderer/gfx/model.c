@@ -2581,9 +2581,18 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             planarPlane, &planarCapture);
         gX_I1 planarPairActive = model->params.mirrorPair > 0
             && gX_RendererGFX_Mirror_Active(gfx);
+        //ai: GX-I176 C02 — the second bounce binds its own current D24; the
+        //    legacy control pairs the bounce color with the first-bounce
+        //    depth for an A/B witness.
+        const gX_I8 *bounceLegacyHook = getenv(
+            "GX_T_PLANAR_BOUNCE_LEGACY");
+        gX_I1 bounceLegacyDepth = bounceLegacyHook && bounceLegacyHook[0] == '1';
         gX_I1 planarBounceActive = planarPlane >= 0
             && planarPlane == gfx->reflection.planarBounceIndex
-            && gfx->reflection.planarBounceFilled;
+            && gfx->reflection.planarBounceFilled
+            && gfx->reflection.planarBounceFrame == maindata.frameCount
+            && (bounceLegacyDepth
+                || gfx->reflection.planarBounceDepthTex > 0);
         gX_I1 planarActive = gfx && model->params.planarReflection
             && planarAdmitted
             && gfx->state.ENABLE_PLANAR_REFLECTIONS
@@ -2991,9 +3000,25 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gX_Shader_SetValue_Matrix(shaderProg,
                     rshader->locations.reflMVPLoc, planeMvp);
                 gX_Texture planeDepth = {0};
-                planeDepth.id = planarCapture.depthTex;
-                planeDepth.width = (gX_I32)planarCapture.width;
-                planeDepth.height = (gX_I32)planarCapture.height;
+                if (planarBounceActive && !bounceLegacyDepth) {
+                    planeDepth.id = gfx->reflection.planarBounceDepthTex;
+                    planeDepth.width =
+                        (gX_I32)gfx->reflection.planarBounceDepthWidth;
+                    planeDepth.height =
+                        (gX_I32)gfx->reflection.planarBounceDepthHeight;
+                } else {
+                    planeDepth.id = planarCapture.depthTex;
+                    planeDepth.width = (gX_I32)planarCapture.width;
+                    planeDepth.height = (gX_I32)planarCapture.height;
+                }
+                if (getenv("GX_T_PLANAR_BIND_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PLANAR_BIND_DEPTH: frame=%llu plane=%d pair=%d "
+                        "bounce=%d color=%u depth=%u first=%u legacy=%d",
+                        (unsigned long long)maindata.frameCount, planarPlane,
+                        planarPairActive ? 1 : 0, planarBounceActive ? 1 : 0,
+                        planeTex.id, planeDepth.id, planarCapture.depthTex,
+                        (planarBounceActive && bounceLegacyDepth) ? 1 : 0);
                 if (rshader->locations.planarDepthMapLoc >= 0
                     && planeDepth.id > 0)
                     gX_Shader_SetValue_TextureSlot(shaderProg,

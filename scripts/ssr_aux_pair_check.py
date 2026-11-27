@@ -23,17 +23,23 @@ OUT = audit.SCRATCH / "ssr_aux_pair_check"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 30
+MOVE_FRAME = 14
 TUPLE_RE = re.compile(
     r"SSR_AUX_TUPLE: pair=(\d) n=\(([-0-9.]+),([-0-9.]+),([-0-9.]+)\) d=([-0-9.]+)")
 TRACE_RE = re.compile(r"SSR_AUX planes=(\d+) enabled=(\d+) filled=(\d+)")
+MOVE_RE = re.compile(r"MIRROR_PAIR_MOVE: frame=(\d+)")
+CLEAR_RE = re.compile(
+    r"MIRROR: history cleared \((plane/continuity|camera/size/exposure) "
+    r"change\) frame=(\d+)")
 GL_ERROR = re.compile(
     r"GL_DEBUG \[HIGH\].*GL_INVALID_OPERATION|"
     r"\bGL_INVALID_OPERATION\b")
 
 
-def capture(run, tag, legacy):
+def capture(run, tag, legacy, move=False, history_legacy=False):
     directory = run / tag
     directory.mkdir()
+    frame = MOVE_FRAME if move else FRAME
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_MIRROR_PAIR": "1",
@@ -48,10 +54,14 @@ def capture(run, tag, legacy):
     }, clean=True)
     if legacy:
         environment["GX_T_SSR_AUX_PAIR_LEGACY"] = "1"
+    if move:
+        environment["GX_T_MIRROR_PAIR_MOVE"] = "1"
+    if history_legacy:
+        environment["GX_T_MIRROR_PAIR_HISTORY_LEGACY"] = "1"
     result = audit.run_scene(
         "--showcase-minimal", environment, width=WIDTH, height=HEIGHT,
-        frames=FRAME + 1, shot_frame=FRAME, screenshot_dir=directory,
-        timeout=180, check=True)
+        frames=max(FRAME + 1, frame + 2), shot_frame=frame,
+        screenshot_dir=directory, timeout=180, check=True)
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
     if GL_ERROR.search(log):
@@ -67,7 +77,7 @@ def capture(run, tag, legacy):
     normal = tuple(float(value) for value in tuples[-1][1:4])
     distance = float(tuples[-1][4])
     aux = tuple(int(value) for value in traces[-1])
-    return audit.load_rgb(shot), (pair, normal, distance), aux
+    return audit.load_rgb(shot), (pair, normal, distance), aux, log
 
 
 def close(actual, expected):
@@ -83,8 +93,10 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=OUT))
     try:
-        exact, exact_tuple, exact_aux = capture(run, "exact", False)
-        legacy, legacy_tuple, legacy_aux = capture(run, "legacy", True)
+        exact, exact_tuple, exact_aux, exact_log = capture(
+            run, "exact", False)
+        legacy, legacy_tuple, legacy_aux, legacy_log = capture(
+            run, "legacy", True)
         if exact_tuple[0] != 1 or exact_aux != (0, 1, 1):
             raise RuntimeError(
                 f"pair aux exact trace {exact_tuple} {exact_aux}")
@@ -101,10 +113,37 @@ def main():
             raise RuntimeError(
                 f"pair aux tuple did not change the image: "
                 f"mean={mean:.4f} fraction={fraction:.4f}")
+
+        moved, moved_tuple, moved_aux, moved_log = capture(
+            run, "move_exact", False, move=True)
+        stale, stale_tuple, stale_aux, stale_log = capture(
+            run, "move_legacy", True, move=True, history_legacy=True)
+        if not MOVE_RE.search(moved_log) or not MOVE_RE.search(stale_log):
+            raise RuntimeError("pair move hook did not run")
+        exact_clears = [int(match[1]) for match in CLEAR_RE.findall(moved_log)
+                        if match[0] == "plane/continuity"]
+        stale_clears = [int(match[1]) for match in CLEAR_RE.findall(stale_log)
+                        if match[0] == "plane/continuity"]
+        if not exact_clears or max(exact_clears) < 12:
+            raise RuntimeError(
+                f"current pair did not clear history after the move: "
+                f"{exact_clears}")
+        if any(frame >= 12 for frame in stale_clears):
+            raise RuntimeError(
+                f"legacy history control cleared unexpectedly: {stale_clears}")
+        move_delta = np.abs(moved - stale)
+        move_mean = float(move_delta.mean())
+        move_fraction = float((move_delta.max(axis=2) > 2.0).mean())
+        if move_mean < 0.05 or move_fraction < 0.002:
+            raise RuntimeError(
+                f"pair plane move did not expose stale history: "
+                f"mean={move_mean:.4f} fraction={move_fraction:.4f}")
         print("SSR_AUX_PAIR_CHECK: PASS "
               f"exact_n={exact_tuple[1]} d={exact_tuple[2]:.3f} "
               f"legacy_n={legacy_tuple[1]} "
-              f"mean={mean:.3f} fraction={fraction:.4f}")
+              f"mean={mean:.3f} fraction={fraction:.4f} "
+              f"move={move_mean:.3f}/{move_fraction:.4f} "
+              f"history=clear/stale")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"SSR_AUX_PAIR_CHECK: FAIL — {error}", file=sys.stderr)

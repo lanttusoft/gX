@@ -538,9 +538,15 @@ requires zero `frame_scope_leak` lines.
 
 The tagged A/B SSR auxiliary path requires a current A capture and binds
 A's own plane coefficients; `GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed
-A-color/B-plane control. The optional second bounce still shares the
-first-bounce D24, so its depth claim remains open; `ssr-aux-pair-check` pins
-the pair tuple.
+A-color/B-plane control. The optional second bounce now owns a private
+sampleable D24 and its consumer binds that depth;
+`GX_T_PLANAR_BOUNCE_LEGACY=1` pairs the bounce color with the first-bounce D24
+as the control, and the bounce pass no longer overwrites the first-bounce
+depth. `ssr-aux-pair-check` pins both the pair tuple and a moved-slab arm:
+per-side plane normal/distance, frame continuity and write success clear both
+histories, while `GX_T_MIRROR_PAIR_HISTORY_LEGACY=1` keeps the stale image as
+the control;
+`GX_T_MIRROR_PAIR_MOVE=1` moves slab A at frame 12 for that witness.
 
 ## Dynamic-cube origin ownership
 

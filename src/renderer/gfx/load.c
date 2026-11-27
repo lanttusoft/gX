@@ -723,6 +723,10 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gX_RendererGFX_RT_InitSized(&gfx->reflection.planarBounce, 0, 0, true);
     gfx->reflection.planarBounce.colorOnly = 1;
     gfx->reflection.planarBounceIndex = -1;
+    gfx->reflection.planarBounceDepthTex = 0;
+    gfx->reflection.planarBounceDepthWidth = 0;
+    gfx->reflection.planarBounceDepthHeight = 0;
+    gfx->reflection.planarBounceFrame = 0;
     //ai: GX-I168 — opt-in owner target; full-res RGBA8 with its own depth.
     {
         const gX_I8 *ownerHook = getenv("GX_T_PLANAR_OWNER");
@@ -968,6 +972,16 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->mirror.lastExposure = -1.0f;
     gfx->mirror.mvpA = gX_Matrix_Identity();
     gfx->mirror.mvpB = gX_Matrix_Identity();
+    gfx->mirror.histMvpA = gX_Matrix_Identity();
+    gfx->mirror.histMvpB = gX_Matrix_Identity();
+    gfx->mirror.lastNormalA = (gX_F32v3){0};
+    gfx->mirror.lastNormalB = (gX_F32v3){0};
+    gfx->mirror.lastDistA = 0.0f;
+    gfx->mirror.lastDistB = 0.0f;
+    gfx->mirror.lastPairValid = 0;
+    gfx->mirror.freshValidA = 0;
+    gfx->mirror.freshValidB = 0;
+    gfx->mirror.lastFrame = 0;
     gfx->mirror.locsCached = 0;
     gX_RendererGFX_TemporalHistory_Init(&gfx->mirror.history);
     gX_RendererGFX_RT_InitSized(&gfx->mirror.freshB,

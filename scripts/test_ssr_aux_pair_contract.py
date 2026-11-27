@@ -12,6 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
+MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
+MIRROR = (ROOT / "src/renderer/gfx/mirror.c").read_text()
+REFLECTION = (ROOT / "src/renderer/gfx/reflection.h").read_text()
 GATE = (ROOT / "scripts/ssr_aux_pair_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
 
@@ -24,11 +27,30 @@ class SsrAuxPairContract(unittest.TestCase):
         self.assertIn("filledThisFrame", DRAW)
         self.assertIn("SSR_AUX_TUPLE", DRAW)
 
-    def test_bounce_depth_stays_shared(self):
-        # A private bounce D24 was reverted: it made the two-bounce material
-        # floor flat. The shared first-bounce depth claim stays open.
-        self.assertNotIn("planar_bounce_depth", DRAW)
-        self.assertNotIn("PLANAR_BOUNCE_DEPTH", DRAW)
+    def test_bounce_depth_is_private_and_bound(self):
+        #ai: the bounce image must not overwrite the receiver's first-bounce
+        #    D24, and the consumer must bind the bounce's own depth.
+        self.assertIn("planarBounceDepthTex", REFLECTION)
+        self.assertIn("planar_bounce_depth", DRAW)
+        self.assertIn("PLANAR_BOUNCE_DEPTH", DRAW)
+        self.assertIn("GX_T_PLANAR_BOUNCE_LEGACY", MODEL)
+        self.assertIn("PLANAR_BIND_DEPTH", MODEL)
+        self.assertIn("planarBounceDepthTex", MODEL)
+
+    def test_pair_history_tracks_planes_and_mvps(self):
+        #ai: a moved/turned tagged slab must not reuse the other side's old
+        #    history or the current plane MVP.
+        self.assertIn("GX_T_MIRROR_PAIR_MOVE", GATE)
+        self.assertIn("GX_T_MIRROR_PAIR_HISTORY_LEGACY", MIRROR)
+        self.assertIn("lastNormalA", MIRROR)
+        self.assertIn("lastDistA", MIRROR)
+        self.assertIn("histMvpA", MIRROR)
+        self.assertIn("plane/continuity change", MIRROR)
+        self.assertIn("GX_T_MIRROR_PAIR_HISTORY_LEGACY", GATE)
+        #ai: a failed side clears both histories rather than committing half.
+        self.assertIn("freshValidA", MIRROR)
+        self.assertIn("freshValidB", DRAW)
+        self.assertIn("incomplete pair capture", MIRROR)
 
     def test_pair_gate_is_registered(self):
         self.assertIn("SSR_AUX_TUPLE", GATE)

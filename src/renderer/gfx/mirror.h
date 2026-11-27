@@ -59,6 +59,19 @@ typedef struct gX_RendererGFX_Mirror {
     gX_F32 lastExposure;
     gX_Matrix mvpA;
     gX_Matrix mvpB;
+    //ai: GX-I176 C02 — per-side plane identity and the MVP that belongs to
+    //    the stored history color. The current MVP is not the history MVP
+    //    after a mirror moves.
+    gX_Matrix histMvpA;
+    gX_Matrix histMvpB;
+    gX_F32v3 lastNormalA;
+    gX_F32v3 lastNormalB;
+    gX_F32 lastDistA;
+    gX_F32 lastDistB;
+    gX_I1 lastPairValid;
+    gX_I1 freshValidA;
+    gX_I1 freshValidB;
+    gX_U64 lastFrame;
     gX_I32 histMapLoc;
     gX_I32 energyLoc;
     gX_I1 locsCached;
@@ -68,8 +81,10 @@ typedef struct gX_RendererGFX gX_RendererGFX;
 
 //opencode: pair active — fixture hook set, RTs loaded.
 gX_I1 gX_RendererGFX_Mirror_Active(gX_RendererGFX *gfx);
-//opencode: frame setup — validity check + history clear on change.
-gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx);
+//opencode: frame setup — validity check + history clear on camera, exposure,
+//   plane identity or frame-continuity change (normals/dists are A/B).
+gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx,
+    const gX_F32v3 *normals, const gX_F32 *dists, gX_I32 count);
 //opencode: per-plane render target (0 = legacy planar RT, 1 = freshB).
 gX_RenderTexture *gX_RendererGFX_Mirror_PlaneTarget(gX_RendererGFX *gfx, gX_I32 plane);
 //opencode: record the mirror VP used for a plane render.

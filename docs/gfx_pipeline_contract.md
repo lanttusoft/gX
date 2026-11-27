@@ -211,7 +211,9 @@ presentation / overlays / output
   still occlude, and pair-tagged receivers are excluded. The gate requires
   five distinct ids on `axis_mirrors_ssr.json`, exact beauty identity and a
   planar-flag control. Every captured plane also exposes sampleable D24
-  depth; `GX_T_PLANAR_DEPTH_STATS` reports per-plane min/max/geometry for the
+  depth; the opt-in second-bounce target owns a separate D24 that its receiver
+  binds, and `GX_T_PLANAR_BOUNCE_LEGACY=1` keeps the first-bounce depth as the
+  control. `GX_T_PLANAR_DEPTH_STATS` reports per-plane min/max/geometry for the
   coverage comparison. The opt-in coverage-only pass
   (`GX_T_PLANAR_COVERAGE=1`) renders the other planar receivers into a second
   depth target; the stats report coverage and hole counts. The single-plane

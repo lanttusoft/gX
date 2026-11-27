@@ -731,8 +731,10 @@ invalidation infrastructure.
 
 The later GX-I082 two-bounce prototype deliberately does **not** reuse this
 temporal feedback loop: it uses immutable same-frame first-bounce captures for
-a hard two-bounce cap. This tagged A/B path remains the facing-pair feedback
-system and is unchanged.
+a hard two-bounce cap. Its target owns a private sampleable D24 (the legacy
+control binds the first-bounce depth). This tagged A/B path remains the
+facing-pair feedback system; per-side plane changes, frame gaps and partial
+writes clear both histories, and the stored history MVP is kept separately.
 
 ## Shared acceptance rules
 

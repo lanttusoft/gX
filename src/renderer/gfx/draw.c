@@ -1484,6 +1484,12 @@ gX_I0 gX_RendererGFX_Planar_DepthCleanup(gX_RendererGFX *gfx)
         gX_RHI_Tex_Delete(g_planarDepthTex);
         g_planarDepthTex = 0;
     }
+    if (gfx->reflection.planarBounceDepthTex > 0)
+        gX_RHI_Tex_Delete(gfx->reflection.planarBounceDepthTex);
+    gfx->reflection.planarBounceDepthTex = 0;
+    gfx->reflection.planarBounceDepthWidth = 0;
+    gfx->reflection.planarBounceDepthHeight = 0;
+    gfx->reflection.planarBounceFrame = 0;
     for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
         gX_U32 id = gfx->reflection.planarCoverageDepthTex[plane];
         if (id > 0) gX_RHI_Tex_Delete(id);
@@ -1614,6 +1620,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         gfx->reflection.planarFilled[plane] = 0;
     gfx->reflection.planarBounceFilled = 0;
     gfx->reflection.planarBounceIndex = -1;
+    gfx->reflection.planarBounceFrame = 0;
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
     if (gfx_probe_proxy_split_enabled() && !gfx->state.ENABLE_SSR
         && gfx->state.ENABLE_PROCEDURAL_SKY && gfx->proceduralSky.shader.id > 0)
@@ -1668,9 +1675,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         gX_I1 needRefl = false;
         gX_F32 planeDist = -1.0f;
         gX_F32v3 planeNormal = {0, 1, 0};
-        //opencode: two-mirror feedback validity runs before plane selection
-        //   (camera/size/exposure compare, history clear on change).
-        gX_RendererGFX_Mirror_BeginFrame(gfx);
         //opencode: v0.3.4-auxview - --reflectrow forces the mirror fill as an
         //   UNCONSUMED shadow auxiliary: its content feeds SSR miss pixels,
         //   standard.frag never samples it (no model opts in)
@@ -1731,6 +1735,13 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 }
             }
         }
+        //ai: GX-I176 C02 — validate pair history after the tagged planes are
+        //    known, so a slab move/rotation or a skipped capture frame clears
+        //    both sides before either view samples the other's history.
+        gX_RendererGFX_Mirror_BeginFrame(gfx,
+            pairCount == 2 ? pairNormal : NULL,
+            pairCount == 2 ? pairDist : NULL,
+            pairCount);
         //ai: group untagged planar receivers by their world plane. Up to
         //    GFX_PLANAR_MAX unique planes are captured independently; plane 0
         //    keeps the legacy target. A larger scene keeps the first six and
@@ -2088,7 +2099,82 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //opencode: two-mirror — plane 1 renders into its own RT FBO
             //   (no shared depth-texture apparatus); plane 0 keeps the
             //   proven dedicated FBO path exactly.
-            if (planeIndex == 0 && !bouncePass) {
+            if (bouncePass) {
+                //ai: GX-I176 C02 — the bounce image owns a private D24. The
+                //    old pass attached planarDepthTex[bounce plane], so the
+                //    second bounce overwrote the first-bounce depth that other
+                //    consumers still pair with the first-bounce color.
+                static gX_U32 s_bounceFbo = 0;
+                static gX_U32 s_bounceColor = 0;
+                static gX_U32 s_bounceDepth = 0;
+                static gX_I32 s_bounceWidth = 0;
+                static gX_I32 s_bounceHeight = 0;
+                gX_I32 bw = (gX_I32)planeRT->texture.width;
+                gX_I32 bh = (gX_I32)planeRT->texture.height;
+                if (s_bounceFbo == 0 || bw != s_bounceWidth
+                    || bh != s_bounceHeight) {
+                    if (s_bounceFbo > 0) gX_RHI_FBO_Delete(s_bounceFbo);
+                    s_bounceFbo = 0;
+                    s_bounceColor = 0;
+                    s_bounceDepth = 0;
+                    gX_RHI_FBO_Gen(1, &s_bounceFbo);
+                    gX_RHI_BindFBO(s_bounceFbo);
+                    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                    s_bounceWidth = bw;
+                    s_bounceHeight = bh;
+                }
+                if (s_bounceFbo == 0) {
+                    gX_TraceLog_GFX(gX_LOG_ERROR,
+                        "PLANAR: bounce FBO unavailable");
+                    gX_Drawing_EndTexture();
+                    continue;
+                }
+                gX_U32 depthTex = gfx->reflection.planarBounceDepthTex;
+                if (depthTex == 0
+                    || (gX_I32)gfx->reflection.planarBounceDepthWidth != bw
+                    || (gX_I32)gfx->reflection.planarBounceDepthHeight != bh) {
+                    if (depthTex > 0) gX_RHI_Tex_Delete(depthTex);
+                    depthTex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D,
+                        (const gX_I8 *)"planar_bounce_depth");
+                    gX_RHI_Tex_Storage2D(depthTex, gX_RHI_TEXTURE_2D, 1,
+                        gX_RHI_DEPTH_COMPONENT24, (gX_U32)bw, (gX_U32)bh);
+                    gX_RHI_Tex_Param(depthTex, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
+                    gX_RHI_Tex_Param(depthTex, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+                    gX_RHI_Tex_Param(depthTex, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
+                    gfx->reflection.planarBounceDepthTex = depthTex;
+                    gfx->reflection.planarBounceDepthWidth = (gX_U32)bw;
+                    gfx->reflection.planarBounceDepthHeight = (gX_U32)bh;
+                    s_bounceDepth = 0;
+                }
+                gX_U32 bTex = planeRT->texture.id;
+                if (bTex != 0 && (bTex != s_bounceColor
+                        || depthTex != s_bounceDepth)) {
+                    gX_RHI_BindFBO(s_bounceFbo);
+                    gX_RHI_FBO_AttachTexture(bTex,
+                        gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D);
+                    gX_RHI_FBO_AttachTexture(depthTex,
+                        gX_RHI_DEPTH_ATTACHMENT, gX_RHI_TEXTURE_2D);
+                    s_bounceColor = bTex;
+                    s_bounceDepth = depthTex;
+                } else {
+                    gX_RHI_BindFBO(s_bounceFbo);
+                }
+                captureFbo = s_bounceFbo;
+                captureColorDepth = depthTex;
+                gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+                if (getenv("GX_T_PLANAR_BOUNCE_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PLANAR_BOUNCE_DEPTH: frame=%llu plane=%d color=%u "
+                        "depth=%u first=%u size=%dx%d complete=%d",
+                        (unsigned long long)maindata.frameCount, planeIndex,
+                        bTex, depthTex,
+                        gfx->reflection.planarDepthTex[planeIndex],
+                        bw, bh, gX_RHI_FBO_IsComplete() ? 1 : 0);
+            } else if (planeIndex == 0) {
                 //opencode: v0.1.33 — re-attach EVERY frame: the wrapper can
                 //   recreate its color texture (resize/reload), orphaning a
                 //   once-cached attachment. Symptom was a FROZEN reflection
@@ -2979,6 +3065,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gX_Drawing_EndTexture();
             if (bouncePass) {
                 gfx->reflection.planarBounceFilled = 1;
+                gfx->reflection.planarBounceFrame = maindata.frameCount;
                 if ((maindata.frameCount % 30) == 0) {
                     gX_TraceLog_GFX(gX_LOG_INFO,
                         "PLANAR: bounce plane=%d/%d n=(%.2f,%.2f,%.2f) "
@@ -2987,6 +3074,13 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         planeNormal.z, planeDist, planeRT->texture.id);
                 }
             } else {
+                //ai: GX-I176 C02 — pair commit needs a successful write from
+                //    both sides; a half-filled pair clears instead of
+                //    sampling one stale history image.
+                if (pairCount == 2) {
+                    if (planeIndex == 0) gfx->mirror.freshValidA = 1;
+                    else if (planeIndex == 1) gfx->mirror.freshValidB = 1;
+                }
                 //ai: plane 0 owns the shared aux/freshness flag; an extra
                 //    that succeeded cannot make a failed plane 0 look usable.
                 if (planeIndex == 0)

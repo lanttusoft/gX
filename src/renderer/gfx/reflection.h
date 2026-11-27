@@ -173,6 +173,12 @@ typedef struct gX_RendererGFX_Reflection {
     gX_F32v3    planarBounceNormal;
     gX_I1       planarBounceFilled;
     gX_I32      planarBounceIndex;
+    //ai: GX-I176 C02 — private sampleable D24 for the bounce image. The bounce
+    //    pass must not overwrite the receiver's first-bounce depth.
+    gX_U32      planarBounceDepthTex;
+    gX_U32      planarBounceDepthWidth;
+    gX_U32      planarBounceDepthHeight;
+    gX_U64      planarBounceFrame;
     //ai: GX-I168 — visible receiver/plane ownership probe. R = plane id + 1,
     //    G = on-plane confidence, B = surface-normal alignment, A = 1.
     //    The opt-in gate reads R*G*B before beauty arbitration.

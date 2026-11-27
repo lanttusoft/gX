@@ -177,6 +177,19 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
         signature = gX_RendererGFX_TAA_HashU32(signature, ownership);
         signature = gX_RendererGFX_TAA_HashU32(signature,
             (gX_U32)model->params.mirrorPair);
+        //ai: GX-I176 C02 — pair history follows the authored plane, which is
+        //    not part of planarCount; hash it so a moved/turned slab cannot
+        //    reuse the old reflected image.
+        if (model->params.planarReflection) {
+            signature = gX_RendererGFX_TAA_HashF32(signature,
+                model->params.reflectionNormal.x);
+            signature = gX_RendererGFX_TAA_HashF32(signature,
+                model->params.reflectionNormal.y);
+            signature = gX_RendererGFX_TAA_HashF32(signature,
+                model->params.reflectionNormal.z);
+            signature = gX_RendererGFX_TAA_HashF32(signature,
+                model->params.reflectionPlaneHeight);
+        }
     }
     return signature;
 }

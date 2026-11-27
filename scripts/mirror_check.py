@@ -33,6 +33,9 @@ def request(pair, frame, spin, energy):
         "GX_MIRROR_PAIR": "1" if pair else "0",
         "GX_MIRROR_ENERGY": str(energy),
         "GX_T_BLOOM": "0",
+        #ai: GX-I176 C02 — the settle arm compares two static frames; auto
+        #    exposure adaptation made that difference brightness, not history.
+        "GX_T_BLOOMAE": "0",
         "GX_T_SSAO": "0",
         "GX_T_SSR": "0",
         "GX_T_SSRAUX": "0",

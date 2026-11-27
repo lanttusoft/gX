@@ -606,7 +606,7 @@ args = []
 tier = ["full"]
 group = "water"
 cache = "content"
-description = "planar-material audit gate."
+description = "planar-material audit gate, including the second bounce's private D24 and the first-bounce legacy depth control."
 
 [gate.mirror-alignment]
 script = "gfx_mirror_alignment_check.py"
@@ -838,8 +838,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/ssr_aux_pair_check.py", "scripts/test_ssr_aux_pair_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/scene.c"]
-description = "The tagged A/B pair SSR aux trace carries A's +X normal and plane distance, while GX_T_SSR_AUX_PAIR_LEGACY=1 keeps B's -X tuple as the control; the two images differ."
+inputs = ["scripts/ssr_aux_pair_check.py", "scripts/test_ssr_aux_pair_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/mirror.c", "src/renderer/gfx/mirror.h", "src/renderer/gfx/reflection.h", "src/renderer/gfx/scene.c", "src/renderer/gfx/update.c", "src/renderer/gfx/taa.c"]
+description = "The tagged A/B pair SSR aux trace carries A's +X normal and plane distance, while GX_T_SSR_AUX_PAIR_LEGACY=1 keeps B's -X tuple as the control; a moved slab clears both histories while the history-legacy control keeps stale content."
 
 [gate.ssr-hiz-route]
 script = "ssr_hiz_route_check.py"

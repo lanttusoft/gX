@@ -76,10 +76,20 @@ gX_I1 gX_RendererGFX_Mirror_Active(gX_RendererGFX *gfx)
 
 //opencode: validity gate — exact compare is deterministic under fixed
 //   cameras and trips on any drift, resize, or exposure change.
-gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx)
+gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx,
+    const gX_F32v3 *normals, const gX_F32 *dists, gX_I32 count)
 {
     gX_RendererGFX_Mirror *mirror = &gfx->mirror;
-    if (!gX_RendererGFX_Mirror_Active(gfx)) return;
+    mirror->freshValidA = 0;
+    mirror->freshValidB = 0;
+    if (!gX_RendererGFX_Mirror_Active(gfx))
+    {
+        //ai: pair deactivation is a discontinuity; keep lastFrame so the
+        //    next activation sees the gap and cannot reuse stale history.
+        mirror->lastPairValid = 0;
+        mirror->renderingPlane = -1;
+        return;
+    }
     const gX_I8 *energyHook = getenv("GX_MIRROR_ENERGY");
     gX_F32 energy = energyHook ? (gX_F32)atof((const char *)energyHook) : 0.90f;
     if (energy < 0.0f) energy = 0.0f;
@@ -89,23 +99,62 @@ gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx)
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
     gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);
     gX_Matrix vp = gX_Matrix_Multiply(view, proj);
-    gX_I1 same = 1;
+    gX_I1 cameraSame = 1;
     // cppcheck-suppress objectIndex
     const gX_F32 *have = &vp.m0;
     const gX_F32 *last = &mirror->lastVP.m0;
     for (gX_I32 i = 0; i < 16; i++)
     {
         // cppcheck-suppress objectIndex
-        if (have[i] != last[i]) { same = 0; break; }
+        if (have[i] != last[i]) { cameraSame = 0; break; }
     }
-    if (mirror->lastWidth != (gX_I32)maindata.renderWidth) same = 0;
-    if (mirror->lastHeight != (gX_I32)maindata.renderHeight) same = 0;
-    if (mirror->lastExposure != gfx->state.exposure) same = 0;
+    if (mirror->lastWidth != (gX_I32)maindata.renderWidth) cameraSame = 0;
+    if (mirror->lastHeight != (gX_I32)maindata.renderHeight) cameraSame = 0;
+    if (mirror->lastExposure != gfx->state.exposure) cameraSame = 0;
+    //ai: GX-I176 C02 — a tagged slab can move or rotate while camera, size
+    //    and exposure stay fixed. Each side owns its plane identity; any
+    //    change invalidates both histories because each view samples the
+    //    other side's previous color.
+    gX_I1 pairValid = count == 2 && normals != NULL && dists != NULL;
+    gX_I1 planeSame = pairValid && mirror->lastPairValid;
+    if (planeSame)
+    {
+        for (gX_I32 side = 0; side < 2; side++)
+        {
+            gX_F32v3 previous = side == 0 ? mirror->lastNormalA
+                : mirror->lastNormalB;
+            gX_F32 previousDist = side == 0 ? mirror->lastDistA
+                : mirror->lastDistB;
+            if (fabsf(normals[side].x - previous.x) > 0.0001f
+                || fabsf(normals[side].y - previous.y) > 0.0001f
+                || fabsf(normals[side].z - previous.z) > 0.0001f
+                || fabsf(dists[side] - previousDist) > 0.0001f)
+            {
+                planeSame = 0;
+                break;
+            }
+        }
+    }
+    gX_I1 continuity = mirror->lastFrame != 0
+        && maindata.frameCount == mirror->lastFrame + 1;
+    const gX_I8 *historyLegacyHook = getenv(
+        "GX_T_MIRROR_PAIR_HISTORY_LEGACY");
+    gX_I1 historyLegacy = historyLegacyHook && historyLegacyHook[0] == '1';
+    gX_I1 same = historyLegacy ? cameraSame
+        : (cameraSame && pairValid && planeSame && continuity);
     mirror->lastVP = vp;
     mirror->lastWidth = (gX_I32)maindata.renderWidth;
     mirror->lastHeight = (gX_I32)maindata.renderHeight;
     mirror->lastExposure = gfx->state.exposure;
-    if (!same && gX_RendererGFX_Mirror_Active(gfx))
+    if (pairValid)
+    {
+        mirror->lastNormalA = normals[0];
+        mirror->lastNormalB = normals[1];
+        mirror->lastDistA = dists[0];
+        mirror->lastDistB = dists[1];
+    }
+    mirror->lastPairValid = pairValid;
+    if (!same)
     {
         gX_Drawing_BeginTexture(mirror->histA.wrapper.rt);
             gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
@@ -113,7 +162,14 @@ gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx)
         gX_Drawing_BeginTexture(mirror->histB.wrapper.rt);
             gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
         gX_Drawing_EndTexture();
-        gX_TraceLog_GFX(gX_LOG_NOTICE, "MIRROR: history cleared (camera/size/exposure change)");
+        if (!cameraSame)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "MIRROR: history cleared (camera/size/exposure change) frame=%llu",
+                (unsigned long long)maindata.frameCount);
+        else
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "MIRROR: history cleared (plane/continuity change) frame=%llu",
+                (unsigned long long)maindata.frameCount);
     }
     mirror->historyValid = same;
     mirror->renderingPlane = -1;
@@ -150,6 +206,24 @@ gX_I0 gX_RendererGFX_Mirror_Commit(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Mirror *mirror = &gfx->mirror;
     if (!gX_RendererGFX_Mirror_Active(gfx)) return;
+    if (!mirror->freshValidA || !mirror->freshValidB)
+    {
+        //ai: GX-I176 C02 — one failed side makes the pair's next history
+        //    sample a stale image; clear both instead of committing half.
+        gX_Drawing_BeginTexture(mirror->histA.wrapper.rt);
+            gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
+        gX_Drawing_EndTexture();
+        gX_Drawing_BeginTexture(mirror->histB.wrapper.rt);
+            gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
+        gX_Drawing_EndTexture();
+        mirror->historyValid = 0;
+        mirror->lastFrame = 0;
+        mirror->renderingPlane = -1;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "MIRROR: history cleared (incomplete pair capture) frame=%llu",
+            (unsigned long long)maindata.frameCount);
+        return;
+    }
     if (!mirror->locsCached)
     {
         gX_Shader feedback = mirror->feedbackShader.shader;
@@ -174,6 +248,13 @@ gX_I0 gX_RendererGFX_Mirror_Commit(gX_RendererGFX *gfx)
                 (gX_F32)hist->texture.width, (gX_F32)hist->texture.height);
         gX_RendererGFX_Fullscreen_End();
     }
+    //ai: GX-I176 C02 — history color now belongs to the current plane MVP.
+    //    The next frame's counterpart samples this exact pair, not whatever
+    //    MVP the plane happens to have after it moves.
+    mirror->histMvpA = mirror->mvpA;
+    mirror->histMvpB = mirror->mvpB;
+    mirror->lastFrame = maindata.frameCount;
+    mirror->historyValid = 1;
     mirror->renderingPlane = -1;
     GX_PROFILE_ZONE_END("gfx:mirror_feedback");
     return;
@@ -199,6 +280,6 @@ gX_Texture gX_RendererGFX_Mirror_HistTex(gX_RendererGFX *gfx, gX_I32 plane)
 
 gX_Matrix gX_RendererGFX_Mirror_HistMvp(gX_RendererGFX *gfx, gX_I32 plane)
 {
-    if (plane == 1) return gfx->mirror.mvpB;
-    return gfx->mirror.mvpA;
+    if (plane == 1) return gfx->mirror.histMvpB;
+    return gfx->mirror.histMvpA;
 }

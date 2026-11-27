@@ -26,6 +26,12 @@ BIN = audit.BIN
 SOURCE_PRESET = ROOT / "resources" / "tools" / "gfx_editor.json"
 #ai: the axis-mirror art preset is the multi-plane stress fixture.
 AXIS_PRESET = ROOT / "resources" / "tools" / "axis_mirrors.json"
+BOUNCE_DEPTH_RE = re.compile(
+    r"PLANAR_BOUNCE_DEPTH: frame=(\d+) plane=(\d+) color=(\d+) "
+    r"depth=(\d+) first=(\d+) size=(\d+)x(\d+) complete=(\d+)")
+BIND_DEPTH_RE = re.compile(
+    r"PLANAR_BIND_DEPTH: frame=(\d+) plane=(\d+) pair=(\d+) "
+    r"bounce=(\d+) color=(\d+) depth=(\d+) first=(\d+) legacy=(\d+)")
 
 
 #opencode: use the standard material map asset and a fixed horizontal mirror fixture.
@@ -373,7 +379,9 @@ def main():
             #   samples the other mirrors' immutable first-bounce images.
             axis_bounce, axis_bounce_log = capture_run(
                 temp_root, "axis_bounce2", AXIS_PRESET,
-                {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2"})
+                {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2",
+                 "GX_T_PLANAR_BOUNCE_TRACE": "1",
+                 "GX_T_PLANAR_BIND_TRACE": "1"})
             if "PLANAR: bounce plane=1/5" not in axis_bounce_log:
                 raise RuntimeError(
                     "two-bounce planar pass did not capture the floor plane")
@@ -386,6 +394,42 @@ def main():
                 raise RuntimeError(
                     "two-bounce planar pass did not change the floor image: "
                     f"mean={bounce_delta.mean():.3f}, changed={bounce_changed:.2%}")
+            #ai: GX-I176 C02 — the floor must bind the bounce's private D24,
+            #   not the first-bounce depth that the capture loop also uses.
+            bounce_depth_rows = BOUNCE_DEPTH_RE.findall(axis_bounce_log)
+            bind_depth_rows = [row for row in BIND_DEPTH_RE.findall(
+                axis_bounce_log) if row[3] == "1"]
+            if not bounce_depth_rows or not bind_depth_rows:
+                raise RuntimeError("bounce depth trace missing")
+            bounce_depth = bounce_depth_rows[-1]
+            bind_depth = bind_depth_rows[-1]
+            if bounce_depth[3] == bounce_depth[4]:
+                raise RuntimeError(
+                    f"bounce reused first-bounce depth: {bounce_depth}")
+            if bind_depth[5] != bounce_depth[3] or bind_depth[6] != bounce_depth[4]:
+                raise RuntimeError(
+                    f"bounce bind depth mismatch: bounce={bounce_depth} "
+                    f"bind={bind_depth}")
+            if bind_depth[7] != "0":
+                raise RuntimeError(
+                    f"default bounce accidentally used the legacy depth: {bind_depth}")
+            axis_bounce_legacy, axis_bounce_legacy_log = capture_run(
+                temp_root, "axis_bounce2_legacy", AXIS_PRESET,
+                {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2",
+                 "GX_T_PLANAR_BOUNCE_LEGACY": "1",
+                 "GX_T_PLANAR_BOUNCE_TRACE": "1",
+                 "GX_T_PLANAR_BIND_TRACE": "1"})
+            legacy_bind_rows = [row for row in BIND_DEPTH_RE.findall(
+                axis_bounce_legacy_log) if row[3] == "1"]
+            if not legacy_bind_rows:
+                raise RuntimeError("legacy bounce bind trace missing")
+            legacy_bind = legacy_bind_rows[-1]
+            if legacy_bind[5] != legacy_bind[6] or legacy_bind[7] != "1":
+                raise RuntimeError(
+                    f"legacy bounce did not bind first-bounce depth: {legacy_bind}")
+            if not np.array_equal(axis_bounce_legacy, axis_multi):
+                raise RuntimeError(
+                    "legacy bounce depth did not reproduce the one-bounce floor")
             axis_bounce_repeat, _ = capture_run(
                 temp_root, "axis_bounce2_repeat", AXIS_PRESET,
                 {"GX_PLANAR_MAX": "6", "GX_PLANAR_BOUNCES": "2"})
@@ -440,7 +484,9 @@ def main():
             print(f"  axis multi-vs-single: mean={axis_delta.mean():.3f}, "
                   f"changed={axis_changed:.2%}")
             print(f"  axis two-bounce floor: mean={bounce_delta.mean():.3f}, "
-                  f"changed={bounce_changed:.2%}")
+                  f"changed={bounce_changed:.2%} "
+                  f"depth={bounce_depth[3]}/{bounce_depth[4]} "
+                  f"legacy={legacy_bind[5]}/{legacy_bind[6]}")
             print(f"  planar TAA reflected-hit: green on={on_green} off={off_green}, "
                   f"delta mean={taa_delta.mean():.3f}, changed={taa_changed:.2%}")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

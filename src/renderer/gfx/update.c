@@ -90,6 +90,24 @@ static gX_I0 glass_test_move(gX_RendererGFX *Gfx)
     }
 }
 
+//ai: GX-I176 C02 — move tagged slab A with its authored world plane once, so
+//   pair history must clear instead of sampling the old reflected image.
+static gX_I0 mirror_pair_test_move(gX_RendererGFX *Gfx)
+{
+    const gX_I8 *Hook = getenv("GX_T_MIRROR_PAIR_MOVE");
+    if (!Hook || !Hook[0] || maindata.frameCount != 12) return;
+    GX_HEAP_FOREACH(Gfx->models, gX_RendererGFX_Model, Model)
+    {
+        if (!Model->loaded || Model->params.mirrorPair != 1) continue;
+        Model->params.pos.x += 0.25f;
+        Model->params.reflectionPlaneHeight += 0.25f;
+        gX_TraceLog(gX_LOG_NOTICE,
+            "MIRROR_PAIR_MOVE: frame=12 modelX=%.9g plane=%.9g",
+            Model->params.pos.x, Model->params.reflectionPlaneHeight);
+        break;
+    }
+}
+
 //ai: G07 test hook — disable TAA from a warm frame so SSR-only can be tested
 //    against a retained velocity map.
 static gX_I0 taa_test_off_from(gX_RendererGFX *Gfx)
@@ -259,6 +277,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         }
     }
     glass_test_move(gfx);
+    mirror_pair_test_move(gfx);
     water_refraction_test_toggle(gfx);
     water_refraction_test_transition(gfx);
     gfx_ibl_refresh_test(gfx);
