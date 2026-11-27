@@ -140,6 +140,13 @@ def settings_preserved():
         yield
 
 
+@contextlib.contextmanager
+def settings_clean():
+    """Run visual gates against an empty settings seed, not user UI state."""
+    with _settings_override(seed_json={}):
+        yield
+
+
 #ai: GX-I123 — per-run gate scratch. A passing run removes its own directory;
 #   a failure or GX_KEEP_EVIDENCE keeps it and prints the path. The helper only
 #   removes directories it created, never a caller's pre-existing path.

@@ -209,7 +209,7 @@ def capture_run(temp_root, name, preset, extra_env=None):
     if extra_env:
         environment.update(extra_env)
     try:
-        with audit.settings_preserved():
+        with audit.settings_clean():
             result = audit.run_scene(
                 "--gfx", environment, width=1536, height=1016, fps=None,
                 shot_frame=300, screenshot_dir=directory, timeout=120,
