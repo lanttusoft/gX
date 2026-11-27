@@ -449,6 +449,9 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   the gate's legacy-control witness only. `GX_T_PLANAR_WEIGHT_DEBUG=1` is a
   diagnostic readback: R=planar confidence, G=depth valid, B=owner. It is
   default-off and used by the curved weight witness.
+  `GX_T_CURVED_NORMAL_WEIGHT=1` is the default-off normal-alignment
+  diagnostic; it creates a photo-hit/miss split for ownership experiments,
+  not a production default.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
   env, planar fallback, and SSR env. One allocated probe bakes per eligible

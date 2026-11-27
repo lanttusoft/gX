@@ -326,6 +326,8 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     GFX_SHADER_GETLOC(mirrorFill)
     shader->locations.planarWeightDebugLoc = gX_Shader_GetLocation(shader->shader,
         "planarWeightDebug");
+    shader->locations.curvedNormalWeightLoc = gX_Shader_GetLocation(shader->shader,
+        "curvedNormalWeight");
     //opencode: non-planar reflection (GTA4/5 style) + wave displacement
     GFX_SHADER_GETLOC(nonPlanarReflection)
     shader->locations.curvedExactBoxLoc = gX_Shader_GetLocation(shader->shader,

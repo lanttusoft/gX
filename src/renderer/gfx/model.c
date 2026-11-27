@@ -2637,6 +2637,13 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_Shader_SetValue_Int(shaderProg,
                 rshader->locations.planarWeightDebugLoc, debugOn ? 1 : 0);
         }
+        if (rshader->locations.curvedNormalWeightLoc >= 0) {
+            const gX_I8 *normalWeight = getenv("GX_T_CURVED_NORMAL_WEIGHT");
+            gX_I1 weightOn = normalWeight && normalWeight[0]
+                && strcmp((const char *)normalWeight, "0") != 0;
+            gX_Shader_SetValue_Int(shaderProg,
+                rshader->locations.curvedNormalWeightLoc, weightOn ? 1 : 0);
+        }
         //opencode: non-planar reflection — per-fragment local plane + the
         //   global mirror plane the RT was rendered from. Uploaded for
         //   every planar-reflection model (its own plane matches the

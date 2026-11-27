@@ -95,6 +95,9 @@ class PlanarOwnerGateContract(unittest.TestCase):
         self.assertIn("planarWeightDebugLoc", self.model)
         self.assertIn("GX_T_PLANAR_WEIGHT_DEBUG", self.model)
         self.assertIn("GX_T_PLANAR_WEIGHT_DEBUG", self.gate)
+        self.assertIn("GX_T_CURVED_NORMAL_WEIGHT", self.gate)
+        self.assertIn("curvedNormalWeight", self.standard)
+        self.assertIn("curvedNormalWeightLoc", self.model)
         self.assertIn("weight=", self.gate)
         self.assertIn("hit_count", self.gate)
 

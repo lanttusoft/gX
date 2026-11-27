@@ -62,6 +62,8 @@ uniform int planarOwnerPass = 0;
 uniform int planarOwnerId = 0;
 //ai: GX-I173 — diagnostic only: R=planar confidence, G=depth valid, B=owner.
 uniform int planarWeightDebug = 0;
+//ai: GX-I173 — diagnostic curved normal-alignment confidence, default off.
+uniform int curvedNormalWeight = 0;
 //ai: GX-I168 phase 1 — opt-in beauty gate. R=plane id+1, G=position
 //    confidence, B=surface-normal alignment. A gate-enabled draw must find
 //    its own id and a confident G*B sample or planar is disabled.
@@ -1184,6 +1186,10 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
         //   assignment shape - the NVIDIA GLSL compiler DCEs the whole planar
         //   block when reflClip is reassigned inside a branch (verified).
         vec3 reflHit = fs_in.fragPosition;
+        //ai: GX-I173 — explicit curved normal-alignment confidence. The
+        //    global plane photo is most plausible where the local normal
+        //    agrees with the plane; diagnostic until visual evidence lands.
+        float curvedNormalFit = 1.0;
         if (nonPlanarReflection == 1) {
             //ai: local-plane intersection is world-space. Transform the
             //    tangent-space shading normal and view once, then keep the
@@ -1196,6 +1202,9 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
                 worldV = normalize(tangentToWorld * (pos.viewpos - pos.fragpos));
             }
             vec3 rd = reflect(-worldV, worldN); //opencode: outgoing ray matches CPU oracle
+            curvedNormalFit = smoothstep(0.35, 0.90,
+                abs(dot(worldN, gX_SafeNormalize(reflectionPlaneNormal,
+                    vec3(0.0, 1.0, 0.0)))));
             float denom = dot(reflectionPlaneNormal, rd);
             float hDist = reflectionPlaneHeight - dot(reflectionPlaneNormal, fs_in.fragPosition);
             float t = (hDist * denom > 0.001) ? (hDist / denom) : 0.0f;
@@ -1283,9 +1292,12 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
             * smoothstep(0.0, 0.03, min(pedge.x, pedge.y))
             * (1.0 - smoothstep(0.01, 0.25, abs(dot(reflectionPlaneNormal, reflHit) - reflectionPlaneHeight)))
             * ownerMask * planarDepthOk;
+        if (curvedNormalWeight == 1)
+            pconf *= curvedNormalFit;
         planarDebugR = step(0.5, pconf);
         planarDebugG = step(0.5, planarDepthOk);
-        planarDebugB = step(0.5, ownerMask);
+        planarDebugB = (curvedNormalWeight == 1)
+            ? curvedNormalFit : step(0.5, ownerMask);
         vec3 pref = texture(reflTex, puv).rgb;
         //ai: GX-I173 — an explicit curved receiver has no single plane to
         //    mirror the env capture through; use the exact outgoing ray and

@@ -197,22 +197,28 @@ def main():
     #ai: GX-I173 — per-pixel witness: the forward planar confidence versus
     #    the SSR receiver mask. The weight arm disables SSR so the debug
     #    colour is not composited; the receiver mask comes from debug 31.
-    weight_image = screen_capture(run, "curved_weight",
+    default_weight_image = screen_capture(run, "curved_weight_default",
         curved_ssr_document(True, False), ssr_debug=False,
         extra_env={"GX_T_PLANAR_WEIGHT_DEBUG": "1"})
+    weight_image = screen_capture(run, "curved_weight",
+        curved_ssr_document(True, False), ssr_debug=False,
+        extra_env={"GX_T_PLANAR_WEIGHT_DEBUG": "1",
+                   "GX_T_CURVED_NORMAL_WEIGHT": "1"})
     sphere = green_mask(curved_ssr_on)
+    default_weight = default_weight_image[..., 0]
+    default_hit = int((sphere & (default_weight > 64.0)).sum())
+    default_miss = int((sphere & (default_weight < 13.0)).sum())
     weight = weight_image[..., 0]
     photo_hit = sphere & (weight > 64.0)
     photo_miss = sphere & (weight < 13.0)
     hit_count = int(photo_hit.sum())
     miss_count = int(photo_miss.sum())
-    #ai: GX-I173 — this arm records the native weight versus the receiver
-    #    mask. A saturated weight (miss=0) is the known P1, not a pass claim:
-    #    the per-pixel arbitration is still open. Only the receiver presence
-    #    and a measurable weight population are required here.
-    if hit_count < 500:
+    #ai: GX-I173 — the normal-alignment diagnostic must create a real
+    #    photo-miss population inside the SSR receiver mask; otherwise the
+    #    curved planar photo still saturates the receiver.
+    if hit_count < 500 or miss_count < 500:
         raise RuntimeError(
-            "curved planar weight witness has no measurable photo hit: "
+            "curved normal-weight witness has no photo-hit/miss split: "
             f"hit={hit_count} miss={miss_count}")
 
     ssr_off, _ = capture(run, "ssr_off", curved_fixture(True, False, True),
@@ -238,6 +244,7 @@ def main():
           f"curved_box={legacy['pixels']}px/max{legacy['max']:.4f} "
           f"curved_ssr=green{green_on:.4f}/{green_off:.4f} "
           f"weight={hit_count}/{miss_count} "
+          f"default_weight={default_hit}/{default_miss} "
           f"ssr_control={ssr_control['pixels']}px ssr_gate=identity")
     return 0
 

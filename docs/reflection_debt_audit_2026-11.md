@@ -209,8 +209,11 @@ content or readback correctness.
 
 **Curved weight witness (2026-11-27).** The default-off
 `GX_T_PLANAR_WEIGHT_DEBUG=1` hook and the scaled curved-sphere arm record
-88,150 photo-hit / 0 photo-miss pixels against the SSR receiver mask. The
-explicit curved planar confidence is saturated across the receiver, so the
-per-pixel weight/ownership P1 is not a rare edge case; it needs a new
-arbitration contract, not a threshold tweak. The arm is diagnostic and does
-not claim that SSR and planar are correctly arbitrated.
+88,150 photo-hit / 0 photo-miss pixels against the SSR receiver mask: the
+default explicit curved planar confidence is saturated across the receiver.
+The diagnostic `GX_T_CURVED_NORMAL_WEIGHT=1` multiplies pconf by the
+receiver-normal/plane alignment and produces 9,111 photo-hit / 57,185
+photo-miss pixels. That is a usable ownership signal, but it is default-off;
+the visual A/B, default decision and per-pixel arbitration remain open. The
+gate reports `default_weight=88150/0` and `weight=9111/57185`; it requires
+the diagnostic split and does not claim the default is arbitrated.
