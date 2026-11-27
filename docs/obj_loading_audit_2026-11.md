@@ -1,0 +1,76 @@
+# Wavefront OBJ n-gon and sync-shape loading audit — 2026-11-27
+
+Read-only review by **GPT-6.2 Sol (`openai/gpt-6.2-sol`)** at `1121ef4`,
+following a user-reported P0 when loading a 1.8 MB Blender OBJ export. The
+asset has six `o` sections, one material, 13,591 positions, 18,217 UVs,
+10,256 normals, 12,618 faces, 704 faces above five corners (maximum 47),
+and 26,809 triangles / 80,427 draw vertices if every ring is triangulated.
+Source and asset inspection only; no engine run, build, sanitizer or GPU test
+was part of the review. The implementation and runtime checks below were
+performed separately in this tree.
+
+## Verdict
+
+**P0 fixed:** the vendored tinyobj face path used fixed 16-slot arrays for
+raw corners, emitted corners and emitted triangle records. Its assertion
+admitted at most five corners; a six- or seven-corner face aborted a Debug
+build even though the data fit, and larger faces could write past the arrays
+when assertions were disabled.
+
+The fix keeps 16 inline slots, grows a per-line heap ring only when needed,
+allocates the emitted triangle arrays for oversized faces, frees both with the
+command array, and rejects overlong OBJ lines before the fixed copy. The
+sync raylib loader now consumes emitted face-record offsets instead of source
+polygon offsets, so a triangulated n-gon cannot shift the shape/material
+ranges of later objects.
+
+## Findings
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| OBJ-01 | **P0** | Fixed face arrays and a capacity assertion that accepted at most five corners; six/seven-corner faces aborted Debug and larger faces could exceed the arrays in Release. | **Fixed.** 16 inline slots plus checked heap growth; emitted triangles allocated separately; 6-gon and 47-gon regressions. |
+| OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed** for the OBJ face path: a line at or above 4096 bytes is skipped before the copy. Full face grammar/index admission remains open. |
+| OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
+| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | Open. Separately scoped. |
+| OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | Open. Separately scoped. |
+| OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | Open. Companion fix. |
+| OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | Open. Admission check remains. |
+| OBJ-08 | P2 | Sync/async material behaviour differs: sync uses sidecar MTL/textures and CWD, async produces one default-material mesh. | Open. |
+| OBJ-09 | P2 | The 5 MB async threshold is not global; the guest probe is synchronous, and queue admission can leave a stale pending flag. | Open. |
+
+The Sol report also noted that a first-corner fan reverses some triangles on
+concave rings in this export (304 rings with mixed projected fan winding).
+The current slice preserves the legacy fan; the asset renders correctly in
+the runtime check, but geometric ear clipping remains the correct follow-up
+for general concave polygons.
+
+## Implemented slice
+
+- `external/raylib/src/external/tinyobj_loader_c.h`: bounded dynamic face
+  storage, overlong-line guard, emitted shape ranges, per-command cleanup.
+- `external/raylib/src/rmodels.c`: emitted-range mesh splitting and
+  `num_faces` terminal boundary.
+- `src/renderer/gfx/scene.c`: guest mesh-count/per-mesh trace
+  (`GX_T_GUEST_MESH_TRACE`) for the sync split witness.
+- `src/main_tests.c`: six-gon (4 triangles / 12 vertices), 47-gon
+  (45 / 135), ordered fan tuple check, overlong-line rejection.
+- `scripts/obj_ngon_check.py` and `scripts/test_obj_ngon_contract.py`:
+  a generated two-object OBJ through the real sync loader; requires
+  `verts=147`, `meshes=2`, mesh 0 `(12,4)`, mesh 1 `(135,45)`.
+- `make obj-ngon-check` is a full-tier gate.
+
+## Verification
+
+- `./build/gX_build --test-only` — parser regressions pass.
+- `make obj-ngon-check` — `OBJ_NGON_CHECK: PASS verts=147 meshes=2
+  mesh0=(12, 4) mesh1=(135, 45)`.
+- Real external asset: `GUEST: spawned ... (verts 80427, meshes 6, scale
+  0.1297)`; rendered textured without an assertion or crash.
+- `make gates-check` — 199 gates / 186 full-matrix.
+- `make certify-check` — 10 classes, reserved ladder intact.
+
+## Scope
+
+No new importer dependency, no renderer/default/preset change, no foreign
+asset committed. The remaining P1/P2 rows above are follow-ups, not part of
+this P0 slice.

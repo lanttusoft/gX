@@ -1905,9 +1905,15 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             gX_Model probe = gX_Model_Load(gpath);
             gX_F32 maxExtent = 0.0f;
             gX_U64 guestVerts = 0;
+            gX_I1 guestMeshTrace = getenv("GX_T_GUEST_MESH_TRACE") != NULL;
             for (gX_I32 mi = 0; mi < probe.meshCount; mi++) {
                 const gX_Mesh *mesh = &probe.meshes[mi];
                 guestVerts += mesh->vertexCount;
+                //ai: GX-I175 — per-mesh sync OBJ split witness.
+                if (guestMeshTrace)
+                    gX_TraceLog_GFX(gX_LOG_INFO,
+                        "GUEST_MESH: index=%d verts=%d tris=%d",
+                        mi, mesh->vertexCount, mesh->triangleCount);
                 for (gX_I32 vi = 0; vi < mesh->vertexCount; vi++) {
                     gX_F32 x = mesh->vertices[vi * 3 + 0];
                     gX_F32 y = mesh->vertices[vi * 3 + 1];
@@ -1921,6 +1927,9 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
                 }
             }
             gX_F32 gscale = maxExtent > 0.0001f ? 1.2f / maxExtent : 1.0f;
+            //ai: GX-I175 — expose the sync OBJ shape/material split for the
+            //    n-gon gate; meshCount must stay stable across the parser fix.
+            gX_I32 guestMeshes = probe.meshCount;
             gX_Model_Unload(probe);
             const gX_F32 ringR = 3.8f;
             for (gX_I32 gi = 0; gi < count; gi++) {
@@ -1937,8 +1946,9 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
                 m->params.roughness = 0.4f;
             }
             gX_TraceLog_GFX(gX_LOG_INFO,
-                "GUEST: spawned %d x '%s' (verts %llu, scale %.4f)",
-                count, gpath, (unsigned long long)guestVerts, gscale);
+                "GUEST: spawned %d x '%s' (verts %llu, meshes %d, scale %.4f)",
+                count, gpath, (unsigned long long)guestVerts, guestMeshes,
+                gscale);
         }
     }
 

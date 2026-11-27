@@ -56,6 +56,10 @@ typedef struct {
   char *name; /* group name or object name. */
   unsigned int face_offset;
   unsigned int length;
+  //ai: GX-I175 — emitted face offsets, not source polygon offsets.
+  /* offsets in emitted attrib face records (triangles when triangulating). */
+  unsigned int emitted_face_offset;
+  unsigned int emitted_face_length;
 } tinyobj_shape_t;
 
 typedef struct { int v_idx, vt_idx, vn_idx; } tinyobj_vertex_index_t;
@@ -998,6 +1002,11 @@ typedef struct {
   int f_num_verts[TINYOBJ_MAX_FACES_PER_F_LINE];
   unsigned int num_f_num_verts;
 
+  //ai: GX-I175 — heap fallback only when the inline face slots overflow.
+  /* oversized faces use these heap arrays; NULL means inline. */
+  tinyobj_vertex_index_t *f_alloc;
+  int *f_num_verts_alloc;
+
   const char *group_name;
   unsigned int group_name_len;
   int pad0;
@@ -1020,7 +1029,13 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
                      int triangulate) {
   char linebuf[4096];
   const char *token;
-  assert(p_len < 4095);
+  //ai: GX-I175 — reject overlong lines before the fixed-size copy.
+  if (p_len >= sizeof(linebuf)) {
+    command->type = COMMAND_EMPTY;
+    command->f_alloc = NULL;
+    command->f_num_verts_alloc = NULL;
+    return 0;
+  }
 
   memcpy(linebuf, p, p_len);
   linebuf[p_len] = '\0';
@@ -1028,6 +1043,8 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
   token = linebuf;
 
   command->type = COMMAND_EMPTY;
+  command->f_alloc = NULL;
+  command->f_num_verts_alloc = NULL;
 
   /* Skip leading space. */
   skip_space(&token);
@@ -1079,8 +1096,10 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
   /* face */
   if (token[0] == 'f' && IS_SPACE((token[1]))) {
     unsigned int num_f = 0;
+    unsigned int capacity = TINYOBJ_MAX_FACES_PER_F_LINE;
+    tinyobj_vertex_index_t local_f[TINYOBJ_MAX_FACES_PER_F_LINE];
+    tinyobj_vertex_index_t *f = local_f;
 
-    tinyobj_vertex_index_t f[TINYOBJ_MAX_FACES_PER_F_LINE];
     token += 2;
     skip_space(&token);
 
@@ -1088,8 +1107,29 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
       tinyobj_vertex_index_t vi = parseRawTriple(&token);
       skip_space_and_cr(&token);
 
+      if (num_f == capacity) {
+        unsigned int next_capacity = capacity * 2;
+        tinyobj_vertex_index_t *grown = (tinyobj_vertex_index_t *)TINYOBJ_MALLOC(
+            sizeof(tinyobj_vertex_index_t) * next_capacity);
+        if (!grown) {
+          if (f != local_f) TINYOBJ_FREE(f);
+          command->type = COMMAND_EMPTY;
+          return 0;
+        }
+        memcpy(grown, f, sizeof(tinyobj_vertex_index_t) * num_f);
+        if (f != local_f) TINYOBJ_FREE(f);
+        f = grown;
+        capacity = next_capacity;
+      }
+
       f[num_f] = vi;
       num_f++;
+    }
+
+    if (num_f < 3) {
+      if (f != local_f) TINYOBJ_FREE(f);
+      command->type = COMMAND_EMPTY;
+      return 0;
     }
 
     command->type = COMMAND_F;
@@ -1097,38 +1137,74 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
     if (triangulate) {
       unsigned int k;
       unsigned int n = 0;
+      unsigned int triangle_count = num_f - 2;
+      unsigned int corner_count = 3 * triangle_count;
+      tinyobj_vertex_index_t *out = command->f;
+      int *out_num_verts = command->f_num_verts;
 
-      tinyobj_vertex_index_t i0 = f[0];
-      tinyobj_vertex_index_t i1;
-      tinyobj_vertex_index_t i2 = f[1];
-
-      assert(3 * num_f < TINYOBJ_MAX_FACES_PER_F_LINE);
-
-      for (k = 2; k < num_f; k++) {
-        i1 = i2;
-        i2 = f[k];
-        command->f[3 * n + 0] = i0;
-        command->f[3 * n + 1] = i1;
-        command->f[3 * n + 2] = i2;
-
-        command->f_num_verts[n] = 3;
-        n++;
+      if (corner_count > TINYOBJ_MAX_FACES_PER_F_LINE
+          || triangle_count > TINYOBJ_MAX_FACES_PER_F_LINE) {
+        command->f_alloc = (tinyobj_vertex_index_t *)TINYOBJ_MALLOC(
+            sizeof(tinyobj_vertex_index_t) * corner_count);
+        command->f_num_verts_alloc = (int *)TINYOBJ_MALLOC(
+            sizeof(int) * triangle_count);
+        if (!command->f_alloc || !command->f_num_verts_alloc) {
+          if (command->f_alloc) TINYOBJ_FREE(command->f_alloc);
+          if (command->f_num_verts_alloc) TINYOBJ_FREE(command->f_num_verts_alloc);
+          command->f_alloc = NULL;
+          command->f_num_verts_alloc = NULL;
+          if (f != local_f) TINYOBJ_FREE(f);
+          command->type = COMMAND_EMPTY;
+          return 0;
+        }
+        out = command->f_alloc;
+        out_num_verts = command->f_num_verts_alloc;
       }
-      command->num_f = 3 * n;
-      command->num_f_num_verts = n;
 
+      {
+        tinyobj_vertex_index_t i0 = f[0];
+        tinyobj_vertex_index_t i1;
+        tinyobj_vertex_index_t i2 = f[1];
+        for (k = 2; k < num_f; k++) {
+          i1 = i2;
+          i2 = f[k];
+          out[3 * n + 0] = i0;
+          out[3 * n + 1] = i1;
+          out[3 * n + 2] = i2;
+          out_num_verts[n] = 3;
+          n++;
+        }
+      }
+
+      command->num_f = corner_count;
+      command->num_f_num_verts = triangle_count;
     } else {
-      unsigned int k = 0;
-      assert(num_f < TINYOBJ_MAX_FACES_PER_F_LINE);
-      for (k = 0; k < num_f; k++) {
-        command->f[k] = f[k];
+      unsigned int k;
+      if (num_f > TINYOBJ_MAX_FACES_PER_F_LINE) {
+        command->f_alloc = (tinyobj_vertex_index_t *)TINYOBJ_MALLOC(
+            sizeof(tinyobj_vertex_index_t) * num_f);
+        command->f_num_verts_alloc = (int *)TINYOBJ_MALLOC(sizeof(int));
+        if (!command->f_alloc || !command->f_num_verts_alloc) {
+          if (command->f_alloc) TINYOBJ_FREE(command->f_alloc);
+          if (command->f_num_verts_alloc) TINYOBJ_FREE(command->f_num_verts_alloc);
+          command->f_alloc = NULL;
+          command->f_num_verts_alloc = NULL;
+          if (f != local_f) TINYOBJ_FREE(f);
+          command->type = COMMAND_EMPTY;
+          return 0;
+        }
+        for (k = 0; k < num_f; k++) command->f_alloc[k] = f[k];
+        command->f_num_verts_alloc[0] = (int)num_f;
+      } else {
+        for (k = 0; k < num_f; k++) command->f[k] = f[k];
+        command->f_num_verts[0] = (int)num_f;
       }
 
       command->num_f = num_f;
-      command->f_num_verts[0] = (int)num_f;
       command->num_f_num_verts = 1;
     }
 
+    if (f != local_f) TINYOBJ_FREE(f);
     return 1;
   }
 
@@ -1410,7 +1486,8 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
       } else if (commands[i].type == COMMAND_F) {
         unsigned int k = 0;
         for (k = 0; k < commands[i].num_f; k++) {
-          tinyobj_vertex_index_t vi = commands[i].f[k];
+          tinyobj_vertex_index_t vi = commands[i].f_alloc
+              ? commands[i].f_alloc[k] : commands[i].f[k];
           int v_idx = fixIndex(vi.v_idx, v_count);
           int vn_idx = fixIndex(vi.vn_idx, n_count);
           int vt_idx = fixIndex(vi.vt_idx, t_count);
@@ -1421,7 +1498,8 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
 
         for (k = 0; k < commands[i].num_f_num_verts; k++) {
           attrib->material_ids[face_count + k] = material_id;
-          attrib->face_num_verts[face_count + k] = commands[i].f_num_verts[k];
+          attrib->face_num_verts[face_count + k] = commands[i].f_num_verts_alloc
+              ? commands[i].f_num_verts_alloc[k] : commands[i].f_num_verts[k];
         }
 
         f_count += commands[i].num_f;
@@ -1443,6 +1521,9 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     unsigned int prev_shape_name_len = 0;
     unsigned int prev_shape_face_offset = 0;
     unsigned int prev_face_offset = 0;
+    unsigned int emitted_face_count = 0;
+    unsigned int prev_emitted_face_offset = 0;
+    unsigned int prev_shape_emitted_face_offset = 0;
     tinyobj_shape_t prev_shape = {NULL, 0, 0};
 
     /* Find the number of shapes in .obj */
@@ -1473,6 +1554,8 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
           prev_shape_name_len = shape_name_len;
           prev_shape_face_offset = face_count;
           prev_face_offset = face_count;
+          prev_emitted_face_offset = emitted_face_count;
+          prev_shape_emitted_face_offset = emitted_face_count;
         } else {
           if (shape_idx == 0) {
             /* 'o' or 'g' after some 'v' lines. */
@@ -1480,9 +1563,14 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
                                                    prev_shape_name, prev_shape_name_len); /* may be NULL */
             (*shapes)[shape_idx].face_offset = prev_shape.face_offset;
             (*shapes)[shape_idx].length = face_count - prev_face_offset;
+            (*shapes)[shape_idx].emitted_face_offset =
+              prev_shape_emitted_face_offset;
+            (*shapes)[shape_idx].emitted_face_length =
+              emitted_face_count - prev_shape_emitted_face_offset;
             shape_idx++;
 
             prev_face_offset = face_count;
+            prev_emitted_face_offset = emitted_face_count;
 
           } else {
             if ((face_count - prev_face_offset) > 0) {
@@ -1490,8 +1578,13 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
                 my_strndup(prev_shape_name, prev_shape_name_len);
               (*shapes)[shape_idx].face_offset = prev_face_offset;
               (*shapes)[shape_idx].length = face_count - prev_face_offset;
+              (*shapes)[shape_idx].emitted_face_offset =
+                prev_emitted_face_offset;
+              (*shapes)[shape_idx].emitted_face_length =
+                emitted_face_count - prev_emitted_face_offset;
               shape_idx++;
               prev_face_offset = face_count;
+              prev_emitted_face_offset = emitted_face_count;
             }
           }
 
@@ -1499,10 +1592,12 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
           prev_shape_name = shape_name;
           prev_shape_name_len = shape_name_len;
           prev_shape_face_offset = face_count;
+          prev_shape_emitted_face_offset = emitted_face_count;
         }
       }
       if (commands[i].type == COMMAND_F) {
         face_count++;
+        emitted_face_count += commands[i].num_f_num_verts;
       }
     }
 
@@ -1513,6 +1608,9 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
           my_strndup(prev_shape_name, prev_shape_name_len);
         (*shapes)[shape_idx].face_offset = prev_face_offset;
         (*shapes)[shape_idx].length = face_count - prev_face_offset;
+        (*shapes)[shape_idx].emitted_face_offset = prev_emitted_face_offset;
+        (*shapes)[shape_idx].emitted_face_length =
+          emitted_face_count - prev_emitted_face_offset;
         shape_idx++;
       }
     } else {
@@ -1524,6 +1622,13 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
   }
 
   if (commands) {
+    //ai: GX-I175 — per-face heap storage is owned by the command array.
+    unsigned int cleanup_i;
+    for (cleanup_i = 0; cleanup_i < num_lines; cleanup_i++) {
+      if (commands[cleanup_i].f_alloc) TINYOBJ_FREE(commands[cleanup_i].f_alloc);
+      if (commands[cleanup_i].f_num_verts_alloc)
+        TINYOBJ_FREE(commands[cleanup_i].f_num_verts_alloc);
+    }
     TINYOBJ_FREE(commands);
   }
 

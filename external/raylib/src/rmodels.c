@@ -4440,10 +4440,12 @@ static Model LoadOBJ(const char *fileName)
     unsigned int meshIndex = 0;
 
     // Count meshes
-    unsigned int nextShapeEnd = objAttributes.num_face_num_verts;
+    //ai: GX-I175 — shape offsets are emitted face records, not source polygons.
+    unsigned int nextShapeEnd = objAttributes.num_faces;
 
     // See how many verts till the next shape
-    if (objShapeCount > 1) nextShapeEnd = objShapes[nextShape].face_offset;
+    if (objShapeCount > 1)
+        nextShapeEnd = objShapes[nextShape].emitted_face_offset;
 
     // Walk all the faces
     for (unsigned int faceId = 0; faceId < objAttributes.num_faces; faceId++)
@@ -4452,8 +4454,9 @@ static Model LoadOBJ(const char *fileName)
         {
             // Try to find the last vert in the next shape
             nextShape++;
-            if (nextShape < objShapeCount) nextShapeEnd = objShapes[nextShape].face_offset;
-            else nextShapeEnd = objAttributes.num_face_num_verts; // This is actually the total number of face verts in the file, not faces
+            if (nextShape < objShapeCount)
+                nextShapeEnd = objShapes[nextShape].emitted_face_offset;
+            else nextShapeEnd = objAttributes.num_faces;
             meshIndex++;
         }
         else if ((lastMaterial != -1) && (objAttributes.material_ids[faceId] != lastMaterial))
@@ -4486,13 +4489,14 @@ static Model LoadOBJ(const char *fileName)
     unsigned int *localMeshVertexCounts = (unsigned int *)MemAlloc(sizeof(unsigned int)*model.meshCount);
 
     faceVertIndex = 0;
-    nextShapeEnd = objAttributes.num_face_num_verts;
+    nextShapeEnd = objAttributes.num_faces;
     lastMaterial = -1;
     meshIndex = 0;
     unsigned int localMeshVertexCount = 0;
 
     nextShape = 1;
-    if (objShapeCount > 1) nextShapeEnd = objShapes[nextShape].face_offset;
+    if (objShapeCount > 1)
+        nextShapeEnd = objShapes[nextShape].emitted_face_offset;
 
     // Walk all the faces
     for (unsigned int faceId = 0; faceId < objAttributes.num_faces; faceId++)
@@ -4502,8 +4506,9 @@ static Model LoadOBJ(const char *fileName)
         {
             // Try to find the last vert in the next shape
             nextShape++;
-            if (nextShape < objShapeCount) nextShapeEnd = objShapes[nextShape].face_offset;
-            else nextShapeEnd = objAttributes.num_face_num_verts; // this is actually the total number of face verts in the file, not faces
+            if (nextShape < objShapeCount)
+                nextShapeEnd = objShapes[nextShape].emitted_face_offset;
+            else nextShapeEnd = objAttributes.num_faces;
 
             newMesh = true;
         }
@@ -4555,11 +4560,12 @@ static Model LoadOBJ(const char *fileName)
     // Fill meshes
     faceVertIndex = 0;
 
-    nextShapeEnd = objAttributes.num_face_num_verts;
+    nextShapeEnd = objAttributes.num_faces;
 
     // See how many verts till the next shape
     nextShape = 1;
-    if (objShapeCount > 1) nextShapeEnd = objShapes[nextShape].face_offset;
+    if (objShapeCount > 1)
+        nextShapeEnd = objShapes[nextShape].emitted_face_offset;
     lastMaterial = -1;
     meshIndex = 0;
     localMeshVertexCount = 0;
@@ -4572,8 +4578,9 @@ static Model LoadOBJ(const char *fileName)
         {
             // Try to find the last vert in the next shape
             nextShape++;
-            if (nextShape < objShapeCount) nextShapeEnd = objShapes[nextShape].face_offset;
-            else nextShapeEnd = objAttributes.num_face_num_verts; // This is actually the total number of face verts in the file, not faces
+            if (nextShape < objShapeCount)
+                nextShapeEnd = objShapes[nextShape].emitted_face_offset;
+            else nextShapeEnd = objAttributes.num_faces;
             newMesh = true;
         }
 

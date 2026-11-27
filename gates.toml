@@ -1160,6 +1160,17 @@ group = "render"
 cache = "content"
 description = "export audit gate."
 
+#ai: GX-I175 — sync OBJ 6/47-gon load and emitted mesh split.
+[gate.obj-ngon]
+script = "obj_ngon_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/obj_ngon_check.py", "scripts/test_obj_ngon_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "src/renderer/gfx/scene.c"]
+description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, and the old fixed 16-slot parser control cannot pass."
+
 [gate.model-import]
 script = "gfx_model_import_check.py"
 args = []

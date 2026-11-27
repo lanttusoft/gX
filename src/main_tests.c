@@ -2100,6 +2100,9 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
           "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", 3, 1 },
         { "quad triangulation",
           "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n", 6, 2 },
+        { "six-gon fan",
+          "v 0 0 0\nv 1 0 0\nv 2 1 0\nv 1 2 0\nv 0 2 0\nv -1 1 0\n"
+          "f 1 2 3 4 5 6\n", 12, 4 },
         { "indexed quad",
           "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
           "vn 0 0 1\n"
@@ -2151,6 +2154,51 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
                 || data.positions[6] != 1.0f || data.positions[9] != 0.0f
                 || data.positions[12] != 1.0f || data.positions[13] != 1.0f) errors++;
         }
+        gX_Model_ObjFree(&data);
+    }
+
+    //ai: GX-I175 — a 47-corner face must use the heap path and emit 45
+    //    triangles; the old fixed 16-slot parser aborted at six corners.
+    {
+        gX_I8 text[4096];
+        gX_I32 n = 0;
+        for (gX_I32 i = 0; i < 47; i++)
+            n += snprintf(text + n, sizeof(text) - (size_t)n,
+                "v %d 0 0\n", i);
+        n += snprintf(text + n, sizeof(text) - (size_t)n, "f");
+        for (gX_I32 i = 1; i <= 47; i++)
+            n += snprintf(text + n, sizeof(text) - (size_t)n, " %d", i);
+        n += snprintf(text + n, sizeof(text) - (size_t)n, "\n");
+        gX_Model_ObjData data = {0};
+        gX_I32 parseError = gX_Model_ObjParse(text, (gX_U32)n, &data);
+        if (parseError != 0 || data.vertexCount != 135
+            || data.triangleCount != 45 || !data.positions) {
+            gX_TraceLog(gX_LOG_INFO,
+                "MODEL OBJ 47-gon failed: err=%d counts %u/%u",
+                parseError, data.vertexCount, data.triangleCount);
+            errors++;
+        } else if (data.positions[0] != 0.0f
+            || data.positions[3] != 1.0f
+            || data.positions[6] != 2.0f
+            || data.positions[396] != 0.0f
+            || data.positions[399] != 45.0f
+            || data.positions[402] != 46.0f) {
+            errors++;
+        }
+        gX_Model_ObjFree(&data);
+    }
+
+    //ai: GX-I175 — an overlong OBJ line is skipped before the fixed copy.
+    {
+        gX_I8 overlong[6000];
+        gX_I32 n = snprintf(overlong, sizeof(overlong),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf");
+        for (gX_I32 i = 0; i < 2200; i++)
+            n += snprintf(overlong + n, sizeof(overlong) - (size_t)n,
+                " 1");
+        n += snprintf(overlong + n, sizeof(overlong) - (size_t)n, "\n");
+        gX_Model_ObjData data = {0};
+        if (gX_Model_ObjParse(overlong, (gX_U32)n, &data) == 0) errors++;
         gX_Model_ObjFree(&data);
     }
 
