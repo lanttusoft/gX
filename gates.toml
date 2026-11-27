@@ -1394,7 +1394,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/planar_owner_gate_check.py", "scripts/planar_owner_check.py", "scripts/test_planar_owner_gate_contract.py", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "resources/shader/standard.frag", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "resources/model/axis.glb"]
-description = "The owner gate leaves a flat receiver byte-identical, rejects a curved planar impostor and preserves the explicit curved path; the explicit curved path differs from the legacy component-wise box control, keeps the authored SSR tier, records the default saturation plus the normal-weight diagnostic photo-hit/miss split, and measures the GPU direction seam in an eroded sphere ROI."
+description = "The owner gate leaves a flat receiver byte-identical, rejects a curved planar impostor and preserves the explicit curved path; the explicit curved path differs from the legacy component-wise box control, keeps the authored SSR tier, records the default saturation plus the normal-weight diagnostic photo-hit/miss split, measures the GPU direction seam in an eroded sphere ROI, and tags the explicit curved owner-map pixels."
 
 #ai: GX-I168 — solid slabs use the visible support face for planar fitting.
 [gate.planar-face-fit]

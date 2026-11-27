@@ -232,3 +232,9 @@ now confirms it: `sky-ground-band-check` reports plus `4067 px/2.942`, minus
 `4171 px/6.103` in the ball ROI, and lower-band peaks at rows 108/137/120
 for offsets 0/+0.25/-0.25. The band follows the procedural transition, so
 it is content rather than projection sampling.
+
+**Curved owner flag (2026-11-27).** The opt-in owner map now encodes
+A=0.5 for explicit curved receivers (R=plane+1, G/B confidence) and A=1.0
+for flat receivers. `planar-owner-gate-check` reports `owner_curved=18384`
+on the curved arm; the flat arm remains curved=0. This is an ownership
+foundation, not a per-pixel arbitration or default change.

@@ -3768,11 +3768,16 @@ gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx)
         gX_RHI_UnbindReadFBO();
         gX_U64 ids[GFX_PLANAR_MAX + 1] = {0};
         gX_U64 onPlane[GFX_PLANAR_MAX + 1] = {0};
+        gX_U64 curvedOwner = 0;
+        gX_U64 flatOwner = 0;
         for (gX_U64 index = 0; index < count; index++) {
             gX_U32 id = pixels[index * 4u];
             if (id > GFX_PLANAR_MAX) id = 0;
             ids[id]++;
             if (pixels[index * 4u + 1u] > 127u) onPlane[id]++;
+            gX_U8 ownerClass = pixels[index * 4u + 3u];
+            if (ownerClass > 64u && ownerClass < 192u) curvedOwner++;
+            else if (ownerClass >= 192u) flatOwner++;
         }
         gX_Free(pixels);
         gX_TraceLog_GFX(gX_LOG_NOTICE,
@@ -3787,6 +3792,10 @@ gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx)
             (unsigned long long)onPlane[1], (unsigned long long)onPlane[2],
             (unsigned long long)onPlane[3], (unsigned long long)onPlane[4],
             (unsigned long long)onPlane[5], (unsigned long long)onPlane[6]);
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "PLANAR_OWNER_CURVED: frame=%llu curved=%llu flat=%llu",
+            (unsigned long long)maindata.frameCount,
+            (unsigned long long)curvedOwner, (unsigned long long)flatOwner);
     }
     //ai: GX-I173 phase 3 — opt-in owner dump for the fallback ROI gate.
     //    Raw RGBA8 rows in GL readback order (bottom-up), with an 8-byte

@@ -13,6 +13,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -28,6 +29,8 @@ OUT = audit.SCRATCH / "planar_owner_gate_check"
 PRESET = ROOT / "resources/tools/axis_mirrors_ssr.json"
 MIN_CURVED_PIXELS = 1000
 MIN_CURVED_DELTA = 0.05
+OWNER_CURVED = re.compile(
+    r"PLANAR_OWNER_CURVED: frame=(\d+) curved=(\d+) flat=(\d+)")
 
 
 def curved_fixture(planar=True, nonplanar=False, ssr=False,
@@ -60,6 +63,14 @@ def diff(left, right):
         "max": float(delta.max()),
         "pixels": int((delta.max(axis=2) > 0.001).sum()),
     }
+
+
+def owner_curved(log, tag):
+    rows = OWNER_CURVED.findall(log)
+    if not rows:
+        raise RuntimeError(f"{tag}: PLANAR_OWNER_CURVED trace missing")
+    _frame, curved, flat = rows[-1]
+    return int(curved), int(flat)
 
 
 def capture(run, tag, document, gate, extra_env=None):
@@ -149,8 +160,13 @@ def main():
             "flat receiver changed with the owner gate: "
             f"max={flat['max']:.6f} pixels={flat['pixels']}")
 
-    curved_off, _ = capture(run, "curved_off", curved_fixture(True, False),
-        gate=False)
+    curved_off, curved_off_log = capture(run, "curved_off",
+        curved_fixture(True, False), gate=False)
+    flat_curved, flat_owner = owner_curved(curved_off_log, "curved_off")
+    if flat_curved != 0 or flat_owner < 1000:
+        raise RuntimeError(
+            "flat owner map curved flag leaked or missing: "
+            f"curved={flat_curved} flat={flat_owner}")
     planar_off, _ = capture(run, "curved_planar_off",
         curved_fixture(False, False), gate=False)
     curved_on, _ = capture(run, "curved_on", curved_fixture(True, False),
@@ -167,8 +183,14 @@ def main():
             "curved model survived the owner gate: "
             f"max={rejected['max']:.6f} pixels={rejected['pixels']}")
 
-    explicit_off, _ = capture(run, "explicit_off",
+    explicit_off, explicit_off_log = capture(run, "explicit_off",
         curved_fixture(True, True), gate=False)
+    explicit_curved, explicit_flat = owner_curved(explicit_off_log,
+        "explicit_off")
+    if explicit_curved < 1000:
+        raise RuntimeError(
+            "explicit curved owner flag missing: "
+            f"curved={explicit_curved} flat={explicit_flat}")
     explicit_on, _ = capture(run, "explicit_on",
         curved_fixture(True, True), gate=True)
     explicit = diff(explicit_off, explicit_on)
@@ -288,6 +310,7 @@ def main():
           f"weight={hit_count}/{miss_count} "
           f"default_weight={default_hit}/{default_miss} "
           f"seam={exact_p999:.2f}/{legacy_p999:.2f} "
+          f"owner_curved={explicit_curved} "
           f"ssr_control={ssr_control['pixels']}px ssr_gate=identity")
     return 0
 

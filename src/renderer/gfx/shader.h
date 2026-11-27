@@ -281,6 +281,8 @@ typedef struct gX_RendererGFX_ShaderLocs {
     //ai: GX-I173 — diagnostic planar confidence/owner witness.
     gX_I32  planarWeightDebugLoc;
     gX_I32  curvedNormalWeightLoc;
+    //ai: GX-I173 — owner-map curved flag.
+    gX_I32  planarOwnerCurvedLoc;
     gX_I32  curvedDirDebugLoc;
     //opencode: mirror fill renders linear (no tonemap/exposure/SSAO) so the
     //   RT holds display-independent content tonemapped once in main

@@ -60,6 +60,8 @@ uniform int ssrMaterialPass = 0; //ai: GX-I164 — emit receiver F0 + source id
 //ai: GX-I168 — visible planar receiver/plane ownership probe.
 uniform int planarOwnerPass = 0;
 uniform int planarOwnerId = 0;
+//ai: GX-I173 — owner-map A=0.5 marks the explicit curved approximation.
+uniform int planarOwnerCurved = 0;
 //ai: GX-I173 — diagnostic only: R=planar confidence, G=depth valid, B=owner.
 uniform int planarWeightDebug = 0;
 //ai: GX-I173 — diagnostic curved normal-alignment confidence, default off.
@@ -1702,7 +1704,8 @@ void main() {
             abs(dot(fs_in.fragPosition, reflectionPlaneNormal)
                 - reflectionPlaneHeight));
         finalColor = planarOwnerId > 0
-            ? vec4(float(planarOwnerId) / 255.0, onPlane, normalFit, 1.0)
+            ? vec4(float(planarOwnerId) / 255.0, onPlane, normalFit,
+                planarOwnerCurved == 1 ? 0.5 : 1.0)
             : vec4(0.0);
         outRoughness = 0.5;
         return;

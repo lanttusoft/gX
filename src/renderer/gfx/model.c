@@ -2312,20 +2312,32 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             || gX_RendererGFX_Planar_ModelAdmitted(model);
         if (!depthMode && rshader->locations.planarOwnerPassLoc >= 0) {
             gX_I32 ownerId = 0;
+            gX_I1 ownerCurved = 0;
+            //ai: GX-I173 — the owner pass tags explicit curved receivers with
+            //    their plane id and A=0.5. Beauty-only owner gating stays
+            //    flat-only; the flag is for opt-in per-pixel arbitration.
+            gX_I1 ownerEligible = model->params.planarReflection
+                && model->params.mirrorPair == 0
+                && ownerAdmitted
+                && (gfx->reflection.planarOwnerPass
+                    || !model->params.nonPlanarReflection);
             if ((gfx->reflection.planarOwnerPass
                     || gfx->reflection.planarOwnerGate)
-                && model->params.planarReflection
-                && !model->params.nonPlanarReflection
-                && model->params.mirrorPair == 0
-                && ownerAdmitted) {
+                && ownerEligible) {
                 gX_I32 plane = gX_RendererGFX_Planar_IndexForModel(gfx, model);
-                if (plane >= 0 && plane < GFX_PLANAR_MAX) ownerId = plane + 1;
+                if (plane >= 0 && plane < GFX_PLANAR_MAX) {
+                    ownerId = plane + 1;
+                    ownerCurved = model->params.nonPlanarReflection ? 1 : 0;
+                }
             }
             gX_Shader_SetValue_Int(shaderProg,
                 rshader->locations.planarOwnerPassLoc,
                 gfx->reflection.planarOwnerPass ? 1 : 0);
             gX_Shader_SetValue_Int(shaderProg,
                 rshader->locations.planarOwnerIdLoc, ownerId);
+            if (rshader->locations.planarOwnerCurvedLoc >= 0)
+                gX_Shader_SetValue_Int(shaderProg,
+                    rshader->locations.planarOwnerCurvedLoc, ownerCurved);
             if (gfx->reflection.planarOwnerPass
                 && getenv("GX_T_PLANAR_ADMIT_TRACE"))
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
