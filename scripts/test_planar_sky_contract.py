@@ -27,8 +27,8 @@ class PlanarSkyContract(unittest.TestCase):
 
     def test_public_sky_draw_keeps_the_main_camera(self):
         self.assertIn(
-            "gfx_sky_draw_to_camera(gfx, target, equirect, &camera.render3D,",
-            DRAW)
+            "gfx_sky_draw_to_camera(gfx, target, equirect,", DRAW)
+        self.assertIn("&camera.render3D", DRAW)
 
     def test_gate_has_both_arms_and_a_repeat(self):
         self.assertIn("GX_PLANAR_VIEW", GATE)

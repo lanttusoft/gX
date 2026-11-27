@@ -3580,10 +3580,64 @@ static gX_I1 gfx_sky_draw_to_camera(gX_RendererGFX *gfx,
     return 1;
 }
 
+static gX_U64 gfx_sky_hash_u32(gX_U64 hash, gX_U32 value)
+{
+    for (gX_I32 index = 0; index < 4; index++)
+    {
+        hash ^= (value >> (index * 8)) & 0xffu;
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static gX_U64 gfx_sky_hash_f32(gX_U64 hash, gX_F32 value)
+{
+    gX_U32 bits = 0;
+    memcpy(&bits, &value, sizeof(bits));
+    return gfx_sky_hash_u32(hash, bits);
+}
+
+//ai: GX-I176 C08 — sky generation excludes the animated clock (age-one cloud
+//    phase is admitted) but covers every authored/base input the LUT bakes.
+static gX_U64 gfx_sky_state_token(gX_RendererGFX *gfx)
+{
+    gX_U64 hash = 1469598103934665603ULL;
+    if (!gfx) return 1;
+    hash = gfx_sky_hash_u32(hash,
+        (gX_U32)gfx->proceduralSky.shader.id);
+    hash = gfx_sky_hash_f32(hash, gfx->sun.dir.x);
+    hash = gfx_sky_hash_f32(hash, gfx->sun.dir.y);
+    hash = gfx_sky_hash_f32(hash, gfx->sun.dir.z);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.altitude);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.turbidity);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.density);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.hue);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.horizon);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.sunIntensity);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.contrast);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.starDensity);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.starBrightness);
+    hash = gfx_sky_hash_f32(hash, gfx->sky.starTwinkle);
+    {
+        const gX_I8 *ground = getenv("GX_T_SKY_GROUND_OFFSET");
+        gX_F32 offset = ground && ground[0]
+            ? (gX_F32)atof((const char *)ground) : 0.0f;
+        hash = gfx_sky_hash_f32(hash, offset);
+    }
+    return hash ? hash : 1;
+}
+
 static gX_I1 gfx_sky_draw_to(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect, gX_I1 ImageBackground)
 {
-    return gfx_sky_draw_to_camera(gfx, target, equirect, &camera.render3D,
-        ImageBackground);
+    gX_I1 ok = gfx_sky_draw_to_camera(gfx, target, equirect,
+        &camera.render3D, ImageBackground);
+    if (ok && equirect && gfx
+        && target.id == gfx->ssr.skyLut.wrapper.rt.id
+        && target.texture.id == gfx->ssr.skyLut.wrapper.rt.texture.id) {
+        gfx->ssr.skyLutTexId = target.texture.id;
+        gfx->ssr.skyLutToken = gfx_sky_state_token(gfx);
+    }
+    return ok;
 }
 
 //ai: preserve the existing procedural offscreen sky contract.
@@ -3595,6 +3649,17 @@ gX_I1 gX_RendererGFX_Sky_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture target, gX
 gX_I1 gX_RendererGFX_Sky_LutFresh(gX_RendererGFX *gfx, gX_I1 allowPrevious)
 {
     if (!gfx || gfx->ssr.skyLutFrame == 0) return 0;
+    if (gfx->ssr.skyLutTexId == 0
+        || gfx->ssr.skyLutTexId
+            != gfx->ssr.skyLut.wrapper.rt.texture.id) return 0;
+    {
+        const gX_I8 *legacyToken = getenv(
+            "GX_T_SKY_LUT_TOKEN_LEGACY");
+        gX_I1 tokenLegacy = legacyToken && legacyToken[0] == '1';
+        if (!tokenLegacy && (gfx->ssr.skyLutToken == 0
+                || gfx->ssr.skyLutToken != gfx_sky_state_token(gfx)))
+            return 0;
+    }
     if (maindata.frameCount < gfx->ssr.skyLutFrame) return 0;
     gX_U64 age = maindata.frameCount - gfx->ssr.skyLutFrame;
     return (age == 0 || (allowPrevious && age == 1)) ? 1 : 0;

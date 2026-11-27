@@ -54,6 +54,8 @@ typedef struct gX_RendererGFX_RenderTexture {
     //   colorOnly drops the unused depth attachment when the diet is on.
     gX_I32 dietFormat;
     gX_I1 colorOnly;
+    //ai: GX-I176 C08 — equirectangular targets wrap longitude and clamp latitude.
+    gX_I1 equirect;
     //ai: G02 — explicit 24-bit depth for targets whose depth is MSAA-resolved;
     //    the driver-chosen legacy depth format can be 32F and break the blit.
     gX_I1 depth24;

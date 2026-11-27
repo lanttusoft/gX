@@ -650,18 +650,65 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
     GX_PROFILE_ZONE_END("gfx:fog_volume");
 }
 
+static gX_U64 FogVolume_ViewToken(gX_RendererGFX *gfx)
+{
+    (void)gfx;
+    gX_U64 hash = 1469598103934665603ULL;
+    const gX_F32 *view = &camera.renderView.m0;
+    for (gX_I32 index = 0; index < 16; index++)
+    {
+        gX_U32 bits = 0;
+        memcpy(&bits, &view[index], sizeof(bits));
+        hash ^= bits;
+        hash *= 1099511628211ULL;
+    }
+    const gX_F32 values[4] = {
+        camera.render3D.fovy, camera.frustum.near, camera.frustum.far,
+        (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight
+    };
+    for (gX_I32 index = 0; index < 4; index++)
+    {
+        gX_U32 bits = 0;
+        memcpy(&bits, &values[index], sizeof(bits));
+        hash ^= bits;
+        hash *= 1099511628211ULL;
+    }
+    return hash ? hash : 1;
+}
+
 //opencode: v0.3.8 - fog delta LUT. Runs the gen program's sky branch per
 //   equirect texel (lutMode 1): the delta for a sky ray along each direction,
 //   anchored at the main camera. The SSR escape path adds it to the env
 //   fallback so reflected sky carries the same fog as direct sky.
 gX_I1 gX_RendererGFX_FogVolume_LutFresh(gX_RendererGFX *gfx)
 {
-    if (!gfx || gfx->ssr.fogLutFrame == 0) return 0;
-    if (gfx->ssr.fogLutTexId == 0
-        || gfx->ssr.fogLutTexId != gfx->ssr.fogLut.wrapper.rt.texture.id)
-        return 0;
-    if (maindata.frameCount < gfx->ssr.fogLutFrame) return 0;
-    return (maindata.frameCount - gfx->ssr.fogLutFrame <= 1) ? 1 : 0;
+    gX_I1 fresh = 0;
+    gX_I1 skyFresh = 0;
+    gX_U64 viewNow = gfx ? FogVolume_ViewToken(gfx) : 0;
+    if (gfx && gfx->ssr.fogLutFrame != 0
+        && gfx->ssr.fogLutTexId != 0
+        && gfx->ssr.fogLutTexId == gfx->ssr.fogLut.wrapper.rt.texture.id
+        && gfx->ssr.fogLutViewToken != 0
+        && gfx->ssr.fogLutViewToken == viewNow
+        && maindata.frameCount >= gfx->ssr.fogLutFrame) {
+        skyFresh = gX_RendererGFX_Sky_LutFresh(gfx, 1);
+        fresh = skyFresh
+            && (maindata.frameCount - gfx->ssr.fogLutFrame <= 1) ? 1 : 0;
+    }
+    if (gfx && getenv("GX_T_FOG_LUT_TRACE")) {
+        static gX_U64 traceFrame = 0;
+        if (traceFrame != maindata.frameCount) {
+            traceFrame = maindata.frameCount;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "FOG_LUT: fresh frame=%llu source=%llu view=%llu now=%llu "
+                "sky=%d result=%d",
+                (unsigned long long)maindata.frameCount,
+                (unsigned long long)gfx->ssr.fogLutFrame,
+                (unsigned long long)gfx->ssr.fogLutViewToken,
+                (unsigned long long)viewNow, skyFresh ? 1 : 0, fresh);
+        }
+    }
+    return fresh;
 }
 
 //ai: GX-I143 — SSR runs after the LUT producer and must require the current
@@ -673,6 +720,9 @@ gX_I1 gX_RendererGFX_FogVolume_LutCurrent(gX_RendererGFX *gfx)
     if (gfx->ssr.fogLutTexId == 0
         || gfx->ssr.fogLutTexId != gfx->ssr.fogLut.wrapper.rt.texture.id)
         return 0;
+    if (gfx->ssr.fogLutViewToken == 0
+        || gfx->ssr.fogLutViewToken != FogVolume_ViewToken(gfx)) return 0;
+    if (!gX_RendererGFX_Sky_LutFresh(gfx, 0)) return 0;
     return 1;
 }
 
@@ -756,6 +806,14 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
     gX_Drawing_EndTexture();
     gfx->ssr.fogLutFrame = maindata.frameCount;
     gfx->ssr.fogLutTexId = gfx->ssr.fogLut.wrapper.rt.texture.id;
+    gfx->ssr.fogLutViewToken = FogVolume_ViewToken(gfx);
+    if (getenv("GX_T_FOG_LUT_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "FOG_LUT: produced frame=%llu tex=%u view=%llu current=%d",
+            (unsigned long long)maindata.frameCount,
+            gfx->ssr.fogLutTexId,
+            (unsigned long long)gfx->ssr.fogLutViewToken,
+            gX_RendererGFX_FogVolume_LutCurrent(gfx) ? 1 : 0);
 }
 
 //opencode: v0.3.8 - planar-reflection fog. The planar RT renders the

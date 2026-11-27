@@ -563,6 +563,20 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
         }
     }
     gX_Texture_SetWrap(map->wrapper.rt.texture, gX_TEXTURE_WRAP_CLAMP);
+    if (map->equirect) {
+        gX_RHI_Tex_Param(map->wrapper.rt.texture.id, gX_RHI_TEXTURE_2D,
+            gX_RHI_TEXTURE_WRAP_S, gX_RHI_REPEAT);
+        gX_RHI_Tex_Param(map->wrapper.rt.texture.id, gX_RHI_TEXTURE_2D,
+            gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
+        if (getenv("GX_EQUIRECT_WRAP_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "EQUIRECT_WRAP: tex=%u s=%d t=%d",
+                map->wrapper.rt.texture.id,
+                gX_RHI_Tex_GetParam(map->wrapper.rt.texture.id,
+                    gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S),
+                gX_RHI_Tex_GetParam(map->wrapper.rt.texture.id,
+                    gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T));
+    }
     gX_Texture_SetFilter(map->wrapper.rt.texture, map->filter);
     //ai: a target loaded after the policy change must replay the current LOD
     //    bias too, not only the filter mode.

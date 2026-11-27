@@ -811,12 +811,14 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->ssr.skyLut.wrapper.width = 128;
     gfx->ssr.skyLut.wrapper.height = 64;
     gfx->ssr.skyLut.colorOnly = 1;
+    gfx->ssr.skyLut.equirect = 1;
     //opencode: v0.3.8 - fog delta LUT: the gen program's sky branch run per
     //   equirect direction; the SSR escape path adds it to the env fallback
     GX_GFX_RT_INIT_HDR(gfx, ssr.fogLut);
     gfx->ssr.fogLut.wrapper.width = 128;
     gfx->ssr.fogLut.wrapper.height = 64;
     gfx->ssr.fogLut.colorOnly = 1;
+    gfx->ssr.fogLut.equirect = 1;
     GX_GFX_SHADER_INIT(gfx, ssr.hizShader, "gfx_hiz.frag");
     gfx->ssr.hizInited = false;
 
@@ -1050,6 +1052,10 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->fogVolume.genTexId = 0;
     gfx->ssr.fogLutFrame = 0;
     gfx->ssr.fogLutTexId = 0;
+    gfx->ssr.fogLutViewToken = 0;
+    gfx->ssr.skyLutFrame = 0;
+    gfx->ssr.skyLutTexId = 0;
+    gfx->ssr.skyLutToken = 0;
     GX_GFX_SHADER_INIT(gfx, fogVolume.genShader, "gfx_fog_vol_gen.frag");
     GX_GFX_SHADER_INIT(gfx, fogVolume.blendShader, "gfx_fog_vol_blend.frag");
     //opencode: v0.3-M3 — god rays: falloff lowered so density reaches eye

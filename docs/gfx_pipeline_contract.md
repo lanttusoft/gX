@@ -218,6 +218,10 @@ presentation / overlays / output
   (`GX_T_PLANAR_COVERAGE=1`) renders the other planar receivers into a second
   depth target; the stats report coverage and hole counts. The single-plane
   control has zero holes.
+  Equirect LUTs wrap longitude and clamp latitude; the sky LUT carries a
+  texture generation + sky token and the fog LUT a view token. Water's age-one
+  admission and fog freshness require those tokens, with
+  `GX_T_SKY_LUT_TOKEN_LEGACY=1` as the age-only control.
   Cubemap and IBL captures snapshot the caller FBO, split draw/read bindings,
   seamless cap and RHI matrices; the sky-only callback cannot leave ortho
   installed. `cubemap-state-check` covers the IBL and probe-grid captures.

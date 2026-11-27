@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I176 C08 — equirect LUT wrap, sky texture/token freshness and the
+#   fog view token are witnessed by a live sky edit and a camera move.
+"""Check sky LUT wrap/token and fog view freshness."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+import audit_common as audit
+import gfx_water_authoring_check as water_fixture
+
+
+OUT = audit.SCRATCH / "sky_fog_freshness_check"
+WIDTH = 1024
+HEIGHT = 768
+WATER_FRAME = 12
+WATER_RECOVERY = 13
+FOG_FRAME = 12
+FOG_RECOVERY = 14
+WATER_RE = re.compile(
+    r"WATER_SKY: frame=(\d+) route=(\w+) .*lutFresh=(\d) lutAge=(\d+)")
+WRAP_RE = re.compile(r"EQUIRECT_WRAP: tex=(\d+) s=(\d+) t=(\d+)")
+FOG_FRESH_RE = re.compile(
+    r"FOG_LUT: fresh frame=(\d+) .*result=(\d)")
+FOG_PRODUCED_RE = re.compile(
+    r"FOG_LUT: produced frame=(\d+) .*current=(\d)")
+
+
+def water_document():
+    data = water_fixture.fixture()
+    data["state"].update({
+        "ENABLE_WATER": True,
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_PLANAR_REFLECTIONS": False,
+        "ENABLE_SSR": True,
+        "ENABLE_SSAO": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_TAA": False,
+        "ENABLE_FOG": False,
+        "ENABLE_PROCEDURAL_SKY": True,
+    })
+    data["camera"] = {"position": [0, 2, -10], "target": [0, 0, 0],
+                      "up": [0, 1, 0], "fovy": 45, "projection": 0}
+    return data
+
+
+def water_run(run, tag, legacy=False, edit=True):
+    preset = run / (tag + ".json")
+    preset.write_text(json.dumps(water_document()))
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_T_WATER_SKY_TRACE": "1",
+        "GX_EQUIRECT_WRAP_TRACE": "1",
+    }
+    if edit:
+        environment["GX_T_SKY_EDIT_FRAME"] = str(WATER_FRAME)
+    if legacy:
+        environment["GX_T_SKY_LUT_TOKEN_LEGACY"] = "1"
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(environment, clean=True),
+        width=WIDTH, height=HEIGHT, frames=WATER_RECOVERY + 2,
+        timeout=180, check=True, clean=True, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (run / (tag + ".log")).write_text(log)
+    routes = {}
+    for frame, route, _fresh, _age in WATER_RE.findall(log):
+        routes.setdefault(int(frame), set()).add(route)
+    wraps = [(int(texture), int(s), int(t))
+             for texture, s, t in WRAP_RE.findall(log)]
+    return routes, wraps
+
+
+def fog_run(run, tag):
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_FOG": "1",
+        "GX_FOG_DENSITY": "0.02",
+        "GX_T_SSR": "1",
+        "GX_T_ENVAMBIENT": "1",
+        "GX_T_FOG_LUT_TRACE": "1",
+        "GX_T_FOG_VIEW_EDIT_FRAME": str(FOG_FRAME),
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+        "GX_T_SSAO": "0",
+    }
+    result = audit.run_scene(
+        "--showcase-minimal", audit.scene_env(environment, clean=True),
+        width=640, height=480, frames=FOG_RECOVERY + 2,
+        timeout=240, check=True, clean=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (run / (tag + ".log")).write_text(log)
+    fresh = {int(frame): int(value)
+             for frame, value in FOG_FRESH_RE.findall(log)}
+    produced = {int(frame): int(value)
+                for frame, value in FOG_PRODUCED_RE.findall(log)}
+    return fresh, produced
+
+
+def main():
+    global OUT
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    OUT = args.out.resolve()
+    OUT.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="run_", dir=OUT))
+    try:
+        with audit.settings_clean():
+            current, current_wrap = water_run(run, "water_current")
+            legacy, legacy_wrap = water_run(run, "water_legacy", legacy=True)
+            static, static_wrap = water_run(run, "water_static", edit=False)
+            fog_fresh, fog_produced = fog_run(run, "fog_current")
+
+        if not current_wrap or not legacy_wrap or not static_wrap:
+            raise RuntimeError("equirect wrap trace missing")
+        for wraps in (current_wrap, legacy_wrap, static_wrap):
+            if any(s != 10497 or t != 33071 for _tex, s, t in wraps):
+                raise RuntimeError(f"equirect wrap not repeat/clamp: {wraps}")
+        if not current.get(WATER_FRAME) or "lut" in current[WATER_FRAME]:
+            raise RuntimeError(
+                f"sky edit did not reject the age-one LUT: {current}")
+        if legacy.get(WATER_FRAME) != {"lut"}:
+            raise RuntimeError(
+                f"legacy token did not accept the age-one LUT: {legacy}")
+        if static.get(WATER_FRAME) != {"lut"}:
+            raise RuntimeError(f"static LUT freshness changed: {static}")
+        if "lut" not in current.get(WATER_RECOVERY, set()):
+            raise RuntimeError(
+                f"sky LUT did not recover after production: {current}")
+
+        if fog_fresh.get(FOG_FRAME) != 0:
+            raise RuntimeError(
+                f"fog LUT accepted a stale view: {fog_fresh}")
+        if fog_fresh.get(FOG_RECOVERY) != 1:
+            raise RuntimeError(
+                f"fog LUT did not recover after production: {fog_fresh}")
+        if fog_produced.get(FOG_FRAME) != 1:
+            raise RuntimeError(
+                f"fog LUT producer did not publish current view: {fog_produced}")
+
+        print("SKY_FOG_FRESHNESS_CHECK: PASS "
+              f"wrap=repeat/clamp "
+              f"sky={sorted(current[WATER_FRAME])}->"
+              f"{sorted(current[WATER_RECOVERY])} "
+              f"legacy={sorted(legacy[WATER_FRAME])} "
+              f"fog={fog_fresh[FOG_FRAME]}->{fog_fresh[FOG_RECOVERY]}")
+        return 0
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"SKY_FOG_FRESHNESS_CHECK: FAIL — {error}", file=sys.stderr)
+        print(f"EVIDENCE: {run}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

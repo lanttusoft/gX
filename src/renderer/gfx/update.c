@@ -109,6 +109,32 @@ static gX_I0 mirror_pair_test_move(gX_RendererGFX *Gfx)
     }
 }
 
+//ai: GX-I176 C08 — edit the authored sky once so the LUT token can be tested
+//   against the previous frame's admitted sky.
+static gX_I0 sky_test_edit(gX_RendererGFX *Gfx)
+{
+    const gX_I8 *Hook = getenv("GX_T_SKY_EDIT_FRAME");
+    if (!Hook || !Hook[0]) return;
+    if (maindata.frameCount != (gX_U64)strtoull((const char *)Hook, NULL, 10))
+        return;
+    Gfx->sky.density += 0.2f;
+    gX_TraceLog(gX_LOG_NOTICE, "SKY_EDIT: frame=%llu density=%.4f",
+        (unsigned long long)maindata.frameCount, Gfx->sky.density);
+}
+
+//ai: GX-I176 C08 — move the camera once so an age-one fog LUT's view token
+//   can be tested against the current view.
+static gX_I0 fog_view_test_edit(gX_I0)
+{
+    const gX_I8 *Hook = getenv("GX_T_FOG_VIEW_EDIT_FRAME");
+    if (!Hook || !Hook[0]) return;
+    if (maindata.frameCount != (gX_U64)strtoull((const char *)Hook, NULL, 10))
+        return;
+    camera.camera3D.position.x += 0.5f;
+    gX_TraceLog(gX_LOG_NOTICE, "FOG_VIEW_EDIT: frame=%llu x=%.4f",
+        (unsigned long long)maindata.frameCount, camera.camera3D.position.x);
+}
+
 //ai: G07 test hook — disable TAA from a warm frame so SSR-only can be tested
 //    against a retained velocity map.
 static gX_I0 taa_test_off_from(gX_RendererGFX *Gfx)
@@ -279,6 +305,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     }
     glass_test_move(gfx);
     mirror_pair_test_move(gfx);
+    sky_test_edit(gfx);
     water_refraction_test_toggle(gfx);
     water_refraction_test_transition(gfx);
     gfx_ibl_refresh_test(gfx);
@@ -287,6 +314,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //   effect hotkeys, model focus. Runs before the frame's rendering.
     extern gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx);
     gX_Showcase_Update(gfx);
+    fog_view_test_edit();
     taa_test_off_from(gfx);
     //ai: deterministic Raw-display probe for display/comparison gates.
     {
@@ -1301,7 +1329,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RendererGFX_IBL_Invalidate(gfx);
         gfx->ssr.fogLutFrame = 0;
         gfx->ssr.fogLutTexId = 0;
+        gfx->ssr.fogLutViewToken = 0;
         gfx->ssr.skyLutFrame = 0;
+        gfx->ssr.skyLutTexId = 0;
+        gfx->ssr.skyLutToken = 0;
         gfx->fogVolume.genFrame = 0;
         gfx->fogVolume.genWriter = 0;
         gfx->fogVolume.genTexId = 0;

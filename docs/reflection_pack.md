@@ -566,6 +566,19 @@ requires `CUBEMAP_STATE fbo_ok/seamless_ok/rhi_ok=1`, an equal `IBL_STATE`
 draw/read pair, and no `GL_STATE_DIFF` for either capture. `rhi-gl33-check`
 covers split-FBO and nested-state pop.
 
+## Sky/fog LUT freshness
+
+Equirectangular LUT targets set longitude repeat and latitude clamp so the
+seam samples continuously. The sky LUT publishes a texture generation and a
+sky-state token (sun/sky/base inputs, not the animated clock); `Sky_LutFresh`
+requires the admitted texture and token. Water may use an age-one LUT only
+when that token still matches; `GX_T_SKY_LUT_TOKEN_LEGACY=1` keeps the old
+age-only acceptance as the control. The fog delta LUT also stores a view token
+(render VP/fovy/aspect); freshness requires the current sky token and view
+token, so a camera move cannot reuse the previous view's fog. `sky-fog-freshness-check`
+edits the sky and moves the camera once, reporting water `lut` -> `cube` ->
+`lut` and fog freshness `0` -> `1`, while the legacy token remains stale.
+
 ## Dynamic-cube origin ownership
 
 The dynamic cube is captured once from the first eligible receiver plane and

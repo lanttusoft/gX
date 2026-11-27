@@ -49,6 +49,10 @@ typedef struct gX_RendererGFX_SSR {
     //ai: last frame the procedural sky LUT actually rendered; consumers must
     //    not sample a loaded-but-never-produced or retained LUT.
     gX_U64 skyLutFrame;
+    //ai: GX-I176 C08 — texture generation and sky-state token admitted with
+    //    the frame stamp; a reload or sky edit invalidates the LUT.
+    gX_U32 skyLutTexId;
+    gX_U64 skyLutToken;
     gX_RendererGFX_RenderTexture fogLut;        //opencode: v0.3.8 - 128x64 equirect fog delta LUT (sky escapes)
     //ai: last frame the LUT pass actually produced; consumers accept only a
     //    current/previous-frame LUT, never a retained or never-produced one.
@@ -56,6 +60,9 @@ typedef struct gX_RendererGFX_SSR {
     //ai: GX-I143 — texture generation token for the LUT; a diet/reload that
     //    replaces storage invalidates the frame stamp.
     gX_U32 fogLutTexId;
+    //ai: GX-I176 C08 — the fog delta is anchored at this view; a moved
+    //    camera cannot reuse an age-one LUT.
+    gX_U64 fogLutViewToken;
 
     //opencode: min-reduced Hi-Z depth chain (dedicated R32F mip pyramid)
     gX_Texture  hizTex;
