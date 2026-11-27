@@ -40,8 +40,9 @@ class CertifyTests(unittest.TestCase):
         #    planar-owner-gate, sky-ground-band, planar-sky, obj-ngon,
         #    capture-screen-space, planar-scope, ssr-aux-pair,
         #    dynamic-origin, hybrid-camera, cubemap-state,
-        #    sky-fog-freshness and jitter-boundary join the full tier.
-        self.assertEqual(len(certify.expand_gates(silver)), 194)
+        #    sky-fog-freshness, jitter-boundary and cube-projection join
+        #    the full tier.
+        self.assertEqual(len(certify.expand_gates(silver)), 195)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
@@ -52,7 +53,9 @@ class CertifyTests(unittest.TestCase):
         self.assertTrue(all(gate["group"] in ("render", "water")
                             for gate in renderer))
         self.assertTrue(all(gate["group"] == "gui" for gate in editor))
-        self.assertLess(len(renderer), 135)
+        #ai: GX-I176 C10 — the renderer class is 135 gates; keep a tight
+        #    ceiling instead of silently letting the class sprawl.
+        self.assertLess(len(renderer), 140)
         self.assertLess(len(editor), 135)
 
     def test_child_cannot_weaken_gate_tier(self):

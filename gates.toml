@@ -648,6 +648,17 @@ requires = ["display"]
 inputs = ["scripts/jitter_boundary_check.py", "scripts/test_jitter_boundary_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/contact.c", "src/renderer/gfx/texture.c", "src/renderer/water.c"]
 description = "Water, SSGI, GTAO and contact consume the same active TAA jitter projection (legacy controls drop only their own jitter), and the unjittered planar sky uses the scene render aspect on an odd 961x601 extent."
 
+#ai: GX-I176 C10 — canonical point-shadow FOV and face-sized cubemap captures.
+[gate.cube-projection]
+script = "cube_projection_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/cube_projection_check.py", "scripts/test_cube_projection_contract.py", "scripts/gfx_shadow_check.py", "resources/tools/gfx_editor.json", "src/renderer/cubemap.c", "src/renderer/gfx/light.c", "src/renderer/raymarch.c"]
+description = "Point-shadow capture uses the canonical 90-degree face projection regardless of authored shadowFov (the legacy control keeps the authored value and its image), and the public raymarch face-cubemap path covers all six faces with a face-sized ortho quad; the legacy path leaves uniform clear faces."
+
 [gate.sky-fog-freshness]
 script = "sky_fog_freshness_check.py"
 args = []

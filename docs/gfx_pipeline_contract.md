@@ -218,6 +218,9 @@ presentation / overlays / output
   (`GX_T_PLANAR_COVERAGE=1`) renders the other planar receivers into a second
   depth target; the stats report coverage and hole counts. The single-plane
   control has zero holes.
+  Point-shadow captures use the canonical 90-degree face projection; owned
+  cubemap FBOs carry a temporary color attachment; the raymarch face API uses
+  one face-sized ortho quad. `cube-projection-check` covers both.
   Water, SSGI, GTAO and contact consume the active TAA-jittered projection;
   the unjittered planar sky uses the scene aspect and the capture rejects a
   mismatched target. `jitter-boundary-check` covers both legacy controls.

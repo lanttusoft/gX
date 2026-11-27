@@ -579,6 +579,19 @@ jitter; the capture rejects a target aspect different from the scene extent.
 jitter, checks both legacy splits, and requires the planar sky target/render
 extent to match.
 
+## Cube capture extents
+
+Point-shadow faces always use the canonical 90° projection that the cube
+lookup inverts; an authored `shadowFov` is ignored, and
+`GX_T_POINT_SHADOW_FOV_LEGACY=1` keeps it for the control. Owned cubemap FBOs
+attach a temporary 2D color before the depth renderbuffer, because a colorless
+FBO with no attachment is not complete on GL 3.3. The raymarch face-cubemap API
+draws one face-sized ortho quad, overrides `res` to the face extent and keeps
+the 90° face camera; `GX_T_RAYMARCH_CUBE_PROBE` samples all six faces after the
+host frame. `cube-projection-check` compares current authored 60/90 frames,
+the legacy FOV split, and the six populated raymarch faces against the legacy
+uniform clear.
+
 ## Sky/fog LUT freshness
 
 Equirectangular LUT targets set longitude repeat and latitude clamp so the

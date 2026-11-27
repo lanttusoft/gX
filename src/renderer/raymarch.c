@@ -35,6 +35,9 @@
 #include "../rhi/gl_state.h"
 #include "../rhi/batch.h"
 #include "../rhi/rhi_state.h"
+#include "../rhi/rhi_matrix.h"
+#include "../rhi/rhi_fbo.h"
+#include "../rhi/rhi_tex.h"
 #include "renderer.h"
 #include "sky.h" //opencode: draw sky background before raymarch
 #include "../main.h"
@@ -1811,6 +1814,69 @@ static gX_I0 gX_RendererRaymarch_Proxy_Draw(gX_RendererRaymarch *rm,
 }
 
 //opencode: SetLocs called inside BeginShader (shader bound before uniform uploads)
+//ai: GX-I176 C10 — opt-in probe for the public face-cubemap path. It samples
+//    every face after generation so the gate can distinguish a covered quad
+//    from a clipped legacy draw without another host caller.
+static gX_I0 rm_cubemap_probe(gX_RendererRaymarch *rm)
+{
+    const gX_U32 size = 64;
+    gX_Texture cube = gX_RendererRaymarch_GenerateCubemap(
+        rm, size, camera.render3D.position);
+    if (!cube.id) {
+        gX_TraceLog_GFX(gX_LOG_ERROR, "RAYMARCH_CUBE_PROBE: generate failed");
+        return;
+    }
+    gX_I32 prevFbo = 0;
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &prevFbo);
+    gX_I32 previousTex = 0;
+    gX_RHI_GetIntegerv(gX_RHI_TEXTURE_BINDING_2D, &previousTex);
+    gX_U32 dummy = gX_RHI_Tex_Create2D(size, size, gX_RHI_RGB,
+        gX_RHI_RGB, gX_RHI_UNSIGNED_BYTE, NULL, "raymarch_cube_probe");
+    gX_RHI_Tex_Bind((gX_U32)previousTex, gX_RHI_TEXTURE_2D);
+    gX_U32 fbo = gX_RHI_FBO_Create(dummy, 0, "raymarch_cube_probe");
+    gX_F32 *pixels = malloc((size_t)size * size * 4 * sizeof(gX_F32));
+    if (fbo && pixels) {
+        gX_RHI_BindFBO(fbo);
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "RAYMARCH_CUBE_PROBE: begin cube=%u fbo=%u complete=%d shader=%u",
+            cube.id, fbo, gX_RHI_FBO_IsComplete() ? 1 : 0,
+            rm->shader.shader.shader.id);
+        for (gX_U32 face = 0; face < 6; face++) {
+            gX_RHI_FBO_AttachCubeFace(cube.id, face);
+            gX_RHI_ReadPixels(0, 0, (gX_I32)size, (gX_I32)size,
+                gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
+            gX_F64 sum = 0.0, sum2 = 0.0;
+            gX_F32 low = 1.0e30f, high = -1.0e30f;
+            gX_U64 count = (gX_U64)size * size;
+            for (gX_U64 i = 0; i < count; i++) {
+                gX_F32 *pixel = &pixels[i * 4];
+                gX_F32 luma = 0.2126f * pixel[0] + 0.7152f * pixel[1]
+                    + 0.0722f * pixel[2];
+                if (luma < low) low = luma;
+                if (luma > high) high = luma;
+                sum += (gX_F64)luma;
+                sum2 += (gX_F64)luma * (gX_F64)luma;
+            }
+            gX_F64 mean = sum / (gX_F64)count;
+            gX_F64 variance = sum2 / (gX_F64)count - mean * mean;
+            gX_F64 stddev = variance > 0.0 ? sqrt(variance) : 0.0;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "RAYMARCH_CUBE_PROBE: face=%u lmin=%.5f lmax=%.5f "
+                "lmean=%.5f lstd=%.5f", face, low, high,
+                (gX_F32)mean, (gX_F32)stddev);
+        }
+        gX_RHI_FBO_Delete(fbo);
+    } else {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "RAYMARCH_CUBE_PROBE: readback unavailable fbo=%u pixels=%d "
+            "dummy=%u", fbo, pixels ? 1 : 0, dummy);
+    }
+    gX_RHI_Tex_Delete(dummy);
+    gX_RHI_BindFBO((gX_RHI_FBO)prevFbo);
+    free(pixels);
+    gX_Cubemap_Destroy(cube);
+}
+
 static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
     gX_Texture rasterDepth, gX_I32 hybridMode) {
     //opencode: deferred GPU timer init
@@ -2038,6 +2104,17 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
 
     gX_RHI_Query_Timer_End(&rm->timerTotal);
     rm_profile_write(rm);
+
+    //ai: GX-I176 C10 — one probe per process, after the host frame is complete.
+    {
+        static gX_I1 cubeProbeDone = 0;
+        if (!cubeProbeDone && getenv("GX_T_RAYMARCH_CUBE_PROBE")
+            && rm->shader.shader.loadingState.loaded
+            && rm->shader.shader.shader.id) {
+            cubeProbeDone = 1;
+            rm_cubemap_probe(rm);
+        }
+    }
 }
 
 //ai: standalone/module rendering retains its original color-only contract.
@@ -2401,18 +2478,44 @@ gX_I0 gX_RendererRaymarch_Defines_Set(gX_RendererRaymarch *rm,
 
 //opencode: cubemap face draw callback — renders raymarch terrain for one face
 static gX_RendererRaymarch *g_rm_cubemap = NULL;
+static gX_U32 g_rm_cubemap_size = 0;
 static gX_I0 rm_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex) {
     gX_RendererRaymarch *rm = g_rm_cubemap;
     if (!rm) return;
-    (void)faceIndex;
 
     gX_F32 time = 0.0f; //opencode: always 0 — consistent cubemap faces
+    gX_I1 legacy = 0;
+    {
+        const gX_I8 *hook = getenv("GX_T_RAYMARCH_CUBE_LEGACY");
+        legacy = hook && hook[0] == '1';
+    }
+    gX_F32 size = (gX_F32)(g_rm_cubemap_size > 0
+        ? g_rm_cubemap_size : (gX_U32)maindata.renderWidth);
+    if (getenv("GX_T_RAYMARCH_CUBE_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "RAYMARCH_CUBE_ENTER: face=%d size=%.0f shader=%u legacy=%d",
+            faceIndex, size, rm->shader.shader.shader.id, legacy ? 1 : 0);
 
     if (rm->shader.shader.shader.id) {
-        gX_Drawing_Begin3D(*faceCam);
+        if (legacy) {
+            gX_Drawing_Begin3D(*faceCam);
+        } else {
+            //ai: GX-I176 C10 — one face-sized ortho quad with canonical 90°
+            //    rays; the main render extent is not a cubemap face.
+            gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
+            gX_RHI_Matrix_LoadIdentity();
+            gX_RHI_Matrix_Ortho(0.0, (gX_F64)size, (gX_F64)size, 0.0, 0.0, 1.0);
+            gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
+            gX_RHI_Matrix_LoadIdentity();
+            gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+            gX_RHI_Depth_Write(1);
+        }
         gX_Drawing_BeginShader(rm->shader.shader.shader);
 
             gX_RendererRaymarch_Shader_SetLocs(rm, *faceCam, time);
+            if (!legacy && rm->shader.shader.locs.locRes >= 0)
+                gX_Shader_SetValue_V2(rm->shader.shader.shader,
+                    rm->shader.shader.locs.locRes, (gX_F32v2){size, size});
 
             if (rm->shader.shader.locs.locTexSky >= 0) {
                 gX_Shader_SetValue_Cubemap(rm->shader.shader.shader,
@@ -2432,10 +2535,15 @@ static gX_I0 rm_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex) {
                 gX_RHI_UniformInt(rm->shader.locations.texNoise, 4);
             }
 
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+            gX_Drawing_DrawScreenQuad(0, 0, size, size);
 
         gX_Drawing_EndShader();
-        gX_Drawing_End3D();
+        if (legacy) gX_Drawing_End3D();
+        if (getenv("GX_T_RAYMARCH_CUBE_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "RAYMARCH_CUBE_FACE: face=%d size=%.0f fov=%.2f legacy=%d "
+                "res=%.0fx%.0f",
+                faceIndex, size, faceCam->fovy, legacy ? 1 : 0, size, size);
     }
 }
 
@@ -2446,7 +2554,9 @@ gX_Texture gX_RendererRaymarch_GenerateCubemap(gX_RendererRaymarch *rm,
     if (cm.id == 0) return cm;
 
     g_rm_cubemap = rm;
+    g_rm_cubemap_size = size;
     gX_Cubemap_Render(cm, size, position, (gX_F32v3){0.3f, 0.5f, 0.8f},
                       &rm_cubemap_draw_face);
+    g_rm_cubemap_size = 0;
     return cm;
 }

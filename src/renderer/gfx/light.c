@@ -237,7 +237,32 @@ static gX_I0 gX_AttachPointShadowToArray(gX_RendererGFX *gfx, gX_RendererGFX_Lig
 static gX_I0 gX_ComputePointShadowMatrices(gX_RendererGFX_Light *light) {
     gX_F32v3 pos = light->pos;
     gX_F32 far = light->shadowFar;
-    gX_Matrix proj = gX_Matrix_Perspective(light->shadowFov * gX_DEG2RAD, 1.0f, 0.1f, far); // deg→rad
+    //ai: GX-I176 C10 — cubemap sampling is canonical 90° per face; an authored
+    //    non-90 point FOV produces a projection those lookups cannot invert.
+    const gX_I8 *legacyHook = getenv("GX_T_POINT_SHADOW_FOV_LEGACY");
+    gX_I1 legacyFov = legacyHook && legacyHook[0] == '1';
+    gX_F32 authoredFov = light->shadowFov;
+    gX_F32 usedFov = 90.0f;
+    if (legacyFov) {
+        usedFov = isfinite(authoredFov) ? authoredFov : 90.0f;
+        if (usedFov < 10.0f) usedFov = 10.0f;
+        if (usedFov > 170.0f) usedFov = 170.0f;
+    }
+    if (!legacyFov && light->castShadows && isfinite(authoredFov)
+        && fabsf(authoredFov - 90.0f) > 0.01f) {
+        static gX_I1 warnedAuthoredFov = 0;
+        if (!warnedAuthoredFov) {
+            warnedAuthoredFov = 1;
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "POINT_SHADOW_FOV: authored=%.3f ignored; cube lookup is 90 "
+                "(GX_T_POINT_SHADOW_FOV_LEGACY=1 keeps it)", authoredFov);
+        }
+    }
+    if (getenv("GX_T_POINT_SHADOW_FOV_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "POINT_SHADOW_FOV: authored=%.3f used=%.3f legacy=%d",
+            authoredFov, usedFov, legacyFov ? 1 : 0);
+    gX_Matrix proj = gX_Matrix_Perspective(usedFov * gX_DEG2RAD, 1.0f, 0.1f, far); // deg→rad
     
     gX_F32v3 targets[6];
     gX_F32v3 ups[6];

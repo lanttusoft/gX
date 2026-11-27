@@ -114,6 +114,19 @@ gX_I0 gX_Cubemap_Destroy(gX_Texture cubemap) {
     gX_RHI_Tex_Delete(cubemap.id);
 }
 
+//ai: GX-I176 C10 — a colorless FBO with no attachment is not complete on
+//    GL 3.3, so owned captures give it a throwaway color attachment before
+//    the cube faces replace it. Caller-owned FBOs are untouched.
+static gX_U32 gx_cubemap_owned_color(gX_U32 size)
+{
+    gX_I32 previous = 0;
+    gX_RHI_GetIntegerv(gX_RHI_TEXTURE_BINDING_2D, &previous);
+    gX_U32 color = gX_RHI_Tex_Create2D(size, size, gX_RHI_RGB,
+        gX_RHI_RGB, gX_RHI_UNSIGNED_BYTE, NULL, "cubemap_owned_color");
+    gX_RHI_Tex_Bind((gX_U32)previous, gX_RHI_TEXTURE_2D);
+    return color;
+}
+
 gX_I0 gX_Cubemap_Render(gX_Texture cubemap, gX_U32 size,
                          gX_F32v3 position, gX_F32v3 clearColor,
                          gX_Cubemap_DrawFace drawFn)
@@ -130,11 +143,13 @@ gX_I0 gX_Cubemap_Render(gX_Texture cubemap, gX_U32 size,
     gX_U32 prevRhiMode = gX_RHI_Matrix_GetMode();
     gX_GL_State_Push();
 
+    gX_U32 dummy = gx_cubemap_owned_color(size);
     gX_U32 depthRbo = gX_RHI_RBO_Create(size, size, gX_RHI_DEPTH_COMPONENT24);
-    gX_U32 fbo = gX_RHI_FBO_Create(0, 0, "cubemap_render");
+    gX_U32 fbo = gX_RHI_FBO_Create(dummy, 0, "cubemap_render");
     if (!fbo || !depthRbo) {
         gX_RHI_FBO_Delete(fbo);
         gX_RHI_RBO_Delete(depthRbo);
+        gX_RHI_Tex_Delete(dummy);
         goto cleanup;
     }
     gX_RHI_BindFBO(fbo);
@@ -162,6 +177,7 @@ gX_I0 gX_Cubemap_Render(gX_Texture cubemap, gX_U32 size,
     gX_RHI_Tex_GenMipmap(cubemap.id, gX_RHI_TEXTURE_CUBE_MAP);
     gX_RHI_FBO_Delete(fbo);
     gX_RHI_RBO_Delete(depthRbo);
+    gX_RHI_Tex_Delete(dummy);
     gX_RHI_BindFBO((gX_RHI_FBO)prevFbo);
 cleanup:
     //opencode: use one cleanup Pop so static scope accounting matches both
@@ -208,10 +224,12 @@ gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
 
     gX_U32 useFbo = fbo;
     gX_U32 useDepth = depthRbo;
+    gX_U32 ownDummy = 0;
     gX_I1 ownFbo = (fbo == 0);
     if (ownFbo) {
         useDepth = gX_RHI_RBO_Create(size, size, gX_RHI_DEPTH_COMPONENT24);
-        useFbo = gX_RHI_FBO_Create(0, 0, "cubemap_faces");
+        ownDummy = gx_cubemap_owned_color(size);
+        useFbo = gX_RHI_FBO_Create(ownDummy, 0, "cubemap_faces");
         if (!useFbo || !useDepth) {
             success = 0;
             goto cleanup;
@@ -276,6 +294,7 @@ cleanup:
     if (ownFbo) {
         gX_RHI_FBO_Delete(useFbo);
         gX_RHI_RBO_Delete(useDepth);
+        gX_RHI_Tex_Delete(ownDummy);
     }
     gX_RHI_BindFBO((gX_RHI_FBO)prevFbo);
     gX_GL_State_Pop();
