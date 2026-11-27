@@ -450,8 +450,11 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   diagnostic readback: R=planar confidence, G=depth valid, B=owner. It is
   default-off and used by the curved weight witness.
   `GX_T_CURVED_NORMAL_WEIGHT=1` is the default-off normal-alignment
-  diagnostic; it creates a photo-hit/miss split for ownership experiments,
-  not a production default.
+  diagnostic; it creates a `weight=9111/57185` split for ownership experiments,
+  but a lab beauty A/B changed only 344 ball pixels >2, so it is not a
+  production default. The CPU seam witness reports a 1.51° maximum adjacent
+  step for the exact lookup versus 50.92° for the legacy box over a 180×360
+  direction grid; GPU cubemap-content/ROI attribution remains open.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
   env, planar fallback, and SSR env. One allocated probe bakes per eligible

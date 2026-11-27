@@ -220,3 +220,10 @@ the diagnostic split and does not claim the default is arbitrated. A
 same-camera lab beauty A/B (F0, SSR off) changed 344 ball pixels >2
 (mean 0.55, max 106), so the normal-weight diagnostic is not promoted;
 default off remains.
+
+**CPU seam witness (2026-11-27).** `test_probe_box_contract.py` samples a
+180×360 direction grid: the exact ray/AABB lookup's maximum adjacent angular
+step is 1.51°, versus 50.92° for the legacy component-wise box. This is a
+direction-field continuity proof, not GPU cubemap content or an eroded
+sphere-ROI witness; the remaining horizontal band still needs the latter
+before any content attribution.

@@ -5,6 +5,7 @@
 #ai: exact-rational inside-box projection fixtures; no renderer or GPU certification.
 from fractions import Fraction as Q
 from itertools import product
+import math
 import unittest
 from pathlib import Path
 
@@ -73,6 +74,30 @@ def mirrored_camera(camera, normal, plane_distance):
         raise ValueError("unit normal required")
     distance = sum(p * n for p, n in zip(camera, normal)) - plane_distance
     return tuple(p - 2 * distance * n for p, n in zip(camera, normal))
+
+
+#ai: GX-I173 — legacy component-wise lookup retained as the seam control.
+def legacy_lookup_direction(origin, direction, box_center, half_extents):
+    local = tuple(p - c for p, c in zip(origin, box_center))
+    vector = tuple((p + d * h / max(abs(d), 0.001)) / h
+        for p, d, h in zip(local, direction, half_extents))
+    length = math.sqrt(sum(value * value for value in vector))
+    if length == 0.0:
+        raise ValueError("nonzero lookup required")
+    return tuple(value / length for value in vector)
+
+
+def normalized(direction):
+    length = math.sqrt(sum(value * value for value in direction))
+    if length == 0.0:
+        raise ValueError("nonzero direction required")
+    return tuple(value / length for value in direction)
+
+
+def angle_degrees(left, right):
+    dot = sum(a * b for a, b in zip(left, right))
+    dot = max(-1.0, min(1.0, dot))
+    return math.degrees(math.acos(dot))
 
 
 #ai: standard GL face order; tie policy is irrelevant to the non-seam witnesses.
@@ -293,6 +318,42 @@ class ProbeBoxContract(unittest.TestCase):
         self.assertIn("secondarySkyOnly = probe->skyOnly;", upload)
         self.assertIn("gXProbeSkyOnlyA", upload)
         self.assertIn("gXProbeSkyOnlyB", upload)
+
+    def test_curved_seam_angular_continuity(self):
+        #ai: GX-I173 — a dense direction-field witness. The exact ray/AABB
+        #    lookup stays continuous across cardinal sign planes; the legacy
+        #    component-wise box produces a large adjacent-pixel jump.
+        origin = (1.2, 1.15, -4.6)
+        center = (0.0, 0.0, 0.0)
+        half = (50.0, 12.0, 50.0)
+        theta_steps = 180
+        phi_steps = 360
+        directions = {}
+        for i in range(1, theta_steps):
+            theta = math.pi * i / theta_steps
+            for j in range(phi_steps):
+                phi = 2.0 * math.pi * j / phi_steps
+                directions[(i, j)] = (
+                    math.sin(theta) * math.cos(phi),
+                    math.sin(theta) * math.sin(phi),
+                    math.cos(theta))
+        exact_max = 0.0
+        legacy_max = 0.0
+        for (i, j), direction in directions.items():
+            exact = normalized(lookup_direction(origin, direction,
+                center, half, center))
+            legacy = legacy_lookup_direction(origin, direction, center, half)
+            for di, dj in ((0, 1), (1, 0)):
+                neighbour = directions.get((i + di, (j + dj) % phi_steps))
+                if neighbour is None:
+                    continue
+                exact_max = max(exact_max, angle_degrees(exact,
+                    normalized(lookup_direction(origin, neighbour,
+                        center, half, center))))
+                legacy_max = max(legacy_max, angle_degrees(legacy,
+                    legacy_lookup_direction(origin, neighbour, center, half)))
+        self.assertLess(exact_max, 3.0)
+        self.assertGreater(legacy_max, 30.0)
 
     def test_asymmetric_face_correspondence(self):
         witnesses = ((Q(3), Q(1), Q(-2)), (Q(-3), Q(1), Q(2)),
