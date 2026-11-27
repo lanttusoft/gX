@@ -4530,6 +4530,13 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                         gfx->ssr.planarSsrFallbackLoc,
                         fallbackEffective
                             ? gfx->reflection.planarSsrFallback : 0);
+                if (gfx->ssr.curvedOwnerFallbackLoc >= 0) {
+                    const gX_I8 *curvedHook = getenv("GX_T_CURVED_OWNER_FALLBACK");
+                    gX_I1 curvedOn = curvedHook && curvedHook[0]
+                        && strcmp((const char *)curvedHook, "0") != 0;
+                    gX_Shader_SetValue_Int(sha,
+                        gfx->ssr.curvedOwnerFallbackLoc, curvedOn ? 1 : 0);
+                }
                 if (fallbackEffective && gfx->ssr.planarCaptureVPLoc >= 0)
                     gX_RHI_UniformMatrix(gfx->ssr.planarCaptureVPLoc,
                         (gX_U32)GFX_PLANAR_MAX, 1, &captureVP[0].m0);

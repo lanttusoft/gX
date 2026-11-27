@@ -285,6 +285,26 @@ def main():
             "direction seam witness failed: "
             f"exact_p99.9={exact_p999:.2f} legacy_p99.9={legacy_p999:.2f}")
 
+    #ai: GX-I173 — curved owner fallback diagnostic. The owner map tags the
+    #    explicit curved receiver; the opt-in fallback may accept it as a
+    #    terminal origin while the hit remains exact planar.
+    fallback_env = {
+        "GX_T_PLANAR_SSR_FALLBACK": "1",
+        "GX_T_REFLECTION_F0": "1",
+    }
+    curved_fallback_off = screen_capture(run, "curved_fallback_off",
+        curved_ssr_document(True), ssr_debug=False, extra_env=fallback_env)
+    curved_fallback_on = screen_capture(run, "curved_fallback_on",
+        curved_ssr_document(True), ssr_debug=False,
+        extra_env={**fallback_env, "GX_T_CURVED_OWNER_FALLBACK": "1"})
+    fallback_delta = np.abs(curved_fallback_on.astype(int)
+        - curved_fallback_off.astype(int))
+    fallback_changed = int((fallback_delta.max(axis=2) > 2).sum())
+    if fallback_changed < 500:
+        raise RuntimeError(
+            "curved owner fallback did not change the image: "
+            f"changed={fallback_changed} mean={fallback_delta.mean():.4f}")
+
     ssr_off, _ = capture(run, "ssr_off", curved_fixture(True, False, True),
         gate=False)
     ssr_planar_off, _ = capture(run, "ssr_planar_off",
@@ -311,6 +331,7 @@ def main():
           f"default_weight={default_hit}/{default_miss} "
           f"seam={exact_p999:.2f}/{legacy_p999:.2f} "
           f"owner_curved={explicit_curved} "
+          f"owner_fallback={fallback_changed}px/{fallback_delta.mean():.4f} "
           f"ssr_control={ssr_control['pixels']}px ssr_gate=identity")
     return 0
 

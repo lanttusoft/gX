@@ -462,7 +462,10 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   lower-band peak moving from row 108 to 137/120; the band is content, not
   projection sampling. The opt-in owner map marks explicit curved pixels with
   A=0.5 (flat A=1.0) and plane id/confidence in R/G/B; the gate reports
-  `owner_curved=18384`. Per-pixel arbitration remains open.
+  `owner_curved=18384`. Default-off `GX_T_CURVED_OWNER_FALLBACK=1` lets the
+  terminal fallback accept a curved origin while the hit remains exact
+  planar; the gate reports `owner_fallback=3121px/0.0445`. Per-pixel
+  arbitration/default remains open.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
   env, planar fallback, and SSR env. One allocated probe bakes per eligible

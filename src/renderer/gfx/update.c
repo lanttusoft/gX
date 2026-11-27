@@ -2094,6 +2094,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.planarOwnerGateLoc = gX_Shader_GetLocation(sh, "planarOwnerGate");
             gfx->ssr.planarOwnerIdLoc = gX_Shader_GetLocation(sh, "planarOwnerId");
             gfx->ssr.planarSsrFallbackLoc = gX_Shader_GetLocation(sh, "planarSsrFallback");
+            gfx->ssr.curvedOwnerFallbackLoc = gX_Shader_GetLocation(sh,
+                "curvedOwnerFallback");
             gfx->ssr.planarCaptureMaskLoc = gX_Shader_GetLocation(sh, "planarCaptureMask");
             gfx->ssr.planarCaptureVPLoc = gX_Shader_GetLocation(sh, "planarCaptureVP[0]");
             for (gX_U32 pi = 0; pi < 6; pi++) {

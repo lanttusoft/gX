@@ -238,3 +238,10 @@ A=0.5 for explicit curved receivers (R=plane+1, G/B confidence) and A=1.0
 for flat receivers. `planar-owner-gate-check` reports `owner_curved=18384`
 on the curved arm; the flat arm remains curved=0. This is an ownership
 foundation, not a per-pixel arbitration or default change.
+
+**Curved owner fallback (2026-11-27).** Default-off
+`GX_T_CURVED_OWNER_FALLBACK=1` lets the terminal planar fallback accept an
+explicit curved origin when the owner alpha is curved; the hit still requires
+exact planar confidence and a current capture. `planar-owner-gate-check`
+reports `owner_fallback=3121px/0.0445`; the default path is unchanged and the
+visual/default decision remains open.

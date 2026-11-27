@@ -108,6 +108,9 @@ class PlanarOwnerGateContract(unittest.TestCase):
         self.assertIn("planarOwnerCurvedLoc", self.model)
         self.assertIn("PLANAR_OWNER_CURVED", self.draw)
         self.assertIn("owner_curved=", self.gate)
+        self.assertIn("curvedOwnerFallback", self.ssr)
+        self.assertIn("GX_T_CURVED_OWNER_FALLBACK", self.gate)
+        self.assertIn("owner_fallback=", self.gate)
 
 
 if __name__ == "__main__":

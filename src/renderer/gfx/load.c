@@ -228,6 +228,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.planarOwnerGateLoc = -1;
     gfx->ssr.planarOwnerIdLoc = -1;
     gfx->ssr.planarSsrFallbackLoc = -1;
+    gfx->ssr.curvedOwnerFallbackLoc = -1;
     gfx->ssr.planarCaptureMaskLoc = -1;
     gfx->ssr.planarCaptureVPLoc = -1;
     for (gX_U32 pi = 0; pi < 6; pi++)

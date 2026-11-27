@@ -124,6 +124,7 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  planarOwnerIdLoc;
     //ai: GX-I173 phase 3 — opt-in fallback + current per-plane capture mask.
     gX_I32  planarSsrFallbackLoc;
+    gX_I32  curvedOwnerFallbackLoc;
     gX_I32  planarCaptureMaskLoc;
     //ai: GX-I173 phase 3 — A-plane coverage proof inputs.
     gX_I32  planarCaptureVPLoc;

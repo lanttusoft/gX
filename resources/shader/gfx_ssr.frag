@@ -39,6 +39,9 @@ uniform int   planarOwnerGate = 0;
 uniform int   planarOwnerId = 1;
 //ai: GX-I173 phase 3 — one terminal planar-to-planar screen-space hit.
 uniform int   planarSsrFallback = 0;
+//ai: GX-I173 — diagnostic acceptance of explicit curved owner pixels in the
+//    terminal fallback; default off.
+uniform int   curvedOwnerFallback = 0;
 uniform int   planarCaptureMask = 0;
 //ai: GX-I173 phase 3 — A-plane capture VP and coverage-only depths; the
 //    first terminal hit must be the planar surface visible in A's mirror.
@@ -914,11 +917,15 @@ float gX_PlanarOwnerAt(vec2 screenUv, float expectedId) {
 
 //ai: GX-I173 phase 3 — the SSR pass is full-screen, so its receiver plane
 //    must come from the owner map at this pixel, not a draw-time uniform.
-vec2 gX_PlanarOwnerIdConfAt(vec2 screenUv) {
-    if (hasPlanarOwnerMap == 0) return vec2(0.0);
+vec3 gX_PlanarOwnerIdConfAlphaAt(vec2 screenUv) {
+    if (hasPlanarOwnerMap == 0) return vec3(0.0);
     vec4 owner = textureLod(planarOwnerMap, screenUv, 0.0);
     float id = floor(owner.r * 255.0 + 0.5);
-    return vec2(id, smoothstep(0.15, 0.55, owner.g * owner.b));
+    return vec3(id, smoothstep(0.15, 0.55, owner.g * owner.b), owner.a);
+}
+
+vec2 gX_PlanarOwnerIdConfAt(vec2 screenUv) {
+    return gX_PlanarOwnerIdConfAlphaAt(screenUv).xy;
 }
 
 //ai: GX-I173 phase 3 — coverage-only depth for receiver plane `id` (1-based).
@@ -1623,10 +1630,16 @@ void main() {
     //    forward planar baseline. No plane-0 substitution.
     bool fallbackCommitted = false;
     float fallbackWeight = 0.0;
+    vec3 originOwner = gX_PlanarOwnerIdConfAlphaAt(uv);
+    bool originCurved = curvedOwnerFallback == 1
+        && originOwner.z > 0.25 && originOwner.z < 0.75;
+    bool fallbackOriginOwned = planarOwnedAtUv
+        || (originCurved && originOwner.x > 0.5);
     if (planarSsrFallback > 0 && ssrPlanarDefer == 1 && hasPlanarOwner == 1
-        && !isWater && firstMr.hitType == 1 && planarOwnedAtUv) {
-        vec2 hitOwner = gX_PlanarOwnerIdConfAt(firstMr.hitUV);
-        int originId = int(planarOwnerAtUv.x + 0.5);
+        && !isWater && firstMr.hitType == 1 && fallbackOriginOwned) {
+        vec3 hitOwnerFull = gX_PlanarOwnerIdConfAlphaAt(firstMr.hitUV);
+        vec2 hitOwner = hitOwnerFull.xy;
+        int originId = int(originOwner.x + 0.5);
         int hitId = int(hitOwner.x + 0.5);
         int originBit = originId - 1;
         int hitBit = hitId - 1;
@@ -1658,7 +1671,8 @@ void main() {
             && coverageProof) {
             accColor = textureLod(colorMap, firstMr.hitUV, 0.0).rgb;
             fallbackCommitted = true;
-            fallbackWeight = clamp(hitOwner.y, 0.0, 0.85);
+            fallbackWeight = clamp(hitOwner.y, 0.0,
+                originCurved ? 0.5 : 0.85);
         }
     }
     float coverage = fallbackCommitted ? fallbackWeight : opacity;
