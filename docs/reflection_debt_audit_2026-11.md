@@ -227,5 +227,8 @@ step is 1.51°, versus 50.92° for the legacy component-wise box. The GPU
 direction-encoded HDR arm adds an alpha-sentinel sphere ROI: exact p99.9
 5.67° / max 9.48° versus legacy p99.9 85.01° / max 100.76°. This is
 direction-field continuity, not cubemap radiance; the remaining horizontal
-band is consistent with content, but the independent sky/ground-transition
-variation is still open.
+band is consistent with content. The independent sky/ground offset control
+now confirms it: `sky-ground-band-check` reports plus `4067 px/2.942`, minus
+`4171 px/6.103` in the ball ROI, and lower-band peaks at rows 108/137/120
+for offsets 0/+0.25/-0.25. The band follows the procedural transition, so
+it is content rather than projection sampling.

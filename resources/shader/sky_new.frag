@@ -12,6 +12,8 @@ uniform float skyDensity;       // color intensity (0.1-3.0)
 uniform float skyHue;           // additional hue shift (0-360)
 uniform float skyContrast;      // color contrast boost (0.5-2.0, default 1.2)
 uniform float horizonGlow;      // horizon glow intensity (0-2)
+//ai: GX-I173 — diagnostic ground/sky transition offset, default 0.
+uniform float gXSkyGroundOffset = 0.0;
 uniform float sunDiskSize;      // sun disk size (500-5000)
 uniform float sunDiskIntensity; // sun disk brightness (0-10)
 
@@ -414,7 +416,8 @@ void main() {
 
     //opencode: keep low-valued ground colors out of the atmospheric contrast
     //   transform, which otherwise clamps the entire ground palette to black.
-    float groundBlend = 1.0 - smoothstep(-0.02, 0.02, rd.y);
+    float groundBlend = 1.0 - smoothstep(-0.02, 0.02,
+        rd.y - gXSkyGroundOffset);
     vec3 groundColor = vec3(0.0);
     if (groundBlend > 0.0) {
         vec3 groundDay = vec3(0.12, 0.18, 0.08);

@@ -1450,6 +1450,17 @@ requires = ["display"]
 inputs = ["scripts/reflection_systems_lab_check.py", "resources/tools/reflection_systems_lab.json", "src/renderer/cubemap.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/reflection.h", "src/renderer/gfx/scene.c", "src/renderer/gfx/update.c", "resources/shader/standard.frag", "resources/shader/gfx_ssr.frag"]
 description = "The reflection lab loads a checkerboard planar floor, Cornell-style enclosure, ceiling light and four coloured mirror balls exercising planar, SSR, environment and rough reflection tiers; the reload arm requires a successful four-probe generation and six-face completion."
 
+#ai: GX-I173 — sky/ground transition content control for the curved band.
+[gate.sky-ground-band]
+script = "sky_ground_band_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/sky_ground_band_check.py", "resources/tools/reflection_systems_lab.json", "resources/shader/sky_new.frag", "resources/shader/standard.frag", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c"]
+description = "The procedural sky/ground transition is shifted independently; the curved ball reflection band moves and changes while the exact direction field remains the only sampling path."
+
 #ai: driver-safe sun depth-alpha cutout; fractal cards, cutoff-0/1.01 controls.
 [gate.cutout-shadow]
 script = "cutout_shadow_check.py"

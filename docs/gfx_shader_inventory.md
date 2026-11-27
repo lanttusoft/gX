@@ -169,7 +169,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `simple2.frag` | core | fragment | 330 | — | — | src/renderer/clock.c |
 | `simple2.vert` | core | vertex | 330 | — | — | src/renderer/clock.c |
 | `sky.frag` | legacy/raymarch | fragment | 330 | — | — | src/renderer/gfx/draw.c, src/wrappers/shader.c |
-| `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | scripts/test_fog_lut_contract.py, src/renderer/gfx.c, src/renderer/gfx.h |
+| `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | gates.toml, scripts/test_fog_lut_contract.py, src/renderer/gfx.c |
 | `standard.frag` | gfx | fragment | 330 | primary fragment shader - full PBR lighting body ported from gfx.frag | common/fog.glsl, common/shadow.glsl | gates.toml, scripts/bake_lightmap.py, scripts/compute_feature_check.py |
 | `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | scripts/gfx_obvious_audit.py, scripts/lightmap_check.py, scripts/test_lighting_model_contract.py |
 | `vhs.frag` | analog | fragment | 330 | VHS combined shader - includes tape, machine, and format effect components | vhs_tape.frag, vhs_machine.frag, vhs_format.frag | src/common/shader_compiler.c, src/renderer/analog.c, src/renderer/analog.h |

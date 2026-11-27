@@ -3278,6 +3278,7 @@ static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
     static gX_I32 skyTimeLoc, skyFovLoc, skyResLoc, skyCposLoc, skyCtargetLoc, skyCupLoc;
     static gX_I32 skySunDirLoc, skyAtmosLoc, skyDensityLoc, skyHueLoc, skyHorizonLoc, skySunSizeLoc, skySunIntensityLoc;
     static gX_I32 skyContrastLoc;
+    static gX_I32 skyGroundOffsetLoc;
     static gX_I32 skyStarDensityLoc, skyStarBrightnessLoc, skyStarTwinkleLoc;
     static gX_I32 skyMoonDirLoc, skyMoonSizeLoc, skyMoonBrightnessLoc;
     static gX_I32 skyPlanetCountLoc;
@@ -3300,6 +3301,7 @@ static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
         skySunSizeLoc     = gX_Shader_GetLocation(shaC, "sunDiskSize");
         skySunIntensityLoc = gX_Shader_GetLocation(shaC, "sunDiskIntensity");
         skyContrastLoc    = gX_Shader_GetLocation(shaC, "skyContrast");
+        skyGroundOffsetLoc = gX_Shader_GetLocation(shaC, "gXSkyGroundOffset");
         // Starfield locations
         skyStarDensityLoc    = gX_Shader_GetLocation(shaC, "starDensity");
         skyStarBrightnessLoc = gX_Shader_GetLocation(shaC, "starBrightness");
@@ -3354,6 +3356,13 @@ static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
     gX_Shader_SetValue_Float(sha, skySunSizeLoc, gX_GFX_SUN_DISK_SIZE);
     gX_Shader_SetValue_Float(sha, skySunIntensityLoc, gfx->sky.sunIntensity); // subtle sun disk
     gX_Shader_SetValue_Float(sha, skyContrastLoc, gfx->sky.contrast); // moderate contrast
+    {
+        //ai: GX-I173 — diagnostic only; shifts the procedural ground blend.
+        const gX_I8 *groundOffset = getenv("GX_T_SKY_GROUND_OFFSET");
+        gX_F32 offset = groundOffset && groundOffset[0]
+            ? (gX_F32)atof((const char *)groundOffset) : 0.0f;
+        gX_Shader_SetValue_Float(sha, skyGroundOffsetLoc, offset);
+    }
     gX_Shader_SetValue_Float(sha, skyStarDensityLoc, gfx->sky.starDensity);
     gX_Shader_SetValue_Float(sha, skyStarBrightnessLoc, gfx->sky.starBrightness);
     gX_Shader_SetValue_Float(sha, skyStarTwinkleLoc, gfx->sky.starTwinkle);

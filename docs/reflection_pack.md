@@ -456,8 +456,11 @@ current routing invariants and a separate, unimplemented optional-camera policy.
   step for the exact lookup versus 50.92° for the legacy box over a 180×360
   direction grid. The GPU HDR direction-encoded arm reports exact p99.9
   5.67° / max 9.48° versus legacy p99.9 85.01° / max 100.76° on an eroded
-  alpha-sentinel sphere ROI. The direction field is continuous; radiance/
-  sky-transition attribution remains open.
+  alpha-sentinel sphere ROI. The direction field is continuous. The
+  independent sky/ground offset control (`sky-ground-band-check`) changes
+  the ball ROI by plus 4,067 px/2.942 and minus 4,171 px/6.103, with the
+  lower-band peak moving from row 108 to 137/120; the band is content, not
+  projection sampling.
 - **Probe grid** (`GX_PROBE_GRID=1`, `GX_PROBE_SIZE`, `GX_PROBE_REFRESH`):
   opt-in; bake-after-settle (frame≥30 + consumer loaded); feeds direct
   env, planar fallback, and SSR env. One allocated probe bakes per eligible
