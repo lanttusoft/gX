@@ -232,6 +232,14 @@ gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
     gX_RHI_UnbindFBO();
 }
 
+//ai: GX-I176 C01 — diagnostic control: let capture geometry read main-view
+//    screen-space inputs instead of the nonclustered capture path.
+static gX_I1 gfx_capture_screen_space_legacy(void)
+{
+    const gX_I8 *hook = getenv("GX_T_CAPTURE_SCREEN_SPACE_LEGACY");
+    return (hook && hook[0] == '1') ? 1 : 0;
+}
+
 //opencode: cubemap face draw callback — renders GFX models + skybox for one face
 static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
 {
@@ -325,6 +333,8 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     camera.renderView = gX_Matrix_LookAt(faceCam->position, faceCam->target,
         faceCam->up);
     cgfx->state.ENABLE_FRUSTUM_CULLING = false;
+    gX_RendererGFX_Shader_SetCaptureScreenSpace(cgfx,
+        gfx_capture_screen_space_legacy());
     GX_HEAP_FOREACH(cgfx->models, gX_RendererGFX_Model, m) {
         if (!m->loaded) continue;
         if (m->params.enableReflections
@@ -335,6 +345,7 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     cgfx->state.ENABLE_FRUSTUM_CULLING = frustumCulling;
     camera.render3D = mainRenderCam;
     camera.renderView = mainRenderView;
+    gX_RendererGFX_Shader_SetCaptureScreenSpace(cgfx, 1);
     gX_Batch_Flush();
 
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
@@ -2522,6 +2533,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 //   restore idiom as the Hi-Z chain below.
                 gX_I1 fillPB_Blend = gX_RHI_IsEnabled(gX_RHI_BLEND);
                 gX_RHI_Disable(gX_RHI_BLEND);
+                gX_RendererGFX_Shader_SetCaptureScreenSpace(gfx,
+                    gfx_capture_screen_space_legacy());
                 //ai: clip the planar fill to the reflective side. Without this,
                 //    an object crossing the plane contributes its below-plane
                 //    half to the mirror as an opposite-side ghost.
@@ -2924,6 +2937,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         }
                     }
                 }
+                gX_RendererGFX_Shader_SetCaptureScreenSpace(gfx, 1);
                 if (clipEnableLoc >= 0)
                     gX_RHI_UniformInt(clipEnableLoc, 0);
                 if (fillPB_Blend) gX_RHI_Enable(gX_RHI_BLEND);

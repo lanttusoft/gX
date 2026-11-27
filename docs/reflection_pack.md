@@ -521,6 +521,16 @@ x negates, y/z preserve exactly, and clip-w of unreflected X equals clip-w
 of R(X) from the main camera (above-plane geometry can never fall behind
 the virtual camera).
 
+## Capture screen-space inputs
+
+Mirror and cubemap model draws scope off the main view's Forward+ light grid,
+SSAO and contact-shadow map; the main opaque pass restores them. This keeps
+capture pixels from indexing the main camera's screen-space resources while
+leaving world-space lights and shadows intact. `capture-screen-space-check`
+pins the helper trace (`main=0` during capture, `main=1` restore), the main
+SSAO delta and the unchanged planar 3D ROI; `GX_T_CAPTURE_SCREEN_SPACE_LEGACY=1`
+is the old main-camera-input control.
+
 ## Mirror-RT sky camera
 
 The planar capture draws the procedural sky with the **mirrored** camera.

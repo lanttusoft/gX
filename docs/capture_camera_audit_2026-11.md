@@ -23,7 +23,7 @@ view.
 
 | Priority | Finding |
 |---|---|
-| **P1 C01** | **Capture geometry consumes main-view screen-space inputs.** `gfx_pipeline.c:1882-1889` schedules reflections before this view's grid. The standard program keeps `clusteredEnabled`, `enableSSAO` and contact enabled; the mirror/cubemap setup overrides camera/lighting but not those consumers. Light tiles are indexed by capture pixel but built for the main view; AO/contact sample `gl_FragCoord / resolution`. Cube model draws can also bind the AO texture themselves. Scope `clusteredEnabled=0`, `enableSSAO=0` and `enableContact=0` around capture geometry and use the nonclustered lights. Decide world-space sun/CSM coverage for reflection/probe views separately. |
+| **P1 C01** | **Capture geometry consumes main-view screen-space inputs. FIXED (2026-11-27).** `gfx_pipeline.c:1882-1889` schedules reflections before this view's grid. The standard program kept `clusteredEnabled`, `enableSSAO` and contact enabled; the mirror/cubemap setup overrode camera/lighting but not those consumers. Light tiles were indexed by capture pixel but built for the main view; AO/contact sampled `gl_FragCoord / resolution`. `gX_RendererGFX_Shader_SetCaptureScreenSpace` now scopes all three off for planar and cubemap model draws and restores them for the main pass. `capture-screen-space-check`: main SSAO delta 17.02, planar 3D ROI 0.0000/0.0, trace main=0 -> main=1; the legacy control keeps main=1 through the capture. A poisoned AO/contact field remains the stronger visual follow-up. |
 | **P1 C02** | **Tagged SSR aux has mixed plane ownership.** The pair loop writes A's `reflection.mvp` but the shared normal/distance ends with B. With aux enabled, `planarCount==0 && Mirror_Active` admits the pair without a current A write, binding A's color/D24/VP with B's `n,d`. `GX_PLANAR_BOUNCES=2` reuses the chosen plane's D24 for both captures, clears/writes it again, and leaves the first stamp valid; SSR coverage can then compare against a depth map that includes later content. Fail closed for tagged aux or bind one current A tuple including `n,d`; give bounce its own D24 or keep the first D24 immutable and decline bounce depth claims. |
 | **P1 C03** | **Legacy forward dynamic-cube reader invents the eye.** The producer reflects once across the first eligible plane and records that position. Default forward binding mirrors `camera.camera3D.position` across each receiver's plane and admits `cubeReady` without a current completed cube. Reuse the recorded producer position only with the matching completed texture; keep the legacy box math separate and measure the delta before changing default source selection. |
 | **P1 C04** | **Hybrid SDF uses the gameplay camera against render-camera buffers.** All nonzero `hybridMode` paths use `camera.camera3D`, while GFX refreshes `camera.render3D` and opaque/SSR use it. Under view shake, SDF silhouettes, depth comparisons, normals and vector ownership name different rays. Pass the host render camera and source projection/jitter to all depth-sharing modes; keep standalone/backdrop camera selection separate. |
@@ -65,15 +65,17 @@ orientation; `planar-owner-gate-check`, `planar-capture-check`,
 ownership/routes; `reflection-systems-lab-check` covers tier counts and probe
 generation.
 
-The first hardening slice should:
+The first hardening slice is partially landed:
 
-1. Scope `clusteredEnabled=0`, `enableSSAO=0` and `enableContact=0` around
-   mirror and cubemap geometry; keep world-space lights/shadows.
+1. **Done:** scope `clusteredEnabled=0`, `enableSSAO=0` and
+   `enableContact=0` around mirror and cubemap geometry; keep world-space
+   lights/shadows. `capture-screen-space-check` pins the helper trace, the
+   main-view SSAO delta and the unchanged mirror 3D ROI.
 2. Balance the planar target scope and own the dedicated FBO clear/buffer
-   selection.
+   selection (C06).
 3. Extend `planar-sky-check` with a rolled/tilted planar arm, odd aspect
    (`961x601`), asymmetric sky marker and off-centre landmark/depth projections
-   against a CPU ray oracle; mutate the mirror up/aspect/camera independently.
+   against a CPU ray oracle (C06/C11).
 4. Re-run `reflect-check-fast`, `planar-owner-gate-check`, `view-effect-check`
    and `cluster-schedule-check`.
 

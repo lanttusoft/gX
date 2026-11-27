@@ -1439,3 +1439,37 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
     
     gX_RendererGFX_Shader_SetValues(shader,gfx);
 }
+
+//ai: GX-I176 C01 — mirror/probe geometry must not read the main view's
+//    Forward+ light grid, SSAO or contact-shadow map. Restoring with
+//    mainView=1 re-arms the same screen-space inputs for the opaque pass.
+gX_I0 gX_RendererGFX_Shader_SetCaptureScreenSpace(gX_RendererGFX *gfx,
+    gX_I1 mainView)
+{
+    if (!gfx || gfx->shader.shader.id == 0) return;
+    gX_Shader sh = gfx->shader.shader;
+    gX_I1 ssaoOn = (mainView && gfx->state.ENABLE_SSAO
+        && gfx->ssao.blurMap.wrapper.loadingState.loaded) ? 1 : 0;
+    const gX_I8 *contactHook = getenv("GX_T_CONTACTAPPLY");
+    gX_I1 contactOn = (mainView && contactHook && contactHook[0] != '\0'
+        && contactHook[0] != '0'
+        && gfx->contact.map.wrapper.loadingState.loaded) ? 1 : 0;
+    gX_I1 clusterOn = (mainView && gfx->state.ENABLE_CLUSTERED
+        && gfx->clusters.inited && gfx->clusters.gridValid) ? 1 : 0;
+    if (gfx->shader.locations.enableSSAOLoc >= 0)
+        gX_Shader_SetValue_Int(sh, gfx->shader.locations.enableSSAOLoc,
+            ssaoOn);
+    if (gfx->shader.locations.enableContactLoc >= 0)
+        gX_Shader_SetValue_Int(sh, gfx->shader.locations.enableContactLoc,
+            contactOn);
+    {
+        gX_I32 clusterLoc = gX_Shader_GetLocation(sh, "clusteredEnabled");
+        if (clusterLoc >= 0)
+            gX_Shader_SetValue_Int(sh, clusterLoc, clusterOn);
+    }
+    if (getenv("GX_T_CAPTURE_SCREEN_SPACE_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_INFO,
+            "CAPTURE_SCREEN_SPACE: main=%d ssao=%d contact=%d cluster=%d",
+            mainView ? 1 : 0, ssaoOn ? 1 : 0, contactOn ? 1 : 0,
+            clusterOn ? 1 : 0);
+}

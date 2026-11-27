@@ -1418,6 +1418,17 @@ requires = ["display"]
 inputs = ["scripts/planar_sky_check.py", "scripts/test_planar_sky_contract.py", "src/renderer/gfx/draw.c", "resources/shader/sky_new.frag", "resources/tools/gfx_showcase.json"]
 description = "The planar mirror RT draws its sky with the mirrored camera: the exact arm is sky-coloured, the GX_T_PLANAR_SKY_LEGACY main-camera control is ground-coloured in the same ROI, and the exact repeat is stable."
 
+#ai: GX-I176 C01 — capture geometry must not read main-view screen-space inputs.
+[gate.capture-screen-space]
+script = "capture_screen_space_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/capture_screen_space_check.py", "scripts/test_capture_screen_space_contract.py", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/draw.c", "resources/tools/gfx_showcase.json"]
+description = "The planar capture trace requests main=0 and restores main=1; the mirror 3D ROI is unchanged by main SSAO while the main view still loses its SSAO delta when disabled. The legacy control keeps main=1 throughout the capture. A poisoned AO/contact field is a follow-up."
+
 #ai: GX-I168 — solid slabs use the visible support face for planar fitting.
 [gate.planar-face-fit]
 script = "planar_face_fit_check.py"
