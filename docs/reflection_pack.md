@@ -566,6 +566,19 @@ requires `CUBEMAP_STATE fbo_ok/seamless_ok/rhi_ok=1`, an equal `IBL_STATE`
 draw/read pair, and no `GL_STATE_DIFF` for either capture. `rhi-gl33-check`
 covers split-FBO and nested-state pop.
 
+## Jitter boundaries
+
+Water DrawTo, SSGI, GTAO and contact consume one `gfx_projection_jittered`
+projection, so depth reconstruction and sample reprojection use the same
+active `taa.jitter` as the raster scene. Water additionally uses that
+projection for its vertex output and inverse VP. `GX_T_WATER_LEGACY_JITTER=1`
+and `GX_T_AO_LEGACY_JITTER=1` drop only their own path for the control. The
+planar sky is intentionally unjittered because the mirror capture zeros TAA
+jitter; the capture rejects a target aspect different from the scene extent.
+`jitter-boundary-check` runs a 961x601 TAA frame, requires one shared nonzero
+jitter, checks both legacy splits, and requires the planar sky target/render
+extent to match.
+
 ## Sky/fog LUT freshness
 
 Equirectangular LUT targets set longitude repeat and latitude clamp so the

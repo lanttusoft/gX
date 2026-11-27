@@ -240,6 +240,21 @@ static gX_I1 gfx_capture_screen_space_legacy(void)
     return (hook && hook[0] == '1') ? 1 : 0;
 }
 
+//ai: GX-I176 C09 — one active jittered projection for raster-aligned
+//   consumers; the legacy flag keeps the unjittered control.
+static gX_Matrix gfx_projection_jittered(gX_RendererGFX *gfx, gX_I1 legacy)
+{
+    gX_F32 aspect = (gX_F32)maindata.renderWidth
+        / (gX_F32)maindata.renderHeight;
+    gX_Matrix projection = gX_Matrix_Perspective(
+        camera.render3D.fovy * gX_DEG2RAD, aspect,
+        camera.frustum.near, camera.frustum.far);
+    if (!gfx || legacy) return projection;
+    gX_Matrix jitter = gX_Matrix_Translate(
+        gfx->taa.jitter.x, gfx->taa.jitter.y, 0.0f);
+    return gX_Matrix_Multiply(projection, jitter);
+}
+
 //opencode: cubemap face draw callback — renders GFX models + skybox for one face
 static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
 {
@@ -699,10 +714,15 @@ gX_I0 gX_RendererGFX_SSGI_Draw(gX_RendererGFX *gfx)
 
     GX_PROFILE_ZONE_BEGIN("gfx:ssgi");
 
-    gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
-        camera.frustum.near, camera.frustum.far);
+    const gX_I8 *aoLegacyHook = getenv("GX_T_AO_LEGACY_JITTER");
+    gX_I1 aoLegacy = aoLegacyHook && aoLegacyHook[0] == '1';
+    gX_Matrix proj = gfx_projection_jittered(gfx, aoLegacy);
     gX_Matrix invProj = gX_Matrix_Invert(proj);
+    if (getenv("GX_T_JITTER_BOUNDARY_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "JITTER_BOUNDARY: path=ssgi jitter=(%.6f,%.6f) legacy=%d applied=%d",
+            gfx->taa.jitter.x, gfx->taa.jitter.y, aoLegacy ? 1 : 0,
+            aoLegacy ? 0 : 1);
     gX_I32 gw = gfx->ssao.ssgiMap.wrapper.width;
     gX_I32 gh = gfx->ssao.ssgiMap.wrapper.height;
 
@@ -859,15 +879,17 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
     if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return; //opencode: need scene depth
 
     //opencode: compute view + projection matrices
-    gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
-        camera.frustum.near, camera.frustum.far);
+    const gX_I8 *aoLegacyHook = getenv("GX_T_AO_LEGACY_JITTER");
+    gX_I1 aoLegacy = aoLegacyHook && aoLegacyHook[0] == '1';
+    gX_Matrix proj = gfx_projection_jittered(gfx, aoLegacy);
     //opencode: invProj for view-space reconstruction from NDC.
     //   CRITICAL: must be inverse(projection) NOT inverse(view*projection).
-    //   The AO shaders treat invProjection as invert(projection); passing
-    //   invert(view*proj) gave world-space positions, making samples project
-    //   to wrong screen positions → random noise → AO invisible.
     gX_Matrix invProj = gX_Matrix_Invert(proj);
+    if (getenv("GX_T_JITTER_BOUNDARY_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "JITTER_BOUNDARY: path=gtao jitter=(%.6f,%.6f) legacy=%d applied=%d",
+            gfx->taa.jitter.x, gfx->taa.jitter.y, aoLegacy ? 1 : 0,
+            aoLegacy ? 0 : 1);
 
     //opencode: v0.3-M2 — GTAO mode: horizon-scan AO into ssao.map, then the
     //   shared edge-aware blur below runs unchanged.
@@ -1978,6 +2000,19 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     planeRT->texture.width, planeRT->texture.height);
                 continue;
             }
+            //ai: GX-I176 C09 — the unjittered planar sky and the jitter-free
+            //    mirror VP both use the scene extent; a target with another
+            //    aspect would disagree even after the sky's own RT aspect.
+            if ((gX_U64)planeRT->texture.width * (gX_U64)maindata.renderHeight
+                != (gX_U64)planeRT->texture.height
+                    * (gX_U64)maindata.renderWidth) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "PLANAR: plane=%d target aspect %dx%d != scene %dx%d",
+                    planeIndex, planeRT->texture.width,
+                    planeRT->texture.height, maindata.renderWidth,
+                    maindata.renderHeight);
+                continue;
+            }
             gX_Drawing_BeginTexture(*planeRT);
             gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT | gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
             //opencode: audit — clear to the scene bg (sky.color, same as the
@@ -2353,12 +2388,21 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //ai: GX-I176 C06 — the sky is a nested target inside the dedicated
             //    geometry scope; EndTexture must restore this FBO/viewport/
             //    projection, not unbind to the default framebuffer.
+            //ai: GX-I176 C09 — the planar sky is intentionally unjittered (the
+            //    mirror capture zeros TAA jitter); it uses the scene aspect
+            //    checked above so geometry VP and sky agree.
             {
                 const gX_I8 *legacySky = getenv("GX_T_PLANAR_SKY_LEGACY");
                 gX_Camera3D *skyCam = (legacySky && legacySky[0] == '1')
                     ? &camera.render3D : &mirrorCam;
                 gfx_sky_draw_to_camera(gfx, *planeRT, 0, skyCam, 0);
             }
+            if (getenv("GX_T_PLANAR_SKY_EXTENT_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "PLANAR_SKY_EXTENT: frame=%llu target=%dx%d render=%dx%d",
+                    (unsigned long long)maindata.frameCount,
+                    planeRT->texture.width, planeRT->texture.height,
+                    maindata.renderWidth, maindata.renderHeight);
             gX_RHI_Viewport(0, 0, (gX_I32)planeRT->texture.width, (gX_I32)planeRT->texture.height);
             gX_Drawing_Begin3D(mirrorCam);
             //opencode: two-mirror — Begin3D resets the viewport to window
@@ -3735,9 +3779,14 @@ gX_I0 gX_RendererGFX_Draw_Water(gX_RendererGFX *gfx)
     gfx->water.gfxRef = gfx;
 
     gX_Matrix viewMat = camera.renderView;
-    gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-    gX_Matrix projMat = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
-        camera.frustum.near, camera.frustum.far);
+    const gX_I8 *waterLegacyHook = getenv("GX_T_WATER_LEGACY_JITTER");
+    gX_I1 waterLegacy = waterLegacyHook && waterLegacyHook[0] == '1';
+    gX_Matrix projMat = gfx_projection_jittered(gfx, waterLegacy);
+    if (getenv("GX_T_JITTER_BOUNDARY_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "JITTER_BOUNDARY: path=water jitter=(%.6f,%.6f) legacy=%d applied=%d",
+            gfx->taa.jitter.x, gfx->taa.jitter.y, waterLegacy ? 1 : 0,
+            waterLegacy ? 0 : 1);
 
     gX_RenderTexture *waterTarget = gX_RendererGFX_Feature_SceneColorTarget(gfx);
     if (!waterTarget) {
@@ -4262,18 +4311,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             // Compute view-projection and inverse
             // (GX_PROFILE_ZONE_END at line 809 after the texture draw)
             gX_Matrix view = camera.renderView;
-            gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
-            gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
-                camera.frustum.near, camera.frustum.far);
-            //opencode: TAA jitter — the G-buffer was rendered with the
-            //   clip-space jitter applied (standard.vert), so reconstructing
-            //   positions with an unjittered VP shifts the ray start and
-            //   every buffer tap sub-pixel per frame; reflections churn and
-            //   TAA shows the oscillation (y2k floor 17% pixels >2/frame).
-            //   Fold the same NDC translation into the SSR VP so
-            //   reconstruction and taps share the jittered frame.
-            gX_Matrix jitterT = gX_Matrix_Translate(gfx->taa.jitter.x, gfx->taa.jitter.y, 0.0f);
-            gX_Matrix projJ = gX_Matrix_Multiply(proj, jitterT);
+            //opencode: TAA jitter — reconstruction and taps share the
+            //   jittered frame used by standard.vert.
+            gX_Matrix projJ = gfx_projection_jittered(gfx, 0);
             gX_Matrix vp = gX_Matrix_Multiply(view, projJ);
             gX_Matrix invVP = gX_Matrix_Invert(vp);
 

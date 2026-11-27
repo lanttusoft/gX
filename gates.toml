@@ -637,6 +637,17 @@ description = "full SSR/planar/cubemap/water/receiver reflection fidelity suite.
 
 #ai: GX-I104 — content behind the camera is visible in the cubemap arm only.
 #ai: GX-I176 C08 — sky/fog LUT wrap and token freshness.
+#ai: GX-I176 C09 — shared jitter and planar sky aspect.
+[gate.jitter-boundary]
+script = "jitter_boundary_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/jitter_boundary_check.py", "scripts/test_jitter_boundary_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/contact.c", "src/renderer/gfx/texture.c", "src/renderer/water.c"]
+description = "Water, SSGI, GTAO and contact consume the same active TAA jitter projection (legacy controls drop only their own jitter), and the unjittered planar sky uses the scene render aspect on an odd 961x601 extent."
+
 [gate.sky-fog-freshness]
 script = "sky_fog_freshness_check.py"
 args = []

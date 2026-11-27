@@ -115,10 +115,22 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
 
     gX_Matrix view = camera.renderView;
     gX_Matrix invView = gX_Matrix_Invert(view);
+    const gX_I8 *aoLegacyHook = getenv("GX_T_AO_LEGACY_JITTER");
+    gX_I1 aoLegacy = aoLegacyHook && aoLegacyHook[0] == '1';
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
     gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect,
         camera.frustum.near, camera.frustum.far);
+    if (!aoLegacy) {
+        gX_Matrix jitter = gX_Matrix_Translate(
+            gfx->taa.jitter.x, gfx->taa.jitter.y, 0.0f);
+        proj = gX_Matrix_Multiply(proj, jitter);
+    }
     gX_Matrix invProj = gX_Matrix_Invert(proj);
+    if (getenv("GX_T_JITTER_BOUNDARY_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "JITTER_BOUNDARY: path=contact jitter=(%.6f,%.6f) legacy=%d applied=%d",
+            gfx->taa.jitter.x, gfx->taa.jitter.y, aoLegacy ? 1 : 0,
+            aoLegacy ? 0 : 1);
     //opencode: view then projection (row-major storage: matrices transpose
     //   in GLSL, so multiply order is reversed - same as light.c:194).
     gX_Matrix viewProj = gX_Matrix_Multiply(view, proj);

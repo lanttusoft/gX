@@ -218,6 +218,9 @@ presentation / overlays / output
   (`GX_T_PLANAR_COVERAGE=1`) renders the other planar receivers into a second
   depth target; the stats report coverage and hole counts. The single-plane
   control has zero holes.
+  Water, SSGI, GTAO and contact consume the active TAA-jittered projection;
+  the unjittered planar sky uses the scene aspect and the capture rejects a
+  mismatched target. `jitter-boundary-check` covers both legacy controls.
   Equirect LUTs wrap longitude and clamp latitude; the sky LUT carries a
   texture generation + sky token and the fog LUT a view token. Water's age-one
   admission and fog freshness require those tokens, with
