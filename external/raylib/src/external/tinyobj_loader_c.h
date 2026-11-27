@@ -90,6 +90,7 @@ typedef struct {
 #define TINYOBJ_ERROR_EMPTY (-1)
 #define TINYOBJ_ERROR_INVALID_PARAMETER (-2)
 #define TINYOBJ_ERROR_FILE_OPERATION (-3)
+#define TINYOBJ_ERROR_OUT_OF_MEMORY (-4)
 
 /* Parse wavefront .obj(.obj string data is expanded to linear char array `buf')
  * flags are combination of TINYOBJ_FLAG_***
@@ -986,7 +987,8 @@ typedef enum {
   COMMAND_G,
   COMMAND_O,
   COMMAND_USEMTL,
-  COMMAND_MTLLIB
+  COMMAND_MTLLIB,
+  COMMAND_ERROR
 
 } CommandType;
 
@@ -1023,17 +1025,29 @@ typedef struct {
   unsigned int mtllib_name_len;
 
   CommandType type;
+  int error_code;
 } Command;
 
 static int parseLine(Command *command, const char *p, unsigned int p_len,
                      int triangulate) {
   char linebuf[4096];
   const char *token;
-  //ai: GX-I175 — reject overlong lines before the fixed-size copy.
+  //ai: GX-I175 — reject overlong non-comment records before the fixed copy.
+  //    A skipped v/vt/vn or o/usemtl declaration would shift later indices,
+  //    so only comments and blank records are safe to ignore at this length.
   if (p_len >= sizeof(linebuf)) {
-    command->type = COMMAND_EMPTY;
+    unsigned int start = 0;
     command->f_alloc = NULL;
     command->f_num_verts_alloc = NULL;
+    command->error_code = 0;
+    while (start < p_len && IS_SPACE(p[start])) start++;
+    if (start >= p_len || p[start] == '#' || p[start] == '\r'
+        || p[start] == '\n' || p[start] == '\0') {
+      command->type = COMMAND_EMPTY;
+      return 0;
+    }
+    command->type = COMMAND_ERROR;
+    command->error_code = TINYOBJ_ERROR_INVALID_PARAMETER;
     return 0;
   }
 
@@ -1045,6 +1059,7 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
   command->type = COMMAND_EMPTY;
   command->f_alloc = NULL;
   command->f_num_verts_alloc = NULL;
+  command->error_code = 0;
 
   /* Skip leading space. */
   skip_space(&token);
@@ -1113,7 +1128,8 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
             sizeof(tinyobj_vertex_index_t) * next_capacity);
         if (!grown) {
           if (f != local_f) TINYOBJ_FREE(f);
-          command->type = COMMAND_EMPTY;
+          command->type = COMMAND_ERROR;
+          command->error_code = TINYOBJ_ERROR_OUT_OF_MEMORY;
           return 0;
         }
         memcpy(grown, f, sizeof(tinyobj_vertex_index_t) * num_f);
@@ -1154,7 +1170,8 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
           command->f_alloc = NULL;
           command->f_num_verts_alloc = NULL;
           if (f != local_f) TINYOBJ_FREE(f);
-          command->type = COMMAND_EMPTY;
+          command->type = COMMAND_ERROR;
+          command->error_code = TINYOBJ_ERROR_OUT_OF_MEMORY;
           return 0;
         }
         out = command->f_alloc;
@@ -1190,7 +1207,8 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
           command->f_alloc = NULL;
           command->f_num_verts_alloc = NULL;
           if (f != local_f) TINYOBJ_FREE(f);
-          command->type = COMMAND_EMPTY;
+          command->type = COMMAND_ERROR;
+          command->error_code = TINYOBJ_ERROR_OUT_OF_MEMORY;
           return 0;
         }
         for (k = 0; k < num_f; k++) command->f_alloc[k] = f[k];
@@ -1339,6 +1357,7 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     if (num_lines == 0) return TINYOBJ_ERROR_EMPTY;
 
     line_infos = (LineInfo *)TINYOBJ_MALLOC(sizeof(LineInfo) * num_lines);
+    if (!line_infos) return TINYOBJ_ERROR_OUT_OF_MEMORY;
 
     /* Fill line infos. */
     for (i = 0; i < end_idx; i++) {
@@ -1360,16 +1379,27 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     }
   }
 
-  commands = (Command *)TINYOBJ_MALLOC(sizeof(Command) * num_lines); 
+  commands = (Command *)TINYOBJ_MALLOC(sizeof(Command) * num_lines);
+  if (!commands) {
+    TINYOBJ_FREE(line_infos);
+    return TINYOBJ_ERROR_OUT_OF_MEMORY;
+  }
+  //ai: GX-I175 — zero the command array so a fatal prefix can be unwound.
+  memset(commands, 0, sizeof(Command) * num_lines);
 
   create_hash_table(HASH_TABLE_DEFAULT_SIZE, &material_table);
 
   /* 2. parse each line */
   {
     unsigned int i = 0;
+    int parse_error = 0;
     for (i = 0; i < num_lines; i++) {
       int ret = parseLine(&commands[i], &buf[line_infos[i].pos],
                           line_infos[i].len, flags & TINYOBJ_FLAG_TRIANGULATE);
+      if (commands[i].type == COMMAND_ERROR) {
+        parse_error = commands[i].error_code;
+        break;
+      }
       if (ret) {
         if (commands[i].type == COMMAND_V) {
           num_v++;
@@ -1386,6 +1416,27 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
           mtllib_line_index = (int)i;
         }
       }
+    }
+
+    if (parse_error) {
+      //ai: GX-I175 — allocation/overlong failure must not publish a partial
+      //    parse that silently shifts later indices.
+      unsigned int cleanup_i;
+      for (cleanup_i = 0; cleanup_i < num_lines; cleanup_i++) {
+        if (commands[cleanup_i].f_alloc)
+          TINYOBJ_FREE(commands[cleanup_i].f_alloc);
+        if (commands[cleanup_i].f_num_verts_alloc)
+          TINYOBJ_FREE(commands[cleanup_i].f_num_verts_alloc);
+      }
+      TINYOBJ_FREE(commands);
+      TINYOBJ_FREE(line_infos);
+      destroy_hash_table(&material_table);
+      tinyobj_attrib_free(attrib);
+      *shapes = NULL;
+      *num_shapes = 0;
+      *materials_out = NULL;
+      *num_materials_out = 0;
+      return parse_error;
     }
   }
 

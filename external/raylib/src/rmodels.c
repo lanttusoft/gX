@@ -4429,10 +4429,64 @@ static Model LoadOBJ(const char *fileName)
     if (ret != TINYOBJ_SUCCESS)
     {
         TRACELOG(LOG_WARNING, "MODEL: Unable to read obj data %s", fileName);
+        //ai: GX-I175 — parser failures own the text/CWD and partial results.
+        tinyobj_attrib_free(&objAttributes);
+        tinyobj_shapes_free(objShapes, objShapeCount);
+        tinyobj_materials_free(objMaterials, objMaterialCount);
+        UnloadFileText(fileText);
+        if (CHDIR(currentDir) != 0)
+            TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", currentDir);
         return model;
     }
 
     UnloadFileText(fileText);
+
+    //ai: GX-I175 — reject empty output and every out-of-range face index
+    //    before allocating mesh buffers; an overlong declaration is fatal in
+    //    the parser, so a shifted stream cannot reach this loop.
+    if (objAttributes.num_faces == 0 || objAttributes.num_face_num_verts == 0
+        || objAttributes.faces == NULL || objAttributes.face_num_verts == NULL)
+    {
+        TRACELOG(LOG_WARNING, "MODEL: [%s] no emitted faces", fileName);
+        tinyobj_attrib_free(&objAttributes);
+        tinyobj_shapes_free(objShapes, objShapeCount);
+        tinyobj_materials_free(objMaterials, objMaterialCount);
+        if (CHDIR(currentDir) != 0)
+            TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", currentDir);
+        return model;
+    }
+    {
+        unsigned int corner = 0;
+        bool invalid = false;
+        for (unsigned int faceId = 0;
+             faceId < objAttributes.num_faces && !invalid; faceId++)
+        {
+            for (int f = 0; f < objAttributes.face_num_verts[faceId]; f++)
+            {
+                tinyobj_vertex_index_t index = objAttributes.faces[corner++];
+                if (index.v_idx < 0
+                    || (unsigned int)index.v_idx >= objAttributes.num_vertices)
+                    invalid = true;
+                if (index.vt_idx >= 0
+                    && (unsigned int)index.vt_idx >= objAttributes.num_texcoords)
+                    invalid = true;
+                if (index.vn_idx >= 0
+                    && (unsigned int)index.vn_idx >= objAttributes.num_normals)
+                    invalid = true;
+                if (invalid) break;
+            }
+        }
+        if (invalid || corner != objAttributes.num_face_num_verts)
+        {
+            TRACELOG(LOG_WARNING, "MODEL: [%s] invalid face index", fileName);
+            tinyobj_attrib_free(&objAttributes);
+            tinyobj_shapes_free(objShapes, objShapeCount);
+            tinyobj_materials_free(objMaterials, objMaterialCount);
+            if (CHDIR(currentDir) != 0)
+                TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", currentDir);
+            return model;
+        }
+    }
 
     unsigned int faceVertIndex = 0;
     unsigned int nextShape = 1;

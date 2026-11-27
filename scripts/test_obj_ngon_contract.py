@@ -24,8 +24,18 @@ class ObjNgonContract(unittest.TestCase):
         self.assertIn("f_alloc", TINYOBJ)
         self.assertIn("f_num_verts_alloc", TINYOBJ)
         self.assertIn("p_len >= sizeof(linebuf)", TINYOBJ)
+        self.assertIn("COMMAND_ERROR", TINYOBJ)
+        self.assertIn("TINYOBJ_ERROR_OUT_OF_MEMORY", TINYOBJ)
+        self.assertIn("parse_error", TINYOBJ)
         self.assertIn("per-face heap storage is owned by the command array",
                       TINYOBJ)
+
+    def test_overlong_declarations_are_fatal(self):
+        self.assertIn("reject overlong non-comment records", TINYOBJ)
+        self.assertIn("COMMAND_ERROR", TINYOBJ)
+        self.assertIn("TINYOBJ_ERROR_INVALID_PARAMETER", TINYOBJ)
+        self.assertIn("invalid face index", RMODELS)
+        self.assertIn("no emitted faces", RMODELS)
 
     def test_shapes_publish_emitted_ranges(self):
         self.assertIn("emitted_face_offset", TINYOBJ)
@@ -41,6 +51,8 @@ class ObjNgonContract(unittest.TestCase):
         self.assertIn("verts != 147 or meshes != 2", GATE)
         self.assertIn("(12, 4)", GATE)
         self.assertIn("(135, 45)", GATE)
+        self.assertIn("invalid_index_fixture", GATE)
+        self.assertIn("overlong_declaration_fixture", GATE)
         self.assertIn("[gate.obj-ngon]", MANIFEST)
 
 

@@ -29,9 +29,9 @@ ranges of later objects.
 | ID | Severity | Finding | Status |
 |---|---|---|---|
 | OBJ-01 | **P0** | Fixed face arrays and a capacity assertion that accepted at most five corners; six/seven-corner faces aborted Debug and larger faces could exceed the arrays in Release. | **Fixed.** 16 inline slots plus checked heap growth; emitted triangles allocated separately; 6-gon and 47-gon regressions. |
-| OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed** for the OBJ face path: a line at or above 4096 bytes is skipped before the copy. Full face grammar/index admission remains open. |
+| OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed:** a line at or above 4096 bytes is checked before the copy; comments/blank records are ignored, while every overlong state/index/face declaration is fatal. Full face grammar/index admission (zero/negative syntax) remains open. |
 | OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
-| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | Open. Separately scoped. |
+| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Partially fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes; parser failures now release text, CWD and partial results. Allocation-failure injection and the remaining ownership cleanup are open. |
 | OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | Open. Separately scoped. |
 | OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | Open. Companion fix. |
 | OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | Open. Admission check remains. |
@@ -43,6 +43,19 @@ concave rings in this export (304 rings with mixed projected fan winding).
 The current slice preserves the legacy fan; the asset renders correctly in
 the runtime check, but geometric ear clipping remains the correct follow-up
 for general concave polygons.
+
+**Post-fix review (GPT-6.2 Astra, 2026-11-27).** The fixed-array P0 is
+closed and the 47-corner heap paths / emitted shape ranges are sound. Two
+patch-related P1s were fixed in the same slice: (1) a face allocation failure
+now sets `COMMAND_ERROR`/`TINYOBJ_ERROR_OUT_OF_MEMORY`, unwinds the parsed
+prefix and returns a fatal result instead of silently dropping geometry;
+(2) an overlong non-comment record is fatal (comments/blank records remain
+safe), and the sync loader validates every referenced index and rejects empty
+output before allocating mesh buffers. The gate now also requires
+`invalid_index=0/0` and `overlong=0/0` negative arms. Remaining review items:
+allocation-failure injection with an instrumented vendor allocator, exact
+nondegenerate tuple/winding checks, non-triangulated shape ranges, and the
+pre-existing MTL/upload/material parity rows above.
 
 ## Implemented slice
 
@@ -63,7 +76,7 @@ for general concave polygons.
 
 - `./build/gX_build --test-only` — parser regressions pass.
 - `make obj-ngon-check` — `OBJ_NGON_CHECK: PASS verts=147 meshes=2
-  mesh0=(12, 4) mesh1=(135, 45)`.
+  mesh0=(12, 4) mesh1=(135, 45) invalid_index=0/0 overlong=0/0`.
 - Real external asset: `GUEST: spawned ... (verts 80427, meshes 6, scale
   0.1297)`; rendered textured without an assertion or crash.
 - `make gates-check` — 199 gates / 186 full-matrix.

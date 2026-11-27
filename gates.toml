@@ -1169,7 +1169,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/obj_ngon_check.py", "scripts/test_obj_ngon_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "src/renderer/gfx/scene.c"]
-description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, and the old fixed 16-slot parser control cannot pass."
+description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, and rejects an invalid-index or overlong-declaration fixture without publishing geometry."
 
 [gate.model-import]
 script = "gfx_model_import_check.py"

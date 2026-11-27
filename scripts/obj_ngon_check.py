@@ -3,9 +3,10 @@
 # Copyright (c) 2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I175 — sync raylib LoadOBJ must accept 6/47-corner faces and split
-#   the six-gon and 47-gon objects into separate emitted meshes.
-"""Check the synchronous OBJ path with a 6-gon and a 47-gon object."""
+#ai: GX-I175 — sync raylib LoadOBJ must accept 6/47-corner faces, split the
+#   two objects into emitted meshes, and reject invalid indices/overlong
+#   declarations instead of publishing shifted or partial geometry.
+"""Check the synchronous OBJ path, positive and negative arms."""
 
 import argparse
 import re
@@ -22,7 +23,7 @@ SPAWN_RE = re.compile(
 MESH_RE = re.compile(r"GUEST_MESH: index=(\d+) verts=(\d+) tris=(\d+)")
 
 
-def fixture(path):
+def positive_fixture(path):
     lines = ["o six"]
     for i in range(6):
         lines.append(f"v {i} 0 0")
@@ -35,6 +36,36 @@ def fixture(path):
     path.write_text("\n".join(lines) + "\n")
 
 
+def invalid_index_fixture(path):
+    path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 99\n")
+
+
+def overlong_declaration_fixture(path):
+    lines = ["v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3", "v" + " 1" * 2200]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def run_case(root, model, shots, tag):
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+        "GX_T_FOG": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_GUEST_MESH_TRACE": "1",
+        "GX_ASSETS": str(root),
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=640, height=480, frames=31,
+        shot_frame=30, screenshot_dir=shots, timeout=180, check=True,
+        extra_args=("--assets", str(root), "--guest-model",
+            f"resources/model/{model}", "--disableAudio"),
+        clean=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (shots / "renderer.log").write_text(log)
+    return log
+
+
 def main():
     global OUT
     parser = argparse.ArgumentParser(description=__doc__)
@@ -45,43 +76,53 @@ def main():
     run = Path(tempfile.mkdtemp(prefix="run_", dir=OUT))
     try:
         root = run / "guest"
-        obj = root / "model" / "ngon_two.obj"
-        fixture(obj)
-        shots = run / "shots"
+        model = root / "model"
+        model.mkdir(parents=True, exist_ok=True)
+        positive_fixture(model / "ngon_two.obj")
+
+        shots = run / "positive"
         shots.mkdir()
-        environment = audit.scene_env({
-            "GX_FIXED_DT": "0.0166666667",
-            "GX_T_BLOOM": "0",
-            "GX_T_TAA": "0",
-            "GX_T_FOG": "0",
-            "GX_T_SSAO": "0",
-            "GX_T_GUEST_MESH_TRACE": "1",
-            "GX_ASSETS": str(root),
-        }, clean=True)
-        result = audit.run_scene(
-            "--gfx", environment, width=640, height=480, frames=31,
-            shot_frame=30, screenshot_dir=shots, timeout=180, check=True,
-            extra_args=("--assets", str(root), "--guest-model",
-                "resources/model/ngon_two.obj", "--disableAudio"),
-            clean=True)
-        log = audit.strip_ansi(result.stdout or "")
-        (run / "renderer.log").write_text(log)
+        log = run_case(root, "ngon_two.obj", shots, "positive")
         if "Assertion" in log or "Failed to load" in log:
-            raise RuntimeError("sync OBJ load failed or aborted")
+            raise RuntimeError("positive sync OBJ load failed or aborted")
         spawn = SPAWN_RE.findall(log)
         if not spawn:
-            raise RuntimeError("GUEST: spawned trace missing")
+            raise RuntimeError("positive GUEST: spawned trace missing")
         verts, meshes = (int(value) for value in spawn[-1])
         if verts != 147 or meshes != 2:
             raise RuntimeError(
-                f"guest counts wrong: verts={verts} meshes={meshes}")
+                f"positive guest counts wrong: verts={verts} meshes={meshes}")
         mesh_rows = {int(index): (int(v), int(t))
                      for index, v, t in MESH_RE.findall(log)}
         if mesh_rows.get(0) != (12, 4) or mesh_rows.get(1) != (135, 45):
             raise RuntimeError(f"emitted mesh split wrong: {mesh_rows}")
+
+        shots = run / "invalid_index"
+        shots.mkdir()
+        invalid_index_fixture(model / "bad_index.obj")
+        log = run_case(root, "bad_index.obj", shots, "invalid_index")
+        if "Assertion" in log:
+            raise RuntimeError("invalid-index arm aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (0, 0):
+            raise RuntimeError(
+                f"invalid-index arm published geometry: {spawn[-1:]}")
+
+        shots = run / "overlong"
+        shots.mkdir()
+        overlong_declaration_fixture(model / "long_decl.obj")
+        log = run_case(root, "long_decl.obj", shots, "overlong")
+        if "Assertion" in log:
+            raise RuntimeError("overlong-declaration arm aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (0, 0):
+            raise RuntimeError(
+                f"overlong arm published geometry: {spawn[-1:]}")
+
         print("OBJ_NGON_CHECK: PASS "
               f"verts={verts} meshes={meshes} "
-              f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]}")
+              f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]} "
+              "invalid_index=0/0 overlong=0/0")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_NGON_CHECK: FAIL — {error}", file=sys.stderr)

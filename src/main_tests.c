@@ -2188,7 +2188,8 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         gX_Model_ObjFree(&data);
     }
 
-    //ai: GX-I175 — an overlong OBJ line is skipped before the fixed copy.
+    //ai: GX-I175 — an overlong face is fatal; it must not be skipped and
+    //    leave later indices pointing at a shortened stream.
     {
         gX_I8 overlong[6000];
         gX_I32 n = snprintf(overlong, sizeof(overlong),
@@ -2199,6 +2200,49 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         n += snprintf(overlong + n, sizeof(overlong) - (size_t)n, "\n");
         gX_Model_ObjData data = {0};
         if (gX_Model_ObjParse(overlong, (gX_U32)n, &data) == 0) errors++;
+        gX_Model_ObjFree(&data);
+    }
+
+    //ai: GX-I175 — an overlong declaration after valid geometry is fatal.
+    {
+        gX_I8 overlong[6200];
+        gX_I32 n = snprintf(overlong, sizeof(overlong),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nv");
+        for (gX_I32 i = 0; i < 2200; i++)
+            n += snprintf(overlong + n, sizeof(overlong) - (size_t)n,
+                " 1");
+        n += snprintf(overlong + n, sizeof(overlong) - (size_t)n, "\n");
+        gX_Model_ObjData data = {0};
+        if (gX_Model_ObjParse(overlong, (gX_U32)n, &data) == 0) errors++;
+        gX_Model_ObjFree(&data);
+    }
+
+    //ai: GX-I175 — an overlong comment is safe to ignore; the valid face
+    //    before it must survive with its original indices.
+    {
+        gX_I8 overlong[6200];
+        gX_I32 n = snprintf(overlong, sizeof(overlong),
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n#");
+        for (gX_I32 i = 0; i < 2200; i++)
+            n += snprintf(overlong + n, sizeof(overlong) - (size_t)n,
+                " x");
+        n += snprintf(overlong + n, sizeof(overlong) - (size_t)n, "\n");
+        gX_Model_ObjData data = {0};
+        gX_I32 parseError = gX_Model_ObjParse(overlong, (gX_U32)n, &data);
+        if (parseError != 0 || data.vertexCount != 3
+            || data.triangleCount != 1) errors++;
+        gX_Model_ObjFree(&data);
+    }
+
+    //ai: GX-I175 — a short invalid face between valid faces is ignored,
+    //    not fatal; the later face defines the geometry.
+    {
+        const gX_I8 *shortFace =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1\nf 1 2 3\n";
+        gX_Model_ObjData data = {0};
+        if (gX_Model_ObjParse(shortFace, (gX_U32)strlen(shortFace),
+                &data) != 0
+            || data.vertexCount != 3 || data.triangleCount != 1) errors++;
         gX_Model_ObjFree(&data);
     }
 

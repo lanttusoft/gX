@@ -193,9 +193,11 @@ byte-identical. Failed/blacklisted loads no longer block the gate.
 
 ## Limitations (v1)
 
-- **OBJ polygon faces** are supported up to the 4095-byte line limit. Faces
-  above five corners use a checked heap path; an overlong line is skipped
-  rather than copied. The synchronous loader splits meshes by emitted
+- **OBJ polygon faces** are supported up to the 4095-byte line limit.
+  Six/seven-corner fans stay inline; eight or more use the emitted heap, and
+  17+ raw corners grow the ring. An overlong non-comment record is **rejected**
+  rather than skipped, so a dropped `v`/`vt`/`vn`/`o`/`usemtl` declaration
+  cannot shift later indices. The synchronous loader splits meshes by emitted
   triangle ranges, so multiple `o`/`g` sections remain separate meshes. The
   legacy first-corner fan is preserved, so a strongly concave ring can still
   triangulate imperfectly until the ear-clipping follow-up lands.
