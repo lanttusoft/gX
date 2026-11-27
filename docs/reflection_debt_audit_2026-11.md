@@ -216,4 +216,7 @@ receiver-normal/plane alignment and produces 9,111 photo-hit / 57,185
 photo-miss pixels. That is a usable ownership signal, but it is default-off;
 the visual A/B, default decision and per-pixel arbitration remain open. The
 gate reports `default_weight=88150/0` and `weight=9111/57185`; it requires
-the diagnostic split and does not claim the default is arbitrated.
+the diagnostic split and does not claim the default is arbitrated. A
+same-camera lab beauty A/B (F0, SSR off) changed 344 ball pixels >2
+(mean 0.55, max 106), so the normal-weight diagnostic is not promoted;
+default off remains.
