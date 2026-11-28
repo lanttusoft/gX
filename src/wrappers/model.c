@@ -71,7 +71,9 @@ typedef struct gX_Model_AsyncMaterial {
 typedef struct gX_Model_AsyncSlot {
     gX_I8  path[512];
     gX_I8  loadPath[1024];
+    gX_U32 request;
     gX_I1  busy;
+    gX_I1  abandoned;
     gX_AtomicI32 done;
     // Parsed data (filled by worker thread, consumed by main thread)
     gX_F32 *positions;
@@ -87,6 +89,7 @@ typedef struct gX_Model_AsyncSlot {
 
 static gX_Model_AsyncSlot gX_modelAsyncQueue[GX_MODEL_ASYNC_MAX];
 static pthread_mutex_t gX_modelAsyncMutex = PTHREAD_MUTEX_INITIALIZER;
+static gX_U32 gX_modelAsyncRequestSeq;
 
 //opencode: shared master-worker pool — lazily created on the first async
 //   parse, two CPU workers, never touches GL.
@@ -94,6 +97,7 @@ static gX_ThreadPool gX_modelAsyncPool;
 static gX_I1 gX_modelAsyncPoolReady = 0;
 
 static gX_I0 gX_Model_AsyncPoolWork(gX_I0 *arg);
+static gX_I0 gX_Model_AsyncSlotFreePayload(gX_Model_AsyncSlot *slot);
 
 static gX_I1 gX_Model_EnsurePool(gX_I0)
 {
@@ -466,7 +470,13 @@ static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
     slot->materialIds = parsed.materialIds;
     slot->vertexCount = parsed.vertexCount;
     slot->triangleCount = parsed.triangleCount;
-    gX_AtomicI32_Store(&slot->done, 1);
+    //ai: GX-I175 — a request cancelled during parse is reclaimed here.
+    pthread_mutex_lock(&gX_modelAsyncMutex);
+    if (slot->abandoned)
+        gX_Model_AsyncSlotFreePayload(slot);
+    else
+        gX_AtomicI32_Store(&slot->done, 1);
+    pthread_mutex_unlock(&gX_modelAsyncMutex);
     return NULL;
 }
 
@@ -484,9 +494,41 @@ static gX_I0 gX_Model_AsyncSlotReset(gX_Model_AsyncSlot *slot)
     pthread_mutex_unlock(&gX_modelAsyncMutex);
 }
 
-//opencode: queue CPU-bound parsing on the shared pool
-gX_I1 gX_Model_AsyncLoadStart(const gX_I8 *path)
+//ai: GX-I175 — cancel/consume must release every worker-owned buffer.
+static gX_I0 gX_Model_AsyncSlotFreePayload(gX_Model_AsyncSlot *slot)
 {
+    free(slot->positions);
+    free(slot->normals);
+    free(slot->texcoords);
+    free(slot->materialIds);
+    free(slot->materials);
+    memset(slot, 0, sizeof(*slot));
+}
+
+static gX_U32 gX_Model_AsyncNextRequest(void)
+{
+    gX_U32 request;
+    gX_I1 collision;
+    do {
+        gX_modelAsyncRequestSeq++;
+        if (gX_modelAsyncRequestSeq == 0) gX_modelAsyncRequestSeq = 1;
+        request = gX_modelAsyncRequestSeq;
+        collision = 0;
+        for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
+            if (gX_modelAsyncQueue[i].busy
+                && gX_modelAsyncQueue[i].request == request) {
+                collision = 1;
+                break;
+            }
+        }
+    } while (collision);
+    return request;
+}
+
+//opencode: queue CPU-bound parsing on the shared pool
+gX_U32 gX_Model_AsyncLoadStart(const gX_I8 *path)
+{
+    gX_U32 request = 0;
     if (!path || !path[0]) return 0;
     if (strlen((const char *)path) >= sizeof(gX_modelAsyncQueue[0].path)) {
         gX_TraceLog(gX_LOG_WARNING, "MODEL: async path too long, skipping");
@@ -505,14 +547,23 @@ gX_I1 gX_Model_AsyncLoadStart(const gX_I8 *path)
     gX_Model_AsyncSlot *slot = NULL;
     pthread_mutex_lock(&gX_modelAsyncMutex);
     for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
-        if (!gX_modelAsyncQueue[i].busy) { slot = &gX_modelAsyncQueue[i]; break; }
+        gX_Model_AsyncSlot *candidate = &gX_modelAsyncQueue[i];
+        //ai: GX-I175 — reclaim a cancelled request once its worker finishes.
+        if (candidate->busy && candidate->abandoned
+            && gX_AtomicI32_Load(&candidate->done)) {
+            gX_Model_AsyncSlotFreePayload(candidate);
+            continue;
+        }
+        if (!candidate->busy && !slot) slot = candidate;
     }
     if (slot) {
         memset(slot, 0, sizeof(*slot));
         snprintf((char *)slot->path, sizeof(slot->path), "%s",
             (const char *)path);
+        slot->request = gX_Model_AsyncNextRequest();
         slot->busy = true;
         gX_AtomicI32_Init(&slot->done, 0);
+        request = slot->request;
     }
     pthread_mutex_unlock(&gX_modelAsyncMutex);
     if (!slot) { gX_TraceLog(gX_LOG_WARNING, "MODEL: async queue full"); return 0; }
@@ -550,23 +601,42 @@ gX_I1 gX_Model_AsyncLoadStart(const gX_I8 *path)
         return 0;
     }
     gX_TraceLog(gX_LOG_INFO, "MODEL: async parse queued for '%s'", path);
-    return 1;
+    return request;
 }
 
 //opencode: check if an async OBJ load has completed
-gX_I1 gX_Model_AsyncLoadIsDone(const gX_I8 *path)
+gX_I1 gX_Model_AsyncLoadIsDone(gX_U32 request)
 {
-    gX_I1 done = false;
+    gX_I1 done = true;
+    if (request == 0) return true;
     pthread_mutex_lock(&gX_modelAsyncMutex);
     for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
         gX_Model_AsyncSlot *slot = &gX_modelAsyncQueue[i];
-        if (slot->busy && strcmp(slot->path, path) == 0) {
+        if (slot->busy && slot->request == request) {
             done = gX_AtomicI32_Load(&slot->done) != 0;
             break;
         }
     }
     pthread_mutex_unlock(&gX_modelAsyncMutex);
     return done;
+}
+
+//ai: GX-I175 — unload/remove abandons a pending request so it cannot
+//    exhaust the queue or be consumed by a later model.
+gX_I0 gX_Model_AsyncLoadCancel(gX_U32 request)
+{
+    if (request == 0) return;
+    pthread_mutex_lock(&gX_modelAsyncMutex);
+    for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
+        gX_Model_AsyncSlot *slot = &gX_modelAsyncQueue[i];
+        if (!slot->busy || slot->request != request) continue;
+        if (gX_AtomicI32_Load(&slot->done))
+            gX_Model_AsyncSlotFreePayload(slot);
+        else
+            slot->abandoned = true;
+        break;
+    }
+    pthread_mutex_unlock(&gX_modelAsyncMutex);
 }
 
 static gX_I32 gX_Model_AsyncMaterialOf(const gX_Model_AsyncSlot *slot,
@@ -733,36 +803,44 @@ split_fail:
 
 //opencode: retrieve parsed OBJ data (main thread) and create a raylib Model from it.
 //   Must be called after AsyncLoadIsDone returns true. Frees the async slot.
-gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
+gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)
 {
     gX_Model result = {0};
     Mesh rlMesh = {0};
     Model rlModel = {0};
     gX_Model_AsyncSlot *slot = NULL;
+    if (request == 0) return result;
     pthread_mutex_lock(&gX_modelAsyncMutex);
     for (gX_I32 i = 0; i < GX_MODEL_ASYNC_MAX; i++) {
-        if (gX_modelAsyncQueue[i].busy && strcmp(gX_modelAsyncQueue[i].path, path) == 0) {
+        if (gX_modelAsyncQueue[i].busy
+            && gX_modelAsyncQueue[i].request == request) {
             slot = &gX_modelAsyncQueue[i]; break;
         }
     }
+    if (!slot || !gX_AtomicI32_Load(&slot->done) || slot->abandoned) {
+        if (slot && slot->abandoned) gX_Model_AsyncSlotFreePayload(slot);
+        pthread_mutex_unlock(&gX_modelAsyncMutex);
+        return result;
+    }
     pthread_mutex_unlock(&gX_modelAsyncMutex);
-    if (!slot) return result;
 
     if (slot->errorMsg[0]) {
-        gX_TraceLog(gX_LOG_ERROR, "MODEL: async load failed for '%s': %s", path, slot->errorMsg);
+        gX_TraceLog(gX_LOG_ERROR, "MODEL: async load failed for '%s': %s",
+            slot->path, slot->errorMsg);
         goto cleanup;
     }
     if (!slot->positions || slot->vertexCount == 0) {
-        gX_TraceLog(gX_LOG_ERROR, "MODEL: async load returned no vertices for '%s'", path);
+        gX_TraceLog(gX_LOG_ERROR, "MODEL: async load returned no vertices for '%s'",
+            slot->path);
         goto cleanup;
     }
 
     if (slot->materialCount > 1 && slot->materialIds) {
         gX_I1 splitFailed = 0;
-        result = gX_Model_AsyncBuildSplit(slot, path, &splitFailed);
+        result = gX_Model_AsyncBuildSplit(slot, slot->path, &splitFailed);
         if (splitFailed) {
             gX_TraceLog(gX_LOG_ERROR,
-                "MODEL: async material split OOM for '%s'", path);
+                "MODEL: async material split OOM for '%s'", slot->path);
             goto cleanup;
         }
         if (result.meshCount > 0) goto cleanup;
@@ -814,7 +892,7 @@ gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
                 gX_TraceLog(gX_LOG_NOTICE,
                     "MODEL_ASYNC_MATERIAL: path=%s count=%d "
                     "diffuse=(%.3f,%.3f,%.3f) tex=%d",
-                    path, slot->materialCount,
+                    slot->path, slot->materialCount,
                     slot->materials[sourceMaterial].diffuse[0],
                     slot->materials[sourceMaterial].diffuse[1],
                     slot->materials[sourceMaterial].diffuse[2],
@@ -829,13 +907,10 @@ gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
     }
 
 cleanup:
-    free(slot->positions);
-    free(slot->normals);
-    free(slot->texcoords);
-    free(slot->materialIds);
-    free(slot->materials);
     pthread_mutex_lock(&gX_modelAsyncMutex);
-    memset(slot, 0, sizeof(*slot));
+    //ai: GX-I175 — cancel may have reclaimed a terminal request first.
+    if (slot->busy && slot->request == request)
+        gX_Model_AsyncSlotFreePayload(slot);
     pthread_mutex_unlock(&gX_modelAsyncMutex);
     return result;
 }

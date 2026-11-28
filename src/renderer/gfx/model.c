@@ -789,6 +789,9 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->meshBoundsCount = 0;
     model->decodedTextureIDs = NULL;
     model->decodedTextureCount = 0;
+    model->loaded = false;
+    model->asyncLoading = false;
+    model->asyncRequest = 0;
     model->loadAsap = true;
     model->autoScale = false;
     
@@ -1313,6 +1316,11 @@ static gX_I0 gfx_model_apply_auto_scale(gX_RendererGFX_Model *model) {
 }
 
 gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
+    if (model->asyncRequest != 0) {
+        gX_Model_AsyncLoadCancel(model->asyncRequest);
+        model->asyncRequest = 0;
+        model->asyncLoading = false;
+    }
     gfx_model_mesh_bounds_clear(model);
     //opencode: warn on large model files (>5 MB) that may cause raylib to softlock
     gX_I64 fileSize = gX_RendererGFX_Model_FileSize(model->path);
@@ -1325,11 +1333,15 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
     gX_I8 *ext = strrchr(model->path, '.');
     gX_I1 isLargeObj = (ext && (strcmp(ext, ".obj") == 0 || strcmp(ext, ".OBJ") == 0) && fileSize > gX_GFX_MODEL_SIZE_WARN);
     if (isLargeObj) {
-        if (gX_Model_AsyncLoadStart(model->path)) {
+        gX_U32 request = gX_Model_AsyncLoadStart(model->path);
+        if (request != 0) {
+            model->asyncRequest = request;
             model->asyncLoading = true;
             gX_TraceLog_GFX(gX_LOG_INFO, "Model async parse started: %s (%lld MB)", model->path, (long long)(fileSize / (1024 * 1024)));
             return 0; // model not loaded yet — Update will check async progress
         }
+        model->asyncRequest = 0;
+        model->asyncLoading = false;
         gX_TraceLog_GFX(gX_LOG_WARNING,
             "Model async admission failed, falling back to sync: %s",
             model->path);
@@ -1700,6 +1712,11 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
 }
 
 gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
+    if (model->asyncRequest != 0) {
+        gX_Model_AsyncLoadCancel(model->asyncRequest);
+        model->asyncRequest = 0;
+        model->asyncLoading = false;
+    }
     gfx_model_mesh_bounds_clear(model);
     for (gX_I32 Index = 0; Index < model->params.materialOverrideCount; Index++) {
         gX_RendererGFX_MaterialOverride *Override = &model->params.materialOverrides[Index];
@@ -1869,8 +1886,9 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
     if (model->loadAsap && maindata.backendLoaded && !(model->loaded)) {
         //opencode: check if async OBJ load has completed
         if (model->asyncLoading) {
-            if (gX_Model_AsyncLoadIsDone(model->path)) {
-                model->model = gX_Model_AsyncLoadFinish(model->path);
+            if (gX_Model_AsyncLoadIsDone(model->asyncRequest)) {
+                model->model = gX_Model_AsyncLoadFinish(model->asyncRequest);
+                model->asyncRequest = 0;
                 model->asyncLoading = false;
                 if (model->model.meshCount > 0) {
     model->loaded = true;
@@ -3949,13 +3967,21 @@ fail:
 gX_I32 gX_RendererGFX_Model_Remove(gX_RendererGFX *gfx, gX_U32 index) {
     if (index >= gfx->models.amount) return -1;
     gX_RendererGFX_Model *model = gX_Heap_SeekPtr_Index(&gfx->models, index);
-    if (model && model->loaded) gX_RendererGFX_Model_Unload(gfx, model);
+    if (model) {
+        gX_Model_AsyncLoadCancel(model->asyncRequest);
+        model->asyncRequest = 0;
+        model->asyncLoading = false;
+        if (model->loaded) gX_RendererGFX_Model_Unload(gfx, model);
+    }
     gX_Heap_Remove_Index_NoPtr(&gfx->models, index);
     return 0;
 }
 
 gX_I32 gX_RendererGFX_Model_RemoveAll(gX_RendererGFX *gfx) {
     GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model) {
+        gX_Model_AsyncLoadCancel(model->asyncRequest);
+        model->asyncRequest = 0;
+        model->asyncLoading = false;
         if (model->loaded) gX_RendererGFX_Model_Unload(gfx, model);
     }
     GX_HEAP_REMOVE_ALL(gfx->models);

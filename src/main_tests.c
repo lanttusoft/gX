@@ -41,6 +41,7 @@
 #include "common/log.h"
 #include "common/msg.h"
 #include "common/utils.h"
+#include "common/threading.h"
 #include "rhi/rhi_fbo.h"
 #include "rhi/rhi_tex.h"
 #include "rhi/rhi_event_log.h"
@@ -2395,6 +2396,69 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
 
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "MODEL OBJ parse tests: all passed");
+    return errors;
+}
+
+//ai: GX-I175 — pending requests are owned by handle, not by path; cancelling
+//    four abandoned requests must not exhaust the queue for later loads.
+static gX_I32 gX_Tests_ModelAsyncOwnership(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 pathA[256], pathB[256];
+    gX_Tests_TempPath("async_a.obj", pathA, sizeof(pathA));
+    gX_Tests_TempPath("async_b.obj", pathB, sizeof(pathB));
+    const gX_I8 *text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    FILE *file = fopen((const char *)pathA, "wb");
+    if (file) { fputs((const char *)text, file); fclose(file); }
+    file = fopen((const char *)pathB, "wb");
+    if (file) { fputs((const char *)text, file); fclose(file); }
+
+    gX_U32 first = gX_Model_AsyncLoadStart(pathA);
+    gX_U32 second = gX_Model_AsyncLoadStart(pathB);
+    if (first == 0 || second == 0 || first == second) {
+        gX_TraceLog(gX_LOG_INFO, "MODEL async ownership: distinct start failed");
+        errors++;
+    }
+    gX_Model_AsyncLoadCancel(first);
+    gX_Model_AsyncLoadCancel(second);
+    for (gX_I32 wait = 0; wait < 2000
+            && (!gX_Model_AsyncLoadIsDone(first)
+                || !gX_Model_AsyncLoadIsDone(second)); wait++)
+        gX_Thread_Sleep(1);
+
+    gX_U32 requests[4];
+    for (gX_I32 i = 0; i < 4; i++)
+        requests[i] = gX_Model_AsyncLoadStart(pathA);
+    for (gX_I32 i = 0; i < 4; i++) {
+        if (requests[i] == 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "MODEL async ownership: queue not reclaimed at %d", i);
+            errors++;
+        }
+        for (gX_I32 j = 0; j < i; j++)
+            if (requests[i] == requests[j]) errors++;
+        gX_Model_AsyncLoadCancel(requests[i]);
+    }
+    for (gX_I32 wait = 0; wait < 2000; wait++) {
+        gX_I1 allDone = 1;
+        for (gX_I32 i = 0; i < 4; i++)
+            if (!gX_Model_AsyncLoadIsDone(requests[i])) allDone = 0;
+        if (allDone) break;
+        gX_Thread_Sleep(1);
+    }
+    gX_U32 last = gX_Model_AsyncLoadStart(pathA);
+    if (last == 0) {
+        gX_TraceLog(gX_LOG_INFO, "MODEL async ownership: final start failed");
+        errors++;
+    }
+    gX_Model_AsyncLoadCancel(last);
+    for (gX_I32 wait = 0; wait < 2000
+            && !gX_Model_AsyncLoadIsDone(last); wait++)
+        gX_Thread_Sleep(1);
+
+    remove((const char *)pathA);
+    remove((const char *)pathB);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "MODEL async ownership tests: all passed");
     return errors;
 }
 
@@ -5725,6 +5789,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_ShaderLifetime();
     errors += gX_Tests_GUI_ResourceLifetime();
     errors += gX_Tests_ModelObjParse();
+    errors += gX_Tests_ModelAsyncOwnership();
     errors += gX_Tests_DirectoryLoopGuard();
     errors += gX_Tests_MeshTangents();
     errors += gX_Tests_Threading();

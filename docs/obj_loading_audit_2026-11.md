@@ -116,6 +116,9 @@ MTL/upload/material parity rows above.
   allocation failures report `Model async load FAILED` with the specific
   message, publish `verts=0 meshes=0`, and neither complete nor requeue
   (`mtl_fail=1 split_fail=1`).
+- `--test-only` async ownership — two distinct handles are started and
+  cancelled, then four more starts and a final start all succeed with distinct
+  handles; cancelled slots are reclaimed instead of exhausting the queue.
 - `--test-only` concave C-shape — six emitted triangles, every signed area
   positive, area sum 7.0; the legacy fan has a negative triangle.
 - `--test-only` zero/negative index — `f 0 1 2` and `f -4 1 2` are rejected
@@ -205,14 +208,15 @@ raylib/RHI VBO-handle tables and smooth-normal buffers fail closed on OOM; and
 async MTL parse/rewrite and split-allocation failures are terminal instead of
 silently changing the imported model. A single used material now sources its
 diffuse color/texture even when it is not MTL entry zero, and unload clears the
-native model before a second unload/reload.
+native model before a second unload/reload. Async loads now use unique request
+handles: unload/remove cancels the exact request, the worker reclaims an
+abandoned result, and a later start reaps completed cancelled slots instead of
+exhausting the four-slot queue.
 
-**Open:** pending async requests have no cancellation/owner reclaim (removing a
-pending model can strand a slot; four abandoned requests exhaust the queue);
-OBJ-loaded textures survive unload and the small-guest probe can load textures
-only to discard them; MTL drops a final record without a newline and can leak
-map strings parsed before the first `newmtl`; sync still merges unassigned
-material prefixes while async splits them, and async skips sync
+**Open:** OBJ-loaded textures survive unload and the small-guest probe can load
+textures only to discard them; MTL drops a final record without a newline and
+can leak map strings parsed before the first `newmtl`; sync still merges
+unassigned material prefixes while async splits them, and async skips sync
 normal/tangent preparation; relative worker paths can conflict with sync
 `LoadOBJ` CWD changes, parser count/product and signed upload-byte bounds need
 another pass, and `LoadFileText` needs its short-read `realloc` temporary; the

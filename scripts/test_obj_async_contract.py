@@ -72,7 +72,15 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("0x7FFFFFFF / 3", WRAPPER)
         self.assertIn("gX_Model_ObjCountsValid", (ROOT / "src/main_tests.c").read_text())
         self.assertIn("OBJCountsFitUpload", (ROOT / "external/raylib/src/rmodels.c").read_text())
-        self.assertIn("gX_I1   gX_Model_AsyncLoadStart", (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("gX_U32  gX_Model_AsyncLoadStart", (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("gX_I1   gX_Model_AsyncLoadIsDone(gX_U32 request)",
+                      (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)",
+                      (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("gX_I0   gX_Model_AsyncLoadCancel(gX_U32 request)",
+                      (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("asyncRequest", (ROOT / "src/renderer/gfx/model.h").read_text())
+        self.assertIn("gX_Model_AsyncLoadCancel(model->asyncRequest)", GFX_MODEL)
         self.assertIn("GX_T_MODEL_ASYNC_QUEUE_FAIL", WRAPPER)
         self.assertIn("Model async admission failed, falling back to sync", GFX_MODEL)
         self.assertIn("queue_fallback=1", GATE)

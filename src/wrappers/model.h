@@ -130,9 +130,10 @@ gX_I32 gX_Model_ObjRawProbe(const gX_I8 *text, gX_U32 length,
     gX_U32 *faces, gX_U32 *corners, gX_U32 *shapeLength);
 
 //opencode: async OBJ model loading — parses in a worker thread to avoid main-thread softlocks
-gX_I1   gX_Model_AsyncLoadStart(const gX_I8 *path);
-gX_I1   gX_Model_AsyncLoadIsDone(const gX_I8 *path);
-gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path);
+gX_U32  gX_Model_AsyncLoadStart(const gX_I8 *path);
+gX_I1   gX_Model_AsyncLoadIsDone(gX_U32 request);
+gX_Model gX_Model_AsyncLoadFinish(gX_U32 request);
+gX_I0   gX_Model_AsyncLoadCancel(gX_U32 request);
 
 gX_RayCollision gX_RayCollision_Sphere(gX_Ray ray, gX_Sphere sphere);
 gX_RayCollision gX_RayCollision_Box(gX_Ray ray, gX_BoundingBox box);

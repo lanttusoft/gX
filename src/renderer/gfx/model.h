@@ -370,6 +370,8 @@ typedef struct gX_RendererGFX_Model {
     gX_I1 loaded;
     gX_I1 reload;
     gX_I1 asyncLoading;    //opencode: background thread is parsing this model
+    //ai: GX-I175 — exact pending request; unload/reload can cancel it.
+    gX_U32 asyncRequest;
     //ai: GX-I175 — large guest models defer normalization until async AABB.
     gX_I1 autoScale;
     gX_I1 depthMode;
