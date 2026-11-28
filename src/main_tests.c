@@ -2204,6 +2204,23 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         gX_Model_ObjFree(&data);
     }
 
+    //ai: GX-I175 — raw (non-triangulated) shapes keep one face record with
+    //    the full corner ring and a one-face emitted range.
+    {
+        const gX_I8 *text =
+            "v 0 0 0\nv 1 0 0\nv 2 1 0\nv 1 2 0\nv 0 2 0\nv -1 1 0\n"
+            "f 1 2 3 4 5 6\n";
+        gX_U32 faces = 0, corners = 0, shapeLength = 0;
+        if (gX_Model_ObjRawProbe(text, (gX_U32)strlen(text), &faces, &corners,
+                &shapeLength) != 0
+            || faces != 1 || corners != 6 || shapeLength != 1) {
+            gX_TraceLog(gX_LOG_INFO,
+                "MODEL OBJ raw shape failed: faces=%u corners=%u len=%u",
+                faces, corners, shapeLength);
+            errors++;
+        }
+    }
+
     //ai: GX-I175 — OBJ indices are 1-based; zero and out-of-range relative
     //    references must not alias vertex 0.
     {
@@ -2261,6 +2278,10 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
                     - ((gX_F64)b[1] - a[1])
                     * ((gX_F64)c[0] - a[0]);
                 if (area2 <= 1.0e-6) positive = 0;
+                if ((a[0] == b[0] && a[1] == b[1] && a[2] == b[2])
+                    || (a[0] == c[0] && a[1] == c[1] && a[2] == c[2])
+                    || (b[0] == c[0] && b[1] == c[1] && b[2] == c[2]))
+                    positive = 0;
                 sum += area2;
             }
             if (!positive || fabs(sum - 14.0) > 1.0e-4) {

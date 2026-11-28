@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TINYOBJ = (ROOT / "external/raylib/src/external/tinyobj_loader_c.h").read_text()
 RMODELS = (ROOT / "external/raylib/src/rmodels.c").read_text()
+WRAPPER = (ROOT / "src/wrappers/model.c").read_text()
 SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
 GATE = (ROOT / "scripts/obj_ngon_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
@@ -44,6 +45,14 @@ class ObjNgonContract(unittest.TestCase):
         self.assertIn("objAttributes.num_faces", RMODELS)
         self.assertNotIn("nextShapeEnd = objAttributes.num_face_num_verts",
                          RMODELS)
+
+    def test_raw_shape_and_nondegenerate_tuples(self):
+        self.assertIn("gX_Model_ObjRawProbe", WRAPPER)
+        self.assertIn("gX_Model_ObjRawProbe", (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("gX_Model_ObjRawProbe", (ROOT / "src/main_tests.c").read_text())
+        self.assertIn("faces != 1 || corners != 6 || shapeLength != 1",
+                      (ROOT / "src/main_tests.c").read_text())
+        self.assertIn("a[0] == b[0]", (ROOT / "src/main_tests.c").read_text())
 
     def test_concave_faces_use_ear_clipping(self):
         self.assertIn("num_f_raw", TINYOBJ)

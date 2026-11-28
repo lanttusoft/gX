@@ -112,6 +112,33 @@ gX_I1 gX_Model_ObjCountsValid(gX_U64 vertexCount) {
     return 1;
 }
 
+gX_I32 gX_Model_ObjRawProbe(const gX_I8 *text, gX_U32 length,
+    gX_U32 *faces, gX_U32 *corners, gX_U32 *shapeLength)
+{
+    tinyobj_attrib_t attrib = {0};
+    tinyobj_shape_t *shapes = NULL;
+    unsigned int shapeCount = 0;
+    tinyobj_material_t *materials = NULL;
+    unsigned int materialCount = 0;
+    int ret;
+    if (faces) *faces = 0;
+    if (corners) *corners = 0;
+    if (shapeLength) *shapeLength = 0;
+    if (!text || length == 0) return 1;
+    ret = tinyobj_parse_obj(&attrib, &shapes, &shapeCount, &materials,
+        &materialCount, text, length, 0);
+    if (ret == TINYOBJ_SUCCESS) {
+        if (faces) *faces = attrib.num_faces;
+        if (corners) *corners = attrib.num_face_num_verts;
+        if (shapeLength && shapeCount > 0)
+            *shapeLength = shapes[0].emitted_face_length;
+    }
+    tinyobj_attrib_free(&attrib);
+    tinyobj_shapes_free(shapes, shapeCount);
+    tinyobj_materials_free(materials, materialCount);
+    return ret;
+}
+
 gX_I0 gX_Model_ObjFree(gX_Model_ObjData *data) {
     if (!data) return;
     free(data->positions);

@@ -45,6 +45,11 @@ The current slice preserves the legacy fan; the asset renders correctly in
 the runtime check, but geometric ear clipping remains the correct follow-up
 for general concave polygons.
 
+**Raw-shape/tuple contract (2026-11-28):** `gX_Model_ObjRawProbe` parses
+without triangulation and pins one six-corner face record, six corners and a
+one-face emitted range; the C-shape contract also rejects repeated corner
+positions and zero/negative triangle areas.
+
 **Post-fix review (GPT-6.2 Astra, 2026-11-27).** The fixed-array P0 is
 closed and the 47-corner heap paths / emitted shape ranges are sound. Two
 patch-related P1s were fixed in the same slice: (1) a face allocation failure
@@ -98,6 +103,9 @@ pre-existing MTL/upload/material parity rows above.
   positive, area sum 7.0; the legacy fan has a negative triangle.
 - `--test-only` zero/negative index — `f 0 1 2` and `f -4 1 2` are rejected
   instead of aliasing vertex 0.
+- `--test-only` raw shape/tuple — no-triangulate six-gon gives
+  `faces=1 corners=6 shapeLength=1`; the C-shape triangles reject repeated
+  corner positions and zero/negative areas.
 - Real external asset: `GUEST: spawned ... (verts 80427, meshes 6, scale
   0.1297)`; rendered textured without an assertion or crash.
 - `make gates-check` — 199 gates / 186 full-matrix.
@@ -138,6 +146,8 @@ pre-existing MTL/upload/material parity rows above.
 - Async material parity: the worker resolves `mtllib` against the resolved
   OBJ path, parses it with an absolute path, and the main thread applies the
   first material's diffuse color/texture with mipmaps.
+- `gX_Model_ObjRawProbe`: no-triangulate shape/corner/emitted-range contract;
+  exact nondegenerate tuple checks on the C-shape.
 
 ## Scope
 
