@@ -116,5 +116,7 @@ cleanup policy is agreed.
   the audit lock file is opened without truncation.
 - The native `--test-only` JSON round-trip keeps the same inode across an
   identical save.
+- `build.sh` hashes its configure inputs and skips a no-op CMake reconfigure;
+  a second unchanged build writes zero files under `build/`.
 
-Build-tree and per-line log-buffer writes are not part of this first pass.
+Optional per-line log buffering remains a follow-up.

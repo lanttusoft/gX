@@ -22,6 +22,7 @@ SHADER_CACHE_CHECK = (ROOT / "scripts/shader_cache_check.py").read_text()
 JSON_IMPL = (ROOT / "src/common/marshal/json_impl.c").read_text()
 EDITOR_HOST = (ROOT / "src/tools/editor_host.cpp").read_text()
 SHADER = (ROOT / "src/wrappers/shader.c").read_text()
+BUILD = (ROOT / "build.sh").read_text()
 
 
 class PathSelectionTests(unittest.TestCase):
@@ -63,6 +64,12 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("GX_SHADER_CACHE_DIR", SHADER)
         self.assertIn("GX_SHADER_CACHE_DIR", SHADER_CACHE_CHECK)
         self.assertIn("CACHE_DIR = OUT / \"cache\"", SHADER_CACHE_CHECK)
+
+    def test_noop_build_skips_cmake_reconfigure(self):
+        self.assertIn("GX_CONFIG_STAMP", BUILD)
+        self.assertIn("GX_CONFIG_HASH", BUILD)
+        self.assertIn("Build configure cache hit", BUILD)
+        self.assertIn("cmake --build", BUILD)
 
     def test_editor_layout_is_compare_before_write(self):
         self.assertIn("SaveIniSettingsToMemory", EDITOR_HOST)
