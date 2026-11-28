@@ -98,6 +98,7 @@ typedef struct gX_Model_AsyncSlot {
     gX_U32  meshCount;
     gX_Model_AsyncMaterial *materials;
     gX_I8   errorMsg[256];
+    gX_I8   warningMsg[256];
 } gX_Model_AsyncSlot;
 
 static gX_Model_AsyncSlot gX_modelAsyncQueue[GX_MODEL_ASYNC_MAX];
@@ -375,6 +376,8 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length,
 static gX_I0 gX_Model_ObjDirname(const gX_I8 *path, gX_I8 *out, gX_U32 cap)
 {
     const gX_I8 *slash = path ? strrchr((const char *)path, '/') : NULL;
+    const gX_I8 *backslash = path ? strrchr((const char *)path, '\\') : NULL;
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
     size_t length = slash ? (size_t)(slash - path) : 1;
     if (!out || cap == 0) return;
     if (!slash) {
@@ -392,7 +395,9 @@ static gX_I1 gX_Model_ObjResolve(const gX_I8 *baseFile, const gX_I8 *name,
     gX_I8 directory[1024];
     if (!name || !name[0] || !out || cap == 0) return 0;
     gX_I32 written;
-    if (name[0] == '/') {
+    gX_I1 absolute = name[0] == '/' || name[0] == '\\'
+        || (name[0] != '\0' && name[1] == ':');
+    if (absolute) {
         written = snprintf((char *)out, cap, "%s", (const char *)name);
         if (written < 0 || (gX_U32)written >= cap) {
             out[0] = '\0';
@@ -410,14 +415,14 @@ static gX_I1 gX_Model_ObjResolve(const gX_I8 *baseFile, const gX_I8 *name,
     return 1;
 }
 
-static gX_I1 gX_Model_ObjResolveTexture(const gX_I8 *objPath,
-    const gX_I8 *name, gX_I8 *out, gX_U32 cap)
+static gX_I1 gX_Model_ObjResolveTexture(gX_Model_AsyncSlot *slot,
+    const gX_I8 *objPath, const gX_I8 *name, gX_I8 *out, gX_U32 cap)
 {
     if (!name || !name[0]) return 0;
     if (!gX_Model_ObjResolve(objPath, name, out, cap)) {
-        gX_TraceLog(gX_LOG_WARNING,
-            "MODEL: map path too long or invalid: %.200s",
-            (const char *)name);
+        if (slot && !slot->warningMsg[0])
+            snprintf((char *)slot->warningMsg, sizeof(slot->warningMsg),
+                "map path too long or invalid: %.200s", (const char *)name);
         return 0;
     }
     return 1;
@@ -536,18 +541,18 @@ static gX_I32 gX_Model_AsyncParseMaterial(gX_Model_AsyncSlot *slot,
         slot->materials[i].emission[1] = materials[i].emission[1];
         slot->materials[i].emission[2] = materials[i].emission[2];
         slot->materials[i].shininess = materials[i].shininess;
-        gX_Model_ObjResolveTexture(objPath,
+        gX_Model_ObjResolveTexture(slot, objPath,
             (const gX_I8 *)materials[i].diffuse_texname,
             slot->materials[i].texPath, sizeof(slot->materials[i].texPath));
-        gX_Model_ObjResolveTexture(objPath,
+        gX_Model_ObjResolveTexture(slot, objPath,
             (const gX_I8 *)materials[i].specular_texname,
             slot->materials[i].specularTexPath,
             sizeof(slot->materials[i].specularTexPath));
-        gX_Model_ObjResolveTexture(objPath,
+        gX_Model_ObjResolveTexture(slot, objPath,
             (const gX_I8 *)materials[i].bump_texname,
             slot->materials[i].bumpTexPath,
             sizeof(slot->materials[i].bumpTexPath));
-        gX_Model_ObjResolveTexture(objPath,
+        gX_Model_ObjResolveTexture(slot, objPath,
             (const gX_I8 *)materials[i].displacement_texname,
             slot->materials[i].heightTexPath,
             sizeof(slot->materials[i].heightTexPath));
@@ -564,11 +569,16 @@ static gX_Color gX_Model_AsyncColor(const gX_F32 *rgb) {
 }
 
 static gX_I1 gX_Model_AsyncSetTexture(gX_Model *result, gX_MaterialMap *map,
-    const gX_I8 *path)
+    const gX_I8 *path, const gX_I8 *slotName)
 {
     gX_Texture texture;
     if (!result || !map || !path || !path[0]) return 0;
     texture = raylib_Texture_Load(path);
+    if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE,
+            "MODEL_ASYNC_MAP_LOAD: slot=%s id=%u source=%s",
+            slotName ? (const char *)slotName : "?",
+            texture.id, (const char *)path);
     if (texture.id == 0) return 0;
     if (!gX_Model_TrackOwnedTexture(result, texture.id)) {
         gX_Texture_Unload(texture);
@@ -589,7 +599,8 @@ static gX_I0 gX_Model_AsyncApplyMaterial(gX_Model *result,
     material->maps[gX_MATERIAL_MAP_ALBEDO].value = 0.0f;
     albedoLoaded = source->texPath[0]
         && gX_Model_AsyncSetTexture(result,
-            &material->maps[gX_MATERIAL_MAP_ALBEDO], source->texPath);
+            &material->maps[gX_MATERIAL_MAP_ALBEDO], source->texPath,
+            "albedo");
     material->maps[gX_MATERIAL_MAP_ALBEDO].color = albedoLoaded
         ? (gX_Color){255, 255, 255, 255}
         : gX_Model_AsyncColor(source->diffuse);
@@ -598,28 +609,19 @@ static gX_I0 gX_Model_AsyncApplyMaterial(gX_Model *result,
         gX_Model_AsyncColor(source->specular);
     material->maps[gX_MATERIAL_MAP_METALNESS].value = 0.0f;
     gX_Model_AsyncSetTexture(result,
-        &material->maps[gX_MATERIAL_MAP_METALNESS], source->specularTexPath);
+        &material->maps[gX_MATERIAL_MAP_METALNESS], source->specularTexPath,
+        "metalness");
     material->maps[gX_MATERIAL_MAP_NORMAL].color =
         (gX_Color){255, 255, 255, 255};
     material->maps[gX_MATERIAL_MAP_NORMAL].value = source->shininess;
     gX_Model_AsyncSetTexture(result,
-        &material->maps[gX_MATERIAL_MAP_NORMAL], source->bumpTexPath);
+        &material->maps[gX_MATERIAL_MAP_NORMAL], source->bumpTexPath,
+        "normal");
     material->maps[gX_MATERIAL_MAP_EMISSION].color =
         gX_Model_AsyncColor(source->emission);
     gX_Model_AsyncSetTexture(result,
-        &material->maps[gX_MATERIAL_MAP_HEIGHT], source->heightTexPath);
-    if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE")) {
-        const gX_I8 *names[4] = {"albedo", "metalness", "normal", "height"};
-        const gX_I8 *paths[4] = {source->texPath, source->specularTexPath,
-            source->bumpTexPath, source->heightTexPath};
-        const gX_I32 slots[4] = {gX_MATERIAL_MAP_ALBEDO,
-            gX_MATERIAL_MAP_METALNESS, gX_MATERIAL_MAP_NORMAL,
-            gX_MATERIAL_MAP_HEIGHT};
-        for (gX_I32 i = 0; i < 4; i++)
-            gX_TraceLog(gX_LOG_NOTICE,
-                "MODEL_ASYNC_MAP: slot=%s id=%u source=%s",
-                names[i], material->maps[slots[i]].texture.id, paths[i]);
-    }
+        &material->maps[gX_MATERIAL_MAP_HEIGHT], source->heightTexPath,
+        "height");
 }
 
 static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
@@ -996,7 +998,8 @@ static gX_Model gX_Model_AsyncBuildSplit(gX_Model_AsyncSlot *slot,
         if (failed) *failed = 1;
         goto split_fail;
     }
-    if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE"))
+    if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE") && materialCount > 0
+        && slot->materials)
         gX_TraceLog(gX_LOG_NOTICE,
             "MODEL_ASYNC_MATERIAL: path=%s count=%d meshes=%u "
             "diffuse=(%.3f,%.3f,%.3f) textures=%d",
@@ -1057,6 +1060,8 @@ gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)
     if (!taken.busy) return result;
     slot = &taken;
 
+    if (slot->warningMsg[0])
+        gX_TraceLog(gX_LOG_WARNING, "MODEL: %s", slot->warningMsg);
     if (slot->errorMsg[0]) {
         gX_TraceLog(gX_LOG_ERROR, "MODEL: async load failed for '%s': %s",
             slot->path, slot->errorMsg);
@@ -1068,7 +1073,7 @@ gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)
         goto cleanup;
     }
 
-    if (slot->materialCount > 1 && slot->materialIds) {
+    if (slot->meshCount > 1 && slot->meshIds) {
         gX_I1 splitFailed = 0;
         result = gX_Model_AsyncBuildSplit(slot, slot->path, &splitFailed);
         if (splitFailed) {
@@ -1144,6 +1149,8 @@ gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)
     }
 
 cleanup:
+    if (result.meshCount > 0)
+        gX_Model_PrepareAttributes(&result, slot->path);
     gX_Model_AsyncSlotFreePayload(slot);
     return result;
 }
@@ -1401,6 +1408,295 @@ static gX_I0 gX_Model_UnloadOwnedTextures(gX_Model *model) {
     model->ownedTextureCount = 0;
 }
 
+static gX_I0 gX_Model_GenerateMissingUVs(gX_Model *model,
+    const gX_I8 *path)
+{
+    gX_I32 generated = 0;
+    for (gX_U32 mi = 0; mi < (gX_U32)model->meshCount; mi++)
+    {
+        gX_Mesh *mesh = &model->meshes[mi];
+        gX_U32 vc = (gX_U32)mesh->vertexCount;
+        gX_U32 missing = 0;
+        if (mesh->vertices == NULL || vc < 1) continue;
+        if (mesh->texcoords != NULL)
+        {
+            for (gX_U32 v = 0; v < vc * 2; v++)
+                if (isnan(mesh->texcoords[v])) missing++;
+        }
+        else missing = vc * 2;
+        if (missing == 0) continue;
+        gX_F32 min[3] = {mesh->vertices[0], mesh->vertices[1], mesh->vertices[2]};
+        gX_F32 max[3] = {min[0], min[1], min[2]};
+        for (gX_U32 v = 1; v < vc; v++)
+        {
+            for (gX_I32 axis = 0; axis < 3; axis++)
+            {
+                gX_F32 value = mesh->vertices[v * 3 + axis];
+                if (value < min[axis]) min[axis] = value;
+                if (value > max[axis]) max[axis] = value;
+            }
+        }
+        gX_F32 center[3] = {
+            (min[0] + max[0]) * 0.5f,
+            (min[1] + max[1]) * 0.5f,
+            (min[2] + max[2]) * 0.5f};
+        gX_F32 *uv = mesh->texcoords;
+        gX_I1 generatedAll = (uv == NULL);
+        if (uv == NULL)
+        {
+            uv = (gX_F32*)malloc((size_t)vc * 2 * sizeof(gX_F32));
+            if (!uv) continue;
+            mesh->texcoords = uv;
+        }
+        for (gX_U32 v = 0; v < vc; v++)
+        {
+            if (!generatedAll && !isnan(uv[v * 2 + 0])
+                && !isnan(uv[v * 2 + 1])) continue;
+            gX_F32 dx = mesh->vertices[v * 3 + 0] - center[0];
+            gX_F32 dy = mesh->vertices[v * 3 + 1] - center[1];
+            gX_F32 dz = mesh->vertices[v * 3 + 2] - center[2];
+            gX_F32 radius = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (radius < 1.0e-8f) radius = 1.0f;
+            gX_F32 u = 0.5f + atan2f(dz, dx) / (2.0f * 3.14159265359f);
+            gX_F32 y = dy / radius;
+            if (y > 1.0f) y = 1.0f;
+            if (y < -1.0f) y = -1.0f;
+            uv[v * 2 + 0] = u;
+            uv[v * 2 + 1] = 0.5f - asinf(y) / 3.14159265359f;
+        }
+        if (mesh->vaoId > 0 && mesh->vboId != NULL)
+        {
+            gX_RHI_VAO_Bind(mesh->vaoId);
+            if (mesh->vboId[1] == 0)
+                mesh->vboId[1] = gX_RHI_Buffer_Create("mesh_texcoord");
+            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[1]);
+            gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
+                (gX_U32)(vc * 2 * sizeof(gX_F32)), uv, gX_RHI_STATIC_DRAW);
+            gX_RHI_Attrib_Pointer(1, 2, gX_RHI_FLOAT, 0, 0, NULL);
+            gX_RHI_Attrib_Enable(1);
+            gX_RHI_VAO_Bind(0);
+            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+        }
+        generated++;
+    }
+    if (generated > 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "UVGEN: '%s' generated spherical TEXCOORD_0 for %d mesh(es)",
+            path ? (const char *)path : "?", generated);
+}
+
+static gX_I0 gX_Model_SanitizeMissingNormals(gX_Mesh *mesh)
+{
+    if (mesh->normals == NULL) return;
+    for (int v = 0; v < mesh->vertexCount; v++) {
+        if (isnan(mesh->normals[v * 3])
+            || isnan(mesh->normals[v * 3 + 1])
+            || isnan(mesh->normals[v * 3 + 2])) {
+            mesh->normals[v * 3] = 0.0f;
+            mesh->normals[v * 3 + 1] = 1.0f;
+            mesh->normals[v * 3 + 2] = 0.0f;
+        }
+    }
+}
+
+//ai: GX-I175 — smooth normal generation for vertices an importer left absent.
+static gX_I0 gX_Model_GenerateSmoothNormals(gX_Mesh *mesh)
+{
+    //opencode: smooth normals — weld by quantized position (hash
+    //   buckets, O(n)) and average area-weighted face normals, so
+    //   normal-less OBJs (smooth-shaded in Blender, exported
+    //   without vn) render smooth instead of faceted. Vertices
+    //   sharing a position but differing in UV stay split (seams
+    //   preserved). Indexed meshes resolve faces via indices;
+    //   soup meshes use sequential triples.
+    {
+        gX_U32 nverts = (gX_U32)mesh->vertexCount;
+        gX_U32 indexCount = (mesh->indices != NULL && mesh->triangleCount > 0)
+            ? (gX_U32)mesh->triangleCount * 3 : nverts;
+        gX_U32 buckets = 4096;
+        while (buckets < nverts && buckets < (1u << 20)) buckets <<= 1;
+        gX_I32 *weldHead = (gX_I32*)malloc((size_t)buckets * sizeof(gX_I32));
+        gX_I32 *weldNext = (gX_I32*)malloc((size_t)nverts * sizeof(gX_I32));
+        gX_U32 *weldRep = (gX_U32*)malloc((size_t)nverts * sizeof(gX_U32));
+        if (weldHead && weldNext && weldRep) {
+            for (gX_U32 b = 0; b < buckets; b++) weldHead[b] = -1;
+            for (gX_U32 v = 0; v < nverts; v++) {
+                weldNext[v] = -1;
+                weldRep[v] = v;
+                gX_F32 *p = &mesh->vertices[v * 3];
+                gX_I32 qx = (gX_I32)(p[0] * 1000.0f);
+                gX_I32 qy = (gX_I32)(p[1] * 1000.0f);
+                gX_I32 qz = (gX_I32)(p[2] * 1000.0f);
+                gX_U32 h = (gX_U32)((qx * 1973) ^ (qy * 9277)
+                    ^ (qz * 26699)) & (buckets - 1);
+                gX_I32 found = -1;
+                for (gX_I32 u = weldHead[h]; u >= 0; u = weldNext[(gX_U32)u]) {
+                    gX_F32 *q = &mesh->vertices[(gX_U32)u * 3];
+                    if (q[0] == p[0] && q[1] == p[1] && q[2] == p[2]) {
+                        gX_I1 uvSame = 1;
+                        if (mesh->texcoords != NULL) {
+                            gX_F32 *t0 = &mesh->texcoords[(gX_U32)u * 2];
+                            gX_F32 *t1 = &mesh->texcoords[v * 2];
+                            if (t0[0] != t1[0] || t0[1] != t1[1]) uvSame = 0;
+                        }
+                        if (uvSame) { found = u; break; }
+                    }
+                }
+                if (found >= 0) {
+                    weldRep[v] = weldRep[(gX_U32)found];
+                } else {
+                    weldNext[v] = weldHead[h];
+                    weldHead[h] = (gX_I32)v;
+                }
+            }
+            for (gX_U32 f = 0; f + 2 < indexCount; f += 3) {
+                gX_U32 i0, i1, i2;
+                if (mesh->indices != NULL && mesh->triangleCount > 0) {
+                    gX_U16 *idx = (gX_U16*)mesh->indices;
+                    i0 = idx[f]; i1 = idx[f + 1]; i2 = idx[f + 2];
+                    if (i0 >= nverts || i1 >= nverts || i2 >= nverts) continue;
+                } else {
+                    i0 = f; i1 = f + 1; i2 = f + 2;
+                    if (i2 >= nverts) break;
+                }
+                gX_F32 *v0 = &mesh->vertices[i0 * 3];
+                gX_F32 *v1 = &mesh->vertices[i1 * 3];
+                gX_F32 *v2 = &mesh->vertices[i2 * 3];
+                gX_F32 e1[3] = {v1[0]-v0[0], v1[1]-v0[1], v1[2]-v0[2]};
+                gX_F32 e2[3] = {v2[0]-v0[0], v2[1]-v0[1], v2[2]-v0[2]};
+                gX_F32 n[3] = {e1[1]*e2[2]-e1[2]*e2[1], e1[2]*e2[0]-e1[0]*e2[2], e1[0]*e2[1]-e1[1]*e2[0]};
+                gX_F32 *n0 = &mesh->normals[weldRep[i0] * 3];
+                gX_F32 *n1 = &mesh->normals[weldRep[i1] * 3];
+                gX_F32 *n2 = &mesh->normals[weldRep[i2] * 3];
+                n0[0] += n[0]; n0[1] += n[1]; n0[2] += n[2];
+                n1[0] += n[0]; n1[1] += n[1]; n1[2] += n[2];
+                n2[0] += n[0]; n2[1] += n[1]; n2[2] += n[2];
+            }
+            for (gX_U32 v = 0; v < nverts; v++) {
+                gX_F32 *nv = &mesh->normals[weldRep[v] * 3];
+                gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
+                if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
+            }
+            for (gX_U32 v = 0; v < nverts; v++) {
+                if (weldRep[v] != v) {
+                    mesh->normals[v * 3] = mesh->normals[weldRep[v] * 3];
+                    mesh->normals[v * 3 + 1] = mesh->normals[weldRep[v] * 3 + 1];
+                    mesh->normals[v * 3 + 2] = mesh->normals[weldRep[v] * 3 + 2];
+                }
+            }
+            free(weldHead);
+            free(weldNext);
+            free(weldRep);
+        } else {
+            free(weldHead);
+            free(weldNext);
+            free(weldRep);
+        }
+    }
+    // Normalize accumulated normals
+    for (int v = 0; v < mesh->vertexCount; v++) {
+        gX_F32 *nv = &mesh->normals[v*3];
+        gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
+        if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
+    }
+}
+
+//ai: GX-I175 — generated attributes must reach the GPU even when the loader
+//    uploaded only positions.
+gX_I0 gX_Model_RefreshAttribute(gX_Mesh *mesh, gX_I32 slot,
+    gX_I32 components, const gX_F32 *data)
+{
+    if (!mesh || !mesh->vboId || !data) return;
+    if (mesh->vaoId > 0 && mesh->vboId[slot] == 0)
+    {
+        gX_RHI_VAO_Bind(mesh->vaoId);
+        mesh->vboId[slot] = gX_RHI_Buffer_Create("mesh_attribute");
+        gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[slot]);
+        gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
+            (gX_U32)(mesh->vertexCount * components * sizeof(gX_F32)),
+            data, gX_RHI_STATIC_DRAW);
+        gX_RHI_Attrib_Pointer(slot, components, gX_RHI_FLOAT, 0, 0, NULL);
+        gX_RHI_Attrib_Enable(slot);
+        gX_RHI_VAO_Bind(0);
+        gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+        return;
+    }
+    if (mesh->vboId[slot] == 0) return;
+    gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[slot]);
+    gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
+        (gX_U32)(mesh->vertexCount * components * sizeof(gX_F32)),
+        data, gX_RHI_STATIC_DRAW);
+    gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+}
+
+//ai: GX-I175 — public loaders finalize finite attributes before returning;
+//    the GFX preparation path reuses the generated counts for its trace.
+gX_I32 gX_Model_PrepareAttributes(gX_Model *model, const gX_I8 *path)
+{
+    gX_I32 generated = 0;
+    if (!model || !model->meshes || model->meshCount <= 0)
+        return model ? model->generatedNormalMeshes : 0;
+    gX_Model_GenerateMissingUVs(model, path);
+    for (gX_I32 mi = 0; mi < model->meshCount; mi++) {
+        gX_Mesh *mesh = &model->meshes[mi];
+        gX_U32 vc = (gX_U32)mesh->vertexCount;
+        gX_F32 *authored;
+        gX_F32 *generatedNormals;
+        gX_I1 anyMissing;
+        gX_I1 allMissing;
+        if (mesh->vertices == NULL || vc < 3) continue;
+        anyMissing = (mesh->normals == NULL);
+        allMissing = (mesh->normals == NULL);
+        if (mesh->normals != NULL) {
+            anyMissing = 0;
+            allMissing = 1;
+            for (gX_U32 v = 0; v < vc; v++) {
+                gX_I1 missing = isnan(mesh->normals[v * 3])
+                    || isnan(mesh->normals[v * 3 + 1])
+                    || isnan(mesh->normals[v * 3 + 2]);
+                if (missing) anyMissing = 1;
+                else allMissing = 0;
+            }
+        }
+        if (!anyMissing) {
+            gX_Model_RefreshAttribute(mesh, 2, 3, mesh->normals);
+            continue;
+        }
+        {
+            gX_F32 *oldNormals = mesh->normals;
+            authored = allMissing ? NULL : oldNormals;
+            generatedNormals = (gX_F32*)calloc((size_t)vc * 3,
+                sizeof(gX_F32));
+            if (generatedNormals == NULL) {
+                gX_Model_SanitizeMissingNormals(mesh);
+                gX_Model_RefreshAttribute(mesh, 2, 3, mesh->normals);
+                continue;
+            }
+            mesh->normals = generatedNormals;
+            gX_Model_GenerateSmoothNormals(mesh);
+            if (authored != NULL) {
+                for (gX_U32 v = 0; v < vc; v++) {
+                    if (!isnan(authored[v * 3])
+                        && !isnan(authored[v * 3 + 1])
+                        && !isnan(authored[v * 3 + 2]))
+                        continue;
+                    authored[v * 3] = generatedNormals[v * 3];
+                    authored[v * 3 + 1] = generatedNormals[v * 3 + 1];
+                    authored[v * 3 + 2] = generatedNormals[v * 3 + 2];
+                }
+                free(generatedNormals);
+                mesh->normals = authored;
+            } else if (oldNormals != NULL) {
+                free(oldNormals);
+            }
+        }
+        gX_Model_RefreshAttribute(mesh, 2, 3, mesh->normals);
+        generated++;
+    }
+    if (generated > 0) model->generatedNormalMeshes = generated;
+    return model->generatedNormalMeshes;
+}
+
 gX_Model gX_Model_Load(const gX_I8 *path) {
     gX_I8 resolved[1024];
     const gX_I8 *loadPath = path;
@@ -1461,6 +1757,7 @@ gX_Model gX_Model_Load(const gX_I8 *path) {
                 gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
         }
     }
+    gX_Model_PrepareAttributes(&model, path);
     if (isObj && getenv("GX_T_MODEL_TEXTURE_TRACE")) {
         const gX_I32 slots[4] = {gX_MATERIAL_MAP_ALBEDO,
             gX_MATERIAL_MAP_METALNESS, gX_MATERIAL_MAP_NORMAL,

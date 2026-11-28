@@ -164,6 +164,8 @@ typedef struct gX_Model {
     //ai: GX-I175 — textures created by this OBJ/MTL load, unloaded with it.
     gX_U32 *ownedTextureIDs;
     gX_I32 ownedTextureCount;
+    //ai: GX-I175 — meshes whose missing normals were generated at load.
+    gX_I32 generatedNormalMeshes;
 } gX_Model;
 
 typedef struct gX_Model_Parameters {

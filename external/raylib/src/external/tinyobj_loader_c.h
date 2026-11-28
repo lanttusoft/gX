@@ -86,6 +86,7 @@ typedef struct {
 //ai: GX-I175 — async geometry parsing must not open mtllib from the worker's CWD.
 #define TINYOBJ_FLAG_NO_MTL (1 << 1)
 
+/* Omitted optional index; explicit INT_MIN is rejected as BAD. */
 #define TINYOBJ_INVALID_INDEX (0x80000000)
 /* Explicit but unresolvable index; consumers must reject it. */
 #define TINYOBJ_BAD_INDEX (0x7FFFFFFF)
@@ -199,18 +200,25 @@ static unsigned int length_until_line_feed(const char *token, unsigned int n) {
 /* http://stackoverflow.com/questions/5710091/how-does-atoi-function-in-c-work
 */
 static int my_atoi(const char *c) {
-  int value = 0;
+  unsigned long value = 0;
   int sign = 1;
   if (*c == '+' || *c == '-') {
     if (*c == '-') sign = -1;
     c++;
   }
   while (((*c) >= '0') && ((*c) <= '9')) { /* isdigit(*c) */
-    value *= 10;
-    value += (int)(*c - '0');
+    unsigned int digit = (unsigned int)(*c - '0');
+    if (value > ((unsigned long)INT_MAX - digit) / 10)
+      return (int)TINYOBJ_BAD_INDEX;
+    value = value * 10 + digit;
     c++;
   }
-  return value * sign;
+  if (sign < 0) {
+    if (value >= (unsigned long)INT_MAX + 1) return (int)TINYOBJ_BAD_INDEX;
+    return -(int)value;
+  }
+  if (value > (unsigned long)INT_MAX) return (int)TINYOBJ_BAD_INDEX;
+  return (int)value;
 }
 
 /* Make index zero-base, and also support relative index. */
@@ -219,9 +227,9 @@ static int fixIndex(int idx, unsigned int n) {
     if ((unsigned int)idx > n) return (int)TINYOBJ_BAD_INDEX;
     return idx - 1;
   }
-  /* Preserve an omitted optional index; zero is not a valid reference. */
-  if (idx == INT_MIN) return (int)TINYOBJ_INVALID_INDEX;
-  if (idx == 0) return (int)TINYOBJ_BAD_INDEX;
+  /* Preserve an omitted optional index; explicit zero/INT_MIN are invalid. */
+  if (idx == (int)TINYOBJ_INVALID_INDEX) return (int)TINYOBJ_INVALID_INDEX;
+  if (idx == INT_MIN || idx == 0) return (int)TINYOBJ_BAD_INDEX;
   if ((unsigned int)(-idx) > n) return (int)TINYOBJ_BAD_INDEX;
   return (int)n + idx; /* negative value = relative */
 }
@@ -229,10 +237,9 @@ static int fixIndex(int idx, unsigned int n) {
 /* Parse raw triples: i, i/j/k, i//k, i/j */
 static tinyobj_vertex_index_t parseRawTriple(const char **token) {
   tinyobj_vertex_index_t vi;
-  /* 0x80000000 = -2147483648 = invalid */
-  vi.v_idx = (int)(0x80000000);
-  vi.vn_idx = (int)(0x80000000);
-  vi.vt_idx = (int)(0x80000000);
+  vi.v_idx = (int)TINYOBJ_INVALID_INDEX;
+  vi.vn_idx = (int)TINYOBJ_INVALID_INDEX;
+  vi.vt_idx = (int)TINYOBJ_INVALID_INDEX;
 
   vi.v_idx = my_atoi((*token));
   while ((*token)[0] != '\0' && (*token)[0] != '/' && (*token)[0] != ' ' &&

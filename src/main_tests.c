@@ -2429,13 +2429,17 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
             "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/-4 2/1 3/1\n";
         const gX_I8 *omitted =
             "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
-        const gX_I8 *texts[5] = {badUV, badNormal, zeroUV, negativeUV,
-            omitted};
-        for (gX_I32 i = 0; i < 5; i++) {
+        const gX_I8 *intMinIndex =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf -2147483648 1 2\n";
+        const gX_I8 *intMaxIndex =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/2147483647 2/1 3/1\n";
+        const gX_I8 *texts[7] = {badUV, badNormal, zeroUV, negativeUV,
+            omitted, intMinIndex, intMaxIndex};
+        for (gX_I32 i = 0; i < 7; i++) {
             gX_Model_ObjData data = {0};
             gX_I32 parseError = gX_Model_ObjParse(texts[i],
                 (gX_U32)strlen(texts[i]), &data);
-            if ((i < 4 && parseError == 0) || (i == 4 && parseError != 0))
+            if ((i != 4 && parseError == 0) || (i == 4 && parseError != 0))
                 errors++;
             gX_Model_ObjFree(&data);
         }
@@ -2452,6 +2456,48 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
             || data.meshCount != 2 || !data.meshIds
             || data.meshIds[0] != 0 || data.meshIds[1] != 1) errors++;
         gX_Model_ObjFree(&data);
+    }
+
+    //ai: GX-I175 — public loaders must finalize finite UV/normal attributes
+    //    without losing authored entries in a partially missing mesh.
+    {
+        gX_Model model = {0};
+        gX_Mesh mesh = {0};
+        gX_F32 vertices[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+        gX_F32 normals[9] = {0, 1, 0, NAN, NAN, NAN, NAN, NAN, NAN};
+        gX_F32 texcoords[6] = {0.25f, 0.5f, NAN, NAN, NAN, NAN};
+        mesh.vertexCount = 3;
+        mesh.triangleCount = 1;
+        mesh.vertices = vertices;
+        mesh.normals = normals;
+        mesh.texcoords = texcoords;
+        model.meshCount = 1;
+        model.meshes = &mesh;
+        if (gX_Model_PrepareAttributes(&model, "finalize.obj") < 1
+            || mesh.normals[0] != 0.0f || mesh.normals[1] != 1.0f
+            || mesh.normals[2] != 0.0f
+            || mesh.texcoords[0] != 0.25f
+            || mesh.texcoords[1] != 0.5f) errors++;
+        for (gX_I32 v = 0; v < 9; v++)
+            if (isnan(mesh.normals[v])) errors++;
+        for (gX_I32 v = 0; v < 6; v++)
+            if (isnan(mesh.texcoords[v])) errors++;
+
+        gX_Mesh generated = {0};
+        gX_F32 generatedVertices[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+        generated.vertexCount = 3;
+        generated.triangleCount = 1;
+        generated.vertices = generatedVertices;
+        model.meshes = &generated;
+        if (gX_Model_PrepareAttributes(&model, "finalize.obj") < 1
+            || generated.normals == NULL || generated.texcoords == NULL)
+            errors++;
+        for (gX_I32 v = 0; v < 9; v++)
+            if (isnan(generated.normals[v])) errors++;
+        for (gX_I32 v = 0; v < 6; v++)
+            if (isnan(generated.texcoords[v])) errors++;
+        free(generated.normals);
+        free(generated.texcoords);
     }
 
     if (errors == 0)
@@ -2552,6 +2598,26 @@ static gX_I32 gX_Tests_ModelAsyncOwnership(gX_I0) {
         for (gX_I32 wait = 0; wait < 2000
                 && !gX_Model_AsyncLoadIsDone(resumed); wait++)
             gX_Thread_Sleep(1);
+
+        //ai: GX-I175 — a full queue of completed failures must drain through
+        //    Finish without leaving a stale slot.
+        {
+            gX_U32 failedRequests[4] = {0};
+            for (gX_I32 i = 0; i < 4; i++) {
+                failedRequests[i] = gX_Model_AsyncLoadStart(pathC);
+                if (failedRequests[i] == 0) errors++;
+            }
+            for (gX_I32 i = 0; i < 4; i++) {
+                for (gX_I32 wait = 0; wait < 2000 && failedRequests[i] != 0
+                        && !gX_Model_AsyncLoadIsDone(failedRequests[i]); wait++)
+                    gX_Thread_Sleep(1);
+            }
+            for (gX_I32 i = 0; i < 4; i++) {
+                gX_Model failed = gX_Model_AsyncLoadFinish(failedRequests[i]);
+                if (failed.meshCount != 0) errors++;
+                gX_Model_Unload(failed);
+            }
+        }
         remove((const char *)pathC);
     }
 

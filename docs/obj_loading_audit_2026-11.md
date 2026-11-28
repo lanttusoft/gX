@@ -327,9 +327,54 @@ Verification:
 - `./build/gX_build --test-only` — `MODEL OBJ parse tests: all passed`,
   `MODEL async ownership tests: all passed`, `TEST_ONLY: 0 errors`.
 
+## Third audit close-out (GPT-6.2 Sol xhigh, 2026-11-28)
+
+A focused audit of `e6752f3` found three P1 and four P2 follow-ups. All are
+fixed:
+
+- **UV fallback initialization:** a UV-less mesh now generates every UV pair
+  instead of testing uninitialized `malloc` memory; authored pairs are still
+  preserved on partially UV-less meshes.
+- **Indexed normal generation:** normal generation reads the declared 16-bit
+  mesh index format (gX never stores 32-bit indices), so the removed
+  large-mesh cutoff cannot overread a GLB index buffer; the position weld
+  grows its bucket table with vertex count.
+- **Worker logging:** an overlong map path is carried in the request and
+  emitted on the main thread during `AsyncLoadFinish`, not logged from the
+  parser worker.
+- **Normal-array ownership:** an all-NaN normal array is released after a
+  successful replacement; the mixed case keeps authored normals and frees
+  only the temporary accumulator.
+- **Zero/one-material parity:** async dispatches on the recorded mesh-run
+  count, not the material count, so object boundaries split even without an
+  MTL; the material trace is guarded when no table exists.
+- **Draw-ready loaders:** `gX_Model_Load` and `gX_Model_AsyncLoadFinish` call
+  `gX_Model_PrepareAttributes` before returning, so public callers receive
+  finite UV/normal arrays even without the GFX preparation pass. The GFX path
+  reuses the saved generated-normal count for its `MODEL_PREP` witness.
+- **Index conversion and paths:** token conversion saturates to the BAD
+  sentinel, an explicit `INT_MIN` token is rejected and cannot alias the
+  omission sentinel, and sidecar paths recognize both Windows separators and
+  drive/UNC absolute forms.
+
+The gate adds a zero-material object-boundary arm, the native tests cover
+finite public finalization plus authored-entry preservation, and the texture
+parity trace now records the source actually passed to each loaded map slot so
+a swapped slot cannot pass on declared paths alone.
+
+Verification:
+
+- `OBJ_NGON_CHECK: PASS ... texture_owner=4 map_parity=4 uniform_normal=1
+  uvgen=1 mesh_materials=0,1`.
+- `OBJ_ASYNC_CHECK: PASS ... boundary_parity=1 nomtl_parity=1
+  relative_map=1 uniform_normal=1 uvgen=1 material_fail=1`.
+- `OBJ_ALLOC_CHECK: PASS calls=8 faults=8 overrun=1 material_faults=2
+  tinyobj_calls=32`.
+- `TEST_ONLY: 0 errors`.
+
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
-asset committed. All OBJ-01..10 rows and both post-fix audit follow-ups are
+asset committed. All OBJ-01..10 rows and all post-fix audit follow-ups are
 closed. Full `make check` with the pinned proofs checkout remains the release
 admission step outside this workstream.

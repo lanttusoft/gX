@@ -30,7 +30,7 @@ TEXTURE_ID_RE = re.compile(r"MODEL_TEXTURE_ID: id=(\d+) default=(\d+)")
 MESH_MAT_RE = re.compile(
     r"GUEST_MESH: index=(\d+) verts=(\d+) tris=(\d+) material=(-?\d+)")
 ASYNC_MAP_RE = re.compile(
-    r"MODEL_ASYNC_MAP: slot=(\w+) id=(\d+) source=(.*)")
+    r"MODEL_ASYNC_MAP_LOAD: slot=(\w+) id=(\d+) source=(.*)")
 SYNC_MAP_RE = re.compile(
     r"MODEL_TEXTURE_MAP: material=(\d+) slot=(\w+) id=(\d+)")
 
@@ -114,6 +114,19 @@ def relative_fixture(path):
         while written < TARGET:
             stream.write(PAD)
             written += len(PAD)
+
+
+def boundary_nomtl_fixture(path, pad=False):
+    with path.open("w") as stream:
+        stream.write("o first\n")
+        stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        stream.write("o second\n")
+        stream.write("v 2 0 0\nv 3 0 0\nv 2 1 0\nf 4 5 6\n")
+        if pad:
+            written = stream.tell()
+            while written < TARGET:
+                stream.write(PAD)
+                written += len(PAD)
 
 
 def boundary_fixture(path, pad=False):
@@ -326,7 +339,11 @@ def main():
         if set(maps) != set(PARITY_TEXTURES):
             raise RuntimeError(f"async map slots missing: {sorted(maps)}")
         ids = [maps[slot][0] for slot in PARITY_TEXTURES]
-        if any(texture_id == 0 for texture_id in ids) \
+        default_ids = {int(default) for _, default
+                       in TEXTURE_ID_RE.findall(log)}
+        if not default_ids \
+                or any(texture_id == 0 or texture_id in default_ids
+                       for texture_id in ids) \
                 or len(set(ids)) != 4 \
                 or ids != sorted(ids):
             raise RuntimeError(f"async map identities wrong: {maps}")
@@ -362,7 +379,10 @@ def main():
         maps = {slot: (int(texture_id), source)
                 for slot, texture_id, source in ASYNC_MAP_RE.findall(log)}
         expected = str(model / "testcard.png")
-        if maps.get("albedo", (0, ""))[0] == 0 \
+        default_ids = {int(default) for _, default
+                       in TEXTURE_ID_RE.findall(log)}
+        if not default_ids \
+                or maps.get("albedo", (0, ""))[0] in default_ids \
                 or maps.get("albedo", (0, ""))[1] != expected:
             raise RuntimeError(
                 f"async relative map path wrong: {maps.get('albedo')}")
@@ -391,6 +411,31 @@ def main():
         if split_rows != sync_rows:
             raise RuntimeError(
                 f"async boundary rows differ: {split_rows} != {sync_rows}")
+
+        shots = run / "boundary_nomtl_sync"
+        shots.mkdir()
+        boundary_nomtl_fixture(model / "boundary_nomtl_sync.obj")
+        sync_log = run_case(root, "boundary_nomtl_sync.obj", shots)
+        if "Assertion" in sync_log or "Model load FAILED" in sync_log:
+            raise RuntimeError("sync zero-material boundary load failed")
+        sync_rows = {int(index): (int(verts), int(tris), int(material))
+                     for index, verts, tris, material
+                     in MESH_MAT_RE.findall(sync_log)}
+        if sync_rows != {0: (3, 1, 0), 1: (3, 1, 0)}:
+            raise RuntimeError(f"sync zero-material rows wrong: {sync_rows}")
+
+        shots = run / "boundary_nomtl_async"
+        shots.mkdir()
+        boundary_nomtl_fixture(model / "boundary_nomtl.obj", pad=True)
+        log = run_case(root, "boundary_nomtl.obj", shots)
+        if "Assertion" in log or "Model async load FAILED" in log:
+            raise RuntimeError("async zero-material boundary load failed")
+        split_rows = {int(mesh): (int(verts), int(tris), int(material))
+                      for mesh, verts, tris, material
+                      in SPLIT_RE.findall(log)}
+        if split_rows != sync_rows:
+            raise RuntimeError(
+                f"async zero-material rows differ: {split_rows} != {sync_rows}")
 
         shots = run / "negative"
         shots.mkdir()
@@ -427,8 +472,9 @@ def main():
               "async=1/1 terminal_starts=1 geometry_only=1 "
               "material=1 multi=2 auto_scale=1 mtl_fail=1 split_fail=1 "
               "texture_owner=1 prep=1 material_parity=4 prefix_parity=1 "
-              "boundary_parity=1 relative_map=1 uniform_normal=1 uvgen=1 "
-              "material_fail=1 queue_fallback=1")
+              "boundary_parity=1 nomtl_parity=1 relative_map=1 "
+              "uniform_normal=1 uvgen=1 material_fail=1 "
+              "queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)

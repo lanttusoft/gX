@@ -160,8 +160,9 @@ this source beta.
   handle), ObjParse/ObjFree, CountsValid, ObjRawProbe (test-only
   no-triangulate shape witness), PathIsObj (case-insensitive `.obj`
   predicate) (display-free OBJ triangle-soup deindexing; ObjData also carries
-  ordered mesh-run/material IDs), Draw, Mesh access, Unload. OBJ/MTL textures
-  are model-owned and released by Unload;
+  ordered mesh-run/material IDs), PrepareAttributes/RefreshAttribute (public
+  finite UV/normal finalization and VBO refresh), Draw, Mesh access, Unload.
+  OBJ/MTL textures are model-owned and released by Unload;
   `gX_Mesh_Gen*` (plane/cube/sphere...)
 - `gX_Font_*` — GetDefault, Load, Measure (gX_RawString_Measure)
 - `gX_Sound_*` / `gX_Music_*` — Play/Stop/SetVolume/SetPan, GetLength

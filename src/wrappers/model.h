@@ -127,6 +127,10 @@ typedef struct gX_Model_ObjData {
 gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out);
 //ai: GX-I175 — raylib accepts extension case-insensitively; gX must too.
 gX_I1  gX_Model_PathIsObj(const gX_I8 *path);
+//ai: GX-I175 — public loaders finalize finite attributes before returning.
+gX_I32 gX_Model_PrepareAttributes(gX_Model *model, const gX_I8 *path);
+gX_I0  gX_Model_RefreshAttribute(gX_Mesh *mesh, gX_I32 slot,
+    gX_I32 components, const gX_F32 *data);
 gX_I0  gX_Model_ObjFree(gX_Model_ObjData *data);
 //ai: GX-I175 — upload admission: triangle-soup counts must fit GLsizei/int
 //    and every 3/2/4-component mesh buffer multiplication.
