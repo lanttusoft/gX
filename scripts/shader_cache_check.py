@@ -17,7 +17,7 @@ import audit_common as audit
 
 
 OUT = audit.SCRATCH / "shader_cache_check"
-CACHE_DIR = audit.ROOT / "gx_shader_cache"
+CACHE_DIR = OUT / "cache"
 PRESET = audit.ROOT / "resources" / "tools" / "gfx_editor.json"
 
 TIME_RE = re.compile(
@@ -34,6 +34,7 @@ def run(tag, frames=90, shot=60):
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(PRESET),
         "GX_SHADER_TIME": "1",
+        "GX_SHADER_CACHE_DIR": str(CACHE_DIR),
     }, clean=True)
     result = audit.run_scene(
         "--gfx", environment, width=None, height=None, fps=None,

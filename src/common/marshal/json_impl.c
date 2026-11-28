@@ -758,6 +758,29 @@ struct json_object *json_object_from_file(const char *filename) {
     return root;
 }
 
+//ai: GX-I178 — an identical save is a no-op, not a temp write plus rename.
+static int json_file_equals(const char *filename, const char *text, size_t len) {
+    FILE *f = fopen(filename, "rb");
+    char buf[4096];
+    size_t offset = 0;
+    int equal = 1;
+    if (!f) return 0;
+    while (offset < len) {
+        size_t want = len - offset;
+        if (want > sizeof(buf)) want = sizeof(buf);
+        if (fread(buf, 1, want, f) != want
+            || memcmp(buf, text + offset, want) != 0) {
+            equal = 0;
+            break;
+        }
+        offset += want;
+    }
+    if (equal && fgetc(f) != EOF) equal = 0;
+    if (ferror(f)) equal = 0;
+    fclose(f);
+    return equal;
+}
+
 //ai: GX-I116 K3 — stage the write beside the destination, check flush/close,
 //   then replace. The old direct write could truncate the live file and still
 //   return success when the final close failed. Single-writer contract.
@@ -765,6 +788,8 @@ int json_object_to_file_ext(const char *filename, struct json_object *obj, int f
     if (!filename) return -1;
     const char *str = json_object_to_json_string_ext(obj, flags);
     if (!str) return -1;
+    size_t len = strlen(str);
+    if (json_file_equals(filename, str, len)) return 0;
     size_t nameLen = strlen(filename);
     char *temp = (char *)malloc(nameLen + 5);
     if (!temp) return -1;
@@ -775,7 +800,6 @@ int json_object_to_file_ext(const char *filename, struct json_object *obj, int f
         free(temp);
         return -1;
     }
-    size_t len = strlen(str);
     size_t written = fwrite(str, 1, len, f);
     int flushStatus = fflush(f);
     int closeStatus = fclose(f);

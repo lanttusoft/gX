@@ -223,6 +223,24 @@ class GateKeyTests(unittest.TestCase):
                 self.assertEqual(
                     set(cache["gates"]["gate"]), {"key-a", "key-b"})
 
+    def test_unchanged_save_does_not_rewrite(self):
+        if os.name == "nt":
+            self.skipTest("inode identity is not portable on Windows")
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict(os.environ,
+                                 {"AUDIT_CACHE_DIR": directory}):
+                data = {"version": audit_cache.CACHE_VERSION, "gates": {
+                    "gate": {"key-a": {"key": "key-a", "ok": True,
+                                       "seconds": 1.0, "verdict": "PASS",
+                                       "script": "gate.py"}}}}
+                audit_cache.save(data)
+                path = Path(directory) / ".audit_cache.json"
+                before = path.stat()
+                audit_cache.save(data)
+                after = path.stat()
+                self.assertEqual(before.st_ino, after.st_ino)
+                self.assertEqual(before.st_mtime_ns, after.st_mtime_ns)
+
     def test_explain_reports_changed_part(self):
         with tempfile.TemporaryDirectory() as directory:
             script = self.make_script(directory)

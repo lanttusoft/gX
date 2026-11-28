@@ -23,7 +23,9 @@ invalidate the entry; a stale binary cannot shadow new source.
 
 ## Storage
 
-- Directory: `gx_shader_cache/` under the engine working directory.
+- Directory: `gx_shader_cache/` under the engine working directory, or
+  `GX_SHADER_CACHE_DIR` when set. Audit/gate runs point this at a disposable
+  tmpfs cache instead of the repository tree.
 - File: `<key>.bin`, with a small header (magic, format version, driver hash,
   key, program-binary format, length) before the driver blob.
 - The directory is local scratch state, gitignored and never shipped.
@@ -41,6 +43,7 @@ fails, the normal compile path runs and the frame is unchanged.
 | Variable | Effect |
 | --- | --- |
 | `GX_NO_SHADER_CACHE=1` | Disable cache reads and writes for the run |
+| `GX_SHADER_CACHE_DIR=<path>` | Override the cache directory (audits use tmpfs) |
 | `GX_SHADER_TIME=1` | Log `SHADER_TIME: <fragment> <ms> (compiled\|binary cache)` per shader |
 
 The timing hook is diagnostic only; it is not part of the gate contract.

@@ -324,7 +324,8 @@ def _cache_lock(path):
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         import fcntl
-        with open(lock_path, "w") as handle:
+        #ai: GX-I178 — opening in append mode locks without truncating/writing.
+        with open(lock_path, "a") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
             yield
     except (ImportError, OSError):
@@ -361,8 +362,14 @@ def save(data):
         disk = load()
         _merge_cache(disk, data)
         disk["version"] = CACHE_VERSION
+        text = json.dumps(disk, indent=2, sort_keys=True)
+        try:
+            if path.read_text() == text:
+                return
+        except (OSError, ValueError):
+            pass
         temp = path.with_name(path.name + f".tmp.{os.getpid()}")
-        temp.write_text(json.dumps(disk, indent=2, sort_keys=True))
+        temp.write_text(text)
         os.replace(temp, path)
 
 

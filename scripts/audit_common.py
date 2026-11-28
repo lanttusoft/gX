@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np
 
 import audit_cache
+import gx_paths
 
 #opencode: gates whose assertions depend on the engine's own window geometry
 #   (absolute pixel bands, picked targets, camera crops) call
@@ -46,9 +47,10 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "build" / "gX_build"
-#ai: shared scratch root — any harness may override with GX_SCRATCH; the
-#   legacy default stays for compatibility.
-SCRATCH = Path(os.environ.get("GX_SCRATCH", "/tmp/opencode"))
+#ai: GX-I178 — scratch/cache roots prefer tmpfs and stay env-overridable.
+SCRATCH = gx_paths.scratch_root()
+CACHE_ROOT = gx_paths.cache_root()
+SHADER_CACHE = gx_paths.shader_cache()
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 LUMA_WEIGHTS = np.array([0.299, 0.587, 0.114], dtype=np.float32)
 
@@ -86,7 +88,7 @@ def strip_hooks(environment):
 @contextlib.contextmanager
 def _settings_override(seed_bytes=None, seed_json=None):
     """Point the engine at a private settings file for this process tree."""
-    base = Path(os.environ.get("GX_SCRATCH", "/tmp/opencode"))
+    base = SCRATCH
     base.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="gx_settings_", dir=base))
     path = directory / "settings.json"
@@ -236,6 +238,11 @@ def scene_env(env=None, clean=False, **extra):
     if clean:
         strip_hooks(result)
     result["GX_NO_SETTINGS_SAVE"] = "1"
+    try:
+        SHADER_CACHE.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    result.setdefault("GX_SHADER_CACHE_DIR", str(SHADER_CACHE))
     #ai: the out-of-box level is Basic; headless editor gates default to the
     #   practical Advanced surface unless they explicitly pin a level.
     result.setdefault("GX_UI_LEVEL", "advanced")

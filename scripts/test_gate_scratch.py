@@ -29,8 +29,9 @@ sys.exit(int(sys.argv[1]))
 
 class GateScratchTests(unittest.TestCase):
     def setUp(self):
+        audit.SCRATCH.mkdir(parents=True, exist_ok=True)
         self.temporary = tempfile.TemporaryDirectory(
-            prefix="gx_gate_scratch_test_", dir="/tmp/opencode")
+            prefix="gx_gate_scratch_test_", dir=audit.SCRATCH)
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.fixture = self.root / "fixture.py"

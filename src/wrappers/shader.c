@@ -148,10 +148,19 @@ static gX_F64 gX_Shader_Now(gX_I0)
 static gX_I1 gX_Shader_CachePath(gX_U64 key, gX_I8 *out, gX_U32 size, gX_I1 create)
 {
     const gX_I8 *work = gX_Directory_Working_Get();
-    if (!work || !out || size < 32) return false;
+    const gX_I8 *override = getenv("GX_SHADER_CACHE_DIR");
     gX_I8 directory[1024];
-    gX_I32 written = snprintf((char *)directory, sizeof(directory), "%s/%s",
-        (const char *)work, GX_SHADER_CACHE_DIR);
+    gX_I32 written;
+    if (!out || size < 32) return false;
+    if (override && override[0]) {
+        //ai: GX-I178 — keep disposable shader cache state out of the repo.
+        written = snprintf((char *)directory, sizeof(directory), "%s",
+            (const char *)override);
+    } else {
+        if (!work) return false;
+        written = snprintf((char *)directory, sizeof(directory), "%s/%s",
+            (const char *)work, GX_SHADER_CACHE_DIR);
+    }
     if (written <= 0 || written >= (gX_I32)sizeof(directory)) return false;
     if (create) gX_Platform_MakeDirectory((const gX_I8 *)directory);
     written = snprintf((char *)out, size, "%s/%016llx.bin",

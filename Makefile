@@ -69,6 +69,9 @@ check: all
 	python3 -m unittest discover -s scripts -p test_audit_common.py
 	python3 -m unittest discover -s scripts -p test_gate_scratch.py
 	python3 -m unittest discover -s scripts -p test_disk_report.py
+	#ai: GX-I178 — RAM-backed tooling paths and no-op saves.
+	python3 -m unittest discover -s scripts -p test_audit_cache.py
+	python3 scripts/test_ssd_wear_contract.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: GX-I177 — recursive asset scans skip symlink loops.
 	python3 scripts/test_asset_symlink_loop_contract.py
@@ -495,6 +498,9 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_audit_common.py
 	python3 -m unittest discover -s scripts -p test_gate_scratch.py
 	python3 -m unittest discover -s scripts -p test_disk_report.py
+	#ai: GX-I178 — RAM-backed tooling paths and no-op saves.
+	python3 -m unittest discover -s scripts -p test_audit_cache.py
+	python3 scripts/test_ssd_wear_contract.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: GX-I177 — recursive asset scans skip symlink loops.
 	python3 scripts/test_asset_symlink_loop_contract.py
@@ -2737,7 +2743,14 @@ tools-check:
 	python3 scripts/tool_index.py --check
 
 #ai: GX-I123 report-only generated-file budget; no deletion.
-.PHONY: disk-check
+.PHONY: disk-check ssd-wear-check
+ssd-wear-check:
+	python3 scripts/test_ssd_wear_contract.py
+	python3 -m unittest discover -s scripts -p test_audit_cache.py
+	python3 -m unittest discover -s scripts -p test_audit_common.py
+	python3 -m unittest discover -s scripts -p test_disk_report.py
+	python3 -m unittest discover -s scripts -p test_gate_scratch.py
+
 disk-check:
 	@echo "== [gX tooling] generated-file disk budget =="
 	python3 scripts/disk_report.py

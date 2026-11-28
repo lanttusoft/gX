@@ -53,13 +53,17 @@ The report measures:
 
 | Section | Default path | Default budget |
 | --- | --- | ---: |
-| scratch | `${GX_SCRATCH:-/tmp/opencode}` | 2 GiB |
+| scratch | `${GX_SCRATCH:-tmpfs-preferred}` | 2 GiB |
 | build | `build/` | 2 GiB |
-| cache | `gx_shader_cache/` | 128 MiB |
+| cache | `${GX_SHADER_CACHE_DIR:-tmpfs gx-cache/shader}` | 128 MiB |
 | rescue | `${GX_RESCUE_ROOT:-not configured}` | 256 MiB |
 
 Set `GX_RESCUE_ROOT` to include a local rescue copy; it is unset by
-default so no machine-specific path is committed. `make disk-check` is
+default so no machine-specific path is committed. `gx_paths` prefers a
+RAM-backed scratch/cache root when one is available; set `GX_SCRATCH`,
+`GX_CACHE_ROOT` or `GX_SHADER_CACHE_DIR` to pin a different location. The
+application default for the GL program cache remains `gx_shader_cache/` under
+the working directory when no override is set. `make disk-check` is
 report-only and exits 0 even when a section is over budget. `--strict` is available for a future admission gate. The JSON report
 is deterministic apart from the filesystem state it measures.
 
@@ -98,3 +102,19 @@ cleanup policy is agreed.
 - Add a measured retained-space target after one full `make check`.
 - Decide whether `build/` and shader-cache cleanup belongs in `make clean`,
   `make disk-clean` or a retention policy.
+
+
+## Write-wear controls
+
+`make ssd-wear-check` pins the tooling write-wear pass:
+
+- Gate scratch and the shared shader cache prefer tmpfs on Linux and remain
+  overridable with `GX_SCRATCH`, `GX_CACHE_ROOT` and `GX_SHADER_CACHE_DIR`.
+- Identical JSON saves are a no-op: the serializer compares the existing file
+  before creating a temp file or renaming.
+- The audit result cache and editor layout persist only when content changed;
+  the audit lock file is opened without truncation.
+- The native `--test-only` JSON round-trip keeps the same inode across an
+  identical save.
+
+Build-tree and per-line log-buffer writes are not part of this first pass.

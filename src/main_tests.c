@@ -1823,6 +1823,20 @@ static gX_I32 gX_Tests_JSON(gX_I0) {
         json_object_object_add(o, "list", arr);
         int flags = JSON_C_TO_STRING_SPACED | JSON_C_TO_STRING_PRETTY | JSON_C_TO_STRING_PRETTY_TAB;
         if (json_object_to_file_ext(path, o, flags) != 0) { gX_TraceLog(gX_LOG_INFO, "JSON test 8: write failed"); errors++; }
+#if !defined(_WIN32)
+        //ai: GX-I178 — identical JSON saves must not rewrite the file.
+        struct stat beforeSave, afterSave;
+        gX_I1 haveBefore = stat((const char *)path, &beforeSave) == 0;
+        if (json_object_to_file_ext(path, o, flags) != 0) {
+            gX_TraceLog(gX_LOG_INFO, "JSON test 8: repeat write failed");
+            errors++;
+        } else if (haveBefore
+            && (stat((const char *)path, &afterSave) != 0
+                || beforeSave.st_ino != afterSave.st_ino)) {
+            gX_TraceLog(gX_LOG_INFO, "JSON test 8: identical save rewrote file");
+            errors++;
+        }
+#endif
         json_object_put(o);
         root = json_object_from_file(path);
         if (!root) { gX_TraceLog(gX_LOG_INFO, "JSON test 8: reparse failed"); errors++; }

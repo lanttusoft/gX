@@ -14,12 +14,14 @@ import unittest
 from pathlib import Path
 
 import disk_report
+import gx_paths
 
 
 class DiskReportTests(unittest.TestCase):
     def setUp(self):
+        gx_paths.scratch_root().mkdir(parents=True, exist_ok=True)
         self.temporary = tempfile.TemporaryDirectory(
-            prefix="gx_disk_report_test_", dir="/tmp/opencode")
+            prefix="gx_disk_report_test_", dir=gx_paths.scratch_root())
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 

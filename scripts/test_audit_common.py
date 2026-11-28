@@ -19,8 +19,9 @@ import audit_common
 
 class ScratchRunTests(unittest.TestCase):
     def setUp(self):
+        audit_common.SCRATCH.mkdir(parents=True, exist_ok=True)
         self.temporary = tempfile.TemporaryDirectory(
-            prefix="gx_scratch_test_", dir="/tmp/opencode")
+            prefix="gx_scratch_test_", dir=audit_common.SCRATCH)
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 

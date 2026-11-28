@@ -13,9 +13,12 @@ import stat
 import sys
 from pathlib import Path
 
+import gx_paths
+
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SCRATCH = Path(os.environ.get("GX_SCRATCH", "/tmp/opencode"))
+DEFAULT_SCRATCH = gx_paths.scratch_root()
+DEFAULT_CACHE = gx_paths.shader_cache()
 DEFAULT_RESCUE = os.environ.get("GX_RESCUE_ROOT", "")
 
 
@@ -133,7 +136,7 @@ def main(argv=None):
         description="Report generated-file usage; never delete anything.")
     parser.add_argument("--scratch", type=Path, default=DEFAULT_SCRATCH)
     parser.add_argument("--build", type=Path, default=ROOT / "build")
-    parser.add_argument("--cache", type=Path, default=ROOT / "gx_shader_cache")
+    parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--rescue", type=Path,
                         default=Path(DEFAULT_RESCUE) if DEFAULT_RESCUE else None)
     parser.add_argument("--scratch-budget-mb", type=float, default=2048)

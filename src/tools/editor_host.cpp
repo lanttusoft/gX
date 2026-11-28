@@ -419,11 +419,45 @@ static gX_I0 host_suites_init(gX_I0) {
     fclose(file);
 }
 
+//ai: GX-I178 — skip unchanged layout writes; the 60-frame save cadence is
+//    only a safety net, not a reason to rewrite the same ini forever.
+static gX_U64 host_hash_bytes(const char *data, size_t size) {
+    gX_U64 hash = 1469598103934665603ULL;
+    for (size_t i = 0; i < size; i++) {
+        hash ^= (gX_U8)data[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static gX_I1 host_layout_matches(const char *path, gX_U64 expected) {
+    FILE *file = fopen(path, "rb");
+    char buffer[4096];
+    size_t count;
+    gX_U64 hash = 1469598103934665603ULL;
+    gX_I1 equal;
+    if (!file) return 0;
+    while ((count = fread(buffer, 1, sizeof(buffer), file)) > 0) {
+        for (size_t i = 0; i < count; i++) {
+            hash ^= (gX_U8)buffer[i];
+            hash *= 1099511628211ULL;
+        }
+    }
+    equal = !ferror(file) && hash == expected;
+    fclose(file);
+    return equal;
+}
+
 static gX_I0 host_save_layout(gX_I0) {
     if (s_guarded || s_suite < 0 || s_suite >= s_suiteCount) return;
     if (!ImGui::GetCurrentContext()) return;
     gX_I8 path[512];
     host_suite_path(s_suite, path, sizeof(path));
+    size_t size = 0;
+    const char *data = ImGui::SaveIniSettingsToMemory(&size);
+    if (!data || size == 0) return;
+    gX_U64 hash = host_hash_bytes(data, size);
+    if (host_layout_matches((const char *)path, hash)) return;
     ImGui::SaveIniSettingsToDisk((const char *)path);
 }
 
