@@ -1290,12 +1290,12 @@ static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
 }
 
 gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
+    gfx_model_mesh_bounds_clear(model);
     if (model->asyncRequest != 0) {
         gX_Model_AsyncLoadCancel(model->asyncRequest);
         model->asyncRequest = 0;
         model->asyncLoading = false;
     }
-    gfx_model_mesh_bounds_clear(model);
     //opencode: warn on large model files (>5 MB) that may cause raylib to softlock
     gX_I64 fileSize = gX_RendererGFX_Model_FileSize(model->path);
     if (fileSize > gX_GFX_MODEL_SIZE_WARN) {
@@ -1523,12 +1523,12 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
 }
 
 gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
+    gfx_model_mesh_bounds_clear(model);
     if (model->asyncRequest != 0) {
         gX_Model_AsyncLoadCancel(model->asyncRequest);
         model->asyncRequest = 0;
         model->asyncLoading = false;
     }
-    gfx_model_mesh_bounds_clear(model);
     for (gX_I32 Index = 0; Index < model->params.materialOverrideCount; Index++) {
         gX_RendererGFX_MaterialOverride *Override = &model->params.materialOverrides[Index];
         if (Override->terrainAlbedoTexture.id) gX_Texture_Unload(Override->terrainAlbedoTexture);
