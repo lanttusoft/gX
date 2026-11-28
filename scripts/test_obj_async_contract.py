@@ -24,8 +24,9 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("TINYOBJ_FLAG_NO_MTL", TINYOBJ)
         self.assertIn("TINYOBJ_FLAG_NO_MTL", WRAPPER)
         self.assertIn("!(flags & TINYOBJ_FLAG_NO_MTL)", TINYOBJ)
-        self.assertIn("TINYOBJ_FLAG_TRIANGULATE | TINYOBJ_FLAG_NO_MTL",
-                      WRAPPER)
+        self.assertIn("TINYOBJ_FLAG_TRIANGULATE", WRAPPER)
+        self.assertIn("allowMtl ? 0u", WRAPPER)
+        self.assertIn("TINYOBJ_FLAG_NO_MTL", WRAPPER)
 
     def test_async_sidecar_material_is_applied(self):
         self.assertIn("gX_Model_AsyncParseMaterial", WRAPPER)
@@ -36,6 +37,15 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("material=1", GATE)
         self.assertIn("diffuse=(1.000,0.000,0.000)", GATE)
         self.assertIn("tex=1", GATE)
+
+    def test_multi_material_async_split(self):
+        self.assertIn("gX_Model_AsyncBuildSplit", WRAPPER)
+        self.assertIn("triangleMesh", WRAPPER)
+        self.assertIn("MODEL_ASYNC_MATERIAL: path=%s count=%d meshes=%d",
+                      WRAPPER)
+        self.assertIn("multi=2", GATE)
+        self.assertIn("(2 meshes)", GATE)
+        self.assertIn("multi_fixture", GATE)
 
     def test_threshold_uses_the_resolved_guest_path(self):
         self.assertIn("gfx_model_file_size", GFX_MODEL)

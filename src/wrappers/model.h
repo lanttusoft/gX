@@ -115,6 +115,7 @@ typedef struct gX_Model_ObjData {
     gX_F32 *positions;
     gX_F32 *normals;
     gX_F32 *texcoords;
+    gX_I32 *materialIds;
     gX_U32  vertexCount;
     gX_U32  triangleCount;
 } gX_Model_ObjData;

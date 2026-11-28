@@ -1257,7 +1257,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/obj_async_check.py", "scripts/test_obj_async_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "src/wrappers/model.c", "src/renderer/gfx/model.c", "src/renderer/gfx/scene.c", "src/common/path.c", "src/common/path.h"]
-description = "A large guest OBJ resolves through the guest root and takes the async 5 MB threshold; the geometry worker ignores mtllib while the async material pass resolves and applies the sidecar's first material color/texture, a terminal async parse failure is reported once without requeueing, and a forced admission rejection falls back to the sync loader with no stale pending flag."
+description = "A large guest OBJ resolves through the guest root and takes the async 5 MB threshold; the geometry worker ignores mtllib while the async material pass resolves the sidecar, rewrites the geometry MTL path and splits triangles into per-material meshes with colors/textures, a terminal async parse failure is reported once without requeueing, and a forced admission rejection falls back to the sync loader with no stale pending flag."
 
 [gate.model-import]
 script = "gfx_model_import_check.py"

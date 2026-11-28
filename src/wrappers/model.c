@@ -63,6 +63,11 @@
 
 #define GX_MODEL_ASYNC_MAX 4
 
+typedef struct gX_Model_AsyncMaterial {
+    gX_F32 diffuse[3];
+    gX_I8  texPath[512];
+} gX_Model_AsyncMaterial;
+
 typedef struct gX_Model_AsyncSlot {
     gX_I8  path[512];
     gX_I8  loadPath[1024];
@@ -74,10 +79,9 @@ typedef struct gX_Model_AsyncSlot {
     gX_F32 *texcoords;
     gX_U32  vertexCount;
     gX_U32  triangleCount;
-    gX_I1   materialValid;
+    gX_I32 *materialIds;
     gX_I32  materialCount;
-    gX_F32  materialDiffuse[3];
-    gX_I8   materialDiffuseTex[512];
+    gX_Model_AsyncMaterial *materials;
     gX_I8   errorMsg[256];
 } gX_Model_AsyncSlot;
 
@@ -144,6 +148,7 @@ gX_I0 gX_Model_ObjFree(gX_Model_ObjData *data) {
     free(data->positions);
     free(data->normals);
     free(data->texcoords);
+    free(data->materialIds);
     *data = (gX_Model_ObjData){0};
 }
 
@@ -151,7 +156,8 @@ gX_I0 gX_Model_ObjFree(gX_Model_ObjData *data) {
 //    independent OBJ index streams; copying attrib.num_vertices for every
 //    stream overruns shared/missing normals and UVs (M11F-01). Missing normal
 //    and UV entries get the same neutral defaults as raylib's LoadOBJ.
-gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out) {
+static gX_I32 gX_Model_ObjParseInternal(const gX_I8 *text, gX_U32 length,
+    gX_Model_ObjData *out, gX_I1 allowMtl) {
     if (!text || length == 0 || !out) return 1;
     *out = (gX_Model_ObjData){0};
 
@@ -163,8 +169,8 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
     //ai: GX-I175 — the async worker is geometry-only; never resolve mtllib
     //    against the worker's CWD or a stale guest path.
     int ret = tinyobj_parse_obj(&attrib, &shapes, &shapeCount, &materials,
-        &materialCount, text, length,
-        TINYOBJ_FLAG_TRIANGULATE | TINYOBJ_FLAG_NO_MTL);
+        &materialCount, text, length, TINYOBJ_FLAG_TRIANGULATE
+        | (allowMtl ? 0u : (unsigned int)TINYOBJ_FLAG_NO_MTL));
     tinyobj_shapes_free(shapes, shapeCount);
     tinyobj_materials_free(materials, materialCount);
     if (ret != TINYOBJ_SUCCESS) {
@@ -195,10 +201,13 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
     gX_F32 *positions = (gX_F32*)calloc((size_t)totalFaceVerts * 3, sizeof(gX_F32));
     gX_F32 *normals = (gX_F32*)calloc((size_t)totalFaceVerts * 3, sizeof(gX_F32));
     gX_F32 *texcoords = (gX_F32*)calloc((size_t)totalFaceVerts * 2, sizeof(gX_F32));
-    if (!positions || !normals || !texcoords) {
+    gX_I32 *materialIds = (gX_I32*)calloc((size_t)attrib.num_faces,
+        sizeof(gX_I32));
+    if (!positions || !normals || !texcoords || !materialIds) {
         free(positions);
         free(normals);
         free(texcoords);
+        free(materialIds);
         tinyobj_attrib_free(&attrib);
         return 6;
     }
@@ -206,12 +215,15 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
     gX_U32 outVertex = 0;
     gX_U32 faceVertex = 0;
     for (gX_U32 face = 0; face < attrib.num_faces; face++) {
+        materialIds[face] = attrib.material_ids
+            ? attrib.material_ids[face] : -1;
         for (gX_U32 corner = 0; corner < 3; corner++) {
             tinyobj_vertex_index_t index = attrib.faces[faceVertex++];
             if (index.v_idx < 0 || (gX_U32)index.v_idx >= attrib.num_vertices) {
                 free(positions);
                 free(normals);
                 free(texcoords);
+                free(materialIds);
                 tinyobj_attrib_free(&attrib);
                 return 6;
             }
@@ -241,9 +253,15 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
     out->positions = positions;
     out->normals = normals;
     out->texcoords = texcoords;
+    out->materialIds = materialIds;
     out->vertexCount = (gX_U32)totalFaceVerts;
     out->triangleCount = (gX_U32)(totalFaceVerts / 3);
     return 0;
+}
+
+gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length,
+    gX_Model_ObjData *out) {
+    return gX_Model_ObjParseInternal(text, length, out, 0);
 }
 
 //ai: GX-I175 — resolve an OBJ-relative sidecar path without changing the
@@ -277,11 +295,11 @@ static gX_I1 gX_Model_ObjResolve(const gX_I8 *baseFile, const gX_I8 *name,
     return 1;
 }
 
-static gX_I1 gX_Model_ObjFindMtlLib(const gX_I8 *text, gX_U32 length,
-    gX_I8 *out, gX_U32 cap)
+static gX_I1 gX_Model_ObjMtlRange(const gX_I8 *text, gX_U32 length,
+    gX_U32 *valueStart, gX_U32 *valueEnd)
 {
     gX_U32 at = 0;
-    if (!text || !out || cap == 0) return 0;
+    if (!text) return 0;
     while (at < length) {
         gX_U32 end = at;
         gX_U32 start = at;
@@ -291,21 +309,20 @@ static gX_I1 gX_Model_ObjFindMtlLib(const gX_I8 *text, gX_U32 length,
         if (end - start > 7 && strncmp((const char *)&text[start], "mtllib", 6) == 0
             && (text[start + 6] == ' ' || text[start + 6] == '\t')) {
             gX_U32 value = start + 6;
-            gX_U32 valueEnd = end;
-            while (value < valueEnd && (text[value] == ' ' || text[value] == '\t'))
+            gX_U32 endValue = end;
+            while (value < endValue && (text[value] == ' ' || text[value] == '\t'))
                 value++;
-            while (valueEnd > value && (text[valueEnd - 1] == ' '
-                    || text[valueEnd - 1] == '\t'))
-                valueEnd--;
-            if (valueEnd - value > 1 && text[value] == '"'
-                && text[valueEnd - 1] == '"') {
+            while (endValue > value && (text[endValue - 1] == ' '
+                    || text[endValue - 1] == '\t'))
+                endValue--;
+            if (endValue - value > 1 && text[value] == '"'
+                && text[endValue - 1] == '"') {
                 value++;
-                valueEnd--;
+                endValue--;
             }
-            if (valueEnd <= value) return 0;
-            if (valueEnd - value >= cap) return 0;
-            memcpy(out, &text[value], valueEnd - value);
-            out[valueEnd - value] = '\0';
+            if (endValue <= value) return 0;
+            if (valueStart) *valueStart = value;
+            if (valueEnd) *valueEnd = endValue;
             return 1;
         }
         at = end + 1;
@@ -314,31 +331,70 @@ static gX_I1 gX_Model_ObjFindMtlLib(const gX_I8 *text, gX_U32 length,
     return 0;
 }
 
-static gX_I0 gX_Model_AsyncParseMaterial(gX_Model_AsyncSlot *slot,
-    const gX_I8 *objPath, const gX_I8 *text, gX_U32 length)
+static gX_I1 gX_Model_ObjFindMtlLib(const gX_I8 *text, gX_U32 length,
+    gX_I8 *out, gX_U32 cap)
 {
-    gX_I8 mtlName[512];
-    gX_I8 mtlPath[1024];
+    gX_U32 start = 0, end = 0;
+    if (!out || cap == 0) return 0;
+    if (!gX_Model_ObjMtlRange(text, length, &start, &end)) return 0;
+    if (end - start >= cap) return 0;
+    memcpy(out, &text[start], end - start);
+    out[end - start] = '\0';
+    return 1;
+}
+
+static gX_I1 gX_Model_ObjRewriteMtlLib(const gX_I8 *text, gX_U32 length,
+    const gX_I8 *mtlPath, gX_I8 **out, gX_U32 *outLength)
+{
+    gX_U32 start = 0, end = 0;
+    gX_U64 pathLength;
+    gX_U64 newLength;
+    gX_I8 *rewritten;
+    if (!text || !mtlPath || !out || !outLength) return 0;
+    if (!gX_Model_ObjMtlRange(text, length, &start, &end)) return 0;
+    pathLength = strlen((const char *)mtlPath);
+    newLength = (gX_U64)length - (end - start) + pathLength;
+    if (newLength > 0xFFFFFFFFULL) return 0;
+    rewritten = (gX_I8 *)malloc((size_t)newLength + 1);
+    if (!rewritten) return 0;
+    memcpy(rewritten, text, start);
+    memcpy(&rewritten[start], mtlPath, (size_t)pathLength);
+    memcpy(&rewritten[start + pathLength], &text[end],
+        (size_t)(length - end));
+    rewritten[newLength] = '\0';
+    *out = rewritten;
+    *outLength = (gX_U32)newLength;
+    return 1;
+}
+
+static gX_I0 gX_Model_AsyncParseMaterial(gX_Model_AsyncSlot *slot,
+    const gX_I8 *mtlPath)
+{
     tinyobj_material_t *materials = NULL;
     unsigned int count = 0;
-    if (!gX_Model_ObjFindMtlLib(text, length, mtlName, sizeof(mtlName)))
-        return;
-    if (!gX_Model_ObjResolve(objPath, mtlName, mtlPath, sizeof(mtlPath)))
-        return;
+    if (!mtlPath || !mtlPath[0]) return;
     if (tinyobj_parse_mtl_file(&materials, &count, (const char *)mtlPath)
         != TINYOBJ_SUCCESS || count == 0) {
         tinyobj_materials_free(materials, count);
         return;
     }
-    slot->materialValid = 1;
+    slot->materials = (gX_Model_AsyncMaterial *)calloc(count,
+        sizeof(gX_Model_AsyncMaterial));
+    if (!slot->materials) {
+        tinyobj_materials_free(materials, count);
+        return;
+    }
     slot->materialCount = (gX_I32)count;
-    slot->materialDiffuse[0] = materials[0].diffuse[0];
-    slot->materialDiffuse[1] = materials[0].diffuse[1];
-    slot->materialDiffuse[2] = materials[0].diffuse[2];
-    if (materials[0].diffuse_texname && materials[0].diffuse_texname[0])
-        gX_Model_ObjResolve(mtlPath,
-            (const gX_I8 *)materials[0].diffuse_texname,
-            slot->materialDiffuseTex, sizeof(slot->materialDiffuseTex));
+    for (unsigned int i = 0; i < count; i++) {
+        slot->materials[i].diffuse[0] = materials[i].diffuse[0];
+        slot->materials[i].diffuse[1] = materials[i].diffuse[1];
+        slot->materials[i].diffuse[2] = materials[i].diffuse[2];
+        if (materials[i].diffuse_texname && materials[i].diffuse_texname[0])
+            gX_Model_ObjResolve(mtlPath,
+                (const gX_I8 *)materials[i].diffuse_texname,
+                slot->materials[i].texPath,
+                sizeof(slot->materials[i].texPath));
+    }
     tinyobj_materials_free(materials, count);
 }
 
@@ -365,10 +421,22 @@ static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
     fileText[fileLen] = '\0';
 
     gX_Model_ObjData parsed = {0};
-    gX_I32 parseError = gX_Model_ObjParse(fileText, (gX_U32)fileLen, &parsed);
-    if (!parseError)
-        gX_Model_AsyncParseMaterial(slot, loadPath, fileText,
-            (gX_U32)fileLen);
+    gX_I8 mtlName[512];
+    gX_I8 mtlPath[1024];
+    gX_I1 hasMtl = gX_Model_ObjFindMtlLib(fileText, (gX_U32)fileLen,
+        mtlName, sizeof(mtlName))
+        && gX_Model_ObjResolve(loadPath, mtlName, mtlPath, sizeof(mtlPath));
+    gX_I8 *parseText = fileText;
+    gX_U32 parseLength = (gX_U32)fileLen;
+    if (hasMtl) {
+        gX_Model_AsyncParseMaterial(slot, mtlPath);
+        if (!gX_Model_ObjRewriteMtlLib(fileText, (gX_U32)fileLen, mtlPath,
+                &parseText, &parseLength))
+            parseText = fileText;
+    }
+    gX_I32 parseError = gX_Model_ObjParseInternal(parseText, parseLength,
+        &parsed, hasMtl);
+    if (parseText != fileText) free(parseText);
     free(fileText);
     if (parseError) {
         snprintf(slot->errorMsg, sizeof(slot->errorMsg), "OBJ parse/deindex error %d", parseError);
@@ -378,6 +446,7 @@ static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
     slot->positions = parsed.positions;
     slot->normals = parsed.normals;
     slot->texcoords = parsed.texcoords;
+    slot->materialIds = parsed.materialIds;
     slot->vertexCount = parsed.vertexCount;
     slot->triangleCount = parsed.triangleCount;
     gX_AtomicI32_Store(&slot->done, 1);
@@ -483,6 +552,156 @@ gX_I1 gX_Model_AsyncLoadIsDone(const gX_I8 *path)
     return done;
 }
 
+static gX_I32 gX_Model_AsyncMaterialOf(const gX_Model_AsyncSlot *slot,
+    gX_U32 triangle)
+{
+    gX_I32 material;
+    if (!slot->materialIds || slot->materialCount <= 0) return -1;
+    material = slot->materialIds[triangle];
+    if (material < 0 || material >= slot->materialCount) return -1;
+    return material;
+}
+
+//ai: GX-I175 — split async triangles by material so multi-material OBJs keep
+//    the sync loader's material assignment instead of one default mesh.
+static gX_Model gX_Model_AsyncBuildSplit(gX_Model_AsyncSlot *slot,
+    const gX_I8 *path)
+{
+    gX_Model result = {0};
+    gX_U32 triangleCount = slot->triangleCount;
+    gX_I32 materialCount = slot->materialCount;
+    gX_I32 mapCount = materialCount + 1;
+    gX_I32 *materialToMesh = NULL;
+    gX_I32 *triangleMesh = NULL;
+    gX_I32 *meshMaterial = NULL;
+    gX_U32 *triangleCounts = NULL;
+    gX_U32 *triangleUsed = NULL;
+    gX_I32 meshCount = 0;
+    gX_U32 t;
+
+    if (!slot->positions || !slot->normals || !slot->texcoords
+        || triangleCount == 0 || materialCount <= 1)
+        return result;
+
+    materialToMesh = (gX_I32 *)malloc(sizeof(gX_I32) * (size_t)mapCount);
+    triangleMesh = (gX_I32 *)malloc(sizeof(gX_I32) * triangleCount);
+    if (!materialToMesh || !triangleMesh) goto split_fail;
+    for (gX_I32 m = 0; m < mapCount; m++) materialToMesh[m] = -1;
+    for (t = 0; t < triangleCount; t++) {
+        gX_I32 material = gX_Model_AsyncMaterialOf(slot, t);
+        gX_I32 key = material + 1;
+        if (materialToMesh[key] < 0) materialToMesh[key] = meshCount++;
+        triangleMesh[t] = materialToMesh[key];
+    }
+    if (meshCount <= 1) goto split_fail;
+
+    result.transform = gX_Matrix_Identity();
+    result.meshCount = meshCount;
+    result.meshMaterial = (gX_I32 *)calloc((size_t)meshCount, sizeof(gX_I32));
+    result.meshes = (gX_Mesh *)calloc((size_t)meshCount, sizeof(gX_Mesh));
+    result.materialCount = materialCount;
+    result.materials = (gX_Material *)calloc((size_t)materialCount,
+        sizeof(gX_Material));
+    meshMaterial = (gX_I32 *)malloc(sizeof(gX_I32) * (size_t)meshCount);
+    triangleCounts = (gX_U32 *)calloc((size_t)meshCount, sizeof(gX_U32));
+    triangleUsed = (gX_U32 *)calloc((size_t)meshCount, sizeof(gX_U32));
+    if (!result.meshMaterial || !result.meshes || !result.materials
+        || !meshMaterial || !triangleCounts || !triangleUsed)
+        goto split_fail;
+    for (gX_I32 mesh = 0; mesh < meshCount; mesh++) meshMaterial[mesh] = -1;
+    for (gX_I32 key = 0; key < mapCount; key++) {
+        gX_I32 mesh = materialToMesh[key];
+        if (mesh >= 0) meshMaterial[mesh] = key - 1;
+    }
+    for (t = 0; t < triangleCount; t++)
+        triangleCounts[triangleMesh[t]]++;
+    for (gX_I32 mesh = 0; mesh < meshCount; mesh++) {
+        result.meshMaterial[mesh] = meshMaterial[mesh] < 0
+            ? 0 : meshMaterial[mesh];
+        if (result.meshMaterial[mesh] >= result.materialCount)
+            result.meshMaterial[mesh] = 0;
+    }
+    for (gX_I32 mesh = 0; mesh < meshCount; mesh++) {
+        gX_U32 vertexCount = triangleCounts[mesh] * 3;
+        result.meshes[mesh].vertexCount = (gX_I32)vertexCount;
+        result.meshes[mesh].triangleCount = (gX_I32)triangleCounts[mesh];
+        result.meshes[mesh].vertices = (gX_F32 *)malloc(
+            sizeof(gX_F32) * 3 * vertexCount);
+        result.meshes[mesh].normals = (gX_F32 *)malloc(
+            sizeof(gX_F32) * 3 * vertexCount);
+        result.meshes[mesh].texcoords = (gX_F32 *)malloc(
+            sizeof(gX_F32) * 2 * vertexCount);
+        if (!result.meshes[mesh].vertices || !result.meshes[mesh].normals
+            || !result.meshes[mesh].texcoords)
+            goto split_fail;
+    }
+    for (t = 0; t < triangleCount; t++) {
+        gX_I32 mesh = triangleMesh[t];
+        gX_U32 dest = triangleUsed[mesh] * 3;
+        memcpy(&result.meshes[mesh].vertices[dest * 3],
+            &slot->positions[t * 9], sizeof(gX_F32) * 9);
+        memcpy(&result.meshes[mesh].normals[dest * 3],
+            &slot->normals[t * 9], sizeof(gX_F32) * 9);
+        memcpy(&result.meshes[mesh].texcoords[dest * 2],
+            &slot->texcoords[t * 6], sizeof(gX_F32) * 6);
+        triangleUsed[mesh]++;
+    }
+    for (gX_I32 mesh = 0; mesh < meshCount; mesh++)
+        gX_RHI_Mesh_Upload((gX_Mesh *)&result.meshes[mesh], false);
+    for (gX_I32 m = 0; m < materialCount; m++) {
+        result.materials[m] = gX_Material_LoadDefault();
+        if (result.materials[m].maps) {
+            gX_Color color = {
+                (gX_U8)(slot->materials[m].diffuse[0] * 255.0f + 0.5f),
+                (gX_U8)(slot->materials[m].diffuse[1] * 255.0f + 0.5f),
+                (gX_U8)(slot->materials[m].diffuse[2] * 255.0f + 0.5f), 255};
+            result.materials[m].maps[gX_MATERIAL_MAP_ALBEDO].color = color;
+            if (slot->materials[m].texPath[0]) {
+                gX_Texture texture = raylib_Texture_Load(
+                    slot->materials[m].texPath);
+                if (texture.id > 0) {
+                    result.materials[m].maps[gX_MATERIAL_MAP_ALBEDO].texture
+                        = texture;
+                    gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
+                    gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_MIN_FILTER,
+                        gX_RHI_LINEAR_MIPMAP_LINEAR);
+                }
+            }
+        }
+    }
+    if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE,
+            "MODEL_ASYNC_MATERIAL: path=%s count=%d meshes=%d "
+            "diffuse=(%.3f,%.3f,%.3f)",
+            path, materialCount, meshCount, slot->materials[0].diffuse[0],
+            slot->materials[0].diffuse[1], slot->materials[0].diffuse[2]);
+    free(materialToMesh);
+    free(triangleMesh);
+    free(meshMaterial);
+    free(triangleCounts);
+    free(triangleUsed);
+    return result;
+
+split_fail:
+    free(materialToMesh);
+    free(triangleMesh);
+    free(meshMaterial);
+    free(triangleCounts);
+    free(triangleUsed);
+    if (result.meshes) {
+        for (gX_I32 mesh = 0; mesh < result.meshCount; mesh++) {
+            free(result.meshes[mesh].vertices);
+            free(result.meshes[mesh].normals);
+            free(result.meshes[mesh].texcoords);
+        }
+    }
+    free(result.meshes);
+    free(result.meshMaterial);
+    free(result.materials);
+    return (gX_Model){0};
+}
+
 //opencode: retrieve parsed OBJ data (main thread) and create a raylib Model from it.
 //   Must be called after AsyncLoadIsDone returns true. Frees the async slot.
 gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
@@ -509,6 +728,11 @@ gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
         goto cleanup;
     }
 
+    if (slot->materialCount > 1 && slot->materialIds) {
+        result = gX_Model_AsyncBuildSplit(slot, path);
+        if (result.meshCount > 0) goto cleanup;
+    }
+
     // Create raylib Mesh from the parsed vertex data
     rlMesh.vertexCount = (int)slot->vertexCount;
     rlMesh.triangleCount = (int)slot->triangleCount;
@@ -525,16 +749,17 @@ gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
     }
     result = gX_Model_ConvertFromBackend(rlModel);
     if (result.meshCount > 0) {
-        if (slot->materialValid && result.materialCount > 0
-            && result.materials && result.materials[0].maps) {
+        if (slot->materialCount > 0 && slot->materials
+            && result.materialCount > 0 && result.materials
+            && result.materials[0].maps) {
             gX_Color color = {
-                (gX_U8)(slot->materialDiffuse[0] * 255.0f + 0.5f),
-                (gX_U8)(slot->materialDiffuse[1] * 255.0f + 0.5f),
-                (gX_U8)(slot->materialDiffuse[2] * 255.0f + 0.5f), 255};
+                (gX_U8)(slot->materials[0].diffuse[0] * 255.0f + 0.5f),
+                (gX_U8)(slot->materials[0].diffuse[1] * 255.0f + 0.5f),
+                (gX_U8)(slot->materials[0].diffuse[2] * 255.0f + 0.5f), 255};
             result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO].color = color;
-            if (slot->materialDiffuseTex[0]) {
+            if (slot->materials[0].texPath[0]) {
                 gX_Texture texture = raylib_Texture_Load(
-                    slot->materialDiffuseTex);
+                    slot->materials[0].texPath);
                 if (texture.id > 0) {
                     result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO].texture
                         = texture;
@@ -548,8 +773,9 @@ gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path)
                 gX_TraceLog(gX_LOG_NOTICE,
                     "MODEL_ASYNC_MATERIAL: path=%s count=%d "
                     "diffuse=(%.3f,%.3f,%.3f) tex=%d",
-                    path, slot->materialCount, slot->materialDiffuse[0],
-                    slot->materialDiffuse[1], slot->materialDiffuse[2],
+                    path, slot->materialCount, slot->materials[0].diffuse[0],
+                    slot->materials[0].diffuse[1],
+                    slot->materials[0].diffuse[2],
                     result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO]
                         .texture.id > 0 ? 1 : 0);
         }
@@ -564,6 +790,8 @@ cleanup:
     free(slot->positions);
     free(slot->normals);
     free(slot->texcoords);
+    free(slot->materialIds);
+    free(slot->materials);
     pthread_mutex_lock(&gX_modelAsyncMutex);
     memset(slot, 0, sizeof(*slot));
     pthread_mutex_unlock(&gX_modelAsyncMutex);

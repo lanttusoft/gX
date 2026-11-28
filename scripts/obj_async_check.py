@@ -38,6 +38,21 @@ def fixture(path, invalid=False):
             written += len(PAD)
 
 
+def multi_fixture(path):
+    path.with_name("two.mtl").write_text(
+        "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+    with path.open("w") as stream:
+        stream.write("mtllib two.mtl\n"
+                     "usemtl red\n"
+                     "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+                     "usemtl blue\n"
+                     "v 2 0 0\nv 3 0 0\nv 2 1 0\nf 4 5 6\n")
+        written = stream.tell()
+        while written < TARGET:
+            stream.write(PAD)
+            written += len(PAD)
+
+
 def run_case(root, model, shots, queue_fail=False):
     environment = {
         "GX_FIXED_DT": "0.0166666667",
@@ -104,6 +119,19 @@ def main():
                 or "tex=1" not in after:
             raise RuntimeError("async sidecar material was not applied")
 
+        shots = run / "multi"
+        shots.mkdir()
+        multi_fixture(model / "multi.obj")
+        log = run_case(root, "multi.obj", shots)
+        if "Assertion" in log or "Model async load FAILED" in log:
+            raise RuntimeError("multi-material async load failed")
+        if "MODEL_ASYNC_MATERIAL: path=" not in log \
+                or "count=2" not in log or "meshes=2" not in log:
+            raise RuntimeError("multi-material async split missing")
+        if "Model async load completed" not in log \
+                or "(2 meshes)" not in log:
+            raise RuntimeError("multi-material async did not publish two meshes")
+
         shots = run / "negative"
         shots.mkdir()
         log = run_case(root, "large_bad.obj", shots)
@@ -135,7 +163,7 @@ def main():
 
         print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
               "async=1/1 terminal_starts=1 geometry_only=1 "
-              "material=1 queue_fallback=1")
+              "material=1 multi=2 queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)
