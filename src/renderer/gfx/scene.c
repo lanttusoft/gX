@@ -1923,8 +1923,10 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
                     //ai: GX-I175 — per-mesh sync OBJ split witness.
                     if (guestMeshTrace)
                         gX_TraceLog_GFX(gX_LOG_INFO,
-                            "GUEST_MESH: index=%d verts=%d tris=%d",
-                            mi, mesh->vertexCount, mesh->triangleCount);
+                            "GUEST_MESH: index=%d verts=%d tris=%d "
+                            "material=%d", mi, mesh->vertexCount,
+                            mesh->triangleCount,
+                            probe.meshMaterial ? probe.meshMaterial[mi] : -1);
                     for (gX_I32 vi = 0; vi < mesh->vertexCount; vi++) {
                         gX_F32 x = mesh->vertices[vi * 3 + 0];
                         gX_F32 y = mesh->vertices[vi * 3 + 1];

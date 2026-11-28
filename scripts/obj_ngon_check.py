@@ -21,6 +21,8 @@ OUT = audit.SCRATCH / "obj_ngon_check"
 SPAWN_RE = re.compile(
     r"GUEST: spawned \d+ x '.*' \(verts (\d+), meshes (\d+),")
 MESH_RE = re.compile(r"GUEST_MESH: index=(\d+) verts=(\d+) tris=(\d+)")
+MESH_MAT_RE = re.compile(
+    r"GUEST_MESH: index=(\d+) verts=(\d+) tris=(\d+) material=(-?\d+)")
 
 
 def positive_fixture(path):
@@ -63,6 +65,16 @@ def many_mtl_fixture(obj_path, mtl_path):
     obj_path.write_text(
         f"mtllib {mtl_path.resolve()}\n"
         "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
+def multi_mtl_fixture(obj_path, mtl_path):
+    mtl_path.write_text(
+        "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+    obj_path.write_text(
+        f"mtllib {mtl_path.resolve()}\nusemtl red\n"
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+        "usemtl blue\n"
+        "v 2 0 0\nv 3 0 0\nv 2 1 0\nf 4 5 6\n")
 
 
 def texture_fixture(obj_path, mtl_path):
@@ -189,6 +201,23 @@ def main():
             raise RuntimeError(
                 f"many-MTL arm published wrong geometry: {spawn[-1:]}")
 
+        shots = run / "multi_mtl"
+        shots.mkdir()
+        multi_mtl_fixture(model / "multi_mtl.obj", model / "multi_mtl.mtl")
+        log = run_case(root, "multi_mtl.obj", shots, "multi_mtl")
+        if "Assertion" in log:
+            raise RuntimeError("multi-MTL sync arm aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (6, 2):
+            raise RuntimeError(
+                f"multi-MTL arm published wrong geometry: {spawn[-1:]}")
+        material_rows = {int(index): (int(verts), int(tris), int(material))
+                         for index, verts, tris, material
+                         in MESH_MAT_RE.findall(log)}
+        if material_rows.get(0) != (3, 1, 0) \
+                or material_rows.get(1) != (3, 1, 1):
+            raise RuntimeError(f"multi-MTL mesh materials wrong: {material_rows}")
+
         shots = run / "textured"
         shots.mkdir()
         texture_fixture(model / "textured.obj", model / "textured.mtl")
@@ -200,6 +229,12 @@ def main():
             raise RuntimeError("sync texture ownership trace missing")
         if "MODEL_TEXTURE_UNLOAD: count=4" not in log:
             raise RuntimeError("sync texture ownership unload missing")
+        texture_ids = re.findall(
+            r"MODEL_TEXTURE_ID: id=(\d+) default=(\d+)", log)
+        if len(texture_ids) < 4 or any(
+                int(texture_id) == 0 or texture_id == default
+                for texture_id, default in texture_ids):
+            raise RuntimeError(f"sync texture identity wrong: {texture_ids}")
         spawn = SPAWN_RE.findall(log)
         if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
             raise RuntimeError(
@@ -209,7 +244,8 @@ def main():
               f"verts={verts} meshes={meshes} "
               f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]} "
               "invalid_index=0/0 zero_index=0/0 overlong=0/0 "
-              "mtl_long=1 mtl_grow=1 texture_owner=4")
+              "mtl_long=1 mtl_grow=1 texture_owner=4 "
+              "mesh_materials=0,1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_NGON_CHECK: FAIL — {error}", file=sys.stderr)

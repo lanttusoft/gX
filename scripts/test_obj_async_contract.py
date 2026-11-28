@@ -125,6 +125,11 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("prefix_fixture", GATE)
         self.assertIn("prefix_parity=1", GATE)
         self.assertIn("following material run", WRAPPER)
+        self.assertIn("MODEL_ASYNC_SPLIT", WRAPPER)
+        self.assertIn("SPLIT_RE", GATE)
+        self.assertIn("SCALE_RE", GATE)
+        self.assertIn("TEXTURE_ID_RE", GATE)
+        self.assertIn("MODEL_TEXTURE_ID", GATE)
 
     def test_gate_is_registered(self):
         self.assertIn("[gate.obj-async]", MANIFEST)

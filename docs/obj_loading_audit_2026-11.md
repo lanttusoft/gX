@@ -113,6 +113,10 @@ MTL/upload/material parity rows above.
   all four; the sync textured arm owns the same four.
 - `obj-async-check` prefix arm — a leading face before `usemtl blue` takes the
   following blue material, publishes one mesh and reports the blue diffuse.
+- strengthened gate rows — sync multi-MTL materials `(3,1,0)/(3,1,1)`, async
+  split rows with the same material pairing, `MODEL_TEXTURE_ID` IDs distinct
+  from the default texture, exact async scales `1.2/0.4`, and terminal
+  post-failure state.
 - `make obj-alloc-check` — each of the eight sync builder allocation
   positions is injected in turn; every fault reports the injection and
   `OBJ build allocation failed`, keeps `verts=0 meshes=0` and writes no
@@ -215,7 +219,10 @@ MTL/upload/material parity rows above.
   shininess and diffuse/specular/bump/displacement paths; the async apply path
   fills the same raylib map slots as `ProcessMaterialsOBJ` and owns each
   loaded texture. Unassigned triangle runs resolve to the following material
-  (or zero) before splitting.
+  (or zero) before splitting. Zero-mesh backend results are unloaded before
+  guest fallback/failure.
+- `scripts/obj_ngon_check.py` / `scripts/obj_async_check.py`: material-ID,
+  texture-identity, exact-scale and post-failure assertions.
 - `scripts/obj_alloc_check.py` and `scripts/test_obj_alloc_contract.py`:
   inject all eight builder positions, both material positions and all 32
   parser positions, require no published geometry or leaks, and pin the
@@ -256,11 +263,15 @@ raylib specular/metalness slot, normal/bump with shininess, emission and
 height/displacement textures. Unassigned face runs join the following material
 run (or material zero at the end), matching the sync loader's mesh merge.
 
-**Open:** the gates should assert per-mesh triangle/material IDs, non-default
-texture identity, exact scale and post-failure state.
+**No open audit finding.** The gates now assert sync multi-MTL mesh materials
+`(3,1,0)/(3,1,1)`, async split rows, non-default texture identities, exact
+async scales `1.2/0.4`, and the terminal failure states. A zero-mesh backend
+result is unloaded before guest fallback or failure, so fallback material maps
+cannot leak.
 
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
-asset committed. All OBJ-01..10 rows above are fixed; the post-fix audit above
-lists the remaining gate-coverage follow-ups.
+asset committed. All OBJ-01..10 rows and the post-fix audit follow-ups are
+closed. Full `make check` with the pinned proofs checkout remains the release
+admission step outside this workstream.

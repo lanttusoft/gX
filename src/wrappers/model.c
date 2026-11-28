@@ -871,6 +871,14 @@ static gX_Model gX_Model_AsyncBuildSplit(gX_Model_AsyncSlot *slot,
             path, materialCount, meshCount, slot->materials[0].diffuse[0],
             slot->materials[0].diffuse[1], slot->materials[0].diffuse[2],
             result.ownedTextureCount);
+    if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE")) {
+        for (gX_I32 mesh = 0; mesh < meshCount; mesh++)
+            gX_TraceLog(gX_LOG_NOTICE,
+                "MODEL_ASYNC_SPLIT: mesh=%d verts=%d tris=%d material=%d",
+                mesh, result.meshes[mesh].vertexCount,
+                result.meshes[mesh].triangleCount,
+                result.meshMaterial[mesh]);
+    }
     if (getenv("GX_T_MODEL_TEXTURE_TRACE"))
         gX_TraceLog(gX_LOG_NOTICE, "MODEL_TEXTURE_OWN: path=%s count=%d",
             path, result.ownedTextureCount);
@@ -1230,6 +1238,9 @@ static gX_I1 gX_Model_TrackOwnedTexture(gX_Model *model, gX_U32 textureID) {
     if (!grown) return 0;
     model->ownedTextureIDs = grown;
     model->ownedTextureIDs[model->ownedTextureCount++] = textureID;
+    if (getenv("GX_T_MODEL_TEXTURE_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE,
+            "MODEL_TEXTURE_ID: id=%u default=%u", textureID, defaultTexture);
     return 1;
 }
 
@@ -1282,6 +1293,9 @@ gX_Model gX_Model_Load(const gX_I8 *path) {
     //opencode: v0.3.8 - guest fallback: registered guest roots may carry the
     //   model when gX's own resources lack it (loaded from GX_ASSETS dirs)
     if (modell.meshCount == 0) {
+        //ai: GX-I175 — a zero-mesh backend result may still own fallback maps.
+        gX_Model_Unload(gX_Model_ConvertFromBackend(modell));
+        modell = (Model){0};
         const gX_I8 *guest = gX_Path_GuestFallback("model", loadPath);
         if (guest) {
             gX_TraceLog(gX_LOG_INFO, "MODEL: guest fallback '%s' -> '%s'", loadPath ? loadPath : "?", guest);
@@ -1289,6 +1303,8 @@ gX_Model gX_Model_Load(const gX_I8 *path) {
         }
     }
     if (modell.meshCount == 0) {
+        gX_Model_Unload(gX_Model_ConvertFromBackend(modell));
+        modell = (Model){0};
         gX_TraceLog(gX_LOG_WARNING, "MODEL: Failed to load '%s' — check file exists and format", path ? path : "null");
         return (gX_Model){0};
     }

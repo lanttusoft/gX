@@ -22,6 +22,10 @@ PAD = "# " + "x" * 1020 + "\n"
 TARGET = 5_300_000
 SPAWN_RE = re.compile(
     r"GUEST: spawned \d+ x '.*' \(verts (\d+), meshes (\d+),")
+SPLIT_RE = re.compile(
+    r"MODEL_ASYNC_SPLIT: mesh=(\d+) verts=(\d+) tris=(\d+) material=(\d+)")
+SCALE_RE = re.compile(r"MODEL_ASYNC_SCALE: .* scale=([0-9.]+)")
+TEXTURE_ID_RE = re.compile(r"MODEL_TEXTURE_ID: id=(\d+) default=(\d+)")
 
 
 def fixture(path, invalid=False):
@@ -163,6 +167,14 @@ def main():
             raise RuntimeError("async normal/tangent preparation missing")
         if "MODEL_TEXTURE_UNLOAD: count=1" not in log:
             raise RuntimeError("async texture ownership unload missing")
+        texture_ids = TEXTURE_ID_RE.findall(log)
+        if not texture_ids or any(
+                int(texture_id) == 0 or texture_id == default
+                for texture_id, default in texture_ids):
+            raise RuntimeError(f"async texture identity wrong: {texture_ids}")
+        scales = [float(value) for value in SCALE_RE.findall(log)]
+        if not any(abs(value - 1.2) < 1e-4 for value in scales):
+            raise RuntimeError(f"async scale wrong: {scales}")
 
         shots = run / "multi"
         shots.mkdir()
@@ -178,6 +190,15 @@ def main():
         if "Model async load completed" not in log \
                 or "(2 meshes)" not in log:
             raise RuntimeError("multi-material async did not publish two meshes")
+        split_rows = {int(mesh): (int(verts), int(tris), int(material))
+                      for mesh, verts, tris, material
+                      in SPLIT_RE.findall(log)}
+        if split_rows.get(0) != (3, 1, 0) \
+                or split_rows.get(1) != (3, 1, 1):
+            raise RuntimeError(f"multi-material mesh rows wrong: {split_rows}")
+        scales = [float(value) for value in SCALE_RE.findall(log)]
+        if not any(abs(value - 0.4) < 1e-4 for value in scales):
+            raise RuntimeError(f"multi-material scale wrong: {scales}")
 
         for tag, failure_env, failure_text in (
             ("mtl_fail", {"GX_T_MODEL_ASYNC_MTL_FAIL": "1"},

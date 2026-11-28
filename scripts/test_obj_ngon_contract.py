@@ -75,6 +75,14 @@ class ObjNgonContract(unittest.TestCase):
         self.assertIn("MODEL_TEXTURE_UNLOAD", WRAPPER)
         self.assertIn("texture_fixture", GATE)
         self.assertIn("texture_owner=4", GATE)
+        self.assertIn("MESH_MAT_RE", GATE)
+        self.assertIn("MODEL_TEXTURE_ID", GATE)
+        self.assertIn("multi_mtl_fixture", GATE)
+        self.assertIn("mesh_materials=0,1", GATE)
+        self.assertIn("zero-mesh backend result may still own fallback maps",
+                      WRAPPER)
+        self.assertIn("gX_Model_Unload(gX_Model_ConvertFromBackend(modell))",
+                      WRAPPER)
 
     def test_empty_declarations_and_probe_cycles_are_bounded(self):
         self.assertIn("if (n == 0) return 0;", TINYOBJ)
