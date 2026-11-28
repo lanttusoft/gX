@@ -654,6 +654,26 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
             s_target.z + s_dist * cosf(radP) * cosf(radY));
         camera.camera3D.target = s_target;
         camera.camera3D.up = gX_Showcase_V3(0.0f, 1.0f, 0.0f);
+        //ai: GX-I176 C11 — deterministic view roll for the planar registration
+        //    witness; the default orbit keeps an upright up vector.
+        {
+            const gX_I8 *rollHook = getenv("GX_CAM_ROLL");
+            if (rollHook && rollHook[0]) {
+                gX_F32 angle = (gX_F32)atof(rollHook) * gX_DEG2RAD;
+                gX_F32v3 forward = gX_F32v3_Normalize(
+                    gX_F32v3_Sub(camera.camera3D.target,
+                        camera.camera3D.position));
+                gX_F32v3 up = camera.camera3D.up;
+                gX_F32v3 right = gX_F32v3_Cross(forward, up);
+                gX_F32 c = cosf(angle);
+                gX_F32 s = sinf(angle);
+                gX_F32 d = gX_F32v3_Dot(forward, up);
+                camera.camera3D.up = gX_F32v3_Normalize((gX_F32v3){
+                    up.x * c + right.x * s + forward.x * d * (1.0f - c),
+                    up.y * c + right.y * s + forward.y * d * (1.0f - c),
+                    up.z * c + right.z * s + forward.z * d * (1.0f - c)});
+            }
+        }
         //opencode: matrix-only wide-FOV override frames the directional sun
         //   together with the stage; unset runs retain their existing FOV.
         {

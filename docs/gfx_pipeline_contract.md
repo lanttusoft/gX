@@ -221,7 +221,9 @@ presentation / overlays / output
   `GX_PLANAR_VIEW` presents only a validated current plane-0 capture at the
   capture's own extent; a rejected tuple leaves the composite, and the
   diagnostic traces scene/capture/generation/valid/source/dest. The planar-sky
-  gate repeats full frames pixelwise and covers the stale fallback.
+  gate repeats full frames pixelwise, covers the stale fallback, and adds an
+  18° rolled-camera `961x601` arm with a mirror-VP landmark oracle, a CPU
+  main-VP direct/ghost oracle, finite plane depth and asymmetric sky.
   Point-shadow captures use the canonical 90-degree face projection; owned
   cubemap FBOs carry a temporary color attachment; the raymarch face API uses
   one face-sized ortho quad. `cube-projection-check` covers both.

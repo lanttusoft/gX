@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DRAW = (ROOT / "src" / "renderer" / "gfx" / "draw.c").read_text()
 PIPELINE = (ROOT / "src" / "renderer" / "gfx" / "gfx_pipeline.c").read_text()
+SHOWCASE = (ROOT / "src" / "renderer" / "gfx" / "showcase.c").read_text()
 GATE = (ROOT / "scripts" / "planar_sky_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
 
@@ -50,6 +51,17 @@ class PlanarSkyContract(unittest.TestCase):
         self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", GATE)
         self.assertIn("assert_stale", GATE)
         self.assertIn("[gate.planar-sky]", MANIFEST)
+
+    def test_rolled_odd_aspect_oracle_is_gated(self):
+        self.assertIn("GX_CAM_ROLL", SHOWCASE)
+        self.assertIn("GX_CAM_ROLL", GATE)
+        self.assertIn("rolled_check", GATE)
+        self.assertIn("ORACLEDUMP", GATE)
+        self.assertIn("PLANAR_DEPTH_STATS", GATE)
+        self.assertIn("markerError", GATE)
+        self.assertIn("ghost_left", GATE)
+        self.assertIn("ROLL_WIDTH = 961", GATE)
+        self.assertIn("repeat=pixelwise stale=fallback", GATE)
 
 
 if __name__ == "__main__":

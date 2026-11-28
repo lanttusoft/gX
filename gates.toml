@@ -1492,8 +1492,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/planar_sky_check.py", "scripts/test_planar_sky_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/reflection.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "resources/shader/sky_new.frag", "resources/tools/gfx_showcase.json"]
-description = "The planar mirror RT draws its sky with the mirrored camera and the GX_PLANAR_VIEW diagnostic presents only a validated current plane-0 capture at its own extent. The exact repeat is pixelwise, the stale-fail arm stays on the composite, and the GX_T_PLANAR_SKY_LEGACY main-camera control is ground-coloured in the same ROI."
+inputs = ["scripts/planar_sky_check.py", "scripts/test_planar_sky_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/reflection.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/showcase.c", "src/renderer/gfx/scene.c", "resources/shader/sky_new.frag", "resources/tools/gfx_showcase.json"]
+description = "The planar mirror RT draws its sky with the mirrored camera and the GX_PLANAR_VIEW diagnostic presents only a validated current plane-0 capture at its own extent. The exact repeat is pixelwise, the stale-fail arm stays on the composite, an 18-degree rolled 961x601 arm matches a mirror-VP landmark and a CPU main-VP direct/ghost oracle with finite plane depth, and the GX_T_PLANAR_SKY_LEGACY main-camera control is ground-coloured in the same ROI."
 
 #ai: GX-I176 C01 — capture geometry must not read main-view screen-space inputs.
 [gate.capture-screen-space]

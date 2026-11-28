@@ -633,6 +633,14 @@ frames pixelwise (`max=0`), requires the frame-30 trace to be current at
 960x600, and runs `GX_T_PLANAR_CAPTURE_FAIL=0` to prove the stale arm is
 pixel-identical to the normal composite.
 
+`GX_CAM_ROLL` adds a deterministic view roll without changing the default
+orbit. The rolled arm runs 18° at `961x601`: the mirror-RT magenta landmark
+projects within 1.97 px of the logged mirror-VP oracle, the composite direct
+and reflected-ghost left edges are within 0.14 px of a CPU main-VP reflected-
+cube oracle, the sky patch is asymmetric (25.8/62.0 channel spread), and the
+plane depth is finite at the odd extent. Both rolled view and scene frames
+repeat pixelwise.
+
 ## gxmath rotation convention (oracle-critical)
 
 `gX_Matrix_RotateXYZ` stores the Rz·Ry·Rx layout row-major; transforms use
