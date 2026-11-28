@@ -35,7 +35,7 @@ ranges of later objects.
 | OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | **Fixed for count/upload arithmetic:** a terminal async parse failure clears `loadAsap`, reports once and frees the slot; `gX_Model_ObjCountsValid` bounds triangle-soup counts and 3/2/4-component buffer products. |
 | OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | **Fixed:** the async worker passes `TINYOBJ_FLAG_NO_MTL`; `newmtl` names are bounded by the line; material growth/string duplication failures unwind through `TINYOBJ_ERROR_OUT_OF_MEMORY`; and hash-table creation/growth is checked and transactional. |
 | OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | **Fixed:** async and sync paths require `vertexCount <= 0x7FFFFFFF/3` and fit the 3/2/4-component allocations; the sync loader validates every mesh count before allocating buffers. |
-| OBJ-08 | P2 | Sync/async material behaviour differs: sync uses sidecar MTL/textures and CWD, async produces one default-material mesh. | Open. |
+| OBJ-08 | P2 | Sync/async material behaviour differs: sync uses sidecar MTL/textures and CWD, async produces one default-material mesh. | **Partially fixed:** the async worker resolves `mtllib` relative to the resolved OBJ path, parses it with an absolute MTL path, and the main thread applies the first material's diffuse color/texture (with mipmaps). Multi-material OBJs still use one mesh/first material. |
 | OBJ-09 | P2 | The 5 MB async threshold is not global; the guest probe is synchronous, and queue admission can leave a stale pending flag. | **Partially fixed:** the threshold uses the resolved override/guest file size; admission rejection now clears the slot and falls back to the sync loader instead of a stale pending flag. The guest probe remains synchronous. |
 | OBJ-10 | P1 | The first-corner fan reverses/hides some triangles on concave rings; the reported export had 304 mixed projected-fan rings. | **Fixed:** triangulation now keeps the raw ring and ear-clips concave faces against projected positions, preserving ring winding and falling back to the legacy fan for convex/degenerate rings. The native C-shape contract requires six positive-area triangles summing to the polygon area. |
 
@@ -91,6 +91,9 @@ pre-existing MTL/upload/material parity rows above.
   `0x7FFFFFFF/3` boundary, rejects 0/1/2/4/`0x7FFFFFFF`/boundary+1.
 - `obj-async-check` forced-admission arm — no async start, trace
   `async admission rejected`, sync fallback loads 3 vertices / 1 mesh.
+- `obj-async-check` material arm — async sidecar `red.mtl` yields
+  `MODEL_ASYNC_MATERIAL ... count=1 diffuse=(1.000,0.000,0.000) tex=1`
+  and the mesh completes.
 - `--test-only` concave C-shape — six emitted triangles, every signed area
   positive, area sum 7.0; the legacy fan has a negative triangle.
 - `--test-only` zero/negative index — `f 0 1 2` and `f -4 1 2` are rejected
@@ -132,6 +135,9 @@ pre-existing MTL/upload/material parity rows above.
   convex/degenerate fan fallback.
 - `fixIndex(0)` now returns the invalid sentinel; the zero/negative index
   arms reject before any geometry is published.
+- Async material parity: the worker resolves `mtllib` against the resolved
+  OBJ path, parses it with an absolute path, and the main thread applies the
+  first material's diffuse color/texture with mipmaps.
 
 ## Scope
 

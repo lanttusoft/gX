@@ -25,9 +25,11 @@ SPAWN_RE = re.compile(
 
 
 def fixture(path, invalid=False):
+    texture = audit.ROOT / "resources/texture/misc/testcard.png"
+    path.with_name("red.mtl").write_text(
+        f"newmtl red\nKd 1 0 0\nmap_Kd {texture}\n")
     with path.open("w") as stream:
-        stream.write("mtllib missing.mtl\n")
-        stream.write("o async\n")
+        stream.write("mtllib red.mtl\nusemtl red\no async\n")
         stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\n")
         stream.write("f 1 2 99\n" if invalid else "f 1 2 3\n")
         written = stream.tell()
@@ -44,6 +46,7 @@ def run_case(root, model, shots, queue_fail=False):
         "GX_T_FOG": "0",
         "GX_T_SSAO": "0",
         "GX_T_GUEST_MESH_TRACE": "1",
+        "GX_T_MODEL_ASYNC_MATERIAL_TRACE": "1",
         "GX_ASSETS": str(root),
     }
     if queue_fail:
@@ -95,6 +98,11 @@ def main():
             raise RuntimeError("async worker still parsed mtllib")
         if "Model async load FAILED" in log:
             raise RuntimeError("positive async load failed")
+        if "MODEL_ASYNC_MATERIAL: path=" not in after \
+                or "count=1" not in after \
+                or "diffuse=(1.000,0.000,0.000)" not in after \
+                or "tex=1" not in after:
+            raise RuntimeError("async sidecar material was not applied")
 
         shots = run / "negative"
         shots.mkdir()
@@ -127,7 +135,7 @@ def main():
 
         print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
               "async=1/1 terminal_starts=1 geometry_only=1 "
-              "queue_fallback=1")
+              "material=1 queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)

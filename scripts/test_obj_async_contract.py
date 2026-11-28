@@ -27,6 +27,16 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("TINYOBJ_FLAG_TRIANGULATE | TINYOBJ_FLAG_NO_MTL",
                       WRAPPER)
 
+    def test_async_sidecar_material_is_applied(self):
+        self.assertIn("gX_Model_AsyncParseMaterial", WRAPPER)
+        self.assertIn("gX_Model_ObjFindMtlLib", WRAPPER)
+        self.assertIn("gX_Model_ObjResolve", WRAPPER)
+        self.assertIn("MODEL_ASYNC_MATERIAL", WRAPPER)
+        self.assertIn("GX_T_MODEL_ASYNC_MATERIAL_TRACE", WRAPPER)
+        self.assertIn("material=1", GATE)
+        self.assertIn("diffuse=(1.000,0.000,0.000)", GATE)
+        self.assertIn("tex=1", GATE)
+
     def test_threshold_uses_the_resolved_guest_path(self):
         self.assertIn("gfx_model_file_size", GFX_MODEL)
         self.assertIn("gX_Path_GuestFallback(\"model\", path)", GFX_MODEL)
