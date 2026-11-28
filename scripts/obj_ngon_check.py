@@ -255,8 +255,11 @@ def main():
                 log):
             if material == "0":
                 map_ids[slot] = int(texture_id)
+        default_ids = {int(default) for _, default in texture_ids}
         if set(map_ids) != {"albedo", "metalness", "normal", "height"} \
-                or any(value == 0 for value in map_ids.values()) \
+                or not default_ids \
+                or any(value == 0 or value in default_ids
+                       for value in map_ids.values()) \
                 or len(set(map_ids.values())) != 4:
             raise RuntimeError(f"sync map identities wrong: {map_ids}")
         spawn = SPAWN_RE.findall(log)
