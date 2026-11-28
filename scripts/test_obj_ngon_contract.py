@@ -45,6 +45,16 @@ class ObjNgonContract(unittest.TestCase):
         self.assertNotIn("nextShapeEnd = objAttributes.num_face_num_verts",
                          RMODELS)
 
+    def test_mtl_names_and_allocations_are_bounded(self):
+        self.assertIn("tinyobj_mtl_dup_field", TINYOBJ)
+        self.assertIn("skip_space(&token)", TINYOBJ)
+        self.assertIn("goto mtl_oom", TINYOBJ)
+        self.assertIn("tinyobj_material_free_fields", TINYOBJ)
+        self.assertIn("if (!d) return NULL;", TINYOBJ)
+        self.assertIn("if (!dst) return NULL;", TINYOBJ)
+        self.assertNotIn("char namebuf[4096]", TINYOBJ)
+        self.assertNotIn('sscanf(token, "%s", namebuf)', TINYOBJ)
+
     def test_sync_gate_requires_the_split(self):
         self.assertIn("GX_T_GUEST_MESH_TRACE", SCENE)
         self.assertIn("GUEST_MESH: index=%d verts=%d tris=%d", SCENE)
@@ -53,6 +63,8 @@ class ObjNgonContract(unittest.TestCase):
         self.assertIn("(135, 45)", GATE)
         self.assertIn("invalid_index_fixture", GATE)
         self.assertIn("overlong_declaration_fixture", GATE)
+        self.assertIn("long_mtl_fixture", GATE)
+        self.assertIn("mtl_long=1", GATE)
         self.assertIn("[gate.obj-ngon]", MANIFEST)
 
 

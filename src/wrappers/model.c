@@ -64,6 +64,7 @@
 
 typedef struct gX_Model_AsyncSlot {
     gX_I8  path[512];
+    gX_I8  loadPath[1024];
     gX_I1  busy;
     gX_AtomicI32 done;
     // Parsed data (filled by worker thread, consumed by main thread)
@@ -117,8 +118,11 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
     unsigned int shapeCount = 0;
     tinyobj_material_t *materials = NULL;
     unsigned int materialCount = 0;
+    //ai: GX-I175 — the async worker is geometry-only; never resolve mtllib
+    //    against the worker's CWD or a stale guest path.
     int ret = tinyobj_parse_obj(&attrib, &shapes, &shapeCount, &materials,
-        &materialCount, text, length, TINYOBJ_FLAG_TRIANGULATE);
+        &materialCount, text, length,
+        TINYOBJ_FLAG_TRIANGULATE | TINYOBJ_FLAG_NO_MTL);
     tinyobj_shapes_free(shapes, shapeCount);
     tinyobj_materials_free(materials, materialCount);
     if (ret != TINYOBJ_SUCCESS) {
@@ -205,17 +209,7 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
 static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
 {
     gX_Model_AsyncSlot *slot = (gX_Model_AsyncSlot*)arg;
-    gX_I8 resolved[1024];
-    const gX_I8 *loadPath = slot->path;
-    gX_I32 overrideResult = gX_Path_ResolveOverride("model", slot->path,
-        resolved, sizeof(resolved));
-    if (overrideResult < 0) {
-        snprintf(slot->errorMsg, sizeof(slot->errorMsg),
-            "Refused unsafe asset path %.200s", slot->path);
-        gX_AtomicI32_Store(&slot->done, 1);
-        return NULL;
-    }
-    if (overrideResult > 0) loadPath = resolved;
+    const gX_I8 *loadPath = slot->loadPath[0] ? slot->loadPath : slot->path;
     // Read the file into memory
     FILE *f = fopen(loadPath, "rb");
     if (!f) { snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot open %.200s", loadPath); gX_AtomicI32_Store(&slot->done, 1); return NULL; }
@@ -278,6 +272,25 @@ gX_I0 gX_Model_AsyncLoadStart(const gX_I8 *path)
     }
     pthread_mutex_unlock(&gX_modelAsyncMutex);
     if (!slot) { gX_TraceLog(gX_LOG_WARNING, "MODEL: async queue full"); return; }
+    {
+        gX_I8 resolved[1024];
+        gX_I32 overrideResult = gX_Path_ResolveOverride("model", path,
+            resolved, sizeof(resolved));
+        if (overrideResult < 0) {
+            snprintf(slot->errorMsg, sizeof(slot->errorMsg),
+                "Refused unsafe asset path %.200s", path);
+            gX_AtomicI32_Store(&slot->done, 1);
+            return;
+        }
+        if (overrideResult > 0) {
+            snprintf((char *)slot->loadPath, sizeof(slot->loadPath), "%s",
+                (const char *)resolved);
+        } else {
+            const gX_I8 *guest = gX_Path_GuestFallback("model", path);
+            snprintf((char *)slot->loadPath, sizeof(slot->loadPath), "%s",
+                guest ? (const char *)guest : (const char *)path);
+        }
+    }
     if (!gX_Model_EnsurePool()) {
         snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot create async pool");
         gX_AtomicI32_Store(&slot->done, 1);

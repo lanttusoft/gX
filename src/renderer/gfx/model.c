@@ -1005,6 +1005,22 @@ static gX_I64 localFileSize(const gX_I8 *path) {
     return (gX_I64)st.st_size;
 }
 
+//ai: GX-I175 — the async threshold must use the file the loader will actually
+//    open, including the external override and guest-root fallback.
+static gX_I64 gfx_model_file_size(const gX_I8 *path) {
+    if (!path || !path[0]) return -1;
+    gX_I8 resolved[1024];
+    gX_I32 overrideResult = gX_Path_ResolveOverride("model", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return -1;
+    if (overrideResult > 0) return localFileSize(resolved);
+    gX_I64 size = localFileSize(path);
+    if (size >= 0) return size;
+    const gX_I8 *guest = gX_Path_GuestFallback("model", path);
+    if (guest) return localFileSize(guest);
+    return -1;
+}
+
 //opencode: per-face grass-block split — injects vertex colors into
 //   colorless meshes when params.useTopTint is set: +Y-normal verts take
 //   albedoTintTop, the rest take albedoTint (absolute 0-255; the draw
@@ -1271,7 +1287,7 @@ static gX_I0 gfx_model_decode_gltf_color_maps(gX_RendererGFX_Model *model)
 gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
     gfx_model_mesh_bounds_clear(model);
     //opencode: warn on large model files (>5 MB) that may cause raylib to softlock
-    gX_I64 fileSize = localFileSize(model->path);
+    gX_I64 fileSize = gfx_model_file_size(model->path);
     if (fileSize > gX_GFX_MODEL_SIZE_WARN) {
         gX_TraceLog_GFX(gX_LOG_WARNING, "Loading large model (%lld MB): %s — raylib may hang for several seconds",
             (long long)(fileSize / (1024 * 1024)), model->path);
@@ -1867,6 +1883,13 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
                         }
                         model->params.hasGlossMap = false;
                     }
+                } else {
+                    //ai: GX-I175 — a terminal async failure must not leave
+                    //    loadAsap set; otherwise the next frame requeues it.
+                    model->loadAsap = false;
+                    gX_TraceLog_GFX(gX_LOG_WARNING,
+                        "Model async load FAILED: %s — freeing slot",
+                        model->path);
                 }
             }
             // Still loading — skip this frame

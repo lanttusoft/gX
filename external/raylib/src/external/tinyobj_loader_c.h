@@ -83,6 +83,8 @@ typedef struct {
 
 
 #define TINYOBJ_FLAG_TRIANGULATE (1 << 0)
+//ai: GX-I175 — async geometry parsing must not open mtllib from the worker's CWD.
+#define TINYOBJ_FLAG_NO_MTL (1 << 1)
 
 #define TINYOBJ_INVALID_INDEX (0x80000000)
 
@@ -475,6 +477,7 @@ static char *my_strdup(const char *s, unsigned int max_length) {
 
   /* trim line ending and append '\0' */
   d = (char *)TINYOBJ_MALLOC(len + 1); /* + '\0' */
+  if (!d) return NULL;
   memcpy(d, s, (unsigned int)(len));
   d[len] = '\0';
 
@@ -513,9 +516,19 @@ char *dynamic_fgets(char **buf, unsigned int *size, FILE *file) {
   }
 
   do {
+    char *grown;
     old_size = *size;
+    if (*size > 0x7FFFFFFFu / 2u) {
+      *buf = NULL;
+      return NULL;
+    }
     *size *= 2;
-    *buf = (char*)TINYOBJ_REALLOC(*buf, *size);
+    grown = (char*)TINYOBJ_REALLOC(*buf, *size);
+    if (!grown) {
+      *buf = NULL;
+      return NULL;
+    }
+    *buf = grown;
     offset = &((*buf)[old_size - 1]);
 
     ret = fgets(offset, (int)(old_size + 1), file);
@@ -716,13 +729,48 @@ static long hash_table_get(const char* name, hash_table_t* hash_table)
   return ret->value;
 }
 
+static void tinyobj_material_free_fields(tinyobj_material_t *material) {
+  if (!material) return;
+  if (material->name) TINYOBJ_FREE(material->name);
+  if (material->ambient_texname) TINYOBJ_FREE(material->ambient_texname);
+  if (material->diffuse_texname) TINYOBJ_FREE(material->diffuse_texname);
+  if (material->specular_texname) TINYOBJ_FREE(material->specular_texname);
+  if (material->specular_highlight_texname)
+    TINYOBJ_FREE(material->specular_highlight_texname);
+  if (material->bump_texname) TINYOBJ_FREE(material->bump_texname);
+  if (material->displacement_texname)
+    TINYOBJ_FREE(material->displacement_texname);
+  if (material->alpha_texname) TINYOBJ_FREE(material->alpha_texname);
+  material->name = NULL;
+  material->ambient_texname = NULL;
+  material->diffuse_texname = NULL;
+  material->specular_texname = NULL;
+  material->specular_highlight_texname = NULL;
+  material->bump_texname = NULL;
+  material->displacement_texname = NULL;
+  material->alpha_texname = NULL;
+}
+
+static int tinyobj_mtl_dup_field(char **field, const char *value,
+                                 unsigned int max_length) {
+  char *copy = my_strdup(value, max_length);
+  if (!copy) return 0;
+  if (*field) TINYOBJ_FREE(*field);
+  *field = copy;
+  return 1;
+}
+
 static tinyobj_material_t *tinyobj_material_add(tinyobj_material_t *prev,
                                                 unsigned int num_materials,
                                                 tinyobj_material_t *new_mat) {
   tinyobj_material_t *dst;
+  size_t count;
+  if (num_materials == (unsigned int)-1) return NULL;
+  count = (size_t)num_materials + 1;
+  if (count > ((size_t)-1) / sizeof(tinyobj_material_t)) return NULL;
   dst = (tinyobj_material_t *)TINYOBJ_REALLOC(
-                                      prev, sizeof(tinyobj_material_t) * (num_materials + 1));
-
+                                      prev, sizeof(tinyobj_material_t) * count);
+  if (!dst) return NULL;
   dst[num_materials] = (*new_mat); /* Just copy pointer for char* members */
   return dst;
 }
@@ -761,6 +809,10 @@ static int tinyobj_parse_and_index_mtl_file(tinyobj_material_t **materials_out,
   initMaterial(&material);
 
   linebuf = (char*)TINYOBJ_MALLOC(buffer_size);
+  if (!linebuf) {
+    fclose(fp);
+    return TINYOBJ_ERROR_OUT_OF_MEMORY;
+  }
   while (NULL != dynamic_fgets(&linebuf, &buffer_size, fp)) {
     const char *token = linebuf;
 
@@ -776,11 +828,12 @@ static int tinyobj_parse_and_index_mtl_file(tinyobj_material_t **materials_out,
 
     /* new mtl */
     if ((0 == strncmp(token, "newmtl", 6)) && IS_SPACE((token[6]))) {
-      char namebuf[4096];
-
       /* flush previous material. */
       if (has_previous_material) {
-        materials = tinyobj_material_add(materials, num_materials, &material);
+        tinyobj_material_t *grown = tinyobj_material_add(
+            materials, num_materials, &material);
+        if (!grown) goto mtl_oom;
+        materials = grown;
         num_materials++;
       } else {
         has_previous_material = 1;
@@ -789,14 +842,11 @@ static int tinyobj_parse_and_index_mtl_file(tinyobj_material_t **materials_out,
       /* initial temporary material */
       initMaterial(&material);
 
-      /* set new mtl name */
+      /* set new mtl name, bounded by the current line */
       token += 7;
-#ifdef _MSC_VER
-      sscanf_s(token, "%s", namebuf, (unsigned)_countof(namebuf));
-#else
-      sscanf(token, "%s", namebuf);
-#endif
-      material.name = my_strdup(namebuf, (unsigned int) (line_end - token));
+      skip_space(&token);
+      if (!tinyobj_mtl_dup_field(&material.name, token,
+              (unsigned int) until_space(token))) goto mtl_oom;
 
       /* Add material to material table */
       if (material_table)
@@ -897,78 +947,96 @@ static int tinyobj_parse_and_index_mtl_file(tinyobj_material_t **materials_out,
     /* ambient texture */
     if ((0 == strncmp(token, "map_Ka", 6)) && IS_SPACE(token[6])) {
       token += 7;
-      material.ambient_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.ambient_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* diffuse texture */
     if ((0 == strncmp(token, "map_Kd", 6)) && IS_SPACE(token[6])) {
       token += 7;
-      material.diffuse_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.diffuse_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* specular texture */
     if ((0 == strncmp(token, "map_Ks", 6)) && IS_SPACE(token[6])) {
       token += 7;
-      material.specular_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.specular_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* specular highlight texture */
     if ((0 == strncmp(token, "map_Ns", 6)) && IS_SPACE(token[6])) {
       token += 7;
-      material.specular_highlight_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.specular_highlight_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* bump texture */
     if ((0 == strncmp(token, "map_bump", 8)) && IS_SPACE(token[8])) {
       token += 9;
-      material.bump_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.bump_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* alpha texture */
     if ((0 == strncmp(token, "map_d", 5)) && IS_SPACE(token[5])) {
       token += 6;
-      material.alpha_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.alpha_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* bump texture */
     if ((0 == strncmp(token, "bump", 4)) && IS_SPACE(token[4])) {
       token += 5;
-      material.bump_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.bump_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* displacement texture */
     if ((0 == strncmp(token, "disp", 4)) && IS_SPACE(token[4])) {
       token += 5;
-      material.displacement_texname = my_strdup(token, (unsigned int) (line_end - token));
+      if (!tinyobj_mtl_dup_field(&material.displacement_texname, token,
+              (unsigned int) (line_end - token))) goto mtl_oom;
       continue;
     }
 
     /* @todo { unknown parameter } */
   }
 
-  fclose(fp);
+  if (!linebuf) goto mtl_oom;
 
   if (material.name) {
     /* Flush last material element */
-    materials = tinyobj_material_add(materials, num_materials, &material);
+    tinyobj_material_t *grown = tinyobj_material_add(
+        materials, num_materials, &material);
+    if (!grown) goto mtl_oom;
+    materials = grown;
     num_materials++;
   }
 
+  fclose(fp);
   (*num_materials_out) = num_materials;
   (*materials_out) = materials;
 
-  if (linebuf) {
-    TINYOBJ_FREE(linebuf);
-  }
-
+  TINYOBJ_FREE(linebuf);
   return TINYOBJ_SUCCESS;
+
+mtl_oom:
+  tinyobj_material_free_fields(&material);
+  tinyobj_materials_free(materials, num_materials);
+  if (linebuf) TINYOBJ_FREE(linebuf);
+  fclose(fp);
+  (*materials_out) = NULL;
+  (*num_materials_out) = 0;
+  return TINYOBJ_ERROR_OUT_OF_MEMORY;
 }
 
 int tinyobj_parse_mtl_file(tinyobj_material_t **materials_out,
@@ -1446,7 +1514,8 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
   }
 
   /* Load material(if exits) */
-  if (mtllib_line_index >= 0 && commands[mtllib_line_index].mtllib_name &&
+  if (!(flags & TINYOBJ_FLAG_NO_MTL) && mtllib_line_index >= 0 &&
+      commands[mtllib_line_index].mtllib_name &&
       commands[mtllib_line_index].mtllib_name_len > 0) {
     char *filename = my_strndup(commands[mtllib_line_index].mtllib_name,
                                 commands[mtllib_line_index].mtllib_name_len);
@@ -1731,16 +1800,7 @@ void tinyobj_materials_free(tinyobj_material_t *materials,
   if (materials == NULL) return;
 
   for (i = 0; i < num_materials; i++) {
-    if (materials[i].name) TINYOBJ_FREE(materials[i].name);
-    if (materials[i].ambient_texname) TINYOBJ_FREE(materials[i].ambient_texname);
-    if (materials[i].diffuse_texname) TINYOBJ_FREE(materials[i].diffuse_texname);
-    if (materials[i].specular_texname) TINYOBJ_FREE(materials[i].specular_texname);
-    if (materials[i].specular_highlight_texname)
-      TINYOBJ_FREE(materials[i].specular_highlight_texname);
-    if (materials[i].bump_texname) TINYOBJ_FREE(materials[i].bump_texname);
-    if (materials[i].displacement_texname)
-      TINYOBJ_FREE(materials[i].displacement_texname);
-    if (materials[i].alpha_texname) TINYOBJ_FREE(materials[i].alpha_texname);
+    tinyobj_material_free_fields(&materials[i]);
   }
 
   TINYOBJ_FREE(materials);

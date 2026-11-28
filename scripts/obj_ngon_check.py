@@ -45,6 +45,13 @@ def overlong_declaration_fixture(path):
     path.write_text("\n".join(lines) + "\n")
 
 
+def long_mtl_fixture(obj_path, mtl_path):
+    mtl_path.write_text("newmtl " + "m" * 5000 + "\nKd 1 0 1\n")
+    obj_path.write_text(
+        f"mtllib {mtl_path.resolve()}\n"
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
 def run_case(root, model, shots, tag):
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
@@ -119,10 +126,21 @@ def main():
             raise RuntimeError(
                 f"overlong arm published geometry: {spawn[-1:]}")
 
+        shots = run / "long_mtl"
+        shots.mkdir()
+        long_mtl_fixture(model / "long_mtl.obj", model / "long_mtl.mtl")
+        log = run_case(root, "long_mtl.obj", shots, "long_mtl")
+        if "Assertion" in log:
+            raise RuntimeError("long-MTL arm aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
+            raise RuntimeError(
+                f"long-MTL arm published wrong geometry: {spawn[-1:]}")
+
         print("OBJ_NGON_CHECK: PASS "
               f"verts={verts} meshes={meshes} "
               f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]} "
-              "invalid_index=0/0 overlong=0/0")
+              "invalid_index=0/0 overlong=0/0 mtl_long=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_NGON_CHECK: FAIL — {error}", file=sys.stderr)

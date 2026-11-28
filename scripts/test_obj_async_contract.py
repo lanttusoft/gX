@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I175 — display-free contract for the async OBJ path.
+"""Pin the global threshold, geometry-only worker and terminal failure."""
+
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent.parent
+TINYOBJ = (ROOT / "external/raylib/src/external/tinyobj_loader_c.h").read_text()
+WRAPPER = (ROOT / "src/wrappers/model.c").read_text()
+GFX_MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
+GATE = (ROOT / "scripts/obj_async_check.py").read_text()
+MANIFEST = (ROOT / "gates.toml").read_text()
+MAKEFILE = (ROOT / "Makefile").read_text()
+
+
+class ObjAsyncContract(unittest.TestCase):
+    def test_async_worker_is_geometry_only(self):
+        self.assertIn("TINYOBJ_FLAG_NO_MTL", TINYOBJ)
+        self.assertIn("TINYOBJ_FLAG_NO_MTL", WRAPPER)
+        self.assertIn("!(flags & TINYOBJ_FLAG_NO_MTL)", TINYOBJ)
+        self.assertIn("TINYOBJ_FLAG_TRIANGULATE | TINYOBJ_FLAG_NO_MTL",
+                      WRAPPER)
+
+    def test_threshold_uses_the_resolved_guest_path(self):
+        self.assertIn("gfx_model_file_size", GFX_MODEL)
+        self.assertIn("gX_Path_GuestFallback(\"model\", path)", GFX_MODEL)
+        self.assertIn("gX_Path_GuestFallback(\"model\", path)", WRAPPER)
+        self.assertIn("slot->loadPath", WRAPPER)
+        self.assertNotIn("gX_Path_GuestFallback(\"model\", slot->path)", WRAPPER)
+        self.assertIn("gfx_model_file_size(model->path)", GFX_MODEL)
+        self.assertNotIn("gX_I64 fileSize = localFileSize(model->path)",
+                         GFX_MODEL)
+
+    def test_terminal_async_failure_does_not_requeue(self):
+        self.assertIn("Model async load FAILED", GFX_MODEL)
+        self.assertIn("model->loadAsap = false", GFX_MODEL)
+        self.assertIn("terminal async requeued", GATE)
+        self.assertIn("starts != 1 or completed != 0", GATE)
+        self.assertIn("geometry_only=1", GATE)
+
+    def test_gate_is_registered(self):
+        self.assertIn("[gate.obj-async]", MANIFEST)
+        self.assertIn("obj-async-check", MAKEFILE)
+        self.assertIn("test_obj_async_contract.py", MAKEFILE)
+        self.assertIn("OBJ_ASYNC_CHECK", GATE)
+
+
+if __name__ == "__main__":
+    unittest.main()

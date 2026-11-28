@@ -1246,7 +1246,18 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/obj_ngon_check.py", "scripts/test_obj_ngon_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "src/renderer/gfx/scene.c"]
-description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, and rejects an invalid-index or overlong-declaration fixture without publishing geometry."
+description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, rejects an invalid-index or overlong-declaration fixture without publishing geometry, and loads a 5000-char sidecar MTL name without a stack overwrite."
+
+#ai: GX-I175 — async OBJ threshold, geometry-only worker, terminal failure.
+[gate.obj-async]
+script = "obj_async_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/obj_async_check.py", "scripts/test_obj_async_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "src/wrappers/model.c", "src/renderer/gfx/model.c", "src/renderer/gfx/scene.c", "src/common/path.c", "src/common/path.h"]
+description = "A large guest OBJ resolves through the guest root and takes the async 5 MB threshold; the geometry worker ignores mtllib, and a terminal async parse failure is reported once without requeueing."
 
 [gate.model-import]
 script = "gfx_model_import_check.py"

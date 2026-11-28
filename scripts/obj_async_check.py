@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I175 — large guest OBJs must take the async path even when the
+#   logical path only resolves through a guest root; the worker is
+#   geometry-only and a terminal parse failure must not requeue.
+"""Check the asynchronous OBJ path: global threshold, no MTL, no requeue."""
+
+import argparse
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+import audit_common as audit
+
+
+OUT = audit.SCRATCH / "obj_async_check"
+PAD = "# " + "x" * 1020 + "\n"
+TARGET = 5_300_000
+SPAWN_RE = re.compile(
+    r"GUEST: spawned \d+ x '.*' \(verts (\d+), meshes (\d+),")
+
+
+def fixture(path, invalid=False):
+    with path.open("w") as stream:
+        stream.write("mtllib missing.mtl\n")
+        stream.write("o async\n")
+        stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\n")
+        stream.write("f 1 2 99\n" if invalid else "f 1 2 3\n")
+        written = stream.tell()
+        while written < TARGET:
+            stream.write(PAD)
+            written += len(PAD)
+
+
+def run_case(root, model, shots):
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+        "GX_T_FOG": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_GUEST_MESH_TRACE": "1",
+        "GX_ASSETS": str(root),
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=640, height=480, frames=24,
+        shot_frame=23, screenshot_dir=shots, timeout=240, check=True,
+        extra_args=("--assets", str(root),
+                    "--guest-model", f"resources/model/{model}",
+                    "--disableAudio"),
+        clean=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (shots / "renderer.log").write_text(log)
+    return log
+
+
+def main():
+    global OUT
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    OUT = args.out.resolve()
+    OUT.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="run_", dir=OUT))
+    try:
+        root = run / "guest"
+        model = root / "model"
+        model.mkdir(parents=True, exist_ok=True)
+        fixture(model / "large_ok.obj")
+        fixture(model / "large_bad.obj", invalid=True)
+
+        shots = run / "positive"
+        shots.mkdir()
+        log = run_case(root, "large_ok.obj", shots)
+        if "Assertion" in log:
+            raise RuntimeError("positive async OBJ aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
+            raise RuntimeError(f"positive probe counts wrong: {spawn[-1:]}")
+        starts = log.count("Model async parse started")
+        completed = log.count("Model async load completed")
+        if starts != 1 or completed != 1:
+            raise RuntimeError(
+                f"positive async arms starts={starts} completed={completed}")
+        marker = log.index("Model async parse started")
+        after = log[marker:]
+        if "TINYOBJ:" in after or "Failed to parse material file" in after:
+            raise RuntimeError("async worker still parsed mtllib")
+        if "Model async load FAILED" in log:
+            raise RuntimeError("positive async load failed")
+
+        shots = run / "negative"
+        shots.mkdir()
+        log = run_case(root, "large_bad.obj", shots)
+        if "Assertion" in log:
+            raise RuntimeError("negative async OBJ aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (0, 0):
+            raise RuntimeError(f"negative probe counts wrong: {spawn[-1:]}")
+        starts = log.count("Model async parse started")
+        completed = log.count("Model async load completed")
+        if starts != 1 or completed != 0:
+            raise RuntimeError(
+                f"terminal async requeued: starts={starts} completed={completed}")
+        if "MODEL: async load failed" not in log:
+            raise RuntimeError("negative async failure was not reported")
+
+        print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
+              "async=1/1 terminal_starts=1 geometry_only=1")
+        return 0
+    except (OSError, RuntimeError) as error:
+        print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)
+        print(f"EVIDENCE: {run}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

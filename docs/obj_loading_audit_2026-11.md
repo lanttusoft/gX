@@ -32,11 +32,11 @@ ranges of later objects.
 | OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed:** a line at or above 4096 bytes is checked before the copy; comments/blank records are ignored, while every overlong state/index/face declaration is fatal. Full face grammar/index admission (zero/negative syntax) remains open. |
 | OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
 | OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Partially fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes; parser failures now release text, CWD and partial results. Allocation-failure injection and the remaining ownership cleanup are open. |
-| OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | Open. Separately scoped. |
-| OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | Open. Companion fix. |
+| OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | **Partially fixed:** a terminal async parse failure now clears `loadAsap`, reports once and frees the slot; arithmetic guards remain. |
+| OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | **Partially fixed:** the async worker passes `TINYOBJ_FLAG_NO_MTL`; `newmtl` names are bounded by the line, and material growth/string duplication failures unwind through `TINYOBJ_ERROR_OUT_OF_MEMORY`. Hash-table growth still assumes allocation success. |
 | OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | Open. Admission check remains. |
 | OBJ-08 | P2 | Sync/async material behaviour differs: sync uses sidecar MTL/textures and CWD, async produces one default-material mesh. | Open. |
-| OBJ-09 | P2 | The 5 MB async threshold is not global; the guest probe is synchronous, and queue admission can leave a stale pending flag. | Open. |
+| OBJ-09 | P2 | The 5 MB async threshold is not global; the guest probe is synchronous, and queue admission can leave a stale pending flag. | **Partially fixed:** the threshold uses the resolved override/guest file size; the guest probe remains synchronous and queue admission remains. |
 
 The Sol report also noted that a first-corner fan reverses some triangles on
 concave rings in this export (304 rings with mixed projected fan winding).
@@ -77,10 +77,36 @@ pre-existing MTL/upload/material parity rows above.
 - `./build/gX_build --test-only` — parser regressions pass.
 - `make obj-ngon-check` — `OBJ_NGON_CHECK: PASS verts=147 meshes=2
   mesh0=(12, 4) mesh1=(135, 45) invalid_index=0/0 overlong=0/0`.
+- `make obj-async-check` — `OBJ_ASYNC_CHECK: PASS verts=3 meshes=1
+  async=1/1 terminal_starts=1 geometry_only=1`; the padded 5.3 MB guest OBJ
+  resolves through the guest root, the async worker does not touch
+  `missing.mtl`, and an invalid-index terminal parse fails once without
+  requeueing.
+- `make obj-ngon-check` — `OBJ_NGON_CHECK: PASS ... mtl_long=1`; a 5000-char
+  `newmtl` name in a sync sidecar MTL loads without a stack overwrite or
+  assertion.
 - Real external asset: `GUEST: spawned ... (verts 80427, meshes 6, scale
   0.1297)`; rendered textured without an assertion or crash.
 - `make gates-check` — 199 gates / 186 full-matrix.
 - `make certify-check` — 10 classes, reserved ladder intact.
+
+## Async slice (2026-11-28)
+
+- `external/raylib/src/external/tinyobj_loader_c.h`: `TINYOBJ_FLAG_NO_MTL`
+  skips the material-file load for geometry-only callers.
+- `src/wrappers/model.c`: the async worker passes
+  `TINYOBJ_FLAG_TRIANGULATE | TINYOBJ_FLAG_NO_MTL` and resolves guest roots
+  before opening the OBJ.
+- `src/renderer/gfx/model.c`: the async threshold uses the resolved
+  override/guest file size, and a terminal finish with no meshes clears
+  `loadAsap` instead of requeueing.
+- `scripts/obj_async_check.py`: 5.3 MB padded guest OBJ, valid and invalid
+  index arms; `test_obj_async_contract.py` pins the source contract.
+- `external/raylib/src/external/tinyobj_loader_c.h`: bounded `newmtl` copy via
+  `tinyobj_mtl_dup_field`, checked material growth, checked `my_strdup` and
+  `dynamic_fgets` reallocation, and transactional `mtl_oom` cleanup.
+- `scripts/obj_ngon_check.py`: 5000-char sidecar `newmtl` arm; the sync load
+  still publishes 3 vertices / 1 mesh.
 
 ## Scope
 
