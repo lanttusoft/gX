@@ -65,6 +65,15 @@ def many_mtl_fixture(obj_path, mtl_path):
         "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
 
 
+def texture_fixture(obj_path, mtl_path):
+    texture = audit.ROOT / "resources/texture/misc/testcard.png"
+    mtl_path.write_text(
+        f"newmtl tex\nKd 1 1 1\nmap_Kd {texture.resolve()}\n")
+    obj_path.write_text(
+        f"mtllib {mtl_path.resolve()}\nusemtl tex\n"
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
 def run_case(root, model, shots, tag, extra_env=None):
     values = {
         "GX_FIXED_DT": "0.0166666667",
@@ -176,11 +185,27 @@ def main():
             raise RuntimeError(
                 f"many-MTL arm published wrong geometry: {spawn[-1:]}")
 
+        shots = run / "textured"
+        shots.mkdir()
+        texture_fixture(model / "textured.obj", model / "textured.mtl")
+        log = run_case(root, "textured.obj", shots, "textured",
+                       {"GX_T_MODEL_TEXTURE_TRACE": "1"})
+        if "Assertion" in log:
+            raise RuntimeError("textured sync arm aborted")
+        if "MODEL_TEXTURE_OWN: " not in log or "count=1" not in log:
+            raise RuntimeError("sync texture ownership trace missing")
+        if "MODEL_TEXTURE_UNLOAD: count=1" not in log:
+            raise RuntimeError("sync texture ownership unload missing")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
+            raise RuntimeError(
+                f"textured arm published wrong geometry: {spawn[-1:]}")
+
         print("OBJ_NGON_CHECK: PASS "
               f"verts={verts} meshes={meshes} "
               f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]} "
               "invalid_index=0/0 zero_index=0/0 overlong=0/0 "
-              "mtl_long=1 mtl_grow=1")
+              "mtl_long=1 mtl_grow=1 texture_owner=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_NGON_CHECK: FAIL — {error}", file=sys.stderr)

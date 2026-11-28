@@ -32,6 +32,7 @@
 **********************************************************************************************/
 //lanttu: original wrapper for raylib model/material/mesh functions
 #include "wrappers_header.h"
+#include "texture.h"
 #include "../common/path.h"
 #include "../common/platform.h"
 #include "../common/enum.h"
@@ -99,6 +100,8 @@ static gX_I1 gX_modelAsyncPoolReady = 0;
 
 static gX_I0 gX_Model_AsyncPoolWork(gX_I0 *arg);
 static gX_I0 gX_Model_AsyncSlotFreePayload(gX_Model_AsyncSlot *slot);
+static gX_I1 gX_Model_TrackOwnedTexture(gX_Model *model, gX_U32 textureID);
+static gX_I0 gX_Model_UnloadOwnedTextures(gX_Model *model);
 
 static gX_I1 gX_Model_EnsurePool(gX_I0)
 {
@@ -778,12 +781,18 @@ static gX_Model gX_Model_AsyncBuildSplit(gX_Model_AsyncSlot *slot,
                 gX_Texture texture = raylib_Texture_Load(
                     slot->materials[m].texPath);
                 if (texture.id > 0) {
-                    result.materials[m].maps[gX_MATERIAL_MAP_ALBEDO].texture
-                        = texture;
-                    gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
-                    gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
-                        gX_RHI_TEXTURE_MIN_FILTER,
-                        gX_RHI_LINEAR_MIPMAP_LINEAR);
+                    if (!gX_Model_TrackOwnedTexture(&result, texture.id)) {
+                        gX_Texture_Unload(texture);
+                        gX_TraceLog(gX_LOG_WARNING,
+                            "MODEL: async split texture ownership failed");
+                    } else {
+                        result.materials[m].maps[gX_MATERIAL_MAP_ALBEDO]
+                            .texture = texture;
+                        gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
+                        gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
+                            gX_RHI_TEXTURE_MIN_FILTER,
+                            gX_RHI_LINEAR_MIPMAP_LINEAR);
+                    }
                 }
             }
         }
@@ -794,6 +803,9 @@ static gX_Model gX_Model_AsyncBuildSplit(gX_Model_AsyncSlot *slot,
             "diffuse=(%.3f,%.3f,%.3f)",
             path, materialCount, meshCount, slot->materials[0].diffuse[0],
             slot->materials[0].diffuse[1], slot->materials[0].diffuse[2]);
+    if (getenv("GX_T_MODEL_TEXTURE_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE, "MODEL_TEXTURE_OWN: path=%s count=%d",
+            path, result.ownedTextureCount);
     free(materialToMesh);
     free(triangleMesh);
     free(meshMaterial);
@@ -814,6 +826,7 @@ split_fail:
             free(result.meshes[mesh].texcoords);
         }
     }
+    gX_Model_UnloadOwnedTextures(&result);
     free(result.meshes);
     free(result.meshMaterial);
     free(result.materials);
@@ -899,12 +912,18 @@ gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)
                 gX_Texture texture = raylib_Texture_Load(
                     slot->materials[sourceMaterial].texPath);
                 if (texture.id > 0) {
-                    result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO].texture
-                        = texture;
-                    gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
-                    gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
-                        gX_RHI_TEXTURE_MIN_FILTER,
-                        gX_RHI_LINEAR_MIPMAP_LINEAR);
+                    if (!gX_Model_TrackOwnedTexture(&result, texture.id)) {
+                        gX_Texture_Unload(texture);
+                        gX_TraceLog(gX_LOG_WARNING,
+                            "MODEL: async texture ownership failed");
+                    } else {
+                        result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO]
+                            .texture = texture;
+                        gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
+                        gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
+                            gX_RHI_TEXTURE_MIN_FILTER,
+                            gX_RHI_LINEAR_MIPMAP_LINEAR);
+                    }
                 }
             }
             if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE"))
@@ -918,6 +937,9 @@ gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)
                     result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO]
                         .texture.id > 0 ? 1 : 0);
         }
+        if (getenv("GX_T_MODEL_TEXTURE_TRACE"))
+            gX_TraceLog(gX_LOG_NOTICE, "MODEL_TEXTURE_OWN: path=%s count=%d",
+                slot->path, result.ownedTextureCount);
         //opencode: the model now owns the uploaded mesh vertex arrays; do
         //   not free them again at cleanup (UnloadModel would double-free).
         slot->positions = NULL;
@@ -1141,6 +1163,49 @@ gX_I0 gX_Mesh_GenTangents(gX_Mesh *mesh) {
     raylib_Mesh_GenTangents(mesh);
 }
 
+//ai: GX-I175 — own only file textures created by this OBJ/MTL load.
+static gX_I1 gX_Model_TrackOwnedTexture(gX_Model *model, gX_U32 textureID) {
+    gX_U32 defaultTexture = gX_RHI_Tex_GetDefault();
+    gX_U32 *grown;
+    if (!textureID || textureID == defaultTexture) return 1;
+    for (gX_I32 i = 0; i < model->ownedTextureCount; i++)
+        if (model->ownedTextureIDs[i] == textureID) return 1;
+    grown = (gX_U32 *)realloc(model->ownedTextureIDs,
+        (size_t)(model->ownedTextureCount + 1) * sizeof(gX_U32));
+    if (!grown) return 0;
+    model->ownedTextureIDs = grown;
+    model->ownedTextureIDs[model->ownedTextureCount++] = textureID;
+    return 1;
+}
+
+static gX_I0 gX_Model_ClearTextureID(gX_Model *model, gX_U32 textureID) {
+    for (gX_I32 material = 0; material < model->materialCount; material++) {
+        if (!model->materials[material].maps) continue;
+        for (gX_I32 map = 0; map < 11; map++) {
+            if (model->materials[material].maps[map].texture.id == textureID)
+                model->materials[material].maps[map].texture = (gX_Texture){0};
+        }
+    }
+}
+
+static gX_I0 gX_Model_UnloadOwnedTextures(gX_Model *model) {
+    if (!model->ownedTextureIDs) return;
+    for (gX_I32 i = 0; i < model->ownedTextureCount; i++) {
+        gX_U32 textureID = model->ownedTextureIDs[i];
+        if (textureID && textureID != gX_RHI_Tex_GetDefault()) {
+            gX_Texture texture = {0};
+            texture.id = textureID;
+            gX_Texture_Unload(texture);
+        }
+    }
+    if (getenv("GX_T_MODEL_TEXTURE_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE, "MODEL_TEXTURE_UNLOAD: count=%d",
+            model->ownedTextureCount);
+    free(model->ownedTextureIDs);
+    model->ownedTextureIDs = NULL;
+    model->ownedTextureCount = 0;
+}
+
 gX_Model gX_Model_Load(const gX_I8 *path) {
     gX_I8 resolved[1024];
     const gX_I8 *loadPath = path;
@@ -1174,6 +1239,11 @@ gX_Model gX_Model_Load(const gX_I8 *path) {
     }
     //GenMeshTangents(&modell.meshes[0]);
     gX_Model model = gX_Model_ConvertFromBackend(modell);
+    const gX_I8 *loadedExt = path
+        ? strrchr((const char *)path, '.') : NULL;
+    gX_I1 isObj = loadedExt
+        && (strcmp((const char *)loadedExt, ".obj") == 0
+            || strcmp((const char *)loadedExt, ".OBJ") == 0);
     //opencode: mipmap + trilinear for material maps (forest speckle hunt):
     //   loaders upload the base level only, so minification aliases (2K
     //   bark on 2cm twigs sparkled black at distance). 11 = map slots in
@@ -1183,11 +1253,21 @@ gX_Model gX_Model_Load(const gX_I8 *path) {
         for (gX_I32 mpi = 0; mpi < 11; mpi++) {
             gX_U32 tid = model.materials[mai].maps[mpi].texture.id;
             if (tid == 0) continue;
+            if (isObj && !gX_Model_TrackOwnedTexture(&model, tid)) {
+                gX_Texture texture = {0};
+                texture.id = tid;
+                gX_Model_ClearTextureID(&model, tid);
+                gX_Texture_Unload(texture);
+                continue;
+            }
             gX_RHI_Tex_GenMipmap(tid, gX_RHI_TEXTURE_2D);
             gX_RHI_Tex_Param(tid, gX_RHI_TEXTURE_2D,
                 gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
         }
     }
+    if (isObj && getenv("GX_T_MODEL_TEXTURE_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE, "MODEL_TEXTURE_OWN: path=%s count=%d",
+            path ? (const char *)path : "?", model.ownedTextureCount);
     return model;
 }
 
@@ -1197,6 +1277,7 @@ gX_Model gX_Model_LoadMesh(gX_Mesh mesh) {
 }
 
 gX_I0 gX_Model_Unload(gX_Model model) {
+    gX_Model_UnloadOwnedTextures(&model);
     //opencode: D12 — backend loader
     raylib_Model_Unload(model);
 }

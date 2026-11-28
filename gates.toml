@@ -1245,8 +1245,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/obj_ngon_check.py", "scripts/test_obj_ngon_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "src/renderer/gfx/scene.c"]
-description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, rejects invalid-index, zero-index or overlong-declaration fixtures without publishing geometry, loads a 5000-char sidecar MTL name without a stack overwrite, exercises checked hash-table growth with 10 materials at capacity 4, pins concave ear-clipping, exact nondegenerate tuples and raw no-triangulate shape ranges in the native contract."
+inputs = ["scripts/obj_ngon_check.py", "scripts/test_obj_ngon_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "src/renderer/gfx/scene.c", "src/wrappers/model.c", "src/wrappers/texture.c", "src/common/types/3d.h"]
+description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, rejects invalid-index, zero-index or overlong-declaration fixtures without publishing geometry, loads a 5000-char sidecar MTL name without a stack overwrite, exercises checked hash-table growth with 10 materials at capacity 4, owns and releases the textured model's OBJ texture, pins concave ear-clipping, exact nondegenerate tuples and raw no-triangulate shape ranges in the native contract."
 
 #ai: GX-I175 — async OBJ threshold, geometry-only worker, terminal failure.
 [gate.obj-async]
@@ -1256,8 +1256,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/obj_async_check.py", "scripts/test_obj_async_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "external/raylib/src/rcore.c", "src/wrappers/model.c", "src/renderer/gfx/model.c", "src/renderer/gfx/model.h", "src/renderer/gfx/scene.c", "src/common/path.c", "src/common/path.h"]
-description = "A large guest OBJ resolves through the guest root and takes the async 5 MB threshold; the geometry worker ignores mtllib while the async material pass resolves the sidecar, rewrites the geometry MTL path and splits triangles into per-material meshes with colors/textures, a guest OBJ above the threshold defers normalization to the async AABB, pending loads use cancellable request handles that reclaim the queue on unload, a terminal async parse failure is reported once without requeueing, and a forced admission rejection falls back to the sync loader with no stale pending flag."
+inputs = ["scripts/obj_async_check.py", "scripts/test_obj_async_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "external/raylib/src/rcore.c", "src/wrappers/model.c", "src/wrappers/texture.c", "src/renderer/gfx/model.c", "src/renderer/gfx/model.h", "src/renderer/gfx/scene.c", "src/renderer/gfx/update.c", "src/common/types/3d.h", "src/common/path.c", "src/common/path.h"]
+description = "A large guest OBJ resolves through the guest root and takes the async 5 MB threshold; the geometry worker ignores mtllib while the async material pass resolves the sidecar, rewrites the geometry MTL path and splits triangles into per-material meshes with colors/textures, a guest OBJ above the threshold defers normalization to the async AABB, pending loads use cancellable request handles that reclaim the queue on unload, owned OBJ textures are released on model removal, a terminal async parse failure is reported once without requeueing, and a forced admission rejection falls back to the sync loader with no stale pending flag."
 
 [gate.obj-alloc]
 script = "obj_alloc_check.py"

@@ -2417,6 +2417,16 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_RendererGFX_Model_Update(model, gfx);
         }
     }
+    //ai: GX-I175 — deterministic unload witness for owned OBJ textures.
+    {
+        const char *unloadFrame = getenv("GX_T_MODEL_UNLOAD_FRAME");
+        static gX_I1 unloaded = 0;
+        if (!unloaded && unloadFrame && unloadFrame[0]
+            && maindata.frameCount >= strtoull(unloadFrame, NULL, 10)) {
+            unloaded = 1;
+            gX_RendererGFX_Model_RemoveAll(gfx);
+        }
+    }
 
     //opencode: heap iteration for textures
     {

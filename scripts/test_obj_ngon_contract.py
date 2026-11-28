@@ -68,6 +68,13 @@ class ObjNgonContract(unittest.TestCase):
                       (ROOT / "src/main_tests.c").read_text())
         self.assertIn("MODEL OBJ quad far index was accepted",
                       (ROOT / "src/main_tests.c").read_text())
+        self.assertIn("ownedTextureIDs", (ROOT / "src/common/types/3d.h").read_text())
+        self.assertIn("gX_Model_TrackOwnedTexture", WRAPPER)
+        self.assertIn("gX_Model_UnloadOwnedTextures", WRAPPER)
+        self.assertIn("MODEL_TEXTURE_OWN", WRAPPER)
+        self.assertIn("MODEL_TEXTURE_UNLOAD", WRAPPER)
+        self.assertIn("texture_fixture", GATE)
+        self.assertIn("texture_owner=1", GATE)
 
     def test_empty_declarations_and_probe_cycles_are_bounded(self):
         self.assertIn("if (n == 0) return 0;", TINYOBJ)

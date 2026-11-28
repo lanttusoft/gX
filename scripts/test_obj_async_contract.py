@@ -106,6 +106,11 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("Out of memory parsing MTL", WRAPPER)
         self.assertIn("async material split OOM", WRAPPER)
         self.assertIn("mtl_fail=1 split_fail=1", GATE)
+        self.assertIn("GX_T_MODEL_TEXTURE_TRACE", WRAPPER)
+        self.assertIn("gX_Model_TrackOwnedTexture(&result", WRAPPER)
+        self.assertIn("MODEL_TEXTURE_OWN", WRAPPER)
+        self.assertIn("MODEL_TEXTURE_UNLOAD", GATE)
+        self.assertIn("GX_T_MODEL_UNLOAD_FRAME", GATE)
 
     def test_gate_is_registered(self):
         self.assertIn("[gate.obj-async]", MANIFEST)

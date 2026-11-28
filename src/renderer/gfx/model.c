@@ -784,6 +784,8 @@ static gX_I0 gfx_model_mesh_bounds_ensure(gX_RendererGFX_Model *Model)
 
 //ai: zero-default label offset preserves legacy model-anchored placement.
 gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path) {
+    //ai: GX-I175 — owned texture lists must start empty for generated models.
+    model->model = (gX_Model){0};
     model->meshBounds = NULL;
     model->meshBoundsOwner = NULL;
     model->meshBoundsCount = 0;

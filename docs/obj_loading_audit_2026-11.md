@@ -102,6 +102,12 @@ MTL/upload/material parity rows above.
 - `obj-async-check` guest arm — a padded 5.3 MB guest OBJ spawns with
   `auto=1` and zero sync-probed vertices, then the completed async model
   reports `MODEL_ASYNC_SCALE ... scale=0.4000` (`auto_scale=1`).
+- `obj-ngon-check` textured arm — the sync probe reports
+  `MODEL_TEXTURE_OWN ... count=1` and releases it with
+  `MODEL_TEXTURE_UNLOAD: count=1`; the spawned model still loads `(3,1)`.
+- `obj-async-check` positive arm — async completion reports
+  `MODEL_TEXTURE_OWN ... count=1`, and a deterministic model removal reports
+  `MODEL_TEXTURE_UNLOAD: count=1`.
 - `make obj-alloc-check` — each of the eight sync builder allocation
   positions is injected in turn; every fault reports the injection and
   `OBJ build allocation failed`, keeps `verts=0 meshes=0` and writes no
@@ -193,10 +199,16 @@ MTL/upload/material parity rows above.
   live-allocation counter requires zero leaks. Six optional shape-name/earclip
   misses complete normally. The control requires the final MTL line without a
   newline to set the blue diffuse and the preamble map string to be freed.
+- `src/common/types/3d.h`, `src/wrappers/model.c`: owned OBJ texture IDs on
+  `gX_Model`; sync load collects non-default material textures and async
+  single/split loads transfer their diffuse textures. `gX_Model_Unload`
+  releases the list once.
 - `scripts/obj_alloc_check.py` and `scripts/test_obj_alloc_contract.py`:
   inject all eight builder positions, both material positions and all 32
   parser positions, require no published geometry or leaks, and pin the
   cleanup/gate contract.
+- `scripts/obj_ngon_check.py` and `scripts/obj_async_check.py`: textured sync
+  and async ownership/unload traces, plus a deterministic model-removal arm.
 
 ## Post-fix audit (GPT-6.2 Sol xhigh, 2026-11-28)
 
@@ -218,16 +230,19 @@ preamble map strings before the first `newmtl`; parser line/command/attribute
 products are bounded before allocation; sync uploads are bounded by signed
 `INT_MAX` bytes and async uploads by `gX_U32` bytes; worker paths are
 canonicalized and truncation is rejected; `GetWorkingDirectory` may be null;
-and a failed `LoadFileText` shrink keeps the original buffer.
+and a failed `LoadFileText` shrink keeps the original buffer. OBJ/MTL
+textures are tracked as model-owned IDs: sync loads collect every non-default
+material texture, async single/split material passes transfer ownership, and
+model unload releases the list exactly once. The small guest probe therefore
+releases the textures it loaded for scale measurement.
 
-**Open:** OBJ-loaded textures survive unload and the small-guest probe can load
-textures only to discard them; sync still merges unassigned material prefixes
-while async splits them, and async skips sync normal/tangent preparation; the
-gates should assert per-mesh triangle/material IDs, non-default texture
-identity, exact scale and post-failure state.
+**Open:** sync still merges unassigned material prefixes while async splits
+them, and async skips sync normal/tangent preparation; the gates should assert
+per-mesh triangle/material IDs, non-default texture identity, exact scale and
+post-failure state.
 
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
 asset committed. All OBJ-01..10 rows above are fixed; the post-fix audit above
-lists the remaining texture-ownership, parity and gate-coverage follow-ups.
+lists the remaining parity and gate-coverage follow-ups.

@@ -160,6 +160,10 @@ typedef struct gX_Model {
     // Runtime animation data (CPU/GPU skinning)
     gX_Transform *currentPose; // Current animation pose (Transform[])
     gX_Matrix *boneMatrices;   // Bones animated transformation matrices
+
+    //ai: GX-I175 — textures created by this OBJ/MTL load, unloaded with it.
+    gX_U32 *ownedTextureIDs;
+    gX_I32 ownedTextureCount;
 } gX_Model;
 
 typedef struct gX_Model_Parameters {
