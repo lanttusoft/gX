@@ -64,6 +64,7 @@ def run_case(root, model, shots, queue_fail=False, extra_env=None):
         "GX_T_MODEL_ASYNC_MATERIAL_TRACE": "1",
         "GX_T_MODEL_ASYNC_SCALE_TRACE": "1",
         "GX_T_MODEL_TEXTURE_TRACE": "1",
+        "GX_T_MODEL_PREP_TRACE": "1",
         "GX_ASSETS": str(root),
     }
     if queue_fail:
@@ -129,6 +130,8 @@ def main():
         if "MODEL_TEXTURE_OWN: path=" not in after \
                 or "count=1" not in after:
             raise RuntimeError("async texture ownership trace missing")
+        if "MODEL_PREP: normals=1 tangents=1" not in after:
+            raise RuntimeError("async normal/tangent preparation missing")
         if "MODEL_TEXTURE_UNLOAD: count=1" not in log:
             raise RuntimeError("async texture ownership unload missing")
 
@@ -202,7 +205,7 @@ def main():
         print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
               "async=1/1 terminal_starts=1 geometry_only=1 "
               "material=1 multi=2 auto_scale=1 mtl_fail=1 split_fail=1 "
-              "texture_owner=1 queue_fallback=1")
+              "texture_owner=1 prep=1 queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)

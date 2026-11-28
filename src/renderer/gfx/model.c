@@ -1317,74 +1317,10 @@ static gX_I0 gfx_model_apply_auto_scale(gX_RendererGFX_Model *model) {
     model->autoScale = false;
 }
 
-gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
-    if (model->asyncRequest != 0) {
-        gX_Model_AsyncLoadCancel(model->asyncRequest);
-        model->asyncRequest = 0;
-        model->asyncLoading = false;
-    }
-    gfx_model_mesh_bounds_clear(model);
-    //opencode: warn on large model files (>5 MB) that may cause raylib to softlock
-    gX_I64 fileSize = gX_RendererGFX_Model_FileSize(model->path);
-    if (fileSize > gX_GFX_MODEL_SIZE_WARN) {
-        gX_TraceLog_GFX(gX_LOG_WARNING, "Loading large model (%lld MB): %s — raylib may hang for several seconds",
-            (long long)(fileSize / (1024 * 1024)), model->path);
-    }
-
-    //opencode: for large .obj files, use async threaded parser to avoid blocking the main thread
-    gX_I8 *ext = strrchr(model->path, '.');
-    gX_I1 isLargeObj = (ext && (strcmp(ext, ".obj") == 0 || strcmp(ext, ".OBJ") == 0) && fileSize > gX_GFX_MODEL_SIZE_WARN);
-    if (isLargeObj) {
-        gX_U32 request = gX_Model_AsyncLoadStart(model->path);
-        if (request != 0) {
-            model->asyncRequest = request;
-            model->asyncLoading = true;
-            gX_TraceLog_GFX(gX_LOG_INFO, "Model async parse started: %s (%lld MB)", model->path, (long long)(fileSize / (1024 * 1024)));
-            return 0; // model not loaded yet — Update will check async progress
-        }
-        model->asyncRequest = 0;
-        model->asyncLoading = false;
-        gX_TraceLog_GFX(gX_LOG_WARNING,
-            "Model async admission failed, falling back to sync: %s",
-            model->path);
-    }
-
-    gX_TraceLog_GFX(gX_LOG_INFO, "Model load: %s (meshes=%d, size=%lld bytes)",
-                    model->path, model->model.meshCount, (long long)fileSize);
-    gX_F64 loadStart = gX_Time_Get();
-    model->model = gX_Model_Load(model->path);
-    gX_F64 loadEnd = gX_Time_Get();
-    gX_TraceLog_GFX(gX_LOG_INFO, "Model loaded in %.0f ms: %s (meshes=%d vcount=%d)",
-                    (loadEnd - loadStart) * 1000.0, model->path,
-                    model->model.meshCount,
-                    model->model.meshCount > 0 ? model->model.meshes[0].vertexCount : 0);
-
-    //ai: oversized rigs cannot fit one boneMatrices upload. The draw path
-    //    falls back to the authored bind pose (see MeshSkinning); surface the
-    //    trade-off so a silently static character is not mistaken for a fix.
-    if (model->model.skeleton.boneCount > gX_GFX_SKIN_MAX_BONES) {
-        gX_TraceLog_GFX(gX_LOG_WARNING,
-            "Model rig '%s' has %d bones (cap %d) — rendering bind pose, animation disabled",
-            model->path, model->model.skeleton.boneCount,
-            gX_GFX_SKIN_MAX_BONES);
-    }
-
-    //opencode: guard against failed load — 0 meshes means file was not found or corrupt
-    if (model->model.meshCount == 0) {
-        gX_TraceLog_GFX(gX_LOG_WARNING, "Model load FAILED: %s (0 meshes) — removing",
-            model->path);
-        GX_ERROR_SET(GX_ERR_NOT_FOUND, "model load failed: %s (0 meshes)",
-            model->path);
-        gX_Model_Unload(model->model);
-        model->model = (gX_Model){0};
-        return -1;
-    }
-
-    //ai: GX-I112 C1 — opt-in glTF base/emissive sRGB decode. The data-map
-    //    control is role-based: normal/height/ORM/AO slots never enter this path.
-    if (model->params.gltfColorDecode && gfx_model_path_is_gltf(model->path))
-        gfx_model_decode_gltf_color_maps(model);
-
+//ai: GX-I175 — one normal/tangent preparation path for sync and async OBJ.
+static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
+    gX_I32 generatedNormals = 0;
+    gX_I32 generatedTangents = 0;
     //ai: run before tangent generation so a UV-less mesh gets both fallback
     //    UVs and a consistent TBN for normal mapping.
     Model_GenerateMissingUVs(model);
@@ -1430,6 +1366,7 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
             mesh->normals = (gX_F32*)malloc((gX_U32)mesh->vertexCount * 3 * sizeof(gX_F32));
             //ai: GX-I175 — skip this mesh's normal pass when its buffer is absent.
             if (mesh->normals == NULL) continue;
+            generatedNormals++;
             memset(mesh->normals, 0, (gX_U32)mesh->vertexCount * 3 * sizeof(gX_F32));
             //opencode: smooth normals — weld by quantized position (hash
             //   buckets, O(n)) and average area-weighted face normals, so
@@ -1543,8 +1480,84 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
             && mesh->vertexCount >= 3
             && (mesh->vertexCount % 3) == 0) {
             gX_Mesh_GenTangents(mesh);
+            generatedTangents++;
         }
     }
+    if (getenv("GX_T_MODEL_PREP_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "MODEL_PREP: normals=%d tangents=%d", generatedNormals,
+            generatedTangents);
+}
+
+gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
+    if (model->asyncRequest != 0) {
+        gX_Model_AsyncLoadCancel(model->asyncRequest);
+        model->asyncRequest = 0;
+        model->asyncLoading = false;
+    }
+    gfx_model_mesh_bounds_clear(model);
+    //opencode: warn on large model files (>5 MB) that may cause raylib to softlock
+    gX_I64 fileSize = gX_RendererGFX_Model_FileSize(model->path);
+    if (fileSize > gX_GFX_MODEL_SIZE_WARN) {
+        gX_TraceLog_GFX(gX_LOG_WARNING, "Loading large model (%lld MB): %s — raylib may hang for several seconds",
+            (long long)(fileSize / (1024 * 1024)), model->path);
+    }
+
+    //opencode: for large .obj files, use async threaded parser to avoid blocking the main thread
+    gX_I8 *ext = strrchr(model->path, '.');
+    gX_I1 isLargeObj = (ext && (strcmp(ext, ".obj") == 0 || strcmp(ext, ".OBJ") == 0) && fileSize > gX_GFX_MODEL_SIZE_WARN);
+    if (isLargeObj) {
+        gX_U32 request = gX_Model_AsyncLoadStart(model->path);
+        if (request != 0) {
+            model->asyncRequest = request;
+            model->asyncLoading = true;
+            gX_TraceLog_GFX(gX_LOG_INFO, "Model async parse started: %s (%lld MB)", model->path, (long long)(fileSize / (1024 * 1024)));
+            return 0; // model not loaded yet — Update will check async progress
+        }
+        model->asyncRequest = 0;
+        model->asyncLoading = false;
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "Model async admission failed, falling back to sync: %s",
+            model->path);
+    }
+
+    gX_TraceLog_GFX(gX_LOG_INFO, "Model load: %s (meshes=%d, size=%lld bytes)",
+                    model->path, model->model.meshCount, (long long)fileSize);
+    gX_F64 loadStart = gX_Time_Get();
+    model->model = gX_Model_Load(model->path);
+    gX_F64 loadEnd = gX_Time_Get();
+    gX_TraceLog_GFX(gX_LOG_INFO, "Model loaded in %.0f ms: %s (meshes=%d vcount=%d)",
+                    (loadEnd - loadStart) * 1000.0, model->path,
+                    model->model.meshCount,
+                    model->model.meshCount > 0 ? model->model.meshes[0].vertexCount : 0);
+
+    //ai: oversized rigs cannot fit one boneMatrices upload. The draw path
+    //    falls back to the authored bind pose (see MeshSkinning); surface the
+    //    trade-off so a silently static character is not mistaken for a fix.
+    if (model->model.skeleton.boneCount > gX_GFX_SKIN_MAX_BONES) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "Model rig '%s' has %d bones (cap %d) — rendering bind pose, animation disabled",
+            model->path, model->model.skeleton.boneCount,
+            gX_GFX_SKIN_MAX_BONES);
+    }
+
+    //opencode: guard against failed load — 0 meshes means file was not found or corrupt
+    if (model->model.meshCount == 0) {
+        gX_TraceLog_GFX(gX_LOG_WARNING, "Model load FAILED: %s (0 meshes) — removing",
+            model->path);
+        GX_ERROR_SET(GX_ERR_NOT_FOUND, "model load failed: %s (0 meshes)",
+            model->path);
+        gX_Model_Unload(model->model);
+        model->model = (gX_Model){0};
+        return -1;
+    }
+
+    //ai: GX-I112 C1 — opt-in glTF base/emissive sRGB decode. The data-map
+    //    control is role-based: normal/height/ORM/AO slots never enter this path.
+    if (model->params.gltfColorDecode && gfx_model_path_is_gltf(model->path))
+        gfx_model_decode_gltf_color_maps(model);
+
+    gfx_model_prepare_meshes(model);
     Model_InjectTopTint(model);
     gfx_model_apply_auto_scale(model);
     model->loaded = true;
@@ -1924,6 +1937,21 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
                             model->aabbValid = true;
                         }
                         gfx_model_apply_auto_scale(model);
+                    }
+                    //ai: GX-I175 — async meshes need the same normal/tangent
+                    //    preparation as the synchronous loader.
+                    gfx_model_prepare_meshes(model);
+                    for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
+                        gX_Mesh *mesh = &model->model.meshes[mi];
+                        if (mesh->normals && mesh->vboId && mesh->vboId[2] > 0) {
+                            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER,
+                                mesh->vboId[2]);
+                            gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
+                                (gX_U32)(mesh->vertexCount * 3
+                                    * sizeof(gX_F32)), mesh->normals,
+                                gX_RHI_STATIC_DRAW);
+                            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+                        }
                     }
                     if (model->model.materialCount > 0) {
                         model->params.hasAlbedoMap = false;

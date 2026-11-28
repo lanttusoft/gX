@@ -111,6 +111,10 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("MODEL_TEXTURE_OWN", WRAPPER)
         self.assertIn("MODEL_TEXTURE_UNLOAD", GATE)
         self.assertIn("GX_T_MODEL_UNLOAD_FRAME", GATE)
+        self.assertIn("gfx_model_prepare_meshes", GFX_MODEL)
+        self.assertIn("MODEL_PREP", GFX_MODEL)
+        self.assertIn("MODEL_PREP: normals=1 tangents=1", GATE)
+        self.assertIn("prep=1", GATE)
 
     def test_gate_is_registered(self):
         self.assertIn("[gate.obj-async]", MANIFEST)

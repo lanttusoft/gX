@@ -106,8 +106,8 @@ MTL/upload/material parity rows above.
   `MODEL_TEXTURE_OWN ... count=1` and releases it with
   `MODEL_TEXTURE_UNLOAD: count=1`; the spawned model still loads `(3,1)`.
 - `obj-async-check` positive arm — async completion reports
-  `MODEL_TEXTURE_OWN ... count=1`, and a deterministic model removal reports
-  `MODEL_TEXTURE_UNLOAD: count=1`.
+  `MODEL_TEXTURE_OWN ... count=1`, `MODEL_PREP: normals=1 tangents=1`, and a
+  deterministic model removal reports `MODEL_TEXTURE_UNLOAD: count=1`.
 - `make obj-alloc-check` — each of the eight sync builder allocation
   positions is injected in turn; every fault reports the injection and
   `OBJ build allocation failed`, keeps `verts=0 meshes=0` and writes no
@@ -203,6 +203,9 @@ MTL/upload/material parity rows above.
   `gX_Model`; sync load collects non-default material textures and async
   single/split loads transfer their diffuse textures. `gX_Model_Unload`
   releases the list once.
+- `src/renderer/gfx/model.c`: `gfx_model_prepare_meshes` is shared by sync and
+  async loads; async completion regenerates missing UVs/normals/tangents and
+  refreshes the normal VBO.
 - `scripts/obj_alloc_check.py` and `scripts/test_obj_alloc_contract.py`:
   inject all eight builder positions, both material positions and all 32
   parser positions, require no published geometry or leaks, and pin the
@@ -234,15 +237,17 @@ and a failed `LoadFileText` shrink keeps the original buffer. OBJ/MTL
 textures are tracked as model-owned IDs: sync loads collect every non-default
 material texture, async single/split material passes transfer ownership, and
 model unload releases the list exactly once. The small guest probe therefore
-releases the textures it loaded for scale measurement.
+releases the textures it loaded for scale measurement. Async meshes now run
+the same missing-UV, normal-smoothing and tangent preparation as the sync
+loader, followed by a normal VBO refresh.
 
 **Open:** sync still merges unassigned material prefixes while async splits
-them, and async skips sync normal/tangent preparation; the gates should assert
-per-mesh triangle/material IDs, non-default texture identity, exact scale and
-post-failure state.
+them, and async material application carries diffuse color/texture but not the
+full sync MTL property set; the gates should assert per-mesh triangle/material
+IDs, non-default texture identity, exact scale and post-failure state.
 
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
 asset committed. All OBJ-01..10 rows above are fixed; the post-fix audit above
-lists the remaining parity and gate-coverage follow-ups.
+lists the remaining material-parity and gate-coverage follow-ups.
