@@ -62,6 +62,7 @@ def run_case(root, model, shots, queue_fail=False):
         "GX_T_SSAO": "0",
         "GX_T_GUEST_MESH_TRACE": "1",
         "GX_T_MODEL_ASYNC_MATERIAL_TRACE": "1",
+        "GX_T_MODEL_ASYNC_SCALE_TRACE": "1",
         "GX_ASSETS": str(root),
     }
     if queue_fail:
@@ -100,8 +101,11 @@ def main():
         if "Assertion" in log:
             raise RuntimeError("positive async OBJ aborted")
         spawn = SPAWN_RE.findall(log)
-        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (0, 0) \
+                or "auto=1" not in log:
             raise RuntimeError(f"positive probe counts wrong: {spawn[-1:]}")
+        if "MODEL_ASYNC_SCALE: path=" not in log:
+            raise RuntimeError("positive async auto-scale missing")
         starts = log.count("Model async parse started")
         completed = log.count("Model async load completed")
         if starts != 1 or completed != 1:
@@ -128,6 +132,8 @@ def main():
         if "MODEL_ASYNC_MATERIAL: path=" not in log \
                 or "count=2" not in log or "meshes=2" not in log:
             raise RuntimeError("multi-material async split missing")
+        if "MODEL_ASYNC_SCALE: path=" not in log:
+            raise RuntimeError("multi-material auto-scale missing")
         if "Model async load completed" not in log \
                 or "(2 meshes)" not in log:
             raise RuntimeError("multi-material async did not publish two meshes")
@@ -157,13 +163,15 @@ def main():
             raise RuntimeError("forced admission failure was not traced")
         if "Model loaded in" not in log or "Model load FAILED" in log:
             raise RuntimeError("async admission failure did not fall back to sync")
+        if "MODEL_ASYNC_SCALE: path=" not in log:
+            raise RuntimeError("sync fallback auto-scale missing")
         spawn = SPAWN_RE.findall(log)
-        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (0, 0):
             raise RuntimeError(f"queue-fallback probe counts wrong: {spawn[-1:]}")
 
         print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
               "async=1/1 terminal_starts=1 geometry_only=1 "
-              "material=1 multi=2 queue_fallback=1")
+              "material=1 multi=2 auto_scale=1 queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)

@@ -324,6 +324,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 - `gX_RendererGFX_AlbedoTint_Apply` — applies per-model gain and tint to a
   material base color. A zero base or tint remains authored black; only a
   genuinely absent material color defaults to white at bind time.
+- `gX_RendererGFX_Model_FileSize` — resolved model file size using the same
+  external override and guest-root fallback as the loader; returns -1 when
+  the path cannot be resolved.
 - `gX_RendererGFX_*` — 3D forward PBR: Model_Add/AddGeneratedMesh,
   Light_Add, Light_Orbit_Update and LightShading_Build (transient LED cluster
   shade list; authored lights, markers, shadows and cookies stay separate),

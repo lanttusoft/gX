@@ -1902,35 +1902,49 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             //opencode: guest models load at native scale; normalize via the
             //   vertex AABB so foreign content (teapots, terrain dumps) reads
             //   at demo scale instead of dwarfing or vanishing in the scene
-            gX_Model probe = gX_Model_Load(gpath);
+            gX_Model probe = {0};
             gX_F32 maxExtent = 0.0f;
             gX_U64 guestVerts = 0;
+            gX_I32 guestMeshes = 0;
+            gX_F32 gscale = 1.0f;
+            gX_I1 guestAutoScale = 0;
             gX_I1 guestMeshTrace = getenv("GX_T_GUEST_MESH_TRACE") != NULL;
-            for (gX_I32 mi = 0; mi < probe.meshCount; mi++) {
-                const gX_Mesh *mesh = &probe.meshes[mi];
-                guestVerts += mesh->vertexCount;
-                //ai: GX-I175 — per-mesh sync OBJ split witness.
-                if (guestMeshTrace)
-                    gX_TraceLog_GFX(gX_LOG_INFO,
-                        "GUEST_MESH: index=%d verts=%d tris=%d",
-                        mi, mesh->vertexCount, mesh->triangleCount);
-                for (gX_I32 vi = 0; vi < mesh->vertexCount; vi++) {
-                    gX_F32 x = mesh->vertices[vi * 3 + 0];
-                    gX_F32 y = mesh->vertices[vi * 3 + 1];
-                    gX_F32 z = mesh->vertices[vi * 3 + 2];
-                    gX_F32 ax = x < 0 ? -x : x;
-                    gX_F32 ay = y < 0 ? -y : y;
-                    gX_F32 az = z < 0 ? -z : z;
-                    if (ax > maxExtent) maxExtent = ax;
-                    if (ay > maxExtent) maxExtent = ay;
-                    if (az > maxExtent) maxExtent = az;
+            const gX_I8 *guestExt = strrchr((const char *)gpath, '.');
+            gX_I1 largeGuest = guestExt
+                && (strcmp((const char *)guestExt, ".obj") == 0
+                    || strcmp((const char *)guestExt, ".OBJ") == 0)
+                && gX_RendererGFX_Model_FileSize(gpath)
+                    > gX_GFX_MODEL_SIZE_WARN;
+            if (!largeGuest) {
+                probe = gX_Model_Load(gpath);
+                for (gX_I32 mi = 0; mi < probe.meshCount; mi++) {
+                    const gX_Mesh *mesh = &probe.meshes[mi];
+                    guestVerts += mesh->vertexCount;
+                    //ai: GX-I175 — per-mesh sync OBJ split witness.
+                    if (guestMeshTrace)
+                        gX_TraceLog_GFX(gX_LOG_INFO,
+                            "GUEST_MESH: index=%d verts=%d tris=%d",
+                            mi, mesh->vertexCount, mesh->triangleCount);
+                    for (gX_I32 vi = 0; vi < mesh->vertexCount; vi++) {
+                        gX_F32 x = mesh->vertices[vi * 3 + 0];
+                        gX_F32 y = mesh->vertices[vi * 3 + 1];
+                        gX_F32 z = mesh->vertices[vi * 3 + 2];
+                        gX_F32 ax = x < 0 ? -x : x;
+                        gX_F32 ay = y < 0 ? -y : y;
+                        gX_F32 az = z < 0 ? -z : z;
+                        if (ax > maxExtent) maxExtent = ax;
+                        if (ay > maxExtent) maxExtent = ay;
+                        if (az > maxExtent) maxExtent = az;
+                    }
                 }
+                gscale = maxExtent > 0.0001f ? 1.2f / maxExtent : 1.0f;
+                //ai: GX-I175 — expose the sync OBJ shape/material split for
+                //    the n-gon gate; meshCount stays stable across the fix.
+                guestMeshes = probe.meshCount;
+                gX_Model_Unload(probe);
+            } else {
+                guestAutoScale = 1;
             }
-            gX_F32 gscale = maxExtent > 0.0001f ? 1.2f / maxExtent : 1.0f;
-            //ai: GX-I175 — expose the sync OBJ shape/material split for the
-            //    n-gon gate; meshCount must stay stable across the parser fix.
-            gX_I32 guestMeshes = probe.meshCount;
-            gX_Model_Unload(probe);
             const gX_F32 ringR = 3.8f;
             for (gX_I32 gi = 0; gi < count; gi++) {
                 gX_F32 ang = (gX_F32)gi / (gX_F32)count * 2.0f * 3.14159265f
@@ -1938,6 +1952,7 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
                 gX_RendererGFX_Model *m = gX_Heap_Add_Push_NoPtr(&gfx->models);
                 if (!m) break;
                 gX_RendererGFX_Model_Init(m, gpath);
+                m->autoScale = guestAutoScale;
                 m->params.pos = (gX_F32v3){ cosf(ang) * ringR, 0.6f,
                                             sinf(ang) * ringR };
                 m->params.scale = (gX_F32v3){gscale, gscale, gscale};
@@ -1946,9 +1961,10 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
                 m->params.roughness = 0.4f;
             }
             gX_TraceLog_GFX(gX_LOG_INFO,
-                "GUEST: spawned %d x '%s' (verts %llu, meshes %d, scale %.4f)",
+                "GUEST: spawned %d x '%s' (verts %llu, meshes %d, "
+                "scale %.4f, auto=%d)",
                 count, gpath, (unsigned long long)guestVerts, guestMeshes,
-                gscale);
+                gscale, guestAutoScale);
         }
     }
 

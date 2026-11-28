@@ -38,6 +38,15 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("diffuse=(1.000,0.000,0.000)", GATE)
         self.assertIn("tex=1", GATE)
 
+    def test_guest_probe_defers_to_async_scale(self):
+        self.assertIn("autoScale", (ROOT / "src/renderer/gfx/model.h").read_text())
+        self.assertIn("gX_RendererGFX_Model_FileSize", GFX_MODEL)
+        self.assertIn("gfx_model_apply_auto_scale", GFX_MODEL)
+        self.assertIn("MODEL_ASYNC_SCALE", GFX_MODEL)
+        self.assertIn("auto=1", GATE)
+        self.assertIn("auto_scale=1", GATE)
+        self.assertIn("largeGuest", (ROOT / "src/renderer/gfx/scene.c").read_text())
+
     def test_multi_material_async_split(self):
         self.assertIn("gX_Model_AsyncBuildSplit", WRAPPER)
         self.assertIn("triangleMesh", WRAPPER)
@@ -48,12 +57,12 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("multi_fixture", GATE)
 
     def test_threshold_uses_the_resolved_guest_path(self):
-        self.assertIn("gfx_model_file_size", GFX_MODEL)
+        self.assertIn("gX_RendererGFX_Model_FileSize", GFX_MODEL)
         self.assertIn("gX_Path_GuestFallback(\"model\", path)", GFX_MODEL)
         self.assertIn("gX_Path_GuestFallback(\"model\", path)", WRAPPER)
         self.assertIn("slot->loadPath", WRAPPER)
         self.assertNotIn("gX_Path_GuestFallback(\"model\", slot->path)", WRAPPER)
-        self.assertIn("gfx_model_file_size(model->path)", GFX_MODEL)
+        self.assertIn("gX_RendererGFX_Model_FileSize(model->path)", GFX_MODEL)
         self.assertNotIn("gX_I64 fileSize = localFileSize(model->path)",
                          GFX_MODEL)
 

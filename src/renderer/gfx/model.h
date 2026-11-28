@@ -370,6 +370,8 @@ typedef struct gX_RendererGFX_Model {
     gX_I1 loaded;
     gX_I1 reload;
     gX_I1 asyncLoading;    //opencode: background thread is parsing this model
+    //ai: GX-I175 — large guest models defer normalization until async AABB.
+    gX_I1 autoScale;
     gX_I1 depthMode;
     gX_I1 useTextures;
     //ai: last global filter applied to GLB material maps; -1 = not yet applied.
@@ -446,6 +448,7 @@ gX_I32 gX_RendererGFX_Model_LightingModel(gX_RendererGFX *gfx,
 
 gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path);
 gX_I32 gX_RendererGFX_Model_Load(  gX_RendererGFX_Model *model, gX_RendererGFX *gfx);
+gX_I64 gX_RendererGFX_Model_FileSize(const gX_I8 *path);
 //opencode: advance a configured circular path by a frame delta; paused or
 //   disabled paths preserve the current position.
 gX_I0 gX_RendererGFX_Model_Orbit_Update(gX_RendererGFX_Model *model,

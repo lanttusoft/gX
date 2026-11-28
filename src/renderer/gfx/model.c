@@ -790,6 +790,7 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->decodedTextureIDs = NULL;
     model->decodedTextureCount = 0;
     model->loadAsap = true;
+    model->autoScale = false;
     
     model->useTextures = true;
     model->materialFilter = -1;
@@ -1007,7 +1008,7 @@ static gX_I64 localFileSize(const gX_I8 *path) {
 
 //ai: GX-I175 — the async threshold must use the file the loader will actually
 //    open, including the external override and guest-root fallback.
-static gX_I64 gfx_model_file_size(const gX_I8 *path) {
+gX_I64 gX_RendererGFX_Model_FileSize(const gX_I8 *path) {
     if (!path || !path[0]) return -1;
     gX_I8 resolved[1024];
     gX_I32 overrideResult = gX_Path_ResolveOverride("model", path, resolved,
@@ -1284,10 +1285,37 @@ static gX_I0 gfx_model_decode_gltf_color_maps(gX_RendererGFX_Model *model)
     free(decoded);
 }
 
+//ai: GX-I175 — normalize a deferred guest model after its AABB is known.
+static gX_I0 gfx_model_apply_auto_scale(gX_RendererGFX_Model *model) {
+    gX_F32 maxAbs = 0.0f;
+    if (!model || !model->autoScale || model->model.meshCount <= 0)
+        return;
+    for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
+        gX_Mesh *mesh = &model->model.meshes[mi];
+        for (gX_I32 vi = 0; vi < mesh->vertexCount; vi++) {
+            gX_F32 x = fabsf(mesh->vertices[vi * 3 + 0]);
+            gX_F32 y = fabsf(mesh->vertices[vi * 3 + 1]);
+            gX_F32 z = fabsf(mesh->vertices[vi * 3 + 2]);
+            if (x > maxAbs) maxAbs = x;
+            if (y > maxAbs) maxAbs = y;
+            if (z > maxAbs) maxAbs = z;
+        }
+    }
+    if (maxAbs > 0.0001f) {
+        gX_F32 scale = 1.2f / maxAbs;
+        model->params.scale = (gX_F32v3){scale, scale, scale};
+        if (getenv("GX_T_MODEL_ASYNC_SCALE_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "MODEL_ASYNC_SCALE: path=%s max=%.4f scale=%.4f",
+                model->path, maxAbs, scale);
+    }
+    model->autoScale = false;
+}
+
 gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
     gfx_model_mesh_bounds_clear(model);
     //opencode: warn on large model files (>5 MB) that may cause raylib to softlock
-    gX_I64 fileSize = gfx_model_file_size(model->path);
+    gX_I64 fileSize = gX_RendererGFX_Model_FileSize(model->path);
     if (fileSize > gX_GFX_MODEL_SIZE_WARN) {
         gX_TraceLog_GFX(gX_LOG_WARNING, "Loading large model (%lld MB): %s — raylib may hang for several seconds",
             (long long)(fileSize / (1024 * 1024)), model->path);
@@ -1498,6 +1526,7 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
         }
     }
     Model_InjectTopTint(model);
+    gfx_model_apply_auto_scale(model);
     model->loaded = true;
     
     //opencode: re-upload normal VBO with CPU data (safety net for GPU read issues)
@@ -1866,6 +1895,7 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
                             model->aabbMax[0] = bmax[0]; model->aabbMax[1] = bmax[1]; model->aabbMax[2] = bmax[2];
                             model->aabbValid = true;
                         }
+                        gfx_model_apply_auto_scale(model);
                     }
                     if (model->model.materialCount > 0) {
                         model->params.hasAlbedoMap = false;
@@ -1891,6 +1921,7 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
                     //ai: GX-I175 — a terminal async failure must not leave
                     //    loadAsap set; otherwise the next frame requeues it.
                     model->loadAsap = false;
+                    model->autoScale = false;
                     gX_TraceLog_GFX(gX_LOG_WARNING,
                         "Model async load FAILED: %s — freeing slot",
                         model->path);
