@@ -1266,8 +1266,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/obj_alloc_check.py", "scripts/test_obj_alloc_contract.py", "scripts/tinyobj_alloc_probe.c", "external/raylib/src/rmodels.c", "external/raylib/src/external/tinyobj_loader_c.h"]
-description = "Every synchronous OBJ builder allocation, both material-map allocations and every tinyobj parser allocation reached by the fixture is fault-injected in turn; each failure unwinds partial meshes, arrays, maps, parser state and the working directory without publishing geometry or leaking, an overrun position still loads the control triangle, and an optional parser allocation miss still yields a complete parse."
+inputs = ["scripts/obj_alloc_check.py", "scripts/test_obj_alloc_contract.py", "scripts/tinyobj_alloc_probe.c", "external/raylib/src/rmodels.c", "external/raylib/src/external/tinyobj_loader_c.h", "src/backend/raylib/raylib_wrappers_model.c", "src/rhi/rhi_mesh.c", "src/renderer/gfx/model.c"]
+description = "Every synchronous OBJ builder allocation, both material-map allocations and every tinyobj parser allocation reached by the fixture is fault-injected in turn; each failure unwinds partial meshes, arrays, maps, parser state and the working directory without publishing geometry or leaking, an overrun position still loads the control triangle, an optional parser allocation miss still yields a complete parse, and post-build material/upload/normal OOM boundaries are guarded."
 
 [gate.model-import]
 script = "gfx_model_import_check.py"

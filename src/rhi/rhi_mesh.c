@@ -33,7 +33,14 @@
 gX_I0 gX_RHI_Mesh_Upload(gX_Mesh *mesh, gX_I1 dynamic) {
     if (mesh->vaoId > 0) return;
     mesh->vboId = (gX_U32 *)calloc(GX_RHI_MESH_MAX_VBUFS, sizeof(gX_U32));
+    //ai: GX-I175 — an upload without its VBO handle table is a clean miss.
+    if (mesh->vboId == NULL) return;
     mesh->vaoId = gX_RHI_VAO_Create("mesh_vao");
+    if (mesh->vaoId == 0) {
+        free(mesh->vboId);
+        mesh->vboId = NULL;
+        return;
+    }
     gX_RHI_VAO_Bind(mesh->vaoId);
 
     gX_U32 usage = dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW;

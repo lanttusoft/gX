@@ -58,7 +58,21 @@ class ObjNgonContract(unittest.TestCase):
         self.assertIn("num_f_raw", TINYOBJ)
         self.assertIn("tinyobj_earclip_face", TINYOBJ)
         self.assertIn("tinyobj_fan_face(raw, rawCount", TINYOBJ)
+        self.assertIn("never sample positions for an unresolved face index",
+                      TINYOBJ)
+        self.assertIn("ring[i].v_idx < 0 || (unsigned int)ring[i].v_idx >= vertexCount",
+                      TINYOBJ)
         self.assertIn("MODEL OBJ concave winding failed",
+                      (ROOT / "src/main_tests.c").read_text())
+        self.assertIn("MODEL OBJ quad zero index was accepted",
+                      (ROOT / "src/main_tests.c").read_text())
+        self.assertIn("MODEL OBJ quad far index was accepted",
+                      (ROOT / "src/main_tests.c").read_text())
+
+    def test_empty_declarations_and_probe_cycles_are_bounded(self):
+        self.assertIn("if (n == 0) return 0;", TINYOBJ)
+        self.assertIn("linear probing visits every slot", TINYOBJ)
+        self.assertIn("empty o/g/usemtl/mtllib payload",
                       (ROOT / "src/main_tests.c").read_text())
 
     def test_mtl_names_and_allocations_are_bounded(self):

@@ -2243,6 +2243,42 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         gX_Model_ObjFree(&data);
     }
 
+    //ai: GX-I175 — a concave clip must validate the resolved position index
+    //    before sampling; bad indices fall back to the fan and are rejected.
+    {
+        const gX_I8 *quadZero =
+            "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 0 1 2 3\n";
+        const gX_I8 *quadFar =
+            "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 99\n";
+        gX_Model_ObjData data = {0};
+        if (gX_Model_ObjParse(quadZero, (gX_U32)strlen(quadZero),
+                &data) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "MODEL OBJ quad zero index was accepted");
+            errors++;
+        }
+        gX_Model_ObjFree(&data);
+        if (gX_Model_ObjParse(quadFar, (gX_U32)strlen(quadFar),
+                &data) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "MODEL OBJ quad far index was accepted");
+            errors++;
+        }
+        gX_Model_ObjFree(&data);
+    }
+
+    //ai: GX-I175 — an empty o/g/usemtl/mtllib payload must not scan past the
+    //    line; the parse result is not asserted, only memory safety.
+    {
+        const gX_I8 *emptyNames =
+            "o \n"
+            "g \n"
+            "usemtl \n"
+            "mtllib \n"
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        gX_Model_ObjData data = {0};
+        gX_Model_ObjParse(emptyNames, (gX_U32)strlen(emptyNames), &data);
+        gX_Model_ObjFree(&data);
+    }
+
     //ai: GX-I175 — a concave ring must not be forced through a fan; every
     //    emitted triangle keeps the ring winding and the areas sum to the
     //    polygon area. The C-shape fan has a negative triangle.

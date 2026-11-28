@@ -58,6 +58,8 @@
 gX_Material raylib_Material_LoadDefault(gX_I0) {
     gX_Material material = { 0 };
     material.maps = (gX_MaterialMap *)RL_CALLOC(MAX_MATERIAL_MAPS, sizeof(gX_MaterialMap));
+    //ai: GX-I175 — OOM must not dereference a null material map.
+    if (material.maps == NULL) return material;
 
     // Using rlgl default shader
     material.shader.id = rlGetShaderIdDefault();

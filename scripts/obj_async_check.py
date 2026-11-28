@@ -53,7 +53,7 @@ def multi_fixture(path):
             written += len(PAD)
 
 
-def run_case(root, model, shots, queue_fail=False):
+def run_case(root, model, shots, queue_fail=False, extra_env=None):
     environment = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_BLOOM": "0",
@@ -67,6 +67,8 @@ def run_case(root, model, shots, queue_fail=False):
     }
     if queue_fail:
         environment["GX_T_MODEL_ASYNC_QUEUE_FAIL"] = "1"
+    if extra_env:
+        environment.update(extra_env)
     environment = audit.scene_env(environment, clean=True)
     result = audit.run_scene(
         "--gfx", environment, width=640, height=480, frames=24,
@@ -138,6 +140,27 @@ def main():
                 or "(2 meshes)" not in log:
             raise RuntimeError("multi-material async did not publish two meshes")
 
+        for tag, failure_env, failure_text in (
+            ("mtl_fail", {"GX_T_MODEL_ASYNC_MTL_FAIL": "1"},
+             "Out of memory parsing MTL"),
+            ("split_fail", {"GX_T_MODEL_ASYNC_SPLIT_FAIL": "1"},
+             "async material split OOM"),
+        ):
+            shots = run / tag
+            shots.mkdir()
+            log = run_case(root, "multi.obj", shots, extra_env=failure_env)
+            if "Assertion" in log:
+                raise RuntimeError(f"{tag} aborted")
+            if "Model async load FAILED" not in log or failure_text not in log:
+                raise RuntimeError(f"{tag} did not fail terminally")
+            if "Model async load completed" in log:
+                raise RuntimeError(f"{tag} completed a failed model")
+            spawn = SPAWN_RE.findall(log)
+            if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (0, 0):
+                raise RuntimeError(f"{tag} published geometry: {spawn[-1:]}")
+            if log.count("Model async parse started") != 1:
+                raise RuntimeError(f"{tag} requeued or skipped async")
+
         shots = run / "negative"
         shots.mkdir()
         log = run_case(root, "large_bad.obj", shots)
@@ -171,7 +194,8 @@ def main():
 
         print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
               "async=1/1 terminal_starts=1 geometry_only=1 "
-              "material=1 multi=2 auto_scale=1 queue_fallback=1")
+              "material=1 multi=2 auto_scale=1 mtl_fail=1 split_fail=1 "
+              "queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)

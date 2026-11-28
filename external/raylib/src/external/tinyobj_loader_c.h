@@ -165,12 +165,13 @@ static int until_space(const char *token) {
 static unsigned int length_until_newline(const char *token, unsigned int n) {
   unsigned int len = 0;
 
-  /* Assume token[n-1] = '\0' */
-  for (len = 0; len < n - 1; len++) {
+  /* Assume token[n-1] = '\0'. An empty span has no name bytes. */
+  if (n == 0) return 0;
+  for (len = 0; len + 1 < n; len++) {
     if (token[len] == '\n') {
       break;
     }
-    if ((token[len] == '\r') && ((len < (n - 2)) && (token[len + 1] != '\n'))) {
+    if ((token[len] == '\r') && ((len + 2 < n) && (token[len + 1] != '\n'))) {
       break;
     }
   }
@@ -640,11 +641,13 @@ static int hash_table_insert_value(unsigned long hash, long value, hash_table_t*
   unsigned int i;
   hash_table_entry_t* entry;
 
+  /*ai: GX-I175 — linear probing visits every slot, so a free slot is found
+   * before the table grows; quadratic probing could cycle forever. */
   for (i = 1; hash_table->entries[index].filled; i++)
   {
     if (i >= hash_table->capacity)
       return HASH_TABLE_ERROR;
-    index = (start_index + (i * i)) % hash_table->capacity; 
+    index = (start_index + i) % hash_table->capacity;
   }
 
   entry = hash_table->entries + index;
@@ -1402,6 +1405,7 @@ static int tinyobj_point_in_tri(double ax, double ay, double bx, double by,
 }
 
 static int tinyobj_earclip_face(const float *vertices,
+                                unsigned int vertexCount,
                                 const tinyobj_vertex_index_t *ring,
                                 unsigned int count,
                                 tinyobj_vertex_index_t *out) {
@@ -1418,6 +1422,11 @@ static int tinyobj_earclip_face(const float *vertices,
   unsigned int remaining, tri = 0;
 
   if (count < 4) return 0;
+  /*ai: GX-I175 — never sample positions for an unresolved face index. */
+  for (i = 0; i < count; i++) {
+    if (ring[i].v_idx < 0 || (unsigned int)ring[i].v_idx >= vertexCount)
+      return 0;
+  }
   for (i = 0; i < count; i++) {
     unsigned int j = (i + 1) % count;
     const float *p = &vertices[ring[i].v_idx * 3];
@@ -1835,8 +1844,8 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
           if (rawCount == 3) {
             for (k = 0; k < 3; k++)
               attrib->faces[f_count + k] = raw[k];
-          } else if (!tinyobj_earclip_face(attrib->vertices, raw, rawCount,
-                         attrib->faces + f_count)) {
+          } else if (!tinyobj_earclip_face(attrib->vertices, v_count, raw,
+                         rawCount, attrib->faces + f_count)) {
             tinyobj_fan_face(raw, rawCount, attrib->faces + f_count);
           }
           for (k = 0; k < triCount; k++) {

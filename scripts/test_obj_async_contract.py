@@ -84,6 +84,12 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertIn("terminal async requeued", GATE)
         self.assertIn("starts != 1 or completed != 0", GATE)
         self.assertIn("geometry_only=1", GATE)
+        self.assertIn("GX_T_MODEL_ASYNC_MTL_FAIL", WRAPPER)
+        self.assertIn("GX_T_MODEL_ASYNC_SPLIT_FAIL", WRAPPER)
+        self.assertIn("if (failed) *failed = 1", WRAPPER)
+        self.assertIn("Out of memory parsing MTL", WRAPPER)
+        self.assertIn("async material split OOM", WRAPPER)
+        self.assertIn("mtl_fail=1 split_fail=1", GATE)
 
     def test_gate_is_registered(self):
         self.assertIn("[gate.obj-async]", MANIFEST)

@@ -1136,9 +1136,28 @@ Model LoadModel(const char *fileName)
 
         model.materialCount = 1;
         model.materials = (Material *)RL_CALLOC(model.materialCount, sizeof(Material));
+        if (model.materials == NULL)
+        {
+            model.materialCount = 0;
+            UnloadModel(model);
+            return (Model){ 0 };
+        }
         model.materials[0] = LoadMaterialDefault();
+        if (model.materials[0].maps == NULL)
+        {
+            UnloadModel(model);
+            return (Model){ 0 };
+        }
 
-        if (model.meshMaterial == NULL) model.meshMaterial = (int *)RL_CALLOC(model.meshCount, sizeof(int));
+        if (model.meshMaterial == NULL)
+        {
+            model.meshMaterial = (int *)RL_CALLOC(model.meshCount, sizeof(int));
+            if (model.meshMaterial == NULL)
+            {
+                UnloadModel(model);
+                return (Model){ 0 };
+            }
+        }
     }
 
     return model;
@@ -1156,13 +1175,32 @@ Model LoadModelFromMesh(Mesh mesh)
 
     model.meshCount = 1;
     model.meshes = (Mesh *)RL_CALLOC(model.meshCount, sizeof(Mesh));
+    if (model.meshes == NULL) return (Model){ 0 };
     model.meshes[0] = mesh;
 
     model.materialCount = 1;
     model.materials = (Material *)RL_CALLOC(model.materialCount, sizeof(Material));
+    if (model.materials == NULL)
+    {
+        RL_FREE(model.meshes);
+        return (Model){ 0 };
+    }
     model.materials[0] = LoadMaterialDefault();
+    if (model.materials[0].maps == NULL)
+    {
+        RL_FREE(model.materials);
+        RL_FREE(model.meshes);
+        return (Model){ 0 };
+    }
 
     model.meshMaterial = (int *)RL_CALLOC(model.meshCount, sizeof(int));
+    if (model.meshMaterial == NULL)
+    {
+        RL_FREE(model.materials[0].maps);
+        RL_FREE(model.materials);
+        RL_FREE(model.meshes);
+        return (Model){ 0 };
+    }
     model.meshMaterial[0] = 0;  // First material index
 
     return model;
@@ -1273,6 +1311,7 @@ void UploadMesh(Mesh *mesh, bool dynamic)
     }
 
     mesh->vboId = (unsigned int *)RL_CALLOC(MAX_MESH_VERTEX_BUFFERS, sizeof(unsigned int));
+    if (mesh->vboId == NULL) return;
 
     mesh->vaoId = 0;        // Vertex Array Object
     mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION] = 0;     // Vertex buffer: positions

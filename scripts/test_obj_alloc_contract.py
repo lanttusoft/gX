@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parent.parent
 RMODELS = (ROOT / "external/raylib/src/rmodels.c").read_text()
 TINYOBJ = (ROOT / "external/raylib/src/external/tinyobj_loader_c.h").read_text()
 PROBE = (ROOT / "scripts/tinyobj_alloc_probe.c").read_text()
+BACKEND_MODEL = (ROOT / "src/backend/raylib/raylib_wrappers_model.c").read_text()
+RHI_MESH = (ROOT / "src/rhi/rhi_mesh.c").read_text()
+GFX_MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
 GATE = (ROOT / "scripts/obj_alloc_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
 MAKEFILE = (ROOT / "Makefile").read_text()
@@ -52,6 +55,20 @@ class ObjAllocContract(unittest.TestCase):
         self.assertIn("tinyobj_alloc_probe.c", GATE)
         self.assertIn("tinyobj_calls=", GATE)
         self.assertIn("scripts/tinyobj_alloc_probe.c", MANIFEST)
+
+    def test_post_build_oom_boundaries_are_guarded(self):
+        self.assertIn("if (model.materials == NULL)", RMODELS)
+        self.assertIn("if (model.materials[0].maps == NULL)", RMODELS)
+        self.assertIn("if (model.meshMaterial == NULL)", RMODELS)
+        self.assertIn("if (mesh->vboId == NULL) return;", RMODELS)
+        self.assertIn("if (material.maps == NULL) return material;",
+                      BACKEND_MODEL)
+        self.assertIn("if (mesh->vboId == NULL) return;", RHI_MESH)
+        self.assertIn("if (mesh->vaoId == 0)", RHI_MESH)
+        self.assertIn("if (mesh->normals == NULL) continue;", GFX_MODEL)
+        self.assertIn("free(weldHead);", GFX_MODEL)
+        self.assertIn("a second unload/reload must not free the same model",
+                      GFX_MODEL)
 
     def test_partial_meshes_and_arrays_are_freed(self):
         self.assertIn("MemFree(model->meshes[i].vertices)", RMODELS)

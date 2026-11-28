@@ -1414,6 +1414,8 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
         }
         if (mesh->normals == NULL && mesh->vertices != NULL && mesh->vertexCount >= 3) {
             mesh->normals = (gX_F32*)malloc((gX_U32)mesh->vertexCount * 3 * sizeof(gX_F32));
+            //ai: GX-I175 — skip this mesh's normal pass when its buffer is absent.
+            if (mesh->normals == NULL) continue;
             memset(mesh->normals, 0, (gX_U32)mesh->vertexCount * 3 * sizeof(gX_F32));
             //opencode: smooth normals — weld by quantized position (hash
             //   buckets, O(n)) and average area-weighted face normals, so
@@ -1499,6 +1501,10 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
                             mesh->normals[v * 3 + 2] = mesh->normals[weldRep[v] * 3 + 2];
                         }
                     }
+                    free(weldHead);
+                    free(weldNext);
+                    free(weldRep);
+                } else {
                     free(weldHead);
                     free(weldNext);
                     free(weldRep);
@@ -1725,6 +1731,8 @@ gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *mo
         model->model = (gX_Model){0};
     } else {
         gX_Model_Unload(model->model);
+        //ai: GX-I175 — a second unload/reload must not free the same model.
+        model->model = (gX_Model){0};
     }
     //ai: GX-I112 C1 — raylib owns backend material maps but does not free their
     //    textures; release the decoded color textures this load created.
