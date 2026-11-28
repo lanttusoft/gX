@@ -387,5 +387,6 @@ enum; and the native finalization test uses optional indices and `isfinite`.
 
 No new importer dependency, no renderer/default/preset change, no foreign
 asset committed. All OBJ-01..10 rows and all post-fix audit follow-ups are
-closed. Full `make check` with the pinned proofs checkout remains the release
-admission step outside this workstream.
+closed. Full `make check` with the pinned proofs checkout PASS at `9aa9f74`
+(60 proof modules, 1,423 declarations; Lean payload 4,191,855 B / BSS
+2,702,240 B).
