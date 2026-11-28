@@ -2204,6 +2204,28 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         gX_Model_ObjFree(&data);
     }
 
+    //ai: GX-I175 — OBJ indices are 1-based; zero and out-of-range relative
+    //    references must not alias vertex 0.
+    {
+        const gX_I8 *zeroIndex =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n";
+        const gX_I8 *negativeIndex =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf -4 1 2\n";
+        gX_Model_ObjData data = {0};
+        if (gX_Model_ObjParse(zeroIndex, (gX_U32)strlen(zeroIndex),
+                &data) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "MODEL OBJ zero index was accepted");
+            errors++;
+        }
+        gX_Model_ObjFree(&data);
+        if (gX_Model_ObjParse(negativeIndex, (gX_U32)strlen(negativeIndex),
+                &data) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "MODEL OBJ out-of-range index was accepted");
+            errors++;
+        }
+        gX_Model_ObjFree(&data);
+    }
+
     //ai: GX-I175 — a concave ring must not be forced through a fan; every
     //    emitted triangle keeps the ring winding and the areas sum to the
     //    polygon area. The C-shape fan has a negative triangle.

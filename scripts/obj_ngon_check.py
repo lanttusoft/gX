@@ -40,6 +40,10 @@ def invalid_index_fixture(path):
     path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 99\n")
 
 
+def zero_index_fixture(path):
+    path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n")
+
+
 def overlong_declaration_fixture(path):
     lines = ["v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3", "v" + " 1" * 2200]
     path.write_text("\n".join(lines) + "\n")
@@ -127,6 +131,17 @@ def main():
             raise RuntimeError(
                 f"invalid-index arm published geometry: {spawn[-1:]}")
 
+        shots = run / "zero_index"
+        shots.mkdir()
+        zero_index_fixture(model / "zero_index.obj")
+        log = run_case(root, "zero_index.obj", shots, "zero_index")
+        if "Assertion" in log:
+            raise RuntimeError("zero-index arm aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (0, 0):
+            raise RuntimeError(
+                f"zero-index arm published geometry: {spawn[-1:]}")
+
         shots = run / "overlong"
         shots.mkdir()
         overlong_declaration_fixture(model / "long_decl.obj")
@@ -164,7 +179,8 @@ def main():
         print("OBJ_NGON_CHECK: PASS "
               f"verts={verts} meshes={meshes} "
               f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]} "
-              "invalid_index=0/0 overlong=0/0 mtl_long=1 mtl_grow=1")
+              "invalid_index=0/0 zero_index=0/0 overlong=0/0 "
+              "mtl_long=1 mtl_grow=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_NGON_CHECK: FAIL — {error}", file=sys.stderr)

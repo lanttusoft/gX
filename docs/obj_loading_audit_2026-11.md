@@ -29,7 +29,7 @@ ranges of later objects.
 | ID | Severity | Finding | Status |
 |---|---|---|---|
 | OBJ-01 | **P0** | Fixed face arrays and a capacity assertion that accepted at most five corners; six/seven-corner faces aborted Debug and larger faces could exceed the arrays in Release. | **Fixed.** 16 inline slots plus checked heap growth; emitted triangles allocated separately; 6-gon and 47-gon regressions. |
-| OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed:** a line at or above 4096 bytes is checked before the copy; comments/blank records are ignored, while every overlong state/index/face declaration is fatal. Full face grammar/index admission (zero/negative syntax) remains open. |
+| OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed:** a line at or above 4096 bytes is checked before the copy; comments/blank records are ignored, while every overlong state/index/face declaration is fatal. Zero indices no longer alias vertex 0, and out-of-range relative/absolute references are rejected by both sync and async paths. |
 | OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
 | OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Partially fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes; parser failures now release text, CWD and partial results. Allocation-failure injection and the remaining ownership cleanup are open. |
 | OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | **Fixed for count/upload arithmetic:** a terminal async parse failure clears `loadAsap`, reports once and frees the slot; `gX_Model_ObjCountsValid` bounds triangle-soup counts and 3/2/4-component buffer products. |
@@ -93,6 +93,8 @@ pre-existing MTL/upload/material parity rows above.
   `async admission rejected`, sync fallback loads 3 vertices / 1 mesh.
 - `--test-only` concave C-shape — six emitted triangles, every signed area
   positive, area sum 7.0; the legacy fan has a negative triangle.
+- `--test-only` zero/negative index — `f 0 1 2` and `f -4 1 2` are rejected
+  instead of aliasing vertex 0.
 - Real external asset: `GUEST: spawned ... (verts 80427, meshes 6, scale
   0.1297)`; rendered textured without an assertion or crash.
 - `make gates-check` — 199 gates / 186 full-matrix.
@@ -128,6 +130,8 @@ pre-existing MTL/upload/material parity rows above.
 - Concave triangulation: `parseLine` retains the raw ring (`num_f_raw`);
   the attribute pass resolves it and calls `tinyobj_earclip_face`, with a
   convex/degenerate fan fallback.
+- `fixIndex(0)` now returns the invalid sentinel; the zero/negative index
+  arms reject before any geometry is published.
 
 ## Scope
 

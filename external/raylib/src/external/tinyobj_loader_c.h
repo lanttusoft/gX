@@ -211,7 +211,8 @@ static int my_atoi(const char *c) {
 /* Make index zero-base, and also support relative index. */
 static int fixIndex(int idx, unsigned int n) {
   if (idx > 0) return idx - 1;
-  if (idx == 0) return 0;
+  /* OBJ indices are 1-based; zero is not a valid reference. */
+  if (idx == 0) return (int)(0x80000000);
   return (int)n + idx; /* negative value = relative */
 }
 
