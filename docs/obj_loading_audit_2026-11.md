@@ -373,7 +373,8 @@ Verification:
 - `TEST_ONLY: 0 errors`.
 
 The verification pass then hardened the fixes themselves: the weld uses
-unsigned hash arithmetic, clamped quantization and a bounded 64-probe scan;
+unsigned hash arithmetic, finite-guarded clamped quantization and a bounded
+64-probe scan;
 generated UV/normal math uses double intermediates and finite-only checks;
 allocation failures are reported and finite fallbacks are kept; the generated
 normal counter accumulates across passes; tinyobj no longer writes MTL

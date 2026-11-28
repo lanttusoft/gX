@@ -1560,12 +1560,18 @@ static gX_I0 gX_Model_GenerateSmoothNormals(gX_Mesh *mesh)
                 gX_F32 sy = p[1] * 1000.0f;
                 gX_F32 sz = p[2] * 1000.0f;
                 const gX_F32 limit = 2.0e9f;
-                gX_I32 qx = (gX_I32)(sx > limit ? limit
-                    : sx < -limit ? -limit : sx);
-                gX_I32 qy = (gX_I32)(sy > limit ? limit
-                    : sy < -limit ? -limit : sy);
-                gX_I32 qz = (gX_I32)(sz > limit ? limit
-                    : sz < -limit ? -limit : sz);
+                gX_I32 qx = 0;
+                gX_I32 qy = 0;
+                gX_I32 qz = 0;
+                if (isfinite(sx))
+                    qx = (gX_I32)(sx > limit ? limit
+                        : sx < -limit ? -limit : sx);
+                if (isfinite(sy))
+                    qy = (gX_I32)(sy > limit ? limit
+                        : sy < -limit ? -limit : sy);
+                if (isfinite(sz))
+                    qz = (gX_I32)(sz > limit ? limit
+                        : sz < -limit ? -limit : sz);
                 gX_U32 h = (((gX_U32)qx * 1973u)
                     ^ ((gX_U32)qy * 9277u)
                     ^ ((gX_U32)qz * 26699u)) & (buckets - 1);
