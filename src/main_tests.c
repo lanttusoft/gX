@@ -2111,6 +2111,12 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         gX_TraceLog(gX_LOG_INFO, "MODEL OBJ count admission rejected valid counts");
         errors++;
     }
+    if (!gX_Model_PathIsObj("mesh.obj") || !gX_Model_PathIsObj("mesh.OBJ")
+        || !gX_Model_PathIsObj("mesh.Obj") || gX_Model_PathIsObj("mesh.objx")
+        || gX_Model_PathIsObj("mesh") || gX_Model_PathIsObj(NULL)) {
+        gX_TraceLog(gX_LOG_INFO, "MODEL OBJ extension predicate is wrong");
+        errors++;
+    }
     struct {
         const gX_I8 *name;
         const gX_I8 *text;
@@ -2154,34 +2160,34 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         }
         if (data.vertexCount != cases[i].vertices
             || data.triangleCount != cases[i].triangles
-            || !data.positions || !data.normals || !data.texcoords) {
+            || !data.positions) {
             gX_TraceLog(gX_LOG_INFO,
                 "MODEL OBJ parse '%s' counts %u/%u want %u/%u",
                 cases[i].name, data.vertexCount, data.triangleCount,
                 cases[i].vertices, cases[i].triangles);
             errors++;
         }
-        if (strcmp(cases[i].name, "shared normal") == 0 && data.normals
-            && data.texcoords) {
-            for (gX_U32 v = 0; v < 3; v++) {
-                if (data.normals[v * 3 + 2] != 1.0f) errors++;
-            }
-            if (data.texcoords[0] != 0.0f || data.texcoords[1] != 1.0f
-                || data.texcoords[2] != 1.0f || data.texcoords[3] != 1.0f) {
+        if (strcmp(cases[i].name, "shared normal") == 0) {
+            if (!data.normals || !data.texcoords) {
                 errors++;
+            } else {
+                for (gX_U32 v = 0; v < 3; v++) {
+                    if (data.normals[v * 3 + 2] != 1.0f) errors++;
+                }
+                if (data.texcoords[0] != 0.0f || data.texcoords[1] != 1.0f
+                    || data.texcoords[2] != 1.0f || data.texcoords[3] != 1.0f) {
+                    errors++;
+                }
             }
         }
-        if (strcmp(cases[i].name, "positions only") == 0 && data.normals
-            && data.texcoords) {
-            for (gX_U32 v = 0; v < 3; v++) {
-                if (data.normals[v * 3 + 0] != 0.0f
-                    || data.normals[v * 3 + 1] != 1.0f
-                    || data.normals[v * 3 + 2] != 0.0f) errors++;
-            }
-            for (gX_U32 v = 0; v < 6; v++) {
-                if (data.texcoords[v] != 0.0f) errors++;
-            }
-        }
+        if (strcmp(cases[i].name, "no normals") == 0
+            && (data.normals != NULL || data.texcoords == NULL)) errors++;
+        if (strcmp(cases[i].name, "no uvs") == 0
+            && (data.texcoords != NULL || data.normals == NULL)) errors++;
+        if (strcmp(cases[i].name, "positions only") == 0
+            && (data.normals != NULL || data.texcoords != NULL)) errors++;
+        if (strcmp(cases[i].name, "quad triangulation") == 0
+            && (data.normals != NULL || data.texcoords != NULL)) errors++;
         if (strcmp(cases[i].name, "indexed quad") == 0 && data.positions) {
             if (data.positions[0] != 0.0f || data.positions[3] != 1.0f
                 || data.positions[6] != 1.0f || data.positions[9] != 0.0f
@@ -2410,6 +2416,44 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
     if (gX_Model_ObjParse(invalidText, (gX_U32)strlen(invalidText), &invalid) == 0) errors++;
     gX_Model_ObjFree(&invalid);
 
+    //ai: GX-I175 — omitted optional indices stay absent; explicit zero and
+    //    out-of-range positive/negative references are fatal in both loaders.
+    {
+        const gX_I8 *badUV =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/2 2/2 3/2\n";
+        const gX_I8 *badNormal =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//2 2//2 3//2\n";
+        const gX_I8 *zeroUV =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/0 2/1 3/1\n";
+        const gX_I8 *negativeUV =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/-4 2/1 3/1\n";
+        const gX_I8 *omitted =
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+        const gX_I8 *texts[5] = {badUV, badNormal, zeroUV, negativeUV,
+            omitted};
+        for (gX_I32 i = 0; i < 5; i++) {
+            gX_Model_ObjData data = {0};
+            gX_I32 parseError = gX_Model_ObjParse(texts[i],
+                (gX_U32)strlen(texts[i]), &data);
+            if ((i < 4 && parseError == 0) || (i == 4 && parseError != 0))
+                errors++;
+            gX_Model_ObjFree(&data);
+        }
+    }
+
+    //ai: GX-I175 — object boundaries split meshes even when the material is
+    //    unchanged; async must reproduce the same ordered runs.
+    {
+        const gX_I8 *text =
+            "o first\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+            "o second\nv 2 0 0\nv 3 0 0\nv 2 1 0\nf 4 5 6\n";
+        gX_Model_ObjData data = {0};
+        if (gX_Model_ObjParse(text, (gX_U32)strlen(text), &data) != 0
+            || data.meshCount != 2 || !data.meshIds
+            || data.meshIds[0] != 0 || data.meshIds[1] != 1) errors++;
+        gX_Model_ObjFree(&data);
+    }
+
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "MODEL OBJ parse tests: all passed");
     return errors;
@@ -2470,6 +2514,46 @@ static gX_I32 gX_Tests_ModelAsyncOwnership(gX_I0) {
     for (gX_I32 wait = 0; wait < 2000
             && !gX_Model_AsyncLoadIsDone(last); wait++)
         gX_Thread_Sleep(1);
+
+    //ai: GX-I175 — Finish must own the completed slot and release it on error.
+    {
+        gX_I8 pathC[256];
+        gX_Tests_TempPath("async_bad.obj", pathC, sizeof(pathC));
+        file = fopen((const char *)pathC, "wb");
+        if (file) { fputs("v 0 0 0\nf 1 2 99\n", file); fclose(file); }
+        gX_U32 failed = gX_Model_AsyncLoadStart(pathC);
+        for (gX_I32 wait = 0; wait < 2000
+                && !gX_Model_AsyncLoadIsDone(failed); wait++)
+            gX_Thread_Sleep(1);
+        gX_Model failedModel = gX_Model_AsyncLoadFinish(failed);
+        if (failedModel.meshCount != 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "MODEL async ownership: failed finish published geometry");
+            errors++;
+        }
+        gX_Model_Unload(failedModel);
+
+        gX_U32 cancelled = gX_Model_AsyncLoadStart(pathC);
+        for (gX_I32 wait = 0; wait < 2000
+                && !gX_Model_AsyncLoadIsDone(cancelled); wait++)
+            gX_Thread_Sleep(1);
+        gX_Model_AsyncLoadCancel(cancelled);
+        gX_Model cancelledModel = gX_Model_AsyncLoadFinish(cancelled);
+        if (cancelledModel.meshCount != 0) errors++;
+        gX_Model_Unload(cancelledModel);
+
+        gX_U32 resumed = gX_Model_AsyncLoadStart(pathA);
+        if (resumed == 0) {
+            gX_TraceLog(gX_LOG_INFO,
+                "MODEL async ownership: finish did not release the slot");
+            errors++;
+        }
+        gX_Model_AsyncLoadCancel(resumed);
+        for (gX_I32 wait = 0; wait < 2000
+                && !gX_Model_AsyncLoadIsDone(resumed); wait++)
+            gX_Thread_Sleep(1);
+        remove((const char *)pathC);
+    }
 
     remove((const char *)pathA);
     remove((const char *)pathB);

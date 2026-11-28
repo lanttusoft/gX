@@ -78,16 +78,27 @@ def multi_mtl_fixture(obj_path, mtl_path):
 
 
 def texture_fixture(obj_path, mtl_path):
-    texture = audit.ROOT / "resources/texture/misc/testcard.png"
+    textures = {
+        "albedo": audit.ROOT / "resources/texture/misc/testcard.png",
+        "metalness": audit.ROOT / "resources/texture/gx.png",
+        "normal": audit.ROOT / "resources/texture/gx_logo_normal.png",
+        "height": audit.ROOT / "resources/texture/gx_logo_height.png",
+    }
     mtl_path.write_text(
         f"newmtl tex\nKd 1 1 1\nKs 0 1 0\nKe 0 0 1\nNs 32\n"
-        f"map_Kd {texture.resolve()}\n"
-        f"map_Ks {texture.resolve()}\n"
-        f"map_bump {texture.resolve()}\n"
-        f"disp {texture.resolve()}\n")
+        f"map_Kd {textures['albedo'].resolve()}\n"
+        f"map_Ks {textures['metalness'].resolve()}\n"
+        f"map_bump {textures['normal'].resolve()}\n"
+        f"disp {textures['height'].resolve()}\n")
     obj_path.write_text(
         f"mtllib {mtl_path.resolve()}\nusemtl tex\n"
         "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
+def uniform_fixture(path):
+    path.write_text(
+        "o uniform\nv 0 0 0\nv 1 0 0\nv 0 1 0\n"
+        "vn 0 0 1\nf 1//1 2//1 3//1\n")
 
 
 def run_case(root, model, shots, tag, extra_env=None):
@@ -98,6 +109,7 @@ def run_case(root, model, shots, tag, extra_env=None):
         "GX_T_FOG": "0",
         "GX_T_SSAO": "0",
         "GX_T_GUEST_MESH_TRACE": "1",
+        "GX_T_MODEL_PREP_TRACE": "1",
         "GX_ASSETS": str(root),
     }
     if extra_env:
@@ -229,23 +241,48 @@ def main():
             raise RuntimeError("sync texture ownership trace missing")
         if "MODEL_TEXTURE_UNLOAD: count=4" not in log:
             raise RuntimeError("sync texture ownership unload missing")
+        if "UVGEN:" not in log or "textured.obj" not in log:
+            raise RuntimeError("sync missing-UV fallback was not generated")
         texture_ids = re.findall(
             r"MODEL_TEXTURE_ID: id=(\d+) default=(\d+)", log)
         if len(texture_ids) < 4 or any(
                 int(texture_id) == 0 or texture_id == default
                 for texture_id, default in texture_ids):
             raise RuntimeError(f"sync texture identity wrong: {texture_ids}")
+        map_ids = {}
+        for material, slot, texture_id in re.findall(
+                r"MODEL_TEXTURE_MAP: material=(\d+) slot=(\w+) id=(\d+)",
+                log):
+            if material == "0":
+                map_ids[slot] = int(texture_id)
+        if set(map_ids) != {"albedo", "metalness", "normal", "height"} \
+                or any(value == 0 for value in map_ids.values()) \
+                or len(set(map_ids.values())) != 4:
+            raise RuntimeError(f"sync map identities wrong: {map_ids}")
         spawn = SPAWN_RE.findall(log)
         if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
             raise RuntimeError(
                 f"textured arm published wrong geometry: {spawn[-1:]}")
 
+        shots = run / "uniform"
+        shots.mkdir()
+        uniform_fixture(model / "uniform.obj")
+        log = run_case(root, "uniform.obj", shots, "uniform")
+        if "Assertion" in log or "Model load FAILED" in log:
+            raise RuntimeError("uniform-normal sync load failed")
+        uniform_prep = [line for line in log.replace("\r", "\n").splitlines()
+                        if "MODEL_PREP: normals=" in line
+                        and "uniform.obj" in line]
+        if not uniform_prep or "normals=0" not in uniform_prep[-1]:
+            raise RuntimeError(
+                f"sync authored normals were regenerated: {uniform_prep}")
+
         print("OBJ_NGON_CHECK: PASS "
               f"verts={verts} meshes={meshes} "
               f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]} "
               "invalid_index=0/0 zero_index=0/0 overlong=0/0 "
-              "mtl_long=1 mtl_grow=1 texture_owner=4 "
-              "mesh_materials=0,1")
+              "mtl_long=1 mtl_grow=1 texture_owner=4 map_parity=4 "
+              "uniform_normal=1 uvgen=1 mesh_materials=0,1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_NGON_CHECK: FAIL — {error}", file=sys.stderr)

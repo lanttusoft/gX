@@ -40,6 +40,8 @@ class ObjAllocContract(unittest.TestCase):
         self.assertIn("injected material allocation failure %u", RMODELS)
         self.assertIn("materials[m].maps == NULL", RMODELS)
         self.assertIn("MATERIAL: map allocation failed", RMODELS)
+        self.assertIn("all map arrays exist before any texture is loaded",
+                      RMODELS)
 
     def test_tinyobj_parser_unwinds_every_allocation(self):
         self.assertIn("obj_oom:", TINYOBJ)
@@ -72,7 +74,8 @@ class ObjAllocContract(unittest.TestCase):
                       BACKEND_MODEL)
         self.assertIn("if (mesh->vboId == NULL) return;", RHI_MESH)
         self.assertIn("if (mesh->vaoId == 0)", RHI_MESH)
-        self.assertIn("if (mesh->normals == NULL) continue;", GFX_MODEL)
+        self.assertIn("if (generated == NULL)", GFX_MODEL)
+        self.assertIn("Model_SanitizeMissingNormals", GFX_MODEL)
         self.assertIn("free(weldHead);", GFX_MODEL)
         self.assertIn("a second unload/reload must not free the same model",
                       GFX_MODEL)

@@ -87,6 +87,8 @@ typedef struct {
 #define TINYOBJ_FLAG_NO_MTL (1 << 1)
 
 #define TINYOBJ_INVALID_INDEX (0x80000000)
+/* Explicit but unresolvable index; consumers must reject it. */
+#define TINYOBJ_BAD_INDEX (0x7FFFFFFF)
 
 #define TINYOBJ_SUCCESS (0)
 #define TINYOBJ_ERROR_EMPTY (-1)
@@ -118,6 +120,7 @@ extern void tinyobj_materials_free(tinyobj_material_t *materials,
 #include <assert.h>
 #include <string.h>
 #include <errno.h>
+#include <limits.h>
 
 #if defined(TINYOBJ_MALLOC) && defined(TINYOBJ_REALLOC) && defined(TINYOBJ_CALLOC) && defined(TINYOBJ_FREE)
 /* ok */
@@ -129,6 +132,7 @@ extern void tinyobj_materials_free(tinyobj_material_t *materials,
 
 #ifndef TINYOBJ_MALLOC
 #include <stdlib.h>
+#include <limits.h>
 #define TINYOBJ_MALLOC malloc
 #define TINYOBJ_REALLOC realloc
 #define TINYOBJ_CALLOC calloc
@@ -211,9 +215,14 @@ static int my_atoi(const char *c) {
 
 /* Make index zero-base, and also support relative index. */
 static int fixIndex(int idx, unsigned int n) {
-  if (idx > 0) return idx - 1;
-  /* OBJ indices are 1-based; zero is not a valid reference. */
-  if (idx == 0) return (int)(0x80000000);
+  if (idx > 0) {
+    if ((unsigned int)idx > n) return (int)TINYOBJ_BAD_INDEX;
+    return idx - 1;
+  }
+  /* Preserve an omitted optional index; zero is not a valid reference. */
+  if (idx == INT_MIN) return (int)TINYOBJ_INVALID_INDEX;
+  if (idx == 0) return (int)TINYOBJ_BAD_INDEX;
+  if ((unsigned int)(-idx) > n) return (int)TINYOBJ_BAD_INDEX;
   return (int)n + idx; /* negative value = relative */
 }
 
@@ -1697,12 +1706,20 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
       }
       if (ret) {
         if (commands[i].type == COMMAND_V) {
+          if (num_v == UINT_MAX) { parse_error = TINYOBJ_ERROR_OUT_OF_MEMORY; break; }
           num_v++;
         } else if (commands[i].type == COMMAND_VN) {
+          if (num_vn == UINT_MAX) { parse_error = TINYOBJ_ERROR_OUT_OF_MEMORY; break; }
           num_vn++;
         } else if (commands[i].type == COMMAND_VT) {
+          if (num_vt == UINT_MAX) { parse_error = TINYOBJ_ERROR_OUT_OF_MEMORY; break; }
           num_vt++;
         } else if (commands[i].type == COMMAND_F) {
+          if (commands[i].num_f > UINT_MAX - num_f
+              || commands[i].num_f_num_verts > UINT_MAX - num_faces) {
+            parse_error = TINYOBJ_ERROR_OUT_OF_MEMORY;
+            break;
+          }
           num_f += commands[i].num_f;
           num_faces += commands[i].num_f_num_verts;
         }

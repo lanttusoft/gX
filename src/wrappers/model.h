@@ -116,11 +116,17 @@ typedef struct gX_Model_ObjData {
     gX_F32 *normals;
     gX_F32 *texcoords;
     gX_I32 *materialIds;
+    //ai: GX-I175 — sync mesh runs from object boundaries and material changes.
+    gX_I32 *meshIds;
+    gX_I32 *meshMaterialIds;
+    gX_U32  meshCount;
     gX_U32  vertexCount;
     gX_U32  triangleCount;
 } gX_Model_ObjData;
 
 gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out);
+//ai: GX-I175 — raylib accepts extension case-insensitively; gX must too.
+gX_I1  gX_Model_PathIsObj(const gX_I8 *path);
 gX_I0  gX_Model_ObjFree(gX_Model_ObjData *data);
 //ai: GX-I175 — upload admission: triangle-soup counts must fit GLsizei/int
 //    and every 3/2/4-component mesh buffer multiplication.

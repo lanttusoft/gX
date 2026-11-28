@@ -158,9 +158,10 @@ this source beta.
   `gX_Shader_Compiler_CheckReload`
 - `gX_Model_*` — Load, AsyncLoad (Start/IsDone/Finish/Cancel by request
   handle), ObjParse/ObjFree, CountsValid, ObjRawProbe (test-only
-  no-triangulate shape witness) (display-free OBJ triangle-soup deindexing),
-  Draw, Mesh access, Unload. OBJ/MTL textures are model-owned and released by
-  Unload;
+  no-triangulate shape witness), PathIsObj (case-insensitive `.obj`
+  predicate) (display-free OBJ triangle-soup deindexing; ObjData also carries
+  ordered mesh-run/material IDs), Draw, Mesh access, Unload. OBJ/MTL textures
+  are model-owned and released by Unload;
   `gX_Mesh_Gen*` (plane/cube/sphere...)
 - `gX_Font_*` — GetDefault, Load, Measure (gX_RawString_Measure)
 - `gX_Sound_*` / `gX_Music_*` — Play/Stop/SetVolume/SetPan, GetLength

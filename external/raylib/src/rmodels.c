@@ -2224,14 +2224,25 @@ static bool ProcessMaterialsOBJ(Material *materials, tinyobj_material_t *mats, i
             TRACELOG(LOG_WARNING, "MATERIAL: map allocation failed");
             return false;
         }
+    }
 
+    //ai: GX-I175 — all map arrays exist before any texture is loaded, so a
+    //    later allocation failure cannot strand earlier VRAM textures.
+    for (int m = 0; m < materialCount; m++)
+    {
         if (mats == NULL) continue;
 
         // Get default texture, in case no texture is defined
         // NOTE: rlgl default texture is a 1x1 pixel UNCOMPRESSED_R8G8B8A8
         materials[m].maps[MATERIAL_MAP_DIFFUSE].texture = (Texture2D){ rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
 
-        if (mats[m].diffuse_texname != NULL) materials[m].maps[MATERIAL_MAP_DIFFUSE].texture = LoadTexture(mats[m].diffuse_texname);  //char *diffuse_texname; // map_Kd
+        if (mats[m].diffuse_texname != NULL)
+        {
+            Texture2D diffuse = LoadTexture(mats[m].diffuse_texname);  //char *diffuse_texname; // map_Kd
+            //ai: GX-I175 — a failed map falls back to the MTL diffuse color.
+            if (diffuse.id > 0) materials[m].maps[MATERIAL_MAP_DIFFUSE].texture = diffuse;
+            else materials[m].maps[MATERIAL_MAP_DIFFUSE].color = (Color){ (unsigned char)(mats[m].diffuse[0]*255.0f), (unsigned char)(mats[m].diffuse[1]*255.0f), (unsigned char)(mats[m].diffuse[2]*255.0f), 255 };
+        }
         else materials[m].maps[MATERIAL_MAP_DIFFUSE].color = (Color){ (unsigned char)(mats[m].diffuse[0]*255.0f), (unsigned char)(mats[m].diffuse[1]*255.0f), (unsigned char)(mats[m].diffuse[2]*255.0f), 255 }; //float diffuse[3];
         materials[m].maps[MATERIAL_MAP_DIFFUSE].value = 0.0f;
 
@@ -4625,13 +4636,16 @@ static Model LoadOBJ(const char *fileName)
             {
                 tinyobj_vertex_index_t index = objAttributes.faces[corner++];
                 if (index.v_idx < 0
-                    || (unsigned int)index.v_idx >= objAttributes.num_vertices)
+                    || (unsigned int)index.v_idx >= objAttributes.num_vertices
+                    || index.v_idx == (int)TINYOBJ_BAD_INDEX)
                     invalid = true;
                 if (index.vt_idx >= 0
-                    && (unsigned int)index.vt_idx >= objAttributes.num_texcoords)
+                    && ((unsigned int)index.vt_idx >= objAttributes.num_texcoords
+                        || index.vt_idx == (int)TINYOBJ_BAD_INDEX))
                     invalid = true;
                 if (index.vn_idx >= 0
-                    && (unsigned int)index.vn_idx >= objAttributes.num_normals)
+                    && ((unsigned int)index.vn_idx >= objAttributes.num_normals
+                        || index.vn_idx == (int)TINYOBJ_BAD_INDEX))
                     invalid = true;
                 if (invalid) break;
             }
@@ -4872,10 +4886,20 @@ static Model LoadOBJ(const char *fileName)
 
             for (int i = 0; i < 3; i++) model.meshes[meshIndex].vertices[localMeshVertexCount*3 + i] = objAttributes.vertices[vertIndex*3 + i];
 
-            if ((objAttributes.texcoords != NULL) && (texcordIndex != TINYOBJ_INVALID_INDEX) && (texcordIndex >= 0) && (model.meshes[meshIndex].texcoords))
+            //ai: GX-I175 — NaN marks an absent attribute; gX generates a
+            //    fallback and keeps authored uniform normals/UVs intact.
+            if (model.meshes[meshIndex].texcoords != NULL)
             {
-                for (int i = 0; i < 2; i++) model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + i] = objAttributes.texcoords[texcordIndex*2 + i];
-                model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + 1] = 1.0f - model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + 1];
+                if ((objAttributes.texcoords != NULL) && (texcordIndex != TINYOBJ_INVALID_INDEX) && (texcordIndex >= 0))
+                {
+                    for (int i = 0; i < 2; i++) model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + i] = objAttributes.texcoords[texcordIndex*2 + i];
+                    model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + 1] = 1.0f - model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + 1];
+                }
+                else
+                {
+                    model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + 0] = NAN;
+                    model.meshes[meshIndex].texcoords[localMeshVertexCount*2 + 1] = NAN;
+                }
             }
 
             if ((objAttributes.normals != NULL) && (normalIndex != TINYOBJ_INVALID_INDEX) && (normalIndex >= 0))
@@ -4884,9 +4908,9 @@ static Model LoadOBJ(const char *fileName)
             }
             else
             {
-                model.meshes[meshIndex].normals[localMeshVertexCount*3 + 0] = 0.0f;
-                model.meshes[meshIndex].normals[localMeshVertexCount*3 + 1] = 1.0f;
-                model.meshes[meshIndex].normals[localMeshVertexCount*3 + 2] = 0.0f;
+                model.meshes[meshIndex].normals[localMeshVertexCount*3 + 0] = NAN;
+                model.meshes[meshIndex].normals[localMeshVertexCount*3 + 1] = NAN;
+                model.meshes[meshIndex].normals[localMeshVertexCount*3 + 2] = NAN;
             }
         #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
             for (int i = 0; i < 4; i++) model.meshes[meshIndex].colors[localMeshVertexCount*4 + i] = 255;

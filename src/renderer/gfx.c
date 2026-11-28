@@ -322,11 +322,8 @@ gX_I32 gX_RendererGFX_Unload(gX_RendererGFX *gfx) {
     gX_TraceLog_GFX(gX_LOG_INFO,"Unloading testmodel");
     gX_TraceLog_SuppressStart();
     
-    {
-        GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model) {
-            if (model->loaded) gX_RendererGFX_Model_Unload(gfx, model);
-        }
-    }
+    //ai: GX-I175 — teardown is also an owner boundary; cancel pending loads.
+    gX_RendererGFX_Model_RemoveAll(gfx);
     gX_Heap_DeInit(&gfx->models);
     
     gX_RendererGFX_Shader_Unload(&gfx->shader);

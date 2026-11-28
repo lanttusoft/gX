@@ -107,6 +107,7 @@
 #include "config.h"                 // Defines module configuration flags
 
 #include <stdlib.h>                 // Required for: srand(), rand(), exit()
+#include <limits.h>                 // Required for: UINT_MAX
 #include <stdio.h>                  // Required for: FILE, fopen(), fseek(), ftell(), fread(), fwrite(), fprintf(), vprintf(), fclose(), sprintf() [Used in OpenURL()]
 #include <string.h>                 // Required for: strlen(), strncpy(), strcmp(), strrchr(), memset(), strcat()
 #include <stdarg.h>                 // Required for: va_list, va_start(), va_end() [Used in TraceLog()]
@@ -2135,8 +2136,16 @@ char *LoadFileText(const char *fileName)
             // text mode causes carriage return-linefeed translation...
             // ...but using fseek() should return correct byte-offset
             fseek(file, 0, SEEK_END);
-            unsigned int size = (unsigned int)ftell(file);
+            long fileSize = ftell(file);
             fseek(file, 0, SEEK_SET);
+
+            if (fileSize <= 0 || (unsigned long)fileSize >= UINT_MAX)
+            {
+                fclose(file);
+                TRACELOG(LOG_WARNING, "FILEIO: [%s] Invalid text file size", fileName);
+                return NULL;
+            }
+            unsigned int size = (unsigned int)fileSize;
 
             if (size > 0)
             {

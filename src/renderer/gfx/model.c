@@ -1105,9 +1105,16 @@ static gX_I0 Model_GenerateMissingUVs(gX_RendererGFX_Model *model)
     for (gX_U32 mi = 0; mi < (gX_U32)model->model.meshCount; mi++)
     {
         gX_Mesh *mesh = &model->model.meshes[mi];
-        if (mesh->texcoords != NULL || mesh->vertices == NULL) continue;
         gX_U32 vc = (gX_U32)mesh->vertexCount;
-        if (vc < 1) continue;
+        gX_U32 missing = 0;
+        if (mesh->vertices == NULL || vc < 1) continue;
+        if (mesh->texcoords != NULL)
+        {
+            for (gX_U32 v = 0; v < vc * 2; v++)
+                if (isnan(mesh->texcoords[v])) missing++;
+        }
+        else missing = vc * 2;
+        if (missing == 0) continue;
         gX_F32 min[3] = {mesh->vertices[0], mesh->vertices[1], mesh->vertices[2]};
         gX_F32 max[3] = {min[0], min[1], min[2]};
         for (gX_U32 v = 1; v < vc; v++)
@@ -1123,10 +1130,16 @@ static gX_I0 Model_GenerateMissingUVs(gX_RendererGFX_Model *model)
             (min[0] + max[0]) * 0.5f,
             (min[1] + max[1]) * 0.5f,
             (min[2] + max[2]) * 0.5f};
-        gX_F32 *uv = (gX_F32*)malloc((size_t)vc * 2 * sizeof(gX_F32));
-        if (!uv) continue;
+        gX_F32 *uv = mesh->texcoords;
+        if (uv == NULL)
+        {
+            uv = (gX_F32*)malloc((size_t)vc * 2 * sizeof(gX_F32));
+            if (!uv) continue;
+            mesh->texcoords = uv;
+        }
         for (gX_U32 v = 0; v < vc; v++)
         {
+            if (!isnan(uv[v * 2 + 0]) && !isnan(uv[v * 2 + 1])) continue;
             gX_F32 dx = mesh->vertices[v * 3 + 0] - center[0];
             gX_F32 dy = mesh->vertices[v * 3 + 1] - center[1];
             gX_F32 dz = mesh->vertices[v * 3 + 2] - center[2];
@@ -1139,7 +1152,6 @@ static gX_I0 Model_GenerateMissingUVs(gX_RendererGFX_Model *model)
             uv[v * 2 + 0] = u;
             uv[v * 2 + 1] = 0.5f - asinf(y) / 3.14159265359f;
         }
-        mesh->texcoords = uv;
         if (mesh->vaoId > 0 && mesh->vboId != NULL)
         {
             gX_RHI_VAO_Bind(mesh->vaoId);
@@ -1317,6 +1329,153 @@ static gX_I0 gfx_model_apply_auto_scale(gX_RendererGFX_Model *model) {
     model->autoScale = false;
 }
 
+//ai: GX-I175 — large meshes skip normal generation; never leave NaNs.
+static gX_I0 Model_SanitizeMissingNormals(gX_Mesh *mesh)
+{
+    if (mesh->normals == NULL) return;
+    for (int v = 0; v < mesh->vertexCount; v++) {
+        if (isnan(mesh->normals[v * 3])
+            || isnan(mesh->normals[v * 3 + 1])
+            || isnan(mesh->normals[v * 3 + 2])) {
+            mesh->normals[v * 3] = 0.0f;
+            mesh->normals[v * 3 + 1] = 1.0f;
+            mesh->normals[v * 3 + 2] = 0.0f;
+        }
+    }
+}
+
+//ai: GX-I175 — smooth normal generation for vertices an importer left absent.
+static gX_I0 Model_GenerateSmoothNormals(gX_Mesh *mesh)
+{
+    //opencode: smooth normals — weld by quantized position (hash
+    //   buckets, O(n)) and average area-weighted face normals, so
+    //   normal-less OBJs (smooth-shaded in Blender, exported
+    //   without vn) render smooth instead of faceted. Vertices
+    //   sharing a position but differing in UV stay split (seams
+    //   preserved). Indexed meshes resolve faces via indices;
+    //   soup meshes use sequential triples.
+    {
+        gX_U32 nverts = (gX_U32)mesh->vertexCount;
+        gX_U32 indexCount = (mesh->indices != NULL && mesh->triangleCount > 0)
+            ? (gX_U32)mesh->triangleCount * 3 : nverts;
+        gX_I32 *weldHead = (gX_I32*)malloc(4096 * sizeof(gX_I32));
+        gX_I32 *weldNext = (gX_I32*)malloc((size_t)nverts * sizeof(gX_I32));
+        gX_U32 *weldRep = (gX_U32*)malloc((size_t)nverts * sizeof(gX_U32));
+        if (weldHead && weldNext && weldRep) {
+            for (gX_U32 b = 0; b < 4096; b++) weldHead[b] = -1;
+            for (gX_U32 v = 0; v < nverts; v++) {
+                weldNext[v] = -1;
+                weldRep[v] = v;
+                gX_F32 *p = &mesh->vertices[v * 3];
+                gX_I32 qx = (gX_I32)(p[0] * 1000.0f);
+                gX_I32 qy = (gX_I32)(p[1] * 1000.0f);
+                gX_I32 qz = (gX_I32)(p[2] * 1000.0f);
+                gX_U32 h = (gX_U32)((qx * 1973) ^ (qy * 9277) ^ (qz * 26699)) & 4095u;
+                gX_I32 found = -1;
+                for (gX_I32 u = weldHead[h]; u >= 0; u = weldNext[(gX_U32)u]) {
+                    gX_F32 *q = &mesh->vertices[(gX_U32)u * 3];
+                    if (q[0] == p[0] && q[1] == p[1] && q[2] == p[2]) {
+                        gX_I1 uvSame = 1;
+                        if (mesh->texcoords != NULL) {
+                            gX_F32 *t0 = &mesh->texcoords[(gX_U32)u * 2];
+                            gX_F32 *t1 = &mesh->texcoords[v * 2];
+                            if (t0[0] != t1[0] || t0[1] != t1[1]) uvSame = 0;
+                        }
+                        if (uvSame) { found = u; break; }
+                    }
+                }
+                if (found >= 0) {
+                    weldRep[v] = weldRep[(gX_U32)found];
+                } else {
+                    weldNext[v] = weldHead[h];
+                    weldHead[h] = (gX_I32)v;
+                }
+            }
+            for (gX_U32 f = 0; f + 2 < indexCount; f += 3) {
+                gX_U32 i0, i1, i2;
+                if (mesh->indices != NULL && mesh->triangleCount > 0) {
+                    if (mesh->triangleCount * 3 > 65535) {
+                        gX_U32 *idx = (gX_U32*)mesh->indices;
+                        i0 = idx[f]; i1 = idx[f + 1]; i2 = idx[f + 2];
+                    } else {
+                        gX_U16 *idx = (gX_U16*)mesh->indices;
+                        i0 = idx[f]; i1 = idx[f + 1]; i2 = idx[f + 2];
+                    }
+                    if (i0 >= nverts || i1 >= nverts || i2 >= nverts) continue;
+                } else {
+                    i0 = f; i1 = f + 1; i2 = f + 2;
+                    if (i2 >= nverts) break;
+                }
+                gX_F32 *v0 = &mesh->vertices[i0 * 3];
+                gX_F32 *v1 = &mesh->vertices[i1 * 3];
+                gX_F32 *v2 = &mesh->vertices[i2 * 3];
+                gX_F32 e1[3] = {v1[0]-v0[0], v1[1]-v0[1], v1[2]-v0[2]};
+                gX_F32 e2[3] = {v2[0]-v0[0], v2[1]-v0[1], v2[2]-v0[2]};
+                gX_F32 n[3] = {e1[1]*e2[2]-e1[2]*e2[1], e1[2]*e2[0]-e1[0]*e2[2], e1[0]*e2[1]-e1[1]*e2[0]};
+                gX_F32 *n0 = &mesh->normals[weldRep[i0] * 3];
+                gX_F32 *n1 = &mesh->normals[weldRep[i1] * 3];
+                gX_F32 *n2 = &mesh->normals[weldRep[i2] * 3];
+                n0[0] += n[0]; n0[1] += n[1]; n0[2] += n[2];
+                n1[0] += n[0]; n1[1] += n[1]; n1[2] += n[2];
+                n2[0] += n[0]; n2[1] += n[1]; n2[2] += n[2];
+            }
+            for (gX_U32 v = 0; v < nverts; v++) {
+                gX_F32 *nv = &mesh->normals[weldRep[v] * 3];
+                gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
+                if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
+            }
+            for (gX_U32 v = 0; v < nverts; v++) {
+                if (weldRep[v] != v) {
+                    mesh->normals[v * 3] = mesh->normals[weldRep[v] * 3];
+                    mesh->normals[v * 3 + 1] = mesh->normals[weldRep[v] * 3 + 1];
+                    mesh->normals[v * 3 + 2] = mesh->normals[weldRep[v] * 3 + 2];
+                }
+            }
+            free(weldHead);
+            free(weldNext);
+            free(weldRep);
+        } else {
+            free(weldHead);
+            free(weldNext);
+            free(weldRep);
+        }
+    }
+    // Normalize accumulated normals
+    for (int v = 0; v < mesh->vertexCount; v++) {
+        gX_F32 *nv = &mesh->normals[v*3];
+        gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
+        if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
+    }
+}
+
+//ai: GX-I175 — generated attributes must reach the GPU even when the loader
+//    uploaded only positions.
+static gX_I0 gfx_model_refresh_attribute(gX_Mesh *mesh, gX_I32 slot,
+    gX_I32 components, const gX_F32 *data)
+{
+    if (!mesh || !mesh->vboId || !data) return;
+    if (mesh->vaoId > 0 && mesh->vboId[slot] == 0)
+    {
+        gX_RHI_VAO_Bind(mesh->vaoId);
+        mesh->vboId[slot] = gX_RHI_Buffer_Create("mesh_attribute");
+        gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[slot]);
+        gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
+            (gX_U32)(mesh->vertexCount * components * sizeof(gX_F32)),
+            data, gX_RHI_STATIC_DRAW);
+        gX_RHI_Attrib_Pointer(slot, components, gX_RHI_FLOAT, 0, 0, NULL);
+        gX_RHI_Attrib_Enable(slot);
+        gX_RHI_VAO_Bind(0);
+        gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+        return;
+    }
+    if (mesh->vboId[slot] == 0) return;
+    gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[slot]);
+    gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
+        (gX_U32)(mesh->vertexCount * components * sizeof(gX_F32)),
+        data, gX_RHI_STATIC_DRAW);
+    gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
+}
+
 //ai: GX-I175 — one normal/tangent preparation path for sync and async OBJ.
 static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
     gX_I32 generatedNormals = 0;
@@ -1329,143 +1488,53 @@ static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
     for (gX_U32 mi = 0; mi < (gX_U32)model->model.meshCount; mi++) {
         gX_Mesh *mesh = &model->model.meshes[mi];
         gX_U32 vc = (gX_U32)mesh->vertexCount;
+        gX_I1 skipTangents = 0;
         if (vc > gX_GFX_VERTEX_TANGENT_LIMIT) {
-            gX_TraceLog_GFX(gX_LOG_WARNING, "Mesh %u has %u vertices — skipping normal/tangent gen (too large)", mi, vc);
-            continue;
+            gX_TraceLog_GFX(gX_LOG_WARNING, "Mesh %u has %u vertices — skipping tangent gen (too large)", mi, vc);
+            skipTangents = 1;
         }
-        // Generate normals if missing
-        //opencode: loader-sentinel detection - raylib fills missing OBJ
-        //   normals with uniform (0,1,0), which shades everything as
-        //   up-facing (and fools the NULL check below). A degenerate-
-        //   constant normal field carries no information; regenerate it
-        //   smooth like a missing one. Genuine flat assets keep file
-        //   normals (varied) and skip this. Limitation: OBJ smoothing
-        //   groups (s records) are not parsed - weld-all matches s=1
-        //   single-group exports (the common Blender case); creased
-        //   multi-group meshes smooth over creases (documented).
+        //ai: GX-I175 — NaN marks an absent attribute; authored uniform
+        //    normals and per-vertex UVs are preserved.
         {
-            gX_I1 needNormals = (mesh->normals == NULL) ? 1 : 0;
-            if (!needNormals && mesh->vertices != NULL && mesh->vertexCount >= 3) {
-                gX_F32 x0 = mesh->normals[0], y0 = mesh->normals[1], z0 = mesh->normals[2];
-                needNormals = 1;
-                for (int v = 1; v < mesh->vertexCount; v++) {
-                    if (mesh->normals[v * 3] != x0
-                        || mesh->normals[v * 3 + 1] != y0
-                        || mesh->normals[v * 3 + 2] != z0) {
-                        needNormals = 0;
-                        break;
-                    }
+            gX_I1 anyMissing = (mesh->normals == NULL);
+            gX_I1 allMissing = (mesh->normals == NULL);
+            if (mesh->normals != NULL && mesh->vertices != NULL
+                && mesh->vertexCount >= 3) {
+                anyMissing = 0;
+                allMissing = 1;
+                for (int v = 0; v < mesh->vertexCount; v++) {
+                    gX_I1 missing = isnan(mesh->normals[v * 3])
+                        || isnan(mesh->normals[v * 3 + 1])
+                        || isnan(mesh->normals[v * 3 + 2]);
+                    if (missing) anyMissing = 1;
+                    else allMissing = 0;
                 }
             }
-            if (needNormals) {
-                free(mesh->normals);
-                mesh->normals = NULL;
-            }
-        }
-        if (mesh->normals == NULL && mesh->vertices != NULL && mesh->vertexCount >= 3) {
-            mesh->normals = (gX_F32*)malloc((gX_U32)mesh->vertexCount * 3 * sizeof(gX_F32));
-            //ai: GX-I175 — skip this mesh's normal pass when its buffer is absent.
-            if (mesh->normals == NULL) continue;
-            generatedNormals++;
-            memset(mesh->normals, 0, (gX_U32)mesh->vertexCount * 3 * sizeof(gX_F32));
-            //opencode: smooth normals — weld by quantized position (hash
-            //   buckets, O(n)) and average area-weighted face normals, so
-            //   normal-less OBJs (smooth-shaded in Blender, exported
-            //   without vn) render smooth instead of faceted. Vertices
-            //   sharing a position but differing in UV stay split (seams
-            //   preserved). Indexed meshes resolve faces via indices;
-            //   soup meshes use sequential triples.
-            {
-                gX_U32 nverts = (gX_U32)mesh->vertexCount;
-                gX_U32 indexCount = (mesh->indices != NULL && mesh->triangleCount > 0)
-                    ? (gX_U32)mesh->triangleCount * 3 : nverts;
-                gX_I32 *weldHead = (gX_I32*)malloc(4096 * sizeof(gX_I32));
-                gX_I32 *weldNext = (gX_I32*)malloc((size_t)nverts * sizeof(gX_I32));
-                gX_U32 *weldRep = (gX_U32*)malloc((size_t)nverts * sizeof(gX_U32));
-                if (weldHead && weldNext && weldRep) {
-                    for (gX_U32 b = 0; b < 4096; b++) weldHead[b] = -1;
-                    for (gX_U32 v = 0; v < nverts; v++) {
-                        weldNext[v] = -1;
-                        weldRep[v] = v;
-                        gX_F32 *p = &mesh->vertices[v * 3];
-                        gX_I32 qx = (gX_I32)(p[0] * 1000.0f);
-                        gX_I32 qy = (gX_I32)(p[1] * 1000.0f);
-                        gX_I32 qz = (gX_I32)(p[2] * 1000.0f);
-                        gX_U32 h = (gX_U32)((qx * 1973) ^ (qy * 9277) ^ (qz * 26699)) & 4095u;
-                        gX_I32 found = -1;
-                        for (gX_I32 u = weldHead[h]; u >= 0; u = weldNext[(gX_U32)u]) {
-                            gX_F32 *q = &mesh->vertices[(gX_U32)u * 3];
-                            if (q[0] == p[0] && q[1] == p[1] && q[2] == p[2]) {
-                                gX_I1 uvSame = 1;
-                                if (mesh->texcoords != NULL) {
-                                    gX_F32 *t0 = &mesh->texcoords[(gX_U32)u * 2];
-                                    gX_F32 *t1 = &mesh->texcoords[v * 2];
-                                    if (t0[0] != t1[0] || t0[1] != t1[1]) uvSame = 0;
-                                }
-                                if (uvSame) { found = u; break; }
-                            }
-                        }
-                        if (found >= 0) {
-                            weldRep[v] = weldRep[(gX_U32)found];
-                        } else {
-                            weldNext[v] = weldHead[h];
-                            weldHead[h] = (gX_I32)v;
-                        }
-                    }
-                    for (gX_U32 f = 0; f + 2 < indexCount; f += 3) {
-                        gX_U32 i0, i1, i2;
-                        if (mesh->indices != NULL && mesh->triangleCount > 0) {
-                            if (mesh->triangleCount * 3 > 65535) {
-                                gX_U32 *idx = (gX_U32*)mesh->indices;
-                                i0 = idx[f]; i1 = idx[f + 1]; i2 = idx[f + 2];
-                            } else {
-                                gX_U16 *idx = (gX_U16*)mesh->indices;
-                                i0 = idx[f]; i1 = idx[f + 1]; i2 = idx[f + 2];
-                            }
-                            if (i0 >= nverts || i1 >= nverts || i2 >= nverts) continue;
-                        } else {
-                            i0 = f; i1 = f + 1; i2 = f + 2;
-                            if (i2 >= nverts) break;
-                        }
-                        gX_F32 *v0 = &mesh->vertices[i0 * 3];
-                        gX_F32 *v1 = &mesh->vertices[i1 * 3];
-                        gX_F32 *v2 = &mesh->vertices[i2 * 3];
-                        gX_F32 e1[3] = {v1[0]-v0[0], v1[1]-v0[1], v1[2]-v0[2]};
-                        gX_F32 e2[3] = {v2[0]-v0[0], v2[1]-v0[1], v2[2]-v0[2]};
-                        gX_F32 n[3] = {e1[1]*e2[2]-e1[2]*e2[1], e1[2]*e2[0]-e1[0]*e2[2], e1[0]*e2[1]-e1[1]*e2[0]};
-                        gX_F32 *n0 = &mesh->normals[weldRep[i0] * 3];
-                        gX_F32 *n1 = &mesh->normals[weldRep[i1] * 3];
-                        gX_F32 *n2 = &mesh->normals[weldRep[i2] * 3];
-                        n0[0] += n[0]; n0[1] += n[1]; n0[2] += n[2];
-                        n1[0] += n[0]; n1[1] += n[1]; n1[2] += n[2];
-                        n2[0] += n[0]; n2[1] += n[1]; n2[2] += n[2];
-                    }
-                    for (gX_U32 v = 0; v < nverts; v++) {
-                        gX_F32 *nv = &mesh->normals[weldRep[v] * 3];
-                        gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
-                        if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
-                    }
-                    for (gX_U32 v = 0; v < nverts; v++) {
-                        if (weldRep[v] != v) {
-                            mesh->normals[v * 3] = mesh->normals[weldRep[v] * 3];
-                            mesh->normals[v * 3 + 1] = mesh->normals[weldRep[v] * 3 + 1];
-                            mesh->normals[v * 3 + 2] = mesh->normals[weldRep[v] * 3 + 2];
-                        }
-                    }
-                    free(weldHead);
-                    free(weldNext);
-                    free(weldRep);
+            if (anyMissing && mesh->vertices != NULL
+                && mesh->vertexCount >= 3) {
+                gX_F32 *authored = allMissing ? NULL : mesh->normals;
+                gX_F32 *generated = (gX_F32*)calloc(
+                    (size_t)mesh->vertexCount * 3, sizeof(gX_F32));
+                if (generated == NULL) {
+                    Model_SanitizeMissingNormals(mesh);
                 } else {
-                    free(weldHead);
-                    free(weldNext);
-                    free(weldRep);
+                    mesh->normals = generated;
+                    Model_GenerateSmoothNormals(mesh);
+                    if (authored != NULL) {
+                        for (int v = 0; v < mesh->vertexCount; v++) {
+                            if (!isnan(authored[v * 3])
+                                && !isnan(authored[v * 3 + 1])
+                                && !isnan(authored[v * 3 + 2]))
+                                continue;
+                            authored[v * 3] = generated[v * 3];
+                            authored[v * 3 + 1] = generated[v * 3 + 1];
+                            authored[v * 3 + 2] = generated[v * 3 + 2];
+                        }
+                        free(generated);
+                        mesh->normals = authored;
+                    }
+                    generatedNormals++;
                 }
-            }
-            // Normalize accumulated normals
-            for (int v = 0; v < mesh->vertexCount; v++) {
-                gX_F32 *nv = &mesh->normals[v*3];
-                gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
-                if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
             }
         }
         // Generate tangents if UVs exist but tangents don't
@@ -1473,7 +1542,8 @@ static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
         //   uninit memory on meshes with vertexCount 0, 1, 2, or not multiple of 3.
         //   Also requires normals to orthogonalize against. Without these guards,
         //   calling it on a degenerate mesh crashes the loader (see pending.txt #12).
-        if (mesh->tangents == NULL
+        if (!skipTangents
+            && mesh->tangents == NULL
             && mesh->texcoords != NULL
             && mesh->vertices != NULL
             && mesh->normals != NULL
@@ -1485,8 +1555,8 @@ static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
     }
     if (getenv("GX_T_MODEL_PREP_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
-            "MODEL_PREP: normals=%d tangents=%d", generatedNormals,
-            generatedTangents);
+            "MODEL_PREP: normals=%d tangents=%d path=%s", generatedNormals,
+            generatedTangents, model->path);
 }
 
 gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gfx) {
@@ -1504,8 +1574,8 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
     }
 
     //opencode: for large .obj files, use async threaded parser to avoid blocking the main thread
-    gX_I8 *ext = strrchr(model->path, '.');
-    gX_I1 isLargeObj = (ext && (strcmp(ext, ".obj") == 0 || strcmp(ext, ".OBJ") == 0) && fileSize > gX_GFX_MODEL_SIZE_WARN);
+    gX_I1 isLargeObj = gX_Model_PathIsObj(model->path)
+        && fileSize > gX_GFX_MODEL_SIZE_WARN;
     if (isLargeObj) {
         gX_U32 request = gX_Model_AsyncLoadStart(model->path);
         if (request != 0) {
@@ -1562,15 +1632,11 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
     gfx_model_apply_auto_scale(model);
     model->loaded = true;
     
-    //opencode: re-upload normal VBO with CPU data (safety net for GPU read issues)
+    //opencode: re-upload generated attributes with CPU data.
     for (gX_U32 mi = 0; mi < (gX_U32)model->model.meshCount; mi++) {
         gX_Mesh *mesh = &model->model.meshes[mi];
-        if (mesh->normals != NULL && mesh->vboId != NULL && mesh->vboId[2] > 0) {
-            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, mesh->vboId[2]);
-            gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER, (gX_U32)(mesh->vertexCount * 3 * sizeof(gX_F32)),
-                mesh->normals, gX_RHI_STATIC_DRAW);
-            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
-        }
+        gfx_model_refresh_attribute(mesh, 2, 3, mesh->normals);
+        gfx_model_refresh_attribute(mesh, 4, 4, mesh->tangents);
     }
     
     //opencode: compute AABB from mesh vertices for occlusion culling
@@ -1943,15 +2009,10 @@ gX_I0 gX_RendererGFX_Model_Update(gX_RendererGFX_Model *model, gX_RendererGFX *g
                     gfx_model_prepare_meshes(model);
                     for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
                         gX_Mesh *mesh = &model->model.meshes[mi];
-                        if (mesh->normals && mesh->vboId && mesh->vboId[2] > 0) {
-                            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER,
-                                mesh->vboId[2]);
-                            gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER,
-                                (gX_U32)(mesh->vertexCount * 3
-                                    * sizeof(gX_F32)), mesh->normals,
-                                gX_RHI_STATIC_DRAW);
-                            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, 0);
-                        }
+                        gfx_model_refresh_attribute(mesh, 2, 3,
+                            mesh->normals);
+                        gfx_model_refresh_attribute(mesh, 4, 4,
+                            mesh->tangents);
                     }
                     if (model->model.materialCount > 0) {
                         model->params.hasAlbedoMap = false;

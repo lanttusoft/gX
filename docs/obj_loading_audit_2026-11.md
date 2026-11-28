@@ -269,9 +269,67 @@ async scales `1.2/0.4`, and the terminal failure states. A zero-mesh backend
 result is unloaded before guest fallback or failure, so fallback material maps
 cannot leak.
 
+## Second post-fix audit (GPT-6.2 Sol xhigh, 2026-11-28)
+
+The final read-only pass over `7e0f606` found no P0 but five P1 and five P2
+follow-ups. All are fixed in this slice:
+
+- **Async completion ownership:** `AsyncLoadFinish` moves the completed
+  payload out of the shared slot under the queue mutex before uploading, so a
+  cancel or a new request cannot reclaim it mid-finish. Cancelled or failed
+  requests release the slot through one cleanup path.
+- **Async and sync OOM cleanup:** split material-map allocation is checked;
+  failed splits unload uploaded meshes, material maps, owned textures and
+  arrays through `gX_Model_Unload`. A single-mesh `LoadModelFromMesh` failure
+  deletes the already-uploaded VAO/VBOs. Sync material construction allocates
+  every map array before loading any texture, so a later failure cannot strand
+  earlier VRAM textures. The diffuse map falls back to the MTL color when the
+  texture load fails, in both loaders.
+- **Count and file-size admission:** tinyobj checks vertex/normal/UV/face
+  additions against `UINT_MAX` before incrementing, and `LoadFileText` checks
+  `ftell()` before narrowing or adding one.
+- **Renderer teardown:** `gX_RendererGFX_Unload` uses the request-aware
+  `Model_RemoveAll` path, so pending async handles are cancelled before the
+  model heap is destroyed.
+- **Mesh-run parity:** the parser records the sync loader's ordered mesh runs
+  (object boundaries and material changes) and the async builder copies those
+  runs instead of globally bucketing by material. An unassigned face still
+  joins the following material at the start of a run, matching `LoadOBJ`.
+- **Attribute presence:** missing OBJ normals/UVs are `NULL` or NaN sentinels,
+  never a zero-filled UV array or a uniform normal that looks authored.
+  Preparation regenerates only missing vertices, keeps authored uniform
+  normals, still builds normals on meshes above the tangent cutoff (only
+  tangents are skipped), and refreshes/creates the GPU normal, tangent and UV
+  buffers.
+- **MTL parity:** async selects the last `mtllib`, resolves relative map paths
+  from the OBJ directory exactly like the sync CWD loader, rejects truncated
+  resolved paths, and uses the same diffuse fallback.
+- **Case and index handling:** one case-insensitive `gX_Model_PathIsObj`
+  covers `.obj`, `.Obj` and mixed case for ownership and async admission.
+  Explicit zero, out-of-range positive and out-of-range negative optional
+  indices are rejected; omitted optional indices stay absent in both loaders.
+
+The gates now cover distinct maps and slot sources, sync/async boundary-run
+parity, a relative map beside the OBJ with a decoy first `mtllib`, a material
+OOM after a texture is owned, preserved authored uniform normals, missing-UV
+generation, and Finish/cancel ownership.
+
+Verification:
+
+- `make obj-ngon-check` — `OBJ_NGON_CHECK: PASS verts=147 meshes=2
+  mesh0=(12, 4) mesh1=(135, 45) ... texture_owner=4 map_parity=4
+  uniform_normal=1 uvgen=1 mesh_materials=0,1`.
+- `make obj-async-check` — `OBJ_ASYNC_CHECK: PASS ... material_parity=4
+  prefix_parity=1 boundary_parity=1 relative_map=1 uniform_normal=1 uvgen=1
+  material_fail=1 queue_fallback=1`.
+- `make obj-alloc-check` — `OBJ_ALLOC_CHECK: PASS calls=8 faults=8 overrun=1
+  material_faults=2 tinyobj_calls=32`.
+- `./build/gX_build --test-only` — `MODEL OBJ parse tests: all passed`,
+  `MODEL async ownership tests: all passed`, `TEST_ONLY: 0 errors`.
+
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
-asset committed. All OBJ-01..10 rows and the post-fix audit follow-ups are
+asset committed. All OBJ-01..10 rows and both post-fix audit follow-ups are
 closed. Full `make check` with the pinned proofs checkout remains the release
 admission step outside this workstream.

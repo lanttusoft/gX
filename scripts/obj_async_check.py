@@ -11,6 +11,7 @@
 import argparse
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 
@@ -26,6 +27,12 @@ SPLIT_RE = re.compile(
     r"MODEL_ASYNC_SPLIT: mesh=(\d+) verts=(\d+) tris=(\d+) material=(\d+)")
 SCALE_RE = re.compile(r"MODEL_ASYNC_SCALE: .* scale=([0-9.]+)")
 TEXTURE_ID_RE = re.compile(r"MODEL_TEXTURE_ID: id=(\d+) default=(\d+)")
+MESH_MAT_RE = re.compile(
+    r"GUEST_MESH: index=(\d+) verts=(\d+) tris=(\d+) material=(-?\d+)")
+ASYNC_MAP_RE = re.compile(
+    r"MODEL_ASYNC_MAP: slot=(\w+) id=(\d+) source=(.*)")
+SYNC_MAP_RE = re.compile(
+    r"MODEL_TEXTURE_MAP: material=(\d+) slot=(\w+) id=(\d+)")
 
 
 def fixture(path, invalid=False):
@@ -56,12 +63,21 @@ def prefix_fixture(path):
             written += len(PAD)
 
 
+PARITY_TEXTURES = {
+    "albedo": audit.ROOT / "resources/texture/misc/testcard.png",
+    "metalness": audit.ROOT / "resources/texture/gx.png",
+    "normal": audit.ROOT / "resources/texture/gx_logo_normal.png",
+    "height": audit.ROOT / "resources/texture/gx_logo_height.png",
+}
+
+
 def parity_fixture(path):
-    texture = audit.ROOT / "resources/texture/misc/testcard.png"
     path.with_name("parity.mtl").write_text(
         "newmtl parity\nKd 1 1 1\nKs 0 1 0\nKe 0 0 1\nNs 32\n"
-        f"map_Kd {texture}\nmap_Ks {texture}\n"
-        f"map_bump {texture}\ndisp {texture}\n")
+        f"map_Kd {PARITY_TEXTURES['albedo']}\n"
+        f"map_Ks {PARITY_TEXTURES['metalness']}\n"
+        f"map_bump {PARITY_TEXTURES['normal']}\n"
+        f"disp {PARITY_TEXTURES['height']}\n")
     with path.open("w") as stream:
         stream.write("mtllib parity.mtl\nusemtl parity\no parity\n")
         stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
@@ -71,9 +87,58 @@ def parity_fixture(path):
             written += len(PAD)
 
 
-def multi_fixture(path):
-    path.with_name("two.mtl").write_text(
+def uniform_normal_fixture(path):
+    with path.open("w") as stream:
+        stream.write("o uniform\n")
+        stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\n")
+        stream.write("vn 0 0 1\nf 1//1 2//1 3//1\n")
+        written = stream.tell()
+        while written < TARGET:
+            stream.write(PAD)
+            written += len(PAD)
+
+
+def relative_fixture(path):
+    texture = path.parent / "testcard.png"
+    shutil.copyfile(audit.ROOT / "resources/texture/misc/testcard.png",
+                    texture)
+    subdir = path.parent / "sub"
+    subdir.mkdir(parents=True, exist_ok=True)
+    (subdir / "rel.mtl").write_text(
+        "newmtl rel\nKd 0.5 0.5 0.5\nmap_Kd testcard.png\n")
+    with path.open("w") as stream:
+        stream.write("mtllib missing.mtl\nmtllib sub/rel.mtl\n")
+        stream.write("usemtl rel\no rel\n")
+        stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        written = stream.tell()
+        while written < TARGET:
+            stream.write(PAD)
+            written += len(PAD)
+
+
+def boundary_fixture(path, pad=False):
+    path.with_name("boundary.mtl").write_text(
         "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+    with path.open("w") as stream:
+        stream.write("mtllib boundary.mtl\n")
+        stream.write("o first\nusemtl red\n")
+        stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        stream.write("o second\n")
+        stream.write("v 2 0 0\nv 3 0 0\nv 2 1 0\nf 4 5 6\n")
+        stream.write("usemtl blue\n")
+        stream.write("v 4 0 0\nv 5 0 0\nv 4 1 0\nf 7 8 9\n")
+        if pad:
+            written = stream.tell()
+            while written < TARGET:
+                stream.write(PAD)
+                written += len(PAD)
+
+
+def multi_fixture(path):
+    texture = audit.ROOT / "resources/texture/misc/testcard.png"
+    path.with_name("two.mtl").write_text(
+        f"newmtl red\nKd 1 0 0\nmap_Kd {texture}\n"
+        "newmtl blue\nKd 0 0 1\n")
     with path.open("w") as stream:
         stream.write("mtllib two.mtl\n"
                      "usemtl red\n"
@@ -165,6 +230,8 @@ def main():
             raise RuntimeError("async texture ownership trace missing")
         if "MODEL_PREP: normals=1 tangents=1" not in after:
             raise RuntimeError("async normal/tangent preparation missing")
+        if "UVGEN:" not in after:
+            raise RuntimeError("async missing-UV fallback was not generated")
         if "MODEL_TEXTURE_UNLOAD: count=1" not in log:
             raise RuntimeError("async texture ownership unload missing")
         texture_ids = TEXTURE_ID_RE.findall(log)
@@ -205,6 +272,8 @@ def main():
              "Out of memory parsing MTL"),
             ("split_fail", {"GX_T_MODEL_ASYNC_SPLIT_FAIL": "1"},
              "async material split OOM"),
+            ("material_fail", {"GX_T_MODEL_ASYNC_MATERIAL_FAIL_AT": "2"},
+             "async material split OOM"),
         ):
             shots = run / tag
             shots.mkdir()
@@ -220,6 +289,11 @@ def main():
                 raise RuntimeError(f"{tag} published geometry: {spawn[-1:]}")
             if log.count("Model async parse started") != 1:
                 raise RuntimeError(f"{tag} requeued or skipped async")
+            if tag in ("split_fail", "material_fail"):
+                if "MODEL_TEXTURE_ID: id=" not in log:
+                    raise RuntimeError(f"{tag} did not own a texture")
+                if "MODEL_TEXTURE_UNLOAD: count=1" not in log:
+                    raise RuntimeError(f"{tag} leaked its texture")
 
         shots = run / "prefix"
         shots.mkdir()
@@ -247,6 +321,76 @@ def main():
             raise RuntimeError("async MTL parity texture ownership missing")
         if "MODEL_TEXTURE_UNLOAD: count=4" not in log:
             raise RuntimeError("async MTL parity unload missing")
+        maps = {slot: (int(texture_id), source)
+                for slot, texture_id, source in ASYNC_MAP_RE.findall(log)}
+        if set(maps) != set(PARITY_TEXTURES):
+            raise RuntimeError(f"async map slots missing: {sorted(maps)}")
+        ids = [maps[slot][0] for slot in PARITY_TEXTURES]
+        if any(texture_id == 0 for texture_id in ids) \
+                or len(set(ids)) != 4 \
+                or ids != sorted(ids):
+            raise RuntimeError(f"async map identities wrong: {maps}")
+        for slot, texture in PARITY_TEXTURES.items():
+            if maps[slot][1] != str(texture):
+                raise RuntimeError(
+                    f"async {slot} map source wrong: {maps[slot][1]}")
+
+        shots = run / "uniform"
+        shots.mkdir()
+        uniform_normal_fixture(model / "uniform.obj")
+        log = run_case(root, "uniform.obj", shots,
+                       extra_env={"GX_T_MODEL_UNLOAD_FRAME": "23"})
+        if "Assertion" in log or "Model async load FAILED" in log:
+            raise RuntimeError("async uniform-normal load failed")
+        uniform_prep = [line for line in log.replace("\r", "\n").splitlines()
+                        if "MODEL_PREP: normals=" in line
+                        and "uniform.obj" in line]
+        if not uniform_prep or "normals=0" not in uniform_prep[-1]:
+            raise RuntimeError(
+                f"authored uniform normals were regenerated: {uniform_prep}")
+        if "UVGEN:" not in log or "uniform.obj" not in log:
+            raise RuntimeError("missing-UV fallback was not generated")
+
+        shots = run / "relative"
+        shots.mkdir()
+        relative_fixture(model / "relative.obj")
+        log = run_case(root, "relative.obj", shots)
+        if "Assertion" in log or "Model async load FAILED" in log:
+            raise RuntimeError("async relative MTL load failed")
+        if "diffuse=(0.500,0.500,0.500)" not in log:
+            raise RuntimeError("async selected the wrong mtllib line")
+        maps = {slot: (int(texture_id), source)
+                for slot, texture_id, source in ASYNC_MAP_RE.findall(log)}
+        expected = str(model / "testcard.png")
+        if maps.get("albedo", (0, ""))[0] == 0 \
+                or maps.get("albedo", (0, ""))[1] != expected:
+            raise RuntimeError(
+                f"async relative map path wrong: {maps.get('albedo')}")
+
+        shots = run / "boundary_sync"
+        shots.mkdir()
+        boundary_fixture(model / "boundary_sync.obj")
+        sync_log = run_case(root, "boundary_sync.obj", shots)
+        if "Assertion" in sync_log or "Model load FAILED" in sync_log:
+            raise RuntimeError("sync boundary load failed")
+        sync_rows = {int(index): (int(verts), int(tris), int(material))
+                     for index, verts, tris, material
+                     in MESH_MAT_RE.findall(sync_log)}
+        if sync_rows != {0: (3, 1, 0), 1: (3, 1, 0), 2: (3, 1, 1)}:
+            raise RuntimeError(f"sync boundary rows wrong: {sync_rows}")
+
+        shots = run / "boundary_async"
+        shots.mkdir()
+        boundary_fixture(model / "boundary.obj", pad=True)
+        log = run_case(root, "boundary.obj", shots)
+        if "Assertion" in log or "Model async load FAILED" in log:
+            raise RuntimeError("async boundary load failed")
+        split_rows = {int(mesh): (int(verts), int(tris), int(material))
+                      for mesh, verts, tris, material
+                      in SPLIT_RE.findall(log)}
+        if split_rows != sync_rows:
+            raise RuntimeError(
+                f"async boundary rows differ: {split_rows} != {sync_rows}")
 
         shots = run / "negative"
         shots.mkdir()
@@ -283,7 +427,8 @@ def main():
               "async=1/1 terminal_starts=1 geometry_only=1 "
               "material=1 multi=2 auto_scale=1 mtl_fail=1 split_fail=1 "
               "texture_owner=1 prep=1 material_parity=4 prefix_parity=1 "
-              "queue_fallback=1")
+              "boundary_parity=1 relative_map=1 uniform_normal=1 uvgen=1 "
+              "material_fail=1 queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)

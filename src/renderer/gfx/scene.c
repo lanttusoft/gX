@@ -1909,10 +1909,7 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             gX_F32 gscale = 1.0f;
             gX_I1 guestAutoScale = 0;
             gX_I1 guestMeshTrace = getenv("GX_T_GUEST_MESH_TRACE") != NULL;
-            const gX_I8 *guestExt = strrchr((const char *)gpath, '.');
-            gX_I1 largeGuest = guestExt
-                && (strcmp((const char *)guestExt, ".obj") == 0
-                    || strcmp((const char *)guestExt, ".OBJ") == 0)
+            gX_I1 largeGuest = gX_Model_PathIsObj(gpath)
                 && gX_RendererGFX_Model_FileSize(gpath)
                     > gX_GFX_MODEL_SIZE_WARN;
             if (!largeGuest) {
