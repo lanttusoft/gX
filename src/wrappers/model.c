@@ -33,6 +33,7 @@
 //lanttu: original wrapper for raylib model/material/mesh functions
 #include "wrappers_header.h"
 #include "../common/path.h"
+#include "../common/platform.h"
 #include "../common/enum.h"
 #include "model.h"
 #include <stdlib.h>
@@ -112,8 +113,10 @@ static gX_I1 gX_Model_EnsurePool(gX_I0)
 
 gX_I1 gX_Model_ObjCountsValid(gX_U64 vertexCount) {
     if (vertexCount < 3 || (vertexCount % 3u) != 0u) return 0;
-    //ai: GX-I175 — keep 3-component count arithmetic inside signed GLsizei.
-    if (vertexCount > (gX_U64)(0x7FFFFFFF / 3)) return 0;
+    //ai: GX-I175 — async uploads pass gX_U32 byte counts to the RHI.
+    if (vertexCount > (gX_U64)(0xFFFFFFFFu / (3 * sizeof(gX_F32)))) return 0;
+    if (vertexCount > (gX_U64)(0xFFFFFFFFu / (2 * sizeof(gX_F32)))) return 0;
+    if (vertexCount > (gX_U64)(0xFFFFFFFFu / (4 * sizeof(gX_U8)))) return 0;
     if (vertexCount > (gX_U64)(SIZE_MAX / (3 * sizeof(gX_F32)))) return 0;
     if (vertexCount > (gX_U64)(SIZE_MAX / (2 * sizeof(gX_F32)))) return 0;
     if (vertexCount > (gX_U64)(SIZE_MAX / (4 * sizeof(gX_U8)))) return 0;
@@ -578,13 +581,29 @@ gX_U32 gX_Model_AsyncLoadStart(const gX_I8 *path)
             gX_Model_AsyncSlotReset(slot);
             return 0;
         }
+        gX_I32 copied;
         if (overrideResult > 0) {
-            snprintf((char *)slot->loadPath, sizeof(slot->loadPath), "%s",
-                (const char *)resolved);
+            copied = snprintf((char *)slot->loadPath,
+                sizeof(slot->loadPath), "%s", (const char *)resolved);
         } else {
             const gX_I8 *guest = gX_Path_GuestFallback("model", path);
-            snprintf((char *)slot->loadPath, sizeof(slot->loadPath), "%s",
+            copied = snprintf((char *)slot->loadPath,
+                sizeof(slot->loadPath), "%s",
                 guest ? (const char *)guest : (const char *)path);
+        }
+        if (copied <= 0 || (gX_U32)copied >= sizeof(slot->loadPath)) {
+            snprintf(slot->errorMsg, sizeof(slot->errorMsg),
+                "Resolved path too long");
+            gX_AtomicI32_Store(&slot->done, 1);
+            gX_Model_AsyncSlotReset(slot);
+            return 0;
+        }
+        {
+            //ai: GX-I175 — pin the worker path against a sync LoadOBJ CWD change.
+            gX_I8 real[1024];
+            if (gX_Platform_RealPath(slot->loadPath, real, sizeof(real)) == 0)
+                snprintf((char *)slot->loadPath, sizeof(slot->loadPath),
+                    "%s", (const char *)real);
         }
     }
     if (!gX_Model_EnsurePool()) {

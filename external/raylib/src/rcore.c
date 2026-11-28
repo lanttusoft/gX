@@ -2148,7 +2148,12 @@ char *LoadFileText(const char *fileName)
 
                     // WARNING: \r\n is converted to \n on reading, so,
                     // read bytes count gets reduced by the number of lines
-                    if (count < size) text = (char *)RL_REALLOC(text, count + 1);
+                    if (count < size)
+                    {
+                        //ai: GX-I175 — a failed shrink keeps the original buffer.
+                        char *shrunk = (char *)RL_REALLOC(text, count + 1);
+                        if (shrunk != NULL) text = shrunk;
+                    }
 
                     // Zero-terminate the string
                     text[count] = '\0';

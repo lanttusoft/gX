@@ -132,11 +132,12 @@ static void build_obj(void)
 }
 
 static const char *MTL_TEXT =
+    "map_Kd preamble.png\n"
     "newmtl red\nKd 1 0 0\n"
     "map_Kd xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.png\n"
-    "newmtl blue\nKd 0 0 1\n";
+    "newmtl blue\nKd 0 0 1";
 
 static int write_text(const char *path, const char *text)
 {
@@ -190,6 +191,16 @@ static int check_result(unsigned int expectedVertices,
                 "TINYOBJ_ALLOC_PROBE: inconsistent success %zu: "
                 "v=%u f=%u s=%u m=%u\n", FailAt, attrib.num_vertices,
                 attrib.num_faces, numShapes, numMaterials);
+            return 1;
+        }
+        if (expectedMaterials >= 2 && materials
+            && (materials[1].diffuse[0] != 0.0f
+                || materials[1].diffuse[1] != 0.0f
+                || materials[1].diffuse[2] != 1.0f))
+        {
+            fprintf(stderr,
+                "TINYOBJ_ALLOC_PROBE: final MTL line was not parsed at %zu\n",
+                FailAt);
             return 1;
         }
     }
@@ -275,6 +286,14 @@ int main(int argc, char **argv)
     expectedFaces = control.num_faces;
     expectedShapes = controlShapesCount;
     expectedMaterials = controlMaterialsCount;
+    if (expectedMaterials < 2 || !controlMaterials
+        || controlMaterials[1].diffuse[0] != 0.0f
+        || controlMaterials[1].diffuse[1] != 0.0f
+        || controlMaterials[1].diffuse[2] != 1.0f)
+    {
+        fprintf(stderr, "TINYOBJ_ALLOC_PROBE: control MTL semantics failed\n");
+        return 1;
+    }
     tinyobj_attrib_free(&control);
     tinyobj_shapes_free(controlShapes, controlShapesCount);
     tinyobj_materials_free(controlMaterials, controlMaterialsCount);

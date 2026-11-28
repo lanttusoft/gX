@@ -4482,6 +4482,9 @@ static bool OBJCountsFitUpload(unsigned int vertexCount)
 {
     if (vertexCount == 0 || (vertexCount % 3) != 0) return false;
     if (vertexCount > (unsigned int)(0x7FFFFFFF / 3)) return false;
+    if (vertexCount > (unsigned int)(INT_MAX/(3*sizeof(float)))) return false;
+    if (vertexCount > (unsigned int)(INT_MAX/(2*sizeof(float)))) return false;
+    if (vertexCount > (unsigned int)(INT_MAX/(4*sizeof(unsigned char)))) return false;
     if ((size_t)vertexCount > ((size_t)-1)/(3*sizeof(float))) return false;
     if ((size_t)vertexCount > ((size_t)-1)/(2*sizeof(float))) return false;
     if ((size_t)vertexCount > ((size_t)-1)/(4*sizeof(unsigned char))) return false;
@@ -4572,7 +4575,9 @@ static Model LoadOBJ(const char *fileName)
     }
 
     char currentDir[MAX_FILEPATH_LENGTH] = { 0 };
-    strncpy(currentDir, GetWorkingDirectory(), MAX_FILEPATH_LENGTH - 1); // Save current working directory
+    const char *workingDirNow = GetWorkingDirectory();
+    if (workingDirNow != NULL)
+        strncpy(currentDir, workingDirNow, MAX_FILEPATH_LENGTH - 1); // Save current working directory
     const char *workingDir = GetDirectoryPath(fileName); // Switch to OBJ directory for material path correctness
     if (CHDIR(workingDir) != 0) TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", workingDir);
 

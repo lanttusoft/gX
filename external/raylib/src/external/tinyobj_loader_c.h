@@ -538,7 +538,16 @@ char *dynamic_fgets(char **buf, unsigned int *size, FILE *file) {
     offset = &((*buf)[old_size - 1]);
 
     ret = fgets(offset, (int)(old_size + 1), file);
-  } while(ret && (NULL == strchr(*buf, '\n')));
+    if (ret == NULL) {
+      if (ferror(file)) {
+        TINYOBJ_FREE(*buf);
+        *buf = NULL;
+        return NULL;
+      }
+      /*ai: GX-I175 — EOF after a partial line still has a record to parse. */
+      return *buf;
+    }
+  } while(NULL == strchr(*buf, '\n'));
 
   return ret;
 }
@@ -888,6 +897,8 @@ static int tinyobj_parse_and_index_mtl_file(tinyobj_material_t **materials_out,
         materials = grown;
         num_materials++;
       } else {
+        /*ai: GX-I175 — preamble fields before the first newmtl are dropped. */
+        tinyobj_material_free_fields(&material);
         has_previous_material = 1;
       }
 
@@ -1073,6 +1084,9 @@ static int tinyobj_parse_and_index_mtl_file(tinyobj_material_t **materials_out,
     if (!grown) goto mtl_oom;
     materials = grown;
     num_materials++;
+  } else {
+    /*ai: GX-I175 — no newmtl: release preamble map names before success. */
+    tinyobj_material_free_fields(&material);
   }
 
   fclose(fp);
@@ -1616,6 +1630,8 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     }
 
     if (num_lines == 0) return TINYOBJ_ERROR_EMPTY;
+    if ((size_t)num_lines > ((size_t)-1)/sizeof(LineInfo))
+      return TINYOBJ_ERROR_OUT_OF_MEMORY;
 
     line_infos = (LineInfo *)TINYOBJ_MALLOC(sizeof(LineInfo) * num_lines);
     if (!line_infos) return TINYOBJ_ERROR_OUT_OF_MEMORY;
@@ -1640,6 +1656,10 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     }
   }
 
+  if ((size_t)num_lines > ((size_t)-1)/sizeof(Command)) {
+    TINYOBJ_FREE(line_infos);
+    return TINYOBJ_ERROR_OUT_OF_MEMORY;
+  }
   commands = (Command *)TINYOBJ_MALLOC(sizeof(Command) * num_lines);
   if (!commands) {
     TINYOBJ_FREE(line_infos);
@@ -1757,6 +1777,12 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     int triangulate = (flags & TINYOBJ_FLAG_TRIANGULATE) != 0;
     unsigned int i = 0;
 
+    if ((size_t)num_v > ((size_t)-1)/(3*sizeof(float))
+        || (size_t)num_vn > ((size_t)-1)/(3*sizeof(float))
+        || (size_t)num_vt > ((size_t)-1)/(2*sizeof(float))
+        || (size_t)num_f > ((size_t)-1)/sizeof(tinyobj_vertex_index_t)
+        || (size_t)num_faces > ((size_t)-1)/sizeof(int))
+      goto obj_oom;
     attrib->vertices = (float *)TINYOBJ_MALLOC(sizeof(float) * num_v * 3);
     attrib->num_vertices = (unsigned int)num_v;
     attrib->normals = (float *)TINYOBJ_MALLOC(sizeof(float) * num_vn * 3);
@@ -1894,6 +1920,9 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     /* Allocate array of shapes with maximum possible size(+1 for unnamed
      * group/object).
      * Actual # of shapes found in .obj is determined in the later */
+    if (n == (unsigned int)-1
+        || (size_t)(n + 1) > ((size_t)-1)/sizeof(tinyobj_shape_t))
+      goto obj_oom;
     (*shapes) = (tinyobj_shape_t*)TINYOBJ_MALLOC(sizeof(tinyobj_shape_t) * (n + 1));
     if (!(*shapes)) goto obj_oom;
 

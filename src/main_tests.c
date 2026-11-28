@@ -2083,15 +2083,17 @@ static gX_I32 gX_Tests_GUI_ResourceLifetime(gX_I0) {
 //    shared or missing attributes (GX-I024 M11F-01).
 static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
     gX_I32 errors = 0;
+    const gX_U64 uploadBoundary =
+        (0xFFFFFFFFu / (3 * sizeof(gX_F32))) / 3u * 3u;
     if (gX_Model_ObjCountsValid(0) || gX_Model_ObjCountsValid(1)
         || gX_Model_ObjCountsValid(2) || gX_Model_ObjCountsValid(4)
         || gX_Model_ObjCountsValid(0x7FFFFFFFULL)
-        || gX_Model_ObjCountsValid((gX_U64)(0x7FFFFFFF / 3) + 1u)) {
+        || gX_Model_ObjCountsValid(uploadBoundary + 3u)) {
         gX_TraceLog(gX_LOG_INFO, "MODEL OBJ count admission accepted bad counts");
         errors++;
     }
     if (!gX_Model_ObjCountsValid(3) || !gX_Model_ObjCountsValid(6)
-        || !gX_Model_ObjCountsValid((gX_U64)(0x7FFFFFFF / 3))) {
+        || !gX_Model_ObjCountsValid(uploadBoundary)) {
         gX_TraceLog(gX_LOG_INFO, "MODEL OBJ count admission rejected valid counts");
         errors++;
     }

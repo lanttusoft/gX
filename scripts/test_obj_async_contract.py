@@ -12,6 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TINYOBJ = (ROOT / "external/raylib/src/external/tinyobj_loader_c.h").read_text()
+RMODELS = (ROOT / "external/raylib/src/rmodels.c").read_text()
+RCORE = (ROOT / "external/raylib/src/rcore.c").read_text()
 WRAPPER = (ROOT / "src/wrappers/model.c").read_text()
 GFX_MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
 GATE = (ROOT / "scripts/obj_async_check.py").read_text()
@@ -69,7 +71,13 @@ class ObjAsyncContract(unittest.TestCase):
     def test_upload_counts_and_queue_admission_are_guarded(self):
         self.assertIn("gX_Model_ObjCountsValid", WRAPPER)
         self.assertIn("gX_Model_ObjCountsValid", (ROOT / "src/wrappers/model.h").read_text())
-        self.assertIn("0x7FFFFFFF / 3", WRAPPER)
+        self.assertIn("0xFFFFFFFFu / (3 * sizeof(gX_F32))", WRAPPER)
+        self.assertIn("INT_MAX/(3*sizeof(float))", RMODELS)
+        self.assertIn("Resolved path too long", WRAPPER)
+        self.assertIn("gX_Platform_RealPath(slot->loadPath", WRAPPER)
+        self.assertIn("workingDirNow != NULL", RMODELS)
+        self.assertIn("RL_REALLOC(text, count + 1)", RCORE)
+        self.assertIn("shrunk != NULL", RCORE)
         self.assertIn("gX_Model_ObjCountsValid", (ROOT / "src/main_tests.c").read_text())
         self.assertIn("OBJCountsFitUpload", (ROOT / "external/raylib/src/rmodels.c").read_text())
         self.assertIn("gX_U32  gX_Model_AsyncLoadStart", (ROOT / "src/wrappers/model.h").read_text())

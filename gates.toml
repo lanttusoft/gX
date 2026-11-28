@@ -1256,7 +1256,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/obj_async_check.py", "scripts/test_obj_async_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "src/wrappers/model.c", "src/renderer/gfx/model.c", "src/renderer/gfx/model.h", "src/renderer/gfx/scene.c", "src/common/path.c", "src/common/path.h"]
+inputs = ["scripts/obj_async_check.py", "scripts/test_obj_async_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "external/raylib/src/rcore.c", "src/wrappers/model.c", "src/renderer/gfx/model.c", "src/renderer/gfx/model.h", "src/renderer/gfx/scene.c", "src/common/path.c", "src/common/path.h"]
 description = "A large guest OBJ resolves through the guest root and takes the async 5 MB threshold; the geometry worker ignores mtllib while the async material pass resolves the sidecar, rewrites the geometry MTL path and splits triangles into per-material meshes with colors/textures, a guest OBJ above the threshold defers normalization to the async AABB, pending loads use cancellable request handles that reclaim the queue on unload, a terminal async parse failure is reported once without requeueing, and a forced admission rejection falls back to the sync loader with no stale pending flag."
 
 [gate.obj-alloc]
@@ -1267,7 +1267,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/obj_alloc_check.py", "scripts/test_obj_alloc_contract.py", "scripts/tinyobj_alloc_probe.c", "external/raylib/src/rmodels.c", "external/raylib/src/external/tinyobj_loader_c.h", "src/backend/raylib/raylib_wrappers_model.c", "src/rhi/rhi_mesh.c", "src/renderer/gfx/model.c"]
-description = "Every synchronous OBJ builder allocation, both material-map allocations and every tinyobj parser allocation reached by the fixture is fault-injected in turn; each failure unwinds partial meshes, arrays, maps, parser state and the working directory without publishing geometry or leaking, an overrun position still loads the control triangle, an optional parser allocation miss still yields a complete parse, and post-build material/upload/normal OOM boundaries are guarded."
+description = "Every synchronous OBJ builder allocation, both material-map allocations and every tinyobj parser allocation reached by the fixture is fault-injected in turn; each failure unwinds partial meshes, arrays, maps, parser state and the working directory without publishing geometry or leaking, an overrun position still loads the control triangle, an optional parser allocation miss still yields a complete parse, the final MTL record without a newline is parsed and preamble strings are released, and post-build material/upload/normal OOM boundaries are guarded."
 
 [gate.model-import]
 script = "gfx_model_import_check.py"

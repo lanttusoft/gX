@@ -31,7 +31,7 @@ ranges of later objects.
 | OBJ-01 | **P0** | Fixed face arrays and a capacity assertion that accepted at most five corners; six/seven-corner faces aborted Debug and larger faces could exceed the arrays in Release. | **Fixed.** 16 inline slots plus checked heap growth; emitted triangles allocated separately; 6-gon and 47-gon regressions. |
 | OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed:** a line at or above 4096 bytes is checked before the copy; comments/blank records are ignored, while every overlong state/index/face declaration is fatal. Zero indices no longer alias vertex 0, and out-of-range relative/absolute references are rejected by both sync and async paths. |
 | OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
-| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes. Every builder and material-map allocation is checked, and parser OOM unwinds commands, attributes, shapes, materials and CWD instead of publishing a partial model. `obj-alloc-check` faults 8 builder, 2 material and all 30 tinyobj allocations in the fixture; every failure returns empty outputs with zero live allocations. |
+| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes. Every builder and material-map allocation is checked, and parser OOM unwinds commands, attributes, shapes, materials and CWD instead of publishing a partial model. `obj-alloc-check` faults 8 builder, 2 material and all 32 tinyobj allocations in the fixture; every failure returns empty outputs with zero live allocations. |
 | OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | **Fixed for count/upload arithmetic:** a terminal async parse failure clears `loadAsap`, reports once and frees the slot; `gX_Model_ObjCountsValid` bounds triangle-soup counts and 3/2/4-component buffer products. |
 | OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | **Fixed:** the async worker passes `TINYOBJ_FLAG_NO_MTL`; `newmtl` names are bounded by the line; material growth/string duplication failures unwind through `TINYOBJ_ERROR_OUT_OF_MEMORY`; and hash-table creation/growth is checked and transactional. |
 | OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | **Fixed:** async and sync paths require `vertexCount <= 0x7FFFFFFF/3` and fit the 3/2/4-component allocations; the sync loader validates every mesh count before allocating buffers. |
@@ -187,13 +187,14 @@ MTL/upload/material parity rows above.
   materials and hash state, and `tinyobj_attrib_free` is idempotent so the
   parser and caller can both unwind.
 - `scripts/tinyobj_alloc_probe.c`: custom Malloc/Calloc/Realloc shims fault
-  each of the fixture's 30 parser allocations (26 malloc, 1 calloc,
-  3 realloc); every run
-  either completes with the expected vertex/face/shape/material counts or
-  returns OOM with empty outputs, and a live-allocation counter requires zero
-  leaks. Six optional shape-name/earclip misses complete normally.
+  each of the fixture's 32 parser allocations (27 malloc, 1 calloc,
+  4 realloc); every run either completes with the expected
+  vertex/face/shape/material counts or returns OOM with empty outputs, and a
+  live-allocation counter requires zero leaks. Six optional shape-name/earclip
+  misses complete normally. The control requires the final MTL line without a
+  newline to set the blue diffuse and the preamble map string to be freed.
 - `scripts/obj_alloc_check.py` and `scripts/test_obj_alloc_contract.py`:
-  inject all eight builder positions, both material positions and all 30
+  inject all eight builder positions, both material positions and all 32
   parser positions, require no published geometry or leaks, and pin the
   cleanup/gate contract.
 
@@ -211,15 +212,17 @@ diffuse color/texture even when it is not MTL entry zero, and unload clears the
 native model before a second unload/reload. Async loads now use unique request
 handles: unload/remove cancels the exact request, the worker reclaims an
 abandoned result, and a later start reaps completed cancelled slots instead of
-exhausting the four-slot queue.
+exhausting the four-slot queue. The MTL reader now returns a final record
+without a trailing newline, distinguishes EOF from read error, and frees
+preamble map strings before the first `newmtl`; parser line/command/attribute
+products are bounded before allocation; sync uploads are bounded by signed
+`INT_MAX` bytes and async uploads by `gX_U32` bytes; worker paths are
+canonicalized and truncation is rejected; `GetWorkingDirectory` may be null;
+and a failed `LoadFileText` shrink keeps the original buffer.
 
 **Open:** OBJ-loaded textures survive unload and the small-guest probe can load
-textures only to discard them; MTL drops a final record without a newline and
-can leak map strings parsed before the first `newmtl`; sync still merges
-unassigned material prefixes while async splits them, and async skips sync
-normal/tangent preparation; relative worker paths can conflict with sync
-`LoadOBJ` CWD changes, parser count/product and signed upload-byte bounds need
-another pass, and `LoadFileText` needs its short-read `realloc` temporary; the
+textures only to discard them; sync still merges unassigned material prefixes
+while async splits them, and async skips sync normal/tangent preparation; the
 gates should assert per-mesh triangle/material IDs, non-default texture
 identity, exact scale and post-failure state.
 
@@ -227,4 +230,4 @@ identity, exact scale and post-failure state.
 
 No new importer dependency, no renderer/default/preset change, no foreign
 asset committed. All OBJ-01..10 rows above are fixed; the post-fix audit above
-lists the remaining ownership, parity and gate-coverage follow-ups.
+lists the remaining texture-ownership, parity and gate-coverage follow-ups.
