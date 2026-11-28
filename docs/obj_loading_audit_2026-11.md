@@ -108,6 +108,11 @@ MTL/upload/material parity rows above.
 - `obj-async-check` positive arm — async completion reports
   `MODEL_TEXTURE_OWN ... count=1`, `MODEL_PREP: normals=1 tangents=1`, and a
   deterministic model removal reports `MODEL_TEXTURE_UNLOAD: count=1`.
+- `obj-async-check` MTL parity arm — a material with `map_Kd`, `map_Ks`,
+  `map_bump` and `disp` reports `textures=4`, owns four textures and unloads
+  all four; the sync textured arm owns the same four.
+- `obj-async-check` prefix arm — a leading face before `usemtl blue` takes the
+  following blue material, publishes one mesh and reports the blue diffuse.
 - `make obj-alloc-check` — each of the eight sync builder allocation
   positions is injected in turn; every fault reports the injection and
   `OBJ build allocation failed`, keeps `verts=0 meshes=0` and writes no
@@ -206,6 +211,11 @@ MTL/upload/material parity rows above.
 - `src/renderer/gfx/model.c`: `gfx_model_prepare_meshes` is shared by sync and
   async loads; async completion regenerates missing UVs/normals/tangents and
   refreshes the normal VBO.
+- `src/wrappers/model.c`: async material records carry specular, emission,
+  shininess and diffuse/specular/bump/displacement paths; the async apply path
+  fills the same raylib map slots as `ProcessMaterialsOBJ` and owns each
+  loaded texture. Unassigned triangle runs resolve to the following material
+  (or zero) before splitting.
 - `scripts/obj_alloc_check.py` and `scripts/test_obj_alloc_contract.py`:
   inject all eight builder positions, both material positions and all 32
   parser positions, require no published geometry or leaks, and pin the
@@ -241,13 +251,16 @@ releases the textures it loaded for scale measurement. Async meshes now run
 the same missing-UV, normal-smoothing and tangent preparation as the sync
 loader, followed by a normal VBO refresh.
 
-**Open:** sync still merges unassigned material prefixes while async splits
-them, and async material application carries diffuse color/texture but not the
-full sync MTL property set; the gates should assert per-mesh triangle/material
-IDs, non-default texture identity, exact scale and post-failure state.
+Async material application now carries the sync MTL map set: albedo, the
+raylib specular/metalness slot, normal/bump with shininess, emission and
+height/displacement textures. Unassigned face runs join the following material
+run (or material zero at the end), matching the sync loader's mesh merge.
+
+**Open:** the gates should assert per-mesh triangle/material IDs, non-default
+texture identity, exact scale and post-failure state.
 
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
 asset committed. All OBJ-01..10 rows above are fixed; the post-fix audit above
-lists the remaining material-parity and gate-coverage follow-ups.
+lists the remaining gate-coverage follow-ups.

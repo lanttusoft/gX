@@ -38,6 +38,35 @@ def fixture(path, invalid=False):
             written += len(PAD)
 
 
+def prefix_fixture(path):
+    path.with_name("prefix.mtl").write_text(
+        "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+    with path.open("w") as stream:
+        stream.write("mtllib prefix.mtl\n")
+        stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        stream.write("usemtl blue\n")
+        stream.write("v 2 0 0\nv 3 0 0\nv 2 1 0\nf 4 5 6\n")
+        written = stream.tell()
+        while written < TARGET:
+            stream.write(PAD)
+            written += len(PAD)
+
+
+def parity_fixture(path):
+    texture = audit.ROOT / "resources/texture/misc/testcard.png"
+    path.with_name("parity.mtl").write_text(
+        "newmtl parity\nKd 1 1 1\nKs 0 1 0\nKe 0 0 1\nNs 32\n"
+        f"map_Kd {texture}\nmap_Ks {texture}\n"
+        f"map_bump {texture}\ndisp {texture}\n")
+    with path.open("w") as stream:
+        stream.write("mtllib parity.mtl\nusemtl parity\no parity\n")
+        stream.write("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        written = stream.tell()
+        while written < TARGET:
+            stream.write(PAD)
+            written += len(PAD)
+
+
 def multi_fixture(path):
     path.with_name("two.mtl").write_text(
         "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
@@ -171,6 +200,33 @@ def main():
             if log.count("Model async parse started") != 1:
                 raise RuntimeError(f"{tag} requeued or skipped async")
 
+        shots = run / "prefix"
+        shots.mkdir()
+        prefix_fixture(model / "prefix.obj")
+        log = run_case(root, "prefix.obj", shots,
+                       extra_env={"GX_T_MODEL_UNLOAD_FRAME": "23"})
+        if "Assertion" in log or "Model async load FAILED" in log:
+            raise RuntimeError("async unassigned-prefix load failed")
+        if "diffuse=(0.000,0.000,1.000)" not in log:
+            raise RuntimeError("async unassigned prefix did not take blue")
+        if "(1 meshes)" not in log:
+            raise RuntimeError("async unassigned prefix split unexpectedly")
+
+        shots = run / "parity"
+        shots.mkdir()
+        parity_fixture(model / "parity.obj")
+        log = run_case(root, "parity.obj", shots,
+                       extra_env={"GX_T_MODEL_UNLOAD_FRAME": "23"})
+        if "Assertion" in log or "Model async load FAILED" in log:
+            raise RuntimeError("async MTL parity load failed")
+        if "MODEL_ASYNC_MATERIAL: path=" not in log \
+                or "textures=4" not in log:
+            raise RuntimeError("async MTL map parity missing")
+        if "MODEL_TEXTURE_OWN: path=" not in log or "count=4" not in log:
+            raise RuntimeError("async MTL parity texture ownership missing")
+        if "MODEL_TEXTURE_UNLOAD: count=4" not in log:
+            raise RuntimeError("async MTL parity unload missing")
+
         shots = run / "negative"
         shots.mkdir()
         log = run_case(root, "large_bad.obj", shots)
@@ -205,7 +261,8 @@ def main():
         print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
               "async=1/1 terminal_starts=1 geometry_only=1 "
               "material=1 multi=2 auto_scale=1 mtl_fail=1 split_fail=1 "
-              "texture_owner=1 prep=1 queue_fallback=1")
+              "texture_owner=1 prep=1 material_parity=4 prefix_parity=1 "
+              "queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)

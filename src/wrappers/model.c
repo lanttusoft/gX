@@ -67,7 +67,13 @@
 
 typedef struct gX_Model_AsyncMaterial {
     gX_F32 diffuse[3];
+    gX_F32 specular[3];
+    gX_F32 emission[3];
+    gX_F32 shininess;
     gX_I8  texPath[512];
+    gX_I8  specularTexPath[512];
+    gX_I8  bumpTexPath[512];
+    gX_I8  heightTexPath[512];
 } gX_Model_AsyncMaterial;
 
 typedef struct gX_Model_AsyncSlot {
@@ -403,14 +409,88 @@ static gX_I32 gX_Model_AsyncParseMaterial(gX_Model_AsyncSlot *slot,
         slot->materials[i].diffuse[0] = materials[i].diffuse[0];
         slot->materials[i].diffuse[1] = materials[i].diffuse[1];
         slot->materials[i].diffuse[2] = materials[i].diffuse[2];
+        slot->materials[i].specular[0] = materials[i].specular[0];
+        slot->materials[i].specular[1] = materials[i].specular[1];
+        slot->materials[i].specular[2] = materials[i].specular[2];
+        slot->materials[i].emission[0] = materials[i].emission[0];
+        slot->materials[i].emission[1] = materials[i].emission[1];
+        slot->materials[i].emission[2] = materials[i].emission[2];
+        slot->materials[i].shininess = materials[i].shininess;
         if (materials[i].diffuse_texname && materials[i].diffuse_texname[0])
             gX_Model_ObjResolve(mtlPath,
                 (const gX_I8 *)materials[i].diffuse_texname,
                 slot->materials[i].texPath,
                 sizeof(slot->materials[i].texPath));
+        if (materials[i].specular_texname && materials[i].specular_texname[0])
+            gX_Model_ObjResolve(mtlPath,
+                (const gX_I8 *)materials[i].specular_texname,
+                slot->materials[i].specularTexPath,
+                sizeof(slot->materials[i].specularTexPath));
+        if (materials[i].bump_texname && materials[i].bump_texname[0])
+            gX_Model_ObjResolve(mtlPath,
+                (const gX_I8 *)materials[i].bump_texname,
+                slot->materials[i].bumpTexPath,
+                sizeof(slot->materials[i].bumpTexPath));
+        if (materials[i].displacement_texname
+            && materials[i].displacement_texname[0])
+            gX_Model_ObjResolve(mtlPath,
+                (const gX_I8 *)materials[i].displacement_texname,
+                slot->materials[i].heightTexPath,
+                sizeof(slot->materials[i].heightTexPath));
     }
     tinyobj_materials_free(materials, count);
     return 1;
+}
+
+static gX_Color gX_Model_AsyncColor(const gX_F32 *rgb) {
+    return (gX_Color){
+        (gX_U8)(rgb[0] * 255.0f + 0.5f),
+        (gX_U8)(rgb[1] * 255.0f + 0.5f),
+        (gX_U8)(rgb[2] * 255.0f + 0.5f), 255};
+}
+
+static gX_I0 gX_Model_AsyncSetTexture(gX_Model *result, gX_MaterialMap *map,
+    const gX_I8 *path)
+{
+    gX_Texture texture;
+    if (!result || !map || !path || !path[0]) return;
+    texture = raylib_Texture_Load(path);
+    if (texture.id == 0) return;
+    if (!gX_Model_TrackOwnedTexture(result, texture.id)) {
+        gX_Texture_Unload(texture);
+        return;
+    }
+    map->texture = texture;
+    gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
+        gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
+}
+
+static gX_I0 gX_Model_AsyncApplyMaterial(gX_Model *result,
+    gX_Material *material, const gX_Model_AsyncMaterial *source)
+{
+    if (!result || !material || !material->maps || !source) return;
+    material->maps[gX_MATERIAL_MAP_ALBEDO].color = source->texPath[0]
+        ? (gX_Color){255, 255, 255, 255}
+        : gX_Model_AsyncColor(source->diffuse);
+    material->maps[gX_MATERIAL_MAP_ALBEDO].value = 0.0f;
+    gX_Model_AsyncSetTexture(result,
+        &material->maps[gX_MATERIAL_MAP_ALBEDO], source->texPath);
+    //ai: raylib aliases MATERIAL_MAP_SPECULAR to gX metalness slot 1.
+    material->maps[gX_MATERIAL_MAP_METALNESS].color =
+        gX_Model_AsyncColor(source->specular);
+    material->maps[gX_MATERIAL_MAP_METALNESS].value = 0.0f;
+    gX_Model_AsyncSetTexture(result,
+        &material->maps[gX_MATERIAL_MAP_METALNESS], source->specularTexPath);
+    material->maps[gX_MATERIAL_MAP_NORMAL].color =
+        (gX_Color){255, 255, 255, 255};
+    material->maps[gX_MATERIAL_MAP_NORMAL].value = source->shininess;
+    gX_Model_AsyncSetTexture(result,
+        &material->maps[gX_MATERIAL_MAP_NORMAL], source->bumpTexPath);
+    material->maps[gX_MATERIAL_MAP_EMISSION].color =
+        gX_Model_AsyncColor(source->emission);
+    gX_Model_AsyncSetTexture(result,
+        &material->maps[gX_MATERIAL_MAP_HEIGHT], source->heightTexPath);
 }
 
 static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
@@ -703,10 +783,20 @@ static gX_Model gX_Model_AsyncBuildSplit(gX_Model_AsyncSlot *slot,
         if (failed) *failed = 1;
         goto split_fail;
     }
+    //ai: GX-I175 — unassigned faces join the following material run, matching
+    //    the sync loader; a trailing run falls back to material zero.
+    {
+        gX_I32 following = -1;
+        for (t = triangleCount; t-- > 0;) {
+            gX_I32 material = gX_Model_AsyncMaterialOf(slot, t);
+            if (material >= 0) following = material;
+            triangleMesh[t] = material >= 0
+                ? material : (following >= 0 ? following : 0);
+        }
+    }
     for (gX_I32 m = 0; m < mapCount; m++) materialToMesh[m] = -1;
     for (t = 0; t < triangleCount; t++) {
-        gX_I32 material = gX_Model_AsyncMaterialOf(slot, t);
-        gX_I32 key = material + 1;
+        gX_I32 key = triangleMesh[t] + 1;
         if (materialToMesh[key] < 0) materialToMesh[key] = meshCount++;
         triangleMesh[t] = materialToMesh[key];
     }
@@ -771,38 +861,16 @@ static gX_Model gX_Model_AsyncBuildSplit(gX_Model_AsyncSlot *slot,
         gX_RHI_Mesh_Upload((gX_Mesh *)&result.meshes[mesh], false);
     for (gX_I32 m = 0; m < materialCount; m++) {
         result.materials[m] = gX_Material_LoadDefault();
-        if (result.materials[m].maps) {
-            gX_Color color = {
-                (gX_U8)(slot->materials[m].diffuse[0] * 255.0f + 0.5f),
-                (gX_U8)(slot->materials[m].diffuse[1] * 255.0f + 0.5f),
-                (gX_U8)(slot->materials[m].diffuse[2] * 255.0f + 0.5f), 255};
-            result.materials[m].maps[gX_MATERIAL_MAP_ALBEDO].color = color;
-            if (slot->materials[m].texPath[0]) {
-                gX_Texture texture = raylib_Texture_Load(
-                    slot->materials[m].texPath);
-                if (texture.id > 0) {
-                    if (!gX_Model_TrackOwnedTexture(&result, texture.id)) {
-                        gX_Texture_Unload(texture);
-                        gX_TraceLog(gX_LOG_WARNING,
-                            "MODEL: async split texture ownership failed");
-                    } else {
-                        result.materials[m].maps[gX_MATERIAL_MAP_ALBEDO]
-                            .texture = texture;
-                        gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
-                        gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
-                            gX_RHI_TEXTURE_MIN_FILTER,
-                            gX_RHI_LINEAR_MIPMAP_LINEAR);
-                    }
-                }
-            }
-        }
+        gX_Model_AsyncApplyMaterial(&result, &result.materials[m],
+            &slot->materials[m]);
     }
     if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE"))
         gX_TraceLog(gX_LOG_NOTICE,
             "MODEL_ASYNC_MATERIAL: path=%s count=%d meshes=%d "
-            "diffuse=(%.3f,%.3f,%.3f)",
+            "diffuse=(%.3f,%.3f,%.3f) textures=%d",
             path, materialCount, meshCount, slot->materials[0].diffuse[0],
-            slot->materials[0].diffuse[1], slot->materials[0].diffuse[2]);
+            slot->materials[0].diffuse[1], slot->materials[0].diffuse[2],
+            result.ownedTextureCount);
     if (getenv("GX_T_MODEL_TEXTURE_TRACE"))
         gX_TraceLog(gX_LOG_NOTICE, "MODEL_TEXTURE_OWN: path=%s count=%d",
             path, result.ownedTextureCount);
@@ -895,47 +963,34 @@ gX_Model gX_Model_AsyncLoadFinish(gX_U32 request)
     result = gX_Model_ConvertFromBackend(rlModel);
     if (result.meshCount > 0) {
         gX_I32 usedMaterial = gX_Model_AsyncMaterialOf(slot, 0);
+        if (usedMaterial < 0) {
+            for (gX_U32 triangle = 1; triangle < slot->triangleCount;
+                    triangle++) {
+                usedMaterial = gX_Model_AsyncMaterialOf(slot, triangle);
+                if (usedMaterial >= 0) break;
+            }
+        }
         gX_I32 sourceMaterial = (usedMaterial >= 0
             && usedMaterial < slot->materialCount) ? usedMaterial : 0;
         if (usedMaterial >= 0 && usedMaterial < result.materialCount
             && result.meshMaterial)
             result.meshMaterial[0] = usedMaterial;
         if (slot->materialCount > 0 && slot->materials
-            && result.materialCount > 0 && result.materials
-            && result.materials[0].maps) {
-            gX_Color color = {
-                (gX_U8)(slot->materials[sourceMaterial].diffuse[0] * 255.0f + 0.5f),
-                (gX_U8)(slot->materials[sourceMaterial].diffuse[1] * 255.0f + 0.5f),
-                (gX_U8)(slot->materials[sourceMaterial].diffuse[2] * 255.0f + 0.5f), 255};
-            result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO].color = color;
-            if (slot->materials[sourceMaterial].texPath[0]) {
-                gX_Texture texture = raylib_Texture_Load(
-                    slot->materials[sourceMaterial].texPath);
-                if (texture.id > 0) {
-                    if (!gX_Model_TrackOwnedTexture(&result, texture.id)) {
-                        gX_Texture_Unload(texture);
-                        gX_TraceLog(gX_LOG_WARNING,
-                            "MODEL: async texture ownership failed");
-                    } else {
-                        result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO]
-                            .texture = texture;
-                        gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
-                        gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
-                            gX_RHI_TEXTURE_MIN_FILTER,
-                            gX_RHI_LINEAR_MIPMAP_LINEAR);
-                    }
-                }
-            }
+            && result.materialCount > 0 && result.materials) {
+            gX_Model_AsyncApplyMaterial(&result, &result.materials[0],
+                &slot->materials[sourceMaterial]);
             if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE"))
                 gX_TraceLog(gX_LOG_NOTICE,
                     "MODEL_ASYNC_MATERIAL: path=%s count=%d "
-                    "diffuse=(%.3f,%.3f,%.3f) tex=%d",
+                    "diffuse=(%.3f,%.3f,%.3f) tex=%d textures=%d",
                     slot->path, slot->materialCount,
                     slot->materials[sourceMaterial].diffuse[0],
                     slot->materials[sourceMaterial].diffuse[1],
                     slot->materials[sourceMaterial].diffuse[2],
-                    result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO]
-                        .texture.id > 0 ? 1 : 0);
+                    result.materials[0].maps
+                        && result.materials[0].maps[gX_MATERIAL_MAP_ALBEDO]
+                            .texture.id > 0 ? 1 : 0,
+                    result.ownedTextureCount);
         }
         if (getenv("GX_T_MODEL_TEXTURE_TRACE"))
             gX_TraceLog(gX_LOG_NOTICE, "MODEL_TEXTURE_OWN: path=%s count=%d",
