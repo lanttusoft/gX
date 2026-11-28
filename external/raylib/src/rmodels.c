@@ -54,6 +54,7 @@
 #include <stdlib.h>         // Required for: malloc(), calloc(), free()
 #include <string.h>         // Required for: memcmp(), strlen(), strncpy()
 #include <math.h>           // Required for: sinf(), cosf(), sqrtf(), fabsf()
+#include <limits.h>         // Required for: UINT_MAX/INT_MAX allocation bounds
 
 #if SUPPORT_FILEFORMAT_OBJ || SUPPORT_FILEFORMAT_MTL
     #define TINYOBJ_MALLOC RL_MALLOC
@@ -4404,7 +4405,70 @@ static bool OBJCountsFitUpload(unsigned int vertexCount)
     if ((size_t)vertexCount > ((size_t)-1)/(3*sizeof(float))) return false;
     if ((size_t)vertexCount > ((size_t)-1)/(2*sizeof(float))) return false;
     if ((size_t)vertexCount > ((size_t)-1)/(4*sizeof(unsigned char))) return false;
+    if (vertexCount > UINT_MAX/(3*sizeof(float))) return false;
+    if (vertexCount > UINT_MAX/(2*sizeof(float))) return false;
+    if (vertexCount > UINT_MAX/(4*sizeof(unsigned char))) return false;
     return true;
+}
+
+//ai: GX-I175 — sync OBJ builder allocation injection and staged cleanup.
+static unsigned int objLoadAllocCalls;
+static unsigned int objLoadAllocFailAt;
+static const char *objLoadAllocFile;
+
+static void OBJLoadAllocBegin(const char *fileName)
+{
+    const char *hook = getenv("GX_T_OBJ_ALLOC_FAIL_AT");
+    objLoadAllocFailAt = (hook != NULL && hook[0] != '\0')
+        ? (unsigned int)strtoul(hook, NULL, 10) : 0;
+    objLoadAllocCalls = 0;
+    objLoadAllocFile = fileName;
+}
+
+static void *OBJLoadAlloc(unsigned int size)
+{
+    objLoadAllocCalls++;
+    if (objLoadAllocFailAt != 0 && objLoadAllocCalls == objLoadAllocFailAt)
+    {
+        TRACELOG(LOG_WARNING, "MODEL: [%s] injected allocation failure %u",
+            objLoadAllocFile != NULL ? objLoadAllocFile : "?", objLoadAllocCalls);
+        return NULL;
+    }
+    return MemAlloc(size);
+}
+
+static void OBJLoadAllocReport(const char *fileName, int meshCount)
+{
+    if (getenv("GX_T_OBJ_ALLOC_TRACE") != NULL)
+        TRACELOG(LOG_INFO, "OBJ_ALLOC: path=%s calls=%u meshes=%d",
+            fileName, objLoadAllocCalls, meshCount);
+}
+
+static void OBJLoadDiscardModel(Model *model)
+{
+    if (model->meshes != NULL)
+    {
+        for (int i = 0; i < model->meshCount; i++)
+        {
+            MemFree(model->meshes[i].vertices);
+            MemFree(model->meshes[i].normals);
+            MemFree(model->meshes[i].texcoords);
+            MemFree(model->meshes[i].colors);
+        }
+        MemFree(model->meshes);
+        model->meshes = NULL;
+    }
+    if (model->materials != NULL)
+    {
+        for (int i = 0; i < model->materialCount; i++)
+            MemFree(model->materials[i].maps);
+        MemFree(model->materials);
+        model->materials = NULL;
+    }
+    MemFree(model->meshMaterial);
+    model->meshMaterial = NULL;
+    model->meshCount = 0;
+    model->materialCount = 0;
 }
 
 static Model LoadOBJ(const char *fileName)
@@ -4503,6 +4567,7 @@ static Model LoadOBJ(const char *fileName)
     unsigned int nextShape = 1;
     int lastMaterial = -1;
     unsigned int meshIndex = 0;
+    unsigned int *localMeshVertexCounts = NULL;
 
     // Count meshes
     //ai: GX-I175 — shape offsets are emitted face records, not source polygons.
@@ -4534,24 +4599,40 @@ static Model LoadOBJ(const char *fileName)
     }
 
     // Allocate the base meshes and materials
-    model.meshCount = meshIndex + 1;
-    model.meshes = (Mesh *)MemAlloc(sizeof(Mesh)*model.meshCount);
+    OBJLoadAllocBegin(fileName);
+    if (meshIndex >= (unsigned int)INT_MAX
+        || objMaterialCount > (unsigned int)INT_MAX
+        || objMaterialCount > UINT_MAX/sizeof(Material)
+        || meshIndex + 1u > UINT_MAX/sizeof(Mesh)
+        || meshIndex + 1u > UINT_MAX/sizeof(int)
+        || meshIndex + 1u > UINT_MAX/sizeof(unsigned int))
+        goto obj_fail;
+    model.meshCount = (int)(meshIndex + 1);
+    model.meshes = (Mesh *)OBJLoadAlloc(
+        (unsigned int)(sizeof(Mesh)*model.meshCount));
+    if (model.meshes == NULL) goto obj_fail;
 
     if (objMaterialCount > 0)
     {
-        model.materialCount = objMaterialCount;
-        model.materials = (Material *)MemAlloc(sizeof(Material)*objMaterialCount);
+        model.materialCount = (int)objMaterialCount;
+        model.materials = (Material *)OBJLoadAlloc(
+            (unsigned int)(sizeof(Material)*objMaterialCount));
     }
     else // Allocate at least one material
     {
         model.materialCount = 1;
-        model.materials = (Material *)MemAlloc(sizeof(Material)*1);
+        model.materials = (Material *)OBJLoadAlloc(sizeof(Material));
     }
+    if (model.materials == NULL) goto obj_fail;
 
-    model.meshMaterial = (int *)MemAlloc(sizeof(int)*model.meshCount);
+    model.meshMaterial = (int *)OBJLoadAlloc(
+        (unsigned int)(sizeof(int)*model.meshCount));
+    if (model.meshMaterial == NULL) goto obj_fail;
 
     // See how many verts are in each mesh
-    unsigned int *localMeshVertexCounts = (unsigned int *)MemAlloc(sizeof(unsigned int)*model.meshCount);
+    localMeshVertexCounts = (unsigned int *)OBJLoadAlloc(
+        (unsigned int)(sizeof(unsigned int)*model.meshCount));
+    if (localMeshVertexCounts == NULL) goto obj_fail;
 
     faceVertIndex = 0;
     nextShapeEnd = objAttributes.num_faces;
@@ -4605,14 +4686,8 @@ static Model LoadOBJ(const char *fileName)
             TRACELOG(LOG_WARNING, "MODEL: [%s] mesh %d vertex count %u exceeds upload limits",
                 fileName, i, localMeshVertexCounts[i]);
             MemFree(localMeshVertexCounts);
-            MemFree(model.meshes);
-            MemFree(model.materials);
-            MemFree(model.meshMaterial);
-            model.meshes = NULL;
-            model.materials = NULL;
-            model.meshMaterial = NULL;
-            model.meshCount = 0;
-            model.materialCount = 0;
+            localMeshVertexCounts = NULL;
+            OBJLoadDiscardModel(&model);
             tinyobj_attrib_free(&objAttributes);
             tinyobj_shapes_free(objShapes, objShapeCount);
             tinyobj_materials_free(objMaterials, objMaterialCount);
@@ -4630,16 +4705,32 @@ static Model LoadOBJ(const char *fileName)
         model.meshes[i].vertexCount = vertexCount;
         model.meshes[i].triangleCount = vertexCount/3;
 
-        model.meshes[i].vertices = (float *)MemAlloc(sizeof(float)*vertexCount*3);
-        model.meshes[i].normals = (float *)MemAlloc(sizeof(float)*vertexCount*3);
+        model.meshes[i].vertices = (float *)OBJLoadAlloc(
+            (unsigned int)(sizeof(float)*vertexCount*3));
+        model.meshes[i].normals = (float *)OBJLoadAlloc(
+            (unsigned int)(sizeof(float)*vertexCount*3));
     #if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
-        model.meshes[i].texcoords = (float *)MemAlloc(sizeof(float)*vertexCount*2);
-        model.meshes[i].colors = (unsigned char *)MemAlloc(sizeof(unsigned char)*vertexCount*4);
+        model.meshes[i].texcoords = (float *)OBJLoadAlloc(
+            (unsigned int)(sizeof(float)*vertexCount*2));
+        model.meshes[i].colors = (unsigned char *)OBJLoadAlloc(
+            (unsigned int)(sizeof(unsigned char)*vertexCount*4));
+        if (model.meshes[i].vertices == NULL
+            || model.meshes[i].normals == NULL
+            || model.meshes[i].texcoords == NULL
+            || model.meshes[i].colors == NULL)
+            goto obj_fail;
     #else
         if (objAttributes.texcoords != NULL && objAttributes.num_texcoords > 0)
-            model.meshes[i].texcoords = (float *)MemAlloc(sizeof(float)*vertexCount*2);
+            model.meshes[i].texcoords = (float *)OBJLoadAlloc(
+                (unsigned int)(sizeof(float)*vertexCount*2));
         else model.meshes[i].texcoords = NULL;
         model.meshes[i].colors = NULL;
+        if (model.meshes[i].vertices == NULL
+            || model.meshes[i].normals == NULL
+            || ((objAttributes.texcoords != NULL
+                 && objAttributes.num_texcoords > 0)
+                && model.meshes[i].texcoords == NULL))
+            goto obj_fail;
     #endif
     }
 
@@ -4733,6 +4824,21 @@ static Model LoadOBJ(const char *fileName)
         TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", currentDir);
     }
 
+    OBJLoadAllocReport(fileName, model.meshCount);
+    return model;
+
+obj_fail:
+    TRACELOG(LOG_WARNING, "MODEL: [%s] OBJ build allocation failed", fileName);
+    MemFree(localMeshVertexCounts);
+    localMeshVertexCounts = NULL;
+    OBJLoadDiscardModel(&model);
+    tinyobj_attrib_free(&objAttributes);
+    tinyobj_shapes_free(objShapes, objShapeCount);
+    tinyobj_materials_free(objMaterials, objMaterialCount);
+    if (CHDIR(currentDir) != 0)
+    {
+        TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", currentDir);
+    }
     return model;
 }
 #endif

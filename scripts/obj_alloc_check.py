@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I175 — every sync OBJ builder allocation must fail closed without
+#   publishing partial geometry; the guest probe and the spawned model both
+#   unwind cleanly and the process keeps running.
+"""Inject each sync OBJ builder allocation failure and require a clean miss."""
+
+import argparse
+import re
+from pathlib import Path
+import sys
+import tempfile
+
+import audit_common as audit
+
+
+OUT = audit.SCRATCH / "obj_alloc_check"
+SPAWN_RE = re.compile(
+    r"GUEST: spawned \d+ x '.*' \(verts (\d+), meshes (\d+),")
+ALLOC_RE = re.compile(r"OBJ_ALLOC: path=.* calls=(\d+) meshes=(\d+)")
+
+
+def fixture(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
+def run_case(root, tag, extra_env=None):
+    values = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+        "GX_T_FOG": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_GUEST_MESH_TRACE": "1",
+        "GX_T_OBJ_ALLOC_TRACE": "1",
+        "GX_ASSETS": str(root),
+    }
+    if extra_env:
+        values.update(extra_env)
+    environment = audit.scene_env(values, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=6,
+        timeout=120, check=True,
+        extra_args=("--assets", str(root),
+                    "--guest-model", "resources/model/alloc.obj",
+                    "--disableAudio", "--logLevel", "trace3"),
+        clean=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (OUT / f"{tag}.log").write_text(log)
+    return log
+
+
+def spawn_counts(log):
+    spawn = SPAWN_RE.findall(log)
+    if not spawn:
+        raise RuntimeError("GUEST: spawned trace missing")
+    return int(spawn[-1][0]), int(spawn[-1][1])
+
+
+def main():
+    global OUT
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    OUT = args.out.resolve()
+    OUT.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="run_", dir=OUT))
+    try:
+        root = run / "guest"
+        fixture(root / "model/alloc.obj")
+
+        control = run_case(root, "control")
+        if "Assertion" in control or "OBJ build allocation failed" in control:
+            raise RuntimeError("control sync OBJ build failed")
+        if spawn_counts(control) != (3, 1):
+            raise RuntimeError(f"control geometry wrong: {spawn_counts(control)}")
+        alloc = ALLOC_RE.search(control)
+        if not alloc:
+            raise RuntimeError("control OBJ_ALLOC trace missing")
+        calls, meshes = (int(value) for value in alloc.groups())
+        if meshes != 1 or calls < 6:
+            raise RuntimeError(f"control allocation shape wrong: {calls}/{meshes}")
+
+        for fault in range(1, calls + 1):
+            log = run_case(root, f"fail_{fault}",
+                           {"GX_T_OBJ_ALLOC_FAIL_AT": str(fault)})
+            if "Assertion" in log:
+                raise RuntimeError(f"allocation fault {fault} aborted")
+            if f"injected allocation failure {fault}" not in log:
+                raise RuntimeError(f"allocation fault {fault} was not injected")
+            if "OBJ build allocation failed" not in log:
+                raise RuntimeError(f"allocation fault {fault} did not unwind")
+            if "OBJ_ALLOC:" in log:
+                raise RuntimeError(f"allocation fault {fault} published a build")
+            if spawn_counts(log) != (0, 0):
+                raise RuntimeError(
+                    f"allocation fault {fault} published geometry: "
+                    f"{spawn_counts(log)}")
+
+        overrun = run_case(root, "overrun",
+                           {"GX_T_OBJ_ALLOC_FAIL_AT": str(calls + 1)})
+        if "injected allocation failure" in overrun:
+            raise RuntimeError("allocation overrun still injected a failure")
+        if spawn_counts(overrun) != (3, 1):
+            raise RuntimeError(
+                f"allocation overrun geometry wrong: {spawn_counts(overrun)}")
+
+        print("OBJ_ALLOC_CHECK: PASS "
+              f"calls={calls} faults={calls} overrun=1")
+        return 0
+    except (OSError, RuntimeError) as error:
+        print(f"OBJ_ALLOC_CHECK: FAIL — {error}", file=sys.stderr)
+        print(f"EVIDENCE: {run}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

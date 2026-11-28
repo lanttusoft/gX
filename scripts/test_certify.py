@@ -35,14 +35,14 @@ class CertifyTests(unittest.TestCase):
         bronze = certify.resolve_class(classes, "bronze")
         silver = certify.resolve_class(classes, "silver")
         self.assertEqual(certify.expand_gates(bronze), [])
-        #ai: GX-I168/GX-I171/GX-I173/GX-I174 — terrain-shadow, rhi-gl33,
-        #    planar-ssr-fallback, reflection-systems-lab, planar-face-fit,
-        #    planar-owner-gate, sky-ground-band, planar-sky, obj-ngon,
-        #    capture-screen-space, planar-scope, ssr-aux-pair,
+        #ai: GX-I168/GX-I171/GX-I173/GX-I174/GX-I175 — terrain-shadow,
+        #    rhi-gl33, planar-ssr-fallback, reflection-systems-lab,
+        #    planar-face-fit, planar-owner-gate, sky-ground-band, planar-sky,
+        #    obj-ngon, capture-screen-space, planar-scope, ssr-aux-pair,
         #    dynamic-origin, hybrid-camera, cubemap-state,
-        #    sky-fog-freshness, jitter-boundary, cube-projection and
-        #    obj-async join the full tier.
-        self.assertEqual(len(certify.expand_gates(silver)), 196)
+        #    sky-fog-freshness, jitter-boundary, cube-projection, obj-async
+        #    and obj-alloc join the full tier.
+        self.assertEqual(len(certify.expand_gates(silver)), 197)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()

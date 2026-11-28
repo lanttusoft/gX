@@ -31,7 +31,7 @@ ranges of later objects.
 | OBJ-01 | **P0** | Fixed face arrays and a capacity assertion that accepted at most five corners; six/seven-corner faces aborted Debug and larger faces could exceed the arrays in Release. | **Fixed.** 16 inline slots plus checked heap growth; emitted triangles allocated separately; 6-gon and 47-gon regressions. |
 | OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed:** a line at or above 4096 bytes is checked before the copy; comments/blank records are ignored, while every overlong state/index/face declaration is fatal. Zero indices no longer alias vertex 0, and out-of-range relative/absolute references are rejected by both sync and async paths. |
 | OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
-| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Partially fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes; parser failures now release text, CWD and partial results. Allocation-failure injection and the remaining ownership cleanup are open. |
+| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Partially fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes; parser failures release text, CWD and partial results. The sync mesh builder now checks every base/mesh allocation and unwinds partial buffers instead of publishing geometry (`GX_T_OBJ_ALLOC_FAIL_AT`, `obj-alloc-check`). Allocator injection inside tinyobj/MTL/material-map paths and the broader deindex audit remain open. |
 | OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | **Fixed for count/upload arithmetic:** a terminal async parse failure clears `loadAsap`, reports once and frees the slot; `gX_Model_ObjCountsValid` bounds triangle-soup counts and 3/2/4-component buffer products. |
 | OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | **Fixed:** the async worker passes `TINYOBJ_FLAG_NO_MTL`; `newmtl` names are bounded by the line; material growth/string duplication failures unwind through `TINYOBJ_ERROR_OUT_OF_MEMORY`; and hash-table creation/growth is checked and transactional. |
 | OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | **Fixed:** async and sync paths require `vertexCount <= 0x7FFFFFFF/3` and fit the 3/2/4-component allocations; the sync loader validates every mesh count before allocating buffers. |
@@ -103,6 +103,12 @@ pre-existing MTL/upload/material parity rows above.
 - `obj-async-check` guest arm — a padded 5.3 MB guest OBJ spawns with
   `auto=1` and zero sync-probed vertices, then the completed async model
   reports `MODEL_ASYNC_SCALE ... scale=0.4000` (`auto_scale=1`).
+- `make obj-alloc-check` — each of the eight sync builder allocation
+  positions is injected in turn; every fault reports the injection and
+  `OBJ build allocation failed`, keeps `verts=0 meshes=0` and writes no
+  `OBJ_ALLOC` success trace, while the overrun position loads `verts=3
+  meshes=1` (`calls=8 faults=8 overrun=1`). A valgrind run of the last fault
+  reports no invalid free/read/write outside NVIDIA driver startup noise.
 - `--test-only` concave C-shape — six emitted triangles, every signed area
   positive, area sum 7.0; the legacy fan has a negative triangle.
 - `--test-only` zero/negative index — `f 0 1 2` and `f -4 1 2` are rejected
@@ -159,6 +165,12 @@ pre-existing MTL/upload/material parity rows above.
 - `src/renderer/gfx/scene.c`: a guest OBJ above the 5 MB threshold skips the
   synchronous probe and spawns with `autoScale`, so large foreign content no
   longer blocks the main thread twice.
+- `external/raylib/src/rmodels.c`: every sync OBJ base/mesh allocation goes
+  through `OBJLoadAlloc`; allocation-failure injection and `OBJLoadDiscardModel`
+  unwind partial meshes, arrays, parser state and CWD.
+- `scripts/obj_alloc_check.py` and `scripts/test_obj_alloc_contract.py`:
+  inject all eight builder positions, require no published geometry, and pin
+  the cleanup/gate contract.
 
 ## Scope
 
