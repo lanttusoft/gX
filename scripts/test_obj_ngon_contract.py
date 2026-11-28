@@ -64,7 +64,14 @@ class ObjNgonContract(unittest.TestCase):
         self.assertIn("invalid_index_fixture", GATE)
         self.assertIn("overlong_declaration_fixture", GATE)
         self.assertIn("long_mtl_fixture", GATE)
+        self.assertIn("many_mtl_fixture", GATE)
         self.assertIn("mtl_long=1", GATE)
+        self.assertIn("mtl_grow=1", GATE)
+        self.assertIn("GX_T_MTL_HASH_CAPACITY", TINYOBJ)
+        self.assertIn("GX_T_MTL_HASH_CAPACITY", GATE)
+        self.assertIn("hash_table_maybe_grow", TINYOBJ)
+        self.assertIn("return TINYOBJ_ERROR_OUT_OF_MEMORY", TINYOBJ)
+        self.assertIn("never orphan the old arrays", TINYOBJ)
         self.assertIn("[gate.obj-ngon]", MANIFEST)
 
 

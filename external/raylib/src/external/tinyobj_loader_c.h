@@ -597,14 +597,26 @@ static unsigned long hash_djb2(const unsigned char* str)
   return hash;
 }
 
-static void create_hash_table(unsigned int start_capacity, hash_table_t* hash_table)
+static int create_hash_table(unsigned int start_capacity, hash_table_t* hash_table)
 {
   if (start_capacity < 1)
     start_capacity = HASH_TABLE_DEFAULT_SIZE;
+  if ((size_t)start_capacity > ((size_t)-1)/sizeof(unsigned long) ||
+      (size_t)start_capacity > ((size_t)-1)/sizeof(hash_table_entry_t))
+    return 0;
   hash_table->hashes = (unsigned long*) TINYOBJ_MALLOC(start_capacity * sizeof(unsigned long));
   hash_table->entries = (hash_table_entry_t*) TINYOBJ_CALLOC(start_capacity, sizeof(hash_table_entry_t));
   hash_table->capacity = start_capacity;
   hash_table->n = 0;
+  if (!hash_table->hashes || !hash_table->entries) {
+    TINYOBJ_FREE(hash_table->entries);
+    TINYOBJ_FREE(hash_table->hashes);
+    hash_table->hashes = NULL;
+    hash_table->entries = NULL;
+    hash_table->capacity = 0;
+    return 0;
+  }
+  return 1;
 }
 
 static void destroy_hash_table(hash_table_t* hash_table)
@@ -657,7 +669,10 @@ static int hash_table_insert(unsigned long hash, long value, hash_table_t* hash_
 
 static hash_table_entry_t* hash_table_find(unsigned long hash, hash_table_t* hash_table)
 {
-  hash_table_entry_t* entry = hash_table->entries + (hash % hash_table->capacity);
+  hash_table_entry_t* entry;
+  if (!hash_table || !hash_table->entries || hash_table->capacity == 0)
+    return NULL;
+  entry = hash_table->entries + (hash % hash_table->capacity);
   while (entry)
   {
     if (entry->hash == hash && entry->filled)
@@ -669,31 +684,53 @@ static hash_table_entry_t* hash_table_find(unsigned long hash, hash_table_t* has
   return NULL;
 }
 
-static void hash_table_maybe_grow(unsigned int new_n, hash_table_t* hash_table)
+static int hash_table_maybe_grow(unsigned int new_n, hash_table_t* hash_table)
 {
   unsigned int new_capacity;
   hash_table_t new_hash_table;
   unsigned int i;
 
   if (new_n <= hash_table->capacity) {
-    return;
+    return 1;
   }
+  if (hash_table->capacity > 0x3FFFFFFFu || new_n > 0x3FFFFFFFu)
+    return 0;
   new_capacity = 2 * ((2 * hash_table->capacity) > new_n ? hash_table->capacity : new_n);
-  /* Create a new hash table. We're not calling create_hash_table because we want to realloc the hash array */
-  new_hash_table.hashes = hash_table->hashes = (unsigned long*) TINYOBJ_REALLOC((void*) hash_table->hashes, sizeof(unsigned long) * new_capacity);
-  new_hash_table.entries = (hash_table_entry_t*) TINYOBJ_CALLOC(new_capacity, sizeof(hash_table_entry_t));
+  if (new_capacity < hash_table->capacity
+      || (size_t)new_capacity > ((size_t)-1)/sizeof(unsigned long)
+      || (size_t)new_capacity > ((size_t)-1)/sizeof(hash_table_entry_t))
+    return 0;
+  /* Build a replacement table transactionally; never orphan the old arrays. */
+  new_hash_table.hashes = (unsigned long*)TINYOBJ_MALLOC(
+      sizeof(unsigned long) * new_capacity);
+  new_hash_table.entries = (hash_table_entry_t*)TINYOBJ_CALLOC(
+      new_capacity, sizeof(hash_table_entry_t));
   new_hash_table.capacity = new_capacity;
   new_hash_table.n = hash_table->n;
+  if (!new_hash_table.hashes || !new_hash_table.entries) {
+    TINYOBJ_FREE(new_hash_table.entries);
+    TINYOBJ_FREE(new_hash_table.hashes);
+    return 0;
+  }
+  memcpy(new_hash_table.hashes, hash_table->hashes,
+      sizeof(unsigned long) * hash_table->n);
 
   /* Rehash */
-  for (i = 0; i < hash_table->capacity; i++)
+  for (i = 0; i < hash_table->n; i++)
   {
     hash_table_entry_t* entry = hash_table_find(hash_table->hashes[i], hash_table);
-    hash_table_insert_value(hash_table->hashes[i], entry->value, &new_hash_table);
+    if (!entry || hash_table_insert_value(hash_table->hashes[i],
+            entry->value, &new_hash_table) != HASH_TABLE_SUCCESS) {
+      TINYOBJ_FREE(new_hash_table.entries);
+      TINYOBJ_FREE(new_hash_table.hashes);
+      return 0;
+    }
   }
 
   TINYOBJ_FREE(hash_table->entries);
+  TINYOBJ_FREE(hash_table->hashes);
   (*hash_table) = new_hash_table;
+  return 1;
 }
 
 static int hash_table_exists(const char* name, hash_table_t* hash_table)
@@ -701,16 +738,21 @@ static int hash_table_exists(const char* name, hash_table_t* hash_table)
   return hash_table_find(hash_djb2((const unsigned char*)name), hash_table) != NULL;
 }
 
-static void hash_table_set(const char* name, unsigned int val, hash_table_t* hash_table)
+static int hash_table_set(const char* name, unsigned int val, hash_table_t* hash_table)
 {
   /* Hash name */
-  unsigned long hash = hash_djb2((const unsigned char *)name);
+  unsigned long hash;
+  hash_table_entry_t* entry;
 
-  hash_table_entry_t* entry = hash_table_find(hash, hash_table);
+  if (!name || !hash_table || !hash_table->hashes || !hash_table->entries
+      || hash_table->capacity == 0)
+    return 0;
+  hash = hash_djb2((const unsigned char *)name);
+  entry = hash_table_find(hash, hash_table);
   if (entry)
   {
     entry->value = (long)val;
-    return;
+    return 1;
   }
 
   /* Expand if necessary
@@ -718,9 +760,11 @@ static void hash_table_set(const char* name, unsigned int val, hash_table_t* has
    */
   do
   {
-    hash_table_maybe_grow(hash_table->n + 1, hash_table);
+    if (!hash_table_maybe_grow(hash_table->n + 1, hash_table))
+      return 0;
   }
   while (hash_table_insert(hash, (long)val, hash_table) != HASH_TABLE_SUCCESS);
+  return 1;
 }
 
 static long hash_table_get(const char* name, hash_table_t* hash_table)
@@ -849,8 +893,9 @@ static int tinyobj_parse_and_index_mtl_file(tinyobj_material_t **materials_out,
               (unsigned int) until_space(token))) goto mtl_oom;
 
       /* Add material to material table */
-      if (material_table)
-        hash_table_set(material.name, num_materials, material_table);
+      if (material_table
+          && !hash_table_set(material.name, num_materials, material_table))
+        goto mtl_oom;
 
       continue;
     }
@@ -1455,7 +1500,21 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
   //ai: GX-I175 — zero the command array so a fatal prefix can be unwound.
   memset(commands, 0, sizeof(Command) * num_lines);
 
-  create_hash_table(HASH_TABLE_DEFAULT_SIZE, &material_table);
+  {
+    //ai: GX-I175 — test hook forces hash growth on a small MTL fixture.
+    unsigned int hash_capacity = HASH_TABLE_DEFAULT_SIZE;
+    const char *hashHook = getenv("GX_T_MTL_HASH_CAPACITY");
+    if (hashHook && hashHook[0]) {
+      int hookValue = atoi(hashHook);
+      if (hookValue >= 1 && hookValue <= 65536)
+        hash_capacity = (unsigned int)hookValue;
+    }
+    if (!create_hash_table(hash_capacity, &material_table)) {
+      TINYOBJ_FREE(commands);
+      TINYOBJ_FREE(line_infos);
+      return TINYOBJ_ERROR_OUT_OF_MEMORY;
+    }
+  }
 
   /* 2. parse each line */
   {

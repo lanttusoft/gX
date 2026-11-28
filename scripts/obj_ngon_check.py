@@ -52,8 +52,17 @@ def long_mtl_fixture(obj_path, mtl_path):
         "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
 
 
-def run_case(root, model, shots, tag):
-    environment = audit.scene_env({
+def many_mtl_fixture(obj_path, mtl_path):
+    with mtl_path.open("w") as stream:
+        for index in range(10):
+            stream.write(f"newmtl m{index}\nKd 0.5 0.5 0.5\n")
+    obj_path.write_text(
+        f"mtllib {mtl_path.resolve()}\n"
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+
+
+def run_case(root, model, shots, tag, extra_env=None):
+    values = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_BLOOM": "0",
         "GX_T_TAA": "0",
@@ -61,7 +70,10 @@ def run_case(root, model, shots, tag):
         "GX_T_SSAO": "0",
         "GX_T_GUEST_MESH_TRACE": "1",
         "GX_ASSETS": str(root),
-    }, clean=True)
+    }
+    if extra_env:
+        values.update(extra_env)
+    environment = audit.scene_env(values, clean=True)
     result = audit.run_scene(
         "--gfx", environment, width=640, height=480, frames=31,
         shot_frame=30, screenshot_dir=shots, timeout=180, check=True,
@@ -137,10 +149,22 @@ def main():
             raise RuntimeError(
                 f"long-MTL arm published wrong geometry: {spawn[-1:]}")
 
+        shots = run / "many_mtl"
+        shots.mkdir()
+        many_mtl_fixture(model / "many_mtl.obj", model / "many_mtl.mtl")
+        log = run_case(root, "many_mtl.obj", shots, "many_mtl",
+                       {"GX_T_MTL_HASH_CAPACITY": "4"})
+        if "Assertion" in log:
+            raise RuntimeError("many-MTL arm aborted")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
+            raise RuntimeError(
+                f"many-MTL arm published wrong geometry: {spawn[-1:]}")
+
         print("OBJ_NGON_CHECK: PASS "
               f"verts={verts} meshes={meshes} "
               f"mesh0={mesh_rows[0]} mesh1={mesh_rows[1]} "
-              "invalid_index=0/0 overlong=0/0 mtl_long=1")
+              "invalid_index=0/0 overlong=0/0 mtl_long=1 mtl_grow=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_NGON_CHECK: FAIL — {error}", file=sys.stderr)

@@ -33,7 +33,7 @@ ranges of later objects.
 | OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
 | OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Partially fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes; parser failures now release text, CWD and partial results. Allocation-failure injection and the remaining ownership cleanup are open. |
 | OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | **Fixed for count/upload arithmetic:** a terminal async parse failure clears `loadAsap`, reports once and frees the slot; `gX_Model_ObjCountsValid` bounds triangle-soup counts and 3/2/4-component buffer products. |
-| OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | **Partially fixed:** the async worker passes `TINYOBJ_FLAG_NO_MTL`; `newmtl` names are bounded by the line, and material growth/string duplication failures unwind through `TINYOBJ_ERROR_OUT_OF_MEMORY`. Hash-table growth still assumes allocation success. |
+| OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | **Fixed:** the async worker passes `TINYOBJ_FLAG_NO_MTL`; `newmtl` names are bounded by the line; material growth/string duplication failures unwind through `TINYOBJ_ERROR_OUT_OF_MEMORY`; and hash-table creation/growth is checked and transactional. |
 | OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | **Fixed:** async and sync paths require `vertexCount <= 0x7FFFFFFF/3` and fit the 3/2/4-component allocations; the sync loader validates every mesh count before allocating buffers. |
 | OBJ-08 | P2 | Sync/async material behaviour differs: sync uses sidecar MTL/textures and CWD, async produces one default-material mesh. | Open. |
 | OBJ-09 | P2 | The 5 MB async threshold is not global; the guest probe is synchronous, and queue admission can leave a stale pending flag. | **Partially fixed:** the threshold uses the resolved override/guest file size; admission rejection now clears the slot and falls back to the sync loader instead of a stale pending flag. The guest probe remains synchronous. |
@@ -82,9 +82,10 @@ pre-existing MTL/upload/material parity rows above.
   resolves through the guest root, the async worker does not touch
   `missing.mtl`, and an invalid-index terminal parse fails once without
   requeueing.
-- `make obj-ngon-check` — `OBJ_NGON_CHECK: PASS ... mtl_long=1`; a 5000-char
-  `newmtl` name in a sync sidecar MTL loads without a stack overwrite or
-  assertion.
+- `make obj-ngon-check` — `OBJ_NGON_CHECK: PASS ... mtl_long=1 mtl_grow=1`;
+  a 5000-char `newmtl` name in a sync sidecar MTL loads without a stack
+  overwrite or assertion, and a 10-material MTL with a forced capacity of 4
+  exercises checked hash-table growth.
 - `--test-only` — `gX_Model_ObjCountsValid` accepts 3/6 and the
   `0x7FFFFFFF/3` boundary, rejects 0/1/2/4/`0x7FFFFFFF`/boundary+1.
 - `obj-async-check` forced-admission arm — no async start, trace
@@ -118,6 +119,9 @@ pre-existing MTL/upload/material parity rows above.
   mesh count before buffer allocation.
 - `scripts/obj_async_check.py`: forced-admission arm proves sync fallback and
   no stale pending state.
+- `external/raylib/src/external/tinyobj_loader_c.h`: checked transactional
+  hash-table create/grow, `hash_table_set` failure propagation and
+  `GX_T_MTL_HASH_CAPACITY` growth witness.
 
 ## Scope
 

@@ -1246,7 +1246,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/obj_ngon_check.py", "scripts/test_obj_ngon_contract.py", "external/raylib/src/external/tinyobj_loader_c.h", "external/raylib/src/rmodels.c", "src/renderer/gfx/scene.c"]
-description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, rejects an invalid-index or overlong-declaration fixture without publishing geometry, and loads a 5000-char sidecar MTL name without a stack overwrite."
+description = "The synchronous OBJ loader accepts a six-corner and a 47-corner face, splits the two objects into emitted 4/45-triangle meshes with 12/135 vertices, rejects an invalid-index or overlong-declaration fixture without publishing geometry, loads a 5000-char sidecar MTL name without a stack overwrite, and exercises checked hash-table growth with 10 materials at capacity 4."
 
 #ai: GX-I175 — async OBJ threshold, geometry-only worker, terminal failure.
 [gate.obj-async]
