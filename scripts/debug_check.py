@@ -171,6 +171,22 @@ def log_leg():
             raise RuntimeError("dedup did not collapse the repeats")
         if text.count("GX_LOG_TEST: repeat") != 1:
             raise RuntimeError("dedup left raw repeats in the file")
+    #ai: GX-I178 — opt-in full buffering must still flush on normal exit.
+    with tempfile.TemporaryDirectory(prefix="log_buffered_",
+                                     dir="/tmp/opencode") as temporary:
+        buffered_path = Path(temporary) / "run.log"
+        buffered_env = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "8",
+            "GX_LOG_FILE": str(buffered_path),
+            "GX_LOG_FILE_BUFFERED": "1",
+        }, clean=True)
+        with audit.settings_preserved():
+            audit.run_scene("--gfx", buffered_env, width=None, height=None,
+                fps=None, frames=8, timeout=120, check=True)
+        buffered_text = buffered_path.read_text() if buffered_path.is_file() else ""
+        if "ENV:" not in buffered_text or len(buffered_text.splitlines()) < 10:
+            raise RuntimeError("buffered transcript did not flush on exit")
     #opencode: per-module levels — gfx=error silences every [GFX] line
     filtered = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",

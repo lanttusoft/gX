@@ -57,6 +57,7 @@
 //   the audit gates parse every line and keep the default off).
 static FILE *gX_LogFile;
 static gX_I1 gX_LogFileChecked;
+static gX_I1 gX_LogFileBuffered;
 static gX_I1 gX_LogConsoleOn = 1;
 static gX_I8 gX_LogDedupLast[512];
 static gX_U32 gX_LogDedupCount;
@@ -391,6 +392,15 @@ inline static gX_I0 gX_TraceLog_Print_GetDetails(gX_I8 *buffer, gX_I32 module, g
 
 //opencode: internal core — all output goes through here with a pre-formatted message
 //            (no va_list — the caller has already expanded it)
+//ai: GX-I178 — full buffering is opt-in; warnings/errors and normal exit
+//    still flush the transcript.
+static gX_I0 gX_Log_CloseFile(gX_I0) {
+    if (!gX_LogFile) return;
+    fflush(gX_LogFile);
+    fclose(gX_LogFile);
+    gX_LogFile = NULL;
+}
+
 inline static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType, const gX_I8 *formattedMsg) {
     gX_I32 logTypePrint = logType;
     
@@ -546,7 +556,14 @@ inline static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType, const g
         const char *path = getenv("GX_LOG_FILE");
         if (path && path[0]) {
             gX_LogFile = fopen(path, "w");
-            if (gX_LogFile) setvbuf(gX_LogFile, NULL, _IOLBF, 0);
+            if (gX_LogFile) {
+                const char *buffered = getenv("GX_LOG_FILE_BUFFERED");
+                gX_LogFileBuffered = (buffered && buffered[0] == '1');
+                setvbuf(gX_LogFile, NULL,
+                    gX_LogFileBuffered ? _IOFBF : _IOLBF,
+                    gX_LogFileBuffered ? (1u << 16) : 0);
+                atexit(gX_Log_CloseFile);
+            }
             else gX_TraceLog(gX_LOG_WARNING,
                 "GX_LOG_FILE: cannot open '%s'", path);
         }
@@ -565,6 +582,9 @@ inline static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType, const g
         fputs((const char *)formattedMsg, gX_LogFile);
         fputs("\n", gX_LogFile);
     }
+    if (gX_LogFile && gX_LogFileBuffered
+        && logTypePrint >= gX_LOG_WARNING)
+        fflush(gX_LogFile);
 
     //print — fputs is safe (no varargs), avoids the va_list-reuse UB in the old code
     if (gX_LogConsoleOn) {

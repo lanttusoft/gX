@@ -119,4 +119,5 @@ cleanup policy is agreed.
 - `build.sh` hashes its configure inputs and skips a no-op CMake reconfigure;
   a second unchanged build writes zero files under `build/`.
 
-Optional per-line log buffering remains a follow-up.
+`GX_LOG_FILE_BUFFERED=1` is the opt-in full-buffer mode for high-volume
+transcripts; warnings/errors and normal exit flush it.

@@ -60,6 +60,9 @@ on-screen `gX_Msg` feed. Env hooks:
 - `GX_LOG_FILE=<path>` mirrors every emitted line to a plain transcript (no
   ANSI escapes, line-buffered so a crash leaves the tail on disk);
   `GX_LOG_CONSOLE=0` silences stdout (audits keep it by default).
+- `GX_LOG_FILE_BUFFERED=1` switches the transcript to a 64 KiB full buffer
+  for high-volume runs; warnings/errors and normal exit still flush it. Leave
+  it off when a hard crash must preserve the last lines.
 - `GX_LOG_DEDUP=1` collapses consecutive identical messages into one line
   plus a `last message repeated N times` note. Opt-in on purpose: the audit
   gates parse every line, and the crash ring always keeps the raw truth.

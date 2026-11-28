@@ -22,6 +22,7 @@ SHADER_CACHE_CHECK = (ROOT / "scripts/shader_cache_check.py").read_text()
 JSON_IMPL = (ROOT / "src/common/marshal/json_impl.c").read_text()
 EDITOR_HOST = (ROOT / "src/tools/editor_host.cpp").read_text()
 SHADER = (ROOT / "src/wrappers/shader.c").read_text()
+LOG = (ROOT / "src/common/log.c").read_text()
 BUILD = (ROOT / "build.sh").read_text()
 
 
@@ -70,6 +71,14 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn("GX_CONFIG_HASH", BUILD)
         self.assertIn("Build configure cache hit", BUILD)
         self.assertIn("cmake --build", BUILD)
+
+    def test_log_buffering_is_opt_in_and_flushed(self):
+        self.assertIn("GX_LOG_FILE_BUFFERED", LOG)
+        self.assertIn("gX_LogFileBuffered", LOG)
+        self.assertIn("atexit(gX_Log_CloseFile)", LOG)
+        self.assertIn("GX_LOG_FILE_BUFFERED", (ROOT / "scripts/debug_check.py").read_text())
+        self.assertIn("gX_LogFileBuffered\n        && logTypePrint >= gX_LOG_WARNING",
+                      LOG)
 
     def test_editor_layout_is_compare_before_write(self):
         self.assertIn("SaveIniSettingsToMemory", EDITOR_HOST)
