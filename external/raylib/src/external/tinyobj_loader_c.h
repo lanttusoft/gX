@@ -1113,6 +1113,8 @@ typedef struct {
   /* @todo { Use dynamic array } */
   tinyobj_vertex_index_t f[TINYOBJ_MAX_FACES_PER_F_LINE];
   unsigned int num_f;
+  //ai: GX-I175 — raw source corner count when triangulation is deferred.
+  unsigned int num_f_raw;
 
   int f_num_verts[TINYOBJ_MAX_FACES_PER_F_LINE];
   unsigned int num_f_num_verts;
@@ -1152,6 +1154,7 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
     unsigned int start = 0;
     command->f_alloc = NULL;
     command->f_num_verts_alloc = NULL;
+    command->num_f_raw = 0;
     command->error_code = 0;
     while (start < p_len && IS_SPACE(p[start])) start++;
     if (start >= p_len || p[start] == '#' || p[start] == '\r'
@@ -1172,6 +1175,7 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
   command->type = COMMAND_EMPTY;
   command->f_alloc = NULL;
   command->f_num_verts_alloc = NULL;
+  command->num_f_raw = 0;
   command->error_code = 0;
 
   /* Skip leading space. */
@@ -1264,48 +1268,18 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
     command->type = COMMAND_F;
 
     if (triangulate) {
-      unsigned int k;
-      unsigned int n = 0;
+      //ai: GX-I175 — keep the raw ring; the attribute pass triangulates with
+      //    positions so concave faces are not forced through a fan.
       unsigned int triangle_count = num_f - 2;
       unsigned int corner_count = 3 * triangle_count;
-      tinyobj_vertex_index_t *out = command->f;
-      int *out_num_verts = command->f_num_verts;
-
-      if (corner_count > TINYOBJ_MAX_FACES_PER_F_LINE
-          || triangle_count > TINYOBJ_MAX_FACES_PER_F_LINE) {
-        command->f_alloc = (tinyobj_vertex_index_t *)TINYOBJ_MALLOC(
-            sizeof(tinyobj_vertex_index_t) * corner_count);
-        command->f_num_verts_alloc = (int *)TINYOBJ_MALLOC(
-            sizeof(int) * triangle_count);
-        if (!command->f_alloc || !command->f_num_verts_alloc) {
-          if (command->f_alloc) TINYOBJ_FREE(command->f_alloc);
-          if (command->f_num_verts_alloc) TINYOBJ_FREE(command->f_num_verts_alloc);
-          command->f_alloc = NULL;
-          command->f_num_verts_alloc = NULL;
-          if (f != local_f) TINYOBJ_FREE(f);
-          command->type = COMMAND_ERROR;
-          command->error_code = TINYOBJ_ERROR_OUT_OF_MEMORY;
-          return 0;
-        }
-        out = command->f_alloc;
-        out_num_verts = command->f_num_verts_alloc;
+      command->num_f_raw = num_f;
+      if (num_f > TINYOBJ_MAX_FACES_PER_F_LINE) {
+        command->f_alloc = f;
+        f = local_f; /* ownership moved to the command */
+      } else {
+        unsigned int k;
+        for (k = 0; k < num_f; k++) command->f[k] = f[k];
       }
-
-      {
-        tinyobj_vertex_index_t i0 = f[0];
-        tinyobj_vertex_index_t i1;
-        tinyobj_vertex_index_t i2 = f[1];
-        for (k = 2; k < num_f; k++) {
-          i1 = i2;
-          i2 = f[k];
-          out[3 * n + 0] = i0;
-          out[3 * n + 1] = i1;
-          out[3 * n + 2] = i2;
-          out_num_verts[n] = 3;
-          n++;
-        }
-      }
-
       command->num_f = corner_count;
       command->num_f_num_verts = triangle_count;
     } else {
@@ -1333,6 +1307,7 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
 
       command->num_f = num_f;
       command->num_f_num_verts = 1;
+      command->num_f_raw = num_f;
     }
 
     if (f != local_f) TINYOBJ_FREE(f);
@@ -1396,6 +1371,161 @@ static int parseLine(Command *command, const char *p, unsigned int p_len,
   }
 
   return 0;
+}
+
+//ai: GX-I175 — preserve the legacy fan as the fallback for convex/degenerate
+//    rings; concave rings are ear-clipped against projected positions.
+static void tinyobj_fan_face(const tinyobj_vertex_index_t *ring,
+                             unsigned int count,
+                             tinyobj_vertex_index_t *out) {
+  unsigned int k;
+  for (k = 2; k < count; k++) {
+    out[3 * (k - 2) + 0] = ring[0];
+    out[3 * (k - 2) + 1] = ring[k - 1];
+    out[3 * (k - 2) + 2] = ring[k];
+  }
+}
+
+static int tinyobj_point_in_tri(double ax, double ay, double bx, double by,
+                                double cx, double cy, double px, double py,
+                                double orient) {
+  double e = 1.0e-9;
+  double c1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+  double c2 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
+  double c3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
+  return c1 * orient >= -e && c2 * orient >= -e && c3 * orient >= -e;
+}
+
+static int tinyobj_earclip_face(const float *vertices,
+                                const tinyobj_vertex_index_t *ring,
+                                unsigned int count,
+                                tinyobj_vertex_index_t *out) {
+  unsigned int stack_idx[64];
+  double stack_x[64], stack_y[64];
+  unsigned int *idx = stack_idx;
+  double *xs = stack_x, *ys = stack_y;
+  int heap = 0;
+  unsigned int i;
+  double nx = 0.0, ny = 0.0, nz = 0.0, area2 = 0.0, orient;
+  double anx, any, anz;
+  int au = 0, av = 1;
+  int convex = 1;
+  unsigned int remaining, tri = 0;
+
+  if (count < 4) return 0;
+  for (i = 0; i < count; i++) {
+    unsigned int j = (i + 1) % count;
+    const float *p = &vertices[ring[i].v_idx * 3];
+    const float *q = &vertices[ring[j].v_idx * 3];
+    nx += ((double)p[1] - (double)q[1]) * ((double)p[2] + (double)q[2]);
+    ny += ((double)p[2] - (double)q[2]) * ((double)p[0] + (double)q[0]);
+    nz += ((double)p[0] - (double)q[0]) * ((double)p[1] + (double)q[1]);
+  }
+  anx = nx < 0.0 ? -nx : nx;
+  any = ny < 0.0 ? -ny : ny;
+  anz = nz < 0.0 ? -nz : nz;
+  if (anx >= any && anx >= anz) { au = 1; av = 2; }
+  else if (any >= anx && any >= anz) { au = 0; av = 2; }
+  if (count > 64) {
+    idx = (unsigned int *)TINYOBJ_MALLOC(sizeof(unsigned int) * count);
+    xs = (double *)TINYOBJ_MALLOC(sizeof(double) * count);
+    ys = (double *)TINYOBJ_MALLOC(sizeof(double) * count);
+    if (!idx || !xs || !ys) {
+      TINYOBJ_FREE(idx);
+      TINYOBJ_FREE(xs);
+      TINYOBJ_FREE(ys);
+      return 0;
+    }
+    heap = 1;
+  }
+  for (i = 0; i < count; i++) {
+    const float *p = &vertices[ring[i].v_idx * 3];
+    xs[i] = (double)p[au];
+    ys[i] = (double)p[av];
+  }
+  for (i = 0; i < count; i++) {
+    unsigned int j = (i + 1) % count;
+    area2 += xs[i] * ys[j] - xs[j] * ys[i];
+  }
+  if (area2 > -1.0e-12 && area2 < 1.0e-12) {
+    if (heap) {
+      TINYOBJ_FREE(idx);
+      TINYOBJ_FREE(xs);
+      TINYOBJ_FREE(ys);
+    }
+    return 0;
+  }
+  orient = area2 > 0.0 ? 1.0 : -1.0;
+  for (i = 0; i < count; i++) {
+    unsigned int prev = (i + count - 1) % count;
+    unsigned int next = (i + 1) % count;
+    double cross = (xs[i] - xs[prev]) * (ys[next] - ys[i])
+        - (ys[i] - ys[prev]) * (xs[next] - xs[i]);
+    if (cross * orient <= 1.0e-9) {
+      convex = 0;
+      break;
+    }
+  }
+  if (convex) {
+    if (heap) {
+      TINYOBJ_FREE(idx);
+      TINYOBJ_FREE(xs);
+      TINYOBJ_FREE(ys);
+    }
+    return 0;
+  }
+  for (i = 0; i < count; i++) idx[i] = i;
+  remaining = count;
+  while (remaining > 3) {
+    int found = 0;
+    unsigned int pos;
+    for (pos = 0; pos < remaining; pos++) {
+      unsigned int prev = idx[(pos + remaining - 1) % remaining];
+      unsigned int curr = idx[pos];
+      unsigned int next = idx[(pos + 1) % remaining];
+      double cross = (xs[curr] - xs[prev]) * (ys[next] - ys[curr])
+          - (ys[curr] - ys[prev]) * (xs[next] - xs[curr]);
+      int inside = 0;
+      unsigned int t;
+      if (cross * orient <= 1.0e-9) continue;
+      for (t = 0; t < remaining; t++) {
+        unsigned int q = idx[t];
+        if (q == prev || q == curr || q == next) continue;
+        if (tinyobj_point_in_tri(xs[prev], ys[prev], xs[curr], ys[curr],
+                xs[next], ys[next], xs[q], ys[q], orient)) {
+          inside = 1;
+          break;
+        }
+      }
+      if (inside) continue;
+      out[3 * tri + 0] = ring[prev];
+      out[3 * tri + 1] = ring[curr];
+      out[3 * tri + 2] = ring[next];
+      tri++;
+      for (t = pos; t + 1 < remaining; t++) idx[t] = idx[t + 1];
+      remaining--;
+      found = 1;
+      break;
+    }
+    if (!found) {
+      if (heap) {
+        TINYOBJ_FREE(idx);
+        TINYOBJ_FREE(xs);
+        TINYOBJ_FREE(ys);
+      }
+      return 0;
+    }
+  }
+  out[3 * tri + 0] = ring[idx[0]];
+  out[3 * tri + 1] = ring[idx[1]];
+  out[3 * tri + 2] = ring[idx[2]];
+  tri++;
+  if (heap) {
+    TINYOBJ_FREE(idx);
+    TINYOBJ_FREE(xs);
+    TINYOBJ_FREE(ys);
+  }
+  return tri == count - 2;
 }
 
 typedef struct {
@@ -1599,6 +1729,7 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     unsigned int f_count = 0;
     unsigned int face_count = 0;
     int material_id = -1; /* -1 = default unknown material. */
+    int triangulate = (flags & TINYOBJ_FLAG_TRIANGULATE) != 0;
     unsigned int i = 0;
 
     attrib->vertices = (float *)TINYOBJ_MALLOC(sizeof(float) * num_v * 3);
@@ -1663,26 +1794,39 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
         attrib->texcoords[2 * t_count + 1] = commands[i].ty;
         t_count++;
       } else if (commands[i].type == COMMAND_F) {
+        unsigned int rawCount = commands[i].num_f_raw;
+        tinyobj_vertex_index_t *raw = commands[i].f_alloc
+            ? commands[i].f_alloc : commands[i].f;
         unsigned int k = 0;
-        for (k = 0; k < commands[i].num_f; k++) {
-          tinyobj_vertex_index_t vi = commands[i].f_alloc
-              ? commands[i].f_alloc[k] : commands[i].f[k];
-          int v_idx = fixIndex(vi.v_idx, v_count);
-          int vn_idx = fixIndex(vi.vn_idx, n_count);
-          int vt_idx = fixIndex(vi.vt_idx, t_count);
-          attrib->faces[f_count + k].v_idx = v_idx;
-          attrib->faces[f_count + k].vn_idx = vn_idx;
-          attrib->faces[f_count + k].vt_idx = vt_idx;
+        for (k = 0; k < rawCount; k++) {
+          tinyobj_vertex_index_t vi = raw[k];
+          raw[k].v_idx = fixIndex(vi.v_idx, v_count);
+          raw[k].vn_idx = fixIndex(vi.vn_idx, n_count);
+          raw[k].vt_idx = fixIndex(vi.vt_idx, t_count);
         }
-
-        for (k = 0; k < commands[i].num_f_num_verts; k++) {
-          attrib->material_ids[face_count + k] = material_id;
-          attrib->face_num_verts[face_count + k] = commands[i].f_num_verts_alloc
-              ? commands[i].f_num_verts_alloc[k] : commands[i].f_num_verts[k];
+        if (triangulate) {
+          unsigned int triCount = commands[i].num_f_num_verts;
+          if (rawCount == 3) {
+            for (k = 0; k < 3; k++)
+              attrib->faces[f_count + k] = raw[k];
+          } else if (!tinyobj_earclip_face(attrib->vertices, raw, rawCount,
+                         attrib->faces + f_count)) {
+            tinyobj_fan_face(raw, rawCount, attrib->faces + f_count);
+          }
+          for (k = 0; k < triCount; k++) {
+            attrib->material_ids[face_count + k] = material_id;
+            attrib->face_num_verts[face_count + k] = 3;
+          }
+          f_count += 3 * triCount;
+          face_count += triCount;
+        } else {
+          for (k = 0; k < rawCount; k++)
+            attrib->faces[f_count + k] = raw[k];
+          attrib->material_ids[face_count] = material_id;
+          attrib->face_num_verts[face_count] = (int)rawCount;
+          f_count += rawCount;
+          face_count++;
         }
-
-        f_count += commands[i].num_f;
-        face_count += commands[i].num_f_num_verts;
       }
     }
   }

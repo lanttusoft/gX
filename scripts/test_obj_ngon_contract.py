@@ -45,6 +45,13 @@ class ObjNgonContract(unittest.TestCase):
         self.assertNotIn("nextShapeEnd = objAttributes.num_face_num_verts",
                          RMODELS)
 
+    def test_concave_faces_use_ear_clipping(self):
+        self.assertIn("num_f_raw", TINYOBJ)
+        self.assertIn("tinyobj_earclip_face", TINYOBJ)
+        self.assertIn("tinyobj_fan_face(raw, rawCount", TINYOBJ)
+        self.assertIn("MODEL OBJ concave winding failed",
+                      (ROOT / "src/main_tests.c").read_text())
+
     def test_mtl_names_and_allocations_are_bounded(self):
         self.assertIn("tinyobj_mtl_dup_field", TINYOBJ)
         self.assertIn("skip_space(&token)", TINYOBJ)

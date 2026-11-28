@@ -2204,6 +2204,53 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         gX_Model_ObjFree(&data);
     }
 
+    //ai: GX-I175 — a concave ring must not be forced through a fan; every
+    //    emitted triangle keeps the ring winding and the areas sum to the
+    //    polygon area. The C-shape fan has a negative triangle.
+    {
+        const gX_I8 *text =
+            "v 0 0 0\n"
+            "v 3 0 0\n"
+            "v 3 1 0\n"
+            "v 1 1 0\n"
+            "v 1 2 0\n"
+            "v 3 2 0\n"
+            "v 3 3 0\n"
+            "v 0 3 0\n"
+            "f 1 2 3 4 5 6 7 8\n";
+        gX_Model_ObjData data = {0};
+        gX_I32 parseError = gX_Model_ObjParse(text, (gX_U32)strlen(text),
+            &data);
+        if (parseError != 0 || data.vertexCount != 18
+            || data.triangleCount != 6 || !data.positions) {
+            gX_TraceLog(gX_LOG_INFO,
+                "MODEL OBJ concave parse failed: err=%d counts %u/%u",
+                parseError, data.vertexCount, data.triangleCount);
+            errors++;
+        } else {
+            gX_F64 sum = 0.0;
+            gX_I1 positive = 1;
+            for (gX_U32 tri = 0; tri < data.triangleCount; tri++) {
+                const gX_F32 *a = &data.positions[tri * 9 + 0];
+                const gX_F32 *b = &data.positions[tri * 9 + 3];
+                const gX_F32 *c = &data.positions[tri * 9 + 6];
+                gX_F64 area2 = ((gX_F64)b[0] - a[0])
+                    * ((gX_F64)c[1] - a[1])
+                    - ((gX_F64)b[1] - a[1])
+                    * ((gX_F64)c[0] - a[0]);
+                if (area2 <= 1.0e-6) positive = 0;
+                sum += area2;
+            }
+            if (!positive || fabs(sum - 14.0) > 1.0e-4) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "MODEL OBJ concave winding failed: positive=%d sum=%.6f",
+                    positive, sum);
+                errors++;
+            }
+        }
+        gX_Model_ObjFree(&data);
+    }
+
     //ai: GX-I175 — an overlong face is fatal; it must not be skipped and
     //    leave later indices pointing at a shortened stream.
     {
