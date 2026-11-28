@@ -381,8 +381,8 @@ def main():
         expected = str(model / "testcard.png")
         default_ids = {int(default) for _, default
                        in TEXTURE_ID_RE.findall(log)}
-        if not default_ids \
-                or maps.get("albedo", (0, ""))[0] in default_ids \
+        albedo_id = maps.get("albedo", (0, ""))[0]
+        if not default_ids or albedo_id == 0 or albedo_id in default_ids \
                 or maps.get("albedo", (0, ""))[1] != expected:
             raise RuntimeError(
                 f"async relative map path wrong: {maps.get('albedo')}")

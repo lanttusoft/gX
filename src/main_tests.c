@@ -2430,7 +2430,8 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         const gX_I8 *omitted =
             "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
         const gX_I8 *intMinIndex =
-            "v 0 0 0\nv 1 0 0\nv 0 1 0\nf -2147483648 1 2\n";
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\n"
+            "f 1/-2147483648 2 3\n";
         const gX_I8 *intMaxIndex =
             "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nf 1/2147483647 2/1 3/1\n";
         const gX_I8 *texts[7] = {badUV, badNormal, zeroUV, negativeUV,
@@ -2479,9 +2480,9 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
             || mesh.texcoords[0] != 0.25f
             || mesh.texcoords[1] != 0.5f) errors++;
         for (gX_I32 v = 0; v < 9; v++)
-            if (isnan(mesh.normals[v])) errors++;
+            if (!isfinite(mesh.normals[v])) errors++;
         for (gX_I32 v = 0; v < 6; v++)
-            if (isnan(mesh.texcoords[v])) errors++;
+            if (!isfinite(mesh.texcoords[v])) errors++;
 
         gX_Mesh generated = {0};
         gX_F32 generatedVertices[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
@@ -2490,12 +2491,14 @@ static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
         generated.vertices = generatedVertices;
         model.meshes = &generated;
         if (gX_Model_PrepareAttributes(&model, "finalize.obj") < 1
-            || generated.normals == NULL || generated.texcoords == NULL)
+            || generated.normals == NULL || generated.texcoords == NULL) {
             errors++;
-        for (gX_I32 v = 0; v < 9; v++)
-            if (isnan(generated.normals[v])) errors++;
-        for (gX_I32 v = 0; v < 6; v++)
-            if (isnan(generated.texcoords[v])) errors++;
+        } else {
+            for (gX_I32 v = 0; v < 9; v++)
+                if (!isfinite(generated.normals[v])) errors++;
+            for (gX_I32 v = 0; v < 6; v++)
+                if (!isfinite(generated.texcoords[v])) errors++;
+        }
         free(generated.normals);
         free(generated.texcoords);
     }

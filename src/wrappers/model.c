@@ -395,8 +395,28 @@ static gX_I1 gX_Model_ObjResolve(const gX_I8 *baseFile, const gX_I8 *name,
     gX_I8 directory[1024];
     if (!name || !name[0] || !out || cap == 0) return 0;
     gX_I32 written;
-    gX_I1 absolute = name[0] == '/' || name[0] == '\\'
-        || (name[0] != '\0' && name[1] == ':');
+    gX_I1 absolute = 0;
+#if defined(_WIN32)
+    if (name[0] == '\\' && name[1] == '\\') absolute = 1;
+    else if (name[0] == '/' || name[0] == '\\') absolute = 1;
+    else if (name[0] != '\0' && name[1] == ':'
+        && (name[2] == '/' || name[2] == '\\')) absolute = 1;
+    if (name[0] != '\0' && name[1] == ':'
+        && name[2] != '/' && name[2] != '\\')
+        return 0;
+    if (name[0] == '\\' && name[1] != '\\'
+        && baseFile && baseFile[1] == ':') {
+        written = snprintf((char *)out, cap, "%c:%s", baseFile[0],
+            (const char *)name);
+        if (written < 0 || (gX_U32)written >= cap) {
+            out[0] = '\0';
+            return 0;
+        }
+        return 1;
+    }
+#else
+    absolute = (name[0] == '/');
+#endif
     if (absolute) {
         written = snprintf((char *)out, cap, "%s", (const char *)name);
         if (written < 0 || (gX_U32)written >= cap) {
@@ -568,23 +588,28 @@ static gX_Color gX_Model_AsyncColor(const gX_F32 *rgb) {
         (gX_U8)(rgb[2] * 255.0f + 0.5f), 255};
 }
 
-static gX_I1 gX_Model_AsyncSetTexture(gX_Model *result, gX_MaterialMap *map,
-    const gX_I8 *path, const gX_I8 *slotName)
+static gX_I1 gX_Model_AsyncSetTexture(gX_Model *result, gX_Material *material,
+    gX_I32 slot, const gX_I8 *path)
 {
     gX_Texture texture;
-    if (!result || !map || !path || !path[0]) return 0;
+    const gX_I8 *slotName = "?";
+    if (!result || !material || !material->maps
+        || !path || !path[0]) return 0;
+    if (slot == gX_MATERIAL_MAP_ALBEDO) slotName = "albedo";
+    else if (slot == gX_MATERIAL_MAP_METALNESS) slotName = "metalness";
+    else if (slot == gX_MATERIAL_MAP_NORMAL) slotName = "normal";
+    else if (slot == gX_MATERIAL_MAP_HEIGHT) slotName = "height";
     texture = raylib_Texture_Load(path);
     if (getenv("GX_T_MODEL_ASYNC_MATERIAL_TRACE"))
         gX_TraceLog(gX_LOG_NOTICE,
             "MODEL_ASYNC_MAP_LOAD: slot=%s id=%u source=%s",
-            slotName ? (const char *)slotName : "?",
-            texture.id, (const char *)path);
+            slotName, texture.id, (const char *)path);
     if (texture.id == 0) return 0;
     if (!gX_Model_TrackOwnedTexture(result, texture.id)) {
         gX_Texture_Unload(texture);
         return 0;
     }
-    map->texture = texture;
+    material->maps[slot].texture = texture;
     gX_RHI_Tex_GenMipmap(texture.id, gX_RHI_TEXTURE_2D);
     gX_RHI_Tex_Param(texture.id, gX_RHI_TEXTURE_2D,
         gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
@@ -598,9 +623,8 @@ static gX_I0 gX_Model_AsyncApplyMaterial(gX_Model *result,
     if (!result || !material || !material->maps || !source) return;
     material->maps[gX_MATERIAL_MAP_ALBEDO].value = 0.0f;
     albedoLoaded = source->texPath[0]
-        && gX_Model_AsyncSetTexture(result,
-            &material->maps[gX_MATERIAL_MAP_ALBEDO], source->texPath,
-            "albedo");
+        && gX_Model_AsyncSetTexture(result, material,
+            gX_MATERIAL_MAP_ALBEDO, source->texPath);
     material->maps[gX_MATERIAL_MAP_ALBEDO].color = albedoLoaded
         ? (gX_Color){255, 255, 255, 255}
         : gX_Model_AsyncColor(source->diffuse);
@@ -608,20 +632,17 @@ static gX_I0 gX_Model_AsyncApplyMaterial(gX_Model *result,
     material->maps[gX_MATERIAL_MAP_METALNESS].color =
         gX_Model_AsyncColor(source->specular);
     material->maps[gX_MATERIAL_MAP_METALNESS].value = 0.0f;
-    gX_Model_AsyncSetTexture(result,
-        &material->maps[gX_MATERIAL_MAP_METALNESS], source->specularTexPath,
-        "metalness");
+    gX_Model_AsyncSetTexture(result, material,
+        gX_MATERIAL_MAP_METALNESS, source->specularTexPath);
     material->maps[gX_MATERIAL_MAP_NORMAL].color =
         (gX_Color){255, 255, 255, 255};
     material->maps[gX_MATERIAL_MAP_NORMAL].value = source->shininess;
-    gX_Model_AsyncSetTexture(result,
-        &material->maps[gX_MATERIAL_MAP_NORMAL], source->bumpTexPath,
-        "normal");
+    gX_Model_AsyncSetTexture(result, material,
+        gX_MATERIAL_MAP_NORMAL, source->bumpTexPath);
     material->maps[gX_MATERIAL_MAP_EMISSION].color =
         gX_Model_AsyncColor(source->emission);
-    gX_Model_AsyncSetTexture(result,
-        &material->maps[gX_MATERIAL_MAP_HEIGHT], source->heightTexPath,
-        "height");
+    gX_Model_AsyncSetTexture(result, material,
+        gX_MATERIAL_MAP_HEIGHT, source->heightTexPath);
 }
 
 static gX_I0 *gX_Model_AsyncThreadFunc(gX_I0 *arg)
@@ -1421,7 +1442,7 @@ static gX_I0 gX_Model_GenerateMissingUVs(gX_Model *model,
         if (mesh->texcoords != NULL)
         {
             for (gX_U32 v = 0; v < vc * 2; v++)
-                if (isnan(mesh->texcoords[v])) missing++;
+                if (!isfinite(mesh->texcoords[v])) missing++;
         }
         else missing = vc * 2;
         if (missing == 0) continue;
@@ -1445,24 +1466,35 @@ static gX_I0 gX_Model_GenerateMissingUVs(gX_Model *model,
         if (uv == NULL)
         {
             uv = (gX_F32*)malloc((size_t)vc * 2 * sizeof(gX_F32));
-            if (!uv) continue;
+            if (!uv) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "MODEL: UV fallback allocation failed for mesh %u", mi);
+                continue;
+            }
             mesh->texcoords = uv;
         }
         for (gX_U32 v = 0; v < vc; v++)
         {
-            if (!generatedAll && !isnan(uv[v * 2 + 0])
-                && !isnan(uv[v * 2 + 1])) continue;
-            gX_F32 dx = mesh->vertices[v * 3 + 0] - center[0];
-            gX_F32 dy = mesh->vertices[v * 3 + 1] - center[1];
-            gX_F32 dz = mesh->vertices[v * 3 + 2] - center[2];
-            gX_F32 radius = sqrtf(dx * dx + dy * dy + dz * dz);
-            if (radius < 1.0e-8f) radius = 1.0f;
-            gX_F32 u = 0.5f + atan2f(dz, dx) / (2.0f * 3.14159265359f);
-            gX_F32 y = dy / radius;
-            if (y > 1.0f) y = 1.0f;
-            if (y < -1.0f) y = -1.0f;
+            if (!generatedAll && isfinite(uv[v * 2 + 0])
+                && isfinite(uv[v * 2 + 1])) continue;
+            gX_F64 dx = (gX_F64)mesh->vertices[v * 3 + 0] - center[0];
+            gX_F64 dy = (gX_F64)mesh->vertices[v * 3 + 1] - center[1];
+            gX_F64 dz = (gX_F64)mesh->vertices[v * 3 + 2] - center[2];
+            gX_F64 radius = sqrt(dx * dx + dy * dy + dz * dz);
+            gX_F32 u = 0.5f;
+            gX_F32 t = 0.5f;
+            if (isfinite(radius) && radius > 1.0e-8) {
+                gX_F64 y = dy / radius;
+                if (y > 1.0) y = 1.0;
+                if (y < -1.0) y = -1.0;
+                u = (gX_F32)(0.5 + atan2(dz, dx)
+                    / (2.0 * 3.14159265358979323846));
+                t = (gX_F32)(0.5 - asin(y) / 3.14159265358979323846);
+            }
+            if (!isfinite(u)) u = 0.5f;
+            if (!isfinite(t)) t = 0.5f;
             uv[v * 2 + 0] = u;
-            uv[v * 2 + 1] = 0.5f - asinf(y) / 3.14159265359f;
+            uv[v * 2 + 1] = t;
         }
         if (mesh->vaoId > 0 && mesh->vboId != NULL)
         {
@@ -1489,9 +1521,9 @@ static gX_I0 gX_Model_SanitizeMissingNormals(gX_Mesh *mesh)
 {
     if (mesh->normals == NULL) return;
     for (int v = 0; v < mesh->vertexCount; v++) {
-        if (isnan(mesh->normals[v * 3])
-            || isnan(mesh->normals[v * 3 + 1])
-            || isnan(mesh->normals[v * 3 + 2])) {
+        if (!isfinite(mesh->normals[v * 3])
+            || !isfinite(mesh->normals[v * 3 + 1])
+            || !isfinite(mesh->normals[v * 3 + 2])) {
             mesh->normals[v * 3] = 0.0f;
             mesh->normals[v * 3 + 1] = 1.0f;
             mesh->normals[v * 3 + 2] = 0.0f;
@@ -1503,7 +1535,7 @@ static gX_I0 gX_Model_SanitizeMissingNormals(gX_Mesh *mesh)
 static gX_I0 gX_Model_GenerateSmoothNormals(gX_Mesh *mesh)
 {
     //opencode: smooth normals — weld by quantized position (hash
-    //   buckets, O(n)) and average area-weighted face normals, so
+    //   buckets, O(n)) and average normalized face normals, so
     //   normal-less OBJs (smooth-shaded in Blender, exported
     //   without vn) render smooth instead of faceted. Vertices
     //   sharing a position but differing in UV stay split (seams
@@ -1524,14 +1556,25 @@ static gX_I0 gX_Model_GenerateSmoothNormals(gX_Mesh *mesh)
                 weldNext[v] = -1;
                 weldRep[v] = v;
                 gX_F32 *p = &mesh->vertices[v * 3];
-                gX_I32 qx = (gX_I32)(p[0] * 1000.0f);
-                gX_I32 qy = (gX_I32)(p[1] * 1000.0f);
-                gX_I32 qz = (gX_I32)(p[2] * 1000.0f);
-                gX_U32 h = (gX_U32)((qx * 1973) ^ (qy * 9277)
-                    ^ (qz * 26699)) & (buckets - 1);
+                gX_F32 sx = p[0] * 1000.0f;
+                gX_F32 sy = p[1] * 1000.0f;
+                gX_F32 sz = p[2] * 1000.0f;
+                const gX_F32 limit = 2.0e9f;
+                gX_I32 qx = (gX_I32)(sx > limit ? limit
+                    : sx < -limit ? -limit : sx);
+                gX_I32 qy = (gX_I32)(sy > limit ? limit
+                    : sy < -limit ? -limit : sy);
+                gX_I32 qz = (gX_I32)(sz > limit ? limit
+                    : sz < -limit ? -limit : sz);
+                gX_U32 h = (((gX_U32)qx * 1973u)
+                    ^ ((gX_U32)qy * 9277u)
+                    ^ ((gX_U32)qz * 26699u)) & (buckets - 1);
                 gX_I32 found = -1;
-                for (gX_I32 u = weldHead[h]; u >= 0; u = weldNext[(gX_U32)u]) {
+                gX_I32 probes = 0;
+                for (gX_I32 u = weldHead[h]; u >= 0
+                    && probes < 64; u = weldNext[(gX_U32)u]) {
                     gX_F32 *q = &mesh->vertices[(gX_U32)u * 3];
+                    probes++;
                     if (q[0] == p[0] && q[1] == p[1] && q[2] == p[2]) {
                         gX_I1 uvSame = 1;
                         if (mesh->texcoords != NULL) {
@@ -1562,20 +1605,32 @@ static gX_I0 gX_Model_GenerateSmoothNormals(gX_Mesh *mesh)
                 gX_F32 *v0 = &mesh->vertices[i0 * 3];
                 gX_F32 *v1 = &mesh->vertices[i1 * 3];
                 gX_F32 *v2 = &mesh->vertices[i2 * 3];
-                gX_F32 e1[3] = {v1[0]-v0[0], v1[1]-v0[1], v1[2]-v0[2]};
-                gX_F32 e2[3] = {v2[0]-v0[0], v2[1]-v0[1], v2[2]-v0[2]};
-                gX_F32 n[3] = {e1[1]*e2[2]-e1[2]*e2[1], e1[2]*e2[0]-e1[0]*e2[2], e1[0]*e2[1]-e1[1]*e2[0]};
+                gX_F64 e1[3] = {v1[0]-v0[0], v1[1]-v0[1], v1[2]-v0[2]};
+                gX_F64 e2[3] = {v2[0]-v0[0], v2[1]-v0[1], v2[2]-v0[2]};
+                gX_F64 n[3] = {e1[1]*e2[2]-e1[2]*e2[1],
+                    e1[2]*e2[0]-e1[0]*e2[2],
+                    e1[0]*e2[1]-e1[1]*e2[0]};
+                gX_F64 nlen = sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
+                if (!isfinite(nlen) || nlen <= 1.0e-12) continue;
+                n[0] /= nlen; n[1] /= nlen; n[2] /= nlen;
                 gX_F32 *n0 = &mesh->normals[weldRep[i0] * 3];
                 gX_F32 *n1 = &mesh->normals[weldRep[i1] * 3];
                 gX_F32 *n2 = &mesh->normals[weldRep[i2] * 3];
-                n0[0] += n[0]; n0[1] += n[1]; n0[2] += n[2];
-                n1[0] += n[0]; n1[1] += n[1]; n1[2] += n[2];
-                n2[0] += n[0]; n2[1] += n[1]; n2[2] += n[2];
+                n0[0] += (gX_F32)n[0]; n0[1] += (gX_F32)n[1];
+                n0[2] += (gX_F32)n[2];
+                n1[0] += (gX_F32)n[0]; n1[1] += (gX_F32)n[1];
+                n1[2] += (gX_F32)n[2];
+                n2[0] += (gX_F32)n[0]; n2[1] += (gX_F32)n[1];
+                n2[2] += (gX_F32)n[2];
             }
             for (gX_U32 v = 0; v < nverts; v++) {
                 gX_F32 *nv = &mesh->normals[weldRep[v] * 3];
                 gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
-                if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
+                if (isfinite(len) && len > 0.0001f) {
+                    nv[0]/=len; nv[1]/=len; nv[2]/=len;
+                } else {
+                    nv[0] = 0.0f; nv[1] = 1.0f; nv[2] = 0.0f;
+                }
             }
             for (gX_U32 v = 0; v < nverts; v++) {
                 if (weldRep[v] != v) {
@@ -1597,7 +1652,11 @@ static gX_I0 gX_Model_GenerateSmoothNormals(gX_Mesh *mesh)
     for (int v = 0; v < mesh->vertexCount; v++) {
         gX_F32 *nv = &mesh->normals[v*3];
         gX_F32 len = sqrtf(nv[0]*nv[0]+nv[1]*nv[1]+nv[2]*nv[2]);
-        if (len > 0.0001f) { nv[0]/=len; nv[1]/=len; nv[2]/=len; }
+        if (isfinite(len) && len > 0.0001f) {
+                    nv[0]/=len; nv[1]/=len; nv[2]/=len;
+                } else {
+                    nv[0] = 0.0f; nv[1] = 1.0f; nv[2] = 0.0f;
+                }
     }
 }
 
@@ -1651,9 +1710,9 @@ gX_I32 gX_Model_PrepareAttributes(gX_Model *model, const gX_I8 *path)
             anyMissing = 0;
             allMissing = 1;
             for (gX_U32 v = 0; v < vc; v++) {
-                gX_I1 missing = isnan(mesh->normals[v * 3])
-                    || isnan(mesh->normals[v * 3 + 1])
-                    || isnan(mesh->normals[v * 3 + 2]);
+                gX_I1 missing = !isfinite(mesh->normals[v * 3])
+                    || !isfinite(mesh->normals[v * 3 + 1])
+                    || !isfinite(mesh->normals[v * 3 + 2]);
                 if (missing) anyMissing = 1;
                 else allMissing = 0;
             }
@@ -1668,6 +1727,8 @@ gX_I32 gX_Model_PrepareAttributes(gX_Model *model, const gX_I8 *path)
             generatedNormals = (gX_F32*)calloc((size_t)vc * 3,
                 sizeof(gX_F32));
             if (generatedNormals == NULL) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "MODEL: normal fallback allocation failed for mesh %d", mi);
                 gX_Model_SanitizeMissingNormals(mesh);
                 gX_Model_RefreshAttribute(mesh, 2, 3, mesh->normals);
                 continue;
@@ -1676,9 +1737,9 @@ gX_I32 gX_Model_PrepareAttributes(gX_Model *model, const gX_I8 *path)
             gX_Model_GenerateSmoothNormals(mesh);
             if (authored != NULL) {
                 for (gX_U32 v = 0; v < vc; v++) {
-                    if (!isnan(authored[v * 3])
-                        && !isnan(authored[v * 3 + 1])
-                        && !isnan(authored[v * 3 + 2]))
+                    if (isfinite(authored[v * 3])
+                        && isfinite(authored[v * 3 + 1])
+                        && isfinite(authored[v * 3 + 2]))
                         continue;
                     authored[v * 3] = generatedNormals[v * 3];
                     authored[v * 3 + 1] = generatedNormals[v * 3 + 1];
@@ -1693,7 +1754,7 @@ gX_I32 gX_Model_PrepareAttributes(gX_Model *model, const gX_I8 *path)
         gX_Model_RefreshAttribute(mesh, 2, 3, mesh->normals);
         generated++;
     }
-    if (generated > 0) model->generatedNormalMeshes = generated;
+    if (generated > 0) model->generatedNormalMeshes += generated;
     return model->generatedNormalMeshes;
 }
 

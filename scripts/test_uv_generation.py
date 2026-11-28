@@ -24,8 +24,8 @@ class UvGenerationContract(unittest.TestCase):
         function = WRAPPER[start:end]
         self.assertIn("if (mesh->texcoords != NULL", function)
         self.assertIn("gX_I1 generatedAll = (uv == NULL);", function)
-        self.assertIn("atan2f(dz, dx)", function)
-        self.assertIn("asinf(y)", function)
+        self.assertIn("atan2(dz, dx)", function)
+        self.assertIn("asin(y)", function)
         self.assertIn("generated spherical TEXCOORD_0", function)
         self.assertIn('gX_RHI_Buffer_Create("mesh_texcoord")', function)
         self.assertIn("gX_Model_RefreshAttribute", WRAPPER)

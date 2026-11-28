@@ -372,6 +372,16 @@ Verification:
   tinyobj_calls=32`.
 - `TEST_ONLY: 0 errors`.
 
+The verification pass then hardened the fixes themselves: the weld uses
+unsigned hash arithmetic, clamped quantization and a bounded 64-probe scan;
+generated UV/normal math uses double intermediates and finite-only checks;
+allocation failures are reported and finite fallbacks are kept; the generated
+normal counter accumulates across passes; tinyobj no longer writes MTL
+diagnostics from the worker; Windows drive-relative/root-relative paths are
+classified explicitly; async map assignment and its trace share one slot
+enum; and the native finalization test uses optional indices and `isfinite`.
+`OBJ_NGON_CHECK`, `OBJ_ASYNC_CHECK` and `OBJ_ALLOC_CHECK` remain green.
+
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
