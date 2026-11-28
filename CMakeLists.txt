@@ -789,6 +789,10 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         #   off-frame paths. The preset schemas are cold too (file IO).
         src/audio/sfx.c
         src/audio/opx_schema.c src/audio/pad_schema.c
+        #ai: model loading, attribute finalization and async queue plumbing are
+        #   load-time paths; the per-frame draw wrappers stay thin. Size-favor
+        #   this translation unit to keep the Release lean gate honest.
+        src/wrappers/model.c
         #opencode: synthvis demo scene — keyboard polling + canvas panel layout
         #   (per-key note plumbing, no frame-critical math), and its keyboard
         #   template (24 rect elements rebuilt per frame); size-favored.

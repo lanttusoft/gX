@@ -19,6 +19,13 @@ their original isolated-experiment status. See the implementation validation
 record below for production-build results rather than treating those probes as
 behavior/performance certification.
 
+**2026-11-28 OBJ close-out headroom:** the load-time model wrapper
+(`src/wrappers/model.c`: OBJ parsing, mesh-run mapping, attribute
+finalization and async queue plumbing) joined the Release-only `-Os` tier.
+Measured `make lean`: payload 4,191,855 bytes (2,449 bytes headroom) and BSS
+2,702,240 bytes (2,760 bytes headroom). This is a size-only compiler choice on
+a load-time translation unit; Debug and the per-frame draw path are unchanged.
+
 ## Frozen measurement
 
 Assessed HEAD: `b8cfd25`; GCC 16.2.1; default GL3.3 Release. Existing raylib
