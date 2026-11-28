@@ -28,7 +28,16 @@ def fixture(path):
     path.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
 
 
-def run_case(root, tag, extra_env=None):
+def material_fixture(path):
+    path.with_name("material.mtl").write_text(
+        "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n")
+    path.write_text(
+        "mtllib material.mtl\nusemtl red\n"
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
+        "usemtl blue\nv 2 0 0\nv 3 0 0\nv 2 1 0\nf 4 5 6\n")
+
+
+def run_case(root, tag, model="alloc.obj", extra_env=None):
     values = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_BLOOM": "0",
@@ -46,7 +55,7 @@ def run_case(root, tag, extra_env=None):
         "--gfx", environment, width=320, height=240, frames=6,
         timeout=120, check=True,
         extra_args=("--assets", str(root),
-                    "--guest-model", "resources/model/alloc.obj",
+                    "--guest-model", f"resources/model/{model}",
                     "--disableAudio", "--logLevel", "trace3"),
         clean=True)
     log = audit.strip_ansi(result.stdout or "")
@@ -72,6 +81,7 @@ def main():
     try:
         root = run / "guest"
         fixture(root / "model/alloc.obj")
+        material_fixture(root / "model/material.obj")
 
         control = run_case(root, "control")
         if "Assertion" in control or "OBJ build allocation failed" in control:
@@ -86,7 +96,7 @@ def main():
             raise RuntimeError(f"control allocation shape wrong: {calls}/{meshes}")
 
         for fault in range(1, calls + 1):
-            log = run_case(root, f"fail_{fault}",
+            log = run_case(root, f"fail_{fault}", "alloc.obj",
                            {"GX_T_OBJ_ALLOC_FAIL_AT": str(fault)})
             if "Assertion" in log:
                 raise RuntimeError(f"allocation fault {fault} aborted")
@@ -101,7 +111,7 @@ def main():
                     f"allocation fault {fault} published geometry: "
                     f"{spawn_counts(log)}")
 
-        overrun = run_case(root, "overrun",
+        overrun = run_case(root, "overrun", "alloc.obj",
                            {"GX_T_OBJ_ALLOC_FAIL_AT": str(calls + 1)})
         if "injected allocation failure" in overrun:
             raise RuntimeError("allocation overrun still injected a failure")
@@ -109,8 +119,29 @@ def main():
             raise RuntimeError(
                 f"allocation overrun geometry wrong: {spawn_counts(overrun)}")
 
+        material_control = run_case(root, "material_control", "material.obj")
+        if spawn_counts(material_control) != (6, 2):
+            raise RuntimeError(
+                f"material control geometry wrong: "
+                f"{spawn_counts(material_control)}")
+
+        for fault in (1, 2):
+            log = run_case(root, f"material_fail_{fault}", "material.obj",
+                           {"GX_T_OBJ_MATERIAL_FAIL_AT": str(fault)})
+            if "Assertion" in log:
+                raise RuntimeError(f"material fault {fault} aborted")
+            if f"injected material allocation failure {fault}" not in log:
+                raise RuntimeError(
+                    f"material fault {fault} was not injected")
+            if "OBJ build allocation failed" not in log:
+                raise RuntimeError(f"material fault {fault} did not unwind")
+            if spawn_counts(log) != (0, 0):
+                raise RuntimeError(
+                    f"material fault {fault} published geometry: "
+                    f"{spawn_counts(log)}")
+
         print("OBJ_ALLOC_CHECK: PASS "
-              f"calls={calls} faults={calls} overrun=1")
+              f"calls={calls} faults={calls} overrun=1 material_faults=2")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ALLOC_CHECK: FAIL — {error}", file=sys.stderr)

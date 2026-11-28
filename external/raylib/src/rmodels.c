@@ -177,7 +177,7 @@ static Model LoadM3D(const char *filename);     // Load M3D mesh data
 static ModelAnimation *LoadModelAnimationsM3D(const char *fileName, int *animCount);   // Load M3D animation data
 #endif
 #if SUPPORT_FILEFORMAT_OBJ || SUPPORT_FILEFORMAT_MTL
-static void ProcessMaterialsOBJ(Material *rayMaterials, tinyobj_material_t *materials, int materialCount);  // Process obj materials
+static bool ProcessMaterialsOBJ(Material *rayMaterials, tinyobj_material_t *materials, int materialCount);  // Process obj materials
 #endif
 
 // Update model vertex data (positions and normals)
@@ -2144,15 +2144,47 @@ bool ExportMeshAsCode(Mesh mesh, const char *fileName)
 }
 
 #if SUPPORT_FILEFORMAT_OBJ || SUPPORT_FILEFORMAT_MTL
-// Process obj materials
-static void ProcessMaterialsOBJ(Material *materials, tinyobj_material_t *mats, int materialCount)
+//ai: GX-I175 — material-map allocation injection for OBJ/MTL builds.
+static unsigned int objMaterialAllocCalls;
+
+static bool OBJMaterialAllocFails(void)
 {
+    const char *hook = getenv("GX_T_OBJ_MATERIAL_FAIL_AT");
+    unsigned int failAt = (hook != NULL && hook[0] != '\0')
+        ? (unsigned int)strtoul(hook, NULL, 10) : 0;
+    objMaterialAllocCalls++;
+    if (failAt != 0 && objMaterialAllocCalls == failAt)
+    {
+        TRACELOG(LOG_WARNING,
+            "MODEL: injected material allocation failure %u",
+            objMaterialAllocCalls);
+        return true;
+    }
+    return false;
+}
+
+// Process obj materials
+static bool ProcessMaterialsOBJ(Material *materials, tinyobj_material_t *mats, int materialCount)
+{
+    objMaterialAllocCalls = 0;
+    if (materials == NULL && materialCount > 0) return false;
     // Init model mats
     for (int m = 0; m < materialCount; m++)
     {
         // Init material to default
         // NOTE: Uses default shader, which only supports MATERIAL_MAP_DIFFUSE
-        materials[m] = LoadMaterialDefault();
+        materials[m] = OBJMaterialAllocFails()
+            ? (Material){ 0 } : LoadMaterialDefault();
+        if (materials[m].maps == NULL)
+        {
+            for (int i = 0; i < m; i++)
+            {
+                RL_FREE(materials[i].maps);
+                materials[i].maps = NULL;
+            }
+            TRACELOG(LOG_WARNING, "MATERIAL: map allocation failed");
+            return false;
+        }
 
         if (mats == NULL) continue;
 
@@ -2176,6 +2208,7 @@ static void ProcessMaterialsOBJ(Material *materials, tinyobj_material_t *mats, i
 
         if (mats[m].displacement_texname != NULL) materials[m].maps[MATERIAL_MAP_HEIGHT].texture = LoadTexture(mats[m].displacement_texname);  //char *displacement_texname; // disp
     }
+    return true;
 }
 #endif
 
@@ -2184,6 +2217,7 @@ Material *LoadMaterials(const char *fileName, int *materialCount)
 {
     Material *materials = NULL;
     unsigned int count = 0;
+    unsigned int parsedCount = 0;
 
     // TODO: Support IQM and GLTF for materials parsing
 
@@ -2192,19 +2226,24 @@ Material *LoadMaterials(const char *fileName, int *materialCount)
     {
         tinyobj_material_t *mats = NULL;
 
-        int result = tinyobj_parse_mtl_file(&mats, &count, fileName);
+        int result = tinyobj_parse_mtl_file(&mats, &parsedCount, fileName);
         if (result != TINYOBJ_SUCCESS) TRACELOG(LOG_WARNING, "MATERIAL: [%s] Failed to parse materials file", fileName);
 
-        materials = (Material *)RL_CALLOC(count, sizeof(Material));
-        ProcessMaterialsOBJ(materials, mats, count);
+        materials = (Material *)RL_CALLOC(parsedCount, sizeof(Material));
+        if (!ProcessMaterialsOBJ(materials, mats, (int)parsedCount))
+        {
+            RL_FREE(materials);
+            materials = NULL;
+        }
+        else count = parsedCount;
 
-        tinyobj_materials_free(mats, count);
+        tinyobj_materials_free(mats, parsedCount);
     }
 #else
     TRACELOG(LOG_WARNING, "FILEIO: [%s] Failed to load material file", fileName);
 #endif
 
-    *materialCount = count;
+    *materialCount = (int)count;
     return materials;
 }
 
@@ -2213,6 +2252,8 @@ Material LoadMaterialDefault(void)
 {
     Material material = { 0 };
     material.maps = (MaterialMap *)RL_CALLOC(MAX_MATERIAL_MAPS, sizeof(MaterialMap));
+    //ai: GX-I175 — OOM returns an empty material instead of dereferencing NULL.
+    if (material.maps == NULL) return material;
 
     // Using rlgl default shader
     material.shader.id = rlGetShaderIdDefault();
@@ -4811,8 +4852,16 @@ static Model LoadOBJ(const char *fileName)
         }
     }
 
-    if (objMaterialCount > 0) ProcessMaterialsOBJ(model.materials, objMaterials, objMaterialCount);
-    else model.materials[0] = LoadMaterialDefault(); // Set default material for the mesh
+    if (objMaterialCount > 0)
+    {
+        if (!ProcessMaterialsOBJ(model.materials, objMaterials, (int)objMaterialCount))
+            goto obj_fail;
+    }
+    else
+    {
+        model.materials[0] = LoadMaterialDefault(); // Set default material for the mesh
+        if (model.materials[0].maps == NULL) goto obj_fail;
+    }
 
     tinyobj_attrib_free(&objAttributes);
     tinyobj_shapes_free(objShapes, objShapeCount);

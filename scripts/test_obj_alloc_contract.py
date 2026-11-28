@@ -31,6 +31,10 @@ class ObjAllocContract(unittest.TestCase):
         self.assertIn("goto obj_fail", RMODELS)
         self.assertIn("OBJLoadDiscardModel(&model)", RMODELS)
         self.assertIn("OBJ build allocation failed", RMODELS)
+        self.assertIn("GX_T_OBJ_MATERIAL_FAIL_AT", RMODELS)
+        self.assertIn("injected material allocation failure %u", RMODELS)
+        self.assertIn("materials[m].maps == NULL", RMODELS)
+        self.assertIn("MATERIAL: map allocation failed", RMODELS)
 
     def test_partial_meshes_and_arrays_are_freed(self):
         self.assertIn("MemFree(model->meshes[i].vertices)", RMODELS)
@@ -46,6 +50,8 @@ class ObjAllocContract(unittest.TestCase):
         self.assertIn("OBJ_ALLOC_CHECK", GATE)
         self.assertIn("GX_T_OBJ_ALLOC_FAIL_AT", GATE)
         self.assertIn("range(1, calls + 1)", GATE)
+        self.assertIn("GX_T_OBJ_MATERIAL_FAIL_AT", GATE)
+        self.assertIn("material_faults=2", GATE)
         self.assertIn("published a build", GATE)
         self.assertIn("[gate.obj-alloc]", MANIFEST)
         self.assertIn("obj-alloc-check", MAKEFILE)

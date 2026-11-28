@@ -1267,7 +1267,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/obj_alloc_check.py", "scripts/test_obj_alloc_contract.py", "external/raylib/src/rmodels.c"]
-description = "Every synchronous OBJ builder allocation is fault-injected in turn; each failure unwinds partial meshes, arrays, parser state and the working directory without publishing geometry, and an overrun position still loads the control triangle."
+description = "Every synchronous OBJ builder allocation and both material-map allocations are fault-injected in turn; each failure unwinds partial meshes, arrays, maps, parser state and the working directory without publishing geometry, and an overrun position still loads the control triangle."
 
 [gate.model-import]
 script = "gfx_model_import_check.py"
