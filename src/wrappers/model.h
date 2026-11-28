@@ -121,9 +121,12 @@ typedef struct gX_Model_ObjData {
 
 gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out);
 gX_I0  gX_Model_ObjFree(gX_Model_ObjData *data);
+//ai: GX-I175 — upload admission: triangle-soup counts must fit GLsizei/int
+//    and every 3/2/4-component mesh buffer multiplication.
+gX_I1  gX_Model_ObjCountsValid(gX_U64 vertexCount);
 
 //opencode: async OBJ model loading — parses in a worker thread to avoid main-thread softlocks
-gX_I0   gX_Model_AsyncLoadStart(const gX_I8 *path);
+gX_I1   gX_Model_AsyncLoadStart(const gX_I8 *path);
 gX_I1   gX_Model_AsyncLoadIsDone(const gX_I8 *path);
 gX_Model gX_Model_AsyncLoadFinish(const gX_I8 *path);
 

@@ -2082,6 +2082,18 @@ static gX_I32 gX_Tests_GUI_ResourceLifetime(gX_I0) {
 //    shared or missing attributes (GX-I024 M11F-01).
 static gX_I32 gX_Tests_ModelObjParse(gX_I0) {
     gX_I32 errors = 0;
+    if (gX_Model_ObjCountsValid(0) || gX_Model_ObjCountsValid(1)
+        || gX_Model_ObjCountsValid(2) || gX_Model_ObjCountsValid(4)
+        || gX_Model_ObjCountsValid(0x7FFFFFFFULL)
+        || gX_Model_ObjCountsValid((gX_U64)(0x7FFFFFFF / 3) + 1u)) {
+        gX_TraceLog(gX_LOG_INFO, "MODEL OBJ count admission accepted bad counts");
+        errors++;
+    }
+    if (!gX_Model_ObjCountsValid(3) || !gX_Model_ObjCountsValid(6)
+        || !gX_Model_ObjCountsValid((gX_U64)(0x7FFFFFFF / 3))) {
+        gX_TraceLog(gX_LOG_INFO, "MODEL OBJ count admission rejected valid counts");
+        errors++;
+    }
     struct {
         const gX_I8 *name;
         const gX_I8 *text;

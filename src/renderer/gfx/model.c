@@ -1297,10 +1297,14 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
     gX_I8 *ext = strrchr(model->path, '.');
     gX_I1 isLargeObj = (ext && (strcmp(ext, ".obj") == 0 || strcmp(ext, ".OBJ") == 0) && fileSize > gX_GFX_MODEL_SIZE_WARN);
     if (isLargeObj) {
-        gX_Model_AsyncLoadStart(model->path);
-        model->asyncLoading = true;
-        gX_TraceLog_GFX(gX_LOG_INFO, "Model async parse started: %s (%lld MB)", model->path, (long long)(fileSize / (1024 * 1024)));
-        return 0; // model not loaded yet — Update will check async progress
+        if (gX_Model_AsyncLoadStart(model->path)) {
+            model->asyncLoading = true;
+            gX_TraceLog_GFX(gX_LOG_INFO, "Model async parse started: %s (%lld MB)", model->path, (long long)(fileSize / (1024 * 1024)));
+            return 0; // model not loaded yet — Update will check async progress
+        }
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "Model async admission failed, falling back to sync: %s",
+            model->path);
     }
 
     gX_TraceLog_GFX(gX_LOG_INFO, "Model load: %s (meshes=%d, size=%lld bytes)",

@@ -37,6 +37,18 @@ class ObjAsyncContract(unittest.TestCase):
         self.assertNotIn("gX_I64 fileSize = localFileSize(model->path)",
                          GFX_MODEL)
 
+    def test_upload_counts_and_queue_admission_are_guarded(self):
+        self.assertIn("gX_Model_ObjCountsValid", WRAPPER)
+        self.assertIn("gX_Model_ObjCountsValid", (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("0x7FFFFFFF / 3", WRAPPER)
+        self.assertIn("gX_Model_ObjCountsValid", (ROOT / "src/main_tests.c").read_text())
+        self.assertIn("OBJCountsFitUpload", (ROOT / "external/raylib/src/rmodels.c").read_text())
+        self.assertIn("gX_I1   gX_Model_AsyncLoadStart", (ROOT / "src/wrappers/model.h").read_text())
+        self.assertIn("GX_T_MODEL_ASYNC_QUEUE_FAIL", WRAPPER)
+        self.assertIn("Model async admission failed, falling back to sync", GFX_MODEL)
+        self.assertIn("queue_fallback=1", GATE)
+        self.assertIn("async admission rejected", GATE)
+
     def test_terminal_async_failure_does_not_requeue(self):
         self.assertIn("Model async load FAILED", GFX_MODEL)
         self.assertIn("model->loadAsap = false", GFX_MODEL)

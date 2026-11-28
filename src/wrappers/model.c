@@ -97,6 +97,16 @@ static gX_I1 gX_Model_EnsurePool(gX_I0)
     return 1;
 }
 
+gX_I1 gX_Model_ObjCountsValid(gX_U64 vertexCount) {
+    if (vertexCount < 3 || (vertexCount % 3u) != 0u) return 0;
+    //ai: GX-I175 — keep 3-component count arithmetic inside signed GLsizei.
+    if (vertexCount > (gX_U64)(0x7FFFFFFF / 3)) return 0;
+    if (vertexCount > (gX_U64)(SIZE_MAX / (3 * sizeof(gX_F32)))) return 0;
+    if (vertexCount > (gX_U64)(SIZE_MAX / (2 * sizeof(gX_F32)))) return 0;
+    if (vertexCount > (gX_U64)(SIZE_MAX / (4 * sizeof(gX_U8)))) return 0;
+    return 1;
+}
+
 gX_I0 gX_Model_ObjFree(gX_Model_ObjData *data) {
     if (!data) return;
     free(data->positions);
@@ -145,9 +155,7 @@ gX_I32 gX_Model_ObjParse(const gX_I8 *text, gX_U32 length, gX_Model_ObjData *out
         totalFaceVerts += 3;
     }
     if (totalFaceVerts == 0 || totalFaceVerts != attrib.num_face_num_verts
-        || totalFaceVerts > 0x7FFFFFFFULL
-        || totalFaceVerts > (gX_U64)(SIZE_MAX / (3 * sizeof(gX_F32)))
-        || totalFaceVerts > (gX_U64)(SIZE_MAX / (2 * sizeof(gX_F32)))) {
+        || !gX_Model_ObjCountsValid(totalFaceVerts)) {
         tinyobj_attrib_free(&attrib);
         return 5;
     }
@@ -250,13 +258,32 @@ static gX_I0 gX_Model_AsyncPoolWork(gX_I0 *arg)
     gX_Model_AsyncThreadFunc(arg);
 }
 
-//opencode: queue CPU-bound parsing on the shared pool
-gX_I0 gX_Model_AsyncLoadStart(const gX_I8 *path)
+//opencode: release a slot that never reached the worker.
+static gX_I0 gX_Model_AsyncSlotReset(gX_Model_AsyncSlot *slot)
 {
-    if (!path || !path[0]) return;
+    if (!slot) return;
+    pthread_mutex_lock(&gX_modelAsyncMutex);
+    memset(slot, 0, sizeof(*slot));
+    pthread_mutex_unlock(&gX_modelAsyncMutex);
+}
+
+//opencode: queue CPU-bound parsing on the shared pool
+gX_I1 gX_Model_AsyncLoadStart(const gX_I8 *path)
+{
+    if (!path || !path[0]) return 0;
     if (strlen((const char *)path) >= sizeof(gX_modelAsyncQueue[0].path)) {
         gX_TraceLog(gX_LOG_WARNING, "MODEL: async path too long, skipping");
-        return;
+        return 0;
+    }
+    //ai: GX-I175 — admission witness: a forced rejection must fall back to
+    //    the sync loader, not leave the caller waiting on a pending flag.
+    {
+        const gX_I8 *failHook = getenv("GX_T_MODEL_ASYNC_QUEUE_FAIL");
+        if (failHook && failHook[0] == '1') {
+            gX_TraceLog(gX_LOG_WARNING,
+                "MODEL: async admission rejected for '%s'", path);
+            return 0;
+        }
     }
     gX_Model_AsyncSlot *slot = NULL;
     pthread_mutex_lock(&gX_modelAsyncMutex);
@@ -271,7 +298,7 @@ gX_I0 gX_Model_AsyncLoadStart(const gX_I8 *path)
         gX_AtomicI32_Init(&slot->done, 0);
     }
     pthread_mutex_unlock(&gX_modelAsyncMutex);
-    if (!slot) { gX_TraceLog(gX_LOG_WARNING, "MODEL: async queue full"); return; }
+    if (!slot) { gX_TraceLog(gX_LOG_WARNING, "MODEL: async queue full"); return 0; }
     {
         gX_I8 resolved[1024];
         gX_I32 overrideResult = gX_Path_ResolveOverride("model", path,
@@ -280,7 +307,8 @@ gX_I0 gX_Model_AsyncLoadStart(const gX_I8 *path)
             snprintf(slot->errorMsg, sizeof(slot->errorMsg),
                 "Refused unsafe asset path %.200s", path);
             gX_AtomicI32_Store(&slot->done, 1);
-            return;
+            gX_Model_AsyncSlotReset(slot);
+            return 0;
         }
         if (overrideResult > 0) {
             snprintf((char *)slot->loadPath, sizeof(slot->loadPath), "%s",
@@ -294,15 +322,18 @@ gX_I0 gX_Model_AsyncLoadStart(const gX_I8 *path)
     if (!gX_Model_EnsurePool()) {
         snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot create async pool");
         gX_AtomicI32_Store(&slot->done, 1);
-        return;
+        gX_Model_AsyncSlotReset(slot);
+        return 0;
     }
     if (gX_ThreadPool_Submit(&gX_modelAsyncPool, slot) != 0) {
         snprintf(slot->errorMsg, sizeof(slot->errorMsg), "Cannot queue async parse");
         gX_AtomicI32_Store(&slot->done, 1);
         gX_TraceLog(gX_LOG_ERROR, "MODEL: async queue full for '%s'", path);
-        return;
+        gX_Model_AsyncSlotReset(slot);
+        return 0;
     }
     gX_TraceLog(gX_LOG_INFO, "MODEL: async parse queued for '%s'", path);
+    return 1;
 }
 
 //opencode: check if an async OBJ load has completed

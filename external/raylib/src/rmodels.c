@@ -4396,6 +4396,17 @@ static void BuildPoseFromParentJoints(BoneInfo *bones, int boneCount, Transform 
 //  - A mesh is created for every material present in the obj file
 //  - The model.meshCount is therefore the materialCount returned from tinyobj
 //  - The mesh is automatically triangulated by tinyobj
+//ai: GX-I175 — GLsizei/int upload admission for non-indexed OBJ soup.
+static bool OBJCountsFitUpload(unsigned int vertexCount)
+{
+    if (vertexCount == 0 || (vertexCount % 3) != 0) return false;
+    if (vertexCount > (unsigned int)(0x7FFFFFFF / 3)) return false;
+    if ((size_t)vertexCount > ((size_t)-1)/(3*sizeof(float))) return false;
+    if ((size_t)vertexCount > ((size_t)-1)/(2*sizeof(float))) return false;
+    if ((size_t)vertexCount > ((size_t)-1)/(4*sizeof(unsigned char))) return false;
+    return true;
+}
+
 static Model LoadOBJ(const char *fileName)
 {
     tinyobj_attrib_t objAttributes = { 0 };
@@ -4586,6 +4597,30 @@ static Model LoadOBJ(const char *fileName)
     }
 
     localMeshVertexCounts[meshIndex] = localMeshVertexCount;
+
+    for (int i = 0; i < model.meshCount; i++)
+    {
+        if (!OBJCountsFitUpload(localMeshVertexCounts[i]))
+        {
+            TRACELOG(LOG_WARNING, "MODEL: [%s] mesh %d vertex count %u exceeds upload limits",
+                fileName, i, localMeshVertexCounts[i]);
+            MemFree(localMeshVertexCounts);
+            MemFree(model.meshes);
+            MemFree(model.materials);
+            MemFree(model.meshMaterial);
+            model.meshes = NULL;
+            model.materials = NULL;
+            model.meshMaterial = NULL;
+            model.meshCount = 0;
+            model.materialCount = 0;
+            tinyobj_attrib_free(&objAttributes);
+            tinyobj_shapes_free(objShapes, objShapeCount);
+            tinyobj_materials_free(objMaterials, objMaterialCount);
+            if (CHDIR(currentDir) != 0)
+                TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to change working directory", currentDir);
+            return model;
+        }
+    }
 
     for (int i = 0; i < model.meshCount; i++)
     {

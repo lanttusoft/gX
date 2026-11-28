@@ -36,8 +36,8 @@ def fixture(path, invalid=False):
             written += len(PAD)
 
 
-def run_case(root, model, shots):
-    environment = audit.scene_env({
+def run_case(root, model, shots, queue_fail=False):
+    environment = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_BLOOM": "0",
         "GX_T_TAA": "0",
@@ -45,7 +45,10 @@ def run_case(root, model, shots):
         "GX_T_SSAO": "0",
         "GX_T_GUEST_MESH_TRACE": "1",
         "GX_ASSETS": str(root),
-    }, clean=True)
+    }
+    if queue_fail:
+        environment["GX_T_MODEL_ASYNC_QUEUE_FAIL"] = "1"
+    environment = audit.scene_env(environment, clean=True)
     result = audit.run_scene(
         "--gfx", environment, width=640, height=480, frames=24,
         shot_frame=23, screenshot_dir=shots, timeout=240, check=True,
@@ -109,8 +112,22 @@ def main():
         if "MODEL: async load failed" not in log:
             raise RuntimeError("negative async failure was not reported")
 
+        shots = run / "queue_fallback"
+        shots.mkdir()
+        log = run_case(root, "large_ok.obj", shots, queue_fail=True)
+        if "Model async parse started" in log:
+            raise RuntimeError("forced admission failure still started async")
+        if "async admission rejected" not in log:
+            raise RuntimeError("forced admission failure was not traced")
+        if "Model loaded in" not in log or "Model load FAILED" in log:
+            raise RuntimeError("async admission failure did not fall back to sync")
+        spawn = SPAWN_RE.findall(log)
+        if not spawn or (int(spawn[-1][0]), int(spawn[-1][1])) != (3, 1):
+            raise RuntimeError(f"queue-fallback probe counts wrong: {spawn[-1:]}")
+
         print("OBJ_ASYNC_CHECK: PASS verts=3 meshes=1 "
-              "async=1/1 terminal_starts=1 geometry_only=1")
+              "async=1/1 terminal_starts=1 geometry_only=1 "
+              "queue_fallback=1")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ASYNC_CHECK: FAIL — {error}", file=sys.stderr)
