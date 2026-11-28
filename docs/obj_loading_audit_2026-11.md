@@ -31,7 +31,7 @@ ranges of later objects.
 | OBJ-01 | **P0** | Fixed face arrays and a capacity assertion that accepted at most five corners; six/seven-corner faces aborted Debug and larger faces could exceed the arrays in Release. | **Fixed.** 16 inline slots plus checked heap growth; emitted triangles allocated separately; 6-gon and 47-gon regressions. |
 | OBJ-02 | P1 | `parseLine` copied into a 4096-byte buffer after an assertion, so an overlong line was not a checked input bound. | **Fixed:** a line at or above 4096 bytes is checked before the copy; comments/blank records are ignored, while every overlong state/index/face declaration is fatal. Zero indices no longer alias vertex 0, and out-of-range relative/absolute references are rejected by both sync and async paths. |
 | OBJ-03 | P1 | Shape offsets counted source polygons while `LoadOBJ` iterated emitted triangles; the terminal boundary used the corner count instead of the face count. | **Fixed.** `tinyobj_shape_t` publishes `emitted_face_offset/length`; the three raylib passes use those ranges and `num_faces` as the terminal boundary. |
-| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Partially fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes; parser failures release text, CWD and partial results. The sync mesh builder checks every base/mesh allocation and unwinds partial buffers (`GX_T_OBJ_ALLOC_FAIL_AT`, `obj-alloc-check`). Material-map allocation failures now clean already-built maps and fail the build (`GX_T_OBJ_MATERIAL_FAIL_AT`), and `LoadMaterialDefault` returns an empty material on OOM instead of dereferencing NULL. Tinyobj parser allocator injection and the broader deindex audit remain open. |
+| OBJ-04 | P1 | Sync deindexing checks UV/normal absence but not all upper bounds; several allocations and early returns lack staged cleanup; failed `Model` attempts are discarded without an unload. | **Fixed:** sync validates every position/optional index against its stream and rejects empty output before allocating meshes. Every builder and material-map allocation is checked, and parser OOM unwinds commands, attributes, shapes, materials and CWD instead of publishing a partial model. `obj-alloc-check` faults 8 builder, 2 material and all 30 tinyobj allocations in the fixture; every failure returns empty outputs with zero live allocations. |
 | OBJ-05 | P1 | Async index/vertex arithmetic can overflow on very large inputs; a terminal async parse failure can leave `loadAsap` set and requeue. | **Fixed for count/upload arithmetic:** a terminal async parse failure clears `loadAsap`, reports once and frees the slot; `gX_Model_ObjCountsValid` bounds triangle-soup counts and 3/2/4-component buffer products. |
 | OBJ-06 | P1 | MTL `newmtl`/allocation paths have independent bounds and rollback gaps; the geometry-only worker still reaches MTL I/O. | **Fixed:** the async worker passes `TINYOBJ_FLAG_NO_MTL`; `newmtl` names are bounded by the line; material growth/string duplication failures unwind through `TINYOBJ_ERROR_OUT_OF_MEMORY`; and hash-table creation/growth is checked and transactional. |
 | OBJ-07 | P1 | Mesh byte/count sizing narrows to signed/int/`GLsizei`; there is no 65,535-vertex OBJ limit because OBJ meshes are non-indexed triangle soups. | **Fixed:** async and sync paths require `vertexCount <= 0x7FFFFFFF/3` and fit the 3/2/4-component allocations; the sync loader validates every mesh count before allocating buffers. |
@@ -41,9 +41,8 @@ ranges of later objects.
 
 The Sol report also noted that a first-corner fan reverses some triangles on
 concave rings in this export (304 rings with mixed projected fan winding).
-The current slice preserves the legacy fan; the asset renders correctly in
-the runtime check, but geometric ear clipping remains the correct follow-up
-for general concave polygons.
+The loader now ear-clips concave rings against projected positions and keeps
+the legacy fan only for convex/degenerate rings.
 
 **Raw-shape/tuple contract (2026-11-28):** `gX_Model_ObjRawProbe` parses
 without triangulation and pins one six-corner face record, six corners and a
@@ -58,10 +57,10 @@ prefix and returns a fatal result instead of silently dropping geometry;
 (2) an overlong non-comment record is fatal (comments/blank records remain
 safe), and the sync loader validates every referenced index and rejects empty
 output before allocating mesh buffers. The gate now also requires
-`invalid_index=0/0` and `overlong=0/0` negative arms. Remaining review items:
-allocation-failure injection with an instrumented vendor allocator, exact
+`invalid_index=0/0` and `overlong=0/0` negative arms. All items listed then
+are now fixed: builder/material/parser allocation injection, exact
 nondegenerate tuple/winding checks, non-triangulated shape ranges, and the
-pre-existing MTL/upload/material parity rows above.
+MTL/upload/material parity rows above.
 
 ## Implemented slice
 
@@ -122,7 +121,7 @@ pre-existing MTL/upload/material parity rows above.
   corner positions and zero/negative areas.
 - Real external asset: `GUEST: spawned ... (verts 80427, meshes 6, scale
   0.1297)`; rendered textured without an assertion or crash.
-- `make gates-check` — 199 gates / 186 full-matrix.
+- `make gates-check` — 210 gates / 197 full-matrix.
 - `make certify-check` — 10 classes, reserved ladder intact.
 
 ## Async slice (2026-11-28)
@@ -174,12 +173,23 @@ pre-existing MTL/upload/material parity rows above.
   unwind partial meshes, arrays, parser state and CWD. `ProcessMaterialsOBJ`
   returns failure and cleans maps when a material map allocation is missing;
   `LoadMaterialDefault` returns an empty material on OOM.
+- `external/raylib/src/external/tinyobj_loader_c.h`: every post-parse
+  allocation is checked; `obj_oom` unwinds commands, attributes, shapes,
+  materials and hash state, and `tinyobj_attrib_free` is idempotent so the
+  parser and caller can both unwind.
+- `scripts/tinyobj_alloc_probe.c`: custom Malloc/Calloc/Realloc shims fault
+  each of the fixture's 30 parser allocations (26 malloc, 1 calloc,
+  3 realloc); every run
+  either completes with the expected vertex/face/shape/material counts or
+  returns OOM with empty outputs, and a live-allocation counter requires zero
+  leaks. Six optional shape-name/earclip misses complete normally.
 - `scripts/obj_alloc_check.py` and `scripts/test_obj_alloc_contract.py`:
-  inject all eight builder positions and both material positions, require no
-  published geometry, and pin the cleanup/gate contract.
+  inject all eight builder positions, both material positions and all 30
+  parser positions, require no published geometry or leaks, and pin the
+  cleanup/gate contract.
 
 ## Scope
 
 No new importer dependency, no renderer/default/preset change, no foreign
-asset committed. The remaining P1/P2 rows above are follow-ups, not part of
-this P0 slice.
+asset committed. All OBJ-01..10 rows above are fixed; the earlier follow-up
+list is closed.

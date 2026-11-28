@@ -9,8 +9,10 @@
 """Inject each sync OBJ builder allocation failure and require a clean miss."""
 
 import argparse
+import os
 import re
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 
@@ -140,8 +142,34 @@ def main():
                     f"material fault {fault} published geometry: "
                     f"{spawn_counts(log)}")
 
+        probe = run / "tinyobj_alloc_probe"
+        compile_result = subprocess.run(
+            [os.environ.get("CC", "cc"), "-std=gnu11", "-O1",
+             "-Wno-unused-function", "-Wno-unused-parameter",
+             str(audit.ROOT / "scripts/tinyobj_alloc_probe.c"),
+             "-o", str(probe)],
+            cwd=audit.ROOT, text=True, capture_output=True)
+        if compile_result.returncode != 0:
+            raise RuntimeError(
+                f"tinyobj probe build failed: {compile_result.stderr[-800:]}")
+        probe_dir = run / "tinyobj"
+        probe_dir.mkdir()
+        probe_result = subprocess.run(
+            [str(probe), str(probe_dir)], cwd=audit.ROOT,
+            text=True, capture_output=True)
+        probe_line = re.search(
+            r"TINYOBJ_ALLOC_PROBE: PASS calls=(\d+) faults=(\d+) "
+            r"optional=(\d+)", probe_result.stdout)
+        if probe_result.returncode != 0 or not probe_line:
+            raise RuntimeError(
+                f"tinyobj probe failed: {probe_result.stderr[-800:]}")
+        tinyobj_calls = int(probe_line.group(1))
+        if tinyobj_calls == 0:
+            raise RuntimeError("tinyobj probe reported no allocations")
+
         print("OBJ_ALLOC_CHECK: PASS "
-              f"calls={calls} faults={calls} overrun=1 material_faults=2")
+              f"calls={calls} faults={calls} overrun=1 material_faults=2 "
+              f"tinyobj_calls={tinyobj_calls}")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"OBJ_ALLOC_CHECK: FAIL — {error}", file=sys.stderr)

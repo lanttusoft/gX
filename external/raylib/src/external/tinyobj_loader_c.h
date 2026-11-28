@@ -520,12 +520,16 @@ char *dynamic_fgets(char **buf, unsigned int *size, FILE *file) {
     char *grown;
     old_size = *size;
     if (*size > 0x7FFFFFFFu / 2u) {
+      /*ai: GX-I175 — the size guard must not leak the current line buffer. */
+      TINYOBJ_FREE(*buf);
       *buf = NULL;
       return NULL;
     }
     *size *= 2;
     grown = (char*)TINYOBJ_REALLOC(*buf, *size);
     if (!grown) {
+      /*ai: GX-I175 — a failed growth must release the old line buffer. */
+      TINYOBJ_FREE(*buf);
       *buf = NULL;
       return NULL;
     }
@@ -1575,6 +1579,10 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
   if (num_materials_out == NULL) return TINYOBJ_ERROR_INVALID_PARAMETER;
 
   tinyobj_attrib_init(attrib);
+  *shapes = NULL;
+  *num_shapes = 0;
+  *materials_out = NULL;
+  *num_materials_out = 0;
    /* 1. Find '\n' and create line data. */
   {
     unsigned int i;
@@ -1701,6 +1709,7 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
   /* line_infos are not used anymore. Release memory. */
   if (line_infos) {
     TINYOBJ_FREE(line_infos);
+    line_infos = NULL;
   }
 
   /* Load material(if exits) */
@@ -1710,8 +1719,14 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     char *filename = my_strndup(commands[mtllib_line_index].mtllib_name,
                                 commands[mtllib_line_index].mtllib_name_len);
 
+    if (!filename) goto obj_oom;
+
     int ret = tinyobj_parse_and_index_mtl_file(&materials, &num_materials, filename, &material_table);
 
+    if (ret == TINYOBJ_ERROR_OUT_OF_MEMORY) {
+      TINYOBJ_FREE(filename);
+      goto obj_oom;
+    }
     if (ret != TINYOBJ_SUCCESS) {
       /* warning. */
       fprintf(stderr, "TINYOBJ: Failed to parse material file '%s': %d\n", filename, ret);
@@ -1747,6 +1762,15 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
     
     attrib->material_ids = (int *)TINYOBJ_MALLOC(sizeof(int) * num_faces);
 
+    /*ai: GX-I175 — an OOM must not leave a partially filled attribute set. */
+    if ((num_v > 0 && !attrib->vertices)
+        || (num_vn > 0 && !attrib->normals)
+        || (num_vt > 0 && !attrib->texcoords)
+        || (num_f > 0 && !attrib->faces)
+        || (num_faces > 0 && !attrib->face_num_verts)
+        || (num_faces > 0 && !attrib->material_ids))
+      goto obj_oom;
+
     for (i = 0; i < num_lines; i++) {
       if (commands[i].type == COMMAND_EMPTY) {
         continue;
@@ -1770,6 +1794,7 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
         {
           /* Create a null terminated string */
           char* material_name_null_term = (char*) TINYOBJ_MALLOC(commands[i].material_name_len + 1);
+          if (!material_name_null_term) goto obj_oom;
           memcpy((void*) material_name_null_term, (const void*) commands[i].material_name, commands[i].material_name_len);
           material_name_null_term[commands[i].material_name_len] = 0;
 
@@ -1861,6 +1886,7 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
      * group/object).
      * Actual # of shapes found in .obj is determined in the later */
     (*shapes) = (tinyobj_shape_t*)TINYOBJ_MALLOC(sizeof(tinyobj_shape_t) * (n + 1));
+    if (!(*shapes)) goto obj_oom;
 
     for (i = 0; i < num_lines; i++) {
       if (commands[i].type == COMMAND_O || commands[i].type == COMMAND_G) {
@@ -1962,6 +1988,33 @@ int tinyobj_parse_obj(tinyobj_attrib_t *attrib, tinyobj_shape_t **shapes,
   (*num_materials_out) = num_materials;
 
   return TINYOBJ_SUCCESS;
+
+obj_oom:
+  /*ai: GX-I175 — every post-parse allocation failure unwinds the whole build. */
+  if (commands) {
+    unsigned int cleanup_i;
+    for (cleanup_i = 0; cleanup_i < num_lines; cleanup_i++) {
+      if (commands[cleanup_i].f_alloc)
+        TINYOBJ_FREE(commands[cleanup_i].f_alloc);
+      if (commands[cleanup_i].f_num_verts_alloc)
+        TINYOBJ_FREE(commands[cleanup_i].f_num_verts_alloc);
+    }
+    TINYOBJ_FREE(commands);
+    commands = NULL;
+  }
+  if (line_infos) {
+    TINYOBJ_FREE(line_infos);
+    line_infos = NULL;
+  }
+  destroy_hash_table(&material_table);
+  tinyobj_attrib_free(attrib);
+  tinyobj_shapes_free(*shapes, *num_shapes);
+  *shapes = NULL;
+  *num_shapes = 0;
+  tinyobj_materials_free(materials, num_materials);
+  *materials_out = NULL;
+  *num_materials_out = 0;
+  return TINYOBJ_ERROR_OUT_OF_MEMORY;
 }
 
 void tinyobj_attrib_init(tinyobj_attrib_t *attrib) {
@@ -1985,6 +2038,8 @@ void tinyobj_attrib_free(tinyobj_attrib_t *attrib) {
   if (attrib->faces) TINYOBJ_FREE(attrib->faces);
   if (attrib->face_num_verts) TINYOBJ_FREE(attrib->face_num_verts);
   if (attrib->material_ids) TINYOBJ_FREE(attrib->material_ids);
+  /*ai: GX-I175 — a failed parse is unwound by both the parser and caller. */
+  tinyobj_attrib_init(attrib);
 }
 
 void tinyobj_shapes_free(tinyobj_shape_t *shapes, unsigned int num_shapes) {

@@ -12,6 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RMODELS = (ROOT / "external/raylib/src/rmodels.c").read_text()
+TINYOBJ = (ROOT / "external/raylib/src/external/tinyobj_loader_c.h").read_text()
+PROBE = (ROOT / "scripts/tinyobj_alloc_probe.c").read_text()
 GATE = (ROOT / "scripts/obj_alloc_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
 MAKEFILE = (ROOT / "Makefile").read_text()
@@ -35,6 +37,21 @@ class ObjAllocContract(unittest.TestCase):
         self.assertIn("injected material allocation failure %u", RMODELS)
         self.assertIn("materials[m].maps == NULL", RMODELS)
         self.assertIn("MATERIAL: map allocation failed", RMODELS)
+
+    def test_tinyobj_parser_unwinds_every_allocation(self):
+        self.assertIn("obj_oom:", TINYOBJ)
+        self.assertIn("goto obj_oom", TINYOBJ)
+        self.assertIn("TINYOBJ_ERROR_OUT_OF_MEMORY", TINYOBJ)
+        self.assertIn("tinyobj_attrib_init(attrib);", TINYOBJ)
+        self.assertIn("TINYOBJ_MALLOC ProbeMalloc", PROBE)
+        self.assertIn("TINYOBJ_CALLOC ProbeCalloc", PROBE)
+        self.assertIn("TINYOBJ_REALLOC ProbeRealloc", PROBE)
+        self.assertIn("TINYOBJ_FREE(*buf)", TINYOBJ)
+        self.assertIn("malloc=%zu calloc=%zu realloc=%zu", PROBE)
+        self.assertIn("TINYOBJ_ALLOC_PROBE: PASS", PROBE)
+        self.assertIn("tinyobj_alloc_probe.c", GATE)
+        self.assertIn("tinyobj_calls=", GATE)
+        self.assertIn("scripts/tinyobj_alloc_probe.c", MANIFEST)
 
     def test_partial_meshes_and_arrays_are_freed(self):
         self.assertIn("MemFree(model->meshes[i].vertices)", RMODELS)
