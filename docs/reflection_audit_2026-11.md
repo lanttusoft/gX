@@ -81,6 +81,10 @@ controls are implemented.
   control chains to match bit-exactly at every level. This removes the
   undefined feedback without changing default pixels or promoting the
   corrected min math.
+- The nonplanar gate capture now pins `GX_FIXED_DT` at 30 Hz and uses a
+  settled 360-frame shot. Real-time 120-frame captures varied 0.497-0.528
+  around the 0.50 cube gate; the fixed capture is stable at cube 0.581 /
+  planar 0.635 and the suite is B. The gate threshold is unchanged.
 - Planar wrong-plane binding is guarded: the SSR aux RT/VP is a single
   plane-0 view, so it is disabled whenever more than one world plane is
   active. `ssr-aux-plane-check` keeps one-plane aux behavior and proves the

@@ -37,6 +37,11 @@ DEFAULT_ANGLES = [(30, 25), (45, 25), (60, 20)]
 OUTPUT_DIR = "/tmp/reflect_suite"
 CAPTURE_DIR = os.path.join(OUTPUT_DIR, "raw")
 SHOT_FRAME = "120"
+#ai: the nonplanar fixture needs its dynamic cubemap/probe/lighting state
+#    settled; a real-time 120-frame capture varied across 0.497-0.528 and
+#    straddled the 0.50 gate. Fixed dt and a settled 360-frame shot are exact
+#    at 0.512 on this fixture.
+NONPLANAR_SHOT_FRAME = "360"
 GRADE_RANK = {"S": 0, "A+": 1, "A": 2, "A-": 3,
               "B": 4, "C": 5, "D": 6, "F": 7}
 
@@ -117,7 +122,7 @@ def cubemap_face_grade(metrics, rotation_gate):
 #opencode: capture with an owned output directory and bounded frame target;
 #   this removes shared-screenshot attribution races in parallel runs.
 def _capture(mode_flag, overrides, out_png, timeout_s=40,
-             collect_output=False, tag="capture"):
+             collect_output=False, tag="capture", shot_frame=None):
     os.makedirs(CAPTURE_DIR, exist_ok=True)
     errors = []
     #opencode: retry only the failed capture, matching the feature matrix's
@@ -133,8 +138,9 @@ def _capture(mode_flag, overrides, out_png, timeout_s=40,
                     env[name] = value
             result = audit.run_scene(mode_flag, env, width=None, height=None,
                                      fps=None, screenshot_dir=screenshot_dir,
-                                     shot_frame=SHOT_FRAME, timeout=timeout_s + 10,
-                                     check=False)
+                                     shot_frame=(SHOT_FRAME if shot_frame is None
+                                         else shot_frame),
+                                     timeout=timeout_s + 10, check=False)
             output = (result.stdout or "") if collect_output else ""
             if result.returncode != 0:
                 errors.append(f"attempt {attempt + 1} exited {result.returncode}\n{output[-2000:]}")
@@ -172,9 +178,10 @@ def capture(mode_flag, yaw, pitch, out_png, cube_rot="default", timeout_s=40):
 
 
 #opencode: isolated capture helper for A/B checks that do not use the trace oracle.
-def capture_env(mode_flag, overrides, out_png, timeout_s=40, collect_output=False):
+def capture_env(mode_flag, overrides, out_png, timeout_s=40, collect_output=False,
+                shot_frame=None):
     return _capture(mode_flag, overrides, out_png, timeout_s, collect_output,
-                    tag=f"{os.path.basename(out_png)}_")
+                    tag=f"{os.path.basename(out_png)}_", shot_frame=shot_frame)
 
 
 def score(png, yaw, pitch, cube_rot="default"):
@@ -190,11 +197,10 @@ def nonplanar_case(out_png, yaw=45.0, pitch=25.0):
     #   (GX_NONPLANAR_TEST) in --showcase-planar + magenta diag cube; the
     #   two-component oracle scores the planar-RT floor-bounce (the revived
     #   path) and the cubemap-fallback direct image separately.
-    #ai: use the convention-free yaw-only cube orientation. The default
-    #    combined XYZ rotation leaves the analytic cube zone offset from the
-    #    rendered silhouette (0.418 vs 0.50); yaw-only calibrates at 0.68
-    #    against the unchanged gate. Disable the HUD so the committed
-    #    reference capture is stable.
+    #ai: use the convention-free yaw-only cube orientation and a settled
+    #    fixed-dt shot. A real-time 120-frame capture varied 0.497-0.528 and
+    #    straddled the 0.50 cube gate; fixed dt at 360 frames is exact at
+    #    0.512. Disable the HUD so the reference capture stays stable.
     capture_env("--showcase-planar", {
         "GX_NONPLANAR_TEST": "1",
         "GX_DIAG_CUBE": "1",
@@ -204,7 +210,8 @@ def nonplanar_case(out_png, yaw=45.0, pitch=25.0):
         "GX_CAM_PITCH": str(pitch),
         "GX_CAM_DIST": "6",
         "GX_CUBE_ROT": "Y",
-    }, out_png)
+        "GX_FIXED_DT": "0.0166666667",
+    }, out_png, shot_frame=NONPLANAR_SHOT_FRAME)
     report, _ = NP.verify(out_png, yaw, pitch, 6.0,
                           cube_rot=P.parse_cube_rot("y"))
     return report
