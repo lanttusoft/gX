@@ -82,7 +82,7 @@ def main():
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
               "nested-pop formatted-rt-unload format-labels mutable-mip-storage "
-              "validation-binding")
+              "validation-binding strict-validation")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_GL33_CHECK: FAIL — {error}", file=sys.stderr)

@@ -217,5 +217,15 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   4,193,295 B with 1,009 B headroom; BSS remains 2,703,456 B with 1,544 B
   headroom.
 
+- **2026-11-29 — opt-in strict validation rejection.** `gX_RHI_Validate_PreDraw`
+  now returns whether the draw may proceed. Default validation still logs every
+  issue and returns 1; `GX_VALIDATE=2` sets `g_rhiValidateStrict`, and the six
+  draw wrappers skip submission when the program, FBO, viewport, texture or
+  pending-error check fails, logging `strict reject before draw '<label>'`.
+  `rhi-gl33-check` covers log-only versus strict behavior on an incomplete FBO;
+  a 640x480 showcase run with `GX_VALIDATE=2` completed with zero rejects.
+  Lean payload is 4,193,583 B with 721 B headroom; BSS is unchanged at
+  2,703,456 B with 1,544 B headroom.
+
 Remaining from the audit: buffer/compute ownership, GLES/portability,
-validation rejection policy and error attribution.
+benign-`0x502` attribution and NaN-injection typing.

@@ -178,7 +178,7 @@ gX_I1 gX_GL_IsRawProgram(gX_U32 programId) {
 
 gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
     if (mesh.vaoId == 0) return;
-    gX_RHI_Validate_PreDraw("Raw_Mesh_Draw");
+    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_Draw")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, 0, (gX_U32)mesh.vaoId, (gX_U32)mesh.triangleCount, "Mesh");
     g_drawCallCount++;
     glBindVertexArray(mesh.vaoId);
@@ -231,7 +231,7 @@ gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
 //   the target layer in the layered depth shader.
 gX_I0 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
     if (mesh.vaoId == 0 || instanceCount == 0) return;
-    gX_RHI_Validate_PreDraw("Raw_Mesh_DrawInstanced");
+    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_DrawInstanced")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, 0, (gX_U32)mesh.vaoId,
         (gX_U32)mesh.triangleCount, "MeshInstanced");
     g_drawCallCount++;
@@ -535,7 +535,7 @@ gX_I0 gX_RHI_Tex_BindCubemapOnUnit(gX_U32 texId, gX_U32 slot) {
 
 //opencode: RHI draw arrays — thin wrapper around glDrawArrays.
 gX_I0 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count) {
-    gX_RHI_Validate_PreDraw("DrawArrays");
+    if (!gX_RHI_Validate_PreDraw("DrawArrays")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, (gX_U32)first, count, "DrawArrays");
     //opencode: count RHI draw activity against the currently bound target.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawArrays", count);
@@ -545,7 +545,7 @@ gX_I0 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count) {
 
 //opencode: RHI draw elements — thin wrapper around glDrawElements.
 gX_I0 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices) {
-    gX_RHI_Validate_PreDraw("DrawElements");
+    if (!gX_RHI_Validate_PreDraw("DrawElements")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, count, type, "DrawElements");
     //opencode: include indexed RHI submissions in target activity summaries.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawElements", count);
@@ -676,7 +676,7 @@ gX_U32 gX_RHI_Tex_GetDefault(gX_I0) {
 
 //opencode: instanced draws
 gX_I0 gX_RHI_DrawArraysInstanced(gX_U32 mode, gX_I32 first, gX_U32 count, gX_U32 primcount) {
-    gX_RHI_Validate_PreDraw("DrawArraysInstanced");
+    if (!gX_RHI_Validate_PreDraw("DrawArraysInstanced")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, (gX_U32)first, count, "DrawArraysInstanced");
     //opencode: include instanced RHI draws in lifecycle summaries.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawArraysInstanced", count * primcount);
@@ -685,7 +685,7 @@ gX_I0 gX_RHI_DrawArraysInstanced(gX_U32 mode, gX_I32 first, gX_U32 count, gX_U32
 }
 
 gX_I0 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices, gX_U32 primcount) {
-    gX_RHI_Validate_PreDraw("DrawElementsInstanced");
+    if (!gX_RHI_Validate_PreDraw("DrawElementsInstanced")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, count, type, "DrawElementsInstanced");
     //opencode: include instanced indexed submissions in target summaries.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawElementsInstanced", count * primcount);

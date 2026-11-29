@@ -15,6 +15,11 @@ First substring match wins; matching is case-sensitive.
    (no vision needed — hints are text).
 3. Isolate with the hook/view in the last column, then fix.
 
+`GX_VALIDATE=1` is log-only. `GX_VALIDATE=2` also rejects the draw when a
+pre-draw check fails (program, FBO completeness, viewport, bound texture or
+pending GL error) and logs `RHI_VALIDATE: strict reject before draw '<label>'`.
+The default remains log-only.
+
 ## Table
 
 | Error text (substring) | Meaning | HINT (recipe) | Isolate with |

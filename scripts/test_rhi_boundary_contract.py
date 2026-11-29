@@ -22,6 +22,8 @@ GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
 RHI_TEX = (ROOT / "src/rhi/rhi_tex.c").read_text()
 RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
 RHI_VALIDATE = (ROOT / "src/rhi/rhi_validate.c").read_text()
+GL_DRAW = (ROOT / "src/rhi/gl_draw.c").read_text()
+SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 
@@ -103,6 +105,12 @@ class RhiBoundaryContract(unittest.TestCase):
     def test_validation_and_queries_preserve_bindings(self):
         self.assertIn("GL_TEXTURE_BINDING_2D", RHI_VALIDATE)
         self.assertIn("prevTex", RHI_VALIDATE)
+        self.assertIn("g_rhiValidateStrict", RHI_VALIDATE)
+        self.assertIn("gX_I1 gX_RHI_Validate_PreDraw", RHI_VALIDATE)
+        self.assertIn("strict reject", RHI_VALIDATE)
+        self.assertGreaterEqual(
+            GL_DRAW.count("if (!gX_RHI_Validate_PreDraw"), 6)
+        self.assertIn("g_rhiValidateStrict", SCENE)
         self.assertIn("gX_TexBindingPname", RHI_TEX)
         self.assertIn("glGetIntegerv((GLenum)binding, &previous)", RHI_TEX)
         self.assertIn(
@@ -110,7 +118,9 @@ class RhiBoundaryContract(unittest.TestCase):
         gl33 = GL33_MAIN.read_text()
         self.assertIn("test_tex_query_preserves_binding", gl33)
         self.assertIn("test_validation_preserves_texture_binding", gl33)
+        self.assertIn("test_validation_strict_rejects", gl33)
         self.assertIn("g_rhiValidateEnabled", gl33)
+        self.assertIn("g_rhiValidateStrict", gl33)
 
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(

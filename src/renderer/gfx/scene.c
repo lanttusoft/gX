@@ -308,7 +308,10 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
     //   viewport, NaN uniforms) for headless driver-bug triage
     if (getenv("GX_VALIDATE")) {
         extern gX_I1 g_rhiValidateEnabled;
-        g_rhiValidateEnabled = (gX_I1)atoi(getenv("GX_VALIDATE"));
+        extern gX_I1 g_rhiValidateStrict;
+        gX_I32 level = atoi(getenv("GX_VALIDATE"));
+        g_rhiValidateEnabled = level != 0;
+        g_rhiValidateStrict = level >= 2;
     }
 
     //ai: depth-oracle fixture contains one axis-aligned unit-half-extent raster cube.

@@ -415,6 +415,32 @@ static void test_formatted_rt_format_labels(void)
         "format-label targets raised a GL error");
 }
 
+static void test_validation_strict_rejects(void)
+{
+    gX_U32 color = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
+        gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "strict_color");
+    gX_RHI_FBO fbo = gX_RHI_FBO_Create(color, 0, "strict_fbo");
+    EXPECT(color && fbo, "strict validation fixture creation failed");
+    gX_RHI_BindFBO(fbo);
+    gX_RHI_Viewport(0, 0, 16, 16);
+    gX_RHI_Tex_Delete(color);
+
+    g_rhiValidateEnabled = 1;
+    g_rhiValidateStrict = 0;
+    EXPECT(gX_RHI_Validate_PreDraw("strict_log") == 1,
+        "default validation should log, not reject");
+    g_rhiValidateStrict = 1;
+    EXPECT(gX_RHI_Validate_PreDraw("strict_reject") == 0,
+        "strict validation did not reject an incomplete FBO");
+    g_rhiValidateStrict = 0;
+    g_rhiValidateEnabled = 0;
+
+    gX_RHI_BindFBO(0);
+    gX_RHI_FBO_Delete(fbo);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "strict validation raised a GL error");
+}
+
 static void test_tex_query_preserves_binding(void)
 {
     gX_U32 a = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
@@ -507,6 +533,7 @@ int main(void)
     test_mutable_mip_storage();
     test_tex_query_preserves_binding();
     test_validation_preserves_texture_binding();
+    test_validation_strict_rejects();
 
     glfwDestroyWindow(window);
     glfwTerminate();

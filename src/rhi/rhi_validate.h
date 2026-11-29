@@ -40,6 +40,9 @@ extern "C" {
 // ─── Global enable flag (toggled from ImGui) ───
 // Set to 1 to enable per-draw validation; 0 to skip all checks.
 extern gX_I1 g_rhiValidateEnabled;
+//ai: GX-I171 — opt-in strict mode. Validation still logs by default; with
+//    strict set, PreDraw returns 0 and the draw wrappers skip the submission.
+extern gX_I1 g_rhiValidateStrict;
 
 // ─── NaN injection (for testing detection) ───
 //   Sets all float uniforms in the given program to NaN. Only runs when
@@ -49,8 +52,9 @@ gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program);
 // ─── Per-draw validation — call before every glDrawArrays/Elements ───
 // Validates: current program, FBO completeness, viewport vs FBO size,
 //   bound texture validity, and current GL error state.
-// Logs all issues via gX_TraceLog at WARNING level.
-gX_I0 gX_RHI_Validate_PreDraw(const gX_I8 *label);
+// Returns 1 to continue. Logs all issues at WARNING; returns 0 only when
+// g_rhiValidateStrict is set and a check failed.
+gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label);
 
 // ─── NaN check on float uniform uploads ───
 // Returns 1 if any component is NaN (not-a-number).
