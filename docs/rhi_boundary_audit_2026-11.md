@@ -285,5 +285,15 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS remain
   4,192,847 B / 2,704,128 B.
 
+- **2026-11-29 — buffer range/index validation.** With `GX_VALIDATE` enabled,
+  `Buffer_SubData` checks the bound target's actual `GL_BUFFER_SIZE` before
+  the upload, indexed draws check the bound EBO against
+  `count * index-size` (including raw-mesh and instanced paths), and
+  UBO/SSBO binds reject binding indices above the queried limit. Strict mode
+  skips the invalid call; log-only mode reports and still submits. GL 3.3
+  covers oversized subdata, oversized EBO count and out-of-range UBO index
+  with a clean GL error queue. Debug-only and compiled out of
+  `GX_LEAN_RELEASE`, so payload/BSS remain 4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: buffer/compute ownership, GLES/portability and
 NaN-injection typing.

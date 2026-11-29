@@ -494,6 +494,44 @@ static void test_rhi_call_trace(void)
         "call trace raised a GL error");
 }
 
+static void test_buffer_validation(void)
+{
+    gX_U32 ebo = gX_RHI_Buffer_Create("validate_ebo");
+    gX_U32 vao = gX_RHI_VAO_Create("validate_vao");
+    gX_U16 indices[3] = {0, 1, 2};
+    EXPECT(ebo && vao, "buffer validation fixture creation failed");
+    gX_RHI_VAO_Bind(vao);
+    gX_RHI_Buffer_Bind(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    gX_RHI_Buffer_Data(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices,
+        GL_STATIC_DRAW);
+    g_rhiValidateEnabled = 1;
+    g_rhiValidateStrict = 1;
+
+    gX_RHI_DrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, NULL);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "buffer draw validation let an oversized index range reach GL");
+    gX_U8 bytes[8] = {0};
+    gX_RHI_Buffer_SubData(GL_ELEMENT_ARRAY_BUFFER, 4, 4, bytes);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "buffer range validation let an oversized subdata reach GL");
+    gX_RHI_Buffer_SubData(GL_ELEMENT_ARRAY_BUFFER, 0, 4, bytes);
+
+    gX_U32 ubo = gX_RHI_Buffer_Create("validate_ubo");
+    GLint maxUbo = 0;
+    glGetIntegerv(GL_MAX_UNIFORM_BUFFER_BINDINGS, &maxUbo);
+    gX_RHI_UBO_Bind(ubo, (gX_U32)maxUbo);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "UBO binding validation let an out-of-range index reach GL");
+
+    g_rhiValidateStrict = 0;
+    g_rhiValidateEnabled = 0;
+    gX_RHI_VAO_Bind(0);
+    gX_RHI_Buffer_Bind(GL_ELEMENT_ARRAY_BUFFER, 0);
+    gX_RHI_Buffer_Delete(ebo);
+    gX_RHI_Buffer_Delete(ubo);
+    gX_RHI_VAO_Delete(vao);
+}
+
 static void test_rhi_state_snapshot(void)
 {
     gX_U32 colorA = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
@@ -749,6 +787,7 @@ int main(void)
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
     test_rhi_call_trace();
+    test_buffer_validation();
     test_rhi_state_snapshot();
     test_message_ring();
     test_error_budget();

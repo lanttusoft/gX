@@ -25,6 +25,7 @@ RHI_VALIDATE = (ROOT / "src/rhi/rhi_validate.c").read_text()
 RHI_DEBUG = (ROOT / "src/rhi/rhi_debug.c").read_text()
 RHI_DEBUG_H = (ROOT / "src/rhi/rhi_debug.h").read_text()
 GL_DRAW = (ROOT / "src/rhi/gl_draw.c").read_text()
+RHI_BUF = (ROOT / "src/rhi/rhi_buf.c").read_text()
 SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
 MAIN_LOAD = (ROOT / "src/main_load.c").read_text()
 MAIN_LOOP = (ROOT / "src/main_loop.c").read_text()
@@ -199,6 +200,19 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_rhi_state_snapshot", gl33)
         self.assertIn("state snapshot drained the pending GL error", gl33)
         self.assertIn("state-snapshot", GL33_GATE.read_text())
+
+    def test_buffer_range_and_index_validation(self):
+        for token in ("gX_Buffer_ValidateRange", "GL_BUFFER_SIZE",
+                      "Buffer_SubData"):
+            self.assertIn(token, RHI_BUF)
+        for token in ("gX_Draw_ValidateEbo", "gX_Draw_ValidateBinding",
+                      "GL_MAX_UNIFORM_BUFFER_BINDINGS",
+                      "GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS",
+                      "RHI_VALIDATE: buffer"):
+            self.assertIn(token, GL_DRAW)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_buffer_validation", gl33)
+        self.assertIn("buffer-validation", GL33_GATE.read_text())
 
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(

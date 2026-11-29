@@ -176,6 +176,60 @@ gX_I1 gX_GL_IsRawProgram(gX_U32 programId) {
     return 0;
 }
 
+#ifndef GX_LEAN_RELEASE
+static GLint s_maxUboBindings = -1;
+static GLint s_maxSsboBindings = -1;
+
+static gX_I32 gX_Draw_IndexBytes(gX_U32 type)
+{
+    switch (type) {
+        case GL_UNSIGNED_BYTE: return 1;
+        case GL_UNSIGNED_SHORT: return 2;
+        case GL_UNSIGNED_INT: return 4;
+        default: return 0;
+    }
+}
+
+static gX_I1 gX_Draw_ValidateEbo(const gX_I8 *label, gX_U32 count,
+    gX_U32 type)
+{
+    if (!g_rhiValidateEnabled || count == 0) return 1;
+    gX_I32 indexBytes = gX_Draw_IndexBytes(type);
+    if (indexBytes == 0) return 1;
+    GLint ebo = 0;
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &ebo);
+    GLint capacity = 0;
+    if (ebo != 0)
+        glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER, GL_BUFFER_SIZE,
+            &capacity);
+    gX_U64 required = (gX_U64)count * (gX_U64)indexBytes;
+    if (ebo == 0 || required > (gX_U64)capacity) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_VALIDATE: buffer %s indexed bytes=%llu > %d (ebo=%d)",
+            label ? label : "?", (unsigned long long)required, capacity, ebo);
+        return g_rhiValidateStrict ? 0 : 1;
+    }
+    return 1;
+}
+
+static gX_I1 gX_Draw_ValidateBinding(const gX_I8 *label, gX_U32 binding,
+    GLenum maxPname, GLint *cachedMax)
+{
+    if (!g_rhiValidateEnabled) return 1;
+    if (*cachedMax < 0) {
+        glGetIntegerv(maxPname, cachedMax);
+        if (*cachedMax < 0) *cachedMax = 0;
+    }
+    if (*cachedMax > 0 && (GLint)binding >= *cachedMax) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_VALIDATE: buffer %s binding=%u >= max=%d",
+            label ? label : "?", binding, *cachedMax);
+        return g_rhiValidateStrict ? 0 : 1;
+    }
+    return 1;
+}
+#endif
+
 gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
     if (mesh.vaoId == 0) return;
     if (!gX_RHI_Validate_PreDraw("Raw_Mesh_Draw")) return;
@@ -213,6 +267,13 @@ gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
     //   reads out of bounds and segfaults the driver (guest .obj in the
     //   shadow depth pass). Same idiom as the wrappers/model.c draw paths.
     if (mesh.indices != NULL) {
+#ifndef GX_LEAN_RELEASE
+        if (!gX_Draw_ValidateEbo("MeshDraw",
+                (gX_U32)mesh.triangleCount * 3u, GL_UNSIGNED_SHORT)) {
+            glBindVertexArray(0);
+            return;
+        }
+#endif
         //opencode: index type is ALWAYS short: gX_Mesh.indices is U16 by
         //   struct contract (EBO uploaded as count*sizeof(u16)), so the
         //   count only sizes the draw, never the type. Guessing INT past
@@ -252,6 +313,13 @@ gX_I0 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
     }
 #endif
     if (mesh.indices != NULL) {
+#ifndef GX_LEAN_RELEASE
+        if (!gX_Draw_ValidateEbo("MeshDrawInstanced",
+                (gX_U32)mesh.triangleCount * 3u, GL_UNSIGNED_SHORT)) {
+            glBindVertexArray(0);
+            return;
+        }
+#endif
         glDrawElementsInstanced(GL_TRIANGLES, mesh.triangleCount * 3,
             GL_UNSIGNED_SHORT, NULL, (GLsizei)instanceCount);
     } else {
@@ -549,6 +617,9 @@ gX_I0 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count) {
 
 //opencode: RHI draw elements — thin wrapper around glDrawElements.
 gX_I0 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices) {
+#ifndef GX_LEAN_RELEASE
+    if (!gX_Draw_ValidateEbo("DrawElements", count, type)) return;
+#endif
     if (!gX_RHI_Validate_PreDraw("DrawElements")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, count, type, "DrawElements");
     //opencode: include indexed RHI submissions in target activity summaries.
@@ -696,6 +767,9 @@ gX_I0 gX_RHI_DrawArraysInstanced(gX_U32 mode, gX_I32 first, gX_U32 count, gX_U32
 }
 
 gX_I0 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices, gX_U32 primcount) {
+#ifndef GX_LEAN_RELEASE
+    if (!gX_Draw_ValidateEbo("DrawElementsInstanced", count, type)) return;
+#endif
     if (!gX_RHI_Validate_PreDraw("DrawElementsInstanced")) return;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, count, type, "DrawElementsInstanced");
     //opencode: include instanced indexed submissions in target summaries.
@@ -716,6 +790,11 @@ gX_I0 gX_RHI_MemoryBarrier(gX_U32 barriers) {
 
 //opencode: bind shader storage buffer to a binding point
 gX_I0 gX_RHI_SSBO_Bind(gX_U32 ssbo, gX_U32 binding) {
+#ifndef GX_LEAN_RELEASE
+    if (!gX_Draw_ValidateBinding("SSBO", binding,
+            GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &s_maxSsboBindings))
+        return;
+#endif
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, (GLuint)binding, (GLuint)ssbo);
 }
 
@@ -782,6 +861,11 @@ gX_I0 gX_RHI_UniformBlockBinding(gX_U32 program, gX_U32 index, gX_U32 bindingPoi
 }
 
 gX_I0 gX_RHI_UBO_Bind(gX_U32 ubo, gX_U32 bindingPoint) {
+#ifndef GX_LEAN_RELEASE
+    if (!gX_Draw_ValidateBinding("UBO", bindingPoint,
+            GL_MAX_UNIFORM_BUFFER_BINDINGS, &s_maxUboBindings))
+        return;
+#endif
     glBindBufferBase(GL_UNIFORM_BUFFER, (GLuint)bindingPoint, (GLuint)ubo);
 }
 

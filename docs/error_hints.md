@@ -30,7 +30,9 @@ nonzero per-pass and per-frame `RHI_BUDGET` totals, including the outside-pass
 bucket. `GX_GL_MESSAGE_RING=N` plus `GX_GL_MESSAGE_EXPORT=<path>` keeps the raw
 callback messages (before dedup) and writes them as JSONL at shutdown.
 `gX_RHI_Debug_DumpState(label)` prints the current live/tracked RHI state
-without draining a pending GL error.
+without draining a pending GL error. `GX_VALIDATE=1`/`=2` also reports
+`RHI_VALIDATE: buffer` range, EBO-size and UBO/SSBO binding-index failures;
+strict mode skips the invalid submission.
 
 ## Table
 

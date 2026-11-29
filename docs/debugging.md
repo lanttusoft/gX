@@ -99,6 +99,9 @@ on-screen `gX_Msg` feed. Env hooks:
   program, VAO, viewport, active unit, sampler, texture bindings and color/depth
   attachment kind/level/layer. It uses only read queries and never drains a
   pending GL error. Debug-only and compiled out of `GX_LEAN_RELEASE`.
+- With `GX_VALIDATE=1`/`=2`, `Buffer_SubData` ranges, EBO size before indexed
+  draws, and UBO/SSBO binding indices are checked. Strict mode skips the
+  invalid call; log-only mode still submits it. Debug-only.
 
 `--logLevel` accepts named thresholds as well as the numeric enum:
 `trace5`/`trace4`/`trace3`/`trace2`/`trace`, `debug`, `info`, `notice`,
