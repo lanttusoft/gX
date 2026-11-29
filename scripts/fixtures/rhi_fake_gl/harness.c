@@ -303,6 +303,88 @@ static void test_split_bind_and_blit(void)
     gX_RHI_Tex_Delete(colorB);
 }
 
+static void test_formatted_rt_teardown_split(void)
+{
+    fake_gl_reset();
+    gX_RHI_Tex_UnitInit();
+    gX_U32 colorA = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "rt_color_a");
+    gX_U32 depthA = gX_RHI_Tex_Create2D(32, 32, GL_DEPTH_COMPONENT24,
+        GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL, "rt_depth_a");
+    gX_U32 colorB = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "rt_color_b");
+    gX_U32 depthB = gX_RHI_Tex_Create2D(32, 32, GL_DEPTH_COMPONENT24,
+        GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL, "rt_depth_b");
+    gX_RHI_FBO a = gX_RHI_FBO_Create(colorA, depthA, "rt_a");
+    gX_RHI_FBO b = gX_RHI_FBO_Create(colorB, depthB, "rt_b");
+    EXPECT(a != 0 && b != 0 && colorA && depthA && colorB && depthB,
+        "formatted-RT fixture creation failed");
+
+    gX_RHI_Tex_SetUnitTarget(5, colorA, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_SetUnitTarget(6, depthA, gX_RHI_TEXTURE_2D);
+    gX_RHI_BindDrawFBO(a);
+    gX_RHI_BindReadFBO(b);
+    int fboBefore = fake_gl_delete_fbos;
+    int textureBefore = fake_gl_delete_textures;
+    gX_RHI_FBO_DeleteWithAttachments(a, colorA, depthA);
+
+    EXPECT(fake_gl_delete_fbos == fboBefore + 1,
+        "formatted RT FBO delete missing (%d -> %d)", fboBefore,
+        fake_gl_delete_fbos);
+    EXPECT(fake_gl_delete_textures == textureBefore + 2,
+        "formatted RT attachment deletes missing (%d -> %d)",
+        textureBefore, fake_gl_delete_textures);
+    EXPECT(gX_RHI_Tex_GetTarget(colorA) == 0,
+        "deleted color stayed registered");
+    EXPECT(gX_RHI_Tex_GetTarget(depthA) == 0,
+        "deleted depth stayed registered");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(5, gX_RHI_TEXTURE_2D) == 0,
+        "deleted color stayed on unit 5");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(6, gX_RHI_TEXTURE_2D) == 0,
+        "deleted depth stayed on unit 6");
+
+    GLint draw = -1, read = -1;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+    EXPECT(draw == 0, "deleted draw FBO stayed bound (%d)", (int)draw);
+    EXPECT(read == (GLint)b, "read binding not preserved (%d vs %u)",
+        (int)read, b);
+    EXPECT(gX_RHI_GetDrawFBO() == 0 && gX_RHI_GetReadFBO() == b,
+        "split cache not restored (%u/%u vs 0/%u)",
+        gX_RHI_GetDrawFBO(), gX_RHI_GetReadFBO(), b);
+
+    gX_RHI_BindFBO(b);
+    EXPECT(gX_RHI_FBO_IsComplete(), "surviving split FBO incomplete");
+    gX_RHI_FBO_DeleteWithAttachments(b, colorB, depthB);
+}
+
+static void test_formatted_rt_teardown_borrowed(void)
+{
+    fake_gl_reset();
+    gX_RHI_Tex_UnitInit();
+    gX_U32 color = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "rt_color");
+    gX_U32 borrowed = gX_RHI_Tex_Create2D(32, 32, GL_DEPTH_COMPONENT24,
+        GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL, "borrowed_depth");
+    gX_RHI_FBO fbo = gX_RHI_FBO_Create(color, borrowed, "borrowed_rt");
+    EXPECT(fbo != 0 && color && borrowed,
+        "borrowed-depth fixture creation failed");
+    gX_RHI_Tex_SetUnitTarget(7, borrowed, gX_RHI_TEXTURE_2D);
+    gX_RHI_BindFBO(fbo);
+    int textureBefore = fake_gl_delete_textures;
+    gX_RHI_FBO_DeleteWithAttachments(fbo, color, 0);
+
+    EXPECT(fake_gl_delete_textures == textureBefore + 1,
+        "borrowed depth was deleted (%d -> %d)", textureBefore,
+        fake_gl_delete_textures);
+    EXPECT(gX_RHI_Tex_GetTarget(borrowed) == gX_RHI_TEXTURE_2D,
+        "borrowed depth lost its target registration");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(7, gX_RHI_TEXTURE_2D) == borrowed,
+        "borrowed depth was evicted from unit 7");
+    gX_RHI_BindFBO(0);
+    gX_RHI_Tex_Delete(borrowed);
+}
+
 static void test_transactional_bundles(void)
 {
     fake_gl_reset();
@@ -385,13 +467,15 @@ int main(void)
     test_fbo_failures();
     test_transactional_bundles();
     test_split_bind_and_blit();
+    test_formatted_rt_teardown_split();
+    test_formatted_rt_teardown_borrowed();
     test_empty_create();
 
     if (g_failures != 0) {
         fprintf(stderr, "RHI_FAKE_GL_CHECK: FAIL (%d assertions)\n", g_failures);
         return 1;
     }
-    printf("RHI_FAKE_GL_CHECK: PASS scenarios=6 fbo_switches=%u\n",
+    printf("RHI_FAKE_GL_CHECK: PASS scenarios=8 fbo_switches=%u\n",
         g_fboSwitches);
     return 0;
 }

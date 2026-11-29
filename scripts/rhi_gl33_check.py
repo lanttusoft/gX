@@ -81,7 +81,7 @@ def main():
             raise RuntimeError("fixture did not report PASS")
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
-              "nested-pop")
+              "nested-pop formatted-rt-unload")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_GL33_CHECK: FAIL — {error}", file=sys.stderr)

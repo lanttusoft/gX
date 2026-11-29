@@ -21,6 +21,7 @@ FAKE_HARNESS = ROOT / "scripts/fixtures/rhi_fake_gl/harness.c"
 GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
 RHI_TEX = (ROOT / "src/rhi/rhi_tex.c").read_text()
 RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
+TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 
 
@@ -72,6 +73,31 @@ class RhiBoundaryContract(unittest.TestCase):
             "gX_I32 gX_RendererGFX_Shader_Unload"):
             self.shader.index("//update")]
         self.assertIn("shader->shader.id != gX_RHI_Shader_GetDefault()", unload)
+
+    def test_formatted_rt_teardown_routes_through_rhi(self):
+        self.assertIn("gX_Texture_RT_TrackRHI(color)", TEXTURE)
+        self.assertIn("gX_Texture_RT_IsRhiOwned(rt.texture.id)", TEXTURE)
+        self.assertIn(
+            "gX_RHI_FBO_DeleteWithAttachments(rt.id, rt.texture.id, rt.depth.id)",
+            TEXTURE)
+        self.assertIn("raylib_RenderTexture_Unload(rt)", TEXTURE)
+        self.assertIn("gX_RHI_FBO_DeleteWithAttachments", RHI_FBO)
+        self.assertIn("GL_DRAW_FRAMEBUFFER_BINDING", RHI_FBO)
+        self.assertIn("GL_READ_FRAMEBUFFER_BINDING", RHI_FBO)
+        unload = TEXTURE[TEXTURE.index("gX_I0 gX_RenderTexture_Unload"):
+            TEXTURE.index("gX_I0 gX_RenderTexture_Draw")]
+        owned = unload.index("gX_Texture_RT_IsRhiOwned")
+        untrack = unload.index("gX_Texture_RT_Untrack")
+        branch = unload.index("if (rhiOwned)")
+        self.assertLess(owned, untrack)
+        self.assertLess(untrack, branch)
+        harness = FAKE_HARNESS.read_text()
+        self.assertIn("test_formatted_rt_teardown_split", harness)
+        self.assertIn("test_formatted_rt_teardown_borrowed", harness)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_formatted_rt_unload", gl33)
+        self.assertIn("gX_RenderTexture_Load_Format_Levels", gl33)
+        self.assertIn("gX_RenderTexture_Unload(rt)", gl33)
 
     def test_fixtures_and_targets_exist(self):
         for path in (FAKE_GATE, GL33_GATE, FAKE_HARNESS, GL33_MAIN,

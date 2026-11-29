@@ -170,6 +170,30 @@ gX_I0 gX_RHI_FBO_Delete(gX_RHI_FBO fbo) {
     if (g_readFbo == fbo) g_readFbo = 0;
 }
 
+//ai: GX-I171 — formatted render-target teardown. The wrapper used raylib's
+//    UnloadRenderTexture, which deletes attachments behind the RHI target,
+//    unit and FBO trackers and can clear both split bindings. Delete through
+//    the RHI instead, evict units/targets, and restore whichever side of the
+//    split binding did not point at the destroyed FBO. A zero depth is a
+//    borrowed attachment and is deliberately left alive.
+gX_I0 gX_RHI_FBO_DeleteWithAttachments(gX_RHI_FBO fbo, gX_U32 colorTex,
+    gX_U32 depthTex)
+{
+    GLint drawBinding = 0;
+    GLint readBinding = 0;
+    if (fbo == 0 && colorTex == 0 && depthTex == 0) return;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawBinding);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readBinding);
+    if (fbo) gX_RHI_FBO_Delete(fbo);
+    if (depthTex) gX_RHI_Tex_Delete(depthTex);
+    if (colorTex) gX_RHI_Tex_Delete(colorTex);
+    gX_RHI_InvalidateFBO();
+    gX_RHI_BindDrawFBO((gX_RHI_FBO)drawBinding == fbo
+        ? 0 : (gX_RHI_FBO)drawBinding);
+    gX_RHI_BindReadFBO((gX_RHI_FBO)readBinding == fbo
+        ? 0 : (gX_RHI_FBO)readBinding);
+}
+
 //opencode: validate cached and issued FBO binds when lifecycle tracing is enabled.
 gX_I0 gX_RHI_BindFBO(gX_RHI_FBO fbo) {
     if (fbo == g_drawFbo && fbo == g_readFbo) {

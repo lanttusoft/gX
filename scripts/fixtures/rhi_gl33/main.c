@@ -293,6 +293,49 @@ static void test_state_roundtrip(void)
     gX_RHI_Tex_Delete(array);
 }
 
+static void test_formatted_rt_unload(void)
+{
+    gX_U32 guardColor = gX_RHI_Tex_Create2D_Immutable(32, 32,
+        gX_RHI_RGBA8, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "rt_guard");
+    gX_RHI_FBO guard = gX_RHI_FBO_Create(guardColor, 0, "rt_guard");
+    gX_RenderTexture rt = gX_RenderTexture_Load_Format_Levels(32, 32, 1,
+        gX_RHI_RGBA8, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, 1, "formatted_rt");
+    EXPECT(guardColor && guard && rt.id && rt.texture.id && rt.depth.id,
+        "formatted RT fixture creation failed (fbo=%u color=%u depth=%u)",
+        rt.id, rt.texture.id, rt.depth.id);
+
+    gX_RHI_Tex_SetUnitTarget(4, rt.texture.id, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_SetUnitTarget(5, rt.depth.id, gX_RHI_TEXTURE_2D);
+    gX_RHI_BindDrawFBO(rt.id);
+    gX_RHI_BindReadFBO(guard);
+    gX_RenderTexture_Unload(rt);
+
+    EXPECT(gX_RHI_Tex_GetTarget(rt.texture.id) == 0,
+        "formatted RT color stayed registered");
+    EXPECT(gX_RHI_Tex_GetTarget(rt.depth.id) == 0,
+        "formatted RT depth stayed registered");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(4, gX_RHI_TEXTURE_2D) == 0,
+        "formatted RT color stayed on unit 4");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(5, gX_RHI_TEXTURE_2D) == 0,
+        "formatted RT depth stayed on unit 5");
+
+    GLint draw = -1, read = -1;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+    EXPECT(draw == 0, "formatted RT draw binding stayed %d", (int)draw);
+    EXPECT(read == (GLint)guard, "formatted RT read binding lost (%d vs %u)",
+        (int)read, guard);
+    EXPECT(gX_RHI_GetDrawFBO() == 0 && gX_RHI_GetReadFBO() == guard,
+        "formatted RT split cache not restored (%u/%u vs 0/%u)",
+        gX_RHI_GetDrawFBO(), gX_RHI_GetReadFBO(), guard);
+    gX_RHI_BindFBO(guard);
+    EXPECT(gX_RHI_FBO_IsComplete(), "formatted RT guard became incomplete");
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "formatted RT unload raised a GL error");
+    gX_RHI_FBO_Delete(guard);
+    gX_RHI_Tex_Delete(guardColor);
+}
+
 int main(void)
 {
     if (!glfwInit()) {
@@ -329,6 +372,7 @@ int main(void)
 
     test_sampler_transitions(caps->maxAnisotropy);
     test_state_roundtrip();
+    test_formatted_rt_unload();
 
     glfwDestroyWindow(window);
     glfwTerminate();

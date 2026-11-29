@@ -155,4 +155,18 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   reflection grades; this slice removes the undefined feedback without
   changing default pixels.
 
-Remaining from the audit: formatted RT teardown and the P2 items.
+- **2026-11-29 — formatted RT teardown through the RHI.** Formatted targets
+  created by `gX_RenderTexture_Load_Format_Levels` now record RHI ownership in
+  the existing RT tracker. `gX_RenderTexture_Unload` deletes those FBOs and
+  attachments through the new
+  `gX_RHI_FBO_DeleteWithAttachments`, which evicts target and unit entries,
+  restores whichever side of a split draw/read binding did not point at the
+  destroyed FBO, and leaves a borrowed depth alive when the caller passes zero.
+  Legacy raylib targets keep the backend unload path.
+  `rhi-fake-gl-check` adds split-draw/read, unit-eviction and borrowed-depth
+  teardown arms; `rhi-gl33-check` loads a real formatted target, splits it
+  against a guard FBO, unloads it, and verifies the surviving binding and
+  registry state. `texture-assets-check` remains green. Lean payload is
+  4,192,175 B with 2,129 B headroom; BSS is 2,703,456 B with 1,544 B headroom.
+
+Remaining from the audit: the P2 items.

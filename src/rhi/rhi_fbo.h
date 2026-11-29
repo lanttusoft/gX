@@ -52,6 +52,11 @@ gX_RHI_FBO gX_RHI_FBO_Create(gX_U32 colorTex, gX_U32 depthTex, const gX_I8 *name
 gX_RHI_FBO gX_RHI_FBO_CreateLayerDepth(gX_U32 tex, gX_U32 layer,
     const gX_I8 *name);
 gX_I0      gX_RHI_FBO_Delete(gX_RHI_FBO fbo);
+//ai: GX-I171 — tear down an RHI-owned render target and its owned attachments
+//    without losing the caller's split draw/read bindings. Pass depthTex=0
+//    when the depth attachment is borrowed and must survive.
+gX_I0      gX_RHI_FBO_DeleteWithAttachments(gX_RHI_FBO fbo, gX_U32 colorTex,
+    gX_U32 depthTex);
 
 // Generate FBO names (glGenFramebuffers) — for custom FBO setup.
 //   Returns 0 on success, -1 on failure.

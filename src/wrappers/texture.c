@@ -439,25 +439,48 @@ gX_I0 gX_Texture_Update(gX_Texture texture, const gX_I0 *pixels) {
 }
 
 //opencode: RT texture ID tracker — auto-invert for render textures
+//ai: GX-I171 — the parallel byte marks targets created through the RHI so
+//    their teardown can evict target/unit/FBO bookkeeping instead of handing
+//    the names to raylib's unload path.
 static gX_U32 g_rtTextureIds[gX_TEXTURE_RT_TRACKER_MAX];
+static gX_U8 g_rtTextureRhi[gX_TEXTURE_RT_TRACKER_MAX];
 static gX_U32 g_rtTextureCount = 0;
 
-gX_I0 gX_Texture_RT_Track(gX_U32 texId) {
+static gX_I0 gX_Texture_RT_TrackOwnership(gX_U32 texId, gX_I1 rhiOwned) {
     if (texId == 0) return;
     if (g_rtTextureCount >= gX_TEXTURE_RT_TRACKER_MAX) {
         gX_TraceLog(gX_LOG_WARNING, "RT texture tracker full (%d max)", gX_TEXTURE_RT_TRACKER_MAX);
         return;
     }
-    g_rtTextureIds[g_rtTextureCount++] = texId;
+    g_rtTextureIds[g_rtTextureCount] = texId;
+    g_rtTextureRhi[g_rtTextureCount] = rhiOwned ? 1 : 0;
+    g_rtTextureCount++;
+}
+
+gX_I0 gX_Texture_RT_Track(gX_U32 texId) {
+    gX_Texture_RT_TrackOwnership(texId, 0);
+}
+
+static gX_I0 gX_Texture_RT_TrackRHI(gX_U32 texId) {
+    gX_Texture_RT_TrackOwnership(texId, 1);
 }
 
 gX_I0 gX_Texture_RT_Untrack(gX_U32 texId) {
     for (gX_U32 i = 0; i < g_rtTextureCount; i++) {
         if (g_rtTextureIds[i] == texId) {
-            g_rtTextureIds[i] = g_rtTextureIds[--g_rtTextureCount];
+            --g_rtTextureCount;
+            g_rtTextureIds[i] = g_rtTextureIds[g_rtTextureCount];
+            g_rtTextureRhi[i] = g_rtTextureRhi[g_rtTextureCount];
             return;
         }
     }
+}
+
+static gX_I1 gX_Texture_RT_IsRhiOwned(gX_U32 texId) {
+    for (gX_U32 i = 0; i < g_rtTextureCount; i++) {
+        if (g_rtTextureIds[i] == texId) return g_rtTextureRhi[i] != 0;
+    }
+    return 0;
 }
 
 gX_I1 gX_Texture_IsRT(gX_U32 texId) {
@@ -580,7 +603,7 @@ gX_RenderTexture gX_RenderTexture_Load_Format_Levels(gX_U32 width,
         rt.depth.mipmaps = 1;
         rt.depth.format = 19;
     }
-    gX_Texture_RT_Track(color);
+    gX_Texture_RT_TrackRHI(color);
     gX_RHI_BufferAudit_RegisterTarget(rt.id, color, depthTex, width, height, name);
     return rt;
 }
@@ -593,9 +616,17 @@ gX_RenderTexture gX_RenderTexture_Load_Format(gX_U32 width, gX_U32 height,
 }
 
 gX_I0 gX_RenderTexture_Unload(gX_RenderTexture rt) {
+    //ai: GX-I171 — RHI-created formatted targets own their color, depth and
+    //    FBO names, so delete them through the RHI tracker. Legacy raylib
+    //    targets keep the backend unload path.
+    gX_I1 rhiOwned = gX_Texture_RT_IsRhiOwned(rt.texture.id);
     //opencode: release audit metadata with the underlying render target.
     gX_RHI_BufferAudit_UnregisterTarget(rt.id);
     gX_Texture_RT_Untrack(rt.texture.id);
+    if (rhiOwned) {
+        gX_RHI_FBO_DeleteWithAttachments(rt.id, rt.texture.id, rt.depth.id);
+        return;
+    }
     //opencode: D12 — backend loader
     raylib_RenderTexture_Unload(rt);
 }
