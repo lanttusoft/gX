@@ -3,7 +3,8 @@
 Errors log through three sites, all served by one table
 (`gX_RHI_Hint_For` in `src/rhi/rhi_debug.c`): the GL debug callback,
 the `RHI_SHADER` compile/link logs, and the `RHI_VALIDATE` warnings
-(`GX_VALIDATE=1`). A matching error line ends with `| HINT: ...`.
+(`GX_VALIDATE=1`; sampler checks add `GX_VALIDATE_SAMPLERS=1`). A matching
+error line ends with `| HINT: ...`.
 First substring match wins; matching is case-sensitive.
 
 //opencode: error-hint table (idea 2, last piece).
@@ -32,7 +33,9 @@ callback messages (before dedup) and writes them as JSONL at shutdown.
 `gX_RHI_Debug_DumpState(label)` prints the current live/tracked RHI state
 without draining a pending GL error. `GX_VALIDATE=1`/`=2` also reports
 `RHI_VALIDATE: buffer` range, EBO-size and UBO/SSBO binding-index failures;
-strict mode skips the invalid submission.
+`GX_VALIDATE_SAMPLERS=1` adds `RHI_VALIDATE: sampler` target/format
+mismatches with the uniform name and draw label. Strict mode skips the
+invalid submission.
 
 ## Table
 
@@ -53,6 +56,7 @@ strict mode skips the invalid submission.
 | `undeclared identifier` (GLSL) | Unknown name in shader | Hot-reload `#include` search path? hook-gated uniform? vs/fs varying mismatch? | `GX_DUMP_SHADER=<substr>` |
 | `undefined variable` / C1503 (NVIDIA) | Same as above, NVIDIA wording | Same as above | `GX_DUMP_SHADER=<substr>` |
 | `no matching overloaded function` + `texture` | Sampler/kind mismatch | 2D vs 2DArray vs shadow sampler | `GX_DUMP_SHADER=<substr>` |
+| `RHI_VALIDATE: sampler` | Unit/target/format mismatch at draw | Bind the matching target (2D/cube/array); isampler/usampler need an integer texture; shadow needs depth | `GX_VALIDATE_SAMPLERS=1` draw label |
 | `syntax error` (GLSL) | Parse failure | Dump preprocessed source; errors follow `#line` directives to originals | `GX_DUMP_SHADER=<substr>` |
 | `varyings` / `link error` | vs/fs interface mismatch | Names AND types must match; dump it | `GX_DUMP_SHADER=<substr>` |
 | `'main'` | Missing entry point | Emptied TEMP region or bad revert? | `git diff` the shader |

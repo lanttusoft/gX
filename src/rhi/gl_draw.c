@@ -631,6 +631,7 @@ gX_I0 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *in
 //opencode: RHI shader delete — thin wrapper around glDeleteProgram.
 gX_I0 gX_RHI_Shader_Delete(gX_U32 programId) {
     if (programId == 0) return;
+    gX_RHI_Validate_ProgramDeleted(programId);
     glDeleteProgram((GLuint)programId);
 }
 
@@ -718,6 +719,7 @@ gX_I32 gX_RHI_GetAttribLocation(gX_U32 program, const gX_I8 *name)
 gX_I0 gX_RHI_UniformInt(gX_I32 location, gX_I32 value)
 {
     if (location < 0) return;
+    gX_RHI_Validate_SamplerUniformChanged(location, 1);
     Unitrace_Up(location, 1u, "int");
     GX_RHI_CALL_BEGIN("UniformInt", (gX_U32)location, (gX_U32)value, 0);
     glUniform1i((GLint)location, (GLint)value);
@@ -833,6 +835,7 @@ gX_I0 gX_RHI_Uniform_Vec3(gX_I32 location, gX_F32 x, gX_F32 y, gX_F32 z) {
 
 gX_I0 gX_RHI_Uniform_IntArray(gX_I32 location, gX_U32 count, const gX_I32 *values) {
     if (location < 0 || !values) return;
+    gX_RHI_Validate_SamplerUniformChanged(location, (gX_I32)count);
     Unitrace_Up(location, count, "intarr");
     glUniform1iv((GLint)location, (GLsizei)count, (const GLint *)values);
 }

@@ -100,8 +100,19 @@ on-screen `gX_Msg` feed. Env hooks:
   attachment kind/level/layer. It uses only read queries and never drains a
   pending GL error. Debug-only and compiled out of `GX_LEAN_RELEASE`.
 - With `GX_VALIDATE=1`/`=2`, `Buffer_SubData` ranges, EBO size before indexed
-  draws, and UBO/SSBO binding indices are checked. Strict mode skips the
+  draws and UBO/SSBO binding indices are checked. Strict mode skips the
   invalid call; log-only mode still submits it. Debug-only.
+- `GX_VALIDATE_SAMPLERS=1` (with `GX_VALIDATE` enabled) adds sampler checks:
+  out-of-range unit, a missing expected target (2D/cube/array/3D/MS), a
+  deleted texture, a float sampler on an integer format or the reverse, and a
+  shadow sampler on a non-depth format, with the shader uniform name and draw
+  label. Active samplers whose shader path is gated off are legitimately
+  parked on an unbound unit, so this is opt-in. Results are cached until an
+  RHI texture/sampler bind, unit-table reset, sampler-uniform upload or
+  program deletion, so a stable pass is not re-queried per draw; a raw GL bind
+  that bypasses both the RHI and the unit-table reset is not a cache trigger.
+  Strict mode skips the invalid call; log-only mode still submits it.
+  Debug-only and compiled out of `GX_LEAN_RELEASE`.
 
 `--logLevel` accepts named thresholds as well as the numeric enum:
 `trace5`/`trace4`/`trace3`/`trace2`/`trace`, `debug`, `info`, `notice`,

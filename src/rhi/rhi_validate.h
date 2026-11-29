@@ -43,6 +43,11 @@ extern gX_I1 g_rhiValidateEnabled;
 //ai: GX-I171 — opt-in strict mode. Validation still logs by default; with
 //    strict set, PreDraw returns 0 and the draw wrappers skip the submission.
 extern gX_I1 g_rhiValidateStrict;
+//ai: GX-I171 — sampler checks are a separate opt-in: an active sampler whose
+//    shader path is gated off is legitimately parked on an unbound unit.
+#ifndef GX_LEAN_RELEASE
+extern gX_I1 g_rhiValidateSamplers;
+#endif
 
 // ─── NaN injection (for testing detection) ───
 //   Sets all float uniforms in the given program to NaN. Only runs when
@@ -51,10 +56,26 @@ gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program);
 
 // ─── Per-draw validation — call before every glDrawArrays/Elements ───
 // Validates: current program, FBO completeness, viewport vs FBO size,
-//   bound texture validity, and current GL error state.
+//   bound texture validity, sampler target/format compatibility and current
+//   GL error state.
 // Returns 1 to continue. Logs all issues at WARNING; returns 0 only when
 // g_rhiValidateStrict is set and a check failed.
 gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label);
+
+//ai: GX-I171 — sampler/target/format checks are debug-only. The cache is
+//    invalidated by RHI texture/sampler binds, sampler-uniform uploads and
+//    program deletion, so a clean state is not re-queried on every draw.
+#ifndef GX_LEAN_RELEASE
+gX_I1 gX_RHI_Validate_Samplers(const gX_I8 *label);
+gX_I0 gX_RHI_Validate_SamplerDirty(void);
+gX_I0 gX_RHI_Validate_SamplerUniformChanged(gX_I32 location, gX_I32 count);
+gX_I0 gX_RHI_Validate_ProgramDeleted(gX_U32 program);
+#else
+#define gX_RHI_Validate_Samplers(label) ((gX_I1)1)
+#define gX_RHI_Validate_SamplerDirty() ((void)0)
+#define gX_RHI_Validate_SamplerUniformChanged(location, count) ((void)0)
+#define gX_RHI_Validate_ProgramDeleted(program) ((void)0)
+#endif
 
 // ─── NaN check on float uniform uploads ───
 // Returns 1 if any component is NaN (not-a-number).

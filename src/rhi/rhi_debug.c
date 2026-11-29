@@ -122,6 +122,9 @@ static const GX_HintEntry s_hints[] = {
     {"nan", NULL, "HINT: NaN in pipeline - InjectNaN test left on? degenerate matrix (zero scale)?"},
     {"NaN", NULL, "HINT: NaN in pipeline - InjectNaN test left on? degenerate matrix (zero scale)?"},
     {"pending GL error", NULL, "HINT: earlier call left an error - bisect with GX_VALIDATE=1 draw labels (last label = nearest)"},
+#ifndef GX_LEAN_RELEASE
+    {"RHI_VALIDATE: sampler", NULL, "HINT: sampler target/format mismatch - bind the matching target (2D/cube/array) and an integer texture for isampler/usampler"},
+#endif
     // GLSL compile/link (RHI_SHADER lines; errors follow #line directives)
     {"undeclared identifier", NULL, "HINT: hot-reload #include search path? hook-gated uniform? vs/fs varying name mismatch?"},
     {"undefined variable", NULL, "HINT: hot-reload #include search path? hook-gated uniform? vs/fs varying name mismatch? (NVIDIA C1503 wording)"},

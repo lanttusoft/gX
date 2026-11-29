@@ -214,6 +214,24 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_buffer_validation", gl33)
         self.assertIn("buffer-validation", GL33_GATE.read_text())
 
+    def test_sampler_target_and_format_validation(self):
+        for token in ("gX_RHI_Validate_Samplers",
+                      "gX_Validate_SamplerShape", "GL_TEXTURE_RED_TYPE",
+                      "GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS",
+                      "GL_TEXTURE_BINDING_CUBE_MAP",
+                      "RHI_VALIDATE: sampler", "g_rhiValidateSamplers",
+                      "gX_RHI_Validate_SamplerDirty"):
+            self.assertIn(token, RHI_VALIDATE)
+        self.assertIn("GX_VALIDATE_SAMPLERS", SCENE)
+        self.assertIn("gX_RHI_Validate_SamplerDirty", RHI_TEX)
+        for token in ("gX_RHI_Validate_SamplerUniformChanged",
+                      "gX_RHI_Validate_ProgramDeleted"):
+            self.assertIn(token, GL_DRAW)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_sampler_validation", gl33)
+        self.assertIn("sampler_float_on_uint", gl33)
+        self.assertIn("sampler-validation", GL33_GATE.read_text())
+
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(
             "for (gX_I32 level = 0; level < levels; level++)", RHI_TEX)

@@ -309,9 +309,15 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
     if (getenv("GX_VALIDATE")) {
         extern gX_I1 g_rhiValidateEnabled;
         extern gX_I1 g_rhiValidateStrict;
+#ifndef GX_LEAN_RELEASE
+        extern gX_I1 g_rhiValidateSamplers;
+#endif
         gX_I32 level = atoi(getenv("GX_VALIDATE"));
         g_rhiValidateEnabled = level != 0;
         g_rhiValidateStrict = level >= 2;
+#ifndef GX_LEAN_RELEASE
+        g_rhiValidateSamplers = getenv("GX_VALIDATE_SAMPLERS") != NULL;
+#endif
     }
 
     //ai: depth-oracle fixture contains one axis-aligned unit-half-extent raster cube.

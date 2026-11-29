@@ -430,6 +430,103 @@ static gX_U32 make_strict_test_program(void)
         (const gX_I8 *)frag, "strict_test", error, sizeof(error));
 }
 
+static gX_U32 make_sampler_test_program(void)
+{
+    static const char *vert =
+        "#version 330\n"
+        "layout(location = 0) in vec3 vertexPosition;\n"
+        "void main() { gl_Position = vec4(vertexPosition, 1.0); }\n";
+    static const char *frag =
+        "#version 330\n"
+        "uniform sampler2D texFloat;\n"
+        "uniform usampler2D texUint;\n"
+        "uniform samplerCube texCube;\n"
+        "uniform sampler2DShadow texShadow;\n"
+        "out vec4 fragColor;\n"
+        "void main() {\n"
+        "    vec4 a = texture(texFloat, vec2(0.5));\n"
+        "    uvec4 b = texture(texUint, vec2(0.5));\n"
+        "    vec4 c = texture(texCube, vec3(0.0, 0.0, 1.0));\n"
+        "    float d = texture(texShadow, vec3(0.5));\n"
+        "    fragColor = a + vec4(b) + c + vec4(d);\n"
+        "}\n";
+    gX_I8 error[512] = {0};
+    return gX_RHI_Shader_Compile((const gX_I8 *)vert, NULL,
+        (const gX_I8 *)frag, "sampler_test", error, sizeof(error));
+}
+
+static void test_sampler_validation(void)
+{
+    gX_U32 rgba = gX_RHI_Tex_Create2D_Immutable(4, 4, GL_RGBA8,
+        GL_RGBA, GL_UNSIGNED_BYTE, NULL, "sampler_rgba");
+    gX_U32 rui = gX_RHI_Tex_Create2D_Immutable(4, 4, GL_R32UI,
+        GL_RED_INTEGER, GL_UNSIGNED_INT, NULL, "sampler_r32ui");
+    gX_U32 cube = gX_RHI_Tex_CreateCubemap(4, GL_RGBA8,
+        GL_RGBA, GL_UNSIGNED_BYTE, "sampler_cube");
+    gX_U32 depth = gX_RHI_Tex_Create2D_Immutable(4, 4,
+        GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL,
+        "sampler_depth");
+    gX_U32 program = make_sampler_test_program();
+    EXPECT(rgba && rui && cube && depth && program,
+        "sampler validation fixture creation failed");
+    gX_RHI_Tex_BindCubemapOnUnit(0, 0);
+    gX_RHI_Tex_BindOnUnit(rgba, 0);
+    gX_RHI_Tex_BindOnUnit(rui, 1);
+    gX_RHI_Tex_BindOnUnit(cube, 2);
+    gX_RHI_Tex_BindOnUnit(depth, 3);
+    gX_RHI_Shader_Use(program);
+    gX_I32 locFloat = gX_RHI_GetUniformLocation(program, "texFloat");
+    gX_I32 locUint = gX_RHI_GetUniformLocation(program, "texUint");
+    gX_I32 locCube = gX_RHI_GetUniformLocation(program, "texCube");
+    gX_I32 locShadow = gX_RHI_GetUniformLocation(program, "texShadow");
+    EXPECT(locFloat >= 0 && locUint >= 0 && locCube >= 0 && locShadow >= 0,
+        "sampler validation uniform lookup failed");
+    gX_RHI_UniformInt(locFloat, 0);
+    gX_RHI_UniformInt(locUint, 1);
+    gX_RHI_UniformInt(locCube, 2);
+    gX_RHI_UniformInt(locShadow, 3);
+    g_rhiValidateEnabled = 1;
+    g_rhiValidateSamplers = 1;
+    g_rhiValidateStrict = 0;
+    gX_RHI_ActiveTexture(GL_TEXTURE7);
+    EXPECT(gX_RHI_Validate_Samplers("sampler_good") == 1,
+        "sampler validation rejected a matching target/format set");
+    GLint active = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    EXPECT(active == GL_TEXTURE7,
+        "sampler validation did not restore the active texture unit");
+    gX_RHI_UniformInt(locFloat, 1);
+    EXPECT(gX_RHI_Validate_Samplers("sampler_float_on_uint") == 0,
+        "float sampler on an integer texture was accepted");
+    gX_RHI_UniformInt(locFloat, 0);
+    gX_RHI_UniformInt(locUint, 0);
+    EXPECT(gX_RHI_Validate_Samplers("sampler_uint_on_float") == 0,
+        "uint sampler on a float texture was accepted");
+    gX_RHI_UniformInt(locUint, 1);
+    gX_RHI_UniformInt(locCube, 0);
+    EXPECT(gX_RHI_Validate_Samplers("sampler_missing_cube") == 0,
+        "missing cube target on the sampler unit was accepted");
+    gX_RHI_UniformInt(locCube, 2);
+    gX_RHI_UniformInt(locShadow, 0);
+    EXPECT(gX_RHI_Validate_Samplers("sampler_shadow_color") == 0,
+        "shadow sampler on a color texture was accepted");
+    gX_RHI_UniformInt(locShadow, 3);
+    EXPECT(gX_RHI_Validate_Samplers("sampler_restored") == 1,
+        "sampler validation did not recover after restoring valid state");
+    GLenum samplerErr = glGetError();
+    EXPECT(samplerErr == GL_NO_ERROR,
+        "sampler validation left a GL error 0x%x", samplerErr);
+    g_rhiValidateSamplers = 0;
+    g_rhiValidateEnabled = 0;
+    gX_RHI_ActiveTexture(GL_TEXTURE0);
+    gX_RHI_Shader_Use(0);
+    gX_RHI_Shader_Delete(program);
+    gX_RHI_Tex_Delete(rgba);
+    gX_RHI_Tex_Delete(rui);
+    gX_RHI_Tex_Delete(cube);
+    gX_RHI_Tex_Delete(depth);
+}
+
 static void test_validation_strict_rejects(void)
 {
     gX_U32 color = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
@@ -794,6 +891,7 @@ int main(void)
     test_debug_group_attribution();
     test_tex_query_preserves_binding();
     test_validation_preserves_texture_binding();
+    test_sampler_validation();
     test_validation_strict_rejects();
 
     glfwDestroyWindow(window);

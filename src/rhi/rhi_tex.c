@@ -30,6 +30,7 @@
 #include "rhi_caps.h"
 #include "rhi_buffer_audit.h"
 #include "rhi_state.h"
+#include "rhi_validate.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -138,6 +139,7 @@ static gX_U32 gX_TexBindingPname(gX_I32 target) {
 }
 
 gX_I0 gX_RHI_Tex_UnitInit(gX_I0) {
+    gX_RHI_Validate_SamplerDirty();
     memset(g_texUnits, 0, sizeof(g_texUnits));
     memset(g_texUnitTargets, 0, sizeof(g_texUnitTargets));
     memset(g_texTargetUnits, 0, sizeof(g_texTargetUnits));
@@ -167,6 +169,7 @@ gX_U32 gX_RHI_Tex_GetBoundOnUnitTarget(gX_U32 slot, gX_U32 target) {
 
 gX_I0 gX_RHI_Tex_SetUnit(gX_U32 slot, gX_U32 texId, gX_U32 target) {
     if (slot >= GX_RHI_MAX_TEX_UNITS) return;
+    gX_RHI_Validate_SamplerDirty();
     //opencode: detect target attachment reads and framebuffer feedback loops.
     gX_RHI_BufferAudit_TextureBind(texId, slot, target);
     //ai: normal bind churn overwrites occupied units; keep the diagnostic at
@@ -197,6 +200,7 @@ gX_I0 gX_RHI_Tex_SetUnit(gX_U32 slot, gX_U32 texId, gX_U32 target) {
 gX_I0 gX_RHI_Tex_SetUnitTarget(gX_U32 slot, gX_U32 texId, gX_U32 target) {
     gX_I32 binding;
     if (slot >= GX_RHI_MAX_TEX_UNITS) return;
+    gX_RHI_Validate_SamplerDirty();
     binding = gX_TexBindingSlot(target);
     if (binding < 0) return;
     g_texTargetUnits[slot][binding] = texId;
@@ -208,6 +212,7 @@ gX_I0 gX_RHI_Tex_SetUnitTarget(gX_U32 slot, gX_U32 texId, gX_U32 target) {
 
 gX_I0 gX_RHI_Tex_ClearUnit(gX_U32 slot) {
     if (slot >= GX_RHI_MAX_TEX_UNITS) return;
+    gX_RHI_Validate_SamplerDirty();
     g_texUnits[slot] = 0;
     g_texUnitTargets[slot] = 0;
     for (gX_I32 i = 0; i < GX_RHI_TEX_BIND_SLOTS; i++)
@@ -216,6 +221,7 @@ gX_I0 gX_RHI_Tex_ClearUnit(gX_U32 slot) {
 
 //opencode: on texture delete, clear any units that reference this texture
 gX_I0 gX_RHI_Tex_EvictUnits(gX_U32 texId) {
+    gX_RHI_Validate_SamplerDirty();
     for (gX_U32 i = 0; i < GX_RHI_MAX_TEX_UNITS; i++) {
         if (g_texUnits[i] == texId) {
             g_texUnits[i] = 0;
@@ -228,6 +234,7 @@ gX_I0 gX_RHI_Tex_EvictUnits(gX_U32 texId) {
 }
 
 gX_I0 gX_RHI_Sampler_Bind(gX_U32 unit, gX_U32 sampler) {
+    gX_RHI_Validate_SamplerDirty();
     glBindSampler(unit, sampler);
 }
 
@@ -235,6 +242,7 @@ gX_U32 gX_RHI_Tex_Create2D(gX_U32 width, gX_U32 height,
     gX_I32 internalFormat, gX_I32 format, gX_I32 type, const void *data,
     const gX_I8 *name)
 {
+    gX_RHI_Validate_SamplerDirty();
     gX_U32 tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -255,6 +263,7 @@ gX_U32 gX_RHI_Tex_Create2D(gX_U32 width, gX_U32 height,
 }
 
 gX_U32 gX_RHI_Tex_Gen(gX_U32 target, const gX_I8 *name) {
+    gX_RHI_Validate_SamplerDirty();
     gX_U32 tex = 0;
     glGenTextures(1, &tex);
     //opencode: bind before labeling — NVIDIA's glObjectLabel rejects names
@@ -337,6 +346,7 @@ gX_U32 gX_RHI_Tex_Create2D_ImmutableLevels(gX_U32 width, gX_U32 height,
     gX_I32 levels, gX_I32 internalFormat, gX_I32 format, gX_I32 type,
     const void *data, const gX_I8 *name)
 {
+    gX_RHI_Validate_SamplerDirty();
     gX_U32 tex = 0;
     if (levels < 1) levels = 1;
     gX_I32 maxLevels = gX_TexMaxLevels(width, height);
@@ -391,6 +401,7 @@ gX_U32 gX_RHI_Tex_Create2D_Immutable(gX_U32 width, gX_U32 height,
 gX_U32 gX_RHI_Tex_CreateCubemap(gX_U32 size,
     gX_I32 internalFormat, gX_I32 format, gX_I32 type, const gX_I8 *name)
 {
+    gX_RHI_Validate_SamplerDirty();
     gX_U32 tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_CUBE_MAP, tex);
@@ -403,6 +414,7 @@ gX_U32 gX_RHI_Tex_CreateCubemap(gX_U32 size,
 }
 
 gX_I0 gX_RHI_Tex_Param(gX_U32 texId, gX_I32 target, gX_I32 pname, gX_I32 param) {
+    gX_RHI_Validate_SamplerDirty();
     if (texId) glBindTexture((gX_U32)target, texId);
     glTexParameteri(target, pname, param);
 }
@@ -450,6 +462,7 @@ gX_I32 gX_RHI_Tex_InternalFormat(gX_U32 texId, gX_I32 target) {
 }
 
 gX_I0 gX_RHI_Tex_GenMipmap(gX_U32 texId, gX_U32 target) {
+    gX_RHI_Validate_SamplerDirty();
     if (texId) glBindTexture((GLenum)target, texId);
     glGenerateMipmap((GLenum)target);
 }
@@ -464,6 +477,7 @@ gX_I0 gX_RHI_Tex_Delete(gX_U32 texId) {
 gX_U32 gX_RHI_Tex_CreateMultisample(gX_U32 samples, gX_I32 internalFormat,
     gX_U32 w, gX_U32 h, const gX_I8 *name)
 {
+    gX_RHI_Validate_SamplerDirty();
     //opencode: multisample textures require desktop GL 3.2+ or ES 3.1+.
     //   On ES 3.0 (renderbuffer MSAA only) return 0 so callers fall back to
     //   a single-sampled path instead of calling glTexImage2DMultisample
@@ -486,6 +500,7 @@ gX_I0 gX_RHI_Tex_Upload(gX_U32 texId, gX_I32 target, gX_I32 level,
     gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h,
     gX_I32 format, gX_I32 type, const void *data)
 {
+    gX_RHI_Validate_SamplerDirty();
     if (texId) {
         //opencode: glBindTexture accepts only top-level targets — a cube FACE
         //   target (POSITIVE_X..NEGATIVE_Z) is GL_INVALID_ENUM. Bind the cubemap
@@ -499,11 +514,13 @@ gX_I0 gX_RHI_Tex_Upload(gX_U32 texId, gX_I32 target, gX_I32 level,
 }
 
 gX_I0 gX_RHI_Tex_Paramf(gX_U32 texId, gX_I32 target, gX_I32 pname, gX_F32 param) {
+    gX_RHI_Validate_SamplerDirty();
     if (texId) glBindTexture((gX_U32)target, texId);
     glTexParameterf(target, pname, param);
 }
 
 gX_I0 gX_RHI_Tex_Paramfv(gX_U32 texId, gX_I32 target, gX_I32 pname, const gX_F32 *param) {
+    gX_RHI_Validate_SamplerDirty();
     if (texId) glBindTexture((gX_U32)target, texId);
     glTexParameterfv(target, pname, param);
 }
@@ -545,6 +562,7 @@ static gX_I32 gX_TexStorage_CheckGL(gX_U32 texId, gX_I32 target,
 gX_I32 gX_RHI_Tex_Storage3D(gX_U32 texId, gX_I32 target, gX_I32 levels,
     gX_I32 internalFormat, gX_U32 w, gX_U32 h, gX_U32 depth)
 {
+    gX_RHI_Validate_SamplerDirty();
     if (gX_TexStorage_Validate(texId, target, levels, w, h, depth) != 0) return -1;
     gX_TexStorage_DrainPending("Storage3D");
     if (texId) glBindTexture((GLenum)target, texId);
@@ -595,6 +613,7 @@ gX_I32 gX_RHI_Tex_Compressed2D(gX_U32 texId, gX_I32 level,
     const void *data)
 {
     if (texId == 0 || w <= 0 || h <= 0 || imageSize <= 0 || !data) return -1;
+    gX_RHI_Validate_SamplerDirty();
     glBindTexture(GL_TEXTURE_2D, (GLuint)texId);
     gX_TexTarget_Register(texId, (gX_U32)GL_TEXTURE_2D);
     glCompressedTexImage2D(GL_TEXTURE_2D, (GLint)level,
@@ -606,6 +625,7 @@ gX_I32 gX_RHI_Tex_Compressed2D(gX_U32 texId, gX_I32 level,
 gX_I32 gX_RHI_Tex_Storage2D(gX_U32 texId, gX_I32 target, gX_I32 levels,
     gX_I32 internalFormat, gX_U32 w, gX_U32 h)
 {
+    gX_RHI_Validate_SamplerDirty();
     if (gX_TexStorage_Validate(texId, target, levels, w, h, 1) != 0) return -1;
     gX_TexStorage_DrainPending("Storage2D");
     if (texId) glBindTexture((GLenum)target, texId);
@@ -679,6 +699,7 @@ gX_U32 gX_RHI_Tex_CreateMipped2D(gX_U32 w, gX_U32 h, gX_I32 levels,
 }
 
 gX_I0 gX_RHI_Tex_Bind(gX_U32 texId, gX_I32 target) {
+    gX_RHI_Validate_SamplerDirty();
     GX_RHI_CALL_BEGIN("BindTextureRaw", texId, (gX_U32)target, 0);
     glBindTexture((GLenum)target, texId);
     GX_RHI_CALL_END();

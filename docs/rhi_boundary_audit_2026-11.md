@@ -295,5 +295,27 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   with a clean GL error queue. Debug-only and compiled out of
   `GX_LEAN_RELEASE`, so payload/BSS remain 4,192,847 B / 2,704,128 B.
 
+- **2026-11-29 — sampler target/format validation.** `PreDraw` now resolves
+  the active program's sampler uniforms (including array elements), reads each
+  configured unit, and checks the live binding on that unit: unit range, the
+  sampler's expected target (1D/2D/3D/cube/2D array/cube array/2D MS), texture
+  validity, float-versus-integer format class via `GL_TEXTURE_RED_TYPE`, and
+  depth format for shadow samplers. Reports carry the shader uniform name,
+  unit, format/type and draw label, and are deduplicated. The per-program
+  descriptor cache is invalidated by RHI texture/sampler binds, unit-table
+  resets, sampler-uniform uploads and program deletion, so a stable pass is
+  checked once rather than per draw. Cube parameters are queried through
+  `GL_TEXTURE_CUBE_MAP_POSITIVE_X`; `GL_TEXTURE_CUBE_MAP` itself is
+  `GL_INVALID_ENUM` for `glGetTexLevelParameteriv` on the NVIDIA 3.3 path.
+  NVIDIA also rejects an out-of-range sampler upload with `GL_INVALID_VALUE`,
+  so the unit-range branch stays defensive and the GL 3.3 fixture covers
+  missing target, float/uint format and shadow-on-color; the error queue is
+  clean afterwards. The checks are opt-in with `GX_VALIDATE_SAMPLERS=1`
+  (requires `GX_VALIDATE`) because gated shader paths legitimately park
+  samplers on unbound units; a GFX scene run reports the parked CSM array and
+  the unset clustered light grid, matching the engine's own gate comments.
+  Debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS remain
+  4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: buffer/compute ownership, GLES/portability and
 NaN-injection typing.

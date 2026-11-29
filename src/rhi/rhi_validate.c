@@ -32,10 +32,15 @@
 #include "rhi_tex.h"
 #include "../common/log.h"
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 
 // ─── Global enable flag ───
 gX_I1 g_rhiValidateEnabled = 0;
 gX_I1 g_rhiValidateStrict = 0;
+#ifndef GX_LEAN_RELEASE
+gX_I1 g_rhiValidateSamplers = 0;
+#endif
 
 // ─── NaN check helpers ───
 gX_I1 gX_RHI_Validate_IsNaN(gX_F32 value)
@@ -183,6 +188,442 @@ static gX_I1 gX_Validate_Textures(gX_I0)
     return ok;
 }
 
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I171 — resolve the active program's sampler uniforms and verify the
+//    live unit's target/format; the descriptor cache is invalidated by RHI
+//    binds, sampler-uniform uploads and program deletion.
+// ─── Sampler target/format validation ───
+typedef enum {
+    GX_VALIDATE_SAMPLER_FLOAT = 0,
+    GX_VALIDATE_SAMPLER_INT,
+    GX_VALIDATE_SAMPLER_UINT,
+    GX_VALIDATE_SAMPLER_SHADOW
+} gX_ValidateSamplerClass;
+
+typedef struct {
+    GLint location;
+    GLint size;
+    GLenum type;
+    gX_I8 name[96];
+} gX_ValidateSamplerUniform;
+
+#define GX_VALIDATE_SAMPLER_MAX 32
+#define GX_VALIDATE_SAMPLER_WARN_MAX 64
+
+typedef struct {
+    GLuint program;
+    GLint count;
+    gX_I1 valid;
+    gX_I1 checked;
+    gX_I1 ok;
+    gX_U64 epoch;
+    gX_ValidateSamplerUniform items[GX_VALIDATE_SAMPLER_MAX];
+} gX_ValidateSamplerCache;
+
+static gX_ValidateSamplerCache s_samplerCache;
+static gX_U64 s_samplerEpoch = 1;
+static gX_U32 s_samplerWarned[GX_VALIDATE_SAMPLER_WARN_MAX];
+static gX_I32 s_samplerWarnedCount;
+static gX_I1 s_samplerOverflowWarned;
+static gX_I1 s_samplerWasEnabled;
+
+static gX_I1 gX_Validate_SamplerShape(GLenum type, GLenum *target,
+    GLenum *binding, gX_ValidateSamplerClass *cls)
+{
+    *target = 0;
+    *binding = 0;
+    *cls = GX_VALIDATE_SAMPLER_FLOAT;
+    switch (type) {
+        case GL_SAMPLER_1D:
+            *target = GL_TEXTURE_1D; *binding = GL_TEXTURE_BINDING_1D;
+            return 1;
+        case GL_SAMPLER_2D:
+            *target = GL_TEXTURE_2D; *binding = GL_TEXTURE_BINDING_2D;
+            return 1;
+        case GL_SAMPLER_3D:
+            *target = GL_TEXTURE_3D; *binding = GL_TEXTURE_BINDING_3D;
+            return 1;
+        case GL_SAMPLER_CUBE:
+            *target = GL_TEXTURE_CUBE_MAP;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP;
+            return 1;
+        case GL_SAMPLER_2D_SHADOW:
+            *target = GL_TEXTURE_2D; *binding = GL_TEXTURE_BINDING_2D;
+            *cls = GX_VALIDATE_SAMPLER_SHADOW;
+            return 1;
+        case GL_SAMPLER_2D_ARRAY:
+            *target = GL_TEXTURE_2D_ARRAY;
+            *binding = GL_TEXTURE_BINDING_2D_ARRAY;
+            return 1;
+        case GL_SAMPLER_2D_ARRAY_SHADOW:
+            *target = GL_TEXTURE_2D_ARRAY;
+            *binding = GL_TEXTURE_BINDING_2D_ARRAY;
+            *cls = GX_VALIDATE_SAMPLER_SHADOW;
+            return 1;
+        case GL_SAMPLER_CUBE_SHADOW:
+            *target = GL_TEXTURE_CUBE_MAP;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP;
+            *cls = GX_VALIDATE_SAMPLER_SHADOW;
+            return 1;
+        case GL_SAMPLER_CUBE_MAP_ARRAY:
+            *target = GL_TEXTURE_CUBE_MAP_ARRAY;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP_ARRAY;
+            return 1;
+        case GL_SAMPLER_CUBE_MAP_ARRAY_SHADOW:
+            *target = GL_TEXTURE_CUBE_MAP_ARRAY;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP_ARRAY;
+            *cls = GX_VALIDATE_SAMPLER_SHADOW;
+            return 1;
+        case GL_SAMPLER_2D_MULTISAMPLE:
+            *target = GL_TEXTURE_2D_MULTISAMPLE;
+            *binding = GL_TEXTURE_BINDING_2D_MULTISAMPLE;
+            return 1;
+        case GL_INT_SAMPLER_1D:
+            *target = GL_TEXTURE_1D; *binding = GL_TEXTURE_BINDING_1D;
+            *cls = GX_VALIDATE_SAMPLER_INT;
+            return 1;
+        case GL_INT_SAMPLER_2D:
+            *target = GL_TEXTURE_2D; *binding = GL_TEXTURE_BINDING_2D;
+            *cls = GX_VALIDATE_SAMPLER_INT;
+            return 1;
+        case GL_INT_SAMPLER_3D:
+            *target = GL_TEXTURE_3D; *binding = GL_TEXTURE_BINDING_3D;
+            *cls = GX_VALIDATE_SAMPLER_INT;
+            return 1;
+        case GL_INT_SAMPLER_CUBE:
+            *target = GL_TEXTURE_CUBE_MAP;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP;
+            *cls = GX_VALIDATE_SAMPLER_INT;
+            return 1;
+        case GL_INT_SAMPLER_2D_ARRAY:
+            *target = GL_TEXTURE_2D_ARRAY;
+            *binding = GL_TEXTURE_BINDING_2D_ARRAY;
+            *cls = GX_VALIDATE_SAMPLER_INT;
+            return 1;
+        case GL_INT_SAMPLER_CUBE_MAP_ARRAY:
+            *target = GL_TEXTURE_CUBE_MAP_ARRAY;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP_ARRAY;
+            *cls = GX_VALIDATE_SAMPLER_INT;
+            return 1;
+        case GL_INT_SAMPLER_2D_MULTISAMPLE:
+            *target = GL_TEXTURE_2D_MULTISAMPLE;
+            *binding = GL_TEXTURE_BINDING_2D_MULTISAMPLE;
+            *cls = GX_VALIDATE_SAMPLER_INT;
+            return 1;
+        case GL_UNSIGNED_INT_SAMPLER_1D:
+            *target = GL_TEXTURE_1D; *binding = GL_TEXTURE_BINDING_1D;
+            *cls = GX_VALIDATE_SAMPLER_UINT;
+            return 1;
+        case GL_UNSIGNED_INT_SAMPLER_2D:
+            *target = GL_TEXTURE_2D; *binding = GL_TEXTURE_BINDING_2D;
+            *cls = GX_VALIDATE_SAMPLER_UINT;
+            return 1;
+        case GL_UNSIGNED_INT_SAMPLER_3D:
+            *target = GL_TEXTURE_3D; *binding = GL_TEXTURE_BINDING_3D;
+            *cls = GX_VALIDATE_SAMPLER_UINT;
+            return 1;
+        case GL_UNSIGNED_INT_SAMPLER_CUBE:
+            *target = GL_TEXTURE_CUBE_MAP;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP;
+            *cls = GX_VALIDATE_SAMPLER_UINT;
+            return 1;
+        case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
+            *target = GL_TEXTURE_2D_ARRAY;
+            *binding = GL_TEXTURE_BINDING_2D_ARRAY;
+            *cls = GX_VALIDATE_SAMPLER_UINT;
+            return 1;
+        case GL_UNSIGNED_INT_SAMPLER_CUBE_MAP_ARRAY:
+            *target = GL_TEXTURE_CUBE_MAP_ARRAY;
+            *binding = GL_TEXTURE_BINDING_CUBE_MAP_ARRAY;
+            *cls = GX_VALIDATE_SAMPLER_UINT;
+            return 1;
+        case GL_UNSIGNED_INT_SAMPLER_2D_MULTISAMPLE:
+            *target = GL_TEXTURE_2D_MULTISAMPLE;
+            *binding = GL_TEXTURE_BINDING_2D_MULTISAMPLE;
+            *cls = GX_VALIDATE_SAMPLER_UINT;
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static const gX_I8 *gX_Validate_SamplerClassName(gX_ValidateSamplerClass cls)
+{
+    switch (cls) {
+        case GX_VALIDATE_SAMPLER_INT: return "int";
+        case GX_VALIDATE_SAMPLER_UINT: return "uint";
+        case GX_VALIDATE_SAMPLER_SHADOW: return "shadow";
+        default: return "float";
+    }
+}
+
+static const gX_I8 *gX_Validate_TargetName(GLenum target)
+{
+    switch (target) {
+        case GL_TEXTURE_1D: return "1D";
+        case GL_TEXTURE_2D: return "2D";
+        case GL_TEXTURE_3D: return "3D";
+        case GL_TEXTURE_CUBE_MAP: return "cube";
+        case GL_TEXTURE_2D_ARRAY: return "2D array";
+        case GL_TEXTURE_CUBE_MAP_ARRAY: return "cube array";
+        case GL_TEXTURE_2D_MULTISAMPLE: return "2D multisample";
+        default: return "unknown";
+    }
+}
+
+static GLenum gX_Validate_SamplerQueryTarget(GLenum target)
+{
+    if (target == GL_TEXTURE_CUBE_MAP) return GL_TEXTURE_CUBE_MAP_POSITIVE_X;
+    return target;
+}
+
+static gX_I1 gX_Validate_SamplerDepthFormat(GLint format)
+{
+    switch (format) {
+        case GL_DEPTH_COMPONENT:
+        case GL_DEPTH_COMPONENT16:
+        case GL_DEPTH_COMPONENT24:
+        case GL_DEPTH_COMPONENT32:
+        case GL_DEPTH_COMPONENT32F:
+        case GL_DEPTH24_STENCIL8:
+        case GL_DEPTH32F_STENCIL8:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static gX_I0 gX_Validate_SamplerReport(GLuint program, GLint location,
+    gX_U32 kind, GLint unit, const gX_I8 *text)
+{
+    gX_U32 unitKey = unit < 0 ? 0xFFFFFFFFu : (gX_U32)unit;
+    gX_U32 key = (gX_U32)program * 2654435761u
+        ^ (gX_U32)location * 40503u ^ unitKey * 31u ^ kind;
+    for (gX_I32 i = 0; i < s_samplerWarnedCount; i++) {
+        if (s_samplerWarned[i] == key) return;
+    }
+    if (s_samplerWarnedCount < GX_VALIDATE_SAMPLER_WARN_MAX)
+        s_samplerWarned[s_samplerWarnedCount++] = key;
+    const gX_I8 *hint = gX_RHI_Hint_For((const gX_I8 *)"RHI_VALIDATE: sampler");
+    if (hint) gX_TraceLog(gX_LOG_WARNING, "%s | %s", text, hint);
+    else gX_TraceLog(gX_LOG_WARNING, "%s", text);
+}
+
+static gX_I0 gX_Validate_SamplerLabel(
+    const gX_ValidateSamplerUniform *item, GLint element, gX_I8 *out,
+    gX_I32 outSize)
+{
+    if (item->size > 1)
+        snprintf((char *)out, (size_t)outSize, "%s[%d]", item->name, element);
+    else
+        snprintf((char *)out, (size_t)outSize, "%s", item->name);
+}
+
+static gX_I0 gX_Validate_SamplerRebuild(GLuint program, GLint uniformCount)
+{
+    s_samplerCache.program = program;
+    s_samplerCache.count = 0;
+    s_samplerCache.valid = 0;
+    s_samplerCache.checked = 0;
+    s_samplerCache.ok = 1;
+    s_samplerCache.epoch = 0;
+    for (GLint i = 0; i < uniformCount; i++) {
+        gX_I8 name[96] = {0};
+        GLint size = 0;
+        GLenum type = 0;
+        GLenum target = 0;
+        GLenum binding = 0;
+        gX_ValidateSamplerClass cls = GX_VALIDATE_SAMPLER_FLOAT;
+        glGetActiveUniform(program, (GLuint)i, (GLsizei)sizeof(name), NULL,
+            &size, &type, (GLchar *)name);
+        if (!gX_Validate_SamplerShape(type, &target, &binding, &cls))
+            continue;
+        if (s_samplerCache.count >= GX_VALIDATE_SAMPLER_MAX) {
+            if (!s_samplerOverflowWarned) {
+                s_samplerOverflowWarned = 1;
+                gX_TraceLog(gX_LOG_WARNING,
+                    "RHI_VALIDATE: sampler cache full at %d uniforms; "
+                    "remaining samplers are not checked",
+                    GX_VALIDATE_SAMPLER_MAX);
+            }
+            break;
+        }
+        GLint location = glGetUniformLocation(program, name);
+        if (location < 0) continue;
+        gX_ValidateSamplerUniform *item =
+            &s_samplerCache.items[s_samplerCache.count++];
+        item->location = location;
+        item->size = size > 0 ? size : 1;
+        item->type = type;
+        snprintf((char *)item->name, sizeof(item->name), "%s", name);
+        gX_I8 *bracket = strrchr((char *)item->name, '[');
+        if (bracket && strcmp(bracket, "[0]") == 0) *bracket = 0;
+    }
+    s_samplerCache.valid = 1;
+}
+
+gX_I0 gX_RHI_Validate_SamplerDirty(void)
+{
+    s_samplerEpoch++;
+}
+
+gX_I0 gX_RHI_Validate_SamplerUniformChanged(gX_I32 location, gX_I32 count)
+{
+    if (!g_rhiValidateSamplers || !g_rhiValidateEnabled
+        || !s_samplerCache.valid || s_samplerCache.count == 0 || count <= 0)
+        return;
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if ((GLuint)program != s_samplerCache.program) return;
+    for (gX_I32 i = 0; i < s_samplerCache.count; i++) {
+        GLint base = s_samplerCache.items[i].location;
+        GLint size = s_samplerCache.items[i].size;
+        if (location < base + size && location + count > base) {
+            s_samplerEpoch++;
+            return;
+        }
+    }
+}
+
+gX_I0 gX_RHI_Validate_ProgramDeleted(gX_U32 program)
+{
+    if (!s_samplerCache.valid || s_samplerCache.program != (GLuint)program)
+        return;
+    s_samplerCache.valid = 0;
+    s_samplerCache.checked = 0;
+    s_samplerCache.epoch = 0;
+    s_samplerEpoch++;
+}
+
+gX_I1 gX_RHI_Validate_Samplers(const gX_I8 *label)
+{
+    if (!g_rhiValidateSamplers || !g_rhiValidateEnabled) {
+        s_samplerWasEnabled = 0;
+        return 1;
+    }
+    if (!s_samplerWasEnabled) {
+        s_samplerWasEnabled = 1;
+        s_samplerEpoch++;
+    }
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if (program == 0) return 1;
+    if (!s_samplerCache.valid || s_samplerCache.program != (GLuint)program) {
+        if (!glIsProgram((GLuint)program)) return 1;
+        GLint uniformCount = 0;
+        glGetProgramiv((GLuint)program, GL_ACTIVE_UNIFORMS, &uniformCount);
+        gX_Validate_SamplerRebuild((GLuint)program, uniformCount);
+    }
+    if (s_samplerCache.checked && s_samplerCache.epoch == s_samplerEpoch)
+        return s_samplerCache.ok;
+
+    gX_U64 epoch = s_samplerEpoch;
+    GLint maxUnits = 0;
+    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &maxUnits);
+    GLint activeUnit = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &activeUnit);
+    GLint savedUnit = activeUnit;
+    gX_I1 ok = 1;
+    for (gX_I32 i = 0; i < s_samplerCache.count; i++) {
+        gX_ValidateSamplerUniform *item = &s_samplerCache.items[i];
+        GLenum target = 0;
+        GLenum bindingPname = 0;
+        gX_ValidateSamplerClass cls = GX_VALIDATE_SAMPLER_FLOAT;
+        gX_Validate_SamplerShape(item->type, &target, &bindingPname, &cls);
+        for (GLint element = 0; element < item->size; element++) {
+            GLint location = item->location + element;
+            GLint unit = -1;
+            gX_I8 samplerName[96] = {0};
+            gX_I8 text[320] = {0};
+            gX_Validate_SamplerLabel(item, element, samplerName,
+                (gX_I32)sizeof(samplerName));
+            glGetUniformiv((GLuint)program, location, &unit);
+            if (unit < 0 || unit >= maxUnits) {
+                snprintf((char *)text, sizeof(text),
+                    "RHI_VALIDATE: sampler '%s' unit=%d out of range [0,%d) "
+                    "before draw '%s'", samplerName, unit, maxUnits,
+                    label ? label : "?");
+                gX_Validate_SamplerReport((GLuint)program, location, 1, unit,
+                    text);
+                ok = 0;
+                continue;
+            }
+            GLint wantedUnit = GL_TEXTURE0 + unit;
+            if (activeUnit != wantedUnit) {
+                glActiveTexture((GLenum)wantedUnit);
+                activeUnit = wantedUnit;
+            }
+            GLint binding = 0;
+            glGetIntegerv(bindingPname, &binding);
+            if (binding == 0) {
+                snprintf((char *)text, sizeof(text),
+                    "RHI_VALIDATE: sampler '%s' unit=%d expects a %s texture "
+                    "but none is bound before draw '%s'", samplerName, unit,
+                    gX_Validate_TargetName(target), label ? label : "?");
+                gX_Validate_SamplerReport((GLuint)program, location, 2, unit,
+                    text);
+                ok = 0;
+                continue;
+            }
+            GLboolean isTexture = glIsTexture((GLuint)binding);
+            if (!isTexture) {
+                snprintf((char *)text, sizeof(text),
+                    "RHI_VALIDATE: sampler '%s' unit=%d bound texture %d is "
+                    "not valid (deleted?) before draw '%s'", samplerName, unit,
+                    binding, label ? label : "?");
+                gX_Validate_SamplerReport((GLuint)program, location, 3, unit,
+                    text);
+                ok = 0;
+                continue;
+            }
+            GLint internalFormat = 0;
+            GLenum queryTarget = gX_Validate_SamplerQueryTarget(target);
+            glGetTexLevelParameteriv(queryTarget, 0, GL_TEXTURE_INTERNAL_FORMAT,
+                &internalFormat);
+            if (cls == GX_VALIDATE_SAMPLER_SHADOW) {
+                if (!gX_Validate_SamplerDepthFormat(internalFormat)) {
+                    snprintf((char *)text, sizeof(text),
+                        "RHI_VALIDATE: sampler '%s' unit=%d shadow sampler "
+                        "on non-depth format 0x%x before draw '%s'",
+                        samplerName, unit, internalFormat,
+                        label ? label : "?");
+                    gX_Validate_SamplerReport((GLuint)program, location, 4,
+                        unit, text);
+                    ok = 0;
+                }
+                continue;
+            }
+            GLint redType = 0;
+            glGetTexLevelParameteriv(queryTarget, 0, GL_TEXTURE_RED_TYPE,
+                &redType);
+            if (redType == 0) continue;
+            gX_I1 mismatch = 0;
+            if (cls == GX_VALIDATE_SAMPLER_FLOAT)
+                mismatch = redType == GL_INT || redType == GL_UNSIGNED_INT;
+            else if (cls == GX_VALIDATE_SAMPLER_INT)
+                mismatch = redType != GL_INT;
+            else if (cls == GX_VALIDATE_SAMPLER_UINT)
+                mismatch = redType != GL_UNSIGNED_INT;
+            if (mismatch) {
+                snprintf((char *)text, sizeof(text),
+                    "RHI_VALIDATE: sampler '%s' unit=%d %s sampler on format "
+                    "0x%x (red type 0x%x) before draw '%s'", samplerName, unit,
+                    gX_Validate_SamplerClassName(cls), internalFormat, redType,
+                    label ? label : "?");
+                gX_Validate_SamplerReport((GLuint)program, location, 5, unit,
+                    text);
+                ok = 0;
+            }
+        }
+    }
+    if (activeUnit != savedUnit) glActiveTexture((GLenum)savedUnit);
+    s_samplerCache.epoch = epoch;
+    s_samplerCache.checked = 1;
+    s_samplerCache.ok = ok;
+    return ok;
+}
+#endif
+
 // ─── NaN injection test — deliberately set float uniforms to NaN ───
 //   Used to verify that NaN detection works. Only runs when validation is enabled.
 gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program)
@@ -258,6 +699,7 @@ gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label)
     if (!gX_Validate_FBO((gX_U32)drawFbo)) ok = 0;
     if (!gX_Validate_Viewport((gX_U32)drawFbo, label)) ok = 0;
     if (!gX_Validate_Textures()) ok = 0;
+    if (!gX_RHI_Validate_Samplers(label)) ok = 0;
 
     if (!ok && g_rhiValidateStrict) {
         gX_RHI_Debug_BudgetObserveReject(label);

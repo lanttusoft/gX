@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "common/types.h"
+
 #define FAKE_MAX_TEXTURES 512
 #define FAKE_MAX_FBOS 256
 #define FAKE_MAX_RBOS 128
@@ -621,4 +623,20 @@ void glClear(GLbitfield mask)
 void glViewport(GLint x, GLint y, GLsizei width, GLsizei height)
 {
     (void)x; (void)y; (void)width; (void)height;
+}
+
+/* The fake backend has no sampler/format state; rhi_tex.c only needs the
+   cache-invalidation hooks linked. */
+gX_I0 gX_RHI_Validate_SamplerDirty(void)
+{
+}
+
+gX_I0 gX_RHI_Validate_SamplerUniformChanged(gX_I32 location, gX_I32 count)
+{
+    (void)location; (void)count;
+}
+
+gX_I0 gX_RHI_Validate_ProgramDeleted(gX_U32 program)
+{
+    (void)program;
 }
