@@ -27,7 +27,8 @@ you need the engine call stack. `GX_GL_CALL_TRACE=1` additionally dumps the
 active RHI call and the preceding event-ring entries on the first error or
 pending-error observation (`RHI_TRACE_FIRST`). `GX_GL_ERROR_BUDGET=1` reports
 nonzero per-pass and per-frame `RHI_BUDGET` totals, including the outside-pass
-bucket.
+bucket. `GX_GL_MESSAGE_RING=N` plus `GX_GL_MESSAGE_EXPORT=<path>` keeps the raw
+callback messages (before dedup) and writes them as JSONL at shutdown.
 
 ## Table
 

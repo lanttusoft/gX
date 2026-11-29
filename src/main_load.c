@@ -535,6 +535,7 @@ gX_I32 gX_Load(gX_I0) {
     if (maindata.backendLoaded) {
         gX_RHI_Debug_TraceInit();
         gX_RHI_Debug_BudgetInit();
+        gX_RHI_Debug_MessageInit();
         if (!arguments.noGlDebug) gX_RHI_Debug_Init();
     }
     //opencode: native desktop GL 3.x requires its legacy-GLSL preprocessor

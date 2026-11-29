@@ -49,6 +49,7 @@
 #include "module/module.h"
 
 #include "common/log.h"
+#include "rhi/rhi_debug.h"
 
 static gX_I32 gX_Backend_DeInit(gX_I0) {
     gX_I32 errors = 0;
@@ -111,6 +112,7 @@ gX_I32 gX_Unload(gX_I0) {
     GX_UNLOAD_NOTE(gX_Input_Unload());
     
     gX_Shader_Trace_Shutdown();
+    gX_RHI_Debug_MessageShutdown();
     GX_UNLOAD_NOTE(gX_Backend_DeInit());
     
     gX_TraceLog_MAIN(gX_LOG_INFO,"Unloading done");

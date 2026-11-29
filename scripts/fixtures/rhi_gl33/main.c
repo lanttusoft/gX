@@ -494,6 +494,57 @@ static void test_rhi_call_trace(void)
         "call trace raised a GL error");
 }
 
+static void test_message_ring(void)
+{
+    const gX_I8 *path = (const gX_I8 *)"/tmp/opencode/rhi_message_test.jsonl";
+    setenv("GX_GL_MESSAGE_RING", "4", 1);
+    setenv("GX_GL_MESSAGE_EXPORT", (const char *)path, 1);
+    gX_RHI_Debug_MessageInit();
+    gX_RHI_Debug_BudgetBeginFrame(3);
+    gX_RHI_Debug_PushGroup("msg_group");
+    for (gX_U32 i = 0; i < 6; i++) {
+        gX_I8 text[32];
+        snprintf((char *)text, sizeof(text), "message %u", i);
+        gX_RHI_Debug_MessageRecord(GL_DEBUG_SOURCE_API,
+            GL_DEBUG_TYPE_ERROR, 40u + i, GL_DEBUG_SEVERITY_HIGH, text);
+    }
+    gX_RHI_Debug_PopGroup();
+    EXPECT(gX_RHI_Debug_MessageCount() == 4,
+        "message ring count is %u, want 4",
+        gX_RHI_Debug_MessageCount());
+    const gX_RHI_DebugMessage *first = gX_RHI_Debug_MessageAt(0);
+    EXPECT(first && first->sequence == 2
+        && strcmp(first->text, "message 2") == 0,
+        "message ring wrap lost the oldest retained entry");
+    EXPECT(first && first->frame == 3,
+        "message ring frame is %llu, want 3",
+        first ? (unsigned long long)first->frame : 0);
+    EXPECT(first && strcmp(first->group, "msg_group") == 0,
+        "message ring group lost");
+
+    gX_RHI_Debug_MessageRecord(GL_DEBUG_SOURCE_API, GL_DEBUG_TYPE_ERROR,
+        99, GL_DEBUG_SEVERITY_HIGH, "quote \"x\"");
+    EXPECT(gX_RHI_Debug_MessageExport(path) == 1,
+        "message ring export failed");
+    FILE *file = fopen((const char *)path, "rb");
+    gX_I8 buffer[2048] = {0};
+    size_t read = file ? fread(buffer, 1, sizeof(buffer) - 1, file) : 0;
+    if (file) fclose(file);
+    EXPECT(read > 0, "message ring export is empty");
+    EXPECT(strstr((char *)buffer, "\"seq\":3") != NULL,
+        "message ring export lost logical order");
+    EXPECT(strstr((char *)buffer, "\"group\":\"msg_group\"") != NULL,
+        "message ring export lost the group");
+    EXPECT(strstr((char *)buffer, "quote \\\"x\\\"") != NULL,
+        "message ring export did not escape quotes");
+    remove((const char *)path);
+    unsetenv("GX_GL_MESSAGE_EXPORT");
+    unsetenv("GX_GL_MESSAGE_RING");
+    gX_RHI_Debug_MessageShutdown();
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "message ring raised a GL error");
+}
+
 static void test_error_budget(void)
 {
     setenv("GX_GL_ERROR_BUDGET", "1", 1);
@@ -643,6 +694,7 @@ int main(void)
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
     test_rhi_call_trace();
+    test_message_ring();
     test_error_budget();
     test_debug_group_attribution();
     test_tex_query_preserves_binding();

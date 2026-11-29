@@ -28,6 +28,7 @@ GL_DRAW = (ROOT / "src/rhi/gl_draw.c").read_text()
 SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
 MAIN_LOAD = (ROOT / "src/main_load.c").read_text()
 MAIN_LOOP = (ROOT / "src/main_loop.c").read_text()
+MAIN_UNLOAD = (ROOT / "src/main_unload.c").read_text()
 GFX_DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
 GFX_PIPELINE = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
@@ -176,6 +177,18 @@ class RhiBoundaryContract(unittest.TestCase):
         gl33 = GL33_MAIN.read_text()
         self.assertIn("test_error_budget", gl33)
         self.assertIn("RHI_BUDGET", GL33_GATE.read_text())
+
+    def test_structured_gl_message_ring(self):
+        for token in ("GX_GL_MESSAGE_RING", "GX_GL_MESSAGE_EXPORT",
+                      "gX_RHI_Debug_MessageRecord",
+                      "gX_RHI_Debug_MessageExport",
+                      "gX_Debug_JsonEscape", "RHI_MESSAGE export=%s"):
+            self.assertIn(token, RHI_DEBUG)
+        self.assertIn("gX_RHI_Debug_MessageInit", MAIN_LOAD)
+        self.assertIn("gX_RHI_Debug_MessageShutdown", MAIN_UNLOAD)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_message_ring", gl33)
+        self.assertIn("message-ring", GL33_GATE.read_text())
 
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(

@@ -88,6 +88,12 @@ on-screen `gX_Msg` feed. Env hooks:
   pending-error observations and strict rejects are separate, and the frame
   summary includes the outside-pass bucket. Debug-only and compiled out of
   `GX_LEAN_RELEASE`.
+- `GX_GL_MESSAGE_RING=N` keeps a bounded opt-in heap ring of raw GL callback
+  messages, captured before dedup with source/type/id/severity/frame/group,
+  active call and truncated text. `GX_GL_MESSAGE_EXPORT=<path>` writes the
+  retained messages as JSONL at normal shutdown; `gX_RHI_Debug_MessageExport`
+  can also be called explicitly. Debug-only and compiled out of
+  `GX_LEAN_RELEASE`.
 
 `--logLevel` accepts named thresholds as well as the numeric enum:
 `trace5`/`trace4`/`trace3`/`trace2`/`trace`, `debug`, `info`, `notice`,

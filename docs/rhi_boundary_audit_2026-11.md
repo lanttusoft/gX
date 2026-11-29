@@ -265,5 +265,14 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   budget is debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS
   remain 4,192,847 B / 2,704,128 B.
 
+- **2026-11-29 — structured GL-message ring.** `GX_GL_MESSAGE_RING=N` allocates
+  a bounded opt-in heap ring (up to 128) and records raw callback messages
+  before dedup: frame, sequence, source, type, id, severity, group, active call
+  and truncated text. `GX_GL_MESSAGE_EXPORT=<path>` writes JSONL at normal
+  shutdown, or `gX_RHI_Debug_MessageExport` can be called explicitly; JSON
+  control/quote escaping is covered by the GL 3.3 fixture. The ring is
+  debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS remain
+  4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: buffer/compute ownership, GLES/portability and
 NaN-injection typing.

@@ -103,6 +103,37 @@ gX_I0 gX_RHI_Debug_BudgetObserveReject(const gX_I8 *label);
 #define gX_RHI_Debug_BudgetObserveReject(label) ((void)0)
 #endif
 
+// ─── Structured GL-message ring (GX_GL_MESSAGE_RING=N) ───
+//ai: GX-I171 — bounded opt-in heap ring captured before dedup. Export writes
+//    one JSON object per retained message; text is truncated, not filtered.
+//    GX_GL_MESSAGE_EXPORT=<path> exports at normal shutdown.
+#ifndef GX_LEAN_RELEASE
+#define gX_RHI_DEBUG_MESSAGE_TEXT 96
+#define gX_RHI_DEBUG_MESSAGE_NAME 32
+typedef struct {
+    gX_U64 frame;
+    gX_U32 sequence;
+    gX_U32 source;
+    gX_U32 type;
+    gX_U32 id;
+    gX_U32 severity;
+    gX_I8 group[gX_RHI_DEBUG_MESSAGE_NAME];
+    gX_I8 call[gX_RHI_DEBUG_MESSAGE_NAME];
+    gX_I8 text[gX_RHI_DEBUG_MESSAGE_TEXT];
+} gX_RHI_DebugMessage;
+gX_I0 gX_RHI_Debug_MessageInit(gX_I0);
+gX_I0 gX_RHI_Debug_MessageRecord(gX_U32 source, gX_U32 type, gX_U32 id,
+    gX_U32 severity, const gX_I8 *text);
+gX_U32 gX_RHI_Debug_MessageCount(gX_I0);
+const gX_RHI_DebugMessage *gX_RHI_Debug_MessageAt(gX_U32 logicalIndex);
+gX_I1 gX_RHI_Debug_MessageExport(const gX_I8 *path);
+gX_I0 gX_RHI_Debug_MessageShutdown(gX_I0);
+#else
+#define gX_RHI_Debug_MessageInit() ((gX_I0)0)
+#define gX_RHI_Debug_MessageRecord(source, type, id, severity, text) ((void)0)
+#define gX_RHI_Debug_MessageShutdown() ((gX_I0)0)
+#endif
+
 // ─── Object labeling (names visible in RenderDoc/NSight) ───
 // identifier: the GL object name (e.g., texture ID, program ID, FBO ID)
 // glEnum: the object type (gX_RHI_TEXTURE, gX_RHI_PROGRAM, gX_RHI_FRAMEBUFFER, gX_RHI_BUFFER, etc.)

@@ -74,6 +74,13 @@ static gX_U32 s_budgetPassPending, s_budgetPassRejects;
 static gX_U32 s_budgetStartErrors, s_budgetStartWarnings;
 static gX_U32 s_budgetStartPending, s_budgetStartRejects;
 static gX_U32 s_budgetPassDepth = 0;
+static gX_U64 s_debugFrame = 0;
+
+static gX_RHI_DebugMessage *s_messages = NULL;
+static gX_U32 s_messageCap = 0;
+static gX_U32 s_messageCount = 0;
+static gX_U32 s_messageHead = 0;
+static gX_U32 s_messageSeq = 0;
 #endif
 typedef struct GX_GlDebugDedupEntry {
     gX_U32 source;
@@ -160,6 +167,8 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
     const gX_I8 *group = gX_RHI_Debug_CurrentGroup();
     gX_U32 groupHash = gX_Debug_GroupHash(group);
     gX_RHI_Debug_BudgetObserveError((gX_U32)type, (gX_U32)severity);
+    gX_RHI_Debug_MessageRecord((gX_U32)source, (gX_U32)type, id,
+        (gX_U32)severity, (const gX_I8 *)message);
 #ifndef GX_LEAN_RELEASE
     if (type == GL_DEBUG_TYPE_ERROR || severity == GL_DEBUG_SEVERITY_HIGH)
         gX_RHI_Debug_TraceFirst("gl_debug", id, (const gX_I8 *)message);
@@ -383,6 +392,7 @@ gX_I0 gX_RHI_Debug_BudgetInit(gX_I0)
 
 gX_I0 gX_RHI_Debug_BudgetBeginFrame(gX_U64 frame)
 {
+    s_debugFrame = frame;
     if (!s_budgetEnabled) return;
     s_budgetFrame = frame;
     s_budgetErrors = s_budgetWarnings = 0;
@@ -463,6 +473,132 @@ gX_I0 gX_RHI_Debug_BudgetObserveReject(const gX_I8 *label)
 {
     (void)label;
     if (s_budgetEnabled) s_budgetRejects++;
+}
+
+gX_I0 gX_RHI_Debug_MessageInit(gX_I0)
+{
+    if (s_messages) return;
+    const gX_I8 *ring = getenv("GX_GL_MESSAGE_RING");
+    const gX_I8 *exportPath = getenv("GX_GL_MESSAGE_EXPORT");
+    if ((!ring || !ring[0]) && (!exportPath || !exportPath[0])) return;
+    gX_U32 cap = 64;
+    if (ring && ring[0]) {
+        gX_I32 requested = atoi((const char *)ring);
+        if (requested > 0) cap = (gX_U32)requested;
+    }
+    if (cap > 128) cap = 128;
+    s_messages = (gX_RHI_DebugMessage *)calloc(cap, sizeof(*s_messages));
+    if (!s_messages) {
+        gX_TraceLog(gX_LOG_WARNING, "RHI_MESSAGE: ring allocation failed");
+        return;
+    }
+    s_messageCap = cap;
+    s_messageCount = 0;
+    s_messageHead = 0;
+    s_messageSeq = 0;
+}
+
+gX_I0 gX_RHI_Debug_MessageRecord(gX_U32 source, gX_U32 type, gX_U32 id,
+    gX_U32 severity, const gX_I8 *text)
+{
+    if (!s_messages || s_messageCap == 0) return;
+    gX_RHI_DebugMessage *message = &s_messages[s_messageHead];
+    message->frame = s_debugFrame;
+    message->sequence = s_messageSeq++;
+    message->source = source;
+    message->type = type;
+    message->id = id;
+    message->severity = severity;
+    snprintf((char *)message->group, sizeof(message->group), "%s",
+        (const char *)gX_RHI_Debug_CurrentGroup());
+    snprintf((char *)message->call, sizeof(message->call), "%s",
+        s_activeCall.valid ? (const char *)s_activeCall.label : "-");
+    snprintf((char *)message->text, sizeof(message->text), "%s",
+        text ? (const char *)text : "");
+    s_messageHead = (s_messageHead + 1) % s_messageCap;
+    if (s_messageCount < s_messageCap) s_messageCount++;
+}
+
+gX_U32 gX_RHI_Debug_MessageCount(gX_I0)
+{
+    return s_messageCount;
+}
+
+const gX_RHI_DebugMessage *gX_RHI_Debug_MessageAt(gX_U32 logicalIndex)
+{
+    if (!s_messages || logicalIndex >= s_messageCount) return NULL;
+    gX_U32 start = (s_messageHead + s_messageCap - s_messageCount)
+        % s_messageCap;
+    return &s_messages[(start + logicalIndex) % s_messageCap];
+}
+
+static gX_I1 gX_Debug_JsonEscape(FILE *file, const gX_I8 *text)
+{
+    if (!file) return 0;
+    if (!text) text = (const gX_I8 *)"";
+    for (const gX_I8 *p = text; *p; p++) {
+        gX_U8 c = (gX_U8)*p;
+        switch (c) {
+            case '"': fputs("\\\"", file); break;
+            case '\\': fputs("\\\\", file); break;
+            case '\n': fputs("\\n", file); break;
+            case '\r': fputs("\\r", file); break;
+            case '\t': fputs("\\t", file); break;
+            default:
+                if (c < 0x20) fprintf(file, "\\u%04x", c);
+                else fputc(c, file);
+                break;
+        }
+    }
+    return 1;
+}
+
+gX_I1 gX_RHI_Debug_MessageExport(const gX_I8 *path)
+{
+    if (!path || !path[0] || !s_messages) return 0;
+    FILE *file = fopen((const char *)path, "wb");
+    if (!file) {
+        gX_TraceLog(gX_LOG_WARNING, "RHI_MESSAGE: cannot open %s", path);
+        return 0;
+    }
+    for (gX_U32 i = 0; i < s_messageCount; i++) {
+        const gX_RHI_DebugMessage *message = gX_RHI_Debug_MessageAt(i);
+        if (!message) continue;
+        fprintf(file,
+            "{\"frame\":%llu,\"seq\":%u,\"source\":%u,\"type\":%u,"
+            "\"id\":%u,\"severity\":%u,\"group\":\"",
+            (unsigned long long)message->frame, message->sequence,
+            message->source, message->type, message->id,
+            message->severity);
+        gX_Debug_JsonEscape(file, message->group);
+        fputs("\",\"call\":\"", file);
+        gX_Debug_JsonEscape(file, message->call);
+        fputs("\",\"text\":\"", file);
+        gX_Debug_JsonEscape(file, message->text);
+        fputs("\"}\n", file);
+    }
+    gX_I1 ok = ferror(file) ? 0 : 1;
+    fclose(file);
+    if (ok) {
+        gX_TraceLog(gX_LOG_NOTICE, "RHI_MESSAGE export=%s count=%u",
+            path, s_messageCount);
+    } else {
+        gX_TraceLog(gX_LOG_WARNING, "RHI_MESSAGE: write failed for %s", path);
+    }
+    return ok;
+}
+
+gX_I0 gX_RHI_Debug_MessageShutdown(gX_I0)
+{
+    const gX_I8 *exportPath = getenv("GX_GL_MESSAGE_EXPORT");
+    if (exportPath && exportPath[0] && s_messages)
+        (void)gX_RHI_Debug_MessageExport(exportPath);
+    free(s_messages);
+    s_messages = NULL;
+    s_messageCap = 0;
+    s_messageCount = 0;
+    s_messageHead = 0;
+    s_messageSeq = 0;
 }
 #endif
 
