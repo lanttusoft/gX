@@ -554,6 +554,42 @@ gX_RenderTexture gX_RenderTexture_Load_HDR(gX_U32 width, gX_U32 height) {
     return gxrt;
 }
 
+//opencode: raylib's RenderTexture2D depth convention (DEPTH_COMPONENT_24BIT).
+#define GX_PIXELFORMAT_DEPTH24 19
+
+//ai: GX-I171 — the public gX_Texture format field is a raylib-compatible
+//    family hint, not a bit-exact storage descriptor. Map exact layouts where
+//    raylib has one; RG16F, R11G11B10F and RGB10_A2 have no exact enum and
+//    use the nearest 16F/8-bit family. Unknown formats return 0 rather than
+//    inventing a layout.
+static gX_I32 gX_Texture_FormatHint(gX_I32 internalFormat)
+{
+    switch (internalFormat) {
+        case gX_RHI_R8:
+            return gX_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE;
+        case gX_RHI_R16F:
+            return gX_PIXELFORMAT_UNCOMPRESSED_R16;
+        case gX_RHI_R32F:
+            return gX_PIXELFORMAT_UNCOMPRESSED_R32;
+        case gX_RHI_RGB8:
+            return gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8;
+        case gX_RHI_RGBA8:
+        case gX_RHI_SRGB8_ALPHA8:
+        case gX_RHI_RGB10_A2:
+            return gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+        case gX_RHI_RG16F:
+        case gX_RHI_R11G11B10F:
+        case gX_RHI_RGBA16F:
+            return gX_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
+        case gX_RHI_RGB16F:
+            return gX_PIXELFORMAT_UNCOMPRESSED_R16G16B16;
+        case gX_RHI_RGBA32F:
+            return gX_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32;
+        default:
+            return 0;
+    }
+}
+
 //ai: format-aware render-target creation. Used by the compression lab's
 //   auxiliary-buffer diet: immutable sized storage, an optional depth
 //   attachment (most fullscreen targets never read one), and an empty
@@ -593,15 +629,13 @@ gX_RenderTexture gX_RenderTexture_Load_Format_Levels(gX_U32 width,
     rt.texture.width = (gX_I32)width;
     rt.texture.height = (gX_I32)height;
     rt.texture.mipmaps = levels < 1 ? 1 : levels;
-    rt.texture.format = (internalFormat == gX_RHI_RGBA8 || internalFormat == gX_RHI_R8)
-        ? PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
-        : PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
+    rt.texture.format = gX_Texture_FormatHint(internalFormat);
     if (depthTex) {
         rt.depth.id = depthTex;
         rt.depth.width = (gX_I32)width;
         rt.depth.height = (gX_I32)height;
         rt.depth.mipmaps = 1;
-        rt.depth.format = 19;
+        rt.depth.format = GX_PIXELFORMAT_DEPTH24;
     }
     gX_Texture_RT_TrackRHI(color);
     gX_RHI_BufferAudit_RegisterTarget(rt.id, color, depthTex, width, height, name);

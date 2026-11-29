@@ -366,6 +366,55 @@ static void test_mutable_mip_storage(void)
     gX_RHI_Tex_Delete(tex);
 }
 
+static void test_formatted_rt_format_labels(void)
+{
+    typedef struct {
+        gX_I32 internal;
+        gX_I32 format;
+        gX_I32 type;
+        gX_I32 expected;
+        const gX_I8 *name;
+    } LabelCase;
+    const LabelCase cases[] = {
+        {gX_RHI_R8, gX_RHI_RED, gX_RHI_UNSIGNED_BYTE,
+            gX_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE, "label_r8"},
+        {gX_RHI_R16F, gX_RHI_RED, gX_RHI_HALF_FLOAT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R16, "label_r16f"},
+        {gX_RHI_R32F, gX_RHI_RED, gX_RHI_FLOAT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R32, "label_r32f"},
+        {gX_RHI_RGB8, gX_RHI_RGB, gX_RHI_UNSIGNED_BYTE,
+            gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8, "label_rgb8"},
+        {gX_RHI_RGBA8, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE,
+            gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, "label_rgba8"},
+        {gX_RHI_SRGB8_ALPHA8, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE,
+            gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, "label_srgb8"},
+        {gX_RHI_RG16F, gX_RHI_RG, gX_RHI_HALF_FLOAT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, "label_rg16f"},
+        {gX_RHI_R11G11B10F, gX_RHI_RGB, gX_RHI_FLOAT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, "label_r11g11b10f"},
+        {gX_RHI_RGB10_A2, gX_RHI_RGBA, gX_RHI_UNSIGNED_INT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, "label_rgb10a2"},
+        {gX_RHI_RGB16F, gX_RHI_RGB, gX_RHI_HALF_FLOAT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R16G16B16, "label_rgb16f"},
+        {gX_RHI_RGBA16F, gX_RHI_RGBA, gX_RHI_HALF_FLOAT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, "label_rgba16f"},
+        {gX_RHI_RGBA32F, gX_RHI_RGBA, gX_RHI_FLOAT,
+            gX_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, "label_rgba32f"},
+    };
+    for (gX_U32 i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const LabelCase *c = &cases[i];
+        gX_RenderTexture rt = gX_RenderTexture_Load_Format_Levels(
+            16, 16, 1, c->internal, c->format, c->type, 0, c->name);
+        EXPECT(rt.id && rt.texture.id, "%s creation failed", c->name);
+        EXPECT(rt.texture.format == c->expected,
+            "%s format hint %d, want %d", c->name, rt.texture.format,
+            c->expected);
+        gX_RenderTexture_Unload(rt);
+    }
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "format-label targets raised a GL error");
+}
+
 static void test_tex_query_preserves_binding(void)
 {
     gX_U32 a = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
@@ -454,6 +503,7 @@ int main(void)
     test_sampler_transitions(caps->maxAnisotropy);
     test_state_roundtrip();
     test_formatted_rt_unload();
+    test_formatted_rt_format_labels();
     test_mutable_mip_storage();
     test_tex_query_preserves_binding();
     test_validation_preserves_texture_binding();

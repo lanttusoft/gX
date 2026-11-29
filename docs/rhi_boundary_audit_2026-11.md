@@ -206,5 +206,16 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   check/check-fast. Lean payload is 4,192,591 B with 1,713 B headroom; BSS is
   unchanged at 2,703,456 B with 1,544 B headroom.
 
-Remaining from the audit: format-label metadata, buffer/compute ownership,
-GLES/portability, validation rejection policy and error attribution.
+- **2026-11-29 — render-target format labels.** `gX_RenderTexture_Load_Format_Levels`
+  now maps sized RHI formats through `gX_Texture_FormatHint` instead of
+  labeling every non-RGBA8/R8 target as RGBA16F. R8, R16F, R32F, RGB8, RGBA8,
+  sRGB8-alpha8, RGB16F, RGBA16F and RGBA32F get exact family labels; RG16F,
+  R11G11B10F and RGB10_A2 use the nearest RGBA16F/RGBA8 family because raylib
+  has no exact enum. Unknown formats publish 0 rather than inventing a layout;
+  the depth attachment keeps raylib's `19` convention. `rhi-gl33-check`
+  creates each target and asserts the published label. Lean payload is
+  4,193,295 B with 1,009 B headroom; BSS remains 2,703,456 B with 1,544 B
+  headroom.
+
+Remaining from the audit: buffer/compute ownership, GLES/portability,
+validation rejection policy and error attribution.

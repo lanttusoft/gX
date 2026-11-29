@@ -125,6 +125,24 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_mutable_mip_storage", gl33)
         self.assertIn("GL_TEXTURE_MAX_LEVEL", gl33)
 
+    def test_render_target_format_labels(self):
+        for token in ("gX_Texture_FormatHint",
+                      "gX_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE",
+                      "gX_PIXELFORMAT_UNCOMPRESSED_R16",
+                      "gX_PIXELFORMAT_UNCOMPRESSED_R32",
+                      "gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8",
+                      "gX_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8",
+                      "gX_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16",
+                      "gX_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32"):
+            self.assertIn(token, TEXTURE)
+        self.assertIn(
+            "rt.texture.format = gX_Texture_FormatHint(internalFormat)",
+            TEXTURE)
+        self.assertIn("GX_PIXELFORMAT_DEPTH24", TEXTURE)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_formatted_rt_format_labels", gl33)
+        self.assertIn("gX_PIXELFORMAT_UNCOMPRESSED_GRAYSCALE", gl33)
+
     def test_fixtures_and_targets_exist(self):
         for path in (FAKE_GATE, GL33_GATE, FAKE_HARNESS, GL33_MAIN,
                      ROOT / "scripts/fixtures/rhi_fake_gl/glad.h",
