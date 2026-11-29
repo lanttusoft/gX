@@ -134,11 +134,15 @@ static gX_I0 gX_Validate_Viewport(gX_U32 drawFbo, const gX_I8 *label)
         GLint texLevel = 0;
         glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
             GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL, &texLevel);
+        //ai: GX-I171 — the probe is diagnostic; restore the active unit's 2D
+        //    binding instead of leaving it cleared.
+        GLint prevTex = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex);
         glBindTexture(GL_TEXTURE_2D, (GLuint)colorTex);
         GLint fboW = 0, fboH = 0;
         glGetTexLevelParameteriv(GL_TEXTURE_2D, texLevel, GL_TEXTURE_WIDTH, &fboW);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, texLevel, GL_TEXTURE_HEIGHT, &fboH);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)prevTex);
         GLenum probeErr = glGetError();
         if (preErr != GL_NO_ERROR) {
             const gX_I8 *hint = gX_RHI_Hint_For("pending GL error");

@@ -21,6 +21,7 @@ FAKE_HARNESS = ROOT / "scripts/fixtures/rhi_fake_gl/harness.c"
 GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
 RHI_TEX = (ROOT / "src/rhi/rhi_tex.c").read_text()
 RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
+RHI_VALIDATE = (ROOT / "src/rhi/rhi_validate.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 
@@ -98,6 +99,18 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_formatted_rt_unload", gl33)
         self.assertIn("gX_RenderTexture_Load_Format_Levels", gl33)
         self.assertIn("gX_RenderTexture_Unload(rt)", gl33)
+
+    def test_validation_and_queries_preserve_bindings(self):
+        self.assertIn("GL_TEXTURE_BINDING_2D", RHI_VALIDATE)
+        self.assertIn("prevTex", RHI_VALIDATE)
+        self.assertIn("gX_TexBindingPname", RHI_TEX)
+        self.assertIn("glGetIntegerv((GLenum)binding, &previous)", RHI_TEX)
+        self.assertIn(
+            "glBindTexture((GLenum)target, (GLuint)previous)", RHI_TEX)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_tex_query_preserves_binding", gl33)
+        self.assertIn("test_validation_preserves_texture_binding", gl33)
+        self.assertIn("g_rhiValidateEnabled", gl33)
 
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(

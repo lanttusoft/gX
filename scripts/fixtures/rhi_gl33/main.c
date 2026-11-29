@@ -29,6 +29,7 @@
 #include "rhi/rhi_state.h"
 #include "rhi/rhi_caps.h"
 #include "rhi/rhi_enums.h"
+#include "rhi/rhi_validate.h"
 #include "rhi/gl_state.h"
 #include "wrappers/texture.h"
 #include "main.h"
@@ -365,6 +366,57 @@ static void test_mutable_mip_storage(void)
     gX_RHI_Tex_Delete(tex);
 }
 
+static void test_tex_query_preserves_binding(void)
+{
+    gX_U32 a = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
+        gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "query_a");
+    gX_U32 b = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
+        gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "query_b");
+    EXPECT(a && b, "query texture creation failed");
+    gX_RHI_Tex_BindOnUnit(b, 0);
+    GLint before = 0, after = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &before);
+    (void)gX_RHI_Tex_GetParam(a, gX_RHI_TEXTURE_2D, GL_TEXTURE_MIN_FILTER);
+    (void)gX_RHI_Tex_GetParamf(a, gX_RHI_TEXTURE_2D, GL_TEXTURE_LOD_BIAS);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &after);
+    EXPECT(before == (GLint)b && after == before,
+        "texture query changed the binding (%d -> %d, want %u)",
+        before, after, b);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "texture query raised a GL error");
+    gX_RHI_Tex_Delete(a);
+    gX_RHI_Tex_Delete(b);
+}
+
+static void test_validation_preserves_texture_binding(void)
+{
+    gX_U32 color = gX_RHI_Tex_Create2D_Immutable(64, 64, gX_RHI_RGBA8,
+        gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "validate_color");
+    gX_U32 guard = gX_RHI_Tex_Create2D_Immutable(64, 64, gX_RHI_RGBA8,
+        gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "validate_guard");
+    gX_RHI_FBO fbo = gX_RHI_FBO_Create(color, 0, "validate_fbo");
+    EXPECT(color && guard && fbo, "validation fixture creation failed");
+
+    gX_RHI_Tex_BindOnUnit(guard, 0);
+    gX_RHI_BindFBO(fbo);
+    gX_RHI_Viewport(0, 0, 32, 32);
+    g_rhiValidateEnabled = 1;
+    gX_RHI_Validate_PreDraw("binding_fixture");
+    g_rhiValidateEnabled = 0;
+
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    EXPECT(bound == (GLint)guard,
+        "validation probe left binding %d, want %u", bound, guard);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "validation probe raised a GL error");
+
+    gX_RHI_BindFBO(0);
+    gX_RHI_FBO_Delete(fbo);
+    gX_RHI_Tex_Delete(color);
+    gX_RHI_Tex_Delete(guard);
+}
+
 int main(void)
 {
     if (!glfwInit()) {
@@ -403,6 +455,8 @@ int main(void)
     test_state_roundtrip();
     test_formatted_rt_unload();
     test_mutable_mip_storage();
+    test_tex_query_preserves_binding();
+    test_validation_preserves_texture_binding();
 
     glfwDestroyWindow(window);
     glfwTerminate();

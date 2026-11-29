@@ -181,6 +181,19 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   trilinear only after the full chain exists. Lean payload is 4,192,335 B with
   1,969 B headroom; BSS remains 2,703,456 B with 1,544 B headroom.
 
+- **2026-11-29 — validation and query binding preservation.** The viewport
+  probe in `gX_RHI_Validate_PreDraw` now saves and restores the active unit's
+  2D texture binding instead of leaving it cleared after querying the attached
+  level. The read-only `gX_RHI_Tex_GetParam` and `GetParamf` helpers restore
+  the target binding after each query (2D, 3D, cube, array or multisample), so
+  sampler/filter audits no longer perturb the unit state they inspect.
+  `rhi-gl33-check` binds a guard texture, runs validation against a mismatched
+  viewport, and asserts the binding survives; it also queries another
+  texture's min filter and LOD bias and asserts the guard remains bound.
+  `ssr_boundary_footprint_check.py` runs with `GX_VALIDATE=1` and passes. Lean
+  payload is 4,192,527 B with 1,777 B headroom; BSS is unchanged at
+  2,703,456 B with 1,544 B headroom.
+
 Remaining from the audit: format-label metadata, buffer/compute ownership,
-shader cache/location negatives, GLES/portability and validation/error
-attribution.
+shader cache/location negatives, GLES/portability, validation rejection policy
+and error attribution.

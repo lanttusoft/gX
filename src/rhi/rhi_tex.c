@@ -125,6 +125,18 @@ static gX_U32 gX_TexBindingTarget(gX_I32 slot) {
     }
 }
 
+static gX_U32 gX_TexBindingPname(gX_I32 target) {
+    switch (target) {
+        case gX_RHI_TEXTURE_2D: return gX_RHI_TEXTURE_BINDING_2D;
+        case gX_RHI_TEXTURE_3D: return gX_RHI_TEXTURE_BINDING_3D;
+        case gX_RHI_TEXTURE_2D_ARRAY: return gX_RHI_TEXTURE_BINDING_2D_ARRAY;
+        case gX_RHI_TEXTURE_CUBE_MAP: return gX_RHI_TEXTURE_BINDING_CUBE_MAP;
+        case gX_RHI_TEXTURE_2D_MULTISAMPLE:
+            return gX_RHI_TEXTURE_BINDING_2D_MULTISAMPLE;
+        default: return 0;
+    }
+}
+
 gX_I0 gX_RHI_Tex_UnitInit(gX_I0) {
     memset(g_texUnits, 0, sizeof(g_texUnits));
     memset(g_texUnitTargets, 0, sizeof(g_texUnitTargets));
@@ -381,17 +393,25 @@ gX_I0 gX_RHI_Tex_Param(gX_U32 texId, gX_I32 target, gX_I32 pname, gX_I32 param) 
 
 gX_I32 gX_RHI_Tex_GetParam(gX_U32 texId, gX_I32 target, gX_I32 pname) {
     GLint value = 0;
-    if (texId == 0) return 0;
+    GLint previous = 0;
+    gX_U32 binding = gX_TexBindingPname(target);
+    if (texId == 0 || binding == 0) return 0;
+    glGetIntegerv((GLenum)binding, &previous);
     glBindTexture((GLenum)target, texId);
     glGetTexParameteriv((GLenum)target, (GLenum)pname, &value);
+    glBindTexture((GLenum)target, (GLuint)previous);
     return (gX_I32)value;
 }
 
 gX_F32 gX_RHI_Tex_GetParamf(gX_U32 texId, gX_I32 target, gX_I32 pname) {
     GLfloat value = 0.0f;
-    if (texId == 0) return 0.0f;
+    GLint previous = 0;
+    gX_U32 binding = gX_TexBindingPname(target);
+    if (texId == 0 || binding == 0) return 0.0f;
+    glGetIntegerv((GLenum)binding, &previous);
     glBindTexture((GLenum)target, texId);
     glGetTexParameterfv((GLenum)target, (GLenum)pname, &value);
+    glBindTexture((GLenum)target, (GLuint)previous);
     return (gX_F32)value;
 }
 
