@@ -227,5 +227,23 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   Lean payload is 4,193,583 B with 721 B headroom; BSS is unchanged at
   2,703,456 B with 1,544 B headroom.
 
-Remaining from the audit: buffer/compute ownership, GLES/portability,
-benign-`0x502` attribution and NaN-injection typing.
+- **2026-11-29 — GL_DEBUG pass attribution.** The debug callback appends the
+  current debug-group name to every `GL_DEBUG` line (`| group=<pass>`) through
+  an eight-entry shadow stack that also works on the raylib GL 3.3 path where
+  `glPushDebugGroup` is unavailable. A planar showcase now attributes shader
+  recompile warnings to `GFX_Reflections`/`GFX_Bloom` instead of a bare
+  program id. The stack is exposed as `gX_RHI_Debug_CurrentGroup` and covered
+  by `rhi-gl33-check`; `GX_GL_BACKTRACE=1` remains the exact-call option.
+  A GPT-6.2 Sol follow-up found two P1s, now fixed: debug init moved out of the
+  planar capture into per-context startup (`--no-gl-debug` respected, ARB-only
+  enums used), and strict validation resolves an invalidated FBO cache instead
+  of treating it as FBO 0. The stack balances NULL/overflow scopes, dedup keys
+  on source/group, pending errors are drained once, the viewport probe checks
+  attachment type, every tracked unit target is checked, texture queries reject
+  known target mismatches, mutable mips clamp to the dimension maximum and
+  restore the previous binding on failure, and the cache gate proves recovery
+  after corruption. Lean payload is 4,192,847 B with 1,457 B headroom; BSS is
+  2,704,128 B with 872 B headroom.
+
+Remaining from the audit: buffer/compute ownership, GLES/portability and
+NaN-injection typing.

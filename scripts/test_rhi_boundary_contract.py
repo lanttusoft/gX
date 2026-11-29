@@ -22,8 +22,12 @@ GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
 RHI_TEX = (ROOT / "src/rhi/rhi_tex.c").read_text()
 RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
 RHI_VALIDATE = (ROOT / "src/rhi/rhi_validate.c").read_text()
+RHI_DEBUG = (ROOT / "src/rhi/rhi_debug.c").read_text()
+RHI_DEBUG_H = (ROOT / "src/rhi/rhi_debug.h").read_text()
 GL_DRAW = (ROOT / "src/rhi/gl_draw.c").read_text()
 SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
+MAIN_LOAD = (ROOT / "src/main_load.c").read_text()
+GFX_DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 
@@ -111,7 +115,13 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertGreaterEqual(
             GL_DRAW.count("if (!gX_RHI_Validate_PreDraw"), 6)
         self.assertIn("g_rhiValidateStrict", SCENE)
+        self.assertIn("gX_RHI_GetDrawFBOResolved()", RHI_VALIDATE)
+        self.assertIn("gX_RHI_Debug_Init();", MAIN_LOAD)
+        self.assertIn("arguments.noGlDebug", MAIN_LOAD)
+        self.assertNotIn("s_dbgInit", GFX_DRAW)
         self.assertIn("gX_TexBindingPname", RHI_TEX)
+        self.assertIn("known != 0 && known != (gX_U32)target", RHI_TEX)
+        self.assertIn("gX_TexMaxLevels", RHI_TEX)
         self.assertIn("glGetIntegerv((GLenum)binding, &previous)", RHI_TEX)
         self.assertIn(
             "glBindTexture((GLenum)target, (GLuint)previous)", RHI_TEX)
@@ -121,6 +131,17 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_validation_strict_rejects", gl33)
         self.assertIn("g_rhiValidateEnabled", gl33)
         self.assertIn("g_rhiValidateStrict", gl33)
+
+    def test_debug_group_attribution(self):
+        for token in ("gX_RHI_Debug_CurrentGroup", "s_debugGroupDepth",
+                      "GX_RHI_DEBUG_GROUP_MAX", "group=%s",
+                      "GL_DEBUG_OUTPUT_SYNCHRONOUS_ARB"):
+            self.assertIn(token, RHI_DEBUG)
+        self.assertNotIn("glDebugMessageControlARB", RHI_DEBUG)
+        self.assertIn("gX_RHI_Debug_CurrentGroup", RHI_DEBUG_H)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_debug_group_attribution", gl33)
+        self.assertIn("pass_alpha", gl33)
 
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(

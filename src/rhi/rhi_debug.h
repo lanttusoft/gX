@@ -47,6 +47,12 @@ gX_I1 gX_RHI_Debug_HasKHR(gX_I0);
 // ─── Debug groups (scoped annotations for RenderDoc) ───
 gX_I0 gX_RHI_Debug_PushGroup(const gX_I8 *name);
 gX_I0 gX_RHI_Debug_PopGroup(gX_I0);
+//ai: GX-I171 — current debug-group name for GL_DEBUG attribution. Returns
+//    an empty string outside a group. The shadow stack works even when the
+//    GL_KHR_debug group calls are unavailable; names are truncated to 63
+//    bytes and beyond eight levels the deepest admitted name is reported.
+//    The return is borrowed static storage, valid until the next push.
+const gX_I8 *gX_RHI_Debug_CurrentGroup(gX_I0);
 
 // ─── Object labeling (names visible in RenderDoc/NSight) ───
 // identifier: the GL object name (e.g., texture ID, program ID, FBO ID)

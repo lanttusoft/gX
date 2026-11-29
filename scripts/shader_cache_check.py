@@ -142,6 +142,20 @@ def main():
         corrupt_payloads()
         payload_compiled, payload_diff = check_negative_arm(
             "invalid-payload", cold_image, warm_compiled)
+        recovered_rows, recovered_image = run("recovered")
+        recovered_hits = [row for row in recovered_rows
+                          if row[2] == "binary cache"]
+        if not recovered_hits:
+            raise RuntimeError("recovered run did not hit the shader cache")
+        if recovered_image is None:
+            raise RuntimeError("recovered capture missing")
+        if recovered_image.shape != cold_image.shape:
+            raise RuntimeError("recovered capture size changed")
+        recovered_diff = audit.mean_abs_diff(cold_image, recovered_image)
+        if recovered_diff > DIFF_LIMIT:
+            raise RuntimeError(
+                f"recovered frame differs from the compiled frame "
+                f"({recovered_diff:.2f})")
         cold_total = sum(row[1] for row in cold_rows)
         warm_total = sum(row[1] for row in warm_rows)
         #ai: the speed ratio stays advisory — the driver's own disk cache can
@@ -155,7 +169,9 @@ def main():
               f"frame diff {difference:.2f}; "
               f"invalid header {header_compiled} compiled "
               f"diff {header_diff:.2f}; invalid payload {payload_compiled} "
-              f"compiled diff {payload_diff:.2f}{timing_note}")
+              f"compiled diff {payload_diff:.2f}; recovered "
+              f"{len(recovered_hits)} cached diff {recovered_diff:.2f}"
+              f"{timing_note}")
     except (OSError, RuntimeError, ValueError) as error:
         print(f"SHADER_CACHE_CHECK: FAIL — {error}", file=sys.stderr)
         return 1

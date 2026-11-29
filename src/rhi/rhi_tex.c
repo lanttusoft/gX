@@ -322,13 +322,28 @@ static gX_I1 gX_TexFallbackFormatType(gX_I32 internalFormat, gX_I32 *format, gX_
     return 0;
 }
 
+static gX_I32 gX_TexMaxLevels(gX_U32 width, gX_U32 height)
+{
+    gX_I32 levels = 1;
+    gX_U32 extent = width > height ? width : height;
+    while (extent > 1) {
+        extent >>= 1;
+        levels++;
+    }
+    return levels;
+}
+
 gX_U32 gX_RHI_Tex_Create2D_ImmutableLevels(gX_U32 width, gX_U32 height,
     gX_I32 levels, gX_I32 internalFormat, gX_I32 format, gX_I32 type,
     const void *data, const gX_I8 *name)
 {
     gX_U32 tex = 0;
     if (levels < 1) levels = 1;
+    gX_I32 maxLevels = gX_TexMaxLevels(width, height);
+    if (levels > maxLevels) levels = maxLevels;
     gX_TexStorage_DrainPending("Create2D_ImmutableLevels");
+    GLint previous = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
     glGenTextures(1, &tex);
     if (tex == 0) return 0;
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -356,6 +371,7 @@ gX_U32 gX_RHI_Tex_Create2D_ImmutableLevels(gX_U32 width, gX_U32 height,
     if (gX_TexStorage_CheckGL(tex, GL_TEXTURE_2D, levels,
             "Create2D_ImmutableLevels") != 0) {
         gX_RHI_Tex_Delete(tex);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)previous);
         return 0;
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
@@ -396,6 +412,8 @@ gX_I32 gX_RHI_Tex_GetParam(gX_U32 texId, gX_I32 target, gX_I32 pname) {
     GLint previous = 0;
     gX_U32 binding = gX_TexBindingPname(target);
     if (texId == 0 || binding == 0) return 0;
+    gX_U32 known = gX_RHI_Tex_GetTarget(texId);
+    if (known != 0 && known != (gX_U32)target) return 0;
     glGetIntegerv((GLenum)binding, &previous);
     glBindTexture((GLenum)target, texId);
     glGetTexParameteriv((GLenum)target, (GLenum)pname, &value);
@@ -408,6 +426,8 @@ gX_F32 gX_RHI_Tex_GetParamf(gX_U32 texId, gX_I32 target, gX_I32 pname) {
     GLint previous = 0;
     gX_U32 binding = gX_TexBindingPname(target);
     if (texId == 0 || binding == 0) return 0.0f;
+    gX_U32 known = gX_RHI_Tex_GetTarget(texId);
+    if (known != 0 && known != (gX_U32)target) return 0.0f;
     glGetIntegerv((GLenum)binding, &previous);
     glBindTexture((GLenum)target, texId);
     glGetTexParameterfv((GLenum)target, (GLenum)pname, &value);

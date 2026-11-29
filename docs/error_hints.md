@@ -20,6 +20,11 @@ pre-draw check fails (program, FBO completeness, viewport, bound texture or
 pending GL error) and logs `RHI_VALIDATE: strict reject before draw '<label>'`.
 The default remains log-only.
 
+`GL_DEBUG` lines end with `| group=<pass>`. The debug-group shadow stack works
+on the raylib GL 3.3 path where `glPushDebugGroup` is unavailable, so a 0x502
+still names the pass. Use `GX_GL_BACKTRACE=1` when the group is too broad and
+you need the engine call stack.
+
 ## Table
 
 | Error text (substring) | Meaning | HINT (recipe) | Isolate with |

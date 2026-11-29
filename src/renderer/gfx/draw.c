@@ -2121,17 +2121,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //     4. ONE Begin3D(mirrorCam) + mirror-matrix upload
             //     5. models (cubemap-face pattern), flush
             //     6. End3D + EndTexture
-//opencode: v0.1.33 — synchronous GL debug messages for this pass
-             {
-                 extern gX_MainArguments arguments;
-                 static gX_I1 s_dbgInit = false;
-                 if (!s_dbgInit && !arguments.noGlDebug) { //opencode: v0.3.8 — --no-gl-debug skips the callback
-                     s_dbgInit = true;
-                     extern gX_I0 gX_RHI_Debug_Init(gX_I0);
-                     gX_RHI_Debug_Init();
-                 }
-             }
-
             gX_I32 prevCullRefl = gX_RHI_BACK;
             gX_RHI_GetIntegerv(gX_RHI_CULL_FACE_MODE, &prevCullRefl);
             //opencode: v0.1.29 — mirror the PROVEN RenderEx context exactly:

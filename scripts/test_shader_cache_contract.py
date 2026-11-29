@@ -56,9 +56,9 @@ class ShaderCacheContract(unittest.TestCase):
             self.assertIn(token, RHI_ENUMS)
 
     def test_gate_has_invalid_binary_arms(self):
-        for token in ("invalid-header", "invalid-payload", "corrupt_headers",
-                      "corrupt_payloads", "CACHE_MAGIC", "cache_valid_count",
-                      "compiled_rows", "timing advisory"):
+        for token in ("invalid-header", "invalid-payload", "recovered",
+                      "corrupt_headers", "corrupt_payloads", "CACHE_MAGIC",
+                      "cache_valid_count", "compiled_rows", "timing advisory"):
             self.assertIn(token, CHECK)
         self.assertNotIn("warm shader load is not faster", CHECK)
 

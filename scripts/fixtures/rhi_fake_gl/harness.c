@@ -282,6 +282,22 @@ static void test_mutable_mip_storage(void)
     gX_RHI_Tex_Delete(tex);
 
     fake_gl_reset();
+    tex = gX_RHI_Tex_Create2D_ImmutableLevels(32, 32, 40,
+        GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, NULL, "mutable_clamp");
+    EXPECT(tex != 0, "oversized mutable mip chain was rejected");
+    EXPECT(gX_RHI_Tex_GetParam(tex, GL_TEXTURE_2D,
+        GL_TEXTURE_MAX_LEVEL) == 5,
+        "clamped MAX_LEVEL is %d, want 5",
+        gX_RHI_Tex_GetParam(tex, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL));
+    EXPECT(fake_gl_tex_image_level_mask == 0x3F,
+        "clamped fallback allocated levels 0x%x, want 0x3F",
+        fake_gl_tex_image_level_mask);
+    gX_RHI_Tex_Delete(tex);
+
+    fake_gl_reset();
+    gX_U32 guard = gX_RHI_Tex_Create2D(8, 8, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "mutable_guard");
+    EXPECT(guard != 0, "mutable guard texture creation failed");
     fake_gl_fail_tex_image = 1;
     tex = gX_RHI_Tex_Create2D_ImmutableLevels(32, 32, 5,
         GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, NULL, "mutable_fail");
@@ -289,7 +305,12 @@ static void test_mutable_mip_storage(void)
     EXPECT(fake_gl_delete_textures == 1,
         "image failure leaked its texture name (%d)",
         fake_gl_delete_textures);
+    GLint binding = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding);
+    EXPECT(binding == (GLint)guard,
+        "image failure left binding %d, want guard %u", binding, guard);
     fake_gl_fail_tex_image = 0;
+    gX_RHI_Tex_Delete(guard);
 }
 
 static void test_split_bind_and_blit(void)

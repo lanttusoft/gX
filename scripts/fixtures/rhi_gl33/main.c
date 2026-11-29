@@ -415,15 +415,36 @@ static void test_formatted_rt_format_labels(void)
         "format-label targets raised a GL error");
 }
 
+static gX_U32 make_strict_test_program(void)
+{
+    static const char *vert =
+        "#version 330\n"
+        "layout(location = 0) in vec3 vertexPosition;\n"
+        "void main() { gl_Position = vec4(vertexPosition, 1.0); }\n";
+    static const char *frag =
+        "#version 330\n"
+        "out vec4 fragColor;\n"
+        "void main() { fragColor = vec4(1.0); }\n";
+    gX_I8 error[512] = {0};
+    return gX_RHI_Shader_Compile((const gX_I8 *)vert, NULL,
+        (const gX_I8 *)frag, "strict_test", error, sizeof(error));
+}
+
 static void test_validation_strict_rejects(void)
 {
     gX_U32 color = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
         gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "strict_color");
     gX_RHI_FBO fbo = gX_RHI_FBO_Create(color, 0, "strict_fbo");
-    EXPECT(color && fbo, "strict validation fixture creation failed");
+    gX_U32 program = make_strict_test_program();
+    EXPECT(color && fbo && program,
+        "strict validation fixture creation failed");
     gX_RHI_BindFBO(fbo);
     gX_RHI_Viewport(0, 0, 16, 16);
+    gX_RHI_Shader_Use(program);
     gX_RHI_Tex_Delete(color);
+    //ai: BeginTexture invalidates the FBO cache; the validator must query GL
+    //    instead of accepting FBO 0 and skipping the completeness check.
+    gX_RHI_InvalidateFBO();
 
     g_rhiValidateEnabled = 1;
     g_rhiValidateStrict = 0;
@@ -431,14 +452,56 @@ static void test_validation_strict_rejects(void)
         "default validation should log, not reject");
     g_rhiValidateStrict = 1;
     EXPECT(gX_RHI_Validate_PreDraw("strict_reject") == 0,
-        "strict validation did not reject an incomplete FBO");
+        "strict validation did not reject an invalidated incomplete FBO");
     g_rhiValidateStrict = 0;
     g_rhiValidateEnabled = 0;
 
     gX_RHI_BindFBO(0);
     gX_RHI_FBO_Delete(fbo);
+    gX_RHI_Shader_Use(0);
+    gX_RHI_Shader_Delete(program);
     EXPECT(glGetError() == GL_NO_ERROR,
         "strict validation raised a GL error");
+}
+
+static void test_debug_group_attribution(void)
+{
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "") == 0,
+        "debug group stack was not empty at start");
+    gX_RHI_Debug_PushGroup("pass_alpha");
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "pass_alpha") == 0,
+        "debug group push lost the name");
+    gX_RHI_Debug_PushGroup("nested");
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "nested") == 0,
+        "nested debug group lost the name");
+    gX_RHI_Debug_PopGroup();
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "pass_alpha") == 0,
+        "debug group pop did not restore the parent");
+    gX_RHI_Debug_PopGroup();
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "") == 0,
+        "debug group stack did not empty");
+
+    gX_RHI_Debug_PushGroup("parent");
+    gX_RHI_Debug_PushGroup(NULL);
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "") == 0,
+        "NULL debug group did not push an empty scope");
+    gX_RHI_Debug_PopGroup();
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "parent") == 0,
+        "NULL debug group pop removed the parent");
+    gX_RHI_Debug_PopGroup();
+
+    static const gX_I8 *groups[] = {"g0", "g1", "g2", "g3", "g4",
+        "g5", "g6", "g7", "g8", "g9"};
+    for (gX_U32 i = 0; i < 10; i++)
+        gX_RHI_Debug_PushGroup(groups[i]);
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "g7") == 0,
+        "overflow debug group did not report the last admitted scope");
+    for (gX_U32 i = 0; i < 10; i++)
+        gX_RHI_Debug_PopGroup();
+    EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "") == 0,
+        "overflow debug group stack did not empty");
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "debug group operations raised a GL error");
 }
 
 static void test_tex_query_preserves_binding(void)
@@ -531,6 +594,7 @@ int main(void)
     test_formatted_rt_unload();
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
+    test_debug_group_attribution();
     test_tex_query_preserves_binding();
     test_validation_preserves_texture_binding();
     test_validation_strict_rejects();

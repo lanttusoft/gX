@@ -44,9 +44,17 @@
 //   are printed once, then counted with a periodic summary line.
 #define GX_GL_DEBUG_DEDUP_SLOTS 16
 #define GX_GL_DEBUG_SUMMARY_EVERY 500
+//ai: GX-I171 — shadow debug-group stack so GL_DEBUG lines carry the pass
+//    even on the raylib GL 3.3 path where glPushDebugGroup is unavailable.
+#define GX_RHI_DEBUG_GROUP_MAX 8
+#define GX_RHI_DEBUG_GROUP_NAME 64
+static gX_I8 s_debugGroups[GX_RHI_DEBUG_GROUP_MAX][GX_RHI_DEBUG_GROUP_NAME];
+static gX_U32 s_debugGroupDepth = 0;
 typedef struct GX_GlDebugDedupEntry {
+    gX_U32 source;
     gX_U32 type;
     gX_U32 id;
+    gX_U32 groupHash;
     gX_U32 count;
     gX_I8  msg[192];
 } GX_GlDebugDedupEntry;
@@ -106,22 +114,39 @@ const gX_I8 *gX_RHI_Hint_For(const gX_I8 *message)
     return NULL;
 }
 
+static gX_U32 gX_Debug_GroupHash(const gX_I8 *group)
+{
+    gX_U32 hash = 2166136261u;
+    if (!group) return hash;
+    for (const gX_I8 *p = group; *p; p++) {
+        hash ^= (gX_U8)*p;
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
 // ─── GL debug message callback (static, routed to log system) ───
 static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
     GLenum severity, GLsizei length, const GLchar *message, const void *userParam)
 {
-    (void)source;
     (void)length;
     (void)userParam;
 
-    //opencode: dedupe — identical (type,id,message) repeats are suppressed
+    const gX_I8 *group = gX_RHI_Debug_CurrentGroup();
+    gX_U32 groupHash = gX_Debug_GroupHash(group);
+
+    //opencode: dedupe — identical (source,type,id,group,message) repeats are suppressed
     //   and counted; a summary line fires every 500 suppressed repeats so
     //   steady storms stay visible without flooding the log
     if (message && message[0]) {
         gX_U32 si = 0;
         for (; si < s_glDedupUsed; si++) {
-            if (s_glDedup[si].type == (gX_U32)type && s_glDedup[si].id == (gX_U32)id
-                && strncmp(s_glDedup[si].msg, message, sizeof(s_glDedup[si].msg) - 1) == 0) {
+            if (s_glDedup[si].source == (gX_U32)source
+                && s_glDedup[si].type == (gX_U32)type
+                && s_glDedup[si].id == (gX_U32)id
+                && s_glDedup[si].groupHash == groupHash
+                && strncmp(s_glDedup[si].msg, message,
+                    sizeof(s_glDedup[si].msg) - 1) == 0) {
                 break;
             }
         }
@@ -136,8 +161,10 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
         }
         if (s_glDedupUsed < GX_GL_DEBUG_DEDUP_SLOTS) {
             gX_U32 slot = s_glDedupUsed++;
+            s_glDedup[slot].source = (gX_U32)source;
             s_glDedup[slot].type = (gX_U32)type;
             s_glDedup[slot].id = (gX_U32)id;
+            s_glDedup[slot].groupHash = groupHash;
             s_glDedup[slot].count = 0;
             snprintf(s_glDedup[slot].msg, sizeof(s_glDedup[slot].msg), "%s", message);
         }
@@ -172,7 +199,9 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
         case GL_DEBUG_SEVERITY_NOTIFICATION:  sevName = "NOTIF"; break;
     }
 
-    gX_TraceLog(logLevel, "GL_DEBUG [%s] src=0x%x id=%u %s", sevName, source, id, message ? message : "");
+    gX_TraceLog(logLevel, "GL_DEBUG [%s] src=0x%x id=%u %s | group=%s",
+        sevName, source, id, message ? message : "",
+        group[0] ? group : "-");
     //opencode: error hints - errors and high warnings carry their recipe.
     if ((logLevel == gX_LOG_ERROR || logLevel == gX_LOG_WARNING) && message && message[0]) {
         const gX_I8 *hint = gX_RHI_Hint_For((const gX_I8 *)message);
@@ -182,6 +211,9 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
 
 gX_I0 gX_RHI_Debug_Init(gX_I0)
 {
+    static gX_I1 initialized = 0;
+    if (initialized) return;
+    initialized = 1;
     if (gX_RHI_Debug_HasKHR()) {
         glEnable(GL_DEBUG_OUTPUT);
         glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
@@ -199,11 +231,11 @@ gX_I0 gX_RHI_Debug_Init(gX_I0)
     //   error audit (28K errors/run) was only possible because GLFW had a
     //   callback; raylib was blind to the same bugs.
     if (GLAD_GL_ARB_debug_output) {
-        glEnable(GL_DEBUG_OUTPUT);
-        glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+        //ai: GX-I171 — ARB_debug_output has no GL_DEBUG_OUTPUT or NOTIFICATION
+        //    severity; enabling/filtering with KHR-only enums queues
+        //    GL_INVALID_ENUM and strict validation then rejects the frame.
+        glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS_ARB);
         glDebugMessageCallbackARB((GLDEBUGPROCARB)GX_DebugCallback, NULL);
-        glDebugMessageControlARB(GL_DONT_CARE, GL_DONT_CARE,
-            GL_DEBUG_SEVERITY_NOTIFICATION, 0, NULL, GL_FALSE);
         gX_TraceLog(gX_LOG_INFO, "RHI_DEBUG: GL_ARB_debug_output initialized (raylib GL 3.3)");
         return;
     }
@@ -221,14 +253,33 @@ gX_I1 gX_RHI_Debug_HasKHR(gX_I0)
 
 gX_I0 gX_RHI_Debug_PushGroup(const gX_I8 *name)
 {
-    if (GLAD_GL_VERSION_4_3 && name)
-        glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, name);
+    const gX_I8 *safe = name ? name : (const gX_I8 *)"";
+    gX_I1 native = s_debugGroupDepth < GX_RHI_DEBUG_GROUP_MAX;
+    if (native) {
+        snprintf((char *)s_debugGroups[s_debugGroupDepth],
+            sizeof(s_debugGroups[s_debugGroupDepth]), "%s",
+            (const char *)safe);
+    }
+    s_debugGroupDepth++;
+    if (GLAD_GL_VERSION_4_3 && native)
+        glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, safe);
 }
 
 gX_I0 gX_RHI_Debug_PopGroup(gX_I0)
 {
-    if (GLAD_GL_VERSION_4_3)
+    if (s_debugGroupDepth == 0) return;
+    s_debugGroupDepth--;
+    if (GLAD_GL_VERSION_4_3
+        && s_debugGroupDepth < GX_RHI_DEBUG_GROUP_MAX)
         glPopDebugGroup();
+}
+
+const gX_I8 *gX_RHI_Debug_CurrentGroup(gX_I0)
+{
+    if (s_debugGroupDepth == 0) return (const gX_I8 *)"";
+    gX_U32 index = s_debugGroupDepth - 1;
+    if (index >= GX_RHI_DEBUG_GROUP_MAX) index = GX_RHI_DEBUG_GROUP_MAX - 1;
+    return s_debugGroups[index];
 }
 
 gX_I0 gX_RHI_Debug_Label(gX_U32 identifier, gX_U32 glEnum, const gX_I8 *label)
