@@ -119,5 +119,18 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   pass. The RHI texture/FBO translation units join the Release `-Os` tier;
   lean payload is 4,187,663 B with 6,641 B headroom.
 
-Remaining from the audit: MSAA resolve split-binding preflight,
-VAO/texture/sampler unit round-trip, and Hi-Z attached-mip isolation.
+- **2026-11-29 — MSAA creation/resolve transaction and split-binding preflight.**
+  `gX_RendererGFX_MSAA_Create` allocates both multisample attachments first,
+  checks the FBO name and completeness, destroys the FBO before its
+  attachments, and restores the caller's split draw/read bindings on every
+  exit. `gX_RendererGFX_MSAA_Resolve` saves split bindings, drains errors,
+  probes the color blit, requires matching scene/MSAA depth formats before the
+  depth blit, falls back to a known far depth clear on color/format/blit
+  failure, and restores the previous bindings. `GX_T_MSAA_COLOR_FAIL` adds the
+  color-failure arm. `msaa-depth-resolve-check` passes the resolved, forced
+  depth-failure and forced color-failure cases; `gpu-depth-precision-check`
+  and `cartridge-check` remain green. Lean payload is 4,188,751 B with
+  5,553 B headroom.
+
+Remaining from the audit: VAO/texture/sampler unit round-trip and Hi-Z
+attached-mip isolation.

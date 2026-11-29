@@ -101,6 +101,8 @@ def check_resolved(root):
     require(resolved == 1 and fallback == "none",
             f"depth resolve did not succeed: resolved={resolved} "
             f"fallback={fallback}")
+    require("color=1" in log,
+            "color resolve did not report success")
     require("in glBlitFramebuffer" not in log,
             "depth resolve emitted a glBlitFramebuffer GL error")
     require(depth.min() < 0.99 and depth.max() >= 0.999,
@@ -124,6 +126,20 @@ def check_fallback(root):
     print("  forced failure: known far clear, no retained depth")
 
 
+def check_color_failure(root):
+    log, depth = capture(root, "forced_color_fail",
+                         {"GX_T_MSAA_COLOR_FAIL": "1"})
+    require("MSAA_COLOR: color resolve failed" in log,
+            "forced color failure was not reported")
+    require("MSAA_DEPTH: resolved=0 fallback=clear_far" in log
+            and "color=0" in log,
+            "color failure did not fall back to a known depth clear")
+    require(np.all(depth == 1.0),
+            f"color-failure depth is not a known far clear: "
+            f"min={depth.min():.6f} max={depth.max():.6f}")
+    print("  forced color failure: known far clear, scene color untouched")
+
+
 def main():
     if not audit.BIN.is_file():
         print(f"MSAA_DEPTH_RESOLVE: binary missing: {audit.BIN}",
@@ -136,11 +152,12 @@ def main():
             root = Path(temporary)
             check_resolved(root)
             check_fallback(root)
+            check_color_failure(root)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"MSAA_DEPTH_RESOLVE: FAIL: {error}", file=sys.stderr)
         return 1
     print("MSAA_DEPTH_RESOLVE: PASS — llvmpipe 4x depth resolve, "
-          "matching formats and known far fallback")
+          "matching formats, known far fallback and color-failure arm")
     return 0
 
 

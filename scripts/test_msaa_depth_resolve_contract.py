@@ -46,12 +46,19 @@ class MsaaDepthResolveContract(unittest.TestCase):
 
     def test_resolve_probes_the_actual_blit(self):
         for token in ("MSAA_DEPTH: resolved=", "GX_T_MSAA_DEPTH_FAIL",
+                      "GX_T_MSAA_COLOR_FAIL", "MSAA_COLOR: color resolve failed",
                       "gX_RHI_GetError()", "gX_RHI_ClearDepth(1.0)",
                       "gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT)",
-                      "gX_RHI_Tex_InternalFormat"):
+                      "gX_RHI_Tex_InternalFormat", "colorOk",
+                      "gX_RHI_BindDrawFBO(prevDraw)",
+                      "gX_RHI_BindReadFBO(prevRead)"):
             self.assertIn(token, self.draw)
         self.assertIn("gX_RHI_Tex_InternalFormat", self.rhi_tex)
         self.assertIn("gX_RHI_ClearDepth", self.rhi_fbo)
+        self.assertIn("colorTex == 0 || depthTex == 0", self.load)
+        self.assertIn("gX_RHI_FBO_Gen(1, &fbo) != 0 || fbo == 0", self.load)
+        self.assertIn("gX_RHI_BindDrawFBO(prevDraw)", self.load)
+        self.assertIn("gX_RHI_Tex_Delete(depthTex)", self.load)
 
     def test_depth_dump_is_immediately_after_resolve(self):
         start = self.pipeline.index("static gX_I0 Pass_Run_Resolve")
@@ -66,9 +73,12 @@ class MsaaDepthResolveContract(unittest.TestCase):
         for token in ("MSAA_DEPTH: resolved=", "depth formats differ",
                       "resolved == 1", "in glBlitFramebuffer",
                       "depth.min() < 0.99", "np.all(depth == 1.0)",
-                      "GX_T_MSAA_DEPTH_FAIL", "Renderer: llvmpipe"):
+                      "GX_T_MSAA_DEPTH_FAIL", "GX_T_MSAA_COLOR_FAIL",
+            "color=1", "MSAA_COLOR: color resolve failed",
+            "Renderer: llvmpipe"):
             self.assertIn(token, self.check)
         self.assertIn("msaa-depth-resolve-check", self.makefile)
+        self.assertIn("check_color_failure", self.check)
         self.assertIn('script = "msaa_depth_resolve_check.py"', self.gates)
 
 

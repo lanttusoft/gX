@@ -541,67 +541,79 @@ gX_I32 gX_RendererGFX_Render_Init(gX_RendererGFX_Render *render, gX_RendererGFX 
 //   multisample attachments need custom assembly, not RenderTexture_Load).
 gX_I0 gX_RendererGFX_MSAA_Create(gX_RendererGFX *gfx)
 {
-    //opencode: destroy existing MSAA resources first
-    if (gfx->bloom.hdrMSAA.wrapper.rt.id > 0) {
-        gX_RHI_Tex_Delete(gfx->bloom.hdrMSAA.wrapper.rt.texture.id);
-        gX_RHI_Tex_Delete(gfx->bloom.hdrMSAA.wrapper.rt.depth.id);
+    //opencode: destroy existing MSAA resources first; the FBO owns the
+    //   attachments, so release it before the textures.
+    if (gfx->bloom.hdrMSAA.wrapper.rt.id > 0)
         gX_RHI_FBO_Delete(gfx->bloom.hdrMSAA.wrapper.rt.id);
-        gfx->bloom.hdrMSAA.wrapper.rt.id = 0;
-        gfx->bloom.hdrMSAA.wrapper.rt.texture.id = 0;
-        gfx->bloom.hdrMSAA.wrapper.rt.depth.id = 0;
-    }
+    if (gfx->bloom.hdrMSAA.wrapper.rt.texture.id > 0)
+        gX_RHI_Tex_Delete(gfx->bloom.hdrMSAA.wrapper.rt.texture.id);
+    if (gfx->bloom.hdrMSAA.wrapper.rt.depth.id > 0)
+        gX_RHI_Tex_Delete(gfx->bloom.hdrMSAA.wrapper.rt.depth.id);
+    gfx->bloom.hdrMSAA.wrapper.rt.id = 0;
+    gfx->bloom.hdrMSAA.wrapper.rt.texture.id = 0;
+    gfx->bloom.hdrMSAA.wrapper.rt.depth.id = 0;
     gfx->bloom.hdrMSAA.wrapper.loadingState.loaded = false;
     if (!gX_RendererGFX_Feature_NeedHdr(gfx)) return;
 
     gX_I32 msaa = gfx->state.msaaLevel;
-    if (msaa < 2) return; //opencode: MSAA disabled (or invalid level)
-    //opencode: selected GL policy owns GFX feature use while the RHI retains
-    //   raw hardware caps. A GL3.0/3.1 inspection must follow the single-sample
-    //   path even if its host GL3.3 context could allocate MSAA textures.
+    if (msaa < 2) return;
     if (!gX_GL.hasMSTexture)
     {
         gX_TraceLog_GFX(gX_LOG_NOTICE, "GL_POLICY: MSAA texture request=%dx suppressed at selected GL%d",
             msaa, gX_GL.useLevel);
         return;
     }
-
-    //opencode: clamp to valid range
     if (msaa > 8) msaa = 8;
-    if (msaa & (msaa - 1)) msaa = 4; //opencode: not power of 2 → default to 4x
+    if (msaa & (msaa - 1)) msaa = 4;
 
     gX_U32 w = (gX_U32)maindata.renderWidth;
     gX_U32 h = (gX_U32)maindata.renderHeight;
     if (w == 0 || h == 0) return;
 
-    //opencode: create multisampled color + depth textures
-    gX_U32 colorTex = gX_RHI_Tex_CreateMultisample((gX_U32)msaa, gX_RHI_RGBA16F, w, h, "msaa_color");
+    gX_U32 colorTex = gX_RHI_Tex_CreateMultisample((gX_U32)msaa,
+        gX_RHI_RGBA16F, w, h, "msaa_color");
+    gX_U32 depthTex = gX_RHI_Tex_CreateMultisample((gX_U32)msaa,
+        gX_RHI_DEPTH_COMPONENT24, w, h, "msaa_depth");
+    if (colorTex == 0 || depthTex == 0)
+    {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "MSAA texture allocation failed (msaa=%d) — single-sample path", msaa);
+        if (depthTex) gX_RHI_Tex_Delete(depthTex);
+        if (colorTex) gX_RHI_Tex_Delete(colorTex);
+        return;
+    }
 
-    //opencode: create multisampled depth texture (not renderbuffer)
-    //   Using a texture allows glBlitFramebuffer depth resolve into hdrScene's
-    //   depth texture. Renderbuffer→texture blits fail with GL_INVALID_OPERATION.
-    gX_U32 depthTex = gX_RHI_Tex_CreateMultisample((gX_U32)msaa, gX_RHI_DEPTH_COMPONENT24, w, h, "msaa_depth");
-
-    //opencode: create FBO and attach
     gX_U32 fbo = 0;
-    gX_RHI_FBO_Gen(1, &fbo);
+    if (gX_RHI_FBO_Gen(1, &fbo) != 0 || fbo == 0)
+    {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "MSAA FBO name allocation failed (msaa=%d)", msaa);
+        gX_RHI_Tex_Delete(depthTex);
+        gX_RHI_Tex_Delete(colorTex);
+        return;
+    }
+    gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
+    gX_RHI_FBO prevRead = gX_RHI_GetReadFBO();
     gX_RHI_BindFBO(fbo);
-    gX_RHI_FBO_AttachTexture(colorTex, gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D_MULTISAMPLE);
-    gX_RHI_FBO_AttachTexture(depthTex, gX_RHI_DEPTH_ATTACHMENT, gX_RHI_TEXTURE_2D_MULTISAMPLE);
-
-    if (!gX_RHI_FBO_IsComplete()) {
+    gX_RHI_FBO_AttachTexture(colorTex, gX_RHI_COLOR_ATTACHMENT0,
+        gX_RHI_TEXTURE_2D_MULTISAMPLE);
+    gX_RHI_FBO_AttachTexture(depthTex, gX_RHI_DEPTH_ATTACHMENT,
+        gX_RHI_TEXTURE_2D_MULTISAMPLE);
+    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    if (!gX_RHI_FBO_IsComplete())
+    {
         gX_TraceLog_GFX(gX_LOG_ERROR, "MSAA FBO incomplete (msaa=%d)", msaa);
+        gX_RHI_BindDrawFBO(prevDraw);
+        gX_RHI_BindReadFBO(prevRead);
         gX_RHI_FBO_Delete(fbo);
         gX_RHI_Tex_Delete(depthTex);
         gX_RHI_Tex_Delete(colorTex);
-        gX_RHI_UnbindFBO();
         return;
     }
-    gX_RHI_UnbindFBO();
+    gX_RHI_BindDrawFBO(prevDraw);
+    gX_RHI_BindReadFBO(prevRead);
 
-    //opencode: Phase 1 — store the multisampled objects in the named hdrMSAA
-    //   target (no raw handles, no swapping into hdrScene). loaded=true is
-    //   the MSAA-live predicate; loadAsap=false keeps the generic RT loader
-    //   away. rt.texture dims feed BeginTexture's viewport/ortho.
     gfx->bloom.hdrMSAA.wrapper.rt.id = fbo;
     gfx->bloom.hdrMSAA.wrapper.rt.texture.id = colorTex;
     gfx->bloom.hdrMSAA.wrapper.rt.texture.width = (gX_I32)w;
