@@ -27,7 +27,9 @@ RHI_DEBUG_H = (ROOT / "src/rhi/rhi_debug.h").read_text()
 GL_DRAW = (ROOT / "src/rhi/gl_draw.c").read_text()
 SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
 MAIN_LOAD = (ROOT / "src/main_load.c").read_text()
+MAIN_LOOP = (ROOT / "src/main_loop.c").read_text()
 GFX_DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
+GFX_PIPELINE = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 
@@ -158,6 +160,22 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_rhi_call_trace", gl33)
         self.assertIn("gX_RHI_Debug_TraceInit", gl33)
         self.assertIn("RHI_TRACE_FIRST", GL33_GATE.read_text())
+
+    def test_frame_and_pass_error_budgets(self):
+        for token in ("GX_GL_ERROR_BUDGET", "RHI_BUDGET pass=%s",
+                      "RHI_BUDGET frame=%llu",
+                      "gX_RHI_Debug_BudgetObserveError",
+                      "gX_RHI_Debug_BudgetObservePending",
+                      "gX_RHI_Debug_BudgetObserveReject"):
+            self.assertIn(token, RHI_DEBUG)
+        self.assertIn("gX_RHI_Debug_BudgetBeginFrame", MAIN_LOOP)
+        self.assertIn("gX_RHI_Debug_BudgetEndFrame", MAIN_LOOP)
+        self.assertIn("gX_RHI_Debug_BudgetBeginPass", GFX_PIPELINE)
+        self.assertIn("gX_RHI_Debug_BudgetEndPass", GFX_PIPELINE)
+        self.assertIn("gX_RHI_Debug_BudgetInit", MAIN_LOAD)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_error_budget", gl33)
+        self.assertIn("RHI_BUDGET", GL33_GATE.read_text())
 
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(

@@ -74,6 +74,7 @@
 #include "../../rhi/rhi.h"
 #include "../../rhi/rhi_tex.h"
 #include "../../rhi/rhi_buffer_audit.h"
+#include "../../rhi/rhi_debug.h"
 //opencode: native RT readback uses the bundled GL pixel-transfer entry points.
 #include "../../rhi/rhi_gl.h"
 #include "../../rhi/batch.h"
@@ -1967,7 +1968,9 @@ static gX_I0 Pass_RunRange(gX_RendererGFX *gfx, gX_RenderTexture *outputRT, gX_I
         const gX_GFX_Pass *p = &s_gfxPasses[i];
         if (!p->enabled || p->enabled(gfx)) {
             gX_RHI_BufferAudit_BeginPass(p->name);
+            gX_RHI_Debug_BudgetBeginPass(p->name);
             p->run(gfx, outputRT);
+            gX_RHI_Debug_BudgetEndPass(p->name);
             gX_RHI_BufferAudit_EndPass();
         }
     }

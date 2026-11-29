@@ -64,6 +64,16 @@ typedef struct {
 gX_I1 g_rhiCallTraceEnabled = 0;
 static gX_RHI_DebugCallScope s_activeCall;
 static gX_I1 s_traceLatched = 0;
+
+static gX_I1 s_budgetEnabled = 0;
+static gX_U64 s_budgetFrame = 0;
+static gX_U32 s_budgetErrors, s_budgetWarnings;
+static gX_U32 s_budgetPending, s_budgetRejects;
+static gX_U32 s_budgetPassErrors, s_budgetPassWarnings;
+static gX_U32 s_budgetPassPending, s_budgetPassRejects;
+static gX_U32 s_budgetStartErrors, s_budgetStartWarnings;
+static gX_U32 s_budgetStartPending, s_budgetStartRejects;
+static gX_U32 s_budgetPassDepth = 0;
 #endif
 typedef struct GX_GlDebugDedupEntry {
     gX_U32 source;
@@ -149,6 +159,7 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
 
     const gX_I8 *group = gX_RHI_Debug_CurrentGroup();
     gX_U32 groupHash = gX_Debug_GroupHash(group);
+    gX_RHI_Debug_BudgetObserveError((gX_U32)type, (gX_U32)severity);
 #ifndef GX_LEAN_RELEASE
     if (type == GL_DEBUG_TYPE_ERROR || severity == GL_DEBUG_SEVERITY_HIGH)
         gX_RHI_Debug_TraceFirst("gl_debug", id, (const gX_I8 *)message);
@@ -362,6 +373,96 @@ gX_I0 gX_RHI_Debug_TraceFirst(const gX_I8 *kind, gX_U32 id,
         s_activeCall.valid ? s_activeCall.label : "-",
         detail ? detail : "-");
     gX_RHI_Debug_TraceDump(gX_LOG_WARNING);
+}
+
+gX_I0 gX_RHI_Debug_BudgetInit(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_GL_ERROR_BUDGET");
+    s_budgetEnabled = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+}
+
+gX_I0 gX_RHI_Debug_BudgetBeginFrame(gX_U64 frame)
+{
+    if (!s_budgetEnabled) return;
+    s_budgetFrame = frame;
+    s_budgetErrors = s_budgetWarnings = 0;
+    s_budgetPending = s_budgetRejects = 0;
+    s_budgetPassErrors = s_budgetPassWarnings = 0;
+    s_budgetPassPending = s_budgetPassRejects = 0;
+    s_budgetPassDepth = 0;
+}
+
+gX_I0 gX_RHI_Debug_BudgetBeginPass(const gX_I8 *name)
+{
+    if (!s_budgetEnabled) return;
+    if (s_budgetPassDepth++ > 0) return;
+    (void)name;
+    s_budgetStartErrors = s_budgetErrors;
+    s_budgetStartWarnings = s_budgetWarnings;
+    s_budgetStartPending = s_budgetPending;
+    s_budgetStartRejects = s_budgetRejects;
+}
+
+gX_I0 gX_RHI_Debug_BudgetEndPass(const gX_I8 *name)
+{
+    if (!s_budgetEnabled || s_budgetPassDepth == 0) return;
+    if (--s_budgetPassDepth > 0) return;
+    gX_U32 errors = s_budgetErrors - s_budgetStartErrors;
+    gX_U32 warnings = s_budgetWarnings - s_budgetStartWarnings;
+    gX_U32 pending = s_budgetPending - s_budgetStartPending;
+    gX_U32 rejects = s_budgetRejects - s_budgetStartRejects;
+    s_budgetPassErrors += errors;
+    s_budgetPassWarnings += warnings;
+    s_budgetPassPending += pending;
+    s_budgetPassRejects += rejects;
+    if (errors || warnings || pending || rejects) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_BUDGET pass=%s errors=%u warnings=%u pending=%u rejects=%u",
+            name ? (const char *)name : "?", errors, warnings, pending,
+            rejects);
+    }
+}
+
+gX_I0 gX_RHI_Debug_BudgetEndFrame(gX_I0)
+{
+    if (!s_budgetEnabled) return;
+    gX_U32 outsideErrors = s_budgetErrors - s_budgetPassErrors;
+    gX_U32 outsideWarnings = s_budgetWarnings - s_budgetPassWarnings;
+    gX_U32 outsidePending = s_budgetPending - s_budgetPassPending;
+    gX_U32 outsideRejects = s_budgetRejects - s_budgetPassRejects;
+    if (s_budgetErrors || s_budgetWarnings || s_budgetPending
+        || s_budgetRejects) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_BUDGET frame=%llu errors=%u warnings=%u pending=%u "
+            "rejects=%u outside_errors=%u outside_warnings=%u "
+            "outside_pending=%u outside_rejects=%u",
+            (unsigned long long)s_budgetFrame, s_budgetErrors,
+            s_budgetWarnings, s_budgetPending, s_budgetRejects,
+            outsideErrors, outsideWarnings, outsidePending, outsideRejects);
+    }
+}
+
+gX_I0 gX_RHI_Debug_BudgetObserveError(gX_U32 type, gX_U32 severity)
+{
+    if (!s_budgetEnabled) return;
+    if (type == GL_DEBUG_TYPE_ERROR
+        || type == GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR)
+        s_budgetErrors++;
+    else if (severity == GL_DEBUG_SEVERITY_HIGH)
+        s_budgetWarnings++;
+}
+
+gX_I0 gX_RHI_Debug_BudgetObservePending(gX_U32 code, const gX_I8 *label)
+{
+    (void)code;
+    (void)label;
+    if (s_budgetEnabled) s_budgetPending++;
+}
+
+gX_I0 gX_RHI_Debug_BudgetObserveReject(const gX_I8 *label)
+{
+    (void)label;
+    if (s_budgetEnabled) s_budgetRejects++;
 }
 #endif
 

@@ -243,6 +243,7 @@ gX_I32 gX_Loop(gX_I0) {
             struct timespec frameEnd;
             if (benchmarkFile) clock_gettime(CLOCK_MONOTONIC, &frameStart);
             maindata.frameCount++;
+            gX_RHI_Debug_BudgetBeginFrame(maindata.frameCount);
             //ai: v0.44.1 — deterministic editor lifecycle probe for the gate.
             {
                 extern gX_I0 tools_editor_system_tick(gX_U64 frame);
@@ -250,6 +251,7 @@ gX_I32 gX_Loop(gX_I0) {
             }
             errors = gX_Loop_Update();
             errors = gX_Loop_Draw();
+            gX_RHI_Debug_BudgetEndFrame();
             if (benchmarkFile) {
                 clock_gettime(CLOCK_MONOTONIC, &frameEnd);
                 gX_F64 startSeconds = (gX_F64)frameStart.tv_sec

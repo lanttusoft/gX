@@ -79,6 +79,30 @@ gX_I0 gX_RHI_Debug_TraceFirst(const gX_I8 *kind, gX_U32 id,
 #define GX_RHI_CALL_END() ((void)0)
 #endif
 
+// ─── Opt-in frame/pass error budget (GX_GL_ERROR_BUDGET=1) ───
+//ai: GX-I171 — callback errors are counted before dedup, pending-error
+//    observations and strict rejects separately, and per-pass deltas are
+//    reported at the app frame boundary. Debug-only; compiled out of lean.
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_RHI_Debug_BudgetInit(gX_I0);
+gX_I0 gX_RHI_Debug_BudgetBeginFrame(gX_U64 frame);
+gX_I0 gX_RHI_Debug_BudgetEndFrame(gX_I0);
+gX_I0 gX_RHI_Debug_BudgetBeginPass(const gX_I8 *name);
+gX_I0 gX_RHI_Debug_BudgetEndPass(const gX_I8 *name);
+gX_I0 gX_RHI_Debug_BudgetObserveError(gX_U32 type, gX_U32 severity);
+gX_I0 gX_RHI_Debug_BudgetObservePending(gX_U32 code, const gX_I8 *label);
+gX_I0 gX_RHI_Debug_BudgetObserveReject(const gX_I8 *label);
+#else
+#define gX_RHI_Debug_BudgetInit() ((gX_I0)0)
+#define gX_RHI_Debug_BudgetBeginFrame(frame) ((void)0)
+#define gX_RHI_Debug_BudgetEndFrame() ((void)0)
+#define gX_RHI_Debug_BudgetBeginPass(name) ((void)0)
+#define gX_RHI_Debug_BudgetEndPass(name) ((void)0)
+#define gX_RHI_Debug_BudgetObserveError(type, severity) ((void)0)
+#define gX_RHI_Debug_BudgetObservePending(code, label) ((void)0)
+#define gX_RHI_Debug_BudgetObserveReject(label) ((void)0)
+#endif
+
 // ─── Object labeling (names visible in RenderDoc/NSight) ───
 // identifier: the GL object name (e.g., texture ID, program ID, FBO ID)
 // glEnum: the object type (gX_RHI_TEXTURE, gX_RHI_PROGRAM, gX_RHI_FRAMEBUFFER, gX_RHI_BUFFER, etc.)

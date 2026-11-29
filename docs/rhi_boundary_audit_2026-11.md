@@ -255,5 +255,15 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   trace is debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS
   remain 4,192,847 B / 2,704,128 B.
 
+- **2026-11-29 — frame/pass error budgets.** `GX_GL_ERROR_BUDGET=1` counts
+  callback errors before dedup, distinguishes high non-error messages,
+  pending-error observations and strict rejects, and snapshots the counters
+  around each GFX pass. `RHI_BUDGET pass=...` reports a nonzero pass delta;
+  `RHI_BUDGET frame=...` reports the app-frame total plus the outside-pass
+  bucket. `rhi-gl33-check` covers the budget APIs and both summaries; the
+  hooks in `main_loop.c` and `gfx_pipeline.c` are source-contracted. The
+  budget is debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS
+  remain 4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: buffer/compute ownership, GLES/portability and
 NaN-injection typing.

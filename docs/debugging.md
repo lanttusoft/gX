@@ -83,6 +83,11 @@ on-screen `gX_Msg` feed. Env hooks:
   `RHI_TRACE_FIRST` with the active call and the last eight retained events.
   Combine with `GX_VALIDATE=1`/`=2`. It is debug-only and compiled out of
   `GX_LEAN_RELEASE`, so the lean gate is unchanged.
+- `GX_GL_ERROR_BUDGET=1` reports nonzero `RHI_BUDGET pass=...` and
+  `RHI_BUDGET frame=...` summaries. Callback errors are counted before dedup,
+  pending-error observations and strict rejects are separate, and the frame
+  summary includes the outside-pass bucket. Debug-only and compiled out of
+  `GX_LEAN_RELEASE`.
 
 `--logLevel` accepts named thresholds as well as the numeric enum:
 `trace5`/`trace4`/`trace3`/`trace2`/`trace`, `debug`, `info`, `notice`,

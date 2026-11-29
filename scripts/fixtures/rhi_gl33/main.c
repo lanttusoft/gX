@@ -494,6 +494,24 @@ static void test_rhi_call_trace(void)
         "call trace raised a GL error");
 }
 
+static void test_error_budget(void)
+{
+    setenv("GX_GL_ERROR_BUDGET", "1", 1);
+    gX_RHI_Debug_BudgetInit();
+    gX_RHI_Debug_BudgetBeginFrame(7);
+    gX_RHI_Debug_BudgetBeginPass("budget_pass");
+    gX_RHI_Debug_BudgetObserveError(GL_DEBUG_TYPE_ERROR,
+        GL_DEBUG_SEVERITY_HIGH);
+    gX_RHI_Debug_BudgetObservePending(0x502, "budget_pass");
+    gX_RHI_Debug_BudgetObserveReject("budget_pass");
+    gX_RHI_Debug_BudgetEndPass("budget_pass");
+    gX_RHI_Debug_BudgetEndFrame();
+    unsetenv("GX_GL_ERROR_BUDGET");
+    gX_RHI_Debug_BudgetInit();
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "error budget raised a GL error");
+}
+
 static void test_debug_group_attribution(void)
 {
     EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "") == 0,
@@ -625,6 +643,7 @@ int main(void)
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
     test_rhi_call_trace();
+    test_error_budget();
     test_debug_group_attribution();
     test_tex_query_preserves_binding();
     test_validation_preserves_texture_binding();

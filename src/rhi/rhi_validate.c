@@ -232,6 +232,7 @@ static gX_I1 gX_Validate_DrainPending(const gX_I8 *label)
     else gX_TraceLog(gX_LOG_WARNING,
         "RHI_VALIDATE: %u pending GL error(s), first 0x%x before draw '%s'",
         count, first, label ? label : "?");
+    gX_RHI_Debug_BudgetObservePending((gX_U32)first, label);
 #ifndef GX_LEAN_RELEASE
     gX_RHI_Debug_TraceFirst("pending", (gX_U32)first, label);
 #endif
@@ -259,6 +260,7 @@ gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label)
     if (!gX_Validate_Textures()) ok = 0;
 
     if (!ok && g_rhiValidateStrict) {
+        gX_RHI_Debug_BudgetObserveReject(label);
         gX_TraceLog(gX_LOG_WARNING,
             "RHI_VALIDATE: strict reject before draw '%s'",
             label ? label : "?");
