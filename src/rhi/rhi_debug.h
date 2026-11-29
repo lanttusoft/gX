@@ -54,6 +54,31 @@ gX_I0 gX_RHI_Debug_PopGroup(gX_I0);
 //    The return is borrowed static storage, valid until the next push.
 const gX_I8 *gX_RHI_Debug_CurrentGroup(gX_I0);
 
+// ─── Opt-in call trace (GX_GL_CALL_TRACE=1) ───
+//ai: GX-I171 — a compact call-scope token joined to the existing event ring.
+//    GX_GL_CALL_TRACE arms it independently of the GL callback. The first
+//    GL error or pending-error observation dumps the active call and the
+//    retained lead-up once. Debug-only; compiled out of GX_LEAN_RELEASE.
+#ifndef GX_LEAN_RELEASE
+extern gX_I1 g_rhiCallTraceEnabled;
+gX_I0 gX_RHI_Debug_TraceInit(gX_I0);
+gX_I0 gX_RHI_Debug_CallBegin(const gX_I8 *label, gX_U32 a, gX_U32 b,
+    gX_U32 c);
+gX_I0 gX_RHI_Debug_CallEnd(gX_I0);
+gX_I0 gX_RHI_Debug_TraceDump(gX_I32 logLevel);
+gX_I0 gX_RHI_Debug_TraceFirst(const gX_I8 *kind, gX_U32 id,
+    const gX_I8 *detail);
+#define GX_RHI_CALL_BEGIN(label, a, b, c) \
+    do { if (g_rhiCallTraceEnabled) \
+        gX_RHI_Debug_CallBegin((label), (a), (b), (c)); } while (0)
+#define GX_RHI_CALL_END() \
+    do { if (g_rhiCallTraceEnabled) gX_RHI_Debug_CallEnd(); } while (0)
+#else
+#define gX_RHI_Debug_TraceInit() ((gX_I0)0)
+#define GX_RHI_CALL_BEGIN(label, a, b, c) ((void)0)
+#define GX_RHI_CALL_END() ((void)0)
+#endif
+
 // ─── Object labeling (names visible in RenderDoc/NSight) ───
 // identifier: the GL object name (e.g., texture ID, program ID, FBO ID)
 // glEnum: the object type (gX_RHI_TEXTURE, gX_RHI_PROGRAM, gX_RHI_FRAMEBUFFER, gX_RHI_BUFFER, etc.)

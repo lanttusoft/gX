@@ -245,5 +245,15 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   after corruption. Lean payload is 4,192,847 B with 1,457 B headroom; BSS is
   2,704,128 B with 872 B headroom.
 
+- **2026-11-29 — opt-in RHI call trace.** `GX_GL_CALL_TRACE=1` records
+  `UseProgram`, scalar/vector/matrix uniform uploads, texture binds and the
+  raylib slot boundary in the existing event ring. The first GL error or
+  pending-error observation latches once and dumps `RHI_TRACE_FIRST` with the
+  active call plus the last eight retained events; the validation drain uses
+  the same latch when no callback is installed. `rhi-gl33-check` covers the
+  ring, the instrumented `UseProgram` path and the first-failure dump. The
+  trace is debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS
+  remain 4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: buffer/compute ownership, GLES/portability and
 NaN-injection typing.

@@ -27,6 +27,7 @@
 //opencode: RHI Debug — GL_KHR_debug implementations.
 #include "rhi_debug.h"
 #include "rhi_gl.h"
+#include "rhi_event_log.h"
 #include "../common/log.h"
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,20 @@
 #define GX_RHI_DEBUG_GROUP_NAME 64
 static gX_I8 s_debugGroups[GX_RHI_DEBUG_GROUP_MAX][GX_RHI_DEBUG_GROUP_NAME];
 static gX_U32 s_debugGroupDepth = 0;
+
+//ai: GX-I171 — opt-in call-scope trace joined to the event ring.
+#ifndef GX_LEAN_RELEASE
+#define GX_RHI_DEBUG_CALL_LABEL 32
+#define GX_RHI_DEBUG_TRACE_EVENTS 8
+typedef struct {
+    gX_I8 label[GX_RHI_DEBUG_CALL_LABEL];
+    gX_U32 a, b, c;
+    gX_I1 valid;
+} gX_RHI_DebugCallScope;
+gX_I1 g_rhiCallTraceEnabled = 0;
+static gX_RHI_DebugCallScope s_activeCall;
+static gX_I1 s_traceLatched = 0;
+#endif
 typedef struct GX_GlDebugDedupEntry {
     gX_U32 source;
     gX_U32 type;
@@ -134,6 +149,10 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
 
     const gX_I8 *group = gX_RHI_Debug_CurrentGroup();
     gX_U32 groupHash = gX_Debug_GroupHash(group);
+#ifndef GX_LEAN_RELEASE
+    if (type == GL_DEBUG_TYPE_ERROR || severity == GL_DEBUG_SEVERITY_HIGH)
+        gX_RHI_Debug_TraceFirst("gl_debug", id, (const gX_I8 *)message);
+#endif
 
     //opencode: dedupe — identical (source,type,id,group,message) repeats are suppressed
     //   and counted; a summary line fires every 500 suppressed repeats so
@@ -281,6 +300,70 @@ const gX_I8 *gX_RHI_Debug_CurrentGroup(gX_I0)
     if (index >= GX_RHI_DEBUG_GROUP_MAX) index = GX_RHI_DEBUG_GROUP_MAX - 1;
     return s_debugGroups[index];
 }
+
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_RHI_Debug_TraceInit(gX_I0)
+{
+    const gX_I8 *hook = getenv("GX_GL_CALL_TRACE");
+    g_rhiCallTraceEnabled = (hook && hook[0] && hook[0] != '0') ? 1 : 0;
+}
+
+gX_I0 gX_RHI_Debug_CallBegin(const gX_I8 *label, gX_U32 a, gX_U32 b,
+    gX_U32 c)
+{
+    if (!g_rhiCallTraceEnabled) return;
+    snprintf((char *)s_activeCall.label, sizeof(s_activeCall.label), "%s",
+        label ? (const char *)label : "?");
+    s_activeCall.a = a;
+    s_activeCall.b = b;
+    s_activeCall.c = c;
+    s_activeCall.valid = 1;
+    gX_RHI_EventLog_Push(GX_RHI_EVENT_CALL, a, b, c,
+        label ? label : (const gX_I8 *)"?");
+}
+
+gX_I0 gX_RHI_Debug_CallEnd(gX_I0)
+{
+    if (!g_rhiCallTraceEnabled) return;
+    s_activeCall.valid = 0;
+}
+
+gX_I0 gX_RHI_Debug_TraceDump(gX_I32 logLevel)
+{
+    if (!g_rhiCallTraceEnabled) return;
+    const gX_I8 *group = gX_RHI_Debug_CurrentGroup();
+    if (s_activeCall.valid) {
+        gX_TraceLog(logLevel,
+            "RHI_TRACE active=%s a=%u b=%u c=%u group=%s",
+            s_activeCall.label, s_activeCall.a, s_activeCall.b,
+            s_activeCall.c, group[0] ? group : "-");
+    }
+    gX_U32 count = gX_RHI_EventLog_Count();
+    gX_U32 start = count > GX_RHI_DEBUG_TRACE_EVENTS
+        ? count - GX_RHI_DEBUG_TRACE_EVENTS : 0;
+    for (gX_U32 i = start; i < count; i++) {
+        const gX_RHI_Event *event = gX_RHI_EventLog_At(i);
+        if (!event) continue;
+        gX_TraceLog(logLevel,
+            "RHI_TRACE [%u] type=%u label=%s a=%u b=%u c=%u frame=%u",
+            i, (gX_U32)event->type, event->label, event->id0,
+            event->id1, event->id2, event->frameNumber);
+    }
+}
+
+gX_I0 gX_RHI_Debug_TraceFirst(const gX_I8 *kind, gX_U32 id,
+    const gX_I8 *detail)
+{
+    if (!g_rhiCallTraceEnabled || s_traceLatched) return;
+    s_traceLatched = 1;
+    gX_TraceLog(gX_LOG_WARNING,
+        "RHI_TRACE_FIRST: %s id=%u active=%s detail=%s",
+        kind ? kind : "?", id,
+        s_activeCall.valid ? s_activeCall.label : "-",
+        detail ? detail : "-");
+    gX_RHI_Debug_TraceDump(gX_LOG_WARNING);
+}
+#endif
 
 gX_I0 gX_RHI_Debug_Label(gX_U32 identifier, gX_U32 glEnum, const gX_I8 *label)
 {

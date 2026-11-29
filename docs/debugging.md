@@ -77,6 +77,12 @@ on-screen `gX_Msg` feed. Env hooks:
 - `GX_GL_BACKTRACE=1` prints a native call stack to stderr for each
   `GL_INVALID_OPERATION` reported by the GL debug callback (Linux builds).
   It is diagnostic-only and does not change rendering.
+- `GX_GL_CALL_TRACE=1` records instrumented RHI calls (`UseProgram`, uniform
+  uploads, texture binds, the raylib slot boundary) in the existing event
+  ring. The first GL error or pending-error observation dumps
+  `RHI_TRACE_FIRST` with the active call and the last eight retained events.
+  Combine with `GX_VALIDATE=1`/`=2`. It is debug-only and compiled out of
+  `GX_LEAN_RELEASE`, so the lean gate is unchanged.
 
 `--logLevel` accepts named thresholds as well as the numeric enum:
 `trace5`/`trace4`/`trace3`/`trace2`/`trace`, `debug`, `info`, `notice`,

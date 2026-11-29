@@ -232,6 +232,9 @@ static gX_I1 gX_Validate_DrainPending(const gX_I8 *label)
     else gX_TraceLog(gX_LOG_WARNING,
         "RHI_VALIDATE: %u pending GL error(s), first 0x%x before draw '%s'",
         count, first, label ? label : "?");
+#ifndef GX_LEAN_RELEASE
+    gX_RHI_Debug_TraceFirst("pending", (gX_U32)first, label);
+#endif
     return 0;
 }
 

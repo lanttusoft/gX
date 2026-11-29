@@ -23,7 +23,9 @@ The default remains log-only.
 `GL_DEBUG` lines end with `| group=<pass>`. The debug-group shadow stack works
 on the raylib GL 3.3 path where `glPushDebugGroup` is unavailable, so a 0x502
 still names the pass. Use `GX_GL_BACKTRACE=1` when the group is too broad and
-you need the engine call stack.
+you need the engine call stack. `GX_GL_CALL_TRACE=1` additionally dumps the
+active RHI call and the preceding event-ring entries on the first error or
+pending-error observation (`RHI_TRACE_FIRST`).
 
 ## Table
 

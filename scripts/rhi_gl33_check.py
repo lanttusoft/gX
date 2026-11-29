@@ -77,12 +77,14 @@ def main():
             raise RuntimeError("fixture did not receive a strict GL 3.3 context")
         if "GL_STATE_DIFF" in log:
             raise RuntimeError("state snapshot reported a round-trip diff")
+        if "RHI_TRACE_FIRST" not in log or "trace_probe" not in log:
+            raise RuntimeError("call-trace fixture did not emit its dump")
         if "RHI_GL33_CHECK: PASS" not in log:
             raise RuntimeError("fixture did not report PASS")
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
               "nested-pop formatted-rt-unload format-labels mutable-mip-storage "
-              "debug-groups validation-binding strict-validation")
+              "call-trace debug-groups validation-binding strict-validation")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_GL33_CHECK: FAIL — {error}", file=sys.stderr)

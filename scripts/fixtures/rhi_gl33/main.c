@@ -464,6 +464,36 @@ static void test_validation_strict_rejects(void)
         "strict validation raised a GL error");
 }
 
+static void test_rhi_call_trace(void)
+{
+    setenv("GX_GL_CALL_TRACE", "1", 1);
+    gX_RHI_Debug_TraceInit();
+    EXPECT(g_rhiCallTraceEnabled == 1, "call trace did not arm");
+    gX_RHI_EventLog_Clear();
+    gX_RHI_Debug_CallBegin("trace_probe", 11, 22, 33);
+    EXPECT(gX_RHI_EventLog_Count() == 1,
+        "call trace did not push an event");
+    const gX_RHI_Event *event = gX_RHI_EventLog_At(0);
+    EXPECT(event && event->type == GX_RHI_EVENT_CALL,
+        "call trace event type is not CALL");
+    EXPECT(event && strcmp(event->label, "trace_probe") == 0,
+        "call trace label lost");
+    EXPECT(event && event->id0 == 11 && event->id1 == 22
+        && event->id2 == 33,
+        "call trace arguments lost");
+    gX_RHI_Debug_CallEnd();
+    gX_RHI_Shader_Use(0);
+    const gX_RHI_Event *use = gX_RHI_EventLog_At(1);
+    EXPECT(gX_RHI_EventLog_Count() >= 2 && use
+        && strcmp(use->label, "UseProgram") == 0,
+        "instrumented UseProgram did not enter the call trace");
+    gX_RHI_Debug_TraceFirst("fixture", 7, "detail");
+    unsetenv("GX_GL_CALL_TRACE");
+    gX_RHI_Debug_TraceInit();
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "call trace raised a GL error");
+}
+
 static void test_debug_group_attribution(void)
 {
     EXPECT(strcmp(gX_RHI_Debug_CurrentGroup(), "") == 0,
@@ -594,6 +624,7 @@ int main(void)
     test_formatted_rt_unload();
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
+    test_rhi_call_trace();
     test_debug_group_attribution();
     test_tex_query_preserves_binding();
     test_validation_preserves_texture_binding();

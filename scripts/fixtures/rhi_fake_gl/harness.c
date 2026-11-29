@@ -25,7 +25,16 @@
 #include "rhi/rhi_caps.h"
 #include "rhi/rhi_buffer_audit.h"
 #include "rhi/rhi_enums.h"
+#include "rhi/rhi_debug.h"
 #include "common/error.h"
+
+gX_I1 g_rhiCallTraceEnabled = 0;
+gX_I0 gX_RHI_Debug_CallBegin(const gX_I8 *label, gX_U32 a, gX_U32 b,
+    gX_U32 c)
+{
+    (void)label; (void)a; (void)b; (void)c;
+}
+gX_I0 gX_RHI_Debug_CallEnd(gX_I0) {}
 
 extern int fake_gl_reuse_names;
 extern int fake_gl_fail_gen_texture;

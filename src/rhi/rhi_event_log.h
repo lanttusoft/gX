@@ -43,6 +43,7 @@ typedef enum {
     GX_RHI_EVENT_USE_PROGRAM,
     GX_RHI_EVENT_BIND_FBO,
     GX_RHI_EVENT_ERROR,
+    GX_RHI_EVENT_CALL,
 } gX_RHI_EventType;
 
 typedef struct {

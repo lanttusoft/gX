@@ -271,7 +271,9 @@ gX_I0 gX_RHI_Shader_Use(gX_U32 programId) {
     //   with GL_INVALID_OPERATION). Always call glUseProgram — cheap and correct.
     if (programId != g_lastProgramId) g_programSwitchCount++;
     g_lastProgramId = programId;
+    GX_RHI_CALL_BEGIN("UseProgram", programId, 0, 0);
     glUseProgram((GLuint)programId);
+    GX_RHI_CALL_END();
     //opencode: do NOT call rlSetShader here — it would flush the rlgl batch
     //   (via rlDrawRenderBatch on shader change), corrupting accumulated
     //   vertex data from pending texture draws. glUseProgram alone is
@@ -519,9 +521,11 @@ gX_I0 gX_RHI_Tex_BindOnUnit(gX_U32 texId, gX_U32 slot) {
     if (target == 0) target = GL_TEXTURE_2D;
     g_textureBindCount++;
     gX_RHI_Tex_SetUnit(slot, texId, target);
+    GX_RHI_CALL_BEGIN("BindTexture", texId, slot, target);
     glActiveTexture(GL_TEXTURE0 + slot);
     glBindTexture((GLenum)target, texId);
     glActiveTexture(GL_TEXTURE0);
+    GX_RHI_CALL_END();
 }
 
 //opencode: bind cubemap texture to a specific unit, then reset to unit 0.
@@ -607,8 +611,11 @@ gX_I0 gX_RHI_UniformMatrix(gX_I32 location, gX_U32 count,
     if (g_rhiValidateEnabled && gX_RHI_Validate_IsNaNv(value, count * 16))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN in mat4[%u] uniform loc %d", count, location);
     Unitrace_Up(location, 4u * count, "mat4");
+    GX_RHI_CALL_BEGIN("UniformMatrix4fv", (gX_U32)location, count,
+        (gX_U32)transpose);
     glUniformMatrix4fv((GLint)location, (GLsizei)count,
         transpose ? GL_TRUE : GL_FALSE, (const GLfloat *)value);
+    GX_RHI_CALL_END();
 }
 
 //opencode: get uniform location — wraps glGetUniformLocation.
@@ -641,7 +648,9 @@ gX_I0 gX_RHI_UniformInt(gX_I32 location, gX_I32 value)
 {
     if (location < 0) return;
     Unitrace_Up(location, 1u, "int");
+    GX_RHI_CALL_BEGIN("UniformInt", (gX_U32)location, (gX_U32)value, 0);
     glUniform1i((GLint)location, (GLint)value);
+    GX_RHI_CALL_END();
 }
 
 //opencode: upload a vec4 uniform — thin wrapper around glUniform4fv.
@@ -651,7 +660,9 @@ gX_I0 gX_RHI_UniformVec4(gX_I32 location, gX_U32 count, const gX_F32 *value)
     if (g_rhiValidateEnabled && gX_RHI_Validate_IsNaNv(value, count * 4))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN in vec4[%u] uniform loc %d", count, location);
     Unitrace_Up(location, count, "vec4");
+    GX_RHI_CALL_BEGIN("Uniform4fv", (gX_U32)location, count, 0);
     glUniform4fv((GLint)location, (GLsizei)count, (const GLfloat *)value);
+    GX_RHI_CALL_END();
 }
 
 gX_U32 gX_RHI_Shader_GetDefault(gX_I0) {
@@ -720,7 +731,9 @@ gX_I0 gX_RHI_Uniform_Float(gX_I32 location, gX_F32 value) {
     if (g_rhiValidateEnabled && gX_RHI_Validate_IsNaN(value))
         gX_TraceLog(gX_LOG_WARNING, "RHI_VALIDATE: NaN uploaded to uniform loc %d", location);
     Unitrace_Up(location, 1u, "float");
+    GX_RHI_CALL_BEGIN("Uniform1f", (gX_U32)location, 0, 0);
     glUniform1f((GLint)location, (GLfloat)value);
+    GX_RHI_CALL_END();
 }
 
 gX_I0 gX_RHI_Uniform_Vec2(gX_I32 location, gX_F32 x, gX_F32 y) {

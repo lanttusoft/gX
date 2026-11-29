@@ -143,6 +143,22 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_debug_group_attribution", gl33)
         self.assertIn("pass_alpha", gl33)
 
+    def test_rhi_call_trace(self):
+        for token in ("GX_GL_CALL_TRACE", "gX_RHI_Debug_CallBegin",
+                      "gX_RHI_Debug_TraceFirst", "RHI_TRACE_FIRST",
+                      "GX_RHI_EVENT_CALL"):
+            self.assertIn(token, RHI_DEBUG)
+        self.assertIn("GX_RHI_CALL_BEGIN", RHI_DEBUG_H)
+        self.assertIn("GX_RHI_CALL_BEGIN(\"UseProgram\"", GL_DRAW)
+        self.assertIn("GX_RHI_CALL_BEGIN(\"UniformInt\"", GL_DRAW)
+        self.assertIn("GX_RHI_CALL_BEGIN(\"BindTexture\"", GL_DRAW)
+        self.assertIn("BindTextureRaw", RHI_TEX)
+        self.assertIn("gX_RHI_Debug_TraceInit", MAIN_LOAD)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_rhi_call_trace", gl33)
+        self.assertIn("gX_RHI_Debug_TraceInit", gl33)
+        self.assertIn("RHI_TRACE_FIRST", GL33_GATE.read_text())
+
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(
             "for (gX_I32 level = 0; level < levels; level++)", RHI_TEX)

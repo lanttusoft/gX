@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "raylib_wrappers.h"
+#include "../../rhi/rhi_debug.h"
 
 #include "rlgl.h"
 
@@ -107,11 +108,14 @@ gX_I0 raylib_Shader_SetValueCubemapSlot(gX_Shader shader, gX_I32 location, gX_Te
 //opencode: reset active texture slot to 0 after binding to custom slot
 //prevents raylib's 2D batch system from binding the default texture to the custom slot on flush
 gX_I0 raylib_Shader_SetValueTextureSlot(gX_Shader shader, gX_I32 location, gX_Texture texture, gX_I32 slot) {
+    GX_RHI_CALL_BEGIN("RaylibTextureSlot", (gX_U32)location, texture.id,
+        (gX_U32)slot);
     rlEnableShader(shader.id);
     rlActiveTextureSlot(slot);
     rlEnableTexture(texture.id);
     rlSetUniform(location, &slot, SHADER_UNIFORM_INT, 1);
     rlActiveTextureSlot(0);
+    GX_RHI_CALL_END();
 }
 
 //opencode: wrap raylib's GetShaderLocationAttrib for vertex attribute location queries

@@ -679,7 +679,9 @@ gX_U32 gX_RHI_Tex_CreateMipped2D(gX_U32 w, gX_U32 h, gX_I32 levels,
 }
 
 gX_I0 gX_RHI_Tex_Bind(gX_U32 texId, gX_I32 target) {
+    GX_RHI_CALL_BEGIN("BindTextureRaw", texId, (gX_U32)target, 0);
     glBindTexture((GLenum)target, texId);
+    GX_RHI_CALL_END();
 }
 
 gX_I0 gX_RHI_ActiveTexture(gX_U32 unit) {

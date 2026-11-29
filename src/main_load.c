@@ -532,8 +532,10 @@ gX_I32 gX_Load(gX_I0) {
     //ai: GX-I171 — install the GL debug callback once per context, before
     //    resource/batch/scene setup. The old lazy call lived in the planar
     //    capture and missed every non-planar session.
-    if (maindata.backendLoaded && !arguments.noGlDebug)
-        gX_RHI_Debug_Init();
+    if (maindata.backendLoaded) {
+        gX_RHI_Debug_TraceInit();
+        if (!arguments.noGlDebug) gX_RHI_Debug_Init();
+    }
     //opencode: native desktop GL 3.x requires its legacy-GLSL preprocessor
     // dialect (130/140/150) before batch, GUI, resource, and renderer
     // shader loading.
