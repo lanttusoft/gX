@@ -4243,11 +4243,42 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
     }
     else
     {
-        //opencode: admitted legacy chain — single texture, original sampling.
+        //ai: default legacy math, but feed every reduction from a scratch
+        //    copy of the source mip so the attached Hi-Z texture is never
+        //    sampled (undefined feedback). GX_SSR_HIZ_LEGACY_FEEDBACK=1 keeps
+        //    the old same-texture sampling as an A/B control.
+        const gX_I8 *feedbackHook = getenv("GX_SSR_HIZ_LEGACY_FEEDBACK");
+        gX_I1 feedback = (feedbackHook && feedbackHook[0] == '1');
+        if (getenv("GX_HIZ_ISOLATE_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "HIZ_ISOLATE: feedback=%d levels=%d scratch_levels=%d",
+                (gX_I32)feedback, gfx->ssr.hizLevels,
+                gfx->ssr.hizLevels);
         for (gX_I32 lvl = 1; lvl < gfx->ssr.hizLevels; lvl++)
         {
             gX_U32 lw = ((gX_U32)w >> lvl) > 0 ? ((gX_U32)w >> lvl) : 1;
             gX_U32 lh = ((gX_U32)h >> lvl) > 0 ? ((gX_U32)h >> lvl) : 1;
+            gX_U32 sw = ((gX_U32)w >> (lvl - 1)) > 0
+                ? ((gX_U32)w >> (lvl - 1)) : 1;
+            gX_U32 sh = ((gX_U32)h >> (lvl - 1)) > 0
+                ? ((gX_U32)h >> (lvl - 1)) : 1;
+            if (!feedback)
+            {
+                gX_RHI_BindFBO(gfx->ssr.hizFbo);
+                gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id,
+                    gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, lvl - 1);
+                gX_RHI_BindFBO(gfx->ssr.hizScratchFbo);
+                gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizScratchTex.id,
+                    gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, lvl - 1);
+                gX_RHI_Viewport(0, 0, (gX_I32)sw, (gX_I32)sh);
+                gX_RHI_Blit(gfx->ssr.hizFbo, gfx->ssr.hizScratchFbo,
+                    0, 0, sw, sh, 0, 0, sw, sh,
+                    gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+            }
             gX_RHI_BindFBO(gfx->ssr.hizFbo);
             gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
             gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id,
@@ -4255,9 +4286,11 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
             gX_RHI_Viewport(0, 0, (gX_I32)lw, (gX_I32)lh);
             gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
             gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizHizMapLoc,
-                gfx->ssr.hizTex, gX_GFX_TEXUNIT_HIZ);
+                feedback ? gfx->ssr.hizTex : gfx->ssr.hizScratchTex,
+                gX_GFX_TEXUNIT_HIZ);
             gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 1);
-            gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, lvl - 1);
+            gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc,
+                lvl - 1);
             gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
         }
     }

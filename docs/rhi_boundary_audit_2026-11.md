@@ -142,4 +142,17 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   bindings and delete eviction. Lean payload is 4,190,735 B with 3,569 B
   headroom; BSS is 2,703,328 B with 1,672 B headroom.
 
-Remaining from the audit: Hi-Z attached-mip isolation.
+- **2026-11-29 — Hi-Z attached-mip isolation.** The default reduction no longer
+  samples `hizTex` while another mip is attached to the draw framebuffer. Each
+  source level is copied with a level-to-level framebuffer blit into the
+  scratch texture, which now owns the full mip chain, and the reduction samples
+  that copy. `GX_SSR_HIZ_LEGACY_FEEDBACK=1` preserves the old same-texture path
+  as an A/B control. `ssr-hiz-route-check` proves the isolated and feedback
+  chains are bit-exact at every level, keeps the CPU min oracle for the
+  corrected scratch chain at even/odd sizes, and reports unchanged default
+  route, bounce and self-hit numbers. The corrected scratch math remains
+  opt-in (`GX_SSR_HIZ_SCRATCH=1`) because promoting it changes the current
+  reflection grades; this slice removes the undefined feedback without
+  changing default pixels.
+
+Remaining from the audit: formatted RT teardown and the P2 items.

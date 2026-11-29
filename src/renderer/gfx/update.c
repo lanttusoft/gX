@@ -2100,8 +2100,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
-                hizScratch = gX_RHI_Tex_CreateMipped2D(hizW, hizH, 1,
-                    gX_RHI_R32F, "ssr_hiz_scratch");
+                hizScratch = gX_RHI_Tex_CreateMipped2D(hizW, hizH,
+                    levels, gX_RHI_R32F, "ssr_hiz_scratch");
             }
             if (hizTex && hizScratch)
             {

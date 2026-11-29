@@ -71,9 +71,16 @@ controls are implemented.
   are exact within 1e-6. `GX_T_SSRDEBUG` exposes the existing route, bounce and
   early-return probes for a fixed-camera attribution pass.
 - The corrected chain is opt-in via `GX_SSR_HIZ_SCRATCH=1`. The admitted
-  default retains the legacy chain because the corrected min chain lowers the
+  default retains the legacy math because the corrected min chain lowers the
   current reflection-suite SSR/nonplanar grades; `reflect-check` stays B on the
   default and the fixed path is admitted by `ssr-hiz-route-check`.
+- The default path no longer samples the attached `hizTex` either: each
+  source level is blitted into the full-mip scratch texture and the legacy
+  reduction samples that copy. `GX_SSR_HIZ_LEGACY_FEEDBACK=1` keeps the old
+  same-texture control, and `ssr-hiz-route-check` requires the isolated and
+  control chains to match bit-exactly at every level. This removes the
+  undefined feedback without changing default pixels or promoting the
+  corrected min math.
 - Planar wrong-plane binding is guarded: the SSR aux RT/VP is a single
   plane-0 view, so it is disabled whenever more than one world plane is
   active. `ssr-aux-plane-check` keeps one-plane aux behavior and proves the

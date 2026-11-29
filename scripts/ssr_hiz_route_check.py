@@ -95,8 +95,10 @@ def reduce_level(source, width, height):
     return out
 
 
-def hiz_case(run, width, height):
-    dump = run / f"hiz_{width}x{height}.bin"
+def hiz_case(run, width, height, scratch=True, feedback=False,
+             validate=True):
+    suffix = ("scratch" if scratch else "isolate") + ("_feedback" if feedback else "")
+    dump = run / f"hiz_{width}x{height}_{suffix}.bin"
     env = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_SSR": "1",
@@ -107,8 +109,10 @@ def hiz_case(run, width, height):
         "GX_T_REFL": "0",
         "GX_T_SSRAUX": "0",
         "GX_T_SSRDEBUG": "0",
-        "GX_SSR_HIZ_SCRATCH": "1",
+        "GX_HIZ_ISOLATE_TRACE": "1",
         "GX_HIZ_DUMP": str(dump),
+        **({"GX_SSR_HIZ_SCRATCH": "1"} if scratch else {}),
+        **({"GX_SSR_HIZ_LEGACY_FEEDBACK": "1"} if feedback else {}),
     }, clean=True)
     result = audit.run_scene("--gfx", env, width=width, height=height,
                              frames=8, fps=None, timeout=180, check=True)
@@ -124,20 +128,21 @@ def hiz_case(run, width, height):
         raise RuntimeError("Hi-Z level 0 is not finite")
     if float(images[0].min()) < -1e-6 or float(images[0].max()) > 1.0001:
         raise RuntimeError("Hi-Z level 0 is outside the depth range")
-    for level in range(1, len(images)):
-        expected = reduce_level(images[level - 1],
-                                images[level].shape[1],
-                                images[level].shape[0])
-        difference = np.abs(expected - images[level])
-        if difference.max() > 1e-6:
-            raise RuntimeError(
-                f"Hi-Z {width}x{height} level {level}: "
-                f"max error {difference.max():.9g}")
-        if abs(float(images[level].min()) - float(images[level - 1].min())) > 1e-6:
-            raise RuntimeError(
-                f"Hi-Z {width}x{height} level {level}: min changed "
-                f"{images[level - 1].min():.9g} -> {images[level].min():.9g}")
-    return images
+    if validate:
+        for level in range(1, len(images)):
+            expected = reduce_level(images[level - 1],
+                                    images[level].shape[1],
+                                    images[level].shape[0])
+            difference = np.abs(expected - images[level])
+            if difference.max() > 1e-6:
+                raise RuntimeError(
+                    f"Hi-Z {width}x{height} level {level}: "
+                    f"max error {difference.max():.9g}")
+            if abs(float(images[level].min()) - float(images[level - 1].min())) > 1e-6:
+                raise RuntimeError(
+                    f"Hi-Z {width}x{height} level {level}: min changed "
+                    f"{images[level - 1].min():.9g} -> {images[level].min():.9g}")
+    return images, log
 
 
 def route_document():
@@ -304,10 +309,27 @@ def checks(out):
     out.mkdir(parents=True, exist_ok=True)
     with audit.scratch_run("ssr_hiz_route", root=out) as run, \
             audit.settings_preserved():
-        even = hiz_case(run, 256, 192)
-        odd = hiz_case(run, 255, 191)
+        even, _ = hiz_case(run, 256, 192)
+        odd, _ = hiz_case(run, 255, 191)
+        isolated, isolate_log = hiz_case(run, 256, 192, scratch=False,
+                                          validate=False)
+        feedback, feedback_log = hiz_case(run, 256, 192, scratch=False,
+                                          feedback=True, validate=False)
+        if len(isolated) != len(feedback):
+            raise RuntimeError("isolated/feedback Hi-Z level count differs")
+        for level, (new_level, old_level) in enumerate(zip(isolated, feedback)):
+            difference = np.abs(new_level - old_level)
+            if difference.max() > 1e-6:
+                raise RuntimeError(
+                    f"Hi-Z isolation changed level {level}: "
+                    f"max {difference.max():.9g}")
+        if "HIZ_ISOLATE: feedback=0" not in isolate_log:
+            raise RuntimeError("default Hi-Z isolation trace missing")
+        if "HIZ_ISOLATE: feedback=1" not in feedback_log:
+            raise RuntimeError("feedback A/B trace missing")
         route = check_routes(run)
-    print(f"Hi-Z even levels={len(even)} odd levels={len(odd)}")
+    print(f"Hi-Z even levels={len(even)} odd levels={len(odd)} "
+          f"isolated_levels={len(isolated)} feedback=exact")
     print("SSR routes "
           f"geometry={route['geometry']:.4f} sky={route['sky']:.4f} "
           f"env={route['environment']:.4f}")

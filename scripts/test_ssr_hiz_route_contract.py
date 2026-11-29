@@ -41,8 +41,15 @@ class SsrHizRouteContract(unittest.TestCase):
         self.assertIn("gfx->ssr.hizScratchTex.id", self.load)
         self.assertIn("gfx->ssr.hizScratchFbo", self.update)
         self.assertIn("GX_SSR_HIZ_SCRATCH", self.draw)
-        self.assertIn("admitted legacy chain", self.draw)
+        self.assertIn("GX_SSR_HIZ_LEGACY_FEEDBACK", self.draw)
+        self.assertIn("HIZ_ISOLATE", self.draw)
+        self.assertIn("gX_RHI_Blit(gfx->ssr.hizFbo, gfx->ssr.hizScratchFbo",
+                      self.draw)
         self.assertIn("hizScratchMode", self.hiz)
+        self.assertIn("hizScratchTex.id", self.update)
+        self.assertIn("GX_HIZ_ISOLATE_TRACE", self.gate)
+        self.assertIn("isolated_levels", self.gate)
+        self.assertIn("feedback=exact", self.gate)
 
     def test_shader_has_scratch_copy_and_odd_tail_taps(self):
         self.assertIn("else if (mode == 2)", self.hiz)
