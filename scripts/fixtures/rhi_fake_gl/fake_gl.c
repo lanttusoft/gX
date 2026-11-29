@@ -68,6 +68,7 @@ static GLint g_unpackAlign = 4;
 
 int fake_gl_reuse_names;
 int fake_gl_fail_gen_texture;
+int fake_gl_fail_tex_storage;
 int fake_gl_fail_gen_fbo;
 int fake_gl_fail_gen_rbo;
 int fake_gl_incomplete_fbo;
@@ -128,6 +129,7 @@ void fake_gl_reset(void)
     g_unpackAlign = 4;
     fake_gl_reuse_names = 0;
     fake_gl_fail_gen_texture = 0;
+    fake_gl_fail_tex_storage = 0;
     fake_gl_fail_gen_fbo = 0;
     fake_gl_fail_gen_rbo = 0;
     fake_gl_incomplete_fbo = 0;
@@ -201,6 +203,7 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat,
     const void *pixels)
 {
     (void)format; (void)type; (void)pixels;
+    if (fake_gl_fail_tex_storage) { set_error(GL_INVALID_OPERATION); return; }
     int slot = target_slot(range_target(target)) >= 0
         ? target_slot(range_target(target)) : target_slot(target);
     if (slot < 0 || border != 0) { set_error(GL_INVALID_ENUM); return; }
@@ -218,6 +221,7 @@ void glTexImage3D(GLenum target, GLint level, GLint internalformat,
     GLenum type, const void *pixels)
 {
     (void)format; (void)type; (void)pixels;
+    if (fake_gl_fail_tex_storage) { set_error(GL_INVALID_OPERATION); return; }
     int slot = target_slot(target);
     if (slot < 0 || border != 0) { set_error(GL_INVALID_ENUM); return; }
     GLuint id = g_textureBinding[slot];
@@ -257,6 +261,7 @@ void glTexStorage2D(GLenum target, GLsizei levels, GLenum internalformat,
 {
     int slot = target_slot(target);
     if (slot < 0 || levels < 1) { set_error(GL_INVALID_ENUM); return; }
+    if (fake_gl_fail_tex_storage) { set_error(GL_INVALID_OPERATION); return; }
     GLuint id = g_textureBinding[slot];
     if (id == 0 || id > FAKE_MAX_TEXTURES) { set_error(GL_INVALID_OPERATION); return; }
     g_tex[id].immutable = 1;
@@ -270,6 +275,7 @@ void glTexStorage3D(GLenum target, GLsizei levels, GLenum internalformat,
 {
     int slot = target_slot(target);
     if (slot < 0 || levels < 1) { set_error(GL_INVALID_ENUM); return; }
+    if (fake_gl_fail_tex_storage) { set_error(GL_INVALID_OPERATION); return; }
     GLuint id = g_textureBinding[slot];
     if (id == 0 || id > FAKE_MAX_TEXTURES) { set_error(GL_INVALID_OPERATION); return; }
     g_tex[id].immutable = 1;

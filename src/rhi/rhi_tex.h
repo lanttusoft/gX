@@ -120,6 +120,13 @@ gX_U32 gX_RHI_Tex_CreateMultisample(gX_U32 samples, gX_I32 internalFormat,
 gX_I32 gX_RHI_Tex_Storage3D(gX_U32 texId, gX_I32 target, gX_I32 levels,
     gX_I32 internalFormat, gX_U32 w, gX_U32 h, gX_U32 depth);
 
+//ai: GX-I171 — transactional array-depth and mipped-2D allocation. The
+//    helper returns 0 and leaves no texture name registered on failure.
+gX_U32 gX_RHI_Tex_CreateArrayDepth(gX_U32 w, gX_U32 h, gX_U32 layers,
+    gX_I32 internalFormat, const gX_I8 *name);
+gX_U32 gX_RHI_Tex_CreateMipped2D(gX_U32 w, gX_U32 h, gX_I32 levels,
+    gX_I32 internalFormat, const gX_I8 *name);
+
 // Allocate immutable 2D/cubemap storage (glTexStorage2D).
 //   Defines ALL mip levels atomically — use for cubemaps rendered per-face
 //   per-mip (mutable glTexImage2D mip allocation is unreliable on NVIDIA).

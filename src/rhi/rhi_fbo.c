@@ -94,6 +94,37 @@ gX_I32 gX_RHI_FBO_Gen(gX_U32 count, gX_U32 *fbos) {
     return 0;
 }
 
+//ai: GX-I171 — layer-depth FBO creation is all-or-nothing and restores the
+//    caller's split bindings, so a failed CSM/Hi-Z init cannot publish a
+//    partial tuple or silently leave the default framebuffer bound.
+gX_RHI_FBO gX_RHI_FBO_CreateLayerDepth(gX_U32 tex, gX_U32 layer,
+    const gX_I8 *name)
+{
+    gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
+    gX_RHI_FBO prevRead = gX_RHI_GetReadFBO();
+    gX_U32 fbo = 0;
+    GLenum status;
+    if (tex == 0 || gX_RHI_FBO_Gen(1, &fbo) != 0 || fbo == 0)
+        return 0;
+    gX_RHI_BindFBO(fbo);
+    gX_RHI_FBO_AttachLayer(tex, gX_RHI_DEPTH_ATTACHMENT, 0, (gX_I32)layer);
+    gX_RHI_DrawBuffer(gX_RHI_NONE);
+    gX_RHI_ReadBuffer(gX_RHI_NONE);
+    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        GX_ERROR_SET(GX_ERR_GL, "layer-depth FBO incomplete (status=0x%x, tex=%u layer=%u)",
+            status, tex, layer);
+        gX_RHI_BindDrawFBO(prevDraw);
+        gX_RHI_BindReadFBO(prevRead);
+        gX_RHI_FBO_Delete(fbo);
+        return 0;
+    }
+    gX_RHI_Debug_Label(fbo, GL_FRAMEBUFFER, name);
+    gX_RHI_BindDrawFBO(prevDraw);
+    gX_RHI_BindReadFBO(prevRead);
+    return fbo;
+}
+
 gX_I1 gX_RHI_FBO_IsComplete(gX_I0) {
     GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     return (status == GL_FRAMEBUFFER_COMPLETE) ? 1 : 0;

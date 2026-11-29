@@ -1557,7 +1557,7 @@ tier = ["quick"]
 group = "render"
 cache = "content"
 inputs = ["scripts/rhi_fake_gl_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_fake_gl/glad.h", "scripts/fixtures/rhi_fake_gl/fake_gl.c", "scripts/fixtures/rhi_fake_gl/harness.c", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "src/rhi/rhi_fbo.c", "src/rhi/rhi_fbo.h", "src/rhi/rhi_enums.h"]
-description = "CPU fake-GL target registry, unit eviction, name reuse and FBO create/delete failures publish no partial tuple."
+description = "CPU fake-GL target registry, unit eviction, name reuse, FBO create/delete failures and transactional array-depth/mipped allocation publish no partial tuple."
 
 #ai: GX-I171 — strict GL 3.3 sampler/filter and split-FBO state round-trip.
 [gate.rhi-gl33]
@@ -1567,7 +1567,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/rhi_gl33_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_gl33/main.c", "src/rhi/gl_state.c", "src/rhi/gl_state.h", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_fbo.c", "src/renderer/gfx/shader.c", "src/wrappers/texture.c"]
+inputs = ["scripts/rhi_gl33_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_gl33/main.c", "src/rhi/gl_state.c", "src/rhi/gl_state.h", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "src/rhi/rhi_fbo.c", "src/rhi/rhi_fbo.h", "src/renderer/gfx/shader.c", "src/wrappers/texture.c"]
 description = "A strict GL 3.3 context keeps one object through anisotropic/trilinear/point, filters a 2D array by target, and restores blend equation, factors, scissor box and split FBOs."
 
 #ai: GX-I173 phase 3 — opt-in planar A->B terminal screen-space fallback.

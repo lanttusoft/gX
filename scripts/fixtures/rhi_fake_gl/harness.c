@@ -29,6 +29,7 @@
 
 extern int fake_gl_reuse_names;
 extern int fake_gl_fail_gen_texture;
+extern int fake_gl_fail_tex_storage;
 extern int fake_gl_fail_gen_fbo;
 extern int fake_gl_incomplete_fbo;
 extern int fake_gl_delete_textures;
@@ -289,6 +290,71 @@ static void test_split_bind_and_blit(void)
     gX_RHI_Tex_Delete(colorB);
 }
 
+static void test_transactional_bundles(void)
+{
+    fake_gl_reset();
+    gX_RHI_Tex_UnitInit();
+    gX_U32 array = gX_RHI_Tex_CreateArrayDepth(64, 64, 4,
+        GL_DEPTH_COMPONENT24, "array");
+    EXPECT(array != 0, "array-depth helper failed");
+    EXPECT(gX_RHI_Tex_GetTarget(array) == gX_RHI_TEXTURE_2D_ARRAY,
+        "array-depth helper lost target %u", gX_RHI_Tex_GetTarget(array));
+
+    gX_RHI_FBO prevA = gX_RHI_FBO_Create(0, 0, "prevA");
+    gX_RHI_FBO prevB = gX_RHI_FBO_Create(0, 0, "prevB");
+    gX_RHI_BindDrawFBO(prevA);
+    gX_RHI_BindReadFBO(prevB);
+    gX_RHI_FBO layer = gX_RHI_FBO_CreateLayerDepth(array, 0, "layer");
+    EXPECT(layer != 0, "layer-depth FBO creation failed");
+    EXPECT(gX_RHI_GetDrawFBO() == prevA && gX_RHI_GetReadFBO() == prevB,
+        "layer-depth helper broke split restore (%u/%u vs %u/%u)",
+        gX_RHI_GetDrawFBO(), gX_RHI_GetReadFBO(), prevA, prevB);
+    gX_RHI_FBO_Delete(layer);
+    gX_RHI_FBO_Delete(prevA);
+    gX_RHI_FBO_Delete(prevB);
+    gX_RHI_Tex_Delete(array);
+
+    fake_gl_reset();
+    fake_gl_fail_gen_texture = 1;
+    EXPECT(gX_RHI_Tex_CreateArrayDepth(64, 64, 4,
+        GL_DEPTH_COMPONENT24, "array") == 0,
+        "texture name failure published an array");
+
+    fake_gl_reset();
+    fake_gl_fail_tex_storage = 1;
+    EXPECT(gX_RHI_Tex_CreateArrayDepth(64, 64, 4,
+        GL_DEPTH_COMPONENT24, "array") == 0,
+        "storage failure published an array");
+    EXPECT(fake_gl_delete_textures == 1,
+        "storage failure leaked its texture name (%d)",
+        fake_gl_delete_textures);
+    EXPECT(gX_RHI_Tex_CreateMipped2D(32, 32, 6, GL_RGBA8, "hiz") == 0,
+        "storage failure published a mipped texture");
+    EXPECT(fake_gl_delete_textures == 2,
+        "mipped storage failure leaked its name (%d)",
+        fake_gl_delete_textures);
+
+    fake_gl_reset();
+    array = gX_RHI_Tex_CreateArrayDepth(64, 64, 4,
+        GL_DEPTH_COMPONENT24, "array");
+    fake_gl_fail_gen_fbo = 1;
+    EXPECT(gX_RHI_FBO_CreateLayerDepth(array, 0, "layer") == 0,
+        "FBO name failure published a layer FBO");
+    fake_gl_fail_gen_fbo = 0;
+    gX_RHI_Tex_Delete(array);
+
+    fake_gl_reset();
+    array = gX_RHI_Tex_CreateArrayDepth(64, 64, 4,
+        GL_DEPTH_COMPONENT24, "array");
+    fake_gl_incomplete_fbo = 1;
+    EXPECT(gX_RHI_FBO_CreateLayerDepth(array, 0, "layer") == 0,
+        "incomplete layer FBO was published");
+    fake_gl_incomplete_fbo = 0;
+    EXPECT(fake_gl_delete_fbos == 1,
+        "incomplete layer FBO name leaked (%d)", fake_gl_delete_fbos);
+    gX_RHI_Tex_Delete(array);
+}
+
 static void test_empty_create(void)
 {
     fake_gl_reset();
@@ -304,6 +370,7 @@ int main(void)
     test_registry_and_units();
     test_name_reuse();
     test_fbo_failures();
+    test_transactional_bundles();
     test_split_bind_and_blit();
     test_empty_create();
 
@@ -311,7 +378,7 @@ int main(void)
         fprintf(stderr, "RHI_FAKE_GL_CHECK: FAIL (%d assertions)\n", g_failures);
         return 1;
     }
-    printf("RHI_FAKE_GL_CHECK: PASS scenarios=5 fbo_switches=%u\n",
+    printf("RHI_FAKE_GL_CHECK: PASS scenarios=6 fbo_switches=%u\n",
         g_fboSwitches);
     return 0;
 }

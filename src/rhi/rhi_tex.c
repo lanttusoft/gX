@@ -531,6 +531,33 @@ gX_I32 gX_RHI_Tex_Storage2D(gX_U32 texId, gX_I32 target, gX_I32 levels,
     }
 }
 
+//ai: GX-I171 — transactional callers get no partial texture on failure.
+gX_U32 gX_RHI_Tex_CreateArrayDepth(gX_U32 w, gX_U32 h, gX_U32 layers,
+    gX_I32 internalFormat, const gX_I8 *name)
+{
+    gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, name);
+    if (tex == 0) return 0;
+    if (gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1,
+            internalFormat, w, h, layers) != 0) {
+        gX_RHI_Tex_Delete(tex);
+        return 0;
+    }
+    return tex;
+}
+
+gX_U32 gX_RHI_Tex_CreateMipped2D(gX_U32 w, gX_U32 h, gX_I32 levels,
+    gX_I32 internalFormat, const gX_I8 *name)
+{
+    gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, name);
+    if (tex == 0) return 0;
+    if (gX_RHI_Tex_Storage2D(tex, gX_RHI_TEXTURE_2D, levels,
+            internalFormat, w, h) != 0) {
+        gX_RHI_Tex_Delete(tex);
+        return 0;
+    }
+    return tex;
+}
+
 gX_I0 gX_RHI_Tex_Bind(gX_U32 texId, gX_I32 target) {
     glBindTexture((GLenum)target, texId);
 }

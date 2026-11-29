@@ -46,6 +46,11 @@ typedef gX_U32 gX_RHI_FBO;  // GL framebuffer name (0 = default framebuffer)
 //   name: optional label for GL_KHR_debug (pass NULL for anonymous).
 //   Returns 0 on name-allocation or incomplete-FBO failure and sets GX_ERR_GL.
 gX_RHI_FBO gX_RHI_FBO_Create(gX_U32 colorTex, gX_U32 depthTex, const gX_I8 *name);
+//ai: GX-I171 — create and validate a depth FBO for one 2D-array layer.
+//    Restores the previous split bindings; returns 0 and deletes the name on
+//    allocation or completeness failure.
+gX_RHI_FBO gX_RHI_FBO_CreateLayerDepth(gX_U32 tex, gX_U32 layer,
+    const gX_I8 *name);
 gX_I0      gX_RHI_FBO_Delete(gX_RHI_FBO fbo);
 
 // Generate FBO names (glGenFramebuffers) — for custom FBO setup.

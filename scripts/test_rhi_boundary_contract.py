@@ -19,6 +19,9 @@ FAKE_GATE = ROOT / "scripts/rhi_fake_gl_check.py"
 GL33_GATE = ROOT / "scripts/rhi_gl33_check.py"
 FAKE_HARNESS = ROOT / "scripts/fixtures/rhi_fake_gl/harness.c"
 GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
+RHI_TEX = (ROOT / "src/rhi/rhi_tex.c").read_text()
+RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
+UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 
 
 class RhiBoundaryContract(unittest.TestCase):
@@ -86,12 +89,23 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("fake_gl_incomplete_fbo", harness)
         self.assertIn("test_name_reuse", harness)
         self.assertIn("test_split_bind_and_blit", harness)
+        self.assertIn("test_transactional_bundles", harness)
+        self.assertIn("fake_gl_fail_tex_storage", harness)
         main = GL33_MAIN.read_text()
         self.assertIn("GLFW_CONTEXT_VERSION_MAJOR, 3", main)
         self.assertIn("GLFW_CONTEXT_VERSION_MINOR, 3", main)
         self.assertIn("gX_TEXTURE_FILTER_ANISOTROPIC_16X", main)
         self.assertIn("GL_FUNC_SUBTRACT", main)
         self.assertIn("GL_SCISSOR_BOX", main)
+        self.assertIn("gX_RHI_Tex_CreateArrayDepth", RHI_TEX)
+        self.assertIn("gX_RHI_Tex_CreateMipped2D", RHI_TEX)
+        self.assertIn("gX_RHI_FBO_CreateLayerDepth", RHI_FBO)
+        self.assertIn("gX_RHI_DrawBuffer(gX_RHI_NONE)", RHI_FBO)
+        self.assertIn("gX_RHI_Tex_CreateArrayDepth", UPDATE)
+        self.assertIn("gX_RHI_FBO_CreateLayerDepth", UPDATE)
+        self.assertIn("gX_RHI_Tex_CreateMipped2D", UPDATE)
+        self.assertIn("SSR Hi-Z allocation failed", UPDATE)
+        self.assertIn("CSM array allocation failed", UPDATE)
 
 
 if __name__ == "__main__":

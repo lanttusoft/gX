@@ -106,6 +106,18 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   longer raw-registered or hot-reload watched, so a later edit cannot swap
   and delete the borrowed program.
 
-Remaining from the audit: transactional CSM/Hi-Z allocation, MSAA resolve
-split-binding preflight, VAO/texture/sampler unit round-trip, and Hi-Z
-attached-mip isolation.
+- **2026-11-29 — transactional CSM/Hi-Z allocation.** New RHI helpers
+  (`gX_RHI_Tex_CreateArrayDepth`, `gX_RHI_Tex_CreateMipped2D`,
+  `gX_RHI_FBO_CreateLayerDepth`) allocate atomically and restore split
+  bindings. CSM publishes its array/FBO only after storage and a complete
+  layer-0 attachment; Hi-Z publishes only a complete texture/scratch/FBO
+  pair. Storage, name, FBO-generation and incomplete-attachment failures
+  delete every partial handle and leave the runtime structs zeroed for a
+  later retry. `rhi-fake-gl-check` adds success, texture-name, storage,
+  FBO-name and incomplete-layer arms (`transactional-array-depth`);
+  `rhi-gl33-check`, `fog-shadow-admission-check` and `ssr-hiz-route-check`
+  pass. The RHI texture/FBO translation units join the Release `-Os` tier;
+  lean payload is 4,187,663 B with 6,641 B headroom.
+
+Remaining from the audit: MSAA resolve split-binding preflight,
+VAO/texture/sampler unit round-trip, and Hi-Z attached-mip isolation.

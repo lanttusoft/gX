@@ -793,6 +793,10 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         #   load-time paths; the per-frame draw wrappers stay thin. Size-favor
         #   this translation unit to keep the Release lean gate honest.
         src/wrappers/model.c
+        #ai: GX-I171 — RHI texture/FBO lifecycle wrappers are thin GL-call
+        #   dispatchers; size-favor them so transactional allocation checks do
+        #   not consume the payload reserve.
+        src/rhi/rhi_tex.c src/rhi/rhi_fbo.c
         #opencode: synthvis demo scene — keyboard polling + canvas panel layout
         #   (per-key note plumbing, no frame-critical math), and its keyboard
         #   template (24 rect elements rebuilt per frame); size-favored.

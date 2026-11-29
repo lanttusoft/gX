@@ -1166,33 +1166,60 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     {
         gX_U32 w = gX_GFX_SHADOW_MAP_SIZE;
         gX_U32 h = gX_GFX_SHADOW_MAP_SIZE;
-        gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "csm_array");
-        gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1, gX_RHI_DEPTH_COMPONENT24, w, h, 4);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_BORDER);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_BORDER);
-        gX_F32 borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
-        gX_RHI_Tex_Paramfv(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_BORDER_COLOR, borderColor);
-        gfx->csm.arrayTexId = tex;
-
+        gX_U32 tex = gX_RHI_Tex_CreateArrayDepth(w, h, 4,
+            gX_RHI_DEPTH_COMPONENT24, "csm_array");
         gX_U32 fbo = 0;
-        gX_RHI_FBO_Gen(1, &fbo);
-        gfx->csm.fboId = fbo;
-
-        gfx->csm.map.wrapper.rt.id = fbo;
-        gfx->csm.map.wrapper.rt.depth.id = tex;
-        gfx->csm.map.wrapper.rt.texture.id = 0;
-        //opencode: texture.width/height drive the viewport in BeginTexture —
-        //   without these the CSM layers rendered at 0x0 (nothing drawn)
-        gfx->csm.map.wrapper.rt.texture.width = (gX_I32)w;
-        gfx->csm.map.wrapper.rt.texture.height = (gX_I32)h;
-        gfx->csm.map.wrapper.width = w;
-        gfx->csm.map.wrapper.height = h;
-        gfx->csm.map.wrapper.loadingState.loaded = true;
-
-        gfx->csm.inited = true;
-        gX_TraceLog_GFX(gX_LOG_NOTICE, "CSM array texture created: %dx%d layers=4 tex=%u fbo=%u", w, h, tex, fbo);
+        if (tex == 0) {
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "CSM array allocation failed — CSM disabled for this attempt");
+        } else {
+            gX_F32 borderColor[] = {1.0f, 1.0f, 1.0f, 1.0f};
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_BORDER);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_BORDER);
+            gX_RHI_Tex_Paramfv(tex, gX_RHI_TEXTURE_2D_ARRAY,
+                gX_RHI_TEXTURE_BORDER_COLOR, borderColor);
+            fbo = gX_RHI_FBO_CreateLayerDepth(tex, 0, "csm_fbo");
+            if (fbo == 0) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "CSM layer FBO allocation failed — CSM disabled for this attempt");
+                gX_RHI_Tex_Delete(tex);
+                tex = 0;
+            }
+        }
+        if (tex == 0 || fbo == 0) {
+            gfx->csm.arrayTexId = 0;
+            gfx->csm.fboId = 0;
+            gfx->csm.map.wrapper.rt.id = 0;
+            gfx->csm.map.wrapper.rt.depth.id = 0;
+            gfx->csm.map.wrapper.rt.texture.id = 0;
+            gfx->csm.map.wrapper.width = 0;
+            gfx->csm.map.wrapper.height = 0;
+            gfx->csm.map.wrapper.loadingState.loaded = false;
+            gfx->csm.inited = false;
+        } else {
+            gfx->csm.arrayTexId = tex;
+            gfx->csm.fboId = fbo;
+            gfx->csm.map.wrapper.rt.id = fbo;
+            gfx->csm.map.wrapper.rt.depth.id = tex;
+            gfx->csm.map.wrapper.rt.texture.id = 0;
+            //opencode: texture.width/height drive the viewport in BeginTexture —
+            //   without these the CSM layers rendered at 0x0 (nothing drawn)
+            gfx->csm.map.wrapper.rt.texture.width = (gX_I32)w;
+            gfx->csm.map.wrapper.rt.texture.height = (gX_I32)h;
+            gfx->csm.map.wrapper.width = w;
+            gfx->csm.map.wrapper.height = h;
+            gfx->csm.map.wrapper.loadingState.loaded = true;
+            gfx->csm.inited = true;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "CSM array texture created: %dx%d layers=4 tex=%u fbo=%u",
+                w, h, tex, fbo);
+        }
     }
 
     //opencode: cookie fallback texture — deferred GL init (1x1 white pixel)
@@ -2060,51 +2087,60 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_U32 hizH = maindata.renderHeight;
             gX_I32 levels = 1;
             while (((hizW >> levels) > 0) || ((hizH >> levels) > 0)) levels++;
-            gX_U32 hizTex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "ssr_hiz");
+            gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
+            gX_RHI_FBO prevRead = gX_RHI_GetReadFBO();
+            gX_U32 hizTex = gX_RHI_Tex_CreateMipped2D(hizW, hizH,
+                levels, gX_RHI_R32F, "ssr_hiz");
+            gX_U32 hizScratch = 0;
+            gX_U32 hizFbo = 0;
+            gX_U32 scratchFbo = 0;
             if (hizTex)
             {
-                gX_RHI_Tex_Storage2D(hizTex, gX_RHI_TEXTURE_2D, levels, gX_RHI_R32F, hizW, hizH);
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST_MIPMAP_NEAREST);
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
                 gX_RHI_Tex_Param(hizTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
+                hizScratch = gX_RHI_Tex_CreateMipped2D(hizW, hizH, 1,
+                    gX_RHI_R32F, "ssr_hiz_scratch");
             }
-            gX_U32 hizScratch = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "ssr_hiz_scratch");
-            if (hizScratch)
+            if (hizTex && hizScratch)
             {
-                gX_RHI_Tex_Storage2D(hizScratch, gX_RHI_TEXTURE_2D, 1, gX_RHI_R32F, hizW, hizH);
                 gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
                 gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
                 gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
                 gX_RHI_Tex_Param(hizScratch, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
+                hizFbo = gX_RHI_FBO_Create(hizTex, 0, "ssr_hiz_fbo");
+                if (hizFbo)
+                    scratchFbo = gX_RHI_FBO_Create(hizScratch, 0,
+                        "ssr_hiz_scratch_fbo");
             }
-            gX_U32 hizFbo = gX_RHI_FBO_Create(hizTex, 0, "ssr_hiz_fbo");
-            gX_U32 scratchFbo = gX_RHI_FBO_Create(hizScratch, 0, "ssr_hiz_scratch_fbo");
-            if ((hizFbo && hizTex && !gX_RHI_FBO_IsComplete())
-                || (scratchFbo && hizScratch && !gX_RHI_FBO_IsComplete()))
+            gX_RHI_BindDrawFBO(prevDraw);
+            gX_RHI_BindReadFBO(prevRead);
+            if (!hizTex || !hizScratch || !hizFbo || !scratchFbo)
             {
-                gX_TraceLog_GFX(gX_LOG_ERROR, "SSR Hi-Z FBO incomplete — Hi-Z disabled");
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "SSR Hi-Z allocation failed — Hi-Z disabled for this attempt");
                 if (scratchFbo) gX_RHI_FBO_Delete(scratchFbo);
-                if (hizScratch) gX_RHI_Tex_Delete(hizScratch);
                 if (hizFbo) gX_RHI_FBO_Delete(hizFbo);
+                if (hizScratch) gX_RHI_Tex_Delete(hizScratch);
                 if (hizTex) gX_RHI_Tex_Delete(hizTex);
                 scratchFbo = 0;
                 hizScratch = 0;
                 hizFbo = 0;
                 hizTex = 0;
             }
-            gX_RHI_UnbindFBO();
             gfx->ssr.hizTex.id = hizTex;
-            gfx->ssr.hizTex.width = hizW;
-            gfx->ssr.hizTex.height = hizH;
+            gfx->ssr.hizTex.width = hizTex ? hizW : 0;
+            gfx->ssr.hizTex.height = hizTex ? hizH : 0;
             gfx->ssr.hizFbo = hizFbo;
             gfx->ssr.hizScratchTex.id = hizScratch;
             gfx->ssr.hizScratchTex.width = hizScratch ? hizW : 0;
             gfx->ssr.hizScratchTex.height = hizScratch ? hizH : 0;
             gfx->ssr.hizScratchFbo = scratchFbo;
             gfx->ssr.hizLevels = levels;
-            gfx->ssr.hizInited = hizFbo && scratchFbo;
-            gX_TraceLog_GFX(gX_LOG_INFO, "SSR Hi-Z created (%ux%u, %d levels)", hizW, hizH, levels);
+            gfx->ssr.hizInited = hizTex && hizScratch && hizFbo && scratchFbo;
+            if (gfx->ssr.hizInited)
+                gX_TraceLog_GFX(gX_LOG_INFO, "SSR Hi-Z created (%ux%u, %d levels)", hizW, hizH, levels);
         }
     }
     //ai: GX-I165 — the material/source debug targets are independent of SSR
