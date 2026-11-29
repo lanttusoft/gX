@@ -169,4 +169,18 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   registry state. `texture-assets-check` remains green. Lean payload is
   4,192,175 B with 2,129 B headroom; BSS is 2,703,456 B with 1,544 B headroom.
 
-Remaining from the audit: the P2 items.
+- **2026-11-29 — mutable mip storage truth.** Without immutable storage,
+  `gX_RHI_Tex_Create2D_ImmutableLevels` now allocates every advertised level
+  and keeps `GL_TEXTURE_MAX_LEVEL` consistent with that chain. Previously only
+  level 0 existed while `MAX_LEVEL` claimed the rest, so mipmap sampling went
+  incomplete on the mutable fallback. Creation also deletes the name and
+  returns 0 on a storage or upload GL error instead of publishing a partial
+  texture. `rhi-fake-gl-check` asserts all five levels are allocated and that
+  an injected image failure leaks no name; `rhi-gl33-check` forces
+  `GX_NO_IMMUTABLE_STORAGE=1`, checks level 4 width and `MAX_LEVEL`, and sets
+  trilinear only after the full chain exists. Lean payload is 4,192,335 B with
+  1,969 B headroom; BSS remains 2,703,456 B with 1,544 B headroom.
+
+Remaining from the audit: format-label metadata, buffer/compute ownership,
+shader cache/location negatives, GLES/portability and validation/error
+attribution.

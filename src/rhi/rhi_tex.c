@@ -283,6 +283,10 @@ static gX_I0 gX_TexFallback_Note(const gX_I8 *what)
 //   mutable fallback. Covers every internal format the engine passes to the
 //   Storage entry points (RGBA8, R32F, RGB16F, DEPTH_COMPONENT24). Returns 1
 //   on success, 0 when the format is unknown (caller must fail loudly).
+static gX_I0 gX_TexStorage_DrainPending(const gX_I8 *operation);
+static gX_I32 gX_TexStorage_CheckGL(gX_U32 texId, gX_I32 target,
+    gX_I32 levels, const gX_I8 *operation);
+
 static gX_I1 gX_TexFallbackFormatType(gX_I32 internalFormat, gX_I32 *format, gX_I32 *type)
 {
     switch (internalFormat) {
@@ -312,7 +316,9 @@ gX_U32 gX_RHI_Tex_Create2D_ImmutableLevels(gX_U32 width, gX_U32 height,
 {
     gX_U32 tex = 0;
     if (levels < 1) levels = 1;
+    gX_TexStorage_DrainPending("Create2D_ImmutableLevels");
     glGenTextures(1, &tex);
+    if (tex == 0) return 0;
     glBindTexture(GL_TEXTURE_2D, tex);
     GLint prevAlign;
     glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevAlign);
@@ -321,13 +327,25 @@ gX_U32 gX_RHI_Tex_Create2D_ImmutableLevels(gX_U32 width, gX_U32 height,
         glTexStorage2D(GL_TEXTURE_2D, levels, internalFormat, (gX_I32)width, (gX_I32)height);
         if (data) glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (gX_I32)width, (gX_I32)height, format, type, data);
     } else {
-        //opencode: native GL 3.0 without ARB_texture_storage has no
-        //   glTexStorage2D — mutable allocation is the only option. The
-        //   caller supplies format/type, so no inference is needed.
+        //ai: GX-I171 — native GL 3.0 without ARB_texture_storage has no
+        //    glTexStorage2D. Allocate every advertised level, not only level
+        //    0, or MAX_LEVEL claims mips that do not exist and mipmap
+        //    sampling goes incomplete.
         gX_TexFallback_Note("Create2D_Immutable");
-        glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, (gX_I32)width, (gX_I32)height, 0, format, type, data);
+        for (gX_I32 level = 0; level < levels; level++) {
+            gX_U32 lw = width >> level; if (lw == 0) lw = 1;
+            gX_U32 lh = height >> level; if (lh == 0) lh = 1;
+            glTexImage2D(GL_TEXTURE_2D, level, internalFormat,
+                (GLsizei)lw, (GLsizei)lh, 0, format, type,
+                level == 0 ? data : NULL);
+        }
     }
     glPixelStorei(GL_UNPACK_ALIGNMENT, prevAlign);
+    if (gX_TexStorage_CheckGL(tex, GL_TEXTURE_2D, levels,
+            "Create2D_ImmutableLevels") != 0) {
+        gX_RHI_Tex_Delete(tex);
+        return 0;
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
     gX_RHI_Debug_Label(tex, GL_TEXTURE, name);
     gX_TexTarget_Register(tex, GL_TEXTURE_2D);

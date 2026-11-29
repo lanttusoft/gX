@@ -69,6 +69,8 @@ static GLint g_unpackAlign = 4;
 int fake_gl_reuse_names;
 int fake_gl_fail_gen_texture;
 int fake_gl_fail_tex_storage;
+int fake_gl_fail_tex_image;
+int fake_gl_tex_image_level_mask;
 int fake_gl_fail_gen_fbo;
 int fake_gl_fail_gen_rbo;
 int fake_gl_incomplete_fbo;
@@ -130,6 +132,8 @@ void fake_gl_reset(void)
     fake_gl_reuse_names = 0;
     fake_gl_fail_gen_texture = 0;
     fake_gl_fail_tex_storage = 0;
+    fake_gl_fail_tex_image = 0;
+    fake_gl_tex_image_level_mask = 0;
     fake_gl_fail_gen_fbo = 0;
     fake_gl_fail_gen_rbo = 0;
     fake_gl_incomplete_fbo = 0;
@@ -208,12 +212,17 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat,
     const void *pixels)
 {
     (void)format; (void)type; (void)pixels;
-    if (fake_gl_fail_tex_storage) { set_error(GL_INVALID_OPERATION); return; }
+    if (fake_gl_fail_tex_storage || fake_gl_fail_tex_image) {
+        set_error(GL_INVALID_OPERATION);
+        return;
+    }
     int slot = target_slot(range_target(target)) >= 0
         ? target_slot(range_target(target)) : target_slot(target);
     if (slot < 0 || border != 0) { set_error(GL_INVALID_ENUM); return; }
     GLuint id = g_textureBinding[slot];
     if (id == 0 || id > FAKE_MAX_TEXTURES) { set_error(GL_INVALID_OPERATION); return; }
+    if (target == GL_TEXTURE_2D && level >= 0 && level < 32)
+        fake_gl_tex_image_level_mask |= 1 << level;
     if (level == 0) {
         g_tex[id].width = width;
         g_tex[id].height = height;

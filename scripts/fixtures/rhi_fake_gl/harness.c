@@ -30,6 +30,8 @@
 extern int fake_gl_reuse_names;
 extern int fake_gl_fail_gen_texture;
 extern int fake_gl_fail_tex_storage;
+extern int fake_gl_fail_tex_image;
+extern int fake_gl_tex_image_level_mask;
 extern int fake_gl_fail_gen_fbo;
 extern int fake_gl_incomplete_fbo;
 extern int fake_gl_delete_textures;
@@ -263,6 +265,33 @@ static void test_fbo_failures(void)
     gX_RHI_Tex_Delete(depth);
 }
 
+static void test_mutable_mip_storage(void)
+{
+    fake_gl_reset();
+    gX_RHI_Tex_UnitInit();
+    gX_U32 tex = gX_RHI_Tex_Create2D_ImmutableLevels(32, 32, 5,
+        GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, NULL, "mutable_mips");
+    EXPECT(tex != 0, "mutable mipped texture creation failed");
+    EXPECT(gX_RHI_Tex_GetParam(tex, GL_TEXTURE_2D,
+        GL_TEXTURE_MAX_LEVEL) == 4,
+        "mutable fallback MAX_LEVEL is %d, want 4",
+        gX_RHI_Tex_GetParam(tex, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL));
+    EXPECT(fake_gl_tex_image_level_mask == 0x1F,
+        "mutable fallback allocated levels 0x%x, want 0x1F",
+        fake_gl_tex_image_level_mask);
+    gX_RHI_Tex_Delete(tex);
+
+    fake_gl_reset();
+    fake_gl_fail_tex_image = 1;
+    tex = gX_RHI_Tex_Create2D_ImmutableLevels(32, 32, 5,
+        GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, NULL, "mutable_fail");
+    EXPECT(tex == 0, "image failure published a mutable texture");
+    EXPECT(fake_gl_delete_textures == 1,
+        "image failure leaked its texture name (%d)",
+        fake_gl_delete_textures);
+    fake_gl_fail_tex_image = 0;
+}
+
 static void test_split_bind_and_blit(void)
 {
     fake_gl_reset();
@@ -466,6 +495,7 @@ int main(void)
     test_name_reuse();
     test_fbo_failures();
     test_transactional_bundles();
+    test_mutable_mip_storage();
     test_split_bind_and_blit();
     test_formatted_rt_teardown_split();
     test_formatted_rt_teardown_borrowed();
@@ -475,7 +505,7 @@ int main(void)
         fprintf(stderr, "RHI_FAKE_GL_CHECK: FAIL (%d assertions)\n", g_failures);
         return 1;
     }
-    printf("RHI_FAKE_GL_CHECK: PASS scenarios=8 fbo_switches=%u\n",
+    printf("RHI_FAKE_GL_CHECK: PASS scenarios=9 fbo_switches=%u\n",
         g_fboSwitches);
     return 0;
 }

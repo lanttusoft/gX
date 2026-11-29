@@ -336,6 +336,35 @@ static void test_formatted_rt_unload(void)
     gX_RHI_Tex_Delete(guardColor);
 }
 
+static void test_mutable_mip_storage(void)
+{
+    setenv("GX_NO_IMMUTABLE_STORAGE", "1", 1);
+    gX_U32 tex = gX_RHI_Tex_Create2D_ImmutableLevels(32, 32, 5,
+        gX_RHI_RGBA8, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL,
+        "mutable_mips");
+    unsetenv("GX_NO_IMMUTABLE_STORAGE");
+    EXPECT(tex != 0, "mutable mipped texture creation failed");
+
+    glBindTexture(GL_TEXTURE_2D, tex);
+    GLint maxLevel = 0, levelWidth = 0, minFilter = 0;
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, &maxLevel);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 4, GL_TEXTURE_WIDTH,
+        &levelWidth);
+    EXPECT(maxLevel == 4, "mutable MAX_LEVEL is %d, want 4", maxLevel);
+    EXPECT(levelWidth == 2, "mutable level 4 width is %d, want 2",
+        levelWidth);
+
+    gX_Texture texture = make_texture(tex, 32, 5);
+    gX_Texture_SetFilter(texture, gX_TEXTURE_FILTER_TRILINEAR);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &minFilter);
+    EXPECT(minFilter == GL_LINEAR_MIPMAP_LINEAR,
+        "mutable trilinear min filter is 0x%x", minFilter);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "mutable mip storage raised a GL error");
+    gX_RHI_Tex_Delete(tex);
+}
+
 int main(void)
 {
     if (!glfwInit()) {
@@ -373,6 +402,7 @@ int main(void)
     test_sampler_transitions(caps->maxAnisotropy);
     test_state_roundtrip();
     test_formatted_rt_unload();
+    test_mutable_mip_storage();
 
     glfwDestroyWindow(window);
     glfwTerminate();

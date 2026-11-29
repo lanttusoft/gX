@@ -99,6 +99,19 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_RenderTexture_Load_Format_Levels", gl33)
         self.assertIn("gX_RenderTexture_Unload(rt)", gl33)
 
+    def test_mutable_mip_storage_allocates_all_levels(self):
+        self.assertIn(
+            "for (gX_I32 level = 0; level < levels; level++)", RHI_TEX)
+        self.assertIn("level == 0 ? data : NULL", RHI_TEX)
+        self.assertIn("Create2D_ImmutableLevels", RHI_TEX)
+        harness = FAKE_HARNESS.read_text()
+        self.assertIn("test_mutable_mip_storage", harness)
+        self.assertIn("fake_gl_tex_image_level_mask", harness)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("GX_NO_IMMUTABLE_STORAGE", gl33)
+        self.assertIn("test_mutable_mip_storage", gl33)
+        self.assertIn("GL_TEXTURE_MAX_LEVEL", gl33)
+
     def test_fixtures_and_targets_exist(self):
         for path in (FAKE_GATE, GL33_GATE, FAKE_HARNESS, GL33_MAIN,
                      ROOT / "scripts/fixtures/rhi_fake_gl/glad.h",

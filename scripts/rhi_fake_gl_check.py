@@ -71,7 +71,8 @@ def main():
             raise RuntimeError("fixture did not report PASS")
         print("RHI_FAKE_GL_CHECK: PASS target-registry unit-eviction "
               "name-reuse fbo-create fbo-failure split-bind "
-              "transactional-array-depth formatted-rt-teardown")
+              "transactional-array-depth formatted-rt-teardown "
+              "mutable-mip-storage")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_FAKE_GL_CHECK: FAIL — {error}", file=sys.stderr)
