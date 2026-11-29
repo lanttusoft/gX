@@ -55,6 +55,9 @@ typedef struct {
     //    diagnostic pass can leave a smaller box behind the enable.
     gX_I32 scissorBox[4];
     gX_I32 activeTexture;
+    gX_I32 texture2D, texture3D, textureCube, texture2DArray, texture2DMS;
+    gX_I32 samplerBinding;
+    gX_I32 vertexArray;
     gX_I32 viewport[4];
     gX_I32 currentProgram;
     gX_I32 colorMask[4];

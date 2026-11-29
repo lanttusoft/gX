@@ -25,6 +25,7 @@
 #include "rhi/rhi.h"
 #include "rhi/rhi_tex.h"
 #include "rhi/rhi_fbo.h"
+#include "rhi/rhi_buf.h"
 #include "rhi/rhi_state.h"
 #include "rhi/rhi_caps.h"
 #include "rhi/rhi_enums.h"
@@ -33,6 +34,11 @@
 #include "main.h"
 
 static int g_failures;
+
+#define CHECK_GL(label) do { \
+    GLenum err = glGetError(); \
+    EXPECT(err == GL_NO_ERROR, "%s: GL error 0x%x", label, err); \
+} while (0)
 
 #define EXPECT(cond, ...) do { \
     if (!(cond)) { \
@@ -148,6 +154,26 @@ static void test_state_roundtrip(void)
         GL_UNSIGNED_BYTE, NULL, "stateB");
     gX_U32 colorC = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
         GL_UNSIGNED_BYTE, NULL, "stateC");
+    gX_U32 cube = gX_RHI_Tex_CreateCubemap(16, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, "stateCube");
+    gX_U32 array = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "stateArray");
+    gX_RHI_Tex_Storage3D(array, gX_RHI_TEXTURE_2D_ARRAY, 1, GL_RGBA8,
+        16, 16, 4);
+    GLuint vao = 0;
+    GLuint sampler = 0;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glGenSamplers(1, &sampler);
+    glBindSampler(3, sampler);
+    gX_RHI_ActiveTexture(GL_TEXTURE3);
+    gX_RHI_Tex_Bind(colorA, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_Bind(cube, gX_RHI_TEXTURE_CUBE_MAP);
+    gX_RHI_Tex_Bind(array, gX_RHI_TEXTURE_2D_ARRAY);
+    gX_RHI_Tex_SetUnit(3, colorA, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_SetUnit(3, cube, gX_RHI_TEXTURE_CUBE_MAP);
+    gX_RHI_Tex_SetUnit(3, array, gX_RHI_TEXTURE_2D_ARRAY);
+    gX_RHI_VAO_Bind(vao);
+    gX_RHI_Sampler_Bind(3, sampler);
     gX_RHI_FBO a = gX_RHI_FBO_Create(colorA, 0, "stateA");
     gX_RHI_FBO b = gX_RHI_FBO_Create(colorB, 0, "stateB");
     gX_RHI_FBO c = gX_RHI_FBO_Create(colorC, 0, "stateC");
@@ -172,11 +198,21 @@ static void test_state_roundtrip(void)
     gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK, GL_LINE);
     gX_RHI_Shader_Use(0);
 
+    CHECK_GL("seed");
     gX_GL_State before = {0};
     gX_GL_State_Save(&before);
+    CHECK_GL("save");
 
     mutate_state();
+    CHECK_GL("mutate");
+    gX_RHI_ActiveTexture(GL_TEXTURE5);
+    gX_RHI_Tex_Bind(colorB, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_Bind(0, gX_RHI_TEXTURE_CUBE_MAP);
+    gX_RHI_Tex_Bind(0, gX_RHI_TEXTURE_2D_ARRAY);
+    gX_RHI_VAO_Bind(0);
+    gX_RHI_Sampler_Bind(5, 0);
     gX_GL_State_Restore(&before);
+    CHECK_GL("restore");
 
     gX_GL_State after = {0};
     gX_GL_State_Save(&after);
@@ -208,6 +244,24 @@ static void test_state_roundtrip(void)
         "scissor box lost: %d %d %d %d", scissor[0], scissor[1],
         scissor[2], scissor[3]);
 
+    GLint active = 0, binding2D = 0, bindingCube = 0, bindingArray = 0;
+    GLint samplerBinding = 0, vaoBinding = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &binding2D);
+    glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &bindingCube);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &bindingArray);
+    glGetIntegerv(GL_SAMPLER_BINDING, &samplerBinding);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vaoBinding);
+    EXPECT(active == GL_TEXTURE3, "active texture restored as 0x%x",
+        active);
+    EXPECT(binding2D == (GLint)colorA && bindingCube == (GLint)cube
+        && bindingArray == (GLint)array,
+        "texture bindings lost: 2D=%d cube=%d array=%d",
+        binding2D, bindingCube, bindingArray);
+    EXPECT(samplerBinding == (GLint)sampler,
+        "sampler binding restored as %d want %u", samplerBinding, sampler);
+    EXPECT(vaoBinding == (GLint)vao, "VAO restored as %d want %u",
+        vaoBinding, vao);
     EXPECT(gX_RHI_GetDrawFBO() == a, "draw FBO restored as %u want %u",
         gX_RHI_GetDrawFBO(), a);
     EXPECT(gX_RHI_GetReadFBO() == b, "read FBO restored as %u want %u",
@@ -225,12 +279,18 @@ static void test_state_roundtrip(void)
     EXPECT(glGetError() == GL_NO_ERROR, "state round-trip raised GL error");
 
     gX_RHI_BindFBO(c);
+    gX_RHI_VAO_Bind(0);
+    gX_RHI_Sampler_Bind(3, 0);
+    glDeleteSamplers(1, &sampler);
+    glDeleteVertexArrays(1, &vao);
     gX_RHI_FBO_Delete(a);
     gX_RHI_FBO_Delete(b);
     gX_RHI_FBO_Delete(c);
     gX_RHI_Tex_Delete(colorA);
     gX_RHI_Tex_Delete(colorB);
     gX_RHI_Tex_Delete(colorC);
+    gX_RHI_Tex_Delete(cube);
+    gX_RHI_Tex_Delete(array);
 }
 
 int main(void)

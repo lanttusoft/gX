@@ -132,5 +132,14 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   and `cartridge-check` remain green. Lean payload is 4,188,751 B with
   5,553 B headroom.
 
-Remaining from the audit: VAO/texture/sampler unit round-trip and Hi-Z
-attached-mip isolation.
+- **2026-11-29 — VAO/texture/sampler unit round-trip.** `gX_GL_State` now
+  saves/restores the active unit's 2D, 3D, cube, 2D-array and multisample
+  bindings, the sampler binding and the VAO name. The unit tracker keeps one
+  binding per target so simultaneous 2D/cube/array binds on one unit survive;
+  restored binds update the tracker without re-running the feedback audit.
+  `rhi-gl33-check` seeds and restores all of them alongside the existing split
+  FBO/scissor/blend state; `rhi-fake-gl-check` covers simultaneous target
+  bindings and delete eviction. Lean payload is 4,190,735 B with 3,569 B
+  headroom; BSS is 2,703,328 B with 1,672 B headroom.
+
+Remaining from the audit: Hi-Z attached-mip isolation.

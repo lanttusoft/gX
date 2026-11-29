@@ -163,7 +163,12 @@ gX_I1   gX_RHI_Tex_TargetRegistryFull(gX_I0);
 gX_I0   gX_RHI_Tex_UnitInit(gX_I0);
 gX_U32  gX_RHI_Tex_GetBoundOnUnit(gX_U32 slot);
 gX_U32  gX_RHI_Tex_GetUnitTarget(gX_U32 slot);
+//ai: GX-I171 — simultaneous 2D/3D/cube/array/MS bindings share a unit.
+gX_U32  gX_RHI_Tex_GetBoundOnUnitTarget(gX_U32 slot, gX_U32 target);
 gX_I0   gX_RHI_Tex_SetUnit(gX_U32 slot, gX_U32 texId, gX_U32 target);
+//ai: GX-I171 — update the per-target tracker without auditing a restored bind.
+gX_I0   gX_RHI_Tex_SetUnitTarget(gX_U32 slot, gX_U32 texId, gX_U32 target);
+gX_I0   gX_RHI_Sampler_Bind(gX_U32 unit, gX_U32 sampler);
 gX_I0   gX_RHI_Tex_ClearUnit(gX_U32 slot);
 gX_I0   gX_RHI_Tex_EvictUnits(gX_U32 texId);
 

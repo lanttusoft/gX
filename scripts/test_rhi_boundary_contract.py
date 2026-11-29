@@ -97,10 +97,28 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_TEXTURE_FILTER_ANISOTROPIC_16X", main)
         self.assertIn("GL_FUNC_SUBTRACT", main)
         self.assertIn("GL_SCISSOR_BOX", main)
+        self.assertIn("GL_TEXTURE3", main)
+        self.assertIn("GL_TEXTURE_BINDING_CUBE_MAP", main)
+        self.assertIn("GL_TEXTURE_BINDING_2D_ARRAY", main)
+        self.assertIn("GL_SAMPLER_BINDING", main)
+        self.assertIn("GL_VERTEX_ARRAY_BINDING", main)
+        self.assertIn("GetBoundOnUnitTarget", harness)
         self.assertIn("gX_RHI_Tex_CreateArrayDepth", RHI_TEX)
         self.assertIn("gX_RHI_Tex_CreateMipped2D", RHI_TEX)
         self.assertIn("gX_RHI_FBO_CreateLayerDepth", RHI_FBO)
         self.assertIn("gX_RHI_DrawBuffer(gX_RHI_NONE)", RHI_FBO)
+        self.assertIn("texture2D, texture3D, textureCube", self.state_h)
+        self.assertIn("samplerBinding", self.state_h)
+        self.assertIn("vertexArray", self.state_h)
+        for token in ("gX_RHI_TEXTURE_BINDING_2D",
+                      "gX_RHI_TEXTURE_BINDING_CUBE_MAP",
+                      "gX_RHI_TEXTURE_BINDING_2D_ARRAY",
+                      "gX_RHI_SAMPLER_BINDING", "gX_RHI_VERTEX_ARRAY_BINDING",
+                      "gX_RHI_Sampler_Bind", "gX_RHI_VAO_Bind",
+                      "gX_RHI_Tex_GetTarget(texCube)"):
+            self.assertIn(token, self.state_c)
+        self.assertIn("gX_RHI_Tex_SetUnitTarget", RHI_TEX)
+        self.assertIn("GetBoundOnUnitTarget", RHI_TEX)
         self.assertIn("gX_RHI_Tex_CreateArrayDepth", UPDATE)
         self.assertIn("gX_RHI_FBO_CreateLayerDepth", UPDATE)
         self.assertIn("gX_RHI_Tex_CreateMipped2D", UPDATE)

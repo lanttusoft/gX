@@ -125,6 +125,7 @@ typedef ptrdiff_t GLintptr;
 void glGenTextures(GLsizei n, GLuint *textures);
 void glDeleteTextures(GLsizei n, const GLuint *textures);
 void glBindTexture(GLenum target, GLuint texture);
+void glBindSampler(GLuint unit, GLuint sampler);
 void glActiveTexture(GLenum texture);
 void glTexImage2D(GLenum target, GLint level, GLint internalformat,
     GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type,

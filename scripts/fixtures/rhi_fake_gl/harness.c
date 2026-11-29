@@ -154,6 +154,15 @@ static void test_registry_and_units(void)
 
     gX_RHI_Tex_SetUnit(3, cube, gX_RHI_TEXTURE_CUBE_MAP);
     gX_RHI_Tex_SetUnit(4, split, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_SetUnit(2, split, gX_RHI_TEXTURE_2D);
+    gX_RHI_Tex_SetUnit(2, cube, gX_RHI_TEXTURE_CUBE_MAP);
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(2, gX_RHI_TEXTURE_2D) == split,
+        "unit 2 lost simultaneous 2D binding");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(2, gX_RHI_TEXTURE_CUBE_MAP)
+        == cube, "unit 2 lost simultaneous cube binding");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnit(2) == split,
+        "unit 2 primary binding should prefer 2D (%u)",
+        gX_RHI_Tex_GetBoundOnUnit(2));
     EXPECT(gX_RHI_Tex_GetBoundOnUnit(3) == cube,
         "cube unit binding lost");
     EXPECT(gX_RHI_Tex_GetUnitTarget(3) == gX_RHI_TEXTURE_CUBE_MAP,
@@ -162,6 +171,10 @@ static void test_registry_and_units(void)
         "2D unit binding lost");
 
     gX_RHI_Tex_Delete(cube);
+    EXPECT(gX_RHI_Tex_GetBoundOnUnitTarget(2, gX_RHI_TEXTURE_CUBE_MAP) == 0,
+        "deleted cube stayed on unit 2 target slot");
+    EXPECT(gX_RHI_Tex_GetBoundOnUnit(2) == split,
+        "cube delete disturbed unit 2 2D binding");
     EXPECT(gX_RHI_Tex_GetTarget(cube) == 0,
         "deleted cube stayed registered as %u",
         gX_RHI_Tex_GetTarget(cube));

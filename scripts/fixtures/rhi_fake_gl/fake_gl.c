@@ -141,6 +141,11 @@ void fake_gl_reset(void)
     fake_gl_gen_texture_count = 0;
 }
 
+void glBindSampler(GLuint unit, GLuint sampler)
+{
+    (void)unit; (void)sampler;
+}
+
 void glGenTextures(GLsizei n, GLuint *textures)
 {
     if (n != 1 || !textures) { set_error(GL_INVALID_VALUE); return; }

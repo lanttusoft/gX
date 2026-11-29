@@ -41,6 +41,8 @@
 #define GX_RHI_MAX_TEX_UNITS 32
 static gX_U32 g_texUnits[GX_RHI_MAX_TEX_UNITS];
 static gX_U32 g_texUnitTargets[GX_RHI_MAX_TEX_UNITS];
+#define GX_RHI_TEX_BIND_SLOTS 5
+static gX_U32 g_texTargetUnits[GX_RHI_MAX_TEX_UNITS][GX_RHI_TEX_BIND_SLOTS];
 
 //opencode: per-texture target registry — records the GL target each texture
 //   was created with. BindOnUnit uses it to avoid binding e.g. a 2D ARRAY
@@ -101,19 +103,54 @@ gX_I0 gX_RHI_Tex_UnregisterTarget(gX_U32 texId) {
     }
 }
 
+static gX_I32 gX_TexBindingSlot(gX_U32 target) {
+    switch (target) {
+        case gX_RHI_TEXTURE_2D: return 0;
+        case gX_RHI_TEXTURE_3D: return 1;
+        case gX_RHI_TEXTURE_2D_ARRAY: return 2;
+        case gX_RHI_TEXTURE_CUBE_MAP: return 3;
+        case gX_RHI_TEXTURE_2D_MULTISAMPLE: return 4;
+        default: return -1;
+    }
+}
+
+static gX_U32 gX_TexBindingTarget(gX_I32 slot) {
+    switch (slot) {
+        case 0: return gX_RHI_TEXTURE_2D;
+        case 1: return gX_RHI_TEXTURE_3D;
+        case 2: return gX_RHI_TEXTURE_2D_ARRAY;
+        case 3: return gX_RHI_TEXTURE_CUBE_MAP;
+        case 4: return gX_RHI_TEXTURE_2D_MULTISAMPLE;
+        default: return 0;
+    }
+}
+
 gX_I0 gX_RHI_Tex_UnitInit(gX_I0) {
     memset(g_texUnits, 0, sizeof(g_texUnits));
     memset(g_texUnitTargets, 0, sizeof(g_texUnitTargets));
+    memset(g_texTargetUnits, 0, sizeof(g_texTargetUnits));
 }
 
 gX_U32 gX_RHI_Tex_GetBoundOnUnit(gX_U32 slot) {
     if (slot >= GX_RHI_MAX_TEX_UNITS) return 0;
+    for (gX_I32 binding = 0; binding < GX_RHI_TEX_BIND_SLOTS; binding++)
+        if (g_texTargetUnits[slot][binding] != 0)
+            return g_texTargetUnits[slot][binding];
     return g_texUnits[slot];
 }
 
 gX_U32 gX_RHI_Tex_GetUnitTarget(gX_U32 slot) {
     if (slot >= GX_RHI_MAX_TEX_UNITS) return 0;
+    for (gX_I32 binding = 0; binding < GX_RHI_TEX_BIND_SLOTS; binding++)
+        if (g_texTargetUnits[slot][binding] != 0)
+            return gX_TexBindingTarget(binding);
     return g_texUnitTargets[slot];
+}
+
+gX_U32 gX_RHI_Tex_GetBoundOnUnitTarget(gX_U32 slot, gX_U32 target) {
+    gX_I32 binding = gX_TexBindingSlot(target);
+    if (slot >= GX_RHI_MAX_TEX_UNITS || binding < 0) return 0;
+    return g_texTargetUnits[slot][binding];
 }
 
 gX_I0 gX_RHI_Tex_SetUnit(gX_U32 slot, gX_U32 texId, gX_U32 target) {
@@ -139,12 +176,30 @@ gX_I0 gX_RHI_Tex_SetUnit(gX_U32 slot, gX_U32 texId, gX_U32 target) {
     }
     g_texUnits[slot] = texId;
     g_texUnitTargets[slot] = target;
+    {
+        gX_I32 binding = gX_TexBindingSlot(target);
+        if (binding >= 0) g_texTargetUnits[slot][binding] = texId;
+    }
+}
+
+gX_I0 gX_RHI_Tex_SetUnitTarget(gX_U32 slot, gX_U32 texId, gX_U32 target) {
+    gX_I32 binding;
+    if (slot >= GX_RHI_MAX_TEX_UNITS) return;
+    binding = gX_TexBindingSlot(target);
+    if (binding < 0) return;
+    g_texTargetUnits[slot][binding] = texId;
+    if (texId != 0) {
+        g_texUnits[slot] = texId;
+        g_texUnitTargets[slot] = target;
+    }
 }
 
 gX_I0 gX_RHI_Tex_ClearUnit(gX_U32 slot) {
     if (slot >= GX_RHI_MAX_TEX_UNITS) return;
     g_texUnits[slot] = 0;
     g_texUnitTargets[slot] = 0;
+    for (gX_I32 i = 0; i < GX_RHI_TEX_BIND_SLOTS; i++)
+        g_texTargetUnits[slot][i] = 0;
 }
 
 //opencode: on texture delete, clear any units that reference this texture
@@ -154,7 +209,14 @@ gX_I0 gX_RHI_Tex_EvictUnits(gX_U32 texId) {
             g_texUnits[i] = 0;
             g_texUnitTargets[i] = 0;
         }
+        for (gX_I32 binding = 0; binding < GX_RHI_TEX_BIND_SLOTS; binding++)
+            if (g_texTargetUnits[i][binding] == texId)
+                g_texTargetUnits[i][binding] = 0;
     }
+}
+
+gX_I0 gX_RHI_Sampler_Bind(gX_U32 unit, gX_U32 sampler) {
+    glBindSampler(unit, sampler);
 }
 
 gX_U32 gX_RHI_Tex_Create2D(gX_U32 width, gX_U32 height,
