@@ -23,6 +23,8 @@ PRESET = audit.ROOT / "resources" / "tools" / "gfx_editor.json"
 TIME_RE = re.compile(
     r"SHADER_TIME: (.+?) ([0-9.]+) ms \((compiled|binary cache)\)")
 DIFF_LIMIT = 2.0
+CACHE_HEADER = 32
+CACHE_MAGIC = (0x47534843).to_bytes(4, sys.byteorder)
 
 
 def run(tag, frames=90, shot=60):
@@ -48,6 +50,61 @@ def run(tag, frames=90, shot=60):
         image = np.asarray(audit.Image.open(capture).convert("RGB"),
             dtype=np.float32)
     return rows, image
+
+
+def cache_files():
+    return sorted(CACHE_DIR.glob("*.bin"))
+
+
+def cache_valid_count():
+    valid = 0
+    for path in cache_files():
+        data = path.read_bytes()
+        if len(data) > CACHE_HEADER and data[:4] == CACHE_MAGIC:
+            valid += 1
+    return valid
+
+
+def corrupt_headers():
+    for path in cache_files():
+        data = path.read_bytes()
+        if len(data) <= CACHE_HEADER:
+            continue
+        path.write_bytes(b"\x00" * CACHE_HEADER + data[CACHE_HEADER:])
+
+
+def corrupt_payloads():
+    for path in cache_files():
+        data = path.read_bytes()
+        if len(data) <= CACHE_HEADER:
+            continue
+        path.write_bytes(data[:CACHE_HEADER] + b"\x5a" * (
+            len(data) - CACHE_HEADER))
+
+
+def compiled_rows(rows):
+    return [row for row in rows if row[2] == "compiled"]
+
+
+def check_negative_arm(tag, reference, warm_compiled):
+    rows, image = run(tag)
+    if image is None:
+        raise RuntimeError(f"{tag} capture missing")
+    if image.shape != reference.shape:
+        raise RuntimeError(
+            f"{tag} capture size changed: {image.shape} vs {reference.shape}")
+    difference = audit.mean_abs_diff(reference, image)
+    if difference > DIFF_LIMIT:
+        raise RuntimeError(
+            f"{tag} frame differs from the compiled frame ({difference:.2f})")
+    compiled = compiled_rows(rows)
+    if len(compiled) <= warm_compiled:
+        raise RuntimeError(
+            f"{tag} did not reject the invalid cache "
+            f"({len(compiled)} compiled vs warm {warm_compiled})")
+    if cache_valid_count() == 0:
+        raise RuntimeError(f"{tag} did not republish a valid cache entry")
+    return len(compiled), difference
 
 
 def main():
@@ -76,16 +133,29 @@ def main():
         if difference > DIFF_LIMIT:
             raise RuntimeError(
                 f"cached frame differs from the compiled frame ({difference:.2f})")
+        if not cache_files():
+            raise RuntimeError("cold run wrote no cache entries")
+        warm_compiled = len(compiled_rows(warm_rows))
+        corrupt_headers()
+        header_compiled, header_diff = check_negative_arm(
+            "invalid-header", cold_image, warm_compiled)
+        corrupt_payloads()
+        payload_compiled, payload_diff = check_negative_arm(
+            "invalid-payload", cold_image, warm_compiled)
         cold_total = sum(row[1] for row in cold_rows)
         warm_total = sum(row[1] for row in warm_rows)
+        #ai: the speed ratio stays advisory — the driver's own disk cache can
+        #    make the cold app-cache run fast; hits/image/invalid arms are strict.
+        timing_note = ""
         if warm_total >= cold_total:
-            raise RuntimeError(
-                f"warm shader load is not faster ({warm_total:.1f} ms vs "
-                f"{cold_total:.1f} ms)")
+            timing_note = " (timing advisory: warm not faster)"
         print("SHADER_CACHE_CHECK: PASS "
               f"cold {cold_total:.1f} ms ({len(cold_rows)} shaders), "
               f"warm {warm_total:.1f} ms ({len(warm_hits)} cached), "
-              f"frame diff {difference:.2f}")
+              f"frame diff {difference:.2f}; "
+              f"invalid header {header_compiled} compiled "
+              f"diff {header_diff:.2f}; invalid payload {payload_compiled} "
+              f"compiled diff {payload_diff:.2f}{timing_note}")
     except (OSError, RuntimeError, ValueError) as error:
         print(f"SHADER_CACHE_CHECK: FAIL — {error}", file=sys.stderr)
         return 1

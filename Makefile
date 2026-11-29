@@ -72,6 +72,8 @@ check: all
 	#ai: GX-I178 — RAM-backed tooling paths and no-op saves.
 	python3 -m unittest discover -s scripts -p test_audit_cache.py
 	python3 scripts/test_ssd_wear_contract.py
+	#ai: GX-I171 — shader cache key/header/location negative arms.
+	python3 -m unittest discover -s scripts -p test_shader_cache_contract.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: GX-I177 — recursive asset scans skip symlink loops.
 	python3 scripts/test_asset_symlink_loop_contract.py
@@ -501,6 +503,8 @@ check-fast: all
 	#ai: GX-I178 — RAM-backed tooling paths and no-op saves.
 	python3 -m unittest discover -s scripts -p test_audit_cache.py
 	python3 scripts/test_ssd_wear_contract.py
+	#ai: GX-I171 — shader cache key/header/location negative arms.
+	python3 -m unittest discover -s scripts -p test_shader_cache_contract.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: GX-I177 — recursive asset scans skip symlink loops.
 	python3 scripts/test_asset_symlink_loop_contract.py

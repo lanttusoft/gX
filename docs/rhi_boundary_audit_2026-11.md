@@ -194,6 +194,17 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   payload is 4,192,527 B with 1,777 B headroom; BSS is unchanged at
   2,703,456 B with 1,544 B headroom.
 
+- **2026-11-29 — shader cache and location negatives.** A binary-cache hit now
+  repopulates the same bone and instance standard locations as raylib's
+  `LoadShaderFromMemory` (`vertexBoneIndices`, `vertexBoneWeights`,
+  `instanceTransform`, `boneMatrices`), so skinned/instanced draws no longer
+  see `-1` after a hit. `shader_cache_check.py` corrupts every entry's 32-byte
+  header and, separately, its payload; each arm must compile more shaders than
+  the warm run, keep the frame within tolerance, and republish valid entries.
+  `test_shader_cache_contract.py` pins the processed-source/driver/dialect
+  key, header/link rejection, location table and gate arms, and runs in
+  check/check-fast. Lean payload is 4,192,591 B with 1,713 B headroom; BSS is
+  unchanged at 2,703,456 B with 1,544 B headroom.
+
 Remaining from the audit: format-label metadata, buffer/compute ownership,
-shader cache/location negatives, GLES/portability, validation rejection policy
-and error attribution.
+GLES/portability, validation rejection policy and error attribution.

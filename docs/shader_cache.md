@@ -57,8 +57,19 @@ the cache directory removed and once warm — and requires:
 - the cold and warm captures to match within the usual image tolerance,
 - the warm total shader time to be lower than the cold total.
 
-The check is advisory on the speed ratio (machine load varies) and strict on
-the image and hit requirements. Run it with `make shader-cache-check`.
+The check also corrupts the 32-byte header of every entry and, separately,
+the payload, then reruns. Each invalid arm must compile more shaders than the
+warm run, keep the frame within tolerance, and republish valid entries; a
+link-failing binary is deleted and recompiled.
+
+The cache-hit path repopulates the raylib custom-shader location table,
+including `vertexBoneIndices`, `vertexBoneWeights`, `instanceTransform` and
+`boneMatrices`, matching `LoadShaderFromMemory`. The source contract is pinned
+by `scripts/test_shader_cache_contract.py` and runs in check/check-fast.
+
+The speed ratio is advisory (machine load varies); the image, hit, invalid-
+binary and republish requirements are strict. Run it with
+`make shader-cache-check`.
 
 Reference measurement (GTX 1060 6 GB, editor preset, 46 shaders):
 

@@ -21,11 +21,11 @@ behavior/performance certification.
 
 **2026-11-29 RHI transaction headroom:** the RHI texture/FBO wrappers join
 the Release-only `-Os` tier alongside the model wrapper. Measured
-`make lean`: payload 4,192,527 bytes (1,777 bytes headroom) and BSS
+`make lean`: payload 4,192,591 bytes (1,713 bytes headroom) and BSS
 2,703,456 bytes (1,544 bytes headroom) after the transactional CSM/Hi-Z,
 MSAA creation/resolve, VAO/texture/sampler round-trip, Hi-Z attached-mip
-isolation, formatted RT teardown, mutable mip storage and validation/query
-binding preservation checks.
+isolation, formatted RT teardown, mutable mip storage, validation/query
+binding preservation and shader cache/location negative checks.
 
 **2026-11-28 OBJ close-out headroom:** the load-time model wrapper
 (`src/wrappers/model.c`: OBJ parsing, mesh-run mapping, attribute

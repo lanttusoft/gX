@@ -319,6 +319,11 @@
 #define gX_RHI_SHADER_LOC_MAP_IRRADIANCE                    23  // sampler: irradiance
 #define gX_RHI_SHADER_LOC_MAP_PREFILTER                     24  // sampler: prefilter
 #define gX_RHI_SHADER_LOC_MAP_BRDF                          25  // sampler: brdf
+// raylib ShaderLocationIndex additions — still inside RL_MAX_SHADER_LOCATIONS.
+#define gX_RHI_SHADER_LOC_VERTEX_BONEIDS                    26  // attribute: bone indices
+#define gX_RHI_SHADER_LOC_VERTEX_BONEWEIGHTS                27  // attribute: bone weights
+#define gX_RHI_SHADER_LOC_MATRIX_BONETRANSFORMS             28  // uniform: bone matrices
+#define gX_RHI_SHADER_LOC_VERTEX_INSTANCETRANSFORM          29  // attribute: instance transform
 
 // Shader location aliases (rlgl.h #defines) — same values as the above
 #define gX_RHI_SHADER_LOC_MAP_DIFFUSE                       gX_RHI_SHADER_LOC_MAP_ALBEDO

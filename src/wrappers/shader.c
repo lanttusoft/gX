@@ -284,11 +284,17 @@ static gX_I0 gX_Shader_PopulateDefaultLocs(Shader *shader)
     shader->locs[gX_RHI_SHADER_LOC_VERTEX_NORMAL]     = gX_RHI_GetAttribLocation(shader->id, "vertexNormal");
     shader->locs[gX_RHI_SHADER_LOC_VERTEX_TANGENT]    = gX_RHI_GetAttribLocation(shader->id, "vertexTangent");
     shader->locs[gX_RHI_SHADER_LOC_VERTEX_COLOR]      = gX_RHI_GetAttribLocation(shader->id, "vertexColor");
+    //ai: GX-I171 — match raylib's custom-shader table on a cache hit; skinned
+    //    and instanced draws would otherwise see -1 bone/instance locations.
+    shader->locs[gX_RHI_SHADER_LOC_VERTEX_BONEIDS]    = gX_RHI_GetAttribLocation(shader->id, "vertexBoneIndices");
+    shader->locs[gX_RHI_SHADER_LOC_VERTEX_BONEWEIGHTS] = gX_RHI_GetAttribLocation(shader->id, "vertexBoneWeights");
+    shader->locs[gX_RHI_SHADER_LOC_VERTEX_INSTANCETRANSFORM] = gX_RHI_GetAttribLocation(shader->id, "instanceTransform");
     shader->locs[gX_RHI_SHADER_LOC_MATRIX_MVP]        = gX_RHI_GetUniformLocation(shader->id, "mvp");
     shader->locs[gX_RHI_SHADER_LOC_MATRIX_VIEW]       = gX_RHI_GetUniformLocation(shader->id, "matView");
     shader->locs[gX_RHI_SHADER_LOC_MATRIX_PROJECTION] = gX_RHI_GetUniformLocation(shader->id, "matProjection");
     shader->locs[gX_RHI_SHADER_LOC_MATRIX_MODEL]      = gX_RHI_GetUniformLocation(shader->id, "matModel");
     shader->locs[gX_RHI_SHADER_LOC_MATRIX_NORMAL]     = gX_RHI_GetUniformLocation(shader->id, "matNormal");
+    shader->locs[gX_RHI_SHADER_LOC_MATRIX_BONETRANSFORMS] = gX_RHI_GetUniformLocation(shader->id, "boneMatrices");
     shader->locs[gX_RHI_SHADER_LOC_COLOR_DIFFUSE]     = gX_RHI_GetUniformLocation(shader->id, "colDiffuse");
     shader->locs[gX_RHI_SHADER_LOC_MAP_ALBEDO]        = gX_RHI_GetUniformLocation(shader->id, "texture0");
     shader->locs[gX_RHI_SHADER_LOC_MAP_METALNESS]     = gX_RHI_GetUniformLocation(shader->id, "texture1");
