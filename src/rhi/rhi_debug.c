@@ -28,6 +28,7 @@
 #include "rhi_debug.h"
 #include "rhi_gl.h"
 #include "rhi_event_log.h"
+#include "rhi_fbo.h"
 #include "../common/log.h"
 #include <stdlib.h>
 #include <string.h>
@@ -599,6 +600,101 @@ gX_I0 gX_RHI_Debug_MessageShutdown(gX_I0)
     s_messageCount = 0;
     s_messageHead = 0;
     s_messageSeq = 0;
+}
+
+static gX_I0 gX_Debug_Attachment(GLenum attachment, gX_U32 *name,
+    gX_U32 *type, gX_U32 *level, gX_U32 *layer)
+{
+    GLint value = 0;
+    *name = *type = *level = *layer = 0;
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment,
+        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &value);
+    *name = (gX_U32)value;
+    if (*name == 0) return;
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment,
+        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &value);
+    *type = (gX_U32)value;
+    if (*type == GL_TEXTURE) {
+        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment,
+            GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL, &value);
+        *level = (gX_U32)value;
+        glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment,
+            GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER, &value);
+        *layer = (gX_U32)value;
+    }
+}
+
+gX_I0 gX_RHI_Debug_CaptureState(gX_RHI_DebugSnapshot *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->frame = s_debugFrame;
+    GLint draw = 0, read = 0, value = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+    out->drawFbo = (gX_U32)draw;
+    out->readFbo = (gX_U32)read;
+    out->cachedDrawFbo = gX_RHI_GetDrawFBO();
+    out->cachedReadFbo = gX_RHI_GetReadFBO();
+    out->drawCacheUnknown = (out->cachedDrawFbo == 0 && out->drawFbo != 0);
+    out->readCacheUnknown = (out->cachedReadFbo == 0 && out->readFbo != 0);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &value);
+    out->program = (gX_U32)value;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &value);
+    out->vao = (gX_U32)value;
+    glGetIntegerv(GL_VIEWPORT, out->viewport);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &value);
+    out->activeTexture = (gX_U32)value;
+    glGetIntegerv(GL_SAMPLER_BINDING, &value);
+    out->sampler = (gX_U32)value;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &value);
+    out->texture2D = (gX_U32)value;
+    glGetIntegerv(GL_TEXTURE_BINDING_3D, &value);
+    out->texture3D = (gX_U32)value;
+    glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &value);
+    out->textureCube = (gX_U32)value;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &value);
+    out->texture2DArray = (gX_U32)value;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D_MULTISAMPLE, &value);
+    out->texture2DMS = (gX_U32)value;
+    if (out->drawFbo != 0) {
+        gX_Debug_Attachment(GL_COLOR_ATTACHMENT0, &out->colorName,
+            &out->colorType, &out->colorLevel, &out->colorLayer);
+        gX_Debug_Attachment(GL_DEPTH_ATTACHMENT, &out->depthName,
+            &out->depthType, &out->depthLevel, &out->depthLayer);
+    }
+    snprintf((char *)out->group, sizeof(out->group), "%s",
+        (const char *)gX_RHI_Debug_CurrentGroup());
+}
+
+gX_I0 gX_RHI_Debug_DumpState(const gX_I8 *label)
+{
+    gX_RHI_DebugSnapshot state;
+    gX_RHI_Debug_CaptureState(&state);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_STATE label=%s frame=%llu group=%s",
+        label ? label : "?", (unsigned long long)state.frame,
+        state.group[0] ? state.group : "-");
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_STATE fbo draw=%u read=%u cached=%u/%u unknown=%d/%d",
+        state.drawFbo, state.readFbo, state.cachedDrawFbo,
+        state.cachedReadFbo, (gX_I32)state.drawCacheUnknown,
+        (gX_I32)state.readCacheUnknown);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_STATE program=%u vao=%u viewport=%d,%d,%d,%d active=0x%x "
+        "sampler=%u",
+        state.program, state.vao, state.viewport[0], state.viewport[1],
+        state.viewport[2], state.viewport[3], state.activeTexture,
+        state.sampler);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_STATE tex 2d=%u 3d=%u cube=%u array=%u ms=%u",
+        state.texture2D, state.texture3D, state.textureCube,
+        state.texture2DArray, state.texture2DMS);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_STATE color=%u type=0x%x level=%u layer=%u depth=%u "
+        "type=0x%x level=%u layer=%u",
+        state.colorName, state.colorType, state.colorLevel, state.colorLayer,
+        state.depthName, state.depthType, state.depthLevel, state.depthLayer);
 }
 #endif
 

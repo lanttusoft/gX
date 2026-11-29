@@ -274,5 +274,16 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS remain
   4,192,847 B / 2,704,128 B.
 
+- **2026-11-29 — read-only RHI state snapshot.** `gX_RHI_Debug_CaptureState`
+  records live and tracked draw/read FBOs (including an invalidated cache),
+  program, VAO, viewport, active unit, sampler, 2D/3D/cube/array/MS bindings
+  and color/depth attachment kind/level/layer. `DumpState` prints the same
+  fields with the current group. The capture uses only read queries and leaves
+  a pending GL error queued; `rhi-gl33-check` seeds an asymmetric split FBO,
+  stale cache, nondefault VAO/sampler/texture unit and a queued
+  `GL_INVALID_ENUM`, then asserts the snapshot and the surviving error. Debug-
+  only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS remain
+  4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: buffer/compute ownership, GLES/portability and
 NaN-injection typing.

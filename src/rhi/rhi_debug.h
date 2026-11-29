@@ -134,6 +134,46 @@ gX_I0 gX_RHI_Debug_MessageShutdown(gX_I0);
 #define gX_RHI_Debug_MessageShutdown() ((gX_I0)0)
 #endif
 
+// ─── Read-only RHI state snapshot ───
+//ai: GX-I171 — caller-owned snapshot of live and tracked state. It uses only
+//    read queries and never drains the pending GL error queue. Debug-only;
+//    compiled out of GX_LEAN_RELEASE.
+#ifndef GX_LEAN_RELEASE
+typedef struct {
+    gX_U64 frame;
+    gX_U32 drawFbo;
+    gX_U32 readFbo;
+    gX_U32 cachedDrawFbo;
+    gX_U32 cachedReadFbo;
+    gX_I1 drawCacheUnknown;
+    gX_I1 readCacheUnknown;
+    gX_U32 program;
+    gX_U32 vao;
+    gX_I32 viewport[4];
+    gX_U32 activeTexture;
+    gX_U32 sampler;
+    gX_U32 texture2D;
+    gX_U32 texture3D;
+    gX_U32 textureCube;
+    gX_U32 texture2DArray;
+    gX_U32 texture2DMS;
+    gX_U32 colorName;
+    gX_U32 colorType;
+    gX_U32 colorLevel;
+    gX_U32 colorLayer;
+    gX_U32 depthName;
+    gX_U32 depthType;
+    gX_U32 depthLevel;
+    gX_U32 depthLayer;
+    gX_I8 group[gX_RHI_DEBUG_MESSAGE_NAME];
+} gX_RHI_DebugSnapshot;
+gX_I0 gX_RHI_Debug_CaptureState(gX_RHI_DebugSnapshot *out);
+gX_I0 gX_RHI_Debug_DumpState(const gX_I8 *label);
+#else
+#define gX_RHI_Debug_CaptureState(out) ((gX_I0)0)
+#define gX_RHI_Debug_DumpState(label) ((gX_I0)0)
+#endif
+
 // ─── Object labeling (names visible in RenderDoc/NSight) ───
 // identifier: the GL object name (e.g., texture ID, program ID, FBO ID)
 // glEnum: the object type (gX_RHI_TEXTURE, gX_RHI_PROGRAM, gX_RHI_FRAMEBUFFER, gX_RHI_BUFFER, etc.)

@@ -83,12 +83,14 @@ def main():
             raise RuntimeError("error-budget pass summary missing")
         if "RHI_BUDGET frame=7" not in log:
             raise RuntimeError("error-budget frame summary missing")
+        if "RHI_STATE label=fixture_snapshot" not in log:
+            raise RuntimeError("state snapshot dump missing")
         if "RHI_GL33_CHECK: PASS" not in log:
             raise RuntimeError("fixture did not report PASS")
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
               "nested-pop formatted-rt-unload format-labels mutable-mip-storage "
-              "call-trace message-ring error-budget debug-groups "
+              "call-trace state-snapshot message-ring error-budget debug-groups "
               "validation-binding strict-validation")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:

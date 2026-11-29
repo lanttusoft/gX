@@ -94,6 +94,11 @@ on-screen `gX_Msg` feed. Env hooks:
   retained messages as JSONL at normal shutdown; `gX_RHI_Debug_MessageExport`
   can also be called explicitly. Debug-only and compiled out of
   `GX_LEAN_RELEASE`.
+- `gX_RHI_Debug_CaptureState(&snapshot)` / `gX_RHI_Debug_DumpState(label)`
+  take a read-only snapshot of live and tracked draw/read FBOs, cache validity,
+  program, VAO, viewport, active unit, sampler, texture bindings and color/depth
+  attachment kind/level/layer. It uses only read queries and never drains a
+  pending GL error. Debug-only and compiled out of `GX_LEAN_RELEASE`.
 
 `--logLevel` accepts named thresholds as well as the numeric enum:
 `trace5`/`trace4`/`trace3`/`trace2`/`trace`, `debug`, `info`, `notice`,

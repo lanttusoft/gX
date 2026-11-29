@@ -29,6 +29,8 @@ pending-error observation (`RHI_TRACE_FIRST`). `GX_GL_ERROR_BUDGET=1` reports
 nonzero per-pass and per-frame `RHI_BUDGET` totals, including the outside-pass
 bucket. `GX_GL_MESSAGE_RING=N` plus `GX_GL_MESSAGE_EXPORT=<path>` keeps the raw
 callback messages (before dedup) and writes them as JSONL at shutdown.
+`gX_RHI_Debug_DumpState(label)` prints the current live/tracked RHI state
+without draining a pending GL error.
 
 ## Table
 

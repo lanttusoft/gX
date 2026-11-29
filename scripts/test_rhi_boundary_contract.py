@@ -190,6 +190,16 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_message_ring", gl33)
         self.assertIn("message-ring", GL33_GATE.read_text())
 
+    def test_read_only_state_snapshot(self):
+        for token in ("gX_RHI_Debug_CaptureState", "gX_RHI_Debug_DumpState",
+                      "RHI_STATE label=%s", "GL_DRAW_FRAMEBUFFER_BINDING",
+                      "GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LAYER"):
+            self.assertIn(token, RHI_DEBUG)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_rhi_state_snapshot", gl33)
+        self.assertIn("state snapshot drained the pending GL error", gl33)
+        self.assertIn("state-snapshot", GL33_GATE.read_text())
+
     def test_mutable_mip_storage_allocates_all_levels(self):
         self.assertIn(
             "for (gX_I32 level = 0; level < levels; level++)", RHI_TEX)

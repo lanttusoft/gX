@@ -494,6 +494,61 @@ static void test_rhi_call_trace(void)
         "call trace raised a GL error");
 }
 
+static void test_rhi_state_snapshot(void)
+{
+    gX_U32 colorA = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
+        gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "snap_color_a");
+    gX_U32 colorB = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
+        gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "snap_color_b");
+    gX_RHI_FBO draw = gX_RHI_FBO_Create(colorA, 0, "snap_draw");
+    gX_RHI_FBO read = gX_RHI_FBO_Create(colorB, 0, "snap_read");
+    GLuint vao = 0, sampler = 0;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    glGenSamplers(1, &sampler);
+    glBindSampler(2, sampler);
+    gX_RHI_ActiveTexture(GL_TEXTURE2);
+    gX_RHI_Tex_Bind(colorB, gX_RHI_TEXTURE_2D);
+    gX_RHI_BindDrawFBO(draw);
+    gX_RHI_BindReadFBO(read);
+    gX_RHI_Viewport(2, 3, 16, 17);
+    gX_RHI_InvalidateFBO();
+    glEnable(0xDEAD);
+    gX_RHI_DebugSnapshot snapshot;
+    gX_RHI_Debug_CaptureState(&snapshot);
+    GLenum pending = glGetError();
+    EXPECT(pending == GL_INVALID_ENUM,
+        "state snapshot drained the pending GL error (0x%x)", pending);
+    EXPECT(snapshot.drawFbo == draw && snapshot.readFbo == read,
+        "state snapshot live FBOs %u/%u, want %u/%u",
+        snapshot.drawFbo, snapshot.readFbo, draw, read);
+    EXPECT(snapshot.cachedDrawFbo == 0 && snapshot.drawCacheUnknown == 1,
+        "state snapshot missed the invalidated draw cache");
+    EXPECT(snapshot.colorName == colorA && snapshot.colorType == GL_TEXTURE
+        && snapshot.colorLevel == 0,
+        "state snapshot color attachment lost");
+    EXPECT(snapshot.vao == vao && snapshot.sampler == sampler,
+        "state snapshot VAO/sampler lost");
+    EXPECT(snapshot.activeTexture == GL_TEXTURE2
+        && snapshot.texture2D == colorB,
+        "state snapshot texture unit lost");
+    EXPECT(snapshot.viewport[0] == 2 && snapshot.viewport[1] == 3
+        && snapshot.viewport[2] == 16 && snapshot.viewport[3] == 17,
+        "state snapshot viewport lost");
+    gX_RHI_Debug_DumpState("fixture_snapshot");
+
+    gX_RHI_BindFBO(0);
+    gX_RHI_VAO_Bind(0);
+    gX_RHI_Sampler_Bind(2, 0);
+    gX_RHI_ActiveTexture(GL_TEXTURE0);
+    glDeleteSamplers(1, &sampler);
+    glDeleteVertexArrays(1, &vao);
+    gX_RHI_FBO_Delete(draw);
+    gX_RHI_FBO_Delete(read);
+    gX_RHI_Tex_Delete(colorA);
+    gX_RHI_Tex_Delete(colorB);
+}
+
 static void test_message_ring(void)
 {
     const gX_I8 *path = (const gX_I8 *)"/tmp/opencode/rhi_message_test.jsonl";
@@ -694,6 +749,7 @@ int main(void)
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
     test_rhi_call_trace();
+    test_rhi_state_snapshot();
     test_message_ring();
     test_error_budget();
     test_debug_group_attribution();
