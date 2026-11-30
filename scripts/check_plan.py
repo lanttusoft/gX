@@ -240,7 +240,7 @@ def print_report(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", action="append",
-                        choices=("check", "check-fast"),
+                        choices=("check", "check-cpu", "check-fast", "check-gpu"),
                         help="target to inspect (default: both)")
     parser.add_argument("--json", type=Path, help="write the full report")
     parser.add_argument("--check", action="store_true",

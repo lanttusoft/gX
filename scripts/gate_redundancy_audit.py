@@ -26,7 +26,7 @@ ROOT = gate_manifest.ROOT
 MAKEFILE = ROOT / "Makefile"
 GATE_TIERS = ("quick", "full", "compute", "tooling")
 QUICK_FLAG = "--quick"
-OPERATIONAL_TARGETS = ("check", "check-fast")
+OPERATIONAL_TARGETS = ("check", "check-cpu", "check-fast")
 SCRIPT_RE = re.compile(r"scripts/([A-Za-z0-9_./-]+\.py)")
 NESTED_TARGET_RE = re.compile(r"\$\(MAKE\)\s+-s\s+([A-Za-z0-9_.-]+)")
 

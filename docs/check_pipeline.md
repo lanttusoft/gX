@@ -11,6 +11,7 @@ not remove, cache or reorder gates.
 make check-plan
 make check-plan CHECK_PLAN_JSON=build/check-plan.json
 make check-plan-check
+make check-cpu
 make check-gpu
 ```
 
@@ -48,17 +49,20 @@ because it repeats the admission run.
 The canonical `check-plan` inventory (after the GX-I184 lane slice,
 2026-11-30) is:
 
-- `check`: 204 direct recipe commands, 289 after expanding recursive
-  sub-targets, 281 unique semantic keys and 0 duplicate test invocations.
+- `check`: a 4-command wrapper (`check-cpu` then `check-gpu`), 291 after
+  expanding recursive sub-targets and 283 unique semantic keys.
+- `check-cpu`: 202 direct recipe commands, 285 expanded, 277 unique and 0
+  duplicate test invocations.
 - `check-fast`: 219 direct, 315 expanded and 315 unique; it shares 128 direct
-  command lines with `check` (163 expanded).
+  command lines with `check-cpu` (163 expanded).
 - Nine CPU tests that were invoked directly and through a sub-target run only
   through their owning sub-targets; `check-plan-check` pins that map.
 - `check-gpu` runs 26 console/editor/scene/texture/color, reflection,
   diffraction, display-transform, fog and LED gates through
   `audit_summary.py --only ... --context check --no-cache --jobs 2`.
   The measured lane run was 478.7 s wall for 918.8 s of gate work
-  (26/26 passed).
+  (26/26 passed). `check` is now only the two-lane wrapper; `check-cpu`
+  keeps the unit/static/kernel/proof commands in their original order.
 - `check-fast-gpu` preserves the three mixed-target display gates
   (`reflection-regions`, `gfx-preset-external`, `gfx-ui-domains`) after
   their unit tests stay in the sub-targets; measured 11.5 s wall for 21.6 s
