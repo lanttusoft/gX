@@ -422,6 +422,18 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   proves RHI texture/FBO/VAO/shader/readback plus the shipped velocity ES
   preprocessor. It has no X11/Wayland/display or hardware-DRM access.
 
+- **2026-11-30 — parallel raylib/RHI GL diagnostics.** `GX_DUMP_CAPS=1`
+  now prints the RHI context profile/flags, default framebuffer samples,
+  extended limits and format/extension counts, then a read-only `RAYLIB_GL`
+  snapshot of raylib's compiled API, cached framebuffer, default resource ids
+  and `ExtSupported` flags, followed by a raylib/RHI `compare` line.
+  `patches/raylib-gx-gl-diagnostics.patch` adds only the accessor; no raylib
+  behavior changes. `hw-report-check` validates the block. The first run
+  shows raylib's compiled GL 3.3 profile reporting compute/SSBO off while the
+  live RHI probes both, which is exactly the kind of difference this report
+  keeps visible. Debug-only and compiled out of `GX_LEAN_RELEASE`.
+  <!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
+
 Remaining from the audit: mobile/Web ES platform membrane, a safe windowed
 context path proven not to affect the compositor, ES 3.0-only hardware and
 real-device validation; the headless desktop loader/context gap is closed.

@@ -29,6 +29,7 @@ GL surface on raylib's bundled glad).
 
 Measured at study time:
 
+<!-- [ai: GX-I185 read-only raylib GL accessor and parallel report] -->
 | Surface | Fact |
 |---|---|
 | raylib | submodule `6.0-58-gcf9f27db`; GLFW window/input + miniaudio inside raylib; `GRAPHICS_API_OPENGL_33` default; `GX_COMPUTE=1` rebuilds raylib `GRAPHICS_API_OPENGL_43` (`CMakeLists.txt:12-18`) |
@@ -38,6 +39,7 @@ Measured at study time:
 | Shader corpus | 153 `.frag/.vert/.geom` (130/21/2) + 2 `.comp` + 8 `.glsl`; versioned: 146x `#version 330`, 1x `330 core`, 7x `430`; 16 files carry explicit `layout(location)`; no `layout(std140)` blocks |
 | Shader dialects | compiler modes already shipped: production 330; desktop legacy 130/140/150 (`gX_Shader_Compiler_SetDesktopLegacyGLSL`); ES 300/310/320 es (`SetESMode`); Vulkan 450 + `gX_Shader_Compiler_ToVulkanDialect` (`src/common/shader_compiler.c:2191`) |
 | Context knobs | `patches/raylib-gx-gl30-context.patch` (`GX_GL30/31/32_CONTEXT`, `GX_GL43_CONTEXT`); `patches/raylib-gx-legacy-default-shader.patch` (raylib default shader version swap for the legacy rungs); `GX_GL_LEVEL` 200..500 ladder (`gfx/gl_level.h`; "500 = Vulkan (spiritual), reserved") |
+| Diagnostics | `patches/raylib-gx-gl-diagnostics.patch` adds a read-only `rlGetGlDiagnostics` accessor; `GX_DUMP_CAPS=1` prints raylib's compiled API, cached state and `ExtSupported` flags beside the live RHI caps. The accessor is referenced only by debug-only gX code and is link-discarded from the lean binary |
 | Caps | `gX_RHI_Caps` is GL-independent and already names `isGLES`, `hasCompute`/`hasSSBO`/`hasBindless`/`hasTessellation`/...; `gX_GL_Features` mirrors them as selectable policy flags |
 | Gates / lean | 4 MiB payload + 2.7 MB BSS caps (`.lean_budget.json`); configs are compile-time exclusive (kernel, compute, shell module); isolated build dirs under `build/<name>` |
 

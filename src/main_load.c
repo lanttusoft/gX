@@ -562,6 +562,16 @@ gX_I32 gX_Load(gX_I0) {
         if (arguments.hasHwReport || (hwEnv && hwEnv[0] == '1'))
             gX_Hardware_Report();
     }
+#ifndef GX_LEAN_RELEASE
+    // [ai: GX-I185 — one trigger for the RHI and parallel raylib reports.]
+    {
+        const char *capsEnv = getenv("GX_DUMP_CAPS");
+        if (capsEnv && capsEnv[0] == '1') {
+            gX_RHI_Debug_DumpCaps("startup");
+            gX_Hardware_ReportParallel();
+        }
+    }
+#endif
     //opencode: enable opt-in boundary diagnostics only after the GL context
     //   exists, before resource and scene loading starts.
     if (arguments.hasGlDiagnostics) {

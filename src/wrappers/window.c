@@ -51,6 +51,59 @@ gX_I32 gX_GetRenderWidth(gX_I0) { return GetRenderWidth(); }
 
 gX_I32 gX_GetRenderHeight(gX_I0) { return GetRenderHeight(); }
 
+// [ai: GX-I185 read-only raylib GL snapshot; no rendering behavior change.]
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gX_Backend_GlCompiled(gX_I32 api, gX_BackendGlInfo *out)
+{
+    out->compiledMajor = 0;
+    out->compiledMinor = 0;
+    out->compiledES = 0;
+    switch (api) {
+        case RL_OPENGL_43:    out->compiledMajor = 4; out->compiledMinor = 3; break;
+        case RL_OPENGL_33:    out->compiledMajor = 3; out->compiledMinor = 3; break;
+        case RL_OPENGL_21:    out->compiledMajor = 2; out->compiledMinor = 1; break;
+        case RL_OPENGL_11:    out->compiledMajor = 1; out->compiledMinor = 1; break;
+        case RL_OPENGL_ES_30: out->compiledMajor = 3; out->compiledMinor = 0; out->compiledES = 1; break;
+        case RL_OPENGL_ES_20: out->compiledMajor = 2; out->compiledMinor = 0; out->compiledES = 1; break;
+        default: break;
+    }
+}
+
+gX_I0 gX_Backend_GlInfo(gX_BackendGlInfo *out)
+{
+    if (!out) return;
+    rlGlDiagnostics info;
+    raylib_Backend_GetGlDiagnostics(&info);
+    *out = (gX_BackendGlInfo){0};
+    gX_Backend_GlCompiled(info.compiledApi, out);
+    out->gpuReady = info.gpuReady;
+    out->framebufferWidth = info.framebufferWidth;
+    out->framebufferHeight = info.framebufferHeight;
+    out->activeFramebuffer = info.activeFramebuffer;
+    out->defaultShaderId = info.defaultShaderId;
+    out->defaultTextureId = info.defaultTextureId;
+    out->defaultVShaderId = info.defaultVShaderId;
+    out->defaultFShaderId = info.defaultFShaderId;
+    out->vao = info.vao;
+    out->instancing = info.instancing;
+    out->texNPOT = info.texNPOT;
+    out->texDepth = info.texDepth;
+    out->texFloat32 = info.texFloat32;
+    out->texFloat16 = info.texFloat16;
+    out->texCompDXT = info.texCompDXT;
+    out->texCompETC1 = info.texCompETC1;
+    out->texCompETC2 = info.texCompETC2;
+    out->texCompPVRT = info.texCompPVRT;
+    out->texCompASTC = info.texCompASTC;
+    out->texMirrorClamp = info.texMirrorClamp;
+    out->texAnisoFilter = info.texAnisoFilter;
+    out->computeShader = info.computeShader;
+    out->ssbo = info.ssbo;
+    out->maxAnisotropy = info.maxAnisotropyLevel;
+    out->maxDepthBits = info.maxDepthBits;
+}
+#endif
+
 //opencode: N64 display queries via libdragon
 
 gX_I1 gX_Window_ShouldClose(gX_I0) {
@@ -141,7 +194,11 @@ gX_I0 gX_Window_SetOpacity(gX_F32 opacity) { (void)opacity; }
 gX_I0 gX_Window_SetFocuced(gX_I0) {}
 gX_I0 *gX_Window_GetHandle(gX_I0) { return 0; }
 gX_F32v2 gX_Window_GetPosition(gX_I0) { return (gX_F32v2){0,0}; }
-gX_F32v2 gX_Window_GetScaleDPI(gX_I0) { return (gX_F32v2){0,0}; }
+// [ai: GX-I185 real DPI query for the parallel report.]
+gX_F32v2 gX_Window_GetScaleDPI(gX_I0) {
+    Vector2 scale = GetWindowScaleDPI();
+    return (gX_F32v2){scale.x, scale.y};
+}
 gX_I32 gX_Monitor_GetCount(gX_I0) { return 1; }
 gX_I32 gX_Monitor_GetCurrent(gX_I0) { return (gX_I32)GetCurrentMonitor(); }
 gX_F32v2 gX_Monitor_GetPosition(gX_I32 monitor) { (void)monitor; return (gX_F32v2){0,0}; }

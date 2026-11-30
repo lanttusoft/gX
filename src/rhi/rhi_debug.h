@@ -59,8 +59,10 @@ const gX_I8 *gX_RHI_Debug_CurrentGroup(gX_I0);
 //    debugger and the portability audit. GX_DUMP_CAPS=1 dumps at startup.
 #ifndef GX_LEAN_RELEASE
 gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label);
+gX_I1 gX_RHI_Debug_ContextReady(gX_I0);
 #else
 #define gX_RHI_Debug_DumpCaps(label) ((gX_I0)0)
+#define gX_RHI_Debug_ContextReady() ((gX_I1)0)
 #endif
 
 // ─── RHI context owner thread ───

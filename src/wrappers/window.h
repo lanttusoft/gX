@@ -83,6 +83,42 @@ gX_I32 gX_GetScreenHeight(      gX_I0);
 gX_I32 gX_GetRenderWidth(       gX_I0);
 gX_I32 gX_GetRenderHeight(      gX_I0);
 
+// [ai: GX-I185 read-only raylib GL snapshot for the RHI comparison report.]
+typedef struct gX_BackendGlInfo {
+    gX_I32 compiledMajor;
+    gX_I32 compiledMinor;
+    gX_I32 compiledES;
+    gX_I32 gpuReady;
+    gX_I32 framebufferWidth;
+    gX_I32 framebufferHeight;
+    gX_U32 activeFramebuffer;
+    gX_U32 defaultShaderId;
+    gX_U32 defaultTextureId;
+    gX_U32 defaultVShaderId;
+    gX_U32 defaultFShaderId;
+    gX_I32 vao;
+    gX_I32 instancing;
+    gX_I32 texNPOT;
+    gX_I32 texDepth;
+    gX_I32 texFloat32;
+    gX_I32 texFloat16;
+    gX_I32 texCompDXT;
+    gX_I32 texCompETC1;
+    gX_I32 texCompETC2;
+    gX_I32 texCompPVRT;
+    gX_I32 texCompASTC;
+    gX_I32 texMirrorClamp;
+    gX_I32 texAnisoFilter;
+    gX_I32 computeShader;
+    gX_I32 ssbo;
+    gX_F32 maxAnisotropy;
+    gX_I32 maxDepthBits;
+} gX_BackendGlInfo;
+
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_Backend_GlInfo(gX_BackendGlInfo *out);
+#endif
+
 gX_I32 gX_Monitor_GetCount(     gX_I0);
 gX_I32 gX_Monitor_GetCurrent(   gX_I0);
 gX_F32v2 gX_Monitor_GetPosition(gX_I32 monitor);

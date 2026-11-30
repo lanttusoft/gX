@@ -60,6 +60,11 @@ const gX_I8 *gX_Hardware_Tier_String(gX_HardwareTier tier);
 //   with --hw-report or GX_HW_REPORT=1.
 gX_I0 gX_Hardware_Report(gX_I0);
 
+// [ai: GX-I185 parallel raylib/RHI GL report; debug-only, no behavior change.]
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_Hardware_ReportParallel(gX_I0);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

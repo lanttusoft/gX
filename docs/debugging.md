@@ -132,11 +132,20 @@ on-screen `gX_Msg` feed. Env hooks:
   leaves integer uniforms untouched, and restores the previously bound
   program. It is a deliberately destructive debug hook for NaN-detector tests;
   debug-only and compiled out of `GX_LEAN_RELEASE`.
-- `GX_DUMP_CAPS=1` dumps a one-shot `RHI_CAPS` report at debug init:
-  GL/GLES version, renderer/vendor/GLSL, texture/UBO/SSBO/image limits,
-  anisotropy, and the full hardware/extension feature flag set (not the
-  selected GL level). `gX_RHI_Debug_DumpCaps(label)` does the same on demand.
-  This is a report, not a GLES port claim.
+- `GX_DUMP_CAPS=1` dumps a one-shot `RHI_CAPS` report at startup after backend/debug setup:
+  GL/GLES version, context profile/flags, renderer/vendor/GLSL, default
+  framebuffer samples, texture/UBO/SSBO/image/compute limits, extension and
+  format counts, anisotropy, and the full hardware/extension feature flag set
+  (not the selected GL level). It then prints a parallel `RAYLIB_GL` snapshot
+  (compiled API, cached framebuffer, default resource ids, raylib's
+  `ExtSupported` flags, anisotropy/depth bits) and a `compare` line with
+  raylib/RHI pairs. Differences such as raylib's GL 3.3 build reporting no
+  compute/SSBO while the RHI sees the runtime extensions stay visible instead
+  of being silently normalized. Both reports are emitted together after
+  backend/debug setup, independent of `--no-gl-debug`; `gX_RHI_Debug_DumpCaps`
+  and `gX_Hardware_ReportParallel` remain callable on demand. Debug-only and
+  compiled out of `GX_LEAN_RELEASE`; this is a report, not a GLES port claim.
+  <!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
 - `gX_RHI_Debug_ContextInit(label)` records the GL owner thread at context
   startup. Pre-draw, dispatch, buffer, texture, sampler and FBO bind paths
   call `gX_RHI_Debug_AssertThread`; a non-owner call is logged once and

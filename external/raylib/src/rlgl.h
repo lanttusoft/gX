@@ -591,6 +591,40 @@ typedef enum {
     RL_CULL_FACE_BACK
 } rlCullMode;
 
+// [ai: GX-I185 read-only raylib GL diagnostics; no rendering behavior change.]
+// Snapshot of raylib's compiled API level, cached framebuffer size, default
+// resource ids and its private extension-support flags. This lets a host
+// compare raylib's view with the actual GL/RHI view without reaching into
+// rlgl internals.
+typedef struct rlGlDiagnostics {
+    int compiledApi;                 // rlGetVersion() for this build profile
+    int gpuReady;                    // rlgl initialization completed
+    int framebufferWidth;            // cached RLGL.State.framebufferWidth
+    int framebufferHeight;           // cached RLGL.State.framebufferHeight
+    unsigned int activeFramebuffer;  // live draw framebuffer binding
+    unsigned int defaultShaderId;    // default shader program id
+    unsigned int defaultTextureId;   // default white texture id
+    unsigned int defaultVShaderId;   // default vertex shader id
+    unsigned int defaultFShaderId;   // default fragment shader id
+    int vao;                         // GL_ARB_vertex_array_object
+    int instancing;                  // instanced draws
+    int texNPOT;                     // full NPOT texture support
+    int texDepth;                    // depth textures
+    int texFloat32;                  // 32-bit float textures
+    int texFloat16;                  // 16-bit float textures
+    int texCompDXT;                  // S3TC/DXT compression
+    int texCompETC1;                 // ETC1 compression
+    int texCompETC2;                 // ETC2/EAC compression
+    int texCompPVRT;                 // PVRTC compression
+    int texCompASTC;                 // ASTC compression
+    int texMirrorClamp;              // mirrored clamp wrap mode
+    int texAnisoFilter;              // anisotropic filtering
+    int computeShader;               // compute shaders
+    int ssbo;                        // shader storage buffer objects
+    float maxAnisotropyLevel;        // maximum anisotropy level
+    int maxDepthBits;                // maximum depth component bits
+} rlGlDiagnostics;
+
 //------------------------------------------------------------------------------------
 // Functions Declaration - Matrix operations
 //------------------------------------------------------------------------------------
@@ -711,6 +745,7 @@ RLAPI void rlglClose(void);                             // De-initialize rlgl (b
 RLAPI void rlLoadExtensions(void *loader);              // Load OpenGL extensions (loader function required)
 RLAPI void *rlGetProcAddress(const char *procName);     // Get OpenGL procedure address
 RLAPI int rlGetVersion(void);                           // Get current OpenGL version
+RLAPI void rlGetGlDiagnostics(rlGlDiagnostics *out);    // Get raylib's read-only GL state/support snapshot
 RLAPI void rlSetFramebufferWidth(int width);            // Set current framebuffer width
 RLAPI int rlGetFramebufferWidth(void);                  // Get default framebuffer width
 RLAPI void rlSetFramebufferHeight(int height);          // Set current framebuffer height
@@ -2729,6 +2764,44 @@ int rlGetVersion(void)
 #endif
 
     return glVersion;
+}
+
+// [ai: GX-I185 read-only raylib GL diagnostics; no rendering behavior change.]
+// Get raylib's cached GL state and extension-support snapshot.
+void rlGetGlDiagnostics(rlGlDiagnostics *out)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof(rlGlDiagnostics));
+
+#if defined(GRAPHICS_API_OPENGL_33) || defined(GRAPHICS_API_OPENGL_ES2)
+    out->compiledApi = rlGetVersion();
+    out->gpuReady = isGpuReady? 1 : 0;
+    if (!isGpuReady) return;
+    out->framebufferWidth = RLGL.State.framebufferWidth;
+    out->framebufferHeight = RLGL.State.framebufferHeight;
+    out->activeFramebuffer = rlGetActiveFramebuffer();
+    out->defaultShaderId = RLGL.State.defaultShaderId;
+    out->defaultTextureId = RLGL.State.defaultTextureId;
+    out->defaultVShaderId = RLGL.State.defaultVShaderId;
+    out->defaultFShaderId = RLGL.State.defaultFShaderId;
+    out->vao = RLGL.ExtSupported.vao? 1 : 0;
+    out->instancing = RLGL.ExtSupported.instancing? 1 : 0;
+    out->texNPOT = RLGL.ExtSupported.texNPOT? 1 : 0;
+    out->texDepth = RLGL.ExtSupported.texDepth? 1 : 0;
+    out->texFloat32 = RLGL.ExtSupported.texFloat32? 1 : 0;
+    out->texFloat16 = RLGL.ExtSupported.texFloat16? 1 : 0;
+    out->texCompDXT = RLGL.ExtSupported.texCompDXT? 1 : 0;
+    out->texCompETC1 = RLGL.ExtSupported.texCompETC1? 1 : 0;
+    out->texCompETC2 = RLGL.ExtSupported.texCompETC2? 1 : 0;
+    out->texCompPVRT = RLGL.ExtSupported.texCompPVRT? 1 : 0;
+    out->texCompASTC = RLGL.ExtSupported.texCompASTC? 1 : 0;
+    out->texMirrorClamp = RLGL.ExtSupported.texMirrorClamp? 1 : 0;
+    out->texAnisoFilter = RLGL.ExtSupported.texAnisoFilter? 1 : 0;
+    out->computeShader = RLGL.ExtSupported.computeShader? 1 : 0;
+    out->ssbo = RLGL.ExtSupported.ssbo? 1 : 0;
+    out->maxAnisotropyLevel = RLGL.ExtSupported.maxAnisotropyLevel;
+    out->maxDepthBits = RLGL.ExtSupported.maxDepthBits;
+#endif
 }
 
 // Set current framebuffer width

@@ -35,6 +35,9 @@
 
 #include "log.h"
 #include "../rhi/rhi.h"
+#include "../rhi/rhi_state.h"
+#include "../rhi/rhi_debug.h"
+#include "../wrappers/window.h"
 
 const gX_I8 *gX_Hardware_Tier_String(gX_HardwareTier tier)
 {
@@ -148,3 +151,64 @@ gX_I0 gX_Hardware_Report(gX_I0)
     gX_TraceLog(gX_LOG_NOTICE, "HW_REPORT: tier=%s reason=\"%s\"",
         (const char *)gX_Hardware_Tier_String(tier), (const char *)reason);
 }
+
+// [ai: GX-I185 parallel raylib/RHI GL report; debug-only, no behavior change.]
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_Hardware_ReportParallel(gX_I0)
+{
+    if (!gX_RHI_Debug_ContextReady()) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RAYLIB_GL: RHI context not ready or not owner");
+        return;
+    }
+    gX_BackendGlInfo backend = {0};
+    gX_Backend_GlInfo(&backend);
+    if (!backend.gpuReady) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RAYLIB_GL: compiled=%d.%d es=%d gpuReady=0 (context not ready)",
+            backend.compiledMajor, backend.compiledMinor, backend.compiledES);
+        return;
+    }
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (!caps) return;
+    gX_I32 viewport[4] = {0, 0, 0, 0};
+    gX_I32 drawFbo = -1;
+    gX_RHI_GetIntegerv(gX_RHI_VIEWPORT, viewport);
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    gX_F32v2 dpi = gX_Window_GetScaleDPI();
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RAYLIB_GL: compiled=%d.%d es=%d gpuReady=%d fbCache=%dx%d render=%dx%d "
+        "screen=%dx%d dpi=%.2fx%.2f", backend.compiledMajor,
+        backend.compiledMinor, backend.compiledES, backend.gpuReady,
+        backend.framebufferWidth, backend.framebufferHeight,
+        gX_GetRenderWidth(), gX_GetRenderHeight(), gX_GetScreenWidth(),
+        gX_GetScreenHeight(), dpi.x, dpi.y);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RAYLIB_GL: state activeFbo=%u defaultShader=%u defaultTexture=%u "
+        "defaultVS=%u defaultFS=%u", backend.activeFramebuffer,
+        backend.defaultShaderId, backend.defaultTextureId,
+        backend.defaultVShaderId, backend.defaultFShaderId);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RAYLIB_GL: support vao=%d instancing=%d texNPOT=%d texDepth=%d "
+        "texFloat32=%d texFloat16=%d texCompDXT=%d texCompETC1=%d "
+        "texCompETC2=%d texCompPVRT=%d texCompASTC=%d texMirrorClamp=%d "
+        "texAniso=%d compute=%d ssbo=%d aniso=%.2f raylibDepthBits=%d",
+        backend.vao, backend.instancing, backend.texNPOT, backend.texDepth,
+        backend.texFloat32, backend.texFloat16, backend.texCompDXT,
+        backend.texCompETC1, backend.texCompETC2, backend.texCompPVRT,
+        backend.texCompASTC, backend.texMirrorClamp, backend.texAnisoFilter,
+        backend.computeShader, backend.ssbo, backend.maxAnisotropy,
+        backend.maxDepthBits);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RAYLIB_GL: compare api=%d.%d/%d.%d es=%d/%d fbCache=%dx%d viewport=%dx%d "
+        "fbo=%u/%d compute=%d/%d ssbo=%d/%d instancing=%d/%d "
+        "aniso=%.2f/%.2f", backend.compiledMajor, backend.compiledMinor,
+        caps->glMajor, caps->glMinor, backend.compiledES, (gX_I32)caps->isGLES,
+        backend.framebufferWidth, backend.framebufferHeight, viewport[2],
+        viewport[3], backend.activeFramebuffer, drawFbo,
+        backend.computeShader, (gX_I32)caps->hasCompute, backend.ssbo,
+        (gX_I32)caps->hasSSBO, backend.instancing,
+        (gX_I32)caps->hasInstancing, backend.maxAnisotropy,
+        caps->maxAnisotropy);
+}
+#endif

@@ -125,7 +125,10 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
     gX_Caps.hasTransformFeedback = 1;
     //opencode: program binary is core in ES 3.0+ (glGetProgramBinary); desktop
     //   needs GL 4.1+ or the ARB extension.
-    gX_Caps.hasProgramBinary = isGLES || hasExt("GL_ARB_get_program_binary");
+    gX_Caps.hasProgramBinary = isGLES
+        ? (major >= 3)
+        : (major > 4 || (major == 4 && minor >= 1)
+            || hasExt("GL_ARB_get_program_binary"));
     //opencode: multisample textures — desktop GL 3.2+; ES 3.1+ only (ES 3.0
     //   has renderbuffer MSAA but no MS textures). glTexImage2DMultisample is
     //   desktop-only; ES uses glTexStorage2DMultisample.

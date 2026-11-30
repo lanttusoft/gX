@@ -195,6 +195,13 @@ gX_I0 raylib_Window_SetMinSize(gX_I32 width, gX_I32 height) {
     SetWindowMinSize((int)width, (int)height);
 }
 
+// [ai: GX-I185 read-only raylib GL diagnostics; no rendering behavior change.]
+#ifndef GX_LEAN_RELEASE
+gX_I0 raylib_Backend_GetGlDiagnostics(rlGlDiagnostics *out) {
+    rlGetGlDiagnostics(out);
+}
+#endif
+
 // ---------------------------------------------------------------- time
 
 gX_F64 raylib_Time_Get(gX_I0) {

@@ -55,6 +55,33 @@ the block, and cross-checks the tier against the same rules; the classifier
 itself is unit-tested headlessly (`HW TESTS: all passed` in `--test-only`,
 part of `make check`).
 
+<!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
+## Parallel raylib diagnostics
+
+`GX_DUMP_CAPS=1` (debug builds) adds RHI context/framebuffer/limit detail and a
+read-only raylib snapshot beside it:
+
+```text
+RHI_CAPS context profile=core flags=0x0 forward=0 debug=0
+RHI_CAPS framebuffer samples=0 sampleBuffers=0 double=1 stereo=0
+RHI_CAPS limits2 maxSamples=32 vertexAttribs=16 arrayLayers=2048 ...
+RAYLIB_GL: compiled=3.3 es=0 gpuReady=1 fbCache=320x240 render=320x240 ...
+RAYLIB_GL: state activeFbo=0 defaultShader=3 defaultTexture=1 ...
+RAYLIB_GL: support ... compute=0 ssbo=0 aniso=16.00 raylibDepthBits=32
+RAYLIB_GL: compare api=3.3/3.3 es=0/0 fbCache=320x240 viewport=320x240 fbo=0/0 \
+  compute=0/1 ssbo=0/1 instancing=1/1 aniso=16.00/16.00
+```
+
+The two sources are intentionally not normalized. raylib reports the profile
+it was compiled for and its own `ExtSupported` flags; the RHI reports the live
+context and extension probes. The `fbCache` pair is raylib's cached default
+framebuffer versus the live GL `viewport`, so a mid-frame sub-viewport can
+legitimately differ. The `fbo` pair is two live
+`GL_DRAW_FRAMEBUFFER_BINDING` reads (raylib and RHI) and should match. A
+visible mismatch is evidence to investigate, not an automatic failure. The report is debug-only and compiled out of
+`GX_LEAN_RELEASE`; use it for portability and bug-report triage, not as a
+runtime feature switch.
+
 ## Gates
 
 - `make hw-report-check` — runtime report + tier consistency + classifier tests.

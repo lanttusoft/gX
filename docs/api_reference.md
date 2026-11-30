@@ -126,7 +126,9 @@ this source beta.
   module's preset/polisher documentation in its header.
 - `gX_Hardware_Tier_*` / `gX_Hardware_Report` — hardware tier classifier
   (below-minimum/minimum/standard/recommended) over the RHI caps and the
-  `--hw-report` capability report; see `docs/hardware.md`
+  `--hw-report` capability report; `gX_Hardware_ReportParallel` adds the
+  debug-only raylib/RHI comparison under `GX_DUMP_CAPS=1`; see
+  `docs/hardware.md` <!-- [ai: GX-I185 parallel raylib/RHI GL report] -->
 - `gX_Heap (alloc)` / `gX_Random_*` / `gX_HashMap_*` / `gX_Pool_*` /
   `gX_Alloc_*` — allocation helpers
 - `gX_Thread_*` / `gX_Mutex_*` / `gX_AtomicI32_*` / `gX_WorkQueue_*` /
@@ -218,7 +220,9 @@ this source beta.
   `gX_UpdateTextureRec_*` — texture upload helpers
 - `gX_GetScreenWidth_*`/`gX_GetScreenHeight_*`,
   `gX_GetRenderWidth_*`/`gX_GetRenderHeight_*`, `gX_GetCharPressed_*`,
-  `gX_TakeScreenShot_*` — window/screen helpers
+  `gX_TakeScreenShot_*` — window/screen helpers;
+  `gX_Backend_GlInfo` — debug-only read-only raylib GL snapshot used by the
+  parallel report
 
 ## rhi (GL surface, raylib's glad)
 
@@ -240,9 +244,9 @@ this source beta.
 - `gX_RHI_Matrix_*` — projection/modelview stack
 <!-- [ai: GX-I171 debug tooling family.] -->
 - `gX_RHI_Debug_*` — GL labels (named or auto `gX_<kind>_<id>`) plus
-  debug-only caps/state/buffer dumps, owner-thread assertion, call trace,
-  message ring and frame/pass error budgets (`GX_LEAN_RELEASE` removes the
-  debug-only parts)
+  debug-only caps/state/buffer dumps, `gX_RHI_Debug_ContextReady` loader/owner
+  readiness, owner-thread assertion, call trace, message ring and frame/pass
+  error budgets (`GX_LEAN_RELEASE` removes the debug-only parts)
 - `gX_Batch_Flush` — force draw batch flush
 - `gX_RHI_Bindless_*` — bindless texture handles
 - `gX_RHI_Mesh_Upload` — raw mesh VAO upload

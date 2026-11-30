@@ -30,6 +30,7 @@
 #include "rhi_gl.h"
 #include "rhi_event_log.h"
 #include "rhi_fbo.h"
+#include "rhi_state.h"
 #include "../common/log.h"
 #include "../common/threading.h"
 #include <stdlib.h>
@@ -257,8 +258,17 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
 }
 
 #ifndef GX_LEAN_RELEASE
+// [ai: GX-I185 read-only GL diagnostics; context-ready guard.]
+static gX_I1 s_rhiContextReady = 0;
+
 gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
 {
+    if (!gX_RHI_Debug_ContextReady()) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_CAPS label=%s skipped: GL context not ready or not owner",
+            label ? label : "?");
+        return;
+    }
     const gX_RHI_Caps *caps = gX_RHI_GetCaps();
     if (!caps) return;
     const gX_I8 *renderer = (const gX_I8 *)glGetString(GL_RENDERER);
@@ -267,7 +277,7 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
     const gX_I8 *glsl = (const gX_I8 *)glGetString(GL_SHADING_LANGUAGE_VERSION);
     GLint textureUnits = 0, combinedUnits = 0, vertexTextureUnits = 0;
     GLint maxTexture = 0, maxCube = 0, maxRenderbuffer = 0;
-    GLint viewport[2] = {0, 0}, drawBuffers = 0, samples = 0;
+    GLint viewport[2] = {0, 0}, drawBuffers = 0, maxSamples = 0;
     glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &textureUnits);
     glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &combinedUnits);
     glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &vertexTextureUnits);
@@ -276,21 +286,91 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
     glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxRenderbuffer);
     glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport);
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawBuffers);
-    glGetIntegerv(GL_MAX_SAMPLES, &samples);
+    glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+    GLint vertexAttribs = 0, arrayLayers = 0, texture3D = 0;
+#if defined(GX_GLES)
+    GLint contextFlags = 0;
+#else
+    GLint contextFlags = 0, profileMask = 0;
+#endif
+    GLint framebufferSamples = 0, framebufferSampleBuffers = 0;
+    GLint framebufferDouble = 0, framebufferStereo = 0;
+    GLint previousDraw = 0;
+    GLint extensions = -1, compressedFormats = 0, programBinaryFormats = -1;
+    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &vertexAttribs);
+    glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &arrayLayers);
+    glGetIntegerv(GL_MAX_3D_TEXTURE_SIZE, &texture3D);
+    glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &compressedFormats);
+    if (caps->glMajor >= 3) glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+#if !defined(GX_GLES)
+    if (caps->glMajor >= 3) glGetIntegerv(GL_CONTEXT_FLAGS, &contextFlags);
+    if (caps->glMajor > 3 || (caps->glMajor == 3 && caps->glMinor >= 2))
+        glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &profileMask);
+#endif
+    const gX_I8 *profile = caps->isGLES ? "es" : "legacy";
+#if !defined(GX_GLES)
+    if (!caps->isGLES && (caps->glMajor > 3
+            || (caps->glMajor == 3 && caps->glMinor >= 2))) {
+        if (profileMask & GL_CONTEXT_CORE_PROFILE_BIT) profile = "core";
+        else if (profileMask & GL_CONTEXT_COMPATIBILITY_PROFILE_BIT) profile = "compat";
+        else profile = "none";
+    }
+#endif
+    gX_I1 forward = 0;
+    gX_I1 debugContext = (contextFlags & GL_CONTEXT_FLAG_DEBUG_BIT) != 0;
+#if !defined(GX_GLES)
+    forward = (contextFlags & GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT) != 0;
+#endif
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDraw);
+    if (previousDraw != 0) glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glGetIntegerv(GL_SAMPLES, &framebufferSamples);
+    glGetIntegerv(GL_SAMPLE_BUFFERS, &framebufferSampleBuffers);
+#if !defined(GX_GLES)
+    glGetIntegerv(GL_DOUBLEBUFFER, &framebufferDouble);
+    glGetIntegerv(GL_STEREO, &framebufferStereo);
+#endif
+    if (previousDraw != 0)
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)previousDraw);
     gX_I1 hasUbo = caps->isGLES ? caps->glMajor >= 3
         : (caps->glMajor > 3 || (caps->glMajor == 3 && caps->glMinor >= 1));
-    GLint uboBindings = -1, uboBlock = -1;
-    GLint ssboBindings = -1, ssboBlock = -1, imageUnits = -1;
+    gX_I1 hasImages = caps->isGLES
+        ? (caps->glMajor > 3 || (caps->glMajor == 3 && caps->glMinor >= 1))
+        : (caps->glMajor > 4 || (caps->glMajor == 4 && caps->glMinor >= 2));
+#if !defined(GX_GLES)
+    if (!caps->isGLES && GLAD_GL_ARB_shader_image_load_store) hasImages = 1;
+#endif
+    GLint uboBindings = -1, uboBlock = -1, uboAlign = -1;
+    GLint ssboBindings = -1, ssboAlign = -1;
+    GLint64 ssboBlock = -1;
+    GLint imageUnits = -1;
+    GLint computeInvocations = -1, computeShared = -1;
+    GLint computeCount[3] = {-1, -1, -1};
+    GLint computeSize[3] = {-1, -1, -1};
     if (hasUbo) {
         glGetIntegerv(GL_MAX_UNIFORM_BUFFER_BINDINGS, &uboBindings);
         glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &uboBlock);
+        glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &uboAlign);
     }
     if (caps->hasSSBO) {
         glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &ssboBindings);
-        glGetIntegerv(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &ssboBlock);
+        glGetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &ssboBlock);
+        glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &ssboAlign);
+    }
+    if (caps->hasProgramBinary) {
+        glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &programBinaryFormats);
+    }
+    if (hasImages) {
+        glGetIntegerv(GL_MAX_IMAGE_UNITS, &imageUnits);
     }
     if (caps->hasCompute) {
-        glGetIntegerv(GL_MAX_IMAGE_UNITS, &imageUnits);
+        glGetIntegerv(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS, &computeInvocations);
+        glGetIntegerv(GL_MAX_COMPUTE_SHARED_MEMORY_SIZE, &computeShared);
+        for (gX_I32 i = 0; i < 3; i++) {
+            glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, (GLuint)i,
+                &computeCount[i]);
+            glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_SIZE, (GLuint)i,
+                &computeSize[i]);
+        }
     }
     gX_TraceLog(gX_LOG_NOTICE,
         "RHI_CAPS label=%s backend=%s version=%s renderer=%s vendor=%s "
@@ -302,12 +382,31 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
         "textureSize=%d cubeSize=%d renderbuffer=%d viewport=%dx%d "
         "drawBuffers=%d samples=%d anisotropy=%.2f", textureUnits,
         combinedUnits, vertexTextureUnits, maxTexture, maxCube,
-        maxRenderbuffer, viewport[0], viewport[1], drawBuffers, samples,
+        maxRenderbuffer, viewport[0], viewport[1], drawBuffers, maxSamples,
         caps->maxAnisotropy);
     gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS context profile=%s flags=0x%x forward=%d debug=%d",
+        profile, (gX_U32)contextFlags, (gX_I32)forward, (gX_I32)debugContext);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS framebuffer samples=%d sampleBuffers=%d double=%d stereo=%d",
+        framebufferSamples, framebufferSampleBuffers, framebufferDouble,
+        framebufferStereo);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS limits2 maxSamples=%d vertexAttribs=%d arrayLayers=%d "
+        "texture3D=%d extensions=%d compressed=%d programBinary=%d",
+        maxSamples, vertexAttribs, arrayLayers, texture3D, extensions,
+        compressedFormats, programBinaryFormats);
+    gX_TraceLog(gX_LOG_NOTICE,
         "RHI_CAPS limits uboBindings=%d uboBlock=%d ssboBindings=%d "
-        "ssboBlock=%d imageUnits=%d", uboBindings, uboBlock, ssboBindings,
-        ssboBlock, imageUnits);
+        "ssboBlock=%lld imageUnits=%d", uboBindings, uboBlock, ssboBindings,
+        (long long)ssboBlock, imageUnits);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS limits3 uboAlign=%d ssboAlign=%d", uboAlign, ssboAlign);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS compute invocations=%d count=%dx%dx%d size=%dx%dx%d "
+        "shared=%d", computeInvocations, computeCount[0], computeCount[1],
+        computeCount[2], computeSize[0], computeSize[1], computeSize[2],
+        computeShared);
     gX_TraceLog(gX_LOG_NOTICE,
         "RHI_CAPS hardware gles=%d fbo=%d transformFeedback=%d "
         "tessellation=%d subroutine=%d programBinary=%d bindless=%d "
@@ -332,7 +431,17 @@ static gX_I1 s_contextThreadWarned;
 
 gX_I0 gX_RHI_Debug_ContextInit(const gX_I8 *label)
 {
-    if (s_contextThreadValid) return;
+    if (s_rhiContextReady) return;
+    if (glad_glGetString == NULL || glad_glGetIntegerv == NULL) {
+        if (!s_contextThreadValid
+            && gX_Thread_Self(&s_contextThread) == 0) {
+            s_contextThreadValid = 1;
+        }
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_CONTEXT label=%s: GL loader/context unavailable",
+            label ? label : "?");
+        return;
+    }
     if (gX_Thread_Self(&s_contextThread) != 0) {
         gX_TraceLog(gX_LOG_WARNING,
             "RHI_CONTEXT: unable to record the owner thread");
@@ -340,9 +449,17 @@ gX_I0 gX_RHI_Debug_ContextInit(const gX_I8 *label)
     }
     s_contextThreadValid = 1;
     s_contextThreadWarned = 0;
+    s_rhiContextReady = 1;
     gX_TraceLog(gX_LOG_NOTICE,
         "RHI_CONTEXT label=%s owner=1",
         label ? label : "?");
+}
+
+gX_I1 gX_RHI_Debug_ContextReady(gX_I0)
+{
+    if (!s_rhiContextReady || !s_contextThreadValid) return 0;
+    if (!gX_Thread_IsCurrent(&s_contextThread)) return 0;
+    return (glad_glGetString != NULL && glad_glGetIntegerv != NULL) ? 1 : 0;
 }
 
 gX_I1 gX_RHI_Debug_ThreadOwned(void)
@@ -370,9 +487,6 @@ gX_I0 gX_RHI_Debug_Init(gX_I0)
     static gX_I1 initialized = 0;
     if (initialized) return;
     initialized = 1;
-#ifndef GX_LEAN_RELEASE
-    if (getenv("GX_DUMP_CAPS")) gX_RHI_Debug_DumpCaps("startup");
-#endif
     if (gX_RHI_Debug_HasKHR()) {
         glEnable(GL_DEBUG_OUTPUT);
         glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);

@@ -15,6 +15,7 @@
    asymmetric blend equation. Uses the engine's own RHI/wrapper symbols. */
 #include <glad.h>
 #include <GLFW/glfw3.h>
+#include "rlgl.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1046,6 +1047,10 @@ static void test_validation_preserves_texture_binding(void)
 
 int main(void)
 {
+    rlGlDiagnostics preInit;
+    rlGetGlDiagnostics(&preInit);
+    EXPECT(preInit.gpuReady == 0,
+        "pre-init raylib diagnostics reported a ready GPU");
     if (!glfwInit()) {
         fprintf(stderr, "RHI_GL33_CHECK: FAIL — glfwInit\n");
         return 1;
@@ -1077,8 +1082,8 @@ int main(void)
     EXPECT(caps && caps->glMajor == 3 && caps->glMinor == 3,
         "caps report %d.%d", caps ? caps->glMajor : -1,
         caps ? caps->glMinor : -1);
-    gX_RHI_Debug_DumpCaps("fixture_caps");
     gX_RHI_Debug_ContextInit("fixture");
+    gX_RHI_Debug_DumpCaps("fixture_caps");
     test_thread_ownership();
 
     test_sampler_transitions(caps->maxAnisotropy);
