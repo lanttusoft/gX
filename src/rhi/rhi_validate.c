@@ -970,6 +970,7 @@ static gX_I1 gX_Validate_DrainPending(const gX_I8 *label)
 gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label)
 {
     gX_I1 ok = 1;
+    if (!gX_RHI_Debug_AssertThread(label)) return 0;
     if (!g_rhiValidateEnabled) return 1;
 
     GLint curProg = 0;

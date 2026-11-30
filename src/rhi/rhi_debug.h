@@ -63,6 +63,19 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label);
 #define gX_RHI_Debug_DumpCaps(label) ((gX_I0)0)
 #endif
 
+// ─── RHI context owner thread ───
+//ai: GX-I171 — GL is single-owner; debug entry points reject calls from a
+//    thread other than the one that initialized the context.
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_RHI_Debug_ContextInit(const gX_I8 *label);
+gX_I1 gX_RHI_Debug_ThreadOwned(void);
+gX_I1 gX_RHI_Debug_AssertThread(const gX_I8 *operation);
+#else
+#define gX_RHI_Debug_ContextInit(label) ((gX_I0)0)
+#define gX_RHI_Debug_ThreadOwned() ((gX_I1)1)
+#define gX_RHI_Debug_AssertThread(operation) ((gX_I1)1)
+#endif
+
 // ─── Opt-in call trace (GX_GL_CALL_TRACE=1) ───
 //ai: GX-I171 — a compact call-scope token joined to the existing event ring.
 //    GX_GL_CALL_TRACE arms it independently of the GL callback. The first

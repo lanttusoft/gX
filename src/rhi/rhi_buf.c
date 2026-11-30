@@ -524,6 +524,7 @@ gX_U32 gX_RHI_Buffer_Create(const gX_I8 *name) {
 }
 
 gX_I0 gX_RHI_Buffer_Bind(gX_U32 target, gX_U32 buffer) {
+    if (!gX_RHI_Debug_AssertThread("Buffer_Bind")) return;
 #ifndef GX_LEAN_RELEASE
     if (gX_BufferDebug_Checks() && gX_Buffer_BindingPname(target) == 0) {
         gX_TraceLog(gX_LOG_WARNING,
@@ -538,6 +539,7 @@ gX_I0 gX_RHI_Buffer_Bind(gX_U32 target, gX_U32 buffer) {
 }
 
 gX_I0 gX_RHI_Buffer_BindBase(gX_U32 target, gX_U32 index, gX_U32 buffer) {
+    if (!gX_RHI_Debug_AssertThread("Buffer_BindBase")) return;
 #ifndef GX_LEAN_RELEASE
     if (!gX_RHI_Buffer_TrackIndexedBind(target, index, buffer)) return;
 #endif
@@ -545,6 +547,7 @@ gX_I0 gX_RHI_Buffer_BindBase(gX_U32 target, gX_U32 index, gX_U32 buffer) {
 }
 
 gX_I0 gX_RHI_Buffer_Data(gX_U32 target, gX_U32 size, const void *data, gX_U32 usage) {
+    if (!gX_RHI_Debug_AssertThread("Buffer_Data")) return;
 #ifndef GX_LEAN_RELEASE
     GLint bound = 0;
     GLenum bindingPname = gX_Buffer_BindingPname(target);
@@ -625,6 +628,7 @@ static gX_I1 gX_Buffer_ValidateRange(GLuint target, gX_U32 offset,
 #endif
 
 gX_I0 gX_RHI_Buffer_SubData(gX_U32 target, gX_U32 offset, gX_U32 size, const void *data) {
+    if (!gX_RHI_Debug_AssertThread("Buffer_SubData")) return;
 #ifndef GX_LEAN_RELEASE
     if (!gX_Buffer_ValidateRange(target, offset, size, "Buffer_SubData"))
         return;
@@ -634,6 +638,7 @@ gX_I0 gX_RHI_Buffer_SubData(gX_U32 target, gX_U32 offset, gX_U32 size, const voi
 
 gX_I0 gX_RHI_Buffer_Delete(gX_U32 buffer) {
     if (buffer == 0) return;
+    if (!gX_RHI_Debug_AssertThread("Buffer_Delete")) return;
 #ifndef GX_LEAN_RELEASE
     if (gX_BufferDebug_Checks()) {
         gX_Buffer_CheckCurrent(buffer);

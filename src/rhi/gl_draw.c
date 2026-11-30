@@ -784,6 +784,7 @@ gX_I0 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const
 //opencode: compute shader dispatch
 gX_I0 gX_RHI_DispatchCompute(gX_U32 groupsX, gX_U32 groupsY, gX_U32 groupsZ) {
 #ifndef GX_LEAN_RELEASE
+    if (!gX_RHI_Debug_AssertThread("DispatchCompute")) return;
     if (!gX_RHI_Validate_Compute("DispatchCompute")) return;
 #endif
     glDispatchCompute((GLuint)groupsX, (GLuint)groupsY, (GLuint)groupsZ);

@@ -23,6 +23,7 @@
 
 #include "common/types.h"
 #include "common/enum.h"
+#include "common/threading.h"
 #include "rhi/rhi.h"
 #include "rhi/rhi_tex.h"
 #include "rhi/rhi_fbo.h"
@@ -54,6 +55,17 @@ static int g_failures;
 /* The fixture owns only a slice of engine state; main data stays zeroed. */
 gX_MainData maindata;
 
+static gX_I32 g_foreignOwned = -1;
+static gX_I32 g_foreignAssert = -1;
+
+static gX_I0 *foreign_thread_probe(gX_I0 *arg)
+{
+    (void)arg;
+    g_foreignOwned = (gX_I32)gX_RHI_Debug_ThreadOwned();
+    g_foreignAssert = (gX_I32)gX_RHI_Debug_AssertThread("foreign_thread");
+    return NULL;
+}
+
 static gX_Texture make_texture(gX_U32 id, gX_I32 size, gX_I32 mipmaps)
 {
     gX_Texture texture = {0};
@@ -62,6 +74,23 @@ static gX_Texture make_texture(gX_U32 id, gX_I32 size, gX_I32 mipmaps)
     texture.height = size;
     texture.mipmaps = mipmaps;
     return texture;
+}
+
+static void test_thread_ownership(void)
+{
+    EXPECT(gX_RHI_Debug_ThreadOwned() == 1,
+        "context did not own the main thread");
+    gX_Thread thread = {0};
+    EXPECT(gX_Thread_Create(&thread, foreign_thread_probe, NULL) == 0,
+        "foreign ownership probe thread did not start");
+    EXPECT(gX_Thread_Join(thread) == 0,
+        "foreign ownership probe thread did not join");
+    EXPECT(g_foreignOwned == 0,
+        "foreign thread reported GL ownership");
+    EXPECT(g_foreignAssert == 0,
+        "foreign thread passed the GL owner assertion");
+    EXPECT(gX_RHI_Debug_ThreadOwned() == 1,
+        "main thread ownership was not restored");
 }
 
 static void test_sampler_transitions(gX_U32 maxAniso)
@@ -1049,6 +1078,8 @@ int main(void)
         "caps report %d.%d", caps ? caps->glMajor : -1,
         caps ? caps->glMinor : -1);
     gX_RHI_Debug_DumpCaps("fixture_caps");
+    gX_RHI_Debug_ContextInit("fixture");
+    test_thread_ownership();
 
     test_sampler_transitions(caps->maxAnisotropy);
     test_state_roundtrip();

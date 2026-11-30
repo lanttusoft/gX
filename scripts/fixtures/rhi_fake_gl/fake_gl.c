@@ -640,3 +640,9 @@ gX_I0 gX_RHI_Validate_ProgramDeleted(gX_U32 program)
 {
     (void)program;
 }
+
+gX_I1 gX_RHI_Debug_AssertThread(const gX_I8 *operation)
+{
+    (void)operation;
+    return 1;
+}

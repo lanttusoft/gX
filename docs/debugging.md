@@ -130,6 +130,11 @@ on-screen `gX_Msg` feed. Env hooks:
   anisotropy, and the full hardware/extension feature flag set (not the
   selected GL level). `gX_RHI_Debug_DumpCaps(label)` does the same on demand.
   This is a report, not a GLES port claim.
+- `gX_RHI_Debug_ContextInit(label)` records the GL owner thread at context
+  startup. Pre-draw, dispatch, buffer, texture, sampler and FBO bind paths
+  call `gX_RHI_Debug_AssertThread`; a non-owner call is logged once and
+  skipped. `gX_RHI_Debug_ThreadOwned()` exposes the same check without a GL
+  call. Debug-only and compiled out of `GX_LEAN_RELEASE`.
 - `GX_VALIDATE_SAMPLERS=1` (with `GX_VALIDATE` enabled) adds sampler checks:
   out-of-range unit, a missing expected target (2D/cube/array/3D/MS), a
   deleted texture, a float sampler on an integer format or the reverse, and a

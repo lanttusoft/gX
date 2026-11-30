@@ -31,6 +31,7 @@
 #include "rhi_event_log.h"
 #include "rhi_fbo.h"
 #include "../common/log.h"
+#include "../common/threading.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -321,6 +322,46 @@ gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
         (gX_I32)caps->hasMSTexture, (gX_I32)caps->hasInstancing,
         (gX_I32)caps->hasImmutableStorage, (gX_I32)caps->hasLayeredShadows,
         (gX_I32)caps->hasBPTC, (gX_I32)caps->hasRGTC);
+}
+#endif
+
+#ifndef GX_LEAN_RELEASE
+static gX_Thread s_contextThread;
+static gX_I1 s_contextThreadValid;
+static gX_I1 s_contextThreadWarned;
+
+gX_I0 gX_RHI_Debug_ContextInit(const gX_I8 *label)
+{
+    if (s_contextThreadValid) return;
+    if (gX_Thread_Self(&s_contextThread) != 0) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_CONTEXT: unable to record the owner thread");
+        return;
+    }
+    s_contextThreadValid = 1;
+    s_contextThreadWarned = 0;
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CONTEXT label=%s owner=1",
+        label ? label : "?");
+}
+
+gX_I1 gX_RHI_Debug_ThreadOwned(void)
+{
+    if (!s_contextThreadValid) return 1;
+    return (gX_I1)gX_Thread_IsCurrent(&s_contextThread);
+}
+
+gX_I1 gX_RHI_Debug_AssertThread(const gX_I8 *operation)
+{
+    if (!s_contextThreadValid) return 1;
+    if (gX_Thread_IsCurrent(&s_contextThread)) return 1;
+    if (!s_contextThreadWarned) {
+        s_contextThreadWarned = 1;
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_CONTEXT: '%s' called from a non-owner thread; GL call "
+            "skipped", operation ? operation : "?");
+    }
+    return 0;
 }
 #endif
 

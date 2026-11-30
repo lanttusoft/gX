@@ -372,4 +372,14 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   portability audit, not a working GLES port; `docs/backends.md` still records
   the loader/core-symbol gap.
 
+- **2026-11-30 — RHI context owner thread.** `gX_RHI_Debug_ContextInit`
+  records the thread that initialized the GL context. Pre-draw, dispatch,
+  buffer, texture, sampler and FBO bind paths call
+  `gX_RHI_Debug_AssertThread`; a foreign call is logged once and skipped
+  instead of touching GL. `gX_RHI_Debug_ThreadOwned` exposes the ownership
+  query without issuing GL. The GL 3.3 fixture starts a probe thread that
+  verifies both the false ownership and the rejected assertion, then rejoins
+  and confirms the main owner. Debug-only and compiled out of
+  `GX_LEAN_RELEASE`; lean remains 4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: GLES loader/context port.

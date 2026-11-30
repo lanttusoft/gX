@@ -47,6 +47,7 @@ typedef struct gX_Mutex {
 gX_I32 gX_Thread_Create(gX_Thread *thread, gX_Thread_Func func, gX_I0 *arg);
 gX_I32 gX_Thread_Join(gX_Thread thread);
 gX_I32 gX_Thread_Self(gX_Thread *thread);
+gX_I32 gX_Thread_IsCurrent(const gX_Thread *thread);
 gX_I32 gX_Thread_Sleep(gX_U32 milliseconds);
 
 gX_I32 gX_Mutex_Init(  gX_Mutex *mutex);

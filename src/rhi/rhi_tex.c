@@ -234,6 +234,7 @@ gX_I0 gX_RHI_Tex_EvictUnits(gX_U32 texId) {
 }
 
 gX_I0 gX_RHI_Sampler_Bind(gX_U32 unit, gX_U32 sampler) {
+    if (!gX_RHI_Debug_AssertThread("Sampler_Bind")) return;
     gX_RHI_Validate_SamplerDirty();
     glBindSampler(unit, sampler);
 }
@@ -469,6 +470,7 @@ gX_I0 gX_RHI_Tex_GenMipmap(gX_U32 texId, gX_U32 target) {
 
 gX_I0 gX_RHI_Tex_Delete(gX_U32 texId) {
     if (texId == 0) return;
+    if (!gX_RHI_Debug_AssertThread("Tex_Delete")) return;
     gX_RHI_Tex_EvictUnits(texId);
     gX_RHI_Tex_UnregisterTarget(texId);
     glDeleteTextures(1, &texId);
@@ -500,6 +502,7 @@ gX_I0 gX_RHI_Tex_Upload(gX_U32 texId, gX_I32 target, gX_I32 level,
     gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h,
     gX_I32 format, gX_I32 type, const void *data)
 {
+    if (!gX_RHI_Debug_AssertThread("Tex_Upload")) return;
     gX_RHI_Validate_SamplerDirty();
     if (texId) {
         //opencode: glBindTexture accepts only top-level targets — a cube FACE
@@ -699,6 +702,7 @@ gX_U32 gX_RHI_Tex_CreateMipped2D(gX_U32 w, gX_U32 h, gX_I32 levels,
 }
 
 gX_I0 gX_RHI_Tex_Bind(gX_U32 texId, gX_I32 target) {
+    if (!gX_RHI_Debug_AssertThread("Tex_Bind")) return;
     gX_RHI_Validate_SamplerDirty();
     GX_RHI_CALL_BEGIN("BindTextureRaw", texId, (gX_U32)target, 0);
     glBindTexture((GLenum)target, texId);
@@ -706,5 +710,6 @@ gX_I0 gX_RHI_Tex_Bind(gX_U32 texId, gX_I32 target) {
 }
 
 gX_I0 gX_RHI_ActiveTexture(gX_U32 unit) {
+    if (!gX_RHI_Debug_AssertThread("ActiveTexture")) return;
     glActiveTexture((GLenum)unit);
 }

@@ -93,6 +93,12 @@ gX_I32 gX_Thread_Self(gX_Thread *thread) {
     return 0;
 }
 
+gX_I32 gX_Thread_IsCurrent(const gX_Thread *thread) {
+    if (!thread || !thread->handle) return 0;
+    return pthread_equal(*(const pthread_t *)thread->handle, pthread_self())
+        ? 1 : 0;
+}
+
 gX_I32 gX_Thread_Sleep(gX_U32 milliseconds) {
     usleep((useconds_t)milliseconds * 1000);
     return 0;

@@ -196,6 +196,7 @@ gX_I0 gX_RHI_FBO_DeleteWithAttachments(gX_RHI_FBO fbo, gX_U32 colorTex,
 
 //opencode: validate cached and issued FBO binds when lifecycle tracing is enabled.
 gX_I0 gX_RHI_BindFBO(gX_RHI_FBO fbo) {
+    if (!gX_RHI_Debug_AssertThread("BindFBO")) return;
     if (fbo == g_drawFbo && fbo == g_readFbo) {
         gX_RHI_BufferAudit_FboCheck(GX_RHI_BUFFER_AUDIT_BIND_BOTH, fbo,
             g_drawFbo, g_readFbo, 0);
@@ -210,6 +211,7 @@ gX_I0 gX_RHI_BindFBO(gX_RHI_FBO fbo) {
 }
 
 gX_I0 gX_RHI_BindDrawFBO(gX_RHI_FBO fbo) {
+    if (!gX_RHI_Debug_AssertThread("BindDrawFBO")) return;
     if (fbo == g_drawFbo) {
         gX_RHI_BufferAudit_FboCheck(GX_RHI_BUFFER_AUDIT_BIND_DRAW, fbo,
             g_drawFbo, g_readFbo, 0);
@@ -223,6 +225,7 @@ gX_I0 gX_RHI_BindDrawFBO(gX_RHI_FBO fbo) {
 }
 
 gX_I0 gX_RHI_BindReadFBO(gX_RHI_FBO fbo) {
+    if (!gX_RHI_Debug_AssertThread("BindReadFBO")) return;
     if (fbo == g_readFbo) {
         gX_RHI_BufferAudit_FboCheck(GX_RHI_BUFFER_AUDIT_BIND_READ, fbo,
             g_drawFbo, g_readFbo, 0);
@@ -408,6 +411,7 @@ gX_I0 gX_RHI_Viewport(gX_I32 x, gX_I32 y, gX_I32 w, gX_I32 h) {
 }
 
 gX_I0 gX_RHI_Clear(gX_U32 mask) {
+    if (!gX_RHI_Debug_AssertThread("Clear")) return;
     //opencode: audit attachment and write-mask clear coverage before issuing GL.
     gX_RHI_BufferAudit_Clear(mask);
     glClear((GLbitfield)mask);

@@ -233,6 +233,22 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("ownership_sentinel", gl33)
         self.assertIn("buffer-ownership", GL33_GATE.read_text())
 
+    def test_context_thread_ownership(self):
+        for token in ("gX_RHI_Debug_ContextInit",
+                      "gX_RHI_Debug_ThreadOwned",
+                      "gX_RHI_Debug_AssertThread", "gX_Thread_IsCurrent",
+                      "non-owner thread"):
+            self.assertIn(token, RHI_DEBUG)
+        self.assertIn('gX_RHI_Debug_ContextInit("main")', MAIN_LOAD)
+        for token in ("gX_RHI_Debug_AssertThread", "Buffer_Bind",
+                      "Buffer_Data"):
+            self.assertIn(token, RHI_BUF)
+        self.assertIn("gX_RHI_Debug_AssertThread", (ROOT / "src/rhi/rhi_tex.c").read_text())
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_thread_ownership", gl33)
+        self.assertIn("foreign_thread_probe", gl33)
+        self.assertIn("thread-ownership", GL33_GATE.read_text())
+
     def test_capability_report_and_portability_guards(self):
         for token in ("gX_RHI_Debug_DumpCaps", "GX_DUMP_CAPS",
                       "RHI_CAPS hardware gles=",
