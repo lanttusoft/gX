@@ -446,6 +446,7 @@ hw-report-check:
 #   target and its Release-size, resource/copyright, and Lean admission gates.
 check-fast: all
 	$(MAKE) -s check-plan-check
+	$(MAKE) -s check-fast-gpu
 	python3 -m unittest discover -s scripts -p test_empty_scene.py
 	python3 -m unittest discover -s scripts -p test_bug_replay.py
 	python3 -m unittest discover -s scripts -p test_version_suggest.py
@@ -1253,7 +1254,6 @@ gfx-feature-editor-map-check:
 gfx-ui-domains-check:
 	@echo "== [gX CI] per-domain detail =="
 	python3 -m unittest discover -s scripts -p test_gfx_ui_domains_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_ui_domains -- python3 scripts/gfx_ui_domains_check.py
 
 #ai: Basic-mode surface — essential labs/sections, no advanced leakage, and
 #   100/175% layout fit.
@@ -1289,14 +1289,12 @@ cylinder-normals-check:
 gfx-preset-external-check:
 	@echo "== [gX CI] external presets =="
 	python3 -m unittest discover -s scripts -p test_gfx_preset_external_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_preset_external -- python3 scripts/gfx_preset_external_check.py
 
 #ai: diagnostic reflection/refraction tile-region ledger (GX-I065).
 .PHONY: reflection-regions-check
 reflection-regions-check:
 	@echo "== [gX CI] reflection regions =="
 	python3 -m unittest discover -s scripts -p test_reflection_regions.py
-	python3 scripts/gate_scratch.py --name reflection_regions -- python3 scripts/reflection_regions_check.py
 
 #ai: live editor Scene Audit panel/headless trace — no preset save required.
 .PHONY: gfx-scene-live-audit-check
@@ -2169,16 +2167,22 @@ check-plan:
 check-plan-check:
 	python3 scripts/check_plan.py --check
 
-CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode,diffraction,reflection-alignment,reflection-suite,ssr-prebloom,optical-hdr,display-raw,fog-sky,led-cluster
+CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode,diffraction,reflection-alignment,reflection-suite,ssr-prebloom,optical-hdr,display-raw,fog-sky,led-cluster,reflection-regions,gfx-preset-external,gfx-ui-domains
 
 check-gpu:
 	@echo "== [gX CI] GPU gate lane =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_GPU_GATES)" --context check --no-cache --jobs $(AUDIT_JOBS)
 
+CHECK_FAST_GPU_GATES ?= reflection-regions,gfx-preset-external,gfx-ui-domains
+
+check-fast-gpu:
+	@echo "== [gX fast] GPU gate lane =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_FAST_GPU_GATES)" --context check-fast --no-cache --jobs $(AUDIT_JOBS)
+
 check-profile:
 	python3 scripts/check_profile.py --target "$(CHECK_TARGET)" --json "$(CHECK_PROFILE_JSON)" --log "$(CHECK_PROFILE_LOG)"
 
-.PHONY: check-plan check-plan-check check-gpu check-profile
+.PHONY: check-plan check-plan-check check-gpu check-fast-gpu check-profile
 CHECK_TARGET ?= check
 CHECK_PROFILE_JSON ?= build/check-profile.json
 CHECK_PROFILE_LOG ?= build/check-profile.jsonl

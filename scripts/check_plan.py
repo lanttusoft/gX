@@ -26,6 +26,8 @@ SCRIPT = re.compile(r"python3\s+(scripts/[A-Za-z0-9_./-]+\.py)")
 GATE_SCRIPT = re.compile(r'^script = "([^"]+)"', re.MULTILINE)
 GATE_NAME = re.compile(r"^\[gate\.([^\]]+)\]", re.MULTILINE)
 GPU_GATES = re.compile(r"^CHECK_GPU_GATES\s*\?=\s*(\S+)\s*$", re.MULTILINE)
+FAST_GPU_GATES = re.compile(
+    r"^CHECK_FAST_GPU_GATES\s*\?=\s*(\S+)\s*$", re.MULTILINE)
 
 
 def parse_recipes(text):
@@ -172,23 +174,31 @@ DEDUP_TEST_OWNERS = (
 
 def lane_problems(result):
     problems = []
-    match = GPU_GATES.search(MAKEFILE.read_text())
-    if not match:
-        return ["CHECK_GPU_GATES missing"]
-    names = match.group(1).split(",")
-    if len(names) != len(set(names)):
-        problems.append("CHECK_GPU_GATES contains duplicates")
+    text = MAKEFILE.read_text()
     known = set(GATE_NAME.findall(GATES.read_text()))
-    for name in names:
-        if name not in known:
-            problems.append(f"CHECK_GPU_GATES unknown gate: {name}")
-    keys = {
-        classify(command)
-        for _, command in result.get("targets", {}).get("check", {}).get(
-            "commands", [])
-    }
-    if "make:check-gpu" not in keys:
-        problems.append("check does not invoke check-gpu")
+    lanes = (
+        ("CHECK_GPU_GATES", GPU_GATES, "check", "make:check-gpu"),
+        ("CHECK_FAST_GPU_GATES", FAST_GPU_GATES, "check-fast",
+         "make:check-fast-gpu"),
+    )
+    for variable, regex, target, invoke in lanes:
+        match = regex.search(text)
+        if not match:
+            problems.append(f"{variable} missing")
+            continue
+        names = match.group(1).split(",")
+        if len(names) != len(set(names)):
+            problems.append(f"{variable} contains duplicates")
+        for name in names:
+            if name not in known:
+                problems.append(f"{variable} unknown gate: {name}")
+        keys = {
+            classify(command)
+            for _, command in result.get("targets", {}).get(target, {}).get(
+                "commands", [])
+        }
+        if invoke not in keys:
+            problems.append(f"{target} does not invoke {invoke[5:]}")
     return problems
 
 
