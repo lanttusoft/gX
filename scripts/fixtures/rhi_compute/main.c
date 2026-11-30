@@ -25,7 +25,10 @@
 #include "rhi/rhi_buf.h"
 #include "rhi/rhi_tex.h"
 #include "rhi/rhi_caps.h"
+#include "rhi/rhi_debug.h"
 #include "rhi/rhi_enums.h"
+#include "rhi/rhi_fbo.h"
+#include "rhi/rhi_query.h"
 #include "rhi/rhi_validate.h"
 #include "main.h"
 
@@ -61,6 +64,94 @@ static gX_U32 make_compute_program(void)
         "compute_owner", error, sizeof(error));
 }
 
+static void expect_label(gX_U32 name, gX_U32 type, const gX_I8 *want,
+    const gX_I8 *what)
+{
+    gX_I8 label[128] = {0};
+    GLsizei length = 0;
+    glGetObjectLabel((GLenum)type, (GLuint)name, sizeof(label), &length,
+        (GLchar *)label);
+    if (want) {
+        EXPECT(strcmp((const char *)label, (const char *)want) == 0,
+            "%s label '%s' != '%s'", (const char *)what,
+            (const char *)label, (const char *)want);
+    } else {
+        EXPECT(length > 0 && label[0] != '\0', "%s label missing",
+            (const char *)what);
+    }
+}
+
+//ai: GX-I171 — read back object labels and native debug-group depth.
+static void test_object_labels(gX_U32 program)
+{
+    gX_I8 want[80];
+    expect_label(program, GL_PROGRAM, "compute_owner", "program");
+
+    gX_U32 tex = gX_RHI_Tex_Create2D_Immutable(1, 1, GL_RGBA8,
+        GL_RGBA, GL_UNSIGNED_BYTE, NULL, "marker_tex");
+    gX_U32 anonTex = gX_RHI_Tex_Create2D_Immutable(1, 1, GL_RGBA8,
+        GL_RGBA, GL_UNSIGNED_BYTE, NULL, NULL);
+    EXPECT(tex != 0 && anonTex != 0, "label texture creation failed");
+    expect_label(tex, GL_TEXTURE, "marker_tex", "named texture");
+    snprintf((char *)want, sizeof(want), "gX_texture_%u", anonTex);
+    expect_label(anonTex, GL_TEXTURE, want, "anonymous texture");
+
+    gX_U32 buffer = gX_RHI_Buffer_Create("marker_buffer");
+    EXPECT(buffer != 0, "label buffer creation failed");
+    expect_label(buffer, GL_BUFFER, "marker_buffer", "named buffer");
+
+    gX_U32 vao = gX_RHI_VAO_Create("marker_vao");
+    EXPECT(vao != 0, "label VAO creation failed");
+    expect_label(vao, GL_VERTEX_ARRAY, "marker_vao", "named VAO");
+
+    gX_U32 fbo = gX_RHI_FBO_Create(tex, 0, "marker_fbo");
+    EXPECT(fbo != 0, "label FBO creation failed");
+    expect_label(fbo, GL_FRAMEBUFFER, "marker_fbo", "named FBO");
+
+    gX_U32 generatedFbo = 0;
+    EXPECT(gX_RHI_FBO_Gen(1, &generatedFbo) == 0 && generatedFbo != 0,
+        "generated FBO creation failed");
+    snprintf((char *)want, sizeof(want), "gX_framebuffer_%u", generatedFbo);
+    expect_label(generatedFbo, GL_FRAMEBUFFER, want, "generated FBO");
+
+    gX_U32 rbo = gX_RHI_RBO_Create(4, 4, GL_DEPTH_COMPONENT24);
+    EXPECT(rbo != 0, "label renderbuffer creation failed");
+    snprintf((char *)want, sizeof(want), "gX_renderbuffer_%u", rbo);
+    expect_label(rbo, GL_RENDERBUFFER, want, "renderbuffer");
+
+    gX_U32 query = gX_RHI_Query_Create(GL_ANY_SAMPLES_PASSED);
+    EXPECT(query != 0, "label query creation failed");
+    snprintf((char *)want, sizeof(want), "gX_query_%u", query);
+    expect_label(query, GL_QUERY, want, "query");
+
+    GLint depth = 0;
+    glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depth);
+    GLint baseDepth = depth;
+    gX_RHI_Debug_PushGroup("marker_pass");
+    glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depth);
+    EXPECT(depth == baseDepth + 1, "debug group depth %d != %d",
+        (int)depth, (int)(baseDepth + 1));
+    EXPECT(strcmp((const char *)gX_RHI_Debug_CurrentGroup(),
+        "marker_pass") == 0, "debug group name missing");
+    gX_RHI_Debug_PopGroup();
+    glGetIntegerv(GL_DEBUG_GROUP_STACK_DEPTH, &depth);
+    EXPECT(depth == baseDepth, "debug group depth %d != %d after pop",
+        (int)depth, (int)baseDepth);
+
+    gX_RHI_FBO_Delete(fbo);
+    gX_RHI_FBO_Delete(generatedFbo);
+    gX_RHI_UnbindFBO();
+    gX_RHI_RBO_Delete(rbo);
+    gX_RHI_Query_Delete(query);
+    gX_RHI_VAO_Delete(vao);
+    gX_RHI_Buffer_Delete(buffer);
+    gX_RHI_Tex_Delete(anonTex);
+    gX_RHI_Tex_Delete(tex);
+    EXPECT(glGetError() == GL_NO_ERROR, "object label test raised a GL error");
+    printf("RHI_LABELS: PASS texture buffer vao fbo renderbuffer query "
+        "fallback group-depth\n");
+}
+
 static void test_compute_ownership(void)
 {
     g_rhiValidateEnabled = 1;
@@ -73,6 +164,8 @@ static void test_compute_ownership(void)
         GL_RGBA, GL_FLOAT, NULL, "compute_image");
     EXPECT(program && ssbo && small && image,
         "compute ownership fixture creation failed");
+    if (program)
+        test_object_labels(program);
     gX_RHI_Buffer_Bind(GL_SHADER_STORAGE_BUFFER, ssbo);
     gX_RHI_Buffer_Data(GL_SHADER_STORAGE_BUFFER, 16, NULL,
         GL_DYNAMIC_DRAW);
@@ -179,6 +272,7 @@ int main(void)
         return 1;
     }
     printf("RHI_COMPUTE_CHECK: PASS compute-ssbo compute-image "
-        "readback unbound undersized skipped clean-queue\n");
+        "object-labels group-markers readback unbound undersized skipped "
+        "clean-queue\n");
     return 0;
 }

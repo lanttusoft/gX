@@ -820,8 +820,37 @@ gX_I0 gX_RHI_Debug_DumpState(const gX_I8 *label)
 }
 #endif
 
+//ai: GX-I171 — name unnamed RHI objects for RenderDoc/NSight.
+#ifndef GX_LEAN_RELEASE
+static const gX_I8 *gX_RHI_Debug_LabelKind(gX_U32 glEnum)
+{
+    switch (glEnum) {
+        case GL_TEXTURE: return (const gX_I8 *)"texture";
+        case GL_BUFFER: return (const gX_I8 *)"buffer";
+        case GL_FRAMEBUFFER: return (const gX_I8 *)"framebuffer";
+        case GL_RENDERBUFFER: return (const gX_I8 *)"renderbuffer";
+        case GL_VERTEX_ARRAY: return (const gX_I8 *)"vao";
+        case GL_PROGRAM: return (const gX_I8 *)"program";
+        case GL_SHADER: return (const gX_I8 *)"shader";
+        case GL_QUERY: return (const gX_I8 *)"query";
+        case GL_SAMPLER: return (const gX_I8 *)"sampler";
+        default: return (const gX_I8 *)"object";
+    }
+}
+#endif
+
 gX_I0 gX_RHI_Debug_Label(gX_U32 identifier, gX_U32 glEnum, const gX_I8 *label)
 {
-    if (!GLAD_GL_VERSION_4_3 || !label || identifier == 0) return;
+    if (!GLAD_GL_VERSION_4_3 || identifier == 0) return;
+#ifndef GX_LEAN_RELEASE
+    gX_I8 fallback[64];
+    if (!label || !label[0]) {
+        snprintf((char *)fallback, sizeof(fallback), "gX_%s_%u",
+            (const char *)gX_RHI_Debug_LabelKind(glEnum), identifier);
+        label = fallback;
+    }
+#else
+    if (!label || !label[0]) return;
+#endif
     glObjectLabel((GLenum)glEnum, (GLuint)identifier, -1, label);
 }

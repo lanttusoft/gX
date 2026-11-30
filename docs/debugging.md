@@ -99,6 +99,13 @@ on-screen `gX_Msg` feed. Env hooks:
   program, VAO, viewport, active unit, sampler, texture bindings and color/depth
   attachment kind/level/layer. It uses only read queries and never drains a
   pending GL error. Debug-only and compiled out of `GX_LEAN_RELEASE`.
+- On GL 4.3, `gX_RHI_Debug_Label` names every RHI-created object: textures,
+  buffers, VAOs, FBOs, renderbuffers, queries, samplers and programs. A
+  supplied name wins; unnamed objects get `gX_<kind>_<id>` so RenderDoc/NSight
+  never show a blank resource. `gX_RHI_Debug_PushGroup`/`PopGroup` bracket the
+  GFX passes (`GFX_Shadow`, `GFX_Reflections`, `GFX_SSR`, `GFX_Bloom`, ...).
+  The fallback names are non-lean only; the lean path keeps the old named-only
+  behavior.
 - With `GX_VALIDATE=1`/`=2`, `Buffer_SubData` ranges, EBO size before indexed
   draws and UBO/SSBO binding indices are checked. Strict mode skips the
   invalid call; log-only mode still submits it. Debug-only.

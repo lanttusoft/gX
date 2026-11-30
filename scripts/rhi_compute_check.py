@@ -83,10 +83,14 @@ def main():
             raise RuntimeError("compute buffer dump missing")
         if "label=compute_ssbo" not in log:
             raise RuntimeError("compute SSBO owner label missing")
+        if "RHI_LABELS: PASS texture buffer vao fbo renderbuffer query " \
+                "fallback group-depth" not in log:
+            raise RuntimeError("object label/group marker witness missing")
         if "RHI_COMPUTE_CHECK: PASS" not in log:
             raise RuntimeError("fixture did not report PASS")
         print("RHI_COMPUTE_CHECK: PASS compute-ssbo compute-image "
-              "readback unbound undersized skipped clean-queue")
+              "object-labels group-markers readback unbound undersized "
+              "skipped clean-queue")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_COMPUTE_CHECK: FAIL — {error}", file=sys.stderr)

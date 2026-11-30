@@ -88,9 +88,23 @@ gX_RHI_FBO gX_RHI_FBO_Create(gX_U32 colorTex, gX_U32 depthTex, const gX_I8 *name
     g_readFbo = fbo;
     return fbo;
 }
+//ai: GX-I171 — bind generated FBOs once so GL 4.3 can name them.
 gX_I32 gX_RHI_FBO_Gen(gX_U32 count, gX_U32 *fbos) {
     if (count == 0 || !fbos) return -1;
     glGenFramebuffers((GLsizei)count, fbos);
+#if !defined(GX_LEAN_RELEASE) && defined(GL_VERSION_4_3)
+    if (GLAD_GL_VERSION_4_3) {
+        GLint draw = 0, read = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        for (gX_U32 i = 0; i < count; i++) {
+            glBindFramebuffer(GL_FRAMEBUFFER, fbos[i]);
+            gX_RHI_Debug_Label(fbos[i], GL_FRAMEBUFFER, NULL);
+        }
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read);
+    }
+#endif
     return 0;
 }
 
@@ -348,6 +362,7 @@ gX_U32 gX_RHI_RBO_Create(gX_U32 w, gX_U32 h, gX_U32 internalFormat) {
     glGenRenderbuffers(1, &rbo);
     glBindRenderbuffer(GL_RENDERBUFFER, rbo);
     glRenderbufferStorage(GL_RENDERBUFFER, (GLenum)internalFormat, (GLsizei)w, (GLsizei)h);
+    gX_RHI_Debug_Label(rbo, GL_RENDERBUFFER, NULL);
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
     return rbo;
 }

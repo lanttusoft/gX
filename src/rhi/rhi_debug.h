@@ -199,7 +199,8 @@ gX_I0 gX_RHI_Debug_DumpState(const gX_I8 *label);
 // ─── Object labeling (names visible in RenderDoc/NSight) ───
 // identifier: the GL object name (e.g., texture ID, program ID, FBO ID)
 // glEnum: the object type (gX_RHI_TEXTURE, gX_RHI_PROGRAM, gX_RHI_FRAMEBUFFER, gX_RHI_BUFFER, etc.)
-// label: a human-readable name (up to 256 chars)
+// label: a human-readable name (up to 256 chars); NULL/empty gets a
+//        gX_<kind>_<id> fallback in non-lean builds.
 gX_I0 gX_RHI_Debug_Label(gX_U32 identifier, gX_U32 glEnum, const gX_I8 *label);
 
 // ─── Error hints ───

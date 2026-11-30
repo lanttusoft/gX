@@ -239,9 +239,10 @@ this source beta.
 - `gX_RHI_GetProcAddress` — extension lookup through the registered backend resolver.
 - `gX_RHI_Matrix_*` — projection/modelview stack
 <!-- [ai: GX-I171 debug tooling family.] -->
-- `gX_RHI_Debug_*` — GL labels plus debug-only caps/state/buffer dumps,
-  owner-thread assertion, call trace, message ring and frame/pass error
-  budgets (`GX_LEAN_RELEASE` removes the debug-only parts)
+- `gX_RHI_Debug_*` — GL labels (named or auto `gX_<kind>_<id>`) plus
+  debug-only caps/state/buffer dumps, owner-thread assertion, call trace,
+  message ring and frame/pass error budgets (`GX_LEAN_RELEASE` removes the
+  debug-only parts)
 - `gX_Batch_Flush` — force draw batch flush
 - `gX_RHI_Bindless_*` — bindless texture handles
 - `gX_RHI_Mesh_Upload` — raw mesh VAO upload

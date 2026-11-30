@@ -30,6 +30,7 @@
 #include "rhi_bindless.h"
 #include "rhi_gl.h"
 #include "rhi.h"
+#include "rhi_debug.h"
 #include "rhi_state.h"
 #include "../common/log.h"
 
@@ -73,6 +74,7 @@ static gX_I1 bindless_in_extensions(gX_I0) {
     return 0;
 }
 
+//ai: GX-I171 — bind the default sampler once so GL 4.3 can name it.
 gX_I1 gX_RHI_Bindless_Init(gX_I0) {
     s_supported = 0;
     s_glGetTextureSamplerHandleARB = NULL;
@@ -115,6 +117,19 @@ gX_I1 gX_RHI_Bindless_Init(gX_I0) {
         glSamplerParameteri(s_defaultSampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glSamplerParameteri(s_defaultSampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glSamplerParameteri(s_defaultSampler, GL_TEXTURE_WRAP_T, GL_REPEAT);
+#if !defined(GX_LEAN_RELEASE) && defined(GL_VERSION_4_3)
+        if (GLAD_GL_VERSION_4_3) {
+            GLint active = 0, previous = 0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+            glActiveTexture(GL_TEXTURE0);
+            glGetIntegerv(GL_SAMPLER_BINDING, &previous);
+            glBindSampler(0, s_defaultSampler);
+            gX_RHI_Debug_Label(s_defaultSampler, GL_SAMPLER,
+                "bindless_default_sampler");
+            glBindSampler(0, (GLuint)previous);
+            glActiveTexture((GLenum)active);
+        }
+#endif
         s_supported = 1;
         gX_TraceLog(gX_LOG_INFO, "RHI_BINDLESS: GL_ARB_bindless_texture supported");
     } else {

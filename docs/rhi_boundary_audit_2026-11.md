@@ -393,4 +393,15 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   foreign-thread calls and no pending GL errors. This is debugger surface,
   not a renderer-default change; lean remains 4,192,847 B / 2,704,128 B.
 
+- **2026-11-30 — RenderDoc marker coverage.** On GL 4.3,
+  `gX_RHI_Debug_Label` now names every RHI-created object instead of silently
+  skipping unnamed ones: a caller name wins, otherwise the object gets
+  `gX_<kind>_<id>`. Renderbuffer creation, raw `FBO_Gen` names, occlusion
+  queries, timer-query pairs and the bindless default sampler now label as
+  well. The fallback generation is non-lean only, preserving the lean build.
+  The hidden GL 4.3 compute fixture reads labels back with
+  `glGetObjectLabel` for named/anonymous textures, buffers, VAOs, FBOs,
+  generated FBOs, renderbuffers and queries, and checks the native debug-group
+  stack depth. `RHI_LABELS: PASS` is part of the `rhi-compute` witness.
+
 Remaining from the audit: GLES loader/context port.

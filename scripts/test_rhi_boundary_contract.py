@@ -26,6 +26,8 @@ RHI_FBO = (ROOT / "src/rhi/rhi_fbo.c").read_text()
 RHI_VALIDATE = (ROOT / "src/rhi/rhi_validate.c").read_text()
 RHI_DEBUG = (ROOT / "src/rhi/rhi_debug.c").read_text()
 RHI_DEBUG_H = (ROOT / "src/rhi/rhi_debug.h").read_text()
+RHI_QUERY = (ROOT / "src/rhi/rhi_query.c").read_text()
+RHI_BINDLESS = (ROOT / "src/rhi/rhi_bindless.c").read_text()
 GL_DRAW = (ROOT / "src/rhi/gl_draw.c").read_text()
 RHI_BUF = (ROOT / "src/rhi/rhi_buf.c").read_text()
 SCENE = (ROOT / "src/renderer/gfx/scene.c").read_text()
@@ -297,6 +299,25 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("has no buffer", gate)
         self.assertIn("size=4 < required=16", gate)
         self.assertIn("is unbound", gate)
+
+    def test_object_label_fallbacks(self):
+        self.assertIn("gX_RHI_Debug_LabelKind", RHI_DEBUG)
+        self.assertIn('"gX_%s_%u"', RHI_DEBUG)
+        self.assertIn("if (!label || !label[0]) return;", RHI_DEBUG)
+        self.assertIn("gX_RHI_Debug_Label(fbos[i], GL_FRAMEBUFFER, NULL)",
+                      RHI_FBO)
+        self.assertIn("gX_RHI_Debug_Label(rbo, GL_RENDERBUFFER, NULL)",
+                      RHI_FBO)
+        self.assertIn("gX_RHI_Debug_Label((gX_U32)id, GL_QUERY, NULL)",
+                      RHI_QUERY)
+        for token in ('"%s_start"', '"%s_end"'):
+            self.assertIn(token, RHI_QUERY)
+        self.assertIn('"bindless_default_sampler"', RHI_BINDLESS)
+        fixture = COMPUTE_MAIN.read_text()
+        for token in ("test_object_labels", "glGetObjectLabel",
+                      "RHI_LABELS: PASS"):
+            self.assertIn(token, fixture)
+        self.assertIn("RHI_LABELS: PASS", COMPUTE_GATE.read_text())
 
     def test_typed_nan_injection(self):
         for token in ("gX_Validate_NaNInjectUniform",

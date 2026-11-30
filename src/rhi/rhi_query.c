@@ -27,8 +27,10 @@
 //opencode: RHI Query — GPU query implementations.
 #include "rhi_query.h"
 #include "rhi_gl.h"
+#include "rhi_debug.h"
 #include "../common/log.h"
 #include <string.h>
+#include <stdio.h>
 
 // ─── Runtime availability ───
 gX_I1 gX_RHI_Query_IsAvailable(gX_U32 target)
@@ -46,11 +48,23 @@ gX_I1 gX_RHI_Query_IsAvailable(gX_U32 target)
 }
 
 // ─── Query lifecycle ───
+//ai: GX-I171 — seed new queries once so GL 4.3 can name them.
 gX_U32 gX_RHI_Query_Create(gX_U32 target)
 {
     if (!gX_RHI_Query_IsAvailable(target)) return 0;
     GLuint id = 0;
     glGenQueries(1, &id);
+#if !defined(GX_LEAN_RELEASE) && defined(GL_VERSION_4_3)
+    if (GLAD_GL_VERSION_4_3 && target != GL_TIMESTAMP) {
+        GLint active = 0;
+        glGetQueryiv((GLenum)target, GL_CURRENT_QUERY, &active);
+        if (!active) {
+            glBeginQuery((GLenum)target, id);
+            glEndQuery((GLenum)target);
+            gX_RHI_Debug_Label((gX_U32)id, GL_QUERY, NULL);
+        }
+    }
+#endif
     return (gX_U32)id;
 }
 
@@ -93,6 +107,17 @@ gX_I32 gX_RHI_Query_Timer_Init(gX_RHI_Query_Timer *timer, const gX_I8 *name)
     if (!timer || !name) return -1;
     if (!GLAD_GL_ARB_timer_query) return -2;
     glGenQueries(2, timer->queryIds);
+#if !defined(GX_LEAN_RELEASE) && defined(GL_VERSION_4_3)
+    if (GLAD_GL_VERSION_4_3) {
+        gX_I8 label[GX_RHI_QUERY_TIMER_NAME + 8];
+        glQueryCounter(timer->queryIds[0], GL_TIMESTAMP);
+        glQueryCounter(timer->queryIds[1], GL_TIMESTAMP);
+        snprintf((char *)label, sizeof(label), "%s_start", (const char *)name);
+        gX_RHI_Debug_Label(timer->queryIds[0], GL_QUERY, label);
+        snprintf((char *)label, sizeof(label), "%s_end", (const char *)name);
+        gX_RHI_Debug_Label(timer->queryIds[1], GL_QUERY, label);
+    }
+#endif
     timer->started = 0;
     timer->active = 0;
     timer->available = 0;
