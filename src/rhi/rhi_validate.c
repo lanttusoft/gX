@@ -34,6 +34,7 @@
 #include "../common/log.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // ─── Global enable flag ───
@@ -857,38 +858,90 @@ gX_I1 gX_RHI_Validate_Compute(const gX_I8 *label)
 }
 #endif
 
+#ifndef GX_LEAN_RELEASE
 // ─── NaN injection test — deliberately set float uniforms to NaN ───
-//   Used to verify that NaN detection works. Only runs when validation is enabled.
+//   Used to verify that NaN detection works. Only runs when validation is
+//   enabled; uploads use the active uniform's real type and restore the
+//   previous program.
+static gX_I32 gX_Validate_NaNComponents(GLenum type)
+{
+    switch (type) {
+        case GL_FLOAT: return 1;
+        case GL_FLOAT_VEC2: return 2;
+        case GL_FLOAT_VEC3: return 3;
+        case GL_FLOAT_VEC4: return 4;
+        case GL_FLOAT_MAT2: return 4;
+        case GL_FLOAT_MAT3: return 9;
+        case GL_FLOAT_MAT4: return 16;
+        default: return 0;
+    }
+}
+
+static gX_I1 gX_Validate_NaNInjectUniform(GLint location, GLenum type,
+    GLint size)
+{
+    gX_I32 components = gX_Validate_NaNComponents(type);
+    if (location < 0 || components == 0) return 0;
+    if (size < 1) size = 1;
+    gX_U32 count = (gX_U32)(components * size);
+    gX_F32 *values = (gX_F32 *)malloc((size_t)count * sizeof(*values));
+    if (!values) return 0;
+    for (gX_U32 i = 0; i < count; i++) values[i] = NAN;
+    switch (type) {
+        case GL_FLOAT: glUniform1fv(location, size, values); break;
+        case GL_FLOAT_VEC2: glUniform2fv(location, size, values); break;
+        case GL_FLOAT_VEC3: glUniform3fv(location, size, values); break;
+        case GL_FLOAT_VEC4: glUniform4fv(location, size, values); break;
+        case GL_FLOAT_MAT2:
+            glUniformMatrix2fv(location, size, GL_FALSE, values);
+            break;
+        case GL_FLOAT_MAT3:
+            glUniformMatrix3fv(location, size, GL_FALSE, values);
+            break;
+        case GL_FLOAT_MAT4:
+            glUniformMatrix4fv(location, size, GL_FALSE, values);
+            break;
+        default:
+            free(values);
+            return 0;
+    }
+    free(values);
+    return 1;
+}
+
 gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program)
 {
     if (program == 0 || !g_rhiValidateEnabled) return;
-    gX_I32 activeCount = 0;
+    if (!glIsProgram((GLuint)program)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_NAN_INJECT: program %u is not a GL program", program);
+        return;
+    }
+    GLint previous = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+    if ((gX_U32)previous != program) glUseProgram(program);
+    GLint activeCount = 0;
     glGetProgramiv((GLuint)program, GL_ACTIVE_UNIFORMS, &activeCount);
     gX_U32 injected = 0;
-    for (gX_I32 i = 0; i < activeCount; i++) {
+    for (GLint i = 0; i < activeCount; i++) {
         gX_I8 name[256] = {0};
-        GLenum glType = 0;
-        GLint glSize = 0;
-        glGetActiveUniform((GLuint)program, (GLuint)i, (GLsizei)sizeof(name), NULL, &glSize, &glType, (GLchar *)name);
-        gX_I32 loc = glGetUniformLocation((GLuint)program, name);
-        if (loc < 0) continue;
-        switch (glType) {
-            case GL_FLOAT:
-            case GL_FLOAT_VEC2:
-            case GL_FLOAT_VEC3:
-            case GL_FLOAT_VEC4:
-            case GL_FLOAT_MAT4: {
-                gX_F32 nanVal = NAN;
-                gX_TraceLog(gX_LOG_WARNING, "RHI_NAN_INJECT: '%s' set to NaN (loc=%d)", name, loc);
-                glUniform1f((GLint)loc, nanVal);
-                injected++;
-                break;
-            }
-            default: break;
-        }
+        GLenum type = 0;
+        GLint size = 0;
+        glGetActiveUniform((GLuint)program, (GLuint)i, (GLsizei)sizeof(name),
+            NULL, &size, &type, (GLchar *)name);
+        GLint location = glGetUniformLocation((GLuint)program, name);
+        if (!gX_Validate_NaNInjectUniform(location, type, size)) continue;
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_NAN_INJECT: '%s' type=0x%x size=%d set to NaN (loc=%d)",
+            name, type, size, location);
+        injected++;
     }
-    gX_TraceLog(gX_LOG_INFO, "RHI_NAN_INJECT: injected NaN into %u of %d active uniforms", injected, activeCount);
+    if ((gX_U32)previous != program) glUseProgram((GLuint)previous);
+    gX_TraceLog(gX_LOG_INFO,
+        "RHI_NAN_INJECT: injected NaN into %u of %d active uniforms",
+        injected, activeCount);
 }
+#endif
 
 //ai: GX-I171 — drain the whole pending error queue once, before probes, so
 //    an earlier call cannot be mistaken for a probe failure or survive into

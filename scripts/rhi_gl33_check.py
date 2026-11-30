@@ -97,13 +97,15 @@ def main():
             raise RuntimeError("buffer ownership dump missing")
         if "use after delete" not in log:
             raise RuntimeError("buffer use-after-delete witness missing")
+        if "RHI_NAN_INJECT: injected NaN into" not in log:
+            raise RuntimeError("typed NaN injection witness missing")
         if "RHI_GL33_CHECK: PASS" not in log:
             raise RuntimeError("fixture did not report PASS")
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
               "nested-pop formatted-rt-unload format-labels mutable-mip-storage "
-              "call-trace buffer-validation buffer-ownership sampler-validation "
-              "state-snapshot message-ring error-budget debug-groups "
+              "call-trace buffer-validation buffer-ownership nan-injection "
+              "sampler-validation state-snapshot message-ring error-budget debug-groups "
               "validation-binding strict-validation")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:

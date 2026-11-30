@@ -54,7 +54,7 @@ invalid submission.
 | `degenerate` viewport | 0-size viewport | Window minimized or RT sized 0? | log backtrace (which pass?) |
 | `deleted` + `texture` / `invalid tex` | Use-after-delete on a unit | EvictUnits missed it? | `GX_VALIDATE=1` (names the unit) |
 | `attrib` | VAO/attrib mismatch | Depth shader must declare all 6 standard attributes (raylib 6.0 layout) | `compile FAILED` grep |
-| `nan` / `NaN` | NaN in pipeline | InjectNaN test left on? degenerate matrix (zero scale)? | `GX_COMPOSITE_TEX_STATS` (find the spike) |
+| `nan` / `NaN` | NaN in pipeline | Typed `gX_RHI_Validate_InjectNaN` test left on? degenerate matrix (zero scale)? | `GX_COMPOSITE_TEX_STATS` / typed uniform readback |
 | `pending GL error` | Earlier call left an error | Bisect with `GX_VALIDATE=1` labels (last label = nearest) | draw-label bisection |
 | `undeclared identifier` (GLSL) | Unknown name in shader | Hot-reload `#include` search path? hook-gated uniform? vs/fs varying mismatch? | `GX_DUMP_SHADER=<substr>` |
 | `undefined variable` / C1503 (NVIDIA) | Same as above, NVIDIA wording | Same as above | `GX_DUMP_SHADER=<substr>` |

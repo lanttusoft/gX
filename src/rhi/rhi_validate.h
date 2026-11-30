@@ -53,9 +53,14 @@ extern gX_I1 g_rhiValidateCompute;
 #endif
 
 // ─── NaN injection (for testing detection) ───
-//   Sets all float uniforms in the given program to NaN. Only runs when
-//   g_rhiValidateEnabled is 1. Subsequent draws will trigger NaN warnings.
+//   Sets all float/vector/matrix uniforms in the given program to NaN with
+//   the matching glUniform* type, restoring the previous program. Only runs
+//   when g_rhiValidateEnabled is 1. Debug-only.
+#ifndef GX_LEAN_RELEASE
 gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program);
+#else
+#define gX_RHI_Validate_InjectNaN(program) ((void)0)
+#endif
 
 // ─── Per-draw validation — call before every glDrawArrays/Elements ───
 // Validates: current program, FBO completeness, viewport vs FBO size,

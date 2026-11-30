@@ -351,4 +351,16 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   dispatch and a clean error queue. Debug-only and compiled out of
   `GX_LEAN_RELEASE`, so payload/BSS remain 4,192,847 B / 2,704,128 B.
 
-Remaining from the audit: GLES/portability and NaN-injection typing.
+- **2026-11-30 — typed NaN injection.** `gX_RHI_Validate_InjectNaN` now uses
+  the active uniform's real type: `glUniform1fv`/`2fv`/`3fv`/`4fv` for scalar
+  and vector arrays, `glUniformMatrix2fv`/`3fv`/`4fv` for matrix arrays, and
+  leaves integer uniforms untouched. It saves and restores the previous
+  program instead of assuming the supplied program is current, validates the
+  program, and logs the type/size/location per injected uniform. The GL 3.3
+  fixture sets scalar/vector/matrix/array uniforms, injects while program 0
+  is current, verifies every element is NaN and the int uniform is unchanged,
+  and checks a clean error queue. Debug-only and compiled out of
+  `GX_LEAN_RELEASE`; lean remains 4,192,847 B / 2,704,128 B because the
+  uncalled hook was already garbage-collected.
+
+Remaining from the audit: GLES/portability.

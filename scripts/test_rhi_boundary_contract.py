@@ -253,6 +253,20 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("size=4 < required=16", gate)
         self.assertIn("is unbound", gate)
 
+    def test_typed_nan_injection(self):
+        for token in ("gX_Validate_NaNInjectUniform",
+                      "gX_Validate_NaNComponents",
+                      "glUniform1fv", "glUniform2fv", "glUniform3fv",
+                      "glUniform4fv", "glUniformMatrix2fv",
+                      "glUniformMatrix3fv", "glUniformMatrix4fv"):
+            self.assertIn(token, RHI_VALIDATE)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_nan_injection_typing", gl33)
+        self.assertIn("int uniform was overwritten", gl33)
+        gate = GL33_GATE.read_text()
+        self.assertIn("RHI_NAN_INJECT", gate)
+        self.assertIn("nan-injection", gate)
+
     def test_sampler_target_and_format_validation(self):
         for token in ("gX_RHI_Validate_Samplers",
                       "gX_Validate_SamplerShape", "GL_TEXTURE_RED_TYPE",

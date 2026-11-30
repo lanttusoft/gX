@@ -120,6 +120,11 @@ on-screen `gX_Msg` feed. Env hooks:
   can gate a resource off and intentionally leave its unit unbound; a GFX
   oracle run reports the gated preview accumulation image but still dispatches
   in log-only mode. Debug-only and compiled out of `GX_LEAN_RELEASE`.
+- `gX_RHI_Validate_InjectNaN(program)` injects NaN into every active scalar,
+  vector, matrix and array float uniform with the matching `glUniform*` type,
+  leaves integer uniforms untouched, and restores the previously bound
+  program. It is a deliberately destructive debug hook for NaN-detector tests;
+  debug-only and compiled out of `GX_LEAN_RELEASE`.
 - `GX_VALIDATE_SAMPLERS=1` (with `GX_VALIDATE` enabled) adds sampler checks:
   out-of-range unit, a missing expected target (2D/cube/array/3D/MS), a
   deleted texture, a float sampler on an integer format or the reverse, and a

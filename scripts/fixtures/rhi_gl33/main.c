@@ -16,6 +16,7 @@
 #include <glad.h>
 #include <GLFW/glfw3.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -453,6 +454,109 @@ static gX_U32 make_sampler_test_program(void)
     gX_I8 error[512] = {0};
     return gX_RHI_Shader_Compile((const gX_I8 *)vert, NULL,
         (const gX_I8 *)frag, "sampler_test", error, sizeof(error));
+}
+
+static gX_U32 make_nan_test_program(void)
+{
+    static const char *vert =
+        "#version 330\n"
+        "layout(location = 0) in vec3 vertexPosition;\n"
+        "void main() { gl_Position = vec4(vertexPosition, 1.0); }\n";
+    static const char *frag =
+        "#version 330\n"
+        "uniform float f;\n"
+        "uniform vec2 v2;\n"
+        "uniform vec3 v3;\n"
+        "uniform vec4 v4;\n"
+        "uniform mat4 m4;\n"
+        "uniform float arr[3];\n"
+        "uniform int i;\n"
+        "out vec4 fragColor;\n"
+        "void main() {\n"
+        "    float s = f + v2.x + v3.x + v4.x + m4[0][0]\n"
+        "        + arr[0] + arr[1] + arr[2] + float(i);\n"
+        "    fragColor = vec4(s);\n"
+        "}\n";
+    gX_I8 error[512] = {0};
+    return gX_RHI_Shader_Compile((const gX_I8 *)vert, NULL,
+        (const gX_I8 *)frag, "nan_test", error, sizeof(error));
+}
+
+static void test_nan_injection_typing(void)
+{
+    gX_U32 program = make_nan_test_program();
+    EXPECT(program != 0, "NaN injection fixture program failed");
+    g_rhiValidateEnabled = 1;
+    gX_RHI_Shader_Use(program);
+    gX_I32 locF = gX_RHI_GetUniformLocation(program, "f");
+    gX_I32 locV2 = gX_RHI_GetUniformLocation(program, "v2");
+    gX_I32 locV3 = gX_RHI_GetUniformLocation(program, "v3");
+    gX_I32 locV4 = gX_RHI_GetUniformLocation(program, "v4");
+    gX_I32 locM4 = gX_RHI_GetUniformLocation(program, "m4");
+    gX_I32 locArr = gX_RHI_GetUniformLocation(program, "arr");
+    gX_I32 locI = gX_RHI_GetUniformLocation(program, "i");
+    EXPECT(locF >= 0 && locV2 >= 0 && locV3 >= 0 && locV4 >= 0
+        && locM4 >= 0 && locArr >= 0 && locI >= 0,
+        "NaN injection uniform lookup failed");
+    gX_RHI_Uniform_Float(locF, 1.0f);
+    gX_RHI_Uniform_Vec2(locV2, 1.0f, 2.0f);
+    gX_RHI_Uniform_Vec3(locV3, 1.0f, 2.0f, 3.0f);
+    gX_F32 v4[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+    gX_RHI_UniformVec4(locV4, 1, v4);
+    gX_F32 m4[16] = {1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        0.0f, 0.0f, 0.0f, 1.0f};
+    gX_RHI_UniformMatrix(locM4, 1, 0, m4);
+    gX_F32 arr[3] = {1.0f, 2.0f, 3.0f};
+    gX_RHI_Uniform_FloatArray(locArr, 3, arr);
+    gX_RHI_UniformInt(locI, 7);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "NaN injection setup raised a GL error");
+
+    gX_RHI_Shader_Use(0);
+    gX_RHI_Validate_InjectNaN(program);
+    GLint current = -1;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &current);
+    EXPECT(current == 0,
+        "NaN injection did not restore the previous program");
+    gX_RHI_Shader_Use(program);
+    gX_F32 f = 0.0f;
+    glGetUniformfv(program, locF, &f);
+    EXPECT(isnan(f), "scalar float was not injected");
+    gX_F32 v2[2] = {0};
+    glGetUniformfv(program, locV2, v2);
+    EXPECT(isnan(v2[0]) && isnan(v2[1]), "vec2 was not fully injected");
+    gX_F32 v3[3] = {0};
+    glGetUniformfv(program, locV3, v3);
+    EXPECT(isnan(v3[0]) && isnan(v3[1]) && isnan(v3[2]),
+        "vec3 was not fully injected");
+    gX_F32 readV4[4] = {0};
+    glGetUniformfv(program, locV4, readV4);
+    EXPECT(isnan(readV4[0]) && isnan(readV4[1]) && isnan(readV4[2])
+        && isnan(readV4[3]), "vec4 was not fully injected");
+    gX_F32 readM4[16] = {0};
+    glGetUniformfv(program, locM4, readM4);
+    gX_I1 matrixNaN = 1;
+    for (gX_I32 i = 0; i < 16; i++) {
+        if (!isnan(readM4[i])) matrixNaN = 0;
+    }
+    EXPECT(matrixNaN, "mat4 was not fully injected");
+    gX_F32 readArr[3] = {0};
+    for (gX_I32 i = 0; i < 3; i++) {
+        glGetUniformfv(program, locArr + i, &readArr[i]);
+    }
+    EXPECT(isnan(readArr[0]) && isnan(readArr[1]) && isnan(readArr[2]),
+        "float array was not fully injected (%g/%g/%g)",
+        readArr[0], readArr[1], readArr[2]);
+    gX_I32 intValue = 0;
+    glGetUniformiv(program, locI, &intValue);
+    EXPECT(intValue == 7, "int uniform was overwritten by NaN injection");
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "NaN injection raised a GL error");
+    gX_RHI_Shader_Use(0);
+    gX_RHI_Shader_Delete(program);
+    g_rhiValidateEnabled = 0;
 }
 
 static void test_sampler_validation(void)
@@ -953,6 +1057,7 @@ int main(void)
     test_rhi_call_trace();
     test_buffer_ownership();
     test_buffer_validation();
+    test_nan_injection_typing();
     test_rhi_state_snapshot();
     test_message_ring();
     test_error_budget();
