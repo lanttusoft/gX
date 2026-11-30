@@ -327,11 +327,28 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   once per generation. Raw/raylib-created names are registered as foreign so
   name recycling is not misreported. `gX_RHI_Buffer_DebugDump` prints retained
   owners and indexed/image binds; delete-while-bound is a TRACE note so normal
-  teardown stays quiet. GL 3.3 covers foreign/raw deletion, RHI use-after-
-  delete, indexed UBO use-after-delete, no-binding `Buffer_Data` and a clean
-  error queue. Debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS
-  remain 4,192,847 B / 2,704,128 B. Compute-dispatch resource ownership remains
-  open.
+  teardown stays quiet. A freshly generated name that has never been bound is
+  allowed through and becomes a foreign owner on first upload; known dead
+  names still warn. GL 3.3 covers foreign/raw deletion, a fresh raw first
+  bind with a sentinel, RHI use-after-delete, indexed UBO use-after-delete,
+  no-binding `Buffer_Data` and a clean error queue. Debug-only and compiled out
+  of `GX_LEAN_RELEASE`, so payload/BSS remain 4,192,847 B / 2,704,128 B.
 
-Remaining from the audit: compute-dispatch ownership, GLES/portability and
-NaN-injection typing.
+- **2026-11-30 — compute-dispatch ownership.** `GX_VALIDATE_COMPUTE=1` (with
+  `GX_VALIDATE`) runs a preflight before every dispatch. Active SSBO blocks
+  are resolved with `glGetProgramInterfaceiv`/`glGetProgramResourceiv`; the
+  bound buffer must exist, be live and satisfy `GL_BUFFER_DATA_SIZE` through
+  the indexed range size, with a named-buffer size fallback for drivers that
+  return zero for the range query. Active image uniforms are resolved per
+  array element and must have a live texture at their configured image unit.
+  Program-resource entry points are null-checked, and defects are reported as
+  `RHI_VALIDATE: compute`, deduplicated per program and resource. `GX_VALIDATE=2`
+  skips the dispatch; log-only mode reports and continues. The check is opt-in
+  because a shader can gate a resource off and leave its unit unbound; a GFX
+  oracle reference run reports the gated preview accumulation image but keeps
+  dispatching in log-only mode. A hidden GL 4.3 fixture covers valid dispatch
+  with SSBO/image readback, unbound/undersized SSBO, unbound image, restored
+  dispatch and a clean error queue. Debug-only and compiled out of
+  `GX_LEAN_RELEASE`, so payload/BSS remain 4,192,847 B / 2,704,128 B.
+
+Remaining from the audit: GLES/portability and NaN-injection typing.

@@ -30,6 +30,7 @@
 #include "rhi_gl.h"
 #include "rhi_fbo.h"
 #include "rhi_tex.h"
+#include "rhi_caps.h"
 #include "../common/log.h"
 #include <math.h>
 #include <stdio.h>
@@ -40,6 +41,7 @@ gX_I1 g_rhiValidateEnabled = 0;
 gX_I1 g_rhiValidateStrict = 0;
 #ifndef GX_LEAN_RELEASE
 gX_I1 g_rhiValidateSamplers = 0;
+gX_I1 g_rhiValidateCompute = 0;
 #endif
 
 // ─── NaN check helpers ───
@@ -620,6 +622,237 @@ gX_I1 gX_RHI_Validate_Samplers(const gX_I8 *label)
     s_samplerCache.epoch = epoch;
     s_samplerCache.checked = 1;
     s_samplerCache.ok = ok;
+    return ok;
+}
+
+//ai: GX-I171 — compute-dispatch ownership preflight. Active SSBO blocks and
+//    image uniforms must have live bindings before dispatch; a too-small SSBO
+//    is rejected before the driver sees it. Deduplicated once per program and
+//    resource.
+static gX_U32 s_computeWarned[64];
+static gX_I32 s_computeWarnedCount;
+static GLint s_maxComputeSsboBindings = -1;
+static GLint s_maxComputeImageUnits = -1;
+
+static gX_I1 gX_Validate_ComputeWarnOnce(gX_U32 program, gX_U32 code,
+    gX_I32 index)
+{
+    gX_U32 key = program * 2654435761u ^ code * 40503u
+        ^ (gX_U32)index * 31u;
+    for (gX_I32 i = 0; i < s_computeWarnedCount; i++) {
+        if (s_computeWarned[i] == key) return 0;
+    }
+    if (s_computeWarnedCount < 64)
+        s_computeWarned[s_computeWarnedCount++] = key;
+    return 1;
+}
+
+static gX_I1 gX_Validate_ComputeImageType(GLenum type)
+{
+    switch (type) {
+        case GL_IMAGE_1D: case GL_IMAGE_2D: case GL_IMAGE_3D:
+        case GL_IMAGE_2D_RECT: case GL_IMAGE_CUBE: case GL_IMAGE_BUFFER:
+        case GL_IMAGE_1D_ARRAY: case GL_IMAGE_2D_ARRAY:
+        case GL_IMAGE_CUBE_MAP_ARRAY: case GL_IMAGE_2D_MULTISAMPLE:
+        case GL_IMAGE_2D_MULTISAMPLE_ARRAY:
+        case GL_INT_IMAGE_1D: case GL_INT_IMAGE_2D: case GL_INT_IMAGE_3D:
+        case GL_INT_IMAGE_2D_RECT: case GL_INT_IMAGE_CUBE:
+        case GL_INT_IMAGE_BUFFER: case GL_INT_IMAGE_1D_ARRAY:
+        case GL_INT_IMAGE_2D_ARRAY: case GL_INT_IMAGE_CUBE_MAP_ARRAY:
+        case GL_INT_IMAGE_2D_MULTISAMPLE:
+        case GL_INT_IMAGE_2D_MULTISAMPLE_ARRAY:
+        case GL_UNSIGNED_INT_IMAGE_1D: case GL_UNSIGNED_INT_IMAGE_2D:
+        case GL_UNSIGNED_INT_IMAGE_3D:
+        case GL_UNSIGNED_INT_IMAGE_2D_RECT:
+        case GL_UNSIGNED_INT_IMAGE_CUBE:
+        case GL_UNSIGNED_INT_IMAGE_BUFFER:
+        case GL_UNSIGNED_INT_IMAGE_1D_ARRAY:
+        case GL_UNSIGNED_INT_IMAGE_2D_ARRAY:
+        case GL_UNSIGNED_INT_IMAGE_CUBE_MAP_ARRAY:
+        case GL_UNSIGNED_INT_IMAGE_2D_MULTISAMPLE:
+        case GL_UNSIGNED_INT_IMAGE_2D_MULTISAMPLE_ARRAY:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+gX_I1 gX_RHI_Validate_Compute(const gX_I8 *label)
+{
+    if (!g_rhiValidateCompute || !g_rhiValidateEnabled) return 1;
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (!caps || !caps->hasCompute || !caps->hasSSBO) return 1;
+    if (!glGetProgramInterfaceiv || !glGetProgramResourceiv
+        || !glGetProgramResourceName || !glGetInteger64i_v)
+        return 1;
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if (program == 0) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_VALIDATE: compute '%s' has no program",
+            label ? label : "?");
+        return 0;
+    }
+    if (s_maxComputeSsboBindings < 0) {
+        glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS,
+            &s_maxComputeSsboBindings);
+        if (s_maxComputeSsboBindings < 0) s_maxComputeSsboBindings = 0;
+    }
+    if (s_maxComputeImageUnits < 0) {
+        glGetIntegerv(GL_MAX_IMAGE_UNITS, &s_maxComputeImageUnits);
+        if (s_maxComputeImageUnits < 0) s_maxComputeImageUnits = 0;
+    }
+    gX_I1 ok = 1;
+    GLint blockCount = 0;
+    glGetProgramInterfaceiv((GLuint)program, GL_SHADER_STORAGE_BLOCK,
+        GL_ACTIVE_RESOURCES, &blockCount);
+    for (GLint i = 0; i < blockCount; i++) {
+        gX_I8 name[256] = {0};
+        GLenum properties[2] = {GL_BUFFER_BINDING, GL_BUFFER_DATA_SIZE};
+        GLint values[2] = {0, 0};
+        glGetProgramResourceName((GLuint)program, GL_SHADER_STORAGE_BLOCK,
+            (GLuint)i, (GLsizei)sizeof(name), NULL, (GLchar *)name);
+        glGetProgramResourceiv((GLuint)program, GL_SHADER_STORAGE_BLOCK,
+            (GLuint)i, 2, properties, 2, NULL, values);
+        GLint binding = values[0];
+        GLint required = values[1];
+        if (binding < 0 || binding >= s_maxComputeSsboBindings) {
+            if (gX_Validate_ComputeWarnOnce((gX_U32)program, 1, i)) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "RHI_VALIDATE: compute '%s' SSBO '%s' binding=%d is "
+                    "out of range [0,%d)", label ? label : "?",
+                    name, binding, s_maxComputeSsboBindings);
+            }
+            ok = 0;
+            continue;
+        }
+        GLint bound = 0;
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, (GLuint)binding,
+            &bound);
+        if (bound == 0) {
+            if (gX_Validate_ComputeWarnOnce((gX_U32)program, 2, i)) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "RHI_VALIDATE: compute '%s' SSBO '%s' binding=%d has no "
+                    "buffer", label ? label : "?", name, binding);
+            }
+            ok = 0;
+            continue;
+        }
+        if (!glIsBuffer((GLuint)bound)) {
+            if (gX_Validate_ComputeWarnOnce((gX_U32)program, 3, i)) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "RHI_VALIDATE: compute '%s' SSBO '%s' binding=%d buffer=%d "
+                    "is not live", label ? label : "?", name, binding, bound);
+            }
+            ok = 0;
+            continue;
+        }
+        if (required > 0) {
+            GLint64 rangeSize = 0;
+            glGetInteger64i_v(GL_SHADER_STORAGE_BUFFER_SIZE,
+                (GLuint)binding, &rangeSize);
+            GLint64 capacity = rangeSize;
+            if (capacity <= 0) {
+                GLint generic = 0;
+                GLint fullSize = 0;
+                glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING, &generic);
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, (GLuint)bound);
+                glGetBufferParameteriv(GL_SHADER_STORAGE_BUFFER,
+                    GL_BUFFER_SIZE, &fullSize);
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, (GLuint)generic);
+                capacity = fullSize;
+            }
+            if (capacity < (GLint64)required) {
+                if (gX_Validate_ComputeWarnOnce((gX_U32)program, 4, i)) {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "RHI_VALIDATE: compute '%s' SSBO '%s' binding=%d "
+                        "size=%lld < required=%d", label ? label : "?", name,
+                        binding, (long long)capacity, required);
+                }
+                ok = 0;
+            }
+        }
+    }
+    GLint uniformCount = 0;
+    glGetProgramiv((GLuint)program, GL_ACTIVE_UNIFORMS, &uniformCount);
+    for (GLint i = 0; i < uniformCount; i++) {
+        gX_I8 name[256] = {0};
+        GLint size = 0;
+        GLenum type = 0;
+        glGetActiveUniform((GLuint)program, (GLuint)i, (GLsizei)sizeof(name),
+            NULL, &size, &type, (GLchar *)name);
+        if (!gX_Validate_ComputeImageType(type)) continue;
+        for (GLint element = 0; element < size; element++) {
+            gX_I8 elementName[320] = {0};
+            if (size > 1) {
+                gX_I8 base[256] = {0};
+                snprintf((char *)base, sizeof(base), "%s", name);
+                gX_I8 *bracket = strrchr((char *)base, '[');
+                if (bracket && strcmp(bracket, "[0]") == 0) *bracket = 0;
+                snprintf((char *)elementName, sizeof(elementName),
+                    "%s[%d]", base, element);
+            } else {
+                snprintf((char *)elementName, sizeof(elementName), "%s",
+                    name);
+            }
+            GLint location = glGetUniformLocation((GLuint)program,
+                elementName);
+            if (location < 0) continue;
+            GLint unit = -1;
+            glGetUniformiv((GLuint)program, location, &unit);
+            if (unit < 0 || unit >= s_maxComputeImageUnits) {
+                if (gX_Validate_ComputeWarnOnce((gX_U32)program, 5, location)) {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "RHI_VALIDATE: compute '%s' image '%s[%d]' unit=%d is "
+                        "out of range [0,%d)", label ? label : "?", name,
+                        element, unit, s_maxComputeImageUnits);
+                }
+                ok = 0;
+                continue;
+            }
+            GLint texture = 0;
+            glGetIntegeri_v(GL_IMAGE_BINDING_NAME, (GLuint)unit, &texture);
+            if (texture == 0) {
+                if (gX_Validate_ComputeWarnOnce((gX_U32)program, 6, location)) {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "RHI_VALIDATE: compute '%s' image '%s[%d]' unit=%d is "
+                        "unbound", label ? label : "?", name, element, unit);
+                }
+                ok = 0;
+            } else if (!glIsTexture((GLuint)texture)) {
+                if (gX_Validate_ComputeWarnOnce((gX_U32)program, 7, location)) {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "RHI_VALIDATE: compute '%s' image '%s[%d]' unit=%d "
+                        "texture=%d is not live", label ? label : "?", name,
+                        element, unit, texture);
+                }
+                ok = 0;
+            }
+        }
+    }
+    if (!ok) {
+        if (g_rhiValidateStrict) {
+            if (gX_Validate_ComputeWarnOnce((gX_U32)program, 8, 0)) {
+                const gX_I8 *hint = gX_RHI_Hint_For(
+                    (const gX_I8 *)"RHI_VALIDATE: compute");
+                if (hint) {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "RHI_VALIDATE: compute '%s' dispatch skipped | %s",
+                        label ? label : "?", hint);
+                } else {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "RHI_VALIDATE: compute '%s' dispatch skipped",
+                        label ? label : "?");
+                }
+            }
+        } else if (gX_Validate_ComputeWarnOnce((gX_U32)program, 9, 0)) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "RHI_VALIDATE: compute '%s' reported issues; submission "
+                "continues (use GX_VALIDATE=2 to skip)",
+                label ? label : "?");
+        }
+        if (!g_rhiValidateStrict) return 1;
+    }
     return ok;
 }
 #endif

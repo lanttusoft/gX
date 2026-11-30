@@ -1570,6 +1570,17 @@ requires = ["display"]
 inputs = ["scripts/rhi_gl33_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_gl33/main.c", "src/rhi/gl_state.c", "src/rhi/gl_state.h", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "src/rhi/rhi_fbo.c", "src/rhi/rhi_fbo.h", "src/renderer/gfx/shader.c", "src/wrappers/texture.c"]
 description = "A strict GL 3.3 context keeps one object through anisotropic/trilinear/point, filters a 2D array by target, and restores blend equation, factors, scissor box, split FBOs, VAO, per-target texture bindings and sampler."
 
+#ai: GX-I171 — GL 4.3 compute-dispatch SSBO/image ownership preflight.
+[gate.rhi-compute]
+script = "rhi_compute_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/rhi_compute_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_compute/main.c", "src/rhi/gl_draw.c", "src/rhi/rhi_buf.c", "src/rhi/rhi_buf.h", "src/rhi/rhi_caps.c", "src/rhi/rhi_caps.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "src/rhi/rhi_validate.c", "src/rhi/rhi_validate.h"]
+description = "A hidden GL 4.3 context compiles a compute shader with one SSBO and one image; valid dispatch passes, unbound/too-small SSBO and unbound image are reported and skipped, and the GL error queue stays clean."
+
 #ai: GX-I173 phase 3 — opt-in planar A->B terminal screen-space fallback.
 [gate.planar-ssr-fallback]
 script = "planar_ssr_fallback_check.py"

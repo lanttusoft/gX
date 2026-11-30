@@ -125,6 +125,7 @@ static const GX_HintEntry s_hints[] = {
 #ifndef GX_LEAN_RELEASE
     {"RHI_VALIDATE: sampler", NULL, "HINT: sampler target/format mismatch - bind the matching target (2D/cube/array) and an integer texture for isampler/usampler"},
     {"buffer use-after-delete", NULL, "HINT: a live binding or GL call still references a deleted buffer - unbind before delete or fix the recycler order"},
+    {"RHI_VALIDATE: compute", NULL, "HINT: bind every active SSBO/image before dispatch; check binding index, buffer size and image unit"},
 #endif
     // GLSL compile/link (RHI_SHADER lines; errors follow #line directives)
     {"undeclared identifier", NULL, "HINT: hot-reload #include search path? hook-gated uniform? vs/fs varying name mismatch?"},

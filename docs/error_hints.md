@@ -4,7 +4,8 @@ Errors log through three sites, all served by one table
 (`gX_RHI_Hint_For` in `src/rhi/rhi_debug.c`): the GL debug callback,
 the `RHI_SHADER` compile/link logs, and the `RHI_VALIDATE` warnings
 (`GX_VALIDATE=1`; buffer dumps add `GX_BUFFER_TRACE=1`; sampler checks add
-`GX_VALIDATE_SAMPLERS=1`). A matching error line ends with `| HINT: ...`.
+`GX_VALIDATE_SAMPLERS=1`; compute preflight adds `GX_VALIDATE_COMPUTE=1`). A
+matching error line ends with `| HINT: ...`.
 First substring match wins; matching is case-sensitive.
 
 //opencode: error-hint table (idea 2, last piece).
@@ -43,6 +44,7 @@ invalid submission.
 |---|---|---|---|
 | `feedback loop` | Texture sampled while attached to DRAW FBO | Unbind the unit (planar unit 19?) or blit instead | `GX_VALIDATE=1` draw labels |
 | `RHI_VALIDATE: buffer` | Buffer range, index, liveness or ownership failure | Check the bound target/size and the delete/unbind order; use-after-delete is skipped before GL | `GX_VALIDATE=1` / `GX_BUFFER_TRACE=1` dump |
+| `RHI_VALIDATE: compute` | Active SSBO/image unbound, dead or too small at dispatch | Bind every active resource before dispatch; check binding index, buffer range/size and image unit; `GX_VALIDATE=2` skips, log-only continues | `GX_VALIDATE_COMPUTE=1` dispatch label |
 | `incomplete` + `framebuffer` / `INCOMPLETE` | FBO missing/mismatched attachments | Depth-exclusive rule; layered vs 2D; equal sizes | `GX_VALIDATE=1` (reports color/depth ids) |
 | `location` + `-1` | Bad uniform location | Hook-gated CacheLocs or optimized-out uniform; SetValues need `rlEnableShader` first | Shader error log (is the uniform active?) |
 | `no program` / `program=0` | Draw with no program | Shader failed to load (NULL vertex path?) or BeginShader skipped | `--debug-view` (what pass is this?) |

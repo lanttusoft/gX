@@ -221,7 +221,7 @@ static gX_I1 gX_Draw_ValidateBinding(const gX_I8 *label, gX_U32 binding,
         glGetIntegerv(maxPname, cachedMax);
         if (*cachedMax < 0) *cachedMax = 0;
     }
-    if (*cachedMax > 0 && (GLint)binding >= *cachedMax) {
+    if (*cachedMax > 0 && binding >= (gX_U32)*cachedMax) {
         gX_TraceLog(gX_LOG_WARNING,
             "RHI_VALIDATE: buffer %s binding=%u >= max=%d",
             label ? label : "?", binding, *cachedMax);
@@ -783,6 +783,9 @@ gX_I0 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const
 
 //opencode: compute shader dispatch
 gX_I0 gX_RHI_DispatchCompute(gX_U32 groupsX, gX_U32 groupsY, gX_U32 groupsZ) {
+#ifndef GX_LEAN_RELEASE
+    if (!gX_RHI_Validate_Compute("DispatchCompute")) return;
+#endif
     glDispatchCompute((GLuint)groupsX, (GLuint)groupsY, (GLuint)groupsZ);
 }
 

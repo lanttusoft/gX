@@ -634,6 +634,28 @@ static void test_buffer_ownership(void)
     g_rhiValidateEnabled = 1;
     g_rhiValidateStrict = 0;
 
+    gX_U32 sentinel = gX_RHI_Buffer_Create("ownership_sentinel");
+    EXPECT(sentinel != 0, "ownership sentinel creation failed");
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, sentinel);
+    gX_RHI_Buffer_Data(GL_ARRAY_BUFFER, 16, NULL, GL_DYNAMIC_DRAW);
+    GLuint fresh = 0;
+    glGenBuffers(1, &fresh);
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, (gX_U32)fresh);
+    GLint current = 0;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &current);
+    EXPECT(current == (GLint)fresh,
+        "fresh raw buffer name was rejected before its first bind");
+    gX_RHI_Buffer_Data(GL_ARRAY_BUFFER, 8, NULL, GL_DYNAMIC_DRAW);
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, sentinel);
+    GLint sentinelSize = 0;
+    glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &sentinelSize);
+    EXPECT(sentinelSize == 16,
+        "fresh buffer upload overwrote the sentinel (size=%d)",
+        sentinelSize);
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, 0);
+    glDeleteBuffers(1, &fresh);
+    gX_RHI_Buffer_Delete(sentinel);
+
     GLuint foreign = 0;
     glGenBuffers(1, &foreign);
     glBindBuffer(GL_ARRAY_BUFFER, foreign);
@@ -929,8 +951,8 @@ int main(void)
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();
     test_rhi_call_trace();
-    test_buffer_validation();
     test_buffer_ownership();
+    test_buffer_validation();
     test_rhi_state_snapshot();
     test_message_ring();
     test_error_budget();

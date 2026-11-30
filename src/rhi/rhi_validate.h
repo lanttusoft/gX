@@ -47,6 +47,9 @@ extern gX_I1 g_rhiValidateStrict;
 //    shader path is gated off is legitimately parked on an unbound unit.
 #ifndef GX_LEAN_RELEASE
 extern gX_I1 g_rhiValidateSamplers;
+//ai: GX-I171 — compute resources can be conditionally unbound under a shader
+//    gate, so dispatch preflight is a separate opt-in too.
+extern gX_I1 g_rhiValidateCompute;
 #endif
 
 // ─── NaN injection (for testing detection) ───
@@ -70,11 +73,14 @@ gX_I1 gX_RHI_Validate_Samplers(const gX_I8 *label);
 gX_I0 gX_RHI_Validate_SamplerDirty(void);
 gX_I0 gX_RHI_Validate_SamplerUniformChanged(gX_I32 location, gX_I32 count);
 gX_I0 gX_RHI_Validate_ProgramDeleted(gX_U32 program);
+//ai: GX-I171 — pre-dispatch SSBO/image binding and size preflight.
+gX_I1 gX_RHI_Validate_Compute(const gX_I8 *label);
 #else
 #define gX_RHI_Validate_Samplers(label) ((gX_I1)1)
 #define gX_RHI_Validate_SamplerDirty() ((void)0)
 #define gX_RHI_Validate_SamplerUniformChanged(location, count) ((void)0)
 #define gX_RHI_Validate_ProgramDeleted(program) ((void)0)
+#define gX_RHI_Validate_Compute(label) ((gX_I1)1)
 #endif
 
 // ─── NaN check on float uniform uploads ───

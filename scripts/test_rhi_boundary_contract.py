@@ -17,6 +17,8 @@ MAKEFILE = ROOT / "Makefile"
 GATES = ROOT / "gates.toml"
 FAKE_GATE = ROOT / "scripts/rhi_fake_gl_check.py"
 GL33_GATE = ROOT / "scripts/rhi_gl33_check.py"
+COMPUTE_GATE = ROOT / "scripts/rhi_compute_check.py"
+COMPUTE_MAIN = ROOT / "scripts/fixtures/rhi_compute/main.c"
 FAKE_HARNESS = ROOT / "scripts/fixtures/rhi_fake_gl/harness.c"
 GL33_MAIN = ROOT / "scripts/fixtures/rhi_gl33/main.c"
 RHI_TEX = (ROOT / "src/rhi/rhi_tex.c").read_text()
@@ -219,8 +221,8 @@ class RhiBoundaryContract(unittest.TestCase):
                       "gX_RHI_Buffer_TrackIndexedBind",
                       "gX_RHI_Buffer_TrackImageBind",
                       "RHI_VALIDATE: buffer %u use after delete",
-                      "RHI_BUFFER label=",
-                      "glIsBuffer"):
+                      "RHI_BUFFER label=", "glIsBuffer",
+                      "allowing the first bind"):
             self.assertIn(token, RHI_BUF)
         for token in ("gX_RHI_Buffer_TrackIndexedBind",
                       "gX_RHI_Buffer_TrackImageBind"):
@@ -228,7 +230,28 @@ class RhiBoundaryContract(unittest.TestCase):
         gl33 = GL33_MAIN.read_text()
         self.assertIn("test_buffer_ownership", gl33)
         self.assertIn("ownership_dump", gl33)
+        self.assertIn("ownership_sentinel", gl33)
         self.assertIn("buffer-ownership", GL33_GATE.read_text())
+
+    def test_compute_dispatch_ownership(self):
+        for token in ("gX_RHI_Validate_Compute", "RHI_VALIDATE: compute",
+                      "GL_SHADER_STORAGE_BLOCK", "GL_BUFFER_DATA_SIZE",
+                      "GL_SHADER_STORAGE_BUFFER_SIZE",
+                      "glGetInteger64i_v", "GL_IMAGE_BINDING_NAME",
+                      "g_rhiValidateCompute"):
+            self.assertIn(token, RHI_VALIDATE)
+        self.assertIn("GX_VALIDATE_COMPUTE", SCENE)
+        for token in ("gX_RHI_Validate_Compute",):
+            self.assertIn(token, GL_DRAW)
+        fixture = COMPUTE_MAIN.read_text()
+        self.assertIn("test_compute_ownership", fixture)
+        self.assertIn("compute_small_ssbo", fixture)
+        self.assertIn("values[0] == 7u", fixture)
+        self.assertIn("pixel[0] == 1.0f", fixture)
+        gate = COMPUTE_GATE.read_text()
+        self.assertIn("has no buffer", gate)
+        self.assertIn("size=4 < required=16", gate)
+        self.assertIn("is unbound", gate)
 
     def test_sampler_target_and_format_validation(self):
         for token in ("gX_RHI_Validate_Samplers",

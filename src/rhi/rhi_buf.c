@@ -199,6 +199,12 @@ static gX_I1 gX_Buffer_IsLive(gX_U32 id, const gX_I8 *operation)
         }
         return 1;
     }
+    if (!owner) {
+        gX_TraceLog(gX_LOG_TRACE,
+            "RHI_BUFFER: name %u is not live yet; allowing the first bind "
+            "in %s", id, operation ? operation : "?");
+        return 1;
+    }
     gX_U32 generation = owner ? owner->generation : 0;
     if (owner) owner->alive = 0;
     if (!gX_Buffer_WarnOnce(id, generation)) return 0;
@@ -258,7 +264,7 @@ static gX_I0 gX_Buffer_CheckCurrent(gX_U32 id)
     GLint max = 0;
     if (hasUbo) {
         glGetIntegerv(GL_MAX_UNIFORM_BUFFER_BINDINGS, &max);
-        for (GLint i = 0; i < max && i < 64; i++) {
+        for (GLint i = 0; i < max && i < 128; i++) {
             GLint bound = 0;
             glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, (GLuint)i, &bound);
             if ((gX_U32)bound == id) {
@@ -270,7 +276,7 @@ static gX_I0 gX_Buffer_CheckCurrent(gX_U32 id)
     if (caps && caps->hasSSBO) {
         max = 0;
         glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &max);
-        for (GLint i = 0; i < max && i < 64; i++) {
+        for (GLint i = 0; i < max && i < 128; i++) {
             GLint bound = 0;
             glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, (GLuint)i,
                 &bound);
@@ -420,7 +426,7 @@ gX_I1 gX_RHI_Buffer_TrackIndexedBind(gX_U32 target, gX_U32 index,
             }
         }
         if (maxPname) {
-            if (max > 0 && (GLint)index >= max) {
+            if (max > 0 && index >= (gX_U32)max) {
                 gX_TraceLog(gX_LOG_WARNING,
                     "RHI_VALIDATE: buffer indexed bind target=0x%x "
                     "index=%u >= max=%d", target, index, max);
@@ -441,7 +447,7 @@ gX_I1 gX_RHI_Buffer_TrackImageBind(gX_U32 texture, gX_U32 unit,
     if (caps && caps->hasCompute) {
         GLint maxUnits = 0;
         glGetIntegerv(GL_MAX_IMAGE_UNITS, &maxUnits);
-        if (maxUnits > 0 && (GLint)unit >= maxUnits) {
+        if (maxUnits > 0 && unit >= (gX_U32)maxUnits) {
             gX_TraceLog(gX_LOG_WARNING,
                 "RHI_VALIDATE: image unit %u >= max=%d", unit, maxUnits);
             ok = 0;

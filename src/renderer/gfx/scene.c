@@ -311,12 +311,20 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
         extern gX_I1 g_rhiValidateStrict;
 #ifndef GX_LEAN_RELEASE
         extern gX_I1 g_rhiValidateSamplers;
+        extern gX_I1 g_rhiValidateCompute;
 #endif
         gX_I32 level = atoi(getenv("GX_VALIDATE"));
         g_rhiValidateEnabled = level != 0;
         g_rhiValidateStrict = level >= 2;
 #ifndef GX_LEAN_RELEASE
-        g_rhiValidateSamplers = getenv("GX_VALIDATE_SAMPLERS") != NULL;
+        const gX_I8 *samplerEnv = (const gX_I8 *)getenv(
+            "GX_VALIDATE_SAMPLERS");
+        const gX_I8 *computeEnv = (const gX_I8 *)getenv(
+            "GX_VALIDATE_COMPUTE");
+        g_rhiValidateSamplers = samplerEnv && samplerEnv[0]
+            && samplerEnv[0] != '0';
+        g_rhiValidateCompute = computeEnv && computeEnv[0]
+            && computeEnv[0] != '0';
 #endif
     }
 

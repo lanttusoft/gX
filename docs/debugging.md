@@ -109,8 +109,17 @@ on-screen `gX_Msg` feed. Env hooks:
   `RHI_VALIDATE: buffer ... use after delete` once per generation.
   `gX_RHI_Buffer_DebugDump(label)` prints the retained owners and indexed/image
   bindings. Deleting a buffer still referenced by a target or indexed bind is
-  reported at TRACE so normal teardown stays quiet. Debug-only and compiled
-  out of `GX_LEAN_RELEASE`.
+  reported at TRACE so normal teardown stays quiet. A freshly generated name
+  that has never been bound is allowed through and becomes a foreign owner on
+  its first upload. Debug-only and compiled out of `GX_LEAN_RELEASE`.
+- `GX_VALIDATE_COMPUTE=1` (with `GX_VALIDATE` enabled) adds a dispatch
+  preflight: every active SSBO block needs a live binding with enough capacity,
+  and every active image uniform needs a live texture bind. Defects are
+  reported as `RHI_VALIDATE: compute`; `GX_VALIDATE=2` skips the dispatch,
+  while log-only mode reports and continues. This is opt-in because a shader
+  can gate a resource off and intentionally leave its unit unbound; a GFX
+  oracle run reports the gated preview accumulation image but still dispatches
+  in log-only mode. Debug-only and compiled out of `GX_LEAN_RELEASE`.
 - `GX_VALIDATE_SAMPLERS=1` (with `GX_VALIDATE` enabled) adds sampler checks:
   out-of-range unit, a missing expected target (2D/cube/array/3D/MS), a
   deleted texture, a float sampler on an integer format or the reverse, and a
