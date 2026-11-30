@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I184 — read-only inventory of the hand-written check/check-fast
+#   recipes. Expands recursive `make -s` targets and reports exact/semantic
+#   duplicates, the check/check-fast overlap and gate-manifest overlap.
+"""Report redundancy in the Makefile check lanes."""
+
+import argparse
+import json
+import re
+from pathlib import Path
+from collections import Counter, defaultdict
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MAKEFILE = ROOT / "Makefile"
+GATES = ROOT / "gates.toml"
+MAKE_CALL = re.compile(r"\$\(MAKE\)\s+-s\s+([A-Za-z0-9_./-]+)")
+UNITTEST = re.compile(
+    r"python3\s+-m\s+unittest\s+discover\s+-s\s+scripts\s+-p\s+(\S+)")
+SCRIPT = re.compile(r"python3\s+(scripts/[A-Za-z0-9_./-]+\.py)")
+GATE_SCRIPT = re.compile(r'^script = "([^"]+)"', re.MULTILINE)
+
+
+def parse_recipes(text):
+    recipes = defaultdict(list)
+    current = None
+    pending = ""
+    for raw in text.splitlines():
+        if raw.startswith("\t"):
+            if current is None:
+                continue
+            line = raw[1:].lstrip()
+            if line.startswith("#"):
+                continue
+            if line.startswith(("@", "-")):
+                line = line[1:].lstrip()
+            if pending:
+                line = pending + " " + line
+                pending = ""
+            if line.rstrip().endswith("\\"):
+                pending = line.rstrip()[:-1].rstrip()
+                continue
+            if line:
+                recipes[current].append(normalize(line))
+            continue
+        if pending:
+            pending = ""
+        if not raw or raw.lstrip().startswith("#"):
+            continue
+        match = re.match(r"^([A-Za-z0-9_./-]+)\s*:", raw)
+        current = match.group(1) if match else None
+    return recipes
+
+
+def normalize(command):
+    return re.sub(r"\s+", " ", command.strip())
+
+
+def expand_target(name, recipes, seen=None):
+    if seen is None:
+        seen = set()
+    if name in seen:
+        return []
+    seen.add(name)
+    commands = []
+    for command in recipes.get(name, []):
+        commands.append((name, command))
+        for sub in MAKE_CALL.findall(command):
+            commands.extend(expand_target(sub, recipes, seen))
+    return commands
+
+
+def classify(command):
+    test = UNITTEST.search(command)
+    if test:
+        return "test:" + test.group(1)
+    gate = re.search(r"gate_scratch\.py\s+--name\s+(\S+)", command)
+    if gate:
+        return "gate:" + gate.group(1)
+    script = SCRIPT.search(command)
+    if script:
+        if "DISPLAY=" in command:
+            return "display:" + command
+        return "script:" + command
+    if MAKE_CALL.search(command):
+        return "make:" + MAKE_CALL.search(command).group(1)
+    if command.startswith("echo "):
+        return "echo:" + command
+    return "raw:" + command
+
+
+def count_target(name, recipes):
+    direct = recipes.get(name, [])
+    expanded = expand_target(name, recipes)
+    keys = [classify(command) for _, command in expanded]
+    counts = Counter(keys)
+    duplicates = {
+        key: count for key, count in counts.items()
+        if count > 1 and not key.startswith(("make:", "echo:"))
+    }
+    return {
+        "target": name,
+        "direct": len(direct),
+        "expanded": len(expanded),
+        "unique": len(counts),
+        "repeats": sum(count - 1 for count in duplicates.values()),
+        "duplicates": dict(sorted(duplicates.items())),
+        "commands": expanded,
+    }
+
+
+def shared_commands(recipes, left="check", right="check-fast"):
+    a = Counter(command for _, command in expand_target(left, recipes))
+    b = Counter(command for _, command in expand_target(right, recipes))
+    return sum((a & b).values())
+
+
+def shared_direct(recipes, left="check", right="check-fast"):
+    a = Counter(recipes.get(left, []))
+    b = Counter(recipes.get(right, []))
+    return sum((a & b).values())
+
+
+def gate_overlap(recipes, targets):
+    gate_scripts = set(GATE_SCRIPT.findall(GATES.read_text()))
+    found = set()
+    for target in targets:
+        for _, command in expand_target(target, recipes):
+            match = SCRIPT.search(command)
+            if match:
+                found.add(Path(match.group(1)).name)
+    return sorted(found & gate_scripts)
+
+
+def report(recipes, targets):
+    result = {
+        "makefile": str(MAKEFILE),
+        "targets": {},
+        "shared_commands": 0,
+        "shared_direct": 0,
+        "gate_overlap": [],
+    }
+    for target in targets:
+        result["targets"][target] = count_target(target, recipes)
+    if "check" in targets and "check-fast" in targets:
+        result["shared_commands"] = shared_commands(recipes)
+        result["shared_direct"] = shared_direct(recipes)
+    result["gate_overlap"] = gate_overlap(recipes, targets)
+    return result
+
+
+def print_report(result):
+    for target, data in result["targets"].items():
+        print(f"CHECK_PLAN: {target} direct={data['direct']} "
+              f"expanded={data['expanded']} unique={data['unique']} "
+              f"repeats={data['repeats']}")
+        for key, count in sorted(data["duplicates"].items(),
+                                 key=lambda item: (-item[1], item[0])):
+            print(f"  {count}x {key}")
+    if "shared_commands" in result:
+        print(f"CHECK_PLAN: check/check-fast shared direct commands="
+              f"{result['shared_direct']} expanded={result['shared_commands']}")
+    if result["gate_overlap"]:
+        print("CHECK_PLAN: gate scripts also invoked directly=" +
+              ",".join(result["gate_overlap"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", action="append",
+                        choices=("check", "check-fast"),
+                        help="target to inspect (default: both)")
+    parser.add_argument("--json", type=Path, help="write the full report")
+    args = parser.parse_args()
+    targets = args.target or ["check", "check-fast"]
+    recipes = parse_recipes(MAKEFILE.read_text())
+    result = report(recipes, targets)
+    print_report(result)
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(result, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
