@@ -26,7 +26,12 @@ reuse or a re-run inspectable.
 - `make cache-check` pins the contract: clean run executes, repeat is cached,
   `--no-cache` re-runs.
 - `AUDIT_CACHE=0`, `audit_summary.py --no-cache`, `--cache-clear` and
-  `make audit-cache-clear` are the escape hatches.
+  `make audit-cache-clear` are the escape hatches. `audit_summary.py
+  --exclude NAMES` skips explicitly named gates after tier/`--only`
+  selection; unknown names and an exclusion that empties the selection are
+  rejected. The full `version-gate` path runs `check-cpu` then the complete
+  `audit-summary-full`, so the gate matrix and JSON evidence stay complete
+  without a `check-gpu` rerun.
 - `--explain` and `make audit-cache-show` expose why a gate is fresh or stale.
 - `gates.toml` is now the source of truth for the audit gate list, tiers,
   groups, cache policy and shared harness files. `scripts/audit_summary.py`
@@ -41,9 +46,9 @@ reuse or a re-run inspectable.
 - `--changed REF` (or `--files a,b`) maps a Git diff to affected gates through
   declared group inputs and shared harness files. `docs/` changes select no
   audit gates; an unmapped build input conservatively selects all gates. A
-  direct `audit_summary.py --only` with no names is rejected (exit 2) rather
-  than reporting a green 0/0 run; the planner's no-affected-gates outcome is a
-  separate, intentional no-op.
+  direct `audit_summary.py --only` or `--exclude` with no names is rejected
+  (exit 2) rather than reporting a green 0/0 run; the planner's
+  no-affected-gates outcome is a separate, intentional no-op.
 - Per-gate cache policy is honored: `cache = "never"` bypasses the cache for
   `profile` and `cache`; the rest use content-addressed passes. A failure in
   a parallel batch is retried sequentially **once** after the batch; the first

@@ -49,6 +49,63 @@ class EmptySelectionTests(unittest.TestCase):
                 self.assertNotIn("AUDIT_SUMMARY: PASS", result.stdout)
 
 
+class ExcludeSelectionTests(unittest.TestCase):
+    GATE = '''\
+import pathlib
+import sys
+
+pathlib.Path(sys.argv[1]).write_text("ran", encoding="utf-8")
+print("EXCLUDE_GATE: PASS")
+'''
+
+    def test_exclude_skips_only_the_named_gate(self):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the runner fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "exclude_gate.py"
+        script.write_text(self.GATE, encoding="utf-8")
+        keep = root / "keep.txt"
+        drop = root / "drop.txt"
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.keep]
+            script = {json.dumps(relative)}
+            args = [{json.dumps(str(keep))}]
+            tier = "full"
+            group = "content"
+
+            [gate.drop]
+            script = {json.dumps(relative)}
+            args = [{json.dumps(str(drop))}]
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        result = subprocess.run(
+            [sys.executable,
+             str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+             "--manifest", str(manifest), "--only", "keep,drop",
+             "--exclude", "drop", "--no-cache"],
+            cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(keep.is_file(), result.stdout)
+        self.assertFalse(drop.is_file(), result.stdout)
+        self.assertIn("1 gates", result.stdout)
+        self.assertIn("1 excluded", result.stdout)
+
+
 class RetryPolicyTests(unittest.TestCase):
     def run_summary(self, fail_before):
         binary = gate_manifest.ROOT / "build" / "gX_build"

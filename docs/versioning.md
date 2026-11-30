@@ -150,7 +150,7 @@ numeric tier, so a PATCH declaration cannot hide a MINOR change.
 
 | Class | Tier | Commands |
 | --- | --- | --- |
-| `major` / `minor` | full | `make check` + `make audit-summary-full` |
+| `major` / `minor` | full | `make check-cpu` + complete `make audit-summary-full` |
 | `patch` | fast | `make check-fast` |
 | `variant` | minimal | `./build/gX_build --test-only` + `python3 scripts/provenance_audit.py --strict` |
 

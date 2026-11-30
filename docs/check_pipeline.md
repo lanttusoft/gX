@@ -69,7 +69,11 @@ The canonical `check-plan` inventory (after the GX-I184 lane slice,
   of gate work (3/3). `check-plan-check` validates both gate lists against
   `gates.toml` and confirms both lanes are invoked.
 - `wrap-check-full` ran `make check` and `audit-summary-full`, duplicating
-  GPU gates.
+  GPU gates. The `version-gate` full path now runs `check-cpu` followed by
+  the complete `audit-summary-full`: the CPU lane runs once, the full gate
+  matrix (including the 26 check-gpu gates) runs once, and the JSON evidence
+  stays complete. `audit_summary.py --exclude` remains available for
+  targeted local runs.
 
 The earlier line-based manual count (246/219) did not join continuations or
 skip recipe comments; `check-plan` is the canonical number.

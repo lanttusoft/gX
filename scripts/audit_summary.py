@@ -192,6 +192,8 @@ def main():
                         help="gate manifest path (default: gates.toml)")
     parser.add_argument("--only", metavar="NAMES",
                         help="comma-separated gate names")
+    parser.add_argument("--exclude", metavar="NAMES",
+                        help="comma-separated gate names to skip; names must exist")
     parser.add_argument("--list", action="store_true",
                         help="list gates and exit")
     parser.add_argument("--json", metavar="PATH",
@@ -250,6 +252,19 @@ def main():
             names = {gate[0] for gate in GATES}
             selected -= {gate["name"] for gate in MANIFEST["gates"]
                          if gate.get("superseded_by") in names}
+    excluded = set()
+    if args.exclude:
+        requested = {item.strip() for item in args.exclude.split(",")
+                     if item.strip()}
+        if not requested:
+            parser.error("--exclude needs at least one gate name")
+        unknown = sorted(requested - names)
+        if unknown:
+            parser.error("unknown excluded gate(s): " + ", ".join(unknown))
+        excluded = requested
+        selected -= excluded
+        if not selected:
+            parser.error("--exclude removed every selected gate")
     if not audit.BIN.is_file():
         print(f"AUDIT_SUMMARY: binary missing: {audit.BIN}", file=sys.stderr)
         return 1
@@ -341,7 +356,8 @@ def main():
     summary_start = time.perf_counter()
     print(f"audit summary: {len(ordered)} gates"
           + (" (full)" if args.full else " (quick)")
-          + (f", {args.jobs} jobs" if args.jobs > 1 else ""))
+          + (f", {args.jobs} jobs" if args.jobs > 1 else "")
+          + (f", {len(excluded)} excluded" if excluded else ""))
     results = []
     if args.jobs > 1:
         with concurrent.futures.ThreadPoolExecutor(

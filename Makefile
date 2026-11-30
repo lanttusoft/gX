@@ -31,6 +31,7 @@
 BUILD_TYPE ?= Debug
 #opencode: gate parallelism for the audit summaries (2 = light on the desktop).
 AUDIT_JOBS ?= 2
+AUDIT_EXCLUDE ?=
 AUDIT_SUMMARY_JSON ?= certificates/audit-summary.json
 
 #ai: opt-in math soak size; admission remains at the script default (64).
@@ -2085,7 +2086,7 @@ version-gate:
 	tier=$$(python3 scripts/version_check.py --gate-from "$$from" --gate-to "$$to" --tier-only); \
 	echo "== [gX] tier: $$tier =="; \
 	case "$$tier" in \
-	  full) AUDIT_CACHE=0 $(MAKE) check && AUDIT_CACHE=0 $(MAKE) audit-summary-full ;; \
+	  full) AUDIT_CACHE=0 $(MAKE) check-cpu && AUDIT_CACHE=0 $(MAKE) audit-summary-full ;; \
 	  fast) $(MAKE) check-fast ;; \
 	  minimal) ./build/gX_build --test-only >/dev/null && python3 scripts/provenance_audit.py --strict ;; \
 	  *) echo "no version change; nothing to run" ;; \
@@ -2199,7 +2200,7 @@ audit-summary: all
 #opencode: full GPU audit summary — adds the editor/preset gates.
 audit-summary-full: all
 	@echo "== [gX CI] GPU audit summary (full) =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --context release --jobs $(AUDIT_JOBS) --json $(AUDIT_SUMMARY_JSON)
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --context release --jobs $(AUDIT_JOBS) $(if $(AUDIT_EXCLUDE),--exclude "$(AUDIT_EXCLUDE)",) --json $(AUDIT_SUMMARY_JSON)
 
 #opencode: gate manifest contract and changed-only planner.
 .PHONY: gates-check gates-list gates-plan gates-run evidence-check
