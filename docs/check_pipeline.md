@@ -10,6 +10,7 @@ not remove, cache or reorder gates.
 ```bash
 make check-plan
 make check-plan CHECK_PLAN_JSON=build/check-plan.json
+make check-plan-check
 ```
 
 `check-plan` parses the Makefile recipes, expands recursive `make -s` targets,
@@ -22,7 +23,9 @@ joins continuations and reports:
 - scripts that are both invoked directly and declared in `gates.toml`.
 
 The default report inspects both lanes. `--target check` or
-`--target check-fast` narrows it.
+`--target check-fast` narrows it. `--check` (the `check-plan-check`
+target) fails on duplicate test invocations and verifies the nine
+GX-I184 dedup-owned tests are still reachable through their sub-targets.
 
 ## Timing
 
@@ -41,13 +44,15 @@ because it repeats the admission run.
 
 ## Current measured baseline
 
-The canonical `check-plan` inventory (2026-11-30) is:
+The canonical `check-plan` inventory (after the GX-I184 dedup slice,
+2026-11-30) is:
 
-- `check`: 241 direct recipe commands, 340 after expanding recursive
-  sub-targets, 323 unique semantic keys and 9 duplicate test invocations.
-- `check-fast`: 217 direct, 313 expanded and 313 unique; it shares 131 direct
-  command lines with `check` (173 expanded).
-- Nine CPU tests are invoked both directly and through a sub-target.
+- `check`: 233 direct recipe commands, 333 after expanding recursive
+  sub-targets, 325 unique semantic keys and 0 duplicate test invocations.
+- `check-fast`: 218 direct, 315 expanded and 315 unique; it shares 131 direct
+  command lines with `check` (175 expanded).
+- Nine CPU tests that were invoked directly and through a sub-target now run
+  only through their owning sub-targets; `check-plan-check` pins that map.
 - `wrap-check-full` ran `make check` and `audit-summary-full`, duplicating
   GPU gates.
 

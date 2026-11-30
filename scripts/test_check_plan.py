@@ -48,6 +48,28 @@ class CheckPlanTests(unittest.TestCase):
         self.assertEqual(report["shared_commands"], 2)
         self.assertEqual(report["targets"]["check-fast"]["expanded"], 2)
 
+    def test_duplicate_tests_gate(self):
+        recipes = check_plan.parse_recipes(FIXTURE)
+        result = check_plan.report(recipes, ["check", "check-fast"])
+        self.assertEqual(check_plan.duplicate_tests(result),
+                         ["check: 2x test:test_a.py"])
+
+    def test_required_dedup_test_missing_is_flagged(self):
+        recipes = check_plan.parse_recipes(
+            "check:\n\tpython3 -m unittest discover -s scripts -p test_a.py\n"
+            "check-fast:\n\tpython3 -m unittest discover -s scripts -p test_a.py\n")
+        result = check_plan.report(recipes, ["check", "check-fast"])
+        self.assertEqual(
+            check_plan.duplicate_tests(result, required=("test_c.py",)),
+            ["dedup test missing from check: test:test_c.py"])
+
+    def test_clean_fixture_has_no_duplicate_tests(self):
+        recipes = check_plan.parse_recipes(
+            "check:\n\tpython3 -m unittest discover -s scripts -p test_a.py\n"
+            "check-fast:\n\tpython3 -m unittest discover -s scripts -p test_a.py\n")
+        result = check_plan.report(recipes, ["check", "check-fast"])
+        self.assertEqual(check_plan.duplicate_tests(result), [])
+
     def test_ignores_recipe_comments(self):
         recipes = check_plan.parse_recipes(
             "check:\n\t# [comment]\n\t@echo ok\n")

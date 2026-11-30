@@ -11,6 +11,7 @@
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 from collections import Counter, defaultdict
 
@@ -153,6 +154,39 @@ def report(recipes, targets):
     return result
 
 
+# [ai: GX-I184 dedup ownership — these tests are run by their sub-targets.]
+DEDUP_TEST_OWNERS = (
+    "test_certify.py",
+    "test_evidence_capture.py",
+    "test_gate_capabilities.py",
+    "test_gfx_preset_external_check.py",
+    "test_model_import.py",
+    "test_reflection_regions.py",
+    "test_symbol_census.py",
+    "test_teapot_normals.py",
+    "test_tool_index.py",
+)
+
+
+def duplicate_tests(result, required=()):
+    problems = []
+    for target, data in result["targets"].items():
+        for key, count in data["duplicates"].items():
+            if key.startswith("test:"):
+                problems.append(f"{target}: {count}x {key}")
+    if required and "check" in result["targets"]:
+        check_tests = {
+            classify(command)
+            for _, command in result["targets"]["check"]["commands"]
+            if classify(command).startswith("test:")
+        }
+        for name in required:
+            key = "test:" + name
+            if key not in check_tests:
+                problems.append(f"dedup test missing from check: {key}")
+    return problems
+
+
 def print_report(result):
     for target, data in result["targets"].items():
         print(f"CHECK_PLAN: {target} direct={data['direct']} "
@@ -175,6 +209,8 @@ def main():
                         choices=("check", "check-fast"),
                         help="target to inspect (default: both)")
     parser.add_argument("--json", type=Path, help="write the full report")
+    parser.add_argument("--check", action="store_true",
+                        help="fail on duplicate test invocations")
     args = parser.parse_args()
     targets = args.target or ["check", "check-fast"]
     recipes = parse_recipes(MAKEFILE.read_text())
@@ -183,6 +219,13 @@ def main():
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(result, indent=2) + "\n")
+    if args.check:
+        problems = duplicate_tests(result, required=DEDUP_TEST_OWNERS)
+        if problems:
+            print("CHECK_PLAN_CHECK: FAIL — " + "; ".join(problems),
+                  file=sys.stderr)
+            return 1
+        print("CHECK_PLAN_CHECK: PASS — no duplicate test invocations")
     return 0
 
 

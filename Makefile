@@ -56,6 +56,7 @@ all:
 	bash build.sh $(BUILD_TYPE)
 
 check: all
+	$(MAKE) -s check-plan-check
 	python3 -m unittest discover -s scripts -p test_empty_scene.py
 	python3 -m unittest discover -s scripts -p test_bug_replay.py
 	python3 -m unittest discover -s scripts -p test_version_suggest.py
@@ -76,7 +77,6 @@ check: all
 	python3 scripts/test_ssd_wear_contract.py
 	#ai: GX-I171 — shader cache key/header/location negative arms.
 	python3 -m unittest discover -s scripts -p test_shader_cache_contract.py
-	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: GX-I177 — recursive asset scans skip symlink loops.
 	python3 scripts/test_asset_symlink_loop_contract.py
 	#ai: GX-I175 — bounded OBJ n-gons and emitted shape ranges.
@@ -337,27 +337,19 @@ check: all
 	#ai: GFX editor hierarchy parser/finding controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_layout_analyzer.py
 	#ai: GX-I069 lexical symbol census controls are display-free.
-	python3 -m unittest discover -s scripts -p test_symbol_census.py
 	#ai: GX-I071 certificate class ladder, scoped coverage and artifact controls.
-	python3 -m unittest discover -s scripts -p test_certify.py
-	python3 -m unittest discover -s scripts -p test_gate_capabilities.py
-	python3 -m unittest discover -s scripts -p test_evidence_capture.py
-	python3 -m unittest discover -s scripts -p test_tool_index.py
 	#ai: Basic-mode visible-surface/layout controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_basic_mode_check.py
 	#ai: GFX editor scene classifier/overlap controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_scene_audit.py
 	#ai: teapot topology is closed genus 1; hard normals stay at authored junctions.
-	python3 -m unittest discover -s scripts -p test_teapot_normals.py
 	python3 -m unittest discover -s scripts -p test_cylinder_normals.py
 	#ai: LED cluster LOD keeps authored lights and splits shadows/cookies.
 	python3 -m unittest discover -s scripts -p test_led_cluster_contract.py
 	#ai: reflections keep geometric-plane and shading-normal spaces separate.
 	python3 -m unittest discover -s scripts -p test_reflection_normal_contract.py
 	#ai: reflection/refraction region ledger controls are display-free.
-	python3 -m unittest discover -s scripts -p test_reflection_regions.py
 	#ai: external preset parser/fixture controls are display-free.
-	python3 -m unittest discover -s scripts -p test_gfx_preset_external_check.py
 	#ai: live Scene Audit trace parser/fixture controls are display-free.
 	python3 -m unittest discover -s scripts -p test_gfx_scene_live_audit_check.py
 	#ai: display-transform and gamma controls stay independent of bloom.
@@ -489,6 +481,7 @@ hw-report-check:
 #opencode: fast inner-loop counterpart to check; preserves the full check
 #   target and its Release-size, resource/copyright, and Lean admission gates.
 check-fast: all
+	$(MAKE) -s check-plan-check
 	python3 -m unittest discover -s scripts -p test_empty_scene.py
 	python3 -m unittest discover -s scripts -p test_bug_replay.py
 	python3 -m unittest discover -s scripts -p test_version_suggest.py
@@ -2209,10 +2202,13 @@ bloom-audit-quick: all
 check-plan:
 	python3 scripts/check_plan.py $(if $(CHECK_PLAN_JSON),--json $(CHECK_PLAN_JSON))
 
+check-plan-check:
+	python3 scripts/check_plan.py --check
+
 check-profile:
 	python3 scripts/check_profile.py --target "$(CHECK_TARGET)" --json "$(CHECK_PROFILE_JSON)" --log "$(CHECK_PROFILE_LOG)"
 
-.PHONY: check-plan check-profile
+.PHONY: check-plan check-plan-check check-profile
 CHECK_TARGET ?= check
 CHECK_PROFILE_JSON ?= build/check-profile.json
 CHECK_PROFILE_LOG ?= build/check-profile.jsonl
