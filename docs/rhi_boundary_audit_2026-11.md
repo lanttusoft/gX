@@ -382,4 +382,15 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   and confirms the main owner. Debug-only and compiled out of
   `GX_LEAN_RELEASE`; lean remains 4,192,847 B / 2,704,128 B.
 
+- **2026-11-30 — editor RHI panel.** The GFX editor's Expert **Debug** lab
+  now exposes an **RHI state** section: caps/backend, owner-thread status,
+  the read-only live snapshot, message-ring count, on-demand caps/state/buffer
+  dumps and the validation, strict, sampler, compute and call-trace switches.
+  It is compiled only for renderer builds outside `GX_LEAN_RELEASE`, and
+  `rhi_buf.h` gained the `extern "C"` guards the C++ editor include needs.
+  `editor_host_check.py` opens the Expert Debug lab and requires the
+  `GFX_RHI_PANEL` trace with `owner=1`, the main `RHI_CONTEXT` report, no
+  foreign-thread calls and no pending GL errors. This is debugger surface,
+  not a renderer-default change; lean remains 4,192,847 B / 2,704,128 B.
+
 Remaining from the audit: GLES loader/context port.

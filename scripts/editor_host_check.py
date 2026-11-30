@@ -578,6 +578,27 @@ def main():
         if labs_dock[-1][:4] != host_dock[-1][:4]:
             raise RuntimeError("GFX lab panels resized the docked viewport")
 
+        #ai: the Expert Debug lab carries the RHI panel. It must draw the
+        #   Debug lab, report caps/state/owner once, and stay free of
+        #   foreign-thread calls and pending GL errors.
+        rhi_code, rhi_log, _ = run("gfx-rhi-panel", "--gfx",
+            {"GX_EDITOR_HOST": "1", "GX_TOOLS_OPEN": "gfx",
+             "GX_UI_LEVEL": "expert", "GX_GFX_PANEL_LABS": "1024"},
+            frames=90, shot=60)
+        if rhi_code != 0:
+            raise RuntimeError("GFX RHI panel run failed")
+        if "GFX_LAB: panel=Debug open=1" not in rhi_log:
+            raise RuntimeError("Expert Debug lab did not draw")
+        if "GFX_RHI_PANEL: caps=" not in rhi_log:
+            raise RuntimeError("RHI panel trace missing")
+        for token in ("gles=0", "owner=1", "state=fbo=", "messages="):
+            if token not in rhi_log:
+                raise RuntimeError(f"RHI panel trace missing {token}")
+        if "RHI_CONTEXT label=main owner=1" not in rhi_log:
+            raise RuntimeError("RHI panel did not start on the owner thread")
+        if "non-owner thread" in rhi_log or "pending GL error" in rhi_log:
+            raise RuntimeError("RHI panel mutated or offloaded GL state")
+
         #ai: Basic/Advanced/Expert surface coverage — labs and the gated
         #   sections must match the declared minimum level at runtime.
         uiRows = {}
@@ -684,6 +705,7 @@ def main():
           "below the bars, scene/inspector panels summonable, "
           "GFX/GFX Focus suite masks, aux asset/footer panels, "
           "renderer lab panels summonable without moving the dock, "
+          "RHI state panel, "
           "Basic/Advanced/Expert lab and section coverage, "
           "320x240 virtual screen Soft/Sharp split, "
           "Console Max quality mask + Full 320<1024 budget, "

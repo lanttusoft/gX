@@ -68,6 +68,10 @@
     #include "../../renderer/gfx/reflection_plane.h"
     #include "../../renderer/gfx/glb_loader.h"
     #include "../../renderer/gfx/glb_writer.h"
+    #include "../../rhi/rhi_caps.h"
+    #include "../../rhi/rhi_debug.h"
+    #include "../../rhi/rhi_validate.h"
+    #include "../../rhi/rhi_buf.h"
     #include "../../renderer/gfx/animation.h"
     #include "../../renderer/gfx/gl_level.h"
 #include "../../renderer/gfx/features.h"
@@ -10713,9 +10717,101 @@ static gX_I0 gfx_decals_panel(gX_RendererGFX *gfx) {
     }
 }
 
+#if gX_ENABLE_RENDERER == 1 && !defined(GX_LEAN_RELEASE)
+//ai: GX-I171 — RHI debugger surface. Caps, the read-only live snapshot, buffer
+//    registry dumps and the validation switches live in the Expert Debug lab.
+static gX_I0 gfx_rhi_panel(gX_I0)
+{
+    if (!ImGui::CollapsingHeader("RHI state", ImGuiTreeNodeFlags_DefaultOpen))
+        return;
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (caps) {
+        ImGui::Text("%s %d.%d  GLSL %d", caps->isGLES ? "GLES" : "GL",
+            caps->glMajor, caps->glMinor, caps->shaderModel);
+        ImGui::Text("units %d  tex %d  color %d", caps->maxTextureUnits,
+            caps->maxTextureSize, caps->maxColorAttachments);
+        ImGui::TextDisabled("aniso %.1f", caps->maxAnisotropy);
+        ImGui::TextDisabled("compute %d  ssbo %d  bindless %d",
+            (gX_I32)caps->hasCompute, (gX_I32)caps->hasSSBO,
+            (gX_I32)caps->hasBindless);
+        ImGui::TextDisabled("geom %d  ms %d  inst %d  immutable %d",
+            (gX_I32)caps->hasGeometryShaders, (gX_I32)caps->hasMSTexture,
+            (gX_I32)caps->hasInstancing, (gX_I32)caps->hasImmutableStorage);
+    }
+    gX_I1 owned = gX_RHI_Debug_ThreadOwned();
+    if (owned)
+        ImGui::TextDisabled("owner: current thread");
+    else
+        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f),
+            "owner: foreign (GL calls are skipped)");
+    gX_RHI_DebugSnapshot state;
+    gX_RHI_Debug_CaptureState(&state);
+    ImGui::Text("FBO %u/%u  cached %u/%u", state.drawFbo, state.readFbo,
+        state.cachedDrawFbo, state.cachedReadFbo);
+    if (state.drawCacheUnknown || state.readCacheUnknown)
+        ImGui::TextDisabled("cache unknown draw=%d read=%d",
+            (gX_I32)state.drawCacheUnknown, (gX_I32)state.readCacheUnknown);
+    ImGui::Text("program %u  vao %u", state.program, state.vao);
+    ImGui::Text("viewport %d,%d %d,%d", state.viewport[0],
+        state.viewport[1], state.viewport[2], state.viewport[3]);
+    ImGui::Text("unit 0x%x  sampler %u", state.activeTexture, state.sampler);
+    ImGui::Text("2d %u  3d %u  cube %u", state.texture2D, state.texture3D,
+        state.textureCube);
+    ImGui::Text("array %u  ms %u", state.texture2DArray, state.texture2DMS);
+    ImGui::Text("color %u type 0x%x lvl %u layer %u", state.colorName,
+        state.colorType, state.colorLevel, state.colorLayer);
+    ImGui::Text("depth %u type 0x%x lvl %u layer %u", state.depthName,
+        state.depthType, state.depthLevel, state.depthLayer);
+    ImGui::Text("group %s  msg %u  frame %llu",
+        state.group[0] ? state.group : "-", gX_RHI_Debug_MessageCount(),
+        (unsigned long long)state.frame);
+    if (ImGui::Button("Dump caps")) gX_RHI_Debug_DumpCaps("editor");
+    ImGui::SameLine();
+    if (ImGui::Button("Dump state")) gX_RHI_Debug_DumpState("editor");
+    ImGui::SameLine();
+    if (ImGui::Button("Dump buffers")) gX_RHI_Buffer_DebugDump("editor");
+    ImGui::TextDisabled("checks need validate; strict skips");
+    bool validate = g_rhiValidateEnabled ? true : false;
+    if (ImGui::Checkbox("validate", &validate))
+        g_rhiValidateEnabled = validate ? 1 : 0;
+    ImGui::SameLine();
+    bool strict = g_rhiValidateStrict ? true : false;
+    if (ImGui::Checkbox("strict", &strict))
+        g_rhiValidateStrict = strict ? 1 : 0;
+    ImGui::SameLine();
+    bool samplers = g_rhiValidateSamplers ? true : false;
+    if (ImGui::Checkbox("samplers", &samplers))
+        g_rhiValidateSamplers = samplers ? 1 : 0;
+    bool compute = g_rhiValidateCompute ? true : false;
+    if (ImGui::Checkbox("compute", &compute))
+        g_rhiValidateCompute = compute ? 1 : 0;
+    ImGui::SameLine();
+    bool trace = g_rhiCallTraceEnabled ? true : false;
+    if (ImGui::Checkbox("call trace", &trace))
+        g_rhiCallTraceEnabled = trace ? 1 : 0;
+    static gX_I1 traced = 0;
+    if (!traced) {
+        traced = 1;
+        gX_TraceLog(gX_LOG_NOTICE,
+            "GFX_RHI_PANEL: caps=%s gles=%d units=%d compute=%d ssbo=%d "
+            "owner=%d state=fbo=%u/%u program=%u vao=%u messages=%u",
+            caps ? (caps->isGLES ? "GLES" : "GL") : "?",
+            caps ? (gX_I32)caps->isGLES : -1,
+            caps ? caps->maxTextureUnits : -1,
+            caps ? (gX_I32)caps->hasCompute : -1,
+            caps ? (gX_I32)caps->hasSSBO : -1, (gX_I32)owned, state.drawFbo,
+            state.readFbo, state.program, state.vao,
+            gX_RHI_Debug_MessageCount());
+    }
+}
+#endif
+
 //opencode: v0.6.11 — viewport and buffer inspection controls make lighting
 //   and post-process problems observable without keyboard-only showcase binds.
 static gX_I0 gfx_debug_panel(gX_RendererGFX *gfx) {
+#if gX_ENABLE_RENDERER == 1 && !defined(GX_LEAN_RELEASE)
+    gfx_rhi_panel();
+#endif
     if (ImGui::CollapsingHeader("Viewport", ImGuiTreeNodeFlags_DefaultOpen)) {
         gX_I1 grid = gfx->state.SHOW_GRID ? 1 : 0;
         if (ImGui::Checkbox("grid", (bool *)&grid)) gfx->state.SHOW_GRID = grid ? 1 : 0;

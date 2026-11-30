@@ -30,6 +30,11 @@
 #ifndef RHI_BUF_H
 #define RHI_BUF_H
 
+//ai: GX-I171 — C++ editor include linkage for the debug buffer registry.
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include "../common/types.h"
 
 // --- VAO ---
@@ -65,5 +70,9 @@ gX_I1  gX_RHI_Buffer_TrackImageBind(gX_U32 texture, gX_U32 unit, gX_U32 access, 
 gX_I0  gX_RHI_Attrib_Pointer(gX_U32 index, gX_I32 size, gX_U32 type, gX_I1 normalized, gX_I32 stride, const void *pointer);
 gX_I0  gX_RHI_Attrib_Enable(gX_U32 index);
 gX_I0  gX_RHI_Attrib_Disable(gX_U32 index);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

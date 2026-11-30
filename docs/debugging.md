@@ -135,6 +135,14 @@ on-screen `gX_Msg` feed. Env hooks:
   call `gX_RHI_Debug_AssertThread`; a non-owner call is logged once and
   skipped. `gX_RHI_Debug_ThreadOwned()` exposes the same check without a GL
   call. Debug-only and compiled out of `GX_LEAN_RELEASE`.
+<!-- [ai: GX-I171 editor RHI panel.] -->
+- The GFX editor's Expert **Debug** lab opens with an **RHI state** section:
+  caps/backend, owner-thread status, the read-only live state snapshot,
+  message-ring count, `Dump caps` / `Dump state` / `Dump buffers` actions and
+  the validation, strict, sampler, compute and call-trace switches. The panel
+  uses only the read-only snapshot; the dumps append to the normal log.
+  `editor_host_check.py` runs the Expert Debug lab and rejects foreign-thread
+  calls or pending GL errors. Debug-only.
 - `GX_VALIDATE_SAMPLERS=1` (with `GX_VALIDATE` enabled) adds sampler checks:
   out-of-range unit, a missing expected target (2D/cube/array/3D/MS), a
   deleted texture, a float sampler on an integer format or the reverse, and a

@@ -36,6 +36,8 @@ GFX_DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
 GFX_PIPELINE = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
+GFX_EDITOR = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+EDITOR_HOST_GATE = (ROOT / "scripts/editor_host_check.py").read_text()
 
 
 class RhiBoundaryContract(unittest.TestCase):
@@ -232,6 +234,19 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("ownership_dump", gl33)
         self.assertIn("ownership_sentinel", gl33)
         self.assertIn("buffer-ownership", GL33_GATE.read_text())
+
+    def test_editor_rhi_panel(self):
+        self.assertIn("gfx_rhi_panel", GFX_EDITOR)
+        self.assertIn("GFX_RHI_PANEL:", GFX_EDITOR)
+        self.assertIn("gX_RHI_Debug_ThreadOwned", GFX_EDITOR)
+        self.assertIn("gX_RHI_Debug_CaptureState(&state)", GFX_EDITOR)
+        self.assertIn('gX_RHI_Buffer_DebugDump("editor")', GFX_EDITOR)
+        self.assertIn(
+            "#if gX_ENABLE_RENDERER == 1 && !defined(GX_LEAN_RELEASE)",
+            GFX_EDITOR)
+        self.assertIn('extern "C"', (ROOT / "src/rhi/rhi_buf.h").read_text())
+        self.assertIn("gfx-rhi-panel", EDITOR_HOST_GATE)
+        self.assertIn("GFX_RHI_PANEL:", EDITOR_HOST_GATE)
 
     def test_context_thread_ownership(self):
         for token in ("gX_RHI_Debug_ContextInit",

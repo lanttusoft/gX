@@ -229,6 +229,21 @@ The inspector keeps selection and the document/preset controls.
 `scripts/editor_host_check.py` pins the summon/close path, the suite mask and
 the unchanged dock geometry.
 
+## RHI state panel
+
+<!-- [ai: GX-I171 debugger surface in the Expert Debug lab.] -->
+
+The Expert **Debug** lab opens with an **RHI state** section. It shows the
+backend and GL/GLSL version, caps feature flags, whether the current thread
+owns the GL context, the read-only split-FBO/program/VAO/viewport/texture/
+attachment snapshot, the message-ring count and the active debug group. Buttons
+dump caps, live state or the buffer owner registry to the normal log, and
+checkboxes drive `GX_VALIDATE`, strict mode, sampler checks, compute preflight
+and call tracing. Sampler/compute checks require validation; strict mode skips
+rejected draws and dispatches. The section is debug-only and compiled out of
+`GX_LEAN_RELEASE`; `editor_host_check.py` runs the Expert Debug lab and rejects
+foreign-thread calls or pending GL errors.
+
 Presets can live outside the shipped tree: `GX_GFX_PRESET_DIR=<dir>` overrides
 the preset browser root (default `resources/tools`), and
 `GX_GFX_PRESET_SCAN=1` scans it at open and logs
