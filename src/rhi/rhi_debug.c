@@ -26,6 +26,7 @@
 
 //opencode: RHI Debug — GL_KHR_debug implementations.
 #include "rhi_debug.h"
+#include "rhi_caps.h"
 #include "rhi_gl.h"
 #include "rhi_event_log.h"
 #include "rhi_fbo.h"
@@ -254,11 +255,83 @@ static void GX_DebugCallback(GLenum source, GLenum type, GLuint id,
     }
 }
 
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label)
+{
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (!caps) return;
+    const gX_I8 *renderer = (const gX_I8 *)glGetString(GL_RENDERER);
+    const gX_I8 *vendor = (const gX_I8 *)glGetString(GL_VENDOR);
+    const gX_I8 *version = (const gX_I8 *)glGetString(GL_VERSION);
+    const gX_I8 *glsl = (const gX_I8 *)glGetString(GL_SHADING_LANGUAGE_VERSION);
+    GLint textureUnits = 0, combinedUnits = 0, vertexTextureUnits = 0;
+    GLint maxTexture = 0, maxCube = 0, maxRenderbuffer = 0;
+    GLint viewport[2] = {0, 0}, drawBuffers = 0, samples = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &textureUnits);
+    glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &combinedUnits);
+    glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &vertexTextureUnits);
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
+    glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &maxCube);
+    glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxRenderbuffer);
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport);
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawBuffers);
+    glGetIntegerv(GL_MAX_SAMPLES, &samples);
+    gX_I1 hasUbo = caps->isGLES ? caps->glMajor >= 3
+        : (caps->glMajor > 3 || (caps->glMajor == 3 && caps->glMinor >= 1));
+    GLint uboBindings = -1, uboBlock = -1;
+    GLint ssboBindings = -1, ssboBlock = -1, imageUnits = -1;
+    if (hasUbo) {
+        glGetIntegerv(GL_MAX_UNIFORM_BUFFER_BINDINGS, &uboBindings);
+        glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &uboBlock);
+    }
+    if (caps->hasSSBO) {
+        glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &ssboBindings);
+        glGetIntegerv(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &ssboBlock);
+    }
+    if (caps->hasCompute) {
+        glGetIntegerv(GL_MAX_IMAGE_UNITS, &imageUnits);
+    }
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS label=%s backend=%s version=%s renderer=%s vendor=%s "
+        "glsl=%s", label ? label : "?", caps->isGLES ? "GLES" : "GL",
+        version ? version : "?", renderer ? renderer : "?",
+        vendor ? vendor : "?", glsl ? glsl : "?");
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS limits textureUnits=%d combined=%d vertexTexture=%d "
+        "textureSize=%d cubeSize=%d renderbuffer=%d viewport=%dx%d "
+        "drawBuffers=%d samples=%d anisotropy=%.2f", textureUnits,
+        combinedUnits, vertexTextureUnits, maxTexture, maxCube,
+        maxRenderbuffer, viewport[0], viewport[1], drawBuffers, samples,
+        caps->maxAnisotropy);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS limits uboBindings=%d uboBlock=%d ssboBindings=%d "
+        "ssboBlock=%d imageUnits=%d", uboBindings, uboBlock, ssboBindings,
+        ssboBlock, imageUnits);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "RHI_CAPS hardware gles=%d fbo=%d transformFeedback=%d "
+        "tessellation=%d subroutine=%d programBinary=%d bindless=%d "
+        "multiDraw=%d compute=%d ssbo=%d cubeArray=%d geometry=%d ms=%d "
+        "instancing=%d immutable=%d layered=%d bptc=%d rgtc=%d",
+        (gX_I32)caps->isGLES, (gX_I32)caps->hasFBO,
+        (gX_I32)caps->hasTransformFeedback, (gX_I32)caps->hasTessellation,
+        (gX_I32)caps->hasShaderSubroutine, (gX_I32)caps->hasProgramBinary,
+        (gX_I32)caps->hasBindless, (gX_I32)caps->hasMultiDrawIndirect,
+        (gX_I32)caps->hasCompute, (gX_I32)caps->hasSSBO,
+        (gX_I32)caps->hasCubeMapArray, (gX_I32)caps->hasGeometryShaders,
+        (gX_I32)caps->hasMSTexture, (gX_I32)caps->hasInstancing,
+        (gX_I32)caps->hasImmutableStorage, (gX_I32)caps->hasLayeredShadows,
+        (gX_I32)caps->hasBPTC, (gX_I32)caps->hasRGTC);
+}
+#endif
+
 gX_I0 gX_RHI_Debug_Init(gX_I0)
 {
     static gX_I1 initialized = 0;
     if (initialized) return;
     initialized = 1;
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_DUMP_CAPS")) gX_RHI_Debug_DumpCaps("startup");
+#endif
     if (gX_RHI_Debug_HasKHR()) {
         glEnable(GL_DEBUG_OUTPUT);
         glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
@@ -660,8 +733,11 @@ gX_I0 gX_RHI_Debug_CaptureState(gX_RHI_DebugSnapshot *out)
     out->textureCube = (gX_U32)value;
     glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &value);
     out->texture2DArray = (gX_U32)value;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D_MULTISAMPLE, &value);
-    out->texture2DMS = (gX_U32)value;
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (caps && caps->hasMSTexture) {
+        glGetIntegerv(GL_TEXTURE_BINDING_2D_MULTISAMPLE, &value);
+        out->texture2DMS = (gX_U32)value;
+    }
     if (out->drawFbo != 0) {
         gX_Debug_Attachment(GL_COLOR_ATTACHMENT0, &out->colorName,
             &out->colorType, &out->colorLevel, &out->colorLayer);

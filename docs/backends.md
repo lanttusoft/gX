@@ -117,6 +117,9 @@ Independent of the candidate:
 - `src/rhi/rhi_buf.c:25` says software-VAO emulation "must be implemented
   at GLES port time". ES 3.0 has core VAOs (and `glad_gles2.h` carries the
   OES entry points); the note is over-conservative for an ES3 target.
+- `GX_DUMP_CAPS=1` / `gX_RHI_Debug_DumpCaps` now reports the live backend,
+  limits and feature flags for this study. It is evidence, not a loader; the
+  ES core-symbol gap above remains the first porting task.
 - The ES/Vulkan shader dump handlers in `src/main.c` are retained but
   unreachable (not registered in `src/main_parse.c`) — already recorded in
   `docs/lean_reassessment.md`; it is the one live CLI decision this study

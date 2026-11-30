@@ -233,6 +233,20 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("ownership_sentinel", gl33)
         self.assertIn("buffer-ownership", GL33_GATE.read_text())
 
+    def test_capability_report_and_portability_guards(self):
+        for token in ("gX_RHI_Debug_DumpCaps", "GX_DUMP_CAPS",
+                      "RHI_CAPS hardware gles=",
+                      "hasMSTexture"):
+            self.assertIn(token, RHI_DEBUG)
+        for token in ("isGLES", "caps->hasSSBO"):
+            self.assertIn(token, RHI_BUF)
+        for token in ("hasCompute", "hasSSBO",
+                      "glGetProgramInterfaceiv"):
+            self.assertIn(token, RHI_VALIDATE)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn('gX_RHI_Debug_DumpCaps("fixture_caps")', gl33)
+        self.assertIn("caps-report", GL33_GATE.read_text())
+
     def test_compute_dispatch_ownership(self):
         for token in ("gX_RHI_Validate_Compute", "RHI_VALIDATE: compute",
                       "GL_SHADER_STORAGE_BLOCK", "GL_BUFFER_DATA_SIZE",

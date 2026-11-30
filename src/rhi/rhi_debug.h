@@ -54,6 +54,15 @@ gX_I0 gX_RHI_Debug_PopGroup(gX_I0);
 //    The return is borrowed static storage, valid until the next push.
 const gX_I8 *gX_RHI_Debug_CurrentGroup(gX_I0);
 
+// ─── Read-only capability report ───
+//ai: GX-I171 — one-shot GL/GLES version, limits and feature report for the
+//    debugger and the portability audit. GX_DUMP_CAPS=1 dumps at startup.
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_RHI_Debug_DumpCaps(const gX_I8 *label);
+#else
+#define gX_RHI_Debug_DumpCaps(label) ((gX_I0)0)
+#endif
+
 // ─── Opt-in call trace (GX_GL_CALL_TRACE=1) ───
 //ai: GX-I171 — a compact call-scope token joined to the existing event ring.
 //    GX_GL_CALL_TRACE arms it independently of the GL callback. The first

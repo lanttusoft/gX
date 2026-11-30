@@ -363,4 +363,13 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   `GX_LEAN_RELEASE`; lean remains 4,192,847 B / 2,704,128 B because the
   uncalled hook was already garbage-collected.
 
-Remaining from the audit: GLES/portability.
+- **2026-11-30 — capability report and MS guard.** `GX_DUMP_CAPS=1` /
+  `gX_RHI_Debug_DumpCaps(label)` reports GL/GLES version, renderer, vendor,
+  GLSL, texture/UBO/SSBO/image limits, anisotropy and every caps feature flag.
+  The read-only state snapshot now queries the 2D-multisample binding only when
+  `hasMSTexture` is set, avoiding an ES 3.0 invalid pname. The GL 3.3 gate
+  checks the report's `gles=0` feature line. This is evidence for the
+  portability audit, not a working GLES port; `docs/backends.md` still records
+  the loader/core-symbol gap.
+
+Remaining from the audit: GLES loader/context port.

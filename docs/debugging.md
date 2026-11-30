@@ -125,6 +125,11 @@ on-screen `gX_Msg` feed. Env hooks:
   leaves integer uniforms untouched, and restores the previously bound
   program. It is a deliberately destructive debug hook for NaN-detector tests;
   debug-only and compiled out of `GX_LEAN_RELEASE`.
+- `GX_DUMP_CAPS=1` dumps a one-shot `RHI_CAPS` report at debug init:
+  GL/GLES version, renderer/vendor/GLSL, texture/UBO/SSBO/image limits,
+  anisotropy, and the full hardware/extension feature flag set (not the
+  selected GL level). `gX_RHI_Debug_DumpCaps(label)` does the same on demand.
+  This is a report, not a GLES port claim.
 - `GX_VALIDATE_SAMPLERS=1` (with `GX_VALIDATE` enabled) adds sampler checks:
   out-of-range unit, a missing expected target (2D/cube/array/3D/MS), a
   deleted texture, a float sampler on an integer format or the reverse, and a

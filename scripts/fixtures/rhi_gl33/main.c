@@ -1048,6 +1048,7 @@ int main(void)
     EXPECT(caps && caps->glMajor == 3 && caps->glMinor == 3,
         "caps report %d.%d", caps ? caps->glMajor : -1,
         caps ? caps->glMinor : -1);
+    gX_RHI_Debug_DumpCaps("fixture_caps");
 
     test_sampler_transitions(caps->maxAnisotropy);
     test_state_roundtrip();
