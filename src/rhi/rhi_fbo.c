@@ -437,7 +437,11 @@ gX_I0 gX_RHI_ClearColor(gX_F32 r, gX_F32 g, gX_F32 b, gX_F32 a) {
 }
 
 gX_I0 gX_RHI_ClearDepth(gX_F64 depth) {
+#if defined(GX_GLES)
+    glClearDepthf((GLfloat)depth);
+#else
     glClearDepth(depth);
+#endif
 }
 
 gX_I0 gX_RHI_FBO_AttachLayer(gX_U32 texId, gX_I32 attachment, gX_I32 level, gX_I32 layer) {

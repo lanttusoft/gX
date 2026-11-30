@@ -408,6 +408,19 @@ gX_I0 gX_RendererGFX_Weather_Update(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Weather *weather = &gfx->weather;
     if (!gfx->state.ENABLE_SNOWFALL && !gfx->state.ENABLE_RAIN && !gfx->state.ENABLE_FOGSPRITE) { weather->activeCount = 0; weather->rainActive = 0; weather->fogActive = 0; return; }
+    if (gX_RHI_GetCaps()->isGLES)
+    {
+        //ai: GX-I171 — weather/rain/fog still load raw desktop GLSL outside
+        //    the shared ES shader preprocessor. Keep the routes off until they
+        //    move behind it.
+        if (!weather->loaded)
+        {
+            weather->loaded = 1;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "Weather: ES route unavailable — disabled");
+        }
+        return;
+    }
     if (gfx->state.ENABLE_SNOWFALL && !weather->loaded && maindata.backendLoaded)
     {
         weather->vao = gX_RHI_VAO_Create("weather_vao");

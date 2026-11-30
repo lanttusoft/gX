@@ -1,4 +1,9 @@
 #version 330
+#if defined(GX_GLSL_ES)
+#define GX_UNIFORM_LOC(n)
+#else
+#define GX_UNIFORM_LOC(n) layout(location = n)
+#endif
 #extension GL_ARB_explicit_uniform_location : require
 //opencode: v0.1.38 - velocity buffer vertex stage (per-pixel motion vectors).
 //   Carries current/previous clip coordinates to the fragment stage so their
@@ -14,10 +19,10 @@
 
 in vec3 vertexPosition;
 
-layout(location = 0) uniform mat4 matCurrVP;      //opencode: current unjittered view-projection
-layout(location = 4) uniform mat4 matPrevVP;      //opencode: previous frame unjittered VP
-layout(location = 8) uniform mat4 gX_ModelMatrix;
-layout(location = 12) uniform mat4 uPrevModel;     //opencode: previous frame model transform
+GX_UNIFORM_LOC(0) uniform mat4 matCurrVP;      //opencode: current unjittered view-projection
+GX_UNIFORM_LOC(4) uniform mat4 matPrevVP;      //opencode: previous frame unjittered VP
+GX_UNIFORM_LOC(8) uniform mat4 gX_ModelMatrix;
+GX_UNIFORM_LOC(12) uniform mat4 uPrevModel;     //opencode: previous frame model transform
 
 //opencode: clip varyings preserve the perspective-correct surface point across
 //   large triangles; interpolating already-divided UV deltas creates false flow.

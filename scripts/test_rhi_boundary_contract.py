@@ -40,6 +40,12 @@ TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 GFX_EDITOR = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
 EDITOR_HOST_GATE = (ROOT / "scripts/editor_host_check.py").read_text()
+CMAKE = (ROOT / "CMakeLists.txt").read_text()
+RHI_GL = (ROOT / "src/rhi/rhi_gl.h").read_text()
+SHADER_COMPILER = (ROOT / "src/common/shader_compiler.c").read_text()
+WRAPPERS = (ROOT / "src/wrappers/wrappers.c").read_text()
+GLES_GATE = (ROOT / "scripts/rhi_gles_check.py").read_text()
+GLES_FIXTURE = (ROOT / "scripts/fixtures/rhi_gles/main.c").read_text()
 
 
 class RhiBoundaryContract(unittest.TestCase):
@@ -299,6 +305,27 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("has no buffer", gate)
         self.assertIn("size=4 < required=16", gate)
         self.assertIn("is unbound", gate)
+
+    def test_gles_loader_and_context(self):
+        for token in ("option(GX_GLES", 'set(OPENGL_VERSION "ES 3.0"',
+                      "external/glad_gles32/src/gles2.c",
+                      "external/glad_gles32/include",
+                      "-include glad/gles2.h"):
+            self.assertIn(token, CMAKE)
+        for token in ("#include <glad/gles2.h>",
+                      "GX_RHI_GL_DEBUG_AVAILABLE",
+                      "GLAD_GL_ES_VERSION_3_2"):
+            self.assertIn(token, RHI_GL)
+        for token in ("GX_GLSL_ES", "precision highp usampler2D",
+                      "#define GX_GLSL_LEGACY 0"):
+            self.assertIn(token, SHADER_COMPILER)
+        self.assertIn("windowed GLES is disabled", WRAPPERS)
+        self.assertIn("gX_Shader_Compiler_SetESMode(1)", MAIN_LOAD)
+        self.assertIn("EGL_PLATFORM_SURFACELESS_MESA", GLES_FIXTURE)
+        self.assertIn("gladLoadGLES2", GLES_FIXTURE)
+        self.assertIn("surfaceless", GLES_GATE)
+        self.assertIn("rhi-gles-check", self.makefile)
+        self.assertIn("[gate.rhi-gles]", self.gates)
 
     def test_object_label_fallbacks(self):
         self.assertIn("gX_RHI_Debug_LabelKind", RHI_DEBUG)

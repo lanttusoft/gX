@@ -1546,6 +1546,10 @@ gX_I0 gX_RendererGFX_Planar_DepthCleanup(gX_RendererGFX *gfx)
 //ai: GX-I168 — sample each filled plane's capture depth and report its range.
 static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
 {
+#if defined(GX_GLES)
+    (void)gfx;
+    return;
+#else
     if (!getenv("GX_T_PLANAR_DEPTH_STATS")) return;
     GLint previousTexture = 0;
     GLint previousActive = GL_TEXTURE0;
@@ -1633,6 +1637,7 @@ static gX_I0 gfx_planar_depth_stats(gX_RendererGFX *gfx)
     }
     glBindTexture(GL_TEXTURE_2D, (GLuint)previousTexture);
     glActiveTexture((GLenum)previousActive);
+#endif
 }
 
 gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)

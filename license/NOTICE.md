@@ -57,6 +57,11 @@ gX, per their respective licenses.
   borrowed/adapted raylib code; covered by the raylib license above.
 
 ### Directly vendored
+- glad 2.0.8 generated GLES 3.2 loader — `(WTFPL OR CC0-1.0) AND Apache-2.0`
+  — `external/glad_gles32/`, generated with `--api=gles2=3.2` plus
+  `GL_EXT_disjoint_timer_query`, `GL_EXT_texture_filter_anisotropic` and
+  `GL_KHR_debug`; full Apache-2.0 text and generation notes in
+  `license/glad_gles32/`. Used only by the opt-in `GX_GLES` target.
 - Dear ImGui v1.92.8 WIP (imgui core + tables/draw/widgets, imgui_internal.h,
   imconfig.h, imstb_rectpack/textedit/truetype) — MIT, Omar Cornut
   (2014-2026) — `src/tools/imgui/`, full license: `license/imgui/LICENSE`

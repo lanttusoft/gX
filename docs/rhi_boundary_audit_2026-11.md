@@ -404,4 +404,22 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   generated FBOs, renderbuffers and queries, and checks the native debug-group
   stack depth. `RHI_LABELS: PASS` is part of the `rhi-compute` witness.
 
-Remaining from the audit: GLES loader/context port.
+- **2026-11-30 — headless GLES loader/context.** The opt-in `GX_GLES`
+  profile builds raylib ES 3.0 with the generated glad 2.0.8 `gles2=3.2`
+  loader, switches `rhi_gl.h` to the ES header/loader, enables the ES shader
+  rewrite from `caps->isGLES`, and guards desktop-only calls (multisample
+  storage, depth clear, polygon mode, cube-map-seamless, LOD bias, depth
+  probe, debug-output branch, compute/SSBO). The ES shader rewrite supplies
+  default precision, `GX_GLSL_LEGACY=0`, `GX_GLSL_ES=1`, and ES macros that
+  suppress desktop uniform locations; `lens.frag`/`background_new.frag`
+  gained ES-conformant local expressions. Windowed ES is explicitly disabled
+  in startup: NVIDIA/Xwayland reset KWin with a windowed ES context
+  (`EGL_BAD_CONTEXT` in the journal), so the program must not create an ES
+  window (P0 external-effect boundary). `make rhi-gles-check` compiles and
+  runs a **headless EGL surfaceless** fixture on Mesa llvmpipe, pins the Mesa
+  EGL vendor, checks the actual ES 3.2 software renderer, and proves RHI
+  texture/FBO/VAO/shader/readback. It has no X11/Wayland/display access.
+
+Remaining from the audit: mobile/Web ES platform membrane, a safe windowed
+context path proven not to affect the compositor, ES 3.0-only hardware and
+real-device validation; the headless desktop loader/context gap is closed.

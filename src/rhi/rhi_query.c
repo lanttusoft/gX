@@ -40,8 +40,13 @@ gX_I1 gX_RHI_Query_IsAvailable(gX_U32 target)
         case GL_TIME_ELAPSED:
             return (gX_I1)(GLAD_GL_ARB_timer_query != 0);
         case GL_ANY_SAMPLES_PASSED:
-        case GL_SAMPLES_PASSED:
             return (gX_I1)(GLAD_GL_VERSION_3_3 != 0 || GLAD_GL_ARB_occlusion_query2 != 0);
+        case GL_SAMPLES_PASSED:
+#if defined(GX_GLES)
+            return 0;
+#else
+            return (gX_I1)(GLAD_GL_VERSION_3_3 != 0 || GLAD_GL_ARB_occlusion_query2 != 0);
+#endif
         default:
             return 0;
     }
@@ -92,12 +97,21 @@ gX_I0 gX_RHI_Query_End(gX_U32 target, gX_U32 queryId)
 gX_I1 gX_RHI_Query_GetResult(gX_U32 queryId, gX_U64 *result)
 {
     if (queryId == 0 || !result) return 0;
+#if defined(GX_GLES)
+    GLuint available = 0;
+    glGetQueryObjectuiv((GLuint)queryId, GL_QUERY_RESULT_AVAILABLE, &available);
+    if (!available) return 0;
+    GLuint val = 0;
+    glGetQueryObjectuiv((GLuint)queryId, GL_QUERY_RESULT, &val);
+    *result = (gX_U64)val;
+#else
     GLint available = 0;
     glGetQueryObjectiv((GLuint)queryId, GL_QUERY_RESULT_AVAILABLE, &available);
     if (!available) return 0;
     GLuint64 val = 0;
     glGetQueryObjectui64v((GLuint)queryId, GL_QUERY_RESULT, &val);
     *result = (gX_U64)val;
+#endif
     return 1;
 }
 

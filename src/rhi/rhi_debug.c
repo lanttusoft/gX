@@ -389,6 +389,7 @@ gX_I0 gX_RHI_Debug_Init(gX_I0)
     //   raylib backend the same way the 4.3 callback does on GLFW — the GLFW
     //   error audit (28K errors/run) was only possible because GLFW had a
     //   callback; raylib was blind to the same bugs.
+#if !defined(GX_GLES)
     if (GLAD_GL_ARB_debug_output) {
         //ai: GX-I171 — ARB_debug_output has no GL_DEBUG_OUTPUT or NOTIFICATION
         //    severity; enabling/filtering with KHR-only enums queues
@@ -398,6 +399,7 @@ gX_I0 gX_RHI_Debug_Init(gX_I0)
         gX_TraceLog(gX_LOG_INFO, "RHI_DEBUG: GL_ARB_debug_output initialized (raylib GL 3.3)");
         return;
     }
+#endif
     gX_TraceLog(gX_LOG_INFO, "RHI_DEBUG: no GL debug callback available — GL errors invisible");
 }
 
@@ -407,7 +409,8 @@ gX_I1 gX_RHI_Debug_HasKHR(gX_I0)
     //   under GL_VERSION_4_3 (no GLAD_GL_KHR_debug symbol), so a 4.3 check is
     //   required to avoid NULL function pointers. GLFW backend requests 4.3+,
     //   so labels/debug groups work there; on raylib's GL 3.3 they no-op.
-    return (gX_I1)(GLAD_GL_VERSION_4_3 != 0);
+    //ai: GX-I171 — GLES 3.2 has the same core debug entry points.
+    return (gX_I1)GX_RHI_GL_DEBUG_AVAILABLE;
 }
 
 gX_I0 gX_RHI_Debug_PushGroup(const gX_I8 *name)
@@ -420,7 +423,7 @@ gX_I0 gX_RHI_Debug_PushGroup(const gX_I8 *name)
             (const char *)safe);
     }
     s_debugGroupDepth++;
-    if (GLAD_GL_VERSION_4_3 && native)
+    if (GX_RHI_GL_DEBUG_AVAILABLE && native)
         glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, safe);
 }
 
@@ -428,7 +431,7 @@ gX_I0 gX_RHI_Debug_PopGroup(gX_I0)
 {
     if (s_debugGroupDepth == 0) return;
     s_debugGroupDepth--;
-    if (GLAD_GL_VERSION_4_3
+    if (GX_RHI_GL_DEBUG_AVAILABLE
         && s_debugGroupDepth < GX_RHI_DEBUG_GROUP_MAX)
         glPopDebugGroup();
 }
@@ -841,7 +844,7 @@ static const gX_I8 *gX_RHI_Debug_LabelKind(gX_U32 glEnum)
 
 gX_I0 gX_RHI_Debug_Label(gX_U32 identifier, gX_U32 glEnum, const gX_I8 *label)
 {
-    if (!GLAD_GL_VERSION_4_3 || identifier == 0) return;
+    if (!GX_RHI_GL_DEBUG_AVAILABLE || identifier == 0) return;
 #ifndef GX_LEAN_RELEASE
     gX_I8 fallback[64];
     if (!label || !label[0]) {

@@ -544,6 +544,8 @@ gX_I32 gX_Load(gX_I0) {
     // shader loading.
     {
         const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+        if (caps && caps->isGLES)
+            gX_Shader_Compiler_SetESMode(1);
         gX_I32 legacy = gX_RHI_Shader_LegacyGLSL();
         gX_Shader_Compiler_SetDesktopLegacyGLSL(legacy);
         if (legacy) {

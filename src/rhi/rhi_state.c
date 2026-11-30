@@ -65,7 +65,11 @@ static void gX_PrimeCapCache(gX_I0) {
     g_capCache[2].cap = GL_CULL_FACE;       g_capCache[2].enabled = glIsEnabled(GL_CULL_FACE);
     g_capCache[3].cap = GL_SCISSOR_TEST;    g_capCache[3].enabled = glIsEnabled(GL_SCISSOR_TEST);
     g_capCache[4].cap = GL_STENCIL_TEST;    g_capCache[4].enabled = glIsEnabled(GL_STENCIL_TEST);
+#if defined(GX_GLES)
+    g_capCache[5].cap = GL_FRAMEBUFFER_SRGB; g_capCache[5].enabled = 0;
+#else
     g_capCache[5].cap = GL_FRAMEBUFFER_SRGB; g_capCache[5].enabled = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+#endif
     g_capCacheValid = 1;
 }
 
@@ -91,6 +95,10 @@ gX_I0 gX_RHI_InvalidateCaches(gX_I0) {
 
 gX_I0 gX_RHI_Enable(gX_U32 cap)
 {
+#if defined(GX_GLES)
+    if (cap == gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS
+        || cap == gX_RHI_PROGRAM_POINT_SIZE) return;
+#endif
     if (!g_capCacheValid) gX_PrimeCapCache();
     gX_I1 *cached = gX_FindCapCache(cap);
     if (cached) {
@@ -102,6 +110,10 @@ gX_I0 gX_RHI_Enable(gX_U32 cap)
 
 gX_I0 gX_RHI_Disable(gX_U32 cap)
 {
+#if defined(GX_GLES)
+    if (cap == gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS
+        || cap == gX_RHI_PROGRAM_POINT_SIZE) return;
+#endif
     if (!g_capCacheValid) gX_PrimeCapCache();
     gX_I1 *cached = gX_FindCapCache(cap);
     if (cached) {
@@ -113,6 +125,10 @@ gX_I0 gX_RHI_Disable(gX_U32 cap)
 
 gX_I1 gX_RHI_IsEnabled(gX_U32 cap)
 {
+#if defined(GX_GLES)
+    if (cap == gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS
+        || cap == gX_RHI_PROGRAM_POINT_SIZE) return 1;
+#endif
     gX_I1 val = (gX_I1)glIsEnabled(cap);
     if (!g_capCacheValid) gX_PrimeCapCache();
     gX_I1 *cached = gX_FindCapCache(cap);
@@ -238,6 +254,11 @@ gX_I0 gX_RHI_Depth_Func(gX_U32 func)
 
 gX_I0 gX_RHI_PolygonMode(gX_U32 face, gX_U32 mode)
 {
+#if defined(GX_GLES)
+    (void)face;
+    (void)mode;
+    return;
+#else
     //opencode: glPolygonMode is desktop-only — GLES has no wireframe mode
     //   (always fill). No-op on ES so wireframe debug rendering degrades
     //   gracefully instead of leaving GL_INVALID_ENUM errors.
@@ -246,6 +267,7 @@ gX_I0 gX_RHI_PolygonMode(gX_U32 face, gX_U32 mode)
     if (mode == g_cachePolyMode[idx]) return;
     g_cachePolyMode[idx] = mode;
     glPolygonMode((GLenum)face, (GLenum)mode);
+#endif
 }
 
 gX_I0 gX_RHI_ReadPixelsDoneFlag(gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h,
@@ -325,7 +347,12 @@ gX_I32 gX_RHI_DumpState(gX_I8 *buf, gX_U64 bufSize, const gX_I8 *label)
     gX_RHI_GetIntegerv(GL_COLOR_WRITEMASK, colorMask);
     gX_RHI_GetIntegerv(GL_ACTIVE_TEXTURE, &activeTexUnit);
     gX_RHI_GetIntegerv(GL_TEXTURE_BINDING_2D, &tex0binding);
+#if defined(GX_GLES)
+    polyMode[0] = GL_FILL;
+    polyMode[1] = GL_FILL;
+#else
     gX_RHI_GetIntegerv(GL_POLYGON_MODE, polyMode);
+#endif
 
     gX_I1 depthTest = gX_RHI_IsEnabled(GL_DEPTH_TEST);
     gX_I1 blend     = gX_RHI_IsEnabled(GL_BLEND);

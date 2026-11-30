@@ -616,6 +616,17 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
     gX_I32 W, gX_I32 H, gX_Matrix invVP, gX_Matrix curVP, gX_F32 hillAmp,
     const gX_I8 *tag)
 {
+#if defined(GX_GLES)
+    (void)gfx;
+    (void)readFbo;
+    (void)W;
+    (void)H;
+    (void)invVP;
+    (void)curVP;
+    (void)hillAmp;
+    (void)tag;
+    return;
+#else
     if (W <= 0 || H <= 0) return;
     if (W > 0 && H > 0) {
         gX_F32 *depth = (gX_F32 *)malloc((size_t)((gX_U64)W * (gX_U64)H * sizeof(gX_F32)));
@@ -970,6 +981,7 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
         }
     }
     return;
+#endif
 }
 
 gX_I0 gX_RendererGFX_Terrain_Draw(gX_RendererGFX *gfx)

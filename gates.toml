@@ -1581,6 +1581,16 @@ requires = ["display"]
 inputs = ["scripts/rhi_compute_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_compute/main.c", "src/rhi/gl_draw.c", "src/rhi/rhi_buf.c", "src/rhi/rhi_buf.h", "src/rhi/rhi_caps.c", "src/rhi/rhi_caps.h", "src/rhi/rhi_debug.c", "src/rhi/rhi_debug.h", "src/rhi/rhi_fbo.c", "src/rhi/rhi_fbo.h", "src/rhi/rhi_query.c", "src/rhi/rhi_query.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "src/rhi/rhi_validate.c", "src/rhi/rhi_validate.h"]
 description = "A hidden GL 4.3 context compiles a compute shader with one SSBO and one image; valid dispatch passes, unbound/too-small SSBO and unbound image are reported and skipped, and the GL error queue stays clean."
 
+#ai: GX-I171 — Linux desktop GLES 3.x loader/context on Xvfb + Mesa.
+[gate.rhi-gles]
+script = "rhi_gles_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "never"
+inputs = ["scripts/rhi_gles_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_gles/main.c", "CMakeLists.txt", "external/glad_gles32/include/glad/gles2.h", "external/glad_gles32/include/KHR/khrplatform.h", "external/glad_gles32/src/gles2.c", "license/glad_gles32/LICENSE", "license/glad_gles32/README.md", "src/rhi/rhi_gl.h", "src/rhi/rhi_state.c", "src/rhi/rhi_fbo.c", "src/rhi/rhi_tex.c", "src/rhi/rhi_query.c", "src/rhi/rhi_debug.c", "src/rhi/rhi_bindless.c", "src/rhi/rhi_depth_probe_stub.c", "src/common/shader_compiler.c", "src/main_load.c", "src/renderer/gfx/weather.c", "src/renderer/gfx/particle.c", "src/renderer/gfx/gl_level.c"]
+description = "Build the generated GLES loader and run a headless EGL surfaceless ES 3.2 fixture on Mesa software; require texture/FBO/shader/readback evidence and no window or display contact."
+
 #ai: GX-I173 phase 3 — opt-in planar A->B terminal screen-space fallback.
 [gate.planar-ssr-fallback]
 script = "planar_ssr_fallback_check.py"

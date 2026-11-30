@@ -783,6 +783,16 @@ static gX_I1 preprocessFile(
         ifDefines[ifDefineCount].val = 1;
         ifDefineCount++;
     }
+    if (gX_Shader_Compiler_esMode
+        && ifDefineCount + 2 <= GX_IF_MAX_DEFINES)
+    {
+        strcpy(ifDefines[ifDefineCount].name, "GX_GLSL_LEGACY");
+        ifDefines[ifDefineCount].val = 0;
+        ifDefineCount++;
+        strcpy(ifDefines[ifDefineCount].name, "GX_GLSL_ES");
+        ifDefines[ifDefineCount].val = 1;
+        ifDefineCount++;
+    }
     #define GX_IF_STACK_MAX 32
     gX_I1 ifActive[GX_IF_STACK_MAX];
     gX_I1 elseTaken[GX_IF_STACK_MAX];
@@ -1007,11 +1017,17 @@ static gX_I1 preprocessFile(
                 static const gX_I8 kESPrecision[] =
                     "precision highp float;\n"
                     "precision highp int;\n"
+                    "precision highp sampler2D;\n"
+                    "precision highp samplerCube;\n"
                     "precision highp sampler2DArray;\n"
                     "precision highp sampler3D;\n"
                     "precision highp sampler2DShadow;\n"
                     "precision highp samplerCubeShadow;\n"
-                    "precision highp sampler2DArrayShadow;\n";
+                    "precision highp sampler2DArrayShadow;\n"
+                    "precision highp usampler2D;\n"
+                    "precision highp isampler2D;\n"
+                    "#define GX_GLSL_LEGACY 0\n"
+                    "#define GX_GLSL_ES 1\n";
                 bufferAppend(out, kESPrecision, sizeof(kESPrecision) - 1);
                 //opencode: emit #line to the line after #version to keep error
                 //   line numbers aligned with the original source

@@ -9,9 +9,6 @@ uniform sampler2D tex0;
 
 out vec4 finalColor;
 
-float asp = res.x/res.y;
-const float pi = 3.141592;
-
 void main() {
     vec2 screencenter = vec2(0.5,0.5);
     vec2 screencoord = vec2(1.0,1.0)*(gl_FragCoord.xy/res);
@@ -54,9 +51,9 @@ void main() {
     normal.z = max(1.0-sqrt(nx*nx+ny*ny),0.0);
     float refindex = 1.05;
     ray.xy -= (box.xy+vec2(0.5*box.z,-0.5*box.w))/res.xy;
-    vec3 coord_r = refract(ray,normalize(normal),1/(refindex+0.0));
-    vec3 coord_g = refract(ray,normalize(normal),1/(refindex+0.001));
-    vec3 coord_b = refract(ray,normalize(normal),1/(refindex+0.002));
+    vec3 coord_r = refract(ray,normalize(normal),1.0/(refindex+0.0));
+    vec3 coord_g = refract(ray,normalize(normal),1.0/(refindex+0.001));
+    vec3 coord_b = refract(ray,normalize(normal),1.0/(refindex+0.002));
     coord_r.xy += (box.xy+vec2(0.5*box.z,-0.5*box.w))/res.xy;
     coord_g.xy += (box.xy+vec2(0.5*box.z,-0.5*box.w))/res.xy;
     coord_b.xy += (box.xy+vec2(0.5*box.z,-0.5*box.w))/res.xy;

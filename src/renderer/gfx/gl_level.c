@@ -121,6 +121,13 @@ static gX_I0 gX_GL_UpdateFlags(gX_I32 lvl)
     gX_GL.hasMSTexture         = (lvl >= msaaTextureLevel) && caps->hasMSTexture;
     gX_GL.hasInstancing        = (lvl >= instancingLevel) && caps->hasInstancing;
     gX_GL.hasLayeredShadows    = (lvl >= GX_GL_LEVEL_430) && caps->hasLayeredShadows;
+    if (caps->isGLES)
+    {
+        //ai: GX-I171 — the engine's compute/SSBO programs are desktop GLSL
+        //    430; the ES 3.x loader does not claim that profile.
+        gX_GL.hasCompute = 0;
+        gX_GL.hasSSBO = 0;
+    }
 }
 
 gX_I32 gX_GL_SetLevel(gX_I32 newLevel)

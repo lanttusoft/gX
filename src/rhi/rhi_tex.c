@@ -435,6 +435,9 @@ gX_I32 gX_RHI_Tex_GetParam(gX_U32 texId, gX_I32 target, gX_I32 pname) {
 }
 
 gX_F32 gX_RHI_Tex_GetParamf(gX_U32 texId, gX_I32 target, gX_I32 pname) {
+#if defined(GX_GLES)
+    if (pname == gX_RHI_TEXTURE_LOD_BIAS) return 0.0f;
+#endif
     GLfloat value = 0.0f;
     GLint previous = 0;
     gX_U32 binding = gX_TexBindingPname(target);
@@ -488,8 +491,13 @@ gX_U32 gX_RHI_Tex_CreateMultisample(gX_U32 samples, gX_I32 internalFormat,
     gX_U32 tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, tex);
+#if defined(GX_GLES)
+    glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, (gX_I32)samples,
+        (GLenum)internalFormat, (gX_I32)w, (gX_I32)h, GL_TRUE);
+#else
     glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, (gX_I32)samples,
         (GLenum)internalFormat, (gX_I32)w, (gX_I32)h, GL_TRUE);
+#endif
     //opencode: NO tex params for MSAA — GL_TEXTURE_MIN_FILTER/MAG_FILTER
     //   are invalid for GL_TEXTURE_2D_MULTISAMPLE (generates GL_INVALID_ENUM).
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
@@ -517,6 +525,9 @@ gX_I0 gX_RHI_Tex_Upload(gX_U32 texId, gX_I32 target, gX_I32 level,
 }
 
 gX_I0 gX_RHI_Tex_Paramf(gX_U32 texId, gX_I32 target, gX_I32 pname, gX_F32 param) {
+#if defined(GX_GLES)
+    if (pname == gX_RHI_TEXTURE_LOD_BIAS) return;
+#endif
     gX_RHI_Validate_SamplerDirty();
     if (texId) glBindTexture((gX_U32)target, texId);
     glTexParameterf(target, pname, param);

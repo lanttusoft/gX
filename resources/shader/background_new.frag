@@ -97,9 +97,6 @@ uniform vec2 modulo =           vec2(1.0,1.0);
 
 out vec4 finalColor;
 
-float asp = res.x/res.y;
-float tex0asp = tex0res.x/tex0res.y;
-float tex2asp = tex2res.x/tex2res.y; //opencode: second layer aspect ratio
 const float pi = 3.14159265358979323846;
 
 //opencode: added quadratic term — quad*coord4² outside sin
@@ -173,7 +170,7 @@ void apply_sinusoid(in vec4 wave, inout vec3 coord, int mode, float expVal, floa
 void palette_mode0(inout vec4 color) {
     float avg = color.x;
     int factor = int(min(palette_size,128));
-    color = colors[1+((int(factor*avg+6*time))%(factor-1))];
+    color = colors[1+((int(float(factor)*avg+6.0*time))%(factor-1))];
 }
 
 void palette_mode1(inout vec4 color) {
@@ -529,6 +526,7 @@ vec4 generate_noise(vec3 coord) {
 //opencode: run the common transform pipeline on a coordinate
 //   (sinusoids are applied separately per layer to allow independent transforms)
 void apply_transform_pipeline(inout vec3 coord) {
+    float asp = res.x/res.y;
     //anamorph in
     coord.xy *= vec2(asp,1.0);
     if (param_enable == 1) {
@@ -614,6 +612,7 @@ void apply_color_math(inout vec4 color) {
 }
 
 void calc_boundXY(inout vec4 color, in vec3 coord) {
+    float tex0asp = tex0res.x/max(tex0res.y,0.001);
     vec3 boundcoord = coord;
     if (modulo_enable == 1) {
         boundcoord.xy = mod(boundcoord.xy+0.5*modulo.xy,modulo.xy)-0.5*modulo.xy;

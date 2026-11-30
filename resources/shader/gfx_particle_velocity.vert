@@ -1,14 +1,19 @@
 //opencode: particle velocity vertex shader — reprojects current and previous
 //   SSBO positions into the unjittered camera spaces used by the velocity pass.
 #version 430
+#if defined(GX_GLSL_ES)
+#define GX_UNIFORM_LOC(n)
+#else
+#define GX_UNIFORM_LOC(n) layout(location = n)
+#endif
 
 layout(std430, binding = 0) buffer ParticleBuffer {
     float data[];
 } particles;
 
-layout(location = 0) uniform mat4 matCurrVP;
-layout(location = 4) uniform mat4 matPrevVP;
-layout(location = 8) uniform float pointSize;
+GX_UNIFORM_LOC(0) uniform mat4 matCurrVP;
+GX_UNIFORM_LOC(4) uniform mat4 matPrevVP;
+GX_UNIFORM_LOC(8) uniform float pointSize;
 
 layout(location = 0) out vec2 vVel;
 

@@ -1,4 +1,9 @@
 #version 330
+#if defined(GX_GLSL_ES)
+#define GX_UNIFORM_LOC(n)
+#else
+#define GX_UNIFORM_LOC(n) layout(location = n)
+#endif
 #extension GL_ARB_explicit_uniform_location : require
 //opencode: v0.1.38 - velocity buffer fragment stage.
 //   RG carries the per-pixel screen-space motion (UV delta between the
@@ -21,11 +26,11 @@ out vec4 fragColor;
 //   .rg consumers (TAA/SSGI) use .b to reject unwritten pixels instead of
 //   mistaking clear-zero motion for valid motion.
 //opencode: explicit base (see .vert): outside all mat4 spans.
-layout(location = 16) uniform float uGlass = 1.0;
+GX_UNIFORM_LOC(16) uniform float uGlass = 1.0;
 //ai: planar receiver reactivity. B=4+previous-depth marks the pixel as a
 //   reflected-hit candidate: the mirror surface itself may be static while
 //   the image it samples is moving, so TAA must not trust receiver history.
-layout(location = 17) uniform float uPlanarReactive = 0.0;
+GX_UNIFORM_LOC(17) uniform float uPlanarReactive = 0.0;
 
 //opencode: guard degenerate clip w (behind-camera points clamp to their edge).
 void main()

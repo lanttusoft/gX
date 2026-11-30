@@ -12,12 +12,16 @@ measured/validated with the gates named at the bottom.
 | Tier | Requires (detected capabilities) | Unlocks | Example hardware |
 | --- | --- | --- | --- |
 | **below minimum** | — | not supported: no GLSL 3.30 (desktop) / 3.00 (ES) or no framebuffer objects | GL 2.x / ES 2.0-era GPUs |
-| **minimum** | desktop GL 3.3 / GLSL 330 (ES 3.0 best-effort) + FBOs | forward renderer, GUI/editor, demo scenes, raymarch at low render scale | Intel HD 4000, GTX 460, Radeon HD 5000 |
+| **minimum** | desktop GL 3.3 / GLSL 330 (opt-in Linux ES 3.2 target; see [`backends.md`](backends.md)) + FBOs | forward renderer, GUI/editor, demo scenes, raymarch at low render scale | Intel HD 4000, GTX 460, Radeon HD 5000 |
 | **standard** | compute + SSBO (GL 4.3 / `ARB_compute_shader`), or the GL 4.2 bindless-era raster path | compute-tier paths (GPU light culling, compute effect gates), raymarch at mid render scale | GTX 750 Ti, RX 550, Iris Xe |
 | **recommended** | full desktop set: compute + SSBO + bindless + cube-map arrays + tessellation | the whole engine plus raymarch at render scale 1.0 with every shader feature | GTX 1060 6GB, RX 580, Arc A380 and up |
 
 Notes:
 
+- The default engine requests a desktop **compatibility** context; the
+  opt-in `GX_GLES` target is a headless GLES 3.2 loader/context gated on
+  EGL-surfaceless Mesa software; windowed ES is disabled because NVIDIA/
+  Xwayland reset KWin locally, and the program must not create an ES window.
 - The engine requests a desktop **compatibility** context; the GL version
   string may read `3.3` even when the driver exposes every ARB extension. The
   classifier therefore uses capabilities, not the version string. The

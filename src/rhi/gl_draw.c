@@ -467,6 +467,7 @@ gX_U32 gX_RHI_Shader_Compile(const gX_I8 *vertSrc, const gX_I8 *geoSrc,
     glBindAttribLocation(programId, 3, "vertexColor");
     glBindAttribLocation(programId, 4, "vertexTangent");
     glBindAttribLocation(programId, 5, "vertexTexCoord2");
+#if !defined(GX_GLES)
     if (gX_RHI_Shader_LegacyGLSL()) {
         //opencode: pre-330 GLSL has no `layout(location)` fragment outputs —
         //   bind the engine's known output names before link on every legacy
@@ -477,6 +478,7 @@ gX_U32 gX_RHI_Shader_Compile(const gX_I8 *vertSrc, const gX_I8 *geoSrc,
         glBindFragDataLocation(programId, 0, "o");
         glBindFragDataLocation(programId, 1, "outRoughness");
     }
+#endif
 
     glLinkProgram(programId);
     if (!shader_loading_wait(programId, 1, parallel))

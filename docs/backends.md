@@ -71,7 +71,7 @@ estimates invented here.
 | Candidate | What maps today | What breaks in gX | Cost | Value / verdict |
 |---|---|---|---|---|
 | Platform layer inside raylib (SDL3, RGFW, DRM, RPi, Web/Android) | raylib CMake `PLATFORM` selection; engine code keeps calling raylib | the gX context patch targets `rcore_desktop_glfw.c` only; Linux+GLFW is the only exercised combination; gates assume a display | build matrix + one patch port per platform layer | only for a named OS/platform; cheapest true backend — demand-gated |
-| GLES 2 / 3.0 | raylib `OPENGL_VERSION="ES 3.0"`; ES shader mode exists; `isGLES` caps branches already in the RHI | **loader**: no core ES3 symbol set in either bundled glad (ES2 core + extensions only), so `glTexStorage2D`/`glDrawBuffers`/`glGenVertexArrays`-style calls need a new loader or an OES/EXT mapping; **no ES 3.1** (compute/SSBO impossible with raylib as-is; bindless/tessellation/cube arrays never); MS textures ≥ES 3.1; float HDR targets need `EXT_color_buffer_float`; raylib's ES default shader/batch path is untested by any gX gate | medium (loader + caps completion + gates), not the flag flip gameX had | mobile / Pi / web only under a named target; no recorded demand today |
+| GLES 2 / 3.x | raylib `OPENGL_VERSION="ES 3.0"`; ES shader mode exists; `isGLES` caps branches already in the RHI. **Loader/context slice:** opt-in `GX_GLES` with generated glad `gles2=3.2`, EGL-surfaceless headless fixture, ES shader precision/layout fixes and `rhi-gles-check`. | **Headless ES 3.2 Mesa evidence only**; no window, ES 3.0-only hardware, mobile/Web platform membrane or NVIDIA/Xwayland claim. The startup path refuses all windowed ES after a local KWin reset (P0 external effect); ES compute is not claimed. | loader/context slice landed; broader platform work remains | named Linux headless evidence gained; mobile / Pi / web still demand-gated |
 | Null/headless RHI | `gX_RHI_Caps` already specifies a zeroed non-GL path; tests (`--test-only`) run windowless; audits render on llvmpipe | 222 RHI entry points need stubs; window/input/audio still raylib; neither path unlocks much the current llvmpipe route does not | 1-2 days (gameX estimate) | logic-only CI already exists; **no** |
 | llvmpipe / EGL-surfaceless | already the CI software path | an EGL-surfaceless context would drop the X requirement, but no gate needs it (Xvfb covers headless CI) | half a day | keep current; **no new backend** |
 | Vulkan | retained dialect machinery: `SetVulkanMode` + `ToVulkanDialect`, `--vk-dump-shader` handler in `src/main.c`, and the `shader_compile_check.py --spirv` corpus gate | measured corpus result (this study, 2026-10-13): **1/153 files portable as-is**; failures: location 111, uniform-block 31, binding 7, version 3. The dialect rewrite is the prerequisite, and the CLI handlers are **unreachable** (not registered in `src/main_parse.c`; recorded in `docs/lean_reassessment.md`). Structurally: rlgl is load-bearing (batch, matrix stack, default shader, wrappers/drawing/GUI), ~220 RHI entry points + ~98 GL leak sites must be re-routed; gameX's Stage 1 needed deferred recording, per-draw descriptor rings, deferred FBO deletes (5-10K lines) | high | parked; no demand signal; the only live action is the dump-shader CLI decision (below) |
@@ -118,14 +118,53 @@ Independent of the candidate:
   at GLES port time". ES 3.0 has core VAOs (and `glad_gles2.h` carries the
   OES entry points); the note is over-conservative for an ES3 target.
 - `GX_DUMP_CAPS=1` / `gX_RHI_Debug_DumpCaps` now reports the live backend,
-  limits and feature flags for this study. It is evidence, not a loader; the
-  ES core-symbol gap above remains the first porting task.
+  limits and feature flags for this study. The core loader gap is closed for
+  the opt-in Linux ES 3.2 target below; mobile/Web context and real-device
+  validation remain.
 - The ES/Vulkan shader dump handlers in `src/main.c` are retained but
   unreachable (not registered in `src/main_parse.c`) — already recorded in
   `docs/lean_reassessment.md`; it is the one live CLI decision this study
   inherits (restore with a small gate, or delete).
 - `docs/hardware.md` tier notes describe ES 3.0 "best-effort"; the loader
   and compute gaps above are the concrete reason it stays profile-only.
+
+## GLES loader/context slice (2026-11-30)
+
+The first ES porting task is now implemented as an **opt-in, headless Linux
+loader/context target**, not a windowed mobile/Web claim:
+
+- `-DGX_GLES=ON` selects raylib `OPENGL_VERSION="ES 3.0"`, adds the generated
+  glad 2.0.8 `gles2=3.2` loader under `external/glad_gles32/`, and switches
+  `rhi_gl.h` to the ES header/loader. The CMake profile is separate from
+  `GX_COMPUTE`; ES compute is not claimed.
+- The ES shader path is enabled from `caps->isGLES`
+  (`gX_Shader_Compiler_SetESMode`), with ES precision for `sampler2D`,
+  `samplerCube`, `usampler2D`/`isampler2D`, `GX_GLSL_LEGACY=0`,
+  `GX_GLSL_ES=1`, and ES macros that suppress desktop uniform locations in the
+  velocity shaders.
+- Desktop-only calls are gated: multisample textures use
+  `glTexStorage2DMultisample` on ES, `glClearDepthf`, no polygon mode,
+  no cube-map seamless toggle, no LOD-bias parameter, no desktop depth-probe
+  readback, no desktop debug-output branch, and no ES compute/SSBO route.
+- **Windowed ES is always disabled in the engine startup path.** A windowed ES
+  context on NVIDIA/Xwayland reset the KWin compositor in local testing
+  (`journalctl`: "graphics reset attributable to the current GL context",
+  repeated `EGL_BAD_CONTEXT`). Treating host desktop effects as a P0 boundary
+  means the program must not create an ES window at all; the startup path
+  returns an error before `InitWindow`.
+- `make rhi-gles-check` builds the profile, then compiles and runs a
+  **headless EGL surfaceless** fixture on Mesa llvmpipe. The fixture uses no
+  X11/Wayland display, checks the actual ES 3.2 software renderer, and proves
+  RHI texture/FBO/VAO/shader/readback behavior. The gate cannot touch the host
+  desktop; `__EGL_VENDOR_LIBRARY_FILENAMES` pins the Mesa vendor.
+
+This is ES 3.2 Mesa headless evidence. It does not validate NVIDIA/Xwayland
+windowed ES, ES 3.0-only hardware, mobile, Web or a production device.
+
+Remaining for a broader ES target: a platform/window/audio membrane for
+Android/Web, a safe context path proven not to affect the compositor, real
+device validation, and an ES 3.0 fallback shader/feature audit. The desktop
+GL 3.3/4.3 pair remains the supported product.
 
 ## 5. Recommended order (if demand appears)
 

@@ -63,6 +63,15 @@ gX_I32 gX_Backend_Load(gX_U32 width, gX_U32 height, const gX_I8 *name) {
             "Backend: forced failure (GX_FORCE_BACKEND_FAIL)");
         return 1;
     }
+#if defined(GX_GLES)
+    //ai: GX-I171 P0 — a windowed ES context reset the KWin compositor on the
+    //    local NVIDIA/Xwayland host. GLES is headless-only until a context
+    //    path is proven not to affect the host; the RHI fixture runs on an
+    //    EGL surfaceless Mesa software context.
+    gX_TraceLog_WRAPPERS(gX_LOG_ERROR,
+        "Backend: windowed GLES is disabled (P0 external-effect guard); use the headless rhi-gles fixture");
+    return 1;
+#endif
     gX_TraceLog_WRAPPERS(gX_LOG_NOTICE, "Backend: InitWindow(%ux%u, \"%s\")", width, height, name ? name : "");
     SetTraceLogCallback(gX_TraceLog_Print);
     //ai: public-beta UI is locked to its design resolution until the A2 reflow

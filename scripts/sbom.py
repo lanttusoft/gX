@@ -31,6 +31,7 @@ LICENSE_FILES = (
     "license/iq/LICENSE",
     "license/ashima/LICENSE",
     "license/ntsc-crt/LICENSE",
+    "license/glad_gles32/LICENSE",
 )
 
 # name, version, SPDX license, source path, purl, comment
@@ -57,6 +58,9 @@ COMPONENTS = (
      "external/raylib/src/external/par_shapes.h", None, ""),
     ("glad", "raylib-bundled", "MIT",
      "external/raylib/src/external/glad.h", None, ""),
+    ("glad GLES loader", "2.0.8", "(WTFPL OR CC0-1.0) AND Apache-2.0",
+     "external/glad_gles32", "pkg:github/Dav1dde/glad@v2.0.8",
+     "generated gles2=3.2 loader for the opt-in GX_GLES target"),
     ("dr_flac", "raylib-bundled", "Unlicense",
      "external/raylib/src/external/dr_flac.h", None, ""),
     ("dr_mp3", "raylib-bundled", "Unlicense",
@@ -101,7 +105,7 @@ COMPONENTS = (
 ALLOWED_LICENSES = {
     "GPL-3.0-or-later", "Zlib", "MIT", "MIT OR Unlicense", "Unlicense",
     "BSD-3-Clause", "Apache-2.0", "LGPL-2.1-only", "CC0-1.0", "CC-BY-4.0",
-    "NOASSERTION",
+    "NOASSERTION", "(WTFPL OR CC0-1.0) AND Apache-2.0",
 }
 
 

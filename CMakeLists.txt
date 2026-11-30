@@ -42,7 +42,25 @@ endif()
 #   of rlgl with only log warnings. Default build stays GL 3.3 (uniform
 #   lights, 32-slot ceiling); the 3.3 binary ignores the SSBO path.
 option(GX_COMPUTE "Build raylib with OpenGL 4.3 + enable SSBO light path" OFF)
-if(GX_COMPUTE)
+#ai: GX-I171 — Linux desktop GLES 3.x loader/context target. The generated
+#   glad loader matches the ES3.2 entry-point set; raylib requests an ES 3.0
+#   context through GLFW EGL. This is a named desktop target, not a mobile or
+#   Web port claim.
+option(GX_GLES "Build the GLES 3.x loader/context target" OFF)
+if(GX_GLES AND GX_COMPUTE)
+    message(FATAL_ERROR "GX_GLES and GX_COMPUTE are separate profiles (ES3.x has no desktop compute profile)")
+endif()
+if(GX_GLES AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "GX_GLES currently supports the Linux desktop target")
+endif()
+if(GX_GLES)
+    add_definitions(-DGX_GLES=1 -DGLAD_GLES2_USE_SYSTEM_EGL)
+    #ai: the profile is compile/headless only; keep the vendored GLFW build on
+    #    X11 so no Wayland window backend is dragged into the test profile.
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_X11 ON CACHE BOOL "" FORCE)
+    set(OPENGL_VERSION "ES 3.0" CACHE STRING "raylib OpenGL version" FORCE)
+elseif(GX_COMPUTE)
     add_definitions(-DGX_COMPUTE)
     set(OPENGL_VERSION "4.3" CACHE STRING "raylib OpenGL version" FORCE)
 else()
@@ -100,6 +118,11 @@ option(GX_USE_ANGELSCRIPT "Enable the AngelScript scripting shell (opt-in)" OFF)
 if(GX_USE_ANGELSCRIPT AND NOT GX_ENABLE_SCENE)
     set(GX_USE_ANGELSCRIPT OFF CACHE BOOL "Enable the AngelScript scripting shell (opt-in)" FORCE)
     message(STATUS "AngelScript: disabled (kernel-only build — scripting needs the scene module)")
+endif()
+
+set(GX_RHI_DEPTH_PROBE_SRC src/rhi/rhi_depth_probe.c)
+if(GX_GLES)
+    set(GX_RHI_DEPTH_PROBE_SRC src/rhi/rhi_depth_probe_stub.c)
 endif()
 
 set(GX_SOURCES
@@ -176,7 +199,7 @@ set(GX_SOURCES
     src/rhi/rhi_state.c
     src/rhi/rhi_tex.c
     #ai: opt-in depth storage precision diagnostics, compiled out of lean Release.
-    src/rhi/rhi_depth_probe.c
+    ${GX_RHI_DEPTH_PROBE_SRC}
     src/rhi/rhi_validate.c
     src/rhi/rhi_mesh.c
     src/game/ephemeris.c
@@ -336,6 +359,12 @@ set(GX_SOURCES
     src/gxmath/vector4.c
     src/gxmath/vectormath.s
 )
+
+#ai: GX-I171 — the GLES profile carries a generated core loader instead of
+#   raylib's desktop glad.
+if(GX_GLES)
+    list(APPEND GX_SOURCES external/glad_gles32/src/gles2.c)
+endif()
 
 #opencode: kernel cluster sources — renderer/scene compile only in
 #   full builds (GX_ENABLE_RENDERER=ON, the default). Kernel-only builds
@@ -888,6 +917,20 @@ target_compile_definitions(raylib PRIVATE SUPPORT_GPU_SKINNING=1)
 include_directories(${GX_RAYLIB_DIR}/src)
 include_directories(${GX_RAYLIB_DIR}/src/external)  # for "glad.h" (RHI) + par_shapes.h
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/external)  # for "raylib/src/external/par_shapes.h"
+if(GX_GLES)
+    target_include_directories(${PROJECT_NAME} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/glad_gles32/include)
+    #ai: generated ES glad must precede raylib's system GLES headers so the
+    #    two type sets cannot be included in opposite orders.
+    target_compile_options(${PROJECT_NAME} PRIVATE
+        -D_GNU_SOURCE -include glad/gles2.h)
+    find_library(GX_EGL_LIB EGL)
+    find_library(GX_GLESV2_LIB GLESv2)
+    if(NOT GX_EGL_LIB OR NOT GX_GLESV2_LIB)
+        message(FATAL_ERROR "GX_GLES requires EGL and GLESv2")
+    endif()
+    target_link_libraries(${PROJECT_NAME} ${GX_EGL_LIB} ${GX_GLESV2_LIB})
+endif()
 target_link_libraries(${PROJECT_NAME} raylib)
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/backend/raylib)
 #ai: platform link set — X11/GLX on Linux, Win32/OpenGL on Windows, Cocoa on
@@ -927,6 +970,11 @@ target_compile_definitions(gx_engine_core PRIVATE
     GX_GPU_SKINNING=1
     "gX_ENABLE_RENDERER=$<BOOL:${GX_ENABLE_RENDERER}>"
     "gX_ENABLE_SCENE=$<BOOL:${GX_ENABLE_SCENE}>")
+if(GX_GLES)
+    target_include_directories(gx_engine_core PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/glad_gles32/include)
+    target_compile_options(gx_engine_core PRIVATE -D_GNU_SOURCE -include glad/gles2.h)
+endif()
 if(GX_USE_ODE)
     target_include_directories(gx_engine_core PRIVATE ${GX_ODE_INCLUDE_DIR})
     target_compile_definitions(gx_engine_core PRIVATE GX_USE_ODE)

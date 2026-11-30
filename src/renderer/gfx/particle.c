@@ -137,6 +137,16 @@ gX_I0 gX_RendererGFX_Particle_Update(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Particle *p = &gfx->particle;
     if (!gfx->state.ENABLE_PARTICLES) return;
+    if (gX_RHI_GetCaps()->isGLES)
+    {
+        if (!p->loaded)
+        {
+            p->loaded = true;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "Particles: ES compute route unavailable — disabled");
+        }
+        return;
+    }
 
     //opencode: deferred GL init
     if (!p->loaded && maindata.backendLoaded)
@@ -206,12 +216,12 @@ gX_I0 gX_RendererGFX_Particle_Update(gX_RendererGFX *gfx)
         //   computeProg stays 0 and `loaded` never became true, so this whole
         //   deferred-init block re-ran EVERY FRAME — recreating the SSBO + VAO
         //   and recompiling both particle shaders per frame (program/buffer id
-        //   explosion + per-frame compile cost). On non-compute contexts the
-        //   GPU particle path is simply unavailable: mark loaded once (Draw
-        //   then no-ops on the zero SSBO) and stop retrying.
-        else if (!gX_GL.hasCompute) {
+        //   explosion + per-frame compile cost). Any failed route is terminal;
+        //   Draw no-ops on the zero program/SSBO handles.
+        else {
             p->loaded = true;
-            gX_TraceLog_GFX(gX_LOG_NOTICE, "Particles: GPU path unavailable (no compute) — disabled");
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "Particles: GPU path unavailable — disabled");
         }
         gX_TraceLog_GFX(gX_LOG_NOTICE, "Particles: compute=%u render=%u velocity=%u max=%d emitters=%u",
             p->computeProg, p->renderProg, p->velocityProg, p->maxCount, p->emitters.amount);
