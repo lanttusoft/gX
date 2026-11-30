@@ -242,6 +242,7 @@ Start here:
 - [Asset provenance intake reports](asset_clearance.md)
 - [Attribution audit — code and systems](attribution_audit.md)
 - [gX debugging](debugging.md)
+- [Bug classes](bug_classes.md) — P0 external/correctness, P1 admission, P2 hardening and unknown; impact-boundary, evidence and admission rules.
 - [Generated-file retention and disk budget](disk_budget.md) — per-run gate
   scratch cleanup, failure evidence retention and report-only budgets.
 - [Local diagnostics report](diagnostics.md) — local-only quick machine and
