@@ -162,8 +162,6 @@ check: all
 	$(MAKE) -s clean-defaults-check
 	@echo "== [gX CI] static-lightmap contract =="
 	python3 scripts/lightmap_check.py
-	@echo "== [gX CI] diffraction shape =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/diffraction_shape_check.py
 	@echo "== [gX CI] GPU gate lane (parallel $(AUDIT_JOBS)) =="
 	$(MAKE) -s check-gpu
 	@echo "== [gX CI] teapot topology and normals =="
@@ -381,20 +379,6 @@ check: all
 	$(MAKE) -s depth-input-check
 	#ai: source-grounded planar camera/UV geometry and asymmetric convention witnesses.
 	$(MAKE) -s planar-geometry-check
-	#ai: numeric planar mirror chain plus the Y2K single-owner contract.
-	$(MAKE) -s reflection-alignment-check
-	#ai: full reflection suite (SSR/planar/cubemap/water/receiver) with deterministic defaults.
-	$(MAKE) -s reflect-check
-	#ai: opt-in linear-HDR SSR resolve before bloom; default post-bloom stays pinned.
-	$(MAKE) -s ssr-prebloom-check
-	#ai: GX-I112 C2c — diffraction/god rays in HDR; lens flare display overlay.
-	$(MAKE) -s optical-hdr-check
-	#ai: one display transform; Raw bypasses post and keeps in-processing solo-able.
-	$(MAKE) -s gfx-display-raw-check
-	#ai: flat-sky fog reaches the sky at full fog; legacy gain must fail.
-	$(MAKE) -s fog-sky-check
-	#ai: close decorative point lights collapse into one transient shade light.
-	$(MAKE) -s led-cluster-check
 	#ai: native reflected vs rebuilt camera orientation and conditional winding witnesses.
 	$(MAKE) -s reflection-handedness-check
 	#ai: near clipping before perspective divide and mixed-w winding negative controls.
@@ -2185,7 +2169,7 @@ check-plan:
 check-plan-check:
 	python3 scripts/check_plan.py --check
 
-CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode
+CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode,diffraction,reflection-alignment,reflection-suite,ssr-prebloom,optical-hdr,display-raw,fog-sky,led-cluster
 
 check-gpu:
 	@echo "== [gX CI] GPU gate lane =="

@@ -48,16 +48,17 @@ because it repeats the admission run.
 The canonical `check-plan` inventory (after the GX-I184 lane slice,
 2026-11-30) is:
 
-- `check`: 213 direct recipe commands, 315 after expanding recursive
-  sub-targets, 307 unique semantic keys and 0 duplicate test invocations.
-- `check-fast`: 218 direct, 315 expanded and 315 unique; it shares 129 direct
-  command lines with `check` (169 expanded).
+- `check`: 204 direct recipe commands, 292 after expanding recursive
+  sub-targets, 284 unique semantic keys and 0 duplicate test invocations.
+- `check-fast`: 218 direct, 315 expanded and 315 unique; it shares 128 direct
+  command lines with `check` (166 expanded).
 - Nine CPU tests that were invoked directly and through a sub-target run only
   through their owning sub-targets; `check-plan-check` pins that map.
-- `check-gpu` runs 15 console/editor/scene/texture/color gates through
+- `check-gpu` runs 23 console/editor/scene/texture/color, reflection,
+  diffraction, display-transform, fog and LED gates through
   `audit_summary.py --only ... --context check --no-cache --jobs 2`.
-  The first measured lane run was 373.9 s wall for 703.0 s of gate work
-  (15/15 passed). `check-plan-check` also validates the `CHECK_GPU_GATES`
+  The measured lane run was 463.9 s wall for 888.8 s of gate work
+  (23/23 passed). `check-plan-check` also validates the `CHECK_GPU_GATES`
   names against `gates.toml` and confirms `check` invokes the lane.
 - `wrap-check-full` ran `make check` and `audit-summary-full`, duplicating
   GPU gates.

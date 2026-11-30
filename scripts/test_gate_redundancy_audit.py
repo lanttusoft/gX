@@ -102,7 +102,7 @@ class CurrentManifestTests(unittest.TestCase):
 
     def test_operational_overlap_is_reported(self):
         overlap = audit.operational_overlap(self.manifest)
-        self.assertEqual(overlap["check"]["gate_script_count"], 4)
+        self.assertEqual(overlap["check"]["gate_script_count"], 3)
         self.assertEqual(overlap["check-fast"]["gate_script_count"], 13)
         self.assertNotIn("gfx_color_decode_check.py",
                          overlap["check"]["gate_scripts"])
