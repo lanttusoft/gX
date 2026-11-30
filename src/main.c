@@ -108,6 +108,17 @@ int main(int argc, char **argv) {
     gX_I32 errors = 0;
     gX_I32 scriptExit = 0;
 
+#if defined(GX_GLES)
+    //ai: GX-I171 P0 — the GLES application is a compile-only profile. Do not
+    //    initialize the crash handler, parse output paths, open logs/audio or
+    //    reach any window/display path; the headless fixture is the runtime.
+    (void)argc;
+    (void)argv;
+    fprintf(stderr,
+        "gX: GX_GLES is a headless compile-only profile; use rhi-gles-check\n");
+    return 1;
+#endif
+
     //opencode: crash handler (registers + stack) lives in common/debug.c
     gX_Debug_Init();
 

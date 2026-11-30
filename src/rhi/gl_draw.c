@@ -545,7 +545,9 @@ gX_I0 gX_RHI_Trace_ProbeFBO(gX_U32 fboId, gX_U32 x, gX_U32 y, const gX_I8 *label
     gX_U8 a = (gX_U8)((pixel[3] < 0.0f ? 0.0f : (pixel[3] > 1.0f ? 1.0f : pixel[3])) * 255.0f);
     //opencode: also read depth at the same position
     gX_F32 depth = 0.0f;
+#if !defined(GX_GLES)
     glReadPixels((GLint)x, (GLint)y, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+#endif
     glBindFramebuffer(GL_READ_FRAMEBUFFER, (gX_U32)prevReadFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (gX_U32)prevDrawFbo);
     gX_TraceLog(gX_LOG_INFO, "RHI_TRACE FBO[%s] @(%u,%u) = rgba(%u,%u,%u,%u) depth=%.4f",

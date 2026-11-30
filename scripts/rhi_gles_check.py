@@ -9,6 +9,7 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,27 +75,31 @@ def main():
         if code != 0:
             raise RuntimeError("GLES fixture build failed")
 
-        environment = {}
-        for key, value in os.environ.items():
-            if key.startswith("GX_") or key in (
-                    "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE",
-                    "XDG_RUNTIME_DIR", "EGL_PLATFORM",
-                    "EGL_VENDOR_LIBRARY_FILENAMES",
-                    "__GLX_VENDOR_LIBRARY_NAME"):
-                continue
-            environment[key] = value
         mesaVendor = Path("/usr/share/glvnd/egl_vendor.d/50_mesa.json")
         if not mesaVendor.is_file():
             raise RuntimeError("Mesa EGL vendor file missing")
-        environment.update({
-            "EGL_PLATFORM": "surfaceless",
-            "__EGL_VENDOR_LIBRARY_FILENAMES": str(mesaVendor),
-            "LIBGL_ALWAYS_SOFTWARE": "1",
-            "GALLIUM_DRIVER": "llvmpipe",
-            "MESA_LOADER_DRIVER_OVERRIDE": "llvmpipe",
-        })
-        code, output = run([str(binary)], run_dir / "run.log", 120,
-                           environment)
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            raise RuntimeError("bwrap is required for the P0 isolation boundary")
+        #ai: GX-I171 P0 — hide /dev/dri and every display socket behind an
+        #    unprivileged namespace. Mesa can open a primary DRM node during
+        #    eglInitialize before it falls back to llvmpipe; bwrap removes that
+        #    boundary. The fixture gets only the binary and Mesa software env.
+        isolated = [
+            bwrap, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/tmp", "--unshare-all", "--die-with-parent",
+            "--clearenv",
+            "--ro-bind", str(binary), "/tmp/rhi_gles",
+            "--setenv", "__EGL_VENDOR_LIBRARY_FILENAMES", str(mesaVendor),
+            "--setenv", "EGL_PLATFORM", "surfaceless",
+            "--setenv", "LIBGL_ALWAYS_SOFTWARE", "1",
+            "--setenv", "GALLIUM_DRIVER", "llvmpipe",
+            "--setenv", "MESA_LOADER_DRIVER_OVERRIDE", "llvmpipe",
+            "--setenv", "MESA_SHADER_CACHE_DISABLE", "1",
+            "--setenv", "MESA_GLSL_CACHE_DISABLE", "1",
+            "/tmp/rhi_gles",
+        ]
+        code, output = run(isolated, run_dir / "run.log", 120)
         if code != 0:
             raise RuntimeError(f"GLES fixture exited {code}")
         if "OpenGL ES 3.2" not in output:
@@ -104,7 +109,8 @@ def main():
         if "RHI_GLES_CHECK: PASS" not in output:
             raise RuntimeError("fixture did not report PASS")
         print("RHI_GLES_CHECK: PASS context=ES3.2 loader=glad-gles32 "
-              "renderer=llvmpipe texture-fbo-shader-readback")
+              "renderer=llvmpipe host-isolated es-preprocess "
+              "texture-fbo-shader-readback")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_GLES_CHECK: FAIL — {error}", file=sys.stderr)

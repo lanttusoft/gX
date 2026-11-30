@@ -1589,7 +1589,7 @@ tier = ["full"]
 group = "render"
 cache = "never"
 inputs = ["scripts/rhi_gles_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_gles/main.c", "CMakeLists.txt", "external/glad_gles32/include/glad/gles2.h", "external/glad_gles32/include/KHR/khrplatform.h", "external/glad_gles32/src/gles2.c", "license/glad_gles32/LICENSE", "license/glad_gles32/README.md", "src/rhi/rhi_gl.h", "src/rhi/rhi_state.c", "src/rhi/rhi_fbo.c", "src/rhi/rhi_tex.c", "src/rhi/rhi_query.c", "src/rhi/rhi_debug.c", "src/rhi/rhi_bindless.c", "src/rhi/rhi_depth_probe_stub.c", "src/common/shader_compiler.c", "src/main_load.c", "src/renderer/gfx/weather.c", "src/renderer/gfx/particle.c", "src/renderer/gfx/gl_level.c"]
-description = "Build the generated GLES loader and run a headless EGL surfaceless ES 3.2 fixture on Mesa software; require texture/FBO/shader/readback evidence and no window or display contact."
+description = "Build the generated GLES loader and run a headless EGL surfaceless ES 3.2 fixture on Mesa software inside a bwrap namespace with /dev/dri and display sockets removed; require texture/FBO/shader/readback evidence and no window, hardware or display contact."
 
 #ai: GX-I173 phase 3 — opt-in planar A->B terminal screen-space fallback.
 [gate.planar-ssr-fallback]

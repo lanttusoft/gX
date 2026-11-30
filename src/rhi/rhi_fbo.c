@@ -404,6 +404,16 @@ gX_I0 gX_RHI_DrawBuffer(gX_U32 buf) {
     //opencode: glDrawBuffer (singular) is desktop-only — ES has only
     //   glDrawBuffers. Emit the count-1 form so this wrapper is ES-safe
     //   (glDrawBuffer is a NULL pointer under the GLES loader).
+#if defined(GX_GLES)
+    //ai: GX-I171 — the singular helper addresses draw slot 0; ES has no
+    //    desktop GL_BACK/multi-attachment shorthand beyond this contract.
+    if (buf != gX_RHI_NONE && buf != gX_RHI_COLOR_ATTACHMENT0
+        && buf != GL_BACK) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "RHI_FBO: ES draw-buffer 0x%x is not a slot-0 target", buf);
+        return;
+    }
+#endif
     glDrawBuffers(1, (const GLenum *)&buf);
 }
 

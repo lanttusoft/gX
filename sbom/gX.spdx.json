@@ -202,6 +202,19 @@
       "versionInfo": "2.0.8"
     },
     {
+      "SPDXID": "SPDXRef-Package-Khronos-khrplatform",
+      "comment": "Khronos platform types; inline permissive notice retained",
+      "copyrightText": "NOASSERTION",
+      "downloadLocation": "NOASSERTION",
+      "filesAnalyzed": false,
+      "licenseConcluded": "MIT",
+      "licenseDeclared": "MIT",
+      "name": "Khronos khrplatform",
+      "sourceInfo": "external/glad_gles32/include/KHR/khrplatform.h",
+      "supplier": "NOASSERTION",
+      "versionInfo": "EGL-Registry"
+    },
+    {
       "SPDXID": "SPDXRef-Package-dr-flac",
       "copyrightText": "NOASSERTION",
       "downloadLocation": "NOASSERTION",
@@ -502,6 +515,11 @@
     },
     {
       "relatedSpdxElement": "SPDXRef-Package-glad-GLES-loader",
+      "relationshipType": "DEPENDS_ON",
+      "spdxElementId": "SPDXRef-Package-gX"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-Package-Khronos-khrplatform",
       "relationshipType": "DEPENDS_ON",
       "spdxElementId": "SPDXRef-Package-gX"
     },

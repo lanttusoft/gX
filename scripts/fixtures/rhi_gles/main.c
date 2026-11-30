@@ -15,9 +15,12 @@
 #include <EGL/eglext.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "common/types.h"
+#include "common/shader_compiler.h"
 #include "rhi/rhi.h"
 #include "rhi/rhi_buf.h"
 #include "rhi/rhi_caps.h"
@@ -48,10 +51,39 @@ static EGLDisplay make_display(void)
 #ifndef EGL_PLATFORM_SURFACELESS_MESA
 #define EGL_PLATFORM_SURFACELESS_MESA 0x31DD
 #endif
-    if (getPlatform)
-        return getPlatform(EGL_PLATFORM_SURFACELESS_MESA,
-            EGL_DEFAULT_DISPLAY, NULL);
-    return eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (!getPlatform)
+        return EGL_NO_DISPLAY;
+    return getPlatform(EGL_PLATFORM_SURFACELESS_MESA,
+        EGL_DEFAULT_DISPLAY, NULL);
+}
+
+static gX_I1 test_es_preprocess(void)
+{
+    gX_Shader_Compiler_SetESMode(1);
+    gX_U64 vertLen = 0, fragLen = 0;
+    gX_I8 *vert = gX_Shader_Compiler_Preprocess(
+        (const gX_I8 *)"resources/shader/gfx_velocity.vert", NULL, &vertLen);
+    gX_I8 *frag = gX_Shader_Compiler_Preprocess(
+        (const gX_I8 *)"resources/shader/gfx_velocity.frag", NULL, &fragLen);
+    EXPECT(vert && frag, "velocity ES preprocessing failed");
+    if (vert) {
+        EXPECT(strstr((const char *)vert, "#define GX_GLSL_ES 1") != NULL,
+            "ES preprocess did not define GX_GLSL_ES");
+        EXPECT(strstr((const char *)vert, "layout(location = 0) uniform") == NULL,
+            "ES preprocess left a desktop uniform location");
+        EXPECT(strstr((const char *)vert, "GX_UNIFORM_LOC(0)") != NULL,
+            "ES preprocess did not retain the location macro");
+    }
+    if (vert && frag) {
+        gX_I8 error[1024] = {0};
+        gX_U32 program = gX_RHI_Shader_Compile(vert, NULL, frag,
+            "gles_velocity_preprocess", error, sizeof(error));
+        EXPECT(program != 0, "preprocessed velocity shader failed: %s", error);
+        if (program) gX_RHI_Shader_Delete(program);
+    }
+    if (vert) gX_Shader_Compiler_FreeSource(vert);
+    if (frag) gX_Shader_Compiler_FreeSource(frag);
+    return g_failures == 0;
 }
 
 static gX_I1 test_rhi(const gX_RHI_Caps *caps)
@@ -75,6 +107,25 @@ static gX_I1 test_rhi(const gX_RHI_Caps *caps)
     EXPECT(texture != 0, "texture creation failed");
     gX_RHI_FBO fbo = gX_RHI_FBO_Create(texture, 0, "gles_fbo");
     EXPECT(fbo != 0, "FBO creation failed");
+    if (fbo != 0) {
+        gX_RHI_UnbindFBO();
+        gX_RHI_BindFBO(fbo);
+        GLint draw = 0, read = 0, objectType = 0, objectName = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,
+            &objectType);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,
+            &objectName);
+        EXPECT(draw == (GLint)fbo && read == (GLint)fbo,
+            "FBO bind did not reach draw/read bindings");
+        EXPECT(objectType == GL_TEXTURE && objectName == (GLint)texture,
+            "FBO color attachment is not the test texture");
+        EXPECT(glCheckFramebufferStatus(GL_FRAMEBUFFER)
+            == GL_FRAMEBUFFER_COMPLETE, "FBO is incomplete");
+    }
     gX_U32 vao = gX_RHI_VAO_Create("gles_vao");
     gX_U32 vbo = gX_RHI_Buffer_Create("gles_vbo");
     EXPECT(vao != 0 && vbo != 0, "VAO/VBO creation failed");
@@ -106,6 +157,7 @@ static gX_I1 test_rhi(const gX_RHI_Caps *caps)
     }
     EXPECT(glGetError() == GL_NO_ERROR, "ES draw left a GL error");
     if (program) gX_RHI_Shader_Delete(program);
+    gX_RHI_UnbindFBO();
     gX_RHI_Buffer_Delete(vbo);
     gX_RHI_VAO_Delete(vao);
     gX_RHI_FBO_Delete(fbo);
@@ -116,6 +168,13 @@ static gX_I1 test_rhi(const gX_RHI_Caps *caps)
 
 int main(void)
 {
+    if (access("/dev/dri", F_OK) == 0
+        || access("/tmp/.X11-unix", F_OK) == 0
+        || getenv("DISPLAY") || getenv("WAYLAND_DISPLAY")) {
+        fprintf(stderr,
+            "RHI_GLES_CHECK: FAIL — host DRM/display is visible; run inside bwrap\n");
+        return 1;
+    }
     EGLDisplay display = make_display();
     EGLint major = 0, minor = 0;
     if (display == EGL_NO_DISPLAY || !eglInitialize(display, &major, &minor)) {
@@ -182,6 +241,7 @@ int main(void)
     EXPECT(caps && caps->isGLES, "RHI caps did not report GLES");
     EXPECT(caps && caps->glMajor == 3 && caps->glMinor >= 2,
         "RHI caps did not report ES 3.2");
+    test_es_preprocess();
     test_rhi(caps);
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(display, context);

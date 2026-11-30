@@ -153,10 +153,12 @@ loader/context target**, not a windowed mobile/Web claim:
   means the program must not create an ES window at all; the startup path
   returns an error before `InitWindow`.
 - `make rhi-gles-check` builds the profile, then compiles and runs a
-  **headless EGL surfaceless** fixture on Mesa llvmpipe. The fixture uses no
-  X11/Wayland display, checks the actual ES 3.2 software renderer, and proves
-  RHI texture/FBO/VAO/shader/readback behavior. The gate cannot touch the host
-  desktop; `__EGL_VENDOR_LIBRARY_FILENAMES` pins the Mesa vendor.
+  **headless EGL surfaceless** fixture on Mesa llvmpipe. The fixture is run in
+  an unprivileged bwrap namespace that removes `/dev/dri` and `/tmp` display
+  sockets, uses no X11/Wayland display, checks the actual ES 3.2 software
+  renderer, and proves RHI texture/FBO/VAO/shader/readback behavior. The gate
+  cannot touch the host desktop or a hardware GPU; the Mesa EGL vendor is
+  pinned and the shader cache is disabled.
 
 This is ES 3.2 Mesa headless evidence. It does not validate NVIDIA/Xwayland
 windowed ES, ES 3.0-only hardware, mobile, Web or a production device.

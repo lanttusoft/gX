@@ -416,9 +416,11 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   in startup: NVIDIA/Xwayland reset KWin with a windowed ES context
   (`EGL_BAD_CONTEXT` in the journal), so the program must not create an ES
   window (P0 external-effect boundary). `make rhi-gles-check` compiles and
-  runs a **headless EGL surfaceless** fixture on Mesa llvmpipe, pins the Mesa
-  EGL vendor, checks the actual ES 3.2 software renderer, and proves RHI
-  texture/FBO/VAO/shader/readback. It has no X11/Wayland/display access.
+  runs a **headless EGL surfaceless** fixture on Mesa llvmpipe inside an
+  unprivileged bwrap namespace that removes `/dev/dri` and display sockets,
+  pins the Mesa EGL vendor, checks the actual ES 3.2 software renderer, and
+  proves RHI texture/FBO/VAO/shader/readback plus the shipped velocity ES
+  preprocessor. It has no X11/Wayland/display or hardware-DRM access.
 
 Remaining from the audit: mobile/Web ES platform membrane, a safe windowed
 context path proven not to affect the compositor, ES 3.0-only hardware and

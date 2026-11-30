@@ -324,6 +324,9 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("EGL_PLATFORM_SURFACELESS_MESA", GLES_FIXTURE)
         self.assertIn("gladLoadGLES2", GLES_FIXTURE)
         self.assertIn("surfaceless", GLES_GATE)
+        self.assertIn("--dev", GLES_GATE)
+        self.assertIn("bwrap", GLES_GATE)
+        self.assertIn("/dev/dri", GLES_FIXTURE)
         self.assertIn("rhi-gles-check", self.makefile)
         self.assertIn("[gate.rhi-gles]", self.gates)
 
