@@ -102,18 +102,18 @@ class CurrentManifestTests(unittest.TestCase):
 
     def test_operational_overlap_is_reported(self):
         overlap = audit.operational_overlap(self.manifest)
-        self.assertEqual(overlap["check"]["gate_script_count"], 19)
+        self.assertEqual(overlap["check"]["gate_script_count"], 4)
         self.assertEqual(overlap["check-fast"]["gate_script_count"], 13)
-        self.assertIn("gfx_color_decode_check.py",
-                      overlap["check"]["gate_scripts"])
+        self.assertNotIn("gfx_color_decode_check.py",
+                         overlap["check"]["gate_scripts"])
         self.assertIn("gfx_color_decode_check.py",
                       overlap["check-fast"]["gate_scripts"])
         self.assertIn("cli_contract_check.py",
                       overlap["check"]["gate_scripts"])
-        self.assertIn("gfx_scene_audit_check.py",
-                      overlap["check"]["gate_scripts"])
-        self.assertIn("gfx_scene_live_audit_check.py",
-                      overlap["check"]["gate_scripts"])
+        self.assertNotIn("gfx_scene_audit_check.py",
+                         overlap["check"]["gate_scripts"])
+        self.assertNotIn("gfx_scene_live_audit_check.py",
+                         overlap["check"]["gate_scripts"])
         self.assertIn("gui_layout_check.py",
                       overlap["check-fast"]["gate_scripts"])
 

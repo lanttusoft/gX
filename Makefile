@@ -164,22 +164,8 @@ check: all
 	python3 scripts/lightmap_check.py
 	@echo "== [gX CI] diffraction shape =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/diffraction_shape_check.py
-	@echo "== [gX CI] Y2K cartridge =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name cartridge -- python3 scripts/cartridge_check.py
-	@echo "== [gX CI] console shell =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_shell -- python3 scripts/console_shell_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_osd -- python3 scripts/console_osd_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_playback -- python3 scripts/console_playback_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_ssaa -- python3 scripts/console_ssaa_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_prism -- python3 scripts/console_prism_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_ray1 -- python3 scripts/console_ray1_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_particle -- python3 scripts/console_particle_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name console_grain -- python3 scripts/console_grain_check.py
-	@echo "== [gX CI] GFX editor guide + layout =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_editor_guide_check.py
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_editor_layout_check.py
-	@echo "== [gX CI] GFX editor scene audit =="
-	python3 scripts/gate_scratch.py --name gfx_scene_audit -- python3 scripts/gfx_scene_audit_check.py
+	@echo "== [gX CI] GPU gate lane (parallel $(AUDIT_JOBS)) =="
+	$(MAKE) -s check-gpu
 	@echo "== [gX CI] teapot topology and normals =="
 	$(MAKE) -s teapot-normals-check
 	@echo "== [gX CI] reflection regions =="
@@ -196,12 +182,6 @@ check: all
 	$(MAKE) -s certify-check
 	@echo "== [gX CI] tool registry =="
 	$(MAKE) -s tools-check
-	@echo "== [gX CI] GFX editor live scene audit =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_scene_live_audit -- python3 scripts/gfx_scene_live_audit_check.py
-	@echo "== [gX CI] compressed texture sidecars =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name texture_assets -- python3 scripts/texture_assets_check.py
-	@echo "== [gX CI] glTF color decode vs data maps =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_color_decode -- python3 scripts/gfx_color_decode_check.py
 	#ai: ambient-only Phong shading must preserve albedo texture variation.
 	python3 scripts/test_phong_ambient_albedo.py
 	#ai: a double-clicked filepath name must exclude its trailing period.
@@ -2205,10 +2185,16 @@ check-plan:
 check-plan-check:
 	python3 scripts/check_plan.py --check
 
+CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode
+
+check-gpu:
+	@echo "== [gX CI] GPU gate lane =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_GPU_GATES)" --context check --no-cache --jobs $(AUDIT_JOBS)
+
 check-profile:
 	python3 scripts/check_profile.py --target "$(CHECK_TARGET)" --json "$(CHECK_PROFILE_JSON)" --log "$(CHECK_PROFILE_LOG)"
 
-.PHONY: check-plan check-plan-check check-profile
+.PHONY: check-plan check-plan-check check-gpu check-profile
 CHECK_TARGET ?= check
 CHECK_PROFILE_JSON ?= build/check-profile.json
 CHECK_PROFILE_LOG ?= build/check-profile.jsonl

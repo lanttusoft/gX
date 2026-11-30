@@ -63,6 +63,11 @@ class CheckPlanTests(unittest.TestCase):
             check_plan.duplicate_tests(result, required=("test_c.py",)),
             ["dedup test missing from check: test:test_c.py"])
 
+    def test_current_lane_map_is_consistent(self):
+        recipes = check_plan.parse_recipes(check_plan.MAKEFILE.read_text())
+        result = check_plan.report(recipes, ["check", "check-fast"])
+        self.assertEqual(check_plan.lane_problems(result), [])
+
     def test_clean_fixture_has_no_duplicate_tests(self):
         recipes = check_plan.parse_recipes(
             "check:\n\tpython3 -m unittest discover -s scripts -p test_a.py\n"

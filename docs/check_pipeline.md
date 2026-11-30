@@ -11,6 +11,7 @@ not remove, cache or reorder gates.
 make check-plan
 make check-plan CHECK_PLAN_JSON=build/check-plan.json
 make check-plan-check
+make check-gpu
 ```
 
 `check-plan` parses the Makefile recipes, expands recursive `make -s` targets,
@@ -44,15 +45,20 @@ because it repeats the admission run.
 
 ## Current measured baseline
 
-The canonical `check-plan` inventory (after the GX-I184 dedup slice,
+The canonical `check-plan` inventory (after the GX-I184 lane slice,
 2026-11-30) is:
 
-- `check`: 233 direct recipe commands, 333 after expanding recursive
-  sub-targets, 325 unique semantic keys and 0 duplicate test invocations.
-- `check-fast`: 218 direct, 315 expanded and 315 unique; it shares 131 direct
-  command lines with `check` (175 expanded).
-- Nine CPU tests that were invoked directly and through a sub-target now run
-  only through their owning sub-targets; `check-plan-check` pins that map.
+- `check`: 213 direct recipe commands, 315 after expanding recursive
+  sub-targets, 307 unique semantic keys and 0 duplicate test invocations.
+- `check-fast`: 218 direct, 315 expanded and 315 unique; it shares 129 direct
+  command lines with `check` (169 expanded).
+- Nine CPU tests that were invoked directly and through a sub-target run only
+  through their owning sub-targets; `check-plan-check` pins that map.
+- `check-gpu` runs 15 console/editor/scene/texture/color gates through
+  `audit_summary.py --only ... --context check --no-cache --jobs 2`.
+  The first measured lane run was 373.9 s wall for 703.0 s of gate work
+  (15/15 passed). `check-plan-check` also validates the `CHECK_GPU_GATES`
+  names against `gates.toml` and confirms `check` invokes the lane.
 - `wrap-check-full` ran `make check` and `audit-summary-full`, duplicating
   GPU gates.
 
