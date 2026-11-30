@@ -89,12 +89,20 @@ def main():
             raise RuntimeError("buffer validation witness missing")
         if "RHI_VALIDATE: sampler" not in log:
             raise RuntimeError("sampler validation witness missing")
+        if "RHI_BUFFER label=ownership_live" not in log:
+            raise RuntimeError("live buffer ownership dump missing")
+        if "RHI_BUFFER bind target=0x8a11 index=0 buffer=" not in log:
+            raise RuntimeError("indexed buffer ownership dump missing")
+        if "RHI_BUFFER label=ownership_dump" not in log:
+            raise RuntimeError("buffer ownership dump missing")
+        if "use after delete" not in log:
+            raise RuntimeError("buffer use-after-delete witness missing")
         if "RHI_GL33_CHECK: PASS" not in log:
             raise RuntimeError("fixture did not report PASS")
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
               "nested-pop formatted-rt-unload format-labels mutable-mip-storage "
-              "call-trace buffer-validation sampler-validation "
+              "call-trace buffer-validation buffer-ownership sampler-validation "
               "state-snapshot message-ring error-budget debug-groups "
               "validation-binding strict-validation")
         return 0

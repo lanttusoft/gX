@@ -317,5 +317,21 @@ reviving it is a scope decision, not a prerequisite for these fixes.
   Debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS remain
   4,192,847 B / 2,704,128 B.
 
-Remaining from the audit: buffer/compute ownership, GLES/portability and
+- **2026-11-30 — buffer ownership registry.** With `GX_VALIDATE` or
+  `GX_BUFFER_TRACE`, debug builds track RHI-created buffer names, sizes,
+  usage, labels and generations, plus indexed UBO/SSBO binds and image-unit
+  binds. It checks `glIsBuffer`/`glIsTexture` liveness; `Buffer_Bind`,
+  `Buffer_BindBase`,
+  `Buffer_Data` and `Buffer_SubData` skip a known dead buffer instead of
+  submitting a GL error, and report `RHI_VALIDATE: buffer ... use after delete`
+  once per generation. Raw/raylib-created names are registered as foreign so
+  name recycling is not misreported. `gX_RHI_Buffer_DebugDump` prints retained
+  owners and indexed/image binds; delete-while-bound is a TRACE note so normal
+  teardown stays quiet. GL 3.3 covers foreign/raw deletion, RHI use-after-
+  delete, indexed UBO use-after-delete, no-binding `Buffer_Data` and a clean
+  error queue. Debug-only and compiled out of `GX_LEAN_RELEASE`, so payload/BSS
+  remain 4,192,847 B / 2,704,128 B. Compute-dispatch resource ownership remains
+  open.
+
+Remaining from the audit: compute-dispatch ownership, GLES/portability and
 NaN-injection typing.

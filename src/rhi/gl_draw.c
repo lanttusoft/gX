@@ -33,6 +33,7 @@
 
 #include "rhi.h"
 #include "rhi_tex.h"
+#include "rhi_buf.h"
 #include "rhi_debug.h"
 #include "rhi_event_log.h"
 #include "rhi_buffer_audit.h"
@@ -796,12 +797,18 @@ gX_I0 gX_RHI_SSBO_Bind(gX_U32 ssbo, gX_U32 binding) {
     if (!gX_Draw_ValidateBinding("SSBO", binding,
             GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &s_maxSsboBindings))
         return;
+    if (!gX_RHI_Buffer_TrackIndexedBind(GL_SHADER_STORAGE_BUFFER, binding,
+            ssbo))
+        return;
 #endif
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, (GLuint)binding, (GLuint)ssbo);
 }
 
 //opencode: bind a texture image for compute load/store operations.
 gX_I0 gX_RHI_Image_Bind(gX_U32 texture, gX_U32 unit, gX_U32 access, gX_U32 format) {
+#ifndef GX_LEAN_RELEASE
+    if (!gX_RHI_Buffer_TrackImageBind(texture, unit, access, format)) return;
+#endif
     glBindImageTexture((GLuint)unit, (GLuint)texture, 0, GL_FALSE, 0,
         (GLenum)access, (GLenum)format);
 }
@@ -867,6 +874,8 @@ gX_I0 gX_RHI_UBO_Bind(gX_U32 ubo, gX_U32 bindingPoint) {
 #ifndef GX_LEAN_RELEASE
     if (!gX_Draw_ValidateBinding("UBO", bindingPoint,
             GL_MAX_UNIFORM_BUFFER_BINDINGS, &s_maxUboBindings))
+        return;
+    if (!gX_RHI_Buffer_TrackIndexedBind(GL_UNIFORM_BUFFER, bindingPoint, ubo))
         return;
 #endif
     glBindBufferBase(GL_UNIFORM_BUFFER, (GLuint)bindingPoint, (GLuint)ubo);

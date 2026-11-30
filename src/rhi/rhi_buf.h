@@ -48,6 +48,19 @@ gX_I0  gX_RHI_Buffer_Data(gX_U32 target, gX_U32 size, const void *data, gX_U32 u
 gX_I0  gX_RHI_Buffer_SubData(gX_U32 target, gX_U32 offset, gX_U32 size, const void *data);
 gX_I0  gX_RHI_Buffer_Delete(gX_U32 buffer);
 
+//ai: GX-I171 — debug-only buffer ownership. The registry follows RHI-created
+//    names, sizes, labels and indexed bindings; glIsBuffer is the liveness
+//    truth so raw/raylib-created names are not misreported as dead.
+#ifndef GX_LEAN_RELEASE
+gX_I0  gX_RHI_Buffer_DebugDump(const gX_I8 *label);
+gX_I1  gX_RHI_Buffer_TrackIndexedBind(gX_U32 target, gX_U32 index, gX_U32 buffer);
+gX_I1  gX_RHI_Buffer_TrackImageBind(gX_U32 texture, gX_U32 unit, gX_U32 access, gX_U32 format);
+#else
+#define gX_RHI_Buffer_DebugDump(label) ((void)0)
+#define gX_RHI_Buffer_TrackIndexedBind(target, index, buffer) ((gX_I1)1)
+#define gX_RHI_Buffer_TrackImageBind(texture, unit, access, format) ((gX_I1)1)
+#endif
+
 // --- Vertex attributes ---
 gX_I0  gX_RHI_Attrib_Pointer(gX_U32 index, gX_I32 size, gX_U32 type, gX_I1 normalized, gX_I32 stride, const void *pointer);
 gX_I0  gX_RHI_Attrib_Enable(gX_U32 index);

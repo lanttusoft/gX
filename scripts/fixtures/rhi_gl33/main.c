@@ -629,6 +629,51 @@ static void test_buffer_validation(void)
     gX_RHI_VAO_Delete(vao);
 }
 
+static void test_buffer_ownership(void)
+{
+    g_rhiValidateEnabled = 1;
+    g_rhiValidateStrict = 0;
+
+    GLuint foreign = 0;
+    glGenBuffers(1, &foreign);
+    glBindBuffer(GL_ARRAY_BUFFER, foreign);
+    glBufferData(GL_ARRAY_BUFFER, 16, NULL, GL_DYNAMIC_DRAW);
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, (gX_U32)foreign);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "foreign buffer bind raised a GL error");
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDeleteBuffers(1, &foreign);
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, (gX_U32)foreign);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "deleted foreign buffer bind reached GL");
+
+    gX_U32 owned = gX_RHI_Buffer_Create("ownership_buf");
+    EXPECT(owned != 0, "ownership buffer creation failed");
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, owned);
+    gX_RHI_Buffer_Data(GL_ARRAY_BUFFER, 16, NULL, GL_DYNAMIC_DRAW);
+    gX_RHI_UBO_Bind(owned, 0);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "ownership UBO bind raised a GL error");
+    gX_RHI_Buffer_DebugDump("ownership_live");
+    gX_RHI_Buffer_Delete(owned);
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, owned);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "deleted owned buffer bind reached GL");
+    gX_RHI_UBO_Bind(owned, 0);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "deleted owned UBO bind reached GL");
+    gX_RHI_Buffer_Bind(GL_ARRAY_BUFFER, 0);
+    gX_RHI_Buffer_Data(GL_ARRAY_BUFFER, 16, NULL, GL_DYNAMIC_DRAW);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "unbound Buffer_Data reached GL");
+    gX_RHI_UBO_Bind(0, 0);
+    gX_RHI_Buffer_Delete(owned);
+    gX_RHI_Buffer_DebugDump("ownership_dump");
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "buffer ownership checks raised a GL error");
+    g_rhiValidateEnabled = 0;
+}
+
 static void test_rhi_state_snapshot(void)
 {
     gX_U32 colorA = gX_RHI_Tex_Create2D_Immutable(16, 16, gX_RHI_RGBA8,
@@ -885,6 +930,7 @@ int main(void)
     test_mutable_mip_storage();
     test_rhi_call_trace();
     test_buffer_validation();
+    test_buffer_ownership();
     test_rhi_state_snapshot();
     test_message_ring();
     test_error_budget();

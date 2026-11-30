@@ -102,6 +102,15 @@ on-screen `gX_Msg` feed. Env hooks:
 - With `GX_VALIDATE=1`/`=2`, `Buffer_SubData` ranges, EBO size before indexed
   draws and UBO/SSBO binding indices are checked. Strict mode skips the
   invalid call; log-only mode still submits it. Debug-only.
+- With `GX_VALIDATE` or `GX_BUFFER_TRACE=1`, debug builds keep a
+  buffer-ownership registry: names, sizes, labels, indexed UBO/SSBO binds and
+  image binds. The opt-in adds a `glIsBuffer`/`glIsTexture` liveness check,
+  skips a known dead buffer instead of submitting a GL error, and reports
+  `RHI_VALIDATE: buffer ... use after delete` once per generation.
+  `gX_RHI_Buffer_DebugDump(label)` prints the retained owners and indexed/image
+  bindings. Deleting a buffer still referenced by a target or indexed bind is
+  reported at TRACE so normal teardown stays quiet. Debug-only and compiled
+  out of `GX_LEAN_RELEASE`.
 - `GX_VALIDATE_SAMPLERS=1` (with `GX_VALIDATE` enabled) adds sampler checks:
   out-of-range unit, a missing expected target (2D/cube/array/3D/MS), a
   deleted texture, a float sampler on an integer format or the reverse, and a

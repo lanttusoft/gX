@@ -214,6 +214,22 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("test_buffer_validation", gl33)
         self.assertIn("buffer-validation", GL33_GATE.read_text())
 
+    def test_buffer_ownership_registry(self):
+        for token in ("gX_RHI_Buffer_DebugDump",
+                      "gX_RHI_Buffer_TrackIndexedBind",
+                      "gX_RHI_Buffer_TrackImageBind",
+                      "RHI_VALIDATE: buffer %u use after delete",
+                      "RHI_BUFFER label=",
+                      "glIsBuffer"):
+            self.assertIn(token, RHI_BUF)
+        for token in ("gX_RHI_Buffer_TrackIndexedBind",
+                      "gX_RHI_Buffer_TrackImageBind"):
+            self.assertIn(token, GL_DRAW)
+        gl33 = GL33_MAIN.read_text()
+        self.assertIn("test_buffer_ownership", gl33)
+        self.assertIn("ownership_dump", gl33)
+        self.assertIn("buffer-ownership", GL33_GATE.read_text())
+
     def test_sampler_target_and_format_validation(self):
         for token in ("gX_RHI_Validate_Samplers",
                       "gX_Validate_SamplerShape", "GL_TEXTURE_RED_TYPE",
