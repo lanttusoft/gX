@@ -128,8 +128,55 @@ def parse_section_strings(text, offset, size):
     return strings
 
 
+#ai: largest strings and exact duplicate groups; still report-only.
+def string_highlights(strings, top):
+    ordered = sorted(strings, key=lambda item: (
+        -item['bytes'], -len(item['value']), item['value']))
+    top_strings = []
+    for item in ordered[:top]:
+        value = item['value']
+        top_strings.append({
+            'address': item['address'],
+            'bytes': item['bytes'],
+            'class': item['class'],
+            'value': value[:160],
+            'value_length': len(value),
+            'truncated': len(value) > 160,
+        })
+    groups = defaultdict(lambda: {'count': 0, 'bytes': 0})
+    for item in strings:
+        if len(item['value']) < 8:
+            continue
+        group = groups[item['value']]
+        group['count'] += 1
+        group['bytes'] += item['bytes']
+    duplicates = []
+    for value, group in groups.items():
+        if group['count'] < 2:
+            continue
+        duplicates.append({
+            'value': value[:160],
+            'value_length': len(value),
+            'truncated': len(value) > 160,
+            'count': group['count'],
+            'total_bytes': group['bytes'],
+            'duplicate_bytes': group['bytes'] - (group['bytes'] // group['count']),
+        })
+    duplicates.sort(key=lambda item: (-item['duplicate_bytes'],
+                                      -item['count'], item['value']))
+    duplicate_bytes_total = sum(item['duplicate_bytes']
+                                for item in duplicates)
+    return {
+        'top': top_strings,
+        'duplicates': duplicates[:top],
+        'duplicate_min_chars': 8,
+        'duplicates_total': len(duplicates),
+        'duplicate_bytes_total': duplicate_bytes_total,
+    }
+
+
 #ai: build semantic estimates without changing the lean payload contract.
-def semantic_metrics(binary, sections, symbols):
+def semantic_metrics(binary, sections, symbols, top):
     section_info = parse_objdump_sections(
         run_tool(['objdump', '-h', str(binary)]))
     if '.rodata' not in section_info:
@@ -159,6 +206,7 @@ def semantic_metrics(binary, sections, symbols):
     data_named = named('DdGgSs', '.data')
     bss_named = named('Bb', '.bss')
     string_bytes = sum(item['bytes'] for item in strings)
+    highlights = string_highlights(strings, top)
     return {
         'sections': {
             'text': text_size,
@@ -182,6 +230,11 @@ def semantic_metrics(binary, sections, symbols):
             'bytes': string_bytes,
             'rodata_other': max(0, sections.get('.rodata', 0) - string_bytes),
             'classes': {name: dict(value) for name, value in classes.items()},
+            'top': highlights['top'],
+            'duplicates': highlights['duplicates'],
+            'duplicates_total': highlights['duplicates_total'],
+            'duplicate_bytes_total': highlights['duplicate_bytes_total'],
+            'duplicate_min_chars': highlights['duplicate_min_chars'],
         },
         'confidence': {
             'sections': 'exact',
@@ -282,7 +335,7 @@ def audit(binary, object_root, top, semantic=False):
     metrics = payload_metrics(sections, binary.stat().st_size)
     if semantic:
         metrics['semantic'] = semantic_metrics(
-            binary, sections, binary_symbols)
+            binary, sections, binary_symbols, top)
     metrics.update({
         'top_text_symbols': [
             {'name': symbol.name, 'bytes': symbol.size,
@@ -317,6 +370,18 @@ def print_semantic(report):
               f"bytes={values['bytes']:,}")
     for name, confidence in semantic['confidence'].items():
         print(f"  confidence {name}: {confidence}")
+    print('  largest strings:')
+    for item in strings['top']:
+        value = item['value'].replace('\\n', '\\n')
+        print(f"    {item['bytes']:>7,} {item['class']:14} {value}")
+    print(f"  duplicate groups (>= {strings['duplicate_min_chars']} chars): "
+          f"{strings['duplicates_total']:,}, "
+          f"{strings['duplicate_bytes_total']:,} duplicate bytes; "
+          "largest groups:")
+    for item in strings['duplicates']:
+        value = item['value'].replace('\\n', '\\n')
+        print(f"    {item['duplicate_bytes']:>7,} dup-bytes "
+              f"count={item['count']:,} bytes={item['total_bytes']:,} {value}")
 
 
 def print_report(report, baseline_path, budget_path, top):

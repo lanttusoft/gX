@@ -8,7 +8,7 @@ import unittest
 
 from payload_audit import (classify_string, parse_nm_posix,
                            parse_objdump_sections, parse_section_strings,
-                           parse_size_sysv, payload_metrics)
+                           parse_size_sysv, payload_metrics, string_highlights)
 
 
 #ai: verify exact sections are independent of non-gated relocation sections.
@@ -54,6 +54,21 @@ Total 172
         self.assertEqual(
             classify_string('resources/model/x.glb'), 'path_text')
         self.assertEqual(classify_string('plain label'), 'literal_text')
+
+    def test_string_highlights(self):
+        strings = [
+            {'address': 1, 'bytes': 6, 'class': 'literal_text',
+             'value': 'hello'},
+            {'address': 2, 'bytes': 20, 'class': 'path_text',
+             'value': 'resources/model/x.glb'},
+            {'address': 3, 'bytes': 20, 'class': 'path_text',
+             'value': 'resources/model/x.glb'},
+        ]
+        highlights = string_highlights(strings, 2)
+        self.assertEqual(highlights['top'][0]['bytes'], 20)
+        self.assertEqual(highlights['duplicates'][0]['count'], 2)
+        self.assertEqual(highlights['duplicates'][0]['duplicate_bytes'], 20)
+        self.assertEqual(highlights['duplicate_bytes_total'], 20)
 
     def test_nm_posix_symbols(self):
         symbols = parse_nm_posix('''

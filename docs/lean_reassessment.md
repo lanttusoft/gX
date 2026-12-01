@@ -316,6 +316,12 @@ strings 13,702 entries, 497,419 bytes
 ```
 
 The named-symbol axis can overlap through aliases, inlining and linker GC;
-it is labelled medium confidence. Stronger, duplicate and pooled strings,
-numeric/table split, padding and source-object ownership need a reviewed
-follow-up before any byte is treated as removable.
+it is labelled medium confidence. The largest exact strings are vendor/feature
+data: a 3,295 B gamepad-mapping block, the 448 B OBJ exporter comment and the
+350 B WaveAsCode exporter banner. Exact duplicate groups (>= 8 chars) total
+**1,641 duplicate bytes** across 61 groups; the largest is 94 B from three
+copies of `gl_Position = mvp * vec4(vertexPosition, 1.0);`, followed by shader
+snippets, controller labels and small asset paths. None of these is a removal
+target by itself; numeric/table split, padding, pooled-string ownership and
+source-object ownership need a reviewed follow-up before any byte is treated
+as removable.
