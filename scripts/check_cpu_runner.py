@@ -3,15 +3,15 @@
 # Copyright (c) 2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I184 — opt-in parallel runner for the CPU-lane unittest processes.
-#   It discovers the test commands from check-cpu, runs each in its own
-#   process (as the Makefile does), and keeps output/latency attributable.
-"""Run the check-cpu unittest commands concurrently."""
+#ai: GX-I184 — parallel runner for the checked CPU test manifest. The
+#   manifest is the admission list and is intentionally not auto-discovered.
+"""Run the manifest of check-cpu unittest commands concurrently."""
 
 import argparse
 import concurrent.futures
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -21,20 +21,37 @@ import check_plan
 
 
 ROOT = check_plan.ROOT
+DEFAULT_MANIFEST = ROOT / "scripts" / "fixtures" / "check_cpu_tests.txt"
+TEST_PREFIX = "python3 -m unittest discover -s scripts -p "
+TEST_FILE = re.compile(r"-p\s+(\S+)")
 
 
-def test_commands(target):
-    recipes = check_plan.parse_recipes(check_plan.MAKEFILE.read_text())
+def manifest_commands(path):
+    if not path.is_file():
+        raise RuntimeError(f"manifest missing: {path}")
     commands = []
-    seen = set()
-    for _, command in check_plan.expand_target(target, recipes):
-        if not check_plan.classify(command).startswith("test:"):
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
             continue
-        if command in seen:
-            continue
-        seen.add(command)
-        commands.append(command)
+        commands.append(line)
     return commands
+
+
+def validate_commands(commands):
+    if not commands:
+        raise RuntimeError("manifest is empty")
+    if len(commands) != len(set(commands)):
+        raise RuntimeError("manifest contains duplicate commands")
+    for command in commands:
+        if not command.startswith(TEST_PREFIX):
+            raise RuntimeError(f"not a unittest command: {command}")
+        match = TEST_FILE.search(command)
+        if not match:
+            raise RuntimeError(f"missing test pattern: {command}")
+        test_path = ROOT / "scripts" / match.group(1)
+        if not test_path.is_file():
+            raise RuntimeError(f"test file missing: {test_path}")
 
 
 def run_one(index, command, timeout):
@@ -71,22 +88,28 @@ def run_one(index, command, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", default="check-cpu")
+    parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--timeout", type=float, default=300.0)
+    parser.add_argument("--check", action="store_true",
+                        help="validate the manifest and exit")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
-    commands = test_commands(args.target)
-    if not commands:
-        print(f"CHECK_CPU_RUNNER: no unittest commands in {args.target}",
-              file=sys.stderr)
+    try:
+        commands = manifest_commands(args.manifest)
+        validate_commands(commands)
+        if args.check:
+            print(f"CHECK_CPU_RUNNER: manifest OK — {len(commands)} tests")
+            return 0
+        if args.list:
+            for command in commands:
+                print(command)
+            return 0
+    except (OSError, RuntimeError) as error:
+        print(f"CHECK_CPU_RUNNER: FAIL — {error}", file=sys.stderr)
         return 1
-    if args.list:
-        for command in commands:
-            print(command)
-        return 0
     print(f"CHECK_CPU_RUNNER: {len(commands)} tests, jobs={args.jobs}",
           flush=True)
     started = time.monotonic()

@@ -50,11 +50,11 @@ because it repeats the admission run.
 The canonical `check-plan` inventory (after the GX-I184 lane slice,
 2026-11-30) is:
 
-- `check`: a 4-command wrapper (`check-cpu` then `check-gpu`), 291 after
-  expanding recursive sub-targets and 283 unique semantic keys.
-- `check-cpu`: 202 direct recipe commands, 285 expanded, 277 unique and 0
+- `check`: a 4-command wrapper (`check-cpu` then `check-gpu`), 224 after
+  expanding recursive sub-targets and 216 unique semantic keys.
+- `check-cpu`: 134 direct recipe commands, 218 expanded, 210 unique and 0
   duplicate test invocations.
-- `check-fast`: 219 direct, 315 expanded and 315 unique; it shares 128 direct
+- `check-fast`: 221 direct, 317 expanded and 317 unique; it shares 128 direct
   command lines with `check-cpu` (163 expanded).
 - Nine CPU tests that were invoked directly and through a sub-target run only
   through their owning sub-targets; `check-plan-check` pins that map.
@@ -64,11 +64,12 @@ The canonical `check-plan` inventory (after the GX-I184 lane slice,
   The measured lane run was 478.7 s wall for 918.8 s of gate work
   (26/26 passed). `check` is now only the two-lane wrapper; `check-cpu`
   keeps the unit/static/kernel/proof commands in their original order.
-- `check-cpu-tests-parallel` is an opt-in runner for the 101 CPU unittest
-  processes in `check-cpu`. It keeps one process per test but runs them
-  concurrently: measured 44.9 s serial, 23.0 s at two jobs and 11.9 s at four.
-  It is not part of admission yet; the next step is a coverage manifest before
-  replacing the direct `unittest` lines.
+- `check-cpu-tests-parallel` runs the checked 70-test manifest
+  (`scripts/fixtures/check_cpu_tests.txt`) concurrently through
+  `scripts/check_cpu_runner.py`. It keeps one process per test, validates
+  every referenced test file, and is now called by `check-cpu`; the measured
+  run is 9.4 s at four jobs. The nine dedup-owned and other sub-target tests
+  remain in their sub-targets.
 - `check-fast-gpu` preserves the three mixed-target display gates
   (`reflection-regions`, `gfx-preset-external`, `gfx-ui-domains`) after
   their unit tests stay in the sub-targets; measured 11.5 s wall for 21.6 s
