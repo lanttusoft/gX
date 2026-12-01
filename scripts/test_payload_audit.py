@@ -6,7 +6,9 @@
 #ai: lock payload-audit parsing to GNU binutils output shapes without requiring a build.
 import unittest
 
-from payload_audit import parse_nm_posix, parse_size_sysv, payload_metrics
+from payload_audit import (classify_string, parse_nm_posix,
+                           parse_objdump_sections, parse_section_strings,
+                           parse_size_sysv, payload_metrics)
 
 
 #ai: verify exact sections are independent of non-gated relocation sections.
@@ -29,6 +31,29 @@ Total 172
         self.assertEqual(report['binary_bytes'], 900)
         self.assertEqual(report['extra_initialized_sections'],
                          {'.data.rel.ro': 5, '.got': 7})
+
+    def test_objdump_sections_and_string_slice(self):
+        sections = parse_objdump_sections("""
+  5 .rodata 00000020 0000000000002000 0000000000002000 00001000 2**3
+  6 .data   00000008 0000000000003000 0000000000003000 00002000 2**3
+""")
+        self.assertEqual(sections['.rodata'], (0x20, 0x1000, 0x2000))
+        strings = parse_section_strings("""
+1000 hello
+1006 resources/model/x.glb
+1050 outside
+""", 0x1000, 0x20)
+        self.assertEqual([item['class'] for item in strings],
+                         ['literal_text', 'path_text'])
+        self.assertEqual([item['bytes'] for item in strings], [6, 22])
+
+    def test_string_classes(self):
+        self.assertEqual(
+            classify_string('#version 330\nvoid main'), 'shader_source')
+        self.assertEqual(classify_string('value=%d'), 'format_text')
+        self.assertEqual(
+            classify_string('resources/model/x.glb'), 'path_text')
+        self.assertEqual(classify_string('plain label'), 'literal_text')
 
     def test_nm_posix_symbols(self):
         symbols = parse_nm_posix('''

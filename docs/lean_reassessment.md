@@ -294,3 +294,28 @@ BSS **2,672,544 B** (**32,456 B** headroom; -29,728 B). `make lean`,
 `uniform-trace-check`, `--test-only` and `make check-fast` pass. Caps, baseline
 and capabilities are unchanged. This is a measured BSS reclaim, not a cap
 change.
+
+### GX-I182 semantic attribution (2026-12-01)
+
+`make payload-audit-semantic` adds a report-only semantic axis to
+`payload_audit.py`. Exact linked sections remain the lean-gate contract;
+named-symbol classes are `nm`-size estimates filtered by each section VMA;
+printable rodata strings are low-confidence approximations. It does not
+change caps, gates or removal decisions.
+
+Current Release measurement:
+
+```text
+text    code named 3,377,428 / unnamed 50,447
+rodata  named 59,011 / unnamed 541,849
+data    named 157,180 / unnamed 7,444
+bss     named 2,700,452 / unnamed 3,676
+strings 13,702 entries, 497,419 bytes
+        literal 393,126; format 82,112; path 19,943; shader 2,238
+        rodata_other 103,441
+```
+
+The named-symbol axis can overlap through aliases, inlining and linker GC;
+it is labelled medium confidence. Stronger, duplicate and pooled strings,
+numeric/table split, padding and source-object ownership need a reviewed
+follow-up before any byte is treated as removable.

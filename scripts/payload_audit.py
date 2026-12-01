@@ -9,6 +9,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -71,6 +72,123 @@ def parse_nm_posix(text):
         except ValueError:
             continue
     return symbols
+
+
+#ai: parse objdump -h section file offsets/sizes for semantic rodata slices.
+def parse_objdump_sections(text):
+    sections = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 6 or not fields[0].isdigit():
+            continue
+        name = fields[1]
+        if not name.startswith('.'):
+            continue
+        try:
+            sections[name] = (int(fields[2], 16), int(fields[5], 16),
+                              int(fields[3], 16))
+        except ValueError:
+            continue
+    return sections
+
+
+#ai: classify printable rodata strings by conservative content heuristics.
+def classify_string(value):
+    lowered = value.lower()
+    if ('#version' in lowered or 'void main' in lowered
+            or 'uniform ' in lowered or 'gl_fragcolor' in lowered):
+        return 'shader_source'
+    if '%' in value:
+        return 'format_text'
+    if ('/' in value or '\\' in value
+            or re.search(r'\.(json|png|jpg|jpeg|glb|gltf|obj|wav|ogg|mp3|as|txt|md)$',
+                         lowered)):
+        return 'path_text'
+    return 'literal_text'
+
+
+#ai: extract printable strings inside a section; byte counts include the NUL.
+def parse_section_strings(text, offset, size):
+    strings = []
+    end = offset + size
+    for line in text.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) != 2:
+            continue
+        try:
+            address = int(fields[0], 16)
+        except ValueError:
+            continue
+        value = fields[1]
+        if address < offset or address + len(value) + 1 > end:
+            continue
+        strings.append({'address': address, 'value': value,
+                        'bytes': len(value) + 1,
+                        'class': classify_string(value)})
+    return strings
+
+
+#ai: build semantic estimates without changing the lean payload contract.
+def semantic_metrics(binary, sections, symbols):
+    section_info = parse_objdump_sections(
+        run_tool(['objdump', '-h', str(binary)]))
+    if '.rodata' not in section_info:
+        raise RuntimeError('objdump output is missing .rodata')
+    rodata_size, rodata_offset, _ = section_info['.rodata']
+    strings = parse_section_strings(
+        run_tool(['strings', '-a', '-t', 'x', '-n', '4', str(binary)]),
+        rodata_offset, rodata_size)
+    classes = defaultdict(lambda: {'bytes': 0, 'count': 0})
+    for item in strings:
+        entry = classes[item['class']]
+        entry['bytes'] += item['bytes']
+        entry['count'] += 1
+    ranges = {name: (info[2], info[0]) for name, info in section_info.items()}
+
+    def named(kinds, section):
+        start, size = ranges.get(section, (0, 0))
+        return sum(symbol.size for symbol in symbols
+                   if symbol.kind in kinds
+                   and start <= symbol.address < start + size)
+
+    text_size = sections.get('.text', 0)
+    data_size = sections.get('.data', 0)
+    bss_size = sections.get('.bss', 0)
+    code_named = named('Tt', '.text')
+    rodata_named = named('Rr', '.rodata')
+    data_named = named('DdGgSs', '.data')
+    bss_named = named('Bb', '.bss')
+    string_bytes = sum(item['bytes'] for item in strings)
+    return {
+        'sections': {
+            'text': text_size,
+            'rodata': sections.get('.rodata', 0),
+            'data': data_size,
+            'bss': bss_size,
+        },
+        'named_symbols': {
+            'code': code_named,
+            'code_unnamed': max(0, text_size - code_named),
+            'rodata': rodata_named,
+            'rodata_unnamed': max(0, sections.get('.rodata', 0) - rodata_named),
+            'data': data_named,
+            'data_unnamed': max(0, data_size - data_named),
+            'bss': bss_named,
+            'bss_unnamed': max(0, bss_size - bss_named),
+        },
+        'strings': {
+            'section': '.rodata',
+            'count': len(strings),
+            'bytes': string_bytes,
+            'rodata_other': max(0, sections.get('.rodata', 0) - string_bytes),
+            'classes': {name: dict(value) for name, value in classes.items()},
+        },
+        'confidence': {
+            'sections': 'exact',
+            'named_symbols': 'medium (nm sizes; aliases/GC/overlap possible)',
+            'strings': 'low (printable runs >= 4 bytes; NUL included)',
+        },
+    }
 
 
 #ai: run binutils commands with actionable errors instead of silently omitting attribution.
@@ -149,7 +267,7 @@ def object_estimates(binary_symbols, origins, root):
 
 
 #ai: build the full payload report and keep linker section accounting separate from nm estimates.
-def audit(binary, object_root, top):
+def audit(binary, object_root, top, semantic=False):
     size_output = run_tool(['size', '--format=sysv', str(binary)])
     sections = parse_size_sysv(size_output)
     if not all(section in sections for section in ('.text', '.rodata', '.data')):
@@ -162,6 +280,9 @@ def audit(binary, object_root, top):
                           key=lambda symbol: symbol.size, reverse=True)
     rows = object_estimates(binary_symbols, origins, ROOT)
     metrics = payload_metrics(sections, binary.stat().st_size)
+    if semantic:
+        metrics['semantic'] = semantic_metrics(
+            binary, sections, binary_symbols)
     metrics.update({
         'top_text_symbols': [
             {'name': symbol.name, 'bytes': symbol.size,
@@ -177,6 +298,27 @@ def audit(binary, object_root, top):
 
 
 #ai: print exact gate metrics and label source-level symbol sums as estimates.
+def print_semantic(report):
+    semantic = report.get('semantic')
+    if not semantic:
+        return
+    named = semantic['named_symbols']
+    strings = semantic['strings']
+    print('\nPAYLOAD_SEMANTIC: report-only classes (no removal claim)')
+    print(f"  code named={named['code']:,} unnamed={named['code_unnamed']:,}")
+    print(f"  rodata named={named['rodata']:,} "
+          f"unnamed={named['rodata_unnamed']:,}")
+    print(f"  data named={named['data']:,} unnamed={named['data_unnamed']:,}")
+    print(f"  bss named={named['bss']:,} unnamed={named['bss_unnamed']:,}")
+    print(f"  strings count={strings['count']:,} bytes={strings['bytes']:,} "
+          f"rodata_other={strings['rodata_other']:,}")
+    for name, values in sorted(strings['classes'].items()):
+        print(f"    {name:14} count={values['count']:,} "
+              f"bytes={values['bytes']:,}")
+    for name, confidence in semantic['confidence'].items():
+        print(f"  confidence {name}: {confidence}")
+
+
 def print_report(report, baseline_path, budget_path, top):
     print('PAYLOAD_AUDIT: exact linked sections (same definition as lean_gate.sh)')
     print(f"  text    {report['text_bytes']:>10,} bytes")
@@ -220,6 +362,7 @@ def main(argv=None):
     parser.add_argument('--object-root', type=Path)
     parser.add_argument('--top', type=int, default=20)
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--semantic', action='store_true')
     args = parser.parse_args(argv)
     binary = args.binary.resolve()
     object_root = (args.object_root or binary.parent).resolve()
@@ -229,8 +372,10 @@ def main(argv=None):
         parser.error(f'binary does not exist: {binary}')
     if not shutil.which('size') or not shutil.which('nm'):
         parser.error('GNU binutils (size and nm) are required')
+    if args.semantic and (not shutil.which('objdump') or not shutil.which('strings')):
+        parser.error('objdump and strings are required for --semantic')
     try:
-        report = audit(binary, object_root, args.top)
+        report = audit(binary, object_root, args.top, args.semantic)
     except (OSError, RuntimeError) as error:
         print(f'PAYLOAD_AUDIT: {error}', file=sys.stderr)
         return 2
@@ -238,6 +383,7 @@ def main(argv=None):
         print(json.dumps(report, indent=2))
     else:
         print_report(report, ROOT/'.lean_baseline', ROOT/'.lean_budget.json', args.top)
+        print_semantic(report)
     return 0
 
 

@@ -2796,10 +2796,14 @@ lean:
 	bash scripts/lean_gate.sh build/release/gX_build
 
 #ai: repeatable section/symbol attribution for a built Release payload.
-.PHONY: payload-audit
+.PHONY: payload-audit payload-audit-semantic
 payload-audit: release
 	python3 -m unittest discover -s scripts -p test_payload_audit.py
 	python3 scripts/payload_audit.py --binary build/release/gX_build
+
+payload-audit-semantic: release
+	python3 -m unittest discover -s scripts -p test_payload_audit.py
+	python3 scripts/payload_audit.py --binary build/release/gX_build --semantic
 
 #opencode: math pass — the numeric sibling of the proofs: the engine's
 #   gxmath corpus (GX_MATH_DUMP=1) is recomputed by scripts/math_pass.py

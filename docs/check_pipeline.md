@@ -64,11 +64,11 @@ The canonical `check-plan` inventory (after the GX-I184 lane slice,
   The measured lane run was 478.7 s wall for 918.8 s of gate work
   (26/26 passed). `check` is now only the two-lane wrapper; `check-cpu`
   keeps the unit/static/kernel/proof commands in their original order.
-- `check-cpu-tests-parallel` runs the checked 70-test manifest
+- `check-cpu-tests-parallel` runs the checked 71-test manifest
   (`scripts/fixtures/check_cpu_tests.txt`) concurrently through
   `scripts/check_cpu_runner.py`. It keeps one process per test, validates
   every referenced test file, and is now called by `check-cpu`; the measured
-  run is 9.4 s at four jobs. The nine dedup-owned and other sub-target tests
+  run is 9.2 s at four jobs. The nine dedup-owned and other sub-target tests
   remain in their sub-targets.
 - `check-fast-gpu` preserves the three mixed-target display gates
   (`reflection-regions`, `gfx-preset-external`, `gfx-ui-domains`) after
