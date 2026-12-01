@@ -6,9 +6,11 @@
 #ai: lock payload-audit parsing to GNU binutils output shapes without requiring a build.
 import unittest
 
-from payload_audit import (classify_string, parse_nm_posix,
+from payload_audit import (Symbol, classify_string, classify_table_symbol,
+                           numeric_table_candidates, parse_nm_posix,
                            parse_objdump_sections, parse_section_strings,
-                           parse_size_sysv, payload_metrics, string_highlights)
+                           parse_size_sysv, payload_metrics, payload_padding,
+                           string_highlights)
 
 
 #ai: verify exact sections are independent of non-gated relocation sections.
@@ -69,6 +71,28 @@ Total 172
         self.assertEqual(highlights['duplicates'][0]['count'], 2)
         self.assertEqual(highlights['duplicates'][0]['duplicate_bytes'], 20)
         self.assertEqual(highlights['duplicate_bytes_total'], 20)
+
+    def test_table_candidates_and_padding(self):
+        self.assertTrue(classify_table_symbol("cosine_lut"))
+        self.assertTrue(classify_table_symbol("camera_curve"))
+        self.assertFalse(classify_table_symbol("plain_function"))
+        symbols = [
+            Symbol("cosine_lut", "r", 0x2010, 128),
+            Symbol("small_lut", "r", 0x2090, 32),
+            Symbol("plain_function", "r", 0x20a0, 256),
+        ]
+        candidates = numeric_table_candidates(
+            symbols, {'.rodata': (0x2000, 0x100), '.data': (0, 0)}, 4)
+        self.assertEqual(candidates['candidate_symbols'], 1)
+        self.assertEqual(candidates['candidate_bytes'], 128)
+        sections = {
+            '.text': (0x10, 0x1000, 0x1000),
+            '.rodata': (0x10, 0x1020, 0x2000),
+            '.data': (0x10, 0x1040, 0x3000),
+        }
+        padding = payload_padding(sections, 0x2000)
+        self.assertEqual(padding['gap_bytes'], 32)
+        self.assertEqual(len(padding['gaps']), 2)
 
     def test_nm_posix_symbols(self):
         symbols = parse_nm_posix('''

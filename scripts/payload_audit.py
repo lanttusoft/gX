@@ -128,6 +128,62 @@ def parse_section_strings(text, offset, size):
     return strings
 
 
+#ai: name heuristic for numeric-table/constant candidates; report-only.
+TABLE_NAME = re.compile(
+    r"table|lut|palette|weight|kernel|matrix|curve|coeff|sample|const|array",
+    re.IGNORECASE)
+
+
+def classify_table_symbol(name):
+    return bool(TABLE_NAME.search(name))
+
+
+#ai: sum named rodata/data table candidates without claiming removal.
+def numeric_table_candidates(symbols, ranges, top):
+    candidates = []
+    for symbol in symbols:
+        if symbol.kind not in 'RrDdGgSs' or symbol.size < 64:
+            continue
+        in_section = False
+        for section in ('.rodata', '.data'):
+            start, size = ranges.get(section, (0, 0))
+            if start <= symbol.address < start + size:
+                in_section = True
+                break
+        if not in_section or not classify_table_symbol(symbol.name):
+            continue
+        candidates.append(symbol)
+    candidates.sort(key=lambda item: item.size, reverse=True)
+    return {
+        'candidate_bytes': sum(item.size for item in candidates),
+        'candidate_symbols': len(candidates),
+        'top': [{'name': item.name, 'bytes': item.size}
+                for item in candidates[:top]],
+    }
+
+
+#ai: low-confidence file gap estimate between adjacent file-backed sections.
+def payload_padding(section_info, binary_size):
+    entries = []
+    for name, (size, offset, _) in section_info.items():
+        if size <= 0 or name == '.bss':
+            continue
+        entries.append((offset, size, name))
+    entries.sort()
+    gap_bytes = 0
+    gaps = []
+    for (offset, size, name), (next_offset, _, next_name) in zip(
+            entries, entries[1:]):
+        end = offset + size
+        if next_offset > end:
+            gap_bytes += next_offset - end
+            gaps.append({'after': name, 'before': next_name,
+                         'bytes': next_offset - end})
+    return {'gap_bytes': gap_bytes, 'gaps': gaps,
+            'binary_size': binary_size,
+            'confidence': 'low (file gaps can hold headers/metadata)'}
+
+
 #ai: largest strings and exact duplicate groups; still report-only.
 def string_highlights(strings, top):
     ordered = sorted(strings, key=lambda item: (
@@ -207,6 +263,8 @@ def semantic_metrics(binary, sections, symbols, top):
     bss_named = named('Bb', '.bss')
     string_bytes = sum(item['bytes'] for item in strings)
     highlights = string_highlights(strings, top)
+    tables = numeric_table_candidates(symbols, ranges, top)
+    padding = payload_padding(section_info, binary.stat().st_size)
     return {
         'sections': {
             'text': text_size,
@@ -236,8 +294,11 @@ def semantic_metrics(binary, sections, symbols, top):
             'duplicate_bytes_total': highlights['duplicate_bytes_total'],
             'duplicate_min_chars': highlights['duplicate_min_chars'],
         },
+        'tables': tables,
+        'padding': padding,
         'confidence': {
             'sections': 'exact',
+            'tables': 'low (name heuristic; >=64 B named rodata/data)',
             'named_symbols': 'medium (nm sizes; aliases/GC/overlap possible)',
             'strings': 'low (printable runs >= 4 bytes; NUL included)',
         },
@@ -368,6 +429,14 @@ def print_semantic(report):
     for name, values in sorted(strings['classes'].items()):
         print(f"    {name:14} count={values['count']:,} "
               f"bytes={values['bytes']:,}")
+    tables = semantic['tables']
+    print(f"  table candidates: {tables['candidate_symbols']} symbols, "
+          f"{tables['candidate_bytes']:,} bytes")
+    for item in tables['top']:
+        print(f"    {item['bytes']:>8,}  {item['name']}")
+    padding = semantic['padding']
+    print(f"  file section gaps: {padding['gap_bytes']:,} bytes "
+          f"(low confidence)")
     for name, confidence in semantic['confidence'].items():
         print(f"  confidence {name}: {confidence}")
     print('  largest strings:')

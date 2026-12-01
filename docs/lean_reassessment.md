@@ -321,7 +321,11 @@ data: a 3,295 B gamepad-mapping block, the 448 B OBJ exporter comment and the
 350 B WaveAsCode exporter banner. Exact duplicate groups (>= 8 chars) total
 **1,641 duplicate bytes** across 61 groups; the largest is 94 B from three
 copies of `gl_Position = mvp * vec4(vertexPosition, 1.0);`, followed by shader
-snippets, controller labels and small asset paths. None of these is a removal
-target by itself; numeric/table split, padding, pooled-string ownership and
-source-object ownership need a reviewed follow-up before any byte is treated
-as removable.
+snippets, controller labels and small asset paths. Name-heuristic numeric
+table candidates total **5,652 B across 12 symbols** (1,024 B each for
+`crc_table`, `inverse_db_table` and `GCrc32LookupTable`; 640 B for
+`stbir__compute_weights`; then smaller CRC/audio/index tables). Adjacent
+file-section gaps total **7,597 B**, but those gaps can contain headers or
+metadata and are labelled low confidence. None of these is a removal target
+by itself; pooled-string ownership, exact table ownership and source-object
+attribution need a reviewed follow-up before any byte is treated as removable.
