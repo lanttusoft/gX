@@ -12,6 +12,7 @@ make check-plan
 make check-plan CHECK_PLAN_JSON=build/check-plan.json
 make check-plan-check
 make check-cpu
+make check-cpu-tests-parallel
 make check-gpu
 ```
 
@@ -63,6 +64,11 @@ The canonical `check-plan` inventory (after the GX-I184 lane slice,
   The measured lane run was 478.7 s wall for 918.8 s of gate work
   (26/26 passed). `check` is now only the two-lane wrapper; `check-cpu`
   keeps the unit/static/kernel/proof commands in their original order.
+- `check-cpu-tests-parallel` is an opt-in runner for the 101 CPU unittest
+  processes in `check-cpu`. It keeps one process per test but runs them
+  concurrently: measured 44.9 s serial, 23.0 s at two jobs and 11.9 s at four.
+  It is not part of admission yet; the next step is a coverage manifest before
+  replacing the direct `unittest` lines.
 - `check-fast-gpu` preserves the three mixed-target display gates
   (`reflection-regions`, `gfx-preset-external`, `gfx-ui-domains`) after
   their unit tests stay in the sub-targets; measured 11.5 s wall for 21.6 s

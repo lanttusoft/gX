@@ -31,6 +31,7 @@
 BUILD_TYPE ?= Debug
 #opencode: gate parallelism for the audit summaries (2 = light on the desktop).
 AUDIT_JOBS ?= 2
+CPU_TEST_JOBS ?= 4
 AUDIT_EXCLUDE ?=
 AUDIT_SUMMARY_JSON ?= certificates/audit-summary.json
 
@@ -2185,10 +2186,13 @@ check-fast-gpu: all
 	@echo "== [gX fast] GPU gate lane =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_FAST_GPU_GATES)" --context check-fast --no-cache --jobs $(AUDIT_JOBS)
 
+check-cpu-tests-parallel:
+	python3 scripts/check_cpu_runner.py --jobs $(CPU_TEST_JOBS)
+
 check-profile:
 	python3 scripts/check_profile.py --target "$(CHECK_TARGET)" --json "$(CHECK_PROFILE_JSON)" --log "$(CHECK_PROFILE_LOG)"
 
-.PHONY: check-plan check-plan-check check-gpu check-fast-gpu check-profile
+.PHONY: check-plan check-plan-check check-cpu-tests-parallel check-gpu check-fast-gpu check-profile
 CHECK_TARGET ?= check
 CHECK_PROFILE_JSON ?= build/check-profile.json
 CHECK_PROFILE_LOG ?= build/check-profile.jsonl
