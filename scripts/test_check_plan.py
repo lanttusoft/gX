@@ -5,7 +5,9 @@
 
 #ai: GX-I184 — deterministic controls for the check-recipe parser, recursive
 #   make expansion, duplicate keys and check/check-fast overlap.
+import tempfile
 import unittest
+from pathlib import Path
 
 import check_plan
 
@@ -67,6 +69,25 @@ class CheckPlanTests(unittest.TestCase):
         recipes = check_plan.parse_recipes(check_plan.MAKEFILE.read_text())
         result = check_plan.report(recipes, ["check", "check-fast"])
         self.assertEqual(check_plan.lane_problems(result), [])
+
+    def test_cpu_manifest_is_unique_and_not_in_check(self):
+        recipes = check_plan.parse_recipes(check_plan.MAKEFILE.read_text())
+        result = check_plan.report(recipes, ["check"])
+        self.assertGreaterEqual(len(check_plan.cpu_manifest_tests()), 70)
+        self.assertEqual(check_plan.cpu_manifest_problems(result), [])
+
+    def test_cpu_manifest_duplicate_with_check_is_flagged(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = Path(temporary) / "manifest.txt"
+            manifest.write_text(
+                "python3 -m unittest discover -s scripts -p test_check_plan.py\n")
+            recipes = check_plan.parse_recipes(
+                "check:\n\tpython3 -m unittest discover -s scripts "
+                "-p test_check_plan.py\n")
+            result = check_plan.report(recipes, ["check"])
+            self.assertIn(
+                "check: CPU manifest duplicates test:test_check_plan.py",
+                check_plan.cpu_manifest_problems(result, manifest))
 
     def test_clean_fixture_has_no_duplicate_tests(self):
         recipes = check_plan.parse_recipes(

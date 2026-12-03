@@ -202,6 +202,36 @@ def lane_problems(result):
     return problems
 
 
+def cpu_manifest_tests(path=None):
+    from check_cpu_runner import DEFAULT_MANIFEST, TEST_FILE, manifest_commands
+    manifest = Path(path) if path else DEFAULT_MANIFEST
+    names = []
+    for command in manifest_commands(manifest):
+        match = TEST_FILE.search(command)
+        if not match:
+            raise RuntimeError(f"manifest command has no test pattern: {command}")
+        names.append(match.group(1))
+    return names
+
+
+def cpu_manifest_problems(result, path=None):
+    if "check" not in result["targets"]:
+        return []
+    names = cpu_manifest_tests(path)
+    problems = []
+    if len(names) != len(set(names)):
+        problems.append("CPU manifest contains duplicate test patterns")
+    check_tests = {
+        key[5:] for key in (
+            classify(command)
+            for _, command in result["targets"]["check"]["commands"])
+        if key.startswith("test:")
+    }
+    for name in sorted(set(names) & check_tests):
+        problems.append(f"check: CPU manifest duplicates test:{name}")
+    return problems
+
+
 def duplicate_tests(result, required=()):
     problems = []
     for target, data in result["targets"].items():
@@ -256,6 +286,10 @@ def main():
     if args.check:
         problems = duplicate_tests(result, required=DEDUP_TEST_OWNERS)
         problems.extend(lane_problems(result))
+        try:
+            problems.extend(cpu_manifest_problems(result))
+        except (OSError, RuntimeError) as error:
+            problems.append(f"CPU manifest unavailable: {error}")
         if problems:
             print("CHECK_PLAN_CHECK: FAIL — " + "; ".join(problems),
                   file=sys.stderr)

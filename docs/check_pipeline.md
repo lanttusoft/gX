@@ -25,6 +25,10 @@ joins continuations and reports:
 - exact commands shared by `check` and `check-fast`;
 - scripts that are both invoked directly and declared in `gates.toml`.
 
+`check-plan-check` also consumes the CPU test manifest
+(`scripts/fixtures/check_cpu_tests.txt`) and fails if a manifest test also
+appears in the expanded `check` lane.
+
 The default report inspects both lanes. `--target check` or
 `--target check-fast` narrows it. `--check` (the `check-plan-check`
 target) fails on duplicate test invocations and verifies the nine
@@ -100,12 +104,12 @@ the sdb SMART test is complete or that a display is dedicated.
 The canonical `check-plan` inventory (after the GX-I184 lane slice,
 2026-11-30) is:
 
-- `check`: a 4-command wrapper (`check-cpu` then `check-gpu`), 224 after
-  expanding recursive sub-targets and 216 unique semantic keys.
-- `check-cpu`: 134 direct recipe commands, 218 expanded, 210 unique and 0
+- `check`: a 4-command wrapper (`check-cpu` then `check-gpu`), 226 after
+  expanding recursive sub-targets and 218 unique semantic keys.
+- `check-cpu`: 134 direct recipe commands, 220 expanded, 212 unique and 0
   duplicate test invocations.
-- `check-fast`: 221 direct, 317 expanded and 317 unique; it shares 128 direct
-  command lines with `check-cpu` (163 expanded).
+- `check-fast`: 224 direct, 320 expanded and 320 unique; it shares direct
+  command lines with `check-cpu` where the fast lane intentionally overlaps.
 - Nine CPU tests that were invoked directly and through a sub-target run only
   through their owning sub-targets; `check-plan-check` pins that map.
 - `check-gpu` runs 26 console/editor/scene/texture/color, reflection,
