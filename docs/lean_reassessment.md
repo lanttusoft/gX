@@ -329,3 +329,30 @@ file-section gaps total **7,597 B**, but those gaps can contain headers or
 metadata and are labelled low confidence. None of these is a removal target
 by itself; pooled-string ownership, exact table ownership and source-object
 attribution need a reviewed follow-up before any byte is treated as removable.
+
+### GX-I182 cross-object string ownership (2026-12-03)
+
+The report now scans pre-link `.rodata*` strings per object and compares them
+with the final binary's string table. It is still report-only: no cap, gate or
+removal decision changes.
+
+```text
+objects          338 scanned, 278 with rodata strings
+object strings   19,293 entries / 597,671 bytes
+pre-link dup     1,160 groups / 21,964 duplicate bytes
+final ownership  single 12,776 strings / 481,200 bytes
+                 multi    856 strings /  10,372 bytes
+                 none      70 strings /   5,847 bytes
+```
+
+The largest cross-object candidates are log/format strings (`GUI_ELEMENT:
+Index exceeds max`, `GUI_ELEMENT: Index not in use`, `GX_NO_SETTINGS_SAVE`,
+`Initializing values done`, `name: %s`). They are duplicated across 9-19
+object files before the link; the linker already merges most, because the
+final binary has only **1,641 duplicate bytes**. The 856 final strings with
+multiple candidate objects (10,372 bytes) and the 70 unattributed strings
+(5,847 bytes) are ownership gaps, not removable bytes. Object scanning is
+labelled low confidence: `.rodata` can contain compiler metadata, linker GC
+and merge can hide the original owner, and per-object duplicates may be
+intentional. A future removal proposal needs feature/ownership review and a
+failing-before/passing-after payload result.

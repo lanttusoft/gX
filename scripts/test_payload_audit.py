@@ -7,7 +7,8 @@
 import unittest
 
 from payload_audit import (Symbol, classify_string, classify_table_symbol,
-                           numeric_table_candidates, parse_nm_posix,
+                           numeric_table_candidates, object_string_metrics,
+                           parse_nm_posix, parse_object_strings,
                            parse_objdump_sections, parse_section_strings,
                            parse_size_sysv, payload_metrics, payload_padding,
                            string_highlights)
@@ -71,6 +72,41 @@ Total 172
         self.assertEqual(highlights['duplicates'][0]['count'], 2)
         self.assertEqual(highlights['duplicates'][0]['duplicate_bytes'], 20)
         self.assertEqual(highlights['duplicate_bytes_total'], 20)
+
+    def test_object_string_ownership_and_duplicates(self):
+        strings = parse_object_strings("""
+10 hello
+16 shared
+30 outside
+""", [(0x10, 7)])
+        self.assertEqual([item['value'] for item in strings], ['hello'])
+        self.assertEqual(strings[0]['bytes'], 6)
+        objects = {
+            'a.o': [
+                {'value': 'hello', 'bytes': 6, 'class': 'literal_text'},
+                {'value': 'shared', 'bytes': 7, 'class': 'literal_text'},
+            ],
+            'b.o': [
+                {'value': 'shared', 'bytes': 7, 'class': 'literal_text'},
+                {'value': 'world', 'bytes': 6, 'class': 'literal_text'},
+            ],
+        }
+        final = [
+            {'value': 'shared', 'bytes': 7, 'class': 'literal_text'},
+            {'value': 'hello', 'bytes': 6, 'class': 'literal_text'},
+            {'value': 'only-final', 'bytes': 11, 'class': 'literal_text'},
+        ]
+        metrics = object_string_metrics(objects, final, 4)
+        self.assertEqual(metrics['objects_with_strings'], 2)
+        self.assertEqual(metrics['entries'], 4)
+        self.assertEqual(metrics['bytes'], 26)
+        self.assertEqual(metrics['duplicate_groups'], 1)
+        self.assertEqual(metrics['duplicate_bytes'], 7)
+        self.assertEqual(metrics['top_multi_owner'][0]['value'], 'shared')
+        self.assertEqual(metrics['final_ownership'],
+                         {'single_owner': {'strings': 1, 'bytes': 6},
+                          'multi_owner': {'strings': 1, 'bytes': 7},
+                          'unattributed': {'strings': 1, 'bytes': 11}})
 
     def test_table_candidates_and_padding(self):
         self.assertTrue(classify_table_symbol("cosine_lut"))

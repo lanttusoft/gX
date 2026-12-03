@@ -128,6 +128,129 @@ def parse_section_strings(text, offset, size):
     return strings
 
 
+#ai: extract strings from an object's file-backed rodata ranges before the link.
+def parse_object_strings(text, ranges):
+    strings = []
+    seen = set()
+    for line in text.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) != 2:
+            continue
+        try:
+            address = int(fields[0], 16)
+        except ValueError:
+            continue
+        value = fields[1]
+        if not any(start <= address
+                   and address + len(value) + 1 <= start + size
+                   for start, size in ranges):
+            continue
+        key = (address, value)
+        if key in seen:
+            continue
+        seen.add(key)
+        strings.append({'address': address, 'value': value,
+                        'bytes': len(value) + 1,
+                        'class': classify_string(value)})
+    return strings
+
+
+#ai: read pre-link object strings; final-link symbols cannot attribute pooled literals.
+def collect_object_strings(object_root):
+    result = {}
+    scanned = 0
+    for path in sorted(object_root.rglob('*.o')):
+        scanned += 1
+        sections = parse_objdump_sections(
+            run_tool(['objdump', '-h', str(path)]))
+        ranges = [(offset, size) for name, (size, offset, _) in sections.items()
+                  if name.startswith('.rodata') and size > 0]
+        if not ranges:
+            continue
+        entries = parse_object_strings(
+            run_tool(['strings', '-a', '-t', 'x', '-n', '4', str(path)]),
+            ranges)
+        if not entries:
+            continue
+        try:
+            label = str(path.relative_to(ROOT))
+        except ValueError:
+            label = str(path)
+        result[label] = entries
+    return result, scanned
+
+
+#ai: report pre-link duplicates and candidate final-string ownership; no removal claim.
+def object_string_metrics(object_strings, final_strings, top):
+    owner_map = defaultdict(lambda: defaultdict(int))
+    entries = 0
+    total_bytes = 0
+    for object_name, strings in object_strings.items():
+        for item in strings:
+            entries += 1
+            total_bytes += item['bytes']
+            owner_map[item['value']][object_name] += item['bytes']
+    duplicates = []
+    for value, owners in owner_map.items():
+        if len(owners) < 2:
+            continue
+        total = sum(owners.values())
+        duplicate = total - max(owners.values())
+        duplicates.append({
+            'value': value[:160],
+            'value_length': len(value),
+            'truncated': len(value) > 160,
+            'class': classify_string(value),
+            'object_count': len(owners),
+            'total_bytes': total,
+            'duplicate_bytes': duplicate,
+            'objects': sorted(owners)[:5],
+        })
+    duplicates.sort(key=lambda item: (-item['duplicate_bytes'],
+                                      -item['object_count'], item['value']))
+    duplicate_bytes = sum(item['duplicate_bytes'] for item in duplicates)
+    ownership = {
+        'single_owner': {'strings': 0, 'bytes': 0},
+        'multi_owner': {'strings': 0, 'bytes': 0},
+        'unattributed': {'strings': 0, 'bytes': 0},
+    }
+    top_multi = []
+    for item in final_strings:
+        owners = owner_map.get(item['value'], {})
+        if not owners:
+            key = 'unattributed'
+        elif len(owners) == 1:
+            key = 'single_owner'
+        else:
+            key = 'multi_owner'
+            top_multi.append({
+                'value': item['value'][:160],
+                'value_length': len(item['value']),
+                'truncated': len(item['value']) > 160,
+                'class': item['class'],
+                'bytes': item['bytes'],
+                'object_count': len(owners),
+                'objects': sorted(owners)[:5],
+            })
+        ownership[key]['strings'] += 1
+        ownership[key]['bytes'] += item['bytes']
+    top_multi.sort(key=lambda item: (-item['object_count'],
+                                     -item['bytes'], item['value']))
+    return {
+        'objects_with_strings': len(object_strings),
+        'entries': entries,
+        'bytes': total_bytes,
+        'duplicate_groups': len(duplicates),
+        'duplicate_bytes': duplicate_bytes,
+        'top_duplicates': duplicates[:top],
+        'final_ownership': ownership,
+        'top_multi_owner': top_multi[:top],
+        'object_count_limit': 5,
+        'confidence': 'low (pre-link .rodata strings; linker merge/GC; '
+                      'candidate ownership only)',
+    }
+
+
 #ai: name heuristic for numeric-table/constant candidates; report-only.
 TABLE_NAME = re.compile(
     r"table|lut|palette|weight|kernel|matrix|curve|coeff|sample|const|array",
@@ -232,7 +355,7 @@ def string_highlights(strings, top):
 
 
 #ai: build semantic estimates without changing the lean payload contract.
-def semantic_metrics(binary, sections, symbols, top):
+def semantic_metrics(binary, sections, symbols, top, object_root):
     section_info = parse_objdump_sections(
         run_tool(['objdump', '-h', str(binary)]))
     if '.rodata' not in section_info:
@@ -265,6 +388,9 @@ def semantic_metrics(binary, sections, symbols, top):
     highlights = string_highlights(strings, top)
     tables = numeric_table_candidates(symbols, ranges, top)
     padding = payload_padding(section_info, binary.stat().st_size)
+    object_strings, objects_scanned = collect_object_strings(object_root)
+    object_metrics = object_string_metrics(object_strings, strings, top)
+    object_metrics['objects_scanned'] = objects_scanned
     return {
         'sections': {
             'text': text_size,
@@ -294,6 +420,7 @@ def semantic_metrics(binary, sections, symbols, top):
             'duplicate_bytes_total': highlights['duplicate_bytes_total'],
             'duplicate_min_chars': highlights['duplicate_min_chars'],
         },
+        'object_strings': object_metrics,
         'tables': tables,
         'padding': padding,
         'confidence': {
@@ -396,7 +523,7 @@ def audit(binary, object_root, top, semantic=False):
     metrics = payload_metrics(sections, binary.stat().st_size)
     if semantic:
         metrics['semantic'] = semantic_metrics(
-            binary, sections, binary_symbols, top)
+            binary, sections, binary_symbols, top, object_root)
     metrics.update({
         'top_text_symbols': [
             {'name': symbol.name, 'bytes': symbol.size,
@@ -451,6 +578,31 @@ def print_semantic(report):
         value = item['value'].replace('\\n', '\\n')
         print(f"    {item['duplicate_bytes']:>7,} dup-bytes "
               f"count={item['count']:,} bytes={item['total_bytes']:,} {value}")
+    object_strings = semantic.get('object_strings')
+    if object_strings:
+        ownership = object_strings['final_ownership']
+        print(f"  object strings: {object_strings['objects_with_strings']}/"
+              f"{object_strings['objects_scanned']} objects, "
+              f"{object_strings['entries']:,} entries, "
+              f"{object_strings['bytes']:,} bytes")
+        print(f"    pre-link cross-object duplicates: "
+              f"{object_strings['duplicate_groups']:,} groups, "
+              f"{object_strings['duplicate_bytes']:,} duplicate bytes")
+        for item in object_strings['top_duplicates'][:5]:
+            value = item['value'].replace('\\n', '\\n')
+            print(f"      {item['duplicate_bytes']:>7,} dup-bytes "
+                  f"objects={item['object_count']:,} {value}")
+        print(f"    final ownership candidates: "
+              f"single={ownership['single_owner']['strings']:,}/"
+              f"{ownership['single_owner']['bytes']:,}B, "
+              f"multi={ownership['multi_owner']['strings']:,}/"
+              f"{ownership['multi_owner']['bytes']:,}B, "
+              f"unattributed={ownership['unattributed']['strings']:,}/"
+              f"{ownership['unattributed']['bytes']:,}B")
+        for item in object_strings['top_multi_owner'][:5]:
+            value = item['value'].replace('\\n', '\\n')
+            print(f"      {item['bytes']:>7,} bytes objects={item['object_count']:,} "
+                  f"{value}")
 
 
 def print_report(report, baseline_path, budget_path, top):
