@@ -63,6 +63,9 @@ Start here:
   build lanes.
 - [Subsystem audits — November 2026](subsystem_audits_2026-11.md) — read-only
   gxmath/common/wrappers/backend audits and their remediation ledger.
+<!-- //ai: GX-I169 report-only scoped tech-debt audit. -->
+- [Cross-cutting tech-debt audit — December 2026](tech_debt_audit_2026-12.md) —
+  scoped P1/P2 inventory; no P0, no code/gate/default change.
 - [Lean size gate](lean_gate.md), [Lean proof audit](lean_proofs.md),
   [proof inventory](proof_inventory.md).
 <!-- //ai: GX-I188 report-only C/Lean correspondence audit. -->
