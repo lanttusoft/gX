@@ -582,7 +582,7 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   resonant filter (`gX_Pad_SetVoiceFilter`, LP/HP/BP) with a slow filter
   LFO, an engine-level stereo `gX_Pad_SetChorus` and `gX_Pad_SetWidth`
   over the layer pans. Defaults→note and sounding-voice edit surfaces,
-  `gX_PAD_MUTE` (default muted, `gX_Pad_SetMuted`), offline core
+  `GX_PAD_MUTE` (default muted, `gX_Pad_SetMuted`), offline core
   `gX_Pad_Render` + `gX_Pad_Update` (lazy attach/detach) and the JSON preset
   round trip (`gX_Pad_Preset_Save/Load` in `pad_schema.c`; resource paths
   refused under the harness guard) — see `docs/audio.md`.
@@ -627,7 +627,7 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 ## camera / input (standalone modules)
 
 - `gX_Camera_*` — camera modes (FREE/FIRSTPERSON/THIRDPERSON/TOP/ORTHO),
-  orbit, shake (`gX_Camera_ShakeStart`, settings-togglable)
+  orbit and one-shot view requests (`gX_Camera_Request_View`)
 - `gX_Camera_Request_View` — one-shot authored/save-state view request; the
   next scene response applies it after the per-scene camera reset.
 - `gX_Bind_*` — per-scene input binds; `gX_Input_*` — raw
@@ -895,7 +895,7 @@ the not-in-slice list live in `docs/scripting.md`.
 - `gX_Tools_Gfx_CloseGuard` — veto a GFX-editor close when its preset document
   is dirty; the host/GFX close menus call it and the editor opens its
   Save/Discard/Cancel prompt
-- `gX_Tools_EditorSystem_Tick` — deterministic open/close/reopen hook used by
+- `tools_editor_system_tick` — deterministic open/close/reopen hook used by
   `editor-system-check`; not a user-facing control
 - `gX_Tests` — unit tests (math + heap + JSON), 0 errors = green
 - `gX_Load` → `gX_Loop` → `gX_Unload` — lifecycle
@@ -906,5 +906,5 @@ the not-in-slice list live in `docs/scripting.md`.
   `GX_SETTINGS_PATH` points tests and audits at a private settings file
 - `gX_MainData_*` — global state, scene switching, exit
 - `gX_asm_*` — register/hello debug helpers (src/asm)
-- `gX_AI_*` / `gX_AiScript_*` — AI probe (kept uncompiled behind
-  `gX_ENABLE_GFXAI`; headers remain for resurrection)
+- `gX_AI_*` / `gX_AiScript_*` — AI probe (headers remain for resurrection;
+  no active build flag is wired)

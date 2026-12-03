@@ -86,3 +86,14 @@ No source, gate, threshold or default change is made by this report.
 - **P1-4 fixed code-side:** `GX_TONEMAP_OP=aces|agx` now selects the display
   operator, and the bloom request set captures both explicitly. The image arm
   remains deferred until the display isolation clears.
+- **P2-1 fixed:** `gates.toml` now uses the audit-script prefix and the actual
+  `src/renderer/gfx.c`/`gfx.h` paths; a manifest test requires every declared
+  input/group/shared/build pattern to match a tracked path.
+- **P2-3 mostly fixed:** the standalone reflection/material/probe/GLB tools and
+  the patchwork gate are registered in `tools.toml`; the guide is linked from
+  `docs/README.md`. Hook-spelling/scene-applicability review remains open.
+- **P2-4 fixed:** API-reference names now point at `GX_PAD_MUTE`,
+  `tools_editor_system_tick` and the camera view-request surface; the stale
+  AI build-flag name is removed.
+- **P2-5 partially fixed:** the CPU manifest header is curated rather than
+  claiming a nonexistent writer; cross-list duplicate expansion remains open.

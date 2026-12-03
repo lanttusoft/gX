@@ -46,6 +46,22 @@ class ManifestTests(unittest.TestCase):
         for path in self.manifest["shared"]:
             self.assertTrue((gate_manifest.ROOT / path).is_file(), path)
 
+    def test_declared_inputs_match_tracked_paths(self):
+        tracked = subprocess.check_output(
+            ["git", "ls-files"], cwd=gate_manifest.ROOT, text=True).splitlines()
+        patterns = set()
+        for gate in self.manifest["gates"]:
+            patterns.update(gate["inputs"])
+        for group in self.manifest["groups"].values():
+            patterns.update(group["inputs"])
+        patterns.update(self.manifest["shared"])
+        patterns.update(self.manifest["defaults"].get("build_inputs", []))
+        missing = sorted(
+            pattern for pattern in patterns
+            if not any(gate_manifest.path_matches(path, pattern)
+                       for path in tracked))
+        self.assertEqual(missing, [])
+
     def test_tiers(self):
         quick = gate_manifest.select_tier(self.manifest, "quick")
         full = gate_manifest.select_tier(self.manifest, "full")

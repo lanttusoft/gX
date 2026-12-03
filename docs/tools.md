@@ -8,6 +8,7 @@ and inputs stay in `gates.toml`.
 | Tool | Kind | Purpose | Entry point | Gate | Status | Owner | Docs | Ideas |
 |---|---|---|---|---|---|---|---|---|
 | `audit-summary` | runner | Run the curated gate set and report one pass/skip/block table | `scripts/audit_summary.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
+| `balanced-reflection` | gate | Check opt-in balanced reflection mixing against the legacy default | `scripts/balanced_reflection_check.py` | - | ad-hoc | renderer | [reflection_pack.md](reflection_pack.md) | GX-I169 |
 | `certify` | evidence | Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts | `scripts/certify.py` | certify-check | experimental | tooling | [certification.md](certification.md) | GX-I071 |
 | `comment-audit` | gate | Parse comment attribution tags, classify unmarked/body comments and gate private material | `scripts/comment_audit.py` | comment-audit | experimental | tooling | [comment_attribution.md](comment_attribution.md) | GX-I121 |
 | `compute-shader` | gate | Pin compute shader versions/workgroups/bindings, C dispatch/fallback and offline compile | `scripts/compute_shader_check.py` | compute-shader | experimental | renderer | [compute_shaders.md](compute_shaders.md) | GX-I121 |
@@ -18,10 +19,13 @@ and inputs stay in `gates.toml`.
 | `gate-scratch` | runner | Run one gate against a per-run GX_SCRATCH and clean it on success | `scripts/gate_scratch.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
 | `gfx-feature-editor-map` | analysis | Map renderer features to GFX editor controls, schema keys and UI tiers | `scripts/gfx_feature_editor_map.py` | gfx-feature-editor-map | experimental | gui | [gfx_feature_editor_map.md](gfx_feature_editor_map.md), [ui_maturity.md](ui_maturity.md) | GX-I073 |
 | `gfx-layout-analyzer` | analysis | Inventory GFX editor panels, controls, UX findings and Basic widget budgets | `scripts/gfx_layout_analyzer.py` | gfx-layout-analyzer | stable | gui | [gfx_editor_rework.md](gfx_editor_rework.md) | GX-I062 |
+| `gfx-patchwork` | gate | Render a low-resolution variant matrix and tile cropped comparisons | `scripts/gfx_patchwork_check.py` | - | experimental | renderer | [graphics_patchwork.md](graphics_patchwork.md) | GX-I169 |
+| `gfx-probe` | analysis | Headless image-analysis toolkit for composites, stats, A/B diffs and block matching | `scripts/gfx_probe.py` | - | ad-hoc | renderer | [graphics_patchwork.md](graphics_patchwork.md) | GX-I169 |
 | `gfx-scene-audit` | analysis | Classify scene objects and report conservative overlap/reflection findings | `scripts/gfx_scene_audit.py` | gfx-scene-audit | stable | gui | [gfx_scene_audit.md](gfx_scene_audit.md) | GX-I064 |
 | `gfx-ui-domains` | gate | Check Materials/Lights per-domain detail overrides and inheritance | `scripts/gfx_ui_domains_check.py` | gfx-ui-domains | experimental | gui | [ui_maturity.md](ui_maturity.md), [gfx_basic_mode.md](gfx_basic_mode.md) | GX-I074 |
 | `gx-diagnose` | analysis | Produce, compare and draft PR notes from local-only anonymous diagnostic reports | `scripts/gx_diagnose.py` | gx-diagnose | experimental | tooling | [diagnostics.md](diagnostics.md) | GX-I120 |
 | `lint` | gate | Run the clang-tidy diff gate | `scripts/lint_check.py` | lint | stable | tooling | [static_analysis.md](static_analysis.md) | - |
+| `material-debug` | gate | Capture exact resource/material selection in the opt-in albedo-map diagnostic | `scripts/material_debug_check.py` | - | ad-hoc | renderer | [materials_next.md](materials_next.md) | GX-I169 |
 | `model-import` | generator | Convert external COLLADA sources offline for the GFX import path | `scripts/model_import.py` | model-import | stable | gui | [tooling_scope.md](tooling_scope.md) | - |
 | `preset-external` | gate | Validate v1/v2 presets, external asset roots and path containment | `scripts/gfx_preset_external_check.py` | gfx-preset-external | stable | gui | [presets.md](presets.md) | GX-I066 |
 | `proof-certify` | evidence | Record proof inventory, executed proof gates and reviewed gaps | `scripts/proof_certify.py` | - | stable | proofs | [lean_proofs.md](lean_proofs.md) | GX-I036 |
@@ -32,8 +36,9 @@ and inputs stay in `gates.toml`.
 | `sbom` | gate | Generate and verify the SPDX software bill of materials | `scripts/sbom.py` | sbom | stable | security | [release_hardening.md](release_hardening.md) | - |
 | `secret-scan` | gate | Scan tracked files for credentials and private material | `scripts/secret_scan.py` | secret-scan | stable | security | [release_hardening.md](release_hardening.md) | - |
 | `shader-inventory` | analysis | Classify shader stage/version/includes/references and generate the checked inventory | `scripts/gen_shader_inventory.py` | shader-inventory | experimental | renderer | [gfx_shader_inventory.md](gfx_shader_inventory.md) | GX-I121 |
+| `smooth-glb-normals` | generator | Average duplicated-position GLB normals without changing topology or UVs | `scripts/smooth_glb_normals.py` | - | experimental | renderer | [materials_next.md](materials_next.md) | GX-I169 |
 | `symbol-census` | analysis | Count and diff codebase symbols with a checked-in public API baseline | `scripts/symbol_census.py` | symbol-census | experimental | tooling | [static_analysis.md](static_analysis.md) | GX-I069 |
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 28 tools.
+Total: 33 tools.

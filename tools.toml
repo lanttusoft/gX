@@ -248,6 +248,56 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I069"]
 
+[tool.balanced-reflection]
+path = "scripts/balanced_reflection_check.py"
+purpose = "Check opt-in balanced reflection mixing against the legacy default"
+kind = "gate"
+gate = ""
+docs = ["docs/reflection_pack.md"]
+status = "ad-hoc"
+owner = "renderer"
+ideas = ["GX-I169"]
+
+[tool.material-debug]
+path = "scripts/material_debug_check.py"
+purpose = "Capture exact resource/material selection in the opt-in albedo-map diagnostic"
+kind = "gate"
+gate = ""
+docs = ["docs/materials_next.md"]
+status = "ad-hoc"
+owner = "renderer"
+ideas = ["GX-I169"]
+
+[tool.gfx-probe]
+path = "scripts/gfx_probe.py"
+purpose = "Headless image-analysis toolkit for composites, stats, A/B diffs and block matching"
+kind = "analysis"
+gate = ""
+docs = ["docs/graphics_patchwork.md"]
+status = "ad-hoc"
+owner = "renderer"
+ideas = ["GX-I169"]
+
+[tool.smooth-glb-normals]
+path = "scripts/smooth_glb_normals.py"
+purpose = "Average duplicated-position GLB normals without changing topology or UVs"
+kind = "generator"
+gate = ""
+docs = ["docs/materials_next.md"]
+status = "experimental"
+owner = "renderer"
+ideas = ["GX-I169"]
+
+[tool.gfx-patchwork]
+path = "scripts/gfx_patchwork_check.py"
+purpose = "Render a low-resolution variant matrix and tile cropped comparisons"
+kind = "gate"
+gate = ""
+docs = ["docs/graphics_patchwork.md"]
+status = "experimental"
+owner = "renderer"
+ideas = ["GX-I169"]
+
 [tool.tool-index]
 path = "scripts/tool_index.py"
 purpose = "Validate tools.toml and generate the searchable docs/tools.md index"

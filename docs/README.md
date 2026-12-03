@@ -134,6 +134,7 @@ Start here:
   and its visual/performance budget.
 - [Render-target diet](rt_diet.md) — optional VRAM mode for auxiliary targets.
 - [gfx shader inventory](gfx_shader_inventory.md)
+- [Graphics patchwork](graphics_patchwork.md) — low-resolution variant matrix and visual gate.
 - [Compute shader admission](compute_shaders.md) — version/workgroup/binding,
   C dispatch/fallback contract and offline compile for the three compute assets.
 - [Shader program cache](shader_cache.md)

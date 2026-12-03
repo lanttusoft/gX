@@ -96,7 +96,7 @@ inputs = [
 
 [groups.tooling]
 inputs = [
-  "scripts/audit_",
+  "scripts/audit_*",
   "scripts/gates.py",
   "gates.toml",
 ]
@@ -1479,7 +1479,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/shadow_admission_check.py", "scripts/test_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/gfx.c", "src/renderer/gfx.h", "src/renderer/gfx/light.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+inputs = ["scripts/shadow_admission_check.py", "scripts/test_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx.c", "src/renderer/gfx.h", "src/renderer/gfx/light.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
 description = "Forward sun/CSM and point shadow sampling requires this frame's producer write; skipped producers fall back lit and CSM without storage uses the single-map VP/count."
 
 #ai: GX-I174 — terrain consumes the validated sun/CSM tuple, not requested state.
@@ -1490,7 +1490,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/terrain_shadow_check.py", "scripts/test_shadow_terrain_contract.py", "scripts/shadow_admission_check.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/terrain.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/light.h", "src/renderer/gfx/gfx.h", "resources/shader/gfx_terrain_depth.frag", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+inputs = ["scripts/terrain_shadow_check.py", "scripts/test_shadow_terrain_contract.py", "scripts/shadow_admission_check.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/terrain.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/light.h", "src/renderer/gfx.h", "resources/shader/gfx_terrain_depth.frag", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
 description = "Terrain requires the same validated current sun/CSM tuple as forward shading, selects cascades from the marched hit depth, and falls back to single-map or unshadowed on a stale/missing producer."
 
 #ai: GX-I168/GX-I173 — owner-gate beauty/SSR identity and the explicit curved
