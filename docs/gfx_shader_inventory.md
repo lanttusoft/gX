@@ -86,8 +86,8 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `gfx_terrain_depth.frag` | gfx | fragment | 330 | Paper 2 spike — terrain depth march (G-buffer contract proof). | common/shadow.glsl | gates.toml, scripts/csm_contract_check.py, scripts/test_shadow_terrain_contract.py |
 | `gfx_terrain_velocity.frag` | gfx | fragment | 330 | Paper 2 spike 3 — camera-motion vectors for non-model pixels. | — | scripts/gtao_contract_check.py, src/renderer/gfx/load.c |
 | `gfx_tonemap.frag` | gfx | fragment | 330 | display transform — the only HDR→display boundary. Scene-linear input, | — | gates.toml, scripts/test_display_contract.py, scripts/test_hdr_mip_freshness_contract.py |
-| `gfx_velocity.frag` | gfx | fragment | 330 | v0.1.38 - velocity buffer fragment stage. | — | scripts/gtao_contract_check.py, scripts/test_planar_taa_contract.py, src/renderer/gfx/load.c |
-| `gfx_velocity.vert` | gfx | vertex | 330 | v0.1.38 - velocity buffer vertex stage (per-pixel motion vectors). | — | src/renderer/gfx/load.c |
+| `gfx_velocity.frag` | gfx | fragment | 330 | v0.1.38 - velocity buffer fragment stage. | — | scripts/fixtures/rhi_gles/main.c, scripts/gtao_contract_check.py, scripts/test_planar_taa_contract.py |
+| `gfx_velocity.vert` | gfx | vertex | 330 | v0.1.38 - velocity buffer vertex stage (per-pixel motion vectors). | — | scripts/fixtures/rhi_gles/main.c, src/renderer/gfx/load.c |
 | `gfx_weather.frag` | gfx | fragment | 330 | CPU falling snow fragment — soft circular flake, normal alpha. | — | src/renderer/gfx/weather.c |
 | `gfx_weather.vert` | gfx | vertex | 330 | CPU falling snow — deterministic sim + GL33 point-sprite render. | — | src/renderer/gfx/weather.c |
 | `glass.frag` | gfx | fragment | 330 | Aero-glass element surface. Samples the accumulated backdrop | — | src/gui/builder.c, src/gui/builder.h, src/gui/gui.c |

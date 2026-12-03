@@ -70,3 +70,15 @@ disposition candidates rather than proven dead resources because asset
 browsing can still reach them.
 
 No source, gate, threshold or default change is made by this report.
+
+## Follow-up controls (2026-12-03)
+
+- **P1-1 fixed:** `gen_shader_inventory.py` now scans tracked files only, the
+  checked index was regenerated, and `shader-inventory-check` passes. A
+  command-level control asserts the corpus query uses `--cached` and not
+  `--others`.
+- **P1-2 fixed:** `audit_summary.py` now requires a manifest even when
+  `--manifest` is omitted; a missing default errors before gate dispatch.
+  Tests cover the default-missing and explicit-missing cases.
+- **P1-3/P1-4 remain open:** release archive label/ref agreement and the
+  bloom ACES/AgX operator selection still need their dedicated fixes.

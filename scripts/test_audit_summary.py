@@ -14,7 +14,9 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import audit_summary
 import gate_manifest
 
 
@@ -30,6 +32,22 @@ ok = attempt > fail_before
 print(f"TEST_GATE: {'PASS' if ok else 'FAIL'} attempt={attempt}")
 raise SystemExit(0 if ok else 1)
 '''
+
+
+class ManifestRequiredTests(unittest.TestCase):
+    def test_missing_default_manifest_is_not_a_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "gates.toml"
+            with patch.object(gate_manifest, "MANIFEST_PATH", missing):
+                with patch.object(sys, "argv", [
+                        "audit_summary.py", "--only", "keep", "--no-cache"]):
+                    self.assertEqual(audit_summary.main(), 1)
+
+    def test_explicit_missing_manifest_still_errors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "gates.toml"
+            with self.assertRaises(RuntimeError):
+                audit_summary.load_gates(missing)
 
 
 #ai: L1 — an explicitly empty --only selection must not be a green 0/0 run.

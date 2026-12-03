@@ -28,109 +28,8 @@ import gate_capabilities
 import gate_manifest
 
 
-# (name, script, args, tier): "quick" runs by default, "full" joins with --full,
-#   "compute" is only selected explicitly (its opt-in build gate is separate).
-FALLBACK_GATES = [
-    ("bloom", "bloom_audit.py", ["--quick"], "quick"),
-    ("scene-smoke", "gfx_scene_smoke.py", [], "quick"),
-    ("matrix-quick", "gfx_feature_matrix.py", ["--quick"], "quick"),
-    #opencode: GUI counterpart gates — the quick matrix keeps the menu/widget
-    #   surfaces in the quick tier; interaction/theme join the full matrix.
-    ("gui-quick", "gui_audit.py", ["--quick"], "quick"),
-    ("gui-layout-quick", "gui_layout_check.py", ["--quick"], "quick"),
-    ("dither", "dither_check.py", [], "quick"),
-    ("wireframe", "wireframe_check.py", [], "quick"),
-    ("snow", "snow_check.py", [], "quick"),
-    ("snowfall", "snowfall_check.py", [], "quick"),
-    ("rain", "rain_check.py", [], "quick"),
-    ("fogsprite", "fogsprite_check.py", [], "quick"),
-    ("palette", "palette_check.py", [], "quick"),
-    ("interlace", "interlace_check.py", [], "quick"),
-    ("fog-light", "fog_light_check.py", [], "quick"),
-    ("fog-volume", "fog_volume_check.py", [], "full"),
-    ("uniform-trace", "uniform_trace_check.py", [], "full"),
-    ("horizon", "gfx_horizon_check.py", [], "quick"),
-    ("matrix", "gfx_feature_matrix.py", [], "full"),
-    ("gui-matrix", "gui_audit.py", [], "full"),
-    #opencode: the title's advertised sub-views must open without crashing
-    #   (the EXTRAS card loop once indexed past its array).
-    ("title-flow", "title_flow_check.py", [], "full"),
-    ("gui-interaction", "gui_interaction_check.py", [], "full"),
-    ("gui-theme", "gui_theme_check.py", [], "full"),
-    ("gui-layout", "gui_layout_check.py", [], "full"),
-    ("gui-shadow", "gui_shadow_check.py", [], "full"),
-    ("gui-depth", "gui_depth_check.py", [], "full"),
-    ("gui-glass", "gui_glass_check.py", [], "full"),
-    ("gui-cursor-light", "gui_cursor_light_check.py", [], "full"),
-    ("gui-pause-blur", "gui_pause_blur_check.py", [], "full"),
-    ("gui-effect-contrast", "gui_effect_contrast_check.py", [], "full"),
-    ("water", "gfx_water_check.py", [], "full"),
-    #ai: independent owned-fixture water authoring/render regression coverage.
-    ("water-authoring", "gfx_water_authoring_check.py", [], "full"),
-    ("dof-resolution", "dof_resolution_check.py", [], "full"),
-    ("probe", "probe_check.py", [], "full"),
-    ("splat", "splat_check.py", [], "full"),
-    ("mirror", "mirror_check.py", [], "full"),
-    ("light", "gfx_light_check.py", [], "full"),
-    ("snapshot", "gfx_snapshot_check.py", [], "full"),
-    ("planar-material", "gfx_planar_material_check.py", [], "full"),
-    ("mirror-alignment", "gfx_mirror_alignment_check.py", [], "full"),
-    ("grid", "gfx_grid_check.py", [], "full"),
-    ("temporal", "gfx_temporal_check.py", ["--quick"], "full"),
-    ("ssgi-temporal", "ssgi_cut_check.py", [], "full"),
-    ("sky-azimuth", "sky_azimuth_check.py", [], "full"),
-    ("ssr-thin", "ssr_thin_check.py", [], "full"),
-    ("material-maps", "material_maps_check.py", [], "full"),
-    ("particle-velocity", "particle_velocity_check.py", [], "compute"),
-    ("animation", "gfx_animation_check.py", [], "full"),
-    ("label-font", "gfx_label_font_check.py", [], "full"),
-    ("motion-path", "gfx_motion_path_check.py", [], "full"),
-    ("picker", "gfx_picker_check.py", [], "full"),
-    ("light-picker", "gfx_light_picker_check.py", [], "full"),
-    ("dock-layout", "gfx_dock_layout_check.py", [], "full"),
-    ("preset-overwrite", "gfx_preset_overwrite_check.py", [], "full"),
-    ("material-assets", "gfx_material_asset_check.py", [], "full"),
-    ("asset-roots", "gfx_asset_roots_check.py", [], "full"),
-    ("wavetable-editor", "wavetable_editor_check.py", [], "full"),
-    ("synth-lab", "synth_lab_check.py", [], "full"),
-    ("gx-diagnose", "gx_diagnose_check.py", [], "full"),
-    ("comment-audit", "comment_audit_check.py", [], "full"),
-    ("shader-inventory", "shader_inventory_check.py", [], "full"),
-    ("compute-shader", "compute_shader_check.py", [], "full"),
-    ("row-fft", "row_fft_check.py", [], "full"),
-    ("row-fft-compute", "row_fft_compute_check.py", [], "full"),
-    ("textwriter-editor", "textwriter_editor_check.py", [], "full"),
-    ("background-editor", "background_editor_check.py", [], "full"),
-    ("sky-editor", "sky_editor_check.py", [], "full"),
-    ("ui-audit", "ui_audit.py", [], "full"),
-    ("gui-editor", "gui_editor_check.py", [], "full"),
-    ("gfx-editor-guide", "gfx_editor_guide_check.py", [], "full"),
-    ("gfx-editor-layout", "gfx_editor_layout_check.py", [], "full"),
-    ("physics-editor", "physics_editor_check.py", [], "full"),
-    ("decal-bake", "gfx_decal_bake_check.py", [], "full"),
-    ("cache", "audit_cache_check.py", [], "full"),
-    ("debug", "debug_check.py", [], "full"),
-    ("profile", "profile_check.py", [], "full"),
-    ("error", "error_check.py", [], "full"),
-    ("raymarch-features", "gfx_raymarch_features.py", [], "full"),
-    ("raymarch", "gfx_raymarch_check.py", [], "full"),
-    ("postprocess", "gfx_pp_check.py", [], "full"),
-    ("background", "gfx_background_check.py", [], "full"),
-    ("battle", "gfx_battle_check.py", [], "full"),
-    ("export", "gfx_export_check.py", [], "full"),
-    ("texture", "gfx_texture_check.py", [], "full"),
-    ("primitive", "gfx_primitive_check.py", [], "full"),
-    ("aero", "gfx_aero_check.py", [], "full"),
-    ("prefab", "gfx_prefab_check.py", [], "full"),
-    ("gl-level-ui", "gfx_gl_level_ui_check.py", [], "full"),
-    ("camera-render", "gfx_camera_render_check.py", [], "full"),
-    ("bijection", "gfx_bijection_check.py", [], "full"),
-    ("skin-bones", "gfx_skin_bones_check.py", [], "full"),
-    ("reflection-ui", "gfx_reflection_ui_check.py", [], "full"),
-    ("offscreen-reflection", "offscreen_reflection_check.py", [], "quick"),
-    ("light-culling-specular", "light_culling_specular_check.py", [], "quick"),
-]
-
+#ai: GX-I169 — the manifest is mandatory. A fallback list silently changed the
+#   audit scope, capability metadata and cache policy; never dispatch without it.
 GATES = []
 MANIFEST = None
 META = {}
@@ -139,16 +38,12 @@ META = {}
 def load_gates(path=None):
     global GATES, MANIFEST, META
     manifest = gate_manifest.load(path)
-    if path is not None and manifest is None:
-        raise RuntimeError(f"manifest missing: {path}")
+    if manifest is None:
+        raise RuntimeError(
+            f"manifest missing: {path or gate_manifest.MANIFEST_PATH}")
     MANIFEST = manifest
-    if manifest:
-        GATES = gate_manifest.as_tuples(manifest)
-        META = {gate["name"]: gate for gate in manifest["gates"]}
-    else:
-        GATES = [(name, script, script_args, (tier,), "content")
-                 for name, script, script_args, tier in FALLBACK_GATES]
-        META = {}
+    GATES = gate_manifest.as_tuples(manifest)
+    META = {gate["name"]: gate for gate in manifest["gates"]}
 
 
 PASS_MARKERS = ("PASS", "PASSED")

@@ -7,6 +7,8 @@
 #   computed workgroups and the committed generated index.
 
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import gen_shader_inventory as inventory
 
@@ -49,6 +51,15 @@ class ShaderInventoryTests(unittest.TestCase):
             inventory.SHADER_DIR / "common" / "noise.glsl")
         self.assertEqual(noise["stage"], "include")
         self.assertIn("shared noise", noise["role"])
+
+    def test_tracked_corpus_command_ignores_untracked_files(self):
+        with patch.object(inventory.subprocess, "run") as run:
+            run.return_value = SimpleNamespace(stdout=b"src/main.c\0")
+            names = inventory.tracked_names()
+        self.assertEqual(names, ["src/main.c"])
+        command = run.call_args.args[0]
+        self.assertIn("--cached", command)
+        self.assertNotIn("--others", command)
 
     def test_inventory_is_consistent(self):
         report = inventory.build_inventory()

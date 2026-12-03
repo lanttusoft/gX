@@ -138,13 +138,16 @@ def parse_shader(path):
     }
 
 
+def tracked_names():
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--cached"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
+    return [name for name in result.stdout.decode().split("\0") if name]
+
+
 def text_corpus():
     try:
-        result = subprocess.run(
-            ["git", "-C", str(ROOT), "ls-files", "-z",
-             "--cached", "--others", "--exclude-standard"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
-        names = [name for name in result.stdout.decode().split("\0") if name]
+        names = tracked_names()
     except (OSError, subprocess.SubprocessError):
         names = [str(path.relative_to(ROOT)) for path in ROOT.rglob("*")
                  if path.is_file()]
