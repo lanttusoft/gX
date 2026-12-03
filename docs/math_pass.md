@@ -127,8 +127,9 @@ formal model. The numeric `sdf`/`sdf_ext` families remain the code-level oracle.
 
 `GxMath.Scalar` mirrors clamp bounds/idempotence/saturation, lerp endpoints,
 normalize/lerp inverse round trips and remap endpoint/lerp-normalize identities.
-The numeric `scalar` family remains the code-level oracle; wrap, integer
-factorial/GCD/combinatorics and tolerance equality are not yet modeled.
+The numeric `scalar` family remains the code-level oracle. Wrap-range and
+whole-period contracts are modeled; integer factorial/GCD/combinatorics,
+tolerance equality and IEEE wrap boundaries remain external.
 
 `GxMath.Fourier` models the same unnormalized forward DFT convention as the
 numeric `fft_delta`/`fft_sine` corpus: linearity, zero response and the
@@ -139,7 +140,8 @@ Mathlib's finite inverse through explicit Fin/ZMod index/character bridges,
 and proves both inverse round trips and Parseval for every nonzero length.
 Parseval is `Σ |DFT(x)|² = n Σ |x|²`, including both complex channels.
 The iterative radix-2 implementation, sine-bin phase and IEEE error remain
-outside these proofs. There is no native inverse FFT: `idft` is a specification.
+outside these proofs. There is no public gxmath inverse FFT: `idft` is a
+specification. The private analog CPU path has an inverse implementation.
 
 <!-- //ai: GX-I115 M1 — the optional CMPLXF fallback is a separate native path. -->
 `test_fourier_fallback_native.py` compiles the production `fourier.c` twice:

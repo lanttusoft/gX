@@ -339,5 +339,12 @@ No source, gate, threshold or default change is made by the audit itself.
   guard and make-target pointers. The six missing guard files and the
   `title-flow` gate-name mismatch are explicit warnings; new missing paths
   fail. The check is wired into `make proofs`.
+- `scripts/test_matrix_correspondence_contract.py` pins multiply operand/index
+  order, transpose field order, translation initializer order and the raw
+  matrix upload transpose flag. It is wired into `math-check` and
+  `proofs-full`, covering operations the inverse checker does not inspect.
+- `proof_inventory`/`math_pass` now state that wrap contracts exist and that
+  the missing inverse FFT is a **public gxmath** gap, not the private analog
+  path. These remain exact-real/model claims, not IEEE proofs.
 - These are controls and evidence hardening only; they do not change the
   renderer, proof claims or payload budget.

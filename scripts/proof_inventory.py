@@ -39,7 +39,7 @@ MATH_COVERAGE = (
     ("color", "GxMath.Color", "Partial: signed-delta truncation/clamp, channel bounds, ideal normalization/multiply; IEEE error, full RGBA assembly and raw casts missing."),
     ("convert", "GxMath.Units/Sky/Coordinates", "Partial: basic units, Cartesian sky frames, branch-aware cylindrical/spherical round trips and pole/axis limits; SI-prefix, color and other angular conversions missing."),
     ("easing", "GxMath.Easing", "Partial: selected scalar curves; vector curves and full dispatch missing."),
-    ("scalar/int math", "GxMath.Scalar", "Partial: clamp/lerp/normalize/remap; wrap, factorial, GCD, combinatorics and tolerance equality missing."),
+    ("scalar/int math", "GxMath.Scalar", "Partial: clamp/lerp/normalize/remap/wrap; integer factorial/GCD/combinatorics, tolerance equality and IEEE wrap boundaries missing."),
     ("random", "GxProofs.Random32", "Partial: increment/bounds/mantissa bits; full PCG state and output sequence missing."),
     ("calculus", "GxMath.Calculus", "Partial: finite-difference identities, affine Newton step, positive-even-step Simpson cubic integral and branch counterexamples; general convergence, tolerance guards and IEEE error missing."),
     ("physics", "GxMath.Physics", "EM, dipole and thermal/radiation contracts present."),

@@ -95,8 +95,8 @@ contracts, including explicit Fin/ZMod index/character bridges, both inverse
 round trips, adjoint/pairing identities and Parseval for nonzero length.
 The forward exponential has negative sign and no normalization; inverse uses
 positive sign and `1/n`. This is an exact-complex specification, not a proof
-of the radix-2 C implementation or IEEE accuracy; no native inverse FFT is
-asserted. `GxMath.Calculus` has 23 contracts: exact finite differences, one
+of the radix-2 C implementation or IEEE accuracy; no public gxmath inverse FFT
+is asserted. The private analog CPU path has an inverse implementation. `GxMath.Calculus` has 23 contracts: exact finite differences, one
 affine Newton step, and 15 Simpson additions. The native parity-weighted
 endpoint/loop model is bridged to paired panels, telescoped through a cubic
 primitive, and linked to Mathlib's signed interval integral for every cubic

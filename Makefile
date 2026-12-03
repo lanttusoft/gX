@@ -2822,6 +2822,8 @@ math-check: all
 	python3 -m unittest discover -s scripts -p 'test_simpson_*.py'
 	#ai: quaternion/vector/matrix convention witnesses and bounded native rotation probes.
 	python3 -m unittest discover -s scripts -p 'test_quaternion_rotation_*.py'
+	#ai: GX-I188 pin multiply/transpose/translate order and the raw upload flag.
+	python3 -m unittest discover -s scripts -p test_matrix_correspondence_contract.py
 	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
 	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	python3 -m unittest discover -s scripts -p test_math_pass.py
@@ -3014,6 +3016,8 @@ proofs-full:
 	python3 scripts/proof_inventory.py --check
 	#ai: pin the source-grounded cofactor contract without a SymPy dependency in the proof gate.
 	python3 -m unittest discover -s scripts -p test_inverse_contract.py
+	#ai: GX-I188 pin the matrix operations the inverse checker does not cover.
+	python3 -m unittest discover -s scripts -p test_matrix_correspondence_contract.py
 	#ai: source-drift witnesses for channel truncation and exact-real unit conversions.
 	python3 -m unittest discover -s scripts -p test_color_units_contract.py
 	#ai: source-drift witnesses for the Cartesian sky-frame proof model.
