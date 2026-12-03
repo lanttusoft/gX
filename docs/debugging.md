@@ -145,6 +145,13 @@ on-screen `gX_Msg` feed. Env hooks:
   python3 scripts/gate_telemetry.py --seconds 60 --no-gpu
   ```
   It is not a gate and does not start GPU work by itself.
+<!-- //ai: GX-I186 host-freeze isolation matrix. -->
+- **Host-freeze isolation matrix.** `scripts/isolation_matrix.py` prints the
+  six ordered proof/CPU/display/GPU/combined steps by default. `--run --step
+  N` executes one step through the telemetry wrapper; display/GPU steps need
+  `--allow-display`, step 6 also needs `--allow-combined`, and output under
+  `/mnt/Data1`, `/mnt/Data3` or `/mnt/share` is refused. It never launches
+  the whole matrix at once. See `docs/check_pipeline.md`.
 - `GX_DUMP_CAPS=1` dumps a one-shot `RHI_CAPS` report at startup after backend/debug setup:
   GL/GLES version, context profile/flags, renderer/vendor/GLSL, default
   framebuffer samples, texture/UBO/SSBO/image/compute limits, extension and

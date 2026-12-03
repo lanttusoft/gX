@@ -386,6 +386,7 @@ hw-report-check:
 check-fast: all
 	python3 -m unittest discover -s scripts -p test_check_cpu_runner.py
 	python3 -m unittest discover -s scripts -p test_gate_telemetry.py
+	python3 -m unittest discover -s scripts -p test_isolation_matrix.py
 	python3 -m unittest discover -s scripts -p test_reflection_normal_contract.py
 	$(MAKE) -s check-plan-check
 	$(MAKE) -s check-fast-gpu

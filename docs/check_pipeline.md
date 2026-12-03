@@ -64,6 +64,37 @@ The wrapper does not start display/GPU work on its own. `--no-abort`,
 `--no-gpu`, `--seconds` and `--devices` support CPU-only monitoring and
 report-only runs. See `docs/debugging.md`.
 
+<!-- //ai: GX-I186 dry-run-first host-freeze isolation matrix. -->
+### Isolation matrix
+
+`scripts/isolation_matrix.py` is the dry-run-first companion for the host
+freeze isolation plan. It prints six steps and executes nothing by default:
+
+1. external proof/annealer alone (`--proof-command`);
+2. gX CPU-only lane (`make check-cpu` by default);
+3. one serial display gate (`reflection-regions` by default);
+4. `check-gpu` with `AUDIT_JOBS=1`;
+5. `check-gpu` with `AUDIT_JOBS=2`;
+6. proof and gX together (`--combined-command`).
+
+Only `--run --step N` executes one step, always through
+`scripts/gate_telemetry.py`; the matrix is never launched all at once.
+Display/GPU steps require `--allow-display`, step 6 also requires
+`--allow-combined`, and evidence paths under `/mnt/Data1`, `/mnt/Data3` or
+`/mnt/share` are refused. The default evidence root is
+`/tmp/opencode/gx-isolation`.
+
+```bash
+python3 scripts/isolation_matrix.py
+python3 scripts/isolation_matrix.py --run --step 2
+python3 scripts/isolation_matrix.py --run --step 3 --allow-display --display :1
+```
+
+Step 2 may run while the sdb test is active only if `/mnt/Data1` stays idle;
+the default `make check-cpu` includes the gX Lean/proof gates. Use
+`--cpu-command` for a narrower CPU-only lane. The planner cannot verify that
+the sdb SMART test is complete or that a display is dedicated.
+
 ## Current measured baseline
 
 The canonical `check-plan` inventory (after the GX-I184 lane slice,
@@ -83,11 +114,11 @@ The canonical `check-plan` inventory (after the GX-I184 lane slice,
   The measured lane run was 478.7 s wall for 918.8 s of gate work
   (26/26 passed). `check` is now only the two-lane wrapper; `check-cpu`
   keeps the unit/static/kernel/proof commands in their original order.
-- `check-cpu-tests-parallel` runs the checked 71-test manifest
+- `check-cpu-tests-parallel` runs the checked 73-test manifest
   (`scripts/fixtures/check_cpu_tests.txt`) concurrently through
   `scripts/check_cpu_runner.py`. It keeps one process per test, validates
   every referenced test file, and is now called by `check-cpu`; the measured
-  run is 9.2 s at four jobs. The nine dedup-owned and other sub-target tests
+  run is 9.9 s at four jobs. The nine dedup-owned and other sub-target tests
   remain in their sub-targets.
 - `check-fast-gpu` preserves the three mixed-target display gates
   (`reflection-regions`, `gfx-preset-external`, `gfx-ui-domains`) after
