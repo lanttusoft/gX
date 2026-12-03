@@ -33,13 +33,20 @@ def run(command, cwd=ROOT):
     return result.stdout
 
 
-def version_label():
-    parsed = version_check.readme_version()
+def label_from_readme(text):
+    parsed = (version_check.parse(text.split("\n")[3])
+              if len(text.split("\n")) > 3 else None)
+    parsed = parsed or version_check.parse(text)
     if not parsed:
         raise RuntimeError("cannot read the version from readme.txt")
     major, minor, patch, variant = parsed
     label = "%d.%d.%d" % (major, minor, patch)
     return "v" + label + ("_" + variant if variant else "")
+
+
+def version_label(commit="HEAD"):
+    return label_from_readme(
+        run(["git", "show", "%s:readme.txt" % commit]))
 
 
 def ensure_clean():
@@ -99,7 +106,7 @@ def extract(data, destination):
 
 
 def check(commit, out):
-    label = version_label()
+    label = version_label(commit)
     first, prefix = archive_bytes(commit, label)
     second, _ = archive_bytes(commit, label)
     if first != second:
@@ -116,11 +123,14 @@ def check(commit, out):
     if not any(name == prefix + "readme.txt" for name in names):
         raise RuntimeError("archive is missing readme.txt")
 
-    archive, sidecar, digest = write_outputs(first, out, label)
     temporary = Path(tempfile.mkdtemp(prefix="gx-release-check-"))
     try:
         extract(first, temporary)
         tree = temporary / ("gX-" + label)
+        archived_readme = (tree / "readme.txt").read_text()
+        if label_from_readme(archived_readme) != label:
+            raise RuntimeError(
+                "archive readme version does not match the selected ref")
         result = subprocess.run(
             [sys.executable, "scripts/sbom.py", "--check"],
             cwd=tree, text=True, stdout=subprocess.PIPE,
@@ -130,6 +140,7 @@ def check(commit, out):
     finally:
         shutil.rmtree(temporary)
 
+    archive, sidecar, digest = write_outputs(first, out, label)
     print("RELEASE_ARCHIVE: %s — %d bytes, %d members"
           % (archive.name, len(first), len(names)))
     print("  sha256: %s" % digest)
@@ -156,7 +167,7 @@ def main():
     if args.check:
         return check(args.commit, args.out.resolve())
 
-    label = version_label()
+    label = version_label(args.commit)
     data, prefix = archive_bytes(args.commit, label)
     archive, sidecar, digest = write_outputs(data, args.out.resolve(), label)
     print("RELEASE_ARCHIVE: %s — %d bytes, %d members"

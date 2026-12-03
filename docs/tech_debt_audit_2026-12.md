@@ -80,5 +80,8 @@ No source, gate, threshold or default change is made by this report.
 - **P1-2 fixed:** `audit_summary.py` now requires a manifest even when
   `--manifest` is omitted; a missing default errors before gate dispatch.
   Tests cover the default-missing and explicit-missing cases.
-- **P1-3/P1-4 remain open:** release archive label/ref agreement and the
-  bloom ACES/AgX operator selection still need their dedicated fixes.
+- **P1-3 fixed:** archive labels now come from the selected commit's
+  readme, and `--check` rejects a payload whose archived version does not
+  match the label. A two-ref unit fixture covers the mismatch.
+- **P1-4 remains open:** the bloom ACES/AgX operator selection still needs a
+  real selection path before the image arm is meaningful.

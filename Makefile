@@ -400,6 +400,7 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 	#ai: GX-I040 — release orchestration is dry-run-first.
 	python3 -m unittest discover -s scripts -p test_release.py
+	python3 -m unittest discover -s scripts -p test_release_archive.py
 	#ai: M4 — one retry, with first-verdict provenance.
 	python3 -m unittest discover -s scripts -p test_audit_summary.py
 	python3 -m unittest discover -s scripts -p test_audit_common.py

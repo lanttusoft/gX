@@ -102,6 +102,8 @@ GPG_TTY=$(tty) python3 scripts/release_archive.py \
 Outputs:
 
 - `gX-v<version>.tar.gz` from `git archive` with a `gX-v<version>/` prefix;
+  the label and prefix are read from the selected commit's `readme.txt`, not
+  the current checkout;
 - `gX-v<version>.tar.gz.sha256` in `sha256sum -c` format;
 - with `--sign`, detached ASCII-armored signatures for the archive and the
   sidecar (`.asc`).

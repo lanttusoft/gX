@@ -114,7 +114,7 @@ The canonical `check-plan` inventory (after the GX-I184 lane slice,
   The measured lane run was 478.7 s wall for 918.8 s of gate work
   (26/26 passed). `check` is now only the two-lane wrapper; `check-cpu`
   keeps the unit/static/kernel/proof commands in their original order.
-- `check-cpu-tests-parallel` runs the checked 73-test manifest
+- `check-cpu-tests-parallel` runs the checked 74-test manifest
   (`scripts/fixtures/check_cpu_tests.txt`) concurrently through
   `scripts/check_cpu_runner.py`. It keeps one process per test, validates
   every referenced test file, and is now called by `check-cpu`; the measured
