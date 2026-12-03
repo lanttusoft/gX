@@ -102,7 +102,8 @@ def requests_for(families):
         add("composite", f"contrast_{value}", SHOWCASE,
             {**BASE, "GX_T_BLOOMCONTRAST": value})
     add("tonemap", "tonemap_off", SHOWCASE, {**BASE, "GX_T_TONEMAP": "0"})
-    add("tonemap", "tonemap_aces", SHOWCASE, {**BASE, "GX_NO_AGX": "1"})
+    add("tonemap", "tonemap_aces", SHOWCASE, {**BASE, "GX_TONEMAP_OP": "aces"})
+    add("tonemap", "tonemap_agx", SHOWCASE, {**BASE, "GX_TONEMAP_OP": "agx"})
     add("autoexposure", "ae_on", SHOWCASE, {**BASE, "GX_T_BLOOMAE": "1"})
     add("emissive", "emissive_control", EMISSIVE,
         {**CONTROL, "GX_DIAG_CUBE": "1", "GX_DIAG_COLOR": "G",
@@ -293,15 +294,19 @@ def check_tonemap(shots, result):
     glow = metrics(shots, "glow", "control", result, "tonemap")
     off = metrics(shots, "tonemap_off", "control", result, "tonemap")
     aces = metrics(shots, "tonemap_aces", "control", result, "tonemap")
+    agx = metrics(shots, "tonemap_agx", "control", result, "tonemap")
     if glow is None or off is None:
         return
     delta = audit.diff_frac(off["image"], glow["image"])
     result.check("tonemap", "chain-engages", delta > 0.001,
                  f"tonemap-off vs default frac {delta:.5f} (floor 0.001)")
-    if aces is not None:
-        aces_delta = audit.diff_frac(aces["image"], glow["image"])
-        result.check("tonemap", "aces-vs-agx", aces_delta > 0.0005,
-                     f"ACES vs AgX frac {aces_delta:.5f} (floor 0.0005)")
+    if aces is None or agx is None:
+        result.check("tonemap", "aces-vs-agx", False,
+                     "missing ACES or AgX capture")
+        return
+    aces_delta = audit.diff_frac(aces["image"], agx["image"])
+    result.check("tonemap", "aces-vs-agx", aces_delta > 0.0005,
+                 f"ACES vs AgX frac {aces_delta:.5f} (floor 0.0005)")
 
 
 def check_autoexposure(shots, result):

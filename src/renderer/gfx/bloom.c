@@ -293,6 +293,22 @@ static gX_I1 Bloom_ShaderReady(const gX_RendererGFX_Shader *shader)
         && shader->shader.id != gX_RHI_Shader_GetDefault();
 }
 
+//ai: GX-I169 — explicit ACES/AgX selection for controlled bloom probes.
+static gX_I0 Bloom_TonemapOperators(gX_RendererGFX *gfx, gX_I1 *aces, gX_I1 *agx)
+{
+    *aces = gfx->state.ENABLE_ACES_TONEMAP;
+    *agx = gfx->state.ENABLE_AGX_TONEMAP;
+    const gX_I8 *hook = getenv("GX_TONEMAP_OP");
+    if (!hook || !hook[0]) return;
+    if (strcmp((const char *)hook, "aces") == 0) {
+        *aces = 1;
+        *agx = 0;
+    } else if (strcmp((const char *)hook, "agx") == 0) {
+        *aces = 0;
+        *agx = 1;
+    }
+}
+
 //ai: one display-transform draw shared by the raster display pass and the
 //    independent ray preview. It owns exposure, the filmic/Raw choice,
 //    grading, transfer encode and dither; callers supply a linear HDR source
@@ -337,6 +353,8 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
     }
 
     gX_I1 raw = gfx->state.ENABLE_RAW_OUTPUT;
+    gX_I1 aces, agx;
+    Bloom_TonemapOperators(gfx, &aces, &agx);
     gX_F32 displayWidth = (gX_F32)displayTgt->texture.width;
     gX_F32 displayHeight = (gX_F32)displayTgt->texture.height;
     gX_Drawing_BeginTexture(*displayTgt);
@@ -357,10 +375,10 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
             raw ? 1.0f : gfx->bloom.contrast);
         loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableACES");
         if (loc >= 0) gX_RHI_UniformInt(loc,
-            (!raw && gfx->state.ENABLE_ACES_TONEMAP) ? 1 : 0);
+            (!raw && aces) ? 1 : 0);
         loc = gX_RHI_GetUniformLocation(tonemapS.id, "enableAgX");
         if (loc >= 0) gX_RHI_UniformInt(loc,
-            (!raw && gfx->state.ENABLE_AGX_TONEMAP) ? 1 : 0);
+            (!raw && agx) ? 1 : 0);
         loc = gX_RHI_GetUniformLocation(tonemapS.id, "neutralDisplay");
         if (loc >= 0) gX_RHI_UniformInt(loc,
             (!raw && gfx->state.ENABLE_NEUTRAL_DISPLAY) ? 1 : 0);
@@ -406,8 +424,8 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
 
         if (getenv("GX_TONEMAP_TRACE")) {
             gX_I32 signature = (raw ? 1 : 0)
-                | (gfx->state.ENABLE_ACES_TONEMAP ? 2 : 0)
-                | (gfx->state.ENABLE_AGX_TONEMAP ? 4 : 0)
+                | (aces ? 2 : 0)
+                | (agx ? 4 : 0)
                 | (gfx->state.ENABLE_GAMMA_CORRECTION ? 8 : 0)
                 | (gfx->state.ENABLE_NEUTRAL_DISPLAY ? 16 : 0);
             static gX_I32 tracedSignature = -1;
@@ -416,8 +434,7 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
                 gX_TraceLog(gX_LOG_NOTICE,
                     "DISPLAY: raw=%d neutral=%d aces=%d agx=%d gamma=%d hdr=%u target=%u",
                     raw, gfx->state.ENABLE_NEUTRAL_DISPLAY,
-                    gfx->state.ENABLE_ACES_TONEMAP,
-                    gfx->state.ENABLE_AGX_TONEMAP,
+                    aces, agx,
                     gfx->state.ENABLE_GAMMA_CORRECTION,
                     source.id, displayTgt->texture.id);
             }

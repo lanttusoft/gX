@@ -83,5 +83,6 @@ No source, gate, threshold or default change is made by this report.
 - **P1-3 fixed:** archive labels now come from the selected commit's
   readme, and `--check` rejects a payload whose archived version does not
   match the label. A two-ref unit fixture covers the mismatch.
-- **P1-4 remains open:** the bloom ACES/AgX operator selection still needs a
-  real selection path before the image arm is meaningful.
+- **P1-4 fixed code-side:** `GX_TONEMAP_OP=aces|agx` now selects the display
+  operator, and the bloom request set captures both explicitly. The image arm
+  remains deferred until the display isolation clears.

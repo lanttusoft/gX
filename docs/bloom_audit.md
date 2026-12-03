@@ -37,7 +37,7 @@ showcase HUD is disabled because its glyph pixels jitter with frame timing.
 | `knee` | 0, 1 at threshold 0.85 | knee 1 widens the soft band (frac up), bounded |
 | `blur` | 0.5 vs 2 | wider blur grows the low-delta (>2) footprint |
 | `composite` | exposure 0.5/2, vignette 0/1, saturation 0/2, contrast 0.5/2 | exposure and contrast raise luma/contrast; saturation 0 is grayscale; vignette darkens edges |
-| `tonemap` | `GX_T_TONEMAP=0`, `GX_NO_AGX=1` | the chain changes the frame; ACES vs AgX differ measurably |
+| `tonemap` | `GX_T_TONEMAP=0`, `GX_TONEMAP_OP=aces\|agx` | the chain changes the frame; both operators are selected explicitly and ACES vs AgX differ measurably |
 | `autoexposure` | `GX_T_BLOOMAE=1` vs fixed | adapted exposure changes mean luma (and stays valid) |
 | `emissive` | diag cube + emissive map, intensity 0 vs 6 | deterministic orb halo in 0.015..0.20 |
 | `msaa` | `GX_T_MSAA=4`, intensity 0 vs 6 | glow survives the MSAA resolve path |
@@ -127,15 +127,16 @@ visible windows).
 | `GX_T_BLOOMEXPOSURE`, `GX_T_BLOOMSAT`, `GX_T_BLOOMCONTRAST` | composite exposure/saturation/contrast (needs `GX_T_BLOOMAE=0`) |
 | `GX_T_BLOOMAE` / `GX_NO_AE` | auto-exposure toggle |
 | `GX_T_VIGNETTE` | composite vignette |
-| `GX_T_TONEMAP`, `GX_NO_AGX` | chain force / AgX opt-out |
+| `GX_T_TONEMAP`, `GX_TONEMAP_OP` | chain force / explicit aces\|agx display operator |
 | `GX_T_HUD` | showcase HUD on/off (diff stability) |
 | `GX_T_MSAA` | MSAA resolve interaction |
 | `GX_TONEMAP_TRACE` | one-shot `BLOOM: tonemap aces=.. agx=..` state echo |
 
 ## Pitfalls the audit encodes
 
-- `GX_T_TONEMAP=1` forces ACES **and** AgX **and** gamma, overriding
-  `GX_NO_AGX`; the ACES-vs-AgX probe must leave `GX_T_TONEMAP` unset.
+- `GX_T_TONEMAP=1` forces ACES **and** AgX **and** gamma. The ACES-vs-AgX
+  probe uses `GX_TONEMAP_OP=aces` and `GX_TONEMAP_OP=agx` to select each
+  operator explicitly and leaves `GX_T_TONEMAP` unset.
 - The showcase HUD re-renders glyph pixels with frame timing; keep `GX_T_HUD=0`
   in any capture-diff audit (the feature matrix and scoreboard set it too).
 - `GX_AI_INPUT` advances on the frame delta when `GX_FIXED_DT` is set, so click

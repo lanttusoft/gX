@@ -64,6 +64,17 @@ class BloomIntensityTests(unittest.TestCase):
         self.assertIn('emissiveFactor = 2.4f', block)
         self.assertIn('(gX_Color){255, 0, 255, 255}', block)
 
+    def test_tonemap_requests_select_both_operators(self):
+        requests = bloom.requests_for({"tonemap"})
+        self.assertEqual(requests["tonemap_aces"][1]["GX_TONEMAP_OP"], "aces")
+        self.assertEqual(requests["tonemap_agx"][1]["GX_TONEMAP_OP"], "agx")
+        self.assertNotIn("GX_NO_AGX", requests["tonemap_aces"][1])
+        source = (ROOT / "src/renderer/gfx/bloom.c").read_text()
+        self.assertIn('getenv("GX_TONEMAP_OP")', source)
+        self.assertIn('strcmp((const char *)hook, "aces")', source)
+        self.assertIn('strcmp((const char *)hook, "agx")', source)
+        self.assertNotIn("GX_NO_AGX", source)
+
     def test_valid_ramp(self):
         self.assertEqual(self.evaluate(self.images()).failures, [])
 

@@ -336,7 +336,7 @@ are in `docs/editors.md`.
   key (1.03 - 2/(2+log2(L+1))), asymmetric adaptation (fast toward bright
   1.5/s, slow toward dark 0.6/s), clamps to [0.25, 6.0] and drives the same
   `exposure` uniform so bloom extract sees consistent brightness.
-- Overrides: `GX_NO_AE=1` disables adaptation; `GX_NO_AGX=1` falls back to ACES.
+- Overrides: `GX_NO_AE=1` disables adaptation; `GX_TONEMAP_OP=aces|agx` selects an explicit display operator for controlled probes.
 - Current default (2026-11-19): **Neutral** display (exposure + clamp +
   transfer); ACES/AgX are authored opt-ins. The editor's Raw look remains a
   separate optional-post bypass.
