@@ -324,4 +324,20 @@ defect is inferred from this model mismatch.
 4. Only after the host-freeze isolation and disk triage complete, re-run the
    relevant GPU gates and the full monthly admission.
 
-No source, gate, threshold or default change is made by this report.
+No source, gate, threshold or default change is made by the audit itself.
+
+## Implemented follow-up controls (2026-12-03)
+
+- `scripts/math_pass.py` and `scripts/math_random_check.py` now use a relative
+  denominator for the small-value physical families (`physics`, `em`,
+  `dipole`, `thermal`, `planck`, `relativity`) instead of the blanket `1.0`
+  floor. Zero photon, Wien and Lorentz results no longer pass.
+- `scripts/fourier_probe.c` checks the workspace length against the requested
+  length and rejects non-finite impulse/sine bins; the native test adds a
+  NaN-twiddle negative control.
+- `scripts/proof_guard_check.py --check` validates `IMPORTANCE.json` source,
+  guard and make-target pointers. The six missing guard files and the
+  `title-flow` gate-name mismatch are explicit warnings; new missing paths
+  fail. The check is wired into `make proofs`.
+- These are controls and evidence hardening only; they do not change the
+  renderer, proof claims or payload budget.

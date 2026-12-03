@@ -2964,6 +2964,9 @@ proofs:
 	#ai: keep the generated proof catalog in sync with the source modules.
 	python3 -m unittest discover -s scripts -p test_proof_inventory.py
 	python3 scripts/proof_inventory.py --check
+	#ai: GX-I188 validate source/guard/gate pointers and report known gaps.
+	python3 -m unittest discover -s scripts -p test_proof_guard_check.py
+	python3 scripts/proof_guard_check.py --check
 	#ai: proof-certificate gate selection/verdict/hash controls.
 	python3 -m unittest discover -s scripts -p test_proof_certify.py
 	#ai: source-drift guards for kernel/RHI/temporal contracts.

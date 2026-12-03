@@ -32,6 +32,12 @@ reviews what the source guards and proof labels do and do not establish about
 the C engine. It is report-only; the kernel audit remains the authority on
 transitive axioms, and the C/Lean correspondence remains unproved.
 
+`make proofs` also runs `scripts/proof_guard_check.py --check`, which validates
+the source, guard and make-target pointers in `IMPORTANCE.json`. Six missing
+guard files and the `title-flow` gate-name mismatch are explicit known
+warnings from the audit; any new missing path fails the check. This is a
+metadata guard, not evidence that a named guard covers every declaration.
+
 The audit includes generated theorem declarations. Its count is not the number
 of independently authored engine properties. For a complete JSON ledger:
 
