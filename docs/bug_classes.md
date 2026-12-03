@@ -39,3 +39,15 @@ A `FATAL` log is not automatically P0, and a silent failure can be P0.
   would not have closed the class.
 - A gate that only checks process exit while shader compilation fell back to
   the default shader is **P1 admission**, not a green result.
+
+<!-- //ai: GX-I183 review checklist. -->
+## Review checklist
+
+- [ ] Name the impact boundary and who or what can be affected.
+- [ ] Attach a reproduction, witness or explicit evidence link.
+- [ ] Classify by impact, not by log level or gate tier.
+- [ ] For P0, name the path removed or disabled when the boundary cannot be
+      proven; a guard alone is not closure.
+- [ ] For P1, name the gate or regression that fails before and passes after.
+- [ ] Record owner, evidence, revisit condition and any accepted limitation.
+- [ ] Leave unreviewed work unknown until an owner classifies it.
