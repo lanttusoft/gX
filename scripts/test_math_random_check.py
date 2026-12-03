@@ -5,6 +5,8 @@
 #ai: parser and differential-control tests for the seeded randomized math corpus.
 import unittest
 
+import math_pass
+
 try:
     import math_random_check
 except SystemExit as exc:
@@ -85,6 +87,19 @@ class MathRandomDifferentialTests(unittest.TestCase):
         outputs = [float("nan")] + [0.0] * 15
         with self.assertRaises(math_random_check.RandomCheckError):
             math_random_check.check_probe("vectors", 0, inputs, outputs)
+
+    def test_small_physical_value_zero_rejected(self):
+        inputs = [
+            9.99999997e-07, -1.99999999e-06, 0.5,
+            3.00000011e-06, 0.200000003, -0.100000001, 0.400000006,
+            1.50000005e-06, 2.0, 0.0, 1.0, 0.0, 2.0, 0.0, 2.0, 3.0,
+            9.99999997e-07, 0.5, 5.49999982e-07,
+        ]
+        outputs = [float(value) for value in
+                   math_pass.case_em(inputs, math_pass.f64)]
+        outputs[-1] = 0.0
+        with self.assertRaises(math_random_check.RandomCheckError):
+            math_random_check.check_probe("em", 0, inputs, outputs)
 
 
 if __name__ == "__main__":

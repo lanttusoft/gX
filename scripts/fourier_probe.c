@@ -18,9 +18,17 @@
 static const double kPi = 3.14159265358979323846;
 
 static int check_length(gX_U32 log2n) {
+    if (log2n >= 32) return 1;
     gX_Fourier_Workspace *ws = gX_Fourier_Workspace_Create(log2n);
     if (!ws) return 1;
+    gX_U32 requested = 1u << log2n;
     gX_U32 n = ws->n;
+    if (n != requested) {
+        fprintf(stderr, "FOURIER_PROBE FAIL length requested=%u got=%u\n",
+            requested, n);
+        gX_Fourier_Workspace_Destroy(ws);
+        return 1;
+    }
     gX_F32_complex *data = calloc(n, sizeof(*data));
     if (!data) {
         gX_Fourier_Workspace_Destroy(ws);
@@ -38,7 +46,11 @@ static int check_length(gX_U32 log2n) {
         double complex expected = source * (cos(phase) + I * sin(phase));
         double complex actual = data[k];
         double error = cabs(actual - expected);
-        if (error > 1e-4 * (1.0 + cabs(expected))) {
+        if (!isfinite(creal(actual)) || !isfinite(cimag(actual))) {
+            fprintf(stderr,
+                "FOURIER_PROBE FAIL non-finite impulse n=%u k=%u\n", n, k);
+            failed = 1;
+        } else if (error > 1e-4 * (1.0 + cabs(expected))) {
             fprintf(stderr,
                 "FOURIER_PROBE FAIL impulse n=%u k=%u error=%.8g\n",
                 n, k, error);
@@ -52,7 +64,12 @@ static int check_length(gX_U32 log2n) {
         gX_Fourier_FFT(ws, data);
         double binOne = cimag(data[1]);
         double binLast = cimag(data[n - 1]);
-        if (fabs(creal(data[1])) > 1e-4
+        if (!isfinite(creal(data[1])) || !isfinite(cimag(data[1]))
+            || !isfinite(creal(data[n - 1]))
+            || !isfinite(cimag(data[n - 1]))) {
+            fprintf(stderr, "FOURIER_PROBE FAIL non-finite sine n=%u\n", n);
+            failed = 1;
+        } else if (fabs(creal(data[1])) > 1e-4
             || fabs(creal(data[n - 1])) > 1e-4
             || binOne > -0.49 * (double)n
             || binLast < 0.49 * (double)n) {

@@ -62,6 +62,13 @@ class FourierFallbackNativeTests(unittest.TestCase):
         cls.negative = build("negative", bad,
                              ["-DGX_FOURIER_FORCE_FALLBACK"])
 
+        nan_bad = cls.root / "fourier_nan.c"
+        nan_twiddle = ("#define GX_FOURIER_TWIDDLE(real, imag) \\\n"
+                       "    ((gX_F32_complex)(NAN + NAN * _Complex_I))")
+        nan_bad.write_text(source.replace(old, nan_twiddle))
+        cls.nan_twiddle = build("nan_twiddle", nan_bad,
+                                ["-DGX_FOURIER_FORCE_FALLBACK"])
+
     def run_probe(self, binary):
         return subprocess.run([str(binary)], capture_output=True, text=True,
                               timeout=20)
@@ -79,6 +86,11 @@ class FourierFallbackNativeTests(unittest.TestCase):
         result = self.run_probe(self.negative)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FOURIER_PROBE FAIL", result.stdout + result.stderr)
+
+    def test_nonfinite_twiddle_fails(self):
+        result = self.run_probe(self.nan_twiddle)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("non-finite", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

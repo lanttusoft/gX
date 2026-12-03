@@ -114,6 +114,14 @@ class MathPassCaseTests(unittest.TestCase):
                                                 math_pass.f64)
         self.assertAlmostEqual(float(expected[0]), 330.0)
 
+    def test_small_value_relative_floor(self):
+        self.assertGreater(
+            math_pass.relative_error("physics", 3.611e-19, 0.0), 1e-4)
+        self.assertGreater(
+            math_pass.relative_error("thermal", 9.659e-7, 0.0), 1e-4)
+        self.assertLess(
+            math_pass.relative_error("vectors", 0.0, 1e-6), 1e-4)
+
     def test_matrix_small_case(self):
         values = [1.0, 2.0, 3.0, 4.0,
                   1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 1.0, 0.0, 6.0,

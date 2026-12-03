@@ -330,7 +330,7 @@ def check_probe(family, probe, inputs, outputs):
         want_float = math_pass.expected_float(want)
         if not math.isfinite(want_float) or not math.isfinite(got):
             raise RandomCheckError(f"{family}[{probe}]: non-finite value at entry {index}")
-        error = abs(want_float - got) / max(1.0, abs(want_float))
+        error = math_pass.relative_error(family, want_float, got)
         if not math.isfinite(error):
             raise RandomCheckError(f"{family}[{probe}]: non-finite error at entry {index}")
         if error > tolerance:

@@ -1065,6 +1065,21 @@ def expected_float(value):
     return float(value.evalf(17))
 
 
+#ai: small physical values need a relative denominator, not a blanket 1.0 floor.
+SMALL_VALUE_FAMILIES = frozenset({
+    "physics", "em", "dipole", "thermal", "planck", "relativity",
+})
+SMALL_VALUE_FLOOR = 1e-30
+
+
+def relative_error(family, want, got):
+    if family in SMALL_VALUE_FAMILIES:
+        scale = max(abs(want), abs(got), SMALL_VALUE_FLOOR)
+    else:
+        scale = max(1.0, abs(want))
+    return abs(want - got) / scale
+
+
 def check_case(name, values):
     if name not in CASES:
         raise MathPassError(f"{name}: unknown case")
@@ -1090,7 +1105,7 @@ def check_case(name, values):
             raise MathPassError(f"{name}: non-finite oracle value at entry {index}")
         if not math.isfinite(got):
             raise MathPassError(f"{name}: non-finite native value at entry {index}")
-        error = abs(want_float - got) / max(1.0, abs(want_float))
+        error = relative_error(name, want_float, got)
         if not math.isfinite(error):
             raise MathPassError(f"{name}: non-finite error at entry {index}")
         worst = max(worst, error)
