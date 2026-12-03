@@ -27,6 +27,11 @@ part of the engine release payload. Both run `scripts/proof_audit.py`, which che
   `Quot.sound`, with no project axioms, `sorryAx`, or compiler-trust axioms.
 - Finite witnesses are kernel-checked rather than delegated to `native_decide`.
 
+The separate [C ↔ Lean 4 correspondence audit](c_lean_correspondence_audit_2026-12.md)
+reviews what the source guards and proof labels do and do not establish about
+the C engine. It is report-only; the kernel audit remains the authority on
+transitive axioms, and the C/Lean correspondence remains unproved.
+
 The audit includes generated theorem declarations. Its count is not the number
 of independently authored engine properties. For a complete JSON ledger:
 

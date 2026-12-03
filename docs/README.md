@@ -65,6 +65,8 @@ Start here:
   gxmath/common/wrappers/backend audits and their remediation ledger.
 - [Lean size gate](lean_gate.md), [Lean proof audit](lean_proofs.md),
   [proof inventory](proof_inventory.md).
+<!-- //ai: GX-I188 report-only C/Lean correspondence audit. -->
+- [C ↔ Lean 4 correspondence audit — December 2026](c_lean_correspondence_audit_2026-12.md) — read-only P1/P2 candidates; no P0, no C-refinement claim.
 - [Source-lineage audit](source_lineage_audit.md) — citation/self-reuse review
   against a private archive or vendored corpus.
 - [AI policy](ai_policy.md) — contribution marking, asset provenance and the
