@@ -135,6 +135,8 @@ Start here:
 - [GFX visual review](gfx_visual_review.md)
 <!-- //ai: report-only monthly snapshot; raw audit evidence remains outside the repository. -->
 - [Monthly GFX audit — November 2026](gfx_audit_2026-11.md) — snapshot results and retained findings.
+<!-- //ai: GX-I187 read-only December source pass; runtime evidence deferred. -->
+- [Monthly GFX audit — December 2026](gfx_audit_2026-12.md) — read-only source pass; five P1 and three P2 candidates, GPU evidence deferred.
 - [Display, bloom and tonemap audit — 2026-11-18](gfx_display_audit_2026-11.md) — post-slice read-only P1/P2 ledger; no P0.
 - [Raymarch terrain/hybrid audit — 2026-11-19](gfx_raymarch_terrain_audit_2026-11.md) — backdrop/raster composition and Bryce-style gap; no P0.
 - [Raymarch correctness audit — 2026-11-19](gfx_raymarch_correctness_audit_2026-11.md) — SDF/march/shading correctness, P1 step-vs-hit and permutation issues; no P0.
