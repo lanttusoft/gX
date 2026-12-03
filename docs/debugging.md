@@ -132,6 +132,19 @@ on-screen `gX_Msg` feed. Env hooks:
   leaves integer uniforms untouched, and restores the previously bound
   program. It is a deliberately destructive debug hook for NaN-detector tests;
   debug-only and compiled out of `GX_LEAN_RELEASE`.
+<!-- //ai: GX-I186 gate telemetry/watchdog. -->
+- **Gate telemetry/watchdog.** `scripts/gate_telemetry.py` wraps an explicit
+  command and writes one JSONL record per interval with PSI CPU/memory/IO
+  pressure, `meminfo`, per-disk throughput deltas, load average and optional
+  NVIDIA temperature/utilization/memory. It writes a summary JSON and aborts
+  the child by default on high memory/IO pressure, low available memory or
+  high GPU temperature; use `--no-abort` for a report-only run:
+  ```bash
+  python3 scripts/gate_telemetry.py --out /tmp/opencode/gate.jsonl \
+      -- make check-gpu
+  python3 scripts/gate_telemetry.py --seconds 60 --no-gpu
+  ```
+  It is not a gate and does not start GPU work by itself.
 - `GX_DUMP_CAPS=1` dumps a one-shot `RHI_CAPS` report at startup after backend/debug setup:
   GL/GLES version, context profile/flags, renderer/vendor/GLSL, default
   framebuffer samples, texture/UBO/SSBO/image/compute limits, extension and

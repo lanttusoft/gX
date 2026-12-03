@@ -45,6 +45,25 @@ The summary marks nested `make` totals; `leaf_seconds` excludes them so totals
 are not double-counted. A full `make check` profile is intentionally explicit
 because it repeats the admission run.
 
+<!-- //ai: GX-I186 gate telemetry wrapper. -->
+## Telemetry wrapper
+
+`scripts/gate_telemetry.py` runs an explicit command under a bounded JSONL
+timeline and watchdog. It records PSI CPU/memory/IO pressure, `meminfo`,
+per-disk throughput, load average and optional GPU state; it writes a summary
+and aborts by default on high memory/IO pressure, low available memory, high
+GPU temperature or timeout. Use it around a controlled serial gate, not as a
+replacement for admission:
+
+```bash
+python3 scripts/gate_telemetry.py --out /tmp/opencode/gate.jsonl \
+    -- make check-gpu
+```
+
+The wrapper does not start display/GPU work on its own. `--no-abort`,
+`--no-gpu`, `--seconds` and `--devices` support CPU-only monitoring and
+report-only runs. See `docs/debugging.md`.
+
 ## Current measured baseline
 
 The canonical `check-plan` inventory (after the GX-I184 lane slice,
