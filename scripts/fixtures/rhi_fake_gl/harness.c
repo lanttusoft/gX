@@ -509,6 +509,41 @@ static void test_transactional_bundles(void)
     gX_RHI_Tex_Delete(array);
 }
 
+static void test_resolved_split_binding(void)
+{
+    fake_gl_reset();
+    gX_RHI_Tex_UnitInit();
+    gX_U32 color = gX_RHI_Tex_Create2D(32, 32, GL_RGBA8, GL_RGBA,
+        GL_UNSIGNED_BYTE, NULL, "resolved");
+    gX_RHI_FBO draw = gX_RHI_FBO_Create(color, 0, "draw");
+    gX_RHI_FBO read = gX_RHI_FBO_Create(color, 0, "read");
+    gX_RHI_BindDrawFBO(draw);
+    gX_RHI_BindReadFBO(read);
+    gX_RHI_InvalidateFBO();
+    EXPECT(gX_RHI_GetReadFBO() == 0,
+        "invalidated read cache did not report default");
+    EXPECT(gX_RHI_GetReadFBOResolved() == read,
+        "resolved read query lost %u (got %u)", read,
+        gX_RHI_GetReadFBOResolved());
+    EXPECT(gX_RHI_GetDrawFBOResolved() == draw,
+        "resolved draw query lost %u (got %u)", draw,
+        gX_RHI_GetDrawFBOResolved());
+
+    gX_U32 array = gX_RHI_Tex_CreateArrayDepth(64, 64, 4,
+        GL_DEPTH_COMPONENT24, "array");
+    gX_RHI_FBO layer = gX_RHI_FBO_CreateLayerDepth(array, 0, "layer");
+    EXPECT(layer != 0, "resolved split layer-depth creation failed");
+    EXPECT(gX_RHI_GetDrawFBO() == draw && gX_RHI_GetReadFBO() == read,
+        "resolved split restore lost %u/%u (got %u/%u)", draw, read,
+        gX_RHI_GetDrawFBO(), gX_RHI_GetReadFBO());
+
+    gX_RHI_FBO_Delete(layer);
+    gX_RHI_FBO_Delete(draw);
+    gX_RHI_FBO_Delete(read);
+    gX_RHI_Tex_Delete(color);
+    gX_RHI_Tex_Delete(array);
+}
+
 static void test_empty_create(void)
 {
     fake_gl_reset();
@@ -529,13 +564,14 @@ int main(void)
     test_split_bind_and_blit();
     test_formatted_rt_teardown_split();
     test_formatted_rt_teardown_borrowed();
+    test_resolved_split_binding();
     test_empty_create();
 
     if (g_failures != 0) {
         fprintf(stderr, "RHI_FAKE_GL_CHECK: FAIL (%d assertions)\n", g_failures);
         return 1;
     }
-    printf("RHI_FAKE_GL_CHECK: PASS scenarios=9 fbo_switches=%u\n",
+    printf("RHI_FAKE_GL_CHECK: PASS scenarios=10 fbo_switches=%u\n",
         g_fboSwitches);
     return 0;
 }

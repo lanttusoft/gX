@@ -6,6 +6,8 @@
 #ai: G02 — MSAA must publish a current depth resolve. The scene and
 #   multisample depths share a 24-bit format, llvmpipe resolves them without a
 #   format-mismatch blit, and a forced failure falls back to a known far clear.
+#ai: P1-1 — a failed color resolve must clear the scene and invalidate the
+#   frame; neither the resolved source nor Present may reuse the warm image.
 
 import os
 from pathlib import Path
@@ -37,6 +39,8 @@ BASE = {
     "GX_T_HUD": "0",
     "GX_T_MSAA_DEPTH_TRACE": "1",
     "GX_T_MSAA_DEPTH_DUMP": "1",
+    "GX_T_MSAA_COLOR_DUMP": "1",
+    "GX_T_MSAA_PRESENT_DUMP": "1",
     "GX_RT_DUMP_FRAME": "20",
     "GX_RT_DUMP_COUNT": "1",
 }
@@ -60,7 +64,20 @@ def read_depth(path):
     return image
 
 
-def capture(root, name, extra=None):
+def read_color(path):
+    data = path.read_bytes()
+    magic, width, height, channels = struct.unpack_from("<8sIII", data, 0)
+    require(magic == b"GXRTF32\0" and channels == 4,
+            f"invalid color dump header: {path}")
+    values = np.frombuffer(data, dtype="<f4", offset=20)
+    require(values.size == width * height * 4,
+            f"invalid color dump payload: {path}")
+    image = values.reshape(height, width, 4)
+    require(np.isfinite(image).all(), f"non-finite color dump: {path}")
+    return image
+
+
+def capture(root, name, extra=None, shot_frame=20):
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
     environment = audit.scene_env({
@@ -72,7 +89,7 @@ def capture(root, name, extra=None):
     with audit.settings_preserved():
         result = audit.run_scene(
             "--showcase-minimal", environment, width=640, height=480,
-            fps=60, frames=30, shot_frame=20, screenshot_dir=directory,
+            fps=60, frames=30, shot_frame=shot_frame, screenshot_dir=directory,
             timeout=180)
     require(result.returncode == 0,
             f"{name}: process failed ({result.returncode})\n"
@@ -80,13 +97,28 @@ def capture(root, name, extra=None):
     log = audit.strip_ansi(result.stdout or "")
     require("Renderer: llvmpipe" in log,
             f"{name}: llvmpipe renderer was not selected")
-    dumps = sorted(directory.glob("msaa_resolved_depth_*.gxrt"))
-    require(bool(dumps), f"{name}: post-resolve depth dump missing")
-    return log, read_depth(dumps[-1])
+    depth = sorted(directory.glob("msaa_resolved_depth_*.gxrt"))
+    color = sorted(directory.glob("msaa_resolved_color_*.gxrt"))
+    present = sorted(directory.glob("msaa_present_*.gxrt"))
+    require(bool(depth), f"{name}: post-resolve depth dump missing")
+    require(bool(color), f"{name}: post-resolve color dump missing")
+    require(bool(present), f"{name}: post-present dump missing")
+    return (log, [read_depth(path) for path in depth],
+            [read_color(path) for path in color],
+            [read_color(path) for path in present])
+
+
+def shot_black_fraction(directory):
+    shot = audit.newest_shot(directory)
+    require(shot is not None, f"{directory}: screenshot missing")
+    return audit.black_fraction(audit.load_rgb(shot))
 
 
 def check_resolved(root):
-    log, depth = capture(root, "resolved")
+    log, depths, colors, presents = capture(root, "resolved")
+    depth = depths[-1]
+    color = colors[-1]
+    present = presents[-1]
     match = re.search(
         r"MSAA_DEPTH: resolved=(\d) fallback=(\S+) "
         r"scene=(\d+)/(\d+) msaa=(\d+)/(\d+)", log)
@@ -110,34 +142,184 @@ def check_resolved(root):
             f"max={depth.max():.6f}")
     require(len(np.unique(depth)) > 10,
             "resolved depth is uniform (retained or cleared)")
+    require(np.abs(color[..., :3]).mean() > 0.001,
+            "resolved color is empty")
+    require(np.abs(present[..., :3]).mean() > 0.001,
+            "presented frame is empty")
+    require("frame not presented" not in log,
+            "valid scene was not presented")
     print(f"  resolved: formats={scene_format}/{msaa_format} "
           f"min={depth.min():.6f} max={depth.max():.6f} "
           f"unique={len(np.unique(depth))}")
 
 
 def check_fallback(root):
-    log, depth = capture(root, "forced_fail",
-                         {"GX_T_MSAA_DEPTH_FAIL": "1"})
+    log, depths, colors, presents = capture(
+        root, "forced_fail", {"GX_T_MSAA_DEPTH_FAIL": "1"})
+    depth = depths[-1]
     require("MSAA_DEPTH: resolved=0 fallback=clear_far" in log,
             "forced depth-resolve failure did not report the clear fallback")
     require(np.all(depth == 1.0),
             f"fallback depth is not a known far clear: "
             f"min={depth.min():.6f} max={depth.max():.6f}")
-    print("  forced failure: known far clear, no retained depth")
+    require(np.abs(colors[-1][..., :3]).mean() > 0.001,
+            "depth-only failure did not retain the resolved color")
+    require(np.abs(presents[-1][..., :3]).mean() > 0.001,
+            "depth-only failure did not present the resolved color")
+    require("presenting a cleared surface" not in log,
+            "depth-only failure cleared a valid frame")
+    print("  forced failure: known far clear, color still admitted")
 
 
 def check_color_failure(root):
-    log, depth = capture(root, "forced_color_fail",
-                         {"GX_T_MSAA_COLOR_FAIL": "1"})
+    name = "forced_color_fail"
+    log, depths, colors, presents = capture(
+        root, name, {"GX_T_MSAA_COLOR_FAIL": "1"})
     require("MSAA_COLOR: color resolve failed" in log,
             "forced color failure was not reported")
-    require("MSAA_DEPTH: resolved=0 fallback=clear_far" in log
-            and "color=0" in log,
-            "color failure did not fall back to a known depth clear")
-    require(np.all(depth == 1.0),
+    require("scene color cleared" in log,
+            "forced color failure did not clear the scene")
+    require(re.search(
+        r"MSAA_DEPTH: resolved=0 fallback=clear_far[^\n]*color=0", log),
+        "color failure did not fall back to a known depth clear")
+    require(np.all(depths[-1] == 1.0),
             f"color-failure depth is not a known far clear: "
-            f"min={depth.min():.6f} max={depth.max():.6f}")
-    print("  forced color failure: known far clear, scene color untouched")
+            f"min={depths[-1].min():.6f} max={depths[-1].max():.6f}")
+    require(np.all(colors[-1][..., :3] == 0.0),
+            "color failure retained scene color")
+    require(np.all(colors[-1][..., 3] == 1.0),
+            "color failure did not publish the known clear alpha")
+    require(np.all(presents[-1][..., :3] == 0.0),
+            "color failure presented a non-cleared frame")
+    require(shot_black_fraction(root / name) > 0.98,
+            "color-failure screenshot is not a cleared surface")
+    print("  forced color failure: scene invalidated, clear presented")
+
+
+def check_cut_reference(root):
+    name = "cut_reference"
+    log, depths, colors, presents = capture(root, name, {
+        "GX_CAM_CUT_FRAME": "20",
+        "GX_CAM_CUT_YAW": "180",
+        "GX_RT_DUMP_FRAME": "19",
+        "GX_RT_DUMP_COUNT": "2",
+    }, shot_frame=21)
+    require(len(colors) >= 2 and len(presents) >= 2,
+            "cut reference dumps were not both written")
+    require(np.abs(colors[0][..., :3] - colors[-1][..., :3]).mean() > 0.01,
+            "camera cut did not produce a distinct scene B")
+    require(np.abs(presents[-1][..., :3]).std() > 0.01,
+            "reference presentation is uniform")
+    print("  cut reference: scene B resolved and presented")
+    return colors[-1], presents[-1]
+
+
+def check_color_failure_after_warm(root, ref_color, ref_present):
+    name = "color_fail_after_warm"
+    log, depths, colors, presents = capture(root, name, {
+        "GX_CAM_CUT_FRAME": "20",
+        "GX_CAM_CUT_YAW": "180",
+        "GX_T_MSAA_COLOR_FAIL_FRAME": "20",
+        "GX_RT_DUMP_FRAME": "19",
+        "GX_RT_DUMP_COUNT": "2",
+    }, shot_frame=21)
+    require(len(colors) >= 2 and len(presents) >= 2,
+            "warm/failed dumps were not both written")
+    warm, failed = colors[0], colors[-1]
+    require(np.abs(warm[..., :3]).mean() > 0.001,
+            "warm scene A is empty")
+    require(np.abs(warm[..., :3] - failed[..., :3]).mean() > 0.01,
+            "failed frame retained warm scene A")
+    require(np.abs(failed[..., :3] - ref_color[..., :3]).mean() > 0.01,
+            "failed frame equals the no-failure scene B")
+    require(np.abs(presents[-1][..., :3] - ref_present[..., :3]).mean() > 0.01,
+            "Present equals the no-failure scene B on a failed resolve")
+    require(np.all(failed[..., :3] == 0.0),
+            "failed resolve did not clear the resolved scene")
+    require(re.search(
+        r"MSAA_DEPTH: resolved=0 fallback=clear_far[^\n]*color=0", log),
+        "failed color frame did not clear depth")
+    require(np.all(depths[-1] == 1.0),
+            "failed color frame did not publish the far depth clear")
+    require(np.abs(presents[0][..., :3]).mean() > 0.001,
+            "warm frame was not presented")
+    require(np.abs(presents[0][..., :3] - presents[-1][..., :3]).mean() > 0.01,
+            "Present retained warm scene A")
+    require(np.all(presents[-1][..., :3] == 0.0),
+            "Present did not clear the invalid frame")
+    require("frame not presented" in log
+            and "presenting a cleared surface" in log,
+            "invalid frame was not routed to the display clear")
+    require(shot_black_fraction(root / name) > 0.98,
+            "invalid frame screenshot is not a cleared surface")
+    print("  warm A / failed B: resolved source and Present both reject A")
+
+
+def check_stale_source_not_presented(root):
+    name = "stale_source"
+    log, depths, colors, presents = capture(root, name, {
+        "GX_CAM_CUT_FRAME": "20",
+        "GX_CAM_CUT_YAW": "180",
+        "GX_T_MSAA_COLOR_FAIL_FRAME": "20",
+        "GX_T_MSAA_COLOR_CLEAR_FAIL": "1",
+        "GX_T_SCENE_COPY_TRACE": "1",
+        "GX_RT_DUMP_FRAME": "19",
+        "GX_RT_DUMP_COUNT": "2",
+    }, shot_frame=21)
+    require(len(colors) >= 2 and len(presents) >= 2,
+            "warm/stale dumps were not both written")
+    warm, stale = colors[0], colors[-1]
+    require(np.abs(warm[..., :3]).mean() > 0.001,
+            "warm scene A is empty")
+    require(np.abs(warm[..., :3] - stale[..., :3]).mean() < 1e-6,
+            "clear-failure control did not retain warm scene A")
+    require(np.all(presents[-1][..., :3] == 0.0),
+            "Present admitted the retained scene A")
+    require("known clear failed; scene invalidated" in log,
+            "clear failure was not reported as an invalid scene")
+    require("presenting a cleared surface" in log,
+            "clear failure did not route Present to the clear")
+    require("SCENE_COPY: frame=20" not in log,
+            "invalid scene was still copied into a current scratch")
+    print("  clear failure: retained A not copied or presented")
+
+
+def check_depth_failure_after_warm(root, ref_color, ref_present):
+    name = "depth_fail_after_warm"
+    log, depths, colors, presents = capture(root, name, {
+        "GX_CAM_CUT_FRAME": "20",
+        "GX_CAM_CUT_YAW": "180",
+        "GX_T_MSAA_DEPTH_FAIL_FRAME": "20",
+        "GX_RT_DUMP_FRAME": "19",
+        "GX_RT_DUMP_COUNT": "2",
+    }, shot_frame=21)
+    require(len(colors) >= 2 and len(presents) >= 2,
+            "warm/failed dumps were not both written")
+    warm, admitted = colors[0], colors[-1]
+    require(np.abs(warm[..., :3]).mean() > 0.001,
+            "warm scene A is empty")
+    require(np.abs(admitted[..., :3]).mean() > 0.001,
+            "depth-only failure rejected scene B color")
+    require(np.abs(warm[..., :3] - admitted[..., :3]).mean() > 0.01,
+            "depth-only failure did not admit scene B")
+    require(np.abs(admitted[..., :3] - ref_color[..., :3]).mean() < 1e-5,
+            "depth-only failure did not match the no-failure scene B")
+    require(re.search(
+        r"MSAA_DEPTH: resolved=0 fallback=clear_far[^\n]*color=1", log),
+        "depth-only failure did not keep color acceptance")
+    require(np.all(depths[-1] == 1.0),
+            "depth-only failure did not publish the far depth clear")
+    require(np.abs(presents[-1][..., :3]).mean() > 0.001,
+            "depth-only failure cleared a valid frame")
+    require(np.abs(presents[-1][..., :3] - ref_present[..., :3]).mean() < 1e-4,
+            "Present did not match the no-failure scene B")
+    require(np.abs(presents[0][..., :3] - presents[-1][..., :3]).mean() > 0.01,
+            "Present did not admit scene B under depth-only failure")
+    require("presenting a cleared surface" not in log,
+            "depth-only failure was not presented")
+    require(shot_black_fraction(root / name) < 0.5,
+            "depth-only failure screenshot is unexpectedly black")
+    print("  depth-only failure: scene B color still admitted")
 
 
 def main():
@@ -153,11 +335,16 @@ def main():
             check_resolved(root)
             check_fallback(root)
             check_color_failure(root)
+            ref_color, ref_present = check_cut_reference(root)
+            check_color_failure_after_warm(root, ref_color, ref_present)
+            check_stale_source_not_presented(root)
+            check_depth_failure_after_warm(root, ref_color, ref_present)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"MSAA_DEPTH_RESOLVE: FAIL: {error}", file=sys.stderr)
         return 1
     print("MSAA_DEPTH_RESOLVE: PASS — llvmpipe 4x depth resolve, "
-          "matching formats, known far fallback and color-failure arm")
+          "matching formats, known far fallback, failed color invalidated "
+          "and rejected by both the resolved source and Present")
     return 0
 
 

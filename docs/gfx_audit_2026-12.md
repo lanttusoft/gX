@@ -35,6 +35,20 @@ confirmed regression or a gate failure.
 | 4 | Shadow producers can publish failed layers to surface and fog consumers. | Sun stamps the requested cascade count after unchecked attachments and draws (`src/renderer/gfx/draw.c:1072-1117`); point stamps after unchecked layered or six-face work (`:563-637,701-719`). Fog rejects a failed copy (`src/renderer/gfx/fog_volume.c:295-325`), but a successful copy can transfer stale source depth. The four-cascade gate checks a count and an aggregate shadow, so cascade 0 can satisfy its image criterion alone (`scripts/shadow_admission_check.py:160-171`). | Publish only accepted cascades and complete six-face point slots; reuse the current lit fallback on rejected inputs. Warm distinct depths per layer/face, reject a far cascade or one point face, and assert both native depth and a localized surface/fog receiver. Leave a neighboring accepted slot shadowed. |
 | 5 | The display gate can pass without true LDR. | `scripts/gfx_display_raw_check.py:51-76,144-172` launches `--gfx` and checks image sanity, while the GFX scene requests HDR (`src/renderer/gfx/features.c:111-114,139`). The filmic/Raw comparison also changes the post stack. The advertised "LDR fallback live" result does not establish that route. | Force and assert actual LDR admission, including `unencoded=1`, and compare fixed numeric patches. Compare Raw and filmic with identical post flags and fixed exposure. Forcing HDR in the LDR arm or bypassing the filmic operator must fail. |
 
+**P1-1 fixed (2026-12-04):** the resolve now returns color acceptance,
+clears a failed color image to the known black clear, and sets a per-frame
+`sceneColorFresh` status. Bloom refuses to publish an invalid scene, and the
+scene-copy, SSR, SSGI, fog and diffraction producers skip an invalid scene, so
+Present takes its existing cleared route. The output clear forces full color
+write/scissor state and reports submission failure. `msaa-depth-resolve-check`
+warms A, cuts to B, fails only B's color resolve, and asserts the resolved
+color, present dump and screenshot are cleared; a clear-failure arm retains A,
+proves it is not copied, and still clears Present. The depth-only arm must
+match a no-failure camera-cut B reference. The controls are
+`GX_T_MSAA_COLOR_FAIL_FRAME`, `GX_T_MSAA_COLOR_CLEAR_FAIL`,
+`GX_T_MSAA_DEPTH_FAIL_FRAME`, `GX_T_MSAA_COLOR_DUMP` and
+`GX_T_MSAA_PRESENT_DUMP`.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |
@@ -42,6 +56,12 @@ confirmed regression or a gate failure.
 | 1 | Create/resolve can lose the caller's read FBO after cache invalidation. | `src/rhi/rhi_fbo.c:295-316` resolves unknown draw state from GL but returns zero for unknown read state. Layer-depth creation and MSAA resolve save that zero and restore it (`src/rhi/rhi_fbo.c:114-139`; `src/renderer/gfx/draw.c:184-187,227-228`). Existing fake-GL split tests use tracked bindings (`scripts/fixtures/rhi_fake_gl/harness.c:463-465`). | Add the symmetric resolved-read query. In fake GL, bind two nonzero native FBOs, invalidate the cache, then require both bindings to survive creation success and rollback. |
 | 2 | SSGI can reuse skipped output; contact shadows still admit allocation alone. | SSGI's early return leaves the final alias, and accumulation can read blur when blur skips (`src/renderer/gfx/draw.c:724-728,804-877`; `src/renderer/gfx/bloom.c:477-482`). The opt-in contact reader checks `loaded` before the late writer runs, and resize omits its map (`src/renderer/gfx/shader.c:966-977`; `src/renderer/gfx/gfx_pipeline.c:1949-1950`; `src/renderer/gfx/update.c:676-754`). | Publish SSGI only from a current gather and blur; track the contact map's intended prior-draw view and extent and invalidate it on resize. Warm with distinct GI/contact sentinels, then independently skip gather, blur and contact production across an odd resize. Require current output or a neutral contribution. |
 | 3 | Reflection source ID 8 is inferred, not proof of terminal fallback. | The march computes `fallbackCommitted` after owner, capture and coverage tests (`resources/shader/gfx_ssr.frag:1631-1675`), but the source visualizer emits ID 8 from confidence, fallback enablement and a nonzero owner ID (`resources/shader/gfx_reflection_source.frag:19-33`). The source-map gate counts labels (`scripts/reflection_source_map_check.py:167-181`), so positive ordinary SSR confidence on an owned pixel can be mislabeled. The separate terminal-fallback image controls are not invalidated. | Have the march publish its committed route and visualize that signal. Keep ordinary SSR confidence positive while forcing terminal coverage rejection; ID 8 must disappear in that ROI. |
+
+**P2-1 fixed (2026-12-04):** `gX_RHI_GetReadFBOResolved` now queries
+`GL_READ_FRAMEBUFFER_BINDING` when the cache holds the invalidation sentinel.
+MSAA resolve and layer-depth creation use it, and the fake-GL
+`test_resolved_split_binding` seeds asymmetric draw/read bindings, invalidates
+the cache, and requires both bindings to survive layer-depth creation.
 
 ## Confirmed in source
 

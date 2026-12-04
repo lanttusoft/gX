@@ -71,6 +71,18 @@ accepts untouched color.
 neither the resolved source nor Present admits A. Keep depth-only failure as a
 positive control that still admits B's color.
 
+**Fixed (2026-12-04):** `gX_RendererGFX_MSAA_Resolve` returns color
+acceptance, a failed resolve clears the HDR scene to the known black clear and
+publishes `sceneColorFresh = 0`; `Bloom_Draw` refuses to validate a display,
+and scene-copy/SSR/SSGI/fog/diffraction skip the invalid scene.
+`msaa-depth-resolve-check` performs the exact warm-A/cut-B/exact-frame failure
+control: the failed resolved color, present dump and screenshot are cleared,
+while the depth-only arm must match a no-failure B render. A clear-failure arm
+retains A, proves it is not copied, and still clears Present.
+`GX_T_MSAA_COLOR_FAIL_FRAME`, `GX_T_MSAA_COLOR_CLEAR_FAIL`,
+`GX_T_MSAA_DEPTH_FAIL_FRAME`, `GX_T_MSAA_COLOR_DUMP` and
+`GX_T_MSAA_PRESENT_DUMP` are the controls.
+
 ### P1-2. Rejected draws can still publish `displayFresh`
 
 `src/rhi/gl_draw.c:614-615` can return before submission; the void fullscreen
@@ -240,6 +252,11 @@ defect is inferred from this model mismatch.
   read/draw bindings survive invalidation. `src/rhi/rhi_fbo.c:114-139,295-316`
   and several GFX callers save the clamping read getter. Add a symmetric
   resolved-read query and seed two asymmetric actual bindings in fake GL.
+  **Fixed (2026-12-04):** `gX_RHI_GetReadFBOResolved` queries
+  `GL_READ_FRAMEBUFFER_BINDING` when the cache is invalid; MSAA resolve and
+  layer-depth creation save through it, and the fake-GL
+  `test_resolved_split_binding` seeds asymmetric bindings, invalidates the
+  cache, and requires both sides to survive layer-depth creation.
 - **Mirrored terrain restoration.** `src/renderer/gfx/terrain.c:1093-1105`
   enables depth testing and sets `LESS`; `:1126-1135` restores neither the
   previous enable nor the function. `RhiStateScope.mirror_scope_restores`

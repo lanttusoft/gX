@@ -75,6 +75,9 @@ typedef struct gX_RendererGFX_Common {
     //    flags or target allocation.
     gX_RenderTexture *displayTarget;
     gX_I1 displayFresh;
+    //ai: P1-1 — MSAA color resolve acceptance for the current frame. A failed
+    //    resolve clears hdrScene and must never be admitted as a fresh scene.
+    gX_I1 sceneColorFresh;
     //ai: G06 — current frame's scene-copy seed; stale seeds never admit SSR.
     gX_U32 sceneCopyFrame;
     gX_I32 sceneCopyTarget;

@@ -12,6 +12,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DRAW = ROOT / "src/renderer/gfx/draw.c"
+COMMON = ROOT / "src/renderer/gfx/common.h"
+BLOOM = ROOT / "src/renderer/gfx/bloom.c"
 TEXTURE_C = ROOT / "src/renderer/gfx/texture.c"
 TEXTURE_H = ROOT / "src/renderer/gfx/texture.h"
 LOAD = ROOT / "src/renderer/gfx/load.c"
@@ -27,6 +29,8 @@ class MsaaDepthResolveContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.draw = DRAW.read_text()
+        cls.common = COMMON.read_text()
+        cls.bloom = BLOOM.read_text()
         cls.texture_c = TEXTURE_C.read_text()
         cls.texture_h = TEXTURE_H.read_text()
         cls.load = LOAD.read_text()
@@ -69,16 +73,47 @@ class MsaaDepthResolveContract(unittest.TestCase):
         self.assertIn('"msaa_resolved_depth"', block)
         self.assertIn("&gfx->bloom.hdrScene.wrapper.rt, 1", block)
 
+    def test_failed_color_clears_and_rejects_stale_scene(self):
+        for token in ("GX_T_MSAA_COLOR_FAIL_FRAME",
+                      "GX_T_MSAA_COLOR_CLEAR_FAIL",
+                      "GX_T_MSAA_DEPTH_FAIL_FRAME",
+                      "scene color cleared", "return colorOk",
+                      "gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f)",
+                      "gX_RHI_COLOR_WRITEMASK", "prevScissor",
+                      "colorCleared", "cleared=%d",
+                      "gX_RHI_GetReadFBOResolved()",
+                      "gX_RHI_Color_Mask(1, 1, 1, 1)"):
+            self.assertIn(token, self.draw)
+        self.assertIn("gX_RHI_GetReadFBOResolved", self.rhi_fbo)
+        self.assertIn("sceneColorFresh", self.common)
+        for token in ("sceneColorFresh = 1", "GX_T_MSAA_COLOR_DUMP",
+                      "GX_T_MSAA_PRESENT_DUMP", '"msaa_resolved_color"',
+                      '"msaa_present"', "gfx->ssr.drewThisFrame = 0;",
+                      "gfx->ssr.skyLutFrame = 0;", "target->id != 0"):
+            self.assertIn(token, self.pipeline)
+        for token in ("sceneColorFresh", "frame not presented"):
+            self.assertIn(token, self.bloom)
+
     def test_gate_checks_formats_wedge_and_fallback(self):
         for token in ("MSAA_DEPTH: resolved=", "depth formats differ",
                       "resolved == 1", "in glBlitFramebuffer",
                       "depth.min() < 0.99", "np.all(depth == 1.0)",
                       "GX_T_MSAA_DEPTH_FAIL", "GX_T_MSAA_COLOR_FAIL",
-            "color=1", "MSAA_COLOR: color resolve failed",
-            "Renderer: llvmpipe"):
+                      "GX_T_MSAA_COLOR_FAIL_FRAME",
+                      "GX_T_MSAA_DEPTH_FAIL_FRAME",
+                      "GX_T_MSAA_PRESENT_DUMP", "GX_T_MSAA_COLOR_CLEAR_FAIL",
+                      "check_color_failure", "check_cut_reference",
+                      "check_color_failure_after_warm",
+                      "check_stale_source_not_presented",
+                      "check_depth_failure_after_warm", "read_color",
+                      "SCENE_COPY: frame=20",
+                      "color=1", "MSAA_COLOR: color resolve failed",
+                      "Present retained warm scene A",
+                      "did not match the no-failure scene B",
+                      "Present did not match the no-failure scene B",
+                      "Renderer: llvmpipe"):
             self.assertIn(token, self.check)
         self.assertIn("msaa-depth-resolve-check", self.makefile)
-        self.assertIn("check_color_failure", self.check)
         self.assertIn('script = "msaa_depth_resolve_check.py"', self.gates)
 
 

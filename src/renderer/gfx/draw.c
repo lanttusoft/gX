@@ -175,18 +175,20 @@ static gX_I1 gfx_sky_draw_to_camera(gX_RendererGFX *gfx,
 //   hdrScene. No handle swapping (the old MSAA_Bind rewrote hdrScene's
 //   ids mid-frame); hdrScene keeps single-sample handles all frame, so
 //   every hdrScene.texture reader stays valid. No-op when MSAA is off.
-gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
+gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
 {
-    if (!gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) return;
+    if (!gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) return 1;
     gX_U32 msaaFbo = gfx->bloom.hdrMSAA.wrapper.rt.id;
     gX_U32 dstFbo = gfx->bloom.hdrScene.wrapper.rt.id;
-    if (msaaFbo == 0 || dstFbo == 0) return;
+    if (msaaFbo == 0 || dstFbo == 0) return 1;
     gX_U32 w = (gX_U32)maindata.renderWidth;
     gX_U32 h = (gX_U32)maindata.renderHeight;
     gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
-    gX_RHI_FBO prevRead = gX_RHI_GetReadFBO();
+    gX_RHI_FBO prevRead = gX_RHI_GetReadFBOResolved();
 
     gX_Batch_Flush();
+    gX_I1 prevScissor = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+    if (prevScissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
     //opencode: MSAA resolve as two single-aspect blits (color, then depth).
     //   A combined COLOR+DEPTH multisample-resolve blit raises
     //   GL_INVALID_OPERATION on llvmpipe (Mesa) — the dst kept its cleared
@@ -194,12 +196,35 @@ gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
     //   2026-09-07). Split blits are legal on every driver; color lands
     //   first so a depth-blit failure can never blank the frame.
     const gX_I8 *forceColorFail = getenv("GX_T_MSAA_COLOR_FAIL");
+    const gX_I8 *forceColorFailFrame = getenv("GX_T_MSAA_COLOR_FAIL_FRAME");
+    gX_I1 colorFail = (forceColorFail && forceColorFail[0] == '1')
+        || (forceColorFailFrame && forceColorFailFrame[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)forceColorFailFrame, NULL, 10));
     gX_I1 colorOk = 0;
     while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-    if (!(forceColorFail && forceColorFail[0] == '1')) {
+    if (!colorFail) {
         gX_RHI_Blit(msaaFbo, dstFbo, 0, 0, w, h, 0, 0, w, h,
             gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
         colorOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+    }
+    gX_I1 colorCleared = 1;
+    const gX_I8 *forceClearFail = getenv("GX_T_MSAA_COLOR_CLEAR_FAIL");
+    if (!colorOk) {
+        if (forceClearFail && forceClearFail[0] == '1') {
+            colorCleared = 0;
+        } else {
+            gX_I32 savedMask[4] = {1, 1, 1, 1};
+            gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedMask);
+            gX_RHI_Color_Mask(1, 1, 1, 1);
+            gX_RHI_BindFBO(dstFbo);
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+            colorCleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
+                savedMask[2] != 0, savedMask[3] != 0);
+        }
     }
     //ai: G02 — the scene and multisample depths must share a sized format.
     //    Probe the actual blit and fall back to a known far clear instead of
@@ -211,8 +236,13 @@ gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
         gfx->bloom.hdrMSAA.wrapper.rt.depth.id,
         gX_RHI_TEXTURE_2D_MULTISAMPLE);
     const gX_I8 *forceFail = getenv("GX_T_MSAA_DEPTH_FAIL");
+    const gX_I8 *forceFailFrame = getenv("GX_T_MSAA_DEPTH_FAIL_FRAME");
+    gX_I1 depthFail = (forceFail && forceFail[0] == '1')
+        || (forceFailFrame && forceFailFrame[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)forceFailFrame, NULL, 10));
     if (colorOk && sceneFormat > 0 && sceneFormat == msaaFormat
-        && !(forceFail && forceFail[0] == '1')) {
+        && !depthFail) {
         while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         gX_RHI_Blit(msaaFbo, dstFbo, 0, 0, w, h, 0, 0, w, h,
             gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
@@ -224,6 +254,7 @@ gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
         gX_RHI_ClearDepth(1.0);
         gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
     }
+    if (prevScissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
     gX_RHI_BindDrawFBO(prevDraw);
     gX_RHI_BindReadFBO(prevRead);
     {
@@ -233,18 +264,21 @@ gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
         if (!colorOk && loggedColorOk != 0) {
             loggedColorOk = 0;
             gX_TraceLog_GFX(gX_LOG_WARNING,
-                "MSAA_COLOR: color resolve failed — stale scene color retained");
+                colorCleared
+                    ? "MSAA_COLOR: color resolve failed — scene color cleared"
+                    : "MSAA_COLOR: color resolve failed — known clear failed; scene invalidated");
         }
         if (trace || loggedDepthOk != (gX_I32)depthOk) {
             loggedDepthOk = (gX_I32)depthOk;
             gX_TraceLog_GFX(depthOk ? gX_LOG_NOTICE : gX_LOG_WARNING,
-                "MSAA_DEPTH: resolved=%d fallback=%s scene=%u/%d msaa=%u/%d color=%d",
+                "MSAA_DEPTH: resolved=%d fallback=%s scene=%u/%d msaa=%u/%d color=%d cleared=%d",
                 (gX_I32)depthOk, depthOk ? "none" : "clear_far",
                 gfx->bloom.hdrScene.wrapper.rt.depth.id, sceneFormat,
                 gfx->bloom.hdrMSAA.wrapper.rt.depth.id, msaaFormat,
-                (gX_I32)colorOk);
+                (gX_I32)colorOk, (gX_I32)colorCleared);
         }
     }
+    return colorOk;
 }
 
 //ai: GX-I176 C01 — diagnostic control: let capture geometry read main-view

@@ -116,7 +116,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "MSAA color and depth publish together; creation/resolve restore split bindings, depth formats match, and color/depth failures clear far."
+description = "MSAA color and depth publish together; creation/resolve restore split bindings, depth formats match, depth failures clear far, and a failed color resolve clears and invalidates the scene and its consumers before Present."
 
 [gate.velocity-resize]
 script = "velocity_resize_check.py"

@@ -455,6 +455,17 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
 {
     GX_PROFILE_ZONE_BEGIN("gfx:bloom");
 
+    if (!gfx->common.sceneColorFresh) {
+        static gX_I1 loggedInvalid = 0;
+        if (!loggedInvalid) {
+            loggedInvalid = 1;
+            gX_TraceLog_GFX(gX_LOG_ERROR,
+                "DISPLAY: scene color invalid; frame not presented");
+        }
+        GX_PROFILE_ZONE_END("gfx:bloom");
+        return;
+    }
+
     Bloom_AutoExposure_Update(gfx);
 
     //ai: no HDR target means the scene rendered directly to the LDR target.

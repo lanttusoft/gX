@@ -115,7 +115,7 @@ gX_RHI_FBO gX_RHI_FBO_CreateLayerDepth(gX_U32 tex, gX_U32 layer,
     const gX_I8 *name)
 {
     gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
-    gX_RHI_FBO prevRead = gX_RHI_GetReadFBO();
+    gX_RHI_FBO prevRead = gX_RHI_GetReadFBOResolved();
     gX_U32 fbo = 0;
     GLenum status;
     if (tex == 0 || gX_RHI_FBO_Gen(1, &fbo) != 0 || fbo == 0)
@@ -313,6 +313,13 @@ gX_RHI_FBO gX_RHI_GetDrawFBOResolved(gX_I0) {
     if (g_drawFbo != (gX_RHI_FBO)-1) return g_drawFbo;
     GLint bound = 0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &bound);
+    return (gX_RHI_FBO)bound;
+}
+
+gX_RHI_FBO gX_RHI_GetReadFBOResolved(gX_I0) {
+    if (g_readFbo != (gX_RHI_FBO)-1) return g_readFbo;
+    GLint bound = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &bound);
     return (gX_RHI_FBO)bound;
 }
 

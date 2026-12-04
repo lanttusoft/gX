@@ -164,18 +164,21 @@ typedef enum gX_GFX_PassId {
 
 static gX_I1 Pass_On_SsrVis(gX_RendererGFX *gfx)
 {
-    return (!gfx->viewportGrid.rendering && gfx->state.SHOW_SSR_VISUALIZER
+    return (gfx->common.sceneColorFresh
+        && !gfx->viewportGrid.rendering && gfx->state.SHOW_SSR_VISUALIZER
         && gfx->ssr.map.wrapper.loadingState.loaded);
 }
 //ai: Raw bypasses the optional post chain, but not the in-processing effects
 //    (SSAO/SSGI/SSR/contact) that a debug Raw look may solo.
 static gX_I1 Pass_On_OptionalPost(gX_RendererGFX *gfx)
 {
-    return gfx->state.ENABLE_RAW_OUTPUT ? 0 : 1;
+    return (gfx->common.sceneColorFresh
+        && !gfx->state.ENABLE_RAW_OUTPUT) ? 1 : 0;
 }
 static gX_I1 Pass_On_SceneCopy(gX_RendererGFX *gfx)
 {
-    return gX_RendererGFX_Feature_HasEffects(gfx);
+    return gfx->common.sceneColorFresh
+        && gX_RendererGFX_Feature_HasEffects(gfx);
 }
 //opencode: TAA runs after present; keep compositor-layer resolves on the
 //   caller's output RT even when no earlier effect engaged the chain.
@@ -248,7 +251,8 @@ static gX_I1 Pass_On_Contact(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_Ssgi(gX_RendererGFX *gfx)
 {
-    return gX_RendererGFX_Feature_HasSsgi(gfx);
+    return gfx->common.sceneColorFresh
+        && gX_RendererGFX_Feature_HasSsgi(gfx);
 }
 
 //opencode: Step 2 — pass run bodies, moved verbatim from the DrawTo inline
@@ -438,11 +442,16 @@ static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
     //opencode: resolve MSAA BEFORE water — water samples scene color as a
     //   sampler2D, which is invalid on the multisample texture (Phase 1:
     //   the named hdrMSAA target is never sampled, only resolved here).
-    gX_RendererGFX_MSAA_Resolve(gfx);
+    gfx->common.sceneColorFresh = gX_RendererGFX_MSAA_Resolve(gfx);
     //ai: G02 — dump depth immediately after resolve, before water/SDF writes.
+    //ai: P1-1 — dump the resolved color beside it so a failed resolve is
+    //    witnessed against the previous scene instead of being accepted.
     if (getenv("GX_T_MSAA_DEPTH_DUMP"))
         Pass_Dump_RtViewTarget("msaa_resolved_depth",
             &gfx->bloom.hdrScene.wrapper.rt, 1);
+    if (getenv("GX_T_MSAA_COLOR_DUMP"))
+        Pass_Dump_RtViewTarget("msaa_resolved_color",
+            &gfx->bloom.hdrScene.wrapper.rt, 0);
     return;
 }
 
@@ -513,6 +522,12 @@ static gX_I0 Pass_Run_PlanarOwner(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    if (!gfx->common.sceneColorFresh) {
+        gfx->common.hdrMipsFrame = 0;
+        gfx->ssr.skyLutFrame = 0;
+        gfx->ssr.fogLutFrame = 0;
+        return;
+    }
     //opencode: SSR inputs — color mips (rough-surface blur), sky LUT, Hi-Z chain.
     //   The hdrScene depth itself is NOT mipmapped anymore: the SSR march uses
     //   the dedicated min-reduced Hi-Z chain (R32F) for correct conservative
@@ -580,6 +595,11 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    if (!gfx->common.sceneColorFresh) {
+        gfx->ssr.drewThisFrame = 0;
+        gfx->common.hdrMipsFrame = 0;
+        return;
+    }
     gX_RHI_Debug_PushGroup("GFX_SSR");
     GX_PROFILE_ZONE_BEGIN("gfx:ssr");
     gX_RendererGFX_Draw_SSR(gfx);
@@ -819,7 +839,8 @@ static gX_I0 Pass_Run_Ssgi(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I1 Pass_On_Diffraction(gX_RendererGFX *gfx)
 {
-    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DIFFRACTION;
+    return gfx->common.sceneColorFresh
+        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DIFFRACTION;
 }
 static gX_I0 Pass_Run_Diffraction(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
@@ -1195,12 +1216,25 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     if (srcId == 0) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: no fresh display target; presenting a cleared surface");
+        gX_I32 savedMask[4] = {1, 1, 1, 1};
+        gX_I1 scissor = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+        gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedMask);
+        if (scissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+        gX_RHI_Color_Mask(1, 1, 1, 1);
         gX_Batch_Flush();
         gX_RHI_BindDrawFBO(outTgt->id);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+        gX_I1 cleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_RHI_UnbindDrawFBO();
-        if (!outputRT) {
+        gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
+            savedMask[2] != 0, savedMask[3] != 0);
+        if (scissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+        if (!cleared)
+            gX_TraceLog_GFX(gX_LOG_ERROR,
+                "DrawTo: cleared-surface submission failed");
+        if (!outputRT && cleared) {
             gX_Renderer_SetCanvasDrawn(1);
             gX_Renderer_SetCompositorDrawn(1);
         }
@@ -1269,8 +1303,6 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         srcH = maindata.renderHeight;
     }
     if (srcId > 0) {
-        gX_U32 w = maindata.renderWidth;
-        gX_U32 h = maindata.renderHeight;
         gX_U32 dstW = outTgt->texture.width > 0
             ? (gX_U32)outTgt->texture.width : maindata.renderWidth;
         gX_U32 dstH = outTgt->texture.height > 0
@@ -1332,6 +1364,8 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                     planarValid ? planarView.color.id : 0);
         }
     }
+    if (getenv("GX_T_MSAA_PRESENT_DUMP"))
+        Pass_Dump_RtViewTarget("msaa_present", outTgt, 0);
     return;
 }
 static gX_I0 Pass_Run_Particles(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
@@ -1586,6 +1620,8 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     gX_RenderTexture *target, gX_I1 depthTarget)
 {
     static gX_U64 lastDumpFrame = (gX_U64)-1;
+    static gX_I8 dumpedNames[16][32];
+    static gX_I32 dumpedNameCount = 0;
     const gX_I8 *dumpDir = getenv("GX_RT_DUMP_DIR");
     const gX_I8 *frameHook = getenv("GX_RT_DUMP_FRAME");
     const gX_I8 *countHook = getenv("GX_RT_DUMP_COUNT");
@@ -1600,16 +1636,23 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     FILE *file;
     const gX_I8 magic[8] = {'G', 'X', 'R', 'T', 'F', '3', '2', 0};
     gX_I1 writeOk;
-    if (!dumpDir || !dumpDir[0] || !target || target->id == 0) return;
+    if (!dumpDir || !dumpDir[0] || !target) return;
     firstFrame = frameHook && frameHook[0]
         ? (gX_U64)strtoull((const char *)frameHook, NULL, 10)
         : maindata.frameCount;
     frameCount = countHook && countHook[0]
         ? (gX_U64)strtoull((const char *)countHook, NULL, 10) : 1;
     if (frameCount == 0) frameCount = 1;
+    if (maindata.frameCount != lastDumpFrame) {
+        lastDumpFrame = maindata.frameCount;
+        dumpedNameCount = 0;
+    }
     if (maindata.frameCount < firstFrame
-        || maindata.frameCount - firstFrame >= frameCount
-        || maindata.frameCount == lastDumpFrame) return;
+        || maindata.frameCount - firstFrame >= frameCount) return;
+    for (gX_I32 i = 0; i < dumpedNameCount; i++) {
+        if (strncmp((const char *)dumpedNames[i], (const char *)name,
+                sizeof(dumpedNames[i])) == 0) return;
+    }
     width = target->texture.width;
     height = target->texture.height;
     channels = depthTarget ? 1u : 4u;
@@ -1627,7 +1670,8 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
         return;
     }
     gX_RHI_BindReadFBO(target->id);
-    if (!depthTarget) gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    if (!depthTarget && target->id != 0)
+        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
     glReadPixels(0, 0, (gX_I32)width, (gX_I32)height,
         depthTarget ? GL_DEPTH_COMPONENT : GL_RGBA, GL_FLOAT, pixels);
     gX_RHI_UnbindReadFBO();
@@ -1643,7 +1687,11 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
         gX_TraceLog_GFX(gX_LOG_WARNING, "RT_DUMP: incomplete write %s", path);
         return;
     }
-    lastDumpFrame = maindata.frameCount;
+    if (dumpedNameCount < 16) {
+        snprintf((char *)dumpedNames[dumpedNameCount],
+            sizeof(dumpedNames[dumpedNameCount]), "%s", (const char *)name);
+        dumpedNameCount++;
+    }
     gX_TraceLog_GFX(gX_LOG_INFO, "RT_DUMP: %s frame=%llu %ux%u channels=%u",
         name, (unsigned long long)maindata.frameCount, width, height, channels);
 }
@@ -2132,6 +2180,7 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     //    fresh display destination for Present.
     gfx->common.displayTarget = NULL;
     gfx->common.displayFresh = 0;
+    gfx->common.sceneColorFresh = 1;
     gfx->common.hdrComposeTarget = NULL;
     gfx->common.hdrEffectsStaged = 0;
     gfx->common.compositeTarget = gfx->bloom.scene.wrapper.loadingState.loaded

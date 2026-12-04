@@ -38,7 +38,9 @@ typedef struct gX_RendererGFX gX_RendererGFX;
 
 //opencode: Phase 1 — MSAA resolve copies the NAMED hdrMSAA target into
 //   hdrScene (no handle swapping). No-op when MSAA is off.
-gX_I0 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx);
+//ai: P1-1 — returns whether the scene color is accepted for this frame; a
+//    failed resolve clears hdrScene and the caller must not publish it.
+gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx);
 
 //opencode: per-pass draw wrappers for the main render loop
 gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx);
