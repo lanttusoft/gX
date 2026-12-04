@@ -82,6 +82,15 @@ display-pass trace there. Filmic and Raw are now compared with identical
 optional-post flags at fixed exposure. The tonemap-reject arm requires HDR and
 LDR both loaded and the HDR producer chosen before the draw is cleared.
 
+**P1-6 fixed (2026-12-04):** a rejected TAA resolve no longer copies
+beauty/history, advances parity/index or moves `lastResolveFrame`; the pass is
+rejected through `TemporalHistory_RejectPass`, leaving history invalid with a
+clear pending. A same-frame second-view reject invalidates the first view's
+history. The fog LUT publishes its tuple only after an accepted draw and GL-clean
+submission; a reject clears the tuple. `taa-resolve-acceptance-check` and the
+extended `sky-fog-freshness` gate cover single reject, two-view reject and
+recovery.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |

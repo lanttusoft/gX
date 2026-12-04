@@ -83,6 +83,12 @@ gX_I0 gX_RendererGFX_TemporalHistory_CommitPass(
 gX_I0 gX_RendererGFX_TemporalHistory_AbortPass(
     gX_RendererGFX_TemporalHistory *history);
 
+//ai: P1-6 — a rejected production must not publish history. The parity and
+//    sample index stay put; the next begin is blocked until both targets are
+//    cleared, so a first same-frame view cannot authorize a second one.
+gX_I0 gX_RendererGFX_TemporalHistory_RejectPass(
+    gX_RendererGFX_TemporalHistory *history);
+
 //opencode: return the target containing the latest committed history.
 gX_RendererGFX_RenderTexture *gX_RendererGFX_TemporalHistory_CurrentTarget(
     const gX_RendererGFX_TemporalHistory *history,

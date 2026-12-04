@@ -193,6 +193,19 @@ are unchanged; exercise two views in one frame so a first view's stamp cannot
 authorize a rejected second view. Publish the fog tuple only on accepted
 production.
 
+**Fixed (2026-12-04):** the TAA resolve now consumes the fullscreen draw
+result. A reject restores state, aborts the pass through
+`TemporalHistory_RejectPass` (history invalid + clear pending, parity/index/
+stamp unchanged), and skips the beauty/history copies and commit. A
+`GX_T_TAA_SECOND_VIEW_REJECT` control performs a second same-frame resolve;
+its reject invalidates the first view's history so the shared stamp cannot
+authorize it. The fog LUT checks its fullscreen draw and GL error; a reject
+clears `fogLutFrame/TexId/ViewToken` before any consumer sees it. Controls:
+`GX_T_TAA_DRAW_REJECT`, `GX_T_TAA_SECOND_VIEW_REJECT`,
+`GX_T_FOG_LUT_DRAW_REJECT`, `GX_T_FOG_LUT_SECOND_VIEW_REJECT`;
+`taa-resolve-acceptance-check` covers both TAA arms and `sky-fog-freshness`
+adds fog reject and two-view recovery.
+
 ### P1-7. IBL pair publication is not atomic
 
 `src/renderer/gfx/update.c:1638-1642,1705-1709` allows either producer body to

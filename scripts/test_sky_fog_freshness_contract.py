@@ -49,6 +49,16 @@ class SkyFogFreshnessContract(unittest.TestCase):
         self.assertIn("GX_T_FOG_VIEW_EDIT_FRAME", UPDATE)
         self.assertIn("GX_T_SKY_EDIT_FRAME", UPDATE)
 
+    def test_fog_lut_acceptance(self):
+        for token in ("GX_T_FOG_LUT_DRAW_REJECT",
+                      "GX_T_FOG_LUT_SECOND_VIEW_REJECT",
+                      "lutAccepted", "accepted=%d",
+                      "gfx->ssr.fogLutFrame = 0"):
+            self.assertIn(token, FOG)
+        for token in ("fog_reject_accepts", "fog_two_accepts",
+                      "first fog view authorized a rejected second"):
+            self.assertIn(token, GATE)
+
     def test_gate_is_registered(self):
         self.assertIn("[gate.sky-fog-freshness]", MANIFEST)
         self.assertIn("sky-fog-freshness-check", MAKEFILE)

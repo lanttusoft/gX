@@ -116,6 +116,15 @@ gX_I0 gX_RendererGFX_TemporalHistory_AbortPass(
     history->passActive = false;
 }
 
+gX_I0 gX_RendererGFX_TemporalHistory_RejectPass(
+    gX_RendererGFX_TemporalHistory *history)
+{
+    if (!history) return;
+    history->historyValid = false;
+    history->clearPending = true;
+    history->passActive = false;
+}
+
 gX_RendererGFX_RenderTexture *gX_RendererGFX_TemporalHistory_CurrentTarget(
     const gX_RendererGFX_TemporalHistory *history,
     gX_RendererGFX_RenderTexture *targetA,

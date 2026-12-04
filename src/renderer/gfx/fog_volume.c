@@ -57,6 +57,11 @@
 //opencode: hunt - implicit-decl sweep
 #include "../../rhi/renderdoc_hook.h"
 #include "../../rhi/rhi_gl.h"
+
+//ai: P1-6 — one-shot second-view rejection probe for the LUT producer.
+#ifndef GX_LEAN_RELEASE
+static gX_I1 s_fogLutSecondViewReject = 0;
+#endif
 //opencode: v0.3.8 - per-frame cascade copies (extracted so the fog LUT
 //   pass and the main gen share one refresh per frame)
 //ai: GX-I143 — test hooks: "1" always skips, a number skips that exact frame.
@@ -758,6 +763,7 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
     gX_Matrix lutInvView = gX_Matrix_Invert(lutView);
     gX_Matrix lutInvProj = gX_Matrix_Invert(lutProj);
 
+    gX_I1 lutAccepted = 0;
     gX_Drawing_BeginTexture(gfx->ssr.fogLut.wrapper.rt);
         gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT | gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
         gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
@@ -806,19 +812,60 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
         //   lobe itself is bounded by the HG peak cap in-shader instead.
         if (gfx->fogVolume.genClampLdrLoc >= 0)
             gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0);
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+#ifndef GX_LEAN_RELEASE
+        {
+            gX_I1 reject = s_fogLutSecondViewReject;
+            const gX_I8 *rejectHook = getenv("GX_T_FOG_LUT_DRAW_REJECT");
+            if (rejectHook && rejectHook[0]
+                && maindata.frameCount == (gX_U64)strtoull(
+                    (const char *)rejectHook, NULL, 10))
+                reject = 1;
+            if (reject) gX_Drawing_RejectNextScreenQuad();
+        }
+#endif
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        lutAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)lw, (gX_F32)lh);
+        lutAccepted = lutAccepted
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
-    gfx->ssr.fogLutFrame = maindata.frameCount;
-    gfx->ssr.fogLutTexId = gfx->ssr.fogLut.wrapper.rt.texture.id;
-    gfx->ssr.fogLutViewToken = FogVolume_ViewToken(gfx);
-    if (getenv("GX_T_FOG_LUT_TRACE"))
+    if (lutAccepted)
+    {
+        gfx->ssr.fogLutFrame = maindata.frameCount;
+        gfx->ssr.fogLutTexId = gfx->ssr.fogLut.wrapper.rt.texture.id;
+        gfx->ssr.fogLutViewToken = FogVolume_ViewToken(gfx);
+    }
+    else
+    {
+        //ai: P1-6 — a rejected LUT draw has no publishable content. Clear the
+        //    tuple even if an earlier view in this frame had accepted.
+        gfx->ssr.fogLutFrame = 0;
+        gfx->ssr.fogLutTexId = 0;
+        gfx->ssr.fogLutViewToken = 0;
+    }
+    if (getenv("GX_T_FOG_LUT_TRACE") || !lutAccepted)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
-            "FOG_LUT: produced frame=%llu tex=%u view=%llu current=%d",
-            (unsigned long long)maindata.frameCount,
+            "FOG_LUT: produced frame=%llu accepted=%d tex=%u view=%llu current=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)lutAccepted,
             gfx->ssr.fogLutTexId,
             (unsigned long long)gfx->ssr.fogLutViewToken,
             gX_RendererGFX_FogVolume_LutCurrent(gfx) ? 1 : 0);
+#ifndef GX_LEAN_RELEASE
+    if (lutAccepted)
+    {
+        //ai: P1-6 — second view in the same frame. Its rejected production
+        //    must invalidate the tuple the first view just published.
+        const gX_I8 *secondView = getenv("GX_T_FOG_LUT_SECOND_VIEW_REJECT");
+        if (!s_fogLutSecondViewReject && secondView && secondView[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)secondView, NULL, 10)) {
+            s_fogLutSecondViewReject = 1;
+            gX_RendererGFX_FogVolume_LutPass(gfx);
+            s_fogLutSecondViewReject = 0;
+        }
+    }
+#endif
 }
 
 //opencode: v0.3.8 - planar-reflection fog. The planar RT renders the

@@ -32,6 +32,8 @@ FOG_FRESH_RE = re.compile(
     r"FOG_LUT: fresh frame=(\d+) .*result=(\d)")
 FOG_PRODUCED_RE = re.compile(
     r"FOG_LUT: produced frame=(\d+) .*current=(\d)")
+FOG_ACCEPT_RE = re.compile(
+    r"FOG_LUT: produced frame=(\d+) accepted=(\d)")
 
 
 def water_document():
@@ -80,7 +82,7 @@ def water_run(run, tag, legacy=False, edit=True):
     return routes, wraps
 
 
-def fog_run(run, tag):
+def fog_run(run, tag, extra=None):
     environment = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_T_FOG": "1",
@@ -93,6 +95,7 @@ def fog_run(run, tag):
         "GX_T_TAA": "0",
         "GX_T_SSAO": "0",
     }
+    environment.update(extra or {})
     result = audit.run_scene(
         "--showcase-minimal", audit.scene_env(environment, clean=True),
         width=640, height=480, frames=FOG_RECOVERY + 2,
@@ -103,7 +106,10 @@ def fog_run(run, tag):
              for frame, value in FOG_FRESH_RE.findall(log)}
     produced = {int(frame): int(value)
                 for frame, value in FOG_PRODUCED_RE.findall(log)}
-    return fresh, produced
+    accepts = {}
+    for frame, accepted in FOG_ACCEPT_RE.findall(log):
+        accepts.setdefault(int(frame), []).append(int(accepted))
+    return fresh, produced, accepts
 
 
 def main():
@@ -119,7 +125,13 @@ def main():
             current, current_wrap = water_run(run, "water_current")
             legacy, legacy_wrap = water_run(run, "water_legacy", legacy=True)
             static, static_wrap = water_run(run, "water_static", edit=False)
-            fog_fresh, fog_produced = fog_run(run, "fog_current")
+            fog_fresh, fog_produced, fog_accepts = fog_run(run, "fog_current")
+        fog_reject_fresh, fog_reject_produced, fog_reject_accepts = fog_run(
+            run, "fog_reject",
+            {"GX_T_FOG_LUT_DRAW_REJECT": str(FOG_FRAME)})
+        fog_two_fresh, fog_two_produced, fog_two_accepts = fog_run(
+            run, "fog_two_view",
+            {"GX_T_FOG_LUT_SECOND_VIEW_REJECT": str(FOG_FRAME)})
 
         if not current_wrap or not legacy_wrap or not static_wrap:
             raise RuntimeError("equirect wrap trace missing")
@@ -147,13 +159,43 @@ def main():
         if fog_produced.get(FOG_FRAME) != 1:
             raise RuntimeError(
                 f"fog LUT producer did not publish current view: {fog_produced}")
+        if fog_accepts.get(FOG_FRAME) != [1]:
+            raise RuntimeError(
+                f"fog LUT normal production not accepted: {fog_accepts}")
+        if fog_reject_accepts.get(FOG_FRAME) != [0]:
+            raise RuntimeError(
+                f"fog LUT reject not observed: {fog_reject_accepts}")
+        if fog_reject_fresh.get(FOG_FRAME) != 0:
+            raise RuntimeError(
+                f"fog LUT reject left a fresh tuple: {fog_reject_fresh}")
+        if fog_reject_produced.get(FOG_FRAME) != 0:
+            raise RuntimeError(
+                f"fog LUT reject left current=1: {fog_reject_produced}")
+        if fog_reject_fresh.get(FOG_RECOVERY) != 1:
+            raise RuntimeError(
+                f"fog LUT did not recover after reject: {fog_reject_fresh}")
+        if fog_two_accepts.get(FOG_FRAME) != [1, 0]:
+            raise RuntimeError(
+                f"fog second-view reject not observed: {fog_two_accepts}")
+        if fog_two_fresh.get(FOG_FRAME) != 0:
+            raise RuntimeError(
+                f"first fog view authorized a rejected second: {fog_two_fresh}")
+        if fog_two_produced.get(FOG_FRAME) != 0:
+            raise RuntimeError(
+                f"first fog view left current=1 after reject: {fog_two_produced}")
+        if fog_two_fresh.get(FOG_RECOVERY) != 1:
+            raise RuntimeError(
+                f"fog LUT did not recover after second-view reject: "
+                f"{fog_two_fresh}")
 
         print("SKY_FOG_FRESHNESS_CHECK: PASS "
               f"wrap=repeat/clamp "
               f"sky={sorted(current[WATER_FRAME])}->"
               f"{sorted(current[WATER_RECOVERY])} "
               f"legacy={sorted(legacy[WATER_FRAME])} "
-              f"fog={fog_fresh[FOG_FRAME]}->{fog_fresh[FOG_RECOVERY]}")
+              f"fog={fog_fresh[FOG_FRAME]}->{fog_fresh[FOG_RECOVERY]} "
+              f"reject={fog_reject_fresh[FOG_FRAME]}->"
+              f"{fog_reject_fresh[FOG_RECOVERY]}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"SKY_FOG_FRESHNESS_CHECK: FAIL — {error}", file=sys.stderr)

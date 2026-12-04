@@ -57,6 +57,10 @@
 #include "../../rhi/rhi_tex.h"
 //opencode: hunt - implicit-decl sweep
 
+//ai: P1-6 — one-shot second-view rejection probe. It is set only by the
+//    GX_T_TAA_SECOND_VIEW_REJECT gate hook, never by production code.
+static gX_I1 s_taaSecondViewReject = 0;
+
 //ai: authored TAA weights are 60 Hz reference weights. At lower frame rates the
 //   per-frame history weight must fall so the wall-clock trail stays bounded;
 //   at higher rates it must rise to preserve convergence. Clamp pathological
@@ -233,6 +237,25 @@ static gX_I1 gX_RendererGFX_TAA_MatrixFinite(gX_Matrix Matrix)
     for (gX_U32 Index = 0; Index < 16; Index++)
         if (!isfinite(Values[Index])) return false;
     return true;
+}
+
+//ai: P1-6 — resolve admission is observable without reading pixels; accepted
+//    commits advance index/parity/stamp once, rejects leave them and invalidate
+//    history so a same-frame earlier view cannot authorize the failed one.
+static gX_I0 TAA_TraceResolve(gX_RendererGFX *gfx, gX_I1 accepted,
+    const char *reason)
+{
+    if (accepted && !getenv("GX_T_TAA_RESOLVE_TRACE")) return;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "TAA_RESOLVE: frame=%llu accepted=%d reason=%s index=%d parity=%d "
+        "last=%llu history=%d clear=%d",
+        (unsigned long long)maindata.frameCount, (gX_I32)accepted,
+        reason ? reason : "?",
+        gX_RendererGFX_TemporalHistory_FrameIndex(&gfx->taa.temporal),
+        (gX_I32)gfx->taa.temporal.parity,
+        (unsigned long long)gfx->taa.lastResolveFrame,
+        (gX_I32)gfx->taa.temporal.historyValid,
+        (gX_I32)gfx->taa.temporal.clearPending);
 }
 
 //ai: oracle count converts before incrementing; unsafe matrices bypass reprojection without non-finite uploads.
@@ -459,6 +482,7 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
     gX_RHI_Disable(gX_RHI_DEPTH_TEST);
     gX_RHI_Disable(gX_RHI_CULL_FACE);
     gX_RHI_Depth_Write(0);
+    gX_I1 taaAccepted = 0;
     gX_Drawing_BeginTexture(taaResolve->wrapper.rt);
         gX_Shader ts = gfx->taa.resolveShader.shader;
         gX_Drawing_BeginShader(ts);
@@ -559,7 +583,19 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
         //ai: isolate pending setup errors from the immediate fullscreen draw in retained probes.
         if (reprojectionTrace && maindata.frameCount == (gX_U64)strtoull(reprojectionTrace,NULL,10))
             gX_TraceLog_GFX(gX_LOG_NOTICE,"TAA_REPROJECTION_TRACE before draw error=0x%x",gX_RHI_GetError());
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+#ifndef GX_LEAN_RELEASE
+        {
+            gX_I1 taaForceReject = s_taaSecondViewReject;
+            const gX_I8 *taaRejectHook = getenv("GX_T_TAA_DRAW_REJECT");
+            if (taaRejectHook && taaRejectHook[0]
+                && maindata.frameCount == (gX_U64)strtoull(
+                    (const char *)taaRejectHook, NULL, 10))
+                taaForceReject = 1;
+            if (taaForceReject) gX_Drawing_RejectNextScreenQuad();
+        }
+#endif
+        taaAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
         if (reprojectionTrace && maindata.frameCount == (gX_U64)strtoull(reprojectionTrace,NULL,10))
             gX_TraceLog_GFX(gX_LOG_NOTICE,"TAA_REPROJECTION_TRACE after draw error=0x%x",gX_RHI_GetError());
         //ai: compare the immediate resolve output with the later inspector, before any history copies.
@@ -584,6 +620,21 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
         }
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+
+    if (!taaAccepted)
+    {
+        //ai: P1-6 — a rejected resolve has not written taaResolve. Do not
+        //    copy beauty/history, advance parity/index or move the stamp.
+        if (prevBlendTAA) gX_RHI_Enable(gX_RHI_BLEND);
+        if (prevDepthTAA) gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+        if (prevCullTAA) gX_RHI_Enable(gX_RHI_CULL_FACE);
+        gX_RHI_Depth_Write(prevDepthWriteTAA);
+        gX_RendererGFX_TemporalHistory_RejectPass(&gfx->taa.temporal);
+        TAA_TraceResolve(gfx, 0,
+            s_taaSecondViewReject ? "second_view" : "draw");
+        GX_PROFILE_ZONE_END("gfx:taa");
+        return;
+    }
 
     // Copy TAA resolve result to composited output AND to history buffer (defensively disable blend)
     gX_RHI_Disable(gX_RHI_BLEND);
@@ -629,6 +680,23 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
 
     gX_RendererGFX_TemporalHistory_CommitPass(&gfx->taa.temporal);
     gfx->taa.lastResolveFrame = maindata.frameCount;
+    TAA_TraceResolve(gfx, 1, "commit");
+
+#ifndef GX_LEAN_RELEASE
+    {
+        //ai: P1-6 — exercise a second view in the same frame. Its rejection
+        //    invalidates the first view's just-committed history, so the
+        //    shared frame stamp cannot authorize the failed view.
+        const gX_I8 *secondView = getenv("GX_T_TAA_SECOND_VIEW_REJECT");
+        if (!s_taaSecondViewReject && secondView && secondView[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)secondView, NULL, 10)) {
+            s_taaSecondViewReject = 1;
+            gX_RendererGFX_TAA_Resolve(gfx);
+            s_taaSecondViewReject = 0;
+        }
+    }
+#endif
 
     //opencode: oracle spike (Paper 1) - per-10th-frame resolveMap float
     //   readback: mean abs update magnitude vs the previous snapshot.

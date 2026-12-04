@@ -40,9 +40,10 @@ class CertifyTests(unittest.TestCase):
         #    planar-face-fit, planar-owner-gate, sky-ground-band, planar-sky,
         #    obj-ngon, capture-screen-space, planar-scope, ssr-aux-pair,
         #    dynamic-origin, hybrid-camera, cubemap-state,
-        #    sky-fog-freshness, jitter-boundary, cube-projection, obj-async
-        #    and obj-alloc join the full tier; rhi-compute and rhi-gles join it too.
-        self.assertEqual(len(certify.expand_gates(silver)), 200)
+        #    sky-fog-freshness, jitter-boundary, cube-projection, obj-async,
+        #    obj-alloc and taa-resolve-acceptance join the full tier;
+        #    rhi-compute and rhi-gles join it too.
+        self.assertEqual(len(certify.expand_gates(silver)), 201)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
