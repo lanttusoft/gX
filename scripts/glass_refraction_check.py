@@ -61,6 +61,12 @@ def source_checks():
     copy_block = draw[draw.index('if (needRefraction &&'):draw.index('// Collect transparent models')]
     if 'gX_RHI_Blit(' not in copy_block or 'gX_Texture_Draw(' in copy_block:
         raise RuntimeError('Refraction copy reverted to shader/alpha-blended texture drawing')
+    if 'GX_T_REFRACTION_BLIT_FAIL' not in copy_block:
+        raise RuntimeError('Refraction copy lost its rejection control')
+    if 'blitOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;' not in copy_block:
+        raise RuntimeError('Refraction copy no longer checks blit acceptance')
+    if 'if (blitOk)' not in copy_block or 'refractionReady = true;' not in copy_block:
+        raise RuntimeError('Refraction readiness is not gated by blit acceptance')
 
 
 def native(out):
@@ -127,6 +133,37 @@ def compare(moved, fresh):
             'changed_1e-5': int((delta.max(axis=2) > 1e-5).sum())}
 
 
+def blit_trace(run, tag, preset, index, extra, binary):
+    variant = copy.deepcopy(preset)
+    variant['models'][index]['params'].update(
+        blendOpacity=1.0, enableRefraction=True)
+    source = run / f'{tag}.json'
+    source.write_text(json.dumps(variant))
+    hooks = {
+        'GX_FIXED_DT': '0.0166666667',
+        'GX_GFX_PRESET_LOAD': str(source),
+        'GX_T_REFRACTION_TRACE': '1',
+        **extra,
+    }
+    result = audit.run_scene(
+        '--gfx', audit.scene_env(hooks, clean=True), binary=binary,
+        width=800, height=600, fps=None, frames=14, shot_frame=None,
+        timeout=120, check=True, extra_args=('--gfx-editor',))
+    log = audit.strip_ansi(result.stdout or '')
+    (run / f'{tag}.log').write_text(log)
+    return log
+
+
+def refraction_blit_controls(run, preset, index, binary):
+    accepted = blit_trace(run, 'blit_accept', preset, index, {}, binary)
+    if 'REFRACTION_BG:' not in accepted or 'accepted=1' not in accepted:
+        raise RuntimeError('refraction copy did not publish an accepted blit')
+    rejected = blit_trace(run, 'blit_reject', preset, index,
+                          {'GX_T_REFRACTION_BLIT_FAIL': '1'}, binary)
+    if 'accepted=0' not in rejected:
+        raise RuntimeError('rejected refraction blit was still published')
+
+
 def checks_run(run, binary, preset_path=None, keep_ao=False):
     native(run)
     if preset_path:
@@ -137,6 +174,7 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
         index = indices[0]
     else:
         preset, index = fixture()
+    refraction_blit_controls(run, preset, index, binary)
     metrics = {}
     failures = []
     fresh_controls = {}

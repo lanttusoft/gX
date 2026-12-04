@@ -5403,14 +5403,36 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
                 gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
                 gX_U32 Width = gfx->bloom.hdrScene.wrapper.rt.texture.width;
                 gX_U32 Height = gfx->bloom.hdrScene.wrapper.rt.texture.height;
-                gX_RHI_Blit(gfx->bloom.hdrScene.wrapper.rt.id, gfx->debugVis.refractionBg.wrapper.rt.id,
-                    0, 0, Width, Height, 0, 0, Width, Height, gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+#ifndef GX_LEAN_RELEASE
+                const gX_I8 *refractionFail =
+                    getenv("GX_T_REFRACTION_BLIT_FAIL");
+                gX_I1 forceFail = refractionFail && refractionFail[0] == '1';
+                while (!forceFail && gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+#endif
+                gX_I1 blitOk = 0;
+#ifndef GX_LEAN_RELEASE
+                if (!forceFail)
+#endif
+                {
+                    gX_RHI_Blit(gfx->bloom.hdrScene.wrapper.rt.id, gfx->debugVis.refractionBg.wrapper.rt.id,
+                        0, 0, Width, Height, 0, 0, Width, Height, gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+                    blitOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                }
                 gX_RHI_BindReadFBO((gX_U32)Read);
                 gX_RHI_BindDrawFBO((gX_U32)Draw);
                 if (Scissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
-                gX_RHI_BufferAudit_MarkFullWrite(
-                    gfx->debugVis.refractionBg.wrapper.rt.id, gX_RHI_COLOR_BUFFER_BIT);
-                gfx->debugVis.refractionReady = true;
+                if (blitOk)
+                {
+                    gX_RHI_BufferAudit_MarkFullWrite(
+                        gfx->debugVis.refractionBg.wrapper.rt.id,
+                        gX_RHI_COLOR_BUFFER_BIT);
+                    gfx->debugVis.refractionReady = true;
+                }
+                if (getenv("GX_T_REFRACTION_TRACE") || !blitOk)
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "REFRACTION_BG: frame=%llu accepted=%d",
+                        (unsigned long long)maindata.frameCount,
+                        (gX_I32)blitOk);
             }
         }
 

@@ -377,7 +377,10 @@ not claimed here.
   (`shader.c:966-977`; `gfx_pipeline.c:1949-1950`; `update.c:676-754`); glass
   `safeRead` assumes a current copy while `draw.c:5114-5121` sets readiness
   after a void blit; the normal scene-copy path stamps after a void draw
-  (`gfx_pipeline.c:720-734,779-794`).
+  (`gfx_pipeline.c:720-734,779-794`). **Glass slice fixed (2026-12-05):**
+  the refraction blit checks the GL error and publishes `refractionReady` only
+  on acceptance; `glass-refraction-check` adds accepted/rejected blit trace
+  controls. SSGI/contact/scene-copy remain open.
 - **Reflection ID 8 is inference.** `gfx_ssr.frag:1631-1675` computes
   `fallbackCommitted`, but `gfx_reflection_source.frag:19-33` estimates ID 8
   from confidence and owner ID. The source-map gate counts labels and can pass
