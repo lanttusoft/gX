@@ -81,15 +81,40 @@ def _qmul(q1, q2):
 
 
 def _assert_perp(label, a, b, tolerance=PROP_TOL):
+    #ai: P1-9 — a zero vector is trivially perpendicular; it must not satisfy
+    #    a basis invariant.
+    if _norm(a) <= 1e-12 or _norm(b) <= 1e-12:
+        raise PropertyError(f"{label}: zero vector cannot form a basis")
     scale = max(1.0, _norm(a) * _norm(b))
     if abs(_dot(a, b)) > tolerance * scale:
         raise PropertyError(f"{label}: dot {_dot(a, b):.6e} is not perpendicular")
 
 
 def _assert_parallel(label, a, b, tolerance=PROP_TOL):
+    #ai: P1-9 — a zero projection is a valid parallel result; the reference
+    #    basis itself must be nonzero.
+    if _norm(b) <= 1e-12:
+        raise PropertyError(f"{label}: zero reference axis")
     scale = max(1.0, _norm(a) * _norm(b))
     if _norm(_cross(a, b)) > tolerance * scale:
         raise PropertyError(f"{label}: cross is not parallel")
+
+
+def _assert_direction_scale(label, got, want, tolerance=1e-3):
+    #ai: P1-9 — compare a small SI vector by relative norm/direction so a zero
+    #    or sign-reversed Lorentz result cannot pass the perpendicularity test.
+    want_norm = _norm(want)
+    if want_norm <= 1e-12:
+        raise PropertyError(f"{label}: expected vector is zero")
+    got_norm = _norm(got)
+    if got_norm <= 1e-12:
+        raise PropertyError(f"{label}: native vector is zero")
+    if abs(got_norm - want_norm) > tolerance * want_norm:
+        raise PropertyError(
+            f"{label}: norm {got_norm:.6e} != {want_norm:.6e}")
+    cosine = _dot(got, want) / (got_norm * want_norm)
+    if cosine < 1.0 - tolerance:
+        raise PropertyError(f"{label}: direction cosine {cosine:.6f}")
 
 
 def _matrix_close(label, got, want):
@@ -307,11 +332,19 @@ def check_em(probe, inputs, outputs):
     offset = inputs[4:7]
     velocity = inputs[8:11]
     magnetic = inputs[11:14]
+    charge = inputs[7]
     field = outputs[2:5]
     lorentz = outputs[5:8]
     _assert_parallel("E//offset", field, offset)
     _assert_perp("Lorentz.velocity", lorentz, velocity)
     _assert_perp("Lorentz.field", lorentz, magnetic)
+    expected = [charge * (velocity[1] * magnetic[2]
+                          - velocity[2] * magnetic[1]),
+                charge * (velocity[2] * magnetic[0]
+                          - velocity[0] * magnetic[2]),
+                charge * (velocity[0] * magnetic[1]
+                          - velocity[1] * magnetic[0])]
+    _assert_direction_scale("Lorentz.cross", lorentz, expected)
 
 
 def check_dipole(probe, inputs, outputs):

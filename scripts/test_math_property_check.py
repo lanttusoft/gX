@@ -28,6 +28,33 @@ class PropertyHelperTests(unittest.TestCase):
         math_property_check._assert_parallel("parallel", [1, 0, 0], [2, 0, 0])
         with self.assertRaises(math_property_check.PropertyError):
             math_property_check._assert_parallel("perp", [1, 0, 0], [0, 1, 0])
+        with self.assertRaises(math_property_check.PropertyError):
+            math_property_check._assert_perp("zero", [0, 0, 0], [1, 0, 0])
+        with self.assertRaises(math_property_check.PropertyError):
+            math_property_check._assert_parallel("zero", [1, 0, 0], [0, 0, 0])
+
+    def _lorentz_witness(self):
+        inputs = [0.0] * 19
+        inputs[4:7] = [1.0, 0.0, 0.0]
+        inputs[7] = 1.0
+        inputs[8:11] = [1.0, 0.0, 0.0]
+        inputs[11:14] = [0.0, 1.0, 0.0]
+        outputs = [0.0] * 10
+        outputs[2:5] = [1.0, 0.0, 0.0]
+        outputs[5:8] = [0.0, 0.0, 1.0]
+        return inputs, outputs
+
+    def test_lorentz_nonzero_witness_and_mutations(self):
+        inputs, outputs = self._lorentz_witness()
+        math_property_check.check_em(0, inputs, outputs)
+        for mutation in (
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, -1.0],
+                [0.0, 0.0, 0.5]):
+            changed = outputs.copy()
+            changed[5:8] = mutation
+            with self.assertRaises(math_property_check.PropertyError):
+                math_property_check.check_em(0, inputs, changed)
 
     def test_vector_properties(self):
         inputs = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5]

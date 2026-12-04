@@ -269,6 +269,13 @@ gap, not a known wrong shipped formula.
 absolute floor plus relative tolerance; add zero/sign mutations and a
 perpendicular-basis Lorentz witness with a nonzero expected component.
 
+**Fixed (2026-12-04):** the physical/EM/thermal/Planck/relativity families use
+a relative denominator with a `1e-30` floor, so a zero photon/Wien/Lorentz
+result no longer passes. `math_property_check` now rejects zero basis vectors
+and compares a deterministic perpendicular-basis Lorentz witness by relative
+norm and direction. `math_mutation_check` adds photon-energy zero, Wien-zero
+and Lorentz-sign mutations; all 8 mutations are detected.
+
 ### P1-10. The FFT fallback probe can pass non-finite output
 
 `scripts/fourier_probe.c:36-63` compares with `error > tolerance` and signed

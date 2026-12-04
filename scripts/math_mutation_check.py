@@ -41,6 +41,18 @@ MUTATIONS = (
      "src/gxmath/vector3.c",
      "    gX_F32v3 result = { v1.y*v2.z - v1.z*v2.y, v1.z*v2.x - v1.x*v2.z, v1.x*v2.y - v1.y*v2.x };\n",
      "    gX_F32v3 result = { v1.y*v2.z + v1.z*v2.y, v1.z*v2.x - v1.x*v2.z, v1.x*v2.y - v1.y*v2.x };\n"),
+    ("photon_energy_zero",
+     "src/gxmath/physics.c",
+     "    return (gX_F32)(gX_PHYSICS_H * gX_PHYSICS_C) / wavelength;\n",
+     "    return 0.0f;\n"),
+    ("wien_peak_zero",
+     "src/gxmath/physics.c",
+     "    return (gX_F32)gX_PHYSICS_WIEN / temperature;\n",
+     "    return 0.0f;\n"),
+    ("lorentz_sign_x",
+     "src/gxmath/physics.c",
+     "    result.x = charge * (velocity.y * magneticField.z - velocity.z * magneticField.y);\n",
+     "    result.x = charge * (velocity.y * magneticField.z + velocity.z * magneticField.y);\n"),
 )
 
 
