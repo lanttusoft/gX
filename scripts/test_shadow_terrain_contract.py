@@ -52,6 +52,20 @@ class ShadowTerrainContract(unittest.TestCase):
         self.assertIn("linearViewDist(hitDepth", self.shader)
         self.assertNotIn("linearViewDist(gl_FragCoord.z", self.shader)
 
+    def test_mirror_scope_restores_depth_state(self):
+        start = self.terrain.index(
+            "gX_I0 gX_RendererGFX_Terrain_DrawMirror")
+        end = self.terrain.index(
+            "gX_I0 gX_RendererGFX_Terrain_PlanarStats", start)
+        body = self.terrain[start:end]
+        for token in (
+                "gX_RHI_GetBooleanv(gX_RHI_DEPTH_TEST, &svDepthTest);",
+                "gX_RHI_GetIntegerv(gX_RHI_DEPTH_FUNC, &svDepthFunc);",
+                "gX_RHI_Depth_Func((gX_U32)svDepthFunc);",
+                "if (svDepthTest) gX_RHI_Enable(gX_RHI_DEPTH_TEST);",
+                "else gX_RHI_Disable(gX_RHI_DEPTH_TEST);"):
+            self.assertIn(token, body)
+
     def test_gate_target(self):
         self.assertIn("terrain-shadow-check", self.makefile)
         self.assertIn("terrain_shadow_check.py", self.makefile)

@@ -1101,8 +1101,12 @@ gX_I0 gX_RendererGFX_Terrain_DrawMirror(gX_RendererGFX *gfx, gX_Matrix mirrorVP)
 
     //opencode: route planar terrain state snapshots and restoration through RHI.
     gX_I1 svBlend = 0;
+    gX_I1 svDepthTest = 0;
+    gX_I32 svDepthFunc = 0;
     gX_I32 svDepthMask = 0, svColorMask[4] = { 0, 0, 0, 0 };
     gX_RHI_GetBooleanv(gX_RHI_BLEND, &svBlend);
+    gX_RHI_GetBooleanv(gX_RHI_DEPTH_TEST, &svDepthTest);
+    gX_RHI_GetIntegerv(gX_RHI_DEPTH_FUNC, &svDepthFunc);
     gX_RHI_GetIntegerv(gX_RHI_DEPTH_WRITEMASK, &svDepthMask);
     gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, svColorMask);
     gX_RHI_Disable(gX_RHI_BLEND);
@@ -1135,6 +1139,9 @@ gX_I0 gX_RendererGFX_Terrain_DrawMirror(gX_RendererGFX *gfx, gX_Matrix mirrorVP)
     gX_RHI_Matrix_Pop();
     gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
     gX_RHI_FrontFace((gX_U32)prevFrontFace);
+    gX_RHI_Depth_Func((gX_U32)svDepthFunc);
+    if (svDepthTest) gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+    else gX_RHI_Disable(gX_RHI_DEPTH_TEST);
     gX_RHI_Depth_Write(svDepthMask != 0);
     gX_RHI_Color_Mask(svColorMask[0] != 0, svColorMask[1] != 0,
         svColorMask[2] != 0, svColorMask[3] != 0);

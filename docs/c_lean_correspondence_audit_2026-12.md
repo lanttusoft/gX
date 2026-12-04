@@ -368,7 +368,9 @@ not claimed here.
   enables depth testing and sets `LESS`; `:1126-1135` restores neither the
   previous enable nor the function. `RhiStateScope.mirror_scope_restores`
   claims both. The outer planar scope does not establish the helper's local
-  contract.
+  contract. **Fixed (2026-12-05):** the mirror helper snapshots
+  `GL_DEPTH_TEST` and `GL_DEPTH_FUNC`, restores both at scope exit, and
+  `test_shadow_terrain_contract.py` pins the save/restore pair.
 - **Producer freshness beyond the models.** SSGI can retain its final alias or
   read an old blur (`draw.c:724-728,804-877`; `bloom.c:477-482`); contact
   admits a loaded map before its late producer and lacks resize invalidation
