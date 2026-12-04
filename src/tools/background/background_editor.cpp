@@ -78,18 +78,8 @@ static gX_I0 Bge_Status(const char *fmt, ...) {
 }
 
 static gX_I0 Bge_RefreshFiles(void) {
-    s_bgeFileCount = 0;
-    gX_File_Directory listing;
-    if (gX_File_Directory_List(GX_BGE_DIR, &listing) > 0) {
-        for (gX_I32 i = 0; i < listing.count && s_bgeFileCount < GX_BGE_FILE_MAX; i++) {
-            const gX_I8 *name = listing.names[i];
-            const gX_I8 *dot = strrchr((const char *)name, '.');
-            if (!dot || strcmp((const char *)dot, ".json") != 0) continue;
-            strncpy((char *)s_bgeFiles[s_bgeFileCount], (const char *)name, 127);
-            s_bgeFiles[s_bgeFileCount][127] = '\0';
-            s_bgeFileCount++;
-        }
-    }
+    s_bgeFileCount = gX_File_Directory_ListSuffix(GX_BGE_DIR, ".json",
+        s_bgeFiles, GX_BGE_FILE_MAX);
 }
 
 static gX_I0 Bge_Load(gX_RendererBackground *bg, const gX_I8 *path) {

@@ -93,3 +93,19 @@ Measured lean before/after:
 
 `--test-only`, `gfx-background-check` and `gfx-pp-check` pass. The remaining
 P1/P2 candidates in the table above are still open.
+
+### Shared bounded editor file scan (2026-12-04)
+
+The five standalone preset scans (plus the optional Camera Rail copy) now call
+`gX_File_Directory_ListSuffix`. The helper preserves listing order, exact-case
+suffix matching, capacity truncation and the 127-byte NUL name cap. Five editor
+gates pass; `test_file_directory_contract.py` pins the shared call sites.
+
+Measured lean after the slice:
+
+- payload **4,185,583 -> 4,185,135 B** (**448 B recovered**)
+- headroom **8,721 -> 9,169 B**
+- BSS unchanged at **2,704,128 B** (+872 B)
+
+The smaller-than-estimated saving reflects linker folding of the previous
+copies; it remains a net win and removes six duplicate loops.

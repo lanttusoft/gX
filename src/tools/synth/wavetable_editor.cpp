@@ -87,18 +87,8 @@ static gX_I0 WtEditor_StopPreview(void) {
 }
 
 static gX_I0 WtEditor_RefreshFiles(void) {
-    s_wtFileCount = 0;
-    gX_File_Directory listing;
-    if (gX_File_Directory_List(GX_WT_EDITOR_DIR, &listing) > 0) {
-        for (gX_I32 i = 0; i < listing.count && s_wtFileCount < GX_WT_EDITOR_FILE_MAX; i++) {
-            const gX_I8 *name = listing.names[i];
-            const gX_I8 *dot = strrchr((const char *)name, '.');
-            if (!dot || strcmp((const char *)dot, ".f32") != 0) continue;
-            strncpy((char *)s_wtFiles[s_wtFileCount], (const char *)name, 127);
-            s_wtFiles[s_wtFileCount][127] = '\0';
-            s_wtFileCount++;
-        }
-    }
+    s_wtFileCount = gX_File_Directory_ListSuffix(GX_WT_EDITOR_DIR, ".f32",
+        s_wtFiles, GX_WT_EDITOR_FILE_MAX);
 }
 
 //opencode: an empty slot gets a sine so the canvas is drawable right away.

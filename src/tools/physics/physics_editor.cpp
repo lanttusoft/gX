@@ -300,18 +300,8 @@ static gX_I0 PeEditor_Status(const char *fmt, ...) {
 }
 
 static gX_I0 PeEditor_RefreshFiles(void) {
-    s_peFileCount = 0;
-    gX_File_Directory listing;
-    if (gX_File_Directory_List(GX_PE_DIR, &listing) > 0) {
-        for (gX_I32 i = 0; i < listing.count && s_peFileCount < GX_PE_FILE_MAX; i++) {
-            const gX_I8 *name = listing.names[i];
-            const gX_I8 *dot = strrchr((const char *)name, '.');
-            if (!dot || strcmp((const char *)dot, ".json") != 0) continue;
-            strncpy((char *)s_peFiles[s_peFileCount], (const char *)name, 127);
-            s_peFiles[s_peFileCount][127] = '\0';
-            s_peFileCount++;
-        }
-    }
+    s_peFileCount = gX_File_Directory_ListSuffix(GX_PE_DIR, ".json",
+        s_peFiles, GX_PE_FILE_MAX);
 }
 
 //ai: pull the live scene/applier state into the editor copy (the panel then

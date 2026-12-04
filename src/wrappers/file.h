@@ -49,7 +49,12 @@ typedef struct gX_File_Directory {
     gX_TextLine256 names[GX_FILE_DIRECTORY_MAX];
 } gX_File_Directory;
 
+#define GX_FILE_TOOL_NAME_MAX 128
 gX_I32 gX_File_Directory_List(const gX_I8 *path, gX_File_Directory *out);
+//ai: GX-I189 — bounded suffix-filtered listing for editor tool file pickers.
+//    Preserves listing order, exact-case suffix and 127-byte NUL truncation.
+gX_I32 gX_File_Directory_ListSuffix(const gX_I8 *path, const gX_I8 *suffix,
+    gX_I8 names[][GX_FILE_TOOL_NAME_MAX], gX_I32 capacity);
 //ai: GX-I177 — recursive count used by the symlink-loop guard regression.
 gX_I32 gX_File_Directory_CountRecursive(const gX_I8 *path, const gX_I8 *filter);
 

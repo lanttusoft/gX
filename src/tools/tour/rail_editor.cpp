@@ -68,18 +68,8 @@ static gX_I0 RailEditor_Status(const char *fmt, ...) {
 }
 
 static gX_I0 RailEditor_RefreshFiles(void) {
-    s_railFileCount = 0;
-    gX_File_Directory listing;
-    if (gX_File_Directory_List(GX_RAIL_EDITOR_DIR, &listing) > 0) {
-        for (gX_I32 i = 0; i < listing.count && s_railFileCount < GX_RAIL_EDITOR_FILE_MAX; i++) {
-            const gX_I8 *name = listing.names[i];
-            const gX_I8 *dot = strrchr((const char *)name, '.');
-            if (!dot || strcmp((const char *)dot, ".json") != 0) continue;
-            strncpy((char *)s_railFiles[s_railFileCount], (const char *)name, 127);
-            s_railFiles[s_railFileCount][127] = '\0';
-            s_railFileCount++;
-        }
-    }
+    s_railFileCount = gX_File_Directory_ListSuffix(GX_RAIL_EDITOR_DIR, ".json",
+        s_railFiles, GX_RAIL_EDITOR_FILE_MAX);
 }
 
 static gX_I1 s_railInit = 0;

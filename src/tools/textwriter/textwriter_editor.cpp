@@ -79,18 +79,8 @@ static gX_I0 TwEditor_Status(const char *fmt, ...) {
 }
 
 static gX_I0 TwEditor_RefreshFiles(void) {
-    s_twFileCount = 0;
-    gX_File_Directory listing;
-    if (gX_File_Directory_List(GX_TW_EDITOR_DIR, &listing) > 0) {
-        for (gX_I32 i = 0; i < listing.count && s_twFileCount < GX_TW_EDITOR_FILE_MAX; i++) {
-            const gX_I8 *name = listing.names[i];
-            const gX_I8 *dot = strrchr((const char *)name, '.');
-            if (!dot || strcmp((const char *)dot, ".txt") != 0) continue;
-            strncpy((char *)s_twFiles[s_twFileCount], (const char *)name, 127);
-            s_twFiles[s_twFileCount][127] = '\0';
-            s_twFileCount++;
-        }
-    }
+    s_twFileCount = gX_File_Directory_ListSuffix(GX_TW_EDITOR_DIR, ".txt",
+        s_twFiles, GX_TW_EDITOR_FILE_MAX);
 }
 
 //opencode: re-parse a line and reset reveal so the scene shows the edit.

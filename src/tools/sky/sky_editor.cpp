@@ -88,18 +88,8 @@ static gX_I0 Skye_Status(const char *fmt, ...) {
 }
 
 static gX_I0 Skye_RefreshFiles(void) {
-    s_skyeFileCount = 0;
-    gX_File_Directory listing;
-    if (gX_File_Directory_List(GX_SKYE_DIR, &listing) > 0) {
-        for (gX_I32 i = 0; i < listing.count && s_skyeFileCount < GX_SKYE_FILE_MAX; i++) {
-            const gX_I8 *name = listing.names[i];
-            const gX_I8 *dot = strrchr((const char *)name, '.');
-            if (!dot || strcmp((const char *)dot, ".json") != 0) continue;
-            strncpy((char *)s_skyeFiles[s_skyeFileCount], (const char *)name, 127);
-            s_skyeFiles[s_skyeFileCount][127] = '\0';
-            s_skyeFileCount++;
-        }
-    }
+    s_skyeFileCount = gX_File_Directory_ListSuffix(GX_SKYE_DIR, ".json",
+        s_skyeFiles, GX_SKYE_FILE_MAX);
 }
 
 //opencode: apply the editor clock to the ephemeris and refresh body directions.
