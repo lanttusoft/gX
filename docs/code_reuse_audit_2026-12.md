@@ -156,3 +156,20 @@ Measured lean after the slice:
 The helper overhead consumed most of the three-copy saving, but the duplicate
 read implementations are gone. `splat-check`, `particle-velocity-check`,
 `snow-check`, `rain-check` and `fogsprite-check` pass.
+
+### Shared lab shadow/Back chrome (2026-12-04)
+
+ShaderLab and MaterialsLab now share `gX_GUI_Template_Lab_Shadow` and
+`gX_GUI_Template_Lab_Back` from `src/gui/templates/lab_common.c`. The card
+bodies remain separate because their fragment shaders and uniforms differ.
+
+Measured lean after the slice:
+
+- payload **4,184,559 -> 4,184,239 B** (**320 B recovered**)
+- headroom **9,745 -> 10,065 B**
+- BSS unchanged at **2,702,560 B** (+2,440 B)
+
+MaterialsLab/ShaderLab open preview, close/reopen and title-return arms pass.
+`editor-system-check` still reports its pre-existing `panels legacy suite`
+failure (actual workspace mask `0x0b` vs expected `0x9`); that path is
+unrelated to the lab chrome.
