@@ -75,3 +75,21 @@ current headroom.
 4. Lab shadow/Back chrome, then shared cards only if captures stay exact.
 5. P2 slices measured one at a time; keep every slice separate and signed,
    with `make lean` before/after and the named gates.
+
+## Implemented slice — shared param codec (2026-12-04)
+
+The first slice landed: Scalar/V2/V3/V4/Color JSON add-get and the
+Background/Postprocess param writers/readers now live once in
+`src/renderer/param_json.c` and `param_json.h`. Both schema files alias to
+the shared codec. A native round trip covers V2 with both oscillators and a
+missing-field fallback; the source contract pins the shared field names and
+alias wiring.
+
+Measured lean before/after:
+
+- payload **4,192,111 -> 4,185,583 B** (**6,528 B recovered**)
+- headroom **2,193 -> 8,721 B**
+- BSS unchanged at **2,704,128 B** (+872 B)
+
+`--test-only`, `gfx-background-check` and `gfx-pp-check` pass. The remaining
+P1/P2 candidates in the table above are still open.

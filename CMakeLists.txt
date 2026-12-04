@@ -465,6 +465,7 @@ if(GX_ENABLE_RENDERER)
         src/renderer/gfx/viewport_grid.c
         src/renderer/background.c
         src/renderer/background/param.c
+        src/renderer/param_json.c
         src/renderer/background/schema.c
         src/renderer/background/imgpro.c
         src/renderer/background/transition.c

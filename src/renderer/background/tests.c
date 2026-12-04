@@ -32,6 +32,8 @@
 #include "param.h"
 #include "struct.h"
 #include "transition.h"
+#include "../param_json.h"
+#include "../../common/marshal/json_impl.h"
 
 #include "../../gxmath/gxmath.h"
 #include "../../common/log.h"
@@ -40,6 +42,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #define BG_TEST_ASSERT(cond, msg) \
     do { \
@@ -289,6 +292,79 @@ static gX_I32 bg_test_matrix_lerp(void) {
     return errors;
 }
 
+// ---------------------------------------------------------------------------
+// 10. Shared V2 preset codec — both oscillators and missing-field fallback
+// ---------------------------------------------------------------------------
+static gX_I32 bg_test_param_json_v2(void) {
+    gX_I32 errors = 0;
+    gX_RenBG_ParamV2 in;
+    gX_RenBG_ParamV2 out;
+    memset(&in, 0, sizeof(in));
+    memset(&out, 0, sizeof(out));
+    in.constant = (gX_F32v2){1.0f, 2.0f};
+    in.defaultvalue = (gX_F32v2){3.0f, 4.0f};
+    in.velocity = (gX_F32v2){5.0f, 6.0f};
+    in.acceleration = (gX_F32v2){7.0f, 8.0f};
+    in.amplitude[0] = (gX_F32v2){9.0f, 10.0f};
+    in.frequency[0] = (gX_F32v2){0.25f, 0.5f};
+    in.phase[0] = (gX_F32v2){0.75f, 1.25f};
+    in.amplitude[1] = (gX_F32v2){11.0f, 12.0f};
+    in.frequency[1] = (gX_F32v2){0.75f, 1.0f};
+    in.phase[1] = (gX_F32v2){1.5f, 1.75f};
+
+    struct json_object *root = json_object_new_object();
+    gX_RendererParamJson_WriteV2(root, "v2", &in);
+    gX_RendererParamJson_ReadV2(root, "v2", &out);
+    BG_TEST_CLOSE(out.constant.x, 1.0f, 1e-4f);
+    BG_TEST_CLOSE(out.constant.y, 2.0f, 1e-4f);
+    BG_TEST_CLOSE(out.defaultvalue.x, 3.0f, 1e-4f);
+    BG_TEST_CLOSE(out.defaultvalue.y, 4.0f, 1e-4f);
+    BG_TEST_CLOSE(out.velocity.x, 5.0f, 1e-4f);
+    BG_TEST_CLOSE(out.velocity.y, 6.0f, 1e-4f);
+    BG_TEST_CLOSE(out.acceleration.x, 7.0f, 1e-4f);
+    BG_TEST_CLOSE(out.acceleration.y, 8.0f, 1e-4f);
+    BG_TEST_CLOSE(out.amplitude[0].x, 9.0f, 1e-4f);
+    BG_TEST_CLOSE(out.frequency[0].x, 0.25f, 1e-4f);
+    BG_TEST_CLOSE(out.phase[0].y, 1.25f, 1e-4f);
+    BG_TEST_CLOSE(out.amplitude[1].x, 11.0f, 1e-4f);
+    BG_TEST_CLOSE(out.frequency[1].y, 1.0f, 1e-4f);
+    BG_TEST_CLOSE(out.phase[1].x, 1.5f, 1e-4f);
+    json_object_put(root);
+
+    gX_RenBG_ParamV2 missing;
+    memset(&missing, 0, sizeof(missing));
+    missing.defaultvalue = (gX_F32v2){42.0f, 42.0f};
+    missing.velocity = (gX_F32v2){42.0f, 42.0f};
+    missing.acceleration = (gX_F32v2){42.0f, 42.0f};
+    missing.amplitude[0] = (gX_F32v2){42.0f, 42.0f};
+    missing.frequency[0] = (gX_F32v2){42.0f, 42.0f};
+    missing.phase[0] = (gX_F32v2){42.0f, 42.0f};
+    missing.amplitude[1] = (gX_F32v2){42.0f, 42.0f};
+    missing.frequency[1] = (gX_F32v2){42.0f, 42.0f};
+    missing.phase[1] = (gX_F32v2){42.0f, 42.0f};
+    root = json_object_new_object();
+    struct json_object *partial = json_object_new_object();
+    struct json_object *constant = json_object_new_array();
+    json_object_array_add(constant, json_object_new_double(9.0));
+    json_object_array_add(constant, json_object_new_double(10.0));
+    json_object_object_add(partial, "constant", constant);
+    json_object_object_add(root, "v2", partial);
+    gX_RendererParamJson_ReadV2(root, "v2", &missing);
+    BG_TEST_CLOSE(missing.constant.x, 9.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.constant.y, 10.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.defaultvalue.x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.velocity.x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.acceleration.x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.amplitude[0].x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.frequency[0].x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.phase[0].x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.amplitude[1].x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.frequency[1].x, 42.0f, 1e-4f);
+    BG_TEST_CLOSE(missing.phase[1].x, 42.0f, 1e-4f);
+    json_object_put(root);
+    return errors;
+}
+
 gX_I32 gX_Tests_Background(gX_I0) {
     gX_I32 errors = 0;
     errors += bg_test_param_constant_only();
@@ -301,6 +377,7 @@ gX_I32 gX_Tests_Background(gX_I0) {
     errors += bg_test_palette_mode7_bounds();
     errors += bg_test_blend_math();
     errors += bg_test_matrix_lerp();
+    errors += bg_test_param_json_v2();
     gX_TraceLog(gX_LOG_INFO, "BG_TESTS: %d errors", errors);
     return errors;
 }

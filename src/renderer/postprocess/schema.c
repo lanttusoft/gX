@@ -45,163 +45,24 @@
 #include "../postprocess.h"
 #include "../background/param.h"
 #include "../../resource/resource.h"
+#include "../param_json.h"
 
-// ===========================================================================
-// Helpers: add/get gX_F32 / gX_F32v2 / gX_F32v3 / gX_F32v4 / gX_Color to JSON
-// ===========================================================================
+//ai: GX-I189 — shared param JSON codec (one copy for Background/Postprocess).
+#define json_add_f32   gX_RendererParamJson_AddF32
+#define json_add_v2    gX_RendererParamJson_AddV2
+#define json_add_v4    gX_RendererParamJson_AddV4
+#define json_add_color gX_RendererParamJson_AddColor
+#define json_get_f32   gX_RendererParamJson_GetF32
+#define json_get_v2    gX_RendererParamJson_GetV2
+#define json_get_v4    gX_RendererParamJson_GetV4
+#define json_get_color gX_RendererParamJson_GetColor
+#define pp_write_Scalar_param gX_RendererParamJson_WriteScalar
+#define pp_write_V2_param     gX_RendererParamJson_WriteV2
+#define pp_write_V4_param     gX_RendererParamJson_WriteV4
+#define pp_read_Scalar_param  gX_RendererParamJson_ReadScalar
+#define pp_read_V2_param      gX_RendererParamJson_ReadV2
+#define pp_read_V4_param      gX_RendererParamJson_ReadV4
 
-static void json_add_f32(struct json_object *obj, const gX_I8 *key, gX_F32 val)
-{
-    json_object_object_add(obj, key, json_object_new_double(val));
-}
-
-static void json_add_v2(struct json_object *obj, const gX_I8 *key, gX_F32v2 val)
-{
-    struct json_object *arr = json_object_new_array();
-    json_object_array_add(arr, json_object_new_double(val.x));
-    json_object_array_add(arr, json_object_new_double(val.y));
-    json_object_object_add(obj, key, arr);
-}
-
-static void json_add_v4(struct json_object *obj, const gX_I8 *key, gX_F32v4 val)
-{
-    struct json_object *arr = json_object_new_array();
-    json_object_array_add(arr, json_object_new_double(val.x));
-    json_object_array_add(arr, json_object_new_double(val.y));
-    json_object_array_add(arr, json_object_new_double(val.z));
-    json_object_array_add(arr, json_object_new_double(val.w));
-    json_object_object_add(obj, key, arr);
-}
-
-static void json_add_color(struct json_object *obj, const gX_I8 *key, gX_Color val)
-{
-    struct json_object *arr = json_object_new_array();
-    json_object_array_add(arr, json_object_new_int(val.r));
-    json_object_array_add(arr, json_object_new_int(val.g));
-    json_object_array_add(arr, json_object_new_int(val.b));
-    json_object_array_add(arr, json_object_new_int(val.a));
-    json_object_object_add(obj, key, arr);
-}
-
-static gX_I32 json_get_f32(struct json_object *parent, const gX_I8 *key, gX_F32 *out)
-{
-    struct json_object *jVal = NULL;
-    if (!json_object_object_get_ex(parent, key, &jVal)) return 1;
-    *out = (gX_F32)json_object_get_double(jVal);
-    return 0;
-}
-
-static gX_I32 json_get_v2(struct json_object *parent, const gX_I8 *key, gX_F32v2 *out)
-{
-    struct json_object *jVal = NULL;
-    if (!json_object_object_get_ex(parent, key, &jVal)) return 1;
-    if (json_object_array_length(jVal) < 2) return 1;
-    out->x = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 0));
-    out->y = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 1));
-    return 0;
-}
-
-static gX_I32 json_get_v4(struct json_object *parent, const gX_I8 *key, gX_F32v4 *out)
-{
-    struct json_object *jVal = NULL;
-    if (!json_object_object_get_ex(parent, key, &jVal)) return 1;
-    if (json_object_array_length(jVal) < 4) return 1;
-    out->x = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 0));
-    out->y = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 1));
-    out->z = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 2));
-    out->w = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 3));
-    return 0;
-}
-
-static gX_I32 json_get_color(struct json_object *parent, const gX_I8 *key, gX_Color *out)
-{
-    struct json_object *jVal = NULL;
-    if (!json_object_object_get_ex(parent, key, &jVal)) return 1;
-    if (json_object_array_length(jVal) < 4) return 1;
-    out->r = (gX_U8)json_object_get_int(json_object_array_get_idx(jVal, 0));
-    out->g = (gX_U8)json_object_get_int(json_object_array_get_idx(jVal, 1));
-    out->b = (gX_U8)json_object_get_int(json_object_array_get_idx(jVal, 2));
-    out->a = (gX_U8)json_object_get_int(json_object_array_get_idx(jVal, 3));
-    return 0;
-}
-
-// ===========================================================================
-// Background param write/read helpers (same pattern as Background schema2)
-// ===========================================================================
-
-#define PP_PARAM_WRITE(ptype, json_add_fn) \
-static void pp_write_##ptype##_param(struct json_object *parent, const gX_I8 *key, \
-                                      const gX_RenBG_Param##ptype *p) \
-{ \
-    struct json_object *obj = json_object_new_object(); \
-    json_add_fn(obj, "constant", p->constant); \
-    json_add_fn(obj, "defaultvalue", p->defaultvalue); \
-    json_add_fn(obj, "velocity", p->velocity); \
-    json_add_fn(obj, "acceleration", p->acceleration); \
-    { \
-        struct json_object *oscs = json_object_new_object(); \
-        { \
-            struct json_object *osc = json_object_new_object(); \
-            json_add_fn(osc, "amplitude", p->amplitude[0]); \
-            json_add_fn(osc, "frequency", p->frequency[0]); \
-            json_add_fn(osc, "phase", p->phase[0]); \
-            json_object_object_add(oscs, "osc[0]", osc); \
-        } \
-        { \
-            struct json_object *osc = json_object_new_object(); \
-            json_add_fn(osc, "amplitude", p->amplitude[1]); \
-            json_add_fn(osc, "frequency", p->frequency[1]); \
-            json_add_fn(osc, "phase", p->phase[1]); \
-            json_object_object_add(oscs, "osc[1]", osc); \
-        } \
-        json_object_object_add(obj, "oscillators", oscs); \
-    } \
-    json_object_object_add(parent, key, obj); \
-}
-
-PP_PARAM_WRITE(Scalar, json_add_f32)
-PP_PARAM_WRITE(V2,     json_add_v2)
-PP_PARAM_WRITE(V4,     json_add_v4)
-
-#define PP_PARAM_READ(ptype, json_get_fn) \
-static void pp_read_##ptype##_param(struct json_object *parent, const gX_I8 *key, \
-                                     gX_RenBG_Param##ptype *p) \
-{ \
-    struct json_object *obj = NULL; \
-    if (!json_object_object_get_ex(parent, key, &obj)) return; \
-    json_get_fn(obj, "constant", &p->constant); \
-    json_get_fn(obj, "defaultvalue", &p->defaultvalue); \
-    json_get_fn(obj, "velocity", &p->velocity); \
-    json_get_fn(obj, "acceleration", &p->acceleration); \
-    { \
-        struct json_object *oscs = NULL; \
-        if (json_object_object_get_ex(obj, "oscillators", &oscs)) \
-        { \
-            { \
-                struct json_object *osc = NULL; \
-                if (json_object_object_get_ex(oscs, "osc[0]", &osc)) \
-                { \
-                    json_get_fn(osc, "amplitude", &p->amplitude[0]); \
-                    json_get_fn(osc, "frequency", &p->frequency[0]); \
-                    json_get_fn(osc, "phase", &p->phase[0]); \
-                } \
-            } \
-            { \
-                struct json_object *osc = NULL; \
-                if (json_object_object_get_ex(oscs, "osc[1]", &osc)) \
-                { \
-                    json_get_fn(osc, "amplitude", &p->amplitude[1]); \
-                    json_get_fn(osc, "frequency", &p->frequency[1]); \
-                    json_get_fn(osc, "phase", &p->phase[1]); \
-                } \
-            } \
-        } \
-    } \
-}
-
-PP_PARAM_READ(Scalar, json_get_f32)
-PP_PARAM_READ(V2,     json_get_v2)
-PP_PARAM_READ(V4,     json_get_v4)
 
 // ===========================================================================
 // Bridge: inject section — scalar fields, array slots, and params

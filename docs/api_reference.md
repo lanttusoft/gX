@@ -457,6 +457,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `matrix * gameplayView`; Update/Refresh write only the render camera and view,
   never `camera.camera3D`. Reduce Motion, zero amplitude and expired duration
   return the unchanged gameplay pose.
+- `gX_RendererParamJson_*` — one shared background/postprocess preset codec:
+  F32/V2/V3/V4/Color JSON add/get plus the common param writer/reader
+  (`constant`, `defaultvalue`, `velocity`, `acceleration`, `oscillators` with
+  two amplitude/frequency/phase entries). Field order and missing-field
+  fallback are shared by both schema files and pinned by
+  `test_param_json_contract.py` plus the native V2 round trip.
 - `gX_RendererBackground_*`, `gX_RendererPostProcess_*`,
   `gX_RendererTextWriter_*`, `gX_RendererSky_*`, `gX_RendererWater_*`,
   `gX_RendererRaymarch_*`, `gX_RendererAnalog_*` (CRT/VHS), fractal,

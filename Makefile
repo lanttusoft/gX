@@ -1567,6 +1567,7 @@ gfx-battle-check: all
 #   the explicit default renders identically, and the panel/tests pass.
 gfx-background-check: all
 	@echo "== [gX CI] background polisher =="
+	python3 scripts/test_param_json_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_background_check.py
 
 #ai: postprocess chain pin — --pp renders, presets change the frame (A/B),
@@ -1574,6 +1575,7 @@ gfx-background-check: all
 #ai: asymmetric native-size routing/empty-chain GPU witnesses accompany the scene gate.
 gfx-pp-check: all
 	@echo "== [gX CI] postprocess chain =="
+	python3 scripts/test_param_json_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_pp_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/pp_routing_check.py
 
