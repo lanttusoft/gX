@@ -261,8 +261,7 @@ def classify_table_symbol(name):
     return bool(TABLE_NAME.search(name))
 
 
-#ai: sum named rodata/data table candidates without claiming removal.
-def numeric_table_candidates(symbols, ranges, top):
+def table_candidate_symbols(symbols, ranges):
     candidates = []
     for symbol in symbols:
         if symbol.kind not in 'RrDdGgSs' or symbol.size < 64:
@@ -277,12 +276,58 @@ def numeric_table_candidates(symbols, ranges, top):
             continue
         candidates.append(symbol)
     candidates.sort(key=lambda item: item.size, reverse=True)
+    return candidates
+
+
+#ai: sum named rodata/data table candidates without claiming removal.
+def numeric_table_candidates(symbols, ranges, top):
+    candidates = table_candidate_symbols(symbols, ranges)
     return {
         'candidate_bytes': sum(item.size for item in candidates),
         'candidate_symbols': len(candidates),
         'top': [{'name': item.name, 'bytes': item.size}
                 for item in candidates[:top]],
     }
+
+
+#ai: map table candidates to the unique object symbol origin where possible.
+def table_ownership(symbols, ranges, origins, top):
+    candidates = table_candidate_symbols(symbols, ranges)
+    objects = defaultdict(lambda: {'symbols': 0, 'bytes': 0, 'top': []})
+    unmapped = []
+    for symbol in candidates:
+        path = origins.get(symbol)
+        if path is None:
+            unmapped.append(symbol)
+            continue
+        try:
+            label = str(path.relative_to(ROOT))
+        except ValueError:
+            label = str(path)
+        entry = objects[label]
+        entry['symbols'] += 1
+        entry['bytes'] += symbol.size
+        entry['top'].append({'name': symbol.name, 'bytes': symbol.size})
+    rows = []
+    for label, entry in objects.items():
+        entry['top'].sort(key=lambda item: (-item['bytes'], item['name']))
+        rows.append({'object': label, **entry})
+    rows.sort(key=lambda item: (-item['bytes'], item['object']))
+    o = {
+        'candidate_symbols': len(candidates),
+        'candidate_bytes': sum(item.size for item in candidates),
+        'mapped_symbols': len(candidates) - len(unmapped),
+        'mapped_bytes': sum(item.size for item in candidates
+                            if item not in unmapped),
+        'unmapped_symbols': len(unmapped),
+        'unmapped_bytes': sum(item.size for item in unmapped),
+        'objects': rows[:top],
+        'confidence': 'low (table name heuristic; unique object symbol match)',
+    }
+    if unmapped:
+        o['unmapped'] = [{'name': item.name, 'bytes': item.size}
+                         for item in unmapped[:top]]
+    return o
 
 
 #ai: low-confidence file gap estimate between adjacent file-backed sections.
@@ -355,7 +400,7 @@ def string_highlights(strings, top):
 
 
 #ai: build semantic estimates without changing the lean payload contract.
-def semantic_metrics(binary, sections, symbols, top, object_root):
+def semantic_metrics(binary, sections, symbols, top, object_root, origins=None):
     section_info = parse_objdump_sections(
         run_tool(['objdump', '-h', str(binary)]))
     if '.rodata' not in section_info:
@@ -387,6 +432,7 @@ def semantic_metrics(binary, sections, symbols, top, object_root):
     string_bytes = sum(item['bytes'] for item in strings)
     highlights = string_highlights(strings, top)
     tables = numeric_table_candidates(symbols, ranges, top)
+    tables['ownership'] = table_ownership(symbols, ranges, origins or {}, top)
     padding = payload_padding(section_info, binary.stat().st_size)
     object_strings, objects_scanned = collect_object_strings(object_root)
     object_metrics = object_string_metrics(object_strings, strings, top)
@@ -523,7 +569,7 @@ def audit(binary, object_root, top, semantic=False):
     metrics = payload_metrics(sections, binary.stat().st_size)
     if semantic:
         metrics['semantic'] = semantic_metrics(
-            binary, sections, binary_symbols, top, object_root)
+            binary, sections, binary_symbols, top, object_root, origins)
     metrics.update({
         'top_text_symbols': [
             {'name': symbol.name, 'bytes': symbol.size,
@@ -561,6 +607,15 @@ def print_semantic(report):
           f"{tables['candidate_bytes']:,} bytes")
     for item in tables['top']:
         print(f"    {item['bytes']:>8,}  {item['name']}")
+    ownership = tables.get('ownership')
+    if ownership:
+        print(f"  table ownership: mapped={ownership['mapped_bytes']:,} B "
+              f"({ownership['mapped_symbols']:,} symbols), "
+              f"unmapped={ownership['unmapped_bytes']:,} B "
+              f"({ownership['unmapped_symbols']:,} symbols)")
+        for item in ownership['objects'][:5]:
+            print(f"    {item['bytes']:>8,} B  {item['object']} "
+                  f"({item['symbols']} symbols)")
     padding = semantic['padding']
     print(f"  file section gaps: {padding['gap_bytes']:,} bytes "
           f"(low confidence)")

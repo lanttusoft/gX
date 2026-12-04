@@ -5,13 +5,14 @@
 
 #ai: lock payload-audit parsing to GNU binutils output shapes without requiring a build.
 import unittest
+from pathlib import Path
 
 from payload_audit import (Symbol, classify_string, classify_table_symbol,
                            numeric_table_candidates, object_string_metrics,
                            parse_nm_posix, parse_object_strings,
                            parse_objdump_sections, parse_section_strings,
                            parse_size_sysv, payload_metrics, payload_padding,
-                           string_highlights)
+                           string_highlights, table_ownership)
 
 
 #ai: verify exact sections are independent of non-gated relocation sections.
@@ -107,6 +108,27 @@ Total 172
                          {'single_owner': {'strings': 1, 'bytes': 6},
                           'multi_owner': {'strings': 1, 'bytes': 7},
                           'unattributed': {'strings': 1, 'bytes': 11}})
+
+    def test_table_ownership_by_object(self):
+        symbols = [
+            Symbol("cosine_lut", "r", 0x2010, 128),
+            Symbol("small_lut", "r", 0x2090, 64),
+            Symbol("orphan_lut", "r", 0x20d0, 64),
+        ]
+        origins = {
+            symbols[0]: Path("src/gxmath/table.c"),
+            symbols[1]: Path("src/renderer/table.c"),
+        }
+        result = table_ownership(
+            symbols, {'.rodata': (0x2000, 0x100), '.data': (0, 0)},
+            origins, 4)
+        self.assertEqual(result['candidate_symbols'], 3)
+        self.assertEqual(result['candidate_bytes'], 256)
+        self.assertEqual(result['mapped_bytes'], 192)
+        self.assertEqual(result['unmapped_bytes'], 64)
+        self.assertEqual(result['unmapped'][0]['name'], 'orphan_lut')
+        self.assertEqual([row['object'] for row in result['objects']],
+                         ['src/gxmath/table.c', 'src/renderer/table.c'])
 
     def test_table_candidates_and_padding(self):
         self.assertTrue(classify_table_symbol("cosine_lut"))

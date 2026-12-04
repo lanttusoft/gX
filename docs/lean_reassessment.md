@@ -356,3 +356,24 @@ labelled low confidence: `.rodata` can contain compiler metadata, linker GC
 and merge can hide the original owner, and per-object duplicates may be
 intentional. A future removal proposal needs feature/ownership review and a
 failing-before/passing-after payload result.
+
+### GX-I182 exact table ownership (2026-12-04)
+
+The report now maps name-heuristic numeric-table candidates to their unique
+object symbol origin. It remains report-only: no cap, gate or removal change.
+
+```text
+table candidates  12 symbols / 5,652 bytes
+mapped            12 symbols / 5,652 bytes
+unmapped           0 symbols /     0 bytes
+
+raylib raudio.c.o   2,964 B / 9 symbols (audio/DB tables)
+raylib rtextures.c.o 1,664 B / 2 symbols (CRC + stb image weights)
+ImGui imgui.cpp.o   1,024 B / 1 symbol  (CRC lookup)
+```
+
+All current candidates are vendored raylib/ImGui tables, not gX-owned data.
+This explains the table estimate and argues against treating it as a gX
+feature-removal target. Object attribution is still a symbol-size estimate:
+aliases, GC and linker pooling can hide ownership, and a table may be
+intentional third-party support code.
