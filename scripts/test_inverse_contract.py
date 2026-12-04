@@ -3,7 +3,8 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: compare the exact polynomial C/Lean inverse contract; no IEEE operation-order claim.
+#ai: P1-11 — compare only the exact cofactor-inverse dataflow; matrix multiply,
+#   transpose, member order and raw upload have their own source/native guard.
 import ast
 from pathlib import Path
 import re
@@ -73,6 +74,13 @@ class InverseContractTests(unittest.TestCase):
         for index in range(16):
             self.assertEqual(polynomial(outputs[str(index)]), polynomial(numerators[f"{index//4}{index%4}"]))
         self.assertIn("scaleMatrix (adjugate m) (1/determinant m)", lean)
+        #ai: P1-11 — do not credit the extracted numerators unless the
+        #    checked dataflow actually ends at the returned result.
+        self.assertIn("return result;", c)
+        last_write = max(
+            match.end() for match in re.finditer(r"result\.m\d+\s*=", c))
+        self.assertGreater(c.rindex("return result;"), last_write)
+        self.assertEqual(c.count("return "), 1)
 
     def test_sign_and_field_negative_controls(self):
         self.assertNotEqual(polynomial("a00*a11-a01*a10"), polynomial("a00*a11+a01*a10"))

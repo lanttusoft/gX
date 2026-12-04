@@ -313,6 +313,15 @@ locations; require the extracted inverse dataflow to end at the checked
 return. Use a labeled 16-slot struct, a noncommuting translation/scale case and
 a CPU stub observing the actual raw uniform arguments.
 
+**Fixed (2026-12-04):** `test_inverse_contract.py` now explicitly covers only
+the cofactor/inverse expressions and requires the matched numerator dataflow
+to end at `return result;`. `test_matrix_correspondence_contract.py` adds
+native witnesses for a labeled 16-slot struct, physical column-major raw
+order, logical translation fields, noncommuting `T*S`/`S*T`, transpose and the
+row-vector transform, plus a compiled CPU stub that observes the actual raw
+`gX_RHI_UniformMatrix(location, 1, 1, &matrix.m0)` arguments. `docs/lean_proofs.md`
+records the split guard credit.
+
 ### P1-12. `NormalMatrix` models the direct block, not the shader's inverse transpose
 
 `NormalMatrix.lean:22-36,53-66,75-102` proves non-degeneracy of the extracted

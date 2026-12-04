@@ -670,9 +670,14 @@ interpretation after rounding.
 `scripts/test_inverse_contract.py`, run by `make proofs-full`, compares the C
 cache-to-field mappings, 12 minors, determinant expression and 16 numerators
 with their Lean counterparts as canonical integer-coefficient polynomials. It
-also has sign/field negative controls. This standard-library-only check detects
-algebraic source drift; it is neither a C compiler verification nor a proof of
-IEEE evaluation order. The native SymPy math-pass oracle remains independent.
+also checks that the matched numerator dataflow ends at the function's
+`return result;`. This guard covers only the cofactor/inverse expressions and
+their return; multiply/transpose/member order and the raw upload flag are
+pinned separately by `scripts/test_matrix_correspondence_contract.py`, which
+runs native multiply/transpose/translation witnesses and observes the actual
+raw uniform arguments. The inverse check detects algebraic source drift; it is
+neither a C compiler verification nor a proof of IEEE evaluation order. The
+native SymPy math-pass oracle remains independent.
 
 `gxmath_tests.c` adds four stored-float accuracy witnesses. Residual is the maximum
 entrywise error of either product, evaluated using double products of the stored
