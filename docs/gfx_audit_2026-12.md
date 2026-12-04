@@ -60,6 +60,13 @@ rejected FXAA draw keeps the pre-FXAA display source instead of promoting its
 scratch. `gfx-draw-acceptance-check` forces both rejects under llvmpipe and
 compares the final present dump.
 
+**P1-3 fixed (2026-12-04):** the Hi-Z chain publishes `hizFresh/hizFrame`
+only after all required levels are accepted; skipped or failed builds cannot
+admit the march. The march sets `drewThisFrame` only after an accepted draw,
+and the composite checks that flag. `ssr-hiz-route-check` adds warm-A/cut-B
+skip, fail-level and march-reject arms; all three skip the composite at frame
+20 and recover at 21.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |

@@ -4211,20 +4211,56 @@ static gX_I0 gfx_hiz_dump_levels(gX_RendererGFX *gfx)
     fclose(file);
 }
 
-gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
+static gX_I1 gfx_hiz_draw(gX_F32 width, gX_F32 height)
 {
-    if (!gfx->ssr.hizInited || gfx->ssr.hizTex.id == 0 || gfx->ssr.hizFbo == 0) return;
-    if (!gfx->ssr.hizShader.loaded || !gfx->ssr.hizShader.shader.id) return;
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    gX_I1 accepted = gX_Drawing_DrawScreenQuad(0, 0, width, height);
+    return accepted && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+}
+
+gX_I1 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
+{
+    gfx->ssr.hizFresh = 0;
+    if (!gfx->ssr.hizInited || gfx->ssr.hizTex.id == 0 || gfx->ssr.hizFbo == 0)
+        return 0;
+    if (!gfx->ssr.hizShader.loaded || !gfx->ssr.hizShader.shader.id)
+        return 0;
+
+    const gX_I8 *skipHook = getenv("GX_T_HIZ_SKIP_BUILD");
+    const gX_I8 *skipFrameHook = getenv("GX_T_HIZ_SKIP_FRAME");
+    const gX_I8 *failLevelHook = getenv("GX_T_HIZ_FAIL_LEVEL");
+    const gX_I8 *failFrameHook = getenv("GX_T_HIZ_FAIL_FRAME");
+    gX_I1 skip = (skipHook && skipHook[0] == '1')
+        || (skipFrameHook && skipFrameHook[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)skipFrameHook, NULL, 10));
+    gX_I32 failLevel = (failLevelHook && failLevelHook[0])
+        ? atoi((const char *)failLevelHook) : -1;
+    gX_I1 failFrame = failFrameHook && failFrameHook[0]
+        && maindata.frameCount == (gX_U64)strtoull(
+            (const char *)failFrameHook, NULL, 10);
+    gX_I1 failLevelActive = failLevel >= 0
+        && (!(failFrameHook && failFrameHook[0]) || failFrame);
+    const gX_I8 *trace = getenv("GX_T_HIZ_TRACE");
 
     gX_U32 w = maindata.renderWidth;
     gX_U32 h = maindata.renderHeight;
     gX_Batch_Flush();
+    if (skip) {
+        if (trace)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "HIZ_BUILD: frame=%llu fresh=0 levels=%d skip=1",
+                (unsigned long long)maindata.frameCount,
+                gfx->ssr.hizLevels);
+        return 0;
+    }
 
     //ai: whole-chain save/restore — blend alpha, viewport, program, active
     //    texture, and the previous FBO must all survive the Hi-Z pass.
     gX_GL_State_Push();
     gX_Matrix savedProjection = gX_RHI_Matrix_GetProjection();
     gX_RHI_Disable(gX_RHI_BLEND);
+    gX_I1 ok = 1;
 
     gX_Shader hz = gfx->ssr.hizShader.shader;
     gX_RHI_BindFBO(gfx->ssr.hizFbo);
@@ -4254,15 +4290,20 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
     if (hizScratchFix)
         gX_RHI_Matrix_SetProjection(gX_Matrix_Ortho(
             0.0f, (gX_F32)w, (gX_F32)h, 0.0f, 0.0f, 1.0f));
-    gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)w, (gX_F32)h);
+    if (!gfx_hiz_draw((gX_F32)w, (gX_F32)h))
+        ok = 0;
 
-    if (hizScratchFix)
+    if (ok && hizScratchFix)
     {
         //ai: reduce into scratch, then copy scratch into the destination mip.
         //    The admitted default still uses the legacy single-texture pass
         //    until the corrected chain clears the visual reflection suite.
         for (gX_I32 lvl = 1; lvl < gfx->ssr.hizLevels; lvl++)
         {
+            if ((failLevelActive && lvl == failLevel) || failFrame) {
+                ok = 0;
+                break;
+            }
             gX_U32 lw = ((gX_U32)w >> lvl) > 0 ? ((gX_U32)w >> lvl) : 1;
             gX_U32 lh = ((gX_U32)h >> lvl) > 0 ? ((gX_U32)h >> lvl) : 1;
 
@@ -4277,7 +4318,10 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
                 gfx->ssr.hizTex, gX_GFX_TEXUNIT_HIZ);
             gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 1);
             gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, lvl - 1);
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+            if (!gfx_hiz_draw((gX_F32)lw, (gX_F32)lh)) {
+                ok = 0;
+                break;
+            }
 
             gX_RHI_BindFBO(gfx->ssr.hizFbo);
             gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
@@ -4287,10 +4331,13 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
                 gfx->ssr.hizScratchTex, gX_GFX_TEXUNIT_HIZ);
             gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 2);
             gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc, 0);
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+            if (!gfx_hiz_draw((gX_F32)lw, (gX_F32)lh)) {
+                ok = 0;
+                break;
+            }
         }
     }
-    else
+    else if (ok)
     {
         //ai: default legacy math, but feed every reduction from a scratch
         //    copy of the source mip so the attached Hi-Z texture is never
@@ -4305,6 +4352,10 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
                 gfx->ssr.hizLevels);
         for (gX_I32 lvl = 1; lvl < gfx->ssr.hizLevels; lvl++)
         {
+            if ((failLevelActive && lvl == failLevel) || failFrame) {
+                ok = 0;
+                break;
+            }
             gX_U32 lw = ((gX_U32)w >> lvl) > 0 ? ((gX_U32)w >> lvl) : 1;
             gX_U32 lh = ((gX_U32)h >> lvl) > 0 ? ((gX_U32)h >> lvl) : 1;
             gX_U32 sw = ((gX_U32)w >> (lvl - 1)) > 0
@@ -4327,20 +4378,32 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
                 gX_RHI_Blit(gfx->ssr.hizFbo, gfx->ssr.hizScratchFbo,
                     0, 0, sw, sh, 0, 0, sw, sh,
                     gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+                if (gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+                    ok = 0;
+                    break;
+                }
             }
             gX_RHI_BindFBO(gfx->ssr.hizFbo);
             gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
             gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id,
                 gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, lvl);
             gX_RHI_Viewport(0, 0, (gX_I32)lw, (gX_I32)lh);
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
             gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+            if (gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+                ok = 0;
+                break;
+            }
             gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizHizMapLoc,
                 feedback ? gfx->ssr.hizTex : gfx->ssr.hizScratchTex,
                 gX_GFX_TEXUNIT_HIZ);
             gX_Shader_SetValue_Int(hz, gfx->ssr.hizModeLoc, 1);
             gX_Shader_SetValue_Int(hz, gfx->ssr.hizSrcLevelLoc,
                 lvl - 1);
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh);
+            if (!gfx_hiz_draw((gX_F32)lw, (gX_F32)lh)) {
+                ok = 0;
+                break;
+            }
         }
     }
 
@@ -4351,10 +4414,19 @@ gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
     gX_RHI_Matrix_SetProjection(savedProjection);
     gX_GL_State_Pop();
     gX_GL_DumpState("after_hiz_chain");
+    gfx->ssr.hizFresh = ok;
+    if (ok) gfx->ssr.hizFrame = maindata.frameCount;
+    if (trace || !ok)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "HIZ_BUILD: frame=%llu fresh=%d levels=%d fail_level=%d fail_frame=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)ok,
+            gfx->ssr.hizLevels, failLevel, (gX_I32)failFrame);
+    return ok;
 }
 
 gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 {
+    gfx->ssr.drewThisFrame = 0;
     //opencode: SSR — screen-space reflections pass
     //opencode: hunt - the M2-era !sceneHasPlanarRefl skip is GONE: it
     //   silently disabled the whole march (plus aux fallback, vp/invVP/
@@ -4378,19 +4450,16 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
         {
             static gX_I1 ssrGateAudit = 0;
             if (!ssrGateAudit) { ssrGateAudit = 1;
-                gX_TraceLog(gX_LOG_NOTICE, "SSRAUDIT gate ssr=%d shloaded=%d maploaded=%d hiz=%d",
+                gX_TraceLog(gX_LOG_NOTICE, "SSRAUDIT gate ssr=%d shloaded=%d maploaded=%d hiz=%d fresh=%d",
                     (int)gfx->state.ENABLE_SSR, (int)gfx->ssr.shader.loaded,
                     (int)gfx->ssr.map.wrapper.loadingState.loaded,
-                    (int)gfx->ssr.hizInited);
+                    (int)gfx->ssr.hizInited, (int)gfx->ssr.hizFresh);
             }
         }
         if (
             gfx->state.ENABLE_SSR && gfx->ssr.shader.loaded && gfx->ssr.map.wrapper.loadingState.loaded &&
-            gfx->ssr.hizInited)
+            gfx->ssr.hizInited && gfx->ssr.hizFresh)
         {
-        //opencode: v0.1.24 — record that the map RT holds fresh output; the
-        //   composite pass reads this (see ssr.h note on drewThisFrame)
-        gfx->ssr.drewThisFrame = true;
         GX_PROFILE_ZONE_BEGIN("gfx:ssr");
         //opencode: SSR ray-march must WRITE (replace), not blend — the shader
         //   outputs non-premultiplied RGBA with alpha=confidence; GL blending
@@ -5107,19 +5176,42 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     gX_RHI_UniformInt(gfx->ssr.enableSpecularOcclusionLoc, aoOn);
             }
             //opencode: GLFW — use direct GL quad instead of rlgl batch
-            gX_Drawing_DrawScreenQuad(0, 0,
-                (gX_F32)gfx->ssr.map.wrapper.width,
-                (gX_F32)gfx->ssr.map.wrapper.height);
+            const gX_I8 *marchFailHook = getenv("GX_T_SSR_MARCH_FAIL");
+            const gX_I8 *marchFailFrameHook = getenv("GX_T_SSR_MARCH_FAIL_FRAME");
+            gX_I1 marchFail = (marchFailHook && marchFailHook[0] == '1')
+                || (marchFailFrameHook && marchFailFrameHook[0]
+                    && maindata.frameCount == (gX_U64)strtoull(
+                        (const char *)marchFailFrameHook, NULL, 10));
+            gX_I1 marchAccepted = 0;
+            if (!marchFail) {
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                marchAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+                    (gX_F32)gfx->ssr.map.wrapper.width,
+                    (gX_F32)gfx->ssr.map.wrapper.height);
+                marchAccepted = marchAccepted
+                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            }
+            gfx->ssr.drewThisFrame = marchAccepted;
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
         gX_RHI_Blend_Equation((gX_U32)ssrPB_Eq);
         gX_RHI_Blend_Func_Separate((gX_U32)ssrPB_S, (gX_U32)ssrPB_D, (gX_U32)ssrPB_S, (gX_U32)ssrPB_D);
         if (ssrPB_Blend) gX_RHI_Enable(gX_RHI_BLEND);
         GX_PROFILE_ZONE_END("gfx:ssr");
+        if (getenv("GX_T_SSR_MARCH_TRACE") || !marchAccepted)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SSR_MARCH: frame=%llu accepted=%d fresh=%d",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)marchAccepted, (gX_I32)gfx->ssr.hizFresh);
         } else {
             //opencode: v0.1.24 — skipped frames must clear the flag so the
             //   composite pass never blends stale map content (black-frame bug)
-            gfx->ssr.drewThisFrame = false;
+            gfx->ssr.drewThisFrame = 0;
+            if (getenv("GX_T_SSR_MARCH_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "SSR_MARCH: frame=%llu accepted=0 fresh=%d skipped=1",
+                    (unsigned long long)maindata.frameCount,
+                    (gX_I32)gfx->ssr.hizFresh);
             gX_TraceLog_GFX(gX_LOG_DEBUG, "SSR draw: SKIPPED (enable=%d shader=%d rt=%d loaded=%d)",
                 gfx->state.ENABLE_SSR, gfx->ssr.shader.loaded,
                 gfx->ssr.map.wrapper.loadingState.loaded, gfx->ssr.shader.shader.id);

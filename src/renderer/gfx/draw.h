@@ -53,7 +53,7 @@ gX_I0 gX_RendererGFX_Draw_Sky(gX_RendererGFX *gfx);
 gX_I1 gX_RendererGFX_Sky_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture target, gX_I1 equirect);
 //ai: current or, optionally, immediately preceding-frame sky LUT production.
 gX_I1 gX_RendererGFX_Sky_LutFresh(gX_RendererGFX *gfx, gX_I1 allowPrevious);
-gX_I0 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx);
+gX_I1 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx);

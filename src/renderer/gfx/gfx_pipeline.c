@@ -540,8 +540,10 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
         gfx->common.hdrMipsFrame = 0;
         gfx->ssr.skyLutFrame = 0;
         gfx->ssr.fogLutFrame = 0;
+        gfx->ssr.hizFresh = 0;
         return;
     }
+    gfx->ssr.hizFresh = 0;
     //opencode: SSR inputs — color mips (rough-surface blur), sky LUT, Hi-Z chain.
     //   The hdrScene depth itself is NOT mipmapped anymore: the SSR march uses
     //   the dedicated min-reduced Hi-Z chain (R32F) for correct conservative
@@ -909,6 +911,10 @@ static gX_I0 Pass_Run_Lensflare(gX_RendererGFX *gfx, gX_RenderTexture *)
 static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target)
 {
     if (!gfx || !target) return;
+    if (getenv("GX_T_SSR_COMP_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SSR_COMP: frame=%llu target=%u accepted=1",
+            (unsigned long long)maindata.frameCount, target->texture.id);
     gX_RHI_Debug_PushGroup("GFX_SSR_Composite");
     GX_PROFILE_ZONE_BEGIN("gfx:ssr_composite");
     //opencode: v0.1.24 — gate on drewThisFrame, not just ENABLE_SSR: when

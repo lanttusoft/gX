@@ -73,6 +73,10 @@ typedef struct gX_RendererGFX_SSR {
     gX_U32      hizScratchFbo;
     gX_I32      hizLevels;
     gX_I1       hizInited;
+    //ai: GX-I188 P1-3 — current-frame build acceptance. A skipped or failed
+    //    level invalidates the whole chain; the march must not consume it.
+    gX_I1       hizFresh;
+    gX_U64      hizFrame;
 
     //opencode: v0.1.24 — set by Draw_SSR for the frame that actually ran the
     //   ray march. The march is deliberately SKIPPED when a planar-reflection

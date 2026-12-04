@@ -18,6 +18,7 @@ DRAW = ROOT / "src/renderer/gfx/draw.c"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 UPDATE = ROOT / "src/renderer/gfx/update.c"
 SSR_H = ROOT / "src/renderer/gfx/ssr.h"
+PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
 GATE = ROOT / "scripts/ssr_hiz_route_check.py"
 MAKEFILE = ROOT / "Makefile"
 
@@ -30,6 +31,7 @@ class SsrHizRouteContract(unittest.TestCase):
         cls.load = LOAD.read_text()
         cls.update = UPDATE.read_text()
         cls.ssr_h = SSR_H.read_text()
+        cls.pipeline = PIPELINE.read_text()
         cls.gate = GATE.read_text()
         cls.makefile = MAKEFILE.read_text()
 
@@ -73,6 +75,27 @@ class SsrHizRouteContract(unittest.TestCase):
         self.assertIn("secondary_self", self.gate)
         self.assertIn("pinned_self", self.gate)
         self.assertIn("beauty_self_pinned", self.gate)
+
+    def test_build_acceptance_is_current_frame(self):
+        for token in ("hizFresh", "hizFrame"):
+            self.assertIn(token, self.ssr_h)
+        for token in ("gX_I1 gX_RendererGFX_SSR_HiZ_Chain",
+                      "gfx->ssr.hizFresh = 0",
+                      "gfx->ssr.hizFresh = ok",
+                      "GX_T_HIZ_SKIP_BUILD", "GX_T_HIZ_SKIP_FRAME",
+                      "GX_T_HIZ_FAIL_LEVEL", "GX_T_HIZ_FAIL_FRAME",
+                      "HIZ_BUILD:", "gfx_hiz_draw", "gfx->ssr.hizFresh)",
+                      "GX_T_SSR_MARCH_FAIL_FRAME", "SSR_MARCH:",
+                      "gfx->ssr.drewThisFrame = marchAccepted"):
+            self.assertIn(token, self.draw)
+        for token in ("gfx->ssr.hizFresh = 0",
+                      "GX_T_SSR_COMP_TRACE", "SSR_COMP:"):
+            self.assertIn(token, self.pipeline)
+        for token in ("check_build_admission", "march-fail",
+                      "GX_T_HIZ_FAIL_LEVEL",
+                      "GX_T_SSR_MARCH_FAIL_FRAME",
+                      "GX_T_SSR_COMP_TRACE"):
+            self.assertIn(token, self.gate)
 
     def test_gate_is_registered(self):
         self.assertIn("ssr-hiz-route-check", self.makefile)

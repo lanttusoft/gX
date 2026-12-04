@@ -305,6 +305,74 @@ def check_routes(run):
     }
 
 
+def build_admission_case(run, tag, extra):
+    env = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_FRAMES": "24",
+        "GX_T_SSR": "1",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0",
+        "GX_T_REFL": "0",
+        "GX_T_SSRAUX": "0",
+        "GX_T_HIZ_TRACE": "1",
+        "GX_T_SSR_MARCH_TRACE": "1",
+        "GX_T_SSR_COMP_TRACE": "1",
+        "GX_CAM_CUT_FRAME": "20",
+        "GX_CAM_CUT_YAW": "180",
+        **(extra or {}),
+    }, clean=True)
+    result = audit.run_scene("--gfx", env, width=640, height=480,
+                             frames=24, fps=None, timeout=180, check=True)
+    log = audit.strip_ansi(result.stdout or "")
+    if GL_ERROR.search(log):
+        raise RuntimeError(f"{tag}: GL invalid operation")
+    build = {}
+    for match in re.finditer(
+            r"HIZ_BUILD: frame=(\d+) fresh=(\d) levels=(\d+)", log):
+        build[int(match.group(1))] = int(match.group(2))
+    march = {}
+    for match in re.finditer(
+            r"SSR_MARCH: frame=(\d+) accepted=(\d) fresh=(\d)", log):
+        march[int(match.group(1))] = int(match.group(2))
+    comp = {int(match.group(1)) for match in re.finditer(
+        r"SSR_COMP: frame=(\d+)", log)}
+    return build, march, comp, log
+
+
+def check_build_admission(run):
+    arms = {
+        "skip": {"GX_T_HIZ_SKIP_FRAME": "20"},
+        "fail-level": {"GX_T_HIZ_FAIL_LEVEL": "2",
+                       "GX_T_HIZ_FAIL_FRAME": "20"},
+        "march-fail": {"GX_T_SSR_MARCH_FAIL_FRAME": "20"},
+    }
+    for tag, extra in arms.items():
+        build, march, comp, log = build_admission_case(run, tag, extra)
+        for frame in (19, 21):
+            if build.get(frame) != 1:
+                raise RuntimeError(
+                    f"{tag}: frame {frame} build not fresh")
+            if march.get(frame) != 1:
+                raise RuntimeError(
+                    f"{tag}: frame {frame} march not accepted")
+            if frame not in comp:
+                raise RuntimeError(
+                    f"{tag}: frame {frame} composite not admitted")
+        if march.get(20) != 0:
+            raise RuntimeError(f"{tag}: frame 20 march was accepted")
+        if 20 in comp:
+            raise RuntimeError(f"{tag}: frame 20 composite accepted the map")
+        if tag == "march-fail":
+            if build.get(20) != 1:
+                raise RuntimeError(
+                    "march-fail: build should stay fresh at frame 20")
+        elif build.get(20) != 0:
+            raise RuntimeError(f"{tag}: frame 20 build was published")
+    return len(arms)
+
+
 def checks(out):
     out.mkdir(parents=True, exist_ok=True)
     with audit.scratch_run("ssr_hiz_route", root=out) as run, \
@@ -328,8 +396,11 @@ def checks(out):
         if "HIZ_ISOLATE: feedback=1" not in feedback_log:
             raise RuntimeError("feedback A/B trace missing")
         route = check_routes(run)
+        admission = check_build_admission(run)
     print(f"Hi-Z even levels={len(even)} odd levels={len(odd)} "
           f"isolated_levels={len(isolated)} feedback=exact")
+    print(f"SSR build admission arms={admission} skipped/rejected never "
+          f"march or composite")
     print("SSR routes "
           f"geometry={route['geometry']:.4f} sky={route['sky']:.4f} "
           f"env={route['environment']:.4f}")

@@ -119,6 +119,15 @@ and isolation, not current depth.
 builder, and assert the marcher is not called. Separately reject only the march
 and assert the composite does not accept the map.
 
+**Fixed (2026-12-04):** the chain now returns build acceptance and publishes
+`hizFresh` / `hizFrame` only after level 0 and every reduced level are accepted;
+a skipped or failed level invalidates the whole chain. The march gate requires
+`hizFresh`, sets `drewThisFrame` only after an accepted draw, and the composite
+passes check that flag. Controls: `GX_T_HIZ_SKIP_BUILD`,
+`GX_T_HIZ_SKIP_FRAME`, `GX_T_HIZ_FAIL_LEVEL` + `GX_T_HIZ_FAIL_FRAME`, and
+`GX_T_SSR_MARCH_FAIL_FRAME`. `ssr-hiz-route-check` warms frame 19, cuts to B
+at frame 20, and asserts no march/composite at 20 with recovery at 21.
+
 ### P1-4. Shadow producers can publish failed layers
 
 `src/renderer/gfx/draw.c:563-637,701-719,1072-1117` stamps point slots or the

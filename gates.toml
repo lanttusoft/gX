@@ -900,7 +900,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "Native Hi-Z min-reduction known answer and fixed-camera SSR route attribution."
+description = "Native Hi-Z min-reduction known answer, fixed-camera SSR route attribution, and current-frame build/march/composite admission with skip, fail-level and march-reject arms."
 
 [gate.lighting-model]
 script = "lighting_model_check.py"
