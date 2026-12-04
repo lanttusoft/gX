@@ -195,13 +195,23 @@ the tool computes them. `assessed: false` requires an empty evidence list.
 
 ```bash
 python3 scripts/evidence_manifest.py --check --manifest path.json
+python3 scripts/evidence_manifest.py --check --check-links --manifest path.json
 python3 scripts/evidence_manifest.py --manifest path.json          # Markdown
 python3 scripts/evidence_manifest.py --json --manifest path.json   # JSON
 make evidence-manifest-check
 ```
 
-`make evidence-manifest-check` validates the example manifest and runs the
-contract tests.
+`make evidence-manifest-check` validates the example manifest, checks its local
+artifact paths, and runs the contract tests.
+
+## Link validation
+
+`--check-links` resolves path-like artifacts against the repository root, then
+the manifest directory. Missing local paths fail the check. External URLs,
+DOIs, arXiv identifiers and free-form labels are reported as external/label
+entries but are not fetched or upgraded to gate evidence. The check validates
+links, not freshness: a present file can still be stale, and a `fresh` flag
+remains a manual claim.
 
 ## Limits
 
@@ -211,5 +221,6 @@ contract tests.
   range/caps, not honesty.
 - Significance (impact/priority) is a separate 0–100 axis. Do not conflate it
   with confidence.
-- Evidence links can rot; external and visual items need revalidation.
+- Evidence links can rot; local path existence is checked, but external/visual
+  items and file freshness still need revalidation.
 - The manifest does not prove absence of unknown counter-evidence.

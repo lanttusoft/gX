@@ -6,17 +6,21 @@
 #ai: GX-I036/GX-I039 evidence-manifest contract tests. Covers weighted
 #   for/against confidence, volatility, null versus passive/active zero,
 #   independence/freshness discounting and validation failures.
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
 import evidence_manifest as em
 
 
-def item(level, direction, weight, independent=True, fresh=True):
+def item(level, direction, weight, independent=True, fresh=True,
+         artifact="scripts/test_evidence_manifest.py"):
     return {
         "level": level,
         "direction": direction,
         "weight": weight,
-        "artifact": "scripts/test_evidence_manifest.py",
+        "artifact": artifact,
         "independent": independent,
         "fresh": fresh,
     }
@@ -165,6 +169,34 @@ class EvidenceManifestTests(unittest.TestCase):
         data = {"schema": 1, "claims": [claim([], confidence=50)]}
         with self.assertRaises(ValueError):
             em.validate_manifest(data)
+
+    def test_link_check_resolves_existing_path(self):
+        data = {"claims": [claim([item("unit", "for", 10)])]}
+        links = em.check_links(data, "scripts/evidence_manifest.example.json")
+        self.assertEqual(len(links["resolved"]), 1)
+        self.assertEqual(links["missing"], [])
+
+    def test_link_check_reports_missing_external_and_label(self):
+        data = {"claims": [claim([
+            item("unit", "for", 10, artifact="docs/does-not-exist.md"),
+            item("external", "for", 10, artifact="https://example.com/evidence"),
+            item("gate", "for", 10, artifact="make check"),
+        ])]}
+        links = em.check_links(data, "scripts/evidence_manifest.example.json")
+        self.assertEqual(len(links["missing"]), 1)
+        self.assertEqual(len(links["external"]), 1)
+        self.assertEqual(len(links["labels"]), 1)
+
+    def test_cli_check_links_rejects_missing_artifact(self):
+        data = {"claims": [claim([
+            item("unit", "for", 10, artifact="docs/does-not-exist.md"),
+        ])]}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "manifest.json"
+            path.write_text(json.dumps(data))
+            result = em.main(["--manifest", str(path),
+                              "--check", "--check-links"])
+        self.assertEqual(result, 1)
 
     def test_markdown_has_claim_and_nulls(self):
         report = {

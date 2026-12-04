@@ -13,6 +13,9 @@ from pathlib import Path
 import re
 import sys
 
+ROOT = Path(__file__).resolve().parents[1]
+EXTERNAL_PREFIXES = ("http://", "https://", "doi:", "arxiv:", "arXiv:")
+DOI_RE = re.compile(r"^10\.\d{4,}/")
 LEVEL_CAPS = {
     "claimed": 10,
     "implemented": 25,
@@ -105,6 +108,59 @@ def validate_manifest(data):
             if "note" in item and not isinstance(item["note"], str):
                 fail("%s: note must be a string" % prefix)
     return data
+
+
+def artifact_kind(artifact):
+    if artifact.startswith(EXTERNAL_PREFIXES) or DOI_RE.match(artifact):
+        return "external"
+    path = Path(artifact).expanduser()
+    if path.is_absolute():
+        return "path"
+    if ("/" in artifact or "\\" in artifact
+            or path.suffix.lower() in (".log", ".json", ".md", ".txt",
+                                       ".png", ".jpg", ".jpeg", ".sha256")):
+        return "path"
+    return "label"
+
+
+def resolve_artifact(artifact, manifest_path):
+    path = Path(artifact).expanduser()
+    candidates = [path] if path.is_absolute() else [
+        ROOT / path, Path(manifest_path).resolve().parent / path]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def check_links(data, manifest_path):
+    resolved = []
+    missing = []
+    external = []
+    labels = []
+    for claim in data["claims"]:
+        for item in claim["evidence"]:
+            artifact = item["artifact"]
+            kind = artifact_kind(artifact)
+            if kind == "external":
+                external.append({"claim": claim["id"], "artifact": artifact})
+            elif kind == "label":
+                labels.append({"claim": claim["id"], "artifact": artifact})
+            else:
+                path = resolve_artifact(artifact, manifest_path)
+                if path is None:
+                    missing.append({"claim": claim["id"],
+                                    "artifact": artifact})
+                else:
+                    resolved.append({"claim": claim["id"],
+                                     "artifact": artifact,
+                                     "path": str(path)})
+    return {
+        "resolved": resolved,
+        "missing": missing,
+        "external": external,
+        "labels": labels,
+    }
 
 
 def effective_weight(item):
@@ -246,15 +302,18 @@ def render_markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Validate and report a claim-level evidence manifest.")
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--check", action="store_true",
                         help="validate only")
+    parser.add_argument("--check-links", action="store_true",
+                        help="validate local path artifacts; report external "
+                             "URLs and labels without fetching")
     parser.add_argument("--json", action="store_true",
                         help="print the derived JSON report")
-    arguments = parser.parse_args()
+    arguments = parser.parse_args(argv)
     try:
         data = json.loads(Path(arguments.manifest).read_text(encoding="utf-8"))
         validate_manifest(data)
@@ -263,9 +322,22 @@ def main():
             "base": data.get("base"),
             "claims": [compute_claim(claim) for claim in data["claims"]],
         }
+        links = check_links(data, arguments.manifest) if arguments.check_links else None
+        if arguments.check_links and links["missing"]:
+            for item in links["missing"]:
+                print("EVIDENCE_MANIFEST: missing artifact %s (%s)"
+                      % (item["artifact"], item["claim"]), file=sys.stderr)
+            return 1
         if arguments.check:
             print("EVIDENCE_MANIFEST: OK — %d claims" % len(report["claims"]))
+            if arguments.check_links:
+                print("EVIDENCE_MANIFEST: LINKS OK — %d resolved, %d external, "
+                      "%d label(s)" % (len(links["resolved"]),
+                                       len(links["external"]),
+                                       len(links["labels"])))
             return 0
+        if links is not None:
+            report["links"] = links
         if arguments.json:
             print(json.dumps(report, indent=2))
         else:

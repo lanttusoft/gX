@@ -710,7 +710,7 @@ bug-injection-check:
 evidence-manifest-check:
 	@echo "== [gX] evidence manifest =="
 	python3 -m unittest discover -s scripts -p test_evidence_manifest.py
-	python3 scripts/evidence_manifest.py --check \
+	python3 scripts/evidence_manifest.py --check --check-links \
 		--manifest scripts/evidence_manifest.example.json
 
 #ai: devcube lab-module gate — 60 Hz phase plus the explicit native overlay.
