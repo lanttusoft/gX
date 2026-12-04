@@ -289,6 +289,13 @@ require finite real/imaginary values in every compared bin. Add explicit NaN
 and wrong-length controls while keeping the shifted impulse and signed sine
 cases.
 
+**Fixed (2026-12-04):** the probe verifies `ws->n` against the requested
+length and rejects non-finite impulse/sine bins; the NaN-twiddle control
+already exercises the fallback. Add a wrong-length negative control that
+forces `ws->n = 1` for every request, so finite singleton transforms cannot
+pass. `test_fourier_fallback_native` covers normal/forced fallback, the legacy
+brace control, NaN twiddle and wrong length.
+
 ### P1-11. Matrix correspondence is over-credited to the inverse guard
 
 `IMPORTANCE.json` assigns `scripts/test_inverse_contract.py` as the guard for

@@ -69,6 +69,17 @@ class FourierFallbackNativeTests(unittest.TestCase):
         cls.nan_twiddle = build("nan_twiddle", nan_bad,
                                 ["-DGX_FOURIER_FORCE_FALLBACK"])
 
+        #ai: P1-10 — a workspace that lies about its length must fail even
+        #    though every returned transform would be a finite singleton.
+        wrong_bad = cls.root / "fourier_wrong_length.c"
+        length_old = "    ws->n = 1 << log2_n;"
+        length_new = "    ws->n = 1;"
+        if length_old not in source:
+            raise RuntimeError("Fourier length contract drifted")
+        wrong_bad.write_text(source.replace(length_old, length_new))
+        cls.wrong_length = build("wrong_length", wrong_bad,
+                                 ["-DGX_FOURIER_FORCE_FALLBACK"])
+
     def run_probe(self, binary):
         return subprocess.run([str(binary)], capture_output=True, text=True,
                               timeout=20)
@@ -91,6 +102,11 @@ class FourierFallbackNativeTests(unittest.TestCase):
         result = self.run_probe(self.nan_twiddle)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("non-finite", result.stdout + result.stderr)
+
+    def test_wrong_workspace_length_fails(self):
+        result = self.run_probe(self.wrong_length)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FOURIER_PROBE FAIL length", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
