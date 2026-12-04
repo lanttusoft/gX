@@ -777,7 +777,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gfx->common.compositeTarget = outputRT;
         if (getenv("GX_T_SCENE_COPY_TRACE"))
             gX_TraceLog_GFX(gX_LOG_NOTICE,
-                "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d",
+                "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=-1",
                 (unsigned long long)maindata.frameCount, (gX_I32)route,
                 gfx->common.sceneCopyTarget, (gX_I32)forceFail);
         return;
@@ -788,7 +788,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gfx->common.compositeTarget = &renderer.canvas;
         if (getenv("GX_T_SCENE_COPY_TRACE"))
             gX_TraceLog_GFX(gX_LOG_NOTICE,
-                "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d",
+                "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=-1",
                 (unsigned long long)maindata.frameCount, (gX_I32)route,
                 gfx->common.sceneCopyTarget, (gX_I32)forceFail);
         return;
@@ -817,23 +817,49 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //    cannot move SSR across the display boundary.
     gX_RenderTexture *copyTarget = route == GX_DISPLAY_SCENE_COPY_SSR_SCENE
         ? &gfx->bloom.ssrScene.wrapper.rt : &gfx->bloom.scene.wrapper.rt;
+    gX_I1 copyDrawOk = 1;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *drawFailHook = getenv("GX_T_SCENE_COPY_DRAW_FAIL");
+    if (drawFailHook && drawFailHook[0] == '1') copyDrawOk = 0;
+#endif
+    while (copyDrawOk && gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
     gX_Drawing_BeginTexture(*copyTarget);
+#ifndef GX_LEAN_RELEASE
+    if (copyDrawOk)
+#endif
         gX_Texture_Draw(srcTex, (gX_Texture_Draw_Params){
             .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
             .tint = gX_WHITE, .scale = {1, 1}
         });
     gX_Drawing_EndTexture();
+    if (copyDrawOk)
+        copyDrawOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
     gX_RHI_Blend_Equation((gX_U32)scPB_Eq);
     gX_RHI_Blend_Func_Separate((gX_U32)scPB_S, (gX_U32)scPB_D, (gX_U32)scPB_S, (gX_U32)scPB_D);
     if (scPB_Blend) gX_RHI_Enable(gX_RHI_BLEND);
     GX_PROFILE_ZONE_END("gfx:scene_copy");
+
+    if (!copyDrawOk)
+    {
+        //ai: P2 — a rejected scene copy must not publish a current scratch or
+        //    leave downstream effects reading retained content.
+        gfx->common.sceneCopyFrame = 0;
+        gfx->common.sceneCopyTarget = gX_GFX_SCENE_COPY_NONE;
+        gfx->common.compositeTarget = outputRT ? outputRT : &renderer.canvas;
+        if (getenv("GX_T_SCENE_COPY_TRACE") || !copyDrawOk)
+            gX_TraceLog_GFX(gX_LOG_ERROR,
+                "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=0",
+                (unsigned long long)maindata.frameCount, (gX_I32)route,
+                gfx->common.sceneCopyTarget, (gX_I32)forceFail);
+        return;
+    }
 
     gfx->common.sceneCopyFrame = (gX_U32)maindata.frameCount;
     gfx->common.sceneCopyTarget = route == GX_DISPLAY_SCENE_COPY_SSR_SCENE
         ? gX_GFX_SCENE_COPY_SSR : gX_GFX_SCENE_COPY_BLOOM;
     if (getenv("GX_T_SCENE_COPY_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
-            "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d",
+            "SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d draw=1",
             (unsigned long long)maindata.frameCount, (gX_I32)route,
             gfx->common.sceneCopyTarget, (gX_I32)forceFail);
     gfx->common.compositeTarget = &gfx->bloom.scene.wrapper.rt;

@@ -32,7 +32,8 @@ MAX_MATCH_FRACTION = 0.002
 MIN_DIFF_MEAN = 1.0
 MAX_MAGENTA_EXTRA = 8
 COPY_RE = re.compile(
-    r"SCENE_COPY: frame=(\d+) route=(\d+) seeded=(\d+) fail=(\d)")
+    r"SCENE_COPY: frame=(\d+) route=(\d+) seeded=(\d+) fail=(\d)"
+    r"(?: draw=(-?\d+))?")
 SEED_RE = re.compile(
     r"SCENE_COPY_SEED: frame=(\d+) ssr=(\d) scene=(\d)")
 BASE = {
@@ -90,11 +91,11 @@ def magenta(image):
     return int(((red > 150) & (blue > 150) & (green < 80)).sum())
 
 
-def require_copy(label, log, route, seeded, fail, frame=FRAME):
+def require_copy(label, log, route, seeded, fail, draw=None, frame=FRAME):
     matches = COPY_RE.findall(log or "")
     if not matches:
         raise RuntimeError(f"{label}: missing SCENE_COPY trace")
-    current, actual_route, actual_seeded, actual_fail = matches[-1]
+    current, actual_route, actual_seeded, actual_fail, actual_draw = matches[-1]
     if int(current) != frame:
         raise RuntimeError(f"{label}: stale SCENE_COPY frame {current}")
     if (int(actual_route), int(actual_seeded), int(actual_fail)) != \
@@ -102,6 +103,9 @@ def require_copy(label, log, route, seeded, fail, frame=FRAME):
         raise RuntimeError(
             f"{label}: route={actual_route} seeded={actual_seeded} "
             f"fail={actual_fail} expected {route}/{seeded}/{fail}")
+    if draw is not None and int(actual_draw or 0) != draw:
+        raise RuntimeError(
+            f"{label}: draw={actual_draw} expected {draw}")
 
 
 def require_seed(label, log, ssr, scene, frame=FRAME):
@@ -124,6 +128,11 @@ def checks(out, binary):
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
     hdr_on, hdr_on_log = capture(run, "hdr_on", {"GX_SSR_HDR": "1"})
     require_copy("hdr on", hdr_on_log, route=2, seeded=2, fail=0)
+    hdr_draw_fail, hdr_draw_fail_log = capture(
+        run, "hdr_draw_fail",
+        {"GX_SSR_HDR": "1", "GX_T_SCENE_COPY_DRAW_FAIL": "1"})
+    require_copy("hdr draw fail", hdr_draw_fail_log, route=2, seeded=0,
+                 fail=0, draw=0)
     hdr_seed, hdr_seed_log = capture(run, "hdr_fail_seed", {
         "GX_SSR_HDR": "1", "GX_T_SCENE_COPY_FAIL": "1",
         "GX_T_SCENE_COPY_SEED": "ssr"})
@@ -135,6 +144,11 @@ def checks(out, binary):
 
     leg_on, leg_on_log = capture(run, "leg_on", {"GX_SSR_HDR": "0"})
     require_copy("legacy on", leg_on_log, route=1, seeded=1, fail=0)
+    leg_draw_fail, leg_draw_fail_log = capture(
+        run, "leg_draw_fail",
+        {"GX_SSR_HDR": "0", "GX_T_SCENE_COPY_DRAW_FAIL": "1"})
+    require_copy("legacy draw fail", leg_draw_fail_log, route=1, seeded=0,
+                 fail=0, draw=0)
     leg_seed, leg_seed_log = capture(run, "leg_fail_seed", {
         "GX_SSR_HDR": "0", "GX_T_SCENE_COPY_FAIL": "1",
         "GX_T_SCENE_COPY_SEED": "scene"})
@@ -156,12 +170,17 @@ def checks(out, binary):
             f"{leg_base + MAX_MAGENTA_EXTRA}")
     hdr_match = require_match("hdr seeded vs plain", hdr_seed, hdr_plain)
     leg_match = require_match("legacy seeded vs plain", leg_seed, leg_plain)
+    hdr_draw_match = require_match("hdr draw fail vs plain", hdr_draw_fail,
+                                   hdr_plain)
+    leg_draw_match = require_match("legacy draw fail vs plain", leg_draw_fail,
+                                   leg_plain)
     hdr_delta = require_difference("hdr SSR contribution", hdr_on, hdr_seed)
     leg_delta = require_difference("legacy SSR contribution", leg_on, leg_seed)
 
     print("SSR_SCENE_SEED_CHECK: PASS "
           f"hdr fail-vs-plain={hdr_match:.3f} delta={hdr_delta:.3f} "
-          f"legacy fail-vs-plain={leg_match:.3f} delta={leg_delta:.3f}")
+          f"legacy fail-vs-plain={leg_match:.3f} delta={leg_delta:.3f} "
+          f"draw-fail={hdr_draw_match:.3f}/{leg_draw_match:.3f}")
 
 
 def main():

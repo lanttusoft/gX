@@ -28,6 +28,10 @@ class SsrSceneSeedTests(unittest.TestCase):
         self.assertIn('getenv("GX_T_SCENE_COPY_FAIL")', pipeline)
         self.assertIn('getenv("GX_T_SCENE_COPY_SEED")', pipeline)
         self.assertIn('getenv("GX_T_SCENE_COPY_TRACE")', pipeline)
+        self.assertIn('getenv("GX_T_SCENE_COPY_DRAW_FAIL")', pipeline)
+        self.assertIn('copyDrawOk', pipeline)
+        self.assertIn('SCENE_COPY: frame=%llu route=%d seeded=%d fail=%d '
+                      'draw=0', pipeline)
 
     def test_consumers_require_the_current_seed(self):
         features = (ROOT / "src/renderer/gfx/features.c").read_text()
@@ -44,8 +48,8 @@ class SsrSceneSeedTests(unittest.TestCase):
     def test_gate_parses_seed_and_failure(self):
         self.assertEqual(
             check.COPY_RE.findall(
-                "SCENE_COPY: frame=100 route=4 seeded=0 fail=1")[-1],
-            ("100", "4", "0", "1"))
+                "SCENE_COPY: frame=100 route=4 seeded=0 fail=1 draw=-1")[-1],
+            ("100", "4", "0", "1", "-1"))
         self.assertEqual(
             check.SEED_RE.findall(
                 "SCENE_COPY_SEED: frame=100 ssr=1 scene=0")[-1],

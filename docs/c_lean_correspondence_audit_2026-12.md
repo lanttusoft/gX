@@ -380,7 +380,10 @@ not claimed here.
   (`gfx_pipeline.c:720-734,779-794`). **Glass slice fixed (2026-12-05):**
   the refraction blit checks the GL error and publishes `refractionReady` only
   on acceptance; `glass-refraction-check` adds accepted/rejected blit trace
-  controls. SSGI/contact/scene-copy remain open.
+  controls. **Scene-copy slice fixed (2026-12-05):** the copy checks the draw
+  error before publishing `sceneCopyFrame`, falls back to the caller/canvas on
+  rejection, and `ssr-scene-seed-check` adds HDR and legacy draw-failure arms
+  that match the no-copy image. SSGI/contact remain open.
 - **Reflection ID 8 is inference.** `gfx_ssr.frag:1631-1675` computes
   `fallbackCommitted`, but `gfx_reflection_source.frag:19-33` estimates ID 8
   from confidence and owner ID. The source-map gate counts labels and can pass
