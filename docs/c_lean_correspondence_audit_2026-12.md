@@ -74,11 +74,15 @@ positive control that still admits B's color.
 **Fixed (2026-12-04):** `gX_RendererGFX_MSAA_Resolve` returns color
 acceptance, a failed resolve clears the HDR scene to the known black clear and
 publishes `sceneColorFresh = 0`; `Bloom_Draw` refuses to validate a display,
-and scene-copy/SSR/SSGI/fog/diffraction skip the invalid scene.
-`msaa-depth-resolve-check` performs the exact warm-A/cut-B/exact-frame failure
-control: the failed resolved color, present dump and screenshot are cleared,
-while the depth-only arm must match a no-failure B render. A clear-failure arm
-retains A, proves it is not copied, and still clears Present.
+and scene-copy/SSR/SSGI/fog/diffraction/water/labels/transparency,
+reflection-source and the showcase debug view skip the invalid scene. The
+output and HDR clears validate the destination bind and draw buffer before
+clearing. `msaa-depth-resolve-check` performs the exact
+warm-A/cut-B/exact-frame failure control: the failed resolved color and
+present dump are cleared while frame 21 matches a no-failure recovery
+reference, and the depth-only arm must match a no-failure B render. A
+clear-failure arm retains A, proves it is not copied, and still clears
+Present.
 `GX_T_MSAA_COLOR_FAIL_FRAME`, `GX_T_MSAA_COLOR_CLEAR_FAIL`,
 `GX_T_MSAA_DEPTH_FAIL_FRAME`, `GX_T_MSAA_COLOR_DUMP` and
 `GX_T_MSAA_PRESENT_DUMP` are the controls.

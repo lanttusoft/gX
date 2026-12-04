@@ -458,7 +458,8 @@ static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 //ai: shared SDF depth enters after MSAA resolve and before water/screen-space consumers.
 static gX_I1 Pass_On_RaymarchDepth(gX_RendererGFX *gfx)
 {
-    return renderer.state.raymarchDepth == 2 && renderer.raymarch.data
+    return gfx->common.sceneColorFresh
+        && renderer.state.raymarchDepth == 2 && renderer.raymarch.data
         && renderer.raymarch.amount > 0 && gfx->bloom.hdrScene.wrapper.loadingState.loaded;
 }
 
@@ -488,12 +489,14 @@ static gX_I0 Pass_Run_RaymarchDepth(gX_RendererGFX *gfx, gX_RenderTexture *)
 
 static gX_I0 Pass_Run_Water(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    if (!gfx->common.sceneColorFresh) return;
     gX_RHI_Enable(gX_RHI_DEPTH_TEST);
     gX_RendererGFX_Draw_Water(gfx);
     return;
 }
 static gX_I0 Pass_Run_Labels(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    if (!gfx->common.sceneColorFresh) return;
     gX_RHI_Debug_PushGroup("GFX_TextLabels");
     {
         gX_RenderTexture *target = gX_RendererGFX_Feature_SceneColorTarget(gfx);
@@ -634,6 +637,7 @@ static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_Transparent(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    if (!gfx->common.sceneColorFresh) return;
     gX_RHI_Debug_PushGroup("GFX_Transparent");
     GX_PROFILE_ZONE_BEGIN("gfx:transparent");
     gX_RendererGFX_Draw_Transparent(gfx);
@@ -656,7 +660,8 @@ static gX_I0 Pass_Run_Transparent(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I1 Pass_On_OracleGPU(gX_RendererGFX *gfx)
 {
-    return (gX_RendererGFX_OracleGPU_Enabled()
+    return gfx->common.sceneColorFresh
+        && (gX_RendererGFX_OracleGPU_Enabled()
         || gX_RendererGFX_OracleGPU_ReferenceEnabled(gfx)
         || (gfx->oracleGpu.previewMode != GX_GFX_RAY_PREVIEW_RASTER
             && gX_RendererGFX_OracleGPU_Available()))
@@ -955,7 +960,8 @@ static gX_I0 Pass_Run_SsrResolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 //ai: GX-I165 — forward source id + SSR confidence into one numeric map.
 static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    if (!gfx->ssr.sourceMapEnabled
+    if (!gfx->common.sceneColorFresh
+        || !gfx->ssr.sourceMapEnabled
         || !gfx->ssr.sourceMap.wrapper.loadingState.loaded
         || !gfx->ssr.sourceMapShader.loaded
         || gfx->ssr.sourceMapShader.shader.id == 0) return;
@@ -1216,17 +1222,28 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     if (srcId == 0) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: no fresh display target; presenting a cleared surface");
+        gX_Batch_Flush();
         gX_I32 savedMask[4] = {1, 1, 1, 1};
         gX_I1 scissor = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
         gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedMask);
         if (scissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
         gX_RHI_Color_Mask(1, 1, 1, 1);
-        gX_Batch_Flush();
-        gX_RHI_BindDrawFBO(outTgt->id);
         while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-        gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-        gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
-        gX_I1 cleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        gX_RHI_BindDrawFBO(outTgt->id);
+        gX_I1 bound = gX_RHI_GetDrawFBOResolved() == outTgt->id;
+        gX_I1 drawBufferOk = 1;
+        gX_I1 cleared = 0;
+        if (bound && outTgt->id != 0) {
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            drawBufferOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        }
+        if (bound) {
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+            cleared = drawBufferOk
+                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        }
         gX_RHI_UnbindDrawFBO();
         gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
             savedMask[2] != 0, savedMask[3] != 0);

@@ -37,14 +37,16 @@ confirmed regression or a gate failure.
 
 **P1-1 fixed (2026-12-04):** the resolve now returns color acceptance,
 clears a failed color image to the known black clear, and sets a per-frame
-`sceneColorFresh` status. Bloom refuses to publish an invalid scene, and the
-scene-copy, SSR, SSGI, fog and diffraction producers skip an invalid scene, so
-Present takes its existing cleared route. The output clear forces full color
-write/scissor state and reports submission failure. `msaa-depth-resolve-check`
-warms A, cuts to B, fails only B's color resolve, and asserts the resolved
-color, present dump and screenshot are cleared; a clear-failure arm retains A,
-proves it is not copied, and still clears Present. The depth-only arm must
-match a no-failure camera-cut B reference. The controls are
+`sceneColorFresh` status. Bloom refuses to publish an invalid scene; scene
+copy, SSR/SSGI, fog, diffraction, water/labels/transparency, reflection-source
+and the showcase debug view skip an invalid scene, so Present takes its
+existing cleared route. The output and HDR clears force full color
+write/scissor state, validate the bind/draw-buffer destination, and report
+submission failure. `msaa-depth-resolve-check` warms A, cuts to B, fails only
+B's color resolve, and asserts the resolved color and present dump are cleared
+while frame 21 matches a no-failure recovery reference; a clear-failure arm
+retains A, proves it is not copied, and still clears Present. The depth-only
+arm must match a no-failure camera-cut B reference. The controls are
 `GX_T_MSAA_COLOR_FAIL_FRAME`, `GX_T_MSAA_COLOR_CLEAR_FAIL`,
 `GX_T_MSAA_DEPTH_FAIL_FRAME`, `GX_T_MSAA_COLOR_DUMP` and
 `GX_T_MSAA_PRESENT_DUMP`.

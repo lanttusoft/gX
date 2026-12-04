@@ -18,6 +18,7 @@ TEXTURE_C = ROOT / "src/renderer/gfx/texture.c"
 TEXTURE_H = ROOT / "src/renderer/gfx/texture.h"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+SHOWCASE = ROOT / "src/renderer/gfx/showcase.c"
 RHI_TEX = ROOT / "src/rhi/rhi_tex.c"
 RHI_FBO = ROOT / "src/rhi/rhi_fbo.c"
 CHECK = ROOT / "scripts/msaa_depth_resolve_check.py"
@@ -35,6 +36,7 @@ class MsaaDepthResolveContract(unittest.TestCase):
         cls.texture_h = TEXTURE_H.read_text()
         cls.load = LOAD.read_text()
         cls.pipeline = PIPELINE.read_text()
+        cls.showcase = SHOWCASE.read_text()
         cls.rhi_tex = RHI_TEX.read_text()
         cls.rhi_fbo = RHI_FBO.read_text()
         cls.check = CHECK.read_text()
@@ -80,7 +82,8 @@ class MsaaDepthResolveContract(unittest.TestCase):
                       "scene color cleared", "return colorOk",
                       "gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f)",
                       "gX_RHI_COLOR_WRITEMASK", "prevScissor",
-                      "colorCleared", "cleared=%d",
+                      "colorCleared", "cleared=%d", "drawBufferOk",
+                      "gX_RHI_GetDrawFBOResolved() == dstFbo",
                       "gX_RHI_GetReadFBOResolved()",
                       "gX_RHI_Color_Mask(1, 1, 1, 1)"):
             self.assertIn(token, self.draw)
@@ -89,8 +92,16 @@ class MsaaDepthResolveContract(unittest.TestCase):
         for token in ("sceneColorFresh = 1", "GX_T_MSAA_COLOR_DUMP",
                       "GX_T_MSAA_PRESENT_DUMP", '"msaa_resolved_color"',
                       '"msaa_present"', "gfx->ssr.drewThisFrame = 0;",
-                      "gfx->ssr.skyLutFrame = 0;", "target->id != 0"):
+                      "gfx->ssr.skyLutFrame = 0;", "target->id != 0",
+                      "gX_RHI_GetDrawFBOResolved() == outTgt->id"):
             self.assertIn(token, self.pipeline)
+        self.assertGreaterEqual(
+            self.pipeline.count("if (!gfx->common.sceneColorFresh) return;"),
+            3)
+        self.assertIn("!gfx->common.sceneColorFresh\n        || !gfx->ssr.sourceMapEnabled",
+                      self.pipeline)
+        self.assertIn("s_debugView > 0 && gfx->common.sceneColorFresh",
+                      self.showcase)
         for token in ("sceneColorFresh", "frame not presented"):
             self.assertIn(token, self.bloom)
 
@@ -109,6 +120,9 @@ class MsaaDepthResolveContract(unittest.TestCase):
                       "SCENE_COPY: frame=20",
                       "color=1", "MSAA_COLOR: color resolve failed",
                       "Present retained warm scene A",
+                      "resolve did not recover after the one-shot failure",
+                      "resolve did not recover to the reference frame 21",
+                      "Present did not recover close to the reference frame 21",
                       "did not match the no-failure scene B",
                       "Present did not match the no-failure scene B",
                       "Renderer: llvmpipe"):

@@ -202,57 +202,70 @@ def check_cut_reference(root):
         "GX_CAM_CUT_FRAME": "20",
         "GX_CAM_CUT_YAW": "180",
         "GX_RT_DUMP_FRAME": "19",
-        "GX_RT_DUMP_COUNT": "2",
-    }, shot_frame=21)
-    require(len(colors) >= 2 and len(presents) >= 2,
-            "cut reference dumps were not both written")
-    require(np.abs(colors[0][..., :3] - colors[-1][..., :3]).mean() > 0.01,
+        "GX_RT_DUMP_COUNT": "3",
+    }, shot_frame=22)
+    require(len(colors) >= 3 and len(presents) >= 3,
+            "cut reference dumps were not all written")
+    require(np.abs(colors[0][..., :3] - colors[1][..., :3]).mean() > 0.01,
             "camera cut did not produce a distinct scene B")
-    require(np.abs(presents[-1][..., :3]).std() > 0.01,
+    require(np.abs(presents[1][..., :3]).std() > 0.01,
             "reference presentation is uniform")
-    print("  cut reference: scene B resolved and presented")
-    return colors[-1], presents[-1]
+    require(np.abs(presents[2][..., :3]).mean() > 0.001,
+            "reference recovery frame is empty")
+    print("  cut reference: scene B and recovery resolved/presented")
+    return (colors[1], presents[1], colors[2], presents[2])
 
 
-def check_color_failure_after_warm(root, ref_color, ref_present):
+def check_color_failure_after_warm(root, ref_color, ref_present,
+                                   ref_recovery_color, ref_recovery_present):
     name = "color_fail_after_warm"
     log, depths, colors, presents = capture(root, name, {
         "GX_CAM_CUT_FRAME": "20",
         "GX_CAM_CUT_YAW": "180",
         "GX_T_MSAA_COLOR_FAIL_FRAME": "20",
         "GX_RT_DUMP_FRAME": "19",
-        "GX_RT_DUMP_COUNT": "2",
-    }, shot_frame=21)
-    require(len(colors) >= 2 and len(presents) >= 2,
-            "warm/failed dumps were not both written")
-    warm, failed = colors[0], colors[-1]
+        "GX_RT_DUMP_COUNT": "3",
+    }, shot_frame=22)
+    require(len(colors) >= 3 and len(presents) >= 3,
+            "warm/failed/recovery dumps were not all written")
+    warm, failed, recovered = colors[0], colors[1], colors[2]
     require(np.abs(warm[..., :3]).mean() > 0.001,
             "warm scene A is empty")
     require(np.abs(warm[..., :3] - failed[..., :3]).mean() > 0.01,
             "failed frame retained warm scene A")
     require(np.abs(failed[..., :3] - ref_color[..., :3]).mean() > 0.01,
             "failed frame equals the no-failure scene B")
-    require(np.abs(presents[-1][..., :3] - ref_present[..., :3]).mean() > 0.01,
+    require(np.abs(presents[1][..., :3] - ref_present[..., :3]).mean() > 0.01,
             "Present equals the no-failure scene B on a failed resolve")
     require(np.all(failed[..., :3] == 0.0),
             "failed resolve did not clear the resolved scene")
     require(re.search(
         r"MSAA_DEPTH: resolved=0 fallback=clear_far[^\n]*color=0", log),
         "failed color frame did not clear depth")
-    require(np.all(depths[-1] == 1.0),
+    require(np.all(depths[1] == 1.0),
             "failed color frame did not publish the far depth clear")
     require(np.abs(presents[0][..., :3]).mean() > 0.001,
             "warm frame was not presented")
-    require(np.abs(presents[0][..., :3] - presents[-1][..., :3]).mean() > 0.01,
+    require(np.abs(presents[0][..., :3] - presents[1][..., :3]).mean() > 0.01,
             "Present retained warm scene A")
-    require(np.all(presents[-1][..., :3] == 0.0),
+    require(np.all(presents[1][..., :3] == 0.0),
             "Present did not clear the invalid frame")
+    require(np.abs(recovered[..., :3] - ref_recovery_color[..., :3]).mean()
+            < 1e-5,
+            "resolve did not recover to the reference frame 21")
+    require(np.abs(presents[2][..., :3] - ref_recovery_present[..., :3]).mean()
+            < 0.01,
+            "Present did not recover close to the reference frame 21")
     require("frame not presented" in log
             and "presenting a cleared surface" in log,
             "invalid frame was not routed to the display clear")
-    require(shot_black_fraction(root / name) > 0.98,
-            "invalid frame screenshot is not a cleared surface")
-    print("  warm A / failed B: resolved source and Present both reject A")
+    traces = [line for line in log.splitlines()
+              if "MSAA_DEPTH: resolved=" in line]
+    require(traces and "resolved=1" in traces[-1] and "color=1" in traces[-1],
+            "resolve did not recover after the one-shot failure")
+    require(shot_black_fraction(root / name) < 0.5,
+            "frame after the one-shot failure was not presented")
+    print("  warm A / failed B: rejected, then recovered next frame")
 
 
 def check_stale_source_not_presented(root):
@@ -279,6 +292,8 @@ def check_stale_source_not_presented(root):
             "clear failure was not reported as an invalid scene")
     require("presenting a cleared surface" in log,
             "clear failure did not route Present to the clear")
+    require("SCENE_COPY: frame=19" in log,
+            "scene-copy trace was not active on the warm frame")
     require("SCENE_COPY: frame=20" not in log,
             "invalid scene was still copied into a current scratch")
     print("  clear failure: retained A not copied or presented")
@@ -335,8 +350,11 @@ def main():
             check_resolved(root)
             check_fallback(root)
             check_color_failure(root)
-            ref_color, ref_present = check_cut_reference(root)
-            check_color_failure_after_warm(root, ref_color, ref_present)
+            (ref_color, ref_present,
+             ref_recovery_color, ref_recovery_present) = check_cut_reference(root)
+            check_color_failure_after_warm(
+                root, ref_color, ref_present,
+                ref_recovery_color, ref_recovery_present)
             check_stale_source_not_presented(root)
             check_depth_failure_after_warm(root, ref_color, ref_present)
     except (OSError, ValueError, RuntimeError) as error:

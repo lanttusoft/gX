@@ -828,7 +828,7 @@ gX_I0 gX_Showcase_DrawHUD(gX_RendererGFX *gfx, gX_RenderTexture *overlayTgt) {
     //opencode: raw-RT debug view — draw the selected intermediate fullscreen.
     //   Drawn BEFORE Begin2D (whose screenW/2 translate would push a fullscreen
     //   quad off the canvas): projection is the canvas ortho, modelview identity.
-    if (s_debugView > 0) {
+    if (s_debugView > 0 && gfx->common.sceneColorFresh) {
         gX_Texture tex;
         switch (s_debugView) {
             case 1: tex = gfx->ssao.map.wrapper.rt.texture;    break;
