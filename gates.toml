@@ -1344,6 +1344,16 @@ group = "render"
 cache = "content"
 description = "camera-render audit gate."
 
+[gate.ibl-pair-acceptance]
+script = "ibl_pair_acceptance_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/ibl_pair_acceptance_check.py", "scripts/test_ibl_pair_acceptance_contract.py", "src/renderer/gfx/update.c", "src/renderer/gfx/ibl.h"]
+description = "A live IBL refresh swaps irradiance/prefilter as one pair; a skipped second candidate or rejected late mip keeps both old names and releases each pending candidate once."
+
 [gate.pbr]
 script = "pbr_check.py"
 args = []

@@ -162,6 +162,10 @@ def run_editor(fixture, shot_dir, extra=None, burst=False):
         "GX_FIXED_DT": "0.0166666667", "GX_FRAMES": str(FRAMES),
         "GX_GFX_PRESET_LOAD": str(fixture),
         "GX_EDITOR_FOCUS_VIEWPORT": "1",
+        #ai: P1-7 — the live-refresh and fresh-capture runs have different
+        #    exposure histories; pin the manual exposure so the IBL comparison
+        #    witnesses the pair, not auto-exposure adaptation.
+        "GX_NO_AE": "1",
     }
     overrides.update(extra or {})
     environment = audit.scene_env(overrides, clean=True)

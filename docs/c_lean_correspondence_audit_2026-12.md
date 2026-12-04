@@ -218,6 +218,16 @@ under a one-sided failure. `IblSwap.commit/fail` promises a complete pair.
 second candidate and a rejected late mip independently; assert both old names
 survive and all pending names are released once.
 
+**Fixed (2026-12-04):** irradiance/prefilter now accumulate a local pending
+pair and publish through one `pairOk` commit. Both old names are replaced only
+after both sides pass per-face/mip target completeness, clear and draw
+acceptance; a missing candidate or rejected late mip releases each candidate
+once and keeps the active pair. Controls: `GX_T_IBL_FORCE_REFRESH`,
+`GX_T_IBL_SKIP_PREFILTER`, `GX_T_IBL_FAIL_FRAME` + `GX_T_IBL_FAIL_MIP`;
+`ibl-pair-acceptance-check` covers swap, skip and late-mip failure. `pbr-check`
+now pins manual exposure for the live/reference comparison so it measures the
+pair rather than auto-exposure history.
+
 ### P1-8. Cluster radius policy is not production culling
 
 `GxProofsGfx/Renderer/LightAttenuation.lean:19-29,115-122` sends negative

@@ -91,6 +91,14 @@ submission; a reject clears the tuple. `taa-resolve-acceptance-check` and the
 extended `sky-fog-freshness` gate cover single reject, two-view reject and
 recovery.
 
+**P1-7 fixed (2026-12-04):** irradiance and prefilter now publish through one
+shared pair commit. Each face/mip checks target completeness, clear and draw
+acceptance; a missing second candidate or rejected late mip releases each
+candidate once and keeps both old names active.
+`ibl-pair-acceptance-check` covers swap, skipped prefilter and failed mip.
+`pbr-check` pins manual exposure so the IBL comparison measures the pair rather
+than auto-exposure history.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |

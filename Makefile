@@ -2077,10 +2077,17 @@ gfx-skin-bones-check: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_skin_bones_check.py
 
 #opencode: scene-camera render-to-image pin (size, identity, section round trip).
-.PHONY: pbr-check
+.PHONY: pbr-check ibl-pair-acceptance-check
 pbr-check: all
 	@echo "== [gX CI] PBR quality, IBL, material and shadow gate =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/pbr_check.py
+
+#ai: P1-7 — one-sided IBL refresh failure must keep the old pair and release
+#   each pending candidate once.
+ibl-pair-acceptance-check: all
+	@echo "== [gX CI] IBL pair atomic acceptance =="
+	python3 -m unittest discover -s scripts -p test_ibl_pair_acceptance_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/ibl_pair_acceptance_check.py
 
 gfx-camera-render-check: all
 	@echo "== [gX CI] camera render (PNG size, camera identity, preset section) =="

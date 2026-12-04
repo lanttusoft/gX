@@ -240,6 +240,20 @@ static gX_I0 gfx_ibl_refresh_update(gX_RendererGFX *gfx)
 {
     if (!gfx->state.ENABLE_ENV_AMBIENT
         || !gfx->state.ENABLE_PROCEDURAL_SKY) return;
+    //ai: P1-7 — deterministic refresh probe for the atomic-pair gate.
+    {
+        const gX_I8 *force = getenv("GX_T_IBL_FORCE_REFRESH");
+        if (force && force[0] && gfx->ibl.ready
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)force, NULL, 10)) {
+            gfx->ibl.refreshRequested = 1;
+            gfx->ibl.refreshPending = 0;
+            gfx->ibl.refreshFrame = maindata.frameCount;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "IBL_FORCE_REFRESH: frame=%llu",
+                (unsigned long long)maindata.frameCount);
+        }
+    }
     gX_U64 hash = gfx_ibl_source_hash(gfx);
     gX_U64 frame = maindata.frameCount;
     if (!gfx->ibl.ready || gfx->ibl.sourceHash == 0) {
@@ -1530,6 +1544,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //ai: on a live refresh the old pair stays bound while the new pair is
     //   built; both are committed together below.
     gX_I1 iblRefresh = gfx->ibl.refreshRequested && gfx->ibl.ready;
+    gX_I1 iblWasReady = gfx->ibl.ready;
     gX_U32 iblSourceTex = 0;
     const char *iblSource = "none";
     if (iblSkyCube) {
@@ -1559,6 +1574,31 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     gX_Texture oldPre = gfx->ibl.prefilterMap;
     gX_Texture newIrr = (gX_Texture){0};
     gX_Texture newPre = (gX_Texture){0};
+    //ai: P1-7 — both replacement maps form one pending pair. A skipped side,
+    //    a failed late draw or an incomplete target rejects the whole pair.
+    gX_I1 irrOk = 0;
+    gX_I1 preOk = 0;
+    gX_U32 iblReleased = 0;
+    gX_I32 iblFailFrame = -1;
+    gX_I32 iblFailMip = -1;
+    gX_I1 iblSkipPrefilter = 0;
+    {
+        const gX_I8 *failFrame = getenv("GX_T_IBL_FAIL_FRAME");
+        const gX_I8 *failMip = getenv("GX_T_IBL_FAIL_MIP");
+        const gX_I8 *skipPre = getenv("GX_T_IBL_SKIP_PREFILTER");
+        if (failFrame && failFrame[0])
+            iblFailFrame = (gX_I32)strtol((const char *)failFrame, NULL, 10);
+        if (failMip && failMip[0])
+            iblFailMip = (gX_I32)strtol((const char *)failMip, NULL, 10);
+        if (skipPre && skipPre[0])
+            iblSkipPrefilter = maindata.frameCount == (gX_U64)strtoull(
+                (const char *)skipPre, NULL, 10);
+        if (iblFailFrame >= 0
+            && maindata.frameCount != (gX_U64)iblFailFrame) {
+            iblFailFrame = -1;
+            iblFailMip = -1;
+        }
+    }
     if (gfx->state.ENABLE_ENV_AMBIENT && (!gfx->ibl.ready || iblRefresh)
         && !gfx->ibl.failed
         && maindata.frameCount >= 4
@@ -1637,8 +1677,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         //   a separate, usually darker art asset and must not light PBR.
         gX_U32 skyboxId = iblSourceTex;
         gX_Shader irrS = gfx->ibl.irradianceShader.shader;
-        if (skyboxId > 0 && (gfx->ibl.irradianceMap.id == 0 || iblRefresh)
-            && irrS.id > 0)
+        if (skyboxId > 0 && irrS.id > 0)
         {
             const gX_I32 irrSize = 32;
             const gX_F32v3 targets[6] = {{ 1,0,0},{-1,0,0},{ 0, 1, 0},{ 0,-1, 0},{ 0,0, 1},{ 0,0,-1}};
@@ -1680,11 +1719,21 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gX_GL_State_Pop();
                 return;
             }
+            gX_I1 irrDrawOk = 1;
             for (gX_I32 face = 0; face < 6; face++)
             {
                 gX_RHI_FBO_AttachCubeFace(irrTex, (gX_U32)face);
+                if (!gX_RHI_FBO_IsComplete()) {
+                    irrDrawOk = 0;
+                    break;
+                }
                 gX_RHI_Viewport(0, 0, irrSize, irrSize);
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
                 gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+                if (gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+                    irrDrawOk = 0;
+                    break;
+                }
 
                 gX_Matrix faceView = gX_Matrix_LookAt(
                     (gX_F32v3){0,0,0}, targets[face], ups[face]);
@@ -1692,20 +1741,36 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                     gX_RHI_Tex_BindCubemapOnUnit(skyboxId, 0);
                     gX_RHI_UniformInt(sourceLoc, 0);
                     gX_RHI_UniformMatrix(cvLoc, 1, 1, &faceView.m0);
-                    gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)irrSize, (gX_F32)irrSize);
+                    if (!gX_Drawing_DrawScreenQuad(0, 0,
+                            (gX_F32)irrSize, (gX_F32)irrSize)
+                        || gX_RHI_GetError() != gX_RHI_NO_ERROR)
+                        irrDrawOk = 0;
                 gX_Drawing_EndShader();
+                if (!irrDrawOk) break;
             }
 
-            newIrr.id = irrTex;
-            newIrr.width = irrSize;
-            newIrr.height = irrSize;
-            gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL irradiance cubemap generated (%dx%d density=%.3f)", irrSize, irrSize, gfx->sky.density);
+            if (!irrDrawOk)
+            {
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "IBL irradiance draw rejected — keeping previous pair");
+                if (irrTex) {
+                    gX_RHI_Tex_Delete(irrTex);
+                    iblReleased++;
+                }
+            }
+            else
+            {
+                newIrr.id = irrTex;
+                newIrr.width = irrSize;
+                newIrr.height = irrSize;
+                irrOk = 1;
+                gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL irradiance cubemap generated (%dx%d density=%.3f)", irrSize, irrSize, gfx->sky.density);
+            }
         }
 
         // ---- 3. Prefilter cubemap (128x128 RGB16F, 5 mip levels) ----
         gX_Shader preS = gfx->ibl.prefilterShader.shader;
-        if (skyboxId > 0 && (gfx->ibl.prefilterMap.id == 0 || iblRefresh)
-            && preS.id > 0)
+        if (irrOk && skyboxId > 0 && preS.id > 0 && !iblSkipPrefilter)
         {
             const gX_I32 preSize = 128;
             const gX_I32 preMips = 5; // 128→64→32→16→8
@@ -1762,7 +1827,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gX_GL_State_Pop();
                 return;
             }
-            for (gX_I32 mip = 0; mip < preMips; mip++)
+            gX_I1 preDrawOk = 1;
+            for (gX_I32 mip = 0; mip < preMips && preDrawOk; mip++)
             {
                 gX_I32 mipSize = preSize >> mip;
                 gfx_ibl_ortho((gX_F32)mipSize, (gX_F32)mipSize);
@@ -1770,8 +1836,17 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 for (gX_I32 face = 0; face < 6; face++)
                 {
                     gX_RHI_FBO_AttachCubeFaceLevel(preTex, (gX_U32)face, mip);
+                    if (!gX_RHI_FBO_IsComplete()) {
+                        preDrawOk = 0;
+                        break;
+                    }
                     gX_RHI_Viewport(0, 0, mipSize, mipSize);
+                    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
                     gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+                    if (gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+                        preDrawOk = 0;
+                        break;
+                    }
 
                     gX_Matrix faceView = gX_Matrix_LookAt(
                         (gX_F32v3){0,0,0}, targets[face], ups[face]);
@@ -1781,32 +1856,83 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                         gX_RHI_Uniform_Float(preResLoc, (gX_F32)mipSize);
                         gX_RHI_Uniform_Float(roughLoc, roughness);
                         gX_RHI_UniformMatrix(preCVLoc, 1, 1, &faceView.m0);
-                        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)mipSize, (gX_F32)mipSize);
+#ifndef GX_LEAN_RELEASE
+                        if (iblFailMip >= 0 && mip == iblFailMip)
+                            gX_Drawing_RejectNextScreenQuad();
+#endif
+                        if (!gX_Drawing_DrawScreenQuad(0, 0,
+                                (gX_F32)mipSize, (gX_F32)mipSize)
+                            || gX_RHI_GetError() != gX_RHI_NO_ERROR)
+                            preDrawOk = 0;
                     gX_Drawing_EndShader();
+                    if (!preDrawOk) break;
                 }
             }
 
-            newPre.id = preTex;
-            newPre.width = preSize;
-            newPre.height = preSize;
-            gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL prefilter cubemap generated (%dx%d, %d mips)", preSize, preSize, preMips);
+            if (!preDrawOk)
+            {
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "IBL prefilter draw rejected — keeping previous pair");
+                if (preTex) {
+                    gX_RHI_Tex_Delete(preTex);
+                    iblReleased++;
+                }
+                if (newIrr.id > 0) {
+                    gX_RHI_Tex_Delete(newIrr.id);
+                    iblReleased++;
+                    newIrr = (gX_Texture){0};
+                }
+            }
+            else
+            {
+                newPre.id = preTex;
+                newPre.width = preSize;
+                newPre.height = preSize;
+                preOk = 1;
+                gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL prefilter cubemap generated (%dx%d, %d mips)", preSize, preSize, preMips);
+            }
         }
 
-        //ai: commit the double-buffered pair — only now that both cubemaps
-        //   are complete is the previously bound pair released, so no frame
-        //   ever samples a missing IBL map.
-        if (newIrr.id > 0) {
+        //ai: P1-7 — one shared commit. The replacement pair is published only
+        //   when both sides are complete; otherwise both candidates are
+        //   released and the old active pair remains bound.
+        gX_I1 pairOk = irrOk && preOk && newIrr.id > 0 && newPre.id > 0;
+        gX_U32 candidateIrr = newIrr.id;
+        gX_U32 candidatePre = newPre.id;
+        if (pairOk)
+        {
+            gfx->ibl.irradianceMap = newIrr;
+            gfx->ibl.prefilterMap = newPre;
             if (oldIrr.id > 0 && oldIrr.id != newIrr.id)
                 gX_RHI_Tex_Delete(oldIrr.id);
-            gfx->ibl.irradianceMap = newIrr;
-        }
-        if (newPre.id > 0) {
             if (oldPre.id > 0 && oldPre.id != newPre.id)
                 gX_RHI_Tex_Delete(oldPre.id);
-            gfx->ibl.prefilterMap = newPre;
-        }
-        if (!iblRefresh || (newIrr.id > 0 && newPre.id > 0))
             gfx->ibl.refreshRequested = 0;
+        }
+        else
+        {
+            if (newIrr.id > 0) {
+                gX_RHI_Tex_Delete(newIrr.id);
+                iblReleased++;
+            }
+            if (newPre.id > 0) {
+                gX_RHI_Tex_Delete(newPre.id);
+                iblReleased++;
+            }
+            newIrr = (gX_Texture){0};
+            newPre = (gX_Texture){0};
+            if (iblRefresh) gfx->ibl.refreshRequested = 0;
+            else gfx->ibl.failed = true;
+        }
+        if (getenv("GX_IBL_PAIR_TRACE") || !pairOk)
+            gX_TraceLog_GFX(pairOk ? gX_LOG_NOTICE : gX_LOG_ERROR,
+                "IBL_PAIR: frame=%llu commit=%d active_irr=%u active_pre=%u "
+                "old_irr=%u old_pre=%u candidate_irr=%u candidate_pre=%u "
+                "released=%u refresh=%d",
+                (unsigned long long)maindata.frameCount, (gX_I32)pairOk,
+                gfx->ibl.irradianceMap.id, gfx->ibl.prefilterMap.id,
+                oldIrr.id, oldPre.id, candidateIrr, candidatePre,
+                iblReleased, (gX_I32)iblRefresh);
 
         gX_RHI_FBO_Delete(capFbo);
         //opencode: restore viewport, matrices, active texture, program, and FBO after IBL generation
@@ -1837,7 +1963,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                     == iblBeforeState.seamlessEnabled ? 1 : 0);
         }
         gfx->ibl.ready = (gfx->ibl.brdfLut.id > 0 && gfx->ibl.irradianceMap.id > 0 && gfx->ibl.prefilterMap.id > 0);
-        if (gfx->ibl.ready)
+        if (gfx->ibl.ready && (!iblWasReady || pairOk))
             gX_TraceLog_GFX(gX_LOG_NOTICE, "IBL ready — all 3 textures generated");
     }
 
