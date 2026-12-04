@@ -684,6 +684,8 @@ static void test_validation_strict_rejects(void)
     g_rhiValidateStrict = 1;
     EXPECT(gX_RHI_Validate_PreDraw("strict_reject") == 0,
         "strict validation did not reject an invalidated incomplete FBO");
+    EXPECT(gX_RHI_DrawArrays(gX_RHI_TRIANGLES, 0, 3) == 0,
+        "strict-rejected draw reported acceptance");
     g_rhiValidateStrict = 0;
     g_rhiValidateEnabled = 0;
 

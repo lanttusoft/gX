@@ -52,6 +52,14 @@ arm must match a no-failure camera-cut B reference. The controls are
 `GX_T_MSAA_DEPTH_FAIL_FRAME`, `GX_T_MSAA_COLOR_DUMP` and
 `GX_T_MSAA_PRESENT_DUMP`.
 
+**P1-2 fixed (2026-12-04):** `gX_RHI_DrawArrays` now returns submission
+acceptance, `gX_Drawing_DrawScreenQuad` returns 0 when the RHI rejects or the
+quad resources fail, and the tonemap/FXAA paths consume that result. A rejected
+tonemap does not set `displayFresh` and Present takes its clear route; a
+rejected FXAA draw keeps the pre-FXAA display source instead of promoting its
+scratch. `gfx-draw-acceptance-check` forces both rejects under llvmpipe and
+compares the final present dump.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |

@@ -1748,6 +1748,12 @@ msaa-depth-resolve-check: all
 	python3 scripts/test_msaa_depth_resolve_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/msaa_depth_resolve_check.py
 
+#ai: P1-2 — rejected fullscreen draws must not publish or promote.
+.PHONY: gfx-draw-acceptance-check
+gfx-draw-acceptance-check: all
+	python3 scripts/test_gfx_draw_acceptance_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_draw_acceptance_check.py
+
 #ai: G09 — repeated virtual resizes keep one live velocity tuple.
 .PHONY: velocity-resize-check
 velocity-resize-check: all

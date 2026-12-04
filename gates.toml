@@ -118,6 +118,15 @@ cache = "content"
 requires = ["display"]
 description = "MSAA color and depth publish together; creation/resolve restore split bindings, depth formats match, depth failures clear far, and a failed color resolve clears and invalidates the scene and its consumers before Present."
 
+[gate.gfx-draw-acceptance]
+script = "gfx_draw_acceptance_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "Rejected tonemap and FXAA draws must not publish a fresh display; a rejected FXAA draw retains the pre-FXAA source."
+
 [gate.velocity-resize]
 script = "velocity_resize_check.py"
 args = []

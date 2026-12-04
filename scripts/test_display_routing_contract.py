@@ -47,7 +47,9 @@ class DisplayRoutingContract(unittest.TestCase):
 
     def test_display_uses_target_extent(self):
         self.assertIn("displayWidth = (gX_F32)displayTgt->texture.width", self.bloom)
-        self.assertIn("gX_Drawing_DrawScreenQuad(0, 0, displayWidth, displayHeight)", self.bloom)
+        self.assertIn("gX_Drawing_DrawScreenQuad(0, 0,", self.bloom)
+        self.assertIn("displayWidth, displayHeight)", self.bloom)
+        self.assertIn("return accepted;", self.bloom)
         self.assertIn("srcW = (gX_U32)displayTgt->texture.width", self.pipeline)
         self.assertIn("0, 0, srcW, srcH, 0, 0, dstW, dstH", self.pipeline)
 

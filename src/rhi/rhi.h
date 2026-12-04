@@ -95,7 +95,9 @@ gX_I0 gX_RHI_Shader_Delete(gX_U32 programId);
 
 //opencode: draw arrays — wraps glDrawArrays for non-indexed draws.
 //   Used by the GLFW draw2d system for quads and gradient rects.
-gX_I0 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count);
+//ai: P1-2 — returns 0 when validation rejected the submission, 1 when the
+//    draw reached GL; callers that publish a result must consume it.
+gX_I1 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count);
 
 //opencode: draw indexed elements — wraps glDrawElements.
 gX_I0 gX_RHI_DrawElements(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices);

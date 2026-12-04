@@ -42,7 +42,7 @@ class CertifyTests(unittest.TestCase):
         #    dynamic-origin, hybrid-camera, cubemap-state,
         #    sky-fog-freshness, jitter-boundary, cube-projection, obj-async
         #    and obj-alloc join the full tier; rhi-compute and rhi-gles join it too.
-        self.assertEqual(len(certify.expand_gates(silver)), 199)
+        self.assertEqual(len(certify.expand_gates(silver)), 200)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
@@ -53,9 +53,10 @@ class CertifyTests(unittest.TestCase):
         self.assertTrue(all(gate["group"] in ("render", "water")
                             for gate in renderer))
         self.assertTrue(all(gate["group"] == "gui" for gate in editor))
-        #ai: GX-I176 C10 — the renderer class is 135 gates; keep a tight
-        #    ceiling instead of silently letting the class sprawl.
-        self.assertLess(len(renderer), 140)
+        #ai: GX-I176 C10 — the renderer class is 140 gates; keep a tight
+        #    ceiling instead of silently letting the class sprawl. P1-2 added
+        #    the draw-acceptance gate to the render group.
+        self.assertLess(len(renderer), 145)
         self.assertLess(len(editor), 135)
 
     def test_child_cannot_weaken_gate_tier(self):

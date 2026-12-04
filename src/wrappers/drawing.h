@@ -73,7 +73,12 @@ gX_I0 gX_Drawing_BeginScissor(              gX_Rectangle rect);
 #define gX_BLEND_DST_COLOR            0x0306
 #define gX_BLEND_ONE_MINUS_DST_COLOR  0x0307
 
-gX_I0 gX_Drawing_DrawScreenQuad(gX_F32 x, gX_F32 y, gX_F32 w, gX_F32 h);
+//ai: P1-2 — returns 0 when the RHI rejected the draw, so publishing callers
+//    never promote an unwritten destination.
+gX_I1 gX_Drawing_DrawScreenQuad(gX_F32 x, gX_F32 y, gX_F32 w, gX_F32 h);
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_Drawing_RejectNextScreenQuad(gX_I0);
+#endif
 //opencode: generic dynamic-geometry draw with the CURRENT program (caller
 //   enables it). verts: interleaved x,y,u,v (4 floats per vertex). Uploads
 //   mvp from the RHI stack if the program has it. Used by shape shader draws.

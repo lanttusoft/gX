@@ -611,13 +611,14 @@ gX_I0 gX_RHI_Tex_BindCubemapOnUnit(gX_U32 texId, gX_U32 slot) {
 }
 
 //opencode: RHI draw arrays — thin wrapper around glDrawArrays.
-gX_I0 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count) {
-    if (!gX_RHI_Validate_PreDraw("DrawArrays")) return;
+gX_I1 gX_RHI_DrawArrays(gX_U32 mode, gX_I32 first, gX_U32 count) {
+    if (!gX_RHI_Validate_PreDraw("DrawArrays")) return 0;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, (gX_U32)first, count, "DrawArrays");
     //opencode: count RHI draw activity against the currently bound target.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawArrays", count);
     g_drawCallCount++;
     glDrawArrays((GLenum)mode, (GLint)first, (GLsizei)count);
+    return 1;
 }
 
 //opencode: RHI draw elements — thin wrapper around glDrawElements.

@@ -195,12 +195,16 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
     //   black while the render itself was fine ("llvmpipe blank composite",
     //   2026-09-07). Split blits are legal on every driver; color lands
     //   first so a depth-blit failure can never blank the frame.
+#ifndef GX_LEAN_RELEASE
     const gX_I8 *forceColorFail = getenv("GX_T_MSAA_COLOR_FAIL");
     const gX_I8 *forceColorFailFrame = getenv("GX_T_MSAA_COLOR_FAIL_FRAME");
     gX_I1 colorFail = (forceColorFail && forceColorFail[0] == '1')
         || (forceColorFailFrame && forceColorFailFrame[0]
             && maindata.frameCount == (gX_U64)strtoull(
                 (const char *)forceColorFailFrame, NULL, 10));
+#else
+    gX_I1 colorFail = 0;
+#endif
     gX_I1 colorOk = 0;
     while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
     if (!colorFail) {
@@ -209,33 +213,33 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
         colorOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
     }
     gX_I1 colorCleared = 1;
+#ifndef GX_LEAN_RELEASE
     const gX_I8 *forceClearFail = getenv("GX_T_MSAA_COLOR_CLEAR_FAIL");
-    if (!colorOk) {
-        if (forceClearFail && forceClearFail[0] == '1') {
-            colorCleared = 0;
-        } else {
-            gX_I32 savedMask[4] = {1, 1, 1, 1};
-            gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedMask);
-            gX_RHI_Color_Mask(1, 1, 1, 1);
-            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-            gX_RHI_BindFBO(dstFbo);
-            gX_I1 bound = gX_RHI_GetDrawFBOActual() == dstFbo;
-            gX_I1 drawBufferOk = 1;
-            if (bound) {
-                gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                drawBufferOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
-            }
-            if (bound && drawBufferOk) {
-                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-                gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-                gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
-                colorCleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
-            } else {
-                colorCleared = 0;
-            }
-            gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
-                savedMask[2] != 0, savedMask[3] != 0);
+    if (forceClearFail && forceClearFail[0] == '1')
+        colorCleared = 0;
+#endif
+    if (!colorOk && colorCleared) {
+        gX_I32 savedMask[4] = {1, 1, 1, 1};
+        gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedMask);
+        gX_RHI_Color_Mask(1, 1, 1, 1);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        gX_RHI_BindFBO(dstFbo);
+        gX_I1 bound = gX_RHI_GetDrawFBOActual() == dstFbo;
+        gX_I1 drawBufferOk = 1;
+        if (bound) {
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            drawBufferOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
         }
+        if (bound && drawBufferOk) {
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+            colorCleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        } else {
+            colorCleared = 0;
+        }
+        gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
+            savedMask[2] != 0, savedMask[3] != 0);
     }
     //ai: G02 — the scene and multisample depths must share a sized format.
     //    Probe the actual blit and fall back to a known far clear instead of
@@ -246,12 +250,16 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
     gX_I32 msaaFormat = gX_RHI_Tex_InternalFormat(
         gfx->bloom.hdrMSAA.wrapper.rt.depth.id,
         gX_RHI_TEXTURE_2D_MULTISAMPLE);
+#ifndef GX_LEAN_RELEASE
     const gX_I8 *forceFail = getenv("GX_T_MSAA_DEPTH_FAIL");
     const gX_I8 *forceFailFrame = getenv("GX_T_MSAA_DEPTH_FAIL_FRAME");
     gX_I1 depthFail = (forceFail && forceFail[0] == '1')
         || (forceFailFrame && forceFailFrame[0]
             && maindata.frameCount == (gX_U64)strtoull(
                 (const char *)forceFailFrame, NULL, 10));
+#else
+    gX_I1 depthFail = 0;
+#endif
     if (colorOk && sceneFormat > 0 && sceneFormat == msaaFormat
         && !depthFail) {
         while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
@@ -268,6 +276,7 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
     if (prevScissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
     gX_RHI_BindDrawFBO(prevDraw);
     gX_RHI_BindReadFBO(prevRead);
+#ifndef GX_LEAN_RELEASE
     {
         static gX_I32 loggedDepthOk = -1;
         static gX_I32 loggedColorOk = -1;
@@ -289,6 +298,7 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
                 (gX_I32)colorOk, (gX_I32)colorCleared);
         }
     }
+#endif
     return colorOk;
 }
 

@@ -440,10 +440,25 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
             }
         }
 
-        gX_Drawing_DrawScreenQuad(0, 0, displayWidth, displayHeight);
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_DISPLAY_DRAW_REJECT"))
+            gX_Drawing_RejectNextScreenQuad();
+#endif
+        gX_I1 accepted = gX_Drawing_DrawScreenQuad(0, 0,
+            displayWidth, displayHeight);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
-    return 1;
+#ifndef GX_LEAN_RELEASE
+    if (!accepted) {
+        static gX_I1 loggedReject = 0;
+        if (!loggedReject) {
+            loggedReject = 1;
+            gX_TraceLog_GFX(gX_LOG_ERROR,
+                "DISPLAY: tonemap draw rejected; scene not presented");
+        }
+    }
+#endif
+    return accepted;
 }
 
 //opencode: SSGI fallback composite — bloom's shader normally adds the

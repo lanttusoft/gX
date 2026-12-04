@@ -439,8 +439,10 @@ static gX_I0 Pass_Run_Terrain(gX_RendererGFX *gfx, gX_RenderTexture *)
     return;
 }
 //ai: reuse the native RT float-readback format for the focused shared-depth oracle.
+#ifndef GX_LEAN_RELEASE
 static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     gX_RenderTexture *target, gX_I1 depthTarget);
+#endif
 
 static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
@@ -448,6 +450,7 @@ static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
     //   sampler2D, which is invalid on the multisample texture (Phase 1:
     //   the named hdrMSAA target is never sampled, only resolved here).
     gfx->common.sceneColorFresh = gX_RendererGFX_MSAA_Resolve(gfx);
+#ifndef GX_LEAN_RELEASE
     //ai: G02 — dump depth immediately after resolve, before water/SDF writes.
     //ai: P1-1 — dump the resolved color beside it so a failed resolve is
     //    witnessed against the previous scene instead of being accepted.
@@ -457,6 +460,7 @@ static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
     if (getenv("GX_T_MSAA_COLOR_DUMP"))
         Pass_Dump_RtViewTarget("msaa_resolved_color",
             &gfx->bloom.hdrScene.wrapper.rt, 0);
+#endif
     return;
 }
 
@@ -484,12 +488,14 @@ static gX_I0 Pass_Run_RaymarchDepth(gX_RendererGFX *gfx, gX_RenderTexture *)
             maindata.frameCount))
         gX_RendererRaymarch_DrawSharedTemporal(renderer.raymarch.data,
             &gfx->velocity.map.wrapper.rt,gfx->bloom.hdrScene.wrapper.rt.depth);
+#ifndef GX_LEAN_RELEASE
     if (!getenv("GX_RT_VIEW"))
     {
         gX_I1 surface = getenv("GX_RAYMARCH_SURFACE_DUMP") != NULL;
         Pass_Dump_RtViewTarget(surface ? "hybrid_surface" : "hybrid_depth",
             &gfx->bloom.hdrScene.wrapper.rt,!surface);
     }
+#endif
 }
 
 static gX_I0 Pass_Run_Water(gX_RendererGFX *gfx, gX_RenderTexture *)
@@ -1275,6 +1281,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         && !gX_RendererGFX_DisplayRouter_SameImage(srcTexId,
             gfx->sceneColorLDR.wrapper.rt.texture.id))
     {
+        gX_I1 fxaaAccepted = 1;
         gX_Drawing_BeginTexture(gfx->sceneColorLDR.wrapper.rt);
             gX_Drawing_BeginShader(gfx->fxaaShader.shader);
             {
@@ -1316,13 +1323,30 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 if (seedLoc >= 0) gX_RHI_Uniform_Float(seedLoc, ditherSeed);
                 if (strengthLoc >= 0) gX_RHI_Uniform_Float(strengthLoc, ditherStrength);
             }
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+#ifndef GX_LEAN_RELEASE
+            if (getenv("GX_T_FXAA_DRAW_REJECT"))
+                gX_Drawing_RejectNextScreenQuad();
+#endif
+            fxaaAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)maindata.renderWidth,
+                (gX_F32)maindata.renderHeight);
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
-        srcId = gfx->sceneColorLDR.wrapper.rt.id;
-        srcTexId = gfx->sceneColorLDR.wrapper.rt.texture.id;
-        srcW = maindata.renderWidth;
-        srcH = maindata.renderHeight;
+        if (fxaaAccepted) {
+            srcId = gfx->sceneColorLDR.wrapper.rt.id;
+            srcTexId = gfx->sceneColorLDR.wrapper.rt.texture.id;
+            srcW = maindata.renderWidth;
+            srcH = maindata.renderHeight;
+        } else {
+#ifndef GX_LEAN_RELEASE
+            static gX_I1 loggedFxaaReject = 0;
+            if (!loggedFxaaReject) {
+                loggedFxaaReject = 1;
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "DISPLAY: FXAA draw rejected; retaining display source");
+            }
+#endif
+        }
     }
     if (srcId > 0) {
         gX_U32 dstW = outTgt->texture.width > 0
@@ -1386,8 +1410,12 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                     planarValid ? planarView.color.id : 0);
         }
     }
+#ifndef GX_LEAN_RELEASE
     if (getenv("GX_T_MSAA_PRESENT_DUMP"))
         Pass_Dump_RtViewTarget("msaa_present", outTgt, 0);
+    else if (getenv("GX_T_PRESENT_DUMP"))
+        Pass_Dump_RtViewTarget("present", outTgt, 0);
+#endif
     return;
 }
 static gX_I0 Pass_Run_Particles(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
@@ -1637,6 +1665,7 @@ static gX_I0 Pass_Run_Interlace(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_Drawing_EndTexture();
     return;
 }
+#ifndef GX_LEAN_RELEASE
 //opencode: Optional native float readback for the RT inspector. Values are
 //   dumped only in the requested frame interval; normal renderer runs do no
 //   allocation or readback when GX_RT_DUMP_DIR is absent.
@@ -1719,6 +1748,7 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     gX_TraceLog_GFX(gX_LOG_INFO, "RT_DUMP: %s frame=%llu %ux%u channels=%u",
         name, (unsigned long long)maindata.frameCount, width, height, channels);
 }
+#endif
 
 static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
@@ -1933,7 +1963,9 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         }
     }
     if (!haveTex || srcTex.id == 0) return;
+#ifndef GX_LEAN_RELEASE
     Pass_Dump_RtViewTarget(name, srcTarget, depthTarget);
+#endif
     gX_RenderTexture *outTgt = outputRT ? outputRT : &renderer.canvas;
     GX_PROFILE_ZONE_BEGIN("gfx:rtview");
     gX_Drawing_BeginTexture(*outTgt);

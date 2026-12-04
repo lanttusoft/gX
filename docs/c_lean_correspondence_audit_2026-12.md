@@ -100,6 +100,13 @@ helper at `src/wrappers/drawing.c:208-212` loses that result;
 path must clear (or keep its documented fallback), and FXAA must retain its
 valid input rather than promote an unwritten scratch.
 
+**Fixed (2026-12-04):** `gX_RHI_DrawArrays` returns 0 when validation rejects
+the submission, `gX_Drawing_DrawScreenQuad` propagates that acceptance (and
+fails closed on quad-resource failure), and the tonemap/FXAA callers consume
+it. A rejected tonemap does not publish `displayFresh`; rejected FXAA retains
+the original display source. `gfx-draw-acceptance-check` forces both rejects
+and compares the final present dump.
+
 ### P1-3. SSR can march an allocated but unwritten Hi-Z chain
 
 The builder can return at `src/renderer/gfx/draw.c:4159-4162`; the consumer

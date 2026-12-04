@@ -43,6 +43,7 @@
 #include "../gxmath/matrix.h"
 #include "../rhi/rhi_fbo.h"
 #include "../rhi/rhi_state.h"
+#include "../rhi/rhi_buf.h"
 #include "../rhi/rhi_matrix.h"
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_buf.h"
@@ -169,14 +170,35 @@ gX_I0 gX_Drawing_ClearBG(gX_Color color) {
     //   top-left-pixel diagnosis long ago.
 }
 
+#ifndef GX_LEAN_RELEASE
+static gX_I1 s_rejectNextScreenQuad = 0;
+
+gX_I0 gX_Drawing_RejectNextScreenQuad(gX_I0) {
+    s_rejectNextScreenQuad = 1;
+}
+#endif
+
 //opencode: draw a fullscreen quad from (x,y) to (x+w,y+h) with white tint and UV 0..1.
 //   Used by all shader-based fullscreen passes (sky, bloom, SSAO, etc.).
 //   Bypasses the batch system — uses its own VAO so custom shaders work correctly.
-gX_I0 gX_Drawing_DrawScreenQuad(gX_F32 x, gX_F32 y, gX_F32 w, gX_F32 h) {
+gX_I1 gX_Drawing_DrawScreenQuad(gX_F32 x, gX_F32 y, gX_F32 w, gX_F32 h) {
     static gX_U32 vao = 0, vbo = 0;
+#ifndef GX_LEAN_RELEASE
+    if (s_rejectNextScreenQuad) {
+        s_rejectNextScreenQuad = 0;
+        return 0;
+    }
+#endif
     if (!vao) {
         vao = gX_RHI_VAO_Create("screenquad_vao");
         vbo = gX_RHI_Buffer_Create("screenquad_vbo");
+        if (vao == 0 || vbo == 0) {
+            if (vao) gX_RHI_VAO_Delete(vao);
+            if (vbo) gX_RHI_Buffer_Delete(vbo);
+            vao = 0;
+            vbo = 0;
+            return 0;
+        }
         gX_RHI_VAO_Bind(vao);
         gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, vbo);
         gX_RHI_Attrib_Pointer(0, 2, gX_RHI_FLOAT, gX_RHI_FALSE, 16, (void*)0);
@@ -208,8 +230,9 @@ gX_I0 gX_Drawing_DrawScreenQuad(gX_F32 x, gX_F32 y, gX_F32 w, gX_F32 h) {
     gX_RHI_VAO_Bind(vao);
     gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, vbo);
     gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER, sizeof(verts), verts, gX_RHI_STREAM_DRAW);
-    gX_RHI_DrawArrays(gX_RHI_TRIANGLES, 0, 6);
+    gX_I1 accepted = gX_RHI_DrawArrays(gX_RHI_TRIANGLES, 0, 6);
     gX_RHI_VAO_Bind(0);
+    return accepted;
 }
 
 //opencode: generic dynamic-geometry draw with the current program.
