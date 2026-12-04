@@ -59,13 +59,20 @@ class ReflectionSourceMapTests(unittest.TestCase):
         shader = (ROOT / "resources/shader/gfx_reflection_source.frag").read_text()
         self.assertIn("textureLod(materialMap, uv, 0.0).a * 255.0", shader)
         self.assertIn("textureLod(ssrMap, uv, 0.0).a", shader)
-        self.assertIn("int source = confidence > 0.01", shader)
-        self.assertIn("(planarSsrFallback == 1 && ownerId > 0) ? 8 : 2",
+        self.assertIn("int source = confidence > 0.01 ? 2 : forwardSource;",
                       shader)
+        self.assertNotIn("? 8 : 2", shader)
         self.assertIn("uniform sampler2D planarOwnerMap;", shader)
         self.assertIn("float(source) / 255.0", shader)
         self.assertIn("float(forwardSource) / 255.0", shader)
         self.assertIn("vec4(float(source) / 255.0, confidence,", shader)
+
+    def test_gate_uses_committed_debug_bit(self):
+        gate = (ROOT / "scripts/reflection_source_map_check.py").read_text()
+        for token in ("GX_T_SSRDEBUG", "GX_RT_VIEW", "GX_RT_DUMP_DIR",
+                      "fallback_bit_count", "committed", "fallback"):
+            self.assertIn(token, gate)
+        self.assertIn("fallback[\"fallback\"] != 0", gate)
 
     def test_gate_fixture_and_thresholds(self):
         document = check.lab_fixture(True)

@@ -388,6 +388,11 @@ not claimed here.
   `fallbackCommitted`, but `gfx_reflection_source.frag:19-33` estimates ID 8
   from confidence and owner ID. The source-map gate counts labels and can pass
   on ordinary confident SSR. Publish the committed bit or visualize it.
+  **Fixed (2026-12-05):** the source-map shader no longer infers ID 8; it
+  labels ordinary confident SSR as ID 2. The committed bit is visualized by
+  SSR debug mode 35 and `reflection-source-map-check` dumps that target,
+  requires the committed bit count, and asserts the inferred source-map
+  fallback count is zero.
 - **Catalog/guard metadata.** Missing named guards include
   `test_window_resize_contract.py`, `test_gfx_camera_render_contract.py`,
   `test_gfx_preset_overwrite_contract.py`,

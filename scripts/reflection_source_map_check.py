@@ -12,6 +12,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 
@@ -111,6 +112,28 @@ def source_stats(log, tag):
     return {key: int(value) for key, value in zip(keys, values[1:])}
 
 
+def read_rt(path):
+    data = path.read_bytes()
+    if len(data) < 20 or data[:8] != b"GXRTF32\0":
+        raise RuntimeError(f"{path}: invalid RT dump header")
+    width, height, channels = struct.unpack_from("<III", data, 8)
+    values = np.frombuffer(data, dtype="<f4", offset=20)
+    if width == 0 or height == 0 or channels != 4 \
+            or values.size != width * height * channels:
+        raise RuntimeError(f"{path}: invalid RT dump dimensions")
+    return values.reshape((height, width, channels))
+
+
+def fallback_bit_count(directory):
+    dumps = sorted(directory.glob("*.gxrt"))
+    if not dumps:
+        raise RuntimeError("fallback debug: no RT dump")
+    pixels = read_rt(dumps[-1])
+    if not np.isfinite(pixels).all():
+        raise RuntimeError("fallback debug: non-finite pixels")
+    return int((pixels[:, :, 2] > 0.5).sum())
+
+
 def bind_state(log, tag):
     lines = [line for line in log.splitlines() if "SSR_MATERIAL_BIND:" in line]
     if not lines:
@@ -174,11 +197,29 @@ def checks(out, binary):
             "GX_T_SSR_RES": "1",
         })
     fallback = source_stats(fallback_log, "fallback")
-    if fallback["fallback"] < MIN_FALLBACK:
-        raise RuntimeError(
-            f"fallback: planar->SSR route too weak ({fallback['fallback']})")
     if fallback["ssr"] == 0:
         raise RuntimeError("fallback: ordinary SSR source disappeared")
+    if fallback["fallback"] != 0:
+        raise RuntimeError(
+            "fallback: source map inferred ID 8 from confidence/owner")
+    debug_dir = run / "fallback_debug_rt"
+    debug_dir.mkdir()
+    capture(
+        run, "fallback_debug", document=fallback_doc,
+        environment={
+            "GX_T_SSRDEBUG": "35",
+            "GX_RT_VIEW": "ssr",
+            "GX_RT_DUMP_DIR": str(debug_dir),
+            "GX_RT_DUMP_FRAME": str(FRAME),
+            "GX_RT_DUMP_COUNT": "1",
+            "GX_T_REFLECTION_F0": "1",
+            "GX_T_PLANAR_SSR_FALLBACK": "1",
+            "GX_T_SSR_RES": "1",
+        })
+    committed = fallback_bit_count(debug_dir)
+    if committed < MIN_FALLBACK:
+        raise RuntimeError(
+            f"fallback: committed bit too weak ({committed})")
 
     _, probe_log = capture(
         run, "probe", scene="--showcase",
@@ -262,7 +303,7 @@ def checks(out, binary):
     print("REFLECTION_SOURCE_MAP_CHECK: PASS "
           f"axis={axis['planar']} probe={probe['probeA']} "
           f"dynamic={dynamic['dynamic']} ssr={ssr['ssr']} "
-          f"fallback={fallback['fallback']} "
+          f"committed={committed} "
           f"beauty={map_mean:.6f}/{f0_mean:.6f}/{off_mean:.6f}")
 
 
