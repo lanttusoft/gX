@@ -22,6 +22,7 @@ STATE = ROOT / "src/renderer/gfx.h"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 TAA = ROOT / "src/renderer/gfx/taa.c"
+RAW_CHECK = ROOT / "scripts/gfx_display_raw_check.py"
 
 
 class DisplayContract(unittest.TestCase):
@@ -38,6 +39,7 @@ class DisplayContract(unittest.TestCase):
         cls.schema = SCHEMA.read_text()
         cls.editor = EDITOR.read_text()
         cls.taa = TAA.read_text()
+        cls.raw_check = RAW_CHECK.read_text()
 
     def test_bloom_compose_has_no_display_math(self):
         for forbidden in ("toneMapACES", "toneMapAgX", "toneMapReinhard",
@@ -114,6 +116,17 @@ class DisplayContract(unittest.TestCase):
 
     def test_tonemap_debug_hook_selects_raw_when_off(self):
         self.assertIn("ENABLE_RAW_OUTPUT = t ? 0 : 1", self.scene)
+
+    def test_ldr_route_is_image_gated(self):
+        self.assertIn(
+            "DISPLAY_ROUTE: hdr=%d ldr=%d producer=%d", self.bloom_c)
+        self.assertIn("GX_T_DISPLAY_ROUTE_TRACE", self.bloom_c)
+        for token in ("capture_ldr", "--showcase-y2k",
+                      "GX_T_DISPLAY_ROUTE_TRACE",
+                      'require_route("true_ldr", true_ldr_log, 0, 1, 2)',
+                      "unencoded=1 exposure=0 transfer=0",
+                      "DISPLAY: raw=", "operator_delta", "GX_NO_AE"):
+            self.assertIn(token, self.raw_check)
 
 
 if __name__ == "__main__":

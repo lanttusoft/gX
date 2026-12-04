@@ -35,6 +35,7 @@ BASE = {
     "GX_T_HUD": "0",
     "GX_T_DITHER_MODE": "0",
     "GX_T_PRESENT_DUMP": "1",
+    "GX_T_DISPLAY_ROUTE_TRACE": "1",
     "GX_RT_DUMP_FRAME": "20",
     "GX_RT_DUMP_COUNT": "1",
 }
@@ -87,6 +88,13 @@ def mean_abs_rgb(first, second):
     return float(np.abs(first[..., :3] - second[..., :3]).mean())
 
 
+def require_route(label, log):
+    #ai: P1-5 — the display reject arm must have both producers loaded and
+    #    still choose HDR. A missing LDR target would make the check vacuous.
+    needle = "DISPLAY_ROUTE: hdr=1 ldr=1 producer=1"
+    require(needle in log, f"{label}: HDR/LDR route missing ({needle})")
+
+
 def check_normal(root):
     log, present = capture(root, "normal", {"GX_T_FXAA": "0"})
     require(np.abs(present[..., :3]).mean() > 0.001,
@@ -95,7 +103,8 @@ def check_normal(root):
             "normal present is uniform")
     require("DISPLAY_PASS" in log,
             "normal display pass did not publish")
-    print("  normal: display published")
+    require_route("normal", log)
+    print("  normal: HDR route published with LDR loaded")
     return present
 
 
@@ -104,6 +113,7 @@ def check_display_reject(root):
         "GX_T_FXAA": "0",
         "GX_T_DISPLAY_DRAW_REJECT": "1",
     })
+    require_route("display reject", log)
     require(np.all(present[..., :3] == 0.0),
             "rejected tonemap published a non-cleared surface")
     require("DISPLAY: tonemap draw rejected" in log,

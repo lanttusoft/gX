@@ -75,6 +75,13 @@ stamp. Each layer checks target completeness and draw-validation rejection.
 asserting surface `cascades/surface`, fog `csm/source/valid_far`, the point slot
 mask, and a valid neighboring slot.
 
+**P1-5 fixed (2026-12-04):** `display-raw` adds a true no-HDR arm with every
+HDR requester forced off; it requires the `LDR_UNENCODED` route trace and
+`unencoded=1 exposure=0 transfer=0`, and rejects any display-transform or
+display-pass trace there. Filmic and Raw are now compared with identical
+optional-post flags at fixed exposure. The tonemap-reject arm requires HDR and
+LDR both loaded and the HDR producer chosen before the draw is cleared.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |

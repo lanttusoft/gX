@@ -498,6 +498,12 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         && gfx->sceneColorLDR.wrapper.rt.texture.width > 0
         && gfx->sceneColorLDR.wrapper.rt.texture.height > 0;
     gX_RendererGFX_DisplayRouter_ProducerResult producer = gX_RendererGFX_DisplayRouter_Producer(hdrLoaded, ldrValid);
+    //ai: P1-5 — record the actual producer choice so the image gate can prove
+    //    the LDR branch ran instead of inferring it from a sane frame.
+    if (getenv("GX_T_DISPLAY_ROUTE_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "DISPLAY_ROUTE: hdr=%d ldr=%d producer=%d",
+            (gX_I32)hdrLoaded, (gX_I32)ldrValid, (gX_I32)producer);
     if (producer == GX_DISPLAY_PRODUCER_LDR_UNENCODED) {
         gfx->common.hdrComposeTarget = NULL;
         gfx->common.hdrEffectsStaged = 0;

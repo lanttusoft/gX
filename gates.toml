@@ -125,7 +125,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "Rejected tonemap and FXAA draws must not publish a fresh display; a rejected FXAA draw retains the pre-FXAA source."
+description = "Rejected tonemap and FXAA draws must not publish a fresh display; the tonemap-reject arm requires HDR and LDR both loaded before the HDR display is cleared, and a rejected FXAA draw retains the pre-FXAA source."
 
 [gate.velocity-resize]
 script = "velocity_resize_check.py"
@@ -1204,7 +1204,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "display transform and Raw operator; neutral display keeps bloom, Raw look bypasses post."
+description = "display transform and Raw operator; neutral display keeps bloom, Raw look bypasses post at fixed exposure, and a forced no-HDR arm proves the explicit unencoded LDR route."
 
 [gate.led-cluster]
 script = "led_cluster_check.py"

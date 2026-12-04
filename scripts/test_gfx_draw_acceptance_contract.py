@@ -73,8 +73,10 @@ class DrawAcceptanceContract(unittest.TestCase):
     def test_gate_and_wiring(self):
         for token in ("GX_T_DISPLAY_DRAW_REJECT", "GX_T_FXAA_DRAW_REJECT",
                       "GX_T_PRESENT_DUMP", "rejected tonemap published",
-                      "rejected FXAA promoted", "DISPLAY_PASS"):
+                      "rejected FXAA promoted", "DISPLAY_PASS",
+                      "DISPLAY_ROUTE", "hdr=1 ldr=1 producer=1"):
             self.assertIn(token, self.check)
+        self.assertIn("DISPLAY_ROUTE: hdr=%d ldr=%d producer=%d", self.bloom)
         self.assertIn("gfx-draw-acceptance-check", self.makefile)
         self.assertIn("[gate.gfx-draw-acceptance]", self.gates)
         self.assertIn('script = "gfx_draw_acceptance_check.py"', self.gates)

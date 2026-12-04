@@ -171,6 +171,14 @@ branch ran.
 clear, and an actual no-HDR arm requiring `unencoded=1 exposure=0 transfer=0`.
 Isolate filmic versus Raw with identical optional post and fixed exposure.
 
+**Fixed (2026-12-04):** `DISPLAY_ROUTE` records the actual producer choice.
+`display-raw` now runs a true no-HDR `--showcase-y2k` arm with every HDR
+requester forced off, requires `hdr=0 ldr=1 producer=2` and
+`DISPLAY: LDR ... unencoded=1 exposure=0 transfer=0`, and rejects a tonemap or
+`DISPLAY_PASS` trace on that arm. Filmic versus Raw is compared with identical
+optional-post flags and `GX_NO_AE=1` fixed exposure. The draw-acceptance reject
+arm requires `hdr=1 ldr=1 producer=1` before the rejected draw clears.
+
 ### P1-6. Temporal and fog publication share an acceptance hole
 
 `src/renderer/gfx/taa.c:562-631` can continue after a rejected fullscreen

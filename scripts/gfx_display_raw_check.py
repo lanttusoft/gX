@@ -56,7 +56,9 @@ def capture(root, tag, document):
     env = audit.scene_env({
         "GX_GFX_PRESET_LOAD": str(preset),
         "GX_FIXED_DT": "0.0166666667",
+        "GX_NO_AE": "1",
         "GX_TONEMAP_TRACE": "1",
+        "GX_T_DISPLAY_ROUTE_TRACE": "1",
         "GX_GFX_PANEL_SCENE": "0",
         "GX_GFX_PANEL_INSPECTOR": "0",
         "GX_GFX_PANEL_LABS": "0",
@@ -76,6 +78,37 @@ def capture(root, tag, document):
     return image, log
 
 
+def capture_ldr(root, tag):
+    #ai: P1-5 — an actual no-HDR arm. Showcase defaults enable HDR features,
+    #    so every HDR requester is forced off; the scene then renders into the
+    #    linear-UNORM LDR target and the unencoded route must be explicit.
+    directory = root / tag
+    directory.mkdir(exist_ok=True)
+    env = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_NO_AE": "1",
+        "GX_TONEMAP_TRACE": "1",
+        "GX_T_DISPLAY_ROUTE_TRACE": "1",
+        "GX_T_BLOOM": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_SSR": "0",
+        "GX_T_FOG": "0",
+        "GX_T_FOGPOINTS": "0",
+        "GX_T_REFL": "0",
+        "GX_T_TAA": "0",
+        "GX_T_FXAA": "0",
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene(
+            "--showcase-y2k", env, width=WIDTH, height=HEIGHT, fps=None,
+            frames=FRAME, shot_frame=FRAME - 5, screenshot_dir=directory,
+            timeout=180, check=True)
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: screenshot missing")
+    return audit.load_rgb(shot), audit.strip_ansi(result.stdout or "")
+
+
 def require_sane(tag, image):
     if float(image.mean()) < 5.0 or float(image.std()) < 5.0:
         raise RuntimeError(f"{tag}: blank/flat frame")
@@ -83,6 +116,12 @@ def require_sane(tag, image):
                & (image[..., 2] > 250))
     if float(magenta.mean()) > 0.001:
         raise RuntimeError(f"{tag}: magenta sentinel survives")
+
+
+def require_route(tag, log, hdr, ldr, producer):
+    needle = f"DISPLAY_ROUTE: hdr={hdr} ldr={ldr} producer={producer}"
+    if needle not in log:
+        raise RuntimeError(f"{tag}: route missing ({needle})")
 
 
 def neutral_bloom_case():
@@ -141,23 +180,26 @@ def main():
         with tempfile.TemporaryDirectory(prefix="display_raw_",
                                          dir="/tmp/opencode") as temporary:
             root = Path(temporary)
-            raw_off = base_state(copy.deepcopy(source), False, False, False)
+            filmic_plain = base_state(copy.deepcopy(source), False, False, False)
             raw_on = base_state(copy.deepcopy(source), True, True, False)
             raw_plain = base_state(copy.deepcopy(source), True, False, False)
             raw_ssr = base_state(copy.deepcopy(source), True, False, True)
             normal = base_state(copy.deepcopy(source), False, True, False)
 
-            ldr, ldr_log = capture(root, "ldr", raw_off)
+            filmic_plain_img, filmic_plain_log = capture(
+                root, "filmic_plain", filmic_plain)
             raw_post, raw_post_log = capture(root, "raw_post", raw_on)
             raw_plain_img, raw_plain_log = capture(root, "raw_plain", raw_plain)
             raw_ssr_img, raw_ssr_log = capture(root, "raw_ssr", raw_ssr)
             normal_img, normal_log = capture(root, "normal", normal)
+            true_ldr, true_ldr_log = capture_ldr(root, "true_ldr")
 
-            require_sane("ldr", ldr)
+            require_sane("filmic_plain", filmic_plain_img)
             require_sane("raw_post", raw_post)
             require_sane("raw_plain", raw_plain_img)
             require_sane("raw_ssr", raw_ssr_img)
             require_sane("normal", normal_img)
+            require_sane("true_ldr", true_ldr)
 
             if raw_post.shape != raw_plain_img.shape:
                 raise RuntimeError("raw capture size mismatch")
@@ -166,10 +208,15 @@ def main():
                 raise RuntimeError(
                     "Raw did not bypass post flags: "
                     f"mean={delta.mean():.4f}, max={delta.max():.0f}")
-            normal_delta = float(np.abs(normal_img - raw_plain_img).mean())
-            if normal_delta < 0.5:
+            #ai: P1-5 — isolate the display operator: both arms use the same
+            #    fixed exposure and every optional post flag is off; only the
+            #    filmic-versus-Raw switch differs.
+            operator_delta = float(
+                np.abs(filmic_plain_img - raw_plain_img).mean())
+            if operator_delta < 0.5:
                 raise RuntimeError(
-                    f"filmic display did not differ from Raw ({normal_delta:.3f})")
+                    "filmic display did not differ from Raw with identical "
+                    f"post ({operator_delta:.3f})")
             ssr_delta = float(np.abs(raw_ssr_img - raw_plain_img).mean())
             ssr_changed = float((np.abs(raw_ssr_img - raw_plain_img) > 2.0)
                                 .any(axis=2).mean())
@@ -180,16 +227,28 @@ def main():
 
             for tag, log, want in (
                     ("raw_post", raw_post_log, "raw=1"),
+                    ("raw_plain", raw_plain_log, "raw=1"),
+                    ("filmic_plain", filmic_plain_log, "raw=0"),
                     ("normal", normal_log, "raw=0")):
                 if f"DISPLAY: {want}" not in log:
                     raise RuntimeError(
                         f"{tag}: display trace missing {want}")
+                require_route(tag, log, 1, 1, 1)
+
+            require_route("true_ldr", true_ldr_log, 0, 1, 2)
+            if "unencoded=1 exposure=0 transfer=0" not in true_ldr_log:
+                raise RuntimeError("true_ldr: unencoded route trace missing")
+            if "DISPLAY: raw=" in true_ldr_log:
+                raise RuntimeError("true_ldr: display transform ran without HDR")
+            if "DISPLAY_PASS" in true_ldr_log:
+                raise RuntimeError("true_ldr: LDR route reported a display pass")
             neutral_bloom_case()
     except (OSError, ValueError, RuntimeError) as error:
         print(f"DISPLAY_RAW_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
-    print("DISPLAY_RAW_CHECK: PASS raw bypass exact, filmic/raw distinct, "
-          "SSR solo visible, LDR fallback live, neutral bloom live")
+    print("DISPLAY_RAW_CHECK: PASS raw bypass exact, filmic/raw isolated at "
+          "fixed exposure, SSR solo visible, true LDR unencoded route, "
+          "neutral bloom live")
     return 0
 
 
