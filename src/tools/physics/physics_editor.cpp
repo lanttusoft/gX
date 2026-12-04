@@ -46,6 +46,7 @@
 #endif
 
 #include "../imgui/imgui.h"
+#include "../tools_ui.h"
 #include "../tools_ui_scale.h"
 
 #include "../../scene/scene.h"
@@ -292,12 +293,8 @@ static gX_I8 s_peStatus[224] = "ready";
 static gX_I8 s_peFiles[GX_PE_FILE_MAX][128];
 static gX_I32 s_peFileCount = 0;
 
-static gX_I0 PeEditor_Status(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf((char *)s_peStatus, sizeof(s_peStatus), fmt, args);
-    va_end(args);
-}
+#define PeEditor_Status(...) gX_Tools_UI_Status((char *)s_peStatus, \
+    (gX_I32)sizeof(s_peStatus), __VA_ARGS__)
 
 static gX_I0 PeEditor_RefreshFiles(void) {
     s_peFileCount = gX_File_Directory_ListSuffix(GX_PE_DIR, ".json",
@@ -573,23 +570,20 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
                     PeEditor_Status("LOAD FAILED <- %s", s_pePath);
                 }
             }
-            ImGui::BeginChild("PeEditorFiles", ImVec2(0, 72), true);
-            if (s_peFileCount == 0) ImGui::TextUnformatted("(no .json presets found)");
-            for (gX_I32 i = 0; i < s_peFileCount; i++) {
-                if (ImGui::Selectable((const char *)s_peFiles[i])) {
-                    snprintf((char *)s_pePath, sizeof(s_pePath), GX_PE_DIR "/%s",
-                             (const char *)s_peFiles[i]);
-                    gX_ScenePhysics_Tuning loaded;
-                    if (gX_ScenePhysics_Tuning_Load(s_pePath, &loaded) == 0) {
-                        s_peTuning = loaded;
-                        PeEditor_Apply(&s_peTuning);
-                        PeEditor_Status("loaded %s", s_pePath);
-                    } else {
-                        PeEditor_Status("LOAD FAILED <- %s", s_pePath);
-                    }
+            gX_I32 picked = gX_Tools_UI_PresetList("PeEditorFiles", 72.0f,
+                "(no .json presets found)", s_peFiles, s_peFileCount);
+            if (picked >= 0) {
+                snprintf((char *)s_pePath, sizeof(s_pePath), GX_PE_DIR "/%s",
+                    (const char *)s_peFiles[picked]);
+                gX_ScenePhysics_Tuning loaded;
+                if (gX_ScenePhysics_Tuning_Load(s_pePath, &loaded) == 0) {
+                    s_peTuning = loaded;
+                    PeEditor_Apply(&s_peTuning);
+                    PeEditor_Status("loaded %s", s_pePath);
+                } else {
+                    PeEditor_Status("LOAD FAILED <- %s", s_pePath);
                 }
             }
-            ImGui::EndChild();
             ImGui::SameLine();
             if (ImGui::Button("Refresh")) PeEditor_RefreshFiles();
             ImGui::SameLine();

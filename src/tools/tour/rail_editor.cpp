@@ -36,6 +36,7 @@
 #include "raymath.h"
 
 #include "../imgui/imgui.h"
+#include "../tools_ui.h"
 #include "../tools_ui_scale.h"
 
 #include "../../common/log.h"
@@ -60,12 +61,8 @@ static gX_I8  s_railStatus[192] = "ready";
 static gX_I8  s_railFiles[GX_RAIL_EDITOR_FILE_MAX][128];
 static gX_I32 s_railFileCount = 0;
 
-static gX_I0 RailEditor_Status(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf((char *)s_railStatus, sizeof(s_railStatus), fmt, args);
-    va_end(args);
-}
+#define RailEditor_Status(...) gX_Tools_UI_Status((char *)s_railStatus, \
+    (gX_I32)sizeof(s_railStatus), __VA_ARGS__)
 
 static gX_I0 RailEditor_RefreshFiles(void) {
     s_railFileCount = gX_File_Directory_ListSuffix(GX_RAIL_EDITOR_DIR, ".json",
@@ -149,16 +146,13 @@ extern "C" gX_I0 gX_Tools_Rail_Draw(gX_I0) {
                 RailEditor_Status("SAVE FAILED -> %s", s_railPath);
             }
         }
-        ImGui::BeginChild("RailEditorFiles", ImVec2(0, 60), true);
-        if (s_railFileCount == 0) ImGui::TextUnformatted("(no camera presets found)");
-        for (gX_I32 i = 0; i < s_railFileCount; i++) {
-            if (ImGui::Selectable((const char *)s_railFiles[i])) {
-                snprintf((char *)s_railPath, sizeof(s_railPath), GX_RAIL_EDITOR_DIR "/%s",
-                         (const char *)s_railFiles[i]);
-                RailEditor_Load(s_railPath);
-            }
+        gX_I32 picked = gX_Tools_UI_PresetList("RailEditorFiles", 60.0f,
+            "(no camera presets found)", s_railFiles, s_railFileCount);
+        if (picked >= 0) {
+            snprintf((char *)s_railPath, sizeof(s_railPath), GX_RAIL_EDITOR_DIR "/%s",
+                (const char *)s_railFiles[picked]);
+            RailEditor_Load(s_railPath);
         }
-        ImGui::EndChild();
         ImGui::SameLine();
         if (ImGui::Button("Refresh")) RailEditor_RefreshFiles();
 

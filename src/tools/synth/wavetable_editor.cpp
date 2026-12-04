@@ -31,6 +31,7 @@
 //   --wavetable-editor, GX_TOOLS_OPEN=wavetable, or the title EXTRAS menu;
 //   exclusive with the other runtime editors.
 #include "../imgui/imgui.h"
+#include "../tools_ui.h"
 #include "../tools_ui_scale.h"
 
 #include "../../audio/synth.h"
@@ -58,12 +59,8 @@ static gX_F32 s_wtLastValue = 0.5f;
 static gX_I8  s_wtFiles[GX_WT_EDITOR_FILE_MAX][128];
 static gX_I32 s_wtFileCount = 0;
 
-static gX_I0 WtEditor_Status(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf((char *)s_wtStatus, sizeof(s_wtStatus), fmt, args);
-    va_end(args);
-}
+#define WtEditor_Status(...) gX_Tools_UI_Status((char *)s_wtStatus, \
+    (gX_I32)sizeof(s_wtStatus), __VA_ARGS__)
 
 static const char *WtEditor_ShapeName(gX_I32 shape) {
     switch (shape) {
@@ -267,22 +264,18 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
             wt = WtEditor_Slot();
         }
 
-        ImGui::BeginChild("WtEditorFiles", ImVec2(0, 110), true);
-        if (s_wtFileCount == 0) {
-            ImGui::TextUnformatted("(no .f32 fixtures found)");
-        }
-        for (gX_I32 i = 0; i < s_wtFileCount; i++) {
-            if (ImGui::Selectable((const char *)s_wtFiles[i])) {
-                snprintf((char *)s_wtPath, sizeof(s_wtPath), GX_WT_EDITOR_DIR "/%s",
-                         (const char *)s_wtFiles[i]);
-                if (gX_Synth_WT_LoadFile((gX_U32)s_wtSlot, s_wtPath) == 0) {
-                    WtEditor_Status("loaded fixture %s -> slot %d", s_wtFiles[i], s_wtSlot);
-                } else {
-                    WtEditor_Status("LOAD FAILED <- %s", s_wtPath);
-                }
+        gX_I32 picked = gX_Tools_UI_PresetList("WtEditorFiles", 110.0f,
+            "(no .f32 fixtures found)", s_wtFiles, s_wtFileCount);
+        if (picked >= 0) {
+            snprintf((char *)s_wtPath, sizeof(s_wtPath), GX_WT_EDITOR_DIR "/%s",
+                (const char *)s_wtFiles[picked]);
+            if (gX_Synth_WT_LoadFile((gX_U32)s_wtSlot, s_wtPath) == 0) {
+                WtEditor_Status("loaded fixture %s -> slot %d",
+                    s_wtFiles[picked], s_wtSlot);
+            } else {
+                WtEditor_Status("LOAD FAILED <- %s", s_wtPath);
             }
         }
-        ImGui::EndChild();
         ImGui::SameLine();
         if (ImGui::Button("Refresh")) WtEditor_RefreshFiles();
         ImGui::TextUnformatted((const char *)s_wtStatus);

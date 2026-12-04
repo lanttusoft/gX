@@ -37,6 +37,7 @@
 #include "raymath.h"
 
 #include "../imgui/imgui.h"
+#include "../tools_ui.h"
 #include "../tools_ui_scale.h"
 
 #include "../../renderer/renderer.h"
@@ -71,12 +72,8 @@ static gX_RendererTextWriter *TwEditor_Instance(void) {
     return (gX_RendererTextWriter *)renderer.textwriter.data;
 }
 
-static gX_I0 TwEditor_Status(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf((char *)s_twStatus, sizeof(s_twStatus), fmt, args);
-    va_end(args);
-}
+#define TwEditor_Status(...) gX_Tools_UI_Status((char *)s_twStatus, \
+    (gX_I32)sizeof(s_twStatus), __VA_ARGS__)
 
 static gX_I0 TwEditor_RefreshFiles(void) {
     s_twFileCount = gX_File_Directory_ListSuffix(GX_TW_EDITOR_DIR, ".txt",
@@ -166,16 +163,13 @@ extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) {
                 }
             }
 
-            ImGui::BeginChild("TwEditorFiles", ImVec2(0, 86), true);
-            if (s_twFileCount == 0) ImGui::TextUnformatted("(no .txt fixtures found)");
-            for (gX_I32 i = 0; i < s_twFileCount; i++) {
-                if (ImGui::Selectable((const char *)s_twFiles[i])) {
-                    snprintf((char *)s_twPath, sizeof(s_twPath), GX_TW_EDITOR_DIR "/%s",
-                             (const char *)s_twFiles[i]);
-                    TwEditor_LoadPath(tw, s_twPath);
-                }
+            gX_I32 picked = gX_Tools_UI_PresetList("TwEditorFiles", 86.0f,
+                "(no .txt fixtures found)", s_twFiles, s_twFileCount);
+            if (picked >= 0) {
+                snprintf((char *)s_twPath, sizeof(s_twPath), GX_TW_EDITOR_DIR "/%s",
+                    (const char *)s_twFiles[picked]);
+                TwEditor_LoadPath(tw, s_twPath);
             }
-            ImGui::EndChild();
             ImGui::SameLine();
             if (ImGui::Button("Refresh")) TwEditor_RefreshFiles();
             ImGui::SameLine();

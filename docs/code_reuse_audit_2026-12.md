@@ -109,3 +109,19 @@ Measured lean after the slice:
 
 The smaller-than-estimated saving reflects linker folding of the previous
 copies; it remains a net win and removes six duplicate loops.
+
+### Shared tool UI list and status (2026-12-04)
+
+The five standalone editors plus Camera Rail now share
+`gX_Tools_UI_PresetList` (child/empty/selectable draw) and
+`gX_Tools_UI_Status` (bounded `vsnprintf`). Path joins, load calls,
+Refresh/Reload and status text stay with each editor, so the inline-list
+workflow is unchanged.
+
+Measured lean after the slice:
+
+- payload **4,185,135 -> 4,184,687 B** (**448 B recovered**)
+- headroom **9,169 -> 9,617 B**
+- BSS unchanged at **2,704,128 B** (+872 B)
+
+Five editor gates and `test_tools_ui_contract.py` pass.

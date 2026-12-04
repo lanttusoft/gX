@@ -36,6 +36,7 @@
 #include "raymath.h"
 
 #include "../imgui/imgui.h"
+#include "../tools_ui.h"
 #include "../tools_ui_scale.h"
 
 #include "../../common/log.h"
@@ -70,12 +71,8 @@ static gX_I32 s_bgeFileCount = 0;
 static gX_I1  s_bgeTraced = 0;
 static gX_I1  s_bgeFilesInit = 0;
 
-static gX_I0 Bge_Status(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf((char *)s_bgeStatus, sizeof(s_bgeStatus), fmt, args);
-    va_end(args);
-}
+#define Bge_Status(...) gX_Tools_UI_Status((char *)s_bgeStatus, \
+    (gX_I32)sizeof(s_bgeStatus), __VA_ARGS__)
 
 static gX_I0 Bge_RefreshFiles(void) {
     s_bgeFileCount = gX_File_Directory_ListSuffix(GX_BGE_DIR, ".json",
@@ -133,16 +130,13 @@ extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0) {
             if (ImGui::Button("Load .json")) Bge_Load(bg, s_bgePath);
             ImGui::SameLine();
             if (ImGui::Button("Save .json")) Bge_Save(bg, s_bgePath);
-            ImGui::BeginChild("BgeFiles", ImVec2(0, 66), true);
-            if (s_bgeFileCount == 0) ImGui::TextUnformatted("(no background presets found)");
-            for (gX_I32 i = 0; i < s_bgeFileCount; i++) {
-                if (ImGui::Selectable((const char *)s_bgeFiles[i])) {
-                    snprintf((char *)s_bgePath, sizeof(s_bgePath), GX_BGE_DIR "/%s",
-                             (const char *)s_bgeFiles[i]);
-                    Bge_Load(bg, s_bgePath);
-                }
+            gX_I32 picked = gX_Tools_UI_PresetList("BgeFiles", 66.0f,
+                "(no background presets found)", s_bgeFiles, s_bgeFileCount);
+            if (picked >= 0) {
+                snprintf((char *)s_bgePath, sizeof(s_bgePath), GX_BGE_DIR "/%s",
+                    (const char *)s_bgeFiles[picked]);
+                Bge_Load(bg, s_bgePath);
             }
-            ImGui::EndChild();
             ImGui::SameLine();
             if (ImGui::Button("Refresh")) Bge_RefreshFiles();
 

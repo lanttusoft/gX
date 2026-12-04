@@ -38,6 +38,7 @@
 #include "raymath.h"
 
 #include "../imgui/imgui.h"
+#include "../tools_ui.h"
 #include "../tools_ui_scale.h"
 
 #include "../../common/log.h"
@@ -80,12 +81,8 @@ static gX_RendererSky *Skye_Active(void) {
     return (gX_RendererSky *)renderer.sky.data;
 }
 
-static gX_I0 Skye_Status(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vsnprintf((char *)s_skyeStatus, sizeof(s_skyeStatus), fmt, args);
-    va_end(args);
-}
+#define Skye_Status(...) gX_Tools_UI_Status((char *)s_skyeStatus, \
+    (gX_I32)sizeof(s_skyeStatus), __VA_ARGS__)
 
 static gX_I0 Skye_RefreshFiles(void) {
     s_skyeFileCount = gX_File_Directory_ListSuffix(GX_SKYE_DIR, ".json",
@@ -197,16 +194,13 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                     Skye_Status("SAVE FAILED -> %s", s_skyePath);
                 }
             }
-            ImGui::BeginChild("SkyeFiles", ImVec2(0, 66), true);
-            if (s_skyeFileCount == 0) ImGui::TextUnformatted("(no sky presets found)");
-            for (gX_I32 i = 0; i < s_skyeFileCount; i++) {
-                if (ImGui::Selectable((const char *)s_skyeFiles[i])) {
-                    snprintf((char *)s_skyePath, sizeof(s_skyePath), GX_SKYE_DIR "/%s",
-                             (const char *)s_skyeFiles[i]);
-                    Skye_Load(sky, s_skyePath);
-                }
+            gX_I32 picked = gX_Tools_UI_PresetList("SkyeFiles", 66.0f,
+                "(no sky presets found)", s_skyeFiles, s_skyeFileCount);
+            if (picked >= 0) {
+                snprintf((char *)s_skyePath, sizeof(s_skyePath), GX_SKYE_DIR "/%s",
+                    (const char *)s_skyeFiles[picked]);
+                Skye_Load(sky, s_skyePath);
             }
-            ImGui::EndChild();
             ImGui::SameLine();
             if (ImGui::Button("Refresh")) Skye_RefreshFiles();
         }
