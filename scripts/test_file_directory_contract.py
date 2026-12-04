@@ -20,6 +20,11 @@ EDITORS = {
     "src/tools/synth/wavetable_editor.cpp": ".f32",
     "src/tools/tour/rail_editor.cpp": ".json",
 }
+READ_TEXT_CALLERS = [
+    "src/renderer/gfx/weather.c",
+    "src/renderer/gfx/particle.c",
+    "src/renderer/gfx/splat.c",
+]
 
 
 class FileDirectoryContract(unittest.TestCase):
@@ -49,6 +54,16 @@ class FileDirectoryContract(unittest.TestCase):
                              f"{path} still has a copied suffix loop")
             self.assertNotIn("gX_File_Directory listing;", source,
                              f"{path} still lists directly")
+
+    def test_shared_text_read_replaces_shader_copies(self):
+        self.assertIn("gX_File_ReadText", self.header)
+        self.assertIn("gX_File_ReadText", self.source)
+        self.assertIn("src[nread] = '\\0';", self.source)
+        self.assertIn("if (outLen) *outLen = len;", self.source)
+        for path in READ_TEXT_CALLERS:
+            source = (ROOT / path).read_text()
+            self.assertIn("gX_File_ReadText(", source, path)
+            self.assertNotIn("_ReadFile(", source, path)
 
 
 if __name__ == "__main__":

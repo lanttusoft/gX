@@ -52,6 +52,35 @@ gX_I1 gX_FileData_Save(const gX_I8 *fileName, gX_I0 *data, gX_I32 dataSize) {
     return (gX_I1)SaveFileData(fileName, data, dataSize);
 }
 
+gX_I8 *gX_File_ReadText(const gX_I8 *path, gX_I64 *outLen)
+{
+    if (!path || !path[0]) return NULL;
+    FILE *fp = fopen((const char *)path, "rb");
+    if (!fp) {
+        gX_TraceLog(gX_LOG_ERROR, "FILE: text not found: %s", path);
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return NULL;
+    }
+    gX_I64 len = (gX_I64)ftell(fp);
+    if (len < 0 || fseek(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return NULL;
+    }
+    gX_I8 *src = (gX_I8 *)malloc((size_t)len + 1u);
+    if (!src) {
+        fclose(fp);
+        return NULL;
+    }
+    size_t nread = fread(src, 1, (size_t)len, fp);
+    src[nread] = '\0';
+    fclose(fp);
+    if (outLen) *outLen = len;
+    return src;
+}
+
 gX_I32 gX_File_Rename(const gX_I8 *fileName, const gX_I8 *fileRename) {
     gX_I32 result = rename(fileName, fileRename);
     if (result != 0) {

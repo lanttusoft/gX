@@ -140,3 +140,19 @@ Measured BSS after the slice:
 
 `gfx-preset-external-check`, `gfx-editor-layout-check`,
 `editor-input-check` and `gfx-editor-guide-check` pass.
+
+### Shared text read (2026-12-04)
+
+`gX_File_ReadText` replaces the three identical weather/particle/splat
+fopen/seek/malloc/read/NUL helpers. Oracle, CSS and shader-compiler readers
+keep their distinct contracts.
+
+Measured lean after the slice:
+
+- payload **4,184,687 -> 4,184,559 B** (**128 B recovered**)
+- headroom **9,617 -> 9,745 B**
+- BSS unchanged at **2,702,560 B** (+2,440 B)
+
+The helper overhead consumed most of the three-copy saving, but the duplicate
+read implementations are gone. `splat-check`, `particle-velocity-check`,
+`snow-check`, `rain-check` and `fogsprite-check` pass.

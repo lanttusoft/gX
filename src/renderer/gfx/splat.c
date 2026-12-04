@@ -45,6 +45,7 @@
 #include "../../rhi/gl_state.h"
 
 #include "../../common/log.h"
+#include "../../wrappers/file.h"
 #include "../../common/macros.h"
 #include "../../common/profiler.h"
 #include "../../common/path.h"
@@ -59,22 +60,6 @@ static gX_F32 Splat_NextRandom(gX_RendererGFX_Splat *splat)
 }
 
 //opencode: read shader source from file into heap-allocated buffer.
-static gX_I8 *Splat_ReadFile(const gX_I8 *path, gX_I64 *outLen)
-{
-    FILE *fp = fopen(path, "rb");
-    if (!fp) { gX_TraceLog_GFX(gX_LOG_ERROR, "Shader not found: %s", path); return NULL; }
-    fseek(fp, 0, SEEK_END);
-    gX_I64 len = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    gX_I8 *src = (gX_I8*)malloc((size_t)(len + 1));
-    if (!src) { fclose(fp); return NULL; }
-    size_t nread = fread(src, 1, (size_t)len, fp);
-    src[nread] = '\0';
-    fclose(fp);
-    if (outLen) *outLen = len;
-    return src;
-}
-
 //opencode: fibonacci-sphere shell with seeded jitter — normal-mapped colors.
 static gX_I0 Splat_BuildCloud(gX_RendererGFX_Splat *splat)
 {
@@ -210,8 +195,8 @@ gX_I0 gX_RendererGFX_Splat_Update(gX_RendererGFX *gfx)
         gX_I8 fragPath[gX_GFX_PATH_BUFFER];
         snprintf(vertPath, sizeof(vertPath), "%s", GX_PATH("shader", "gfx_splat.vert"));
         snprintf(fragPath, sizeof(fragPath), "%s", GX_PATH("shader", "gfx_splat.frag"));
-        gX_I8 *vertSrc = Splat_ReadFile(vertPath, NULL);
-        gX_I8 *fragSrc = Splat_ReadFile(fragPath, NULL);
+        gX_I8 *vertSrc = gX_File_ReadText(vertPath, NULL);
+        gX_I8 *fragSrc = gX_File_ReadText(fragPath, NULL);
         if (vertSrc && fragSrc)
         {
             gX_I8 errorLog[1024] = {0};

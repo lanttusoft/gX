@@ -46,6 +46,7 @@
 #include "../../camera.h"
 
 #include "../../common/log.h"
+#include "../../wrappers/file.h"
 #include "../../common/macros.h"
 #include "../../common/profiler.h"
 #include "../../common/path.h"
@@ -59,22 +60,6 @@
 #define PARTICLE_BYTES  (PARTICLE_FLOATS * sizeof(gX_F32))
 
 //opencode: read shader source from file into heap-allocated buffer
-static gX_I8 *gX_Particle_ReadFile(const gX_I8 *path, gX_I64 *outLen)
-{
-    FILE *fp = fopen(path, "rb");
-    if (!fp) { gX_TraceLog_GFX(gX_LOG_ERROR, "Shader not found: %s", path); return NULL; }
-    fseek(fp, 0, SEEK_END);
-    gX_I64 len = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    gX_I8 *src = (gX_I8*)malloc((size_t)(len + 1));
-    if (!src) { fclose(fp); return NULL; }
-    size_t nread = fread(src, 1, (size_t)len, fp);
-    src[nread] = '\0';
-    fclose(fp);
-    if (outLen) *outLen = len;
-    return src;
-}
-
 //opencode: emitter API — heap management
 gX_I32 gX_RendererGFX_Emitter_Add(gX_RendererGFX *gfx)
 {
@@ -166,7 +151,7 @@ gX_I0 gX_RendererGFX_Particle_Update(gX_RendererGFX *gfx)
         p->computeProg = 0;
         if (gX_GL.hasCompute) {
             snprintf(cpath, sizeof(cpath), "%s", GX_PATH("shader", "gfx_particle_update.glsl"));
-            gX_I8 *csrc = gX_Particle_ReadFile(cpath, NULL);
+            gX_I8 *csrc = gX_File_ReadText(cpath, NULL);
             if (csrc) {
                 gX_I8 errorLog[1024] = {0};
                 p->computeProg = gX_RHI_Shader_Compile_Compute(csrc, "particle_compute", errorLog, sizeof(errorLog));
@@ -188,10 +173,10 @@ gX_I0 gX_RendererGFX_Particle_Update(gX_RendererGFX *gfx)
         //   errors (430 has no legacy spelling), and the draw path already
         //   no-ops without programs, so skip silently like the compute load.
         if (gX_GL.hasSSBO) {
-            gX_I8 *vsrc = gX_Particle_ReadFile(vpath, NULL);
-            gX_I8 *fsrc = gX_Particle_ReadFile(fpath, NULL);
-            gX_I8 *velocityVsrc = gX_Particle_ReadFile(velocityVpath, NULL);
-            gX_I8 *velocityFsrc = gX_Particle_ReadFile(velocityFpath, NULL);
+            gX_I8 *vsrc = gX_File_ReadText(vpath, NULL);
+            gX_I8 *fsrc = gX_File_ReadText(fpath, NULL);
+            gX_I8 *velocityVsrc = gX_File_ReadText(velocityVpath, NULL);
+            gX_I8 *velocityFsrc = gX_File_ReadText(velocityFpath, NULL);
             if (vsrc && fsrc) {
                 gX_I8 errorLog[1024] = {0};
                 p->renderProg = gX_RHI_Shader_Compile(vsrc, NULL, fsrc, "particle_render", errorLog, sizeof(errorLog));

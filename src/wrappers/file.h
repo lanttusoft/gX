@@ -39,6 +39,9 @@ gX_I0 gX_FileData_Unload(gX_U8 *data);
 gX_I1 gX_FileData_Save(const gX_I8 *fileName, gX_I0 *data, gX_I32 dataSize);
 
 gX_I32 gX_File_Rename(const gX_I8 *fileName, const gX_I8 *fileRename);
+//ai: GX-I189 — shared heap text read for shader/source files. Returns a
+//    NUL-terminated malloc buffer; caller frees it.
+gX_I8 *gX_File_ReadText(const gX_I8 *path, gX_I64 *outLen);
 
 //ai: directory listing (names, no subdirs) — backend-aware so call sites
 //   never include <dirent.h> directly (raylib bundles a Win32 dirent that

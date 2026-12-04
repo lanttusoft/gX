@@ -43,6 +43,7 @@
 #include "../../rhi/gl_state.h"
 
 #include "../../common/log.h"
+#include "../../wrappers/file.h"
 #include "../../common/macros.h"
 #include "../../common/profiler.h"
 #include "../../common/path.h"
@@ -57,22 +58,6 @@ static gX_F32 Weather_NextRandom(gX_RendererGFX_Weather *weather)
 }
 
 //opencode: read shader source from file into heap-allocated buffer.
-static gX_I8 *Weather_ReadFile(const gX_I8 *path, gX_I64 *outLen)
-{
-    FILE *fp = fopen(path, "rb");
-    if (!fp) { gX_TraceLog_GFX(gX_LOG_ERROR, "Shader not found: %s", path); return NULL; }
-    fseek(fp, 0, SEEK_END);
-    gX_I64 len = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    gX_I8 *src = (gX_I8*)malloc((size_t)(len + 1));
-    if (!src) { fclose(fp); return NULL; }
-    size_t nread = fread(src, 1, (size_t)len, fp);
-    src[nread] = '\0';
-    fclose(fp);
-    if (outLen) *outLen = len;
-    return src;
-}
-
 //ai: retain the authored world floor while adapting the visible spawning band to eye height.
 static gX_I0 Weather_VerticalBand(gX_RendererGFX_Weather *weather, gX_F32 *Bottom, gX_F32 *Top)
 {
@@ -439,8 +424,8 @@ gX_I0 gX_RendererGFX_Weather_Update(gX_RendererGFX *gfx)
         gX_I8 fragPath[gX_GFX_PATH_BUFFER];
         snprintf(vertPath, sizeof(vertPath), "%s", GX_PATH("shader", "gfx_weather.vert"));
         snprintf(fragPath, sizeof(fragPath), "%s", GX_PATH("shader", "gfx_weather.frag"));
-        gX_I8 *vertSrc = Weather_ReadFile(vertPath, NULL);
-        gX_I8 *fragSrc = Weather_ReadFile(fragPath, NULL);
+        gX_I8 *vertSrc = gX_File_ReadText(vertPath, NULL);
+        gX_I8 *fragSrc = gX_File_ReadText(fragPath, NULL);
         if (vertSrc && fragSrc)
         {
             gX_I8 errorLog[1024] = {0};
@@ -531,8 +516,8 @@ gX_I0 gX_RendererGFX_Weather_Update(gX_RendererGFX *gfx)
         gX_I8 rainFragPath[gX_GFX_PATH_BUFFER];
         snprintf(rainVertPath, sizeof(rainVertPath), "%s", GX_PATH("shader", "gfx_rain.vert"));
         snprintf(rainFragPath, sizeof(rainFragPath), "%s", GX_PATH("shader", "gfx_rain.frag"));
-        gX_I8 *rainVertSrc = Weather_ReadFile(rainVertPath, NULL);
-        gX_I8 *rainFragSrc = Weather_ReadFile(rainFragPath, NULL);
+        gX_I8 *rainVertSrc = gX_File_ReadText(rainVertPath, NULL);
+        gX_I8 *rainFragSrc = gX_File_ReadText(rainFragPath, NULL);
         if (rainVertSrc && rainFragSrc)
         {
             gX_I8 errorLog[1024] = {0};
@@ -586,8 +571,8 @@ gX_I0 gX_RendererGFX_Weather_Update(gX_RendererGFX *gfx)
         gX_I8 fogFragPath[gX_GFX_PATH_BUFFER];
         snprintf(fogVertPath, sizeof(fogVertPath), "%s", GX_PATH("shader", "gfx_fogsprite.vert"));
         snprintf(fogFragPath, sizeof(fogFragPath), "%s", GX_PATH("shader", "gfx_fogsprite.frag"));
-        gX_I8 *fogVertSrc = Weather_ReadFile(fogVertPath, NULL);
-        gX_I8 *fogFragSrc = Weather_ReadFile(fogFragPath, NULL);
+        gX_I8 *fogVertSrc = gX_File_ReadText(fogVertPath, NULL);
+        gX_I8 *fogFragSrc = gX_File_ReadText(fogFragPath, NULL);
         if (fogVertSrc && fogFragSrc)
         {
             gX_I8 errorLog[1024] = {0};
