@@ -98,7 +98,12 @@ static gX_F32 FogVolume_CsmValidFar(gX_RendererGFX *gfx)
     gX_I32 count = gfx->fogVolume.csmCopyCount;
     if (count <= 0) return 0.0f;
     gX_I32 sourceCascades = gfx->shadowState.sunCascades;
-    if (sourceCascades > 1 && count < sourceCascades) {
+    //ai: P1-4 — a producer that admitted only a prefix also stops at the
+    //    split before its first missing cascade; do not stretch the last
+    //    admitted map to the far plane.
+    gX_I32 requested = gfx->shadowState.sunRequested;
+    if ((sourceCascades > 0 && count < sourceCascades)
+        || (sourceCascades > 0 && requested > sourceCascades)) {
         gX_I32 splitIndex = count - 1;
         if (splitIndex >= 0 && splitIndex < 3)
             return gfx->csm.splits[splitIndex];
@@ -350,11 +355,11 @@ gX_I0 gX_RendererGFX_FogVolume_TraceShadowAdmission(gX_RendererGFX *gfx)
     for (gX_I32 n = 0; n < GX_FOGVOL_MAX_POINT_LIGHTS; n++)
         if (gfx->fogVolume.ptShadowTiles[n * 4 + 3] >= 0.5f) tiles++;
     gX_TraceLog_GFX(gX_LOG_NOTICE,
-        "FOG_SHADOW: frame=%llu csm=%d requested=%d valid_far=%.1f "
+        "FOG_SHADOW: frame=%llu csm=%d source=%d requested=%d valid_far=%.1f "
         "tiles=%d tile0=(%.3f,%.1f,%.0f,%.0f)",
         (unsigned long long)frame, gfx->fogVolume.csmCopyCount,
-        gfx->csm.cascadeCount, (gX_F64)gfx->fogVolume.csmCopyValidFar,
-        tiles,
+        gfx->shadowState.sunCascades, gfx->csm.cascadeCount,
+        (gX_F64)gfx->fogVolume.csmCopyValidFar, tiles,
         (gX_F64)gfx->fogVolume.ptShadowTiles[0],
         (gX_F64)gfx->fogVolume.ptShadowTiles[1],
         (gX_F64)gfx->fogVolume.ptShadowTiles[2],

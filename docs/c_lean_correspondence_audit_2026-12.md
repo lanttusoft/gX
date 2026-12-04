@@ -143,6 +143,18 @@ accepted. Inject a far-layer and a single-face failure, then assert producer
 stamps and both surface/fog admission. Keep a neighboring valid slot as the
 positive control.
 
+**Fixed (2026-12-04):** sun/CSM publishes only an accepted cascade prefix (or no
+map); each layer requires a complete target, no validation-rejected draw and a
+successful render before it joins the prefix. Point slots are stamped only
+after all six faces (legacy) or the layered submission are accepted, and the
+stamp is cleared before a rewrite. `sunRequested` keeps a prefix from being
+stretched to the far plane by fog. Controls: `GX_T_SHADOW_FAIL_SUN_LAYER`,
+`GX_T_SHADOW_FAIL_POINT_SLOT`, `GX_T_SHADOW_FAIL_POINT_FACE`;
+`shadow-admission-check` rejects the far cascade (prefix 2), rejects cascade 0
+(no map), and fails one face of one of two point lights while the neighboring
+slot stays admitted. Surface `cascades/surface`, fog `csm/source/valid_far` and
+the point `slots` mask are asserted.
+
 ## P1 — other correspondence and gate gaps
 
 ### P1-5. Direct LDR exists, but the image gate need not exercise it

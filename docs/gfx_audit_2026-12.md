@@ -67,6 +67,14 @@ and the composite checks that flag. `ssr-hiz-route-check` adds warm-A/cut-B
 skip, fail-level and march-reject arms; all three skip the composite at frame
 20 and recover at 21.
 
+**P1-4 fixed (2026-12-04):** sun/CSM publishes only the accepted cascade
+prefix, or no map when cascade 0 fails; point slots publish only after all six
+faces or the layered pass are accepted, and a failed rewrite clears the slot
+stamp. Each layer checks target completeness and draw-validation rejection.
+`shadow-admission-check` adds far-cascade, first-cascade and single-face arms,
+asserting surface `cascades/surface`, fog `csm/source/valid_far`, the point slot
+mask, and a valid neighboring slot.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |

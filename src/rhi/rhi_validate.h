@@ -70,6 +70,11 @@ gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program);
 // g_rhiValidateStrict is set and a check failed.
 gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label);
 
+//ai: P1-4 — monotonic count of draws actually skipped by validation. Shadow
+//    producers snapshot it around one layer/face and publish only when the
+//    layer produced no rejected submissions.
+gX_U32 gX_RHI_Validate_DrawRejects(void);
+
 //ai: GX-I171 — sampler/target/format checks are debug-only. The cache is
 //    invalidated by RHI texture/sampler binds, sampler-uniform uploads and
 //    program deletion, so a clean state is not re-queried on every draw.

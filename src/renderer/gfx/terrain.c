@@ -869,9 +869,18 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
                         //   interval gate (PCF result provably inside
                         //   [rest+0.5*sun, rest+sun]); unknown = skip.
                         gX_I32 tap = 0;
-                        if (gfx->state.ENABLE_SHADOWS)
-                            tap = Terrain_ShadowTap(gfx->csm.vps, gfx->csm.splits,
-                                gfx->csm.cascadeCount, &gfx->sun.camera.viewProjection,
+                        //ai: P1-4 — the CPU oracle consumes the admitted
+                        //    tuple, never the requested cascade count.
+                        const gX_Matrix *tapVps = gfx->csm.vps;
+                        gX_I32 tapCascades = 0;
+                        if (gX_RendererGFX_Shadow_FrameCurrent(
+                                gfx->shadowState.sunFrame, maindata.frameCount)) {
+                            tapVps = gfx->shadowState.sunVP;
+                            tapCascades = gfx->shadowState.sunCascades;
+                        }
+                        if (gfx->state.ENABLE_SHADOWS && tapCascades > 0)
+                            tap = Terrain_ShadowTap(tapVps, gfx->csm.splits,
+                                tapCascades, &gfx->sun.camera.viewProjection,
                                 camera.frustum.near, camera.frustum.far,
                                 shArr, shW, shH, shLayers, shMap0, sh0W, sh0H,
                                 got, phit);

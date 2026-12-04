@@ -1488,8 +1488,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/shadow_admission_check.py", "scripts/test_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx.c", "src/renderer/gfx.h", "src/renderer/gfx/light.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
-description = "Forward sun/CSM and point shadow sampling requires this frame's producer write; skipped producers fall back lit and CSM without storage uses the single-map VP/count."
+inputs = ["scripts/shadow_admission_check.py", "scripts/test_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/terrain.c", "src/renderer/gfx.c", "src/renderer/gfx.h", "src/renderer/gfx/light.h", "src/rhi/rhi_validate.c", "src/rhi/rhi_validate.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+description = "Forward sun/CSM and point shadow sampling requires this frame's accepted producer write; skipped producers fall back lit, failed layers publish only an accepted prefix/no map, and CSM without storage uses the single-map VP/count."
 
 #ai: GX-I174 — terrain consumes the validated sun/CSM tuple, not requested state.
 [gate.terrain-shadow]

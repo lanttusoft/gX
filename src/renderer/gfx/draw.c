@@ -66,6 +66,7 @@
 #include "../../rhi/rhi_state.h"
 #include "../../rhi/rhi_tex.h"
 #include "../../rhi/rhi_buffer_audit.h"
+#include "../../rhi/rhi_validate.h"
 #include "../../rhi/batch.h"
 #include "reflection_plane.h"
 #include "rt_helpers.h"
@@ -571,6 +572,28 @@ static gX_I1 gfx_shadow_skip_from(const char *name)
     return maindata.frameCount >= (gX_U64)strtoull((const char *)value, NULL, 10);
 }
 
+//ai: P1-4 test hook — index of the cascade/face/slot the producer must treat
+//    as rejected. Unset or negative means no injected failure.
+static gX_I32 gfx_shadow_fail_index(const char *name)
+{
+    const gX_I8 *value = getenv(name);
+    if (!value || !value[0]) return -1;
+    return (gX_I32)strtol((const char *)value, NULL, 10);
+}
+
+//ai: P1-4 — a layer is publishable only when its target is complete. The
+//    caller's FBO is restored so the check cannot redirect later work.
+static gX_I1 gfx_shadow_fbo_complete(gX_U32 fbo)
+{
+    if (fbo == 0) return 0;
+    gX_I32 previous = 0;
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &previous);
+    gX_RHI_BindFBO(fbo);
+    gX_I1 complete = gX_RHI_FBO_IsComplete();
+    gX_RHI_BindFBO((gX_U32)previous);
+    return complete;
+}
+
 //opencode: point light shadow cubemap depth pass (6 faces, raw OpenGL)
 static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX_Light *light)
 {
@@ -593,6 +616,15 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
         (gX_F64)light->pos.x, (gX_F64)light->pos.y, (gX_F64)light->pos.z,
         light->shadowSize);
     if (!gfx->pointDepth.shader.loaded || gfx->pointDepth.shader.shader.id == 0) return;
+
+    //ai: P1-4 — this slot is published only after all six faces (or the one
+    //    layered submission) are accepted. Clear a same-frame stamp first so
+    //    a failed rewrite cannot leave an earlier admission standing.
+    const gX_I32 failSlot = gfx_shadow_fail_index("GX_T_SHADOW_FAIL_POINT_SLOT");
+    const gX_I32 failFace = gfx_shadow_fail_index("GX_T_SHADOW_FAIL_POINT_FACE");
+    const gX_I1 forcedFail = failFace >= 0
+        && (failSlot < 0 || failSlot == (gX_I32)lightIdx);
+    gfx->shadowState.pointFrame[lightIdx] = 0;
 
     gX_U32 prevFbo = gX_RHI_GetDrawFBO();
     gX_RHI_UnbindFBO();
@@ -622,7 +654,11 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
                 "LAYERED_SHADOWS: active — six point-shadow faces in one instanced pass");
             layeredLogged = 1;
         }
+        gX_I1 accepted = !forcedFail;
+        gX_U32 rejects = gX_RHI_Validate_DrawRejects();
         gX_RHI_FBO_AttachLayeredDepth(light->shadowDepth.id);
+        if (accepted && !gfx_shadow_fbo_complete(light->shadowFboID))
+            accepted = 0;
         gX_RHI_Shader_Use(gfx->pointDepth.shader.shader.id);
         if (gfx->pointDepth.lightPosLoc >= 0)
             gX_Shader_SetValue_V3(gfx->pointDepth.shader.shader,
@@ -676,20 +712,47 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
         if (gfx->pointDepth.layeredLoc >= 0)
             gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
                 gfx->pointDepth.layeredLoc, 0);
+        if (accepted && gX_RHI_Validate_DrawRejects() != rejects)
+            accepted = 0;
         gX_RHI_UnbindFBO();
         gX_RHI_BindFBO(prevFbo);
         gX_GL_State_Pop();
-        gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;
+        if (accepted) {
+            gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;
+        } else {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "POINT_SHADOW_BUILD: frame=%llu slot=%u layered=1 accepted=0",
+                (unsigned long long)maindata.frameCount, lightIdx);
+        }
         return;
     }
 
+    gX_I1 accepted = !forcedFail;
+    gX_I32 failedFace = -1;
     for (int face = 0; face < 6; face++)
     {
+        if (forcedFail && face == failFace) {
+            accepted = 0;
+            failedFace = face;
+            break;
+        }
         //opencode: attach the (lightIdx*6+face) array layer as the depth target
         gX_RHI_FBO_AttachLayer(light->shadowDepth.id, gX_RHI_DEPTH_ATTACHMENT, 0,
             lightIdx * 6u + (gX_U32)face);
+        if (!gfx_shadow_fbo_complete(light->shadowFboID)) {
+            accepted = 0;
+            failedFace = face;
+            break;
+        }
 
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+        if (gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+            accepted = 0;
+            failedFace = face;
+            break;
+        }
+        gX_U32 rejects = gX_RHI_Validate_DrawRejects();
 
         //opencode: activate the point depth shader BEFORE uniform uploads —
         //   glUniform* targets the CURRENT program; with none active the
@@ -754,6 +817,11 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
             md2.transform = saveT;
         }
         gX_Batch_Flush();
+        if (gX_RHI_Validate_DrawRejects() != rejects) {
+            accepted = 0;
+            failedFace = face;
+            break;
+        }
     }
 
     //opencode: restore the main shader into the shared materials — the attach
@@ -771,7 +839,13 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
     gX_RHI_UnbindFBO();
     gX_RHI_BindFBO(prevFbo);
     gX_GL_State_Pop();
-    gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;
+    if (accepted) {
+        gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;
+    } else {
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "POINT_SHADOW_BUILD: frame=%llu slot=%u layered=0 accepted=0 face=%d",
+            (unsigned long long)maindata.frameCount, lightIdx, failedFace);
+    }
 }
 
 //opencode: v0.3-M4 — SSGI gather pass (experimental, GX_SSGI=1)
@@ -1104,6 +1178,10 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             gX_TraceLog(gX_LOG_WARNING, "gfx:shadow: shadow map RT not ready");
             return;
         }
+        //ai: P1-4 — a failed layer publishes only the accepted prefix; layer
+        //    zero failing publishes no sun map at all.
+        const gX_I32 failLayer = gfx_shadow_fail_index(
+            "GX_T_SHADOW_FAIL_SUN_LAYER");
         //opencode: CSM-aware shadow depth pass. Cascade 0 renders into the
         //   regular sun shadow map (the shader samples shadowMap for layer 0);
         //   cascades 1..N-1 render into 2D-array layers 1..N-1.
@@ -1123,18 +1201,35 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
 
             gX_I32 count = gfx->csm.cascadeCount;
             if (count > 4) count = 4;
+            gX_I32 admitted = 0;
+            gX_I1 ok = failLayer != 0;
 
             gfx->first.rt = gfx->sun.camera.map;
             gfx->sun.camera.size = gfx->csm.frustumSizes[0];
             gfx->sun.camera.near = 0.1f;
             gfx->sun.camera.far = gfx->csm.frustumSizes[0] * 4.0f;
             gX_RendererGFX_Light_Update(gfx, &gfx->sun);
-            gX_RendererGFX_Render_Draw(&gfx->first, gfx);
-            gfx->csm.vps[0] = gfx->sun.camera.viewProjection;
+            if (ok && !gfx_shadow_fbo_complete(gfx->sun.camera.map->id))
+                ok = 0;
+            if (ok)
+            {
+                gX_U32 rejects = gX_RHI_Validate_DrawRejects();
+                gX_RendererGFX_Render_Draw(&gfx->first, gfx);
+                if (gX_RHI_Validate_DrawRejects() != rejects) ok = 0;
+            }
+            if (ok)
+            {
+                gfx->csm.vps[0] = gfx->sun.camera.viewProjection;
+                admitted = 1;
+            }
 
             //opencode: cascades 1..N-1 render into array layers via the shared FBO
-            for (gX_I32 ci = 1; ci < count; ci++)
+            for (gX_I32 ci = 1; ok && ci < count; ci++)
             {
+                if (ci == failLayer) {
+                    ok = 0;
+                    break;
+                }
                 gfx->sun.camera.size = gfx->csm.frustumSizes[ci];
                 gfx->sun.camera.near = 0.1f;
                 gfx->sun.camera.far = gfx->csm.frustumSizes[ci] * 4.0f;
@@ -1144,9 +1239,19 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                 gfx->first.rt = gfx->sun.camera.map;
                 gX_RHI_BindFBO(gfx->csm.fboId);
                 gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, ci);
+                if (!gfx_shadow_fbo_complete(gfx->csm.fboId)) {
+                    ok = 0;
+                    break;
+                }
+                gX_U32 rejects = gX_RHI_Validate_DrawRejects();
                 gX_RendererGFX_Render_Draw(&gfx->first, gfx);
+                if (gX_RHI_Validate_DrawRejects() != rejects) {
+                    ok = 0;
+                    break;
+                }
 
                 gfx->csm.vps[ci] = gfx->sun.camera.viewProjection;
+                admitted = ci + 1;
             }
 
             gfx->sun.camera.size = savedSize;
@@ -1156,20 +1261,56 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             gfx->sun.camera.map = savedRT;
             gfx->first.rt = savedFirstRT;
 
-            gfx->shadowState.sunFrame = maindata.frameCount;
-            gfx->shadowState.sunCascades = count;
-            for (gX_I32 ci = 0; ci < count; ci++)
-                gfx->shadowState.sunVP[ci] = gfx->csm.vps[ci];
+            gfx->shadowState.sunRequested = count;
+            if (admitted > 0)
+            {
+                gfx->shadowState.sunFrame = maindata.frameCount;
+                gfx->shadowState.sunCascades = admitted;
+                for (gX_I32 ci = 0; ci < admitted; ci++)
+                    gfx->shadowState.sunVP[ci] = gfx->csm.vps[ci];
+            }
+            else
+            {
+                gfx->shadowState.sunFrame = 0;
+                gfx->shadowState.sunCascades = 0;
+            }
+            if (failLayer >= 0 || !ok || getenv("GX_T_SHADOW_BUILD_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "SUN_SHADOW_BUILD: frame=%llu accepted=%d admitted=%d requested=%d fail_layer=%d",
+                    (unsigned long long)maindata.frameCount, (gX_I32)ok,
+                    admitted, count, failLayer);
 
             GX_PROFILE_ZONE_END("gfx:csm_shadow");
         }
         else
         {
             GX_PROFILE_ZONE_BEGIN("gfx:shadow");
-            gX_RendererGFX_Render_Draw(&gfx->first, gfx); // sun shadow map (single cascade)
-            gfx->shadowState.sunFrame = maindata.frameCount;
-            gfx->shadowState.sunCascades = 1;
-            gfx->shadowState.sunVP[0] = gfx->sun.camera.viewProjection;
+            gX_I1 ok = failLayer != 0;
+            if (ok && !gfx_shadow_fbo_complete(gfx->sun.camera.map->id))
+                ok = 0;
+            if (ok)
+            {
+                gX_U32 rejects = gX_RHI_Validate_DrawRejects();
+                gX_RendererGFX_Render_Draw(&gfx->first, gfx); // sun shadow map (single cascade)
+                if (gX_RHI_Validate_DrawRejects() != rejects) ok = 0;
+            }
+            gfx->shadowState.sunRequested = 1;
+            if (ok)
+            {
+                gfx->shadowState.sunFrame = maindata.frameCount;
+                gfx->shadowState.sunCascades = 1;
+                gfx->shadowState.sunVP[0] = gfx->sun.camera.viewProjection;
+            }
+            else
+            {
+                gfx->shadowState.sunFrame = 0;
+                gfx->shadowState.sunCascades = 0;
+            }
+            if (failLayer >= 0 || !ok || getenv("GX_T_SHADOW_BUILD_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "SUN_SHADOW_BUILD: frame=%llu accepted=%d admitted=%d requested=1 fail_layer=%d",
+                    (unsigned long long)maindata.frameCount, (gX_I32)ok,
+                    ok ? 1 : 0, failLayer);
             GX_PROFILE_ZONE_END("gfx:shadow");
         }
     }
@@ -1382,15 +1523,19 @@ gX_I0 gX_RendererGFX_Shadow_TraceAdmission(gX_RendererGFX *gfx)
     gX_I1 sunCurrent = gX_RendererGFX_Shadow_FrameCurrent(
         gfx->shadowState.sunFrame, frame);
     gX_U32 pointCurrent = 0;
+    gX_U32 pointSlots = 0;
     for (gX_U32 pi = 0; pi < gX_GFX_MAX_POINT_SHADOW_LIGHTS; pi++)
         if (gX_RendererGFX_Shadow_FrameCurrent(
-                gfx->shadowState.pointFrame[pi], frame))
+                gfx->shadowState.pointFrame[pi], frame)) {
             pointCurrent++;
+            if (pi < 32) pointSlots |= (1u << pi);
+        }
     gX_TraceLog_GFX(gX_LOG_NOTICE,
-        "SHADOW_ADMIT: frame=%llu sun=%d cascades=%d point=%u requested=%d",
+        "SHADOW_ADMIT: frame=%llu sun=%d cascades=%d surface=%d point=%u slots=%u requested=%d",
         (unsigned long long)frame, sunCurrent ? 1 : 0,
+        sunCurrent ? gfx->shadowState.sunCascades : 0,
         sunCurrent ? gfx->shadowState.sunCascades : 0, pointCurrent,
-        gfx->csm.cascadeCount);
+        pointSlots, gfx->csm.cascadeCount);
 }
 
 //ai: multi-plane receiver helpers. Plane equality uses the same world-space

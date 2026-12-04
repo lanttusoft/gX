@@ -231,6 +231,8 @@ this source beta.
   texture-bind, explicit full-write, feedback, and per-pass lifecycle tracing
   (`GX_GFX_BUFFER_AUDIT`)
 - `gX_RHI_FBO_*` — FBO create/bind/attach/blit (deferred deletes)
+- `gX_RHI_Validate_*` — per-draw validation; strict reject admission and the
+  monotonic draw-reject count consumed by shadow layer acceptance
 <!-- //ai: RC-L4 — chronological event-log access after ring wrap. -->
 - `gX_RHI_EventLog_*` — bounded draw/error breadcrumbs; `Count`/`At`/`Dropped`
   expose chronological order after wrap (`Get` remains the raw array)

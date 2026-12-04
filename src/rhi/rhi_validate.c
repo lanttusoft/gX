@@ -967,10 +967,22 @@ static gX_I1 gX_Validate_DrainPending(const gX_I8 *label)
 }
 
 // ─── Per-draw validation entry point ───
+//ai: P1-4 — shadow layer acceptance consumes this counter instead of
+//    inferring success from the requested target or a retained map.
+static gX_U32 g_drawRejects = 0;
+
+gX_U32 gX_RHI_Validate_DrawRejects(void)
+{
+    return g_drawRejects;
+}
+
 gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label)
 {
     gX_I1 ok = 1;
-    if (!gX_RHI_Debug_AssertThread(label)) return 0;
+    if (!gX_RHI_Debug_AssertThread(label)) {
+        g_drawRejects++;
+        return 0;
+    }
     if (!g_rhiValidateEnabled) return 1;
 
     GLint curProg = 0;
@@ -989,6 +1001,7 @@ gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label)
     if (!gX_RHI_Validate_Samplers(label)) ok = 0;
 
     if (!ok && g_rhiValidateStrict) {
+        g_drawRejects++;
         gX_RHI_Debug_BudgetObserveReject(label);
         gX_TraceLog(gX_LOG_WARNING,
             "RHI_VALIDATE: strict reject before draw '%s'",

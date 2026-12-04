@@ -38,8 +38,8 @@ MIN_DIFF_FRACTION = 0.25
 MAX_MATCH_MEAN = 0.2
 MAX_MATCH_FRACTION = 0.002
 TRACE_RE = re.compile(
-    r"FOG_SHADOW: frame=(\d+) csm=(-?\d+) requested=(-?\d+) "
-    r"valid_far=([-\d.]+) tiles=(\d+) "
+    r"FOG_SHADOW: frame=(\d+) csm=(-?\d+) source=(-?\d+) "
+    r"requested=(-?\d+) valid_far=([-\d.]+) tiles=(\d+) "
     r"tile0=\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)")
 
 
@@ -145,10 +145,12 @@ def admission(log):
     matches = TRACE_RE.findall(log or "")
     if not matches:
         raise RuntimeError("no FOG_SHADOW trace")
-    frame, csm, requested, valid_far, tiles, u0, far, layer, has = matches[-1]
+    frame, csm, source, requested, valid_far, tiles, u0, far, layer, has = \
+        matches[-1]
     return {
         "frame": int(frame),
         "csm": int(csm),
+        "source": int(source),
         "requested": int(requested),
         "valid_far": float(valid_far),
         "tiles": int(tiles),

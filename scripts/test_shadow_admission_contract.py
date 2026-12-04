@@ -41,33 +41,60 @@ int main(void) {
 
     def test_producer_stamps_only_after_writes(self):
         draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
-        self.assertGreaterEqual(
-            draw.count("gfx->shadowState.pointFrame[lightIdx] = "
-                       "maindata.frameCount;"), 2)
-        layered = draw.index("gfx->shadowState.pointFrame[lightIdx] = "
-                             "maindata.frameCount;")
-        self.assertGreater(
-            layered,
-            draw.index("if (layered) {", draw.index(
-                "gX_RendererGFX_PointShadow_Draw")))
-        csm = draw.index("gfx->shadowState.sunCascades = count;")
+        stamp = "gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;"
+        self.assertGreaterEqual(draw.count(stamp), 2)
+        start = draw.index("gX_RendererGFX_PointShadow_Draw")
+        layered = draw.index(stamp, start)
+        self.assertGreater(layered, draw.index("if (accepted) {", start))
+        legacy = draw.index(stamp, layered + len(stamp))
+        self.assertGreater(legacy, draw.rindex("if (accepted) {", start, legacy))
+        csm = draw.index("gfx->shadowState.sunCascades = admitted;")
         self.assertGreater(
             csm,
             draw.rindex("gX_RendererGFX_Render_Draw(&gfx->first, gfx);",
                         draw.index("gX_RendererGFX_Draw_Shadow"),
                         csm))
+        self.assertIn("gfx->shadowState.sunCascades = 0;", draw)
         single = draw.index("gfx->shadowState.sunCascades = 1;")
         self.assertGreater(
             single,
             draw.index("gX_RendererGFX_Render_Draw(&gfx->first, gfx);",
                        draw.index("GX_PROFILE_ZONE_BEGIN(\"gfx:shadow\")")))
+        for token in ("GX_T_SHADOW_FAIL_SUN_LAYER",
+                      "GX_T_SHADOW_FAIL_POINT_SLOT",
+                      "GX_T_SHADOW_FAIL_POINT_FACE",
+                      "gfx_shadow_fbo_complete",
+                      "gX_RHI_Validate_DrawRejects",
+                      "SUN_SHADOW_BUILD", "POINT_SHADOW_BUILD"):
+            self.assertIn(token, draw)
         self.assertIn('gfx_shadow_skip_from("GX_T_SHADOW_SKIP_SUN")', draw)
         self.assertIn('gfx_shadow_skip_from("GX_T_SHADOW_SKIP_POINT")', draw)
         (ROOT / "src/renderer/gfx.c").read_text().index(
             "memset(&gfx->shadowState, 0, sizeof(gfx->shadowState));")
 
+    def test_layer_rejection_controls(self):
+        validate_c = (ROOT / "src/rhi/rhi_validate.c").read_text()
+        validate_h = (ROOT / "src/rhi/rhi_validate.h").read_text()
+        self.assertIn("gX_RHI_Validate_DrawRejects", validate_c)
+        self.assertIn("gX_U32 gX_RHI_Validate_DrawRejects", validate_h)
+        self.assertGreaterEqual(validate_c.count("g_drawRejects++;"), 2)
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in ("GX_T_SHADOW_FAIL_SUN_LAYER",
+                      "GX_T_SHADOW_FAIL_POINT_SLOT",
+                      "GX_T_SHADOW_FAIL_POINT_FACE",
+                      "SUN_SHADOW_BUILD", "POINT_SHADOW_BUILD",
+                      "surface=2", "source=2", "valid_far_max",
+                      "point_pair_fixture", "slots=2"):
+            self.assertIn(token, gate)
+
     def test_consumers_require_current_production(self):
         shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        fog = (ROOT / "src/renderer/gfx/fog_volume.c").read_text()
+        self.assertIn("gfx->shadowState.sunRequested", fog)
+        self.assertIn("requested > sourceCascades", fog)
+        terrain = (ROOT / "src/renderer/gfx/terrain.c").read_text()
+        self.assertIn("gfx->shadowState.sunCascades", terrain)
+        self.assertIn("gfx->shadowState.sunVP", terrain)
         self.assertIn("gX_RendererGFX_Shadow_FrameCurrent(\n"
                       "        gfx->shadowState.sunFrame, shadowFrame)", shader)
         self.assertIn("(gfx->state.ENABLE_SHADOWS && sunShadowCurrent) ? 1 : 0",

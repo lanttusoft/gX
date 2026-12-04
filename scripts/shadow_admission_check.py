@@ -60,6 +60,7 @@ def capture(run, tag, document, environment=None):
         "GX_T_FOG": "0",
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_T_SHADOW_ADMIT_TRACE": "1",
+        "GX_T_FOG_SHADOW_TRACE": "1",
     }
     values.update(environment or {})
     result = audit.run_scene(
@@ -109,15 +110,62 @@ def admission(log):
 
 
 def require_current(label, log, sun=None, cascades=None, point=None,
-                    requested=None):
+                    requested=None, surface=None, slots=None):
     fields = admission(log)
     for key, expected in (("sun", sun), ("cascades", cascades),
-                          ("point", point), ("requested", requested)):
+                          ("point", point), ("requested", requested),
+                          ("surface", surface), ("slots", slots)):
         if expected is not None and fields.get(key) != expected:
             raise RuntimeError(
                 f"{label}: {key}={fields.get(key)} expected {expected} "
                 f"({fields})")
     return fields
+
+
+def fog_admission(log):
+    lines = [line for line in log.splitlines() if "FOG_SHADOW:" in line]
+    if not lines:
+        raise RuntimeError("no FOG_SHADOW trace")
+    fields = {}
+    for token in lines[-1].split("FOG_SHADOW:", 1)[1].split():
+        if "=" not in token or token.startswith("tile0="):
+            continue
+        key, value = token.split("=", 1)
+        try:
+            fields[key] = int(value)
+        except ValueError:
+            fields[key] = float(value)
+    return fields
+
+
+def require_fog(label, log, csm=None, tiles=None, source=None,
+                valid_far_max=None):
+    fields = fog_admission(log)
+    for key, expected in (("csm", csm), ("tiles", tiles),
+                          ("source", source)):
+        if expected is not None and fields.get(key) != expected:
+            raise RuntimeError(
+                f"{label}: fog {key}={fields.get(key)} expected {expected} "
+                f"({fields})")
+    if valid_far_max is not None and fields.get("valid_far", 0.0) > valid_far_max:
+        raise RuntimeError(
+            f"{label}: fog valid_far={fields.get('valid_far')} above "
+            f"{valid_far_max} ({fields})")
+    return fields
+
+
+def point_pair_fixture():
+    document = fixture(True, True)
+    second = json.loads(json.dumps(document["lights"][0]))
+    second["pos"] = [-3.0, 4.0, -3.0]
+    second["color"] = [255, 220, 180, 255]
+    document["lights"].append(second)
+    return document
+
+
+def with_volume_fog(document):
+    document["state"]["ENABLE_VOLUME_FOG"] = True
+    return document
 
 
 def require_match(label, first, second, allowed_mean=MAX_MATCH_MEAN,
@@ -182,11 +230,58 @@ def checks(out, binary):
     require_current("point skip", point_skip_log, point=0)
     require_match("point skip fallback", point_skip, point_off)
 
+    #ai: P1-4 — reject the far cascade and publish only the accepted prefix;
+    #    the surface shader and fog copies must both see the same prefix.
+    fog = {"GX_T_FOG": "1", "GX_T_SHADOW_BUILD_TRACE": "1"}
+    sun_off_fog, _ = capture(run, "sun_off_fog",
+                             with_volume_fog(fixture(False, False, 4)), fog)
+    sun_fail_far, sun_fail_far_log = capture(
+        run, "sun_fail_far", with_volume_fog(fixture(False, True, 4)),
+        {**fog, "GX_T_SHADOW_FAIL_SUN_LAYER": "2"})
+    require_current("sun fail far", sun_fail_far_log, sun=1, cascades=2,
+                    surface=2, requested=4)
+    require_fog("sun fail far", sun_fail_far_log, csm=2, source=2,
+                valid_far_max=100.0)
+    require_shadow("sun fail far prefix", sun_off_fog, sun_fail_far)
+
+    sun_fail_first, sun_fail_first_log = capture(
+        run, "sun_fail_first", with_volume_fog(fixture(False, True, 4)),
+        {**fog, "GX_T_SHADOW_FAIL_SUN_LAYER": "0"})
+    require_current("sun fail first", sun_fail_first_log, sun=0, cascades=0,
+                    surface=0, requested=4)
+    require_fog("sun fail first", sun_fail_first_log, csm=0, source=0)
+    require_match("sun fail first fallback", sun_fail_first, sun_off_fog)
+    if "SUN_SHADOW_BUILD:" not in sun_fail_far_log:
+        raise RuntimeError("sun fail far: no producer trace")
+    if "accepted=0 admitted=2" not in sun_fail_far_log:
+        raise RuntimeError("sun fail far: producer did not publish prefix 2")
+    if "accepted=0 admitted=0" not in sun_fail_first_log:
+        raise RuntimeError("sun fail first: producer published a failed map")
+
+    #ai: P1-4 — one failed face invalidates its slot while the neighboring
+    #    valid slot stays admitted (positive control).
+    pair_on, pair_on_log = capture(
+        run, "point_pair_on", with_volume_fog(point_pair_fixture()), fog)
+    require_current("point pair", pair_on_log, point=2, slots=3)
+    require_fog("point pair", pair_on_log, tiles=2)
+    pair_fail, pair_fail_log = capture(
+        run, "point_pair_fail", with_volume_fog(point_pair_fixture()),
+        {**fog, "GX_T_SHADOW_FAIL_POINT_SLOT": "0",
+         "GX_T_SHADOW_FAIL_POINT_FACE": "3"})
+    require_current("point pair fail", pair_fail_log, point=1, slots=2)
+    require_fog("point pair fail", pair_fail_log, tiles=1)
+    if "POINT_SHADOW_BUILD:" not in pair_fail_log:
+        raise RuntimeError("point pair fail: no producer trace")
+    if "slot=0" not in pair_fail_log or "accepted=0" not in pair_fail_log:
+        raise RuntimeError("point pair fail: failed slot was published")
+
     print("SHADOW_ADMISSION_CHECK: PASS "
           f"sun shadow={sun_count} px skip={delta(sun_skip, sun_off)[0]:.3f} "
           f"csm-missing={delta(csm_missing, sun_on)[0]:.3f} "
           f"point shadow={point_count} px "
-          f"skip={delta(point_skip, point_off)[0]:.3f}")
+          f"skip={delta(point_skip, point_off)[0]:.3f} "
+          f"prefix={delta(sun_fail_far, sun_off_fog)[0]:.3f} "
+          f"fail-first={delta(sun_fail_first, sun_off_fog)[0]:.3f}")
 
 
 def main():

@@ -335,6 +335,7 @@ typedef struct gX_RendererGFX_Render {
 typedef struct gX_RendererGFX_ShadowState {
     gX_U64    sunFrame;
     gX_I32    sunCascades;
+    gX_I32    sunRequested;
     gX_Matrix sunVP[4];
     gX_U64    pointFrame[gX_GFX_MAX_POINT_SHADOW_LIGHTS];
 } gX_RendererGFX_ShadowState;
