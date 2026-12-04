@@ -170,6 +170,6 @@ Measured lean after the slice:
 - BSS unchanged at **2,702,560 B** (+2,440 B)
 
 MaterialsLab/ShaderLab open preview, close/reopen and title-return arms pass.
-`editor-system-check` still reports its pre-existing `panels legacy suite`
-failure (actual workspace mask `0x0b` vs expected `0x9`); that path is
-unrelated to the lab chrome.
+The gate's legacy-suite arm used editor index 8 (Rail) instead of 9 (GFX),
+so the saved mask was never applied; the fixture was corrected and
+`editor-system-check` now passes all panels arms.

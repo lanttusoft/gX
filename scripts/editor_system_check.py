@@ -341,8 +341,10 @@ def main():
 
             legacy_state = root / "panel-legacy"
             legacy_state.mkdir()
+            #ai: editor index 9 is the GFX host (0 GUI, 1 Theme, ..., 8 Rail,
+            #    9 GFX); only the GFX suite applies the saved panel mask.
             (legacy_state / "gx_editor_suites.txt").write_text(
-                "Legacy|8|1|0|0\n", encoding="utf-8")
+                "Legacy|9|1|0|0\n", encoding="utf-8")
             legacy_log = run("gfx", 30, extra={
                 "GX_EDITOR_STATE_DIR": str(legacy_state),
                 "GX_NO_SETTINGS_SAVE": "0",
