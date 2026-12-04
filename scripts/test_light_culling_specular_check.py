@@ -51,7 +51,9 @@ class LightCullContract(unittest.TestCase):
         self.assertIn("repeat", script)
         self.assertIn("light-culling-specular-check", makefile)
         self.assertIn("[gate.light-culling-specular]", gates)
-        self.assertIn('"light-culling-specular"', summary)
+        #ai: GX-I169 — gate names live in the manifest; the summary must load it
+        #    instead of keeping a second hardcoded gate list.
+        self.assertIn("gate_manifest.load", summary)
 
 
 if __name__ == "__main__":

@@ -71,7 +71,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn("SSR_ARM", script)
         self.assertIn("offscreen-reflection-check", makefile)
         self.assertIn("[gate.offscreen-reflection]", gates)
-        self.assertIn('"offscreen-reflection"', summary)
+        #ai: GX-I169 — gate names live in the manifest; the summary must load it
+        #    instead of keeping a second hardcoded gate list.
+        self.assertIn("gate_manifest.load", summary)
 
 
 if __name__ == "__main__":
