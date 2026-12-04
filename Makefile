@@ -2854,6 +2854,8 @@ math-check: all
 	python3 -m unittest discover -s scripts -p 'test_quaternion_rotation_*.py'
 	#ai: GX-I188 pin multiply/transpose/translate order and the raw upload flag.
 	python3 -m unittest discover -s scripts -p test_matrix_correspondence_contract.py
+	#ai: P1-12 narrow NormalMatrix credit and pin the inverse-transpose path.
+	python3 -m unittest discover -s scripts -p test_normal_matrix_contract.py
 	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
 	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	python3 -m unittest discover -s scripts -p test_math_pass.py
@@ -2862,6 +2864,13 @@ math-check: all
 	python3 scripts/math_random_check.py
 	python3 -m unittest discover -s scripts -p test_math_property_check.py
 	python3 scripts/math_property_check.py
+
+#ai: P1-12 — inverse-transpose normal path witness and narrowed guard credit.
+.PHONY: normal-matrix-check
+normal-matrix-check: all
+	@echo "== [gX CI] normal matrix inverse-transpose =="
+	python3 -m unittest discover -s scripts -p test_normal_matrix_contract.py
+	python3 scripts/normal_matrix_check.py
 
 #ai: seeded randomized differential probes across algebraic, SDF, physics and conversion families.
 .PHONY: math-random-check

@@ -341,6 +341,17 @@ nonuniform scale, a non-axis-aligned normal and translation; check that the
 transformed normal stays orthogonal to a transformed tangent. No renderer
 defect is inferred from this model mismatch.
 
+**Fixed (2026-12-04):** the guard credit is narrowed to extraction and
+non-degeneracy only. `docs/lean_proofs.md` now states that `NormalMatrix` does
+not model `transpose(inverse(mat3(modelMat)))` and explains the logical
+`m3/m7/m11` vs physical `m12/m14` translation representation. A new
+`normal_matrix_check.py` compiles a nonuniform scale/rotation/translation
+witness: the inverse-transpose normal stays orthogonal to the transformed
+tangent, while the direct `mat3` block does not. It also pins the shader
+expression and the `gX_Shader_SetValue_Matrix` raw-upload call. The formal
+inverse-transpose theorem remains a separate proofs-repository change and is
+not claimed here.
+
 ## P2 — stale correspondence and evidence quality
 
 - **RHI split read state.** `RhiFbo.getReadSafe` accurately models the

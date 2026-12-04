@@ -361,6 +361,15 @@ group = "render"
 cache = "content"
 description = "horizon audit gate."
 
+[gate.normal-matrix]
+script = "normal_matrix_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+inputs = ["scripts/normal_matrix_check.py", "scripts/test_normal_matrix_contract.py", "resources/shader/standard.vert", "src/renderer/gfx/model.c", "src/wrappers/shader.c", "src/gxmath/matrix.c", "src/gxmath/vector3.c"]
+description = "The renderer normal path is inverse-transpose: a nonuniform scale/rotation/translation witness keeps the transformed normal orthogonal to the transformed tangent, while the direct mat3 block does not; the shader and raw upload source are pinned."
+
 [gate.matrix]
 script = "gfx_feature_matrix.py"
 args = []

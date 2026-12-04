@@ -135,6 +135,19 @@ model and cofactor/inverse algebra now live in `GxMath.ClipMatrix` and
 `GxMath.CofactorInverse`; `GfxCofactorInverse` retains the camera-history
 bridge.
 
+`GxMath.NormalMatrix` is an extraction/non-degeneracy module: it reads the
+logical 3×3 linear block and proves that a nonzero diagonal scale and normal
+cannot produce a zero normal. It does **not** model the shader's separate
+`transpose(inverse(mat3(modelMat)))` path. Its `diagScale` uses logical
+translation fields `m3/m7/m11`; C stores the equivalent translation in the
+physical column-major fields `m12/m13/m14`, and `mat3` ignores it either way.
+The renderer's actual inverse-transpose path and the raw upload flag are
+guarded by `scripts/normal_matrix_check.py`, which compiles a nonuniform
+scale/rotation/translation witness and checks normal–tangent orthogonality.
+A proof-corpus statement of the inverse-transpose theorem under invertibility
+remains a separate proofs-repository change; this engine-side guard does not
+claim that theorem is formalized.
+
 The [gX proofs repository](https://github.com/lanttusoft/gx-proofs)
 maintains its significance scale and reviewed importance catalog (target
 evidence levels, source/guard/gate paths and known gaps). Neither file is
