@@ -1537,7 +1537,9 @@ static gX_I0 gfx_preset_picker_accept(const gX_I8 *path, gX_I0 *user) {
 
 static gX_I0 gfx_preset_picker_open(gX_I0) {
     gfx_preset_assets_scan();
-    static gX_EditorPickerItem items[GX_GFX_PRESET_MAX];
+    //ai: GX-I189 — the picker copies paths/labels synchronously; no static
+    //    scratch is needed (palette already uses this stack pattern).
+    gX_EditorPickerItem items[GX_GFX_PRESET_MAX];
     gX_I32 count = 0;
     for (gX_U32 pi = 0; pi < s_presetFileCount && count < GX_GFX_PRESET_MAX; pi++) {
         items[count].path = s_presetFiles[pi];

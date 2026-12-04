@@ -125,3 +125,18 @@ Measured lean after the slice:
 - BSS unchanged at **2,704,128 B** (+872 B)
 
 Five editor gates and `test_tools_ui_contract.py` pass.
+
+### GFX picker stack scratch (2026-12-04)
+
+`gfx_preset_picker_open` now keeps its 96-entry `gX_EditorPickerItem`
+array on the stack. `gX_EditorPicker_Open` copies every path/label
+synchronously, matching the existing command-palette pattern.
+
+Measured BSS after the slice:
+
+- BSS **2,704,128 -> 2,702,560 B** (**1,568 B recovered**)
+- BSS headroom **872 -> 2,440 B**
+- payload unchanged at **4,184,687 B** (+9,617 B)
+
+`gfx-preset-external-check`, `gfx-editor-layout-check`,
+`editor-input-check` and `gfx-editor-guide-check` pass.
