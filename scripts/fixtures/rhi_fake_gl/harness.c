@@ -528,6 +528,9 @@ static void test_resolved_split_binding(void)
     EXPECT(gX_RHI_GetDrawFBOResolved() == draw,
         "resolved draw query lost %u (got %u)", draw,
         gX_RHI_GetDrawFBOResolved());
+    EXPECT(gX_RHI_GetDrawFBOActual() == draw,
+        "actual draw query lost %u (got %u)", draw,
+        gX_RHI_GetDrawFBOActual());
 
     gX_U32 array = gX_RHI_Tex_CreateArrayDepth(64, 64, 4,
         GL_DEPTH_COMPONENT24, "array");

@@ -85,6 +85,7 @@ gX_RHI_FBO gX_RHI_GetDrawFBO(gX_I0);
 gX_RHI_FBO gX_RHI_GetReadFBO(gX_I0);
 gX_RHI_FBO gX_RHI_GetDrawFBOResolved(gX_I0);
 gX_RHI_FBO gX_RHI_GetReadFBOResolved(gX_I0);
+gX_RHI_FBO gX_RHI_GetDrawFBOActual(gX_I0);
 
 // Attachment query — name of the texture attached to COLOR_ATTACHMENT0
 // of the given draw FBO (0 = none). For orphan-attachment forensics

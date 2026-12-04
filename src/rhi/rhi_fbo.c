@@ -323,6 +323,12 @@ gX_RHI_FBO gX_RHI_GetReadFBOResolved(gX_I0) {
     return (gX_RHI_FBO)bound;
 }
 
+gX_RHI_FBO gX_RHI_GetDrawFBOActual(gX_I0) {
+    GLint bound = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &bound);
+    return (gX_RHI_FBO)bound;
+}
+
 #if defined(GAME_BACKEND_RAYLIB)
 //opencode: after an RHI blit, re-assert the draw FBO binding. raylib 6.0's
 //   rlEnableFramebuffer is literally glBindFramebuffer(GL_FRAMEBUFFER, id)

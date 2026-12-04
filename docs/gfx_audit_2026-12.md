@@ -38,11 +38,11 @@ confirmed regression or a gate failure.
 **P1-1 fixed (2026-12-04):** the resolve now returns color acceptance,
 clears a failed color image to the known black clear, and sets a per-frame
 `sceneColorFresh` status. Bloom refuses to publish an invalid scene; scene
-copy, SSR/SSGI, fog, diffraction, water/labels/transparency, reflection-source
-and the showcase debug view skip an invalid scene, so Present takes its
-existing cleared route. The output and HDR clears force full color
-write/scissor state, validate the bind/draw-buffer destination, and report
-submission failure. `msaa-depth-resolve-check` warms A, cuts to B, fails only
+copy, SSR/SSGI, fog, diffraction, water/labels/transparency, reflection-source,
+oracle/RT/depth debug views, palette/interlace and the showcase debug view skip
+an invalid scene, so Present takes its existing cleared route. The output and
+HDR clears force full color write/scissor state, validate the actual GL draw
+binding and draw buffer, and report submission failure. `msaa-depth-resolve-check` warms A, cuts to B, fails only
 B's color resolve, and asserts the resolved color and present dump are cleared
 while frame 21 matches a no-failure recovery reference; a clear-failure arm
 retains A, proves it is not copied, and still clears Present. The depth-only

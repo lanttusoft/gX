@@ -207,7 +207,8 @@ static gX_I1 Pass_On_SsrResolve(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_DepthVis(gX_RendererGFX *gfx)
 {
-    return !gfx->viewportGrid.rendering && gfx->state.SHOW_DEPTH_VISUALIZER;
+    return gfx->common.sceneColorFresh
+        && !gfx->viewportGrid.rendering && gfx->state.SHOW_DEPTH_VISUALIZER;
 }
 static gX_I1 Pass_On_Particles(gX_RendererGFX *gfx)
 {
@@ -236,7 +237,8 @@ static gX_I1 Pass_On_Taa(gX_RendererGFX *gfx)
 static gX_I1 Pass_On_RtView(gX_RendererGFX *gfx)
 {
     const gX_I8 *hook = getenv("GX_RT_VIEW");
-    return (!gfx->viewportGrid.rendering && hook && hook[0]) ? 1 : 0;
+    return (gfx->common.sceneColorFresh
+        && !gfx->viewportGrid.rendering && hook && hook[0]) ? 1 : 0;
 }
 static gX_I1 Pass_On_Ssao(gX_RendererGFX *gfx)
 {
@@ -677,7 +679,8 @@ static gX_I0 Pass_Run_OracleGPU(gX_RendererGFX *gfx, gX_RenderTexture *)
 //opencode: preview is an editor-only override and never runs on the GL33 path.
 static gX_I1 Pass_On_OraclePreview(gX_RendererGFX *gfx)
 {
-    return gfx->oracleGpu.previewMode != GX_GFX_RAY_PREVIEW_RASTER
+    return gfx->common.sceneColorFresh
+        && gfx->oracleGpu.previewMode != GX_GFX_RAY_PREVIEW_RASTER
         && gX_RendererGFX_OracleGPU_Available();
 }
 static gX_I0 Pass_Run_OraclePreview(gX_RendererGFX *gfx,
@@ -1230,19 +1233,18 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_RHI_Color_Mask(1, 1, 1, 1);
         while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         gX_RHI_BindDrawFBO(outTgt->id);
-        gX_I1 bound = gX_RHI_GetDrawFBOResolved() == outTgt->id;
+        gX_I1 bound = gX_RHI_GetDrawFBOActual() == outTgt->id;
         gX_I1 drawBufferOk = 1;
         gX_I1 cleared = 0;
         if (bound && outTgt->id != 0) {
             gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
             drawBufferOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
         }
-        if (bound) {
+        if (bound && drawBufferOk) {
             while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
             gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
             gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
-            cleared = drawBufferOk
-                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            cleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
         }
         gX_RHI_UnbindDrawFBO();
         gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
@@ -1500,7 +1502,8 @@ static gX_I0 Pass_Run_Hud(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 }
 static gX_I1 Pass_On_Palette(gX_RendererGFX *gfx)
 {
-    return gX_RendererGFX_Feature_PaletteActive(gfx);
+    return gfx->common.sceneColorFresh
+        && gX_RendererGFX_Feature_PaletteActive(gfx);
 }
 //opencode: final opt-in palette quantizer. It runs after present, post-blit
 //   effects, overlays, and HUD, using sceneColorLDR as a non-feedback scratch.
@@ -1566,7 +1569,8 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 static gX_I1 Pass_On_Interlace(gX_RendererGFX *gfx)
 {
     const gX_I8 *modeHook = getenv("GX_T_INTERLACE_MODE");
-    return !gfx->state.ENABLE_RAW_OUTPUT
+    return gfx->common.sceneColorFresh
+        && !gfx->state.ENABLE_RAW_OUTPUT
         && modeHook && modeHook[0] && atoi((const char *)modeHook) > 0
         && gfx->interlaceShader.loaded && gfx->sceneColorLDR.wrapper.loadingState.loaded;
 }

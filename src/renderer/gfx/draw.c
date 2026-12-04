@@ -219,16 +219,17 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
             gX_RHI_Color_Mask(1, 1, 1, 1);
             while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
             gX_RHI_BindFBO(dstFbo);
-            gX_I1 bound = gX_RHI_GetDrawFBOResolved() == dstFbo;
+            gX_I1 bound = gX_RHI_GetDrawFBOActual() == dstFbo;
             gX_I1 drawBufferOk = 1;
             if (bound) {
                 gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
                 drawBufferOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            }
+            if (bound && drawBufferOk) {
                 while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
                 gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
                 gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
-                colorCleared = drawBufferOk
-                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                colorCleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
             } else {
                 colorCleared = 0;
             }

@@ -83,23 +83,31 @@ class MsaaDepthResolveContract(unittest.TestCase):
                       "gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f)",
                       "gX_RHI_COLOR_WRITEMASK", "prevScissor",
                       "colorCleared", "cleared=%d", "drawBufferOk",
-                      "gX_RHI_GetDrawFBOResolved() == dstFbo",
+                      "gX_RHI_GetDrawFBOActual() == dstFbo",
                       "gX_RHI_GetReadFBOResolved()",
                       "gX_RHI_Color_Mask(1, 1, 1, 1)"):
             self.assertIn(token, self.draw)
         self.assertIn("gX_RHI_GetReadFBOResolved", self.rhi_fbo)
+        self.assertIn("gX_RHI_GetDrawFBOActual", self.rhi_fbo)
         self.assertIn("sceneColorFresh", self.common)
         for token in ("sceneColorFresh = 1", "GX_T_MSAA_COLOR_DUMP",
                       "GX_T_MSAA_PRESENT_DUMP", '"msaa_resolved_color"',
                       '"msaa_present"', "gfx->ssr.drewThisFrame = 0;",
                       "gfx->ssr.skyLutFrame = 0;", "target->id != 0",
-                      "gX_RHI_GetDrawFBOResolved() == outTgt->id"):
+                      "gX_RHI_GetDrawFBOActual() == outTgt->id"):
             self.assertIn(token, self.pipeline)
         self.assertGreaterEqual(
             self.pipeline.count("if (!gfx->common.sceneColorFresh) return;"),
             3)
         self.assertIn("!gfx->common.sceneColorFresh\n        || !gfx->ssr.sourceMapEnabled",
                       self.pipeline)
+        for token in (
+                "sceneColorFresh\n        && !gfx->viewportGrid.rendering && hook",
+                "sceneColorFresh\n        && gfx->oracleGpu.previewMode",
+                "sceneColorFresh\n        && !gfx->viewportGrid.rendering && gfx->state.SHOW_DEPTH_VISUALIZER",
+                "sceneColorFresh\n        && gX_RendererGFX_Feature_PaletteActive",
+                "sceneColorFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT"):
+            self.assertIn(token, self.pipeline)
         self.assertIn("s_debugView > 0 && gfx->common.sceneColorFresh",
                       self.showcase)
         for token in ("sceneColorFresh", "frame not presented"):
