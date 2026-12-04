@@ -99,6 +99,13 @@ candidate once and keeps both old names active.
 `pbr-check` pins manual exposure so the IBL comparison measures the pair rather
 than auto-exposure history.
 
+**P1-8 fixed (2026-12-04):** the CPU cluster radius now follows the proved
+attenuation policy: zero, finite linear/quadratic, unbounded for
+constant-above-epsilon, negative decay and non-finite coefficients. The shared
+classification feeds both the CPU grid and compute projection.
+`cluster-radius-check` exercises all branches and requires the all-tiles route
+for unbounded lights.
+
 ## P2 — Ownership and diagnostic gaps
 
 | # | Finding | Evidence and impact | Smallest fix and negative control |

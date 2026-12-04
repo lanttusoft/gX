@@ -182,6 +182,16 @@ cache = "content"
 requires = ["display"]
 description = "The Forward+ tile grid is built before the opaque consumer and carries a current light span."
 
+[gate.cluster-radius]
+script = "cluster_radius_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/cluster_radius_check.py", "scripts/test_cluster_radius_contract.py", "src/renderer/gfx/cluster_radius.h", "src/renderer/gfx/clusters.c", "resources/shader/light_cull.comp"]
+description = "The actual CPU cluster radius matches the proved attenuation policy: zero below epsilon, finite linear-only/quadratic, and all-tiles for constant-above-epsilon, negative decay and non-finite coefficients."
+
 [gate.scene-smoke]
 script = "gfx_scene_smoke.py"
 args = []

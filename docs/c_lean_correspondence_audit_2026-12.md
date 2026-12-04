@@ -243,6 +243,16 @@ stays constant.
 the proved policy, exercise the actual CPU radius for zero, linear-only,
 constant-above-epsilon, and negative/non-finite cases.
 
+**Fixed (2026-12-04):** adopted the proved policy in a shared pure header
+(`cluster_radius.h`): negative decay is unbounded, a non-positive target is
+zero, linear-only uses `target/k1`, constant-above-epsilon is unbounded, and
+quadratic uses the positive root; non-finite machine inputs are conservatively
+unbounded. The CPU grid and compute projection both consume the same
+classification, and `CLUSTER_RADIUS` traces the actual radius/coverage.
+`cluster-radius-check` exercises zero, finite linear, constant, negative
+quadratic/linear and non-finite lights, asserting the all-tiles route for every
+unbounded branch.
+
 ## P1 — math oracle and guard precision
 
 ### P1-9. Small SI values can false-pass the math oracle

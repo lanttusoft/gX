@@ -38,6 +38,7 @@
 
 #include "../gfx.h"
 #include "boilerplate.h"
+#include "cluster_radius.h"
 #include "clusters.h"
 #include "../renderer.h"
 
@@ -59,17 +60,17 @@
 #include "../../rhi/rhi_gl.h"
 #include "../../rhi/rhi_tex.h"
 
-//opencode: effective radius where quadratic attenuation falls below eps
+//ai: P1-8 — effective radius where attenuation falls below eps. The policy
+//    returns INFINITY for unbounded branches so the tile producer can use the
+//    existing all-tiles route.
 static float Cluster_EffectiveRadius(const gX_RendererGFX_ShadeLight *l)
 {
-    const float eps = 0.004f;
-    float kq = l->attenQuad > 0.0f ? l->attenQuad : 0.0001f;
-    float target = l->brightness / eps - l->attenConst;
-    if (target <= 0.0f) return 0.0f;
-    float disc = l->attenLinear * l->attenLinear + 4.0f * kq * target;
-    float r = (-l->attenLinear + sqrtf(disc)) / (2.0f * kq);
-    if (r < 0.0f) r = 0.0f;
-    return r;
+    gX_RendererGFX_ClusterRadiusResult result =
+        gX_RendererGFX_ClusterRadius_Policy(l->brightness, l->attenConst,
+            l->attenLinear, l->attenQuad);
+    if (result.kind == GX_CLUSTER_RADIUS_UNBOUNDED) return INFINITY;
+    if (result.kind == GX_CLUSTER_RADIUS_ZERO) return 0.0f;
+    return result.distance;
 }
 
 //ai: conservative screen coverage for a light influence sphere. A light
@@ -138,12 +139,34 @@ static gX_U32 Cluster_BuildCpuGrid(gX_RendererGFX *gfx, gX_U32 *grid,
     for (gX_U32 slot = 0; slot < slotLimit; slot++) {
         if (!shade->used[slot]) continue;
         gX_RendererGFX_ShadeLight *light = &shade->lights[slot];
+        gX_RendererGFX_ShadeLight probe = *light;
+#ifndef GX_LEAN_RELEASE
+        {
+            const gX_I8 *nonfiniteSlot = getenv("GX_T_CLUSTER_NONFINITE_SLOT");
+            if (nonfiniteSlot && nonfiniteSlot[0]
+                && slot == (gX_U32)strtoul((const char *)nonfiniteSlot,
+                    NULL, 10))
+                probe.attenQuad = NAN;
+        }
+#endif
         usedCount++;
         gX_F32 cx = 0.0f, cy = 0.0f, sr = 0.0f;
-        gX_I32 coverage = Cluster_LightScreen(light,
+        gX_I32 coverage = Cluster_LightScreen(&probe,
             camera.render3D.position, camera.frustum.near,
             &view, &proj, projScaleY, maindata.renderWidth,
             maindata.renderHeight, &cx, &cy, &sr);
+        if (getenv("GX_T_CLUSTER_RADIUS_TRACE")) {
+            gX_RendererGFX_ClusterRadiusResult radius =
+                gX_RendererGFX_ClusterRadius_Policy(probe.brightness,
+                    probe.attenConst, probe.attenLinear, probe.attenQuad);
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "CLUSTER_RADIUS: frame=%llu slot=%u kind=%d distance=%.6f "
+                "coverage=%d brightness=%.6f k0=%.6f k1=%.6f k2=%.6f",
+                (unsigned long long)maindata.frameCount, slot,
+                (gX_I32)radius.kind, (gX_F64)radius.distance, coverage,
+                (gX_F64)probe.brightness, (gX_F64)probe.attenConst,
+                (gX_F64)probe.attenLinear, (gX_F64)probe.attenQuad);
+        }
         if (coverage == 0) continue;
         const gX_U32 lo = (slot < 32u) ? (1u << slot) : 0u;
         const gX_U32 hi = (slot >= 32u) ? (1u << (slot - 32u)) : 0u;
