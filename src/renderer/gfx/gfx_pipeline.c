@@ -224,15 +224,18 @@ static gX_I1 Pass_On_Splat(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_MotionBlur(gX_RendererGFX *gfx)
 {
-    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR;
+    return gfx->common.sceneColorFresh
+        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR;
 }
 static gX_I1 Pass_On_Dof(gX_RendererGFX *gfx)
 {
-    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF;
+    return gfx->common.sceneColorFresh
+        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF;
 }
 static gX_I1 Pass_On_Taa(gX_RendererGFX *gfx)
 {
-    return !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA;
+    return gfx->common.sceneColorFresh
+        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA;
 }
 static gX_I1 Pass_On_RtView(gX_RendererGFX *gfx)
 {

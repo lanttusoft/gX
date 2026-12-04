@@ -39,8 +39,9 @@ confirmed regression or a gate failure.
 clears a failed color image to the known black clear, and sets a per-frame
 `sceneColorFresh` status. Bloom refuses to publish an invalid scene; scene
 copy, SSR/SSGI, fog, diffraction, water/labels/transparency, reflection-source,
-oracle/RT/depth debug views, palette/interlace and the showcase debug view skip
-an invalid scene, so Present takes its existing cleared route. The output and
+oracle/RT/depth debug views, TAA/motion-blur/DOF, palette/interlace and the
+showcase debug view skip an invalid scene, so Present takes its existing
+cleared route. The output and
 HDR clears force full color write/scissor state, validate the actual GL draw
 binding and draw buffer, and report submission failure. `msaa-depth-resolve-check` warms A, cuts to B, fails only
 B's color resolve, and asserts the resolved color and present dump are cleared
