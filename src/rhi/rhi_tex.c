@@ -258,6 +258,19 @@ gX_U32 gX_RHI_Tex_Create2D(gX_U32 width, gX_U32 height,
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    //ai: GX-I108 — a generated name is not a successful allocation. Verify
+    //    the actual level-0 storage before publishing the handle.
+    GLint storedW = 0, storedH = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &storedW);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &storedH);
+    if (!glIsTexture(tex) || storedW != (GLint)width
+        || storedH != (GLint)height) {
+        GX_ERROR_SET(GX_ERR_GL,
+            "Create2D storage rejected %ux%u (stored %dx%d)",
+            width, height, storedW, storedH);
+        glDeleteTextures(1, &tex);
+        return 0;
+    }
     gX_RHI_Debug_Label(tex, GL_TEXTURE, name);
     gX_TexTarget_Register(tex, GL_TEXTURE_2D);
     return tex;
@@ -409,6 +422,22 @@ gX_U32 gX_RHI_Tex_CreateCubemap(gX_U32 size,
     for (gX_I32 i = 0; i < 6; i++)
         glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, internalFormat,
             (gX_I32)size, (gX_I32)size, 0, format, type, NULL);
+    //ai: GX-I108 — every cube face must have real storage before the handle
+    //    is exposed to sky/IBL/probe consumers.
+    for (gX_I32 i = 0; i < 6; i++) {
+        GLint storedW = 0, storedH = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0,
+            GL_TEXTURE_WIDTH, &storedW);
+        glGetTexLevelParameteriv(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0,
+            GL_TEXTURE_HEIGHT, &storedH);
+        if (storedW != (GLint)size || storedH != (GLint)size) {
+            GX_ERROR_SET(GX_ERR_GL,
+                "CreateCubemap face %d storage rejected (stored %dx%d)",
+                i, storedW, storedH);
+            glDeleteTextures(1, &tex);
+            return 0;
+        }
+    }
     gX_RHI_Debug_Label(tex, GL_TEXTURE, name);
     gX_TexTarget_Register(tex, GL_TEXTURE_CUBE_MAP);
     return tex;
@@ -500,7 +529,19 @@ gX_U32 gX_RHI_Tex_CreateMultisample(gX_U32 samples, gX_I32 internalFormat,
 #endif
     //opencode: NO tex params for MSAA — GL_TEXTURE_MIN_FILTER/MAG_FILTER
     //   are invalid for GL_TEXTURE_2D_MULTISAMPLE (generates GL_INVALID_ENUM).
+    GLint storedW = 0, storedH = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_MULTISAMPLE, 0,
+        GL_TEXTURE_WIDTH, &storedW);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_MULTISAMPLE, 0,
+        GL_TEXTURE_HEIGHT, &storedH);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
+    if (storedW != (GLint)w || storedH != (GLint)h) {
+        GX_ERROR_SET(GX_ERR_GL,
+            "CreateMultisample storage rejected %ux%u (stored %dx%d)",
+            w, h, storedW, storedH);
+        glDeleteTextures(1, &tex);
+        return 0;
+    }
     gX_RHI_Debug_Label(tex, GL_TEXTURE, name);
     gX_TexTarget_Register(tex, GL_TEXTURE_2D_MULTISAMPLE);
     return tex;

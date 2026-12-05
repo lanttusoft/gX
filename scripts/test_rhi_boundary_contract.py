@@ -58,6 +58,19 @@ class RhiBoundaryContract(unittest.TestCase):
         cls.makefile = MAKEFILE.read_text()
         cls.gates = GATES.read_text()
 
+    def test_mutable_creation_verifies_storage(self):
+        for name in ("gX_RHI_Tex_Create2D", "gX_RHI_Tex_CreateCubemap",
+                     "gX_RHI_Tex_CreateMultisample"):
+            start = RHI_TEX.index(name)
+            end = RHI_TEX.index("\n}", start)
+            body = RHI_TEX[start:end]
+            self.assertIn("glGetTexLevelParameteriv", body, name)
+            self.assertIn("glDeleteTextures", body, name)
+        rbo = RHI_FBO[RHI_FBO.index("gX_U32 gX_RHI_RBO_Create"):
+                      RHI_FBO.index("gX_I0 gX_RHI_RBO_Delete")]
+        self.assertIn("glGetRenderbufferParameteriv", rbo)
+        self.assertIn("glDeleteRenderbuffers", rbo)
+
     def test_shader_bind_wrappers_update_typed_shadow(self):
         for name in ("gX_Shader_SetValue_TextureSlot",
                      "gX_Shader_SetValue_CubemapSlot"):

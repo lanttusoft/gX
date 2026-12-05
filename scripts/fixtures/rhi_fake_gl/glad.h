@@ -95,6 +95,9 @@ typedef ptrdiff_t GLintptr;
 #define GL_FRAMEBUFFER 0x8D40
 #define GL_READ_FRAMEBUFFER 0x8CA8
 #define GL_DRAW_FRAMEBUFFER 0x8CA9
+#define GL_RENDERBUFFER_WIDTH 0x8D42
+#define GL_RENDERBUFFER_HEIGHT 0x8D43
+#define GL_RENDERBUFFER_INTERNAL_FORMAT 0x8D41
 #define GL_RENDERBUFFER 0x8D41
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #define GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT 0x8CD6
@@ -150,6 +153,7 @@ void glTexParameterf(GLenum target, GLenum pname, GLfloat param);
 void glTexParameterfv(GLenum target, GLenum pname, const GLfloat *params);
 void glGetTexParameteriv(GLenum target, GLenum pname, GLint *params);
 void glGetTexParameterfv(GLenum target, GLenum pname, GLfloat *params);
+GLboolean glIsTexture(GLuint texture);
 void glGetTexLevelParameteriv(GLenum target, GLint level, GLenum pname,
     GLint *params);
 void glGenerateMipmap(GLenum target);
@@ -179,6 +183,8 @@ void glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment,
 void glGenRenderbuffers(GLsizei n, GLuint *renderbuffers);
 void glDeleteRenderbuffers(GLsizei n, const GLuint *renderbuffers);
 void glBindRenderbuffer(GLenum target, GLuint renderbuffer);
+void glGetRenderbufferParameteriv(GLenum target, GLenum pname,
+    GLint *params);
 void glRenderbufferStorage(GLenum target, GLenum internalformat,
     GLsizei width, GLsizei height);
 void glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,

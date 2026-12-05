@@ -375,8 +375,21 @@ gX_U32 gX_RHI_RBO_Create(gX_U32 w, gX_U32 h, gX_U32 internalFormat) {
     glGenRenderbuffers(1, &rbo);
     glBindRenderbuffer(GL_RENDERBUFFER, rbo);
     glRenderbufferStorage(GL_RENDERBUFFER, (GLenum)internalFormat, (GLsizei)w, (GLsizei)h);
-    gX_RHI_Debug_Label(rbo, GL_RENDERBUFFER, NULL);
+    //ai: GX-I108 — verify the renderbuffer allocation before exposing it.
+    GLint storedW = 0, storedH = 0;
+    glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH,
+        &storedW);
+    glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT,
+        &storedH);
     glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    if (storedW != (GLint)w || storedH != (GLint)h) {
+        GX_ERROR_SET(GX_ERR_GL,
+            "RBO storage rejected %ux%u (stored %dx%d)",
+            w, h, storedW, storedH);
+        glDeleteRenderbuffers(1, &rbo);
+        return 0;
+    }
+    gX_RHI_Debug_Label(rbo, GL_RENDERBUFFER, NULL);
     return rbo;
 }
 

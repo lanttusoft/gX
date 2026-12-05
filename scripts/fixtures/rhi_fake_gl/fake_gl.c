@@ -62,6 +62,7 @@ static FakeTexture g_tex[FAKE_MAX_TEXTURES + 1];
 static FakeFbo g_fbo[FAKE_MAX_FBOS + 1];
 static FakeRbo g_rbo[FAKE_MAX_RBOS + 1];
 static GLuint g_texUnit[FAKE_MAX_UNITS];
+static GLuint g_renderbufferBinding;
 static GLenum g_textureBinding[8];
 static GLuint g_drawFbo;
 static GLuint g_readFbo;
@@ -347,7 +348,8 @@ void glTexParameterfv(GLenum target, GLenum pname, const GLfloat *params)
 
 void glGetTexParameteriv(GLenum target, GLenum pname, GLint *params)
 {
-    int slot = target_slot(target);
+    int slot = target_slot(range_target(target)) >= 0
+        ? target_slot(range_target(target)) : target_slot(target);
     if (slot < 0 || !params) { set_error(GL_INVALID_ENUM); return; }
     GLuint id = g_textureBinding[slot];
     if (id == 0 || id > FAKE_MAX_TEXTURES) { set_error(GL_INVALID_OPERATION); return; }
@@ -369,11 +371,18 @@ void glGetTexParameterfv(GLenum target, GLenum pname, GLfloat *params)
     if (params) *params = (GLfloat)value;
 }
 
+GLboolean glIsTexture(GLuint texture)
+{
+    if (texture == 0 || texture > FAKE_MAX_TEXTURES) return GL_FALSE;
+    return g_tex[texture].used ? GL_TRUE : GL_FALSE;
+}
+
 void glGetTexLevelParameteriv(GLenum target, GLint level, GLenum pname,
     GLint *params)
 {
     (void)level;
-    int slot = target_slot(target);
+    int slot = target_slot(range_target(target)) >= 0
+        ? target_slot(range_target(target)) : target_slot(target);
     if (slot < 0 || !params) { set_error(GL_INVALID_ENUM); return; }
     GLuint id = g_textureBinding[slot];
     if (id == 0 || id > FAKE_MAX_TEXTURES) { set_error(GL_INVALID_OPERATION); return; }
@@ -580,13 +589,40 @@ void glDeleteRenderbuffers(GLsizei n, const GLuint *renderbuffers)
 
 void glBindRenderbuffer(GLenum target, GLuint renderbuffer)
 {
-    (void)target; (void)renderbuffer;
+    (void)target;
+    g_renderbufferBinding = renderbuffer;
 }
 
 void glRenderbufferStorage(GLenum target, GLenum internalformat,
     GLsizei width, GLsizei height)
 {
-    (void)target; (void)internalformat; (void)width; (void)height;
+    (void)target;
+    GLuint id = g_renderbufferBinding;
+    if (id == 0 || id > FAKE_MAX_RBOS || !g_rbo[id].used) {
+        set_error(GL_INVALID_OPERATION);
+        return;
+    }
+    g_rbo[id].width = width;
+    g_rbo[id].height = height;
+    g_rbo[id].internalFormat = internalformat;
+}
+
+void glGetRenderbufferParameteriv(GLenum target, GLenum pname, GLint *params)
+{
+    (void)target;
+    if (!params) return;
+    GLuint id = g_renderbufferBinding;
+    if (id == 0 || id > FAKE_MAX_RBOS || !g_rbo[id].used) {
+        set_error(GL_INVALID_OPERATION);
+        return;
+    }
+    switch (pname) {
+        case GL_RENDERBUFFER_WIDTH: *params = g_rbo[id].width; break;
+        case GL_RENDERBUFFER_HEIGHT: *params = g_rbo[id].height; break;
+        case GL_RENDERBUFFER_INTERNAL_FORMAT:
+            *params = g_rbo[id].internalFormat; break;
+        default: *params = 0; break;
+    }
 }
 
 void glBlitFramebuffer(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
