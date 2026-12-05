@@ -50,7 +50,38 @@
 
 #include "../../gxmath/matrix.h"
 #include "../../rhi/rhi.h"
+#include "../../rhi/rhi_state.h"
 #include "../../rhi/rhi_matrix.h"
+
+//ai: P2 — the producer runs after the forward pass, so only the immediately
+//    preceding frame's accepted map may be consumed. A loaded-but-unwritten
+//    or rejected map stays at zero and the consumer falls back to lit.
+gX_I1 gX_RendererGFX_Contact_Current(gX_RendererGFX *gfx)
+{
+    const gX_I8 *hook = getenv("GX_T_CONTACT");
+    return (hook && hook[0] != '\0' && hook[0] != '0'
+        && gfx->contact.map.wrapper.loadingState.loaded
+        && gfx->contact.mapFrame != 0
+        && gfx->contact.mapFrame + 1u == maindata.frameCount) ? 1 : 0;
+}
+
+gX_I0 gX_RendererGFX_Contact_Trace(gX_RendererGFX *gfx, gX_I1 apply)
+{
+#ifndef GX_LEAN_RELEASE
+    if (!getenv("GX_T_CONTACT_TRACE")) return;
+    static gX_U64 lastTraceFrame = (gX_U64)-1;
+    if (lastTraceFrame == maindata.frameCount) return;
+    lastTraceFrame = maindata.frameCount;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "CONTACT_APPLY: frame=%llu apply=%d mapFrame=%llu loaded=%d",
+        (unsigned long long)maindata.frameCount, (gX_I32)apply,
+        (unsigned long long)gfx->contact.mapFrame,
+        (gX_I32)gfx->contact.map.wrapper.loadingState.loaded);
+#else
+    (void)gfx;
+    (void)apply;
+#endif
+}
 
 //opencode: spike-1 stats - one-shot half-res map readback (1.5MB, same
 //   precedent as the composite TEX_STATS dump): contact-band coverage
@@ -101,6 +132,7 @@ gX_I0 gX_RendererGFX_Contact_CacheLocs(gX_RendererGFX *gfx)
 
 gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
 {
+    gfx->contact.mapFrame = 0;
     const gX_I8 *hook = getenv("GX_T_CONTACT");
     if (!hook || hook[0] == '\0' || hook[0] == '0') return;
     if (!gfx->contact.map.wrapper.loadingState.loaded) return;
@@ -112,6 +144,17 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
     gX_I32 gw = (gX_I32)gfx->contact.map.wrapper.width;
     gX_I32 gh = (gX_I32)gfx->contact.map.wrapper.height;
     if (gw < 1 || gh < 1) { GX_PROFILE_ZONE_END("gfx:contact"); return; }
+    gX_I1 contactForceReject = 0;
+    gX_I1 contactAccepted = 0;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *rejectHook = getenv("GX_T_CONTACT_DRAW_REJECT");
+        if (rejectHook && rejectHook[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)rejectHook, NULL, 10))
+            contactForceReject = 1;
+    }
+#endif
 
     gX_Matrix view = camera.renderView;
     gX_Matrix invView = gX_Matrix_Invert(view);
@@ -156,9 +199,25 @@ gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
             (gX_F32v2){(gX_F32)gw, (gX_F32)gh});
         gX_Shader_SetValue_Float(genS, gfx->contact.genNearLoc, camera.frustum.near);
         gX_Shader_SetValue_Float(genS, gfx->contact.genFarLoc, camera.frustum.far);
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)gw, (gX_F32)gh);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+#ifndef GX_LEAN_RELEASE
+        if (contactForceReject) gX_Drawing_RejectNextScreenQuad();
+#endif
+        contactAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)gw, (gX_F32)gh)
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (contactAccepted) gfx->contact.mapFrame = maindata.frameCount;
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_T_CONTACT_TRACE") || !contactAccepted)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "CONTACT_FINAL: frame=%llu accepted=%d size=%dx%d "
+            "mapFrame=%llu tex=%u",
+            (unsigned long long)maindata.frameCount, (gX_I32)contactAccepted,
+            gw, gh, (unsigned long long)gfx->contact.mapFrame,
+            gfx->contact.map.wrapper.rt.texture.id);
+#endif
 
     {
         const gX_I8 *st = getenv("GX_T_CONTACTSTATS");

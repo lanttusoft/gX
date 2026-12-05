@@ -43,6 +43,11 @@ extern "C" {
 typedef struct gX_RendererGFX_Contact {
     gX_RendererGFX_RenderTexture map;   // half-res occlusion (1 = lit)
     gX_RendererGFX_Shader genShader;    // march program
+    //ai: P2 — the map is consumed by the next frame's forward pass. A stamp
+    //    of zero means never produced or invalidated; the consumer accepts
+    //    only exactly the previous frame's accepted production.
+    gX_U64 mapFrame;
+    gX_U64 mapEpoch;
 
     gX_I32 genDepthMapLoc;
     gX_I32 genInvProjLoc;
@@ -59,6 +64,8 @@ typedef struct gX_RendererGFX_Contact {
 
 gX_I0 gX_RendererGFX_Contact_CacheLocs(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx);
+gX_I1 gX_RendererGFX_Contact_Current(gX_RendererGFX *gfx);
+gX_I0 gX_RendererGFX_Contact_Trace(gX_RendererGFX *gfx, gX_I1 apply);
 
 #ifdef __cplusplus
 }

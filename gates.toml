@@ -860,6 +860,16 @@ requires = ["display"]
 inputs = ["scripts/ssgi_acceptance_check.py", "scripts/test_ssgi_final_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/bloom.c", "src/renderer/gfx/ssao.h"]
 description = "SSGI publishes its final alias only after this frame's gather/blur/accumulation chain is accepted; a rejected gather publishes no alias and frame 41 recovers."
 
+[gate.contact-freshness]
+script = "contact_freshness_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/contact_freshness_check.py", "scripts/test_contact_freshness_contract.py", "src/renderer/gfx/contact.c", "src/renderer/gfx/contact.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/load.c"]
+description = "The late contact producer publishes a frame stamp only after an accepted draw; the next frame's consumer rejects loaded-but-unwritten or rejected maps, a resize drops the old map/extent, and production/consumption recover."
+
 [gate.ssgi-temporal]
 script = "ssgi_cut_check.py"
 args = []

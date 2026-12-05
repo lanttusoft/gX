@@ -743,6 +743,19 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         GX_GFX_RT_RELOAD(gfx, ssao.blurMap);
         gfx->ssao.blurMap.wrapper.width = maindata.renderWidth / 2;
         gfx->ssao.blurMap.wrapper.height = maindata.renderHeight / 2;
+        //ai: P2 — contact is a half-res late producer; a resize must drop the
+        //    old map and its frame stamp before the next forward pass.
+        GX_GFX_RT_RELOAD(gfx, contact.map);
+        gfx->contact.map.wrapper.width = maindata.renderWidth / 2;
+        gfx->contact.map.wrapper.height = maindata.renderHeight / 2;
+        gfx->contact.mapFrame = 0;
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_CONTACT_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "CONTACT_RESIZE: frame=%llu size=%ux%u mapFrame=0",
+                (unsigned long long)maindata.frameCount,
+                maindata.renderWidth / 2, maindata.renderHeight / 2);
+#endif
         gX_RendererGFX_RT_ReloadSized(&gfx->ssao.gtaoAccumA,
             (gX_U32)maindata.renderWidth / 2, (gX_U32)maindata.renderHeight / 2);
         gX_RendererGFX_RT_ReloadSized(&gfx->ssao.gtaoAccumB,
@@ -1369,6 +1382,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->ssao.gtaoFinalEpoch = 0;
         gfx->ssao.ssgiFinalTex = (gX_Texture){0};
         gfx->ssao.ssgiFinalFrame = 0;
+        gfx->contact.mapFrame = 0;
         gX_RendererGFX_IBL_Invalidate(gfx);
         gfx->ssr.fogLutFrame = 0;
         gfx->ssr.fogLutTexId = 0;
@@ -1483,9 +1497,17 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     //   GL_INVALID_VALUE noise into VALIDATE runs).
     {
         const gX_I8 *ch = getenv("GX_T_CONTACT");
-        if (ch && ch[0] != '\0' && ch[0] != '0') {
+        gX_I1 contactOn = ch && ch[0] != '\0' && ch[0] != '0';
+        gX_U64 contactEpoch = gX_RendererGFX_RT_DietEpoch();
+        if (gfx->contact.mapEpoch != contactEpoch) {
+            gfx->contact.mapEpoch = contactEpoch;
+            gfx->contact.mapFrame = 0;
+        }
+        if (contactOn) {
             gX_RendererGFX_Shader_Update(&gfx->contact.genShader, gfx);
             gX_RendererGFX_RenderTexture_Update(&gfx->contact.map);
+            if (!gfx->contact.map.wrapper.loadingState.loaded)
+                gfx->contact.mapFrame = 0;
             gX_RendererGFX_Contact_CacheLocs(gfx);
         }
     }

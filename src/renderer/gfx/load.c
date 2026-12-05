@@ -849,6 +849,8 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //opencode: contact shadows (spike 1) — half-res LDR occlusion map
     GX_GFX_RT_INIT_HALF(gfx, contact.map);
     gfx->contact.map.colorOnly = 1;
+    gfx->contact.mapFrame = 0;
+    gfx->contact.mapEpoch = gX_RendererGFX_RT_DietEpoch();
     GX_GFX_SHADER_INIT(gfx, contact.genShader, "gfx_contact.frag");
     GX_GFX_SHADER_INIT(gfx, ssao.blurShader, "gfx_ssao_blur.frag");
     //opencode: v0.3-M2 — GTAO (default on; legacy kernel SSAO kept as fallback)

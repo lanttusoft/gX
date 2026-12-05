@@ -387,7 +387,12 @@ not claimed here.
   alias carries a current-frame stamp and is published only after accepted
   gather/blur/accumulation; a rejected gather publishes no alias and frame 41
   recovers. `ssgi-acceptance-check` covers the rejection/recovery trace.
-  Contact remains open.
+  **Contact slice fixed (2026-12-05):** the late producer publishes a frame
+  stamp only after an accepted draw; the next frame's consumer accepts only
+  exactly that previous accepted map, a loaded-but-unwritten or rejected map
+  is refused, and resize/diet/scene-switch clear the stamp and extent.
+  `contact-freshness-check` covers first production, forced rejection,
+  recovery and a runtime resize.
 - **Reflection ID 8 is inference.** `gfx_ssr.frag:1631-1675` computes
   `fallbackCommitted`, but `gfx_reflection_source.frag:19-33` estimates ID 8
   from confidence and owner ID. The source-map gate counts labels and can pass

@@ -42,9 +42,10 @@ class CertifyTests(unittest.TestCase):
         #    dynamic-origin, hybrid-camera, cubemap-state,
         #    sky-fog-freshness, jitter-boundary, cube-projection, obj-async,
         #    obj-alloc, taa-resolve-acceptance, ibl-pair-acceptance,
-        #    cluster-radius, normal-matrix and ssgi-acceptance join the full
-        #    tier; rhi-compute and rhi-gles join it too.
-        self.assertEqual(len(certify.expand_gates(silver)), 205)
+        #    cluster-radius, normal-matrix, ssgi-acceptance and
+        #    contact-freshness join the full tier; rhi-compute and rhi-gles
+        #    join it too.
+        self.assertEqual(len(certify.expand_gates(silver)), 206)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
@@ -57,8 +58,8 @@ class CertifyTests(unittest.TestCase):
         self.assertTrue(all(gate["group"] == "gui" for gate in editor))
         #ai: GX-I176 C10 — the renderer class is 140 gates; keep a tight
         #    ceiling instead of silently letting the class sprawl. P1/P2
-        #    acceptance gates raise the reviewed ceiling to 146.
-        self.assertLess(len(renderer), 146)
+        #    acceptance gates raise the reviewed ceiling to 147.
+        self.assertLess(len(renderer), 147)
         self.assertLess(len(editor), 135)
 
     def test_child_cannot_weaken_gate_tier(self):

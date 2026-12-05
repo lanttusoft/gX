@@ -2885,6 +2885,13 @@ ssgi-acceptance-check: all
 	python3 -m unittest discover -s scripts -p test_ssgi_final_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/ssgi_acceptance_check.py
 
+#ai: P2 — contact map accepts only the previous frame's accepted production.
+.PHONY: contact-freshness-check
+contact-freshness-check: all
+	@echo "== [gX CI] contact map freshness =="
+	python3 -m unittest discover -s scripts -p test_contact_freshness_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name contact_freshness -- python3 scripts/contact_freshness_check.py
+
 #ai: P1-12 — inverse-transpose normal path witness and narrowed guard credit.
 .PHONY: normal-matrix-check
 normal-matrix-check: all

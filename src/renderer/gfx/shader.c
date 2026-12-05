@@ -969,13 +969,15 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     {
         const gX_I8 *applyHook = getenv("GX_T_CONTACTAPPLY");
         gX_I1 applyOn = (applyHook && applyHook[0] != '\0' && applyHook[0] != '0'
-            && gfx->contact.map.wrapper.loadingState.loaded) ? 1 : 0;
+            && gX_RendererGFX_Contact_Current(gfx)) ? 1 : 0;
         if (shader->locations.enableContactLoc >= 0)
             gX_Shader_SetValue_Int(shader->shader, shader->locations.enableContactLoc, applyOn);
         if (applyOn && shader->locations.contactMapLoc >= 0) {
             gX_RHI_Tex_BindOnUnit(gfx->contact.map.wrapper.rt.texture.id, gX_GFX_TEXUNIT_CONTACT);
             gX_RHI_UniformInt(shader->locations.contactMapLoc, gX_GFX_TEXUNIT_CONTACT);
         }
+        if (shader->shader.id == gfx->shader.shader.id)
+            gX_RendererGFX_Contact_Trace(gfx, applyOn);
     }
 
     //opencode: configurable shader tuning constant uploads
@@ -1453,7 +1455,7 @@ gX_I0 gX_RendererGFX_Shader_SetCaptureScreenSpace(gX_RendererGFX *gfx,
     const gX_I8 *contactHook = getenv("GX_T_CONTACTAPPLY");
     gX_I1 contactOn = (mainView && contactHook && contactHook[0] != '\0'
         && contactHook[0] != '0'
-        && gfx->contact.map.wrapper.loadingState.loaded) ? 1 : 0;
+        && gX_RendererGFX_Contact_Current(gfx)) ? 1 : 0;
     gX_I1 clusterOn = (mainView && gfx->state.ENABLE_CLUSTERED
         && gfx->clusters.inited && gfx->clusters.gridValid) ? 1 : 0;
     if (gfx->shader.locations.enableSSAOLoc >= 0)
