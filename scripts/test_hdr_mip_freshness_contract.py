@@ -36,6 +36,10 @@ class HdrMipFreshnessTests(unittest.TestCase):
         self.assertIn("gfx->common.hdrMipsFrame = 0;", pipeline)
         self.assertIn('getenv("GX_T_HDR_MIP_RESTORE")', pipeline)
         self.assertIn('getenv("GX_T_HDR_MIP_TRACE")', pipeline)
+        self.assertIn('getenv("GX_T_HDR_MIP_FAIL_FRAME")', pipeline)
+        self.assertIn("HDR_MIPS_GEN: frame=", pipeline)
+        self.assertIn("maxLevel=%d", pipeline)
+        self.assertIn("rejected=%d accepted=%d token=%llu", pipeline)
         self.assertIn("phase=post_ssr", pipeline)
         common = (ROOT / "src/renderer/gfx/common.h").read_text()
         self.assertIn("hdrMipsFrame", common)
@@ -66,6 +70,16 @@ class HdrMipFreshnessTests(unittest.TestCase):
         post = check.POST_RE.findall(
             "HDR_MIPS: frame=100 phase=post_ssr filter=linear token=0")[-1]
         self.assertEqual(post, ("100", "linear", "0"))
+        gen = check.GEN_RE.findall(
+            "HDR_MIPS_GEN: frame=100 tex=72 maxLevel=10 rejected=1 "
+            "accepted=0 token=0")[-1]
+        self.assertEqual(gen, ("100", "72", "10", "1", "0", "0"))
+
+    def test_gate_has_rejection_arm(self):
+        gate = (ROOT / "scripts/hdr_mip_freshness_check.py").read_text()
+        for token in ("GX_T_HDR_MIP_FAIL_FRAME", "reject_gen",
+                      "did not fall back to base level", "reject_log"):
+            self.assertIn(token, gate)
 
 
 if __name__ == "__main__":

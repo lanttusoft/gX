@@ -46,6 +46,9 @@ TRACE_RE = re.compile(
     r"min=0x([0-9a-f]+) maxLevel=(-?\d+)")
 POST_RE = re.compile(
     r"HDR_MIPS: frame=(\d+) phase=post_ssr filter=(\w+) token=(\d+)")
+GEN_RE = re.compile(
+    r"HDR_MIPS_GEN: frame=(\d+) tex=(\d+) maxLevel=(-?\d+) "
+    r"rejected=(\d) accepted=(\d) token=(\d+)")
 
 
 def capture(run, tag, environment=None):
@@ -87,6 +90,23 @@ def admission(log, label):
     }
 
 
+def generation(log, label):
+    matches = GEN_RE.findall(log or "")
+    if not matches:
+        raise RuntimeError(f"{label}: missing HDR_MIPS_GEN trace")
+    frame, tex, max_level, rejected, accepted, token = matches[-1]
+    if int(frame) != FRAME:
+        raise RuntimeError(f"{label}: stale HDR_MIPS_GEN trace {matches[-1]}")
+    return {
+        "frame": int(frame),
+        "tex": int(tex),
+        "maxLevel": int(max_level),
+        "rejected": int(rejected),
+        "accepted": int(accepted),
+        "token": int(token),
+    }
+
+
 def post_admission(log, label):
     matches = POST_RE.findall(log or "")
     if not matches:
@@ -106,13 +126,32 @@ def checks(out, binary):
     fixed, fixed_log = capture(run, "fixed")
     fixed_inputs = admission(fixed_log, "fixed")
     fixed_post = post_admission(fixed_log, "fixed")
+    fixed_gen = generation(fixed_log, "fixed")
     if fixed_inputs["ssr"] != 1 or fixed_inputs["token"] != FRAME:
         raise RuntimeError(f"fixed: missing current SSR mip token {fixed_inputs}")
     if fixed_inputs["maxLevel"] < MIN_MAX_LEVEL:
         raise RuntimeError(
             f"fixed: scene mips disabled (maxLevel={fixed_inputs['maxLevel']})")
+    if fixed_gen["accepted"] != 1 or fixed_gen["rejected"] != 0 \
+            or fixed_gen["token"] != FRAME:
+        raise RuntimeError(f"fixed: mip generation not admitted {fixed_gen}")
     if fixed_post["filter"] != "linear" or fixed_post["token"] != 0:
         raise RuntimeError(f"fixed: filter not restored {fixed_post}")
+
+    reject, reject_log = capture(run, "reject", {
+        "GX_T_HDR_MIP_FAIL_FRAME": str(FRAME),
+    })
+    reject_inputs = admission(reject_log, "reject")
+    reject_post = post_admission(reject_log, "reject")
+    reject_gen = generation(reject_log, "reject")
+    if reject_gen["accepted"] != 0 or reject_gen["rejected"] != 1 \
+            or reject_gen["token"] != 0:
+        raise RuntimeError(f"reject: mip generation was published {reject_gen}")
+    if reject_inputs["token"] != 0 or reject_inputs["min"] != 0x2601:
+        raise RuntimeError(
+            f"reject: did not fall back to base level {reject_inputs}")
+    if reject_post["token"] != 0:
+        raise RuntimeError(f"reject: post_ssr token survived {reject_post}")
 
     stale, stale_log = capture(run, "stale", {"GX_T_HDR_MIP_RESTORE": "0"})
     stale_inputs = admission(stale_log, "stale")
@@ -141,7 +180,8 @@ def checks(out, binary):
             f"SSR contribution too small ({ssr_delta[0]:.3f})")
     print("HDR_MIP_FRESHNESS_CHECK: PASS "
           f"stale-filter mean={stale_delta[0]:.4f} "
-          f"ssr mean={ssr_delta[0]:.3f} maxLevel={fixed_inputs['maxLevel']}")
+          f"ssr mean={ssr_delta[0]:.3f} maxLevel={fixed_inputs['maxLevel']} "
+          f"reject-gen={reject_gen['token']}/{reject_inputs['min']:#x}")
 
 
 def main():

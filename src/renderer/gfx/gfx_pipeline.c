@@ -617,9 +617,42 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
     {
         if (colorId > 0)
         {
-            gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
-            gX_RHI_Tex_GenMipmap(colorId, gX_RHI_TEXTURE_2D);
-            gfx->common.hdrMipsFrame = (gX_U32)maindata.frameCount;
+            //ai: GX-I192 — a token is proof of a generated multi-level chain,
+            //    not proof that GenMipmap was called.
+            gX_I32 mipMaxLevel = gX_RHI_Tex_GetParam(colorId,
+                gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAX_LEVEL);
+#ifndef GX_LEAN_RELEASE
+            const gX_I8 *mipFail = getenv("GX_T_HDR_MIP_FAIL");
+            const gX_I8 *mipFailFrame = getenv("GX_T_HDR_MIP_FAIL_FRAME");
+            gX_I1 mipRejected = (mipFail && mipFail[0] == '1')
+                || (mipFailFrame && mipFailFrame[0]
+                    && maindata.frameCount == (gX_U64)strtoull(
+                        (const char *)mipFailFrame, NULL, 10));
+#else
+            gX_I1 mipRejected = 0;
+#endif
+            gX_I1 mipOk = 0;
+            if (!mipRejected && mipMaxLevel >= 1) {
+                gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D,
+                    gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR_MIPMAP_LINEAR);
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                gX_RHI_Tex_GenMipmap(colorId, gX_RHI_TEXTURE_2D);
+                mipOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            }
+            if (!mipOk) {
+                gX_RHI_Tex_Param(colorId, gX_RHI_TEXTURE_2D,
+                    gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR);
+                gfx->common.hdrMipsFrame = 0;
+            } else {
+                gfx->common.hdrMipsFrame = (gX_U32)maindata.frameCount;
+            }
+            if (getenv("GX_T_HDR_MIP_TRACE") || !mipOk)
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "HDR_MIPS_GEN: frame=%llu tex=%u maxLevel=%d "
+                    "rejected=%d accepted=%d token=%llu",
+                    (unsigned long long)maindata.frameCount, colorId,
+                    mipMaxLevel, (gX_I32)mipRejected, (gX_I32)mipOk,
+                    (unsigned long long)gfx->common.hdrMipsFrame);
         }
         if (gfx->ssr.skyLut.wrapper.loadingState.loaded) {
             gX_I1 skyProduced = gX_RendererGFX_Sky_DrawTo(gfx,
