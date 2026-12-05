@@ -31,6 +31,7 @@
 #include "schema2.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 #include "../../common/schema.h"
@@ -500,6 +501,41 @@ static gX_I0 rm_textures_from_json(gX_RendererRaymarch *rm,
 // Preset save / load
 // ===========================================================================
 
+static struct json_object *rm_preset_to_obj(gX_RendererRaymarch *rm,
+    gX_I1 metadata)
+{
+    struct json_object *root = json_object_new_object();
+    if (!root) return NULL;
+    if (metadata)
+    {
+        json_object_object_add(root, "name",
+            json_object_new_string((const char *)rm->name));
+        json_object_object_add(root, "description",
+            json_object_new_string((const char *)rm->description));
+        time_t now = time(NULL);
+        struct tm *tm = localtime(&now);
+        gX_I8 date[64], timeStr[64];
+        strftime((char *)date, sizeof(date), "%Y-%m-%d", tm);
+        strftime((char *)timeStr, sizeof(timeStr), "%H:%M:%S", tm);
+        json_object_object_add(root, "created_date",
+            json_object_new_string((const char *)date));
+        json_object_object_add(root, "created_time",
+            json_object_new_string((const char *)timeStr));
+    }
+    gX_Schema_JSON_SaveToObj(rm_root_fields, RM_FIELD_COUNT(rm_root_fields),
+        (gX_I0 *)rm, root);
+    rm_objects_to_json(rm, root);
+    rm_lights_to_json(rm, root);
+    rm_textures_to_json(rm, root);
+    return root;
+}
+
+struct json_object *gX_RendererRaymarch_Preset_ToObj(gX_RendererRaymarch *rm)
+{
+    if (!rm) return NULL;
+    return rm_preset_to_obj(rm, 0);
+}
+
 gX_I32 gX_RendererRaymarch_Preset_Save_New(gX_RendererRaymarch *rm,
     const gX_I8 *path)
 {
@@ -511,25 +547,8 @@ gX_I32 gX_RendererRaymarch_Preset_Save_New(gX_RendererRaymarch *rm,
     }
     gX_TraceLog_RENDERER(gX_LOG_INFO,
         "RENDERER_RM: Saving preset (schema) to %s", (const char *)path);
-    struct json_object *root = json_object_new_object();
-    json_object_object_add(root, "name",
-        json_object_new_string((const char *)rm->name));
-    json_object_object_add(root, "description",
-        json_object_new_string((const char *)rm->description));
-    time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
-    gX_I8 date[64], timeStr[64];
-    strftime((char *)date, sizeof(date), "%Y-%m-%d", tm);
-    strftime((char *)timeStr, sizeof(timeStr), "%H:%M:%S", tm);
-    json_object_object_add(root, "created_date",
-        json_object_new_string((const char *)date));
-    json_object_object_add(root, "created_time",
-        json_object_new_string((const char *)timeStr));
-    gX_Schema_JSON_SaveToObj(rm_root_fields, RM_FIELD_COUNT(rm_root_fields),
-        (gX_I0 *)rm, root);
-    rm_objects_to_json(rm, root);
-    rm_lights_to_json(rm, root);
-    rm_textures_to_json(rm, root);
+    struct json_object *root = rm_preset_to_obj(rm, 1);
+    if (!root) return -1;
     gX_I32 flags = JSON_C_TO_STRING_SPACED | JSON_C_TO_STRING_PRETTY
         | JSON_C_TO_STRING_PRETTY_TAB;
     gX_I32 ret = json_object_to_file_ext((const char *)path, root, flags);
@@ -539,17 +558,38 @@ gX_I32 gX_RendererRaymarch_Preset_Save_New(gX_RendererRaymarch *rm,
     return ret == 0 ? 0 : -1;
 }
 
-gX_I32 gX_RendererRaymarch_Preset_Load_New(gX_RendererRaymarch *rm,
-    const gX_I8 *path)
+gX_I1 gX_RendererRaymarch_Preset_Validate(struct json_object *root)
 {
-    gX_TraceLog_RENDERER(gX_LOG_INFO,
-        "RENDERER_RM: Loading preset (schema) from %s", (const char *)path);
-    struct json_object *root = json_object_from_file((const char *)path);
-    if (!root) {
-        gX_TraceLog_RENDERER(gX_LOG_ERROR,
-            "RENDERER_RM: Failed to load preset from %s", (const char *)path);
-        return 1;
+    if (!root || json_object_get_type(root) != json_type_object) return 0;
+    gX_RendererRaymarch *temp = (gX_RendererRaymarch *)calloc(
+        1, sizeof(gX_RendererRaymarch));
+    if (!temp) return 0;
+    temp->graph = (gX_Raymarch_Graph){.root=-1};
+    struct json_object *graphObj = NULL;
+    if (json_object_object_get_ex(root, "graph", &graphObj)) {
+        if (json_object_get_type(graphObj) != json_type_object) {
+            free(temp);
+            return 0;
+        }
+        gX_Schema_JSON_LoadFromObj(rm_graph_fields,
+            RM_FIELD_COUNT(rm_graph_fields), (gX_I0 *)temp, graphObj);
     }
+    struct json_object *objectsObj = NULL;
+    if (json_object_object_get_ex(root, "objects", &objectsObj)) {
+        if (json_object_get_type(objectsObj) != json_type_object) {
+            free(temp);
+            return 0;
+        }
+        rm_objects_from_json(temp, root);
+    }
+    gX_I1 ok = gX_RendererRaymarch_Graph_Compile(temp);
+    free(temp);
+    return ok;
+}
+
+static gX_I32 rm_preset_from_obj(gX_RendererRaymarch *rm,
+    struct json_object *root)
+{
     //ai: graph-less historical presets always clear any previously edited graph.
     rm->graph = (gX_Raymarch_Graph){.root=-1};
     //ai: absence of the new property always resets stale edited values to matte.
@@ -564,12 +604,36 @@ gX_I32 gX_RendererRaymarch_Preset_Load_New(gX_RendererRaymarch *rm,
     rm_objects_from_json(rm, root);
     rm_lights_from_json(rm, root);
     rm_textures_from_json(rm, root);
-    json_object_put(root);
     if (!gX_RendererRaymarch_Graph_Compile(rm))
     {
         gX_TraceLog_RENDERER(gX_LOG_ERROR,"RENDERER_RM: Invalid preset graph: %s",rm->graph.error);
         return 1;
     }
-    gX_TraceLog_RENDERER(gX_LOG_INFO, "RENDERER_RM: Load done");
     return 0;
+}
+
+gX_I32 gX_RendererRaymarch_Preset_FromObj(gX_RendererRaymarch *rm,
+    struct json_object *root)
+{
+    if (!rm || !root) return 1;
+    return rm_preset_from_obj(rm, root);
+}
+
+gX_I32 gX_RendererRaymarch_Preset_Load_New(gX_RendererRaymarch *rm,
+    const gX_I8 *path)
+{
+    gX_TraceLog_RENDERER(gX_LOG_INFO,
+        "RENDERER_RM: Loading preset (schema) from %s", (const char *)path);
+    struct json_object *root = json_object_from_file((const char *)path);
+    if (!root)
+    {
+        gX_TraceLog_RENDERER(gX_LOG_ERROR,
+            "RENDERER_RM: Failed to load preset from %s", (const char *)path);
+        return 1;
+    }
+    gX_I32 ret = rm_preset_from_obj(rm, root);
+    json_object_put(root);
+    if (ret == 0)
+        gX_TraceLog_RENDERER(gX_LOG_INFO, "RENDERER_RM: Load done");
+    return ret;
 }

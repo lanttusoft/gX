@@ -35,9 +35,20 @@ extern "C" {
 
 typedef struct gX_RendererRaymarch gX_RendererRaymarch;
 struct gX_Raymarch_Camera;
+struct json_object;
 
 //ai: one authored camera default shared by fresh init and preset load.
 gX_I0 gX_RendererRaymarch_Camera_Default(struct gX_Raymarch_Camera *camera);
+
+//ai: shared codec for standalone raymarch presets and the GFX preset's
+//   embedded "raymarch" section. ToObj returns a new object; FromObj does not
+//   take ownership of the caller's object.
+struct json_object *gX_RendererRaymarch_Preset_ToObj(gX_RendererRaymarch *rm);
+gX_I32 gX_RendererRaymarch_Preset_FromObj(gX_RendererRaymarch *rm,
+    struct json_object *root);
+//ai: validate the embedded graph/object domain in a scratch state before a
+//   host preset is allowed to replace its live scene.
+gX_I1 gX_RendererRaymarch_Preset_Validate(struct json_object *root);
 
 gX_I32 gX_RendererRaymarch_Preset_Save_New(gX_RendererRaymarch *rm, const gX_I8 *path);
 gX_I32 gX_RendererRaymarch_Preset_Load_New(gX_RendererRaymarch *rm, const gX_I8 *path);

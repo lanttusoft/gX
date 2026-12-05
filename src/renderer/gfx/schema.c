@@ -43,6 +43,7 @@
 
 #include "../gfx.h"
 #include "../renderer.h"
+#include "../raymarch/schema2.h"
 #include "../../camera.h"
 
 // ---------------------------------------------------------------------------
@@ -1257,6 +1258,18 @@ struct json_object *gX_RendererGFX_Preset_ToObj(gX_RendererGFX *gfx, gX_I1 Diagn
     gX_Schema_JSON_SaveToObj(gfx_editor_fields, editorFieldCount,
         (gX_I0*)&editorState, editorObj);
     json_object_object_add(root, "editor", editorObj);
+    //ai: a GFX preset saved while the raymarch module is active owns that
+    //    module's authored state too; standalone raymarch presets stay valid.
+    //    Diagnostic/bug-report snapshots omit it because it can contain
+    //    asset paths and the report contract is an allowlist.
+    if (!Diagnostic && renderer.raymarch.amount > 0
+        && renderer.raymarch.data) {
+        struct json_object *raymarchObj =
+            gX_RendererRaymarch_Preset_ToObj(
+                (gX_RendererRaymarch *)renderer.raymarch.data);
+        if (raymarchObj)
+            json_object_object_add(root, "raymarch", raymarchObj);
+    }
     return root;
 }
 
@@ -1599,6 +1612,17 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         version2 = 1;
         json_object_object_get_ex(root, "header", &header);
     }
+    //ai: validate the embedded raymarch graph before clearing the live GFX
+    //    scene; an invalid section must not leave a half-applied preset.
+    struct json_object *embeddedRaymarch = NULL;
+    if (json_object_object_get_ex(body, "raymarch", &embeddedRaymarch)
+        && !gX_RendererRaymarch_Preset_Validate(embeddedRaymarch)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "GFX_PRESET: embedded raymarch section is invalid in '%s'",
+            (const char *)resolved);
+        json_object_put(root);
+        return 1;
+    }
     gX_I8 assetRoot[1024] = {0};
     if (!gfx_preset_asset_root(body, resolved, header, assetRoot,
             sizeof(assetRoot))) {
@@ -1723,7 +1747,24 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         //ai: apply the preset's render-target diet request after the state is
         //   loaded; allocated targets reload lazily on the next update.
         gX_RendererGFX_RT_DietSet(gfx->state.ENABLE_RT_DIET);
-        gX_TraceLog_GFX(gX_LOG_INFO, "Load done");
+        //ai: restore the embedded raymarch module state saved by this GFX
+        //    preset; a missing module is a warning, an invalid section fails
+        //    the load after the GFX fields were applied.
+        if (embeddedRaymarch) {
+            if (renderer.raymarch.amount > 0 && renderer.raymarch.data) {
+                if (gX_RendererRaymarch_Preset_FromObj(
+                        (gX_RendererRaymarch *)renderer.raymarch.data,
+                        embeddedRaymarch) != 0) {
+                    gX_TraceLog_GFX(gX_LOG_ERROR,
+                        "GFX_PRESET: embedded raymarch section is invalid");
+                    ret = 1;
+                }
+            } else {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "GFX_PRESET: raymarch section present but module inactive");
+            }
+        }
+        if (ret == 0) gX_TraceLog_GFX(gX_LOG_INFO, "Load done");
     }
     if (ret != 0) gX_Path_ClearOverride();
     if (root) json_object_put(root);

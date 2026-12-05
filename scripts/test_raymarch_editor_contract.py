@@ -95,6 +95,13 @@ class RaymarchEditorContract(unittest.TestCase):
                       self.core)
         self.assertNotIn("RGB color uniforms##rm", self.editor)
 
+    def test_gfx_preset_prevalidates_embedded_raymarch(self):
+        gfx_schema = (ROOT / "src/renderer/gfx/schema.c").read_text()
+        self.assertIn("gX_RendererRaymarch_Preset_Validate", gfx_schema)
+        self.assertIn("embedded raymarch section is invalid", gfx_schema)
+        self.assertIn("gX_RendererRaymarch_Preset_Validate", self.schema)
+        self.assertIn("gX_RendererRaymarch_Preset_ToObj", gfx_schema)
+
     def test_large_finite_scalars_use_wide_rounding(self):
         schema_json = (ROOT / "src/common/marshal/schema_json.c").read_text()
         schema_header = (ROOT / "src/common/schema.h").read_text()
