@@ -41,9 +41,15 @@ class NormalPrecisionTests(unittest.TestCase):
         self.assertIn("gfx->ssr.normalMap.hdr = true;", load)
         self.assertIn("gfx->ssr.normalBufferEnabled = normalHook && normalHook[0] != '0';", load)
         self.assertIn("gfx->ssr.normalMap.wrapper.loadingState.loadAsap = gfx->ssr.normalBufferEnabled;", load)
+        self.assertIn("gfx->ssr.normalMap.filter = gX_TEXTURE_FILTER_POINT;",
+                      load)
+        texture = (root / "src/renderer/gfx/texture.c").read_text()
+        texture = re.sub(r"/\*.*?\*/|//[^\n]*", "", texture, flags=re.S)
+        self.assertNotIn("SYNC_RT(ssr.normalMap)", texture)
         draw = (root / "src/renderer/gfx/draw.c").read_text()
         draw = re.sub(r"/\*.*?\*/|//[^\n]*", "", draw, flags=re.S)
-        self.assertIn("gX_Texture_SetFilter(gfx->ssr.normalMap.wrapper.rt.texture, gX_TEXTURE_FILTER_POINT);", draw)
+        self.assertIn("gX_Texture_SetFilter(gfx->ssr.normalMap.wrapper.rt.texture,", draw)
+        self.assertIn("RT_ROLE_FILTER: rt=ssr.normalMap", draw)
 
     def test_precision_and_occlusion_controls_fail_independently(self):
         prediction = gap.oracle(True)

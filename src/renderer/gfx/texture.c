@@ -174,7 +174,8 @@ gX_I0 gX_RendererGFX_Textures_ApplyFilter(gX_RendererGFX *gfx)
 
     //opencode: SSR
     SYNC_RT(ssr.map);
-    SYNC_RT(ssr.normalMap);
+    //ai: GX-I108 — ssr.normalMap is a per-role data target with point sampling;
+    //    the global color filter policy must not reach it.
 
     //opencode: SSAO chain
     SYNC_RT(ssao.map);

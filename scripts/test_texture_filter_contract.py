@@ -62,6 +62,13 @@ class TextureFilterContract(unittest.TestCase):
         self.assertIn("texture-filter-asset-check", makefile)
         self.assertIn("texture_filter_asset_check.py", makefile)
 
+    def test_cube_wrap_sets_all_axes(self):
+        start = self.texture.index("gX_Texture_SetWrap")
+        end = self.texture.index("//opencode: gX_Texture_Draw", start)
+        body = self.texture[start:end]
+        self.assertIn("target == gX_RHI_TEXTURE_CUBE_MAP", body)
+        self.assertIn("gX_RHI_TEXTURE_WRAP_R", body)
+
     def test_bias_only_replay_reaches_loaded_targets(self):
         self.assertIn("filterLodBias", self.gfx_texture)
         self.assertIn("biasDirty_", self.gfx_texture)

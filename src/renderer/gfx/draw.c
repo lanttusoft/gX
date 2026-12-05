@@ -4139,8 +4139,15 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     static gX_U32 filteredTexture = 0;
     gX_U32 normalTexture = gfx->ssr.normalMap.wrapper.rt.texture.id;
     if (normalTexture != filteredTexture) {
-        gX_Texture_SetFilter(gfx->ssr.normalMap.wrapper.rt.texture, gX_TEXTURE_FILTER_POINT);
+        gX_Texture_SetFilter(gfx->ssr.normalMap.wrapper.rt.texture,
+            gX_TEXTURE_FILTER_POINT);
         filteredTexture = normalTexture;
+        if (getenv("GX_T_ROLE_FILTER_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "RT_ROLE_FILTER: rt=ssr.normalMap id=%u min=0x%x",
+                normalTexture,
+                gX_RHI_Tex_GetParam(normalTexture, gX_RHI_TEXTURE_2D,
+                    gX_RHI_TEXTURE_MIN_FILTER));
     }
 
     gX_RendererGFX_Render normalRender = gfx->second;

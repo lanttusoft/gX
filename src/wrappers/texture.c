@@ -495,6 +495,11 @@ gX_I0 gX_Texture_SetWrap(gX_Texture texture, gX_I32 wrap) {
         gX_RHI_TEXTURE_WRAP_S, value);
     gX_RHI_Tex_Param(texture.id, (gX_I32)target,
         gX_RHI_TEXTURE_WRAP_T, value);
+    //ai: GX-I108 — a cubemap has a third wrap axis; leaving R at the loader
+    //    default makes an S/T clamp asymmetric at face corners.
+    if (target == gX_RHI_TEXTURE_CUBE_MAP)
+        gX_RHI_Tex_Param(texture.id, (gX_I32)target,
+            gX_RHI_TEXTURE_WRAP_R, value);
 }
 
 //opencode: gX_Texture_Draw, Draw_At, Draw_Fullscreen, Draw_Sprite

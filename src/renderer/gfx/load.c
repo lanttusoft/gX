@@ -787,6 +787,10 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         gfx->ssr.normalMap.wrapper.width = maindata.renderWidth;
         gfx->ssr.normalMap.wrapper.height = maindata.renderHeight;
         gfx->ssr.normalMap.hdr = true;
+        //ai: GX-I108 — normals are data, not color; the global texture filter
+        //    policy must not replace this role's point sampling.
+        gfx->ssr.normalMap.filter = gX_TEXTURE_FILTER_POINT;
+        gfx->ssr.normalMap.filterLodBias = 0.0f;
         gfx->ssr.normalMap.wrapper.loadingState.loadAsap = gfx->ssr.normalBufferEnabled;
     }
     //ai: GX-I164 — opt-in receiver F0/source prepass for SSR.

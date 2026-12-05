@@ -47,6 +47,7 @@ def capture(tag, mode, enabled, extra):
         "GX_CAM_YAW": "30",
         "GX_CAM_PITCH": "25",
         "GX_CAM_DIST": "6",
+        "GX_T_ROLE_FILTER_TRACE": "1",
     }, clean=True)
     environment.pop("GX_RT_VIEW", None)
     environment.pop("GX_SSR_NORMAL_DUMP", None)
@@ -58,9 +59,13 @@ def capture(tag, mode, enabled, extra):
         environment["GX_SSR_NORMAL_DUMP"] = dump
     environment.update(extra)
     before = set(glob.glob(os.path.join(directory, "gXss_*.png")))
-    audit.run_scene(mode, environment, width=None, height=None, fps=None,
-                    screenshot_dir=directory, shot_frame=None, timeout=120,
-                    check=True)
+    result = audit.run_scene(
+        mode, environment, width=None, height=None, fps=None,
+        screenshot_dir=directory, shot_frame=None, timeout=120, check=True)
+    log = audit.strip_ansi(result.stdout or "")
+    with open(os.path.join(directory, "renderer.log"), "w",
+              encoding="utf-8") as stream:
+        stream.write(log)
     fresh = [path for path in glob.glob(os.path.join(directory, "gXss_*.png"))
              if path not in before]
     if not fresh:
@@ -306,6 +311,13 @@ def score(path):
 def run_case(name, mode, extra):
     off_path, _ = capture(name + "_off", mode, False, extra)
     on_path, dump_path = capture(name + "_on", mode, True, extra)
+    with open(os.path.join(OUT, name + "_on", "renderer.log"),
+              encoding="utf-8") as stream:
+        on_log = stream.read()
+    if "RT_ROLE_FILTER: rt=ssr.normalMap" not in on_log:
+        raise RuntimeError("%s: SSR normal role filter trace missing" % name)
+    if "RT_FILTER: rt=ssr.normalMap" in on_log:
+        raise RuntimeError("%s: global filter reached SSR normals" % name)
     heat_path, _ = capture(name + "_heat", mode, True,
                            {**extra, "GX_SSR_DEBUG": "28"})
     hit_off_path, _ = capture(name + "_hit_off", mode, False,
