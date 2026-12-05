@@ -1815,6 +1815,13 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         && gfx->ssr.map.wrapper.loadingState.loaded) {
         srcTex = gfx->ssr.map.wrapper.rt.texture;
         srcTarget = &gfx->ssr.map.wrapper.rt; haveTex = 1;
+    } else if (!strcmp((const char *)name, "reflection_source")
+        && gfx->ssr.sourceMapEnabled
+        && gfx->ssr.sourceMap.wrapper.loadingState.loaded) {
+        //ai: GX-I190 slice 2a — frame-addressed raw source map (R=class,
+        //    G=SSR confidence proxy, B=forward route tag, A=coverage).
+        srcTex = gfx->ssr.sourceMap.wrapper.rt.texture;
+        srcTarget = &gfx->ssr.sourceMap.wrapper.rt; haveTex = 1;
     } else if (!strcmp((const char *)name, "normal")
         && gfx->ssr.normalMap.wrapper.loadingState.loaded) {
         //opencode: SSR normal-buffer inspector (default-on evaluation

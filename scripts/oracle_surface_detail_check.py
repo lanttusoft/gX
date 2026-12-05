@@ -31,7 +31,7 @@ FAR = 1000.0
 MIN_INTERIOR = 100
 MIN_BACKGROUND = 32
 DEPTH_BOUNDS = (0.0, 30.0)
-MAX_COVERAGE_XOR = 0.02
+COVERAGE_COLLAR_RADIUS = 1
 DEPTH_P95_REL = 5.0e-4
 DEPTH_MAX_REL = 2.0e-3
 NORMAL_P95_DEG = 0.25
@@ -171,6 +171,32 @@ def discontinuity(cpu):
     return dilate(jumps, 1)
 
 
+def coverage_collar(cpu_coverage, boundary):
+    #ai: only CPU-derived silhouette and discontinuity pixels may disagree;
+    #    everything else must match exactly.
+    inner = erode(cpu_coverage, COVERAGE_COLLAR_RADIUS)
+    outer = dilate(cpu_coverage, COVERAGE_COLLAR_RADIUS)
+    return (outer & ~inner) | boundary
+
+
+def coverage_gate(cpu_coverage, depth_coverage, normal_coverage, boundary):
+    allowed = coverage_collar(cpu_coverage, boundary)
+    depth_xor = cpu_coverage ^ depth_coverage
+    normal_xor = cpu_coverage ^ normal_coverage
+    depth_unexplained = depth_xor & ~allowed
+    normal_unexplained = normal_xor & ~allowed
+    return {
+        "collar": allowed,
+        "depth_xor": depth_xor,
+        "normal_xor": normal_xor,
+        "depth_unexplained": depth_unexplained,
+        "normal_unexplained": normal_unexplained,
+        "depth_unexplained_count": int(depth_unexplained.sum()),
+        "normal_unexplained_count": int(normal_unexplained.sum()),
+        "interior_count": int((erode(cpu_coverage, 1) & ~boundary).sum()),
+    }
+
+
 def angular_error(reference, actual, mask):
     first = np.clip(np.sum(reference[mask] * actual[mask], axis=1), -1.0, 1.0)
     cross = np.cross(reference[mask], actual[mask])
@@ -232,12 +258,22 @@ def main():
                         failures.append(f"{name} coverage is unavailable")
                     elif coverage["xor_over_union"] is None:
                         failures.append(f"{name} coverage union is empty")
-                    elif coverage["xor_over_union"] > MAX_COVERAGE_XOR:
-                        failures.append(
-                            f"{name} coverage XOR {coverage['xor_over_union']:.6f}"
-                            f" > {MAX_COVERAGE_XOR}")
 
                 boundary = discontinuity(cpu)
+                coverage = coverage_gate(
+                    cpu_coverage, raster_depth_coverage, normal_coverage,
+                    boundary)
+                if coverage["depth_unexplained_count"]:
+                    failures.append(
+                        "depth has "
+                        f"{coverage['depth_unexplained_count']} unexplained "
+                        "coverage XOR pixel(s) outside the CPU collar")
+                if coverage["normal_unexplained_count"]:
+                    failures.append(
+                        "normal has "
+                        f"{coverage['normal_unexplained_count']} unexplained "
+                        "coverage XOR pixel(s) outside the CPU collar")
+
                 depth_common = cpu_coverage & raster_depth_coverage
                 normal_common = cpu_coverage & normal_coverage
                 depth_roi = erode(depth_common, 1) & ~boundary
@@ -311,13 +347,21 @@ def main():
                     "determinism": determinism,
                     "depth_coverage": depth_coverage,
                     "normal_coverage": normal_coverage_stats,
+                    "coverage_gate": {
+                        "collar_radius": COVERAGE_COLLAR_RADIUS,
+                        "interior_pixels": coverage["interior_count"],
+                        "depth_unexplained": coverage[
+                            "depth_unexplained_count"],
+                        "normal_unexplained": coverage[
+                            "normal_unexplained_count"],
+                    },
                     "depth_roi": int(depth_roi.sum()),
                     "normal_roi": int(normal_roi.sum()),
                     "depth_compare": depth_report,
                     "depth_relative": relative_report,
                     "normal_angle": angle_report,
                     "thresholds": {
-                        "coverage_xor": MAX_COVERAGE_XOR,
+                        "coverage_unexplained_xor": 0,
                         "depth_p95_relative": DEPTH_P95_REL,
                         "depth_max_relative": DEPTH_MAX_REL,
                         "normal_p95_degrees": NORMAL_P95_DEG,
@@ -342,7 +386,11 @@ def main():
                         "raster_normal_coverage": normal_coverage,
                         "depth_roi": depth_roi,
                         "normal_roi": normal_roi,
-                        "depth_xor": cpu_coverage ^ raster_depth_coverage,
+                        "coverage_collar": coverage["collar"],
+                        "depth_xor": coverage["depth_xor"],
+                        "normal_xor": coverage["normal_xor"],
+                        "depth_unexplained": coverage["depth_unexplained"],
+                        "normal_unexplained": coverage["normal_unexplained"],
                     },
                     maps={
                         "depth_relative": depth_relative,

@@ -119,8 +119,7 @@ def capture(run, tag, document, reference=True, only=False, bounces=4,
         raise RuntimeError(f"{tag}: oracle reference dispatch trace missing")
     if "Preset loaded" not in log:
         raise RuntimeError(f"{tag}: preset did not load")
-    if not hdr.is_file():
-        raise RuntimeError(f"{tag}: HDR dump missing")
+    audit.require_hdr_dump(log, str(hdr), FRAME, WIDTH, HEIGHT)
     return read_hdr(hdr), log
 
 

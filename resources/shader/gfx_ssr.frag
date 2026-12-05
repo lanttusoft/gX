@@ -1829,6 +1829,25 @@ void main() {
             fallbackCommitted ? 1.0 : 0.0, 1.0);
         return;
     }
+    if (debugMode == 36) {
+        //ai: GX-I190 slice 2a — accepted SSR hit record, separately identified
+        //    overwrite arm. RG = refined hit UV, B = sampled positive view-Z /
+        //    far, A = terminal state (0 ineligible, 1 geometry, 2 sky/miss,
+        //    3 committed planar fallback). Geometry hits carry a valid sample.
+        float resultState = 0.0;
+        if (fallbackCommitted) resultState = 3.0;
+        else if (firstMr.hitType == 1) resultState = 1.0;
+        else if (firstMr.hitType == 3) resultState = 2.0;
+        if (firstMr.hitType == 1) {
+            float sampledRaw = textureLod(depthMap, firstMr.hitUV, 0.0).r;
+            float sampledViewZ = viewZ(worldFromDepth(firstMr.hitUV,
+                sampledRaw));
+            finalColor = vec4(firstMr.hitUV, sampledViewZ / far, resultState);
+        } else {
+            finalColor = vec4(0.0, 0.0, 0.0, resultState);
+        }
+        return;
+    }
     finalColor = vec4(accColor, coverage * fresnel * fade * marginTerm * roughnessFade * waterBlend);
     //opencode: hunt - planar defer (see uniform note): transparent output
     //   lets the forward-planar mirror own plane pixels. Covers hits AND

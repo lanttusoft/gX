@@ -2618,14 +2618,24 @@ oracle-bounce-check:
 #opencode: opt-in Paper 1 M2/M3/M4 raster/CPU linear-HDR parity gate. The
 #   matte, direct-GGX, environment-bounce, and pre-tonemap fixtures are
 #   isolated from production.
+#ai: GX-I190 slice 2a — opt-in reflection source class + accepted SSR hit
+#   record; mode 36 is a separately identified overwrite debug arm.
+.PHONY: oracle-reflection-detail-check
+oracle-reflection-detail-check: all
+	@echo "== [gX CI] oracle reflection detail =="
+	python3 -m unittest discover -s scripts -p test_oracle_reflection_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/oracle_reflection_detail_check.py
+
 oracle-hdr-check: all
 	@echo "== [gX CI] Paper 1 M2/M3/M4 raster HDR parity oracle =="
+	python3 -m unittest discover -s scripts -p test_oracle_hdr_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/oracle_hdr_check.py
 
 #opencode: opt-in Paper 1 M5 GL4.3 compute surface-bounce parity gate.
 #   Requires a live GL4.3+ display; GL33 production contexts are rejected.
 oracle-gpu-check: all
 	@echo "== [gX CI] Paper 1 M5 GPU surface-bounce parity oracle =="
+	python3 -m unittest discover -s scripts -p test_oracle_hdr_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/oracle_gpu_check.py
 
 #opencode: opt-in Paper 1 M6 GL4.3 two-secondary parity gate.

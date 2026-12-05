@@ -496,6 +496,64 @@ def surface_aovs(bvh, width, height):
     }
 
 
+def reflection_aovs(bvh, width, height):
+    """Analytic primary reflection direction and first geometry hit."""
+    _, forward, _, _, _, _ = camera_basis(width, height)
+    coverage = np.zeros((height, width), dtype=bool)
+    primary = np.zeros((height, width), dtype=bool)
+    directions = np.zeros((height, width, 3), dtype=np.float64)
+    positions = np.zeros((height, width, 3), dtype=np.float64)
+    distances = np.zeros((height, width), dtype=np.float64)
+    triangles = np.full((height, width), -1, dtype=np.int32)
+    for y in range(height):
+        for x in range(width):
+            origin, direction = camera_ray(x, y, width, height)
+            hit = bvh.hit(origin, direction)
+            if hit is None:
+                continue
+            primary[y, x] = True
+            distance, _, normal = hit
+            point = origin + direction * distance
+            reflected = direction - 2.0 * float(
+                np.dot(direction, normal)) * normal
+            reflected /= max(float(np.linalg.norm(reflected)), 1.0e-12)
+            directions[y, x] = reflected
+            second = bvh.hit(point + normal * 1.0e-4, reflected)
+            if second is None:
+                continue
+            second_distance, second_triangle, _ = second
+            coverage[y, x] = True
+            distances[y, x] = second_distance
+            positions[y, x] = (point + normal * 1.0e-4
+                               + reflected * second_distance)
+            triangles[y, x] = second_triangle
+    return {
+        "primary_coverage": primary,
+        "coverage": coverage,
+        "direction": directions,
+        "position": positions,
+        "distance": distances,
+        "triangle_index": triangles,
+    }
+
+
+def snell_refract(incident, normal, eta):
+    """Return (direction, cos_i, k); k < 0 means total internal reflection."""
+    incident = np.asarray(incident, dtype=np.float64)
+    normal = np.asarray(normal, dtype=np.float64)
+    incident /= max(float(np.linalg.norm(incident)), 1.0e-12)
+    normal /= max(float(np.linalg.norm(normal)), 1.0e-12)
+    cos_i = -float(np.dot(incident, normal))
+    if cos_i < 0.0:
+        normal = -normal
+        cos_i = -cos_i
+    k = 1.0 - eta * eta * (1.0 - cos_i * cos_i)
+    if k < 0.0:
+        return None, cos_i, k
+    out = eta * incident + (eta * cos_i - math.sqrt(k)) * normal
+    return out / max(float(np.linalg.norm(out)), 1.0e-12), cos_i, k
+
+
 def render(bvh, materials, width, height, samples, bounces, shadows=True):
     image = np.zeros((height, width, 3), dtype=np.float64)
     for y in range(height):

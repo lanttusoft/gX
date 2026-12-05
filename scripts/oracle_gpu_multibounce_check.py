@@ -13,6 +13,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import oracle_cpu_path as oracle  # noqa: E402
 import oracle_gpu_check as gpu_check  # noqa: E402
+import audit_common as audit  # noqa: E402
 
 
 OUT = "/tmp/opencode/oracle_gpu_multibounce"
@@ -20,8 +21,8 @@ OUT = "/tmp/opencode/oracle_gpu_multibounce"
 
 def main():
     global OUT
-    if len(sys.argv) > 1:
-        OUT = os.path.abspath(sys.argv[1])
+    OUT = (os.path.abspath(sys.argv[1]) if len(sys.argv) > 1
+           else str(audit.fresh_capture_root("oracle_gpu_multibounce")))
     gpu_check.OUT = OUT
     os.makedirs(OUT, exist_ok=True)
     bvh, materials = oracle.make_scene(matte_fixture=True)
@@ -30,12 +31,20 @@ def main():
         shadows=False) * gpu_check.EXPOSURE
     first = gpu_check.capture("surface_multibounce_first", 2)
     repeat = gpu_check.capture("surface_multibounce_repeat", 2)
+    off = gpu_check.capture("surface_multibounce_oracle_off", 2,
+                            enabled=False)
     gpu = first[::-1, :, :3]
-    alpha = first[::-1, :, 3]
-    mask = alpha < 0.99
+    coverage, mask, _ = gpu_check.coverage_guard(bvh, first)
+    if coverage["depth_unexplained_count"]:
+        print("FAIL: GPU alpha coverage misses "
+              f"{coverage['depth_unexplained_count']} CPU pixel(s)",
+              file=sys.stderr)
+        return 1
     if int(mask.sum()) < 100:
         print("FAIL: GPU HDR readback has too few geometry pixels", file=sys.stderr)
         return 1
+    activation = gpu_check.activation_delta(first, off, mask)
+    print("  oracle-off activation %.6f" % activation)
     delta = np.abs(cpu[mask] - gpu[mask])
     mae = float(delta.mean())
     p95 = float(np.percentile(delta, 95))
@@ -56,6 +65,8 @@ def main():
         failures.append("GPU/CPU linear-HDR maximum exceeds 0.03")
     if repeat_error != 0.0:
         failures.append("GPU HDR capture is not deterministic")
+    if activation is None or activation < 0.001:
+        failures.append("oracle-off arm did not change the image")
     if failures:
         for failure in failures:
             print("FAIL: " + failure, file=sys.stderr)

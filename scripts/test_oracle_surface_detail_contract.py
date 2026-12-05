@@ -67,6 +67,32 @@ class OracleSurfaceDetailContract(unittest.TestCase):
         self.assertIn("oracle-surface-detail-check", self.makefile)
         self.assertIn("test_oracle_surface_detail_contract.py", self.makefile)
 
+    def test_interior_coverage_dropout_is_rejected(self):
+        cpu = np.zeros((12, 16), dtype=bool)
+        cpu[3:9, 4:12] = True
+        boundary = np.zeros_like(cpu)
+        depth = cpu.copy()
+        normal = cpu.copy()
+        gate = detail.coverage_gate(cpu, depth, normal, boundary)
+        self.assertEqual(gate["depth_unexplained_count"], 0)
+        self.assertEqual(gate["normal_unexplained_count"], 0)
+
+        depth[5, 7] = False
+        normal[5, 7] = False
+        gate = detail.coverage_gate(cpu, depth, normal, boundary)
+        self.assertEqual(gate["depth_unexplained_count"], 1)
+        self.assertEqual(gate["normal_unexplained_count"], 1)
+
+        edge = cpu & ~detail.erode(cpu, 1)
+        y, x = np.argwhere(edge)[0]
+        depth = cpu.copy()
+        normal = cpu.copy()
+        depth[y, x] = False
+        normal[y, x] = False
+        gate = detail.coverage_gate(cpu, depth, normal, boundary)
+        self.assertEqual(gate["depth_unexplained_count"], 0)
+        self.assertEqual(gate["normal_unexplained_count"], 0)
+
     def test_thresholds_are_declared(self):
         self.assertGreater(detail.MIN_INTERIOR, 0)
         self.assertGreater(detail.MIN_BACKGROUND, 0)

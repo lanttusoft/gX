@@ -108,6 +108,22 @@ def _settings_override(seed_bytes=None, seed_json=None):
         shutil.rmtree(directory, ignore_errors=True)
 
 
+def fresh_capture_root(name):
+    """Create a per-run capture directory under the audit scratch root."""
+    root = SCRATCH / name
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="run-", dir=root))
+
+
+def require_hdr_dump(log, path, frame, width, height):
+    """Require the producer's own path/extent/frame record for this run."""
+    marker = f"HDRDUMP path={path} size={width}x{height} frame={frame}"
+    if marker not in log:
+        raise RuntimeError(f"HDR dump producer record missing: {marker}")
+    if not os.path.isfile(path):
+        raise RuntimeError(f"HDR dump was not produced: {path}")
+
+
 def strip_ansi(text):
     return ANSI_RE.sub("", text)
 
