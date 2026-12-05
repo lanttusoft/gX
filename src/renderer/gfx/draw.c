@@ -4846,8 +4846,28 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //opencode: SSR lab - force the dynamic-cube miss path without
             //   changing the scene's forward reflection state.
             { const gX_I8 *se = getenv("GX_T_SSRENV"); if (se && se[0] == '0') ssrHasEnv = false; }
-            if (gfx->ssr.envMapLoc >= 0 && ssrHasEnv)
-                gX_Shader_SetValue_CubemapSlot(sha, gfx->ssr.envMapLoc, ssrEnvTex, gX_GFX_TEXUNIT_SSR_ENV);
+            if (gfx->ssr.envMapLoc >= 0) {
+                //ai: GX-I108 — an active sampler must be complete even when
+                //    the shader takes the no-env branch. Park the 1x1 dummy
+                //    cube on the env unit; never leave a stale cube bound.
+                gX_Texture envBind = ssrHasEnv
+                    ? ssrEnvTex : gfx->ibl.dummyCubemap;
+                if (envBind.id != 0)
+                    gX_Shader_SetValue_CubemapSlot(sha,
+                        gfx->ssr.envMapLoc, envBind,
+                        gX_GFX_TEXUNIT_SSR_ENV);
+                else
+                    gX_Shader_SetValue_Int(sha, gfx->ssr.envMapLoc,
+                        gX_GFX_TEXUNIT_SSR_ENV);
+                if (getenv("GX_T_SSR_ENV_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "SSR_ENV_BIND: frame=%llu hasEnv=%d dummy=%d "
+                        "tex=%u unit=%u",
+                        (unsigned long long)maindata.frameCount,
+                        (gX_I32)ssrHasEnv,
+                        (gX_I32)(envBind.id == gfx->ibl.dummyCubemap.id),
+                        envBind.id, gX_GFX_TEXUNIT_SSR_ENV);
+            }
             if (gfx->ssr.hasEnvMapLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasEnvMapLoc, ssrHasEnv ? 1 : 0);
             //ai: GX-I155 — receiver-local probe fallback. The shader selects the

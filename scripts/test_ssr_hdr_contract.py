@@ -77,6 +77,15 @@ class SsrHdrContract(unittest.TestCase):
         self.assertIn("Pass_On_SsrHdr", self.pipeline)
         self.assertNotIn("Pass_On_SsrPrebloom", self.pipeline)
 
+    def test_ssr_env_sampler_is_always_complete(self):
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        for token in ("gfx->ibl.dummyCubemap", "SSR_ENV_BIND: frame=",
+                      "hasEnv=%d dummy=%d", "gX_GFX_TEXUNIT_SSR_ENV"):
+            self.assertIn(token, draw)
+        gate = (ROOT / "scripts/ssr_hiz_route_check.py").read_text()
+        self.assertIn('"GX_T_SSRENV": "0"', gate)
+        self.assertIn("hasEnv=0 dummy=1", gate)
+
     def test_gate_covers_hdr_without_bloom_and_legacy(self):
         for needle in ("GX_SSR_HDR", "hdr_nobloom", "GX_T_BLOOM",
                        "nossr_hdr", "delta"):

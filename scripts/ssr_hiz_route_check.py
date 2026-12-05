@@ -109,6 +109,8 @@ def hiz_case(run, width, height, scratch=True, feedback=False,
         "GX_T_REFL": "0",
         "GX_T_SSRAUX": "0",
         "GX_T_SSRDEBUG": "0",
+        "GX_T_SSRENV": "0",
+        "GX_T_SSR_ENV_TRACE": "1",
         "GX_HIZ_ISOLATE_TRACE": "1",
         "GX_HIZ_DUMP": str(dump),
         **({"GX_SSR_HIZ_SCRATCH": "1"} if scratch else {}),
@@ -119,6 +121,10 @@ def hiz_case(run, width, height, scratch=True, feedback=False,
     log = audit.strip_ansi(result.stdout or "")
     if GL_ERROR.search(log):
         raise RuntimeError(f"Hi-Z {width}x{height}: GL invalid operation")
+    if ("SSR_ENV_BIND: " not in log
+            or "hasEnv=0 dummy=1" not in log):
+        raise RuntimeError(
+            f"Hi-Z {width}x{height}: no-env dummy cube bind missing")
     if not dump.is_file():
         raise RuntimeError(f"Hi-Z {width}x{height}: dump missing")
     images = parse_hiz(dump)
