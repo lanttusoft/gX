@@ -1713,6 +1713,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         gfx->ssao.gtaoFinalTex.id = 0;
         gfx->ssao.gtaoFinalEpoch = 0;
         gfx->ssao.ssgiFinalTex.id = 0;
+        gfx->ssao.ssgiFinalFrame = 0;
         gfx->ssao.temporalModesInitialized = false;
         //ai: the preset may change the sky/reflection environment; never keep
         //    sampled IBL generated from the previous scene.

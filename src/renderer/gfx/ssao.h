@@ -141,6 +141,9 @@ typedef struct gX_RendererGFX_SSAO {
     gX_I32  ssgiAccHasVelLoc;
     gX_I32  ssgiAccResLoc;
     gX_Texture ssgiFinalTex; //opencode: latest accumulated output (parity-swapped)
+    //ai: P2 — the final alias is consumable only when this frame's gather/
+    //    blur/accum chain accepted it. Zero means never produced or rejected.
+    gX_U64 ssgiFinalFrame;
 
     //ai: per-instance effect modes detect enable/algorithm transitions without global state.
     gX_I1   temporalModesInitialized;

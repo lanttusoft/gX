@@ -850,6 +850,16 @@ group = "render"
 cache = "content"
 description = "temporal audit gate: 30/60/120/240 Hz weights, blend trace, stability."
 
+[gate.ssgi-acceptance]
+script = "ssgi_acceptance_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/ssgi_acceptance_check.py", "scripts/test_ssgi_final_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/bloom.c", "src/renderer/gfx/ssao.h"]
+description = "SSGI publishes its final alias only after this frame's gather/blur/accumulation chain is accepted; a rejected gather publishes no alias and frame 41 recovers."
+
 [gate.ssgi-temporal]
 script = "ssgi_cut_check.py"
 args = []

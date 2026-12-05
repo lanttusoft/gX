@@ -1869,7 +1869,8 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         srcTex = gfx->ssao.ssgiBlurMap.wrapper.rt.texture;
         srcTarget = &gfx->ssao.ssgiBlurMap.wrapper.rt; haveTex = 1;
     } else if (!strcmp((const char *)name, "ssgi")
-        && gfx->ssao.ssgiFinalTex.id != 0) {
+        && gfx->ssao.ssgiFinalTex.id != 0
+        && gfx->ssao.ssgiFinalFrame == maindata.frameCount) {
         srcTex = gfx->ssao.ssgiFinalTex; haveTex = 1;
         if (srcTex.id == gfx->ssao.ssgiAccumA.wrapper.rt.texture.id)
             srcTarget = &gfx->ssao.ssgiAccumA.wrapper.rt;

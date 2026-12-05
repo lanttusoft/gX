@@ -383,7 +383,11 @@ not claimed here.
   controls. **Scene-copy slice fixed (2026-12-05):** the copy checks the draw
   error before publishing `sceneCopyFrame`, falls back to the caller/canvas on
   rejection, and `ssr-scene-seed-check` adds HDR and legacy draw-failure arms
-  that match the no-copy image. SSGI/contact remain open.
+  that match the no-copy image. **SSGI slice fixed (2026-12-05):** the final
+  alias carries a current-frame stamp and is published only after accepted
+  gather/blur/accumulation; a rejected gather publishes no alias and frame 41
+  recovers. `ssgi-acceptance-check` covers the rejection/recovery trace.
+  Contact remains open.
 - **Reflection ID 8 is inference.** `gfx_ssr.frag:1631-1675` computes
   `fallbackCommitted`, but `gfx_reflection_source.frag:19-33` estimates ID 8
   from confidence and owner ID. The source-map gate counts labels and can pass

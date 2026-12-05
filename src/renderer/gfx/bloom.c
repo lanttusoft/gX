@@ -528,7 +528,8 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
     //ai: SSGI is an in-processing effect; Raw may solo it even though it
     //    bypasses the optional post chain.
     gX_I1 ssgiActive = gfx->state.ENABLE_SSAO
-        && gfx->ssao.useSSGI && gfx->ssao.ssgiFinalTex.id != 0;
+        && gfx->ssao.useSSGI && gfx->ssao.ssgiFinalTex.id != 0
+        && gfx->ssao.ssgiFinalFrame == maindata.frameCount;
     gX_I1 compositeReady = Bloom_ShaderReady(&gfx->bloom.compositeShader);
     gX_I1 compositeValid = gfx->bloom.hdrComposite.wrapper.loadingState.loaded
         && gfx->bloom.hdrComposite.wrapper.rt.id != 0

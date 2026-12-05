@@ -2865,6 +2865,13 @@ math-check: all
 	python3 -m unittest discover -s scripts -p test_math_property_check.py
 	python3 scripts/math_property_check.py
 
+#ai: P2 — rejected SSGI chains must not publish a final alias.
+.PHONY: ssgi-acceptance-check
+ssgi-acceptance-check: all
+	@echo "== [gX CI] SSGI final acceptance =="
+	python3 -m unittest discover -s scripts -p test_ssgi_final_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/ssgi_acceptance_check.py
+
 #ai: P1-12 — inverse-transpose normal path witness and narrowed guard credit.
 .PHONY: normal-matrix-check
 normal-matrix-check: all

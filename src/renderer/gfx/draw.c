@@ -858,6 +858,22 @@ gX_I0 gX_RendererGFX_SSGI_Draw(gX_RendererGFX *gfx)
 
     GX_PROFILE_ZONE_BEGIN("gfx:ssgi");
 
+    gfx->ssao.ssgiFinalFrame = 0;
+    gX_Texture ssgiFallback = (gX_Texture){0};
+    gX_I1 ssgiGatherAccepted = 0;
+    gX_I1 ssgiBlurAccepted = 0;
+    gX_I1 ssgiAccumAccepted = 0;
+    gX_I1 ssgiForceReject = 0;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *rejectHook = getenv("GX_T_SSGI_DRAW_REJECT");
+        if (rejectHook && rejectHook[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)rejectHook, NULL, 10))
+            ssgiForceReject = 1;
+    }
+#endif
+
     const gX_I8 *aoLegacyHook = getenv("GX_T_AO_LEGACY_JITTER");
     gX_I1 aoLegacy = aoLegacyHook && aoLegacyHook[0] == '1';
     gX_Matrix proj = gfx_projection_jittered(gfx, aoLegacy);
@@ -925,13 +941,21 @@ gX_I0 gX_RendererGFX_SSGI_Draw(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_Int(giS, gfx->ssao.ssgiSeedActiveLoc, seedOn);
         }
 
-        gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)gw, (gX_F32)gh);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+#ifndef GX_LEAN_RELEASE
+        if (ssgiForceReject) gX_Drawing_RejectNextScreenQuad();
+#endif
+        ssgiGatherAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)gw, (gX_F32)gh)
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (ssgiGatherAccepted)
+        ssgiFallback = gfx->ssao.ssgiMap.wrapper.rt.texture;
 
     //opencode: Phase2a — depth-guided spatial blur into ssgiBlurMap
-    if (gfx->ssao.ssgiBlurShader.loaded && gfx->ssao.ssgiBlurMap.wrapper.loadingState.loaded) {
+    if (ssgiGatherAccepted
+        && gfx->ssao.ssgiBlurShader.loaded && gfx->ssao.ssgiBlurMap.wrapper.loadingState.loaded) {
         gX_Drawing_BeginTexture(gfx->ssao.ssgiBlurMap.wrapper.rt);
             gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
             gX_Shader blS = gfx->ssao.ssgiBlurShader.shader;
@@ -955,31 +979,46 @@ gX_I0 gX_RendererGFX_SSGI_Draw(gX_RendererGFX *gfx)
             if (gfx->ssao.ssgiBlurFarLoc >= 0)
                 gX_Shader_SetValue_Float(blS, gfx->ssao.ssgiBlurFarLoc,
                     camera.frustum.far);
-            gX_Drawing_DrawScreenQuad(0, 0,
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            ssgiBlurAccepted = gX_Drawing_DrawScreenQuad(0, 0,
                 (gX_F32)gfx->ssao.ssgiBlurMap.wrapper.width,
-                (gX_F32)gfx->ssao.ssgiBlurMap.wrapper.height);
+                (gX_F32)gfx->ssao.ssgiBlurMap.wrapper.height)
+                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
     }
+    if (ssgiBlurAccepted)
+        ssgiFallback = gfx->ssao.ssgiBlurMap.wrapper.rt.texture;
 
     //opencode: Phase2b — temporal accumulation (velocity reproject + clamp)
-    if (gfx->ssao.ssgiAccumShader.loaded
+    if (ssgiFallback.id != 0
+        && gfx->ssao.ssgiAccumShader.loaded
         && gfx->ssao.ssgiAccumA.wrapper.loadingState.loaded
         && gfx->ssao.ssgiAccumB.wrapper.loadingState.loaded) {
         gX_RendererGFX_TemporalHistoryTargets temporalTargets;
         if (!gX_RendererGFX_TemporalHistory_BeginPass(&gfx->ssao.ssgiTemporal,
                 &gfx->ssao.ssgiAccumA, &gfx->ssao.ssgiAccumB, &temporalTargets)) {
-            gfx->ssao.ssgiFinalTex = gfx->ssao.ssgiBlurMap.wrapper.rt.texture;
+            gfx->ssao.ssgiFinalTex = ssgiFallback;
+            gfx->ssao.ssgiFinalFrame = maindata.frameCount;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SSGI_FINAL: frame=%llu accepted=%d stage=%s tex=%u",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)ssgiGatherAccepted,
+                ssgiBlurAccepted ? "blur" : "raw",
+                gfx->ssao.ssgiFinalTex.id);
             GX_PROFILE_ZONE_END("gfx:ssgi");
             return;
         }
         gX_RenderTexture *dst = &temporalTargets.write->wrapper.rt;
         gX_RenderTexture *hist = &temporalTargets.read->wrapper.rt;
+        gX_Texture ssgiAccumSrc = ssgiBlurAccepted
+            ? gfx->ssao.ssgiBlurMap.wrapper.rt.texture
+            : gfx->ssao.ssgiMap.wrapper.rt.texture;
         gX_Drawing_BeginTexture(*dst);
             gX_Shader acS = gfx->ssao.ssgiAccumShader.shader;
             gX_Drawing_BeginShader(acS);
             gX_Shader_SetValue_TextureSlot(acS, gfx->ssao.ssgiAccCurLoc,
-                gfx->ssao.ssgiBlurMap.wrapper.rt.texture, gX_GFX_TEXUNIT_SSGI_BLUR);
+                ssgiAccumSrc, gX_GFX_TEXUNIT_SSGI_BLUR);
             gX_Shader_SetValue_TextureSlot(acS, gfx->ssao.ssgiAccHistLoc,
                 hist->texture, gX_GFX_TEXUNIT_SSGI_HIST);
             if (gfx->ssao.ssgiAccHistoryValidLoc >= 0)
@@ -995,16 +1034,40 @@ gX_I0 gX_RendererGFX_SSGI_Draw(gX_RendererGFX *gfx)
             }
             gX_Shader_SetValue_V2(acS, gfx->ssao.ssgiAccResLoc,
                 (gX_F32v2){(gX_F32)dst->texture.width, (gX_F32)dst->texture.height});
-            gX_Drawing_DrawScreenQuad(0, 0,
-                (gX_F32)dst->texture.width, (gX_F32)dst->texture.height);
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            ssgiAccumAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)dst->texture.width, (gX_F32)dst->texture.height)
+                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
-        gX_RendererGFX_TemporalHistory_CommitPass(&gfx->ssao.ssgiTemporal);
-        gfx->ssao.ssgiFinalTex = dst->texture;
+        if (ssgiAccumAccepted) {
+            gX_RendererGFX_TemporalHistory_CommitPass(&gfx->ssao.ssgiTemporal);
+            gfx->ssao.ssgiFinalTex = dst->texture;
+        } else {
+            gX_RendererGFX_TemporalHistory_RejectPass(&gfx->ssao.ssgiTemporal);
+            gfx->ssao.ssgiFinalTex = ssgiFallback;
+        }
+        gfx->ssao.ssgiFinalFrame = maindata.frameCount;
     }
-    else
-        gfx->ssao.ssgiFinalTex = gfx->ssao.ssgiBlurMap.wrapper.rt.texture;
+    else if (ssgiFallback.id != 0) {
+        gfx->ssao.ssgiFinalTex = ssgiFallback;
+        gfx->ssao.ssgiFinalFrame = maindata.frameCount;
+    } else {
+        gfx->ssao.ssgiFinalTex = (gX_Texture){0};
+        gfx->ssao.ssgiFinalFrame = 0;
+    }
 
+    if (getenv("GX_T_SSGI_FINAL_TRACE")
+        || !ssgiGatherAccepted || !ssgiBlurAccepted || !ssgiAccumAccepted)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SSGI_FINAL: frame=%llu accepted=%d/%d/%d stage=%s tex=%u",
+            (unsigned long long)maindata.frameCount,
+            (gX_I32)ssgiGatherAccepted, (gX_I32)ssgiBlurAccepted,
+            (gX_I32)ssgiAccumAccepted,
+            gfx->ssao.ssgiFinalTex.id == 0 ? "none"
+                : (ssgiAccumAccepted ? "accum"
+                    : (ssgiBlurAccepted ? "blur" : "raw")),
+            gfx->ssao.ssgiFinalTex.id);
     GX_PROFILE_ZONE_END("gfx:ssgi");
 }
 
