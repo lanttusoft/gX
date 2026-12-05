@@ -917,12 +917,17 @@ static gX_I0 Pass_Run_Display(gX_RendererGFX *gfx, gX_RenderTexture *)
     gfx->common.displayFresh = 1;
     {
         static gX_I1 loggedDisplay = 0;
-        if (!loggedDisplay) {
+        if (!loggedDisplay || getenv("GX_T_DISPLAY_PASS_TRACE")) {
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "DISPLAY_PASS: source=%u target=%u domain=display",
                 source->texture.id, displayTgt->texture.id);
             loggedDisplay = 1;
         }
+        if (getenv("GX_T_DISPLAY_PASS_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "DISPLAY_SOURCE: frame=%llu source=%u target=%u",
+                (unsigned long long)maindata.frameCount,
+                source->texture.id, displayTgt->texture.id);
     }
 }
 static gX_I0 Pass_Run_Lensflare(gX_RendererGFX *gfx, gX_RenderTexture *)

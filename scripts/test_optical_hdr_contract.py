@@ -52,7 +52,13 @@ class OpticalHdrContract(unittest.TestCase):
         self.assertIn("hdrComposeTarget", self.common)
         self.assertIn("hdrEffectsStaged", self.common)
         self.assertIn("Bloom_HdrEffectsActive", self.bloom)
-        self.assertIn("gfx->common.hdrComposeTarget = needComposite", self.bloom)
+        #ai: publication is fail-closed — a rejected compose must not expose
+        #    the retained hdrComposite scratch as the linear HDR image.
+        self.assertIn("composePublished = needComposite && composeAccepted",
+                      self.bloom)
+        self.assertIn("gfx->common.hdrComposeTarget = composePublished",
+                      self.bloom)
+        self.assertIn("&gfx->bloom.hdrScene.wrapper.rt", self.bloom)
         self.assertIn("HDR_COMPOSE: target=%u staged=1", self.bloom)
         self.assertIn("ENABLE_DIFFRACTION || gfx->state.ENABLE_GODRAYS",
                       self.bloom)

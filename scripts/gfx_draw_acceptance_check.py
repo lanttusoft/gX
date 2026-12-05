@@ -9,6 +9,7 @@
 
 import os
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -145,6 +146,35 @@ def check_fxaa(root, normal):
     print("  FXAA: rejected draw retains the pre-FXAA source")
 
 
+def check_bloom(root):
+    _, bloom_off = capture(root, "bloom_off", {
+        "GX_T_FXAA": "0", "GX_T_BLOOM": "0"})
+    _, bloom_normal = capture(root, "bloom_normal", {"GX_T_FXAA": "0"})
+    log, rejected = capture(root, "bloom_compose_reject", {
+        "GX_T_FXAA": "0",
+        "GX_T_BLOOM": "1",
+        "GX_T_BLOOM_COMPOSE_TRACE": "1",
+        "GX_T_BLOOM_COMPOSE_FAIL_FRAME": "20",
+        "GX_T_DISPLAY_PASS_TRACE": "1",
+    })
+    require(mean_abs_rgb(bloom_normal, bloom_off) > 1e-5,
+            "bloom arm is indistinguishable from bloom-off")
+    require("BLOOM_COMPOSE: frame=20 accepted=0 passes=1" in log,
+            "rejected bloom compose was not reported")
+    target = re.search(
+        r"BLOOM_COMPOSE_TARGET: frame=20 target=(\d+) scene=(\d+) "
+        r"composite=(\d+) published=0", log)
+    require(target is not None,
+            "rejected bloom compose did not publish a target decision")
+    target_id, scene_id, composite_id = target.groups()
+    require(target_id == scene_id and target_id != composite_id,
+            "rejected bloom compose used retained HDR scratch")
+    require(f"DISPLAY_SOURCE: frame=20 source={target_id}" in log,
+            "display did not consume the fallback scene target")
+    print(f"  bloom compose reject: display source={target_id} "
+          f"(bloom scratch={composite_id})")
+
+
 def main():
     if not audit.BIN.is_file():
         print(f"DRAW_ACCEPTANCE: binary missing: {audit.BIN}",
@@ -158,11 +188,13 @@ def main():
             normal = check_normal(root)
             check_display_reject(root)
             check_fxaa(root, normal)
+            check_bloom(root)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"DRAW_ACCEPTANCE: FAIL: {error}", file=sys.stderr)
         return 1
     print("DRAW_ACCEPTANCE: PASS — rejected tonemap clears, rejected FXAA "
-          "retains the valid display source")
+          "retains the valid display source, rejected bloom compose falls "
+          "back to the uncomposed scene")
     return 0
 
 

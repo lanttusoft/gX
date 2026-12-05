@@ -70,6 +70,16 @@ class DrawAcceptanceContract(unittest.TestCase):
             self.assertIn(token, self.pipeline)
         self.assertIn("GX_T_PRESENT_DUMP", self.pipeline)
 
+    def test_bloom_compose_rejects_retained_scratch(self):
+        for token in ("GX_T_BLOOM_COMPOSE_FAIL_FRAME", "composeAccepted",
+                      "composePublished", "bloomPassesOk",
+                      "BLOOM_COMPOSE: frame=", "meterAccepted",
+                      "meterRead"):
+            self.assertIn(token, self.bloom)
+        for token in ("bloom_compose_reject", "BLOOM_COMPOSE: frame=20 "
+                      "accepted=0 passes=1", "retained HDR scratch"):
+            self.assertIn(token, self.check)
+
     def test_gate_and_wiring(self):
         for token in ("GX_T_DISPLAY_DRAW_REJECT", "GX_T_FXAA_DRAW_REJECT",
                       "GX_T_PRESENT_DUMP", "rejected tonemap published",

@@ -104,14 +104,22 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
             gfx->bloom.luminanceShader.shader.id, "sceneTex");
         gfx->bloom.luminanceShader.locsStale = false;
     }
+    gX_I1 meterAccepted = 0;
     gX_Drawing_BeginTexture(gfx->bloom.luminanceRT.wrapper.rt);
         gX_Drawing_BeginShader(gfx->bloom.luminanceShader.shader);
             gX_RHI_Tex_BindOnUnit(Bloom_SceneTexture(gfx).id, gX_GFX_TEXUNIT_SCENE);
             if (gfx->bloom.luminanceInputLoc >= 0)
                 gX_RHI_UniformInt(gfx->bloom.luminanceInputLoc, gX_GFX_TEXUNIT_SCENE);
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lumW, (gX_F32)lumH);
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            meterAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)lumW, (gX_F32)lumH)
+                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (!meterAccepted) {
+        gfx->bloom.meterValid = 0;
+        return;
+    }
 
     // 2. cadenced readback + adaptation
     gfx->bloom.luminanceFrame++;
@@ -122,8 +130,14 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
     static float pixels[64 * 64 * 4];
     gX_RHI_BindReadFBO(gfx->bloom.luminanceRT.wrapper.rt.id);
     gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
     glReadPixels(0, 0, lumW, lumH, 0x1908 /*GL_RGBA*/, 0x1406 /*GL_FLOAT*/, pixels);
+    gX_I1 meterRead = gX_RHI_GetError() == gX_RHI_NO_ERROR;
     gX_RHI_UnbindReadFBO();
+    if (!meterRead) {
+        gfx->bloom.meterValid = 0;
+        return;
+    }
 
     //opencode: v0.3.6 - specular-trimmed log-average: isolated bright
     //   highlights dominated the 64x64 average and pulsed exposure; samples
@@ -270,7 +284,7 @@ static gX_I0 Bloom_BeginScreenShader(gX_Shader shader)
 }
 //opencode: Step 3 — one blur iteration (was 4 near-identical H/V blocks
 //   differing only in dst/shader/src). Quad + res follow the DST size.
-static gX_I0 Bloom_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Shader shader, gX_Texture srcTex)
+static gX_I1 Bloom_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Shader shader, gX_Texture srcTex)
 {
     gX_F32 w = (gX_F32)dstRT->texture.width;
     gX_F32 h = (gX_F32)dstRT->texture.height;
@@ -280,8 +294,11 @@ static gX_I0 Bloom_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Sha
         gX_Shader_SetValue_TextureSlot(shader, gfx->bloom.blurInputLoc, srcTex, 0);
         gX_RHI_Uniform_Vec2(gfx->bloom.blurResLoc, w, h);
         gX_RHI_Uniform_Float(gfx->bloom.blurAmountLoc, gfx->bloom.blurAmount);
-        gX_RendererGFX_Fullscreen_Draw(0, 0, w, h);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        gX_I1 passAccepted = gX_Drawing_DrawScreenQuad(0, 0, w, h)
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
     gX_RendererGFX_Fullscreen_End();
+    return passAccepted;
 }
 
 //ai: the loader may substitute the engine default program after a compile
@@ -549,6 +566,8 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         || ((ssgiActive || hdrEffectsActive) && compositeReady && compositeValid);
     gX_I1 hdrEffectsStaged = needComposite && hdrEffectsActive;
 
+    gX_I1 bloomPassesOk = 1;
+    gX_I1 composeAccepted = 0;
     //ai: HDR compose only. The display transform is a separate pass so
     //    diffraction and god rays can add to this linear image first.
     if (needComposite)
@@ -568,19 +587,25 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
                     gfx->bloom.extractInputLoc, sceneTex, gX_GFX_TEXUNIT_SCENE);
                 gX_RHI_Uniform_Float(gfx->bloom.extractThresholdLoc, gfx->bloom.threshold);
                 gX_RHI_Uniform_Float(gfx->bloom.extractKneeLoc, gfx->bloom.knee);
-                gX_Drawing_DrawScreenQuad(0, 0,
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                bloomPassesOk = gX_Drawing_DrawScreenQuad(0, 0,
                     (gX_F32)gfx->bloom.extract.wrapper.width,
-                    (gX_F32)gfx->bloom.extract.wrapper.height);
+                    (gX_F32)gfx->bloom.extract.wrapper.height)
+                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
                 gX_Drawing_EndShader();
             gX_Drawing_EndTexture();
 
-            Bloom_BlurPass(gfx, &gfx->bloom.ping.wrapper.rt, blurHS,
+            if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
+                &gfx->bloom.ping.wrapper.rt, blurHS,
                 gfx->bloom.extract.wrapper.rt.texture);
-            Bloom_BlurPass(gfx, &gfx->bloom.pong.wrapper.rt, blurVS,
+            if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
+                &gfx->bloom.pong.wrapper.rt, blurVS,
                 gfx->bloom.ping.wrapper.rt.texture);
-            Bloom_BlurPass(gfx, &gfx->bloom.ping.wrapper.rt, blurHS,
+            if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
+                &gfx->bloom.ping.wrapper.rt, blurHS,
                 gfx->bloom.pong.wrapper.rt.texture);
-            Bloom_BlurPass(gfx, &gfx->bloom.pong.wrapper.rt, blurVS,
+            if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
+                &gfx->bloom.pong.wrapper.rt, blurVS,
                 gfx->bloom.ping.wrapper.rt.texture);
         }
 
@@ -649,8 +674,18 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
             if (gfx->bloom.compositeSsgiGainLoc >= 0)
                 gX_RHI_Uniform_Float(gfx->bloom.compositeSsgiGainLoc,
                     ssgiActive ? 1.0f : 0.0f);
-            gX_Drawing_DrawScreenQuad(0, 0,
-                (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+            const gX_I8 *composeFailHook =
+                getenv("GX_T_BLOOM_COMPOSE_FAIL_FRAME");
+            gX_I1 composeFailFrame = composeFailHook && composeFailHook[0]
+                && maindata.frameCount == (gX_U64)strtoull(
+                    (const char *)composeFailHook, NULL, 10);
+            if (!composeFailFrame) {
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                composeAccepted = gX_Drawing_DrawScreenQuad(0, 0,
+                    (gX_F32)maindata.renderWidth,
+                    (gX_F32)maindata.renderHeight)
+                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            }
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
         gX_RHI_Blend_Equation_Separate((gX_U32)composePrevEq,
@@ -662,15 +697,35 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
         else gX_RHI_Disable(gX_RHI_BLEND);
     }
 
+    gX_I1 composePublished = needComposite && composeAccepted
+        && bloomPassesOk;
+    if (needComposite
+        && (getenv("GX_T_BLOOM_COMPOSE_TRACE") || !composePublished))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "BLOOM_COMPOSE: frame=%llu accepted=%d passes=%d",
+            (unsigned long long)maindata.frameCount,
+            (gX_I32)composeAccepted, (gX_I32)bloomPassesOk);
     //ai: exactly one display transform, owned by the separate display pass. It
-    //    must run even when bloom and all optional HDR effects are off.
-    gfx->common.hdrComposeTarget = needComposite
+    //    must run even when bloom and all optional HDR effects are off. A
+    //    rejected compose falls back to the uncomposed scene, never the
+    //    retained hdrComposite scratch.
+    gfx->common.hdrComposeTarget = composePublished
         ? &gfx->bloom.hdrComposite.wrapper.rt
         : (gX_RendererGFX_Feature_SsrHdrEnabled(gfx)
             && gfx->bloom.ssrScene.wrapper.loadingState.loaded
             ? &gfx->bloom.ssrScene.wrapper.rt
             : &gfx->bloom.hdrScene.wrapper.rt);
-    gfx->common.hdrEffectsStaged = hdrEffectsStaged;
+    gfx->common.hdrEffectsStaged = composePublished && hdrEffectsActive;
+    if (getenv("GX_T_BLOOM_COMPOSE_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "BLOOM_COMPOSE_TARGET: frame=%llu target=%u scene=%u "
+            "composite=%u published=%d",
+            (unsigned long long)maindata.frameCount,
+            gfx->common.hdrComposeTarget
+                ? gfx->common.hdrComposeTarget->texture.id : 0,
+            gfx->bloom.hdrScene.wrapper.rt.texture.id,
+            gfx->bloom.hdrComposite.wrapper.rt.texture.id,
+            (gX_I32)composePublished);
 
     if (hdrEffectsStaged) {
         static gX_I1 loggedStage = 0;
