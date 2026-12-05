@@ -34,6 +34,10 @@ extern "C" {
 #include "../../common/types.h"
 
 typedef struct gX_RendererRaymarch gX_RendererRaymarch;
+struct gX_Raymarch_Camera;
+
+//ai: one authored camera default shared by fresh init and preset load.
+gX_I0 gX_RendererRaymarch_Camera_Default(struct gX_Raymarch_Camera *camera);
 
 gX_I32 gX_RendererRaymarch_Preset_Save_New(gX_RendererRaymarch *rm, const gX_I8 *path);
 gX_I32 gX_RendererRaymarch_Preset_Load_New(gX_RendererRaymarch *rm, const gX_I8 *path);

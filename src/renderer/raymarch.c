@@ -564,14 +564,10 @@ gX_I0 gX_RendererRaymarch_Load(gX_RendererRaymarch *rm) {
     
     //set if color has 3 components
     rm->state.colorIsRGB = false;
-#ifndef GX_LEAN_RELEASE
-    //ai: sane internal-camera default; presets round-trip the pose below.
+    //ai: sane internal-camera default; presets round-trip the pose in both
+    //    profiles so a Release load/save cannot drop it.
     rm->state.useInternalCamera = false;
-    rm->camera.camera.camera3D.position = (gX_F32v3){0.0f, 0.0f, 8.0f};
-    rm->camera.camera.camera3D.target = (gX_F32v3){0.0f, 0.0f, 0.0f};
-    rm->camera.camera.camera3D.up = (gX_F32v3){0.0f, 1.0f, 0.0f};
-    rm->camera.camera.camera3D.fovy = 50.0f;
-#endif
+    gX_RendererRaymarch_Camera_Default(&rm->camera);
     
     rm->parameters.bounces = GX_RM_DEFAULT_BOUNCES;
     rm->parameters.steps = GX_RM_DEFAULT_STEPS;
@@ -828,23 +824,15 @@ gX_I0 gX_RendererRaymarch_Unload(gX_RendererRaymarch *rm) {
     gX_Shader_SetValue_##type##Array(rm->shader.shader.shader, \
                                      rm->shader.locations.locname, &rm->key.value[0], (gX_U32)rm->key.amount); \
                                      
+//ai: the bundled shader declares vec4 colors; upload vec4 even when a legacy
+//    preset still carries the old colorIsRGB bit. That bit remains loadable but
+//    is no longer an authoring switch.
 #define GX_RM_SET_LOC_COLOR(locname,key,value) \
-    if (rm->state.colorIsRGB) { \
-        gX_Shader_SetValue_ColorRGB(rm->shader.shader.shader, rm->shader.locations.locname, rm->key.value); \
-    } \
-    else { \
-        gX_Shader_SetValue_Color(rm->shader.shader.shader, rm->shader.locations.locname, rm->key.value); \
-    } \
+    gX_Shader_SetValue_Color(rm->shader.shader.shader, rm->shader.locations.locname, rm->key.value);
     
 #define GX_RM_SET_LOC_COLORV(locname,key,value) \
-    if (rm->state.colorIsRGB) { \
-        gX_Shader_SetValue_V3Array(rm->shader.shader.shader, \
-                                  rm->shader.locations.locname, (gX_F32v3*)&rm->key.value[0], (gX_U32)rm->key.amount); \
-    } \
-    else { \
-        gX_Shader_SetValue_V4Array(rm->shader.shader.shader, \
-                                  rm->shader.locations.locname, (gX_F32v4*)&rm->key.value[0], (gX_U32)rm->key.amount); \
-    } \
+    gX_Shader_SetValue_V4Array(rm->shader.shader.shader, \
+                               rm->shader.locations.locname, (gX_F32v4*)&rm->key.value[0], (gX_U32)rm->key.amount);
                                      
 //opencode: accept camera+time params (was reading globals that may not be bound)
 //ai: reset hybrid state here so cubemap-face draws never inherit raster-depth sampling.
@@ -1471,11 +1459,17 @@ gX_I0 gX_RendererRaymarch_Update(gX_RendererRaymarch *rm) {
             if (!strcmp((const char *)feature, "time"))
             {
                 rm->flags.enableClouds = true;
-                rm->clouds.speed = (gX_F32v3){0.2f, 0.0f, 0.08f};
+                //ai: isolate cloud motion from the animated water layer and
+                //    exercise unequal scale/speed components.
+                rm->flags.enableWater = false;
+                rm->clouds.scale = (gX_F32v3){0.055f, 0.060f, 0.065f};
+                rm->clouds.speed = (gX_F32v3){0.2f, 0.01f, 0.08f};
                 rm->state.useInternalTime = false;
                 rm->state.time = state ? 64.0f : 0.0f;
                 handled = true;
             }
+            if (!strcmp((const char *)feature, "clouds"))
+                rm->flags.enableWater = false;
             //ai: give the marker-only feature probe a resolved footprint at scale 0.35;
             //   keep illumination identical in both on/off captures.
             if (flag && !strcmp((const char *)feature, "lights")
@@ -2236,6 +2230,15 @@ gX_I0 gX_RendererRaymarch_DrawSharedTemporal(gX_RendererRaymarch *rm,
 //opencode: zero-init the raymarch state
 gX_I0 gX_RendererRaymarch_LoadClear(gX_RendererRaymarch *rm) {
     *rm = (gX_RendererRaymarch){ 0 };
+}
+
+//ai: one authored camera default shared by fresh init and preset load.
+gX_I0 gX_RendererRaymarch_Camera_Default(struct gX_Raymarch_Camera *camera) {
+    if (!camera) return;
+    camera->camera.camera3D.position = (gX_F32v3){0.0f, 0.0f, 8.0f};
+    camera->camera.camera3D.target = (gX_F32v3){0.0f, 0.0f, 0.0f};
+    camera->camera.camera3D.up = (gX_F32v3){0.0f, 1.0f, 0.0f};
+    camera->camera.camera3D.fovy = 50.0f;
 }
 
 //ai: presets reset values only after releasing the previous shader, textures, and queries.

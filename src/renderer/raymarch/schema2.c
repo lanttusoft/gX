@@ -130,8 +130,8 @@ static gX_SchemaField rm_flags_fields[] = {
     GX_SCHEMA_BOOL("enableVolumetricFog",     gX_Raymarch_Flags, enableVolumetricFog),
 };
 
-#ifndef GX_LEAN_RELEASE
-//ai: internal raymarch camera pose is authorable and must round-trip.
+//ai: internal raymarch camera pose is authorable and must round-trip in both
+//    profiles; only the editor widgets are debug-gated.
 static gX_SchemaField rm_camera3d_fields[] = {
     GX_SCHEMA_V3("position", gX_Camera3D, position),
     GX_SCHEMA_V3("target",   gX_Camera3D, target),
@@ -143,7 +143,6 @@ static gX_SchemaField rm_camera_fields[] = {
     GX_SCHEMA_OBJECT("camera3D", gX_Raymarch_Camera, camera.camera3D,
                      rm_camera3d_fields, RM_FIELD_COUNT(rm_camera3d_fields)),
 };
-#endif
 //ai: volumetric height fog + sun shafts (opt-in; off by default).
 static gX_SchemaField rm_volfog_fields[] = {
     GX_SCHEMA_F32("density",       gX_Raymarch_VolFog, density),
@@ -196,10 +195,8 @@ static gX_SchemaField rm_root_fields[] = {
     GX_SCHEMA_OBJECT("graph", gX_RendererRaymarch, graph, rm_graph_fields, RM_FIELD_COUNT(rm_graph_fields)),
     GX_SCHEMA_OBJECT("state",      gX_RendererRaymarch, state,
                      rm_state_fields, RM_FIELD_COUNT(rm_state_fields)),
-#ifndef GX_LEAN_RELEASE
     GX_SCHEMA_OBJECT("camera",     gX_RendererRaymarch, camera,
                      rm_camera_fields, RM_FIELD_COUNT(rm_camera_fields)),
-#endif
     GX_SCHEMA_OBJECT("parameters", gX_RendererRaymarch, parameters,
                      rm_parameters_fields, RM_FIELD_COUNT(rm_parameters_fields)),
     GX_SCHEMA_OBJECT("fog",        gX_RendererRaymarch, fog,
@@ -557,6 +554,10 @@ gX_I32 gX_RendererRaymarch_Preset_Load_New(gX_RendererRaymarch *rm,
     rm->graph = (gX_Raymarch_Graph){.root=-1};
     //ai: absence of the new property always resets stale edited values to matte.
     for (gX_I32 i = 0; i < GX_RM_MAX_OBJECTS; i++) rm->objects.roughness[i] = 1.0f;
+    //ai: preseed the selector and pose so a partial or missing camera section
+    //    cannot inherit an unrelated warm pose.
+    rm->state.useInternalCamera = 0;
+    gX_RendererRaymarch_Camera_Default(&rm->camera);
     gX_Schema_JSON_LoadFromObj(rm_root_fields, RM_FIELD_COUNT(rm_root_fields),
         (gX_I0 *)rm, root);
     rm_clouds_legacy_speed(rm, root);

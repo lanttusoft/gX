@@ -775,7 +775,7 @@ endif()
 # shader tracing stays on the GPU and the main GFX renderer remains O3.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
-        src/scene/battle_runtime.c src/renderer/raymarch.c src/gui/style.c
+        src/scene/battle_runtime.c src/gui/style.c
         src/tools/gfx/gfx_editor.cpp src/common/shader_compiler.c
         src/tools/gfx/water_panel.cpp src/tools/gfx/glass_panel.cpp
         #ai: vendored Dear ImGui is tool-UI only (editor panels and tool
@@ -812,10 +812,9 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/gui/templates/titlegx.c src/gui/templates/settings.c
         src/gui/templates/guieditor.c src/scene/scene.c
         src/gui/binding.c src/scene/title.c
-        #ai: synth engine — note/event-rate parameter plumbing plus the audio
-        #   mix loop, which only runs while a note sounds; size-favored keeps
-        #   the lean gate honest without touching the hot renderer paths.
-        src/audio/synth.c src/audio/synth_schema.c
+        #ai: synth schema — note/event-rate parameter plumbing is cold; the
+        #   audio engine itself uses the smaller -Oz tier below.
+        src/audio/synth_schema.c
         #ai: the procedural SFX pool (wave synthesis + voice pick) only runs
         #   on impact events; size-favored along with the rest of the audio
         #   off-frame paths. The preset schemas are cold too (file IO).
@@ -877,6 +876,17 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/tools/background/background_editor.cpp
         #opencode: the sky editor is the same class of UI.
         src/tools/sky/sky_editor.cpp
+        #ai: the raymarch host is a cold authoring/upload path (the shader
+        #   does the tracing); -Oz funds the camera preset contract without
+        #   dropping authored data in Release.
+        src/renderer/raymarch.c src/renderer/raymarch/schema2.c
+        #ai: JSON parse/serialize and the schema bridge are file-I/O cold
+        #   paths; -Oz keeps the finite-save guards inside the payload cap.
+        src/common/marshal/json_impl.c src/common/marshal/schema_json.c
+        #ai: the synth render loop only runs while a note sounds and is not
+        #   render-frame critical; the extra size tier pays for the race-free
+        #   scope publication without a budget bump.
+        src/audio/synth.c
         PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Release>:-Oz>")
 endif()
 #opencode: Debug builds export symbols so crash traces name functions.

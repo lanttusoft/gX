@@ -1856,6 +1856,31 @@ static gX_I32 gX_Tests_JSON(gX_I0) {
         }
     }
 
+    // 9. non-finite numeric nodes must fail before replacing a valid file
+    {
+        struct json_object *bad = json_object_new_object();
+        json_object_object_add(bad, "bad", json_object_new_double(INFINITY));
+        int flags = JSON_C_TO_STRING_SPACED | JSON_C_TO_STRING_PRETTY;
+        if (json_object_to_file_ext(path, bad, flags) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "JSON test 9: non-finite save accepted");
+            errors++;
+        }
+        json_object_put(bad);
+        root = json_object_from_file(path);
+        if (!root) {
+            gX_TraceLog(gX_LOG_INFO, "JSON test 9: valid target lost");
+            errors++;
+        } else {
+            struct json_object *n = json_object_object_get(root, "name");
+            if (!n || strcmp(json_object_get_string(n), "gX") != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "JSON test 9: non-finite save replaced valid target");
+                errors++;
+            }
+            json_object_put(root);
+        }
+    }
+
     remove(path);
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GX_TESTS: JSON round-trip done — 0 errors");
     return errors;

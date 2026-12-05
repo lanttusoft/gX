@@ -781,11 +781,35 @@ static int json_file_equals(const char *filename, const char *text, size_t len) 
     return equal;
 }
 
+//ai: a non-finite number serializes as NaN/Infinity, which the parser rejects;
+//   refuse before replacing the destination so a valid preset survives.
+static int json_numeric_tree_finite(const struct json_object *obj) {
+    if (!obj) return 1;
+    switch (obj->o_type) {
+        case json_type_double:
+            return isfinite(obj->o.c_double);
+        case json_type_array:
+            for (size_t i = 0; i < obj->o.c_array.size; i++) {
+                if (!json_numeric_tree_finite(obj->o.c_array.elements[i]))
+                    return 0;
+            }
+            return 1;
+        case json_type_object:
+            for (size_t i = 0; i < obj->o.c_object.size; i++) {
+                if (!json_numeric_tree_finite(
+                        obj->o.c_object.entries[i].value)) return 0;
+            }
+            return 1;
+        default:
+            return 1;
+    }
+}
+
 //ai: GX-I116 K3 — stage the write beside the destination, check flush/close,
 //   then replace. The old direct write could truncate the live file and still
 //   return success when the final close failed. Single-writer contract.
 int json_object_to_file_ext(const char *filename, struct json_object *obj, int flags) {
-    if (!filename) return -1;
+    if (!filename || !json_numeric_tree_finite(obj)) return -1;
     const char *str = json_object_to_json_string_ext(obj, flags);
     if (!str) return -1;
     size_t len = strlen(str);

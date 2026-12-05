@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <float.h>
 
 #include "json_impl.h"
 
@@ -50,6 +51,29 @@ static gX_I32 schema_json_load_from_obj_path(gX_SchemaField *fields,
                                              gX_I0 *base,
                                              struct json_object *parent,
                                              const gX_I8 *parentPath);
+
+//ai: JSON numbers are doubles; reject non-finite or F32-overflowing values
+//    before narrowing so a later save cannot emit Infinity.
+static gX_I1 schema_json_read_f32(struct json_object *obj, gX_F32 *out) {
+    if (!obj || !out) return 0;
+    enum json_type type = json_object_get_type(obj);
+    if (type != json_type_double && type != json_type_int) return 0;
+    gX_F64 value = json_object_get_double(obj);
+    if (!isfinite(value) || value > (gX_F64)FLT_MAX
+        || value < -(gX_F64)FLT_MAX) return 0;
+    *out = (gX_F32)value;
+    return 1;
+}
+
+//ai: skip decimal scaling when it would overflow double; the value is already
+//    representable and raw output is safer than an Infinity token.
+static gX_F64 schema_json_round(gX_F64 value) {
+    if (!isfinite(value)
+        || fabs(value) > DBL_MAX / GX_SCHEMA_ROUND_PRECISIONF)
+        return value;
+    return round(value * GX_SCHEMA_ROUND_PRECISIONF)
+        / GX_SCHEMA_ROUND_PRECISIONF;
+}
 
 //opencode: retain useful nested paths in partial-schema diagnostics.
 static gX_I0 schema_json_make_path(gX_I8 *path, gX_U32 capacity,
@@ -222,8 +246,8 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 case gX_DATATYPE_F32:
                 {
                     //opencode: round to 6 decimal places to suppress FP noise
-                    gX_F32 val = *(gX_F32 *)fieldPtr;
-                    val = roundf(val * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF;
+                    gX_F64 val = *(gX_F32 *)fieldPtr;
+                    val = schema_json_round(val);
                     jVal = json_object_new_double(val);
                     break;
                 }
@@ -244,7 +268,7 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 {
                     //opencode: round to 6 decimal places to suppress FP noise
                     gX_F64 val = *(gX_F64 *)fieldPtr;
-                    val = round(val * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION;
+                    val = schema_json_round(val);
                     jVal = json_object_new_double(val);
                     break;
                 }
@@ -282,9 +306,9 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                     gX_F32v3 *v = (gX_F32v3 *)fieldPtr;
                     jVal = json_object_new_array();
                     //opencode: round components to 6 decimal places
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->x * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->y * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->z * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->x)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->y)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->z)));
                     break;
                 }
 
@@ -292,8 +316,8 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 {
                     gX_F32v2 *v = (gX_F32v2 *)fieldPtr;
                     jVal = json_object_new_array();
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->x * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->y * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->x)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->y)));
                     break;
                 }
 
@@ -301,10 +325,10 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 {
                     gX_F32v4 *v = (gX_F32v4 *)fieldPtr;
                     jVal = json_object_new_array();
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->x * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->y * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->z * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(v->w * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->x)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->y)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->z)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->w)));
                     break;
                 }
 
@@ -312,8 +336,8 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 {
                     gX_F64v2 *v = (gX_F64v2 *)fieldPtr;
                     jVal = json_object_new_array();
-                    json_object_array_add(jVal, json_object_new_double(round(v->x * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
-                    json_object_array_add(jVal, json_object_new_double(round(v->y * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->x)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->y)));
                     break;
                 }
 
@@ -321,9 +345,9 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 {
                     gX_F64v3 *v = (gX_F64v3 *)fieldPtr;
                     jVal = json_object_new_array();
-                    json_object_array_add(jVal, json_object_new_double(round(v->x * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
-                    json_object_array_add(jVal, json_object_new_double(round(v->y * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
-                    json_object_array_add(jVal, json_object_new_double(round(v->z * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->x)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->y)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->z)));
                     break;
                 }
 
@@ -331,10 +355,10 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 {
                     gX_F64v4 *v = (gX_F64v4 *)fieldPtr;
                     jVal = json_object_new_array();
-                    json_object_array_add(jVal, json_object_new_double(round(v->x * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
-                    json_object_array_add(jVal, json_object_new_double(round(v->y * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
-                    json_object_array_add(jVal, json_object_new_double(round(v->z * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
-                    json_object_array_add(jVal, json_object_new_double(round(v->w * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->x)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->y)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->z)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(v->w)));
                     break;
                 }
 
@@ -353,10 +377,10 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                 {
                     gX_Rectangle *r = (gX_Rectangle *)fieldPtr;
                     jVal = json_object_new_array();
-                    json_object_array_add(jVal, json_object_new_double(roundf(r->x * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(r->y * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(r->width * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
-                    json_object_array_add(jVal, json_object_new_double(roundf(r->height * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(r->x)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(r->y)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(r->width)));
+                    json_object_array_add(jVal, json_object_new_double(schema_json_round(r->height)));
                     break;
                 }
 
@@ -449,8 +473,8 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                     {
                         case gX_DATATYPE_F32:
                         {
-                            gX_F32 val = *(gX_F32 *)elemPtr;
-                            val = roundf(val * GX_SCHEMA_ROUND_PRECISIONF) / GX_SCHEMA_ROUND_PRECISIONF;
+                            gX_F64 val = *(gX_F32 *)elemPtr;
+                            val = schema_json_round(val);
                             jElem = json_object_new_double(val);
                             break;
                         }
@@ -467,7 +491,7 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                         case gX_DATATYPE_F64:
                         {
                             gX_F64 val = *(gX_F64 *)elemPtr;
-                            val = round(val * GX_SCHEMA_ROUND_PRECISION) / GX_SCHEMA_ROUND_PRECISION;
+                            val = schema_json_round(val);
                             jElem = json_object_new_double(val);
                             break;
                         }
@@ -609,9 +633,12 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
             switch (f->datatype)
             {
                 case gX_DATATYPE_F32:
-                    if (jt == json_type_double || jt == json_type_int)
-                        *(gX_F32 *)fieldPtr = (gX_F32)json_object_get_double(jVal);
+                {
+                    gX_F32 value = 0.0f;
+                    if (schema_json_read_f32(jVal, &value))
+                        *(gX_F32 *)fieldPtr = value;
                     break;
+                }
 
                 case gX_DATATYPE_I1:
                     if (jt == json_type_boolean)
@@ -693,17 +720,25 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                     if (jt == json_type_array)
                     {
                         gX_U32 len = (gX_U32)json_object_array_length(jVal);
-                        if (len >= 1) v->x = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 0));
-                        if (len >= 2) v->y = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 1));
-                        if (len >= 3) v->z = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 2));
-                        else if (len == 2) v->z = v->y; // 2-elem vec → broadcast y to z
-                        else if (len == 1) { v->y = v->x; v->z = v->x; } // 1-elem → broadcast x to all
+                        gX_F32 x = v->x, y = v->y, z = v->z;
+                        gX_I1 ok = 1;
+                        if (len >= 1) ok = schema_json_read_f32(
+                            json_object_array_get_idx(jVal, 0), &x) && ok;
+                        if (len >= 2) ok = schema_json_read_f32(
+                            json_object_array_get_idx(jVal, 1), &y) && ok;
+                        if (len >= 3) ok = schema_json_read_f32(
+                            json_object_array_get_idx(jVal, 2), &z) && ok;
+                        if (!ok) break;
+                        if (len == 2) z = y; // 2-elem vec → broadcast y to z
+                        else if (len == 1) { y = x; z = x; } // 1-elem → broadcast x to all
+                        v->x = x; v->y = y; v->z = z;
                     }
                     else if (jt == json_type_double || jt == json_type_int)
                     {
                         //opencode: legacy format — single float applied to all 3 components
-                        gX_F32 val = (gX_F32)json_object_get_double(jVal);
-                        v->x = v->y = v->z = val;
+                        gX_F32 val = 0.0f;
+                        if (schema_json_read_f32(jVal, &val))
+                            v->x = v->y = v->z = val;
                     }
                     break;
                 }
@@ -715,14 +750,21 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                     if (jt == json_type_array)
                     {
                         gX_U32 len = (gX_U32)json_object_array_length(jVal);
-                        if (len >= 1) v->x = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 0));
-                        if (len >= 2) v->y = (gX_F32)json_object_get_double(json_object_array_get_idx(jVal, 1));
-                        else if (len == 1) v->y = v->x;
+                        gX_F32 x = v->x, y = v->y;
+                        gX_I1 ok = 1;
+                        if (len >= 1) ok = schema_json_read_f32(
+                            json_object_array_get_idx(jVal, 0), &x) && ok;
+                        if (len >= 2) ok = schema_json_read_f32(
+                            json_object_array_get_idx(jVal, 1), &y) && ok;
+                        if (!ok) break;
+                        if (len == 1) y = x;
+                        v->x = x; v->y = y;
                     }
                     else if (jt == json_type_double || jt == json_type_int)
                     {
-                        gX_F32 val = (gX_F32)json_object_get_double(jVal);
-                        v->x = v->y = val;
+                        gX_F32 val = 0.0f;
+                        if (schema_json_read_f32(jVal, &val))
+                            v->x = v->y = val;
                     }
                     break;
                 }
@@ -733,14 +775,16 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                         json_object_array_length(jVal) >= 4)
                     {
                         gX_F32v4 *v = (gX_F32v4 *)fieldPtr;
-                        v->x = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 0));
-                        v->y = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 1));
-                        v->z = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 2));
-                        v->w = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 3));
+                        gX_F32v4 next = *v;
+                        if (schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 0), &next.x)
+                            && schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 1), &next.y)
+                            && schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 2), &next.z)
+                            && schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 3), &next.w))
+                            *v = next;
                     }
                     break;
                 }
@@ -817,14 +861,16 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                         json_object_array_length(jVal) >= 4)
                     {
                         gX_Rectangle *r = (gX_Rectangle *)fieldPtr;
-                        r->x = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 0));
-                        r->y = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 1));
-                        r->width = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 2));
-                        r->height = (gX_F32)json_object_get_double(
-                            json_object_array_get_idx(jVal, 3));
+                        gX_Rectangle next = *r;
+                        if (schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 0), &next.x)
+                            && schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 1), &next.y)
+                            && schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 2), &next.width)
+                            && schema_json_read_f32(
+                                json_object_array_get_idx(jVal, 3), &next.height))
+                            *r = next;
                     }
                     break;
                 }
@@ -952,9 +998,12 @@ static gX_I32 schema_json_read_field(gX_SchemaField *f, gX_I0 *base,
                         switch (f->datatype)
                         {
                             case gX_DATATYPE_F32:
-                                *(gX_F32 *)elemPtr = (gX_F32)
-                                    json_object_get_double(jElem);
+                            {
+                                gX_F32 value = 0.0f;
+                                if (schema_json_read_f32(jElem, &value))
+                                    *(gX_F32 *)elemPtr = value;
                                 break;
+                            }
                             case gX_DATATYPE_I1:
                                 *(gX_I1 *)elemPtr = (gX_I1)
                                     json_object_get_boolean(jElem);

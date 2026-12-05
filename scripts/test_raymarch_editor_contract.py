@@ -58,7 +58,6 @@ class RaymarchEditorContract(unittest.TestCase):
     def test_missing_authoring_controls_are_exposed(self):
         for token in (
                 "internal raymarch camera##rm",
-                "RGB color uniforms##rm",
                 "step max (0 = none)##rm",
                 "distance total (0 = far)##rm",
                 "correction polynomial##rm",
@@ -86,6 +85,22 @@ class RaymarchEditorContract(unittest.TestCase):
                 "texturing (stored)##rmWater",
                 "CF_CLOUDS", "CF_VOLFOG"):
             self.assertIn(token, self.editor)
+
+    def test_camera_contract_survives_lean_release(self):
+        self.assertIn('GX_SCHEMA_OBJECT("camera",', self.schema)
+        self.assertIn("rm_camera3d_fields", self.schema)
+        self.assertNotIn("#ifndef GX_LEAN_RELEASE\n//ai: internal raymarch",
+                         self.schema)
+        self.assertIn("gX_RendererRaymarch_Camera_Default(&rm->camera);",
+                      self.core)
+        self.assertNotIn("RGB color uniforms##rm", self.editor)
+
+    def test_large_finite_scalars_use_wide_rounding(self):
+        schema_json = (ROOT / "src/common/marshal/schema_json.c").read_text()
+        schema_header = (ROOT / "src/common/schema.h").read_text()
+        self.assertNotIn("roundf(", schema_json)
+        self.assertIn("#define GX_SCHEMA_ROUND_PRECISIONF 1000000.0",
+                      schema_header)
 
     def test_cloud_legacy_schema_is_broadcast_safe(self):
         json_source = (ROOT / "src/common/marshal/schema_json.c").read_text()

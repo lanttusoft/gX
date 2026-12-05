@@ -487,20 +487,54 @@ static gX_I32 rm_test_graph(gX_I0)
         RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0
             && rm.graph.root == 31 && rm.graph.count == 32,"graph schema round-trip failed");
         RM_TEST_CLOSE(rm.objects.roughness[0],0.25f,0.00001f);
-#ifndef GX_LEAN_RELEASE
+        rm.state.useInternalCamera = 1;
         rm.camera.camera.camera3D.position = (gX_F32v3){1.0f,2.0f,3.0f};
         rm.camera.camera.camera3D.target = (gX_F32v3){4.0f,5.0f,6.0f};
         rm.camera.camera.camera3D.up = (gX_F32v3){0.0f,1.0f,0.0f};
         rm.camera.camera.camera3D.fovy = 42.0f;
         RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Save_New(&rm,path) == 0,
             "camera preset save failed");
+        rm.state.useInternalCamera = 0;
         rm.camera.camera.camera3D = (gX_Camera3D){0};
         RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0,
             "camera preset load failed");
+        RM_TEST_ASSERT(rm.state.useInternalCamera == 1,
+            "camera selector did not round-trip");
         RM_TEST_CLOSE(rm.camera.camera.camera3D.position.x,1.0f,0.00001f);
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.position.z,3.0f,0.00001f);
         RM_TEST_CLOSE(rm.camera.camera.camera3D.target.y,5.0f,0.00001f);
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.target.z,6.0f,0.00001f);
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.up.y,1.0f,0.00001f);
         RM_TEST_CLOSE(rm.camera.camera.camera3D.fovy,42.0f,0.00001f);
-#endif
+        rm.state.useInternalCamera = 1;
+        rm.camera.camera.camera3D.position = (gX_F32v3){9.0f,9.0f,9.0f};
+        FILE *partialCamera = fopen(path,"w");
+        if (partialCamera)
+        {
+            fputs("{\"camera\":{\"camera3D\":{\"fovy\":42}}}",partialCamera);
+            fclose(partialCamera);
+        }
+        RM_TEST_ASSERT(partialCamera
+            && gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0,
+            "partial camera load failed");
+        RM_TEST_ASSERT(rm.state.useInternalCamera == 0,
+            "missing camera selector inherited warm state");
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.position.x,0.0f,0.00001f);
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.position.z,8.0f,0.00001f);
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.fovy,42.0f,0.00001f);
+        //ai: large finite values must stay finite through the 1e6 rounding
+        //    step instead of becoming an unreadable Infinity token.
+        rm.state.useInternalCamera = 0;
+        rm.parameters.correctionPolynomial[0] = 1e34f;
+        RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Save_New(&rm,path) == 0,
+            "large finite scalar save failed");
+        rm.parameters.correctionPolynomial[0] = 0.0f;
+        RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0,
+            "large finite scalar load failed");
+        RM_TEST_ASSERT(isfinite(rm.parameters.correctionPolynomial[0])
+            && rm.parameters.correctionPolynomial[0] > 1e33f,
+            "large finite scalar did not round-trip");
+        rm.parameters.correctionPolynomial[0] = 1.0f;
         FILE *legacy = fopen(path,"w");
         if (legacy) {fputs("{}",legacy); fclose(legacy);}
         RM_TEST_ASSERT(legacy && gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0
@@ -529,6 +563,19 @@ static gX_I32 rm_test_graph(gX_I0)
         RM_TEST_CLOSE(rm.clouds.speed.x,0.05f,0.00001f);
         RM_TEST_CLOSE(rm.clouds.speed.y,0.0f,0.00001f);
         RM_TEST_CLOSE(rm.clouds.speed.z,0.02f,0.00001f);
+        gX_F32v3 keptScale = rm.clouds.scale;
+        FILE *overflow = fopen(path,"w");
+        if (overflow)
+        {
+            fputs("{\"clouds\":{\"scale\":[1e100,0,0]}}",overflow);
+            fclose(overflow);
+        }
+        RM_TEST_ASSERT(overflow
+            && gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0,
+            "overflowing scalar load failed");
+        RM_TEST_CLOSE(rm.clouds.scale.x,keptScale.x,0.00001f);
+        RM_TEST_CLOSE(rm.clouds.scale.y,keptScale.y,0.00001f);
+        RM_TEST_CLOSE(rm.clouds.scale.z,keptScale.z,0.00001f);
         remove(path);
     }
     return errors;

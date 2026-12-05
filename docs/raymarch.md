@@ -226,13 +226,15 @@ raymarch scene is active; in a gfx scene enable *view raymarch module* or
 - **Shader features** — live `CF_*` compile toggles (hot-reload), including
   `CF_CLOUDS` and `CF_VOLFOG`; they are independent of the runtime flags.
 
-The deep authoring block (internal camera pose, step max/distance total,
+The deep authoring widgets (camera pose controls, step max/distance total,
 correction polynomial, runtime-shadow/glow/sampling flags, lighting overrides,
-terrain rotation, and the stored water fields) is compiled into debug/editor
-builds. `GX_LEAN_RELEASE` omits that block to stay under the 4 MiB payload cap;
-the cloud vec3 fields, legacy cloud-speed migration and the existing panel
-remain in both. The release schema also omits the camera section; camera pose
-round-trip is a debug/editor feature.
+terrain rotation, and the stored water fields) are compiled into debug/editor
+builds. `GX_LEAN_RELEASE` omits those widgets to stay under the 4 MiB payload
+cap, but the camera schema, camera defaults and preset persistence remain in
+both builds: a Release load/save cannot drop an authored pose. The cloud vec3
+fields, legacy cloud-speed migration and the existing panel remain in both.
+The legacy `colorIsRGB` bit is still read for old presets but is no longer an
+authoring switch; the bundled shader always receives vec4 colors.
 - **Preset** — built-ins, a browser over `resources/tools/raymarch/`, and
   save/load; the schema round-trips every section below.
 

@@ -37,8 +37,9 @@ extern "C" {
 #include "enum.h"    // gX_DATATYPE_*
 
 //opencode: rounding precision for float serialization — suppress FP noise
-#define GX_SCHEMA_ROUND_PRECISION  1000000.0
-#define GX_SCHEMA_ROUND_PRECISIONF 1000000.0f
+//ai: wide enough for every finite F32 after the 1e6 scale; float rounding
+//    overflowed to Infinity for large finite authoring values.
+#define GX_SCHEMA_ROUND_PRECISIONF 1000000.0
 
 // ---------------------------------------------------------------------------
 // Field type enum — describes the structure/kind of a schema field

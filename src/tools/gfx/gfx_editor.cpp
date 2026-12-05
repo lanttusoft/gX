@@ -12225,12 +12225,8 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
             ImGui::EndCombo();
         }
         gfx_text_disabled_wrapped("Quality adjusts resolution, steps and bounces; features stay unchanged.");
-#ifndef GX_LEAN_RELEASE
-        bool colorIsRGB = rm->state.colorIsRGB != 0;
-        if (ImGui::Checkbox("RGB color uniforms##rm", &colorIsRGB))
-            rm->state.colorIsRGB = colorIsRGB ? 1 : 0;
-        ImGui::TextDisabled("legacy uniform arity (RGB vs RGBA), not a color space");
-#endif
+        //ai: colorIsRGB is legacy preset state; the bundled shader is vec4, so
+        //    it is not an authoring switch.
         //ai: proxy wireframe mode — stop the SDF march, draw line proxies.
         bool proxy = rm->flags.enableProxy != 0;
         if (ImGui::Checkbox("proxy wireframe##rm", &proxy))
@@ -12255,7 +12251,8 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
                     ImGui::PushID(i);
                     ImGui::DragFloat("coefficient##rmPoly",
                         &rm->parameters.correctionPolynomial[i], 0.001f,
-                        -10.0f, 10.0f);
+                        -10.0f, 10.0f, "%.3f",
+                        ImGuiSliderFlags_AlwaysClamp);
                     ImGui::PopID();
                 }
                 if (ImGui::SmallButton("Reset polynomial##rm")) {
