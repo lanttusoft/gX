@@ -140,8 +140,8 @@ uniform float cloudBottom =         12.0;
 uniform float cloudTop =            42.0;
 uniform float cloudCoverage =       0.50;
 uniform float cloudDensity =        1.20;
-uniform float cloudScale =          0.060;
-uniform float cloudSpeed =          0.02;
+uniform vec3  cloudScale =          vec3(0.060);
+uniform vec3  cloudSpeed =          vec3(0.02, 0.0, 0.008);
 uniform float cloudAbsorb =         0.70;
 uniform float cloudPowder =         0.35;
 uniform vec4  cloudColor =          vec4(1.0,1.0,1.0,1.0);
@@ -562,8 +562,7 @@ float rmCloudDensity(vec3 p) {
     if (p.y < cloudBottom || p.y > cloudTop) return 0.0;
     float h = (p.y - cloudBottom) / max(cloudTop - cloudBottom, 0.001);
     float profile = smoothstep(0.0, 0.22, h) * (1.0 - smoothstep(0.55, 1.0, h));
-    vec3 q = p * cloudScale
-        + vec3(time * cloudSpeed, 0.0, time * cloudSpeed * 0.4);
+    vec3 q = p * cloudScale + time * cloudSpeed;
     float n = rmCloudFbm(q, 4);
     //ai: coverage is the threshold on the normalized field — higher covers
     //   more sky, with a fixed 0.25 ramp for soft edges.

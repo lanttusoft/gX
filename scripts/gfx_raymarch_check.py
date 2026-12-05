@@ -30,8 +30,9 @@ BIN = audit.BIN
 HOOK_RE = re.compile(
     r"GFX_RAYMARCH_CHECK: (PASS|FAIL) save=(\d+) load=(\d+) restored=(\d+) "
     r"sun=([\d.]+) seed=(\d+) water=(\d+) objects=(\d+) lights=(\d+)")
-SECTIONS = ("state", "parameters", "fog", "clouds", "volfog", "sun", "terrain",
-            "water", "flags", "misc", "debug", "objects", "lights", "textures")
+SECTIONS = ("state", "camera", "parameters", "fog", "clouds", "volfog",
+            "sun", "terrain", "water", "flags", "misc", "debug", "objects",
+            "lights", "textures")
 UI_MARKER = "GFX_RAYMARCH_UI: panel=1"
 GALLERY_RE = re.compile(
     r"GFX_RAYMARCH_GALLERY: (primitives|reference|new-types) objects=(\d+)")
@@ -550,6 +551,10 @@ def main():
                           "absorb", "powder"):
                 if field not in clouds:
                     raise RuntimeError(f"clouds.{field} missing")
+            for field in ("scale", "speed"):
+                value = clouds.get(field)
+                if not isinstance(value, list) or len(value) != 3:
+                    raise RuntimeError(f"clouds.{field} is not a vec3: {value}")
             volfog = preset["volfog"]
             for field in ("density", "heightFalloff", "scattering",
                           "hgAsymmetry"):

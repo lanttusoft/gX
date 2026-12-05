@@ -187,23 +187,35 @@ The **Raymarch** section lives in the GFX Scene window (it draws when the
 raymarch scene is active; in a gfx scene enable *view raymarch module* or
 *composite raymarch backdrop*):
 
-- **Render** — steps, bounces, render scale, near/far/epsilon; **proxy
-  wireframe** (stop-render mode); feature checkboxes (terrain, grid, water,
-  fog, sky, AO, objects, lights, …).
+- **Render** — steps, bounces, render scale, near/far/epsilon, step max,
+  distance total, and the eight correction-polynomial coefficients; **proxy
+  wireframe** (stop-render mode); runtime feature checkboxes (terrain, grid,
+  water, fog, sky, AO, objects, lights, sun/light shadows, glow, illumination,
+  fragment sign/last-step sampling, procedural sky, clouds, volumetric fog,
+  …).
+- **Camera** — the optional internal raymarch camera, with position, target,
+  up, and FOV controls. The pose is saved/loaded with the preset; otherwise the
+  scene camera is used.
 - **Sun and fog** — sun brightness/size/direction/color, distance-fog
   near/far/color.
+- **Lighting overrides** — ambient, constant/linear/quadratic attenuation,
+  first-hit and miss colors.
 - **Clouds** — opt-in volumetric deck: enable, bottom/top, coverage, density,
-  scale, speed, absorb, powder, color. `speed` animates only when the preset
-  enables `state.useInternalTime` (keeps captures deterministic otherwise).
+  anisotropic `scale` (vec3), `speed` (vec3), absorb, powder, color. Legacy
+  scalar `speed` presets migrate to `(s, 0, 0.4s)`, preserving the old animation;
+  new speed values animate only when `state.useInternalTime` is enabled.
 - **Volumetric fog** — opt-in height fog with sun shafts: enable, density,
   height falloff, scattering, HG asymmetry, color. The height band is anchored
   1.5 below the camera (the gfx `fog_volume` rule); a 3-tap SDF sun visibility
   carves the godrays, and a sky-ambient fill keeps the haze readable away from
   the sun. Marched over the shaded image (surface distance, or the far plane
   for sky rays) after the clouds.
-- **Terrain / Water** — noise seed, offset/scale/rotation, color bands
-  (ground/steep/beach), tex2 surface detail, water surface offset,
-  ripple/whirlpool/wave speed/gradient clamp.
+- **Terrain / Water** — noise seed, offset/scale, terrain yaw, color bands
+  (ground/steep/beach), tex2 surface detail, water surface offset/color,
+  ripple/whirlpool, wave speed, seed, gradient clamp, plus persisted water
+  scale/rotation/texturing. The current water draw consumes only `speed.x`;
+  the other stored water fields are exposed for preset authoring and future
+  use.
 - **Objects** — up to 8 SDF primitives with per-object type, position,
   selection, named dimensions, axis scale, world-axis rotation deltas, color,
   named material/lighting controls and texturing. Add creates a selected sphere
@@ -211,7 +223,16 @@ raymarch scene is active; in a gfx scene enable *view raymarch module* or
 - **Lights** — up to 8 point lights (brightness/position/color).
 - **Debug** — view modes (position, direction, ray, gradient, normal, bounce
   count, path steps/length/distance).
-- **Shader features** — live `CF_*` compile toggles (hot-reload).
+- **Shader features** — live `CF_*` compile toggles (hot-reload), including
+  `CF_CLOUDS` and `CF_VOLFOG`; they are independent of the runtime flags.
+
+The deep authoring block (internal camera pose, step max/distance total,
+correction polynomial, runtime-shadow/glow/sampling flags, lighting overrides,
+terrain rotation, and the stored water fields) is compiled into debug/editor
+builds. `GX_LEAN_RELEASE` omits that block to stay under the 4 MiB payload cap;
+the cloud vec3 fields, legacy cloud-speed migration and the existing panel
+remain in both. The release schema also omits the camera section; camera pose
+round-trip is a debug/editor feature.
 - **Preset** — built-ins, a browser over `resources/tools/raymarch/`, and
   save/load; the schema round-trips every section below.
 
@@ -282,9 +303,9 @@ wave motion and terrain texture detail, not merely whether water changes color.
 
 ## Presets
 
-Presets are JSON: `state`, `parameters`, `fog`, `clouds`, `sun`, `terrain`,
-`water`, `flags`, `misc`, `debug`, the `objects[8]`/`lights[8]` arrays, and a
-`textures` section (skybox + tex0..2 paths/filters, skybox layout). Save/load
+Presets are JSON: `state`, `camera`, `parameters`, `fog`, `clouds`, `sun`,
+`terrain`, `water`, `flags`, `misc`, `debug`, the `objects[8]`/`lights[8]`
+arrays, and a `textures` section (skybox + tex0..2 paths/filters, skybox layout). Save/load
 from the panel; authored files live under `resources/tools/raymarch/` and can
 be deleted freely. The headless gate reuses the same schema
 (`GX_GFX_RAYMARCH_CHECK=<dir>` writes/mutates/reloads a preset).

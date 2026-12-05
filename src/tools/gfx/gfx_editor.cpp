@@ -12196,6 +12196,22 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
         if (ImGui::SmallButton("Reset##rmTime")) rm->state.time = 0.0f;
         ImGui::TextDisabled("Pause preserves time; water/cloud speeds drive motion.");
     }
+#ifndef GX_LEAN_RELEASE
+    if (ImGui::CollapsingHeader("Camera")) {
+        bool internalCamera = rm->state.useInternalCamera != 0;
+        if (ImGui::Checkbox("internal raymarch camera##rm", &internalCamera))
+            rm->state.useInternalCamera = internalCamera ? 1 : 0;
+        if (internalCamera) {
+            gX_Camera3D *view = &rm->camera.camera.camera3D;
+            ImGui::DragFloat3("position##rmCam", (float *)&view->position, 0.05f);
+            ImGui::DragFloat3("target##rmCam", (float *)&view->target, 0.05f);
+            ImGui::DragFloat3("up##rmCam", (float *)&view->up, 0.01f);
+            ImGui::DragFloat("fov##rmCam", &view->fovy, 0.5f, 10.0f, 120.0f);
+        } else {
+            ImGui::TextDisabled("using the scene camera; enable for a separate RM view");
+        }
+    }
+#endif
     if (inspectFixture) ImGui::SetNextItemOpen(false, ImGuiCond_Always);
     if (ImGui::CollapsingHeader("Render")) {
         static const char *qualities[] = {"Draft (25%)", "Balanced (35%)",
@@ -12209,6 +12225,12 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
             ImGui::EndCombo();
         }
         gfx_text_disabled_wrapped("Quality adjusts resolution, steps and bounces; features stay unchanged.");
+#ifndef GX_LEAN_RELEASE
+        bool colorIsRGB = rm->state.colorIsRGB != 0;
+        if (ImGui::Checkbox("RGB color uniforms##rm", &colorIsRGB))
+            rm->state.colorIsRGB = colorIsRGB ? 1 : 0;
+        ImGui::TextDisabled("legacy uniform arity (RGB vs RGBA), not a color space");
+#endif
         //ai: proxy wireframe mode — stop the SDF march, draw line proxies.
         bool proxy = rm->flags.enableProxy != 0;
         if (ImGui::Checkbox("proxy wireframe##rm", &proxy))
@@ -12225,6 +12247,26 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
             ImGui::DragFloat("near##rm", &rm->parameters.near, 0.001f, 0.0001f, 1.0f);
             ImGui::DragFloat("far##rm", &rm->parameters.far, 1.0f, 1.0f, 2000.0f);
             ImGui::DragFloat("epsilon##rm", &rm->parameters.epsilon, 0.0001f, 0.00001f, 0.1f);
+#ifndef GX_LEAN_RELEASE
+            ImGui::DragFloat("step max (0 = none)##rm", &rm->parameters.stepMax, 0.1f, 0.0f, 100.0f);
+            ImGui::DragFloat("distance total (0 = far)##rm", &rm->parameters.distTotal, 1.0f, 0.0f, 5000.0f);
+            if (ImGui::TreeNode("correction polynomial##rm")) {
+                for (gX_I32 i = 0; i < GX_RM_POLYNOMIAL_SIZE; i++) {
+                    ImGui::PushID(i);
+                    ImGui::DragFloat("coefficient##rmPoly",
+                        &rm->parameters.correctionPolynomial[i], 0.001f,
+                        -10.0f, 10.0f);
+                    ImGui::PopID();
+                }
+                if (ImGui::SmallButton("Reset polynomial##rm")) {
+                    static const gX_F32 defaults[GX_RM_POLYNOMIAL_SIZE] = {
+                        1.0f, 0.0f, 0.0f, 0.0f, 0.01f, 0.0f, 0.0f, 0.2f };
+                    memcpy(rm->parameters.correctionPolynomial, defaults,
+                        sizeof(defaults));
+                }
+                ImGui::TreePop();
+            }
+#endif
             ImGui::TreePop();
         }
         bool terrain = rm->flags.enableTerrain != 0;
@@ -12257,6 +12299,42 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
         ImGui::SameLine();
         if (ImGui::Checkbox("lights##rm", &lights))
             rm->flags.enableLights = lights ? 1 : 0;
+#ifndef GX_LEAN_RELEASE
+        if (ImGui::TreeNode("Runtime feature flags##rm")) {
+            bool sunShadows = rm->flags.enableSunShadows != 0;
+            bool objectGlow = rm->flags.enableObjectGlow != 0;
+            bool lightShadows = rm->flags.enableLightShadows != 0;
+            bool lightGlow = rm->flags.enableLightGlow != 0;
+            bool lightIllumination = rm->flags.enableLightIllumination != 0;
+            bool frag = rm->flags.enableFrag != 0;
+            bool sampleSign = rm->flags.enableSampleSign != 0;
+            bool sampleLastStep = rm->flags.enableSampleLastStep != 0;
+            bool proceduralSky = rm->flags.enableProceduralSky != 0;
+            if (ImGui::Checkbox("sun shadows##rmFlags", &sunShadows))
+                rm->flags.enableSunShadows = sunShadows ? 1 : 0;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("object glow##rmFlags", &objectGlow))
+                rm->flags.enableObjectGlow = objectGlow ? 1 : 0;
+            if (ImGui::Checkbox("light shadows##rmFlags", &lightShadows))
+                rm->flags.enableLightShadows = lightShadows ? 1 : 0;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("light glow##rmFlags", &lightGlow))
+                rm->flags.enableLightGlow = lightGlow ? 1 : 0;
+            if (ImGui::Checkbox("light illumination##rmFlags", &lightIllumination))
+                rm->flags.enableLightIllumination = lightIllumination ? 1 : 0;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("fragment shading##rmFlags", &frag))
+                rm->flags.enableFrag = frag ? 1 : 0;
+            if (ImGui::Checkbox("sample sign##rmFlags", &sampleSign))
+                rm->flags.enableSampleSign = sampleSign ? 1 : 0;
+            ImGui::SameLine();
+            if (ImGui::Checkbox("sample last step##rmFlags", &sampleLastStep))
+                rm->flags.enableSampleLastStep = sampleLastStep ? 1 : 0;
+            if (ImGui::Checkbox("procedural sky##rmFlags", &proceduralSky))
+                rm->flags.enableProceduralSky = proceduralSky ? 1 : 0;
+            ImGui::TreePop();
+        }
+#endif
     }
     //ai: texturing header — skybox + tex0..2 paths, filters, reload, previews,
     //   and asset-browser pickers (mirrors the gfx texture targets).
@@ -12346,6 +12424,16 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
         ImGui::DragFloat("fog far##rmFog", &rm->fog.far, 0.5f, 0.0f, 2000.0f);
         gfx_color_edit("fog color##rmFog", &rm->fog.color);
     }
+#ifndef GX_LEAN_RELEASE
+    if (ImGui::CollapsingHeader("Lighting overrides")) {
+        gfx_color_edit("ambient##rmMisc", &rm->misc.lightAmbient);
+        ImGui::DragFloat3("attenuation##rmMisc",
+            (float *)&rm->misc.attenuation, 0.01f, 0.0f, 10.0f);
+        gfx_color_edit("first hit color##rmMisc", &rm->misc.firstColor);
+        gfx_color_edit("miss color##rmMisc", &rm->misc.nullColor);
+        ImGui::TextDisabled("attenuation is constant, linear, quadratic");
+    }
+#endif
     //ai: volumetric cloud layer (opt-in; off in the default preset).
     if (ImGui::CollapsingHeader("Clouds")) {
         bool cloudsOn = rm->flags.enableClouds;
@@ -12359,10 +12447,10 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
             0.0f, 1.0f);
         ImGui::DragFloat("density##rmClouds", &rm->clouds.density, 0.02f,
             0.0f, 8.0f);
-        ImGui::DragFloat("scale##rmClouds", &rm->clouds.scale, 0.001f,
-            0.001f, 0.5f);
-        ImGui::DragFloat("speed##rmClouds", &rm->clouds.speed, 0.005f,
-            0.0f, 2.0f);
+        ImGui::DragFloat3("scale##rmClouds", (float *)&rm->clouds.scale,
+            0.001f, 0.001f, 0.5f);
+        ImGui::DragFloat3("speed##rmClouds", (float *)&rm->clouds.speed,
+            0.005f, -2.0f, 2.0f);
         ImGui::DragFloat("absorb##rmClouds", &rm->clouds.absorb, 0.02f,
             0.0f, 8.0f);
         ImGui::DragFloat("powder##rmClouds", &rm->clouds.powder, 0.02f,
@@ -12395,6 +12483,13 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
         ImGui::TextDisabled("X/Z: noise frequency; Y: terrain height");
         ImGui::DragFloat4("parameters##rmTerrain",
             (float *)&rm->terrain.parameters, 0.01f);
+        ImGui::TextDisabled("parameters: x/y/z shaping, w = tex2 surface detail");
+#ifndef GX_LEAN_RELEASE
+        ImGui::DragFloat4("rotation quaternion (w = yaw)##rmTerrain",
+            (float *)&rm->terrain.rotate, 0.01f, -1.0f, 1.0f);
+        if (ImGui::SmallButton("Normalize rotation##rmTerrain"))
+            rm->terrain.rotate = gX_F32Qua_Normalize(rm->terrain.rotate);
+#endif
         //ai: detail uses the already authorable tex2 slot, independent of terrain geometry.
         ImGui::SliderFloat("tex2 surface detail##rmTerrain", &rm->terrain.parameters.w, 0.0f, 1.0f);
         gfx_color_edit("color##rmTerrain", &rm->terrain.color);
@@ -12402,14 +12497,31 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
         gfx_color_edit("beach##rmTerrain", &rm->terrain.colorBeach);
     }
     if (ImGui::CollapsingHeader("Water")) {
-        //ai: surface height and clock speed are essential to author visible water.
+        //ai: surface height, scale, orientation and full wave velocity are exposed.
         ImGui::DragFloat3("surface offset##rmWater", (float *)&rm->water.offset, 0.05f);
+#ifndef GX_LEAN_RELEASE
+        ImGui::DragFloat3("surface scale (stored)##rmWater",
+            (float *)&rm->water.scale, 0.01f);
+        ImGui::DragFloat4("rotation quaternion (stored)##rmWater",
+            (float *)&rm->water.rotate, 0.01f, -1.0f, 1.0f);
+        if (ImGui::SmallButton("Normalize rotation##rmWater"))
+            rm->water.rotate = gX_F32Qua_Normalize(rm->water.rotate);
+#endif
         gfx_color_edit("color##rmWater", &rm->water.color);
         ImGui::DragFloat4("ripple##rmWater", (float *)&rm->water.ripple,
             0.05f);
         ImGui::DragFloat4("whirlpool##rmWater",
             (float *)&rm->water.whirlpool, 0.05f);
+#ifndef GX_LEAN_RELEASE
+        ImGui::DragFloat3("wave speed (x drives; y/z stored)##rmWater",
+            (float *)&rm->water.speed, 0.01f);
+        ImGui::DragInt("seed##rmWater", &rm->water.seed, 1.0f, 0, 100000);
+        ImGui::DragFloat4("texturing (stored)##rmWater",
+            (float *)&rm->water.texturing, 0.01f);
+        ImGui::TextDisabled("Current draw uses offset, color, ripple, whirlpool, speed.x, seed, grad clamp.");
+#else
         ImGui::DragFloat("wave speed##rmWater", &rm->water.speed.x, 0.01f);
+#endif
         ImGui::TextDisabled("Play Time for motion; 2+ bounces for reflections.");
         ImGui::DragFloat("grad clamp##rmWater", &rm->water.gradClamp, 0.01f,
             0.0f, 1.0f);
@@ -12638,9 +12750,10 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm) {
             "CF_FBMNOISE", "CF_WATER", "CF_OBJECTS", "CF_LIGHTS", "CF_FOG",
             "CF_GLOW", "CF_AO", "CF_SKYBOX", "CF_GRID", "CF_DEBUGVIS",
             "CF_SDF_REPEAT", "CF_SDF_SMOOTH", "CF_HSV", "CF_VEGETATION",
-            "CF_FBMNOISE3D", "CF_NOISE_TEX", "CF_SKY_PROCEDURAL" };
-        ImGui::TextDisabled("compile-time flags (recompiles the shader)");
-        for (gX_I32 fi = 0; fi < 17; fi++) {
+            "CF_FBMNOISE3D", "CF_NOISE_TEX", "CF_SKY_PROCEDURAL",
+            "CF_CLOUDS", "CF_VOLFOG" };
+        ImGui::TextDisabled("compile-time flags (recompiles; independent of runtime flags)");
+        for (gX_I32 fi = 0; fi < 19; fi++) {
             bool on = gX_RendererRaymarch_Defines_Get(rm,
                 featureNames[fi]) != 0;
             if (ImGui::Checkbox((const char *)featureNames[fi], &on))

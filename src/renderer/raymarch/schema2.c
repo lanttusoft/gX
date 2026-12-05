@@ -42,6 +42,9 @@
 //ai: roughness imports are finite and bounded.
 #include <math.h>
 
+#define RM_FIELD_COUNT(fields) \
+    (gX_U32)(sizeof(fields) / sizeof(fields[0]))
+
 // ===========================================================================
 // Field arrays — flat sections
 // ===========================================================================
@@ -127,6 +130,20 @@ static gX_SchemaField rm_flags_fields[] = {
     GX_SCHEMA_BOOL("enableVolumetricFog",     gX_Raymarch_Flags, enableVolumetricFog),
 };
 
+#ifndef GX_LEAN_RELEASE
+//ai: internal raymarch camera pose is authorable and must round-trip.
+static gX_SchemaField rm_camera3d_fields[] = {
+    GX_SCHEMA_V3("position", gX_Camera3D, position),
+    GX_SCHEMA_V3("target",   gX_Camera3D, target),
+    GX_SCHEMA_V3("up",       gX_Camera3D, up),
+    GX_SCHEMA_F32("fovy",    gX_Camera3D, fovy),
+};
+
+static gX_SchemaField rm_camera_fields[] = {
+    GX_SCHEMA_OBJECT("camera3D", gX_Raymarch_Camera, camera.camera3D,
+                     rm_camera3d_fields, RM_FIELD_COUNT(rm_camera3d_fields)),
+};
+#endif
 //ai: volumetric height fog + sun shafts (opt-in; off by default).
 static gX_SchemaField rm_volfog_fields[] = {
     GX_SCHEMA_F32("density",       gX_Raymarch_VolFog, density),
@@ -142,8 +159,8 @@ static gX_SchemaField rm_clouds_fields[] = {
     GX_SCHEMA_F32("top",      gX_Raymarch_Clouds, top),
     GX_SCHEMA_F32("coverage", gX_Raymarch_Clouds, coverage),
     GX_SCHEMA_F32("density",  gX_Raymarch_Clouds, density),
-    GX_SCHEMA_F32("scale",    gX_Raymarch_Clouds, scale),
-    GX_SCHEMA_F32("speed",    gX_Raymarch_Clouds, speed),
+    GX_SCHEMA_V3("scale",     gX_Raymarch_Clouds, scale),
+    GX_SCHEMA_V3("speed",     gX_Raymarch_Clouds, speed),
     GX_SCHEMA_F32("absorb",   gX_Raymarch_Clouds, absorb),
     GX_SCHEMA_F32("powder",   gX_Raymarch_Clouds, powder),
     GX_SCHEMA_COLOR("color",  gX_Raymarch_Clouds, color),
@@ -168,9 +185,6 @@ static gX_SchemaField rm_debug_fields[] = {
     GX_SCHEMA_BOOL("showDist",        gX_Raymarch_Debug, showDist),
 };
 
-#define RM_FIELD_COUNT(fields) \
-    (gX_U32)(sizeof(fields) / sizeof(fields[0]))
-
 //ai: flat numeric arrays reuse the scalar schema bridge; each node/domain occupies four entries.
 static gX_SchemaField rm_graph_fields[] = {
     GX_SCHEMA_I32("root", gX_Raymarch_Graph, root),
@@ -182,6 +196,10 @@ static gX_SchemaField rm_root_fields[] = {
     GX_SCHEMA_OBJECT("graph", gX_RendererRaymarch, graph, rm_graph_fields, RM_FIELD_COUNT(rm_graph_fields)),
     GX_SCHEMA_OBJECT("state",      gX_RendererRaymarch, state,
                      rm_state_fields, RM_FIELD_COUNT(rm_state_fields)),
+#ifndef GX_LEAN_RELEASE
+    GX_SCHEMA_OBJECT("camera",     gX_RendererRaymarch, camera,
+                     rm_camera_fields, RM_FIELD_COUNT(rm_camera_fields)),
+#endif
     GX_SCHEMA_OBJECT("parameters", gX_RendererRaymarch, parameters,
                      rm_parameters_fields, RM_FIELD_COUNT(rm_parameters_fields)),
     GX_SCHEMA_OBJECT("fog",        gX_RendererRaymarch, fog,
@@ -447,6 +465,29 @@ static gX_I0 rm_texture_slot_from_json(gX_RendererRaymarch *rm,
     }
 }
 
+//ai: legacy scalar cloud speed animated (s, 0, 0.4s); V3 broadcast alone
+//    would add vertical drift and change the Z speed. Keep old presets stable.
+static gX_I0 rm_clouds_legacy_speed(gX_RendererRaymarch *rm,
+    struct json_object *root)
+{
+    struct json_object *clouds = NULL;
+    struct json_object *speed = NULL;
+    if (!json_object_object_get_ex(root, "clouds", &clouds)
+        || !json_object_object_get_ex(clouds, "speed", &speed)) return;
+    enum json_type type = json_object_get_type(speed);
+    gX_F32 scalar = 0.0f;
+    if (type == json_type_int || type == json_type_double) {
+        scalar = (gX_F32)json_object_get_double(speed);
+    } else if (type == json_type_array
+        && json_object_array_length(speed) == 1) {
+        scalar = (gX_F32)json_object_get_double(
+            json_object_array_get_idx(speed, 0));
+    } else {
+        return;
+    }
+    rm->clouds.speed = (gX_F32v3){scalar, 0.0f, 0.4f * scalar};
+}
+
 static gX_I0 rm_textures_from_json(gX_RendererRaymarch *rm,
     struct json_object *root)
 {
@@ -518,6 +559,7 @@ gX_I32 gX_RendererRaymarch_Preset_Load_New(gX_RendererRaymarch *rm,
     for (gX_I32 i = 0; i < GX_RM_MAX_OBJECTS; i++) rm->objects.roughness[i] = 1.0f;
     gX_Schema_JSON_LoadFromObj(rm_root_fields, RM_FIELD_COUNT(rm_root_fields),
         (gX_I0 *)rm, root);
+    rm_clouds_legacy_speed(rm, root);
     rm_objects_from_json(rm, root);
     rm_lights_from_json(rm, root);
     rm_textures_from_json(rm, root);

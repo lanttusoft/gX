@@ -115,8 +115,8 @@ typedef struct gX_Raymarch_Clouds {
     gX_F32   top;
     gX_F32   coverage;   // 0..1 threshold on the FBM field
     gX_F32   density;    // extinction scale
-    gX_F32   scale;      // noise frequency (1/world unit)
-    gX_F32   speed;      // wind speed along +x (needs state.useInternalTime)
+    gX_F32v3 scale;      // anisotropy noise frequency per world axis
+    gX_F32v3 speed;      // wind velocity in world units/sec (needs internal time)
     gX_F32   absorb;     // light absorption
     gX_F32   powder;     // powder term strength (thin-edge light bleed)
     gX_Color color;

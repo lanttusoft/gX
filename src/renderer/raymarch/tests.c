@@ -487,6 +487,20 @@ static gX_I32 rm_test_graph(gX_I0)
         RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0
             && rm.graph.root == 31 && rm.graph.count == 32,"graph schema round-trip failed");
         RM_TEST_CLOSE(rm.objects.roughness[0],0.25f,0.00001f);
+#ifndef GX_LEAN_RELEASE
+        rm.camera.camera.camera3D.position = (gX_F32v3){1.0f,2.0f,3.0f};
+        rm.camera.camera.camera3D.target = (gX_F32v3){4.0f,5.0f,6.0f};
+        rm.camera.camera.camera3D.up = (gX_F32v3){0.0f,1.0f,0.0f};
+        rm.camera.camera.camera3D.fovy = 42.0f;
+        RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Save_New(&rm,path) == 0,
+            "camera preset save failed");
+        rm.camera.camera.camera3D = (gX_Camera3D){0};
+        RM_TEST_ASSERT(gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0,
+            "camera preset load failed");
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.position.x,1.0f,0.00001f);
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.target.y,5.0f,0.00001f);
+        RM_TEST_CLOSE(rm.camera.camera.camera3D.fovy,42.0f,0.00001f);
+#endif
         FILE *legacy = fopen(path,"w");
         if (legacy) {fputs("{}",legacy); fclose(legacy);}
         RM_TEST_ASSERT(legacy && gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0
@@ -501,6 +515,20 @@ static gX_I32 rm_test_graph(gX_I0)
         RM_TEST_ASSERT(bounded && gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0,"bounded roughness load failed");
         RM_TEST_CLOSE(rm.objects.roughness[0],1.0f,0.00001f);
         RM_TEST_CLOSE(rm.objects.roughness[1],0.0f,0.00001f);
+        FILE *legacyCloud = fopen(path,"w");
+        if (legacyCloud)
+        {
+            fputs("{\"clouds\":{\"scale\":0.07,\"speed\":0.05}}",legacyCloud);
+            fclose(legacyCloud);
+        }
+        RM_TEST_ASSERT(legacyCloud && gX_RendererRaymarch_Preset_Load_New(&rm,path) == 0,
+            "legacy cloud load failed");
+        RM_TEST_CLOSE(rm.clouds.scale.x,0.07f,0.00001f);
+        RM_TEST_CLOSE(rm.clouds.scale.y,0.07f,0.00001f);
+        RM_TEST_CLOSE(rm.clouds.scale.z,0.07f,0.00001f);
+        RM_TEST_CLOSE(rm.clouds.speed.x,0.05f,0.00001f);
+        RM_TEST_CLOSE(rm.clouds.speed.y,0.0f,0.00001f);
+        RM_TEST_CLOSE(rm.clouds.speed.z,0.02f,0.00001f);
         remove(path);
     }
     return errors;

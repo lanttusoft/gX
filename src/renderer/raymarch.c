@@ -564,6 +564,14 @@ gX_I0 gX_RendererRaymarch_Load(gX_RendererRaymarch *rm) {
     
     //set if color has 3 components
     rm->state.colorIsRGB = false;
+#ifndef GX_LEAN_RELEASE
+    //ai: sane internal-camera default; presets round-trip the pose below.
+    rm->state.useInternalCamera = false;
+    rm->camera.camera.camera3D.position = (gX_F32v3){0.0f, 0.0f, 8.0f};
+    rm->camera.camera.camera3D.target = (gX_F32v3){0.0f, 0.0f, 0.0f};
+    rm->camera.camera.camera3D.up = (gX_F32v3){0.0f, 1.0f, 0.0f};
+    rm->camera.camera.camera3D.fovy = 50.0f;
+#endif
     
     rm->parameters.bounces = GX_RM_DEFAULT_BOUNCES;
     rm->parameters.steps = GX_RM_DEFAULT_STEPS;
@@ -589,8 +597,8 @@ gX_I0 gX_RendererRaymarch_Load(gX_RendererRaymarch *rm) {
     rm->clouds.top = 42.0f;
     rm->clouds.coverage = 0.50f;
     rm->clouds.density = 1.2f;
-    rm->clouds.scale = 0.06f;
-    rm->clouds.speed = 0.02f;
+    rm->clouds.scale = (gX_F32v3){0.06f, 0.06f, 0.06f};
+    rm->clouds.speed = (gX_F32v3){0.02f, 0.0f, 0.008f};
     rm->clouds.absorb = 0.7f;
     rm->clouds.powder = 0.35f;
     rm->clouds.color = gX_WHITE;
@@ -952,8 +960,8 @@ static gX_I0 gX_RendererRaymarch_Shader_SetLocs(gX_RendererRaymarch *rm, gX_Came
     GX_RM_SET_LOC(Float,cloudTop,clouds,top)
     GX_RM_SET_LOC(Float,cloudCoverage,clouds,coverage)
     GX_RM_SET_LOC(Float,cloudDensity,clouds,density)
-    GX_RM_SET_LOC(Float,cloudScale,clouds,scale)
-    GX_RM_SET_LOC(Float,cloudSpeed,clouds,speed)
+    GX_RM_SET_LOC(V3,cloudScale,clouds,scale)
+    GX_RM_SET_LOC(V3,cloudSpeed,clouds,speed)
     GX_RM_SET_LOC(Float,cloudAbsorb,clouds,absorb)
     GX_RM_SET_LOC(Float,cloudPowder,clouds,powder)
     GX_RM_SET_LOC_COLOR(cloudColor,clouds,color)
@@ -1463,7 +1471,7 @@ gX_I0 gX_RendererRaymarch_Update(gX_RendererRaymarch *rm) {
             if (!strcmp((const char *)feature, "time"))
             {
                 rm->flags.enableClouds = true;
-                rm->clouds.speed = 0.2f;
+                rm->clouds.speed = (gX_F32v3){0.2f, 0.0f, 0.08f};
                 rm->state.useInternalTime = false;
                 rm->state.time = state ? 64.0f : 0.0f;
                 handled = true;

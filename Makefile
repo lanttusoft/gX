@@ -1849,6 +1849,7 @@ gfx-raymarch-reflection-check: all
 gfx-raymarch-check: all
 	@echo "== [gX CI] raymarch preset schema + scene =="
 	python3 scripts/test_gfx_raymarch_check.py
+	python3 scripts/test_raymarch_editor_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_check.py
 
 #opencode: texture-utility pin (generate + bake + ORM pack, channel exact).
