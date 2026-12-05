@@ -67,6 +67,14 @@ class TemporalFogAcceptanceContract(unittest.TestCase):
         self.assertGreater(commit, copy)
         self.assertGreater(stamp, commit)
 
+    def test_taa_readbacks_use_scoped_helper(self):
+        self.assertNotIn("glReadPixels", self.taa)
+        for token in ("gX_RHI_ReadPixelsChecked(taaSrc->id",
+                      "gfx->taa.historyMap.wrapper.rt.id, 1, 0, 0,",
+                      "gX_RHI_ReadPixelsChecked(taaResolve->wrapper.rt.id",
+                      "memset(s_snapHist, 0"):
+            self.assertIn(token, self.taa)
+
     def test_fog_publishes_only_accepted_lut(self):
         for token in ("GX_T_FOG_LUT_DRAW_REJECT",
                       "GX_T_FOG_LUT_SECOND_VIEW_REJECT",

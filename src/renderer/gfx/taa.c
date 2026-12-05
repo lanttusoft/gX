@@ -382,11 +382,9 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
             gX_U64 inN = inW * inH;
             gX_F32 *inPx = (gX_F32 *)malloc((size_t)(inN * 4 * sizeof(gX_F32)));
             if (inPx) {
-                gX_RHI_BindReadFBO(taaSrc->id);
-                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                glReadPixels(0, 0, (gX_I32)inW, (gX_I32)inH,
-                    GL_RGBA, GL_FLOAT, inPx);
-                gX_RHI_UnbindReadFBO();
+                if (gX_RHI_ReadPixelsChecked(taaSrc->id, 1, 0, 0,
+                        (gX_I32)inW, (gX_I32)inH,
+                        GL_RGBA, GL_FLOAT, inPx)) {
                 gX_F64 inAcc = 0.0;
                 for (gX_U64 i = 0; i < inN; i++)
                     inAcc += (gX_F64)inPx[i * 4]
@@ -403,6 +401,7 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
                 }
                 if (s_snapN == inN && s_snapIn)
                     memcpy(s_snapIn, inPx, (size_t)(inN * 4 * sizeof(gX_F32)));
+                }
                 free(inPx);
             }
         }
@@ -419,11 +418,12 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
             gX_U64 hW = gfx->taa.historyMap.wrapper.rt.texture.width;
             gX_U64 hH = gfx->taa.historyMap.wrapper.rt.texture.height;
             if (hW * hH == s_snapN) {
-                gX_RHI_BindReadFBO(gfx->taa.historyMap.wrapper.rt.id);
-                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                glReadPixels(0, 0, (gX_I32)hW, (gX_I32)hH,
-                    GL_RGBA, GL_FLOAT, s_snapHist);
-                gX_RHI_UnbindReadFBO();
+                if (!gX_RHI_ReadPixelsChecked(
+                        gfx->taa.historyMap.wrapper.rt.id, 1, 0, 0,
+                        (gX_I32)hW, (gX_I32)hH, GL_RGBA, GL_FLOAT,
+                        s_snapHist))
+                    memset(s_snapHist, 0,
+                        (size_t)(s_snapN * 4 * sizeof(gX_F32)));
             }
         }
     }
@@ -604,13 +604,13 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
             gX_I32 debugValue = -1;
             gX_I32 actualProgram = 0;
             gX_F32 sample[4] = {0};
-            gX_U32 savedRead = gX_RHI_GetReadFBO();
             gX_RHI_GetUniformiv(ts.id,gfx->taa.hybridReprojectionDebugLoc,1,&debugValue);
             gX_RHI_GetIntegerv(gX_RHI_CURRENT_PROGRAM,&actualProgram);
-            gX_RHI_BindReadFBO(taaResolve->wrapper.rt.id);
-            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            gX_RHI_ReadPixels(maindata.renderWidth/2,maindata.renderHeight/2,1,1,gX_RHI_RGBA,gX_RHI_FLOAT,sample);
-            gX_RHI_BindReadFBO(savedRead);
+            if (!gX_RHI_ReadPixelsChecked(taaResolve->wrapper.rt.id, 1,
+                    maindata.renderWidth/2, maindata.renderHeight/2,
+                    1, 1, gX_RHI_RGBA, gX_RHI_FLOAT, sample)) {
+                sample[0] = sample[1] = sample[2] = sample[3] = 0;
+            }
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "TAA_REPROJECTION_TRACE immediate debug=%d loc=%d program=%u actual=%d fbo=%u depth=%d stencil=%d scissor=%d center=(%.9g,%.9g,%.9g,%.9g)",
                 debugValue,gfx->taa.hybridReprojectionDebugLoc,ts.id,actualProgram,
@@ -720,12 +720,11 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
             if (prevSnap) {
                 gX_F32 *pixels = (gX_F32 *)malloc((size_t)(pxCount * 4 * sizeof(gX_F32)));
                 if (pixels) {
-                     gX_RHI_BindReadFBO(taaResolve->wrapper.rt.id);
-                    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                     glReadPixels(0, 0, taaResolve->wrapper.rt.texture.width,
-                         taaResolve->wrapper.rt.texture.height,
-                        GL_RGBA, GL_FLOAT, pixels);
-                    gX_RHI_UnbindReadFBO();
+                    if (gX_RHI_ReadPixelsChecked(
+                            taaResolve->wrapper.rt.id, 1, 0, 0,
+                            taaResolve->wrapper.rt.texture.width,
+                            taaResolve->wrapper.rt.texture.height,
+                            GL_RGBA, GL_FLOAT, pixels)) {
                     gX_F64 acc = 0.0;
                     gX_F64 meanAcc = 0.0;
                     for (gX_U64 i = 0; i < pxCount * 4; i++)
@@ -780,6 +779,7 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
                         (gX_F64)hullViol / (gX_F64)(pxCount * 3),
                         hullViol ? hullDevSum / (gX_F64)hullViol : 0.0);
                     memcpy(prevSnap, pixels, (size_t)(pxCount * 4 * sizeof(gX_F32)));
+                    }
                     free(pixels);
                 }
             }
