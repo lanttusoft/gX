@@ -499,6 +499,7 @@ def main():
                 "GX_FIXED_DT": "0.0166666667",
                 "GX_FRAMES": "40",
                 "GX_GFX_RAYMARCH_CHECK": str(folder),
+                "GX_T_RAYMARCH_TEXTURE_TRACE": "1",
             }
             environment = audit.scene_env(overrides, clean=True)
             with audit.settings_preserved():
@@ -509,6 +510,11 @@ def main():
             hook = HOOK_RE.findall(log)
             if not hook or hook[-1][0] != "PASS":
                 raise RuntimeError(f"round-trip hook did not pass: {hook}")
+            texture_map = re.search(r"RAYMARCH_TEXTURES: frame=\d+ sky=\d+@7 "
+                                    r"tex0=\d+@8 tex1=\d+@9 tex2=\d+@10 "
+                                    r"noise=\d+@4 depth=\d+@3", log)
+            if not texture_map:
+                raise RuntimeError("raymarch explicit sampler map was not published")
             preset_path = folder / "raymarch_roundtrip.json"
             if not preset_path.is_file():
                 raise RuntimeError("preset file missing")

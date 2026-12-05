@@ -95,6 +95,18 @@ class RaymarchEditorContract(unittest.TestCase):
                       self.core)
         self.assertNotIn("RGB color uniforms##rm", self.editor)
 
+    def test_raymarch_textures_use_an_explicit_sampler_map(self):
+        for token in ("rm_bind_texture2d", "rm_bind_cubemap",
+                      "rm->texture.textures[0].texture, 8",
+                      "rm->texture.textures[1].texture, 9",
+                      "rm->texture.textures[2].texture, 10",
+                      "rm->texture.noiseTex, 4",
+                      "RAYMARCH_TEXTURES"):
+            self.assertIn(token, self.core)
+        self.assertNotIn(
+            "gX_Shader_SetValue_Texture(rm->shader.shader.shader,"
+            "rm->shader.shader.locs.locTex0", self.core)
+
     def test_gfx_preset_prevalidates_embedded_raymarch(self):
         gfx_schema = (ROOT / "src/renderer/gfx/schema.c").read_text()
         self.assertIn("gX_RendererRaymarch_Preset_Validate", gfx_schema)

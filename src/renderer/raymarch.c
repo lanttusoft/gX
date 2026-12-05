@@ -1879,6 +1879,30 @@ static gX_I0 rm_cubemap_probe(gX_RendererRaymarch *rm)
     gX_Cubemap_Destroy(cube);
 }
 
+static gX_I0 rm_bind_texture2d(gX_Shader shader, gX_I32 location,
+    gX_Texture texture, gX_I32 slot) {
+    if (location < 0 || shader.id == 0) return;
+    gX_RHI_Shader_Use(shader.id);
+    if (texture.id) {
+        gX_Shader_SetValue_TextureSlot(shader, location, texture, slot);
+    } else {
+        gX_RHI_Tex_BindOnUnit(0, (gX_U32)slot);
+        gX_RHI_UniformInt(location, slot);
+    }
+}
+
+static gX_I0 rm_bind_cubemap(gX_Shader shader, gX_I32 location,
+    gX_Texture texture, gX_I32 slot) {
+    if (location < 0 || shader.id == 0) return;
+    gX_RHI_Shader_Use(shader.id);
+    if (texture.id) {
+        gX_Shader_SetValue_CubemapSlot(shader, location, texture, slot);
+    } else {
+        gX_RHI_Tex_BindCubemapOnUnit(0, (gX_U32)slot);
+        gX_RHI_UniformInt(location, slot);
+    }
+}
+
 static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
     gX_Texture rasterDepth, gX_I32 hybridMode) {
     //opencode: deferred GPU timer init
@@ -2054,33 +2078,39 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
                     gX_Shader_SetValue_V2(shader,gX_RHI_GetUniformLocation(shader.id,"hybridClip"),
                         (gX_F32v2){camera.frustum.near,camera.frustum.far});
                 }
-                if (rasterDepth.id)
-                {
-                    gX_RHI_Tex_BindOnUnit(rasterDepth.id,3);
-                    gX_RHI_UniformInt(gX_RHI_GetUniformLocation(shader.id,"hybridRasterDepth"),3);
+                //ai: explicit pass-local map. Do not use the deferred raylib
+                //    SetShaderValueTexture path for a direct screen-quad draw.
+                rm_bind_texture2d(shader, gX_RHI_GetUniformLocation(
+                    shader.id, "hybridRasterDepth"), rasterDepth, 3);
+                rm_bind_cubemap(shader, rm->shader.shader.locs.locTexSky,
+                    rm->texture.skybox.texture, 7);
+                rm_bind_texture2d(shader, rm->shader.shader.locs.locTex0,
+                    rm->texture.textures[0].texture, 8);
+                rm_bind_texture2d(shader, rm->shader.shader.locs.locTex1,
+                    rm->texture.textures[1].texture, 9);
+                rm_bind_texture2d(shader, rm->shader.shader.locs.locTex2,
+                    rm->texture.textures[2].texture, 10);
+                rm_bind_texture2d(shader, rm->shader.locations.texNoise,
+                    rm->texture.noiseTex, 4);
+                if (getenv("GX_T_RAYMARCH_TEXTURE_TRACE")) {
+                    static gX_I1 textureTraced = 0;
+                    if (!textureTraced) {
+                        gX_TraceLog_GFX(gX_LOG_NOTICE,
+                            "RAYMARCH_TEXTURES: frame=%llu sky=%u@7 tex0=%u@8 "
+                            "tex1=%u@9 tex2=%u@10 noise=%u@4 depth=%u@3",
+                            (unsigned long long)maindata.frameCount,
+                            rm->texture.skybox.texture.id,
+                            rm->texture.textures[0].texture.id,
+                            rm->texture.textures[1].texture.id,
+                            rm->texture.textures[2].texture.id,
+                            rm->texture.noiseTex.id, rasterDepth.id);
+                        textureTraced = 1;
+                    }
                 }
 
                 //opencode: override res uniform to match actual render dimensions
                 gX_Shader_SetValue_V2(rm->shader.shader.shader, rm->shader.shader.locs.locRes,
                     (gX_F32v2){(gX_F32)rw, (gX_F32)rh});
-
-                if (rm->shader.shader.locs.locTexSky >= 0) {
-                    gX_Shader_SetValue_Cubemap(rm->shader.shader.shader,
-                        rm->shader.shader.locs.locTexSky,
-                        rm->texture.skybox.texture);
-                }
-                gX_Shader_SetValue_Texture(rm->shader.shader.shader,rm->shader.shader.locs.locTex0,
-                                  rm->texture.textures[0].texture);
-                gX_Shader_SetValue_Texture(rm->shader.shader.shader,rm->shader.shader.locs.locTex1,
-                                  rm->texture.textures[1].texture);
-                gX_Shader_SetValue_Texture(rm->shader.shader.shader,rm->shader.shader.locs.locTex2,
-                                  rm->texture.textures[2].texture);
-                //opencode: bind noise texture
-                if (rm->shader.locations.texNoise >= 0 && rm->texture.noiseTex.id > 0) {
-                    gX_RHI_Tex_BindOnUnit(rm->texture.noiseTex.id, 4);
-                    gX_RHI_Shader_Use(rm->shader.shader.shader.id);
-                    gX_RHI_UniformInt(rm->shader.locations.texNoise, 4);
-                }
                 if (hybridMode >= 2 && hybridMode != 4)
                 {
                     gX_RHI_Tex_BindOnUnit(0,5);
@@ -2548,23 +2578,21 @@ static gX_I0 rm_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex) {
                 gX_Shader_SetValue_V2(rm->shader.shader.shader,
                     rm->shader.shader.locs.locRes, (gX_F32v2){size, size});
 
-            if (rm->shader.shader.locs.locTexSky >= 0) {
-                gX_Shader_SetValue_Cubemap(rm->shader.shader.shader,
-                    rm->shader.shader.locs.locTexSky,
-                    rm->texture.skybox.texture);
-            }
-            gX_Shader_SetValue_Texture(rm->shader.shader.shader, rm->shader.shader.locs.locTex0,
-                              rm->texture.textures[0].texture);
-            gX_Shader_SetValue_Texture(rm->shader.shader.shader, rm->shader.shader.locs.locTex1,
-                              rm->texture.textures[1].texture);
-            gX_Shader_SetValue_Texture(rm->shader.shader.shader, rm->shader.shader.locs.locTex2,
-                              rm->texture.textures[2].texture);
-            //opencode: bind noise texture
-            if (rm->shader.locations.texNoise >= 0 && rm->texture.noiseTex.id > 0) {
-                gX_RHI_Tex_BindOnUnit(rm->texture.noiseTex.id, 4);
-                gX_RHI_Shader_Use(rm->shader.shader.shader.id);
-                gX_RHI_UniformInt(rm->shader.locations.texNoise, 4);
-            }
+            rm_bind_cubemap(rm->shader.shader.shader,
+                rm->shader.shader.locs.locTexSky,
+                rm->texture.skybox.texture, 7);
+            rm_bind_texture2d(rm->shader.shader.shader,
+                rm->shader.shader.locs.locTex0,
+                rm->texture.textures[0].texture, 8);
+            rm_bind_texture2d(rm->shader.shader.shader,
+                rm->shader.shader.locs.locTex1,
+                rm->texture.textures[1].texture, 9);
+            rm_bind_texture2d(rm->shader.shader.shader,
+                rm->shader.shader.locs.locTex2,
+                rm->texture.textures[2].texture, 10);
+            rm_bind_texture2d(rm->shader.shader.shader,
+                rm->shader.locations.texNoise,
+                rm->texture.noiseTex, 4);
 
             gX_Drawing_DrawScreenQuad(0, 0, size, size);
 
