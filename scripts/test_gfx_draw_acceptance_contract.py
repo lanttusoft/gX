@@ -90,6 +90,22 @@ class DrawAcceptanceContract(unittest.TestCase):
                       "accepted=1 route=clear"):
             self.assertIn(token, self.check)
 
+    def test_rtview_cube_uses_distinct_sampler_units(self):
+        constants = (ROOT / "src/renderer/gfx/constants.h").read_text()
+        self.assertIn("gX_GFX_TEXUNIT_RTVIEW_CUBE", constants)
+        self.assertNotIn(
+            "gX_GFX_TEXUNIT_RTVIEW_CUBE    4", constants)
+        for token in ("gX_GFX_TEXUNIT_RTVIEW_CUBE",
+                      "gX_RHI_Tex_GetDefault()",
+                      "RT_VIEW_BIND: name=%s cube=%d",
+                      "colorUnit=%d cubeUnit=%d"):
+            self.assertIn(token, self.pipeline)
+        probe = (ROOT / "scripts/probe_check.py").read_text()
+        for token in ("cube RT view did not bind distinct sampler units",
+                      "RT_VIEW_BIND: name=probe0 cube=1 colorUnit=4 "
+                      "cubeUnit=6", "rtview_cube"):
+            self.assertIn(token, probe)
+
     def test_missing_scene_target_is_not_fresh(self):
         render = (ROOT / "src/renderer/gfx/gfx_render.c").read_text()
         for token in ("RENDER_SCENE: frame=", "skipped=1 target=0"):

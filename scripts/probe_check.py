@@ -103,6 +103,32 @@ def main():
     captures = {name: str(path) for name, path in shots.items()}
     values = {name: pixels(path) for name, path in shots.items()}
 
+    #ai: GX-I108 — the cube RT viewer is a separate program; prove the cube
+    #    sampler uses its own unit and the equirect unwrap draws real pixels.
+    rt_dir = OUT / "rtview_cube"
+    rt_dir.mkdir(parents=True, exist_ok=True)
+    for old in rt_dir.glob("*.png"):
+        old.unlink()
+    rt_env = request(True, 1, 0, 6)
+    rt_env.update({"GX_RT_VIEW": "probe0", "GX_T_RTVIEW_TRACE": "1"})
+    rt = audit.run_scene(
+        "--showcase-minimal", rt_env, width=1024, height=768, frames=181,
+        shot_frame=180, screenshot_dir=rt_dir, timeout=240, check=True,
+        extra_args=SEED_ARGS)
+    rt_log = audit.strip_ansi(rt.stdout or "")
+    (rt_dir / "renderer.log").write_text(rt_log)
+    if "GL_INVALID" in rt_log.upper():
+        raise RuntimeError("cube RT view reported GL_INVALID")
+    if ("RT_VIEW_BIND: name=probe0 cube=1 colorUnit=4 cubeUnit=6 "
+            not in rt_log):
+        raise RuntimeError("cube RT view did not bind distinct sampler units")
+    rt_shot = audit.newest_shot(rt_dir)
+    if rt_shot is None:
+        raise RuntimeError("cube RT view produced no pixels")
+    rt_pixels = pixels(rt_shot)
+    if float(rt_pixels.mean()) < 1.0 or float(rt_pixels.std()) < 1.0:
+        raise RuntimeError("cube RT view is empty or uniform")
+
     comparisons = {
         "near_response": difference(values["off_near"], values["grid_near"]),
         "far_response": difference(values["off_far"], values["grid_far"]),
@@ -169,6 +195,8 @@ def main():
             name, comparisons[name]["mean_abs_channel"],
             comparisons[name]["fraction_over_2"], comparisons[name]["max_channel"]))
     print("  repeat max %.1f" % comparisons["repeat"]["max_channel"])
+    print("  cube RT view mean %.1f std %.1f" % (
+        float(rt_pixels.mean()), float(rt_pixels.std())))
     print("  report: %s" % (OUT / "report.json"))
     return 0 if report["pass"] else 1
 

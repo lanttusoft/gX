@@ -73,6 +73,9 @@ extern "C" {
                                             //   (was 7 — collided with material map slot 7/cubemap)
 #define gX_GFX_TEXUNIT_DEPTH          3   // depth for SSR/SSAO/DOF/motionblur/TAA
 #define gX_GFX_TEXUNIT_COLOR          4   // color for SSR/motionblur/DOF blur/TAA
+//ai: GX-I108 — the RT viewer is a separate program; its cube sampler owns a
+//    distinct unit so sampler2D and samplerCube never alias one texture unit.
+#define gX_GFX_TEXUNIT_RTVIEW_CUBE    6   // RT viewer cube sampler only
 #define gX_GFX_TEXUNIT_AUX            5   // aux: bgTex, SSAO blur input, DOF blur CoC, TAA history
 #define gX_GFX_TEXUNIT_SSAO           12  // ssaoMap for phong_ambient in main shader (was 21)
 #define gX_GFX_TEXUNIT_GLOSS          13  // gloss map (was 22)

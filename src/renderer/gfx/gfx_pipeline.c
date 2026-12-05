@@ -2179,19 +2179,39 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_Drawing_BeginTexture(*outTgt);
         gX_Shader vs = gfx->rtview.shader.shader;
         gX_Drawing_BeginShader(vs);
-        gX_Shader_SetValue_TextureSlot(vs, gfx->rtview.colorMapLoc,
-            srcTex, gX_GFX_TEXUNIT_COLOR);
         gX_I1 isCube = (strncmp((const char *)name, "probe", 5) == 0
             || !strcmp((const char *)name, "cube")
             || !strcmp((const char *)name, "skyCube")
             || !strcmp((const char *)name, "iblIrr")
             || !strcmp((const char *)name, "iblPre")) ? 1 : 0;
+        //ai: GX-I108 — never bind one cube texture to both sampler types on
+        //    the same unit. Cube mode parks a complete default 2D texture on
+        //    the color unit and binds the cube on its own unit.
+        gX_U32 colorTex = srcTex.id;
         if (isCube) {
-            //opencode: cubemap textures need the cube bind path (2D bind
-            //   leaves the sampler incomplete -> black).
+            colorTex = gX_RHI_Tex_GetDefault();
+            if (colorTex != 0) {
+                gX_Texture neutral = {0};
+                neutral.id = colorTex;
+                gX_Shader_SetValue_TextureSlot(vs, gfx->rtview.colorMapLoc,
+                    neutral, gX_GFX_TEXUNIT_COLOR);
+            } else if (gfx->rtview.colorMapLoc >= 0) {
+                gX_Shader_SetValue_Int(vs, gfx->rtview.colorMapLoc,
+                    gX_GFX_TEXUNIT_COLOR);
+            }
             gX_Shader_SetValue_CubemapSlot(vs, gfx->rtview.cubeMapLoc,
+                srcTex, gX_GFX_TEXUNIT_RTVIEW_CUBE);
+        } else {
+            gX_Shader_SetValue_TextureSlot(vs, gfx->rtview.colorMapLoc,
                 srcTex, gX_GFX_TEXUNIT_COLOR);
         }
+        if (getenv("GX_T_RTVIEW_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "RT_VIEW_BIND: name=%s cube=%d colorUnit=%d cubeUnit=%d "
+                "colorTex=%u cubeTex=%u",
+                (const char *)name, (gX_I32)isCube,
+                gX_GFX_TEXUNIT_COLOR, gX_GFX_TEXUNIT_RTVIEW_CUBE,
+                colorTex, isCube ? srcTex.id : 0);
         gX_Shader_SetValue_Int(vs, gfx->rtview.cubeModeLoc, isCube ? 1 : 0);
         gX_Shader_SetValue_Int(vs, gfx->rtview.channelModeLoc, channelMode);
         gX_Shader_SetValue_Float(vs, gfx->rtview.gainLoc, gain);
