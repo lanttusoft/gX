@@ -662,6 +662,7 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
     gX_I1 skyGfxLut = 0;
     gX_I1 skyFallback = 0;
     const char *skyRoute = "fallback";
+    gX_Texture skyCubeTex = {0}, sky2DTex = {0};
     gX_I1 gfxLutFresh = 0;
     gX_I1 cubeFresh = 0;
     gX_U64 lutAge = 0;
@@ -684,24 +685,21 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
             //opencode: v0.1.16 — the procedural LUT is sharper than the
             //   512² cube and has no face seams; one-frame age is expected
             //   because the water draw runs before LUT production.
-            gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
-                water->gfxRef->ssr.skyLut.wrapper.rt.texture, 9);
+            sky2DTex = water->gfxRef->ssr.skyLut.wrapper.rt.texture;
             skyIs2D = 1;
             skyGfxLut = 1;
             skyRoute = "lut";
         }
         else if (cubeFresh && water->shader_skyBoxLoc >= 0)
         {
-            gX_Shader_SetValue_CubemapSlot(sha, water->shader_skyBoxLoc,
-                water->gfxRef->reflection.dynamicCubemap, 7);
+            skyCubeTex = water->gfxRef->reflection.dynamicCubemap;
             skyRoute = "cube";
         }
         else if (allowPanorama && water->skyCubemapLoaded
             && water->skyCubemap.id > 0
             && water->shader_skyTex2DLoc >= 0)
         {
-            gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
-                water->skyCubemap, 9);
+            sky2DTex = water->skyCubemap;
             skyIs2D = 1;
             skyRoute = "panorama";
         }
@@ -717,15 +715,33 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
         //   Bind it as a 2D texture and tell the shader to use equirectangular
         //   sampling via skyUse2D=1. The samplerCube skyBox will be unbound but
         //   won't be sampled since the shader checks skyUse2D first.
-        if (water->shader_skyTex2DLoc >= 0)
-            gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
-                water->skyCubemap, 9);
+        sky2DTex = water->skyCubemap;
         skyIs2D = 1;
         skyRoute = "panorama";
     }
     else
     {
         skyFallback = 1;
+    }
+    //ai: every active sampler gets a distinct unit every draw, even when
+    //    its branch is disabled; sampler2D and samplerCube cannot share unit 0.
+    if (water->shader_skyBoxLoc >= 0) {
+        if (skyCubeTex.id)
+            gX_Shader_SetValue_CubemapSlot(sha, water->shader_skyBoxLoc,
+                skyCubeTex, 7);
+        else {
+            gX_RHI_Tex_BindCubemapOnUnit(0, 7);
+            gX_RHI_UniformInt(water->shader_skyBoxLoc, 7);
+        }
+    }
+    if (water->shader_skyTex2DLoc >= 0) {
+        if (sky2DTex.id)
+            gX_Shader_SetValue_TextureSlot(sha, water->shader_skyTex2DLoc,
+                sky2DTex, 9);
+        else {
+            gX_RHI_Tex_BindOnUnit(0, 9);
+            gX_RHI_UniformInt(water->shader_skyTex2DLoc, 9);
+        }
     }
     if (water->shader_skyUse2DLoc >= 0)
         gX_Shader_SetValue_Int(sha, water->shader_skyUse2DLoc,
@@ -760,10 +776,16 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
         gX_Shader_SetValue_Int(sha, water->shader_underwaterLoc,
             (cam->position.y < water->planeHeight + 0.3f) ? 1 : 0);
 
-    // Normal map texture + uniforms
-    if (water->normalMapTex.id > 0 && water->shader_normalMapLoc >= 0)
+    // Normal map texture + uniforms; bind a defined unit on the disabled path.
+    if (water->shader_normalMapLoc >= 0)
     {
-        gX_Shader_SetValue_TextureSlot(sha, water->shader_normalMapLoc, water->normalMapTex, 1);
+        if (water->normalMapTex.id > 0)
+            gX_Shader_SetValue_TextureSlot(sha, water->shader_normalMapLoc,
+                water->normalMapTex, 1);
+        else {
+            gX_RHI_Tex_BindOnUnit(0, 1);
+            gX_RHI_UniformInt(water->shader_normalMapLoc, 1);
+        }
     }
     if (water->shader_normalStrengthLoc >= 0)
         gX_Shader_SetValue_Float(sha, water->shader_normalStrengthLoc,
@@ -917,40 +939,64 @@ static gX_I0 water_refraction_capture(gX_RendererWater *Water, gX_RenderTexture 
     if (gX_Shader_GetLocation(Water->shader, "waterSceneValid") < 0) return;
     GX_PROFILE_ZONE_BEGIN("water:refraction_capture");
     gX_Batch_Flush();
-    gX_I32 Draw = 0, Read = 0;
-    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &Draw);
-    gX_RHI_GetIntegerv(gX_RHI_READ_FRAMEBUFFER_BINDING, &Read);
     if (Water->refractionCapture.texture.width != Target->texture.width
         || Water->refractionCapture.texture.height != Target->texture.height)
     {
         if (Water->refractionCapture.id) gX_RenderTexture_Unload(Water->refractionCapture);
-        Water->refractionCapture = gX_RenderTexture_Load_HDR(Target->texture.width, Target->texture.height);
+        Water->refractionCapture = gX_RenderTexture_Load_HDR(
+            Target->texture.width, Target->texture.height);
         gX_RHI_InvalidateFBO();
         if (getenv("GX_WATER_REFRACTION_TEST_TRANSITION"))
-            gX_TraceLog(gX_LOG_NOTICE, "WATER_REFRACTION_CAPTURE_RESIZE: frame=%llu size=%ux%u",
-                (unsigned long long)maindata.frameCount, Target->texture.width, Target->texture.height);
+            gX_TraceLog(gX_LOG_NOTICE,
+                "WATER_REFRACTION_CAPTURE_RESIZE: frame=%llu size=%ux%u",
+                (unsigned long long)maindata.frameCount,
+                Target->texture.width, Target->texture.height);
         if (Water->refractionCapture.texture.id)
         {
-            gX_RHI_Tex_Param(Water->refractionCapture.texture.id, gX_RHI_TEXTURE_2D,
-                gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
-            gX_RHI_Tex_Param(Water->refractionCapture.texture.id, gX_RHI_TEXTURE_2D,
-                gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(Water->refractionCapture.texture.id,
+                gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER,
+                gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(Water->refractionCapture.texture.id,
+                gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER,
+                gX_RHI_NEAREST);
         }
     }
-    if (Water->refractionCapture.id && Water->refractionCapture.depth.id)
+    if (!Water->refractionCapture.id || !Water->refractionCapture.depth.id)
     {
-        gX_RHI_BindFBO(Water->refractionCapture.id);
-        if (gX_RHI_FBO_IsComplete())
-        {
-            gX_RHI_Blit(Target->id, Water->refractionCapture.id, 0, 0,
-                Target->texture.width, Target->texture.height, 0, 0,
-                Target->texture.width, Target->texture.height,
-                gX_RHI_COLOR_BUFFER_BIT | gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
-            Water->refractionValid = true;
-        }
+        GX_PROFILE_ZONE_END("water:refraction_capture");
+        return;
     }
+
+    const gX_I8 *DepthFailHook = getenv("GX_WATER_REFRACTION_DEPTH_FAIL");
+    gX_I1 DepthFail = DepthFailHook && DepthFailHook[0] == '1';
+    gX_I1 Scissor = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+    if (Scissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+    gX_I32 Draw = 0, Read = 0;
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &Draw);
+    gX_RHI_GetIntegerv(gX_RHI_READ_FRAMEBUFFER_BINDING, &Read);
+    gX_RHI_BindReadFBO(Target->id);
+    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    gX_RHI_BindDrawFBO(Water->refractionCapture.id);
+    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    gX_I1 Complete = gX_RHI_FBO_IsComplete();
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    gX_U32 Mask = gX_RHI_COLOR_BUFFER_BIT
+        | (DepthFail ? 0u : gX_RHI_DEPTH_BUFFER_BIT);
+    gX_RHI_Blit(Target->id, Water->refractionCapture.id, 0, 0,
+        Target->texture.width, Target->texture.height, 0, 0,
+        Target->texture.width, Target->texture.height, Mask, gX_RHI_NEAREST);
+    gX_I1 BlitOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
     gX_RHI_BindDrawFBO((gX_U32)Draw);
     gX_RHI_BindReadFBO((gX_U32)Read);
+    if (Scissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+    Water->refractionValid = Complete && BlitOk && !DepthFail;
+    if (getenv("GX_WATER_REFRACTION_TRACE")
+        || getenv("GX_WATER_REFRACTION_TEST_TRANSITION"))
+        gX_TraceLog(gX_LOG_NOTICE,
+            "WATER_REFRACTION_BLIT: frame=%llu complete=%d color=%d depth=%d accepted=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)Complete,
+            (gX_I32)BlitOk, DepthFail ? 0 : 1,
+            (gX_I32)Water->refractionValid);
     GX_PROFILE_ZONE_END("water:refraction_capture");
 }
 
@@ -1005,6 +1051,11 @@ static gX_I0 water_refraction_uniforms(gX_RendererWater *Water, gX_Matrix *View,
         gX_RHI_Tex_BindOnUnit(Water->refractionCapture.texture.id, gX_GFX_TEXUNIT_SCENE);
         gX_RHI_Tex_BindOnUnit(Water->refractionCapture.depth.id, gX_GFX_TEXUNIT_DEPTH);
     }
+    else
+    {
+        gX_RHI_Tex_BindOnUnit(0, gX_GFX_TEXUNIT_SCENE);
+        gX_RHI_Tex_BindOnUnit(0, gX_GFX_TEXUNIT_DEPTH);
+    }
     if (!Water->refractionTraced)
     {
         gX_TraceLog(gX_LOG_NOTICE, "WATER_REFRACTION: blend=%d src=%d dst=%d equation=%d valid=%d pixels=%.2f",
@@ -1050,6 +1101,34 @@ static gX_I0 water_refraction_dump(gX_RendererWater *Water, gX_RenderTexture *Ta
     gX_Free(Data);
 }
 
+//ai: water owns units 0/1/2/3/9 as 2D and 7 as cube; save/restore all of
+//    them with GL enum units, not unit indices.
+typedef struct gX_WaterBindingState {
+    gX_I32 active;
+    gX_I32 unit2D[5];
+    gX_I32 cube7;
+} gX_WaterBindingState;
+
+static const gX_I32 waterBindingUnits[5] = {0, 1, 2, 3, 9};
+
+static gX_I0 water_bindings_save(gX_WaterBindingState *state) {
+    gX_RHI_GetIntegerv(gX_RHI_ACTIVE_TEXTURE, &state->active);
+    for (gX_I32 i = 0; i < 5; i++) {
+        gX_RHI_ActiveTexture(gX_RHI_TEXTURE0 + (gX_U32)waterBindingUnits[i]);
+        gX_RHI_GetIntegerv(gX_RHI_TEXTURE_BINDING_2D, &state->unit2D[i]);
+    }
+    gX_RHI_ActiveTexture(gX_RHI_TEXTURE0 + 7u);
+    gX_RHI_GetIntegerv(gX_RHI_TEXTURE_BINDING_CUBE_MAP, &state->cube7);
+}
+
+static gX_I0 water_bindings_restore(const gX_WaterBindingState *state) {
+    for (gX_I32 i = 0; i < 5; i++)
+        gX_RHI_Tex_BindOnUnit((gX_U32)state->unit2D[i],
+            (gX_U32)waterBindingUnits[i]);
+    gX_RHI_Tex_BindCubemapOnUnit((gX_U32)state->cube7, 7);
+    gX_RHI_ActiveTexture((gX_U32)state->active);
+}
+
 //ai: refraction capture precedes BeginTexture/draw; additional sampler state is restored afterwards.
 gX_I0 gX_RendererWater_DrawTo(gX_RendererWater *water, gX_RenderTexture *target,
                                gX_Camera3D *cam, gX_Matrix *viewMat, gX_Matrix *projMat)
@@ -1058,15 +1137,8 @@ gX_I0 gX_RendererWater_DrawTo(gX_RendererWater *water, gX_RenderTexture *target,
     if (!target || target->id <= 0) return;
     if (!cam) cam = &camera.camera3D;
 
-    gX_I32 Active = 0, Scene = 0, Depth = 0, Zero = 0;
-    gX_RHI_GetIntegerv(gX_RHI_ACTIVE_TEXTURE, &Active);
-    gX_RHI_ActiveTexture(0);
-    gX_RHI_GetIntegerv(gX_RHI_TEXTURE_BINDING_2D, &Zero);
-    gX_RHI_ActiveTexture(gX_GFX_TEXUNIT_SCENE);
-    gX_RHI_GetIntegerv(gX_RHI_TEXTURE_BINDING_2D, &Scene);
-    gX_RHI_ActiveTexture(gX_GFX_TEXUNIT_DEPTH);
-    gX_RHI_GetIntegerv(gX_RHI_TEXTURE_BINDING_2D, &Depth);
-    gX_RHI_ActiveTexture((gX_U32)Active - gX_RHI_TEXTURE0);
+    gX_WaterBindingState bindings;
+    water_bindings_save(&bindings);
     water_refraction_capture(water, target, cam);
 
     //opencode: DrawTo doesn't use Begin3D, so upload view/proj/matModel
@@ -1085,10 +1157,7 @@ gX_I0 gX_RendererWater_DrawTo(gX_RendererWater *water, gX_RenderTexture *target,
             "WATER_REFRACTION_TOGGLE: frame=%llu authored=%d valid=%d shader=%u",
             (unsigned long long)maindata.frameCount, water->sceneRefractionEnabled,
             water->refractionValid, water->shader.id);
-    gX_RHI_Tex_BindOnUnit((gX_U32)Zero, 0);
-    gX_RHI_Tex_BindOnUnit((gX_U32)Scene, gX_GFX_TEXUNIT_SCENE);
-    gX_RHI_Tex_BindOnUnit((gX_U32)Depth, gX_GFX_TEXUNIT_DEPTH);
-    gX_RHI_ActiveTexture((gX_U32)Active - gX_RHI_TEXTURE0);
+    water_bindings_restore(&bindings);
 }
 
 gX_I0 gX_RendererWater_SpawnRipple(gX_RendererWater *water, gX_F32 x, gX_F32 z,

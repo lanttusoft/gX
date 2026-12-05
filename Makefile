@@ -2489,6 +2489,7 @@ water-sky-freshness-check: all
 .PHONY: water-refraction-check
 water-refraction-check: all
 	@echo "== [gX CI] water refraction runtime controls =="
+	python3 -m unittest discover -s scripts -p test_water_refraction_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_refraction_check.py
 
 #ai: standalone screen-code presentation smoke (normally part of make check).

@@ -47,6 +47,8 @@ def capture(out, tag, preset, binary, hooks, width=1024, height=768):
         shot_frame=30, screenshot_dir=directory, extra_args=('--gfx-editor',))
     log = audit.strip_ansi(run.stdout or '')
     (directory / 'renderer.log').write_text(log)
+    if 'GL_INVALID_OPERATION' in log:
+        raise RuntimeError('water draw reported GL_INVALID_OPERATION')
     image = np.asarray(Image.open(audit.newest_shot(directory)).convert('RGB'), dtype=np.float32)
     x, y, width, height = audit.dock_viewport(log, image.shape[1], image.shape[0])
     return image[y:y + height, x:x + width], log
@@ -247,6 +249,21 @@ def main(binary, out):
         metrics['missing_max_delta'] = float(np.abs(off - missing).max())
         if metrics['missing_max_delta'] != 0:
             raise RuntimeError('Missing-capture fallback changed legacy output')
+        #ai: a color-only/depth-rejected pair must not publish readiness or
+        #    change the no-capture image.
+        depth_fail, depth_log = capture(out, 'depth_fail', preset, binary,
+            {'GX_WATER_REFRACTION': '1', 'GX_WATER_REFRACTION_TRACE': '1',
+             'GX_WATER_REFRACTION_DEPTH_FAIL': '1'})
+        metrics['depth_fail_max_delta'] = float(np.abs(depth_fail - off).max())
+        if metrics['depth_fail_max_delta'] != 0:
+            raise RuntimeError('Depth-rejected capture changed legacy output')
+        blits = re.findall(
+            r'WATER_REFRACTION_BLIT: frame=(\d+) complete=(\d+) color=(\d+) '
+            r'depth=(\d+) accepted=(\d+)', depth_log)
+        if not any(complete == '1' and color == '1' and depth == '0'
+                   and accepted == '0' for _, complete, color, depth, accepted
+                   in blits):
+            raise RuntimeError('Depth-rejected capture did not fail closed')
         offset, _ = capture(out, 'offset', preset, binary,
             {'GX_WATER_REFRACTION': '1', 'GX_WATER_REFRACTION_PIXELS': '4'})
         metrics['offset_changed_pixels'] = int((np.abs(offset - zero).max(axis=2) > 2).sum())
