@@ -10,6 +10,7 @@
 #include "gxmath/fourier.h"
 #include "gxmath/scalar.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -113,6 +114,18 @@ int main(void) {
         failed |= fail("wrap degenerate");
     if (gX_F32_Wrap(NAN, 0.0f, 3.0f) != 0.0f)
         failed |= fail("wrap non-finite");
+    if (gX_F32_Wrap(0.0f, -FLT_MAX, FLT_MAX) != 0.0f)
+        failed |= fail("wrap full finite width");
+    if (gX_F32_Wrap(-0x1p24f, 1.0f, 2.0f) != 1.0f)
+        failed |= fail("wrap rounded endpoint");
+    if (gX_F32_Wrap(3.0f, 0.0f, 3.0f) != 0.0f)
+        failed |= fail("wrap upper endpoint");
+    if (gX_F32_Wrap(0x1p100f, 0.0f, 3.0f) != 1.0f)
+        failed |= fail("wrap large phase");
+    if (gX_F32_Wrap(0x1p100f, 1.0f, 4.0f) != 1.0f)
+        failed |= fail("wrap large phase offset");
+    if (gX_F32_Wrap(-1.0f, -0x1p100f, 0.0f) != -1.0f)
+        failed |= fail("wrap in-range large bounds");
 
     if (failed) {
         printf("MATH_BOUNDARY_PROBE FAIL\n");

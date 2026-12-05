@@ -16,15 +16,16 @@ def check_contract(c, lean):
     expected_c = {
         "cartesian2cylinder": """
             gX_F32v3 result;
-            result.x = sqrtf(p.x * p.x + p.y * p.y);
-            result.y = result.x > 0.0f ? atan2f(p.y, p.x) : 0.0f;
+            result.x = hypotf(p.x, p.y);
+            result.y = (p.x == 0.0f && p.y == 0.0f) ? 0.0f : atan2f(p.y, p.x);
             result.z = p.z;
             return result;
         """,
         "cartesian2spherical": """
             gX_F32v3 result;
-            result.x = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z);
-            result.y = result.x > 0.0f ? atan2f(p.y, p.x) : 0.0f;
+            gX_F32 planar = hypotf(p.x, p.y);
+            result.x = hypotf(planar, p.z);
+            result.y = (p.x == 0.0f && p.y == 0.0f) ? 0.0f : atan2f(p.y, p.x);
             result.z = result.x > 0.0f
                 ? acosf(gX_F32_Convert_ClampUnit(p.z / result.x)) : 0.0f;
             return result;
@@ -38,7 +39,7 @@ def check_contract(c, lean):
         """,
         "cylinder2spherical": """
             gX_F32v3 result;
-            result.x = sqrtf(c.x * c.x + c.z * c.z);
+            result.x = hypotf(c.x, c.z);
             result.y = result.x > 0.0f ? c.y : 0.0f;
             result.z = result.x > 0.0f
                 ? acosf(gX_F32_Convert_ClampUnit(c.z / result.x)) : 0.0f;
@@ -99,7 +100,7 @@ class CoordinateContractTests(unittest.TestCase):
             ("atan2f(p.y, p.x)", "atan2f(p.x, p.y)"),
             ("acosf(gX_F32_Convert_ClampUnit(p.z / result.x))",
              "asinf(gX_F32_Convert_ClampUnit(p.z / result.x))"),
-            ("p.x * p.x + p.y * p.y);", "p.x * p.x + p.z * p.z);"),
+            ("hypotf(p.x, p.y)", "hypotf(p.x, p.z)"),
             ("c.x * cosf(c.y)", "c.x * sinf(c.y)"),
             ("acosf(gX_F32_Convert_ClampUnit(c.z / result.x))",
              "acosf(gX_F32_Convert_ClampUnit(c.x / result.x))"),

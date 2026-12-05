@@ -51,6 +51,24 @@ int main(void) {
         printf("COORDINATE_POLE FAIL north pole\n");
         return 1;
     }
+    s = gX_F32_Convert_cartesian2spherical(
+        (gX_F32v3){-0.0f, -0.0f, 1.0f});
+    if (!finite3(s) || !near(s.y, 0.0f) || signbit(s.y)) {
+        printf("COORDINATE_POLE FAIL spherical signed-zero pole\n");
+        return 1;
+    }
+    s = gX_F32_Convert_cartesian2spherical(
+        (gX_F32v3){0x1p-80f, 0x1p-80f, 0.0f});
+    if (!finite3(s) || !near(s.y, 0.7853981633974483f)) {
+        printf("COORDINATE_POLE FAIL spherical tiny direction\n");
+        return 1;
+    }
+    s = gX_F32_Convert_cartesian2spherical(
+        (gX_F32v3){0.0f, 0.0f, 0x1p100f});
+    if (!finite3(s) || !near(s.x, 0x1p100f) || !near(s.z, 0.0f)) {
+        printf("COORDINATE_POLE FAIL spherical large radius\n");
+        return 1;
+    }
     s = gX_F32_Convert_cartesian2spherical((gX_F32v3){0.0f, 0.0f, -1.0f});
     if (!finite3(s) || !near(s.z, 3.14159265358979323846f)) {
         printf("COORDINATE_POLE FAIL south pole\n");
@@ -75,6 +93,12 @@ int main(void) {
         return 1;
     }
     h = gX_F32v2_Convert_Vector2Horizontal(
+        (gX_F32v3){0x1p-80f, 0x1p-80f, 0.0f});
+    if (!finite2(h) || !near(h.x, 0.7853981633974483f)) {
+        printf("COORDINATE_POLE FAIL horizontal tiny bearing\n");
+        return 1;
+    }
+    h = gX_F32v2_Convert_Vector2Horizontal(
         (gX_F32v3){0.0f, 0.0f, 1.0000001f});
     if (!finite2(h)
         || !near(h.y, 3.14159265358979323846f * 0.5f)) {
@@ -86,6 +110,12 @@ int main(void) {
     if (!finite2(e) || !near(e.x, 0.0f)
         || !near(e.y, -3.14159265358979323846f * 0.5f)) {
         printf("COORDINATE_POLE FAIL equatorial signed zero\n");
+        return 1;
+    }
+    e = gX_F32v2_Convert_Vector2Equatorial(
+        (gX_F32v3){0x1p-80f, 0x1p-80f, 0.0f});
+    if (!finite2(e) || !near(e.x, 0.7853981633974483f)) {
+        printf("COORDINATE_POLE FAIL equatorial tiny bearing\n");
         return 1;
     }
     printf("COORDINATE_POLE PASS\n");

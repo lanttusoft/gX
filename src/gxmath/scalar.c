@@ -96,7 +96,17 @@ gX_F32 gX_F32_Wrap(gX_F32 value, gX_F32 min, gX_F32 max) {
     //    division; the exact-real model does not define these machine cases.
     if (!isfinite(value) || !isfinite(min) || !isfinite(max)) return 0.0f;
     if (!(max > min)) return min;
-    gX_F32 result = value - (max - min)*floorf((value - min)/(max - min));
+    //ai: already in range is returned unchanged; otherwise reduce value and
+    //    min modulo the width separately in double. This preserves phase for
+    //    large finite inputs where value-min would lose precision.
+    if (value >= min && value < max) return value;
+    gX_F64 width = (gX_F64)max - (gX_F64)min;
+    gX_F64 offset = fmod((gX_F64)value, width)
+        - fmod((gX_F64)min, width);
+    if (offset < 0.0) offset += width;
+    else if (offset >= width) offset -= width;
+    gX_F32 result = (gX_F32)((gX_F64)min + offset);
+    if (!(result >= min && result < max)) result = min;
     return result;
 }
 

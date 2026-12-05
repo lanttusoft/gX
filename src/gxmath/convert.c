@@ -128,8 +128,10 @@ gX_F32v3 gX_F32v3_Convert_HSV2RGB(gX_F32v3 hsv) {
 //opencode: gX_F32_Convert_cartesian2cylinder
 gX_F32v3 gX_F32_Convert_cartesian2cylinder(gX_F32v3 p) {
     gX_F32v3 result;
-    result.x = sqrtf(p.x * p.x + p.y * p.y);
-    result.y = result.x > 0.0f ? atan2f(p.y, p.x) : 0.0f;
+    //ai: hypotf keeps tiny/huge finite lengths representable; the explicit
+    //    xy-zero test canonicalizes signed zero instead of using total radius.
+    result.x = hypotf(p.x, p.y);
+    result.y = (p.x == 0.0f && p.y == 0.0f) ? 0.0f : atan2f(p.y, p.x);
     result.z = p.z;
     return result;
 }
@@ -137,8 +139,9 @@ gX_F32v3 gX_F32_Convert_cartesian2cylinder(gX_F32v3 p) {
 //opencode: gX_F32_Convert_cartesian2spherical
 gX_F32v3 gX_F32_Convert_cartesian2spherical(gX_F32v3 p) {
     gX_F32v3 result;
-    result.x = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z);
-    result.y = result.x > 0.0f ? atan2f(p.y, p.x) : 0.0f;
+    gX_F32 planar = hypotf(p.x, p.y);
+    result.x = hypotf(planar, p.z);
+    result.y = (p.x == 0.0f && p.y == 0.0f) ? 0.0f : atan2f(p.y, p.x);
     result.z = result.x > 0.0f
         ? acosf(gX_F32_Convert_ClampUnit(p.z / result.x)) : 0.0f;
     return result;
@@ -156,7 +159,7 @@ gX_F32v3 gX_F32_Convert_cylinder2cartesian(gX_F32v3 c) {
 //opencode: gX_F32_Convert_cylinder2spherical
 gX_F32v3 gX_F32_Convert_cylinder2spherical(gX_F32v3 c) {
     gX_F32v3 result;
-    result.x = sqrtf(c.x * c.x + c.z * c.z);
+    result.x = hypotf(c.x, c.z);
     result.y = result.x > 0.0f ? c.y : 0.0f;
     result.z = result.x > 0.0f
         ? acosf(gX_F32_Convert_ClampUnit(c.z / result.x)) : 0.0f;
@@ -187,9 +190,10 @@ gX_F32v3 gX_F32_Convert_spherical2cylinder(gX_F32v3 s) {
 //   used acos (losing the bearing sign), so the pair never round-tripped.
 gX_F32v2 gX_F32v2_Convert_Vector2Horizontal(gX_F32v3 p) {
     gX_F32v2 result = { 0 };
-    gX_F32 planar = sqrtf(p.x * p.x + p.y * p.y);
+    gX_F32 planar = hypotf(p.x, p.y);
     result.y = asinf(gX_F32_Convert_ClampUnit(p.z));
-    result.x = planar > 0.0f ? atan2f(p.x, p.y) : 0.0f;
+    result.x = (planar > 0.0f && !(p.x == 0.0f && p.y == 0.0f))
+        ? atan2f(p.x, p.y) : 0.0f;
     return result;
 }
 
@@ -208,9 +212,10 @@ gX_F32v3 gX_F32v3_Convert_Horizontal2Vector(gX_F32v2 p) {
 //   for negative y (the math pass pins it).
 gX_F32v2 gX_F32v2_Convert_Vector2Equatorial(gX_F32v3 p) {
     gX_F32v2 result = { 0 };
-    gX_F32 planar = sqrtf(p.x * p.x + p.y * p.y);
+    gX_F32 planar = hypotf(p.x, p.y);
     result.y = asinf(gX_F32_Convert_ClampUnit(p.z));
-    result.x = planar > 0.0f ? atan2f(p.y, p.x) : 0.0f;
+    result.x = (planar > 0.0f && !(p.x == 0.0f && p.y == 0.0f))
+        ? atan2f(p.y, p.x) : 0.0f;
     return result;
 }
 

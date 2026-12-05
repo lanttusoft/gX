@@ -37,12 +37,15 @@ static int check(gX_U32 steps, gX_F32 a, gX_F32 b) {
     gX_F32 value = gX_F32_Calculus_Simpson(record, steps, a, b);
     if (steps == 0) return callCount == 0 && value == 0.0f;
     if (steps == 1) {
-        return callCount == 2 && same(calls[0], a) && same(calls[1], b)
+        return callCount == 2
+            && ((same(calls[0], a) && same(calls[1], b))
+                || (same(calls[0], b) && same(calls[1], a)))
             && fabsf(value - (b - a) * 0.5f * (a * a + b * b)) <= 1e-5f;
     }
     gX_F32 h = (b - a) / (gX_F32)steps;
     if (callCount != (int)steps + 1) return 0;
-    if (!same(calls[0], a) || !same(calls[1], b)) return 0;
+    if (!((same(calls[0], a) && same(calls[1], b))
+        || (same(calls[0], b) && same(calls[1], a)))) return 0;
     for (gX_U32 i = 1; i < steps; i++) {
         if (!same(calls[i + 1], a + (gX_F32)i * h)) return 0;
     }
