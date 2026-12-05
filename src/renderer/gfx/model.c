@@ -2146,6 +2146,19 @@ static gX_RendererGFX_Probe *gfx_probe_debug_select(gX_RendererGFX *gfx)
 //ai: normalize native material indices before reading per-mesh file opacity.
 //ai: blended-loop upload scratch is draw-local; first opacity always uploads and repair flag stays phase-constant.
 //ai: optional conservative file-mesh culling replaces unsafe model-corner rejection; non-main/unsupported geometry stays visible.
+static gX_I1 gfx_glass_debug_enabled(gX_I0) {
+#ifndef GX_LEAN_RELEASE
+    static gX_I32 enabled = -1;
+    if (enabled < 0) {
+        const gX_I8 *hook = getenv("GX_T_GLASS_DEBUG");
+        enabled = hook && hook[0] == '1' ? 1 : 0;
+    }
+    return enabled ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
 gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode) {
     //opencode: per-draw detail sits at TRACE2 — `trace` keeps the coarse
     //   flow, TRACE2 adds the per-model granularity
@@ -2471,6 +2484,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             model->params.balancedReflection);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.enableRefractionLoc,
             model->params.enableRefraction && gfx->debugVis.refractionReady);
+        gX_Shader_SetValue_Int(shaderProg, rshader->locations.glassDebugLoc,
+            gfx_glass_debug_enabled() && model->params.enableRefraction
+                && gfx->debugVis.refractionReady);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.refractiveIndexLoc, model->params.refractiveIndex);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.colorTransmissionLoc,
             model->params.colorTransmission);

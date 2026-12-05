@@ -353,6 +353,7 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     //opencode: refractive materials
     GFX_SHADER_GETLOC(refractiveIndex)
     GFX_SHADER_GETLOC(enableRefraction)
+    GFX_SHADER_GETLOC(glassDebug)
     GFX_SHADER_GETLOC(colorTransmission)
     GFX_SHADER_GETLOC(transmissionTintStrength)
     GFX_SHADER_GETLOC(bgTex)

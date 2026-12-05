@@ -122,6 +122,8 @@ uniform int enableReflections = 1;
 uniform int receiveSSR = 1;
 uniform int enableAlphaTest = 0;
 uniform int enableRefraction = 0;
+//ai: GX-I190 slice 2b — separately identified glass interface record.
+uniform int glassDebug = 0;
 //ai: opt-in colored transmission — tint the refracted background by albedo.
 uniform int colorTransmission = 0;
 uniform float transmissionTintStrength = 1.0;
@@ -430,6 +432,8 @@ uniform float cameraFov;
 
 out vec4 finalColor;
 layout(location = 1) out float outRoughness; //opencode: per-pixel roughness for SSR
+//ai: GX-I190 slice 2b — RGB interface depth/direction, A = TIR/clamp state.
+vec4 gX_GlassDebugRecord = vec4(0.0);
 
 struct Positions {
     vec3 lightpos;
@@ -1418,8 +1422,20 @@ void refraction(inout vec4 color, in vec3 normal, inout Positions pos,
     
     // Screen-space UV offset from refraction
     vec2 uv = gl_FragCoord.xy / resolution;
-    uv += refractDir.xy * 0.015;
-    uv = clamp(uv, 0.0, 1.0);
+    vec2 unclampedUv = uv + refractDir.xy * 0.015;
+    if (glassDebug == 1) {
+        //ai: R = interface linear view depth / far, RG-direction = raw
+        //    refractDir.xy, A = 1 unclamped / 2 clamped / 3 TIR or zero.
+        float interfaceDepth = linearViewDist(gl_FragCoord.z,
+            nearPlane, farPlane);
+        float state = dot(refractDir, refractDir) < 1e-12
+            ? 3.0
+            : (any(notEqual(clamp(unclampedUv, 0.0, 1.0), unclampedUv))
+                ? 2.0 : 1.0);
+        gX_GlassDebugRecord = vec4(interfaceDepth / max(farPlane, 1.0),
+            refractDir.xy * 0.5 + 0.5, state);
+    }
+    uv = clamp(unclampedUv, 0.0, 1.0);
     
     vec3 refractColor = texture(bgTex, uv).rgb;
     if (colorTransmission == 1) {
@@ -2482,5 +2498,9 @@ void main() {
     //ai: GX-I173 — raw direction/alpha sentinel for the HDR seam witness.
     if (curvedDirDebug == 1 && gX_CurvedDirDebugValid == 1)
         finalColor = vec4(gX_CurvedDirDebugColor, 0.321);
+    //ai: GX-I190 slice 2b — glass record overrides beauty only in the
+    //    explicit debug arm, after the roughness-alpha repair pass.
+    if (glassDebug == 1 && gX_GlassDebugRecord.a > 0.5)
+        finalColor = gX_GlassDebugRecord;
 }
 #endif // GX_GLFW_FRAG

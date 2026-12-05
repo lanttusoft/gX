@@ -5435,6 +5435,11 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
     gfx->debugVis.refractionReady = false;
     gX_RenderTexture *transparentTarget = gX_RendererGFX_Feature_SceneColorTarget(gfx);
     if (!transparentTarget) return;
+    gX_I1 glassDebug = 0;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *glassDebugHook = getenv("GX_T_GLASS_DEBUG");
+    glassDebug = glassDebugHook && glassDebugHook[0] == '1' ? 1 : 0;
+#endif
 
     //opencode: refractive/transparent pass — depth-sorted back-to-front
     {
@@ -5560,8 +5565,11 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             }
         }
 
-        // Draw transparent models back-to-front
-        if (transparentCount > 0)
+        // Draw transparent models back-to-front. The debug arm also proves the
+        // rejected-copy state: no glass record may be produced without a
+        // current pre-glass capture.
+        if (transparentCount > 0
+            && (!glassDebug || gfx->debugVis.refractionReady))
         {
             gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
             gX_I1 prevDepthMask = 1;
@@ -5575,7 +5583,15 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_ALPHA, &prevBlendSrcA);
             gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_ALPHA, &prevBlendDstA);
             gX_RHI_Enable(gX_RHI_BLEND);
-            gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA);
+            //ai: the debug record carries state in alpha, so replace rather
+            //    than alpha-blend it; depth testing still clips glass.
+            if (glassDebug)
+                gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ZERO,
+                    gX_RHI_ONE, gX_RHI_ZERO);
+            else
+                gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA,
+                    gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA,
+                    gX_RHI_ONE_MINUS_SRC_ALPHA);
             gX_RHI_Depth_Write(0);
 
             gX_RHI_Enable(gX_RHI_DEPTH_TEST);
