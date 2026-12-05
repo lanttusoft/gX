@@ -932,6 +932,9 @@ gX_I0 gX_Shader_SetValue_TextureSlot(gX_Shader shader, gX_I32 location, gX_Textu
     //opencode: raylib's slot wrapper binds directly through rlgl, outside RHI texture hooks.
     gX_U32 target = gX_RHI_Tex_GetTarget(texture.id);
     if (target == 0) target = gX_RHI_TEXTURE_2D;
+    //ai: GX-I108 — keep the typed RHI sampler shadow in sync with the wrapper
+    //    bind; otherwise validation and unit consumers see the previous slot.
+    gX_RHI_Tex_SetUnitTarget((gX_U32)slot, texture.id, target);
     gX_RHI_BufferAudit_TextureBind(texture.id, (gX_U32)slot, target);
     raylib_Shader_SetValueTextureSlot(shader, location, texture, slot);
 }
@@ -944,6 +947,10 @@ gX_I0 gX_Shader_SetValue_Cubemap(gX_Shader shader, gX_I32 location, gX_Texture t
 
 gX_I0 gX_Shader_SetValue_CubemapSlot(gX_Shader shader, gX_I32 location, gX_Texture texture, gX_I32 slot) {
     if (location < 0 || shader.id == 0 || texture.id == 0) return;
+    //ai: GX-I108 — the cubemap wrapper is a typed bind too; update the shadow
+    //    before raylib performs the actual GL bind.
+    gX_RHI_Tex_SetUnitTarget((gX_U32)slot, texture.id,
+        gX_RHI_TEXTURE_CUBE_MAP);
     //opencode: record cubemap slot reads performed by the raylib shader wrapper.
     gX_RHI_BufferAudit_TextureBind(texture.id, (gX_U32)slot, gX_RHI_TEXTURE_CUBE_MAP);
     raylib_Shader_SetValueCubemapSlot(shader, location, texture, slot);

@@ -44,6 +44,7 @@ CMAKE = (ROOT / "CMakeLists.txt").read_text()
 RHI_GL = (ROOT / "src/rhi/rhi_gl.h").read_text()
 SHADER_COMPILER = (ROOT / "src/common/shader_compiler.c").read_text()
 WRAPPERS = (ROOT / "src/wrappers/wrappers.c").read_text()
+WRAPPER_SHADER = (ROOT / "src/wrappers/shader.c").read_text()
 GLES_GATE = (ROOT / "scripts/rhi_gles_check.py").read_text()
 GLES_FIXTURE = (ROOT / "scripts/fixtures/rhi_gles/main.c").read_text()
 
@@ -56,6 +57,22 @@ class RhiBoundaryContract(unittest.TestCase):
         cls.shader = GFX_SHADER.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.gates = GATES.read_text()
+
+    def test_shader_bind_wrappers_update_typed_shadow(self):
+        for name in ("gX_Shader_SetValue_TextureSlot",
+                     "gX_Shader_SetValue_CubemapSlot"):
+            start = WRAPPER_SHADER.index(name)
+            end = WRAPPER_SHADER.index("}", start)
+            body = WRAPPER_SHADER[start:end]
+            self.assertIn("gX_RHI_Tex_SetUnitTarget", body, name)
+        texture = WRAPPER_SHADER[
+            WRAPPER_SHADER.index("gX_Shader_SetValue_TextureSlot"):
+            WRAPPER_SHADER.index("gX_Shader_SetValue_CubemapSlot")]
+        self.assertIn("target = gX_RHI_TEXTURE_2D", texture)
+        cube = WRAPPER_SHADER[
+            WRAPPER_SHADER.index("gX_Shader_SetValue_CubemapSlot"):
+            WRAPPER_SHADER.index("gX_Shader_SetValue_Matrix")]
+        self.assertIn("gX_RHI_TEXTURE_CUBE_MAP", cube)
 
     def test_blend_restore_order(self):
         restore = self.state_c[self.state_c.index("gX_I0 gX_GL_State_Restore"):
