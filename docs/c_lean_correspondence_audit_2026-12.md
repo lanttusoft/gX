@@ -409,7 +409,19 @@ not claimed here.
   `test_gfx_light_attenuation_contract.py` and
   `test_water_height_contract.py`. `proof_inventory` derives `guarded` from
   path/target existence and `proof_certify` runs declared commands without
-  checking that each invokes its named guard.
+  checking that each invokes its named guard. **Guard slice added
+  (2026-12-05):** the six named files now pin the live resize/dock floor
+  (0.62, intentionally lowered from 0.70 by `d1d6b780` for the 1.25 UI scale),
+  camera-render transaction, preset overwrite confirmation, shadow slot/layer
+  admission, TPT attenuation/cluster policy and the live water-height query.
+  `WaterHeight.lean` models a fixed-point horizontal-offset inversion with 12
+  iterations; the shipped `gX_RendererWater_GetHeight` sums Gerstner and ripple
+  height directly at the query position with no inversion, so its guard pins
+  the live branch and records that proof-model gap. `proofs`/`proofs-full` run
+  the guards through `proof-guards-check`; the temporary missing-guard and
+  title-flow allowlists are empty, so a future deletion is a hard failure.
+  `proof_guard_check --check` reports 0 issues / 0 known warnings; the external
+  proof models were not edited.
 - **Audio ring and filter drift.** `BoundedQueue` models a sequential
   drop-new FIFO, not the synth oscilloscope's callback-written overwrite ring
   (`src/audio/synth.c:51-54,352-355`;
@@ -498,9 +510,10 @@ No source, gate, threshold or default change is made by the audit itself.
   length and rejects non-finite impulse/sine bins; the native test adds a
   NaN-twiddle negative control.
 - `scripts/proof_guard_check.py --check` validates `IMPORTANCE.json` source,
-  guard and make-target pointers. The six missing guard files and the
-  `title-flow` gate-name mismatch are explicit warnings; new missing paths
-  fail. The check is wired into `make proofs`.
+  guard and make-target pointers. The six former guard-file warnings and the
+  `title-flow` gate-name mismatch were resolved on 2026-12-05; the allowlists
+  are now empty and new missing paths fail. The check is wired into
+  `make proofs`.
 - `scripts/test_matrix_correspondence_contract.py` pins multiply operand/index
   order, transpose field order, translation initializer order and the raw
   matrix upload transpose flag. It is wired into `math-check` and

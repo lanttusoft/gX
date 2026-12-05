@@ -526,11 +526,11 @@ static gX_I32 gX_GUI_Load_CanvasHeap(gX_I0) {
 //opencode: v0.6.9 — viewport box: fullscreen normally; centered 4:3 fit
 //   inside the window when docked (margins host ImGui docks). Game logical
 //   size (maindata.screenW/H) is fixed; viewport scales to fit window.
-//ai: current dock layout uses a 320px left strip and a 0.70 minimum game scale.
+//ai: current dock layout uses a 320px left strip and a 0.62 minimum game scale.
 //opencode: dock geometry (v0.6.9 Phase B): 16:9 window, game shifted right
 //   into the space beside the left editor dock. Keep >=320px for usable
 //   editor controls (token rows truncate below ~300px) if achievable at
-//   >=0.70 scale, else overlay fallback (no widen). All in window pixels.
+//   >=0.62 scale, else overlay fallback (no widen). All in window pixels.
 #define GX_DOCK_MARGIN_MIN 320.0f
 #define GX_DOCK_SCALE_MIN 0.62f
 //ai: cramp fallback uses the same scale floor; edge-only re-engagement avoids

@@ -617,6 +617,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_math_boundary_native.py
 	#ai: GX-I188 — live synth overwrite ring and TPT filter contract.
 	python3 -m unittest discover -s scripts -p test_audio_synth_contract.py
+	#ai: GX-I188 — named proof guards also run in the fast lane.
+	$(MAKE) -s proof-guards-check
 	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
 	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	@echo "== [gX fast] devcube lab module =="
@@ -942,6 +944,13 @@ gui-interaction-check: all
 cursor-check: all
 	@echo "== [gX CI] cursor state machine =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/cursor_check.py
+
+#ai: GX-I188 — make target for the gates.toml title-flow proof gate pointer.
+.PHONY: title-flow
+title-flow: all
+	@echo "== [gX CI] title flow =="
+	python3 -m unittest discover -s scripts -p test_title_flow_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/title_flow_check.py
 
 editor-host-check: all
 	@echo "== [gX CI] editor host toolbar =="
@@ -2855,6 +2864,16 @@ payload-audit-semantic: release
 	python3 -m unittest discover -s scripts -p test_payload_audit.py
 	python3 scripts/payload_audit.py --binary build/release/gX_build --semantic
 
+#ai: GX-I188 — six named guard contracts for proof IMPORTANCE entries.
+.PHONY: proof-guards-check
+proof-guards-check:
+	python3 -m unittest discover -s scripts -p test_window_resize_contract.py
+	python3 -m unittest discover -s scripts -p test_gfx_camera_render_contract.py
+	python3 -m unittest discover -s scripts -p test_gfx_preset_overwrite_contract.py
+	python3 -m unittest discover -s scripts -p test_gfx_light_shadow_slots_contract.py
+	python3 -m unittest discover -s scripts -p test_gfx_light_attenuation_contract.py
+	python3 -m unittest discover -s scripts -p test_water_height_contract.py
+
 #opencode: math pass — the numeric sibling of the proofs: the engine's
 #   gxmath corpus (GX_MATH_DUMP=1) is recomputed by scripts/math_pass.py
 #   with an independent SymPy oracle. Blocking in check.
@@ -3059,6 +3078,7 @@ proofs:
 	python3 -m unittest discover -s scripts -p test_reflection_contract.py
 	#ai: pin the selected SSR auxiliary-route clauses used by the coverage proofs.
 	python3 -m unittest discover -s scripts -p test_ssr_coverage_contract.py
+	$(MAKE) -s proof-guards-check
 	python3 scripts/proof_audit.py --no-build $(if $(PROOF_EVIDENCE),--evidence $(PROOF_EVIDENCE),)
 
 #ai: regenerate or check the generated proof catalog.
@@ -3108,6 +3128,7 @@ proofs-full:
 	python3 -m unittest discover -s scripts -p test_simpson_contract.py
 	#ai: pin the exact quaternion rotation and matrix-transform convention.
 	python3 -m unittest discover -s scripts -p test_quaternion_rotation_contract.py
+	$(MAKE) -s proof-guards-check
 
 release:
 	$(MAKE) BUILD_TYPE=Release all

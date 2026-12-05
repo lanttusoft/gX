@@ -3,7 +3,7 @@
 # Copyright (c) 2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I188 validate proof guard/source/gate pointers; known gaps stay explicit.
+#ai: GX-I188 validate proof guard/source/gate pointers; former known gaps are required now.
 """Check proof importance metadata against the current gX tree."""
 
 import argparse
@@ -16,22 +16,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT.parent / "proofs" / "IMPORTANCE.json"
 
-#ai: these are the stale pointers recorded by the December 2026 correspondence
-#   audit. They remain warnings until the proofs repository supplies guards.
-KNOWN_MISSING_GUARDS = {
-    "scripts/test_window_resize_contract.py": "GX-I188 window resize/dock contracts",
-    "scripts/test_gfx_camera_render_contract.py": "GX-I188 camera render contract",
-    "scripts/test_gfx_preset_overwrite_contract.py": "GX-I188 preset overwrite contract",
-    "scripts/test_gfx_light_shadow_slots_contract.py": "GX-I188 shadow slot contract",
-    "scripts/test_gfx_light_attenuation_contract.py": "GX-I188 light attenuation contract",
-    "scripts/test_water_height_contract.py": "GX-I188 water height contract",
-}
-
-#ai: title-flow is a gates.toml gate, not a Makefile target at this pin.
-KNOWN_GATE_ISSUES = {
-    ("GxProofs.ToolsRegistry", "title-flow"):
-        "gates.toml title-flow gate; no Makefile target",
-}
+#ai: GX-I188 guard slice — all six named guards and the title-flow target
+#    exist. Keep the allowlists empty so a future deletion is a hard issue.
+KNOWN_MISSING_GUARDS = {}
+KNOWN_GATE_ISSUES = {}
 
 
 def load_manifest(path):

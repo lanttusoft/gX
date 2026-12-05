@@ -22,13 +22,13 @@ class ProofGuardCheckTests(unittest.TestCase):
     def manifest(self, entry):
         return {"modules": {"GxTest": entry}}
 
-    def test_known_missing_guard_is_warning(self):
-        guard = next(iter(proof_guard_check.KNOWN_MISSING_GUARDS))
+    def test_missing_named_guard_is_an_issue(self):
         issues, warnings = proof_guard_check.check_manifest(
-            self.manifest({"guard": guard, "gate": "make math-check"}),
+            self.manifest({"guard": "scripts/test_window_resize_contract.py",
+                           "gate": "make math-check"}),
             self.root)
-        self.assertEqual(issues, [])
-        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings, [])
+        self.assertTrue(any("missing guard" in item for item in issues))
 
     def test_unknown_missing_guard_is_issue(self):
         issues, warnings = proof_guard_check.check_manifest(
@@ -51,13 +51,13 @@ class ProofGuardCheckTests(unittest.TestCase):
             self.root)
         self.assertTrue(any("missing make target" in item for item in issues))
 
-    def test_known_gate_issue_is_warning(self):
+    def test_missing_title_flow_target_is_an_issue(self):
         manifest = {"modules": {"GxProofs.ToolsRegistry": {
             "gate": "make title-flow"}}}
         issues, warnings = proof_guard_check.check_manifest(
             manifest, self.root)
-        self.assertEqual(issues, [])
-        self.assertTrue(any("known gate issue" in item for item in warnings))
+        self.assertEqual(warnings, [])
+        self.assertTrue(any("missing make target" in item for item in issues))
 
     def test_unsupported_gate_form_is_issue(self):
         issues, _ = proof_guard_check.check_manifest(
