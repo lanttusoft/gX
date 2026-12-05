@@ -94,10 +94,12 @@ static gX_I0 Contact_DumpStats(gX_RendererGFX *gfx)
     gX_U64 nPix = (gX_U64)w * (gX_U64)h;
     gX_U8 *pixels = (gX_U8 *)malloc((size_t)(nPix * 4));
     if (!pixels) return;
-    gX_RHI_BindReadFBO(rt->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, (gX_I32)w, (gX_I32)h, 0x1908 /*GL_RGBA*/, 0x1401 /*GL_UNSIGNED_BYTE*/, pixels);
-    gX_RHI_UnbindReadFBO();
+    if (!gX_RHI_ReadPixelsChecked(rt->id, 1, 0, 0, (gX_I32)w, (gX_I32)h,
+            GL_RGBA, GL_UNSIGNED_BYTE, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR, "CONTACT_TEX_STATS readback rejected");
+        free(pixels);
+        return;
+    }
     gX_U64 band = 0;
     gX_U64 dark = 0;
     gX_F64 sum = 0.0;

@@ -94,10 +94,14 @@ static gX_I0 Dof_DumpRTStats(const gX_I8 *name, gX_RenderTexture *rt)
         gX_TraceLog_GFX(gX_LOG_ERROR, "DOF_TEX_STATS %s allocation failed", name);
         return;
     }
-    gX_RHI_BindReadFBO(rt->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, rt->texture.width, rt->texture.height, GL_RGBA, GL_FLOAT, pixels);
-    gX_RHI_UnbindReadFBO();
+    if (!gX_RHI_ReadPixelsChecked(rt->id, 1, 0, 0,
+            rt->texture.width, rt->texture.height,
+            GL_RGBA, GL_FLOAT, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR, "DOF_TEX_STATS %s readback rejected",
+            name);
+        free(pixels);
+        return;
+    }
     gX_U64 nonFinite = 0;
     gX_F32 minValue = 1e30f, maxValue = -1e30f;
     for (gX_U64 i = 0; i < pixelCount * 4; i++) {

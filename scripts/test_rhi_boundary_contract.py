@@ -36,6 +36,8 @@ MAIN_LOOP = (ROOT / "src/main_loop.c").read_text()
 MAIN_UNLOAD = (ROOT / "src/main_unload.c").read_text()
 GFX_DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
 GFX_PIPELINE = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+DOF = (ROOT / "src/renderer/gfx/dof.c").read_text()
+CONTACT = (ROOT / "src/renderer/gfx/contact.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 GFX_EDITOR = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
@@ -57,6 +59,11 @@ class RhiBoundaryContract(unittest.TestCase):
         cls.shader = GFX_SHADER.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.gates = GATES.read_text()
+
+    def test_diagnostic_readbacks_use_checked_helper(self):
+        for name, source in (("dof", DOF), ("contact", CONTACT)):
+            self.assertIn("gX_RHI_ReadPixelsChecked", source, name)
+            self.assertNotIn("glReadPixels", source, name)
 
     def test_mutable_creation_verifies_storage(self):
         for name in ("gX_RHI_Tex_Create2D", "gX_RHI_Tex_CreateCubemap",
