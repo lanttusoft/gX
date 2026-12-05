@@ -416,7 +416,13 @@ not claimed here.
   `src/tools/synth/synth_lab.cpp:262-269`). `Audio.SynthFilter` still
   describes the retired Chamberlin core; the live TPT filter uses `tanf`, a
   `[.001,.99]` cutoff clamp and `k = 1 - resonance`
-  (`src/audio/filter.c:69-110`).
+  (`src/audio/filter.c:69-110`). **Live contract pinned (2026-12-05):**
+  `test_audio_synth_contract.py` models the overwrite ring (latest capacity
+  values, count/write wrap, 512-sample display window) against the drop-new
+  FIFO and pins the live TPT coefficients/clamps, while the existing
+  `filter_tests.c` exercises the full cutoff range. The external
+  `BoundedQueue` and `Audio.SynthFilter` models remain stale and need a
+  proofs-repo update; no external proof file was changed.
 - **Math P2s.** Quaternion threshold/signed-zero/overflow boundaries
   (`quaternion.c:68-90,128-154`); vector/calculus epsilon branches
   (`vector3.c:106`; `calculus.c:38-41,116-124`); Simpson signature/callback

@@ -615,6 +615,8 @@ check-fast: all
 	#ai: GX-I188 — degenerate calculus strides, vector epsilon and FFT size bounds.
 	python3 -m unittest discover -s scripts -p test_math_boundary_contract.py
 	python3 -m unittest discover -s scripts -p test_math_boundary_native.py
+	#ai: GX-I188 — live synth overwrite ring and TPT filter contract.
+	python3 -m unittest discover -s scripts -p test_audio_synth_contract.py
 	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
 	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	@echo "== [gX fast] devcube lab module =="
@@ -2904,6 +2906,12 @@ normal-matrix-check: all
 	@echo "== [gX CI] normal matrix inverse-transpose =="
 	python3 -m unittest discover -s scripts -p test_normal_matrix_contract.py
 	python3 scripts/normal_matrix_check.py
+
+#ai: GX-I188 — live audio ring/filter contract; external proof models stay stale.
+.PHONY: audio-synth-contract-check
+audio-synth-contract-check:
+	@echo "== [gX CI] audio synth ring/filter contract =="
+	python3 -m unittest discover -s scripts -p test_audio_synth_contract.py
 
 #ai: seeded randomized differential probes across algebraic, SDF, physics and conversion families.
 .PHONY: math-random-check
