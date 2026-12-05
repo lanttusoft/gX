@@ -11,7 +11,10 @@
 import argparse
 import json
 import math
+import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -87,6 +90,31 @@ def compare(reference, variant):
     }
 
 
+def fifo_sidecar(out):
+    """A non-regular .dds candidate must not block or replace the PNG."""
+    if os.name == "nt" or not hasattr(os, "mkfifo"):
+        return None
+    with tempfile.TemporaryDirectory(prefix="fifo-sidecar-", dir=out) as temp:
+        root = Path(temp)
+        shutil.copy2(audit.ROOT / "resources/texture/orb.png", root / "orb.png")
+        os.mkfifo(root / "orb.dds")
+        environment = audit.scene_env({
+            "GX_TEXTURE_PROBE": str(root / "orb.png"),
+            "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+        }, clean=True)
+        result = audit.run_scene(
+            "--showcase", environment, width=320, height=240,
+            frames=2, shot_frame=1, timeout=30, check=False)
+        log = audit.strip_ansi(result.stdout or "")
+        (out / "fifo_sidecar.log").write_text(log, encoding="utf-8")
+        if result.returncode != 0:
+            raise RuntimeError("FIFO sidecar probe exited "
+                               f"{result.returncode}")
+        if "TEXTURE_PROBE:" not in log:
+            raise RuntimeError("FIFO sidecar probe did not report a texture")
+        return {"probe": True, "dds_loaded": "DDS: loaded" in log}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -142,7 +170,8 @@ def main():
             failures.append("%s is not at least 2x smaller than RGBA8" % name)
 
     report = {"frame": FRAME, "size": [WIDTH, HEIGHT], "metrics": metrics,
-              "loaded": loaded, "leaked": leaked, "sizes": sizes}
+              "loaded": loaded, "leaked": leaked, "sizes": sizes,
+              "fifo_sidecar": fifo_sidecar(out)}
     (out / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("TEXTURE_ASSETS: frame=%d %dx%d" % (FRAME, WIDTH, HEIGHT))
@@ -153,6 +182,11 @@ def main():
         print("  %s: %d B vs RGBA8 %d B (%.2fx)"
               % (name, size["file_bytes"], size["raw_rgba8_bytes"],
                  size["ratio"]))
+    if report["fifo_sidecar"] is not None:
+        print("  FIFO sidecar: PNG probe survived, DDS loaded=%s"
+              % report["fifo_sidecar"]["dds_loaded"])
+        if report["fifo_sidecar"]["dds_loaded"]:
+            failures.append("FIFO .dds sidecar was opened")
     if failures:
         for failure in failures:
             print("  FAIL " + failure)

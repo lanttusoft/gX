@@ -11,6 +11,7 @@
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -99,6 +100,16 @@ def main():
         report["sidecar"] = {"encode": encoded, "probe": probe}
         if not probe["dds_log"] or probe["width"] != encoded["width"]:
             failures.append("sibling .dds was not preferred over the PNG")
+
+    if hasattr(os, "mkfifo") and os.name != "nt":
+        with tempfile.TemporaryDirectory(prefix="gx-tex-sidecar-fifo-") as directory:
+            subtree = Path(directory)
+            shutil.copy2(audit.ROOT / FIXTURES[0][1], subtree / "orb.png")
+            os.mkfifo(subtree / "orb.dds")
+            probe = run_probe(subtree / "orb.png", out)
+            report["sidecar_fifo"] = probe
+            if probe["dds_log"]:
+                failures.append("non-regular .dds sidecar was opened")
 
     (out / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")

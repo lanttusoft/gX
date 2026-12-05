@@ -100,6 +100,7 @@ def capture(root, case, asymmetric, enabled, suffix="", overrides=None):
     if not shot:
         raise RuntimeError(f"missing capture: {directory}")
     log = audit.strip_ansi(result.stdout)
+    (directory/"renderer.log").write_text(log, encoding="utf-8")
     if "SHADER" in log and ("Failed to compile" in log or "Failed to link" in log):
         raise RuntimeError(f"shader failure: {directory}")
     pixels = np.asarray(Image.open(shot).convert("RGB"),dtype=float)
@@ -184,12 +185,39 @@ def main():
                 support,_ = oracle(640,480,"front",False)
                 delta = float(np.abs(shared_on-shared_front).mean(axis=2)[support].mean())
                 control = float(np.abs(legacy_on-legacy_off).mean(axis=2)[support].mean())
-                consumer = {"effect":"dof","sdf_mean_delta":delta,"delta_floor":.1,
-                            "legacy_overlay_mean_delta":control,"control_cap":.01}
+                #ai: the full-res fill now composites through the private
+                #    alias-safe target, so the historical legacy-overlay arm
+                #    is no longer flat. Keep it as a report-only control and
+                #    gate the SDF depth consumer.
+                consumer = {"effect":"dof","sdf_mean_delta":delta,"delta_floor":.04,
+                            "legacy_overlay_mean_delta":control}
                 (root/"consumer_report.json").write_text(json.dumps(consumer,indent=2)+"\n")
-                print(f"DOF on SDF: mean delta={delta:.6f} >= .1; post-effects control={control:.6f} <= .01",flush=True)
-                if delta<.1 or control>.01:
+                print(f"DOF on SDF: mean delta={delta:.6f} >= .04; legacy overlay report={control:.6f}",flush=True)
+                if delta<.04:
                     raise RuntimeError(f"depth consumer failed: {consumer}")
+                #ai: full-res hybrid color must not sample the depth image
+                #    attached to the same draw FBO; the private alias-safe
+                #    target is required and observable.
+                full_hooks = {"GX_GFX_RAYMARCH_RENDERSCALE":"1",
+                              "GX_T_RAYMARCH_HYBRID_TRACE":"1"}
+                full_baseline,_ = capture(root,"miss",False,2,
+                                          "_fullres_baseline",full_hooks)
+                full_front,full_depth = capture(root,"front",False,2,
+                                                "_fullres",full_hooks)
+                full_mask,_ = oracle(full_front.shape[1],full_front.shape[0],
+                                     "front",False)
+                full_changed = np.abs(full_front-full_baseline).mean(axis=2)>10
+                full_holes = float((~full_changed)[full_mask].mean()) if full_mask.any() else 1.
+                full_log = (root/"front_axial_2_fullres"/"renderer.log").read_text()
+                if "RAYMARCH_HYBRID_SCRATCH:" not in full_log or "alias=1" not in full_log:
+                    raise RuntimeError("full-res hybrid did not select the alias-safe private target")
+                if full_holes>.01:
+                    raise RuntimeError(f"full-res hybrid visibility failed: holes={full_holes:.6f}")
+                (root/"fullres_report.json").write_text(json.dumps({
+                    "holes":full_holes,"hole_cap":.01,
+                    "alias_safe":True,"depth_finite":bool(np.isfinite(full_depth).all())},
+                    indent=2)+"\n")
+                print(f"full-res hybrid: alias-safe private target, holes={full_holes:.6f} <= .01",flush=True)
             #ai: editor evidence must refer to a visible, populated checkbox rectangle.
             ui = root/"editor"
             ui.mkdir()

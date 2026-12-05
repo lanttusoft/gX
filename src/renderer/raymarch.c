@@ -1940,19 +1940,39 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
 
     //ai: hybrid color is a compositor overlay and can use the module's
     //   low-res buffer; shared-depth mode still needs full-res depth writes.
+    //ai: at renderScale=1 a hybrid fill would otherwise sample the depth image
+    //    still attached to its own draw FBO. Force the private color target
+    //    whenever the sampled raster depth aliases the output depth.
+    gX_I1 depthAliasesTarget = rasterDepth.id != 0
+        && target.depth.id != 0 && rasterDepth.id == target.depth.id;
+    gX_F32 renderScale = rm->parameters.renderScale;
+    if (renderScale > 1.0f) renderScale = 1.0f;
     if ((!hybridMode || hybridMode == 1)
-        && rm->parameters.renderScale > 0.0f
-        && rm->parameters.renderScale < 1.0f) {
-        gX_U16 hw = (gX_U16)((gX_F32)rw * rm->parameters.renderScale + 0.5f);
-        gX_U16 hh = (gX_U16)((gX_F32)rh * rm->parameters.renderScale + 0.5f);
+        && renderScale > 0.0f
+        && (renderScale < 1.0f || depthAliasesTarget)) {
+        gX_U16 hw = (gX_U16)((gX_F32)rw * renderScale + 0.5f);
+        gX_U16 hh = (gX_U16)((gX_F32)rh * renderScale + 0.5f);
         if (hw < 1) hw = 1;
         if (hh < 1) hh = 1;
         if (rm->cachedRT.width != hw || rm->cachedRT.height != hh) {
             if (rm->cachedRT.rt.id) gX_RenderTexture_Unload(rm->cachedRT.rt);
             rm->cachedRT.rt = gX_RenderTexture_Load_HDR(hw, hh);
-            rm->cachedRT.width = hw;
-            rm->cachedRT.height = hh;
+            rm->cachedRT.width = 0;
+            rm->cachedRT.height = 0;
         }
+        if (!rm->cachedRT.rt.id || !rm->cachedRT.rt.texture.id) {
+            gX_TraceLog_RENDERER(gX_LOG_ERROR,
+                "RENDERER_RM: private hybrid color target unavailable (%ux%u); "
+                "refusing aliased depth fill", hw, hh);
+            gX_RHI_Query_Timer_End(&rm->timerTotal);
+            return;
+        }
+        rm->cachedRT.width = hw;
+        rm->cachedRT.height = hh;
+        if (depthAliasesTarget && getenv("GX_T_RAYMARCH_HYBRID_TRACE"))
+            gX_TraceLog_RENDERER(gX_LOG_NOTICE,
+                "RAYMARCH_HYBRID_SCRATCH: frame=%llu alias=1 target=%ux%u",
+                (unsigned long long)maindata.frameCount, hw, hh);
         rw = hw; rh = hh;
         renderTarget = &rm->cachedRT.rt;
     }

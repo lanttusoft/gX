@@ -33,6 +33,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include "../rhi/rhi_tex.h"
 #include "../rhi/rhi_fbo.h"
@@ -133,14 +137,41 @@ static gX_I1 gX_Texture_DDSFormat(gX_U32 fourCC, gX_U32 dxgi,
     }
 }
 
+static FILE *gX_Texture_Open_DDS(const gX_I8 *path, long *length) {
+    *length = 0;
+#ifndef _WIN32
+    //ai: O_NONBLOCK makes a FIFO/device candidate harmless; fstat then
+    //    admits only a regular file. This closes the stat->fopen hang window.
+    int fd = open((const char *)path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return NULL;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+        close(fd);
+        return NULL;
+    }
+    FILE *file = fdopen(fd, "rb");
+    if (!file) { close(fd); return NULL; }
+    *length = (long)info.st_size;
+    return file;
+#else
+    struct stat info;
+    if (stat((const char *)path, &info) != 0 || !S_ISREG(info.st_mode))
+        return NULL;
+    FILE *file = fopen((const char *)path, "rb");
+    if (!file) return NULL;
+    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return NULL; }
+    *length = ftell(file);
+    rewind(file);
+    return file;
+#endif
+}
+
 static gX_Texture gX_Texture_Load_DDS(const gX_I8 *path) {
     gX_Texture result = {0};
-    FILE *file = fopen(path, "rb");
+    long length = 0;
+    FILE *file = gX_Texture_Open_DDS(path, &length);
     if (!file) return result;
-    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return result; }
-    long length = ftell(file);
     if (length < 128 || length > (long)(64 * 1024 * 1024)) { fclose(file); return result; }
-    rewind(file);
     gX_U8 *data = (gX_U8 *)malloc((size_t)length);
     if (!data) { fclose(file); return result; }
     if (fread(data, 1, (size_t)length, file) != (size_t)length) {
@@ -240,7 +271,7 @@ static gX_I1 gX_Texture_DDSSidecar(const gX_I8 *path, gX_I8 *out, size_t outSize
     memcpy(out, path, length - 4);
     memcpy(out + length - 4, ".dds", 5);
     struct stat info;
-    return stat(out, &info) == 0;
+    return stat(out, &info) == 0 && S_ISREG(info.st_mode);
 }
 
 gX_Texture gX_Texture_Load(const gX_I8 *path) {
@@ -268,7 +299,25 @@ gX_Texture gX_Texture_Load(const gX_I8 *path) {
     if (allowDDS && loadPath) {
         if (gX_Texture_PathEndsWith(loadPath, ".dds")) {
             snprintf(ddsPath, sizeof(ddsPath), "%s", loadPath);
-        } else if (!gX_Texture_DDSSidecar(loadPath, ddsPath, sizeof(ddsPath))) {
+        } else if (overrideResult > 0) {
+            //ai: a sidecar under an external root must pass the same
+            //    containment check as the primary path; do not follow a
+            //    sibling symlink outside that root.
+            gX_I8 relativeDds[1024] = {0};
+            if (gX_Texture_DDSSidecar(path, relativeDds,
+                    sizeof(relativeDds))) {
+                gX_I8 resolvedDds[1024] = {0};
+                gX_I32 ddsResult = gX_Path_ResolveOverride("texture",
+                    relativeDds, resolvedDds, sizeof(resolvedDds));
+                if (ddsResult > 0)
+                    snprintf(ddsPath, sizeof(ddsPath), "%s", resolvedDds);
+                else if (ddsResult < 0)
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "TEXTURE: refused unsafe DDS sidecar '%s'",
+                        (const char *)relativeDds);
+            }
+        } else if (!gX_Texture_DDSSidecar(loadPath, ddsPath,
+                sizeof(ddsPath))) {
             ddsPath[0] = '\0';
         }
         if (ddsPath[0]) textu = gX_Texture_Load_DDS(ddsPath);
