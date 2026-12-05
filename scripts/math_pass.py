@@ -840,7 +840,7 @@ def case_edge_cases(inp, conv):
         0.0, 0.0, 0.0, 1.0,
         1.0, 0.0, 0.0, 0.0,
         inf,
-        nan,
+        1.0,
         0.0,
         math.sqrt(14.0) - 0.5,
         nan, nan, nan,

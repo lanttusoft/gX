@@ -27,6 +27,7 @@ class MathBoundaryContract(unittest.TestCase):
         cls.fourier = (ROOT / "src/gxmath/fourier.c").read_text()
         cls.quaternion = (ROOT / "src/gxmath/quaternion.c").read_text()
         cls.vector3 = (ROOT / "src/gxmath/vector3.c").read_text()
+        cls.scalar = (ROOT / "src/gxmath/scalar.c").read_text()
         cls.makefile = (ROOT / "Makefile").read_text()
 
     def test_calculus_degenerate_stride_is_a_guard(self):
@@ -62,6 +63,20 @@ class MathBoundaryContract(unittest.TestCase):
         self.assertTrue(f32_equals(0.0, -0.0))
         self.assertTrue(f32_equals(1.0e-7, 0.0))
         self.assertFalse(f32_equals(2.0e-6, 0.0))
+
+    def test_integer_range_and_wrap_guards(self):
+        for token in (
+                "if (number < 0 || number > 12) return 0;",
+                "if (number < 0 || number > 20) return 0;",
+                "return a > (gX_U64)INT32_MAX ? 0 : (gX_I32)a;",
+                "if (product < 0 || product > INT32_MAX) return 0;",
+                "if (number == INT32_MIN) return 0;",
+                "if (number1 < 0 || number2 < 0 || number2 > number1) return 0;",
+                "if (!isfinite(value) || !isfinite(min) || !isfinite(max)) return 0.0f;",
+                "if (!(max > min)) return min;"):
+            self.assertIn(token, self.scalar)
+        self.assertEqual(12 * 11 * 10, 1320)
+        self.assertGreater(31 * 30 // 2, 300)
 
     def test_quaternion_zero_and_threshold_branches(self):
         for token in (

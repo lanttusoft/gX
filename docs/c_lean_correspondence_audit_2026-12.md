@@ -448,10 +448,14 @@ not claimed here.
   `test_math_boundary_contract.py` pins the source branches and
   `math_boundary_probe.c` executes zero-stride no-callback and exponent-31
   rejection through the production objects; `math-check` runs both. The
-  vector zero-length epsilon and quaternion zero/threshold branches remain
-  pinned by the existing quaternion/vector contracts. Remaining: Simpson
-  callback-binding runtime, wrap/integer bounds, coordinate signed zero/poles
-  and the public inverse-FFT model.
+  integer slice adds checked factorial ranges (I32 12, I64 20), unsigned
+  signed-GCD/LCM magnitudes, 64-bit nCr/nPr intermediates, an `abs(INT_MIN)`
+  sentinel, and a non-finite/degenerate wrap guard; the same native probe
+  executes those boundaries and `math_pass` updated only the degenerate-wrap
+  edge expectation. The vector zero-length epsilon and quaternion
+  zero/threshold branches remain pinned by the existing quaternion/vector
+  contracts. Remaining: Simpson callback-binding runtime, coordinate signed
+  zero/poles and the public inverse-FFT model.
 
 ## Inventory reconciliation
 

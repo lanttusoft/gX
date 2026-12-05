@@ -8,7 +8,10 @@
 
 #include "gxmath/calculus.h"
 #include "gxmath/fourier.h"
+#include "gxmath/scalar.h"
 
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 
 static int calls = 0;
@@ -73,6 +76,43 @@ int main(void) {
     if (!unit || unit->n != 1)
         failed |= fail("FFT unit workspace");
     gX_Fourier_Workspace_Destroy(unit);
+
+    if (gX_I32_Factorial(-1) != 0 || gX_I32_Factorial(13) != 0)
+        failed |= fail("I32 factorial range");
+    if (gX_I32_Factorial(12) != 479001600)
+        failed |= fail("I32 factorial 12");
+    if (gX_I64_Factorial(-1) != 0 || gX_I64_Factorial(21) != 0)
+        failed |= fail("I64 factorial range");
+    if (gX_I64_Factorial(20) != 2432902008176640000LL)
+        failed |= fail("I64 factorial 20");
+    if (gX_I32_GCD(48, 36) != 12 || gX_I32_GCD(-48, 36) != 12)
+        failed |= fail("signed GCD");
+    if (gX_I32_GCD(0, 36) != 36 || gX_I32_GCD(0, 0) != 0)
+        failed |= fail("zero GCD");
+    if (gX_I32_GCD(INT32_MIN, 0) != 0)
+        failed |= fail("INT32_MIN GCD");
+    if (gX_I32_LCM(4, 6) != 12 || gX_I32_LCM(-4, 6) != 12)
+        failed |= fail("signed LCM");
+    if (gX_I32_LCM(0, 6) != 0 || gX_I32_LCM(INT32_MAX, 2) != 0)
+        failed |= fail("LCM range");
+    if (gX_I32_Abs(INT32_MIN) != 0 || gX_I32_Abs(-5) != 5)
+        failed |= fail("abs range");
+    if (gX_I32_nCr(10, 3) != 120 || gX_I32_nCr(31, 15) != 300540195)
+        failed |= fail("nCr representable");
+    if (gX_I32_nCr(34, 17) != 0 || gX_I32_nCr(10, 11) != 0
+        || gX_I32_nCr(-1, 0) != 0)
+        failed |= fail("nCr range");
+    if (gX_I32_nPr(10, 3) != 720
+        || gX_I32_nPr(12, 12) != 479001600)
+        failed |= fail("nPr representable");
+    if (gX_I32_nPr(13, 13) != 0 || gX_I32_nPr(10, 11) != 0)
+        failed |= fail("nPr range");
+    if (gX_F32_Wrap(5.0f, 0.0f, 3.0f) != 2.0f)
+        failed |= fail("wrap normal");
+    if (gX_F32_Wrap(5.0f, 3.0f, 3.0f) != 3.0f)
+        failed |= fail("wrap degenerate");
+    if (gX_F32_Wrap(NAN, 0.0f, 3.0f) != 0.0f)
+        failed |= fail("wrap non-finite");
 
     if (failed) {
         printf("MATH_BOUNDARY_PROBE FAIL\n");

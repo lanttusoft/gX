@@ -30,6 +30,7 @@
 //lanttu: original gxmath module based on raymath v1.5
 
 #include <math.h>       // Required for: floor(), floorf(), fmax(), fmaxf(), fabs(), fabsf()
+#include <stdint.h>     // Required for: INT32_MIN, INT32_MAX
 
 #include "scalar.h"
 #include "macros.h"
@@ -91,6 +92,10 @@ gX_F32 gX_F32_Remap(gX_F32 value, gX_F32 inputStart, gX_F32 inputEnd, gX_F32 out
 // All derivative functions are created from original
 // Derivatives: Copyright (c) 2025 lanttu
 gX_F32 gX_F32_Wrap(gX_F32 value, gX_F32 min, gX_F32 max) {
+    //ai: P2 — reject non-finite values and a degenerate range before the
+    //    division; the exact-real model does not define these machine cases.
+    if (!isfinite(value) || !isfinite(min) || !isfinite(max)) return 0.0f;
+    if (!(max > min)) return min;
     gX_F32 result = value - (max - min)*floorf((value - min)/(max - min));
     return result;
 }
@@ -122,51 +127,83 @@ gX_I64 gX_F64_Equals_ErrorToler(gX_F64 x, gX_F64 y, gX_F64 tolerance) {
 
 //opencode: gX_I32_Factorial
 gX_I32 gX_I32_Factorial(gX_I32 number) {
-    if (number == 0 || number == 1) return 1;
-    return number * gX_I32_Factorial(number - 1);
+    //ai: P2 — 12! is the largest I32 factorial; invalid and overflow inputs
+    //    use 0 as the checked sentinel instead of recursing or wrapping.
+    if (number < 0 || number > 12) return 0;
+    gX_I32 result = 1;
+    for (gX_I32 i = 2; i <= number; i++) result *= i;
+    return result;
 }
 
 //opencode: gX_I64_Factorial
 gX_I64 gX_I64_Factorial(gX_I64 number) {
-    if (number == 0 || number == 1) return 1;
-    return number * gX_I64_Factorial(number - 1);
+    //ai: P2 — 20! is the largest I64 factorial; 0 is the checked sentinel.
+    if (number < 0 || number > 20) return 0;
+    gX_I64 result = 1;
+    for (gX_I64 i = 2; i <= number; i++) result *= i;
+    return result;
 }
 
 //opencode: gX_I32_GCD
 gX_I32 gX_I32_GCD(gX_I32 number1, gX_I32 number2) {
-    if (!number2) return (number1 > number2) ? number1 : number2;
-    return gX_I32_GCD(number2, number1 % number2);
+    //ai: P2 — use unsigned magnitudes so signed terminals and INT32_MIN do
+    //    not recurse through a negative remainder or overflow on negation.
+    gX_U64 a = number1 < 0 ? (gX_U64)(-(gX_I64)number1) : (gX_U64)number1;
+    gX_U64 b = number2 < 0 ? (gX_U64)(-(gX_I64)number2) : (gX_U64)number2;
+    while (b != 0) {
+        gX_U64 remainder = a % b;
+        a = b;
+        b = remainder;
+    }
+    return a > (gX_U64)INT32_MAX ? 0 : (gX_I32)a;
 }
 
 //opencode: gX_I32_LCM
 gX_I32 gX_I32_LCM(gX_I32 number1, gX_I32 number2) {
+    //ai: P2 — divide before multiplying and use I64 intermediates; return 0
+    //    when the result or a signed magnitude is not representable.
     gX_I32 gcd = gX_I32_GCD(number1, number2);
-    if (number1 < 0) number1 = gX_I32_Abs(number1);
-    if (number2 < 0) number2 = gX_I32_Abs(number2);
-    gX_I32 product = number1 * number2;
-    if (gcd != 0) return product / gcd;
-    return 0;
+    if (gcd <= 0) return 0;
+    gX_I64 a = number1 < 0 ? -(gX_I64)number1 : (gX_I64)number1;
+    gX_I64 b = number2 < 0 ? -(gX_I64)number2 : (gX_I64)number2;
+    gX_I64 product = (a / gcd) * b;
+    if (product < 0 || product > INT32_MAX) return 0;
+    return (gX_I32)product;
 }
 
 //opencode: gX_I32_Abs
 gX_I32 gX_I32_Abs(gX_I32 number) {
+    //ai: P2 — |INT32_MIN| is not representable; 0 is the checked sentinel.
+    if (number == INT32_MIN) return 0;
     return (number > 0) ? number : -number;
 }
 
 //opencode: gX_I32_nCr
 gX_I32 gX_I32_nCr(gX_I32 number1, gX_I32 number2) {
-    gX_I32 n = gX_I32_Factorial(number1);
-    gX_I32 k = gX_I32_Factorial(number2);
-    gX_I32 nk = gX_I32_Factorial(number1 - number2);
-    //opencode: C(n,k) = n! / (k! * (n-k)!) — the old `n / k * nk` divided
-    //   first and overflowed I32 (nCr(10,3) returned garbage). Caught by the
-    //   math pass's int_math case.
-    return n / (k * nk);
+    //ai: P2 — multiplicative form avoids factorial overflow for representable
+    //    results; invalid arguments and unrepresentable results return 0.
+    if (number1 < 0 || number2 < 0 || number2 > number1) return 0;
+    gX_I32 n = number1;
+    gX_I32 k = number2;
+    if (k > n - k) k = n - k;
+    gX_U64 result = 1;
+    for (gX_I32 i = 1; i <= k; i++) {
+        gX_U64 numerator = (gX_U64)(n - k + i);
+        result = (result * numerator) / (gX_U64)i;
+        if (result > (gX_U64)INT32_MAX) return 0;
+    }
+    return (gX_I32)result;
 }
 
 //opencode: gX_I32_nPr
 gX_I32 gX_I32_nPr(gX_I32 number1, gX_I32 number2) {
-    gX_I32 n = gX_I32_Factorial(number1);
-    gX_I32 nk = gX_I32_Factorial(number1 - number2);
-    return n / nk;
+    //ai: P2 — checked multiplicative form; invalid or overflow returns 0.
+    if (number1 < 0 || number2 < 0 || number2 > number1) return 0;
+    gX_U64 result = 1;
+    for (gX_I32 i = 0; i < number2; i++) {
+        gX_U64 factor = (gX_U64)(number1 - i);
+        if (result > (gX_U64)INT32_MAX / factor) return 0;
+        result *= factor;
+    }
+    return (gX_I32)result;
 }
