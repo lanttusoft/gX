@@ -452,10 +452,14 @@ not claimed here.
   signed-GCD/LCM magnitudes, 64-bit nCr/nPr intermediates, an `abs(INT_MIN)`
   sentinel, and a non-finite/degenerate wrap guard; the same native probe
   executes those boundaries and `math_pass` updated only the degenerate-wrap
-  edge expectation. The vector zero-length epsilon and quaternion
-  zero/threshold branches remain pinned by the existing quaternion/vector
-  contracts. Remaining: Simpson callback-binding runtime, coordinate signed
-  zero/poles and the public inverse-FFT model.
+  edge expectation. Simpson callback binding now has a native call-order probe
+  (endpoints, interior parity, zero steps and null callback). Coordinate
+  conversions canonicalize signed-zero planar/origin poles, clamp
+  `acos`/`asin` arguments, and return finite pole values; a native probe covers
+  the cylindrical/spherical and horizontal/equatorial cases. The vector
+  zero-length epsilon and quaternion zero/threshold branches remain pinned by
+  the existing quaternion/vector contracts. Remaining: the public inverse-FFT
+  model and the external dock/water/audio proof-model updates.
 
 ## Inventory reconciliation
 

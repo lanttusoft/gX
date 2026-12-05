@@ -17,15 +17,16 @@ def check_contract(c, lean):
         "cartesian2cylinder": """
             gX_F32v3 result;
             result.x = sqrtf(p.x * p.x + p.y * p.y);
-            result.y = atan2f(p.y, p.x);
+            result.y = result.x > 0.0f ? atan2f(p.y, p.x) : 0.0f;
             result.z = p.z;
             return result;
         """,
         "cartesian2spherical": """
             gX_F32v3 result;
             result.x = sqrtf(p.x * p.x + p.y * p.y + p.z * p.z);
-            result.y = atan2f(p.y, p.x);
-            result.z = acosf(p.z / result.x);
+            result.y = result.x > 0.0f ? atan2f(p.y, p.x) : 0.0f;
+            result.z = result.x > 0.0f
+                ? acosf(gX_F32_Convert_ClampUnit(p.z / result.x)) : 0.0f;
             return result;
         """,
         "cylinder2cartesian": """
@@ -38,8 +39,9 @@ def check_contract(c, lean):
         "cylinder2spherical": """
             gX_F32v3 result;
             result.x = sqrtf(c.x * c.x + c.z * c.z);
-            result.y = c.y;
-            result.z = acosf(c.z / result.x);
+            result.y = result.x > 0.0f ? c.y : 0.0f;
+            result.z = result.x > 0.0f
+                ? acosf(gX_F32_Convert_ClampUnit(c.z / result.x)) : 0.0f;
             return result;
         """,
         "spherical2cartesian": """
@@ -95,10 +97,12 @@ class CoordinateContractTests(unittest.TestCase):
     def test_c_negative_controls(self):
         for old, new in (
             ("atan2f(p.y, p.x)", "atan2f(p.x, p.y)"),
-            ("acosf(p.z / result.x)", "asinf(p.z / result.x)"),
+            ("acosf(gX_F32_Convert_ClampUnit(p.z / result.x))",
+             "asinf(gX_F32_Convert_ClampUnit(p.z / result.x))"),
             ("p.x * p.x + p.y * p.y);", "p.x * p.x + p.z * p.z);"),
             ("c.x * cosf(c.y)", "c.x * sinf(c.y)"),
-            ("acosf(c.z / result.x)", "acosf(c.x / result.x)"),
+            ("acosf(gX_F32_Convert_ClampUnit(c.z / result.x))",
+             "acosf(gX_F32_Convert_ClampUnit(c.x / result.x))"),
             ("s.x * sinf(s.z) * cosf(s.y)", "s.x * cosf(s.z) * cosf(s.y)"),
             ("result.y = s.y;", "result.y = s.z;"),
         ):

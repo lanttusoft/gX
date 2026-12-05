@@ -2885,6 +2885,8 @@ math-check: all
 	python3 -m unittest discover -s scripts -p test_sky_contract.py
 	#ai: pin cylindrical/spherical axis order and polar-inclination semantics.
 	python3 -m unittest discover -s scripts -p test_coordinates_contract.py
+	#ai: GX-I188 — signed-zero/pole canonicalization and acos/asinf clamps.
+	python3 -m unittest discover -s scripts -p test_coordinates_pole_native.py
 	#ai: Simpson source guards and bounded native cubic/edge-branch probes.
 	python3 -m unittest discover -s scripts -p 'test_simpson_*.py'
 	#ai: quaternion/vector/matrix convention witnesses and bounded native rotation probes.
