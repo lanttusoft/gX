@@ -80,6 +80,29 @@ class DrawAcceptanceContract(unittest.TestCase):
                       "accepted=0 passes=1", "retained HDR scratch"):
             self.assertIn(token, self.check)
 
+    def test_present_reject_publishes_verified_clear(self):
+        for token in ("Pass_PresentClear", "GX_T_PRESENT_BLIT_FAIL_FRAME",
+                      "PRESENT: frame=", "presentRoute",
+                      "route=%s", "gX_RHI_FBO_IsComplete()"):
+            self.assertIn(token, self.pipeline)
+        for token in ("present_reject", "warm/failed dump pair missing",
+                      "failed present blit left the warm image",
+                      "accepted=1 route=clear"):
+            self.assertIn(token, self.check)
+
+    def test_missing_scene_target_is_not_fresh(self):
+        render = (ROOT / "src/renderer/gfx/gfx_render.c").read_text()
+        for token in ("RENDER_SCENE: frame=", "skipped=1 target=0"):
+            self.assertIn(token, render)
+        for token in ("GX_T_SCENE_TARGET_FAIL_FRAME", "SCENE_TARGET: frame=",
+                      "MSAA_RESOLVE: frame=", "target=0 accepted=0"):
+            self.assertIn(token, self.pipeline)
+        for token in ("scene_target_fail", "SCENE_TARGET: frame=20",
+                      "MSAA_RESOLVE: frame=20 skipped=1 accepted=0",
+                      "RENDER_SCENE: frame=20 skipped=1 target=0",
+                      "presented a non-cleared surface"):
+            self.assertIn(token, self.check)
+
     def test_gate_and_wiring(self):
         for token in ("GX_T_DISPLAY_DRAW_REJECT", "GX_T_FXAA_DRAW_REJECT",
                       "GX_T_PRESENT_DUMP", "rejected tonemap published",

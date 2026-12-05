@@ -269,10 +269,19 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
         depthOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
     }
     if (!depthOk) {
+        //ai: GX-I192 — the far-clear fallback is accepted only after a
+        //    verified bind and GL-clean clear of the actual depth target.
         gX_RHI_BindFBO(dstFbo);
-        gX_RHI_Depth_Write(1);
-        gX_RHI_ClearDepth(1.0);
-        gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+        gX_I1 depthBound = gX_RHI_GetDrawFBOActual() == dstFbo;
+        gX_I1 depthCleared = 0;
+        if (depthBound) {
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            gX_RHI_Depth_Write(1);
+            gX_RHI_ClearDepth(1.0);
+            gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+            depthCleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        }
+        depthOk = depthCleared;
     }
     if (prevScissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
     gX_RHI_BindDrawFBO(prevDraw);

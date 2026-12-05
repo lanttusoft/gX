@@ -146,6 +146,98 @@ def check_fxaa(root, normal):
     print("  FXAA: rejected draw retains the pre-FXAA source")
 
 
+def capture_scene_fail(root):
+    directory = root / "scene_target_fail"
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = audit.scene_env({
+        **SOFTWARE,
+        **BASE,
+        "GX_RT_DUMP_DIR": str(directory),
+        "GX_T_FXAA": "0",
+        "GX_T_SCENE_TARGET_FAIL_FRAME": "20",
+        "GX_T_SCENE_TARGET_TRACE": "1",
+        "GX_T_PRESENT_TRACE": "1",
+        "GX_RT_DUMP_FRAME": "20",
+        "GX_RT_DUMP_COUNT": "1",
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene(
+            "--showcase-minimal", environment, width=640, height=480,
+            fps=60, frames=30, shot_frame=20, screenshot_dir=directory,
+            timeout=180)
+    require(result.returncode == 0,
+            f"scene target fail: process failed ({result.returncode})\n"
+            f"{result.stdout[-3000:]}")
+    log = audit.strip_ansi(result.stdout or "")
+    dumps = sorted(directory.glob("present_*.gxrt"))
+    require(bool(dumps), "scene target fail: present dump missing")
+    return log, read_present(dumps[-1])
+
+
+def check_scene_target(root):
+    log, present = capture_scene_fail(root)
+    require(np.all(present[..., :3] == 0.0),
+            "missing scene target presented a non-cleared surface")
+    require("SCENE_TARGET: frame=20 ldr=1 hdr=1 forced=1 target=0 "
+            "accepted=0" in log,
+            "forced scene-target rejection was not reported")
+    require("MSAA_RESOLVE: frame=20 skipped=1 accepted=0" in log,
+            "missing scene target was still resolved as fresh")
+    require("RENDER_SCENE: frame=20 skipped=1 target=0" in log,
+            "scene draw did not reject the missing target")
+    require("gl_invalid" not in log.lower(),
+            "scene-target rejection reported a GL error")
+    print("  scene target reject: no FBO-0 scene draw, present cleared")
+
+
+def capture_present_fail(root):
+    directory = root / "present_reject"
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = audit.scene_env({
+        **SOFTWARE,
+        **BASE,
+        "GX_RT_DUMP_DIR": str(directory),
+        "GX_T_FXAA": "0",
+        "GX_T_PRESENT_BLIT_FAIL_FRAME": "20",
+        "GX_T_PRESENT_TRACE": "1",
+        "GX_RT_DUMP_FRAME": "19",
+        "GX_RT_DUMP_COUNT": "2",
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene(
+            "--showcase-minimal", environment, width=640, height=480,
+            fps=60, frames=30, shot_frame=20, screenshot_dir=directory,
+            timeout=180)
+    require(result.returncode == 0,
+            f"present reject: process failed ({result.returncode})\n"
+            f"{result.stdout[-3000:]}")
+    log = audit.strip_ansi(result.stdout or "")
+    frames = {
+        int(path.stem.split("_")[-1]): read_present(path)
+        for path in sorted(directory.glob("present_*.gxrt"))
+    }
+    require(19 in frames and 20 in frames,
+            "present reject: warm/failed dump pair missing")
+    return log, frames
+
+
+def check_present(root):
+    log, frames = capture_present_fail(root)
+    warm = frames[19]
+    failed = frames[20]
+    require(float(np.abs(warm[..., :3]).mean()) > 0.001,
+            "present reject: warm frame 19 is empty")
+    require(np.all(failed[..., :3] == 0.0),
+            "failed present blit left the warm image on the output")
+    require("PRESENT: frame=19 source=" in log
+            and "route=blit" in log,
+            "present reject: warm blit was not accepted")
+    require("PRESENT: frame=20 source=" in log
+            and "accepted=1 route=clear" in log,
+            "failed present blit did not publish a verified clear")
+    print("  present reject: warm frame 19, failed frame 20 verified clear")
+
+
 def check_bloom(root):
     _, bloom_off = capture(root, "bloom_off", {
         "GX_T_FXAA": "0", "GX_T_BLOOM": "0"})
@@ -189,12 +281,15 @@ def main():
             check_display_reject(root)
             check_fxaa(root, normal)
             check_bloom(root)
+            check_present(root)
+            check_scene_target(root)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"DRAW_ACCEPTANCE: FAIL: {error}", file=sys.stderr)
         return 1
     print("DRAW_ACCEPTANCE: PASS — rejected tonemap clears, rejected FXAA "
           "retains the valid display source, rejected bloom compose falls "
-          "back to the uncomposed scene")
+          "back to the uncomposed scene, rejected present publishes a "
+          "verified clear, missing scene targets never draw to FBO 0")
     return 0
 
 

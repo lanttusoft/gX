@@ -51,16 +51,18 @@ class DisplayRoutingContract(unittest.TestCase):
         self.assertIn("displayWidth, displayHeight)", self.bloom)
         self.assertIn("return accepted;", self.bloom)
         self.assertIn("srcW = (gX_U32)displayTgt->texture.width", self.pipeline)
-        self.assertIn("0, 0, srcW, srcH, 0, 0, dstW, dstH", self.pipeline)
+        self.assertIn("0, 0, srcW, srcH, 0, 0,", self.pipeline)
+        self.assertIn("dstW, dstH, gX_RHI_COLOR_BUFFER_BIT", self.pipeline)
 
     def test_present_has_no_untransformed_hdr_fallback(self):
-        start = self.pipeline.index("static gX_I0 Pass_Run_Present")
+        start = self.pipeline.index("static gX_I1 Pass_PresentClear")
         end = self.pipeline.index("static gX_I0 Pass_Run_Hud", start)
         present = self.pipeline[start:end]
         self.assertNotIn("srcId = gfx->bloom.hdrScene.wrapper.rt.id", present)
         self.assertNotIn("srcId = gfx->bloom.scene.wrapper.rt.id", present)
         self.assertIn("no fresh display target", present)
         self.assertIn("gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT)", present)
+        self.assertIn("Pass_PresentClear(outTgt)", present)
 
     def test_display_intermediate_and_hdr_composite_lifecycle(self):
         self.assertEqual(self.update.count(

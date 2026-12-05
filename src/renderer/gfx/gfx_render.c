@@ -54,6 +54,18 @@
 #include "glass_contract.h"
 
 gX_I0 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *gfx) {
+    //ai: GX-I192 — an unloaded/zero scene target must never bind FBO 0.
+    if (!render || !render->rt || render->rt->id == 0
+        || render->rt->texture.id == 0) {
+        static gX_I1 loggedSceneSkip = 0;
+        if (!loggedSceneSkip || getenv("GX_T_SCENE_TARGET_TRACE")) {
+            loggedSceneSkip = 1;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "RENDER_SCENE: frame=%llu skipped=1 target=0",
+                (unsigned long long)maindata.frameCount);
+        }
+        return;
+    }
     gX_Camera3D cam = *render->camera;
     if (render->useLightCamera) {
         if (render->lightCameraSun) cam = gfx->sun.camera.camera3D;

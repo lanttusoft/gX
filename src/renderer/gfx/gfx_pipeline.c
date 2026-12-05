@@ -363,7 +363,46 @@ static gX_I1 Pass_DumpSkyPrecisionPair(gX_RendererGFX *gfx)
 
 static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    if (gfx->sceneColorLDR.wrapper.loadingState.loaded) {
+    gX_I1 ldrLoaded = gfx->sceneColorLDR.wrapper.loadingState.loaded
+        && gfx->sceneColorLDR.wrapper.rt.id != 0
+        && gfx->sceneColorLDR.wrapper.rt.texture.id != 0
+        && gfx->sceneColorLDR.wrapper.rt.texture.width > 0
+        && gfx->sceneColorLDR.wrapper.rt.texture.height > 0;
+    gX_I1 hdrLoaded = gfx->bloom.hdrScene.wrapper.loadingState.loaded
+        && gfx->bloom.hdrScene.wrapper.rt.id != 0
+        && gfx->bloom.hdrScene.wrapper.rt.texture.id != 0
+        && gfx->bloom.hdrScene.wrapper.rt.texture.width > 0
+        && gfx->bloom.hdrScene.wrapper.rt.texture.height > 0;
+    gX_I1 msaaLoaded = gfx->bloom.hdrMSAA.wrapper.loadingState.loaded
+        && gfx->bloom.hdrMSAA.wrapper.rt.id != 0
+        && gfx->bloom.hdrMSAA.wrapper.rt.texture.id != 0;
+    gX_RenderTexture *sceneTarget = NULL;
+    if (hdrLoaded) {
+        sceneTarget = &gfx->bloom.hdrScene.wrapper.rt;
+        if (msaaLoaded) sceneTarget = &gfx->bloom.hdrMSAA.wrapper.rt;
+    } else if (ldrLoaded) {
+        sceneTarget = &gfx->sceneColorLDR.wrapper.rt;
+    }
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *targetFailHook = getenv("GX_T_SCENE_TARGET_FAIL_FRAME");
+    gX_I1 targetFailFrame = targetFailHook && targetFailHook[0]
+        && maindata.frameCount == (gX_U64)strtoull(
+            (const char *)targetFailHook, NULL, 10);
+    if (targetFailFrame) sceneTarget = NULL;
+#else
+    gX_I1 targetFailFrame = 0;
+#endif
+    gfx->second.rt = sceneTarget;
+    if (!sceneTarget) {
+        gfx->common.sceneColorFresh = 0;
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "SCENE_TARGET: frame=%llu ldr=%d hdr=%d forced=%d "
+            "target=0 accepted=0",
+            (unsigned long long)maindata.frameCount, (gX_I32)ldrLoaded,
+            (gX_I32)hdrLoaded, (gX_I32)targetFailFrame);
+        return;
+    }
+    if (ldrLoaded) {
         gX_Drawing_BeginTexture(gfx->sceneColorLDR.wrapper.rt);
             gX_Drawing_ClearBG(gfx->sky.color);
         gX_Drawing_EndTexture();
@@ -372,7 +411,7 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_I1 pairedSkyDraw = Pass_DumpSkyPrecisionPair(gfx);
 
     gX_I1 needHdrSceneDepth = gX_RendererGFX_Feature_NeedHdr(gfx);
-    if (needHdrSceneDepth && !gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
+    if (needHdrSceneDepth && !hdrLoaded) {
         gX_TraceLog_GFX(gX_LOG_WARNING, "DrawTo: needHdrSceneDepth but hdrScene not loaded — falling back to sceneColorLDR");
         needHdrSceneDepth = false;
     }
@@ -383,34 +422,34 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
     //   those passes visible. MSAA renders into the named hdrMSAA target;
     //   resolve copies it to hdrScene (no handle mutation, so every
     //   hdrScene.texture reader stays valid all frame).
-    gX_RenderTexture *sceneTarget = &gfx->sceneColorLDR.wrapper.rt;
-    if (gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
-        sceneTarget = &gfx->bloom.hdrScene.wrapper.rt;
-        //opencode: MSAA override needs a loaded hdrScene — resolve has no
-        //   destination otherwise, so fall back to direct render instead.
-        if (gfx->bloom.hdrMSAA.wrapper.loadingState.loaded)
-            sceneTarget = &gfx->bloom.hdrMSAA.wrapper.rt;
-    }
     const gX_I8 *directSkyHook = getenv("GX_T_SKY_DIRECT_HDR");
     gX_I1 directHdrSky = directSkyHook && directSkyHook[0] != '0'
         && gfx->state.ENABLE_PROCEDURAL_SKY
         && gfx->proceduralSky.shader.id > 0
-        && gfx->bloom.hdrScene.wrapper.loadingState.loaded;
+        && hdrLoaded;
     if (directHdrSky) {
         if (sceneTarget != &gfx->bloom.hdrScene.wrapper.rt || !pairedSkyDraw)
             gX_RendererGFX_Sky_DrawTo(gfx, *sceneTarget, 0);
         gfx->second.skipColorClear = true;
-    } else if (gfx->bloom.hdrScene.wrapper.loadingState.loaded) {
+    } else if (hdrLoaded) {
         gX_Drawing_BeginTexture(*sceneTarget);
             gX_Drawing_ClearBG(gfx->sky.color);
-            gX_Texture_Draw(gfx->sceneColorLDR.wrapper.rt.texture, (gX_Texture_Draw_Params){
-                .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
-                .tint = gX_WHITE,
-                .scale = {1, 1}
-            });
+            if (ldrLoaded)
+                gX_Texture_Draw(gfx->sceneColorLDR.wrapper.rt.texture,
+                    (gX_Texture_Draw_Params){
+                    .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
+                    .tint = gX_WHITE,
+                    .scale = {1, 1}
+                });
         gX_Drawing_EndTexture();
     }
-    gfx->second.rt = sceneTarget;
+    if (getenv("GX_T_SCENE_TARGET_TRACE") || targetFailFrame)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SCENE_TARGET: frame=%llu ldr=%d hdr=%d msaa=%d target=%u "
+            "accepted=1",
+            (unsigned long long)maindata.frameCount, (gX_I32)ldrLoaded,
+            (gX_I32)hdrLoaded, (gX_I32)msaaLoaded,
+            sceneTarget->texture.id);
     return;
 }
 static gX_I0 Pass_Run_Opaque(gX_RendererGFX *gfx, gX_RenderTexture *)
@@ -446,6 +485,16 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
 
 static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    //ai: GX-I192 — no admitted scene target means no resolve/freshness.
+    if (!gfx->second.rt || gfx->second.rt->id == 0
+        || gfx->second.rt->texture.id == 0) {
+        gfx->common.sceneColorFresh = 0;
+        if (getenv("GX_T_SCENE_TARGET_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "MSAA_RESOLVE: frame=%llu skipped=1 accepted=0",
+                (unsigned long long)maindata.frameCount);
+        return;
+    }
     //opencode: resolve MSAA BEFORE water — water samples scene color as a
     //   sampler2D, which is invalid on the multisample texture (Phase 1:
     //   the named hdrMSAA target is never sampled, only resolved here).
@@ -1262,6 +1311,41 @@ static gX_I0 Pass_Run_SceneMask(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_RHI_Debug_PopGroup();
 }
 
+//ai: GX-I192 — a present failure publishes only a verified clear of the
+//    actual output, never the previous canvas image as a current frame.
+static gX_I1 Pass_PresentClear(gX_RenderTexture *outTgt)
+{
+    if (!outTgt) return 0;
+    gX_Batch_Flush();
+    gX_I32 savedMask[4] = {1, 1, 1, 1};
+    gX_I1 scissor = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+    gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedMask);
+    if (scissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+    gX_RHI_Color_Mask(1, 1, 1, 1);
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    gX_RHI_BindDrawFBO(outTgt->id);
+    gX_I1 bound = gX_RHI_GetDrawFBOActual() == outTgt->id;
+    gX_I1 drawBufferOk = 1;
+    gX_I1 complete = 0;
+    gX_I1 cleared = 0;
+    if (bound && outTgt->id != 0) {
+        gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+        drawBufferOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+    }
+    if (bound && drawBufferOk) {
+        complete = gX_RHI_FBO_IsComplete();
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+        cleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+    }
+    gX_RHI_UnbindDrawFBO();
+    gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
+        savedMask[2] != 0, savedMask[3] != 0);
+    if (scissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+    return cleared && complete;
+}
+
 static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
     gX_RenderTexture *outTgt = outputRT ? outputRT : &renderer.canvas;
@@ -1288,31 +1372,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     if (srcId == 0) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: no fresh display target; presenting a cleared surface");
-        gX_Batch_Flush();
-        gX_I32 savedMask[4] = {1, 1, 1, 1};
-        gX_I1 scissor = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
-        gX_RHI_GetIntegerv(gX_RHI_COLOR_WRITEMASK, savedMask);
-        if (scissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
-        gX_RHI_Color_Mask(1, 1, 1, 1);
-        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-        gX_RHI_BindDrawFBO(outTgt->id);
-        gX_I1 bound = gX_RHI_GetDrawFBOActual() == outTgt->id;
-        gX_I1 drawBufferOk = 1;
-        gX_I1 cleared = 0;
-        if (bound && outTgt->id != 0) {
-            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            drawBufferOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
-        }
-        if (bound && drawBufferOk) {
-            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-            gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
-            cleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
-        }
-        gX_RHI_UnbindDrawFBO();
-        gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
-            savedMask[2] != 0, savedMask[3] != 0);
-        if (scissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+        gX_I1 cleared = Pass_PresentClear(outTgt);
         if (!cleared)
             gX_TraceLog_GFX(gX_LOG_ERROR,
                 "DrawTo: cleared-surface submission failed");
@@ -1320,6 +1380,12 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             gX_Renderer_SetCanvasDrawn(1);
             gX_Renderer_SetCompositorDrawn(1);
         }
+        if (getenv("GX_T_PRESENT_TRACE") || !cleared)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "PRESENT: frame=%llu source=0 target=%u accepted=%d "
+                "route=clear",
+                (unsigned long long)maindata.frameCount, outTgt->texture.id,
+                (gX_I32)cleared);
     }
     //opencode: v0.1.18 — FXAA on the final composite, rendered into
     //   sceneColorLDR (stale since the seed copy; fully overwritten by next
@@ -1407,20 +1473,54 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             ? (gX_U32)outTgt->texture.width : maindata.renderWidth;
         gX_U32 dstH = outTgt->texture.height > 0
             ? (gX_U32)outTgt->texture.height : maindata.renderHeight;
+        gX_I1 presentAccepted = 0;
+        const char *presentRoute = "none";
         //ai: compare the attached color image, not just FBO names; a
         //    fallback display may already be on the output target.
-        if (!gX_RendererGFX_DisplayRouter_SameImage(srcTexId, outTgt->texture.id)) {
-            gX_Batch_Flush();
-            gX_RHI_BindReadFBO(srcId);
-            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            gX_RHI_BindDrawFBO(outTgt->id);
-            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            gX_RHI_Blit(srcId, outTgt->id, 0, 0, srcW, srcH, 0, 0, dstW, dstH,
-                gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-            gX_RHI_UnbindReadFBO();
-            gX_RHI_UnbindDrawFBO();
+        if (gX_RendererGFX_DisplayRouter_SameImage(srcTexId, outTgt->texture.id)) {
+            presentAccepted = 1;
+            presentRoute = "same";
+        } else {
+#ifndef GX_LEAN_RELEASE
+            const gX_I8 *failHook = getenv("GX_T_PRESENT_BLIT_FAIL");
+            const gX_I8 *failFrameHook =
+                getenv("GX_T_PRESENT_BLIT_FAIL_FRAME");
+            gX_I1 forceFail = (failHook && failHook[0] == '1')
+                || (failFrameHook && failFrameHook[0]
+                    && maindata.frameCount == (gX_U64)strtoull(
+                        (const char *)failFrameHook, NULL, 10));
+#else
+            gX_I1 forceFail = 0;
+#endif
+            if (!forceFail) {
+                gX_Batch_Flush();
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                gX_RHI_BindReadFBO(srcId);
+                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_BindDrawFBO(outTgt->id);
+                gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_I1 bindOk = gX_RHI_GetReadFBO() == srcId
+                    && gX_RHI_GetDrawFBOActual() == outTgt->id;
+                gX_I1 complete = gX_RHI_FBO_IsComplete();
+                gX_RHI_Blit(srcId, outTgt->id, 0, 0, srcW, srcH, 0, 0,
+                    dstW, dstH, gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+                presentAccepted = bindOk && complete
+                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                gX_RHI_UnbindReadFBO();
+                gX_RHI_UnbindDrawFBO();
+                presentRoute = presentAccepted ? "blit" : "blit-failed";
+            } else {
+                presentRoute = "reject";
+            }
+            if (!presentAccepted) {
+                //ai: fail closed — a failed copy is replaced by a verified
+                //    clear of the actual output, not the warm old image.
+                gX_I1 cleared = Pass_PresentClear(outTgt);
+                presentAccepted = cleared;
+                presentRoute = cleared ? "clear" : "none";
+            }
         }
-        if (!outputRT) {
+        if (!outputRT && presentAccepted) {
             gX_Renderer_SetCanvasDrawn(1);
             //opencode: the GFX pipeline composites its own content into the
             //   canvas (final blit + effects) — mark the compositor as drawn
@@ -1429,6 +1529,12 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             //   → the gfx output vanished (black canvas).
             gX_Renderer_SetCompositorDrawn(1);
         }
+        if (getenv("GX_T_PRESENT_TRACE") || !presentAccepted)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "PRESENT: frame=%llu source=%u target=%u accepted=%d "
+                "route=%s",
+                (unsigned long long)maindata.frameCount, srcTexId,
+                outTgt->texture.id, (gX_I32)presentAccepted, presentRoute);
         //ai: GX-I176 C11 — present only a validated current capture and
         //    blit the capture's own extent. The old handle-only check could
         //    show a stale RT and stretched a scene-sized source rectangle.
