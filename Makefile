@@ -806,9 +806,11 @@ check-scripting:
 module-exports:
 	cmake -B build/modules -DGX_USE_ANGELSCRIPT=ON -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/modules -j$$(nproc)
-	python3 scripts/module_exports.py build/modules/CMakeFiles/gX_build.dir \
-		build/modules/gx_shell.so build/modules/labs/gx_devcube.so \
-		modules/module_exports.txt
+	python3 scripts/module_exports.py \
+		--objects build/modules/CMakeFiles/gx_engine_core.dir \
+		--out modules/module_exports.txt \
+		build/modules/CMakeFiles/gX_build.dir \
+		build/modules/gx_shell.so build/modules/labs/gx_devcube.so
 	cmake -B build/modules -DGX_USE_ANGELSCRIPT=ON -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/modules -j$$(nproc)
 

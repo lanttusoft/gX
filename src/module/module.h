@@ -40,7 +40,9 @@ extern "C" {
 
 //opencode: ABI major — bump on any incompatible host-struct or symbol change;
 //   modules built against another major are refused at load.
-#define GX_MODULE_ABI_VERSION 1
+//ai: 2 — gX_Raymarch_Clouds.scale/speed grew to vec3, shifting the shared
+//   renderer layout; ABI 1 modules must rebuild rather than write stale offsets.
+#define GX_MODULE_ABI_VERSION 2
 
 typedef gX_I0 (*gX_Module_FrameFn)(gX_I0);
 typedef gX_I0 (*gX_Module_ShutdownFn)(gX_I0);

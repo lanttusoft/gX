@@ -165,9 +165,9 @@ GX_MODULE_EXPORT gX_I32 gX_Module_Entry(const gX_Module_Host *host) {
     return errors != 0 ? 1 : 0;
 }
 
-//opencode: optional ABI declaration — the host refuses a mismatch before the
-//   entry runs (both directions of the handshake).
-gX_U32 gX_Module_ABI(gX_I0);
-gX_U32 gX_Module_ABI(gX_I0) {
+//ai: required ABI declaration — the host refuses a missing or mismatched
+//    version before the entry runs (both directions of the handshake).
+GX_MODULE_EXPORT gX_U32 gX_Module_ABI(gX_I0);
+GX_MODULE_EXPORT gX_U32 gX_Module_ABI(gX_I0) {
     return GX_MODULE_ABI_VERSION;
 }

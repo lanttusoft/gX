@@ -145,7 +145,7 @@ Route A + the shell as the first client is built:
 
 - **Host** (`src/module/module.{h,c}`): `dlopen(RTLD_NOW|RTLD_LOCAL)` →
   `gX_Module_Entry(const gX_Module_Host *)` → handshake (`GX_MODULE_ABI_VERSION`,
-  struct size, optional `gX_Module_ABI`) → registration into the kernel hook
+  struct size, required `gX_Module_ABI`) → registration into the kernel hook
   registry (update/draw/scene-enter/scene-exit/shutdown/exit-code) and the
   interop slots the engine calls unconditionally (markup onclick + companion
   scripts, ImGui tools panel, console overlay). Handles are never `dlclose`d.
@@ -155,6 +155,10 @@ Route A + the shell as the first client is built:
   + `src/console` + the tour APIs + the debugger panel + the new
   `src/module/gx_shell.c` entry. Measured Release: payload **1,262,231**,
   BSS **253,232**.
+- **ABI 2 (2026-12-05):** the raymarch cloud `scale`/`speed` vectors changed
+  the shared `gX_RendererRaymarch` layout. ABI 1 modules are refused at load;
+  rebuild `gx_shell`/`gx_devcube` against the matching host. A symbol-list
+  check cannot detect stale field offsets, so the major bump is the guard.
 - **Export list** (`modules/module_exports.txt`, `scripts/module_exports.py`):
   the module's undefined symbols intersected with the exe's object universe
   (pre-`--gc-sections`, so dropped-but-needed APIs are re-rooted) —

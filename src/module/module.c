@@ -208,9 +208,15 @@ gX_I32 gX_Module_Load(const gX_I8 *path) {
     //   table and the entry refuses mismatch itself.
     gX_U32 (*moduleAbi)(gX_I0) =
         (gX_U32 (*)(gX_I0))gX_Module_Symbol(handle, "gX_Module_ABI");
-    if (moduleAbi && moduleAbi() != GX_MODULE_ABI_VERSION) {
+    if (!moduleAbi) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "MODULE: '%s' has no gX_Module_ABI declaration", path);
+        return 1;
+    }
+    gX_U32 moduleVersion = moduleAbi();
+    if (moduleVersion != GX_MODULE_ABI_VERSION) {
         gX_TraceLog(gX_LOG_ERROR, "MODULE: '%s' ABI %u != host %u",
-            path, moduleAbi(), (gX_U32)GX_MODULE_ABI_VERSION);
+            path, moduleVersion, (gX_U32)GX_MODULE_ABI_VERSION);
         return 1;
     }
 

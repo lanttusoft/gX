@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "build" / "scripting" / "gX_build"
 MODULE = ROOT / "build" / "scripting" / "gx_shell.so"
 EXE_OBJDIR = ROOT / "build" / "scripting" / "CMakeFiles" / "gX_build.dir"
+ENGINE_OBJDIR = ROOT / "build" / "scripting" / "CMakeFiles" / "gx_engine_core.dir"
 SCRATCH = audit.SCRATCH
 DISPLAY = os.environ.get("DISPLAY", ":1")
 TIMEOUT = 120
@@ -86,6 +87,7 @@ def probe_module(workdir, failures):
     #   `make module-exports`; the list is append-only within the ABI major).
     list_check = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "module_exports.py"), "--check",
+         "--objects", str(ENGINE_OBJDIR),
          str(EXE_OBJDIR), str(MODULE)],
         cwd=str(ROOT), capture_output=True, text=True, timeout=TIMEOUT)
     check("module: export list current (Route A ABI)",

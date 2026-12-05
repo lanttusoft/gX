@@ -10,8 +10,10 @@
 #   gate runs --check to catch drift (regenerate with `make module-exports`).
 #
 #   Usage:
-#     python3 scripts/module_exports.py <exe-objdir|exe> <module.so> [out.txt]
-#     python3 scripts/module_exports.py --check <exe-objdir|exe> <module.so> [out.txt]
+#     python3 scripts/module_exports.py <exe-objdir|exe> <module.so...> [--out out.txt]
+#     python3 scripts/module_exports.py --check <exe-objdir|exe> <module.so...> [--out out.txt]
+#     Add --objects <objdir|archive> for engine/static objects that are linked
+#     into the exe but live outside the app object directory.
 
 import argparse
 import subprocess
@@ -71,11 +73,13 @@ def defined_universe(exe):
     return nm_names(exe, undefined=False)
 
 
-def render(exe, modules):
+def render(exe, modules, extra_objects=()):
     undefined = set()
     for module in modules:
         undefined |= nm_names(module, undefined=True)
     defined = defined_universe(exe)
+    for extra in extra_objects:
+        defined |= defined_universe(extra)
     needed = sorted(undefined & defined)
     if not needed:
         raise SystemExit("module_exports: empty export set — check the inputs")
@@ -99,18 +103,21 @@ def main():
     parser = argparse.ArgumentParser(description="gX module export list tool")
     parser.add_argument("--check", action="store_true",
                         help="verify the on-disk list matches a fresh generation")
+    parser.add_argument("--objects", type=Path, action="append", default=[],
+                        help="extra object dir/archive linked into the exe")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT,
+                        help="checked-in export list to write or verify")
     parser.add_argument("exe", type=Path,
                         help="exe object dir (preferred) or the linked exe")
     parser.add_argument("modules", type=Path, nargs="+")
-    parser.add_argument("out", type=Path, nargs="?", default=DEFAULT_OUT)
     args = parser.parse_args()
 
-    for path in (args.exe, *args.modules):
+    for path in (args.exe, *args.objects, *args.modules):
         if not path.exists():
             print(f"module_exports: missing {path}", file=sys.stderr)
             return 2
 
-    content = render(args.exe, args.modules)
+    content = render(args.exe, args.modules, args.objects)
     needed = parse_exports(content)
 
     if args.check:
