@@ -1278,10 +1278,14 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
         dumped = true;
         return;
     }
-    gX_RHI_BindReadFBO(rt->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
-    gX_RHI_UnbindReadFBO();
+    if (!gX_RHI_ReadPixelsChecked(rt->id, 1, 0, 0, width, height,
+            gX_RHI_RGBA, gX_RHI_FLOAT, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "HDRDUMP readback rejected (%ux%u)", width, height);
+        free(pixels);
+        dumped = true;
+        return;
+    }
 
     const gX_I8 *path = getenv("GX_HDRDUMP_PATH");
     if (!path || !path[0]) path = "/tmp/gx_hdr.bin";
@@ -1915,12 +1919,18 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
         gX_TraceLog_GFX(gX_LOG_WARNING, "RT_DUMP: cannot open %s", path);
         return;
     }
-    gX_RHI_BindReadFBO(target->id);
-    if (!depthTarget && target->id != 0)
-        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, (gX_I32)width, (gX_I32)height,
+    gX_I1 readOk = gX_RHI_ReadPixelsChecked(target->id,
+        depthTarget ? 0 : 1, 0, 0, (gX_I32)width, (gX_I32)height,
         depthTarget ? GL_DEPTH_COMPONENT : GL_RGBA, GL_FLOAT, pixels);
-    gX_RHI_UnbindReadFBO();
+    if (!readOk) {
+        free(pixels);
+        fclose(file);
+        remove((const char *)path);
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "RT_DUMP: readback rejected %s frame=%llu", name,
+            (unsigned long long)maindata.frameCount);
+        return;
+    }
     writeOk = fwrite(magic, sizeof(magic), 1, file) == 1
         && fwrite(&width, sizeof(width), 1, file) == 1
         && fwrite(&height, sizeof(height), 1, file) == 1

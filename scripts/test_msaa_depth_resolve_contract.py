@@ -93,7 +93,7 @@ class MsaaDepthResolveContract(unittest.TestCase):
         for token in ("sceneColorFresh = 1", "GX_T_MSAA_COLOR_DUMP",
                       "GX_T_MSAA_PRESENT_DUMP", '"msaa_resolved_color"',
                       '"msaa_present"', "gfx->ssr.drewThisFrame = 0;",
-                      "gfx->ssr.skyLutFrame = 0;", "target->id != 0",
+                      "gfx->ssr.skyLutFrame = 0;", "gX_RHI_ReadPixelsChecked(target->id",
                       "gX_RHI_GetDrawFBOActual() == outTgt->id"):
             self.assertIn(token, self.pipeline)
         self.assertGreaterEqual(

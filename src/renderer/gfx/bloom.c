@@ -128,12 +128,9 @@ static gX_I0 Bloom_AutoExposure_Update(gX_RendererGFX *gfx)
     if ((gfx->bloom.luminanceFrame % 4) != 0) return;
 
     static float pixels[64 * 64 * 4];
-    gX_RHI_BindReadFBO(gfx->bloom.luminanceRT.wrapper.rt.id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-    glReadPixels(0, 0, lumW, lumH, 0x1908 /*GL_RGBA*/, 0x1406 /*GL_FLOAT*/, pixels);
-    gX_I1 meterRead = gX_RHI_GetError() == gX_RHI_NO_ERROR;
-    gX_RHI_UnbindReadFBO();
+    gX_I1 meterRead = gX_RHI_ReadPixelsChecked(
+        gfx->bloom.luminanceRT.wrapper.rt.id, 1, 0, 0, lumW, lumH,
+        GL_RGBA, GL_FLOAT, pixels);
     if (!meterRead) {
         gfx->bloom.meterValid = 0;
         return;
@@ -202,10 +199,14 @@ static gX_I0 Bloom_DumpCompositeRTStats(const gX_I8 *name, gX_RenderTexture *rt)
         gX_TraceLog_GFX(gX_LOG_ERROR, "COMPOSITE_TEX_STATS %s allocation failed", name);
         return;
     }
-    gX_RHI_BindReadFBO(rt->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, rt->texture.width, rt->texture.height, GL_RGBA, GL_FLOAT, pixels);
-    gX_RHI_UnbindReadFBO();
+    if (!gX_RHI_ReadPixelsChecked(rt->id, 1, 0, 0,
+            rt->texture.width, rt->texture.height,
+            GL_RGBA, GL_FLOAT, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "COMPOSITE_TEX_STATS %s readback rejected", name);
+        free(pixels);
+        return;
+    }
     gX_U64 nonFinite = 0;
     gX_F32 minValue = 1e30f, maxValue = -1e30f;
     gX_F64 sumValue = 0.0;

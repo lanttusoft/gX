@@ -127,13 +127,12 @@ gX_I0 gX_GL_CheckError(const gX_I8 *location);
 gX_I0 gX_RHI_ReadPixels(gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h,
     gX_U32 format, gX_U32 type, void *pixels);
 
-//opencode: Stage 1S — ReadPixels with a per-request completion flag. The
-//   Vulkan backend's deferred (fbo-0 full-screen) path sets *doneFlag = 1
-//   when the copy landed in `pixels` (at the next present's fence wait); the
-//   synchronous backends set it immediately. Callers must not consume
-//   `pixels` until the flag reads 1 (glfw screenshot queue).
-gX_I0 gX_RHI_ReadPixelsDoneFlag(gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h,
-    gX_U32 format, gX_U32 type, void *pixels, gX_U8 *doneFlag);
+//ai: GX-I108 — scoped readback: verify the read FBO, neutralize inherited
+//   pack state (alignment/row length/skip/PBO), check the GL result, and
+//   restore the caller's bindings/state. Returns 1 only on a clean read.
+gX_I1 gX_RHI_ReadPixelsChecked(gX_U32 readFbo, gX_I1 colorRead,
+    gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h, gX_U32 format, gX_U32 type,
+    void *pixels);
 
 //opencode: Stage 1S — ReadPixels with a per-request completion flag. The
 //   Vulkan backend's deferred (fbo-0 full-screen) path sets *doneFlag = 1

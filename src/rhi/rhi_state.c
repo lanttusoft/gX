@@ -26,8 +26,12 @@
 
 //opencode: RHI GL State — GL state management wrappers.
 #include <stdio.h>
+#include <stdlib.h>
 #include "rhi_state.h"
 #include "rhi_gl.h"
+#include "rhi_buf.h"
+#include "rhi_fbo.h"
+#include "../main.h"
 #include "rhi_tex.h"
 #include "rhi_caps.h"
 #include "../common/log.h"
@@ -273,8 +277,73 @@ gX_I0 gX_RHI_PolygonMode(gX_U32 face, gX_U32 mode)
 gX_I0 gX_RHI_ReadPixelsDoneFlag(gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h,
     gX_U32 format, gX_U32 type, void *pixels, gX_U8 *doneFlag)
 {
-    gX_RHI_ReadPixels(x, y, w, h, format, type, pixels);
-    if (doneFlag) *doneFlag = 1;
+    gX_I1 ok = gX_RHI_ReadPixelsChecked(
+        (gX_U32)gX_RHI_GetReadFBOResolved(), 1,
+        x, y, w, h, format, type, pixels);
+    if (doneFlag) *doneFlag = ok ? 1 : 0;
+}
+
+gX_I1 gX_RHI_ReadPixelsChecked(gX_U32 readFbo, gX_I1 colorRead,
+    gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h, gX_U32 format, gX_U32 type,
+    void *pixels)
+{
+    if (!pixels || w == 0 || h == 0) return 0;
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_T_READBACK_PACK_POISON")) {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 3);
+        glPixelStorei(GL_PACK_SKIP_ROWS, 1);
+        glPixelStorei(GL_PACK_SKIP_PIXELS, 2);
+    }
+    if (getenv("GX_T_READBACK_FAIL_FRAME")
+        && maindata.frameCount == (gX_U64)strtoull(
+            getenv("GX_T_READBACK_FAIL_FRAME"), NULL, 10)) {
+        if (getenv("GX_T_READBACK_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "READBACK: fbo=%u color=%d w=%u h=%u accepted=0 forced=1",
+                readFbo, (gX_I32)colorRead, w, h);
+        return 0;
+    }
+#endif
+    gX_RHI_FBO prevRead = gX_RHI_GetReadFBOResolved();
+    GLint packAlign = 4, rowLength = 0, skipRows = 0, skipPixels = 0;
+    GLint packBuffer = 0, readBuffer = 0;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &packAlign);
+    glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
+    glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
+    glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
+    if (colorRead) glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+    gX_RHI_BindReadFBO(readFbo);
+    if (colorRead && readFbo != 0) glReadBuffer(GL_COLOR_ATTACHMENT0);
+    gX_I1 complete = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)
+        == GL_FRAMEBUFFER_COMPLETE;
+    gX_I1 ok = 0;
+    if (complete) {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+        glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+        gX_RHI_Buffer_Bind(GL_PIXEL_PACK_BUFFER, 0);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        glReadPixels((GLint)x, (GLint)y, (GLsizei)w, (GLsizei)h,
+            (GLenum)format, (GLenum)type, pixels);
+        ok = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, packAlign);
+    glPixelStorei(GL_PACK_ROW_LENGTH, rowLength);
+    glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
+    gX_RHI_Buffer_Bind(GL_PIXEL_PACK_BUFFER, (gX_U32)packBuffer);
+    //ai: restore the previous read FBO before its read buffer; GL_BACK is
+    //    only valid while the default framebuffer is bound.
+    gX_RHI_BindReadFBO((gX_U32)prevRead);
+    if (colorRead) glReadBuffer((GLenum)readBuffer);
+    if (getenv("GX_T_READBACK_TRACE") || !ok)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "READBACK: fbo=%u color=%d w=%u h=%u accepted=%d",
+            readFbo, (gX_I32)colorRead, w, h, (gX_I32)ok);
+    return ok;
 }
 
 gX_I0 gX_RHI_ReadPixels(gX_I32 x, gX_I32 y, gX_U32 w, gX_U32 h,

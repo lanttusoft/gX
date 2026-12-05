@@ -60,7 +60,7 @@ def read_present(path):
     return image
 
 
-def capture(root, name, extra=None):
+def capture(root, name, extra=None, require_dump=True):
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
     environment = audit.scene_env({
@@ -81,8 +81,10 @@ def capture(root, name, extra=None):
     require("Renderer: llvmpipe" in log,
             f"{name}: llvmpipe renderer was not selected")
     dumps = sorted(directory.glob("present_*.gxrt"))
-    require(bool(dumps), f"{name}: present dump missing")
-    return log, read_present(dumps[-1])
+    if require_dump:
+        require(bool(dumps), f"{name}: present dump missing")
+        return log, read_present(dumps[-1])
+    return log, None
 
 
 def mean_abs_rgb(first, second):
@@ -172,6 +174,33 @@ def capture_scene_fail(root):
     dumps = sorted(directory.glob("present_*.gxrt"))
     require(bool(dumps), "scene target fail: present dump missing")
     return log, read_present(dumps[-1])
+
+
+def check_readback(root):
+    _, clean = capture(root, "readback_clean", {"GX_T_FXAA": "0"})
+    log, poisoned = capture(root, "readback_poison", {
+        "GX_T_FXAA": "0",
+        "GX_T_READBACK_PACK_POISON": "1",
+        "GX_T_READBACK_TRACE": "1",
+    })
+    require(mean_abs_rgb(clean, poisoned) < 1e-6,
+            "inherited pack state changed the present readback")
+    require("READBACK:" in log and "accepted=1" in log,
+            "pack-scoped readback was not accepted")
+    fail_log, _ = capture(root, "readback_fail", {
+        "GX_T_FXAA": "0",
+        "GX_T_READBACK_FAIL_FRAME": "20",
+        "GX_T_READBACK_TRACE": "1",
+        "GX_RT_DUMP_FRAME": "20",
+        "GX_RT_DUMP_COUNT": "1",
+    }, require_dump=False)
+    require("READBACK:" in fail_log and "accepted=0" in fail_log,
+            "forced readback failure was not reported")
+    require("RT_DUMP: present frame=20" not in fail_log,
+            "failed readback still published a dump marker")
+    require(not (root / "readback_fail" / "present_000020.gxrt").exists(),
+            "failed readback still wrote a dump file")
+    print("  readback: pack state scoped, forced failure publishes no dump")
 
 
 def check_scene_target(root):
@@ -283,13 +312,15 @@ def main():
             check_bloom(root)
             check_present(root)
             check_scene_target(root)
+            check_readback(root)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"DRAW_ACCEPTANCE: FAIL: {error}", file=sys.stderr)
         return 1
     print("DRAW_ACCEPTANCE: PASS — rejected tonemap clears, rejected FXAA "
           "retains the valid display source, rejected bloom compose falls "
           "back to the uncomposed scene, rejected present publishes a "
-          "verified clear, missing scene targets never draw to FBO 0")
+          "verified clear, missing scene targets never draw to FBO 0, "
+          "readback scopes pack state and fails closed")
     return 0
 
 

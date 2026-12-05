@@ -119,6 +119,16 @@ class DrawAcceptanceContract(unittest.TestCase):
                       "presented a non-cleared surface"):
             self.assertIn(token, self.check)
 
+    def test_readback_scopes_pack_state_and_fails_closed(self):
+        state = (ROOT / "src/rhi/rhi_state.c").read_text()
+        for token in ("gX_RHI_ReadPixelsChecked", "GX_T_READBACK_PACK_POISON",
+                      "GL_PACK_ROW_LENGTH", "GL_PACK_SKIP_PIXELS",
+                      "READBACK: fbo=", "gX_RHI_ReadPixelsDoneFlag"):
+            self.assertIn(token, state)
+        for token in ("readback_poison", "inherited pack state changed",
+                      "readback_fail", "failed readback still wrote"):
+            self.assertIn(token, self.check)
+
     def test_gate_and_wiring(self):
         for token in ("GX_T_DISPLAY_DRAW_REJECT", "GX_T_FXAA_DRAW_REJECT",
                       "GX_T_PRESENT_DUMP", "rejected tonemap published",
