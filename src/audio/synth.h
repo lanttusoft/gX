@@ -417,11 +417,17 @@ gX_I0  gX_Synth_Seq_Play(gX_I0);
 gX_I0  gX_Synth_Seq_Stop(gX_I0);
 gX_I0  gX_Synth_Seq_Update(gX_F32 deltaTime);
 
-// Scope capture ring buffer (audio thread writes, main thread reads for visualization)
+// Scope capture ring buffer (audio thread publishes, main thread snapshots for
+// visualization). The snapshot is coherent across samples, count and write.
 #define GX_SYNTH_SCOPE_SIZE 2048
-extern gX_F32  g_synthScope[GX_SYNTH_SCOPE_SIZE];
-extern gX_U32  g_synthScopeCount;
-extern gX_U32  g_synthScopeWrite;  // ring write position
+typedef struct gX_Synth_ScopeSnapshot {
+    gX_F32 samples[GX_SYNTH_SCOPE_SIZE];
+    gX_U32 count;
+    gX_U32 write;  // ring write position
+} gX_Synth_ScopeSnapshot;
+
+gX_U32 gX_Synth_Scope_Count(gX_I0);
+gX_I1  gX_Synth_Scope_Snapshot(gX_Synth_ScopeSnapshot *out);
 
 #ifdef __cplusplus
 }

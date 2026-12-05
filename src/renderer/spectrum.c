@@ -65,7 +65,9 @@ gX_I32 gX_RendererSpectrum_Unload(gX_RendererSpectrum *spec) {
 gX_I0 gX_RendererSpectrum_Update(gX_RendererSpectrum *spec) {
     if (!spec->loadingstate.loaded) return;
 
-    gX_U32 count = g_synthScopeCount;
+    gX_Synth_ScopeSnapshot scope;
+    if (!gX_Synth_Scope_Snapshot(&scope)) return;
+    gX_U32 count = scope.count;
     if (count < 8) return;
 
     // Compute FFT size (power of 2)
@@ -75,10 +77,10 @@ gX_I0 gX_RendererSpectrum_Update(gX_RendererSpectrum *spec) {
     if (fftN < 8) return;
 
     gX_F32_complex fftData[512];
-    gX_U32 start = (g_synthScopeWrite + GX_SYNTH_SCOPE_SIZE - count) % GX_SYNTH_SCOPE_SIZE;
+    gX_U32 start = (scope.write + GX_SYNTH_SCOPE_SIZE - count) % GX_SYNTH_SCOPE_SIZE;
     for (gX_U32 i = 0; i < fftN; i++) {
         gX_U32 idx = (start + i) % GX_SYNTH_SCOPE_SIZE;
-        fftData[i] = g_synthScope[idx] + 0.0f * I;
+        fftData[i] = scope.samples[idx] + 0.0f * I;
     }
 
     gX_Fourier_Workspace *ws = gX_Fourier_Workspace_Create(log2n);

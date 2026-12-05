@@ -424,8 +424,11 @@ not claimed here.
   proof models were not edited.
 - **Audio ring and filter drift.** `BoundedQueue` models a sequential
   drop-new FIFO, not the synth oscilloscope's callback-written overwrite ring
-  (`src/audio/synth.c:51-54,352-355`;
-  `src/tools/synth/synth_lab.cpp:262-269`). `Audio.SynthFilter` still
+  (`src/audio/synth.c`; readers use the published snapshot). The 2026-12-05
+  follow-up replaced the raw callback/UI globals with a seqlock snapshot
+  (`gX_Synth_Scope_Count`/`gX_Synth_Scope_Snapshot`) and added a two-thread
+  `--test-only` witness, so the payload/cursor publication is race-free.
+  `Audio.SynthFilter` still
   describes the retired Chamberlin core; the live TPT filter uses `tanf`, a
   `[.001,.99]` cutoff clamp and `k = 1 - resonance`
   (`src/audio/filter.c:69-110`). **Live contract pinned (2026-12-05):**

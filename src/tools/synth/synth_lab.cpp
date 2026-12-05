@@ -259,14 +259,16 @@ static gX_I0 SynthLab_Scope(gX_I0) {
         ImVec2(maxPos.x, pos.y + height * 0.5f),
         IM_COL32(62, 80, 104, 140));
     draw->AddRect(pos, maxPos, IM_COL32(70, 90, 120, 200));
-    gX_U32 count = g_synthScopeCount;
+    gX_Synth_ScopeSnapshot scope;
+    if (!gX_Synth_Scope_Snapshot(&scope)) return;
+    gX_U32 count = scope.count;
     if (count > 512) count = 512;
     if (count > 1) {
         ImVec2 prev(pos.x, pos.y + height * 0.5f);
         for (gX_U32 i = 0; i < count; i++) {
-            gX_U32 index = (g_synthScopeWrite + GX_SYNTH_SCOPE_SIZE
+            gX_U32 index = (scope.write + GX_SYNTH_SCOPE_SIZE
                 - count + i) % GX_SYNTH_SCOPE_SIZE;
-            gX_F32 value = g_synthScope[index];
+            gX_F32 value = scope.samples[index];
             if (value < -1.0f) value = -1.0f;
             if (value > 1.0f) value = 1.0f;
             ImVec2 point(pos.x + width * (gX_F32)i / (gX_F32)(count - 1),

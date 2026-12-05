@@ -244,15 +244,15 @@ gX_I32 gX_SceneSynthVis_Draw(gX_SceneSynthVis *vis) {
         gX_Drawing_Flush();
 
         //opencode: composite only fed panels — an unfed RT is uninitialized.
-        if (osc && g_synthScopeCount >= 2) {
+        if (osc && gX_Synth_Scope_Count() >= 2) {
             gX_Texture_Draw(osc->rt.texture, (gX_Texture_Draw_Params){
                 .dst = oscPanel, .tint = gX_WHITE, .scale = {1, 1}});
         }
-        if (spec && g_synthScopeCount >= 8) {
+        if (spec && gX_Synth_Scope_Count() >= 8) {
             gX_Texture_Draw(spec->rt.texture, (gX_Texture_Draw_Params){
                 .dst = specPanel, .tint = gX_WHITE, .scale = {1, 1}});
         }
-        if (lis && g_synthScopeCount >= 4) {
+        if (lis && gX_Synth_Scope_Count() >= 4) {
             gX_Texture_Draw(lis->rt.texture, (gX_Texture_Draw_Params){
                 .dst = lisPanel, .tint = gX_WHITE, .scale = {1, 1}});
         }

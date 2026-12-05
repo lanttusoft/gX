@@ -68,11 +68,12 @@ gX_I0 gX_RendererOscillo_Update(gX_RendererOscillo *osc) {
 
 gX_I0 gX_RendererOscillo_DrawTo(gX_RendererOscillo *osc, gX_RenderTexture *outputRT) {
     if (!osc->loadingstate.loaded) return;
-    if (g_synthScopeCount < 2) return;
+    gX_Synth_ScopeSnapshot scope;
+    if (!gX_Synth_Scope_Snapshot(&scope) || scope.count < 2) return;
 
-    gX_U32 count = g_synthScopeCount;
-    gX_U32 writePos = g_synthScopeWrite;
-    gX_U32 start = (writePos + GX_SYNTH_SCOPE_SIZE - count) % GX_SYNTH_SCOPE_SIZE;
+    gX_U32 count = scope.count;
+    gX_U32 start = (scope.write + GX_SYNTH_SCOPE_SIZE - count)
+        % GX_SYNTH_SCOPE_SIZE;
 
     gX_RenderTexture target = outputRT ? *outputRT : osc->rt;
     gX_F32 texW = (gX_F32)target.texture.width;
@@ -93,7 +94,7 @@ gX_I0 gX_RendererOscillo_DrawTo(gX_RendererOscillo *osc, gX_RenderTexture *outpu
         gX_F32 prevY = halfH;
         for (gX_U32 i = 0; i < drawCount; i++) {
             gX_U32 idx = (start + i * step) % GX_SYNTH_SCOPE_SIZE;
-            gX_F32 val = g_synthScope[idx];
+            gX_F32 val = scope.samples[idx];
             if (val < -1.0f) val = -1.0f;
             if (val > 1.0f) val = 1.0f;
             gX_F32 y = halfH - val * scale;

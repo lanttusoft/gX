@@ -324,12 +324,14 @@ static gX_I1 TourSynth_IsMuted(void) {
 }
 
 static gX_I32 TourSynth_ScopeCount(void) {
-    return (gX_I32)g_synthScopeCount;
+    return (gX_I32)gX_Synth_Scope_Count();
 }
 
 static gX_F32 TourSynth_ScopeAt(gX_I32 index) {
     if (index < 0 || index >= (gX_I32)GX_SYNTH_SCOPE_SIZE) return 0.0f;
-    return g_synthScope[index];
+    gX_Synth_ScopeSnapshot scope;
+    if (!gX_Synth_Scope_Snapshot(&scope)) return 0.0f;
+    return scope.samples[index];
 }
 
 // ===========================================================================

@@ -42,16 +42,29 @@
 //opencode: raylib audio processor API
 #include "raylib.h"
 #include "../../common/marshal/json_impl.h"
+#include "../common/threading.h"
 
 //ai: gX frame time (honors GX_FIXED_DT for deterministic audits).
 #include "../wrappers/wrappers.h"
 
 gX_Synth g_synth;
 
-//opencode: scope capture ring buffer — audio thread writes, main thread reads for display
-gX_F32 g_synthScope[GX_SYNTH_SCOPE_SIZE];
-gX_U32 g_synthScopeCount = 0;
-gX_U32 g_synthScopeWrite = 0;
+//opencode: scope capture ring buffer — audio thread writes, main thread
+//   snapshots for display. The ring is producer-only; readers never touch it.
+static gX_F32 g_synthScope[GX_SYNTH_SCOPE_SIZE];
+static gX_U32 g_synthScopeCount = 0;
+static gX_U32 g_synthScopeWrite = 0;
+
+//ai: single-writer seqlock publication. The writer copies the ring while the
+//   sequence is odd and advances it to even; readers retry if the sequence
+//   moved. Samples and indices are accessed with relaxed atomics so the
+//   concurrent publication is defined C, while the sequence supplies
+//   coherence. Init resets this only after the mixer is detached.
+static gX_U32 *s_scopeSnapshot = NULL;  // float bit pattern for atomic access
+static gX_U32 s_scopeSnapshotCount = 0;
+static gX_U32 s_scopeSnapshotWrite = 0;
+static gX_U32 s_scopeSequence;
+static gX_AtomicI32 s_scopePublishedCount;
 
 //ai: the voice filter rides the shared TPT/ZDF core (src/audio/filter.h):
 //   the full 0..1 cutoff range is usable (the old Chamberlin clamp pinned
@@ -64,6 +77,72 @@ static gX_F32 gX_Synth_FilterProcess(gX_Synth_Voice *voice, gX_F32 input) {
         voice->filterCutoff, voice->filterRes);
     gX_Audio_Filter_Prepare(&voice->filter, g_synth.sampleRate);
     return gX_Audio_Filter_Step(&voice->filter, 0, input);
+}
+
+//ai: publish one coherent scope window at block end; the audio thread never
+//   waits, and readers only copy the published snapshot.
+static gX_I0 gX_Synth_ScopePublish(gX_U32 start, gX_U32 frames) {
+    if (!s_scopeSnapshot || frames == 0) return;
+    //ai: standard single-writer seqlock: odd marks the update, a release
+    //    fence keeps payload stores after it, and the even release publishes.
+    gX_U32 sequence = __atomic_load_n(&s_scopeSequence, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_scopeSequence, sequence + 1, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    gX_U32 changed = frames < GX_SYNTH_SCOPE_SIZE
+        ? frames : GX_SYNTH_SCOPE_SIZE;
+    for (gX_U32 i = 0; i < changed; i++) {
+        gX_U32 index = (start + i) % GX_SYNTH_SCOPE_SIZE;
+        gX_U32 bits = 0;
+        memcpy(&bits, &g_synthScope[index], sizeof(bits));
+        __atomic_store_n(&s_scopeSnapshot[index], bits, __ATOMIC_RELAXED);
+    }
+    __atomic_store_n(&s_scopeSnapshotCount, g_synthScopeCount,
+        __ATOMIC_RELAXED);
+    __atomic_store_n(&s_scopeSnapshotWrite, g_synthScopeWrite,
+        __ATOMIC_RELAXED);
+    __atomic_store_n(&s_scopeSequence, sequence + 2, __ATOMIC_RELEASE);
+    gX_AtomicI32_Store(&s_scopePublishedCount, (gX_I32)g_synthScopeCount);
+}
+
+static gX_I0 gX_Synth_ScopeReset(gX_I0) {
+    for (gX_U32 i = 0; i < GX_SYNTH_SCOPE_SIZE; i++) {
+        g_synthScope[i] = 0.0f;
+        if (s_scopeSnapshot) s_scopeSnapshot[i] = 0;
+    }
+    g_synthScopeCount = 0;
+    g_synthScopeWrite = 0;
+    s_scopeSnapshotCount = 0;
+    s_scopeSnapshotWrite = 0;
+    __atomic_store_n(&s_scopeSequence, 0, __ATOMIC_RELAXED);
+    gX_AtomicI32_Store(&s_scopePublishedCount, 0);
+}
+
+gX_U32 gX_Synth_Scope_Count(gX_I0) {
+    gX_I32 count = gX_AtomicI32_Load(&s_scopePublishedCount);
+    return count > 0 ? (gX_U32)count : 0;
+}
+
+gX_I1 gX_Synth_Scope_Snapshot(gX_Synth_ScopeSnapshot *out) {
+    if (!out || !s_scopeSnapshot) return 0;
+    //ai: a paused writer must not pin the UI; after a bounded retry the caller
+    //    keeps its previous window or skips the draw.
+    for (gX_U32 attempt = 0; attempt < 64; attempt++) {
+        gX_U32 first = __atomic_load_n(&s_scopeSequence, __ATOMIC_ACQUIRE);
+        if (first & 1) continue;
+        for (gX_U32 i = 0; i < GX_SYNTH_SCOPE_SIZE; i++) {
+            gX_U32 bits = __atomic_load_n(&s_scopeSnapshot[i],
+                __ATOMIC_RELAXED);
+            memcpy(&out->samples[i], &bits, sizeof(bits));
+        }
+        out->count = __atomic_load_n(&s_scopeSnapshotCount,
+            __ATOMIC_RELAXED);
+        out->write = __atomic_load_n(&s_scopeSnapshotWrite,
+            __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        gX_U32 second = __atomic_load_n(&s_scopeSequence, __ATOMIC_RELAXED);
+        if (first == second) return 1;
+    }
+    return 0;
 }
 
 //opencode: audio-thread callback — mixes synth voices into output buffer
@@ -85,6 +164,7 @@ gX_I0 gX_Synth_Render(gX_F32 *samples, gX_U32 frames) {
     gX_U32 delaySize = g_synth.delayBufferSize;
     gX_U32 delayWr = g_synth.delayWritePos;
     gX_U32 delayRd = (delayWr + delaySize - (gX_U32)(g_synth.delay.delayTime * g_synth.sampleRate + 0.5f)) % delaySize;
+    gX_U32 scopeStart = g_synthScopeWrite;
 
     for (unsigned int i = 0; i < frames; i++) {
         gX_F32 mixL = 0.0f;
@@ -357,6 +437,7 @@ gX_I0 gX_Synth_Render(gX_F32 *samples, gX_U32 frames) {
 
     // Write back delay pointers (may have been modified by delay processing)
     g_synth.delayWritePos = delayWr;
+    gX_Synth_ScopePublish(scopeStart, frames);
 }
 
 //ai: raylib mixed-processor adapter — receives the device-rate stereo buffer.
@@ -368,7 +449,21 @@ static void gX_Synth_Process(void *buffer, unsigned int frames) {
 gX_I0 gX_Synth_Init(gX_I0) {
     gX_TraceLog(gX_LOG_NOTICE, "SYNTH: initialising polyphonic engine (%u voices)", GX_SYNTH_MAX_VOICES);
 
+    //ai: detach before touching shared state so the device callback cannot
+    //   observe a half-initialised synth or scope ring.
+    if (g_synth.attached) {
+        DetachAudioMixedProcessor(gX_Synth_Process);
+        g_synth.attached = 0;
+    }
     memset(&g_synth, 0, sizeof(g_synth));
+    if (!s_scopeSnapshot) {
+        s_scopeSnapshot = (gX_U32 *)malloc(
+            GX_SYNTH_SCOPE_SIZE * sizeof(gX_U32));
+        if (!s_scopeSnapshot)
+            gX_TraceLog(gX_LOG_WARNING,
+                "SYNTH: scope snapshot allocation failed");
+    }
+    gX_Synth_ScopeReset();
 
     g_synth.sampleRate = 48000;
     g_synth.masterVolume = 0.5f;
@@ -497,12 +592,17 @@ gX_I0 gX_Synth_Init(gX_I0) {
 
 //opencode: uninit synth state
 gX_I0 gX_Synth_Uninit(gX_I0) {
-    gX_Synth_AllNotesOff();
-
     if (g_synth.attached) {
         DetachAudioMixedProcessor(gX_Synth_Process);
         g_synth.attached = 0;
     }
+    gX_Synth_AllNotesOff();
+    gX_AtomicI32_Store(&s_scopePublishedCount, 0);
+    g_synthScopeCount = 0;
+    g_synthScopeWrite = 0;
+    __atomic_store_n(&s_scopeSequence, 0, __ATOMIC_RELAXED);
+    free(s_scopeSnapshot);
+    s_scopeSnapshot = NULL;
 
     gX_TraceLog(gX_LOG_NOTICE, "SYNTH: unloaded");
 }

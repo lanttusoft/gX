@@ -68,7 +68,9 @@ gX_I0 gX_RendererLissajous_Update(gX_RendererLissajous *lis) {
 gX_I0 gX_RendererLissajous_DrawTo(gX_RendererLissajous *lis, gX_RenderTexture *outputRT) {
     if (!lis->loadingstate.loaded) return;
 
-    gX_U32 count = g_synthScopeCount;
+    gX_Synth_ScopeSnapshot scope;
+    if (!gX_Synth_Scope_Snapshot(&scope)) return;
+    gX_U32 count = scope.count;
     if (count < 4) return;
 
     gX_RenderTexture target = outputRT ? *outputRT : lis->rt;
@@ -81,8 +83,8 @@ gX_I0 gX_RendererLissajous_DrawTo(gX_RendererLissajous *lis, gX_RenderTexture *o
     gX_U32 drawCount = lis->pointCount;
     if (drawCount > count / 2) drawCount = count / 2;
 
-    gX_U32 writePos = g_synthScopeWrite;
-    gX_U32 start = (writePos + GX_SYNTH_SCOPE_SIZE - count) % GX_SYNTH_SCOPE_SIZE;
+    gX_U32 start = (scope.write + GX_SYNTH_SCOPE_SIZE - count)
+        % GX_SYNTH_SCOPE_SIZE;
 
     gX_Drawing_BeginTexture(target);
         // Trail: fade previous content instead of full clear
@@ -96,8 +98,8 @@ gX_I0 gX_RendererLissajous_DrawTo(gX_RendererLissajous *lis, gX_RenderTexture *o
             gX_U32 idxL = (start + i * 2) % GX_SYNTH_SCOPE_SIZE;
             gX_U32 idxR = (start + i * 2 + 1) % GX_SYNTH_SCOPE_SIZE;
 
-            gX_F32 lVal = g_synthScope[idxL];
-            gX_F32 rVal = g_synthScope[idxR];
+            gX_F32 lVal = scope.samples[idxL];
+            gX_F32 rVal = scope.samples[idxR];
             if (lVal < -1.0f) lVal = -1.0f;
             if (lVal > 1.0f) lVal = 1.0f;
             if (rVal < -1.0f) rVal = -1.0f;

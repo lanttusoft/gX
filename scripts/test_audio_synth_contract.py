@@ -8,6 +8,7 @@
 #    contract records the shipped behavior without editing the proof repo.
 from math import pi, tan
 from pathlib import Path
+import re
 import unittest
 
 
@@ -76,7 +77,12 @@ class AudioSynthContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.synth = (ROOT / "src/audio/synth.c").read_text()
+        cls.header = (ROOT / "src/audio/synth.h").read_text()
         cls.lab = (ROOT / "src/tools/synth/synth_lab.cpp").read_text()
+        cls.readers = "\n".join((ROOT / path).read_text() for path in (
+            "src/renderer/oscillo.c", "src/renderer/spectrum.c",
+            "src/renderer/lissajous.c", "src/scene/synthvis.c",
+            "src/scripting/tour/tour_synth.cpp"))
         cls.filter = (ROOT / "src/audio/filter.c").read_text()
         cls.filter_tests = (ROOT / "src/audio/filter_tests.c").read_text()
         cls.audit = (
@@ -91,10 +97,21 @@ class AudioSynthContract(unittest.TestCase):
                 (self.synth,
                  "if (g_synthScopeCount < GX_SYNTH_SCOPE_SIZE) g_synthScopeCount++;"),
                 (self.lab,
-                 "gX_U32 index = (g_synthScopeWrite + GX_SYNTH_SCOPE_SIZE"),
-                (self.lab,
-                 "- count + i) % GX_SYNTH_SCOPE_SIZE;")):
+                 "gX_U32 index = (scope.write + GX_SYNTH_SCOPE_SIZE")):
             self.assertIn(token, source)
+
+    def test_scope_is_published_by_snapshot_not_raw_globals(self):
+        for token in (
+                "typedef struct gX_Synth_ScopeSnapshot",
+                "gX_Synth_Scope_Snapshot(gX_Synth_ScopeSnapshot *out)",
+                "gX_Synth_Scope_Count(gX_I0)"):
+            self.assertIn(token, self.header)
+        self.assertNotIn("extern gX_F32  g_synthScope", self.header)
+        for token in (
+                "gX_Synth_Scope_Snapshot(&scope)",
+                "gX_Synth_Scope_Count()"):
+            self.assertIn(token, self.lab + self.readers)
+        self.assertNotIn("g_synthScope", self.lab + self.readers)
 
     def test_overwrite_and_drop_new_are_distinct(self):
         ring = OverwriteRing(4)
@@ -114,7 +131,9 @@ class AudioSynthContract(unittest.TestCase):
 
     def test_scope_is_capped_to_the_display_window(self):
         self.assertIn("if (count > 512) count = 512;", self.lab)
-        self.assertEqual(SCOPE_SIZE, 2048)
+        match = re.search(r"#define GX_SYNTH_SCOPE_SIZE (\d+)", self.header)
+        self.assertIsNotNone(match)
+        self.assertEqual(int(match.group(1)), SCOPE_SIZE)
 
     def test_live_filter_is_tpt_not_chamberlin(self):
         for token in (

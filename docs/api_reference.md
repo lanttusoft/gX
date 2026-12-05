@@ -559,8 +559,11 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   defaults), wavetable gen/file-load/file-save (`gX_Synth_WT_Generate`,
   `gX_Synth_WT_LoadFile` / `gX_Synth_WT_SaveFile` — raw float32
   1..2048 samples, 0/1 status; saves refuse shipped fixture paths under the
-  harness guard), arpeggiator, delay, portamento; scope buffer
-  for lissajous/oscillo/spectrum renderers. `gX_Synth_TunedFrequency`
+  harness guard), arpeggiator, delay, portamento; scope snapshot
+  `gX_Synth_Scope_Count`/`gX_Synth_Scope_Snapshot` for the synth lab,
+  lissajous/oscillo/spectrum renderers and script read-outs (coherent
+  seqlock publication; readers never touch the callback ring).
+  `gX_Synth_TunedFrequency`
   converts an A4 reference (440 default) and semitones-from-A4 into an
   equal-tempered frequency; invalid/non-finite references fall back to 440. `gX_Synth_Update` (per-frame
   driver: arp/sequencer ticking + lazy mixer attach/detach),

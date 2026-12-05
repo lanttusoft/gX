@@ -37,6 +37,7 @@
 #include "../audio.h"
 
 #include "../common/log.h"
+#include "../common/threading.h"
 #include "../gxmath/gxmath.h"
 
 #include <math.h>
@@ -157,7 +158,7 @@ static gX_I32 syn_test_note_sounds(void) {
     gX_F32 peak = syn_test_peak(4096);
     SYN_TEST_ASSERT(peak > 0.05f, "note audible");
     SYN_TEST_ASSERT(peak < 1.5f, "single voice within range");
-    SYN_TEST_ASSERT(g_synthScopeCount > 0, "scope fed by the render core");
+    SYN_TEST_ASSERT(gX_Synth_Scope_Count() > 0, "scope fed by the render core");
     SYN_TEST_ASSERT(!gX_Synth_IsAttached(), "no audio device means no mixer attach");
     return errors;
 }
@@ -624,12 +625,85 @@ static gX_I32 syn_test_tuned_frequency(void) {
     return errors;
 }
 
+static gX_AtomicI32 synScopeStop;
+static gX_AtomicI32 synScopeStarted;
+
+static gX_I0 *syn_test_scope_writer(gX_I0 *arg) {
+    (void)arg;
+    gX_F32 buffer[256 * 2];
+    while (!gX_AtomicI32_Load(&synScopeStop)) {
+        memset(buffer, 0, sizeof(buffer));
+        gX_Synth_Render(buffer, 256);
+        gX_AtomicI32_Store(&synScopeStarted, 1);
+        //ai: model the device cadence; an unpaced loop publishes with no even
+        //    window long enough for a 2048-sample snapshot copy.
+        gX_Thread_Sleep(2);
+    }
+    return NULL;
+}
+
+//ai: the audio callback writes while the UI copies; the seqlock snapshot must
+//   stay bounded, monotonic in count and finite under that contention.
+static gX_I32 syn_test_scope_snapshot(void) {
+    gX_I32 errors = 0;
+    gX_Synth_Init();
+    gX_Synth_SetMuted(1);
+    gX_Synth_SetDefaultADSR(0.001f, 0.001f, 1.0f, 0.05f);
+    gX_I32 v = gX_Synth_NoteOn(440.0f, 0.8f, GX_SYNTH_WAVE_SINE);
+    SYN_TEST_ASSERT(v >= 0, "scope note allocated");
+
+    gX_AtomicI32_Init(&synScopeStop, 0);
+    gX_AtomicI32_Init(&synScopeStarted, 0);
+    gX_Thread writer = {0};
+    gX_I32 started = gX_Thread_Create(&writer, syn_test_scope_writer, NULL);
+    SYN_TEST_ASSERT(started == 0, "scope writer thread started");
+    if (started == 0) {
+        for (gX_I32 spin = 0; spin < 1000
+            && !gX_AtomicI32_Load(&synScopeStarted); spin++)
+            gX_Thread_Sleep(1);
+        SYN_TEST_ASSERT(gX_AtomicI32_Load(&synScopeStarted),
+            "scope writer published a first block");
+    }
+    gX_U32 lastCount = 0;
+    gX_I1 progressed = 0;
+    for (gX_I32 i = 0; i < 200 && started == 0; i++) {
+        gX_Synth_ScopeSnapshot snapshot;
+        gX_I1 captured = 0;
+        //ai: a preempted writer can hold the odd sequence across a retry
+        //    window; yield and retry rather than treating scheduling as a bug.
+        for (gX_I32 retry = 0; retry < 200 && !captured; retry++) {
+            captured = gX_Synth_Scope_Snapshot(&snapshot);
+            if (!captured) gX_Thread_Sleep(1);
+        }
+        SYN_TEST_ASSERT(captured, "scope snapshot available");
+        if (!captured) continue;
+        SYN_TEST_ASSERT(snapshot.count <= GX_SYNTH_SCOPE_SIZE,
+            "snapshot count bounded");
+        SYN_TEST_ASSERT(snapshot.write < GX_SYNTH_SCOPE_SIZE,
+            "snapshot write bounded");
+        SYN_TEST_ASSERT(snapshot.count >= lastCount,
+            "snapshot count monotonic");
+        lastCount = snapshot.count;
+        if (snapshot.count > 0) progressed = 1;
+        for (gX_U32 j = 0; j < GX_SYNTH_SCOPE_SIZE; j++)
+            SYN_TEST_ASSERT(isfinite(snapshot.samples[j]),
+                "snapshot sample finite");
+    }
+    gX_AtomicI32_Store(&synScopeStop, 1);
+    if (started == 0)
+        SYN_TEST_ASSERT(gX_Thread_Join(writer) == 0, "scope writer joined");
+    SYN_TEST_ASSERT(progressed, "snapshot observed scope data");
+    gX_Synth_Uninit();
+    return errors;
+}
+
 gX_I32 gX_Tests_Synth(gX_I0) {
     gX_I32 errors = 0;
     errors += syn_test_tuned_frequency();
     errors += syn_test_mute();
     errors += syn_test_silence();
     errors += syn_test_note_sounds();
+    errors += syn_test_scope_snapshot();
     errors += syn_test_pan_edge();
     errors += syn_test_release();
     errors += syn_test_voice_stealing();
