@@ -1641,6 +1641,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
     gX_RendererGFX_Emitter_RemoveAll(gfx);
     snprintf(gfx->sky.skyboxPath, sizeof(gfx->sky.skyboxPath), "%s",
         GX_PATH("texture", "skybox/skybox1.png"));
+    gfx->sky.skyboxResolved[0] = 0;
     if (gfx->detail.map.id > 0) gX_Texture_Unload(gfx->detail.map);
     gfx->detail.map = (gX_Texture){0};
     gfx->detail.mapPath[0] = 0;
@@ -1709,7 +1710,23 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         }
         //ai: the opt-in image renderer requires a real cubemap, not the legacy dormant 2D load.
         gX_I1 ImageSkyReload = gfx->sky.visibleImageSky && !gfx->sky.skybox.wrapper.isSkybox;
-        if (strcmp(gfx->sky.skybox.wrapper.path, gfx->sky.skyboxPath) != 0 || ImageSkyReload) {
+        gX_I8 resolvedSky[sizeof(gfx->sky.skyboxResolved)] = {0};
+        gX_I32 skyResolve = gX_Path_ResolveOverride("texture",
+            gfx->sky.skyboxPath, resolvedSky, sizeof(resolvedSky));
+        const gX_I8 *wantedSky = skyResolve > 0
+            ? resolvedSky : gfx->sky.skyboxPath;
+        gX_I1 SkyPathChanged = strcmp(gfx->sky.skybox.wrapper.path,
+            gfx->sky.skyboxPath) != 0;
+        gX_I1 SkyResolvedChanged = strcmp(gfx->sky.skyboxResolved,
+            wantedSky) != 0;
+        if (getenv("GX_T_SKY_IDENTITY_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SKY_IDENTITY: source=%s wanted=%s resolved=%d "
+                "pathChanged=%d resolvedChanged=%d",
+                (const char *)gfx->sky.skyboxPath, (const char *)wantedSky,
+                skyResolve, (gX_I32)SkyPathChanged,
+                (gX_I32)SkyResolvedChanged);
+        if (SkyPathChanged || SkyResolvedChanged || ImageSkyReload) {
             if (gfx->sky.skybox.wrapper.loadingState.loaded)
                 gX_RendererGFX_Texture_Unload(&gfx->sky.skybox);
             snprintf(gfx->sky.skybox.wrapper.path, sizeof(gfx->sky.skybox.wrapper.path),
@@ -1720,6 +1737,8 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
                 gfx->sky.skybox.wrapper.skyboxLayout = 0;
             }
             gfx->sky.skybox.wrapper.loadingState.loadAsap = gfx->sky.skyboxPath[0] != 0;
+            snprintf(gfx->sky.skyboxResolved,
+                sizeof(gfx->sky.skyboxResolved), "%s", wantedSky);
         }
         gfx->common.cookieAtlasDirty = 1;
         gX_RendererGFX_TemporalHistory_Reset(&gfx->ssao.gtaoTemporal);

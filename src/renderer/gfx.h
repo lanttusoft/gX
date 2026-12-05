@@ -242,6 +242,9 @@ typedef struct gX_RendererGFX_Sky {
     gX_TextLine skyboxModelPath;
     //opencode: selected cubemap source path for GFX editor presets.
     gX_TextLine skyboxPath;
+    //ai: GX-I108 — resolved source identity; a changed asset root must reload
+    //    even when the preset spelling is unchanged.
+    gX_TextLine skyboxResolved;
     //ai: image background is opt-in and independent of lighting/capture sources.
     gX_I1 visibleImageSky;
 

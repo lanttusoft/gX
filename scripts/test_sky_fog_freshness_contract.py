@@ -36,6 +36,15 @@ class SkyFogFreshnessContract(unittest.TestCase):
         self.assertIn("GX_T_SKY_LUT_TOKEN_LEGACY", DRAW)
         self.assertIn("gfx_sky_state_token", DRAW)
 
+    def test_file_sky_resolved_identity(self):
+        gfx_h = (ROOT / "src/renderer/gfx.h").read_text()
+        schema = (ROOT / "src/renderer/gfx/schema.c").read_text()
+        self.assertIn("skyboxResolved", gfx_h)
+        self.assertIn("gX_Path_ResolveOverride(\"texture\"", schema)
+        self.assertIn("gfx->sky.skyboxResolved", schema)
+        self.assertIn("SkyResolvedChanged", schema)
+        self.assertIn("GX_T_SKY_IDENTITY_TRACE", schema)
+
     def test_water_age_one_uses_the_token(self):
         self.assertIn("gX_RendererGFX_Sky_LutFresh(water->gfxRef, 1)", WATER)
         self.assertIn("gX_RendererGFX_Sky_LutFresh", DRAW)
