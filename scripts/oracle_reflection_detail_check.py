@@ -103,6 +103,30 @@ def capture(directory, view, extra=None):
     return raw, log
 
 
+def capture_rejected_source(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = scene_environment(directory, "reflection_source", {
+        "GX_T_REFLECTION_SOURCE_MAP": "1",
+        "GX_T_REFLECTION_SOURCE_STATS": "1",
+        "GX_T_REFLECTION_SOURCE_TRACE": "1",
+        "GX_T_REFLECTION_SOURCE_FAIL_FRAME": str(FRAME),
+    })
+    result = audit.run_scene(
+        "--reflectrow", environment, width=WIDTH, height=HEIGHT, fps=None,
+        frames=FRAME + 2, timeout=180, check=False,
+        extra_args=("--preset", "2"))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log, encoding="utf-8")
+    require(result.returncode == 0,
+            f"rejected source capture exited {result.returncode}")
+    require(f"REFLECTION_SOURCE: frame={FRAME} accepted=0" in log,
+            "source-map rejection trace missing")
+    require("RT_DUMP: reflection_source" not in log,
+            "rejected source map was dumped")
+    require(not (directory / f"reflection_source_{FRAME:06d}.gxrt").exists(),
+            "rejected source-map file exists")
+
+
 def decode_hit_record(raw):
     state = np.rint(raw[:, :, 3]).astype(np.int32)
     return {
@@ -205,12 +229,15 @@ def main():
                     run / "source_first", "reflection_source", {
                         "GX_T_REFLECTION_SOURCE_MAP": "1",
                         "GX_T_REFLECTION_SOURCE_STATS": "1",
+                        "GX_T_REFLECTION_SOURCE_TRACE": "1",
                     })
                 source_repeat, _ = capture(
                     run / "source_repeat", "reflection_source", {
                         "GX_T_REFLECTION_SOURCE_MAP": "1",
                         "GX_T_REFLECTION_SOURCE_STATS": "1",
+                        "GX_T_REFLECTION_SOURCE_TRACE": "1",
                     })
+                capture_rejected_source(run / "source_reject")
                 if not np.array_equal(hit_first, hit_repeat):
                     failures.append("SSR hit record repeat is not exact")
                 if not np.array_equal(source_first, source_repeat):
@@ -238,6 +265,8 @@ def main():
                 failures.extend(source_failures)
                 if "REFLECTION_SOURCE_MAP:" not in source_log:
                     failures.append("reflection source stats trace missing")
+                if f"REFLECTION_SOURCE: frame={FRAME} accepted=1" not in source_log:
+                    failures.append("reflection source acceptance trace missing")
 
                 report = {
                     "fixture": "--reflectrow --preset 2",

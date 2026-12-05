@@ -736,6 +736,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             GX_GFX_RT_RELOAD(gfx, ssr.sourceMap);
             gfx->ssr.sourceMap.wrapper.width = maindata.renderWidth;
             gfx->ssr.sourceMap.wrapper.height = maindata.renderHeight;
+            gfx->ssr.sourceMapFrame = 0;
         }
         GX_GFX_RT_RELOAD(gfx, ssao.map);
         gfx->ssao.map.wrapper.width = maindata.renderWidth / 2;

@@ -1059,12 +1059,29 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_RHI_Uniform_Vec2(gfx->ssr.sourceMapResLoc,
                 (gX_F32)target->texture.width,
                 (gX_F32)target->texture.height);
-        gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)target->texture.width,
-            (gX_F32)target->texture.height);
+        const gX_I8 *failHook = getenv("GX_T_REFLECTION_SOURCE_FAIL_FRAME");
+        gX_I1 failFrame = failHook && failHook[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)failHook, NULL, 10);
+        gX_I1 accepted = 0;
+        if (!failFrame) {
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            accepted = gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)target->texture.width,
+                (gX_F32)target->texture.height);
+            accepted = accepted && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        }
     gX_Drawing_EndTexture();
     gX_GL_State_Pop();
-    if (getenv("GX_T_REFLECTION_SOURCE_STATS")) {
+    if (accepted)
+        gfx->ssr.sourceMapFrame = maindata.frameCount;
+    else
+        gfx->ssr.sourceMapFrame = 0;
+    if (getenv("GX_T_REFLECTION_SOURCE_TRACE") || !accepted)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "REFLECTION_SOURCE: frame=%llu accepted=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)accepted);
+    if (accepted && getenv("GX_T_REFLECTION_SOURCE_STATS")) {
         gX_U32 width = target->texture.width;
         gX_U32 height = target->texture.height;
         gX_U64 count = (gX_U64)width * (gX_U64)height;
@@ -1817,6 +1834,7 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         srcTarget = &gfx->ssr.map.wrapper.rt; haveTex = 1;
     } else if (!strcmp((const char *)name, "reflection_source")
         && gfx->ssr.sourceMapEnabled
+        && gfx->ssr.sourceMapFrame == maindata.frameCount
         && gfx->ssr.sourceMap.wrapper.loadingState.loaded) {
         //ai: GX-I190 slice 2a — frame-addressed raw source map (R=class,
         //    G=SSR confidence proxy, B=forward route tag, A=coverage).

@@ -95,6 +95,8 @@ typedef struct gX_RendererGFX_SSR {
     gX_I1       materialPass;
     //ai: GX-I165 — source-map resolve target/lifetime.
     gX_I1       sourceMapEnabled;
+    //ai: GX-I192 — only an accepted source-map draw may be exposed/dumped.
+    gX_U64      sourceMapFrame;
     //ai: GX-I155 — opt-in per-receiver local-probe fallback for SSR misses.
     gX_I1       probeFallbackEnabled;
     gX_RendererGFX_Shader sourceMapShader;

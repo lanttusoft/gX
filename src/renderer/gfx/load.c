@@ -216,6 +216,7 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.sourceMapOwnerLoc = -1;
     gfx->ssr.sourceMapHasOwnerLoc = -1;
     gfx->ssr.sourceMapFallbackLoc = -1;
+    gfx->ssr.sourceMapFrame = 0;
     for (gX_U32 pi = 0; pi < 4; pi++) {
         gfx->ssr.probeMapLoc[pi] = -1;
         gfx->ssr.probePosLoc[pi] = -1;

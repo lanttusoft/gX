@@ -114,6 +114,10 @@ class OracleReflectionContract(unittest.TestCase):
         self.assertIn("GX_T_SSRDEBUG", gate)
         self.assertIn("GX_RT_VIEW", gate)
         self.assertIn("GX_T_REFLECTION_SOURCE_MAP", gate)
+        self.assertIn("GX_T_REFLECTION_SOURCE_FAIL_FRAME", gate)
+        self.assertIn("capture_rejected_source", gate)
+        self.assertIn("sourceMapFrame", pipeline)
+        self.assertIn("GX_T_REFLECTION_SOURCE_FAIL_FRAME", pipeline)
 
 
 if __name__ == "__main__":
