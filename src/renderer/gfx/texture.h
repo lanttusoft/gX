@@ -39,6 +39,8 @@ typedef struct gX_RendererGFX_Texture {
     //    compatibility handle for model textureID/preset references.
     gX_I32 refCount;
     gX_U64 assetGeneration;
+    //ai: GX-I108 — a failed deferred load latches until the source changes.
+    gX_I1 loadFailed;
 } gX_RendererGFX_Texture;
 
 //opencode: consolidated — embeds RenderTexture_Wrapper instead of duplicating

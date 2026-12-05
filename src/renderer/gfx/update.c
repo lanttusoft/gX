@@ -2246,7 +2246,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_I32 levels = 1;
             while (((hizW >> levels) > 0) || ((hizH >> levels) > 0)) levels++;
             gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
-            gX_RHI_FBO prevRead = gX_RHI_GetReadFBO();
+            gX_RHI_FBO prevRead = gX_RHI_GetReadFBOResolved();
             gX_U32 hizTex = gX_RHI_Tex_CreateMipped2D(hizW, hizH,
                 levels, gX_RHI_R32F, "ssr_hiz");
             gX_U32 hizScratch = 0;

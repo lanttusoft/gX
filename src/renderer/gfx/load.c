@@ -594,7 +594,7 @@ gX_I0 gX_RendererGFX_MSAA_Create(gX_RendererGFX *gfx)
         return;
     }
     gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
-    gX_RHI_FBO prevRead = gX_RHI_GetReadFBO();
+    gX_RHI_FBO prevRead = gX_RHI_GetReadFBOResolved();
     gX_RHI_BindFBO(fbo);
     gX_RHI_FBO_AttachTexture(colorTex, gX_RHI_COLOR_ATTACHMENT0,
         gX_RHI_TEXTURE_2D_MULTISAMPLE);

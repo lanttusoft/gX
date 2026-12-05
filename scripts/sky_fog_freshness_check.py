@@ -82,6 +82,34 @@ def water_run(run, tag, legacy=False, edit=True):
     return routes, wraps
 
 
+def skybox_failure_run(run):
+    document = water_document()
+    document["state"].update({"ENABLE_SKYBOX": True})
+    document["sky"].update({
+        "visibleImageSky": True,
+        "skyboxPath": "texture/skybox/missing_gate_asset.png",
+    })
+    preset = run / "skybox_failure.json"
+    preset.write_text(json.dumps(document))
+    environment = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_T_SKY_IDENTITY_TRACE": "1",
+    }
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(environment, clean=True),
+        width=320, height=240, frames=8, timeout=120, check=True,
+        extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (run / "skybox_failure.log").write_text(log)
+    attempts = log.count("TEXTURE: skybox load failed")
+    if attempts != 1:
+        raise RuntimeError(
+            f"failed skybox was attempted {attempts} times, expected 1")
+    return attempts
+
+
 def fog_run(run, tag, extra=None):
     environment = {
         "GX_FIXED_DT": "0.0166666667",
@@ -126,6 +154,7 @@ def main():
             legacy, legacy_wrap = water_run(run, "water_legacy", legacy=True)
             static, static_wrap = water_run(run, "water_static", edit=False)
             fog_fresh, fog_produced, fog_accepts = fog_run(run, "fog_current")
+            skybox_attempts = skybox_failure_run(run)
         fog_reject_fresh, fog_reject_produced, fog_reject_accepts = fog_run(
             run, "fog_reject",
             {"GX_T_FOG_LUT_DRAW_REJECT": str(FOG_FRAME)})
@@ -195,7 +224,8 @@ def main():
               f"legacy={sorted(legacy[WATER_FRAME])} "
               f"fog={fog_fresh[FOG_FRAME]}->{fog_fresh[FOG_RECOVERY]} "
               f"reject={fog_reject_fresh[FOG_FRAME]}->"
-              f"{fog_reject_fresh[FOG_RECOVERY]}")
+              f"{fog_reject_fresh[FOG_RECOVERY]} "
+              f"skybox_attempts={skybox_attempts}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"SKY_FOG_FRESHNESS_CHECK: FAIL — {error}", file=sys.stderr)

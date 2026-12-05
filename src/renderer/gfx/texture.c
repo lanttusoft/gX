@@ -368,6 +368,7 @@ gX_I32 gX_RendererGFX_Texture_Init(gX_RendererGFX_Texture *texture) {
     texture->wrapper.loadingState.reload = false;
     texture->refCount = 1;
     texture->assetGeneration = 1;
+    texture->loadFailed = 0;
     return 0;
 }
 
@@ -376,9 +377,20 @@ gX_I32 gX_RendererGFX_Texture_Load(gX_RendererGFX_Texture *texture) {
         texture->wrapper.texture = gX_Texture_Load_Cubemap(texture->wrapper.path,texture->wrapper.skyboxLayout);
         //ai: failed cubemap loads must remain unavailable to the image background.
         texture->wrapper.loadingState.loaded = texture->wrapper.texture.id > 0;
+        texture->loadFailed = texture->wrapper.loadingState.loaded ? 0 : 1;
+        if (texture->loadFailed) {
+            //ai: GX-I108 — latch the failure. Retrying the same missing file
+            //    every update only repeats the error; a source/path edit
+            //    raises loadAsap again and retries deliberately.
+            texture->wrapper.loadingState.loadAsap = 0;
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "TEXTURE: skybox load failed path=%s (retry on source change)",
+                texture->wrapper.path);
+        }
         return texture->wrapper.loadingState.loaded ? 0 : -1;
     }
     else { texture->wrapper.texture = gX_Texture_Load(texture->wrapper.path); }
+    texture->loadFailed = 0;
     texture->wrapper.loadingState.loaded = true;
     return 0;
 }
@@ -498,7 +510,7 @@ static gX_I1 gX_RendererGFX_RT_IsUsable(
     //    read and draw bindings separately so a split read/draw caller is not
     //    silently collapsed to the draw binding.
     gX_RHI_FBO previousDraw = gX_RHI_GetDrawFBOResolved();
-    gX_RHI_FBO previousRead = gX_RHI_GetReadFBO();
+    gX_RHI_FBO previousRead = gX_RHI_GetReadFBOResolved();
     gX_RHI_BindFBO((gX_RHI_FBO)rt->id);
     gX_I1 complete = gX_RHI_FBO_IsComplete();
     gX_RHI_BindDrawFBO(previousDraw);

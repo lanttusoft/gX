@@ -44,6 +44,12 @@ class SkyFogFreshnessContract(unittest.TestCase):
         self.assertIn("gfx->sky.skyboxResolved", schema)
         self.assertIn("SkyResolvedChanged", schema)
         self.assertIn("GX_T_SKY_IDENTITY_TRACE", schema)
+        texture = (ROOT / "src/renderer/gfx/texture.c").read_text()
+        self.assertIn("texture->loadFailed =", texture)
+        self.assertIn("retry on source change", texture)
+        gate = (ROOT / "scripts/sky_fog_freshness_check.py").read_text()
+        self.assertIn("skybox_failure_run", gate)
+        self.assertIn("expected 1", gate)
 
     def test_water_age_one_uses_the_token(self):
         self.assertIn("gX_RendererGFX_Sky_LutFresh(water->gfxRef, 1)", WATER)

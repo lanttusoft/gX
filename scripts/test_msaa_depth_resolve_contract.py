@@ -76,7 +76,8 @@ class MsaaDepthResolveContract(unittest.TestCase):
         self.assertIn("&gfx->bloom.hdrScene.wrapper.rt, 1", block)
 
     def test_failed_color_clears_and_rejects_stale_scene(self):
-        for token in ("GX_T_MSAA_COLOR_FAIL_FRAME",
+        for token in ("gX_RHI_GetReadFBOResolved",
+                      "GX_T_MSAA_COLOR_FAIL_FRAME",
                       "GX_T_MSAA_COLOR_CLEAR_FAIL",
                       "GX_T_MSAA_DEPTH_FAIL_FRAME",
                       "scene color cleared", "return colorOk",
