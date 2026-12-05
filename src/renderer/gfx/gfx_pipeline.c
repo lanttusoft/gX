@@ -1845,6 +1845,12 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         //    G=SSR confidence proxy, B=forward route tag, A=coverage).
         srcTex = gfx->ssr.sourceMap.wrapper.rt.texture;
         srcTarget = &gfx->ssr.sourceMap.wrapper.rt; haveTex = 1;
+    } else if (!strcmp((const char *)name, "glass_record")
+        && gfx->debugVis.glassRecordFrame == maindata.frameCount
+        && gfx->debugVis.glassRecord.wrapper.loadingState.loaded) {
+        //ai: GX-I192 — frame-addressed isolated glass interface record.
+        srcTex = gfx->debugVis.glassRecord.wrapper.rt.texture;
+        srcTarget = &gfx->debugVis.glassRecord.wrapper.rt; haveTex = 1;
     } else if (!strcmp((const char *)name, "normal")
         && gfx->ssr.normalMap.wrapper.loadingState.loaded) {
         //opencode: SSR normal-buffer inspector (default-on evaluation
@@ -2190,6 +2196,7 @@ static gX_I0 Pass_AuditTargets(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     Pass_AuditTarget((const gX_I8 *)"ssr.fogLut", &gfx->ssr.fogLut);
     Pass_AuditTarget((const gX_I8 *)"velocity.map", &gfx->velocity.map);
     Pass_AuditTarget((const gX_I8 *)"debugVis.refractionBg", &gfx->debugVis.refractionBg);
+    Pass_AuditTarget((const gX_I8 *)"debugVis.glassRecord", &gfx->debugVis.glassRecord);
     Pass_AuditTarget((const gX_I8 *)"csm.map", &gfx->csm.map);
     Pass_AuditTarget((const gX_I8 *)"taa.history", &gfx->taa.historyMap);
     Pass_AuditTarget((const gX_I8 *)"taa.resolve", &gfx->taa.resolveMap);

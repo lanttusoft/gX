@@ -53,7 +53,8 @@ def source_checks():
         raise RuntimeError('Opaque pass no longer excludes post-capture models through the predicate')
     if 'if (!gfx_glass_post_capture(modelPtrs[mi].params.enableRefraction' not in draw:
         raise RuntimeError('Transparent admission no longer uses the shared predicate')
-    if 'model->params.enableRefraction && gfx->debugVis.refractionReady' not in model:
+    if ('gfx->state.glassRecordPass' not in model
+            or 'gfx->debugVis.refractionReady' not in model):
         raise RuntimeError('Refraction sampling lost phase-local capture readiness')
     if ('gfx->debugVis.refractionReady = false;' not in pipeline
             and 'gfx->debugVis.refractionReady = false;' not in draw):
@@ -63,6 +64,8 @@ def source_checks():
         raise RuntimeError('Refraction copy reverted to shader/alpha-blended texture drawing')
     if 'GX_T_REFRACTION_BLIT_FAIL' not in copy_block:
         raise RuntimeError('Refraction copy lost its rejection control')
+    if 'GX_T_REFRACTION_BLIT_FAIL_FRAME' not in copy_block:
+        raise RuntimeError('Refraction copy lost its frame-local rejection control')
     if 'blitOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;' not in copy_block:
         raise RuntimeError('Refraction copy no longer checks blit acceptance')
     if 'if (blitOk)' not in copy_block or 'refractionReady = true;' not in copy_block:

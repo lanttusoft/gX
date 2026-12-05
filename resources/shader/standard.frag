@@ -432,7 +432,9 @@ uniform float cameraFov;
 
 out vec4 finalColor;
 layout(location = 1) out float outRoughness; //opencode: per-pixel roughness for SSR
-//ai: GX-I190 slice 2b — RGB interface depth/direction, A = TIR/clamp state.
+//ai: GX-I190 slice 2b — RGB interface depth/direction. A = integer
+//    TIR/clamp state plus a 0.25/0.75 background-color parity marker; zero is
+//    the unambiguous absent record.
 vec4 gX_GlassDebugRecord = vec4(0.0);
 
 struct Positions {
@@ -1438,6 +1440,13 @@ void refraction(inout vec4 color, in vec3 normal, inout Positions pos,
     uv = clamp(unclampedUv, 0.0, 1.0);
     
     vec3 refractColor = texture(bgTex, uv).rgb;
+    if (glassDebug == 1) {
+        //ai: GX-I192 — fractional alpha witnesses the accepted background
+        //    sample without stealing a record channel; 0 = no parity.
+        float bgParity = abs(refractColor.r - refractColor.b) < 0.05
+            ? 0.0 : (refractColor.r > refractColor.b ? 0.25 : 0.75);
+        gX_GlassDebugRecord.a += bgParity;
+    }
     if (colorTransmission == 1) {
         vec3 tint = mix(vec3(1.0), clamp(transmissionTint, 0.0, 1.0),
             clamp(transmissionTintStrength, 0.0, 1.0));
@@ -1643,6 +1652,11 @@ void main() {
     float ssrOutputAlpha = (receiveSSR == 1) ? 0.5 : 2.0;
     finalColor = vec4(color.rgb, (blendOpacity < 0.999) ? color.a : ssrOutputAlpha);
     if (roughnessAlpha == 1) finalColor.a = ssrOutputAlpha;
+    //ai: GX-I192 — the compatibility program publishes the same isolated
+    //    record, and an absent record writes an explicit zero.
+    if (glassDebug == 1)
+        finalColor = gX_GlassDebugRecord.a > 0.5
+            ? gX_GlassDebugRecord : vec4(0.0);
     outRoughness = 0.5;
 }
 #else
@@ -2498,9 +2512,10 @@ void main() {
     //ai: GX-I173 — raw direction/alpha sentinel for the HDR seam witness.
     if (curvedDirDebug == 1 && gX_CurvedDirDebugValid == 1)
         finalColor = vec4(gX_CurvedDirDebugColor, 0.321);
-    //ai: GX-I190 slice 2b — glass record overrides beauty only in the
-    //    explicit debug arm, after the roughness-alpha repair pass.
-    if (glassDebug == 1 && gX_GlassDebugRecord.a > 0.5)
-        finalColor = gX_GlassDebugRecord;
+    //ai: GX-I192 — the record pass owns a cleared distinct target; absent
+    //    fragments write zero instead of leaking beauty alpha.
+    if (glassDebug == 1)
+        finalColor = gX_GlassDebugRecord.a > 0.5
+            ? gX_GlassDebugRecord : vec4(0.0);
 }
 #endif // GX_GLFW_FRAG

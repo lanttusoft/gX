@@ -778,6 +778,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         GX_GFX_RT_RELOAD(gfx, debugVis.refractionBg);
         gfx->debugVis.refractionBg.wrapper.width = maindata.renderWidth;
         gfx->debugVis.refractionBg.wrapper.height = maindata.renderHeight;
+        if (gX_RendererGFX_GlassRecordAdmitted()) {
+            GX_GFX_RT_RELOAD(gfx, debugVis.glassRecord);
+            gfx->debugVis.glassRecord.wrapper.width = maindata.renderWidth;
+            gfx->debugVis.glassRecord.wrapper.height = maindata.renderHeight;
+        }
+        gfx->debugVis.glassRecordFrame = 0;
         GX_GFX_RT_RELOAD(gfx, sceneColorLDR);
         gfx->sceneColorLDR.wrapper.width = maindata.renderWidth;
         gfx->sceneColorLDR.wrapper.height = maindata.renderHeight;
@@ -2306,6 +2312,8 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     if (gfx->reflection.planarOwnerEnabled)
         gX_RendererGFX_RenderTexture_Update(&gfx->reflection.planarOwner);
     gX_RendererGFX_RenderTexture_Update(&gfx->debugVis.refractionBg);
+    if (gX_RendererGFX_GlassRecordAdmitted())
+        gX_RendererGFX_RenderTexture_Update(&gfx->debugVis.glassRecord);
     if (gfx->state.ENABLE_SSAO) {
         gX_RendererGFX_Shader_Update(&gfx->ssao.gtaoShader, gfx); //opencode: v0.3-M2
         gX_RendererGFX_Shader_Update(&gfx->ssao.gtaoAccumShader, gfx);

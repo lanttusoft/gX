@@ -935,6 +935,11 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
 
     GX_GFX_RT_INIT_HDR(gfx, debugVis.refractionBg);
     gfx->debugVis.refractionBg.colorOnly = 1;
+    //ai: GX-I192 — allocate the isolated record target only in the opt-in arm.
+    GX_GFX_RT_INIT_HDR(gfx, debugVis.glassRecord);
+    gfx->debugVis.glassRecord.wrapper.loadingState.loadAsap =
+        gX_RendererGFX_GlassRecordAdmitted();
+    gfx->debugVis.glassRecordFrame = 0;
 
     //opencode: motion blur
     gfx->motionBlur.enable = true;
@@ -1320,6 +1325,7 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     GX_GFX_RT_UNLOAD(gfx, ssao.blurMap);
     GX_GFX_RT_UNLOAD(gfx, contact.map); //opencode: contact shadows (spike 1)
     GX_GFX_RT_UNLOAD(gfx, debugVis.refractionBg);
+    GX_GFX_RT_UNLOAD(gfx, debugVis.glassRecord);
     GX_GFX_RT_UNLOAD(gfx, sceneColorLDR);
     gX_RendererGFX_ViewportGrid_Unload(gfx);
     //opencode: dynamic cubemap cleanup

@@ -5433,13 +5433,18 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
 {
     gfx->debugVis.refractionReady = false;
+    gfx->debugVis.glassRecordFrame = 0;
     gX_RenderTexture *transparentTarget = gX_RendererGFX_Feature_SceneColorTarget(gfx);
     if (!transparentTarget) return;
-    gX_I1 glassDebug = 0;
-#ifndef GX_LEAN_RELEASE
-    const gX_I8 *glassDebugHook = getenv("GX_T_GLASS_DEBUG");
-    glassDebug = glassDebugHook && glassDebugHook[0] == '1' ? 1 : 0;
-#endif
+    gX_I1 glassDebug = gX_RendererGFX_GlassRecordAdmitted();
+    gX_RendererGFX_RenderTexture *glassRecord = &gfx->debugVis.glassRecord;
+    gX_I1 glassRecordLoaded = glassDebug
+        && glassRecord->wrapper.loadingState.loaded
+        && glassRecord->wrapper.rt.id != 0
+        && glassRecord->wrapper.rt.texture.id != 0
+        && glassRecord->wrapper.rt.depth.id != 0
+        && glassRecord->wrapper.rt.texture.width == (gX_U32)maindata.renderWidth
+        && glassRecord->wrapper.rt.texture.height == (gX_U32)maindata.renderHeight;
 
     //opencode: refractive/transparent pass — depth-sorted back-to-front
     {
@@ -5474,7 +5479,12 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
 #ifndef GX_LEAN_RELEASE
                 const gX_I8 *refractionFail =
                     getenv("GX_T_REFRACTION_BLIT_FAIL");
-                gX_I1 forceFail = refractionFail && refractionFail[0] == '1';
+                const gX_I8 *refractionFailFrame =
+                    getenv("GX_T_REFRACTION_BLIT_FAIL_FRAME");
+                gX_I1 forceFail = (refractionFail && refractionFail[0] == '1')
+                    || (refractionFailFrame && refractionFailFrame[0]
+                        && maindata.frameCount == (gX_U64)strtoull(
+                            (const char *)refractionFailFrame, NULL, 10));
                 while (!forceFail && gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
 #endif
                 gX_I1 blitOk = 0;
@@ -5565,11 +5575,107 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             }
         }
 
-        // Draw transparent models back-to-front. The debug arm also proves the
-        // rejected-copy state: no glass record may be produced without a
-        // current pre-glass capture.
-        if (transparentCount > 0
-            && (!glassDebug || gfx->debugVis.refractionReady))
+        //ai: GX-I192 — the record is a private cleared target. A rejected
+        //    pre-glass copy leaves it at the unambiguous zero record, while
+        //    ordinary transparency still draws below.
+        gX_I1 recordAccepted = 0;
+        gX_U32 recordDraws = 0;
+        if (glassRecordLoaded)
+        {
+            gX_I1 prevScissor = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+            if (prevScissor) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            gX_Drawing_BeginTexture(glassRecord->wrapper.rt);
+                gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+                gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT);
+            gX_Drawing_EndTexture();
+            gX_I1 recordClear = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            gX_I1 recordDepth = 1;
+            if (recordClear && gfx->debugVis.refractionReady)
+            {
+                gX_I32 Read = 0, Draw = 0;
+                gX_RHI_GetIntegerv(gX_RHI_READ_FRAMEBUFFER_BINDING, &Read);
+                gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &Draw);
+                gX_RHI_BindReadFBO(gfx->bloom.hdrScene.wrapper.rt.id);
+                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_RHI_BindDrawFBO(glassRecord->wrapper.rt.id);
+                gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+                gX_I1 complete = gX_RHI_FBO_IsComplete();
+                gX_U32 Width = gfx->bloom.hdrScene.wrapper.rt.texture.width;
+                gX_U32 Height = gfx->bloom.hdrScene.wrapper.rt.texture.height;
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                gX_RHI_Blit(gfx->bloom.hdrScene.wrapper.rt.id,
+                    glassRecord->wrapper.rt.id, 0, 0, Width, Height,
+                    0, 0, Width, Height, gX_RHI_DEPTH_BUFFER_BIT,
+                    gX_RHI_NEAREST);
+                recordDepth = complete
+                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                gX_RHI_BindDrawFBO((gX_U32)Draw);
+                gX_RHI_BindReadFBO((gX_U32)Read);
+            }
+            gX_I1 recordDrawOk = 1;
+            if (recordClear && recordDepth && gfx->debugVis.refractionReady
+                && transparentCount > 0)
+            {
+                gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
+                gX_I1 prevDepthMask = 1;
+                gX_I1 prevDepthTest = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
+                gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &prevDepthMask);
+                gX_I32 prevSrc, prevDst, prevEq, prevSrcA, prevDstA;
+                gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevSrc);
+                gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevDst);
+                gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevEq);
+                gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_ALPHA, &prevSrcA);
+                gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_ALPHA, &prevDstA);
+                gX_RHI_Enable(gX_RHI_BLEND);
+                gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ZERO,
+                    gX_RHI_ONE, gX_RHI_ZERO);
+                gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+                gfx->state.glassRecordPass = 1;
+                while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                gX_Drawing_BeginTexture(glassRecord->wrapper.rt);
+                    gX_Drawing_Begin3D(camera.render3D);
+                    gX_RHI_Depth_Write(0);
+                    for (gX_U32 ti = 0; ti < transparentCount; ti++)
+                    {
+                        gX_U32 mi = transparentIndices[ti];
+                        if (!modelPtrs[mi].params.enableRefraction) continue;
+                        gX_RendererGFX_Model_Draw(&modelPtrs[mi], gfx, false);
+                        recordDraws++;
+                    }
+                    gX_Drawing_End3D();
+                gX_Drawing_EndTexture();
+                gfx->state.glassRecordPass = 0;
+                recordDrawOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                gX_RHI_Blend_Equation((gX_U32)prevEq);
+                gX_RHI_Blend_Func_Separate((gX_U32)prevSrc,
+                    (gX_U32)prevDst, (gX_U32)prevSrcA, (gX_U32)prevDstA);
+                gX_RHI_Depth_Write(prevDepthMask);
+                if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
+                if (!prevBlend) gX_RHI_Disable(gX_RHI_BLEND);
+            }
+            recordAccepted = recordClear && recordDepth && recordDrawOk;
+            if (recordAccepted)
+                gfx->debugVis.glassRecordFrame = maindata.frameCount;
+            if (getenv("GX_T_GLASS_RECORD_TRACE") || !recordAccepted)
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "GLASS_RECORD: frame=%llu copy=%d clear=%d depth=%d "
+                    "draws=%u transparent=%u accepted=%d",
+                    (unsigned long long)maindata.frameCount,
+                    (gX_I32)gfx->debugVis.refractionReady,
+                    (gX_I32)recordClear, (gX_I32)recordDepth,
+                    recordDraws, transparentCount, (gX_I32)recordAccepted);
+            if (prevScissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+        }
+        else if (glassDebug)
+        {
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "GLASS_RECORD: frame=%llu loaded=0 transparent=%u accepted=0",
+                (unsigned long long)maindata.frameCount, transparentCount);
+        }
+
+        // Draw transparent models back-to-front.
+        if (transparentCount > 0)
         {
             gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
             gX_I1 prevDepthMask = 1;
@@ -5583,15 +5689,11 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_ALPHA, &prevBlendSrcA);
             gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_ALPHA, &prevBlendDstA);
             gX_RHI_Enable(gX_RHI_BLEND);
-            //ai: the debug record carries state in alpha, so replace rather
-            //    than alpha-blend it; depth testing still clips glass.
-            if (glassDebug)
-                gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ZERO,
-                    gX_RHI_ONE, gX_RHI_ZERO);
-            else
-                gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA,
-                    gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA,
-                    gX_RHI_ONE_MINUS_SRC_ALPHA);
+            //ai: the isolated record owns the replace policy; beauty keeps
+            //    ordinary alpha blending even in the debug arm.
+            gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA,
+                gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA,
+                gX_RHI_ONE_MINUS_SRC_ALPHA);
             gX_RHI_Depth_Write(0);
 
             gX_RHI_Enable(gX_RHI_DEPTH_TEST);

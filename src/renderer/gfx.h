@@ -117,6 +117,8 @@ typedef struct gX_RendererGFX_State {
     //   rewrites hdrScene alpha with roughness; standard.frag emits
     //   ssrRoughness while keeping pass-1 coverage).
     gX_I1   transparentRoughnessPass;
+    //ai: GX-I192 — draw only the isolated glass interface record this pass.
+    gX_I1   glassRecordPass;
 
     //opencode: rim/back lighting — view-dependent edge glow
     gX_I1   ENABLE_RIM;          // 0 = off, 1 = on

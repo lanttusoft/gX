@@ -35,31 +35,47 @@ class OracleGlassContract(unittest.TestCase):
 
     def test_debug_record_decode(self):
         image = np.zeros((2, 2, 4), dtype=np.float32)
-        image[0, 0] = (6.5 / detail.FAR, 0.5, 0.5, 1.0)
-        image[0, 1] = (6.5 / detail.FAR, 0.75, 0.25, 2.0)
+        image[0, 0] = (6.5 / detail.FAR, 0.5, 0.5, 1.25)
+        image[0, 1] = (6.5 / detail.FAR, 0.75, 0.25, 2.75)
         image[1, 0] = (0.0, 0.0, 0.0, 0.0)
-        image[1, 1] = (6.5 / detail.FAR, 0.5, 0.5, 3.0)
+        image[1, 1] = (6.5 / detail.FAR, 0.5, 0.5, 3.25)
         record = detail.decode(image)
         self.assertAlmostEqual(float(record["depth"][0, 0]), 6.5)
         self.assertTrue(np.allclose(record["direction"][0, 1],
                                     (0.5, -0.5)))
         self.assertEqual(record["state"].tolist(),
                          [[1, 2], [0, 3]])
+        self.assertTrue(np.allclose(record["marker"],
+                                    [[0.25, 0.75], [0.0, 0.25]]))
 
     def test_glass_debug_seams_are_owned(self):
         shader = (ROOT / "resources/shader/standard.frag").read_text()
+        debug = (ROOT / "src/renderer/gfx/debug_vis.h").read_text()
         draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
         model = (ROOT / "src/renderer/gfx/model.c").read_text()
+        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
         gate = (ROOT / "scripts/oracle_glass_detail_check.py").read_text()
-        for token in ("glassDebug", "gX_GlassDebugRecord",
-                      "unclampedUv", "interfaceDepth"):
+        for token in ("glassDebug", "gX_GlassDebugRecord", "bgParity",
+                      "unclampedUv", "interfaceDepth",
+                      "gX_GlassDebugRecord.a > 0.5", "vec4(0.0)"):
             self.assertIn(token, shader)
-        for token in ("GX_T_GLASS_DEBUG", "gX_RHI_ClearColor",
-                      "gX_RHI_ONE, gX_RHI_ZERO"):
+        for token in ("GX_T_GLASS_DEBUG", "glassRecord",
+                      "glassRecordFrame"):
+            self.assertIn(token, debug)
+        for token in ("gX_RHI_ClearColor(0.0f, 0.0f, 0.0f, 0.0f)",
+                      "gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT)",
+                      "gX_RHI_DEPTH_BUFFER_BIT",
+                      "glassRecordFrame = maindata.frameCount",
+                      "GX_T_REFRACTION_BLIT_FAIL_FRAME",
+                      "GLASS_RECORD: frame=", "transparent=%u"):
             self.assertIn(token, draw)
-        self.assertIn("glassDebugLoc", model)
-        self.assertIn("GX_T_REFRACTION_BLIT_FAIL", gate)
-        self.assertIn("rejected", gate)
+        for token in ("glassRecordPass", "gX_RHI_ONE, gX_RHI_ZERO"):
+            self.assertIn(token, model)
+        for token in ("glass_record", "glassRecordFrame == maindata.frameCount"):
+            self.assertIn(token, pipeline)
+        for token in ("GX_T_REFRACTION_BLIT_FAIL_FRAME", "glass_record",
+                      "parity", "rejected_zero", "edge"):
+            self.assertIn(token, gate)
 
 
 if __name__ == "__main__":

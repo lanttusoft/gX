@@ -2485,7 +2485,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.enableRefractionLoc,
             model->params.enableRefraction && gfx->debugVis.refractionReady);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.glassDebugLoc,
-            gfx_glass_debug_enabled() && model->params.enableRefraction
+            gfx_glass_debug_enabled() && gfx->state.glassRecordPass
+                && model->params.enableRefraction
                 && gfx->debugVis.refractionReady);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.refractiveIndexLoc, model->params.refractiveIndex);
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.colorTransmissionLoc,
@@ -2660,7 +2661,10 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             //opencode: M1 - roughness-alpha repair pass keeps RGB and
             //   replaces alpha (the per-material default below would
             //   clobber the pass blend funcs set by Draw_Transparent).
-            if (gfx && gfx->state.transparentRoughnessPass)
+            if (gfx && gfx->state.glassRecordPass)
+                gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ZERO,
+                    gX_RHI_ONE, gX_RHI_ZERO);
+            else if (gfx && gfx->state.transparentRoughnessPass)
                 gX_RHI_Blend_Func_Separate(gX_RHI_ZERO, gX_RHI_ONE,
                     gX_RHI_ONE, gX_RHI_ZERO);
             else
@@ -2670,6 +2674,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             blendWasEnabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
             gX_RHI_Disable(gX_RHI_BLEND);
         }
+        if (gfx && gfx->state.glassRecordPass)
+            gX_RHI_Depth_Write(0);
         
         //opencode: per-model texture binding via textureID[]/texturePurpose[] arrays
         for (int i = 0; i < gX_GFX_MODEL_TEXTURE_SLOTS; i++) {
@@ -3182,7 +3188,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
 
         //opencode: hardware instancing — draw N copies with per-instance transforms
         if (!depthMode && gfx && gX_GL.hasInstancing
-            && gfx->state.ENABLE_INSTANCING && model->params.instanceCount > 0) {
+            && gfx->state.ENABLE_INSTANCING && model->params.instanceCount > 0
+            && !gfx->state.glassRecordPass) {
             gX_U32 n = model->params.instanceCount;
             if (n > 64) {
                 gX_TraceLog_GFX(gX_LOG_WARNING, "instanceCount %u clamped to 64 (shader uniform array limit)",
@@ -3349,7 +3356,10 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             }
             if (needBlend && !blendOn) {
                 gX_RHI_Enable(gX_RHI_BLEND);
-                if (gfx && gfx->state.transparentRoughnessPass)
+                if (gfx && gfx->state.glassRecordPass)
+                    gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ZERO,
+                        gX_RHI_ONE, gX_RHI_ZERO);
+                else if (gfx && gfx->state.transparentRoughnessPass)
                     gX_RHI_Blend_Func_Separate(gX_RHI_ZERO, gX_RHI_ONE,
                         gX_RHI_ONE, gX_RHI_ZERO);
                 else
@@ -3357,8 +3367,10 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gX_RHI_Depth_Write(0);
                 blendOn = 1;
             } else if (!needBlend && blendOn) {
-                if (!pBlend) gX_RHI_Disable(gX_RHI_BLEND);
-                if (pDepthMask) gX_RHI_Depth_Write(1);
+                if (!pBlend && !(gfx && gfx->state.glassRecordPass))
+                    gX_RHI_Disable(gX_RHI_BLEND);
+                if (pDepthMask && !(gfx && gfx->state.glassRecordPass))
+                    gX_RHI_Depth_Write(1);
                 blendOn = 0;
             }
             //ai: driver-safe sun-depth alpha cutout. Resolve the material
@@ -3397,11 +3409,15 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_RendererGFX_Model_MeshSkinning(model,
                 depthMode ? g_depthSkinningSwitchLoc
                           : rshader->locations.gX_UseSkinningLoc, mi);
+            if (gfx && gfx->state.glassRecordPass)
+                gX_RHI_Depth_Write(0);
             gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform);
         }
         if (blendOn) {
-            if (!pBlend) gX_RHI_Disable(gX_RHI_BLEND);
-            if (pDepthMask) gX_RHI_Depth_Write(1);
+            if (!pBlend && !(gfx && gfx->state.glassRecordPass))
+                gX_RHI_Disable(gX_RHI_BLEND);
+            if (pDepthMask && !(gfx && gfx->state.glassRecordPass))
+                gX_RHI_Depth_Write(1);
         }
         } //opencode: end of non-instancing else block
         //opencode: restore polygon mode in BOTH branches — the instancing branch
@@ -3418,7 +3434,10 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //opencode: restore GL state after blending
         if (blendingThisDraw) {
             if (!blendWasEnabled) gX_RHI_Disable(gX_RHI_BLEND);
-            if (depthMaskWas) gX_RHI_Depth_Write(1);
+            if (gfx && gfx->state.glassRecordPass)
+                gX_RHI_Depth_Write(0);
+            else if (depthMaskWas)
+                gX_RHI_Depth_Write(1);
         }
         if (model->params.doubleSided) {
             if (cullWas) {

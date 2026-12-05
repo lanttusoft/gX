@@ -32,6 +32,8 @@
 extern "C" {
 #endif
 
+#include <stdlib.h>
+
 #include "../../common/types.h"
 #include "../../wrappers/wrappers.h"
 #include "texture.h"
@@ -43,7 +45,22 @@ typedef struct gX_RendererGFX_DebugVis {
     gX_RendererGFX_RenderTexture refractionBg;
     //ai: transient, valid only after the current pre-glass copy and during its draw phase.
     gX_I1 refractionReady;
+    //ai: GX-I192 — opt-in glass interface record lives in its own cleared
+    //    target, never in beauty. The frame stamp admits only a current view.
+    gX_RendererGFX_RenderTexture glassRecord;
+    gX_U64 glassRecordFrame;
 } gX_RendererGFX_DebugVis;
+
+//ai: the glass-record target and pass are opt-in and absent from Lean builds.
+static inline gX_I1 gX_RendererGFX_GlassRecordAdmitted(gX_I0)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_GLASS_DEBUG");
+    return (hook && hook[0] == '1') ? 1 : 0;
+#else
+    return 0;
+#endif
+}
 
 #ifdef __cplusplus
 }

@@ -10,6 +10,7 @@
 """Compare glass interface depth/direction against an analytic CPU sphere."""
 
 import argparse
+import copy
 import json
 import math
 from pathlib import Path
@@ -22,6 +23,7 @@ import audit_common as audit
 import glass_refraction_check as glass
 import oracle_cpu_path as oracle
 import oracle_surface_detail_check as detail
+from gfx_buffer_audit import read_dump
 
 
 WIDTH = 800
@@ -38,6 +40,9 @@ DIRECTION_MAX_DEG = 6.0
 MATCH_DEPTH_REL = 1.0e-2
 MATCH_DIRECTION_DEG = 15.0
 VALID_STATES = (1, 2, 3)
+MIN_PARITY_PIXELS = 100
+MIN_PARITY_AGREEMENT = 0.95
+MIN_EDGE_CLAMPED = 1000
 
 
 def require(condition, message):
@@ -90,13 +95,15 @@ def read_hdr(path):
 
 
 def decode(image):
-    state = np.rint(image[:, :, 3]).astype(np.int32)
+    alpha = image[:, :, 3].astype(np.float64)
+    state = np.floor(alpha + 1.0e-6).astype(np.int32)
     return {
         "depth": image[:, :, 0] * FAR,
         "direction": np.stack((
             (image[:, :, 1] - 0.5) * 2.0,
             (image[:, :, 2] - 0.5) * 2.0), axis=2),
         "state": state,
+        "marker": alpha - state,
     }
 
 
@@ -104,20 +111,21 @@ def capture(directory, preset, fail_blit=False):
     directory.mkdir(parents=True, exist_ok=True)
     source = directory / "input.json"
     source.write_text(json.dumps(preset))
-    dump = directory / "glass.bin"
-    if dump.exists():
-        dump.unlink()
+    dump_dir = directory / "rt"
+    dump_dir.mkdir(exist_ok=True)
     hooks = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_T_GLASS_DEBUG": "1",
         "GX_T_REFRACTION_TRACE": "1",
-        "GX_T_HDRDUMP": "1",
-        "GX_HDRDUMP_FRAME": str(FRAME),
-        "GX_HDRDUMP_PATH": str(dump),
+        "GX_T_GLASS_RECORD_TRACE": "1",
+        "GX_RT_VIEW": "glass_record",
+        "GX_RT_DUMP_DIR": str(dump_dir),
+        "GX_RT_DUMP_FRAME": str(FRAME),
+        "GX_RT_DUMP_COUNT": "1",
     }
     if fail_blit:
-        hooks["GX_T_REFRACTION_BLIT_FAIL"] = "1"
+        hooks["GX_T_REFRACTION_BLIT_FAIL_FRAME"] = str(FRAME)
     result = audit.run_scene(
         "--gfx", audit.scene_env(hooks, clean=True),
         width=WIDTH, height=HEIGHT, fps=None, frames=FRAME + 1,
@@ -133,8 +141,79 @@ def capture(directory, preset, fail_blit=False):
     accepted = 0 if fail_blit else 1
     require(f"REFRACTION_BG: frame={FRAME} accepted={accepted}" in log,
             "pre-glass copy acceptance trace missing")
+    if fail_blit:
+        require(any(f"REFRACTION_BG: frame={frame} accepted=1" in log
+                    for frame in range(1, FRAME)),
+                "rejected-copy arm was not preceded by an accepted frame")
+        require(f"GLASS_RECORD: frame={FRAME} copy=0 clear=1 depth=1 "
+                "draws=0 transparent=" in log,
+                "rejected-copy record did not stay empty and frame-local")
+    else:
+        require(f"GLASS_RECORD: frame={FRAME} copy=1 clear=1 depth=1 "
+                "draws=1", f"accepted record trace missing")
+    require(f"RT_DUMP: glass_record frame={FRAME} "
+            f"{WIDTH}x{HEIGHT} channels=4" in log,
+            "glass record RT dump missing")
+    path = dump_dir / f"glass_record_{FRAME:06d}.gxrt"
+    require(path.is_file(), "glass record RT dump file missing")
+    image = read_dump(path)
+    require(image.shape == (HEIGHT, WIDTH, 4),
+            "glass record dump has an unexpected extent")
+    require(np.isfinite(image).all(),
+            "glass record dump contains non-finite samples")
+    return image, log
+
+
+def capture_beauty(directory, preset, debug):
+    directory.mkdir(parents=True, exist_ok=True)
+    source = directory / "input.json"
+    source.write_text(json.dumps(preset))
+    dump = directory / "beauty.bin"
+    hooks = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_T_HDRDUMP": "1",
+        "GX_HDRDUMP_FRAME": str(FRAME),
+        "GX_HDRDUMP_PATH": str(dump),
+    }
+    if debug:
+        hooks["GX_T_GLASS_DEBUG"] = "1"
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(hooks, clean=True),
+        width=WIDTH, height=HEIGHT, fps=None, frames=FRAME + 1,
+        timeout=180, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log, encoding="utf-8")
+    require(result.returncode == 0,
+            f"beauty capture exited {result.returncode}")
     audit.require_hdr_dump(log, str(dump), FRAME, WIDTH, HEIGHT)
-    return read_hdr(dump), log
+    return read_hdr(dump)
+
+
+def capture_background(directory, preset):
+    directory.mkdir(parents=True, exist_ok=True)
+    variant = copy.deepcopy(preset)
+    variant["models"].pop(variant["glass_index"])
+    source = directory / "input.json"
+    source.write_text(json.dumps(variant))
+    dump = directory / "background.bin"
+    hooks = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_T_HDRDUMP": "1",
+        "GX_HDRDUMP_FRAME": str(FRAME),
+        "GX_HDRDUMP_PATH": str(dump),
+    }
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(hooks, clean=True),
+        width=WIDTH, height=HEIGHT, fps=None, frames=FRAME + 1,
+        timeout=180, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log, encoding="utf-8")
+    require(result.returncode == 0,
+            f"background capture exited {result.returncode}")
+    audit.require_hdr_dump(log, str(dump), FRAME, WIDTH, HEIGHT)
+    return read_hdr(dump)
 
 
 def camera_basis(camera):
@@ -226,7 +305,7 @@ def matching_pixels(record, cpu):
     return matched
 
 
-def validate_record(record, preset):
+def validate_record(record, preset, background=None):
     failures = []
     cpu = build_cpu_interface(preset)
     bottom = cpu["mask"][::-1]
@@ -267,6 +346,35 @@ def validate_record(record, preset):
     expected_state = np.where(clamped, 2, 1)
     if np.any(valid_bottom & (record["state"] != expected_state)):
         failures.append("clamped/unclamped state disagrees with UV offset")
+    clamped_pixels = int((valid_bottom & (record["state"] == 2)).sum())
+
+    #ai: GX-I192 — the fractional alpha marker witnesses the actual accepted
+    #    pre-glass sample; compare it with the no-glass background capture.
+    parity_pixels = 0
+    parity_agree = 0
+    if background is not None:
+        clamped_uv = np.clip(unclamped, 0.0, 1.0)
+        sample_x = np.clip((clamped_uv[..., 0] * WIDTH).astype(np.int32),
+                           0, WIDTH - 1)
+        sample_y = np.clip((clamped_uv[..., 1] * HEIGHT).astype(np.int32),
+                           0, HEIGHT - 1)
+        sample = background[sample_y, sample_x, :3]
+        red_blue = sample[..., 0] - sample[..., 2]
+        expected_parity = np.where(
+            np.abs(red_blue) < 0.05, 0.0,
+            np.where(red_blue > 0.0, 0.25, 0.75))
+        marked = valid_bottom & (record["marker"] > 0.01)
+        agrees = marked & (
+            np.abs(record["marker"] - expected_parity) <= 0.01)
+        parity_pixels = int(marked.sum())
+        parity_agree = int(agrees.sum())
+        if parity_pixels < MIN_PARITY_PIXELS:
+            failures.append(
+                f"only {parity_pixels} background-parity sample(s)")
+        elif parity_agree / parity_pixels < MIN_PARITY_AGREEMENT:
+            failures.append(
+                f"background parity agreement "
+                f"{parity_agree}/{parity_pixels}")
 
     depth_errors = []
     direction_errors = []
@@ -296,7 +404,12 @@ def validate_record(record, preset):
             f"max {dir_max:.6g} deg")
     return failures, {
         "glass_pixels": int(bottom.sum()),
+        "clamped_pixels": clamped_pixels,
+        "mask_center_x": float(np.argwhere(bottom)[:, 1].mean()),
         "missing_record": missing,
+        "parity_pixels": parity_pixels,
+        "parity_agreement": (
+            parity_agree / parity_pixels if parity_pixels else 0.0),
         "depth_p95_relative": depth_p95,
         "depth_max_relative": depth_max,
         "direction_p95_deg": dir_p95,
@@ -318,18 +431,41 @@ def main():
                 preset["glass_index"] = index
                 first, first_log = capture(run / "first", preset)
                 repeat, _ = capture(run / "repeat", preset)
+                background = capture_background(run / "background", preset)
+                beauty_plain = capture_beauty(
+                    run / "beauty_plain", preset, debug=False)
+                beauty_debug = capture_beauty(
+                    run / "beauty_debug", preset, debug=True)
+                if not np.array_equal(beauty_plain, beauty_debug):
+                    failures.append("isolated record leaked into beauty")
                 rejected, rejected_log = capture(
                     run / "rejected", preset, fail_blit=True)
                 if not np.array_equal(first, repeat):
                     failures.append("glass record repeat is not exact")
                 record = decode(first)
-                record_failures, metrics, cpu = validate_record(record, preset)
+                record_failures, metrics, cpu = validate_record(
+                    record, preset, background)
                 failures.extend(record_failures)
+
+                edge_preset = copy.deepcopy(preset)
+                edge_preset["models"][index]["params"]["pos"][0] = 3.5
+                edge, _ = capture(run / "edge", edge_preset)
+                _, edge_metrics, _ = validate_record(
+                    decode(edge), edge_preset)
+                if abs(edge_metrics.get("mask_center_x", WIDTH * 0.5)
+                       - WIDTH * 0.5) < WIDTH * 0.15:
+                    failures.append("edge arm did not displace the fixture")
+                if edge_metrics.get("clamped_pixels", 0) < MIN_EDGE_CLAMPED:
+                    failures.append(
+                        "edge arm produced too few clamped records")
+
                 rejected_matches = matching_pixels(decode(rejected), cpu)
                 if rejected_matches:
                     failures.append(
                         f"rejected pre-glass copy still matches "
                         f"{rejected_matches} interface pixel(s)")
+                if np.any(rejected != 0.0):
+                    failures.append("rejected glass record is not all zero")
                 if "REFRACTION_BG:" not in rejected_log:
                     failures.append("rejected-copy trace missing")
                 report = {
@@ -337,8 +473,12 @@ def main():
                     "extent": [WIDTH, HEIGHT],
                     "frame": FRAME,
                     "metrics": metrics,
+                    "edge_metrics": edge_metrics,
                     "accepted_trace": "REFRACTION_BG" in first_log,
                     "rejected_matches": rejected_matches,
+                    "rejected_zero": bool(np.all(rejected == 0.0)),
+                    "beauty_isolated": bool(
+                        np.array_equal(beauty_plain, beauty_debug)),
                     "pass": not failures,
                     "failures": failures,
                 }
@@ -348,6 +488,9 @@ def main():
                 print(
                     "ORACLE_GLASS_DETAIL "
                     f"glass={metrics.get('glass_pixels')} "
+                    f"clamped={metrics.get('clamped_pixels')} "
+                    f"parity={metrics.get('parity_agreement'):.4f} "
+                    f"edge_clamped={edge_metrics.get('clamped_pixels')} "
                     f"depth_p95_rel={metrics.get('depth_p95_relative')} "
                     f"dir_p95_deg={metrics.get('direction_p95_deg')} "
                     f"rejected={rejected_matches} "
