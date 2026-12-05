@@ -38,6 +38,8 @@ GFX_DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
 GFX_PIPELINE = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
 DOF = (ROOT / "src/renderer/gfx/dof.c").read_text()
 CONTACT = (ROOT / "src/renderer/gfx/contact.c").read_text()
+WATER = (ROOT / "src/renderer/water.c").read_text()
+TERRAIN = (ROOT / "src/renderer/gfx/terrain.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 GFX_EDITOR = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
@@ -61,9 +63,12 @@ class RhiBoundaryContract(unittest.TestCase):
         cls.gates = GATES.read_text()
 
     def test_diagnostic_readbacks_use_checked_helper(self):
-        for name, source in (("dof", DOF), ("contact", CONTACT)):
+        for name, source in (("dof", DOF), ("contact", CONTACT),
+                             ("water", WATER)):
             self.assertIn("gX_RHI_ReadPixelsChecked", source, name)
             self.assertNotIn("glReadPixels", source, name)
+        self.assertIn("gX_RHI_ReadPixelsChecked(gfx->velocity.map", TERRAIN)
+        self.assertIn("TERRAIN_VELOCITY: readback rejected", TERRAIN)
 
     def test_mutable_creation_verifies_storage(self):
         for name in ("gX_RHI_Tex_Create2D", "gX_RHI_Tex_CreateCubemap",

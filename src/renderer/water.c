@@ -1076,14 +1076,24 @@ static gX_I0 water_refraction_dump(gX_RendererWater *Water, gX_RenderTexture *Ta
     if (Count > UINT32_MAX / (9 * sizeof(gX_F32))) return;
     gX_F32 *Data = gX_Malloc((gX_U32)(Count * 9 * sizeof(gX_F32)));
     if (!Data) return;
-    gX_I32 Read = 0;
-    gX_RHI_GetIntegerv(gX_RHI_READ_FRAMEBUFFER_BINDING, &Read);
-    gX_RHI_BindReadFBO(Water->refractionCapture.id);
-    gX_RHI_ReadPixels(0, 0, Width, Height, gX_RHI_RGBA, gX_RHI_FLOAT, Data);
-    gX_RHI_ReadPixels(0, 0, Width, Height, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, Data + Count * 4);
-    gX_RHI_BindReadFBO(Target->id);
-    gX_RHI_ReadPixels(0, 0, Width, Height, gX_RHI_RGBA, gX_RHI_FLOAT, Data + Count * 5);
-    gX_RHI_BindReadFBO((gX_U32)Read);
+    gX_I1 readOk = gX_RHI_ReadPixelsChecked(
+        Water->refractionCapture.id, 1, 0, 0, Width, Height,
+        gX_RHI_RGBA, gX_RHI_FLOAT, Data);
+    if (readOk)
+        readOk = gX_RHI_ReadPixelsChecked(
+            Water->refractionCapture.id, 0, 0, 0, Width, Height,
+            gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, Data + Count * 4);
+    if (readOk)
+        readOk = gX_RHI_ReadPixelsChecked(
+            Target->id, 1, 0, 0, Width, Height,
+            gX_RHI_RGBA, gX_RHI_FLOAT, Data + Count * 5);
+    if (!readOk) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "WATER_REFRACTION_DUMP: readback rejected frame=%llu",
+            (unsigned long long)maindata.frameCount);
+        gX_Free(Data);
+        return;
+    }
     gX_Matrix Inverse = gX_Matrix_Invert(gX_Matrix_Multiply(*View, *Projection));
     if (getenv("GX_WATER_REFRACTION_INVALID")) Inverse = (gX_Matrix){0};
     FILE *File = fopen(Path, "wb");

@@ -1351,14 +1351,17 @@ gX_I0 gX_RendererGFX_Terrain_VelocityStats(gX_RendererGFX *gfx)
     gX_F32 *vel = (gX_F32 *)malloc((size_t)((gX_U64)W * (gX_U64)H * 4 * sizeof(gX_F32)));
     gX_F32 *depth = (gX_F32 *)malloc((size_t)((gX_U64)W * (gX_U64)H * sizeof(gX_F32)));
     if (!vel || !depth) { free(vel); free(depth); return; }
-    gX_RHI_BindReadFBO(gfx->velocity.map.wrapper.rt.id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, W, H, GL_RGBA, GL_FLOAT, vel);
-    gX_RHI_UnbindReadFBO();
-    gX_RHI_BindReadFBO(gfx->second.rt->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, W, H, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
-    gX_RHI_UnbindReadFBO();
+    if (!gX_RHI_ReadPixelsChecked(gfx->velocity.map.wrapper.rt.id, 1,
+            0, 0, W, H, GL_RGBA, GL_FLOAT, vel)
+        || !gX_RHI_ReadPixelsChecked(gfx->second.rt->id, 0,
+            0, 0, W, H, GL_DEPTH_COMPONENT, GL_FLOAT, depth)) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "TERRAIN_VELOCITY: readback rejected frame=%llu",
+            (unsigned long long)maindata.frameCount);
+        free(vel);
+        free(depth);
+        return;
+    }
 
     gX_U64 nT = 0, nMatch = 0;
     gX_F64 maxAbs = 0.0, meanAbs = 0.0;
