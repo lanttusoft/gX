@@ -44,6 +44,7 @@ gX_F32 gX_F32_Calculus_Differentiate(gX_F32 (*func)(gX_F32), gX_F32 x, gX_F32 d)
 //opencode: gX_F32v2_Calculus_Nabla
 gX_F32v2 gX_F32v2_Calculus_Nabla(gX_F32 (*func)(gX_F32, gX_F32), gX_F32v2 x, gX_F32 d) {
     gX_F32v2 result = { 0.0f, 0.0f };
+    if (!func || gX_F32_Equals(d, 0.0f)) return result;
     gX_F32 ref = func(x.x, x.y);
     result.x = (func(x.x + d, x.y) - ref) / d;
     result.y = (func(x.x, x.y + d) - ref) / d;
@@ -53,6 +54,7 @@ gX_F32v2 gX_F32v2_Calculus_Nabla(gX_F32 (*func)(gX_F32, gX_F32), gX_F32v2 x, gX_
 //opencode: gX_F32v3_Calculus_Nabla
 gX_F32v3 gX_F32v3_Calculus_Nabla(gX_F32 (*func)(gX_F32, gX_F32, gX_F32), gX_F32v3 x, gX_F32 d) {
     gX_F32v3 result = { 0.0f, 0.0f, 0.0f };
+    if (!func || gX_F32_Equals(d, 0.0f)) return result;
     gX_F32 ref = func(x.x, x.y, x.z);
     result.x = (func(x.x + d, x.y, x.z) - ref) / d;
     result.y = (func(x.x, x.y + d, x.z) - ref) / d;
@@ -63,6 +65,7 @@ gX_F32v3 gX_F32v3_Calculus_Nabla(gX_F32 (*func)(gX_F32, gX_F32, gX_F32), gX_F32v
 //opencode: gX_F32v4_Calculus_Nabla
 gX_F32v4 gX_F32v4_Calculus_Nabla(gX_F32 (*func)(gX_F32, gX_F32, gX_F32, gX_F32), gX_F32v4 x, gX_F32 d) {
     gX_F32v4 result = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (!func || gX_F32_Equals(d, 0.0f)) return result;
     gX_F32 ref = func(x.x, x.y, x.z, x.w);
     result.x = (func(x.x + d, x.y, x.z, x.w) - ref) / d;
     result.y = (func(x.x, x.y + d, x.z, x.w) - ref) / d;
@@ -74,6 +77,7 @@ gX_F32v4 gX_F32v4_Calculus_Nabla(gX_F32 (*func)(gX_F32, gX_F32, gX_F32, gX_F32),
 //opencode: gX_F32_Calculus_Diverge
 gX_F32 gX_F32_Calculus_Diverge(gX_F32v3 (*vfield)(gX_F32, gX_F32, gX_F32), gX_F32v3 x, gX_F32 d) {
     gX_F32 result = 0.0f;
+    if (!vfield || gX_F32_Equals(d, 0.0f)) return result;
     gX_F32v3 ref = vfield(x.x, x.y, x.z);
     gX_F32v3 vx = vfield(x.x + d, x.y, x.z);
     gX_F32v3 vy = vfield(x.x, x.y + d, x.z);
@@ -87,6 +91,7 @@ gX_F32 gX_F32_Calculus_Diverge(gX_F32v3 (*vfield)(gX_F32, gX_F32, gX_F32), gX_F3
 //opencode: gX_F32v3_Calculus_Curl
 gX_F32v3 gX_F32v3_Calculus_Curl(gX_F32v3 (*vfield)(gX_F32, gX_F32, gX_F32), gX_F32v3 x, gX_F32 d) {
     gX_F32v3 result = { 0.0f, 0.0f, 0.0f };
+    if (!vfield || gX_F32_Equals(d, 0.0f)) return result;
     gX_F32v3 ref = vfield(x.x, x.y, x.z);
     gX_F32v3 vx = vfield(x.x + d, x.y, x.z);
     gX_F32v3 vy = vfield(x.x, x.y + d, x.z);

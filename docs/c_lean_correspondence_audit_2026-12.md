@@ -423,7 +423,17 @@ not claimed here.
   binding; color cast/parameter order; wrap/integer bounds and F32-exported
   integer tests; FFT size limits and missing radix-2 proof; coordinate signed
   zero/poles and sky constant pinning; missing F32v2/F32v4, easing dispatch,
-  remaining SDF Lipschitz and a public inverse-FFT model.
+  remaining SDF Lipschitz and a public inverse-FFT model. **Boundary slice
+  fixed (2026-12-05):** every calculus derivative entry point now rejects a
+  null callback or a scalar-equal zero stride before invoking it; the FFT
+  workspace rejects `log2_n > 30` and uses an unsigned `1u << log2_n` shift.
+  `test_math_boundary_contract.py` pins the source branches and
+  `math_boundary_probe.c` executes zero-stride no-callback and exponent-31
+  rejection through the production objects; `math-check` runs both. The
+  vector zero-length epsilon and quaternion zero/threshold branches remain
+  pinned by the existing quaternion/vector contracts. Remaining: Simpson
+  callback-binding runtime, wrap/integer bounds, coordinate signed zero/poles
+  and the public inverse-FFT model.
 
 ## Inventory reconciliation
 

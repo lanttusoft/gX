@@ -72,7 +72,7 @@ class FourierFallbackNativeTests(unittest.TestCase):
         #ai: P1-10 — a workspace that lies about its length must fail even
         #    though every returned transform would be a finite singleton.
         wrong_bad = cls.root / "fourier_wrong_length.c"
-        length_old = "    ws->n = 1 << log2_n;"
+        length_old = "    ws->n = 1u << log2_n;"
         length_new = "    ws->n = 1;"
         if length_old not in source:
             raise RuntimeError("Fourier length contract drifted")

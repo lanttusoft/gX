@@ -48,11 +48,15 @@
 
 //opencode: gX_Fourier_Workspace_Create
 gX_Fourier_Workspace* gX_Fourier_Workspace_Create(gX_U32 log2_n) {
+    //ai: P2 — reject exponents whose unsigned shift or stage loop can wrap.
+    //    The table already returns early for n < 2; 2^30 is the largest
+    //    representable radix-2 length with a non-wrapping len <<= 1 stage.
+    if (log2_n > 30) return NULL;
     gX_Fourier_Workspace* ws = malloc(sizeof(gX_Fourier_Workspace));
     if (!ws) return NULL;
 
     ws->log2_n = log2_n;
-    ws->n = 1 << log2_n;
+    ws->n = 1u << log2_n;
 
     if (ws->n < 2) {
         ws->roots = NULL;

@@ -612,6 +612,9 @@ check-fast: all
 	python3 scripts/math_random_check.py
 	python3 -m unittest discover -s scripts -p test_math_property_check.py
 	python3 scripts/math_property_check.py
+	#ai: GX-I188 — degenerate calculus strides, vector epsilon and FFT size bounds.
+	python3 -m unittest discover -s scripts -p test_math_boundary_contract.py
+	python3 -m unittest discover -s scripts -p test_math_boundary_native.py
 	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
 	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	@echo "== [gX fast] devcube lab module =="
@@ -2869,6 +2872,9 @@ math-check: all
 	python3 -m unittest discover -s scripts -p test_matrix_correspondence_contract.py
 	#ai: P1-12 narrow NormalMatrix credit and pin the inverse-transpose path.
 	python3 -m unittest discover -s scripts -p test_normal_matrix_contract.py
+	#ai: GX-I188 — degenerate calculus strides, vector epsilon and FFT size bounds.
+	python3 -m unittest discover -s scripts -p test_math_boundary_contract.py
+	python3 -m unittest discover -s scripts -p test_math_boundary_native.py
 	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
 	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	python3 -m unittest discover -s scripts -p test_math_pass.py
