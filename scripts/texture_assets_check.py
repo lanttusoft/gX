@@ -13,9 +13,12 @@ import json
 import math
 import os
 import shutil
+import struct
 import sys
 import tempfile
 from pathlib import Path
+
+import re
 
 import numpy as np
 from PIL import Image
@@ -88,6 +91,57 @@ def compare(reference, variant):
         "outlier": float((delta.max(axis=2) > OUTLIER_DELTA).mean()),
         "changed": float((delta.max(axis=2) > 0).mean()),
     }
+
+
+def dds_mip_probe(out):
+    """A one-level odd DDS must generate and clamp a real 7x5 chain."""
+    with tempfile.TemporaryDirectory(prefix="dds-mip-", dir=out) as temp:
+        root = Path(temp)
+        path = root / "odd.dds"
+        header = bytearray(128)
+        header[0:4] = b"DDS "
+        struct.pack_into("<I", header, 4, 124)
+        struct.pack_into("<I", header, 8, 0x00081007)
+        struct.pack_into("<I", header, 12, 5)
+        struct.pack_into("<I", header, 16, 7)
+        struct.pack_into("<I", header, 28, 1)
+        struct.pack_into("<I", header, 76, 32)
+        struct.pack_into("<I", header, 80, 0x4)
+        header[84:88] = b"DXT1"
+        struct.pack_into("<I", header, 108, 0x1000)
+        path.write_bytes(bytes(header) + bytes([0xFF] * 32))
+
+        def run(extra):
+            environment = audit.scene_env({
+                "GX_TEXTURE_PROBE": str(path),
+                "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+                **extra,
+            }, clean=True)
+            result = audit.run_scene(
+                "--showcase", environment, width=64, height=64,
+                frames=2, shot_frame=1, timeout=30, check=False)
+            return audit.strip_ansi(result.stdout or "")
+
+        normal = run({})
+        rejected = run({"GX_T_DDS_MIP_FAIL": "1"})
+        (out / "dds_mip_normal.log").write_text(normal)
+        (out / "dds_mip_rejected.log").write_text(rejected)
+        pattern = (r"DDS_MIPS: id=\d+ declared=(\d+) generated=(\d) "
+                   r"maxLevel=(-?\d+) hint=0x([0-9a-f]+)")
+        normal_match = re.search(pattern, normal)
+        reject_match = re.search(pattern, rejected)
+        if not normal_match or not reject_match:
+            raise RuntimeError("DDS mip probe did not report")
+        return {
+            "declared": int(normal_match.group(1)),
+            "generated": int(normal_match.group(2)),
+            "max_level": int(normal_match.group(3)),
+            "hint": int(normal_match.group(4), 16),
+            "rejected_declared": int(reject_match.group(1)),
+            "rejected_generated": int(reject_match.group(2)),
+            "rejected_max_level": int(reject_match.group(3)),
+            "loaded": "DDS: loaded" in normal,
+        }
 
 
 def fifo_sidecar(out):
@@ -169,9 +223,18 @@ def main():
         if size["ratio"] >= 0.5:
             failures.append("%s is not at least 2x smaller than RGBA8" % name)
 
+    dds_mips = dds_mip_probe(out)
+    if (not dds_mips["loaded"] or dds_mips["declared"] != 3
+            or dds_mips["generated"] != 1 or dds_mips["max_level"] != 2
+            or dds_mips["hint"] != 0):
+        failures.append(f"DDS generated mip arm failed: {dds_mips}")
+    if (dds_mips["rejected_declared"] != 1
+            or dds_mips["rejected_generated"] != 0
+            or dds_mips["rejected_max_level"] != 0):
+        failures.append(f"DDS mip rejection failed: {dds_mips}")
     report = {"frame": FRAME, "size": [WIDTH, HEIGHT], "metrics": metrics,
               "loaded": loaded, "leaked": leaked, "sizes": sizes,
-              "fifo_sidecar": fifo_sidecar(out)}
+              "dds_mips": dds_mips, "fifo_sidecar": fifo_sidecar(out)}
     (out / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("TEXTURE_ASSETS: frame=%d %dx%d" % (FRAME, WIDTH, HEIGHT))
@@ -182,6 +245,12 @@ def main():
         print("  %s: %d B vs RGBA8 %d B (%.2fx)"
               % (name, size["file_bytes"], size["raw_rgba8_bytes"],
                  size["ratio"]))
+    print("  DDS mips: declared=%d generated=%d maxLevel=%d hint=0x%x "
+          "rejected=%d/%d/%d" % (
+              dds_mips["declared"], dds_mips["generated"],
+              dds_mips["max_level"], dds_mips["hint"],
+              dds_mips["rejected_declared"], dds_mips["rejected_generated"],
+              dds_mips["rejected_max_level"]))
     if report["fifo_sidecar"] is not None:
         print("  FIFO sidecar: PNG probe survived, DDS loaded=%s"
               % report["fifo_sidecar"]["dds_loaded"])

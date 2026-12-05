@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 import audit_common as audit
 from gfx_authoring_check import label_fixture
@@ -29,6 +30,56 @@ WIDTH = 800
 HEIGHT = 600
 FRAME = 29
 DECODE_RE = re.compile(r"GLTF_COLOR_DECODE: map=(\w+) src=(\d+) dst=(\d+)")
+
+
+def srgb_mip_probe(work):
+    #ai: GX-I108 — an odd 7x5 RGBA source must produce three real levels, not
+    #    an immutable one-level allocation advertised as a full chain.
+    pixels = np.zeros((5, 7, 4), dtype=np.uint8)
+    for y in range(5):
+        for x in range(7):
+            pixels[y, x] = (x * 30, y * 40, 128, 64 + x)
+    source = work / "srgb_odd.png"
+    Image.fromarray(pixels, "RGBA").save(source)
+
+    def run(extra):
+        environment = audit.scene_env({
+            "GX_TEXTURE_PROBE": str(source),
+            "GX_TEXTURE_PROBE_SRGB": "1",
+            "GX_NO_TEXTURE_DDS": "1",
+            "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+            **extra,
+        }, clean=True)
+        result = audit.run_scene(
+            "--showcase-minimal", environment, width=64, height=64,
+            frames=2, shot_frame=1, timeout=60, check=False)
+        return audit.strip_ansi(result.stdout or "")
+
+    normal = run({})
+    rejected = run({"GX_T_SRGB_MIP_FAIL": "1"})
+    (work / "srgb_mip_normal.log").write_text(normal)
+    (work / "srgb_mip_rejected.log").write_text(rejected)
+    normal_match = re.search(
+        r"TEXTURE_SRGB_PROBE: src=\d+ dst=\d+ declared=(\d+) "
+        r"maxLevel=(-?\d+) min=0x([0-9a-f]+) format=0x([0-9a-f]+)",
+        normal)
+    reject_match = re.search(
+        r"TEXTURE_SRGB_PROBE: src=\d+ dst=\d+ declared=(\d+) "
+        r"maxLevel=(-?\d+) min=0x([0-9a-f]+) format=0x([0-9a-f]+)",
+        rejected)
+    if not normal_match or not reject_match:
+        raise RuntimeError("sRGB mip probe did not report")
+    normal_fields = normal_match.groups()
+    reject_fields = reject_match.groups()
+    return {
+        "declared": int(normal_fields[0]),
+        "max_level": int(normal_fields[1]),
+        "min": int(normal_fields[2], 16),
+        "format": int(normal_fields[3], 16),
+        "rejected_declared": int(reject_fields[0]),
+        "rejected_max_level": int(reject_fields[1]),
+        "rejected_min": int(reject_fields[2], 16),
+    }
 
 
 def preset_for(model, decode, mode):
@@ -137,6 +188,7 @@ def main():
             data_model, True, "data", "data_on_repeat", work)
         factor, factor_decoded, _ = render(
             factor_model, False, "factor", "factor", work)
+        srgb_mips = srgb_mip_probe(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
     color_mean = float(color_delta.mean())
@@ -170,6 +222,7 @@ def main():
         "factor_gray": factor_gray,
         "factor_missing": factor_missing,
         "factor_decoded": factor_decoded,
+        "srgb_mips": srgb_mips,
     }
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "report.json").write_text(
@@ -221,6 +274,16 @@ def main():
         failures.append(
             f"missing default did not separate from gray "
             f"({factor_gray:.6f} -> {factor_missing:.6f})")
+    if srgb_mips["declared"] != 3 or srgb_mips["max_level"] != 2:
+        failures.append(
+            f"sRGB clone did not allocate 3 levels: {srgb_mips}")
+    if srgb_mips["min"] not in (0x2700, 0x2703):
+        failures.append(f"sRGB clone min filter is not mipmapped: {srgb_mips}")
+    if (srgb_mips["rejected_declared"] != 1
+            or srgb_mips["rejected_max_level"] != 0
+            or srgb_mips["rejected_min"] not in (0x2600, 0x2601)):
+        failures.append(
+            f"sRGB mip rejection did not fall back: {srgb_mips}")
 
     print("GLTF_COLOR_DECODE: color mean=%.6f changed=%.4f "
           "scene mean %.6f -> %.6f" % (
@@ -229,6 +292,10 @@ def main():
         data_max, len(data_on_decoded)))
     print("GLTF_ALBEDO_BLACK: black=%.6f gray=%.6f missing=%.6f decoded=%d" % (
         factor_black, factor_gray, factor_missing, len(factor_decoded)))
+    print("GLTF_SRGB_MIPS: declared=%d maxLevel=%d min=0x%x rejected=%d/%d/0x%x"
+          % (srgb_mips["declared"], srgb_mips["max_level"], srgb_mips["min"],
+             srgb_mips["rejected_declared"],
+             srgb_mips["rejected_max_level"], srgb_mips["rejected_min"]))
     if failures:
         for failure in failures:
             print("  FAIL " + failure)

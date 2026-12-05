@@ -33,6 +33,7 @@
 #include "input.h"
 #include "camera.h"
 #include "wrappers/wrappers.h"
+#include "rhi/rhi_tex.h"
 #include "common/hardware.h"
 
 #include "audio.h"
@@ -592,6 +593,24 @@ gX_I32 gX_Load(gX_I0) {
                 "TEXTURE_PROBE: path=%s id=%u width=%d height=%d mips=%d format=0x%x",
                 probePath, probe.id, probe.width, probe.height,
                 probe.mipmaps, (unsigned)probe.format);
+#if gX_ENABLE_RENDERER == 1
+            if (probe.id && getenv("GX_TEXTURE_PROBE_SRGB")) {
+                gX_Texture decoded = gX_RendererGFX_Texture_DecodeSRGB(
+                    probe, "texture_probe_srgb");
+                gX_I32 maxLevel = decoded.id
+                    ? gX_RHI_Tex_GetParam(decoded.id, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_MAX_LEVEL) : -1;
+                gX_I32 minFilter = decoded.id
+                    ? gX_RHI_Tex_GetParam(decoded.id, gX_RHI_TEXTURE_2D,
+                        gX_RHI_TEXTURE_MIN_FILTER) : 0;
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "TEXTURE_SRGB_PROBE: src=%u dst=%u declared=%d "
+                    "maxLevel=%d min=0x%x format=0x%x",
+                    probe.id, decoded.id, decoded.mipmaps, maxLevel,
+                    (unsigned)minFilter, (unsigned)decoded.format);
+                if (decoded.id) gX_Texture_Unload(decoded);
+            }
+#endif
             if (probe.id) gX_Texture_Unload(probe);
         }
     }

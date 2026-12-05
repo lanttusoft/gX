@@ -35,6 +35,7 @@
 
 #include "../../common/enum.h"
 #include "../../rhi/rhi.h"
+#include "../../rhi/rhi_state.h"
 #include "../../rhi/rhi_tex.h"
 #include "../../rhi/rhi_fbo.h"
 #include <stdlib.h>
@@ -288,7 +289,17 @@ gX_Texture gX_RendererGFX_Texture_DecodeSRGB(gX_Texture source,
         gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T);
     gX_U32 width = (gX_U32)image.width;
     gX_U32 height = (gX_U32)image.height;
-    gX_U32 id = gX_RHI_Tex_Create2D_Immutable(width, height,
+    gX_I32 levels = 1;
+    gX_U32 levelWidth = width;
+    gX_U32 levelHeight = height;
+    while (levelWidth > 1 || levelHeight > 1) {
+        levelWidth >>= 1;
+        levelHeight >>= 1;
+        if (levelWidth == 0) levelWidth = 1;
+        if (levelHeight == 0) levelHeight = 1;
+        levels++;
+    }
+    gX_U32 id = gX_RHI_Tex_Create2D_ImmutableLevels(width, height, levels,
         gX_RHI_SRGB8_ALPHA8, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE,
         image.data, name);
     gX_Image_Unload(image);
@@ -298,20 +309,38 @@ gX_Texture gX_RendererGFX_Texture_DecodeSRGB(gX_Texture source,
             source.id);
         return decoded;
     }
-    gX_I32 levels = 1;
-    gX_U32 levelWidth = width;
-    gX_U32 levelHeight = height;
-    while ((levelWidth > 1 || levelHeight > 1) && levels < 16) {
-        levelWidth = (levelWidth + 1) / 2;
-        levelHeight = (levelHeight + 1) / 2;
-        levels++;
+    gX_I1 mipOk = 1;
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_T_SRGB_MIP_FAIL")) mipOk = 0;
+#endif
+    if (levels > 1 && mipOk) {
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        gX_RHI_Tex_GenMipmap(id, gX_RHI_TEXTURE_2D);
+        mipOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
     }
-    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAX_LEVEL,
-        levels - 1);
-    if (levels > 1) gX_RHI_Tex_GenMipmap(id, gX_RHI_TEXTURE_2D);
-    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER,
-        minFilter ? minFilter : (levels > 1
-            ? gX_RHI_LINEAR_MIPMAP_LINEAR : gX_RHI_LINEAR));
+    gX_I32 maxLevel = gX_RHI_Tex_GetParam(id, gX_RHI_TEXTURE_2D,
+        gX_RHI_TEXTURE_MAX_LEVEL);
+    gX_I32 usedLevels = (mipOk && maxLevel >= levels - 1) ? levels : 1;
+    if (usedLevels == 1) {
+        gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAX_LEVEL, 0);
+        maxLevel = 0;
+    }
+    gX_I32 outMin = minFilter ? minFilter : gX_RHI_LINEAR;
+    if (usedLevels > 1) {
+        if (minFilter == gX_RHI_NEAREST
+            || minFilter == gX_RHI_NEAREST_MIPMAP_NEAREST
+            || minFilter == 0x2702)
+            outMin = gX_RHI_NEAREST_MIPMAP_NEAREST;
+        else
+            outMin = gX_RHI_LINEAR_MIPMAP_LINEAR;
+    } else if (outMin == gX_RHI_LINEAR_MIPMAP_LINEAR
+        || outMin == gX_RHI_LINEAR_MIPMAP_NEAREST) {
+        outMin = gX_RHI_LINEAR;
+    } else if (outMin == gX_RHI_NEAREST_MIPMAP_NEAREST
+        || outMin == 0x2702) {
+        outMin = gX_RHI_NEAREST;
+    }
+    gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, outMin);
     gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER,
         magFilter ? magFilter : gX_RHI_LINEAR);
     gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S,
@@ -322,11 +351,11 @@ gX_Texture gX_RendererGFX_Texture_DecodeSRGB(gX_Texture source,
     decoded.id = id;
     decoded.width = (gX_I32)width;
     decoded.height = (gX_I32)height;
-    decoded.mipmaps = levels;
+    decoded.mipmaps = usedLevels;
     decoded.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
     gX_TraceLog(gX_LOG_INFO,
-        "TEXTURE: sRGB decode id=%u -> id=%u (%ux%u, %d levels)",
-        source.id, id, width, height, levels);
+        "TEXTURE: sRGB decode id=%u -> id=%u (%ux%u, %d/%d levels, max=%d)",
+        source.id, id, width, height, usedLevels, levels, maxLevel);
     return decoded;
 }
 

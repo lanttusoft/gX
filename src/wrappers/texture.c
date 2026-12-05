@@ -43,6 +43,7 @@
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_bindless.h"
 #include "../rhi/rhi_buffer_audit.h"
+#include "../rhi/rhi_state.h"
 
 //opencode: bindless texture support flag — set once at GL init
 gX_I1 gX_BindlessSupported = 0;
@@ -166,6 +167,8 @@ static FILE *gX_Texture_Open_DDS(const gX_I8 *path, long *length) {
 #endif
 }
 
+static gX_I32 gX_Texture_FormatHint(gX_I32 internalFormat);
+
 static gX_Texture gX_Texture_Load_DDS(const gX_I8 *path) {
     gX_Texture result = {0};
     long length = 0;
@@ -227,17 +230,41 @@ static gX_Texture gX_Texture_Load_DDS(const gX_I8 *path) {
         gX_RHI_Tex_Delete(id);
         return result;
     }
-    //ai: one-level DDS payloads get a runtime mip chain; the PNG path also
-    //   samples with mipmaps, so both sides minify consistently.
+    //ai: one-level DDS payloads get a runtime mip chain; a partial chain is
+    //   clamped to the levels actually present so sampling cannot go
+    //   incomplete. Generated levels are accepted only on a GL-clean call.
+    gX_I1 mipGenerated = 0;
     if (mipmaps == 1 && (width > 1 || height > 1)) {
         gX_U32 levels = 1, mipW = width, mipH = height;
         while (mipW > 1 || mipH > 1) {
-            mipW = (mipW + 1) / 2;
-            mipH = (mipH + 1) / 2;
+            mipW >>= 1;
+            mipH >>= 1;
+            if (mipW == 0) mipW = 1;
+            if (mipH == 0) mipH = 1;
             levels++;
         }
-        gX_RHI_Tex_GenMipmap(id, gX_RHI_TEXTURE_2D);
-        mipmaps = levels;
+        gX_I1 mipOk = 1;
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_DDS_MIP_FAIL")) mipOk = 0;
+#endif
+        if (mipOk) {
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            gX_RHI_Tex_GenMipmap(id, gX_RHI_TEXTURE_2D);
+            mipOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        }
+        if (mipOk) {
+            mipmaps = levels;
+            mipGenerated = 1;
+            gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D,
+                gX_RHI_TEXTURE_MAX_LEVEL, (gX_I32)(levels - 1));
+        } else {
+            mipmaps = 1;
+            gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D,
+                gX_RHI_TEXTURE_MAX_LEVEL, 0);
+        }
+    } else {
+        gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAX_LEVEL,
+            (gX_I32)(mipmaps > 0 ? mipmaps - 1 : 0));
     }
     gX_RHI_Tex_Param(id, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER,
         mipmaps > 1 ? gX_RHI_LINEAR_MIPMAP_LINEAR : gX_RHI_LINEAR);
@@ -258,9 +285,14 @@ static gX_Texture gX_Texture_Load_DDS(const gX_I8 *path) {
     //ai: and invalidate the RHI unit shadow for the same reason.
     gX_RHI_Tex_UnitInit();
     result.mipmaps = (gX_I32)mipmaps;
-    result.format = gX_RHI_RGBA8;
+    result.format = gX_Texture_FormatHint(internalFormat);
     gX_TraceLog(gX_LOG_INFO, "DDS: loaded %s (%ux%u, %u mips, fmt 0x%x)",
         path, width, height, mipmaps, (unsigned)internalFormat);
+    gX_TraceLog(gX_LOG_NOTICE,
+        "DDS_MIPS: id=%u declared=%u generated=%d maxLevel=%d hint=0x%x",
+        id, mipmaps, (gX_I32)mipGenerated,
+        gX_RHI_Tex_GetParam(id, gX_RHI_TEXTURE_2D,
+            gX_RHI_TEXTURE_MAX_LEVEL), (unsigned)result.format);
     return result;
 }
 

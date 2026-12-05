@@ -27,6 +27,16 @@ class TextureSidecarContract(unittest.TestCase):
             self.source.index("gX_Texture gX_Texture_Load(")]
         self.assertIn("S_ISREG(info.st_mode)", sidecar)
 
+    def test_dds_generated_mips_are_bounded(self):
+        for token in ("GX_T_DDS_MIP_FAIL", "DDS_MIPS: id=",
+                      "gX_RHI_TEXTURE_MAX_LEVEL",
+                      "gX_Texture_FormatHint(internalFormat)", "mipGenerated"):
+            self.assertIn(token, self.source)
+        gate = (ROOT / "scripts/texture_assets_check.py").read_text()
+        for token in ("dds_mip_probe", "GX_T_DDS_MIP_FAIL",
+                      "DDS generated mip arm failed", "rejected_generated"):
+            self.assertIn(token, gate)
+
     def test_override_sidecar_reuses_root_containment(self):
         block = self.source[
             self.source.index("} else if (overrideResult > 0) {"):

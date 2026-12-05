@@ -15,6 +15,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 COLOR_H = ROOT / "src/renderer/gfx/color_decode.h"
 TEXTURE_C = ROOT / "src/renderer/gfx/texture.c"
+MAIN_LOAD = ROOT / "src/main_load.c"
+COLOR_GATE = ROOT / "scripts/gfx_color_decode_check.py"
 MODEL_C = ROOT / "src/renderer/gfx/model.c"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
@@ -31,6 +33,8 @@ class ColorDecodeContract(unittest.TestCase):
     def setUpClass(cls):
         cls.color_h = COLOR_H.read_text()
         cls.texture = TEXTURE_C.read_text()
+        cls.main_load = MAIN_LOAD.read_text()
+        cls.color_gate = COLOR_GATE.read_text()
         cls.model = MODEL_C.read_text()
         cls.schema = SCHEMA.read_text()
         cls.editor = EDITOR.read_text()
@@ -91,6 +95,15 @@ int main(void) {
         self.assertGreaterEqual(self.texture.count("gX_RHI_Tex_GetParam"), 4)
         self.assertIn("gX_RHI_SRGB8_ALPHA8", self.rhi_tex)
         self.assertIn("gX_RHI_SRGB8_ALPHA8", self.rhi_enums)
+
+    def test_srgb_clone_allocates_real_levels(self):
+        self.assertIn("gX_RHI_Tex_Create2D_ImmutableLevels", self.texture)
+        self.assertIn("GX_T_SRGB_MIP_FAIL", self.texture)
+        self.assertIn("TEXTURE_SRGB_PROBE", self.main_load)
+        for token in ("srgb_mip_probe", "GX_TEXTURE_PROBE_SRGB",
+                      "declared=(\\d+)", "rejected_min",
+                      "GLTF_SRGB_MIPS"):
+            self.assertIn(token, self.color_gate)
 
     def test_model_gate_is_opt_in_and_role_scoped(self):
         self.assertIn(
