@@ -26,7 +26,10 @@ PI = math.pi
 
 
 def load_glb(path):
-    data = open(path, "rb").read()
+    #ai: close the fixture stream explicitly; the CPU AOV tests exposed the
+    #    leaked reader on every scene build.
+    with open(path, "rb") as stream:
+        data = stream.read()
     _, _, total = struct.unpack_from("<4sII", data, 0)
     offset = 12
     json_chunk = None
@@ -435,7 +438,7 @@ def direct_ggx_lighting(bvh, origin, normal, view, albedo, metalness,
     return result
 
 
-def camera_ray(x, y, width, height):
+def camera_basis(width, height):
     #opencode: match gX_Showcase_Update's pinned --reflectrow view.
     target = np.array((0.0, 0.35, 0.0), dtype=np.float64)
     yaw = math.radians(-35.0)
@@ -451,11 +454,46 @@ def camera_ray(x, y, width, height):
     up = np.cross(right, forward)
     aspect = width / float(height)
     fov = math.tan(math.radians(45.0) * 0.5)
+    return camera, forward, right, up, aspect, fov
+
+
+def camera_ray(x, y, width, height):
+    camera, forward, right, up, aspect, fov = camera_basis(width, height)
     sx = ((x + 0.5) / width * 2.0 - 1.0) * aspect * fov
     sy = (1.0 - (y + 0.5) / height * 2.0) * fov
     direction = forward + right * sx + up * sy
     direction /= np.linalg.norm(direction)
     return camera, direction
+
+
+def surface_aovs(bvh, width, height):
+    """Deterministic primary-hit coverage, view depth, position and normal."""
+    _, forward, _, _, _, _ = camera_basis(width, height)
+    coverage = np.zeros((height, width), dtype=bool)
+    depth = np.zeros((height, width), dtype=np.float64)
+    normals = np.zeros((height, width, 3), dtype=np.float64)
+    positions = np.zeros((height, width, 3), dtype=np.float64)
+    triangles = np.full((height, width), -1, dtype=np.int32)
+    for y in range(height):
+        for x in range(width):
+            origin, direction = camera_ray(x, y, width, height)
+            hit = bvh.hit(origin, direction)
+            if hit is None:
+                continue
+            distance, triangle, normal = hit
+            point = origin + direction * distance
+            coverage[y, x] = True
+            depth[y, x] = float(np.dot(point - origin, forward))
+            normals[y, x] = normal
+            positions[y, x] = point
+            triangles[y, x] = triangle
+    return {
+        "coverage": coverage,
+        "depth_view": depth,
+        "normal": normals,
+        "position": positions,
+        "triangle_index": triangles,
+    }
 
 
 def render(bvh, materials, width, height, samples, bounces, shadows=True):
