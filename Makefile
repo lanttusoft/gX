@@ -605,6 +605,8 @@ check-fast: all
 	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=24 GX_NO_SETTINGS_SAVE=1 timeout 45 ./build/gX_build --screenWidth 1024 --screenHeight 768 --title >/dev/null 2>&1
 	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=24 GX_NO_SETTINGS_SAVE=1 timeout 45 ./build/gX_build --screenWidth 1024 --screenHeight 768 --gfx >/dev/null 2>&1
 	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=24 GX_NO_SETTINGS_SAVE=1 timeout 45 ./build/gX_build --screenWidth 1024 --screenHeight 768 --showcase-y2k >/dev/null 2>&1
+	@echo "== [gX fast] GFX/raymarch embedded preset =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_embed_check.py
 	@echo "== [gX fast] math pass (gxmath corpus vs SymPy oracle) =="
 	python3 -m unittest discover -s scripts -p test_math_pass.py
 	python3 scripts/math_pass.py
@@ -1853,6 +1855,14 @@ gfx-raymarch-check: all
 	python3 scripts/test_gfx_raymarch_check.py
 	python3 scripts/test_raymarch_editor_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_embed_check.py
+
+#ai: a GFX preset must carry the active raymarch module state; this is the
+#   headless load/save round-trip for the embedded "raymarch" section.
+.PHONY: gfx-raymarch-embed-check
+gfx-raymarch-embed-check: all
+	@echo "== [gX CI] GFX/raymarch embedded preset =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_embed_check.py
 
 #opencode: texture-utility pin (generate + bake + ORM pack, channel exact).
 gfx-texture-check: all
@@ -2625,6 +2635,14 @@ oracle-reflection-detail-check: all
 	@echo "== [gX CI] oracle reflection detail =="
 	python3 -m unittest discover -s scripts -p test_oracle_reflection_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/oracle_reflection_detail_check.py
+
+#ai: GX-I190 slice 2b — opt-in glass interface record against an analytic
+#   sphere, with a rejected pre-glass copy arm that must produce no record.
+.PHONY: oracle-glass-detail-check
+oracle-glass-detail-check: all
+	@echo "== [gX CI] oracle glass detail =="
+	python3 -m unittest discover -s scripts -p test_oracle_glass_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/oracle_glass_detail_check.py
 
 oracle-hdr-check: all
 	@echo "== [gX CI] Paper 1 M2/M3/M4 raster HDR parity oracle =="

@@ -14,6 +14,8 @@ python3 -m unittest discover -s scripts -p test_image_stats.py
 python3 -m unittest discover -s scripts -p test_oracle_surface_detail_contract.py
 python3 -m unittest discover -s scripts -p test_oracle_hdr_contract.py
 python3 -m unittest discover -s scripts -p test_oracle_reflection_contract.py
+python3 -m unittest discover -s scripts -p test_oracle_glass_contract.py
+python3 -m unittest discover -s scripts -p test_texture_sidecar_contract.py
 python3 -m unittest discover -s scripts -p test_contact_freshness_contract.py
 python3 -m unittest discover -s scripts -p test_audio_synth_contract.py
 python3 -m unittest discover -s scripts -p test_raymarch_editor_contract.py

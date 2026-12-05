@@ -144,10 +144,13 @@ converted to view-axis depth and compared with reconstructed raster depth;
 misses preserve GFX sky and raster hits in front remain untouched. The
 hybrid color layer honors `parameters.renderScale` (default 0.35) and upscales
 from the private HDR buffer; 0.5 or higher is recommended when overlay
-sharpness matters. Shared-depth mode uses the same scaled color fill plus a
-full-res depth-only march, so the depth attachment stays exact while the
-shaded pixels stay cheap. Proxy mode is bypassed. Standalone and historical
-color compositing are unchanged.
+sharpness matters. At `renderScale=1.0` the fill still uses that private buffer
+whenever the sampled raster depth is attached to the draw target; sampling an
+image while it is attached is not defined GL behavior. If the private buffer
+cannot be created, the fill is refused rather than aliasing. Shared-depth mode
+uses the same scaled color fill plus a full-res depth-only march, so the depth
+attachment stays exact while the shaded pixels stay cheap. Proxy mode is
+bypassed. Standalone and historical color compositing are unchanged.
 
 Mode 1 is **opaque visibility only**, after raster effects: no shared SDF depth,
 normals or materials are exported to SSAO/SSR/TAA/bloom, no cross-renderer
@@ -312,9 +315,21 @@ from the panel; authored files live under `resources/tools/raymarch/` and can
 be deleted freely. The headless gate reuses the same schema
 (`GX_GFX_RAYMARCH_CHECK=<dir>` writes/mutates/reloads a preset).
 
+When the raymarch module is active in a GFX scene, the GFX preset carries the
+same authored state in an embedded `raymarch` section; standalone raymarch
+presets keep the identical codec. Saving a GFX preset while the module is
+active therefore preserves raymarch parameters, objects, lights, graph and
+textures, and loading applies them after the GFX fields. A missing module on
+load logs a warning; an invalid embedded graph fails the load after the GFX
+fields were applied. `gfx-raymarch-embed-check` runs the headless load/save
+round-trip.
+
 ## Objects
 
 ### SDF operation/node matrix (first phase)
+
+For a click-by-click walkthrough and portal/repeat recipes, see the
+[SDF node matrix tutorial](raymarch_sdf_matrix_tutorial.md).
 
 **SDF node matrix** is an 8×8 workspace of 64 slots, not a spatial object grid.
 Select a cell, choose its operation and inputs, then **Use selected as output**.

@@ -174,6 +174,8 @@ Start here:
 - [Static lightmaps](lightmap_baking.md)
 - [Probe box-projection contract](probe_box_contract.md)
 - [Raymarch](raymarch.md)
+- [SDF node matrix tutorial](raymarch_sdf_matrix_tutorial.md) — click-by-click
+  graph recipes, repeat rules and common failures.
 - [Reflection alignment contract](reflection_alignment.md) — planar/SSR/env
   ownership, shared frame/plane/jitter and the numeric gate.
 - [gX Reflection Pack](reflection_pack.md)

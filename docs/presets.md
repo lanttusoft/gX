@@ -90,6 +90,10 @@ absolute paths.
   the resolved asset root, are rejected; the loader fails closed instead of
   falling back to the original relative path. Absolute asset paths remain an
   explicit trusted-input escape hatch and are not confined to `assetRoot`.
+- Optional `.dds` sidecars are admitted as regular files only and, under an
+  external `assetRoot`, go through the same containment check as the primary
+  texture. A non-regular or out-of-root sidecar is ignored in favor of the
+  admitted PNG.
 - The preset is capped at 16 MiB; assets are capped at 512 MiB during path
   validation.
 - `comments` and header fields are not trusted as paths; the declared asset
