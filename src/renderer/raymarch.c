@@ -789,6 +789,7 @@ gX_I0 gX_RendererRaymarch_Unload(gX_RendererRaymarch *rm) {
     if (rm->shader.shader.shader.id) gX_Shader_Wrapper_Unload(&rm->shader.shader);
     rm->shader.shader.shader = (gX_Shader){0};
     rm->shader.locationsLoaded = false;
+    rm->shader.rejectedDefine[0] = 0;
     
     if (rm->texture.skybox.loadingState.loaded)
         gX_Texture_Wrapper_Unload(&rm->texture.skybox);
@@ -1150,9 +1151,11 @@ gX_I0 gX_RendererRaymarch_Update(gX_RendererRaymarch *rm) {
 
     //ai: GX-I111 — fail-hook probe for the candidate reload transaction.
     {
-        static gX_I1 definesFlipped = 0;
-        if (getenv("GX_T_RAYMARCH_DEFINES_FLIP") && !definesFlipped
-            && maindata.frameCount >= 5
+        static gX_I32 definesFlips = 0;
+        const char *flipHook = getenv("GX_T_RAYMARCH_DEFINES_FLIP");
+        gX_I32 flipTarget = flipHook ? atoi(flipHook) : 0;
+        if (flipTarget > 0 && definesFlips < flipTarget
+            && maindata.frameCount >= 5 + (gX_U64)definesFlips * 2
             && rm->shader.shader.loadingState.loaded) {
             gX_I1 before = gX_RendererRaymarch_Defines_Get(rm, "CF_HSV");
             gX_RendererRaymarch_Defines_Set(rm, "CF_HSV", !before);
@@ -1161,7 +1164,7 @@ gX_I0 gX_RendererRaymarch_Update(gX_RendererRaymarch *rm) {
                 (gX_I32)!before,
                 (gX_I32)gX_RendererRaymarch_Defines_Get(rm, "CF_HSV"),
                 rm->shader.shader.shader.id);
-            definesFlipped = 1;
+            definesFlips++;
         }
     }
 
@@ -2526,6 +2529,7 @@ gX_I0 gX_RendererRaymarch_Preset_Save(gX_RendererRaymarch *rm, const gX_I8 *path
 
 //opencode: candidate reload; a failed build keeps the admitted program.
 gX_I1 gX_RendererRaymarch_Shader_Reload(gX_RendererRaymarch *rm) {
+    rm->shader.rejectedDefine[0] = 0;
     gX_I1 reloaded = gX_Shader_Wrapper_Reload(&rm->shader.shader);
     if (reloaded) rm->shader.locationsLoaded = false;
     return reloaded;
@@ -2554,9 +2558,19 @@ gX_I0 gX_RendererRaymarch_Defines_Set(gX_RendererRaymarch *rm,
     if (!at) return;
     at += strlen((const char *)pattern);
     if (*at == (value ? '1' : '0')) return;
+    if (rm->shader.rejectedDefine[0]
+        && strcmp((const char *)rm->shader.rejectedDefine,
+            (const char *)name) == 0
+        && rm->shader.rejectedDefineValue == value) return;
     gX_I8 previous = *at;
     *at = value ? '1' : '0';
-    if (!gX_RendererRaymarch_Shader_Reload(rm)) *at = previous;
+    if (!gX_RendererRaymarch_Shader_Reload(rm)) {
+        *at = previous;
+        snprintf((char *)rm->shader.rejectedDefine,
+            sizeof(rm->shader.rejectedDefine), "%s",
+            (const char *)name);
+        rm->shader.rejectedDefineValue = value;
+    }
 }
 
 //opencode: cubemap face draw callback — renders raymarch terrain for one face

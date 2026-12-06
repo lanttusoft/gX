@@ -28,8 +28,8 @@ SWAP = re.compile(r"SHADER_RELOAD: swapped id=(\d+) -> id=(\d+)")
 def capture(run, tag, fail):
     directory = run / tag
     directory.mkdir(parents=True, exist_ok=True)
-    hook = {"GX_T_RAYMARCH_DEFINES_FLIP": "1", "GX_T_HUD": "0",
-            "GX_FIXED_DT": "0.0166666667"}
+    hook = {"GX_T_RAYMARCH_DEFINES_FLIP": "2" if fail else "1",
+            "GX_T_HUD": "0", "GX_FIXED_DT": "0.0166666667"}
     if fail:
         hook["GX_T_SHADER_RELOAD_FAIL"] = "1"
     result = audit.run_scene(
@@ -58,8 +58,10 @@ def main():
         fail_flip = FLIP.search(fail_log)
         if not fail_flip or fail_flip.group(2) != "0":
             raise RuntimeError("forced failure admitted the new define")
-        if "SHADER_RELOAD: forced rejection" not in fail_log:
-            raise RuntimeError("forced failure did not log rejection")
+        rejections = fail_log.count("SHADER_RELOAD: forced rejection")
+        if rejections != 1:
+            raise RuntimeError(
+                f"forced failure retried the rejected candidate ({rejections})")
         if f"keeping id={fail_flip.group(3)}" not in fail_log:
             raise RuntimeError("forced failure did not keep the old program")
 

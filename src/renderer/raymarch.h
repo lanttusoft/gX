@@ -383,6 +383,10 @@ typedef struct gX_Raymarch_Shader {
     gX_Raymarch_Shader_Locations locations;
     //opencode: track whether locations have been queried
     gX_I1 locationsLoaded;
+    //ai: GX-I111 — latch the last rejected define so a persistent failure
+    //    does not rebuild every frame; manual reload clears it.
+    gX_I8 rejectedDefine[32];
+    gX_I1 rejectedDefineValue;
 } gX_Raymarch_Shader;
 
 typedef struct gX_Raymarch_Texture {

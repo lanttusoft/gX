@@ -48,8 +48,8 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
                       "SHADER_RELOAD: candidate rejected",
                       "SHADER_RELOAD: swapped id="):
             self.assertIn(token, wrapper)
-        self.assertIn("if (!gX_RendererRaymarch_Shader_Reload(rm)) *at = previous;",
-                      raymarch)
+        self.assertIn("if (!gX_RendererRaymarch_Shader_Reload(rm))", raymarch)
+        self.assertIn("*at = previous;", raymarch)
         self.assertIn("GX_T_RAYMARCH_DEFINES_FLIP", raymarch)
 
     def test_vegetation_only_permutation_is_compiled(self):
