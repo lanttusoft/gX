@@ -44,6 +44,10 @@ typedef struct gX_RendererGFX_GLB_TexTransform {
     gX_I1    hasTransform;
 } gX_RendererGFX_GLB_TexTransform;
 
+//ai: GX-I108 — reject external image URIs that canonicalize outside the
+//    model directory before the decoder opens them.
+gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path);
+
 typedef struct gX_RendererGFX_GLB_Material {
     gX_I8  name[128];
     gX_I32 alphaMode; // 0=opaque, 1=mask, 2=blend

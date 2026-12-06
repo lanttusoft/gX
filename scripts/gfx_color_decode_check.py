@@ -32,6 +32,43 @@ FRAME = 29
 DECODE_RE = re.compile(r"GLTF_COLOR_DECODE: map=(\w+) src=(\d+) dst=(\d+)")
 
 
+def confinement_case(work):
+    import os
+    root = work / "confinement"
+    safe_dir = root / "safe"
+    lexical_dir = root / "lexical"
+    symlink_dir = root / "symlink" / "sub"
+    outside_dir = root / "outside"
+    for directory in (safe_dir, lexical_dir, symlink_dir, outside_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (8, 8), (255, 0, 255)).save(safe_dir / "secret.png")
+    Image.new("RGB", (8, 8), (255, 0, 255)).save(lexical_dir / "secret.png")
+    Image.new("RGB", (8, 8), (255, 0, 255)).save(outside_dir / "secret.png")
+    symlink = symlink_dir / "secret.png"
+    if symlink.exists() or symlink.is_symlink():
+        symlink.unlink()
+    try:
+        os.symlink(outside_dir / "secret.png", symlink)
+    except OSError:
+        return None
+    safe_model = safe_dir / "safe.glb"
+    lexical_model = lexical_dir / "lexical.glb"
+    symlink_model = symlink_dir / "symlink.glb"
+    fixture(safe_model, albedo_gray=(128, 128, 128),
+            external_image_uri="secret.png")
+    fixture(lexical_model, albedo_gray=(128, 128, 128),
+            external_image_uri="../secret.png")
+    fixture(symlink_model, albedo_gray=(128, 128, 128),
+            external_image_uri="secret.png")
+    _, _, safe_log = render(
+        safe_model, False, "color", "confinement_safe", work)
+    _, _, lexical_log = render(
+        lexical_model, False, "color", "confinement_lexical", work)
+    _, _, symlink_log = render(
+        symlink_model, False, "color", "confinement_symlink", work)
+    return safe_log, lexical_log, symlink_log
+
+
 def srgb_mip_probe(work):
     #ai: GX-I108 — an odd 7x5 RGBA source must produce three real levels, not
     #    an immutable one-level allocation advertised as a full chain.
@@ -189,6 +226,7 @@ def main():
         factor, factor_decoded, _ = render(
             factor_model, False, "factor", "factor", work)
         srgb_mips = srgb_mip_probe(work)
+        confinement = confinement_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
     color_mean = float(color_delta.mean())
@@ -223,6 +261,13 @@ def main():
         "factor_missing": factor_missing,
         "factor_decoded": factor_decoded,
         "srgb_mips": srgb_mips,
+        "confinement_skip": confinement is None,
+        "confinement_safe": bool(confinement) and
+            "GLTF_CONFINEMENT" not in confinement[0],
+        "confinement_lexical": bool(confinement) and
+            "GLTF_CONFINEMENT" in confinement[1],
+        "confinement_symlink": bool(confinement) and
+            "GLTF_CONFINEMENT" in confinement[2],
     }
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "report.json").write_text(
@@ -284,6 +329,13 @@ def main():
             or srgb_mips["rejected_min"] not in (0x2600, 0x2601)):
         failures.append(
             f"sRGB mip rejection did not fall back: {srgb_mips}")
+    if confinement is not None:
+        if "GLTF_CONFINEMENT" in confinement[0]:
+            failures.append("safe glTF image URI was rejected")
+        if "GLTF_CONFINEMENT" not in confinement[1]:
+            failures.append("lexical glTF image escape was not rejected")
+        if "GLTF_CONFINEMENT" not in confinement[2]:
+            failures.append("symlink glTF image escape was not rejected")
 
     print("GLTF_COLOR_DECODE: color mean=%.6f changed=%.4f "
           "scene mean %.6f -> %.6f" % (
@@ -296,6 +348,8 @@ def main():
           % (srgb_mips["declared"], srgb_mips["max_level"], srgb_mips["min"],
              srgb_mips["rejected_declared"],
              srgb_mips["rejected_max_level"], srgb_mips["rejected_min"]))
+    print("GLTF_CONFINEMENT: safe=0 lexical=1 symlink=1" if confinement
+          else "GLTF_CONFINEMENT: skipped (symlinks unavailable)")
     if failures:
         for failure in failures:
             print("  FAIL " + failure)

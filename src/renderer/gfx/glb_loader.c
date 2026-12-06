@@ -40,6 +40,7 @@
 #include "../../../external/raylib/src/external/cgltf.h"
 
 #include "../../common/log.h"
+#include "../../common/platform.h"
 #include "../gfx.h"
 #include "model.h"
 #include "light.h"
@@ -49,6 +50,88 @@
 #include "../../rhi/rhi.h"
 #include "../../rhi/rhi_buf.h"
 #include "../../rhi/rhi_state.h"
+
+//ai: GX-I108 — lexical and canonical containment for external glTF images.
+static gX_I1 glb_image_uri_lexically_safe(const gX_I8 *uri)
+{
+    if (!uri || !uri[0]) return 0;
+    if (uri[0] == '/' || uri[0] == '\\') return 0;
+    if (strchr((const char *)uri, ':')) return 0;
+    const gX_I8 *p = uri;
+    while (*p) {
+        while (*p == '/' || *p == '\\') p++;
+        const gX_I8 *start = p;
+        while (*p && *p != '/' && *p != '\\') p++;
+        if ((size_t)(p - start) == 2 && start[0] == '.'
+            && start[1] == '.') return 0;
+    }
+    return 1;
+}
+
+static gX_I1 glb_path_within_root(const gX_I8 *candidate, const gX_I8 *root)
+{
+    size_t n = strlen((const char *)root);
+    if (strncmp((const char *)candidate, (const char *)root, n) != 0)
+        return 0;
+    return candidate[n] == 0 || candidate[n] == '/' || candidate[n] == '\\';
+}
+
+gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
+{
+#if defined(GX_GLES)
+    (void)path;
+    return 1;
+#else
+    if (!path || !path[0]) return 0;
+    cgltf_options options = {0};
+    cgltf_data *data = NULL;
+    cgltf_result result = cgltf_parse_file(&options, (const char *)path, &data);
+    if (result != cgltf_result_success) return 1; // the decoder reports this
+    gX_I8 root[1024];
+    snprintf((char *)root, sizeof(root), "%s", (const char *)path);
+    gX_I8 *slash = strrchr((char *)root, '/');
+    gX_I8 *bslash = strrchr((char *)root, '\\');
+    if (bslash && (!slash || bslash > slash)) slash = bslash;
+    if (!slash) {
+        snprintf((char *)root, sizeof(root), ".");
+    } else if (slash == root) {
+        slash[1] = 0;
+    } else {
+        *slash = 0;
+    }
+    gX_I8 rootReal[1024];
+    if (gX_Platform_RealPath(root, rootReal, sizeof(rootReal)) != 0) {
+        cgltf_free(data);
+        return 1;
+    }
+    gX_I1 safe = 1;
+    for (cgltf_size i = 0; i < data->images_count; i++) {
+        const char *uri = data->images[i].uri;
+        if (!uri || !uri[0] || strncmp(uri, "data:", 5) == 0) continue;
+        if (!glb_image_uri_lexically_safe((const gX_I8 *)uri)) {
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "GLTF_CONFINEMENT: rejected lexical image uri='%s' model='%s'",
+                uri, path);
+            safe = 0;
+            break;
+        }
+        gX_I8 joined[2048], real[2048];
+        snprintf((char *)joined, sizeof(joined), "%s/%s",
+            (const char *)rootReal, uri);
+        if (gX_Platform_RealPath(joined, real, sizeof(real)) != 0)
+            continue; // missing image is a load failure, not an escape
+        if (!glb_path_within_root(real, rootReal)) {
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "GLTF_CONFINEMENT: image uri='%s' resolves outside model='%s'",
+                uri, path);
+            safe = 0;
+            break;
+        }
+    }
+    cgltf_free(data);
+    return safe;
+#endif
+}
 
 //ai: opt-in mask extraction mirrors raylib's all-node triangle traversal, including instanced nodes.
 gX_I0 gX_RendererGFX_GLB_TerrainMasksLoad(gX_RendererGFX_Model *Model)

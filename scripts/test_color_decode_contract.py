@@ -145,6 +145,19 @@ int main(void) {
                                  check=False)
             self.assertEqual(run.returncode, 0, run.stderr)
 
+    def test_gltf_image_uris_are_canonically_confined(self):
+        model = (ROOT / "src/renderer/gfx/model.c").read_text()
+        loader = (ROOT / "src/renderer/gfx/glb_loader.c").read_text()
+        for token in ("gX_RendererGFX_GLB_ValidateImageConfinement",
+                      "GLTF_CONFINEMENT", "gX_Platform_RealPath",
+                      "glb_path_within_root"):
+            self.assertIn(token, loader)
+        self.assertIn("external image escapes model directory", model)
+        gate = self.color_gate
+        for token in ("confinement_case", "confinement_symlink",
+                      "symlink glTF image escape", "confinement_lexical"):
+            self.assertIn(token, gate)
+
     def test_model_gate_is_opt_in_and_role_scoped(self):
         self.assertIn(
             "model->params.gltfColorDecode && gfx_model_path_is_gltf(model->path)",

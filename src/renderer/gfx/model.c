@@ -1321,6 +1321,13 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
             model->path);
     }
 
+    if (gfx_model_path_is_gltf(model->path)
+        && !gX_RendererGFX_GLB_ValidateImageConfinement(model->path)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "Model rejected: external image escapes model directory: %s",
+            model->path);
+        return -1;
+    }
     gX_TraceLog_GFX(gX_LOG_INFO, "Model load: %s (meshes=%d, size=%lld bytes)",
                     model->path, model->model.meshCount, (long long)fileSize);
     gX_F64 loadStart = gX_Time_Get();
