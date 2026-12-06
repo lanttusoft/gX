@@ -112,6 +112,8 @@ typedef struct gX_RendererWater {
 
     // Shader
     gX_Shader shader;
+    //ai: GX-I108 — one-shot linked-program sampler witness.
+    gX_U32 samplerAuditedId;
     gX_I32 shader_timeLoc;
     gX_I32 shader_resLoc;
     gX_I32 shader_camposLoc;

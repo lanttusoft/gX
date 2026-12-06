@@ -62,6 +62,8 @@
 gX_I32 gX_RendererGFX_Shader_Init(gX_RendererGFX_Shader *shader, const gX_I8 *vertPath, const gX_I8 *fragPath) {
     shader->loadAsap = true;
     shader->reloadCheckedFrame = (gX_U64)-1;
+    shader->samplerAuditedId = 0;
+    shader->samplerAuditPending = 0;
     shader->locsStale = false;
     if (vertPath) strcpy(shader->vertPath,vertPath);
     if (fragPath) strcpy(shader->fragPath,fragPath);
@@ -1441,6 +1443,20 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
     }
     
     gX_RendererGFX_Shader_SetValues(shader,gfx);
+    if (getenv("GX_T_SAMPLER_AUDIT") && shader->shader.id > 0) {
+        if (shader->samplerAuditPending
+            && shader->samplerAuditedId == shader->shader.id) {
+            //ai: audit after a full frame of draws so per-model/per-pass
+            //    sampler bindings are visible in the linked program.
+            gX_RHI_DumpProgramSamplers((const gX_I8 *)shader->fragPath,
+                shader->shader.id);
+            shader->samplerAuditPending = 0;
+        } else if (!shader->samplerAuditPending
+            && shader->samplerAuditedId != shader->shader.id) {
+            shader->samplerAuditedId = shader->shader.id;
+            shader->samplerAuditPending = 1;
+        }
+    }
 }
 
 //ai: GX-I176 C01 — mirror/probe geometry must not read the main view's

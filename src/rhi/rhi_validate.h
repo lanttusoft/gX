@@ -58,8 +58,11 @@ extern gX_I1 g_rhiValidateCompute;
 //   when g_rhiValidateEnabled is 1. Debug-only.
 #ifndef GX_LEAN_RELEASE
 gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program);
+//ai: GX-I108 — enumerate real active sampler uniforms and their linked units.
+gX_I0 gX_RHI_DumpProgramSamplers(const gX_I8 *label, gX_U32 program);
 #else
 #define gX_RHI_Validate_InjectNaN(program) ((void)0)
+#define gX_RHI_DumpProgramSamplers(label, program) ((void)0)
 #endif
 
 // ─── Per-draw validation — call before every glDrawArrays/Elements ───

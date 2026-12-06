@@ -45,7 +45,8 @@ class CertifyTests(unittest.TestCase):
         #    cluster-radius, normal-matrix, ssgi-acceptance and
         #    contact-freshness join the full tier; rhi-compute and rhi-gles
         #    join it too.
-        self.assertEqual(len(certify.expand_gates(silver)), 206)
+        #ai: GX-I108 — the linked-program sampler witness joins the full tier.
+        self.assertEqual(len(certify.expand_gates(silver)), 207)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
@@ -58,8 +59,9 @@ class CertifyTests(unittest.TestCase):
         self.assertTrue(all(gate["group"] == "gui" for gate in editor))
         #ai: GX-I176 C10 — the renderer class is 140 gates; keep a tight
         #    ceiling instead of silently letting the class sprawl. P1/P2
-        #    acceptance gates raise the reviewed ceiling to 147.
-        self.assertLess(len(renderer), 147)
+        #    acceptance gates raise the reviewed ceiling to 147; the
+        #    GX-I108 sampler witness raises it to 148.
+        self.assertLess(len(renderer), 148)
         self.assertLess(len(editor), 135)
 
     def test_child_cannot_weaken_gate_tier(self):

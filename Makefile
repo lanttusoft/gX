@@ -1768,6 +1768,12 @@ msaa-depth-resolve-check: all
 	python3 scripts/test_msaa_depth_resolve_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/msaa_depth_resolve_check.py
 
+#ai: GX-I108 — witness real linked-program sampler units.
+.PHONY: program-sampler-check
+program-sampler-check: all
+	@echo "== [gX CI] linked-program sampler units =="
+	python3 scripts/program_sampler_check.py
+
 #ai: P1-2 — rejected fullscreen draws must not publish or promote.
 .PHONY: gfx-draw-acceptance-check
 gfx-draw-acceptance-check: all

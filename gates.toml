@@ -975,6 +975,15 @@ group = "render"
 cache = "content"
 description = "glTF color decode plus black-vs-missing base color and data-map control."
 
+[gate.program-sampler]
+script = "program_sampler_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "Active sampler units in the real standard/water/SSR linked programs stay on their dedicated units after a frame of draws."
+
 [gate.particle-velocity]
 script = "particle_velocity_check.py"
 args = []

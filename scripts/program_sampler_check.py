@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I108 — witness real linked-program sampler units for the combined
+#   standard/water/SSR fixture instead of trusting the engine slot table.
+"""Check active sampler units in the standard, water and SSR programs."""
+
+import argparse
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+import audit_common as audit
+import water_refraction_check
+
+
+OUT = audit.SCRATCH / "program_sampler_check"
+TRACE_RE = re.compile(
+    r"PROGRAM_SAMPLER: label=(\S+) program=(\d+) name=(\S+) unit=(-?\d+) "
+    r"type=0x([0-9a-f]+)")
+REQUIRED = {
+    "standard.frag": ("albedoMap", "shadowMap", "lightmapMap"),
+    "water.frag": ("skyBox", "normalMap", "waterSceneColor",
+                   "waterSceneDepth"),
+    "gfx_ssr.frag": ("depthMap", "colorMap", "hizMap"),
+}
+MAX_UNIT = 31
+# The last dump per program is taken after a full frame of draws, so these
+# are the units the renderer actually bound, not the linker defaults.
+EXPECTED_UNITS = {
+    "standard.frag": {
+        "csmShadowMapArray": 10,
+        "pointShadowMaps": 20,
+        "cubeMap": 9,
+        "shadowMap": 8,
+        "lightGridTex": 29,
+    },
+    "water.frag": {
+        "normalMap": 1,
+        "skyBox": 7,
+        "skyTex2D": 9,
+    },
+    "gfx_ssr.frag": {
+        "depthMap": 3,
+        "colorMap": 4,
+        "hizMap": 22,
+        "envMap": 24,
+    },
+}
+
+
+def capture(run):
+    preset = water_refraction_check.scene()
+    preset["state"].update({
+        "ENABLE_WATER": True,
+        "ENABLE_SSR": True,
+        "ENABLE_SSR_AUXVIEW": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_TAA": False,
+        "ENABLE_SSAO": False,
+        "ENABLE_SHADOWS": True,
+    })
+    source = run / "input.json"
+    source.write_text(json.dumps(preset))
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_T_SAMPLER_AUDIT": "1",
+        "GX_T_BLOOM": "0",
+        "GX_T_TAA": "0",
+        "GX_T_SSAO": "0",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=640, height=480, fps=None, frames=12,
+        timeout=180, check=True, extra_args=("--gfx-editor",))
+    return audit.strip_ansi(result.stdout or "")
+
+
+def parse(log):
+    # A program can be dumped more than once (load then post-frame); keep the
+    # last observation so the witness reflects the bound units, not defaults.
+    latest = {}
+    for label, program, name, unit, kind in TRACE_RE.findall(log):
+        latest[(Path(label).name, int(program), name)] = (
+            int(unit), int(kind, 16))
+    programs = {}
+    for (label, _program, name), (unit, kind) in latest.items():
+        programs.setdefault(label, []).append((name, unit, kind))
+    return programs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
+    try:
+        log = capture(run)
+        (run / "renderer.log").write_text(log)
+        programs = parse(log)
+        for label, required in REQUIRED.items():
+            if label not in programs:
+                raise RuntimeError(f"{label}: no linked-program sampler trace")
+            names = {name for name, _unit, _type in programs[label]}
+            missing = [name for name in required if name not in names]
+            if missing:
+                raise RuntimeError(f"{label}: missing samplers {missing}")
+            bad = [(name, unit) for name, unit, _type in programs[label]
+                   if unit < 0 or unit > MAX_UNIT]
+            if bad:
+                raise RuntimeError(f"{label}: sampler units out of range {bad}")
+            actual = {name: unit for name, unit, _type in programs[label]}
+            for name, unit in EXPECTED_UNITS.get(label, {}).items():
+                if actual.get(name) != unit:
+                    raise RuntimeError(
+                        f"{label}: {name} unit {actual.get(name)} != {unit}")
+        total = sum(len(entries) for entries in programs.values())
+        print("PROGRAM_SAMPLER: PASS "
+              f"programs={sorted(programs)} samplers={total} "
+              f"maxUnit={MAX_UNIT}")
+        return 0
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"PROGRAM_SAMPLER: FAIL — {error}", file=sys.stderr)
+        print(f"EVIDENCE: {run}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

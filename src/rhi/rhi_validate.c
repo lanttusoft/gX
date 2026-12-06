@@ -909,6 +909,58 @@ static gX_I1 gX_Validate_NaNInjectUniform(GLint location, GLenum type,
     return 1;
 }
 
+static gX_I1 gX_Validate_IsSamplerType(GLenum type)
+{
+    switch (type) {
+        case 0x8B5D: /* GL_SAMPLER_1D */
+        case 0x8B5E: /* GL_SAMPLER_2D */
+        case 0x8B5F: /* GL_SAMPLER_3D */
+        case 0x8B60: /* GL_SAMPLER_CUBE */
+        case 0x8B61: /* GL_SAMPLER_1D_SHADOW */
+        case 0x8B62: /* GL_SAMPLER_2D_SHADOW */
+        case 0x8B63: /* GL_SAMPLER_2D_RECT */
+        case 0x8B64: /* GL_SAMPLER_2D_RECT_SHADOW */
+        case 0x8DC0: /* GL_SAMPLER_1D_ARRAY */
+        case 0x8DC1: /* GL_SAMPLER_2D_ARRAY */
+        case 0x8DC3: /* GL_SAMPLER_1D_ARRAY_SHADOW */
+        case 0x8DC4: /* GL_SAMPLER_2D_ARRAY_SHADOW */
+        case 0x8DC5: /* GL_SAMPLER_CUBE_SHADOW */
+        case 0x8DD2: /* GL_SAMPLER_BUFFER */
+        case 0x910B: /* GL_SAMPLER_2D_MULTISAMPLE */
+        case 0x910C: /* GL_SAMPLER_2D_MULTISAMPLE_ARRAY */
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+gX_I0 gX_RHI_DumpProgramSamplers(const gX_I8 *label, gX_U32 program)
+{
+    if (program == 0 || !glIsProgram((GLuint)program)) return;
+    GLint uniformCount = 0;
+    glGetProgramiv((GLuint)program, GL_ACTIVE_UNIFORMS, &uniformCount);
+    if (uniformCount > 256) uniformCount = 256;
+    for (GLint i = 0; i < uniformCount; i++) {
+        GLint size = 0, location = -1;
+        GLenum type = 0;
+        GLchar name[128] = {0};
+        GLsizei length = 0;
+        glGetActiveUniform((GLuint)program, (GLuint)i, sizeof(name),
+            &length, &size, &type, name);
+        if (!gX_Validate_IsSamplerType(type)) continue;
+        location = glGetUniformLocation((GLuint)program, name);
+        if (location < 0) continue;
+        for (GLint element = 0; element < size; element++) {
+            GLint unit = -1;
+            glGetUniformiv((GLuint)program, location + element, &unit);
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "PROGRAM_SAMPLER: label=%s program=%u name=%s unit=%d "
+                "type=0x%x",
+                label ? label : "?", program, name, unit, (gX_U32)type);
+        }
+    }
+}
+
 gX_I0 gX_RHI_Validate_InjectNaN(gX_U32 program)
 {
     if (program == 0 || !g_rhiValidateEnabled) return;

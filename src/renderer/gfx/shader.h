@@ -422,6 +422,8 @@ typedef struct gX_RendererGFX_Shader {
     gX_I1       reload;
     gX_I1       reloadDeferred; //opencode: defer reload to next frame boundary
     gX_U64      reloadCheckedFrame; //opencode: each shader is checked once per frame
+    gX_U32      samplerAuditedId;   //ai: GX-I108 linked-program sampler witness
+    gX_I1       samplerAuditPending;
     gX_I1       locsStale;      //opencode: set by OnReload — effect shaders re-cache locations
     gX_TextLine vertPath;
     gX_TextLine fragPath;
