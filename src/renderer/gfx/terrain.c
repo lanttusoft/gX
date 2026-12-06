@@ -631,6 +631,7 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
     if (W > 0 && H > 0) {
         gX_F32 *depth = (gX_F32 *)malloc((size_t)((gX_U64)W * (gX_U64)H * sizeof(gX_F32)));
         gX_F32 *rgba = (gX_F32 *)malloc((size_t)((gX_U64)W * (gX_U64)H * 4 * sizeof(gX_F32)));
+        if (!depth || !rgba) { free(depth); free(rgba); return; }
         //opencode: spike 2 — light params for the shade mirror
         //   (same heap read as the upload block above, same frame).
         gX_F32 cSunDir[3] = { -gfx->sun.dir.x, -gfx->sun.dir.y, -gfx->sun.dir.z };
@@ -662,11 +663,15 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
             cPts++;
         }
         if (depth && rgba) {
-            gX_RHI_BindReadFBO(readFbo);
-            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            glReadPixels(0, 0, W, H, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
-            glReadPixels(0, 0, W, H, GL_RGBA, GL_FLOAT, rgba);
-            gX_RHI_UnbindReadFBO();
+            if (!gX_RHI_ReadPixelsChecked(readFbo, 0, 0, 0, W, H,
+                    GL_DEPTH_COMPONENT, GL_FLOAT, depth)
+                || !gX_RHI_ReadPixelsChecked(readFbo, 1, 0, 0, W, H,
+                    GL_RGBA, GL_FLOAT, rgba)) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "%sSTATS: readback rejected frame=%llu", tag,
+                    (unsigned long long)maindata.frameCount);
+                goto stats_cleanup;
+            }
             //opencode: gap-2 — shadow depth readbacks for the CPU
             //   single-tap classifier (once per stats frame).
             //   Array holds all cascades (layer 0 = cascade 0);
@@ -688,10 +693,15 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
                     ssaoBuf = (gX_F32 *)malloc((size_t)((gX_U64)ssaoW
                         * (gX_U64)ssaoH * 4 * sizeof(gX_F32)));
                     if (ssaoBuf) {
-                        gX_RHI_BindReadFBO(gfx->ssao.blurMap.wrapper.rt.id);
-                        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                        glReadPixels(0, 0, ssaoW, ssaoH, GL_RGBA, GL_FLOAT, ssaoBuf);
-                        gX_RHI_UnbindReadFBO();
+                        if (!gX_RHI_ReadPixelsChecked(
+                                gfx->ssao.blurMap.wrapper.rt.id, 1,
+                                0, 0, ssaoW, ssaoH, GL_RGBA, GL_FLOAT,
+                                ssaoBuf)) {
+                            free(ssaoBuf);
+                            ssaoBuf = NULL;
+                            ssaoW = 0;
+                            ssaoH = 0;
+                        }
                     }
                 }
             }
@@ -982,6 +992,7 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
                 (unsigned long long)nShNeg, (unsigned long long)nShPos,
                 (unsigned long long)nShFlat, colMaxAbs,
                 nCol > 0 ? lumAcc / (gX_F64)nCol : 0.0);
+stats_cleanup:
             free(depth);
             free(rgba);
             free(shArr);

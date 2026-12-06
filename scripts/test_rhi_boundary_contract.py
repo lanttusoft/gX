@@ -69,6 +69,10 @@ class RhiBoundaryContract(unittest.TestCase):
             self.assertNotIn("glReadPixels", source, name)
         self.assertIn("gX_RHI_ReadPixelsChecked(gfx->velocity.map", TERRAIN)
         self.assertIn("TERRAIN_VELOCITY: readback rejected", TERRAIN)
+        self.assertNotIn("glReadPixels", TERRAIN)
+        self.assertIn("gX_RHI_ReadPixelsChecked(readFbo", TERRAIN)
+        self.assertIn("STATS: readback rejected", TERRAIN)
+        self.assertIn("stats_cleanup:", TERRAIN)
 
     def test_mutable_creation_verifies_storage(self):
         for name in ("gX_RHI_Tex_Create2D", "gX_RHI_Tex_CreateCubemap",
