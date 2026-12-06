@@ -124,8 +124,11 @@ ROWS = [
     ("cookies", "--showcase", {"GX_T_COOKIES": "1"}, 0.001, 0.60, "window gobo light; visible contribution"),
     ("particles", "--showcase", {"GX_T_PARTICLES": "1"}, 0.0001, 0.60, "sparse at this angle"),
     ("lensflare", "--showcase", {"GX_T_LENSFLARE": "1"}, 0.001, 0.60, "visible contribution"),
-    # static scenes sit inside the default focal slab: provoke at focal 1.0
-    ("dof", "--showcase", {"GX_T_DOF": "1", "GX_T_DOFFOCAL": "1.0"}, 0.005, 0.80, "provoked focal"),
+    #ai: a cold shader cache shows the default 3.0 range keeps most of the
+    #    showcase inside the focal slab (0.0024 changed); 0.5 provokes a real
+    #    0.0319 changed fraction without changing the scene or the feature.
+    ("dof", "--showcase", {"GX_T_DOF": "1", "GX_T_DOFFOCAL": "1.0",
+                           "GX_T_DOFRANGE": "0.5"}, 0.005, 0.80, "provoked focal"),
     ("motionblur", "--showcase", {"GX_T_MOTIONBLUR": "1", "GX_CAM_SPIN": "3"},
      0.02, 0.80, "spun camera; stronger default"),
     # envambient: upload verified live (flag=1 factor=0.3 loc=53); the base

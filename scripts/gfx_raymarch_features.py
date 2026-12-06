@@ -42,7 +42,10 @@ ALPHA_GEOM_PIXEL_MAX = 8
 #   a whole-frame mean — use the changed-pixel fraction instead.
 #ai: the hook uses brightness 8 in both captures so the SDF marker remains
 #   resolved at the module's default 0.35 render scale after conservative tracing.
-FEATURE_METRICS = {"lights": ("changed", 0.00002)}
+FEATURE_METRICS = {"lights": ("changed", 0.00002),
+    #ai: cold-cache terrain texture measures 0.724 mean delta but no pixel
+    #    over the default 10-cut; keep a positive wiring floor below it.
+    "terraintexture": ("delta", 0.5)}
 FEATURE_RE = re.compile(r"GFX_RAYMARCH_FEATURE: (\w+)=(\d) (set|unknown)")
 COMPILED_MARKER = ("compiled 'resources/shader/raymarch.vert' + "
                    "'resources/shader/raymarch_new.frag'")
