@@ -59,7 +59,10 @@ typedef struct gX_Texture_Wrapper {
     gX_I32      skyboxLayout;
     
     gX_TextLine path;
-    
+    //ai: GX-I108 — the texture is the pink checkerboard stand-in, not a
+    //    loaded asset. `loaded` stays true so draw paths remain safe.
+    gX_I1       fallback;
+
     gX_Texture  texture;
 
     //opencode: bindless texture handle — 64-bit handle for GL_ARB_bindless_texture.
@@ -83,6 +86,8 @@ gX_I0 gX_Texture_Wrapper_Unload(gX_Texture_Wrapper *tw);
 gX_I0 gX_Texture_Wrapper_Update(gX_Texture_Wrapper *tw);
 
 gX_Texture  gX_Texture_Load(            const gX_I8 *path);
+//ai: GX-I108 — result of the most recent gX_Texture_Load call.
+extern gX_I1 gX_Texture_LastLoadFallback;
 gX_Texture  gX_Texture_Load_Cubemap(    const gX_I8 *path, gX_I32 layout);
 //opencode: create texture from raw RGBA8888 pixel data
 gX_Texture  gX_Texture_LoadFromData(    gX_U32 width, gX_U32 height, const gX_U8 *data);

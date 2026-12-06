@@ -590,9 +590,11 @@ gX_I32 gX_Load(gX_I0) {
         if (probePath && probePath[0]) {
             gX_Texture probe = gX_Texture_Load(probePath);
             gX_TraceLog(gX_LOG_NOTICE,
-                "TEXTURE_PROBE: path=%s id=%u width=%d height=%d mips=%d format=0x%x",
+                "TEXTURE_PROBE: path=%s id=%u width=%d height=%d mips=%d "
+                "format=0x%x fallback=%d",
                 probePath, probe.id, probe.width, probe.height,
-                probe.mipmaps, (unsigned)probe.format);
+                probe.mipmaps, (unsigned)probe.format,
+                (gX_I32)gX_Texture_LastLoadFallback);
 #if gX_ENABLE_RENDERER == 1
             if (probe.id && getenv("GX_TEXTURE_PROBE_SRGB")) {
                 gX_Texture decoded = gX_RendererGFX_Texture_DecodeSRGB(

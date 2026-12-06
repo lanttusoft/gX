@@ -54,6 +54,9 @@ gX_I1 gX_BindlessSupported = 0;
 
 //opencode: N64 sprite side-table
 
+//ai: GX-I108 — most recent 2D load was the synthetic fallback, not an asset.
+gX_I1 gX_Texture_LastLoadFallback = 0;
+
 //opencode: fallback texture for missing files — 4×4 pink checkerboard
 static const gX_U8 g_fallbackTexturePixels[64] = {
     255,0,255,255,  0,0,0,255,   255,0,255,255,  0,0,0,255,
@@ -307,6 +310,7 @@ static gX_I1 gX_Texture_DDSSidecar(const gX_I8 *path, gX_I8 *out, size_t outSize
 }
 
 gX_Texture gX_Texture_Load(const gX_I8 *path) {
+    gX_Texture_LastLoadFallback = 0;
     gX_I8 resolved[1024];
     const gX_I8 *loadPath = path;
     //ai: external preset asset resolution; fail closed on root escapes.
@@ -315,6 +319,7 @@ gX_Texture gX_Texture_Load(const gX_I8 *path) {
     if (overrideResult < 0) {
         gX_TraceLog(gX_LOG_ERROR, "TEXTURE: refused unsafe asset path '%s'",
             path ? (const char *)path : "?");
+        gX_Texture_LastLoadFallback = 1;
         return gX_Texture_LoadFromData(4, 4, g_fallbackTexturePixels);
     }
     if (overrideResult > 0) {
@@ -371,6 +376,7 @@ gX_Texture gX_Texture_Load(const gX_I8 *path) {
     //opencode: fallback — if load failed (id==0), generate pink checkerboard
     if (textu.id == 0) {
         gX_TraceLog(gX_LOG_WARNING, "Texture load failed: %s — using fallback checkerboard", path ? path : "?");
+        gX_Texture_LastLoadFallback = 1;
         textu = gX_Texture_LoadFromData(4, 4, g_fallbackTexturePixels);
     }
     return textu;

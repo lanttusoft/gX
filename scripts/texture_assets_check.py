@@ -93,6 +93,42 @@ def compare(reference, variant):
     }
 
 
+def fallback_probe(out):
+    with tempfile.TemporaryDirectory(prefix="texture-fallback-", dir=out) as temp:
+        root = Path(temp)
+        missing = root / "missing_asset.png"
+        real = audit.ROOT / "resources/texture/orb.png"
+
+        def run(path):
+            environment = audit.scene_env({
+                "GX_TEXTURE_PROBE": str(path),
+                "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+            }, clean=True)
+            result = audit.run_scene(
+                "--showcase", environment, width=320, height=240,
+                frames=2, shot_frame=1, timeout=30, check=True)
+            return audit.strip_ansi(result.stdout or "")
+
+        missing_log = run(missing)
+        real_log = run(real)
+        (out / "fallback_missing.log").write_text(missing_log)
+        (out / "fallback_real.log").write_text(real_log)
+        pattern = (r"TEXTURE_PROBE: path=\S+ id=(\d+) width=(\d+) "
+                   r"height=(\d+) mips=(\d+) format=0x[0-9a-f]+ fallback=(\d)")
+        missing_match = re.search(pattern, missing_log)
+        real_match = re.search(pattern, real_log)
+        if not missing_match or not real_match:
+            raise RuntimeError("texture fallback probe did not report")
+        return {
+            "missing_id": int(missing_match.group(1)),
+            "missing_size": [int(missing_match.group(2)),
+                             int(missing_match.group(3))],
+            "missing_fallback": int(missing_match.group(5)),
+            "real_id": int(real_match.group(1)),
+            "real_fallback": int(real_match.group(5)),
+        }
+
+
 def dds_mip_probe(out):
     """A one-level odd DDS must generate and clamp a real 7x5 chain."""
     with tempfile.TemporaryDirectory(prefix="dds-mip-", dir=out) as temp:
@@ -223,6 +259,13 @@ def main():
         if size["ratio"] >= 0.5:
             failures.append("%s is not at least 2x smaller than RGBA8" % name)
 
+    fallback = fallback_probe(out)
+    if (fallback["missing_id"] == 0
+            or fallback["missing_size"] != [4, 4]
+            or fallback["missing_fallback"] != 1
+            or fallback["real_id"] == 0
+            or fallback["real_fallback"] != 0):
+        failures.append(f"texture fallback identity failed: {fallback}")
     dds_mips = dds_mip_probe(out)
     if (not dds_mips["loaded"] or dds_mips["declared"] != 3
             or dds_mips["generated"] != 1 or dds_mips["max_level"] != 2
@@ -234,7 +277,8 @@ def main():
         failures.append(f"DDS mip rejection failed: {dds_mips}")
     report = {"frame": FRAME, "size": [WIDTH, HEIGHT], "metrics": metrics,
               "loaded": loaded, "leaked": leaked, "sizes": sizes,
-              "dds_mips": dds_mips, "fifo_sidecar": fifo_sidecar(out)}
+              "dds_mips": dds_mips, "fallback": fallback,
+              "fifo_sidecar": fifo_sidecar(out)}
     (out / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print("TEXTURE_ASSETS: frame=%d %dx%d" % (FRAME, WIDTH, HEIGHT))
@@ -245,6 +289,10 @@ def main():
         print("  %s: %d B vs RGBA8 %d B (%.2fx)"
               % (name, size["file_bytes"], size["raw_rgba8_bytes"],
                  size["ratio"]))
+    print("  fallback: missing=%d/%dx%d flag=%d real=%u flag=%d" % (
+        fallback["missing_id"], fallback["missing_size"][0],
+        fallback["missing_size"][1], fallback["missing_fallback"],
+        fallback["real_id"], fallback["real_fallback"]))
     print("  DDS mips: declared=%d generated=%d maxLevel=%d hint=0x%x "
           "rejected=%d/%d/%d" % (
               dds_mips["declared"], dds_mips["generated"],

@@ -378,6 +378,7 @@ gX_I32 gX_RendererGFX_Texture_Load(gX_RendererGFX_Texture *texture) {
         //ai: failed cubemap loads must remain unavailable to the image background.
         texture->wrapper.loadingState.loaded = texture->wrapper.texture.id > 0;
         texture->loadFailed = texture->wrapper.loadingState.loaded ? 0 : 1;
+        texture->wrapper.fallback = 0;
         if (texture->loadFailed) {
             //ai: GX-I108 — latch the failure. Retrying the same missing file
             //    every update only repeats the error; a source/path edit
@@ -389,7 +390,10 @@ gX_I32 gX_RendererGFX_Texture_Load(gX_RendererGFX_Texture *texture) {
         }
         return texture->wrapper.loadingState.loaded ? 0 : -1;
     }
-    else { texture->wrapper.texture = gX_Texture_Load(texture->wrapper.path); }
+    else {
+        texture->wrapper.texture = gX_Texture_Load(texture->wrapper.path);
+        texture->wrapper.fallback = gX_Texture_LastLoadFallback;
+    }
     texture->loadFailed = 0;
     texture->wrapper.loadingState.loaded = true;
     return 0;
