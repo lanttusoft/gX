@@ -5604,6 +5604,24 @@ static void ReleaseFileGLTFCallback(const struct cgltf_memory_options *memoryOpt
     UnloadFileData((unsigned char *)data);
 }
 
+//ai: GX-I108 — reject image URIs that can escape the admitted model directory.
+static bool IsSafeGLTFImageURI(const char *uri)
+{
+    if ((uri == NULL) || (uri[0] == '\0')) return false;
+    if ((uri[0] == '/') || (uri[0] == '\\')) return false;
+    if (strchr(uri, ':') != NULL) return false;     // URL scheme or Windows drive
+    const char *p = uri;
+    while (*p != '\0')
+    {
+        while ((*p == '/') || (*p == '\\')) p++;
+        const char *start = p;
+        while ((*p != '\0') && (*p != '/') && (*p != '\\')) p++;
+        size_t len = (size_t)(p - start);
+        if ((len == 2) && (start[0] == '.') && (start[1] == '.')) return false;
+    }
+    return true;
+}
+
 // Load image from different glTF provided methods (uri, path, buffer_view)
 static Image LoadImageFromCgltfImage(cgltf_image *cgltfImage, const char *texPath)
 {
@@ -5649,7 +5667,16 @@ static Image LoadImageFromCgltfImage(cgltf_image *cgltfImage, const char *texPat
         }
         else     // Check if image is provided as image path
         {
-            image = LoadImage(TextFormat("%s/%s", texPath, cgltfImage->uri));
+            if (!IsSafeGLTFImageURI(cgltfImage->uri))
+            {
+                TRACELOG(LOG_WARNING,
+                    "IMAGE: glTF image URI escapes model directory: %s",
+                    cgltfImage->uri);
+            }
+            else
+            {
+                image = LoadImage(TextFormat("%s/%s", texPath, cgltfImage->uri));
+            }
         }
     }
     else if ((cgltfImage->buffer_view != NULL) && (cgltfImage->buffer_view->buffer->data != NULL))    // Check if image is provided as data buffer

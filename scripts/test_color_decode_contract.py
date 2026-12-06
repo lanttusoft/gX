@@ -105,6 +105,46 @@ int main(void) {
                       "GLTF_SRGB_MIPS"):
             self.assertIn(token, self.color_gate)
 
+    def test_gltf_image_uri_predicate_rejects_escapes(self):
+        model = (ROOT / "external/raylib/src/rmodels.c").read_text()
+        self.assertIn("glTF image URI escapes model directory", model)
+        self.assertIn("IsSafeGLTFImageURI(cgltfImage->uri)", model)
+        start = model.index("static bool IsSafeGLTFImageURI")
+        end = model.index("\n}\n", start) + 3
+        harness = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
+""" + model[start:end] + r"""
+int main(void) {
+    assert(IsSafeGLTFImageURI("secret.png"));
+    assert(IsSafeGLTFImageURI("sub/secret.png"));
+    assert(IsSafeGLTFImageURI("a\\b.png"));
+    assert(IsSafeGLTFImageURI("..hidden.png"));
+    assert(!IsSafeGLTFImageURI("../secret.png"));
+    assert(!IsSafeGLTFImageURI("a/../../secret.png"));
+    assert(!IsSafeGLTFImageURI("..\\secret.png"));
+    assert(!IsSafeGLTFImageURI("/abs.png"));
+    assert(!IsSafeGLTFImageURI("\\abs.png"));
+    assert(!IsSafeGLTFImageURI("C:/secret.png"));
+    assert(!IsSafeGLTFImageURI("http://host/secret.png"));
+    assert(!IsSafeGLTFImageURI(""));
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="gltf_uri_",
+                                         dir="/tmp/opencode") as folder:
+            binary = Path(folder) / "gltf_uri"
+            result = subprocess.run(
+                ["cc", "-std=c99", "-O2", "-x", "c", "-", "-o", str(binary)],
+                input=harness, text=True, capture_output=True, check=False)
+            if result.returncode != 0:
+                self.fail(result.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True,
+                                 check=False)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_model_gate_is_opt_in_and_role_scoped(self):
         self.assertIn(
             "model->params.gltfColorDecode && gfx_model_path_is_gltf(model->path)",
