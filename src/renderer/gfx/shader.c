@@ -584,7 +584,23 @@ static gX_I1 gX_RendererGFX_Shader_Reload(gX_RendererGFX_Shader *shader) {
     gX_RendererGFX_Shader_LoadInternal(&candidate, 0);
     gX_I1 valid = candidate.shader.id > 0
         && candidate.shader.id != gX_RHI_Shader_GetDefault();
-    if (!valid || getenv("GX_T_GFX_SHADER_RELOAD_FAIL")) {
+    if (valid && shader->shaderType == GX_SHADER_TYPE_STANDARD) {
+        static const gX_I8 *required[] = {
+            "gX_ModelMatrix", "matView", "matProjection"
+        };
+        for (gX_U32 i = 0; i < sizeof(required) / sizeof(required[0]); i++)
+            if (gX_Shader_GetLocation(candidate.shader, required[i]) < 0)
+                valid = 0;
+        if (getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) valid = 0;
+    }
+    if (!valid) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "GFX_SHADER_INTERFACE: rejected %s — keeping id=%u",
+            shader->fragPath, shader->shader.id);
+        gX_RendererGFX_Shader_Unload(&candidate);
+        return 0;
+    }
+    if (getenv("GX_T_GFX_SHADER_RELOAD_FAIL")) {
         gX_TraceLog_GFX(gX_LOG_WARNING,
             "GFX_SHADER_RELOAD: rejected %s — keeping id=%u",
             shader->fragPath, shader->shader.id);

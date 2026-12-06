@@ -25,14 +25,18 @@ REJECT = re.compile(
     r"GFX_SHADER_RELOAD: rejected resources/shader/standard\.frag — keeping id=(\d+)")
 SWAP = re.compile(
     r"GFX_SHADER_RELOAD: swapped resources/shader/standard\.frag id=(\d+) -> (\d+)")
+INTERFACE = re.compile(
+    r"GFX_SHADER_INTERFACE: rejected resources/shader/standard\.frag — keeping id=(\d+)")
 
 
-def capture(run, tag, fail):
+def capture(run, tag, fail=False, interface_fail=False):
     directory = run / tag
     directory.mkdir(parents=True, exist_ok=True)
     hook = {"GX_T_HUD": "0", "GX_FIXED_DT": "0.0166666667"}
     if fail:
         hook["GX_T_GFX_SHADER_RELOAD_FAIL"] = "1"
+    if interface_fail:
+        hook["GX_T_GFX_SHADER_INTERFACE_FAIL"] = "1"
     result = audit.run_scene(
         "--showcase", audit.scene_env(hook, clean=True), width=640,
         height=480, fps=60, frames=30, shot_frame=20,
@@ -64,6 +68,15 @@ def main():
             raise RuntimeError(
                 f"forced failure changed id {fail_load[0]} -> {fail_keep[-1]}")
 
+        interface_log = capture(run, "interface", interface_fail=True)
+        interface_keep = INTERFACE.findall(interface_log)
+        interface_load = LOAD.findall(interface_log)
+        if not interface_keep or not interface_load:
+            raise RuntimeError("interface failure did not hit the standard reload")
+        if interface_keep[-1] != interface_load[0]:
+            raise RuntimeError(
+                f"interface failure changed id {interface_load[0]} -> {interface_keep[-1]}")
+
         success_log = capture(run, "success", False)
         success_swap = SWAP.findall(success_log)
         if not success_swap:
@@ -72,7 +85,8 @@ def main():
         if old == new:
             raise RuntimeError("standard shader swap reused the old id")
         print("GFX_SHADER_RELOAD_CHECK: PASS "
-              f"fail_kept={fail_keep[-1]} success={old}->{new}")
+              f"fail_kept={fail_keep[-1]} "
+              f"interface_kept={interface_keep[-1]} success={old}->{new}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"GFX_SHADER_RELOAD_CHECK: FAIL — {error}", file=sys.stderr)
