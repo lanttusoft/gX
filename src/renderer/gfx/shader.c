@@ -1444,7 +1444,15 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
     
     gX_RendererGFX_Shader_SetValues(shader,gfx);
     if (getenv("GX_T_SAMPLER_AUDIT") && shader->shader.id > 0) {
-        if (shader->samplerAuditPending
+        const char *auditFrame = getenv("GX_T_SAMPLER_AUDIT_FRAME");
+        gX_I1 force = auditFrame && auditFrame[0]
+            && maindata.frameCount == (gX_U64)atol(auditFrame);
+        if (force) {
+            gX_RHI_DumpProgramSamplers((const gX_I8 *)shader->fragPath,
+                shader->shader.id);
+            shader->samplerAuditedId = shader->shader.id;
+            shader->samplerAuditPending = 0;
+        } else if (shader->samplerAuditPending
             && shader->samplerAuditedId == shader->shader.id) {
             //ai: audit after a full frame of draws so per-model/per-pass
             //    sampler bindings are visible in the linked program.

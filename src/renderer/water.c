@@ -816,8 +816,11 @@ static gX_I0 water_upload_uniforms(gX_RendererWater *water, gX_Camera3D *cam)
         gX_Shader_SetValue_V3(sha, water->shader_sunColorLoc, water->sunColorVec);
     if (water->shader_sunBrightLoc >= 0)
         gX_Shader_SetValue_Float(sha, water->shader_sunBrightLoc, water->sunBrightnessVal);
+    const char *auditFrame = getenv("GX_T_SAMPLER_AUDIT_FRAME");
+    gX_I1 force = auditFrame && auditFrame[0]
+        && maindata.frameCount == (gX_U64)atol(auditFrame);
     if (getenv("GX_T_SAMPLER_AUDIT") && water->shader.id > 0
-        && water->samplerAuditedId != water->shader.id) {
+        && (force || water->samplerAuditedId != water->shader.id)) {
         gX_RHI_DumpProgramSamplers((const gX_I8 *)"water.frag",
             water->shader.id);
         water->samplerAuditedId = water->shader.id;

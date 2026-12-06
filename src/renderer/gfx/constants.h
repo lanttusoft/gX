@@ -151,8 +151,11 @@ extern "C" {
 #define gX_GFX_TEXUNIT_SSR_PROBE3    29
 #define gX_GFX_TEXUNIT_ORACLE_ALBEDO  29  // opencode: compute-only base-color texture array; pass-local alias.
 //ai: main-model terrain samplers; fog/compute aliases run in separate programs and passes.
+//ai: GX-I111 — unit 29 is the Forward+ light grid in the same standard
+//    program, so terrain detail uses unit 25 (free in the main pass; cutout is
+//    depth-only and the SSR probe/SSGI raw samplers are other programs).
 #define gX_GFX_TEXUNIT_TERRAIN_ALBEDO 28
-#define gX_GFX_TEXUNIT_TERRAIN_DETAIL 29
+#define gX_GFX_TEXUNIT_TERRAIN_DETAIL 25
 //ai: sun-depth alpha cutout sampler (depth pass only; no main-pass co-binding).
 #define gX_GFX_TEXUNIT_CUTOUT      25
 

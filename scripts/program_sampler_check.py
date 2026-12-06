@@ -14,8 +14,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+from PIL import Image
+
 import audit_common as audit
 import water_refraction_check
+from gfx_authoring_check import label_fixture
+from terrain_material_blend_check import owned_fixture
 
 
 OUT = audit.SCRATCH / "program_sampler_check"
@@ -29,6 +33,12 @@ REQUIRED = {
     "gfx_ssr.frag": ("depthMap", "colorMap", "hizMap"),
 }
 MAX_UNIT = 31
+TERRAIN_UNITS = {
+    "terrainDetailMap": 25,
+    "terrainAlbedoMap": 28,
+    "lightGridTex": 29,
+}
+# Keep the detail sampler off the Forward+ grid unit in the standard program.
 # The last dump per program is taken after a full frame of draws, so these
 # are the units the renderer actually bound, not the linker defaults.
 EXPECTED_UNITS = {
@@ -80,6 +90,60 @@ def capture(run):
     return audit.strip_ansi(result.stdout or "")
 
 
+def terrain_capture(run):
+    model = run / "terrain.glb"
+    secondary = run / "secondary.png"
+    detail = run / "detail.png"
+    Image.new("RGB", (8, 8), (0, 0, 255)).save(secondary)
+    Image.new("RGB", (8, 8), (64, 64, 64)).save(detail)
+    owned_fixture(model)
+    entries = [
+        {"material": "owned_panel_" + str(panel), "terrainBlend": True,
+         "terrainAlbedoMap": str(secondary), "terrainDetailScale": 0.1,
+         "terrainDetailMap": str(detail)}
+        for panel in (0, 1)
+    ]
+    model.with_suffix(".materials.json").write_text(
+        json.dumps({"materials": entries}))
+    preset = label_fixture()
+    preset["state"].update({
+        "ENABLE_SHADOWS": False,
+        "ENABLE_LIGHTING_AMBIENT": True,
+        "ENABLE_LIGHTING_DIFFUSE": True,
+        "ENABLE_LIGHTING_SPECULAR": False,
+        "ENABLE_MAP_ALBEDO": True,
+        "ENABLE_CLUSTERED": True,
+        "shaderQuality": 1,
+    })
+    preset["sun"] = {"dir": [0, 0, 1], "color": [255, 255, 255, 255],
+                     "brightness": 2.0, "diffuseFactor": 1.0,
+                     "specularFactor": 0.0}
+    preset["camera"] = {"position": [0, 0, -8], "target": [0, 0, 0],
+                        "up": [0, 1, 0], "fovy": 45, "projection": 0}
+    preset["models"] = [{
+        "path": str(model),
+        "params": {"pos": [0, 0, 0], "scale": [1, 1, 1],
+                   "textVisible": False, "usePBR": False,
+                   "hasAlbedoMap": True,
+                   "albedoTint": [255, 255, 255, 255],
+                   "specularColor": [0, 0, 0, 255]},
+    }]
+    source = run / "terrain.json"
+    source.write_text(json.dumps(preset))
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_T_SAMPLER_AUDIT": "1",
+        # The preset loads after the startup shaders, so dump once the
+        # clustered terrain-blend model has drawn.
+        "GX_T_SAMPLER_AUDIT_FRAME": "6",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=640, height=480, fps=None, frames=12,
+        timeout=180, check=True, extra_args=("--gfx-editor",))
+    return audit.strip_ansi(result.stdout or "")
+
+
 def parse(log):
     # A program can be dumped more than once (load then post-frame); keep the
     # last observation so the witness reflects the bound units, not defaults.
@@ -104,6 +168,9 @@ def main():
         log = capture(run)
         (run / "renderer.log").write_text(log)
         programs = parse(log)
+        terrain_log = terrain_capture(run)
+        (run / "terrain.log").write_text(terrain_log)
+        terrain_programs = parse(terrain_log)
         for label, required in REQUIRED.items():
             if label not in programs:
                 raise RuntimeError(f"{label}: no linked-program sampler trace")
@@ -120,10 +187,25 @@ def main():
                 if actual.get(name) != unit:
                     raise RuntimeError(
                         f"{label}: {name} unit {actual.get(name)} != {unit}")
+        terrain = {name: unit for name, unit, _type
+                   in terrain_programs.get("standard.frag", [])}
+        for name, unit in TERRAIN_UNITS.items():
+            if terrain.get(name) != unit:
+                raise RuntimeError(
+                    f"terrain standard: {name} unit {terrain.get(name)} != {unit}")
+        if terrain["terrainDetailMap"] == terrain["lightGridTex"]:
+            raise RuntimeError("terrain detail shares the Forward+ grid unit")
+        if terrain["terrainDetailMap"] < 0 or terrain["terrainDetailMap"] > MAX_UNIT:
+            raise RuntimeError(
+                f"terrain detail unit out of range {terrain['terrainDetailMap']}")
         total = sum(len(entries) for entries in programs.values())
         print("PROGRAM_SAMPLER: PASS "
               f"programs={sorted(programs)} samplers={total} "
               f"maxUnit={MAX_UNIT}")
+        print("PROGRAM_SAMPLER_TERRAIN: PASS "
+              f"detail={terrain['terrainDetailMap']} "
+              f"albedo={terrain['terrainAlbedoMap']} "
+              f"grid={terrain['lightGridTex']}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"PROGRAM_SAMPLER: FAIL — {error}", file=sys.stderr)

@@ -982,7 +982,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "Active sampler units in the real standard/water/SSR linked programs stay on their dedicated units after a frame of draws."
+description = "Active sampler units in the real standard/water/SSR linked programs stay on their dedicated units after a frame of draws; a clustered terrain-blend model keeps terrain detail off the Forward+ light-grid unit."
 
 [gate.particle-velocity]
 script = "particle_velocity_check.py"
