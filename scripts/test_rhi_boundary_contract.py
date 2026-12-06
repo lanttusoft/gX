@@ -41,6 +41,7 @@ CONTACT = (ROOT / "src/renderer/gfx/contact.c").read_text()
 WATER = (ROOT / "src/renderer/water.c").read_text()
 CUBEMAP = (ROOT / "src/renderer/cubemap.c").read_text()
 TERRAIN = (ROOT / "src/renderer/gfx/terrain.c").read_text()
+RAYMARCH = (ROOT / "src/renderer/raymarch.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
 GFX_EDITOR = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
@@ -74,16 +75,33 @@ class RhiBoundaryContract(unittest.TestCase):
                       GFX_DRAW)
 
     def test_diagnostic_readbacks_use_checked_helper(self):
+        #ai: GX-I192 — every renderer diagnostic readback is scoped; no raw
+        #    read is left outside the RHI helper.
         for name, source in (("dof", DOF), ("contact", CONTACT),
-                             ("water", WATER)):
+                             ("water", WATER), ("draw", GFX_DRAW),
+                             ("pipeline", GFX_PIPELINE), ("cubemap", CUBEMAP),
+                             ("raymarch", RAYMARCH)):
             self.assertIn("gX_RHI_ReadPixelsChecked", source, name)
             self.assertNotIn("glReadPixels", source, name)
+            self.assertNotIn("gX_RHI_ReadPixels(", source, name)
         self.assertIn("gX_RHI_ReadPixelsChecked(gfx->velocity.map", TERRAIN)
         self.assertIn("TERRAIN_VELOCITY: readback rejected", TERRAIN)
         self.assertNotIn("glReadPixels", TERRAIN)
+        self.assertNotIn("gX_RHI_ReadPixels(", TERRAIN)
         self.assertIn("gX_RHI_ReadPixelsChecked(readFbo", TERRAIN)
         self.assertIn("STATS: readback rejected", TERRAIN)
         self.assertIn("stats_cleanup:", TERRAIN)
+        for token in ("SKY_PAIR: readback/write rejected",
+                      "REFLECTION_SOURCE_MAP: readback rejected"):
+            self.assertIn(token, GFX_PIPELINE)
+        for token in ("SSR_NORMAL dump readback rejected",
+                      "SSR_MAP_STATS: readback rejected",
+                      "PLANAR_OWNER_STATS: readback rejected",
+                      "PLANAR_OWNER_DUMP: readback rejected",
+                      "HIZ_DUMP: readback rejected"):
+            self.assertIn(token, GFX_DRAW)
+        self.assertIn("CUBEMAP_HDR: readback rejected", CUBEMAP)
+        self.assertIn("RAYMARCH_CUBE_PROBE: readback rejected", RAYMARCH)
 
     def test_mutable_creation_verifies_storage(self):
         for name in ("gX_RHI_Tex_Create2D", "gX_RHI_Tex_CreateCubemap",

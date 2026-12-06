@@ -65,8 +65,15 @@ static gX_I0 gx_cubemap_hdr_dump(gX_U32 Size, gX_I32 Face)
         gX_TraceLog(gX_LOG_WARNING, "CUBEMAP_HDR: allocation failed face=%d", Face);
         return;
     }
-    gX_RHI_ReadPixels(0, 0, (gX_I32)Size, (gX_I32)Size,
-        gX_RHI_RGBA, gX_RHI_FLOAT, Pixels);
+    gX_U32 ReadFbo = gX_RHI_GetReadFBOResolved();
+    if (!gX_RHI_ReadPixelsChecked(ReadFbo, ReadFbo != 0, 0, 0,
+            (gX_I32)Size, (gX_I32)Size, gX_RHI_RGBA, gX_RHI_FLOAT,
+            Pixels)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "CUBEMAP_HDR: readback rejected face=%d size=%u", Face, Size);
+        free(Pixels);
+        return;
+    }
     gX_I8 Path[512];
     snprintf(Path, sizeof(Path), "%s.face%d.bin", Prefix, Face);
     FILE *File = fopen(Path, "wb");
@@ -272,8 +279,12 @@ gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
 
         if (faceDebug) {
             gX_U8 pixel[4] = {0, 0, 0, 0};
-            gX_RHI_ReadPixels((gX_I32)(size / 2), (gX_I32)(size / 2), 1, 1,
-                gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, pixel);
+            gX_U32 ReadFbo = gX_RHI_GetReadFBOResolved();
+            if (!gX_RHI_ReadPixelsChecked(ReadFbo, ReadFbo != 0,
+                    (gX_I32)(size / 2), (gX_I32)(size / 2), 1, 1,
+                    gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, pixel))
+                gX_TraceLog(gX_LOG_WARNING,
+                    "CUBEMAP_FACE_AUDIT: readback rejected face=%d", face);
             gX_TraceLog(gX_LOG_NOTICE,
                 "CUBEMAP_FACE_AUDIT face=%d target=(%.0f,%.0f,%.0f) up=(%.0f,%.0f,%.0f) seamless=%d rgba=(%u,%u,%u,%u)",
                 face, faceCam.target.x - position.x, faceCam.target.y - position.y,

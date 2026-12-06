@@ -134,7 +134,13 @@ static gX_I0 gfx_probe_coverage_dump(gX_Camera3D *faceCam, gX_I32 faceIndex, gX_
         gX_TraceLog_GFX(gX_LOG_ERROR, "PROBE_COVERAGE: readback allocation failed");
         return;
     }
-    gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
+    gX_U32 readFbo = gX_RHI_GetReadFBOResolved();
+    if (!gX_RHI_ReadPixelsChecked(readFbo, readFbo != 0, 0, 0, width, height,
+            gX_RHI_RGBA, gX_RHI_FLOAT, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR, "PROBE_COVERAGE: readback rejected");
+        free(pixels);
+        return;
+    }
     gX_I8 path[512];
     snprintf((char *)path, sizeof(path), "%s/%llu_%g_%g_%g_%d.bin",
         (const char *)directory, (unsigned long long)maindata.frameCount,
@@ -4101,10 +4107,14 @@ static gX_I0 gX_RendererGFX_SSR_DumpNormals(gX_RendererGFX *gfx)
         dumpedTexture = textureId;
         return;
     }
-    gX_RHI_BindReadFBO(gfx->ssr.normalMap.wrapper.rt.id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, pixels);
-    gX_RHI_UnbindReadFBO();
+    if (!gX_RHI_ReadPixelsChecked(gfx->ssr.normalMap.wrapper.rt.id, 1,
+            0, 0, width, height, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "SSR_NORMAL dump readback rejected (%ux%u)", width, height);
+        free(pixels);
+        dumpedTexture = textureId;
+        return;
+    }
     const gX_I8 *path = hook;
     if (!strcmp((const char *)hook, "1")) path = "/tmp/gx_ssr_normals.rgba";
     FILE *file = fopen((const char *)path, "wb");
@@ -4194,10 +4204,12 @@ gX_I0 gX_RendererGFX_SSR_DumpMapStats(gX_RendererGFX *gfx)
     gX_U64 count = (gX_U64)width * (gX_U64)height;
     gX_F32 *pixels = (gX_F32 *)gX_Malloc((gX_U32)(count * 4u * sizeof(gX_F32)));
     if (!pixels) return;
-    gX_RHI_BindFBO(gfx->ssr.map.wrapper.rt.id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
-    gX_RHI_UnbindFBO();
+    if (!gX_RHI_ReadPixelsChecked(gfx->ssr.map.wrapper.rt.id, 1,
+            0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_WARNING, "SSR_MAP_STATS: readback rejected");
+        gX_Free(pixels);
+        return;
+    }
     //ai: GX-I173 phase 3 — opt-in raw SSR dump for the fallback route gate.
     {
         const gX_I8 *dump = getenv("GX_T_SSR_MAP_DUMP");
@@ -4319,11 +4331,15 @@ gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx)
         gX_U64 count = (gX_U64)width * (gX_U64)height;
         gX_U8 *pixels = (gX_U8 *)gX_Malloc((gX_U32)(count * 4u));
         if (!pixels) return;
-        gX_RHI_BindReadFBO(gfx->reflection.planarOwner.wrapper.rt.id);
-        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-        gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA,
-            gX_RHI_UNSIGNED_BYTE, pixels);
-        gX_RHI_UnbindReadFBO();
+        if (!gX_RHI_ReadPixelsChecked(gfx->reflection.planarOwner.wrapper.rt.id,
+                1, 0, 0, width, height, gX_RHI_RGBA,
+                gX_RHI_UNSIGNED_BYTE, pixels)) {
+            gX_Free(pixels);
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "PLANAR_OWNER_STATS: readback rejected frame=%llu",
+                (unsigned long long)maindata.frameCount);
+            return;
+        }
         gX_U64 ids[GFX_PLANAR_MAX + 1] = {0};
         gX_U64 onPlane[GFX_PLANAR_MAX + 1] = {0};
         gX_U64 curvedOwner = 0;
@@ -4366,11 +4382,15 @@ gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx)
             gX_U64 count = (gX_U64)width * (gX_U64)height;
             gX_U8 *pixels = (gX_U8 *)gX_Malloc((gX_U32)(count * 4u));
             if (pixels) {
-                gX_RHI_BindReadFBO(gfx->reflection.planarOwner.wrapper.rt.id);
-                gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA,
-                    gX_RHI_UNSIGNED_BYTE, pixels);
-                gX_RHI_UnbindReadFBO();
+                if (!gX_RHI_ReadPixelsChecked(
+                        gfx->reflection.planarOwner.wrapper.rt.id, 1,
+                        0, 0, width, height, gX_RHI_RGBA,
+                        gX_RHI_UNSIGNED_BYTE, pixels)) {
+                    gX_TraceLog_GFX(gX_LOG_WARNING,
+                        "PLANAR_OWNER_DUMP: readback rejected");
+                    gX_Free(pixels);
+                    return;
+                }
                 FILE *file = fopen((const char *)dump, "wb");
                 if (file) {
                     gX_U8 magic[8] = {'P','L','A','N','O','W','0','1'};
@@ -4423,10 +4443,13 @@ static gX_I0 gfx_hiz_dump_levels(gX_RendererGFX *gfx)
         if (!pixels) break;
         gX_RHI_FBO_AttachTextureLevel(gfx->ssr.hizTex.id,
             gX_RHI_COLOR_ATTACHMENT0, gX_RHI_TEXTURE_2D, level);
-        gX_RHI_BindFBO(gfx->ssr.hizFbo);
-        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-        gX_RHI_ReadPixels(0, 0, levelWidth, levelHeight,
-            gX_RHI_RED, gX_RHI_FLOAT, pixels);
+        if (!gX_RHI_ReadPixelsChecked(gfx->ssr.hizFbo, 1, 0, 0,
+                levelWidth, levelHeight, gX_RHI_RED, gX_RHI_FLOAT, pixels)) {
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "HIZ_DUMP: readback rejected level=%d", level);
+            gX_Free(pixels);
+            break;
+        }
         fwrite(&levelWidth, sizeof(levelWidth), 1, file);
         fwrite(&levelHeight, sizeof(levelHeight), 1, file);
         fwrite(pixels, sizeof(gX_F32), (size_t)count, file);

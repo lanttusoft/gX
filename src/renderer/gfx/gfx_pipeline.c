@@ -298,6 +298,7 @@ static gX_I1 Pass_WriteSkyPrecisionTarget(const gX_I8 *directory,
     FILE *file;
     const gX_I8 magic[8] = {'G', 'X', 'R', 'T', 'F', '3', '2', 0};
     gX_I1 writeOk;
+    gX_I1 readOk;
     if (!directory || !directory[0] || !target || target->id == 0) return 0;
     width = (gX_U32)target->texture.width;
     height = (gX_U32)target->texture.height;
@@ -314,11 +315,9 @@ static gX_I1 Pass_WriteSkyPrecisionTarget(const gX_I8 *directory,
         gX_TraceLog_GFX(gX_LOG_WARNING, "SKY_PAIR: cannot open %s", path);
         return 0;
     }
-    gX_RHI_BindReadFBO(target->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
-    gX_RHI_UnbindReadFBO();
-    writeOk = fwrite(magic, sizeof(magic), 1, file) == 1
+    readOk = gX_RHI_ReadPixelsChecked(target->id, 1, 0, 0, width, height,
+        gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
+    writeOk = readOk && fwrite(magic, sizeof(magic), 1, file) == 1
         && fwrite(&width, sizeof(width), 1, file) == 1
         && fwrite(&height, sizeof(height), 1, file) == 1
         && fwrite(&channels, sizeof(channels), 1, file) == 1
@@ -327,7 +326,8 @@ static gX_I1 Pass_WriteSkyPrecisionTarget(const gX_I8 *directory,
     free(pixels);
     if (!writeOk) {
         remove((const char *)path);
-        gX_TraceLog_GFX(gX_LOG_WARNING, "SKY_PAIR: incomplete write %s", path);
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "SKY_PAIR: readback/write rejected %s", path);
         return 0;
     }
     return 1;
@@ -1176,11 +1176,16 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
         if (pixels) {
             gX_U32 ids[16] = {0};
             gX_GL_State_Push();
-            gX_RHI_BindFBO(target->id);
-            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-            gX_RHI_ReadPixels(0, 0, width, height, gX_RHI_RGBA,
-                gX_RHI_UNSIGNED_BYTE, pixels);
+            gX_I1 readOk = gX_RHI_ReadPixelsChecked(target->id, 1, 0, 0,
+                width, height, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, pixels);
             gX_GL_State_Pop();
+            if (!readOk) {
+                gX_Free(pixels);
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "REFLECTION_SOURCE_MAP: readback rejected frame=%llu",
+                    (unsigned long long)maindata.frameCount);
+                return;
+            }
             for (gX_U64 i = 0; i < count; i++)
                 ids[(gX_U32)pixels[i * 4u] & 15u]++;
             gX_Free(pixels);

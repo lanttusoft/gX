@@ -1845,8 +1845,13 @@ static gX_I0 rm_cubemap_probe(gX_RendererRaymarch *rm)
             rm->shader.shader.shader.id);
         for (gX_U32 face = 0; face < 6; face++) {
             gX_RHI_FBO_AttachCubeFace(cube.id, face);
-            gX_RHI_ReadPixels(0, 0, (gX_I32)size, (gX_I32)size,
-                gX_RHI_RGBA, gX_RHI_FLOAT, pixels);
+            if (!gX_RHI_ReadPixelsChecked(fbo, 1, 0, 0,
+                    (gX_I32)size, (gX_I32)size, gX_RHI_RGBA, gX_RHI_FLOAT,
+                    pixels)) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "RAYMARCH_CUBE_PROBE: readback rejected face=%u", face);
+                break;
+            }
             gX_F64 sum = 0.0, sum2 = 0.0;
             gX_F32 low = 1.0e30f, high = -1.0e30f;
             gX_U64 count = (gX_U64)size * size;
