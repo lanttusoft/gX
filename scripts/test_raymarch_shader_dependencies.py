@@ -52,7 +52,7 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
             self.assertIn(token, wrapper)
         for token in ("GX_T_SHADER_INTERFACE_FAIL", '"camFov"',
                       "needsTime", '"CF_WATER"', '"CF_CLOUDS"',
-                      "renderer.state.raymarchDepth = 0"):
+                      "gX_Renderer_RaymarchDepth_Set(0)"):
             self.assertIn(token, raymarch)
         self.assertIn("if (!gX_RendererRaymarch_Shader_Reload(rm))", raymarch)
         self.assertIn("*at = previous;", raymarch)

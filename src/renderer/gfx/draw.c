@@ -184,10 +184,16 @@ static gX_I1 gfx_sky_draw_to_camera(gX_RendererGFX *gfx,
 //   every hdrScene.texture reader stays valid. No-op when MSAA is off.
 gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
 {
-    if (!gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) return 1;
+    if (!gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) {
+        gfx->common.sceneDepthFresh = 1;
+        return 1;
+    }
     gX_U32 msaaFbo = gfx->bloom.hdrMSAA.wrapper.rt.id;
     gX_U32 dstFbo = gfx->bloom.hdrScene.wrapper.rt.id;
-    if (msaaFbo == 0 || dstFbo == 0) return 1;
+    if (msaaFbo == 0 || dstFbo == 0) {
+        gfx->common.sceneDepthFresh = 1;
+        return 1;
+    }
     gX_U32 w = (gX_U32)maindata.renderWidth;
     gX_U32 h = (gX_U32)maindata.renderHeight;
     gX_RHI_FBO prevDraw = gX_RHI_GetDrawFBOResolved();
@@ -251,7 +257,8 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
     //ai: G02 — the scene and multisample depths must share a sized format.
     //    Probe the actual blit and fall back to a known far clear instead of
     //    consuming retained depth if the formats differ or the blit fails.
-    gX_I1 depthOk = 0;
+    gX_I1 depthResolved = 0;
+    gX_I1 depthCleared = 0;
     gX_I32 sceneFormat = gX_RHI_Tex_InternalFormat(
         gfx->bloom.hdrScene.wrapper.rt.depth.id, gX_RHI_TEXTURE_2D);
     gX_I32 msaaFormat = gX_RHI_Tex_InternalFormat(
@@ -272,14 +279,13 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
         while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         gX_RHI_Blit(msaaFbo, dstFbo, 0, 0, w, h, 0, 0, w, h,
             gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
-        depthOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+        depthResolved = gX_RHI_GetError() == gX_RHI_NO_ERROR;
     }
-    if (!depthOk) {
+    if (!depthResolved) {
         //ai: GX-I192 — the far-clear fallback is accepted only after a
         //    verified bind and GL-clean clear of the actual depth target.
         gX_RHI_BindFBO(dstFbo);
         gX_I1 depthBound = gX_RHI_GetDrawFBOActual() == dstFbo;
-        gX_I1 depthCleared = 0;
         if (depthBound) {
             while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
             gX_RHI_Depth_Write(1);
@@ -287,8 +293,9 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
             gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
             depthCleared = gX_RHI_GetError() == gX_RHI_NO_ERROR;
         }
-        depthOk = depthCleared;
     }
+    gfx->common.sceneDepthFresh = depthResolved || depthCleared;
+    gX_I1 depthOk = depthResolved || depthCleared;
     if (prevScissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
     gX_RHI_BindDrawFBO(prevDraw);
     gX_RHI_BindReadFBO(prevRead);
@@ -307,8 +314,9 @@ gX_I1 gX_RendererGFX_MSAA_Resolve(gX_RendererGFX *gfx)
         if (trace || loggedDepthOk != (gX_I32)depthOk) {
             loggedDepthOk = (gX_I32)depthOk;
             gX_TraceLog_GFX(depthOk ? gX_LOG_NOTICE : gX_LOG_WARNING,
-                "MSAA_DEPTH: resolved=%d fallback=%s scene=%u/%d msaa=%u/%d color=%d cleared=%d",
-                (gX_I32)depthOk, depthOk ? "none" : "clear_far",
+                "MSAA_DEPTH: resolved=%d cleared=%d fallback=%s scene=%u/%d msaa=%u/%d color=%d",
+                (gX_I32)depthResolved, (gX_I32)depthCleared,
+                depthResolved ? "none" : "clear_far",
                 gfx->bloom.hdrScene.wrapper.rt.depth.id, sceneFormat,
                 gfx->bloom.hdrMSAA.wrapper.rt.depth.id, msaaFormat,
                 (gX_I32)colorOk, (gX_I32)colorCleared);

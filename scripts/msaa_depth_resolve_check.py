@@ -120,19 +120,20 @@ def check_resolved(root):
     color = colors[-1]
     present = presents[-1]
     match = re.search(
-        r"MSAA_DEPTH: resolved=(\d) fallback=(\S+) "
+        r"MSAA_DEPTH: resolved=(\d) cleared=(\d) fallback=(\S+) "
         r"scene=(\d+)/(\d+) msaa=(\d+)/(\d+)", log)
     require(match is not None, "depth resolve trace missing")
-    resolved, fallback = int(match.group(1)), match.group(2)
+    resolved, cleared = int(match.group(1)), int(match.group(2))
+    fallback = match.group(3)
     scene_id, scene_format, msaa_id, msaa_format = map(
-        int, match.groups()[2:])
+        int, match.groups()[3:])
     require(scene_id > 0 and msaa_id > 0 and scene_id != msaa_id,
             "scene/MSAA depth handles were not distinct")
     require(scene_format > 0 and scene_format == msaa_format,
             f"depth formats differ: scene={scene_format} msaa={msaa_format}")
-    require(resolved == 1 and fallback == "none",
+    require(resolved == 1 and cleared == 0 and fallback == "none",
             f"depth resolve did not succeed: resolved={resolved} "
-            f"fallback={fallback}")
+            f"cleared={cleared} fallback={fallback}")
     require("color=1" in log,
             "color resolve did not report success")
     require("in glBlitFramebuffer" not in log,
@@ -157,7 +158,7 @@ def check_fallback(root):
     log, depths, colors, presents = capture(
         root, "forced_fail", {"GX_T_MSAA_DEPTH_FAIL": "1"})
     depth = depths[-1]
-    require("MSAA_DEPTH: resolved=0 fallback=clear_far" in log,
+    require("MSAA_DEPTH: resolved=0 cleared=1 fallback=clear_far" in log,
             "forced depth-resolve failure did not report the clear fallback")
     require(np.all(depth == 1.0),
             f"fallback depth is not a known far clear: "
@@ -180,7 +181,7 @@ def check_color_failure(root):
     require("scene color cleared" in log,
             "forced color failure did not clear the scene")
     require(re.search(
-        r"MSAA_DEPTH: resolved=0 fallback=clear_far[^\n]*color=0", log),
+        r"MSAA_DEPTH: resolved=0 cleared=1 fallback=clear_far[^\n]*color=0", log),
         "color failure did not fall back to a known depth clear")
     require(np.all(depths[-1] == 1.0),
             f"color-failure depth is not a known far clear: "
@@ -240,7 +241,7 @@ def check_color_failure_after_warm(root, ref_color, ref_present,
     require(np.all(failed[..., :3] == 0.0),
             "failed resolve did not clear the resolved scene")
     require(re.search(
-        r"MSAA_DEPTH: resolved=0 fallback=clear_far[^\n]*color=0", log),
+        r"MSAA_DEPTH: resolved=0 cleared=1 fallback=clear_far[^\n]*color=0", log),
         "failed color frame did not clear depth")
     require(np.all(depths[1] == 1.0),
             "failed color frame did not publish the far depth clear")
@@ -320,7 +321,7 @@ def check_depth_failure_after_warm(root, ref_color, ref_present):
     require(np.abs(admitted[..., :3] - ref_color[..., :3]).mean() < 1e-5,
             "depth-only failure did not match the no-failure scene B")
     require(re.search(
-        r"MSAA_DEPTH: resolved=0 fallback=clear_far[^\n]*color=1", log),
+        r"MSAA_DEPTH: resolved=0 cleared=1 fallback=clear_far[^\n]*color=1", log),
         "depth-only failure did not keep color acceptance")
     require(np.all(depths[-1] == 1.0),
             "depth-only failure did not publish the far depth clear")

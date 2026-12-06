@@ -105,12 +105,12 @@ class MsaaDepthResolveContract(unittest.TestCase):
         for token in (
                 "sceneColorFresh\n        && !gfx->viewportGrid.rendering && hook",
                 "sceneColorFresh\n        && gfx->oracleGpu.previewMode",
-                "sceneColorFresh\n        && !gfx->viewportGrid.rendering && gfx->state.SHOW_DEPTH_VISUALIZER",
+                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->viewportGrid.rendering && gfx->state.SHOW_DEPTH_VISUALIZER",
                 "sceneColorFresh\n        && gX_RendererGFX_Feature_PaletteActive",
                 "sceneColorFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT",
-                "sceneColorFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA",
-                "sceneColorFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR",
-                "sceneColorFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF"):
+                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA",
+                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR",
+                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF"):
             self.assertIn(token, self.pipeline)
         self.assertIn("s_debugView > 0 && gfx->common.sceneColorFresh",
                       self.showcase)

@@ -2588,7 +2588,7 @@ gX_I0 gX_RendererRaymarch_Defines_Set(gX_RendererRaymarch *rm,
             (const char *)name);
         rm->shader.rejectedDefineValue = value;
         if (strcmp((const char *)name, "CF_HYBRID_MASK") == 0 && value)
-            renderer.state.raymarchDepth = 0;
+            gX_Renderer_RaymarchDepth_Set(0);
     }
 }
 

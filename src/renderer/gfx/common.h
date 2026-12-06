@@ -78,6 +78,8 @@ typedef struct gX_RendererGFX_Common {
     //ai: P1-1 — MSAA color resolve acceptance for the current frame. A failed
     //    resolve clears hdrScene and must never be admitted as a fresh scene.
     gX_I1 sceneColorFresh;
+    //ai: GX-I192 — resolved or verified far-cleared scene depth for the frame.
+    gX_I1 sceneDepthFresh;
     //ai: G06 — current frame's scene-copy seed; stale seeds never admit SSR.
     gX_U32 sceneCopyFrame;
     gX_I32 sceneCopyTarget;
