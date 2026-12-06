@@ -479,7 +479,23 @@ static gX_I0 gX_RendererGFX_Shader_OnReload(gX_Shader *unused, gX_I0 *userData) 
     }
 }
 
-gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
+static gX_I0 gX_RendererGFX_Shader_Watch(gX_RendererGFX_Shader *shader) {
+    if (shader->shader.id <= 0
+        || shader->shader.id == gX_RHI_Shader_GetDefault()) return;
+    gX_I8 vert[gX_GFX_PATH_BUFFER] = {0}, frag[gX_GFX_PATH_BUFFER] = {0};
+    if (shader->vertPath[0])
+        snprintf(vert, sizeof(vert), "%s", shader->vertPath);
+    if (shader->fragPath[0])
+        snprintf(frag, sizeof(frag), "%s", shader->fragPath);
+    gX_Shader_Compiler_Watch_Ex(shader->shader,
+        vert[0] ? vert : NULL, frag[0] ? frag : NULL, NULL,
+        gX_RendererGFX_Shader_OnReload, (gX_I0 *)shader);
+    if (shader->defines[0])
+        gX_Shader_Compiler_SetDefines(shader->shader, shader->defines);
+}
+
+static gX_I32 gX_RendererGFX_Shader_LoadInternal(
+    gX_RendererGFX_Shader *shader, gX_I1 watch) {
     //opencode: every new program requires consumers to refresh their cached locations
     shader->locsStale = true;
     //opencode: use local buffers for vert/frag paths — gX_Text_Format may use a
@@ -544,14 +560,49 @@ gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
     }
 
     //opencode: watch for hot-reload with callback, store defines for recompile
-    if (shader->shader.id > 0 && !borrowedDefault) {
-        gX_Shader_Compiler_Watch_Ex(shader->shader, vert, frag, NULL,
-            gX_RendererGFX_Shader_OnReload, (gX_I0 *)shader);
-        if (definesPtr) {
-            gX_Shader_Compiler_SetDefines(shader->shader, definesPtr);
-        }
-    }
+    if (watch && shader->shader.id > 0 && !borrowedDefault)
+        gX_RendererGFX_Shader_Watch(shader);
     return 0;
+}
+
+gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
+    return gX_RendererGFX_Shader_LoadInternal(shader, 1);
+}
+
+//ai: GX-I111 — build a candidate, validate ownership, then swap. A failed
+//    candidate keeps the admitted program and its UBO/watch registration.
+static gX_I1 gX_RendererGFX_Shader_Reload(gX_RendererGFX_Shader *shader) {
+    gX_RendererGFX_Shader candidate = *shader;
+    candidate.shader = (gX_Shader){0};
+    candidate.uboStandard = 0;
+    candidate.uboStandardIndex = -1;
+    candidate.loaded = false;
+    candidate.reload = false;
+    candidate.reloadDeferred = false;
+    candidate.samplerAuditedId = 0;
+    candidate.samplerAuditPending = 0;
+    gX_RendererGFX_Shader_LoadInternal(&candidate, 0);
+    gX_I1 valid = candidate.shader.id > 0
+        && candidate.shader.id != gX_RHI_Shader_GetDefault();
+    if (!valid || getenv("GX_T_GFX_SHADER_RELOAD_FAIL")) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "GFX_SHADER_RELOAD: rejected %s — keeping id=%u",
+            shader->fragPath, shader->shader.id);
+        gX_RendererGFX_Shader_Unload(&candidate);
+        return 0;
+    }
+    gX_U32 oldId = shader->shader.id;
+    gX_RendererGFX_Shader_Unload(shader);
+    *shader = candidate;
+    shader->loaded = true;
+    shader->reloadDeferred = false;
+    gX_RendererGFX_Shader_Watch(shader);
+    if (shader->shader.id != gX_RHI_Shader_GetDefault())
+        gX_GL_RawRegister(shader->shader.id);
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "GFX_SHADER_RELOAD: swapped %s id=%u -> %u",
+        shader->fragPath, oldId, shader->shader.id);
+    return 1;
 }
 
 //unload
@@ -1437,8 +1488,7 @@ gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX
         shader->reload = false;
     }
     if (shader->reloadDeferred) {
-        gX_RendererGFX_Shader_Unload(shader);
-        gX_RendererGFX_Shader_Load(shader);
+        gX_RendererGFX_Shader_Reload(shader);
         shader->reloadDeferred = false;
     }
     

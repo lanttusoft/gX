@@ -1240,6 +1240,15 @@ group = "tooling"
 cache = "content"
 description = "public CLI help/error and first-run contract gate."
 
+[gate.gfx-shader-reload]
+script = "gfx_shader_reload_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "A rejected core GFX standard-shader reload keeps the admitted program; a valid candidate swaps only after it loads."
+
 [gate.raymarch-reload]
 script = "raymarch_reload_check.py"
 args = []

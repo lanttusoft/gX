@@ -75,6 +75,14 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_U32 prevFbo = gX_RHI_GetDrawFBOResolved()",
                       GFX_DRAW)
 
+    def test_gfx_reload_is_candidate_first(self):
+        source = GFX_SHADER.read_text()
+        for token in ("gX_RendererGFX_Shader_LoadInternal",
+                      "GFX_SHADER_RELOAD: rejected",
+                      "GFX_SHADER_RELOAD: swapped",
+                      "GX_T_GFX_SHADER_RELOAD_FAIL"):
+            self.assertIn(token, source)
+
     def test_borrowed_default_is_not_owned(self):
         self.assertIn("SHADER_OWNERSHIP: rejected borrowed/zero program",
                       SHADER_WRAPPER)
@@ -166,17 +174,22 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK", restore)
 
     def test_borrowed_default_not_registered(self):
-        load = self.shader[self.shader.index("gX_I32 gX_RendererGFX_Shader_Load("):
-            self.shader.index("//unload")]
+        load = self.shader[self.shader.index(
+            "static gX_I32 gX_RendererGFX_Shader_LoadInternal("):
+            self.shader.index("gX_I32 gX_RendererGFX_Shader_Load(")]
         self.assertIn("borrowedDefault", load)
         self.assertIn("shader->shader.id == gX_RHI_Shader_GetDefault()", load)
         register = load.index("gX_GL_RawRegister(shader->shader.id)")
         guard = load.index("if (shader->shader.id > 0 && !borrowedDefault)")
         self.assertLess(guard, register)
-        watch = load.index("gX_Shader_Compiler_Watch_Ex")
-        watch_guard = load.index(
-            "if (shader->shader.id > 0 && !borrowedDefault) {")
-        self.assertLess(watch_guard, watch)
+        self.assertIn(
+            "if (watch && shader->shader.id > 0 && !borrowedDefault)", load)
+        watch = self.shader[self.shader.index(
+            "static gX_I0 gX_RendererGFX_Shader_Watch("):
+            self.shader.index(
+                "static gX_I32 gX_RendererGFX_Shader_LoadInternal(")]
+        self.assertIn("gX_Shader_Compiler_Watch_Ex", watch)
+        self.assertIn("shader->shader.id == gX_RHI_Shader_GetDefault()", watch)
         unload = self.shader[self.shader.index(
             "gX_I32 gX_RendererGFX_Shader_Unload"):
             self.shader.index("//update")]
