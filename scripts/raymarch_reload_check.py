@@ -25,13 +25,15 @@ FLIP = re.compile(
 SWAP = re.compile(r"SHADER_RELOAD: swapped id=(\d+) -> id=(\d+)")
 
 
-def capture(run, tag, fail):
+def capture(run, tag, fail=False, interface_fail=False):
     directory = run / tag
     directory.mkdir(parents=True, exist_ok=True)
     hook = {"GX_T_RAYMARCH_DEFINES_FLIP": "2" if fail else "1",
             "GX_T_HUD": "0", "GX_FIXED_DT": "0.0166666667"}
     if fail:
         hook["GX_T_SHADER_RELOAD_FAIL"] = "1"
+    if interface_fail:
+        hook["GX_T_SHADER_INTERFACE_FAIL"] = "1"
     result = audit.run_scene(
         "--raymarch", audit.scene_env(hook, clean=True), width=640,
         height=480, fps=60, frames=12, shot_frame=10,
@@ -65,6 +67,15 @@ def main():
         if f"keeping id={fail_flip.group(3)}" not in fail_log:
             raise RuntimeError("forced failure did not keep the old program")
 
+        interface_log = capture(run, "interface", interface_fail=True)
+        interface_flip = FLIP.search(interface_log)
+        if not interface_flip or interface_flip.group(2) != "0":
+            raise RuntimeError("interface failure admitted the new define")
+        if "SHADER_INTERFACE: rejected" not in interface_log:
+            raise RuntimeError("interface failure did not log rejection")
+        if f"keeping id={interface_flip.group(3)}" not in interface_log:
+            raise RuntimeError("interface failure did not keep the old program")
+
         success_log = capture(run, "success", False)
         success_flip = FLIP.search(success_log)
         success_swap = SWAP.search(success_log)
@@ -76,7 +87,9 @@ def main():
         if old == new or success_flip.group(3) != new:
             raise RuntimeError("swap did not publish the candidate id")
         print("RAYMARCH_RELOAD_CHECK: PASS "
-              f"fail_kept={fail_flip.group(3)} success={old}->{new}")
+              f"fail_kept={fail_flip.group(3)} "
+              f"interface_kept={interface_flip.group(3)} "
+              f"success={old}->{new}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"RAYMARCH_RELOAD_CHECK: FAIL — {error}", file=sys.stderr)

@@ -132,7 +132,10 @@ gX_I0 gX_Shader_Wrapper_Load(gX_Shader_Wrapper *sw);
 gX_I0 gX_Shader_Wrapper_Unload(gX_Shader_Wrapper *sw);
 gX_I0 gX_Shader_Wrapper_Update(gX_Shader_Wrapper *sw);
 //ai: GX-I111 — build a candidate, then swap; failures keep the last good.
+typedef gX_I1 (*gX_Shader_Wrapper_Validate)(gX_Shader shader, gX_I0 *userData);
 gX_I1 gX_Shader_Wrapper_Reload(gX_Shader_Wrapper *sw);
+gX_I1 gX_Shader_Wrapper_Reload_Validated(gX_Shader_Wrapper *sw,
+    gX_Shader_Wrapper_Validate validate, gX_I0 *userData);
     
 gX_Shader gX_Shader_Load(   const gX_I8 *vertpath, const gX_I8 *fragpath);
 gX_Shader gX_Shader_Load_Ex(const gX_I8 *vertpath, const gX_I8 *fragpath, const gX_I8 *defines); //opencode: preprocesses via shader compiler

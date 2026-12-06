@@ -2527,10 +2527,24 @@ gX_I0 gX_RendererRaymarch_Preset_Save(gX_RendererRaymarch *rm, const gX_I8 *path
     gX_TRACELOG_EPILOGUE("RENDERER_RM: Saving done")
 }
 
+//ai: GX-I111 — required raymarch interface; a linked candidate missing any
+//    of these uniforms is not admitted.
+static gX_I1 rm_shader_interface_ok(gX_Shader shader, gX_I0 *userData) {
+    (void)userData;
+    if (getenv("GX_T_SHADER_INTERFACE_FAIL")) return 0;
+    static const gX_I8 *required[] = {
+        "time", "res", "camPos", "camTarget", "camUp", "camFov"
+    };
+    for (gX_U32 i = 0; i < sizeof(required) / sizeof(required[0]); i++)
+        if (gX_Shader_GetLocation(shader, required[i]) < 0) return 0;
+    return 1;
+}
+
 //opencode: candidate reload; a failed build keeps the admitted program.
 gX_I1 gX_RendererRaymarch_Shader_Reload(gX_RendererRaymarch *rm) {
     rm->shader.rejectedDefine[0] = 0;
-    gX_I1 reloaded = gX_Shader_Wrapper_Reload(&rm->shader.shader);
+    gX_I1 reloaded = gX_Shader_Wrapper_Reload_Validated(
+        &rm->shader.shader, rm_shader_interface_ok, rm);
     if (reloaded) rm->shader.locationsLoaded = false;
     return reloaded;
 }

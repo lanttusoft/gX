@@ -44,10 +44,14 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
         wrapper = SHADER_WRAPPER.read_text()
         raymarch = RAYMARCH.read_text()
         for token in ("gX_Shader_Wrapper_Reload",
+                      "gX_Shader_Wrapper_Reload_Validated",
                       "SHADER_RELOAD: forced rejection",
                       "SHADER_RELOAD: candidate rejected",
+                      "SHADER_INTERFACE: rejected",
                       "SHADER_RELOAD: swapped id="):
             self.assertIn(token, wrapper)
+        for token in ("GX_T_SHADER_INTERFACE_FAIL", '"camFov"'):
+            self.assertIn(token, raymarch)
         self.assertIn("if (!gX_RendererRaymarch_Shader_Reload(rm))", raymarch)
         self.assertIn("*at = previous;", raymarch)
         self.assertIn("GX_T_RAYMARCH_DEFINES_FLIP", raymarch)

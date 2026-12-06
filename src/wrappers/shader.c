@@ -1019,7 +1019,8 @@ gX_I0 gX_Shader_Wrapper_Unload(gX_Shader_Wrapper *sw) {
 //ai: GX-I111 — candidate reload transaction. The old program and locs stay
 //    live until a real owned candidate has loaded; a rejected candidate never
 //    retires the last good handle.
-gX_I1 gX_Shader_Wrapper_Reload(gX_Shader_Wrapper *sw) {
+gX_I1 gX_Shader_Wrapper_Reload_Validated(gX_Shader_Wrapper *sw,
+    gX_Shader_Wrapper_Validate validate, gX_I0 *userData) {
     if (!sw) return 0;
     if (!maindata.backendLoaded || !sw->loadingState.loaded) {
         sw->loadingState.load = true;
@@ -1044,6 +1045,13 @@ gX_I1 gX_Shader_Wrapper_Reload(gX_Shader_Wrapper *sw) {
             sw->pathVert, sw->pathFrag, sw->shader.id);
         return 0;
     }
+    if (validate && !validate(candidate.shader, userData)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "SHADER_INTERFACE: rejected vert=%s frag=%s — keeping id=%u",
+            sw->pathVert, sw->pathFrag, sw->shader.id);
+        gX_Shader_Wrapper_Unload(&candidate);
+        return 0;
+    }
     gX_U32 oldId = sw->shader.id;
     gX_Shader_Wrapper_Unload(sw);
     *sw = candidate;
@@ -1054,6 +1062,10 @@ gX_I1 gX_Shader_Wrapper_Reload(gX_Shader_Wrapper *sw) {
     gX_TraceLog(gX_LOG_NOTICE,
         "SHADER_RELOAD: swapped id=%u -> id=%u", oldId, sw->shader.id);
     return 1;
+}
+
+gX_I1 gX_Shader_Wrapper_Reload(gX_Shader_Wrapper *sw) {
+    return gX_Shader_Wrapper_Reload_Validated(sw, NULL, NULL);
 }
 
 gX_I0 gX_Shader_Wrapper_Update(gX_Shader_Wrapper *sw) {
