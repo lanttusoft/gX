@@ -85,8 +85,17 @@ class RhiBoundaryContract(unittest.TestCase):
                       "GX_T_GFX_SHADER_INTERFACE_FAIL",
                       "gfx_depth_visualizer.frag", "sky_new.frag",
                       "gfx_tonemap.frag", "gfx_bloom_extract.frag",
-                      "gfx_ssr.frag", "gX_RHI_GetActiveUniform",
-                      "gX_RHI_FLOAT_MAT4", "gX_RHI_SAMPLER_2D"):
+                      "gfx_ssr.frag", "gfx_luminance.frag",
+                      "gfx_fxaa.frag", "gfx_bloom_composite.frag",
+                      "gfx_motionblur.frag", "gfx_taa_resolve.frag",
+                      "gfx_ssao_blur.frag", "gfx_gtao.frag",
+                      "gfx_gtao_accum.frag", "gfx_ssgi.frag",
+                      "gfx_ssgi_blur.frag", "gfx_ssgi_accum.frag",
+                      "gfx_hiz.frag", "gfx_dof_coc.frag",
+                      "gfx_dof_blur.frag", "gfx_dof_composite.frag",
+                      "gX_RHI_GetActiveUniform", "gX_RHI_FLOAT_MAT4",
+                      "gX_RHI_SAMPLER_2D", "gX_RHI_SAMPLER_2D_ARRAY",
+                      "gX_RHI_UNSIGNED_INT_SAMPLER_2D"):
             self.assertIn(token, source)
 
     def test_borrowed_default_is_not_owned(self):

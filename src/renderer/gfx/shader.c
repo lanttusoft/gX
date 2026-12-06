@@ -599,6 +599,10 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         {"gX_ModelMatrix", gX_RHI_FLOAT_MAT4},
         {"matView", gX_RHI_FLOAT_MAT4},
         {"matProjection", gX_RHI_FLOAT_MAT4},
+        {"csmShadowMapArray", gX_RHI_SAMPLER_2D_ARRAY},
+        {"pointShadowMaps", gX_RHI_SAMPLER_2D_ARRAY},
+        {"cubeMap", gX_RHI_SAMPLER_CUBE},
+        {"lightGridTex", gX_RHI_UNSIGNED_INT_SAMPLER_2D},
     };
     static const gX_RendererGFX_ShaderRequirement depthVisReq[] = {
         {"depthMap", gX_RHI_SAMPLER_2D},
@@ -626,6 +630,93 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         {"colorMap", gX_RHI_SAMPLER_2D},
         {"hizMap", gX_RHI_SAMPLER_2D},
     };
+    static const gX_RendererGFX_ShaderRequirement luminanceReq[] = {
+        {"sceneTex", gX_RHI_SAMPLER_2D},
+    };
+    static const gX_RendererGFX_ShaderRequirement fxaaReq[] = {
+        {"sceneTex", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement bloomCompositeReq[] = {
+        {"sceneTex", gX_RHI_SAMPLER_2D},
+        {"bloomTex", gX_RHI_SAMPLER_2D},
+        {"intensity", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement motionBlurReq[] = {
+        {"colorMap", gX_RHI_SAMPLER_2D},
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"velocityMap", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement taaReq[] = {
+        {"colorMap", gX_RHI_SAMPLER_2D},
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"historyMap", gX_RHI_SAMPLER_2D},
+        {"velocityMap", gX_RHI_SAMPLER_2D},
+        {"prevVP", gX_RHI_FLOAT_MAT4},
+        {"invVP", gX_RHI_FLOAT_MAT4},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement ssaoBlurReq[] = {
+        {"ssaoMap", gX_RHI_SAMPLER_2D},
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement gtaoReq[] = {
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"invProjection", gX_RHI_FLOAT_MAT4},
+        {"projection", gX_RHI_FLOAT_MAT4},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement gtaoAccumReq[] = {
+        {"currentMap", gX_RHI_SAMPLER_2D},
+        {"historyMap", gX_RHI_SAMPLER_2D},
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"velocityMap", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement ssgiReq[] = {
+        {"sceneColor", gX_RHI_SAMPLER_2D},
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"invProjection", gX_RHI_FLOAT_MAT4},
+        {"projection", gX_RHI_FLOAT_MAT4},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement ssgiBlurReq[] = {
+        {"ssgiMap", gX_RHI_SAMPLER_2D},
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement ssgiAccumReq[] = {
+        {"currentMap", gX_RHI_SAMPLER_2D},
+        {"historyMap", gX_RHI_SAMPLER_2D},
+        {"velocityMap", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement hizReq[] = {
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"hizMap", gX_RHI_SAMPLER_2D},
+        {"mode", gX_RHI_INT},
+        {"srcLevel", gX_RHI_INT},
+    };
+    static const gX_RendererGFX_ShaderRequirement dofCocReq[] = {
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+        {"focalDistance", gX_RHI_FLOAT},
+        {"focalRange", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement dofBlurReq[] = {
+        {"colorMap", gX_RHI_SAMPLER_2D},
+        {"cocMap", gX_RHI_SAMPLER_2D},
+        {"direction", gX_RHI_FLOAT_VEC2},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+    };
+    static const gX_RendererGFX_ShaderRequirement dofCompositeReq[] = {
+        {"colorMap", gX_RHI_SAMPLER_2D},
+        {"blurMap", gX_RHI_SAMPLER_2D},
+        {"cocMap", gX_RHI_SAMPLER_2D},
+        {"depthMap", gX_RHI_SAMPLER_2D},
+    };
     const gX_RendererGFX_ShaderRequirement *required = NULL;
     gX_U32 count = 0;
     const char *frag = (const char *)shader->fragPath;
@@ -647,6 +738,51 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
     } else if (strstr(frag, "gfx_ssr.frag")) {
         required = ssrReq;
         count = sizeof(ssrReq) / sizeof(ssrReq[0]);
+    } else if (strstr(frag, "gfx_luminance.frag")) {
+        required = luminanceReq;
+        count = sizeof(luminanceReq) / sizeof(luminanceReq[0]);
+    } else if (strstr(frag, "gfx_fxaa.frag")) {
+        required = fxaaReq;
+        count = sizeof(fxaaReq) / sizeof(fxaaReq[0]);
+    } else if (strstr(frag, "gfx_bloom_composite.frag")) {
+        required = bloomCompositeReq;
+        count = sizeof(bloomCompositeReq) / sizeof(bloomCompositeReq[0]);
+    } else if (strstr(frag, "gfx_motionblur.frag")) {
+        required = motionBlurReq;
+        count = sizeof(motionBlurReq) / sizeof(motionBlurReq[0]);
+    } else if (strstr(frag, "gfx_taa_resolve.frag")) {
+        required = taaReq;
+        count = sizeof(taaReq) / sizeof(taaReq[0]);
+    } else if (strstr(frag, "gfx_ssao_blur.frag")) {
+        required = ssaoBlurReq;
+        count = sizeof(ssaoBlurReq) / sizeof(ssaoBlurReq[0]);
+    } else if (strstr(frag, "gfx_gtao.frag")) {
+        required = gtaoReq;
+        count = sizeof(gtaoReq) / sizeof(gtaoReq[0]);
+    } else if (strstr(frag, "gfx_gtao_accum.frag")) {
+        required = gtaoAccumReq;
+        count = sizeof(gtaoAccumReq) / sizeof(gtaoAccumReq[0]);
+    } else if (strstr(frag, "gfx_ssgi.frag")) {
+        required = ssgiReq;
+        count = sizeof(ssgiReq) / sizeof(ssgiReq[0]);
+    } else if (strstr(frag, "gfx_ssgi_blur.frag")) {
+        required = ssgiBlurReq;
+        count = sizeof(ssgiBlurReq) / sizeof(ssgiBlurReq[0]);
+    } else if (strstr(frag, "gfx_ssgi_accum.frag")) {
+        required = ssgiAccumReq;
+        count = sizeof(ssgiAccumReq) / sizeof(ssgiAccumReq[0]);
+    } else if (strstr(frag, "gfx_hiz.frag")) {
+        required = hizReq;
+        count = sizeof(hizReq) / sizeof(hizReq[0]);
+    } else if (strstr(frag, "gfx_dof_coc.frag")) {
+        required = dofCocReq;
+        count = sizeof(dofCocReq) / sizeof(dofCocReq[0]);
+    } else if (strstr(frag, "gfx_dof_blur.frag")) {
+        required = dofBlurReq;
+        count = sizeof(dofBlurReq) / sizeof(dofBlurReq[0]);
+    } else if (strstr(frag, "gfx_dof_composite.frag")) {
+        required = dofCompositeReq;
+        count = sizeof(dofCompositeReq) / sizeof(dofCompositeReq[0]);
     }
     if (count > 0 && getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) return 0;
     for (gX_U32 i = 0; i < count; i++)

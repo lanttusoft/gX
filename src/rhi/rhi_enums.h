@@ -177,6 +177,8 @@
 #define gX_RHI_RGBA8                                       0x8058   // GL_RGBA8
 #define gX_RHI_SRGB8_ALPHA8                                0x8C43   // GL_SRGB8_ALPHA8
 #define gX_RHI_SAMPLER_2D                                  0x8B5E   // GL_SAMPLER_2D
+#define gX_RHI_SAMPLER_2D_ARRAY                            0x8DC1   // GL_SAMPLER_2D_ARRAY
+#define gX_RHI_UNSIGNED_INT_SAMPLER_2D                     0x8DD2   // GL_UNSIGNED_INT_SAMPLER_2D
 #define gX_RHI_SAMPLER_CUBE                                0x8B60   // GL_SAMPLER_CUBE
 #define gX_RHI_SAMPLES_PASSED                              0x8914   // GL_SAMPLES_PASSED
 #define gX_RHI_SAMPLE_ALPHA_TO_COVERAGE                    0x809E   // GL_SAMPLE_ALPHA_TO_COVERAGE
