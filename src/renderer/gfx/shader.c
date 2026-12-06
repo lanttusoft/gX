@@ -569,48 +569,89 @@ gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
     return gX_RendererGFX_Shader_LoadInternal(shader, 1);
 }
 
-//ai: GX-I111 — required active interface per fixed-pass owner. Only uniforms
-//    that the pass always consumes are listed; optional branches stay out.
+//ai: GX-I111 — required active interface per fixed-pass owner, including
+//    exact reflected types. Only uniforms the pass always consumes are listed.
+typedef struct {
+    const gX_I8 *name;
+    gX_U32 type;
+} gX_RendererGFX_ShaderRequirement;
+
+static gX_I1 gX_RendererGFX_Shader_HasUniform(gX_Shader shader,
+    const gX_I8 *name, gX_U32 type) {
+    if (shader.id == 0) return 0;
+    gX_I32 active = 0;
+    gX_RHI_GetProgramiv(shader.id, gX_RHI_ACTIVE_UNIFORMS, &active);
+    for (gX_I32 i = 0; i < active; i++) {
+        gX_I8 found[96] = {0};
+        gX_I32 size = 0;
+        gX_U32 foundType = 0;
+        gX_RHI_GetActiveUniform(shader.id, (gX_U32)i, found,
+            sizeof(found), &size, &foundType);
+        if (strcmp((const char *)found, (const char *)name) == 0)
+            return foundType == type;
+    }
+    return 0;
+}
+
 static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
     const gX_RendererGFX_Shader *shader, gX_Shader candidate) {
-    const gX_I8 *required[6] = {0};
+    static const gX_RendererGFX_ShaderRequirement standardReq[] = {
+        {"gX_ModelMatrix", gX_RHI_FLOAT_MAT4},
+        {"matView", gX_RHI_FLOAT_MAT4},
+        {"matProjection", gX_RHI_FLOAT_MAT4},
+    };
+    static const gX_RendererGFX_ShaderRequirement depthVisReq[] = {
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"nearPlane", gX_RHI_FLOAT},
+        {"farPlane", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement skyReq[] = {
+        {"cpos", gX_RHI_FLOAT_VEC3},
+        {"ctarget", gX_RHI_FLOAT_VEC3},
+        {"cup", gX_RHI_FLOAT_VEC3},
+        {"cfov", gX_RHI_FLOAT},
+        {"res", gX_RHI_FLOAT_VEC2},
+        {"sunDir", gX_RHI_FLOAT_VEC3},
+    };
+    static const gX_RendererGFX_ShaderRequirement tonemapReq[] = {
+        {"sceneTex", gX_RHI_SAMPLER_2D},
+        {"exposure", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement bloomReq[] = {
+        {"sceneTex", gX_RHI_SAMPLER_2D},
+        {"threshold", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement ssrReq[] = {
+        {"depthMap", gX_RHI_SAMPLER_2D},
+        {"colorMap", gX_RHI_SAMPLER_2D},
+        {"hizMap", gX_RHI_SAMPLER_2D},
+    };
+    const gX_RendererGFX_ShaderRequirement *required = NULL;
     gX_U32 count = 0;
     const char *frag = (const char *)shader->fragPath;
     if (strstr(frag, "standard.frag")) {
-        required[0] = "gX_ModelMatrix";
-        required[1] = "matView";
-        required[2] = "matProjection";
-        count = 3;
+        required = standardReq;
+        count = sizeof(standardReq) / sizeof(standardReq[0]);
     } else if (strstr(frag, "gfx_depth_visualizer.frag")) {
-        required[0] = "depthMap";
-        required[1] = "nearPlane";
-        required[2] = "farPlane";
-        count = 3;
+        required = depthVisReq;
+        count = sizeof(depthVisReq) / sizeof(depthVisReq[0]);
     } else if (strstr(frag, "sky_new.frag")) {
-        required[0] = "cpos";
-        required[1] = "ctarget";
-        required[2] = "cup";
-        required[3] = "cfov";
-        required[4] = "res";
-        required[5] = "sunDir";
-        count = 6;
+        required = skyReq;
+        count = sizeof(skyReq) / sizeof(skyReq[0]);
     } else if (strstr(frag, "gfx_tonemap.frag")) {
-        required[0] = "sceneTex";
-        required[1] = "exposure";
-        count = 2;
+        required = tonemapReq;
+        count = sizeof(tonemapReq) / sizeof(tonemapReq[0]);
     } else if (strstr(frag, "gfx_bloom_extract.frag")) {
-        required[0] = "sceneTex";
-        required[1] = "threshold";
-        count = 2;
+        required = bloomReq;
+        count = sizeof(bloomReq) / sizeof(bloomReq[0]);
     } else if (strstr(frag, "gfx_ssr.frag")) {
-        required[0] = "depthMap";
-        required[1] = "colorMap";
-        required[2] = "hizMap";
-        count = 3;
+        required = ssrReq;
+        count = sizeof(ssrReq) / sizeof(ssrReq[0]);
     }
     if (count > 0 && getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) return 0;
     for (gX_U32 i = 0; i < count; i++)
-        if (gX_Shader_GetLocation(candidate, required[i]) < 0) return 0;
+        if (!gX_RendererGFX_Shader_HasUniform(candidate,
+                required[i].name, required[i].type)) return 0;
     return 1;
 }
 
