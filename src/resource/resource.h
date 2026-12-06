@@ -43,7 +43,8 @@ typedef struct gX_ResourceSlot {
     gX_TextLine directory;
     gX_TextLine name;
     gX_Heap     heap;
-    gX_I64     *loadMtimes;  //opencode: per-slot mtime tracking for hot-reload
+    gX_I64     *loadMtimes;  //opencode: per-slot source stamp for hot-reload
+    gX_I1      *stale;       //ai: GX-I192 — source changed, reload on next use
 } gX_ResourceSlot;
 
 typedef struct gX_ResourceManager {
@@ -77,6 +78,11 @@ gX_I0 *gX_RMHeap_CheckElseLoad(  gX_Heap *rmheap,               const gX_I8 *pat
 gX_I0 *gX_RMHeap_CheckElseLoadFileName(gX_Heap *rmheap, const gX_I8 *dir, const gX_I8 *fn1, const gX_I8 *fn2);
 gX_I0 *gX_RMHeap_Load(           gX_Heap *rmheap,               const gX_I8 *path1, const gX_I8 *path2);
 gX_I0 *gX_RMHeap_Reload(         gX_Heap *rmheap, gX_U32 index, const gX_I8 *path1, const gX_I8 *path2);
+//ai: GX-I192 — reload the resolved path while retaining the logical key.
+gX_I0 *gX_RMHeap_ReloadResolved( gX_Heap *rmheap, gX_U32 index,
+    const gX_I8 *key1, const gX_I8 *key2,
+    const gX_I8 *load1, const gX_I8 *load2);
+gX_I32 gX_RMHeap_IndexOfPtr(     gX_Heap *rmheap, const gX_I0 *ptr);
 gX_I0 *gX_RMHeap_LoadFileName(   gX_Heap *rmheap, const gX_I8 *dir, const gX_I8 *fn1,   const gX_I8 *fn2);
 gX_I0  gX_RMHeap_Unload(         gX_Heap *rmheap, gX_U32 index);
 

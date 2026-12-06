@@ -1632,6 +1632,16 @@ static gX_I32 gX_Tests_ResourceAdmission(gX_I0) {
         gX_TraceLog(gX_LOG_INFO, "RM ADMISSION FAIL: valid filename rejected");
         errors++;
     }
+    gX_I0 *firstPtr = gX_Heap_SeekPtr_Index(&heap, 0);
+    gX_I0 *secondPtr = gX_Heap_SeekPtr_Index(&heap, 1);
+    if (gX_RMHeap_IndexOfPtr(&heap, firstPtr) != 0
+        || gX_RMHeap_IndexOfPtr(&heap, secondPtr) != 1
+        || gX_RMHeap_IndexOfPtr(&heap, NULL) != -1
+        || gX_RMHeap_IndexOfPtr(&heap, (gX_I0 *)((gX_I8 *)firstPtr + 1))
+            != -1) {
+        gX_TraceLog(gX_LOG_INFO, "RM ADMISSION FAIL: pointer index lookup");
+        errors++;
+    }
     if (gX_Heap_SetFileName(&heap, 2, "c.png") == 0
         || strcmp(heap.fileName[1], "b.png") != 0) {
         gX_TraceLog(gX_LOG_INFO,
@@ -2122,6 +2132,8 @@ static gX_I32 gX_Tests_GUI_ShaderLifetime(gX_I0) {
     gX_Heap_DeInit(heap);
     free(slot->loadMtimes);
     slot->loadMtimes = NULL;
+    free(slot->stale);
+    slot->stale = NULL;
     slot->active = false;
     slot->type = 0;
 
@@ -2164,6 +2176,8 @@ static gX_I32 gX_Tests_GUI_ResourceLifetime(gX_I0) {
             gX_Heap_DeInit(heap);
             free(slot->loadMtimes);
             slot->loadMtimes = NULL;
+            free(slot->stale);
+            slot->stale = NULL;
             slot->active = false;
             slot->type = 0;
         }
@@ -2198,6 +2212,8 @@ static gX_I32 gX_Tests_GUI_ResourceLifetime(gX_I0) {
             gX_Heap_DeInit(heap);
             free(slot->loadMtimes);
             slot->loadMtimes = NULL;
+            free(slot->stale);
+            slot->stale = NULL;
             slot->active = false;
             slot->type = 0;
         }

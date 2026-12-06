@@ -58,30 +58,53 @@ static const gX_I8 *gX_Resource_OverrideType(gX_I32 type)
     }
 }
 
-static gX_I64 gX_Resource_SourceMtime(gX_ResourceSlot *slot, const gX_I8 *fn)
+//ai: GX-I192 — combine presence and mtime so adding/removing an older DDS
+//    sidecar changes the stamp even when the PNG mtime is newer.
+static gX_I64 gX_Resource_MixStamp(gX_I64 first, gX_I64 second)
+{
+    gX_U64 stamp = 0xcbf29ce484222325ULL;
+    stamp = (stamp ^ (gX_U64)first) * 0x100000001b3ULL;
+    stamp = (stamp ^ (gX_U64)second) * 0x100000001b3ULL;
+    return (gX_I64)(stamp | 1);
+}
+
+static gX_I64 gX_Resource_SourceStamp(gX_ResourceSlot *slot, const gX_I8 *fn)
 {
     if (!slot || !fn || !fn[0]) return 0;
     gX_I8 path[1024];
     snprintf(path, sizeof(path), "%s%s", slot->directory, fn);
     const gX_I8 *type = gX_Resource_OverrideType(slot->type);
     gX_I8 resolved[1024];
-    if (type && gX_Path_ResolveOverride(type, fn, resolved,
+    if (type && gX_Path_ResolveOverride(type, path, resolved,
             sizeof(resolved)) > 0)
         snprintf(path, sizeof(path), "%s", (const char *)resolved);
     struct stat st;
-    gX_I64 stamp = 0;
-    if (stat(path, &st) == 0) stamp = (gX_I64)st.st_mtime;
+    gX_I64 primary = 0;
+    if (stat(path, &st) == 0) primary = (gX_I64)st.st_mtime;
+    gX_I64 sidecar = 0;
     size_t length = strlen(path);
     if (slot->type == gX_DATATYPE_STRUCT_TEXTURE && length > 4
         && strcmp((const char *)path + length - 4, ".png") == 0) {
-        gX_I8 sidecar[1024];
-        snprintf(sidecar, sizeof(sidecar), "%s", (const char *)path);
-        snprintf(sidecar + length - 4, sizeof(sidecar) - (length - 4),
+        gX_I8 sidecarPath[1024];
+        snprintf(sidecarPath, sizeof(sidecarPath), "%s", (const char *)path);
+        snprintf(sidecarPath + length - 4, sizeof(sidecarPath) - (length - 4),
             ".dds");
-        if (stat(sidecar, &st) == 0 && (gX_I64)st.st_mtime > stamp)
-            stamp = (gX_I64)st.st_mtime;
+        if (stat(sidecarPath, &st) == 0) sidecar = (gX_I64)st.st_mtime;
     }
-    return stamp;
+    if (primary == 0 && sidecar == 0) return 0;
+    return gX_Resource_MixStamp(primary, sidecar);
+}
+
+//ai: GX-I192 — a shader slot has a vertex and a fragment source; either edit
+//    must arm the reload.
+static gX_I64 gX_Resource_SourceStamp2(gX_ResourceSlot *slot,
+    const gX_I8 *fn1, const gX_I8 *fn2)
+{
+    gX_I64 first = gX_Resource_SourceStamp(slot, fn1);
+    gX_I64 second = gX_Resource_SourceStamp(slot, fn2);
+    if (first == 0) return second;
+    if (second == 0) return first;
+    return gX_Resource_MixStamp(first, second);
 }
 
 gX_ResourceSlot *gX_ResourceSlot_Find(gX_I32 type) {
@@ -127,7 +150,10 @@ gX_ResourceSlot *gX_ResourceSlot_Add(gX_I32 type) {
     
     //opencode: allocate mtime array for hot-reload tracking
     slot->loadMtimes = (gX_I64*)calloc(128, sizeof(gX_I64));
-    
+    //ai: GX-I192 — a changed source is marked stale, not replaced behind
+    //    existing owners; the next load performs the validated reload.
+    slot->stale = (gX_I1*)calloc(128, sizeof(gX_I1));
+
     return slot;
 }
 
@@ -160,6 +186,8 @@ gX_I32 gX_ResourceManager_Unload(gX_I0) {
             gX_Heap_DeInit(&resources.slots[i].heap);
             free(resources.slots[i].loadMtimes);
             resources.slots[i].loadMtimes = NULL;
+            free(resources.slots[i].stale);
+            resources.slots[i].stale = NULL;
             resources.slots[i].active = false;
         }
     }
@@ -198,26 +226,62 @@ gX_I0 gX_ResourceManager_Update(gX_I0) {
                 gX_Heap *h = &slot->heap;
                 for (gX_U32 hi = 0; hi < h->amount; hi++) {
                     if (!h->meta[hi].USED) continue;
-                    const gX_I8 *fn = h->fileName[hi];
-                    if (!fn || !fn[0]) continue;
-                    gX_I64 fileMtime = gX_Resource_SourceMtime(slot, fn);
-                    if (fileMtime == 0) continue;
-                    if (fileMtime != slot->loadMtimes[hi]) {
-                        if (slot->loadMtimes[hi] == 0) {
-                            slot->loadMtimes[hi] = fileMtime;
-                        } else {
-                            //opencode: file changed — reload via RM
-                            slot->loadMtimes[hi] = fileMtime;
-                            const gX_I8 *fn2 = h->fileName2 ? h->fileName2[hi] : NULL;
-                            gX_RMHeap_Reload(h, hi, fn, fn2);
-                            gX_TraceLog(gX_LOG_NOTICE,
-                                "RESOURCE: hot-reloaded [%s] %s", slot->name, fn);
-                        }
+                    const gX_I8 *fn = (h->fileName && h->fileName[hi][0])
+                        ? h->fileName[hi] : NULL;
+                    const gX_I8 *fn2 = (h->fileName2 && h->fileName2[hi][0])
+                        ? h->fileName2[hi] : NULL;
+                    if (!fn && !fn2) continue;
+                    gX_I64 fileStamp = gX_Resource_SourceStamp2(slot, fn, fn2);
+                    if (fileStamp == 0) continue;
+                    if (fileStamp != slot->loadMtimes[hi]) {
+                        slot->loadMtimes[hi] = fileStamp;
+                        //ai: GX-I192 — do not replace the heap value behind
+                        //    by-value owners. Arm a lazy, validated reload;
+                        //    a missing-to-present transition also arms it.
+                        if (slot->stale) slot->stale[hi] = 1;
+                        gX_TraceLog(gX_LOG_NOTICE,
+                            "RESOURCE: source changed [%s] %s (reload on next use)",
+                            slot->name, fn ? fn : fn2);
                     }
                 }
             }
         }
     }
+}
+
+//ai: GX-I192 — reload only when a caller asks for the resource again. The
+//    new value is validated in a scratch block first, so a failed edit keeps
+//    the previous heap value; existing by-value owners keep their last-good
+//    object and the heap publishes the replacement to the next owner.
+static gX_I0 *gX_Resource_Existing(gX_ResourceSlot *slot,
+    const gX_I8 *fn1, const gX_I8 *fn2)
+{
+    if (!slot) return NULL;
+    if (fn1 && fn1[0])
+        return gX_RMHeap_GetPtr_FileName(&slot->heap, fn1);
+    if (fn2 && fn2[0])
+        return gX_RMHeap_GetPtr_FileName2(&slot->heap, fn2);
+    return NULL;
+}
+
+static gX_I1 gX_Resource_ReloadIfStale(gX_ResourceSlot *slot, gX_U32 index,
+    const gX_I8 *fn1, const gX_I8 *fn2)
+{
+    if (!slot || !slot->stale || index >= slot->heap.amount
+        || !slot->stale[index]) return 0;
+    gX_I8 load1[1024] = {0};
+    gX_I8 load2[1024] = {0};
+    if (fn1 && fn1[0])
+        snprintf(load1, sizeof(load1), "%s%s", slot->directory, fn1);
+    if (fn2 && fn2[0])
+        snprintf(load2, sizeof(load2), "%s%s", slot->directory, fn2);
+    gX_I1 reloaded = gX_RMHeap_ReloadResolved(&slot->heap, index, fn1, fn2,
+        load1, load2) != NULL;
+    slot->stale[index] = 0;
+    gX_TraceLog(gX_LOG_NOTICE, "RESOURCE: %s [%s] %s",
+        reloaded ? "reloaded" : "reload rejected", slot->name,
+        fn1 ? fn1 : fn2);
+    return reloaded;
 }
 
 // ========================================================================
@@ -230,12 +294,17 @@ gX_I0 *gX_Resource_Load(gX_I32 type, const gX_I8 *subpath) {
         slot = gX_ResourceSlot_Add(type);
         if (!slot) return NULL;
     }
-    gX_U32 oldCount = slot->heap.amount;
+    gX_I0 *existing = gX_Resource_Existing(slot, subpath, NULL);
     gX_I0 *result = gX_RMHeap_CheckElseLoadFileName(&slot->heap, slot->directory, subpath, NULL);
-    if (result && slot->heap.amount > oldCount) {
+    if (!result) return NULL;
+    gX_I32 idx = gX_RMHeap_IndexOfPtr(&slot->heap, result);
+    if (idx < 0) return result;
+    if (!existing) {
         //opencode: new resource loaded — record mtime for hot-reload
-        gX_U32 idx = slot->heap.amount - 1;
-        slot->loadMtimes[idx] = gX_Resource_SourceMtime(slot, subpath);
+        slot->loadMtimes[idx] = gX_Resource_SourceStamp(slot, subpath);
+        if (slot->stale) slot->stale[idx] = 0;
+    } else {
+        gX_Resource_ReloadIfStale(slot, (gX_U32)idx, subpath, NULL);
     }
     return result;
 }
@@ -246,12 +315,17 @@ gX_I0 *gX_Resource_Load2(gX_I32 type, const gX_I8 *subpath1, const gX_I8 *subpat
         slot = gX_ResourceSlot_Add(type);
         if (!slot) return NULL;
     }
-    gX_U32 oldCount = slot->heap.amount;
+    gX_I0 *existing = gX_Resource_Existing(slot, subpath1, subpath2);
     gX_I0 *result = gX_RMHeap_CheckElseLoadFileName(&slot->heap, slot->directory, subpath1, subpath2);
-    if (result && slot->heap.amount > oldCount) {
-        gX_U32 idx = slot->heap.amount - 1;
-        slot->loadMtimes[idx] = gX_Resource_SourceMtime(slot,
-            subpath1 ? subpath1 : subpath2);
+    if (!result) return NULL;
+    gX_I32 idx = gX_RMHeap_IndexOfPtr(&slot->heap, result);
+    if (idx < 0) return result;
+    if (!existing) {
+        slot->loadMtimes[idx] = gX_Resource_SourceStamp2(slot,
+            subpath1, subpath2);
+        if (slot->stale) slot->stale[idx] = 0;
+    } else {
+        gX_Resource_ReloadIfStale(slot, (gX_U32)idx, subpath1, subpath2);
     }
     return result;
 }
@@ -262,11 +336,11 @@ gX_Shader *gX_Resource_LoadShaderFrag(const gX_I8 *frag) {
         slot = gX_ResourceSlot_Add(gX_DATATYPE_STRUCT_SHADER);
         if (!slot) return NULL;
     }
-    gX_U32 oldCount = slot->heap.amount;
     gX_I0 *result = gX_RMHeap_LoadFileName(&slot->heap, slot->directory, NULL, frag);
-    if (result && slot->heap.amount > oldCount && frag) {
-        gX_U32 idx = slot->heap.amount - 1;
-        slot->loadMtimes[idx] = gX_Resource_SourceMtime(slot, frag);
+    gX_I32 idx = gX_RMHeap_IndexOfPtr(&slot->heap, result);
+    if (result && idx >= 0 && frag) {
+        slot->loadMtimes[idx] = gX_Resource_SourceStamp(slot, frag);
+        if (slot->stale) slot->stale[idx] = 0;
     }
     return (gX_Shader*)result;
 }

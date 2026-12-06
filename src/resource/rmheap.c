@@ -25,6 +25,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "resource.h"
 
@@ -33,6 +34,7 @@
 #include "../common/utils.h"
 
 #include "../wrappers/wrappers.h"
+#include "../rhi/rhi.h"
 
 #include "../main.h"
 
@@ -250,12 +252,73 @@ gX_I0 *gX_RMHeap_LoadFileName(gX_Heap *rmheap, const gX_I8 *dir, const gX_I8 *fn
     return slot;
 }
 
-gX_I0 *gX_RMHeap_Reload(gX_Heap *rmheap, gX_U32 index, const gX_I8 *path1, const gX_I8 *path2) {
-    gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_Reload","RESOURCE_HEAP: Reloading to heap")
+//ai: GX-I192 — a reload candidate must be a real resource. A failed shader
+//    compile returns the borrowed default program and a missing texture
+//    returns the checkerboard fallback; neither may replace a working slot.
+static gX_I1 gX_RMHeap_LoadedValueValid(gX_I32 type, const gX_I0 *value)
+{
+    if (!value) return 0;
+    switch (type) {
+        case gX_DATATYPE_STRUCT_TEXTURE: {
+            const gX_Texture *texture = (const gX_Texture *)value;
+            return texture->id != 0 && !gX_Texture_LastLoadFallback;
+        }
+        case gX_DATATYPE_STRUCT_SHADER: {
+            const gX_Shader *shader = (const gX_Shader *)value;
+            return shader->id != 0
+                && shader->id != gX_RHI_Shader_GetDefault();
+        }
+        case gX_DATATYPE_STRUCT_FONT: {
+            const gX_Font *font = (const gX_Font *)value;
+            return font->glyphCount > 0 && font->texture.id != 0;
+        }
+        case gX_DATATYPE_STRUCT_MODEL: {
+            const gX_Model *model = (const gX_Model *)value;
+            return model->meshCount > 0 && model->meshes != NULL;
+        }
+        case gX_DATATYPE_STRUCT_SOUND: {
+            const gX_Sound *sound = (const gX_Sound *)value;
+            return sound->stream.buffer != NULL && sound->frameCount > 0;
+        }
+        case gX_DATATYPE_STRUCT_MUSIC: {
+            const gX_Music *music = (const gX_Music *)value;
+            return music->stream.buffer != NULL || music->ctxData != NULL;
+        }
+        default: return 0;
+    }
+}
+
+//ai: GX-I192 — discard the synthetic fallback the loader created for a
+//    rejected candidate; other failed loads are left to the backend.
+static gX_I0 gX_RMHeap_DiscardCandidate(gX_I32 type, gX_I0 *value)
+{
+    if (!value || type != gX_DATATYPE_STRUCT_TEXTURE) return;
+    gX_Texture *texture = (gX_Texture *)value;
+    if (texture->id != 0 && gX_Texture_LastLoadFallback)
+        gX_Texture_Unload(*texture);
+}
+
+gX_I32 gX_RMHeap_IndexOfPtr(gX_Heap *rmheap, const gX_I0 *ptr)
+{
+    if (!rmheap || !rmheap->data || !ptr || rmheap->blockSize == 0) return -1;
+    const gX_I8 *base = (const gX_I8 *)rmheap->data;
+    const gX_I8 *value = (const gX_I8 *)ptr;
+    if (value < base) return -1;
+    size_t offset = (size_t)(value - base);
+    if (offset % rmheap->blockSize != 0) return -1;
+    size_t index = offset / rmheap->blockSize;
+    if (index >= rmheap->amount) return -1;
+    return (gX_I32)index;
+}
+
+gX_I0 *gX_RMHeap_ReloadResolved(gX_Heap *rmheap, gX_U32 index,
+    const gX_I8 *key1, const gX_I8 *key2,
+    const gX_I8 *load1, const gX_I8 *load2) {
+    gX_TRACELOG_PROLOGUE_LEVEL(gX_LOG_TRACE,"RMHeap_ReloadResolved","RESOURCE_HEAP: Reloading to heap")
     if (!rmheap || !gX_RMHeap_IsLoadType(rmheap->type)
         || !gX_RMHeap_SlotUsed(rmheap, index)
-        || ((!path1 || !path1[0]) && (!path2 || !path2[0]))
-        || !gX_RMHeap_PathFits(path1) || !gX_RMHeap_PathFits(path2)) {
+        || ((!load1 || !load1[0]) && (!load2 || !load2[0]))
+        || !gX_RMHeap_PathFits(load1) || !gX_RMHeap_PathFits(load2)) {
         gX_TraceLog_RESOURCE(gX_LOG_ERROR,
             "Rejected resource reload (type %i, index %u)",
             rmheap ? rmheap->type : -1, index);
@@ -267,14 +330,44 @@ gX_I0 *gX_RMHeap_Reload(gX_Heap *rmheap, gX_U32 index, const gX_I8 *path1, const
         gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
         return 0;
     }
-
+    gX_U32 blockSize = rmheap->blockSize;
+    if (blockSize == 0 || blockSize > (1u << 20)) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Rejected resource reload size (type %i, size %u)",
+            rmheap->type, blockSize);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
+        return 0;
+    }
+    gX_I0 *candidate = malloc(blockSize);
+    if (!candidate) {
+        gX_TraceLog_RESOURCE(gX_LOG_ERROR,
+            "Resource reload allocation failed (type %i, size %u)",
+            rmheap->type, blockSize);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
+        return 0;
+    }
+    memset(candidate, 0, blockSize);
+    gX_RMHeap_Load_Slot(candidate, rmheap->type, load1, load2);
+    if (!gX_RMHeap_LoadedValueValid(rmheap->type, candidate)) {
+        gX_RMHeap_DiscardCandidate(rmheap->type, candidate);
+        free(candidate);
+        gX_TraceLog_RESOURCE(gX_LOG_WARNING,
+            "Rejected resource reload candidate (type %i, index %u)",
+            rmheap->type, index);
+        gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reload failed")
+        return 0;
+    }
     gX_RMHeap_Unload_Slot(slot, rmheap->type);
-    gX_RMHeap_Load_Slot(slot,rmheap->type,path1,path2);
-    
-    if (path1) gX_Heap_SetFileName( rmheap, index, path1);
-    if (path2) gX_Heap_SetFileName2(rmheap, index, path2);
+    memcpy(slot, candidate, blockSize);
+    free(candidate);
+    if (key1) gX_Heap_SetFileName( rmheap, index, key1);
+    if (key2) gX_Heap_SetFileName2(rmheap, index, key2);
     gX_TRACELOG_EPILOGUE_LEVEL(gX_LOG_TRACE,"RESOURCE_HEAP: Reloading done")
     return slot;
+}
+
+gX_I0 *gX_RMHeap_Reload(gX_Heap *rmheap, gX_U32 index, const gX_I8 *path1, const gX_I8 *path2) {
+    return gX_RMHeap_ReloadResolved(rmheap, index, path1, path2, path1, path2);
 }
 
 gX_I0 *gX_RMHeap_LoadValues(gX_Heap *rmheap, gX_F32 val1, gX_F32 val2) {
