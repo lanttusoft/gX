@@ -2607,6 +2607,12 @@ gl-legacy-native-check: all
 	@echo "== [gX CI] native GL 3.x certification =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gl_legacy_native_check.py
 
+#ai: finite-state model for the GFX freshness/reload/display transitions.
+.PHONY: gfx-state-machine-check
+gfx-state-machine-check:
+	@echo "== [gX CI] GFX state machines =="
+	python3 scripts/gfx_state_machine_check.py
+
 #ai: GX-I111 — core GFX candidate reload keeps the last-good standard program.
 .PHONY: gfx-shader-reload-check
 gfx-shader-reload-check: all

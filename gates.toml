@@ -1240,6 +1240,14 @@ group = "tooling"
 cache = "content"
 description = "public CLI help/error and first-run contract gate."
 
+[gate.gfx-state-machine]
+script = "gfx_state_machine_check.py"
+args = []
+tier = ["tooling"]
+group = "tooling"
+cache = "never"
+description = "Exhaustive finite-state model for frame freshness, shader reload admission and display publish transitions."
+
 [gate.gfx-shader-reload]
 script = "gfx_shader_reload_check.py"
 args = []

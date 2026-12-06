@@ -96,6 +96,7 @@ Start here:
 ## Engine and platform
 
 - [Active-ragdoll lab — body-first contract](active_ragdoll_lab.md)
+- [GFX state machines](gfx_state_machines.md) — finite-state tables for frame freshness, shader reload admission and display publish.
 - [gX — Architecture](architecture.md)
 - [Platform support](platforms.md) — Linux supported; Windows beta; macOS source-only
 - [Windows 10/11 onboarding research — 2026-11-23](windows_onboarding_2026-11.md) — WSL2 cross-build route, implemented local portable-ZIP gate and the GX-I138 path repair.
