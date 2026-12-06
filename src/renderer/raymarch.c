@@ -45,6 +45,7 @@
 
 #include "../common/macros.h"
 #include "../common/utils.h"
+#include "../common/shader_compiler.h"
 
 #include "../common/path.h"
 #include "../gxmath/gxmath.h"
@@ -60,6 +61,10 @@
 #include "raymarch/schema2.h"
 //opencode: hunt - implicit-decl sweep
 #include "../rhi/rhi.h"
+
+//ai: GX-I111 — automatic file-watch candidates run the raymarch interface
+//    admission before they can replace the live program.
+static gX_I1 rm_shader_interface_ok(gX_Shader shader, gX_I0 *userData);
 
 #define GX_RM_GET_LOC(locname,locstr) \
     sha->locations.locname =  gX_Shader_GetLocation(sha->shader.shader,#locstr);
@@ -1147,6 +1152,8 @@ gX_I0 gX_RendererRaymarch_Update(gX_RendererRaymarch *rm) {
     if (rm->shader.shader.loadingState.loaded && !rm->shader.locationsLoaded) {
         gX_RendererRaymarch_Shader_GetLocations(&rm->shader);
         rm->shader.locationsLoaded = true;
+        gX_Shader_Compiler_SetValidator(rm->shader.shader.shader,
+            rm_shader_interface_ok, rm);
     }
 
     //ai: GX-I111 — fail-hook probe for the candidate reload transaction.

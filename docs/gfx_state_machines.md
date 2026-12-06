@@ -68,7 +68,7 @@ Transitions:
 |---|---|---|
 | `begin` | `phase = idle` | `phase = building`, candidate set |
 | `reject-build` | `phase = building` | `candidate = none`, `phase = rejected`, `admitted` unchanged |
-| `reject-interface` | `phase = building`, candidate linked but missing required type/location | same as `reject-build` |
+| `reject-interface` | `phase = building`, candidate linked but fails the owner validator (explicit or automatic file-watch) | same as `reject-build` |
 | `reject-borrowed` | candidate is zero/default | same as `reject-build` |
 | `swap` | `phase = building`, candidate owned and valid | old `admitted` retired if owned, `admitted = candidate`, `phase = swapped` |
 | `retire` | `admitted` owned | `admitted = none` |
@@ -83,15 +83,24 @@ Invariants:
 4. A rejected define request restores the previous recipe and is latched; it is
    not rebuilt every frame.
 5. A manual reload clears the rejection latch and may retry.
+6. An automatic file-watch candidate runs the owner validator before it is
+   queued or swapped; `Watch_Ex` clears the validator and the owner
+   re-registers it after each load.
 
 Source anchors:
 
+- `src/common/shader_compiler.c`: `gX_Shader_Compiler_SetValidator`,
+  `validateCallback` before the deferred-swap branch,
+  `SHADER_COMPILER: hot-reload interface rejected`.
 - `src/wrappers/shader.c`: `gX_Shader_Wrapper_Reload_Validated`,
   `SHADER_RELOAD: candidate rejected`, `SHADER_INTERFACE: rejected`,
   `SHADER_RELOAD: swapped id=`.
 - `src/renderer/gfx/shader.c`: `GFX_SHADER: rejected borrowed/zero program`
-  before location/UBO setup; `gX_RendererGFX_Shader_Reload`.
-- `src/renderer/raymarch.c`: `rejectedDefine` latch and
+  before location/UBO setup; `gX_RendererGFX_Shader_Reload`;
+  `gX_RendererGFX_Shader_ValidateCandidate` registration and the
+  `gX_Shader_Compiler_SetDefines` recipe sync.
+- `src/renderer/raymarch.c`: `rejectedDefine` latch,
+  `rm_shader_interface_ok` registration and
   `gX_Renderer_RaymarchDepth_Set(0)` on rejected hybrid masking.
 
 ## 3. Display publish

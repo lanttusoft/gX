@@ -27,9 +27,12 @@ SWAP = re.compile(
     r"GFX_SHADER_RELOAD: swapped resources/shader/standard\.frag id=(\d+) -> (\d+)")
 INTERFACE = re.compile(
     r"GFX_SHADER_INTERFACE: rejected resources/shader/standard\.frag — keeping id=(\d+)")
+WATCH_INTERFACE = re.compile(
+    r"SHADER_COMPILER: hot-reload interface rejected "
+    r"'[^']*'/'[^']*standard\.frag' — keeping (\d+)")
 
 
-def capture(run, tag, fail=False, interface_fail=False):
+def capture(run, tag, fail=False, interface_fail=False, watch_interface=False):
     directory = run / tag
     directory.mkdir(parents=True, exist_ok=True)
     hook = {"GX_T_HUD": "0", "GX_FIXED_DT": "0.0166666667"}
@@ -37,6 +40,9 @@ def capture(run, tag, fail=False, interface_fail=False):
         hook["GX_T_GFX_SHADER_RELOAD_FAIL"] = "1"
     if interface_fail:
         hook["GX_T_GFX_SHADER_INTERFACE_FAIL"] = "1"
+    if watch_interface:
+        hook["GX_T_GFX_SHADER_INTERFACE_FAIL"] = "1"
+        hook["GX_T_SHADER_FORCE_RELOAD"] = "standard.frag"
     result = audit.run_scene(
         "--showcase", audit.scene_env(hook, clean=True), width=640,
         height=480, fps=60, frames=30, shot_frame=20,
@@ -77,6 +83,18 @@ def main():
             raise RuntimeError(
                 f"interface failure changed id {interface_load[0]} -> {interface_keep[-1]}")
 
+        watch_log = capture(run, "watch", watch_interface=True)
+        watch_keep = WATCH_INTERFACE.findall(watch_log)
+        watch_load = LOAD.findall(watch_log)
+        if not watch_keep or not watch_load:
+            raise RuntimeError(
+                "forced file-watch reload did not reach the owner validator")
+        if watch_keep[-1] != watch_load[0]:
+            raise RuntimeError(
+                f"watch interface failure changed id {watch_load[0]} -> {watch_keep[-1]}")
+        if "SHADER_COMPILER: hot-reload success" in watch_log:
+            raise RuntimeError("rejected watch candidate was still swapped")
+
         success_log = capture(run, "success", False)
         success_swap = SWAP.findall(success_log)
         if not success_swap:
@@ -86,7 +104,8 @@ def main():
             raise RuntimeError("standard shader swap reused the old id")
         print("GFX_SHADER_RELOAD_CHECK: PASS "
               f"fail_kept={fail_keep[-1]} "
-              f"interface_kept={interface_keep[-1]} success={old}->{new}")
+              f"interface_kept={interface_keep[-1]} "
+              f"watch_kept={watch_keep[-1]} success={old}->{new}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"GFX_SHADER_RELOAD_CHECK: FAIL — {error}", file=sys.stderr)

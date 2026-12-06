@@ -119,6 +119,12 @@ gX_I8 *gX_Shader_Compiler_ToVulkanDialect(const gX_I8 *src, gX_U64 srcLen, gX_I1
 // userData is the pointer passed to Watch_Ex.
 typedef gX_I0 (*gX_Shader_ReloadCallback)(gX_Shader *shader, gX_I0 *userData);
 
+//ai: GX-I111 — owner admission check for an automatic file-watch candidate.
+//    Invoked after link/location setup and before the candidate is queued or
+//    swapped; a false result keeps the admitted program and deletes the
+//    candidate. userData is the pointer passed to SetValidator.
+typedef gX_I1 (*gX_Shader_ValidateCallback)(gX_Shader candidate, gX_I0 *userData);
+
 // Watch a shader for file changes — stores mtimes internally.
 // vertPath/fragPath/geoPath strings are copied internally.
 // Pass NULL for geoPath to watch V+F only.
@@ -132,6 +138,12 @@ gX_I0 gX_Shader_Compiler_Watch_Ex(
 // Convenience wrapper — same as Watch_Ex(shader, vertPath, fragPath, NULL, NULL, NULL).
 gX_I0 gX_Shader_Compiler_Watch(gX_Shader shader, const gX_I8 *vertPath, const gX_I8 *fragPath);
 gX_I0 gX_Shader_Compiler_Unwatch(gX_Shader shader);
+
+//ai: GX-I111 — register the owner validator for an existing watch entry.
+//    Watch_Ex clears the validator, so the owner re-registers after a load or
+//    swap. NULL callback disables automatic candidate admission.
+gX_I0 gX_Shader_Compiler_SetValidator(gX_Shader shader,
+    gX_Shader_ValidateCallback callback, gX_I0 *userData);
 
 //opencode: additive reload observers — Subscribe attaches a callback to an
 //   EXISTING watched program without replacing the owner's paths, mtimes,

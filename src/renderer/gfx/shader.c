@@ -57,6 +57,10 @@
 
 
 
+//ai: GX-I111 — owner admission for automatic file-watch candidates.
+static gX_I1 gX_RendererGFX_Shader_ValidateCandidate(gX_Shader candidate,
+    gX_I0 *userData);
+
 //load
 
 gX_I32 gX_RendererGFX_Shader_Init(gX_RendererGFX_Shader *shader, const gX_I8 *vertPath, const gX_I8 *fragPath) {
@@ -490,6 +494,10 @@ static gX_I0 gX_RendererGFX_Shader_Watch(gX_RendererGFX_Shader *shader) {
     gX_Shader_Compiler_Watch_Ex(shader->shader,
         vert[0] ? vert : NULL, frag[0] ? frag : NULL, NULL,
         gX_RendererGFX_Shader_OnReload, (gX_I0 *)shader);
+    //ai: GX-I111 — automatic file-watch reloads run the same interface
+    //    admission as the explicit reload transaction.
+    gX_Shader_Compiler_SetValidator(shader->shader,
+        gX_RendererGFX_Shader_ValidateCandidate, (gX_I0 *)shader);
     if (shader->defines[0])
         gX_Shader_Compiler_SetDefines(shader->shader, shader->defines);
 }
@@ -858,6 +866,12 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         if (!gX_RendererGFX_Shader_HasUniform(candidate,
                 required[i].name, required[i].type)) return 0;
     return 1;
+}
+
+static gX_I1 gX_RendererGFX_Shader_ValidateCandidate(gX_Shader candidate,
+    gX_I0 *userData) {
+    gX_RendererGFX_Shader *shader = (gX_RendererGFX_Shader *)userData;
+    return shader && gX_RendererGFX_Shader_InterfaceOk(shader, candidate);
 }
 
 //ai: GX-I111 — build a candidate, validate ownership, then swap. A failed
@@ -1742,8 +1756,11 @@ gX_I0 gX_RendererGFX_CookieAtlas_Delete(gX_RendererGFX *gfx) {
     gfx->common.cookieAtlasDirty = 1;
 }
 
-static gX_I0 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx)
+static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx)
 {
+    gX_I8 previous[sizeof(shader->defines)];
+    memcpy(previous, shader->defines, sizeof(previous));
+    previous[sizeof(previous) - 1] = '\0';
     shader->defines[0] = '\0';
     gX_I32 q = gfx->state.shaderQuality;
     if (q < 0) q = 0;
@@ -1761,11 +1778,16 @@ static gX_I0 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
         "",
 #endif
         gX_GL_ShaderDefines());
+    return strcmp((const char *)previous, (const char *)shader->defines) != 0;
 }
 
 gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx) {
     //opencode: sync quality defines before loading
-    gX_BuildShaderDefines(shader, gfx);
+    gX_I1 definesChanged = gX_BuildShaderDefines(shader, gfx);
+    //ai: GX-I111 — a quality/flag change must also update the watch entry,
+    //    otherwise an automatic reload compiles the previous recipe.
+    if (definesChanged && shader->shader.id > 0)
+        gX_Shader_Compiler_SetDefines(shader->shader, shader->defines);
     if (shader->loadAsap && maindata.backendLoaded && !(shader->loaded)) {
         gX_RendererGFX_Shader_Load(shader);
         //opencode: register as raw program so SetValue dispatches through GL directly

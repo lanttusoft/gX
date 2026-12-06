@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PIPELINE = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
 DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
 SHADER = (ROOT / "src/wrappers/shader.c").read_text()
+COMPILER = (ROOT / "src/common/shader_compiler.c").read_text()
 GFX_SHADER = (ROOT / "src/renderer/gfx/shader.c").read_text()
 RAYMARCH = (ROOT / "src/renderer/raymarch.c").read_text()
 SPEC = (ROOT / "docs/gfx_state_machines.md").read_text()
@@ -233,6 +234,22 @@ class GfxStateMachineModel(unittest.TestCase):
                       "SHADER_INTERFACE: rejected",
                       "SHADER_RELOAD: swapped id="):
             self.assertIn(token, SHADER)
+        for token in ("gX_Shader_Compiler_SetValidator",
+                      "gX_Shader_ValidateCallback", "validateCallback",
+                      "hot-reload interface rejected"):
+            self.assertIn(token, COMPILER)
+        check_start = COMPILER.index("gX_I1 gX_Shader_Compiler_CheckReload(")
+        validate_at = COMPILER.index("e->validateCallback(candidate",
+                                     check_start)
+        defer_at = COMPILER.index("if (gX_Shader_Compiler_deferSwaps)",
+                                  check_start)
+        self.assertLess(validate_at, defer_at)
+        for token in ("gX_RendererGFX_Shader_ValidateCandidate",
+                      "gX_Shader_Compiler_SetValidator",
+                      "gX_Shader_Compiler_SetDefines(shader->shader"):
+            self.assertIn(token, GFX_SHADER)
+        self.assertIn("rm_shader_interface_ok", RAYMARCH)
+        self.assertIn("gX_Shader_Compiler_SetValidator", RAYMARCH)
         for token in ("GFX_SHADER: rejected borrowed/zero program",
                       "gX_RendererGFX_Shader_Load_Locations"):
             self.assertIn(token, GFX_SHADER)
@@ -246,7 +263,9 @@ class GfxStateMachineModel(unittest.TestCase):
         for token in ("rejectedDefine", "gX_Renderer_RaymarchDepth_Set(0)"):
             self.assertIn(token, RAYMARCH)
         for token in ("sceneDepthFresh", "rejectedDefine",
-                      "displayFresh", "borrowed default"):
+                      "displayFresh", "borrowed default",
+                      "gX_Shader_Compiler_SetValidator",
+                      "automatic file-watch"):
             self.assertIn(token, SPEC)
 
 

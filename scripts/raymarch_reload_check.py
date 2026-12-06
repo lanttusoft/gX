@@ -23,17 +23,24 @@ OUT = audit.SCRATCH / "raymarch_reload_check"
 FLIP = re.compile(
     r"RAYMARCH_DEFINES_FLIP: requested=(\d+) admitted=(\d+) id=(\d+)")
 SWAP = re.compile(r"SHADER_RELOAD: swapped id=(\d+) -> id=(\d+)")
+WATCH_INTERFACE = re.compile(
+    r"SHADER_COMPILER: hot-reload interface rejected "
+    r"'[^']*raymarch\.vert'/'[^']*raymarch_new\.frag' — keeping (\d+)")
 
 
-def capture(run, tag, fail=False, interface_fail=False):
+def capture(run, tag, fail=False, interface_fail=False, watch_interface=False):
     directory = run / tag
     directory.mkdir(parents=True, exist_ok=True)
-    hook = {"GX_T_RAYMARCH_DEFINES_FLIP": "2" if fail else "1",
+    hook = {"GX_T_RAYMARCH_DEFINES_FLIP":
+                "0" if watch_interface else ("2" if fail else "1"),
             "GX_T_HUD": "0", "GX_FIXED_DT": "0.0166666667"}
     if fail:
         hook["GX_T_SHADER_RELOAD_FAIL"] = "1"
     if interface_fail:
         hook["GX_T_SHADER_INTERFACE_FAIL"] = "1"
+    if watch_interface:
+        hook["GX_T_SHADER_INTERFACE_FAIL"] = "1"
+        hook["GX_T_SHADER_FORCE_RELOAD"] = "raymarch_new.frag"
     result = audit.run_scene(
         "--raymarch", audit.scene_env(hook, clean=True), width=640,
         height=480, fps=60, frames=12, shot_frame=10,
@@ -76,6 +83,17 @@ def main():
         if f"keeping id={interface_flip.group(3)}" not in interface_log:
             raise RuntimeError("interface failure did not keep the old program")
 
+        watch_log = capture(run, "watch", watch_interface=True)
+        watch_keep = WATCH_INTERFACE.findall(watch_log)
+        if not watch_keep:
+            raise RuntimeError(
+                "forced raymarch file-watch reload did not reach the validator")
+        if "SHADER_COMPILER: hot-reload success" in watch_log:
+            raise RuntimeError("rejected raymarch watch candidate was swapped")
+        if "SHADER_RELOAD: swapped" in watch_log:
+            raise RuntimeError(
+                "rejected raymarch watch candidate changed the live program")
+
         success_log = capture(run, "success", False)
         success_flip = FLIP.search(success_log)
         success_swap = SWAP.search(success_log)
@@ -89,6 +107,7 @@ def main():
         print("RAYMARCH_RELOAD_CHECK: PASS "
               f"fail_kept={fail_flip.group(3)} "
               f"interface_kept={interface_flip.group(3)} "
+              f"watch_kept={watch_keep[-1]} "
               f"success={old}->{new}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:

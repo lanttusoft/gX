@@ -1450,6 +1450,9 @@ typedef struct {
     gX_I64  lastReloadTimeMs;
     gX_Shader_ReloadCallback reloadCallback;
     gX_I0  *reloadUserData;
+    //ai: GX-I111 — owner admission for automatic file-watch candidates.
+    gX_Shader_ValidateCallback validateCallback;
+    gX_I0  *validateUserData;
     //opencode: additive reload observers — notified after the owner callback
     //   on CheckReload/FlushDeferredSwaps; managed via Subscribe/Unsubscribe.
     gX_Shader_ReloadCallback observers[GX_SHADER_COMPILER_MAX_OBSERVERS];
@@ -1594,6 +1597,10 @@ gX_I0 gX_Shader_Compiler_Watch_Ex(
     e->lastReloadTimeMs = 0;
     e->reloadCallback = callback;
     e->reloadUserData = userData;
+    //ai: GX-I111 — a re-watch is a new owner admission; the owner must
+    //    register its validator again after this call.
+    e->validateCallback = NULL;
+    e->validateUserData = NULL;
     e->active = 1;
 
     //opencode: extract include dependencies by scanning source files for #include
@@ -1666,6 +1673,15 @@ static gX_Shader_Compiler_WatchedEntry *gX_Shader_Compiler_FindWatch(gX_U32 prog
         }
     }
     return NULL;
+}
+
+gX_I0 gX_Shader_Compiler_SetValidator(gX_Shader shader,
+    gX_Shader_ValidateCallback callback, gX_I0 *userData) {
+    if (shader.id == 0) return;
+    gX_Shader_Compiler_WatchedEntry *e = gX_Shader_Compiler_FindWatch(shader.id);
+    if (!e) return;
+    e->validateCallback = callback;
+    e->validateUserData = userData;
 }
 
 gX_I1 gX_Shader_Compiler_Subscribe(
@@ -1755,6 +1771,18 @@ static gX_I64 gX_Shader_Compiler_NowMs(gX_I0) {
 //   processedGeo may be NULL for V+F only.
 //   Captures glGetShaderInfoLog per stage + link error into errorLog (up to errorLogSize).
 //   Returns program id, or 0 on failure.
+//ai: GX-I111 — test hook: force one automatic reload of a named source so
+//    the file-watch validator path can be exercised without editing a file.
+static gX_I1 gX_Shader_Compiler_ForceReload(const gX_I8 *fragPath) {
+    const char *hook = getenv("GX_T_SHADER_FORCE_RELOAD");
+    if (!hook || !hook[0] || !fragPath || !fragPath[0]) return 0;
+    static gX_I1 forced = 0;
+    if (forced) return 0;
+    if (strstr((const char *)fragPath, hook) == NULL) return 0;
+    forced = 1;
+    return 1;
+}
+
 gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
     if (!shader || shader->id == 0) return 0;
 
@@ -1770,8 +1798,10 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
     if (!e) return 0;
     e->shaderPtr = shader;
 
+    gX_I1 force = e->validateCallback
+        && gX_Shader_Compiler_ForceReload(e->fragPath);
     //opencode: rate-limiting — skip if less than interval since last reload
-    {
+    if (!force) {
         gX_I64 now = gX_Shader_Compiler_NowMs();
         if (e->lastReloadTimeMs > 0 &&
             now - e->lastReloadTimeMs < GX_SHADER_COMPILER_MIN_RELOAD_INTERVAL_MS)
@@ -1785,7 +1815,7 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
     gX_I64 newGeoMtime  = gX_Shader_Compiler_GetMtime(
         e->geoPath[0]  ? e->geoPath  : NULL);
 
-    if (newVertMtime == e->vertMtime && newFragMtime == e->fragMtime && newGeoMtime == e->geoMtime) {
+    if (!force && newVertMtime == e->vertMtime && newFragMtime == e->fragMtime && newGeoMtime == e->geoMtime) {
         //opencode: check include dependency mtimes too
         gX_I1 incChanged = 0;
         for (gX_I32 di = 0; di < e->incCount; di++) {
@@ -1859,6 +1889,22 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
         newLocs = (gX_I32 *)calloc(32, sizeof(gX_I32));
         if (newLocs) {
             for (gX_I32 i = 0; i < 32; i++) newLocs[i] = -1;
+        }
+    }
+
+    //ai: GX-I111 — the owner admits an automatic candidate before it can be
+    //    queued or swapped. A rejected interface keeps the live program and
+    //    deletes the candidate; the failed mtime stays armed for a retry.
+    if (e->validateCallback) {
+        gX_Shader candidate = { newProgramId, newLocs };
+        if (!e->validateCallback(candidate, e->validateUserData)) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "SHADER_COMPILER: hot-reload interface rejected '%s'/'%s' — keeping %u",
+                e->vertPath, e->fragPath, shader->id);
+            gX_RHI_Shader_Delete(newProgramId);
+            free(newLocs);
+            e->lastReloadTimeMs = gX_Shader_Compiler_NowMs();
+            return 0;
         }
     }
 
