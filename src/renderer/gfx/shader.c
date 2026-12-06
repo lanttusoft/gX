@@ -717,6 +717,18 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         {"cocMap", gX_RHI_SAMPLER_2D},
         {"depthMap", gX_RHI_SAMPLER_2D},
     };
+    static const gX_RendererGFX_ShaderRequirement iblReq[] = {
+        {"sourceMap", gX_RHI_SAMPLER_CUBE},
+        {"captureView", gX_RHI_FLOAT_MAT4},
+    };
+    static const gX_RendererGFX_ShaderRequirement fogGenReq[] = {
+        {"sceneColor", gX_RHI_SAMPLER_2D},
+        {"sceneDepth", gX_RHI_SAMPLER_2D},
+        {"sunDir", gX_RHI_FLOAT_VEC3},
+    };
+    static const gX_RendererGFX_ShaderRequirement fogBlendReq[] = {
+        {"fogMap", gX_RHI_SAMPLER_2D},
+    };
     const gX_RendererGFX_ShaderRequirement *required = NULL;
     gX_U32 count = 0;
     const char *frag = (const char *)shader->fragPath;
@@ -783,6 +795,16 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
     } else if (strstr(frag, "gfx_dof_composite.frag")) {
         required = dofCompositeReq;
         count = sizeof(dofCompositeReq) / sizeof(dofCompositeReq[0]);
+    } else if (strstr(frag, "gfx_ibl_irradiance.frag")
+        || strstr(frag, "gfx_ibl_prefilter.frag")) {
+        required = iblReq;
+        count = sizeof(iblReq) / sizeof(iblReq[0]);
+    } else if (strstr(frag, "gfx_fog_vol_gen.frag")) {
+        required = fogGenReq;
+        count = sizeof(fogGenReq) / sizeof(fogGenReq[0]);
+    } else if (strstr(frag, "gfx_fog_vol_blend.frag")) {
+        required = fogBlendReq;
+        count = sizeof(fogBlendReq) / sizeof(fogBlendReq[0]);
     }
     if (count > 0 && getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) return 0;
     for (gX_U32 i = 0; i < count; i++)
