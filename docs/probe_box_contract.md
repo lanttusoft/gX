@@ -246,8 +246,10 @@ with cubemap alpha zero and standard-shader geometry with alpha one. The
 shader uniforms are reset after their capture draws; main-scene alpha retains
 its SSR roughness contract. Sky uses overwrite blending during capture so
 zero alpha does not suppress sky RGB. This does **not** change reflection
-selection. `GX_PROBE_COVERAGE_DIR` enables float RGBA face dumps on frames
-30–33 to an existing scratch directory. Normal builds contain no dump hooks.
+selection. The proxy sky sampler uses main-pass unit 7, not the SSR sky LUT
+unit 23, so it cannot share a unit with detail-height. `GX_PROBE_COVERAGE_DIR`
+enables float RGBA face dumps on frames 30–33 to an existing scratch directory.
+Normal builds contain no dump hooks.
 
 For the temporary axis-aligned cube fixture above, all 48 mixed face dumps
 matched an independent pixel-center ray/AABB reference exactly: **46,452

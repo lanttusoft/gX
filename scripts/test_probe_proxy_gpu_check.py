@@ -68,11 +68,15 @@ class ProxyGPUReader(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         model = (root / "src/renderer/gfx/model.c").read_text()
         shader = (root / "resources/shader/standard.frag").read_text()
+        constants = (root / "src/renderer/gfx/constants.h").read_text()
         self.assertIn('#if defined(GX_PROBE_COVERAGE_EXPERIMENT)\nstatic gX_I0 gfx_probe_proxy_upload', model)
         self.assertIn('getenv("GX_PROBE_PROXY_FIXTURE")', model)
         self.assertIn("lookup = fs_in.fragPosition + distance * outgoing - cubePos;", shader)
         self.assertIn("all(equal(direction, vec3(0.0)))) return 2;", shader)
         self.assertIn("finalColor = gX_Proxy_Diagnostic(calc_ssr_normal(texcoord));", shader)
+        self.assertIn("#define gX_GFX_TEXUNIT_PROXY_SKY       7", constants)
+        self.assertIn("gX_GFX_TEXUNIT_PROXY_SKY", model)
+        self.assertNotIn('"gXProbeProxySky"), gX_GFX_TEXUNIT_SKY_LUT', model)
 
     def test_fixture_assertion_rejects_unrepresented_geometry(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -138,6 +138,9 @@ extern "C" {
                                             //   sampler was never actually bound; then 22 — collided
                                             //   with point shadow unit 20+2, corrupting sampler
                                             //   validation = "program texture usage" draw failures)
+//ai: GX-I111 — compile-isolated probe proxy sky; unit 7 is unused by the
+//    standard program (the terrain heightfield uses it only in raymarch).
+#define gX_GFX_TEXUNIT_PROXY_SKY       7
 #define gX_GFX_TEXUNIT_PROBE_B        31  // opencode: probe-grid second-nearest blend cube (MAIN pass).
                                             //   Shares 31 with SSR_PLANAR_DEPTH, which binds only inside
                                             //   the SSR pass (never co-resident with a main-pass model

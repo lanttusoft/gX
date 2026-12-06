@@ -2068,9 +2068,10 @@ static gX_I0 gfx_probe_proxy_upload(gX_Shader shader, gX_RendererGFX *gfx)
         (const gX_I8 *)"gXProbeProxySkyReady"), skyReady ? 1 : 0);
     if (skyReady)
     {
-        gX_RHI_Tex_BindOnUnit(gfx->ssr.skyLut.wrapper.rt.texture.id, gX_GFX_TEXUNIT_SKY_LUT);
+        gX_RHI_Tex_BindOnUnit(gfx->ssr.skyLut.wrapper.rt.texture.id,
+            gX_GFX_TEXUNIT_PROXY_SKY);
         gX_RHI_UniformInt(gX_RHI_GetUniformLocation(shader.id,
-            (const gX_I8 *)"gXProbeProxySky"), gX_GFX_TEXUNIT_SKY_LUT);
+            (const gX_I8 *)"gXProbeProxySky"), gX_GFX_TEXUNIT_PROXY_SKY);
     }
 }
 #endif
