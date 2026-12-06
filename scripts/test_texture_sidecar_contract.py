@@ -27,6 +27,13 @@ class TextureSidecarContract(unittest.TestCase):
             self.source.index("gX_Texture gX_Texture_Load(")]
         self.assertIn("S_ISREG(info.st_mode)", sidecar)
 
+    def test_rm_watcher_uses_resolved_source_and_sidecar(self):
+        source = (ROOT / "src/resource/resource.c").read_text()
+        for token in ("gX_Resource_SourceMtime", "gX_Path_ResolveOverride",
+                      "gX_Resource_OverrideType", "\".dds\"",
+                      "slot->loadMtimes[hi] = fileMtime"):
+            self.assertIn(token, source)
+
     def test_fallback_is_distinct_from_a_real_texture(self):
         header = (ROOT / "src/wrappers/texture.h").read_text()
         self.assertIn("gX_Texture_LastLoadFallback", header)

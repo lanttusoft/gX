@@ -34,6 +34,7 @@
 #include "../common/log.h"
 #include "../common/enum.h"
 #include "../common/utils.h"
+#include "../common/path.h"
 
 #include "../wrappers/wrappers.h"
 
@@ -41,6 +42,47 @@
 
 //opencode: rewritten — typed slot array replaces heap-of-heaps
 gX_ResourceManager resources;
+
+//ai: GX-I108 — the watcher must observe the same selected source as the
+//    loader: external override resolution plus a DDS sidecar when present.
+static const gX_I8 *gX_Resource_OverrideType(gX_I32 type)
+{
+    switch (type) {
+        case gX_DATATYPE_STRUCT_TEXTURE: return (const gX_I8 *)"texture";
+        case gX_DATATYPE_STRUCT_MODEL: return (const gX_I8 *)"model";
+        case gX_DATATYPE_STRUCT_SHADER: return (const gX_I8 *)"shader";
+        case gX_DATATYPE_STRUCT_FONT: return (const gX_I8 *)"font";
+        case gX_DATATYPE_STRUCT_SOUND: return (const gX_I8 *)"audio";
+        case gX_DATATYPE_STRUCT_MUSIC: return (const gX_I8 *)"music";
+        default: return NULL;
+    }
+}
+
+static gX_I64 gX_Resource_SourceMtime(gX_ResourceSlot *slot, const gX_I8 *fn)
+{
+    if (!slot || !fn || !fn[0]) return 0;
+    gX_I8 path[1024];
+    snprintf(path, sizeof(path), "%s%s", slot->directory, fn);
+    const gX_I8 *type = gX_Resource_OverrideType(slot->type);
+    gX_I8 resolved[1024];
+    if (type && gX_Path_ResolveOverride(type, fn, resolved,
+            sizeof(resolved)) > 0)
+        snprintf(path, sizeof(path), "%s", (const char *)resolved);
+    struct stat st;
+    gX_I64 stamp = 0;
+    if (stat(path, &st) == 0) stamp = (gX_I64)st.st_mtime;
+    size_t length = strlen(path);
+    if (slot->type == gX_DATATYPE_STRUCT_TEXTURE && length > 4
+        && strcmp((const char *)path + length - 4, ".png") == 0) {
+        gX_I8 sidecar[1024];
+        snprintf(sidecar, sizeof(sidecar), "%s", (const char *)path);
+        snprintf(sidecar + length - 4, sizeof(sidecar) - (length - 4),
+            ".dds");
+        if (stat(sidecar, &st) == 0 && (gX_I64)st.st_mtime > stamp)
+            stamp = (gX_I64)st.st_mtime;
+    }
+    return stamp;
+}
 
 gX_ResourceSlot *gX_ResourceSlot_Find(gX_I32 type) {
     for (gX_U32 i = 0; i < GX_RESOURCE_SLOT_COUNT; i++) {
@@ -158,17 +200,14 @@ gX_I0 gX_ResourceManager_Update(gX_I0) {
                     if (!h->meta[hi].USED) continue;
                     const gX_I8 *fn = h->fileName[hi];
                     if (!fn || !fn[0]) continue;
-                    gX_I8 fullPath[1024];
-                    snprintf(fullPath, sizeof(fullPath), "%s%s", slot->directory, fn);
-                    struct stat st;
-                    if (stat(fullPath, &st) != 0) continue;
-                    gX_I64 fileMtime = (gX_I64)st.st_mtime;
+                    gX_I64 fileMtime = gX_Resource_SourceMtime(slot, fn);
+                    if (fileMtime == 0) continue;
                     if (fileMtime != slot->loadMtimes[hi]) {
                         if (slot->loadMtimes[hi] == 0) {
                             slot->loadMtimes[hi] = fileMtime;
                         } else {
                             //opencode: file changed — reload via RM
-                            slot->loadMtimes[hi] = st.st_mtime;
+                            slot->loadMtimes[hi] = fileMtime;
                             const gX_I8 *fn2 = h->fileName2 ? h->fileName2[hi] : NULL;
                             gX_RMHeap_Reload(h, hi, fn, fn2);
                             gX_TraceLog(gX_LOG_NOTICE,
@@ -196,9 +235,7 @@ gX_I0 *gX_Resource_Load(gX_I32 type, const gX_I8 *subpath) {
     if (result && slot->heap.amount > oldCount) {
         //opencode: new resource loaded — record mtime for hot-reload
         gX_U32 idx = slot->heap.amount - 1;
-        gX_I8 fp[1024]; snprintf(fp, sizeof(fp), "%s%s", slot->directory, subpath);
-        struct stat st;
-        if (stat(fp, &st) == 0) slot->loadMtimes[idx] = st.st_mtime;
+        slot->loadMtimes[idx] = gX_Resource_SourceMtime(slot, subpath);
     }
     return result;
 }
@@ -213,9 +250,8 @@ gX_I0 *gX_Resource_Load2(gX_I32 type, const gX_I8 *subpath1, const gX_I8 *subpat
     gX_I0 *result = gX_RMHeap_CheckElseLoadFileName(&slot->heap, slot->directory, subpath1, subpath2);
     if (result && slot->heap.amount > oldCount) {
         gX_U32 idx = slot->heap.amount - 1;
-        gX_I8 fp[1024]; snprintf(fp, sizeof(fp), "%s%s", slot->directory, subpath1 ? subpath1 : subpath2);
-        struct stat st;
-        if (stat(fp, &st) == 0) slot->loadMtimes[idx] = st.st_mtime;
+        slot->loadMtimes[idx] = gX_Resource_SourceMtime(slot,
+            subpath1 ? subpath1 : subpath2);
     }
     return result;
 }
@@ -230,9 +266,7 @@ gX_Shader *gX_Resource_LoadShaderFrag(const gX_I8 *frag) {
     gX_I0 *result = gX_RMHeap_LoadFileName(&slot->heap, slot->directory, NULL, frag);
     if (result && slot->heap.amount > oldCount && frag) {
         gX_U32 idx = slot->heap.amount - 1;
-        gX_I8 fp[1024]; snprintf(fp, sizeof(fp), "%s%s", slot->directory, frag);
-        struct stat st;
-        if (stat(fp, &st) == 0) slot->loadMtimes[idx] = (gX_I64)st.st_mtime;
+        slot->loadMtimes[idx] = gX_Resource_SourceMtime(slot, frag);
     }
     return (gX_Shader*)result;
 }
