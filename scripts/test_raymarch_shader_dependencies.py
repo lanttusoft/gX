@@ -15,6 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SHADER = ROOT / "resources/shader/raymarch_new.frag"
 PREPROCESSOR = ROOT / "src/common/shader_compiler.c"
+FEATURE_GATE = ROOT / "scripts/gfx_raymarch_features.py"
 
 
 class RaymarchShaderDependencyContract(unittest.TestCase):
@@ -36,6 +37,12 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
         self.assertIn("#if CF_FBMNOISE3D", self.terrain)
         self.assertIn("rmPNoise(uv, int(terrainParameters.z))", self.terrain)
         self.assertGreaterEqual(self.terrain.count("#endif"), 2)
+
+    def test_vegetation_only_permutation_is_compiled(self):
+        gate = FEATURE_GATE.read_text()
+        self.assertIn('"vegetation-only"', gate)
+        self.assertIn('replace("CF_OBJECTS 1", "CF_OBJECTS 0")', gate)
+        self.assertIn('replace("CF_LIGHTS 1", "CF_LIGHTS 0")', gate)
 
     def test_preprocessor_supports_elif_and_comparisons(self):
         source = PREPROCESSOR.read_text()

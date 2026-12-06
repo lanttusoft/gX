@@ -80,6 +80,10 @@ DEFINES_VARIANTS = {
     "hsv": BASE_DEFINES.replace("CF_HSV 0", "CF_HSV 1"),
     "clouds-off": BASE_DEFINES.replace("CF_CLOUDS 1", "CF_CLOUDS 0"),
     "volfog-off": BASE_DEFINES.replace("CF_VOLFOG 1", "CF_VOLFOG 0"),
+    #ai: GX-I111 — the vegetation-only permutation has no objects or lights;
+    #    compile it so the basic-SDF include cannot regress to a link failure.
+    "vegetation-only": BASE_DEFINES.replace("CF_OBJECTS 1", "CF_OBJECTS 0")
+        .replace("CF_LIGHTS 1", "CF_LIGHTS 0"),
 }
 
 
