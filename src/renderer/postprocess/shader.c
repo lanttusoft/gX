@@ -241,20 +241,31 @@ gX_I32 gX_RendererPostProcess_Shader_Reload(gX_RendererPostProcess *pp,
         GX_ERROR_SET(GX_ERR_NOT_FOUND, "postprocess shader '%s'", reloadPath);
         return 1;
     }
-    if (entry->shader.id > 0) gX_Shader_Unload(entry->shader);
-    entry->shader = gX_Shader_Load(0, reloadPath);
-    if (entry->shader.id == 0) {
+    gX_Shader candidate = gX_Shader_Load(0, reloadPath);
+    if (candidate.id == 0
+        || candidate.id == gX_RHI_Shader_GetDefault()) {
         GX_ERROR_SET(GX_ERR_NOT_FOUND, "postprocess shader '%s'", reloadPath);
+        gX_TraceLog(gX_LOG_WARNING,
+            "PP_RELOAD: rejected '%s' — keeping id=%u", reloadPath,
+            entry->shader.id);
         return 1;
     }
-    gX_U32 program = entry->shader.id;
-    entry->locUniform = gX_RHI_GetUniformLocation(program, "uniforms");
-    entry->locTexInput = gX_RHI_GetUniformLocation(program, "input");
-    if (entry->locTexInput < 0)
-        entry->locTexInput = gX_RHI_GetUniformLocation(program, "inputTex");
-    entry->locTime = gX_RHI_GetUniformLocation(program, "time");
-    entry->locRes = gX_RHI_GetUniformLocation(program, "res");
-    entry->locFeedback = gX_RHI_GetUniformLocation(program, "feedback");
+    gX_U32 program = candidate.id;
+    gX_I32 locUniform = gX_RHI_GetUniformLocation(program, "uniforms");
+    gX_I32 locTexInput = gX_RHI_GetUniformLocation(program, "input");
+    if (locTexInput < 0)
+        locTexInput = gX_RHI_GetUniformLocation(program, "inputTex");
+    gX_I32 locTime = gX_RHI_GetUniformLocation(program, "time");
+    gX_I32 locRes = gX_RHI_GetUniformLocation(program, "res");
+    gX_I32 locFeedback = gX_RHI_GetUniformLocation(program, "feedback");
+    gX_Shader previous = entry->shader;
+    entry->shader = candidate;
+    entry->locUniform = locUniform;
+    entry->locTexInput = locTexInput;
+    entry->locTime = locTime;
+    entry->locRes = locRes;
+    entry->locFeedback = locFeedback;
+    if (previous.id > 0) gX_Shader_Unload(previous);
     return 0;
 }
 

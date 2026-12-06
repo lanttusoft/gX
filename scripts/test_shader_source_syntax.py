@@ -18,10 +18,24 @@ NORMAL_VERT = ROOT / "resources/shader/debug_normals.vert"
 NORMAL_GEOM = ROOT / "resources/shader/debug_normals.geom"
 NORMAL_FRAG = ROOT / "resources/shader/debug_normals.frag"
 SHADER_WRAPPER = ROOT / "src/wrappers/shader.c"
+PP_SHADER = ROOT / "src/renderer/postprocess/shader.c"
 GLSLANG = shutil.which("glslangValidator")
 
 
 class ShaderSourceSyntax(unittest.TestCase):
+    def test_postprocess_reload_is_candidate_first(self):
+        source = PP_SHADER.read_text()
+        for token in ("gX_Shader candidate = gX_Shader_Load(0, reloadPath);",
+                      "candidate.id == gX_RHI_Shader_GetDefault()",
+                      "PP_RELOAD: rejected",
+                      "entry->shader = candidate;",
+                      "if (previous.id > 0) gX_Shader_Unload(previous);"):
+            self.assertIn(token, source)
+        start = source.index("gX_RendererPostProcess_Shader_Reload")
+        reload = source[start:]
+        self.assertLess(reload.index("gX_Shader candidate"),
+                        reload.index("if (previous.id > 0) gX_Shader_Unload(previous);"))
+
     def test_legacy_sky_registry_uses_the_production_fragment(self):
         wrapper = SHADER_WRAPPER.read_text()
         self.assertIn(
