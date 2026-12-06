@@ -729,6 +729,31 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
     static const gX_RendererGFX_ShaderRequirement fogBlendReq[] = {
         {"fogMap", gX_RHI_SAMPLER_2D},
     };
+    static const gX_RendererGFX_ShaderRequirement bloomBlurReq[] = {
+        {"inputTex", gX_RHI_SAMPLER_2D},
+        {"resolution", gX_RHI_FLOAT_VEC2},
+        {"amount", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement paletteReq[] = {
+        {"sceneTex", gX_RHI_SAMPLER_2D},
+        {"paletteMode", gX_RHI_INT},
+        {"ditherMode", gX_RHI_INT},
+        {"ditherSeed", gX_RHI_FLOAT},
+        {"ditherStrength", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement interlaceReq[] = {
+        {"sceneTex", gX_RHI_SAMPLER_2D},
+        {"interlaceMode", gX_RHI_INT},
+        {"interlaceStrength", gX_RHI_FLOAT},
+        {"interlacePhase", gX_RHI_FLOAT},
+    };
+    static const gX_RendererGFX_ShaderRequirement alphaMaskReq[] = {
+        {"maskDepth", gX_RHI_SAMPLER_2D},
+    };
+    static const gX_RendererGFX_ShaderRequirement pointDepthReq[] = {
+        {"lightPos", gX_RHI_FLOAT_VEC3},
+        {"farPlane", gX_RHI_FLOAT},
+    };
     const gX_RendererGFX_ShaderRequirement *required = NULL;
     gX_U32 count = 0;
     const char *frag = (const char *)shader->fragPath;
@@ -805,6 +830,22 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
     } else if (strstr(frag, "gfx_fog_vol_blend.frag")) {
         required = fogBlendReq;
         count = sizeof(fogBlendReq) / sizeof(fogBlendReq[0]);
+    } else if (strstr(frag, "gfx_bloom_blur_h.frag")
+        || strstr(frag, "gfx_bloom_blur_v.frag")) {
+        required = bloomBlurReq;
+        count = sizeof(bloomBlurReq) / sizeof(bloomBlurReq[0]);
+    } else if (strstr(frag, "gfx_palette.frag")) {
+        required = paletteReq;
+        count = sizeof(paletteReq) / sizeof(paletteReq[0]);
+    } else if (strstr(frag, "gfx_interlace.frag")) {
+        required = interlaceReq;
+        count = sizeof(interlaceReq) / sizeof(interlaceReq[0]);
+    } else if (strstr(frag, "gfx_alpha_mask.frag")) {
+        required = alphaMaskReq;
+        count = sizeof(alphaMaskReq) / sizeof(alphaMaskReq[0]);
+    } else if (strstr(frag, "gfx_pointdepth.frag")) {
+        required = pointDepthReq;
+        count = sizeof(pointDepthReq) / sizeof(pointDepthReq[0]);
     }
     if (count > 0 && getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) return 0;
     for (gX_U32 i = 0; i < count; i++)

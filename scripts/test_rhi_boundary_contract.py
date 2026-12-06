@@ -95,6 +95,9 @@ class RhiBoundaryContract(unittest.TestCase):
                       "gfx_dof_blur.frag", "gfx_dof_composite.frag",
                       "gfx_ibl_irradiance.frag", "gfx_ibl_prefilter.frag",
                       "gfx_fog_vol_gen.frag", "gfx_fog_vol_blend.frag",
+                      "gfx_bloom_blur_h.frag", "gfx_bloom_blur_v.frag",
+                      "gfx_palette.frag", "gfx_interlace.frag",
+                      "gfx_alpha_mask.frag", "gfx_pointdepth.frag",
                       "gX_RHI_GetActiveUniform", "gX_RHI_FLOAT_MAT4",
                       "gX_RHI_SAMPLER_2D", "gX_RHI_SAMPLER_2D_ARRAY",
                       "gX_RHI_UNSIGNED_INT_SAMPLER_2D"):
