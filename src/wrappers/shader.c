@@ -718,6 +718,7 @@ gX_Shader gX_Shader_Load_Geo(const gX_I8 *vertpath, const gX_I8 *geopath, const 
 gX_I0 gX_Shader_Unload(gX_Shader shader) {
     //opencode: D12 — backend loader (skips if never compiled: id=0 avoids
     //   double-free in raylib's UnloadShader)
+    if (shader.id == 0 || shader.id == gX_RHI_Shader_GetDefault()) return;
     gX_LogState.backendMode = true;
     raylib_Shader_Unload(shader);
     gX_LogState.backendMode = false;
@@ -985,6 +986,19 @@ gX_I0 gX_Shader_Wrapper_Load(gX_Shader_Wrapper *sw) {
         sw->shader = gX_Shader_Load(vertString, fragString);
     }
     gX_Shader_Locations_Get(&sw->locs, &sw->shader);
+    if (sw->shader.id == 0
+        || sw->shader.id == gX_RHI_Shader_GetDefault()) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "SHADER_OWNERSHIP: rejected borrowed/zero program id=%u "
+            "vert=%s frag=%s", sw->shader.id,
+            sw->pathVert, sw->pathFrag);
+        sw->shader = (gX_Shader){0};
+        sw->locs = (gX_Shader_Locations){0};
+        sw->loadingState.loaded = false;
+        sw->loadingState.load = false;
+        sw->loadingState.loadAsap = false;
+        return;
+    }
     sw->loadingState.loaded = true;
     if (vertString || fragString) {
         gX_Shader_Compiler_Watch(sw->shader, vertString, fragString);
@@ -995,7 +1009,9 @@ gX_I0 gX_Shader_Wrapper_Load(gX_Shader_Wrapper *sw) {
 }
 
 gX_I0 gX_Shader_Wrapper_Unload(gX_Shader_Wrapper *sw) {
-    if (sw->shader.id > 0) gX_Shader_Compiler_Unwatch(sw->shader);
+    if (sw->shader.id > 0
+        && sw->shader.id != gX_RHI_Shader_GetDefault())
+        gX_Shader_Compiler_Unwatch(sw->shader);
     gX_Shader_Unload(sw->shader);
     sw->loadingState.loaded = false;
 }

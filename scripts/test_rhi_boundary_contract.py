@@ -49,6 +49,7 @@ EDITOR_HOST_GATE = (ROOT / "scripts/editor_host_check.py").read_text()
 CMAKE = (ROOT / "CMakeLists.txt").read_text()
 RHI_GL = (ROOT / "src/rhi/rhi_gl.h").read_text()
 SHADER_COMPILER = (ROOT / "src/common/shader_compiler.c").read_text()
+SHADER_WRAPPER = (ROOT / "src/wrappers/shader.c").read_text()
 WRAPPERS = (ROOT / "src/wrappers/wrappers.c").read_text()
 WRAPPER_SHADER = (ROOT / "src/wrappers/shader.c").read_text()
 GLES_GATE = (ROOT / "scripts/rhi_gles_check.py").read_text()
@@ -73,6 +74,15 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_RHI_GetDrawFBOActual() == savedFbo", UPDATE)
         self.assertIn("gX_U32 prevFbo = gX_RHI_GetDrawFBOResolved()",
                       GFX_DRAW)
+
+    def test_borrowed_default_is_not_owned(self):
+        self.assertIn("SHADER_OWNERSHIP: rejected borrowed/zero program",
+                      SHADER_WRAPPER)
+        self.assertIn(
+            "if (shader.id == 0 || shader.id == gX_RHI_Shader_GetDefault()) return;",
+            SHADER_WRAPPER)
+        self.assertIn(
+            "sw->shader.id != gX_RHI_Shader_GetDefault()", SHADER_WRAPPER)
 
     def test_diagnostic_readbacks_use_checked_helper(self):
         #ai: GX-I192 — every renderer diagnostic readback is scoped; no raw
