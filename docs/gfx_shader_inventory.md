@@ -95,12 +95,12 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `guifx.frag` | gui | fragment | 330 | postprocess-style GUI FX preview. Samples the canvas backdrop | — | src/gui/gui.c, src/gui/templates/shaderlab.c |
 | `guigradient.frag` | gui | fragment | 330 | — | — | src/gui/gui.c, src/gui/templates/guitester.c, src/resource/loaddefaults.c |
 | `guimaterials.frag` | gui | fragment | 330 | SpecularCSS-inspired GUI material preview. The material mode is | — | src/gui/gui.c, src/gui/templates/materialslab.c, src/gui/templates/shaderlab.c |
-| `guisurface.frag` | gui | fragment | 330 | v0.2.1 - SDF widget surface, BLUEPRINT style per | — | src/gui/gui.c, src/gui/templates/materialslab.c, src/gui/templates/shaderlab.c |
+| `guisurface.frag` | gui | fragment | 330 | v0.2.1 - SDF widget surface, BLUEPRINT style per | — | src/gui/gui.c, src/gui/templates/lab_common.c, src/gui/templates/templates.c |
 | `guitester.frag` | gui | fragment | 330 | — | — | src/gui/gui.c, src/gui/templates/guitester.c |
 | `guitexture_gradient.frag` | gui | fragment | 330 | — | — | src/resource/loaddefaults.c |
 | `guivert.vert` | gui | vertex | 330 | v0.2.0 - explicit-layout vertex stage for the SDF widget program. | — | src/gui/widgetsdf.c |
 | `lens.frag` | core | fragment | 330 | — | — | src/gui/gui.c, src/resource/loaddefaults.c |
-| `light_cull.comp` | core | compute | 430 | v0.5.0 — Forward+ tile light culling (compute, GL 4.3). | — | gates.toml, scripts/test_light_culling_specular_check.py, src/renderer/gfx/clusters.c |
+| `light_cull.comp` | core | compute | 430 | v0.5.0 — Forward+ tile light culling (compute, GL 4.3). | — | gates.toml, scripts/test_cluster_radius_contract.py, scripts/test_light_culling_specular_check.py |
 | `map.frag` | gfx | fragment | 330 | — | — | gates.toml, scripts/resource_deps.py, scripts/test_display_contract.py |
 | `map.vert` | gfx | vertex | 330 | — | — | scripts/resource_deps.py, src/resource/loaddefaults.c, src/wrappers/shader.c |
 | `model.vert` | gfx | vertex | 330 | — | — | src/resource/loaddefaults.c |
@@ -171,12 +171,12 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `sky.frag` | legacy/raymarch | fragment | 330 | — | — | src/renderer/gfx/draw.c, src/wrappers/shader.c |
 | `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | gates.toml, scripts/test_fog_lut_contract.py, src/renderer/gfx.c |
 | `standard.frag` | gfx | fragment | 330 | primary fragment shader - full PBR lighting body ported from gfx.frag | common/fog.glsl, common/shadow.glsl | gates.toml, scripts/bake_lightmap.py, scripts/compute_feature_check.py |
-| `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | scripts/gfx_obvious_audit.py, scripts/lightmap_check.py, scripts/test_lighting_model_contract.py |
+| `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | gates.toml, scripts/gfx_obvious_audit.py, scripts/lightmap_check.py |
 | `vhs.frag` | analog | fragment | 330 | VHS combined shader - includes tape, machine, and format effect components | vhs_tape.frag, vhs_machine.frag, vhs_format.frag | src/common/shader_compiler.c, src/renderer/analog.c, src/renderer/analog.h |
 | `vhs_format.frag` | analog | fragment (include) | — | VHS format effects - color encoding, bleed, Hi-Fi audio interference | — | include:vhs.frag |
 | `vhs_machine.frag` | analog | fragment (include) | — | VHS machine (VCR deck) effects - head wear, motor noise, dirty heads, playback speed | — | include:vhs.frag |
 | `vhs_tape.frag` | analog | fragment (include) | — | VHS tape effects - dropouts, tracking, generation loss, recording mode, tape type | — | include:vhs.frag |
-| `water.frag` | gfx | fragment | 330 | water surface with Fresnel, specular, foam, sky reflection, and underwater | — | gates.toml, scripts/physics_water_entry_check.py, scripts/test_sky_lut_contract.py |
+| `water.frag` | gfx | fragment | 330 | water surface with Fresnel, specular, foam, sky reflection, and underwater | — | gates.toml, scripts/physics_water_entry_check.py, scripts/program_sampler_check.py |
 | `water.vert` | gfx | vertex | 330 | Gerstner wave + ripple vertex displacement for water surface | — | gates.toml, scripts/physics_water_entry_check.py, scripts/water_footstep_check.py |
 
 ## Counts
