@@ -18,11 +18,19 @@ NORMAL_VERT = ROOT / "resources/shader/debug_normals.vert"
 NORMAL_GEOM = ROOT / "resources/shader/debug_normals.geom"
 NORMAL_FRAG = ROOT / "resources/shader/debug_normals.frag"
 SHADER_WRAPPER = ROOT / "src/wrappers/shader.c"
+STANDARD_VERT = ROOT / "resources/shader/standard.vert"
 PP_SHADER = ROOT / "src/renderer/postprocess/shader.c"
 GLSLANG = shutil.which("glslangValidator")
 
 
 class ShaderSourceSyntax(unittest.TestCase):
+    def test_standard_legacy_normal_inverse(self):
+        source = STANDARD_VERT.read_text()
+        self.assertIn("mat3 gx_inverse_mat3(mat3 m)", source)
+        self.assertIn("#if GX_GLSL_LEGACY || GX_GLSL_ES", source)
+        self.assertIn("transpose(gx_inverse_mat3(mat3(modelMat)))", source)
+        self.assertIn("transpose(inverse(mat3(modelMat)))", source)
+
     def test_postprocess_reload_is_candidate_first(self):
         source = PP_SHADER.read_text()
         for token in ("gX_Shader candidate = gX_Shader_Load(0, reloadPath);",

@@ -88,13 +88,41 @@ out VS_OUT {
     vec3  gouraudLight;
 } vs_out;
 
+#if GX_GLSL_LEGACY || GX_GLSL_ES
+//ai: GX-I111 — portable inverse for dialects without inverse(mat3).
+mat3 gx_inverse_mat3(mat3 m) {
+    float a00 = m[0][0], a01 = m[0][1], a02 = m[0][2];
+    float a10 = m[1][0], a11 = m[1][1], a12 = m[1][2];
+    float a20 = m[2][0], a21 = m[2][1], a22 = m[2][2];
+    float det = a00 * (a11 * a22 - a12 * a21)
+        - a01 * (a10 * a22 - a12 * a20)
+        + a02 * (a10 * a21 - a11 * a20);
+    float invDet = 1.0 / det;
+    mat3 inv;
+    inv[0] = vec3(a11 * a22 - a12 * a21,
+                  a02 * a21 - a01 * a22,
+                  a01 * a12 - a02 * a11) * invDet;
+    inv[1] = vec3(a12 * a20 - a10 * a22,
+                  a00 * a22 - a02 * a20,
+                  a02 * a10 - a00 * a12) * invDet;
+    inv[2] = vec3(a10 * a21 - a11 * a20,
+                  a01 * a20 - a00 * a21,
+                  a00 * a11 - a01 * a10) * invDet;
+    return inv;
+}
+#endif
+
 void main() {
     //opencode: use gX_ModelMatrix (raylib overwrites matModel with rlgl MODELVIEW; this custom
     //   uniform is uploaded manually and not touched by raylib's batch flush)
     //   When instancing is active (instanceCount > 0), read from the instance SSBO instead.
     mat4 modelMat = gX_ModelMatrix;
     if (instanceCount > 0) modelMat = instanceMatrices[gl_InstanceID];
+#if GX_GLSL_LEGACY || GX_GLSL_ES
+    mat3 normalMat = transpose(gx_inverse_mat3(mat3(modelMat)));
+#else
     mat3 normalMat = transpose(inverse(mat3(modelMat)));
+#endif
 
     //opencode: GPU skinning — blend the bone matrices when the mesh carries
     //   weights (unskinned meshes skip this entirely).
