@@ -17,10 +17,19 @@ SKY = ROOT / "resources/shader/sky.frag"
 NORMAL_VERT = ROOT / "resources/shader/debug_normals.vert"
 NORMAL_GEOM = ROOT / "resources/shader/debug_normals.geom"
 NORMAL_FRAG = ROOT / "resources/shader/debug_normals.frag"
+SHADER_WRAPPER = ROOT / "src/wrappers/shader.c"
 GLSLANG = shutil.which("glslangValidator")
 
 
 class ShaderSourceSyntax(unittest.TestCase):
+    def test_legacy_sky_registry_uses_the_production_fragment(self):
+        wrapper = SHADER_WRAPPER.read_text()
+        self.assertIn(
+            '{GX_SHADER_TYPE_SKY, "sky", NULL, '
+            '"resources" SHADER_PATH "sky_new.frag", 3, 1}',
+            wrapper)
+        self.assertNotIn('SHADER_PATH "sky.vert"', wrapper)
+
     def test_reserved_identifiers_and_typos_are_gone(self):
         interlace = INTERLACE.read_text()
         lensflare = LENSFLARE.read_text()

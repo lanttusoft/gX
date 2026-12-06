@@ -569,7 +569,9 @@ typedef struct {
 static const gX_ShaderTemplate gX_shader_templates[GX_SHADER_TYPE_COUNT] = {
     {GX_SHADER_TYPE_STANDARD, "standard", "resources" SHADER_PATH "standard.vert", "resources" SHADER_PATH "standard.frag", 5, 1},
     {GX_SHADER_TYPE_DEPTH, "depth", "resources" SHADER_PATH "gfx_depth.vert", "resources" SHADER_PATH "gfx_depth.frag", 0, 0},
-    {GX_SHADER_TYPE_SKY, "sky", "resources" SHADER_PATH "sky.vert", "resources" SHADER_PATH "sky.frag", 3, 1},
+    //ai: GX-I111 — legacy registry uses the production fullscreen sky; the
+    //    old sky.vert does not exist and sky.frag is stale.
+    {GX_SHADER_TYPE_SKY, "sky", NULL, "resources" SHADER_PATH "sky_new.frag", 3, 1},
     {GX_SHADER_TYPE_WATER, "water", "resources" SHADER_PATH "water.vert", "resources" SHADER_PATH "water.frag", 3, 1},
     {GX_SHADER_TYPE_MAP, "map", "resources" SHADER_PATH "map.vert", "resources" SHADER_PATH "map.frag", 4, 1},
     {GX_SHADER_TYPE_WIREFRAME, "wireframe", "resources" SHADER_PATH "wireframe.vert", "resources" SHADER_PATH "wireframe.frag", 0, 0},
