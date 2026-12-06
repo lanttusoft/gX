@@ -3,10 +3,10 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I111 raymarch shader dependency contract. The engine preprocessor has
-#   dropped an #elif branch, so terrain noise selection must use nested #if
-#   blocks, and vegetation must include the basic SDFs when objects/lights are
-#   disabled.
+#ai: GX-I111 raymarch shader dependency contract. The preprocessor now
+#   resolves #elif and comparisons; terrain noise keeps explicit nesting as
+#   the reviewed permutation, and vegetation must include the basic SDFs when
+#   objects/lights are disabled.
 
 from pathlib import Path
 import unittest
@@ -14,6 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SHADER = ROOT / "resources/shader/raymarch_new.frag"
+PREPROCESSOR = ROOT / "src/common/shader_compiler.c"
 
 
 class RaymarchShaderDependencyContract(unittest.TestCase):
@@ -35,6 +36,14 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
         self.assertIn("#if CF_FBMNOISE3D", self.terrain)
         self.assertIn("rmPNoise(uv, int(terrainParameters.z))", self.terrain)
         self.assertGreaterEqual(self.terrain.count("#endif"), 2)
+
+    def test_preprocessor_supports_elif_and_comparisons(self):
+        source = PREPROCESSOR.read_text()
+        for token in ('strncmp(cursor, "#elif", 5)',
+                      "gX_Shader_Compiler_EvalIfValue",
+                      "strstr(expr, \"==\")",
+                      "strstr(expr, \">=\")"):
+            self.assertIn(token, source)
 
     def test_fallback_and_baked_paths_remain_distinct(self):
         self.assertIn("textureLod(texNoise", self.terrain)

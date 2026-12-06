@@ -1982,6 +1982,97 @@ static gX_I32 gX_Tests_ShaderCompiler(gX_I0) {
     return errors;
 }
 
+//ai: GX-I111 — the preprocessor must resolve #elif chains and comparison
+//    operators; the old evaluator treated any nonzero define as true.
+static gX_I32 gX_Tests_ShaderPreprocess(gX_I0) {
+    gX_I32 errors = 0;
+    gX_I8 path[160];
+    gX_Tests_TempPath("preprocess_test.frag", path, sizeof(path));
+    const gX_I8 *source =
+        "#version 330\n"
+        "#if MODE == 1\n"
+        "int selected = 1;\n"
+        "#elif MODE == 2\n"
+        "int selected = 2;\n"
+        "#else\n"
+        "int selected = 3;\n"
+        "#endif\n"
+        "#if OUTER == 0\n"
+        "#if INNER == 1\n"
+        "int nested = 1;\n"
+        "#elif INNER == 2\n"
+        "int nested = 2;\n"
+        "#else\n"
+        "int nested = 3;\n"
+        "#endif\n"
+        "#endif\n"
+        "#if QUALITY >= 1\n"
+        "int high = 1;\n"
+        "#else\n"
+        "int low = 1;\n"
+        "#endif\n"
+        "#if QUALITY < 1\n"
+        "int low2 = 1;\n"
+        "#elif QUALITY == 1\n"
+        "int mid2 = 1;\n"
+        "#else\n"
+        "int high2 = 1;\n"
+        "#endif\n";
+    FILE *file = fopen(path, "wb");
+    if (!file) return 1;
+    fputs(source, file);
+    fclose(file);
+    struct {
+        const char *defines;
+        const char *want;
+        const char *want2;
+        const char *reject;
+        const char *reject2;
+    } cases[] = {
+        {"#define MODE 1\n", "int selected = 1;", NULL,
+         "int selected = 2;", "int selected = 3;"},
+        {"#define MODE 2\n", "int selected = 2;", NULL,
+         "int selected = 1;", "int selected = 3;"},
+        {"#define MODE 3\n", "int selected = 3;", NULL,
+         "int selected = 1;", "int selected = 2;"},
+        {"#define OUTER 0\n#define INNER 2\n", "int nested = 2;", NULL,
+         "int nested = 1;", "int nested = 3;"},
+        {"#define OUTER 1\n#define INNER 2\n", NULL, NULL,
+         "int nested", NULL},
+        {"#define QUALITY 0\n", "int low = 1;", "int low2 = 1;",
+         "int high = 1;", "int high2 = 1;"},
+        {"#define QUALITY 1\n", "int high = 1;", "int mid2 = 1;",
+         "int low = 1;", "int high2 = 1;"},
+        {"#define QUALITY 2\n", "int high = 1;", "int high2 = 1;",
+         "int low = 1;", "int mid2 = 1;"},
+    };
+    for (gX_U32 i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        gX_U64 len = 0;
+        gX_I8 *out = gX_Shader_Compiler_Preprocess(path,
+            (const gX_I8 *)cases[i].defines, &len);
+        if (!out) {
+            errors++;
+            continue;
+        }
+        const char *text = (const char *)out;
+        gX_I1 bad = 0;
+        if (cases[i].want && !strstr(text, cases[i].want)) bad = 1;
+        if (cases[i].want2 && !strstr(text, cases[i].want2)) bad = 1;
+        if (cases[i].reject && strstr(text, cases[i].reject)) bad = 1;
+        if (cases[i].reject2 && strstr(text, cases[i].reject2)) bad = 1;
+        if (bad) {
+            errors++;
+            gX_TraceLog(gX_LOG_WARNING,
+                "SHADER_COMPILER preprocess case %u output:\n%s", i, text);
+        }
+        gX_Shader_Compiler_FreeSource(out);
+    }
+    remove(path);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "SHADER_COMPILER preprocess tests: all passed");
+    return errors;
+}
+
 //ai: RM heap growth must not leave a GUI shader element holding freed storage.
 //    The observed water boot loaded a shader after the GUI templates were
 //    built, relocated the shader heap, and the next clear read
@@ -5980,6 +6071,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_JSON();
     errors += gX_Tests_ResourceAdmission();
     errors += gX_Tests_ShaderCompiler();
+    errors += gX_Tests_ShaderPreprocess();
     errors += gX_Tests_GUI_ShaderLifetime();
     errors += gX_Tests_GUI_ResourceLifetime();
     errors += gX_Tests_ModelObjParse();

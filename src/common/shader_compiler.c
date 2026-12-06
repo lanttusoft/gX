@@ -544,75 +544,169 @@ gX_I0 gX_Shader_Compiler_SetMarker(const gX_I8 *marker) {
 
 //opencode: evaluate a simple #if condition against a define table
 //   Supports: SYMBOL, defined(SYMBOL), !defined(SYMBOL), NUMBER, !SYMBOL,
-//             ||, && operators
+//             ||, &&, ==, !=, <, >, <=, >= operators
 typedef struct { gX_I8 name[64]; gX_I32 val; } gX_IfDefine;
-static gX_I1 gX_Shader_Compiler_EvalIfCond(const gX_I8 *expr, const gX_IfDefine *tbl, gX_U32 tcnt) {
+static const gX_I8 *gX_Shader_Compiler_IfSkipSpace(const gX_I8 *expr)
+{
     while (*expr == ' ' || *expr == '\t') expr++;
-    //opencode: split on || (lowest precedence, short-circuit on true)
-    if (strchr(expr, '|') != NULL) {        const gX_I8 *orPos = strstr(expr, "||");
-        if (orPos) {
-            gX_U32 len = (gX_U32)(orPos - expr);
-            gX_I8 *left = (gX_I8*)malloc(len + 1);
-            gX_I1 result = 0;
-            if (left) {
-                size_t trim = len;
-                while (trim > 0 && (expr[trim-1] == ' ' || expr[trim-1] == '\t')) trim--;
-                memcpy(left, expr, trim);
-                left[trim] = '\0';
-                result = gX_Shader_Compiler_EvalIfCond(left, tbl, tcnt);
-                free(left);
-                if (result) return 1;
-            }
-            const gX_I8 *right = orPos + 2;
-            while (*right == ' ' || *right == '\t') right++;
-            return gX_Shader_Compiler_EvalIfCond(right, tbl, tcnt);
-        }
-    }
-    //opencode: split on && (higher precedence than ||, short-circuit on false)
-    {
-        const gX_I8 *andPos = strstr(expr, "&&");
-        if (andPos) {
-            gX_U32 len = (gX_U32)(andPos - expr);
-            gX_I8 *left = (gX_I8*)malloc(len + 1);
-            gX_I1 result = 1;
-            if (left) {
-                size_t trim = len;
-                while (trim > 0 && (expr[trim-1] == ' ' || expr[trim-1] == '\t')) trim--;
-                memcpy(left, expr, trim);
-                left[trim] = '\0';
-                result = gX_Shader_Compiler_EvalIfCond(left, tbl, tcnt);
-                free(left);
-                if (!result) return 0;
-            }
-            const gX_I8 *right = andPos + 2;
-            while (*right == ' ' || *right == '\t') right++;
-            return gX_Shader_Compiler_EvalIfCond(right, tbl, tcnt);
-        }
-    }
+    return expr;
+}
+
+static gX_I32 gX_Shader_Compiler_EvalIfValue(const gX_I8 *expr,
+    const gX_IfDefine *tbl, gX_U32 tcnt)
+{
+    expr = gX_Shader_Compiler_IfSkipSpace(expr);
+    if (!*expr) return 0;
+    if (*expr == '-')
+        return -gX_Shader_Compiler_EvalIfValue(expr + 1, tbl, tcnt);
+    if (*expr == '+')
+        return gX_Shader_Compiler_EvalIfValue(expr + 1, tbl, tcnt);
     if (strncmp(expr, "defined(", 8) == 0) {
-        const gX_I8 *s = expr + 8;
-        gX_I8 name[64]; gX_U32 ni = 0;
-        while (*s && *s != ')' && ni < 63) name[ni++] = *s++;
-        name[ni] = '\0';
+        const gX_I8 *nameStart = expr + 8;
+        const gX_I8 *nameEnd = strchr(nameStart, ')');
+        gX_U32 len = nameEnd ? (gX_U32)(nameEnd - nameStart) : 0;
+        gX_I8 name[64];
+        if (len >= sizeof(name)) len = (gX_U32)sizeof(name) - 1;
+        memcpy(name, nameStart, len);
+        name[len] = '\0';
         for (gX_U32 i = 0; i < tcnt; i++)
             if (strcmp(tbl[i].name, name) == 0) return 1;
         return 0;
     }
-    if (*expr == '!') return !gX_Shader_Compiler_EvalIfCond(expr + 1, tbl, tcnt);
-    if (*expr >= '0' && *expr <= '9') return (gX_I32)strtol(expr, NULL, 10) != 0;
-    if ((*expr >= 'A' && *expr <= 'Z') || (*expr >= 'a' && *expr <= 'z') || *expr == '_') {
-        gX_I8 name[64]; gX_U32 ni = 0;
-        while ((*expr >= 'A' && *expr <= 'Z') || (*expr >= 'a' && *expr <= 'z') ||
-               (*expr >= '0' && *expr <= '9') || *expr == '_') {
-            if (ni < 63) name[ni++] = *expr;
+    if (*expr == '(') {
+        const gX_I8 *close = expr;
+        gX_I32 depth = 0;
+        for (; *close; close++) {
+            if (*close == '(') depth++;
+            else if (*close == ')' && --depth == 0) break;
+        }
+        if (*close == ')' && depth == 0) {
+            gX_U32 len = (gX_U32)(close - expr - 1);
+            gX_I8 *inner = (gX_I8 *)malloc(len + 1);
+            gX_I32 value = 0;
+            if (inner) {
+                memcpy(inner, expr + 1, len);
+                inner[len] = '\0';
+                value = gX_Shader_Compiler_EvalIfValue(inner, tbl, tcnt);
+                free(inner);
+            }
+            return value;
+        }
+    }
+    if (*expr >= '0' && *expr <= '9')
+        return (gX_I32)strtol(expr, NULL, 0);
+    if ((*expr >= 'A' && *expr <= 'Z') || (*expr >= 'a' && *expr <= 'z')
+        || *expr == '_') {
+        gX_I8 name[64];
+        gX_U32 ni = 0;
+        while ((*expr >= 'A' && *expr <= 'Z')
+            || (*expr >= 'a' && *expr <= 'z')
+            || (*expr >= '0' && *expr <= '9') || *expr == '_') {
+            if (ni < (gX_U32)sizeof(name) - 1) name[ni++] = *expr;
             expr++;
         }
         name[ni] = '\0';
         for (gX_U32 i = 0; i < tcnt; i++)
-            if (strcmp(tbl[i].name, name) == 0) return tbl[i].val != 0;
+            if (strcmp(tbl[i].name, name) == 0) return tbl[i].val;
         return 0;
     }
-    return 1;
+    return 0;
+}
+
+//ai: GX-I111 — evaluate #elif chains and numeric comparisons. The legacy
+//    evaluator treated any nonzero define as true and had no #elif branch.
+static gX_I1 gX_Shader_Compiler_EvalIfCond(const gX_I8 *expr,
+    const gX_IfDefine *tbl, gX_U32 tcnt)
+{
+    expr = gX_Shader_Compiler_IfSkipSpace(expr);
+    if (!*expr) return 0;
+    if (*expr == '(') {
+        const gX_I8 *close = expr;
+        gX_I32 depth = 0;
+        for (; *close; close++) {
+            if (*close == '(') depth++;
+            else if (*close == ')' && --depth == 0) break;
+        }
+        if (*close == ')' && depth == 0) {
+            const gX_I8 *tail = gX_Shader_Compiler_IfSkipSpace(close + 1);
+            if (!*tail) {
+                gX_U32 len = (gX_U32)(close - expr - 1);
+                gX_I8 *inner = (gX_I8 *)malloc(len + 1);
+                gX_I1 value = 0;
+                if (inner) {
+                    memcpy(inner, expr + 1, len);
+                    inner[len] = '\0';
+                    value = gX_Shader_Compiler_EvalIfCond(inner, tbl, tcnt);
+                    free(inner);
+                }
+                return value;
+            }
+        }
+    }
+    const gX_I8 *orPos = strstr(expr, "||");
+    if (orPos) {
+        gX_U32 len = (gX_U32)(orPos - expr);
+        while (len > 0 && (expr[len - 1] == ' ' || expr[len - 1] == '\t'))
+            len--;
+        gX_I8 *left = (gX_I8 *)malloc(len + 1);
+        gX_I1 result = 0;
+        if (left) {
+            memcpy(left, expr, len);
+            left[len] = '\0';
+            result = gX_Shader_Compiler_EvalIfCond(left, tbl, tcnt);
+            free(left);
+            if (result) return 1;
+        }
+        return gX_Shader_Compiler_EvalIfCond(orPos + 2, tbl, tcnt);
+    }
+    const gX_I8 *andPos = strstr(expr, "&&");
+    if (andPos) {
+        gX_U32 len = (gX_U32)(andPos - expr);
+        while (len > 0 && (expr[len - 1] == ' ' || expr[len - 1] == '\t'))
+            len--;
+        gX_I8 *left = (gX_I8 *)malloc(len + 1);
+        gX_I1 result = 1;
+        if (left) {
+            memcpy(left, expr, len);
+            left[len] = '\0';
+            result = gX_Shader_Compiler_EvalIfCond(left, tbl, tcnt);
+            free(left);
+            if (!result) return 0;
+        }
+        return gX_Shader_Compiler_EvalIfCond(andPos + 2, tbl, tcnt);
+    }
+    const gX_I8 *op = NULL;
+    gX_U32 opLen = 0;
+    gX_I32 kind = 0;
+    if ((op = strstr(expr, "==")) != NULL) { kind = 1; opLen = 2; }
+    else if ((op = strstr(expr, "!=")) != NULL) { kind = 2; opLen = 2; }
+    else if ((op = strstr(expr, "<=")) != NULL) { kind = 3; opLen = 2; }
+    else if ((op = strstr(expr, ">=")) != NULL) { kind = 4; opLen = 2; }
+    else if ((op = strchr(expr, '<')) != NULL) { kind = 5; opLen = 1; }
+    else if ((op = strchr(expr, '>')) != NULL) { kind = 6; opLen = 1; }
+    if (op) {
+        gX_U32 len = (gX_U32)(op - expr);
+        while (len > 0 && (expr[len - 1] == ' ' || expr[len - 1] == '\t'))
+            len--;
+        gX_I8 left[256];
+        if (len >= sizeof(left)) len = (gX_U32)sizeof(left) - 1;
+        memcpy(left, expr, len);
+        left[len] = '\0';
+        gX_I32 a = gX_Shader_Compiler_EvalIfValue(left, tbl, tcnt);
+        gX_I32 b = gX_Shader_Compiler_EvalIfValue(op + opLen, tbl, tcnt);
+        switch (kind) {
+            case 1: return a == b;
+            case 2: return a != b;
+            case 3: return a <= b;
+            case 4: return a >= b;
+            case 5: return a < b;
+            case 6: return a > b;
+            default: break;
+        }
+    }
+    if (*expr == '!')
+        return !gX_Shader_Compiler_EvalIfCond(expr + 1, tbl, tcnt);
+    return gX_Shader_Compiler_EvalIfValue(expr, tbl, tcnt) != 0;
 }
 
 //opencode: forward declaration for recursive preprocess
@@ -827,7 +921,7 @@ static gX_I1 preprocessFile(
         gX_I1 cond = gX_Shader_Compiler_EvalIfCond(expr, ifDefines, ifDefineCount);
         if (ifDepth < GX_IF_STACK_MAX - 1) ifDepth++;
         ifActive[ifDepth] = ifActive[ifDepth - 1] && cond;
-        elseTaken[ifDepth] = 0;
+        elseTaken[ifDepth] = cond;
         goto nextLine;
     }
     if (strncmp(cursor, "#ifndef ", 8) == 0) {
@@ -839,22 +933,45 @@ static gX_I1 preprocessFile(
         gX_I1 cond = gX_Shader_Compiler_EvalIfCond(expr, ifDefines, ifDefineCount);
         if (ifDepth < GX_IF_STACK_MAX - 1) ifDepth++;
         ifActive[ifDepth] = ifActive[ifDepth - 1] && !cond;
-        elseTaken[ifDepth] = 0;
+        elseTaken[ifDepth] = !cond;
         goto nextLine;
     }
-    if (strncmp(cursor, "#if ", 4) == 0 || strncmp(cursor, "#if\n", 4) == 0) {
+    if (strncmp(cursor, "#if", 3) == 0) {
+        const gX_I8 *exprStart = gX_Shader_Compiler_IfSkipSpace(cursor + 3);
         gX_I1 cond = 1;
-        if (cursor[3] == ' ') {
+        if (*exprStart && *exprStart != '\n' && *exprStart != '\r') {
             gX_I8 expr[256];
-            gX_U32 exprLen = (gX_U32)(newline ? (gX_U64)(newline - (cursor + 4)) : strlen(cursor + 4));
+            gX_U32 exprLen = (gX_U32)(newline ? (gX_U64)(newline - exprStart) : strlen((const char *)exprStart));
             if (exprLen >= sizeof(expr)) exprLen = (gX_U32)sizeof(expr) - 1;
-            memcpy(expr, cursor + 4, exprLen);
+            memcpy(expr, exprStart, exprLen);
             expr[exprLen] = '\0';
             cond = gX_Shader_Compiler_EvalIfCond(expr, ifDefines, ifDefineCount);
         }
         if (ifDepth < GX_IF_STACK_MAX - 1) ifDepth++;
         ifActive[ifDepth] = ifActive[ifDepth - 1] && cond;
-        elseTaken[ifDepth] = 0;
+        elseTaken[ifDepth] = cond;
+        goto nextLine;
+    }
+    if (strncmp(cursor, "#elif", 5) == 0) {
+        if (ifDepth > 0) {
+            gX_I1 parent = ifActive[ifDepth - 1];
+            gX_I1 cond = 0;
+            if (parent && !elseTaken[ifDepth]) {
+                const gX_I8 *exprStart = gX_Shader_Compiler_IfSkipSpace(cursor + 5);
+                gX_I8 expr[256];
+                gX_U32 exprLen = (gX_U32)(newline ? (gX_U64)(newline - exprStart) : strlen((const char *)exprStart));
+                if (exprLen >= sizeof(expr)) exprLen = (gX_U32)sizeof(expr) - 1;
+                memcpy(expr, exprStart, exprLen);
+                expr[exprLen] = '\0';
+                cond = gX_Shader_Compiler_EvalIfCond(expr, ifDefines, ifDefineCount);
+            }
+            if (parent && !elseTaken[ifDepth] && cond) {
+                ifActive[ifDepth] = 1;
+                elseTaken[ifDepth] = 1;
+            } else {
+                ifActive[ifDepth] = 0;
+            }
+        }
         goto nextLine;
     }
         if (strncmp(cursor, "#else", 5) == 0) {
