@@ -86,7 +86,11 @@ gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
     cgltf_options options = {0};
     cgltf_data *data = NULL;
     cgltf_result result = cgltf_parse_file(&options, (const char *)path, &data);
-    if (result != cgltf_result_success) return 1; // the decoder reports this
+    if (result != cgltf_result_success) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "GLTF_CONFINEMENT: cannot parse '%s' — failing closed", path);
+        return 0;
+    }
     gX_I8 root[1024];
     snprintf((char *)root, sizeof(root), "%s", (const char *)path);
     gX_I8 *slash = strrchr((char *)root, '/');
@@ -105,27 +109,33 @@ gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
         return 1;
     }
     gX_I1 safe = 1;
-    for (cgltf_size i = 0; i < data->images_count; i++) {
-        const char *uri = data->images[i].uri;
-        if (!uri || !uri[0] || strncmp(uri, "data:", 5) == 0) continue;
-        if (!glb_image_uri_lexically_safe((const gX_I8 *)uri)) {
-            gX_TraceLog_GFX(gX_LOG_WARNING,
-                "GLTF_CONFINEMENT: rejected lexical image uri='%s' model='%s'",
-                uri, path);
-            safe = 0;
-            break;
-        }
-        gX_I8 joined[2048], real[2048];
-        snprintf((char *)joined, sizeof(joined), "%s/%s",
-            (const char *)rootReal, uri);
-        if (gX_Platform_RealPath(joined, real, sizeof(real)) != 0)
-            continue; // missing image is a load failure, not an escape
-        if (!glb_path_within_root(real, rootReal)) {
-            gX_TraceLog_GFX(gX_LOG_WARNING,
-                "GLTF_CONFINEMENT: image uri='%s' resolves outside model='%s'",
-                uri, path);
-            safe = 0;
-            break;
+    for (gX_I32 kind = 0; kind < 2 && safe; kind++) {
+        cgltf_size count = kind == 0 ? data->images_count
+            : data->buffers_count;
+        const char *label = kind == 0 ? "image" : "buffer";
+        for (cgltf_size i = 0; i < count; i++) {
+            const char *uri = kind == 0 ? data->images[i].uri
+                : data->buffers[i].uri;
+            if (!uri || !uri[0] || strncmp(uri, "data:", 5) == 0) continue;
+            if (!glb_image_uri_lexically_safe((const gX_I8 *)uri)) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "GLTF_CONFINEMENT: rejected lexical %s uri='%s' model='%s'",
+                    label, uri, path);
+                safe = 0;
+                break;
+            }
+            gX_I8 joined[2048], real[2048];
+            snprintf((char *)joined, sizeof(joined), "%s/%s",
+                (const char *)rootReal, uri);
+            if (gX_Platform_RealPath(joined, real, sizeof(real)) != 0)
+                continue; // missing file is a load failure, not an escape
+            if (!glb_path_within_root(real, rootReal)) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "GLTF_CONFINEMENT: %s uri='%s' resolves outside model='%s'",
+                    label, uri, path);
+                safe = 0;
+                break;
+            }
         }
     }
     cgltf_free(data);

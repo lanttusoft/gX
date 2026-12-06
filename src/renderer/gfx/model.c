@@ -1036,6 +1036,26 @@ gX_I64 gX_RendererGFX_Model_FileSize(const gX_I8 *path) {
 //   Meshes with file vertex colors are never touched. The color VBO is
 //   created when the mesh is already GPU-resident (raylib uploads at
 //   G_Model_Load); not-yet-uploaded meshes ride the normal upload path.
+//ai: GX-I108 — resolve the exact candidate the wrapper will open, including
+//    the external override and guest fallback. Confinement must run on this
+//    path, not the authored spelling.
+static gX_I1 gfx_model_resolve_load_path(const gX_I8 *path, gX_I8 *out,
+    gX_U32 size) {
+    gX_I8 resolved[1024];
+    gX_I32 overrideResult = gX_Path_ResolveOverride("model", path, resolved,
+        sizeof(resolved));
+    if (overrideResult < 0) return 0;
+    const gX_I8 *chosen = path;
+    if (overrideResult > 0) {
+        chosen = resolved;
+    } else if (localFileSize(path) < 0) {
+        const gX_I8 *guest = gX_Path_GuestFallback("model", path);
+        if (guest) chosen = guest;
+    }
+    snprintf((char *)out, size, "%s", (const char *)chosen);
+    return 1;
+}
+
 static gX_I0 Model_InjectTopTint(gX_RendererGFX_Model *model)
 {
     if (!model->params.useTopTint) return;
@@ -1321,11 +1341,26 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
             model->path);
     }
 
-    if (gfx_model_path_is_gltf(model->path)
-        && !gX_RendererGFX_GLB_ValidateImageConfinement(model->path)) {
+    gX_I8 loadPath[1024];
+    if (!gfx_model_resolve_load_path(model->path, loadPath, sizeof(loadPath))) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
-            "Model rejected: external image escapes model directory: %s",
-            model->path);
+            "Model rejected: unsafe asset path: %s", model->path);
+        return -1;
+    }
+    if (gfx_model_path_is_gltf(loadPath)
+        && !gX_RendererGFX_GLB_ValidateImageConfinement(loadPath)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "Model rejected: external asset escapes model directory: %s",
+            loadPath);
+        return -1;
+    }
+    const gX_I8 *guestPath = gX_Path_GuestFallback("model", loadPath);
+    if (guestPath && strcmp((const char *)guestPath, (const char *)loadPath) != 0
+        && gfx_model_path_is_gltf(guestPath)
+        && !gX_RendererGFX_GLB_ValidateImageConfinement(guestPath)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "Model rejected: guest asset escapes model directory: %s",
+            guestPath);
         return -1;
     }
     gX_TraceLog_GFX(gX_LOG_INFO, "Model load: %s (meshes=%d, size=%lld bytes)",
@@ -3024,14 +3059,13 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                         gX_RHI_Sampler_Bind(gX_GFX_TEXUNIT_LIGHTMAP,
                             gfx->lightmapSampler);
                         lightmapSamplerBound = 1;
-                    } else {
-                        gX_Texture_SetWrap(lightmap->wrapper.texture,
-                            gX_TEXTURE_WRAP_CLAMP);
+                        gX_RHI_Tex_BindOnUnit(lightmap->wrapper.texture.id,
+                            gX_GFX_TEXUNIT_LIGHTMAP);
+                        gX_RHI_Shader_Use(shaderProg.id);
+                        gX_RHI_UniformInt(rshader->locations.lightmapMapLoc,
+                            gX_GFX_TEXUNIT_LIGHTMAP);
+                        lightmapBound = 1;
                     }
-                    gX_RHI_Tex_BindOnUnit(lightmap->wrapper.texture.id, gX_GFX_TEXUNIT_LIGHTMAP);
-                    gX_RHI_Shader_Use(shaderProg.id);
-                    gX_RHI_UniformInt(rshader->locations.lightmapMapLoc, gX_GFX_TEXUNIT_LIGHTMAP);
-                    lightmapBound = 1;
                 }
             }
             if (!lightmapBound && rshader->locations.hasLightmapLoc >= 0) {
@@ -3429,10 +3463,6 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gX_RHI_Depth_Write(0);
             gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform);
         }
-        if (lightmapSamplerBound) {
-            gX_RHI_Sampler_Bind(gX_GFX_TEXUNIT_LIGHTMAP, 0);
-            lightmapSamplerBound = 0;
-        }
         if (blendOn) {
             if (!pBlend && !(gfx && gfx->state.glassRecordPass))
                 gX_RHI_Disable(gX_RHI_BLEND);
@@ -3440,6 +3470,11 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gX_RHI_Depth_Write(1);
         }
         } //opencode: end of non-instancing else block
+        //ai: restore the lightmap sampler after BOTH draw branches.
+        if (lightmapSamplerBound) {
+            gX_RHI_Sampler_Bind(gX_GFX_TEXUNIT_LIGHTMAP, 0);
+            lightmapSamplerBound = 0;
+        }
         //opencode: restore polygon mode in BOTH branches — the instancing branch
         //   previously leaked GL_LINE (wireframe) to subsequent draws
         if (wireframe) gX_RHI_PolygonMode(gX_RHI_FRONT_AND_BACK, gX_RHI_FILL);

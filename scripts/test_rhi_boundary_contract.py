@@ -41,6 +41,7 @@ CONTACT = (ROOT / "src/renderer/gfx/contact.c").read_text()
 WATER = (ROOT / "src/renderer/water.c").read_text()
 CUBEMAP = (ROOT / "src/renderer/cubemap.c").read_text()
 TERRAIN = (ROOT / "src/renderer/gfx/terrain.c").read_text()
+GFX_MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
 RAYMARCH = (ROOT / "src/renderer/raymarch.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
@@ -74,6 +75,21 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_RHI_GetDrawFBOActual() == savedFbo", UPDATE)
         self.assertIn("gX_U32 prevFbo = gX_RHI_GetDrawFBOResolved()",
                       GFX_DRAW)
+
+    def test_terrain_rejected_read_cleanup_is_initialized(self):
+        start = TERRAIN.index("if (depth && rgba) {")
+        cleanup = TERRAIN.index("goto stats_cleanup;", start)
+        for token in ("gX_F32 *shArr = NULL;", "gX_F32 *shMap0 = NULL;",
+                      "gX_F32 *ssaoBuf = NULL;"):
+            self.assertLess(TERRAIN.index(token, start), cleanup)
+
+    def test_lightmap_sampler_restores_after_both_branches(self):
+        marker = "restore the lightmap sampler after BOTH draw branches"
+        self.assertIn(marker, GFX_MODEL)
+        start = GFX_MODEL.index(marker)
+        self.assertIn(
+            "gX_RHI_Sampler_Bind(gX_GFX_TEXUNIT_LIGHTMAP, 0);",
+            GFX_MODEL[start:])
 
     def test_gfx_reload_is_candidate_first(self):
         source = GFX_SHADER.read_text()

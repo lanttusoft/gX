@@ -663,6 +663,12 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
             cPts++;
         }
         if (depth && rgba) {
+            gX_F32 *shArr = NULL;
+            gX_I32 shW = 0, shH = 0, shLayers = 0;
+            gX_F32 *shMap0 = NULL;
+            gX_I32 sh0W = 0, sh0H = 0;
+            gX_F32 *ssaoBuf = NULL;
+            gX_I32 ssaoW = 0, ssaoH = 0;
             if (!gX_RHI_ReadPixelsChecked(readFbo, 0, 0, 0, W, H,
                     GL_DEPTH_COMPONENT, GL_FLOAT, depth)
                 || !gX_RHI_ReadPixelsChecked(readFbo, 1, 0, 0, W, H,
@@ -676,14 +682,8 @@ static gX_I0 Terrain_RunStats(gX_RendererGFX *gfx, gX_U32 readFbo,
             //   single-tap classifier (once per stats frame).
             //   Array holds all cascades (layer 0 = cascade 0);
             //   map0 read only when it is a plain 2D texture.
-            gX_F32 *shArr = NULL;
-            gX_I32 shW = 0, shH = 0, shLayers = 0;
-            gX_F32 *shMap0 = NULL;
-            gX_I32 sh0W = 0, sh0H = 0;
             //opencode: gap-3 — SSAO blur map readback (same stale
             //   generation the shader sampled this frame).
-            gX_F32 *ssaoBuf = NULL;
-            gX_I32 ssaoW = 0, ssaoH = 0;
             if (gfx->state.ENABLE_SSAO
                 && gfx->ssao.blurMap.wrapper.loadingState.loaded
                 && gfx->ssao.blurMap.wrapper.rt.texture.id > 0) {

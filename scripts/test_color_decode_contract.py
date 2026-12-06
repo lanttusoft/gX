@@ -150,9 +150,14 @@ int main(void) {
         loader = (ROOT / "src/renderer/gfx/glb_loader.c").read_text()
         for token in ("gX_RendererGFX_GLB_ValidateImageConfinement",
                       "GLTF_CONFINEMENT", "gX_Platform_RealPath",
-                      "glb_path_within_root"):
+                      "glb_path_within_root", "data->buffers_count",
+                      "cannot parse"):
             self.assertIn(token, loader)
-        self.assertIn("external image escapes model directory", model)
+        for token in ("gfx_model_resolve_load_path",
+                      "gX_Path_GuestFallback",
+                      "external asset escapes model directory",
+                      "guest asset escapes model directory"):
+            self.assertIn(token, model)
         gate = self.color_gate
         for token in ("confinement_case", "confinement_symlink",
                       "symlink glTF image escape", "confinement_lexical"):
