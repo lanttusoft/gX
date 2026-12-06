@@ -15,11 +15,11 @@ void main() {
     vec3 color = texture(sceneTex, uv).rgb;
     float x = floor(gl_FragCoord.x + interlacePhase);
     float y = floor(gl_FragCoord.y + interlacePhase);
-    float active = 0.0;
-    if (interlaceMode == 1) active = mod(y, 2.0);
-    else if (interlaceMode == 2) active = mod(x, 2.0);
-    else if (interlaceMode == 3) active = mod(x + y, 2.0);
+    float interlaceActive = 0.0;
+    if (interlaceMode == 1) interlaceActive = mod(y, 2.0);
+    else if (interlaceMode == 2) interlaceActive = mod(x, 2.0);
+    else if (interlaceMode == 3) interlaceActive = mod(x + y, 2.0);
     float strength = clamp(interlaceStrength, 0.0, 1.0);
-    color *= 1.0 - active * (0.45 * strength);
+    color *= 1.0 - interlaceActive * (0.45 * strength);
     finalColor = vec4(color, 1.0);
 }

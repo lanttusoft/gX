@@ -11,6 +11,7 @@ in VS_OUT {
     vec3 fragPosition;
     vec3 fragNormal;
     vec3 fragTangent;
+    vec2 fragTexCoord;
 } gs_in[];
 
 uniform int   u_DebugMode = 1;

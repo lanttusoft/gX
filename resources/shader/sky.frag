@@ -77,14 +77,14 @@ float pNoise(vec2 p, int res) {
 }
 
 vec3 spectrum(float t, float k, float p) {
-    vec3 output = vec3(0.0);
+    vec3 skyOutput = vec3(0.0);
     float x = t-0.0/6.0*k;
     float y = t-1.0/6.0*k;
     float z = t-2.0/6.0*k;
-    output.x -= max(1+p*(-1),0.0)*pow(k+2,2)*(x*(x-(3.0-k)/3.0));
-    output.y -= max(1+p*(+0),0.0)*pow(k+2,2)*(y*(y-(3.0-k)/3.0));
-    output.z -= max(1+p*(+1),0.0)*pow(k+2,2)*(z*(z-(3.0-k)/3.0));
-    return clamp(output,0.0,1.0);
+    skyOutput.x -= max(1+p*(-1),0.0)*pow(k+2,2)*(x*(x-(3.0-k)/3.0));
+    skyOutput.y -= max(1+p*(+0),0.0)*pow(k+2,2)*(y*(y-(3.0-k)/3.0));
+    skyOutput.z -= max(1+p*(+1),0.0)*pow(k+2,2)*(z*(z-(3.0-k)/3.0));
+    return clamp(skyOutput,0.0,1.0);
 }
 
 void main() {
