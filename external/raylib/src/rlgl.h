@@ -4369,52 +4369,26 @@ unsigned int rlLoadShaderProgram(const char *vsCode, const char *fsCode)
     {
         // One of or both shader are new, a new shader program needs to be compiled
         id = rlLoadShaderProgramEx(vertexShaderId, fragmentShaderId);
+    }
 
-        // Detaching and deleting vertex/fragment shaders (if not default ones)
-        // WARNING: Detach shader before deletion to make sure memory is freed
-        if (vertexShaderId != RLGL.State.defaultVShaderId)
-        {
-            // WARNING: Shader program linkage could fail and returned id is 0
-            if (id > 0) glDetachShader(id, vertexShaderId);
-            glDeleteShader(vertexShaderId);
-        }
-        if (fragmentShaderId != RLGL.State.defaultFShaderId)
-        {
-            // WARNING: Shader program linkage could fail and returned id is 0
-            if (id > 0) glDetachShader(id, fragmentShaderId);
-            glDeleteShader(fragmentShaderId);
-        }
+    // Detach and delete every successfully compiled non-default stage on all
+    // exits, including a partial compile or a failed link.
+    if ((vertexShaderId > 0) && (vertexShaderId != RLGL.State.defaultVShaderId))
+    {
+        if (id > 0) glDetachShader(id, vertexShaderId);
+        glDeleteShader(vertexShaderId);
+    }
+    if ((fragmentShaderId > 0) && (fragmentShaderId != RLGL.State.defaultFShaderId))
+    {
+        if (id > 0) glDetachShader(id, fragmentShaderId);
+        glDeleteShader(fragmentShaderId);
+    }
 
-        // In case shader program loading failed, assign default shader
-        if (id == 0)
-        {
-            // In case shader loading fails, reassigning default shader
-            TRACELOG(RL_LOG_WARNING, "SHADER: Failed to load custom shader code, using default shader");
-            id = RLGL.State.defaultShaderId;
-        }
-        /*
-        else
-        {
-            // Get available shader uniforms
-            // NOTE: This information is useful for debug...
-            int uniformCount = -1;
-            glGetProgramiv(id, GL_ACTIVE_UNIFORMS, &uniformCount);
-
-            for (int i = 0; i < uniformCount; i++)
-            {
-                int namelen = -1;
-                int num = -1;
-                char name[256] = { 0 };     // Assume no variable names longer than 256
-                GLenum type = GL_ZERO;
-
-                // Get the name of the uniforms
-                glGetActiveUniform(id, i, sizeof(name) - 1, &namelen, &num, &type, name);
-
-                name[namelen] = 0;
-                TRACELOG(RL_LOG_DEBUG, "SHADER: [ID %i] Active uniform (%s) set at location: %i", id, name, glGetUniformLocation(id, name));
-            }
-        }
-        */
+    // In case shader program loading failed, assign default shader
+    if (id == 0)
+    {
+        TRACELOG(RL_LOG_WARNING, "SHADER: Failed to load custom shader code, using default shader");
+        id = RLGL.State.defaultShaderId;
     }
 #endif
 

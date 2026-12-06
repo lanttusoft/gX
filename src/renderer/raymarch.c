@@ -2530,13 +2530,16 @@ gX_I0 gX_RendererRaymarch_Preset_Save(gX_RendererRaymarch *rm, const gX_I8 *path
 //ai: GX-I111 — required raymarch interface; a linked candidate missing any
 //    of these uniforms is not admitted.
 static gX_I1 rm_shader_interface_ok(gX_Shader shader, gX_I0 *userData) {
-    (void)userData;
+    gX_RendererRaymarch *rm = (gX_RendererRaymarch *)userData;
     if (getenv("GX_T_SHADER_INTERFACE_FAIL")) return 0;
     static const gX_I8 *required[] = {
-        "time", "res", "camPos", "camTarget", "camUp", "camFov"
+        "res", "camPos", "camTarget", "camUp", "camFov"
     };
     for (gX_U32 i = 0; i < sizeof(required) / sizeof(required[0]); i++)
         if (gX_Shader_GetLocation(shader, required[i]) < 0) return 0;
+    gX_I1 needsTime = rm && (gX_RendererRaymarch_Defines_Get(rm, "CF_WATER")
+        || gX_RendererRaymarch_Defines_Get(rm, "CF_CLOUDS"));
+    if (needsTime && gX_Shader_GetLocation(shader, "time") < 0) return 0;
     return 1;
 }
 
@@ -2584,6 +2587,8 @@ gX_I0 gX_RendererRaymarch_Defines_Set(gX_RendererRaymarch *rm,
             sizeof(rm->shader.rejectedDefine), "%s",
             (const char *)name);
         rm->shader.rejectedDefineValue = value;
+        if (strcmp((const char *)name, "CF_HYBRID_MASK") == 0 && value)
+            renderer.state.raymarchDepth = 0;
     }
 }
 

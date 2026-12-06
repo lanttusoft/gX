@@ -19,11 +19,26 @@ NORMAL_GEOM = ROOT / "resources/shader/debug_normals.geom"
 NORMAL_FRAG = ROOT / "resources/shader/debug_normals.frag"
 SHADER_WRAPPER = ROOT / "src/wrappers/shader.c"
 STANDARD_VERT = ROOT / "resources/shader/standard.vert"
+RLGL = ROOT / "external/raylib/src/rlgl.h"
 PP_SHADER = ROOT / "src/renderer/postprocess/shader.c"
 GLSLANG = shutil.which("glslangValidator")
 
 
 class ShaderSourceSyntax(unittest.TestCase):
+    def test_raylib_deletes_partial_stage_compiles(self):
+        source = RLGL.read_text()
+        self.assertIn(
+            "Detach and delete every successfully compiled non-default stage",
+            source)
+        start = source.index(
+            "unsigned int rlLoadShaderProgram(const char *vsCode, "
+            "const char *fsCode)\n{")
+        end = source.index(
+            "// Load shader program from already loaded shader ids", start)
+        body = source[start:end]
+        self.assertIn("glDeleteShader(vertexShaderId);", body)
+        self.assertIn("glDeleteShader(fragmentShaderId);", body)
+
     def test_standard_legacy_normal_inverse(self):
         source = STANDARD_VERT.read_text()
         self.assertIn("mat3 gx_inverse_mat3(mat3 m)", source)

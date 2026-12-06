@@ -523,16 +523,22 @@ static gX_I32 gX_RendererGFX_Shader_LoadInternal(
             frag[0] ? frag : NULL,
             definesPtr);
     }
+    //ai: GX-I171 — reject a borrowed/zero program before touching the shared
+    //    default location table or any owner state.
+    if (shader->shader.id == 0
+        || shader->shader.id == gX_RHI_Shader_GetDefault()) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "GFX_SHADER: rejected borrowed/zero program [%s:%s] id=%u",
+            shader->vertPath, shader->fragPath, shader->shader.id);
+        shader->shader = (gX_Shader){0};
+        shader->loaded = false;
+        shader->loadAsap = false;
+        return 0;
+    }
     gX_RendererGFX_Shader_Load_Locations(shader);
     gX_RendererGFX_Shader_BindTextureUniforms(shader);
     shader->loaded = true;
-    //ai: GX-I171 — a failed compile borrows raylib's default program. It is
-    //    not owned by gX, so it must not enter the raw-dispatch registry or
-    //    the hot-reload watch list that can delete the old program.
-    gX_I1 borrowedDefault = shader->shader.id > 0
-        && shader->shader.id == gX_RHI_Shader_GetDefault();
-    if (shader->shader.id > 0 && !borrowedDefault)
-        gX_GL_RawRegister(shader->shader.id);
+    gX_GL_RawRegister(shader->shader.id);
     gX_TraceLog_GFX(gX_LOG_NOTICE,"loaded shader [%s:%s] id=%u",shader->vertPath,shader->fragPath,shader->shader.id);
 
     //opencode: initialize std140 UBO for the standard block (binding 0)
@@ -560,7 +566,7 @@ static gX_I32 gX_RendererGFX_Shader_LoadInternal(
     }
 
     //opencode: watch for hot-reload with callback, store defines for recompile
-    if (watch && shader->shader.id > 0 && !borrowedDefault)
+    if (watch && shader->shader.id > 0)
         gX_RendererGFX_Shader_Watch(shader);
     return 0;
 }

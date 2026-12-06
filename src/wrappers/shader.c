@@ -544,6 +544,8 @@ gX_Shader gX_Shader_Load_Ex(const gX_I8 *vertpath, const gX_I8 *fragpath, const 
     if (shader.id == 0) {
         gX_TraceLog(gX_LOG_WARNING, "Shader compile failed: %s/%s — using default shader",
             vertpath ? vertpath : "?", fragpath ? fragpath : "?");
+        if (shader.locs && shader.locs != gX_RHI_Shader_GetDefaultLocs())
+            free(shader.locs);
         shader.id = gX_RHI_Shader_GetDefault();
         //opencode: the fallback must carry valid locs too — attaching this
         //   shader to a model material and drawing with NULL locs derefs

@@ -213,13 +213,13 @@ class RhiBoundaryContract(unittest.TestCase):
         load = self.shader[self.shader.index(
             "static gX_I32 gX_RendererGFX_Shader_LoadInternal("):
             self.shader.index("gX_I32 gX_RendererGFX_Shader_Load(")]
-        self.assertIn("borrowedDefault", load)
+        self.assertIn("GFX_SHADER: rejected borrowed/zero program", load)
         self.assertIn("shader->shader.id == gX_RHI_Shader_GetDefault()", load)
-        register = load.index("gX_GL_RawRegister(shader->shader.id)")
-        guard = load.index("if (shader->shader.id > 0 && !borrowedDefault)")
-        self.assertLess(guard, register)
-        self.assertIn(
-            "if (watch && shader->shader.id > 0 && !borrowedDefault)", load)
+        self.assertIn("shader->loaded = false;", load)
+        self.assertLess(load.index("GFX_SHADER: rejected borrowed/zero program"),
+                        load.index("gX_RendererGFX_Shader_Load_Locations"))
+        self.assertIn("gX_GL_RawRegister(shader->shader.id)", load)
+        self.assertIn("if (watch && shader->shader.id > 0)", load)
         watch = self.shader[self.shader.index(
             "static gX_I0 gX_RendererGFX_Shader_Watch("):
             self.shader.index(
