@@ -76,6 +76,10 @@ def main():
     require_text("resources/shader/standard.frag", "gX_LightmapContribution")
     require_text("src/renderer/gfx/model.h", "lightmapID")
     require_text("src/renderer/gfx/schema.c", '"hasLightmap"')
+    require_text("src/renderer/gfx.h", "lightmapSampler")
+    require_text("src/rhi/rhi_tex.c", "gX_RHI_Sampler_Create")
+    require_text("src/renderer/gfx/model.c", "lightmapSamplerBound")
+    require_text("src/renderer/gfx/model.c", "gX_RHI_Sampler_Bind(gX_GFX_TEXUNIT_LIGHTMAP")
 
     #opencode: parser + raster unit case catches TEXCOORD_1 extraction, UV
     #   rasterization, output packing, and the positive-light path without a

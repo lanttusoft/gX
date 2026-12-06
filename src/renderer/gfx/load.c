@@ -1363,6 +1363,8 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     if (gfx->ibl.irradianceMap.id > 0) gX_RHI_Tex_Delete(gfx->ibl.irradianceMap.id);
     if (gfx->ibl.prefilterMap.id > 0) gX_RHI_Tex_Delete(gfx->ibl.prefilterMap.id);
     if (gfx->ibl.dummyCubemap.id > 0) gX_RHI_Tex_Delete(gfx->ibl.dummyCubemap.id);
+    if (gfx->lightmapSampler) gX_RHI_Sampler_Delete(gfx->lightmapSampler);
+    gfx->lightmapSampler = 0;
     if (gfx->ibl.skyCube.id > 0) gX_RHI_Tex_Delete(gfx->ibl.skyCube.id);
     gfx->ibl.skyCube = (gX_Texture){0};
     gfx->ibl.skyCubeReady = false;

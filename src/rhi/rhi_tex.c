@@ -239,6 +239,24 @@ gX_I0 gX_RHI_Sampler_Bind(gX_U32 unit, gX_U32 sampler) {
     glBindSampler(unit, sampler);
 }
 
+gX_U32 gX_RHI_Sampler_Create(gX_I32 minFilter, gX_I32 magFilter,
+    gX_I32 wrapS, gX_I32 wrapT, gX_I32 wrapR) {
+    GLuint sampler = 0;
+    glGenSamplers(1, &sampler);
+    if (sampler == 0) return 0;
+    glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, minFilter);
+    glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, magFilter);
+    glSamplerParameteri(sampler, GL_TEXTURE_WRAP_S, wrapS);
+    glSamplerParameteri(sampler, GL_TEXTURE_WRAP_T, wrapT);
+    glSamplerParameteri(sampler, GL_TEXTURE_WRAP_R, wrapR);
+    return (gX_U32)sampler;
+}
+
+gX_I0 gX_RHI_Sampler_Delete(gX_U32 sampler) {
+    if (sampler == 0) return;
+    glDeleteSamplers(1, (const GLuint *)&sampler);
+}
+
 gX_U32 gX_RHI_Tex_Create2D(gX_U32 width, gX_U32 height,
     gX_I32 internalFormat, gX_I32 format, gX_I32 type, const void *data,
     const gX_I8 *name)

@@ -2167,6 +2167,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         (gX_I32)depthMode);
     if (model->loaded) {
         gX_I1 lightmapEnabled = model->params.hasLightmap;
+        gX_I1 lightmapSamplerBound = 0;
         if (lightmapEnabled) {
             for (gX_I32 lmi = 0; lmi < model->model.meshCount; lmi++) {
                 if (model->model.meshes[lmi].texcoords2 == NULL) {
@@ -3011,7 +3012,14 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 if (lightmap && lightmap->wrapper.loadingState.loaded
                     && lightmap->wrapper.texture.id > 0
                     && rshader->locations.lightmapMapLoc >= 0) {
-                    gX_Texture_SetWrap(lightmap->wrapper.texture, gX_TEXTURE_WRAP_CLAMP);
+                    if (gfx->lightmapSampler) {
+                        gX_RHI_Sampler_Bind(gX_GFX_TEXUNIT_LIGHTMAP,
+                            gfx->lightmapSampler);
+                        lightmapSamplerBound = 1;
+                    } else {
+                        gX_Texture_SetWrap(lightmap->wrapper.texture,
+                            gX_TEXTURE_WRAP_CLAMP);
+                    }
                     gX_RHI_Tex_BindOnUnit(lightmap->wrapper.texture.id, gX_GFX_TEXUNIT_LIGHTMAP);
                     gX_RHI_Shader_Use(shaderProg.id);
                     gX_RHI_UniformInt(rshader->locations.lightmapMapLoc, gX_GFX_TEXUNIT_LIGHTMAP);
@@ -3412,6 +3420,10 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (gfx && gfx->state.glassRecordPass)
                 gX_RHI_Depth_Write(0);
             gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform);
+        }
+        if (lightmapSamplerBound) {
+            gX_RHI_Sampler_Bind(gX_GFX_TEXUNIT_LIGHTMAP, 0);
+            lightmapSamplerBound = 0;
         }
         if (blendOn) {
             if (!pBlend && !(gfx && gfx->state.glassRecordPass))

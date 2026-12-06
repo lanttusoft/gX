@@ -385,6 +385,8 @@ typedef struct gX_RendererGFX {
     gX_Heap models;
     gX_Heap textures;
     gX_Heap maps;
+    //ai: GX-I108 — role sampler for the shared lightmap allocation.
+    gX_U32 lightmapSampler;
 
     gX_RendererGFX_Render first;
     gX_RendererGFX_Render second;

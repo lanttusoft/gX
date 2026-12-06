@@ -169,6 +169,11 @@ gX_I0   gX_RHI_Tex_SetUnit(gX_U32 slot, gX_U32 texId, gX_U32 target);
 //ai: GX-I171 — update the per-target tracker without auditing a restored bind.
 gX_I0   gX_RHI_Tex_SetUnitTarget(gX_U32 slot, gX_U32 texId, gX_U32 target);
 gX_I0   gX_RHI_Sampler_Bind(gX_U32 unit, gX_U32 sampler);
+//ai: GX-I108 — sampler objects override texture wrap/filter per unit without
+//    mutating a shared texture allocation.
+gX_U32  gX_RHI_Sampler_Create(gX_I32 minFilter, gX_I32 magFilter,
+    gX_I32 wrapS, gX_I32 wrapT, gX_I32 wrapR);
+gX_I0   gX_RHI_Sampler_Delete(gX_U32 sampler);
 gX_I0   gX_RHI_Tex_ClearUnit(gX_U32 slot);
 gX_I0   gX_RHI_Tex_EvictUnits(gX_U32 texId);
 

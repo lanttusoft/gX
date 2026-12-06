@@ -277,6 +277,12 @@ gX_I32 gX_RendererGFX_Load(gX_RendererGFX *gfx) {
         gX_RHI_Tex_Param(gfx->ibl.dummyCubemap.id, gX_RHI_TEXTURE_CUBE_MAP, gX_RHI_TEXTURE_WRAP_R, gX_RHI_CLAMP_TO_EDGE);
     }
 
+    //ai: GX-I108 — lightmaps clamp on their own sampler; never rewrite the
+    //    shared texture's wrap state.
+    gfx->lightmapSampler = gX_RHI_Sampler_Create(gX_RHI_LINEAR,
+        gX_RHI_LINEAR, gX_RHI_CLAMP_TO_EDGE, gX_RHI_CLAMP_TO_EDGE,
+        gX_RHI_CLAMP_TO_EDGE);
+
     //opencode: init water system
     gX_RendererWater_Load(&gfx->water);
     gfx->water.planeHeight = 0.0f;
