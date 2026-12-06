@@ -569,6 +569,51 @@ gX_I32 gX_RendererGFX_Shader_Load(gX_RendererGFX_Shader *shader) {
     return gX_RendererGFX_Shader_LoadInternal(shader, 1);
 }
 
+//ai: GX-I111 — required active interface per fixed-pass owner. Only uniforms
+//    that the pass always consumes are listed; optional branches stay out.
+static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
+    const gX_RendererGFX_Shader *shader, gX_Shader candidate) {
+    const gX_I8 *required[6] = {0};
+    gX_U32 count = 0;
+    const char *frag = (const char *)shader->fragPath;
+    if (strstr(frag, "standard.frag")) {
+        required[0] = "gX_ModelMatrix";
+        required[1] = "matView";
+        required[2] = "matProjection";
+        count = 3;
+    } else if (strstr(frag, "gfx_depth_visualizer.frag")) {
+        required[0] = "depthMap";
+        required[1] = "nearPlane";
+        required[2] = "farPlane";
+        count = 3;
+    } else if (strstr(frag, "sky_new.frag")) {
+        required[0] = "cpos";
+        required[1] = "ctarget";
+        required[2] = "cup";
+        required[3] = "cfov";
+        required[4] = "res";
+        required[5] = "sunDir";
+        count = 6;
+    } else if (strstr(frag, "gfx_tonemap.frag")) {
+        required[0] = "sceneTex";
+        required[1] = "exposure";
+        count = 2;
+    } else if (strstr(frag, "gfx_bloom_extract.frag")) {
+        required[0] = "sceneTex";
+        required[1] = "threshold";
+        count = 2;
+    } else if (strstr(frag, "gfx_ssr.frag")) {
+        required[0] = "depthMap";
+        required[1] = "colorMap";
+        required[2] = "hizMap";
+        count = 3;
+    }
+    if (count > 0 && getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) return 0;
+    for (gX_U32 i = 0; i < count; i++)
+        if (gX_Shader_GetLocation(candidate, required[i]) < 0) return 0;
+    return 1;
+}
+
 //ai: GX-I111 — build a candidate, validate ownership, then swap. A failed
 //    candidate keeps the admitted program and its UBO/watch registration.
 static gX_I1 gX_RendererGFX_Shader_Reload(gX_RendererGFX_Shader *shader) {
@@ -584,15 +629,8 @@ static gX_I1 gX_RendererGFX_Shader_Reload(gX_RendererGFX_Shader *shader) {
     gX_RendererGFX_Shader_LoadInternal(&candidate, 0);
     gX_I1 valid = candidate.shader.id > 0
         && candidate.shader.id != gX_RHI_Shader_GetDefault();
-    if (valid && shader->shaderType == GX_SHADER_TYPE_STANDARD) {
-        static const gX_I8 *required[] = {
-            "gX_ModelMatrix", "matView", "matProjection"
-        };
-        for (gX_U32 i = 0; i < sizeof(required) / sizeof(required[0]); i++)
-            if (gX_Shader_GetLocation(candidate.shader, required[i]) < 0)
-                valid = 0;
-        if (getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) valid = 0;
-    }
+    if (valid && !gX_RendererGFX_Shader_InterfaceOk(shader, candidate.shader))
+        valid = 0;
     if (!valid) {
         gX_TraceLog_GFX(gX_LOG_WARNING,
             "GFX_SHADER_INTERFACE: rejected %s — keeping id=%u",

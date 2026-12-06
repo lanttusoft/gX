@@ -82,7 +82,10 @@ class RhiBoundaryContract(unittest.TestCase):
                       "GFX_SHADER_RELOAD: swapped",
                       "GFX_SHADER_INTERFACE: rejected",
                       "GX_T_GFX_SHADER_RELOAD_FAIL",
-                      "GX_T_GFX_SHADER_INTERFACE_FAIL"):
+                      "GX_T_GFX_SHADER_INTERFACE_FAIL",
+                      "gfx_depth_visualizer.frag", "sky_new.frag",
+                      "gfx_tonemap.frag", "gfx_bloom_extract.frag",
+                      "gfx_ssr.frag"):
             self.assertIn(token, source)
 
     def test_borrowed_default_is_not_owned(self):
