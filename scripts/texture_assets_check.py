@@ -180,6 +180,62 @@ def dds_mip_probe(out):
         }
 
 
+def dds_format_probe(out):
+    """BC1/BC3 internal formats must match compression and transfer."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="dds-format-", dir=out) as temp:
+        root = Path(temp)
+
+        def write(name, fourcc, dxgi=None, block=b"\0" * 16):
+            path = root / name
+            header = bytearray(128)
+            header[0:4] = b"DDS "
+            struct.pack_into("<I", header, 4, 124)
+            struct.pack_into("<I", header, 8, 0x00081007)
+            struct.pack_into("<I", header, 12, 4)
+            struct.pack_into("<I", header, 16, 4)
+            struct.pack_into("<I", header, 20, len(block))
+            struct.pack_into("<I", header, 28, 1)
+            struct.pack_into("<I", header, 76, 32)
+            struct.pack_into("<I", header, 80, 0x4)
+            header[84:88] = fourcc
+            struct.pack_into("<I", header, 108, 0x1000)
+            payload = block
+            if dxgi is not None:
+                payload = struct.pack("<IIIII", dxgi, 3, 0, 1, 0) + block
+            path.write_bytes(bytes(header) + payload)
+            return path
+
+        cases = (
+            ("bc1-legacy.dds", b"DXT1", None, b"\0" * 8, 0x83F1),
+            ("bc3-legacy.dds", b"DXT5", None, b"\0" * 16, 0x83F3),
+            ("bc3-dx10.dds", b"DX10", 77, b"\0" * 16, 0x83F3),
+            ("bc3-srgb.dds", b"DX10", 78, b"\0" * 16, 0x8C4F),
+        )
+        found = {}
+        for name, fourcc, dxgi, block, expected in cases:
+            path = write(name, fourcc, dxgi, block)
+            environment = audit.scene_env({
+                "GX_TEXTURE_PROBE": str(path),
+                "GX_T_DDS_FORMAT_TRACE": "1",
+                "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+            }, clean=True)
+            result = audit.run_scene(
+                "--showcase", environment, width=64, height=64,
+                frames=2, shot_frame=1, timeout=30, check=False)
+            log = audit.strip_ansi(result.stdout or "")
+            match = re.search(
+                r"DDS_FORMAT: fourCC=0x([0-9a-f]+) dxgi=(\d+) "
+                r"internal=0x([0-9a-f]+)", log)
+            if not match:
+                raise RuntimeError(f"DDS format trace missing for {name}")
+            found[name] = int(match.group(3), 16)
+            if found[name] != expected:
+                raise RuntimeError(
+                    f"{name}: internal 0x{found[name]:x} != 0x{expected:x}")
+        return found
+
+
 def fifo_sidecar(out):
     """A non-regular .dds candidate must not block or replace the PNG."""
     if os.name == "nt" or not hasattr(os, "mkfifo"):
@@ -267,6 +323,7 @@ def main():
             or fallback["real_fallback"] != 0):
         failures.append(f"texture fallback identity failed: {fallback}")
     dds_mips = dds_mip_probe(out)
+    dds_formats = dds_format_probe(out)
     if (not dds_mips["loaded"] or dds_mips["declared"] != 3
             or dds_mips["generated"] != 1 or dds_mips["max_level"] != 2
             or dds_mips["hint"] != 0):
@@ -277,7 +334,8 @@ def main():
         failures.append(f"DDS mip rejection failed: {dds_mips}")
     report = {"frame": FRAME, "size": [WIDTH, HEIGHT], "metrics": metrics,
               "loaded": loaded, "leaked": leaked, "sizes": sizes,
-              "dds_mips": dds_mips, "fallback": fallback,
+              "dds_mips": dds_mips, "dds_formats": dds_formats,
+              "fallback": fallback,
               "fifo_sidecar": fifo_sidecar(out)}
     (out / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -299,6 +357,9 @@ def main():
               dds_mips["max_level"], dds_mips["hint"],
               dds_mips["rejected_declared"], dds_mips["rejected_generated"],
               dds_mips["rejected_max_level"]))
+    print("DDS_FORMATS: bc1=0x%x bc3=0x%x dx10=0x%x srgb=0x%x"
+          % (dds_formats["bc1-legacy.dds"], dds_formats["bc3-legacy.dds"],
+             dds_formats["bc3-dx10.dds"], dds_formats["bc3-srgb.dds"]))
     if report["fifo_sidecar"] is not None:
         print("  FIFO sidecar: PNG probe survived, DDS loaded=%s"
               % report["fifo_sidecar"]["dds_loaded"])

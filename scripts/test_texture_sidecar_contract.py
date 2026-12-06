@@ -43,6 +43,15 @@ class TextureSidecarContract(unittest.TestCase):
                       "fallback_real.log"):
             self.assertIn(token, gate)
 
+    def test_dds_bc_formats_match_transfer(self):
+        texture = (ROOT / "src/wrappers/texture.c").read_text()
+        for token in ("0x83F1", "0x83F3", "0x8C4D", "0x8C4F",
+                      "DDS_FORMAT:"):
+            self.assertIn(token, texture)
+        gate = (ROOT / "scripts/texture_assets_check.py").read_text()
+        self.assertIn("dds_format_probe", gate)
+        self.assertIn("bc3-srgb.dds", gate)
+
     def test_dds_generated_mips_are_bounded(self):
         for token in ("GX_T_DDS_MIP_FAIL", "DDS_MIPS: id=",
                       "gX_RHI_TEXTURE_MAX_LEVEL",

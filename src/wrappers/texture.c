@@ -106,11 +106,11 @@ static gX_I1 gX_Texture_DDSFormat(gX_U32 fourCC, gX_U32 dxgi,
                 *blockBytes = 8;
                 return 1;
             case 71: case 72:
-                *internalFormat = dxgi == 72 ? 0x8C4D : 0x8C4C;
+                *internalFormat = dxgi == 72 ? 0x8C4D : 0x83F1;
                 *blockBytes = 8;
                 return 1;
             case 77: case 78:
-                *internalFormat = dxgi == 78 ? 0x8C4F : 0x8C4E;
+                *internalFormat = dxgi == 78 ? 0x8C4F : 0x83F3;
                 *blockBytes = 16;
                 return 1;
             default:
@@ -119,11 +119,11 @@ static gX_I1 gX_Texture_DDSFormat(gX_U32 fourCC, gX_U32 dxgi,
     }
     switch (fourCC) {
         case GX_DDS_BC1:
-            *internalFormat = 0x8C4C;
+            *internalFormat = 0x83F1;
             *blockBytes = 8;
             return 1;
         case GX_DDS_BC3:
-            *internalFormat = 0x8C4E;
+            *internalFormat = 0x83F3;
             *blockBytes = 16;
             return 1;
         case GX_DDS_BC5:
@@ -202,6 +202,11 @@ static gX_Texture gX_Texture_Load_DDS(const gX_I8 *path) {
         free(data);
         return result;
     }
+    if (getenv("GX_T_DDS_FORMAT_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE,
+            "DDS_FORMAT: fourCC=0x%x dxgi=%u internal=0x%x block=%d",
+            (unsigned)fourCC, (unsigned)dxgi, (unsigned)internalFormat,
+            blockBytes);
     if (width == 0 || height == 0 || width > 16384 || height > 16384) {
         free(data); return result;
     }
