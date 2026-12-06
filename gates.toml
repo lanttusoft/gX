@@ -1240,6 +1240,15 @@ group = "tooling"
 cache = "content"
 description = "public CLI help/error and first-run contract gate."
 
+[gate.raymarch-reload]
+script = "raymarch_reload_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+description = "A failed raymarch define reload keeps the last-good program; a valid candidate swaps only after it loads."
+
 [gate.raymarch-features]
 script = "gfx_raymarch_features.py"
 args = []

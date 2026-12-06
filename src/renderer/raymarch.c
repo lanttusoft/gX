@@ -1148,6 +1148,23 @@ gX_I0 gX_RendererRaymarch_Update(gX_RendererRaymarch *rm) {
         rm->shader.locationsLoaded = true;
     }
 
+    //ai: GX-I111 — fail-hook probe for the candidate reload transaction.
+    {
+        static gX_I1 definesFlipped = 0;
+        if (getenv("GX_T_RAYMARCH_DEFINES_FLIP") && !definesFlipped
+            && maindata.frameCount >= 5
+            && rm->shader.shader.loadingState.loaded) {
+            gX_I1 before = gX_RendererRaymarch_Defines_Get(rm, "CF_HSV");
+            gX_RendererRaymarch_Defines_Set(rm, "CF_HSV", !before);
+            gX_TraceLog(gX_LOG_NOTICE,
+                "RAYMARCH_DEFINES_FLIP: requested=%d admitted=%d id=%u",
+                (gX_I32)!before,
+                (gX_I32)gX_RendererRaymarch_Defines_Get(rm, "CF_HSV"),
+                rm->shader.shader.shader.id);
+            definesFlipped = 1;
+        }
+    }
+
     //ai: exercise real editor-style preset resets with live shader/cache/query resources.
     {
         static gX_I32 presetIndex = 0;
@@ -2507,12 +2524,11 @@ gX_I0 gX_RendererRaymarch_Preset_Save(gX_RendererRaymarch *rm, const gX_I8 *path
     gX_TRACELOG_EPILOGUE("RENDERER_RM: Saving done")
 }
 
-//opencode: unload + reload shader wrapper (hot-reload)
-gX_I0 gX_RendererRaymarch_Shader_Reload(gX_RendererRaymarch *rm) {
-    gX_Shader_Wrapper_Unload(&rm->shader.shader);
-    rm->shader.shader.loadingState.load = true;
-    rm->shader.shader.loadingState.loadAsap = true;
-    rm->shader.locationsLoaded = false;
+//opencode: candidate reload; a failed build keeps the admitted program.
+gX_I1 gX_RendererRaymarch_Shader_Reload(gX_RendererRaymarch *rm) {
+    gX_I1 reloaded = gX_Shader_Wrapper_Reload(&rm->shader.shader);
+    if (reloaded) rm->shader.locationsLoaded = false;
+    return reloaded;
 }
 
 //opencode: compile-time feature toggles for the editor panel — edit the
@@ -2538,8 +2554,9 @@ gX_I0 gX_RendererRaymarch_Defines_Set(gX_RendererRaymarch *rm,
     if (!at) return;
     at += strlen((const char *)pattern);
     if (*at == (value ? '1' : '0')) return;
+    gX_I8 previous = *at;
     *at = value ? '1' : '0';
-    gX_RendererRaymarch_Shader_Reload(rm);
+    if (!gX_RendererRaymarch_Shader_Reload(rm)) *at = previous;
 }
 
 //opencode: cubemap face draw callback — renders raymarch terrain for one face

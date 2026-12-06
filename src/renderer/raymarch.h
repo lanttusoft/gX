@@ -492,7 +492,7 @@ gX_I1 gX_RendererRaymarch_Defines_Get(gX_RendererRaymarch *rm,
 gX_I0 gX_RendererRaymarch_Defines_Set(gX_RendererRaymarch *rm,
     const gX_I8 *name, gX_I1 value);
 
-gX_I0 gX_RendererRaymarch_Shader_Reload(gX_RendererRaymarch *rm);
+gX_I1 gX_RendererRaymarch_Shader_Reload(gX_RendererRaymarch *rm);
 
 gX_I0 gX_RendererRaymarch_Update(gX_RendererRaymarch *rm);
 gX_I0 gX_RendererRaymarch_DrawTo(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT);

@@ -2607,6 +2607,12 @@ gl-legacy-native-check: all
 	@echo "== [gX CI] native GL 3.x certification =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gl_legacy_native_check.py
 
+#ai: GX-I111 — candidate reload keeps the last-good raymarch program.
+.PHONY: raymarch-reload-check
+raymarch-reload-check: all
+	@echo "== [gX CI] raymarch reload transaction =="
+	python3 scripts/raymarch_reload_check.py
+
 #ai: display-free image statistics module and known-answer controls.
 .PHONY: image-stats-check
 image-stats-check:

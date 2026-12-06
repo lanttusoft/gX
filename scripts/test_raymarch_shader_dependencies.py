@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SHADER = ROOT / "resources/shader/raymarch_new.frag"
 PREPROCESSOR = ROOT / "src/common/shader_compiler.c"
 FEATURE_GATE = ROOT / "scripts/gfx_raymarch_features.py"
+SHADER_WRAPPER = ROOT / "src/wrappers/shader.c"
+RAYMARCH = ROOT / "src/renderer/raymarch.c"
 
 
 class RaymarchShaderDependencyContract(unittest.TestCase):
@@ -37,6 +39,18 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
         self.assertIn("#if CF_FBMNOISE3D", self.terrain)
         self.assertIn("rmPNoise(uv, int(terrainParameters.z))", self.terrain)
         self.assertGreaterEqual(self.terrain.count("#endif"), 2)
+
+    def test_reload_keeps_last_good_on_candidate_failure(self):
+        wrapper = SHADER_WRAPPER.read_text()
+        raymarch = RAYMARCH.read_text()
+        for token in ("gX_Shader_Wrapper_Reload",
+                      "SHADER_RELOAD: forced rejection",
+                      "SHADER_RELOAD: candidate rejected",
+                      "SHADER_RELOAD: swapped id="):
+            self.assertIn(token, wrapper)
+        self.assertIn("if (!gX_RendererRaymarch_Shader_Reload(rm)) *at = previous;",
+                      raymarch)
+        self.assertIn("GX_T_RAYMARCH_DEFINES_FLIP", raymarch)
 
     def test_vegetation_only_permutation_is_compiled(self):
         gate = FEATURE_GATE.read_text()
