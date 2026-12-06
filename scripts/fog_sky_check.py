@@ -63,6 +63,8 @@ BASE = {
     "GX_T_FRUSTUM": "0",
     "GX_T_VIGNETTE": "0",
     "GX_T_DITHER_MODE": "0",
+    #ai: diff-based fixed-repeat audit; the showcase HUD carries live fps glyphs.
+    "GX_T_HUD": "0",
     "GX_TONEMAP_TRACE": "1",
 }
 

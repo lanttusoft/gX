@@ -36,6 +36,11 @@ class SkyFogFreshnessContract(unittest.TestCase):
         self.assertIn("GX_T_SKY_LUT_TOKEN_LEGACY", DRAW)
         self.assertIn("gfx_sky_state_token", DRAW)
 
+    def test_fog_sky_repeat_disables_the_live_hud(self):
+        gate = (ROOT / "scripts/fog_sky_check.py").read_text()
+        self.assertIn('"GX_T_HUD": "0"', gate)
+        self.assertIn("diff-based fixed-repeat audit", gate)
+
     def test_file_sky_resolved_identity(self):
         gfx_h = (ROOT / "src/renderer/gfx.h").read_text()
         schema = (ROOT / "src/renderer/gfx/schema.c").read_text()
