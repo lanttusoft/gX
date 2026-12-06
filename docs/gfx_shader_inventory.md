@@ -20,9 +20,9 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `common/sdf_deform.glsl` | common | include | — | shared SDF space deformation utilities | — | include:raymarch_new.frag |
 | `common/sdf_ops.glsl` | common | include | — | shared SDF boolean operations and domain repetition | — | include:raymarch_new.frag |
 | `common/shadow.glsl` | common | include | — | shared shadow mapping - PCSS (Percentage-Closer Soft Shadows) + PCF fallback. | — | scripts/csm_contract_check.py, scripts/cubemap_geometry_check.py, scripts/oracle_cpu_path.py, include:gfx_terrain_depth.frag, include:standard.frag |
-| `debug_normals.frag` | debug | fragment | 330 | debug normal lines fragment shader - just outputs the line color. | — | src/renderer/gfx/update.c |
-| `debug_normals.geom` | debug | geometry | 330 | debug normal/tangent lines geometry shader. | — | src/renderer/gfx/update.c |
-| `debug_normals.vert` | debug | vertex | 330 | debug normal lines vertex shader - pass through for geometry shader. | — | src/renderer/gfx/update.c |
+| `debug_normals.frag` | debug | fragment | 330 | debug normal lines fragment shader - just outputs the line color. | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/update.c |
+| `debug_normals.geom` | debug | geometry | 330 | debug normal/tangent lines geometry shader. | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/update.c |
+| `debug_normals.vert` | debug | vertex | 330 | debug normal lines vertex shader - pass through for geometry shader. | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/update.c |
 | `diffuse.frag` | core | fragment | 330 | from vertex shader | — | src/resource/loaddefaults.c |
 | `diffuse.vert` | core | vertex | 330 | from vertex data | — | src/resource/loaddefaults.c |
 | `fractal.frag` | legacy/raymarch | fragment | 330 | modified from bg.frag | fractal_math.glsl | src/renderer/fractal.c |
@@ -57,7 +57,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `gfx_ibl_brdf.frag` | gfx | fragment | 330 | split-sum BRDF integration LUT — independent gX implementation of | — | scripts/test_ibl_brdf_roughness_contract.py, src/renderer/gfx/load.c |
 | `gfx_ibl_irradiance.frag` | gfx | fragment | 330 | diffuse irradiance convolution — independent gX hemisphere | — | scripts/test_ibl_face_mapping.py, src/renderer/gfx/load.c |
 | `gfx_ibl_prefilter.frag` | gfx | fragment | 330 | roughness-prefiltered environment — independent gX GGX | — | scripts/test_ibl_face_mapping.py, src/renderer/gfx/load.c |
-| `gfx_interlace.frag` | gfx | fragment | 330 | — | — | src/renderer/gfx/load.c |
+| `gfx_interlace.frag` | gfx | fragment | 330 | — | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/load.c |
 | `gfx_lensflare.frag` | gfx | fragment | 330 | procedural lens flare - bounded elements on the fixed sun->screen-center | — | gates.toml, scripts/lensflare_shape_check.py, scripts/test_hdr_mip_freshness_contract.py |
 | `gfx_luminance.frag` | gfx | fragment | 330 | v0.3-M1 - luminance downsample for auto-exposure. Renders the HDR | — | gates.toml, scripts/test_hdr_mip_freshness_contract.py, src/renderer/gfx/load.c |
 | `gfx_mirror_feedback.frag` | gfx | fragment | 330 | mirror feedback — fresh bounce to history with energy decay. | — | src/renderer/gfx/load.c |
@@ -168,7 +168,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `sdfmag.frag` | core | fragment | 330 | — | — | src/gui/gui.c, src/gui/templates/templates.c |
 | `simple2.frag` | core | fragment | 330 | — | — | src/renderer/clock.c |
 | `simple2.vert` | core | vertex | 330 | — | — | src/renderer/clock.c |
-| `sky.frag` | legacy/raymarch | fragment | 330 | — | — | src/renderer/gfx/draw.c, src/wrappers/shader.c |
+| `sky.frag` | legacy/raymarch | fragment | 330 | — | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/draw.c, src/wrappers/shader.c |
 | `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | gates.toml, scripts/test_fog_lut_contract.py, src/renderer/gfx.c |
 | `standard.frag` | gfx | fragment | 330 | primary fragment shader - full PBR lighting body ported from gfx.frag | common/fog.glsl, common/shadow.glsl | gates.toml, scripts/bake_lightmap.py, scripts/compute_feature_check.py |
 | `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | gates.toml, scripts/gfx_obvious_audit.py, scripts/lightmap_check.py |
