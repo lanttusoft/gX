@@ -50,7 +50,8 @@ class ProgramSamplerContract(unittest.TestCase):
         for token in ("terrain_capture", "GX_T_SAMPLER_AUDIT_FRAME",
                       "owned_fixture", '"terrainDetailMap": 25',
                       '"terrainAlbedoMap": 28', '"lightGridTex": 29',
-                      "terrain detail shares the Forward+ grid unit"):
+                      "terrain detail shares the Forward+ grid unit",
+                      "GX_NO_CLUSTER", "PROGRAM_SAMPLER_CLUSTER_OFF"):
             self.assertIn(token, self.check)
 
     def test_dump_is_deferred_and_lean_safe(self):

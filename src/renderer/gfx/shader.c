@@ -1475,6 +1475,16 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             gX_Shader_GetLocation(shader->shader, "clusteredEnabled"),
             gfx->state.ENABLE_CLUSTERED ? 1 : 0);
     } else {
+        gX_Texture fallback = {0};
+        fallback.id = gX_RendererGFX_LightClusters_Fallback(gfx);
+        if (fallback.id > 0) {
+            gX_Shader_SetValue_TextureSlot(shader->shader,
+                gX_Shader_GetLocation(shader->shader, "lightGridTex"),
+                fallback, 29);
+        } else {
+            gX_RHI_UniformInt(gX_Shader_GetLocation(shader->shader,
+                "lightGridTex"), 29);
+        }
         gX_Shader_SetValue_Int(shader->shader,
             gX_Shader_GetLocation(shader->shader, "clusteredEnabled"), 0);
     }

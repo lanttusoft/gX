@@ -307,17 +307,27 @@ gX_I1 gX_RHI_ReadPixelsChecked(gX_U32 readFbo, gX_I1 colorRead,
 #endif
     gX_RHI_FBO prevRead = gX_RHI_GetReadFBOResolved();
     GLint packAlign = 4, rowLength = 0, skipRows = 0, skipPixels = 0;
-    GLint packBuffer = 0, readBuffer = 0;
+    GLint packBuffer = 0, prevReadBuffer = 0;
     glGetIntegerv(GL_PACK_ALIGNMENT, &packAlign);
     glGetIntegerv(GL_PACK_ROW_LENGTH, &rowLength);
     glGetIntegerv(GL_PACK_SKIP_ROWS, &skipRows);
     glGetIntegerv(GL_PACK_SKIP_PIXELS, &skipPixels);
     glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &packBuffer);
-    if (colorRead) glGetIntegerv(GL_READ_BUFFER, &readBuffer);
+    if (colorRead) glGetIntegerv(GL_READ_BUFFER, &prevReadBuffer);
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
     gX_RHI_BindReadFBO(readFbo);
-    if (colorRead && readFbo != 0) glReadBuffer(GL_COLOR_ATTACHMENT0);
-    gX_I1 complete = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)
-        == GL_FRAMEBUFFER_COMPLETE;
+    GLint actualRead = -1;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &actualRead);
+    gX_I1 bindOk = (actualRead == (GLint)readFbo)
+        && (gX_RHI_GetError() == gX_RHI_NO_ERROR);
+    GLint sourceReadBuffer = prevReadBuffer;
+    if (bindOk && colorRead && readFbo != prevRead)
+        glGetIntegerv(GL_READ_BUFFER, &sourceReadBuffer);
+    if (bindOk && colorRead && readFbo != 0)
+        glReadBuffer(GL_COLOR_ATTACHMENT0);
+    gX_I1 complete = bindOk
+        && glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)
+            == GL_FRAMEBUFFER_COMPLETE;
     gX_I1 ok = 0;
     if (complete) {
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -335,10 +345,12 @@ gX_I1 gX_RHI_ReadPixelsChecked(gX_U32 readFbo, gX_I1 colorRead,
     glPixelStorei(GL_PACK_SKIP_ROWS, skipRows);
     glPixelStorei(GL_PACK_SKIP_PIXELS, skipPixels);
     gX_RHI_Buffer_Bind(GL_PIXEL_PACK_BUFFER, (gX_U32)packBuffer);
-    //ai: restore the previous read FBO before its read buffer; GL_BACK is
-    //    only valid while the default framebuffer is bound.
+    //ai: restore the source selector while its FBO is still bound, then the
+    //    previous FBO and its selector. GL_BACK is only valid on FBO 0.
+    if (bindOk && colorRead && readFbo != prevRead)
+        glReadBuffer((GLenum)sourceReadBuffer);
     gX_RHI_BindReadFBO((gX_U32)prevRead);
-    if (colorRead) glReadBuffer((GLenum)readBuffer);
+    if (colorRead) glReadBuffer((GLenum)prevReadBuffer);
     if (getenv("GX_T_READBACK_TRACE") || !ok)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "READBACK: fbo=%u color=%d w=%u h=%u accepted=%d",

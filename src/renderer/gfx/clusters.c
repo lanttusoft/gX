@@ -458,6 +458,23 @@ gX_I0 gX_RendererGFX_LightClusters_Init(gX_RendererGFX *gfx)
 //opencode: cluster resources are created independently of render textures, so
 //   their teardown is explicit and idempotent. This permits a renderer reload
 //   in one live GL context without retaining the grid, SSBOs, or cull program.
+gX_U32 gX_RendererGFX_LightClusters_Fallback(gX_RendererGFX *gfx)
+{
+    if (!gfx) return 0;
+    if (gfx->clusters.fallbackGridTex > 0)
+        return gfx->clusters.fallbackGridTex;
+    gfx->clusters.fallbackGridTex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D,
+        "gfx_cluster_fallback");
+    if (gfx->clusters.fallbackGridTex == 0) return 0;
+    gX_RHI_Tex_Bind(gfx->clusters.fallbackGridTex, gX_RHI_TEXTURE_2D);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32UI, 1, 1, 0,
+        GL_RG_INTEGER, GL_UNSIGNED_INT, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gX_RHI_Tex_Bind(0, gX_RHI_TEXTURE_2D);
+    return gfx->clusters.fallbackGridTex;
+}
+
 gX_I0 gX_RendererGFX_LightClusters_Unload(gX_RendererGFX *gfx)
 {
 #ifdef GX_COMPUTE
@@ -476,6 +493,9 @@ gX_I0 gX_RendererGFX_LightClusters_Unload(gX_RendererGFX *gfx)
 #endif
     if (gfx->clusters.gridTex > 0) {
         gX_RHI_Tex_Delete(gfx->clusters.gridTex);
+    }
+    if (gfx->clusters.fallbackGridTex > 0) {
+        gX_RHI_Tex_Delete(gfx->clusters.fallbackGridTex);
     }
     memset(&gfx->clusters, 0, sizeof(gfx->clusters));
 }

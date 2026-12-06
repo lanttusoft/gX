@@ -123,7 +123,8 @@ class DrawAcceptanceContract(unittest.TestCase):
         state = (ROOT / "src/rhi/rhi_state.c").read_text()
         for token in ("gX_RHI_ReadPixelsChecked", "GX_T_READBACK_PACK_POISON",
                       "GL_PACK_ROW_LENGTH", "GL_PACK_SKIP_PIXELS",
-                      "READBACK: fbo=", "gX_RHI_ReadPixelsDoneFlag"):
+                      "READBACK: fbo=", "gX_RHI_ReadPixelsDoneFlag",
+                      "actualRead == (GLint)readFbo", "sourceReadBuffer"):
             self.assertIn(token, state)
         for token in ("readback_poison", "inherited pack state changed",
                       "readback_fail", "failed readback still wrote"):

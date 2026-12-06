@@ -63,7 +63,7 @@ EXPECTED_UNITS = {
 }
 
 
-def capture(run):
+def capture(run, cluster_off=False):
     preset = water_refraction_check.scene()
     preset["state"].update({
         "ENABLE_WATER": True,
@@ -83,6 +83,7 @@ def capture(run):
         "GX_T_BLOOM": "0",
         "GX_T_TAA": "0",
         "GX_T_SSAO": "0",
+        **({"GX_NO_CLUSTER": "1"} if cluster_off else {}),
     }, clean=True)
     result = audit.run_scene(
         "--gfx", environment, width=640, height=480, fps=None, frames=12,
@@ -171,6 +172,9 @@ def main():
         terrain_log = terrain_capture(run)
         (run / "terrain.log").write_text(terrain_log)
         terrain_programs = parse(terrain_log)
+        cluster_log = capture(run, cluster_off=True)
+        (run / "cluster_off.log").write_text(cluster_log)
+        cluster_programs = parse(cluster_log)
         for label, required in REQUIRED.items():
             if label not in programs:
                 raise RuntimeError(f"{label}: no linked-program sampler trace")
@@ -198,6 +202,12 @@ def main():
         if terrain["terrainDetailMap"] < 0 or terrain["terrainDetailMap"] > MAX_UNIT:
             raise RuntimeError(
                 f"terrain detail unit out of range {terrain['terrainDetailMap']}")
+        cluster = {name: unit for name, unit, _type
+                   in cluster_programs.get("standard.frag", [])}
+        if cluster.get("lightGridTex") != 29:
+            raise RuntimeError(
+                "cluster-off standard lightGridTex unit "
+                f"{cluster.get('lightGridTex')} != 29")
         total = sum(len(entries) for entries in programs.values())
         print("PROGRAM_SAMPLER: PASS "
               f"programs={sorted(programs)} samplers={total} "
@@ -206,6 +216,7 @@ def main():
               f"detail={terrain['terrainDetailMap']} "
               f"albedo={terrain['terrainAlbedoMap']} "
               f"grid={terrain['lightGridTex']}")
+        print("PROGRAM_SAMPLER_CLUSTER_OFF: PASS grid=29")
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f"PROGRAM_SAMPLER: FAIL — {error}", file=sys.stderr)

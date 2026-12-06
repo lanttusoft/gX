@@ -49,6 +49,9 @@ typedef struct gX_RendererGFX_LightClusters {
     gX_I1   inited;
     gX_I1   gridValid;
     gX_U32  gridTex;
+    //ai: GX-I111 — typed 1x1 RG32UI fallback for a cold clustering-off
+    //    standard program; keeps unit 29 off the active 2D samplers.
+    gX_U32  fallbackGridTex;
     gX_I32  tilesX;
     gX_I32  tilesY;
     //opencode: v0.5.0 — 64-bit tile mask (RG32UI lo/hi words): bit i = light
@@ -74,5 +77,6 @@ typedef struct gX_RendererGFX_LightClusters {
 gX_I0 gX_RendererGFX_LightClusters_Init(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_LightClusters_Unload(gX_RendererGFX *gfx);
+gX_U32 gX_RendererGFX_LightClusters_Fallback(gX_RendererGFX *gfx);
 
 #endif //GX_GFX_CLUSTERS_H
