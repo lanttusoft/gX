@@ -635,7 +635,7 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
         && (failSlot < 0 || failSlot == (gX_I32)lightIdx);
     gfx->shadowState.pointFrame[lightIdx] = 0;
 
-    gX_U32 prevFbo = gX_RHI_GetDrawFBO();
+    gX_U32 prevFbo = gX_RHI_GetDrawFBOResolved();
     gX_RHI_UnbindFBO();
 
     // Save OpenGL state that we will modify

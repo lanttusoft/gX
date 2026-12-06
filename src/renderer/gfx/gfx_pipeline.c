@@ -1536,7 +1536,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
                 gX_RHI_BindDrawFBO(outTgt->id);
                 gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                gX_I1 bindOk = gX_RHI_GetReadFBO() == srcId
+                gX_I1 bindOk = gX_RHI_GetReadFBOResolved() == srcId
                     && gX_RHI_GetDrawFBOActual() == outTgt->id;
                 gX_I1 complete = gX_RHI_FBO_IsComplete();
                 gX_RHI_Blit(srcId, outTgt->id, 0, 0, srcW, srcH, 0, 0,

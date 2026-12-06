@@ -39,6 +39,7 @@ GFX_PIPELINE = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
 DOF = (ROOT / "src/renderer/gfx/dof.c").read_text()
 CONTACT = (ROOT / "src/renderer/gfx/contact.c").read_text()
 WATER = (ROOT / "src/renderer/water.c").read_text()
+CUBEMAP = (ROOT / "src/renderer/cubemap.c").read_text()
 TERRAIN = (ROOT / "src/renderer/gfx/terrain.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
@@ -61,6 +62,16 @@ class RhiBoundaryContract(unittest.TestCase):
         cls.shader = GFX_SHADER.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.gates = GATES.read_text()
+
+    def test_core_split_binding_restores_use_resolved_getters(self):
+        self.assertIn("gX_RHI_GetReadFBOResolved() == srcId",
+                      GFX_PIPELINE)
+        self.assertIn("gX_RHI_GetDrawFBOActual() == prevFbo", CUBEMAP)
+        self.assertIn("gX_RHI_FBO savedFbo = gX_RHI_GetDrawFBOResolved()",
+                      UPDATE)
+        self.assertIn("gX_RHI_GetDrawFBOActual() == savedFbo", UPDATE)
+        self.assertIn("gX_U32 prevFbo = gX_RHI_GetDrawFBOResolved()",
+                      GFX_DRAW)
 
     def test_diagnostic_readbacks_use_checked_helper(self):
         for name, source in (("dof", DOF), ("contact", CONTACT),

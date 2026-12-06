@@ -1642,7 +1642,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gX_RHI_GetIntegerv(gX_RHI_VIEWPORT, savedVp);
         gX_RHI_GetIntegerv(gX_RHI_ACTIVE_TEXTURE, &savedTexUnit);
         gX_RHI_GetIntegerv(gX_RHI_CURRENT_PROGRAM, &savedProg);
-        gX_RHI_FBO savedFbo = gX_RHI_GetDrawFBO();
+        gX_RHI_FBO savedFbo = gX_RHI_GetDrawFBOResolved();
         gX_Matrix savedProjection = gX_RHI_Matrix_GetProjection();
         gX_Matrix savedModelview = gX_RHI_Matrix_GetModelview();
         gX_I32 savedDrawBuffer = 0;
@@ -1990,7 +1990,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "IBL_STATE: draw=%d/%d read=%d/%d fbo=%d seamless=%d",
                 savedDrawBuffer, nowDraw, savedReadBuffer, nowRead,
-                gX_RHI_GetDrawFBO() == savedFbo ? 1 : 0,
+                gX_RHI_GetDrawFBOActual() == savedFbo ? 1 : 0,
                 gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS)
                     == iblBeforeState.seamlessEnabled ? 1 : 0);
         }

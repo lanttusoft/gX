@@ -192,7 +192,7 @@ cleanup:
         gX_GL_State_Save(&afterState);
         gX_Matrix nowModelview = gX_RHI_Matrix_GetModelview();
         gX_Matrix nowProjection = gX_RHI_Matrix_GetProjection();
-        gX_I1 fboOk = gX_RHI_GetDrawFBO() == prevFbo;
+        gX_I1 fboOk = gX_RHI_GetDrawFBOActual() == prevFbo;
         gX_I1 seamlessOk = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS)
             == prevSeamless;
         gX_I1 rhiOk = memcmp(&nowModelview, &prevRhiModelview, sizeof(gX_Matrix)) == 0
@@ -307,7 +307,7 @@ cleanup:
         gX_GL_State_Save(&afterState);
         gX_Matrix nowModelview = gX_RHI_Matrix_GetModelview();
         gX_Matrix nowProjection = gX_RHI_Matrix_GetProjection();
-        gX_I1 fboOk = gX_RHI_GetDrawFBO() == prevFbo;
+        gX_I1 fboOk = gX_RHI_GetDrawFBOActual() == prevFbo;
         gX_I1 seamlessOk = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS)
             == prevSeamless;
         gX_I1 rhiOk = memcmp(&nowModelview, &prevRhiModelview, sizeof(gX_Matrix)) == 0
