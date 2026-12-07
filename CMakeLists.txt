@@ -262,6 +262,7 @@ set(GX_SOURCES
     src/tools/imgui/imgui_widgets.cpp
     src/tools/imgui/rlImGui.cpp
     src/tools/imgui/imgui_gx.cpp
+    src/tools/imgui/imgui_property.cpp
     src/tools/editor/editor.cpp
     src/tools/editor/editor_closeguard.c
     src/tools/editor/editor_commands.c
@@ -785,6 +786,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/tools/imgui/imgui.cpp src/tools/imgui/imgui_draw.cpp
         src/tools/imgui/imgui_tables.cpp src/tools/imgui/imgui_widgets.cpp
         src/tools/imgui/rlImGui.cpp src/tools/imgui/imgui_gx.cpp
+        src/tools/imgui/imgui_property.cpp
         #ai: GUI/theme editors are pointer-driven tool UIs; Release favors
         #   size for the same reason as gfx_editor.cpp.
         src/tools/editor/editor.cpp src/tools/editor/editor_picker.cpp

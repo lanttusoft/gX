@@ -12,6 +12,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "src/tools/tools_ui.h"
 SOURCE = ROOT / "src/tools/tools_ui.cpp"
+PROPERTY_HEADER = ROOT / "src/tools/imgui/imgui_property.h"
+PROPERTY_SOURCE = ROOT / "src/tools/imgui/imgui_property.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 EDITORS = [
     ROOT / "src/tools/background/background_editor.cpp",
@@ -28,6 +30,8 @@ class ToolsUIContract(unittest.TestCase):
     def setUpClass(cls):
         cls.header = HEADER.read_text()
         cls.source = SOURCE.read_text()
+        cls.property_header = PROPERTY_HEADER.read_text()
+        cls.property_source = PROPERTY_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.editors = {path: path.read_text() for path in EDITORS}
 
@@ -40,6 +44,28 @@ class ToolsUIContract(unittest.TestCase):
         self.assertIn("ImGui::Selectable((const char *)names[i])", self.source)
         self.assertIn("vsnprintf(buffer", self.source)
         self.assertIn("src/tools/tools_ui.cpp", self.cmake)
+
+    def test_typed_property_layer_is_shared(self):
+        for token in ("gX_Tools_UI_Form_Begin", "gX_Tools_UI_Section_Begin",
+                      "gX_Tools_UI_RowFloat", "gX_Tools_UI_RowFloatDrag",
+                      "gX_Tools_UI_RowBool", "GX_T_UI_TRACE"):
+            self.assertIn(token, self.property_header)
+            self.assertIn(token, self.property_source)
+        for token in ("UI_FORM:", "UI_SECTION:", "UI_ROW:",
+                      "BeginPopupContextItem", "CollapsingHeader"):
+            self.assertIn(token, self.property_source)
+        self.assertGreaterEqual(
+            self.cmake.count("src/tools/imgui/imgui_property.cpp"), 2)
+
+    def test_sky_editor_uses_typed_rows(self):
+        source = self.editors[ROOT / "src/tools/sky/sky_editor.cpp"]
+        self.assertIn('#include "../imgui/imgui_property.h"', source)
+        for token in ("gX_Tools_UI_Form_Begin", "gX_Tools_UI_Section_Begin",
+                      "gX_Tools_UI_RowFloat", "gX_Tools_UI_RowBool"):
+            self.assertIn(token, source)
+        for token in ('SliderFloat("density"', 'SliderFloat("hue"',
+                      'Checkbox("show helpers'):
+            self.assertNotIn(token, source)
 
     def test_editors_use_the_helpers(self):
         for path, source in self.editors.items():

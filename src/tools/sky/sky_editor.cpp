@@ -38,6 +38,7 @@
 #include "raymath.h"
 
 #include "../imgui/imgui.h"
+#include "../imgui/imgui_property.h"
 #include "../tools_ui.h"
 #include "../tools_ui_scale.h"
 
@@ -158,26 +159,64 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
             ImGui::Text("sun elev %.2f", Skye_SunElevation());
 
             // ---- look parameters ----
-            ImGui::SeparatorText("sky look");
-            ImGui::SliderFloat("density", &sky->skyDensity, 0.0f, 3.0f);
-            ImGui::SliderFloat("hue", &sky->skyHue, -1.0f, 1.0f);
-            ImGui::SliderFloat("horizon glow", &sky->horizonGlow, 0.0f, 3.0f);
-            ImGui::SliderFloat("contrast", &sky->skyContrast, 0.5f, 2.5f);
-            ImGui::SliderFloat("altitude (km)", &sky->altitude, 0.0f, 5.0f);
-            ImGui::SliderFloat("turbidity", &sky->turbidity, 1.0f, 10.0f);
-            ImGui::SliderFloat("sun disk size", &sky->sunDiskSize, 100.0f, 2000.0f, "%.0f");
-            ImGui::SliderFloat("sun intensity", &sky->sunDiskIntensity, 0.0f, 10.0f);
-
-            ImGui::SeparatorText("stars + moon");
-            ImGui::SliderFloat("star density", &sky->starDensity, 0.0f, 3.0f);
-            ImGui::SliderFloat("star brightness", &sky->starBrightness, 0.0f, 3.0f);
-            ImGui::SliderFloat("twinkle speed", &sky->starTwinkleSpeed, 0.0f, 5.0f);
-            ImGui::SliderFloat("moon size", &sky->moonSize, 100.0f, 2000.0f, "%.0f");
-            ImGui::SliderFloat("moon brightness", &sky->moonBrightness, 0.0f, 2.0f);
-            bool helpers = sky->showHelpers != 0;
-            if (ImGui::Checkbox("show helpers (horizon/grid/orbits)", &helpers)) {
-                sky->showHelpers = helpers ? 1 : 0;
+            //ai: GX-I193 — one typed form/section layer for the look rows.
+            gX_Tools_UI_SetTier(GX_TOOLS_UI_TIER_EXPERT);
+            gX_F32 labelWidth = 150.0f * gX_Tools_UI_Scale();
+            gX_F32 controlWidth = ImGui::GetContentRegionAvail().x
+                - labelWidth - 8.0f * gX_Tools_UI_Scale();
+            if (controlWidth < 80.0f) controlWidth = 80.0f;
+            gX_Tools_UI_Form_Begin("sky.form", labelWidth, controlWidth);
+            if (gX_Tools_UI_Section_Begin("sky.look", "sky look",
+                    GX_TOOLS_UI_TIER_EXPERT, 1)) {
+                gX_Tools_UI_RowFloat("density", "density",
+                    &sky->skyDensity, 0.0f, 3.0f, "%.3f", 1.0f,
+                    "Atmospheric density");
+                gX_Tools_UI_RowFloat("hue", "hue",
+                    &sky->skyHue, -1.0f, 1.0f, "%.3f", 0.0f,
+                    "Sky color hue shift");
+                gX_Tools_UI_RowFloat("horizon_glow", "horizon glow",
+                    &sky->horizonGlow, 0.0f, 3.0f, "%.3f", 1.0f,
+                    "Horizon glow strength");
+                gX_Tools_UI_RowFloat("contrast", "contrast",
+                    &sky->skyContrast, 0.5f, 2.5f, "%.3f", 1.8f,
+                    "Gradient contrast");
+                gX_Tools_UI_RowFloat("altitude", "altitude (km)",
+                    &sky->altitude, 0.0f, 5.0f, "%.3f", 0.0f,
+                    "Observer altitude in kilometres");
+                gX_Tools_UI_RowFloat("turbidity", "turbidity",
+                    &sky->turbidity, 1.0f, 10.0f, "%.3f", 3.0f,
+                    "Atmospheric turbidity");
+                gX_Tools_UI_RowFloat("sun_disk_size", "sun disk size",
+                    &sky->sunDiskSize, 100.0f, 2000.0f, "%.0f", 800.0f,
+                    "Sun disk angular size");
+                gX_Tools_UI_RowFloat("sun_intensity", "sun intensity",
+                    &sky->sunDiskIntensity, 0.0f, 10.0f, "%.3f", 3.0f,
+                    "Sun disk intensity");
+                gX_Tools_UI_Section_End();
             }
+            if (gX_Tools_UI_Section_Begin("sky.stars", "stars + moon",
+                    GX_TOOLS_UI_TIER_EXPERT, 1)) {
+                gX_Tools_UI_RowFloat("star_density", "star density",
+                    &sky->starDensity, 0.0f, 3.0f, "%.3f", 1.0f,
+                    "Starfield density");
+                gX_Tools_UI_RowFloat("star_brightness", "star brightness",
+                    &sky->starBrightness, 0.0f, 3.0f, "%.3f", 1.0f,
+                    "Star brightness");
+                gX_Tools_UI_RowFloat("twinkle_speed", "twinkle speed",
+                    &sky->starTwinkleSpeed, 0.0f, 5.0f, "%.3f", 1.0f,
+                    "Star twinkle animation speed");
+                gX_Tools_UI_RowFloat("moon_size", "moon size",
+                    &sky->moonSize, 100.0f, 2000.0f, "%.0f", 700.0f,
+                    "Moon disk angular size");
+                gX_Tools_UI_RowFloat("moon_brightness", "moon brightness",
+                    &sky->moonBrightness, 0.0f, 2.0f, "%.3f", 0.5f,
+                    "Moon brightness");
+                gX_Tools_UI_RowBool("show_helpers",
+                    "show helpers (horizon/grid/orbits)", &sky->showHelpers,
+                    0, "Draw the horizon, grid and orbit helpers");
+                gX_Tools_UI_Section_End();
+            }
+            gX_Tools_UI_Form_End();
 
             // ---- preset files ----
             ImGui::SeparatorText("presets (" GX_SKYE_DIR ")");

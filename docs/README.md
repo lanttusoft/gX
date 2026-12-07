@@ -211,6 +211,8 @@ Start here:
 - [gX — editors and tooling surfaces](editors.md)
 - [Editor framework proposal](editor_framework.md) — command registry, shared
   picker, documents, panel registry and input ownership (GX-I043).
+- [ImGui UI component layer](imgui_ui_framework.md) — typed property rows,
+  sections, forms, tiers and the `GX_T_UI_TRACE` geometry contract (GX-I193).
 - [GFX editor rework](gfx_editor_rework.md) — hierarchy, identity, showcase and
   accessibility phases.
 - [GFX editor Basic mode](gfx_basic_mode.md) — task contract, reflection mode

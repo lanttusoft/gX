@@ -7,7 +7,9 @@
 #   (GX_TOOLS_OPEN + the CLI flag), the opener routes to the sky scene, the
 #   panel traces its draw, and the unknown-value hint stays honest. The
 #   preset round trip + the shipped sample load in --test-only (sky tests).
+import math
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +40,96 @@ def run(args, env):
     return subprocess.run([str(BIN), *args], cwd=str(ROOT), env=env,
                           capture_output=True, text=True, timeout=TIMEOUT)
 
+TRACE_FORM = re.compile(
+    r"UI_FORM: id=(\S+) label=([-\d.]+) control=([-\d.]+) "
+    r"window=([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)")
+TRACE_SECTION = re.compile(
+    r'UI_SECTION: id=(\S+) label="([^"]*)" tier=(\d+) open=(\d+)')
+TRACE_ROW = re.compile(
+    r'UI_ROW: section=(\S+) id=(\S+) kind=(\S+) label="([^"]*)" '
+    r'value=([-0-9.eE+]+) changed=(\d+) reset=(\d+) hovered=(\d+) '
+    r'active=(\d+) rect=([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)')
+
+EXPECTED_ROWS = {
+    "sky.look": ("density", "hue", "horizon_glow", "contrast", "altitude",
+                 "turbidity", "sun_disk_size", "sun_intensity"),
+    "sky.stars": ("star_density", "star_brightness", "twinkle_speed",
+                  "moon_size", "moon_brightness", "show_helpers"),
+}
+
+
+def parse_trace(log):
+    form = None
+    sections = {}
+    rows = {}
+    for line in log.splitlines():
+        match = TRACE_FORM.search(line)
+        if match:
+            form = tuple(float(match.group(i)) for i in range(4, 8))
+            continue
+        match = TRACE_SECTION.search(line)
+        if match:
+            sections[match.group(1)] = match
+            continue
+        match = TRACE_ROW.search(line)
+        if match:
+            rows[(match.group(1), match.group(2))] = match
+    return form, sections, rows
+
+
+def check_trace(log, scale, width, height):
+    form, sections, rows = parse_trace(log)
+    if form is None:
+        raise RuntimeError(f"scale {scale}: UI_FORM missing")
+    x0, y0, x1, y1 = form
+    if not (x1 > x0 and y1 > y0):
+        raise RuntimeError(f"scale {scale}: invalid form window {form}")
+    if x0 < 0 or y0 < 0 or x1 > width or y1 > height:
+        raise RuntimeError(
+            f"scale {scale}: form window {form} outside {width}x{height}")
+    if set(sections) != set(EXPECTED_ROWS):
+        raise RuntimeError(
+            f"scale {scale}: sections {sorted(sections)} != "
+            f"{sorted(EXPECTED_ROWS)}")
+    for section in EXPECTED_ROWS:
+        if sections[section].group(4) != "1":
+            raise RuntimeError(f"scale {scale}: section {section} closed")
+    expected_keys = {(section, row) for section, ids in EXPECTED_ROWS.items()
+                     for row in ids}
+    if set(rows) != expected_keys:
+        raise RuntimeError(
+            f"scale {scale}: rows {sorted(rows)} != {sorted(expected_keys)}")
+    for (section, row), match in rows.items():
+        kind = match.group(3)
+        label = match.group(4)
+        value = float(match.group(5))
+        changed = int(match.group(6))
+        reset = int(match.group(7))
+        rx0, ry0, rx1, ry1 = (float(match.group(i))
+                              for i in range(10, 14))
+        want_kind = "bool" if row == "show_helpers" else "float"
+        if kind != want_kind:
+            raise RuntimeError(
+                f"scale {scale}: {section}/{row} kind {kind} != {want_kind}")
+        if not label:
+            raise RuntimeError(f"scale {scale}: {section}/{row} empty label")
+        if not math.isfinite(value):
+            raise RuntimeError(f"scale {scale}: {section}/{row} non-finite")
+        if changed or reset:
+            raise RuntimeError(
+                f"scale {scale}: {section}/{row} changed={changed} "
+                f"reset={reset} in a static run")
+        if not (rx1 > rx0 and ry1 > ry0):
+            raise RuntimeError(
+                f"scale {scale}: {section}/{row} invalid rect")
+        #ai: the panel is scrollable; require the row width and top edge to
+        #    fit the window, while allowing the content to extend below it.
+        if rx0 < x0 - 1.0 or rx1 > x1 + 1.0 or ry0 < y0 - 1.0:
+            raise RuntimeError(
+                f"scale {scale}: {section}/{row} rect outside form "
+                f"window {form}")
+    return len(rows)
+
 
 def main():
     failures = []
@@ -67,11 +159,26 @@ def main():
     if "expects editor|theme|themlab|materials|shaderlab|gfx|script|wavetable|textwriter|physics|rail|background|sky" not in log:
         failures.append("unknown GX_TOOLS_OPEN value missing the hint")
 
+    trace_rows = 0
+    for scale, width, height in ((1.0, 1024, 768), (1.75, 1600, 900)):
+        result = run(["--screenWidth", str(width), "--screenHeight", str(height)],
+                     clean_env(GX_TOOLS_OPEN="sky", GX_T_UI_TRACE="1",
+                               GX_UI_SCALE=f"{scale:.2f}"))
+        log = audit.strip_ansi(result.stdout + result.stderr)
+        if result.returncode != 0:
+            failures.append(f"UI trace scale {scale}: exit {result.returncode}")
+            continue
+        try:
+            trace_rows = check_trace(log, scale, width, height)
+        except (RuntimeError, ValueError) as error:
+            failures.append(str(error))
+
     if failures:
         for failure in failures:
             print(f"SKY_EDITOR_CHECK: FAIL — {failure}")
         return 1
-    print("SKY_EDITOR_CHECK: PASS (runtime + CLI open with routing, panel trace, hint)")
+    print("SKY_EDITOR_CHECK: PASS (runtime + CLI open with routing, panel "
+          f"trace, hint, ui_rows={trace_rows} at 100/175%)")
     return 0
 
 
