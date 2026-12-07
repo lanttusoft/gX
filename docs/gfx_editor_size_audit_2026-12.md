@@ -47,7 +47,7 @@ call should migrate or that splitting alone recovers bytes.
 |---|---|
 | Model Revert checkpoint 7,336 B BSS | **Fixed** in `045d3cf`: checked lazy allocation, retryable on failure; snapshot gate verifies full and transform-only Revert |
 | `s_modelHistoryCurrent` 7,344 B BSS | **Fixed** in `ebbc09b`: checked lazy allocation with guarded dereferences; snapshot/history smoke passes |
-| Remaining fixture dispatcher 7,585 B payload; state-script buffers 1,408 B BSS | Camera-drag arm **fixed** in `64b652a` (1,632 B); partition the remaining test-only arms while keeping documented automation |
+| Remaining fixture dispatcher 7,585 B payload; state-script buffers 1,408 B BSS | Camera-drag arm **fixed** in `64b652a` (1,632 B); material-asset/UI-theme/primitive/texture/export/decal-bake/prefab/material-map arms **fixed** in `2a7aff9` (4,320 B). Preset hooks and documented automation remain |
 | Sky/typed witness bodies ~3.5–4.5 KB payload, plus the 64-node stack buffer attached even without trace | Guard the witness-only leaves; attach the tree only when the witness runs |
 | UI maturity trace cache 2,304 B BSS | Keep the reporting contract; compact per-entry storage can recover about 768 B |
 | `-Oz` on GFX/property/leaf panels | Trial and measure; GFX is already `-Os`; do not budget a string sweep |
@@ -87,16 +87,24 @@ shared layer; panel work proceeds in parallel.
   headroom), BSS 2,688,256 B (16,744 B headroom).
 - `64b652a`: camera-drag fixture arm lean-gated; payload 4,186,863 B
   (7,441 B headroom), BSS unchanged at 16,744 B headroom.
+- `2a7aff9`: remaining `_CHECK` fixture arms lean-gated; payload 4,182,543 B
+  (11,761 B headroom), BSS 2,688,224 B (16,776 B headroom).
 
 ## Open gate issue
 
-`make gfx-camera-render-check` (Makefile-only, not in `gates.toml`) currently
-fails its final reference-view comparison with mean 6.533, outlier fraction
-0.040 and other-camera delta 24.737; the 4x contrast rule needs the matching
-view to be at least 4x closer. The camera-drag functional stages pass. The
-same numbers reproduce with the Release-only camera-arm gate removed, so this
-is a pre-existing calibration/gate issue, not a regression from the arm gate;
-reconcile the reference tolerance or the scene baseline separately.
+Two Makefile-only focused gates (not in `gates.toml`) are pre-existing,
+threshold-marginal failures and reproduce with the Release-only fixture gates
+removed:
+
+- `gfx-camera-render-check`: final reference-view comparison mean 6.533,
+  outlier fraction 0.040, other-camera delta 24.737; the 4x contrast rule
+  needs the matching view to be at least 4x closer. The camera-drag functional
+  stages pass.
+- `gfx-primitive-check`: frame delta 0.900 against a 1.0 floor, while all
+  primitive generation/trace checks pass.
+
+Reconcile the reference tolerance/scene baseline and the primitive capture ROI
+separately.
 
 ## Evidence
 
