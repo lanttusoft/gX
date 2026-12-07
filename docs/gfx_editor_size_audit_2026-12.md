@@ -48,7 +48,7 @@ call should migrate or that splitting alone recovers bytes.
 | Model Revert checkpoint 7,336 B BSS | **Fixed** in `045d3cf`: checked lazy allocation, retryable on failure; snapshot gate verifies full and transform-only Revert |
 | `s_modelHistoryCurrent` 7,344 B BSS | **Fixed** in `ebbc09b`: checked lazy allocation with guarded dereferences; snapshot/history smoke passes |
 | Remaining fixture dispatcher 7,585 B payload; state-script buffers 1,408 B BSS | Camera-drag arm **fixed** in `64b652a` (1,632 B); material-asset/UI-theme/primitive/texture/export/decal-bake/prefab/material-map arms **fixed** in `2a7aff9` (4,320 B). Preset hooks and documented automation remain |
-| Sky/typed witness bodies ~3.5–4.5 KB payload, plus the 64-node stack buffer attached even without trace | Guard the witness-only leaves; attach the tree only when the witness runs |
+| Sky/typed witness bodies ~3.5–4.5 KB payload, plus the 64-node stack buffer attached even without trace | **Fixed** in `eb8c217`: witness rows, tree attach/walk/detach and their helpers are lean-gated (4,352 B); the Debug sky gate still exercises every witness |
 | UI maturity trace cache 2,304 B BSS | Keep the reporting contract; compact per-entry storage can recover about 768 B |
 | `-Oz` on GFX/property/leaf panels | Trial and measure; GFX is already `-Os`; do not budget a string sweep |
 | Optional labs and shared tables | Product-scope decisions; keep lab-mask bit positions stable |
@@ -95,6 +95,8 @@ the typed row layer and the GFX panels follow the same ownership rule.
   Rail; payload 4,182,703 B (11,601 B headroom), BSS unchanged. The helper is
   size-neutral after the three migrations but removes hand-written row copies
   and gives the split a tested component seam.
+- `eb8c217`: Sky/typed witness leaves lean-gated; payload 4,178,351 B
+  (15,953 B headroom), BSS unchanged at 16,776 B headroom.
 
 ## Open gate issue
 
