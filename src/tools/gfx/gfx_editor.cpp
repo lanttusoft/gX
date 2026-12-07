@@ -215,11 +215,8 @@ static gX_I8 s_normalTexturePath[256] = "resources/texture/texture_normal.png";
 //ai: detail overlay defaults target the generated project logo maps.
 static gX_I8 s_detailNormalTexturePath[256] = "resources/texture/gx_logo_normal.png";
 static gX_I8 s_detailHeightTexturePath[256] = "resources/texture/gx_logo_height.png";
-//opencode: Sky Lab time-of-day — derived from the live sun.dir on first
-//   open (s_sunInit), then drives sun.dir every drag. Elevation 5-85°,
-//   azimuth 0-360°. sun.dir points along light travel (-toSun).
-static float s_sunElev = 45.0f, s_sunAzim = 135.0f;
-static gX_I1 s_sunInit = 0;
+//opencode: Sky Lab derives elevation/azimuth from live sun.dir every frame;
+//   sun.dir points along light travel (-toSun).
 //opencode: v0.6.10 — editor preset path/status. The default stays inside the
 //   existing tools resource directory so a first Save works without setup.
 static gX_I8 s_presetPath[256] = "resources/tools/gfx_showcase.json";
@@ -3156,7 +3153,6 @@ static gX_I0 gfx_preset_load(gX_RendererGFX *gfx) {
         gfx_model_history_reset();
         gfx_model_snapshots_clear();
         gfx_mirror_snapshots_clear();
-        s_sunInit = 0;
         //opencode: PBR presets need the MEDIUM shader path (IBL/Fresnel/rim).
         //   Raise before the next shader reload instead of leaving the preset
         //   at LOW, where PBR compiled direct-only (black metals).
@@ -7748,7 +7744,7 @@ static gX_I0 gfx_model_animation_panel(gX_RendererGFX_Model *model) {
     gX_RendererGFX_Animation_ClipRange(params->animStart, params->animEnd,
         duration, &rangeStart, &rangeEnd);
     gX_I1 playing = params->animPlaying ? 1 : 0;
-    if (ImGui::Button(playing ? "Pause" : "Play"))
+    if (ImGui::Button(playing ? "Pause##anim" : "Play##anim"))
         params->animPlaying = playing ? 0 : 1;
     ImGui::SameLine();
     if (ImGui::Button("Restart")) {
@@ -7757,7 +7753,7 @@ static gX_I0 gfx_model_animation_panel(gX_RendererGFX_Model *model) {
     }
     ImGui::SameLine();
     gX_I1 loop = params->animLoop ? 1 : 0;
-    if (ImGui::Checkbox("Loop", (bool *)&loop))
+    if (ImGui::Checkbox("Loop##anim", (bool *)&loop))
         params->animLoop = loop;
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
@@ -7789,13 +7785,13 @@ static gX_I0 gfx_model_animation_panel(gX_RendererGFX_Model *model) {
     if (trimWidth < 64.0f) trimWidth = 64.0f;
     gX_F32 startField = rangeStart;
     ImGui::SetNextItemWidth(trimWidth);
-    if (ImGui::DragFloat("##anim_start", &startField, 0.01f, 0.0f, duration,
-            "start %.2fs"))
+    if (ImGui::DragFloat("##anim_trim_start", &startField, 0.01f, 0.0f,
+            duration, "start %.2fs"))
         params->animStart = startField;
     ImGui::SameLine();
     gX_F32 endField = rangeEnd;
     ImGui::SetNextItemWidth(trimWidth);
-    if (ImGui::DragFloat("##anim_end", &endField, 0.01f, 0.0f, duration,
+    if (ImGui::DragFloat("##anim_trim_end", &endField, 0.01f, 0.0f, duration,
             "end %.2fs"))
         params->animEnd = endField;
     ImGui::SameLine();
@@ -9532,7 +9528,7 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
         ImGui::DragFloat3("pos", (float *)&l->pos, 0.1f);
         ImGui::EndDisabled();
         ImGui::DragFloat("brightness", &l->brightness, 0.02f, 0.0f, 8.0f);
-        gfx_color_edit("color", &l->color);
+        gfx_color_edit("color##light", &l->color);
         gX_I1 sh = l->castShadows ? 1 : 0;
         if (ImGui::Checkbox("cast shadows", (bool *)&sh)) l->castShadows = sh ? 1 : 0;
         if (lightAdvanced) {
@@ -9898,7 +9894,7 @@ static gX_I0 gfx_fog_panel(gX_RendererGFX *gfx) {
         if (matchVoid) gfx->fog.color = gfx->sky.color;
     }
     ImGui::BeginDisabled(gfx->fog.matchVoidColor != 0);
-    gfx_color_edit("color", &gfx->fog.color);
+    gfx_color_edit("color##fog", &gfx->fog.color);
     ImGui::EndDisabled();
     if (gfx->fog.matchVoidColor)
         ImGui::TextDisabled("Linked to Sky > color; disable to keep a manual fog color.");
@@ -9911,7 +9907,7 @@ static gX_I0 gfx_sky_panel(gX_RendererGFX *gfx) {
     gX_I1 skybox = gfx->state.ENABLE_SKYBOX ? 1 : 0;
     if (ImGui::Checkbox("cubemap skybox", (bool *)&skybox)) gfx->state.ENABLE_SKYBOX = skybox;
     ImGui::DragFloat("strength", &gfx->sky.strength, 0.02f, 0.0f, 4.0f);
-    gfx_color_edit("color", &gfx->sky.color);
+    gfx_color_edit("color##sky", &gfx->sky.color);
     ImGui::InputText("cubemap texture path", s_normalTexturePath, sizeof(s_normalTexturePath));
     ImGui::SameLine();
     if (ImGui::SmallButton("Browse##skybox"))
@@ -9949,22 +9945,31 @@ static gX_I0 gfx_skylab_panel(gX_RendererGFX *gfx) {
     gX_I1 pe = gfx->state.ENABLE_PROCEDURAL_SKY ? 1 : 0;
     if (ImGui::Checkbox("procedural sky", (bool *)&pe))
         gfx->state.ENABLE_PROCEDURAL_SKY = pe ? 1 : 0;
-    //opencode: time-of-day — seed from live sun.dir once, then own it.
-    if (!s_sunInit) {
-        float il = sqrtf(gfx->sun.dir.x * gfx->sun.dir.x + gfx->sun.dir.y * gfx->sun.dir.y + gfx->sun.dir.z * gfx->sun.dir.z);
-        if (il > 0.0001f) {
-            float tx = -gfx->sun.dir.x / il, ty = -gfx->sun.dir.y / il, tz = -gfx->sun.dir.z / il;
-            if (ty > 1.0f) ty = 1.0f;
-            if (ty < -1.0f) ty = -1.0f;
-            s_sunElev = asinf(ty) * 57.29578f;
-            s_sunAzim = atan2f(tz, tx) * 57.29578f;
-            if (s_sunAzim < 0) s_sunAzim += 360.0f;
-        }
-        s_sunInit = 1;
+    //ai: derive both angles from the live direction, submit both widgets, and
+    //    write only on edit. sun.dir is -toSun; keep the 5-85/0-360 domains.
+    float sunLength = sqrtf(gfx->sun.dir.x * gfx->sun.dir.x
+        + gfx->sun.dir.y * gfx->sun.dir.y
+        + gfx->sun.dir.z * gfx->sun.dir.z);
+    float sunElev = 45.0f;
+    float sunAzim = 135.0f;
+    if (sunLength > 0.0001f) {
+        float tx = -gfx->sun.dir.x / sunLength;
+        float ty = -gfx->sun.dir.y / sunLength;
+        float tz = -gfx->sun.dir.z / sunLength;
+        if (ty > 1.0f) ty = 1.0f;
+        if (ty < -1.0f) ty = -1.0f;
+        sunElev = asinf(ty) * 57.29578f;
+        sunAzim = atan2f(tz, tx) * 57.29578f;
+        if (sunAzim < 0.0f) sunAzim += 360.0f;
     }
-    if (ImGui::SliderFloat("sun elevation", &s_sunElev, 5.0f, 85.0f, "%.1f deg")
-        || ImGui::SliderFloat("sun azimuth", &s_sunAzim, 0.0f, 360.0f, "%.1f deg")) {
-        float el = s_sunElev * 0.0174533f, az = s_sunAzim * 0.0174533f;
+    if (sunElev < 5.0f) sunElev = 5.0f;
+    if (sunElev > 85.0f) sunElev = 85.0f;
+    gX_I1 elevationChanged = ImGui::SliderFloat("sun elevation",
+        &sunElev, 5.0f, 85.0f, "%.1f deg");
+    gX_I1 azimuthChanged = ImGui::SliderFloat("sun azimuth",
+        &sunAzim, 0.0f, 360.0f, "%.1f deg");
+    if (elevationChanged || azimuthChanged) {
+        float el = sunElev * 0.0174533f, az = sunAzim * 0.0174533f;
         float ce = cosf(el);
         gfx->sun.dir.x = -(ce * cosf(az));
         gfx->sun.dir.y = -sinf(el);
@@ -9972,7 +9977,7 @@ static gX_I0 gfx_skylab_panel(gX_RendererGFX *gfx) {
     }
     ImGui::DragFloat("altitude km", &gfx->sky.altitude, 0.05f, 0.0f, 5.0f);
     ImGui::DragFloat("turbidity", &gfx->sky.turbidity, 0.05f, 1.0f, 10.0f);
-    ImGui::DragFloat("density", &gfx->sky.density, 0.02f, 0.1f, 6.0f);
+    ImGui::DragFloat("density##sky", &gfx->sky.density, 0.02f, 0.1f, 6.0f);
     ImGui::DragFloat("hue", &gfx->sky.hue, 0.01f, -1.0f, 1.0f);
     ImGui::DragFloat("horizon", &gfx->sky.horizon, 0.01f, 0.0f, 2.0f);
     ImGui::DragFloat("sun intensity", &gfx->sky.sunIntensity, 0.01f, 0.0f, 3.0f);
@@ -10064,11 +10069,11 @@ static gX_I0 gfx_fogvolume_panel(gX_RendererGFX *gfx) {
     gX_I1 ve = gfx->state.ENABLE_VOLUME_FOG ? 1 : 0;
     if (ImGui::Checkbox("enable volume fog", (bool *)&ve))
         gfx->state.ENABLE_VOLUME_FOG = ve ? 1 : 0;
-    ImGui::DragFloat("density", &gfx->fogVolume.density, 0.001f, 0.001f, 0.1f, "%.4f");
+    ImGui::DragFloat("density##fog_volume", &gfx->fogVolume.density, 0.001f, 0.001f, 0.1f, "%.4f");
     ImGui::DragFloat("height falloff", &gfx->fogVolume.heightFalloff, 0.05f, 0.1f, 20.0f);
     ImGui::DragFloat("scattering", &gfx->fogVolume.scattering, 0.01f, 0.0f, 1.0f);
     ImGui::DragFloat("hg asymmetry", &gfx->fogVolume.hgAsymmetry, 0.01f, -0.9f, 0.9f);
-    gfx_color_edit("color", &gfx->fogVolume.color);
+    gfx_color_edit("color##fog_volume", &gfx->fogVolume.color);
     gX_I1 matchFog = gfx->fogVolume.matchSceneFog ? 1 : 0;
     if (ImGui::Checkbox("match scene fog color", (bool *)&matchFog))
         gfx->fogVolume.matchSceneFog = matchFog ? 1 : 0;
@@ -10114,7 +10119,7 @@ static gX_I0 gfx_godray_panel(gX_RendererGFX *gfx) {
     if (ImGui::Checkbox("enable godrays", (bool *)&ge))
         gfx->state.ENABLE_GODRAYS = ge ? 1 : 0;
     int dn = gfx->godray.density;
-    if (ImGui::SliderInt("density", &dn, 1, 128)) gfx->godray.density = dn;
+    if (ImGui::SliderInt("density##godray", &dn, 1, 128)) gfx->godray.density = dn;
     ImGui::DragFloat("decay", &gfx->godray.decay, 0.005f, 0.5f, 1.0f);
     ImGui::DragFloat("weight", &gfx->godray.weight, 0.05f, 0.0f, 10.0f);
     ImGui::DragFloat("exposure", &gfx->godray.exposure, 0.01f, 0.0f, 2.0f);
@@ -11090,12 +11095,13 @@ static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light) {
     }
     bool paused = light->orbitPaused != 0;
     ImGui::BeginDisabled(!enabled);
-    if (ImGui::Button(paused ? "Play" : "Pause")) {
+    if (ImGui::Button(paused ? "Play##light_motion" : "Pause##light_motion")) {
         light->orbitPaused = paused ? 0 : 1;
     }
     ImGui::SameLine();
     bool loop = light->orbitLoop != 0;
-    if (ImGui::Checkbox("Loop", &loop)) light->orbitLoop = loop ? 1 : 0;
+    if (ImGui::Checkbox("Loop##light_motion", &loop))
+        light->orbitLoop = loop ? 1 : 0;
     if (mode == 0) {
         const gX_I8 *planes[] = {"XY", "XZ", "YZ"};
         int plane = light->orbitPlane;
@@ -11277,12 +11283,13 @@ static gX_I0 gfx_model_orbit_panel(gX_RendererGFX_Model *model) {
     }
     bool paused = model->params.orbitPaused != 0;
     ImGui::BeginDisabled(!enabled);
-    if (ImGui::Button(paused ? "Play" : "Pause")) {
+    if (ImGui::Button(paused ? "Play##model_motion" : "Pause##model_motion")) {
         model->params.orbitPaused = paused ? 0 : 1;
     }
     ImGui::SameLine();
     bool loop = model->params.orbitLoop != 0;
-    if (ImGui::Checkbox("Loop", &loop)) model->params.orbitLoop = loop ? 1 : 0;
+    if (ImGui::Checkbox("Loop##model_motion", &loop))
+        model->params.orbitLoop = loop ? 1 : 0;
     if (mode == 0) {
         const gX_I8 *planes[] = {"XY", "XZ", "YZ"};
         int plane = model->params.orbitPlane;
@@ -11453,7 +11460,7 @@ static gX_I0 gfx_scene_lights_panel(gX_RendererGFX *gfx) {
     gX_RendererGFX_Light *selected = gfx_light_at(gfx, s_selLight);
     if (selected) {
         ImGui::DragFloat("brightness", &selected->brightness, 0.02f, 0.0f, 8.0f);
-        gfx_color_edit("color", &selected->color);
+        gfx_color_edit("color##selected_light", &selected->color);
         ImGui::TextDisabled("Full controls: Lights tab.");
     }
 }
@@ -13027,8 +13034,9 @@ static gX_I0 gfx_pp_panel(gX_RendererPostProcess *pp) {
     ImGui::SameLine();
     ImGui::TextDisabled("chain %u/%d%s", pp->shadersAmount, GX_PP_SHADERS_MAX,
         renderer.state.usePP ? "" : " — off");
-    if (ImGui::DragFloat("render scale##pp", &pp->texture.renderScale,
-            0.01f, 0.25f, 1.0f) && ImGui::IsItemDeactivatedAfterEdit())
+    ImGui::DragFloat("render scale##pp", &pp->texture.renderScale,
+        0.01f, 0.25f, 1.0f);
+    if (ImGui::IsItemDeactivatedAfterEdit())
         pp->texture.renderScaleChanged = 1;
     bool inject = pp->state.inject != 0;
     if (ImGui::Checkbox("inject test texture##pp", &inject))
@@ -13852,7 +13860,6 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
     gfx_model_history_reset();
     gfx_model_snapshots_clear();
 #endif
-    s_sunInit = 0;
     s_scenePanelOpen = 1;
     s_inspectorPanelOpen = 1;
     s_labMask = 0;
