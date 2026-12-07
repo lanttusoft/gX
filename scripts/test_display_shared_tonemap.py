@@ -40,11 +40,16 @@ class DisplaySharedTonemapContract(unittest.TestCase):
         self.assertEqual(
             self.bloom_c.count("gX_Drawing_BeginTexture(*displayTgt)"), 1)
         self.assertEqual(
+            self.bloom_c.count("gX_I1 accepted = 0"), 1)
+        self.assertEqual(
             self.bloom_c.count(
-                "gX_I1 accepted = gX_Drawing_DrawScreenQuad(0, 0,"),
+                "accepted = gX_Drawing_DrawScreenQuad(0, 0,"),
             1)
         self.assertEqual(
             self.bloom_c.count("displayWidth, displayHeight)"), 1)
+        for token in ("GX_T_DISPLAY_GL_FAIL", "gX_RHI_GetDrawFBOActual",
+                      "gX_RHI_DRAW_BUFFER0", "DISPLAY_DRAW:"):
+            self.assertIn(token, self.bloom_c)
         for uniform in ("exposure", "vignette", "saturation", "contrast",
                         "enableACES", "enableAgX", "neutralDisplay",
                         "rawDisplay", "enableGamma", "ditherMode"):

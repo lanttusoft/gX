@@ -85,6 +85,9 @@ class DisplayContract(unittest.TestCase):
         helper = self.bloom_c[
             self.bloom_c.index("gX_I1 gX_RendererGFX_Display_Draw("):start]
         self.assertIn("rawDisplay", helper)
+        for token in ("GX_T_DISPLAY_GL_FAIL", "gX_RHI_GetDrawFBOActual",
+                      "gX_RHI_DRAW_BUFFER0", "DISPLAY_DRAW:"):
+            self.assertIn(token, helper)
 
     def test_explicit_display_routing(self):
         self.assertIn("displayTarget", self.pipeline)

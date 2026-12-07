@@ -133,6 +133,8 @@ Invariants:
    image.
 4. TAA history requires `outcome = beauty`; `cleared` and `failed` reject the
    pass and invalidate history instead of accumulating the fallback.
+5. `displayFresh` is published only after the display draw verifies the actual
+   draw FBO, the color selector and a clean GL error queue (`DISPLAY_DRAW:`).
 
 Source anchors:
 
@@ -141,6 +143,9 @@ Source anchors:
   `presentOutcome` and `GX_GFX_PRESENT_{NONE,BEAUTY,CLEARED,FAILED}`.
 - `src/renderer/gfx/taa.c`: `presentOutcome != GX_GFX_PRESENT_BEAUTY` →
   `TemporalHistory_RejectPass`, `present-clear`/`present-fail` trace.
+- `src/renderer/gfx/bloom.c`: `gX_RHI_GetDrawFBOActual`,
+  `gX_RHI_DRAW_BUFFER0`, `targetOk`/`selectorOk`/`stillBound`,
+  `DISPLAY_DRAW:` and `GX_T_DISPLAY_GL_FAIL`.
 - `src/renderer/gfx/bloom.c`: `sceneColorFresh` admission.
 
 ## Gate

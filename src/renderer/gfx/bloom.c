@@ -375,7 +375,21 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
     Bloom_TonemapOperators(gfx, &aces, &agx);
     gX_F32 displayWidth = (gX_F32)displayTgt->texture.width;
     gX_F32 displayHeight = (gX_F32)displayTgt->texture.height;
+    gX_I1 targetOk = 0;
+    gX_I1 selectorOk = 0;
+    gX_I1 stillBound = 0;
+    gX_U32 glError = 0;
     gX_Drawing_BeginTexture(*displayTgt);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        if (displayTgt->id != 0)
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+        gX_I32 drawBuffer = 0;
+        gX_RHI_GetIntegerv(gX_RHI_DRAW_BUFFER0, &drawBuffer);
+        targetOk = gX_RHI_GetDrawFBOActual() == displayTgt->id ? 1 : 0;
+        selectorOk = displayTgt->id == 0
+            ? (drawBuffer == gX_RHI_BACK || drawBuffer == gX_RHI_FRONT
+                || drawBuffer == gX_RHI_FRONT_AND_BACK)
+            : (drawBuffer == gX_RHI_COLOR_ATTACHMENT0);
         Bloom_BeginScreenShader(tonemapS);
         gX_Shader_SetValue_TextureSlot(tonemapS, sceneLoc, source,
             gX_GFX_TEXUNIT_SCENE);
@@ -458,12 +472,30 @@ gX_I1 gX_RendererGFX_Display_Draw(gX_RendererGFX *gfx, gX_Texture source,
             }
         }
 
+        gX_I1 accepted = 0;
+        if (targetOk && selectorOk) {
 #ifndef GX_LEAN_RELEASE
-        if (getenv("GX_T_DISPLAY_DRAW_REJECT"))
-            gX_Drawing_RejectNextScreenQuad();
+            if (getenv("GX_T_DISPLAY_DRAW_REJECT"))
+                gX_Drawing_RejectNextScreenQuad();
 #endif
-        gX_I1 accepted = gX_Drawing_DrawScreenQuad(0, 0,
-            displayWidth, displayHeight);
+            accepted = gX_Drawing_DrawScreenQuad(0, 0,
+                displayWidth, displayHeight);
+#ifndef GX_LEAN_RELEASE
+            if (getenv("GX_T_DISPLAY_GL_FAIL"))
+                gX_RHI_DrawBuffer(0xFFFFFFFFu);
+#endif
+        }
+        glError = gX_RHI_GetError();
+        stillBound = gX_RHI_GetDrawFBOActual() == displayTgt->id ? 1 : 0;
+        accepted = accepted && targetOk && selectorOk
+            && stillBound && glError == gX_RHI_NO_ERROR;
+        if (getenv("GX_T_DISPLAY_PASS_TRACE") || !accepted)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "DISPLAY_DRAW: frame=%llu target=%u targetOk=%d "
+                "selector=%d bound=%d gl=0x%x accepted=%d",
+                (unsigned long long)maindata.frameCount,
+                displayTgt->texture.id, targetOk, selectorOk, stillBound,
+                glError, accepted);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
 #ifndef GX_LEAN_RELEASE

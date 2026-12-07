@@ -19,6 +19,7 @@ COMPILER = (ROOT / "src/common/shader_compiler.c").read_text()
 GFX_SHADER = (ROOT / "src/renderer/gfx/shader.c").read_text()
 RAYMARCH = (ROOT / "src/renderer/raymarch.c").read_text()
 TAA = (ROOT / "src/renderer/gfx/taa.c").read_text()
+BLOOM = (ROOT / "src/renderer/gfx/bloom.c").read_text()
 SPEC = (ROOT / "docs/gfx_state_machines.md").read_text()
 
 
@@ -239,6 +240,19 @@ class GfxStateMachineModel(unittest.TestCase):
         clear_at = TAA.index("NeedsClear", taa_start)
         self.assertLess(outcome_at, clear_at)
         for token in ("presentOutcome", "GX_GFX_PRESENT_BEAUTY"):
+            self.assertIn(token, SPEC)
+
+    def test_display_draw_admission(self):
+        for token in ("GX_T_DISPLAY_GL_FAIL", "gX_RHI_GetDrawFBOActual",
+                      "gX_RHI_DRAW_BUFFER0", "DISPLAY_DRAW:", "targetOk",
+                      "selectorOk", "stillBound"):
+            self.assertIn(token, BLOOM)
+        start = BLOOM.index("gX_RendererGFX_Display_Draw(")
+        draw_at = BLOOM.index("gX_Drawing_DrawScreenQuad", start)
+        verify_at = BLOOM.index("glError = gX_RHI_GetError()", start)
+        self.assertLess(draw_at, verify_at)
+        self.assertIn("accepted = accepted && targetOk && selectorOk", BLOOM)
+        for token in ("DISPLAY_DRAW:", "displayFresh", "color selector"):
             self.assertIn(token, SPEC)
 
     def test_producer_and_reload_contracts(self):

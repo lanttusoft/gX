@@ -56,7 +56,12 @@ class DrawAcceptanceContract(unittest.TestCase):
     def test_tonemap_reject_does_not_publish(self):
         for token in ("GX_T_DISPLAY_DRAW_REJECT",
                       "gX_Drawing_RejectNextScreenQuad",
-                      "gX_I1 accepted = gX_Drawing_DrawScreenQuad",
+                      "gX_I1 accepted = 0",
+                      "accepted = gX_Drawing_DrawScreenQuad",
+                      "GX_T_DISPLAY_GL_FAIL",
+                      "gX_RHI_GetDrawFBOActual",
+                      "gX_RHI_DRAW_BUFFER0",
+                      "DISPLAY_DRAW:",
                       "DISPLAY: tonemap draw rejected",
                       "return accepted;"):
             self.assertIn(token, self.bloom)

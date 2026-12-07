@@ -128,6 +128,26 @@ def check_display_reject(root):
     print("  display reject: cleared, no display pass")
 
 
+def check_display_gl_fail(root):
+    log, present = capture(root, "display_gl_fail", {
+        "GX_T_FXAA": "0",
+        "GX_T_DISPLAY_GL_FAIL": "1",
+    })
+    require(np.all(present[..., :3] == 0.0),
+            "GL-rejected display draw published a non-cleared surface")
+    require("DISPLAY_PASS" not in log,
+            "GL-rejected display draw still published freshness")
+    require("DISPLAY: tonemap draw rejected" in log,
+            "GL-rejected display draw was not reported")
+    match = re.search(
+        r"DISPLAY_DRAW: .*gl=0x([0-9a-fA-F]+) accepted=0", log)
+    require(match is not None,
+            "GL-rejected display draw did not trace the verified failure")
+    require(int(match.group(1), 16) != 0,
+            "GL-rejected display draw reported a clean error queue")
+    print("  display GL reject: actual draw rejected, surface cleared")
+
+
 def check_fxaa(root, normal):
     log, normal_fxaa = capture(root, "fxaa_normal", {"GX_T_FXAA": "1"})
     require(np.abs(normal_fxaa[..., :3]).mean() > 0.001,
@@ -308,6 +328,7 @@ def main():
             root = Path(temporary)
             normal = check_normal(root)
             check_display_reject(root)
+            check_display_gl_fail(root)
             check_fxaa(root, normal)
             check_bloom(root)
             check_present(root)
@@ -316,11 +337,12 @@ def main():
     except (OSError, ValueError, RuntimeError) as error:
         print(f"DRAW_ACCEPTANCE: FAIL: {error}", file=sys.stderr)
         return 1
-    print("DRAW_ACCEPTANCE: PASS — rejected tonemap clears, rejected FXAA "
-          "retains the valid display source, rejected bloom compose falls "
-          "back to the uncomposed scene, rejected present publishes a "
-          "verified clear, missing scene targets never draw to FBO 0, "
-          "readback scopes pack state and fails closed")
+    print("DRAW_ACCEPTANCE: PASS — rejected tonemap clears, GL-rejected "
+          "display draw is rejected and cleared, rejected FXAA retains the "
+          "valid display source, rejected bloom compose falls back to the "
+          "uncomposed scene, rejected present publishes a verified clear, "
+          "missing scene targets never draw to FBO 0, readback scopes pack "
+          "state and fails closed")
     return 0
 
 
