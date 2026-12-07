@@ -46,7 +46,7 @@ call should migrate or that splitting alone recovers bytes.
 | Candidate | Status / next |
 |---|---|
 | Model Revert checkpoint 7,336 B BSS | **Fixed** in `045d3cf`: checked lazy allocation, retryable on failure; snapshot gate verifies full and transform-only Revert |
-| `s_modelHistoryCurrent` 7,344 B BSS | Next BSS slice: move to the checked history allocation; cover allocation failure and drag/undo behavior |
+| `s_modelHistoryCurrent` 7,344 B BSS | **Fixed** in `ebbc09b`: checked lazy allocation with guarded dereferences; snapshot/history smoke passes |
 | Remaining fixture dispatcher 7,585 B payload; state-script buffers 1,408 B BSS | Partition test-only arms; keep documented automation and the real handlers those arms exercise |
 | Sky/typed witness bodies ~3.5–4.5 KB payload, plus the 64-node stack buffer attached even without trace | Guard the witness-only leaves; attach the tree only when the witness runs |
 | UI maturity trace cache 2,304 B BSS | Keep the reporting contract; compact per-entry storage can recover about 768 B |
@@ -83,6 +83,8 @@ shared layer; panel work proceeds in parallel.
 - `69bbbfc`: typed-layer contracts; payload 4,187,887 B (6,417 B headroom).
 - `0e3efaf`: GFX P1 fixes; payload 4,188,239 B (6,065 B headroom), BSS
   2,695,584 B (9,416 B headroom).
+- `ebbc09b`: history-current BSS fixed; payload 4,188,495 B (5,809 B
+  headroom), BSS 2,688,256 B (16,744 B headroom).
 
 ## Evidence
 
