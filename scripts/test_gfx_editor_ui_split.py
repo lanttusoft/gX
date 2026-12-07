@@ -19,6 +19,8 @@ RAYMARCH_HEADER = ROOT / "src/tools/gfx/raymarch_panel.h"
 RAYMARCH_SOURCE = ROOT / "src/tools/gfx/raymarch_panel.cpp"
 RENDER_HEADER = ROOT / "src/tools/gfx/render_panel.h"
 RENDER_SOURCE = ROOT / "src/tools/gfx/render_panel.cpp"
+FX_HEADER = ROOT / "src/tools/gfx/fx_panel.h"
+FX_SOURCE = ROOT / "src/tools/gfx/fx_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -34,6 +36,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.raymarch_source = RAYMARCH_SOURCE.read_text()
         cls.render_header = RENDER_HEADER.read_text()
         cls.render_source = RENDER_SOURCE.read_text()
+        cls.fx_header = FX_HEADER.read_text()
+        cls.fx_source = FX_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -74,8 +78,8 @@ class GfxEditorUiSplit(unittest.TestCase):
             self.assertIn(token, self.raymarch_header)
             self.assertIn(token, self.raymarch_source)
         self.assertIn("src/tools/gfx/raymarch_panel.cpp", self.cmake)
-        contract = (ROOT / "scripts/test_raymarch_editor_contract.py").read_text()
-        self.assertIn("raymarch_panel.cpp", contract)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("raymarch_panel.cpp", sources)
 
     def test_render_lab_lives_in_its_own_unit(self):
         self.assertIn('#include "render_panel.h"', self.editor)
@@ -87,6 +91,18 @@ class GfxEditorUiSplit(unittest.TestCase):
             self.assertIn(token, self.render_source)
         self.assertIn("src/tools/gfx/render_panel.cpp", self.cmake)
         self.assertIn("render_panel.cpp", self.analyzer)
+
+    def test_fx_lab_lives_in_its_own_unit(self):
+        self.assertIn('#include "fx_panel.h"', self.editor)
+        self.assertNotIn("static gX_I0 gfx_bloom_panel", self.editor)
+        self.assertNotIn("static gX_I0 gfx_fog_panel", self.editor)
+        for token in ("gfx_editor_fx_lab", "ColorEdit", "TextDisabled"):
+            self.assertIn(token, self.fx_header)
+            self.assertIn(token, self.fx_source)
+        self.assertIn("src/tools/gfx/fx_panel.cpp", self.cmake)
+        self.assertIn("fx_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("fx_panel.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)

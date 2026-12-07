@@ -31,6 +31,7 @@ PANEL_SOURCES = [
     DEFAULT_SOURCE,
     ROOT / "src" / "tools" / "gfx" / "raymarch_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "render_panel.cpp",
+    ROOT / "src" / "tools" / "gfx" / "fx_panel.cpp",
 ]
 
 

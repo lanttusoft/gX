@@ -16,6 +16,7 @@ SOURCES = [
     ROOT / "src/tools/gfx/gfx_editor_overlay.cpp",
     ROOT / "src/tools/gfx/raymarch_panel.cpp",
     ROOT / "src/tools/gfx/render_panel.cpp",
+    ROOT / "src/tools/gfx/fx_panel.cpp",
 ]
 
 
