@@ -769,7 +769,10 @@ typedef struct gX_GFX_Light_Edit_State {
 static gX_GFX_Model_Edit_State *s_modelUndo = NULL;
 static gX_GFX_Model_Edit_State *s_modelRedo = NULL;
 static gX_GFX_Model_Snapshot *s_modelSnapshots = NULL;
-static gX_GFX_Model_Edit_State s_modelHistoryCurrent;
+//ai: GX-I194 — the 7.3 KB rolling history checkpoint is allocated with the
+//    other history slots, never reserved in BSS. A failed allocation leaves
+//    history unavailable until the next ensure.
+static gX_GFX_Model_Edit_State *s_modelHistoryCurrent = NULL;
 static gX_I32 s_modelUndoCount = 0;
 static gX_I32 s_modelRedoCount = 0;
 static gX_I32 s_modelHistoryModel = -1;
@@ -996,7 +999,7 @@ static gX_I32 s_selectedMaterialOverride = 0;
 static const gX_I8 *s_materialAssetFormat = "gx-material-v1";
 
 //opencode: idempotent heap allocation for the history/snapshot slots.
-static gX_I0 gfx_model_history_ensure(gX_I0) {
+static gX_I1 gfx_model_history_ensure(gX_I0) {
     if (!s_modelUndo)
         s_modelUndo = (gX_GFX_Model_Edit_State*)calloc(
             GX_GFX_HISTORY_CAP, sizeof(gX_GFX_Model_Edit_State));
@@ -1018,6 +1021,12 @@ static gX_I0 gfx_model_history_ensure(gX_I0) {
     if (!s_dragStartLightEdit)
         s_dragStartLightEdit = (gX_GFX_Light_Edit_State*)calloc(
             1, sizeof(gX_GFX_Light_Edit_State));
+    if (!s_modelHistoryCurrent)
+        s_modelHistoryCurrent = (gX_GFX_Model_Edit_State*)calloc(
+            1, sizeof(gX_GFX_Model_Edit_State));
+    return s_modelUndo && s_modelRedo && s_modelSnapshots
+        && s_dragStartEdit && s_lightUndo && s_lightRedo
+        && s_dragStartLightEdit && s_modelHistoryCurrent;
 }
 
 //opencode: gX_Color is U8 RGBA; ImGui edits floats. Round-trip helper.
@@ -3521,7 +3530,7 @@ static gX_I0 gfx_renderer_edit_apply(gX_RendererGFX *gfx,
 
 static gX_I0 gfx_model_history_push(gX_GFX_Model_Edit_State *stack,
     gX_I32 *count, const gX_GFX_Model_Edit_State *state) {
-    gfx_model_history_ensure();
+    if (!gfx_model_history_ensure() || !stack || !count || !state) return;
     if (*count == GX_GFX_HISTORY_CAP) {
         memmove(stack, stack + 1, sizeof(stack[0]) * (GX_GFX_HISTORY_CAP - 1));
         *count = GX_GFX_HISTORY_CAP - 1;
@@ -3532,7 +3541,10 @@ static gX_I0 gfx_model_history_push(gX_GFX_Model_Edit_State *stack,
 }
 
 static gX_I0 gfx_model_history_observe(gX_I32 index, gX_RendererGFX_Model *model) {
-    gfx_model_history_ensure();
+    if (!gfx_model_history_ensure() || !s_modelHistoryCurrent) {
+        gfx_model_history_reset();
+        return;
+    }
     if (!model) {
         gfx_model_history_reset();
         return;
@@ -3550,7 +3562,7 @@ static gX_I0 gfx_model_history_observe(gX_I32 index, gX_RendererGFX_Model *model
     gfx_model_edit_capture(&current, model);
     if (s_modelOrbitDriving) {
         s_modelOrbitDriving = 0;
-        memcpy(&s_modelHistoryCurrent, &current, sizeof(current));
+        memcpy(s_modelHistoryCurrent, &current, sizeof(current));
         s_modelHistoryModel = index;
         s_modelHistoryValid = 1;
         return;
@@ -3558,24 +3570,26 @@ static gX_I0 gfx_model_history_observe(gX_I32 index, gX_RendererGFX_Model *model
     if (!s_modelHistoryValid || s_modelHistoryModel != index) {
         s_modelUndoCount = 0;
         s_modelRedoCount = 0;
-        memcpy(&s_modelHistoryCurrent, &current, sizeof(current));
+        memcpy(s_modelHistoryCurrent, &current, sizeof(current));
         s_modelHistoryModel = index;
         s_modelHistoryValid = 1;
         return;
     }
-    if (memcmp(&current, &s_modelHistoryCurrent, sizeof(current)) != 0) {
-        gfx_model_history_push(s_modelUndo, &s_modelUndoCount, &s_modelHistoryCurrent);
-        memcpy(&s_modelHistoryCurrent, &current, sizeof(current));
+    if (memcmp(&current, s_modelHistoryCurrent, sizeof(current)) != 0) {
+        gfx_model_history_push(s_modelUndo, &s_modelUndoCount, s_modelHistoryCurrent);
+        memcpy(s_modelHistoryCurrent, &current, sizeof(current));
         s_modelRedoCount = 0;
     }
 }
 
 static gX_I0 gfx_model_history_apply(gX_RendererGFX_Model *model,
     const gX_GFX_Model_Edit_State *state) {
+    if (!gfx_model_history_ensure() || !s_modelHistoryCurrent || !state)
+        return;
     if (s_modelHistoryValid) gfx_model_history_push(s_modelUndo,
-        &s_modelUndoCount, &s_modelHistoryCurrent);
+        &s_modelUndoCount, s_modelHistoryCurrent);
     gfx_model_edit_apply(model, state);
-    memcpy(&s_modelHistoryCurrent, state, sizeof(*state));
+    memcpy(s_modelHistoryCurrent, state, sizeof(*state));
     s_modelRedoCount = 0;
     s_modelHistoryValid = 1;
 }
@@ -3583,17 +3597,17 @@ static gX_I0 gfx_model_history_apply(gX_RendererGFX_Model *model,
 //opencode: one directional mover keeps a single copy of the apply path in the
 //   Release binary; separate undo/redo wrappers duplicated it at -O2.
 static gX_I0 gfx_model_history_move(gX_RendererGFX_Model *model, gX_I1 redo) {
-    gfx_model_history_ensure();
+    if (!gfx_model_history_ensure() || !s_modelHistoryCurrent) return;
     gX_GFX_Model_Edit_State *from = redo ? s_modelRedo : s_modelUndo;
     gX_GFX_Model_Edit_State *to = redo ? s_modelUndo : s_modelRedo;
     gX_I32 *fromCount = redo ? &s_modelRedoCount : &s_modelUndoCount;
     gX_I32 *toCount = redo ? &s_modelUndoCount : &s_modelRedoCount;
     if (!model || *fromCount <= 0) return;
-    gfx_model_history_push(to, toCount, &s_modelHistoryCurrent);
+    gfx_model_history_push(to, toCount, s_modelHistoryCurrent);
     (*fromCount)--;
     gfx_model_edit_apply(model, &from[*fromCount]);
-    memcpy(&s_modelHistoryCurrent, &from[*fromCount],
-        sizeof(s_modelHistoryCurrent));
+    memcpy(s_modelHistoryCurrent, &from[*fromCount],
+        sizeof(*s_modelHistoryCurrent));
 }
 
 //opencode: shared undo/redo entry point for the History panel and Ctrl+Z/Y.
@@ -5306,7 +5320,7 @@ static gX_I0 gfx_editor_handle_apply(gX_RendererGFX *gfx, gX_F32v3 position) {
 //opencode: path edits may happen while a motion path drives the object, which
 //   skips per-frame observation — push the pre-drag state explicitly.
 static gX_I0 gfx_editor_handle_commit(gX_RendererGFX *gfx) {
-    gfx_model_history_ensure();
+    if (!gfx_model_history_ensure()) return;
     if (s_dragHandleIsLight) {
         gX_RendererGFX_Light *light = gfx_light_at(gfx, s_selLight);
         if (!light || !s_dragStartLightEditValid) return;
@@ -5321,7 +5335,7 @@ static gX_I0 gfx_editor_handle_commit(gX_RendererGFX *gfx) {
         gX_RendererGFX_Model *model = gfx_model_at(gfx, s_selModel);
         if (!model || !s_dragStartEditValid) return;
         gfx_model_history_push(s_modelUndo, &s_modelUndoCount, s_dragStartEdit);
-        gfx_model_edit_capture(&s_modelHistoryCurrent, model);
+        gfx_model_edit_capture(s_modelHistoryCurrent, model);
         s_modelHistoryModel = s_selModel;
         s_modelHistoryValid = 1;
         s_modelRedoCount = 0;
@@ -5733,10 +5747,11 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                 gfx_editor_gesture_trace(model);
                 //opencode: one undo entry per completed viewport drag.
                 if (s_dragStartEditValid && s_modelHistoryValid
-                    && s_modelHistoryModel == s_dragModel) {
+                    && s_modelHistoryModel == s_dragModel
+                    && s_modelHistoryCurrent) {
                     gfx_model_history_push(s_modelUndo, &s_modelUndoCount,
                         s_dragStartEdit);
-                    gfx_model_edit_capture(&s_modelHistoryCurrent, model);
+                    gfx_model_edit_capture(s_modelHistoryCurrent, model);
                     s_modelRedoCount = 0;
                 }
             }
