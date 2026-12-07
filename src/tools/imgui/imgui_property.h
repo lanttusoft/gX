@@ -21,8 +21,9 @@
 //ai: GX-I193 — typed property rows and sections over ImGui. This is a
 //    component layer, not a second toolkit: ImGui still owns widgets, input
 //    and draw lists; the layer owns the label column, stable row IDs,
-//    tooltips, reset, section state and the UI trace. Set GX_T_UI_TRACE=1
-//    for the UI_FORM/UI_SECTION/UI_ROW geometry trace.
+//    tooltips, reset, ranges, section state and the UI trace. Set
+//    GX_T_UI_TRACE=1 for the geometry trace and GX_T_UI_TUNING=1 to summon
+//    the numeric tuning row.
 
 #include "imgui.h"
 #include "../../common/types.h"
@@ -35,6 +36,30 @@ enum gX_Tools_UI_Tier {
     GX_TOOLS_UI_TIER_EXPERT = 2
 };
 
+enum gX_Tools_UI_Scale {
+    GX_TOOLS_UI_SCALE_LINEAR = 0,
+    GX_TOOLS_UI_SCALE_LOG = 1
+};
+
+enum gX_Tools_UI_DirectionMode {
+    GX_TOOLS_UI_DIRECTION_SPHERICAL = 0,
+    GX_TOOLS_UI_DIRECTION_CARTESIAN = 1
+};
+
+// Range behaviour. CLAMP is the default (slider); UNBOUNDED uses a drag with
+// no clamp; TUNING arms the summonable numeric action row.
+#define GX_TOOLS_UI_RANGE_CLAMP      (1 << 0)
+#define GX_TOOLS_UI_RANGE_UNBOUNDED  (1 << 1)
+#define GX_TOOLS_UI_RANGE_TUNING     (1 << 2)
+
+typedef struct gX_Tools_UI_Range {
+    gX_F32 minimum;
+    gX_F32 maximum;
+    gX_F32 defaultValue;
+    gX_I32 scale;
+    gX_I32 flags;
+} gX_Tools_UI_Range;
+
 typedef struct gX_Tools_UI_RowResult {
     gX_I1 changed;
     gX_I1 reset;
@@ -42,10 +67,50 @@ typedef struct gX_Tools_UI_RowResult {
     gX_I1 active;
 } gX_Tools_UI_RowResult;
 
+typedef struct gX_Tools_UI_RowLayout {
+    gX_F32 labelWidth;
+    gX_F32 controlWidth;
+} gX_Tools_UI_RowLayout;
+
+typedef struct gX_Tools_UI_RowSpec {
+    const char *id;
+    const char *label;
+    const char *tooltip;
+    gX_I32 tier;
+    gX_I1 resettable;
+    gX_Tools_UI_Range range;
+    gX_I0 *value;
+    gX_I0 *user;
+} gX_Tools_UI_RowSpec;
+
+// Function-pointer leaf contract. The core owns the label column, ID scope,
+// tooltip, reset menu, range/tuning dispatch and the trace; draw() only draws
+// the control. A tool can provide its own RowOps without adding a framework
+// function per type.
+typedef struct gX_Tools_UI_RowOps {
+    const char *kind;
+    gX_I1 (*draw)(gX_Tools_UI_RowSpec *row,
+        const gX_Tools_UI_RowLayout *layout);
+    // Optional rows drawn after the value and reset menu (e.g. the numeric
+    // tuning row). Returns 1 when an extra action changed the value.
+    gX_I1 (*extras)(gX_Tools_UI_RowSpec *row);
+    gX_I1 (*reset)(gX_Tools_UI_RowSpec *row);
+    gX_I0 (*format)(gX_Tools_UI_RowSpec *row, char *out, size_t size);
+    gX_I0 (*changed)(gX_Tools_UI_RowSpec *row);
+} gX_Tools_UI_RowOps;
+
+gX_Tools_UI_RowResult gX_Tools_UI_Row(gX_Tools_UI_RowSpec *spec,
+    const gX_Tools_UI_RowOps *ops);
+
 // Global tier for sections created without an explicit level. The default is
 // Expert (show everything); a tool may set Basic/Advanced per frame.
 gX_I0 gX_Tools_UI_SetTier(gX_I32 tier);
 gX_I32 gX_Tools_UI_GetTier(gX_I0);
+
+// Summonable numeric action rows. Disabled by default; the tool or the
+// GX_T_UI_TUNING hook enables them.
+gX_I0 gX_Tools_UI_SetTuning(gX_I1 enabled);
+gX_I1 gX_Tools_UI_GetTuning(gX_I0);
 
 // A form fixes the label column and the control width for its rows. Widths
 // are in current UI pixels; callers scale base values with
@@ -61,8 +126,11 @@ gX_I1 gX_Tools_UI_Section_Begin(const char *id, const char *label,
     gX_I32 tier, gX_I1 defaultOpen);
 gX_I0 gX_Tools_UI_Section_End(gX_I0);
 
-// Typed rows. resetValue may be NAN to disable the reset menu. The reset
-// menu opens on right-click; resetting sets changed and reset.
+// Typed leaves. resetValue may be NAN to disable the reset menu for floats.
+// The reset menu opens on right-click; resetting sets changed and reset.
+gX_Tools_UI_RowResult gX_Tools_UI_RowFloatRange(const char *id,
+    const char *label, gX_F32 *value, const gX_Tools_UI_Range *range,
+    const char *format, const char *tooltip);
 gX_Tools_UI_RowResult gX_Tools_UI_RowFloat(const char *id,
     const char *label, gX_F32 *value, gX_F32 minimum, gX_F32 maximum,
     const char *format, gX_F32 resetValue, const char *tooltip);
@@ -72,6 +140,17 @@ gX_Tools_UI_RowResult gX_Tools_UI_RowFloatDrag(const char *id,
     const char *tooltip);
 gX_Tools_UI_RowResult gX_Tools_UI_RowBool(const char *id,
     const char *label, gX_I1 *value, gX_I1 resetValue, const char *tooltip);
+
+// Direction leaf: the canonical value is a vec3; the display mode is the
+// caller-owned mode (spherical h/v in degrees, or Cartesian x/y/z). Both
+// representations write the canonical vector.
+gX_I0 gX_Tools_UI_DirectionToSpherical(const gX_F32v3 *direction,
+    gX_F32 *azimuth, gX_F32 *elevation);
+gX_I0 gX_Tools_UI_DirectionFromSpherical(gX_F32 azimuth, gX_F32 elevation,
+    gX_F32v3 *direction);
+gX_Tools_UI_RowResult gX_Tools_UI_RowDirection(const char *id,
+    const char *label, gX_F32v3 *direction, gX_I32 *mode, gX_I1 normalize,
+    gX_F32v3 defaultDirection, const char *tooltip);
 
 #endif // __cplusplus
 

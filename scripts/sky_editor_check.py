@@ -47,8 +47,11 @@ TRACE_SECTION = re.compile(
     r'UI_SECTION: id=(\S+) label="([^"]*)" tier=(\d+) open=(\d+)')
 TRACE_ROW = re.compile(
     r'UI_ROW: section=(\S+) id=(\S+) kind=(\S+) label="([^"]*)" '
-    r'value=([-0-9.eE+]+) changed=(\d+) reset=(\d+) hovered=(\d+) '
-    r'active=(\d+) rect=([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)')
+    r'value="([^"]*)" changed=(\d+) reset=(\d+) hovered=(\d+) '
+    r'active=(\d+) range=([^ ]+) default=([^ ]+) scale=(\S+) flags=(\d+) '
+    r'rect=([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)')
+TRACE_BUTTON_ROW = re.compile(
+    r'UI_BUTTON_ROW: section=(\S+) id=(\S+) actions=(\S+)')
 
 EXPECTED_ROWS = {
     "sky.look": ("density", "hue", "horizon_glow", "contrast", "altitude",
@@ -62,6 +65,7 @@ def parse_trace(log):
     form = None
     sections = {}
     rows = {}
+    button_rows = {}
     for line in log.splitlines():
         match = TRACE_FORM.search(line)
         if match:
@@ -74,11 +78,16 @@ def parse_trace(log):
         match = TRACE_ROW.search(line)
         if match:
             rows[(match.group(1), match.group(2))] = match
-    return form, sections, rows
+            continue
+        match = TRACE_BUTTON_ROW.search(line)
+        if match:
+            button_rows[(match.group(1), match.group(2))] = match
+    return form, sections, rows, button_rows
 
 
-def check_trace(log, scale, width, height):
-    form, sections, rows = parse_trace(log)
+def check_trace(log, scale, width, height, extra_rows=(),
+                extra_sections=(), tuning_rows=()):
+    form, sections, rows, button_rows = parse_trace(log)
     if form is None:
         raise RuntimeError(f"scale {scale}: UI_FORM missing")
     x0, y0, x1, y1 = form
@@ -87,34 +96,49 @@ def check_trace(log, scale, width, height):
     if x0 < 0 or y0 < 0 or x1 > width or y1 > height:
         raise RuntimeError(
             f"scale {scale}: form window {form} outside {width}x{height}")
-    if set(sections) != set(EXPECTED_ROWS):
+    expected_sections = set(EXPECTED_ROWS) | set(extra_sections)
+    if set(sections) != expected_sections:
         raise RuntimeError(
             f"scale {scale}: sections {sorted(sections)} != "
-            f"{sorted(EXPECTED_ROWS)}")
-    for section in EXPECTED_ROWS:
+            f"{sorted(expected_sections)}")
+    for section in expected_sections:
         if sections[section].group(4) != "1":
             raise RuntimeError(f"scale {scale}: section {section} closed")
     expected_keys = {(section, row) for section, ids in EXPECTED_ROWS.items()
                      for row in ids}
+    expected_keys |= set(extra_rows)
     if set(rows) != expected_keys:
         raise RuntimeError(
             f"scale {scale}: rows {sorted(rows)} != {sorted(expected_keys)}")
     for (section, row), match in rows.items():
         kind = match.group(3)
         label = match.group(4)
-        value = float(match.group(5))
+        value_text = match.group(5)
         changed = int(match.group(6))
         reset = int(match.group(7))
         rx0, ry0, rx1, ry1 = (float(match.group(i))
-                              for i in range(10, 14))
-        want_kind = "bool" if row == "show_helpers" else "float"
+                              for i in range(14, 18))
+        want_kind = ("direction" if row == "direction_demo"
+                     else "bool" if row == "show_helpers" else "float")
         if kind != want_kind:
             raise RuntimeError(
                 f"scale {scale}: {section}/{row} kind {kind} != {want_kind}")
         if not label:
             raise RuntimeError(f"scale {scale}: {section}/{row} empty label")
-        if not math.isfinite(value):
-            raise RuntimeError(f"scale {scale}: {section}/{row} non-finite")
+        if want_kind == "direction":
+            if "h=" not in value_text or "x=" not in value_text:
+                raise RuntimeError(
+                    f"scale {scale}: {section}/{row} direction value "
+                    f"missing representations")
+        else:
+            try:
+                value = float(value_text)
+            except ValueError as error:
+                raise RuntimeError(
+                    f"scale {scale}: {section}/{row} value parse") from error
+            if not math.isfinite(value):
+                raise RuntimeError(
+                    f"scale {scale}: {section}/{row} non-finite")
         if changed or reset:
             raise RuntimeError(
                 f"scale {scale}: {section}/{row} changed={changed} "
@@ -128,6 +152,19 @@ def check_trace(log, scale, width, height):
             raise RuntimeError(
                 f"scale {scale}: {section}/{row} rect outside form "
                 f"window {form}")
+    for section, row in tuning_rows:
+        match = button_rows.get((section, row))
+        if match is None:
+            raise RuntimeError(f"scale {scale}: tuning row {section}/{row} missing")
+        actions = match.group(3)
+        for action in ("C", "inv", "x10"):
+            if action not in actions.split(","):
+                raise RuntimeError(
+                    f"scale {scale}: tuning row {section}/{row} "
+                    f"missing action {action}")
+    if not tuning_rows and button_rows:
+        raise RuntimeError(
+            f"scale {scale}: unexpected tuning rows {sorted(button_rows)}")
     return len(rows)
 
 
@@ -170,6 +207,22 @@ def main():
             continue
         try:
             trace_rows = check_trace(log, scale, width, height)
+        except (RuntimeError, ValueError) as error:
+            failures.append(str(error))
+
+    result = run(["--screenWidth", "1024", "--screenHeight", "768"],
+                 clean_env(GX_TOOLS_OPEN="sky", GX_T_UI_TRACE="1",
+                           GX_UI_SCALE="1.00", GX_T_UI_TUNING="1",
+                           GX_T_UI_DIRECTION_DEMO="1"))
+    log = audit.strip_ansi(result.stdout + result.stderr)
+    if result.returncode != 0:
+        failures.append(f"UI demo: exit {result.returncode}")
+    else:
+        try:
+            trace_rows = check_trace(log, 1.0, 1024, 768,
+                extra_rows=(("sky.direction", "direction_demo"),),
+                extra_sections=("sky.direction",),
+                tuning_rows=(("sky.look", "density"),))
         except (RuntimeError, ValueError) as error:
             failures.append(str(error))
 

@@ -52,8 +52,16 @@ class ToolsUIContract(unittest.TestCase):
             self.assertIn(token, self.property_header)
             self.assertIn(token, self.property_source)
         for token in ("UI_FORM:", "UI_SECTION:", "UI_ROW:",
-                      "BeginPopupContextItem", "CollapsingHeader"):
+                      "UI_BUTTON_ROW:", "BeginPopupContextItem",
+                      "CollapsingHeader", "gX_Tools_UI_Row(",
+                      "gX_Tools_UI_RowOps", "gX_Tools_UI_RowFloatRange",
+                      "gX_Tools_UI_RowDirection", "GX_TOOLS_UI_SCALE_LOG",
+                      "GX_TOOLS_UI_RANGE_UNBOUNDED",
+                      "GX_TOOLS_UI_RANGE_TUNING"):
             self.assertIn(token, self.property_source)
+        for token in ("gX_Tools_UI_Range", "gX_Tools_UI_RowOps",
+                      "gX_Tools_UI_RowDirection", "GX_T_UI_TUNING"):
+            self.assertIn(token, self.property_header)
         self.assertGreaterEqual(
             self.cmake.count("src/tools/imgui/imgui_property.cpp"), 2)
 
@@ -61,7 +69,8 @@ class ToolsUIContract(unittest.TestCase):
         source = self.editors[ROOT / "src/tools/sky/sky_editor.cpp"]
         self.assertIn('#include "../imgui/imgui_property.h"', source)
         for token in ("gX_Tools_UI_Form_Begin", "gX_Tools_UI_Section_Begin",
-                      "gX_Tools_UI_RowFloat", "gX_Tools_UI_RowBool"):
+                      "gX_Tools_UI_RowFloat", "gX_Tools_UI_RowFloatRange",
+                      "gX_Tools_UI_RowBool", "GX_T_UI_DIRECTION_DEMO"):
             self.assertIn(token, source)
         for token in ('SliderFloat("density"', 'SliderFloat("hue"',
                       'Checkbox("show helpers'):

@@ -15,12 +15,13 @@
   gX. If not, see <https://www.gnu.org/licenses/>.
 */
 
-//ai: GX-I193 — implementation of the typed property/section layer.
+//ai: GX-I193 — generic function-pointer row core and typed leaves.
 
 #include "imgui_property.h"
 
 #include "../../common/log.h"
 
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,8 @@
 
 static gX_I1 s_trace = 0;
 static gX_I1 s_traceInit = 0;
+static gX_I1 s_tuning = 0;
+static gX_I1 s_tuningInit = 0;
 static gX_I32 s_tier = GX_TOOLS_UI_TIER_EXPERT;
 static gX_F32 s_labelWidth = 160.0f;
 static gX_F32 s_controlWidth = 0.0f;
@@ -59,6 +62,22 @@ gX_I0 gX_Tools_UI_SetTier(gX_I32 tier)
 gX_I32 gX_Tools_UI_GetTier(gX_I0)
 {
     return s_tier;
+}
+
+gX_I0 gX_Tools_UI_SetTuning(gX_I1 enabled)
+{
+    s_tuningInit = 1;
+    s_tuning = enabled ? 1 : 0;
+}
+
+gX_I1 gX_Tools_UI_GetTuning(gX_I0)
+{
+    if (!s_tuningInit) {
+        const char *hook = getenv("GX_T_UI_TUNING");
+        s_tuningInit = 1;
+        s_tuning = hook && hook[0] == '1';
+    }
+    return s_tuning;
 }
 
 gX_I0 gX_Tools_UI_Form_Begin(const char *id, gX_F32 labelWidth,
@@ -114,58 +133,241 @@ gX_I0 gX_Tools_UI_Section_End(gX_I0)
     ImGui::PopID();
 }
 
-static gX_Tools_UI_RowResult gX_Tools_UI_RowFloatImpl(const char *id,
-    const char *label, gX_F32 *value, gX_I1 drag, gX_F32 speed,
-    gX_F32 minimum, gX_F32 maximum, const char *format, gX_F32 resetValue,
-    const char *tooltip)
+gX_Tools_UI_RowResult gX_Tools_UI_Row(gX_Tools_UI_RowSpec *spec,
+    const gX_Tools_UI_RowOps *ops)
 {
     gX_Tools_UI_RowResult result = {0};
-    if (!value) return result;
-    ImGui::PushID(id && id[0] ? id : (label && label[0] ? label : "row"));
-    if (label && label[0]) {
-        ImGui::TextUnformatted(label);
+    if (!spec || !ops || !ops->draw) return result;
+    if (spec->tier > s_tier) return result;
+    ImGui::PushID(spec->id && spec->id[0] ? spec->id : "row");
+    if (spec->label && spec->label[0]) {
+        ImGui::TextUnformatted(spec->label);
         ImGui::SameLine(s_labelWidth);
     }
-    if (s_controlWidth > 0.0f) ImGui::SetNextItemWidth(s_controlWidth);
-    const char *fmt = format && format[0] ? format : "%.3f";
-    bool changed = drag
-        ? ImGui::DragFloat("##value", value, speed, minimum, maximum, fmt)
-        : ImGui::SliderFloat("##value", value, minimum, maximum, fmt);
-    result.changed = changed ? 1 : 0;
-    result.hovered = ImGui::IsItemHovered() ? 1 : 0;
-    result.active = ImGui::IsItemActive() ? 1 : 0;
+    gX_Tools_UI_RowLayout layout = {s_labelWidth, s_controlWidth};
+    gX_I1 changed = ops->draw(spec, &layout) ? 1 : 0;
     ImVec2 minimumRect = ImGui::GetItemRectMin();
     ImVec2 maximumRect = ImGui::GetItemRectMax();
-    if (tooltip && tooltip[0] && result.hovered)
-        ImGui::SetTooltip("%s", tooltip);
-    if (!std::isnan(resetValue) && ImGui::BeginPopupContextItem("##reset")) {
+    result.hovered = ImGui::IsItemHovered() ? 1 : 0;
+    result.active = ImGui::IsItemActive() ? 1 : 0;
+    if (spec->tooltip && spec->tooltip[0] && result.hovered)
+        ImGui::SetTooltip("%s", spec->tooltip);
+    if (spec->resettable && ops->reset
+        && ImGui::BeginPopupContextItem("##reset")) {
         if (ImGui::MenuItem("Reset to default")) {
-            *value = resetValue;
-            result.changed = 1;
-            result.reset = 1;
+            if (ops->reset(spec)) {
+                changed = 1;
+                result.reset = 1;
+            }
         }
         ImGui::EndPopup();
     }
-    if (gX_Tools_UI_TraceEnabled())
+    if (ops->extras && ops->extras(spec)) changed = 1;
+    result.changed = changed;
+    if (gX_Tools_UI_TraceEnabled()) {
+        char text[192] = "-";
+        if (ops->format) ops->format(spec, text, sizeof(text));
+        const char *scale = spec->range.scale == GX_TOOLS_UI_SCALE_LOG
+            ? "log" : "linear";
         gX_TraceLog(gX_LOG_NOTICE,
-            "UI_ROW: section=%s id=%s kind=%s label=\"%s\" value=%.6g "
-            "changed=%d reset=%d hovered=%d active=%d "
-            "rect=%.1f,%.1f,%.1f,%.1f",
-            gX_Tools_UI_SectionId(), id && id[0] ? id : "-",
-            drag ? "float-drag" : "float", label && label[0] ? label : "",
-            *value, result.changed, result.reset, result.hovered,
-            result.active, minimumRect.x, minimumRect.y,
-            maximumRect.x, maximumRect.y);
+            "UI_ROW: section=%s id=%s kind=%s label=\"%s\" value=\"%s\" "
+            "changed=%d reset=%d hovered=%d active=%d range=%.6g,%.6g "
+            "default=%.6g scale=%s flags=%d rect=%.1f,%.1f,%.1f,%.1f",
+            gX_Tools_UI_SectionId(), spec->id && spec->id[0] ? spec->id : "-",
+            ops->kind && ops->kind[0] ? ops->kind : "custom",
+            spec->label && spec->label[0] ? spec->label : "", text,
+            result.changed, result.reset, result.hovered, result.active,
+            spec->range.minimum, spec->range.maximum,
+            spec->range.defaultValue, scale, spec->range.flags,
+            minimumRect.x, minimumRect.y, maximumRect.x, maximumRect.y);
+    }
+    if (changed && ops->changed) ops->changed(spec);
     ImGui::PopID();
     return result;
+}
+
+typedef struct gX_Tools_UI_FloatState {
+    const char *format;
+    gX_I1 drag;
+    gX_F32 speed;
+} gX_Tools_UI_FloatState;
+
+static gX_I1 gX_Tools_UI_TuningRow(gX_Tools_UI_RowSpec *row)
+{
+    gX_F32 *value = (gX_F32 *)row->value;
+    if (!value) return 0;
+    gX_F32 minimum = row->range.minimum;
+    gX_F32 maximum = row->range.maximum;
+    gX_I1 unbounded = (row->range.flags & GX_TOOLS_UI_RANGE_UNBOUNDED) != 0;
+    gX_I1 logarithmic = row->range.scale == GX_TOOLS_UI_SCALE_LOG;
+    if (gX_Tools_UI_TraceEnabled())
+        gX_TraceLog(gX_LOG_NOTICE,
+            "UI_BUTTON_ROW: section=%s id=%s "
+            "actions=-1,-.1,-.01,C,+.01,+.1,+1,x2,/2,x10,/10,0,1,neg,inv",
+            gX_Tools_UI_SectionId(),
+            row->id && row->id[0] ? row->id : "-");
+    ImGuiTreeNodeFlags flags = (ImGuiTreeNodeFlags)(
+        ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth);
+    if (!ImGui::TreeNodeEx("##tuning", flags)) return 0;
+    typedef struct gX_Tools_UI_TuningAction {
+        const char *label;
+        gX_I32 kind;
+        gX_F32 operand;
+    } gX_Tools_UI_TuningAction;
+    enum {
+        GX_TUNING_ADD = 0, GX_TUNING_MUL, GX_TUNING_SET,
+        GX_TUNING_NEG, GX_TUNING_INV, GX_TUNING_RESET
+    };
+    static const gX_Tools_UI_TuningAction actions[] = {
+        {"-1", GX_TUNING_ADD, -1.0f},
+        {"-.1", GX_TUNING_ADD, -0.1f},
+        {"-.01", GX_TUNING_ADD, -0.01f},
+        {"C", GX_TUNING_RESET, 0.0f},
+        {"+.01", GX_TUNING_ADD, 0.01f},
+        {"+.1", GX_TUNING_ADD, 0.1f},
+        {"+1", GX_TUNING_ADD, 1.0f},
+        {"x2", GX_TUNING_MUL, 2.0f},
+        {"/2", GX_TUNING_MUL, 0.5f},
+        {"x10", GX_TUNING_MUL, 10.0f},
+        {"/10", GX_TUNING_MUL, 0.1f},
+        {"0", GX_TUNING_SET, 0.0f},
+        {"1", GX_TUNING_SET, 1.0f},
+        {"neg", GX_TUNING_NEG, 0.0f},
+        {"inv", GX_TUNING_INV, 0.0f}
+    };
+    gX_I1 changed = 0;
+    gX_I32 count = (gX_I32)(sizeof(actions) / sizeof(actions[0]));
+    for (gX_I32 i = 0; i < count; i++) {
+        if (i == 8) ImGui::NewLine();
+        else if (i > 0) ImGui::SameLine();
+        if (!ImGui::SmallButton(actions[i].label)) continue;
+        gX_F32 next = *value;
+        switch (actions[i].kind) {
+            case GX_TUNING_ADD: next += actions[i].operand; break;
+            case GX_TUNING_MUL: next *= actions[i].operand; break;
+            case GX_TUNING_SET: next = actions[i].operand; break;
+            case GX_TUNING_NEG: next = -next; break;
+            case GX_TUNING_INV:
+                if (fabsf(next) > 0.001f) next = 1.0f / next;
+                break;
+            case GX_TUNING_RESET:
+                if (std::isnan(row->range.defaultValue)) continue;
+                next = row->range.defaultValue;
+                break;
+            default: break;
+        }
+        if (!unbounded) {
+            if (logarithmic && minimum <= 0.0f) minimum = 0.0001f;
+            if (next < minimum) next = minimum;
+            if (next > maximum) next = maximum;
+        }
+        if (next != *value) {
+            *value = next;
+            changed = 1;
+            if (gX_Tools_UI_TraceEnabled())
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "UI_BUTTON: section=%s id=%s action=%s changed=1",
+                    gX_Tools_UI_SectionId(),
+                    row->id && row->id[0] ? row->id : "-",
+                    actions[i].label);
+        }
+    }
+    ImGui::TreePop();
+    return changed;
+}
+
+static gX_I1 gX_Tools_UI_FloatDraw(gX_Tools_UI_RowSpec *row,
+    const gX_Tools_UI_RowLayout *layout)
+{
+    gX_F32 *value = (gX_F32 *)row->value;
+    gX_Tools_UI_FloatState *state = (gX_Tools_UI_FloatState *)row->user;
+    if (!value || !state) return 0;
+    if (layout->controlWidth > 0.0f)
+        ImGui::SetNextItemWidth(layout->controlWidth);
+    gX_F32 minimum = row->range.minimum;
+    gX_F32 maximum = row->range.maximum;
+    gX_I1 unbounded = (row->range.flags & GX_TOOLS_UI_RANGE_UNBOUNDED) != 0;
+    gX_I1 logarithmic = row->range.scale == GX_TOOLS_UI_SCALE_LOG;
+    if (logarithmic && minimum <= 0.0f) logarithmic = 0;
+    if (logarithmic && maximum <= minimum) maximum = minimum * 10.0f;
+    if (logarithmic && *value < minimum) *value = minimum;
+    const char *format = state->format ? state->format : "%.3f";
+    ImGuiSliderFlags flags = (ImGuiSliderFlags)(logarithmic
+        ? ImGuiSliderFlags_Logarithmic : 0);
+    if (unbounded) {
+        return ImGui::DragFloat("##value", value,
+            state->speed > 0.0f ? state->speed : 0.01f,
+            -FLT_MAX, FLT_MAX, format) ? 1 : 0;
+    }
+    flags = (ImGuiSliderFlags)(flags | ImGuiSliderFlags_AlwaysClamp);
+    if (state->drag)
+        return ImGui::DragFloat("##value", value,
+            state->speed > 0.0f ? state->speed : 0.01f,
+            minimum, maximum, format, flags) ? 1 : 0;
+    return ImGui::SliderFloat("##value", value, minimum, maximum,
+        format, flags) ? 1 : 0;
+}
+
+static gX_I1 gX_Tools_UI_FloatReset(gX_Tools_UI_RowSpec *row)
+{
+    gX_F32 *value = (gX_F32 *)row->value;
+    if (!value || std::isnan(row->range.defaultValue)) return 0;
+    *value = row->range.defaultValue;
+    return 1;
+}
+
+static gX_I0 gX_Tools_UI_FloatFormat(gX_Tools_UI_RowSpec *row,
+    char *out, size_t size)
+{
+    gX_F32 *value = (gX_F32 *)row->value;
+    snprintf(out, size, "%.6g", value ? *value : 0.0f);
+}
+
+static gX_I1 gX_Tools_UI_FloatExtras(gX_Tools_UI_RowSpec *row)
+{
+    if (!(row->range.flags & GX_TOOLS_UI_RANGE_TUNING)) return 0;
+    if (!gX_Tools_UI_GetTuning()) return 0;
+    return gX_Tools_UI_TuningRow(row);
+}
+
+static const gX_Tools_UI_RowOps gX_Tools_UI_FloatOps = {
+    "float", gX_Tools_UI_FloatDraw, gX_Tools_UI_FloatExtras,
+    gX_Tools_UI_FloatReset, gX_Tools_UI_FloatFormat, NULL
+};
+
+static gX_Tools_UI_RowResult gX_Tools_UI_FloatRow(const char *id,
+    const char *label, gX_F32 *value, const gX_Tools_UI_Range *range,
+    const char *format, gX_I1 drag, gX_F32 speed, const char *tooltip)
+{
+    gX_Tools_UI_FloatState state = {
+        format, drag, speed > 0.0f ? speed : 0.01f
+    };
+    gX_Tools_UI_RowSpec spec = {
+        id, label, tooltip, 0, 0, {0}, value, &state
+    };
+    if (range) spec.range = *range;
+    spec.resettable = !std::isnan(spec.range.defaultValue);
+    return gX_Tools_UI_Row(&spec, &gX_Tools_UI_FloatOps);
+}
+
+gX_Tools_UI_RowResult gX_Tools_UI_RowFloatRange(const char *id,
+    const char *label, gX_F32 *value, const gX_Tools_UI_Range *range,
+    const char *format, const char *tooltip)
+{
+    return gX_Tools_UI_FloatRow(id, label, value, range, format, 0,
+        0.01f, tooltip);
 }
 
 gX_Tools_UI_RowResult gX_Tools_UI_RowFloat(const char *id,
     const char *label, gX_F32 *value, gX_F32 minimum, gX_F32 maximum,
     const char *format, gX_F32 resetValue, const char *tooltip)
 {
-    return gX_Tools_UI_RowFloatImpl(id, label, value, 0, 0.0f,
-        minimum, maximum, format, resetValue, tooltip);
+    gX_Tools_UI_Range range = {
+        minimum, maximum, resetValue,
+        GX_TOOLS_UI_SCALE_LINEAR, GX_TOOLS_UI_RANGE_CLAMP
+    };
+    return gX_Tools_UI_FloatRow(id, label, value, &range, format, 0,
+        0.01f, tooltip);
 }
 
 gX_Tools_UI_RowResult gX_Tools_UI_RowFloatDrag(const char *id,
@@ -173,46 +375,186 @@ gX_Tools_UI_RowResult gX_Tools_UI_RowFloatDrag(const char *id,
     gX_F32 maximum, const char *format, gX_F32 resetValue,
     const char *tooltip)
 {
-    return gX_Tools_UI_RowFloatImpl(id, label, value, 1, speed,
-        minimum, maximum, format, resetValue, tooltip);
+    gX_Tools_UI_Range range = {
+        minimum, maximum, resetValue,
+        GX_TOOLS_UI_SCALE_LINEAR, GX_TOOLS_UI_RANGE_CLAMP
+    };
+    return gX_Tools_UI_FloatRow(id, label, value, &range, format, 1,
+        speed, tooltip);
 }
+
+typedef struct gX_Tools_UI_BoolState {
+    gX_I1 defaultValue;
+} gX_Tools_UI_BoolState;
+
+static gX_I1 gX_Tools_UI_BoolDraw(gX_Tools_UI_RowSpec *row,
+    const gX_Tools_UI_RowLayout *)
+{
+    gX_I1 *value = (gX_I1 *)row->value;
+    if (!value) return 0;
+    gX_I1 checked = *value != 0;
+    if (!ImGui::Checkbox(row->label && row->label[0] ? row->label : "##value",
+            &checked)) return 0;
+    *value = checked ? 1 : 0;
+    return 1;
+}
+
+static gX_I1 gX_Tools_UI_BoolReset(gX_Tools_UI_RowSpec *row)
+{
+    gX_Tools_UI_BoolState *state = (gX_Tools_UI_BoolState *)row->user;
+    gX_I1 *value = (gX_I1 *)row->value;
+    if (!value || !state) return 0;
+    *value = state->defaultValue;
+    return 1;
+}
+
+static gX_I0 gX_Tools_UI_BoolFormat(gX_Tools_UI_RowSpec *row,
+    char *out, size_t size)
+{
+    gX_I1 *value = (gX_I1 *)row->value;
+    snprintf(out, size, "%d", value && *value ? 1 : 0);
+}
+
+static const gX_Tools_UI_RowOps gX_Tools_UI_BoolOps = {
+    "bool", gX_Tools_UI_BoolDraw, NULL,
+    gX_Tools_UI_BoolReset, gX_Tools_UI_BoolFormat, NULL
+};
 
 gX_Tools_UI_RowResult gX_Tools_UI_RowBool(const char *id,
     const char *label, gX_I1 *value, gX_I1 resetValue, const char *tooltip)
 {
-    gX_Tools_UI_RowResult result = {0};
-    if (!value) return result;
-    ImGui::PushID(id && id[0] ? id : (label && label[0] ? label : "row"));
-    bool checked = *value != 0;
-    bool changed = ImGui::Checkbox(
-        label && label[0] ? label : "##value", &checked);
-    if (changed) {
-        *value = checked ? 1 : 0;
-        result.changed = 1;
-    }
-    result.hovered = ImGui::IsItemHovered() ? 1 : 0;
-    result.active = ImGui::IsItemActive() ? 1 : 0;
-    ImVec2 minimumRect = ImGui::GetItemRectMin();
-    ImVec2 maximumRect = ImGui::GetItemRectMax();
-    if (tooltip && tooltip[0] && result.hovered)
-        ImGui::SetTooltip("%s", tooltip);
-    if (ImGui::BeginPopupContextItem("##reset")) {
-        if (ImGui::MenuItem("Reset to default")) {
-            *value = resetValue;
-            result.changed = 1;
-            result.reset = 1;
+    gX_Tools_UI_BoolState state = {resetValue};
+    gX_Tools_UI_RowSpec spec = {
+        id, label, tooltip, 0, 1, {0}, value, &state
+    };
+    return gX_Tools_UI_Row(&spec, &gX_Tools_UI_BoolOps);
+}
+
+gX_I0 gX_Tools_UI_DirectionToSpherical(const gX_F32v3 *direction,
+    gX_F32 *azimuth, gX_F32 *elevation)
+{
+    if (!azimuth || !elevation) return;
+    *azimuth = 0.0f;
+    *elevation = 0.0f;
+    if (!direction) return;
+    gX_F32 length = sqrtf(direction->x * direction->x
+        + direction->y * direction->y + direction->z * direction->z);
+    if (length <= 0.0001f) return;
+    *azimuth = atan2f(direction->z, direction->x) * 57.29578f;
+    *elevation = asinf(direction->y / length) * 57.29578f;
+}
+
+gX_I0 gX_Tools_UI_DirectionFromSpherical(gX_F32 azimuth, gX_F32 elevation,
+    gX_F32v3 *direction)
+{
+    if (!direction) return;
+    gX_F32 h = azimuth * 0.01745329f;
+    gX_F32 v = elevation * 0.01745329f;
+    direction->x = cosf(h) * cosf(v);
+    direction->y = sinf(v);
+    direction->z = sinf(h) * cosf(v);
+}
+
+static gX_I0 gX_Tools_UI_DirectionNormalize(gX_F32v3 *direction)
+{
+    gX_F32 length = sqrtf(direction->x * direction->x
+        + direction->y * direction->y + direction->z * direction->z);
+    if (length <= 0.0001f) return;
+    direction->x /= length;
+    direction->y /= length;
+    direction->z /= length;
+}
+
+typedef struct gX_Tools_UI_DirectionState {
+    gX_I32 *mode;
+    gX_I1 normalize;
+    gX_F32v3 defaultDirection;
+} gX_Tools_UI_DirectionState;
+
+static gX_I1 gX_Tools_UI_DirectionDraw(gX_Tools_UI_RowSpec *row,
+    const gX_Tools_UI_RowLayout *layout)
+{
+    gX_F32v3 *direction = (gX_F32v3 *)row->value;
+    gX_Tools_UI_DirectionState *state =
+        (gX_Tools_UI_DirectionState *)row->user;
+    if (!direction || !state) return 0;
+    if (layout->controlWidth > 0.0f)
+        ImGui::SetNextItemWidth(layout->controlWidth);
+    gX_I32 mode = state->mode && *state->mode == GX_TOOLS_UI_DIRECTION_CARTESIAN
+        ? 1 : 0;
+    gX_I1 changed = ImGui::Combo("##mode", &mode,
+        "Spherical\0Cartesian\0") ? 1 : 0;
+    if (changed && state->mode) *state->mode = mode;
+    ImGui::Indent(layout->labelWidth);
+    if (layout->controlWidth > 0.0f)
+        ImGui::SetNextItemWidth(layout->controlWidth);
+    if (mode == 0) {
+        gX_F32 azimuth = 0.0f;
+        gX_F32 elevation = 0.0f;
+        gX_Tools_UI_DirectionToSpherical(direction, &azimuth, &elevation);
+        gX_I1 edited = 0;
+        if (ImGui::SliderFloat("##azimuth", &azimuth, -180.0f, 180.0f,
+                "az %.1f")) edited = 1;
+        if (layout->controlWidth > 0.0f)
+            ImGui::SetNextItemWidth(layout->controlWidth);
+        if (ImGui::SliderFloat("##elevation", &elevation, -90.0f, 90.0f,
+                "el %.1f")) edited = 1;
+        if (edited) {
+            gX_Tools_UI_DirectionFromSpherical(azimuth, elevation, direction);
+            changed = 1;
         }
-        ImGui::EndPopup();
+    } else {
+        if (ImGui::DragFloat3("##xyz", &direction->x, 0.01f,
+                -1.0f, 1.0f)) changed = 1;
     }
-    if (gX_Tools_UI_TraceEnabled())
-        gX_TraceLog(gX_LOG_NOTICE,
-            "UI_ROW: section=%s id=%s kind=bool label=\"%s\" value=%d "
-            "changed=%d reset=%d hovered=%d active=%d "
-            "rect=%.1f,%.1f,%.1f,%.1f",
-            gX_Tools_UI_SectionId(), id && id[0] ? id : "-",
-            label && label[0] ? label : "", *value, result.changed,
-            result.reset, result.hovered, result.active, minimumRect.x,
-            minimumRect.y, maximumRect.x, maximumRect.y);
-    ImGui::PopID();
-    return result;
+    if (changed && state->normalize)
+        gX_Tools_UI_DirectionNormalize(direction);
+    ImGui::Unindent(layout->labelWidth);
+    return changed;
+}
+
+static gX_I1 gX_Tools_UI_DirectionReset(gX_Tools_UI_RowSpec *row)
+{
+    gX_Tools_UI_DirectionState *state =
+        (gX_Tools_UI_DirectionState *)row->user;
+    gX_F32v3 *direction = (gX_F32v3 *)row->value;
+    if (!direction || !state) return 0;
+    *direction = state->defaultDirection;
+    if (state->normalize) gX_Tools_UI_DirectionNormalize(direction);
+    return 1;
+}
+
+static gX_I0 gX_Tools_UI_DirectionFormat(gX_Tools_UI_RowSpec *row,
+    char *out, size_t size)
+{
+    gX_F32v3 *direction = (gX_F32v3 *)row->value;
+    gX_Tools_UI_DirectionState *state =
+        (gX_Tools_UI_DirectionState *)row->user;
+    gX_F32 azimuth = 0.0f;
+    gX_F32 elevation = 0.0f;
+    gX_Tools_UI_DirectionToSpherical(direction, &azimuth, &elevation);
+    snprintf(out, size, "h=%.1f v=%.1f x=%.3f y=%.3f z=%.3f mode=%s",
+        azimuth, elevation,
+        direction ? direction->x : 0.0f,
+        direction ? direction->y : 0.0f,
+        direction ? direction->z : 0.0f,
+        state && state->mode
+            && *state->mode == GX_TOOLS_UI_DIRECTION_CARTESIAN
+            ? "cartesian" : "spherical");
+}
+
+static const gX_Tools_UI_RowOps gX_Tools_UI_DirectionOps = {
+    "direction", gX_Tools_UI_DirectionDraw, NULL,
+    gX_Tools_UI_DirectionReset, gX_Tools_UI_DirectionFormat, NULL
+};
+
+gX_Tools_UI_RowResult gX_Tools_UI_RowDirection(const char *id,
+    const char *label, gX_F32v3 *direction, gX_I32 *mode, gX_I1 normalize,
+    gX_F32v3 defaultDirection, const char *tooltip)
+{
+    gX_Tools_UI_DirectionState state = {mode, normalize, defaultDirection};
+    gX_Tools_UI_RowSpec spec = {
+        id, label, tooltip, 0, 1, {0}, direction, &state
+    };
+    return gX_Tools_UI_Row(&spec, &gX_Tools_UI_DirectionOps);
 }

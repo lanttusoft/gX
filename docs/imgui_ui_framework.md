@@ -82,6 +82,59 @@ section/row IDs, rejects duplicate or missing rows, checks finite values and
 requires each row's width and top edge to fit the panel window. The panel is
 scrollable, so rows may extend below the window.
 
+## Generic row core
+
+The typed leaves are wrappers over one function-pointer core:
+
+```c
+typedef struct gX_Tools_UI_RowOps {
+    const char *kind;
+    gX_I1 (*draw)(gX_Tools_UI_RowSpec *row, const gX_Tools_UI_RowLayout *layout);
+    gX_I1 (*extras)(gX_Tools_UI_RowSpec *row);
+    gX_I1 (*reset)(gX_Tools_UI_RowSpec *row);
+    gX_I0 (*format)(gX_Tools_UI_RowSpec *row, char *out, size_t size);
+    gX_I0 (*changed)(gX_Tools_UI_RowSpec *row);
+} gX_Tools_UI_RowOps;
+
+gX_Tools_UI_RowResult gX_Tools_UI_Row(gX_Tools_UI_RowSpec *spec,
+    const gX_Tools_UI_RowOps *ops);
+```
+
+The core owns the label column, ID scope, tier visibility, tooltip, reset
+menu, trace and dirty callback. `draw` only draws the control; `extras` is for
+rows below the value (the tuning row); `reset` writes the default; `format`
+supplies the trace value; `changed` is the dirty/undo hook. A tool can provide
+its own static `RowOps` without adding a framework function per type.
+
+## Range, scaling and tuning
+
+`gX_Tools_UI_Range` carries `minimum`, `maximum`, `defaultValue`, `scale` and
+flags:
+
+- `GX_TOOLS_UI_RANGE_CLAMP` — slider with clamping (default);
+- `GX_TOOLS_UI_RANGE_UNBOUNDED` — drag with no clamp, typed input allowed;
+- `GX_TOOLS_UI_RANGE_TUNING` — arms the summonable numeric action row;
+- `GX_TOOLS_UI_SCALE_LOG` — logarithmic slider, minimum must be positive.
+
+The tuning row is the gX version of the gameX `background_param.cpp` button
+array: `-1`, `-.1`, `-.01`, `C` (default), `+.01`, `+.1`, `+1`, `x2`, `/2`,
+`x10`, `/10`, `0`, `1`, `neg`, `inv`. It is collapsible, range-aware, and
+enabled by the tool or the `GX_T_UI_TUNING=1` hook. `sky-editor-check` requires
+the `UI_BUTTON_ROW` trace and the `C`/`inv`/`x10` actions.
+
+## Direction leaf
+
+`gX_Tools_UI_RowDirection` keeps a canonical `gX_F32v3` and presents either
+spherical `(azimuth, elevation)` or Cartesian `(x, y, z)`. The mode is
+caller-owned and row-scoped, so two directions cannot collide (the gameX
+reference used file-static `H/V/Prev` state). Optional normalization runs after
+an edit. The same pattern covers color (RGB/HSV) and angles (deg/rad) as future
+representation ops.
+
+The `GX_T_UI_DIRECTION_DEMO=1` hook adds the Sky editor witness row; it is not
+part of the normal panel. gameX is a read-only design reference here; no gameX
+code or assets are imported.
+
 ## Migration rules
 
 - one row per persisted property;
@@ -95,5 +148,6 @@ scrollable, so rows may extend below the window.
 ## Remaining
 
 `RowInt`, `RowEnum`, `RowVec2/3/4`, `RowColor`, `RowText`; mixed values;
-dirty/undo routing through `gX_EditorCommands`; search/filter; more panel
-migrations; a display-free trace-parser test.
+dirty/undo routing through `gX_EditorCommands`; command-bound summonable
+button rows; a node-tree walk with search/filter; more panel migrations; a
+display-free trace-parser test.

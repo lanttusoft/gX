@@ -74,6 +74,9 @@ static gX_I32 s_skyeFileCount = 0;
 static gX_I1  s_skyeTraced = 0;
 static gX_I1  s_skyeFilesInit = 0;
 static gX_I1  s_skyePlaying = 0;
+//ai: GX-I193 — direction-leaf witness; only drawn under the audit hook.
+static gX_F32v3 s_uiDirectionDemo = {0.6f, 0.5f, 0.6f};
+static gX_I32 s_uiDirectionMode = GX_TOOLS_UI_DIRECTION_SPHERICAL;
 static gX_F32 s_skyeSpeed = 600.0f;   // ephemeris seconds per real second
 static gX_F64 s_skyeTimeSec = 0.0;
 
@@ -168,8 +171,12 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
             gX_Tools_UI_Form_Begin("sky.form", labelWidth, controlWidth);
             if (gX_Tools_UI_Section_Begin("sky.look", "sky look",
                     GX_TOOLS_UI_TIER_EXPERT, 1)) {
-                gX_Tools_UI_RowFloat("density", "density",
-                    &sky->skyDensity, 0.0f, 3.0f, "%.3f", 1.0f,
+                gX_Tools_UI_Range densityRange = {
+                    0.0f, 3.0f, 1.0f, GX_TOOLS_UI_SCALE_LINEAR,
+                    GX_TOOLS_UI_RANGE_CLAMP | GX_TOOLS_UI_RANGE_TUNING
+                };
+                gX_Tools_UI_RowFloatRange("density", "density",
+                    &sky->skyDensity, &densityRange, "%.3f",
                     "Atmospheric density");
                 gX_Tools_UI_RowFloat("hue", "hue",
                     &sky->skyHue, -1.0f, 1.0f, "%.3f", 0.0f,
@@ -214,6 +221,15 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                 gX_Tools_UI_RowBool("show_helpers",
                     "show helpers (horizon/grid/orbits)", &sky->showHelpers,
                     0, "Draw the horizon, grid and orbit helpers");
+                gX_Tools_UI_Section_End();
+            }
+            if (getenv("GX_T_UI_DIRECTION_DEMO")
+                && gX_Tools_UI_Section_Begin("sky.direction",
+                    "direction witness", GX_TOOLS_UI_TIER_EXPERT, 1)) {
+                gX_Tools_UI_RowDirection("direction_demo", "light direction",
+                    &s_uiDirectionDemo, &s_uiDirectionMode, 1,
+                    (gX_F32v3){0.6f, 0.5f, 0.6f},
+                    "Spherical/Cartesian direction witness");
                 gX_Tools_UI_Section_End();
             }
             gX_Tools_UI_Form_End();
