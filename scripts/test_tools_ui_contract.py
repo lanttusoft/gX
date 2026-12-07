@@ -86,6 +86,22 @@ class ToolsUIContract(unittest.TestCase):
         self.assertIn("ImGui::PopID", form_end)
         self.assertNotIn("char list[256]", source)
 
+    def test_asset_path_row_is_shared(self):
+        for token in ("gX_Tools_UI_AssetPathRow",
+                      "gX_Tools_UI_PathAction",
+                      "GX_TOOLS_UI_PATH_LOADED",
+                      "GX_TOOLS_UI_PATH_SAVED",
+                      "GX_TOOLS_UI_PATH_REFRESHED"):
+            self.assertIn(token, self.header)
+            self.assertIn(token, self.source)
+        self.assertIn('ImGui::InputText("##path"', self.source)
+        for name in ("background/background_editor.cpp",
+                     "sky/sky_editor.cpp", "tour/rail_editor.cpp"):
+            source = self.editors[ROOT / "src/tools" / name]
+            self.assertIn("gX_Tools_UI_AssetPathRow(", source, name)
+            self.assertNotIn('InputText("##', source, name)
+            self.assertNotIn('ImGui::Button("Save .json")', source, name)
+
     def test_sky_editor_uses_typed_rows(self):
         source = self.editors[ROOT / "src/tools/sky/sky_editor.cpp"]
         self.assertIn('#include "../imgui/imgui_property.h"', source)

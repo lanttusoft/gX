@@ -80,6 +80,23 @@ static gX_I0 RailEditor_Load(const gX_I8 *path) {
     }
 }
 
+//ai: GX-I194 — adapt the shared asset-path row to the rail preset callbacks.
+static gX_I0 RailEditor_PathLoad(const char *path, gX_I0 *user) {
+    (void)user;
+    RailEditor_Load((const gX_I8 *)path);
+}
+
+static gX_I0 RailEditor_PathSave(const char *path, gX_I0 *user) {
+    (void)user;
+    if (gX_TourCamera_RailSave((const gX_I8 *)path) == 0) {
+        RailEditor_Status("saved %d keyframes -> %s",
+            gX_TourCamera_RailCount(), path);
+        RailEditor_RefreshFiles();
+    } else {
+        RailEditor_Status("SAVE FAILED -> %s", path);
+    }
+}
+
 extern "C" gX_I0 gX_Tools_Rail_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Rail_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeRailFlag();
@@ -133,19 +150,11 @@ extern "C" gX_I0 gX_Tools_Rail_Draw(gX_I0) {
         }
 
         // ---- persistence ----
-        ImGui::SetNextItemWidth(-(215.0f * gX_Tools_UI_Scale()));
-        ImGui::InputText("##railpath", (char *)s_railPath, sizeof(s_railPath));
-        ImGui::SameLine();
-        if (ImGui::Button("Load .json")) RailEditor_Load(s_railPath);
-        ImGui::SameLine();
-        if (ImGui::Button("Save .json")) {
-            if (gX_TourCamera_RailSave(s_railPath) == 0) {
-                RailEditor_Status("saved %d keyframes -> %s", count, s_railPath);
-                RailEditor_RefreshFiles();
-            } else {
-                RailEditor_Status("SAVE FAILED -> %s", s_railPath);
-            }
-        }
+        //ai: GX-I194 — shared path field/Load/Save row; Refresh stays beside
+        //    the fixture list.
+        (void)gX_Tools_UI_AssetPathRow("rail.preset.path", (char *)s_railPath,
+            (gX_I32)sizeof(s_railPath), RailEditor_PathLoad,
+            RailEditor_PathSave, NULL, NULL);
         gX_I32 picked = gX_Tools_UI_PresetList("RailEditorFiles", 60.0f,
             "(no camera presets found)", s_railFiles, s_railFileCount);
         if (picked >= 0) {

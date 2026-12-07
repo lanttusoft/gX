@@ -40,6 +40,17 @@ gX_I32 gX_Tools_UI_PresetList(const char *childId, gX_F32 height,
     const char *emptyText, const gX_I8 names[][128], gX_I32 count);
 gX_I0 gX_Tools_UI_Status(char *buffer, gX_I32 capacity, const char *fmt, ...);
 
+//ai: GX-I194 — shared asset-path row for standalone editors. The caller owns
+//    the path/status buffers and callbacks; the row only draws the consistent
+//    path field, Load/Save and Refresh controls. Returns a bitmask of actions.
+typedef gX_I0 (*gX_Tools_UI_PathAction)(const char *path, gX_I0 *user);
+#define GX_TOOLS_UI_PATH_LOADED 1
+#define GX_TOOLS_UI_PATH_SAVED 2
+#define GX_TOOLS_UI_PATH_REFRESHED 4
+gX_I32 gX_Tools_UI_AssetPathRow(const char *id, char *path, gX_I32 capacity,
+    gX_Tools_UI_PathAction load, gX_Tools_UI_PathAction save,
+    gX_Tools_UI_PathAction refresh, gX_I0 *user);
+
 #ifdef __cplusplus
 }
 #endif

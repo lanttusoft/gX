@@ -96,6 +96,16 @@ static gX_I0 Bge_Save(gX_RendererBackground *bg, const gX_I8 *path) {
     }
 }
 
+//ai: GX-I194 — adapt the shared asset-path row to the background preset
+//    callbacks; the row still owns the field and button labels.
+static gX_I0 Bge_PathLoad(const char *path, gX_I0 *user) {
+    Bge_Load((gX_RendererBackground *)user, (const gX_I8 *)path);
+}
+
+static gX_I0 Bge_PathSave(const char *path, gX_I0 *user) {
+    Bge_Save((gX_RendererBackground *)user, (const gX_I8 *)path);
+}
+
 extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeBackgroundFlag();
@@ -124,12 +134,11 @@ extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0) {
 
             // ---- preset files ----
             ImGui::SeparatorText("presets (" GX_BGE_DIR ")");
-            ImGui::SetNextItemWidth(-(215.0f * gX_Tools_UI_Scale()));
-            ImGui::InputText("##bgepath", (char *)s_bgePath, sizeof(s_bgePath));
-            ImGui::SameLine();
-            if (ImGui::Button("Load .json")) Bge_Load(bg, s_bgePath);
-            ImGui::SameLine();
-            if (ImGui::Button("Save .json")) Bge_Save(bg, s_bgePath);
+            //ai: GX-I194 — shared path field/Load/Save row; Refresh stays
+            //    beside the fixture list.
+            (void)gX_Tools_UI_AssetPathRow("bge.preset.path", (char *)s_bgePath,
+                (gX_I32)sizeof(s_bgePath), Bge_PathLoad, Bge_PathSave, NULL,
+                (gX_I0 *)bg);
             gX_I32 picked = gX_Tools_UI_PresetList("BgeFiles", 66.0f,
                 "(no background presets found)", s_bgeFiles, s_bgeFileCount);
             if (picked >= 0) {

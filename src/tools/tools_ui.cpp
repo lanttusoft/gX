@@ -28,6 +28,7 @@
 #include "tools_ui.h"
 
 #include "imgui/imgui.h"
+#include "tools_ui_scale.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -48,6 +49,41 @@ extern "C" gX_I32 gX_Tools_UI_PresetList(const char *childId, gX_F32 height,
     }
     ImGui::EndChild();
     return picked;
+}
+
+extern "C" gX_I32 gX_Tools_UI_AssetPathRow(const char *id, char *path,
+    gX_I32 capacity, gX_Tools_UI_PathAction load,
+    gX_Tools_UI_PathAction save, gX_Tools_UI_PathAction refresh,
+    gX_I0 *user)
+{
+    if (!id || !path || capacity <= 0) return 0;
+    gX_I32 actions = 0;
+    ImGui::PushID(id);
+    ImGui::SetNextItemWidth(-(215.0f * gX_Tools_UI_Scale()));
+    ImGui::InputText("##path", path, (size_t)capacity);
+    if (load) {
+        ImGui::SameLine();
+        if (ImGui::Button("Load .json")) {
+            load(path, user);
+            actions |= GX_TOOLS_UI_PATH_LOADED;
+        }
+    }
+    if (save) {
+        ImGui::SameLine();
+        if (ImGui::Button("Save .json")) {
+            save(path, user);
+            actions |= GX_TOOLS_UI_PATH_SAVED;
+        }
+    }
+    if (refresh) {
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh")) {
+            refresh(path, user);
+            actions |= GX_TOOLS_UI_PATH_REFRESHED;
+        }
+    }
+    ImGui::PopID();
+    return actions;
 }
 
 extern "C" gX_I0 gX_Tools_UI_Status(char *buffer, gX_I32 capacity,

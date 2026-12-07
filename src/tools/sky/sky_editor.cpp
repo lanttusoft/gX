@@ -148,6 +148,21 @@ static gX_I0 Skye_Load(gX_RendererSky *sky, const gX_I8 *path) {
     }
 }
 
+//ai: GX-I194 — adapt the shared asset-path row to the sky preset callbacks.
+static gX_I0 Skye_PathLoad(const char *path, gX_I0 *user) {
+    Skye_Load((gX_RendererSky *)user, (const gX_I8 *)path);
+}
+
+static gX_I0 Skye_PathSave(const char *path, gX_I0 *user) {
+    gX_RendererSky *sky = (gX_RendererSky *)user;
+    if (gX_RendererSky_Preset_Save(sky, (const gX_I8 *)path) == 0) {
+        Skye_Status("saved -> %s", path);
+        Skye_RefreshFiles();
+    } else {
+        Skye_Status("SAVE FAILED -> %s", path);
+    }
+}
+
 extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeSkyFlag();
@@ -300,19 +315,11 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
 
             // ---- preset files ----
             ImGui::SeparatorText("presets (" GX_SKYE_DIR ")");
-            ImGui::SetNextItemWidth(-(215.0f * gX_Tools_UI_Scale()));
-            ImGui::InputText("##skyepath", (char *)s_skyePath, sizeof(s_skyePath));
-            ImGui::SameLine();
-            if (ImGui::Button("Load .json")) Skye_Load(sky, s_skyePath);
-            ImGui::SameLine();
-            if (ImGui::Button("Save .json")) {
-                if (gX_RendererSky_Preset_Save(sky, s_skyePath) == 0) {
-                    Skye_Status("saved -> %s", s_skyePath);
-                    Skye_RefreshFiles();
-                } else {
-                    Skye_Status("SAVE FAILED -> %s", s_skyePath);
-                }
-            }
+            //ai: GX-I194 — shared path field/Load/Save row; Refresh stays
+            //    beside the fixture list.
+            (void)gX_Tools_UI_AssetPathRow("sky.preset.path", (char *)s_skyePath,
+                (gX_I32)sizeof(s_skyePath), Skye_PathLoad, Skye_PathSave, NULL,
+                (gX_I0 *)sky);
             gX_I32 picked = gX_Tools_UI_PresetList("SkyeFiles", 66.0f,
                 "(no sky presets found)", s_skyeFiles, s_skyeFileCount);
             if (picked >= 0) {
