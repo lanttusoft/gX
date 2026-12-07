@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 UI_HEADER = ROOT / "src/tools/gfx/gfx_editor_ui.h"
 UI_SOURCE = ROOT / "src/tools/gfx/gfx_editor_ui.cpp"
+OVERLAY_HEADER = ROOT / "src/tools/gfx/gfx_editor_overlay.h"
+OVERLAY_SOURCE = ROOT / "src/tools/gfx/gfx_editor_overlay.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -22,6 +24,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.editor = EDITOR.read_text()
         cls.header = UI_HEADER.read_text()
         cls.source = UI_SOURCE.read_text()
+        cls.overlay_header = OVERLAY_HEADER.read_text()
+        cls.overlay_source = OVERLAY_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
 
     def test_gate_lives_in_its_own_unit(self):
@@ -34,6 +38,17 @@ class GfxEditorUiSplit(unittest.TestCase):
             self.assertIn(token, self.header)
             self.assertIn(token, self.source)
         self.assertIn("src/tools/gfx/gfx_editor_ui.cpp", self.cmake)
+
+    def test_overlays_live_in_their_own_unit(self):
+        self.assertIn('#include "gfx_editor_overlay.h"', self.editor)
+        self.assertNotIn("static gX_I0 gfx_editor_shortcut_footer", self.editor)
+        self.assertNotIn("static gX_I0 gfx_editor_guide(void)", self.editor)
+        for token in ("GfxOverlayContext", "GfxLayoutMetrics",
+                      "gfx_editor_guide_draw", "gfx_editor_guide_toggle",
+                      "gfx_editor_footer_draw"):
+            self.assertIn(token, self.overlay_header)
+            self.assertIn(token, self.overlay_source)
+        self.assertIn("src/tools/gfx/gfx_editor_overlay.cpp", self.cmake)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)

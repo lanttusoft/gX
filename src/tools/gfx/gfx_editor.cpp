@@ -54,6 +54,8 @@
 //ai: the palette helper uses settings without the renderer cluster, so keep
 //   this include outside the guarded renderer surface (kernel builds compile it).
 #include "../../settings.h"
+//ai: the overlay context/enum is shared with the non-renderer fallback code.
+#include "gfx_editor_overlay.h"
 #if gX_ENABLE_RENDERER == 1
     #include "../../renderer/gfx.h"
     //ai: private surface panels borrow editor-owned services.
@@ -334,13 +336,8 @@ static gX_F32 s_scaleSnapStep = 0.1f;
 static gX_I1 s_draggingModel = 0;
 static gX_I1 s_draggingLight = 0;
 static gX_I1 s_dragMoved = 0;
-//opencode: viewport transform mode and immutable drag baselines.
-enum {
-    gX_GFX_EDITOR_DRAG_PLANE,
-    gX_GFX_EDITOR_DRAG_AXIS,
-    gX_GFX_EDITOR_DRAG_ROTATE,
-    gX_GFX_EDITOR_DRAG_SCALE
-};
+//opencode: immutable drag baselines (the transform mode lives with the
+//   overlay context header).
 static gX_I32 s_dragMode = gX_GFX_EDITOR_DRAG_PLANE;
 static gX_I32 s_dragAxis = -1;
 static gX_F32v3 s_dragStartPosition;
@@ -436,83 +433,8 @@ static gX_I1 s_assetBrowserOpen = 0;
 static gX_I1 s_shortcutFooterOpen = 1;
 //ai: narrow-layout audit — GX_GFX_LAYOUT_TRACE reports whether the scene,
 //   preset, lab and footer rows fit after the panels draw.
-typedef struct GfxLayoutMetrics {
-    gX_I1 scenePickFits;
-    gX_I1 sceneButtonsFits;
-    gX_I1 presetFits;
-    gX_I1 labsFit;
-    gX_I32 labRows;
-    gX_F32 presetFieldW;
-    gX_F32 presetTextW;
-    gX_F32 footerW;
-    gX_F32 footerH;
-    gX_I32 footerMode; // 0 hidden, 1 minimal, 2 compact, 3 full
-} GfxLayoutMetrics;
+
 static GfxLayoutMetrics s_layoutMetrics;
-//ai: F1/Help onboarding guide; GX_GFX_GUIDE=force opens it for the gate.
-static gX_I1 s_guideOpen = 0;
-static gX_I1 s_guideTraced = 0;
-
-static gX_I0 gfx_guide_set(gX_I1 open) {
-    if (s_guideOpen == open) return;
-    s_guideOpen = open;
-    if (open) s_guideTraced = 0;
-    gX_TraceLog(gX_LOG_INFO, "GFX_EDITOR: guide %s",
-        open ? "opened" : "closed");
-}
-
-static gX_I0 gfx_editor_guide(void) {
-    if (!s_guideOpen) return;
-    gX_Rectangle stage = gX_GUI_ViewportBox_Get();
-    if (!gui.viewportDocked) {
-        stage.x = s_scenePanelOpen ? s_footerSceneW : 0.0f;
-        stage.width = (gX_F32)maindata.windowWidth - stage.x
-            - (s_inspectorPanelOpen ? s_footerInspectorW : 0.0f);
-        stage.y = 0.0f;
-        stage.height = (gX_F32)maindata.windowHeight;
-    }
-    gX_F32 uiScale = ImGui::GetStyle().FontScaleMain;
-    if (uiScale < 1.0f) uiScale = 1.0f;
-    gX_F32 maxW = stage.width - 24.0f;
-    gX_F32 maxH = stage.height - 24.0f;
-    if (maxW < 320.0f) maxW = 320.0f;
-    if (maxH < 300.0f) maxH = 300.0f;
-    gX_F32 width = 560.0f * uiScale;
-    gX_F32 height = 430.0f * uiScale;
-    if (width > maxW) width = maxW;
-    if (height > maxH) height = maxH;
-    if (width < 280.0f) width = 280.0f;
-    if (height < 280.0f) height = 280.0f;
-    gX_F32 centerX = stage.x + stage.width * 0.5f;
-    gX_F32 centerY = stage.y + stage.height * 0.5f;
-    ImGui::SetNextWindowPos(ImVec2(centerX, centerY), ImGuiCond_Always,
-        ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
-    if (!s_guideTraced) {
-        s_guideTraced = 1;
-        gX_TraceLog(gX_LOG_INFO,
-            "GFX_EDITOR: guide bounds=%.0fx%.0f at %.0f,%.0f "
-            "stage=%.0fx%.0f at %.0f,%.0f",
-            width, height, centerX - width * 0.5f, centerY - height * 0.5f,
-            stage.width, stage.height, stage.x, stage.y);
-    }
-    bool open = true;
-    if (ImGui::Begin("GFX editor guide", &open)) {
-        ImGui::TextWrapped("1. Stage: middle-drag orbits, Shift+middle-drag pans, wheel zooms. F frames the selection; F6 hides both side panels.");
-        ImGui::TextWrapped("2. Select and transform: click a model or light marker, then drag. X/Y/Z constrain the move axis, R rotates, S scales, Ctrl snaps. Alt+G/R/S resets position/rotation/scale; Delete removes.");
-        ImGui::TextWrapped("3. Panels: Scene is on the left, Inspector on the right. View > Renderer panels opens the authored labs; the preset, asset and material browsers are searchable.");
-        ImGui::TextWrapped("4. Save and load: File > Save preset (Ctrl+S) or Load preset (Ctrl+O). The preset path is shown in the inspector; shipped paths are refused under the harness guard.");
-        ImGui::TextWrapped("5. Views: View > Camera markers shows authored cameras. World > Camera enters free camera; Esc returns. Help > Report bug opens the offline report.");
-        ImGui::SeparatorText("quick keys");
-        ImGui::Text("F  frame    F6 viewport    Del remove    Ctrl+S save    Ctrl+Z undo");
-        ImGui::Text("MMB orbit   Shift+MMB pan   wheel zoom   F1 guide");
-        ImGui::SeparatorText("current status");
-        ImGui::TextDisabled("Pick models and lights with mouse; authored preset and asset paths stay local.");
-    }
-    ImGui::End();
-    if (!open) gfx_guide_set(0);
-}
-
 extern "C" gX_I1 *gX_Tools_Gfx_AssetPanelFlag(gX_I0) { return &s_assetBrowserOpen; }
 extern "C" gX_I1 *gX_Tools_Gfx_FooterPanelFlag(gX_I0) { return &s_shortcutFooterOpen; }
 static gX_I1 s_assetBrowserFocus = 0;
@@ -5861,7 +5783,7 @@ static gX_I0 gfx_editor_keyboard_input(gX_RendererGFX *gfx) {
     if (io.WantTextInput || io.WantCaptureKeyboard) return;
     gX_RendererGFX_Model *model = gfx_model_at(gfx, s_selModel);
     gX_RendererGFX_Light *light = gfx_light_at(gfx, s_selLight);
-    if (ImGui::IsKeyPressed(ImGuiKey_F1)) gfx_guide_set(!s_guideOpen);
+    if (ImGui::IsKeyPressed(ImGuiKey_F1)) gfx_editor_guide_toggle();
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) gfx_preset_save(gfx);
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) {
         s_inspectorPanelOpen = 1;
@@ -10147,19 +10069,6 @@ static gX_I0 gfx_free_camera_set(gX_I1 active) {
         gX_Cursor_Pop("gfx-freecam");
 }
 
-//opencode: show click-through, context-sensitive keycaps at the viewport edge.
-static gX_I0 gfx_editor_shortcut_hint(const char *KeyText,
-    const char *ActionText, gX_I1 First) {
-    if (!First) ImGui::SameLine(0.0f, 9.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.21f, 0.29f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.21f, 0.29f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.16f, 0.21f, 0.29f, 1.0f));
-    ImGui::Button(KeyText);
-    ImGui::PopStyleColor(3);
-    ImGui::SameLine(0.0f, 4.0f);
-    ImGui::TextDisabled("%s", ActionText);
-}
-
 //opencode: keep current viewport, transform, and save shortcuts visible.
 //opencode: build a compact world-space frustum so authored cameras read as 3D
 //   objects and keep a steady screen size at any distance.
@@ -10304,153 +10213,6 @@ static gX_I0 gfx_editor_camera_markers_draw(gX_RendererGFX *gfx) {
         draw->PopClipRect();
     }
     ImGui::End();
-}
-
-static gX_I0 gfx_editor_shortcut_footer(gX_RendererGFX *Gfx,
-    gX_I1 FreeCamera) {
-    s_layoutMetrics.footerMode = 0;
-    s_layoutMetrics.footerW = 0.0f;
-    s_layoutMetrics.footerH = 0.0f;
-    //opencode: the render capture grabs the frame the camera was applied to,
-    //   so keep authoring overlays out of it.
-    if (s_renderApplied) return;
-    gX_Rectangle Viewport = gX_GUI_ViewportBox_Get();
-    gX_F32 leftBound = (!FreeCamera && s_scenePanelOpen) ? s_footerSceneW : Viewport.x;
-    gX_F32 rightBound = (!FreeCamera && s_inspectorPanelOpen)
-        ? (gX_F32)maindata.windowWidth - s_footerInspectorW
-        : Viewport.x + Viewport.width;
-    //ai: no safe stage area at high zoom/narrow widths; Help keeps the shortcuts.
-    if (rightBound <= leftBound + 260.0f) return;
-    gX_F32 MaxWidth = rightBound - leftBound - 24.0f;
-    if (MaxWidth < 320.0f) return;
-    if (MaxWidth > 460.0f) MaxWidth = 460.0f;
-    ImGui::SetNextWindowPos(
-        ImVec2((leftBound + rightBound) * 0.5f,
-            Viewport.y + Viewport.height - 10.0f),
-        ImGuiCond_Always, ImVec2(0.5f, 1.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(MaxWidth, 0.0f),
-        ImVec2(MaxWidth, FLT_MAX));
-    ImGui::SetNextWindowBgAlpha(0.9f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9.0f, 6.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f, 2.0f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.035f, 0.045f, 0.065f, 0.96f));
-    ImGuiWindowFlags Flags = ImGuiWindowFlags_NoDecoration
-        | ImGuiWindowFlags_AlwaysAutoResize
-        | ImGuiWindowFlags_NoInputs
-        | ImGuiWindowFlags_NoNav
-        | ImGuiWindowFlags_NoFocusOnAppearing
-        | ImGuiWindowFlags_NoSavedSettings;
-    if (ImGui::Begin("GFX Shortcut Footer", 0, Flags)) {
-        gX_RendererGFX_Model *Model = Gfx ? gfx_model_at(Gfx, s_selModel) : 0;
-        gX_RendererGFX_Light *Light = Gfx ? gfx_light_at(Gfx, s_selLight) : 0;
-        gX_F32 stageW = rightBound - leftBound;
-        gX_I1 Compact = stageW < 640.0f
-            || ImGui::GetStyle().FontScaleMain > 1.2f;
-        //ai: the 1024 stage is too small for the full footer card; keep the
-        //   state line and one short hint instead of covering the scene.
-        gX_I1 Minimal = stageW < 420.0f;
-        s_layoutMetrics.footerMode = Minimal ? 1 : (Compact ? 2 : 3);
-        const char *Status = FreeCamera ? "FREE CAMERA"
-            : (s_draggingModel
-                ? (s_dragMode == gX_GFX_EDITOR_DRAG_ROTATE ? "ROTATE MODEL"
-                    : (s_dragMode == gX_GFX_EDITOR_DRAG_SCALE ? "SCALE MODEL"
-                        : "MOVE MODEL"))
-                : (s_draggingLight ? "MOVE LIGHT"
-                    : (Model ? "MODEL SELECTED"
-                        : (Light ? "LIGHT SELECTED" : "EDIT SHORTCUTS"))));
-        ImGui::TextColored(ImVec4(0.52f, 0.78f, 1.0f, 1.0f), "%s", Status);
-        if (Minimal) {
-            const char *Hint = FreeCamera
-                ? "WASD move · Esc exit · F1 help"
-                : (s_draggingModel
-                    ? "R rotate · S scale · X/Y/Z · F1 help"
-                    : (s_draggingLight
-                        ? "X/Y/Z axis · Ctrl snap · F1 help"
-                        : (Model
-                            ? "F frame · MMB orbit · F1 help"
-                            : (Light
-                                ? "Arrows nudge · MMB orbit · F1 help"
-                                : "LMB select · MMB orbit · F1 help"))));
-            ImGui::TextWrapped("%s", Hint);
-        } else if (Compact) {
-            if (FreeCamera) {
-                ImGui::TextWrapped("WASD move · E/Q rise/fall · mouse look · Shift faster · Ctrl slower · wheel speed · Esc exit");
-            } else if (s_draggingModel) {
-                ImGui::TextWrapped("R rotate · S scale · X/Y/Z constrain · V view plane · Ctrl snap · release LMB to finish");
-            } else if (s_draggingLight) {
-                ImGui::TextWrapped("X/Y/Z constrain · V view plane · Ctrl snap · release LMB to finish");
-            } else if (Model) {
-                ImGui::TextWrapped("LMB move · X/Y/Z axis · V view plane · R rotate · S scale · Ctrl snap · Ctrl+Z undo · F frame · MMB orbit · RMB pan · wheel zoom");
-            } else if (Light) {
-                ImGui::TextWrapped("LMB move · X/Y/Z axis · V view plane · Ctrl snap · Ctrl+Z undo · arrows nudge · F frame · MMB orbit · RMB pan · wheel zoom");
-            } else {
-                ImGui::TextWrapped("LMB select · MMB orbit · RMB pan · wheel zoom · Ctrl+S save · Ctrl+O load");
-            }
-        } else if (FreeCamera) {
-            gfx_editor_shortcut_hint("WASD", "move", 1);
-            gfx_editor_shortcut_hint("E/Q", "rise / fall", 0);
-            gfx_editor_shortcut_hint("Mouse", "look", 0);
-            gfx_editor_shortcut_hint("Shift", "faster", 0);
-            gfx_editor_shortcut_hint("Ctrl", "slower", 0);
-            ImGui::NewLine();
-            gfx_editor_shortcut_hint("Wheel", "speed", 1);
-            gfx_editor_shortcut_hint("Esc", "return to editor", 0);
-        } else if (s_draggingModel || s_draggingLight) {
-            gfx_editor_shortcut_hint("X/Y/Z", "constrain move", 1);
-            if (s_draggingModel) {
-                gfx_editor_shortcut_hint("R", "rotate", 0);
-                gfx_editor_shortcut_hint("S", "scale", 0);
-            }
-            gfx_editor_shortcut_hint("V", "view plane", 0);
-            gfx_editor_shortcut_hint("Ctrl", "snap", 0);
-            gfx_editor_shortcut_hint("Release LMB", "finish drag", 0);
-        } else if (Model) {
-            gfx_editor_shortcut_hint("LMB", "select / drag move", 1);
-            gfx_editor_shortcut_hint("X/Y/Z", "axis", 0);
-            gfx_editor_shortcut_hint("V", "view plane", 0);
-            gfx_editor_shortcut_hint("R", "rotate", 0);
-            gfx_editor_shortcut_hint("S", "scale", 0);
-            gfx_editor_shortcut_hint("Ctrl", "snap", 0);
-            gfx_editor_shortcut_hint("Ctrl+Z", "undo", 0);
-            gfx_editor_shortcut_hint("Del", "remove", 0);
-            ImGui::NewLine();
-            gfx_editor_shortcut_hint("MMB", "orbit", 1);
-            gfx_editor_shortcut_hint("RMB", "pan", 0);
-            gfx_editor_shortcut_hint("Wheel", "zoom", 0);
-            gfx_editor_shortcut_hint("F", "frame", 0);
-            gfx_editor_shortcut_hint("Ctrl+S", "save", 0);
-            gfx_editor_shortcut_hint("Ctrl+O", "load", 0);
-        } else if (Light) {
-            gfx_editor_shortcut_hint("LMB", "select / drag move", 1);
-            gfx_editor_shortcut_hint("X/Y/Z", "axis", 0);
-            gfx_editor_shortcut_hint("V", "view plane", 0);
-            gfx_editor_shortcut_hint("Ctrl", "snap", 0);
-            gfx_editor_shortcut_hint("Ctrl+Z", "undo", 0);
-            gfx_editor_shortcut_hint("Arrows", "nudge", 0);
-            gfx_editor_shortcut_hint("Shift", "10x step", 0);
-            gfx_editor_shortcut_hint("Del", "remove", 0);
-            ImGui::NewLine();
-            gfx_editor_shortcut_hint("MMB", "orbit", 1);
-            gfx_editor_shortcut_hint("RMB", "pan", 0);
-            gfx_editor_shortcut_hint("Wheel", "zoom", 0);
-            gfx_editor_shortcut_hint("F", "frame", 0);
-            gfx_editor_shortcut_hint("Ctrl+S", "save", 0);
-            gfx_editor_shortcut_hint("Ctrl+O", "load", 0);
-        } else {
-            gfx_editor_shortcut_hint("LMB", "select", 1);
-            gfx_editor_shortcut_hint("Ctrl+S", "save", 0);
-            gfx_editor_shortcut_hint("Ctrl+O", "load", 0);
-            ImGui::NewLine();
-            gfx_editor_shortcut_hint("MMB", "orbit", 1);
-            gfx_editor_shortcut_hint("RMB", "pan", 0);
-            gfx_editor_shortcut_hint("Wheel", "zoom", 0);
-        }
-        s_layoutMetrics.footerW = ImGui::GetWindowSize().x;
-        s_layoutMetrics.footerH = ImGui::GetWindowSize().y;
-    }
-    ImGui::End();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
 }
 
 //opencode: keep the viewport visible and show the keyboard exit while camera
@@ -13705,7 +13467,7 @@ static gX_I0 gfx_menu_bar(gX_RendererGFX *gfx) {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
-        if (ImGui::MenuItem("Editor guide", "F1")) gfx_guide_set(!s_guideOpen);
+        if (ImGui::MenuItem("Editor guide", "F1")) gfx_editor_guide_toggle();
         if (ImGui::MenuItem("Report bug...", "F10")) gX_BugReport.open = 1;
         ImGui::Separator();
         ImGui::TextWrapped("F1 opens the step-by-step guide. Drag a model or light marker to translate; X/Y/Z constrain, R rotates, S scales, Ctrl snaps. F frames, Del removes, F6 focuses the stage.");
@@ -13776,12 +13538,11 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
     s_shortcutFooterOpen = 1;
 #endif
 #if gX_ENABLE_RENDERER == 1
-    s_guideOpen = 0;
+    gfx_editor_guide_set(0);
     {
         const char *guideEnv = getenv("GX_GFX_GUIDE");
-        if (guideEnv && guideEnv[0] && strcmp(guideEnv, "0") != 0) {
-            gfx_guide_set(1);
-        }
+        if (guideEnv && guideEnv[0] && strcmp(guideEnv, "0") != 0)
+            gfx_editor_guide_set(1);
     }
 #endif
     {
@@ -13904,6 +13665,27 @@ static gX_I0 gfx_editor_layout_trace(gX_F32 scrW, gX_F32 scrH,
 }
 #endif
 
+#if gX_ENABLE_RENDERER == 1
+//ai: GX-I194 — snapshot the editor state the split overlays consume. The
+//    overlay module never reads editor statics directly.
+static gX_I0 gfx_editor_overlay_context(gX_RendererGFX *gfx,
+    GfxOverlayContext *context)
+{
+    if (!context) return;
+    memset(context, 0, sizeof(*context));
+    context->renderApplied = s_renderApplied;
+    context->scenePanelOpen = s_scenePanelOpen;
+    context->footerSceneW = s_footerSceneW;
+    context->inspectorPanelOpen = s_inspectorPanelOpen;
+    context->footerInspectorW = s_footerInspectorW;
+    context->modelSelected = (gfx && gfx_model_at(gfx, s_selModel)) ? 1 : 0;
+    context->lightSelected = (gfx && gfx_light_at(gfx, s_selLight)) ? 1 : 0;
+    context->draggingModel = s_draggingModel;
+    context->draggingLight = s_draggingLight;
+    context->dragMode = s_dragMode;
+}
+#endif
+
 //opencode: retain child-window item widths so drag controls have room for labels.
 extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
@@ -13922,7 +13704,11 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
     if (s_freeCameraActive) {
         gX_Cursor_Push(GX_CURSOR_STATE_CAPTURED, "gfx-freecam", 20);
         gfx_free_camera_overlay();
-        if (s_shortcutFooterOpen) gfx_editor_shortcut_footer(0, 1);
+        if (s_shortcutFooterOpen) {
+            GfxOverlayContext overlay;
+            gfx_editor_overlay_context(0, &overlay);
+            gfx_editor_footer_draw(&overlay, &s_layoutMetrics, 1);
+        }
         gfx_editor_palette_pop(palette);
         return;
     }
@@ -14154,9 +13940,14 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
         }
     }
     gfx_editor_camera_markers_draw(gfx);
-    if (s_shortcutFooterOpen) gfx_editor_shortcut_footer(gfx, 0);
+    {
+        GfxOverlayContext overlay;
+        gfx_editor_overlay_context(gfx, &overlay);
+        if (s_shortcutFooterOpen)
+            gfx_editor_footer_draw(&overlay, &s_layoutMetrics, 0);
+        gfx_editor_guide_draw(&overlay);
+    }
     gfx_asset_browser_window(gfx);
-    gfx_editor_guide();
     gfx_editor_layout_trace(scrW, scrH, sceneW, inspectorW);
 #ifndef GX_LEAN_RELEASE
     if (gfx) gfx_snapshot_headless_smoke(gfx);

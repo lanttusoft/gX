@@ -278,6 +278,8 @@ set(GX_SOURCES
     src/tools/gfx/gfx_editor.cpp
     #ai: GX-I194 — UI level/domain gate split out of gfx_editor.cpp.
     src/tools/gfx/gfx_editor_ui.cpp
+    #ai: GX-I194 — F1 guide + shortcut footer overlays split out.
+    src/tools/gfx/gfx_editor_overlay.cpp
     #opencode: synth wavetable authoring panel (draw/generate + .f32 fixtures).
     src/tools/synth/wavetable_editor.cpp
     #ai: playable synth instrument with LMMS key rows, tuning and patches.
@@ -780,6 +782,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
         src/scene/battle_runtime.c src/gui/style.c
         src/tools/gfx/gfx_editor.cpp src/tools/gfx/gfx_editor_ui.cpp
+        src/tools/gfx/gfx_editor_overlay.cpp
         src/common/shader_compiler.c
         src/tools/gfx/water_panel.cpp src/tools/gfx/glass_panel.cpp
         #ai: vendored Dear ImGui is tool-UI only (editor panels and tool
