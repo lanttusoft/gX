@@ -45,9 +45,19 @@ def main():
         print(result.stdout, end="")
         print("GFX_SNAPSHOT_CHECK: round-trip verdict missing or failed", file=sys.stderr)
         return 1
+    revert = re.search(
+        r"GFX_REVERT_SMOKE: (PASS|FAIL) full=(\d) transform=(\d)",
+        result.stdout,
+    )
+    if not revert or revert.group(1) != "PASS":
+        print(result.stdout, end="")
+        print("GFX_SNAPSHOT_CHECK: revert verdict missing or failed",
+              file=sys.stderr)
+        return 1
     print(
         "GFX_SNAPSHOT_CHECK: PASS "
-        f"model={match.group(2)} camera={match.group(3)} renderer={match.group(4)}"
+        f"model={match.group(2)} camera={match.group(3)} renderer={match.group(4)} "
+        f"revert_full={revert.group(2)} revert_transform={revert.group(3)}"
     )
     return 0
 

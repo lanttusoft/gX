@@ -176,7 +176,10 @@ static gX_I32 s_modelRevertModel = -1;
 static gX_I1 s_modelRevertValid = 0;
 static gX_I1 s_modelRevertUseTextures = 1;
 #if gX_ENABLE_RENDERER == 1
-static gX_RendererGFX_Model_Parameters s_modelRevertParams;
+//ai: GX-I193 lean recovery — the 7.3 KB Revert checkpoint is allocated on
+//    first capture, not reserved in BSS. Failure keeps Revert unavailable and
+//    retryable; the editor singleton reuses the block for its lifetime.
+static gX_RendererGFX_Model_Parameters *s_modelRevertParams = NULL;
 //ai: "Make planar mirror" pushes a material layer; leaving the planar modes
 //   pops it so Off returns to the surface's own material.
 #define GX_GFX_MIRROR_SNAPSHOT_MAX 8
@@ -279,7 +282,9 @@ static gX_I1 s_headlessPresetSaveUiDone = 0;
 static gX_I1 s_headlessPresetLoadDone = 0;
 static gX_I1 s_headlessPresetReloadDone = 0;
 static gX_I1 s_headlessReflectFitDone = 0;
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessSnapshotSmokeDone = 0;
+#endif
 static gX_I1 s_scenePanelOpen = 1;
 static gX_I1 s_inspectorPanelOpen = 1;
 //ai: each renderer lab is a summonable panel; the mask is workspace-persisted.
@@ -3851,8 +3856,19 @@ static gX_I0 gfx_model_revert_capture(gX_RendererGFX *gfx, gX_I32 index) {
         s_modelRevertValid = 0;
         return;
     }
+    if (!s_modelRevertParams) {
+        s_modelRevertParams = (gX_RendererGFX_Model_Parameters *)malloc(
+            sizeof(*s_modelRevertParams));
+        if (!s_modelRevertParams) {
+            s_modelRevertModel = -1;
+            s_modelRevertValid = 0;
+            gX_TraceLog_GFX(gX_LOG_ERROR,
+                "GFX_REVERT: checkpoint allocation failed");
+            return;
+        }
+    }
     s_modelRevertModel = index;
-    s_modelRevertParams = model->params;
+    *s_modelRevertParams = model->params;
     s_modelRevertUseTextures = model->useTextures;
     s_modelRevertValid = 1;
 }
@@ -6050,6 +6066,7 @@ static gX_I0 gfx_model_selection_sync(gX_RendererGFX *gfx) {
         gfx_model_revert_capture(gfx, s_selModel);
 }
 
+#ifndef GX_LEAN_RELEASE
 //opencode: opt-in headless proof for the live-only snapshot path. It mutates
 //   and restores state in one frame, then clears its temporary snapshot slot.
 //ai: exercise label placement through snapshots and the actual undo/redo parameter-copy path.
@@ -6150,12 +6167,58 @@ static gX_I0 gfx_snapshot_headless_smoke(gX_RendererGFX *gfx) {
     s_modelSnapshotSlot = savedSlot;
     strncpy(s_modelSnapshotName, savedName, sizeof(s_modelSnapshotName) - 1);
     s_modelSnapshotName[sizeof(s_modelSnapshotName) - 1] = 0;
+    gfx_model_revert_capture(gfx, s_selModel);
+    gX_I1 revertCaptured = s_modelRevertValid
+        && s_modelRevertModel == s_selModel && s_modelRevertParams != NULL;
+    gX_F32v3 savedPos = model->params.pos;
+    gX_F32v3 savedRot = model->params.rotation;
+    gX_F32v3 savedScale = model->params.scale;
+    gX_U32 savedInstances = model->params.instanceCount;
+    gX_I1 savedUseTextures = model->useTextures;
+    model->params.pos.x += 3.0f;
+    model->params.rotation.y += 7.0f;
+    model->params.scale.x *= 0.5f;
+    model->params.instanceCount = savedInstances + 1;
+    model->useTextures = savedUseTextures ? 0 : 1;
+    if (revertCaptured) {
+        model->params = *s_modelRevertParams;
+        model->useTextures = s_modelRevertUseTextures;
+    }
+    gX_I1 fullRevertOK = revertCaptured
+        && model->params.pos.x == savedPos.x
+        && model->params.rotation.y == savedRot.y
+        && model->params.scale.x == savedScale.x
+        && model->params.instanceCount == savedInstances
+        && model->useTextures == savedUseTextures;
+    model->params.pos.x += 3.0f;
+    model->params.rotation.y += 7.0f;
+    model->params.scale.x *= 0.5f;
+    model->params.instanceCount = savedInstances + 2;
+    model->useTextures = savedUseTextures ? 0 : 1;
+    if (revertCaptured) {
+        model->params.pos = s_modelRevertParams->pos;
+        model->params.rotation = s_modelRevertParams->rotation;
+        model->params.scale = s_modelRevertParams->scale;
+    }
+    gX_I1 transformRevertOK = revertCaptured
+        && model->params.pos.x == savedPos.x
+        && model->params.rotation.y == savedRot.y
+        && model->params.scale.x == savedScale.x
+        && model->params.instanceCount == savedInstances + 2
+        && model->useTextures != savedUseTextures;
+    gfx_model_edit_apply(model, &expectedModel);
+    gX_TraceLog(fullRevertOK && transformRevertOK
+            ? gX_LOG_NOTICE : gX_LOG_ERROR,
+        "GFX_REVERT_SMOKE: %s full=%d transform=%d",
+        fullRevertOK && transformRevertOK ? "PASS" : "FAIL",
+        fullRevertOK, transformRevertOK);
     gfx_model_history_reset();
     gfx_model_history_observe(s_selModel, model);
     gX_TraceLog(gX_LOG_INFO, "GFX_SNAPSHOT_SMOKE: %s model=%d camera=%d renderer=%d",
         modelOK && cameraOK && rendererOK && LabelHistoryOK ? "PASS" : "FAIL",
         modelOK, cameraOK, rendererOK);
 }
+#endif
 
 //opencode: apply a model-local material preset without changing other models.
 static gX_I0 gfx_model_material_preset(gX_RendererGFX *gfx,
@@ -8109,7 +8172,7 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
     ImGui::SameLine();
     if (ImGui::Button("Revert selection") && s_modelRevertValid
         && s_modelRevertModel == s_selModel) {
-        model->params = s_modelRevertParams;
+        model->params = *s_modelRevertParams;
         model->useTextures = s_modelRevertUseTextures;
     }
     ImGui::TextDisabled("Revert restores the state captured on selection.");
@@ -8129,9 +8192,9 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
         ImGui::SameLine();
         if (ImGui::Button("Revert transform") && s_modelRevertValid
             && s_modelRevertModel == s_selModel) {
-            model->params.pos = s_modelRevertParams.pos;
-            model->params.rotation = s_modelRevertParams.rotation;
-            model->params.scale = s_modelRevertParams.scale;
+            model->params.pos = s_modelRevertParams->pos;
+            model->params.rotation = s_modelRevertParams->rotation;
+            model->params.scale = s_modelRevertParams->scale;
         }
         ImGui::TextDisabled("Revert restores the transform captured when this selection began.");
         gfx_model_orbit_panel(model);
@@ -13899,7 +13962,9 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
     s_headlessPresetLoadDone = 0;
     s_headlessPresetReloadDone = 0;
     s_headlessReflectFitDone = 0;
+#ifndef GX_LEAN_RELEASE
     s_headlessSnapshotSmokeDone = 0;
+#endif
 #if gX_ENABLE_RENDERER == 1
     //opencode: material-asset editor state lives inside the renderer guard.
     s_headlessMaterialAssetCheckDone = 0;
@@ -14187,7 +14252,9 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
     gfx_asset_browser_window(gfx);
     gfx_editor_guide();
     gfx_editor_layout_trace(scrW, scrH, sceneW, inspectorW);
+#ifndef GX_LEAN_RELEASE
     if (gfx) gfx_snapshot_headless_smoke(gfx);
+#endif
     gfx_editor_palette_pop(palette);
 #else
     ImGui::SetNextWindowPos(ImVec2(40.0f, ImGui::GetFrameHeight() + 40.0f), ImGuiCond_FirstUseEver);
