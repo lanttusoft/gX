@@ -77,6 +77,9 @@ static gX_I1  s_skyePlaying = 0;
 //ai: GX-I193 — direction-leaf witness; only drawn under the audit hook.
 static gX_F32v3 s_uiDirectionDemo = {0.6f, 0.5f, 0.6f};
 static gX_I32 s_uiDirectionMode = GX_TOOLS_UI_DIRECTION_SPHERICAL;
+static gX_I32 s_uiIntDemo = 1;
+static gX_I32 s_uiEnumDemo = 0;
+static const char *s_uiEnumItems[] = {"linear", "log", "automatic"};
 
 typedef struct gX_SkyeUiTreeCounts {
     gX_I32 forms;
@@ -263,6 +266,16 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                     &s_uiDirectionDemo, &s_uiDirectionMode, 1,
                     (gX_F32v3){0.6f, 0.5f, 0.6f},
                     "Spherical/Cartesian direction witness");
+                gX_Tools_UI_Section_End();
+            }
+            if (getenv("GX_T_UI_LEAVES_DEMO")
+                && gX_Tools_UI_Section_Begin("sky.leaves", "leaves",
+                    GX_TOOLS_UI_TIER_EXPERT, 1)) {
+                gX_Tools_UI_RowInt("int_demo", "quality",
+                    &s_uiIntDemo, 0, 3, "%d", 1, "Integer witness");
+                gX_Tools_UI_RowEnum("enum_demo", "mode",
+                    &s_uiEnumDemo, s_uiEnumItems, 3, 0,
+                    "Enum witness");
                 gX_Tools_UI_Section_End();
             }
             if (getenv("GX_T_UI_ACTION_ROW")) {

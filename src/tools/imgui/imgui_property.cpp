@@ -562,6 +562,135 @@ gX_Tools_UI_RowResult gX_Tools_UI_ButtonRow(const char *id,
     return result;
 }
 
+typedef struct gX_Tools_UI_IntState {
+    const char *format;
+} gX_Tools_UI_IntState;
+
+static gX_I1 gX_Tools_UI_IntDraw(gX_Tools_UI_RowSpec *row,
+    const gX_Tools_UI_RowLayout *layout)
+{
+    gX_I32 *value = (gX_I32 *)row->value;
+    gX_Tools_UI_IntState *state = (gX_Tools_UI_IntState *)row->user;
+    if (!value || !state) return 0;
+    if (layout->controlWidth > 0.0f)
+        ImGui::SetNextItemWidth(layout->controlWidth);
+    return ImGui::SliderInt("##value", value, (gX_I32)row->range.minimum,
+        (gX_I32)row->range.maximum,
+        state->format ? state->format : "%d",
+        ImGuiSliderFlags_AlwaysClamp) ? 1 : 0;
+}
+
+static gX_I1 gX_Tools_UI_IntReset(gX_Tools_UI_RowSpec *row)
+{
+    gX_I32 *value = (gX_I32 *)row->value;
+    if (!value) return 0;
+    *value = (gX_I32)row->range.defaultValue;
+    return 1;
+}
+
+static gX_I0 gX_Tools_UI_IntFormat(gX_Tools_UI_RowSpec *row,
+    char *out, size_t size)
+{
+    gX_I32 *value = (gX_I32 *)row->value;
+    snprintf(out, size, "%d", value ? *value : 0);
+}
+
+static const gX_Tools_UI_RowOps gX_Tools_UI_IntOps = {
+    "int", gX_Tools_UI_IntDraw, NULL,
+    gX_Tools_UI_IntReset, gX_Tools_UI_IntFormat, NULL
+};
+
+gX_Tools_UI_RowResult gX_Tools_UI_RowInt(const char *id,
+    const char *label, gX_I32 *value, gX_I32 minimum, gX_I32 maximum,
+    const char *format, gX_I32 resetValue, const char *tooltip)
+{
+    gX_Tools_UI_IntState state = {format ? format : "%d"};
+    gX_Tools_UI_RowSpec spec = {
+        id, label, tooltip, 0, 1,
+        {(gX_F32)minimum, (gX_F32)maximum, (gX_F32)resetValue,
+            GX_TOOLS_UI_SCALE_LINEAR, GX_TOOLS_UI_RANGE_CLAMP},
+        value, &state
+    };
+    return gX_Tools_UI_Row(&spec, &gX_Tools_UI_IntOps);
+}
+
+typedef struct gX_Tools_UI_EnumState {
+    const char *const *items;
+    gX_I32 count;
+    gX_I32 defaultValue;
+} gX_Tools_UI_EnumState;
+
+static gX_I1 gX_Tools_UI_EnumDraw(gX_Tools_UI_RowSpec *row,
+    const gX_Tools_UI_RowLayout *layout)
+{
+    gX_I32 *value = (gX_I32 *)row->value;
+    gX_Tools_UI_EnumState *state = (gX_Tools_UI_EnumState *)row->user;
+    if (!value || !state || !state->items || state->count <= 0) return 0;
+    char list[256] = {0};
+    size_t used = 0;
+    for (gX_I32 i = 0; i < state->count; i++) {
+        const char *item = state->items[i] ? state->items[i] : "";
+        int written = snprintf(list + used, sizeof(list) - used,
+            "%s", item);
+        if (written <= 0 || used + (size_t)written + 1 >= sizeof(list))
+            break;
+        used += (size_t)written + 1;
+    }
+    if (used == 0 || used >= sizeof(list)) return 0;
+    list[used] = '\0';
+    if (layout->controlWidth > 0.0f)
+        ImGui::SetNextItemWidth(layout->controlWidth);
+    if (!ImGui::Combo("##value", value, list)) return 0;
+    if (*value < 0) *value = 0;
+    if (*value >= state->count) *value = state->count - 1;
+    return 1;
+}
+
+static gX_I1 gX_Tools_UI_EnumReset(gX_Tools_UI_RowSpec *row)
+{
+    gX_I32 *value = (gX_I32 *)row->value;
+    gX_Tools_UI_EnumState *state = (gX_Tools_UI_EnumState *)row->user;
+    if (!value || !state || state->count <= 0) return 0;
+    *value = state->defaultValue;
+    if (*value < 0) *value = 0;
+    if (*value >= state->count) *value = state->count - 1;
+    return 1;
+}
+
+static gX_I0 gX_Tools_UI_EnumFormat(gX_Tools_UI_RowSpec *row,
+    char *out, size_t size)
+{
+    gX_I32 *value = (gX_I32 *)row->value;
+    gX_Tools_UI_EnumState *state = (gX_Tools_UI_EnumState *)row->user;
+    if (!value || !state || !state->items || *value < 0
+        || *value >= state->count)
+        snprintf(out, size, "?");
+    else
+        snprintf(out, size, "%s",
+            state->items[*value] ? state->items[*value] : "?");
+}
+
+static const gX_Tools_UI_RowOps gX_Tools_UI_EnumOps = {
+    "enum", gX_Tools_UI_EnumDraw, NULL,
+    gX_Tools_UI_EnumReset, gX_Tools_UI_EnumFormat, NULL
+};
+
+gX_Tools_UI_RowResult gX_Tools_UI_RowEnum(const char *id,
+    const char *label, gX_I32 *value, const char *const *items,
+    gX_I32 count, gX_I32 resetValue, const char *tooltip)
+{
+    gX_Tools_UI_EnumState state = {
+        items, count > 0 ? count : 0, resetValue
+    };
+    gX_Tools_UI_RowSpec spec = {
+        id, label, tooltip, 0, 1,
+        {0.0f, (gX_F32)(count > 0 ? count - 1 : 0), (gX_F32)resetValue,
+            GX_TOOLS_UI_SCALE_LINEAR, GX_TOOLS_UI_RANGE_CLAMP},
+        value, &state
+    };
+    return gX_Tools_UI_Row(&spec, &gX_Tools_UI_EnumOps);
+}
+
 gX_I0 gX_Tools_UI_DirectionToSpherical(const gX_F32v3 *direction,
     gX_F32 *azimuth, gX_F32 *elevation)
 {

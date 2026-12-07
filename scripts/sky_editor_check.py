@@ -133,7 +133,9 @@ def check_trace(log, scale, width, height, extra_rows=(),
         rx0, ry0, rx1, ry1 = (float(match.group(i))
                               for i in range(14, 18))
         want_kind = ("direction" if row == "direction_demo"
-                     else "bool" if row == "show_helpers" else "float")
+                     else "bool" if row == "show_helpers"
+                     else "int" if row == "int_demo"
+                     else "enum" if row == "enum_demo" else "float")
         if kind != want_kind:
             raise RuntimeError(
                 f"scale {scale}: {section}/{row} kind {kind} != {want_kind}")
@@ -144,6 +146,16 @@ def check_trace(log, scale, width, height, extra_rows=(),
                 raise RuntimeError(
                     f"scale {scale}: {section}/{row} direction value "
                     f"missing representations")
+        elif want_kind == "enum":
+            if not value_text or value_text == "?":
+                raise RuntimeError(
+                    f"scale {scale}: {section}/{row} enum value missing")
+        elif want_kind == "int":
+            try:
+                int(value_text)
+            except ValueError as error:
+                raise RuntimeError(
+                    f"scale {scale}: {section}/{row} int value parse") from error
         else:
             try:
                 value = float(value_text)
@@ -179,7 +191,7 @@ def check_trace(log, scale, width, height, extra_rows=(),
     if not tuning_rows and button_rows:
         raise RuntimeError(
             f"scale {scale}: unexpected tuning rows {sorted(button_rows)}")
-    want_tree = (1, 2 + (1 if extra_sections else 0),
+    want_tree = (1, 2 + len(extra_sections),
                  len(rows), 1 if action_row else 0)
     if tree != want_tree:
         raise RuntimeError(
@@ -247,6 +259,7 @@ def main():
                  clean_env(GX_TOOLS_OPEN="sky", GX_T_UI_TRACE="1",
                            GX_UI_SCALE="1.00", GX_T_UI_TUNING="1",
                            GX_T_UI_DIRECTION_DEMO="1",
+                           GX_T_UI_LEAVES_DEMO="1",
                            GX_T_UI_ACTION_ROW="1"))
     log = audit.strip_ansi(result.stdout + result.stderr)
     if result.returncode != 0:
@@ -254,8 +267,10 @@ def main():
     else:
         try:
             trace_rows = check_trace(log, 1.0, 1024, 768,
-                extra_rows=(("sky.direction", "direction_demo"),),
-                extra_sections=("sky.direction",),
+                extra_rows=(("sky.direction", "direction_demo"),
+                            ("sky.leaves", "int_demo"),
+                            ("sky.leaves", "enum_demo")),
+                extra_sections=("sky.direction", "sky.leaves"),
                 tuning_rows=(("sky.look", "density"),),
                 action_row=True)
         except (RuntimeError, ValueError) as error:

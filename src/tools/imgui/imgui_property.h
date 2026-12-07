@@ -140,6 +140,12 @@ gX_Tools_UI_RowResult gX_Tools_UI_RowFloatDrag(const char *id,
     const char *tooltip);
 gX_Tools_UI_RowResult gX_Tools_UI_RowBool(const char *id,
     const char *label, gX_I1 *value, gX_I1 resetValue, const char *tooltip);
+gX_Tools_UI_RowResult gX_Tools_UI_RowInt(const char *id,
+    const char *label, gX_I32 *value, gX_I32 minimum, gX_I32 maximum,
+    const char *format, gX_I32 resetValue, const char *tooltip);
+gX_Tools_UI_RowResult gX_Tools_UI_RowEnum(const char *id,
+    const char *label, gX_I32 *value, const char *const *items,
+    gX_I32 count, gX_I32 resetValue, const char *tooltip);
 
 // Direction leaf: the canonical value is a vec3; the display mode is the
 // caller-owned mode (spherical h/v in degrees, or Cartesian x/y/z). Both

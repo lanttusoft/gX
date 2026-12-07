@@ -55,14 +55,16 @@ class ToolsUIContract(unittest.TestCase):
                       "UI_BUTTON_ROW:", "UI_ACTION_ROW:", "UI_ACTION:",
                       "BeginPopupContextItem", "CollapsingHeader",
                       "gX_Tools_UI_Row(", "gX_Tools_UI_RowOps",
-                      "gX_Tools_UI_RowFloatRange", "gX_Tools_UI_RowDirection",
+                      "gX_Tools_UI_RowFloatRange", "gX_Tools_UI_RowInt",
+                      "gX_Tools_UI_RowEnum", "gX_Tools_UI_RowDirection",
                       "gX_Tools_UI_ButtonRow", "gX_Tools_UI_Tree_Attach",
                       "gX_Tools_UI_Tree_Walk", "GX_TOOLS_UI_SCALE_LOG",
                       "GX_TOOLS_UI_RANGE_UNBOUNDED",
                       "GX_TOOLS_UI_RANGE_TUNING"):
             self.assertIn(token, self.property_source)
         for token in ("gX_Tools_UI_Range", "gX_Tools_UI_RowOps",
-                      "gX_Tools_UI_RowDirection", "gX_Tools_UI_ButtonRow",
+                      "gX_Tools_UI_RowDirection", "gX_Tools_UI_RowInt",
+                      "gX_Tools_UI_RowEnum", "gX_Tools_UI_ButtonRow",
                       "gX_Tools_UI_Node", "gX_Tools_UI_Tree_Walk",
                       "GX_T_UI_TUNING"):
             self.assertIn(token, self.property_header)
@@ -75,7 +77,9 @@ class ToolsUIContract(unittest.TestCase):
         for token in ("gX_Tools_UI_Form_Begin", "gX_Tools_UI_Section_Begin",
                       "gX_Tools_UI_RowFloat", "gX_Tools_UI_RowFloatRange",
                       "gX_Tools_UI_RowBool", "GX_T_UI_DIRECTION_DEMO",
-                      "gX_Tools_UI_ButtonRow", "gX_Tools_UI_Tree_Attach",
+                      "gX_Tools_UI_RowInt", "gX_Tools_UI_RowEnum",
+                      "GX_T_UI_LEAVES_DEMO", "gX_Tools_UI_ButtonRow",
+                      "gX_Tools_UI_Tree_Attach",
                       "gX_Tools_UI_Tree_Walk"):
             self.assertIn(token, source)
         for token in ('SliderFloat("density"', 'SliderFloat("hue"',

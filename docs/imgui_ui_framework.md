@@ -64,8 +64,9 @@ gX_Tools_UI_RowBool("show_helpers", "show helpers", &enabled, 0,
 
 Rows own the label column, stable ID scope, tooltip and right-click reset
 menu. The result carries `changed`, `reset`, `hovered` and `active` flags.
-`RowFloat` is a slider; `RowFloatDrag` adds a drag speed. `resetValue` may be
-`NAN` for floats to disable the reset menu.
+`RowFloat` is a slider; `RowFloatDrag` adds a drag speed; `RowInt` is a
+clamped integer slider; `RowEnum` is a combo over a caller-owned label array.
+`resetValue` may be `NAN` for floats to disable the reset menu.
 
 ### Trace
 
@@ -165,7 +166,7 @@ terminal.
 
 ## Remaining
 
-`RowInt`, `RowEnum`, `RowVec2/3/4`, `RowColor`, `RowText`; mixed values;
-dirty/undo routing through `gX_EditorCommands`; search/filter over the node
-tree; more panel migrations; a display-free trace-parser test. Lean headroom
-is tight, so future slices must stay small.
+`RowVec2/3/4`, `RowColor`, `RowText`; mixed values; dirty/undo routing through
+`gX_EditorCommands`; search/filter over the node tree; more panel migrations;
+a display-free trace-parser test. Lean headroom is tight, so future slices
+must stay small.
