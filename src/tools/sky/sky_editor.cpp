@@ -74,6 +74,9 @@ static gX_I32 s_skyeFileCount = 0;
 static gX_I1  s_skyeTraced = 0;
 static gX_I1  s_skyeFilesInit = 0;
 static gX_I1  s_skyePlaying = 0;
+//ai: GX-I193 — witness-only bodies stay in Debug/probe builds; the typed
+//    row layer and the real panel rows remain in Release.
+#ifndef GX_LEAN_RELEASE
 //ai: GX-I193 — direction-leaf witness; only drawn under the audit hook.
 static gX_F32v3 s_uiDirectionDemo = {0.6f, 0.5f, 0.6f};
 static gX_I32 s_uiDirectionMode = GX_TOOLS_UI_DIRECTION_SPHERICAL;
@@ -111,6 +114,7 @@ static gX_I0 Skye_UiResetMode(gX_I0 *user)
     gX_I32 *mode = (gX_I32 *)user;
     if (mode) *mode = GX_TOOLS_UI_DIRECTION_SPHERICAL;
 }
+#endif //GX_LEAN_RELEASE
 static gX_F32 s_skyeSpeed = 600.0f;   // ephemeris seconds per real second
 static gX_F64 s_skyeTimeSec = 0.0;
 
@@ -188,8 +192,10 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
         if (!sky) {
             ImGui::TextUnformatted("sky module unavailable — run the --sky scene");
         } else {
+#ifndef GX_LEAN_RELEASE
             gX_Tools_UI_Node uiNodes[64];
             gX_Tools_UI_Tree_Attach(uiNodes, 64);
+#endif
             // ---- ephemeris clock ----
             ImGui::SeparatorText("time (ephemeris clock)");
             if (s_skyePlaying) {
@@ -274,6 +280,7 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                     0, "Draw the horizon, grid and orbit helpers");
                 gX_Tools_UI_Section_End();
             }
+#ifndef GX_LEAN_RELEASE
             if (getenv("GX_T_UI_DIRECTION_DEMO")
                 && gX_Tools_UI_Section_Begin("sky.direction",
                     "direction witness", GX_TOOLS_UI_TIER_EXPERT, 1)) {
@@ -283,6 +290,8 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                     "Spherical/Cartesian direction witness");
                 gX_Tools_UI_Section_End();
             }
+#endif
+#ifndef GX_LEAN_RELEASE
             if (getenv("GX_T_UI_LEAVES_DEMO")
                 && gX_Tools_UI_Section_Begin("sky.leaves", "leaves",
                     GX_TOOLS_UI_TIER_EXPERT, 1)) {
@@ -293,6 +302,8 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                     "Enum witness");
                 gX_Tools_UI_Section_End();
             }
+#endif
+#ifndef GX_LEAN_RELEASE
             if (getenv("GX_T_UI_ACTION_ROW")) {
                 gX_Tools_UI_Action actions[] = {
                     {"reset_density", "reset density", NULL, NULL,
@@ -302,7 +313,9 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                 };
                 gX_Tools_UI_ButtonRow("sky.actions", "actions", actions, 2);
             }
+#endif
             gX_Tools_UI_Form_End();
+#ifndef GX_LEAN_RELEASE
             if (getenv("GX_T_UI_TRACE")) {
                 gX_SkyeUiTreeCounts counts = {0};
                 gX_Tools_UI_Tree_Walk(Skye_UiTreeCount, &counts);
@@ -311,7 +324,10 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                     counts.forms, counts.sections, counts.rows,
                     counts.actions);
             }
+#endif
+#ifndef GX_LEAN_RELEASE
             gX_Tools_UI_Tree_Detach();
+#endif
 
             // ---- preset files ----
             ImGui::SeparatorText("presets (" GX_SKYE_DIR ")");
