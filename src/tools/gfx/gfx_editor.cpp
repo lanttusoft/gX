@@ -836,9 +836,13 @@ static gX_I8 s_materialAssetStatus[160] = {0};
 static gX_I8 s_materialAssetSelectedPath[256] = {0};
 static FilePathList s_materialAssetFiles = {0};
 static gX_I1 s_materialAssetStatusOK = 1;
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessMaterialAssetCheckDone = 0;
+#endif
 //opencode: headless per-material map assignment check (gate hook).
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessMaterialMapCheckDone = 0;
+#endif
 //opencode: headless asset-root registration check (gate hook).
 static gX_I1 s_headlessAssetRootCheckDone = 0;
 //ai: headless asset-browser open for layout/text-clip captures.
@@ -853,18 +857,24 @@ static gX_I1 s_headlessSceneAuditDone = 0;
 static gX_I1 s_headlessPresetCloseDone = 0;
 //opencode: headless prefab check (gate hook): capture the fixture's selected
 //   model + nearby lights, place a copy 2m along +X, and report the counts.
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessPrefabCheckDone = 0;
+#endif
 
 //opencode: headless UI-theme selection (gate hook); sets the preset without
 //   marking settings dirty, so harness runs never persist it.
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessUiThemeDone = 0;
+#endif
 
 //opencode: blockout primitive authoring (tooling scope): type/size/detail
 //   plus the headless gate flag, no asset files involved.
 static gX_I32 s_primitiveType = 0;
 static gX_F32 s_primitiveSize = 1.0f;
 static gX_I32 s_primitiveDetail = 1;
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessPrimitiveCheckDone = 0;
+#endif
 
 //opencode: texture utilities (tooling scope): generator settings, normal
 //   and ORM inputs, plus the headless gate flag. Outputs land in the
@@ -883,7 +893,9 @@ static gX_I8 s_ormRough[512] = {0};
 static gX_I8 s_ormMetal[512] = {0};
 static gX_I8 s_texStatus[640] = {0};
 static gX_I1 s_texStatusOK = 0;
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessTextureCheckDone = 0;
+#endif
 //opencode: preview thumbnail — the last generated/baked texture, shown in the
 //   Texture tools panel and reloaded only when the path changes.
 static Texture2D s_texPreview = {0};
@@ -905,7 +917,9 @@ static gX_I8 s_materialName[128] = "brushed";
 static gX_I8 s_exportName[128] = "scene";
 static gX_I8 s_exportStatus[640] = {0};
 static gX_I1 s_exportStatusOK = 0;
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessExportCheckDone = 0;
+#endif
 
 //opencode: raymarch editor panel (revival authoring surface): preset path,
 //   status and the one-shot UI trace for the gate.
@@ -929,7 +943,9 @@ static gX_Color s_decalBakeColor = { 220, 90, 60, 255 };
 static gX_I8 s_decalBakeName[128] = "decals";
 static gX_I8 s_decalBakeStatus[320] = {0};
 static gX_I1 s_decalBakeStatusOK = 0;
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessDecalBakeDone = 0;
+#endif
 
 //opencode: prefab library — reusable scene bundles. v1 captures the selected
 //   model (anchor) plus every used light within a radius, positions relative
@@ -9046,12 +9062,14 @@ static gX_I0 gfx_live_audit_trace(gX_RendererGFX *gfx)
 
 static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
     gfx_state_script_apply(gfx);
+#ifndef GX_LEAN_RELEASE
     const char *materialAssetPath = getenv("GX_GFX_MATERIAL_ASSET_CHECK");
     if (materialAssetPath && materialAssetPath[0]
         && !s_headlessMaterialAssetCheckDone && maindata.frameCount >= 3) {
         gfx_material_asset_headless_check(materialAssetPath);
         s_headlessMaterialAssetCheckDone = 1;
     }
+#endif
     const char *presetTouch = getenv("GX_GFX_PRESET_TOUCH");
     if (presetTouch && presetTouch[0] && !s_headlessPresetTouchDone
         && maindata.frameCount >= 3) {
@@ -9211,6 +9229,7 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         s_headlessCameraDragDone = 1;
     }
 #endif
+#ifndef GX_LEAN_RELEASE
     const char *uiTheme = getenv("GX_GFX_UI_THEME");
     if (uiTheme && uiTheme[0] && !s_headlessUiThemeDone
         && maindata.frameCount >= 3) {
@@ -9222,6 +9241,8 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         settings.dirtyFlag = 0;
         s_headlessUiThemeDone = 1;
     }
+#endif
+#ifndef GX_LEAN_RELEASE
     const char *primitiveCheck = getenv("GX_GFX_PRIMITIVE_CHECK");
     if (primitiveCheck && primitiveCheck[0] && !s_headlessPrimitiveCheckDone
         && maindata.frameCount >= 5) {
@@ -9244,6 +9265,8 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             added);
         s_headlessPrimitiveCheckDone = 1;
     }
+#endif
+#ifndef GX_LEAN_RELEASE
     const char *textureCheck = getenv("GX_GFX_TEXTURE_CHECK");
     if (textureCheck && textureCheck[0] && !s_headlessTextureCheckDone
         && maindata.frameCount >= 5) {
@@ -9288,6 +9311,8 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             materialOK);
         s_headlessTextureCheckDone = 1;
     }
+#endif
+#ifndef GX_LEAN_RELEASE
     const char *exportCheck = getenv("GX_GFX_EXPORT_CHECK");
     if (exportCheck && exportCheck[0] && !s_headlessExportCheckDone
         && maindata.frameCount >= 20) {
@@ -9300,6 +9325,8 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             pass ? "PASS" : "FAIL", files, mtls, glbs);
         s_headlessExportCheckDone = 1;
     }
+#endif
+#ifndef GX_LEAN_RELEASE
     const char *decalBakeCheck = getenv("GX_GFX_DECAL_BAKE_CHECK");
     if (decalBakeCheck && decalBakeCheck[0] && !s_headlessDecalBakeDone
         && maindata.frameCount >= 10) {
@@ -9317,6 +9344,8 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             baked ? (const char *)albedoPath : "?");
         s_headlessDecalBakeDone = 1;
     }
+#endif
+#ifndef GX_LEAN_RELEASE
     const char *prefabCheck = getenv("GX_GFX_PREFAB_CHECK");
     if (prefabCheck && prefabCheck[0] && !s_headlessPrefabCheckDone
         && maindata.frameCount >= 5) {
@@ -9357,6 +9386,7 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             (captured && placed > 0) ? "PASS" : "FAIL", captured, placed);
         s_headlessPrefabCheckDone = 1;
     }
+#endif
     const char *batchPath = getenv("GX_GFX_PRESET_BATCH");
     if (batchPath && batchPath[0] && !s_headlessPresetLoadDone && maindata.frameCount >= 3) {
         gfx_preset_headless_batch(gfx, batchPath);
@@ -9403,6 +9433,7 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             canClose ? "clean" : "dirty");
         s_headlessPresetCloseDone = 1;
     }
+#ifndef GX_LEAN_RELEASE
     const char *materialMapPath = getenv("GX_GFX_MATERIAL_MAP_CHECK");
     if (materialMapPath && materialMapPath[0] && !s_headlessMaterialMapCheckDone
         && maindata.frameCount >= 3) {
@@ -9427,6 +9458,7 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             stored);
         s_headlessMaterialMapCheckDone = 1;
     }
+#endif
     const char *savePath = getenv("GX_GFX_PRESET_SAVE");
     if (savePath && savePath[0] && !s_headlessPresetSaveDone && maindata.frameCount >= 3) {
         strncpy(s_presetPath, savePath, sizeof(s_presetPath) - 1);
@@ -13993,7 +14025,9 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
 #endif
 #if gX_ENABLE_RENDERER == 1
     //opencode: material-asset editor state lives inside the renderer guard.
+#ifndef GX_LEAN_RELEASE
     s_headlessMaterialAssetCheckDone = 0;
+#endif
     s_selectedMaterialOverride = 0;
     s_materialAssetStatus[0] = 0;
 #endif
