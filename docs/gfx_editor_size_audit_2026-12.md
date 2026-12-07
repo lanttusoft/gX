@@ -66,6 +66,9 @@ code).
    `gfx_editor_overlay.cpp` — **landed** in `39fdcc0`: F1 guide and shortcut
    footer, with a caller-owned `GfxOverlayContext`; the module has no GFX
    renderer dependency.
+   `gfx_editor_ui.cpp` also owns the editor palette; `gfx_editor_overlay.cpp`
+   owns the narrow-layout trace (`866347b`), both with explicit arguments
+   instead of editor statics.
 1. `gfx_editor_fixtures.cpp` — headless hooks, snapshot/camera/primitive/
    texture `_CHECK` arms; exclude from the Release source list.
 2. `gfx_editor_core.cpp` — draw, selection, viewport input, shared helpers.
@@ -109,6 +112,8 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `39fdcc0`: overlay split (`gfx_editor_overlay.cpp`); payload 4,178,767 B
   (15,537 B headroom), BSS unchanged. The module boundary costs 256 B
   payload; the footer context removes its renderer dependency.
+- `866347b`: palette and layout trace moved into their modules; payload
+  4,178,831 B (15,473 B headroom), BSS unchanged (+64 B).
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
