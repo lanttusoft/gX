@@ -76,6 +76,17 @@ class RhiBoundaryContract(unittest.TestCase):
         self.assertIn("gX_U32 prevFbo = gX_RHI_GetDrawFBOResolved()",
                       GFX_DRAW)
 
+    def test_ibl_restore_is_one_split_snapshot(self):
+        start = UPDATE.index("gX_GL_State_Save(&iblBeforeState)")
+        start = UPDATE.index("gX_GL_State_Push();", start)
+        end = UPDATE.index('if (getenv("GX_IBL_STATE_TRACE"))', start)
+        block = UPDATE[start:end]
+        self.assertIn("gX_GL_State_Pop();", block)
+        self.assertNotIn("gX_RHI_BindFBO(savedFbo)", block)
+        self.assertNotIn("gX_RHI_BindFBO((gX_RHI_FBO)savedFbo)", block)
+        self.assertNotIn("gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer)", block)
+        self.assertNotIn("gX_RHI_ReadBuffer((gX_U32)savedReadBuffer)", block)
+
     def test_terrain_rejected_read_cleanup_is_initialized(self):
         start = TERRAIN.index("if (depth && rgba) {")
         cleanup = TERRAIN.index("goto stats_cleanup;", start)

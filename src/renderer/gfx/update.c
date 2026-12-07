@@ -1637,14 +1637,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         && gfx->ibl.brdfShader.loaded && gfx->ibl.irradianceShader.loaded &&
         gfx->ibl.prefilterShader.loaded && iblSourceReady)
     {
-        //opencode: save viewport + active texture unit before IBL generation
-        gX_I32 savedVp[4], savedTexUnit, savedProg;
-        gX_RHI_GetIntegerv(gX_RHI_VIEWPORT, savedVp);
-        gX_RHI_GetIntegerv(gX_RHI_ACTIVE_TEXTURE, &savedTexUnit);
-        gX_RHI_GetIntegerv(gX_RHI_CURRENT_PROGRAM, &savedProg);
+        //opencode: keep the pre-capture selectors for the state witness; the
+        //    GL state stack owns the actual restoration.
         gX_RHI_FBO savedFbo = gX_RHI_GetDrawFBOResolved();
-        gX_Matrix savedProjection = gX_RHI_Matrix_GetProjection();
-        gX_Matrix savedModelview = gX_RHI_Matrix_GetModelview();
         gX_I32 savedDrawBuffer = 0;
         gX_I32 savedReadBuffer = 0;
         gX_RHI_GetIntegerv(gX_RHI_DRAW_BUFFER0, &savedDrawBuffer);
@@ -1676,16 +1671,6 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 else gfx->ibl.failed = true;
                 if (lutTex) gX_RHI_Tex_Delete(lutTex);
                 gX_RHI_FBO_Delete(capFbo);
-                gX_RHI_Matrix_SetProjection(savedProjection);
-                gX_RHI_Matrix_SetModelview(savedModelview);
-                gX_RHI_Viewport(savedVp[0], savedVp[1], savedVp[2], savedVp[3]);
-                gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
-                gX_RHI_Shader_Use((gX_U32)savedProg);
-                gX_RHI_BindFBO(savedFbo);
-                if (savedFbo != 0) {
-                    gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
-                    gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
-                }
                 gX_GL_State_Pop();
                 return;
             }
@@ -1738,16 +1723,6 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 if (iblRefresh) gfx->ibl.refreshRequested = 0;
                 else gfx->ibl.failed = true;
                 gX_RHI_FBO_Delete(capFbo);
-                gX_RHI_Matrix_SetProjection(savedProjection);
-                gX_RHI_Matrix_SetModelview(savedModelview);
-                gX_RHI_Viewport(savedVp[0], savedVp[1], savedVp[2], savedVp[3]);
-                gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
-                gX_RHI_Shader_Use((gX_U32)savedProg);
-                gX_RHI_BindFBO((gX_RHI_FBO)savedFbo);
-                if (savedFbo != 0) {
-                    gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
-                    gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
-                }
                 gX_GL_State_Pop();
                 return;
             }
@@ -1846,16 +1821,6 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 if (iblRefresh) gfx->ibl.refreshRequested = 0;
                 else gfx->ibl.failed = true;
                 gX_RHI_FBO_Delete(capFbo);
-                gX_RHI_Matrix_SetProjection(savedProjection);
-                gX_RHI_Matrix_SetModelview(savedModelview);
-                gX_RHI_Viewport(savedVp[0], savedVp[1], savedVp[2], savedVp[3]);
-                gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
-                gX_RHI_Shader_Use((gX_U32)savedProg);
-                gX_RHI_BindFBO((gX_RHI_FBO)savedFbo);
-                if (savedFbo != 0) {
-                    gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
-                    gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
-                }
                 gX_GL_State_Pop();
                 return;
             }
@@ -1967,17 +1932,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 iblReleased, (gX_I32)iblRefresh);
 
         gX_RHI_FBO_Delete(capFbo);
-        //opencode: restore viewport, matrices, active texture, program, and FBO after IBL generation
-        gX_RHI_Matrix_SetProjection(savedProjection);
-        gX_RHI_Matrix_SetModelview(savedModelview);
-        gX_RHI_Viewport(savedVp[0], savedVp[1], savedVp[2], savedVp[3]);
-        gX_RHI_ActiveTexture((gX_U32)savedTexUnit);
-        gX_RHI_Shader_Use((gX_U32)savedProg);
-        gX_RHI_BindFBO((gX_RHI_FBO)savedFbo);
-        if (savedFbo != 0) {
-            gX_RHI_DrawBuffer((gX_U32)savedDrawBuffer);
-            gX_RHI_ReadBuffer((gX_U32)savedReadBuffer);
-        }
+        //ai: GX-I176 C07 — Pop restores viewport, matrices, program, active
+        //    texture and the split draw/read FBO+buffer pair as one snapshot.
+        //    Never write the saved read selector onto the saved draw FBO first.
         gX_GL_State_Pop();
         if (getenv("GX_IBL_STATE_TRACE")) {
             gX_I32 nowDraw = 0;

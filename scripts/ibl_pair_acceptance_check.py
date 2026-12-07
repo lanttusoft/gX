@@ -33,6 +33,7 @@ def capture(tag, extra):
         "GX_FRAMES": str(FRAME),
         "GX_T_ENVAMBIENT": "1",
         "GX_IBL_PAIR_TRACE": "1",
+        "GX_IBL_STATE_TRACE": "1",
         "GX_T_IBL_FORCE_REFRESH": str(REFRESH_FRAME),
         "GX_T_SSR": "0",
         "GX_T_BLOOM": "0",
@@ -80,6 +81,20 @@ def initial_pair(rows, tag):
 def refresh_rows(rows, commit):
     return [row for row in rows if row["frame"] == REFRESH_FRAME
             and row["commit"] == commit]
+
+
+def check_state(log):
+    matches = re.findall(
+        r"IBL_STATE: draw=(\d+)/(\d+) read=(\d+)/(\d+) "
+        r"fbo=(\d) seamless=(\d)", log)
+    require(bool(matches), "state: IBL_STATE trace missing")
+    for draw_before, draw_after, read_before, read_after, fbo, seamless in matches:
+        require(draw_before == draw_after,
+                f"state: draw selector {draw_before}->{draw_after}")
+        require(read_before == read_after,
+                f"state: read selector {read_before}->{read_after}")
+        require(fbo == "1", "state: draw FBO was not restored")
+        require(seamless == "1", "state: seamless cap was not restored")
 
 
 def check_success(rows):
@@ -134,6 +149,7 @@ def main():
             success, success_log = capture("success", {})
             (out / "success.log").write_text(success_log)
             check_success(success)
+            check_state(success_log)
 
             skip, skip_log = capture(
                 "skip", {"GX_T_IBL_SKIP_PREFILTER": str(REFRESH_FRAME)})
