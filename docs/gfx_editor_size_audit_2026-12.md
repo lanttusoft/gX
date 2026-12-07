@@ -80,7 +80,10 @@ code).
 7. `gfx_editor_raymarch.cpp` — Ray lab. **Landed early** as
    `raymarch_panel.cpp` in `c076e5d`: the 11 KB authoring panel plus its
    preset/status state, using the water/glass callback pattern.
-8. `gfx_editor_panels.cpp` — shared panel/menu composition.
+8. `gfx_editor_panels.cpp` — shared panel/menu composition. The Render lab
+   landed early as `render_panel.cpp` in `e680259`: look, SSAO/SSGI, shader
+   tuning, feature templates, quality and output toggles, with a caller-owned
+   scratch path and editor-service callbacks.
 
 Shared behavior belongs in the existing tools UI layer rather than a second
 toolkit: property rows, searchable lists, asset path rows, history/undo,
@@ -120,6 +123,10 @@ the typed row layer and the GFX panels follow the same ownership rule.
   payload 4,178,895 B (15,409 B headroom), BSS unchanged (+64 B). The
   editor keeps a callback adapter, so call sites and state ownership are
   unchanged.
+- `e680259`: Render lab split into `render_panel.cpp`; payload 4,179,023 B
+  (15,281 B headroom), BSS 2,687,552 B (17,448 B headroom). `+128 B` payload
+  and `+32 B` BSS from the service pointers; `scripts/gfx_editor_sources.py`
+  keeps static contracts over the full split surface.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
