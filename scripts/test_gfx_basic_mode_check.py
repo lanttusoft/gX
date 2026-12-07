@@ -108,7 +108,7 @@ class BasicSurfaceTests(unittest.TestCase):
 class BasicStaticTests(unittest.TestCase):
     def test_real_source_has_basic_and_advanced_inventory(self):
         report = hierarchy.analyze_source(
-            hierarchy.DEFAULT_SOURCE.read_text(encoding="utf-8"),
+            hierarchy.default_source_text(),
             hierarchy.DEFAULT_SOURCE)
         totals = hierarchy.check_report(report)
         self.assertGreaterEqual(totals["tiers"].get("BASIC", 0), 20)

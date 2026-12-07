@@ -193,7 +193,7 @@ def checks(out, binary):
         raise RuntimeError(
             f"out-of-box UI level is {sorted(levels)}, expected Basic")
     report["basic-default"] = {"level": "Basic"}
-    source = hierarchy.DEFAULT_SOURCE.read_text(encoding="utf-8")
+    source = hierarchy.default_source_text()
     static = hierarchy.analyze_source(source, hierarchy.DEFAULT_SOURCE)
     totals = hierarchy.check_report(static)
     if totals["tiers"].get("BASIC", 0) < 20:

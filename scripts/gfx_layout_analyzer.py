@@ -25,6 +25,17 @@ import audit_common as audit
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE = ROOT / "src" / "tools" / "gfx" / "gfx_editor.cpp"
+#ai: GX-I194 — the raymarch authoring panel moved out of the editor TU; the
+#    static inventory still covers it as part of the GFX editor surface.
+PANEL_SOURCES = [
+    DEFAULT_SOURCE,
+    ROOT / "src" / "tools" / "gfx" / "raymarch_panel.cpp",
+]
+
+
+def default_source_text():
+    return "\n".join(path.read_text(encoding="utf-8")
+                      for path in PANEL_SOURCES)
 DEFAULT_OUT = audit.SCRATCH / "gfx_layout_analyzer"
 SECTION_RE = re.compile(
     r'(?:if\s*\(\s*)?ImGui::(CollapsingHeader|TreeNode|BeginTabItem)'
@@ -34,7 +45,7 @@ CONTROL_RE = re.compile(
     r'DragFloat3|DragFloat4|DragInt|InputText|InputFloat|InputInt|Combo|'
     r'ColorEdit3|ColorEdit4|ColorButton|Button|SmallButton|RadioButton|'
     r'Selectable|MenuItem|PlotLines)'
-    r'|gfx_color_edit)\s*\(\s*"([^"]*)"')
+    r'|gfx_color_edit|ColorEdit)\s*\(\s*"([^"]*)"')
 TIER_RE = re.compile(
     r'gfx_ui_(?:domain_)?section\s*\(\s*'
     r'(?:GX_SETTINGS_UI_DOMAIN_(\w+)\s*,\s*)?'

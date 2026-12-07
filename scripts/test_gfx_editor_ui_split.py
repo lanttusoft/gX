@@ -15,6 +15,8 @@ UI_HEADER = ROOT / "src/tools/gfx/gfx_editor_ui.h"
 UI_SOURCE = ROOT / "src/tools/gfx/gfx_editor_ui.cpp"
 OVERLAY_HEADER = ROOT / "src/tools/gfx/gfx_editor_overlay.h"
 OVERLAY_SOURCE = ROOT / "src/tools/gfx/gfx_editor_overlay.cpp"
+RAYMARCH_HEADER = ROOT / "src/tools/gfx/raymarch_panel.h"
+RAYMARCH_SOURCE = ROOT / "src/tools/gfx/raymarch_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -26,6 +28,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.source = UI_SOURCE.read_text()
         cls.overlay_header = OVERLAY_HEADER.read_text()
         cls.overlay_source = OVERLAY_SOURCE.read_text()
+        cls.raymarch_header = RAYMARCH_HEADER.read_text()
+        cls.raymarch_source = RAYMARCH_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
 
     def test_gate_lives_in_its_own_unit(self):
@@ -55,6 +59,18 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("gfx_editor_palette_push", self.header)
         self.assertIn("gfx_editor_palette_push", self.source)
         self.assertNotIn("static gX_I32 gfx_editor_palette_push", self.editor)
+
+    def test_raymarch_panel_lives_in_its_own_unit(self):
+        self.assertIn('#include "raymarch_panel.h"', self.editor)
+        self.assertNotIn("gfx_raymarch_preset_list_release", self.editor)
+        self.assertNotIn("s_rmPresetPath", self.editor)
+        for token in ("gfx_editor_raymarch_panel", "GFX_RAYMARCH_BROWSE_TEX",
+                      "GFX_RAYMARCH_BROWSE_SKYBOX"):
+            self.assertIn(token, self.raymarch_header)
+            self.assertIn(token, self.raymarch_source)
+        self.assertIn("src/tools/gfx/raymarch_panel.cpp", self.cmake)
+        contract = (ROOT / "scripts/test_raymarch_editor_contract.py").read_text()
+        self.assertIn("raymarch_panel.cpp", contract)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)

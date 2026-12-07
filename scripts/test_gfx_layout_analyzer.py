@@ -153,7 +153,7 @@ class AnalyzerTests(unittest.TestCase):
 
     def test_real_source_has_no_basic_budget_violations(self):
         report = analyzer.analyze_source(
-            analyzer.DEFAULT_SOURCE.read_text(encoding="utf-8"),
+            analyzer.default_source_text(),
             analyzer.DEFAULT_SOURCE)
         totals = analyzer.check_budget(report)
         self.assertEqual(totals["basic_budget_violations"], 0)
@@ -180,7 +180,7 @@ class AnalyzerTests(unittest.TestCase):
 
     def test_real_source_passes_structural_gate(self):
         report = analyzer.analyze_source(
-            analyzer.DEFAULT_SOURCE.read_text(encoding="utf-8"),
+            analyzer.default_source_text(),
             analyzer.DEFAULT_SOURCE)
         totals = analyzer.check_report(report)
         self.assertGreaterEqual(totals["panels"], 20)
