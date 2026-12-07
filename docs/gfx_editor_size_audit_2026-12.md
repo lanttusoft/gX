@@ -49,8 +49,8 @@ call should migrate or that splitting alone recovers bytes.
 | `s_modelHistoryCurrent` 7,344 B BSS | **Fixed** in `ebbc09b`: checked lazy allocation with guarded dereferences; snapshot/history smoke passes |
 | Remaining fixture dispatcher 7,585 B payload; state-script buffers 1,408 B BSS | Camera-drag arm **fixed** in `64b652a` (1,632 B); material-asset/UI-theme/primitive/texture/export/decal-bake/prefab/material-map arms **fixed** in `2a7aff9` (4,320 B). Preset hooks and documented automation remain |
 | Sky/typed witness bodies ~3.5–4.5 KB payload, plus the 64-node stack buffer attached even without trace | **Fixed** in `eb8c217`: witness rows, tree attach/walk/detach and their helpers are lean-gated (4,352 B); the Debug sky gate still exercises every witness |
-| UI maturity trace cache 2,304 B BSS | Keep the reporting contract; compact per-entry storage can recover about 768 B |
-| `-Oz` on GFX/property/leaf panels | Trial and measure; GFX is already `-Os`; do not budget a string sweep |
+| UI maturity trace cache 2,304 B BSS | **Fixed** in `4052665`: 16 B rows in the split `gfx_editor_ui.cpp` recover 704 B BSS; the reporting contract is unchanged |
+| `-Oz` on GFX/property/leaf panels | **Trialed**: `-Oz` changed the `gfx_editor.cpp.o` sections by 12 B (264,700→264,688 B) with no payload change; reverted. Do not retry without a new compiler baseline |
 | Optional labs and shared tables | Product-scope decisions; keep lab-mask bit positions stable |
 | Hand-written preset path rows in standalone editors | **Started** in `c574470`: shared `gX_Tools_UI_AssetPathRow` used by Background, Sky and Rail; remaining editors migrate through the same contract |
 
@@ -60,6 +60,9 @@ The split is for compile/development parallelism and shared-component
 consistency, not payload by itself (`--gc-sections` already drops unreferenced
 code).
 
+0. `gfx_editor_ui.cpp` — **landed** in `4052665`: UI level/domain gate,
+   per-domain selector and first-seen trace cache, with
+   `gfx_editor_ui.h`; `scripts/test_gfx_editor_ui_split.py` pins the split.
 1. `gfx_editor_fixtures.cpp` — headless hooks, snapshot/camera/primitive/
    texture `_CHECK` arms; exclude from the Release source list.
 2. `gfx_editor_core.cpp` — draw, selection, viewport input, shared helpers.
@@ -97,6 +100,10 @@ the typed row layer and the GFX panels follow the same ownership rule.
   and gives the split a tested component seam.
 - `eb8c217`: Sky/typed witness leaves lean-gated; payload 4,178,351 B
   (15,953 B headroom), BSS unchanged at 16,776 B headroom.
+- `4052665`: first module split (`gfx_editor_ui.cpp`); payload 4,178,511 B
+  (15,793 B headroom), BSS 2,687,520 B (17,480 B headroom). The 16 B trace
+  rows recover 704 B BSS; the unit boundary costs 160 B payload.
+- `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
 
