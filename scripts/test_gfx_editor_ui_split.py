@@ -23,6 +23,8 @@ FX_HEADER = ROOT / "src/tools/gfx/fx_panel.h"
 FX_SOURCE = ROOT / "src/tools/gfx/fx_panel.cpp"
 LIGHTS_HEADER = ROOT / "src/tools/gfx/lights_panel.h"
 LIGHTS_SOURCE = ROOT / "src/tools/gfx/lights_panel.cpp"
+DEBUG_HEADER = ROOT / "src/tools/gfx/debug_panel.h"
+DEBUG_SOURCE = ROOT / "src/tools/gfx/debug_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -42,6 +44,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.fx_source = FX_SOURCE.read_text()
         cls.lights_header = LIGHTS_HEADER.read_text()
         cls.lights_source = LIGHTS_SOURCE.read_text()
+        cls.debug_header = DEBUG_HEADER.read_text()
+        cls.debug_source = DEBUG_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -120,6 +124,20 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("lights_panel.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("lights_panel.cpp", sources)
+
+    def test_debug_lab_lives_in_its_own_unit(self):
+        self.assertIn('#include "debug_panel.h"', self.editor)
+        self.assertNotIn("static gX_I0 gfx_rhi_panel", self.editor)
+        self.assertNotIn("static gX_I0 gfx_debug_panel", self.editor)
+        for token in ("gfx_editor_debug_lab", "GfxDebugPanelContext",
+                      "ModelAt", "EmitterAt"):
+            self.assertIn(token, self.debug_header)
+            self.assertIn(token, self.debug_source)
+        self.assertIn("#ifndef GX_LEAN_RELEASE", self.debug_source)
+        self.assertIn("src/tools/gfx/debug_panel.cpp", self.cmake)
+        self.assertIn("debug_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("debug_panel.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)
