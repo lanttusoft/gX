@@ -8,6 +8,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
@@ -18,7 +20,7 @@ GATES = ROOT / "gates.toml"
 
 class PlanarFaceFitContract(unittest.TestCase):
     def test_editor_uses_support_face(self):
-        editor = EDITOR.read_text()
+        editor = editor_source_text()
         self.assertIn("gX_F32 faceDistance = -1.0e30f;", editor)
         self.assertIn("if (projection > faceDistance) faceDistance = projection;",
                       editor)

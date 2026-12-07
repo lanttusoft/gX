@@ -10,6 +10,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_H = ROOT / "src/renderer/gfx/model.h"
@@ -29,7 +31,7 @@ class LightingModelContract(unittest.TestCase):
         cls.model_c = MODEL_C.read_text()
         cls.frag = FRAG.read_text()
         cls.vert = VERT.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.tests = TESTS.read_text()
 
     def test_enum_is_canonical_and_has_unset(self):

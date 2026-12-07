@@ -9,6 +9,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXTURE = ROOT / "src/wrappers/texture.c"
@@ -27,7 +29,7 @@ class TextureFilterContract(unittest.TestCase):
         cls.update = UPDATE.read_text()
         cls.model_h = MODEL_H.read_text()
         cls.model_c = MODEL_C.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
 
     def test_anisotropic_modes_keep_linear_min_mag(self):
         start = self.texture.index("case gX_TEXTURE_FILTER_ANISOTROPIC_4X")

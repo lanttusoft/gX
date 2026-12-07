@@ -9,6 +9,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DRAW = ROOT / "src/renderer/gfx/draw.c"
@@ -68,7 +70,7 @@ class PlanarCaptureContract(unittest.TestCase):
         self.assertIn("GX_RESIZE_TEST", self.gate)
         self.assertIn("same_size=identity", self.gate)
         self.assertIn("GX_GFX_PRESET_RELOAD", self.gate)
-        self.assertIn("GX_GFX_PRESET_RELOAD", EDITOR.read_text())
+        self.assertIn("GX_GFX_PRESET_RELOAD", editor_source_text())
 
     def test_runtime_target(self):
         self.assertIn("planar-capture-check", self.makefile)

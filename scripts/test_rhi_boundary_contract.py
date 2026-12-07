@@ -6,6 +6,8 @@
 #ai: GX-I171 — source contract for the GL state round-trip, the borrowed
 #   default shader and the two RHI boundary fixtures.
 import unittest
+
+from gfx_editor_sources import editor_source_text
 from pathlib import Path
 
 
@@ -45,7 +47,7 @@ GFX_MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
 RAYMARCH = (ROOT / "src/renderer/raymarch.c").read_text()
 TEXTURE = (ROOT / "src/wrappers/texture.c").read_text()
 UPDATE = (ROOT / "src/renderer/gfx/update.c").read_text()
-GFX_EDITOR = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+GFX_EDITOR = editor_source_text()
 EDITOR_HOST_GATE = (ROOT / "scripts/editor_host_check.py").read_text()
 CMAKE = (ROOT / "CMakeLists.txt").read_text()
 RHI_GL = (ROOT / "src/rhi/rhi_gl.h").read_text()

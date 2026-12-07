@@ -8,6 +8,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class GfxTonemapControlsContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        source = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        source = editor_source_text()
         start = source.index("static gX_I0 gfx_look_panel(")
         end = source.index("static gX_I0 gfx_quality_panel(", start)
         cls.panel = source[start:end]

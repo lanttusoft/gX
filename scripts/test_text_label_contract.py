@@ -10,6 +10,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_H = ROOT / "src/renderer/gfx/model.h"
@@ -30,7 +32,7 @@ class TextLabelContract(unittest.TestCase):
         cls.draw = DRAW.read_text()
         cls.billboard_h = BILLBOARD_H.read_text()
         cls.billboard_c = BILLBOARD_C.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
 
     def test_spacing_is_persisted_and_defaulted(self):
         self.assertIn("textSpacing", self.model_h)

@@ -9,6 +9,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXTURE_H = ROOT / "src/renderer/gfx/texture.h"
@@ -24,7 +26,7 @@ class TextureRegistryContract(unittest.TestCase):
     def setUpClass(cls):
         cls.header = TEXTURE_H.read_text()
         cls.source = TEXTURE_C.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.tests = TESTS.read_text()
         cls.schema = SCHEMA.read_text()
         cls.api = API.read_text()

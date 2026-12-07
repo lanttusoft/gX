@@ -10,6 +10,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,7 +29,7 @@ class DisplayEffectiveMaskContract(unittest.TestCase):
         cls.fog = (ROOT / "src/renderer/gfx/fog_volume.c").read_text()
         cls.water = (ROOT / "src/renderer/water.c").read_text()
         cls.update = (ROOT / "src/renderer/gfx/update.c").read_text()
-        cls.editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        cls.editor = editor_source_text()
         cls.makefile = (ROOT / "Makefile").read_text()
 
     def look_panel(self):

@@ -8,6 +8,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,12 +21,7 @@ class RaymarchEditorContract(unittest.TestCase):
         cls.core = (ROOT / "src/renderer/raymarch.c").read_text()
         cls.schema = (ROOT / "src/renderer/raymarch/schema2.c").read_text()
         cls.shader = (ROOT / "resources/shader/raymarch_new.frag").read_text()
-        #ai: GX-I194 — the authoring panel lives in raymarch_panel.cpp after
-        #    the editor split; keep the contract over both sources.
-        cls.editor = (
-            (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
-            + "\n"
-            + (ROOT / "src/tools/gfx/raymarch_panel.cpp").read_text())
+        cls.editor = editor_source_text()
         cls.gate = (ROOT / "scripts/gfx_raymarch_check.py").read_text()
 
     def test_cloud_scale_and_speed_are_vectors(self):

@@ -23,6 +23,16 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FEATURES = ROOT / "src" / "renderer" / "gfx" / "features.c"
 DEFAULT_SCHEMA = ROOT / "src" / "renderer" / "gfx" / "schema.c"
 DEFAULT_EDITOR = ROOT / "src" / "tools" / "gfx" / "gfx_editor.cpp"
+#ai: GX-I194 — extracted panel modules are part of the editor surface.
+PANEL_EDITORS = [
+    DEFAULT_EDITOR,
+    ROOT / "src" / "tools" / "gfx" / "render_panel.cpp",
+]
+
+
+def default_editor_text():
+    return "\n".join(path.read_text(encoding="utf-8")
+                      for path in PANEL_EDITORS)
 
 ENUM_RE = re.compile(
     r"typedef\s+enum\s+gX_RendererGFX_FeatureId\s*\{(?P<body>.*?)\}"
@@ -406,7 +416,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--features", type=Path, default=DEFAULT_FEATURES)
     parser.add_argument("--schema", type=Path, default=DEFAULT_SCHEMA)
-    parser.add_argument("--editor", type=Path, default=DEFAULT_EDITOR)
+    parser.add_argument("--editor", type=Path, default=None)
     parser.add_argument("--json", type=Path, help="write the JSON map")
     parser.add_argument("--markdown", type=Path, help="write the Markdown map")
     parser.add_argument("--check", action="store_true",
@@ -417,8 +427,9 @@ def main():
         report = build_map(
             args.features.read_text(encoding="utf-8"),
             args.schema.read_text(encoding="utf-8"),
-            args.editor.read_text(encoding="utf-8"),
-            str(args.editor))
+            args.editor.read_text(encoding="utf-8")
+            if args.editor else default_editor_text(),
+            str(args.editor or DEFAULT_EDITOR))
     except (OSError, ValueError) as error:
         print(f"GFX_FEATURE_EDITOR_MAP: FAIL — {error}", file=sys.stderr)
         return 1

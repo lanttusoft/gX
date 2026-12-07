@@ -131,7 +131,7 @@ class RealSourceTests(unittest.TestCase):
         report = feature_map.build_map(
             feature_map.DEFAULT_FEATURES.read_text(encoding="utf-8"),
             feature_map.DEFAULT_SCHEMA.read_text(encoding="utf-8"),
-            feature_map.DEFAULT_EDITOR.read_text(encoding="utf-8"),
+            feature_map.default_editor_text(),
             str(feature_map.DEFAULT_EDITOR))
         errors = feature_map.validate(report)
         self.assertEqual(errors, [])

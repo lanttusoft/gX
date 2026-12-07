@@ -9,6 +9,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOOM_FRAG = ROOT / "resources/shader/gfx_bloom_composite.frag"
@@ -37,7 +39,7 @@ class DisplayContract(unittest.TestCase):
         cls.scene = SCENE.read_text()
         cls.state = STATE.read_text()
         cls.schema = SCHEMA.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.taa = TAA.read_text()
         cls.raw_check = RAW_CHECK.read_text()
 

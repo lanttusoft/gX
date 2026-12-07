@@ -8,6 +8,8 @@
 """Unit tests for the Materials/Lights domain-detail gate."""
 
 import unittest
+
+from gfx_editor_sources import editor_source_text
 from unittest import mock
 
 import gfx_ui_domains_check as check
@@ -22,9 +24,7 @@ GFX_UI_SECTION: level=Basic name=light_advanced min=Advanced visible=0 domain=li
 
 class DomainSourceTests(unittest.TestCase):
     def test_domain_selectors_and_sections_are_wired(self):
-        source = check.ROOT.joinpath(
-            "src", "tools", "gfx", "gfx_editor.cpp").read_text(
-                encoding="utf-8")
+        source = editor_source_text()
         self.assertIn(
             "gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_MATERIALS", source)
         self.assertIn(

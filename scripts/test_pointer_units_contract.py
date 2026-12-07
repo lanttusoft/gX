@@ -11,6 +11,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PHYSICS_C = ROOT / "src/scene/physics.c"
@@ -25,7 +27,7 @@ class PointerUnitsContract(unittest.TestCase):
     def setUpClass(cls):
         cls.physics_c = PHYSICS_C.read_text()
         cls.physics_editor = PHYSICS_EDITOR.read_text()
-        cls.gfx_editor = GFX_EDITOR.read_text()
+        cls.gfx_editor = editor_source_text()
         cls.motion_check = MOTION_CHECK.read_text()
         cls.makefile = MAKEFILE.read_text()
 

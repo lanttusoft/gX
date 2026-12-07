@@ -10,6 +10,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMON = ROOT / "src/renderer/gfx/common.h"
@@ -43,7 +45,7 @@ class OpticalHdrContract(unittest.TestCase):
         cls.fog = FOG.read_text()
         cls.update = UPDATE.read_text()
         cls.load = LOAD.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.check = CHECK.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.contract = CONTRACT.read_text()

@@ -10,6 +10,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +20,7 @@ class RefractionContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.model = (ROOT / "src/renderer/gfx/model.c").read_text()
-        cls.editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        cls.editor = editor_source_text()
 
     def test_ssr_is_disabled_for_refractive_or_blended_surfaces(self):
         self.assertIn(

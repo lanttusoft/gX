@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
@@ -21,7 +23,7 @@ PRESET = ROOT / "resources/tools/golden_teapot.json"
 class GoldMaterialContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.preset = json.loads(PRESET.read_text())
 
     def preset_body(self):

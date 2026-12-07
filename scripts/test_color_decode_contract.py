@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 COLOR_H = ROOT / "src/renderer/gfx/color_decode.h"
@@ -37,7 +39,7 @@ class ColorDecodeContract(unittest.TestCase):
         cls.color_gate = COLOR_GATE.read_text()
         cls.model = MODEL_C.read_text()
         cls.schema = SCHEMA.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.rhi_enums = RHI_ENUMS.read_text()
         cls.rhi_tex = RHI_TEX.read_text()
         cls.makefile = MAKEFILE.read_text()

@@ -9,6 +9,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_H = ROOT / "src/renderer/gfx.h"
@@ -38,7 +40,7 @@ class SsrHdrContract(unittest.TestCase):
         cls.pipeline = PIPELINE.read_text()
         cls.update = UPDATE.read_text()
         cls.fog = FOG.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.gate = GATE.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.contract = CONTRACT.read_text()

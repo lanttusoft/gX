@@ -8,6 +8,8 @@
 from pathlib import Path
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 from test_color_units_contract import c_body, compact
 
 
@@ -51,7 +53,7 @@ def cancel(state):
 class GfxPresetOverwriteContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        cls.source = editor_source_text()
         cls.makefile = (ROOT / "Makefile").read_text()
 
     def test_save_request_source(self):

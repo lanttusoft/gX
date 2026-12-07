@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from gfx_editor_sources import editor_source_text
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +43,7 @@ class DetailMapContract(unittest.TestCase):
         cls.schema = SCHEMA.read_text()
         cls.constants = CONSTANTS.read_text()
         cls.shader_h = SHADER_H.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.preset = json.loads(PRESET.read_text())
 
     def test_shader_owns_independent_detail_layers(self):

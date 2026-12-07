@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "src/renderer/gfx/display_router.h"
@@ -118,7 +120,7 @@ class DisplayRouterContract(unittest.TestCase):
         self.assertIn("legacy linear-UNORM pass-through", self.bloom)
         self.assertNotIn("already display-referred", self.bloom)
         self.assertIn("Direct LDR: legacy unencoded UNORM",
-                      (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text())
+                      editor_source_text())
 
     def test_truth_table_compiles_and_runs(self):
         compiler = os.environ.get("CC", "cc")

@@ -11,6 +11,8 @@ from pathlib import Path
 import json
 import unittest
 
+from gfx_editor_sources import editor_source_text
+
 
 ROOT = Path(__file__).resolve().parents[1]
 LIGHT_C = ROOT / "src/renderer/gfx/light.c"
@@ -41,7 +43,7 @@ class LedClusterContract(unittest.TestCase):
         cls.schema = SCHEMA.read_text()
         cls.load = LOAD.read_text()
         cls.update = UPDATE.read_text()
-        cls.editor = EDITOR.read_text()
+        cls.editor = editor_source_text()
         cls.gate = GATE.read_text()
         cls.preset = json.loads(PRESET.read_text())
 
