@@ -63,6 +63,9 @@ code).
 0. `gfx_editor_ui.cpp` — **landed** in `4052665`: UI level/domain gate,
    per-domain selector and first-seen trace cache, with
    `gfx_editor_ui.h`; `scripts/test_gfx_editor_ui_split.py` pins the split.
+   `gfx_editor_overlay.cpp` — **landed** in `39fdcc0`: F1 guide and shortcut
+   footer, with a caller-owned `GfxOverlayContext`; the module has no GFX
+   renderer dependency.
 1. `gfx_editor_fixtures.cpp` — headless hooks, snapshot/camera/primitive/
    texture `_CHECK` arms; exclude from the Release source list.
 2. `gfx_editor_core.cpp` — draw, selection, viewport input, shared helpers.
@@ -103,6 +106,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `4052665`: first module split (`gfx_editor_ui.cpp`); payload 4,178,511 B
   (15,793 B headroom), BSS 2,687,520 B (17,480 B headroom). The 16 B trace
   rows recover 704 B BSS; the unit boundary costs 160 B payload.
+- `39fdcc0`: overlay split (`gfx_editor_overlay.cpp`); payload 4,178,767 B
+  (15,537 B headroom), BSS unchanged. The module boundary costs 256 B
+  payload; the footer context removes its renderer dependency.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
