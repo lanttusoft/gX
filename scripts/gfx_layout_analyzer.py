@@ -32,6 +32,7 @@ PANEL_SOURCES = [
     ROOT / "src" / "tools" / "gfx" / "raymarch_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "render_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "fx_panel.cpp",
+    ROOT / "src" / "tools" / "gfx" / "lights_panel.cpp",
 ]
 
 

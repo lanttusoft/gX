@@ -64,6 +64,7 @@
     #include "raymarch_panel.h"
     #include "render_panel.h"
     #include "fx_panel.h"
+    #include "lights_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -9201,157 +9202,10 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
     }
 }
 
-//opencode: circular-light-path editor helpers are defined with the viewport
-//   authoring utilities below the debug panel.
-static gX_I0 gfx_light_orbit_capture_center(gX_RendererGFX_Light *light);
-static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light);
+//opencode: point-light orbit controls live in lights_panel.cpp.
 
-//opencode: point-light orbit controls are authored alongside each light's settings.
-static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
-    if (!ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) return;
-    gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_LIGHTS,
-        "detail##lights", &settings.uiLevelLights);
-    gX_I1 lightAdvanced = gfx_ui_domain_section(
-        GX_SETTINGS_UI_DOMAIN_LIGHTS, (const gX_I8 *)"light_advanced",
-        GX_SETTINGS_UI_ADVANCED);
-    ImGui::DragFloat("sun brightness", &gfx->sun.brightness, 0.02f, 0.0f, 8.0f);
-    gfx_color_edit("sun color", &gfx->sun.color);
-    gX_I1 sunShadows = gfx->sun.castShadows ? 1 : 0;
-    if (ImGui::Checkbox("sun casts shadows", (bool *)&sunShadows)) gfx->sun.castShadows = sunShadows;
-    if (lightAdvanced) {
-        ImGui::DragFloat3("sun dir", (float *)&gfx->sun.dir, 0.02f, -1.0f, 1.0f);
-        gfx_color_edit("sun diffuse tint", &gfx->sun.diffuseTint);
-        gfx_color_edit("sun specular tint", &gfx->sun.specularTint);
-        ImGui::DragFloat("sun diffuse factor", &gfx->sun.diffuseFactor, 0.01f, 0.0f, 4.0f);
-        ImGui::DragFloat("sun specular factor", &gfx->sun.specularFactor, 0.01f, 0.0f, 4.0f);
-    }
 
-    //opencode: heap select list — index validated per frame (remove/add
-    //   recycle slots; a stale selection resets instead of dangling).
-    gX_U32 nLights = 0;
-    for (gX_U32 li = 0; li < gfx->lights.amount; li++)
-        if (gfx_light_at(gfx, (gX_I32)li)) nLights++;
-    ImGui::Text("heap lights: %u", nLights);
-    if (ImGui::Button("Add light")) {
-        gX_I32 idx = gX_RendererGFX_Light_Add(gfx);
-        if (idx >= 0) {
-            s_selLight = idx;
-            s_selModel = -1;
-            gX_TraceLog(gX_LOG_INFO, "GfxEd: light added at %d", idx);
-        }
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Remove selected") && s_selLight >= 0) {
-        gX_RendererGFX_Light_Remove(gfx, (gX_U32)s_selLight);
-        gX_TraceLog(gX_LOG_INFO, "GfxEd: light %d removed", s_selLight);
-        s_selLight = -1;
-    }
-    //opencode: Sky Lab light studio — classic key/fill/rim triple. Additive
-    //   (remove by hand); directional dirs are light-travel directions.
-    if (ImGui::Button("3-point studio")) {
-        gX_I32 key = gX_RendererGFX_Light_Add(gfx);
-        if (key >= 0) {
-            gX_RendererGFX_Light *l = &((gX_RendererGFX_Light *)gfx->lights.data)[key];
-            l->type = 0; l->dir = (gX_F32v3){-0.5f, -0.75f, -0.45f};
-            l->brightness = 2.2f; l->color = (gX_Color){255, 238, 220, 255};
-        }
-        gX_I32 fill = gX_RendererGFX_Light_Add(gfx);
-        if (fill >= 0) {
-            gX_RendererGFX_Light *l = &((gX_RendererGFX_Light *)gfx->lights.data)[fill];
-            l->type = 0; l->dir = (gX_F32v3){0.65f, -0.25f, 0.35f};
-            l->brightness = 0.7f; l->color = (gX_Color){200, 220, 255, 255};
-        }
-        gX_I32 rim = gX_RendererGFX_Light_Add(gfx);
-        if (rim >= 0) {
-            gX_RendererGFX_Light *l = &((gX_RendererGFX_Light *)gfx->lights.data)[rim];
-            l->type = 0; l->dir = (gX_F32v3){-0.15f, -0.55f, 0.8f};
-            l->brightness = 1.4f; l->color = (gX_Color){255, 255, 240, 255};
-        }
-        gX_TraceLog(gX_LOG_INFO, "GfxEd: 3-point studio added (key=%d fill=%d rim=%d)", key, fill, rim);
-    }
-    if (s_selLight >= 0 && !gfx_light_at(gfx, s_selLight)) s_selLight = -1;
-    for (gX_U32 li = 0; li < gfx->lights.amount; li++) {
-        gX_RendererGFX_Light *l = gfx_light_at(gfx, (gX_I32)li);
-        if (!l) continue;
-        gX_I8 cap[64];
-        snprintf(cap, sizeof(cap), "%u: %s b=%.2f", li,
-            gfx_light_type_name(l->type), (double)l->brightness);
-        if (ImGui::Selectable(cap, (gX_I32)li == s_selLight)) {
-            s_selLight = (gX_I32)li;
-            s_selModel = -1;
-        }
-    }
-    if (s_selLight >= 0) {
-        gX_RendererGFX_Light *l = gfx_light_at(gfx, s_selLight);
-        if (!l) return;
-        ImGui::Separator();
-        ImGui::Text("light %d (%s)", s_selLight, gfx_light_type_name(l->type));
-        const gX_I8 *types[3] = { "directional", "point", "spot" };
-        int ti = (l->type < 0 || l->type > 2) ? 1 : l->type;
-        if (ImGui::Combo("type", &ti, types, 3)) l->type = ti;
-        ImGui::BeginDisabled(l->orbitEnabled && l->type == 1);
-        ImGui::DragFloat3("pos", (float *)&l->pos, 0.1f);
-        ImGui::EndDisabled();
-        ImGui::DragFloat("brightness", &l->brightness, 0.02f, 0.0f, 8.0f);
-        gfx_color_edit("color##light", &l->color);
-        gX_I1 sh = l->castShadows ? 1 : 0;
-        if (ImGui::Checkbox("cast shadows", (bool *)&sh)) l->castShadows = sh ? 1 : 0;
-        if (lightAdvanced) {
-            gfx_light_orbit_panel(l);
-            ImGui::DragFloat3("dir", (float *)&l->dir, 0.02f, -1.0f, 1.0f);
-            gfx_color_edit("diffuse tint", &l->diffuseTint);
-            gfx_color_edit("specular tint", &l->specularTint);
-            ImGui::DragFloat("diffuse", &l->diffuseFactor, 0.01f, 0.0f, 2.0f);
-            ImGui::DragFloat("specular", &l->specularFactor, 0.01f, 0.0f, 2.0f);
-            ImGui::DragFloat("atten const", &l->attenConst, 0.01f, 0.0f, 4.0f);
-            ImGui::DragFloat("atten linear", &l->attenLinear, 0.005f, 0.0f, 2.0f);
-            ImGui::DragFloat("atten quad", &l->attenQuad, 0.005f, 0.0f, 2.0f);
-            ImGui::DragFloat("spot cone FOV", &l->fov, 0.5f, 1.0f, 179.0f);
-            ImGui::DragFloat("shadow far", &l->shadowFar, 1.0f, 1.0f, 2000.0f);
-            ImGui::DragFloat("shadow range (0 = unlimited)", &l->shadowRange, 0.1f, 0.0f, 500.0f);
-            int shadowSize = (int)l->shadowSize;
-            if (shadowSize < 128) shadowSize = 128;
-            if (shadowSize > 4096) shadowSize = 4096;
-            if (ImGui::SliderInt("shadow resolution", &shadowSize, 128, 4096))
-                l->shadowSize = (gX_U32)shadowSize;
-            gX_I1 cookie = l->cookieEnabled ? 1 : 0;
-            if (ImGui::Checkbox("projected cookie", (bool *)&cookie)) {
-                l->cookieEnabled = cookie;
-                gfx->common.cookieAtlasDirty = 1;
-            }
-            ImGui::InputText("cookie texture", s_normalTexturePath, sizeof(s_normalTexturePath));
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Browse##cookie"))
-                gfx_asset_browser_open(gfx, gX_GFX_ASSET_TEXTURES,
-                    gX_GFX_ASSET_TARGET_LIGHT_COOKIE, s_selLight, -1, -1, -1);
-            if (ImGui::Button("Set cookie from path")
-                && gfx_preset_file_exists(s_normalTexturePath))
-                gX_RendererGFX_Light_SetCookie(gfx, l, s_normalTexturePath);
-            ImGui::SameLine();
-            if (ImGui::Button("Clear cookie")) {
-                l->cookieEnabled = 0;
-                l->cookiePath[0] = 0;
-                gfx->common.cookieAtlasDirty = 1;
-            }
-            if (l->cookiePath[0]) ImGui::TextDisabled("cookie: %s", l->cookiePath);
-        }
-    }
-}
 
-static gX_I0 gfx_shadow_panel(gX_RendererGFX *gfx) {
-    if (!ImGui::CollapsingHeader("Shadow")) return;
-    gX_I1 shadows = gfx->state.ENABLE_SHADOWS ? 1 : 0;
-    if (ImGui::Checkbox("directional / CSM shadows", (bool *)&shadows))
-        gfx->state.ENABLE_SHADOWS = shadows;
-    gX_I1 ps = gfx->state.ENABLE_POINT_SHADOWS ? 1 : 0;
-    if (ImGui::Checkbox("point shadows", (bool *)&ps))
-        gfx->state.ENABLE_POINT_SHADOWS = ps ? 1 : 0;
-    ImGui::DragFloat("bias min", &gfx->state.shadowBiasMin, 0.0001f, 0.0f, 0.05f, "%.5f");
-    ImGui::DragFloat("bias max", &gfx->state.shadowBiasMax, 0.0001f, 0.0f, 0.05f, "%.5f");
-    ImGui::DragFloat("point bias", &gfx->state.pointShadowBias, 0.0005f, 0.0f, 0.1f, "%.4f");
-    ImGui::DragFloat("point min bias", &gfx->state.pointShadowMinBias, 0.0005f, 0.0f, 0.1f, "%.4f");
-    ImGui::DragFloat("point extra", &gfx->state.pointShadowExtra, 0.01f, 0.0f, 2.0f);
-}
 
 //opencode: controls for configurable standard-shader material and shadow constants.
 
@@ -9541,20 +9395,7 @@ static gX_I0 gfx_water_normal_browse(gX_RendererGFX *gfx)
         gX_GFX_ASSET_TARGET_WATER_NORMAL, -1, -1, -1, -1);
 }
 
-static gX_I0 gfx_csm_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"csm",
-            GX_SETTINGS_UI_ADVANCED)) return;
-    if (!ImGui::CollapsingHeader("Shadows (CSM)")) return;
-    int cc = gfx->csm.cascadeCount;
-    if (cc < 1) cc = 1;
-    if (cc > 4) cc = 4;
-    if (ImGui::SliderInt("cascades", &cc, 1, 4)) gfx->csm.cascadeCount = cc;
-    ImGui::DragFloat("distance 0", &gfx->csm.cascadeDistances[0], 0.5f, 1.0f, 200.0f);
-    ImGui::DragFloat("distance 1", &gfx->csm.cascadeDistances[1], 0.5f, 1.0f, 400.0f);
-    ImGui::DragFloat("distance 2", &gfx->csm.cascadeDistances[2], 1.0f, 1.0f, 800.0f);
-    ImGui::DragFloat("distance 3", &gfx->csm.cascadeDistances[3], 1.0f, 1.0f, 1500.0f);
-    ImGui::DragFloat("cascade blend scale", &gfx->csm.blendScale, 0.01f, 0.0f, 2.0f);
-}
+
 
 
 
@@ -10201,185 +10042,11 @@ static gX_I0 gfx_path_seed_tangents(gX_F32 *waypoints, gX_I32 count,
 
 //opencode: keep the light at its current point when first enabling or
 //   re-anchoring a circle, regardless of its phase and selected plane.
-static gX_I0 gfx_light_orbit_capture_center(gX_RendererGFX_Light *light) {
-    gX_F32 radius = fmaxf(0.0f, light->orbitRadius);
-    gX_F32 phase = isfinite(light->orbitPhase) ? light->orbitPhase : 0.0f;
-    gX_F32 radians = phase * gX_DEG2RAD;
-    gX_F32 x = cosf(radians) * radius;
-    gX_F32 y = sinf(radians) * radius;
-    light->orbitElapsed = 0.0;
-    switch (light->orbitPlane) {
-        case 0:
-            light->orbitCenter = (gX_F32v3){light->pos.x - x,
-                light->pos.y - y, light->pos.z};
-            break;
-        case 2:
-            light->orbitCenter = (gX_F32v3){light->pos.x,
-                light->pos.y - x, light->pos.z - y};
-            break;
-        default:
-            light->orbitCenter = (gX_F32v3){light->pos.x - x,
-                light->pos.y, light->pos.z - y};
-            break;
-    }
-}
+
 
 //opencode: point-light path authoring exposes circular and waypoint motion
 //   next to the selected light's ordinary properties.
-static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light) {
-    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_LIGHTS,
-            (const gX_I8 *)"light_motion_path", GX_SETTINGS_UI_ADVANCED)) return;
-    if (!ImGui::CollapsingHeader("Motion path")) return;
-    bool enabled = light->orbitEnabled != 0;
-    if (ImGui::Checkbox("Enable motion path", &enabled)) {
-        light->orbitEnabled = enabled ? 1 : 0;
-        if (enabled && light->type == 1 && light->pathMode == 0)
-            gfx_light_orbit_capture_center(light);
-    }
-    if (light->type != 1) {
-        ImGui::TextDisabled("Motion paths currently animate point lights only.");
-        return;
-    }
-    const gX_I8 *modes[] = {"Circle", "Waypoints"};
-    int mode = light->pathMode == 1 ? 1 : 0;
-    if (ImGui::Combo("mode", &mode, modes, 2)) {
-        light->pathMode = mode;
-        light->orbitElapsed = 0.0;
-        light->orbitPaused = 0;
-        if (mode == 0) {
-            gfx_light_orbit_capture_center(light);
-        } else if (light->pathWaypointCount < 2) {
-            gX_I32 count = light->pathWaypointCount;
-            if (count < 1) {
-                light->pathWaypoints[0] = light->pos.x;
-                light->pathWaypoints[1] = light->pos.y;
-                light->pathWaypoints[2] = light->pos.z;
-                count = 1;
-            }
-            gX_I32 last = (count - 1) * 3;
-            light->pathWaypoints[count * 3] = light->pathWaypoints[last] + 2.0f;
-            light->pathWaypoints[count * 3 + 1] = light->pathWaypoints[last + 1];
-            light->pathWaypoints[count * 3 + 2] = light->pathWaypoints[last + 2];
-            light->pathWaypointCount = count + 1;
-        }
-    }
-    bool paused = light->orbitPaused != 0;
-    ImGui::BeginDisabled(!enabled);
-    if (ImGui::Button(paused ? "Play##light_motion" : "Pause##light_motion")) {
-        light->orbitPaused = paused ? 0 : 1;
-    }
-    ImGui::SameLine();
-    bool loop = light->orbitLoop != 0;
-    if (ImGui::Checkbox("Loop##light_motion", &loop))
-        light->orbitLoop = loop ? 1 : 0;
-    if (mode == 0) {
-        const gX_I8 *planes[] = {"XY", "XZ", "YZ"};
-        int plane = light->orbitPlane;
-        if (plane < 0 || plane > 2) plane = 1;
-        if (ImGui::Combo("plane", &plane, planes, 3)) light->orbitPlane = plane;
-        ImGui::DragFloat3("center", (float *)&light->orbitCenter,
-            0.05f, -1000.0f, 1000.0f);
-        ImGui::DragFloat("radius", &light->orbitRadius, 0.05f, 0.0f, 1000.0f);
-        ImGui::DragFloat("speed (degrees/sec)", &light->orbitSpeed,
-            1.0f, -720.0f, 720.0f);
-        ImGui::SliderFloat("start phase (degrees)", &light->orbitPhase, -360.0f, 360.0f);
-        if (ImGui::Button("Keep current position on path"))
-            gfx_light_orbit_capture_center(light);
-    } else {
-        ImGui::DragFloat("speed (units/sec)", &light->orbitSpeed,
-            0.1f, 0.0f, 100.0f);
-        bool pingPong = light->pathPingPong != 0;
-        if (ImGui::Checkbox("Ping-pong", &pingPong))
-            light->pathPingPong = pingPong ? 1 : 0;
-        bool smooth = light->pathSmooth != 0;
-        if (ImGui::Checkbox("Smooth (Catmull-Rom)", &smooth))
-            light->pathSmooth = smooth ? 1 : 0;
-        bool bezier = light->pathBezier != 0;
-        if (ImGui::Checkbox("Bezier handles", &bezier)) {
-            light->pathBezier = bezier ? 1 : 0;
-            if (bezier)
-                gfx_path_seed_tangents(light->pathWaypoints,
-                    light->pathWaypointCount, light->pathTangents,
-                    light->pathTangentsIn, gX_GFX_LIGHT_WAYPOINTS);
-        }
-        gX_I1 independent = light->pathHandlesIndependent != 0;
-        if (bezier && ImGui::Checkbox("Independent in/out", (bool *)&independent)) {
-            light->pathHandlesIndependent = independent ? 1 : 0;
-            if (independent)
-                gfx_path_mirror_in(light->pathTangents, light->pathTangentsIn,
-                    light->pathWaypointCount);
-        }
-        gX_I32 count = light->pathWaypointCount;
-        if (count < 0) count = 0;
-        if (count > gX_GFX_LIGHT_WAYPOINTS) count = gX_GFX_LIGHT_WAYPOINTS;
-        light->pathWaypointCount = count;
-        for (gX_I32 i = 0; i < count; i++) {
-            ImGui::PushID(i);
-            ImGui::DragFloat3("waypoint", &light->pathWaypoints[i * 3],
-                0.05f, -1000.0f, 1000.0f);
-            ImGui::SameLine();
-            if (ImGui::SmallButton("X") && count > 2) {
-                memmove(&light->pathWaypoints[i * 3],
-                    &light->pathWaypoints[(i + 1) * 3],
-                    (gX_U32)(count - i - 1) * 3 * sizeof(gX_F32));
-                memmove(&light->pathTangents[i * 3],
-                    &light->pathTangents[(i + 1) * 3],
-                    (gX_U32)(count - i - 1) * 3 * sizeof(gX_F32));
-                memmove(&light->pathTangentsIn[i * 3],
-                    &light->pathTangentsIn[(i + 1) * 3],
-                    (gX_U32)(count - i - 1) * 3 * sizeof(gX_F32));
-                count--;
-                light->pathWaypointCount = count;
-            }
-            if (bezier) {
-                ImGui::Indent();
-                ImGui::DragFloat3("handle out", &light->pathTangents[i * 3],
-                    0.05f, -1000.0f, 1000.0f);
-                if (independent)
-                    ImGui::DragFloat3("handle in",
-                        &light->pathTangentsIn[i * 3], 0.05f, -1000.0f, 1000.0f);
-                ImGui::Unindent();
-            }
-            ImGui::PopID();
-        }
-        if (count < gX_GFX_LIGHT_WAYPOINTS && ImGui::Button("Add waypoint")) {
-            gX_I32 last = (count > 0 ? count - 1 : 0) * 3;
-            gX_F32v3 anchor = count > 0
-                ? (gX_F32v3){light->pathWaypoints[last],
-                    light->pathWaypoints[last + 1],
-                    light->pathWaypoints[last + 2]}
-                : light->pos;
-            light->pathWaypoints[count * 3] = anchor.x + 2.0f;
-            light->pathWaypoints[count * 3 + 1] = anchor.y;
-            light->pathWaypoints[count * 3 + 2] = anchor.z;
-            light->pathTangents[count * 3] = 0.0f;
-            light->pathTangents[count * 3 + 1] = 0.0f;
-            light->pathTangents[count * 3 + 2] = 0.0f;
-            light->pathTangentsIn[count * 3] = 0.0f;
-            light->pathTangentsIn[count * 3 + 1] = 0.0f;
-            light->pathTangentsIn[count * 3 + 2] = 0.0f;
-            light->pathWaypointCount = count + 1;
-        }
-        ImGui::SameLine();
-        if (count < gX_GFX_LIGHT_WAYPOINTS
-            && ImGui::Button("Add at current position")) {
-            light->pathWaypoints[count * 3] = light->pos.x;
-            light->pathWaypoints[count * 3 + 1] = light->pos.y;
-            light->pathWaypoints[count * 3 + 2] = light->pos.z;
-            light->pathTangents[count * 3] = 0.0f;
-            light->pathTangents[count * 3 + 1] = 0.0f;
-            light->pathTangents[count * 3 + 2] = 0.0f;
-            light->pathTangentsIn[count * 3] = 0.0f;
-            light->pathTangentsIn[count * 3 + 1] = 0.0f;
-            light->pathTangentsIn[count * 3 + 2] = 0.0f;
-            light->pathWaypointCount = count + 1;
-        }
-        ImGui::TextDisabled("Waypoints %d/%d; one-shot pauses on the final point.",
-            count, gX_GFX_LIGHT_WAYPOINTS);
-    }
-    ImGui::TextDisabled("Path preview is visible in the viewport; one-shot motion pauses at the end of the path.");
-    ImGui::EndDisabled();
-}
+
 
 //opencode: keep the model at its current point when first enabling or
 //   re-anchoring a circle, regardless of its phase and selected plane.
@@ -11906,12 +11573,6 @@ static gX_I0 gfx_lab_world_draw(gX_RendererGFX *gfx)
 }
 
 
-static gX_I0 gfx_lab_lights_draw(gX_RendererGFX *gfx)
-{
-    gfx_lights_panel(gfx);
-    gfx_shadow_panel(gfx);
-    gfx_csm_panel(gfx);
-}
 
 
 //ai: GX-I194 — adapt the split Render lab to the editor's services.
@@ -11929,6 +11590,27 @@ static gX_I0 gfx_lab_render_draw(gX_RendererGFX *gfx)
         (gX_I32)sizeof(s_normalTexturePath), gfx_color_edit,
         gfx_render_browse_detail, gfx_model_basename,
         gfx_preset_file_exists);
+}
+
+//ai: GX-I194 — adapt the split Lights lab to the editor's state/services.
+static gX_I0 gfx_lights_browse_cookie(gX_I32 lightIndex)
+{
+    gX_RendererGFX *gfx = gfx_state();
+    if (!gfx) return;
+    gfx_asset_browser_open(gfx, gX_GFX_ASSET_TEXTURES,
+        gX_GFX_ASSET_TARGET_LIGHT_COOKIE, lightIndex, -1, -1, -1);
+}
+
+static gX_I0 gfx_lab_lights_draw(gX_RendererGFX *gfx)
+{
+    GfxLightsPanelContext context = {
+        s_normalTexturePath, (gX_I32)sizeof(s_normalTexturePath),
+        &s_selLight, &s_selModel, gfx_light_at, gfx_color_edit,
+        gfx_light_type_name, gfx_lights_browse_cookie,
+        gfx_preset_file_exists, gfx_path_seed_tangents,
+        gfx_path_mirror_in
+    };
+    gfx_editor_lights_lab(gfx, &context);
 }
 
 static gX_I0 gfx_lab_water_draw(gX_RendererGFX *gfx)
