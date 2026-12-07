@@ -75,6 +75,8 @@ code).
 3. `gfx_editor_models.cpp` — models, history/revert, snapshots, material
    overrides.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
+   **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
+   CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
 5. `gfx_editor_sky.cpp` — Sky Lab and direction conversion.
 6. `gfx_editor_effects.cpp` — FX/postprocess. **Landed early** as
    `fx_panel.cpp` in `0cba45d`: fog, fog volume, bloom, godrays, lens flare
@@ -132,6 +134,10 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `0cba45d`: FX lab split into `fx_panel.cpp`; payload 4,179,055 B
   (15,249 B headroom), BSS 2,687,584 B (17,416 B headroom). `+32 B` payload
   and `+32 B` BSS from the two service pointers.
+- `391b89f`: Lights lab split into `lights_panel.cpp`; payload 4,179,407 B
+  (14,897 B headroom), BSS 2,687,648 B (17,352 B headroom). `+352 B` payload
+  and `+64 B` BSS for the selection/scratch/helper context. Lights picker,
+  light and full-matrix gates pass.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
