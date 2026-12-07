@@ -71,6 +71,21 @@ class ToolsUIContract(unittest.TestCase):
         self.assertGreaterEqual(
             self.cmake.count("src/tools/imgui/imgui_property.cpp"), 2)
 
+    def test_typed_identity_and_edit_contracts(self):
+        source = self.property_source
+        for token in ("s_formActive", "s_sectionDepth >= 4",
+                      'ImGui::Combo("##value", value, state->items',
+                      'ImGui::Checkbox("##value"', "modeChanged",
+                      "ImGui::PushID(actionId)", "edited || clamped"):
+            self.assertIn(token, source)
+        form_begin = source[source.index("gX_Tools_UI_Form_Begin"):
+                            source.index("gX_Tools_UI_Form_End")]
+        self.assertIn("ImGui::PushID", form_begin)
+        form_end = source[source.index("gX_Tools_UI_Form_End"):
+                          source.index("gX_Tools_UI_Section_Begin")]
+        self.assertIn("ImGui::PopID", form_end)
+        self.assertNotIn("char list[256]", source)
+
     def test_sky_editor_uses_typed_rows(self):
         source = self.editors[ROOT / "src/tools/sky/sky_editor.cpp"]
         self.assertIn('#include "../imgui/imgui_property.h"', source)

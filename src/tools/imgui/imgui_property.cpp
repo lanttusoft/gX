@@ -43,6 +43,7 @@ static gX_I32 s_nodeCount = 0;
 static gX_I32 s_nodeParent = -1;
 static gX_I32 s_formNode = -1;
 static gX_I32 s_nodeStack[4] = {-1, -1, -1, -1};
+static gX_I1 s_formActive = 0;
 
 static gX_I1 gX_Tools_UI_TraceEnabled(gX_I0)
 {
@@ -143,6 +144,12 @@ static gX_I32 gX_Tools_UI_TreeRecord(gX_I32 kind, const char *id,
 gX_I0 gX_Tools_UI_Form_Begin(const char *id, gX_F32 labelWidth,
     gX_F32 controlWidth)
 {
+    if (s_formActive) {
+        gX_TraceLog(gX_LOG_WARNING, "UI_FORM: nested form ignored");
+        return;
+    }
+    ImGui::PushID(id && id[0] ? id : "form");
+    s_formActive = 1;
     s_labelWidth = labelWidth > 0.0f ? labelWidth : 160.0f;
     s_controlWidth = controlWidth;
     s_sectionDepth = 0;
@@ -161,9 +168,12 @@ gX_I0 gX_Tools_UI_Form_Begin(const char *id, gX_F32 labelWidth,
 
 gX_I0 gX_Tools_UI_Form_End(gX_I0)
 {
+    if (!s_formActive) return;
     s_sectionDepth = 0;
     s_nodeParent = -1;
     s_controlWidth = 0.0f;
+    ImGui::PopID();
+    s_formActive = 0;
 }
 
 gX_I1 gX_Tools_UI_Section_Begin(const char *id, const char *label,
@@ -171,6 +181,12 @@ gX_I1 gX_Tools_UI_Section_Begin(const char *id, const char *label,
 {
     if (!id || !id[0]) return 0;
     if (tier > s_tier) return 0;
+    if (s_sectionDepth >= 4) {
+        if (gX_Tools_UI_TraceEnabled())
+            gX_TraceLog(gX_LOG_WARNING,
+                "UI_SECTION: depth limit rejected id=%s", id);
+        return 0;
+    }
     ImGui::PushID(id);
     ImGuiTreeNodeFlags flags = defaultOpen
         ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None;
@@ -184,15 +200,13 @@ gX_I1 gX_Tools_UI_Section_Begin(const char *id, const char *label,
         ImGui::PopID();
         return 0;
     }
-    if (s_sectionDepth < 4) {
-        snprintf((char *)s_sectionStack[s_sectionDepth],
-            sizeof(s_sectionStack[s_sectionDepth]), "%s", id);
-        gX_I32 node = gX_Tools_UI_TreeRecord(
-            GX_TOOLS_UI_NODE_SECTION, id, label, tier);
-        s_nodeStack[s_sectionDepth] = node;
-        s_sectionDepth++;
-        if (node >= 0) s_nodeParent = node;
-    }
+    snprintf((char *)s_sectionStack[s_sectionDepth],
+        sizeof(s_sectionStack[s_sectionDepth]), "%s", id);
+    gX_I32 node = gX_Tools_UI_TreeRecord(
+        GX_TOOLS_UI_NODE_SECTION, id, label, tier);
+    s_nodeStack[s_sectionDepth] = node;
+    s_sectionDepth++;
+    if (node >= 0) s_nodeParent = node;
     return 1;
 }
 
@@ -363,22 +377,30 @@ static gX_I1 gX_Tools_UI_FloatDraw(gX_Tools_UI_RowSpec *row,
     gX_I1 logarithmic = row->range.scale == GX_TOOLS_UI_SCALE_LOG;
     if (logarithmic && minimum <= 0.0f) logarithmic = 0;
     if (logarithmic && maximum <= minimum) maximum = minimum * 10.0f;
-    if (logarithmic && *value < minimum) *value = minimum;
+    gX_I1 clamped = 0;
+    if (logarithmic && *value < minimum) {
+        *value = minimum;
+        clamped = 1;
+    }
     const char *format = state->format ? state->format : "%.3f";
     ImGuiSliderFlags flags = (ImGuiSliderFlags)(logarithmic
         ? ImGuiSliderFlags_Logarithmic : 0);
+    gX_I1 edited = 0;
     if (unbounded) {
-        return ImGui::DragFloat("##value", value,
+        edited = ImGui::DragFloat("##value", value,
             state->speed > 0.0f ? state->speed : 0.01f,
             -FLT_MAX, FLT_MAX, format) ? 1 : 0;
-    }
-    flags = (ImGuiSliderFlags)(flags | ImGuiSliderFlags_AlwaysClamp);
-    if (state->drag)
-        return ImGui::DragFloat("##value", value,
+    } else if (state->drag) {
+        flags = (ImGuiSliderFlags)(flags | ImGuiSliderFlags_AlwaysClamp);
+        edited = ImGui::DragFloat("##value", value,
             state->speed > 0.0f ? state->speed : 0.01f,
             minimum, maximum, format, flags) ? 1 : 0;
-    return ImGui::SliderFloat("##value", value, minimum, maximum,
-        format, flags) ? 1 : 0;
+    } else {
+        flags = (ImGuiSliderFlags)(flags | ImGuiSliderFlags_AlwaysClamp);
+        edited = ImGui::SliderFloat("##value", value, minimum, maximum,
+            format, flags) ? 1 : 0;
+    }
+    return edited || clamped;
 }
 
 static gX_I1 gX_Tools_UI_FloatReset(gX_Tools_UI_RowSpec *row)
@@ -466,8 +488,7 @@ static gX_I1 gX_Tools_UI_BoolDraw(gX_Tools_UI_RowSpec *row,
     gX_I1 *value = (gX_I1 *)row->value;
     if (!value) return 0;
     gX_I1 checked = *value != 0;
-    if (!ImGui::Checkbox(row->label && row->label[0] ? row->label : "##value",
-            &checked)) return 0;
+    if (!ImGui::Checkbox("##value", &checked)) return 0;
     *value = checked ? 1 : 0;
     return 1;
 }
@@ -529,6 +550,7 @@ gX_Tools_UI_RowResult gX_Tools_UI_ButtonRow(const char *id,
             ? gX_EditorCommands_Enabled(action->commandId)
             : (action->enabled ? action->enabled(action->user) : 1);
         if (i > 0) ImGui::SameLine();
+        ImGui::PushID(actionId);
         ImGui::BeginDisabled(!enabled);
         if (ImGui::Button(action->label && action->label[0]
                 ? action->label : actionId)) {
@@ -550,6 +572,7 @@ gX_Tools_UI_RowResult gX_Tools_UI_ButtonRow(const char *id,
                     enabled, ran);
         }
         ImGui::EndDisabled();
+        ImGui::PopID();
     }
     ImGui::PopID();
     gX_Tools_UI_TreeRecord(GX_TOOLS_UI_NODE_ACTION_ROW, id, label, 0);
@@ -626,21 +649,10 @@ static gX_I1 gX_Tools_UI_EnumDraw(gX_Tools_UI_RowSpec *row,
     gX_I32 *value = (gX_I32 *)row->value;
     gX_Tools_UI_EnumState *state = (gX_Tools_UI_EnumState *)row->user;
     if (!value || !state || !state->items || state->count <= 0) return 0;
-    char list[256] = {0};
-    size_t used = 0;
-    for (gX_I32 i = 0; i < state->count; i++) {
-        const char *item = state->items[i] ? state->items[i] : "";
-        int written = snprintf(list + used, sizeof(list) - used,
-            "%s", item);
-        if (written <= 0 || used + (size_t)written + 1 >= sizeof(list))
-            break;
-        used += (size_t)written + 1;
-    }
-    if (used == 0 || used >= sizeof(list)) return 0;
-    list[used] = '\0';
     if (layout->controlWidth > 0.0f)
         ImGui::SetNextItemWidth(layout->controlWidth);
-    if (!ImGui::Combo("##value", value, list)) return 0;
+    if (!ImGui::Combo("##value", value, state->items, state->count))
+        return 0;
     if (*value < 0) *value = 0;
     if (*value >= state->count) *value = state->count - 1;
     return 1;
@@ -743,9 +755,10 @@ static gX_I1 gX_Tools_UI_DirectionDraw(gX_Tools_UI_RowSpec *row,
         ImGui::SetNextItemWidth(layout->controlWidth);
     gX_I32 mode = state->mode && *state->mode == GX_TOOLS_UI_DIRECTION_CARTESIAN
         ? 1 : 0;
-    gX_I1 changed = ImGui::Combo("##mode", &mode,
+    gX_I1 modeChanged = ImGui::Combo("##mode", &mode,
         "Spherical\0Cartesian\0") ? 1 : 0;
-    if (changed && state->mode) *state->mode = mode;
+    if (modeChanged && state->mode) *state->mode = mode;
+    gX_I1 changed = 0;
     ImGui::Indent(layout->labelWidth);
     if (layout->controlWidth > 0.0f)
         ImGui::SetNextItemWidth(layout->controlWidth);
