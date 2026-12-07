@@ -84,7 +84,11 @@ code).
 7. `gfx_editor_raymarch.cpp` — Ray lab. **Landed early** as
    `raymarch_panel.cpp` in `c076e5d`: the 11 KB authoring panel plus its
    preset/status state, using the water/glass callback pattern.
-8. `gfx_editor_panels.cpp` — shared panel/menu composition. The Render lab
+8. `gfx_editor_panels.cpp` — shared panel/menu composition. The Debug lab
+   landed early as `debug_panel.cpp` in `48ef05a`: renderer debug view and
+   RHI panel behind `GfxDebugPanelContext`; the RHI panel keeps its
+   Debug-only guard and the shared scene-stats panel stays in the editor.
+   The Render lab
    landed early as `render_panel.cpp` in `e680259`: look, SSAO/SSGI, shader
    tuning, feature templates, quality and output toggles, with a caller-owned
    scratch path and editor-service callbacks.
@@ -138,6 +142,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
   (14,897 B headroom), BSS 2,687,648 B (17,352 B headroom). `+352 B` payload
   and `+64 B` BSS for the selection/scratch/helper context. Lights picker,
   light and full-matrix gates pass.
+- `48ef05a`: Debug lab split into `debug_panel.cpp`; payload 4,179,631 B
+  (14,673 B headroom), BSS unchanged. `+224 B` payload for the debug/RHI
+  surface; the Release RHI path stays compiled out.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
