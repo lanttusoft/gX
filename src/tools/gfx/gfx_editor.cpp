@@ -991,7 +991,9 @@ static gX_I1 s_renderApplied = 0;
 static gX_Camera3D s_renderSavedView = {0};
 static gX_I1 s_renderSavedMarkers = 0;
 static gX_I1 s_headlessRenderDone = 0;
+#ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessCameraDragDone = 0;
+#endif
 static gX_I32 s_selectedMaterialOverride = 0;
 
 //opencode: asset files are JSON objects with a version tag, display metadata,
@@ -9120,6 +9122,7 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         }
         s_headlessRenderDone = 1;
     }
+#ifndef GX_LEAN_RELEASE
     //opencode: headless camera-marker drag check — pick the position marker,
     //   move it, then pick and move the target; both writes must land.
     const char *cameraDragCheck = getenv("GX_GFX_CAMERA_DRAG_CHECK");
@@ -9207,6 +9210,7 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             (gX_I32)firstVisible, firstScreen.x, firstScreen.y);
         s_headlessCameraDragDone = 1;
     }
+#endif
     const char *uiTheme = getenv("GX_GFX_UI_THEME");
     if (uiTheme && uiTheme[0] && !s_headlessUiThemeDone
         && maindata.frameCount >= 3) {
