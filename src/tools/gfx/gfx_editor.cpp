@@ -119,51 +119,6 @@ extern "C" gX_I0 gX_Tools_ImGui_Aero_MenuBar(gX_I0);
 #pragma GCC optimize("Os")
 #endif
 
-//ai: editor-local plum/lavender/amber palette; accessible themes stay untouched.
-static gX_I32 gfx_editor_palette_push(gX_I0)
-{
-    if (settings.uiThemePreset != GX_SETTINGS_UI_THEME_DEFAULT) return 0;
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.92f, 1.00f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.74f, 0.70f, 0.86f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f, 0.040f, 0.090f, 0.96f));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.075f, 0.055f, 0.115f, 0.94f));
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.070f, 0.050f, 0.110f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.38f, 0.30f, 0.52f, 0.85f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.12f, 0.09f, 0.18f, 0.95f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.18f, 0.13f, 0.27f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.24f, 0.17f, 0.34f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4(0.08f, 0.06f, 0.13f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.16f, 0.11f, 0.24f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_MenuBarBg, ImVec4(0.07f, 0.05f, 0.11f, 0.96f));
-    ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(0.98f, 0.72f, 0.32f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.72f, 0.55f, 0.92f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.98f, 0.72f, 0.32f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.14f, 0.30f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.28f, 0.20f, 0.40f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.38f, 0.27f, 0.52f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.20f, 0.15f, 0.30f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.28f, 0.21f, 0.40f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.36f, 0.26f, 0.50f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(0.45f, 0.36f, 0.62f, 0.70f));
-    ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.14f, 0.10f, 0.21f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.24f, 0.17f, 0.34f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.30f, 0.21f, 0.44f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, ImVec4(0.98f, 0.72f, 0.32f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, ImVec4(0.20f, 0.15f, 0.30f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.06f, 0.045f, 0.09f, 0.60f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.32f, 0.24f, 0.44f, 0.90f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.42f, 0.32f, 0.56f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.52f, 0.40f, 0.68f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_NavHighlight, ImVec4(1.00f, 0.78f, 0.40f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, ImVec4(0.38f, 0.28f, 0.54f, 0.60f));
-    return 33;
-}
-
-static gX_I0 gfx_editor_palette_pop(gX_I32 count)
-{
-    if (count > 0) ImGui::PopStyleColor(count);
-}
-
 static gX_I32 s_selLight = -1;
 //opencode: scene-content selections for editable decals and particle emitters.
 static gX_I32 s_selDecal = -1;
@@ -13641,30 +13596,6 @@ extern "C" gX_I0 gX_Tools_Gfx_Open(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: GFX editor open");
 }
 
-//ai: compact narrow-layout trace (GX_GFX_LAYOUT_TRACE) for the layout gate.
-//   GX-I116 K1 — s_layoutMetrics exists only in the renderer build.
-#if gX_ENABLE_RENDERER == 1
-static gX_I0 gfx_editor_layout_trace(gX_F32 scrW, gX_F32 scrH,
-    gX_F32 sceneW, gX_F32 inspectorW) {
-    const gX_I8 *trace = getenv("GX_GFX_LAYOUT_TRACE");
-    if (!trace || !trace[0] || trace[0] == '0') return;
-    if ((ImGui::GetFrameCount() % 30u) != 0u) return;
-    gX_Rectangle viewport = gX_GUI_ViewportBox_Get();
-    gX_F32 stageW = scrW - (s_scenePanelOpen ? sceneW : 0.0f)
-        - (s_inspectorPanelOpen ? inspectorW : 0.0f);
-    gX_TraceLog(gX_LOG_INFO,
-        "GFX_LAYOUT: window=%.0fx%.0f scene=%.0f inspector=%.0f "
-        "stage=%.0f viewport=%.0f pick=%d buttons=%d preset=%d "
-        "presetW=%.0f/%.0f labs=%d rows=%d footer=%d %.0fx%.0f",
-        scrW, scrH, sceneW, inspectorW, stageW, viewport.width,
-        s_layoutMetrics.scenePickFits, s_layoutMetrics.sceneButtonsFits,
-        s_layoutMetrics.presetFits, s_layoutMetrics.presetTextW,
-        s_layoutMetrics.presetFieldW, s_layoutMetrics.labsFit,
-        s_layoutMetrics.labRows, s_layoutMetrics.footerMode,
-        s_layoutMetrics.footerW, s_layoutMetrics.footerH);
-}
-#endif
-
 #if gX_ENABLE_RENDERER == 1
 //ai: GX-I194 — snapshot the editor state the split overlays consume. The
 //    overlay module never reads editor statics directly.
@@ -13948,7 +13879,8 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
         gfx_editor_guide_draw(&overlay);
     }
     gfx_asset_browser_window(gfx);
-    gfx_editor_layout_trace(scrW, scrH, sceneW, inspectorW);
+    gfx_editor_layout_trace(scrW, scrH, sceneW, inspectorW,
+        &s_layoutMetrics, s_scenePanelOpen, s_inspectorPanelOpen);
 #ifndef GX_LEAN_RELEASE
     if (gfx) gfx_snapshot_headless_smoke(gfx);
 #endif

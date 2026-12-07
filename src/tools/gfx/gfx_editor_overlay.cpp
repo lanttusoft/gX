@@ -37,6 +37,7 @@
 #include "../../main.h"
 
 #include <float.h>
+#include <stdlib.h>
 
 //ai: F1/Help onboarding guide; GX_GFX_GUIDE=force opens it for the gate.
 static gX_I1 s_guideOpen = 0;
@@ -114,6 +115,31 @@ gX_I0 gfx_editor_guide_draw(const GfxOverlayContext *context)
     }
     ImGui::End();
     if (!open) gfx_editor_guide_set(0);
+}
+
+//ai: compact narrow-layout trace (GX_GFX_LAYOUT_TRACE) for the layout gate.
+//   GX-I116 K1 — s_layoutMetrics exists only in the renderer build.
+gX_I0 gfx_editor_layout_trace(gX_F32 scrW, gX_F32 scrH,
+    gX_F32 sceneW, gX_F32 inspectorW, const GfxLayoutMetrics *layout,
+    gX_I1 scenePanelOpen, gX_I1 inspectorPanelOpen)
+{
+    if (!layout) return;
+    const gX_I8 *trace = getenv("GX_GFX_LAYOUT_TRACE");
+    if (!trace || !trace[0] || trace[0] == '0') return;
+    if ((ImGui::GetFrameCount() % 30u) != 0u) return;
+    gX_Rectangle viewport = gX_GUI_ViewportBox_Get();
+    gX_F32 stageW = scrW - (scenePanelOpen ? sceneW : 0.0f)
+        - (inspectorPanelOpen ? inspectorW : 0.0f);
+    gX_TraceLog(gX_LOG_INFO,
+        "GFX_LAYOUT: window=%.0fx%.0f scene=%.0f inspector=%.0f "
+        "stage=%.0f viewport=%.0f pick=%d buttons=%d preset=%d "
+        "presetW=%.0f/%.0f labs=%d rows=%d footer=%d %.0fx%.0f",
+        scrW, scrH, sceneW, inspectorW, stageW, viewport.width,
+        layout->scenePickFits, layout->sceneButtonsFits,
+        layout->presetFits, layout->presetTextW,
+        layout->presetFieldW, layout->labsFit,
+        layout->labRows, layout->footerMode,
+        layout->footerW, layout->footerH);
 }
 
 //opencode: show click-through, context-sensitive keycaps at the viewport edge.

@@ -32,6 +32,10 @@
 #include "../../common/types.h"
 #include "../../settings.h"
 
+//ai: GX-I194 — editor-local palette push/pop; the caller balances the count.
+gX_I32 gfx_editor_palette_push(void);
+gX_I0 gfx_editor_palette_pop(gX_I32 count);
+
 gX_I1 gfx_ui_section(const gX_I8 *name, gX_Settings_UILevel minimum);
 gX_I1 gfx_ui_domain_section(gX_Settings_UIDomain domain,
     const gX_I8 *name, gX_Settings_UILevel minimum);

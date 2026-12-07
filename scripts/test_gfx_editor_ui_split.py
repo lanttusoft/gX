@@ -49,6 +49,12 @@ class GfxEditorUiSplit(unittest.TestCase):
             self.assertIn(token, self.overlay_header)
             self.assertIn(token, self.overlay_source)
         self.assertIn("src/tools/gfx/gfx_editor_overlay.cpp", self.cmake)
+        self.assertIn("gfx_editor_layout_trace", self.overlay_header)
+        self.assertIn("gfx_editor_layout_trace", self.overlay_source)
+        self.assertNotIn("static gX_I0 gfx_editor_layout_trace", self.editor)
+        self.assertIn("gfx_editor_palette_push", self.header)
+        self.assertIn("gfx_editor_palette_push", self.source)
+        self.assertNotIn("static gX_I32 gfx_editor_palette_push", self.editor)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)

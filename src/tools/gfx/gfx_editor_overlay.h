@@ -71,5 +71,8 @@ gX_I0 gfx_editor_guide_toggle(void);
 gX_I0 gfx_editor_guide_draw(const GfxOverlayContext *context);
 gX_I0 gfx_editor_footer_draw(const GfxOverlayContext *context,
     GfxLayoutMetrics *layout, gX_I1 freeCamera);
+gX_I0 gfx_editor_layout_trace(gX_F32 scrW, gX_F32 scrH, gX_F32 sceneW,
+    gX_F32 inspectorW, const GfxLayoutMetrics *layout,
+    gX_I1 scenePanelOpen, gX_I1 inspectorPanelOpen);
 
 #endif //GX_GFX_EDITOR_OVERLAY_H
