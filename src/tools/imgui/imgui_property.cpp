@@ -20,6 +20,7 @@
 #include "imgui_property.h"
 
 #include "../../common/log.h"
+#include "../editor/editor_commands.h"
 
 #include <cfloat>
 #include <cmath>
@@ -36,6 +37,12 @@ static gX_F32 s_labelWidth = 160.0f;
 static gX_F32 s_controlWidth = 0.0f;
 static gX_I8 s_sectionStack[4][64];
 static gX_I32 s_sectionDepth = 0;
+static gX_Tools_UI_Node *s_nodes = NULL;
+static gX_I32 s_nodeCapacity = 0;
+static gX_I32 s_nodeCount = 0;
+static gX_I32 s_nodeParent = -1;
+static gX_I32 s_formNode = -1;
+static gX_I32 s_nodeStack[4] = {-1, -1, -1, -1};
 
 static gX_I1 gX_Tools_UI_TraceEnabled(gX_I0)
 {
@@ -80,12 +87,69 @@ gX_I1 gX_Tools_UI_GetTuning(gX_I0)
     return s_tuning;
 }
 
+gX_I0 gX_Tools_UI_Tree_Attach(gX_Tools_UI_Node *nodes, gX_I32 capacity)
+{
+    s_nodes = capacity > 0 ? nodes : NULL;
+    s_nodeCapacity = s_nodes ? capacity : 0;
+    s_nodeCount = 0;
+    s_nodeParent = -1;
+    s_formNode = -1;
+    for (gX_I32 i = 0; i < 4; i++) s_nodeStack[i] = -1;
+}
+
+gX_I0 gX_Tools_UI_Tree_Detach(gX_I0)
+{
+    s_nodes = NULL;
+    s_nodeCapacity = 0;
+    s_nodeCount = 0;
+    s_nodeParent = -1;
+    s_formNode = -1;
+}
+
+gX_I32 gX_Tools_UI_Tree_Count(gX_I0)
+{
+    return s_nodeCount;
+}
+
+const gX_Tools_UI_Node *gX_Tools_UI_Tree_At(gX_I32 index)
+{
+    if (!s_nodes || index < 0 || index >= s_nodeCount) return NULL;
+    return &s_nodes[index];
+}
+
+gX_I0 gX_Tools_UI_Tree_Walk(gX_Tools_UI_TreeVisitor visitor, gX_I0 *user)
+{
+    if (!visitor || !s_nodes) return;
+    for (gX_I32 i = 0; i < s_nodeCount; i++)
+        visitor(&s_nodes[i], i, user);
+}
+
+static gX_I32 gX_Tools_UI_TreeRecord(gX_I32 kind, const char *id,
+    const char *label, gX_I32 tier)
+{
+    if (!s_nodes || s_nodeCount >= s_nodeCapacity) return -1;
+    gX_I32 index = s_nodeCount++;
+    gX_Tools_UI_Node *node = &s_nodes[index];
+    node->id = id;
+    node->label = label;
+    node->kind = kind;
+    node->parent = s_nodeParent;
+    node->tier = tier;
+    node->depth = s_nodeParent >= 0 && s_nodeParent < index
+        ? s_nodes[s_nodeParent].depth + 1 : 0;
+    return index;
+}
+
 gX_I0 gX_Tools_UI_Form_Begin(const char *id, gX_F32 labelWidth,
     gX_F32 controlWidth)
 {
     s_labelWidth = labelWidth > 0.0f ? labelWidth : 160.0f;
     s_controlWidth = controlWidth;
     s_sectionDepth = 0;
+    s_nodeCount = 0;
+    s_nodeParent = -1;
+    s_formNode = gX_Tools_UI_TreeRecord(GX_TOOLS_UI_NODE_FORM, id, id, 0);
+    s_nodeParent = s_formNode;
     if (!gX_Tools_UI_TraceEnabled()) return;
     ImVec2 position = ImGui::GetWindowPos();
     ImVec2 size = ImGui::GetWindowSize();
@@ -98,6 +162,7 @@ gX_I0 gX_Tools_UI_Form_Begin(const char *id, gX_F32 labelWidth,
 gX_I0 gX_Tools_UI_Form_End(gX_I0)
 {
     s_sectionDepth = 0;
+    s_nodeParent = -1;
     s_controlWidth = 0.0f;
 }
 
@@ -122,7 +187,11 @@ gX_I1 gX_Tools_UI_Section_Begin(const char *id, const char *label,
     if (s_sectionDepth < 4) {
         snprintf((char *)s_sectionStack[s_sectionDepth],
             sizeof(s_sectionStack[s_sectionDepth]), "%s", id);
+        gX_I32 node = gX_Tools_UI_TreeRecord(
+            GX_TOOLS_UI_NODE_SECTION, id, label, tier);
+        s_nodeStack[s_sectionDepth] = node;
         s_sectionDepth++;
+        if (node >= 0) s_nodeParent = node;
     }
     return 1;
 }
@@ -130,6 +199,8 @@ gX_I1 gX_Tools_UI_Section_Begin(const char *id, const char *label,
 gX_I0 gX_Tools_UI_Section_End(gX_I0)
 {
     if (s_sectionDepth > 0) s_sectionDepth--;
+    s_nodeParent = s_sectionDepth > 0
+        ? s_nodeStack[s_sectionDepth - 1] : s_formNode;
     ImGui::PopID();
 }
 
@@ -145,6 +216,8 @@ gX_Tools_UI_RowResult gX_Tools_UI_Row(gX_Tools_UI_RowSpec *spec,
         ImGui::SameLine(s_labelWidth);
     }
     gX_Tools_UI_RowLayout layout = {s_labelWidth, s_controlWidth};
+    gX_Tools_UI_TreeRecord(GX_TOOLS_UI_NODE_ROW, spec->id, spec->label,
+        spec->tier);
     gX_I1 changed = ops->draw(spec, &layout) ? 1 : 0;
     ImVec2 minimumRect = ImGui::GetItemRectMin();
     ImVec2 maximumRect = ImGui::GetItemRectMax();
@@ -428,6 +501,65 @@ gX_Tools_UI_RowResult gX_Tools_UI_RowBool(const char *id,
         id, label, tooltip, 0, 1, {0}, value, &state
     };
     return gX_Tools_UI_Row(&spec, &gX_Tools_UI_BoolOps);
+}
+
+gX_Tools_UI_RowResult gX_Tools_UI_ButtonRow(const char *id,
+    const char *label, const gX_Tools_UI_Action *actions, gX_I32 count)
+{
+    gX_Tools_UI_RowResult result = {0};
+    if (!actions || count <= 0) return result;
+    ImGui::PushID(id && id[0] ? id : "actions");
+    if (label && label[0]) {
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(s_labelWidth);
+    }
+    gX_I32 changed = 0;
+    char list[192] = {0};
+    size_t used = 0;
+    for (gX_I32 i = 0; i < count; i++) {
+        const gX_Tools_UI_Action *action = &actions[i];
+        const char *actionId = action->id && action->id[0]
+            ? action->id : (action->label ? action->label : "action");
+        if (used < sizeof(list) - 1) {
+            int written = snprintf(list + used, sizeof(list) - used,
+                "%s%s", used ? "," : "", actionId);
+            if (written > 0) used += (size_t)written;
+        }
+        gX_I1 enabled = action->commandId && action->commandId[0]
+            ? gX_EditorCommands_Enabled(action->commandId)
+            : (action->enabled ? action->enabled(action->user) : 1);
+        if (i > 0) ImGui::SameLine();
+        ImGui::BeginDisabled(!enabled);
+        if (ImGui::Button(action->label && action->label[0]
+                ? action->label : actionId)) {
+            gX_I1 ran = 0;
+            if (action->commandId && action->commandId[0])
+                ran = gX_EditorCommands_Run(action->commandId);
+            else if (action->run) {
+                action->run(action->user);
+                ran = 1;
+            }
+            if (ran) changed = 1;
+            if (gX_Tools_UI_TraceEnabled())
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "UI_ACTION: section=%s row=%s id=%s command=%s "
+                    "enabled=%d changed=%d",
+                    gX_Tools_UI_SectionId(), id && id[0] ? id : "-",
+                    actionId,
+                    action->commandId ? action->commandId : "-",
+                    enabled, ran);
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::PopID();
+    gX_Tools_UI_TreeRecord(GX_TOOLS_UI_NODE_ACTION_ROW, id, label, 0);
+    if (gX_Tools_UI_TraceEnabled())
+        gX_TraceLog(gX_LOG_NOTICE,
+            "UI_ACTION_ROW: section=%s id=%s count=%d actions=%s",
+            gX_Tools_UI_SectionId(), id && id[0] ? id : "-",
+            count, list);
+    result.changed = changed ? 1 : 0;
+    return result;
 }
 
 gX_I0 gX_Tools_UI_DirectionToSpherical(const gX_F32v3 *direction,

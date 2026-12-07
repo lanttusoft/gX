@@ -152,6 +152,50 @@ gX_Tools_UI_RowResult gX_Tools_UI_RowDirection(const char *id,
     const char *label, gX_F32v3 *direction, gX_I32 *mode, gX_I1 normalize,
     gX_F32v3 defaultDirection, const char *tooltip);
 
+// A command-bound action row. The caller decides when to summon it; the row
+// draws its buttons inline and runs either commandId through the editor
+// command registry or the direct callback. enabled == NULL means enabled;
+// commandId takes precedence over run.
+typedef struct gX_Tools_UI_Action {
+    const char *id;
+    const char *label;
+    const char *commandId;
+    gX_I1 (*enabled)(gX_I0 *user);
+    gX_I0 (*run)(gX_I0 *user);
+    gX_I0 *user;
+} gX_Tools_UI_Action;
+
+gX_Tools_UI_RowResult gX_Tools_UI_ButtonRow(const char *id,
+    const char *label, const gX_Tools_UI_Action *actions, gX_I32 count);
+
+// Caller-owned visible-node tree. Attach an array before Form_Begin; the
+// layer records the form, open sections, rows and action rows with parent
+// indices. No allocation and no persistent path storage: a visitor can
+// reconstruct a path from parent links. Detach or re-attach each frame.
+typedef enum gX_Tools_UI_NodeKind {
+    GX_TOOLS_UI_NODE_FORM = 0,
+    GX_TOOLS_UI_NODE_SECTION = 1,
+    GX_TOOLS_UI_NODE_ROW = 2,
+    GX_TOOLS_UI_NODE_ACTION_ROW = 3
+} gX_Tools_UI_NodeKind;
+
+typedef struct gX_Tools_UI_Node {
+    const char *id;
+    const char *label;
+    gX_I32 kind;
+    gX_I32 parent;
+    gX_I32 depth;
+    gX_I32 tier;
+} gX_Tools_UI_Node;
+
+gX_I0 gX_Tools_UI_Tree_Attach(gX_Tools_UI_Node *nodes, gX_I32 capacity);
+gX_I0 gX_Tools_UI_Tree_Detach(gX_I0);
+gX_I32 gX_Tools_UI_Tree_Count(gX_I0);
+const gX_Tools_UI_Node *gX_Tools_UI_Tree_At(gX_I32 index);
+typedef gX_I0 (*gX_Tools_UI_TreeVisitor)(const gX_Tools_UI_Node *node,
+    gX_I32 index, gX_I0 *user);
+gX_I0 gX_Tools_UI_Tree_Walk(gX_Tools_UI_TreeVisitor visitor, gX_I0 *user);
+
 #endif // __cplusplus
 
 #endif // GX_IMGUI_PROPERTY_H

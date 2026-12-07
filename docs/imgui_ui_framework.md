@@ -135,6 +135,24 @@ The `GX_T_UI_DIRECTION_DEMO=1` hook adds the Sky editor witness row; it is not
 part of the normal panel. gameX is a read-only design reference here; no gameX
 code or assets are imported.
 
+## Action row
+
+`gX_Tools_UI_ButtonRow` draws a caller-summoned row of actions. Each action can
+run a direct callback or a `gX_EditorCommands_*` id; the registry supplies the
+enabled state and the command trace. The row is stateless: the caller decides
+when to summon it (a command, a host toggle or a panel disclosure). The trace
+reports `UI_ACTION_ROW` with the action list and `UI_ACTION` on a click.
+
+## Node tree
+
+`gX_Tools_UI_Tree_Attach` takes a caller-owned `gX_Tools_UI_Node` array and the
+layer records the visible form, open sections, rows and action rows with
+parent/depth links. `gX_Tools_UI_Tree_Walk` visits them. There is no global
+allocation and no persistent path storage; a visitor reconstructs paths from
+parent links. The caller detaches after walking so the layer never retains a
+stack pointer. Forms/sections are non-terminal; rows and action rows are
+terminal.
+
 ## Migration rules
 
 - one row per persisted property;
@@ -148,6 +166,6 @@ code or assets are imported.
 ## Remaining
 
 `RowInt`, `RowEnum`, `RowVec2/3/4`, `RowColor`, `RowText`; mixed values;
-dirty/undo routing through `gX_EditorCommands`; command-bound summonable
-button rows; a node-tree walk with search/filter; more panel migrations; a
-display-free trace-parser test.
+dirty/undo routing through `gX_EditorCommands`; search/filter over the node
+tree; more panel migrations; a display-free trace-parser test. Lean headroom
+is tight, so future slices must stay small.

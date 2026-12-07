@@ -77,6 +77,37 @@ static gX_I1  s_skyePlaying = 0;
 //ai: GX-I193 — direction-leaf witness; only drawn under the audit hook.
 static gX_F32v3 s_uiDirectionDemo = {0.6f, 0.5f, 0.6f};
 static gX_I32 s_uiDirectionMode = GX_TOOLS_UI_DIRECTION_SPHERICAL;
+
+typedef struct gX_SkyeUiTreeCounts {
+    gX_I32 forms;
+    gX_I32 sections;
+    gX_I32 rows;
+    gX_I32 actions;
+} gX_SkyeUiTreeCounts;
+
+static gX_I0 Skye_UiTreeCount(const gX_Tools_UI_Node *node,
+    gX_I32 index, gX_I0 *user)
+{
+    (gX_I0)index;
+    gX_SkyeUiTreeCounts *counts = (gX_SkyeUiTreeCounts *)user;
+    if (!counts) return;
+    if (node->kind == GX_TOOLS_UI_NODE_FORM) counts->forms++;
+    else if (node->kind == GX_TOOLS_UI_NODE_SECTION) counts->sections++;
+    else if (node->kind == GX_TOOLS_UI_NODE_ROW) counts->rows++;
+    else if (node->kind == GX_TOOLS_UI_NODE_ACTION_ROW) counts->actions++;
+}
+
+static gX_I0 Skye_UiResetDensity(gX_I0 *user)
+{
+    gX_F32 *value = (gX_F32 *)user;
+    if (value) *value = 1.0f;
+}
+
+static gX_I0 Skye_UiResetMode(gX_I0 *user)
+{
+    gX_I32 *mode = (gX_I32 *)user;
+    if (mode) *mode = GX_TOOLS_UI_DIRECTION_SPHERICAL;
+}
 static gX_F32 s_skyeSpeed = 600.0f;   // ephemeris seconds per real second
 static gX_F64 s_skyeTimeSec = 0.0;
 
@@ -139,6 +170,8 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
         if (!sky) {
             ImGui::TextUnformatted("sky module unavailable — run the --sky scene");
         } else {
+            gX_Tools_UI_Node uiNodes[64];
+            gX_Tools_UI_Tree_Attach(uiNodes, 64);
             // ---- ephemeris clock ----
             ImGui::SeparatorText("time (ephemeris clock)");
             if (s_skyePlaying) {
@@ -232,7 +265,25 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
                     "Spherical/Cartesian direction witness");
                 gX_Tools_UI_Section_End();
             }
+            if (getenv("GX_T_UI_ACTION_ROW")) {
+                gX_Tools_UI_Action actions[] = {
+                    {"reset_density", "reset density", NULL, NULL,
+                        Skye_UiResetDensity, &sky->skyDensity},
+                    {"spherical", "spherical view", NULL, NULL,
+                        Skye_UiResetMode, &s_uiDirectionMode}
+                };
+                gX_Tools_UI_ButtonRow("sky.actions", "actions", actions, 2);
+            }
             gX_Tools_UI_Form_End();
+            if (getenv("GX_T_UI_TRACE")) {
+                gX_SkyeUiTreeCounts counts = {0};
+                gX_Tools_UI_Tree_Walk(Skye_UiTreeCount, &counts);
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "UI_TREE: forms=%d sections=%d rows=%d actions=%d",
+                    counts.forms, counts.sections, counts.rows,
+                    counts.actions);
+            }
+            gX_Tools_UI_Tree_Detach();
 
             // ---- preset files ----
             ImGui::SeparatorText("presets (" GX_SKYE_DIR ")");

@@ -52,6 +52,10 @@ TRACE_ROW = re.compile(
     r'rect=([-0-9.]+),([-0-9.]+),([-0-9.]+),([-0-9.]+)')
 TRACE_BUTTON_ROW = re.compile(
     r'UI_BUTTON_ROW: section=(\S+) id=(\S+) actions=(\S+)')
+TRACE_ACTION_ROW = re.compile(
+    r'UI_ACTION_ROW: section=(\S+) id=(\S+) count=(\d+) actions=(\S+)')
+TRACE_TREE = re.compile(
+    r'UI_TREE: forms=(\d+) sections=(\d+) rows=(\d+) actions=(\d+)')
 
 EXPECTED_ROWS = {
     "sky.look": ("density", "hue", "horizon_glow", "contrast", "altitude",
@@ -66,6 +70,8 @@ def parse_trace(log):
     sections = {}
     rows = {}
     button_rows = {}
+    action_rows = {}
+    tree = None
     for line in log.splitlines():
         match = TRACE_FORM.search(line)
         if match:
@@ -82,12 +88,20 @@ def parse_trace(log):
         match = TRACE_BUTTON_ROW.search(line)
         if match:
             button_rows[(match.group(1), match.group(2))] = match
-    return form, sections, rows, button_rows
+            continue
+        match = TRACE_ACTION_ROW.search(line)
+        if match:
+            action_rows[match.group(2)] = match
+            continue
+        match = TRACE_TREE.search(line)
+        if match:
+            tree = tuple(int(match.group(i)) for i in range(1, 5))
+    return form, sections, rows, button_rows, action_rows, tree
 
 
 def check_trace(log, scale, width, height, extra_rows=(),
-                extra_sections=(), tuning_rows=()):
-    form, sections, rows, button_rows = parse_trace(log)
+                extra_sections=(), tuning_rows=(), action_row=False):
+    form, sections, rows, button_rows, action_rows, tree = parse_trace(log)
     if form is None:
         raise RuntimeError(f"scale {scale}: UI_FORM missing")
     x0, y0, x1, y1 = form
@@ -165,6 +179,25 @@ def check_trace(log, scale, width, height, extra_rows=(),
     if not tuning_rows and button_rows:
         raise RuntimeError(
             f"scale {scale}: unexpected tuning rows {sorted(button_rows)}")
+    want_tree = (1, 2 + (1 if extra_sections else 0),
+                 len(rows), 1 if action_row else 0)
+    if tree != want_tree:
+        raise RuntimeError(
+            f"scale {scale}: tree {tree} != {want_tree}")
+    if action_row:
+        match = action_rows.get("sky.actions")
+        if match is None:
+            raise RuntimeError(f"scale {scale}: action row sky.actions missing")
+        if match.group(3) != "2":
+            raise RuntimeError(
+                f"scale {scale}: action row count {match.group(3)} != 2")
+        for action in ("reset_density", "spherical"):
+            if action not in match.group(4).split(","):
+                raise RuntimeError(
+                    f"scale {scale}: action row missing {action}")
+    elif action_rows:
+        raise RuntimeError(
+            f"scale {scale}: unexpected action rows {sorted(action_rows)}")
     return len(rows)
 
 
@@ -213,7 +246,8 @@ def main():
     result = run(["--screenWidth", "1024", "--screenHeight", "768"],
                  clean_env(GX_TOOLS_OPEN="sky", GX_T_UI_TRACE="1",
                            GX_UI_SCALE="1.00", GX_T_UI_TUNING="1",
-                           GX_T_UI_DIRECTION_DEMO="1"))
+                           GX_T_UI_DIRECTION_DEMO="1",
+                           GX_T_UI_ACTION_ROW="1"))
     log = audit.strip_ansi(result.stdout + result.stderr)
     if result.returncode != 0:
         failures.append(f"UI demo: exit {result.returncode}")
@@ -222,7 +256,8 @@ def main():
             trace_rows = check_trace(log, 1.0, 1024, 768,
                 extra_rows=(("sky.direction", "direction_demo"),),
                 extra_sections=("sky.direction",),
-                tuning_rows=(("sky.look", "density"),))
+                tuning_rows=(("sky.look", "density"),),
+                action_row=True)
         except (RuntimeError, ValueError) as error:
             failures.append(str(error))
 
