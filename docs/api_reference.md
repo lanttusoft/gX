@@ -843,6 +843,11 @@ the not-in-slice list live in `docs/scripting.md`.
   `src/common/platform.h`; `RealPath` lives in `src/common/platform.c` so
   POSIX feature macros stay out of shared headers)
 - `gX_Tools_*` — runtime open/close + CLI inits (`--tools`, `--theme-editor`)
+- `gX_Tools_UI_*` — bounded ImGui helpers shared by the standalone editors:
+  `PresetList`, `Status`, the typed form/row layer (GX-I194) and
+  `AssetPathRow` (path field with optional Load/Save/Refresh callbacks;
+  returns a `GX_TOOLS_UI_PATH_*` action bitmask, caller owns the buffer and
+  state)
 - `gX_EditorHost_*` — always-summonable global host (F9): menu bar, editor
   registry, workspace suites and per-suite layouts. `Toggle`, `SetOpen`,
   `IsOpen`, `Active`, `Update`, `Draw`; `GX_EDITOR_HOST=1` opens it for captures

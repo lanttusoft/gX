@@ -52,6 +52,7 @@ call should migrate or that splitting alone recovers bytes.
 | UI maturity trace cache 2,304 B BSS | Keep the reporting contract; compact per-entry storage can recover about 768 B |
 | `-Oz` on GFX/property/leaf panels | Trial and measure; GFX is already `-Os`; do not budget a string sweep |
 | Optional labs and shared tables | Product-scope decisions; keep lab-mask bit positions stable |
+| Hand-written preset path rows in standalone editors | **Started** in `c574470`: shared `gX_Tools_UI_AssetPathRow` used by Background, Sky and Rail; remaining editors migrate through the same contract |
 
 ## Split and parallelization plan
 
@@ -70,11 +71,12 @@ code).
 7. `gfx_editor_raymarch.cpp` — Ray lab.
 8. `gfx_editor_panels.cpp` — shared panel/menu composition.
 
-Shared behavior belongs in a future `editor_components` module under the
-tools tree (or the existing `imgui_property` layer): property rows,
-searchable lists, asset path rows, history/undo, section/panel headers. Components take caller-owned state and
-function pointers; panels keep their editor-specific data. One owner owns the
-shared layer; panel work proceeds in parallel.
+Shared behavior belongs in the existing tools UI layer rather than a second
+toolkit: property rows, searchable lists, asset path rows, history/undo,
+section/panel headers. Components take caller-owned state and function
+pointers; panels keep their editor-specific data. The first component is
+`gX_Tools_UI_AssetPathRow` (`c574470`), adopted by Background, Sky and Rail;
+the typed row layer and the GFX panels follow the same ownership rule.
 
 ## Recovery results so far
 
@@ -89,6 +91,10 @@ shared layer; panel work proceeds in parallel.
   (7,441 B headroom), BSS unchanged at 16,744 B headroom.
 - `2a7aff9`: remaining `_CHECK` fixture arms lean-gated; payload 4,182,543 B
   (11,761 B headroom), BSS 2,688,224 B (16,776 B headroom).
+- `c574470`: shared `gX_Tools_UI_AssetPathRow` adopted by Background, Sky and
+  Rail; payload 4,182,703 B (11,601 B headroom), BSS unchanged. The helper is
+  size-neutral after the three migrations but removes hand-written row copies
+  and gives the split a tested component seam.
 
 ## Open gate issue
 
