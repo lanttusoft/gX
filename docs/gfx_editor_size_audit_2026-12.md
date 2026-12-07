@@ -77,7 +77,9 @@ code).
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
 5. `gfx_editor_sky.cpp` — Sky Lab and direction conversion.
 6. `gfx_editor_effects.cpp` — FX/postprocess.
-7. `gfx_editor_raymarch.cpp` — Ray lab.
+7. `gfx_editor_raymarch.cpp` — Ray lab. **Landed early** as
+   `raymarch_panel.cpp` in `c076e5d`: the 11 KB authoring panel plus its
+   preset/status state, using the water/glass callback pattern.
 8. `gfx_editor_panels.cpp` — shared panel/menu composition.
 
 Shared behavior belongs in the existing tools UI layer rather than a second
@@ -114,6 +116,10 @@ the typed row layer and the GFX panels follow the same ownership rule.
   payload; the footer context removes its renderer dependency.
 - `866347b`: palette and layout trace moved into their modules; payload
   4,178,831 B (15,473 B headroom), BSS unchanged (+64 B).
+- `c076e5d`: raymarch authoring panel split into `raymarch_panel.cpp`;
+  payload 4,178,895 B (15,409 B headroom), BSS unchanged (+64 B). The
+  editor keeps a callback adapter, so call sites and state ownership are
+  unchanged.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
@@ -128,6 +134,9 @@ removed:
   stages pass.
 - `gfx-primitive-check`: frame delta 0.900 against a 1.0 floor, while all
   primitive generation/trace checks pass.
+- `gfx-raymarch-depth-check`: the front/axial visibility oracle reports
+  holes 1.0 against a 0.01 cap. It reproduces on the pre-split baseline with
+  the same case and numbers, so it is not a regression from the panel split.
 
 Reconcile the reference tolerance/scene baseline and the primitive capture ROI
 separately.
