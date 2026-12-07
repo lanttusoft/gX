@@ -112,14 +112,16 @@ State:
 | `sourceFresh` | `true` when an accepted scene/display source exists |
 | `displayFresh` | `true` after the display router accepted a target |
 | `presented` | `true` after a successful publish |
+| `outcome` | `none`, `beauty`, `cleared`, `failed` |
 
 Transitions:
 
 | Event | Precondition | Effect |
 |---|---|---|
 | `accept-display` | accepted source | `displayFresh = true`, target recorded |
-| `present-ok` | `displayFresh = true` | `presented = true` |
-| `present-fail` | any | `displayFresh = false`, `presented = false`, output cleared |
+| `present-ok` | `displayFresh = true`, current beauty copied or same image | `presented = true`, `outcome = beauty` |
+| `present-clear` | copy failed, verified clear of the actual output | `presented = true`, `outcome = cleared` |
+| `present-fail` | copy failed, clear failed/absent | `displayFresh = false`, `presented = false`, `outcome = failed` |
 | `new-frame` | any | `displayFresh = false`, `presented = false` |
 
 Invariants:
@@ -129,11 +131,16 @@ Invariants:
    frame.
 3. A cleared surface is explicitly published as cleared, never as the last good
    image.
+4. TAA history requires `outcome = beauty`; `cleared` and `failed` reject the
+   pass and invalidate history instead of accumulating the fallback.
 
 Source anchors:
 
 - `src/renderer/gfx/gfx_pipeline.c`: `Pass_Run_Resolve`,
-  `Pass_Run_Present`, `gX_RendererGFX_DisplayRouter_Present`.
+  `Pass_Run_Present`, `gX_RendererGFX_DisplayRouter_Present`,
+  `presentOutcome` and `GX_GFX_PRESENT_{NONE,BEAUTY,CLEARED,FAILED}`.
+- `src/renderer/gfx/taa.c`: `presentOutcome != GX_GFX_PRESENT_BEAUTY` →
+  `TemporalHistory_RejectPass`, `present-clear`/`present-fail` trace.
 - `src/renderer/gfx/bloom.c`: `sceneColorFresh` admission.
 
 ## Gate

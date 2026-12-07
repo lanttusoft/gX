@@ -18,6 +18,7 @@ SHADER = (ROOT / "src/wrappers/shader.c").read_text()
 COMPILER = (ROOT / "src/common/shader_compiler.c").read_text()
 GFX_SHADER = (ROOT / "src/renderer/gfx/shader.c").read_text()
 RAYMARCH = (ROOT / "src/renderer/raymarch.c").read_text()
+TAA = (ROOT / "src/renderer/gfx/taa.c").read_text()
 SPEC = (ROOT / "docs/gfx_state_machines.md").read_text()
 
 
@@ -221,6 +222,24 @@ class GfxStateMachineModel(unittest.TestCase):
             start = PIPELINE.index("static gX_I1 " + name + "(")
             end = PIPELINE.index("\n}", start)
             self.assertIn("sceneDepthFresh", PIPELINE[start:end], name)
+
+    def test_present_outcome_gates_taa(self):
+        for token in ("presentOutcome", "GX_GFX_PRESENT_BEAUTY",
+                      "GX_GFX_PRESENT_CLEARED", "GX_GFX_PRESENT_FAILED",
+                      "GX_T_PRESENT_CLEAR_FAIL"):
+            self.assertIn(token, PIPELINE)
+        self.assertIn("presentOutcome = GX_GFX_PRESENT_NONE", PIPELINE)
+        for token in ("presentOutcome != GX_GFX_PRESENT_BEAUTY",
+                      "TemporalHistory_RejectPass", "present-clear",
+                      "present-fail"):
+            self.assertIn(token, TAA)
+        taa_start = TAA.index("gX_RendererGFX_TAA_Resolve")
+        outcome_at = TAA.index("presentOutcome != GX_GFX_PRESENT_BEAUTY",
+                               taa_start)
+        clear_at = TAA.index("NeedsClear", taa_start)
+        self.assertLess(outcome_at, clear_at)
+        for token in ("presentOutcome", "GX_GFX_PRESENT_BEAUTY"):
+            self.assertIn(token, SPEC)
 
     def test_producer_and_reload_contracts(self):
         for token in ("sceneDepthFresh = depthResolved || depthCleared",

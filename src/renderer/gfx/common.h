@@ -42,6 +42,11 @@ extern "C" {
 
 //opencode: shared utilities used across the GFX pipeline.
 //   These don't belong to any single subsystem.
+#define GX_GFX_PRESENT_NONE 0
+#define GX_GFX_PRESENT_BEAUTY 1
+#define GX_GFX_PRESENT_CLEARED 2
+#define GX_GFX_PRESENT_FAILED 3
+
 typedef struct gX_RendererGFX_Common {
     gX_Texture  cookieFallback;
     //opencode: cookie atlas — packs all enabled light cookies into one
@@ -75,6 +80,9 @@ typedef struct gX_RendererGFX_Common {
     //    flags or target allocation.
     gX_RenderTexture *displayTarget;
     gX_I1 displayFresh;
+    //ai: GX-I192 — per-draw Present outcome: none/beauty/cleared/failed.
+    //    TAA history is admitted only for current beauty.
+    gX_I32 presentOutcome;
     //ai: P1-1 — MSAA color resolve acceptance for the current frame. A failed
     //    resolve clears hdrScene and must never be admitted as a fresh scene.
     gX_I1 sceneColorFresh;

@@ -278,6 +278,18 @@ gX_I0 gX_RendererGFX_TAA_Resolve(gX_RendererGFX *gfx)
         return;
     }
 
+    //ai: GX-I192 — Present publishes only current beauty. A verified clear or
+    //    a failed copy is not scene history; reject it instead of accumulating
+    //    the canvas fallback (or retained output) into TAA.
+    if (gfx->common.presentOutcome != GX_GFX_PRESENT_BEAUTY) {
+        gX_RendererGFX_TemporalHistory_RejectPass(&gfx->taa.temporal);
+        TAA_TraceResolve(gfx, 0,
+            gfx->common.presentOutcome == GX_GFX_PRESENT_CLEARED
+                ? "present-clear" : "present-fail");
+        GX_PROFILE_ZONE_END("gfx:taa");
+        return;
+    }
+
     //ai: a reset requested after the update-time clear (preset load or a
     //   feature change) must clear here, not skip the resolve: skipping loses
     //   a sample and shifts the Halton jitter phase for the rest of the run.

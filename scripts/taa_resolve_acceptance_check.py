@@ -5,7 +5,8 @@
 
 #ai: P1-6 — a rejected TAA resolve must not copy beauty/history, advance
 #   parity/index or move lastResolveFrame. A second view in the same frame
-#   must invalidate history even when the first view committed.
+#   must invalidate history even when the first view committed. A Present
+#   clear/failure is not scene history either.
 """Check TAA resolve publication is accepted before history advances."""
 
 import argparse
@@ -22,7 +23,7 @@ HEIGHT = 480
 FRAME = 24
 REJECT_FRAME = 20
 RESOLVE_RE = re.compile(
-    r"TAA_RESOLVE: frame=(\d+) accepted=(\d) reason=(\w+) index=(\d+) "
+    r"TAA_RESOLVE: frame=(\d+) accepted=(\d) reason=([\w-]+) index=(\d+) "
     r"parity=(\d) last=(\d+) history=(\d) clear=(\d)")
 
 
@@ -123,6 +124,34 @@ def check_second_view_reject(rows):
             "second: warm resolve before the two-view frame was not accepted")
 
 
+def check_present_reject(rows, reason):
+    before = last(rows, REJECT_FRAME - 1, "present")
+    rejected = last(rows, REJECT_FRAME, "present")
+    after = last(rows, REJECT_FRAME + 1, "present")
+    require(before["accepted"] == 1,
+            "present: warm resolve was not accepted")
+    require(rejected["accepted"] == 0 and rejected["reason"] == reason,
+            f"present: {reason} rejection not observed ({rejected})")
+    require(len(rows[REJECT_FRAME]) == 1,
+            "present: unexpected second resolve in the reject frame")
+    for key in ("index", "parity", "last"):
+        require(rejected[key] == before[key],
+                f"present: rejected resolve changed {key} "
+                f"({rejected[key]} != {before[key]})")
+    require(rejected["history"] == 0 and rejected["clear"] == 1,
+            f"present: rejected resolve kept history ({rejected})")
+    require(after["accepted"] == 1 and after["history"] == 1
+            and after["clear"] == 0,
+            f"present: recovery did not commit clean history ({after})")
+    require(after["index"] == before["index"] + 1,
+            f"present: recovery index {after['index']} != "
+            f"{before['index'] + 1}")
+    require(after["parity"] != before["parity"],
+            "present: recovery did not flip parity once")
+    require(after["last"] == REJECT_FRAME + 1,
+            f"present: recovery stamp {after['last']} != {REJECT_FRAME + 1}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)
@@ -140,12 +169,24 @@ def main():
                 "second", {"GX_T_TAA_SECOND_VIEW_REJECT": str(REJECT_FRAME)})
             (out / "second.log").write_text(second_log)
             check_second_view_reject(second)
+
+            present, present_log = capture("present_clear", {
+                "GX_T_PRESENT_BLIT_FAIL_FRAME": str(REJECT_FRAME)})
+            (out / "present_clear.log").write_text(present_log)
+            check_present_reject(present, "present-clear")
+
+            present_fail, present_fail_log = capture("present_fail", {
+                "GX_T_PRESENT_BLIT_FAIL_FRAME": str(REJECT_FRAME),
+                "GX_T_PRESENT_CLEAR_FAIL": "1"})
+            (out / "present_fail.log").write_text(present_fail_log)
+            check_present_reject(present_fail, "present-fail")
     except (OSError, RuntimeError) as error:
         print(f"TAA_RESOLVE_ACCEPTANCE: FAIL — {error}", file=sys.stderr)
         return 1
     print("TAA_RESOLVE_ACCEPTANCE: PASS "
           f"reject frame {REJECT_FRAME} unchanged; second-view reject "
-          "invalidates first history; frame 21 recovers")
+          "invalidates first history; present clear/fail reject history; "
+          "frame 21 recovers")
     return 0
 
 

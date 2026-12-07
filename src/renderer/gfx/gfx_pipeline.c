@@ -1399,11 +1399,16 @@ static gX_I1 Pass_PresentClear(gX_RenderTexture *outTgt)
     gX_RHI_Color_Mask(savedMask[0] != 0, savedMask[1] != 0,
         savedMask[2] != 0, savedMask[3] != 0);
     if (scissor) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+#ifndef GX_LEAN_RELEASE
+    //ai: test hook — report a failed clear after exercising the real clear.
+    if (getenv("GX_T_PRESENT_CLEAR_FAIL")) return 0;
+#endif
     return cleared && complete;
 }
 
 static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
+    gfx->common.presentOutcome = GX_GFX_PRESENT_NONE;
     gX_RenderTexture *outTgt = outputRT ? outputRT : &renderer.canvas;
     gX_U32 srcId = 0;
     gX_U32 srcTexId = 0;
@@ -1429,6 +1434,8 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "DrawTo: no fresh display target; presenting a cleared surface");
         gX_I1 cleared = Pass_PresentClear(outTgt);
+        gfx->common.presentOutcome = cleared
+            ? GX_GFX_PRESENT_CLEARED : GX_GFX_PRESENT_FAILED;
         if (!cleared)
             gX_TraceLog_GFX(gX_LOG_ERROR,
                 "DrawTo: cleared-surface submission failed");
@@ -1530,6 +1537,7 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_U32 dstH = outTgt->texture.height > 0
             ? (gX_U32)outTgt->texture.height : maindata.renderHeight;
         gX_I1 presentAccepted = 0;
+        gX_I1 presentCleared = 0;
         const char *presentRoute = "none";
         //ai: compare the attached color image, not just FBO names; a
         //    fallback display may already be on the output target.
@@ -1573,9 +1581,15 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 //    clear of the actual output, not the warm old image.
                 gX_I1 cleared = Pass_PresentClear(outTgt);
                 presentAccepted = cleared;
+                presentCleared = cleared;
                 presentRoute = cleared ? "clear" : "none";
             }
         }
+        if (presentAccepted)
+            gfx->common.presentOutcome = presentCleared
+                ? GX_GFX_PRESENT_CLEARED : GX_GFX_PRESENT_BEAUTY;
+        else
+            gfx->common.presentOutcome = GX_GFX_PRESENT_FAILED;
         if (!outputRT && presentAccepted) {
             gX_Renderer_SetCanvasDrawn(1);
             //opencode: the GFX pipeline composites its own content into the
@@ -2494,6 +2508,7 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     //    fresh display destination for Present.
     gfx->common.displayTarget = NULL;
     gfx->common.displayFresh = 0;
+    gfx->common.presentOutcome = GX_GFX_PRESENT_NONE;
     gfx->common.sceneColorFresh = 1;
     gfx->common.hdrComposeTarget = NULL;
     gfx->common.hdrEffectsStaged = 0;
