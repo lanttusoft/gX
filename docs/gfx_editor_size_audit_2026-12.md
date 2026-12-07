@@ -76,7 +76,9 @@ code).
    overrides.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
 5. `gfx_editor_sky.cpp` — Sky Lab and direction conversion.
-6. `gfx_editor_effects.cpp` — FX/postprocess.
+6. `gfx_editor_effects.cpp` — FX/postprocess. **Landed early** as
+   `fx_panel.cpp` in `0cba45d`: fog, fog volume, bloom, godrays, lens flare
+   and diffraction, with color/hint callbacks and no editor state.
 7. `gfx_editor_raymarch.cpp` — Ray lab. **Landed early** as
    `raymarch_panel.cpp` in `c076e5d`: the 11 KB authoring panel plus its
    preset/status state, using the water/glass callback pattern.
@@ -127,6 +129,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
   (15,281 B headroom), BSS 2,687,552 B (17,448 B headroom). `+128 B` payload
   and `+32 B` BSS from the service pointers; `scripts/gfx_editor_sources.py`
   keeps static contracts over the full split surface.
+- `0cba45d`: FX lab split into `fx_panel.cpp`; payload 4,179,055 B
+  (15,249 B headroom), BSS 2,687,584 B (17,416 B headroom). `+32 B` payload
+  and `+32 B` BSS from the two service pointers.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
