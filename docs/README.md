@@ -213,6 +213,9 @@ Start here:
   picker, documents, panel registry and input ownership (GX-I043).
 - [ImGui UI component layer](imgui_ui_framework.md) — typed property rows,
   sections, forms, tiers and the `GX_T_UI_TRACE` geometry contract (GX-I193).
+- [GFX editor size/consistency audit — December 2026](gfx_editor_size_audit_2026-12.md)
+  — measured payload/BSS recovery, P1 UI fixes, typed-layer contracts and the
+  fixture/panel split plan (GX-I194).
 - [GFX editor rework](gfx_editor_rework.md) — hierarchy, identity, showcase and
   accessibility phases.
 - [GFX editor Basic mode](gfx_basic_mode.md) — task contract, reflection mode

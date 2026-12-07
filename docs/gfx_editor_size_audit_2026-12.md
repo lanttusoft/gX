@@ -1,0 +1,96 @@
+<!-- //ai: GX-I194 report-only GFX editor size/consistency audit and recovery ledger. -->
+# GFX editor size and consistency audit — December 2026
+
+Status: **partial** — read-only GPT-6.2 Sol audit at `6793879`, followed by the
+first payload/BSS and correctness slices. The editor is still one large
+translation unit; the split/parallelization plan is recorded but not executed.
+
+## Why
+
+`src/tools/gfx/gfx_editor.cpp` is the largest gX-owned tool object and still
+hand-writes most of its ImGui. The audit looked for three things: measurable
+lean payload/BSS recovery, manual-ImGui duplication that a shared component
+layer should own, and source-established correctness risks.
+
+## Measured facts
+
+Release object at `6793879`:
+
+- `gfx_editor.cpp.o`: **740,896 B** file, **287,612 B** loaded sections.
+- **178,016 B `.text`**, **47,526 B `.rodata*`**, **43,879 B `.bss*`**.
+- Largest functions: `gfx_models_panel` 13,995 B, `gX_Tools_Gfx_Draw` 12,094 B,
+  `gfx_raymarch_panel` 11,432 B, `gfx_editor_viewport_input` 11,354 B.
+- `gfx_preset_headless_hooks` 7,585 B, still linked in Release.
+- BSS: `s_modelHistoryCurrent` 7,344 B, `s_modelRevertParams` 7,336 B,
+  `s_lightHistoryCurrent` 424 B.
+- Source scan: **216 scalar float drags, 181 checkboxes, 51 vec3 drags,
+  38 combos, 64 explicit item widths, 8 tooltips, 3 tables** across profiles.
+
+The figures locate duplication and large state; they do not imply that every
+call should migrate or that splitting alone recovers bytes.
+
+## Findings and status
+
+### P1
+
+| Finding | Status |
+|---|---|
+| Release retained mutation fixtures: snapshot smoke 1,968 B; headless dispatcher 7,585 B with live automation inside | Snapshot fixture and its state **fixed** in `045d3cf`; remaining dispatcher arms still to partition |
+| PP render-scale changed the stored value but committed the target resize only on a frame where changed and deactivated coincided | **Fixed** in `0e3efaf`: draw first, then commit on `IsItemDeactivatedAfterEdit()` |
+| Animation arrows shared IDs with trim drags; `Play`/`Loop` collided across animation and motion-path panels; Fog/Fog Volume/Godrays color and density collided | **Fixed** in `0e3efaf` with stable hidden suffixes and trim IDs |
+| Sky Lab cached angles went stale after a Cartesian edit and the `||` slider chain skipped azimuth submission | **Fixed** in `0e3efaf`: derive both angles from live `sun.dir` each frame, submit both, write only on edit, keep the `5–85`/`0–360` domains and `-toSun` convention |
+| Typed layer identity/edit gaps: unscoped form/action IDs, a fifth section unwinding the wrong scope, enum packing drops, log clamp without changed, direction mode as a value edit, bool label twice | **Fixed** in `69bbbfc`; contract test pins the invariants |
+
+### P2 recovery candidates
+
+| Candidate | Status / next |
+|---|---|
+| Model Revert checkpoint 7,336 B BSS | **Fixed** in `045d3cf`: checked lazy allocation, retryable on failure; snapshot gate verifies full and transform-only Revert |
+| `s_modelHistoryCurrent` 7,344 B BSS | Next BSS slice: move to the checked history allocation; cover allocation failure and drag/undo behavior |
+| Remaining fixture dispatcher 7,585 B payload; state-script buffers 1,408 B BSS | Partition test-only arms; keep documented automation and the real handlers those arms exercise |
+| Sky/typed witness bodies ~3.5–4.5 KB payload, plus the 64-node stack buffer attached even without trace | Guard the witness-only leaves; attach the tree only when the witness runs |
+| UI maturity trace cache 2,304 B BSS | Keep the reporting contract; compact per-entry storage can recover about 768 B |
+| `-Oz` on GFX/property/leaf panels | Trial and measure; GFX is already `-Os`; do not budget a string sweep |
+| Optional labs and shared tables | Product-scope decisions; keep lab-mask bit positions stable |
+
+## Split and parallelization plan
+
+The split is for compile/development parallelism and shared-component
+consistency, not payload by itself (`--gc-sections` already drops unreferenced
+code).
+
+1. `gfx_editor_fixtures.cpp` — headless hooks, snapshot/camera/primitive/
+   texture `_CHECK` arms; exclude from the Release source list.
+2. `gfx_editor_core.cpp` — draw, selection, viewport input, shared helpers.
+3. `gfx_editor_models.cpp` — models, history/revert, snapshots, material
+   overrides.
+4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
+5. `gfx_editor_sky.cpp` — Sky Lab and direction conversion.
+6. `gfx_editor_effects.cpp` — FX/postprocess.
+7. `gfx_editor_raymarch.cpp` — Ray lab.
+8. `gfx_editor_panels.cpp` — shared panel/menu composition.
+
+Shared behavior belongs in a future `editor_components` module under the
+tools tree (or the existing `imgui_property` layer): property rows,
+searchable lists, asset path rows, history/undo, section/panel headers. Components take caller-owned state and
+function pointers; panels keep their editor-specific data. One owner owns the
+shared layer; panel work proceeds in parallel.
+
+## Recovery results so far
+
+- `045d3cf`: payload **4,187,951 B** (6,353 B headroom), BSS **2,695,616 B**
+  (9,384 B headroom); 2,112 B payload and 7,328 B BSS recovered.
+- `69bbbfc`: typed-layer contracts; payload 4,187,887 B (6,417 B headroom).
+- `0e3efaf`: GFX P1 fixes; payload 4,188,239 B (6,065 B headroom), BSS
+  2,695,584 B (9,416 B headroom).
+
+## Evidence
+
+- Full matrices: `rescue-20261207T135142Z-revert-lean`,
+  `rescue-20261207T140718Z-ui-contracts` (not archived under that exact name in
+  this report; see the workstream notes), latest P1 matrix
+  `20261207T142601Z`.
+- Source anchors: `src/tools/gfx/gfx_editor.cpp`,
+  `src/tools/imgui/imgui_property.cpp`, `scripts/gfx_snapshot_check.py`,
+  `scripts/test_tools_ui_contract.py`.
+- The audit was read-only; no build, GPU gate or test ran inside it.
