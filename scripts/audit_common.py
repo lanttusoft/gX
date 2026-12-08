@@ -66,10 +66,12 @@ HOOK_PREFIXES = ("GX_T_", "GX_CAM_", "GX_FOG_", "GX_SNOW_", "GX_SNOWFALL_",
                  "GX_PROBE_", "GX_EXTRA_", "GX_LAYOUT_", "GX_RAYMARCH_",
                  "GX_UI_", "GX_VIRTUAL_", "GX_PRESENT_", "GX_WINDOW_",
                  "GX_CONSOLE_", "GX_RESIZE_", "GX_GUI_", "GX_CARTRIDGE_",
-                 "GX_RT_", "GX_GFX_PRESET_", "GX_BENCHMARK_")
+                 "GX_RT_", "GX_GFX_PRESET_", "GX_BENCHMARK_",
+                 "GX_TRANSITION_", "GX_GFX_", "GX_PP_", "GX_DRAW_")
 HOOK_KEYS = ("GX_SCREENSHOT_DIR", "GX_SHOT_FRAME", "GX_SHOT_FORCE", "GX_FRAMES",
               "GX_FIXED_DT", "GX_SKY_CHECK", "GX_GFX_RAYMARCH_DEPTH",
-              "GX_REDUCE_MOTION", "GX_GFX_BUFFER_AUDIT", "GX_AI_INPUT")
+              "GX_REDUCE_MOTION", "GX_GFX_BUFFER_AUDIT", "GX_AI_INPUT",
+              "GX_SHOT_READY_FRAMES")
 
 
 def display():

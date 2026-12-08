@@ -183,13 +183,18 @@ def capture_jobs_to_pool(capture_jobs, jobs, shot_frame):
     return results
 
 
+#ai: GX-I195 — strip ambient hooks before adding the explicit pair inputs.
+def launch_environment(env):
+    return audit.scene_env(env, clean=True)
+
+
 #ai: both arms use the same explicitly selected executable.
 def capture_profile_jobs(capture_jobs, jobs, shot_frame, binary):
     requests = {}
     destination_for_key = {}
     for destination, (scene, env, tag) in capture_jobs.items():
         key = os.path.splitext(os.path.basename(destination))[0]
-        requests[key] = (scene, env, ENGINE_SEED)
+        requests[key] = (scene, launch_environment(env), ENGINE_SEED)
         destination_for_key[key] = destination
     pool = audit.CapturePool(jobs=jobs, raw_dir=CAPTURE_DIR, timeout=TIMEOUT,
                              binary=binary)
@@ -210,7 +215,8 @@ def capture_one(scene, env, destination, shot_frame, binary=None):
     key = os.path.splitext(os.path.basename(destination))[0] + "_retry"
     pool = audit.CapturePool(jobs=1, raw_dir=CAPTURE_DIR, timeout=TIMEOUT,
                              binary=binary)
-    shots = pool.capture_all({key: (scene, env, ENGINE_SEED)},
+    shots = pool.capture_all(
+        {key: (scene, launch_environment(env), ENGINE_SEED)},
                              width=MATRIX_WIDTH,
                              height=MATRIX_HEIGHT, fps=MATRIX_FPS,
                              shot_frame=shot_frame)

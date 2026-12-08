@@ -130,8 +130,25 @@ class CaptureContractTests(unittest.TestCase):
             matrix.capture_profile_jobs(
                 {"bloom_off.png": ("--showcase", {}, "off")}, 1, 120, "bin")
         requests = pool.return_value.capture_all.call_args.args[0]
-        self.assertEqual(requests["bloom_off"],
-                         ("--showcase", {}, matrix.ENGINE_SEED))
+        scene, environment, seed = requests["bloom_off"]
+        self.assertEqual(scene, "--showcase")
+        self.assertIsInstance(environment, matrix.audit.SceneEnvironment)
+        self.assertEqual(seed, matrix.ENGINE_SEED)
+
+    def test_capture_strips_ambient_hooks(self):
+        with patch.dict(os.environ, {
+                "GX_TRANSITION_TEST": "1",
+                "GX_T_HUD": "1",
+        }):
+            with patch.object(matrix.audit, "CapturePool") as pool:
+                pool.return_value.capture_all.return_value = {}
+                matrix.capture_profile_jobs(
+                    {"bloom_off.png": ("--showcase", {"GX_T_HUD": "0"},
+                                       "off")}, 1, 120, "bin")
+        environment = pool.return_value.capture_all.call_args.args[0][
+            "bloom_off"][1]
+        self.assertNotIn("GX_TRANSITION_TEST", environment)
+        self.assertEqual(environment["GX_T_HUD"], "0")
 
     def test_replay_preserves_engine_seed(self):
         case = {"offEnv": {}, "caseName": "bloom", "scene": "--showcase"}
