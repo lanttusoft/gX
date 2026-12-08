@@ -90,7 +90,8 @@ code).
    moved the live scene audit to `scene_audit.cpp`; `d5ef88a` moved the
    remaining model material/normal section into `model_material_panel.cpp`;
    `248f1f3` moved the model selector/transform inspector to
-   `model_inspector_panel.cpp`.
+   `model_inspector_panel.cpp`; `89414f6` moved the Reflect lab to
+   `reflect_panel.cpp`.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
    **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
    CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
@@ -210,6 +211,11 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `248f1f3`: model inspector split into `model_inspector_panel.cpp`; payload
   4,185,967 B (8,337 B headroom), BSS 2,688,576 B (16,424 B headroom).
   `+448 B` payload / `+96 B` BSS; picker/layout/snapshot gates pass.
+- `89414f6`: Reflect lab split into `reflect_panel.cpp`; payload unchanged
+  at 4,185,967 B, BSS unchanged. The full matrix reports **25/26** because
+  `console-cartridge` fails its diffraction pixel-count check; the same
+  failure reproduces with the split stashed, so it is environmental/
+  pre-existing, not this module.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
@@ -224,6 +230,10 @@ removed:
   stages pass.
 - `gfx-primitive-check`: frame delta 0.900 against a 1.0 floor, while all
   primitive generation/trace checks pass.
+- `console-cartridge` (matrix gate): diffraction changed too few pixels.
+  Reproduces with the Reflect split stashed; the Y2K scene screenshot still
+  renders, so treat as an environmental/pre-existing calibration issue and
+  rerun on a clean host before treating the matrix as green.
 - `gfx-raymarch-depth-check`: the front/axial visibility oracle reports
   holes 1.0 against a 0.01 cap. It reproduces on the pre-split baseline with
   the same case and numbers, so it is not a regression from the panel split.
