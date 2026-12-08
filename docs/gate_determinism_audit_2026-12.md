@@ -209,9 +209,13 @@ and the full matrix pass.
   and ImGui has a framebuffer scale (`src/tools/imgui/rlImGui.cpp`). Pin
   settings, logical size, dt and declared UI scale; verify the framebuffer
   before applying a fixed ROI.
-  `gfx_scene_smoke` now builds its complete child environment inside
-  `engine_default_settings`; all 11 scenes pass. The remaining GUI gates
-  still need the same fixture/geometry treatment.
+  Fixed (`ef69654`): `gui_theme_check`, `gfx_dock_layout_check`, `gui_audit`,
+  `gui_effect_contrast_check` and `gfx_scene_smoke` all build their complete
+  child environment inside `engine_default_settings`. Focused results: theme
+  PASS with a 41.76 high-contrast delta, dock scene 956x632 at 400,192,
+  effect contrast 6/6 with an exact repeat, GUI matrix 18/18, scene smoke
+  11/11. Fractional framebuffer/DPI verification and trace-derived ROIs
+  remain open.
 - `scripts/taa_resolve_acceptance_check.py` is a frame/state oracle, while
   `scripts/gfx_draw_acceptance_check.py` also checks `<1e-6` parity and
   selects dumps by filename. Require the current producer's exact
@@ -308,6 +312,9 @@ and the full matrix pass.
 
 ## Fix log
 
+- `ef69654`: theme, dock-layout, GUI matrix and effect-contrast gates use
+  `engine_default_settings`; all focused gates pass; full matrix 26/26 in
+  484.9 s.
 - `3421e83`: scene smoke builds its environment inside
   `engine_default_settings`; 11/11 PASS, full matrix 26/26 in 495.8 s.
 - `59cced5`: draw acceptance requires the current present-dump producer
