@@ -27,6 +27,7 @@ import shutil
 import sys
 import json
 import shlex
+import tempfile
 import time
 import subprocess
 
@@ -337,6 +338,14 @@ def prepare_particle_binary():
     return os.path.join(build, "gX_build")
 
 
+#ai: GX-I195 — every invocation owns a run directory; two runs of the same
+#   gate must not overwrite each other's captures or replay inputs.
+def make_run_output(base):
+    base = os.path.abspath(base)
+    os.makedirs(base, exist_ok=True)
+    return tempfile.mkdtemp(prefix="run-", dir=base)
+
+
 def main():
     from PIL import Image
     import numpy as np
@@ -373,8 +382,12 @@ def main():
     if args.random_vantages < 0 or args.random_vantages > 8:
         parser.error("--random-vantages must be between 0 and 8")
     global OUT, CAPTURE_DIR
-    OUT = os.path.abspath(args.output)
+    OUT = make_run_output(args.output)
     CAPTURE_DIR = os.path.join(OUT, "raw")
+    #ai: GX-I195 — a deliberate missing settings seed. Captures, retries and
+    #   replay commands all name this exact file, so they cannot drift back to
+    #   the user's settings or to another run's fixture.
+    settings_path = os.path.join(OUT, "settings.json")
 
     names = {row[0] for row in ROWS}
     def parse_names(value):
@@ -397,8 +410,8 @@ def main():
     if not selected:
         parser.error("feature selection is empty")
 
-    os.makedirs(OUT, exist_ok=True)
     os.makedirs(CAPTURE_DIR, exist_ok=True)
+    print(f"run directory: {OUT}")
     rows = [r for r in ROWS if r[0] in selected]
     particle_binary = prepare_particle_binary() if "particles" in selected else None
     filters = []
@@ -433,7 +446,8 @@ def main():
         lightMarkers = name in LIGHT_MARKER_ROWS
         sunFacing = name in SUN_VIEW_ROWS
         rowViews = sunViews if sunFacing else views
-        rowBase = {**fixture_base(name),
+        rowBase = {"GX_SETTINGS_PATH": settings_path,
+                   **fixture_base(name),
                    **({"GX_T_LIGHT_MARKERS": "1"} if lightMarkers else {})}
         for view_name, view_env in rowViews:
             suffix = "" if view_name == "base" else f"_{view_name}"
@@ -627,6 +641,8 @@ def main():
     report = {"verdict": "FAIL" if fails else "PASS", "failed_features": sorted(fails),
               "seconds": time.monotonic()-started, "jobs": args.jobs,
               "seed": args.seed, "shot_frame": shot_frame_value,
+              "output_dir": OUT, "settings_fixture": settings_path,
+              "settings_seed": "missing",
               "metrics_before_annotation": True, "rows": report_rows}
     report_path = os.path.join(OUT,"report.json")
     with open(report_path,"w") as stream:

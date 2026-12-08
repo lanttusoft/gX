@@ -4,6 +4,7 @@
 # This file is part of gX. See LICENSE.
 
 #ai: report reasons must faithfully describe the existing admission rules.
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -105,6 +106,22 @@ class CaptureContractTests(unittest.TestCase):
         for call in capture.call_args_list:
             subset, _, _, binary = call.args
             self.assertEqual(set(subset), {"off.png"} if binary == "gl33" else {"on.png"})
+
+    #ai: GX-I195 — runs get private output dirs and replay the same missing
+    #   settings fixture as the captures.
+    def test_each_run_gets_a_private_output_directory(self):
+        with TemporaryDirectory() as directory:
+            first = matrix.make_run_output(directory)
+            second = matrix.make_run_output(directory)
+            self.assertNotEqual(first, second)
+            self.assertEqual(os.path.dirname(first), os.path.abspath(directory))
+            self.assertEqual(os.path.dirname(second), os.path.abspath(directory))
+
+    def test_replay_keeps_the_run_settings_fixture(self):
+        case = {"offEnv": {"GX_SETTINGS_PATH": "/tmp/fmatrix-run/settings.json"},
+                "caseName": "bloom", "scene": "--showcase"}
+        command = matrix.replay_command(case, "off", 120)
+        self.assertIn("GX_SETTINGS_PATH=/tmp/fmatrix-run/settings.json", command)
 
     def test_replay_preserves_selected_binary(self):
         case = {"offEnv": {}, "caseName": "particles", "scene": "--showcase",
