@@ -47,6 +47,7 @@ PANEL_SOURCES = [
     ROOT / "src" / "tools" / "gfx" / "model_text_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "scene_audit.cpp",
     ROOT / "src" / "tools" / "gfx" / "model_inspector_panel.cpp",
+    ROOT / "src" / "tools" / "gfx" / "reflect_panel.cpp",
 ]
 
 

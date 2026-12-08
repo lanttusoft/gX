@@ -79,6 +79,7 @@
     #include "texture_panel.h"
     #include "model_text_panel.h"
     #include "model_inspector_panel.h"
+    #include "reflect_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -7589,80 +7590,7 @@ static gX_I0 gfx_skylab_panel(gX_RendererGFX *gfx) {
     ImGui::DragFloat("star twinkle", &gfx->sky.starTwinkle, 0.02f, 0.0f, 2.0f);
 }
 
-static gX_I0 gfx_reflect_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"reflect",
-            GX_SETTINGS_UI_ADVANCED)) return;
-    if (!ImGui::CollapsingHeader("Reflect")) return;
-    gX_I1 se = gfx->state.ENABLE_SSR ? 1 : 0;
-    if (ImGui::Checkbox("SSR", (bool *)&se)) gfx->state.ENABLE_SSR = se ? 1 : 0;
-    gX_I1 ssrHdr = gfx->state.SSR_HDR ? 1 : 0;
-    if (ImGui::Checkbox("HDR reflect resolve", (bool *)&ssrHdr))
-        gfx->state.SSR_HDR = ssrHdr ? 1 : 0;
-    gfx_text_disabled_wrapped(
-        "HDR resolves SSR in the linear scene before display; off keeps the "
-        "legacy post-display composite.");
-    ImGui::TextDisabled("SSR is global and independent of planar captures; Surface > receive SSR opts each model in or out.");
-    gX_I1 re = gfx->state.ENABLE_REFLECTIONS ? 1 : 0;
-    if (ImGui::Checkbox("environment reflections", (bool *)&re))
-        gfx->state.ENABLE_REFLECTIONS = re ? 1 : 0;
-    ImGui::TextDisabled("Environment cubemap/probe reflections are independent of both SSR and planar.");
-    gX_I1 planar = gfx->state.ENABLE_PLANAR_REFLECTIONS ? 1 : 0;
-    if (ImGui::Checkbox("planar captures", (bool *)&planar))
-        gfx->state.ENABLE_PLANAR_REFLECTIONS = planar ? 1 : 0;
-    gX_I1 av = gfx->state.ENABLE_SSR_AUXVIEW ? 1 : 0;
-    if (ImGui::Checkbox("planar SSR fallback", (bool *)&av))
-        gfx->state.ENABLE_SSR_AUXVIEW = av ? 1 : 0;
-    ImGui::TextDisabled("Fallback is optional; SSR-only models do not create a planar capture.");
-    gX_I1 normalBuffer = gfx->ssr.normalBufferEnabled ? 1 : 0;
-    if (ImGui::Checkbox("raster normal buffer (experimental)", (bool *)&normalBuffer))
-        gfx_ssr_normal_buffer_set(gfx, normalBuffer);
-    ImGui::TextDisabled("normal target: %s", gfx->ssr.normalMap.wrapper.loadingState.loaded ? "loaded" : "not loaded");
-    //ai: SSR march scale — half/quarter trade reflection sharpness for GPU.
-    const char *ssrResolutionLabels[] = {"Full", "Half", "Quarter"};
-    int ssrResolution = gfx->ssr.resolutionDivisor == 4 ? 2
-        : (gfx->ssr.resolutionDivisor == 2 ? 1 : 0);
-    if (ImGui::Combo("march resolution", &ssrResolution,
-            ssrResolutionLabels, 3)) {
-        gfx->ssr.resolutionDivisor = ssrResolution == 2 ? 4
-            : (ssrResolution == 1 ? 2 : 1);
-    }
-    ImGui::TextDisabled("Half/quarter soften reflections; the target resizes next frame.");
-    int ms = gfx->ssr.maxSteps;
-    if (ms < 4) ms = 4;
-    if (ms > 256) ms = 256;
-    if (ImGui::SliderInt("max steps", &ms, 4, 256)) gfx->ssr.maxSteps = ms;
-    ImGui::DragFloat("step size", &gfx->ssr.stepSize, 0.005f, 0.005f, 0.5f, "%.3f");
-    ImGui::DragFloat("max distance", &gfx->ssr.maxDistance, 0.5f, 1.0f, 200.0f);
-    ImGui::DragFloat("depth bias", &gfx->ssr.depthBias, 0.0005f, 0.0f, 0.05f, "%.4f");
-    ImGui::DragFloat("opacity", &gfx->ssr.opacity, 0.01f, 0.0f, 1.0f);
-    ImGui::DragFloat("roughness", &gfx->ssr.roughness, 0.01f, 0.0f, 1.0f);
-    ImGui::DragFloat("max lod", &gfx->ssr.maxLod, 0.05f, 0.0f, 8.0f);
-    ImGui::DragFloat("edge fade", &gfx->ssr.edgeFade, 0.01f, 0.0f, 1.0f);
-    int mb = gfx->ssr.maxBounces;
-    if (mb < 0) mb = 0;
-    if (mb > 4) mb = 4;
-    if (ImGui::SliderInt("bounces", &mb, 0, 4)) gfx->ssr.maxBounces = mb;
-    ImGui::DragFloat("bounce atten", &gfx->ssr.bounceAtten, 0.01f, 0.0f, 1.0f);
-    if (ImGui::TreeNode("Hit accuracy")) {
-        ImGui::DragFloat("maximum depth delta", &gfx->ssr.maxDepthDelta,
-            0.0001f, 0.0001f, 0.05f, "%.5f");
-        ImGui::DragFloat("world-space gap threshold", &gfx->ssr.worldGapThreshold,
-            0.01f, 0.01f, 10.0f);
-        ImGui::DragFloat("final depth threshold", &gfx->ssr.finalDepthThreshold,
-            0.0001f, 0.0001f, 0.05f, "%.5f");
-        ImGui::DragFloat("hit facing threshold", &gfx->ssr.hitFacingThreshold,
-            0.01f, -1.0f, 1.0f);
-        ImGui::TreePop();
-    }
-    //opencode: global reflection strength — scales BOTH the planar
-    //   mix and the cubemap add (reflectionBias). Was mislabeled
-    //   "planar bias" with a 0..0.05 range that snapped the 0.5 default
-    //   down on first drag, silently killing env reflections.
-    ImGui::DragFloat("reflection bias", &gfx->reflection.bias, 0.005f, 0.0f, 1.0f, "%.3f");
-    ImGui::Text("planar: %s cube: %s",
-        gfx->reflection.filledThisFrame ? "fresh" : "stale",
-        gfx->reflection.cubeUpdatedThisFrame ? "fresh" : "stale");
-}
+
 
 
 
@@ -8824,6 +8752,13 @@ static gX_I0 gfx_lab_ray_draw(gX_RendererGFX *gfx)
 static gX_I0 gfx_lab_particles_draw(gX_RendererGFX *gfx)
 {
     gfx_particles_panel(gfx);
+}
+
+//ai: GX-I194 — adapt the split Reflect panel to the editor's services.
+static gX_I0 gfx_reflect_panel(gX_RendererGFX *gfx)
+{
+    gfx_editor_reflect_panel(gfx, gfx_ssr_normal_buffer_set,
+        gfx_text_disabled_wrapped);
 }
 
 static gX_I0 gfx_lab_reflect_draw(gX_RendererGFX *gfx)
