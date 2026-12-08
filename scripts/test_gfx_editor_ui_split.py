@@ -43,6 +43,8 @@ PREFABS_HEADER = ROOT / "src/tools/gfx/scene_prefabs_panel.h"
 PREFABS_SOURCE = ROOT / "src/tools/gfx/scene_prefabs_panel.cpp"
 PP_HEADER = ROOT / "src/tools/gfx/pp_panel.h"
 PP_SOURCE = ROOT / "src/tools/gfx/pp_panel.cpp"
+TEXTURE_HEADER = ROOT / "src/tools/gfx/texture_panel.h"
+TEXTURE_SOURCE = ROOT / "src/tools/gfx/texture_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -82,6 +84,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.prefabs_source = PREFABS_SOURCE.read_text()
         cls.pp_header = PP_HEADER.read_text()
         cls.pp_source = PP_SOURCE.read_text()
+        cls.texture_header = TEXTURE_HEADER.read_text()
+        cls.texture_source = TEXTURE_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -293,6 +297,18 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("pp_panel.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("pp_panel.cpp", sources)
+
+    def test_texture_panel_lives_in_its_own_unit(self):
+        self.assertIn('#include "texture_panel.h"', self.editor)
+        self.assertNotIn("s_texKind", self.editor)
+        for token in ("gfx_editor_texture_panel", "GfxTexturePanelContext",
+                      "MaterialBrushed", "Preview"):
+            self.assertIn(token, self.texture_header)
+            self.assertIn(token, self.texture_source)
+        self.assertIn("src/tools/gfx/texture_panel.cpp", self.cmake)
+        self.assertIn("texture_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("texture_panel.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)

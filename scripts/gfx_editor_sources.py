@@ -28,6 +28,7 @@ SOURCES = [
     ROOT / "src/tools/gfx/decals_panel.cpp",
     ROOT / "src/tools/gfx/scene_prefabs_panel.cpp",
     ROOT / "src/tools/gfx/pp_panel.cpp",
+    ROOT / "src/tools/gfx/texture_panel.cpp",
 ]
 
 
