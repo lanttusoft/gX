@@ -318,6 +318,9 @@ and the full matrix pass.
 
 ## Fix log
 
+- `98bc56f`: battle and draw-acceptance environments are built inside the
+  settings scope. Full matrix 26/26 with one `console-osd` first-attempt
+  failure and a passing sequential retry (537.2 s), recorded as a retry.
 - `a95f536`: honest dispatcher/cache provenance labels, literal published
   env allowlist, cache-hit identity and settings hash; full matrix 26/26 in
   479.5 s.
@@ -417,9 +420,10 @@ settings/backend and external resource/display-profile fingerprinting.
   extent) and consume it in the matrix first.
 - `gui_effect_contrast_check` uses fixed 1024x768 ROIs without verifying the
   PNG extent; pin logical size/UI scale and fail on geometry mismatch.
-- The feature matrix launches ordinary dicts with `clean=False`, builds
-  battle/draw-acceptance environments before the settings scope, and does
-  not pin fixed dt in the matrix; move construction inside one fixture scope.
+- The feature matrix still launches ordinary dicts with `clean=False` and
+  does not pin fixed dt. Battle and all draw-acceptance capture paths now
+  build their complete environment inside `settings_preserved` (`98bc56f`);
+  move the matrix to the same single-scope launch record next.
 - The dedicated shader-cache gate can be disabled by ambient
   `GX_NO_SHADER_CACHE=1`; set it explicitly, then pilot private caches for
   correctness-only arms.
