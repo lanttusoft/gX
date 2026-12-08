@@ -238,8 +238,14 @@ The two previously failing Makefile-only visual gates were recalibrated on
 One Makefile-only focused gate remains:
 
 - `gfx-raymarch-depth-check`: the front/axial visibility oracle reports
-  holes 1.0 against a 0.01 cap. It reproduces on the pre-split baseline with
-  the same case and numbers, so it is not a regression from the panel split.
+  holes 1.0 against a 0.01 cap. Diagnosis on 2026-12-08: the mode-1 debug
+  hook does set `RAYMARCH_DEPTH_SET: mode=1`, but GFX marks the compositor
+  drawn after its own present, so `gX_Renderer_Draw` skips the compositor
+  that owns `gX_RendererRaymarch_DrawHybrid`. The front and miss frames are
+  byte-identical; composite mode 2 works (10.79% of pixels changed). This is
+  a mode-1 overlay ownership bug, not a panel-split regression or a
+  determinism issue. Tracked as GX-I196; keep the gate red until the route
+  is fixed.
 
 ## Evidence
 
