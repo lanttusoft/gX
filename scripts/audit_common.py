@@ -288,6 +288,11 @@ def scene_env(env=None, clean=False, **extra):
     #    showcase is a manual/authoring default, not a gate fixture.
     result.setdefault("GX_EDITOR_DEFAULT_SCENE", "0")
     result["DISPLAY"] = display()
+    #ai: GX-I195 — console timestamps and localized text are gate inputs; pin
+    #   them so parsed evidence and screenshots do not vary by host locale.
+    result["TZ"] = "UTC"
+    result["LC_ALL"] = "C"
+    result["LANG"] = "C"
     if os.environ.get("GX_AUDIT_ONSCREEN") != "1":
         result.setdefault("GX_AUDIT_WINDOW", "hidden")
     for source in (env, extra):

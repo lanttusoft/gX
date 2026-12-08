@@ -115,6 +115,17 @@ class SceneEnvironmentTests(unittest.TestCase):
         }
         self.assertEqual(audit_common.strip_hooks(environment), {"KEEP": "1"})
 
+    def test_scene_env_pins_time_and_locale(self):
+        with mock.patch.dict(os.environ, {
+                "TZ": "Europe/Helsinki",
+                "LC_ALL": "fi_FI.UTF-8",
+                "LANG": "fi_FI.UTF-8",
+        }, clear=True):
+            environment = audit_common.scene_env(clean=True)
+        self.assertEqual(environment["TZ"], "UTC")
+        self.assertEqual(environment["LC_ALL"], "C")
+        self.assertEqual(environment["LANG"], "C")
+
     def test_prebuilt_environment_does_not_readd_ambient_hooks(self):
         with mock.patch.dict(os.environ, {
                 "GX_CONSOLE_PRISM": "1",
