@@ -49,12 +49,15 @@ ERROR_RE = re.compile(r"\[(?:ERROR!|FATAL!)\]")
 
 def probe(flag, directory, min_mean=MIN_MEAN_LUMA):
     directory.mkdir(parents=True, exist_ok=True)
-    environment = audit.scene_env(
-        {"GX_SKIP_TESTS": "1", "GX_FIXED_DT": "0.0166666667"}, clean=True)
-    result = audit.run_scene(flag, environment, width=None, height=None,
-                             fps=None, frames=FRAMES, shot_frame=SHOT_FRAME,
-                             screenshot_dir=directory, timeout=TIMEOUT,
-                             check=False)
+    #ai: GX-I195 — smoke frames must not inherit the user's window or UI
+    #   settings; build the complete environment inside the fixture scope.
+    with audit.engine_default_settings():
+        environment = audit.scene_env(
+            {"GX_SKIP_TESTS": "1", "GX_FIXED_DT": "0.0166666667"}, clean=True)
+        result = audit.run_scene(flag, environment, width=None, height=None,
+                                 fps=None, frames=FRAMES, shot_frame=SHOT_FRAME,
+                                 screenshot_dir=directory, timeout=TIMEOUT,
+                                 check=False)
     log = audit.strip_ansi(result.stdout or "")
     error = ERROR_RE.search(log)
     if result.returncode != 0:
