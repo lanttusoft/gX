@@ -82,8 +82,15 @@ def main():
             #   diffraction A/B is measured on the product configuration.
             "GX_T_TAA": "0",
             "GX_GFX_PLAN": "1",
+            #ai: determinism — the cartridge gate measures diffraction, not
+            #    the separate PRISM-1/grain/SSAA output treatments. Pin the
+            #    private console fixture and the env hooks so ignored user
+            #    settings or ambient hooks cannot move the A/B pixels.
+            "GX_CONSOLE_PRISM": "0",
+            "GX_CONSOLE_GRAIN": "0",
+            "GX_CONSOLE_SSAA": "0",
         }
-        with audit.settings_preserved():
+        with audit.console_settings():
             image, log = capture("on", base, out)
             control_env = {**base, "GX_CARTRIDGE_DIFFRACTION": "0"}
             control_env.pop("GX_GFX_BUFFER_AUDIT")
@@ -160,7 +167,8 @@ def main():
         require(float(delta.mean()) > 0.07,
             f"diffraction did not change the frame ({delta.mean():.3f})")
         changed = float((delta.mean(axis=2) > 8.0).mean())
-        require(changed > 0.002, "diffraction changed too few pixels")
+        require(changed > 0.002,
+            f"diffraction changed too few pixels ({changed * 100.0:.3f}%)")
         require(int(delta.max()) > 32,
             "diffraction only shifted sub-visible values")
 
