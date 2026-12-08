@@ -74,8 +74,9 @@ code).
 2. `gfx_editor_core.cpp` — draw, selection, viewport input, shared helpers.
 3. `gfx_editor_models.cpp` — models, history/revert, snapshots, material
    overrides. **Started** in `4e194b5`: the animation timeline/key/pose panel
-   moved to `animation_panel.cpp` with rig/selection pointers. `ed39105`
-   moved the model motion-path editor to `model_orbit_panel.cpp`.
+   moved to `animation_panel.cpp` with rig/selection pointers; `d43fc64`
+   moved the rig panel there too. `ed39105` moved the model motion-path
+   editor to `model_orbit_panel.cpp`.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
    **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
    CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
@@ -153,6 +154,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `ed39105`: model motion-path panel split into `model_orbit_panel.cpp`;
   payload 4,178,991 B (15,313 B headroom), BSS 2,687,680 B (17,320 B
   headroom). `+128 B` payload / `+32 B` BSS for the helper context.
+- `d43fc64`: model rig panel moved into `animation_panel.cpp` behind the same
+  context; payload 4,179,119 B (15,185 B headroom), BSS 2,687,712 B
+  (17,288 B headroom). `+128 B` payload / `+32 B` BSS.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
