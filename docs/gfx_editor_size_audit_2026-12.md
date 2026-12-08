@@ -86,7 +86,8 @@ code).
    moved prefab capture/placement to `scene_prefabs_panel.cpp`; `1bfc5f5`
    moved the postprocess chain editor to `pp_panel.cpp`; `e214b42` moved the
    procedural texture/material-set panel to `texture_panel.cpp`; `49ea19c`
-   moved model detail maps and 3D text to `model_text_panel.cpp`.
+   moved model detail maps and 3D text to `model_text_panel.cpp`; `d67410e`
+   moved the live scene audit to `scene_audit.cpp`.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
    **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
    CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
@@ -197,6 +198,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `49ea19c`: model detail-map/3D-text sections split into
   `model_text_panel.cpp`; payload 4,184,847 B (9,457 B headroom), BSS
   unchanged. `+160 B` payload; material-map and editor-layout gates pass.
+- `d67410e`: live scene audit split into `scene_audit.cpp`; payload
+  4,185,295 B (9,009 B headroom), BSS 2,688,416 B (16,584 B headroom).
+  `+448 B` payload / `+64 B` BSS; both scene-audit gates pass.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
