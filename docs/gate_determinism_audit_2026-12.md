@@ -318,6 +318,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `070724f`: completed-run pointers and report-driven GUI/GFX review
+  consumers; GUI 18 cards, GFX 15 cards, full matrix 26/26 in 483.4 s.
 - `a043686`: shader-cache gate uses a private run directory; cold/warm/
   invalid/recovered arms isolated; full matrix 26/26 in 485.1 s.
 - `ef69654`: theme, dock-layout, GUI matrix and effect-contrast gates use
@@ -362,6 +364,71 @@ and the full matrix pass.
   prints the changed-pixel percentage. Verified with the local user settings
   and with an ambient `GX_CONSOLE_PRISM=1` hook. Full matrix restored to
   26/26 in 484.9 s.
+
+## Follow-up audit — 2026-12-08
+
+Two read-only GPT-6.2 Sol audits at `8c7efee` reviewed the private-run
+evidence handoff and the remaining determinism risks. They found no new
+same-input renderer nondeterminism, but did find two P1 harness issues.
+
+### F1 — private runs broke the review handoff (fixed `070724f`)
+
+The GUI scoreboard and both visual reviewers still read the base output
+directory, while the producers now write `run-*/gui_matrix.md` or
+`run-*/report.json`. GUI review also expected `baseline.png` at the run root
+although the baseline stayed in `raw/`, and the GFX filename scan omitted
+shared `_control_*` captures.
+
+Fixed: the GUI and GFX matrix producers publish atomic
+`latest.json`/`latest-full.json`/`latest-quick.json` pointers and copy the
+GUI baseline beside the templates. The scoreboard consumes the child's exact
+`GUI_MATRIX_REPORT`, and both reviewers resolve the completed run and read
+its report. GFX cards use the report's `off_capture`/`on_capture` paths.
+Integration produced 18 GUI cards and 15 GFX cards, including shared
+controls; the full matrix remains green.
+
+### F2 — summary provenance describes the dispatcher, not the engine (open)
+
+`audit_summary.py` records the parent environment, settings seed, locale and
+seed as if they were the engine's effective inputs; a cache hit returns
+almost none of those fields; `resolved_environment()` publishes raw values
+for whole `GX_`/`AUDIT_` prefixes; and host hardware probing does not prove
+which backend a gate actually selected. The fact that `GX_SETTINGS_PATH` is
+unset does not mean the engine used defaults, because it may read
+`resources/settings.json`.
+
+Next: rename the fields as dispatcher provenance, publish only a literal
+safe allowlist, retain the originating key/digest/run identity on cache
+hits, and add child producer records for the effective settings/backend
+rather than inferring them from the parent.
+
+### Remaining P2 after the follow-up
+
+- Frame identity can still drift without a failed launch: the capture reads
+  the previously presented frame, may defer, and has a wall-clock escape.
+  Add a successful-export record (requested/rendered frame, stage, path,
+  extent) and consume it in the matrix first.
+- `gui_effect_contrast_check` uses fixed 1024x768 ROIs without verifying the
+  PNG extent; pin logical size/UI scale and fail on geometry mismatch.
+- The feature matrix launches ordinary dicts with `clean=False`, builds
+  battle/draw-acceptance environments before the settings scope, and does
+  not pin fixed dt in the matrix; move construction inside one fixture scope.
+- The dedicated shader-cache gate can be disabled by ambient
+  `GX_NO_SHADER_CACHE=1`; set it explicitly, then pilot private caches for
+  correctness-only arms.
+- Cache v6 still does not key monitor geometry/DPI or external resource
+  bytes, and the opt-in PNG pool fingerprint has the same gap.
+- Private GUI/matrix/temporal roots are outside dispatcher scratch cleanup;
+  retention is a policy decision. GUI layout at 175% still has a fixed
+  output collision.
+- Preset enumeration can drift only at the bounded-capacity edge; no audited
+  verdict depended on it. Treat source sorting as a product choice.
+
+Coverage note: the 26-gate admission lane does not include the feature/GUI
+matrix, temporal, shader-cache, theme, dock, contrast, scene-smoke,
+draw/TAA acceptance, camera or primitive oracles. Camera and primitive are
+registered in `gates.toml`, so “Makefile-only” is stale for them; promoting
+a focused oracle into admission remains a maintainer decision.
 
 ## Evidence
 
