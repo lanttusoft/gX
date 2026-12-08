@@ -47,6 +47,8 @@ TEXTURE_HEADER = ROOT / "src/tools/gfx/texture_panel.h"
 TEXTURE_SOURCE = ROOT / "src/tools/gfx/texture_panel.cpp"
 MODEL_TEXT_HEADER = ROOT / "src/tools/gfx/model_text_panel.h"
 MODEL_TEXT_SOURCE = ROOT / "src/tools/gfx/model_text_panel.cpp"
+AUDIT_HEADER = ROOT / "src/tools/gfx/scene_audit.h"
+AUDIT_SOURCE = ROOT / "src/tools/gfx/scene_audit.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -90,6 +92,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.texture_source = TEXTURE_SOURCE.read_text()
         cls.model_text_header = MODEL_TEXT_HEADER.read_text()
         cls.model_text_source = MODEL_TEXT_SOURCE.read_text()
+        cls.audit_header = AUDIT_HEADER.read_text()
+        cls.audit_source = AUDIT_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -326,6 +330,18 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("model_text_panel.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("model_text_panel.cpp", sources)
+
+    def test_scene_audit_lives_in_its_own_unit(self):
+        self.assertIn('#include "scene_audit.h"', self.editor)
+        self.assertNotIn("GX_GFX_LIVE_AUDIT_MAX_FINDINGS", self.editor)
+        for token in ("GfxSceneAuditContext", "gX_GFX_LiveAudit",
+                      "gfx_editor_live_audit_run"):
+            self.assertIn(token, self.audit_header)
+            self.assertIn(token, self.audit_source)
+        self.assertIn("src/tools/gfx/scene_audit.cpp", self.cmake)
+        self.assertIn("scene_audit.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("scene_audit.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)
