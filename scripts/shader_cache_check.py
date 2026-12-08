@@ -37,6 +37,7 @@ def run(tag, frames=90, shot=60):
         "GX_GFX_PRESET_LOAD": str(PRESET),
         "GX_SHADER_TIME": "1",
         "GX_SHADER_CACHE_DIR": str(CACHE_DIR),
+        "GX_NO_SHADER_CACHE": "0",
     }, clean=True)
     result = audit.run_scene(
         "--gfx", environment, width=None, height=None, fps=None,

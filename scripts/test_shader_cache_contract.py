@@ -65,6 +65,9 @@ class ShaderCacheContract(unittest.TestCase):
     def test_gate_uses_a_private_run_directory(self):
         self.assertIn("fresh_output_root", CHECK)
 
+    def test_gate_explicitly_enables_the_app_cache(self):
+        self.assertIn('"GX_NO_SHADER_CACHE": "0"', CHECK)
+
     def test_gate_and_contract_are_wired(self):
         self.assertIn("shader-cache-check", MAKEFILE)
         self.assertIn("test_shader_cache_contract.py", MAKEFILE)
