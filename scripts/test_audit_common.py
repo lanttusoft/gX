@@ -67,6 +67,19 @@ class ScratchRunTests(unittest.TestCase):
 
 
 #ai: GX-I195 — a clean scene environment stays authoritative through run_scene.
+#ai: GX-I195 — matrix/temporal runs get distinct directories under the base.
+class FreshOutputRootTests(unittest.TestCase):
+    def test_each_run_is_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(audit_common.fresh_output_root(directory))
+            second = Path(audit_common.fresh_output_root(directory))
+            self.assertNotEqual(first, second)
+            self.assertEqual(first.parent, Path(directory))
+            self.assertEqual(second.parent, Path(directory))
+            self.assertTrue(first.is_dir())
+            self.assertTrue(second.is_dir())
+
+
 class SceneEnvironmentTests(unittest.TestCase):
     def run_prebuilt(self, environment):
         calls = []

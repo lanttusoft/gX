@@ -205,6 +205,11 @@ CASE_SPECS = {
 
 
 def main():
+    #ai: GX-I195 — private run directory; this gate deletes per-label burst
+    #   files, so a shared root would delete another invocation's evidence.
+    global OUT
+    OUT = audit.fresh_output_root("/tmp/opencode/temporal")
+    print(f"TEMPORAL run: {OUT}")
     #opencode: quick selection preserves each burst's full frame window while
     #   reducing the number of renderer launches for inner-loop feedback.
     parser = argparse.ArgumentParser(

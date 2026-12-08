@@ -122,6 +122,15 @@ def fresh_capture_root(name):
     return Path(tempfile.mkdtemp(prefix="run-", dir=root))
 
 
+#ai: GX-I195 — gates that publish a browsable matrix still need one private
+#   directory per invocation, or a concurrent run can overwrite its evidence.
+def fresh_output_root(base):
+    """Create a private run directory under a caller-selected output root."""
+    root = Path(base).expanduser()
+    root.mkdir(parents=True, exist_ok=True)
+    return str(Path(tempfile.mkdtemp(prefix="run-", dir=root)))
+
+
 def require_hdr_dump(log, path, frame, width, height):
     """Require the producer's own path/extent/frame record for this run."""
     marker = f"HDRDUMP path={path} size={width}x{height} frame={frame}"

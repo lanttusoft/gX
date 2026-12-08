@@ -27,7 +27,6 @@ import shutil
 import sys
 import json
 import shlex
-import tempfile
 import time
 import subprocess
 
@@ -341,9 +340,7 @@ def prepare_particle_binary():
 #ai: GX-I195 — every invocation owns a run directory; two runs of the same
 #   gate must not overwrite each other's captures or replay inputs.
 def make_run_output(base):
-    base = os.path.abspath(base)
-    os.makedirs(base, exist_ok=True)
-    return tempfile.mkdtemp(prefix="run-", dir=base)
+    return audit.fresh_output_root(base)
 
 
 def main():

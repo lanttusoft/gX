@@ -98,9 +98,12 @@ def main():
     if not selected:
         parser.error("template selection is empty")
 
-    out_dir = os.path.abspath(args.output)
+    #ai: GX-I195 — private run directory; overlapping matrices must not
+    #   overwrite each other's captures or report.
+    out_dir = audit.fresh_output_root(args.output)
     raw_dir = os.path.join(out_dir, "raw")
     os.makedirs(raw_dir, exist_ok=True)
+    print(f"GUI matrix run: {out_dir}")
 
     try:
         with audit.settings_preserved():
