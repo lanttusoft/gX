@@ -35,6 +35,8 @@ SURFACE_HEADER = ROOT / "src/tools/gfx/model_surface_panel.h"
 SURFACE_SOURCE = ROOT / "src/tools/gfx/model_surface_panel.cpp"
 OVERRIDES_HEADER = ROOT / "src/tools/gfx/model_overrides_panel.h"
 OVERRIDES_SOURCE = ROOT / "src/tools/gfx/model_overrides_panel.cpp"
+CREATE_HEADER = ROOT / "src/tools/gfx/scene_create_panel.h"
+CREATE_SOURCE = ROOT / "src/tools/gfx/scene_create_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -66,6 +68,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.surface_source = SURFACE_SOURCE.read_text()
         cls.overrides_header = OVERRIDES_HEADER.read_text()
         cls.overrides_source = OVERRIDES_SOURCE.read_text()
+        cls.create_header = CREATE_HEADER.read_text()
+        cls.create_source = CREATE_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -223,6 +227,24 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("model_overrides_panel.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("model_overrides_panel.cpp", sources)
+
+    def test_scene_create_panel_lives_in_its_own_unit(self):
+        self.assertIn('#include "scene_create_panel.h"', self.editor)
+        self.assertNotIn("Add typed model path", self.editor)
+        for token in ("gfx_editor_scene_create_panel",
+                      "GfxSceneCreatePanelContext", "AddCamera",
+                      "PrimitiveAdd"):
+            self.assertIn(token, self.create_header)
+            self.assertIn(token, self.create_source)
+        self.assertIn("src/tools/gfx/scene_create_panel.cpp", self.cmake)
+        self.assertIn("scene_create_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("scene_create_panel.cpp", sources)
+
+    def test_scene_stats_live_in_the_debug_unit(self):
+        self.assertIn("gfx_editor_scene_stats", self.debug_header)
+        self.assertIn("gfx_editor_scene_stats", self.debug_source)
+        self.assertNotIn("gX_Profiler_HistoryCopy", self.editor)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)

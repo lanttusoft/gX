@@ -39,6 +39,8 @@ typedef struct GfxDebugPanelContext {
 
 gX_I0 gfx_editor_debug_lab(gX_RendererGFX *gfx,
     const GfxDebugPanelContext *Context);
+gX_I0 gfx_editor_scene_stats(gX_RendererGFX *gfx,
+    const GfxDebugPanelContext *Context);
 #endif
 
 #endif //GX_TOOLS_GFX_DEBUG_PANEL_H

@@ -71,6 +71,7 @@
     #include "model_material_panel.h"
     #include "model_surface_panel.h"
     #include "model_overrides_panel.h"
+    #include "scene_create_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -544,7 +545,14 @@ static gX_I0 gfx_prefab_read_vec4(struct json_object *parent,
     const gX_I8 *key, gX_F32v4 *out);
 static gX_RendererGFX_Light *gfx_light_at(gX_RendererGFX *gfx, gX_I32 index);
 static gX_I0 gfx_scene_audit_panel(gX_RendererGFX *gfx);
-static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx);
+//ai: GX-I194 — scene stats live in the Debug module; adapt its accessors.
+static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx)
+{
+    GfxDebugPanelContext context = {
+        gfx_model_at, gfx_light_at, gfx_decal_at, gfx_emitter_at
+    };
+    gfx_editor_scene_stats(gfx, &context);
+}
 static gX_I0 gfx_ssr_normal_buffer_set(gX_RendererGFX *gfx, gX_I1 enabled);
 
 //opencode: reusable surface assets store authoring values only; material target
@@ -9003,94 +9011,7 @@ static gX_I0 gfx_scene_cameras_panel(gX_RendererGFX *gfx) {
 }
 
 //ai: create hub — imports and object creation are separate from the scene tree.
-static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx) {
-    //ai: stack the create actions when the scaled panel cannot fit one row.
-    gX_I1 narrowCreate = ImGui::GetContentRegionAvail().x < 430.0f;
-    gfx_asset_browser_button(gfx);
-    if (!narrowCreate) ImGui::SameLine();
-    if (gX_Tools_ImGui_GradientButton("Add light", ImVec2(0.0f, 0.0f),
-            IM_COL32(64, 44, 92, 255), IM_COL32(34, 26, 54, 255),
-            IM_COL32(238, 232, 255, 255))) {
-        gX_I32 index = gX_RendererGFX_Light_Add(gfx);
-        if (index >= 0) {
-            s_selLight = index;
-            s_selModel = -1;
-        }
-    }
-    ImGui::SameLine();
-    if (gX_Tools_ImGui_GradientButton("Add camera", ImVec2(0.0f, 0.0f),
-            IM_COL32(64, 44, 92, 255), IM_COL32(34, 26, 54, 255),
-            IM_COL32(238, 232, 255, 255))
-        && s_cameraCount < GX_GFX_EDITOR_CAMERAS) {
-        gX_GFX_Editor_Camera *cameraEntry = &s_cameras[s_cameraCount];
-        memset(cameraEntry, 0, sizeof(*cameraEntry));
-        snprintf((char *)cameraEntry->name, sizeof(cameraEntry->name),
-            "Camera %d", s_cameraCount + 1);
-        cameraEntry->view = camera.camera3D;
-        s_selectedCamera = s_cameraCount;
-        s_cameraCount++;
-    }
-    if (ImGui::CollapsingHeader("Add model by path")) {
-        ImGui::InputTextWithHint("model path", "type a model file path",
-            s_modelPath, sizeof(s_modelPath));
-        if (gfx_asset_is_dae(s_modelPath)) {
-            ImGui::TextColored(ImVec4(1.0f, 0.72f, 0.35f, 1.0f),
-                "COLLADA source: convert to GLB first.");
-            gX_I8 command[320];
-            gfx_model_import_command(s_modelPath, command, sizeof(command));
-            if (ImGui::Button("Copy convert command##typed")) {
-                ImGui::SetClipboardText((const char *)command);
-                gX_TraceLog(gX_LOG_INFO,
-                    "GfxEd: copied DAE convert command for %s", s_modelPath);
-            }
-            ImGui::TextDisabled("Run it in the repository, then add the .glb.");
-        } else if (ImGui::Button("Add typed model path")) {
-            if (strlen(s_modelPath) >= sizeof(gX_TextLine)) {
-                gX_TraceLog(gX_LOG_WARNING, "GfxEd: model path exceeds 127 characters");
-            } else if (gfx_preset_file_exists(s_modelPath)) {
-                gX_I32 index = gX_RendererGFX_Model_Add(gfx, s_modelPath);
-                if (index >= 0) { s_selModel = index; s_selLight = -1; }
-                else gX_TraceLog(gX_LOG_WARNING, "GfxEd: model heap is full");
-            } else {
-                gX_TraceLog(gX_LOG_WARNING, "GfxEd: model not found '%s'", s_modelPath);
-            }
-        }
-    }
-    if (gX_Tools_ImGui_GradientButton("Add 3D text", ImVec2(0.0f, 0.0f),
-            IM_COL32(64, 44, 92, 255), IM_COL32(34, 26, 54, 255),
-            IM_COL32(238, 232, 255, 255)) && s_selModel >= 0) {
-        gX_RendererGFX_Model *selected = gfx_model_at(gfx, s_selModel);
-        if (selected) {
-            if (selected->params.textString[0] == '\0') {
-                snprintf(selected->params.textString,
-                    sizeof(selected->params.textString), "Label");
-                selected->params.textAnchorTop = 1;
-                selected->params.textFit = 1;
-                selected->params.textShadowColor = (gX_Color){0,0,0,220};
-                selected->params.textShadowPixels = 2.0f;
-            }
-            selected->params.textVisible = 1;
-            selected->params.textBillboard = 1;
-            gX_TraceLog(gX_LOG_INFO, "GfxEd: 3D text enabled on model %d",
-                s_selModel);
-        }
-    }
-    gfx_text_disabled_wrapped("New labels start above the selected model.");
-    static const gX_I8 *primitiveNames[] = {
-        "cube", "plane", "sphere", "cylinder", "cone", "torus" };
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::Combo("##primitive", &s_primitiveType, primitiveNames, 6);
-    ImGui::DragFloat("size##primitive", &s_primitiveSize, 0.05f, 0.05f, 50.0f);
-    ImGui::DragInt("detail##primitive", &s_primitiveDetail, 0.1f, 0, 12);
-    if (gX_Tools_ImGui_GradientButton("Add primitive",
-            ImVec2(0.0f, 0.0f), IM_COL32(178, 120, 54, 255),
-            IM_COL32(96, 58, 88, 255), IM_COL32(255, 244, 224, 255))) {
-        if (gfx_primitive_add(gfx, s_primitiveType, s_primitiveSize,
-                s_primitiveDetail) < 0)
-            gX_TraceLog(gX_LOG_ERROR, "GfxEd: primitive generation failed");
-    }
-    gfx_text_disabled_wrapped("Procedural mesh; no asset file.");
-}
+
 
 //opencode: prefab library UI — save the selected model + nearby lights, then
 //   place copies at a position. Browse-only semantics do not apply here: the
@@ -9967,6 +9888,32 @@ static gX_I0 gfx_scene_audit_panel(gX_RendererGFX *gfx) {
     ImGui::TextDisabled("Live scene; no preset save required.");
 }
 
+//ai: GX-I194 — adapt the split create panel to the editor's scene state.
+static gX_I0 gfx_scene_add_camera(void)
+{
+    if (s_cameraCount >= GX_GFX_EDITOR_CAMERAS) return;
+    gX_GFX_Editor_Camera *cameraEntry = &s_cameras[s_cameraCount];
+    memset(cameraEntry, 0, sizeof(*cameraEntry));
+    snprintf((char *)cameraEntry->name, sizeof(cameraEntry->name),
+        "Camera %d", s_cameraCount + 1);
+    cameraEntry->view = camera.camera3D;
+    s_selectedCamera = s_cameraCount;
+    s_cameraCount++;
+}
+
+static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx)
+{
+    GfxSceneCreatePanelContext context = {
+        s_modelPath, (gX_I32)sizeof(s_modelPath),
+        &s_primitiveType, &s_primitiveSize, &s_primitiveDetail,
+        &s_selLight, &s_selModel,
+        gfx_asset_browser_button, gfx_asset_is_dae, gfx_model_import_command,
+        gfx_preset_file_exists, gfx_primitive_add, gfx_model_at,
+        gfx_text_disabled_wrapped, gfx_scene_add_camera
+    };
+    gfx_editor_scene_create_panel(gfx, &context);
+}
+
 static gX_I0 gfx_scene_panel(gX_RendererGFX *gfx) {
     gX_F32 contentW = ImGui::GetContentRegionAvail().x;
     bool pick = s_pickEnabled != 0;
@@ -10197,82 +10144,7 @@ static gX_I0 gfx_lab_fx_draw(gX_RendererGFX *gfx)
 }
 
 //ai: GX-I194 — adapt the split Debug lab to the editor's scene accessors.
-static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
-    gX_U32 models = 0, loaded = 0, lights = 0, decals = 0, emitters = 0;
-    for (gX_U32 mi = 0; mi < gfx->models.amount; mi++) {
-        gX_RendererGFX_Model *model = gfx_model_at(gfx, (gX_I32)mi);
-        if (!model) continue;
-        models++;
-        if (model->loaded) loaded++;
-    }
-    for (gX_U32 li = 0; li < gfx->lights.amount; li++)
-        if (gfx_light_at(gfx, (gX_I32)li)) lights++;
-    for (gX_U32 di = 0; di < gfx->decals.amount; di++)
-        if (gfx_decal_at(gfx, (gX_I32)di)) decals++;
-    for (gX_U32 ei = 0; ei < gfx->particle.emitters.amount; ei++)
-        if (gfx_emitter_at(gfx, (gX_I32)ei)) emitters++;
-    ImGui::SeparatorText("Scene stats");
-    ImGui::TextDisabled("models %u/%u loaded · lights %u", loaded, models, lights);
-    ImGui::TextDisabled("decals %u · emitters %u", decals, emitters);
-    if (gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"profiler",
-            GX_SETTINGS_UI_ADVANCED)
-        && ImGui::CollapsingHeader("Profiler")) {
-        ImGui::TextDisabled("last frame %.2f ms", gX_Profiler_FrameMs());
-        static gX_F32 history[120];
-        gX_U32 samples = gX_Profiler_HistoryCopy(history, 120);
-        if (samples > 1)
-            ImGui::PlotLines("frame ms##profiler", history, (gX_I32)samples,
-                0, NULL, 0.0f, 33.3f, ImVec2(-1.0f, 48.0f));
-        if (ImGui::BeginTable("##profiler", 4,
-                ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
-            ImGui::TableSetupColumn("zone");
-            ImGui::TableSetupColumn("calls",
-                ImGuiTableColumnFlags_WidthFixed, 48.0f);
-            ImGui::TableSetupColumn("ms",
-                ImGuiTableColumnFlags_WidthFixed, 64.0f);
-            ImGui::TableSetupColumn("pct",
-                ImGuiTableColumnFlags_WidthFixed, 52.0f);
-            ImGui::TableHeadersRow();
-            gX_F64 frameMs = gX_Profiler_FrameMs();
-            for (gX_U32 pi = 0; pi < gX_Profiler_EntryCount(); pi++) {
-                const gX_ProfilerEntry *entry = gX_Profiler_Entry(pi);
-                if (!entry || entry->lastCalls == 0) continue;
-                gX_F64 ms = (gX_F64)entry->lastNs / 1000000.0;
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted((const char *)entry->name);
-                ImGui::TableNextColumn();
-                ImGui::Text("%u", entry->lastCalls);
-                ImGui::TableNextColumn();
-                ImGui::Text("%.3f", ms);
-                ImGui::TableNextColumn();
-                ImGui::Text("%.1f", frameMs > 0.0 ? 100.0 * ms / frameMs
-                    : 0.0);
-            }
-            ImGui::EndTable();
-        }
-    }
-    if (gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"watches",
-            GX_SETTINGS_UI_EXPERT)
-        && ImGui::CollapsingHeader("Watches")) {
-        if (ImGui::SmallButton("watch frame count##dbg"))
-            gX_Debug_Watch_AddFrameCount();
-        ImGui::SameLine();
-        if (ImGui::SmallButton("clear##dbg"))
-            gX_Debug_Watch_Clear();
-        ImGui::SameLine();
-        if (ImGui::SmallButton("print backtrace##dbg"))
-            gX_Debug_Backtrace();
-        for (gX_I32 wi = 0; wi < gX_Debug_Watch_Count(); wi++) {
-            gX_I8 value[96];
-            gX_Debug_Watch_Value(wi, value, sizeof(value));
-            ImGui::Text("%s = %s", (const char *)gX_Debug_Watch_Name(wi),
-                (const char *)value);
-        }
-        if (gX_Debug_Watch_Count() == 0)
-            ImGui::TextDisabled("no watches (headless: GX_DEBUG_WATCH)");
-    }
-}
+
 
 static gX_I0 gfx_lab_debug_draw(gX_RendererGFX *gfx)
 {
@@ -10280,7 +10152,6 @@ static gX_I0 gfx_lab_debug_draw(gX_RendererGFX *gfx)
         gfx_model_at, gfx_light_at, gfx_decal_at, gfx_emitter_at
     };
     gfx_editor_debug_lab(gfx, &context);
-    gfx_scene_stats_panel(gfx);
 }
 
 static gX_I0 gfx_lab_ray_draw(gX_RendererGFX *gfx)

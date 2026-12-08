@@ -224,6 +224,83 @@ static gX_I0 gfx_debug_panel(gX_RendererGFX *gfx) {
 }
 
 
+static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
+    gX_U32 models = 0, loaded = 0, lights = 0, decals = 0, emitters = 0;
+    for (gX_U32 mi = 0; mi < gfx->models.amount; mi++) {
+        gX_RendererGFX_Model *model = s_modelAt(gfx, (gX_I32)mi);
+        if (!model) continue;
+        models++;
+        if (model->loaded) loaded++;
+    }
+    for (gX_U32 li = 0; li < gfx->lights.amount; li++)
+        if (s_lightAt(gfx, (gX_I32)li)) lights++;
+    for (gX_U32 di = 0; di < gfx->decals.amount; di++)
+        if (s_decalAt(gfx, (gX_I32)di)) decals++;
+    for (gX_U32 ei = 0; ei < gfx->particle.emitters.amount; ei++)
+        if (s_emitterAt(gfx, (gX_I32)ei)) emitters++;
+    ImGui::SeparatorText("Scene stats");
+    ImGui::TextDisabled("models %u/%u loaded · lights %u", loaded, models, lights);
+    ImGui::TextDisabled("decals %u · emitters %u", decals, emitters);
+    if (gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"profiler",
+            GX_SETTINGS_UI_ADVANCED)
+        && ImGui::CollapsingHeader("Profiler")) {
+        ImGui::TextDisabled("last frame %.2f ms", gX_Profiler_FrameMs());
+        static gX_F32 history[120];
+        gX_U32 samples = gX_Profiler_HistoryCopy(history, 120);
+        if (samples > 1)
+            ImGui::PlotLines("frame ms##profiler", history, (gX_I32)samples,
+                0, NULL, 0.0f, 33.3f, ImVec2(-1.0f, 48.0f));
+        if (ImGui::BeginTable("##profiler", 4,
+                ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
+            ImGui::TableSetupColumn("zone");
+            ImGui::TableSetupColumn("calls",
+                ImGuiTableColumnFlags_WidthFixed, 48.0f);
+            ImGui::TableSetupColumn("ms",
+                ImGuiTableColumnFlags_WidthFixed, 64.0f);
+            ImGui::TableSetupColumn("pct",
+                ImGuiTableColumnFlags_WidthFixed, 52.0f);
+            ImGui::TableHeadersRow();
+            gX_F64 frameMs = gX_Profiler_FrameMs();
+            for (gX_U32 pi = 0; pi < gX_Profiler_EntryCount(); pi++) {
+                const gX_ProfilerEntry *entry = gX_Profiler_Entry(pi);
+                if (!entry || entry->lastCalls == 0) continue;
+                gX_F64 ms = (gX_F64)entry->lastNs / 1000000.0;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted((const char *)entry->name);
+                ImGui::TableNextColumn();
+                ImGui::Text("%u", entry->lastCalls);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.3f", ms);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.1f", frameMs > 0.0 ? 100.0 * ms / frameMs
+                    : 0.0);
+            }
+            ImGui::EndTable();
+        }
+    }
+    if (gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"watches",
+            GX_SETTINGS_UI_EXPERT)
+        && ImGui::CollapsingHeader("Watches")) {
+        if (ImGui::SmallButton("watch frame count##dbg"))
+            gX_Debug_Watch_AddFrameCount();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("clear##dbg"))
+            gX_Debug_Watch_Clear();
+        ImGui::SameLine();
+        if (ImGui::SmallButton("print backtrace##dbg"))
+            gX_Debug_Backtrace();
+        for (gX_I32 wi = 0; wi < gX_Debug_Watch_Count(); wi++) {
+            gX_I8 value[96];
+            gX_Debug_Watch_Value(wi, value, sizeof(value));
+            ImGui::Text("%s = %s", (const char *)gX_Debug_Watch_Name(wi),
+                (const char *)value);
+        }
+        if (gX_Debug_Watch_Count() == 0)
+            ImGui::TextDisabled("no watches (headless: GX_DEBUG_WATCH)");
+    }
+}
+
 gX_I0 gfx_editor_debug_lab(gX_RendererGFX *gfx,
     const GfxDebugPanelContext *Context)
 {
@@ -233,6 +310,18 @@ gX_I0 gfx_editor_debug_lab(gX_RendererGFX *gfx,
     s_decalAt = Context->DecalAt;
     s_emitterAt = Context->EmitterAt;
     gfx_debug_panel(gfx);
+    gfx_scene_stats_panel(gfx);
+}
+
+gX_I0 gfx_editor_scene_stats(gX_RendererGFX *gfx,
+    const GfxDebugPanelContext *Context)
+{
+    if (!Context) return;
+    s_modelAt = Context->ModelAt;
+    s_lightAt = Context->LightAt;
+    s_decalAt = Context->DecalAt;
+    s_emitterAt = Context->EmitterAt;
+    gfx_scene_stats_panel(gfx);
 }
 
 #endif //gX_ENABLE_RENDERER
