@@ -75,14 +75,16 @@ def capture(temp_root, tag, args=(), frames=FRAMES, shot=SHOT_FRAME,
             overrides=None):
     directory = temp_root / tag
     directory.mkdir(exist_ok=True)
-    environment = audit.scene_env({
-        "GX_SKIP_TESTS": "1",
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_FRAMES": str(frames),
-    }, clean=True)
-    if overrides:
-        environment.update(overrides)
     with audit.settings_preserved():
+        #ai: GX-I195 — build the complete environment inside the fixture so
+        #   the private settings path is captured.
+        environment = audit.scene_env({
+            "GX_SKIP_TESTS": "1",
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": str(frames),
+        }, clean=True)
+        if overrides:
+            environment.update(overrides)
         #ai: GX-I195 — pin the wall-time engine RNG for every capture arm.
         result = audit.run_scene(SCENE, environment, width=None, height=None,
                                  fps=None, frames=frames, shot_frame=shot,

@@ -65,13 +65,13 @@ def read_present(path):
 def capture(root, name, extra=None, require_dump=True):
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
-    environment = audit.scene_env({
-        **SOFTWARE,
-        **BASE,
-        "GX_RT_DUMP_DIR": str(directory),
-        **(extra or {}),
-    }, clean=True)
     with audit.settings_preserved():
+        environment = audit.scene_env({
+            **SOFTWARE,
+            **BASE,
+            "GX_RT_DUMP_DIR": str(directory),
+            **(extra or {}),
+        }, clean=True)
         result = audit.run_scene(
             "--showcase-minimal", environment, width=640, height=480,
             fps=60, frames=30, shot_frame=20, screenshot_dir=directory,
@@ -181,18 +181,18 @@ def check_fxaa(root, normal):
 def capture_scene_fail(root):
     directory = root / "scene_target_fail"
     directory.mkdir(parents=True, exist_ok=True)
-    environment = audit.scene_env({
-        **SOFTWARE,
-        **BASE,
-        "GX_RT_DUMP_DIR": str(directory),
-        "GX_T_FXAA": "0",
-        "GX_T_SCENE_TARGET_FAIL_FRAME": "20",
-        "GX_T_SCENE_TARGET_TRACE": "1",
-        "GX_T_PRESENT_TRACE": "1",
-        "GX_RT_DUMP_FRAME": "20",
-        "GX_RT_DUMP_COUNT": "1",
-    }, clean=True)
     with audit.settings_preserved():
+        environment = audit.scene_env({
+            **SOFTWARE,
+            **BASE,
+            "GX_RT_DUMP_DIR": str(directory),
+            "GX_T_FXAA": "0",
+            "GX_T_SCENE_TARGET_FAIL_FRAME": "20",
+            "GX_T_SCENE_TARGET_TRACE": "1",
+            "GX_T_PRESENT_TRACE": "1",
+            "GX_RT_DUMP_FRAME": "20",
+            "GX_RT_DUMP_COUNT": "1",
+        }, clean=True)
         result = audit.run_scene(
             "--showcase-minimal", environment, width=640, height=480,
             fps=60, frames=30, shot_frame=20, screenshot_dir=directory,
@@ -252,17 +252,17 @@ def check_scene_target(root):
 def capture_present_fail(root):
     directory = root / "present_reject"
     directory.mkdir(parents=True, exist_ok=True)
-    environment = audit.scene_env({
-        **SOFTWARE,
-        **BASE,
-        "GX_RT_DUMP_DIR": str(directory),
-        "GX_T_FXAA": "0",
-        "GX_T_PRESENT_BLIT_FAIL_FRAME": "20",
-        "GX_T_PRESENT_TRACE": "1",
-        "GX_RT_DUMP_FRAME": "19",
-        "GX_RT_DUMP_COUNT": "2",
-    }, clean=True)
     with audit.settings_preserved():
+        environment = audit.scene_env({
+            **SOFTWARE,
+            **BASE,
+            "GX_RT_DUMP_DIR": str(directory),
+            "GX_T_FXAA": "0",
+            "GX_T_PRESENT_BLIT_FAIL_FRAME": "20",
+            "GX_T_PRESENT_TRACE": "1",
+            "GX_RT_DUMP_FRAME": "19",
+            "GX_RT_DUMP_COUNT": "2",
+        }, clean=True)
         result = audit.run_scene(
             "--showcase-minimal", environment, width=640, height=480,
             fps=60, frames=30, shot_frame=20, screenshot_dir=directory,
