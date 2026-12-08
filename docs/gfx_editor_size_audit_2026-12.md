@@ -77,7 +77,8 @@ code).
    moved to `animation_panel.cpp` with rig/selection pointers; `d43fc64`
    moved the rig panel there too. `ed39105` moved the model motion-path
    editor to `model_orbit_panel.cpp`; `3b62fb0` moved the material
-   preset/browser and map tuning to `model_material_panel.cpp`.
+   preset/browser and map tuning to `model_material_panel.cpp`; `ed6bcf4`
+   moved model surface/reflection authoring to `model_surface_panel.cpp`.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
    **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
    CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
@@ -162,6 +163,10 @@ the typed row layer and the GFX panels follow the same ownership rule.
   `model_material_panel.cpp`; payload 4,179,695 B (14,609 B headroom), BSS
   2,687,744 B (17,256 B headroom). `+576 B` payload / `+32 B` BSS for the
   service context; the gold-material contract now reads the moved body.
+- `ed6bcf4`: model surface/reflection panel split into
+  `model_surface_panel.cpp`; payload 4,180,399 B (13,905 B headroom), BSS
+  2,687,840 B (17,160 B headroom). `+704 B` payload / `+96 B` BSS for the
+  reflection-service context.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
