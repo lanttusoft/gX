@@ -142,6 +142,30 @@ class BuildInputDigestTests(unittest.TestCase):
             self.assertNotEqual(before, self.digest(root, binary=binary))
 
 
+#ai: GX-I195 — summary provenance records settings bytes and allowlisted env.
+class ProvenanceTests(unittest.TestCase):
+    def test_settings_seed_digest_tracks_content_and_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text('{"consolePRISM1": 0}\n', encoding="utf-8")
+            first = audit_cache.settings_seed_digest(
+                {"GX_SETTINGS_PATH": str(path)})
+            path.write_text('{"consolePRISM1": 1}\n', encoding="utf-8")
+            second = audit_cache.settings_seed_digest(
+                {"GX_SETTINGS_PATH": str(path)})
+            self.assertNotEqual(first, second)
+            self.assertEqual(audit_cache.settings_seed_digest({}), "default")
+            self.assertEqual(audit_cache.settings_seed_digest(
+                {"GX_SETTINGS_PATH": str(path) + ".missing"}), "missing")
+
+    def test_resolved_environment_excludes_scheduler_state(self):
+        resolved = audit_cache.resolved_environment({
+            "GX_SHOT_FRAME": "120", "DISPLAY": ":1",
+            "AUDIT_JOBS": "4", "HOME": "/home/user",
+        })
+        self.assertEqual(resolved, {"GX_SHOT_FRAME": "120", "DISPLAY": ":1"})
+
+
 class CapturePoolFingerprintTests(unittest.TestCase):
     def test_source_digest_drives_the_capture_fingerprint(self):
         with mock.patch.object(audit_cache, "build_input_digest",

@@ -206,6 +206,33 @@ def _probe(command):
     return result.stdout.strip()
 
 
+#ai: GX-I195 — the summary needs the effective settings seed and the
+#   allowlisted environment, not just the opaque key digest.
+def settings_seed_digest(environment=None):
+    env = os.environ if environment is None else environment
+    settings = env.get("GX_SETTINGS_PATH")
+    if not settings:
+        return "default"
+    try:
+        return hashlib.sha256(Path(settings).read_bytes()).hexdigest()
+    except OSError:
+        return "missing"
+
+
+def resolved_environment(environment=None):
+    """Non-secret gate inputs recorded beside the key, never the full env."""
+    env = os.environ if environment is None else environment
+    resolved = {}
+    for key in sorted(env):
+        if key in GATE_ENV_IGNORE:
+            continue
+        if key in GATE_ENV_KEYS or key.startswith(GATE_ENV_PREFIXES):
+            resolved[key] = env[key]
+    if "GX_SETTINGS_PATH" in resolved:
+        resolved["GX_SETTINGS_PATH_SHA256"] = settings_seed_digest(env)
+    return resolved
+
+
 def environment_digest(environment=None):
     """Hash only gate-relevant environment state, never the whole process env."""
     env = os.environ if environment is None else environment

@@ -243,7 +243,13 @@ def main():
         if ok and use_gate_cache:
             audit_cache.store(cache, name, key, seconds, verdict, script, parts)
         record = {"gate": name, "ok": ok, "status": status,
-                  "seconds": seconds, "verdict": verdict}
+                  "seconds": seconds, "verdict": verdict,
+                  "settings_seed": audit_cache.settings_seed_digest(environment),
+                  "hardware": audit_cache.hardware_digest(),
+                  "resolved_env": audit_cache.resolved_environment(environment)}
+        if use_gate_cache:
+            record["cache_key"] = key
+            record["env_digest"] = parts["env"]
         if scratch:
             record["scratch"] = scratch
         return record
