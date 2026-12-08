@@ -204,11 +204,14 @@ and the full matrix pass.
   17/18 time-phase flake, already pins dt),
   `scripts/gui_effect_contrast_check.py` (AA 4.5 on absolute ROIs),
   `scripts/gfx_dock_layout_check.py` (absolute geometry and luma bands),
-  `scripts/gfx_scene_smoke.py` (luma floors without a settings fixture).
-  Hidden windows still undergo monitor-fit (`src/main_load.c`), and ImGui has
-  a framebuffer scale (`src/tools/imgui/rlImGui.cpp`). Pin settings, logical
-  size, dt and declared UI scale; verify the framebuffer before applying a
-  fixed ROI.
+  `scripts/gfx_scene_smoke.py` (luma floors without a settings fixture; fixed
+  `3421e83`). Hidden windows still undergo monitor-fit (`src/main_load.c`),
+  and ImGui has a framebuffer scale (`src/tools/imgui/rlImGui.cpp`). Pin
+  settings, logical size, dt and declared UI scale; verify the framebuffer
+  before applying a fixed ROI.
+  `gfx_scene_smoke` now builds its complete child environment inside
+  `engine_default_settings`; all 11 scenes pass. The remaining GUI gates
+  still need the same fixture/geometry treatment.
 - `scripts/taa_resolve_acceptance_check.py` is a frame/state oracle, while
   `scripts/gfx_draw_acceptance_check.py` also checks `<1e-6` parity and
   selects dumps by filename. Require the current producer's exact
@@ -305,6 +308,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `3421e83`: scene smoke builds its environment inside
+  `engine_default_settings`; 11/11 PASS, full matrix 26/26 in 495.8 s.
 - `59cced5`: draw acceptance requires the current present-dump producer
   record and exactly one dump; focused gate and full matrix pass (26/26,
   493.3 s).
