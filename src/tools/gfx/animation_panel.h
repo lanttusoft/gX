@@ -39,6 +39,8 @@ typedef struct GfxAnimationPanelContext {
 
 gX_I0 gfx_editor_animation_panel(gX_RendererGFX_Model *model,
     const GfxAnimationPanelContext *Context);
+gX_I0 gfx_editor_rig_panel(gX_RendererGFX *gfx, gX_RendererGFX_Model *model,
+    const GfxAnimationPanelContext *Context);
 #endif
 
 #endif //GX_TOOLS_GFX_ANIMATION_PANEL_H

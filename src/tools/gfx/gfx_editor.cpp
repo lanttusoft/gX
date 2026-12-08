@@ -7258,6 +7258,18 @@ static gX_I0 gfx_model_list_panel(gX_RendererGFX *gfx) {
     ImGui::EndChild();
 }
 
+//ai: GX-I194 — rig panel shares the animation module's rig/selection state.
+static gX_I32 s_rigBone = 0;
+static gX_I32 s_rigBoneModel = -1;
+
+static gX_I0 gfx_model_rig_panel(gX_RendererGFX *gfx, gX_RendererGFX_Model *model)
+{
+    GfxAnimationPanelContext context = {
+        &s_rigBone, &s_rigBoneModel, &s_selModel, gfx_item_rect4
+    };
+    gfx_editor_rig_panel(gfx, model, &context);
+}
+
 //opencode: model motion-path authoring lives in model_orbit_panel.cpp.
 static gX_I0 gfx_path_seed_tangents(gX_F32 *waypoints, gX_I32 count,
     gX_F32 *tangents, gX_F32 *tangentsIn, gX_I32 capacity);
@@ -7269,11 +7281,6 @@ static gX_I0 gfx_model_orbit_panel(gX_RendererGFX_Model *model)
     };
     gfx_editor_model_orbit_panel(model, &context);
 }
-
-//opencode: shared rig selection — the Rig panel lists bones and the Animation
-//   panel's pose editor edits the selected one.
-static gX_I32 s_rigBone = 0;
-static gX_I32 s_rigBoneModel = -1;
 
 //opencode: merged keyframe lookup — nearest key at or before/after the
 //   playhead across every channel of the clip.
@@ -7303,88 +7310,7 @@ static gX_I0 gfx_model_animation_panel(gX_RendererGFX_Model *model)
     gfx_editor_animation_panel(model, &context);
 }
 
-static gX_I0 gfx_model_rig_panel(gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
-    if (!gfx_ui_section((const gX_I8 *)"rig",
-            GX_SETTINGS_UI_ADVANCED)) return;
-    static gX_I8 s_rigTracePath[128] = {0};
-    const gX_I8 *trace = getenv("GX_GFX_RIG_TRACE");
-    if (!model->loaded) {
-        if (ImGui::CollapsingHeader("Rig"))
-            ImGui::TextDisabled("Waiting for the model load.");
-        return;
-    }
-    gX_ModelSkeleton *skeleton = &model->model.skeleton;
-    struct gX_RendererGFX_GLB_Data *glb = model->glbData;
-    gX_I32 clipCount = glb ? glb->animCount : 0;
-    if (trace && trace[0] && trace[0] != '0'
-        && strcmp(s_rigTracePath, model->path) != 0) {
-        snprintf(s_rigTracePath, sizeof(s_rigTracePath), "%s", model->path);
-        gX_TraceLog(gX_LOG_INFO,
-            "GfxEd: rig model=%d path=%s bones=%d clips=%d anim0=%s channels=%d",
-            s_selModel, model->path, skeleton->boneCount, clipCount,
-            clipCount > 0 ? glb->animations[0].name : "-",
-            clipCount > 0 ? glb->animations[0].channelCount : 0);
-    }
-    if (!ImGui::CollapsingHeader("Rig")) return;
-    if (s_rigBoneModel != s_selModel) {
-        s_rigBoneModel = s_selModel;
-        s_rigBone = 0;
-    }
-    gX_I1 showSkeleton = gfx->state.SHOW_SKELETON ? 1 : 0;
-    if (ImGui::Checkbox("show in viewport", (bool *)&showSkeleton))
-        gfx->state.SHOW_SKELETON = showSkeleton ? 1 : 0;
-    ImGui::TextDisabled("Bind-pose joints and parent links for every rigged model.");
-    if (skeleton->boneCount > 0) {
-        ImGui::Text("bones: %d", skeleton->boneCount);
-        gX_F32 listHeight = ImGui::GetTextLineHeightWithSpacing() * 8.0f
-            + ImGui::GetStyle().WindowPadding.y * 2.0f;
-        ImGui::BeginChild("GfxRigBones", ImVec2(0.0f, listHeight), true);
-        for (gX_I32 bi = 0; bi < skeleton->boneCount; bi++) {
-            gX_I8 label[96];
-            snprintf(label, sizeof(label), "%d: %s (parent %d)", bi,
-                skeleton->bones[bi].name, skeleton->bones[bi].parent);
-            if (ImGui::Selectable(label, bi == s_rigBone)) s_rigBone = bi;
-        }
-        ImGui::EndChild();
-        if (s_rigBone >= skeleton->boneCount) s_rigBone = 0;
-        gX_Transform bind = skeleton->bindPose[s_rigBone];
-        ImGui::TextDisabled("bind pos %.3f %.3f %.3f", bind.translation.x,
-            bind.translation.y, bind.translation.z);
-        ImGui::TextDisabled("bind rot %.3f %.3f %.3f %.3f", bind.rotation.x,
-            bind.rotation.y, bind.rotation.z, bind.rotation.w);
-        ImGui::TextDisabled("bind scale %.3f %.3f %.3f", bind.scale.x,
-            bind.scale.y, bind.scale.z);
-    } else {
-        ImGui::TextDisabled("No skeleton on this model.");
-    }
-    ImGui::Separator();
-    if (clipCount > 0) {
-        static const gX_I8 *pathNames[] = {
-            "translation", "rotation", "scale", "weights", "uv_offset"
-        };
-        ImGui::Text("clips: %d", clipCount);
-        for (gX_I32 ci = 0; ci < clipCount; ci++) {
-            gX_RendererGFX_GLB_Animation *clip = &glb->animations[ci];
-            ImGui::TextDisabled("%d: %s", ci, clip->name);
-            for (gX_I32 ki = 0; ki < clip->channelCount; ki++) {
-                gX_RendererGFX_GLB_AnimChannel *channel = &clip->channels[ki];
-                const gX_I8 *nodeName = "-";
-                if (channel->targetNode >= 0 && channel->targetNode < glb->nodeCount)
-                    nodeName = glb->nodes[channel->targetNode].name;
-                const gX_I8 *pathName = channel->targetPath >= 0
-                    && channel->targetPath < 5
-                    ? pathNames[channel->targetPath] : "?";
-                gX_F32 duration = channel->keyframeCount > 0
-                    ? channel->times[channel->keyframeCount - 1] : 0.0f;
-                ImGui::TextDisabled("   %s.%s  %d keys  %.2fs", nodeName,
-                    pathName, channel->keyframeCount, duration);
-            }
-        }
-    } else {
-        ImGui::TextDisabled("No parsed GLB clips.");
-    }
-    ImGui::TextDisabled("Read-only; posing and playback are follow-ups.");
-}
+
 
 //opencode: v0.6.11 — model-level authoring: add/remove, transform, material,
 //   reflections, alpha, labels, and runtime diagnostics.

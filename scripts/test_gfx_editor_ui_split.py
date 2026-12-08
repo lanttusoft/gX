@@ -157,6 +157,9 @@ class GfxEditorUiSplit(unittest.TestCase):
             self.assertIn(token, self.anim_source)
         self.assertIn("src/tools/gfx/animation_panel.cpp", self.cmake)
         self.assertIn("animation_panel.cpp", self.analyzer)
+        self.assertIn("gfx_editor_rig_panel", self.anim_header)
+        self.assertIn("gfx_editor_rig_panel", self.anim_source)
+        self.assertNotIn("s_rigTracePath", self.editor)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("animation_panel.cpp", sources)
 
