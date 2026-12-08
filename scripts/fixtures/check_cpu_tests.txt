@@ -11,6 +11,7 @@ python3 -m unittest discover -s scripts -p test_release_archive.py
 python3 -m unittest discover -s scripts -p test_audit_summary.py
 python3 -m unittest discover -s scripts -p test_audit_common.py
 python3 -m unittest discover -s scripts -p test_image_stats.py
+python3 -m unittest discover -s scripts -p test_gfx_primitive_contract.py
 python3 -m unittest discover -s scripts -p test_oracle_surface_detail_contract.py
 python3 -m unittest discover -s scripts -p test_oracle_hdr_contract.py
 python3 -m unittest discover -s scripts -p test_oracle_reflection_contract.py

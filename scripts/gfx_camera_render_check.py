@@ -131,8 +131,10 @@ def main():
                     {"GX_GFX_CAMERA_DRAG_CHECK": "1"})
                 #opencode: headless audit windows stay undocked, so the side
                 #   panels overlap the pillarboxed viewport. Focus mode hides
-                #   them and makes the clean camera render comparable.
-                focus = {"GX_EDITOR_FOCUS_VIEWPORT": "1"}
+                #   them, and the footer hides the shortcut card, making the
+                #   live screenshot comparable to the overlay-free render.
+                focus = {"GX_EDITOR_FOCUS_VIEWPORT": "1",
+                         "GX_GFX_PANEL_FOOTER": "0"}
                 shot_dir = temp_root / "reference"
                 shot_dir.mkdir()
                 log_ref, code_ref = run_editor(fixture, focus, shot_dir=shot_dir,

@@ -27,6 +27,33 @@ ADDED_RE = re.compile(
     r"GfxEd: primitive added type=(\w+) size=([\d.]+) detail=(\d+) "
     r"index=(\d+) verts=(\d+)")
 REQUEST = "cube,sphere,torus"
+#ai: GX-I195 — measure the scene crop, not a whole frame diluted by panels.
+#   The three primitives change ~1.0% of the focus-mode viewport with max 103;
+#   a 0.5% changed-pixel floor plus a visible max rejects a no-op while keeping
+#   the generation/trace checks.
+VISIBLE_CUT = 10.0
+CHANGED_FLOOR = 0.005
+MAX_DELTA_FLOOR = 32.0
+
+
+def visibility_metrics(baseline, frame):
+    delta = np.abs(baseline - frame)
+    return {
+        "mean": float(delta.mean()),
+        "max": float(delta.max()),
+        "changed": float((delta.mean(axis=2) > VISIBLE_CUT).mean()),
+    }
+
+
+def require_visible(metrics):
+    if metrics["changed"] < CHANGED_FLOOR:
+        raise RuntimeError(
+            f"primitives change too few pixels "
+            f"({metrics['changed'] * 100.0:.3f}%, max {metrics['max']:.0f})")
+    if metrics["max"] < MAX_DELTA_FLOOR:
+        raise RuntimeError(
+            f"primitives only shifted sub-visible values "
+            f"(max {metrics['max']:.0f})")
 
 
 def capture(temp_root, tag, primitive_check=None):
@@ -37,6 +64,8 @@ def capture(temp_root, tag, primitive_check=None):
         "GX_FRAMES": "60",
         "GX_GFX_PRESET_LOAD": str(PRESET),
         "GX_DOCK_TRACE": "1",
+        "GX_EDITOR_FOCUS_VIEWPORT": "1",
+        "GX_GFX_PANEL_FOOTER": "0",
     }
     if primitive_check:
         overrides["GX_GFX_PRIMITIVE_CHECK"] = primitive_check
@@ -79,16 +108,15 @@ def main():
                 raise RuntimeError(f"suspicious vertex counts: {kinds}")
             if baseline.shape != frame.shape:
                 raise RuntimeError("capture size mismatch")
-            delta = float(np.abs(baseline - frame).mean())
-            if delta < 1.0:
-                raise RuntimeError(
-                    f"primitives do not change the frame (mean {delta:.3f})")
+            metrics = visibility_metrics(baseline, frame)
+            require_visible(metrics)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"GFX_PRIMITIVE_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print(f"GFX_PRIMITIVE_CHECK: PASS cube/sphere/torus added "
           f"({kinds['cube']}/{kinds['sphere']}/{kinds['torus']} verts), "
-          f"frame delta {delta:.2f}")
+          f"changed {metrics['changed'] * 100.0:.2f}% max {metrics['max']:.0f}, "
+          f"mean {metrics['mean']:.2f}")
     return 0
 
 

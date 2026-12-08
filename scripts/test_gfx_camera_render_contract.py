@@ -107,6 +107,11 @@ class GfxCameraRenderContract(unittest.TestCase):
                       "gX_Image_Export("):
             self.assertIn(compact(token), body)
 
+    def test_reference_stage_hides_authoring_overlays(self):
+        source = (ROOT / "scripts" / "gfx_camera_render_check.py").read_text()
+        self.assertIn('"GX_EDITOR_FOCUS_VIEWPORT": "1"', source)
+        self.assertIn('"GX_GFX_PANEL_FOOTER": "0"', source)
+
     def test_guard_is_wired(self):
         self.assertIn("test_gfx_camera_render_contract.py", self.makefile)
 
