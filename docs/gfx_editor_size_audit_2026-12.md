@@ -82,7 +82,8 @@ code).
    `58dfad3` moved the material-overrides editor to
    `model_overrides_panel.cpp`. `ae3bc55` moved the scene create panel to
    `scene_create_panel.cpp` and the shared scene stats into the Debug module;
-   `fc6deef` moved decal authoring/bake to `decals_panel.cpp`.
+   `fc6deef` moved decal authoring/bake to `decals_panel.cpp`; `ba0b19c`
+   moved prefab capture/placement to `scene_prefabs_panel.cpp`.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
    **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
    CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
@@ -181,6 +182,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `fc6deef`: decals panel split into `decals_panel.cpp`; payload 4,183,183 B
   (11,121 B headroom), BSS 2,688,192 B (16,808 B headroom). `+896 B` payload
   / `+96 B` BSS; the decal-bake gate passes.
+- `ba0b19c`: prefab panel split into `scene_prefabs_panel.cpp`; payload
+  4,184,271 B (10,033 B headroom), BSS 2,688,320 B (16,680 B headroom).
+  `+1,088 B` payload / `+128 B` BSS; the prefab gate passes.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
