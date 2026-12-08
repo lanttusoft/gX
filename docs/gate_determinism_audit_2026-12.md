@@ -217,7 +217,10 @@ and the full matrix pass.
   seed is only for Python camera vantages, and neither the matrix base env
   nor `scripts/gfx_battle_check.py` supplies an engine seed. `temporal`
   already pins seed 1337 and fixed dt. Pin engine and effect seeds
-  separately.
+  separately. Fixed (`719c078`): matrix captures, retries and replay commands
+  pass `--seed 1337`, and every battle capture does the same. The quick
+  matrix, battle gate and full matrix pass; per-effect seeds remain
+  independent.
 - Ordinary captures inherit a shared shader cache. `shader-cache`
   intentionally sequences cold/warm/corrupt/recovered runs, but its fixed
   root can collide with another invocation. Disable app shader caching for
@@ -298,6 +301,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `719c078`: matrix captures/retries/replays and battle captures pass
+  `--seed 1337`; quick matrix, battle and full matrix pass (26/26, 480.2 s).
 - `5a5336a`: audit children force `TZ=UTC`, `LC_ALL=C`, `LANG=C`; contract
   test pins the override; full matrix 26/26 in 495.1 s.
 - `29d4925`: camera reference hides the shortcut footer (reference 4.37,
