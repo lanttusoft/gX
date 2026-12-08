@@ -180,6 +180,43 @@ class GateKeyTests(unittest.TestCase):
             self.assertNotEqual(base, size)
             self.assertNotEqual(base, display)
 
+    #ai: GX-I195 — an effective capture setting or backend override changes
+    #   the gate key; per-run screenshot paths still do not.
+    def test_capture_frame_and_backend_change_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = self.make_script(directory)
+            frame = audit_cache.gate_key(
+                "base", script, (), {"GX_SHOT_FRAME": "120"})
+            other_frame = audit_cache.gate_key(
+                "base", script, (), {"GX_SHOT_FRAME": "100"})
+            backend = audit_cache.gate_key(
+                "base", script, (), {"GALLIUM_DRIVER": "llvmpipe"})
+            other_backend = audit_cache.gate_key(
+                "base", script, (), {"GALLIUM_DRIVER": "radeonsi"})
+            self.assertNotEqual(frame, other_frame)
+            self.assertNotEqual(backend, other_backend)
+
+    def test_settings_content_changes_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = self.make_script(directory)
+            settings = Path(directory) / "settings.json"
+            settings.write_text('{"consolePRISM1": 0}\n', encoding="utf-8")
+            before = audit_cache.gate_key(
+                "base", script, (), {"GX_SETTINGS_PATH": str(settings)})
+            settings.write_text('{"consolePRISM1": 1}\n', encoding="utf-8")
+            after = audit_cache.gate_key(
+                "base", script, (), {"GX_SETTINGS_PATH": str(settings)})
+            self.assertNotEqual(before, after)
+
+    def test_screenshot_directory_stays_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = self.make_script(directory)
+            first = audit_cache.gate_key(
+                "base", script, (), {"GX_SCREENSHOT_DIR": "/a"})
+            second = audit_cache.gate_key(
+                "base", script, (), {"GX_SCREENSHOT_DIR": "/b"})
+            self.assertEqual(first, second)
+
     def test_scheduler_and_unrelated_environment_do_not_change_key(self):
         with tempfile.TemporaryDirectory() as directory:
             script = self.make_script(directory)

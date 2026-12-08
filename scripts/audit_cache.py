@@ -28,7 +28,7 @@ import gate_manifest
 
 
 ROOT = Path(__file__).resolve().parent.parent
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 CACHE_PATH = ROOT / "build" / ".audit_cache.json"
 
 #ai: M3 — fallback when a disposable root has no gates.toml; keep it in sync
@@ -55,13 +55,13 @@ PROFILE_ENV_KEYS = (
 GATE_ENV_KEYS = (
     "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "TZ", "LANG",
     "LC_ALL", "LC_CTYPE", "PYTHONHASHSEED", "PYTHONPATH", "VIRTUAL_ENV",
+    "GALLIUM_DRIVER", "VK_ICD_FILENAMES",
 )
 GATE_ENV_PREFIXES = (
     "GX_", "AUDIT_", "LIBGL_", "MESA_", "__GLX", "__EGL", "NVIDIA_", "AMD_",
 )
 GATE_ENV_IGNORE = (
     "AUDIT_CACHE", "AUDIT_CACHE_DIR", "AUDIT_JOBS", "GX_SCREENSHOT_DIR",
-    "GX_SHOT_FRAME",
 )
 
 
@@ -215,6 +215,15 @@ def environment_digest(environment=None):
             continue
         if key in GATE_ENV_KEYS or key.startswith(GATE_ENV_PREFIXES):
             digest.update(f"{key}={env[key]}\0".encode())
+    #ai: GX-I195 — an alternate settings path must key its contents, not just
+    #   the pathname, because gates measure the effective configuration.
+    settings = env.get("GX_SETTINGS_PATH")
+    if settings:
+        digest.update(b"GX_SETTINGS_CONTENT\0")
+        try:
+            digest.update(Path(settings).read_bytes())
+        except OSError:
+            digest.update(b"<missing>")
     return digest.hexdigest()
 
 
