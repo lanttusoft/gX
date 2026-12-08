@@ -25,6 +25,8 @@ LIGHTS_HEADER = ROOT / "src/tools/gfx/lights_panel.h"
 LIGHTS_SOURCE = ROOT / "src/tools/gfx/lights_panel.cpp"
 DEBUG_HEADER = ROOT / "src/tools/gfx/debug_panel.h"
 DEBUG_SOURCE = ROOT / "src/tools/gfx/debug_panel.cpp"
+ANIM_HEADER = ROOT / "src/tools/gfx/animation_panel.h"
+ANIM_SOURCE = ROOT / "src/tools/gfx/animation_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -46,6 +48,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.lights_source = LIGHTS_SOURCE.read_text()
         cls.debug_header = DEBUG_HEADER.read_text()
         cls.debug_source = DEBUG_SOURCE.read_text()
+        cls.anim_header = ANIM_HEADER.read_text()
+        cls.anim_source = ANIM_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -138,6 +142,19 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("debug_panel.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("debug_panel.cpp", sources)
+
+    def test_animation_panel_lives_in_its_own_unit(self):
+        self.assertIn('#include "animation_panel.h"', self.editor)
+        self.assertNotIn("gfx_model_animation_timeline", self.editor)
+        self.assertNotIn("gfx_model_animation_neighbor_key", self.editor)
+        for token in ("gfx_editor_animation_panel",
+                      "GfxAnimationPanelContext", "RigBone", "ItemRect"):
+            self.assertIn(token, self.anim_header)
+            self.assertIn(token, self.anim_source)
+        self.assertIn("src/tools/gfx/animation_panel.cpp", self.cmake)
+        self.assertIn("animation_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("animation_panel.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)
