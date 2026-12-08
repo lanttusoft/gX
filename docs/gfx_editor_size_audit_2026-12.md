@@ -79,6 +79,8 @@ code).
    editor to `model_orbit_panel.cpp`; `3b62fb0` moved the material
    preset/browser and map tuning to `model_material_panel.cpp`; `ed6bcf4`
    moved model surface/reflection authoring to `model_surface_panel.cpp`.
+   `58dfad3` moved the material-overrides editor to
+   `model_overrides_panel.cpp`.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
    **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
    CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
@@ -167,6 +169,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
   `model_surface_panel.cpp`; payload 4,180,399 B (13,905 B headroom), BSS
   2,687,840 B (17,160 B headroom). `+704 B` payload / `+96 B` BSS for the
   reflection-service context.
+- `58dfad3`: model overrides panel split into `model_overrides_panel.cpp`;
+  payload 4,180,879 B (13,425 B headroom), BSS 2,687,968 B (17,032 B
+  headroom). `+480 B` payload / `+128 B` BSS for the asset-service context.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
