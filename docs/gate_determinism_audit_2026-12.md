@@ -87,8 +87,7 @@ provenance remain open.
 
 ### D3 — matrix retry/replay and scratch scope
 
-Status: fixed for `gfx_feature_matrix`; the shared GUI/temporal roots remain
-open.
+Status: fixed.
 
 `scripts/gfx_feature_matrix.py` captures the first pass inside a private
 default-settings scope, but size/verdict retries run after that scope exits,
@@ -110,9 +109,14 @@ captures or controls. Captures, size/verdict retries and replay commands all
 name the same deliberately missing `settings.json` fixture inside that run
 directory; the report records the run directory and the missing seed. A
 stale artifact from an earlier run can no longer satisfy a missing capture.
-The quick matrix and full matrix pass. `gui-matrix`/`gui-quick`
-(`scripts/gui_audit.py`) and the temporal burst root still need the same
-treatment.
+The quick matrix and full matrix pass.
+
+Extended (`a2c1bb2`): `gui_audit.py` and `gfx_temporal_check.py` use the
+shared `audit.fresh_output_root()` helper, so the GUI report and temporal
+bursts are private per invocation and temporal can no longer delete another
+run's label directories. The GUI matrix (18/18) and temporal gate pass; the
+full matrix remains green. Per-run evidence is retained under the disposable
+scratch roots; pruning/retention remains under the disk-budget workstream.
 
 ### D4 — cached summaries do not key the effective capture
 
@@ -257,6 +261,9 @@ the controls still fail before revisiting either floor.
 
 ## Fix log
 
+- `a2c1bb2`: GUI matrix and temporal gate use private run directories via
+  `audit.fresh_output_root()`; GUI 18/18, temporal PASS, full matrix 26/26 in
+  490.2 s.
 - `9185f4a`: matrix runs use private `run-*` directories; captures, retries
   and replay commands share one missing settings fixture; the report records
   the run and seed; quick and full matrices pass (26/26, 485.2 s).
