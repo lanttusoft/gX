@@ -269,6 +269,10 @@ Start here:
 - [Local diagnostics report](diagnostics.md) — local-only quick machine and
   engine report, anonymous default, explicit identifier opt-in and no upload.
 - [Gate memory and audit/test unification](gate_memory.md)
+<!-- //ai: GX-I195 report-only determinism audit; slice 1 fixed. -->
+- [Gate determinism audit — December 2026](gate_determinism_audit_2026-12.md) —
+  read-only input/provenance audit; the `consolePRISM1` cartridge drift is
+  fixed, launch-boundary and cache-key gaps remain (GX-I195).
 - [gX error handling](error_handling.md)
 - [gX error hints — every error carries its recipe](error_hints.md)
 - [Hardware requirements](hardware.md)

@@ -212,15 +212,18 @@ the typed row layer and the GFX panels follow the same ownership rule.
   4,185,967 B (8,337 B headroom), BSS 2,688,576 B (16,424 B headroom).
   `+448 B` payload / `+96 B` BSS; picker/layout/snapshot gates pass.
 - `89414f6`: Reflect lab split into `reflect_panel.cpp`; payload unchanged
-  at 4,185,967 B, BSS unchanged. The full matrix reports **25/26** because
-  `console-cartridge` fails its diffraction pixel-count check; the same
-  failure reproduces with the split stashed, so it is environmental/
-  pre-existing, not this module.
+  at 4,185,967 B, BSS unchanged. The matrix at this commit was **25/26**
+  because `console-cartridge` missed its diffraction pixel count; the same
+  failure reproduced with the split stashed, so it was not this module.
+- `754e4ec`: cartridge gate pinned to the private console fixture; payload
+  unchanged. The miss was `consolePRISM1` input drift, not the Reflect split:
+  PRISM on changed 0.137% of pixels, PRISM off 0.222%, against the 0.2%
+  floor. Full matrix restored to **26/26** (484.9 s).
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
 
-Two Makefile-only focused gates (not in `gates.toml`) are pre-existing,
+Three Makefile-only focused gates (not in `gates.toml`) are pre-existing,
 threshold-marginal failures and reproduce with the Release-only fixture gates
 removed:
 
@@ -230,10 +233,6 @@ removed:
   stages pass.
 - `gfx-primitive-check`: frame delta 0.900 against a 1.0 floor, while all
   primitive generation/trace checks pass.
-- `console-cartridge` (matrix gate): diffraction changed too few pixels.
-  Reproduces with the Reflect split stashed; the Y2K scene screenshot still
-  renders, so treat as an environmental/pre-existing calibration issue and
-  rerun on a clean host before treating the matrix as green.
 - `gfx-raymarch-depth-check`: the front/axial visibility oracle reports
   holes 1.0 against a 0.01 cap. It reproduces on the pre-split baseline with
   the same case and numbers, so it is not a regression from the panel split.

@@ -1,0 +1,243 @@
+# Gate determinism audit — December 2026
+
+<!-- [ai: GPT-6.2 Sol read-only audit; maintainer review pending.] -->
+
+Read-only audit of the gate harness and the visual oracles it feeds. The
+audit inspected source, the Makefile/gate manifest and retained evidence,
+recomputed image metrics from the commit-time PNGs, and probed environment
+construction with a mocked subprocess. It ran no GPU/display gates and
+changed no repository files.
+
+## Result
+
+No P0 and no same-input product nondeterminism were established. The
+confirmed finding is gate input drift: one matrix gate measured a product
+feature through an undeclared user setting. Three further P1s are
+source-confirmed harness gaps (launch-boundary cleaning, retry/replay scope,
+cache-key coverage). The two long-standing Makefile-only visual failures
+remain unproven as environmental: the retained evidence does not separate
+fixture sensitivity from a real regression.
+
+## P1 findings
+
+### D1 — `console-cartridge` measured diffraction through PRISM-1
+
+Status: fixed (see [Fix log](#fix-log)).
+
+`scripts/cartridge_check.py` pins TAA off and diffraction explicitly, but
+copied the worktree settings file through `audit.settings_preserved()`.
+`consolePRISM1` is an ignored user setting; PRISM applies RGB565/Bayer
+quantization and scanline/triad gains downstream of the console resolve
+(`src/settings.c:610-630`, `src/renderer/renderer.c:806-850`,
+`resources/shader/gfx_prism1.frag:43-67`). That intentionally changes which
+diffraction pixels cross the gate's per-pixel cut.
+
+Measured on 1024x768, 120 frames, shot 100, TAA off, fixed dt:
+
+| Settings | `GX_CONSOLE_PRISM` | Mean delta | Max | Changed > 8 | Verdict |
+|---|---|---|---|---|---|
+| user (`consolePRISM1=1`) | 1 | 0.1076 | 65 | 0.136693% | FAIL (floor 0.2%) |
+| user | 0 | 0.1343 | 72 | 0.222397% | PASS |
+| clean | 1 | 0.1076 | 65 | 0.136693% | FAIL |
+| clean | 0 | 0.1343 | 72 | 0.222397% | PASS |
+
+The four actual failing gate pairs, including the sequential retry and the
+run with the Reflect split stashed, decoded to identical images: 1,074 px /
+0.136566%, mean 0.107686, max 64. Diffraction was present in both arms; the
+gate was not measuring a disabled effect.
+
+The smallest fix is the private console fixture plus explicit env pins at
+the final launch boundary. Keep every floor. `console-prism` already owns
+the PRISM-1 route; if diffraction under PRISM or SSAA becomes a requirement,
+add a named arm rather than widening this threshold.
+
+### D2 — the shared launch path can undo `clean=True`
+
+Status: open.
+
+`scripts/audit_common.py:78-85,245-281,284-299` has two cleaning layers.
+`scene_env(clean=True)` strips ambient hooks, but many probes then pass the
+result to `run_scene(...)`, whose default `clean=False` calls `scene_env`
+again. That second call starts from the ambient environment, so any key the
+first pass removed is reintroduced. A mocked-child probe regained
+`GX_CONSOLE_PRISM`, `GX_SHOT_FRAME` and other stripped hooks. With final
+`clean=True`, the prefix filter still let `GX_CARTRIDGE_DIFFRACTION`,
+`GX_RT_DUMP_FRAME`, `GX_GFX_PRESET_LOAD` and `GALLIUM_DRIVER` survive.
+
+`scripts/console_ssaa_check.py:65-77` only sets `GX_CONSOLE_SSAA=1` in the
+positive arm, so a contaminated baseline can compare SSAA against SSAA.
+`scripts/gfx_shader_reload_check.py:35-49` and
+`scripts/raymarch_reload_check.py:31-47` use the two-step form.
+
+Fix direction: construct the child environment once from a small host
+allowlist plus explicit arm inputs; make a prebuilt `scene_env` authoritative
+when passed to `run_scene`; clean at the final boundary; set SSAA `0`/`1` in
+the performance arms; assert the effective render extents in both.
+
+### D3 — matrix retry/replay and scratch scope
+
+Status: open.
+
+`scripts/gfx_feature_matrix.py` captures the first pass inside a private
+default-settings scope, but size/verdict retries run after that scope exits,
+and replay commands are built outside it. Both entry points write fixed
+filenames under `/tmp/opencode/fmatrix`; a concurrent run can replace them.
+The verdict accepts a path that exists even when `capture_results` reports a
+miss. `gui-matrix`/`gui-quick` share a fixed publication root
+(`scripts/gui_audit.py`), and `temporal` can delete another run's bursts
+(`scripts/gfx_temporal_check.py`).
+
+Fix direction: one private run directory per invocation below `GX_SCRATCH`;
+consume only current-run successful captures; keep the same fixture for
+capture, retry and replay; retry a matched A/B when the control could have
+drifted.
+
+### D4 — cached summaries do not key the effective capture
+
+Status: open.
+
+`scripts/gfx_feature_matrix.py` accepts ambient `GX_SHOT_FRAME`, while
+`scripts/audit_cache.py:52-65,209-218` excludes it from the environment
+digest. A `GX_SHOT_FRAME` change or `GALLIUM_DRIVER` change did not change
+the digest in the probe. An alternate `GX_SETTINGS_PATH` hashes the pathname,
+not its contents. `scripts/audit_summary.py` keys before child setup, and its
+JSON omits the resolved arm inputs.
+
+The default local settings file is incidentally hashed through `resources/`,
+so this did not cause the cartridge failure. The full `check-gpu` lane also
+uses `--no-cache`. Fix direction: key reuse on a resolved input record
+(settings content, effective overrides, seed, frame, backend identity); bypass
+result caching when those inputs cannot be resolved.
+
+### D5 — camera-render and primitive failures remain unproven
+
+Status: open, outside the 26-gate matrix.
+
+`docs/gfx_editor_size_audit_2026-12.md` records camera reference mean 6.533
+and other-camera mean 24.737, a 3.79x contrast against a required 4x;
+primitive mean 0.900 against a 1.0 floor while generation/trace checks
+passed. `scripts/gfx_camera_render_check.py` compares different capture
+paths with an acknowledged overlay/temporal mismatch.
+`scripts/gfx_primitive_check.py` compares whole frames under copied
+settings. The retained report does not establish either failure as purely
+environmental.
+
+Fix direction: match camera sample stage, frame and scene ROI, retaining
+both positive and wrong-camera controls. For primitives, pin the fixture and
+measure the traced scene viewport, retaining the generation checks. Verify
+the controls still fail before revisiting either floor.
+
+## P2 findings
+
+- GUI pixel/layout gates inherit settings and apply absolute ROIs without
+  verifying the actual framebuffer size: `scripts/gui_theme_check.py`
+  (2.0 theme delta, no fixed timestep), `scripts/gui_audit.py` (historical
+  17/18 time-phase flake, already pins dt),
+  `scripts/gui_effect_contrast_check.py` (AA 4.5 on absolute ROIs),
+  `scripts/gfx_dock_layout_check.py` (absolute geometry and luma bands),
+  `scripts/gfx_scene_smoke.py` (luma floors without a settings fixture).
+  Hidden windows still undergo monitor-fit (`src/main_load.c`), and ImGui has
+  a framebuffer scale (`src/tools/imgui/rlImGui.cpp`). Pin settings, logical
+  size, dt and declared UI scale; verify the framebuffer before applying a
+  fixed ROI.
+- `scripts/taa_resolve_acceptance_check.py` is a frame/state oracle, while
+  `scripts/gfx_draw_acceptance_check.py` also checks `<1e-6` parity and
+  selects dumps by filename. Require the current producer's exact
+  frame/path/extent for each dump; keep the rejection arms.
+- Engine RNG defaults to wall time (`src/common/random.c:38-52`). The matrix
+  seed is only for Python camera vantages, and neither the matrix base env
+  nor `scripts/gfx_battle_check.py` supplies an engine seed. `temporal`
+  already pins seed 1337 and fixed dt. Pin engine and effect seeds
+  separately.
+- Ordinary captures inherit a shared shader cache. `shader-cache`
+  intentionally sequences cold/warm/corrupt/recovered runs, but its fixed
+  root can collide with another invocation. Disable app shader caching for
+  ordinary correctness arms or give each run a private declared cache.
+- Product watches use second-resolution mtimes and retry timing
+  (`src/common/shader_compiler.c`). Console timestamps are real local time
+  and can appear in slot labels (`src/gui/console_state.c:127-135`); PNG
+  selection uses mtime. Pin `TZ`/locale for parsed evidence, normalize
+  intentional timestamps and use captured-frame markers.
+- Bounded preset listings take backend enumeration order
+  (`src/wrappers/file.c`); GFX sorts several visible lists after collection.
+  No verdict was reproduced that depends on enumeration order. Use named
+  assets or sort before truncation where order matters.
+
+## Where explicit arms belong
+
+- Console output: keep cartridge diffraction on the 320x240 Soft, Max,
+  4x MSAA, TAA/PRISM/grain/SSAA-off fixture. Keep PRISM's scanline band
+  1.15-1.9, RGB565 level bounds and exact repeat on its sharp fixture. Grain
+  owns its flat-field gain and frame-animation control; SSAA owns
+  320x240 vs 640x480->320x240, visible delta and high-frequency ratio. Add a
+  named diffraction-under-PRISM/SSAA arm only if that becomes a requirement.
+- TAA, quality and filtering: `gfx_temporal_check.py` already separates
+  static, spin, Y2K, frame rate and velocity fallback; retain those budgets.
+  Keep the provoked DOF fixture (0.0024 at default focal range vs 0.0319 at
+  the tested range against a 0.005 floor). Keep filter-preset policy
+  coverage and hold quality fixed in a separate filter-only arm.
+- UI scale and performance: keep 100/125/150/175% text-fit arms and bind
+  contrast ROIs to the declared scale. Keep PRISM/SSAA timing separate from
+  deterministic pixel checks; run timing arms serially with matched warmup
+  and alternating A/B order.
+
+## Minimal determinism contract
+
+1. Declare inputs per arm: scene, argv, binary/build identity, fixture ID and
+   SHA-256 of exact settings seed bytes (or an explicit `missing` sentinel),
+   effective key settings and an applied non-secret environment allowlist.
+   Never publish raw user settings or the full environment.
+2. Prove capture identity: engine/effect seeds, fixed timestep, requested and
+   actual rendered frame, readiness mode, capture stage, extent and pixel
+   hash. A requested frame number alone is insufficient; the capture path
+   reads a previously presented frame and can defer or take a wall-clock
+   escape.
+3. Record the backend and isolate writable state: actual renderer/driver/API,
+   hidden/onscreen mode, logical window, framebuffer, monitor bounds, DPI,
+   app shader-cache mode, driver-cache policy and reload policy. Use fresh
+   scratch per run, attempt and arm; share save/cache state only between
+   explicitly ordered steps of one test.
+4. Use one input record for execution, replay and caching. Pin the fixture
+   once and reuse it across both arms and retries. Keep both attempt verdicts
+   and artifact identities. Exact pixel repeats apply within the declared
+   backend/profile; cross-driver acceptance keeps its numerical or
+   route-specific assertions.
+
+## Recommended slices
+
+1. Fix `console-cartridge` locally. Keep the floors; verify the pinned
+   fixture with PRISM enabled in the user file and with conflicting ambient
+   hooks. Reuse the recorded failure and the existing console-fixture
+   precedent.
+2. Fix the launch boundary and capture provenance. Start with matrix
+   retry/replay and scratch isolation, then TAA/draw acceptance and the
+   console performance baselines. Apply the same launch contract to focused
+   Make targets and matrix dispatch.
+3. Add a CPU-only contract test to the existing CPU runner. Mock the engine
+   subprocess; poison ambient hooks, settings paths, prior artifacts and
+   cache state. Assert matched resolved A/B/retry inputs, distinct run
+   directories, failure on missing or wrong-frame artifacts, and cache
+   invalidation when settings content, seed, frame or backend changes.
+   Include a synthetic no-op A/B that must fail the current cartridge metric.
+   This tests the harness without standing in for GPU validation.
+4. Migrate high-risk visual fixtures first: camera-render, primitive, GUI
+   contrast and fixed-ROI gates; address filename ordering, save labels and
+   locale where they enter a verdict.
+
+## Fix log
+
+- `754e4ec`: `console-cartridge` now uses `audit.console_settings()` and pins
+  `GX_CONSOLE_PRISM`, `GX_CONSOLE_GRAIN` and `GX_CONSOLE_SSAA` to `0` at the
+  launch boundary. All diffraction floors are unchanged; a failure now
+  prints the changed-pixel percentage. Verified with the local user settings
+  and with an ambient `GX_CONSOLE_PRISM=1` hook. Full matrix restored to
+  26/26 in 484.9 s.
+
+## Evidence
+
+- Retained PRISM isolation captures:
+  `.git/gx-workstreams/rescue-20261208T160608Z-cartridge-prism-determinism/`.
+- Retained matrix failure and baseline reproductions:
+  `.git/gx-workstreams/rescue-20261208T160141Z-reflect-panel/`.
+- Retained cartridge gate PNGs: `/tmp/opencode/run_j1m8ezps`,
+  `/tmp/opencode/run_81x_yj53`.
