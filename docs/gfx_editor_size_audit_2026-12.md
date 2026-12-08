@@ -88,7 +88,9 @@ code).
    procedural texture/material-set panel to `texture_panel.cpp`; `49ea19c`
    moved model detail maps and 3D text to `model_text_panel.cpp`; `d67410e`
    moved the live scene audit to `scene_audit.cpp`; `d5ef88a` moved the
-   remaining model material/normal section into `model_material_panel.cpp`.
+   remaining model material/normal section into `model_material_panel.cpp`;
+   `248f1f3` moved the model selector/transform inspector to
+   `model_inspector_panel.cpp`.
 4. `gfx_editor_lights.cpp` — lights/render labs, CSM, point lights.
    **Landed early** as `lights_panel.cpp` in `391b89f`: heap lights, shadow/
    CSM controls and motion-path authoring behind `GfxLightsPanelContext`.
@@ -205,6 +207,9 @@ the typed row layer and the GFX panels follow the same ownership rule.
 - `d5ef88a`: model material/normal section moved into the material module;
   payload 4,185,519 B (8,785 B headroom), BSS 2,688,480 B (16,520 B
   headroom). `+224 B` payload / `+64 B` BSS; material and editor gates pass.
+- `248f1f3`: model inspector split into `model_inspector_panel.cpp`; payload
+  4,185,967 B (8,337 B headroom), BSS 2,688,576 B (16,424 B headroom).
+  `+448 B` payload / `+96 B` BSS; picker/layout/snapshot gates pass.
 - `-Oz` trial: no measurable payload change on `gfx_editor.cpp`; reverted.
 
 ## Open gate issue
