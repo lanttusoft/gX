@@ -154,16 +154,18 @@ class ProvenanceTests(unittest.TestCase):
             second = audit_cache.settings_seed_digest(
                 {"GX_SETTINGS_PATH": str(path)})
             self.assertNotEqual(first, second)
-            self.assertEqual(audit_cache.settings_seed_digest({}), "default")
+            self.assertEqual(audit_cache.settings_seed_digest({}), "unset")
             self.assertEqual(audit_cache.settings_seed_digest(
                 {"GX_SETTINGS_PATH": str(path) + ".missing"}), "missing")
 
-    def test_resolved_environment_excludes_scheduler_state(self):
-        resolved = audit_cache.resolved_environment({
+    def test_published_environment_is_a_literal_allowlist(self):
+        resolved = audit_cache.published_environment({
             "GX_SHOT_FRAME": "120", "DISPLAY": ":1",
             "AUDIT_JOBS": "4", "HOME": "/home/user",
+            "GX_SECRET_TOKEN": "private",
         })
         self.assertEqual(resolved, {"GX_SHOT_FRAME": "120", "DISPLAY": ":1"})
+        self.assertNotIn("GX_SECRET_TOKEN", resolved)
 
 
 class CapturePoolFingerprintTests(unittest.TestCase):

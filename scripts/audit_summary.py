@@ -194,10 +194,24 @@ def main():
         if use_gate_cache:
             entry = audit_cache.lookup(cache, name, key)
             if entry:
-                return {"gate": name, "ok": True, "status": "PASS",
-                        "seconds": 0.0,
-                        "verdict": f"{entry['verdict']} (cached)",
-                        "cached": True}
+                cached = {
+                    "gate": name, "ok": True, "status": "PASS",
+                    "seconds": 0.0,
+                    "verdict": f"{entry['verdict']} (cached)",
+                    "cached": True, "provenance_source": "cache",
+                    "cache_key": key,
+                    "parent_settings_seed":
+                        audit_cache.settings_seed_digest(environment),
+                    "host_hardware": audit_cache.hardware_digest(),
+                    "published_env":
+                        audit_cache.published_environment(environment),
+                    "cached_when": entry.get("when"),
+                }
+                parts = entry.get("parts")
+                if isinstance(parts, dict):
+                    cached["dispatcher_env_digest"] = parts.get("env")
+                    cached["host_hardware"] = parts.get("hardware")
+                return cached
             if args.explain:
                 print(f"{name:20s} run ({audit_cache.explain(cache, name, parts)})",
                       flush=True)
@@ -244,12 +258,15 @@ def main():
             audit_cache.store(cache, name, key, seconds, verdict, script, parts)
         record = {"gate": name, "ok": ok, "status": status,
                   "seconds": seconds, "verdict": verdict,
-                  "settings_seed": audit_cache.settings_seed_digest(environment),
-                  "hardware": audit_cache.hardware_digest(),
-                  "resolved_env": audit_cache.resolved_environment(environment)}
+                  "provenance_source": "dispatcher",
+                  "parent_settings_seed":
+                      audit_cache.settings_seed_digest(environment),
+                  "host_hardware": audit_cache.hardware_digest(),
+                  "published_env":
+                      audit_cache.published_environment(environment)}
         if use_gate_cache:
             record["cache_key"] = key
-            record["env_digest"] = parts["env"]
+            record["dispatcher_env_digest"] = parts["env"]
         if scratch:
             record["scratch"] = scratch
         return record

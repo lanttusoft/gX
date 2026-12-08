@@ -206,31 +206,44 @@ def _probe(command):
     return result.stdout.strip()
 
 
-#ai: GX-I195 — the summary needs the effective settings seed and the
-#   allowlisted environment, not just the opaque key digest.
+#ai: GX-I195 — the summary needs the dispatcher's settings seed, not a claim
+#   about what the engine may read from resources/settings.json.
 def settings_seed_digest(environment=None):
     env = os.environ if environment is None else environment
     settings = env.get("GX_SETTINGS_PATH")
     if not settings:
-        return "default"
+        return "unset"
     try:
         return hashlib.sha256(Path(settings).read_bytes()).hexdigest()
     except OSError:
         return "missing"
 
 
-def resolved_environment(environment=None):
-    """Non-secret gate inputs recorded beside the key, never the full env."""
+#ai: GX-I195 — literal publication allowlist; never publish whole GX_/AUDIT_
+#   prefixes or raw settings/cache paths.
+PUBLISHED_ENV_KEYS = (
+    "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "TZ", "LANG",
+    "LC_ALL", "LC_CTYPE", "PYTHONHASHSEED", "VIRTUAL_ENV", "GALLIUM_DRIVER",
+    "VK_ICD_FILENAMES", "GX_SHOT_FRAME", "GX_FIXED_DT", "GX_FRAMES",
+    "GX_UI_LEVEL", "GX_AUDIT_WINDOW", "GX_AUDIT_ONSCREEN",
+    "GX_CONSOLE_PRISM", "GX_CONSOLE_SSAA", "GX_CONSOLE_GRAIN", "GX_T_TAA",
+    "GX_T_MSAA", "GX_GFX_RAYMARCH_DEPTH", "GX_RAYMARCH_DEPTH_TEST",
+    "GX_CARTRIDGE_DIFFRACTION",
+)
+
+
+def published_environment(environment=None):
+    """Safe, literal subset published beside the dispatcher key."""
     env = os.environ if environment is None else environment
-    resolved = {}
-    for key in sorted(env):
-        if key in GATE_ENV_IGNORE:
-            continue
-        if key in GATE_ENV_KEYS or key.startswith(GATE_ENV_PREFIXES):
-            resolved[key] = env[key]
-    if "GX_SETTINGS_PATH" in resolved:
+    resolved = {key: env[key] for key in PUBLISHED_ENV_KEYS if key in env}
+    if "GX_SETTINGS_PATH" in env:
         resolved["GX_SETTINGS_PATH_SHA256"] = settings_seed_digest(env)
     return resolved
+
+
+def resolved_environment(environment=None):
+    """Backward-compatible alias; use published_environment in new code."""
+    return published_environment(environment)
 
 
 def environment_digest(environment=None):
