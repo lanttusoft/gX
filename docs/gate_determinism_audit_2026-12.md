@@ -149,9 +149,9 @@ beside the path), and `cache_key`/`env_digest` for cached gates. A stored
 verdict is now traceable to the effective capture inputs without publishing
 the full process environment. The full matrix remains green.
 
-### D5 — camera-render and primitive failures are metric/calibration drift
+### D5 — camera-render and primitive gate calibration
 
-Status: diagnosed, outside the 26-gate matrix; no threshold change.
+Status: fixed.
 
 `docs/gfx_editor_size_audit_2026-12.md` records camera reference mean 6.533
 and other-camera mean 24.737, a 3.79x contrast against a required 4x;
@@ -184,6 +184,17 @@ measure the traced scene ROI (or a changed-pixel fraction) with a calibrated
 floor, retaining the generation checks. Verify the controls still fail before
 revisiting either threshold; do not widen the 4.0 contrast or 1.0 mean floor
 without that evidence.
+
+Fixed (`29d4925`): the camera reference now hides the shortcut footer along
+with the side panels, matching the overlay-free render. The reference mean
+drops from 6.533 to 4.37 while the other camera stays at 24.737, a 5.66x
+contrast; the 4x rule and both absolute bands are unchanged. The primitive
+gate captures the focus-mode scene crop and replaces the panel-diluted mean
+with a changed-pixel floor (0.5% above a 10-level cut) plus a visible-max
+control (32): measured 1.04% changed and max 103, with all three primitive
+generation traces retained. Display-free contracts pin the synthetic no-op,
+a visible patch, a sub-visible patch and the scene stage; both focused gates
+and the full matrix pass.
 
 ## P2 findings
 
@@ -284,6 +295,10 @@ without that evidence.
 
 ## Fix log
 
+- `29d4925`: camera reference hides the shortcut footer (reference 4.37,
+  other 24.74, 5.66x); primitives measure the focus-mode scene crop by
+  changed pixels (1.04%, max 103). Both focused gates and the full matrix
+  pass (26/26, 500.5 s).
 - D5 diagnostic (2026-12-08): both gates reproduce with engine-default
   settings; primitives change 1.37% of viewport pixels but average 0.900 over
   panel-heavy crops; the camera gate passes both absolute bands but misses
@@ -321,3 +336,5 @@ without that evidence.
   `/tmp/opencode/run_81x_yj53`.
 - D5 clean-settings diagnostics and primitive captures:
   `.git/gx-workstreams/rescue-20261208T174207Z-d5-diagnostic/`.
+- D5 calibrated gate logs: `/tmp/opencode/camera-render-calibrated.log`,
+  `/tmp/opencode/primitive-calibrated.log`.

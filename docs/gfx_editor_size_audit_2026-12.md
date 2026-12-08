@@ -223,22 +223,23 @@ the typed row layer and the GFX panels follow the same ownership rule.
 
 ## Open gate issue
 
-Three Makefile-only focused gates (not in `gates.toml`) are pre-existing,
-threshold-marginal failures and reproduce with the Release-only fixture gates
-removed:
+The two previously failing Makefile-only visual gates were recalibrated on
+2026-12-08 (`29d4925`) without widening their admission rules:
 
-- `gfx-camera-render-check`: final reference-view comparison mean 6.533,
-  outlier fraction 0.040, other-camera delta 24.737; the 4x contrast rule
-  needs the matching view to be at least 4x closer. The camera-drag functional
-  stages pass.
-- `gfx-primitive-check`: frame delta 0.900 against a 1.0 floor, while all
-  primitive generation/trace checks pass.
+- `gfx-camera-render-check`: the reference capture now hides the shortcut
+  footer along with the side panels, matching the overlay-free render. The
+  reference mean is 4.37 and the other camera is 24.737 (5.66x against the
+  unchanged 4x rule); both absolute bands pass.
+- `gfx-primitive-check`: the gate now measures the focus-mode scene crop by
+  changed pixels (1.04% above the 10-level cut, max 103) against a 0.5% floor
+  and a visible-max control, with all three primitive generation traces
+  retained.
+
+One Makefile-only focused gate remains:
+
 - `gfx-raymarch-depth-check`: the front/axial visibility oracle reports
   holes 1.0 against a 0.01 cap. It reproduces on the pre-split baseline with
   the same case and numbers, so it is not a regression from the panel split.
-
-Reconcile the reference tolerance/scene baseline and the primitive capture ROI
-separately.
 
 ## Evidence
 
