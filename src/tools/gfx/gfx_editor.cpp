@@ -69,6 +69,7 @@
     #include "animation_panel.h"
     #include "model_orbit_panel.h"
     #include "model_material_panel.h"
+    #include "model_surface_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -6808,229 +6809,7 @@ static gX_I0 gfx_model_surface_tier_trace(gX_I0) {
 }
 
 //opencode: isolate model surface authoring from the long model/material inspector.
-static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
-    gfx_model_selection_sync(gfx);
-    //ai: trace allowed sections even before a model is selected, so the Basic
-    //   gate can pin the reflection surface without requiring scene input.
-    gX_I1 basicReflection = gfx_ui_domain_section(
-        GX_SETTINGS_UI_DOMAIN_MATERIALS, (const gX_I8 *)"reflection_basic",
-        GX_SETTINGS_UI_BASIC);
-    gX_I1 advancedReflection = gfx_ui_domain_section(
-        GX_SETTINGS_UI_DOMAIN_MATERIALS, (const gX_I8 *)"reflection_advanced",
-        GX_SETTINGS_UI_ADVANCED);
-    gX_I1 surfaceAdvanced = gfx_ui_domain_section(
-        GX_SETTINGS_UI_DOMAIN_MATERIALS, (const gX_I8 *)"surface_advanced",
-        GX_SETTINGS_UI_ADVANCED);
-    gX_RendererGFX_Model *model = gfx_model_at(gfx, s_selModel);
-    if (!model) {
-        ImGui::TextDisabled("Select a model in the Scene panel to edit its surface.");
-        return;
-    }
-    ImGui::TextDisabled("Surface controls for %d: %s", s_selModel,
-        gfx_model_basename(model->path));
-    const gX_I8 *reflectTrace = getenv("GX_GFX_REFLECT_TRACE");
-    const gX_I8 *reflectFocus = getenv("GX_GFX_REFLECT_FOCUS");
-    static const gX_I8 *reflectionModes[] = {
-        "Off (plain object)", "Environment", "Planar + SSR", "Planar only",
-        "Curved + SSR", "Curved only", "SSR only", "Environment + SSR"};
-    //ai: Basic exposes one owner plus its fallback; the eight-way matrix stays Advanced.
-    static const gX_I8 *basicReflectionModes[] = {
-        "None", "Environment", "Planar mirror", "Screen-space"};
-    //ai: Screen-space maps to SSR-only; direct environment is not additive.
-    static const gX_I32 basicReflectionValues[] = {0, 1, 3, 6};
-    int reflectionMode = gfx_model_reflection_mode(model);
-    gX_I32 basicReflectionIndex = -1;
-    for (gX_I32 bi = 0; bi < 4; bi++)
-        if (basicReflectionValues[bi] == reflectionMode)
-            basicReflectionIndex = bi;
-    if (reflectFocus && reflectFocus[0] && reflectFocus[0] != '0'
-        && maindata.frameCount <= 30)
-        ImGui::SetScrollHereY(0.0f);
-    if (basicReflection && !advancedReflection) {
-        ImGui::BeginDisabled(!model->loaded);
-        if (ImGui::BeginCombo("reflection", basicReflectionIndex >= 0
-                ? basicReflectionModes[basicReflectionIndex]
-                : "Advanced mode active")) {
-            for (gX_I32 bi = 0; bi < 4; bi++) {
-                if (ImGui::Selectable(basicReflectionModes[bi],
-                        bi == basicReflectionIndex))
-                    gfx_model_reflection_mode_set(gfx, model,
-                        basicReflectionValues[bi]);
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::EndDisabled();
-        //ai: the Basic gate pins this selector's presence and its rect.
-        if (reflectTrace && reflectTrace[0] && reflectTrace[0] != '0'
-            && (ImGui::GetFrameCount() % 30u) == 0u) {
-            ImVec2 tmin = ImGui::GetItemRectMin();
-            ImVec2 tmax = ImGui::GetItemRectMax();
-            gX_TraceLog(gX_LOG_INFO,
-                "GFX_REFLECT_BASIC_MODE: rect=(%.0f,%.0f,%.0f,%.0f)",
-                tmin.x, tmin.y, tmax.x, tmax.y);
-        }
-        if (basicReflectionIndex < 0)
-            gfx_text_disabled_wrapped(
-                "An Advanced reflection mode is active. Choose a Basic mode to simplify this surface.");
-        gfx_text_disabled_wrapped(
-            "Planar uses an exact mirror; Screen-space falls back to Environment on a miss.");
-        if (!model->loaded)
-            ImGui::TextDisabled("Reflection modes require a loaded model mesh.");
-        gfx_model_reflection_warnings(gfx, model, reflectionMode);
-        ImGui::BeginDisabled(!model->loaded);
-        if (ImGui::Button("Make planar mirror", ImVec2(-FLT_MIN, 0.0f)))
-            gfx_model_make_planar_mirror(gfx, model);
-        ImGui::EndDisabled();
-    }
-    if (advancedReflection) {
-        gX_I1 excludeFromPlanarCapture = model->params.excludeFromPlanarCapture ? 1 : 0;
-        if (ImGui::Checkbox("exclude from planar capture", (bool *)&excludeFromPlanarCapture)) {
-            model->params.excludeFromPlanarCapture = excludeFromPlanarCapture;
-            gX_RendererGFX_TAA_Reset(gfx);
-        }
-        gfx_text_disabled_wrapped(
-            "Use on backing geometry that occludes the mirror view.");
-        ImGui::BeginDisabled(!model->loaded);
-        if (ImGui::BeginCombo("reflection mode", reflectionModes[reflectionMode])) {
-            for (gX_I32 mi = 0; mi < 8; mi++) {
-                if (ImGui::Selectable(reflectionModes[mi], mi == reflectionMode))
-                    gfx_model_reflection_mode_set(gfx, model, mi);
-                if (reflectTrace && reflectTrace[0] && reflectTrace[0] != '0'
-                    && (ImGui::GetFrameCount() % 30u) == 0u) {
-                    ImVec2 tmin = ImGui::GetItemRectMin();
-                    ImVec2 tmax = ImGui::GetItemRectMax();
-                    gX_TraceLog(gX_LOG_INFO,
-                        "GFX_REFLECT_OPT: name=%s rect=(%.0f,%.0f,%.0f,%.0f)",
-                        reflectionModes[mi], tmin.x, tmin.y, tmax.x, tmax.y);
-                }
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::EndDisabled();
-        //ai: trace the combo before any following widget changes the last-item rect.
-        if (reflectTrace && reflectTrace[0] && reflectTrace[0] != '0'
-            && (ImGui::GetFrameCount() % 30u) == 0u) {
-            ImVec2 tmin = ImGui::GetItemRectMin();
-            ImVec2 tmax = ImGui::GetItemRectMax();
-            gX_TraceLog(gX_LOG_INFO,
-                "GFX_REFLECT_MODE: rect=(%.0f,%.0f,%.0f,%.0f)",
-                tmin.x, tmin.y, tmax.x, tmax.y);
-        }
-        if (model->params.planarReflection) {
-            ImGui::SliderFloat("planar strength",
-                &model->params.planarReflectionStrength, 0.0f, 1.0f, "%.2f");
-            if (ImGui::IsItemDeactivatedAfterEdit())
-                gX_RendererGFX_TAA_Reset(gfx);
-            gfx_text_disabled_wrapped(
-                "0 = the surface's own material, 1 = full planar mirror.");
-        }
-        if (!model->loaded)
-            ImGui::TextDisabled("Reflection modes require a loaded model mesh.");
-        gfx_text_disabled_wrapped(
-            "Off (plain object) disables this model's mirror/SSR reflections; its material settings and other mirrors stay active.");
-        gfx_model_reflection_warnings(gfx, model, reflectionMode);
-        gX_I1 receiveSSR = model->params.receiveSSR ? 1 : 0;
-        if (ImGui::Checkbox("receive SSR (this model)", (bool *)&receiveSSR)) {
-            model->params.receiveSSR = receiveSSR ? 1 : 0;
-            if (receiveSSR) gfx->state.ENABLE_SSR = 1;
-            gX_RendererGFX_TAA_Reset(gfx);
-        }
-        gfx_text_disabled_wrapped(
-            "SSR is a separate global effect; this switch controls reception "
-            "for this model.");
-        if (ImGui::Button("SSR only on this model")) {
-            gfx_model_reflection_mode_set(gfx, model, 6);
-            for (gX_U32 mi = 0; mi < gfx->models.amount; mi++) {
-                if (mi == (gX_U32)s_selModel) continue;
-                gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)mi);
-                if (candidate) candidate->params.receiveSSR = 0;
-            }
-            gfx->state.ENABLE_SSR = 1;
-        }
-        ImGui::BeginDisabled(!model->loaded);
-        if (ImGui::Button("Make planar mirror", ImVec2(-FLT_MIN, 0.0f)))
-            gfx_model_make_planar_mirror(gfx, model);
-        if (ImGui::Button("Generate best-fit plane", ImVec2(-FLT_MIN, 0.0f))) {
-            gfx_model_generate_reflection_plane(model);
-            gX_RendererGFX_TAA_Reset(gfx);
-        }
-        if (ImGui::Button("Flip plane normal", ImVec2(-FLT_MIN, 0.0f))) {
-            gfx_model_reflection_normal_flip(model);
-            gX_RendererGFX_TAA_Reset(gfx);
-        }
-        ImGui::EndDisabled();
-        gfx_text_disabled_wrapped(
-            "Best-fit uses transformed mesh vertices. Flipping the normal "
-            "preserves the plane.");
-        if (s_planarFitModel == s_selModel && s_planarFitRatio >= 0.0f) {
-            ImGui::TextDisabled("Plane fit thickness ratio: %.4f (0 = flat)", s_planarFitRatio);
-            if (s_planarFitRatio > 0.12f)
-                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f),
-                    "This model is volumetric; planar reflection is an approximation.");
-        } else {
-            gfx_text_disabled_wrapped(
-                "Generate a plane to check whether this mesh is flat enough.");
-        }
-        gX_I1 followsModel = model->params.reflectionPlaneFollowsModel ? 1 : 0;
-        if (ImGui::Checkbox("plane follows model rotation", (bool *)&followsModel)) {
-            gfx_model_reflection_plane_follow_set(model, followsModel);
-            gX_RendererGFX_TAA_Reset(gfx);
-        }
-        const gX_I8 *followFocus = getenv("GX_GFX_REFLECT_FOLLOW_FOCUS");
-        if (followFocus && followFocus[0] && followFocus[0] != '0'
-            && maindata.frameCount >= 150)
-            ImGui::SetScrollHereY(0.0f);
-        if (reflectTrace && reflectTrace[0] && reflectTrace[0] != '0'
-            && (ImGui::GetFrameCount() % 30u) == 0u) {
-            ImVec2 tmin = ImGui::GetItemRectMin();
-            ImVec2 tmax = ImGui::GetItemRectMax();
-            gX_TraceLog(gX_LOG_INFO,
-                "GFX_REFLECT_FOLLOW: rect=(%.0f,%.0f,%.0f,%.0f)",
-                tmin.x, tmin.y, tmax.x, tmax.y);
-        }
-        gfx_text_disabled_wrapped(
-            "When enabled, the plane normal is model-local and its origin follows the model position.");
-        ImGui::DragFloat(model->params.reflectionPlaneFollowsModel
-                ? "model-local plane offset" : "world plane distance",
-            &model->params.reflectionPlaneHeight, 0.05f, -100.0f, 100.0f);
-        ImGui::DragFloat3("reflection normal", (float *)&model->params.reflectionNormal, 0.02f, -1.0f, 1.0f);
-        ImGui::DragFloat("wave amplitude", &model->params.waveAmplitude, 0.01f, 0.0f, 2.0f);
-        if (model->params.planarReflection) {
-            static const gX_I8 *pairModes[] = {"Off", "Plane A", "Plane B"};
-            gX_I32 pair = model->params.mirrorPair;
-            if (pair < 0 || pair > 2) pair = 0;
-            if (ImGui::Combo("two-mirror pair", &pair, pairModes, 3))
-                model->params.mirrorPair = pair;
-            gfx_text_disabled_wrapped(
-                "Tag two facing planar mirrors A/B for simultaneous captures; "
-                "each samples the other's history bounce.");
-        }
-    }
-    if (surfaceAdvanced) {
-        gX_I1 doubleSided = model->params.doubleSided ? 1 : 0;
-        if (ImGui::Checkbox("double-sided", (bool *)&doubleSided))
-            model->params.doubleSided = doubleSided ? 1 : 0;
-        gX_I1 flipNormals = model->params.flipNormals ? 1 : 0;
-        if (ImGui::Checkbox("flip normals", (bool *)&flipNormals))
-            model->params.flipNormals = flipNormals ? 1 : 0;
-        gX_I1 gltfColorDecode = model->params.gltfColorDecode ? 1 : 0;
-        if (ImGui::Checkbox("glTF color decode", (bool *)&gltfColorDecode)) {
-            model->params.gltfColorDecode = gltfColorDecode ? 1 : 0;
-            gfx_model_reload(gfx, model);
-        }
-        gfx_text_disabled_wrapped(
-            "Decode glTF base-color and emissive maps from sRGB after reload; "
-            "normal, height, ORM and AO maps stay raw data.");
-        gX_I1 alphaTest = model->params.enableAlphaTest ? 1 : 0;
-        if (ImGui::Checkbox("alpha test", (bool *)&alphaTest)) model->params.enableAlphaTest = alphaTest ? 1 : 0;
-        ImGui::DragFloat("alpha cutoff", &model->params.alphaCutoff, 0.01f, 0.0f, 1.0f);
-        gfx_editor_glass_panel(model, gfx->state.shaderQuality, gfx_color_edit);
-        gX_I1 water = model->params.hasWater ? 1 : 0;
-        if (ImGui::Checkbox("water material", (bool *)&water)) model->params.hasWater = water;
-        ImGui::DragFloat("water scroll U", &model->params.waterScrollU, 0.01f, -4.0f, 4.0f);
-        ImGui::DragFloat("water scroll V", &model->params.waterScrollV, 0.01f, -4.0f, 4.0f);
-    }
-}
+
 
 static gX_I0 gfx_model_list_panel(gX_RendererGFX *gfx) {
     gfx_model_selection_sync(gfx);
@@ -7135,6 +6914,21 @@ static gX_I0 gfx_model_animation_panel(gX_RendererGFX_Model *model)
 //   reflections, alpha, labels, and runtime diagnostics.
 //opencode: add direct rotation/scale resets and a selection transform revert.
 //ai: label offset/style/top controls persist independently of the model/motion path.
+//ai: GX-I194 — adapt the split surface panel to the editor's reflection services.
+static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx)
+{
+    GfxModelSurfacePanelContext context = {
+        &s_planarFitModel, &s_planarFitRatio, &s_selModel,
+        gfx_model_at, gfx_model_basename, gfx_model_generate_reflection_plane,
+        gfx_model_make_planar_mirror, gfx_model_reflection_mode,
+        gfx_model_reflection_mode_set, gfx_model_reflection_normal_flip,
+        gfx_model_reflection_plane_follow_set, gfx_model_reflection_warnings,
+        gfx_model_reload, gfx_model_selection_sync,
+        gfx_text_disabled_wrapped, gfx_color_edit
+    };
+    gfx_editor_model_surface_panel(gfx, &context);
+}
+
 static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
     gfx_model_selection_sync(gfx);
     //ai: trace the surface tiers before the no-selection early return; the
