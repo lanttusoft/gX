@@ -27,6 +27,8 @@ DEBUG_HEADER = ROOT / "src/tools/gfx/debug_panel.h"
 DEBUG_SOURCE = ROOT / "src/tools/gfx/debug_panel.cpp"
 ANIM_HEADER = ROOT / "src/tools/gfx/animation_panel.h"
 ANIM_SOURCE = ROOT / "src/tools/gfx/animation_panel.cpp"
+ORBIT_HEADER = ROOT / "src/tools/gfx/model_orbit_panel.h"
+ORBIT_SOURCE = ROOT / "src/tools/gfx/model_orbit_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -50,6 +52,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.debug_source = DEBUG_SOURCE.read_text()
         cls.anim_header = ANIM_HEADER.read_text()
         cls.anim_source = ANIM_SOURCE.read_text()
+        cls.orbit_header = ORBIT_HEADER.read_text()
+        cls.orbit_source = ORBIT_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -155,6 +159,18 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("animation_panel.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("animation_panel.cpp", sources)
+
+    def test_model_orbit_panel_lives_in_its_own_unit(self):
+        self.assertIn('#include "model_orbit_panel.h"', self.editor)
+        self.assertNotIn("gfx_model_orbit_capture_center", self.editor)
+        for token in ("gfx_editor_model_orbit_panel",
+                      "GfxModelOrbitPanelContext", "SeedTangents", "MirrorIn"):
+            self.assertIn(token, self.orbit_header)
+            self.assertIn(token, self.orbit_source)
+        self.assertIn("src/tools/gfx/model_orbit_panel.cpp", self.cmake)
+        self.assertIn("model_orbit_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("model_orbit_panel.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)
