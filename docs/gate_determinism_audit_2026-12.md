@@ -226,7 +226,10 @@ and the full matrix pass.
   (`src/common/shader_compiler.c`). Console timestamps are real local time
   and can appear in slot labels (`src/gui/console_state.c:127-135`); PNG
   selection uses mtime. Pin `TZ`/locale for parsed evidence, normalize
-  intentional timestamps and use captured-frame markers.
+  intentional timestamps and use captured-frame markers. Fixed (`5a5336a`):
+  `scene_env()` forces `TZ=UTC`, `LC_ALL=C` and `LANG=C` in the child
+  environment, with a contract test that overrides the ambient locale.
+  Captured-frame markers and PNG mtime selection remain open.
 - Bounded preset listings take backend enumeration order
   (`src/wrappers/file.c`); GFX sorts several visible lists after collection.
   No verdict was reproduced that depends on enumeration order. Use named
@@ -295,6 +298,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `5a5336a`: audit children force `TZ=UTC`, `LC_ALL=C`, `LANG=C`; contract
+  test pins the override; full matrix 26/26 in 495.1 s.
 - `29d4925`: camera reference hides the shortcut footer (reference 4.37,
   other 24.74, 5.66x); primitives measure the focus-mode scene crop by
   changed pixels (1.04%, max 103). Both focused gates and the full matrix
