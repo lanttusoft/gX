@@ -108,6 +108,11 @@ def check_negative_arm(tag, reference, warm_compiled):
 
 
 def main():
+    #ai: GX-I195 — cold/warm/corrupt arms own one private run directory; a
+    #   concurrent invocation must not delete or reuse this run's cache.
+    global OUT, CACHE_DIR
+    OUT = Path(audit.fresh_output_root(audit.SCRATCH / "shader_cache_check"))
+    CACHE_DIR = OUT / "cache"
     if not audit.BIN.is_file() or not PRESET.is_file():
         print("SHADER_CACHE_CHECK: missing binary or preset", file=sys.stderr)
         return 1

@@ -62,6 +62,9 @@ class ShaderCacheContract(unittest.TestCase):
             self.assertIn(token, CHECK)
         self.assertNotIn("warm shader load is not faster", CHECK)
 
+    def test_gate_uses_a_private_run_directory(self):
+        self.assertIn("fresh_output_root", CHECK)
+
     def test_gate_and_contract_are_wired(self):
         self.assertIn("shader-cache-check", MAKEFILE)
         self.assertIn("test_shader_cache_contract.py", MAKEFILE)
