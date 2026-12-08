@@ -78,6 +78,7 @@
     #include "pp_panel.h"
     #include "texture_panel.h"
     #include "model_text_panel.h"
+    #include "model_inspector_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -6813,122 +6814,29 @@ static gX_I0 gfx_model_material_section(gX_RendererGFX *gfx,
     gfx_editor_model_material_section(gfx, model, &context);
 }
 
+//ai: GX-I194 — adapt the split model inspector to the editor's services.
+static gX_I0 gfx_model_inspector_panel(gX_RendererGFX *gfx)
+{
+    GfxModelInspectorPanelContext context = {
+        &s_selModel, &s_selLight, s_modelRevertModel, s_modelRevertValid,
+        s_modelRevertParams, s_modelRevertUseTextures,
+        gfx_model_at, gfx_model_basename, gfx_item_rect4,
+        gfx_model_reflection_plane_offset,
+        gfx_model_generate_reflection_plane, gfx_camera_frame_model,
+        gfx_camera_inspection_view, gfx_model_reset_defaults,
+        gfx_model_translate_controls, gfx_model_orbit_panel
+    };
+    gfx_editor_model_inspector_panel(gfx, &context);
+}
+
 static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
     gfx_model_selection_sync(gfx);
     //ai: trace the surface tiers before the no-selection early return; the
     //   Basic gate must see the reflection section without driving a pick.
     gfx_model_surface_tier_trace();
+    gfx_model_inspector_panel(gfx);
     gX_RendererGFX_Model *model = gfx_model_at(gfx, s_selModel);
-    if (!model) {
-        ImGui::TextDisabled("Select a model to edit it.");
-        return;
-    }
-    ImGui::SeparatorText("Model inspector");
-    const gX_I8 *selectedLabel = gfx_model_basename(model->path);
-    if (ImGui::BeginCombo("selected model", selectedLabel)) {
-        for (gX_U32 mi = 0; mi < gfx->models.amount; mi++) {
-            gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)mi);
-            if (!candidate) continue;
-            gX_I8 label[192];
-            snprintf(label, sizeof(label), "%u: %s", mi, gfx_model_basename(candidate->path));
-            if (ImGui::Selectable(label, (gX_I32)mi == s_selModel)) {
-                s_selModel = (gX_I32)mi;
-                s_selLight = -1;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::Text("asset: %s", gfx_model_basename(model->path));
-    ImGui::TextWrapped("path: %s", model->path);
-    ImGui::TextDisabled("%s | meshes=%d", model->loaded ? "loaded" : "loading",
-        model->loaded ? model->model.meshCount : 0);
-    //opencode: surface transforms do not silently move an authored reflection
-    //   plane; expose a measured offset and an explicit best-fit realignment.
-    if (model->params.planarReflection && model->loaded) {
-        gX_F32 planeOffset = gfx_model_reflection_plane_offset(model);
-        if (planeOffset > 0.25f) {
-            gX_F32 warnRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.25f, 1.0f),
-                "Planar reflection plane misses the model center by %.2f units.",
-                planeOffset);
-            ImGui::PopTextWrapPos();
-            gfx_item_rect4(warnRect);
-            ImGui::TextDisabled("Custom offsets are allowed; align if unintended.");
-            if (ImGui::Button("Align plane to model")) {
-                gX_F32 previousOffset = planeOffset;
-                gfx_model_generate_reflection_plane(model);
-                gX_TraceLog(gX_LOG_INFO,
-                    "GfxEd: planar plane aligned model=%d offset=%.3f->%.3f",
-                    s_selModel, previousOffset,
-                    gfx_model_reflection_plane_offset(model));
-            }
-            gX_F32 alignRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-            gfx_item_rect4(alignRect);
-            const gX_I8 *alignTrace = getenv("GX_MIRROR_ALIGN_TRACE");
-            if (alignTrace && alignTrace[0] && alignTrace[0] != '0') {
-                gX_TraceLog(gX_LOG_NOTICE,
-                    "GFX_MIRROR_ALIGN: warn=(%.0f,%.0f,%.0f,%.0f) "
-                    "button=(%.0f,%.0f,%.0f,%.0f)",
-                    warnRect[0], warnRect[1], warnRect[2], warnRect[3],
-                    alignRect[0], alignRect[1], alignRect[2], alignRect[3]);
-            }
-        }
-    }
-    if (ImGui::Button("Frame camera")) gfx_camera_frame_model(model);
-    ImGui::SeparatorText("Camera presets");
-    if (ImGui::Button("Top"))
-        gfx_camera_inspection_view(model, (gX_F32v3){0.0f, 1.0f, 0.0f},
-            (gX_F32v3){0.0f, 0.0f, -1.0f});
-    ImGui::SameLine();
-    if (ImGui::Button("Front"))
-        gfx_camera_inspection_view(model, (gX_F32v3){0.0f, 0.0f, 1.0f},
-            (gX_F32v3){0.0f, 1.0f, 0.0f});
-    ImGui::SameLine();
-    if (ImGui::Button("Side"))
-        gfx_camera_inspection_view(model, (gX_F32v3){1.0f, 0.0f, 0.0f},
-            (gX_F32v3){0.0f, 1.0f, 0.0f});
-    ImGui::SameLine();
-    if (ImGui::Button("Grazing"))
-        gfx_camera_inspection_view(model, (gX_F32v3){1.0f, 0.22f, 1.0f},
-            (gX_F32v3){0.0f, 1.0f, 0.0f});
-    ImGui::TextDisabled("Views focus the selected model and remain live-only.");
-    if (ImGui::Button("Reset defaults")) gfx_model_reset_defaults(model);
-    ImGui::SameLine();
-    if (ImGui::Button("Revert selection") && s_modelRevertValid
-        && s_modelRevertModel == s_selModel) {
-        model->params = *s_modelRevertParams;
-        model->useTextures = s_modelRevertUseTextures;
-    }
-    ImGui::TextDisabled("Revert restores the state captured on selection.");
-    if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
-        gfx_model_translate_controls(model);
-        //opencode: the motion path owns the position while it is enabled.
-        ImGui::BeginDisabled(model->params.orbitEnabled != 0);
-        ImGui::DragFloat3("position", (float *)&model->params.pos, 0.05f);
-        ImGui::EndDisabled();
-        ImGui::DragFloat3("scale", (float *)&model->params.scale, 0.01f, 0.001f, 100.0f);
-        ImGui::DragFloat3("rotation", (float *)&model->params.rotation, 1.0f);
-        if (ImGui::Button("Reset rotation"))
-            model->params.rotation = (gX_F32v3){0.0f, 0.0f, 0.0f};
-        ImGui::SameLine();
-        if (ImGui::Button("Reset scale"))
-            model->params.scale = (gX_F32v3){1.0f, 1.0f, 1.0f};
-        ImGui::SameLine();
-        if (ImGui::Button("Revert transform") && s_modelRevertValid
-            && s_modelRevertModel == s_selModel) {
-            model->params.pos = s_modelRevertParams->pos;
-            model->params.rotation = s_modelRevertParams->rotation;
-            model->params.scale = s_modelRevertParams->scale;
-        }
-        ImGui::TextDisabled("Revert restores the transform captured when this selection began.");
-        gfx_model_orbit_panel(model);
-        int instances = (int)model->params.instanceCount;
-        if (instances < 1) instances = 1;
-        if (instances > 1024) instances = 1024;
-        if (ImGui::SliderInt("instances", &instances, 1, 1024))
-            model->params.instanceCount = (gX_U32)instances;
-    }
+    if (!model) return;
     gfx_model_material_section(gfx, model);
     //ai: GX-I194 — detail maps and 3D text live in model_text_panel.cpp.
     gfx_model_text_panel(gfx, model);

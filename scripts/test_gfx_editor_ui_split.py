@@ -49,6 +49,8 @@ MODEL_TEXT_HEADER = ROOT / "src/tools/gfx/model_text_panel.h"
 MODEL_TEXT_SOURCE = ROOT / "src/tools/gfx/model_text_panel.cpp"
 AUDIT_HEADER = ROOT / "src/tools/gfx/scene_audit.h"
 AUDIT_SOURCE = ROOT / "src/tools/gfx/scene_audit.cpp"
+INSPECTOR_HEADER = ROOT / "src/tools/gfx/model_inspector_panel.h"
+INSPECTOR_SOURCE = ROOT / "src/tools/gfx/model_inspector_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -94,6 +96,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.model_text_source = MODEL_TEXT_SOURCE.read_text()
         cls.audit_header = AUDIT_HEADER.read_text()
         cls.audit_source = AUDIT_SOURCE.read_text()
+        cls.inspector_header = INSPECTOR_HEADER.read_text()
+        cls.inspector_source = INSPECTOR_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -343,6 +347,19 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("scene_audit.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("scene_audit.cpp", sources)
+
+    def test_model_inspector_lives_in_its_own_unit(self):
+        self.assertIn('#include "model_inspector_panel.h"', self.editor)
+        self.assertNotIn("Model inspector", self.editor)
+        for token in ("gfx_editor_model_inspector_panel",
+                      "GfxModelInspectorPanelContext",
+                      "TranslateControls", "OrbitPanel"):
+            self.assertIn(token, self.inspector_header)
+            self.assertIn(token, self.inspector_source)
+        self.assertIn("src/tools/gfx/model_inspector_panel.cpp", self.cmake)
+        self.assertIn("model_inspector_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("model_inspector_panel.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)
