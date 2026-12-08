@@ -6,9 +6,12 @@
 #ai: display-free rejection controls for SSAA OSD split, save field and budget.
 import csv
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import console_ssaa_check as ssaa
 
@@ -55,6 +58,37 @@ class SSAAGateChecks(unittest.TestCase):
             self.assertEqual(ssaa.saved_ssaa(path), 2)
             path.write_text(json.dumps({"video": {"ssaa": 0}}), encoding="utf-8")
             self.assertEqual(ssaa.saved_ssaa(path), 0)
+
+    #ai: GX-I195 — the performance baseline must not inherit an ambient SSAA
+    #   hook and compare SSAA against itself.
+    def test_profile_arms_pin_console_treatments(self):
+        seen = []
+
+        def fake_run(scene, environment, **kwargs):
+            seen.append(dict(environment))
+            profile = str(kwargs["extra_args"][0]).split("=", 1)[1]
+            Path(profile).write_text("frame,total_ms\n", encoding="utf-8")
+            return subprocess.CompletedProcess([scene], 0, "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            self.addCleanup(setattr, ssaa, "OUT", ssaa.OUT)
+            ssaa.OUT = Path(directory)
+            with mock.patch.dict(os.environ, {
+                    "GX_CONSOLE_SSAA": "1",
+                    "GX_CONSOLE_PRISM": "1",
+                    "GX_CONSOLE_GRAIN": "1",
+            }), mock.patch.object(ssaa.console.audit, "run_scene",
+                                  side_effect=fake_run), \
+                 mock.patch.object(ssaa, "profile_total", return_value=1.0):
+                ssaa.run_profile("base", False)
+                ssaa.run_profile("ssaa", True)
+
+        self.assertEqual(len(seen), 2)
+        for arm in seen:
+            self.assertEqual(arm["GX_CONSOLE_PRISM"], "0")
+            self.assertEqual(arm["GX_CONSOLE_GRAIN"], "0")
+        self.assertEqual(seen[0]["GX_CONSOLE_SSAA"], "0")
+        self.assertEqual(seen[1]["GX_CONSOLE_SSAA"], "1")
 
 
 if __name__ == "__main__":

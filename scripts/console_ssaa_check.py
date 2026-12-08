@@ -63,11 +63,16 @@ def budget_ratio(base_ms, ssaa_ms):
 
 
 def run_profile(tag, ssaa):
+    #ai: GX-I195 — pin both arms so an ambient hook cannot make the baseline
+    #    run with SSAA already enabled.
     environment = console.audit.scene_env({
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
         "GX_BENCHMARK_UNCAPPED": "1",
         "GX_BENCHMARK_NO_FLUSH": "1",
         "GX_NO_SETTINGS_SAVE": "1",
+        "GX_CONSOLE_SSAA": "0",
+        "GX_CONSOLE_PRISM": "0",
+        "GX_CONSOLE_GRAIN": "0",
     }, clean=True)
     if ssaa:
         environment["GX_CONSOLE_SSAA"] = "1"

@@ -9,6 +9,7 @@
 import contextlib
 import io
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -63,6 +64,79 @@ class ScratchRunTests(unittest.TestCase):
         run = self.run_scratch(root=base)
         self.assertFalse(run.exists())
         self.assertTrue(sentinel.is_file())
+
+
+#ai: GX-I195 — a clean scene environment stays authoritative through run_scene.
+class SceneEnvironmentTests(unittest.TestCase):
+    def run_prebuilt(self, environment):
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append((command, kwargs))
+            return subprocess.CompletedProcess(command, 0, "")
+
+        with mock.patch("audit_common.subprocess.run", side_effect=fake_run):
+            audit_common.run_scene(
+                "--showcase", env=environment, width=640, height=480,
+                fps=60, frames=5, shot_frame=3,
+                screenshot_dir="/tmp/opencode/test-shot", check=False)
+        self.assertEqual(len(calls), 1)
+        return calls[0]
+
+    def test_scene_env_is_marked_complete(self):
+        with mock.patch.dict(os.environ, {"GX_CONSOLE_PRISM": "1"},
+                             clear=True):
+            environment = audit_common.scene_env(
+                {"GX_T_HUD": "0"}, clean=True)
+        self.assertIsInstance(environment, audit_common.SceneEnvironment)
+        self.assertEqual(environment["GX_T_HUD"], "0")
+        self.assertNotIn("GX_CONSOLE_PRISM", environment)
+
+    def test_strip_hooks_covers_cartridge_capture_and_preset_hooks(self):
+        environment = {
+            "GX_CARTRIDGE_DIFFRACTION": "1",
+            "GX_RT_DUMP_FRAME": "20",
+            "GX_GFX_PRESET_LOAD": "preset.json",
+            "GX_BENCHMARK_UNCAPPED": "1",
+            "KEEP": "1",
+        }
+        self.assertEqual(audit_common.strip_hooks(environment), {"KEEP": "1"})
+
+    def test_prebuilt_environment_does_not_readd_ambient_hooks(self):
+        with mock.patch.dict(os.environ, {
+                "GX_CONSOLE_PRISM": "1",
+                "GX_RT_DUMP_FRAME": "7",
+                "GX_SHOT_FRAME": "99",
+                "GX_T_HUD": "1",
+        }, clear=True):
+            environment = audit_common.scene_env(
+                {"GX_T_HUD": "0"}, clean=True)
+        _, kwargs = self.run_prebuilt(environment)
+        child = kwargs["env"]
+        self.assertNotIn("GX_CONSOLE_PRISM", child)
+        self.assertNotIn("GX_RT_DUMP_FRAME", child)
+        self.assertEqual(child["GX_T_HUD"], "0")
+        self.assertEqual(child["GX_FRAMES"], "5")
+        self.assertEqual(child["GX_SHOT_FRAME"], "3")
+        self.assertEqual(child["GX_SCREENSHOT_DIR"], "/tmp/opencode/test-shot")
+
+    def test_plain_clean_environment_strips_ambient_hooks(self):
+        with mock.patch.dict(os.environ, {"GX_CONSOLE_PRISM": "1"},
+                             clear=True):
+            calls = []
+
+            def fake_run(command, **kwargs):
+                calls.append(kwargs["env"])
+                return subprocess.CompletedProcess(command, 0, "")
+
+            with mock.patch("audit_common.subprocess.run",
+                            side_effect=fake_run):
+                audit_common.run_scene(
+                    "--showcase", {"GX_T_HUD": "0"}, width=640,
+                    height=480, fps=60, frames=5, shot_frame=None,
+                    screenshot_dir=None, check=False, clean=True)
+        self.assertNotIn("GX_CONSOLE_PRISM", calls[0])
+        self.assertEqual(calls[0]["GX_T_HUD"], "0")
 
 
 if __name__ == "__main__":
