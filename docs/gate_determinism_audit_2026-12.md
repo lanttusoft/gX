@@ -318,6 +318,9 @@ and the full matrix pass.
 
 ## Fix log
 
+- `a95f536`: honest dispatcher/cache provenance labels, literal published
+  env allowlist, cache-hit identity and settings hash; full matrix 26/26 in
+  479.5 s.
 - `070724f`: completed-run pointers and report-driven GUI/GFX review
   consumers; GUI 18 cards, GFX 15 cards, full matrix 26/26 in 483.4 s.
 - `a043686`: shader-cache gate uses a private run directory; cold/warm/
@@ -387,7 +390,7 @@ its report. GFX cards use the report's `off_capture`/`on_capture` paths.
 Integration produced 18 GUI cards and 15 GFX cards, including shared
 controls; the full matrix remains green.
 
-### F2 — summary provenance describes the dispatcher, not the engine (open)
+### F2 — summary provenance describes the dispatcher, not the engine (partially fixed `a95f536`)
 
 `audit_summary.py` records the parent environment, settings seed, locale and
 seed as if they were the engine's effective inputs; a cache hit returns
@@ -397,10 +400,14 @@ which backend a gate actually selected. The fact that `GX_SETTINGS_PATH` is
 unset does not mean the engine used defaults, because it may read
 `resources/settings.json`.
 
-Next: rename the fields as dispatcher provenance, publish only a literal
-safe allowlist, retain the originating key/digest/run identity on cache
-hits, and add child producer records for the effective settings/backend
-rather than inferring them from the parent.
+Fixed (`a95f536`): summary fields are now `parent_settings_seed`,
+`host_hardware`, `published_env`, `provenance_source` and
+`dispatcher_env_digest`; `settings_seed_digest` distinguishes `unset` from
+`missing`; `published_environment` uses a literal safe allowlist and only a
+settings hash; cache hits retain the key, digest, hardware and original
+`when`. A dispatcher miss→hit probe produced the expected `dispatcher` and
+`cache` records. Still open: a child producer record for the effective
+settings/backend and external resource/display-profile fingerprinting.
 
 ### Remaining P2 after the follow-up
 
