@@ -58,17 +58,20 @@ def contrast_in(image, roi):
 
 def capture(theme_path, cursor, directory):
     directory.mkdir(parents=True, exist_ok=True)
-    environment = audit.scene_env({
-        "GX_SKIP_TESTS": "1",
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_GUI_SHOW_MENU": "1",
-        "GX_GUI_THEME": str(theme_path),
-        "GX_AI_INPUT": f"1.0 move {cursor[0]} {cursor[1]} 200",
-    }, clean=True)
-    #ai: H3 — a present screenshot must not hide a failing engine exit.
-    result = audit.run_scene("--gfx", environment, width=None, height=None,
-                             fps=None, frames=110, shot_frame=100,
-                             screenshot_dir=directory, timeout=TIMEOUT)
+    #ai: GX-I195 — absolute ROIs need the default window and UI scale; build
+    #   the complete environment inside the fixture scope.
+    with audit.engine_default_settings():
+        environment = audit.scene_env({
+            "GX_SKIP_TESTS": "1",
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_GUI_SHOW_MENU": "1",
+            "GX_GUI_THEME": str(theme_path),
+            "GX_AI_INPUT": f"1.0 move {cursor[0]} {cursor[1]} 200",
+        }, clean=True)
+        #ai: H3 — a present screenshot must not hide a failing engine exit.
+        result = audit.run_scene("--gfx", environment, width=None, height=None,
+                                 fps=None, frames=110, shot_frame=100,
+                                 screenshot_dir=directory, timeout=TIMEOUT)
     shot = audit.newest_shot(directory)
     if shot is None:
         raise RuntimeError(f"capture missing (exit {result.returncode})")

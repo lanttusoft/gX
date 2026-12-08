@@ -106,7 +106,7 @@ def main():
     print(f"GUI matrix run: {out_dir}")
 
     try:
-        with audit.settings_preserved():
+        with audit.engine_default_settings():
             pool = audit.CapturePool(jobs=4, raw_dir=raw_dir,
                                      timeout=args.timeout)
             requests = {"baseline": ("--title", capture_env())}

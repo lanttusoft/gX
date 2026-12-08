@@ -75,7 +75,7 @@ def main():
                                      dir=str(audit.SCRATCH)) as temp:
         root = Path(temp)
         try:
-            with audit.settings_preserved():
+            with audit.engine_default_settings():
                 for name, path in THEMES:
                     if name not in selected:
                         continue

@@ -49,7 +49,7 @@ def main():
                                          dir="/tmp/opencode") as temporary:
             temp = Path(temporary)
             shot_dir = temp / "shot"
-            with audit.settings_preserved():
+            with audit.engine_default_settings():
                 environment = audit.scene_env({
                     "GX_FIXED_DT": "0.0166666667",
                     "GX_DOCK_TRACE": "1",
