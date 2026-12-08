@@ -87,7 +87,8 @@ provenance remain open.
 
 ### D3 — matrix retry/replay and scratch scope
 
-Status: open.
+Status: fixed for `gfx_feature_matrix`; the shared GUI/temporal roots remain
+open.
 
 `scripts/gfx_feature_matrix.py` captures the first pass inside a private
 default-settings scope, but size/verdict retries run after that scope exits,
@@ -102,6 +103,16 @@ Fix direction: one private run directory per invocation below `GX_SCRATCH`;
 consume only current-run successful captures; keep the same fixture for
 capture, retry and replay; retry a matched A/B when the control could have
 drifted.
+
+Fixed (`9185f4a`): every invocation creates its own `run-*` directory under
+the requested output root, so a concurrent run cannot replace another run's
+captures or controls. Captures, size/verdict retries and replay commands all
+name the same deliberately missing `settings.json` fixture inside that run
+directory; the report records the run directory and the missing seed. A
+stale artifact from an earlier run can no longer satisfy a missing capture.
+The quick matrix and full matrix pass. `gui-matrix`/`gui-quick`
+(`scripts/gui_audit.py`) and the temporal burst root still need the same
+treatment.
 
 ### D4 — cached summaries do not key the effective capture
 
@@ -246,6 +257,9 @@ the controls still fail before revisiting either floor.
 
 ## Fix log
 
+- `9185f4a`: matrix runs use private `run-*` directories; captures, retries
+  and replay commands share one missing settings fixture; the report records
+  the run and seed; quick and full matrices pass (26/26, 485.2 s).
 - `dce6635`: gate cache keys the capture frame, external settings content and
   backend overrides; the screenshot directory stays ignored; `CACHE_VERSION`
   is 6. Full matrix 26/26 in 499.9 s.
