@@ -149,9 +149,9 @@ beside the path), and `cache_key`/`env_digest` for cached gates. A stored
 verdict is now traceable to the effective capture inputs without publishing
 the full process environment. The full matrix remains green.
 
-### D5 — camera-render and primitive failures remain unproven
+### D5 — camera-render and primitive failures are metric/calibration drift
 
-Status: open, outside the 26-gate matrix.
+Status: diagnosed, outside the 26-gate matrix; no threshold change.
 
 `docs/gfx_editor_size_audit_2026-12.md` records camera reference mean 6.533
 and other-camera mean 24.737, a 3.79x contrast against a required 4x;
@@ -162,10 +162,28 @@ paths with an acknowledged overlay/temporal mismatch.
 settings. The retained report does not establish either failure as purely
 environmental.
 
-Fix direction: match camera sample stage, frame and scene ROI, retaining
+Diagnosed on 2026-12-08 by rerunning both gates with
+`audit.settings_preserved` replaced in-process by
+`audit.engine_default_settings`; the user settings file was untouched. Both
+failures reproduced with the same values, so neither is user-settings drift.
+
+- Primitive: the hook still adds three primitives (cube 24, sphere 432,
+  torus 432 vertices) and the frame visibly contains the new torus and cube.
+  On the 1024x768 viewport crop the mean delta is 0.8999, max 103, and 1.366%
+  of pixels change by more than 10. The 1.0 mean floor divides by large
+  unchanged panel areas; this is metric sensitivity, not a missing
+  primitive.
+- Camera render: the absolute bands pass (reference mean 6.533 <= 10,
+  outliers 0.040 <= 0.12), but the other camera is 24.737 and the matching
+  view is 3.786x closer, just under the 4.0 contrast rule. This is marginal
+  calibration, not an absolute mismatch.
+
+Fix direction: match the camera sample stage, frame and scene ROI, retaining
 both positive and wrong-camera controls. For primitives, pin the fixture and
-measure the traced scene viewport, retaining the generation checks. Verify
-the controls still fail before revisiting either floor.
+measure the traced scene ROI (or a changed-pixel fraction) with a calibrated
+floor, retaining the generation checks. Verify the controls still fail before
+revisiting either threshold; do not widen the 4.0 contrast or 1.0 mean floor
+without that evidence.
 
 ## P2 findings
 
@@ -266,6 +284,10 @@ the controls still fail before revisiting either floor.
 
 ## Fix log
 
+- D5 diagnostic (2026-12-08): both gates reproduce with engine-default
+  settings; primitives change 1.37% of viewport pixels but average 0.900 over
+  panel-heavy crops; the camera gate passes both absolute bands but misses
+  the 4x contrast at 3.786x. No threshold changed.
 - `9aff17f`: summary records carry settings seed, hardware, the resolved
   environment allowlist and cache key/env digest; full matrix 26/26 in
   497.8 s.
@@ -297,3 +319,5 @@ the controls still fail before revisiting either floor.
   `.git/gx-workstreams/rescue-20261208T160141Z-reflect-panel/`.
 - Retained cartridge gate PNGs: `/tmp/opencode/run_j1m8ezps`,
   `/tmp/opencode/run_81x_yj53`.
+- D5 clean-settings diagnostics and primitive captures:
+  `.git/gx-workstreams/rescue-20261208T174207Z-d5-diagnostic/`.
