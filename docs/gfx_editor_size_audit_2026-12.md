@@ -242,8 +242,10 @@ One Makefile-only focused gate remains:
   hook does set `RAYMARCH_DEPTH_SET: mode=1`, but GFX marks the compositor
   drawn after its own present, so `gX_Renderer_Draw` skips the compositor
   that owns `gX_RendererRaymarch_DrawHybrid`. The front and miss frames are
-  byte-identical; composite mode 2 works (10.79% of pixels changed). This is
-  a mode-1 overlay ownership bug, not a panel-split regression or a
+  byte-identical; composite mode 2 works (10.79% of pixels changed), and
+  the shared-depth mode-2 gate passes every row (holes 0, depth max error
+  2.92e-7, 4x MSAA 1.13e-7), so the SDF shader and sampling are sound. This
+  is a mode-1 overlay ownership bug, not a panel-split regression or a
   determinism issue. Tracked as GX-I196; keep the gate red until the route
   is fixed.
 
