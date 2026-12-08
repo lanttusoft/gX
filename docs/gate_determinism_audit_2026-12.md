@@ -105,7 +105,8 @@ drifted.
 
 ### D4 — cached summaries do not key the effective capture
 
-Status: open.
+Status: fixed for the capture frame, external settings contents and backend
+overrides; resolved-input reporting remains open.
 
 `scripts/gfx_feature_matrix.py` accepts ambient `GX_SHOT_FRAME`, while
 `scripts/audit_cache.py:52-65,209-218` excludes it from the environment
@@ -119,6 +120,14 @@ so this did not cause the cartridge failure. The full `check-gpu` lane also
 uses `--no-cache`. Fix direction: key reuse on a resolved input record
 (settings content, effective overrides, seed, frame, backend identity); bypass
 result caching when those inputs cannot be resolved.
+
+Fixed (`dce6635`): `GX_SHOT_FRAME` is part of the environment digest again;
+an external `GX_SETTINGS_PATH` contributes its bytes, or a missing sentinel;
+and `GALLIUM_DRIVER`/`VK_ICD_FILENAMES` join the backend identity.
+`GX_SCREENSHOT_DIR` stays ignored so per-run artifact paths do not churn the
+cache. `CACHE_VERSION` is 6, and display-free tests pin frame, settings
+content, backend and screenshot-path behavior. Resolved arm inputs in the
+summary JSON and a stable per-run record remain open.
 
 ### D5 — camera-render and primitive failures remain unproven
 
@@ -237,6 +246,9 @@ the controls still fail before revisiting either floor.
 
 ## Fix log
 
+- `dce6635`: gate cache keys the capture frame, external settings content and
+  backend overrides; the screenshot directory stays ignored; `CACHE_VERSION`
+  is 6. Full matrix 26/26 in 499.9 s.
 - `192fb2c`: `scene_env()` returns a complete `SceneEnvironment`;
   `run_scene()` no longer re-merges ambient hooks; the strip list covers
   cartridge/capture/preset/benchmark hooks; `console-ssaa` pins both arms.
