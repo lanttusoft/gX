@@ -70,6 +70,7 @@
     #include "model_orbit_panel.h"
     #include "model_material_panel.h"
     #include "model_surface_panel.h"
+    #include "model_overrides_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -6612,148 +6613,7 @@ static gX_I0 gfx_item_rect4(gX_F32 *out) {
 
 //opencode: sidecar material overrides can be authored and persisted in the
 //   editor; reload the model to rebuild its per-mesh resolved materials.
-static gX_I0 gfx_model_overrides_panel(gX_RendererGFX *gfx,
-    gX_RendererGFX_Model *model) {
-    if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
-            (const gX_I8 *)"material_overrides", GX_SETTINGS_UI_ADVANCED)) return;
-    //opencode: harness hook — expand the section and scroll it into view so
-    //   virtual-input gates can reach the map Browse buttons.
-    const gX_I8 *focusHook = getenv("GX_GFX_MATMAP_FOCUS");
-    gX_I1 focus = (focusHook && focusHook[0] && focusHook[0] != '0') ? 1 : 0;
-    if (focus) ImGui::SetNextItemOpen(1, ImGuiCond_Always);
-    if (!ImGui::CollapsingHeader("Per-material overrides")) return;
-    if (focus) ImGui::SetScrollHereY(0.0f);
-    //opencode: harness hook — open the same material-map browser path without
-    //   a mouse click; headless audit windows cannot route the popup click.
-    const gX_I8 *openHook = getenv("GX_GFX_MATMAP_OPEN");
-    if (openHook && openHook[0] && openHook[0] != '0'
-        && maindata.frameCount == 120
-        && model->params.materialOverrideCount > 0)
-        gfx_asset_browser_open_material_map(gfx, s_selModel, 0, 1);
-    if (model->params.materialOverrideCount < 0) model->params.materialOverrideCount = 0;
-    if (model->params.materialOverrideCount > gX_GFX_MATERIAL_OVERRIDES)
-        model->params.materialOverrideCount = gX_GFX_MATERIAL_OVERRIDES;
-    if (ImGui::Button("Add material override")
-        && model->params.materialOverrideCount < gX_GFX_MATERIAL_OVERRIDES) {
-        gX_RendererGFX_MaterialOverride *entry = &model->params.materialOverrides[
-            model->params.materialOverrideCount++];
-        s_selectedMaterialOverride = model->params.materialOverrideCount - 1;
-        memset(entry, 0, sizeof(*entry));
-        entry->albedo = (gX_Color){255, 255, 255, 255};
-        entry->roughness = -1.0f;
-        entry->metalness = -1.0f;
-        entry->albedoMapID = -1;
-        entry->emissiveMapID = -1;
-    }
-    gX_I32 removeIndex = -1;
-    for (gX_I32 oi = 0; oi < model->params.materialOverrideCount
-        && oi < gX_GFX_MATERIAL_OVERRIDES; oi++) {
-        gX_RendererGFX_MaterialOverride *entry = &model->params.materialOverrides[oi];
-        ImGui::PushID(oi);
-        ImGui::Separator();
-        bool assetSource = s_selectedMaterialOverride == oi;
-        if (ImGui::RadioButton("Asset source", assetSource)) s_selectedMaterialOverride = oi;
-        ImGui::SameLine();
-        ImGui::TextDisabled("Override %d", oi + 1);
-        ImGui::InputText("material name", entry->material, sizeof(entry->material));
-        gfx_color_edit("albedo", &entry->albedo);
-        ImGui::DragFloat("roughness", &entry->roughness, 0.01f, -1.0f, 1.0f);
-        ImGui::DragFloat("metalness", &entry->metalness, 0.01f, -1.0f, 1.0f);
-        gfx_color_edit("emissive", &entry->emissiveColor);
-        ImGui::DragFloat("emissive strength", &entry->emissive, 0.02f, 0.0f, 16.0f);
-        //opencode: per-material map browsing — pick the texture from the asset
-        //   browser grid (paths persist; X clears the binding).
-        gX_F32 browseAlbedoRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        gX_F32 browseEmissiveRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-        //opencode: constrain the path fields so the Browse/clear buttons stay
-        //   inside the panel.
-        ImGui::SetNextItemWidth(140.0f);
-        ImGui::InputText("albedo map path", entry->albedoMap, sizeof(entry->albedoMap));
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Browse##matmap_albedo"))
-            gfx_asset_browser_open_material_map(gfx, s_selModel, oi, 0);
-        gfx_item_rect4(browseAlbedoRect);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("X##matmap_albedo_clear")) {
-            entry->albedoMap[0] = 0;
-            entry->albedoMapID = -1;
-        }
-        ImGui::SetNextItemWidth(140.0f);
-        ImGui::InputText("emissive map path", entry->emissiveMap, sizeof(entry->emissiveMap));
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Browse##matmap_emissive"))
-            gfx_asset_browser_open_material_map(gfx, s_selModel, oi, 1);
-        gfx_item_rect4(browseEmissiveRect);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("X##matmap_emissive_clear")) {
-            entry->emissiveMap[0] = 0;
-            entry->emissiveMapID = -1;
-        }
-        //opencode: harness hook — the material-map gate aims a virtual-input
-        //   click at the Browse buttons from these rects.
-        const gX_I8 *mapTrace = getenv("GX_MATMAP_UI_TRACE");
-        if (mapTrace && mapTrace[0] && mapTrace[0] != '0'
-            && (ImGui::GetFrameCount() % 30u) == 0u) {
-            gX_TraceLog(gX_LOG_INFO,
-                "GFX_MATMAP: override=%d albedo=(%.0f,%.0f,%.0f,%.0f) "
-                "emissive=(%.0f,%.0f,%.0f,%.0f)",
-                oi, browseAlbedoRect[0], browseAlbedoRect[1],
-                browseAlbedoRect[2], browseAlbedoRect[3], browseEmissiveRect[0],
-                browseEmissiveRect[1], browseEmissiveRect[2],
-                browseEmissiveRect[3]);
-        }
-        if (ImGui::Button("Remove override")) removeIndex = oi;
-        ImGui::PopID();
-    }
-    if (removeIndex >= 0) {
-        for (gX_I32 oi = removeIndex; oi + 1 < model->params.materialOverrideCount; oi++)
-            model->params.materialOverrides[oi] = model->params.materialOverrides[oi + 1];
-        model->params.materialOverrideCount--;
-        memset(&model->params.materialOverrides[model->params.materialOverrideCount], 0,
-            sizeof(model->params.materialOverrides[0]));
-        if (s_selectedMaterialOverride > removeIndex) s_selectedMaterialOverride--;
-        if (s_selectedMaterialOverride >= model->params.materialOverrideCount)
-            s_selectedMaterialOverride = model->params.materialOverrideCount - 1;
-    }
-    if (model->params.materialOverrideCount <= 0) s_selectedMaterialOverride = 0;
-    if (s_selectedMaterialOverride < 0
-        || s_selectedMaterialOverride >= model->params.materialOverrideCount)
-        s_selectedMaterialOverride = model->params.materialOverrideCount > 0 ? 0 : -1;
-    gX_RendererGFX_MaterialOverride *assetTarget = s_selectedMaterialOverride >= 0
-        ? &model->params.materialOverrides[s_selectedMaterialOverride] : NULL;
-    ImGui::SeparatorText("Reusable material asset");
-    if (assetTarget) {
-        ImGui::TextWrapped("Asset source: %s", assetTarget->material[0]
-            ? assetTarget->material : "unnamed material override");
-    } else {
-        ImGui::TextDisabled("Add a material override to create or apply a material asset.");
-    }
-    ImGui::InputText("asset name", s_materialAssetName, sizeof(s_materialAssetName));
-    ImGui::InputText("asset description", s_materialAssetDescription,
-        sizeof(s_materialAssetDescription));
-    ImGui::InputText("asset path", s_materialAssetPath, sizeof(s_materialAssetPath));
-    ImGui::BeginDisabled(!assetTarget);
-    if (ImGui::Button("Save selected override as asset"))
-        gfx_material_asset_save_override(assetTarget);
-    ImGui::SameLine();
-    if (ImGui::Button("Load and apply asset")) {
-        if (gfx_material_asset_load_apply(s_materialAssetPath, assetTarget))
-            gfx_material_asset_set_status("Material asset applied; reload the model to update its meshes", 1);
-        else
-            gfx_material_asset_set_status("Material asset load failed or file is invalid", 0);
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    gfx_material_asset_browser_popup(assetTarget);
-    if (s_materialAssetStatus[0]) {
-        ImVec4 statusColor = s_materialAssetStatusOK
-            ? ImVec4(0.45f, 0.85f, 0.52f, 1.0f)
-            : ImVec4(1.0f, 0.42f, 0.35f, 1.0f);
-        ImGui::TextColored(statusColor, "%s", s_materialAssetStatus);
-    }
-    ImGui::TextDisabled("Changes apply after reloading the model.");
-    if (ImGui::Button("Reload model and apply overrides")) gfx_model_reload(gfx, model);
-}
+
 
 //opencode: the normal target can be enabled after editor startup without an
 //   environment variable; the next renderer update performs the deferred load.
@@ -6927,6 +6787,25 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx)
         gfx_text_disabled_wrapped, gfx_color_edit
     };
     gfx_editor_model_surface_panel(gfx, &context);
+}
+
+//ai: GX-I194 — adapt the split overrides panel to the editor's asset services.
+static gX_I0 gfx_model_overrides_panel(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model)
+{
+    GfxModelOverridesPanelContext context = {
+        &s_selModel, &s_selectedMaterialOverride,
+        s_materialAssetName, (gX_I32)sizeof(s_materialAssetName),
+        s_materialAssetDescription, (gX_I32)sizeof(s_materialAssetDescription),
+        s_materialAssetPath, (gX_I32)sizeof(s_materialAssetPath),
+        s_materialAssetStatus, (gX_I32)sizeof(s_materialAssetStatus),
+        &s_materialAssetStatusOK,
+        gfx_color_edit, gfx_item_rect4, gfx_asset_browser_open_material_map,
+        gfx_material_asset_load_apply, gfx_material_asset_save_override,
+        gfx_material_asset_set_status, gfx_material_asset_browser_popup,
+        gfx_model_reload
+    };
+    gfx_editor_model_overrides_panel(gfx, model, &context);
 }
 
 static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {

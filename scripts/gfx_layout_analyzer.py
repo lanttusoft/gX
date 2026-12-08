@@ -38,6 +38,7 @@ PANEL_SOURCES = [
     ROOT / "src" / "tools" / "gfx" / "model_orbit_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "model_material_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "model_surface_panel.cpp",
+    ROOT / "src" / "tools" / "gfx" / "model_overrides_panel.cpp",
 ]
 
 
