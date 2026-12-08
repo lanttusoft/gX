@@ -73,6 +73,7 @@
     #include "model_overrides_panel.h"
     #include "scene_create_panel.h"
     #include "decals_panel.h"
+    #include "scene_prefabs_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -8940,111 +8941,7 @@ static gX_I0 gfx_scene_cameras_panel(gX_RendererGFX *gfx) {
 //opencode: prefab library UI — save the selected model + nearby lights, then
 //   place copies at a position. Browse-only semantics do not apply here: the
 //   captured bundle is a project JSON file inside the prefabs folder.
-static gX_I0 gfx_scene_prefabs_panel(gX_RendererGFX *gfx) {
-    ImGui::SeparatorText("Prefabs");
-    if (!s_prefabListLoaded) gfx_prefab_list_refresh();
-    if (ImGui::Button("Refresh##prefabs"))
-        gfx_prefab_list_refresh();
-    gX_I32 shown = 0;
-    for (gX_U32 fi = 0; fi < s_prefabFiles.count; fi++) {
-        const gX_I8 *path = s_prefabFiles.paths[fi];
-        size_t length = strlen((const char *)path);
-        if (length < 12
-            || strcmp((const char *)path + length - 12, ".prefab.json") != 0)
-            continue;
-        const gX_I8 *base = gfx_model_basename(path);
-        if (ImGui::Selectable((const char *)base,
-                strcmp((const char *)path,
-                    (const char *)s_prefabSelectedPath) == 0))
-            snprintf((char *)s_prefabSelectedPath, sizeof(s_prefabSelectedPath),
-                "%s", (const char *)path);
-        shown++;
-    }
-    if (shown == 0) ImGui::TextDisabled("no prefabs yet (save one below)");
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputText("##prefabName", s_prefabName, sizeof(s_prefabName));
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::DragFloat("save radius##prefab", &s_prefabRadius, 0.2f, 0.5f, 100.0f);
-    if (ImGui::Button("Tag selected")) {
-        if (s_selModel >= 0 && s_selModel < 32)
-            s_taggedModels |= 1u << s_selModel;
-        if (s_selLight >= 0 && s_selLight < 32)
-            s_taggedLights |= 1u << s_selLight;
-        if (s_selDecal >= 0 && s_selDecal < 32)
-            s_taggedDecals |= 1u << s_selDecal;
-        if (s_selEmitter >= 0 && s_selEmitter < 32)
-            s_taggedEmitters |= 1u << s_selEmitter;
-        gfx_prefab_status("Tagged the current selection", 1);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Clear tags##prefab")) {
-        s_taggedModels = 0;
-        s_taggedLights = 0;
-        s_taggedDecals = 0;
-        s_taggedEmitters = 0;
-    }
-    bool useTags = s_prefabUseTags != 0;
-    if (ImGui::Checkbox("capture tagged group##prefab", &useTags))
-        s_prefabUseTags = useTags ? 1 : 0;
-    ImGui::TextDisabled("tagged: models %d, lights %d, decals %d, emitters %d",
-        __builtin_popcount(s_taggedModels), __builtin_popcount(s_taggedLights),
-        __builtin_popcount(s_taggedDecals),
-        __builtin_popcount(s_taggedEmitters));
-    if (ImGui::Button("Save selected as prefab")) {
-        gX_I8 slug[128];
-        gX_I32 si = 0;
-        for (const gX_I8 *cursor = s_prefabName; *cursor && si < 120; cursor++) {
-            gX_I8 c = *cursor;
-            if (c >= 'A' && c <= 'Z') c = (gX_I8)(c - 'A' + 'a');
-            if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
-                || c == '_')
-                slug[si++] = c;
-            else if (si > 0 && slug[si - 1] != '-')
-                slug[si++] = '-';
-        }
-        if (si == 0) {
-            snprintf((char *)slug, sizeof(slug), "prefab");
-            si = 6;
-        }
-        slug[si] = 0;
-        if (!DirectoryExists("resources/tools/prefabs"))
-            MakeDirectory("resources/tools/prefabs");
-        gX_I8 path[320];
-        snprintf((char *)path, sizeof(path), "%s/%s.prefab.json",
-            "resources/tools/prefabs", (const char *)slug);
-        if (gfx_prefab_capture(gfx, s_prefabName, path, s_prefabRadius,
-                s_prefabUseTags))
-            gfx_prefab_list_refresh();
-    }
-    if (!s_prefabPlaceInit) {
-        s_prefabPlaceAt = camera.camera3D.target;
-        s_prefabPlaceInit = 1;
-    }
-    ImGui::DragFloat3("place at##prefab", (float *)&s_prefabPlaceAt, 0.1f);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("view target")) {
-        s_prefabPlaceAt = camera.camera3D.target;
-    }
-    bool arm = s_prefabPlaceArm != 0;
-    if (ImGui::Checkbox("place at click##prefab", &arm))
-        s_prefabPlaceArm = arm ? 1 : 0;
-    ImGui::SameLine();
-    ImGui::TextDisabled("next viewport click sets the point");
-    if (ImGui::Button("Place prefab")) {
-        if (s_prefabSelectedPath[0])
-            gfx_prefab_place(gfx, s_prefabSelectedPath, s_prefabPlaceAt);
-        else
-            gfx_prefab_status("Select or save a prefab first", 0);
-    }
-    if (s_prefabStatus[0]) {
-        if (s_prefabStatusOK)
-            ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.0f), "%s",
-                s_prefabStatus);
-        else
-            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s",
-                s_prefabStatus);
-    }
-}
+
 
 //opencode: texture utilities (tooling scope): procedural generates, a
 //   normal-from-height bake and ORM channel packing, all exported as PNG into
@@ -9839,6 +9736,24 @@ static gX_I0 gfx_decals_panel(gX_RendererGFX *gfx)
         gfx_decal_bake
     };
     gfx_editor_decals_panel(gfx, &context);
+}
+
+//ai: GX-I194 — adapt the split prefab panel to the editor's scene state.
+static gX_I0 gfx_scene_prefabs_panel(gX_RendererGFX *gfx)
+{
+    GfxScenePrefabsPanelContext context = {
+        &s_prefabFiles, &s_prefabListLoaded,
+        s_prefabSelectedPath, (gX_I32)sizeof(s_prefabSelectedPath),
+        s_prefabName, (gX_I32)sizeof(s_prefabName),
+        &s_prefabRadius, &s_prefabPlaceArm, &s_prefabUseTags,
+        &s_prefabPlaceInit, &s_prefabPlaceAt,
+        s_prefabStatus, &s_prefabStatusOK,
+        &s_taggedModels, &s_taggedLights, &s_taggedDecals, &s_taggedEmitters,
+        &s_selModel, &s_selLight, &s_selDecal, &s_selEmitter,
+        gfx_model_basename, gfx_prefab_capture, gfx_prefab_list_refresh,
+        gfx_prefab_place, gfx_prefab_status
+    };
+    gfx_editor_scene_prefabs_panel(gfx, &context);
 }
 
 static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx)
