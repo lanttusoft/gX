@@ -120,8 +120,7 @@ scratch roots; pruning/retention remains under the disk-budget workstream.
 
 ### D4 — cached summaries do not key the effective capture
 
-Status: fixed for the capture frame, external settings contents and backend
-overrides; resolved-input reporting remains open.
+Status: fixed.
 
 `scripts/gfx_feature_matrix.py` accepts ambient `GX_SHOT_FRAME`, while
 `scripts/audit_cache.py:52-65,209-218` excludes it from the environment
@@ -141,8 +140,14 @@ an external `GX_SETTINGS_PATH` contributes its bytes, or a missing sentinel;
 and `GALLIUM_DRIVER`/`VK_ICD_FILENAMES` join the backend identity.
 `GX_SCREENSHOT_DIR` stays ignored so per-run artifact paths do not churn the
 cache. `CACHE_VERSION` is 6, and display-free tests pin frame, settings
-content, backend and screenshot-path behavior. Resolved arm inputs in the
-summary JSON and a stable per-run record remain open.
+content, backend and screenshot-path behavior.
+
+Extended (`9aff17f`): every audit-summary gate record now carries
+`settings_seed` (content hash, `default` or `missing`), `hardware`,
+`resolved_env` (the non-secret allowlist, with `GX_SETTINGS_PATH_SHA256`
+beside the path), and `cache_key`/`env_digest` for cached gates. A stored
+verdict is now traceable to the effective capture inputs without publishing
+the full process environment. The full matrix remains green.
 
 ### D5 — camera-render and primitive failures remain unproven
 
@@ -261,6 +266,9 @@ the controls still fail before revisiting either floor.
 
 ## Fix log
 
+- `9aff17f`: summary records carry settings seed, hardware, the resolved
+  environment allowlist and cache key/env digest; full matrix 26/26 in
+  497.8 s.
 - `a2c1bb2`: GUI matrix and temporal gate use private run directories via
   `audit.fresh_output_root()`; GUI 18/18, temporal PASS, full matrix 26/26 in
   490.2 s.
