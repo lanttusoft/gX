@@ -212,7 +212,11 @@ and the full matrix pass.
 - `scripts/taa_resolve_acceptance_check.py` is a frame/state oracle, while
   `scripts/gfx_draw_acceptance_check.py` also checks `<1e-6` parity and
   selects dumps by filename. Require the current producer's exact
-  frame/path/extent for each dump; keep the rejection arms.
+  frame/path/extent for each dump; keep the rejection arms. Fixed
+  (`59cced5`): draw acceptance requires the
+  `RT_DUMP: present frame=20 640x480 channels=4` record and exactly one
+  current dump; the rejection arm still proves no marker or file is
+  published. The TAA resolve oracle remains trace-based.
 - Engine RNG defaults to wall time (`src/common/random.c:38-52`). The matrix
   seed is only for Python camera vantages, and neither the matrix base env
   nor `scripts/gfx_battle_check.py` supplies an engine seed. `temporal`
@@ -301,6 +305,9 @@ and the full matrix pass.
 
 ## Fix log
 
+- `59cced5`: draw acceptance requires the current present-dump producer
+  record and exactly one dump; focused gate and full matrix pass (26/26,
+  493.3 s).
 - `719c078`: matrix captures/retries/replays and battle captures pass
   `--seed 1337`; quick matrix, battle and full matrix pass (26/26, 480.2 s).
 - `5a5336a`: audit children force `TZ=UTC`, `LC_ALL=C`, `LANG=C`; contract
