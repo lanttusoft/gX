@@ -76,6 +76,7 @@
     #include "scene_prefabs_panel.h"
     #include "pp_panel.h"
     #include "texture_panel.h"
+    #include "model_text_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -185,9 +186,7 @@ static GfxMirrorSnapshot *s_mirrorSnapshots = NULL;
 static gX_I8 s_modelPath[256] = "resources/model/primitive/cube.glb";
 //ai: new normal-map selections start with the shipped project texture, not a quarantined file.
 static gX_I8 s_normalTexturePath[256] = "resources/texture/texture_normal.png";
-//ai: detail overlay defaults target the generated project logo maps.
-static gX_I8 s_detailNormalTexturePath[256] = "resources/texture/gx_logo_normal.png";
-static gX_I8 s_detailHeightTexturePath[256] = "resources/texture/gx_logo_height.png";
+
 //opencode: Sky Lab derives elevation/azimuth from live sun.dir every frame;
 //   sun.dir points along light travel (-toSun).
 //opencode: v0.6.10 — editor preset path/status. The default stays inside the
@@ -232,9 +231,7 @@ extern "C" gX_I1 gX_Tools_Gfx_CloseGuard(gX_I0) {
 //ai: the browser index is heap-backed so the Release BSS budget stays flat.
 static gX_I8 (*s_presetFiles)[256] = NULL;
 static gX_U32 s_presetFileCount = 0;
-//opencode: cached shipped font list for the label font picker (loaded once).
-static FilePathList s_fontFiles = { 0 };
-static gX_I1 s_fontFilesLoaded = 0;
+
 //opencode: search query for the model-local material preset browser.
 static gX_I8 s_materialSearch[128] = { 0 };
 //opencode: defer nested browser load confirmation to the inspector popup scope.
@@ -6792,6 +6789,13 @@ static gX_I0 gfx_pp_panel(gX_RendererPostProcess *pp)
     gfx_editor_pp_panel(pp, gfx_color_edit, gfx_model_basename);
 }
 
+//ai: GX-I194 — adapt the split model text/detail panel to the editor services.
+static gX_I0 gfx_model_text_panel(gX_RendererGFX *gfx, gX_RendererGFX_Model *model)
+{
+    gfx_editor_model_text_panel(gfx, model, gfx_color_edit,
+        gfx_model_basename, gfx_model_inject_detail_texture);
+}
+
 static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
     gfx_model_selection_sync(gfx);
     //ai: trace the surface tiers before the no-selection early return; the
@@ -6987,146 +6991,8 @@ static gX_I0 gfx_models_panel(gX_RendererGFX *gfx) {
         }
         ImGui::TextDisabled("injected texture id: %d", model->params.injectedNormalMapID);
     }
-    if (ImGui::CollapsingHeader("Detail maps (logo overlay)")) {
-        ImGui::TextDisabled("Adds a molded mark over the base normal/height maps; "
-            "the logo map sits in the base UV space.");
-        ImGui::PushID("detail_normal");
-        gX_I1 detailNormal = model->params.hasDetailNormalMap ? 1 : 0;
-        if (ImGui::Checkbox("use detail normal", (bool *)&detailNormal))
-            model->params.hasDetailNormalMap = detailNormal ? 1 : 0;
-        ImGui::DragFloat("detail normal strength",
-            &model->params.detailNormalMapFactor, 0.02f, 0.0f, 4.0f);
-        ImGui::DragFloat("detail normal mix",
-            &model->params.detailNormalMix, 0.01f, 0.0f, 1.0f);
-        ImGui::DragFloat2("detail normal scale",
-            (float *)&model->params.detailNormalMapScale, 0.05f, 0.01f, 100.0f);
-        ImGui::DragFloat2("detail normal offset",
-            (float *)&model->params.detailNormalMapOffset, 0.01f, -10.0f, 10.0f);
-        ImGui::PushItemWidth(-FLT_MIN);
-        ImGui::InputText("detail normal path", s_detailNormalTexturePath,
-            sizeof(s_detailNormalTexturePath));
-        ImGui::PopItemWidth();
-        if (ImGui::Button("Inject detail normal")) {
-            gX_I32 textureID = gfx_model_inject_detail_texture(gfx,
-                s_detailNormalTexturePath);
-            if (textureID >= 0) {
-                model->params.injectedDetailNormalMapID = textureID;
-                model->params.hasDetailNormalMap = 1;
-            }
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Clear detail normal")) {
-            model->params.injectedDetailNormalMapID = -1;
-            model->params.hasDetailNormalMap = 0;
-        }
-        ImGui::TextDisabled("injected detail normal id: %d",
-            model->params.injectedDetailNormalMapID);
-        ImGui::PopID();
-        ImGui::Separator();
-        ImGui::PushID("detail_height");
-        gX_I1 detailHeight = model->params.hasDetailHeightMap ? 1 : 0;
-        if (ImGui::Checkbox("use detail height", (bool *)&detailHeight))
-            model->params.hasDetailHeightMap = detailHeight ? 1 : 0;
-        ImGui::DragFloat("detail height strength",
-            &model->params.detailHeightMapFactor, 0.02f, 0.0f, 4.0f);
-        ImGui::DragFloat2("detail height scale",
-            (float *)&model->params.detailHeightMapScale, 0.05f, 0.01f, 100.0f);
-        ImGui::DragFloat2("detail height offset",
-            (float *)&model->params.detailHeightMapOffset, 0.01f, -10.0f, 10.0f);
-        ImGui::PushItemWidth(-FLT_MIN);
-        ImGui::InputText("detail height path", s_detailHeightTexturePath,
-            sizeof(s_detailHeightTexturePath));
-        ImGui::PopItemWidth();
-        if (ImGui::Button("Inject detail height")) {
-            gX_I32 textureID = gfx_model_inject_detail_texture(gfx,
-                s_detailHeightTexturePath);
-            if (textureID >= 0) {
-                model->params.injectedDetailHeightMapID = textureID;
-                model->params.hasDetailHeightMap = 1;
-            }
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Clear detail height")) {
-            model->params.injectedDetailHeightMapID = -1;
-            model->params.hasDetailHeightMap = 0;
-        }
-        ImGui::TextDisabled("injected detail height id: %d",
-            model->params.injectedDetailHeightMapID);
-        ImGui::PopID();
-        ImGui::TextDisabled("Detail height adds to the parallax field; "
-            "enable parallax to displace. The base height map is optional.");
-    }
-    //opencode: UX pass — a collapsed "Label" header hid the only way to
-    //   author 3D text; renamed and opened by default.
-    if (ImGui::CollapsingHeader("3D text label",
-        ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::TextDisabled("Billboard or flat sign anchored to the model; "
-            "the Scene panel's Add 3D text button enables it quickly.");
-        ImGui::DragFloat3("label offset", (float *)&model->params.textOffset, 0.05f);
-        if (ImGui::Button("Reset label offset"))
-            model->params.textOffset = (gX_F32v3){0.0f, 0.0f, 0.0f};
-        ImGui::TextDisabled("World-axis offset from model position; follows the model anchor.");
-        gX_I1 AtTop = model->params.textAnchorTop ? 1 : 0;
-        if (ImGui::Checkbox("above model bounds", (bool *)&AtTop)) model->params.textAnchorTop = AtTop;
-        if (AtTop) ImGui::DragFloat("label gap", &model->params.textGap, 0.01f, 0.0f, 100.0f);
-        ImGui::DragFloat2("world size##label", (float *)&model->params.textWorldSize, 0.01f, 0.01f, 100.0f);
-        gX_I1 Fit = model->params.textFit ? 1 : 0;
-        if (ImGui::Checkbox("preserve text aspect", (bool *)&Fit)) model->params.textFit = Fit;
-        gfx_color_edit("text color / opacity", &model->params.textColor);
-        {
-            gX_U8 previousShadowAlpha = model->params.textShadowColor.a;
-            gfx_color_edit("shadow color / opacity", &model->params.textShadowColor);
-            //ai: enabling a shadow by opacity must not silently leave the
-            //    pixel offset at zero. Explicit zero still disables it.
-            if (previousShadowAlpha == 0
-                && model->params.textShadowColor.a > 0
-                && model->params.textShadowPixels <= 0.0f)
-                model->params.textShadowPixels = 1.0f;
-        }
-        if (ImGui::Button("Enable text shadow")) {
-            model->params.textShadowColor = (gX_Color){0,0,0,220};
-            if (model->params.textShadowPixels <= 0.0f)
-                model->params.textShadowPixels = 2.0f;
-        }
-        ImGui::SameLine();
-        ImGui::DragFloat("shadow pixels", &model->params.textShadowPixels, 0.1f, 0.0f, 4.0f);
-        gX_I1 visible = model->params.textVisible ? 1 : 0;
-        if (ImGui::Checkbox("show label", (bool *)&visible)) model->params.textVisible = visible ? 1 : 0;
-        ImGui::PushItemWidth(-FLT_MIN);
-        ImGui::InputText("text", model->params.textString, sizeof(model->params.textString));
-        ImGui::PopItemWidth();
-        gX_I1 billboard = model->params.textBillboard ? 1 : 0;
-        if (ImGui::Checkbox("billboard", (bool *)&billboard)) model->params.textBillboard = billboard ? 1 : 0;
-        ImGui::DragFloat("font size", &model->params.textFontSize, 0.5f, 1.0f, 256.0f);
-        ImGui::DragFloat("character spacing", &model->params.textSpacing,
-            0.01f, 0.25f, 4.0f);
-        ImGui::TextDisabled("Raster size fits automatically; world size controls scene size.");
-        if (!s_fontFilesLoaded) {
-            s_fontFiles = LoadDirectoryFilesEx("resources/font", "FILES*", false);
-            s_fontFilesLoaded = 1;
-        }
-        gX_I8 currentFont[128];
-        strncpy(currentFont, model->params.textFontPath, sizeof(currentFont) - 1);
-        currentFont[sizeof(currentFont) - 1] = 0;
-        if (ImGui::BeginCombo("font", currentFont[0]
-                ? gfx_model_basename(currentFont) : "engine default")) {
-            if (ImGui::Selectable("engine default", currentFont[0] == 0))
-                model->params.textFontPath[0] = 0;
-            for (gX_U32 fi = 0; fi < s_fontFiles.count; fi++) {
-                const gX_I8 *path = s_fontFiles.paths[fi];
-                if (ImGui::Selectable(gfx_model_basename(path),
-                        strcmp(path, currentFont) == 0))
-                    snprintf(model->params.textFontPath,
-                        sizeof(model->params.textFontPath), "%s", path);
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::PushItemWidth(-FLT_MIN);
-        ImGui::InputText("font path", model->params.textFontPath,
-            sizeof(model->params.textFontPath));
-        ImGui::PopItemWidth();
-        ImGui::TextDisabled("Empty = engine default; loads on the next label draw.");
-    }
+    //ai: GX-I194 — detail maps and 3D text live in model_text_panel.cpp.
+    gfx_model_text_panel(gfx, model);
     gfx_model_rig_panel(gfx, model);
     gfx_model_animation_panel(model);
     if (gfx_ui_section((const gX_I8 *)"model_diagnostics",
