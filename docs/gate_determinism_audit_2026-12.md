@@ -236,6 +236,12 @@ and the full matrix pass.
   intentionally sequences cold/warm/corrupt/recovered runs, but its fixed
   root can collide with another invocation. Disable app shader caching for
   ordinary correctness arms or give each run a private declared cache.
+  Fixed (`a043686`) for the dedicated gate: it creates a private run
+  directory under its scratch base before the cold/warm/invalid/recovered
+  arms, so a concurrent invocation cannot delete or reuse its cache.
+  Measured cold 116.4 ms, warm 109.0 ms, frame diff 0.00, all invalidation
+  and recovery arms pass. Ordinary captures still use the shared default
+  cache; per-gate private caches remain open.
 - Product watches use second-resolution mtimes and retry timing
   (`src/common/shader_compiler.c`). Console timestamps are real local time
   and can appear in slot labels (`src/gui/console_state.c:127-135`); PNG
@@ -312,6 +318,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `a043686`: shader-cache gate uses a private run directory; cold/warm/
+  invalid/recovered arms isolated; full matrix 26/26 in 485.1 s.
 - `ef69654`: theme, dock-layout, GUI matrix and effect-contrast gates use
   `engine_default_settings`; all focused gates pass; full matrix 26/26 in
   484.9 s.
