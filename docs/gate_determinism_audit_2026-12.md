@@ -53,7 +53,8 @@ add a named arm rather than widening this threshold.
 
 ### D2 — the shared launch path can undo `clean=True`
 
-Status: open.
+Status: fixed for the environment boundary; capture provenance and scratch
+isolation remain.
 
 `scripts/audit_common.py:78-85,245-281,284-299` has two cleaning layers.
 `scene_env(clean=True)` strips ambient hooks, but many probes then pass the
@@ -73,6 +74,16 @@ Fix direction: construct the child environment once from a small host
 allowlist plus explicit arm inputs; make a prebuilt `scene_env` authoritative
 when passed to `run_scene`; clean at the final boundary; set SSAA `0`/`1` in
 the performance arms; assert the effective render extents in both.
+
+Fixed (`192fb2c`): `scene_env()` returns a marked, complete
+`SceneEnvironment`, and `run_scene()` uses it as-is instead of merging ambient
+state again. The strip list now includes `GX_CARTRIDGE_`, `GX_RT_`,
+`GX_GFX_PRESET_` and `GX_BENCHMARK_`. `console_ssaa_check.py` pins SSAA,
+PRISM and grain to `0` in the baseline and toggles only SSAA in the positive
+arm. Display-free tests cover the re-merge bug, the hook families and both
+arms; the SSAA, core shader-reload and raymarch-reload gates pass with
+deliberately poisoned ambient hooks. Effective-extent assertions and backend
+provenance remain open.
 
 ### D3 — matrix retry/replay and scratch scope
 
@@ -209,10 +220,10 @@ the controls still fail before revisiting either floor.
    fixture with PRISM enabled in the user file and with conflicting ambient
    hooks. Reuse the recorded failure and the existing console-fixture
    precedent.
-2. Fix the launch boundary and capture provenance. Start with matrix
-   retry/replay and scratch isolation, then TAA/draw acceptance and the
-   console performance baselines. Apply the same launch contract to focused
-   Make targets and matrix dispatch.
+2. Fix the launch boundary and capture provenance. The environment boundary
+   is fixed (`192fb2c`); continue with matrix retry/replay and scratch
+   isolation, then TAA/draw acceptance and the console performance baselines.
+   Apply the same launch contract to focused Make targets and matrix dispatch.
 3. Add a CPU-only contract test to the existing CPU runner. Mock the engine
    subprocess; poison ambient hooks, settings paths, prior artifacts and
    cache state. Assert matched resolved A/B/retry inputs, distinct run
@@ -226,6 +237,10 @@ the controls still fail before revisiting either floor.
 
 ## Fix log
 
+- `192fb2c`: `scene_env()` returns a complete `SceneEnvironment`;
+  `run_scene()` no longer re-merges ambient hooks; the strip list covers
+  cartridge/capture/preset/benchmark hooks; `console-ssaa` pins both arms.
+  Full matrix 26/26 in 486.7 s.
 - `754e4ec`: `console-cartridge` now uses `audit.console_settings()` and pins
   `GX_CONSOLE_PRISM`, `GX_CONSOLE_GRAIN` and `GX_CONSOLE_SSAA` to `0` at the
   launch boundary. All diffraction floors are unchanged; a failure now
