@@ -318,6 +318,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `b92b1d4`: shader-cache gate strips/pins `GX_NO_SHADER_CACHE`; poisoned
+  run passes; full matrix 26/26 in 489.7 s.
 - `0b8ac9a`: matrix captures/retries use clean SceneEnvironment objects;
   wider hook strips; quick and full matrices pass (26/26, 496.6 s).
 - `98bc56f`: battle and draw-acceptance environments are built inside the
@@ -429,8 +431,9 @@ settings/backend and external resource/display-profile fingerprinting.
   fresh calibration. Battle and draw acceptance already build inside the
   settings scope (`98bc56f`).
 - The dedicated shader-cache gate can be disabled by ambient
-  `GX_NO_SHADER_CACHE=1`; set it explicitly, then pilot private caches for
-  correctness-only arms.
+  `GX_NO_SHADER_CACHE=1`. Fixed (`b92b1d4`): the hook is stripped from the
+  child environment and the gate pins it to `0`; a poisoned run passes.
+  Ordinary per-gate private caches remain open.
 - Cache v6 still does not key monitor geometry/DPI or external resource
   bytes, and the opt-in PNG pool fingerprint has the same gap.
 - Private GUI/matrix/temporal roots are outside dispatcher scratch cleanup;
