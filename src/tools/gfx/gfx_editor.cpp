@@ -72,6 +72,7 @@
     #include "model_surface_panel.h"
     #include "model_overrides_panel.h"
     #include "scene_create_panel.h"
+    #include "decals_panel.h"
     #include "../../renderer/gfx/load.h"
     #include "../../renderer/gfx/schema.h"
     #include "../../renderer/gfx/scene.h"
@@ -8703,84 +8704,7 @@ static gX_I0 gfx_particles_panel(gX_RendererGFX *gfx) {
 }
 
 //opencode: place and edit persistent decals from a selected model or camera target.
-static gX_I0 gfx_decals_panel(gX_RendererGFX *gfx) {
-    if (!gfx_ui_section((const gX_I8 *)"decals",
-            GX_SETTINGS_UI_ADVANCED)) return;
-    if (!ImGui::CollapsingHeader("Decals")) return;
-    gX_I1 enabled = gfx->state.ENABLE_DECALS ? 1 : 0;
-    if (ImGui::Checkbox("enable decals", (bool *)&enabled)) gfx->state.ENABLE_DECALS = enabled;
-    ImGui::DragFloat("new decal size", &s_decalSize, 0.05f, 0.01f, 100.0f);
-    if (ImGui::Button("Place on selected model")) {
-        gX_RendererGFX_Model *model = gfx_model_at(gfx, s_selModel);
-        gX_F32v3 position = model ? model->params.pos : camera.camera3D.target;
-        position.y += 0.02f;
-        s_selDecal = gX_RendererGFX_Decal_Add(gfx, position,
-            (gX_F32v3){0.0f, 1.0f, 0.0f}, s_decalSize, -1, -1.0);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Remove all decals")) {
-        gX_RendererGFX_Decal_RemoveAll(gfx);
-        s_selDecal = -1;
-    }
-    for (gX_U32 di = 0; di < gfx->decals.amount; di++) {
-        gX_RendererGFX_Decal *decal = gfx_decal_at(gfx, (gX_I32)di);
-        if (!decal) continue;
-        gX_I8 label[64];
-        snprintf(label, sizeof(label), "%u: size %.2f", di, (double)decal->size);
-        if (ImGui::Selectable(label, s_selDecal == (gX_I32)di)) s_selDecal = (gX_I32)di;
-    }
-    gX_RendererGFX_Decal *decal = gfx_decal_at(gfx, s_selDecal);
-    if (!decal) return;
-    ImGui::DragFloat3("decal position", (float *)&decal->pos, 0.05f);
-    ImGui::DragFloat3("decal normal", (float *)&decal->normal, 0.01f, -1.0f, 1.0f);
-    ImGui::DragFloat("decal size", &decal->size, 0.05f, 0.01f, 100.0f);
-    ImGui::SliderAngle("decal rotation", &decal->rotation, -180.0f, 180.0f);
-    ImGui::DragFloat("decal opacity", &decal->alpha, 0.01f, 0.0f, 1.0f);
-    gfx_texture_combo("decal texture", gfx, &decal->textureIndex,
-        gX_GFX_ASSET_TARGET_DECAL, s_selDecal, -1, -1);
-    gX_I1 snow = decal->snowLayer ? 1 : 0;
-    if (ImGui::Checkbox("snow material layer", (bool *)&snow)) decal->snowLayer = snow;
-    if (ImGui::Button("Remove selected decal")) {
-        gfx->decals.meta[s_selDecal].USED = 0;
-        s_selDecal = -1;
-    }
-    ImGui::SeparatorText("Bake (tooling)");
-    ImGui::DragInt("bake size##decal", &s_decalBakeSize, 4.0f, 64, 2048);
-    ImGui::DragFloat("bake roughness##decal", &s_decalBakeRough, 0.01f,
-        0.0f, 1.0f);
-    ImGui::DragFloat("bake metalness##decal", &s_decalBakeMetal, 0.01f,
-        0.0f, 1.0f);
-    gfx_color_edit("bake color##decal", &s_decalBakeColor);
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##decalBakeName", "bake name", s_decalBakeName,
-        sizeof(s_decalBakeName));
-    if (ImGui::Button("Bake decals##decal")) {
-        gX_I8 outgoing[640];
-        if (gfx_decal_bake(gfx, s_decalBakeSize, s_decalBakeRough,
-                s_decalBakeMetal, s_decalBakeColor, NULL, s_decalBakeName,
-                outgoing, sizeof(outgoing))) {
-            //ai: status buffers are small and paths long — bound the %s so
-            //   the truncation is explicit (prefix + precision + NUL fits).
-            snprintf((char *)s_decalBakeStatus, sizeof(s_decalBakeStatus),
-                "wrote %.*s", (gX_I32)sizeof(s_decalBakeStatus) - 16,
-                (const char *)outgoing);
-            s_decalBakeStatusOK = 1;
-        } else {
-            snprintf((char *)s_decalBakeStatus, sizeof(s_decalBakeStatus),
-                "bake failed (place a decal first)");
-            s_decalBakeStatusOK = 0;
-        }
-    }
-    ImGui::TextDisabled("albedo + ORM, top-down XZ projection");
-    if (s_decalBakeStatus[0]) {
-        if (s_decalBakeStatusOK)
-            ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.0f), "%s",
-                (const char *)s_decalBakeStatus);
-        else
-            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s",
-                (const char *)s_decalBakeStatus);
-    }
-}
+
 
 #if gX_ENABLE_RENDERER == 1 && !defined(GX_LEAN_RELEASE)
 //ai: GX-I171 — RHI debugger surface. Caps, the read-only live snapshot, buffer
@@ -9899,6 +9823,22 @@ static gX_I0 gfx_scene_add_camera(void)
     cameraEntry->view = camera.camera3D;
     s_selectedCamera = s_cameraCount;
     s_cameraCount++;
+}
+
+//ai: GX-I194 — adapt the split decals panel to the editor's scene state.
+static gX_I0 gfx_decals_panel(gX_RendererGFX *gfx)
+{
+    GfxDecalsPanelContext context = {
+        &s_decalSize, &s_selDecal, &s_selModel,
+        &s_decalBakeSize, &s_decalBakeRough, &s_decalBakeMetal,
+        &s_decalBakeColor, &s_decalBakeStatusOK,
+        s_decalBakeName, (gX_I32)sizeof(s_decalBakeName),
+        s_decalBakeStatus, (gX_I32)sizeof(s_decalBakeStatus),
+        gX_GFX_ASSET_TARGET_DECAL,
+        gfx_model_at, gfx_decal_at, gfx_texture_combo, gfx_color_edit,
+        gfx_decal_bake
+    };
+    gfx_editor_decals_panel(gfx, &context);
 }
 
 static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx)

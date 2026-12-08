@@ -40,6 +40,7 @@ PANEL_SOURCES = [
     ROOT / "src" / "tools" / "gfx" / "model_surface_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "model_overrides_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "scene_create_panel.cpp",
+    ROOT / "src" / "tools" / "gfx" / "decals_panel.cpp",
 ]
 
 
