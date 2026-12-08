@@ -120,26 +120,34 @@ def run_test_only(timeout):
     return result.returncode, result.stdout
 
 
-def run_template_matrix(out_dir, timeout):
-    matrix_dir = os.path.join(out_dir, "template_matrix")
-    result = subprocess.run(
-        ["python3", os.path.join(ROOT, "scripts", "gui_audit.py"),
-         "--output", matrix_dir, "--timeout", str(timeout)],
-        cwd=ROOT, env=dict(os.environ), text=True,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1200)
-    matrix = {}
+#ai: GX-I195 — resolve the completed private run, never a shared base file.
+def latest_matrix_run(matrix_dir, mode="full"):
+    pointer = (audit.read_run_pointer(matrix_dir, mode)
+               or audit.read_run_pointer(matrix_dir))
+    if pointer:
+        run = pointer.get("run")
+        report = pointer.get("report")
+        if run and report and os.path.isfile(report):
+            return run, report
     report = os.path.join(matrix_dir, "gui_matrix.md")
     if os.path.isfile(report):
-        with open(report, "r", encoding="utf-8") as handle:
-            for line in handle:
-                match = re.match(r"\| ([A-Z0-9_]+) \| ([^|]+) \|", line)
-                if match:
-                    matrix[match.group(1)] = match.group(2).strip()
-    return result.returncode, matrix, result.stdout
+        return matrix_dir, report
+    runs = []
+    try:
+        for name in os.listdir(matrix_dir):
+            path = os.path.join(matrix_dir, name)
+            candidate = os.path.join(path, "gui_matrix.md")
+            if name.startswith("run-") and os.path.isfile(candidate):
+                runs.append((os.path.getmtime(candidate), path, candidate))
+    except OSError:
+        return None, None
+    if not runs:
+        return None, None
+    _, run, report = max(runs)
+    return run, report
 
 
-def read_matrix_report(matrix_dir, templates):
-    report = os.path.join(matrix_dir, "gui_matrix.md")
+def read_matrix_report(report, templates):
     matrix = {}
     if not os.path.isfile(report):
         return None
@@ -153,19 +161,41 @@ def read_matrix_report(matrix_dir, templates):
     return matrix
 
 
+def run_template_matrix(out_dir, timeout, templates):
+    matrix_dir = os.path.join(out_dir, "template_matrix")
+    result = subprocess.run(
+        ["python3", os.path.join(ROOT, "scripts", "gui_audit.py"),
+         "--output", matrix_dir, "--timeout", str(timeout)],
+        cwd=ROOT, env=dict(os.environ), text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1200)
+    report = None
+    for line in result.stdout.splitlines():
+        match = re.match(r"GUI_MATRIX_REPORT:\s+(.+)$", line)
+        if match:
+            report = match.group(1).strip()
+    if report is None:
+        _, report = latest_matrix_run(matrix_dir)
+    matrix = read_matrix_report(report, templates) if report else None
+    return result.returncode, matrix or {}, result.stdout, report
+
+
 def reusable_matrix(matrix_dir, templates):
+    run, report = latest_matrix_run(matrix_dir, "full")
+    if not report:
+        return None
+    baseline = os.path.join(run, "baseline.png")
+    if not os.path.isfile(baseline):
+        baseline = os.path.join(run, "raw", "baseline.png")
     audit_script = os.path.join(ROOT, "scripts", "gui_audit.py")
     freshness = max(os.path.getmtime(BIN), os.path.getmtime(audit_script),
                     os.path.getmtime(os.path.join(ROOT, "src", "gui", "enum.h")))
-    required = [os.path.join(matrix_dir, "baseline.png")]
-    required.extend(os.path.join(matrix_dir, name.lower() + ".png")
+    required = [baseline, report]
+    required.extend(os.path.join(run, name.lower() + ".png")
                     for name in templates)
-    report = os.path.join(matrix_dir, "gui_matrix.md")
-    required.append(report)
     if any(not os.path.isfile(path) or os.path.getmtime(path) < freshness
            for path in required):
         return None
-    return read_matrix_report(matrix_dir, templates)
+    return read_matrix_report(report, templates)
 
 
 def obtain_template_matrix(out_dir, timeout, templates, matrix_dir, refresh):
@@ -175,7 +205,7 @@ def obtain_template_matrix(out_dir, timeout, templates, matrix_dir, refresh):
             code = 0 if all(value.startswith("PASS") for value in matrix.values()) else 1
             print(f"GUI matrix: reusing fresh captures from {matrix_dir}")
             return code, matrix, ""
-    code, matrix, output = run_template_matrix(out_dir, timeout)
+    code, matrix, output, _ = run_template_matrix(out_dir, timeout, templates)
     if not matrix:
         return code, matrix, output
     return code, matrix, output

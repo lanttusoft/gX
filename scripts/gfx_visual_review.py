@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageDraw, ImageFont
 
+import audit_common as audit
+
 
 DEFAULT_MATRIX = "/tmp/opencode/fmatrix"
 DEFAULT_REFLECT = "/tmp/reflect_suite"
@@ -51,9 +53,53 @@ def card(card_id, group, label, paths):
                        for image_label, path in paths if os.path.isfile(path)]}
 
 
+#ai: GX-I195 — resolve the completed private run and read its declared rows.
+def resolve_matrix_dir(path, mode="full"):
+    pointer = audit.read_run_pointer(path, mode) or audit.read_run_pointer(path)
+    if pointer:
+        run = pointer.get("run")
+        report = pointer.get("report")
+        if run and report and os.path.isfile(report):
+            return run
+    if os.path.isfile(os.path.join(path, "report.json")):
+        return path
+    runs = []
+    try:
+        for name in os.listdir(path):
+            candidate = os.path.join(path, name)
+            report = os.path.join(candidate, "report.json")
+            if name.startswith("run-") and os.path.isfile(report):
+                runs.append((os.path.getmtime(report), candidate))
+    except OSError:
+        return path
+    return max(runs)[1] if runs else path
+
+
 def collect_matrix(root):
     cards = []
     if not os.path.isdir(root):
+        return cards
+    report_path = os.path.join(root, "report.json")
+    if os.path.isfile(report_path):
+        try:
+            with open(report_path, encoding="utf-8") as handle:
+                report = json.load(handle)
+        except (OSError, json.JSONDecodeError):
+            report = {}
+        for row in report.get("rows", []):
+            if not isinstance(row, dict) or not row.get("name"):
+                continue
+            paths = []
+            for arm in ("off", "on"):
+                path = row.get(arm + "_capture")
+                if path and not os.path.isabs(path):
+                    path = os.path.join(root, path)
+                if path:
+                    paths.append((arm, path))
+            if paths:
+                cards.append(card("matrix:" + row["name"], "matrix",
+                                  row["name"], paths))
+    if cards:
         return cards
     for name in sorted(os.listdir(root)):
         if not name.endswith("_on.png"):
@@ -213,7 +259,9 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     manifest_path = os.path.join(args.out, "visual_review.json")
     previous = load_review(manifest_path)
-    cards = collect_matrix(args.matrix_dir) + collect_reflect(args.reflect_dir)
+    matrix_dir = resolve_matrix_dir(args.matrix_dir, "full")
+    print(f"GFX VISUAL REVIEW: matrix run {matrix_dir}")
+    cards = collect_matrix(matrix_dir) + collect_reflect(args.reflect_dir)
     apply_previous(cards, previous)
     apply_updates(cards, parse_updates(args.grade, "--grade"),
                   parse_updates(args.note, "--note"))
@@ -229,7 +277,7 @@ def main():
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "advisory": True,
         "visual_grades": list(VISUAL_GRADES),
-        "sources": {"matrix": os.path.abspath(args.matrix_dir),
+        "sources": {"matrix": os.path.abspath(matrix_dir),
                     "reflection": os.path.abspath(args.reflect_dir)},
         "rubric": {
             "A+": "polished composition, materials, lighting, and no visible artifacts",

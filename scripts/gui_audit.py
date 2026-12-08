@@ -126,6 +126,9 @@ def main():
         print("BASELINE FAIL: capture unavailable", file=sys.stderr)
         print("GUI-CHECK: FAIL — baseline capture unavailable", file=sys.stderr)
         return 1
+    #ai: GX-I195 — keep the baseline beside the template captures so a private
+    #   run is self-contained for visual review.
+    shutil.copyfile(baseline_path, os.path.join(out_dir, "baseline.png"))
     baseline = audit.load_rgb(baseline_path)
 
     rows = []
@@ -187,6 +190,11 @@ def main():
                    if status.startswith("FAIL")
                    or status in ("CRASH/TIMEOUT", "INVALID IMAGE")]
     diagnosis = f"; failures: {', '.join(failed_rows)}" if failed_rows else ""
+    mode = ("quick" if args.quick else
+            ("full" if not (args.only or args.skip) else "custom"))
+    audit.publish_run_pointer(args.output, out_dir, report_path, mode,
+                              len(rows), failures)
+    print(f"GUI_MATRIX_REPORT: {report_path}")
     print(f"\nGUI-CHECK: {'PASS' if failures == 0 else 'FAIL'} "
           f"({len(rows) - failures}/{len(rows)} rows{diagnosis}; "
           f"report: {report_path})")

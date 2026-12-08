@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageDraw, ImageFont
 
+import audit_common as audit
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENUM = os.path.join(ROOT, "src", "gui", "enum.h")
 DEFAULT_MATRIX = "/tmp/opencode/gui_audit"
@@ -52,8 +54,32 @@ def image_info(path, label):
             "sha256": digest(path), "width": width, "height": height}
 
 
+#ai: GX-I195 — resolve the completed run pointer (or a direct/legacy dir).
+def resolve_matrix_dir(path, mode="full"):
+    pointer = audit.read_run_pointer(path, mode) or audit.read_run_pointer(path)
+    if pointer:
+        run = pointer.get("run")
+        report = pointer.get("report")
+        if run and report and os.path.isfile(report):
+            return run
+    if os.path.isfile(os.path.join(path, "gui_matrix.md")):
+        return path
+    runs = []
+    try:
+        for name in os.listdir(path):
+            candidate = os.path.join(path, name)
+            report = os.path.join(candidate, "gui_matrix.md")
+            if name.startswith("run-") and os.path.isfile(report):
+                runs.append((os.path.getmtime(report), candidate))
+    except OSError:
+        return path
+    return max(runs)[1] if runs else path
+
+
 def collect_cards(matrix_dir):
     baseline = os.path.join(matrix_dir, "baseline.png")
+    if not os.path.isfile(baseline):
+        baseline = os.path.join(matrix_dir, "raw", "baseline.png")
     if not os.path.isfile(baseline):
         raise RuntimeError(f"GUI baseline capture missing: {baseline}")
     cards = []
@@ -183,7 +209,9 @@ def main():
 
     os.makedirs(args.out, exist_ok=True)
     manifest_path = os.path.join(args.out, "visual_review.json")
-    cards = collect_cards(args.matrix_dir)
+    matrix_dir = resolve_matrix_dir(args.matrix_dir, "full")
+    print(f"GUI VISUAL REVIEW: run {matrix_dir}")
+    cards = collect_cards(matrix_dir)
     apply_previous(cards, load_review(manifest_path))
     apply_updates(cards, parse_updates(args.grade, "--grade"),
                   parse_updates(args.note, "--note"))
@@ -196,7 +224,7 @@ def main():
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "advisory": True,
         "visual_grades": list(VISUAL_GRADES),
-        "sources": {"matrix": os.path.abspath(args.matrix_dir)},
+        "sources": {"matrix": os.path.abspath(matrix_dir)},
         "rubric": {
             "A+": "polished layout, typography, color, and no visible artifacts",
             "A": "clear and cohesive with only minor non-blocking roughness",

@@ -131,6 +131,53 @@ def fresh_output_root(base):
     return str(Path(tempfile.mkdtemp(prefix="run-", dir=root)))
 
 
+#ai: GX-I195 — publish the completed run atomically so reviewers never need
+#   to guess which private run directory is current.
+def publish_run_pointer(base, run, report, mode, rows, failures=0):
+    root = Path(base).expanduser()
+    root.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema": 1,
+        "run": str(Path(run).resolve()),
+        "report": str(Path(report).resolve()),
+        "mode": str(mode),
+        "rows": int(rows),
+        "failures": int(failures),
+    }
+    names = ["latest.json"]
+    if mode in ("full", "quick"):
+        names.append(f"latest-{mode}.json")
+    for name in names:
+        target = root / name
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".latest-", dir=str(root))
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+        finally:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+    return payload
+
+
+def read_run_pointer(base, mode=None):
+    root = Path(base).expanduser()
+    name = f"latest-{mode}.json" if mode else "latest.json"
+    try:
+        data = json.loads((root / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("schema") != 1:
+        return None
+    return data
+
+
 def require_hdr_dump(log, path, frame, width, height):
     """Require the producer's own path/extent/frame record for this run."""
     marker = f"HDRDUMP path={path} size={width}x{height} frame={frame}"

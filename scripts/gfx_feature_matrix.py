@@ -650,6 +650,11 @@ def main():
     with open(report_path,"w") as stream:
         json.dump(report,stream,indent=2)
         stream.write("\n")
+    mode = ("quick" if args.quick else
+            ("full" if not (args.only or args.pack or args.skip
+                            or args.random_vantages) else "custom"))
+    audit.publish_run_pointer(args.output, OUT, report_path, mode,
+                              len(cases), len(fails))
     print(f"FEATURE MATRIX REPORT: {report_path}")
     if fails:
         print(f"FEATURE MATRIX: FAIL — {sorted(fails)}")
