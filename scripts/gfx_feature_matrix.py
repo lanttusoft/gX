@@ -38,6 +38,9 @@ OUT = "/tmp/opencode/fmatrix"
 CAPTURE_DIR = os.path.join(OUT, "raw")
 TIMEOUT = 120
 DEFAULT_SHOT_FRAME = "120"
+#ai: GX-I195 — engine RNG is wall-time seeded by default; pin it so captures,
+#   retries and replays share one deterministic stream.
+ENGINE_SEED = ("--seed", "1337")
 MATRIX_WIDTH = "1024"
 MATRIX_HEIGHT = "768"
 MATRIX_FPS = "60"
@@ -186,7 +189,7 @@ def capture_profile_jobs(capture_jobs, jobs, shot_frame, binary):
     destination_for_key = {}
     for destination, (scene, env, tag) in capture_jobs.items():
         key = os.path.splitext(os.path.basename(destination))[0]
-        requests[key] = (scene, env)
+        requests[key] = (scene, env, ENGINE_SEED)
         destination_for_key[key] = destination
     pool = audit.CapturePool(jobs=jobs, raw_dir=CAPTURE_DIR, timeout=TIMEOUT,
                              binary=binary)
@@ -207,7 +210,8 @@ def capture_one(scene, env, destination, shot_frame, binary=None):
     key = os.path.splitext(os.path.basename(destination))[0] + "_retry"
     pool = audit.CapturePool(jobs=1, raw_dir=CAPTURE_DIR, timeout=TIMEOUT,
                              binary=binary)
-    shots = pool.capture_all({key: (scene, env)}, width=MATRIX_WIDTH,
+    shots = pool.capture_all({key: (scene, env, ENGINE_SEED)},
+                             width=MATRIX_WIDTH,
                              height=MATRIX_HEIGHT, fps=MATRIX_FPS,
                              shot_frame=shot_frame)
     if key not in shots:
@@ -322,7 +326,7 @@ def replay_command(case, arm, shot_frame):
     hooks.update(GX_SCREENSHOT_DIR=directory, GX_SHOT_FRAME=str(shot_frame))
     command = [case.get("binary", BIN), case["scene"], "--screenWidth", MATRIX_WIDTH,
                "--screenHeight", MATRIX_HEIGHT, "--targetFPS", MATRIX_FPS,
-               "--ai-screenshot-final"]
+               "--ai-screenshot-final", *ENGINE_SEED]
     return "cd " + shlex.quote(ROOT) + " && mkdir -p " + shlex.quote(directory) + " && env " + " ".join(
         shlex.quote(f"{key}={value}") for key, value in sorted(hooks.items())) + " " + shlex.join(command)
 
@@ -638,6 +642,7 @@ def main():
     report = {"verdict": "FAIL" if fails else "PASS", "failed_features": sorted(fails),
               "seconds": time.monotonic()-started, "jobs": args.jobs,
               "seed": args.seed, "shot_frame": shot_frame_value,
+              "engine_seed": int(ENGINE_SEED[1]),
               "output_dir": OUT, "settings_fixture": settings_path,
               "settings_seed": "missing",
               "metrics_before_annotation": True, "rows": report_rows}

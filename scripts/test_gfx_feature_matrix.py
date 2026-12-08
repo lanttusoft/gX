@@ -123,6 +123,21 @@ class CaptureContractTests(unittest.TestCase):
         command = matrix.replay_command(case, "off", 120)
         self.assertIn("GX_SETTINGS_PATH=/tmp/fmatrix-run/settings.json", command)
 
+    #ai: GX-I195 — engine RNG is pinned across captures and replays.
+    def test_capture_requests_carry_the_engine_seed(self):
+        with patch.object(matrix.audit, "CapturePool") as pool:
+            pool.return_value.capture_all.return_value = {}
+            matrix.capture_profile_jobs(
+                {"bloom_off.png": ("--showcase", {}, "off")}, 1, 120, "bin")
+        requests = pool.return_value.capture_all.call_args.args[0]
+        self.assertEqual(requests["bloom_off"],
+                         ("--showcase", {}, matrix.ENGINE_SEED))
+
+    def test_replay_preserves_engine_seed(self):
+        case = {"offEnv": {}, "caseName": "bloom", "scene": "--showcase"}
+        command = matrix.replay_command(case, "off", 120)
+        self.assertIn("--seed 1337", command)
+
     def test_replay_preserves_selected_binary(self):
         case = {"offEnv": {}, "caseName": "particles", "scene": "--showcase",
                 "binary": "/owned/gl43/gX_build"}

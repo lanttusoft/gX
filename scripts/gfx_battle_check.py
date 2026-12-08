@@ -83,10 +83,12 @@ def capture(temp_root, tag, args=(), frames=FRAMES, shot=SHOT_FRAME,
     if overrides:
         environment.update(overrides)
     with audit.settings_preserved():
+        #ai: GX-I195 — pin the wall-time engine RNG for every capture arm.
         result = audit.run_scene(SCENE, environment, width=None, height=None,
                                  fps=None, frames=frames, shot_frame=shot,
                                  screenshot_dir=directory, timeout=180,
-                                 check=True, extra_args=args)
+                                 check=True,
+                                 extra_args=("--seed", "1337", *args))
     log = audit.strip_ansi(result.stdout or "")
     shot_path = audit.newest_shot(directory)
     if shot_path is None:
