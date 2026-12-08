@@ -294,6 +294,8 @@ set(GX_SOURCES
     src/tools/gfx/animation_panel.cpp
     #ai: GX-I194 — model motion-path panel split out.
     src/tools/gfx/model_orbit_panel.cpp
+    #ai: GX-I194 — model material/map panels split out.
+    src/tools/gfx/model_material_panel.cpp
     #opencode: synth wavetable authoring panel (draw/generate + .f32 fixtures).
     src/tools/synth/wavetable_editor.cpp
     #ai: playable synth instrument with LMMS key rows, tuning and patches.
@@ -800,6 +802,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/tools/gfx/render_panel.cpp src/tools/gfx/fx_panel.cpp
         src/tools/gfx/lights_panel.cpp src/tools/gfx/debug_panel.cpp
         src/tools/gfx/animation_panel.cpp src/tools/gfx/model_orbit_panel.cpp
+        src/tools/gfx/model_material_panel.cpp
         src/common/shader_compiler.c
         src/tools/gfx/water_panel.cpp src/tools/gfx/glass_panel.cpp
         #ai: vendored Dear ImGui is tool-UI only (editor panels and tool

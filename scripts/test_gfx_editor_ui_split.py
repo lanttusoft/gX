@@ -29,6 +29,8 @@ ANIM_HEADER = ROOT / "src/tools/gfx/animation_panel.h"
 ANIM_SOURCE = ROOT / "src/tools/gfx/animation_panel.cpp"
 ORBIT_HEADER = ROOT / "src/tools/gfx/model_orbit_panel.h"
 ORBIT_SOURCE = ROOT / "src/tools/gfx/model_orbit_panel.cpp"
+MATERIAL_HEADER = ROOT / "src/tools/gfx/model_material_panel.h"
+MATERIAL_SOURCE = ROOT / "src/tools/gfx/model_material_panel.cpp"
 CMAKE = ROOT / "CMakeLists.txt"
 
 
@@ -54,6 +56,8 @@ class GfxEditorUiSplit(unittest.TestCase):
         cls.anim_source = ANIM_SOURCE.read_text()
         cls.orbit_header = ORBIT_HEADER.read_text()
         cls.orbit_source = ORBIT_SOURCE.read_text()
+        cls.material_header = MATERIAL_HEADER.read_text()
+        cls.material_source = MATERIAL_SOURCE.read_text()
         cls.cmake = CMAKE.read_text()
         cls.analyzer = (ROOT / "scripts/gfx_layout_analyzer.py").read_text()
 
@@ -174,6 +178,19 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertIn("model_orbit_panel.cpp", self.analyzer)
         sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
         self.assertIn("model_orbit_panel.cpp", sources)
+
+    def test_model_material_panels_live_in_their_own_unit(self):
+        self.assertIn('#include "model_material_panel.h"', self.editor)
+        self.assertNotIn("s_materialSearch[0] = 0", self.editor)
+        for token in ("gfx_editor_model_material_browser",
+                      "gfx_editor_model_map_tuning",
+                      "GfxModelMaterialPanelContext", "TextureCombo"):
+            self.assertIn(token, self.material_header)
+            self.assertIn(token, self.material_source)
+        self.assertIn("src/tools/gfx/model_material_panel.cpp", self.cmake)
+        self.assertIn("model_material_panel.cpp", self.analyzer)
+        sources = (ROOT / "scripts/gfx_editor_sources.py").read_text()
+        self.assertIn("model_material_panel.cpp", sources)
 
     def test_trace_cache_is_compact(self):
         self.assertIn("gX_I16 level;", self.source)

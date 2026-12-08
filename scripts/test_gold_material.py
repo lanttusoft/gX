@@ -18,18 +18,21 @@ from gfx_editor_sources import editor_source_text
 ROOT = Path(__file__).resolve().parents[1]
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 PRESET = ROOT / "resources/tools/golden_teapot.json"
+MATERIAL_PANEL = ROOT / "src/tools/gfx/model_material_panel.cpp"
 
 
 class GoldMaterialContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.editor = editor_source_text()
+        cls.material_panel = MATERIAL_PANEL.read_text()
         cls.preset = json.loads(PRESET.read_text())
 
     def preset_body(self):
-        start = self.editor.index("static gX_I0 gfx_model_material_preset")
-        end = self.editor.index("\n}\n", start) + 3
-        return self.editor[start:end]
+        start = self.material_panel.index(
+            "static gX_I0 gfx_model_material_preset")
+        end = self.material_panel.index("\n}\n", start) + 3
+        return self.material_panel[start:end]
 
     def gold_branch(self):
         body = self.preset_body()

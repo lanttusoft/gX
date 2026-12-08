@@ -36,6 +36,7 @@ PANEL_SOURCES = [
     ROOT / "src" / "tools" / "gfx" / "debug_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "animation_panel.cpp",
     ROOT / "src" / "tools" / "gfx" / "model_orbit_panel.cpp",
+    ROOT / "src" / "tools" / "gfx" / "model_material_panel.cpp",
 ]
 
 
