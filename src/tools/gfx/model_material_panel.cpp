@@ -42,9 +42,15 @@ static gX_I8 *s_materialSearch;
 static gX_I32 s_materialSearchCapacity;
 static gX_I32 s_selectedModel = -1;
 static gX_I0 (*s_makePlanarMirror)(gX_RendererGFX *, gX_RendererGFX_Model *);
+static gX_I1 (*s_colorEdit)(const gX_I8 *, gX_Color *);
 static gX_I1 (*s_textSearchMatches)(const gX_I8 *, const gX_I8 *);
 static gX_I0 (*s_textureCombo)(const gX_I8 *, gX_RendererGFX *, gX_I32 *,
     gX_I32, gX_I32, gX_I32, gX_I32);
+static gX_I8 *s_normalScratch;
+static gX_I32 s_normalScratchCapacity;
+static gX_I0 (*s_modelReload)(gX_RendererGFX *, gX_RendererGFX_Model *);
+static gX_I0 (*s_textureSlots)(gX_RendererGFX *, gX_RendererGFX_Model *);
+static gX_I0 (*s_injectNormal)(gX_RendererGFX *, gX_RendererGFX_Model *);
 static gX_I32 s_glossTarget;
 static gX_I32 s_lightmapTarget;
 
@@ -267,6 +273,107 @@ static gX_I0 gfx_model_map_tuning_panel(gX_RendererGFX *gfx,
     s_textureCombo("lightmap texture", gfx, &model->params.lightmapID,
         s_lightmapTarget, s_selectedModel, -1, -1);
 }
+
+gX_I0 gfx_editor_model_material_section(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model, const GfxModelMaterialPanelContext *Context)
+{
+    if (!Context) return;
+    s_materialSearch = Context->MaterialSearch;
+    s_materialSearchCapacity = Context->MaterialSearchCapacity;
+    s_selectedModel = Context->SelectedModel ? *Context->SelectedModel : -1;
+    s_makePlanarMirror = Context->MakePlanarMirror;
+    s_colorEdit = Context->ColorEdit;
+    s_textSearchMatches = Context->TextSearchMatches;
+    s_textureCombo = Context->TextureCombo;
+    s_glossTarget = Context->GlossTarget;
+    s_lightmapTarget = Context->LightmapTarget;
+    s_normalScratch = Context->NormalTextureScratch;
+    s_normalScratchCapacity = Context->NormalTextureScratchCapacity;
+    s_modelReload = Context->ModelReload;
+    s_textureSlots = Context->TextureSlotsPanel;
+    s_injectNormal = Context->InjectNormal;
+    if (ImGui::CollapsingHeader("Material")) {
+        gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_MATERIALS,
+            "detail##materials", &settings.uiLevelMaterials);
+        //ai: GX-I126 — one canonical per-model selector; absent is legacy.
+        int authoredModel = model->params.lightingModel;
+        int lightingChoice = authoredModel < 0 ? 0 : authoredModel + 1;
+        const char *lightingModels[] = {
+            "Legacy (scene)", "Unlit", "Flat", "Gouraud", "Phong", "PBR"
+        };
+        if (ImGui::Combo("lighting model", &lightingChoice,
+                lightingModels, 6))
+            model->params.lightingModel = lightingChoice - 1;
+        if (model->params.lightingModel == gX_LIGHTING_MODEL_PBR
+            && gfx->state.shaderQuality < 1)
+            ImGui::TextDisabled("PBR renders as Phong at Low quality.");
+        if (model->params.lightingModel < 0)
+            ImGui::TextDisabled("Legacy alias: usePBR=%d",
+                model->params.usePBR ? 1 : 0);
+        ImGui::DragFloat("albedo", &model->params.albedo, 0.01f, 0.0f, 2.0f);
+        s_colorEdit("albedo tint", &model->params.albedoTint);
+        gX_I1 topTint = model->params.useTopTint ? 1 : 0;
+        if (ImGui::Checkbox("top-face tint", (bool *)&topTint)) {
+            model->params.useTopTint = topTint ? 1 : 0;
+            //ai: vertex-color injection happens at load; reload so enabling
+            //    or clearing the override is visible immediately.
+            s_modelReload(gfx, model);
+        }
+        if (model->params.useTopTint) {
+            s_colorEdit("top tint", &model->params.albedoTintTop);
+            if (ImGui::IsItemDeactivatedAfterEdit())
+                s_modelReload(gfx, model);
+        }
+        gX_I1 pbrUi = (model->params.lightingModel == gX_LIGHTING_MODEL_PBR)
+            || (model->params.lightingModel < 0 && model->params.usePBR);
+        if (pbrUi) {
+            ImGui::DragFloat("metalness", &model->params.metalness, 0.01f, 0.0f, 1.0f);
+            ImGui::DragFloat("roughness", &model->params.roughness, 0.01f, 0.0f, 1.0f);
+            ImGui::DragFloat("ambient occlusion", &model->params.ao, 0.01f, 0.0f, 1.0f);
+        } else {
+            ImGui::DragFloat("shininess", &model->params.shininess, 1.0f, 0.0f, 512.0f);
+        }
+        ImGui::DragFloat3("specular color", (float *)&model->params.specularColor, 0.01f, 0.0f, 1.0f);
+        gX_I1 em = model->params.hasEmissiveMap ? 1 : 0;
+        if (ImGui::Checkbox("emissive map", (bool *)&em)) model->params.hasEmissiveMap = em ? 1 : 0;
+        ImGui::DragFloat("emissive factor", &model->params.emissiveFactor, 0.02f, 0.0f, 8.0f);
+        s_colorEdit("emissive color", &model->params.emissiveColor);
+        gX_I1 colorTransmission = model->params.colorTransmission ? 1 : 0;
+        if (ImGui::Checkbox("colored transmission", (bool *)&colorTransmission)) {
+            model->params.colorTransmission = colorTransmission ? 1 : 0;
+        }
+        if (model->params.colorTransmission) {
+            ImGui::DragFloat("transmission tint", &model->params.transmissionTintStrength,
+                0.01f, 0.0f, 1.0f);
+        }
+        ImGui::TextDisabled("Tints the refracted background; requires refraction.");
+        ImGui::InputText("emissive material filter", model->params.emissiveMaterial,
+            sizeof(model->params.emissiveMaterial));
+        ImGui::TextDisabled("Optional material-name substring; empty applies the model-level emissive values.");
+        gfx_model_material_browser(gfx, model);
+    }
+    s_textureSlots(gfx, model);
+    gfx_model_map_tuning_panel(gfx, model);
+    if (ImGui::CollapsingHeader("Normal map")) {
+        gX_I1 normal = model->params.hasNormalMap ? 1 : 0;
+        if (ImGui::Checkbox("use normal map", (bool *)&normal)) model->params.hasNormalMap = normal ? 1 : 0;
+        ImGui::DragFloat("normal strength", &model->params.normalMapFactor, 0.02f, 0.0f, 2.0f);
+        ImGui::DragFloat2("UV scale", (float *)&model->params.normalMapScale, 0.05f, 0.01f, 100.0f);
+        ImGui::DragFloat2("UV offset", (float *)&model->params.normalMapOffset, 0.01f, -10.0f, 10.0f);
+        ImGui::PushItemWidth(-FLT_MIN);
+        ImGui::InputText("texture path", s_normalScratch, (size_t)s_normalScratchCapacity);
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Inject normal texture")) s_injectNormal(gfx, model);
+        ImGui::SameLine();
+        if (ImGui::Button("Clear injected texture")) {
+            model->params.injectedNormalMapID = -1;
+            model->params.hasNormalMap = 0;
+        }
+        ImGui::TextDisabled("injected texture id: %d", model->params.injectedNormalMapID);
+    }
+    if (Context->SelectedModel) *Context->SelectedModel = s_selectedModel;
+}
+
 gX_I0 gfx_editor_model_material_preset(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_I32 preset)
 {
@@ -281,6 +388,7 @@ gX_I0 gfx_editor_model_material_browser(gX_RendererGFX *gfx,
     s_materialSearchCapacity = Context->MaterialSearchCapacity;
     s_selectedModel = Context->SelectedModel ? *Context->SelectedModel : -1;
     s_makePlanarMirror = Context->MakePlanarMirror;
+    s_colorEdit = Context->ColorEdit;
     s_textSearchMatches = Context->TextSearchMatches;
     s_textureCombo = Context->TextureCombo;
     s_glossTarget = Context->GlossTarget;
@@ -297,6 +405,7 @@ gX_I0 gfx_editor_model_map_tuning(gX_RendererGFX *gfx,
     s_materialSearchCapacity = Context->MaterialSearchCapacity;
     s_selectedModel = Context->SelectedModel ? *Context->SelectedModel : -1;
     s_makePlanarMirror = Context->MakePlanarMirror;
+    s_colorEdit = Context->ColorEdit;
     s_textSearchMatches = Context->TextSearchMatches;
     s_textureCombo = Context->TextureCombo;
     s_glossTarget = Context->GlossTarget;

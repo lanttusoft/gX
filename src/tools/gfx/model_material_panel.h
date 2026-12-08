@@ -35,13 +35,21 @@ typedef struct GfxModelMaterialPanelContext {
     gX_I32 MaterialSearchCapacity;
     gX_I32 *SelectedModel;
     gX_I0 (*MakePlanarMirror)(gX_RendererGFX *, gX_RendererGFX_Model *);
+    gX_I1 (*ColorEdit)(const gX_I8 *, gX_Color *);
     gX_I1 (*TextSearchMatches)(const gX_I8 *, const gX_I8 *);
     gX_I0 (*TextureCombo)(const gX_I8 *, gX_RendererGFX *, gX_I32 *,
         gX_I32, gX_I32, gX_I32, gX_I32);
     gX_I32 GlossTarget;
     gX_I32 LightmapTarget;
+    gX_I8 *NormalTextureScratch;
+    gX_I32 NormalTextureScratchCapacity;
+    gX_I0 (*ModelReload)(gX_RendererGFX *, gX_RendererGFX_Model *);
+    gX_I0 (*TextureSlotsPanel)(gX_RendererGFX *, gX_RendererGFX_Model *);
+    gX_I0 (*InjectNormal)(gX_RendererGFX *, gX_RendererGFX_Model *);
 } GfxModelMaterialPanelContext;
 
+gX_I0 gfx_editor_model_material_section(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model, const GfxModelMaterialPanelContext *Context);
 gX_I0 gfx_editor_model_material_preset(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_I32 preset);
 gX_I0 gfx_editor_model_material_browser(gX_RendererGFX *gfx,

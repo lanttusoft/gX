@@ -181,7 +181,7 @@ int main(void) {
         self.assertIn("gltfColorDecode, 0)", self.schema)
         self.assertIn("model->params.gltfColorDecode = false;", self.model)
         self.assertIn("\"glTF color decode\"", self.editor)
-        self.assertIn("gfx_model_reload(gfx, model);", self.editor)
+        self.assertIn("s_modelReload(gfx, model);", self.editor)
 
     def test_gate_and_contract_are_wired(self):
         self.assertIn("test_color_decode_contract.py", self.makefile)

@@ -220,6 +220,7 @@ class GfxEditorUiSplit(unittest.TestCase):
         self.assertNotIn("s_materialSearch[0] = 0", self.editor)
         for token in ("gfx_editor_model_material_browser",
                       "gfx_editor_model_map_tuning",
+                      "gfx_editor_model_material_section",
                       "GfxModelMaterialPanelContext", "TextureCombo"):
             self.assertIn(token, self.material_header)
             self.assertIn(token, self.material_source)

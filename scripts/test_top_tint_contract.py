@@ -35,7 +35,7 @@ class TopTintContract(unittest.TestCase):
         marker = 'ImGui::Checkbox("top-face tint"'
         start = self.editor.index(marker)
         block = self.editor[start:start + 700]
-        self.assertIn("gfx_model_reload(gfx, model);", block)
+        self.assertIn("s_modelReload(gfx, model);", block)
         self.assertIn("IsItemDeactivatedAfterEdit()", block)
 
 
