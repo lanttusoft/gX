@@ -24,6 +24,8 @@ SOFTWARE = {
     "LIBGL_ALWAYS_SOFTWARE": "1",
     "__GLX_VENDOR_LIBRARY_NAME": "mesa",
 }
+#ai: GX-I195 — accept only the current producer's frame/extent record.
+DUMP_RE = re.compile(r"RT_DUMP: present frame=(\d+) (\d+)x(\d+) channels=4")
 BASE = {
     "GX_FIXED_DT": "0.0166666667",
     "GX_FRAMES": "30",
@@ -82,8 +84,16 @@ def capture(root, name, extra=None, require_dump=True):
             f"{name}: llvmpipe renderer was not selected")
     dumps = sorted(directory.glob("present_*.gxrt"))
     if require_dump:
-        require(bool(dumps), f"{name}: present dump missing")
-        return log, read_present(dumps[-1])
+        records = DUMP_RE.findall(log)
+        require(bool(records),
+                f"{name}: present dump producer record missing")
+        frame, width, height = records[-1]
+        require(int(frame) == 20 and (int(width), int(height)) == (640, 480),
+                f"{name}: present dump record drifted "
+                f"(frame={frame}, {width}x{height})")
+        require(len(dumps) == 1,
+                f"{name}: expected one current present dump, got {len(dumps)}")
+        return log, read_present(dumps[0])
     return log, None
 
 

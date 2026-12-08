@@ -135,6 +135,13 @@ class DrawAcceptanceContract(unittest.TestCase):
                       "readback_fail", "failed readback still wrote"):
             self.assertIn(token, self.check)
 
+    def test_present_dump_requires_current_producer_record(self):
+        for token in ("RT_DUMP: present frame=",
+                      "present dump producer record missing",
+                      "present dump record drifted",
+                      "expected one current present dump"):
+            self.assertIn(token, self.check)
+
     def test_gate_and_wiring(self):
         for token in ("GX_T_DISPLAY_DRAW_REJECT", "GX_T_FXAA_DRAW_REJECT",
                       "GX_T_PRESENT_DUMP", "rejected tonemap published",
