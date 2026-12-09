@@ -72,10 +72,11 @@ def stats(diff, rows, cols):
 
 
 def main():
-    on = capture(1)
-    on_repeat = capture(1)
-    off = capture(0)
-    off_repeat = capture(0)
+    with audit.engine_default_settings():
+        on = capture(1)
+        on_repeat = capture(1)
+        off = capture(0)
+        off_repeat = capture(0)
     if on.shape != off.shape:
         raise RuntimeError(f"capture size mismatch: {on.shape} {off.shape}")
     for label, first, second in (("ssr-on", on, on_repeat),

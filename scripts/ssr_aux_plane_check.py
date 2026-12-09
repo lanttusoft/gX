@@ -103,7 +103,7 @@ def metrics(first, second):
 def checks(out):
     out.mkdir(parents=True, exist_ok=True)
     with audit.scratch_run("ssr_aux_plane", root=out) as run, \
-            audit.settings_preserved():
+            audit.engine_default_settings():
         single = prepare(json.loads(SINGLE.read_text()))
         single_on, single_planes, single_enabled, _ = capture(
             run, "single_on", single, True)
