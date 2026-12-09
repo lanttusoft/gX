@@ -50,6 +50,7 @@ void main() {
     vec2 uv = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);
 
     vec3 sharp = texture(colorMap, uv).rgb;
+    float coverage = texture(colorMap, uv).a;
     float coc = texture(cocMap, uv).r;
     float depth = texture(depthMap, uv).r;
     ivec2 fullSize = textureSize(colorMap, 0);
@@ -59,5 +60,5 @@ void main() {
         : depthAwareBlur(uv, depth, coc);
     
     vec3 color = mix(sharp, blurry, coc);
-    finalColor = vec4(color, 1.0);
+    finalColor = vec4(color, coverage);
 }

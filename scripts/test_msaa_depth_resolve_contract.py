@@ -109,8 +109,8 @@ class MsaaDepthResolveContract(unittest.TestCase):
                 "sceneColorFresh\n        && gX_RendererGFX_Feature_PaletteActive",
                 "sceneColorFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT",
                 "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA",
-                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR",
-                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF"):
+                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR",
+                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF"):
             self.assertIn(token, self.pipeline)
         self.assertIn("s_debugView > 0 && gfx->common.sceneColorFresh",
                       self.showcase)

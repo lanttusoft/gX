@@ -36,7 +36,7 @@ extern "C" {
 //opencode: renderer-layer fullscreen pass lifecycle. The helper deliberately
 //   delegates RT, shader, and quad behavior to the existing wrappers/RHI.
 gX_I0 gX_RendererGFX_Fullscreen_Begin(gX_RenderTexture target, gX_Shader shader);
-gX_I0 gX_RendererGFX_Fullscreen_Draw(gX_F32 x, gX_F32 y, gX_F32 width, gX_F32 height);
+gX_I1 gX_RendererGFX_Fullscreen_Draw(gX_F32 x, gX_F32 y, gX_F32 width, gX_F32 height);
 gX_I0 gX_RendererGFX_Fullscreen_End(gX_I0);
 
 #ifdef __cplusplus

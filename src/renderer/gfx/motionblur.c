@@ -102,19 +102,30 @@ gX_I0 gX_RendererGFX_MotionBlur_Draw(gX_RendererGFX *gfx)
         } else if (gfx->motionBlur.hasVelocityLoc >= 0) {
             gX_Shader_SetValue_Int(mbS, gfx->motionBlur.hasVelocityLoc, 0);
         }
-            gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+            gX_I1 mbAccepted = gX_Drawing_DrawScreenQuad(
+                0, 0, (gX_F32)maindata.renderWidth,
+                (gX_F32)maindata.renderHeight);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (!mbAccepted) {
+        GX_PROFILE_ZONE_END("gfx:motionblur");
+        return;
+    }
 
-    // Copy motion blur result back to composited target (defensively disable blend)
+    // Copy motion blur result back to the actual caller extent.
+    gX_U32 mbOutW = mblurSrc->texture.width > 0
+        ? mblurSrc->texture.width : maindata.renderWidth;
+    gX_U32 mbOutH = mblurSrc->texture.height > 0
+        ? mblurSrc->texture.height : maindata.renderHeight;
     gX_Drawing_BeginTexture(*mblurSrc);
         gX_I1 prevBlendMB = gX_RHI_IsEnabled(gX_RHI_BLEND);
         gX_RHI_Disable(gX_RHI_BLEND);
         gX_Texture_Draw(gfx->motionBlur.map.wrapper.rt.texture, (gX_Texture_Draw_Params){
-            .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
+            .dst = (gX_Rectangle){0, 0, (gX_F32)mbOutW, (gX_F32)mbOutH},
             .tint = gX_WHITE,
             .scale = {1, 1}
         });
+        gX_Drawing_Flush();
         if (prevBlendMB) gX_RHI_Enable(gX_RHI_BLEND);
     gX_Drawing_EndTexture();
 

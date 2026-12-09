@@ -57,7 +57,7 @@
 //opencode: hunt - implicit-decl sweep (FBO forensics decls)
 //opencode: Step 3 — one directional blur (was 2 near-identical H/V blocks
 //   differing only in src/dir). Quad + res follow the DST size.
-static gX_I0 Dof_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Texture srcTex, gX_F32v2 dir, gX_F32v2 res, gX_F32 scaledRadius)
+static gX_I1 Dof_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Texture srcTex, gX_F32v2 dir, gX_F32v2 res, gX_F32 scaledRadius)
 {
     gX_F32 w = (gX_F32)dstRT->texture.width;
     gX_F32 h = (gX_F32)dstRT->texture.height;
@@ -69,8 +69,9 @@ static gX_I0 Dof_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Textu
         gX_Shader_SetValue_V2(bs, gfx->dof.blurDirLoc, dir);
         gX_Shader_SetValue_V2(bs, gfx->dof.blurResLoc, res);
         gX_Shader_SetValue_Float(bs, gfx->dof.blurMaxRadiusLoc, scaledRadius);
-        gX_RendererGFX_Fullscreen_Draw(0, 0, w, h);
+        gX_I1 accepted = gX_RendererGFX_Fullscreen_Draw(0, 0, w, h);
     gX_RendererGFX_Fullscreen_End();
+    return accepted;
 }
 
 //opencode: reduced DOF blur resolution is an opt-in experiment; the CoC and
@@ -206,17 +207,26 @@ gX_I0 gX_RendererGFX_DOF_Draw(gX_RendererGFX *gfx)
         gX_Shader_SetValue_Float(cs, gfx->dof.cocFocalRangeLoc, gfx->dof.focalRange);
         gX_Shader_SetValue_Float(cs, gfx->dof.cocNearLoc, camera.frustum.near);
         gX_Shader_SetValue_Float(cs, gfx->dof.cocFarLoc, camera.frustum.far);
-        gX_RendererGFX_Fullscreen_Draw(0, 0, res.x, res.y);
+        gX_I1 cocAccepted = gX_RendererGFX_Fullscreen_Draw(
+            0, 0, res.x, res.y);
     gX_RendererGFX_Fullscreen_End();
+    if (!cocAccepted) {
+        GX_PROFILE_ZONE_END("gfx:dof");
+        return;
+    }
 
     // 2. Blur H: color + CoC -> ping
-    Dof_BlurPass(gfx, &gfx->dof.blurPing.wrapper.rt, dofSrc->texture,
-        (gX_F32v2){1.0f, 0.0f}, blurRes, scaledRadius);
+    gX_I1 blurHAccepted = Dof_BlurPass(gfx, &gfx->dof.blurPing.wrapper.rt,
+        dofSrc->texture, (gX_F32v2){1.0f, 0.0f}, blurRes, scaledRadius);
 
     // 3. Blur V: ping + CoC -> blurMap
-    Dof_BlurPass(gfx, &gfx->dof.blurMap.wrapper.rt,
+    gX_I1 blurVAcapted = Dof_BlurPass(gfx, &gfx->dof.blurMap.wrapper.rt,
         gfx->dof.blurPing.wrapper.rt.texture, (gX_F32v2){0.0f, -1.0f},
         blurRes, scaledRadius);
+    if (!blurHAccepted || !blurVAcapted) {
+        GX_PROFILE_ZONE_END("gfx:dof");
+        return;
+    }
 
     // 4. Composite: sharp + blur + CoC -> a separate full-resolution target
     gX_Shader comp = gfx->dof.compositeShader.shader;
@@ -228,8 +238,13 @@ gX_I0 gX_RendererGFX_DOF_Draw(gX_RendererGFX *gfx)
         gX_Shader_SetValue_TextureSlot(comp, gfx->dof.compBlurMapLoc, gfx->dof.blurMap.wrapper.rt.texture, gX_GFX_TEXUNIT_COLOR);
         gX_Shader_SetValue_TextureSlot(comp, gfx->dof.compCocMapLoc, gfx->dof.cocMap.wrapper.rt.texture, gX_GFX_TEXUNIT_AUX);
         gX_Shader_SetValue_TextureSlot(comp, gfx->dof.compDepthMapLoc, gfx->bloom.hdrScene.wrapper.rt.depth, gX_GFX_TEXUNIT_DEPTH);
-        gX_RendererGFX_Fullscreen_Draw(0, 0, res.x, res.y);
+        gX_I1 compAccepted = gX_RendererGFX_Fullscreen_Draw(
+            0, 0, res.x, res.y);
     gX_RendererGFX_Fullscreen_End();
+    if (!compAccepted) {
+        GX_PROFILE_ZONE_END("gfx:dof");
+        return;
+    }
 
     //opencode: 5. Copy the composite output -> canvas (or outputRT). Overwrites the bloom-tonemapped
     //   canvas with the DOF-composited result. This is safe because no subsequent pass

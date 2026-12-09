@@ -24,6 +24,9 @@ void main() {
     //opencode: Y-flip - screen Y-down vs texture Y-up convention
     vec2 uv = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);
     float depth = texture(depthMap, uv).r;
+    //ai: GX-I197 — preserve the caller's coverage, never promote RGB filters
+    //    to opaque alpha.
+    float coverage = texture(colorMap, uv).a;
     
     //opencode: per-object motion — the velocity buffer carries model-aware
     //   UV deltas (same tap as the TAA resolve); unwritten scene pixels (B=0)
@@ -46,7 +49,7 @@ void main() {
     // Early-out: skip blur for static pixels (also guards against NaN from gimbal lock)
     vec3 color = texture(colorMap, uv).rgb;
     if (velLen < 0.0005 || isnan(velLen)) {
-        finalColor = vec4(color, 1.0);
+        finalColor = vec4(color, coverage);
         return;
     }
     
@@ -69,5 +72,5 @@ void main() {
     float blend = clamp(velLen * 5.0, 0.0, 1.0);
     color = mix(color, accum, blend);
     
-    finalColor = vec4(color, 1.0);
+    finalColor = vec4(color, coverage);
 }
