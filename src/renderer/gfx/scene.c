@@ -1836,6 +1836,15 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
     for (gX_U32 i = 0; i < sizeof(specs)/sizeof(specs[0]); i++) {
         const gX_DemoModelSpec *s = &specs[i];
         if (isWaterLayout && s->scale.x == 8.0f && s->pos.y == -0.075f) continue; //opencode: skip the platform slab
+        //ai: GX-I200 — opt-in water-reflection fixture: keep only the torus
+        //    and cube so the object ROIs are not swamped by the cluster.
+        {
+            const gX_I8 *waterFixture = getenv("GX_T_WATER_FIXTURE");
+            if (waterFixture && waterFixture[0] == '1' && isWaterLayout
+                && strcmp(s->file, "primitive/torus.glb") != 0
+                && strcmp(s->file, "primitive/cube.glb") != 0)
+                continue;
+        }
         gX_RendererGFX_Model *m = gX_Heap_Add_Push_NoPtr(&gfx->models);
         if (!m) continue;
         gX_I8 path[256];

@@ -44,6 +44,7 @@ def capture(ssr):
         "GX_NO_AE": "1",
         "GX_T_SSR": str(ssr),
         "GX_T_HUD": "0",
+        "GX_T_WATER_FIXTURE": "1",
         "GX_FIXED_DT": "0.0166666667",
         "GX_SHOT_FRAME": "300",
     }, clean=True)
