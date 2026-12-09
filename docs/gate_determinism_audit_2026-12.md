@@ -318,6 +318,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `df7eb2b`: contrast gate pins 1024x768/125% geometry and rejects mismatched
+  captures; 6/6 rows pass; full matrix 26/26 in 479.3 s.
 - `b92b1d4`: shader-cache gate strips/pins `GX_NO_SHADER_CACHE`; poisoned
   run passes; full matrix 26/26 in 489.7 s.
 - `0b8ac9a`: matrix captures/retries use clean SceneEnvironment objects;
@@ -422,8 +424,10 @@ settings/backend and external resource/display-profile fingerprinting.
   the previously presented frame, may defer, and has a wall-clock escape.
   Add a successful-export record (requested/rendered frame, stage, path,
   extent) and consume it in the matrix first.
-- `gui_effect_contrast_check` uses fixed 1024x768 ROIs without verifying the
-  PNG extent; pin logical size/UI scale and fail on geometry mismatch.
+- `gui_effect_contrast_check` now pins the logical 1024x768 capture and 125%
+  UI scale and rejects a wrong extent, out-of-bounds cursor or ROI before
+  slicing (`df7eb2b`); all 6/6 rows pass. Fractional framebuffer/DPI coverage
+  remains open.
 - Matrix captures and retries now use clean `SceneEnvironment` objects
   (`0b8ac9a`), and the strip list covers `GX_TRANSITION_`, `GX_GFX_`,
   `GX_PP_`, `GX_DRAW_` and `GX_SHOT_READY_FRAMES`. Fixed-dt remains open
