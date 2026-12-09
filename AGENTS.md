@@ -28,7 +28,8 @@ workflow.
 ./build/gX_build --test-only     # unit tests, no window
 make check-fast                  # fast admission (build + focused gates)
 make check-changed BASE=HEAD     # developer-only affected-feature lane (partial)
-make check                       # full CI: build, tests, scene smokes, audits
+make check                       # admission CI: build, tests, 32-gate admission plan
+make check-all                   # full evidence: CPU lane + 212-gate release plan
 make gates-check                 # gate matrix manifest consistency
 make version-check               # version format/consistency
 ```

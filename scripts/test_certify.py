@@ -78,6 +78,12 @@ class CertifyTests(unittest.TestCase):
             certify.merge_requirement(resolved, {"gate_tier": "quick"},
                                       "gate_tier", "gold")
 
+    def test_child_cannot_replace_receipt_plan(self):
+        resolved = {"receipt_plan": "check-all"}
+        with self.assertRaisesRegex(ValueError, "cannot replace inherited receipt_plan"):
+            certify.merge_requirement(
+                resolved, {"receipt_plan": "other"}, "receipt_plan", "gold")
+
     def test_cycle_is_rejected(self):
         manifest = """
 schema_version = 1

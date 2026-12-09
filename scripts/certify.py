@@ -101,6 +101,7 @@ def load_classes(path=DEFAULT_MANIFEST):
             "gates": list(entry.get("gates", [])),
             "gate_groups": list(entry.get("gate_groups", [])),
             "gate_tier": entry.get("gate_tier", ""),
+            "receipt_plan": entry.get("receipt_plan", ""),
             "issue": entry.get("issue", "auto"),
         }
         if item["issue"] not in ISSUE_MODES:
@@ -113,6 +114,8 @@ def load_classes(path=DEFAULT_MANIFEST):
                    for value in item["provenance"] + item["evidence"]
                    + item["gates"] + item["gate_groups"]):
             raise ValueError(f"class {name}: requirement lists must be strings")
+        if not isinstance(item["receipt_plan"], str):
+            raise ValueError(f"class {name}: receipt_plan must be a string")
         classes[name] = item
     for name in RESERVED:
         if name not in classes:
@@ -149,11 +152,11 @@ def class_chain(classes, name):
 
 
 def merge_requirement(target, source, field, class_name):
-    if field == "gate_tier":
+    if field in ("gate_tier", "receipt_plan"):
         if source[field]:
             if target[field] and target[field] != source[field]:
                 raise ValueError(
-                    f"class {class_name}: cannot replace inherited gate_tier "
+                    f"class {class_name}: cannot replace inherited {field} "
                     f"{target[field]!r} with {source[field]!r}")
             target[field] = source[field]
         return
@@ -175,14 +178,16 @@ def resolve_class(classes, name):
         "gates": [],
         "gate_groups": [],
         "gate_tier": "",
+        "receipt_plan": "",
         "issue": "auto",
     }
     for current in chain:
         item = classes[current]
         for field in ("provenance", "evidence", "gates", "gate_groups"):
             merge_requirement(resolved, item, field, name)
-        if item["gate_tier"]:
-            merge_requirement(resolved, item, "gate_tier", name)
+        for field in ("gate_tier", "receipt_plan"):
+            if item[field]:
+                merge_requirement(resolved, item, field, name)
         if item["issue"] == "owner-only":
             resolved["issue"] = "owner-only"
     for field in ("provenance", "evidence", "gates", "gate_groups"):
@@ -455,6 +460,7 @@ def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
         "requirements": {
             "provenance": resolved["provenance"],
             "gate_tier": resolved["gate_tier"],
+            "receipt_plan": resolved.get("receipt_plan", ""),
             "gate_groups": resolved["gate_groups"],
             "gates": [gate["name"] for gate in gates],
             "evidence": resolved["evidence"],
@@ -555,10 +561,11 @@ def main():
         record = certificate(resolved, gates, provenance, audit_statuses,
                              evidence_statuses, evidence_files, args.utc,
                              receipt_metadata)
-        if args.require_receipt_plan:
-            apply_receipt_requirement(
-                record, raw_receipts, args.require_receipt_plan)
-            record["receipt_requirement"] = args.require_receipt_plan
+        required_plan = (args.require_receipt_plan
+                         or resolved["receipt_plan"])
+        if required_plan:
+            apply_receipt_requirement(record, raw_receipts, required_plan)
+            record["receipt_requirement"] = required_plan
         if args.json:
             print(json.dumps(record, indent=2, sort_keys=True))
         if not args.no_write:

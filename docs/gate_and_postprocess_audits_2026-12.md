@@ -158,8 +158,10 @@ satisfy an automated certificate token.
    admission/check-fast/release scope (`plans.toml`) and reject filters/cache.
    `certify.py --receipt` verifies manifest/binary/commit/dirty binding and
    rejects mixed summary/receipt statuses; `--require-receipt-plan` enforces
-   named-plan gate coverage. No class requires it yet; `check-all` remains
-   open.
+   named-plan gate coverage. `make check-all` now runs `check-cpu` plus the
+   212-gate release plan. The first run was 198/212; six deterministic
+   gate/tooling failures were fixed focused, and eight GPU/product failures
+   remain. The platinum receipt requirement is deferred until the lane is green.
 6. Shadow/temporal/GUI/display identity gates and quality calibration.
 
 ## Evidence limits

@@ -22,6 +22,17 @@ fresh gate run, and `GATE_EVIDENCE=...` for an observational stamp. A shared
 harness change or an unmapped build input still selects the conservative full
 set.
 
+## Full evidence lane
+
+```bash
+make check-all
+```
+
+`check-all` runs `check-cpu` and the complete `release` plan and writes
+`build/receipts/check-all.json`. It is additive to `make check`: admission
+stays the smaller `admission` plan. The lane is currently diagnostic: the
+release matrix is not green, so no certificate class requires its receipt yet.
+
 ## Named plans
 
 `plans.toml` is the evidence-scope source for named lanes. Each plan fixes an

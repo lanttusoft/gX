@@ -63,6 +63,13 @@ check: all
 	@echo "== [gX CI] gate lane =="
 	$(MAKE) -s check-gpu
 
+#ai: GX-I199 — full evidence lane; platinum requires its completed receipt.
+.PHONY: check-all
+check-all: all
+	@echo "== [gX CI] full evidence lane =="
+	$(MAKE) -s check-cpu
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --plan release --jobs $(AUDIT_JOBS) --receipt "$(CHECK_ALL_RECEIPT)" --plan-name check-all
+
 check-cpu: all
 	$(MAKE) -s check-cpu-tests-parallel
 	$(MAKE) -s check-plan-check
@@ -2193,6 +2200,7 @@ CHECK_RECEIPT ?= build/receipts/check-gpu.json
 CHECK_FAST_RECEIPT ?= build/receipts/check-fast-gpu.json
 AUDIT_RECEIPT ?= build/receipts/audit-summary.json
 RELEASE_RECEIPT ?= build/receipts/release.json
+CHECK_ALL_RECEIPT ?= build/receipts/check-all.json
 
 check-fast-gpu: all
 	@echo "== [gX fast] GPU gate lane =="

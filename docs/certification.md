@@ -11,10 +11,10 @@ never remove a parent requirement.
 Gate receipts are emitted as evidence and named admission/check-fast/release
 plans fix scope. `certify.py --receipt` verifies a completed receipt and binds
 its manifest, binary, commit and dirty state to the certificate; overlapping
-summary/receipt statuses must agree. `--require-receipt-plan NAME` additionally
-requires that plan's receipts to cover every class gate. No class requires a
-receipt plan yet, so a receipt remains provenance until `check-all` is wired
-as the platinum token.
+summary/receipt statuses must agree. `--require-receipt-plan NAME` requires a
+named plan's receipts to cover every class gate. `make check-all` exists as a
+diagnostic full-evidence lane, but no class requires it yet because the current
+release matrix is not green.
 
 ## The ladder
 
