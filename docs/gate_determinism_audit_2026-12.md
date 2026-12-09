@@ -318,6 +318,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `a7fb358`: strict export for dof-resolution, fog-light, fogsprite, rain,
+  snow, snowfall, splat and wireframe; full matrix 26/26 in 479.3 s.
 - `2a3b995`: palette/dither/interlace/probe/mirror strict export; dither
   fixture enables FXAA and pins strength 4.0; full matrix 26/26 in 483.0 s.
 - `c93b231`: GUI matrix uses strict screenshot export provenance; 18/18
@@ -434,7 +436,13 @@ settings/backend and external resource/display-profile fingerprinting.
   requested/rendered frame, stage, path, extent, acceptance and readiness.
   The feature matrix consumes it strictly and rejects missing, rejected,
   deferred, wrong-size or wrong-path exports. The GUI matrix now does the
-  same (`c93b231`); palette/dither/interlace/probe/mirror now use strict export too (`2a3b995`), and the dither gate enables FXAA with strength 4.0 so its modes are measurable. Other `CapturePool` users still select by mtime.
+  same (`c93b231`); palette/dither/interlace/probe/mirror now use strict export too (`2a3b995`), and the dither gate enables FXAA with strength 4.0 so its modes are measurable. Eight more pooled gates use strict export
+  (`a7fb358`): dof-resolution, fog-light, fogsprite, rain, snow, snowfall,
+  splat and wireframe. Material-maps stays non-strict because its detail
+  captures legitimately defer to model readiness. Bloom-audit’s composite
+  vignette/saturation/contrast checks fail identically with and without
+  strict export, so that is a separate pre-existing issue. The remaining
+  capture-pool users still select by mtime.
 - `gui_effect_contrast_check` now pins the logical 1024x768 capture and 125%
   UI scale and rejects a wrong extent, out-of-bounds cursor or ROI before
   slicing (`df7eb2b`); all 6/6 rows pass. Fractional framebuffer/DPI coverage
