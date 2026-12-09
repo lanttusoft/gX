@@ -62,7 +62,11 @@ No P0. The strongest findings are false-pass paths:
 - **Motion blur lacks direction/source coverage.** The matrix measures unsigned
   change only; an axis swap or wrong tap is not distinguished.
 - **Reload and PP rejection gates check IDs/logs, not consumed pixels.**
-- **GUI template identity and F1 reachability** are weaker than claimed.
+- **GUI template identity and F1 reachability** were weaker than claimed.
+  Every rendered GUI row now requires the forced template's canvas-make
+  producer record and matching ID, so a different rendered template cannot
+  satisfy the pixel threshold. F1 dispatch remains unproven; the guide gate
+  still uses the force hook.
 
 P2s: scene-smoke flat/wrong-content acceptance, AO/GI history with accumulation
 disabled, optical/fog/display quality witnesses, texture sidecar identity,

@@ -38,6 +38,7 @@ def template_names():
 #   suite stays off so the capture measures rendering only.
 def capture_env(extra=None):
     environment = audit.scene_env(clean=True)
+    environment["GX_GUI_TEMPLATE_TRACE"] = "1"
     environment.pop("GX_GUI_TEMPLATE_FORCE", None)
     environment.pop("GX_GUI_SHOW_MENU", None)
     environment["GX_SKIP_TESTS"] = "1"
@@ -57,6 +58,25 @@ def parse_names(value, known, parser, option):
     if unknown:
         parser.error(f"{option}: unknown template(s): {', '.join(unknown)}")
     return names
+
+
+#ai: GX-I198 — the pixel delta proves some render happened; this record proves
+#   the forced template actually reached canvas 2.
+def template_identity(log, name):
+    escaped = re.escape(name)
+    force = re.search(
+        rf"GUI audit: forcing template '{escaped}' \(id (\d+)\)", log)
+    if force is None:
+        return False, "force record missing", None
+    makes = re.findall(
+        rf"GUI_CANVAS_MAKE: canvas=2 template=(\d+) name={escaped}\b", log)
+    if not makes:
+        return False, "canvas make record missing", None
+    ids = {int(value) for value in makes}
+    forced = int(force.group(1))
+    if ids != {forced}:
+        return False, f"canvas make ids {sorted(ids)} != forced {forced}", None
+    return True, "", forced
 
 
 def main():
@@ -163,15 +183,26 @@ def main():
                     passed = rendered
                 else:
                     passed = delta < BLANK_DELTA_CEILING
+                identity_ok = True
+                identity_reason = ""
+                if expected_rendered:
+                    log = audit.strip_ansi(pool.logs.get(tag, ""))
+                    identity_ok, identity_reason, _ = template_identity(
+                        log, name)
+                    passed = passed and identity_ok
                 if passed and rendered:
-                    status = "PASS rendered"
+                    status = "PASS rendered+identity"
                 elif passed:
                     status = "PASS expected blank"
                 else:
                     status = ("FAIL unexpected blank" if not rendered
                               else "FAIL unexpected render")
+                    if not identity_ok:
+                        status = f"FAIL identity: {identity_reason}"
                     failures += 1
-                print(f"{name:<20} {status:<24} delta={delta:.4f}")
+                print(f"{name:<20} {status:<24} delta={delta:.4f}"
+                      + (f" identity={identity_reason}"
+                         if identity_reason else ""))
         rows.append((name, status, delta))
 
     report_path = os.path.join(out_dir, "gui_matrix.md")

@@ -29,6 +29,7 @@
 #include "schema.h"
 
 #include <string.h>
+#include <stdlib.h>
 #include "../common/log.h"
 #include "../common/marshal/json.h"
 
@@ -124,6 +125,16 @@ gX_I32 gX_GUI_Make(gX_I32 makeIndex, gX_I32 canvasIndex) {
     gX_TRACELOG_PROLOGUE_LEVEL(gX_GUI_TRACELOG_LEVEL,"GUI_Make","Making a canvas")
     //opencode: registry dispatch replaces the old switch + extern list
     errors = gX_GUI_Template_Dispatch(makeIndex, canvasIndex);
+    {
+        const gX_I8 *trace = getenv("GX_GUI_TEMPLATE_TRACE");
+        if (trace && trace[0] == '1') {
+            const gX_I8 *name = gX_GUI_Templates_String(makeIndex);
+            gX_TraceLog(gX_LOG_NOTICE,
+                "GUI_CANVAS_MAKE: canvas=%d template=%d name=%s",
+                canvasIndex, makeIndex,
+                name ? (const char *)name : "undefined");
+        }
+    }
     //opencode: diagnostic dump after template build
     if (gui.state.DIAGNOSTIC_TEMPLATE) {
         gX_GUI_Diagnostic_Canvas(canvasIndex);

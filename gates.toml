@@ -414,7 +414,8 @@ cache = "content"
 mode = "capability"
 requires = ["display"]
 required_for = ["release"]
-description = "gui-matrix audit gate."
+inputs = ["scripts/gui_audit.py", "scripts/test_gui_template_identity.py", "src/gui/make.c", "src/gui/gui.c", "src/gui/update.c", "src/gui/respond.c", "src/gui/enum.h"]
+description = "Every rendered GUI row proves the forced template reached canvas 2, not just that a different image changed enough pixels."
 
 [gate.cursor]
 script = "cursor_check.py"

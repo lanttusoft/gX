@@ -572,6 +572,7 @@ class CapturePool:
         self.cache = cache
         self.binary = Path(binary) if binary is not None else None
         self.strict_export = strict_export
+        self.logs = {}
 
     def _cached(self, key, fingerprint):
         sidecar = self.raw_dir / f"{key}.json"
@@ -600,6 +601,7 @@ class CapturePool:
                     scene, env, binary=self.binary, width=width, height=height,
                     fps=fps, shot_frame=shot_frame, screenshot_dir=private,
                     timeout=self.timeout, extra_args=extra_args)
+                self.logs[key] = result.stdout or ""
                 shot = newest_shot(private)
                 if self.strict_export:
                     accepted, reason = verify_export_record(
@@ -632,6 +634,7 @@ class CapturePool:
             extra_args = request[2] if len(request) > 2 else ()
             safe[re.sub(r"[^A-Za-z0-9_.-]", "_", key)] = (scene, env, extra_args)
         results = {}
+        self.logs.clear()
         with ThreadPoolExecutor(max_workers=self.jobs) as executor:
             futures = {
                 executor.submit(self._capture, key, scene, env, width, height,
