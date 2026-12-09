@@ -30,6 +30,8 @@ import shlex
 import time
 import subprocess
 
+import numpy as np
+
 import audit_common as audit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -308,6 +310,8 @@ def explain_metrics(metrics, case):
     if lo is None:
         if frac >= 0.002:
             failures.append(f"negative control changed: {frac:.6f} >= 0.002")
+        if metrics["black"] >= 0.5:
+            failures.append(f"collapse guard: black fraction {metrics['black']:.6f} >= 0.5")
     else:
         if frac < lo:
             failures.append(f"effect too small: {frac:.6f} < {lo:g}")
@@ -321,6 +325,25 @@ def explain_metrics(metrics, case):
     return {"expected": expected, "pixel_delta_cut": case["dthresh"],
             "failures": failures, "evidence": "invariance" if lo is None else
             "visible effect" if lo > 0 else "bounded effect; zero change permitted"}
+
+
+#ai: GX-I198 — one production evaluator for both arms; the row report and the
+#   verdict must never disagree.
+def evaluate_pair(a, b, case):
+    d = np.abs(a - b).mean(axis=2)
+    metrics = {
+        "frac": float((d > case["dthresh"]).mean()),
+        "mean0": float(a.mean()),
+        "mean1": float(b.mean()),
+        "dmean": float(d.mean()),
+        "dmax": float(d.max()),
+        "black": max((a.mean(axis=2) < 8).mean(),
+                     (b.mean(axis=2) < 8).mean()),
+    }
+    report = explain_metrics(metrics, case)
+    metrics["ok"] = not report["failures"]
+    metrics["failures"] = report["failures"]
+    return metrics
 
 
 #ai: replays use the same shared capture helper and protect settings.
@@ -541,31 +564,9 @@ def main():
             b = np.asarray(Image.open(p1).convert("RGB")).astype(float)
             if a.shape != b.shape:
                 return None
-        d = np.abs(a - b).mean(axis=2)
-        frac = float((d > case["dthresh"]).mean())
-        dmean = float(d.mean())
-        dmax = float(d.max())
-        mean0 = float(a.mean())
-        mean1 = float(b.mean())
-        black = min((a.mean(axis=2) < 8).mean(),
-                    (b.mean(axis=2) < 8).mean())
-        lo = case["lo"]
-        hi = case["hi"]
-        if lo is None:
-            ok = frac < 0.002
-        else:
-            ok = (lo <= frac <= hi) and black < 0.5 \
-                and 5 < mean0 < 250 and 5 < mean1 < 250
-        return {
-            "frac": frac,
-            "mean0": mean0,
-            "mean1": mean1,
-            "dmean": dmean,
-            "dmax": dmax,
-            "black": black,
-            "ok": ok,
-            "sizeRetried": sizeRetried,
-        }
+        metrics = evaluate_pair(a, b, case)
+        metrics["sizeRetried"] = sizeRetried
+        return metrics
 
     for case in cases:
         row_started = time.monotonic()

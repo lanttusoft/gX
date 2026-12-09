@@ -17,6 +17,7 @@ import json
 import os
 import shutil
 import subprocess
+import re
 import sys
 import tempfile
 import time
@@ -24,6 +25,10 @@ from pathlib import Path
 
 import audit_common as audit
 import audit_cache
+
+#ai: GX-I198 — a zero exit with an explicit SKIP marker is unavailable work,
+#   not a pass and never a cache entry.
+SKIP_MARKER = re.compile(r"(?m)^\S.*\bSKIP\b\s*(?:[—:-]|$)")
 import gate_capabilities
 import gate_manifest
 
@@ -231,8 +236,14 @@ def main():
                 timeout=args.timeout)
             output = audit.strip_ansi(result.stdout)
             ok = result.returncode == 0
-            status = "PASS" if ok else "FAIL"
-            verdict = verdict_line(output)
+            skip_match = SKIP_MARKER.search(output)
+            if ok and skip_match:
+                ok = False
+                status = "SKIP"
+                verdict = skip_match.group(0).strip()
+            else:
+                status = "PASS" if ok else "FAIL"
+                verdict = verdict_line(output)
         except subprocess.TimeoutExpired:
             ok = False
             status = "FAIL"

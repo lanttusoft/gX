@@ -124,6 +124,62 @@ print("EXCLUDE_GATE: PASS")
         self.assertIn("1 excluded", result.stdout)
 
 
+#ai: GX-I198 — a zero-exit SKIP is unavailable work, not a cacheable pass.
+class SkipPolicyTests(unittest.TestCase):
+    GATE = """import sys
+print("SKIP_GATE: SKIP — optional dependency unavailable")
+raise SystemExit(0)
+"""
+
+    def test_skip_is_reported_and_not_cached(self):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the runner fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "skip_gate.py"
+        script.write_text(self.GATE, encoding="utf-8")
+        report = root / "report.json"
+        cache = root / "cache"
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f"""\
+            [defaults]
+            timeout = 30
+            cache = "content"
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.skipgate]
+            script = {json.dumps(relative)}
+            tier = "full"
+            group = "content"
+            """), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        environment["AUDIT_CACHE_DIR"] = str(cache)
+        result = subprocess.run(
+            [sys.executable,
+             str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+             "--manifest", str(manifest), "--only", "skipgate",
+             "--json", str(report)],
+            cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        data = json.loads(report.read_text()) if report.is_file() else {}
+        record = data.get("gates", [{}])[0]
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(record.get("status"), "SKIP")
+        self.assertFalse(record.get("ok"))
+        self.assertFalse(record.get("cached"))
+        cache_path = cache / ".audit_cache.json"
+        cache_data = (json.loads(cache_path.read_text())
+                      if cache_path.is_file() else {})
+        self.assertEqual(cache_data.get("gates", {}).get("skipgate", {}), {})
+        self.assertIn("skipped 1", result.stdout)
+
+
 class RetryPolicyTests(unittest.TestCase):
     def run_summary(self, fail_before):
         binary = gate_manifest.ROOT / "build" / "gX_build"

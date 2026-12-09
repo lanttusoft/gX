@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import numpy as np
 from PIL import Image
 
 import gfx_feature_matrix as matrix
@@ -47,6 +48,41 @@ class VerdictExplanationTests(unittest.TestCase):
 
 #ai: GX-I024 M11F-05 — every positive row needs a visible-effect floor and
 #    the cookie gobo must actually contain dark mullions.
+#ai: GX-I198 — exercise the production verdict, not just the explanation.
+class ProductionVerdictTests(unittest.TestCase):
+    case = {"lo": 0.02, "hi": 0.8, "dthresh": 10}
+
+    def test_visible_patch_passes(self):
+        base = np.full((100, 100, 3), 120.0)
+        frame = base.copy()
+        frame[:30, :30] = 30.0
+        metrics = matrix.evaluate_pair(base, frame, self.case)
+        self.assertTrue(metrics["ok"], metrics["failures"])
+
+    def test_one_arm_collapse_fails(self):
+        base = np.full((100, 100, 3), 120.0)
+        frame = base.copy()
+        frame[50:, :] = 0.0
+        metrics = matrix.evaluate_pair(base, frame, self.case)
+        self.assertFalse(metrics["ok"])
+        self.assertTrue(any("collapse" in item for item in metrics["failures"]),
+                        metrics["failures"])
+
+    def test_negative_blank_pair_fails(self):
+        blank = np.zeros((100, 100, 3))
+        metrics = matrix.evaluate_pair(
+            blank, blank.copy(), {"lo": None, "hi": None, "dthresh": 10})
+        self.assertFalse(metrics["ok"])
+        self.assertTrue(any("collapse" in item for item in metrics["failures"]),
+                        metrics["failures"])
+
+    def test_negative_bright_pair_passes(self):
+        image = np.full((100, 100, 3), 120.0)
+        metrics = matrix.evaluate_pair(
+            image, image.copy(), {"lo": None, "hi": None, "dthresh": 10})
+        self.assertTrue(metrics["ok"], metrics["failures"])
+
+
 class CoverageTests(unittest.TestCase):
     def test_all_positive_rows_have_a_visible_floor(self):
         for row in matrix.ROWS:
