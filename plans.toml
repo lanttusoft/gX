@@ -42,6 +42,7 @@ gates = [
     "pp-routing",
     "gfx-post-coverage",
     "gfx-shader-reload",
+    "raymarch-reload",
     "gfx-preset-external",
     "gfx-ui-domains",
 ]

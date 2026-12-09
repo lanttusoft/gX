@@ -26,14 +26,18 @@ SWAP = re.compile(r"SHADER_RELOAD: swapped id=(\d+) -> id=(\d+)")
 WATCH_INTERFACE = re.compile(
     r"SHADER_COMPILER: hot-reload interface rejected "
     r"'[^']*raymarch\.vert'/'[^']*raymarch_new\.frag' — keeping (\d+)")
+DRAW_PROGRAM = re.compile(r"RAYMARCH_DRAW: id=(\d+) frame=(\d+)")
 
 
-def capture(run, tag, fail=False, interface_fail=False, watch_interface=False):
+def capture(run, tag, fail=False, interface_fail=False, watch_interface=False,
+            flip=None):
     directory = run / tag
     directory.mkdir(parents=True, exist_ok=True)
-    hook = {"GX_T_RAYMARCH_DEFINES_FLIP":
-                "0" if watch_interface else ("2" if fail else "1"),
-            "GX_T_HUD": "0", "GX_FIXED_DT": "0.0166666667"}
+    if flip is None:
+        flip = 0 if watch_interface else (2 if fail else 1)
+    hook = {"GX_T_RAYMARCH_DEFINES_FLIP": str(flip),
+            "GX_T_HUD": "0", "GX_FIXED_DT": "0.0166666667",
+            "GX_T_DRAW_PROGRAM_TRACE": "1"}
     if fail:
         hook["GX_T_SHADER_RELOAD_FAIL"] = "1"
     if interface_fail:
@@ -44,7 +48,8 @@ def capture(run, tag, fail=False, interface_fail=False, watch_interface=False):
     result = audit.run_scene(
         "--raymarch", audit.scene_env(hook, clean=True), width=640,
         height=480, fps=60, frames=12, shot_frame=10,
-        screenshot_dir=directory, timeout=180, check=True)
+        screenshot_dir=directory, timeout=180, check=True,
+        extra_args=("--seed", "1337"))
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
     shot = audit.newest_shot(directory)
@@ -53,7 +58,7 @@ def capture(run, tag, fail=False, interface_fail=False, watch_interface=False):
     pixels = np.asarray(Image.open(shot).convert("RGB"), dtype=np.float32)
     if pixels.std() < 1.0:
         raise RuntimeError(f"{tag}: blank capture")
-    return log
+    return log, pixels
 
 
 def main():
@@ -63,7 +68,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=args.out))
     try:
-        fail_log = capture(run, "fail", True)
+        baseline_log, baseline = capture(run, "baseline", flip=0)
+        fail_log, fail_pixels = capture(run, "fail", True)
         fail_flip = FLIP.search(fail_log)
         if not fail_flip or fail_flip.group(2) != "0":
             raise RuntimeError("forced failure admitted the new define")
@@ -73,8 +79,14 @@ def main():
                 f"forced failure retried the rejected candidate ({rejections})")
         if f"keeping id={fail_flip.group(3)}" not in fail_log:
             raise RuntimeError("forced failure did not keep the old program")
+        if float(np.abs(fail_pixels - baseline).mean()) > 1e-4:
+            raise RuntimeError("rejected define changed production pixels")
+        fail_draw = DRAW_PROGRAM.findall(fail_log)
+        if not fail_draw or fail_draw[-1][0] != fail_flip.group(3):
+            raise RuntimeError("rejected define changed the drawn program")
 
-        interface_log = capture(run, "interface", interface_fail=True)
+        interface_log, interface_pixels = capture(
+            run, "interface", interface_fail=True)
         interface_flip = FLIP.search(interface_log)
         if not interface_flip or interface_flip.group(2) != "0":
             raise RuntimeError("interface failure admitted the new define")
@@ -82,8 +94,11 @@ def main():
             raise RuntimeError("interface failure did not log rejection")
         if f"keeping id={interface_flip.group(3)}" not in interface_log:
             raise RuntimeError("interface failure did not keep the old program")
+        if float(np.abs(interface_pixels - baseline).mean()) > 1e-4:
+            raise RuntimeError("interface rejection changed production pixels")
 
-        watch_log = capture(run, "watch", watch_interface=True)
+        watch_log, watch_pixels = capture(
+            run, "watch", watch_interface=True)
         watch_keep = WATCH_INTERFACE.findall(watch_log)
         if not watch_keep:
             raise RuntimeError(
@@ -93,8 +108,13 @@ def main():
         if "SHADER_RELOAD: swapped" in watch_log:
             raise RuntimeError(
                 "rejected raymarch watch candidate changed the live program")
+        if float(np.abs(watch_pixels - baseline).mean()) > 1e-4:
+            raise RuntimeError("watch rejection changed production pixels")
+        watch_draw = DRAW_PROGRAM.findall(watch_log)
+        if not watch_draw or watch_draw[-1][0] != watch_keep[-1]:
+            raise RuntimeError("watch rejection changed the drawn program")
 
-        success_log = capture(run, "success", False)
+        success_log, success_pixels = capture(run, "success", False)
         success_flip = FLIP.search(success_log)
         success_swap = SWAP.search(success_log)
         if not success_flip or success_flip.group(2) != "1":
@@ -104,6 +124,9 @@ def main():
         old, new = success_swap.group(1), success_swap.group(2)
         if old == new or success_flip.group(3) != new:
             raise RuntimeError("swap did not publish the candidate id")
+        success_draw = DRAW_PROGRAM.findall(success_log)
+        if not success_draw or success_draw[-1][0] != new:
+            raise RuntimeError("accepted define swap was not used by the draw")
         print("RAYMARCH_RELOAD_CHECK: PASS "
               f"fail_kept={fail_flip.group(3)} "
               f"interface_kept={interface_flip.group(3)} "

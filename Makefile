@@ -2180,7 +2180,7 @@ check-plan:
 check-plan-check:
 	python3 scripts/check_plan.py --check
 
-CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode,diffraction,reflection-alignment,reflection-suite,ssr-prebloom,optical-hdr,display-raw,fog-sky,led-cluster,reflection-regions,gfx-post-reject,gfx-post-coverage,gfx-shader-reload,postprocess,pp-routing,gfx-preset-external,gfx-ui-domains
+CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode,diffraction,reflection-alignment,reflection-suite,ssr-prebloom,optical-hdr,display-raw,fog-sky,led-cluster,reflection-regions,gfx-post-reject,gfx-post-coverage,gfx-shader-reload,raymarch-reload,postprocess,pp-routing,gfx-preset-external,gfx-ui-domains
 
 check-gpu: all
 	@echo "== [gX CI] GPU gate lane =="

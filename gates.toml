@@ -1292,7 +1292,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "A failed raymarch define reload keeps the last-good program; a valid candidate swaps only after it loads."
+inputs = ["scripts/raymarch_reload_check.py", "src/renderer/raymarch.c", "src/renderer/gfx/shader.c"]
+description = "A failed raymarch define reload keeps the last-good program and production pixels; a valid candidate swaps only after it loads and the next draw uses the new program."
 
 [gate.raymarch-features]
 script = "gfx_raymarch_features.py"

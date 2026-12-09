@@ -62,8 +62,9 @@ No P0. The strongest findings are false-pass paths:
 - **Motion blur lacks direction/source coverage.** The matrix measures unsigned
   change only; an axis swap or wrong tap is not distinguished.
 - **Reload and PP rejection gates checked IDs/logs, not consumed pixels.**
-  The standard GFX reload now compares rejected arms to a no-reload baseline
-  and requires the successful swap's ID in the draw-program trace.
+  The standard GFX and raymarch reloads now compare rejected arms to a
+  no-reload baseline and require the successful swap's ID in the draw-program
+  trace.
 - **GUI template identity and F1 reachability** were weaker than claimed.
   Every rendered GUI row now requires the forced template's canvas-make
   producer record and matching ID, so a different rendered template cannot
@@ -93,7 +94,7 @@ The rejection witness landed first. Frame-scoped hooks reject motion-blur
 draw/copy and each DOF CoC/H/V/composite/copy stage; a post-effect final-canvas
 dump proves the rejected frame equals the effect-off frame, never the warm
 frame or partial scratch, and frame 21 matches a clean effect-on run. The gate
-is part of the admission lane, which is now 31 gates.
+is part of the admission lane, which is now 32 gates.
 
 ## 3. Gate harness, modes and certification
 
@@ -129,9 +130,9 @@ Mode conclusion:
 
 Coverage arithmetic: 226 registrations = 64 quick + 151 full-only + 10 tooling +
 1 compute; full selects 212 after three supersessions; full+compute+tooling is
-223; the standard admission lane is a 31-gate subset after `gfx-post-reject`,
-post coverage, GFX reload consumption, the PP transaction and the PP routing
-transaction gate.
+223; the standard admission lane is a 32-gate subset after `gfx-post-reject`,
+post coverage, GFX/raymarch reload consumption, the PP transaction and the PP
+routing transaction gate.
 A true `check-all` must add the focused Make-only steps, not just widen the
 manifest tier.
 

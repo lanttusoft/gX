@@ -2161,6 +2161,19 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
                     gX_RHI_Depth_Write(0);
                 }
                 gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)rw, (gX_F32)rh);
+#ifndef GX_LEAN_RELEASE
+                {
+                    static gX_U64 tracedFrame = (gX_U64)-1;
+                    if (getenv("GX_T_DRAW_PROGRAM_TRACE")
+                        && tracedFrame != maindata.frameCount) {
+                        tracedFrame = maindata.frameCount;
+                        gX_TraceLog(gX_LOG_NOTICE,
+                            "RAYMARCH_DRAW: id=%u frame=%llu",
+                            rm->shader.shader.shader.id,
+                            (unsigned long long)maindata.frameCount);
+                    }
+                }
+#endif
             gX_Drawing_EndShader();
             if (depthOnly) {
                 gX_RHI_Color_Mask(savedColorMask[0] != 0, savedColorMask[1] != 0,
