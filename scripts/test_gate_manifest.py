@@ -19,6 +19,70 @@ import gate_manifest
 import gates
 
 
+#ai: GX-I199 — changed selection must resolve a real base and preserve
+#   staged/worktree/untracked identity, including reversals and renames.
+class ChangedPathTests(unittest.TestCase):
+    def git(self, root, *arguments):
+        result = subprocess.run(
+            ["git", "-C", str(root), *arguments],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if result.returncode != 0:
+            raise AssertionError(result.stderr or result.stdout)
+        return result.stdout
+
+    def repo(self, directory):
+        root = Path(directory)
+        self.git(root, "init", "-q")
+        self.git(root, "config", "user.email", "test@example.com")
+        self.git(root, "config", "user.name", "gX test")
+        (root / "a.txt").write_text("base\n", encoding="utf-8")
+        (root / "b.txt").write_text("base\n", encoding="utf-8")
+        self.git(root, "add", "a.txt", "b.txt")
+        self.git(root, "commit", "-q", "-m", "base")
+        return root
+
+    def test_untracked_is_opt_in_and_staged_worktree_union(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repo(directory)
+            (root / "a.txt").write_text("worktree\n", encoding="utf-8")
+            (root / "b.txt").write_text("staged\n", encoding="utf-8")
+            self.git(root, "add", "b.txt")
+            (root / "new file.txt").write_text("untracked\n", encoding="utf-8")
+            tracked = gate_manifest.changed_paths(
+                "HEAD", include_untracked=False, root=root)
+            self.assertIn("a.txt", tracked)
+            self.assertIn("b.txt", tracked)
+            self.assertNotIn("new file.txt", tracked)
+            all_paths = gate_manifest.changed_paths("HEAD", root=root)
+            self.assertIn("new file.txt", all_paths)
+
+    def test_staged_reversal_is_not_lost(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repo(directory)
+            (root / "a.txt").write_text("staged\n", encoding="utf-8")
+            self.git(root, "add", "a.txt")
+            (root / "a.txt").write_text("base\n", encoding="utf-8")
+            paths = gate_manifest.changed_paths(
+                "HEAD", include_untracked=False, root=root)
+            self.assertIn("a.txt", paths)
+
+    def test_rename_reports_both_sides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repo(directory)
+            self.git(root, "mv", "a.txt", "renamed.txt")
+            paths = gate_manifest.changed_paths(
+                "HEAD", include_untracked=False, root=root)
+            self.assertIn("a.txt", paths)
+            self.assertIn("renamed.txt", paths)
+
+    def test_invalid_ref_is_fatal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repo(directory)
+            with self.assertRaises(RuntimeError):
+                gate_manifest.changed_paths(
+                    "not-a-real-ref", root=root)
+
+
 class ManifestTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

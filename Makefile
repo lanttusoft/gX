@@ -383,6 +383,14 @@ hw-report-check:
 #opencode: fast inner-loop counterpart to check; preserves the full check
 #   target and its Release-size, resource/copyright, and Lean admission gates.
 
+#ai: GX-I199 — developer-only changed-feature lane; never admission evidence.
+.PHONY: check-changed
+check-changed: all
+	@echo "== [gX dev] changed-feature gate lane =="
+	$(MAKE) -s check-cpu
+	python3 scripts/gates.py plan --tier "$${TIER:-quick}" --changed "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked)
+	python3 scripts/gates.py run --tier "$${TIER:-quick}" --changed "$${BASE:-HEAD}" --jobs "$${AUDIT_JOBS:-1}" $(if $(filter 0,$(CHECK_CHANGED_CACHE)),--no-cache) $(if $(GATE_EVIDENCE),--evidence "$(GATE_EVIDENCE)",) $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked)
+
 check-fast: all
 	python3 -m unittest discover -s scripts -p test_check_cpu_runner.py
 	python3 -m unittest discover -s scripts -p test_gate_telemetry.py

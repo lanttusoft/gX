@@ -8,6 +8,7 @@
 #   gates whose declared inputs, group inputs or shared harness files changed.
 
 import fnmatch
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -135,19 +136,57 @@ def gate_inputs(manifest, gate):
     return inputs
 
 
-def changed_files(ref):
-    result = subprocess.run(["git", "diff", "--name-only", ref],
-                            cwd=ROOT, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True)
+def _git_bytes(root, arguments):
+    result = subprocess.run(["git", "-C", str(root), *arguments],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or "git diff failed")
-    files = set(result.stdout.splitlines())
-    untracked = subprocess.run(
-        ["git", "ls-files", "--others", "--exclude-standard"],
-        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if untracked.returncode == 0:
-        files.update(untracked.stdout.splitlines())
-    return sorted(path for path in files if path)
+        message = result.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(message or "git command failed")
+    return result.stdout
+
+
+def _z_paths(data):
+    return {os.fsdecode(item) for item in data.split(b"\0") if item}
+
+
+def changed_paths(ref="HEAD", include_untracked=True, root=None):
+    """Changed paths relative to a resolved base commit.
+
+    The base is an explicit merge base when REF is not HEAD. Index and worktree
+    diffs are collected separately so a staged change canceled on disk cannot
+    disappear. Git errors are fatal; NUL parsing preserves unusual filenames.
+    """
+    repo = Path(root or ROOT)
+    head = _git_bytes(repo, ["rev-parse", "--verify", "HEAD^{commit}"]).strip()
+    if not head:
+        raise RuntimeError("HEAD could not be resolved")
+    if ref and ref != "HEAD":
+        target = _git_bytes(repo, ["rev-parse", "--verify",
+                                   f"{ref}^{{commit}}"]).strip()
+        base = _git_bytes(repo, ["merge-base", target.decode(), head.decode()]).strip()
+        if not base:
+            raise RuntimeError(f"merge-base {ref}..HEAD is unavailable")
+    else:
+        base = head
+    paths = set()
+    if base != head:
+        paths.update(_z_paths(_git_bytes(repo, [
+            "diff", "--name-only", "--no-renames", "-z",
+            base.decode(), head.decode()])))
+    paths.update(_z_paths(_git_bytes(repo, [
+        "diff", "--cached", "--name-only", "--no-renames", "-z",
+        base.decode()])))
+    paths.update(_z_paths(_git_bytes(repo, [
+        "diff", "--name-only", "--no-renames", "-z"])))
+    if include_untracked:
+        paths.update(_z_paths(_git_bytes(repo, [
+            "ls-files", "--others", "--exclude-standard", "-z"])))
+    return sorted(path for path in paths if path)
+
+
+def changed_files(ref):
+    """Compatibility wrapper; new callers use changed_paths()."""
+    return changed_paths(ref, include_untracked=True)
 
 
 def plan(manifest, tier, changed=None):

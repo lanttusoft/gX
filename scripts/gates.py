@@ -50,11 +50,15 @@ def command_list(manifest, arguments):
 
 
 def resolve_changed(arguments):
+    if arguments.files is not None and arguments.changed is not None:
+        raise RuntimeError("use either --files or --changed, not both")
     if arguments.files is not None:
         return [item.strip() for item in arguments.files.split(",")
                 if item.strip()]
     if arguments.changed is not None:
-        return gate_manifest.changed_files(arguments.changed)
+        return gate_manifest.changed_paths(
+            arguments.changed,
+            include_untracked=not getattr(arguments, "no_untracked", False))
     return None
 
 
@@ -164,18 +168,24 @@ def main():
     plan_parser = sub.add_parser("plan", help="plan gates for a tier/diff")
     plan_parser.add_argument("--tier", default="quick",
                              choices=gate_manifest.TIERS)
-    plan_parser.add_argument("--changed", metavar="REF",
-                             help="Git ref to diff against; omit for all")
-    plan_parser.add_argument("--files", metavar="PATHS",
-                             help="comma-separated changed paths")
+    plan_diff = plan_parser.add_mutually_exclusive_group()
+    plan_diff.add_argument("--changed", metavar="REF",
+                           help="Git ref to diff against; omit for all")
+    plan_diff.add_argument("--files", metavar="PATHS",
+                           help="comma-separated changed paths")
+    plan_parser.add_argument("--no-untracked", action="store_true",
+                             help="exclude untracked paths from --changed")
     plan_parser.add_argument("--json", action="store_true")
 
     run_parser = sub.add_parser("run", help="run planned gates")
     run_parser.add_argument("--tier", default="quick",
                             choices=gate_manifest.TIERS)
-    run_parser.add_argument("--changed", metavar="REF")
-    run_parser.add_argument("--files", metavar="PATHS",
-                            help="comma-separated changed paths")
+    run_diff = run_parser.add_mutually_exclusive_group()
+    run_diff.add_argument("--changed", metavar="REF")
+    run_diff.add_argument("--files", metavar="PATHS",
+                          help="comma-separated changed paths")
+    run_parser.add_argument("--no-untracked", action="store_true",
+                            help="exclude untracked paths from --changed")
     run_parser.add_argument("--jobs", type=int, default=1)
     run_parser.add_argument("--context", choices=gate_manifest.CONTEXTS,
                             default="local")
