@@ -318,6 +318,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `c93b231`: GUI matrix uses strict screenshot export provenance; 18/18
+  rows pass; full matrix 26/26 in 485.6 s.
 - `164af04`: screenshot export provenance and strict matrix consumption;
   quick and full matrices pass (26/26, 483.9 s); Lean payload 4,186,127 B
   (8,177 B headroom).
@@ -429,8 +431,8 @@ settings/backend and external resource/display-profile fingerprinting.
   records the written extent, and `SCREENSHOT_EXPORT` records
   requested/rendered frame, stage, path, extent, acceptance and readiness.
   The feature matrix consumes it strictly and rejects missing, rejected,
-  deferred, wrong-size or wrong-path exports. Other `CapturePool` users
-  still select by mtime; migrate them next.
+  deferred, wrong-size or wrong-path exports. The GUI matrix now does the
+  same (`c93b231`); other `CapturePool` users still select by mtime.
 - `gui_effect_contrast_check` now pins the logical 1024x768 capture and 125%
   UI scale and rejects a wrong extent, out-of-bounds cursor or ROI before
   slicing (`df7eb2b`); all 6/6 rows pass. Fractional framebuffer/DPI coverage
