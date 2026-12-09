@@ -92,7 +92,7 @@ def main():
         "rain_sun_bright": ("--showcase", request(True, 7331, 384, 1.2, 6, sun=3.0), SEED_ARGS),
         "rain_sun_off": ("--showcase", request(True, 7331, 384, 1.2, 6, sun=0.0), SEED_ARGS),
     }
-    pool = audit.CapturePool(jobs=4, raw_dir=RAW)
+    pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
     shots = pool.capture_all(requests, shot_frame=180)
     missing = sorted(set(requests) - set(shots))
     if missing:

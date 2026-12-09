@@ -104,7 +104,7 @@ def main():
         request(RESOLUTIONS["quarter"], FOCUS_RACK[1], spin="1.5"), SEED_ARGS)
     requests["quarter_repeat"] = ("--showcase-minimal",
         request(RESOLUTIONS["quarter"], FOCUS_RACK[1]), SEED_ARGS)
-    pool = audit.CapturePool(jobs=4, raw_dir=RAW)
+    pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
     shots = pool.capture_all(requests, shot_frame=120)
     missing = sorted(set(requests) - set(shots))
     if missing:

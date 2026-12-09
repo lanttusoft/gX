@@ -87,7 +87,7 @@ def main():
         "off_far": ("--showcase", request(False, 777, 256, 20), SEED_ARGS),
         "splat_far": ("--showcase", request(True, 777, 256, 20), SEED_ARGS),
     }
-    pool = audit.CapturePool(jobs=4, raw_dir=RAW)
+    pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
     shots = pool.capture_all(requests, shot_frame=180)
     missing = sorted(set(requests) - set(shots))
     if missing:

@@ -32,7 +32,7 @@ def main():
         return 1
     raw = OUT / "raw"
     raw.mkdir(parents=True, exist_ok=True)
-    pool = audit.CapturePool(jobs=1, raw_dir=raw)
+    pool = audit.CapturePool(jobs=1, raw_dir=raw, strict_export=True)
     shots = pool.capture_all(
         {"wireframe": ("--wireframe", audit.scene_env({}, clean=True))},
         shot_frame=120)

@@ -126,7 +126,7 @@ def main():
         requests[f"{name}_off"] = (scene, audit.scene_env({**base, **off_extra}, clean=True))
         requests[f"{name}_on"] = (scene, audit.scene_env({**base, **on_extra}, clean=True))
         row_meta[name] = (lo, hi, note, dthresh)
-    pool = audit.CapturePool(jobs=4, raw_dir=CAPTURE_DIR, timeout=TIMEOUT)
+    pool = audit.CapturePool(jobs=4, raw_dir=CAPTURE_DIR, timeout=TIMEOUT, strict_export=True)
     shots = pool.capture_all(requests, shot_frame=180)
     fails = []
     print(f"{'feature':>14} | {'frac':>7} {'mean0':>7} {'mean1':>7} {'dmean':>7} {'dmax':>7} | verdict")
