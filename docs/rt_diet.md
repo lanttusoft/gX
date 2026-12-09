@@ -13,7 +13,7 @@ attachments they never sample:
 | SSGI map/blur/accum | RGBA16F + depth | R11G11B10F, no depth |
 | DOF CoC | RGBA16F + depth | R16F, no depth |
 | DOF blur/ping/composite, motion blur | RGBA16F + depth | RGB10_A2, no depth |
-| bloom extract/ping/pong | RGBA16F + depth | R11G11B10F, no depth |
+| bloom extract/ping/pong | RGBA16F + depth | RGBA16F (full precision; R11G11B10F exceeded the mean budget) |
 | bloom.scene | RGBA16F + depth | RGBA16F, no depth |
 | SSR map, refraction, LUTs, godray/fog, mirror | RGBA16F + depth | RGBA16F, no depth |
 | TAA history/resolve | RGBA16F + depth | unchanged |
@@ -29,13 +29,15 @@ its next update (preset or editor), so no restart is needed.
 
 | Metric | Result |
 | --- | --- |
-| VRAM, env A/B | 118.484 → 90.281 MB (**-23.8%**) |
-| VRAM, preset path | 118.484 → 92.531 MB (-21.9%) |
-| Image vs off | PSNR **51.27 dB**, mean 0.076, max 70 |
+| VRAM, env A/B | 118.484 → 86.531 MB (**-27.0%**) |
+| VRAM, preset path | 118.484 → 94.844 MB (-20.0%) |
+| Image vs off | PSNR **63.22 dB**, mean 0.031, max 12 |
 | GPU time | neutral to slightly positive; VRAM is the delivered win |
 
-The residual is quantization of AO/SSGI/bloom buffers, concentrated on sharp
-specular edges (the analytic sun disc). Full/off captures are byte-identical.
+The residual is quantization of AO/SSGI buffers, concentrated on sharp
+specular edges. Full/off captures are byte-identical. The 2026-12-09 recheck
+kept bloom at RGBA16F: its R11G11B10F diet measured mean 0.365 / PSNR 50.7,
+over the 0.20 budget; the remaining diet targets still save 27% VRAM.
 
 ## Gate
 

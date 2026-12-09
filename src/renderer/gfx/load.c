@@ -1168,21 +1168,24 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     gfx->bloom.extract.wrapper.width = maindata.renderWidth / 2;
     gfx->bloom.extract.wrapper.height = maindata.renderHeight / 2;
     gfx->bloom.extract.hdr = true;
-    gfx->bloom.extract.dietFormat = gX_RHI_R11G11B10F;
+    //ai: GX-I200 — R11G11B10F bloom targets measured mean 0.365 / PSNR 50.7
+    //    against the 0.20 budget. Keep full bloom precision; the remaining
+    //    diet targets still save 27% VRAM.
+    gfx->bloom.extract.dietFormat = 0;
     gfx->bloom.extract.colorOnly = 1;
 
     gX_RendererGFX_RenderTexture_Init(&gfx->bloom.ping);
     gfx->bloom.ping.wrapper.width = maindata.renderWidth / 2;
     gfx->bloom.ping.wrapper.height = maindata.renderHeight / 2;
     gfx->bloom.ping.hdr = true;
-    gfx->bloom.ping.dietFormat = gX_RHI_R11G11B10F;
+    gfx->bloom.ping.dietFormat = 0;
     gfx->bloom.ping.colorOnly = 1;
 
     gX_RendererGFX_RenderTexture_Init(&gfx->bloom.pong);
     gfx->bloom.pong.wrapper.width = maindata.renderWidth / 2;
     gfx->bloom.pong.wrapper.height = maindata.renderHeight / 2;
     gfx->bloom.pong.hdr = true;
-    gfx->bloom.pong.dietFormat = gX_RHI_R11G11B10F;
+    gfx->bloom.pong.dietFormat = 0;
     gfx->bloom.pong.colorOnly = 1;
 
     //opencode: full-res scene buffer for composite pass

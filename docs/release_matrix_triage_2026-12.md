@@ -41,7 +41,7 @@ class requires it because the matrix is not green.
 | `gui-pause-blur` | fixed focused: blur model 0.28 vs dim-only 0.69; the 0.5 margin exceeded the scene separation | margin recalibrated to 0.25 with measured 0.41 separation; model and panel checks unchanged |
 | `water` | seed/HUD/repeatability and extent scaling now pass; below-torus object reflection is 3.69 against the 8.0 floor | build a new positive object-reflection fixture; keep the sky control |
 | `ssr-aux-plane` | single-plane mean 0.0448 / 0.323% with a valid producer; historical healthy was 3.384 / 35.56% | build a one-plane receiver with an unmistakable aux-only reflected object; keep the multi-plane exactness control |
-| `gfx-rt-diet` | only mean 0.365 > 0.20; PSNR 50.74, max 12, VRAM reduction 28.9%/21.9% | isolate the compact target family (bloom, AO/GTAO, SSGI) that raises the mean; keep the VRAM floor |
+| `gfx-rt-diet` | fixed focused: bloom R11G11B10F was the mean-error source. Keeping bloom at RGBA16F gives mean 0.031 / PSNR 63.22 / max 12, with 27.0% env and 20.0% preset VRAM reductions. | keep bloom full precision; AO/SSGI diet remains within budget |
 
 ## Independence
 
