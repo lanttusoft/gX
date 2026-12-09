@@ -7,6 +7,7 @@
 #   half, and quarter blur paths over a small focus rack and repeat capture.
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,13 +23,43 @@ RAW = OUT / "raw"
 SEED_ARGS = ("--seed", "424242")
 RESOLUTIONS = {"full": "0", "half": "1", "quarter": "2"}
 FOCUS_RACK = ("5.4", "5.8", "7.4")
+ROUTE_RE = re.compile(
+    r"DOFAUDIT rt coc=(\d+)x(\d+) blur=(\d+)x(\d+) ping=(\d+)x(\d+)")
+COMPOSITE_RE = re.compile(r"DOFAUDIT composite=(\d+)x(\d+)")
 
 
-def request(resolution, focal, spin="0"):
+def route_metrics(log, resolution):
+    matches = ROUTE_RE.findall(log)
+    if not matches:
+        raise RuntimeError(f"{resolution}: DOF route trace missing")
+    coc_w, coc_h, blur_w, blur_h, ping_w, ping_h = (
+        int(value) for value in matches[-1])
+    scale = {"full": 1, "half": 2, "quarter": 4}[resolution]
+    expected_blur = (1024 // scale, 768 // scale)
+    if (coc_w, coc_h) != (1024, 768):
+        raise RuntimeError(f"{resolution}: CoC extent {coc_w}x{coc_h}")
+    if (blur_w, blur_h) != expected_blur or (ping_w, ping_h) != expected_blur:
+        raise RuntimeError(
+            f"{resolution}: blur route {blur_w}x{blur_h}/{ping_w}x{ping_h} "
+            f"!= {expected_blur[0]}x{expected_blur[1]}")
+    composite = COMPOSITE_RE.findall(log)
+    if resolution == "full":
+        if composite:
+            raise RuntimeError(f"full: unexpected composite route {composite[-1]}")
+    else:
+        if not composite or tuple(int(v) for v in composite[-1]) != (1024, 768):
+            raise RuntimeError(
+                f"{resolution}: composite route {composite[-1:] or 'missing'}")
+    return {"coc": [coc_w, coc_h], "blur": [blur_w, blur_h],
+            "ping": [ping_w, ping_h], "composite": [1024, 768]
+            if composite else None}
+
+
+def request(resolution, focal, spin="0", dof=True):
     return audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_FRAMES": "120",
-        "GX_T_DOF": "1",
+        "GX_T_DOF": "1" if dof else "0",
         "GX_T_DOF_RES": resolution,
         "GX_T_DOFFOCAL": focal,
         "GX_T_DOFRANGE": "1.0",
@@ -102,6 +133,9 @@ def main():
             requests[label] = ("--showcase-minimal", request(mode, focal), SEED_ARGS)
     requests["quarter_motion"] = ("--showcase-minimal",
         request(RESOLUTIONS["quarter"], FOCUS_RACK[1], spin="1.5"), SEED_ARGS)
+    requests["quarter_motion_off"] = ("--showcase-minimal",
+        request(RESOLUTIONS["quarter"], FOCUS_RACK[1], spin="1.5",
+                dof=False), SEED_ARGS)
     requests["quarter_repeat"] = ("--showcase-minimal",
         request(RESOLUTIONS["quarter"], FOCUS_RACK[1]), SEED_ARGS)
     pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
@@ -111,6 +145,24 @@ def main():
         raise RuntimeError("missing DOF captures: %s" % missing)
     captures = {name: str(path) for name, path in shots.items()}
     pixels = {label: image(path) for label, path in shots.items()}
+    for label, value in pixels.items():
+        if value.shape[:2] != (768, 1024):
+            raise RuntimeError(f"{label}: capture {value.shape[1]}x{value.shape[0]}")
+    focus_roi = [150, 96, 800, 500]
+    if not (0 <= focus_roi[0] < focus_roi[2] <= 1024
+            and 0 <= focus_roi[1] < focus_roi[3] <= 768):
+        raise RuntimeError(f"focus ROI outside capture: {focus_roi}")
+    route = {}
+    for resolution in RESOLUTIONS:
+        directory = OUT / f"route_{resolution}"
+        directory.mkdir(parents=True, exist_ok=True)
+        result = audit.run_scene("--showcase-minimal",
+            request(RESOLUTIONS[resolution], FOCUS_RACK[1]),
+            width=1024, height=768, fps=60, frames=120, shot_frame=120,
+            screenshot_dir=directory, timeout=120, check=True,
+            extra_args=SEED_ARGS)
+        route[resolution] = route_metrics(
+            audit.strip_ansi(result.stdout or ""), resolution)
     report = {
         "schema": 1,
         "fixture": "showcase-minimal-focus-rack",
@@ -119,6 +171,7 @@ def main():
         "focus_rack": [float(value) for value in FOCUS_RACK],
         "motion": {"spin_degrees_per_frame": 1.5, "frames": 120},
         "captures": captures,
+        "route": route,
         "edge_energy": {
             label: edge_energy(value) for label, value in pixels.items()
         },
@@ -164,7 +217,7 @@ def main():
     report["comparisons"]["quarter_repeat"] = repeat
     if repeat["max_channel"] > 0.0:
         report["pass"] = False
-    motion = difference(pixels["quarter_focus_%s" % repeat_suffix], pixels["quarter_motion"])
+    motion = difference(pixels["quarter_motion_off"], pixels["quarter_motion"])
     report["comparisons"]["quarter_motion"] = motion
     if motion["mean_abs_channel"] < 0.25:
         report["pass"] = False
