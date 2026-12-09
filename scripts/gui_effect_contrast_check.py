@@ -37,6 +37,24 @@ AA_MIN = 4.5
 TIMEOUT = 120
 CURSOR_AWAY = (200, 400)
 CURSOR_ON_HINT = (512, 648)
+EXPECTED_WIDTH = 1024
+EXPECTED_HEIGHT = 768
+
+
+#ai: GX-I195 — the ROIs and cursor are logical pixels; refuse a capture with a
+#   different extent instead of silently sampling the wrong geometry.
+def require_geometry(image, cursor):
+    if image.shape[:2] != (EXPECTED_HEIGHT, EXPECTED_WIDTH):
+        raise RuntimeError(
+            f"contrast capture {image.shape[1]}x{image.shape[0]} != "
+            f"{EXPECTED_WIDTH}x{EXPECTED_HEIGHT}")
+    if not (0 <= cursor[0] < EXPECTED_WIDTH
+            and 0 <= cursor[1] < EXPECTED_HEIGHT):
+        raise RuntimeError(f"cursor {cursor} outside the capture")
+    for name, (x0, y0, x1, y1) in ROIS.items():
+        if not (0 <= x0 < x1 <= EXPECTED_WIDTH
+                and 0 <= y0 < y1 <= EXPECTED_HEIGHT):
+            raise RuntimeError(f"ROI {name} outside the capture: {ROIS[name]}")
 
 
 def relative_luminance(rgb):
@@ -67,15 +85,19 @@ def capture(theme_path, cursor, directory):
             "GX_GUI_SHOW_MENU": "1",
             "GX_GUI_THEME": str(theme_path),
             "GX_AI_INPUT": f"1.0 move {cursor[0]} {cursor[1]} 200",
+            "GX_UI_SCALE": "1.25",
         }, clean=True)
         #ai: H3 — a present screenshot must not hide a failing engine exit.
-        result = audit.run_scene("--gfx", environment, width=None, height=None,
+        result = audit.run_scene("--gfx", environment,
+                                 width=EXPECTED_WIDTH, height=EXPECTED_HEIGHT,
                                  fps=None, frames=110, shot_frame=100,
                                  screenshot_dir=directory, timeout=TIMEOUT)
     shot = audit.newest_shot(directory)
     if shot is None:
         raise RuntimeError(f"capture missing (exit {result.returncode})")
-    return audit.load_rgb(shot).astype(np.float64)
+    image = audit.load_rgb(shot).astype(np.float64)
+    require_geometry(image, cursor)
+    return image
 
 
 def write_theme(directory, name, data):
