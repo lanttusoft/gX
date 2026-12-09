@@ -87,6 +87,35 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
     gX_I1 sunOnScreen = false;
     gX_F32v2 sunUV = gX_RendererGFX_GetSunScreenUV(gfx, &sunBehind,
         &sunOnScreen);
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I200 — one-shot sun-depth evidence for the flare occlusion contract.
+    if (getenv("GX_LENSFLARE_DEPTH_PROBE")) {
+        static gX_I1 probed = 0;
+        if (!probed) {
+            gX_RenderTexture *depth = &gfx->bloom.hdrScene.wrapper.rt;
+            gX_U32 width = depth->texture.width;
+            gX_U32 height = depth->texture.height;
+            if (width > 1 && height > 1) {
+                gX_I32 px = (gX_I32)(sunUV.x * (gX_F32)(width - 1));
+                gX_I32 py = (gX_I32)(sunUV.y * (gX_F32)(height - 1));
+                gX_I32 pyFlip = (gX_I32)((1.0f - sunUV.y) * (gX_F32)(height - 1));
+                gX_F32 direct = 0.0f;
+                gX_F32 flipped = 0.0f;
+                gX_I1 directOk = gX_RHI_ReadPixelsChecked(depth->id, 0,
+                    px, py, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &direct);
+                gX_I1 flipOk = gX_RHI_ReadPixelsChecked(depth->id, 0,
+                    px, pyFlip, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &flipped);
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "LENSFLARE_DEPTH_PROBE: uv=(%.3f,%.3f) direct=%d,%d "
+                    "d=%.6f ok=%d flipped=%d,%d d=%.6f ok=%d",
+                    sunUV.x, sunUV.y, px, py, (double)direct, directOk,
+                    px, pyFlip, (double)flipped, flipOk);
+            }
+            probed = 1;
+        }
+    }
+#endif
+
     const gX_I8 *sunTrace = getenv("GX_LENSFLARE_TRACE");
     if (sunTrace && sunTrace[0])
         gX_TraceLog_GFX(gX_LOG_NOTICE,
