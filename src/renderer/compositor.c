@@ -108,13 +108,9 @@ static gX_I0 compositor_dispatch_layer(gX_U32 moduleFlag, gX_RenderTexture *targ
             if (renderer.gfx.amount > 0 && renderer.gfx.data) {
                 gX_RendererGFX *gfx = (gX_RendererGFX*)renderer.gfx.data;
                 gX_RendererGFX_DrawTo(gfx, target);
-                //ai: depth overlay is deliberately after raster effects, not a shared G-buffer yet.
-                if (renderer.state.raymarchDepth == 1 && renderer.raymarch.amount > 0
-                    && renderer.raymarch.data)
-                {
-                    gX_RendererRaymarch_DrawHybrid(renderer.raymarch.data,target,
-                        gfx->bloom.hdrScene.wrapper.rt.depth);
-                }
+                //ai: GX-I196 — mode 1 hybrid is drawn by the GFX depth pass
+                //   while the raster depth is fresh; do not sample stale depth
+                //   here after present.
             }
             break;
         }

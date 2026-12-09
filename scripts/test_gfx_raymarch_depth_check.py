@@ -71,5 +71,28 @@ class DepthOracleTests(unittest.TestCase):
         self.assertGreater(msaa_metrics(image,baseline,depth,raster)["raster_depth_preservation_max_error"],2e-6)
 
 
+#ai: GX-I196 — mode 1 owns an early color overlay; the compositor must not
+#   resample raster depth after it has been consumed/cleared.
+class Mode1OwnershipContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[1]
+        cls.pipeline = (root / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        cls.compositor = (root / "src/renderer/compositor.c").read_text()
+
+    def test_mode1_overlay_runs_in_the_early_depth_pass(self):
+        body = self.pipeline[
+            self.pipeline.index("static gX_I1 Pass_On_RaymarchDepth"):
+            self.pipeline.index("static gX_I0 Pass_Run_Water")]
+        self.assertIn("renderer.state.raymarchDepth != 0", body)
+        self.assertIn("gX_RendererRaymarch_DrawHybrid", body)
+        self.assertIn("if (renderer.state.raymarchDepth == 1)\n        return;",
+                      body)
+        self.assertIn("gX_RendererRaymarch_DrawSharedDepthOnly", body)
+
+    def test_compositor_does_not_own_mode1_overlay(self):
+        self.assertNotIn("gX_RendererRaymarch_DrawHybrid", self.compositor)
+
+
 if __name__ == "__main__":
     unittest.main()

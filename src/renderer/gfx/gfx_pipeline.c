@@ -522,12 +522,13 @@ static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
     return;
 }
 
-//ai: shared SDF depth enters after MSAA resolve and before water/screen-space consumers.
+//ai: hybrid SDF enters after MSAA resolve and before water/screen-space
+//   consumers, while the raster depth is still the current frame's.
 static gX_I1 Pass_On_RaymarchDepth(gX_RendererGFX *gfx)
 {
     return gfx->common.sceneColorFresh
         && gfx->common.sceneDepthFresh
-        && renderer.state.raymarchDepth == 2 && renderer.raymarch.data
+        && renderer.state.raymarchDepth != 0 && renderer.raymarch.data
         && renderer.raymarch.amount > 0 && gfx->bloom.hdrScene.wrapper.loadingState.loaded;
 }
 
@@ -538,7 +539,12 @@ static gX_I0 Pass_Run_RaymarchDepth(gX_RendererGFX *gfx, gX_RenderTexture *)
     //   owns SDF color at the module render scale; the depth-only pass keeps
     //   the full-res attachment exact for water/SSR/SSAO/TAA consumers.
     gX_RenderTexture *sceneRT = &gfx->bloom.hdrScene.wrapper.rt;
+    //ai: GX-I196 — mode 1 is the color overlay only; draw it here while the
+    //   raster depth is fresh. Mode 2 additionally publishes shared depth for
+    //   later consumers.
     gX_RendererRaymarch_DrawHybrid(renderer.raymarch.data,sceneRT,sceneRT->depth);
+    if (renderer.state.raymarchDepth == 1)
+        return;
     gX_RendererRaymarch_DrawSharedDepthOnly(renderer.raymarch.data,sceneRT);
     //ai: ownership follows the resolved shared depth, not raster geometry hidden behind an SDF.
     const gX_I8 *temporalHook = getenv("GX_RAYMARCH_TEMPORAL");
