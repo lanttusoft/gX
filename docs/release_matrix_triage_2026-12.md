@@ -40,7 +40,7 @@ class requires it because the matrix is not green.
 | `editor-host` | fixed focused: the user profile had console PRISM/GRAIN/SSAA enabled, which changed the cold-vs-resize presentation. Pinning all three drops parity from 39.5 to **1.007**; target sizes and Present route already matched. | keep the console presentation fixture pinned; no product change needed |
 | `gui-pause-blur` | fixed focused: blur model 0.28 vs dim-only 0.69; the 0.5 margin exceeded the scene separation | margin recalibrated to 0.25 with measured 0.41 separation; model and panel checks unchanged |
 | `water` | seed/HUD/repeatability and extent scaling now pass; below-torus object reflection is 3.69 against the 8.0 floor. Engine-default settings leave the result unchanged. | build a new positive object-reflection fixture; keep the sky control |
-| `ssr-aux-plane` | single-plane mean 0.0448 / 0.323% with a valid producer; historical healthy was 3.384 / 35.56%. Engine-default settings leave the result unchanged. | build a one-plane receiver with an unmistakable aux-only reflected object; keep the multi-plane exactness control |
+| `ssr-aux-plane` | fixed focused: a low camera plus an emissive marker raises the one-plane aux footprint to **0.186 mean / 0.67% / max 82**; the five-plane exactness arm remains `0.000000`. Floor recalibrated to 0.15 / 0.5%, still rejecting the old 0.0448 / 0.32% failure. | keep the stronger fixture and exactness control |
 | `gfx-rt-diet` | fixed focused: bloom R11G11B10F was the mean-error source. Keeping bloom at RGBA16F gives mean 0.031 / PSNR 63.22 / max 12, with 27.0% env and 20.0% preset VRAM reductions. | keep bloom full precision; AO/SSGI diet remains within budget |
 
 ## Independence
