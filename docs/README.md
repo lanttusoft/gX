@@ -273,6 +273,10 @@ Start here:
 - [Gate determinism audit — December 2026](gate_determinism_audit_2026-12.md) —
   read-only input/provenance audit; the `consolePRISM1` cartridge drift is
   fixed, launch-boundary and cache-key gaps remain (GX-I195).
+<!-- //ai: GX-I197/I198/I199 report-only audits; remediation tracked. -->
+- [Postprocess and gate audits — December 2026](gate_and_postprocess_audits_2026-12.md)
+  — read-only postprocess, gate-sensitivity and gate-harness audits; no P0,
+  hardening queue and mode/parameter plan recorded.
 - [gX error handling](error_handling.md)
 - [gX error hints — every error carries its recipe](error_hints.md)
 - [Hardware requirements](hardware.md)
