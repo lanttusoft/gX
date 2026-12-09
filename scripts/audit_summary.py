@@ -33,6 +33,7 @@ import gate_receipt
 SKIP_MARKER = re.compile(r"(?m)^\S.*\bSKIP\b\s*(?:[—:-]|$)")
 import gate_capabilities
 import gate_manifest
+import gate_plan
 
 
 #ai: GX-I169 — the manifest is mandatory. A fallback list silently changed the
@@ -92,8 +93,13 @@ def main():
                         help="include the editor/preset gates (slower)")
     parser.add_argument("--manifest", metavar="PATH",
                         help="gate manifest path (default: gates.toml)")
-    parser.add_argument("--only", metavar="NAMES",
-                        help="comma-separated gate names")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--only", metavar="NAMES",
+                           help="comma-separated gate names")
+    selection.add_argument("--plan", metavar="NAME",
+                           help="run one immutable plan from plans.toml")
+    parser.add_argument("--plans", metavar="PATH",
+                        help="plan manifest path (default: plans.toml)")
     parser.add_argument("--exclude", metavar="NAMES",
                         help="comma-separated gate names to skip; names must exist")
     parser.add_argument("--list", action="store_true",
@@ -109,9 +115,9 @@ def main():
     parser.add_argument("--jobs", type=int, default=1, metavar="N",
                         help="run gates concurrently (default 1 = sequential)")
     parser.add_argument("--context", choices=gate_manifest.CONTEXTS,
-                        default="local",
+                        default=None,
                         help="requirement context for capability skips "
-                             "(default: local)")
+                             "(default: plan context or local)")
     parser.add_argument("--no-cache", action="store_true",
                         help="ignore cached gate results")
     parser.add_argument("--cache-clear", action="store_true",
@@ -140,8 +146,31 @@ def main():
             print(f"{name:20s} {','.join(tiers):10s} {cache_policy:7s} "
                   f"{suffix:32s} {script} {' '.join(script_args)}")
         return 0
+    plan = None
+    explicit_selection = args.only is not None
     selected = set(names)
-    if args.only:
+    if args.plan:
+        try:
+            plans = gate_plan.load(args.plans)
+        except (OSError, RuntimeError, ValueError) as error:
+            parser.error(str(error))
+        if args.plan not in plans["plans"]:
+            parser.error(f"unknown plan: {args.plan}")
+        plan = plans["plans"][args.plan]
+        if args.full:
+            parser.error("--plan and --full are mutually exclusive")
+        if args.exclude:
+            parser.error("--plan and --exclude are mutually exclusive")
+        if args.context and args.context != plan["context"]:
+            parser.error(
+                f"--plan {args.plan} requires context {plan['context']}")
+        args.context = plan["context"]
+        try:
+            selected = set(gate_plan.expand(plan, MANIFEST))
+        except ValueError as error:
+            parser.error(str(error))
+        explicit_selection = True
+    elif args.only:
         requested = {item.strip() for item in args.only.split(",") if item.strip()}
         #ai: L1 — an explicit empty selection is not a green zero-work run.
         if not requested:
@@ -159,6 +188,8 @@ def main():
             names = {gate[0] for gate in GATES}
             selected -= {gate["name"] for gate in MANIFEST["gates"]
                          if gate.get("superseded_by") in names}
+    if args.context is None:
+        args.context = "local"
     excluded = set()
     if args.exclude:
         requested = {item.strip() for item in args.exclude.split(",")
@@ -181,6 +212,8 @@ def main():
     ordered = [gate for gate in GATES if gate[0] in selected]
     use_cache = (not args.no_cache
                  and os.environ.get("AUDIT_CACHE", "1") != "0")
+    if plan and (plan["strict"] or not plan["cache"]):
+        use_cache = False
     if args.cache_clear:
         audit_cache.clear()
     cache = audit_cache.load() if use_cache else {
@@ -190,7 +223,7 @@ def main():
     def run_gate(gate):
         name, script, script_args, tiers, cache_policy = gate
         status, reason = capability_check(META.get(name, {}), args.context,
-                                          bool(args.only))
+                                          explicit_selection)
         if status != "PASS":
             return {"gate": name, "ok": status == "SKIP", "status": status,
                     "seconds": 0.0, "verdict": f"{status}: {reason}",
@@ -291,7 +324,8 @@ def main():
 
     summary_start = time.perf_counter()
     print(f"audit summary: {len(ordered)} gates"
-          + (" (full)" if args.full else " (quick)")
+          + (f" (plan {args.plan})" if plan else
+             " (full)" if args.full else " (quick)")
           + (f", {args.jobs} jobs" if args.jobs > 1 else "")
           + (f", {len(excluded)} excluded" if excluded else ""))
     results = []
@@ -374,8 +408,11 @@ def main():
         gate_ids=[gate[0] for gate in ordered],
         gates=results,
         request={
-            "mode": ("explicit" if only_list else
+            "mode": ("plan" if plan else
+                     "explicit" if only_list else
                      "full" if args.full else "quick"),
+            "plan": args.plan,
+            "strict": bool(plan and plan["strict"]),
             "only": only_list,
             "exclude": sorted(excluded),
             "jobs": args.jobs,
@@ -391,7 +428,7 @@ def main():
         settings_seed=audit_cache.settings_seed_digest(environment),
         hardware=audit_cache.hardware_digest(),
         published_env=audit_cache.published_environment(environment),
-        plan_name=args.plan_name,
+        plan_name=(args.plan_name or (args.plan if plan else None)),
     )
     try:
         gate_receipt.verify(receipt)

@@ -22,9 +22,13 @@ build_inputs = [
 files = [
   "scripts/audit_common.py",
   "scripts/audit_cache.py",
+  "scripts/audit_summary.py",
   "scripts/gate_manifest.py",
+  "scripts/gate_plan.py",
+  "scripts/gate_receipt.py",
   "scripts/gates.py",
   "gates.toml",
+  "plans.toml",
 ]
 
 [groups.render]

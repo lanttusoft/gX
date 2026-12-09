@@ -22,6 +22,22 @@ fresh gate run, and `GATE_EVIDENCE=...` for an observational stamp. A shared
 harness change or an unmapped build input still selects the conservative full
 set.
 
+## Named plans
+
+`plans.toml` is the evidence-scope source for named lanes. Each plan fixes an
+explicit gate list or a tier selection, the capability context, strictness and
+cache policy. `scripts/gate_plan.py check` validates membership, duplicates,
+selection exclusivity and strict cache; `make gate-plan-check` runs that plus
+the plan contract tests. The summary runner accepts `--plan admission`,
+`--plan check-fast` or `--plan release`; strict plans reject `--only`,
+`--exclude`, `--full`, a conflicting `--context` and any cache use. Developer
+filters remain available only without a plan. `check-plan-check` now verifies
+that the Make lanes use the named plans and that the legacy
+`CHECK_GPU_GATES`/`CHECK_FAST_GPU_GATES` variables mirror the plan membership.
+
+Current admission is the 28-gate `admission` plan; `release` expands to all
+210 non-superseded quick/full gates.
+
 ## Run receipts
 
 Every summary run can emit one versioned receipt (`--receipt PATH`); the

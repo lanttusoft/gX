@@ -85,7 +85,7 @@ The rejection witness landed first. Frame-scoped hooks reject motion-blur
 draw/copy and each DOF CoC/H/V/composite/copy stage; a post-effect final-canvas
 dump proves the rejected frame equals the effect-off frame, never the warm
 frame or partial scratch, and frame 21 matches a clean effect-on run. The gate
-is part of the admission lane, which is now 27 gates.
+is part of the admission lane, which is now 28 gates.
 
 ## 3. Gate harness, modes and certification
 
@@ -94,13 +94,18 @@ No P0. P1s:
 - **Certificate verifier can accept cached/mixed/unrelated evidence.** It
   reduces runs to names/statuses and takes provenance separately.
 - **Admission/release can be narrowed** through `CHECK_GPU_GATES`, exclusions
-  and cache-enabled summaries.
+  and cache-enabled summaries. Named `admission`/`check-fast`/`release` plans
+  now fix scope and reject filters, conflicting context and cache; the legacy
+  variables are checked mirrors only.
 - **Changed-path collection is fragile:** no merge base, staged reversals can
   disappear, Git errors are ignored and renames are mishandled.
 - **Broad catch-all matches suppress fail-closed fallback.** Examples:
   `src/tools/imgui` selected only symbol census and Windows packaging;
   `src/rhi/rhi_fbo.c` selected six gates and no general render gate.
-- **Run receipts do not bind manifest, scope, cache and dispatch identity.**
+- **Run receipts did not bind manifest, scope, cache and dispatch identity.**
+  Completed receipts now bind manifest/binary digests, the ordered plan digest,
+  git identity, request scope, cache state and per-gate results; certificate
+  verification still does not require a receipt-bound plan.
 - **Timeout/retry is not process-group-safe** and retries semantic failures.
 
 Mode conclusion:
@@ -136,8 +141,9 @@ satisfy an automated certificate token.
    The changed-path planner and `check-changed` developer lane landed at
    `7891560`; they are explicitly partial and not admission evidence. Versioned
    receipts now bind the manifest, ordered plan, binary, request scope and
-   per-gate results (`scripts/gate_receipt.py`); strict named plans and
-   certificate binding remain open.
+   per-gate results (`scripts/gate_receipt.py`); named strict plans now fix
+   admission/check-fast/release scope (`plans.toml`) and reject filters/cache.
+   Certificate binding remains open.
 6. Shadow/temporal/GUI/display identity gates and quality calibration.
 
 ## Evidence limits

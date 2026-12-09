@@ -13,6 +13,9 @@ import json
 import re
 import sys
 from pathlib import Path
+
+import gate_manifest
+import gate_plan
 from collections import Counter, defaultdict
 
 
@@ -176,12 +179,18 @@ def lane_problems(result):
     problems = []
     text = MAKEFILE.read_text()
     known = set(GATE_NAME.findall(GATES.read_text()))
+    try:
+        plans = gate_plan.load()["plans"]
+        manifest = gate_manifest.load()
+    except (OSError, RuntimeError, ValueError) as error:
+        return [f"plans: {error}"]
     lanes = (
-        ("CHECK_GPU_GATES", GPU_GATES, "check", "make:check-gpu"),
+        ("CHECK_GPU_GATES", GPU_GATES, "check", "make:check-gpu",
+         "admission"),
         ("CHECK_FAST_GPU_GATES", FAST_GPU_GATES, "check-fast",
-         "make:check-fast-gpu"),
+         "make:check-fast-gpu", "check-fast"),
     )
-    for variable, regex, target, invoke in lanes:
+    for variable, regex, target, invoke, plan_name in lanes:
         match = regex.search(text)
         if not match:
             problems.append(f"{variable} missing")
@@ -192,15 +201,28 @@ def lane_problems(result):
         for name in names:
             if name not in known:
                 problems.append(f"{variable} unknown gate: {name}")
-        keys = {
-            classify(command)
+        commands = [
+            command
             for _, command in result.get("targets", {}).get(target, {}).get(
                 "commands", [])
-        }
-        if invoke not in keys:
+        ]
+        if invoke not in {classify(command) for command in commands}:
             problems.append(f"{target} does not invoke {invoke[5:]}")
+        joined = " ".join(commands)
+        if f"--plan {plan_name}" not in joined:
+            problems.append(f"{target} does not use plan {plan_name}")
+        if plan_name in plans:
+            try:
+                expanded = gate_plan.expand(plans[plan_name], manifest)
+            except ValueError as error:
+                problems.append(f"plan {plan_name}: {error}")
+            else:
+                if set(names) != set(expanded) or len(names) != len(expanded):
+                    problems.append(
+                        f"{variable} does not match plan {plan_name}")
+        else:
+            problems.append(f"plan {plan_name} missing")
     return problems
-
 
 def cpu_manifest_tests(path=None):
     from check_cpu_runner import DEFAULT_MANIFEST, TEST_FILE, manifest_commands

@@ -478,5 +478,77 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(len(receipt["binary"]["sha256"]), 64)
         self.assertEqual(summary.get("receipt"), receipt)
 
+#ai: GX-I199 — a named plan fixes scope/context/cache and cannot be narrowed
+#   by developer filters.
+class PlanTests(unittest.TestCase):
+    def run_plan(self, extra=()):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the plan fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "plan_gate.py"
+        script.write_text('print("PLAN_GATE: PASS")\n', encoding="utf-8")
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.plangate]
+            script = {json.dumps(relative)}
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        plans = root / "plans.toml"
+        plans.write_text(textwrap.dedent("""\
+            schema_version = 1
+
+            [plan.unit]
+            context = "check"
+            strict = true
+            cache = false
+            jobs = 1
+            gates = ["plangate"]
+            """), encoding="utf-8")
+        receipt_path = root / "receipt.json"
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        command = [sys.executable,
+                   str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+                   "--manifest", str(manifest), "--plans", str(plans),
+                   "--plan", "unit", "--no-cache",
+                   "--receipt", str(receipt_path)]
+        command.extend(extra)
+        result = subprocess.run(
+            command, cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        receipt = (json.loads(receipt_path.read_text())
+                   if receipt_path.is_file() else {})
+        return result, receipt
+
+    def test_plan_is_recorded_in_receipt(self):
+        result, receipt = self.run_plan()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(gate_receipt.verify(receipt))
+        self.assertEqual(receipt["plan_name"], "unit")
+        self.assertEqual(receipt["context"], "check")
+        self.assertEqual(receipt["plan"]["gate_ids"], ["plangate"])
+        self.assertEqual(receipt["request"]["plan"], "unit")
+        self.assertTrue(receipt["request"]["strict"])
+        self.assertFalse(receipt["request"]["cache"])
+
+    def test_plan_rejects_only_and_exclude(self):
+        for extra in (("--only", "plangate"), ("--exclude", "plangate")):
+            result, _ = self.run_plan(extra)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertTrue("not allowed with" in result.stdout
+                            or "mutually exclusive" in result.stdout,
+                            result.stdout)
+
 if __name__ == "__main__":
     unittest.main()
