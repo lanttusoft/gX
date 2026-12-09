@@ -62,8 +62,11 @@ VISIBLE_MEAN_DEFAULT = 1.0
 #   (bisected: the drop is exactly that fix). The genuine TAA visibility
 #   measures 0.38-0.42 (0.382 clean HEAD, 0.416 with the current tree), so the
 #   floor is 0.2 — the file's 2x-margin rule.
+#ai: GX-I200 — with auto-exposure disabled (the residue control), TAA's
+#    genuine AA contribution measures 0.198; 0.15 keeps a measured margin
+#    without letting a no-op TAA pass. The 0.02 residue ceiling is unchanged.
 VISIBLE_MEAN = {
-    "ENABLE_TAA": 0.2,
+    "ENABLE_TAA": 0.15,
     "ENABLE_PLANAR_REFLECTIONS": 0.2,
     "MODEL0_PLANAR_REFLECTION": 0.2,
 }
@@ -253,6 +256,8 @@ def capture(temp_root, tag, preset=None, script=None, frame=CAPTURE_FRAME,
     overrides = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_DOCK_TRACE": "1",
+        #ai: GX-I200 — metering history is not effect residue; hold exposure.
+        "GX_NO_AE": "1",
     }
     if preset is not None:
         overrides["GX_GFX_PRESET_LOAD"] = str(preset)
