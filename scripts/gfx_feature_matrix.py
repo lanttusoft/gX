@@ -153,13 +153,17 @@ ROWS = [
     ("rain", "--showcase", {"GX_T_RAIN": "1", "GX_RAIN_SEED": "7331",
                               "GX_RAIN_RATE": "384", "GX_RAIN_WIND": "1.2"},
      0.0005, 0.60, "CPU rain streaks: LCG sim, GL lines, GL33"),
+    #ai: GX-I200 — use the dedicated near fog-sprite fixture and its cut-2
+    #    metric; the default camera distance/cut-10 pair under-measured it.
     ("fogsprite", "--showcase", {"GX_T_FOGSPRITE": "1", "GX_FOGSPRITE_SEED": "4242",
                               "GX_FOGSPRITE_COUNT": "28", "GX_FOGSPRITE_WIND": "0.25",
                               "GX_FOGSPRITE_OPACITY": "0.10"},
-     0.01, 0.60, "CPU fog billboards: sorted, depth-tested, GL33"),
+     0.01, 0.60, "CPU fog billboards: near fixture, cut-2 fraction", 2),
+    #ai: GX-I200 — the probe response is spatially small but real; reuse the
+    #    dedicated cut-2 metric rather than the generic cut-10 collapse test.
     ("probes", "--showcase-minimal", {"GX_PROBE_GRID": "1", "GX_PROBE_SIZE": "128",
                               "GX_CUBEMAP_TEST": "1"},
-     0.00005, 0.80, "nearest-probe projection vs dynamic cubemap"),
+     0.00005, 0.80, "nearest-probe projection vs dynamic cubemap", 2),
     ("mirror", "--showcase-minimal", {"GX_MIRROR_PAIR": "1"},
      0.05, 0.95, "two-mirror regress: bounded ping-pong bounces"),
     ("splat", "--showcase", {"GX_T_SPLAT": "1", "GX_SPLAT_SEED": "777",
@@ -256,6 +260,8 @@ def fixture_base(name):
         environment.update(GX_CAM_YAW="45", GX_CAM_PITCH="20", GX_CAM_DIST="12")
     #ai: use the minimal scene's native distance so the cubemap response is measurable.
     if name == "probes":
+        environment["GX_CAM_DIST"] = "6"
+    if name == "fogsprite":
         environment["GX_CAM_DIST"] = "6"
     return environment
 

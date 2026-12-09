@@ -183,11 +183,17 @@ def main():
             model_index, before, after = matches[0]
             before_offset = float(before)
             after_offset = float(after)
+            #ai: GX-I168 — align targets the camera-facing support face, not
+            #    the mesh centroid. The fixture is a cube flattened to Y scale
+            #    0.1, so the support face is exactly 0.100 from center.
+            expected_support = 0.1
             if (model_index != "0" or before_offset <= 0.25
-                    or after_offset >= 0.01):
+                    or abs(after_offset - expected_support) > 0.01):
                 raise RuntimeError(
                     f"alignment mismatch model={model_index} "
-                    f"offset={before_offset:.3f}->{after_offset:.3f}")
+                    f"offset={before_offset:.3f}->{after_offset:.3f} "
+          f"support={expected_support:.3f} "
+                    f"(expected support face {expected_support:.3f})")
             after_warning_pixels = warning_pixel_count(after_image, warn_values)
             if after_warning_pixels >= 50:
                 raise RuntimeError(
