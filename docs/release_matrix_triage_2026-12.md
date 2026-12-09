@@ -36,7 +36,7 @@ class requires it because the matrix is not green.
 
 | Gate | Current evidence | Next focused slice |
 |---|---|---|
-| `matrix` godray/lensflare | god ray now passes with neutral HDR staging and the scene-default camera. Lens flare is admitted on-screen at the optical pose, but the sun is at the lower edge and the shader produces no visible flare (occluded/no-positive). | find an unoccluded on-screen sun pose and measure a positive flare image before changing any floor |
+| `matrix` godray/lensflare | god ray now passes with neutral HDR staging and the scene-default camera. Lens flare is admitted on-screen at pitches -30 and -15 (`sunUV y=0.611/0.946`) but contributes exactly zero pixels at both; the shader depth/Y occlusion convention is the leading suspect. | probe the actual scene-depth value at the sun UV in both Y conventions, then fix the shader/C convention and measure a positive image before changing any floor |
 | `editor-host` | console resize parity 39.5-41.9; target sizes match, image brightness differs. Fixed exposure and disabling TAA/DOF/motion blur both left parity at 39.532. | isolate the console virtual/present path and camera/aspect state across the cold-vs-runtime resize; record Present outcome and target selectors |
 | `gui-pause-blur` | fixed focused: blur model 0.28 vs dim-only 0.69; the 0.5 margin exceeded the scene separation | margin recalibrated to 0.25 with measured 0.41 separation; model and panel checks unchanged |
 | `water` | seed/HUD/repeatability and extent scaling now pass; below-torus object reflection is 3.69 against the 8.0 floor | build a new positive object-reflection fixture; keep the sky control |
