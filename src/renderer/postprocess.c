@@ -26,6 +26,7 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 #include "postprocess.h"
 #include "postprocess/schema2.h"
@@ -342,10 +343,13 @@ gX_I0 gX_RendererPostProcess_Update(gX_RendererPostProcess *pp) {
         if (checkHook && checkHook[0] && pp == &renderer.pp && !s_ppCheckDone
             && pp->state.loaded) {
             gX_I8 path[512];
+            gX_I8 badPath[512];
             snprintf((char *)path, sizeof(path), "%s/pp_roundtrip.json",
                 checkHook);
+            snprintf((char *)badPath, sizeof(badPath), "%s/pp_reject.json",
+                checkHook);
             if (pp->shadersAmount == 0)
-                gX_RendererPostProcess_Shader_Push(pp, gX_PP_VIGNETTE);
+                gX_RendererPostProcess_Shader_Push(pp, gX_PP_COLOR_INVERT);
             if (pp->shadersAmount > 0) {
                 pp->shaders[0].loops = 3;
                 pp->shaders[0].uniforms[0].value =
@@ -369,11 +373,40 @@ gX_I0 gX_RendererPostProcess_Update(gX_RendererPostProcess *pp) {
                 && fabsf(pp->texture.renderScale - 0.75f) < 1e-4f
                 && pp->inject.amount == 2
                 && fabsf(pp->inject.coords[1].x - 1.5f) < 1e-4f);
-            gX_I1 pass = (saveOK == 0 && loadOK == 0 && restored);
+            gX_I1 programs = pp->shadersAmount > 0;
+            for (gX_U32 i = 0; i < pp->shadersAmount; i++) {
+                if (pp->shaders[i].shader.id == 0
+                    || pp->shaders[i].locTexInput < 0)
+                    programs = 0;
+            }
+            gX_U32 loadedType = pp->shadersAmount > 0
+                ? (gX_U32)pp->shaders[0].type : 0;
+            gX_U32 loadedId = pp->shadersAmount > 0
+                ? pp->shaders[0].shader.id : 0;
+            gX_U32 loadedLoops = pp->shadersAmount > 0
+                ? pp->shaders[0].loops : 0;
+            gX_I1 rejectOK = 0;
+            FILE *bad = fopen((const char *)badPath, "wb");
+            if (bad) {
+                fputs("{\"shaders\":{\"shadersAmount\":1,"
+                      "\"shader\":[{\"type\":9999,\"loops\":1,"
+                      "\"uniformsAmount\":0,\"uniforms\":[]}]}}",
+                      bad);
+                fclose(bad);
+                rejectOK = gX_RendererPostProcess_Preset_Load_New(
+                    pp, badPath) != 0;
+            }
+            gX_I1 kept = rejectOK && pp->shadersAmount == 1
+                && (gX_U32)pp->shaders[0].type == loadedType
+                && pp->shaders[0].shader.id == loadedId
+                && pp->shaders[0].loops == loadedLoops;
+            gX_I1 pass = (saveOK == 0 && loadOK == 0 && restored
+                && programs && rejectOK && kept);
             gX_TraceLog(pass ? gX_LOG_NOTICE : gX_LOG_ERROR,
-                "GFX_PP_CHECK: %s save=%d load=%d restored=%d chain=%u",
-                pass ? "PASS" : "FAIL", saveOK, loadOK, restored,
-                pp->shadersAmount);
+                "GFX_PP_CHECK: %s save=%d load=%d restored=%d programs=%d "
+                "reject=%d kept=%d chain=%u",
+                pass ? "PASS" : "FAIL", saveOK, loadOK, restored, programs,
+                rejectOK, kept, pp->shadersAmount);
             s_ppCheckDone = 1;
         }
     }

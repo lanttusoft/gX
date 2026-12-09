@@ -35,9 +35,12 @@
 #include <string.h>
 #include <time.h>
 
+#include "../../common/error.h"
 #include "../../common/schema.h"
 #include "../../common/marshal/schema_json.h"
 #include "../../common/log.h"
+#include "../../common/utils/shader.h"
+#include "../../wrappers/shader.h"
 
 //opencode: json-c types for manual bridge serialization
 #include "../../common/marshal/json_impl.h"
@@ -314,33 +317,86 @@ static gX_I0 pp_write_shaders(struct gX_RendererPostProcess *pp, struct json_obj
     json_object_object_add(section, "shader", arr);
 }
 
-static gX_I0 pp_read_shaders(struct gX_RendererPostProcess *pp, struct json_object *root)
+static gX_I32 pp_commit_shaders(gX_RendererPostProcess *pp,
+    gX_RendererPostProcess_Shader *staged, gX_U32 amount)
+{
+    for (gX_U32 i = 0; i < pp->shadersAmount; i++)
+        if (pp->shaders[i].shader.id > 0)
+            gX_Shader_Unload(pp->shaders[i].shader);
+    memset(pp->shaders, 0, sizeof(pp->shaders));
+    if (amount > 0)
+        memcpy(pp->shaders, staged, (size_t)amount * sizeof(staged[0]));
+    pp->shadersAmount = amount;
+    return 0;
+}
+
+//ai: GX-I197 — a preset chain is executable state, not metadata. Stage and
+//   load every program before replacing the live chain; a bad entry keeps the
+//   previous chain intact.
+static gX_I32 pp_read_shaders(gX_RendererPostProcess *pp, struct json_object *root)
 {
     struct json_object *section = NULL;
-    if (!json_object_object_get_ex(root, "shaders", &section)) return;
+    if (!json_object_object_get_ex(root, "shaders", &section)) return 0;
 
-    // Read shadersAmount
+    gX_U32 declared = 0;
+    struct json_object *jVal = NULL;
+    if (json_object_object_get_ex(section, "shadersAmount", &jVal))
+        declared = (gX_U32)json_object_get_int64(jVal);
+    if (declared > GX_PP_SHADERS_MAX) declared = GX_PP_SHADERS_MAX;
+
+    struct json_object *arr = NULL;
+    if (!json_object_object_get_ex(section, "shader", &arr))
     {
-        struct json_object *jVal = NULL;
-        if (json_object_object_get_ex(section, "shadersAmount", &jVal))
-            pp->shadersAmount = (gX_U32)json_object_get_int64(jVal);
-        if (pp->shadersAmount > 8)
-            pp->shadersAmount = 8;
+        if (declared > 0)
+        {
+            GX_ERROR_SET(GX_ERR_INVALID,
+                "postprocess preset chain has no entries");
+            return 1;
+        }
+        gX_RendererPostProcess_Shader empty[GX_PP_SHADERS_MAX] = {0};
+        return pp_commit_shaders(pp, empty, 0);
     }
 
-    // Shader array
-    struct json_object *arr = NULL;
-    if (!json_object_object_get_ex(section, "shader", &arr)) return;
-
     gX_U32 count = (gX_U32)json_object_array_length(arr);
-    if (count > pp->shadersAmount)
-        count = pp->shadersAmount;
+    if (count > GX_PP_SHADERS_MAX) count = GX_PP_SHADERS_MAX;
+    if (declared == 0) declared = count;
+    if (count != declared)
+    {
+        GX_ERROR_SET(GX_ERR_INVALID,
+            "postprocess preset chain %u entries != %u declared",
+            count, declared);
+        return 1;
+    }
+
+    gX_RendererPostProcess_Shader staged[GX_PP_SHADERS_MAX] = {0};
+    gX_U32 stagedAmount = 0;
     for (gX_U32 i = 0; i < count; i++)
     {
         struct json_object *elem = json_object_array_get_idx(arr, i);
-        if (elem)
-            pp_read_shader(elem, &pp->shaders[i]);
+        struct json_object *typeVal = NULL;
+        if (!elem || !json_object_object_get_ex(elem, "type", &typeVal))
+        {
+            GX_ERROR_SET(GX_ERR_INVALID,
+                "postprocess preset entry %u missing type", i);
+            goto fail;
+        }
+        gX_I32 type = json_object_get_int(typeVal);
+        if (gX_RendererPostProcess_Shader_LoadInto(&staged[i], type) != 0)
+        {
+            GX_ERROR_SET(GX_ERR_INVALID,
+                "postprocess preset entry %u rejected", i);
+            goto fail;
+        }
+        pp_read_shader(elem, &staged[i]);
+        stagedAmount++;
     }
+    return pp_commit_shaders(pp, staged, stagedAmount);
+
+fail:
+    for (gX_U32 i = 0; i < stagedAmount; i++)
+        if (staged[i].shader.id > 0)
+            gX_Shader_Unload(staged[i].shader);
+    return 1;
 }
 
 // ===========================================================================
@@ -393,11 +449,13 @@ static gX_I0 pp_sections_to_json(struct gX_RendererPostProcess *pp, struct json_
     pp_write_texture(pp, root);
 }
 
-static gX_I0 pp_sections_from_json(struct gX_RendererPostProcess *pp, struct json_object *root)
+static gX_I32 pp_sections_from_json(gX_RendererPostProcess *pp,
+    struct json_object *root)
 {
+    if (pp_read_shaders(pp, root) != 0) return 1;
     pp_read_inject(pp, root);
-    pp_read_shaders(pp, root);
     pp_read_texture(pp, root);
+    return 0;
 }
 
 // ===========================================================================
@@ -517,8 +575,14 @@ gX_I32 gX_RendererPostProcess_Preset_Load_New(gX_RendererPostProcess *pp, const 
     gX_U32 fc = (gX_U32)(sizeof(pp_root_fields) / sizeof(pp_root_fields[0]));
     gX_Schema_JSON_LoadFromObj(pp_root_fields, fc, (gX_I0*)pp, root);
 
-    // Bridge sections (inject, shaders, texture)
-    pp_sections_from_json(pp, root);
+    // Bridge sections (shaders first: a rejected chain keeps the live one)
+    if (pp_sections_from_json(pp, root) != 0)
+    {
+        json_object_put(root);
+        gX_TraceLog_POSTPROCESS(gX_LOG_ERROR,
+            "RENDERER_PP: Preset chain rejected; retaining live chain");
+        return 1;
+    }
 
     json_object_put(root);
 

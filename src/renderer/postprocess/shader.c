@@ -113,14 +113,25 @@ gX_I32 gX_RendererPostProcess_Shaders_Clear(gX_RendererPostProcess *pp) {
     return 0;
 }
 
-gX_I32 gX_RendererPostProcess_Shader_Push(gX_RendererPostProcess *pp, gX_I32 type) {
+gX_I32 gX_RendererPostProcess_Shader_Push(gX_RendererPostProcess *pp,
+    gX_I32 type) {
     gX_U32 idx = pp->shadersAmount;
     if (idx >= 8) {
         GX_ERROR_SET(GX_ERR_INVALID, "postprocess chain full (max 8)");
         gX_TraceLog_POSTPROCESS(gX_LOG_WARNING, "Shader stack full (max 8)");
         return 1;
     }
-    pp->shaders[idx].type = type;
+    if (gX_RendererPostProcess_Shader_LoadInto(&pp->shaders[idx], type) != 0)
+        return 1;
+    pp->shadersAmount++;
+    return 0;
+}
+
+gX_I32 gX_RendererPostProcess_Shader_LoadInto(
+    gX_RendererPostProcess_Shader *entry, gX_I32 type)
+{
+    memset(entry, 0, sizeof(*entry));
+    entry->type = type;
 
     gX_I8 path[256];
     gX_GetShaderString(path, type);
@@ -132,102 +143,101 @@ gX_I32 gX_RendererPostProcess_Shader_Push(gX_RendererPostProcess *pp, gX_I32 typ
         gX_TraceLog_POSTPROCESS(gX_LOG_WARNING, "Cannot load shader '%s'", path);
         return 1;
     }
-    pp->shaders[idx].shader = gX_Shader_Load(0, path);
+    entry->shader = gX_Shader_Load(0, path);
 
-    if (pp->shaders[idx].shader.id == 0) {
+    if (entry->shader.id == 0) {
         GX_ERROR_SET(GX_ERR_NOT_FOUND, "postprocess shader '%s'", path);
         gX_TraceLog_POSTPROCESS(gX_LOG_WARNING, "Cannot load shader '%s'", path);
         return 1;
     }
 
-    strcpy(pp->shaders[idx].name, gX_GetShaderString_Name(type));
+    strcpy(entry->name, gX_GetShaderString_Name(type));
     //ai: chain uniforms are custom names — raylib's location table returns -1
     //   for those, which silently disabled every chain input/uniform (the
     //   pixelation chain was a 1:1 copy). Query the linked program directly;
     //   the desktop-GLSL130 dialect renames `input` to `inputTex`.
-    gX_U32 program = pp->shaders[idx].shader.id;
-    pp->shaders[idx].locUniform  = gX_RHI_GetUniformLocation(program, "uniforms");
-    pp->shaders[idx].locTexInput = gX_RHI_GetUniformLocation(program, "input");
-    if (pp->shaders[idx].locTexInput < 0)
-        pp->shaders[idx].locTexInput = gX_RHI_GetUniformLocation(program, "inputTex");
-    pp->shaders[idx].locTime     = gX_RHI_GetUniformLocation(program, "time");
-    pp->shaders[idx].locRes      = gX_RHI_GetUniformLocation(program, "res");
-    pp->shaders[idx].locFeedback = gX_RHI_GetUniformLocation(program, "feedback");
+    gX_U32 program = entry->shader.id;
+    entry->locUniform  = gX_RHI_GetUniformLocation(program, "uniforms");
+    entry->locTexInput = gX_RHI_GetUniformLocation(program, "input");
+    if (entry->locTexInput < 0)
+        entry->locTexInput = gX_RHI_GetUniformLocation(program, "inputTex");
+    entry->locTime     = gX_RHI_GetUniformLocation(program, "time");
+    entry->locRes      = gX_RHI_GetUniformLocation(program, "res");
+    entry->locFeedback = gX_RHI_GetUniformLocation(program, "feedback");
 
     for (gX_U32 i = 0; i < GX_PP_UNIFORM_AMOUNT; i++) {
-        pp->shaders[idx].uniforms[i].value    = gX_F32v4_Zero();
-        pp->shaders[idx].uniforms[i].deltaAdd = gX_F32v4_Zero();
-        pp->shaders[idx].uniforms[i].deltaMul = gX_F32v4_Zero();
+        entry->uniforms[i].value    = gX_F32v4_Zero();
+        entry->uniforms[i].deltaAdd = gX_F32v4_Zero();
+        entry->uniforms[i].deltaMul = gX_F32v4_Zero();
     }
     //ai: authoring default (the array capacity is GX_PP_UNIFORM_AMOUNT = 16;
     //   presets/panel raise it when a shader needs more).
-    pp->shaders[idx].uniformsAmount = 8;
-    pp->shaders[idx].blendMode  = gX_BLEND_ALPHA;
-    pp->shaders[idx].filterMode = gX_TEXTURE_FILTER_POINT;
-    pp->shaders[idx].wrapMode   = gX_TEXTURE_WRAP_REPEAT;
-    pp->shaders[idx].loops      = 1;
+    entry->uniformsAmount = 8;
+    entry->blendMode  = gX_BLEND_ALPHA;
+    entry->filterMode = gX_TEXTURE_FILTER_POINT;
+    entry->wrapMode   = gX_TEXTURE_WRAP_REPEAT;
+    entry->loops      = 1;
 
     switch (type) {
         case gX_PP_BLUR:
         case gX_PP_BLUR_GAUSSIAN:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value    = gX_F32v4_Zero();
-            pp->shaders[idx].uniforms[0].deltaAdd = gX_F32v4_One();
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value    = gX_F32v4_Zero();
+            entry->uniforms[0].deltaAdd = gX_F32v4_One();
             break;
         case gX_PP_COLOR_BCG:
-            pp->shaders[idx].uniformsAmount = 3;
-            pp->shaders[idx].uniforms[0].value = gX_F32v4_Zero();
-            pp->shaders[idx].uniforms[1].value = gX_F32v4_One();
-            pp->shaders[idx].uniforms[2].value = gX_F32v4_One();
+            entry->uniformsAmount = 3;
+            entry->uniforms[0].value = gX_F32v4_Zero();
+            entry->uniforms[1].value = gX_F32v4_One();
+            entry->uniforms[2].value = gX_F32v4_One();
             break;
         case gX_PP_GEOMETRY_SCALE:
-            pp->shaders[idx].uniformsAmount = 2;
-            pp->shaders[idx].uniforms[0].value = gX_F32v4_One();
-            pp->shaders[idx].uniforms[1].value = gX_F32v4_Zero();
+            entry->uniformsAmount = 2;
+            entry->uniforms[0].value = gX_F32v4_One();
+            entry->uniforms[1].value = gX_F32v4_Zero();
             break;
         case gX_PP_GEOMETRY_ROTATE:
-            pp->shaders[idx].uniformsAmount = 2;
-            pp->shaders[idx].uniforms[0].value = gX_F32v4_Zero();
-            pp->shaders[idx].uniforms[1].value = gX_F32v4_Zero();
+            entry->uniformsAmount = 2;
+            entry->uniforms[0].value = gX_F32v4_Zero();
+            entry->uniforms[1].value = gX_F32v4_Zero();
             break;
         case gX_PP_ABERRATION:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value = gX_F32v4_One();
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value = gX_F32v4_One();
             break;
         case gX_PP_CHROMAKEY:
         case gX_PP_FOG:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value = (gX_F32v4){0.0f, 1.0f, 0.0f, 0.01f};
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value = (gX_F32v4){0.0f, 1.0f, 0.0f, 0.01f};
             break;
         case gX_PP_GEOMETRY_SKEW:
         case gX_PP_GEOMETRY_TILT:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value = (gX_F32v4){0.1f, 0.0f, 0.0f, 0.0f};
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value = (gX_F32v4){0.1f, 0.0f, 0.0f, 0.0f};
             break;
         case gX_PP_GEOMETRY_CRT:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value = (gX_F32v4){0.05f, 0.0f, 0.0f, 0.0f};
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value = (gX_F32v4){0.05f, 0.0f, 0.0f, 0.0f};
             break;
         case gX_PP_LENSFLARE:
-            pp->shaders[idx].uniformsAmount = 2;
-            pp->shaders[idx].uniforms[0].value = (gX_F32v4){0.5f, 0.5f, 0.0f, 0.0f};
+            entry->uniformsAmount = 2;
+            entry->uniforms[0].value = (gX_F32v4){0.5f, 0.5f, 0.0f, 0.0f};
             break;
         case gX_PP_CELSHADE:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value = (gX_F32v4){3.0f, 0.0f, 0.0f, 0.0f};
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value = (gX_F32v4){3.0f, 0.0f, 0.0f, 0.0f};
             break;
         case gX_PP_PIXELATION:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value = (gX_F32v4){8.0f, 0.0f, 0.0f, 0.0f};
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value = (gX_F32v4){8.0f, 0.0f, 0.0f, 0.0f};
             break;
         case gX_PP_EDGE_DETECT:
-            pp->shaders[idx].uniformsAmount = 1;
-            pp->shaders[idx].uniforms[0].value = (gX_F32v4){0.1f, 1.0f, 0.0f, 0.0f};
+            entry->uniformsAmount = 1;
+            entry->uniforms[0].value = (gX_F32v4){0.1f, 1.0f, 0.0f, 0.0f};
             break;
         default: break;
     }
 
-    pp->shadersAmount++;
     return 0;
 }
 

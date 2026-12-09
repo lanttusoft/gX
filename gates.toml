@@ -1314,7 +1314,8 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "postprocess audit gate."
+inputs = ["scripts/gfx_pp_check.py", "scripts/test_gfx_pp_transaction_contract.py", "src/renderer/postprocess.c", "src/renderer/postprocess.h", "src/renderer/postprocess/schema.c", "src/renderer/postprocess/schema.h", "src/renderer/postprocess/shader.c", "src/renderer/postprocess/routing_probe.h", "src/tools/gfx/pp_panel.cpp"]
+description = "Chain presets change the frame, a bad shader reports through the error path, the gfx-view chain is live, a saved preset reloads an executable program, a rejected preset keeps the live chain, and the editor panel draws."
 
 [gate.background]
 script = "gfx_background_check.py"

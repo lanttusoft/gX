@@ -284,6 +284,9 @@ typedef struct gX_RendererPostProcess {
 
 gX_I32 gX_RendererPostProcess_Shaders_Clear(gX_RendererPostProcess *pp);
 gX_I32 gX_RendererPostProcess_Shader_Push(  gX_RendererPostProcess *pp, gX_I32 type);
+//ai: load one chain entry's program and canonical defaults without committing it.
+gX_I32 gX_RendererPostProcess_Shader_LoadInto(
+    gX_RendererPostProcess_Shader *entry, gX_I32 type);
 //ai: chain editing (editor panel/authoring): remove an entry and shift the
 //   rest down; move an entry up/down the order. Both no-op out of range.
 gX_I32 gX_RendererPostProcess_Shader_Remove(gX_RendererPostProcess *pp,

@@ -29,7 +29,7 @@ BADHOOK_RE = re.compile(r"PP_HOOK: badtype push=(\d+) code=(\d+)")
 UI_MARKER = "GFX_PP_UI: panel=1"
 PP_CHECK_RE = re.compile(
     r"GFX_PP_CHECK: (PASS|FAIL) save=(\d+) load=(\d+) restored=(\d+) "
-    r"chain=(\d+)")
+    r"programs=(\d+) reject=(\d+) kept=(\d+) chain=(\d+)")
 
 
 def capture(temp_root, tag, extra, scene=SCENE):
@@ -78,7 +78,7 @@ def check_frames(temp_root):
             f"strongblur preset has no effect (delta {strongblur_delta:.2f})")
     if float(vignette.mean()) >= float(base.mean()):
         raise RuntimeError("vignette did not darken the frame")
-    return pixel_delta, vignette_delta, strongblur_delta
+    return base, pixel_delta, vignette_delta, strongblur_delta
 
 
 def check_error_path(temp_root):
@@ -118,9 +118,10 @@ def check_scene_view(temp_root):
     return delta
 
 
-def check_roundtrip(temp_root):
-    """The headless save-mutate-reload hook restores the chain, inject slots
-    and render scale, and the JSON carries the schema sections."""
+def check_roundtrip(temp_root, base):
+    """The headless save-mutate-reload hook restores an executable chain,
+    rejects a bad candidate without destroying it, and the restored shader
+    actually transforms the frame."""
     folder = temp_root / "pp_roundtrip"
     folder.mkdir(exist_ok=True)
     shot = folder / "shot"
@@ -138,6 +139,14 @@ def check_roundtrip(temp_root):
     marker = PP_CHECK_RE.search(log)
     if not marker or marker.group(1) != "PASS":
         raise RuntimeError(f"round-trip hook failed: {marker.groups() if marker else 'no marker'}")
+    labels = ("save", "load", "restored", "programs", "reject", "kept")
+    values = dict(zip(labels, marker.groups()[1:-1]))
+    for label in ("save", "load"):
+        if values[label] != "0":
+            raise RuntimeError(f"round-trip {label}={values[label]}")
+    for label in ("restored", "programs", "reject", "kept"):
+        if values[label] != "1":
+            raise RuntimeError(f"round-trip {label}={values[label]}")
     preset_path = folder / "pp_roundtrip.json"
     if not preset_path.is_file():
         raise RuntimeError("round-trip preset file missing")
@@ -160,8 +169,23 @@ def check_roundtrip(temp_root):
         problems.append(f"renderScale {render_scale}")
     if problems:
         raise RuntimeError("preset round-trip mismatch: " + ", ".join(problems))
-    return int(marker.group(5))
-
+    capture = audit.newest_shot(shot)
+    if capture is None:
+        raise RuntimeError("round-trip capture missing")
+    pixels = np.asarray(Image.open(capture).convert("RGB"), dtype=np.float32)
+    if pixels.shape != base.shape:
+        raise RuntimeError(
+            f"round-trip capture {pixels.shape} != base {base.shape}")
+    inverted = 255.0 - base
+    inverted_delta = float(np.abs(inverted - pixels).mean())
+    identity_delta = float(np.abs(base - pixels).mean())
+    #ai: healthy measured 0.9 vs 123.3; keep a wide GPU-independent band that
+    #    still rejects a metadata-only or missing program.
+    if inverted_delta > 10.0 or identity_delta < 50.0:
+        raise RuntimeError(
+            "restored chain did not execute the saved inversion "
+            f"(inverted {inverted_delta:.2f}, identity {identity_delta:.2f})")
+    return int(marker.group(8)), inverted_delta, identity_delta
 
 def check_panel(temp_root):
     directory = temp_root / "panel"
@@ -191,11 +215,12 @@ def main():
         with tempfile.TemporaryDirectory(prefix="gfx_pp_",
                                          dir=str(audit.SCRATCH.parent)) as temp:
             temp_root = Path(temp)
-            pixel_delta, vignette_delta, strongblur_delta = \
+            base, pixel_delta, vignette_delta, strongblur_delta = \
                 check_frames(temp_root)
             code = check_error_path(temp_root)
             view_delta = check_scene_view(temp_root)
-            chain = check_roundtrip(temp_root)
+            chain, inverted_delta, identity_delta = \
+                check_roundtrip(temp_root, base)
             check_panel(temp_root)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"GFX_PP_CHECK: FAIL — {error}", file=sys.stderr)
@@ -204,7 +229,9 @@ def main():
           f"(pixelation {pixel_delta:.1f}, vignette {vignette_delta:.1f}, "
           f"strongblur {strongblur_delta:.1f}) "
           f"+ bad shader reports code {code} + gfx-view delta {view_delta:.1f}"
-          f" + preset round-trip ({chain} entry) + editor panel")
+          f" + preset round-trip ({chain} executable entry, inversion "
+          f"{inverted_delta:.1f} vs identity {identity_delta:.1f}) "
+          f"+ rejected chain retained + editor panel")
     return 0
 
 

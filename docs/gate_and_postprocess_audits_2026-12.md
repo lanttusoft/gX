@@ -36,7 +36,12 @@ semantics, and generic PP feedback/release semantics.
 
 The MB/DOF first hardening slice landed at `9438743`: admitted-beauty gates,
 draw acceptance, caller alpha and caller extent. The DOF route/extent and true
-motion control landed at `c99f934`.
+motion control landed at `c99f934`. The generic PP preset loader now stages
+programs before replacing the live chain: reload restores executable entries,
+a rejected candidate leaves the previous chain intact, and the round-trip gate
+requires the loaded inversion to transform the frame (measured 0.9 from the
+inverted reference versus 123.3 from the identity frame). `postprocess` is the
+28th admission gate.
 
 ## 2. Gate sensitivity / correctness
 
@@ -108,7 +113,8 @@ Mode conclusion:
 
 Coverage arithmetic: 224 registrations = 64 quick + 149 full-only + 10 tooling +
 1 compute; full selects 210 after three supersessions; full+compute+tooling is
-221; the standard admission lane is a 27-gate subset after `gfx-post-reject`.
+221; the standard admission lane is a 28-gate subset after `gfx-post-reject`
+and the PP transaction gate.
 A true `check-all` must add the focused Make-only steps, not just widen the
 manifest tier.
 
@@ -122,7 +128,9 @@ satisfy an automated certificate token.
 1. Verdict integrity and typed skips (landed `7ba8c76`).
 2. Finish MB/DOF coverage, rejection and route witnesses (started `9438743`,
    `c99f934`; rejection witness landed with `gfx-post-reject`).
-3. Postprocess transaction/coverage/history hardening gates.
+3. Postprocess transaction/coverage/history hardening gates. The PP preset
+   executable-load transaction landed with the `postprocess` admission gate;
+   routing/coverage and history witnesses remain open.
 4. Robust changed-path planner and `check-changed`.
 5. Versioned run receipts, immutable strict plans and certificate binding.
    The changed-path planner and `check-changed` developer lane landed at
