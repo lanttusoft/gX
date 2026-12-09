@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import textwrap
 import unittest
 from pathlib import Path
@@ -182,7 +183,7 @@ raise SystemExit(0)
 
 
 class RetryPolicyTests(unittest.TestCase):
-    def run_summary(self, fail_before):
+    def run_summary(self, fail_before, retries=None, cache=False):
         binary = gate_manifest.ROOT / "build" / "gX_build"
         if not binary.is_file():
             self.skipTest("engine binary is required for the runner fixture")
@@ -195,6 +196,8 @@ class RetryPolicyTests(unittest.TestCase):
         report = root / "report.json"
         relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
         manifest = root / "gates.toml"
+        retry_line = (f"            retries = {retries}\n"
+                      if retries is not None else "")
         manifest.write_text(textwrap.dedent(f'''\
             [defaults]
             timeout = 30
@@ -207,17 +210,21 @@ class RetryPolicyTests(unittest.TestCase):
             args = [{json.dumps(str(counter))}, "{fail_before}"]
             tier = "full"
             group = "content"
-            '''), encoding="utf-8")
+            {retry_line}'''), encoding="utf-8")
         environment = dict(os.environ)
         environment["GX_SCRATCH"] = str(root / "scratch")
+        environment["AUDIT_CACHE_DIR"] = str(root / "cache")
+        command = [sys.executable,
+                   str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+                   "--manifest", str(manifest), "--only", "flaky",
+                   "--jobs", "2", "--json", str(report)]
+        if not cache:
+            command.append("--no-cache")
         result = subprocess.run(
-            [sys.executable,
-             str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
-             "--manifest", str(manifest), "--only", "flaky",
-             "--jobs", "2", "--no-cache", "--json", str(report)],
-            cwd=gate_manifest.ROOT, env=environment, text=True,
+            command, cwd=gate_manifest.ROOT, env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
         attempts = int(counter.read_text())
+        self.last_root = root
         data = json.loads(report.read_text()) if report.is_file() else {}
         self.assertEqual(
             list((root / "scratch").glob("gx_gate_*")), [],
@@ -241,6 +248,101 @@ class RetryPolicyTests(unittest.TestCase):
         self.assertFalse(record["ok"])
         self.assertIn("FAIL", record["first_verdict"])
         self.assertIn("AUDIT_SUMMARY: FAIL", result.stdout)
+
+    def test_zero_retry_budget_skips_retry(self):
+        result, attempts, record = self.run_summary(1, retries=0)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(attempts, 1)
+        self.assertFalse(record.get("retried", False))
+        self.assertEqual(record.get("retry_skipped"), "manifest retries=0")
+
+    def test_retry_pass_is_not_cached(self):
+        result, attempts, record = self.run_summary(1, cache=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(attempts, 2)
+        self.assertTrue(record["retried"])
+        assert self.last_root is not None
+        cache_path = self.last_root / "cache" / ".audit_cache.json"
+        data = (json.loads(cache_path.read_text())
+                if cache_path.is_file() else {})
+        self.assertEqual(data.get("gates", {}).get("flaky", {}), {})
+
+
+#ai: GX-I199 — per-gate manifest timeouts apply and the whole process group is
+#   killed; a timed-out gate leaves no engine child behind.
+class TimeoutPolicyTests(unittest.TestCase):
+    def run_timeout(self, gate_source):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the timeout fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "slow_gate.py"
+        script.write_text(gate_source, encoding="utf-8")
+        report = root / "report.json"
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 0.2
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.slow]
+            script = {json.dumps(relative)}
+            args = [{json.dumps(str(root / "pid.txt"))}]
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        started = time.perf_counter()
+        result = subprocess.run(
+            [sys.executable,
+             str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+             "--manifest", str(manifest), "--only", "slow",
+             "--no-cache", "--json", str(report)],
+            cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        elapsed = time.perf_counter() - started
+        data = json.loads(report.read_text()) if report.is_file() else {}
+        return result, elapsed, data.get("gates", [{}])[0], root
+
+    def test_manifest_timeout_is_used(self):
+        result, elapsed, record, _ = self.run_timeout(
+            "import time\ntime.sleep(10)\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertLess(elapsed, 5.0, result.stdout)
+        self.assertEqual(record.get("status"), "FAIL")
+        self.assertTrue(record.get("timed_out"))
+        self.assertEqual(record.get("timeout"), 0.2)
+        self.assertIn("timeout after 0.2s", record.get("verdict", ""))
+
+    def test_process_group_kills_child(self):
+        source = ('import pathlib\n'
+                  'import subprocess\n'
+                  'import sys\n'
+                  'import time\n'
+                  'child = subprocess.Popen([sys.executable, "-c", '
+                  '"import time; time.sleep(30)"])\n'
+                  'pathlib.Path(sys.argv[1]).write_text(str(child.pid))\n'
+                  'time.sleep(30)\n')
+        result, _, _, root = self.run_timeout(source)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        child_pid = int((root / "pid.txt").read_text())
+        deadline = time.time() + 2.0
+        while time.time() < deadline:
+            try:
+                stat = Path(f"/proc/{child_pid}/stat").read_text()
+            except FileNotFoundError:
+                break
+            if stat.split()[2] == "Z":
+                break
+            time.sleep(0.05)
+        else:
+            self.fail(f"gate child {child_pid} survived process-group kill")
 
 
 #ai: GX-I071 capability gates skip locally, block in release context, and an

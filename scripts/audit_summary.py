@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import re
+import signal
 import sys
 import tempfile
 import time
@@ -86,6 +87,27 @@ def capability_check(meta, context, explicit, probes=None):
     return "SKIP", detail
 
 
+def run_process_group(command, cwd, environment, timeout):
+    """Run one gate in its own session; kill the whole group on timeout."""
+    process = subprocess.Popen(
+        command, cwd=cwd, env=environment, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        start_new_session=(os.name == "posix"))
+    try:
+        output = process.communicate(timeout=timeout)[0]
+        return process.returncode, output, False
+    except subprocess.TimeoutExpired:
+        if os.name == "posix":
+            try:
+                os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            process.kill()
+        output = process.communicate()[0]
+        return process.returncode, output, True
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Run the curated GPU audit gates and report a summary.")
@@ -110,8 +132,8 @@ def main():
                         help="write the versioned run receipt as JSON")
     parser.add_argument("--plan-name", metavar="NAME",
                         help="optional label for the receipt plan")
-    parser.add_argument("--timeout", type=float, default=1200.0,
-                        help="per-gate timeout in seconds (default: 1200)")
+    parser.add_argument("--timeout", type=float, default=None,
+                        help="override each gate's manifest timeout")
     parser.add_argument("--jobs", type=int, default=1, metavar="N",
                         help="run gates concurrently (default 1 = sequential)")
     parser.add_argument("--context", choices=gate_manifest.CONTEXTS,
@@ -220,9 +242,10 @@ def main():
         "version": audit_cache.CACHE_VERSION, "gates": {}}
     cache_base = audit_cache.base_digest() if use_cache else None
 
-    def run_gate(gate):
+    def run_gate(gate, allow_cache=True):
         name, script, script_args, tiers, cache_policy = gate
-        status, reason = capability_check(META.get(name, {}), args.context,
+        meta = META.get(name, {})
+        status, reason = capability_check(meta, args.context,
                                           explicit_selection)
         if status != "PASS":
             return {"gate": name, "ok": status == "SKIP", "status": status,
@@ -232,7 +255,10 @@ def main():
         if not script_path.is_file():
             return {"gate": name, "ok": False, "status": "FAIL", "seconds": 0.0,
                     "verdict": "script missing"}
-        use_gate_cache = use_cache and cache_policy == "content"
+        gate_timeout = (float(args.timeout) if args.timeout is not None
+                        else float(meta.get("timeout", 1200)))
+        use_gate_cache = (allow_cache and use_cache
+                          and cache_policy == "content")
         parts = audit_cache.gate_parts(cache_base, script_path, script_args,
                                        environment) if use_gate_cache else None
         key = audit_cache.key_from_parts(parts) if use_gate_cache else None
@@ -268,26 +294,32 @@ def main():
         gate_environment = dict(environment)
         gate_environment["GX_SCRATCH"] = str(gate_scratch)
         start = time.perf_counter()
+        timed_out = False
         try:
-            result = subprocess.run(
+            returncode, stdout, timed_out = run_process_group(
                 ["python3", str(script_path)] + script_args,
-                cwd=audit.ROOT, env=gate_environment, text=True,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                timeout=args.timeout)
-            output = audit.strip_ansi(result.stdout)
-            ok = result.returncode == 0
-            skip_match = SKIP_MARKER.search(output)
-            if ok and skip_match:
+                audit.ROOT, gate_environment, gate_timeout)
+            output = audit.strip_ansi(stdout)
+            if timed_out:
                 ok = False
-                status = "SKIP"
-                verdict = skip_match.group(0).strip()
+                status = "FAIL"
+                verdict = f"timeout after {gate_timeout:g}s"
             else:
-                status = "PASS" if ok else "FAIL"
-                verdict = verdict_line(output)
-        except subprocess.TimeoutExpired:
+                ok = returncode == 0
+                skip_match = SKIP_MARKER.search(output)
+                if ok and skip_match:
+                    ok = False
+                    status = "SKIP"
+                    verdict = skip_match.group(0).strip()
+                else:
+                    status = "PASS" if ok else "FAIL"
+                    verdict = verdict_line(output)
+        except OSError as error:
+            output = ""
+            returncode = -1
             ok = False
             status = "FAIL"
-            verdict = f"timeout after {args.timeout:.0f}s"
+            verdict = f"launch failed: {error}"
         seconds = round(time.perf_counter() - start, 2)
         keep_scratch = args.keep_evidence or audit.keep_evidence()
         if ok and not keep_scratch:
@@ -309,6 +341,10 @@ def main():
             audit_cache.store(cache, name, key, seconds, verdict, script, parts)
         record = {"gate": name, "ok": ok, "status": status,
                   "seconds": seconds, "verdict": verdict,
+                  "timeout": gate_timeout,
+                  "timed_out": bool(timed_out),
+                  "retry_budget": int(meta.get("retries", 1)),
+                  "returncode": returncode,
                   "provenance_source": "dispatcher",
                   "parent_settings_seed":
                       audit_cache.settings_seed_digest(environment),
@@ -350,10 +386,14 @@ def main():
         for index, record in enumerate(results):
             if record.get("status") != "FAIL":
                 continue
+            budget = int(META.get(record["gate"], {}).get("retries", 1))
+            if budget <= 0:
+                record["retry_skipped"] = "manifest retries=0"
+                continue
             print(f"{record['gate']:20s} retry-sequential "
                   f"({record['verdict']})", flush=True)
             first_scratch = record.get("scratch", "")
-            retry = run_gate(gate_by_name[record["gate"]])
+            retry = run_gate(gate_by_name[record["gate"]], allow_cache=False)
             retry["retried"] = True
             retry["first_verdict"] = record["verdict"]
             retry["first_seconds"] = record["seconds"]
@@ -361,6 +401,7 @@ def main():
                 retry["first_scratch"] = first_scratch
             retry["seconds"] += record["seconds"]
             retry["parallel_verdict"] = record["verdict"]
+            retry["retry_kind"] = "parallel-failure"
             retry["verdict"] += " (sequential retry)"
             results[index] = retry
             print(f"{retry['gate']:20s} "

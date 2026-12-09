@@ -38,6 +38,16 @@ that the Make lanes use the named plans and that the legacy
 Current admission is the 30-gate `admission` plan; `release` expands to all
 212 non-superseded quick/full gates.
 
+## Runner policy
+
+Each gate uses its manifest `timeout` unless `--timeout` overrides it. The
+runner starts every gate in its own process session and kills the whole group
+on timeout, so module/engine children do not survive. A sequential retry is
+allowed only when the manifest `retries` budget is positive; the retry pass is
+never written to the gate cache, so a semantic failure followed by a flaky
+pass cannot become reusable evidence. The first verdict, duration, parallel
+verdict and retry reason stay attached to the record and receipt.
+
 ## Run receipts
 
 Every summary run can emit one versioned receipt (`--receipt PATH`); the

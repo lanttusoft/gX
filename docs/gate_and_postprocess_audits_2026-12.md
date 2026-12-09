@@ -106,7 +106,10 @@ No P0. P1s:
   Completed receipts now bind manifest/binary digests, the ordered plan digest,
   git identity, request scope, cache state and per-gate results; certificate
   verification still does not require a receipt-bound plan.
-- **Timeout/retry is not process-group-safe** and retries semantic failures.
+- **Timeout/retry was not process-group-safe** and retried semantic failures.
+  Per-gate manifest timeouts now apply, the runner kills the whole process
+  session, the manifest retry budget is honored, and a retry pass is never
+  cached. First/parallel verdicts and the retry reason stay in the receipt.
 
 Mode conclusion:
 
