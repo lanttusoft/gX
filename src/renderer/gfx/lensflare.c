@@ -110,6 +110,26 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
                     "d=%.6f ok=%d flipped=%d,%d d=%.6f ok=%d",
                     sunUV.x, sunUV.y, px, py, (double)direct, directOk,
                     px, pyFlip, (double)flipped, flipOk);
+                const gX_F32 sampleUv[7][2] = {
+                    {0.10f, 0.10f}, {0.50f, 0.10f}, {0.90f, 0.10f},
+                    {0.50f, 0.50f}, {0.50f, 0.90f},
+                    {0.10f, 0.50f}, {0.90f, 0.50f}};
+                for (gX_I32 sample = 0; sample < 7; sample++) {
+                    gX_I32 sx = (gX_I32)(sampleUv[sample][0] * (gX_F32)(width - 1));
+                    gX_I32 sy = (gX_I32)(sampleUv[sample][1] * (gX_F32)(height - 1));
+                    gX_I32 sfy = (gX_I32)((1.0f - sampleUv[sample][1])
+                        * (gX_F32)(height - 1));
+                    gX_F32 sd = 0.0f, sfd = 0.0f;
+                    gX_I1 sok = gX_RHI_ReadPixelsChecked(depth->id, 0,
+                        sx, sy, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &sd);
+                    gX_I1 sfok = gX_RHI_ReadPixelsChecked(depth->id, 0,
+                        sx, sfy, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &sfd);
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "LENSFLARE_DEPTH_GRID: uv=(%.2f,%.2f) d=%.6f ok=%d "
+                        "flip=%.6f ok=%d",
+                        sampleUv[sample][0], sampleUv[sample][1],
+                        (double)sd, sok, (double)sfd, sfok);
+                }
             }
             probed = 1;
         }
