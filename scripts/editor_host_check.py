@@ -275,6 +275,11 @@ def check_console_resize():
         "GX_CONSOLE_MAX": "1",
         "GX_CONSOLE_MAX_FULL": "1",
         "GX_PRESENT_FILTER": "soft",
+        #ai: GX-I200 — pin console presentation state; the user profile's
+        #    PRISM/grain/SSAA must not decide cold-vs-resize parity.
+        "GX_CONSOLE_PRISM": "0",
+        "GX_CONSOLE_GRAIN": "0",
+        "GX_CONSOLE_SSAA": "0",
     }
     cold_audit = directory / "cold-buffers.log"
     resize_audit = directory / "resize-buffers.log"
