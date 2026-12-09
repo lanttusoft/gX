@@ -95,6 +95,10 @@ def main():
             control_env = {**base, "GX_CARTRIDGE_DIFFRACTION": "0"}
             control_env.pop("GX_GFX_BUFFER_AUDIT")
             control, control_log = capture("off", control_env, out)
+        accepted, reason = audit.verify_effective_settings(
+            log, source_contains="gx_settings_", screen=(320, 240),
+            window=(1024, 768), prism=0, grain=0, ssaa=0, present_filter=1)
+        require(accepted, f"cartridge settings fixture drifted: {reason}")
 
         virtual = VIRTUAL_RE.findall(log)
         require(virtual, "virtual-screen trace missing")

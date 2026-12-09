@@ -519,6 +519,41 @@ def verify_export_record(log, requested=None, width=None, height=None,
     return True, ""
 
 
+#ai: GX-I195 — child producer record for the effective settings fixture.
+SETTINGS_EFFECTIVE_RE = re.compile(
+    r"SETTINGS_EFFECTIVE: source=(\S+) screen=(\d+)x(\d+) "
+    r"window=(\d+)x(\d+) uiScale=([\d.]+) uiLevel=(-?\d+) theme=(-?\d+) "
+    r"prism=(\d) grain=(\d) ssaa=(\d) filter=(\d)")
+
+
+def verify_effective_settings(log, source_contains=None, screen=None,
+                              window=None, ui_scale=None, ui_level=None,
+                              theme=None, prism=None, grain=None, ssaa=None,
+                              present_filter=None):
+    matches = SETTINGS_EFFECTIVE_RE.findall(log or "")
+    if not matches:
+        return False, "effective settings record missing"
+    (source, sw, sh, ww, wh, scale, level, theme_value, prism_value,
+     grain_value, ssaa_value, filter_value) = matches[-1]
+    if source_contains and source_contains not in source:
+        return False, f"settings source {source} does not contain {source_contains}"
+    if screen is not None and (int(sw), int(sh)) != tuple(screen):
+        return False, f"settings screen {sw}x{sh} != {screen}"
+    if window is not None and (int(ww), int(wh)) != tuple(window):
+        return False, f"settings window {ww}x{wh} != {window}"
+    for expected, actual, name in (
+            (ui_scale, float(scale), "uiScale"),
+            (ui_level, int(level), "uiLevel"),
+            (theme, int(theme_value), "theme"),
+            (prism, int(prism_value), "prism"),
+            (grain, int(grain_value), "grain"),
+            (ssaa, int(ssaa_value), "ssaa"),
+            (present_filter, int(filter_value), "filter")):
+        if expected is not None and actual != expected:
+            return False, f"settings {name} {actual} != {expected}"
+    return True, ""
+
+
 class CapturePool:
     """Deterministic scene captures in parallel, one private dir per probe.
 

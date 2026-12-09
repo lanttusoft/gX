@@ -66,6 +66,30 @@ class ScratchRunTests(unittest.TestCase):
         self.assertTrue(sentinel.is_file())
 
 
+#ai: GX-I195 — the child settings record proves the effective fixture.
+class EffectiveSettingsTests(unittest.TestCase):
+    RECORD = ("SETTINGS_EFFECTIVE: source=/tmp/opencode/gx_settings_a/settings.json "
+              "screen=320x240 window=1024x768 uiScale=1.250 uiLevel=1 theme=0 "
+              "prism=0 grain=0 ssaa=0 filter=1")
+
+    def test_matching_record_is_accepted(self):
+        ok, reason = audit_common.verify_effective_settings(
+            self.RECORD, source_contains="gx_settings_", screen=(320, 240),
+            window=(1024, 768), ui_scale=1.25, prism=0, grain=0, ssaa=0,
+            present_filter=1)
+        self.assertTrue(ok, reason)
+
+    def test_missing_record_or_mismatched_value_fails(self):
+        ok, _ = audit_common.verify_effective_settings("")
+        self.assertFalse(ok)
+        for kwargs in ({"screen": (1024, 768)}, {"prism": 1},
+                       {"source_contains": "user-settings"}):
+            with self.subTest(kwargs=kwargs):
+                ok, _ = audit_common.verify_effective_settings(
+                    self.RECORD, **kwargs)
+                self.assertFalse(ok)
+
+
 #ai: GX-I195 — export provenance must name the requested/rendered frame,
 #   extent and current file; a bare filename is not enough.
 class ExportRecordTests(unittest.TestCase):

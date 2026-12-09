@@ -559,6 +559,20 @@ const gX_I8 *gX_Settings_Path(gX_I0) {
     return (path && path[0]) ? path : (const gX_I8 *)"resources/settings.json";
 }
 
+//ai: GX-I195 — child producer record; gates can verify the effective fixture
+//   rather than inferring it from the parent environment.
+static gX_I0 gX_Settings_TraceEffective(const gX_I8 *source)
+{
+    gX_TraceLog(gX_LOG_NOTICE,
+        "SETTINGS_EFFECTIVE: source=%s screen=%ux%u window=%ux%u "
+        "uiScale=%.3f uiLevel=%d theme=%d prism=%d grain=%d ssaa=%d "
+        "filter=%d",
+        source, settings.screenWidth, settings.screenHeight,
+        settings.windowWidth, settings.windowHeight, settings.toolUiScale,
+        settings.uiLevel, settings.uiThemePreset, settings.consolePRISM1,
+        settings.consoleGrain, settings.consoleSSAA2x, settings.presentFilter);
+}
+
 gX_I32 gX_Settings_Load(gX_I0) {
     json.schema = &settings.schema;
     const gX_I8 *path = gX_Settings_Path();
@@ -581,6 +595,7 @@ gX_I32 gX_Settings_Load(gX_I0) {
         settings.uiThemePreset = GX_SETTINGS_UI_THEME_DEFAULT;
         gX_GUI_Style_SetThemePath(GX_GUI_STYLE_DEFAULT_PATH);
         gX_Settings_AudioSync(1);
+        gX_Settings_TraceEffective((const gX_I8 *)"defaults");
         return 1;
     }
     //opencode: sanitize saved scale before any ImGui context reads it.
@@ -658,6 +673,7 @@ gX_I32 gX_Settings_Load(gX_I0) {
         settings.masterVolume = argVolume;
     }
     gX_Settings_AudioSync(1);
+    gX_Settings_TraceEffective(path);
     gX_TraceLog(gX_LOG_INFO, "Settings loaded");
     return 0;
 }
