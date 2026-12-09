@@ -318,6 +318,8 @@ and the full matrix pass.
 
 ## Fix log
 
+- `d3fe033`: `SETTINGS_EFFECTIVE` producer record and cartridge fixture
+  verification; full matrix 26/26 in 480.7 s; Lean 4,186,543 B.
 - `0748a6e`: bloom composite grading probes disable Neutral display via
   `GX_T_NEUTRAL`; bloom-audit uses strict export and passes 22/22 checks;
   full matrix 26/26 in 482.1 s; Lean 4,186,159 B.
@@ -427,8 +429,11 @@ Fixed (`a95f536`): summary fields are now `parent_settings_seed`,
 `missing`; `published_environment` uses a literal safe allowlist and only a
 settings hash; cache hits retain the key, digest, hardware and original
 `when`. A dispatcher miss→hit probe produced the expected `dispatcher` and
-`cache` records. Still open: a child producer record for the effective
-settings/backend and external resource/display-profile fingerprinting.
+`cache` records. The settings producer record landed at `d3fe033`:
+`SETTINGS_EFFECTIVE` records source, extents, UI scale/level, theme, console
+toggles and filter, and the cartridge gate verifies its private fixture.
+Backend effective provenance and external resource/display-profile
+fingerprinting remain open.
 
 ### Remaining P2 after the follow-up
 
