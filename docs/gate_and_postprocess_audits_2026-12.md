@@ -143,7 +143,10 @@ satisfy an automated certificate token.
    receipts now bind the manifest, ordered plan, binary, request scope and
    per-gate results (`scripts/gate_receipt.py`); named strict plans now fix
    admission/check-fast/release scope (`plans.toml`) and reject filters/cache.
-   Certificate binding remains open.
+   `certify.py --receipt` verifies manifest/binary/commit/dirty binding and
+   rejects mixed summary/receipt statuses; `--require-receipt-plan` enforces
+   named-plan gate coverage. No class requires it yet; `check-all` remains
+   open.
 6. Shadow/temporal/GUI/display identity gates and quality calibration.
 
 ## Evidence limits

@@ -9,8 +9,12 @@ paths. Requirements are additive: a child class may add gates or evidence,
 never remove a parent requirement.
 
 Gate receipts are emitted as evidence and named admission/check-fast/release
-plans fix scope, but certificate verification does not yet require a
-receipt-bound plan. Treat a receipt as provenance, not a certificate token.
+plans fix scope. `certify.py --receipt` verifies a completed receipt and binds
+its manifest, binary, commit and dirty state to the certificate; overlapping
+summary/receipt statuses must agree. `--require-receipt-plan NAME` additionally
+requires that plan's receipts to cover every class gate. No class requires a
+receipt plan yet, so a receipt remains provenance until `check-all` is wired
+as the platinum token.
 
 ## The ladder
 

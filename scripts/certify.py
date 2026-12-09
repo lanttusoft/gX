@@ -26,6 +26,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     tomllib = None
 
 import gate_manifest
+import gate_receipt
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -248,6 +249,83 @@ def load_audit(path):
     return results
 
 
+def load_receipts(paths, manifest_sha256, provenance):
+    """Load completed receipts bound to this manifest, binary and commit."""
+    statuses = {}
+    metadata = []
+    raw = []
+    for path in paths:
+        data = gate_receipt.load(path)
+        gate_receipt.verify(data)
+        if data["manifest"]["sha256"] != manifest_sha256:
+            raise ValueError(f"receipt manifest mismatch: {path}")
+        expected_binary = provenance.get("binary_hash")
+        if expected_binary and data["binary"]["sha256"] != expected_binary:
+            raise ValueError(f"receipt binary mismatch: {path}")
+        commit = provenance.get("commit")
+        if commit and data["git"].get("head") != commit:
+            raise ValueError(f"receipt commit mismatch: {path}")
+        if provenance.get("clean_tree") and data["git"].get("tracked_dirty"):
+            raise ValueError(f"receipt came from a dirty tree: {path}")
+        for gate in data["gates"]:
+            name = gate["gate"]
+            status = _status(gate["status"])
+            if name in statuses and statuses[name] != status:
+                raise ValueError(f"conflicting receipt status for {name}")
+            statuses[name] = status
+        metadata.append({
+            "path": str(Path(path)),
+            "sha256": sha256_file(path),
+            "run_id": data["run_id"],
+            "plan_name": data.get("plan_name"),
+            "plan_digest": data["plan"]["digest"],
+            "outcome": data["outcome"],
+            "counts": data["counts"],
+            "manifest_sha256": data["manifest"]["sha256"],
+            "binary_sha256": data["binary"]["sha256"],
+            "git_head": data["git"].get("head"),
+            "tracked_dirty": data["git"].get("tracked_dirty"),
+        })
+        raw.append(data)
+    metadata.sort(key=lambda item: (item["path"], item["run_id"]))
+    return statuses, metadata, raw
+
+
+def merge_receipt_statuses(summary, receipts):
+    for name, status in receipts.items():
+        if name in summary and summary[name] != status:
+            raise ValueError(
+                f"summary/receipt status conflict for {name}: "
+                f"{summary[name]} != {status}")
+        summary[name] = status
+    return summary
+
+
+def apply_receipt_requirement(record, receipts, plan_name):
+    names = {gate["name"] for gate in record["gate_results"]}
+    covering = [
+        receipt for receipt in receipts
+        if receipt.get("plan_name") == plan_name
+        or (receipt.get("request") or {}).get("plan") == plan_name
+    ]
+    if not covering:
+        record["missing"].append(f"receipt-plan:{plan_name}")
+    else:
+        if not any(receipt.get("outcome") == "PASS" for receipt in covering):
+            record["failures"].append(f"receipt-plan:{plan_name}")
+        covered = set()
+        for receipt in covering:
+            covered.update(receipt["plan"]["gate_ids"])
+        for name in sorted(names - covered):
+            record["missing"].append(f"receipt:{name}")
+    record["missing"] = sorted(set(record["missing"]))
+    record["failures"] = sorted(set(record["failures"]))
+    record["verdict"] = ("CERTIFIED"
+                         if not record["missing"] and not record["failures"]
+                         else "NOT CERTIFIED")
+    return record
+
+
 def load_evidence_file(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     items = {}
@@ -358,7 +436,7 @@ def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance):
 
 
 def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
-                evidence_files=None, utc=""):
+                evidence_files=None, utc="", receipts=None):
     gate_results, evidence_results, missing, failures = evaluate(
         resolved, gates, audit_statuses, evidence_statuses, provenance)
     verdict = "CERTIFIED" if not missing and not failures else "NOT CERTIFIED"
@@ -386,6 +464,8 @@ def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
         "evidence_results": evidence_results,
         "evidence_files": sorted(evidence_files or [],
                                  key=lambda item: item["path"]),
+        "receipts": sorted(receipts or [],
+                           key=lambda item: item["path"]),
         "missing": missing,
         "failures": failures,
         "verdict": verdict,
@@ -430,6 +510,10 @@ def main():
     parser.add_argument("--evidence", action="append", default=[],
                         metavar="NAME=STATUS",
                         help="inline evidence assertion (repeatable)")
+    parser.add_argument("--receipt", action="append", default=[],
+                        type=Path, help="completed gate receipt (repeatable)")
+    parser.add_argument("--require-receipt-plan", default="",
+                        help="require this named plan to cover every class gate")
     parser.add_argument("--commit", default="")
     parser.add_argument("--tree-hash", default="")
     parser.add_argument("--binary", default="")
@@ -464,8 +548,17 @@ def main():
         evidence_statuses, evidence_files = load_evidence_files(args.evidence_json)
         evidence_statuses.update(parse_evidence_values(args.evidence))
         provenance = provenance_info(args.commit, args.tree_hash, args.binary)
+        receipt_statuses, receipt_metadata, raw_receipts = load_receipts(
+            args.receipt, sha256_file(args.gates), provenance)
+        audit_statuses = merge_receipt_statuses(
+            audit_statuses, receipt_statuses)
         record = certificate(resolved, gates, provenance, audit_statuses,
-                             evidence_statuses, evidence_files, args.utc)
+                             evidence_statuses, evidence_files, args.utc,
+                             receipt_metadata)
+        if args.require_receipt_plan:
+            apply_receipt_requirement(
+                record, raw_receipts, args.require_receipt_plan)
+            record["receipt_requirement"] = args.require_receipt_plan
         if args.json:
             print(json.dumps(record, indent=2, sort_keys=True))
         if not args.no_write:

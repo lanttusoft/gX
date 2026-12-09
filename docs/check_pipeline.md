@@ -56,10 +56,12 @@ receipt binds:
 
 The summary JSON embeds the same receipt. Verify a standalone receipt with
 `make receipt-check` (or
-`python3 scripts/gate_receipt.py build/receipts/check-gpu.json`). Receipts are
-evidence, not yet certificate authority: named immutable admission/release
-plans and certificate binding to receipts remain open, so `ONLY`/`SKIP`/cache
-runs still cannot satisfy a certificate token.
+`python3 scripts/gate_receipt.py build/receipts/check-gpu.json`). A certificate
+can consume receipts with `certify.py --receipt PATH`; it rejects a receipt
+from another manifest, binary, commit or dirty tree, and rejects summary/receipt
+status conflicts. `--require-receipt-plan NAME` requires that named plan to
+cover every class gate. No class requires a receipt plan yet, so `ONLY`/`SKIP`/
+cache runs still cannot satisfy a certificate token until `check-all` is wired.
 
 ## Inventory
 

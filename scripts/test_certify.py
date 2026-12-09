@@ -7,12 +7,14 @@
 #   scoped gate groups, missing-evidence verdicts and deterministic artifacts.
 """Unit tests for scripts/certify.py."""
 
+import datetime
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
 import certify
+import gate_receipt
 
 
 ROOT = certify.ROOT
@@ -204,6 +206,119 @@ extends = "cycle-a"
         path = certify.output_path(record, ROOT / "certificates")
         self.assertTrue(str(path).endswith("20260101T000000Z-abcdef123456-silver.json"))
 
+
+#ai: GX-I199 — a certificate must not accept a receipt from another manifest,
+#   binary, commit or dirty tree, nor mixed summary/receipt verdicts.
+class ReceiptBindingTests(unittest.TestCase):
+    def make_receipt(self, statuses=("PASS",), plan_name="release", dirty=False):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        manifest = root / "gates.toml"
+        manifest.write_text("[defaults]\ntimeout = 10\n", encoding="utf-8")
+        binary = root / "gX_build"
+        binary.write_bytes(b"binary")
+        gates = [
+            {"gate": f"gate{index}", "ok": status == "PASS", "status": status,
+             "seconds": 0.1, "verdict": status}
+            for index, status in enumerate(statuses)
+        ]
+        started = datetime.datetime(2026, 12, 9, 12, 0, 0,
+                                    tzinfo=datetime.timezone.utc)
+        data = gate_receipt.build(
+            root=root,
+            manifest_path=manifest,
+            gate_ids=[gate["gate"] for gate in gates],
+            gates=gates,
+            request={"mode": "plan", "plan": plan_name, "strict": True,
+                     "only": None, "exclude": [], "jobs": 2,
+                     "cache": False, "timeout": 10.0},
+            context="release",
+            started=started,
+            finished=started + datetime.timedelta(seconds=1),
+            wall_seconds=1.0,
+            gate_seconds=0.1 * len(gates),
+            binary_path=binary,
+            settings_seed="unset",
+            hardware="hardware",
+            published_env={},
+            plan_name=plan_name,
+            run_id="receipt-test",
+        )
+        data["git"]["head"] = "deadbeef"
+        data["git"]["tracked_dirty"] = dirty
+        path = root / "receipt.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        provenance = {
+            "commit": "deadbeef",
+            "binary_hash": certify.sha256_file(binary),
+            "clean_tree": True,
+        }
+        return path, data, manifest, provenance
+
+    def test_valid_receipt_merges_statuses(self):
+        path, _, manifest, provenance = self.make_receipt()
+        statuses, metadata, raw = certify.load_receipts(
+            [path], certify.sha256_file(manifest), provenance)
+        self.assertEqual(statuses, {"gate0": "PASS"})
+        self.assertEqual(metadata[0]["plan_name"], "release")
+        self.assertEqual(raw[0]["plan"]["gate_ids"], ["gate0"])
+
+    def test_manifest_mismatch_is_rejected(self):
+        path, _, _, provenance = self.make_receipt()
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            certify.load_receipts([path], "0" * 64, provenance)
+
+    def test_binary_mismatch_is_rejected(self):
+        path, _, manifest, provenance = self.make_receipt()
+        provenance["binary_hash"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "binary"):
+            certify.load_receipts(
+                [path], certify.sha256_file(manifest), provenance)
+
+    def test_commit_mismatch_is_rejected(self):
+        path, _, manifest, provenance = self.make_receipt()
+        provenance["commit"] = "other"
+        with self.assertRaisesRegex(ValueError, "commit"):
+            certify.load_receipts(
+                [path], certify.sha256_file(manifest), provenance)
+
+    def test_dirty_receipt_is_rejected_for_clean_tree(self):
+        path, _, manifest, provenance = self.make_receipt(dirty=True)
+        with self.assertRaisesRegex(ValueError, "dirty"):
+            certify.load_receipts(
+                [path], certify.sha256_file(manifest), provenance)
+
+    def test_summary_conflict_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            certify.merge_receipt_statuses(
+                {"gate0": "FAIL"}, {"gate0": "PASS"})
+
+    def test_receipt_plan_must_cover_every_gate(self):
+        _, data, _, _ = self.make_receipt()
+        record = {
+            "gate_results": [{"name": "gate0", "status": "PASS"}],
+            "missing": [], "failures": [], "verdict": "CERTIFIED",
+        }
+        certify.apply_receipt_requirement(record, [data], "release")
+        self.assertEqual(record["verdict"], "CERTIFIED")
+        record = {
+            "gate_results": [{"name": "gate0", "status": "PASS"}],
+            "missing": [], "failures": [], "verdict": "CERTIFIED",
+        }
+        certify.apply_receipt_requirement(record, [data], "admission")
+        self.assertIn("receipt-plan:admission", record["missing"])
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+
+    def test_receipt_plan_missing_gate_is_reported(self):
+        _, data, _, _ = self.make_receipt()
+        record = {
+            "gate_results": [{"name": "other", "status": "PASS"}],
+            "missing": [], "failures": [], "verdict": "CERTIFIED",
+        }
+        certify.apply_receipt_requirement(record, [data], "release")
+        self.assertIn("receipt:other", record["missing"])
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
 
 if __name__ == "__main__":
     unittest.main()
