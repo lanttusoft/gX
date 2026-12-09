@@ -1,0 +1,59 @@
+# Release-matrix triage — December 2026
+
+<!-- [ai: GX-I200; read-only GPT-6.2 Sol audit plus focused gate fixes.] -->
+
+The first `make check-all` run at the `c439746` state was **198/212** in
+2907.2 s. The lane is `check-cpu` plus the 212-gate `release` plan and writes
+`build/receipts/check-all.json`. It is currently diagnostic; no certificate
+class requires it because the matrix is not green.
+
+## Deterministic gate/tooling failures fixed
+
+| Gate | Cause | Fix |
+|---|---|---|
+| `shader-inventory` | checked index was stale | regenerated `docs/gfx_shader_inventory.md` |
+| `gfx-layout-analyzer` | CLI defaulted to `gfx_editor.cpp` only after the panel split | default to the joined panel sources |
+| `compute-shader` | contract expected the old particle fallback text | match `Particles: GPU path unavailable — disabled` |
+| `rhi-fake-gl` | fake GL lacked sampler entry points | added `glGenSamplers`/`glDeleteSamplers`/`glSamplerParameter*` stubs |
+| `error` | missing GLB hit the confinement guard before not-found | use a missing `.obj` to reach the load path |
+| `aero` | contract still required SSR after the intentional explicit-exception preset change | removed SSR from the required Aero flags |
+
+## Fixed after the audit
+
+- **`mirror-alignment`** — the gate still asserted the pre-GX-I168 centroid
+  distance. The action now targets the camera-facing support face; the
+  flattened-cube fixture expects exactly `0.100`. Warning-clear and
+  model-follow checks remain.
+- **`matrix` fog-sprite/probe rows** — the generic cut-10 metric under-measured
+  both. The fog row now uses the dedicated near fixture; both rows use their
+  cut-2 metrics and nonzero floors. Focused rows pass at 21.45% and 0.01%.
+- **`bijection`** — auto-exposure history, not effect residue, caused the
+  0.04-1.25 mean residues. Fixed exposure makes every residue exactly zero.
+  TAA's genuine fixed-exposure visibility is 0.198, so only its visibility
+  floor moved to 0.15; the 0.02 residue ceiling is unchanged.
+
+## Remaining failures
+
+| Gate | Current evidence | Next focused slice |
+|---|---|---|
+| `matrix` godray/lensflare | both rows report no effect with the current yaw-45/pitch-0 sun-facing base | pin a proven in-frame sun pose and assert the god-ray/flare admission trace before changing floors |
+| `editor-host` | console resize parity 39.5-41.9; target sizes match, image brightness differs; fixed exposure did not help | isolate TAA, then DOF/motion blur; record Present outcome and TAA acceptance across resize |
+| `gui-pause-blur` | 4/5 rows, failed row not retained | retain the failed row, theme, geometry and three frames before changing any check |
+| `water` | seed/HUD/repeatability and extent scaling now pass; below-torus object reflection is 3.69 against the 8.0 floor | build a new positive object-reflection fixture; keep the sky control |
+| `ssr-aux-plane` | single-plane mean 0.0448 / 0.323% with a valid producer; historical healthy was 3.384 / 35.56% | build a one-plane receiver with an unmistakable aux-only reflected object; keep the multi-plane exactness control |
+| `gfx-rt-diet` | only mean 0.365 > 0.20; PSNR 50.74, max 12, VRAM reduction 28.9%/21.9% | isolate the compact target family (bloom, AO/GTAO, SSGI) that raises the mean; keep the VRAM floor |
+
+## Independence
+
+The mirror, matrix, bijection, water and aux/diet findings predate the recent
+gate-runner, PP-reload and GUI-identity changes. The editor-host resize fixture
+does enable DOF and motion blur, so the recent postprocess changes remain in
+scope there. No retained evidence ties pause blur to the GUI-identity trace.
+
+## Next order
+
+1. Finish the matrix optical pose and the water/aux positives.
+2. Isolate the editor-host resize history and retain pause-blur row evidence.
+3. Isolate the RT-diet target family.
+4. Re-run the complete release plan and only then make `check-all` a platinum
+   receipt requirement.

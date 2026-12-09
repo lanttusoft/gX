@@ -274,6 +274,9 @@ Start here:
   read-only input/provenance audit; the `consolePRISM1` cartridge drift is
   fixed, launch-boundary and cache-key gaps remain (GX-I195).
 <!-- //ai: GX-I197/I198/I199 report-only audits; remediation tracked. -->
+- [Release-matrix triage — December 2026](release_matrix_triage_2026-12.md)
+  — first `check-all` 198/212; tooling, mirror, matrix fog/probe and bijection
+  fixes, with the remaining release failures and next slices.
 - [Postprocess and gate audits — December 2026](gate_and_postprocess_audits_2026-12.md)
   — read-only postprocess, gate-sensitivity and gate-harness audits; no P0,
   hardening queue and mode/parameter plan recorded.
