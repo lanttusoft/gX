@@ -43,13 +43,14 @@ def capture(ssr):
     env = audit.scene_env({
         "GX_NO_AE": "1",
         "GX_T_SSR": str(ssr),
+        "GX_T_HUD": "0",
         "GX_FIXED_DT": "0.0166666667",
         "GX_SHOT_FRAME": "300",
     }, clean=True)
     env["GX_SCREENSHOT_DIR"] = OUT
     subprocess.run([BIN, "--showcase-water",
                     "--screenWidth", "1536", "--screenHeight", "1152",
-                    "--ai-screenshot-final"],
+                    "--ai-screenshot-final", "--seed", "1337"],
                    cwd=ROOT, env=env, check=True, timeout=120,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     fresh = [p for p in os.listdir(OUT)
@@ -72,10 +73,29 @@ def stats(diff, rows, cols):
 
 def main():
     on = capture(1)
+    on_repeat = capture(1)
     off = capture(0)
+    off_repeat = capture(0)
     if on.shape != off.shape:
         raise RuntimeError(f"capture size mismatch: {on.shape} {off.shape}")
+    for label, first, second in (("ssr-on", on, on_repeat),
+                                 ("ssr-off", off, off_repeat)):
+        drift = float(np.abs(first - second).max())
+        if drift > 1.0:
+            raise RuntimeError(
+                f"{label} is not repeatable: max delta {drift:.3f}")
     height, width = on.shape[:2]
+    if width < 640 or height < 480:
+        raise RuntimeError(f"capture extent too small: {width}x{height}")
+    scale_x = width / 1536.0
+    scale_y = height / 1152.0
+
+    def scale_roi(roi):
+        (row0, row1), (col0, col1) = roi
+        return ((int(row0 * scale_y), int(row1 * scale_y)),
+                (int(col0 * scale_x), int(col1 * scale_x)))
+
+    print(f"capture extent: {width}x{height}")
     water = on[int(height * 0.55):int(height * 0.95),
                int(width * 0.20):int(width * 0.80)]
     water_mean = water.mean(axis=(0, 1))
@@ -88,7 +108,8 @@ def main():
     diff = np.abs(on - off)
     print("                     mean   frac>2")
     results = {}
-    for name, (rows, cols) in {**OBJECT_ROIS, **CONTROL_ROIS}.items():
+    for name, roi in {**OBJECT_ROIS, **CONTROL_ROIS}.items():
+        rows, cols = scale_roi(roi)
         results[name] = stats(diff, rows, cols)
         print(f"{name:20s} {results[name][0]:6.3f}  {results[name][1]:6.4f}")
     for name in OBJECT_ROIS:
