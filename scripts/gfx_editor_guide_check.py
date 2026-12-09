@@ -33,7 +33,7 @@ def main():
         "GX_SKIP_TESTS": "1",
         "GX_FRAMES": "90",
         "GX_TOOLS_OPEN": "gfx",
-        "GX_GFX_GUIDE": "force",
+        "GX_GFX_GUIDE_F1_EVENTS": "10:1,11:0,20:1,21:0",
         "GX_TOUR": "0",
     })
     try:
@@ -53,7 +53,11 @@ def main():
               file=sys.stderr)
         return 1
     if "GFX_EDITOR: guide opened" not in log:
-        print("GFX_EDITOR_GUIDE_CHECK: FAIL — editor guide did not open",
+        print("GFX_EDITOR_GUIDE_CHECK: FAIL — F1 did not open the guide",
+              file=sys.stderr)
+        return 1
+    if "GFX_EDITOR: guide closed" not in log:
+        print("GFX_EDITOR_GUIDE_CHECK: FAIL — second F1 did not close the guide",
               file=sys.stderr)
         return 1
     matches = GUIDE_RE.findall(log)
@@ -75,8 +79,9 @@ def main():
               f"stage {stage_x},{stage_y} {stage_w}x{stage_h})",
               file=sys.stderr)
         return 1
-    print("GFX_EDITOR_GUIDE_CHECK: PASS editor opens on the GFX stage, the "
-          "F1/Help guide opens and fits inside the free stage")
+    print("GFX_EDITOR_GUIDE_CHECK: PASS editor opens on the GFX stage, F1 "
+          "opens the guide, the second F1 closes it, and the guide fits "
+          "inside the free stage")
     return 0
 
 

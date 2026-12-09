@@ -67,7 +67,8 @@ class CertifyTests(unittest.TestCase):
         #    GX-I108 sampler witness raises it to 148, the GX-I111 raymarch
         #    reload to 149, the core GFX reload to 150, the GX-I198
         #    postprocess rejection witness to 151 and the PP routing
-        #    transaction to 152 and post coverage to 153.
+        #    transaction to 152 and post coverage to 153. The GFX reload
+        #    consumption witness was already in the renderer class.
         self.assertLess(len(renderer), 153)
         self.assertLess(len(editor), 135)
 

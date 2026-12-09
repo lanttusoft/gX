@@ -4061,6 +4061,19 @@ gX_I0 gX_RendererGFX_Draw_Opaque(gX_RendererGFX *gfx)
 
     GX_PROFILE_ZONE_BEGIN("gfx:opaque_pass");
     gX_RendererGFX_Render_Draw(&gfx->second, gfx);
+#ifndef GX_LEAN_RELEASE
+    {
+        static gX_U64 tracedFrame = (gX_U64)-1;
+        if (getenv("GX_T_DRAW_PROGRAM_TRACE")
+            && tracedFrame != maindata.frameCount) {
+            tracedFrame = maindata.frameCount;
+            gX_TraceLog(gX_LOG_NOTICE,
+                "DRAW_PROGRAM: standard id=%u frame=%llu",
+                gfx->shader.shader.id,
+                (unsigned long long)maindata.frameCount);
+        }
+    }
+#endif
     GX_PROFILE_ZONE_END("gfx:opaque_pass");
 
 }

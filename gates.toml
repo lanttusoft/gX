@@ -1199,7 +1199,9 @@ args = []
 tier = ["full"]
 group = "gui"
 cache = "content"
-description = "GFX editor onboarding guide gate."
+requires = ["display"]
+inputs = ["scripts/gfx_editor_guide_check.py", "scripts/audit_common.py", "src/tools/gfx/gfx_editor.cpp", "src/tools/gfx/gfx_editor_overlay.cpp"]
+description = "Scheduled ImGui F1 key events open the GFX guide, a second F1 closes it, and the guide fits inside the free stage."
 
 [gate.gfx-editor-layout]
 script = "gfx_editor_layout_check.py"
@@ -1280,7 +1282,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "A rejected core GFX standard-shader reload keeps the admitted program; a valid candidate swaps only after it loads."
+inputs = ["scripts/gfx_shader_reload_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/shader.c"]
+description = "A rejected core GFX standard-shader reload keeps the admitted program and production pixels; a valid candidate swaps only after it loads and the next draw uses the new program."
 
 [gate.raymarch-reload]
 script = "raymarch_reload_check.py"

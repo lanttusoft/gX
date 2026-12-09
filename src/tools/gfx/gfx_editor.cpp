@@ -5709,13 +5709,33 @@ static gX_I0 gfx_model_translate_controls(gX_RendererGFX_Model *model) {
     ImGui::DragFloat("scale factor snap", &s_scaleSnapStep, 0.01f, 0.01f, 1.0f, "%.2f");
 }
 
+//ai: GX-I198 — scheduled F1 events dispatch through ImGui, not the guide
+//   callback, so the gate proves the actual binding.
+static gX_I0 gfx_editor_test_f1_events(void) {
+    const char *events = getenv("GX_GFX_GUIDE_F1_EVENTS");
+    if (!events || !events[0]) return;
+    const char *token = events;
+    while (*token) {
+        gX_U64 frame = 0;
+        gX_I32 down = 0;
+        if (sscanf(token, "%llu:%d", (unsigned long long *)&frame, &down) == 2
+            && maindata.frameCount == frame) {
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_F1, down != 0);
+        }
+        const char *comma = strchr(token, ',');
+        token = comma ? comma + 1 : token + strlen(token);
+    }
+}
+
 //opencode: provide Blender-style position, rotation, and scale reset shortcuts.
 static gX_I0 gfx_editor_keyboard_input(gX_RendererGFX *gfx) {
     ImGuiIO &io = ImGui::GetIO();
+    gfx_editor_test_f1_events();
+    //ai: F1 is a global help shortcut; a focused panel must not swallow it.
+    if (ImGui::IsKeyPressed(ImGuiKey_F1)) gfx_editor_guide_toggle();
     if (io.WantTextInput || io.WantCaptureKeyboard) return;
     gX_RendererGFX_Model *model = gfx_model_at(gfx, s_selModel);
     gX_RendererGFX_Light *light = gfx_light_at(gfx, s_selLight);
-    if (ImGui::IsKeyPressed(ImGuiKey_F1)) gfx_editor_guide_toggle();
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S)) gfx_preset_save(gfx);
     if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) {
         s_inspectorPanelOpen = 1;

@@ -41,6 +41,7 @@ gates = [
     "postprocess",
     "pp-routing",
     "gfx-post-coverage",
+    "gfx-shader-reload",
     "gfx-preset-external",
     "gfx-ui-domains",
 ]
