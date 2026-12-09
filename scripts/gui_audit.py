@@ -108,7 +108,8 @@ def main():
     try:
         with audit.engine_default_settings():
             pool = audit.CapturePool(jobs=4, raw_dir=raw_dir,
-                                     timeout=args.timeout)
+                                     timeout=args.timeout,
+                                     strict_export=True)
             requests = {"baseline": ("--title", capture_env())}
             for name in templates:
                 if name in selected:

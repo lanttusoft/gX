@@ -50,6 +50,11 @@ class GuiHandoffTests(unittest.TestCase):
                 gui_scoreboard.latest_matrix_run(base),
                 (str(run), str(report)))
 
+    def test_gui_matrix_uses_strict_export(self):
+        source = (Path(__file__).resolve().parents[1]
+                  / "scripts/gui_audit.py").read_text()
+        self.assertIn("strict_export=True", source)
+
     def test_legacy_run_falls_back_to_raw_baseline(self):
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
