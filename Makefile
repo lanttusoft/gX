@@ -2178,13 +2178,19 @@ CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,
 
 check-gpu: all
 	@echo "== [gX CI] GPU gate lane =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_GPU_GATES)" --context check --no-cache --jobs $(AUDIT_JOBS)
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_GPU_GATES)" --context check --no-cache --jobs $(AUDIT_JOBS) --receipt "$(CHECK_RECEIPT)" --plan-name check-gpu
 
 CHECK_FAST_GPU_GATES ?= reflection-regions,gfx-preset-external,gfx-ui-domains
 
+#ai: GX-I199 — completed run receipts bind manifest, plan, binary and results.
+CHECK_RECEIPT ?= build/receipts/check-gpu.json
+CHECK_FAST_RECEIPT ?= build/receipts/check-fast-gpu.json
+AUDIT_RECEIPT ?= build/receipts/audit-summary.json
+RELEASE_RECEIPT ?= build/receipts/release.json
+
 check-fast-gpu: all
 	@echo "== [gX fast] GPU gate lane =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_FAST_GPU_GATES)" --context check-fast --no-cache --jobs $(AUDIT_JOBS)
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --only "$(CHECK_FAST_GPU_GATES)" --context check-fast --no-cache --jobs $(AUDIT_JOBS) --receipt "$(CHECK_FAST_RECEIPT)" --plan-name check-fast-gpu
 
 check-cpu-tests-parallel:
 	python3 scripts/check_cpu_runner.py --jobs $(CPU_TEST_JOBS)
@@ -2199,14 +2205,21 @@ CHECK_PROFILE_LOG ?= build/check-profile.jsonl
 
 audit-summary: all
 	@echo "== [gX CI] GPU audit summary (quick) =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --jobs $(AUDIT_JOBS)
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --jobs $(AUDIT_JOBS) --receipt "$(AUDIT_RECEIPT)" --plan-name audit-summary
 
 #opencode: full GPU audit summary — adds the editor/preset gates.
 audit-summary-full: all
 	@echo "== [gX CI] GPU audit summary (full) =="
-	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --context release --jobs $(AUDIT_JOBS) $(if $(AUDIT_EXCLUDE),--exclude "$(AUDIT_EXCLUDE)",) --json $(AUDIT_SUMMARY_JSON)
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --full --context release --jobs $(AUDIT_JOBS) $(if $(AUDIT_EXCLUDE),--exclude "$(AUDIT_EXCLUDE)",) --json $(AUDIT_SUMMARY_JSON) --receipt "$(RELEASE_RECEIPT)" --plan-name release
 
 #opencode: gate manifest contract and changed-only planner.
+#ai: GX-I199 — verify the completed summary receipt before citing its run.
+.PHONY: receipt-check
+RECEIPT ?= $(CHECK_RECEIPT)
+receipt-check:
+	@echo "== [gX CI] gate receipt =="
+	python3 scripts/gate_receipt.py "$(RECEIPT)"
+
 .PHONY: gates-check gates-list gates-plan gates-run evidence-check
 gates-check:
 	@echo "== [gX CI] gate manifest =="

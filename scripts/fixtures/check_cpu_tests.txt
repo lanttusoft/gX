@@ -88,6 +88,7 @@ python3 -m unittest discover -s scripts -p test_math_property_check.py
 python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 python3 -m unittest discover -s scripts -p test_payload_audit.py
 python3 -m unittest discover -s scripts -p test_gate_telemetry.py
+python3 -m unittest discover -s scripts -p test_gate_receipt.py
 python3 -m unittest discover -s scripts -p test_isolation_matrix.py
 python3 -m unittest discover -s scripts -p test_param_json_contract.py
 python3 -m unittest discover -s scripts -p test_file_directory_contract.py

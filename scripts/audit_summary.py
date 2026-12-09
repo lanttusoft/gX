@@ -13,6 +13,7 @@
 
 import argparse
 import concurrent.futures
+import datetime
 import json
 import os
 import shutil
@@ -25,6 +26,7 @@ from pathlib import Path
 
 import audit_common as audit
 import audit_cache
+import gate_receipt
 
 #ai: GX-I198 — a zero exit with an explicit SKIP marker is unavailable work,
 #   not a pass and never a cache entry.
@@ -98,6 +100,10 @@ def main():
                         help="list gates and exit")
     parser.add_argument("--json", metavar="PATH",
                         help="write the summary as JSON")
+    parser.add_argument("--receipt", metavar="PATH",
+                        help="write the versioned run receipt as JSON")
+    parser.add_argument("--plan-name", metavar="NAME",
+                        help="optional label for the receipt plan")
     parser.add_argument("--timeout", type=float, default=1200.0,
                         help="per-gate timeout in seconds (default: 1200)")
     parser.add_argument("--jobs", type=int, default=1, metavar="N",
@@ -115,6 +121,7 @@ def main():
     parser.add_argument("--keep-evidence", action="store_true",
                         help="keep per-gate scratch dirs even when the gate passes")
     args = parser.parse_args()
+    started = datetime.datetime.now(datetime.timezone.utc)
 
     try:
         load_gates(args.manifest)
@@ -358,6 +365,39 @@ def main():
     else:
         print(f"audit summary: {len(passed)}/{len(results)} gates passed "
               f"in {total:.1f}s{cached_note} ({counts})")
+    only_list = (sorted(item.strip() for item in args.only.split(",")
+                        if item.strip()) if args.only else None)
+    receipt = gate_receipt.build(
+        root=audit.ROOT,
+        manifest_path=(Path(args.manifest) if args.manifest
+                       else gate_manifest.MANIFEST_PATH),
+        gate_ids=[gate[0] for gate in ordered],
+        gates=results,
+        request={
+            "mode": ("explicit" if only_list else
+                     "full" if args.full else "quick"),
+            "only": only_list,
+            "exclude": sorted(excluded),
+            "jobs": args.jobs,
+            "cache": use_cache,
+            "timeout": args.timeout,
+        },
+        context=args.context,
+        started=started,
+        finished=datetime.datetime.now(datetime.timezone.utc),
+        wall_seconds=wall,
+        gate_seconds=total,
+        binary_path=audit.BIN,
+        settings_seed=audit_cache.settings_seed_digest(environment),
+        hardware=audit_cache.hardware_digest(),
+        published_env=audit_cache.published_environment(environment),
+        plan_name=args.plan_name,
+    )
+    try:
+        gate_receipt.verify(receipt)
+    except ValueError as error:
+        print(f"AUDIT_SUMMARY: invalid receipt: {error}", file=sys.stderr)
+        return 1
     if args.json:
         json_path = Path(args.json)
         json_path.parent.mkdir(parents=True, exist_ok=True)
@@ -365,8 +405,13 @@ def main():
             {"full": args.full, "context": args.context, "gates": results,
              "failures": hard_failures, "failed": failures,
              "blocked": blocked, "skipped": skipped,
-             "total_seconds": round(total, 2), "wall_seconds": round(wall, 2)},
+             "total_seconds": round(total, 2), "wall_seconds": round(wall, 2),
+             "receipt": receipt},
             indent=2))
+    if args.receipt:
+        receipt_path = Path(args.receipt)
+        receipt_path.parent.mkdir(parents=True, exist_ok=True)
+        receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
     if hard_failures:
         print(f"AUDIT_SUMMARY: FAIL — {hard_failures}")
         return 1

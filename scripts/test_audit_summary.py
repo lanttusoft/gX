@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import audit_summary
 import gate_manifest
+import gate_receipt
 
 
 GATE = '''\
@@ -421,6 +422,61 @@ sys.exit(int(sys.argv[2]))
         self.assertTrue(recorded.is_dir())
         self.assertEqual(record.get("scratch"), str(recorded))
 
+
+#ai: GX-I199 — a summary run must emit one completed receipt bound to the
+#   manifest, ordered plan, binary and per-gate result.
+class ReceiptTests(unittest.TestCase):
+    def run_receipt(self):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the receipt fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "receipt_gate.py"
+        script.write_text('print("RECEIPT_GATE: PASS")\n', encoding="utf-8")
+        report = root / "report.json"
+        receipt_path = root / "receipt.json"
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.receiptgate]
+            script = {json.dumps(relative)}
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        result = subprocess.run(
+            [sys.executable,
+             str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+             "--manifest", str(manifest), "--only", "receiptgate",
+             "--no-cache", "--json", str(report),
+             "--receipt", str(receipt_path), "--plan-name", "unit"],
+            cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        data = json.loads(receipt_path.read_text()) if receipt_path.is_file() else {}
+        summary = json.loads(report.read_text()) if report.is_file() else {}
+        return result, data, summary
+
+    def test_receipt_binds_manifest_plan_and_result(self):
+        result, receipt, summary = self.run_receipt()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(gate_receipt.verify(receipt))
+        self.assertEqual(receipt["plan_name"], "unit")
+        self.assertEqual(receipt["plan"]["gate_ids"], ["receiptgate"])
+        self.assertEqual(receipt["counts"]["passed"], 1)
+        self.assertEqual(receipt["outcome"], "PASS")
+        self.assertTrue(receipt["completed"])
+        self.assertEqual(len(receipt["manifest"]["sha256"]), 64)
+        self.assertEqual(len(receipt["binary"]["sha256"]), 64)
+        self.assertEqual(summary.get("receipt"), receipt)
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,29 @@ fresh gate run, and `GATE_EVIDENCE=...` for an observational stamp. A shared
 harness change or an unmapped build input still selects the conservative full
 set.
 
+## Run receipts
+
+Every summary run can emit one versioned receipt (`--receipt PATH`); the
+admission and release Make lanes write `build/receipts/check-gpu.json`,
+`build/receipts/check-fast-gpu.json` and `build/receipts/release.json`. The
+receipt binds:
+
+- manifest path, byte size and SHA-256;
+- the ordered gate plan and its manifest-bound digest;
+- binary path, byte size and SHA-256;
+- git HEAD/branch and tracked-worktree dirtiness;
+- request scope (`only`, `exclude`, jobs, cache, timeout), context and plan
+  name;
+- per-gate status, duration, verdict, cache/provenance and completion;
+- settings-seed, hardware and published-environment identity.
+
+The summary JSON embeds the same receipt. Verify a standalone receipt with
+`make receipt-check` (or
+`python3 scripts/gate_receipt.py build/receipts/check-gpu.json`). Receipts are
+evidence, not yet certificate authority: named immutable admission/release
+plans and certificate binding to receipts remain open, so `ONLY`/`SKIP`/cache
+runs still cannot satisfy a certificate token.
+
 ## Inventory
 
 ```bash

@@ -134,7 +134,10 @@ satisfy an automated certificate token.
 4. Robust changed-path planner and `check-changed`.
 5. Versioned run receipts, immutable strict plans and certificate binding.
    The changed-path planner and `check-changed` developer lane landed at
-   `7891560`; they are explicitly partial and not admission evidence.
+   `7891560`; they are explicitly partial and not admission evidence. Versioned
+   receipts now bind the manifest, ordered plan, binary, request scope and
+   per-gate results (`scripts/gate_receipt.py`); strict named plans and
+   certificate binding remain open.
 6. Shadow/temporal/GUI/display identity gates and quality calibration.
 
 ## Evidence limits

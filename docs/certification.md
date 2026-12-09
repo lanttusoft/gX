@@ -8,6 +8,10 @@ environment. The named release tiers are reserved classes, not separate code
 paths. Requirements are additive: a child class may add gates or evidence,
 never remove a parent requirement.
 
+Gate receipts are emitted as evidence, but certificate verification
+does not yet require a receipt-bound immutable plan. Treat a receipt as
+provenance, not a certificate token.
+
 ## The ladder
 
 | Class | Extends | Adds | Full matrix? |
