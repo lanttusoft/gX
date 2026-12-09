@@ -31,38 +31,38 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `geo_demo.frag` | core | fragment | 330 | geometry shader demo - fragment shader | — | src/renderer/gfx/update.c |
 | `geo_demo.geom` | core | geometry | 330 | geometry shader demo — "explode" effect | — | scripts/shader_uniform_validator.py, src/renderer/gfx/update.c |
 | `geo_demo.vert` | core | vertex | 330 | geometry shader demo - vertex shader | — | src/renderer/gfx/update.c |
-| `gfx_alpha_mask.frag` | gfx | fragment | 330 | transparent-background alpha mask (raymarch compositing) — sets | — | src/renderer/gfx/load.c |
-| `gfx_bloom_blur_h.frag` | gfx | fragment | 330 | — | — | src/renderer/gfx/load.c |
-| `gfx_bloom_blur_v.frag` | gfx | fragment | 330 | — | — | src/renderer/gfx/load.c |
+| `gfx_alpha_mask.frag` | gfx | fragment | 330 | transparent-background alpha mask (raymarch compositing) — sets | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_bloom_blur_h.frag` | gfx | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_bloom_blur_v.frag` | gfx | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
 | `gfx_bloom_composite.frag` | gfx | fragment | 330 | HDR compose only — scene + bloom + SSGI. This pass must stay in linear | — | gates.toml, sbom/gX.spdx.json, scripts/sbom.py |
-| `gfx_bloom_extract.frag` | gfx | fragment | 330 | — | — | gates.toml, scripts/test_hdr_mip_freshness_contract.py, src/renderer/gfx/load.c |
+| `gfx_bloom_extract.frag` | gfx | fragment | 330 | — | — | gates.toml, scripts/test_hdr_mip_freshness_contract.py, scripts/test_rhi_boundary_contract.py |
 | `gfx_contact.frag` | gfx | fragment | 330 | screen-space contact shadows - sun-direction depth march. | — | scripts/test_fog_reconstruction_contract.py, src/renderer/gfx/load.c |
 | `gfx_depth.frag` | gfx | fragment | 330 | — | — | gates.toml, scripts/cutout_shadow_check.py, src/renderer/gfx.c |
 | `gfx_depth.vert` | gfx | vertex | 330 | — | — | gates.toml, scripts/cutout_shadow_check.py, scripts/gfx_obvious_audit.py |
-| `gfx_depth_visualizer.frag` | gfx | fragment | 330 | — | — | src/renderer/gfx.c, src/wrappers/shader.c |
+| `gfx_depth_visualizer.frag` | gfx | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx.c, src/renderer/gfx/shader.c |
 | `gfx_depth_visualizer.vert` | gfx | vertex | 330 | — | — | src/renderer/gfx.c, src/wrappers/shader.c |
 | `gfx_diffraction.frag` | gfx | fragment | 330 | aperture diffraction spikes — threshold the HDR source, gather along | — | gates.toml, scripts/diffraction_shape_check.py, scripts/test_hdr_mip_freshness_contract.py |
-| `gfx_dof_blur.frag` | gfx | fragment | 330 | DOF separable blur - weighted by circle of confusion | — | src/renderer/gfx/load.c |
-| `gfx_dof_coc.frag` | gfx | fragment | 330 | circle of confusion from depth for depth-of-field | — | src/renderer/gfx/load.c |
-| `gfx_dof_composite.frag` | gfx | fragment | 330 | DOF composite - blend original with blurred based on CoC | — | src/renderer/gfx/load.c |
-| `gfx_fog_vol_blend.frag` | gfx | fragment | 330 | volumetric fog blend - v0.3-M3 passthrough. | — | src/renderer/gfx/load.c |
+| `gfx_dof_blur.frag` | gfx | fragment | 330 | DOF separable blur - weighted by circle of confusion | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_dof_coc.frag` | gfx | fragment | 330 | circle of confusion from depth for depth-of-field | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_dof_composite.frag` | gfx | fragment | 330 | DOF composite - blend original with blurred based on CoC | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_fog_vol_blend.frag` | gfx | fragment | 330 | volumetric fog blend - v0.3-M3 passthrough. | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
 | `gfx_fog_vol_gen.frag` | gfx | fragment | 330 | volumetric fog generation - ray-march through height-based density | — | gates.toml, scripts/csm_contract_check.py, scripts/cubemap_geometry_check.py |
 | `gfx_fogsprite.frag` | gfx | fragment | 330 | CPU fog sprite fragment — radial soft falloff, fog tint. | — | src/renderer/gfx/weather.c |
 | `gfx_fogsprite.vert` | gfx | vertex | 330 | CPU fog sprite vertex — billboard corners computed on CPU. | — | src/renderer/gfx/weather.c |
 | `gfx_fxaa.frag` | gfx | fragment | 330 | — | — | sbom/gX.spdx.json, scripts/attribution_audit.py, scripts/sbom.py |
 | `gfx_godray_gen.frag` | gfx | fragment | 330 | god rays consume current-frame base color, never SSR's potentially stale mips. | — | scripts/godray_freshness_check.py, scripts/weather_godray_contract_check.py, src/renderer/gfx/load.c |
 | `gfx_gtao.frag` | gfx | fragment | 330 | v0.3-M2 - Ground-Truth Ambient Occlusion (Jimenez et al. 2016), | — | sbom/gX.spdx.json, scripts/attribution_audit.py, scripts/gtao_contract_check.py |
-| `gfx_gtao_accum.frag` | gfx | fragment | 330 | GTAO temporal accumulation (SSGI-Phase2 mirror, AO+depth history). | — | scripts/gtao_contract_check.py, src/renderer/gfx/load.c |
-| `gfx_hiz.frag` | gfx | fragment | 330 | SSR Hi-Z min-reduction chain. | — | scripts/test_ssr_hiz_route_contract.py, src/renderer/gfx/load.c |
+| `gfx_gtao_accum.frag` | gfx | fragment | 330 | GTAO temporal accumulation (SSGI-Phase2 mirror, AO+depth history). | — | scripts/gtao_contract_check.py, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
+| `gfx_hiz.frag` | gfx | fragment | 330 | SSR Hi-Z min-reduction chain. | — | scripts/test_rhi_boundary_contract.py, scripts/test_ssr_hiz_route_contract.py, src/renderer/gfx/load.c |
 | `gfx_ibl_brdf.frag` | gfx | fragment | 330 | split-sum BRDF integration LUT — independent gX implementation of | — | scripts/test_ibl_brdf_roughness_contract.py, src/renderer/gfx/load.c |
-| `gfx_ibl_irradiance.frag` | gfx | fragment | 330 | diffuse irradiance convolution — independent gX hemisphere | — | scripts/test_ibl_face_mapping.py, src/renderer/gfx/load.c |
-| `gfx_ibl_prefilter.frag` | gfx | fragment | 330 | roughness-prefiltered environment — independent gX GGX | — | scripts/test_ibl_face_mapping.py, src/renderer/gfx/load.c |
-| `gfx_interlace.frag` | gfx | fragment | 330 | — | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/load.c |
+| `gfx_ibl_irradiance.frag` | gfx | fragment | 330 | diffuse irradiance convolution — independent gX hemisphere | — | scripts/test_ibl_face_mapping.py, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
+| `gfx_ibl_prefilter.frag` | gfx | fragment | 330 | roughness-prefiltered environment — independent gX GGX | — | scripts/test_ibl_face_mapping.py, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
+| `gfx_interlace.frag` | gfx | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, scripts/test_shader_source_syntax.py, src/renderer/gfx/load.c |
 | `gfx_lensflare.frag` | gfx | fragment | 330 | procedural lens flare - bounded elements on the fixed sun->screen-center | — | gates.toml, scripts/lensflare_shape_check.py, scripts/test_hdr_mip_freshness_contract.py |
-| `gfx_luminance.frag` | gfx | fragment | 330 | v0.3-M1 - luminance downsample for auto-exposure. Renders the HDR | — | gates.toml, scripts/test_hdr_mip_freshness_contract.py, src/renderer/gfx/load.c |
+| `gfx_luminance.frag` | gfx | fragment | 330 | v0.3-M1 - luminance downsample for auto-exposure. Renders the HDR | — | gates.toml, scripts/test_hdr_mip_freshness_contract.py, scripts/test_rhi_boundary_contract.py |
 | `gfx_mirror_feedback.frag` | gfx | fragment | 330 | mirror feedback — fresh bounce to history with energy decay. | — | src/renderer/gfx/load.c |
-| `gfx_motionblur.frag` | gfx | fragment | 330 | screen-space motion blur from depth velocity | — | src/renderer/gfx/load.c |
-| `gfx_palette.frag` | gfx | fragment | 330 | — | — | src/renderer/gfx/load.c |
+| `gfx_motionblur.frag` | gfx | fragment | 330 | screen-space motion blur from depth velocity | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_palette.frag` | gfx | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
 | `gfx_particle.frag` | gfx | fragment | 430 | particle fragment shader - renders point sprites as soft circles. | — | src/renderer/gfx/particle.c |
 | `gfx_particle.vert` | gfx | vertex | 430 | particle vertex shader - reads position/color from SSBO binding 0. | — | src/renderer/gfx/particle.c |
 | `gfx_particle_update.glsl` | gfx | compute (glsl) | 430 | particle update compute shader — GL 4.3+ | — | src/renderer/gfx/particle.c |
@@ -77,12 +77,12 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `gfx_rtview.frag` | gfx | fragment | 330 | RT inspector — sample a debug texture with gain/bias so | — | src/renderer/gfx/load.c |
 | `gfx_splat.frag` | gfx | fragment | 330 | gaussian splat fragment — conic exponent falloff, hard discard. | — | src/renderer/gfx/splat.c |
 | `gfx_splat.vert` | gfx | vertex | 330 | gaussian splat vertex — anisotropic billboard from 2D eigen axes. | — | src/renderer/gfx/splat.c |
-| `gfx_ssao_blur.frag` | gfx | fragment | 330 | SSAO edge-aware blur — independent gX implementation. | — | src/renderer/gfx/load.c |
+| `gfx_ssao_blur.frag` | gfx | fragment | 330 | SSAO edge-aware blur — independent gX implementation. | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
 | `gfx_ssgi.frag` | gfx | fragment | 330 | v0.3-M4 - SSGI: screen-space global illumination via horizon-based | — | .sense_baseline.json, scripts/attribution_audit.py, scripts/ssgi_contract_check.py |
-| `gfx_ssgi_accum.frag` | gfx | fragment | 330 | v0.3-M4 Phase2 - SSGI temporal accumulation. Reprojects through | — | src/renderer/gfx/load.c |
-| `gfx_ssgi_blur.frag` | gfx | fragment | 330 | v0.3-M4 Phase2 - SSGI spatial denoise: depth-guided 8-tap blur. | — | src/renderer/gfx/load.c |
+| `gfx_ssgi_accum.frag` | gfx | fragment | 330 | v0.3-M4 Phase2 - SSGI temporal accumulation. Reprojects through | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_ssgi_blur.frag` | gfx | fragment | 330 | v0.3-M4 Phase2 - SSGI spatial denoise: depth-guided 8-tap blur. | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
 | `gfx_ssr.frag` | gfx | fragment | 330 | screen-space reflections - Hi-Z (min-reduced) ray march with | — | gates.toml, scripts/gfx_specular_occlusion_check.py, scripts/oracle_planar.py |
-| `gfx_taa_resolve.frag` | gfx | fragment | 330 | TAA (temporal anti-aliasing) resolve shader | — | scripts/test_planar_taa_contract.py, src/renderer/gfx/load.c |
+| `gfx_taa_resolve.frag` | gfx | fragment | 330 | TAA (temporal anti-aliasing) resolve shader | — | scripts/test_planar_taa_contract.py, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
 | `gfx_terrain_depth.frag` | gfx | fragment | 330 | Paper 2 spike — terrain depth march (G-buffer contract proof). | common/shadow.glsl | gates.toml, scripts/csm_contract_check.py, scripts/test_shadow_terrain_contract.py |
 | `gfx_terrain_velocity.frag` | gfx | fragment | 330 | Paper 2 spike 3 — camera-motion vectors for non-model pixels. | — | scripts/gtao_contract_check.py, src/renderer/gfx/load.c |
 | `gfx_tonemap.frag` | gfx | fragment | 330 | display transform — the only HDR→display boundary. Scene-linear input, | — | gates.toml, scripts/test_display_contract.py, scripts/test_hdr_mip_freshness_contract.py |
@@ -110,10 +110,10 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `postprocess/aberration.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/battle_transition.frag` | postprocess | fragment | 330 | retro JRPG-style battle transition shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/battle_transition2.frag` | postprocess | fragment | 330 | retro JRPG-style battle transition - screen shrinks and rotates with a feedback trail | — | src/renderer/postprocess/shader.c |
-| `postprocess/blur.frag` | postprocess | fragment | 330 | — | — | scripts/gui_pause_blur_check.py, src/gui/gui.c, src/gui/templates/templates.c |
+| `postprocess/blur.frag` | postprocess | fragment | 330 | — | — | scripts/gui_pause_blur_check.py, scripts/test_rhi_boundary_contract.py, src/gui/gui.c |
 | `postprocess/blur_gauss.frag` | postprocess | fragment | 330 | postprocess shader | — | scripts/postprocess_contract_check.py, scripts/test_postprocess_contract_check.py, src/renderer/postprocess/shader.c |
-| `postprocess/blur_h.frag` | postprocess | fragment | 330 | — | — | src/renderer/gfx/load.c, src/renderer/postprocess/shader.c |
-| `postprocess/blur_v.frag` | postprocess | fragment | 330 | postprocess shader - vertical Gaussian blur (9-tap) | — | src/renderer/gfx/load.c, src/renderer/postprocess/shader.c |
+| `postprocess/blur_h.frag` | postprocess | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `postprocess/blur_v.frag` | postprocess | fragment | 330 | postprocess shader - vertical Gaussian blur (9-tap) | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
 | `postprocess/celshade.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/chromakey.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/color_b.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/postprocess/shader.c |
@@ -156,20 +156,20 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `postprocess/geometry_warp.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/geometry_wave.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/lensflare.frag` | postprocess | fragment | 330 | postprocess shader | — | gates.toml, scripts/lensflare_shape_check.py, scripts/test_hdr_mip_freshness_contract.py |
-| `postprocess/mask.frag` | postprocess | fragment | 330 | postprocess shader | — | src/renderer/gfx/load.c, src/renderer/postprocess/shader.c |
+| `postprocess/mask.frag` | postprocess | fragment | 330 | postprocess shader | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
 | `postprocess/matrix2d.frag` | postprocess | fragment | 330 | — | — | src/renderer/postprocess/shader.c |
 | `postprocess/matrix3d.frag` | postprocess | fragment | 330 | — | — | src/renderer/postprocess/shader.c |
 | `postprocess/pixelation.frag` | postprocess | fragment | 330 | postprocess pixelation shader | — | src/renderer/postprocess/shader.c |
 | `postprocess/vignette.frag` | postprocess | fragment | 330 | postprocess vignette shader | — | src/renderer/postprocess/shader.c |
 | `raymarch.vert` | legacy/raymarch | vertex | 330 | — | — | scripts/gfx_raymarch_features.py, src/renderer/raymarch.c |
-| `raymarch_new.frag` | legacy/raymarch | fragment | 330 | NVIDIA otherwise expands nested SDF/refinement/shadow loops into huge programs. | common/sdf_basic.glsl, common/sdf_ops.glsl, common/sdf_deform.glsl, common/noise.glsl | gates.toml, scripts/gfx_raymarch_features.py, scripts/test_hybrid_camera_contract.py |
+| `raymarch_new.frag` | legacy/raymarch | fragment | 330 | NVIDIA otherwise expands nested SDF/refinement/shadow loops into huge programs. | common/sdf_basic.glsl, common/sdf_ops.glsl, common/sdf_deform.glsl, common/noise.glsl | gates.toml, scripts/gfx_raymarch_features.py, scripts/raymarch_reload_check.py |
 | `refractcube.frag` | core | fragment | 330 | — | — | src/resource/loaddefaults.c |
 | `row_fft_lab.comp` | core | compute | 430 | [ai: idea=GX-I122, reason="row-scanline FFT lab; one workgroup per scanline"] | — | src/renderer/analog/row_fft.c |
 | `sdfmag.frag` | core | fragment | 330 | — | — | src/gui/gui.c, src/gui/templates/templates.c |
 | `simple2.frag` | core | fragment | 330 | — | — | src/renderer/clock.c |
 | `simple2.vert` | core | vertex | 330 | — | — | src/renderer/clock.c |
 | `sky.frag` | legacy/raymarch | fragment | 330 | — | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/draw.c, src/wrappers/shader.c |
-| `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | gates.toml, scripts/test_fog_lut_contract.py, scripts/test_shader_source_syntax.py |
+| `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | gates.toml, scripts/test_fog_lut_contract.py, scripts/test_rhi_boundary_contract.py |
 | `standard.frag` | gfx | fragment | 330 | primary fragment shader - full PBR lighting body ported from gfx.frag | common/fog.glsl, common/shadow.glsl | gates.toml, scripts/bake_lightmap.py, scripts/compute_feature_check.py |
 | `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | gates.toml, scripts/gfx_obvious_audit.py, scripts/lightmap_check.py |
 | `vhs.frag` | analog | fragment | 330 | VHS combined shader - includes tape, machine, and format effect components | vhs_tape.frag, vhs_machine.frag, vhs_format.frag | src/common/shader_compiler.c, src/renderer/analog.c, src/renderer/analog.h |

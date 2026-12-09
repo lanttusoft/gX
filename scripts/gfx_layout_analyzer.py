@@ -710,7 +710,7 @@ def check_budget(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
+    parser.add_argument("--source", type=Path)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--format", choices=("markdown", "json", "both"),
                         default="both")
@@ -723,8 +723,13 @@ def main():
     parser.add_argument("--min-controls", type=int, default=250)
     args = parser.parse_args()
     try:
-        source = args.source.read_text(encoding="utf-8")
-        report = analyze_source(source, args.source)
+        if args.source is None:
+            source = default_source_text()
+            source_path = DEFAULT_SOURCE
+        else:
+            source = args.source.read_text(encoding="utf-8")
+            source_path = args.source
+        report = analyze_source(source, source_path)
         totals = report["totals"]
         if args.check:
             totals = check_report(report, args.min_panels,

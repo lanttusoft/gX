@@ -62,7 +62,7 @@ SOURCE_CONTRACTS = {
         "if (gX_GL.hasCompute)",
         "gX_RHI_SSBO_Bind(p->ssbo, 0)",
         "((gX_U32)(offset + count) + 63) / 64",
-        "GPU path unavailable (no compute)",
+        "Particles: GPU path unavailable — disabled",
     ),
     "src/renderer/gfx/oracle_gpu.c": (
         "gX_GL.hasCompute && gX_GL.hasSSBO",

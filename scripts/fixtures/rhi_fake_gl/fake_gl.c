@@ -153,6 +153,27 @@ void glBindSampler(GLuint unit, GLuint sampler)
     (void)unit; (void)sampler;
 }
 
+void glGenSamplers(GLsizei n, GLuint *samplers)
+{
+    if (n != 1 || !samplers) { set_error(GL_INVALID_VALUE); return; }
+    *samplers = 1;
+}
+
+void glDeleteSamplers(GLsizei n, const GLuint *samplers)
+{
+    (void)n; (void)samplers;
+}
+
+void glSamplerParameteri(GLuint sampler, GLenum pname, GLint param)
+{
+    (void)sampler; (void)pname; (void)param;
+}
+
+void glSamplerParameterf(GLuint sampler, GLenum pname, GLfloat param)
+{
+    (void)sampler; (void)pname; (void)param;
+}
+
 void glGenTextures(GLsizei n, GLuint *textures)
 {
     if (n != 1 || !textures) { set_error(GL_INVALID_VALUE); return; }

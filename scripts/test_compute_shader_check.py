@@ -48,7 +48,7 @@ layout(r32f, binding = 4) uniform writeonly image2D mask;
                           "gfx_particle_update.glsl", "row_fft_lab.comp"})
         self.assertIn("gX_RHI_DispatchCompute((gX_U32)tilesX",
                       compute.SOURCE_CONTRACTS["src/renderer/gfx/clusters.c"][-1])
-        self.assertIn("GPU path unavailable (no compute)",
+        self.assertIn("Particles: GPU path unavailable — disabled",
                       compute.SOURCE_CONTRACTS["src/renderer/gfx/particle.c"])
         self.assertIn("gX_RHI_DispatchCompute(fft->height, 1, 1)",
                       compute.SOURCE_CONTRACTS[

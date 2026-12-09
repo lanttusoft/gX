@@ -78,7 +78,7 @@ def main():
                 raise RuntimeError(
                     "bad shader produced no gl error code")
             fixture = json.loads(PRESET.read_text())
-            fixture["models"][0]["path"] = "resources/model/does_not_exist.glb"
+            fixture["models"][0]["path"] = "resources/model/does_not_exist.obj"
             broken = folder / "broken_model.json"
             broken.write_text(json.dumps(fixture))
             log = run_editor(audit.scene_env({

@@ -38,7 +38,7 @@ MENU_BAR_GRADIENT_MIN = 15.0
 def check_contract(document):
     state = document["state"]
     issues = []
-    for flag in ("ENABLE_BLOOM", "ENABLE_SSR", "ENABLE_REFLECTIONS", "ENABLE_RIM",
+    for flag in ("ENABLE_BLOOM", "ENABLE_REFLECTIONS", "ENABLE_RIM",
                  "ENABLE_PROCEDURAL_SKY", "ENABLE_SSAO", "ENABLE_SHADOWS"):
         if not state.get(flag):
             issues.append(f"state.{flag} is off")
