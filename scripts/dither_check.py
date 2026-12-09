@@ -31,8 +31,11 @@ def request(mode):
         "GX_T_DITHER_MODE": mode,
         "GX_T_DITHER_SEED": SEED,
         "GX_T_DITHER_ANIMATE": "0",
+        "GX_T_DITHER_STRENGTH": "4.0",
         "GX_T_TAA": "0",
-        "GX_T_FXAA": "0",
+        #ai: GX-I195 — FXAA is the final dither owner; without it the mode
+        #   hooks are inert and every arm is byte-identical.
+        "GX_T_FXAA": "1",
     }, clean=True)
 
 
@@ -71,7 +74,7 @@ def main():
     }
     requests["bayer_repeat"] = ("--showcase-minimal", request(MODES["bayer"]),
                                 SEED_ARGS)
-    pool = audit.CapturePool(jobs=4, raw_dir=OUT / "raw")
+    pool = audit.CapturePool(jobs=4, raw_dir=OUT / "raw", strict_export=True)
     shots = pool.capture_all(requests, shot_frame=180)
     missing = sorted(set(requests) - set(shots))
     if missing:

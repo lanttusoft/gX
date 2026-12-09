@@ -95,7 +95,7 @@ def main():
     requests_120 = {
         "pair_settled": ("--showcase-minimal", request(True, 120, 0, 0.9), SEED_ARGS),
     }
-    pool = audit.CapturePool(jobs=4, raw_dir=RAW)
+    pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
     shots = pool.capture_all(requests_180, shot_frame=180)
     shots.update(pool.capture_all(requests_120, shot_frame=120))
     requests = {**requests_180, **requests_120}

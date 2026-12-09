@@ -98,7 +98,7 @@ def main():
         "horizontal_phase": ("--showcase-minimal", request(MODES["horizontal"], phase="1"), SEED_ARGS),
         "horizontal_strength0": ("--showcase-minimal", request(MODES["horizontal"], strength="0"), SEED_ARGS),
     }
-    pool = audit.CapturePool(jobs=4, raw_dir=RAW)
+    pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
     shots = pool.capture_all(requests, shot_frame=180)
     missing = sorted(set(requests) - set(shots))
     if missing:
