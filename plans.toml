@@ -39,6 +39,7 @@ gates = [
     "reflection-regions",
     "gfx-post-reject",
     "postprocess",
+    "pp-routing",
     "gfx-preset-external",
     "gfx-ui-domains",
 ]

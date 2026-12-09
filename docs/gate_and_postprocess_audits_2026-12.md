@@ -85,7 +85,7 @@ The rejection witness landed first. Frame-scoped hooks reject motion-blur
 draw/copy and each DOF CoC/H/V/composite/copy stage; a post-effect final-canvas
 dump proves the rejected frame equals the effect-off frame, never the warm
 frame or partial scratch, and frame 21 matches a clean effect-on run. The gate
-is part of the admission lane, which is now 28 gates.
+is part of the admission lane, which is now 29 gates.
 
 ## 3. Gate harness, modes and certification
 
@@ -118,8 +118,8 @@ Mode conclusion:
 
 Coverage arithmetic: 224 registrations = 64 quick + 149 full-only + 10 tooling +
 1 compute; full selects 210 after three supersessions; full+compute+tooling is
-221; the standard admission lane is a 28-gate subset after `gfx-post-reject`
-and the PP transaction gate.
+222; the standard admission lane is a 29-gate subset after `gfx-post-reject`,
+the PP transaction and the PP routing transaction gate.
 A true `check-all` must add the focused Make-only steps, not just widen the
 manifest tier.
 

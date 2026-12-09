@@ -22,9 +22,9 @@ class PlanContractTests(unittest.TestCase):
         admission = gate_plan.expand(plans["plans"]["admission"], manifest)
         fast = gate_plan.expand(plans["plans"]["check-fast"], manifest)
         release = gate_plan.expand(plans["plans"]["release"], manifest)
-        self.assertEqual(len(admission), 28)
+        self.assertEqual(len(admission), 29)
         self.assertEqual(len(fast), 3)
-        self.assertEqual(len(release), 210)
+        self.assertEqual(len(release), 211)
         self.assertEqual(len(admission), len(set(admission)))
         self.assertTrue(set(admission) <= {gate["name"]
                                             for gate in manifest["gates"]})

@@ -67,10 +67,12 @@ static gX_I0 gX_RendererPostProcess_Probe_Routing(gX_I0)
     gX_U16 SavedHeight = maindata.renderHeight;
     gX_RenderTexture SavedCanvas = renderer.canvas;
     gX_RenderTexture SavedFeedback = renderer.feedback;
-    for (gX_U32 Case = 0; Case < 16; Case++)
+    for (gX_U32 Case = 0; Case < 17; Case++)
     {
-        gX_U32 Width = Case == 4 || Case == 15 ? 319 : 320;
-        gX_U32 Height = Case == 4 || Case == 15 ? 239 : 240;
+        gX_U32 Width = Case == 16 ? 961
+            : Case == 4 || Case == 15 ? 319 : 320;
+        gX_U32 Height = Case == 16 ? 601
+            : Case == 4 || Case == 15 ? 239 : 240;
         maindata.renderWidth = (gX_U16)Width;
         maindata.renderHeight = (gX_U16)Height;
         gX_Image Pattern = gX_Image_GenColor(Width, Height, (gX_Color){220, 40, 60, 255});
@@ -135,9 +137,26 @@ static gX_I0 gX_RendererPostProcess_Probe_Routing(gX_I0)
             gX_RendererPostProcess_Shader_Push(&Probe, gX_PP_COLOR_INVERT);
         }
         if (Case == 12) Probe.state.injectCanvasTint = (gX_Color){128, 255, 255, 255};
+        if (Case == 16)
+        {
+            Probe.state.inject = 0;
+            Probe.state.feedback = 0;
+            Probe.state.injectCanvas = 1;
+            Probe.texture.renderScale = 1.0f;
+            Probe.texture.renderScaleChanged = 1;
+            gX_RendererPostProcess_Shader_Push(&Probe, gX_PP_COLOR_INVERT);
+        }
         gX_RendererPostProcess_Update(&Probe);
         gX_RenderTexture Output = Case == 7 || Case == 8 || Case == 13
-            ? renderer.canvas : gX_RenderTexture_Load(480, 272);
+            ? renderer.canvas
+            : gX_RenderTexture_Load(Case == 16 ? Width : 480,
+                                    Case == 16 ? Height : 272);
+        if (Case == 16)
+        {
+            gX_Drawing_BeginTexture(Output);
+            gX_Drawing_ClearBG((gX_Color){255, 0, 255, 255});
+            gX_Drawing_EndTexture();
+        }
         gX_I8 Reference[64], Result[64];
         snprintf(Reference, sizeof(Reference), "case%u_input", Case);
         snprintf(Result, sizeof(Result), "case%u_output", Case);
@@ -145,7 +164,9 @@ static gX_I0 gX_RendererPostProcess_Probe_Routing(gX_I0)
         gX_U32 StartId = Probe.texture.start.texture.id;
         if (Case == 13) Probe.texture.start.texture.id = 0;
         gX_I32 BeforeDepth = gX_GL_State_GetDepth();
+        s_ppDrawReject = Case == 16;
         gX_RendererPostProcess_DrawTo(&Probe, &Output);
+        s_ppDrawReject = 0;
         gX_TraceLog(gX_LOG_NOTICE, "PP_ROUTING_SCOPE: case=%u before=%d after=%d",
             Case, BeforeDepth, gX_GL_State_GetDepth());
         Probe.texture.start.texture.id = StartId;

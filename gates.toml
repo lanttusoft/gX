@@ -1321,6 +1321,16 @@ cache = "content"
 inputs = ["scripts/gfx_pp_check.py", "scripts/test_gfx_pp_transaction_contract.py", "src/renderer/postprocess.c", "src/renderer/postprocess.h", "src/renderer/postprocess/schema.c", "src/renderer/postprocess/schema.h", "src/renderer/postprocess/shader.c", "src/renderer/postprocess/routing_probe.h", "src/tools/gfx/pp_panel.cpp"]
 description = "Chain presets change the frame, a bad shader reports through the error path, the gfx-view chain is live, a saved preset reloads an executable program, a rejected preset keeps the live chain, and the editor panel draws."
 
+[gate.pp-routing]
+script = "pp_routing_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/pp_routing_check.py", "src/renderer/postprocess.c", "src/renderer/postprocess.h", "src/renderer/postprocess/routing_probe.h", "src/renderer/postprocess/shader.c"]
+description = "Asymmetric PP routing at native and odd extents; a rejected 961x601 pass presents its accepted input, never the prefilled destination or an advanced scratch."
+
 [gate.background]
 script = "gfx_background_check.py"
 args = []

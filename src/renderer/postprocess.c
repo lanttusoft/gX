@@ -45,6 +45,10 @@
 #include "../rhi/rhi.h"
 #include "../rhi/gl_state.h"
 
+#ifndef GX_LEAN_RELEASE
+static gX_I1 s_ppDrawReject = 0;
+#endif
+
 #define gX_ENUMNAME_CASE(name,stri) \
     case name: return stri; break;
 
@@ -667,10 +671,24 @@ gX_I0 gX_RendererPostProcess_DrawTo(gX_RendererPostProcess *pp, gX_RenderTexture
                     gX_Shader_SetValue_TextureSlot(pp->shaders[i].shader,
                         pp->shaders[i].locFeedback, renderer.feedback.texture, 15);
                 }
-                gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)curW, (gX_F32)curH);
+                gX_I1 accepted = gX_Drawing_DrawScreenQuad(
+                    0, 0, (gX_F32)curW, (gX_F32)curH);
+#ifndef GX_LEAN_RELEASE
+                if (s_ppDrawReject) accepted = 0;
+#endif
             gX_Drawing_EndShader();
             gX_Drawing_BeginBlend(gX_BLEND_ALPHA);
             gX_Drawing_EndTexture();
+            if (!accepted)
+            {
+#ifndef GX_LEAN_RELEASE
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "PP_DRAW: iteration=%u rejected", iterations);
+#endif
+                gX_RendererPostProcess_Present(*Input, finalTarget);
+                gX_GL_State_Pop();
+                return;
+            }
             iterations++;
         }
     }
