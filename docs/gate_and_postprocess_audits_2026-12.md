@@ -3,7 +3,7 @@
 <!-- [ai: three GPT-6.2 Sol read-only audits; maintainer review pending.] -->
 
 Three read-only audits examined the postprocess stack, the sensitivity of the
-gate suite, and the gate harness/selection/certification path. They inspected
+gate suite, and the gate harness, selection and certification path. They inspected
 source, the manifest and retained evidence; they ran no GPU/display gates and
 changed no repository files. Measurements quoted below are retained-evidence or
 in-memory counterexamples unless marked otherwise.
