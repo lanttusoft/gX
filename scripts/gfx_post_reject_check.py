@@ -46,6 +46,8 @@ BASE = {
 }
 TOLERANCE = 1e-6
 EFFECT_FLOOR = 1e-5
+WIDTH = 640
+HEIGHT = 480
 
 
 def require(value, message):
@@ -70,7 +72,7 @@ def mean_abs_rgb(first, second):
     return float(np.abs(first[..., :3] - second[..., :3]).mean())
 
 
-def capture(root, name, extra):
+def capture(root, name, extra, width=WIDTH, height=HEIGHT):
     directory = root / name
     directory.mkdir(parents=True, exist_ok=True)
     with audit.engine_default_settings():
@@ -81,7 +83,7 @@ def capture(root, name, extra):
             **extra,
         }, clean=True)
         result = audit.run_scene(
-            "--showcase", environment, width=640, height=480,
+            "--showcase", environment, width=width, height=height,
             fps=60, timeout=180)
     require(result.returncode == 0,
             f"{name}: process failed ({result.returncode})\n"
@@ -99,7 +101,7 @@ def capture(root, name, extra):
     require(sorted(frames) == expected,
             f"{name}: expected present frames {expected}, got {sorted(frames)}")
     for frame, image in frames.items():
-        require(image.shape[:2] == (480, 640),
+        require(image.shape[:2] == (height, width),
                 f"{name}: frame {frame} extent {image.shape[1]}x"
                 f"{image.shape[0]}")
     return log, frames

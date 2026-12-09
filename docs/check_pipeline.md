@@ -35,8 +35,8 @@ filters remain available only without a plan. `check-plan-check` now verifies
 that the Make lanes use the named plans and that the legacy
 `CHECK_GPU_GATES`/`CHECK_FAST_GPU_GATES` variables mirror the plan membership.
 
-Current admission is the 28-gate `admission` plan; `release` expands to all
-210 non-superseded quick/full gates.
+Current admission is the 30-gate `admission` plan; `release` expands to all
+212 non-superseded quick/full gates.
 
 ## Run receipts
 

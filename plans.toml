@@ -40,6 +40,7 @@ gates = [
     "gfx-post-reject",
     "postprocess",
     "pp-routing",
+    "gfx-post-coverage",
     "gfx-preset-external",
     "gfx-ui-domains",
 ]

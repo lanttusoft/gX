@@ -141,6 +141,16 @@ requires = ["display"]
 inputs = ["scripts/gfx_post_reject_check.py", "scripts/test_gfx_post_reject_contract.py", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/dof.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fullscreen_pass.c", "src/renderer/gfx/fullscreen_pass.h"]
 description = "Rejected motion-blur draw/copy and DOF CoC/H/V/composite/copy stages retain the pre-effect frame, never the warm frame or partial scratch, and recover to the clean effect-on frame."
 
+[gate.gfx-post-coverage]
+script = "gfx_post_coverage_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/gfx_post_coverage_check.py", "scripts/test_gfx_post_coverage_contract.py", "scripts/gfx_post_reject_check.py", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/dof.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fullscreen_pass.c", "src/renderer/gfx/fullscreen_pass.h"]
+description = "Motion blur and DOF cover an odd 961x601 caller: final-canvas extent, bounded changed coverage and caller-alpha preservation."
+
 [gate.velocity-resize]
 script = "velocity_resize_check.py"
 args = []

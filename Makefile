@@ -1795,6 +1795,12 @@ gfx-post-reject-check: all
 	python3 -m unittest discover -s scripts -p test_gfx_post_reject_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_post_reject_check.py
 
+#ai: GX-I197 — odd caller extent, effect coverage and caller alpha.
+.PHONY: gfx-post-coverage-check
+gfx-post-coverage-check: all
+	python3 -m unittest discover -s scripts -p test_gfx_post_coverage_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_post_coverage_check.py
+
 #ai: G09 — repeated virtual resizes keep one live velocity tuple.
 .PHONY: velocity-resize-check
 velocity-resize-check: all
@@ -2174,7 +2180,7 @@ check-plan:
 check-plan-check:
 	python3 scripts/check_plan.py --check
 
-CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode,diffraction,reflection-alignment,reflection-suite,ssr-prebloom,optical-hdr,display-raw,fog-sky,led-cluster,reflection-regions,gfx-post-reject,postprocess,pp-routing,gfx-preset-external,gfx-ui-domains
+CHECK_GPU_GATES ?= console-cartridge,console-shell,console-osd,console-playback,console-ssaa,console-prism,console-ray1,console-particle,console-grain,gfx-editor-guide,gfx-editor-layout,gfx-scene-audit,gfx-scene-audit-live,texture-assets,gfx-color-decode,diffraction,reflection-alignment,reflection-suite,ssr-prebloom,optical-hdr,display-raw,fog-sky,led-cluster,reflection-regions,gfx-post-reject,gfx-post-coverage,postprocess,pp-routing,gfx-preset-external,gfx-ui-domains
 
 check-gpu: all
 	@echo "== [gX CI] GPU gate lane =="
