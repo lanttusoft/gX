@@ -66,6 +66,48 @@ class ScratchRunTests(unittest.TestCase):
         self.assertTrue(sentinel.is_file())
 
 
+#ai: GX-I195 — export provenance must name the requested/rendered frame,
+#   extent and current file; a bare filename is not enough.
+class ExportRecordTests(unittest.TestCase):
+    RECORD = ("SCREENSHOT_EXPORT: requested=20 rendered=20 stage=final "
+              "path=/tmp/opencode/shot/gXss_1.png size=640x480 accepted=1 "
+              "ready=1 slow=0")
+
+    def test_matching_record_is_accepted(self):
+        ok, reason = audit_common.verify_export_record(
+            self.RECORD, requested=20, width=640, height=480,
+            path="/tmp/other/gXss_1.png")
+        self.assertTrue(ok, reason)
+
+    def test_missing_or_rejected_record_fails(self):
+        ok, _ = audit_common.verify_export_record("", requested=20)
+        self.assertFalse(ok)
+        ok, _ = audit_common.verify_export_record(
+            self.RECORD.replace("accepted=1", "accepted=0"), requested=20)
+        self.assertFalse(ok)
+
+    def test_frame_extent_and_path_must_match(self):
+        base = {"requested": 20, "width": 640, "height": 480,
+                "path": "/tmp/other/gXss_1.png"}
+        for override in (
+                {"requested": 19},
+                {"width": 1024},
+                {"height": 768},
+                {"path": "/tmp/other/other.png"}):
+            kwargs = dict(base)
+            kwargs.update(override)
+            with self.subTest(override=override):
+                ok, _ = audit_common.verify_export_record(
+                    self.RECORD, **kwargs)
+                self.assertFalse(ok)
+
+    def test_deferred_frame_is_rejected(self):
+        ok, reason = audit_common.verify_export_record(
+            self.RECORD.replace("rendered=20", "rendered=21"), requested=20)
+        self.assertFalse(ok)
+        self.assertIn("rendered", reason)
+
+
 #ai: GX-I195 — a clean scene environment stays authoritative through run_scene.
 #ai: GX-I195 — matrix/temporal runs get distinct directories under the base.
 class FreshOutputRootTests(unittest.TestCase):

@@ -120,7 +120,7 @@ extern gX_I32 exitKey;
 gX_I0 gX_ExitKey_Set(gX_I32 key);
 
 // Screenshot
-gX_I0 gX_TakeScreenShot(const gX_I8 *path);
+gX_I1 gX_TakeScreenShot(const gX_I8 *path);
 
 #ifdef __cplusplus
 }

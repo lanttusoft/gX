@@ -197,12 +197,20 @@ static gX_I0 gX_MakeParentDirs(const gX_I8 *path)
     }
 }
 
-gX_I0 gX_TakeScreenShot(const gX_I8 *fileName) {
+gX_I1 gX_TakeScreenShot(const gX_I8 *fileName) {
     Image img = LoadImageFromScreen();
     gX_MakeParentDirs(fileName);
-    if (!ExportImage(img, fileName))
+    gX_I1 exported = ExportImage(img, fileName) ? 1 : 0;
+    if (!exported)
     {
         gX_TraceLog_WRAPPERS(gX_LOG_WARNING, "Screenshot: export failed for %s", fileName ? fileName : (const gX_I8 *)"(null)");
     }
+    else
+    {
+        gX_TraceLog_WRAPPERS(gX_LOG_NOTICE,
+            "SCREENSHOT_FILE: path=%s size=%dx%d accepted=1",
+            fileName, img.width, img.height);
+    }
     UnloadImage(img);
+    return exported;
 }

@@ -491,6 +491,34 @@ def _fingerprint(scene, env, width, height, fps, shot_frame, extra_args=(), bina
     return digest[:16]
 
 
+#ai: GX-I195 — consume the producer's export record instead of trusting a
+#   filename or mtime. Requested and rendered frames must match.
+EXPORT_RE = re.compile(
+    r"SCREENSHOT_EXPORT: requested=(\d+) rendered=(\d+) stage=(\w+) "
+    r"path=(\S+) size=(\d+)x(\d+) accepted=(\d+) ready=(\d) slow=(\d)")
+
+
+def verify_export_record(log, requested=None, width=None, height=None,
+                         path=None):
+    matches = EXPORT_RE.findall(log or "")
+    if not matches:
+        return False, "screenshot export record missing"
+    req, rendered, stage, record_path, record_w, record_h, accepted, ready, slow =         matches[-1]
+    if accepted != "1":
+        return False, "screenshot export was rejected"
+    if requested is not None and int(req) != int(requested):
+        return False, f"export requested frame {req} != {requested}"
+    if int(rendered) != int(req):
+        return False, f"export rendered frame {rendered} != requested {req}"
+    if width is not None and int(record_w) != int(width):
+        return False, f"export width {record_w} != {width}"
+    if height is not None and int(record_h) != int(height):
+        return False, f"export height {record_h} != {height}"
+    if path is not None and Path(record_path).name != Path(path).name:
+        return False, f"export path {record_path} != {path}"
+    return True, ""
+
+
 class CapturePool:
     """Deterministic scene captures in parallel, one private dir per probe.
 
@@ -501,13 +529,14 @@ class CapturePool:
 
     #ai: keep profile selection local to the pool rather than changing module globals.
     def __init__(self, jobs=4, raw_dir=None, timeout=DEFAULT_TIMEOUT, cache=False,
-                 binary=None):
+                 binary=None, strict_export=False):
         self.jobs = max(1, int(jobs))
         self.raw_dir = Path(raw_dir or (SCRATCH / "audit_raw"))
         self.raw_dir.mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
         self.cache = cache
         self.binary = Path(binary) if binary is not None else None
+        self.strict_export = strict_export
 
     def _cached(self, key, fingerprint):
         sidecar = self.raw_dir / f"{key}.json"
@@ -532,10 +561,17 @@ class CapturePool:
         for _ in range(retries + 1):
             private = Path(tempfile.mkdtemp(prefix=f"{key}_", dir=self.raw_dir))
             try:
-                run_scene(scene, env, binary=self.binary, width=width, height=height, fps=fps,
-                          shot_frame=shot_frame, screenshot_dir=private,
-                          timeout=self.timeout, extra_args=extra_args)
+                result = run_scene(
+                    scene, env, binary=self.binary, width=width, height=height,
+                    fps=fps, shot_frame=shot_frame, screenshot_dir=private,
+                    timeout=self.timeout, extra_args=extra_args)
                 shot = newest_shot(private)
+                if self.strict_export:
+                    accepted, reason = verify_export_record(
+                        result.stdout, requested=shot_frame, width=width,
+                        height=height, path=shot)
+                    if not accepted:
+                        continue
                 if shot:
                     shutil.copyfile(shot, destination)
                     (self.raw_dir / f"{key}.json").write_text(

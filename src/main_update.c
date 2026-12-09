@@ -330,6 +330,11 @@ gX_I32 gX_MainData_Update_After(gX_I0) {
         }
     }
 
+    //ai: GX-I195 — export provenance; consumers require the current frame,
+    //   stage, path and extent rather than selecting a filename by mtime.
+    gX_U64 screenshotRequested = 0;
+    gX_I1 screenshotReady = 0;
+    gX_I1 screenshotSlow = 0;
     //opencode: --ai-screenshot-final / --ai-screenshot-after N — capture the
     //   previously presented frame and exit (capture runs in the UPDATE phase
     //   so the backbuffer is intact; mid-pipeline reads give a white frame)
@@ -434,6 +439,9 @@ gX_I32 gX_MainData_Update_After(gX_I0) {
             || maindata.frameCount >= target + 900) {
             gX_TraceLog(gX_LOG_INFO, "AI_SCREENSHOT: capturing at frame %llu (ready=%d readyFrame=%llu slow=%d)",
                 maindata.frameCount, modelsReady, (unsigned long long)s_readyFrame, slowEscape);
+            screenshotRequested = target;
+            screenshotReady = modelsReady;
+            screenshotSlow = slowEscape;
             maindata.screenshot = true;
             maindata.loop = false;
         }
@@ -442,7 +450,15 @@ gX_I32 gX_MainData_Update_After(gX_I0) {
     if (maindata.screenshot) {
         gX_TextLine1024 text;
         gX_Text_ScreenshotEx(text, sizeof(text));
-        gX_TakeScreenShot(text);
+        gX_I1 exported = gX_TakeScreenShot(text);
+        gX_TraceLog(gX_LOG_NOTICE,
+            "SCREENSHOT_EXPORT: requested=%llu rendered=%llu stage=%s "
+            "path=%s size=%dx%d accepted=%d ready=%d slow=%d",
+            (unsigned long long)screenshotRequested,
+            (unsigned long long)maindata.frameCount,
+            arguments.hasAiScreenshotAfter ? "after" : "final", text,
+            gX_GetRenderWidth(), gX_GetRenderHeight(), exported,
+            screenshotReady, screenshotSlow);
         maindata.screenshot = false;
     }
     

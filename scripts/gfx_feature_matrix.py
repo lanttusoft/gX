@@ -197,7 +197,7 @@ def capture_profile_jobs(capture_jobs, jobs, shot_frame, binary):
         requests[key] = (scene, launch_environment(env), ENGINE_SEED)
         destination_for_key[key] = destination
     pool = audit.CapturePool(jobs=jobs, raw_dir=CAPTURE_DIR, timeout=TIMEOUT,
-                             binary=binary)
+                             binary=binary, strict_export=True)
     shots = pool.capture_all(requests, width=MATRIX_WIDTH, height=MATRIX_HEIGHT,
                              fps=MATRIX_FPS, shot_frame=shot_frame)
     results = {}
@@ -214,7 +214,7 @@ def capture_profile_jobs(capture_jobs, jobs, shot_frame, binary):
 def capture_one(scene, env, destination, shot_frame, binary=None):
     key = os.path.splitext(os.path.basename(destination))[0] + "_retry"
     pool = audit.CapturePool(jobs=1, raw_dir=CAPTURE_DIR, timeout=TIMEOUT,
-                             binary=binary)
+                             binary=binary, strict_export=True)
     shots = pool.capture_all(
         {key: (scene, launch_environment(env), ENGINE_SEED)},
                              width=MATRIX_WIDTH,

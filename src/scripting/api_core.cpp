@@ -53,7 +53,7 @@
 //   reaches raylib's raymath through an extern "C" block — a C++ translation
 //   unit must not include it (see src/tools/gfx/gfx_editor.cpp's note). Only
 //   the one symbol is needed here.
-extern "C" gX_I0 gX_TakeScreenShot(const gX_I8 *path);
+extern "C" gX_I1 gX_TakeScreenShot(const gX_I8 *path);
 
 #define AS_CHECK(r) do { if (r < 0) \
     gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "AS registration failed (code %d)", r); \
