@@ -22,6 +22,7 @@
 #       --random-vantages 3 --seed 314159
 import os
 import argparse
+import hashlib
 import random
 import shutil
 import sys
@@ -513,7 +514,15 @@ def main():
             if custom_off:
                 schedule(p0, scene, off_env, f"{case_name}_off", binary)
             else:
-                sharedKey = (scene, view_name, lightMarkers, sunFacing, binary)
+                #ai: GX-I200 — reuse a control only for the complete request;
+                #    custom fixture_base rows must not share another camera/
+                #    SSAO/fog control.
+                controlRequest = {**rowBase, **view_env}
+                controlKey = hashlib.sha1(
+                    json.dumps(sorted(controlRequest.items()), sort_keys=True)
+                    .encode()).hexdigest()[:8]
+                sharedKey = (scene, view_name, lightMarkers, sunFacing,
+                             binary, controlKey)
                 if sharedKey not in shared:
                     controlName = scene.replace("-", "_")
                     if binary == particle_binary:
@@ -524,6 +533,7 @@ def main():
                         controlName += "_sun"
                     if view_name != "base":
                         controlName += "_" + view_name
+                    controlName += "_" + controlKey
                     pshared = os.path.join(OUT, f"_control_{controlName}.png")
                     schedule(pshared, scene,
                         {**rowBase, **view_env}, f"control_{controlName}", binary)
