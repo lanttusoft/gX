@@ -5,6 +5,23 @@
 `make check` is still the admission target; these tools are report-only and do
 not remove, cache or reorder gates.
 
+## Developer changed lane
+
+```bash
+make check-changed BASE=HEAD TIER=quick
+make check-changed BASE=origin/main AUDIT_JOBS=2
+```
+
+`check-changed` runs the CPU contracts plus the gates affected by paths changed
+since an explicit merge base. It is **developer-only and partial**: it is never
+admission or platinum evidence. Committed, staged and unstaged paths are
+collected separately; untracked files are excluded by default so local presets
+and screenshots do not select the render matrix. Set
+`CHECK_CHANGED_UNTRACKED=1` to include them, `CHECK_CHANGED_CACHE=0` to force a
+fresh gate run, and `GATE_EVIDENCE=...` for an observational stamp. A shared
+harness change or an unmapped build input still selects the conservative full
+set.
+
 ## Inventory
 
 ```bash

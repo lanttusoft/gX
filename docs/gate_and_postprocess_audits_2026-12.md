@@ -118,6 +118,8 @@ satisfy an automated certificate token.
 3. Postprocess transaction/coverage/history hardening gates.
 4. Robust changed-path planner and `check-changed`.
 5. Versioned run receipts, immutable strict plans and certificate binding.
+   The changed-path planner and `check-changed` developer lane landed at
+   `7891560`; they are explicitly partial and not admission evidence.
 6. Shadow/temporal/GUI/display identity gates and quality calibration.
 
 ## Evidence limits
