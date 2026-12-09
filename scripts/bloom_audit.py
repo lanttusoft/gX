@@ -94,13 +94,13 @@ def requests_for(families):
             {**BASE, "GX_T_BLOOMEXPOSURE": value})
     for value in ("0", "1"):
         add("composite", f"vignette_{value}", SHOWCASE,
-            {**BASE, "GX_T_VIGNETTE": value})
+            {**BASE, "GX_T_NEUTRAL": "0", "GX_T_VIGNETTE": value})
     for value in ("0", "2"):
         add("composite", f"saturation_{value}", SHOWCASE,
-            {**BASE, "GX_T_BLOOMSAT": value})
+            {**BASE, "GX_T_NEUTRAL": "0", "GX_T_BLOOMSAT": value})
     for value in ("0.5", "2"):
         add("composite", f"contrast_{value}", SHOWCASE,
-            {**BASE, "GX_T_BLOOMCONTRAST": value})
+            {**BASE, "GX_T_NEUTRAL": "0", "GX_T_BLOOMCONTRAST": value})
     add("tonemap", "tonemap_off", SHOWCASE, {**BASE, "GX_T_TONEMAP": "0"})
     add("tonemap", "tonemap_aces", SHOWCASE, {**BASE, "GX_TONEMAP_OP": "aces"})
     add("tonemap", "tonemap_agx", SHOWCASE, {**BASE, "GX_TONEMAP_OP": "agx"})
@@ -389,7 +389,7 @@ def main():
     print(f"bloom audit: {len(families)} families, {len(requests)} captures, "
           f"{args.jobs} workers, 1024x768@60")
     pool = audit.CapturePool(jobs=args.jobs, raw_dir=Path(args.output) / "raw",
-                             cache=args.cache)
+                             cache=args.cache, strict_export=True)
     with audit.settings_preserved():
         shots = pool.capture_all(requests)
     if len(shots) != len(requests):

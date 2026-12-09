@@ -335,6 +335,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         const gX_I8 *rawHook = getenv("GX_RAW_OUTPUT");
         if (rawHook && rawHook[0])
             gfx->state.ENABLE_RAW_OUTPUT = (gX_I1)atoi((const char *)rawHook);
+        //ai: GX-I195 — composite grading probes need the non-Neutral display
+        //   transform; Neutral deliberately skips vignette/grading.
+        const gX_I8 *neutralHook = getenv("GX_T_NEUTRAL");
+        if (neutralHook && neutralHook[0])
+            gfx->state.ENABLE_NEUTRAL_DISPLAY =
+                (gX_I1)atoi((const char *)neutralHook);
         //ai: deterministic LED-cluster A/B hook for the cluster gate.
         const gX_I8 *ledHook = getenv("GX_T_LEDCLUSTER");
         if (ledHook && ledHook[0])
