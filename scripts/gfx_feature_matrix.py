@@ -68,7 +68,7 @@ PACKS = {
 QUICK_ROWS = ["bloom", "ssr", "dof", "taa", "motionblur"]
 LIGHT_MARKER_ROWS = {"shadows", "fog", "pointshadows", "cookies",
                      "godray", "lensflare"}
-SUN_VIEW_ROWS = {"fog", "godray", "lensflare"}
+SUN_VIEW_ROWS = {"fog", "lensflare"}
 
 BASE_OFF = {
     "GX_T_BLOOM": "0", "GX_T_SSAO": "0", "GX_T_SHADOWS": "0",
@@ -263,6 +263,18 @@ def fixture_base(name):
         environment["GX_CAM_DIST"] = "6"
     if name == "fogsprite":
         environment["GX_CAM_DIST"] = "6"
+    if name == "lensflare":
+        #ai: GX-I200 — stage the encoded display target like the optical gate;
+        #    an unencoded LDR target is intentionally skipped by the flare.
+        environment["GX_T_SSAO"] = "1"
+    if name == "godray":
+        #ai: GX-I200 — god rays are HDR-domain; hold neutral HDR staging on
+        #    both arms like optical_hdr_check's STAGED_BASE, and use the
+        #    scene's proven default camera.
+        environment["GX_T_SSAO"] = "1"
+        environment["GX_CAM_YAW"] = "45"
+        environment["GX_CAM_DIST"] = "9"
+        environment["GX_T_FOG"] = "0"
     return environment
 
 
@@ -482,9 +494,15 @@ def main():
         lightMarkers = name in LIGHT_MARKER_ROWS
         sunFacing = name in SUN_VIEW_ROWS
         rowViews = sunViews if sunFacing else views
+        if name == "lensflare":
+            #ai: GX-I200 — the proven on-screen flare pose from optical_hdr_check.
+            rowViews = [("base", {"GX_CAM_YAW": "45", "GX_CAM_PITCH": "-15",
+                                  "GX_CAM_DIST": "9", "GX_CAM_FOV": "45"})]
         rowBase = {"GX_SETTINGS_PATH": settings_path,
                    **fixture_base(name),
                    **({"GX_T_LIGHT_MARKERS": "1"} if lightMarkers else {})}
+        if name == "lensflare":
+            rowBase["GX_T_FOG"] = "0"
         for view_name, view_env in rowViews:
             suffix = "" if view_name == "base" else f"_{view_name}"
             case_name = f"{name}{suffix}"

@@ -36,7 +36,7 @@ class requires it because the matrix is not green.
 
 | Gate | Current evidence | Next focused slice |
 |---|---|---|
-| `matrix` godray/lensflare | both rows report no effect with the current yaw-45/pitch-0 sun-facing base | pin a proven in-frame sun pose and assert the god-ray/flare admission trace before changing floors |
+| `matrix` godray/lensflare | god ray now passes with neutral HDR staging and the scene-default camera. Lens flare is admitted on-screen at the optical pose, but the sun is at the lower edge and the shader produces no visible flare (occluded/no-positive). | find an unoccluded on-screen sun pose and measure a positive flare image before changing any floor |
 | `editor-host` | console resize parity 39.5-41.9; target sizes match, image brightness differs; fixed exposure did not help | isolate TAA, then DOF/motion blur; record Present outcome and TAA acceptance across resize |
 | `gui-pause-blur` | 4/5 rows, failed row not retained | retain the failed row, theme, geometry and three frames before changing any check |
 | `water` | seed/HUD/repeatability and extent scaling now pass; below-torus object reflection is 3.69 against the 8.0 floor | build a new positive object-reflection fixture; keep the sky control |
