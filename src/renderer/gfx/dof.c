@@ -55,9 +55,19 @@
 #include "../../rhi/batch.h"
 //opencode: hunt - implicit-decl sweep
 //opencode: hunt - implicit-decl sweep (FBO forensics decls)
+//ai: GX-I198 — frame-scoped stage rejection hooks for postprocess ownership.
+static gX_I1 Dof_RejectFrame(const gX_I8 *name)
+{
+    const gX_I8 *hook = getenv((const char *)name);
+    if (!hook) return 0;
+    return maindata.frameCount == (gX_U64)strtoull((const char *)hook, NULL, 10);
+}
+
 //opencode: Step 3 — one directional blur (was 2 near-identical H/V blocks
 //   differing only in src/dir). Quad + res follow the DST size.
-static gX_I1 Dof_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Texture srcTex, gX_F32v2 dir, gX_F32v2 res, gX_F32 scaledRadius)
+static gX_I1 Dof_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT,
+    gX_Texture srcTex, gX_F32v2 dir, gX_F32v2 res, gX_F32 scaledRadius,
+    const gX_I8 *stage, const gX_I8 *rejectHook)
 {
     gX_F32 w = (gX_F32)dstRT->texture.width;
     gX_F32 h = (gX_F32)dstRT->texture.height;
@@ -71,6 +81,11 @@ static gX_I1 Dof_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Textu
         gX_Shader_SetValue_Float(bs, gfx->dof.blurMaxRadiusLoc, scaledRadius);
         gX_I1 accepted = gX_RendererGFX_Fullscreen_Draw(0, 0, w, h);
     gX_RendererGFX_Fullscreen_End();
+    if (accepted && Dof_RejectFrame(rejectHook)) {
+        accepted = 0;
+        gX_TraceLog_GFX(gX_LOG_NOTICE, "DOF: frame=%llu %s rejected",
+            (unsigned long long)maindata.frameCount, (const char *)stage);
+    }
     return accepted;
 }
 
@@ -210,6 +225,12 @@ gX_I0 gX_RendererGFX_DOF_Draw(gX_RendererGFX *gfx)
         gX_I1 cocAccepted = gX_RendererGFX_Fullscreen_Draw(
             0, 0, res.x, res.y);
     gX_RendererGFX_Fullscreen_End();
+    if (cocAccepted && Dof_RejectFrame(
+            (const gX_I8 *)"GX_T_DOF_COC_REJECT_FRAME")) {
+        cocAccepted = 0;
+        gX_TraceLog_GFX(gX_LOG_NOTICE, "DOF: frame=%llu coc rejected",
+            (unsigned long long)maindata.frameCount);
+    }
     if (!cocAccepted) {
         GX_PROFILE_ZONE_END("gfx:dof");
         return;
@@ -217,12 +238,14 @@ gX_I0 gX_RendererGFX_DOF_Draw(gX_RendererGFX *gfx)
 
     // 2. Blur H: color + CoC -> ping
     gX_I1 blurHAccepted = Dof_BlurPass(gfx, &gfx->dof.blurPing.wrapper.rt,
-        dofSrc->texture, (gX_F32v2){1.0f, 0.0f}, blurRes, scaledRadius);
+        dofSrc->texture, (gX_F32v2){1.0f, 0.0f}, blurRes, scaledRadius,
+        (const gX_I8 *)"blurh", (const gX_I8 *)"GX_T_DOF_BLURH_REJECT_FRAME");
 
     // 3. Blur V: ping + CoC -> blurMap
     gX_I1 blurVAcapted = Dof_BlurPass(gfx, &gfx->dof.blurMap.wrapper.rt,
         gfx->dof.blurPing.wrapper.rt.texture, (gX_F32v2){0.0f, -1.0f},
-        blurRes, scaledRadius);
+        blurRes, scaledRadius,
+        (const gX_I8 *)"blurv", (const gX_I8 *)"GX_T_DOF_BLURV_REJECT_FRAME");
     if (!blurHAccepted || !blurVAcapted) {
         GX_PROFILE_ZONE_END("gfx:dof");
         return;
@@ -241,6 +264,12 @@ gX_I0 gX_RendererGFX_DOF_Draw(gX_RendererGFX *gfx)
         gX_I1 compAccepted = gX_RendererGFX_Fullscreen_Draw(
             0, 0, res.x, res.y);
     gX_RendererGFX_Fullscreen_End();
+    if (compAccepted && Dof_RejectFrame(
+            (const gX_I8 *)"GX_T_DOF_COMPOSITE_REJECT_FRAME")) {
+        compAccepted = 0;
+        gX_TraceLog_GFX(gX_LOG_NOTICE, "DOF: frame=%llu composite rejected",
+            (unsigned long long)maindata.frameCount);
+    }
     if (!compAccepted) {
         GX_PROFILE_ZONE_END("gfx:dof");
         return;
@@ -254,17 +283,22 @@ gX_I0 gX_RendererGFX_DOF_Draw(gX_RendererGFX *gfx)
         gX_RenderTexture *dofOut = gfx->common.compositeTarget ? gfx->common.compositeTarget : &renderer.canvas;
         //opencode: raw FBO copy preserves the same HDR/LDR transfer as the
         //   presentation blit; a texture-draw copy applies a different path.
-        gX_Batch_Flush();
-        gX_RHI_BindReadFBO(compositeRT->id);
-        gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-        gX_RHI_BindDrawFBO(dofOut->id);
-        gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-        gX_RHI_Blit(compositeRT->id, dofOut->id,
-            0, 0, compositeRT->texture.width, compositeRT->texture.height,
-            0, 0, dofOut->texture.width, dofOut->texture.height,
-            gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-        gX_RHI_UnbindReadFBO();
-        gX_RHI_UnbindDrawFBO();
+        if (Dof_RejectFrame((const gX_I8 *)"GX_T_DOF_COPY_REJECT_FRAME")) {
+            gX_TraceLog_GFX(gX_LOG_NOTICE, "DOF: frame=%llu copy rejected",
+                (unsigned long long)maindata.frameCount);
+        } else {
+            gX_Batch_Flush();
+            gX_RHI_BindReadFBO(compositeRT->id);
+            gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_BindDrawFBO(dofOut->id);
+            gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+            gX_RHI_Blit(compositeRT->id, dofOut->id,
+                0, 0, compositeRT->texture.width, compositeRT->texture.height,
+                0, 0, dofOut->texture.width, dofOut->texture.height,
+                gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+            gX_RHI_UnbindReadFBO();
+            gX_RHI_UnbindDrawFBO();
+        }
     }
 
     if (getenv("GX_DOF_TEX_STATS") && maindata.frameCount >= 30) {

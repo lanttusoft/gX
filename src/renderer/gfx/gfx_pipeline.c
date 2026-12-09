@@ -2659,6 +2659,14 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     Pass_RunRange(gfx, outputRT, PASS_CONTACT, PASS_COUNT);
     gX_RendererGFX_Profile_StageEnd(gfx->profile, GX_GFX_PROFILE_OVERLAYS);
 
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I198 — final-canvas witness after the post-blit chain; the
+    //    present dump runs before motion blur and DOF publish.
+    if (getenv("GX_T_POSTFX_DUMP"))
+        Pass_Dump_RtViewTarget((const gX_I8 *)"postfx",
+            outputRT ? outputRT : &renderer.canvas, 0);
+#endif
+
     gX_RHI_BufferAudit_EndFrame();
 
 

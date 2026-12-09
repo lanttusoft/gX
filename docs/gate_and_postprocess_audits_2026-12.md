@@ -66,7 +66,7 @@ retry/shared OFF capture provenance, and changed-selection omissions.
 Proposed hardening family:
 
 - `gfx-post-coverage-check`
-- `gfx-post-reject-check`
+- `gfx-post-reject-check` (landed)
 - `gfx-pp-transaction-check`
 - `gfx-history-reject-check`
 - `gfx-shader-interface-readback-check`
@@ -75,6 +75,12 @@ Proposed hardening family:
 
 Each should feed a known-good and a synthetic-bad result through the same
 function that decides the gate verdict.
+
+The rejection witness landed first. Frame-scoped hooks reject motion-blur
+draw/copy and each DOF CoC/H/V/composite/copy stage; a post-effect final-canvas
+dump proves the rejected frame equals the effect-off frame, never the warm
+frame or partial scratch, and frame 21 matches a clean effect-on run. The gate
+is part of the admission lane, which is now 27 gates.
 
 ## 3. Gate harness, modes and certification
 
@@ -100,10 +106,11 @@ Mode conclusion:
   receipts exist.
 - `ONLY`/`SKIP`/partial runs never satisfy admission or platinum evidence.
 
-Coverage arithmetic: 223 registrations = 64 quick + 148 full-only + 10 tooling +
-1 compute; full selects 209 after three supersessions; full+compute+tooling is
-220; the standard admission lane is a 26-gate subset. A true `check-all` must
-add the focused Make-only steps, not just widen the manifest tier.
+Coverage arithmetic: 224 registrations = 64 quick + 149 full-only + 10 tooling +
+1 compute; full selects 210 after three supersessions; full+compute+tooling is
+221; the standard admission lane is a 27-gate subset after `gfx-post-reject`.
+A true `check-all` must add the focused Make-only steps, not just widen the
+manifest tier.
 
 Parameters should be explicit: `BASE`, `TIER`, `JOBS`, `CACHE`, `ONLY`, `SKIP`,
 `EVIDENCE`, `TIMEOUT`, `FAIL_FAST`. Strict lanes reject filters and cache; a
@@ -114,7 +121,7 @@ satisfy an automated certificate token.
 
 1. Verdict integrity and typed skips (landed `7ba8c76`).
 2. Finish MB/DOF coverage, rejection and route witnesses (started `9438743`,
-   `c99f934`).
+   `c99f934`; rejection witness landed with `gfx-post-reject`).
 3. Postprocess transaction/coverage/history hardening gates.
 4. Robust changed-path planner and `check-changed`.
 5. Versioned run receipts, immutable strict plans and certificate binding.

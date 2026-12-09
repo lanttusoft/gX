@@ -127,6 +127,16 @@ cache = "content"
 requires = ["display"]
 description = "Rejected tonemap and FXAA draws must not publish a fresh display; the tonemap-reject arm requires HDR and LDR both loaded before the HDR display is cleared, and a rejected FXAA draw retains the pre-FXAA source."
 
+[gate.gfx-post-reject]
+script = "gfx_post_reject_check.py"
+args = []
+tier = ["full"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/gfx_post_reject_check.py", "scripts/test_gfx_post_reject_contract.py", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/dof.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fullscreen_pass.c", "src/renderer/gfx/fullscreen_pass.h"]
+description = "Rejected motion-blur draw/copy and DOF CoC/H/V/composite/copy stages retain the pre-effect frame, never the warm frame or partial scratch, and recover to the clean effect-on frame."
+
 [gate.velocity-resize]
 script = "velocity_resize_check.py"
 args = []

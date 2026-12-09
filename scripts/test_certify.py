@@ -46,8 +46,9 @@ class CertifyTests(unittest.TestCase):
         #    contact-freshness join the full tier; rhi-compute and rhi-gles
         #    join it too.
         #ai: GX-I108/GX-I111 — the sampler witness, raymarch reload and core
-        #    GFX reload transactions join the full tier.
-        self.assertEqual(len(certify.expand_gates(silver)), 209)
+        #    GFX reload transactions join the full tier. GX-I198 adds the
+        #    motion-blur/DOF rejection witness.
+        self.assertEqual(len(certify.expand_gates(silver)), 210)
 
     def test_scoped_classes_keep_their_groups(self):
         classes = certify.load_classes()
@@ -62,8 +63,9 @@ class CertifyTests(unittest.TestCase):
         #    ceiling instead of silently letting the class sprawl. P1/P2
         #    acceptance gates raise the reviewed ceiling to 147; the
         #    GX-I108 sampler witness raises it to 148, the GX-I111 raymarch
-        #    reload to 149 and the core GFX reload to 150.
-        self.assertLess(len(renderer), 150)
+        #    reload to 149, the core GFX reload to 150 and the GX-I198
+        #    postprocess rejection witness to 151.
+        self.assertLess(len(renderer), 151)
         self.assertLess(len(editor), 135)
 
     def test_child_cannot_weaken_gate_tier(self):

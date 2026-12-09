@@ -50,6 +50,14 @@
 #include "../../rhi/rhi_state.h"
 //opencode: hunt - implicit-decl sweep
 
+//ai: GX-I198 — frame-scoped rejection hooks for postprocess ownership.
+static gX_I1 MotionBlur_RejectFrame(const gX_I8 *name)
+{
+    const gX_I8 *hook = getenv((const char *)name);
+    if (!hook) return 0;
+    return maindata.frameCount == (gX_U64)strtoull((const char *)hook, NULL, 10);
+}
+
 //ai: opt-in snapshot probe stamps actual motion-blur completion before the TAA consumer.
 gX_I0 gX_RendererGFX_MotionBlur_Draw(gX_RendererGFX *gfx)
 {
@@ -105,9 +113,25 @@ gX_I0 gX_RendererGFX_MotionBlur_Draw(gX_RendererGFX *gfx)
             gX_I1 mbAccepted = gX_Drawing_DrawScreenQuad(
                 0, 0, (gX_F32)maindata.renderWidth,
                 (gX_F32)maindata.renderHeight);
+            if (mbAccepted && MotionBlur_RejectFrame(
+                    (const gX_I8 *)"GX_T_MOTIONBLUR_DRAW_REJECT_FRAME")) {
+                mbAccepted = 0;
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "MOTIONBLUR: frame=%llu draw rejected",
+                    (unsigned long long)maindata.frameCount);
+            }
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
     if (!mbAccepted) {
+        GX_PROFILE_ZONE_END("gfx:motionblur");
+        return;
+    }
+
+    if (MotionBlur_RejectFrame(
+            (const gX_I8 *)"GX_T_MOTIONBLUR_COPY_REJECT_FRAME")) {
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "MOTIONBLUR: frame=%llu copy rejected",
+            (unsigned long long)maindata.frameCount);
         GX_PROFILE_ZONE_END("gfx:motionblur");
         return;
     }
