@@ -318,6 +318,9 @@ and the full matrix pass.
 
 ## Fix log
 
+- `0748a6e`: bloom composite grading probes disable Neutral display via
+  `GX_T_NEUTRAL`; bloom-audit uses strict export and passes 22/22 checks;
+  full matrix 26/26 in 482.1 s; Lean 4,186,159 B.
 - `a7fb358`: strict export for dof-resolution, fog-light, fogsprite, rain,
   snow, snowfall, splat and wireframe; full matrix 26/26 in 479.3 s.
 - `2a3b995`: palette/dither/interlace/probe/mirror strict export; dither
@@ -440,9 +443,11 @@ settings/backend and external resource/display-profile fingerprinting.
   (`a7fb358`): dof-resolution, fog-light, fogsprite, rain, snow, snowfall,
   splat and wireframe. Material-maps stays non-strict because its detail
   captures legitimately defer to model readiness. Bloom-audit’s composite
-  vignette/saturation/contrast checks fail identically with and without
-  strict export, so that is a separate pre-existing issue. The remaining
-  capture-pool users still select by mtime.
+  vignette/saturation/contrast probes were inert because Neutral display
+  deliberately skips grading. A `GX_T_NEUTRAL` debug hook now disables
+  Neutral for those probes (exposure keeps it), and bloom-audit uses strict
+  export too (`0748a6e`); all 22 checks pass. Material-maps remains the only
+  non-strict pool because its detail captures defer to model readiness.
 - `gui_effect_contrast_check` now pins the logical 1024x768 capture and 125%
   UI scale and rejects a wrong extent, out-of-bounds cursor or ROI before
   slicing (`df7eb2b`); all 6/6 rows pass. Fractional framebuffer/DPI coverage
