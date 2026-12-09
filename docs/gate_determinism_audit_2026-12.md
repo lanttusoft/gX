@@ -318,6 +318,9 @@ and the full matrix pass.
 
 ## Fix log
 
+- `164af04`: screenshot export provenance and strict matrix consumption;
+  quick and full matrices pass (26/26, 483.9 s); Lean payload 4,186,127 B
+  (8,177 B headroom).
 - `df7eb2b`: contrast gate pins 1024x768/125% geometry and rejects mismatched
   captures; 6/6 rows pass; full matrix 26/26 in 479.3 s.
 - `b92b1d4`: shader-cache gate strips/pins `GX_NO_SHADER_CACHE`; poisoned
@@ -422,8 +425,12 @@ settings/backend and external resource/display-profile fingerprinting.
 
 - Frame identity can still drift without a failed launch: the capture reads
   the previously presented frame, may defer, and has a wall-clock escape.
-  Add a successful-export record (requested/rendered frame, stage, path,
-  extent) and consume it in the matrix first.
+  Fixed (`164af04`): `gX_TakeScreenShot` returns success, `SCREENSHOT_FILE`
+  records the written extent, and `SCREENSHOT_EXPORT` records
+  requested/rendered frame, stage, path, extent, acceptance and readiness.
+  The feature matrix consumes it strictly and rejects missing, rejected,
+  deferred, wrong-size or wrong-path exports. Other `CapturePool` users
+  still select by mtime; migrate them next.
 - `gui_effect_contrast_check` now pins the logical 1024x768 capture and 125%
   UI scale and rejects a wrong extent, out-of-bounds cursor or ROI before
   slicing (`df7eb2b`); all 6/6 rows pass. Fractional framebuffer/DPI coverage
