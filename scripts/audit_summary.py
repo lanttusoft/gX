@@ -59,12 +59,14 @@ PASS_MARKERS = ("PASS", "PASSED")
 
 
 def verdict_line(output):
-    for line in reversed(output.splitlines()):
-        if any(marker in line for marker in PASS_MARKERS):
-            return line.strip()
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    for line in reversed(lines):
         if "FAIL" in line:
-            return line.strip()
-    return output.strip().splitlines()[-1].strip() if output.strip() else "(no output)"
+            return line
+    for line in reversed(lines):
+        if any(marker in line for marker in PASS_MARKERS):
+            return line
+    return lines[-1] if lines else "(no output)"
 
 def capability_check(meta, context, explicit, probes=None):
     """Return (status, reason); PASS means the gate may run."""

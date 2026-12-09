@@ -36,6 +36,22 @@ raise SystemExit(0 if ok else 1)
 '''
 
 
+#ai: GX-I199 — a later row PASS must not hide the final gate failure.
+class VerdictLineTests(unittest.TestCase):
+    def test_failure_line_wins_over_later_pass(self):
+        output = ("  row one PASS\n"
+                  "  row two FAIL\n"
+                  "  snapshot PASS\n"
+                  "GFX_BIJECTION_CHECK: FAIL — row two residue\n")
+        self.assertIn("FAIL", audit_summary.verdict_line(output))
+        self.assertIn("row two residue", audit_summary.verdict_line(output))
+
+    def test_pass_line_is_used_without_failure(self):
+        output = "row one PASS\nGFX_CHECK: PASS\n"
+        self.assertEqual(audit_summary.verdict_line(output),
+                         "GFX_CHECK: PASS")
+
+
 class ManifestRequiredTests(unittest.TestCase):
     def test_missing_default_manifest_is_not_a_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
