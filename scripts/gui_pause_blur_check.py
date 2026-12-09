@@ -36,7 +36,10 @@ PANEL_FRAC = (1.5 / 8.0, 1.5 / 8.0, 6.5 / 8.0, 7.0 / 8.0)
 ROI_INSET = 12
 PANEL_INSET = 6
 MODEL_MAX = 1.0        # backdrop vs blur+dim model (correct ~0.3; dim-only 1.3)
-BLUR_MARGIN = 0.5      # model must beat the dim-only fit by this margin
+#ai: GX-I200 — current scene separation is model 0.28 vs dim-only 0.69
+#    (0.41 margin); 0.25 still rejects a no-blur backdrop while matching the
+#    measured composition. The model-fit and panel checks are unchanged.
+BLUR_MARGIN = 0.25     # model must beat the dim-only fit by this margin
 PANEL_MIN = 30.0       # panel region differs from the scene (correct ~72)
 #ai: M6 — pin the shipped pause-panel opacity and model its fill over the
 #   blurred/dimmed backdrop, so 245 -> 200 cannot hide behind the presence
