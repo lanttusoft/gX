@@ -62,14 +62,16 @@ The production source map uses the ids declared in
 | 5 | `dynamic` | dynamic cubemap |
 | 6 | `skyLut` | directional sky LUT |
 | 7 | `ibl` | split-sum IBL environment |
-| 8 | `fallback` | committed planar-to-SSR terminal route (debug mode 35 only; numeric map publication open) |
+| 8 | `fallback` | committed planar-to-SSR terminal route (published from the current SSR committed bit) |
 
-The generic resolve publishes `2` when SSR confidence is above the threshold,
-otherwise the forward source id. Id `8` is **not** inferred from confidence or
-an owner id; it requires the SSR pass's committed-route bit. The shipped
-numeric map publishes ids `0–7`; the committed bit is exposed only by SSR debug
-mode 35. Publishing id `8` in the numeric map and matching the palette to the
-production decision are a hardening item, not an as-built claim.
+The generic resolve publishes `2` when SSR confidence is above the threshold
+and the bit is uncommitted, `8` when the current SSR pass marks the committed
+terminal route and confidence is above the threshold, otherwise the forward
+source id. Id `8` is **not** inferred from confidence or an owner id: the SSR
+shader writes one committed bit per fragment into the SSR map depth while the
+source map is enabled, and the resolve pass reads that current bit. Radiance
+and confidence stay untouched. The bit is unavailable when the map is disabled
+or the SSR march did not run; those runs publish `0–7`.
 
 Known as-built limits:
 
@@ -78,8 +80,14 @@ Known as-built limits:
 - Probe B cannot win the forward `>0.5` label because its blend weight is
   capped; `probeB` is expected mainly in SSR-side classification.
 - The source map reports the **resolved** source, not the full capture chain.
-- The numeric source map publishes ids `0–7`; the committed fallback id `8` is
-  debug-only until a production committed bit is carried into the map.
+- The committed bit is carried by the SSR map depth only in source-map mode;
+  the default path does not retain or read that bit. At SSR divisors `2`/`4`
+  the bit is map-resolution and point-sampled into the full-res source map.
+- The source map is a production-frame readback. Do not combine it with SSR
+  debug modes that replace the SSR map's radiance or alpha.
+- The forward palette uses the model-level forward id. The per-pixel SSR
+  palette and the numeric map use the committed bit; a post-SSR forward
+  overlay that samples the map is not implemented.
 
 ### 1.4 Receiver outcomes (current)
 
@@ -251,8 +259,9 @@ tonemap, gamma or dither; the receiver applies the response once.
 
 ### 1.9 Observability
 
-- The numeric source map is the production-derived owner report; the debug
-  palette must consume it.
+- The numeric source map is the production-derived owner report. The SSR
+  palette (mode 19) and the numeric map consume the same committed bit; the
+  forward palette uses the model-level forward tier.
 - Debug off must be byte-identical to the production image.
 - Traces such as `REFLECTION_SOURCE`, `PLANAR_BIND`, `PLANAR_CAPTURE` and the
   SSR traces are evidence, not substitutes for a numeric readback.
@@ -267,7 +276,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `planar-capture-check` | per-plane failure, no plane-0 substitution, no cross-receiver change |
 | `planar-owner-check` / `planar-owner-gate-check` | owner id/confidence and fail-closed admission |
 | `planar-ssr-fallback-check` | committed terminal route and id 8 |
-| `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–7` and debug palette, beauty identity; committed id `8` is debug-only, publication open |
+| `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
@@ -281,18 +290,16 @@ tonemap, gamma or dither; the receiver applies the response once.
 | water reflection gates | water SSR/sky composition and freshness |
 
 Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
-for forward ids, numeric id `8` publication/palette parity, exposure/fog
-identity across all sources, planar RT minification, overflow/pair edge cases,
-secondary-march-only provenance, and a no-chain/off-screen second-bounce
-negative control. The SSR supplement
+for forward ids, exposure/fog identity across all sources, planar RT
+minification, overflow/pair edge cases, secondary-march-only provenance, and a
+no-chain/off-screen second-bounce negative control. The SSR supplement
 itself is witnessed by `reflection-ssr-supplement-check`; the separate
 secondary-march and no-chain controls are still open.
 
-The December 2026 audit leaves one code-level contract violation open:
-source-map id 8 publication/palette parity. Pair B validation, retained
-dynamic-cube color, rejected-plane SSR suppression and refractive/transparent
-planar admission are fixed; see
-[reflection hardening audit](reflection_hardening_audit_2026-12.md).
+The December 2026 audit's code-level findings are fixed: source-map id 8
+publication/palette parity, pair B validation, retained dynamic-cube color,
+rejected-plane SSR suppression and refractive/transparent planar admission.
+See [reflection hardening audit](reflection_hardening_audit_2026-12.md).
 
 `reflection-limit-check` is **diagnostic-tier**: it is a focused witness for
 the limit above, runs through its Make target, and is intentionally outside
@@ -318,7 +325,7 @@ as contract unless a change explicitly updates this table.
 | Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. The material cube override is draw-local; a skipped/failed write restores the authored cube instead of retaining the previous capture. | `offscreen-reflection`, six-face audit, `dynamic-origin-check` material trace. |
 | SSR depth | One primary screen-space hit plus one optional secondary march (`maxBounces`, pre-SSR); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; secondary-march-only provenance is a hardening item. |
 | SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
-| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits rejected. | `planar-ssr-fallback-check`; source id 8 is debug-mode-35 only, numeric publication open. |
+| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits rejected. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
 | Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |
 | Transparent/refractive | Forward-owned; not SSR/planar receivers or planar sources; not recursively reflected. The shared `gfx_glass_post_capture` predicate gates SSR, planar reception and planar source admission. | `glass-refraction-check`, `reflection-limit-check` (refractive sphere remains `plane=-1/active=0`), GX-I052/GX-I084 gates. |
 | Source-map forward ids | Model-level; a planar label can coexist with zero per-pixel contribution. | Debt audit; per-pixel truth is a hardening item. |

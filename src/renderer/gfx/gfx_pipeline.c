@@ -1141,26 +1141,21 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
                 hasMaterial ? 1 : 0);
         if (gfx->ssr.sourceMapHasSsrLoc >= 0)
             gX_RHI_UniformInt(gfx->ssr.sourceMapHasSsrLoc, hasSsr ? 1 : 0);
-        //ai: GX-I173 phase 3 — label a committed planar->SSR route, not every
-        //    confident SSR pixel. The owner map is full-res and current.
-        gX_I1 fallbackRoute = gfx->reflection.planarSsrFallback > 0
-            && gfx->ssr.materialF0Enabled
-            && gfx->reflection.planarCoverageEnabled
-            && gfx->reflection.planarOwner.wrapper.loadingState.loaded
-            && gfx->reflection.planarOwnerFrame == maindata.frameCount;
-        if (fallbackRoute && gfx->ssr.sourceMapOwnerLoc >= 0) {
+        //ai: GX-I201 — publish only the SSR pass's committed terminal route.
+        //    The current march writes the bit to the SSR map depth; this pass
+        //    never infers ID 8 from confidence or an owner id.
+        gX_I1 routeBit = hasSsr
+            && gfx->ssr.map.wrapper.rt.depth.id > 0;
+        if (routeBit && gfx->ssr.sourceMapRouteLoc >= 0) {
             gX_RHI_Tex_BindOnUnit(
-                gfx->reflection.planarOwner.wrapper.rt.texture.id,
-                gX_GFX_TEXUNIT_PLANAR_OWNER_MAIN);
-            gX_RHI_UniformInt(gfx->ssr.sourceMapOwnerLoc,
-                gX_GFX_TEXUNIT_PLANAR_OWNER_MAIN);
+                gfx->ssr.map.wrapper.rt.depth.id,
+                gX_GFX_TEXUNIT_SSR_ROUTE);
+            gX_RHI_UniformInt(gfx->ssr.sourceMapRouteLoc,
+                gX_GFX_TEXUNIT_SSR_ROUTE);
         }
-        if (gfx->ssr.sourceMapHasOwnerLoc >= 0)
-            gX_RHI_UniformInt(gfx->ssr.sourceMapHasOwnerLoc,
-                fallbackRoute ? 1 : 0);
-        if (gfx->ssr.sourceMapFallbackLoc >= 0)
-            gX_RHI_UniformInt(gfx->ssr.sourceMapFallbackLoc,
-                fallbackRoute ? 1 : 0);
+        if (gfx->ssr.sourceMapHasRouteLoc >= 0)
+            gX_RHI_UniformInt(gfx->ssr.sourceMapHasRouteLoc,
+                routeBit ? 1 : 0);
         if (gfx->ssr.sourceMapResLoc >= 0)
             gX_RHI_Uniform_Vec2(gfx->ssr.sourceMapResLoc,
                 (gX_F32)target->texture.width,

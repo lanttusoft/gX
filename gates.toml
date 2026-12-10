@@ -829,8 +829,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/reflection_source_map_check.py", "scripts/test_reflection_source_map_contract.py", "src/renderer/gfx.h", "src/renderer/gfx/ssr.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/gfx_render.c", "resources/shader/gfx_reflection_source.frag", "resources/tools/axis_mirrors.json", "resources/tools/gfx_reflection_lab.json"]
-description = "The numeric source map classifies planar, probe, dynamic-cube and SSR owners; the debug map, with or without F0, leaves the beauty image byte-identical."
+inputs = ["scripts/reflection_source_map_check.py", "scripts/test_reflection_source_map_contract.py", "src/renderer/gfx.h", "src/renderer/gfx/ssr.h", "src/renderer/gfx/load.c", "src/renderer/gfx/update.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/constants.h", "src/rhi/rhi_enums.h", "resources/shader/gfx_ssr.frag", "resources/shader/gfx_reflection_source.frag", "resources/tools/axis_mirrors.json", "resources/tools/gfx_reflection_lab.json"]
+description = "The numeric source map classifies planar, probe, dynamic-cube and SSR owners and publishes the committed terminal route as id 8 from the current SSR depth bit; the mode-19 palette matches the published ID 8 set and the map leaves the beauty image byte-identical."
 
 #ai: GX-I155 — receiver-local SSR probe fallback.
 [gate.ssr-probe-fallback]

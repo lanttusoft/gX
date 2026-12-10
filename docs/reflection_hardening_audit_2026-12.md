@@ -42,9 +42,15 @@ a refractive sphere with `planarReflection=1`; it remains
 `plane=-1/active=0` while the planar capture still includes it as forward
 geometry. `glass_refraction_check` remains PASS.
 
-Source-map id `8` is now scoped as built: the numeric map publishes ids
-`0–7`, and the committed-route bit remains debug-mode-35 only. Publishing id
-`8` in the numeric map and matching the palette to production is still open.
+Source-map id `8` is fixed. The SSR shader writes only its committed-route
+bit into the SSR map depth while the source map is enabled; the resolve pass
+reads that current bit and publishes id `8` for committed pixels. The map
+never infers id `8` from confidence or owner data. The source-map gate reports
+`388,458` id-8 pixels inside the `391,491`-pixel committed set, with the
+mode-19 palette matching the published set and an exact beauty image.
+`standard.frag`'s forward palette remains the model-level forward tier (a
+documented limit); the per-pixel SSR palette and the numeric map share the
+committed bit.
 
 The rejected-plane SSR finding also exposed a second layer: the model-side
 `receiveSSR` flag can be fixed, but the shader-side global
@@ -76,7 +82,13 @@ flag uses the validated plane-0/pair tuple instead of a sibling fill flag. The
 - reverting `hasPlanarOwner` to the filled-sibling flag: `28,276/28,276`,
   gate failure.
 
-The remaining P1 is source-map id `8` publication/palette parity.
+The source-map P1 is fixed. The SSR shader writes its committed-route bit into
+the SSR map depth while the source map is enabled; the resolve pass reads that
+current bit and publishes id `8` only for committed pixels. The numeric map
+reports `388,458` id-8 pixels, all inside the `391,491`-pixel committed set,
+and the mode-19 palette reports the same `388,458` red pixels. The source-map
+gate requires non-zero publication, no id-8 pixels outside the committed bit,
+palette parity, and an exact beauty image with the map enabled.
 
 ## P2 findings
 

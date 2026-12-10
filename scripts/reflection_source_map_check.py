@@ -3,9 +3,11 @@
 # Copyright (c) 2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I165 unified reflection source-map gate. The resolve pass must classify
-#   planar, probe, dynamic-cube and SSR owners numerically, while enabling the
-#   debug map alone leaves the beauty image byte-identical.
+#ai: GX-I165/GX-I201 unified reflection source-map gate. The resolve pass must
+#   classify planar, probe, dynamic-cube and SSR owners numerically, publish
+#   only the SSR pass's committed terminal route as id 8, match the SSR palette
+#   to that route, and leave the beauty image byte-identical when the map is
+#   enabled.
 """Check the unified per-pixel reflection source map."""
 
 import argparse
@@ -36,6 +38,7 @@ MIN_DYNAMIC = 100000
 MIN_SSR = 10000
 MIN_SSR_PLANAR = 100000
 MIN_FALLBACK = 10000
+MIN_ROUTE_OVERLAP = 0.98
 STATS = re.compile(
     r"REFLECTION_SOURCE_MAP: frame=(\d+) none=(\d+) planar=(\d+) "
     r"ssr=(\d+) probeA=(\d+) probeB=(\d+) dynamic=(\d+) sky=(\d+) "
@@ -124,14 +127,14 @@ def read_rt(path):
     return values.reshape((height, width, channels))
 
 
-def fallback_bit_count(directory):
+def fallback_bit_mask(directory):
     dumps = sorted(directory.glob("*.gxrt"))
     if not dumps:
         raise RuntimeError("fallback debug: no RT dump")
     pixels = read_rt(dumps[-1])
     if not np.isfinite(pixels).all():
         raise RuntimeError("fallback debug: non-finite pixels")
-    return int((pixels[:, :, 2] > 0.5).sum())
+    return pixels[:, :, 2] > 0.5
 
 
 def bind_state(log, tag):
@@ -187,21 +190,33 @@ def checks(out, binary):
         "ENABLE_TAA": False,
         "ENABLE_FOG": False,
     })
-    _, fallback_log = capture(
+    fallback_environment = {
+        "GX_T_REFLECTION_SOURCE_MAP": "1",
+        "GX_T_REFLECTION_SOURCE_STATS": "1",
+        "GX_T_REFLECTION_F0": "1",
+        "GX_T_PLANAR_SSR_FALLBACK": "1",
+        "GX_T_SSR_RES": "1",
+    }
+    fallback_image, fallback_log = capture(
         run, "fallback", document=fallback_doc,
+        environment=fallback_environment)
+    fallback = source_stats(fallback_log, "fallback")
+    if fallback["ssr"] == 0:
+        raise RuntimeError("fallback: ordinary SSR source disappeared")
+    if fallback["fallback"] < MIN_FALLBACK:
+        raise RuntimeError(
+            f"fallback: committed route not published "
+            f"({fallback['fallback']})")
+    fallback_base, _ = capture(
+        run, "fallback_base", document=fallback_doc,
         environment={
-            "GX_T_REFLECTION_SOURCE_MAP": "1",
-            "GX_T_REFLECTION_SOURCE_STATS": "1",
             "GX_T_REFLECTION_F0": "1",
             "GX_T_PLANAR_SSR_FALLBACK": "1",
             "GX_T_SSR_RES": "1",
         })
-    fallback = source_stats(fallback_log, "fallback")
-    if fallback["ssr"] == 0:
-        raise RuntimeError("fallback: ordinary SSR source disappeared")
-    if fallback["fallback"] != 0:
-        raise RuntimeError(
-            "fallback: source map inferred ID 8 from confidence/owner")
+    fallback_mean = same_image(
+        fallback_base, fallback_image, "fallback map-only")
+
     debug_dir = run / "fallback_debug_rt"
     debug_dir.mkdir()
     capture(
@@ -216,10 +231,84 @@ def checks(out, binary):
             "GX_T_PLANAR_SSR_FALLBACK": "1",
             "GX_T_SSR_RES": "1",
         })
-    committed = fallback_bit_count(debug_dir)
-    if committed < MIN_FALLBACK:
+    committed = fallback_bit_mask(debug_dir)
+    committed_count = int(committed.sum())
+    if committed_count < MIN_FALLBACK:
         raise RuntimeError(
-            f"fallback: committed bit too weak ({committed})")
+            f"fallback: committed bit too weak ({committed_count})")
+
+    source_dir = run / "fallback_source_rt"
+    source_dir.mkdir()
+    capture(
+        run, "fallback_source", document=fallback_doc,
+        environment={
+            **fallback_environment,
+            "GX_RT_VIEW": "reflection_source",
+            "GX_RT_DUMP_DIR": str(source_dir),
+            "GX_RT_DUMP_FRAME": str(FRAME),
+            "GX_RT_DUMP_COUNT": "1",
+        })
+    source_dumps = sorted(source_dir.glob("*.gxrt"))
+    if not source_dumps:
+        raise RuntimeError("fallback: source map dump missing")
+    source_pixels = read_rt(source_dumps[-1])
+    if source_pixels.shape[:2] != committed.shape:
+        raise RuntimeError(
+            "fallback: source map and committed bit extents differ")
+    source_id = np.rint(
+        np.clip(source_pixels[:, :, 0], 0.0, 1.0) * 255.0).astype(int)
+    published = source_id == 8
+    if int(published.sum()) < MIN_FALLBACK:
+        raise RuntimeError(
+            f"fallback: numeric ID 8 too weak ({int(published.sum())})")
+    outside = int((published & ~committed).sum())
+    if outside:
+        raise RuntimeError(
+            f"fallback: {outside} ID 8 pixels outside the committed bit")
+    overlap = int((published & committed).sum())
+    if overlap < int(committed_count * MIN_ROUTE_OVERLAP):
+        raise RuntimeError(
+            f"fallback: ID 8 covers only {overlap}/{committed_count} "
+            "committed pixels")
+
+    palette_dir = run / "fallback_palette_rt"
+    palette_dir.mkdir()
+    capture(
+        run, "fallback_palette", document=fallback_doc,
+        environment={
+            "GX_T_SSRDEBUG": "19",
+            "GX_RT_VIEW": "ssr",
+            "GX_RT_DUMP_DIR": str(palette_dir),
+            "GX_RT_DUMP_FRAME": str(FRAME),
+            "GX_RT_DUMP_COUNT": "1",
+            "GX_T_REFLECTION_F0": "1",
+            "GX_T_PLANAR_SSR_FALLBACK": "1",
+            "GX_T_SSR_RES": "1",
+        })
+    palette_dumps = sorted(palette_dir.glob("*.gxrt"))
+    if not palette_dumps:
+        raise RuntimeError("fallback: palette dump missing")
+    palette = read_rt(palette_dumps[-1])
+    red = (palette[:, :, 0] > 0.9) & (palette[:, :, 1] < 0.2) \
+        & (palette[:, :, 2] < 0.2)
+    green = (palette[:, :, 0] < 0.2) & (palette[:, :, 1] > 0.8) \
+        & (palette[:, :, 2] < 0.4)
+    if int(red.sum()) < MIN_FALLBACK:
+        raise RuntimeError(
+            f"fallback: palette lost the ID 8 color ({int(red.sum())})")
+    if int((red & ~committed).sum()):
+        raise RuntimeError(
+            "fallback: palette colored non-committed pixels as ID 8")
+    if int((red & ~published).sum()):
+        raise RuntimeError(
+            "fallback: palette colored pixels outside the published ID 8 set")
+    if int((red & published).sum()) < int(
+            published.sum() * MIN_ROUTE_OVERLAP):
+        raise RuntimeError(
+            "fallback: palette does not follow the published ID 8 set")
+    if int(green.sum()) < 1000:
+        raise RuntimeError(
+            f"fallback: ordinary SSR palette disappeared ({int(green.sum())})")
 
     _, probe_log = capture(
         run, "probe", scene="--showcase",
@@ -303,8 +392,11 @@ def checks(out, binary):
     print("REFLECTION_SOURCE_MAP_CHECK: PASS "
           f"axis={axis['planar']} probe={probe['probeA']} "
           f"dynamic={dynamic['dynamic']} ssr={ssr['ssr']} "
-          f"committed={committed} "
-          f"beauty={map_mean:.6f}/{f0_mean:.6f}/{off_mean:.6f}")
+          f"fallback={fallback['fallback']} "
+          f"committed={committed_count} published={int(published.sum())} "
+          f"palette_red={int(red.sum())} "
+          f"beauty={map_mean:.6f}/{f0_mean:.6f}/{off_mean:.6f}"
+          f"/{fallback_mean:.6f}")
 
 
 def main():

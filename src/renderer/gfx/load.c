@@ -213,9 +213,8 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     gfx->ssr.sourceMapHasMaterialLoc = -1;
     gfx->ssr.sourceMapHasSsrLoc = -1;
     gfx->ssr.sourceMapResLoc = -1;
-    gfx->ssr.sourceMapOwnerLoc = -1;
-    gfx->ssr.sourceMapHasOwnerLoc = -1;
-    gfx->ssr.sourceMapFallbackLoc = -1;
+    gfx->ssr.sourceMapRouteLoc = -1;
+    gfx->ssr.sourceMapHasRouteLoc = -1;
     gfx->ssr.sourceMapFrame = 0;
     for (gX_U32 pi = 0; pi < 4; pi++) {
         gfx->ssr.probeMapLoc[pi] = -1;
@@ -818,6 +817,10 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         gfx->ssr.sourceMap.colorOnly = 1;
         gfx->ssr.sourceMap.wrapper.loadingState.loadAsap =
             gfx->ssr.sourceMapEnabled;
+        //ai: GX-I201 — source-map mode reads the committed-route bit from the
+        //    SSR map depth; keep that attachment when the RT diet is active.
+        if (gfx->ssr.sourceMapEnabled)
+            gfx->ssr.map.colorOnly = 0;
     }
     GX_GFX_SHADER_INIT(gfx, ssr.shader, "gfx_ssr.frag");
     GX_GFX_SHADER_INIT(gfx, ssr.sourceMapShader, "gfx_reflection_source.frag");

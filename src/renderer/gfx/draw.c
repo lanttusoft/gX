@@ -5559,6 +5559,21 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     && maindata.frameCount == (gX_U64)strtoull(
                         (const char *)marchFailFrameHook, NULL, 10));
             gX_I1 marchAccepted = 0;
+            //ai: GX-I201 — source-map mode records the committed-route bit in
+            //    the SSR map depth. GL_ALWAYS plus a write on every fragment
+            //    keeps the bit current without a separate depth clear.
+            gX_I1 routeDepth = gfx->ssr.sourceMapEnabled
+                && gfx->ssr.map.wrapper.rt.depth.id > 0;
+            gX_I1 prevDepthTest = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
+            gX_I1 prevDepthMask = 1;
+            gX_I32 prevDepthFunc = gX_RHI_LESS;
+            if (routeDepth) {
+                gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &prevDepthMask);
+                gX_RHI_GetIntegerv(gX_RHI_DEPTH_FUNC, &prevDepthFunc);
+                gX_RHI_Enable(gX_RHI_DEPTH_TEST);
+                gX_RHI_Depth_Func(gX_RHI_ALWAYS);
+                gX_RHI_Depth_Write(1);
+            }
             if (!marchFail) {
                 while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
                 marchAccepted = gX_Drawing_DrawScreenQuad(0, 0,
@@ -5566,6 +5581,11 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     (gX_F32)gfx->ssr.map.wrapper.height);
                 marchAccepted = marchAccepted
                     && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            }
+            if (routeDepth) {
+                gX_RHI_Depth_Func((gX_U32)prevDepthFunc);
+                gX_RHI_Depth_Write(prevDepthMask);
+                if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
             }
             gfx->ssr.drewThisFrame = marchAccepted;
             gX_Drawing_EndShader();

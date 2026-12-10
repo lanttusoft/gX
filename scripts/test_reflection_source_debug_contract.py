@@ -43,10 +43,15 @@ class ReflectionSourceDebugTests(unittest.TestCase):
     def test_ssr_source_palette(self):
         ssr = (ROOT / "resources/shader/gfx_ssr.frag").read_text()
         self.assertIn("if (debugMode == 19)", ssr)
+        self.assertIn("? vec4(1.00, 0.05, 0.05, 1.0)", ssr)
         self.assertIn("firstMr.hitType == 1 ? vec4(0.10, 0.90, 0.25, 1.0)",
                       ssr)
         self.assertIn("firstMr.hitType == 3 ? vec4(0.10, 0.80, 1.00, 1.0)",
                       ssr)
+        standard = (ROOT / "resources/shader/standard.frag").read_text()
+        self.assertIn("if (source == 8) return vec3(1.00, 0.05, 0.05);",
+                      standard)
+        self.assertIn("paletteConfidence > 0.01", ssr)
 
     def test_gate_trace_parser(self):
         log = ("REFLECTION_SOURCE: frame=60 model=x source=probeA blend=0.500\n"

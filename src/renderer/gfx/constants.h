@@ -124,6 +124,8 @@ extern "C" {
                                             //   in the SSR program (21 collides
                                             //   with FOG_LUT in the same draw)
 #define gX_GFX_TEXUNIT_SSR_PLANAR_DEPTH 31  // audit: planar depth validity mask (31 = last free unit)
+//ai: GX-I201 — committed-route bit in the SSR map depth (source-map resolve pass).
+#define gX_GFX_TEXUNIT_SSR_ROUTE 31
 //ai: GX-I168 phase 1 — visible owner mask readers. The main-model and SSR
 //    programs are separate draws, so they can reuse a unit that is free in
 //    their own sampler set: 24 is unused by standard; 13 is unused by SSR.

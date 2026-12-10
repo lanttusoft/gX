@@ -1491,14 +1491,6 @@ void main() {
                                     : vec4(0.0, 0.0, 1.0, 1.0));
         return;
     }
-    if (debugMode == 19) {
-        //ai: GX-I162 — source palette: SSR hit green, in-screen sky cyan,
-        //    environment fallback magenta.
-        finalColor = firstMr.hitType == 1 ? vec4(0.10, 0.90, 0.25, 1.0)
-            : (firstMr.hitType == 3 ? vec4(0.10, 0.80, 1.00, 1.0)
-                                    : vec4(0.90, 0.10, 0.90, 1.0));
-        return;
-    }
     if (debugMode == 26) {
         //ai: GX-I164 — receiver F0/source material map (magenta = unavailable).
         finalColor = hasMaterialMap == 1
@@ -1848,6 +1840,24 @@ void main() {
         }
         return;
     }
+    if (debugMode == 19) {
+        //ai: GX-I162/GX-I201 — source palette uses the same per-id colors as
+        //    `gX_ReflectionSourceColor` and the same confidence gate as the
+        //    numeric map, so committed fallback is ID 8 red only when visible.
+        float paletteConfidence = coverage * fresnel * fade * marginTerm
+            * roughnessFade * waterBlend;
+        finalColor = (fallbackCommitted && paletteConfidence > 0.01)
+            ? vec4(1.00, 0.05, 0.05, 1.0)
+            : (firstMr.hitType == 1 ? vec4(0.10, 0.90, 0.25, 1.0)
+            : (firstMr.hitType == 3 ? vec4(0.10, 0.80, 1.00, 1.0)
+                                    : vec4(0.90, 0.10, 0.90, 1.0)));
+        return;
+    }
+    //ai: GX-I201 — carry the committed terminal-route bit in the SSR map
+    //    depth so the numeric source map can publish ID 8 without inferring
+    //    it from confidence or owner data. Radiance and confidence are
+    //    untouched; 0.25 is the committed marker, 1.0 is uncommitted.
+    gl_FragDepth = fallbackCommitted ? 0.25 : 1.0;
     finalColor = vec4(accColor, coverage * fresnel * fade * marginTerm * roughnessFade * waterBlend);
     //opencode: hunt - planar defer (see uniform note): transparent output
     //   lets the forward-planar mirror own plane pixels. Covers hits AND

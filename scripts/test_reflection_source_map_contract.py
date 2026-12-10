@@ -18,8 +18,7 @@ class ReflectionSourceMapTests(unittest.TestCase):
         for token in ("sourceMap", "sourceMapEnabled", "materialF0Enabled",
                       "sourceMapShader", "sourceMapMaterialLoc",
                       "sourceMapHasSsrLoc", "sourceMapResLoc",
-                      "sourceMapOwnerLoc", "sourceMapHasOwnerLoc",
-                      "sourceMapFallbackLoc"):
+                      "sourceMapRouteLoc", "sourceMapHasRouteLoc"):
             self.assertIn(token, ssr)
         load = (ROOT / "src/renderer/gfx/load.c").read_text()
         self.assertIn("GX_T_REFLECTION_SOURCE_MAP", load)
@@ -59,20 +58,41 @@ class ReflectionSourceMapTests(unittest.TestCase):
         shader = (ROOT / "resources/shader/gfx_reflection_source.frag").read_text()
         self.assertIn("textureLod(materialMap, uv, 0.0).a * 255.0", shader)
         self.assertIn("textureLod(ssrMap, uv, 0.0).a", shader)
-        self.assertIn("int source = confidence > 0.01 ? 2 : forwardSource;",
-                      shader)
-        self.assertNotIn("? 8 : 2", shader)
-        self.assertIn("uniform sampler2D planarOwnerMap;", shader)
+        self.assertIn("textureLod(routeDepthMap, uv, 0.0).r", shader)
+        self.assertIn("? (route < 0.5 ? 8 : 2) : forwardSource;", shader)
+        self.assertIn("uniform sampler2D routeDepthMap;", shader)
+        self.assertIn("uniform int hasRouteDepth = 0;", shader)
         self.assertIn("float(source) / 255.0", shader)
         self.assertIn("float(forwardSource) / 255.0", shader)
         self.assertIn("vec4(float(source) / 255.0, confidence,", shader)
 
+    def test_committed_route_is_carried_by_ssr_depth(self):
+        #ai: GX-I201 — the SSR pass writes only its own committed bit into the
+        #    map depth; the resolve pass reads that bit and never infers ID 8.
+        ssr = (ROOT / "resources/shader/gfx_ssr.frag").read_text()
+        self.assertIn(
+            "gl_FragDepth = fallbackCommitted ? 0.25 : 1.0;", ssr)
+        self.assertIn("float paletteConfidence = coverage * fresnel * fade", ssr)
+        self.assertIn("? vec4(1.00, 0.05, 0.05, 1.0)", ssr)
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        self.assertIn("gX_RHI_Depth_Func(gX_RHI_ALWAYS)", draw)
+        self.assertIn("gfx->ssr.sourceMapEnabled\n                && gfx->ssr.map.wrapper.rt.depth.id > 0", draw)
+        load = (ROOT / "src/renderer/gfx/load.c").read_text()
+        self.assertIn("gfx->ssr.map.colorOnly = 0;", load)
+        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        self.assertIn("gX_GFX_TEXUNIT_SSR_ROUTE", pipeline)
+        self.assertIn("gfx->ssr.map.wrapper.rt.depth.id", pipeline)
+
     def test_gate_uses_committed_debug_bit(self):
         gate = (ROOT / "scripts/reflection_source_map_check.py").read_text()
         for token in ("GX_T_SSRDEBUG", "GX_RT_VIEW", "GX_RT_DUMP_DIR",
-                      "fallback_bit_count", "committed", "fallback"):
+                      "fallback_bit_mask", "committed", "fallback",
+                      "published", "GX_T_SSRDEBUG\": \"19"):
             self.assertIn(token, gate)
-        self.assertIn("fallback[\"fallback\"] != 0", gate)
+        self.assertIn("fallback[\"fallback\"] < MIN_FALLBACK", gate)
+        self.assertIn("ID 8 pixels outside the committed bit", gate)
+        self.assertIn("palette lost the ID 8 color", gate)
+        self.assertIn("outside the published ID 8 set", gate)
 
     def test_gate_fixture_and_thresholds(self):
         document = check.lab_fixture(True)

@@ -37,6 +37,7 @@
 #define gX_RHI_ACTIVE_TEXTURE                              0x84E0   // GL_ACTIVE_TEXTURE
 #define gX_RHI_ACTIVE_UNIFORMS                             0x8B86   // GL_ACTIVE_UNIFORMS
 #define gX_RHI_ACTIVE_UNIFORM_BLOCKS                       0x8A36   // GL_ACTIVE_UNIFORM_BLOCKS
+#define gX_RHI_ALWAYS                                      0x0207   // GL_ALWAYS
 #define gX_RHI_ANY_SAMPLES_PASSED                          0x8C2F   // GL_ANY_SAMPLES_PASSED
 #define gX_RHI_ARRAY_BUFFER                                0x8892   // GL_ARRAY_BUFFER
 //ai: binding query used to restore state after cached label-quad UV updates.
