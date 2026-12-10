@@ -1937,6 +1937,8 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             m->params.receiveSSR = 0;
             m->params.enableReflections = 0;
         }
+        gX_TraceLog_GFX(gX_LOG_NOTICE, "WATER_FIXTURE: models=%u",
+            gfx->models.amount);
     }
     if (!isWaterLayout) gX_RendererGFX_Scene_PickerOverlap(gfx);
     //ai: the editor opens the composed showcase unless an explicit preset or

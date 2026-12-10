@@ -256,7 +256,9 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
         //    keeps the pool reflection object-dominated.
         if (arguments.showcaseWater) {
             const gX_I8 *waterFixture = getenv("GX_T_WATER_FIXTURE");
-            if (waterFixture && waterFixture[0] == '2') {
+            gX_I32 waterFixtureId = waterFixture && waterFixture[0]
+                ? atoi((const char *)waterFixture) : 0;
+            if (waterFixtureId == 2) {
                 s_yaw = 0.0f;
                 s_pitch = 0.0f;
                 s_dist = 9.0f;

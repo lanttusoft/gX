@@ -10,6 +10,10 @@
 from pathlib import Path
 import unittest
 
+import numpy as np
+
+import optical_hdr_check
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SUN_C = ROOT / "src/renderer/gfx/sun_uv.c"
@@ -58,8 +62,24 @@ class LensflareCullContract(unittest.TestCase):
 
     def test_sky_occlusion_threshold_is_unchanged(self):
         #ai: GX-I200 — the zero-pixel flare was an under-floor fixture pose,
-        #    not a threshold miss; keep the true-sky test at 0.999.
-        self.assertIn("d > 0.999", self.shader)
+        #    not a threshold miss; pin the exact true-sky cutoff.
+        self.assertIn("(d > 0.999) ? 1.0 : 0.0", self.shader)
+
+    #ai: GX-I200 — a corner patch must not satisfy the localized flare witness.
+    def test_flare_band_rejects_corner_patch(self):
+        height, width = 120, 160
+        off = np.zeros((height, width, 3), dtype=np.float32)
+        on = off.copy()
+        on[:, 72:88] = (90.0, 60.0, 30.0)
+        good = optical_hdr_check.flare_region_metrics(
+            np.abs(on - off).mean(axis=2), 0.5)
+        self.assertGreater(good["band_fraction"], 0.6)
+        bad = off.copy()
+        bad[0:60, 0:40] = (60.0, 60.0, 60.0)
+        corner = optical_hdr_check.flare_region_metrics(
+            np.abs(on - bad).mean(axis=2), 0.5)
+        self.assertLess(corner["band_fraction"], 0.6)
+        self.assertGreater(corner["outside_mean"], 0.5)
 
     def test_gate_is_registered(self):
         self.assertIn("test_lensflare_cull_contract.py", self.makefile)

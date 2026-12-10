@@ -88,37 +88,48 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
     gX_F32v2 sunUV = gX_RendererGFX_GetSunScreenUV(gfx, &sunBehind,
         &sunOnScreen);
 #ifndef GX_LEAN_RELEASE
-    //ai: GX-I200 — one-shot sun-depth evidence for the flare occlusion contract.
+    //ai: GX-I200 — per-frame sun-depth evidence. The gate reads the probe
+    //    from the captured frame, not a stale first-frame sample; the tap uses
+    //    the shader's nearest texel (uv * extent), not uv * (extent - 1).
     if (getenv("GX_LENSFLARE_DEPTH_PROBE")) {
-        static gX_I1 probed = 0;
-        if (!probed) {
-            gX_RenderTexture *depth = &gfx->bloom.hdrScene.wrapper.rt;
-            gX_U32 width = depth->texture.width;
-            gX_U32 height = depth->texture.height;
-            if (width > 1 && height > 1) {
-                gX_I32 px = (gX_I32)(sunUV.x * (gX_F32)(width - 1));
-                gX_I32 py = (gX_I32)(sunUV.y * (gX_F32)(height - 1));
-                gX_I32 pyFlip = (gX_I32)((1.0f - sunUV.y) * (gX_F32)(height - 1));
-                gX_F32 direct = 0.0f;
-                gX_F32 flipped = 0.0f;
-                gX_I1 directOk = gX_RHI_ReadPixelsChecked(depth->id, 0,
-                    px, py, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &direct);
-                gX_I1 flipOk = gX_RHI_ReadPixelsChecked(depth->id, 0,
-                    px, pyFlip, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &flipped);
-                gX_TraceLog_GFX(gX_LOG_NOTICE,
-                    "LENSFLARE_DEPTH_PROBE: uv=(%.3f,%.3f) direct=%d,%d "
-                    "d=%.6f ok=%d flipped=%d,%d d=%.6f ok=%d",
-                    sunUV.x, sunUV.y, px, py, (double)direct, directOk,
-                    px, pyFlip, (double)flipped, flipOk);
+        gX_RenderTexture *depth = &gfx->bloom.hdrScene.wrapper.rt;
+        gX_U32 width = depth->texture.width;
+        gX_U32 height = depth->texture.height;
+        if (width > 1 && height > 1) {
+            gX_I32 px = (gX_I32)(sunUV.x * (gX_F32)width);
+            gX_I32 py = (gX_I32)(sunUV.y * (gX_F32)height);
+            gX_I32 pyFlip = (gX_I32)((1.0f - sunUV.y) * (gX_F32)height);
+            if (px >= (gX_I32)width) px = (gX_I32)width - 1;
+            if (py >= (gX_I32)height) py = (gX_I32)height - 1;
+            if (pyFlip >= (gX_I32)height) pyFlip = (gX_I32)height - 1;
+            if (px < 0) px = 0;
+            if (py < 0) py = 0;
+            if (pyFlip < 0) pyFlip = 0;
+            gX_F32 direct = 0.0f;
+            gX_F32 flipped = 0.0f;
+            gX_I1 directOk = gX_RHI_ReadPixelsChecked(depth->id, 0,
+                px, py, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &direct);
+            gX_I1 flipOk = gX_RHI_ReadPixelsChecked(depth->id, 0,
+                px, pyFlip, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &flipped);
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "LENSFLARE_DEPTH_PROBE: uv=(%.3f,%.3f) direct=%d,%d "
+                "d=%.6f ok=%d flipped=%d,%d d=%.6f ok=%d",
+                sunUV.x, sunUV.y, px, py, (double)direct, directOk,
+                px, pyFlip, (double)flipped, flipOk);
+            static gX_I1 gridProbed = 0;
+            if (!gridProbed) {
                 const gX_F32 sampleUv[7][2] = {
                     {0.10f, 0.10f}, {0.50f, 0.10f}, {0.90f, 0.10f},
                     {0.50f, 0.50f}, {0.50f, 0.90f},
                     {0.10f, 0.50f}, {0.90f, 0.50f}};
                 for (gX_I32 sample = 0; sample < 7; sample++) {
-                    gX_I32 sx = (gX_I32)(sampleUv[sample][0] * (gX_F32)(width - 1));
-                    gX_I32 sy = (gX_I32)(sampleUv[sample][1] * (gX_F32)(height - 1));
+                    gX_I32 sx = (gX_I32)(sampleUv[sample][0] * (gX_F32)width);
+                    gX_I32 sy = (gX_I32)(sampleUv[sample][1] * (gX_F32)height);
                     gX_I32 sfy = (gX_I32)((1.0f - sampleUv[sample][1])
-                        * (gX_F32)(height - 1));
+                        * (gX_F32)height);
+                    if (sx >= (gX_I32)width) sx = (gX_I32)width - 1;
+                    if (sy >= (gX_I32)height) sy = (gX_I32)height - 1;
+                    if (sfy >= (gX_I32)height) sfy = (gX_I32)height - 1;
                     gX_F32 sd = 0.0f, sfd = 0.0f;
                     gX_I1 sok = gX_RHI_ReadPixelsChecked(depth->id, 0,
                         sx, sy, 1, 1, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, &sd);
@@ -130,8 +141,8 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
                         sampleUv[sample][0], sampleUv[sample][1],
                         (double)sd, sok, (double)sfd, sfok);
                 }
+                gridProbed = 1;
             }
-            probed = 1;
         }
     }
 #endif

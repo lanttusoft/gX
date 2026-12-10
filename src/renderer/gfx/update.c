@@ -2584,6 +2584,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             && maindata.frameCount >= strtoull(unloadFrame, NULL, 10)) {
             unloaded = 1;
             gX_RendererGFX_Model_RemoveAll(gfx);
+            gX_U32 remaining = 0;
+            GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, unloadedModel) {
+                if (unloadedModel->loaded) remaining++;
+            }
+            gX_TraceLog_GFX(gX_LOG_NOTICE, "MODEL_UNLOAD: remaining=%u",
+                remaining);
         }
     }
 

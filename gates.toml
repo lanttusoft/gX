@@ -562,7 +562,8 @@ args = []
 tier = ["full"]
 group = "water"
 cache = "content"
-inputs = ["scripts/gfx_water_check.py", "scripts/test_gfx_water_reflection_contract.py", "src/renderer/gfx/scene.c", "src/renderer/gfx/showcase.c", "resources/shader/water.frag"]
+requires = ["display"]
+inputs = ["scripts/gfx_water_check.py", "scripts/test_gfx_water_reflection_contract.py", "src/renderer/gfx/scene.c", "src/renderer/gfx/showcase.c", "src/renderer/gfx/update.c", "src/renderer/water.c", "resources/shader/water.frag", "resources/model/primitive/cube.glb"]
 description = "Calm-water object reflection: cube-present/absent A/B keeps the mirrored band while open water and sky stay unchanged."
 
 [gate.water-authoring]

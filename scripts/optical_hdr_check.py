@@ -12,6 +12,8 @@
 import re
 import sys
 
+import numpy as np
+
 import audit_common as audit
 
 
@@ -67,6 +69,25 @@ def capture(tag, extra, *, scene=SHOWCASE, base=BASE, width=640, height=480,
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+#ai: GX-I200 — the positive contribution must be the flare's narrow sun-to-
+#   center band, not any sufficiently large image change.
+def flare_region_metrics(diff, sun_x):
+    height, width = diff.shape
+    yy, xx = np.mgrid[0:height, 0:width]
+    uvx = (xx + 0.5) / width
+    uvy = 1.0 - (yy + 0.5) / height
+    band = (np.abs(uvx - sun_x) < 0.05) & (uvy > 0.35)
+    mask = diff > 4.0
+    total = float(mask.sum())
+    inside = float((mask & band).sum())
+    return {
+        "band_fraction": inside / total if total else 0.0,
+        "band_mean": float(diff[band].mean()),
+        "outside_mean": float(diff[~band].mean()),
+        "changed": float(mask.mean()),
+    }
 
 
 def main():
@@ -203,17 +224,27 @@ def main():
             "on-screen lens flare pose was not admitted")
         require("LENSFLARE_CULL" not in onscreen_log,
             "on-screen lens flare was culled")
-        sky_depth = re.search(
+        probes = re.findall(
             r"LENSFLARE_DEPTH_PROBE: uv=\([-\d.]+,[-\d.]+\) "
-            r"direct=\d+,\d+ d=([\d.]+) ok=(\d)", onscreen_log)
-        require(sky_depth and sky_depth.group(2) == "1"
-                and float(sky_depth.group(1)) >= 0.999,
+            r"direct=(\d+),(\d+) d=([\d.]+) ok=(\d)", onscreen_log)
+        require(probes and probes[-1][3] == "1"
+                and float(probes[-1][2]) >= 0.999,
             "on-screen lens flare sun is not true sky depth")
         sky_delta = audit.mean_abs_diff(flare_sky_off, flare_sky_on)
         sky_changed = audit.diff_frac(flare_sky_off, flare_sky_on, cut=4.0)
         require(sky_delta > 0.1 and sky_changed > 0.005,
             "on-screen lens flare does not visibly contribute "
             f"(mean={sky_delta:.3f}, changed={sky_changed:.3%})")
+        sun_x = float(hits[-1][0])
+        flare = flare_region_metrics(
+            np.abs(flare_sky_on - flare_sky_off).mean(axis=2), sun_x)
+        require(flare["changed"] > 0.01 and flare["band_fraction"] > 0.6
+                and flare["outside_mean"] < 0.5
+                and flare["band_mean"] > 2.0,
+            "on-screen lens flare is not a localized sun-to-center band "
+            f"(changed={flare['changed']:.3%}, "
+            f"band={flare['band_fraction']:.3f}, "
+            f"outside={flare['outside_mean']:.3f})")
 
         flare_occ_off, _ = capture("lensflare_occluded_off", {
             **flare_fixture, "GX_CAM_PITCH": "-15",
@@ -227,10 +258,11 @@ def main():
             occluded_log)
         require(occ_hits and occ_hits[-1][2] == "1",
             "occluded lens flare pose was not admitted")
-        occ_depth = re.search(
+        occ_probes = re.findall(
             r"LENSFLARE_DEPTH_PROBE: uv=\([-\d.]+,[-\d.]+\) "
-            r"direct=\d+,\d+ d=([\d.]+) ok=(\d)", occluded_log)
-        require(occ_depth and float(occ_depth.group(1)) < 0.999,
+            r"direct=(\d+),(\d+) d=([\d.]+) ok=(\d)", occluded_log)
+        require(occ_probes and occ_probes[-1][3] == "1"
+                and float(occ_probes[-1][2]) < 0.999,
             "occluded lens flare sun is not behind geometry")
         occ_delta = audit.mean_abs_diff(flare_occ_off, flare_occ_on)
         occ_changed = audit.diff_frac(flare_occ_off, flare_occ_on, cut=4.0)
@@ -263,9 +295,10 @@ def main():
               "lensflare=display overlay")
         print(f"  lensflare offscreen cull: mean={cull_delta:.3f}, "
               f"changed={cull_changed:.3%}")
-        print(f"  lensflare sky depth: {float(sky_depth.group(1)):.6f}, "
-              f"mean={sky_delta:.3f}, changed={sky_changed:.3%}")
-        print(f"  lensflare occluded depth: {float(occ_depth.group(1)):.6f}, "
+        print(f"  lensflare sky depth: {float(probes[-1][2]):.6f}, "
+              f"mean={sky_delta:.3f}, changed={sky_changed:.3%}, "
+              f"band={flare['band_fraction']:.3f}")
+        print(f"  lensflare occluded depth: {float(occ_probes[-1][2]):.6f}, "
               f"mean={occ_delta:.3f}, changed={occ_changed:.3%}")
         print(f"  compose-add A/B: mean={compose_delta:.6f}, "
               f"changed={compose_changed:.6%}")
