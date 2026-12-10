@@ -275,8 +275,9 @@ Start here:
   fixed, launch-boundary and cache-key gaps remain (GX-I195).
 <!-- //ai: GX-I197/I198/I199 report-only audits; remediation tracked. -->
 - [Release-matrix triage — December 2026](release_matrix_triage_2026-12.md)
-  — first `check-all` 198/212; tooling, mirror, matrix fog/probe and bijection
-  fixes, with the remaining release failures and next slices.
+  — first `check-all` 198/212; tooling, mirror, matrix, lensflare, water and
+  bijection fixes; latest full run **212/212** at `949c1a3`, now the platinum
+  release receipt requirement.
 - [Postprocess and gate audits — December 2026](gate_and_postprocess_audits_2026-12.md)
   — read-only postprocess, gate-sensitivity and gate-harness audits; no P0,
   hardening queue and mode/parameter plan recorded.

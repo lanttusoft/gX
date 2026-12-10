@@ -12,9 +12,11 @@ Gate receipts are emitted as evidence and named admission/check-fast/release
 plans fix scope. `certify.py --receipt` verifies a completed receipt and binds
 its manifest, binary, commit and dirty state to the certificate; overlapping
 summary/receipt statuses must agree. `--require-receipt-plan NAME` requires a
-named plan's receipts to cover every class gate. `make check-all` exists as a
-diagnostic full-evidence lane, but no class requires it yet because the current
-release matrix is not green.
+named plan's receipts to cover every class gate. `make check-all` is the
+212-gate release lane, and `platinum` now requires a PASS `release` receipt
+(`receipt_plan = "release"`). The lane is green at `949c1a3`: **212/212** in
+2453.3 s wall. Platinum issuance still requires a clean tree and the
+gold/platinum evidence.
 
 ## The ladder
 
@@ -23,7 +25,7 @@ release matrix is not green.
 | `bronze` | `base` | `make check` evidence | No |
 | `silver` | `bronze` | full gate matrix, `proofs-full`, `math-check` | Yes |
 | `gold` | `silver` | version check, reproducible/archive packaging, dogfood walk | Yes |
-| `platinum` | `gold` | RC-ledger completeness, hardware coverage, operations sign-off | Yes |
+| `platinum` | `gold` | RC-ledger completeness, hardware coverage, operations sign-off, release receipt | Yes |
 | `diamond` | `platinum` | external audit, long soak, cross-platform coverage, owner sign-off | Yes, owner-only |
 
 The `base` class requires provenance: commit, tree hash, binary hash,

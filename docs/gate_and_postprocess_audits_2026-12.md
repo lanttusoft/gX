@@ -125,7 +125,7 @@ Mode conclusion:
 - Keep `make check` as the fixed standard admission lane.
 - Add `check-changed` as a **developer-only** lane.
 - Add `check-all` as an additive platinum token only after authenticated
-  receipts exist.
+  receipts exist (wired at `949c1a3`).
 - `ONLY`/`SKIP`/partial runs never satisfy admission or platinum evidence.
 
 Coverage arithmetic: 226 registrations = 64 quick + 151 full-only + 10 tooling +
@@ -158,10 +158,11 @@ satisfy an automated certificate token.
    admission/check-fast/release scope (`plans.toml`) and reject filters/cache.
    `certify.py --receipt` verifies manifest/binary/commit/dirty binding and
    rejects mixed summary/receipt statuses; `--require-receipt-plan` enforces
-   named-plan gate coverage. `make check-all` now runs `check-cpu` plus the
-   212-gate release plan. The first run was 198/212; six deterministic
-   gate/tooling failures were fixed focused, and eight GPU/product failures
-   remain. The platinum receipt requirement is deferred until the lane is green.
+   named-plan gate coverage. `make check-all` runs `check-cpu` plus the
+   212-gate release plan. The first run was 198/212; the remaining lensflare
+   and water positives were fixed as fixture contracts. The lane is green at
+   `949c1a3`: **212/212** in 2453.3 s wall. `platinum` now requires a PASS
+   `release` receipt (`receipt_plan = "release"`).
 6. Shadow/temporal/GUI/display identity gates and quality calibration.
 
 ## Evidence limits

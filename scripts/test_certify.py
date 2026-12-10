@@ -32,6 +32,13 @@ class CertifyTests(unittest.TestCase):
         self.assertIn("proofs-full", certify.resolve_class(classes, "silver")["evidence"])
         self.assertIn("make-check", certify.resolve_class(classes, "silver")["evidence"])
 
+    #ai: GX-I199/GX-I200 — platinum consumes the full release receipt.
+    def test_platinum_requires_release_receipt(self):
+        classes = certify.load_classes()
+        platinum = certify.resolve_class(classes, "platinum")
+        self.assertEqual(platinum["receipt_plan"], "release")
+        self.assertEqual(len(certify.expand_gates(platinum)), 212)
+
     def test_tiers_select_different_gate_coverage(self):
         classes = certify.load_classes()
         bronze = certify.resolve_class(classes, "bronze")

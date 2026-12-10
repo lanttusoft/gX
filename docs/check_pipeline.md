@@ -30,8 +30,9 @@ make check-all
 
 `check-all` runs `check-cpu` and the complete `release` plan and writes
 `build/receipts/check-all.json`. It is additive to `make check`: admission
-stays the smaller `admission` plan. The lane is currently diagnostic: the
-release matrix is not green, so no certificate class requires its receipt yet.
+stays the smaller `admission` plan. The lane is now the `platinum` receipt
+requirement (`receipt_plan = "release"`) and is green at `949c1a3`:
+**212/212** in 2453.3 s wall.
 
 ## Named plans
 
@@ -81,8 +82,8 @@ The summary JSON embeds the same receipt. Verify a standalone receipt with
 can consume receipts with `certify.py --receipt PATH`; it rejects a receipt
 from another manifest, binary, commit or dirty tree, and rejects summary/receipt
 status conflicts. `--require-receipt-plan NAME` requires that named plan to
-cover every class gate. No class requires a receipt plan yet, so `ONLY`/`SKIP`/
-cache runs still cannot satisfy a certificate token until `check-all` is wired.
+cover every class gate. `platinum` requires the `release` plan receipt, so
+`ONLY`/`SKIP`/cache runs still cannot satisfy that token.
 
 ## Inventory
 

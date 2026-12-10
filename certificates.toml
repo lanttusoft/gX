@@ -35,6 +35,9 @@ evidence = ["version-check", "reproducible-build", "release-archive", "dogfood-w
 extends = "gold"
 description = "RC-ledger completeness, hardware coverage and operations sign-off."
 evidence = ["rc-ledger-complete", "hardware-coverage", "operations-signoff"]
+#ai: GX-I199/GX-I200 — a platinum certificate must carry a PASS receipt from
+#    the 212-gate release plan (make check-all), not just summary statuses.
+receipt_plan = "release"
 
 [class.diamond]
 extends = "platinum"

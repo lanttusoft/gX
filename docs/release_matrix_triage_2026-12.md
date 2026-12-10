@@ -4,8 +4,10 @@
 
 The first `make check-all` run at the `c439746` state was **198/212** in
 2907.2 s. The lane is `check-cpu` plus the 212-gate `release` plan and writes
-`build/receipts/check-all.json`. It is currently diagnostic; no certificate
-class requires it because the matrix is not green.
+`build/receipts/check-all.json`. The latest full run at `949c1a3` is
+**212/212** in **2453.3 s** wall (4863.1 s gate time, 0 failed, 0 skipped,
+0 blocked). `platinum` now declares `receipt_plan = "release"`; platinum
+issuance still requires a clean tree and the remaining gold/platinum evidence.
 
 ## Deterministic gate/tooling failures fixed
 
@@ -50,14 +52,14 @@ class requires it because the matrix is not green.
   repeatable. The old below-torus rectangle was measuring the cube body and
   the sky route, not the water's object reflection.
 
-## Remaining failures
+## Fixed focused, confirmed by the full run
 
-| Gate | Current evidence | Next focused slice |
-|---|---|---|
-| `editor-host` | fixed focused: the user profile had console PRISM/GRAIN/SSAA enabled, which changed the cold-vs-resize presentation. Pinning all three drops parity from 39.5 to **1.007**; target sizes and Present route already matched. | keep the console presentation fixture pinned; no product change needed |
-| `gui-pause-blur` | fixed focused: blur model 0.28 vs dim-only 0.69; the 0.5 margin exceeded the scene separation | margin recalibrated to 0.25 with measured 0.41 separation; model and panel checks unchanged |
-| `ssr-aux-plane` | fixed focused: a low camera plus an emissive marker raises the one-plane aux footprint to **0.186 mean / 0.67% / max 82**; the five-plane exactness arm remains `0.000000`. Floor recalibrated to 0.15 / 0.5%, still rejecting the old 0.0448 / 0.32% failure. | keep the stronger fixture and exactness control |
-| `gfx-rt-diet` | fixed focused: bloom R11G11B10F was the mean-error source. Keeping bloom at RGBA16F gives mean 0.031 / PSNR 63.22 / max 12, with 27.0% env and 20.0% preset VRAM reductions. | keep bloom full precision; AO/SSGI diet remains within budget |
+| Gate | Evidence |
+|---|---|
+| `editor-host` | The user profile had console PRISM/GRAIN/SSAA enabled, which changed the cold-vs-resize presentation. Pinning all three drops parity from 39.5 to **1.007**; target sizes and Present route already matched. |
+| `gui-pause-blur` | Blur model 0.28 vs dim-only 0.69; the 0.5 margin exceeded the scene separation. Margin recalibrated to 0.25 with measured 0.41 separation; model and panel checks unchanged. |
+| `ssr-aux-plane` | A low camera plus an emissive marker raises the one-plane aux footprint to **0.186 mean / 0.67% / max 82**; the five-plane exactness arm remains `0.000000`. Floor 0.15 / 0.5% still rejects the old 0.0448 / 0.32% failure. |
+| `gfx-rt-diet` | Bloom R11G11B10F was the mean-error source. Keeping bloom at RGBA16F gives mean 0.031 / PSNR 63.22 / max 12, with 27.0% env and 20.0% preset VRAM reductions. |
 
 ## Independence
 
@@ -68,5 +70,7 @@ scope there. No retained evidence ties pause blur to the GUI-identity trace.
 
 ## Next order
 
-1. Re-run the complete release plan.
-2. Only then make `check-all` a platinum receipt requirement.
+1. Issue platinum only from a clean tree with the `release` receipt and the
+   remaining gold/platinum evidence.
+2. Keep `check-all` as the release receipt requirement and re-run it after any
+   full-tier change.
