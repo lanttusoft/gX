@@ -6,8 +6,12 @@ The first `make check-all` run at the `c439746` state was **198/212** in
 2907.2 s. The lane is `check-cpu` plus the 212-gate `release` plan and writes
 `build/receipts/check-all.json`. The latest full run at `949c1a3` is
 **212/212** in **2453.3 s** wall (4863.1 s gate time, 0 failed, 0 skipped,
-0 blocked). `platinum` now declares `receipt_plan = "release"`; platinum
-issuance still requires a clean tree and the remaining gold/platinum evidence.
+0 blocked). The clean run at `965445a` is **212/212** in **2449.5 s** wall
+(4855.7 s gate time, 0 failed/skipped/blocked/cached, `tracked_dirty=false`).
+`platinum` declares `receipt_plan = "release"`. Silver is **CERTIFIED** with
+bound evidence; gold is missing only `dogfood-walk`; platinum is missing
+`dogfood-walk`, `hardware-coverage`, `operations-signoff` and
+`rc-ledger-complete`.
 
 ## Deterministic gate/tooling failures fixed
 
@@ -70,7 +74,8 @@ scope there. No retained evidence ties pause blur to the GUI-identity trace.
 
 ## Next order
 
-1. Issue platinum only from a clean tree with the `release` receipt and the
-   remaining gold/platinum evidence.
+1. Issue platinum after the owner evidence (`dogfood-walk`,
+   `hardware-coverage`, `operations-signoff`, `rc-ledger-complete`) lands on a
+   clean tree with the `release` receipt.
 2. Keep `check-all` as the release receipt requirement and re-run it after any
    full-tier change.

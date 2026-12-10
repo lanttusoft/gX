@@ -121,6 +121,7 @@ certificate `NOT CERTIFIED` rather than passing silently.
 |---|---|---|---|---|
 | 2026-11-17 | `bronze` | `2a4f6c07845d` | `CERTIFIED` | captured `make-check` PASS; local artifact SHA-256 `f347861ba0e7f440b736ce46261c989721b4d205854cfe21e8ef039e3b8b3363` |
 | 2026-11-17 | `silver` | `d3196cde562a` | `CERTIFIED` | `make-check`, `math-check`, `proofs-full` PASS; 136/136 release-context matrix; local artifact SHA-256 `7eb97746c24626db8333ab2b62629e6558b2918e2541a6bfba2650b744713c14` |
+| 2026-12-10 | `silver` | `965445a8f4cc` | `CERTIFIED` | Clean 212/212 release receipt (2449.5 s, `tracked_dirty=false`); bound `make-check`, `math-check`, `proofs-full`; local artifact SHA-256 `8a2a720a6a22f61586a75accd85e3395a22775c4b128f4486e3b7b59bac6ebfe`. Gold is missing only `dogfood-walk`; platinum is missing `dogfood-walk`, `hardware-coverage`, `operations-signoff` and `rc-ledger-complete`. |
 
 The artifact is local evidence under the ignored `certificates/` tree; the
 certificate hash and the capture command are the durable record.

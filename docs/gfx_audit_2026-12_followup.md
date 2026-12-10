@@ -24,6 +24,11 @@ count below.
   identical between the committed revisions.
 - The receipt cannot satisfy clean `076f1ac` provenance. It supports the
   exercised fixture paths, not a clean-tree release claim.
+- **Clean follow-up (2026-12-10):** the `965445a` run is **212/212** in
+  **2449.5 s** wall with `tracked_dirty=false`. Silver is **CERTIFIED** with
+  bound evidence; gold is missing only `dogfood-walk`; platinum is missing
+  `dogfood-walk`, `hardware-coverage`, `operations-signoff` and
+  `rc-ledger-complete`.
 
 ## Verdict
 
