@@ -256,6 +256,21 @@ extends = "cycle-a"
                 evidence_bindings={"e1": bad})
             self.assertIn(failure, record["failures"])
 
+    #ai: GX-I199 — an unbound later status must not inherit an earlier binding.
+    def test_status_only_override_clears_binding(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first = root / "a.json"
+            second = root / "b.json"
+            first.write_text(json.dumps({"evidence": [
+                {"name": "e1", "status": "FAIL",
+                 "binding": {"commit": "abc"}}]}), encoding="utf-8")
+            second.write_text(json.dumps({"evidence": [
+                {"name": "e1", "status": "PASS"}]}), encoding="utf-8")
+            items, _, bindings = certify.load_evidence_files([first, second])
+            self.assertEqual(items["e1"], "PASS")
+            self.assertIsNone(bindings["e1"])
+
     def test_output_path_is_sanitized(self):
         record = {
             "utc": "2026-01-01T00:00:00Z",

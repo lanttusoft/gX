@@ -351,6 +351,9 @@ def load_evidence_file(path):
                 items[name] = _status(value.get("status", value.get("result")))
             else:
                 items[name] = _status(value)
+            #ai: GX-I199 — a status-only entry clears any earlier binding for
+            #    the same name; the winning status and binding stay together.
+            bindings[name] = None
     else:
         source = []
     for item in source:
@@ -358,8 +361,7 @@ def load_evidence_file(path):
             name = item["name"]
             items[name] = _status(item.get("status", item.get("result")))
             binding = item.get("binding")
-            if isinstance(binding, dict):
-                bindings[name] = binding
+            bindings[name] = binding if isinstance(binding, dict) else None
     return items, sha256_file(path), bindings
 
 
