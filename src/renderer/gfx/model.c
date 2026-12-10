@@ -2551,7 +2551,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_I1 planarCaptureValid = gX_RendererGFX_Planar_GetCapture(gfx,
             planarPlane, &planarCapture);
         gX_I1 planarPairActive = model->params.mirrorPair > 0
-            && gX_RendererGFX_Mirror_Active(gfx);
+            && gX_RendererGFX_Mirror_Current(gfx);
         //ai: GX-I176 C02 — the second bounce binds its own current D24; the
         //    legacy control pairs the bounce color with the first-bounce
         //    depth for an A/B witness.

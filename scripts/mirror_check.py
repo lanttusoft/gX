@@ -11,6 +11,7 @@
 #   log + settle arm rather than an early-vs-late pixel delta.
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -80,6 +81,38 @@ def difference(first, second):
     }
 
 
+BIND_RE = re.compile(
+    r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
+    r"bounce=(\d+) active=(\d+)")
+GL_ERROR = re.compile(
+    r"GL_DEBUG \[HIGH\].*GL_INVALID_OPERATION|"
+    r"\bGL_INVALID_OPERATION\b")
+
+
+def pair_trace(tag, resize=None):
+    environment = request(True, 40, 0, 0.9)
+    environment["GX_T_PLANAR_CAPTURE_TRACE"] = "1"
+    if resize:
+        environment["GX_RESIZE_TEST"] = resize
+        environment["GX_RESIZE_TEST_FRAME"] = "30"
+    result = audit.run_scene(
+        "--showcase-minimal", environment, width=1024, height=768,
+        frames=70, shot_frame=40, timeout=180, check=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (OUT / (tag + ".log")).write_text(log)
+    if GL_ERROR.search(log):
+        raise RuntimeError(f"{tag}: GL invalid operation")
+    if resize:
+        marker = f"MAIN: resize test -> {resize} at frame 30"
+        if marker not in log:
+            raise RuntimeError(f"{tag}: resize marker missing")
+        log = log.split(marker, 1)[1]
+    rows = BIND_RE.findall(log)
+    if not rows:
+        raise RuntimeError(f"{tag}: no PLANAR_BIND trace")
+    return rows
+
+
 def main():
     if not audit.BIN.is_file():
         raise RuntimeError("missing build binary: %s" % audit.BIN)
@@ -105,6 +138,14 @@ def main():
     captures = {name: str(path) for name, path in shots.items()}
     values = {name: pixels(path) for name, path in captures.items()}
 
+    #ai: GX-I201 — a warm pair must stop binding when an odd resize makes the
+    #    half-res B side aspect-invalid. Even size is the positive control.
+    even_rows = pair_trace("pair_trace_even")
+    odd_rows = pair_trace("pair_trace_odd", "641x479")
+    even_pair = any(row[3] == "1" for row in even_rows)
+    odd_pair = any(row[3] == "1" for row in odd_rows)
+    pair_current = even_pair and not odd_pair
+
     comparisons = {
         "response": difference(values["off"], values["pair"]),
         "settle": difference(values["pair_settled"], values["pair"]),
@@ -117,7 +158,8 @@ def main():
         "fixture": "showcase-minimal-mirror-pair",
         "resolution": [1024, 768],
         "seed": 424242,
-        "mirror": {"energy": 0.90, "depth_budget": 1, "planes": 2},
+        "mirror": {"energy": 0.90, "depth_budget": 1, "planes": 2,
+                   "pair_current": {"even": even_pair, "odd": odd_pair}},
         "captures": captures,
         "comparisons": comparisons,
         "budgets": {
@@ -142,6 +184,8 @@ def main():
         report["pass"] = False
     if float(values["pair"][96:].mean()) > report["budgets"]["max_pair_mean"]:
         report["pass"] = False
+    if not pair_current:
+        report["pass"] = False
     with open(OUT / "report.json", "w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")
@@ -151,6 +195,7 @@ def main():
             name, comparisons[name]["mean_abs_channel"],
             comparisons[name]["fraction_over_2"], comparisons[name]["max_channel"]))
     print("  repeat max %.1f" % comparisons["repeat"]["max_channel"])
+    print("  pair_current even=%d odd=%d" % (even_pair, odd_pair))
     print("  report: %s" % (OUT / "report.json"))
     return 0 if report["pass"] else 1
 

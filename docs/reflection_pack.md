@@ -271,6 +271,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
+| `mirror-check` | tagged pair response/decay/repeat and current-pair odd-resize consumer validation |
 | `reflection-limit-check` (diagnostic) | single-bounce color composition: the non-planar object is in the capture, the coplanar-visible planar wall is not, and the wall appears when its planar flag is off |
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (206 vs 0/0 controls) |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |

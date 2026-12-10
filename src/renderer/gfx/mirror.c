@@ -74,6 +74,30 @@ gX_I1 gX_RendererGFX_Mirror_Active(gX_RendererGFX *gfx)
     return 0;
 }
 
+//ai: GX-I201 — forward consumers need a complete current pair, not merely
+//    loaded targets. A skipped half-res B side, duplicate tag, one-side write
+//    failure or odd resize must fail closed instead of sampling retained color.
+gX_I1 gX_RendererGFX_Mirror_Current(gX_RendererGFX *gfx)
+{
+    if (!gX_RendererGFX_Mirror_Active(gfx)) return 0;
+    gX_RendererGFX_Mirror *mirror = &gfx->mirror;
+    if (!mirror->freshValidA || !mirror->freshValidB) return 0;
+    if (mirror->lastFrame != maindata.frameCount) return 0;
+    if (mirror->renderingPlane >= 0) return 0;
+    if (!gfx->reflection.planar.wrapper.loadingState.loaded) return 0;
+    if (!mirror->freshB.wrapper.loadingState.loaded) return 0;
+    gX_U32 width = (gX_U32)maindata.renderWidth;
+    gX_U32 height = (gX_U32)maindata.renderHeight;
+    gX_RenderTexture *planeA = &gfx->reflection.planar.wrapper.rt;
+    gX_RenderTexture *planeB = &mirror->freshB.wrapper.rt;
+    if (planeA->texture.id == 0 || planeB->texture.id == 0) return 0;
+    if ((gX_U64)planeA->texture.width * height
+        != (gX_U64)planeA->texture.height * width) return 0;
+    if ((gX_U64)planeB->texture.width * height
+        != (gX_U64)planeB->texture.height * width) return 0;
+    return 1;
+}
+
 //opencode: validity gate — exact compare is deterministic under fixed
 //   cameras and trips on any drift, resize, or exposure change.
 gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx,

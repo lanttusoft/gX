@@ -52,6 +52,13 @@ The rejected-plane SSR finding also exposed a second layer: the model-side
 per-plane defer ownership, so the partial change was reverted and the P1
 remains open.
 
+Pair B validation is fixed. `gX_RendererGFX_Mirror_Current` requires both
+fresh sides, a current commit, no capture in flight, and targets whose aspect
+matches the scene extent. Forward pair binding uses it instead of the
+existence-only `Mirror_Active`. `mirror-check` now warms the pair at even size
+and resizes to `641x479`: the current predicate reports `pair_current=1/0`,
+while the mutation back to `Mirror_Active` reports `1/1` and fails the gate.
+
 The other P1s are open.
 
 ## P2 findings

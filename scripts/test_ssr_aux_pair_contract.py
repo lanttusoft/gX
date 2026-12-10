@@ -16,6 +16,7 @@ MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
 MIRROR = (ROOT / "src/renderer/gfx/mirror.c").read_text()
 REFLECTION = (ROOT / "src/renderer/gfx/reflection.h").read_text()
 GATE = (ROOT / "scripts/ssr_aux_pair_check.py").read_text()
+MIRROR_GATE = (ROOT / "scripts/mirror_check.py").read_text()
 MANIFEST = (ROOT / "gates.toml").read_text()
 
 
@@ -36,6 +37,19 @@ class SsrAuxPairContract(unittest.TestCase):
         self.assertIn("GX_T_PLANAR_BOUNCE_LEGACY", MODEL)
         self.assertIn("PLANAR_BIND_DEPTH", MODEL)
         self.assertIn("planarBounceDepthTex", MODEL)
+
+    def test_forward_pair_requires_current_complete_capture(self):
+        #ai: GX-I201 — existence-only Mirror_Active is not enough for a
+        #    forward consumer. Both fresh sides, current commit and aspect
+        #    must hold, and the odd-resize arm must observe pair_current=0.
+        for token in ("gX_RendererGFX_Mirror_Current",
+                      "freshValidA", "freshValidB",
+                      "lastFrame != maindata.frameCount",
+                      "planeB->texture.width * height"):
+            self.assertIn(token, MIRROR)
+        self.assertIn("gX_RendererGFX_Mirror_Current(gfx)", MODEL)
+        self.assertIn("pair_current", MIRROR_GATE)
+        self.assertIn("641x479", MIRROR_GATE)
 
     def test_pair_history_tracks_planes_and_mvps(self):
         #ai: a moved/turned tagged slab must not reuse the other side's old
