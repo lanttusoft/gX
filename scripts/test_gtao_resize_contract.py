@@ -67,19 +67,23 @@ class GtaoResizeContract(unittest.TestCase):
                       "gfx->ssao.gtaoLocsCached",
                       "GX_T_SSAO_LOCS_TRACE"):
             self.assertIn(token, self.update)
-        for token in ("GX_T_SSGI_SHADER_FAIL", "GTAO_LOCS"):
+        for token in ("GX_T_SSGI_SHADER_FAIL", "GTAO_LOCS", "SSGI_HELD"):
             self.assertIn(token, self.check)
-        self.assertIn("GX_T_SSGI_SHADER_FAIL", self.shader)
+        for token in ("GX_T_SSGI_SHADER_FAIL", "SSGI_HELD"):
+            self.assertIn(token, self.shader)
 
     def test_stage_acceptance_is_fail_closed(self):
         for token in ("GX_T_GTAO_GATHER_REJECT_FRAME",
                       "GX_T_GTAO_BLUR_REJECT_FRAME",
                       "GX_T_GTAO_ACCUM_REJECT_FRAME",
+                      "GX_T_GTAO_ACCUM_GL_FAIL_FRAME",
+                      "gX_RHI_Debug_InjectError",
                       "GTAO_ACCEPT", "accumOk", "blurOk", "gatherOk"):
             self.assertIn(token, self.draw)
         for token in ("rejected GTAO accumulation was committed",
                       "rejected GTAO blur was committed",
                       "rejected GTAO gather was committed",
+                      "GTAO GL-error accumulation was committed",
                       "GTAO_ACCEPT"):
             self.assertIn(token, self.check)
 

@@ -178,12 +178,14 @@ def main():
                 f"(mean={delta:.3f}, changed={changed:.3%})")
         #ai: GX-I197 — a rejected star/scatter generation must not publish its
         #    scratch; the final frame must match the effect-off baseline.
-        for effect, toggle, reject_hook, trace_hook, zero_env in (
+        for effect, toggle, reject_hook, gl_fail_hook, trace_hook, zero_env in (
                 ("godray", "GX_T_GODRAY",
-                 "GX_T_GODRAY_DRAW_REJECT_FRAME", "GX_T_GODRAY_TRACE",
+                 "GX_T_GODRAY_DRAW_REJECT_FRAME",
+                 "GX_T_GODRAY_DRAW_GL_FAIL_FRAME", "GX_T_GODRAY_TRACE",
                  {"GX_T_GODRAYDENSITY": "0", "GX_T_GODRAYWEIGHT": "0"}),
                 ("diffraction", "GX_T_DIFFRACTION",
                  "GX_T_DIFFRACTION_DRAW_REJECT_FRAME",
+                 "GX_T_DIFFRACTION_DRAW_GL_FAIL_FRAME",
                  "GX_T_DIFFRACTION_TRACE",
                  {"GX_T_DIFFRACTION_INTENSITY": "0"})):
             zero, _ = capture(f"{effect}_zero", {
@@ -203,6 +205,18 @@ def main():
                 rf"{effect.upper()}_ACCEPT: frame=78 accepted=0",
                 rejected_log) is not None,
                 f"rejected {effect} generation was not observed")
+            gl_failed, gl_log = capture(f"{effect}_glfail", {
+                toggle: "1", gl_fail_hook: "78", trace_hook: "1",
+            }, base=STAGED_BASE)
+            delta = audit.mean_abs_diff(zero, gl_failed)
+            changed = audit.diff_frac(zero, gl_failed, cut=4.0)
+            require(delta < 0.01 and changed < 0.0001,
+                f"GL-error {effect} published its scratch "
+                f"(mean={delta:.3f}, changed={changed:.3%})")
+            require(re.search(
+                rf"{effect.upper()}_ACCEPT: frame=78 accepted=0",
+                gl_log) is not None,
+                f"GL-error {effect} generation was not observed")
 
         #ai: GX-I136 — the showcase sun is offscreen and must not paint an edge
         #    flare. The shader-level lensflare-check owns positive on-screen

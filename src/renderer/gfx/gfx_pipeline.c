@@ -1828,8 +1828,11 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_U32 scratchWidth = (gX_U32)scratch->texture.width;
     gX_U32 scratchHeight = (gX_U32)scratch->texture.height;
     if (targetWidth == 0 || targetHeight == 0 || scratchWidth == 0 || scratchHeight == 0) return;
+    gX_I1 forceFail = 0;
+#ifndef GX_LEAN_RELEASE
     const gX_I8 *failHook = getenv("GX_T_PALETTE_BLIT_FAIL");
-    gX_I1 forceFail = failHook && failHook[0] == '1';
+    forceFail = failHook && failHook[0] == '1';
+#endif
     if (!Pass_Copy_For_FinalFilter(target, scratch, targetWidth, targetHeight,
             scratchWidth, scratchHeight, forceFail))
         return;
@@ -1890,8 +1893,11 @@ static gX_I0 Pass_Run_Interlace(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_U32 scratchHeight = (gX_U32)scratch->texture.height;
     if (targetWidth == 0 || targetHeight == 0 || scratchWidth == 0 || scratchHeight == 0) return;
     gX_Batch_Flush();
+    gX_I1 forceFail = 0;
+#ifndef GX_LEAN_RELEASE
     const gX_I8 *failHook = getenv("GX_T_INTERLACE_BLIT_FAIL");
-    gX_I1 forceFail = failHook && failHook[0] == '1';
+    forceFail = failHook && failHook[0] == '1';
+#endif
     if (!Pass_Copy_For_FinalFilter(target, scratch, targetWidth, targetHeight,
             scratchWidth, scratchHeight, forceFail))
         return;

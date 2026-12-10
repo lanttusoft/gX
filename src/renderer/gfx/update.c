@@ -1186,15 +1186,6 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->bloom.compositeBloomLoc    = gX_Shader_GetLocation(co, "bloomTex");
         gfx->bloom.compositeIntensityLoc = gX_Shader_GetLocation(co, "intensity");
         gfx->bloom.compositeExposureLoc = gX_Shader_GetLocation(co, "exposure");
-        gfx->bloom.compositeVignetteLoc = gX_Shader_GetLocation(co, "vignette");
-        gfx->bloom.compositeSaturationLoc = gX_Shader_GetLocation(co, "saturation");
-        gfx->bloom.compositeContrastLoc = gX_Shader_GetLocation(co, "contrast");
-        gfx->bloom.compositeACESLoc     = gX_Shader_GetLocation(co, "enableACES");
-        gfx->bloom.compositeAgXLoc      = gX_Shader_GetLocation(co, "enableAgX");
-        gfx->bloom.compositeGammaLoc    = gX_Shader_GetLocation(co, "enableGamma");
-        gfx->bloom.compositeDitherModeLoc = gX_Shader_GetLocation(co, "ditherMode");
-        gfx->bloom.compositeDitherSeedLoc = gX_Shader_GetLocation(co, "ditherSeed");
-        gfx->bloom.compositeDitherStrengthLoc = gX_Shader_GetLocation(co, "ditherStrength");
         //opencode: 0x502 hunt — these three were never queried (stale cacher
         //   predates the uniforms); the fields sat at 0 and uploads hit
         //   location 0 (the vertex mvp mat4) with wrong types → per-frame
@@ -2605,6 +2596,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         }
     }
     //ai: GX-I175 — deterministic unload witness for owned OBJ textures.
+#ifndef GX_LEAN_RELEASE
     {
         const char *unloadFrame = getenv("GX_T_MODEL_UNLOAD_FRAME");
         static gX_I1 unloaded = 0;
@@ -2622,6 +2614,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
 #endif
         }
     }
+#endif
 
     //opencode: heap iteration for textures
     {

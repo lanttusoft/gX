@@ -1835,6 +1835,7 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
     //ai: GX-I200 — opt-in calm-water reflection fixture: one emissive cube
     //    over a still, dark pool. The water's cubemap route then carries the
     //    cube as the only strong object signal, without sky-route contamination.
+#ifndef GX_LEAN_RELEASE
     const gX_I8 *waterFixtureEnv = getenv("GX_T_WATER_FIXTURE");
     const gX_I32 waterFixture = waterFixtureEnv && waterFixtureEnv[0]
         ? atoi((const char *)waterFixtureEnv) : 0;
@@ -1875,10 +1876,12 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
         gfx->water.planeHeight = 0.0f;
         gfx->water.poolHalfSize = 20.0f;
     }
+#endif
 
     for (gX_U32 i = 0; i < sizeof(specs)/sizeof(specs[0]); i++) {
         const gX_DemoModelSpec *s = &specs[i];
         if (isWaterLayout && s->scale.x == 8.0f && s->pos.y == -0.075f) continue; //opencode: skip the platform slab
+#ifndef GX_LEAN_RELEASE
         //ai: GX-I200 — opt-in water-reflection fixture: keep only the torus
         //    and cube so the object ROIs are not swamped by the cluster.
         if (isWaterLayout && waterFixture == 1
@@ -1887,6 +1890,7 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             continue;
         if (isWaterLayout && waterFixture == 2)
             continue;
+#endif
         gX_RendererGFX_Model *m = gX_Heap_Add_Push_NoPtr(&gfx->models);
         if (!m) continue;
         gX_I8 path[256];
@@ -1918,6 +1922,7 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             m->params.reflectionNormal = (gX_F32v3){0.0f, 1.0f, 0.0f};
         }
     }
+#ifndef GX_LEAN_RELEASE
     if (isWaterLayout && waterFixture == 2) {
         gX_RendererGFX_Model *m = gX_Heap_Add_Push_NoPtr(&gfx->models);
         if (m) {
@@ -1942,6 +1947,7 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             gfx->models.amount);
 #endif
     }
+#endif
     if (!isWaterLayout) gX_RendererGFX_Scene_PickerOverlap(gfx);
     //ai: the editor opens the composed showcase unless an explicit preset or
     //   the audit-friendly GX_EDITOR_DEFAULT_SCENE=0 opt-out is present.

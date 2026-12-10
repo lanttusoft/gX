@@ -1170,9 +1170,11 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
                 gX_Drawing_RejectNextScreenQuad();
             }
 #endif
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
             gatherOk = gX_Drawing_DrawScreenQuad(0, 0,
                 (gX_F32)gfx->ssao.map.wrapper.width,
-                (gX_F32)gfx->ssao.map.wrapper.height);
+                (gX_F32)gfx->ssao.map.wrapper.height)
+                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
     }
@@ -1186,39 +1188,46 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
         gX_Drawing_EndTexture();
     }
 
-    //opencode: 2) 4x4 edge-aware blur
+    //opencode: 2) 4x4 edge-aware blur. A rejected gather leaves the map
+    //   white; do not let a blur draw turn that into accepted history.
     gX_Drawing_BeginTexture(gfx->ssao.blurMap.wrapper.rt);
         gX_Drawing_ClearBG((gX_Color){255, 255, 255, 255}); // white = no occlusion (avoids flash)
-        gX_Shader blurS = gfx->ssao.blurShader.shader;
-        gX_Drawing_BeginShader(blurS);
-        //opencode: bind uniforms AFTER BeginShader
-        gX_Shader_SetValue_TextureSlot(blurS, gfx->ssao.blurMapLoc,
-            gfx->ssao.map.wrapper.rt.texture, gX_GFX_TEXUNIT_AUX);
-        gX_Shader_SetValue_TextureSlot(blurS, gfx->ssao.blurDepthMapLoc,
-            gfx->bloom.hdrScene.wrapper.rt.depth, gX_GFX_TEXUNIT_DEPTH);
-        gX_Shader_SetValue_V2(blurS, gfx->ssao.blurResolutionLoc,
-            (gX_F32v2){(gX_F32)gfx->ssao.blurMap.wrapper.width,
-                       (gX_F32)gfx->ssao.blurMap.wrapper.height});
-        gX_Shader_SetValue_Float(blurS, gfx->ssao.blurEdgeThresholdLoc, gX_GFX_SSAO_EDGE_THRESHOLD);
+        blurOk = 0;
+        if (gatherOk) {
+            gX_Shader blurS = gfx->ssao.blurShader.shader;
+            gX_Drawing_BeginShader(blurS);
+            //opencode: bind uniforms AFTER BeginShader
+            gX_Shader_SetValue_TextureSlot(blurS, gfx->ssao.blurMapLoc,
+                gfx->ssao.map.wrapper.rt.texture, gX_GFX_TEXUNIT_AUX);
+            gX_Shader_SetValue_TextureSlot(blurS, gfx->ssao.blurDepthMapLoc,
+                gfx->bloom.hdrScene.wrapper.rt.depth, gX_GFX_TEXUNIT_DEPTH);
+            gX_Shader_SetValue_V2(blurS, gfx->ssao.blurResolutionLoc,
+                (gX_F32v2){(gX_F32)gfx->ssao.blurMap.wrapper.width,
+                           (gX_F32)gfx->ssao.blurMap.wrapper.height});
+            gX_Shader_SetValue_Float(blurS, gfx->ssao.blurEdgeThresholdLoc,
+                gX_GFX_SSAO_EDGE_THRESHOLD);
 #ifndef GX_LEAN_RELEASE
-        const gX_I8 *blurReject =
-            getenv("GX_T_GTAO_BLUR_REJECT_FRAME");
-        if (blurReject && blurReject[0]
-            && maindata.frameCount == strtoull(
-                (const char *)blurReject, NULL, 10)) {
-            gX_Drawing_RejectNextScreenQuad();
-        }
+            const gX_I8 *blurReject =
+                getenv("GX_T_GTAO_BLUR_REJECT_FRAME");
+            if (blurReject && blurReject[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)blurReject, NULL, 10)) {
+                gX_Drawing_RejectNextScreenQuad();
+            }
 #endif
-        blurOk = gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)gfx->ssao.blurMap.wrapper.width,
-            (gX_F32)gfx->ssao.blurMap.wrapper.height);
-        gX_Drawing_EndShader();
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            blurOk = gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)gfx->ssao.blurMap.wrapper.width,
+                (gX_F32)gfx->ssao.blurMap.wrapper.height)
+                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+            gX_Drawing_EndShader();
+        }
     gX_Drawing_EndTexture();
 
     //opencode: 3) GTAO temporal accumulation (SSGI-Phase2 mirror): blend
     //   the denoised current with reprojected history (parity pair).
     //   Converges the default-ON oracle rotation; falls back to blurMap.
-    if (blurOk && gfx->ssao.gtaoAccumShader.loaded
+    if (gatherOk && blurOk && gfx->ssao.gtaoAccumShader.loaded
         && gfx->ssao.gtaoAccumA.wrapper.loadingState.loaded
         && gfx->ssao.gtaoAccumB.wrapper.loadingState.loaded) {
         gX_RendererGFX_TemporalHistoryTargets temporalTargets;
@@ -1267,8 +1276,18 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
                 gX_Drawing_RejectNextScreenQuad();
             }
 #endif
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+#ifndef GX_LEAN_RELEASE
+            const gX_I8 *glFail =
+                getenv("GX_T_GTAO_ACCUM_GL_FAIL_FRAME");
+            if (glFail && glFail[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)glFail, NULL, 10))
+                gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+#endif
             accumOk = gX_Drawing_DrawScreenQuad(0, 0,
-                (gX_F32)dst->texture.width, (gX_F32)dst->texture.height);
+                (gX_F32)dst->texture.width, (gX_F32)dst->texture.height)
+                && gX_RHI_GetError() == gX_RHI_NO_ERROR;
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
         if (accumOk) {
@@ -1289,13 +1308,16 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
 #ifndef GX_LEAN_RELEASE
     {
         const gX_I8 *acceptTrace = getenv("GX_T_GTAO_ACCEPT_TRACE");
-        if (acceptTrace && acceptTrace[0])
+        if (acceptTrace && acceptTrace[0]) {
+            const gX_I8 *final = accumOk ? (const gX_I8 *)"accum"
+                : ((!gatherOk || !blurOk) ? (const gX_I8 *)"neutral"
+                    : (const gX_I8 *)"blur");
             gX_TraceLog_GFX(gX_LOG_NOTICE,
-                "GTAO_ACCEPT frame=%llu gather=%d blur=%d accum=%d final=%s",
+                "GTAO_ACCEPT frame=%llu gather=%d blur=%d accum=%d "
+                "commit=%d final=%s",
                 (unsigned long long)maindata.frameCount, gatherOk, blurOk,
-                accumOk, gfx->ssao.gtaoFinalTex.id
-                    == gfx->ssao.blurMap.wrapper.rt.texture.id
-                    ? "blur" : "accum");
+                accumOk, accumOk, final);
+        }
     }
 #endif
 }

@@ -29,12 +29,14 @@ BASE = {
     "GX_T_SSAO_BIND_TRACE": "1",
     "GX_T_GTAO_ACCEPT_TRACE": "1",
     "GX_T_GTAO_ACCUM_REJECT_FRAME": "40",
+    "GX_T_GTAO_ACCUM_GL_FAIL_FRAME": "42",
     "GX_T_GTAO_BLUR_REJECT_FRAME": "45",
     "GX_T_GTAO_GATHER_REJECT_FRAME": "50",
 }
 
 GTAO_ACCEPT_RE = re.compile(
-    r"GTAO_ACCEPT frame=(\d+) gather=(\d) blur=(\d) accum=(\d) final=(\w+)")
+    r"GTAO_ACCEPT frame=(\d+) gather=(\d) blur=(\d) accum=(\d) "
+    r"commit=(\d) final=(\w+)")
 GTAO_LOCS_RE = re.compile(
     r"GTAO_LOCS: cached=(\d) depth=(-?\d+) inv=(-?\d+) proj=(-?\d+) "
     r"res=(-?\d+) radius=(-?\d+)")
@@ -87,31 +89,49 @@ def main():
                 "GTAO did not return to a current accumulation target")
 
         accepts = {
-            int(frame): (int(gather), int(blur), int(accum), final)
-            for frame, gather, blur, accum, final in
+            int(frame): (int(gather), int(blur), int(accum), int(commit),
+                         final)
+            for frame, gather, blur, accum, commit, final in
             GTAO_ACCEPT_RE.findall(log)
         }
         require(bool(accepts), "GTAO acceptance trace missing")
         accum_reject = accepts.get(40)
         require(accum_reject is not None and accum_reject[2] == 0
-                and accum_reject[3] == "blur",
+                and accum_reject[3] == 0 and accum_reject[4] == "blur",
                 f"rejected GTAO accumulation was committed: {accum_reject}")
         accum_recover = accepts.get(41)
-        require(accum_recover is not None and accum_recover[2] == 1,
+        require(accum_recover is not None and accum_recover[2] == 1
+                and accum_recover[3] == 1,
                 f"GTAO accumulation did not recover: {accum_recover}")
+        gl_fail = accepts.get(42)
+        require(gl_fail is not None and gl_fail[2] == 0
+                and gl_fail[3] == 0 and gl_fail[4] == "blur",
+                f"GTAO GL-error accumulation was committed: {gl_fail}")
+        gl_recover = accepts.get(43)
+        require(gl_recover is not None and gl_recover[2] == 1
+                and gl_recover[3] == 1,
+                f"GTAO accumulation did not recover from a GL error: "
+                f"{gl_recover}")
         blur_reject = accepts.get(45)
         require(blur_reject is not None and blur_reject[1] == 0
-                and blur_reject[3] == "blur",
+                and blur_reject[2] == 0 and blur_reject[3] == 0
+                and blur_reject[4] == "neutral",
                 f"rejected GTAO blur was committed: {blur_reject}")
         gather_reject = accepts.get(50)
-        require(gather_reject is not None and gather_reject[0] == 0,
+        require(gather_reject is not None and gather_reject[0] == 0
+                and gather_reject[1] == 0 and gather_reject[2] == 0
+                and gather_reject[3] == 0
+                and gather_reject[4] == "neutral",
                 f"rejected GTAO gather was committed: {gather_reject}")
         gather_recover = accepts.get(51)
-        require(gather_recover is not None and gather_recover[0] == 1,
+        require(gather_recover is not None and gather_recover[0] == 1
+                and gather_recover[1] == 1 and gather_recover[2] == 1
+                and gather_recover[3] == 1,
                 f"GTAO gather did not recover: {gather_recover}")
         print(f"  resize frame={resize_frame}: first bind=blur, "
               f"recovery frame={recovery[0]} tex={recovery[1]} "
-              f"accum reject=40/41, blur reject=45, gather reject=50/51")
+              f"accum reject=40/41, GL fail=42/43, blur reject=45, "
+              f"gather reject=50/51")
 
         #ai: GX-I197 — hold the unrelated SSGI program unavailable; GTAO must
         #    still cache its own locations and run.
@@ -139,9 +159,11 @@ def main():
         require(all(int(value) >= 0 for value in locs.groups()[1:]),
                 f"GTAO locations incomplete without SSGI: {locs.groups()}")
         require(re.search(
-            r"GTAO_ACCEPT frame=20 gather=1 blur=1 accum=1", subset_log)
-            is not None,
+            r"GTAO_ACCEPT frame=20 gather=1 blur=1 accum=1 commit=1",
+            subset_log) is not None,
             "GTAO did not run with the SSGI program unavailable")
+        require("SSGI_HELD: loaded=0" in subset_log,
+                "SSGI was not actually held out")
     except (OSError, ValueError, RuntimeError) as error:
         print(f"GTAO_RESIZE: FAIL: {error}", file=sys.stderr)
         return 1

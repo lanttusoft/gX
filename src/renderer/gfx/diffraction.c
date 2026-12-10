@@ -156,8 +156,18 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
                 (const char *)genReject, NULL, 10))
             gX_Drawing_RejectNextScreenQuad();
 #endif
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *genGlFail =
+            getenv("GX_T_DIFFRACTION_DRAW_GL_FAIL_FRAME");
+        if (genGlFail && genGlFail[0]
+            && maindata.frameCount == strtoull(
+                (const char *)genGlFail, NULL, 10))
+            gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+#endif
         gX_I1 genOk = gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)target->texture.width, (gX_F32)target->texture.height);
+            (gX_F32)target->texture.width, (gX_F32)target->texture.height)
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
 #ifndef GX_LEAN_RELEASE

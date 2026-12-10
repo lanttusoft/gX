@@ -172,6 +172,10 @@ def main():
             fog_gen_reject_accepts, fog_gen_reject_gen = fog_run(
                 run, "fog_gen_reject",
                 {"GX_T_FOG_GEN_DRAW_REJECT_FRAME": str(FOG_FRAME)})
+        fog_gen_glfail_fresh, fog_gen_glfail_produced, \
+            fog_gen_glfail_accepts, fog_gen_glfail_gen = fog_run(
+                run, "fog_gen_glfail",
+                {"GX_T_FOG_GEN_GL_FAIL_FRAME": str(FOG_FRAME)})
 
         if not current_wrap or not legacy_wrap or not static_wrap:
             raise RuntimeError("equirect wrap trace missing")
@@ -242,6 +246,14 @@ def main():
             raise RuntimeError(
                 f"main fog generation did not recover after reject: "
                 f"{fog_gen_reject_gen}")
+        if fog_gen_glfail_gen.get(FOG_FRAME) != 0:
+            raise RuntimeError(
+                f"main fog accepted a GL-error generation: "
+                f"{fog_gen_glfail_gen}")
+        if fog_gen_glfail_gen.get(FOG_RECOVERY) != 1:
+            raise RuntimeError(
+                f"main fog generation did not recover after a GL error: "
+                f"{fog_gen_glfail_gen}")
 
         print("SKY_FOG_FRESHNESS_CHECK: PASS "
               f"wrap=repeat/clamp "
@@ -253,6 +265,8 @@ def main():
               f"{fog_reject_fresh[FOG_RECOVERY]} "
               f"gen={fog_gen.get(FOG_FRAME)}->"
               f"{fog_gen_reject_gen.get(FOG_FRAME)} "
+              f"glfail={fog_gen_glfail_gen.get(FOG_FRAME)}->"
+              f"{fog_gen_glfail_gen.get(FOG_RECOVERY)} "
               f"skybox_attempts={skybox_attempts}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:

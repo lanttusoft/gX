@@ -1127,9 +1127,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
     //opencode: v0.3-M1 — auto-exposure: 64x64 luminance target + defaults
     gX_RendererGFX_Shader_Init(&gfx->bloom.luminanceShader, 0, GX_PATH("shader", "gfx_luminance.frag"));
     gfx->bloom.luminanceInputLoc = -1;
-    gfx->bloom.compositeDitherModeLoc = -1;
-    gfx->bloom.compositeDitherSeedLoc = -1;
-    gfx->bloom.compositeDitherStrengthLoc = -1;
+
     gX_RendererGFX_RenderTexture_Init(&gfx->bloom.luminanceRT);
     gfx->bloom.luminanceRT.wrapper.width = 64;
     gfx->bloom.luminanceRT.wrapper.height = 64;

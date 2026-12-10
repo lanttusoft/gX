@@ -71,9 +71,10 @@ const gX_I8 *gX_RendererPostProcess_Presets_String(gX_I32 preset) {
 }
 
 static gX_RendererPostProcess *s_ppHooked = NULL;
-static gX_I1 s_ppCheckDone = 0;
-//ai: opt-in probe is compiled out of the shipping image.
+//ai: opt-in probes and the preset round-trip fixture are compiled out of the
+//    shipping image.
 #ifndef GX_LEAN_RELEASE
+static gX_I1 s_ppCheckDone = 0;
 static gX_I0 gX_RendererPostProcess_Probe_Routing(gX_I0);
 static gX_I0 gX_RendererPostProcess_Probe_Target(const gX_I8 *Stage, gX_RenderTexture Target);
 #endif
@@ -342,6 +343,7 @@ gX_I0 gX_RendererPostProcess_Update(gX_RendererPostProcess *pp) {
     }
     //ai: headless preset round-trip hook (gate): save -> mutate -> reload and
     //   trace the restored values (mirrors GX_GFX_RAYMARCH_CHECK).
+#ifndef GX_LEAN_RELEASE
     {
         const char *checkHook = getenv("GX_PP_CHECK");
         if (checkHook && checkHook[0] && pp == &renderer.pp && !s_ppCheckDone
@@ -414,6 +416,7 @@ gX_I0 gX_RendererPostProcess_Update(gX_RendererPostProcess *pp) {
             s_ppCheckDone = 1;
         }
     }
+#endif
     //opencode: re-create RTs when renderScale changes after initial load
     if (pp->texture.renderScaleChanged && pp->state.loaded) {
         gX_RenderTexture_Unload(pp->texture.start);

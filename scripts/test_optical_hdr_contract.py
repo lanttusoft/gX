@@ -120,9 +120,12 @@ class OpticalHdrContract(unittest.TestCase):
         for name, source in (("diffraction", self.diffraction),
                              ("godray", self.godray)):
             self.assertIn(f"GX_T_{name.upper()}_DRAW_REJECT_FRAME", source)
+            self.assertIn(f"GX_T_{name.upper()}_DRAW_GL_FAIL_FRAME", source)
             self.assertIn(f"{name.upper()}_ACCEPT", source)
             self.assertIn("genOk", source)
-        for token in ("_reject", "rejected {effect} published its scratch",
+        for token in ("_reject", "_glfail",
+                      "rejected {effect} published its scratch",
+                      "GL-error {effect} published its scratch",
                       "was not observed"):
             self.assertIn(token, self.check)
 

@@ -71,10 +71,13 @@ class SkyFogFreshnessContract(unittest.TestCase):
 
     def test_fog_generation_acceptance(self):
         for token in ("GX_T_FOG_GEN_DRAW_REJECT_FRAME",
+                      "GX_T_FOG_GEN_GL_FAIL_FRAME",
                       "GX_T_FOG_PLANAR_GEN_DRAW_REJECT_FRAME",
+                      "GX_T_FOG_PLANAR_GEN_GL_FAIL_FRAME",
                       "FOG_GEN_ACCEPT", "genOk"):
             self.assertIn(token, FOG)
         for token in ("fog_gen_reject_gen", "main fog rejected generation",
+                      "fog_gen_glfail_gen", "GL-error generation",
                       "fog generation did not recover"):
             self.assertIn(token, GATE)
 

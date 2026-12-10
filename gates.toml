@@ -178,7 +178,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/gtao_resize_check.py", "scripts/test_gtao_resize_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c", "src/renderer/gfx/ssao.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c"]
+inputs = ["scripts/gtao_resize_check.py", "scripts/test_gtao_resize_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c", "src/renderer/gfx/ssao.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h"]
 description = "GTAO's cached final texture drops on resize, only current accumulation/blur handles are bound, rejected stages are not committed, and GTAO caches independently while SSGI is unavailable."
 
 [gate.pbr-night]
@@ -732,8 +732,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/sky_fog_freshness_check.py", "scripts/test_sky_fog_freshness_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/texture.c", "src/renderer/gfx/texture.h", "src/renderer/gfx/update.c", "src/renderer/water.c"]
-description = "Equirect LUTs wrap longitude and clamp latitude; a sky edit invalidates the age-one water LUT through the sky token while the legacy control accepts it; a camera move invalidates the fog LUT view token until the producer republishes; a rejected LUT draw or rejected same-frame second view clears the tuple and recovers next frame."
+inputs = ["scripts/sky_fog_freshness_check.py", "scripts/test_sky_fog_freshness_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/texture.c", "src/renderer/gfx/texture.h", "src/renderer/gfx/update.c", "src/renderer/water.c", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h"]
+description = "Equirect LUTs wrap longitude and clamp latitude; a sky edit invalidates the age-one water LUT through the sky token while the legacy control accepts it; a camera move invalidates the fog LUT view token until the producer republishes; a rejected LUT draw, a rejected same-frame second view, or a GL-error generation clears the tuple and recovers next frame."
 
 #ai: GX-I176 C07 — cubemap/IBL capture state isolation.
 [gate.cubemap-state]
@@ -860,8 +860,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/optical_hdr_check.py", "scripts/test_optical_hdr_contract.py", "src/renderer/gfx/diffraction.c", "src/renderer/gfx/godray.c", "resources/shader/gfx_diffraction.frag", "resources/shader/gfx_godray_gen.frag", "resources/shader/gfx_lensflare.frag"]
-description = "Diffraction and god rays stay linear HDR before display; a rejected generation does not publish its scratch; lens flare is a declared display overlay."
+inputs = ["scripts/optical_hdr_check.py", "scripts/test_optical_hdr_contract.py", "src/renderer/gfx/diffraction.c", "src/renderer/gfx/godray.c", "resources/shader/gfx_diffraction.frag", "resources/shader/gfx_godray_gen.frag", "resources/shader/gfx_lensflare.frag", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h"]
+description = "Diffraction and god rays stay linear HDR before display; a rejected or GL-error generation does not publish its scratch; lens flare is a declared display overlay."
 
 [gate.grid]
 script = "gfx_grid_check.py"

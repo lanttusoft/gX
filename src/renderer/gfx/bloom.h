@@ -110,15 +110,8 @@ typedef struct gX_RendererGFX_Bloom {
     gX_I32      compositeBloomLoc;
     gX_I32      compositeIntensityLoc;
     gX_I32      compositeExposureLoc;
-    gX_I32      compositeVignetteLoc;
-    gX_I32      compositeSaturationLoc;
-    gX_I32      compositeContrastLoc;
-    gX_I32      compositeACESLoc;   //opencode: ACES tone mapping toggle
-    gX_I32      compositeAgXLoc;    //opencode: AgX tone mapping toggle (v0.3-M1)
-    gX_I32      compositeGammaLoc;  //opencode: gamma correction toggle
-    gX_I32      compositeDitherModeLoc; //opencode: opt-in dither mode
-    gX_I32      compositeDitherSeedLoc; //opencode: deterministic dither seed
-    gX_I32      compositeDitherStrengthLoc; //opencode: dither LSB amplitude
+    //ai: GX-I197 — display controls live on the tonemap program; the linear
+    //    bloom composite no longer owns these write-only locations.
     gX_I32      extractResLoc;      //opencode: E-4 — was a shadowed local (-1); queried in CacheLocs
 
     gX_I1       locsCached;

@@ -388,8 +388,24 @@ gX_I0 gX_RHI_GetBooleanv(gX_U32 pname, gX_I1 *data)
     *data = (val == GL_TRUE) ? 1 : 0;
 }
 
+#ifndef GX_LEAN_RELEASE
+static gX_U32 g_rhiDebugInjectedError = 0;
+gX_I0 gX_RHI_Debug_InjectError(gX_U32 error)
+{
+    g_rhiDebugInjectedError = error;
+}
+#endif
+
 gX_U32 gX_RHI_GetError(gX_I0)
 {
+#ifndef GX_LEAN_RELEASE
+    if (g_rhiDebugInjectedError) {
+        gX_U32 injected = g_rhiDebugInjectedError;
+        g_rhiDebugInjectedError = 0;
+        g_rhiFrameErrorCount++;
+        return injected;
+    }
+#endif
     gX_U32 err = (gX_U32)glGetError();
     if (err != GL_NO_ERROR) g_rhiFrameErrorCount++;
     return err;

@@ -37,12 +37,21 @@ if [ ! -f "$BIN" ]; then
     exit 2
 fi
 
+#ai: GX-I197 — a cached kernel-only or reduced-profile build must not be
+#    graded as the default Release payload.
+if ! nm "$BIN" 2>/dev/null | grep ' gX_RendererGFX_Load$' >/dev/null; then
+    echo "LEAN_GATE: renderer symbols missing — rebuild the default Release profile" >&2
+    exit 2
+fi
+
 #opencode: section breakdown. size(1) gives binary/bss; sysv format adds the
 #   payload split the gate and heuristic grades need:
-#     text   = functional code (.text + .plt)
-#     rodata = string tables, lookup data, copy-only assets
-#     data   = writable initialized data (.data + .data.rel.ro + .got*)
-#   payload = text + rodata + data (the gated image content).
+#     text   = .text
+#     rodata = .rodata
+#     data   = .data
+#   payload = text + rodata + data (the gated image content). Sections outside
+#   this metric (.plt, .data.rel.ro, .got*) are reported by bloaty/payload-audit
+#   and are not part of the cap.
 SIZE_RAW=$(size "$BIN" 2>/dev/null | tail -1)
 BIN_BYTES=$(stat -c%s "$BIN")
 TEXT_BYTES=$(size --format=sysv "$BIN" 2>/dev/null | awk '$1==".text"{print $2}')

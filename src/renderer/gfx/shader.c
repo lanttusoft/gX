@@ -1787,6 +1787,21 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
 }
 
 gX_I0 gX_RendererGFX_Shader_Update(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx) {
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I197 — the AO subset witness must hold SSGI out at cold load, not
+    //    only at the reload validator.
+    if (shader && getenv("GX_T_SSGI_SHADER_FAIL")
+        && shader->fragPath[0]
+        && strstr((const char *)shader->fragPath, "gfx_ssgi.frag")) {
+        if (shader->loaded) gX_RendererGFX_Shader_Unload(shader);
+        static gX_I1 logged = 0;
+        if (!logged) {
+            logged = 1;
+            gX_TraceLog_GFX(gX_LOG_NOTICE, "SSGI_HELD: loaded=0");
+        }
+        return;
+    }
+#endif
     //opencode: sync quality defines before loading
     gX_I1 definesChanged = gX_BuildShaderDefines(shader, gfx);
     //ai: GX-I111 — a quality/flag change must also update the watch entry,

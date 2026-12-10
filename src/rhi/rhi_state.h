@@ -87,6 +87,10 @@ gX_I0 gX_RHI_GetIntegerv(gX_U32 pname, gX_I32 *data);
 gX_I0 gX_RHI_GetFloatv(gX_U32 pname, gX_F32 *data);
 gX_I0 gX_RHI_GetBooleanv(gX_U32 pname, gX_I1 *data);
 gX_U32 gX_RHI_GetError(gX_I0);
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I197 — one-shot debug error injection for checked-draw negatives.
+gX_I0 gX_RHI_Debug_InjectError(gX_U32 error);
+#endif
 
 // Per-frame error counter — incremented by every glGetError hit, reset per frame
 gX_U32 gX_RHI_GetAndResetErrorCount(gX_I0);

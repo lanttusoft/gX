@@ -2968,7 +2968,10 @@ layout-check: all
 
 #opencode: Release build lives under build/ per repo policy (was build-release).
 lean:
-	cmake -B build/release . -DCMAKE_BUILD_TYPE=Release
+	cmake -B build/release . -DCMAKE_BUILD_TYPE=Release \
+		-DGX_ENABLE_RENDERER=ON -DGX_ENABLE_SCENE=ON -DGX_COMPUTE=OFF \
+		-DGX_GLES=OFF -DGX_SANITIZE=OFF -DGX_TSAN=OFF -DGX_COVERAGE=OFF \
+		-DGX_HARDEN=OFF -DGX_USE_ANGELSCRIPT=OFF
 	cmake --build build/release -j$$(nproc)
 	bash scripts/lean_gate.sh build/release/gX_build
 
