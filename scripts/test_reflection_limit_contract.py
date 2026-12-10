@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/reflection_limit_check.py"
 TEST = ROOT / "scripts/test_reflection_limit_contract.py"
 PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+MODEL = ROOT / "src/renderer/gfx/model.c"
+DRAW = ROOT / "src/renderer/gfx/draw.c"
 PACK = ROOT / "docs/reflection_pack.md"
 GATES = ROOT / "gates.toml"
 MAKEFILE = ROOT / "Makefile"
@@ -27,6 +29,8 @@ class ReflectionLimitContract(unittest.TestCase):
     def setUpClass(cls):
         cls.script = SCRIPT.read_text()
         cls.pipeline = PIPELINE.read_text()
+        cls.model = MODEL.read_text()
+        cls.draw = DRAW.read_text()
         cls.pack = PACK.read_text()
         cls.gates = GATES.read_text()
         cls.makefile = MAKEFILE.read_text()
@@ -64,6 +68,19 @@ class ReflectionLimitContract(unittest.TestCase):
         self.assertIn("N-mirror recursion", self.pack)
         self.assertIn("mirrorPair", self.pack)
         self.assertIn("GX_PLANAR_BOUNCES=2", self.pack)
+
+    def test_refractive_surfaces_are_forward_only(self):
+        for token in ("forwardOnlySurface",
+                      "gfx_glass_post_capture(",
+                      "!forwardOnlySurface"):
+            self.assertIn(token, self.model)
+        start = self.draw.index(
+            "static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,\n"
+            "    gX_RendererGFX_Model *model)\n{")
+        self.assertIn("gfx_glass_post_capture(",
+                      self.draw[start:start + 1200])
+        self.assertIn("sphere.glb", self.script)
+        self.assertIn("refractive planar receiver was active", self.script)
 
     def test_gate_is_registered_as_focused_evidence(self):
         self.assertIn("[gate.reflection-limit]", self.gates)

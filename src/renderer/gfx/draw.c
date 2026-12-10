@@ -1756,6 +1756,11 @@ static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model)
 {
     if (!gfx || !model || !model->params.planarReflection) return 0;
+    //ai: GX-I201 — refractive/sub-opacity surfaces are forward-owned. They may
+    //    appear in a capture, but they do not define or receive a planar plane.
+    if (gfx_glass_post_capture(model->params.enableRefraction,
+            model->params.enableBlending, model->params.blendOpacity,
+            gfx->state.shaderQuality)) return 0;
     if (gfx->reflection.planarOwnerGate
         && !gX_RendererGFX_Planar_ModelAdmitted(model)) return 0;
     return 1;

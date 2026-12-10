@@ -94,6 +94,25 @@ def fixture(left_planar):
         "emissiveColor": rgb((0, 0, 255)),
         "albedoTint": rgb((0, 0, 255)),
     })
+    glass = base_model(source, 5, (-2.5, 1.5, -2.0), (1.0, 1.0, 1.0),
+                       (0.0, 0.0, 0.0), **wall)
+    glass["path"] = "resources/model/primitive/sphere.glb"
+    glass["useTextures"] = False
+    glass["params"].update({
+        "planarReflection": True,
+        "reflectionNormal": [0.0, 1.0, 0.0],
+        "reflectionPlaneHeight": 0.0,
+        "enableRefraction": True,
+        "enableBlending": True,
+        "blendOpacity": 1.0,
+        "refractiveIndex": 1.5,
+        "receiveSSR": True,
+        "usePBR": True,
+        "metalness": 0.0,
+        "roughness": 0.1,
+        "albedoTint": rgb((255, 255, 255)),
+        "emissiveColor": rgb((0, 0, 0)),
+    })
     data = copy.deepcopy(source)
     data["name"] = "Reflection limit lab"
     data["description"] = (
@@ -128,7 +147,7 @@ def fixture(left_planar):
     }
     data["camera"] = camera
     data["cameras"] = [{"name": "Camera 1", "description": "", "view": camera}]
-    data["models"] = [back, left, blue]
+    data["models"] = [back, left, blue, glass]
     data["lights"] = []
     data["textures"] = []
     return data
@@ -197,6 +216,14 @@ def capture(run, tag, left_planar):
     if planes != expected:
         raise RuntimeError(
             f"{tag}: planar receivers {planes}, expected {expected}")
+    glass_rows = [row for row in BIND_RE.findall(log)
+                  if "sphere.glb" in row[0]]
+    if not glass_rows:
+        raise RuntimeError(
+            f"{tag}: refractive planar model missing from the trace")
+    if any(int(row[2]) != 0 or int(row[5]) != 0 for row in glass_rows):
+        raise RuntimeError(
+            f"{tag}: refractive planar receiver was active: {glass_rows}")
     files = sorted(dump.glob(f"planar0_{FRAME:06d}.gxrt"))
     if len(files) != 1:
         raise RuntimeError(

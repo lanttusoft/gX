@@ -24,9 +24,13 @@ class RefractionContract(unittest.TestCase):
 
     def test_ssr_is_disabled_for_refractive_or_blended_surfaces(self):
         self.assertIn(
-            "if (model->params.enableRefraction\n"
-            "            || (model->params.enableBlending\n"
-            "                && model->params.blendOpacity < 0.999f))\n"
+            "gX_I1 forwardOnlySurface = gfx_glass_post_capture(\n"
+            "            model->params.enableRefraction, "
+            "model->params.enableBlending,\n"
+            "            model->params.blendOpacity, gfx->state.shaderQuality);",
+            self.model)
+        self.assertIn(
+            "if (forwardOnlySurface)\n"
             "            receiveSSR = 0;", self.model)
 
     def test_glass_preset_enables_transmission_tint(self):

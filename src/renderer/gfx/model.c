@@ -36,6 +36,7 @@
 #include "animation.h"
 #include "motion_path.h"
 #include "reflection_plane.h"
+#include "glass_contract.h"
 #include "boilerplate.h"
 #include "../renderer.h"
 #include "glb_loader.h"
@@ -2504,6 +2505,12 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //    turn it into a mirror.
         gX_I1 planarAdmitted = !gfx->reflection.planarOwnerGate
             || gX_RendererGFX_Planar_ModelAdmitted(model);
+        //ai: GX-I201 — the contract forward-owns refraction and sub-opacity
+        //    blending. The same predicate gates SSR, planar reception and
+        //    planar source admission so a glass surface cannot run both.
+        gX_I1 forwardOnlySurface = gfx_glass_post_capture(
+            model->params.enableRefraction, model->params.enableBlending,
+            model->params.blendOpacity, gfx->state.shaderQuality);
         gX_I1 receiveSSR = model->params.receiveSSR;
         if (model->params.planarReflection
             && planarAdmitted
@@ -2514,9 +2521,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //ai: SSR reconstructs from opaque depth and cannot own a refractive or
         //    alpha-blended surface. Let the forward refraction/blend path win;
         //    glass was otherwise painted with the opaque layer behind it.
-        if (model->params.enableRefraction
-            || (model->params.enableBlending
-                && model->params.blendOpacity < 0.999f))
+        if (forwardOnlySurface)
             receiveSSR = 0;
         if (rshader->locations.receiveSSRLoc >= 0)
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.receiveSSRLoc,
@@ -2561,6 +2566,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 || gfx->reflection.planarBounceDepthTex > 0);
         gX_I1 planarActive = gfx && model->params.planarReflection
             && planarAdmitted
+            && !forwardOnlySurface
             && gfx->state.ENABLE_PLANAR_REFLECTIONS
             && (planarPairActive || planarBounceActive || planarCaptureValid);
         if (getenv("GX_T_PLANAR_CAPTURE_TRACE")

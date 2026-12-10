@@ -32,6 +32,16 @@ shipped `maxBounces=1` behavior, not an SSR-output feedback loop.
 | Planar/SSR rejection | `model.c:2505–2513` suppresses SSR on admitted flat planar models using plane count and **plane 0’s** fill flag, before checking the receiver’s own tuple at `2544–2547`. A rejected or overflow plane can therefore lose SSR without acquiring planar. In the single-plane path, `draw.c:5265–5270,5406–5471` sets the owner flag independently of the tuple and only uploads plane coefficients when aux is bound; defer still uses those coefficients (`gfx_ssr.frag:1706–1709,1859–1863`). | Violation on rejected captures; broader per-pixel arbitration is a documented gap. The warning at `draw.c:2252–2256` claiming plane-0 fallback is inaccurate. |
 | Refractive/transparent receiver admission | `model.c:2514–2520` excludes refraction and model blending from SSR, but `planarActive` has no corresponding exclusion (`2562–2565`). `standard.frag:2261–2269` can run refraction and planar reflection for the same lit draw. | Violation: the contract excludes transparent/refractive receivers; they may still appear in a capture. |
 
+### Implementation update — 2026-12-10
+
+Refractive/transparent planar admission is fixed. The shared
+`gfx_glass_post_capture` predicate now gates SSR, planar reception and planar
+source admission, so a glass surface cannot run refraction and planar
+reflection in the same draw. The `reflection-limit-check` fixture now includes
+a refractive sphere with `planarReflection=1`; it remains
+`plane=-1/active=0` while the planar capture still includes it as forward
+geometry. `glass_refraction_check` remains PASS. The other P1s are open.
+
 ## P2 findings
 
 | Area | Evidence and impact | Contract status |

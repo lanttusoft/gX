@@ -313,7 +313,7 @@ as contract unless a change explicitly updates this table.
 | SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
 | Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits rejected. | `planar-ssr-fallback-check`; source id 8. |
 | Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |
-| Transparent/refractive | Forward-owned; not SSR/planar receivers; not recursively reflected. | GX-I052/GX-I084 gates. |
+| Transparent/refractive | Forward-owned; not SSR/planar receivers or planar sources; not recursively reflected. The shared `gfx_glass_post_capture` predicate gates SSR, planar reception and planar source admission. | `glass-refraction-check`, `reflection-limit-check` (refractive sphere remains `plane=-1/active=0`), GX-I052/GX-I084 gates. |
 | Source-map forward ids | Model-level; a planar label can coexist with zero per-pixel contribution. | Debt audit; per-pixel truth is a hardening item. |
 | Color/exposure/fog | Not yet identical across all sources. | Known mismatch list in §1.7. |
 | Hardware RT/BVH/temporal | Not implemented and not claimed. | Out of scope in §1.2. |
