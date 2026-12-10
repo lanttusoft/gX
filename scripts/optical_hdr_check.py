@@ -176,10 +176,25 @@ def main():
             "offscreen lens flare painted the edge "
             f"(mean={cull_delta:.3f}, changed={cull_changed:.3%})")
 
-        _, onscreen_log = capture("lensflare_onscreen", {
-            "GX_CAM_PITCH": "-15",
-            "GX_T_LENSFLARE": "1",
+        #ai: GX-I200 — the flare source must be true sky. The old pitch -15
+        #    pose sits below the floor (CAMDUMP y=-2.33), so the admitted sun
+        #    is occluded at depth 0.99 and the flare correctly paints nothing.
+        #    The positive pair is above the floor with an explicit in-front
+        #    sun; the occluded pair keeps that sun and returns under the floor.
+        flare_fixture = {
+            "GX_CAM_YAW": "45",
+            "GX_CAM_DIST": "9",
+            "GX_CAM_FOV": "45",
+            "GX_T_SUNDIR": "0.7,-0.14,0.7",
             "GX_LENSFLARE_TRACE": "1",
+            "GX_LENSFLARE_DEPTH_PROBE": "1",
+        }
+        flare_sky_off, _ = capture("lensflare_onscreen_off", {
+            **flare_fixture, "GX_CAM_PITCH": "10",
+        }, base=STAGED_BASE)
+        flare_sky_on, onscreen_log = capture("lensflare_onscreen", {
+            **flare_fixture, "GX_CAM_PITCH": "10",
+            "GX_T_LENSFLARE": "1",
         }, base=STAGED_BASE)
         hits = re.findall(
             r"LENSFLARE_SUN raw=\(([-\d.]+),([-\d.]+)\) onscreen=(\d) behind=(\d)",
@@ -188,6 +203,40 @@ def main():
             "on-screen lens flare pose was not admitted")
         require("LENSFLARE_CULL" not in onscreen_log,
             "on-screen lens flare was culled")
+        sky_depth = re.search(
+            r"LENSFLARE_DEPTH_PROBE: uv=\([-\d.]+,[-\d.]+\) "
+            r"direct=\d+,\d+ d=([\d.]+) ok=(\d)", onscreen_log)
+        require(sky_depth and sky_depth.group(2) == "1"
+                and float(sky_depth.group(1)) >= 0.999,
+            "on-screen lens flare sun is not true sky depth")
+        sky_delta = audit.mean_abs_diff(flare_sky_off, flare_sky_on)
+        sky_changed = audit.diff_frac(flare_sky_off, flare_sky_on, cut=4.0)
+        require(sky_delta > 0.1 and sky_changed > 0.005,
+            "on-screen lens flare does not visibly contribute "
+            f"(mean={sky_delta:.3f}, changed={sky_changed:.3%})")
+
+        flare_occ_off, _ = capture("lensflare_occluded_off", {
+            **flare_fixture, "GX_CAM_PITCH": "-15",
+        }, base=STAGED_BASE)
+        flare_occ_on, occluded_log = capture("lensflare_occluded_on", {
+            **flare_fixture, "GX_CAM_PITCH": "-15",
+            "GX_T_LENSFLARE": "1",
+        }, base=STAGED_BASE)
+        occ_hits = re.findall(
+            r"LENSFLARE_SUN raw=\(([-\d.]+),([-\d.]+)\) onscreen=(\d) behind=(\d)",
+            occluded_log)
+        require(occ_hits and occ_hits[-1][2] == "1",
+            "occluded lens flare pose was not admitted")
+        occ_depth = re.search(
+            r"LENSFLARE_DEPTH_PROBE: uv=\([-\d.]+,[-\d.]+\) "
+            r"direct=\d+,\d+ d=([\d.]+) ok=(\d)", occluded_log)
+        require(occ_depth and float(occ_depth.group(1)) < 0.999,
+            "occluded lens flare sun is not behind geometry")
+        occ_delta = audit.mean_abs_diff(flare_occ_off, flare_occ_on)
+        occ_changed = audit.diff_frac(flare_occ_off, flare_occ_on, cut=4.0)
+        require(occ_delta < 0.01 and occ_changed < 0.0001,
+            "occluded lens flare painted the source "
+            f"(mean={occ_delta:.3f}, changed={occ_changed:.3%})")
 
         #ai: GX-I141 — seed inherited additive blend state before the HDR
         #    compose. The compose must replace, so the injected-additive frame
@@ -214,6 +263,10 @@ def main():
               "lensflare=display overlay")
         print(f"  lensflare offscreen cull: mean={cull_delta:.3f}, "
               f"changed={cull_changed:.3%}")
+        print(f"  lensflare sky depth: {float(sky_depth.group(1)):.6f}, "
+              f"mean={sky_delta:.3f}, changed={sky_changed:.3%}")
+        print(f"  lensflare occluded depth: {float(occ_depth.group(1)):.6f}, "
+              f"mean={occ_delta:.3f}, changed={occ_changed:.3%}")
         print(f"  compose-add A/B: mean={compose_delta:.6f}, "
               f"changed={compose_changed:.6%}")
     except (OSError, ValueError, RuntimeError) as error:

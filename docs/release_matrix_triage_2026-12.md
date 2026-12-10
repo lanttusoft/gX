@@ -31,12 +31,20 @@ class requires it because the matrix is not green.
   0.04-1.25 mean residues. Fixed exposure makes every residue exactly zero.
   TAA's genuine fixed-exposure visibility is 0.198, so only its visibility
   floor moved to 0.15; the 0.02 residue ceiling is unchanged.
+- **`matrix` lensflare** — the zero-pixel result was an under-floor fixture
+  pose, not a depth-threshold miss. Pitch -15 puts the orbit camera at
+  `y=-2.33`; the admitted sun is occluded by the floor at depth `0.99`, so the
+  shader correctly paints nothing. An above-floor pose (pitch 10, explicit
+  in-front sun `0.7,-0.14,0.7`) reads depth exactly `1.000000` and contributes
+  mean `0.466` / `1.48%` at cut 8. The occluded pair reads `0.993415` and
+  contributes `0.000`. The shader's `d > 0.999` true-sky test is unchanged;
+  `optical-hdr` now owns the positive/occlusion pair and the matrix row uses
+  the positive pose.
 
 ## Remaining failures
 
 | Gate | Current evidence | Next focused slice |
 |---|---|---|
-| `matrix` lensflare | The full matrix now passes all rows except lensflare after keying shared controls by the complete OFF request; fog sprite and god rays pass in the full run. Lens flare is admitted on-screen at pitches -45/-30/-15 but contributes zero pixels. The depth probe at pitch -45 reads **0.990567/0.986616** while the shader accepts only `d > 0.999` as sky; a 7-point grid spans **0.9848–1.0** across sky and floor, so no safe threshold separates them. | define the sky-depth contract (skybox distance or mask) and add a positive/occlusion pair; do not lower the 0.999 test blindly |
 | `editor-host` | fixed focused: the user profile had console PRISM/GRAIN/SSAA enabled, which changed the cold-vs-resize presentation. Pinning all three drops parity from 39.5 to **1.007**; target sizes and Present route already matched. | keep the console presentation fixture pinned; no product change needed |
 | `gui-pause-blur` | fixed focused: blur model 0.28 vs dim-only 0.69; the 0.5 margin exceeded the scene separation | margin recalibrated to 0.25 with measured 0.41 separation; model and panel checks unchanged |
 | `water` | seed/HUD/repeatability and extent scaling now pass; an opt-in `GX_T_WATER_FIXTURE` keeps only the torus and cube. The SSR difference still peaks over the objects/sky, while the old below-torus rectangle reads 3.69 against 8.0. | calibrate the object ROIs/camera against the single-object fixture, or build a dedicated water-reflection scene; keep the sky control |
@@ -52,8 +60,6 @@ scope there. No retained evidence ties pause blur to the GUI-identity trace.
 
 ## Next order
 
-1. Finish the matrix optical pose and the water/aux positives.
-2. Isolate the editor-host resize history and retain pause-blur row evidence.
-3. Isolate the RT-diet target family.
-4. Re-run the complete release plan and only then make `check-all` a platinum
-   receipt requirement.
+1. Finish the water object positive with a dedicated reflection scene.
+2. Re-run the complete release plan.
+3. Only then make `check-all` a platinum receipt requirement.

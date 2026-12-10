@@ -268,6 +268,10 @@ def fixture_base(name):
         #ai: GX-I200 — stage the encoded display target like the optical gate;
         #    an unencoded LDR target is intentionally skipped by the flare.
         environment["GX_T_SSAO"] = "1"
+        #ai: GX-I200 — keep the sun in front of the camera so the source pixel
+        #    is true sky; the default sun is behind this pose and the old
+        #    under-floor pitch admitted an occluded source.
+        environment["GX_T_SUNDIR"] = "0.7,-0.14,0.7"
     if name == "godray":
         #ai: GX-I200 — god rays are HDR-domain; hold neutral HDR staging on
         #    both arms like optical_hdr_check's STAGED_BASE, and use the
@@ -496,8 +500,10 @@ def main():
         sunFacing = name in SUN_VIEW_ROWS
         rowViews = sunViews if sunFacing else views
         if name == "lensflare":
-            #ai: GX-I200 — the proven on-screen flare pose from optical_hdr_check.
-            rowViews = [("base", {"GX_CAM_YAW": "45", "GX_CAM_PITCH": "-15",
+            #ai: GX-I200 — above-floor pose with the explicit in-front sun;
+            #    the old pitch -15 put the camera under the floor and the
+            #    admitted sun was correctly occluded at depth 0.99.
+            rowViews = [("base", {"GX_CAM_YAW": "45", "GX_CAM_PITCH": "10",
                                   "GX_CAM_DIST": "9", "GX_CAM_FOV": "45"})]
         rowBase = {"GX_SETTINGS_PATH": settings_path,
                    **fixture_base(name),

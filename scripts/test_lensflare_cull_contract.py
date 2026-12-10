@@ -16,6 +16,7 @@ SUN_C = ROOT / "src/renderer/gfx/sun_uv.c"
 SUN_H = ROOT / "src/renderer/gfx/sun_uv.h"
 LENSFLARE = ROOT / "src/renderer/gfx/lensflare.c"
 GODRAY = ROOT / "src/renderer/gfx/godray.c"
+SHADER = ROOT / "resources/shader/gfx_lensflare.frag"
 CHECK = ROOT / "scripts/optical_hdr_check.py"
 MAKEFILE = ROOT / "Makefile"
 
@@ -27,6 +28,7 @@ class LensflareCullContract(unittest.TestCase):
         cls.sun_h = SUN_H.read_text()
         cls.lensflare = LENSFLARE.read_text()
         cls.godray = GODRAY.read_text()
+        cls.shader = SHADER.read_text()
         cls.check = CHECK.read_text()
         cls.makefile = MAKEFILE.read_text()
 
@@ -49,9 +51,15 @@ class LensflareCullContract(unittest.TestCase):
 
     def test_live_gate_covers_offscreen_and_onscreen(self):
         for needle in ("LENSFLARE_SUN", "LENSFLARE_CULL",
-                       "lensflare_offscreen_on", "lensflare_onscreen",
+                       "LENSFLARE_DEPTH_PROBE", "lensflare_offscreen_on",
+                       "lensflare_onscreen", "lensflare_occluded_on",
                        "GX_T_SUNDIR"):
             self.assertIn(needle, self.check)
+
+    def test_sky_occlusion_threshold_is_unchanged(self):
+        #ai: GX-I200 — the zero-pixel flare was an under-floor fixture pose,
+        #    not a threshold miss; keep the true-sky test at 0.999.
+        self.assertIn("d > 0.999", self.shader)
 
     def test_gate_is_registered(self):
         self.assertIn("test_lensflare_cull_contract.py", self.makefile)
