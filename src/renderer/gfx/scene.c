@@ -1832,19 +1832,61 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
     extern gX_MainArguments arguments;
     const gX_F32 waterLift = arguments.showcaseWater ? 2.0f : 0.0f;
     const gX_I1 isWaterLayout = arguments.showcaseWater;
+    //ai: GX-I200 — opt-in calm-water reflection fixture: one emissive cube
+    //    over a still, dark pool. The water's cubemap route then carries the
+    //    cube as the only strong object signal, without sky-route contamination.
+    const gX_I8 *waterFixtureEnv = getenv("GX_T_WATER_FIXTURE");
+    const gX_I32 waterFixture = waterFixtureEnv && waterFixtureEnv[0]
+        ? atoi((const char *)waterFixtureEnv) : 0;
+    if (isWaterLayout && waterFixture == 2) {
+        gfx->state.ENABLE_PROCEDURAL_SKY = 0;
+        gfx->state.ENABLE_SKYBOX = 0;
+        gfx->state.ENABLE_SSR = 0;
+        gfx->state.ENABLE_SSAO = 0;
+        gfx->state.ENABLE_BLOOM = 0;
+        gfx->state.ENABLE_TAA = 0;
+        gfx->state.ENABLE_FXAA = 0;
+        gfx->state.ENABLE_SHADOWS = 0;
+        gfx->state.ENABLE_POINT_SHADOWS = 0;
+        gfx->state.ENABLE_VOLUME_FOG = 0;
+        gfx->state.ENABLE_GODRAYS = 0;
+        gfx->state.ENABLE_LENS_FLARE = 0;
+        gfx->state.ENABLE_REFLECTIONS = 0;
+        gfx->state.ENABLE_PLANAR_REFLECTIONS = 0;
+        gfx->state.ENABLE_ENV_AMBIENT = 0;
+        gfx->state.ENABLE_LIGHTING_AMBIENT = 0;
+        gfx->state.ENABLE_MOTION_BLUR = 0;
+        gfx->state.ENABLE_DOF = 0;
+        gfx->state.ENABLE_PARTICLES = 0;
+        gfx->state.ENABLE_DECALS = 0;
+        gfx->state.ENABLE_WIREFRAME = 0;
+        gfx->sun.brightness = 0.0f;
+        gfx->sky.color = (gX_Color){4, 4, 8, 255};
+        gfx->water.calmWater = 1;
+        gfx->water.automaticRipples = 0;
+        gfx->water.waveCount = 0;
+        for (gX_I32 wi = 0; wi < GX_WATER_MAX_WAVES; wi++) {
+            gfx->water.waveAmplitudes[wi] = 0.0f;
+            gfx->water.waveSteepness[wi] = 0.0f;
+        }
+        gfx->water.normalMapStrength = 0.0f;
+        gfx->water.proceduralNormalStrength = 0.0f;
+        gfx->water.tint = (gX_Color){18, 34, 48, 255};
+        gfx->water.planeHeight = 0.0f;
+        gfx->water.poolHalfSize = 20.0f;
+    }
 
     for (gX_U32 i = 0; i < sizeof(specs)/sizeof(specs[0]); i++) {
         const gX_DemoModelSpec *s = &specs[i];
         if (isWaterLayout && s->scale.x == 8.0f && s->pos.y == -0.075f) continue; //opencode: skip the platform slab
         //ai: GX-I200 — opt-in water-reflection fixture: keep only the torus
         //    and cube so the object ROIs are not swamped by the cluster.
-        {
-            const gX_I8 *waterFixture = getenv("GX_T_WATER_FIXTURE");
-            if (waterFixture && waterFixture[0] == '1' && isWaterLayout
-                && strcmp(s->file, "primitive/torus.glb") != 0
-                && strcmp(s->file, "primitive/cube.glb") != 0)
-                continue;
-        }
+        if (isWaterLayout && waterFixture == 1
+            && strcmp(s->file, "primitive/torus.glb") != 0
+            && strcmp(s->file, "primitive/cube.glb") != 0)
+            continue;
+        if (isWaterLayout && waterFixture == 2)
+            continue;
         gX_RendererGFX_Model *m = gX_Heap_Add_Push_NoPtr(&gfx->models);
         if (!m) continue;
         gX_I8 path[256];
@@ -1874,6 +1916,26 @@ gX_I32 gX_RendererGFX_Scene_AddDemoContent(gX_RendererGFX *gfx)
             m->params.reflectionSource = 1;
             m->params.reflectionPlaneHeight = 0.075f;
             m->params.reflectionNormal = (gX_F32v3){0.0f, 1.0f, 0.0f};
+        }
+    }
+    if (isWaterLayout && waterFixture == 2) {
+        gX_RendererGFX_Model *m = gX_Heap_Add_Push_NoPtr(&gfx->models);
+        if (m) {
+            gX_I8 path[256];
+            snprintf(path, sizeof(path), GX_RESOURCE_DIR
+                "/model/primitive/cube.glb");
+            gX_RendererGFX_Model_Init(m, path);
+            m->params.pos = (gX_F32v3){0.0f, 1.5f, 0.0f};
+            m->params.scale = (gX_F32v3){1.2f, 1.2f, 1.2f};
+            m->params.usePBR = 1;
+            m->params.metalness = 0.0f;
+            m->params.shininess = 32.0f;
+            m->params.roughness = 0.5f;
+            m->params.albedoTint = (gX_Color){20, 20, 20, 255};
+            m->params.emissiveColor = (gX_Color){255, 110, 40, 255};
+            m->params.emissiveFactor = 2.0f;
+            m->params.receiveSSR = 0;
+            m->params.enableReflections = 0;
         }
     }
     if (!isWaterLayout) gX_RendererGFX_Scene_PickerOverlap(gfx);

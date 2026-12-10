@@ -226,6 +226,8 @@ check-cpu: all
 	python3 scripts/test_optical_hdr_contract.py
 	#ai: GX-I136 offscreen sun must not paint a lens flare; god rays clamp.
 	python3 scripts/test_lensflare_cull_contract.py
+	#ai: GX-I200 — water gate measures the mirrored object, not the sky route.
+	python3 scripts/test_gfx_water_reflection_contract.py
 	#ai: GX-I138 portable path canonicalization and capacity contract.
 	python3 scripts/test_platform_path_contract.py
 	#ai: GX-I139 portable Windows beta package contract.
@@ -533,6 +535,8 @@ check-fast: all
 	python3 scripts/test_optical_hdr_contract.py
 	#ai: GX-I136 offscreen sun must not paint a lens flare; god rays clamp.
 	python3 scripts/test_lensflare_cull_contract.py
+	#ai: GX-I200 — water gate measures the mirrored object, not the sky route.
+	python3 scripts/test_gfx_water_reflection_contract.py
 	#ai: GX-I138 portable path canonicalization and capacity contract.
 	python3 scripts/test_platform_path_contract.py
 	#ai: GX-I139 portable Windows beta package contract.
@@ -2526,12 +2530,14 @@ gfx-surface-panels-check:
 
 .PHONY: water-ci-check
 water-ci-check: all
+	python3 scripts/test_gfx_water_reflection_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_water_authoring_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/water_scroll_check.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_water_check.py
 
 water-check: all
 	@echo "== [gX CI] water object-reflection pin =="
+	python3 scripts/test_gfx_water_reflection_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_water_check.py
 
 #ai: G08 — water samples only current sky sources; allocated faces are not fresh.

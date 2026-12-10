@@ -40,6 +40,15 @@ class requires it because the matrix is not green.
   contributes `0.000`. The shader's `d > 0.999` true-sky test is unchanged;
   `optical-hdr` now owns the positive/occlusion pair and the matrix row uses
   the positive pose.
+- **`water`** — the old gate measured SSR on/off, but the water surface does
+  not consume SSR (SSR explicitly excludes water pixels); the broad delta was
+  the sky-reflection route (LUT vs cubemap). The gate now uses a calm
+  single-cube fixture (`GX_T_WATER_FIXTURE=2`, dark sky, still pool) and an
+  object-present/object-absent A/B at fixed SSR. The mirrored band reads mean
+  `57.55` / `90.2%` changed, while open water reads `0.000/0.011` and sky
+  `0.000`. The cube reflection is warm (`RGB 112.6/52.9/25.7`); the fixture is
+  repeatable. The old below-torus rectangle was measuring the cube body and
+  the sky route, not the water's object reflection.
 
 ## Remaining failures
 
@@ -47,7 +56,6 @@ class requires it because the matrix is not green.
 |---|---|---|
 | `editor-host` | fixed focused: the user profile had console PRISM/GRAIN/SSAA enabled, which changed the cold-vs-resize presentation. Pinning all three drops parity from 39.5 to **1.007**; target sizes and Present route already matched. | keep the console presentation fixture pinned; no product change needed |
 | `gui-pause-blur` | fixed focused: blur model 0.28 vs dim-only 0.69; the 0.5 margin exceeded the scene separation | margin recalibrated to 0.25 with measured 0.41 separation; model and panel checks unchanged |
-| `water` | seed/HUD/repeatability and extent scaling now pass; an opt-in `GX_T_WATER_FIXTURE` keeps only the torus and cube. The SSR difference still peaks over the objects/sky, while the old below-torus rectangle reads 3.69 against 8.0. | calibrate the object ROIs/camera against the single-object fixture, or build a dedicated water-reflection scene; keep the sky control |
 | `ssr-aux-plane` | fixed focused: a low camera plus an emissive marker raises the one-plane aux footprint to **0.186 mean / 0.67% / max 82**; the five-plane exactness arm remains `0.000000`. Floor recalibrated to 0.15 / 0.5%, still rejecting the old 0.0448 / 0.32% failure. | keep the stronger fixture and exactness control |
 | `gfx-rt-diet` | fixed focused: bloom R11G11B10F was the mean-error source. Keeping bloom at RGBA16F gives mean 0.031 / PSNR 63.22 / max 12, with 27.0% env and 20.0% preset VRAM reductions. | keep bloom full precision; AO/SSGI diet remains within budget |
 
@@ -60,6 +68,5 @@ scope there. No retained evidence ties pause blur to the GUI-identity trace.
 
 ## Next order
 
-1. Finish the water object positive with a dedicated reflection scene.
-2. Re-run the complete release plan.
-3. Only then make `check-all` a platinum receipt requirement.
+1. Re-run the complete release plan.
+2. Only then make `check-all` a platinum receipt requirement.

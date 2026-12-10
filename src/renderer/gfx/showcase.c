@@ -251,6 +251,19 @@ gX_I0 gX_Showcase_Update(gX_RendererGFX *gfx) {
             }
         }
         s_target = gX_Showcase_SceneCenter(gfx);
+        //ai: GX-I200 — calm-water fixture camera: fixed low orbit so the
+        //    mirrored cube lands in a stable screen band and the dark sky
+        //    keeps the pool reflection object-dominated.
+        if (arguments.showcaseWater) {
+            const gX_I8 *waterFixture = getenv("GX_T_WATER_FIXTURE");
+            if (waterFixture && waterFixture[0] == '2') {
+                s_yaw = 0.0f;
+                s_pitch = 0.0f;
+                s_dist = 9.0f;
+                s_target = (gX_F32v3){0.0f, 0.6f, 0.0f};
+                s_hudVisible = 0;
+            }
+        }
         if (arguments.transparencyLab) {
             s_yaw = 0.0f;
             s_pitch = 0.0f;
