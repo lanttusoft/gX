@@ -9,6 +9,7 @@
 
 import datetime
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,9 +40,9 @@ class CertifyTests(unittest.TestCase):
         self.assertEqual(platinum["receipt_plan"], "release")
         self.assertEqual(len(certify.expand_gates(platinum)), 212)
         for name in ("make-check", "math-check", "proofs-full",
-                     "version-check", "reproducible-build", "release-archive",
-                     "dogfood-walk"):
+                     "version-check", "reproducible-build", "release-archive"):
             self.assertIn(name, platinum["bound_evidence"])
+        self.assertNotIn("dogfood-walk", platinum["bound_evidence"])
 
     def test_tiers_select_different_gate_coverage(self):
         classes = certify.load_classes()
@@ -228,33 +229,49 @@ extends = "cycle-a"
         }
         provenance = {
             "commit": "abc", "tree_hash": "def", "binary": "bin",
-            "binary_hash": "123", "clean_tree": True,
+            "binary_hash": "1" * 64, "clean_tree": True,
             "environment": {"platform": "test"},
         }
+        commands = {"e1": ["demo"]}
         record = certify.certificate(resolved, [], provenance, {},
                                      {"e1": "PASS"},
-                                     utc="2026-01-01T00:00:00Z")
+                                     utc="2026-01-01T00:00:00Z",
+                                     evidence_commands=commands)
         self.assertEqual(record["verdict"], "NOT CERTIFIED")
         self.assertIn("evidence-binding:e1", record["missing"])
-        binding = {"commit": "abc", "tree_hash": "def",
-                   "tracked_dirty": False, "binary_sha256": "123"}
-        record = certify.certificate(
-            resolved, [], provenance, {}, {"e1": "PASS"},
-            utc="2026-01-01T00:00:00Z",
-            evidence_bindings={"e1": binding})
-        self.assertEqual(record["verdict"], "CERTIFIED")
-        for key, value, failure in (
-                ("commit", "other", "evidence-commit:e1"),
-                ("tree_hash", "other", "evidence-tree:e1"),
-                ("tracked_dirty", True, "evidence-dirty:e1"),
-                ("binary_sha256", "0" * 64, "evidence-binary:e1")):
-            bad = dict(binding)
-            bad[key] = value
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "e1.log"
+            log.write_text("ok\n", encoding="utf-8")
+            binding = {
+                "commit": "abc", "tree_hash": "def", "tracked_dirty": False,
+                "binary_sha256": "1" * 64, "command": ["demo"],
+                "exit_code": 0, "timed_out": False,
+                "log_path": str(log),
+                "log_sha256": certify.sha256_file(log),
+            }
             record = certify.certificate(
                 resolved, [], provenance, {}, {"e1": "PASS"},
                 utc="2026-01-01T00:00:00Z",
-                evidence_bindings={"e1": bad})
-            self.assertIn(failure, record["failures"])
+                evidence_bindings={"e1": binding},
+                evidence_commands=commands)
+            self.assertEqual(record["verdict"], "CERTIFIED")
+            for key, value, failure in (
+                    ("commit", "other", "evidence-commit:e1"),
+                    ("tree_hash", "other", "evidence-tree:e1"),
+                    ("tracked_dirty", True, "evidence-dirty:e1"),
+                    ("binary_sha256", "0" * 64, "evidence-binary:e1"),
+                    ("command", ["other"], "evidence-command:e1"),
+                    ("log_sha256", "0" * 64, "evidence-log:e1")):
+                bad = dict(binding)
+                bad[key] = value
+                record = certify.certificate(
+                    resolved, [], provenance, {}, {"e1": "PASS"},
+                    utc="2026-01-01T00:00:00Z",
+                    evidence_bindings={"e1": bad},
+                    evidence_commands=commands)
+                self.assertIn(failure, record["failures"]
+                              if failure != "evidence-log:e1"
+                              else record["missing"])
 
     #ai: GX-I199 — an unbound later status must not inherit an earlier binding.
     def test_status_only_override_clears_binding(self):
@@ -374,13 +391,17 @@ class ReceiptBindingTests(unittest.TestCase):
             "gate_results": [{"name": "gate0", "status": "PASS"}],
             "missing": [], "failures": [], "verdict": "CERTIFIED",
         }
-        certify.apply_receipt_requirement(record, [data], "release")
+        certify.apply_receipt_requirement(
+            record, [data], "release", canonical=["gate0"],
+            policy={"context": "release", "strict": True, "cache": False})
         self.assertEqual(record["verdict"], "CERTIFIED")
         record = {
             "gate_results": [{"name": "gate0", "status": "PASS"}],
             "missing": [], "failures": [], "verdict": "CERTIFIED",
         }
-        certify.apply_receipt_requirement(record, [data], "admission")
+        certify.apply_receipt_requirement(
+            record, [data], "admission", canonical=["gate0"],
+            policy={"context": "check", "strict": True, "cache": False})
         self.assertIn("receipt-plan:admission", record["missing"])
         self.assertEqual(record["verdict"], "NOT CERTIFIED")
 
@@ -390,9 +411,82 @@ class ReceiptBindingTests(unittest.TestCase):
             "gate_results": [{"name": "other", "status": "PASS"}],
             "missing": [], "failures": [], "verdict": "CERTIFIED",
         }
-        certify.apply_receipt_requirement(record, [data], "release")
+        certify.apply_receipt_requirement(
+            record, [data], "release", canonical=["gate0"],
+            policy={"context": "release", "strict": True, "cache": False})
         self.assertIn("receipt:other", record["missing"])
         self.assertEqual(record["verdict"], "NOT CERTIFIED")
+
+    def test_receipt_plan_rejects_partial_coverage(self):
+        _, data, _, _ = self.make_receipt()
+        record = {
+            "gate_results": [{"name": "gate0", "status": "PASS"}],
+            "missing": [], "failures": [], "verdict": "CERTIFIED",
+        }
+        certify.apply_receipt_requirement(
+            record, [data], "release", canonical=["gate0", "gate1"],
+            policy={"context": "release", "strict": True, "cache": False})
+        self.assertIn("receipt-plan:release", record["missing"])
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+
+    def test_receipt_plan_rejects_cached_run(self):
+        _, data, _, _ = self.make_receipt()
+        data["request"]["cache"] = True
+        record = {
+            "gate_results": [{"name": "gate0", "status": "PASS"}],
+            "missing": [], "failures": [], "verdict": "CERTIFIED",
+        }
+        certify.apply_receipt_requirement(
+            record, [data], "release", canonical=["gate0"],
+            policy={"context": "release", "strict": True, "cache": False})
+        self.assertIn("receipt-plan:release", record["missing"])
+
+    def test_receipt_plan_rejects_wrong_context(self):
+        _, data, _, _ = self.make_receipt()
+        data["context"] = "local"
+        record = {
+            "gate_results": [{"name": "gate0", "status": "PASS"}],
+            "missing": [], "failures": [], "verdict": "CERTIFIED",
+        }
+        certify.apply_receipt_requirement(
+            record, [data], "release", canonical=["gate0"],
+            policy={"context": "release", "strict": True, "cache": False})
+        self.assertIn("receipt-plan:release", record["missing"])
+
+    def test_inline_evidence_clears_binding(self):
+        statuses = {}
+        bindings = {"e1": {"commit": "abc"}}
+        certify.merge_inline_evidence(statuses, bindings, ["e1=PASS"])
+        self.assertEqual(statuses, {"e1": "PASS"})
+        self.assertNotIn("e1", bindings)
+
+    def test_provenance_rejects_foreign_commit_and_tree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"],
+                           cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "gX test"],
+                           cwd=root, check=True)
+            (root / "a.txt").write_text("a\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-qm", "base"], cwd=root,
+                           check=True)
+            head = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                text=True).strip()
+            tree = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"],
+                text=True).strip()
+            with self.assertRaisesRegex(ValueError, "HEAD"):
+                certify.provenance_info(commit="0" * 40, root=root)
+            with self.assertRaisesRegex(ValueError, "tree"):
+                certify.provenance_info(commit=head, tree_hash="0" * 40,
+                                        root=root)
+            provenance = certify.provenance_info(commit=head, tree_hash=tree,
+                                                 root=root)
+            self.assertEqual(provenance["commit"], head)
+            self.assertEqual(provenance["tree_hash"], tree)
 
 if __name__ == "__main__":
     unittest.main()

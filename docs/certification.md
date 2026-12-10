@@ -19,11 +19,18 @@ named plan's receipts to cover every class gate. `make check-all` is the
 gold/platinum evidence.
 
 Captured command evidence is commit-bound: `evidence_capture.py` records the
-git commit, tree, tracked-dirty state and binary hash, and classes declare
-`bound_evidence`. The verifier treats an unbound entry as missing and a
-mismatched commit/tree/dirty/binary as a failure. Owner assertions
-(`rc-ledger-complete`, `hardware-coverage`, `operations-signoff`,
-`owner-signoff`) remain explicit sign-offs, not captured command logs.
+git commit, tree, tracked-dirty state, binary hash, exact command, exit state
+and log digest, and classes declare `bound_evidence`. The verifier treats an
+unbound or incomplete entry as missing and a mismatched commit/tree/dirty/
+binary/command/log as a failure; an inline status clears the captured binding.
+Owner assertions (`rc-ledger-complete`, `hardware-coverage`,
+`operations-signoff`, `dogfood-walk`, `owner-signoff`) remain explicit
+sign-offs, not captured command logs.
+
+`--commit` must match the checked-out HEAD and `--tree-hash` must belong to the
+commit. A platinum receipt must be the canonical, strict, uncached `release`
+plan expansion for the `release` context; partial, cached, relabelled or pooled
+receipts do not satisfy it.
 
 ## The ladder
 
@@ -60,12 +67,21 @@ python3 scripts/certify.py --class silver \
   --audit-json /tmp/opencode/audit-summary.json \
   --evidence-json /tmp/opencode/evidence.json
 
+EVIDENCE=/tmp/opencode/evidence.json
 python3 scripts/evidence_capture.py --name make-check \
-  --out certificates/evidence.json -- make check
+  --out "$EVIDENCE" -- make check
+python3 scripts/evidence_capture.py --name math-check \
+  --out "$EVIDENCE" -- make math-check
+python3 scripts/evidence_capture.py --name proofs-full \
+  --out "$EVIDENCE" -- make proofs-full
 AUDIT_JSON=/tmp/opencode/audit-summary.json \
-  EVIDENCE_JSON=certificates/evidence.json \
+  EVIDENCE_JSON="$EVIDENCE" \
   make certify CLASS=silver
 ```
+
+Evidence bundles captured before the commit/tree binding (including the
+historical `certificates/evidence.json` entries) are unbound and cannot
+satisfy a current certificate; recapture them into a fresh bundle.
 
 `audit_summary.py --context release` turns a required capability skip into
 `BLOCKED`. `audit-summary-full` uses that context and writes the machine-readable

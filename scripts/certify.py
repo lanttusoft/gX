@@ -26,12 +26,14 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     tomllib = None
 
 import gate_manifest
+import gate_plan
 import gate_receipt
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "certificates.toml"
 DEFAULT_GATES = ROOT / "gates.toml"
+DEFAULT_PLANS = ROOT / "plans.toml"
 DEFAULT_BINARY = ROOT / "build" / "gX_build"
 DEFAULT_OUTPUT = ROOT / "certificates"
 SCHEMA_VERSION = 1
@@ -132,6 +134,23 @@ def load_classes(path=DEFAULT_MANIFEST):
         if len(set(chain)) != len(chain):
             raise ValueError(f"class {name}: extends cycle: {' -> '.join(chain)}")
     return classes
+
+
+def load_evidence_commands(path=DEFAULT_MANIFEST):
+    if tomllib is None:
+        raise RuntimeError("Python 3.11+ tomllib is required for certificates.toml")
+    data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    raw = data.get("evidence_commands", {})
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: [evidence_commands] must be a table")
+    commands = {}
+    for name, command in raw.items():
+        if (not isinstance(command, list) or not command
+                or not all(isinstance(item, str) and item for item in command)):
+            raise ValueError(
+                f"{path}: evidence_commands.{name} must be a command list")
+        commands[name] = list(command)
+    return commands
 
 
 def validate_chain(classes, child, parent):
@@ -311,18 +330,61 @@ def merge_receipt_statuses(summary, receipts):
     return summary
 
 
-def apply_receipt_requirement(record, receipts, plan_name):
+def canonical_plan(plan_name, plans_path=DEFAULT_PLANS,
+                   gates_path=DEFAULT_GATES):
+    plans = gate_plan.load(plans_path)["plans"]
+    plan = plans.get(plan_name)
+    if plan is None:
+        raise ValueError(f"unknown receipt plan: {plan_name}")
+    manifest = gate_manifest.load(gates_path)
+    if manifest is None:
+        raise RuntimeError(f"gate manifest missing: {gates_path}")
+    return gate_plan.expand(plan, manifest), plan
+
+
+def apply_receipt_requirement(record, receipts, plan_name, canonical=None,
+                              policy=None):
+    #ai: GX-I199 — a receipt must be the canonical, strict, uncached plan
+    #    expansion for this context. Labels and pooled partial coverage are not
+    #    enough; a covering FAIL receipt cannot be offset by an empty PASS one.
     names = {gate["name"] for gate in record["gate_results"]}
-    covering = [
-        receipt for receipt in receipts
-        if receipt.get("plan_name") == plan_name
-        or (receipt.get("request") or {}).get("plan") == plan_name
-    ]
-    if not covering:
+    if canonical is None or policy is None:
+        try:
+            expected, plan = canonical_plan(plan_name)
+        except (OSError, ValueError, RuntimeError):
+            expected, plan = None, None
+        if canonical is None:
+            canonical = expected
+        if policy is None:
+            policy = plan
+    covering = []
+    failed = []
+    if canonical is None or policy is None:
         record["missing"].append(f"receipt-plan:{plan_name}")
     else:
-        if not any(receipt.get("outcome") == "PASS" for receipt in covering):
-            record["failures"].append(f"receipt-plan:{plan_name}")
+        for receipt in receipts:
+            request = receipt.get("request") or {}
+            if request.get("plan") != plan_name:
+                continue
+            if list(receipt.get("plan", {}).get("gate_ids", [])) != list(canonical):
+                continue
+            if (request.get("mode") != "plan"
+                    or request.get("strict") is not True
+                    or request.get("cache") is not False
+                    or (request.get("context") or receipt.get("context"))
+                        != policy.get("context")
+                    or request.get("only") or request.get("exclude")):
+                continue
+            if receipt.get("outcome") != "PASS":
+                failed.append(receipt)
+                continue
+            covering.append(receipt)
+        if not covering:
+            if failed:
+                record["failures"].append(f"receipt-plan:{plan_name}")
+            else:
+                record["missing"].append(f"receipt-plan:{plan_name}")
+    if covering:
         covered = set()
         for receipt in covering:
             covered.update(receipt["plan"]["gate_ids"])
@@ -389,6 +451,16 @@ def parse_evidence_values(values):
     return items
 
 
+def merge_inline_evidence(statuses, bindings, values):
+    #ai: GX-I199 — an inline status replaces the captured status; it must not
+    #    inherit the captured binding, or FAIL + inline PASS could certify.
+    inline = parse_evidence_values(values)
+    statuses.update(inline)
+    for name in inline:
+        bindings.pop(name, None)
+    return inline
+
+
 def environment_info():
     uname = os.uname() if hasattr(os, "uname") else None
     return {
@@ -400,8 +472,17 @@ def environment_info():
 
 
 def provenance_info(commit="", tree_hash="", binary="", root=ROOT):
-    revision = commit or git_value(root, "rev-parse", "HEAD")
-    tree = tree_hash or git_value(root, "rev-parse", "HEAD^{tree}")
+    head = git_value(root, "rev-parse", "HEAD")
+    revision = commit or head
+    #ai: GX-I199 — explicit provenance cannot relabel a current checkout; the
+    #    claimed commit and tree must belong to the checked-out revision.
+    if commit and commit != head:
+        raise ValueError("--commit must match the checked-out HEAD")
+    tree = git_value(root, "rev-parse", f"{revision}^{{tree}}")
+    if not tree:
+        raise ValueError(f"unknown commit: {revision}")
+    if tree_hash and tree_hash != tree:
+        raise ValueError("--tree-hash does not belong to the commit")
     dirty = git_dirty(root)
     binary_path = Path(binary) if binary else DEFAULT_BINARY
     binary_hash = sha256_file(binary_path) if binary_path.is_file() else ""
@@ -416,7 +497,7 @@ def provenance_info(commit="", tree_hash="", binary="", root=ROOT):
 
 
 def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance,
-             evidence_bindings=None):
+             evidence_bindings=None, evidence_commands=None):
     gate_results = []
     missing = []
     failures = []
@@ -451,22 +532,49 @@ def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance,
     #ai: GX-I199 — a bound evidence name must carry the same commit, tree,
     #    clean state and binary as the certificate, not just a PASS status.
     bindings = evidence_bindings or {}
+    commands = evidence_commands or {}
     for name in resolved.get("bound_evidence", []):
         if evidence_statuses.get(name) != "PASS":
             continue
         binding = bindings.get(name)
-        if not binding:
+        required = ("commit", "tree_hash", "tracked_dirty", "binary_sha256",
+                    "command", "exit_code", "timed_out", "log_path",
+                    "log_sha256")
+        if (not isinstance(binding, dict)
+                or any(key not in binding for key in required)):
             missing.append(f"evidence-binding:{name}")
             continue
-        if binding.get("commit") != provenance.get("commit"):
+        if (not isinstance(binding["tracked_dirty"], bool)
+                or not binding["commit"] or not binding["tree_hash"]
+                or not isinstance(binding["binary_sha256"], str)
+                or len(binding["binary_sha256"]) != 64
+                or not isinstance(binding["command"], list)
+                or not binding["command"]
+                or binding["exit_code"] != 0
+                or binding["timed_out"] is not False
+                or not binding["log_path"]
+                or not isinstance(binding["log_sha256"], str)
+                or len(binding["log_sha256"]) != 64):
+            missing.append(f"evidence-binding:{name}")
+            continue
+        expected = commands.get(name)
+        if expected is None:
+            missing.append(f"evidence-command:{name}")
+            continue
+        if list(binding["command"]) != list(expected):
+            failures.append(f"evidence-command:{name}")
+            continue
+        log = Path(binding["log_path"])
+        if not log.is_file() or sha256_file(log) != binding["log_sha256"]:
+            missing.append(f"evidence-log:{name}")
+            continue
+        if binding["commit"] != provenance.get("commit"):
             failures.append(f"evidence-commit:{name}")
-        if binding.get("tree_hash") != provenance.get("tree_hash"):
+        if binding["tree_hash"] != provenance.get("tree_hash"):
             failures.append(f"evidence-tree:{name}")
-        if binding.get("tracked_dirty") and provenance.get("clean_tree"):
+        if binding["tracked_dirty"] and provenance.get("clean_tree"):
             failures.append(f"evidence-dirty:{name}")
-        evidence_binary = binding.get("binary_sha256")
-        if (evidence_binary and provenance.get("binary_hash")
-                and evidence_binary != provenance["binary_hash"]):
+        if binding["binary_sha256"] != provenance.get("binary_hash"):
             failures.append(f"evidence-binary:{name}")
     if resolved["issue"] == "owner-only" and "owner-signoff" not in resolved["evidence"]:
         missing.append("owner-signoff")
@@ -477,10 +585,10 @@ def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance,
 
 def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
                 evidence_files=None, utc="", receipts=None,
-                evidence_bindings=None):
+                evidence_bindings=None, evidence_commands=None):
     gate_results, evidence_results, missing, failures = evaluate(
         resolved, gates, audit_statuses, evidence_statuses, provenance,
-        evidence_bindings)
+        evidence_bindings, evidence_commands)
     verdict = "CERTIFIED" if not missing and not failures else "NOT CERTIFIED"
     return {
         "schema_version": SCHEMA_VERSION,
@@ -532,9 +640,17 @@ def write_record(record, path):
 
 def check_manifest(path=DEFAULT_MANIFEST, gates_path=DEFAULT_GATES):
     classes = load_classes(path)
+    commands = load_evidence_commands(path)
     for name in classes:
         resolved = resolve_class(classes, name)
         expand_gates(resolved, gates_path)
+        for evidence in resolved["bound_evidence"]:
+            if evidence not in resolved["evidence"]:
+                raise ValueError(
+                    f"class {name}: bound evidence {evidence} is not required")
+            if evidence not in commands:
+                raise ValueError(
+                    f"class {name}: no command for bound evidence {evidence}")
     return classes
 
 
@@ -570,8 +686,7 @@ def main():
     try:
         classes = load_classes(args.manifest)
         if args.check:
-            for name in classes:
-                expand_gates(resolve_class(classes, name), args.gates)
+            check_manifest(args.manifest, args.gates)
             print(f"CERTIFY: PASS — {len(classes)} classes, reserved ladder intact")
             return 0
         if args.list:
@@ -591,7 +706,9 @@ def main():
             audit_statuses.update(load_audit(path))
         evidence_statuses, evidence_files, evidence_bindings = \
             load_evidence_files(args.evidence_json)
-        evidence_statuses.update(parse_evidence_values(args.evidence))
+        merge_inline_evidence(evidence_statuses, evidence_bindings,
+                              args.evidence)
+        evidence_commands = load_evidence_commands(args.manifest)
         provenance = provenance_info(args.commit, args.tree_hash, args.binary)
         receipt_statuses, receipt_metadata, raw_receipts = load_receipts(
             args.receipt, sha256_file(args.gates), provenance)
@@ -599,9 +716,14 @@ def main():
             audit_statuses, receipt_statuses)
         record = certificate(resolved, gates, provenance, audit_statuses,
                              evidence_statuses, evidence_files, args.utc,
-                             receipt_metadata, evidence_bindings)
-        required_plan = (args.require_receipt_plan
-                         or resolved["receipt_plan"])
+                             receipt_metadata, evidence_bindings,
+                             evidence_commands)
+        if (resolved["receipt_plan"] and args.require_receipt_plan
+                and args.require_receipt_plan != resolved["receipt_plan"]):
+            parser.error(
+                "--require-receipt-plan cannot replace the class plan")
+        required_plan = (resolved["receipt_plan"]
+                         or args.require_receipt_plan)
         if required_plan:
             apply_receipt_requirement(record, raw_receipts, required_plan)
             record["receipt_requirement"] = required_plan

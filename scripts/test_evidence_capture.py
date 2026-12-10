@@ -28,6 +28,13 @@ class EvidenceCaptureTests(unittest.TestCase):
             self.assertEqual(entry["exit_code"], 0)
             self.assertTrue(log.is_file())
             self.assertEqual(entry["sha256"], evidence_capture.sha256_file(log))
+            self.assertEqual(entry["binding"]["command"],
+                             [sys.executable, "-c", "print('ok')"])
+            self.assertEqual(entry["binding"]["exit_code"], 0)
+            self.assertFalse(entry["binding"]["timed_out"])
+            self.assertEqual(entry["binding"]["log_sha256"], entry["sha256"])
+            self.assertEqual(entry["binding"]["log_path"],
+                             str(log.resolve()))
             bundle = json.loads((root / "evidence.json").read_text())
             self.assertEqual(bundle["evidence"][0]["name"], "demo")
 

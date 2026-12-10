@@ -33,8 +33,7 @@ bound_evidence = ["math-check", "proofs-full"]
 extends = "silver"
 description = "Version, packaging/reproducibility and dogfood evidence."
 evidence = ["version-check", "reproducible-build", "release-archive", "dogfood-walk"]
-bound_evidence = ["version-check", "reproducible-build", "release-archive",
-                  "dogfood-walk"]
+bound_evidence = ["version-check", "reproducible-build", "release-archive"]
 
 [class.platinum]
 extends = "gold"
@@ -81,3 +80,20 @@ description = "Security and provenance evidence; no renderer claim."
 evidence = ["secret-scan", "sbom", "provenance", "attribution-check", "hardening-check"]
 bound_evidence = ["secret-scan", "sbom", "provenance", "attribution-check",
                   "hardening-check"]
+
+#ai: GX-I199 — a bound evidence name must be the declared command, not any
+#    successful command or a replayed log.
+[evidence_commands]
+make-check = ["make", "check"]
+math-check = ["make", "math-check"]
+proofs-full = ["make", "proofs-full"]
+version-check = ["make", "version-check"]
+reproducible-build = ["make", "reproducible-check"]
+release-archive = ["make", "release-archive-check"]
+check-fast = ["make", "check-fast"]
+symbol-census-check = ["make", "symbol-census-check"]
+attribution-check = ["make", "attribution-check"]
+secret-scan = ["make", "secret-scan"]
+sbom = ["make", "sbom-check"]
+provenance = ["make", "provenance-check"]
+hardening-check = ["make", "hardening-check"]

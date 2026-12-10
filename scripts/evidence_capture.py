@@ -122,6 +122,15 @@ def capture(name, command, output, log_dir, cwd, timeout, note=""):
         "sha256": sha256_file(log_path),
         "tail": output_text.splitlines()[-20:],
     }
+    #ai: GX-I199 — the binding also pins the declared command, exit state and
+    #    log digest so a replayed or unrelated successful command cannot pass.
+    entry["binding"].update({
+        "command": list(command),
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "log_path": str(log_path.resolve()),
+        "log_sha256": entry["sha256"],
+    })
     if note:
         entry["note"] = note
     bundle = load_bundle(output)

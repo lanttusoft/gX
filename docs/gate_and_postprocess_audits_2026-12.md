@@ -102,9 +102,11 @@ No P0. P1s:
 
 - **Certificate verifier can accept cached/mixed/unrelated evidence.** It
   reduces runs to names/statuses and takes provenance separately. Fixed for
-  captured command evidence: each entry records commit/tree/dirty/binary and
-  every class declares `bound_evidence`; unbound or mismatched logs cannot
-  satisfy the class. Owner assertions remain explicit sign-offs.
+  captured command evidence: each entry records commit/tree/dirty/binary, the
+  declared command, exit state and log digest; every class declares
+  `bound_evidence`; an inline status clears the captured binding. Unbound,
+  mismatched, replayed or command-substituted logs cannot satisfy the class.
+  Owner assertions remain explicit sign-offs.
 - **Admission/release can be narrowed** through `CHECK_GPU_GATES`, exclusions
   and cache-enabled summaries. Named `admission`/`check-fast`/`release` plans
   now fix scope and reject filters, conflicting context and cache; the legacy
@@ -116,8 +118,9 @@ No P0. P1s:
   `src/rhi/rhi_fbo.c` selected six gates and no general render gate.
 - **Run receipts did not bind manifest, scope, cache and dispatch identity.**
   Completed receipts now bind manifest/binary digests, the ordered plan digest,
-  git identity, request scope, cache state and per-gate results; certificate
-  verification still does not require a receipt-bound plan.
+  git identity, request scope, cache state and per-gate results. Platinum now
+  requires the canonical strict, uncached `release` plan receipt; partial,
+  cached, relabelled or pooled-coverage receipts are rejected.
 - **Timeout/retry was not process-group-safe** and retried semantic failures.
   Per-gate manifest timeouts now apply, the runner kills the whole process
   session, the manifest retry budget is honored, and a retry pass is never
