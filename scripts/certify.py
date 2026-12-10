@@ -102,6 +102,7 @@ def load_classes(path=DEFAULT_MANIFEST):
             "gate_groups": list(entry.get("gate_groups", [])),
             "gate_tier": entry.get("gate_tier", ""),
             "receipt_plan": entry.get("receipt_plan", ""),
+            "bound_evidence": list(entry.get("bound_evidence", [])),
             "issue": entry.get("issue", "auto"),
         }
         if item["issue"] not in ISSUE_MODES:
@@ -112,7 +113,8 @@ def load_classes(path=DEFAULT_MANIFEST):
             raise ValueError(f"class {name}: self-parent")
         if not all(isinstance(value, str)
                    for value in item["provenance"] + item["evidence"]
-                   + item["gates"] + item["gate_groups"]):
+                   + item["gates"] + item["gate_groups"]
+                   + item["bound_evidence"]):
             raise ValueError(f"class {name}: requirement lists must be strings")
         if not isinstance(item["receipt_plan"], str):
             raise ValueError(f"class {name}: receipt_plan must be a string")
@@ -179,18 +181,21 @@ def resolve_class(classes, name):
         "gate_groups": [],
         "gate_tier": "",
         "receipt_plan": "",
+        "bound_evidence": [],
         "issue": "auto",
     }
     for current in chain:
         item = classes[current]
-        for field in ("provenance", "evidence", "gates", "gate_groups"):
+        for field in ("provenance", "evidence", "gates", "gate_groups",
+                      "bound_evidence"):
             merge_requirement(resolved, item, field, name)
         for field in ("gate_tier", "receipt_plan"):
             if item[field]:
                 merge_requirement(resolved, item, field, name)
         if item["issue"] == "owner-only":
             resolved["issue"] = "owner-only"
-    for field in ("provenance", "evidence", "gates", "gate_groups"):
+    for field in ("provenance", "evidence", "gates", "gate_groups",
+                  "bound_evidence"):
         resolved[field] = sorted(set(resolved[field]))
     return resolved
 
@@ -334,6 +339,7 @@ def apply_receipt_requirement(record, receipts, plan_name):
 def load_evidence_file(path):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     items = {}
+    bindings = {}
     if isinstance(data, dict) and isinstance(data.get("evidence"), list):
         source = data["evidence"]
     elif isinstance(data, dict) and "name" in data and "status" in data:
@@ -349,18 +355,24 @@ def load_evidence_file(path):
         source = []
     for item in source:
         if isinstance(item, dict) and item.get("name"):
-            items[item["name"]] = _status(item.get("status", item.get("result")))
-    return items, sha256_file(path)
+            name = item["name"]
+            items[name] = _status(item.get("status", item.get("result")))
+            binding = item.get("binding")
+            if isinstance(binding, dict):
+                bindings[name] = binding
+    return items, sha256_file(path), bindings
 
 
 def load_evidence_files(paths):
     items = {}
+    bindings = {}
     files = []
     for path in paths:
-        found, digest = load_evidence_file(path)
+        found, digest, found_bindings = load_evidence_file(path)
         items.update(found)
+        bindings.update(found_bindings)
         files.append({"path": str(Path(path)), "sha256": digest})
-    return items, files
+    return items, files, bindings
 
 
 def parse_evidence_values(values):
@@ -401,7 +413,8 @@ def provenance_info(commit="", tree_hash="", binary="", root=ROOT):
     }
 
 
-def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance):
+def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance,
+             evidence_bindings=None):
     gate_results = []
     missing = []
     failures = []
@@ -433,6 +446,26 @@ def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance):
                 missing.append("environment")
         elif not provenance.get(name):
             missing.append(name)
+    #ai: GX-I199 — a bound evidence name must carry the same commit, tree,
+    #    clean state and binary as the certificate, not just a PASS status.
+    bindings = evidence_bindings or {}
+    for name in resolved.get("bound_evidence", []):
+        if evidence_statuses.get(name) != "PASS":
+            continue
+        binding = bindings.get(name)
+        if not binding:
+            missing.append(f"evidence-binding:{name}")
+            continue
+        if binding.get("commit") != provenance.get("commit"):
+            failures.append(f"evidence-commit:{name}")
+        if binding.get("tree_hash") != provenance.get("tree_hash"):
+            failures.append(f"evidence-tree:{name}")
+        if binding.get("tracked_dirty") and provenance.get("clean_tree"):
+            failures.append(f"evidence-dirty:{name}")
+        evidence_binary = binding.get("binary_sha256")
+        if (evidence_binary and provenance.get("binary_hash")
+                and evidence_binary != provenance["binary_hash"]):
+            failures.append(f"evidence-binary:{name}")
     if resolved["issue"] == "owner-only" and "owner-signoff" not in resolved["evidence"]:
         missing.append("owner-signoff")
     missing = sorted(set(missing))
@@ -441,9 +474,11 @@ def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance):
 
 
 def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
-                evidence_files=None, utc="", receipts=None):
+                evidence_files=None, utc="", receipts=None,
+                evidence_bindings=None):
     gate_results, evidence_results, missing, failures = evaluate(
-        resolved, gates, audit_statuses, evidence_statuses, provenance)
+        resolved, gates, audit_statuses, evidence_statuses, provenance,
+        evidence_bindings)
     verdict = "CERTIFIED" if not missing and not failures else "NOT CERTIFIED"
     return {
         "schema_version": SCHEMA_VERSION,
@@ -464,6 +499,7 @@ def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
             "gate_groups": resolved["gate_groups"],
             "gates": [gate["name"] for gate in gates],
             "evidence": resolved["evidence"],
+            "bound_evidence": resolved.get("bound_evidence", []),
             "issue": resolved["issue"],
         },
         "gate_results": gate_results,
@@ -551,7 +587,8 @@ def main():
         audit_statuses = {}
         for path in args.audit_json:
             audit_statuses.update(load_audit(path))
-        evidence_statuses, evidence_files = load_evidence_files(args.evidence_json)
+        evidence_statuses, evidence_files, evidence_bindings = \
+            load_evidence_files(args.evidence_json)
         evidence_statuses.update(parse_evidence_values(args.evidence))
         provenance = provenance_info(args.commit, args.tree_hash, args.binary)
         receipt_statuses, receipt_metadata, raw_receipts = load_receipts(
@@ -560,7 +597,7 @@ def main():
             audit_statuses, receipt_statuses)
         record = certificate(resolved, gates, provenance, audit_statuses,
                              evidence_statuses, evidence_files, args.utc,
-                             receipt_metadata)
+                             receipt_metadata, evidence_bindings)
         required_plan = (args.require_receipt_plan
                          or resolved["receipt_plan"])
         if required_plan:

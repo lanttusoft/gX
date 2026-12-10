@@ -19,17 +19,22 @@ provenance = ["commit", "tree_hash", "binary_hash", "environment", "clean_tree"]
 extends = "base"
 description = "Admission: make check at the commit."
 evidence = ["make-check"]
+#ai: GX-I199 — captured command logs bind to the commit/tree/binary they ran on.
+bound_evidence = ["make-check"]
 
 [class.silver]
 extends = "bronze"
 description = "Full matrix plus Mathlib-tier proofs and the math oracle."
 gate_tier = "full"
 evidence = ["proofs-full", "math-check"]
+bound_evidence = ["math-check", "proofs-full"]
 
 [class.gold]
 extends = "silver"
 description = "Version, packaging/reproducibility and dogfood evidence."
 evidence = ["version-check", "reproducible-build", "release-archive", "dogfood-walk"]
+bound_evidence = ["version-check", "reproducible-build", "release-archive",
+                  "dogfood-walk"]
 
 [class.platinum]
 extends = "gold"
@@ -37,6 +42,8 @@ description = "RC-ledger completeness, hardware coverage and operations sign-off
 evidence = ["rc-ledger-complete", "hardware-coverage", "operations-signoff"]
 #ai: GX-I199/GX-I200 — a platinum certificate must carry a PASS receipt from
 #    the 212-gate release plan (make check-all), not just summary statuses.
+#    Owner assertions (rc-ledger-complete, hardware-coverage,
+#    operations-signoff) remain explicit sign-offs, not captured command logs.
 receipt_plan = "release"
 
 [class.diamond]
@@ -51,6 +58,7 @@ description = "Scoped renderer/water beta coverage."
 gate_tier = "full"
 gate_groups = ["render", "water"]
 evidence = ["check-fast"]
+bound_evidence = ["check-fast"]
 
 [class.editor-beta]
 extends = "base"
@@ -58,14 +66,18 @@ description = "Scoped GUI/editor beta coverage."
 gate_tier = "full"
 gate_groups = ["gui"]
 evidence = ["check-fast"]
+bound_evidence = ["check-fast"]
 
 [class.tooling]
 extends = "base"
 description = "Tooling-tier evidence for analysis and generator changes."
 gate_tier = "tooling"
 evidence = ["symbol-census-check", "attribution-check"]
+bound_evidence = ["symbol-census-check", "attribution-check"]
 
 [class.security]
 extends = "base"
 description = "Security and provenance evidence; no renderer claim."
 evidence = ["secret-scan", "sbom", "provenance", "attribution-check", "hardening-check"]
+bound_evidence = ["secret-scan", "sbom", "provenance", "attribution-check",
+                  "hardening-check"]

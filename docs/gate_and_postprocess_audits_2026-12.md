@@ -101,7 +101,10 @@ is part of the admission lane, which is now 32 gates.
 No P0. P1s:
 
 - **Certificate verifier can accept cached/mixed/unrelated evidence.** It
-  reduces runs to names/statuses and takes provenance separately.
+  reduces runs to names/statuses and takes provenance separately. Fixed for
+  captured command evidence: each entry records commit/tree/dirty/binary and
+  every class declares `bound_evidence`; unbound or mismatched logs cannot
+  satisfy the class. Owner assertions remain explicit sign-offs.
 - **Admission/release can be narrowed** through `CHECK_GPU_GATES`, exclusions
   and cache-enabled summaries. Named `admission`/`check-fast`/`release` plans
   now fix scope and reject filters, conflicting context and cache; the legacy

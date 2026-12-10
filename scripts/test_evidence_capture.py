@@ -31,6 +31,26 @@ class EvidenceCaptureTests(unittest.TestCase):
             bundle = json.loads((root / "evidence.json").read_text())
             self.assertEqual(bundle["evidence"][0]["name"], "demo")
 
+    #ai: GX-I199 — captured evidence records the commit/tree it belongs to.
+    def test_capture_records_git_binding(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"],
+                           cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "gX test"],
+                           cwd=root, check=True)
+            (root / "a.txt").write_text("a\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-qm", "base"], cwd=root,
+                           check=True)
+            entry, _ = evidence_capture.capture(
+                "demo", [sys.executable, "-c", "print('ok')"],
+                root / "evidence.json", root / "logs", root, 30)
+            self.assertEqual(len(entry["binding"]["commit"]), 40)
+            self.assertEqual(len(entry["binding"]["tree_hash"]), 40)
+            self.assertFalse(entry["binding"]["tracked_dirty"])
+
     def test_failure_is_recorded(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

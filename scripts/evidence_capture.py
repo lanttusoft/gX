@@ -40,6 +40,30 @@ def safe_name(text):
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-") or "evidence"
 
 
+def git_value(cwd, *arguments):
+    try:
+        result = subprocess.run(["git", "-C", str(cwd), *arguments],
+                                text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=30,
+                                check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def binding(cwd):
+    #ai: GX-I199 — evidence must name the commit/tree it was captured against;
+    #    `tracked_dirty` keeps a clean certificate from consuming dirty logs.
+    binary = Path(cwd) / "build" / "gX_build"
+    return {
+        "commit": git_value(cwd, "rev-parse", "HEAD"),
+        "tree_hash": git_value(cwd, "rev-parse", "HEAD^{tree}"),
+        "tracked_dirty": bool(git_value(
+            cwd, "status", "--porcelain", "--untracked-files=no")),
+        "binary_sha256": sha256_file(binary) if binary.is_file() else "",
+    }
+
+
 def load_bundle(path):
     path = Path(path)
     if not path.is_file():
@@ -91,6 +115,7 @@ def capture(name, command, output, log_dir, cwd, timeout, note=""):
         "exit_code": exit_code,
         "timed_out": timed_out,
         "seconds": seconds,
+        "binding": binding(cwd),
         "utc": stamp,
         "cwd": str(Path(cwd).resolve()),
         "path": str(log_path.resolve()),

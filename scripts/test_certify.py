@@ -38,6 +38,10 @@ class CertifyTests(unittest.TestCase):
         platinum = certify.resolve_class(classes, "platinum")
         self.assertEqual(platinum["receipt_plan"], "release")
         self.assertEqual(len(certify.expand_gates(platinum)), 212)
+        for name in ("make-check", "math-check", "proofs-full",
+                     "version-check", "reproducible-build", "release-archive",
+                     "dogfood-walk"):
+            self.assertIn(name, platinum["bound_evidence"])
 
     def test_tiers_select_different_gate_coverage(self):
         classes = certify.load_classes()
@@ -206,11 +210,51 @@ extends = "cycle-a"
             self.assertEqual(statuses, {"g1": "PASS", "g2": "SKIP"})
             evidence = Path(temporary) / "evidence.json"
             evidence.write_text(json.dumps({
-                "evidence": [{"name": "proofs-full", "status": "PASS"}]}),
+                "evidence": [{"name": "proofs-full", "status": "PASS",
+                              "binding": {"commit": "abc"}}]}),
                 encoding="utf-8")
-            found, digest = certify.load_evidence_file(evidence)
+            found, digest, bindings = certify.load_evidence_file(evidence)
             self.assertEqual(found, {"proofs-full": "PASS"})
+            self.assertEqual(bindings, {"proofs-full": {"commit": "abc"}})
             self.assertEqual(len(digest), 64)
+
+    #ai: GX-I199 — bound evidence must match the certificate provenance.
+    def test_bound_evidence_must_match_provenance(self):
+        resolved = {
+            "class": "test", "class_chain": ["base", "test"],
+            "description": "", "provenance": ["binary_hash", "clean_tree"],
+            "evidence": ["e1"], "gates": [], "gate_groups": [],
+            "gate_tier": "", "bound_evidence": ["e1"], "issue": "auto",
+        }
+        provenance = {
+            "commit": "abc", "tree_hash": "def", "binary": "bin",
+            "binary_hash": "123", "clean_tree": True,
+            "environment": {"platform": "test"},
+        }
+        record = certify.certificate(resolved, [], provenance, {},
+                                     {"e1": "PASS"},
+                                     utc="2026-01-01T00:00:00Z")
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+        self.assertIn("evidence-binding:e1", record["missing"])
+        binding = {"commit": "abc", "tree_hash": "def",
+                   "tracked_dirty": False, "binary_sha256": "123"}
+        record = certify.certificate(
+            resolved, [], provenance, {}, {"e1": "PASS"},
+            utc="2026-01-01T00:00:00Z",
+            evidence_bindings={"e1": binding})
+        self.assertEqual(record["verdict"], "CERTIFIED")
+        for key, value, failure in (
+                ("commit", "other", "evidence-commit:e1"),
+                ("tree_hash", "other", "evidence-tree:e1"),
+                ("tracked_dirty", True, "evidence-dirty:e1"),
+                ("binary_sha256", "0" * 64, "evidence-binary:e1")):
+            bad = dict(binding)
+            bad[key] = value
+            record = certify.certificate(
+                resolved, [], provenance, {}, {"e1": "PASS"},
+                utc="2026-01-01T00:00:00Z",
+                evidence_bindings={"e1": bad})
+            self.assertIn(failure, record["failures"])
 
     def test_output_path_is_sanitized(self):
         record = {

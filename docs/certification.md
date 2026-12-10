@@ -18,6 +18,13 @@ named plan's receipts to cover every class gate. `make check-all` is the
 2453.3 s wall. Platinum issuance still requires a clean tree and the
 gold/platinum evidence.
 
+Captured command evidence is commit-bound: `evidence_capture.py` records the
+git commit, tree, tracked-dirty state and binary hash, and classes declare
+`bound_evidence`. The verifier treats an unbound entry as missing and a
+mismatched commit/tree/dirty/binary as a failure. Owner assertions
+(`rc-ledger-complete`, `hardware-coverage`, `operations-signoff`,
+`owner-signoff`) remain explicit sign-offs, not captured command logs.
+
 ## The ladder
 
 | Class | Extends | Adds | Full matrix? |
