@@ -120,7 +120,12 @@ The color fill includes:
 **Consequence (settled limit):** all planar receivers are excluded from every
 plane's color capture, not only the plane being captured. A closed mirror room
 therefore reflects the sky and non-planar objects, not the other mirror walls
-or floor. This is the current single-bounce beta policy, not a fidelity claim.
+or floor. This is the current planar-capture beta policy, not a fidelity claim.
+
+This limits the **planar capture path only**. SSR is a separate screen-space
+path and may hit a planar receiver whose forward color already contains its
+planar reflection; the final image can therefore show a second reflective
+surface. The pack does not promise a global one-reflection bound.
 
 Opt-in extensions:
 
@@ -214,6 +219,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
+| `reflection-limit-check` (diagnostic) | single-bounce color composition: the non-planar object is in the capture, the coplanar-visible planar wall is not, and the wall appears when its planar flag is off |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
 | `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
 | `offscreen-reflection` | dynamic cube vs SSR off-screen witness |
@@ -221,7 +227,14 @@ tonemap, gamma or dither; the receiver applies the response once.
 
 Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
 for forward ids, exposure/fog identity across all sources, planar RT
-minification, and overflow/pair edge cases.
+minification, overflow/pair edge cases, and the SSR bypass of the planar depth
+limit (the limit gate explicitly disables SSR; a combined second-surface
+witness is still open).
+
+`reflection-limit-check` is **diagnostic-tier**: it is a focused witness for
+the limit above, runs through its Make target, and is intentionally outside
+the 32-gate admission and 212-gate release plans. Promoting it requires a plan
+count update and fresh release receipts.
 
 ### 1.11 Hard limits (as-built)
 
@@ -230,7 +243,8 @@ as contract unless a change explicitly updates this table.
 
 | Limit | As-built behavior | Status / evidence |
 |---|---|---|
-| Planar reflection depth | **One reflection per planar surface by default.** A planar receiver reflects the captured scene; another planar receiver is not in that color capture, so a mirror cannot show a mirror-of-a-mirror. | Settled single-bounce beta limit; `planar-capture-check` and the closed-mirror-room dump. `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. |
+| Planar capture depth | **One planar color capture per receiver plane.** A planar receiver reflects the captured scene; another planar receiver is not in that color capture, so the planar path cannot show a planar-in-planar reflection. | Settled planar-capture beta limit; `reflection-limit-check` proves the non-planar object is captured, the planar wall is not (red 0 -> 36,554), and the planar-off control includes it (blue 26,172/26,172). `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. **This is not a pack-wide reflection-depth bound:** SSR can hit a planar receiver whose forward color already contains its planar reflection. |
+| SSR / combined depth | One current SSR hit. The sampled scene color may already contain a forward planar reflection, so an SSR pixel can show a second reflective surface. No recursive SSR history. | `reflect-check`/SSR lanes; an explicit SSR-bypass/second-surface witness is a hardening item. |
 | Planar plane count | Up to 6 unique planes (`GFX_PLANAR_MAX`). | `planar-capture-check`; overflow is logged, not fully specified. |
 | Planar color contents | Sky and non-planar models. All planar receivers, `reflectionSource` models and `excludeFromPlanarCapture` models are excluded. | `draw.c` fill policy; a closed mirror room reflects only sky/non-planar content. |
 | Planar filtering | No explicit mip-chain contract; linear minification. | Planar RT loader; high-frequency content can alias. |

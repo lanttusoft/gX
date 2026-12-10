@@ -24,7 +24,7 @@ import gate_manifest
 
 ROOT = gate_manifest.ROOT
 MAKEFILE = ROOT / "Makefile"
-GATE_TIERS = ("quick", "full", "compute", "tooling")
+GATE_TIERS = ("quick", "full", "compute", "tooling", "diagnostic")
 QUICK_FLAG = "--quick"
 OPERATIONAL_TARGETS = ("check", "check-cpu", "check-fast")
 SCRIPT_RE = re.compile(r"scripts/([A-Za-z0-9_./-]+\.py)")

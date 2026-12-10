@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I201 — the gate pins the planar-capture inclusion limit, not a
+#   pack-wide reflection-depth bound. SSR is a separate screen-space path and
+#   is deliberately not exercised here. Keep the planar0 native dump, the
+#   planar exclusion, and the non-planar control coupled.
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/reflection_limit_check.py"
+TEST = ROOT / "scripts/test_reflection_limit_contract.py"
+PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
+PACK = ROOT / "docs/reflection_pack.md"
+GATES = ROOT / "gates.toml"
+MAKEFILE = ROOT / "Makefile"
+AXIS = ROOT / "resources/tools/axis_mirrors.json"
+
+
+class ReflectionLimitContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.script = SCRIPT.read_text()
+        cls.pipeline = PIPELINE.read_text()
+        cls.pack = PACK.read_text()
+        cls.gates = GATES.read_text()
+        cls.makefile = MAKEFILE.read_text()
+
+    def test_gate_has_both_arms_and_the_native_dump(self):
+        for token in (
+                'GX_RT_VIEW": "planar0"',
+                '"GX_RT_DUMP_DIR"',
+                '"GX_RT_DUMP_FRAME"',
+                "PLANAR_BIND",
+                "planar limit: planar wall appeared in the capture",
+                "non-planar control: wall missing",
+                "planar limit: non-planar object missing",
+                "left_planar",
+                "MIN_RED_DELTA"):
+            self.assertIn(token, self.script)
+        self.assertIn("axis_mirrors.json", self.script)
+        self.assertIn("primitive/cube.glb", self.script)
+
+    def test_planar_inspector_is_current_frame_only(self):
+        for token in ("planarCaptureFrame[plane] == maindata.frameCount",
+                      "planarFilled[plane]",
+                      "GFX_PLANAR_MAX",
+                      '"planar"'):
+            self.assertIn(token, self.pipeline)
+
+    def test_contract_names_the_planar_capture_limit(self):
+        self.assertIn("### 1.11 Hard limits (as-built)", self.pack)
+        self.assertIn("Planar capture depth", self.pack)
+        self.assertIn(
+            "One planar color capture per receiver plane", self.pack)
+        self.assertIn("not a pack-wide reflection-depth bound", self.pack)
+        self.assertIn("SSR can hit a planar receiver", self.pack)
+        self.assertIn("GX_PLANAR_BOUNCES=2", self.pack)
+
+    def test_gate_is_registered_as_focused_evidence(self):
+        self.assertIn("[gate.reflection-limit]", self.gates)
+        self.assertIn("reflection_limit_check.py", self.gates)
+        self.assertIn('tier = ["diagnostic"]', self.gates)
+        self.assertIn(".PHONY: reflection-limit-check", self.makefile)
+        self.assertIn("reflection-limit-check: all", self.makefile)
+        self.assertIn("test_reflection_limit_contract.py", self.makefile)
+        self.assertTrue(AXIS.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

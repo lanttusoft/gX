@@ -23,7 +23,9 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11 fallback
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = ROOT / "gates.toml"
-TIERS = ("quick", "full", "compute", "tooling", "all")
+#ai: GX-I201 — diagnostic gates are focused hardening witnesses; they stay
+#    out of admission/release until the contract promotes them.
+TIERS = ("quick", "full", "compute", "tooling", "diagnostic", "all")
 CACHE_POLICIES = ("content", "never", "ttl")
 MODES = ("required", "capability", "opt-in", "release-only")
 CONTEXTS = ("local", "check", "check-fast", "tooling", "release")

@@ -2054,6 +2054,24 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         //ai: GX-I192 — frame-addressed isolated glass interface record.
         srcTex = gfx->debugVis.glassRecord.wrapper.rt.texture;
         srcTarget = &gfx->debugVis.glassRecord.wrapper.rt; haveTex = 1;
+    } else if (!strncmp((const char *)name, "planar", 6)
+        && (name[6] == '\0' || (name[6] >= '0' && name[6] <= '9'))) {
+        //ai: GX-I201 — planar capture inspector. Plane 0 is the legacy shared
+        //    target; planes 1+ own their color/depth target. A stale or
+        //    unfilled plane is unavailable, not retained content.
+        gX_I32 plane = name[6] == '\0' ? 0 : atoi((const char *)name + 6);
+        gX_RendererGFX_RenderTexture *target = plane == 0
+            ? &gfx->reflection.planar
+            : (plane > 0 && plane < GFX_PLANAR_MAX)
+                ? &gfx->reflection.planarExtra[plane - 1] : NULL;
+        if (target && plane < gfx->reflection.planarCount
+            && gfx->reflection.planarFilled[plane]
+            && gfx->reflection.planarCaptureFrame[plane] == maindata.frameCount
+            && target->wrapper.loadingState.loaded
+            && target->wrapper.rt.texture.id != 0) {
+            srcTex = target->wrapper.rt.texture;
+            srcTarget = &target->wrapper.rt; haveTex = 1;
+        }
     } else if (!strcmp((const char *)name, "normal")
         && gfx->ssr.normalMap.wrapper.loadingState.loaded) {
         //opencode: SSR normal-buffer inspector (default-on evaluation
