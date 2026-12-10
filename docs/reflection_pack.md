@@ -1,10 +1,269 @@
 # gX Reflection Pack
 
-Techniques, selection rules, verification, and known limits for reflections
-in the gX GFX forward renderer. Status: **Beta** (SSR receiver-routing closure,
-2026-09-23).
+Status: **Beta — as-built contract (2026-12-10).**
 
-## Techniques
+This document is the normative reference for the reflection pack as it runs
+today. It describes sources, ownership, capture composition, freshness,
+defaults and evidence. It is not a fidelity claim and not a target design.
+Sections marked **[PROPOSED]** or **[HISTORICAL]** are design/evidence records
+and are not part of the contract.
+
+<!-- [ai: reflection hardening as-built contract; reconciles the implemented
+     owner/capture/source-map slices with the older proposed hierarchy.] -->
+
+## 1. As-built definition (normative)
+
+### 1.1 What the pack is
+
+The reflection pack is the set of reflection sources plus the rules that make
+them compose:
+
+- the source that owns a visible reflection pixel,
+- the capture/composition rules that produce each source's input,
+- the freshness and rejection rules that decide whether a source is usable,
+- the color/exposure/fog rules that let sources meet without a seam,
+- the debug/evidence surface that reports the same decision production uses.
+
+A technique table alone is not the pack. A source that cannot state its owner,
+its fallback and its freshness token is not admitted to the contract.
+
+### 1.2 Scope and non-goals
+
+In scope:
+
+- opaque forward reflections on GFX models, including flat and explicit curved
+  planar receivers;
+- screen-space reflections and their planar fallback;
+- probe A/B, dynamic cubemap, sky LUT and IBL environment sources;
+- water reflections where the water pass consumes the pack;
+- forward refraction as a non-reflection consumer of the scene copy.
+
+Out of scope for this contract:
+
+- the SDF/raymarch reflection lab (separate docs);
+- hardware ray tracing, a production software BVH, and temporal reflection
+  history;
+- debug-only environment hooks as production behavior;
+- transparent/refractive surfaces as SSR or planar receivers. They remain
+  forward-owned; they may appear **in** a reflection source.
+
+### 1.3 Source ids (implemented)
+
+The production source map uses the ids declared in
+`src/renderer/gfx/reflection.h`:
+
+| Id | Source | Meaning |
+|---:|---|---|
+| 0 | `none` | no reflection owner |
+| 1 | `planar` | exact planar capture |
+| 2 | `ssr` | SSR current hit |
+| 3 | `probeA` | nearest/primary probe |
+| 4 | `probeB` | second probe in the crossfade |
+| 5 | `dynamic` | dynamic cubemap |
+| 6 | `skyLut` | directional sky LUT |
+| 7 | `ibl` | split-sum IBL environment |
+| 8 | `fallback` | committed planar-to-SSR terminal route |
+
+The generic resolve publishes `2` when SSR confidence is above the threshold,
+otherwise the forward source id. Id `8` is **not** inferred from confidence or
+an owner id; it requires the SSR pass's committed-route bit. Any pixel labeled
+`8` without that bit is a source-map defect, not a fallback.
+
+Known as-built limits:
+
+- Forward ids are model-level. A model can be labeled `planar` while its
+  per-pixel planar contribution is zero.
+- Probe B cannot win the forward `>0.5` label because its blend weight is
+  capped; `probeB` is expected mainly in SSR-side classification.
+- The source map reports the **resolved** source, not the full capture chain.
+
+### 1.4 Receiver outcomes (current)
+
+These outcomes are produced by independent model/state flags today. A single
+resolved enum is a hardening item, not an implemented contract.
+
+| Outcome | Current trigger | Owner | Fallback |
+|---|---|---|---|
+| Flat planar | `planarReflection=1`, `nonPlanarReflection=0`, planar state and a current capture | that receiver's plane capture | probe/cube at off-plane or capture-edge confidence |
+| Explicit curved planar | `planarReflection=1` **and** `nonPlanarReflection=1` | per-fragment local-plane intersection into the global capture | exact ray/AABB environment fallback |
+| SSR receiver | `receiveSSR=1` (default), SSR enabled and the map/Hi-Z are current | SSR current hit | dynamic cube/sky (default), probe A/B (opt-in), terminal planar fallback (opt-in) |
+| Direct environment | `enableReflections=1` | probe/dynamic cube/sky, sampled directly | IBL, then sky |
+| Water | water consumer | SSR object hit plus sky cube | sky LUT/cube, previous LUT when accepted |
+| Forward refraction | `enableRefraction=1` | refracted `refractionBg` copy | surface shading, no SSR/planar ownership |
+| None | no reflection flag | none | none |
+
+The target rule is that planar exact wins on a tagged plane and SSR is
+suppressed for on-plane origins. The current defer/admission test is not yet
+the final per-pixel arbitration; see the known gaps in §1.10. A planar
+receiver must not be treated as also owning an SSR hit on the same pixel.
+Transparent/refractive surfaces never claim those owners.
+
+### 1.5 Capture composition (as-built)
+
+Planar:
+
+- One color capture per unique authored plane, up to `GFX_PLANAR_MAX` (6).
+- Planes group by world normal `dot > 0.9995` and distance within `0.002`.
+- Plane 0 is the legacy shared target; extra planes own their color/depth
+  target and VP.
+- Unmatched receivers fail closed; plane 0 is not substituted.
+- Overflow beyond the plane cap and duplicate-plane edge cases are logged but
+  are not fully specified; they are a hardening item.
+
+The color fill includes:
+
+- loaded models that are not `excludeFromPlanarCapture`,
+- not a `reflectionSource` model,
+- not a planar source/receiver, except tagged mirror-pair counterparts,
+- the sky.
+
+**Consequence (settled limit):** all planar receivers are excluded from every
+plane's color capture, not only the plane being captured. A closed mirror room
+therefore reflects the sky and non-planar objects, not the other mirror walls
+or floor. This is the current single-bounce beta policy, not a fidelity claim.
+
+Opt-in extensions:
+
+- `GX_T_PLANAR_COVERAGE=1` renders the other planar receivers into a
+  depth-only coverage target.
+- `GX_PLANAR_BOUNCES=2` renders one extra bounded color bounce; it is not
+  general mirror recursion.
+- The owner prepass (`GX_T_PLANAR_OWNER=1` / `GX_T_PLANAR_OWNER_GATE=1`) and
+  the terminal SSR fallback (`GX_T_PLANAR_SSR_FALLBACK=1`) are separate
+  admission/fallback paths, not color-capture inclusion.
+
+Other capture rules:
+
+- The planar fill clips fragments on the back side of the capturing plane.
+- The planar capture is unjittered; the main jitter is restored before the
+  forward pass.
+- The capture owns its FBO attachments, draw/read buffers, depth clear and
+  viewport. An incomplete or failed capture is not published.
+- The planar color target has no explicit mip-chain contract; minification is
+  linear-filtered. High-frequency content can alias under strong minification.
+- SSR owns its own reduced-resolution map, current scene-color mips, depth and
+  Hi-Z. The default resolve is pre-bloom linear HDR; the legacy post-display
+  composite remains selectable.
+- Probes are up to four baked cubes, baked after settle with a consumer,
+  generation-tagged and crossfaded nearest-two. They are opt-in.
+- The dynamic cubemap is six faces plus mips, excluding planar/reflective
+  sources to avoid recursion. It is current-frame gated.
+- The sky LUT is per-frame for SSR; water may accept the previous LUT by its
+  own contract. IBL is separate forward lighting, not an SSR sampler.
+
+### 1.6 Freshness and rejection
+
+A source is usable only when its whole tuple is current:
+
+- Planar: color, sampleable depth, extent, VP, writer frame and generation.
+  Any mismatch means no capture. No plane-0 fallback.
+- Owner gate: receiver plane id plus G*B confidence. Missing/stale owner data
+  fails closed.
+- SSR: current map and Hi-Z at the expected size.
+- Probes: current generation and a complete six-face bake.
+- Dynamic cube: current write flag and a successful face set.
+- A rejected source contributes zero weight. It never contributes a retained
+  color as if it were current.
+
+### 1.7 Color, exposure, fog and filtering (as-built)
+
+The pack resolves in scene-linear HDR and applies the display transform once.
+That is the shared target, not yet a uniform guarantee:
+
+- Receiver F0 is opt-in on the direct/SSR paths; the paths are not fully
+  unified.
+- Planar/aux capture exposure ownership is opt-in; the legacy path can differ.
+- Fog is applied at declared stages, not identically on every source.
+- Roughness selects a filter level per path; the LOD policy is not identical
+  across planar, probe, cube and SSR.
+- The dynamic cube's clear/sun policy, the sky LUT and the probe captures are
+  not yet radiometrically identical.
+
+These are known limits. A source must not apply its own display exposure,
+tonemap, gamma or dither; the receiver applies the response once.
+
+### 1.8 Defaults and capabilities
+
+- Planar and SSR are preset/editor-owned; the engine does not force them on.
+- `receiveSSR` defaults true so existing scenes keep their coverage.
+- Probes, probe fallback, owner gate, terminal planar fallback, capture
+  exposure and F0 response are opt-in.
+- The contract and gates are pinned on the GL33 lane. GLES and lean-profile
+  behavior is not certified by these gates.
+- No default, threshold or preset change is admitted from this document alone.
+
+### 1.9 Observability
+
+- The numeric source map is the production-derived owner report; the debug
+  palette must consume it.
+- Debug off must be byte-identical to the production image.
+- Traces such as `REFLECTION_SOURCE`, `PLANAR_BIND`, `PLANAR_CAPTURE` and the
+  SSR traces are evidence, not substitutes for a numeric readback.
+- A screenshot alone is not evidence. Gates read linear HDR or native source
+  ids, not only tonemapped PNGs.
+
+### 1.10 Gates that pin this contract
+
+| Gate | What it pins |
+|---|---|
+| `reflection-independence` | SSR-only, planar-only, both and neither remain distinct |
+| `planar-capture-check` | per-plane failure, no plane-0 substitution, no cross-receiver change |
+| `planar-owner-check` / `planar-owner-gate-check` | owner id/confidence and fail-closed admission |
+| `planar-ssr-fallback-check` | committed terminal route and id 8 |
+| `reflection-source-map` / `reflection-source-debug` | numeric source ids and debug palette, beauty identity |
+| `ssr-prebloom-check` | linear HDR resolve before bloom |
+| `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
+| `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
+| `reflection-suite` / `reflect-check` | isolated fidelity rows |
+| `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
+| `offscreen-reflection` | dynamic cube vs SSR off-screen witness |
+| water reflection gates | water SSR/sky composition and freshness |
+
+Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
+for forward ids, exposure/fog identity across all sources, planar RT
+minification, and overflow/pair edge cases.
+
+### 1.11 Hard limits (as-built)
+
+These are deliberate limits, not bugs to rediscover. An audit must treat them
+as contract unless a change explicitly updates this table.
+
+| Limit | As-built behavior | Status / evidence |
+|---|---|---|
+| Planar reflection depth | **One reflection per planar surface by default.** A planar receiver reflects the captured scene; another planar receiver is not in that color capture, so a mirror cannot show a mirror-of-a-mirror. | Settled single-bounce beta limit; `planar-capture-check` and the closed-mirror-room dump. `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. |
+| Planar plane count | Up to 6 unique planes (`GFX_PLANAR_MAX`). | `planar-capture-check`; overflow is logged, not fully specified. |
+| Planar color contents | Sky and non-planar models. All planar receivers, `reflectionSource` models and `excludeFromPlanarCapture` models are excluded. | `draw.c` fill policy; a closed mirror room reflects only sky/non-planar content. |
+| Planar filtering | No explicit mip-chain contract; linear minification. | Planar RT loader; high-frequency content can alias. |
+| Mirror recursion | None. Tagged pairs are A/B history, not recursive mirrors. | Pair gates; the opt-in bounce is separate. |
+| Probe count and resolution | Up to 4 probes, 128², baked after settle, one per frame, static after bake; moving lights/models do not invalidate. | `probe-check`; opt-in. |
+| Probe crossfade | Nearest two, capped 0.5 weight; probe B cannot win a forward `>0.5` label. | Source-map limit. |
+| Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. | `offscreen-reflection`, six-face audit. |
+| SSR depth | One current screen-space hit; no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes. |
+| SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
+| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits rejected. | `planar-ssr-fallback-check`; source id 8. |
+| Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |
+| Transparent/refractive | Forward-owned; not SSR/planar receivers; not recursively reflected. | GX-I052/GX-I084 gates. |
+| Source-map forward ids | Model-level; a planar label can coexist with zero per-pixel contribution. | Debt audit; per-pixel truth is a hardening item. |
+| Color/exposure/fog | Not yet identical across all sources. | Known mismatch list in §1.7. |
+| Hardware RT/BVH/temporal | Not implemented and not claimed. | Out of scope in §1.2. |
+
+### 1.12 Change rule
+
+Any new source, mode, capture-inclusion rule or fallback must:
+
+1. update the tables in §1.3–§1.6,
+2. add or update a gate with a positive, negative and stale/rejected control,
+3. keep debug-off byte-identical,
+4. pass admission before becoming default-on.
+
+A proposed section is not authorization to implement or promote it.
+
+## 2. Technique record [non-normative]
+
+The sections below record techniques, historical design and evidence. They do
+not override §1. Where they conflict with §1, §1 is the as-built contract.
+
+## 3. Techniques
 
 | Technique | Path | Surfaces | Fidelity (yaw45, diag cube) |
 |---|---|---|---|
@@ -15,13 +274,14 @@ in the gX GFX forward renderer. Status: **Beta** (SSR receiver-routing closure,
 | **Dynamic cubemap** | `gX_Cubemap_RenderEx`, 6 faces/frame | IBL fallback + SSR env fallback + direct samplers | direct A/B + face audit (A) |
 | **IBL** | BRDF LUT + irradiance + prefilter | All PBR when `ENABLE_ENV_AMBIENT` and maps generated | live procedural-sky refresh |
 
-## Reflection source hierarchy (proposed 2026-11-24)
+## Reflection source hierarchy (proposed 2026-11-24) [HISTORICAL]
 
 <!-- //ai: GX-I155 design record; no renderer behavior or default changed. -->
 
-Status: **proposed**. This section names the intended source order and
-ownership contract; it is not an implementation or a fidelity claim. The
-existing techniques above keep their current routing and defaults.
+Status: **historical proposal.** This section names the intended source order
+and ownership contract; it is not an implementation or a fidelity claim. The
+implemented slices below (source map, probe fallback, terminal planar fallback)
+and the as-built contract in §1 take precedence where they differ.
 
 The hierarchy answers one question: which source owns a reflection pixel when
 SSR cannot see the hit? It is a source pyramid, not another screen-space
@@ -165,9 +425,15 @@ control, exposure 0.5/2, metallic/F0 sweep, roughness sweep, homogeneous-fog
 control and an exact-repeat arm. Boundary pixels must satisfy the same blend
 contract as the interiors.
 
-### Reflection source debug map (proposed)
+### Reflection source debug map (implemented palette, proposed miss taxonomy)
 
-<!-- //ai: GX-I157 proposed source/reason/confidence debug palette; diagnostic only. -->
+<!-- //ai: GX-I157 source/reason/confidence palette; GX-I162/GX-I165 implement
+     the source-map ids and debug palette. -->
+
+The source ids and debug palette are implemented and gated by
+`reflection-source-map` and `reflection-source-debug`. The **miss-reason**
+taxonomy below remains proposed; the current map reports source and
+confidence, not the full reason set.
 
 A mixed-reflection debug view must answer **which source owns this pixel** and
 **why**, using the same arbitration as production. Reimplementing the choice in
