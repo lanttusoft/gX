@@ -98,6 +98,14 @@ the final per-pixel arbitration; see the known gaps in §1.10. A planar
 receiver must not be treated as also owning an SSR hit on the same pixel.
 Transparent/refractive surfaces never claim those owners.
 
+SSR is a screen-space effect, not a planar mirror system: it can synthesize
+reflection-like content from any visible surface and is **not** constrained by
+the planar capture inclusion rules. It is also not a recursion engine: it has
+one current hit and no temporal reflection history. An SSR hit on a planar
+receiver returns that receiver's forward color, which may already contain its
+planar reflection, so a pixel can show a second reflective surface even though
+the planar capture itself is single-bounce.
+
 ### 1.5 Capture composition (as-built)
 
 Planar:
