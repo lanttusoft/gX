@@ -5269,10 +5269,18 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             //ai: GX-I155 — planar suppression follows a current forward-planar
             //    capture, not the optional aux view.
+            //ai: GX-I201 — use the validated plane-0/pair tuple, not a
+            //    sibling plane's fill flag. A rejected plane must keep SSR.
             if (gfx->ssr.hasPlanarOwnerLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
-                    (gfx->reflection.filledThisFrame
-                        && gfx->reflection.planarCount > 0) ? 1 : 0);
+                    planarAuxValid ? 1 : 0);
+            if (getenv("GX_SSR_AUX_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "SSR_OWNER: frame=%llu planes=%d capture0=%d "
+                    "auxValid=%d owner=%d defer=%d",
+                    (unsigned long long)maindata.frameCount,
+                    gfx->reflection.planarCount, planarCapture0Valid,
+                    planarAuxValid, planarAuxValid ? 1 : 0, ssrPlanarDefer);
             //ai: GX-I168 phase 1 — bind the visible owner mask to SSR.
             //    Missing/stale owner data keeps the gate on with no map so
             //    the shader fails closed instead of sampling plane 0.

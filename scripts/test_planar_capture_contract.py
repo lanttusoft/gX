@@ -19,6 +19,7 @@ REFLECTION_H = ROOT / "src/renderer/gfx/reflection.h"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 MAKEFILE = ROOT / "Makefile"
 GATE = ROOT / "scripts/planar_capture_check.py"
+MANIFEST = ROOT / "gates.toml"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 
 
@@ -31,6 +32,7 @@ class PlanarCaptureContract(unittest.TestCase):
         cls.load = LOAD.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.gate = GATE.read_text()
+        cls.manifest = MANIFEST.read_text()
 
     def test_capture_record_and_accessor(self):
         self.assertIn("gX_RendererGFX_PlanarCapture", self.reflection_h)
@@ -72,10 +74,28 @@ class PlanarCaptureContract(unittest.TestCase):
         self.assertIn("GX_GFX_PRESET_RELOAD", self.gate)
         self.assertIn("GX_GFX_PRESET_RELOAD", editor_source_text())
 
+    def test_rejected_plane_keeps_ssr(self):
+        #ai: GX-I201 — a rejected receiver must not lose both planar and SSR.
+        #    Suppression uses the receiver's own tuple; the shader owner flag
+        #    uses the validated plane-0/pair tuple, and the floor witness reads
+        #    the resolved SSR target.
+        self.assertIn("receiverPlanarValid", self.model)
+        self.assertIn("only this receiver's own validated", self.model)
+        self.assertIn("SSR_RECEIVER", self.model)
+        self.assertIn("planarAuxValid ? 1 : 0", self.draw)
+        self.assertIn("SSR_OWNER", self.draw)
+        for token in ("floor_fixture", "floor_red", "GX_HDRDUMP_RT",
+                      "GX_T_PLANAR_CAPTURE_FAIL", "floor_fail_on",
+                      "FLOOR_MIN_DELTA"):
+            self.assertIn(token, self.gate)
+
     def test_runtime_target(self):
         self.assertIn("planar-capture-check", self.makefile)
         self.assertIn("planar_capture_check.py", self.makefile)
         self.assertIn("planar_owner_check", self.gate)
+        self.assertIn("[gate.planar-capture]", self.manifest)
+        self.assertIn("planar_capture_check.py", self.manifest)
+        self.assertIn('tier = ["diagnostic"]', self.manifest)
 
 
 if __name__ == "__main__":

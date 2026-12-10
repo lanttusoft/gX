@@ -1653,6 +1653,18 @@ requires = ["display"]
 inputs = ["scripts/planar_owner_gate_check.py", "scripts/planar_owner_check.py", "scripts/test_planar_owner_gate_contract.py", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "resources/shader/standard.frag", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "resources/model/axis.glb"]
 description = "The owner gate leaves a flat receiver byte-identical, rejects a curved planar impostor and preserves the explicit curved path; the explicit curved path differs from the legacy component-wise box control, keeps the authored SSR tier, records the default saturation plus the normal-weight diagnostic photo-hit/miss split, measures the GPU direction seam in an eroded sphere ROI, tags the explicit curved owner-map pixels, and exercises the opt-in curved-owner terminal fallback."
 
+#ai: GX-I168 phase 2 / GX-I201 — validated per-plane capture tuple and the
+#    rejected-plane SSR-survival floor witness.
+[gate.planar-capture]
+script = "planar_capture_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/planar_capture_check.py", "scripts/test_planar_capture_contract.py", "scripts/planar_owner_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/reflection.h", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/cube.glb"]
+description = "Per-plane failure does not alias plane 0; a rejected floor keeps SSR (resolved target: 126,430 red vs 28,276 without SSR), while a valid planar floor is 129,828/129,828. Diagnostic tier; release remains 212."
+
 #ai: GX-I201 — single-bounce planar capture inclusion limit. Focused evidence
 #    while the reflection pack hardens; promote into admission/release only
 #    with a plan-count update and fresh receipts.

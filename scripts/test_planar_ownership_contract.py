@@ -25,11 +25,18 @@ class PlanarOwnershipContract(unittest.TestCase):
             "    for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++)\n"
             "        gfx->reflection.planarFilled[plane] = 0;", DRAW)
 
-    def test_ssr_suppression_requires_current_fresh_ownership(self):
+    def test_ssr_suppression_requires_receiver_ownership(self):
+        #ai: GX-I201 — the receiver's own validated tuple suppresses SSR; a
+        #    sibling fill flag must not. The shader owner flag uses the same
+        #    validated plane-0/pair tuple.
+        self.assertIn("gX_I1 receiverPlanarValid = 0;", MODEL)
         self.assertIn(
-            "&& !model->params.nonPlanarReflection\n"
-            "            && gfx->reflection.planarCount > 1\n"
-            "            && gfx->reflection.filledThisFrame", MODEL)
+            "receiverPlanarValid = gX_RendererGFX_Planar_GetCapture(gfx,\n"
+            "                receiverPlane, &receiverCapture);", MODEL)
+        self.assertIn(
+            "if (receiverPlanarValid)\n"
+            "            receiveSSR = 0;", MODEL)
+        self.assertIn("planarAuxValid ? 1 : 0", DRAW)
 
     def test_model_init_clears_runtime_source_owner(self):
         #ai: GX-I173 — reflectionSource is a built-in-scene runtime flag and is

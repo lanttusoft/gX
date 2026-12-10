@@ -9,6 +9,7 @@
 """Check validated per-plane planar capture admission."""
 
 import argparse
+import copy
 import json
 import re
 import sys
@@ -26,6 +27,9 @@ BIND_RE = re.compile(
     r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
     r"bounce=(\d+) active=(\d+)")
 MIN_CHANGED_PIXELS = 1000
+FLOOR_MIN_RED = 50
+FLOOR_VALID_MAX_DELTA = 30
+FLOOR_MIN_DELTA = 40
 RESIZE_RE = re.compile(
     r"PLANAR_DEPTH_STATS: frame=(\d+) plane=(\d+) tex=(\d+) "
     r"size=(\d+)x(\d+)")
@@ -124,6 +128,111 @@ def active_planes(rows):
     return {row["plane"] for row in rows if row["active"] == 1}
 
 
+def floor_fixture(ssr):
+    data = json.loads(owner.PRESET.read_text())
+    floor = copy.deepcopy(data["models"][1])
+    floor["params"].update({
+        "planarReflection": True,
+        "receiveSSR": True,
+        "enableReflections": False,
+        "usePBR": True,
+        "metalness": 1.0,
+        "roughness": 0.02,
+        "albedo": 1.0,
+        "albedoTint": [255, 255, 255, 255],
+        "emissiveColor": [0, 0, 0, 255],
+        "emissiveFactor": 0.0,
+        "reflectionNormal": [0.0, 1.0, 0.0],
+        "reflectionPlaneHeight": 0.1,
+        "planarReflectionStrength": 1.0,
+    })
+    wall = copy.deepcopy(data["models"][3])
+    wall["params"].update({
+        "planarReflection": True,
+        "receiveSSR": False,
+        "enableReflections": False,
+        "usePBR": True,
+        "metalness": 1.0,
+        "roughness": 0.02,
+        "albedoTint": [255, 255, 255, 255],
+        "reflectionNormal": [0.0, 0.0, -1.0],
+        "reflectionPlaneHeight": -5.0,
+        "planarReflectionStrength": 1.0,
+    })
+    cube = copy.deepcopy(data["models"][6])
+    cube["path"] = "resources/model/primitive/cube.glb"
+    cube["useTextures"] = False
+    cube["params"].update({
+        "pos": [0.0, 1.5, 0.0],
+        "scale": [1.5, 1.5, 1.5],
+        "rotation": [0.0, 0.0, 0.0],
+        "usePBR": False,
+        "metalness": 0.0,
+        "roughness": 1.0,
+        "albedo": 1.0,
+        "albedoTint": [255, 0, 0, 255],
+        "emissiveColor": [255, 0, 0, 255],
+        "emissiveFactor": 8.0,
+        "receiveSSR": False,
+        "enableReflections": False,
+        "planarReflection": False,
+    })
+    data["name"] = "Planar SSR survival lab"
+    data["description"] = (
+        "Mirror floor reflects a red cube. The back wall keeps a second plane "
+        "so the floor's own failed capture must not cost it SSR.")
+    data["state"].update({
+        "ENABLE_SSR": bool(ssr),
+        "ENABLE_PLANAR_REFLECTIONS": True,
+        "ENABLE_REFLECTIONS": False,
+        "ENABLE_ENV_AMBIENT": False,
+        "ENABLE_TAA": False,
+        "ENABLE_BLOOM": False,
+        "ENABLE_FOG": False,
+        "ENABLE_SSAO": False,
+        "ENABLE_SHADOWS": False,
+        "ENABLE_POINT_SHADOWS": False,
+        "msaaLevel": 0,
+    })
+    camera = {
+        "position": [0.0, 3.0, -8.0],
+        "target": [0.0, 0.5, 0.0],
+        "up": [0.0, 1.0, 0.0],
+        "fovy": 45.0,
+        "projection": 0,
+    }
+    data["camera"] = camera
+    data["cameras"] = [{"name": "Camera 1", "description": "", "view": camera}]
+    data["models"] = [floor, wall, cube]
+    data["lights"] = []
+    data["textures"] = []
+    return data
+
+
+def floor_red(image):
+    height = image.shape[0]
+    sub = image[int(height * 0.55):, :, :3]
+    red = ((sub[..., 0] > 0.2)
+           & (sub[..., 0] > 2.0 * sub[..., 1])
+           & (sub[..., 0] > 2.0 * sub[..., 2]))
+    return int(red.sum())
+
+
+def capture_floor(run, tag, ssr, fail):
+    extra = {
+        "GX_T_SSR": "1" if ssr else "0",
+        "GX_T_SSRENV": "0",
+        "GX_T_SSR_RES": "1",
+        "GX_HDRDUMP_RT": "ssr",
+    }
+    if fail:
+        extra["GX_T_PLANAR_CAPTURE_FAIL"] = "0"
+    image, log = owner.capture(
+        run, tag, floor_fixture(ssr), owner=True, coverage=False,
+        extra_env=extra)
+    return floor_red(image)
+
+
 def changed(left, right):
     delta = np.abs(left[..., :3] - right[..., :3])
     return int((delta.max(axis=2) > 0.001).sum()), float(delta.max())
@@ -170,6 +279,24 @@ def main():
     if fail0_pixels < MIN_CHANGED_PIXELS or fail0_max <= 0.0:
         raise RuntimeError("plane 0 failure did not change the image")
 
+    floor_valid_on = capture_floor(run, "floor_valid_on", True, False)
+    floor_valid_off = capture_floor(run, "floor_valid_off", False, False)
+    floor_fail_on = capture_floor(run, "floor_fail_on", True, True)
+    floor_fail_off = capture_floor(run, "floor_fail_off", False, True)
+    if floor_valid_on < FLOOR_MIN_RED or floor_valid_off < FLOOR_MIN_RED:
+        raise RuntimeError(
+            f"valid floor planar reflection missing "
+            f"({floor_valid_on}/{floor_valid_off} red)")
+    valid_delta = abs(floor_valid_on - floor_valid_off)
+    if valid_delta > FLOOR_VALID_MAX_DELTA:
+        raise RuntimeError(
+            f"valid planar floor leaked SSR ({floor_valid_on} vs "
+            f"{floor_valid_off})")
+    if floor_fail_on - floor_fail_off < FLOOR_MIN_DELTA:
+        raise RuntimeError(
+            f"rejected floor SSR delta too small "
+            f"({floor_fail_on} - {floor_fail_off})")
+
     resize_w, resize_h = resize_capture(run)
 
     same, same_log = owner.capture(
@@ -208,6 +335,8 @@ def main():
           f"base_planes={len(base_active)} "
           f"fail1_planes={len(fail1_active)} fail1_pixels={fail1_pixels} "
           f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels} "
+          f"floor_red=valid {floor_valid_on}/{floor_valid_off} "
+          f"failed {floor_fail_on}/{floor_fail_off} "
           f"resize={resize_w}x{resize_h} same_size=identity "
           "same_reload=identity")
     return 0

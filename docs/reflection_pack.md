@@ -272,6 +272,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
 | `mirror-check` | tagged pair response/decay/repeat and current-pair odd-resize consumer validation |
+| `planar-capture-check` (diagnostic) | per-plane rejection does not alias plane 0; a rejected floor keeps SSR on the resolved target (`126,430` vs `28,276`) while a valid floor is `129,828/129,828` |
 | `reflection-limit-check` (diagnostic) | single-bounce color composition: the non-planar object is in the capture, the coplanar-visible planar wall is not, and the wall appears when its planar flag is off |
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (206 vs 0/0 controls) |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
@@ -287,10 +288,10 @@ negative control. The SSR supplement
 itself is witnessed by `reflection-ssr-supplement-check`; the separate
 secondary-march and no-chain controls are still open.
 
-The December 2026 audit also leaves these code-level contract violations open:
-source-map id 8 publication, pair B validation, retained dynamic-cube color on
-a skipped/failed write, rejected-plane SSR suppression, and refractive/
-transparent planar receiver admission. See
+The December 2026 audit leaves one code-level contract violation open:
+source-map id 8 publication/palette parity. Pair B validation, retained
+dynamic-cube color, rejected-plane SSR suppression and refractive/transparent
+planar admission are fixed; see
 [reflection hardening audit](reflection_hardening_audit_2026-12.md).
 
 `reflection-limit-check` is **diagnostic-tier**: it is a focused witness for

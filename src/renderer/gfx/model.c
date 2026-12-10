@@ -2532,11 +2532,24 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             model->params.enableRefraction, model->params.enableBlending,
             model->params.blendOpacity, gfx->state.shaderQuality);
         gX_I1 receiveSSR = model->params.receiveSSR;
+        //ai: GX-I201 — only this receiver's own validated planar capture may
+        //    suppress SSR. Plane 0 filling (or a rejected sibling) must not
+        //    cost a receiver both planar and SSR.
+        gX_I1 receiverPlanarValid = 0;
         if (model->params.planarReflection
             && planarAdmitted
             && !model->params.nonPlanarReflection
-            && gfx->reflection.planarCount > 1
-            && gfx->reflection.filledThisFrame)
+            && gfx->reflection.planarCount > 1) {
+            gX_I32 receiverPlane = gX_RendererGFX_Planar_IndexForModel(
+                gfx, model);
+            gX_RendererGFX_PlanarCapture receiverCapture = {0};
+            receiverPlanarValid = gX_RendererGFX_Planar_GetCapture(gfx,
+                receiverPlane, &receiverCapture);
+            if (model->params.mirrorPair > 0
+                && gX_RendererGFX_Mirror_Active(gfx))
+                receiverPlanarValid = 1;
+        }
+        if (receiverPlanarValid)
             receiveSSR = 0;
         //ai: SSR reconstructs from opaque depth and cannot own a refractive or
         //    alpha-blended surface. Let the forward refraction/blend path win;
@@ -2589,6 +2602,16 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             && !forwardOnlySurface
             && gfx->state.ENABLE_PLANAR_REFLECTIONS
             && (planarPairActive || planarBounceActive || planarCaptureValid);
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_SSR_RECEIVER_TRACE")
+            && model->params.planarReflection)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SSR_RECEIVER: frame=%llu path=%s receive=%d own=%d "
+                "active=%d lighting=%d",
+                (unsigned long long)maindata.frameCount, model->path,
+                receiveSSR, receiverPlanarValid, planarActive,
+                gX_RendererGFX_Model_LightingModel(gfx, model));
+#endif
         if (getenv("GX_T_PLANAR_CAPTURE_TRACE")
             && model->params.planarReflection)
             gX_TraceLog_GFX(gX_LOG_NOTICE,

@@ -66,8 +66,17 @@ override and restored after the draw. `dynamic-origin-check` reads
 `matCube != dynamic`; the mutation with the restore disabled fails with
 `matCube=90, dynamic=90`.
 
-The other P1s are open: rejected-plane per-plane defer ownership and source-map
-id `8` publication/palette parity.
+Rejected-plane SSR suppression is fixed. The receiver-side suppression uses
+the receiver’s own validated capture tuple, and the shader `hasPlanarOwner`
+flag uses the validated plane-0/pair tuple instead of a sibling fill flag. The
+`planar-capture-check` floor fixture reads the resolved SSR target:
+
+- valid planar floor: `129,828/129,828` red with SSR on/off;
+- rejected floor: `126,430` with SSR vs `28,276` without;
+- reverting `hasPlanarOwner` to the filled-sibling flag: `28,276/28,276`,
+  gate failure.
+
+The remaining P1 is source-map id `8` publication/palette parity.
 
 ## P2 findings
 
