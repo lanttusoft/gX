@@ -119,8 +119,11 @@ visible on screen.
 | Cubemap / probe | 1 | baked or static environment from the probe origin |
 | SSR | 1 current hit | visible scene color, which may already contain a forward planar reflection |
 | Planar + SSR | up to 2 | the planar owner plus one SSR supplement on visible content |
+| Tagged facing pair | A/B history | each side samples the other's previous history; decaying, explicit `mirrorPair` only |
+| Facing pair + SSR | A/B history + 1 | one visible SSR supplement on top of the pair history; no unbounded chain |
 | Terminal planar-to-SSR | 1 terminal hit | one different eligible plane, opt-in |
 | Off-screen second bounce | 0 | probes, cube and sky are one-bounce; there is no off-screen recursion |
+| N-mirror recursion | 0 | not supported |
 
 This is why the planar capture excludes other planar receivers: SSR is the
 supplement for mirror-in-mirror when the second surface is on screen, not the
@@ -128,6 +131,15 @@ planar pass. The effective depth is source-relative and screen-space-limited,
 not a pack-wide “N reflections” guarantee. Off-screen or behind-camera extra
 bounces remain unavailable; that is the real limitation, not a hidden
 recursion rule.
+
+Two facing mirrors are the one deliberate mutual case. They must be tagged
+with `mirrorPair`; the pair path swaps **decaying history** rather than
+capturing N images per frame. Untagged facing planar mirrors exclude each
+other from their captures. SSR does not turn this into arbitrary recursion:
+it has one current hit and no temporal history, so it can supplement the pair
+on visible content but cannot chain SSR→SSR. The recursive look is therefore
+bounded by the pair history and its decay; it is not an N-mirror recursion
+guarantee.
 
 ### 1.5 Capture composition (as-built)
 
@@ -151,7 +163,9 @@ The color fill includes:
 **Consequence (settled limit):** all planar receivers are excluded from every
 plane's color capture, not only the plane being captured. A closed mirror room
 therefore reflects the sky and non-planar objects, not the other mirror walls
-or floor. This is the current planar-capture beta policy, not a fidelity claim.
+or floor. Tagged `mirrorPair` counterparts are the explicit exception: they
+sample the counterpart history rather than joining the regular color fill.
+This is the current planar-capture beta policy, not a fidelity claim.
 
 This limits the **planar capture path only**. SSR supplements it: it may hit a
 planar receiver whose forward color already contains its planar reflection, so
@@ -275,13 +289,13 @@ as contract unless a change explicitly updates this table.
 
 | Limit | As-built behavior | Status / evidence |
 |---|---|---|
-| Planar capture depth | **One planar color capture per receiver plane.** A planar receiver reflects the captured scene; another planar receiver is not in that color capture, so the planar path cannot show a planar-in-planar reflection. | Settled planar-capture beta limit; `reflection-limit-check` proves the non-planar object is captured, the planar wall is not (red 0 -> 36,554), and the planar-off control includes it (blue 26,172/26,172). `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. **This is not a pack-wide reflection-depth bound:** SSR can hit a planar receiver whose forward color already contains its planar reflection. |
+| Planar capture depth | **One planar color capture per receiver plane.** A planar receiver reflects the captured scene; another planar receiver is not in that regular color capture, so the regular planar path cannot show a planar-in-planar reflection. Tagged `mirrorPair` counterparts use their own A/B history instead. | Settled planar-capture beta limit; `reflection-limit-check` proves the non-planar object is captured, the planar wall is not (red 0 -> 36,554), and the planar-off control includes it (blue 26,172/26,172). `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. **This is not a pack-wide reflection-depth bound:** SSR can hit a planar receiver whose forward color already contains its planar reflection. |
 | SSR / combined depth | One current SSR hit supplements the base source. The sampled scene color may already contain a forward planar reflection, so an SSR pixel can show a second reflective surface. No recursive SSR history. | `reflect-check`/SSR lanes; an explicit SSR-supplement/second-surface witness is a hardening item. |
 | Off-screen second bounce | Not available. Probes, cube and sky are one-bounce, and SSR is screen-space. | By design; a second bounce behind the camera or outside the view is not reconstructed. |
 | Planar plane count | Up to 6 unique planes (`GFX_PLANAR_MAX`). | `planar-capture-check`; overflow is logged, not fully specified. |
 | Planar color contents | Sky and non-planar models. All planar receivers, `reflectionSource` models and `excludeFromPlanarCapture` models are excluded. | `draw.c` fill policy; a closed mirror room reflects only sky/non-planar content. |
 | Planar filtering | No explicit mip-chain contract; linear minification. | Planar RT loader; high-frequency content can alias. |
-| Mirror recursion | None. Tagged pairs are A/B history, not recursive mirrors. | Pair gates; the opt-in bounce is separate. |
+| Mirror recursion | No general recursion. Untagged planar captures exclude planar receivers. The tagged `mirrorPair` A/B path is the only supported mutual case and uses decaying history; two facing mirrors can look recursive over frames within that bound. SSR has one current hit and no temporal chain, so it can supplement but not recurse. | `mirror-check`, `ssr-aux-pair-check`, pair-history gates. |
 | Probe count and resolution | Up to 4 probes, 128², baked after settle, one per frame, static after bake; moving lights/models do not invalidate. | `probe-check`; opt-in. |
 | Probe crossfade | Nearest two, capped 0.5 weight; probe B cannot win a forward `>0.5` label. | Source-map limit. |
 | Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. | `offscreen-reflection`, six-face audit. |

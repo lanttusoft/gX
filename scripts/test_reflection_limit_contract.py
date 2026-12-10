@@ -60,6 +60,9 @@ class ReflectionLimitContract(unittest.TestCase):
             "One planar color capture per receiver plane", self.pack)
         self.assertIn("not a pack-wide reflection-depth bound", self.pack)
         self.assertIn("SSR can hit a planar receiver", self.pack)
+        self.assertIn("Tagged facing pair", self.pack)
+        self.assertIn("N-mirror recursion", self.pack)
+        self.assertIn("mirrorPair", self.pack)
         self.assertIn("GX_PLANAR_BOUNCES=2", self.pack)
 
     def test_gate_is_registered_as_focused_evidence(self):
