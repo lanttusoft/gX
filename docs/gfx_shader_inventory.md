@@ -57,12 +57,12 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `gfx_ibl_brdf.frag` | gfx | fragment | 330 | split-sum BRDF integration LUT — independent gX implementation of | — | scripts/test_ibl_brdf_roughness_contract.py, src/renderer/gfx/load.c |
 | `gfx_ibl_irradiance.frag` | gfx | fragment | 330 | diffuse irradiance convolution — independent gX hemisphere | — | scripts/test_ibl_face_mapping.py, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
 | `gfx_ibl_prefilter.frag` | gfx | fragment | 330 | roughness-prefiltered environment — independent gX GGX | — | scripts/test_ibl_face_mapping.py, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
-| `gfx_interlace.frag` | gfx | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, scripts/test_shader_source_syntax.py, src/renderer/gfx/load.c |
+| `gfx_interlace.frag` | gfx | fragment | 330 | — | — | gates.toml, scripts/test_rhi_boundary_contract.py, scripts/test_shader_source_syntax.py |
 | `gfx_lensflare.frag` | gfx | fragment | 330 | procedural lens flare - bounded elements on the fixed sun->screen-center | — | gates.toml, scripts/lensflare_shape_check.py, scripts/test_hdr_mip_freshness_contract.py |
 | `gfx_luminance.frag` | gfx | fragment | 330 | v0.3-M1 - luminance downsample for auto-exposure. Renders the HDR | — | gates.toml, scripts/test_hdr_mip_freshness_contract.py, scripts/test_rhi_boundary_contract.py |
 | `gfx_mirror_feedback.frag` | gfx | fragment | 330 | mirror feedback — fresh bounce to history with energy decay. | — | src/renderer/gfx/load.c |
 | `gfx_motionblur.frag` | gfx | fragment | 330 | screen-space motion blur from depth velocity | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
-| `gfx_palette.frag` | gfx | fragment | 330 | — | — | scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c, src/renderer/gfx/shader.c |
+| `gfx_palette.frag` | gfx | fragment | 330 | — | — | gates.toml, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
 | `gfx_particle.frag` | gfx | fragment | 430 | particle fragment shader - renders point sprites as soft circles. | — | src/renderer/gfx/particle.c |
 | `gfx_particle.vert` | gfx | vertex | 430 | particle vertex shader - reads position/color from SSBO binding 0. | — | src/renderer/gfx/particle.c |
 | `gfx_particle_update.glsl` | gfx | compute (glsl) | 430 | particle update compute shader — GL 4.3+ | — | src/renderer/gfx/particle.c |
