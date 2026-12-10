@@ -1774,6 +1774,27 @@ static gX_I1 Pass_On_Palette(gX_RendererGFX *gfx)
     return gfx->common.sceneColorFresh
         && gX_RendererGFX_Feature_PaletteActive(gfx);
 }
+//ai: GX-I197 — the final RGB filters may consume scratch only after an
+//   accepted, non-aliasing copy; a rejected copy leaves the caller untouched.
+static gX_I1 Pass_Copy_For_FinalFilter(gX_RenderTexture *target,
+    gX_RenderTexture *scratch, gX_U32 targetWidth, gX_U32 targetHeight,
+    gX_U32 scratchWidth, gX_U32 scratchHeight, gX_I1 forceFail)
+{
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    if (forceFail) return 0;
+    gX_RHI_BindReadFBO(target->id);
+    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    gX_RHI_BindDrawFBO(scratch->id);
+    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
+    gX_RHI_Blit(target->id, scratch->id, 0, 0, targetWidth, targetHeight,
+        0, 0, scratchWidth, scratchHeight,
+        gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
+    gX_I1 accepted = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+    gX_RHI_UnbindReadFBO();
+    gX_RHI_UnbindDrawFBO();
+    return accepted;
+}
+
 //opencode: final opt-in palette quantizer. It runs after present, post-blit
 //   effects, overlays, and HUD, using sceneColorLDR as a non-feedback scratch.
 static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
@@ -1807,15 +1828,11 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_U32 scratchWidth = (gX_U32)scratch->texture.width;
     gX_U32 scratchHeight = (gX_U32)scratch->texture.height;
     if (targetWidth == 0 || targetHeight == 0 || scratchWidth == 0 || scratchHeight == 0) return;
-    gX_RHI_BindReadFBO(target->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_BindDrawFBO(scratch->id);
-    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_Blit(target->id, scratch->id, 0, 0, targetWidth, targetHeight,
-        0, 0, scratchWidth, scratchHeight,
-        gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-    gX_RHI_UnbindReadFBO();
-    gX_RHI_UnbindDrawFBO();
+    const gX_I8 *failHook = getenv("GX_T_PALETTE_BLIT_FAIL");
+    gX_I1 forceFail = failHook && failHook[0] == '1';
+    if (!Pass_Copy_For_FinalFilter(target, scratch, targetWidth, targetHeight,
+            scratchWidth, scratchHeight, forceFail))
+        return;
     gX_Drawing_BeginTexture(*target);
         gX_Drawing_BeginShader(gfx->paletteShader.shader);
         {
@@ -1873,15 +1890,11 @@ static gX_I0 Pass_Run_Interlace(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_U32 scratchHeight = (gX_U32)scratch->texture.height;
     if (targetWidth == 0 || targetHeight == 0 || scratchWidth == 0 || scratchHeight == 0) return;
     gX_Batch_Flush();
-    gX_RHI_BindReadFBO(target->id);
-    gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_BindDrawFBO(scratch->id);
-    gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-    gX_RHI_Blit(target->id, scratch->id, 0, 0, targetWidth, targetHeight,
-        0, 0, scratchWidth, scratchHeight,
-        gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-    gX_RHI_UnbindReadFBO();
-    gX_RHI_UnbindDrawFBO();
+    const gX_I8 *failHook = getenv("GX_T_INTERLACE_BLIT_FAIL");
+    gX_I1 forceFail = failHook && failHook[0] == '1';
+    if (!Pass_Copy_For_FinalFilter(target, scratch, targetWidth, targetHeight,
+            scratchWidth, scratchHeight, forceFail))
+        return;
     gX_Drawing_BeginTexture(*target);
         gX_Drawing_BeginShader(gfx->interlaceShader.shader);
         {

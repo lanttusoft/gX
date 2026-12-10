@@ -7,6 +7,7 @@
 #   effects, sparse writes and alpha drift through the live judge.
 
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -53,6 +54,14 @@ class CoverageVerdictTests(unittest.TestCase):
     def test_mismatched_shapes_fail(self):
         failures, _ = self.judge(on=self.on[:50])
         self.assertTrue(any("extent" in item for item in failures), failures)
+
+    #ai: GX-I197 — the live gate must cover the final RGB filters and their
+    #   rejected-copy arms, not only motion blur and DOF.
+    def test_final_filters_and_rejected_copy_are_covered(self):
+        source = Path(gate.__file__).read_text(encoding="utf-8")
+        for needle in ("palette", "interlace", "GX_T_PALETTE_BLIT_FAIL",
+                       "GX_T_INTERLACE_BLIT_FAIL"):
+            self.assertIn(needle, source)
 
 
 if __name__ == "__main__":

@@ -187,6 +187,60 @@ def check_roundtrip(temp_root, base):
             f"(inverted {inverted_delta:.2f}, identity {identity_delta:.2f})")
     return int(marker.group(8)), inverted_delta, identity_delta
 
+def capture_resize(temp_root, tag, extra):
+    directory = temp_root / tag
+    directory.mkdir(exist_ok=True)
+    overrides = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_FRAMES": "40",
+        "GX_RESIZE_TEST": "961x601",
+        "GX_RESIZE_TEST_FRAME": "20",
+    }
+    overrides.update(extra)
+    environment = audit.scene_env(overrides, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene("--pp", environment, width=None, height=None,
+                                 fps=None, frames=40, shot_frame=35,
+                                 screenshot_dir=directory, timeout=120,
+                                 check=True)
+    log = audit.strip_ansi(result.stdout or "")
+    shot = audit.newest_shot(directory)
+    if shot is None:
+        raise RuntimeError(f"{tag}: resize capture missing")
+    pixels = np.asarray(Image.open(shot).convert("RGB"), dtype=np.float32)
+    return pixels, log
+
+
+def check_resize(temp_root):
+    """A canvas refresh must resize the PP targets, not drop the executable
+    chain: the saved inversion must still transform the resized frame."""
+    base, _ = capture_resize(temp_root, "pp_resize_base", {})
+    folder = temp_root / "pp_resize_check"
+    folder.mkdir(exist_ok=True)
+    warm, log = capture_resize(temp_root, "pp_resize_warm",
+                               {"GX_PP_CHECK": str(folder)})
+    if warm.shape != base.shape:
+        raise RuntimeError(
+            f"resize capture extent {warm.shape} != base {base.shape}")
+    inverted = 255.0 - base
+    inverted_delta = float(np.abs(inverted - warm).mean())
+    identity_delta = float(np.abs(base - warm).mean())
+    if inverted_delta > 10.0 or identity_delta < 50.0:
+        raise RuntimeError(
+            "resize dropped the executable PP chain "
+            f"(inverted {inverted_delta:.2f}, identity {identity_delta:.2f})")
+    resizes = re.findall(
+        r"PP_RESIZE: targets=(\d+)x(\d+) programs=(\d+) first=(\d+)", log)
+    if not resizes:
+        raise RuntimeError("PP_RESIZE trace missing after canvas refresh")
+    width, height, programs, first = resizes[-1]
+    if int(programs) <= 0 or int(first) <= 0:
+        raise RuntimeError(
+            "resize kept no executable program "
+            f"(programs={programs}, first={first})")
+    return inverted_delta, identity_delta, (width, height)
+
+
 def check_panel(temp_root):
     directory = temp_root / "panel"
     directory.mkdir(exist_ok=True)
@@ -221,6 +275,8 @@ def main():
             view_delta = check_scene_view(temp_root)
             chain, inverted_delta, identity_delta = \
                 check_roundtrip(temp_root, base)
+            resize_inverted, resize_identity, resize_extent = \
+                check_resize(temp_root)
             check_panel(temp_root)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"GFX_PP_CHECK: FAIL — {error}", file=sys.stderr)
@@ -231,6 +287,8 @@ def main():
           f"+ bad shader reports code {code} + gfx-view delta {view_delta:.1f}"
           f" + preset round-trip ({chain} executable entry, inversion "
           f"{inverted_delta:.1f} vs identity {identity_delta:.1f}) "
+          f"+ resize {resize_extent[0]}x{resize_extent[1]} keeps inversion "
+          f"{resize_inverted:.1f} vs identity {resize_identity:.1f} "
           f"+ rejected chain retained + editor panel")
     return 0
 

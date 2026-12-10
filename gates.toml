@@ -148,8 +148,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/gfx_post_coverage_check.py", "scripts/test_gfx_post_coverage_contract.py", "scripts/gfx_post_reject_check.py", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/dof.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fullscreen_pass.c", "src/renderer/gfx/fullscreen_pass.h"]
-description = "Motion blur and DOF cover an odd 961x601 caller: final-canvas extent, bounded changed coverage and caller-alpha preservation."
+inputs = ["scripts/gfx_post_coverage_check.py", "scripts/test_gfx_post_coverage_contract.py", "scripts/gfx_post_reject_check.py", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/dof.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fullscreen_pass.c", "src/renderer/gfx/fullscreen_pass.h", "resources/shader/gfx_palette.frag", "resources/shader/gfx_interlace.frag"]
+description = "Motion blur, DOF, palette and interlace cover an odd 961x601 caller: final-canvas extent, bounded changed coverage, caller-alpha preservation and rejected-copy refusal."
 
 [gate.velocity-resize]
 script = "velocity_resize_check.py"
@@ -1335,8 +1335,8 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-inputs = ["scripts/gfx_pp_check.py", "scripts/test_gfx_pp_transaction_contract.py", "src/renderer/postprocess.c", "src/renderer/postprocess.h", "src/renderer/postprocess/schema.c", "src/renderer/postprocess/schema.h", "src/renderer/postprocess/shader.c", "src/renderer/postprocess/routing_probe.h", "src/tools/gfx/pp_panel.cpp"]
-description = "Chain presets change the frame, a bad shader reports through the error path, the gfx-view chain is live, a saved preset reloads an executable program, a rejected preset keeps the live chain, and the editor panel draws."
+inputs = ["scripts/gfx_pp_check.py", "scripts/test_gfx_pp_transaction_contract.py", "src/renderer/postprocess.c", "src/renderer/postprocess.h", "src/renderer/postprocess/schema.c", "src/renderer/postprocess/schema.h", "src/renderer/postprocess/shader.c", "src/renderer/postprocess/routing_probe.h", "src/renderer/renderer.c", "src/tools/gfx/pp_panel.cpp"]
+description = "Chain presets change the frame, a bad shader reports through the error path, the gfx-view chain is live, a saved preset reloads an executable program, a rejected preset keeps the live chain, a canvas refresh keeps the executable chain, and the editor panel draws."
 
 [gate.pp-routing]
 script = "pp_routing_check.py"

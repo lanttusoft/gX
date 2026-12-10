@@ -87,8 +87,10 @@ vec3 quantizePalette(vec3 color) {
 
 void main() {
     vec2 uv = vec2(fragTexCoord.x, 1.0 - fragTexCoord.y);
-    vec3 color = clamp(texture(sceneTex, uv).rgb, 0.0, 1.0);
+    vec4 source = texture(sceneTex, uv);
+    vec3 color = clamp(source.rgb, 0.0, 1.0);
     float paletteAmplitude = ditherStrength / (paletteMode == 1 ? 8.0 : 16.0);
     color = clamp(color + (ditherSample(gl_FragCoord.xy) - 0.5) * paletteAmplitude, 0.0, 1.0);
-    finalColor = vec4(quantizePalette(color), 1.0);
+    //ai: GX-I197 — preserve the caller's alpha through the quantizer.
+    finalColor = vec4(quantizePalette(color), source.a);
 }

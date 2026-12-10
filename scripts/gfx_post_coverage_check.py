@@ -72,6 +72,24 @@ def check(root, label, common, flag):
           f"alpha {metrics['alpha']:.9f}")
 
 
+def check_rejected_copy(root, label, common, flag, fail_flag):
+    _, off = reject.capture(root, f"{label}_reject_off",
+                            {**common, flag: "0"},
+                            width=WIDTH, height=HEIGHT)
+    _, failed = reject.capture(root, f"{label}_reject_fail",
+                               {**common, fail_flag: "1"},
+                               width=WIDTH, height=HEIGHT)
+    target = reject.TARGET_FRAME
+    delta = np.abs(failed[target] - off[target])
+    rgb = float(delta[..., :3].mean())
+    alpha = float(delta[..., 3].mean())
+    require(rgb <= 1e-6 and alpha <= 1e-6,
+            f"{label}: rejected copy published rgb={rgb:.9f} "
+            f"alpha={alpha:.9f}")
+    print(f"  {label}: rejected copy left the caller unchanged "
+          f"(rgb {rgb:.9f}, alpha {alpha:.9f})")
+
+
 def main():
     if not audit.BIN.is_file():
         print(f"POST_COVERAGE: binary missing: {audit.BIN}", file=sys.stderr)
@@ -90,11 +108,25 @@ def main():
                    "GX_T_DOFRANGE": "0.5", "GX_T_MOTIONBLUR": "0",
                    "GX_GFX_TRANSPARENT_BG": "1"},
                   "GX_T_DOF")
+            palette = {"GX_T_PALETTE_MODE": "1", "GX_T_DITHER_MODE": "0",
+                       "GX_T_INTERLACE_MODE": "0",
+                       "GX_GFX_TRANSPARENT_BG": "1"}
+            interlace = {"GX_T_INTERLACE_MODE": "1",
+                         "GX_T_PALETTE_MODE": "0",
+                         "GX_GFX_TRANSPARENT_BG": "1"}
+            check(root, "palette", palette, "GX_T_PALETTE_MODE")
+            check(root, "interlace", interlace, "GX_T_INTERLACE_MODE")
+            check_rejected_copy(root, "palette", palette,
+                                "GX_T_PALETTE_MODE",
+                                "GX_T_PALETTE_BLIT_FAIL")
+            check_rejected_copy(root, "interlace", interlace,
+                                "GX_T_INTERLACE_MODE",
+                                "GX_T_INTERLACE_BLIT_FAIL")
     except (OSError, ValueError, RuntimeError) as error:
         print(f"POST_COVERAGE: FAIL: {error}", file=sys.stderr)
         return 1
-    print("POST_COVERAGE: PASS — motion blur and DOF cover the 961x601 "
-          "caller, preserve alpha and change a bounded interior region")
+    print("POST_COVERAGE: PASS — motion blur, DOF, palette and interlace cover "
+          "the 961x601 caller, preserve alpha and reject a failed copy")
     return 0
 
 

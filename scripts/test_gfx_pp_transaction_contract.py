@@ -45,6 +45,18 @@ class PresetTransactionContract(unittest.TestCase):
         self.assertIn("retaining live chain", block)
         self.assertIn("return 1;", block)
 
+    #ai: GX-I197 — a canvas refresh resizes PP targets; it must not unload the
+    #    executable shader chain.
+    def test_canvas_refresh_keeps_the_executable_chain(self):
+        renderer = (ROOT / "src/renderer/renderer.c").read_text()
+        post = (ROOT / "src/renderer/postprocess.c").read_text()
+        gate = (ROOT / "scripts/gfx_pp_check.py").read_text()
+        self.assertIn("renderer.pp.texture.renderScaleChanged = true", renderer)
+        self.assertNotIn("renderer.pp.state.reload = true", renderer)
+        self.assertIn("PP_RESIZE: targets=", post)
+        self.assertIn("def check_resize(", gate)
+        self.assertIn("PP_RESIZE: targets=", gate)
+
     def test_gate_verdict_requires_executable_chain(self):
         marker = ("GFX_PP_CHECK: PASS save=0 load=0 restored=1 programs=1 "
                   "reject=1 kept=1 chain=1")

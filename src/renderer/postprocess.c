@@ -429,6 +429,10 @@ gX_I0 gX_RendererPostProcess_Update(gX_RendererPostProcess *pp) {
                                                             gX_TEXTURE_FILTER_BILINEAR, gX_TEXTURE_WRAP_CLAMP);
         pp->texture.pong = gX_RenderTexture_Load_Parameters(ppW, ppH,
                                                             gX_TEXTURE_FILTER_BILINEAR, gX_TEXTURE_WRAP_CLAMP);
+        gX_TraceLog(gX_LOG_NOTICE,
+            "PP_RESIZE: targets=%ux%u programs=%u first=%u",
+            ppW, ppH, pp->shadersAmount,
+            pp->shadersAmount > 0 ? pp->shaders[0].shader.id : 0);
         pp->texture.renderScaleChanged = 0;
     }
     if (pp->state.pushShader) {

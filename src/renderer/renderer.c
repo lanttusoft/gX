@@ -610,7 +610,9 @@ gX_I0 gX_Renderer_Update(gX_I0) {
         
         gX_Renderer_Canvas_Reload();
         
-        renderer.pp.state.reload = true;
+        //ai: GX-I197 — a canvas refresh only changes the PP target extent; the
+        //    executable shader chain must survive it.
+        renderer.pp.texture.renderScaleChanged = true;
         
         gX_RendererGFX *gfxHeap = (gX_RendererGFX*)renderer.gfx.data;
         if (gfxHeap) gfxHeap->state.RELOAD = true;
