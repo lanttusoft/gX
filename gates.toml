@@ -148,8 +148,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/gfx_post_coverage_check.py", "scripts/test_gfx_post_coverage_contract.py", "scripts/gfx_post_reject_check.py", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/dof.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fullscreen_pass.c", "src/renderer/gfx/fullscreen_pass.h", "resources/shader/gfx_palette.frag", "resources/shader/gfx_interlace.frag"]
-description = "Motion blur, DOF, palette and interlace cover an odd 961x601 caller: final-canvas extent, bounded changed coverage, caller-alpha preservation and rejected-copy refusal."
+inputs = ["scripts/gfx_post_coverage_check.py", "scripts/test_gfx_post_coverage_contract.py", "scripts/gfx_post_reject_check.py", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/dof.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fullscreen_pass.c", "src/renderer/gfx/fullscreen_pass.h", "src/renderer/gfx/bloom.c", "src/renderer/gfx/bloom.h", "src/renderer/gfx/update.c", "resources/shader/gfx_palette.frag", "resources/shader/gfx_interlace.frag"]
+description = "Motion blur, DOF, palette and interlace cover an odd 961x601 caller: final-canvas extent, bounded changed coverage, caller-alpha preservation, rejected-copy refusal and per-program bloom H/V locations."
 
 [gate.velocity-resize]
 script = "velocity_resize_check.py"
@@ -178,8 +178,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/gtao_resize_check.py", "scripts/test_gtao_resize_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c"]
-description = "GTAO's cached final texture drops on resize, only current accumulation/blur handles are bound, and rejected gather/blur/accumulation are not committed."
+inputs = ["scripts/gtao_resize_check.py", "scripts/test_gtao_resize_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c", "src/renderer/gfx/ssao.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c"]
+description = "GTAO's cached final texture drops on resize, only current accumulation/blur handles are bound, rejected stages are not committed, and GTAO caches independently while SSGI is unavailable."
 
 [gate.pbr-night]
 script = "pbr_night_check.py"

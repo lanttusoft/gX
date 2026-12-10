@@ -623,10 +623,12 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
             (gX_F32)gw, (gX_F32)gh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+#ifndef GX_LEAN_RELEASE
     if (getenv("GX_T_FOG_GEN_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "FOG_GEN_ACCEPT: frame=%llu accepted=%d",
             (unsigned long long)maindata.frameCount, genOk);
+#endif
 
     //ai: composite the HDR fog delta in place before bloom. Preserve hdrScene
     //    alpha because it carries the per-pixel SSR roughness.
@@ -967,10 +969,12 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
             (gX_F32)gw, (gX_F32)gh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+#ifndef GX_LEAN_RELEASE
     if (getenv("GX_T_FOG_GEN_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "FOG_GEN_ACCEPT: frame=%llu plan=%d accepted=%d",
             (unsigned long long)maindata.frameCount, 1, genOk);
+#endif
 
     //opencode: composite the mirrored-view delta additively into the planar RT
     //   (same ONE/ONE recipe as FogVolume_Draw's composite)

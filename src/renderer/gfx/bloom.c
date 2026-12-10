@@ -285,16 +285,18 @@ static gX_I0 Bloom_BeginScreenShader(gX_Shader shader)
 }
 //opencode: Step 3 — one blur iteration (was 4 near-identical H/V blocks
 //   differing only in dst/shader/src). Quad + res follow the DST size.
-static gX_I1 Bloom_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT, gX_Shader shader, gX_Texture srcTex)
+static gX_I1 Bloom_BlurPass(gX_RendererGFX *gfx, gX_RenderTexture *dstRT,
+    gX_Shader shader, gX_Texture srcTex, gX_I32 inputLoc, gX_I32 resLoc,
+    gX_I32 amountLoc)
 {
     gX_F32 w = (gX_F32)dstRT->texture.width;
     gX_F32 h = (gX_F32)dstRT->texture.height;
     gX_RendererGFX_Fullscreen_Begin(*dstRT, shader);
         gX_RHI_Clear(gX_RHI_COLOR_BUFFER_BIT | gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
         gX_Drawing_ClearBG((gX_Color){0,0,0,255});
-        gX_Shader_SetValue_TextureSlot(shader, gfx->bloom.blurInputLoc, srcTex, 0);
-        gX_RHI_Uniform_Vec2(gfx->bloom.blurResLoc, w, h);
-        gX_RHI_Uniform_Float(gfx->bloom.blurAmountLoc, gfx->bloom.blurAmount);
+        gX_Shader_SetValue_TextureSlot(shader, inputLoc, srcTex, 0);
+        gX_RHI_Uniform_Vec2(resLoc, w, h);
+        gX_RHI_Uniform_Float(amountLoc, gfx->bloom.blurAmount);
         while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         gX_I1 passAccepted = gX_Drawing_DrawScreenQuad(0, 0, w, h)
             && gX_RHI_GetError() == gX_RHI_NO_ERROR;
@@ -630,16 +632,24 @@ gX_I0 gX_RendererGFX_Bloom_Draw(gX_RendererGFX *gfx)
 
             if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
                 &gfx->bloom.ping.wrapper.rt, blurHS,
-                gfx->bloom.extract.wrapper.rt.texture);
+                gfx->bloom.extract.wrapper.rt.texture,
+                gfx->bloom.blurHInputLoc, gfx->bloom.blurHResLoc,
+                gfx->bloom.blurHAmountLoc);
             if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
                 &gfx->bloom.pong.wrapper.rt, blurVS,
-                gfx->bloom.ping.wrapper.rt.texture);
+                gfx->bloom.ping.wrapper.rt.texture,
+                gfx->bloom.blurVInputLoc, gfx->bloom.blurVResLoc,
+                gfx->bloom.blurVAmountLoc);
             if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
                 &gfx->bloom.ping.wrapper.rt, blurHS,
-                gfx->bloom.pong.wrapper.rt.texture);
+                gfx->bloom.pong.wrapper.rt.texture,
+                gfx->bloom.blurHInputLoc, gfx->bloom.blurHResLoc,
+                gfx->bloom.blurHAmountLoc);
             if (bloomPassesOk) bloomPassesOk = Bloom_BlurPass(gfx,
                 &gfx->bloom.pong.wrapper.rt, blurVS,
-                gfx->bloom.ping.wrapper.rt.texture);
+                gfx->bloom.ping.wrapper.rt.texture,
+                gfx->bloom.blurVInputLoc, gfx->bloom.blurVResLoc,
+                gfx->bloom.blurVAmountLoc);
         }
 
         //ai: GX-I141 — compose owns a replace write. Save the incoming blend

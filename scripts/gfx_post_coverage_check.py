@@ -7,6 +7,7 @@
 #   motion-blur and DOF post chain.
 
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -22,6 +23,9 @@ HEIGHT = 601
 CHANGED_FLOOR = 0.001
 ALPHA_TOLERANCE = 1e-3
 PIXEL_CUT = 2.0 / 255.0
+BLOOM_LOCS_RE = re.compile(
+    r"BLOOM_LOCS: h=\((-?\d+),(-?\d+),(-?\d+)\) "
+    r"v=\((-?\d+),(-?\d+),(-?\d+)\)")
 
 
 def require(value, message):
@@ -61,8 +65,12 @@ def check(root, label, common, flag):
     _, off = reject.capture(root, f"{label}_off",
                             {**common, flag: "0"},
                             width=WIDTH, height=HEIGHT)
-    _, on = reject.capture(root, f"{label}_on", common,
-                           width=WIDTH, height=HEIGHT)
+    on_log, on = reject.capture(root, f"{label}_on", common,
+                                width=WIDTH, height=HEIGHT)
+    bloom = BLOOM_LOCS_RE.search(on_log)
+    require(bloom is not None, f"{label}: bloom location trace missing")
+    require(all(int(value) >= 0 for value in bloom.groups()),
+            f"{label}: bloom H/V locations incomplete: {bloom.groups()}")
     target = reject.TARGET_FRAME
     failures, metrics = judge_coverage(
         label, off[target], on[target], WIDTH, HEIGHT)

@@ -50,7 +50,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `gfx_fogsprite.frag` | gfx | fragment | 330 | CPU fog sprite fragment — radial soft falloff, fog tint. | — | src/renderer/gfx/weather.c |
 | `gfx_fogsprite.vert` | gfx | vertex | 330 | CPU fog sprite vertex — billboard corners computed on CPU. | — | src/renderer/gfx/weather.c |
 | `gfx_fxaa.frag` | gfx | fragment | 330 | — | — | sbom/gX.spdx.json, scripts/attribution_audit.py, scripts/sbom.py |
-| `gfx_godray_gen.frag` | gfx | fragment | 330 | god rays consume current-frame base color, never SSR's potentially stale mips. | — | scripts/godray_freshness_check.py, scripts/weather_godray_contract_check.py, src/renderer/gfx/load.c |
+| `gfx_godray_gen.frag` | gfx | fragment | 330 | god rays consume current-frame base color, never SSR's potentially stale mips. | — | gates.toml, scripts/godray_freshness_check.py, scripts/weather_godray_contract_check.py |
 | `gfx_gtao.frag` | gfx | fragment | 330 | v0.3-M2 - Ground-Truth Ambient Occlusion (Jimenez et al. 2016), | — | sbom/gX.spdx.json, scripts/attribution_audit.py, scripts/gtao_contract_check.py |
 | `gfx_gtao_accum.frag` | gfx | fragment | 330 | GTAO temporal accumulation (SSGI-Phase2 mirror, AO+depth history). | — | scripts/gtao_contract_check.py, scripts/test_rhi_boundary_contract.py, src/renderer/gfx/load.c |
 | `gfx_hiz.frag` | gfx | fragment | 330 | SSR Hi-Z min-reduction chain. | — | scripts/test_rhi_boundary_contract.py, scripts/test_ssr_hiz_route_contract.py, src/renderer/gfx/load.c |

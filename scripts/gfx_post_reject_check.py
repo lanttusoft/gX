@@ -41,6 +41,7 @@ BASE = {
     "GX_T_DITHER_MODE": "0",
     "GX_T_SHADOWS": "1",
     "GX_T_POSTFX_DUMP": "1",
+    "GX_T_BLOOM_LOCS_TRACE": "1",
     "GX_RT_DUMP_FRAME": str(FIRST_FRAME),
     "GX_RT_DUMP_COUNT": "3",
 }

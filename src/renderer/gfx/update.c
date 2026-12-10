@@ -1167,9 +1167,20 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->bloom.extractInputLoc    = gX_Shader_GetLocation(ex, "sceneTex");
         gfx->bloom.extractThresholdLoc = gX_Shader_GetLocation(ex, "threshold");
         gfx->bloom.extractKneeLoc      = gX_Shader_GetLocation(ex, "knee");
-        gfx->bloom.blurInputLoc       = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "inputTex");
-        gfx->bloom.blurResLoc         = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "resolution");
-        gfx->bloom.blurAmountLoc      = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "amount");
+        gfx->bloom.blurHInputLoc      = gX_Shader_GetLocation(gfx->bloom.blurHShader.shader, "inputTex");
+        gfx->bloom.blurHResLoc        = gX_Shader_GetLocation(gfx->bloom.blurHShader.shader, "resolution");
+        gfx->bloom.blurHAmountLoc     = gX_Shader_GetLocation(gfx->bloom.blurHShader.shader, "amount");
+        gfx->bloom.blurVInputLoc      = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "inputTex");
+        gfx->bloom.blurVResLoc        = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "resolution");
+        gfx->bloom.blurVAmountLoc     = gX_Shader_GetLocation(gfx->bloom.blurVShader.shader, "amount");
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_BLOOM_LOCS_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "BLOOM_LOCS: h=(%d,%d,%d) v=(%d,%d,%d)",
+                gfx->bloom.blurHInputLoc, gfx->bloom.blurHResLoc,
+                gfx->bloom.blurHAmountLoc, gfx->bloom.blurVInputLoc,
+                gfx->bloom.blurVResLoc, gfx->bloom.blurVAmountLoc);
+#endif
         gX_Shader co = gfx->bloom.compositeShader.shader;
         gfx->bloom.compositeSceneLoc    = gX_Shader_GetLocation(co, "sceneTex");
         gfx->bloom.compositeBloomLoc    = gX_Shader_GetLocation(co, "bloomTex");
@@ -2478,93 +2489,110 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.hizShader.locsStale = false;
         }
     }
-    // SSAO uniform locations (cached once)
+    //ai: GX-I197 — cache each SSAO program independently. A missing/disabled
+    //    program (for example SSGI while GTAO runs) must not blank the active
+    //    route's locations.
+    if (gfx->ssao.blurShader.loaded
+        && (!gfx->ssao.blurLocsCached
+            || gfx->ssao.blurShader.locsStale))
     {
-        static gX_I1 ssaoLocsCached = false;
-        if ((!ssaoLocsCached || gfx->ssao.blurShader.locsStale
-            || gfx->ssao.gtaoShader.locsStale
-            || gfx->ssao.gtaoAccumShader.locsStale
-            || gfx->ssao.ssgiShader.locsStale
-            || gfx->ssao.ssgiBlurShader.locsStale
-            || gfx->ssao.ssgiAccumShader.locsStale)
-            && gfx->ssao.blurShader.loaded && gfx->ssao.gtaoShader.loaded
-            && gfx->ssao.gtaoAccumShader.loaded && gfx->ssao.ssgiShader.loaded
-            && gfx->ssao.ssgiBlurShader.loaded && gfx->ssao.ssgiAccumShader.loaded)
-        {
-            gX_Shader bs = gfx->ssao.blurShader.shader;
-            gfx->ssao.blurMapLoc       = gX_Shader_GetLocation(bs, "ssaoMap");
-            gfx->ssao.blurDepthMapLoc  = gX_Shader_GetLocation(bs, "depthMap");
-            gfx->ssao.blurResolutionLoc= gX_Shader_GetLocation(bs, "resolution");
-            gfx->ssao.blurEdgeThresholdLoc = gX_Shader_GetLocation(bs, "edgeThreshold");
-            //opencode: v0.3-M4 — SSGI locations
-            {
-                gX_Shader gi = gfx->ssao.ssgiShader.shader;
-                gfx->ssao.ssgiSceneColorLoc = gX_Shader_GetLocation(gi, "sceneColor");
-                gfx->ssao.ssgiDepthLoc      = gX_Shader_GetLocation(gi, "depthMap");
-                gfx->ssao.ssgiInvProjLoc    = gX_Shader_GetLocation(gi, "invProjection");
-                gfx->ssao.ssgiProjLoc       = gX_Shader_GetLocation(gi, "projection");
-                gfx->ssao.ssgiResLoc        = gX_Shader_GetLocation(gi, "resolution");
-                gfx->ssao.ssgiRadiusLoc     = gX_Shader_GetLocation(gi, "radius");
-                gfx->ssao.ssgiBiasLoc       = gX_Shader_GetLocation(gi, "giBias");
-                gfx->ssao.ssgiThicknessLoc  = gX_Shader_GetLocation(gi, "thickness");
-                gfx->ssao.ssgiIntensityLoc  = gX_Shader_GetLocation(gi, "intensity");
-                gfx->ssao.ssgiPrevLoc       = gX_Shader_GetLocation(gi, "prevGI");
-                gfx->ssao.ssgiBounceLoc     = gX_Shader_GetLocation(gi, "bounceGain");
-                gfx->ssao.ssgiSeedLoc       = gX_Shader_GetLocation(gi, "oracleSeed");
-                gfx->ssao.ssgiSeedActiveLoc = gX_Shader_GetLocation(gi, "oracleSeedActive");
-            }
-            //opencode: v0.3.4-fix - blur/accum program locations were never
-            //   cached (fields existed but stayed zero) so both passes bound
-            //   samplers through OTHER programs' location indices -> black GI
-            {
-                gX_Shader gb = gfx->ssao.ssgiBlurShader.shader;
-                gfx->ssao.ssgiBlurMapLoc  = gX_Shader_GetLocation(gb, "ssgiMap");
-                gfx->ssao.ssgiBlurDepthLoc= gX_Shader_GetLocation(gb, "depthMap");
-                gfx->ssao.ssgiBlurResLoc  = gX_Shader_GetLocation(gb, "resolution");
-                gX_Shader ga2 = gfx->ssao.ssgiAccumShader.shader;
-                gfx->ssao.ssgiAccCurLoc    = gX_Shader_GetLocation(ga2, "currentMap");
-                gfx->ssao.ssgiAccHistLoc   = gX_Shader_GetLocation(ga2, "historyMap");
-                gfx->ssao.ssgiAccHistoryValidLoc = gX_Shader_GetLocation(ga2, "historyValid");
-                gfx->ssao.ssgiAccVelLoc    = gX_Shader_GetLocation(ga2, "velocityMap");
-                gfx->ssao.ssgiAccHasVelLoc = gX_Shader_GetLocation(ga2, "hasVelocity");
-                gfx->ssao.ssgiAccResLoc    = gX_Shader_GetLocation(ga2, "resolution");
-            }
-            //opencode: v0.3-M2 — GTAO locations
-            {
-                gX_Shader gs = gfx->ssao.gtaoShader.shader;
-                gfx->ssao.gtaoDepthMapLoc  = gX_Shader_GetLocation(gs, "depthMap");
-                gfx->ssao.gtaoInvProjLoc   = gX_Shader_GetLocation(gs, "invProjection");
-                gfx->ssao.gtaoProjLoc      = gX_Shader_GetLocation(gs, "projection");
-                gfx->ssao.gtaoResolutionLoc= gX_Shader_GetLocation(gs, "resolution");
-                gfx->ssao.gtaoRadiusLoc    = gX_Shader_GetLocation(gs, "radius");
-                gfx->ssao.gtaoBiasLoc      = gX_Shader_GetLocation(gs, "aoBias");
-                gfx->ssao.gtaoThicknessLoc = gX_Shader_GetLocation(gs, "thickness");
-                gfx->ssao.gtaoStrengthLoc  = gX_Shader_GetLocation(gs, "aoStrength");
-                gfx->ssao.gtaoSeedLoc       = gX_Shader_GetLocation(gs, "oracleSeed");
-                gfx->ssao.gtaoSeedActiveLoc = gX_Shader_GetLocation(gs, "oracleSeedActive");
-            }
-            //opencode: cache GTAO temporal accumulation locations with the other SSAO programs
-            {
-                gX_Shader ga = gfx->ssao.gtaoAccumShader.shader;
-                gfx->ssao.gtaoAccCurLoc    = gX_Shader_GetLocation(ga, "currentMap");
-                gfx->ssao.gtaoAccHistLoc   = gX_Shader_GetLocation(ga, "historyMap");
-                gfx->ssao.gtaoAccDepthMapLoc = gX_Shader_GetLocation(ga, "depthMap");
-                gfx->ssao.gtaoAccHistoryValidLoc = gX_Shader_GetLocation(ga, "historyValid");
-                gfx->ssao.gtaoAccVelLoc    = gX_Shader_GetLocation(ga, "velocityMap");
-                gfx->ssao.gtaoAccHasVelLoc = gX_Shader_GetLocation(ga, "hasVelocity");
-                gfx->ssao.gtaoAccCameraMovedLoc = gX_Shader_GetLocation(ga, "cameraMoving");
-                gfx->ssao.gtaoAccResLoc    = gX_Shader_GetLocation(ga, "resolution");
-            }
-            ssaoLocsCached = true;
-            gfx->ssao.blurShader.locsStale = false;
-            gfx->ssao.gtaoShader.locsStale = false;
-            gfx->ssao.gtaoAccumShader.locsStale = false;
-            gfx->ssao.ssgiShader.locsStale = false;
-            gfx->ssao.ssgiBlurShader.locsStale = false;
-            gfx->ssao.ssgiAccumShader.locsStale = false;
-            gfx->ssao.ssgiBlurNearLoc = -1;
-            gfx->ssao.ssgiBlurFarLoc = -1;
-        }
+        gX_Shader bs = gfx->ssao.blurShader.shader;
+        gfx->ssao.blurMapLoc       = gX_Shader_GetLocation(bs, "ssaoMap");
+        gfx->ssao.blurDepthMapLoc  = gX_Shader_GetLocation(bs, "depthMap");
+        gfx->ssao.blurResolutionLoc= gX_Shader_GetLocation(bs, "resolution");
+        gfx->ssao.blurEdgeThresholdLoc = gX_Shader_GetLocation(bs, "edgeThreshold");
+        gfx->ssao.blurLocsCached = 1;
+        gfx->ssao.blurShader.locsStale = false;
+    }
+    if (gfx->ssao.gtaoShader.loaded
+        && (!gfx->ssao.gtaoLocsCached
+            || gfx->ssao.gtaoShader.locsStale))
+    {
+        gX_Shader gs = gfx->ssao.gtaoShader.shader;
+        gfx->ssao.gtaoDepthMapLoc  = gX_Shader_GetLocation(gs, "depthMap");
+        gfx->ssao.gtaoInvProjLoc   = gX_Shader_GetLocation(gs, "invProjection");
+        gfx->ssao.gtaoProjLoc      = gX_Shader_GetLocation(gs, "projection");
+        gfx->ssao.gtaoResolutionLoc= gX_Shader_GetLocation(gs, "resolution");
+        gfx->ssao.gtaoRadiusLoc    = gX_Shader_GetLocation(gs, "radius");
+        gfx->ssao.gtaoBiasLoc      = gX_Shader_GetLocation(gs, "aoBias");
+        gfx->ssao.gtaoThicknessLoc = gX_Shader_GetLocation(gs, "thickness");
+        gfx->ssao.gtaoStrengthLoc  = gX_Shader_GetLocation(gs, "aoStrength");
+        gfx->ssao.gtaoSeedLoc       = gX_Shader_GetLocation(gs, "oracleSeed");
+        gfx->ssao.gtaoSeedActiveLoc = gX_Shader_GetLocation(gs, "oracleSeedActive");
+        gfx->ssao.gtaoLocsCached = 1;
+        gfx->ssao.gtaoShader.locsStale = false;
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_SSAO_LOCS_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "GTAO_LOCS: cached=%d depth=%d inv=%d proj=%d res=%d radius=%d",
+                gfx->ssao.gtaoLocsCached, gfx->ssao.gtaoDepthMapLoc,
+                gfx->ssao.gtaoInvProjLoc, gfx->ssao.gtaoProjLoc,
+                gfx->ssao.gtaoResolutionLoc, gfx->ssao.gtaoRadiusLoc);
+#endif
+    }
+    if (gfx->ssao.gtaoAccumShader.loaded
+        && (!gfx->ssao.gtaoAccumLocsCached
+            || gfx->ssao.gtaoAccumShader.locsStale))
+    {
+        gX_Shader ga = gfx->ssao.gtaoAccumShader.shader;
+        gfx->ssao.gtaoAccCurLoc    = gX_Shader_GetLocation(ga, "currentMap");
+        gfx->ssao.gtaoAccHistLoc   = gX_Shader_GetLocation(ga, "historyMap");
+        gfx->ssao.gtaoAccDepthMapLoc = gX_Shader_GetLocation(ga, "depthMap");
+        gfx->ssao.gtaoAccHistoryValidLoc = gX_Shader_GetLocation(ga, "historyValid");
+        gfx->ssao.gtaoAccVelLoc    = gX_Shader_GetLocation(ga, "velocityMap");
+        gfx->ssao.gtaoAccHasVelLoc = gX_Shader_GetLocation(ga, "hasVelocity");
+        gfx->ssao.gtaoAccCameraMovedLoc = gX_Shader_GetLocation(ga, "cameraMoving");
+        gfx->ssao.gtaoAccResLoc    = gX_Shader_GetLocation(ga, "resolution");
+        gfx->ssao.gtaoAccumLocsCached = 1;
+        gfx->ssao.gtaoAccumShader.locsStale = false;
+    }
+    if (gfx->ssao.ssgiShader.loaded
+        && (!gfx->ssao.ssgiLocsCached
+            || gfx->ssao.ssgiShader.locsStale))
+    {
+        gX_Shader gi = gfx->ssao.ssgiShader.shader;
+        gfx->ssao.ssgiSceneColorLoc = gX_Shader_GetLocation(gi, "sceneColor");
+        gfx->ssao.ssgiDepthLoc      = gX_Shader_GetLocation(gi, "depthMap");
+        gfx->ssao.ssgiInvProjLoc    = gX_Shader_GetLocation(gi, "invProjection");
+        gfx->ssao.ssgiProjLoc       = gX_Shader_GetLocation(gi, "projection");
+        gfx->ssao.ssgiResLoc        = gX_Shader_GetLocation(gi, "resolution");
+        gfx->ssao.ssgiRadiusLoc     = gX_Shader_GetLocation(gi, "radius");
+        gfx->ssao.ssgiBiasLoc       = gX_Shader_GetLocation(gi, "giBias");
+        gfx->ssao.ssgiThicknessLoc  = gX_Shader_GetLocation(gi, "thickness");
+        gfx->ssao.ssgiIntensityLoc  = gX_Shader_GetLocation(gi, "intensity");
+        gfx->ssao.ssgiPrevLoc       = gX_Shader_GetLocation(gi, "prevGI");
+        gfx->ssao.ssgiBounceLoc     = gX_Shader_GetLocation(gi, "bounceGain");
+        gfx->ssao.ssgiSeedLoc       = gX_Shader_GetLocation(gi, "oracleSeed");
+        gfx->ssao.ssgiSeedActiveLoc = gX_Shader_GetLocation(gi, "oracleSeedActive");
+        gfx->ssao.ssgiLocsCached = 1;
+        gfx->ssao.ssgiShader.locsStale = false;
+    }
+    if (gfx->ssao.ssgiBlurShader.loaded
+        && (!gfx->ssao.ssgiBlurLocsCached
+            || gfx->ssao.ssgiBlurShader.locsStale))
+    {
+        gX_Shader gb = gfx->ssao.ssgiBlurShader.shader;
+        gfx->ssao.ssgiBlurMapLoc  = gX_Shader_GetLocation(gb, "ssgiMap");
+        gfx->ssao.ssgiBlurDepthLoc= gX_Shader_GetLocation(gb, "depthMap");
+        gfx->ssao.ssgiBlurResLoc  = gX_Shader_GetLocation(gb, "resolution");
+        gfx->ssao.ssgiBlurNearLoc = -1;
+        gfx->ssao.ssgiBlurFarLoc = -1;
+        gfx->ssao.ssgiBlurLocsCached = 1;
+        gfx->ssao.ssgiBlurShader.locsStale = false;
+    }
+    if (gfx->ssao.ssgiAccumShader.loaded
+        && (!gfx->ssao.ssgiAccumLocsCached
+            || gfx->ssao.ssgiAccumShader.locsStale))
+    {
+        gX_Shader ga2 = gfx->ssao.ssgiAccumShader.shader;
+        gfx->ssao.ssgiAccCurLoc    = gX_Shader_GetLocation(ga2, "currentMap");
+        gfx->ssao.ssgiAccHistLoc   = gX_Shader_GetLocation(ga2, "historyMap");
+        gfx->ssao.ssgiAccHistoryValidLoc = gX_Shader_GetLocation(ga2, "historyValid");
+        gfx->ssao.ssgiAccVelLoc    = gX_Shader_GetLocation(ga2, "velocityMap");
+        gfx->ssao.ssgiAccHasVelLoc = gX_Shader_GetLocation(ga2, "hasVelocity");
+        gfx->ssao.ssgiAccResLoc    = gX_Shader_GetLocation(ga2, "resolution");
+        gfx->ssao.ssgiAccumLocsCached = 1;
+        gfx->ssao.ssgiAccumShader.locsStale = false;
     }
 
     //opencode: heap iteration for models
@@ -2588,8 +2616,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, unloadedModel) {
                 if (unloadedModel->loaded) remaining++;
             }
+#ifndef GX_LEAN_RELEASE
             gX_TraceLog_GFX(gX_LOG_NOTICE, "MODEL_UNLOAD: remaining=%u",
                 remaining);
+#endif
         }
     }
 

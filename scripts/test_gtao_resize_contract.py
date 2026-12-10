@@ -57,6 +57,20 @@ class GtaoResizeContract(unittest.TestCase):
             self.assertIn(token, self.shader)
 
     #ai: GX-I197 — rejected GTAO stages must not be committed or published.
+    #ai: GX-I197 — AO locations cache per program, not behind the SSGI family.
+    def test_ao_locations_cache_per_program(self):
+        for token in ("blurLocsCached", "gtaoLocsCached",
+                      "gtaoAccumLocsCached", "ssgiLocsCached",
+                      "ssgiBlurLocsCached", "ssgiAccumLocsCached"):
+            self.assertIn(token, self.ssao_h)
+        for token in ("gfx->ssao.blurLocsCached",
+                      "gfx->ssao.gtaoLocsCached",
+                      "GX_T_SSAO_LOCS_TRACE"):
+            self.assertIn(token, self.update)
+        for token in ("GX_T_SSGI_SHADER_FAIL", "GTAO_LOCS"):
+            self.assertIn(token, self.check)
+        self.assertIn("GX_T_SSGI_SHADER_FAIL", self.shader)
+
     def test_stage_acceptance_is_fail_closed(self):
         for token in ("GX_T_GTAO_GATHER_REJECT_FRAME",
                       "GX_T_GTAO_BLUR_REJECT_FRAME",

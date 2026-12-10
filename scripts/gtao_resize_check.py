@@ -35,6 +35,9 @@ BASE = {
 
 GTAO_ACCEPT_RE = re.compile(
     r"GTAO_ACCEPT frame=(\d+) gather=(\d) blur=(\d) accum=(\d) final=(\w+)")
+GTAO_LOCS_RE = re.compile(
+    r"GTAO_LOCS: cached=(\d) depth=(-?\d+) inv=(-?\d+) proj=(-?\d+) "
+    r"res=(-?\d+) radius=(-?\d+)")
 
 
 def require(value, message):
@@ -109,6 +112,36 @@ def main():
         print(f"  resize frame={resize_frame}: first bind=blur, "
               f"recovery frame={recovery[0]} tex={recovery[1]} "
               f"accum reject=40/41, blur reject=45, gather reject=50/51")
+
+        #ai: GX-I197 — hold the unrelated SSGI program unavailable; GTAO must
+        #    still cache its own locations and run.
+        subset = dict(BASE)
+        for key in ("GX_RESIZE_TEST", "GX_RESIZE_TEST_FRAME",
+                    "GX_T_GTAO_ACCUM_REJECT_FRAME",
+                    "GX_T_GTAO_BLUR_REJECT_FRAME",
+                    "GX_T_GTAO_GATHER_REJECT_FRAME"):
+            subset.pop(key, None)
+        subset.update({
+            "GX_FRAMES": "30",
+            "GX_T_SSGI_SHADER_FAIL": "1",
+            "GX_T_SSAO_LOCS_TRACE": "1",
+        })
+        with audit.settings_preserved():
+            result = audit.run_scene(
+                "--showcase", audit.scene_env(subset, clean=True),
+                width=800, height=600, fps=60, frames=30, timeout=240)
+        subset_log = audit.strip_ansi(result.stdout or "")
+        require(result.returncode == 0,
+                f"SSGI-unavailable run failed ({result.returncode})")
+        locs = GTAO_LOCS_RE.search(subset_log)
+        require(locs is not None and locs.group(1) == "1",
+                "GTAO locations were not cached without the SSGI program")
+        require(all(int(value) >= 0 for value in locs.groups()[1:]),
+                f"GTAO locations incomplete without SSGI: {locs.groups()}")
+        require(re.search(
+            r"GTAO_ACCEPT frame=20 gather=1 blur=1 accum=1", subset_log)
+            is not None,
+            "GTAO did not run with the SSGI program unavailable")
     except (OSError, ValueError, RuntimeError) as error:
         print(f"GTAO_RESIZE: FAIL: {error}", file=sys.stderr)
         return 1

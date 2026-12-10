@@ -24,6 +24,7 @@ STATE = ROOT / "src/renderer/gfx.h"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 TAA = ROOT / "src/renderer/gfx/taa.c"
+UPDATE = ROOT / "src/renderer/gfx/update.c"
 RAW_CHECK = ROOT / "scripts/gfx_display_raw_check.py"
 
 
@@ -61,6 +62,18 @@ class DisplayContract(unittest.TestCase):
         self.assertIn("rawDisplay == 1", self.tonemap_frag)
         self.assertIn("neutralDisplay == 1", self.tonemap_frag)
         self.assertIn("clamp(color * exposure", self.tonemap_frag)
+
+    #ai: GX-I197 — bloom H and V are separate programs; their location
+    #   caches must not be shared.
+    def test_bloom_h_v_locations_are_per_program(self):
+        update = UPDATE.read_text()
+        for token in ("blurHInputLoc", "blurHResLoc", "blurHAmountLoc",
+                      "blurVInputLoc", "blurVResLoc", "blurVAmountLoc"):
+            self.assertIn(token, self.bloom_h)
+            self.assertIn(token, update)
+        self.assertIn("GX_T_BLOOM_LOCS_TRACE", update)
+        self.assertEqual(self.bloom_c.count("gfx->bloom.blurHInputLoc"), 2)
+        self.assertEqual(self.bloom_c.count("gfx->bloom.blurVInputLoc"), 2)
 
     def test_hdr_compose_and_display_pass_are_separate(self):
         self.assertIn("tonemapShader", self.bloom_h)

@@ -63,6 +63,13 @@ class CoverageVerdictTests(unittest.TestCase):
                        "GX_T_INTERLACE_BLIT_FAIL"):
             self.assertIn(needle, source)
 
+    #ai: GX-I197 — the live gate proves both bloom blur programs cached
+    #   non-negative locations.
+    def test_bloom_h_v_locations_are_probed(self):
+        source = Path(gate.__file__).read_text(encoding="utf-8")
+        for needle in ("BLOOM_LOCS_RE", "bloom H/V locations incomplete"):
+            self.assertIn(needle, source)
+
 
 if __name__ == "__main__":
     unittest.main()

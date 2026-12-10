@@ -166,10 +166,12 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
             (gX_F32)gw, (gX_F32)gh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+#ifndef GX_LEAN_RELEASE
     if (getenv("GX_T_GODRAY_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "GODRAY_ACCEPT: frame=%llu accepted=%d",
             (unsigned long long)maindata.frameCount, genOk);
+#endif
 
 
     //ai: composite the scattering additively into the same linear HDR image.

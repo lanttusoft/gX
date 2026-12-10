@@ -861,7 +861,12 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         required = pointDepthReq;
         count = sizeof(pointDepthReq) / sizeof(pointDepthReq[0]);
     }
-    if (count > 0 && getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")) return 0;
+#ifndef GX_LEAN_RELEASE
+    if (count > 0 && (getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")
+        || (getenv("GX_T_SSGI_SHADER_FAIL")
+            && strstr(frag, "gfx_ssgi.frag"))))
+        return 0;
+#endif
     for (gX_U32 i = 0; i < count; i++)
         if (!gX_RendererGFX_Shader_HasUniform(candidate,
                 required[i].name, required[i].type)) return 0;

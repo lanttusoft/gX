@@ -50,6 +50,9 @@ typedef struct gX_RendererGFX_SSAO {
     gX_I32  blurDepthMapLoc;
     gX_I32  blurResolutionLoc;
     gX_I32  blurEdgeThresholdLoc;
+    //ai: GX-I197 — per-program location caches; a missing SSGI program must
+    //    not block GTAO/blur admission.
+    gX_I1   blurLocsCached;
 
     //opencode: state
     //opencode: v0.3-M2 — GTAO mode (horizon-scan, replaces kernel SSAO when on)
@@ -69,6 +72,7 @@ typedef struct gX_RendererGFX_SSAO {
     gX_I32  gtaoSeedLoc;
     gX_I32  gtaoSeedActiveLoc;
     gX_I1   gtaoLocsCached;
+    gX_I1   gtaoAccumLocsCached;
     //opencode: GTAO temporal accumulation (SSGI-Phase2 mirror): ping-pong
     //   history pair so the oracle rotation can run every frame (default
     //   ON) and converge instead of flickering. Consumed via gtaoFinalTex
@@ -120,6 +124,7 @@ typedef struct gX_RendererGFX_SSAO {
     //opencode: oracle (Paper 1) - per-frame tap rotation (temporal rays)
     gX_I32  ssgiSeedLoc;
     gX_I32  ssgiSeedActiveLoc;
+    gX_I1   ssgiLocsCached;
     gX_F32  ssgiBounceGain;
     //opencode: v0.3-M4 Phase2 — denoise chain
     gX_RendererGFX_Shader ssgiBlurShader;
@@ -133,6 +138,7 @@ typedef struct gX_RendererGFX_SSAO {
     gX_I32  ssgiBlurResLoc;
     gX_I32  ssgiBlurNearLoc;
     gX_I32  ssgiBlurFarLoc;
+    gX_I1   ssgiBlurLocsCached;
     gX_I32  ssgiAccCurLoc;
     gX_I32  ssgiAccHistLoc;
     //ai: lifecycle guard prevents sampling the cleared ping-pong pair before its first completed frame.
@@ -140,6 +146,7 @@ typedef struct gX_RendererGFX_SSAO {
     gX_I32  ssgiAccVelLoc;
     gX_I32  ssgiAccHasVelLoc;
     gX_I32  ssgiAccResLoc;
+    gX_I1   ssgiAccumLocsCached;
     gX_Texture ssgiFinalTex; //opencode: latest accumulated output (parity-swapped)
     //ai: P2 — the final alias is consumable only when this frame's gather/
     //    blur/accum chain accepted it. Zero means never produced or rejected.

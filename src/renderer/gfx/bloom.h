@@ -95,9 +95,14 @@ typedef struct gX_RendererGFX_Bloom {
     gX_I32      extractThresholdLoc;
     gX_I32      extractKneeLoc;
 
-    gX_I32      blurInputLoc;
-    gX_I32      blurResLoc;
-    gX_I32      blurAmountLoc;
+    //ai: GX-I197 — H and V are separate programs; never share their
+    //    location cache.
+    gX_I32      blurHInputLoc;
+    gX_I32      blurHResLoc;
+    gX_I32      blurHAmountLoc;
+    gX_I32      blurVInputLoc;
+    gX_I32      blurVResLoc;
+    gX_I32      blurVAmountLoc;
 
     gX_I32      compositeSceneLoc;
     gX_I32  compositeSsgiTexLoc;    //opencode: v0.3.4-fix GI sampler unit

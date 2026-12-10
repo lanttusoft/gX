@@ -160,10 +160,12 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
             (gX_F32)target->texture.width, (gX_F32)target->texture.height);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+#ifndef GX_LEAN_RELEASE
     if (getenv("GX_T_DIFFRACTION_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "DIFFRACTION_ACCEPT: frame=%llu accepted=%d",
             (unsigned long long)maindata.frameCount, genOk);
+#endif
 
     //ai: add the star map to the linear HDR image before display; running
     //   after bloom keeps the spikes sharp instead of blurring them.

@@ -1286,6 +1286,7 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
         gfx->ssao.gtaoFinalTex = gfx->ssao.blurMap.wrapper.rt.texture;
         gfx->ssao.gtaoFinalEpoch = gX_RendererGFX_RT_DietEpoch();
     }
+#ifndef GX_LEAN_RELEASE
     {
         const gX_I8 *acceptTrace = getenv("GX_T_GTAO_ACCEPT_TRACE");
         if (acceptTrace && acceptTrace[0])
@@ -1296,6 +1297,7 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
                     == gfx->ssao.blurMap.wrapper.rt.texture.id
                     ? "blur" : "accum");
     }
+#endif
 }
 
 gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
