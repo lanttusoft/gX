@@ -960,7 +960,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/dynamic_origin_check.py", "scripts/test_dynamic_origin_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/view_effect.c", "src/renderer/gfx/scene.c"]
-description = "Under fixed translation shake on the two-plane pair fixture, the current dynamic cube's consumers use the producer's recorded origin; the legacy control splits into the two receiver-plane origins; a warm-skipped cube captures nothing and fails closed."
+description = "Under fixed translation shake on the two-plane pair fixture, the current dynamic cube's consumers use the producer's recorded origin; the legacy control splits into the two receiver-plane origins; a warm-skipped cube captures nothing, fails closed, and the authored material cubemap is restored after the draw (no retained dynamic cube)."
 
 #ai: GX-I176 C02 — tagged pair aux must bind one current A tuple.
 [gate.ssr-aux-pair]

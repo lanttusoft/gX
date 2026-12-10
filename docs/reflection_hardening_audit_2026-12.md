@@ -59,7 +59,15 @@ existence-only `Mirror_Active`. `mirror-check` now warms the pair at even size
 and resizes to `641x479`: the current predicate reports `pair_current=1/0`,
 while the mutation back to `Mirror_Active` reports `1/1` and fails the gate.
 
-The other P1s are open.
+Dynamic-cube material retention is fixed. The dynamic/probe cubemap
+assignment is now draw-local: the authored material cube is saved before the
+override and restored after the draw. `dynamic-origin-check` reads
+`DYNAMIC_MATERIAL` on the current, warm-skip and never-baked arms and requires
+`matCube != dynamic`; the mutation with the restore disabled fails with
+`matCube=90, dynamic=90`.
+
+The other P1s are open: rejected-plane per-plane defer ownership and source-map
+id `8` publication/palette parity.
 
 ## P2 findings
 

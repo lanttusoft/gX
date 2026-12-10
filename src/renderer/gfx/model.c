@@ -2248,6 +2248,26 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_TraceLog_GFX(gX_LOG_INFO, "TRACE_MODEL: '%s' using defaultMat (materialCount=%d)",
                 model->path, m.materialCount);
         }
+        //ai: GX-I201 — dynamic/probe cubemap selection is draw-local. Restore
+        //    the authored material cube after the draw so a skipped/failed
+        //    producer cannot leak the previous frame's capture into the next.
+        gX_Texture savedModelCubemap = {0};
+        gX_I1 restoreModelCubemap = 0;
+        if (meshmaterial && meshmaterial->maps) {
+            savedModelCubemap =
+                meshmaterial->maps[gX_MATERIAL_MAP_CUBEMAP].texture;
+            restoreModelCubemap = 1;
+        }
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_DYNAMIC_BIND_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "DYNAMIC_MATERIAL: frame=%llu model=%s matCube=%u "
+                "dynamic=%u current=%d",
+                (unsigned long long)maindata.frameCount, model->path,
+                savedModelCubemap.id, gfx->reflection.dynamicCubemap.id,
+                (gfx->reflection.cubeUpdatedThisFrame
+                    && gfx->reflection.dynamicCubemap.id > 0) ? 1 : 0);
+#endif
         gX_U32 injectedMapIDs[gX_MATERIAL_MAP_HEIGHT + 1] = {0};
         gX_RendererGFX_Shader *rshader = &gfx->shader;
         gX_Shader shaderProg = rshader->shader;
@@ -3508,6 +3528,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gX_RHI_Disable(gX_RHI_CULL_FACE);
             }
         }
+        if (restoreModelCubemap)
+            meshmaterial->maps[gX_MATERIAL_MAP_CUBEMAP].texture =
+                savedModelCubemap;
     }
 }
 

@@ -30,6 +30,17 @@ class DynamicOriginContract(unittest.TestCase):
         self.assertIn("dynamicCapturePosition", MODEL)
         self.assertIn("DYNAMIC_ORIGIN", MODEL)
 
+    def test_material_cube_is_draw_local(self):
+        #ai: GX-I201 — the dynamic/probe cube is a draw-local override. The
+        #    authored material cube must be restored after the draw, and the
+        #    warm-skip trace must never see matCube == dynamic.
+        for token in ("savedModelCubemap", "restoreModelCubemap",
+                      "DYNAMIC_MATERIAL"):
+            self.assertIn(token, MODEL)
+        self.assertIn("matCube", GATE)
+        self.assertIn("material retained the dynamic cube", GATE)
+        self.assertIn("GX_T_DYNAMIC_BIND_TRACE", GATE)
+
     def test_gate_is_registered(self):
         self.assertIn("DYNAMIC_CAPTURE", GATE)
         self.assertIn("GX_T_DYNAMIC_LEGACY_ORIGIN", GATE)

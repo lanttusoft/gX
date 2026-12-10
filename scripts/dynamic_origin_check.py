@@ -23,6 +23,8 @@ OUT = audit.SCRATCH / "dynamic_origin_check"
 WIDTH = 640
 HEIGHT = 480
 FRAME = 40
+ACTIVE_MIN_MEAN = 0.5
+ACTIVE_MIN_FRACTION = 0.01
 CAP_RE = re.compile(
     r"DYNAMIC_CAPTURE: frame=(\d+) pos=\(([-0-9.]+),([-0-9.]+),([-0-9.]+)\) "
     r"ok=(\d) skyOnly=(\d)")
@@ -30,15 +32,19 @@ ORG_RE = re.compile(
     r"DYNAMIC_ORIGIN: frame=(\d+) model=.*? current=(\d) legacy=(\d) "
     r"recorded=\(([-0-9.]+),([-0-9.]+),([-0-9.]+)\) "
     r"used=\(([-0-9.]+),([-0-9.]+),([-0-9.]+)\)")
+MAT_RE = re.compile(
+    r"DYNAMIC_MATERIAL: frame=(\d+) model=(\S+) matCube=(\d+) "
+    r"dynamic=(\d+) current=(\d)")
 
 
-def capture(run, tag, legacy=False, skip=False):
+def capture(run, tag, legacy=False, skip=0):
     directory = run / tag
     directory.mkdir()
     environment = {
         "GX_FIXED_DT": "0.0166666667",
         "GX_MIRROR_PAIR": "1",
         "GX_DYNAMIC_ORIGIN_TRACE": "1",
+        "GX_T_DYNAMIC_BIND_TRACE": "1",
         "GX_T_VIEW_SHAKE": "1",
         "GX_T_VIEW_SHAKE_AMP": "0.2",
         "GX_T_VIEW_SHAKE_ANGLE": "0",
@@ -52,7 +58,7 @@ def capture(run, tag, legacy=False, skip=False):
     if legacy:
         environment["GX_T_DYNAMIC_LEGACY_ORIGIN"] = "1"
     if skip:
-        environment["GX_T_CUBEMAP_SKIP_FROM"] = "25"
+        environment["GX_T_CUBEMAP_SKIP_FROM"] = str(skip)
     result = audit.run_scene(
         "--showcase-minimal", audit.scene_env(environment, clean=True),
         width=WIDTH, height=HEIGHT, frames=FRAME + 1, shot_frame=FRAME,
@@ -69,6 +75,14 @@ def close(a, b, tol=0.01):
     return all(abs(a[i] - b[i]) <= tol for i in range(3))
 
 
+def difference(first, second):
+    delta = np.abs(first[96:] - second[96:])
+    return {
+        "mean_abs_channel": float(delta.mean()),
+        "fraction_over_2": float((delta.mean(axis=2) > 2.0).mean()),
+    }
+
+
 def main():
     global OUT
     parser = argparse.ArgumentParser(description=__doc__)
@@ -82,7 +96,8 @@ def main():
             current, current_log = capture(run, "current")
             repeat, repeat_log = capture(run, "current_repeat")
             legacy, legacy_log = capture(run, "legacy", legacy=True)
-            skip, skip_log = capture(run, "skip", skip=True)
+            skip, skip_log = capture(run, "skip", skip=25)
+            never, never_log = capture(run, "never", skip=1)
 
         caps = CAP_RE.findall(current_log)
         orgs = ORG_RE.findall(current_log)
@@ -122,6 +137,25 @@ def main():
         if not skip_orgs or any(row[1] != "0" for row in skip_orgs):
             raise RuntimeError("warm-skip did not fail closed")
 
+        mat_rows = MAT_RE.findall(
+            current_log + skip_log + never_log)
+        if not mat_rows:
+            raise RuntimeError("dynamic material trace missing")
+        if not any(int(row[3]) > 0 for row in mat_rows):
+            raise RuntimeError("dynamic material trace never saw a cube")
+        leaks = [row for row in mat_rows
+                 if int(row[3]) > 0 and int(row[2]) == int(row[3])]
+        if leaks:
+            raise RuntimeError(
+                f"material retained the dynamic cube: {leaks[:3]}")
+        active_delta = difference(current, skip)
+        if (active_delta["mean_abs_channel"] < ACTIVE_MIN_MEAN
+                or active_delta["fraction_over_2"] < ACTIVE_MIN_FRACTION):
+            raise RuntimeError(
+                "warm-skip did not change the image: "
+                f"mean={active_delta['mean_abs_channel']:.4f} "
+                f"fraction={active_delta['fraction_over_2']:.4f}")
+
         delta = np.abs(current - legacy)
         mean = float(delta.mean())
         fraction = float((delta.max(axis=2) > 2.0).mean())
@@ -135,7 +169,9 @@ def main():
         print("DYNAMIC_ORIGIN_CHECK: PASS "
               f"recorded={recorded} legacy={sorted(legacy_used)} "
               f"mean={mean:.3f} fraction={fraction:.4f} "
-              f"skip=closed repeat={repeat_delta:.4f}")
+              f"skip=closed mat=clean "
+              f"active_mean={active_delta['mean_abs_channel']:.3f} "
+              f"repeat={repeat_delta:.4f}")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"DYNAMIC_ORIGIN_CHECK: FAIL — {error}", file=sys.stderr)
