@@ -181,6 +181,9 @@ Start here:
 - [Reflection alignment contract](reflection_alignment.md) — planar/SSR/env
   ownership, shared frame/plane/jitter and the numeric gate.
 - [gX Reflection Pack](reflection_pack.md)
+- [Reflection hardening audit — December 2026](reflection_hardening_audit_2026-12.md)
+  — 0 P0 / 6 P1 / 5 P2 against the as-built contract; SSR secondary march,
+  source-map id 8, pair/cube/planar rejection and refractive ownership.
 - [Reflection audit — November 2026](reflection_audit_2026-11.md) — path
   agreement, freshness, material response and proposed gates.
 - [Reflection/refraction render regions](reflection_regions.md) — diagnostic

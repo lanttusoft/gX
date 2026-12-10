@@ -1,0 +1,88 @@
+# Reflection hardening audit — December 2026
+
+<!-- [ai: GX-I201 read-only reflection-pack audit against the as-built contract;
+     no code, gate, default, threshold or preset change.] -->
+
+Date: 2026-12-10. Baseline: `9d36948`. Method: read-only
+`openai/gpt-6.2-sol` source audit of the as-built reflection pack. No builds,
+gates or proofs were run. Counts cover the findings below and exclude
+documented limits.
+
+## Verdict
+
+**0 P0 / 6 P1 / 5 P2.**
+
+The regular planar fill excludes other planar receivers, and regular forward
+binding rejects unmatched planes instead of substituting plane 0. SSR reads
+`hdrScene` before either resolve, so there is no SSR-output feedback or
+temporal SSR chain in that path.
+
+The one-hit contract is nevertheless contradicted: the shipped march can take
+an additional screen-space hit from the primary hit’s origin. That is the
+shipped `maxBounces=1` behavior, not an SSR-output feedback loop.
+
+## P1 findings
+
+| Area | Evidence and impact | Contract status |
+|---|---|---|
+| SSR hit budget | `src/renderer/gfx/constants.h:182` and `resources/tools/axis_mirrors_ssr.json:137` set one extra bounce. `draw.c:5118–5128` uploads it; `gfx_ssr.frag:1300–1359` accumulates a hit, re-marches, and can sample another geometry hit or environment. Every lookup still reads pre-SSR color (`draw.c:4817–4836`; `gfx_pipeline.c:2341–2354`). | Contract mismatch: “one current hit” is wrong; “primary + one optional secondary, pre-SSR” is the shipped behavior. No SSR-output feedback found. |
+| Source-map truth | `gfx_reflection_source.frag:20–30` can emit only `2` or the forward ID. `gfx_ssr.frag:1824–1829` exposes the committed bit only in debug mode 35, so a committed terminal route cannot publish id `8` in the numeric map. `reflection_source_map_check.py:199–222` requires zero `8`s and checks the bit separately. `standard.frag:2510–2511` and SSR debug mode 19 classify independently of the numeric map. | Violation: missing committed-route publication and palette parity. Model-level forward ids remain a known limit. |
+| Pair admission and freshness | Pair collection requires exactly one A and B (`draw.c:2098–2139`), but `Mirror_Active` checks only existence (`mirror.c:59–74`). Forward binding uses the weaker predicate and only checks a nonzero color id (`model.c:2544–2565,2951–2983`). At `641×479`, half-res B is `320×239` (`update.c:653–659`), so the exact aspect guard skips it (`draw.c:2384–2395`), yet forward B can still bind it. Duplicate tags can bind retained B, or bind A after the shared target was used for an ordinary capture. A valid pair also skips collection of unrelated untagged planes (`draw.c:2163–2204,2284`). | Violation: unvalidated pair texture can be consumed; mixed pair/ordinary ownership needs a fixture. |
+| Dynamic cube freshness | Forward selection checks the current write flag, but writes the selected cube into the persistent model material. On a skip or failed write there is no replacement before material binding (`model.c:2229–2242,2765–2770,2827–2851,2888–2904,3077–3116`). The shader still samples `cubeMap` for direct reflection or planar fallback (`standard.frag:1322–1348`). `dynamic_origin_check.py:116–134` checks `current=0` in the trace, with no skipped-image assertion. | Violation: a rejected cube can still contribute retained color. |
+| Planar/SSR rejection | `model.c:2505–2513` suppresses SSR on admitted flat planar models using plane count and **plane 0’s** fill flag, before checking the receiver’s own tuple at `2544–2547`. A rejected or overflow plane can therefore lose SSR without acquiring planar. In the single-plane path, `draw.c:5265–5270,5406–5471` sets the owner flag independently of the tuple and only uploads plane coefficients when aux is bound; defer still uses those coefficients (`gfx_ssr.frag:1706–1709,1859–1863`). | Violation on rejected captures; broader per-pixel arbitration is a documented gap. The warning at `draw.c:2252–2256` claiming plane-0 fallback is inaccurate. |
+| Refractive/transparent receiver admission | `model.c:2514–2520` excludes refraction and model blending from SSR, but `planarActive` has no corresponding exclusion (`2562–2565`). `standard.frag:2261–2269` can run refraction and planar reflection for the same lit draw. | Violation: the contract excludes transparent/refractive receivers; they may still appear in a capture. |
+
+## P2 findings
+
+| Area | Evidence and impact | Contract status |
+|---|---|---|
+| Owner gate and terminal fallback | `standard.frag:1284–1294` accepts an adjacent integer owner id (`abs(diff) == 1` is below `1.5`). SSR aux/defer uses any confident nonzero owner (`gfx_ssr.frag:978–981,1706–1728`). Terminal commit has no independent front-face predicate (`1638–1675`); the generic facing test is bypassed at the shipped `-1` setting (`732–736`; `axis_mirrors_ssr.json:142`). | Violation in opt-in routes. |
+| Diagnostic freshness | The planar RT inspector checks frame/fill but bypasses `Planar_GetCapture`’s rejection, generation and depth/extent checks (`gfx_pipeline.c:2063–2079`; `draw.c:1776–1808`). The SSR inspector and visualizer admit a loaded map without an accepted current march (`gfx_pipeline.c:165–170,2044–2048`). The explicit planar bounce fill checks `planarFilled` rather than the validated source tuple (`draw.c:3073–3079,3373–3381`). | Violation at these consumers; the normal SSR composite has a separate current-draw guard. |
+| Pair-history correspondence | When rendering A, the B counterpart samples `histA`; when rendering B, the A counterpart samples `histB` (`draw.c:2318,3303–3336`). Commit copies fresh A→histA and B→histB after both fills (`mirror.c:235–258`). That is one decayed prior image per capture; the depth-table wording is ambiguous between the drawn mesh and the capture being written. | Gate gap: bounded history is present; cross-capture exchange is not demonstrated. |
+| Planar limit witness | Reads only `planar0`; checks whole-frame colors and frame-agnostic binding logs (`reflection_limit_check.py:156–204,216–239`). | Gate gap. |
+| SSR supplement witness | Counts green across the entire RGB buffer (`reflection_ssr_supplement_check.py:137–176`) with neither accepted-hit attribution nor current-march validation. It inherits `maxBounces=1` from its seed. | Gate gap. |
+
+## Confirmed limits
+
+- Ordinary planar fill excludes other admitted planar receivers; the extra
+  planar bounce is explicitly opt-in.
+- The tagged pair uses bounded history and is not N-mirror recursion.
+- There is no general off-screen second-surface reconstruction; an
+  environment lookup on a secondary SSR leg does not establish one.
+- Legacy exposure, fog and filtering differences remain documented. Exposure
+  is neutralized for planar fill only when opted in; planar volume fog runs
+  only for plane 0.
+
+## Diagnostic witness review
+
+`reflection-limit-check` is a useful plane-0 composition witness: blue is a
+positive control for live geometry, and clearing the red wall’s planar flag
+shows that it can appear in the same capture. It can pass if exclusion
+regresses only on `planar1+`, or if the right aggregate colors appear in the
+wrong regions. It should require native dimensions, frame-local plane identity
+and an extra-plane mutation.
+
+`reflection-ssr-supplement-check` establishes a planar/object-dependent green
+signal with two useful removal controls. It does not establish that the
+sphere’s first SSR hit sampled the wall, that the map was produced on the dump
+frame, or that the controls are byte-exact. It should pin a sphere-origin ROI
+and first-hit wall UV, retain alpha, join the native march and pre-SSR color,
+and add secondary-only, stale-map and off-screen controls.
+
+Both witnesses are correctly diagnostic-tier and outside admission/release.
+
+## Recommended next slices
+
+1. **SSR depth and provenance:** align the contract to the shipped primary +
+   one optional secondary march, then add first-hit, secondary-only,
+   off-screen and wrong-input controls.
+2. **Freshness and ownership:** exercise warm rejection for pair, regular
+   planar and cube consumers. Use distinct per-plane landmarks and require no
+   stale color or SSR suppression on a rejected plane.
+3. **Source-map parity:** carry the accepted route into the numeric map and
+   drive its palette from that result; then tighten owner-id and terminal
+   front-face negatives.
+4. **Broaden diagnostic coverage:** add per-plane composition masks and native
+   HDR exposure/fog handoff witnesses.
+
+No default, threshold or preset change follows from this audit.
