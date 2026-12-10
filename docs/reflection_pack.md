@@ -106,6 +106,29 @@ receiver returns that receiver's forward color, which may already contain its
 planar reflection, so a pixel can show a second reflective surface even though
 the planar capture itself is single-bounce.
 
+#### Reflection depth model (as-built intent)
+
+The pack is deliberately hybrid: the non-SSR sources provide one stable
+reflection, and SSR supplements one additional bounce where that bounce is
+visible on screen.
+
+| Route | Native depth | What it returns |
+|---|---:|---|
+| Planar capture | 1 | scene radiance from the mirrored camera; other planar receivers are excluded |
+| Non-planar analytic | 1 | global-plane capture plus environment fallback |
+| Cubemap / probe | 1 | baked or static environment from the probe origin |
+| SSR | 1 current hit | visible scene color, which may already contain a forward planar reflection |
+| Planar + SSR | up to 2 | the planar owner plus one SSR supplement on visible content |
+| Terminal planar-to-SSR | 1 terminal hit | one different eligible plane, opt-in |
+| Off-screen second bounce | 0 | probes, cube and sky are one-bounce; there is no off-screen recursion |
+
+This is why the planar capture excludes other planar receivers: SSR is the
+supplement for mirror-in-mirror when the second surface is on screen, not the
+planar pass. The effective depth is source-relative and screen-space-limited,
+not a pack-wide “N reflections” guarantee. Off-screen or behind-camera extra
+bounces remain unavailable; that is the real limitation, not a hidden
+recursion rule.
+
 ### 1.5 Capture composition (as-built)
 
 Planar:
@@ -130,10 +153,11 @@ plane's color capture, not only the plane being captured. A closed mirror room
 therefore reflects the sky and non-planar objects, not the other mirror walls
 or floor. This is the current planar-capture beta policy, not a fidelity claim.
 
-This limits the **planar capture path only**. SSR is a separate screen-space
-path and may hit a planar receiver whose forward color already contains its
-planar reflection; the final image can therefore show a second reflective
-surface. The pack does not promise a global one-reflection bound.
+This limits the **planar capture path only**. SSR supplements it: it may hit a
+planar receiver whose forward color already contains its planar reflection, so
+the final image can show a second reflective surface on visible content. The
+pack does not promise a global one-reflection bound, and it does not promise
+an off-screen second bounce.
 
 Opt-in extensions:
 
@@ -235,8 +259,8 @@ tonemap, gamma or dither; the receiver applies the response once.
 
 Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
 for forward ids, exposure/fog identity across all sources, planar RT
-minification, overflow/pair edge cases, and the SSR bypass of the planar depth
-limit (the limit gate explicitly disables SSR; a combined second-surface
+minification, overflow/pair edge cases, and the SSR supplement of the planar
+depth limit (the limit gate explicitly disables SSR; a combined second-surface
 witness is still open).
 
 `reflection-limit-check` is **diagnostic-tier**: it is a focused witness for
@@ -252,7 +276,8 @@ as contract unless a change explicitly updates this table.
 | Limit | As-built behavior | Status / evidence |
 |---|---|---|
 | Planar capture depth | **One planar color capture per receiver plane.** A planar receiver reflects the captured scene; another planar receiver is not in that color capture, so the planar path cannot show a planar-in-planar reflection. | Settled planar-capture beta limit; `reflection-limit-check` proves the non-planar object is captured, the planar wall is not (red 0 -> 36,554), and the planar-off control includes it (blue 26,172/26,172). `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. **This is not a pack-wide reflection-depth bound:** SSR can hit a planar receiver whose forward color already contains its planar reflection. |
-| SSR / combined depth | One current SSR hit. The sampled scene color may already contain a forward planar reflection, so an SSR pixel can show a second reflective surface. No recursive SSR history. | `reflect-check`/SSR lanes; an explicit SSR-bypass/second-surface witness is a hardening item. |
+| SSR / combined depth | One current SSR hit supplements the base source. The sampled scene color may already contain a forward planar reflection, so an SSR pixel can show a second reflective surface. No recursive SSR history. | `reflect-check`/SSR lanes; an explicit SSR-supplement/second-surface witness is a hardening item. |
+| Off-screen second bounce | Not available. Probes, cube and sky are one-bounce, and SSR is screen-space. | By design; a second bounce behind the camera or outside the view is not reconstructed. |
 | Planar plane count | Up to 6 unique planes (`GFX_PLANAR_MAX`). | `planar-capture-check`; overflow is logged, not fully specified. |
 | Planar color contents | Sky and non-planar models. All planar receivers, `reflectionSource` models and `excludeFromPlanarCapture` models are excluded. | `draw.c` fill policy; a closed mirror room reflects only sky/non-planar content. |
 | Planar filtering | No explicit mip-chain contract; linear minification. | Planar RT loader; high-frequency content can alias. |
