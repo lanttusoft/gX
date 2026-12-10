@@ -1665,6 +1665,17 @@ requires = ["display"]
 inputs = ["scripts/reflection_limit_check.py", "scripts/test_reflection_limit_contract.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/reflection.h", "resources/tools/axis_mirrors.json", "resources/model/checkerboard.glb", "resources/model/primitive/cube.glb", "docs/reflection_pack.md"]
 description = "A planar receiver's current capture contains a non-planar emissive object and excludes a coplanar-visible planar wall; the same wall appears when its planar flag is off. Pins the planar-capture inclusion limit only; SSR supplements it with one visible bounce, so this is not a pack-wide depth bound."
 
+#ai: GX-I201 — SSR supplement of a planar reflection on visible content.
+[gate.reflection-ssr-supplement]
+script = "reflection_ssr_supplement_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/reflection_ssr_supplement_check.py", "scripts/test_reflection_ssr_supplement_contract.py", "scripts/reflection_limit_check.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/ssr.h", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "resources/model/primitive/cube.glb", "docs/reflection_pack.md"]
+description = "A metal sphere's native SSR map contains the planar wall's reflection of a green object behind the camera (206 green pixels); planar-off and object-off controls are 0/0. Proves one visible SSR supplement, not recursion."
+
 #ai: GX-I173 — the planar capture sky must follow the mirrored camera.
 [gate.planar-sky]
 script = "planar_sky_check.py"

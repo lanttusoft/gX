@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I201 — the SSR-supplement witness must stay a native SSR-map test.
+#   The green object is behind the camera so SSR cannot hit it directly; only
+#   the wall's planar reflection can put green into the SSR map. Planar-off and
+#   object-off are the controls.
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/reflection_ssr_supplement_check.py"
+LIMIT = ROOT / "scripts/reflection_limit_check.py"
+PACK = ROOT / "docs/reflection_pack.md"
+GATES = ROOT / "gates.toml"
+MAKEFILE = ROOT / "Makefile"
+FIXTURE = ROOT / "resources/tools/axis_mirrors_ssr.json"
+
+
+class ReflectionSsrSupplementContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.script = SCRIPT.read_text()
+        cls.limit = LIMIT.read_text()
+        cls.pack = PACK.read_text()
+        cls.gates = GATES.read_text()
+        cls.makefile = MAKEFILE.read_text()
+
+    def test_gate_reads_the_native_ssr_map(self):
+        for token in (
+                'GX_RT_VIEW": "ssr"',
+                '"GX_RT_DUMP_DIR"',
+                '"GX_RT_DUMP_FRAME"',
+                '"GX_T_SSRENV": "0"',
+                '"GX_T_SSR_RES": "1"',
+                "read_gxrt",
+                "REFLECTION_SSR_SUPPLEMENT",
+                "planar_off_object_on",
+                "planar_on_object_off",
+                "MIN_DELTA"):
+            self.assertIn(token, self.script)
+        self.assertIn("def read_gxrt", self.limit)
+
+    def test_green_object_is_behind_the_camera(self):
+        self.assertIn('"pos": [5.0, 2.0, -12.0]', self.script)
+        self.assertIn('"position": [0.0, 2.0, -8.0]', self.script)
+        self.assertIn('"target": [0.0, 2.0, 5.0]', self.script)
+        self.assertIn("axis_mirrors_ssr.json", self.script)
+
+    def test_contract_names_the_supplement_route(self):
+        self.assertIn("SSR supplements it", self.pack)
+        self.assertIn("SSR supplement", self.pack)
+        self.assertIn("reflection-ssr-supplement-check", self.pack)
+        self.assertIn("206", self.pack)
+
+    def test_gate_is_registered_as_focused_evidence(self):
+        self.assertIn("[gate.reflection-ssr-supplement]", self.gates)
+        self.assertIn("reflection_ssr_supplement_check.py", self.gates)
+        self.assertIn('tier = ["diagnostic"]', self.gates)
+        self.assertIn(".PHONY: reflection-ssr-supplement-check", self.makefile)
+        self.assertIn("reflection-ssr-supplement-check: all", self.makefile)
+        self.assertIn(
+            "test_reflection_ssr_supplement_contract.py", self.makefile)
+        self.assertTrue(FIXTURE.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
