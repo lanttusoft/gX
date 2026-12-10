@@ -40,7 +40,19 @@ source admission, so a glass surface cannot run refraction and planar
 reflection in the same draw. The `reflection-limit-check` fixture now includes
 a refractive sphere with `planarReflection=1`; it remains
 `plane=-1/active=0` while the planar capture still includes it as forward
-geometry. `glass_refraction_check` remains PASS. The other P1s are open.
+geometry. `glass_refraction_check` remains PASS.
+
+Source-map id `8` is now scoped as built: the numeric map publishes ids
+`0–7`, and the committed-route bit remains debug-mode-35 only. Publishing id
+`8` in the numeric map and matching the palette to production is still open.
+
+The rejected-plane SSR finding also exposed a second layer: the model-side
+`receiveSSR` flag can be fixed, but the shader-side global
+`ssrPlanarDefer`/owner path still suppresses on the failed plane. That needs
+per-plane defer ownership, so the partial change was reverted and the P1
+remains open.
+
+The other P1s are open.
 
 ## P2 findings
 
