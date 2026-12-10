@@ -27,7 +27,14 @@ BASE = {
     "GX_RESIZE_TEST": "641x479",
     "GX_RESIZE_TEST_FRAME": "30",
     "GX_T_SSAO_BIND_TRACE": "1",
+    "GX_T_GTAO_ACCEPT_TRACE": "1",
+    "GX_T_GTAO_ACCUM_REJECT_FRAME": "40",
+    "GX_T_GTAO_BLUR_REJECT_FRAME": "45",
+    "GX_T_GTAO_GATHER_REJECT_FRAME": "50",
 }
+
+GTAO_ACCEPT_RE = re.compile(
+    r"GTAO_ACCEPT frame=(\d+) gather=(\d) blur=(\d) accum=(\d) final=(\w+)")
 
 
 def require(value, message):
@@ -75,8 +82,33 @@ def main():
                          and bind[2] == "gtao"), None)
         require(recovery is not None,
                 "GTAO did not return to a current accumulation target")
+
+        accepts = {
+            int(frame): (int(gather), int(blur), int(accum), final)
+            for frame, gather, blur, accum, final in
+            GTAO_ACCEPT_RE.findall(log)
+        }
+        require(bool(accepts), "GTAO acceptance trace missing")
+        accum_reject = accepts.get(40)
+        require(accum_reject is not None and accum_reject[2] == 0
+                and accum_reject[3] == "blur",
+                f"rejected GTAO accumulation was committed: {accum_reject}")
+        accum_recover = accepts.get(41)
+        require(accum_recover is not None and accum_recover[2] == 1,
+                f"GTAO accumulation did not recover: {accum_recover}")
+        blur_reject = accepts.get(45)
+        require(blur_reject is not None and blur_reject[1] == 0
+                and blur_reject[3] == "blur",
+                f"rejected GTAO blur was committed: {blur_reject}")
+        gather_reject = accepts.get(50)
+        require(gather_reject is not None and gather_reject[0] == 0,
+                f"rejected GTAO gather was committed: {gather_reject}")
+        gather_recover = accepts.get(51)
+        require(gather_recover is not None and gather_recover[0] == 1,
+                f"GTAO gather did not recover: {gather_recover}")
         print(f"  resize frame={resize_frame}: first bind=blur, "
-              f"recovery frame={recovery[0]} tex={recovery[1]}")
+              f"recovery frame={recovery[0]} tex={recovery[1]} "
+              f"accum reject=40/41, blur reject=45, gather reject=50/51")
     except (OSError, ValueError, RuntimeError) as error:
         print(f"GTAO_RESIZE: FAIL: {error}", file=sys.stderr)
         return 1

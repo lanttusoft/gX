@@ -1121,6 +1121,11 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
             gfx->taa.jitter.x, gfx->taa.jitter.y, aoLegacy ? 1 : 0,
             aoLegacy ? 0 : 1);
 
+    //ai: GX-I197 — each GTAO stage publishes only after an accepted draw;
+    //    rejected gather/blur/accumulation must not be committed as current.
+    gX_I1 gatherOk = 0;
+    gX_I1 blurOk = 0;
+    gX_I1 accumOk = 0;
     //opencode: v0.3-M2 — GTAO mode: horizon-scan AO into ssao.map, then the
     //   shared edge-aware blur below runs unchanged.
     if (gfx->ssao.useGTAO && gfx->ssao.gtaoShader.loaded) {
@@ -1156,8 +1161,18 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
                 if (gfx->ssao.gtaoSeedActiveLoc >= 0)
                     gX_Shader_SetValue_Int(gtaoS, gfx->ssao.gtaoSeedActiveLoc, seedOn);
             }
-            gX_Drawing_DrawScreenQuad(0, 0,
-                (gX_F32)gfx->ssao.map.wrapper.width, (gX_F32)gfx->ssao.map.wrapper.height);
+#ifndef GX_LEAN_RELEASE
+            const gX_I8 *gatherReject =
+                getenv("GX_T_GTAO_GATHER_REJECT_FRAME");
+            if (gatherReject && gatherReject[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)gatherReject, NULL, 10)) {
+                gX_Drawing_RejectNextScreenQuad();
+            }
+#endif
+            gatherOk = gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)gfx->ssao.map.wrapper.width,
+                (gX_F32)gfx->ssao.map.wrapper.height);
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
     }
@@ -1185,15 +1200,25 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
             (gX_F32v2){(gX_F32)gfx->ssao.blurMap.wrapper.width,
                        (gX_F32)gfx->ssao.blurMap.wrapper.height});
         gX_Shader_SetValue_Float(blurS, gfx->ssao.blurEdgeThresholdLoc, gX_GFX_SSAO_EDGE_THRESHOLD);
-            gX_Drawing_DrawScreenQuad(0, 0,
-                (gX_F32)gfx->ssao.blurMap.wrapper.width, (gX_F32)gfx->ssao.blurMap.wrapper.height);
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *blurReject =
+            getenv("GX_T_GTAO_BLUR_REJECT_FRAME");
+        if (blurReject && blurReject[0]
+            && maindata.frameCount == strtoull(
+                (const char *)blurReject, NULL, 10)) {
+            gX_Drawing_RejectNextScreenQuad();
+        }
+#endif
+        blurOk = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)gfx->ssao.blurMap.wrapper.width,
+            (gX_F32)gfx->ssao.blurMap.wrapper.height);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
 
     //opencode: 3) GTAO temporal accumulation (SSGI-Phase2 mirror): blend
     //   the denoised current with reprojected history (parity pair).
     //   Converges the default-ON oracle rotation; falls back to blurMap.
-    if (gfx->ssao.gtaoAccumShader.loaded
+    if (blurOk && gfx->ssao.gtaoAccumShader.loaded
         && gfx->ssao.gtaoAccumA.wrapper.loadingState.loaded
         && gfx->ssao.gtaoAccumB.wrapper.loadingState.loaded) {
         gX_RendererGFX_TemporalHistoryTargets temporalTargets;
@@ -1233,17 +1258,43 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
                         && gfx->velocity.cameraMoved ? 1 : 0);
             gX_Shader_SetValue_V2(acS, gfx->ssao.gtaoAccResLoc,
                 (gX_F32v2){(gX_F32)dst->texture.width, (gX_F32)dst->texture.height});
-            gX_Drawing_DrawScreenQuad(0, 0,
+#ifndef GX_LEAN_RELEASE
+            const gX_I8 *accumReject =
+                getenv("GX_T_GTAO_ACCUM_REJECT_FRAME");
+            if (accumReject && accumReject[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)accumReject, NULL, 10)) {
+                gX_Drawing_RejectNextScreenQuad();
+            }
+#endif
+            accumOk = gX_Drawing_DrawScreenQuad(0, 0,
                 (gX_F32)dst->texture.width, (gX_F32)dst->texture.height);
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
-        gX_RendererGFX_TemporalHistory_CommitPass(&gfx->ssao.gtaoTemporal);
-        gfx->ssao.gtaoFinalTex = dst->texture;
+        if (accumOk) {
+            gX_RendererGFX_TemporalHistory_CommitPass(&gfx->ssao.gtaoTemporal);
+            gfx->ssao.gtaoFinalTex = dst->texture;
+        } else {
+            //ai: GX-I197 — clear the in-flight pass and invalidate history so
+            //    a rejected accumulation cannot block the next frame.
+            gX_RendererGFX_TemporalHistory_RejectPass(&gfx->ssao.gtaoTemporal);
+            gfx->ssao.gtaoFinalTex = gfx->ssao.blurMap.wrapper.rt.texture;
+        }
         gfx->ssao.gtaoFinalEpoch = gX_RendererGFX_RT_DietEpoch();
     }
     else {
         gfx->ssao.gtaoFinalTex = gfx->ssao.blurMap.wrapper.rt.texture;
         gfx->ssao.gtaoFinalEpoch = gX_RendererGFX_RT_DietEpoch();
+    }
+    {
+        const gX_I8 *acceptTrace = getenv("GX_T_GTAO_ACCEPT_TRACE");
+        if (acceptTrace && acceptTrace[0])
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "GTAO_ACCEPT frame=%llu gather=%d blur=%d accum=%d final=%s",
+                (unsigned long long)maindata.frameCount, gatherOk, blurOk,
+                accumOk, gfx->ssao.gtaoFinalTex.id
+                    == gfx->ssao.blurMap.wrapper.rt.texture.id
+                    ? "blur" : "accum");
     }
 }
 

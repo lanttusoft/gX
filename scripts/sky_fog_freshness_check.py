@@ -34,6 +34,8 @@ FOG_PRODUCED_RE = re.compile(
     r"FOG_LUT: produced frame=(\d+) .*current=(\d)")
 FOG_ACCEPT_RE = re.compile(
     r"FOG_LUT: produced frame=(\d+) accepted=(\d)")
+FOG_GEN_RE = re.compile(
+    r"FOG_GEN_ACCEPT: frame=(\d+) accepted=(\d)")
 
 
 def water_document():
@@ -118,6 +120,7 @@ def fog_run(run, tag, extra=None):
         "GX_T_SSR": "1",
         "GX_T_ENVAMBIENT": "1",
         "GX_T_FOG_LUT_TRACE": "1",
+        "GX_T_FOG_GEN_TRACE": "1",
         "GX_T_FOG_VIEW_EDIT_FRAME": str(FOG_FRAME),
         "GX_T_BLOOM": "0",
         "GX_T_TAA": "0",
@@ -137,7 +140,9 @@ def fog_run(run, tag, extra=None):
     accepts = {}
     for frame, accepted in FOG_ACCEPT_RE.findall(log):
         accepts.setdefault(int(frame), []).append(int(accepted))
-    return fresh, produced, accepts
+    gen = {int(frame): int(accepted)
+           for frame, accepted in FOG_GEN_RE.findall(log)}
+    return fresh, produced, accepts, gen
 
 
 def main():
@@ -153,14 +158,20 @@ def main():
             current, current_wrap = water_run(run, "water_current")
             legacy, legacy_wrap = water_run(run, "water_legacy", legacy=True)
             static, static_wrap = water_run(run, "water_static", edit=False)
-            fog_fresh, fog_produced, fog_accepts = fog_run(run, "fog_current")
+            fog_fresh, fog_produced, fog_accepts, fog_gen = fog_run(
+                run, "fog_current")
             skybox_attempts = skybox_failure_run(run)
-        fog_reject_fresh, fog_reject_produced, fog_reject_accepts = fog_run(
-            run, "fog_reject",
-            {"GX_T_FOG_LUT_DRAW_REJECT": str(FOG_FRAME)})
-        fog_two_fresh, fog_two_produced, fog_two_accepts = fog_run(
+        fog_reject_fresh, fog_reject_produced, fog_reject_accepts, \
+            fog_reject_gen = fog_run(
+                run, "fog_reject",
+                {"GX_T_FOG_LUT_DRAW_REJECT": str(FOG_FRAME)})
+        fog_two_fresh, fog_two_produced, fog_two_accepts, fog_two_gen = fog_run(
             run, "fog_two_view",
             {"GX_T_FOG_LUT_SECOND_VIEW_REJECT": str(FOG_FRAME)})
+        fog_gen_reject_fresh, fog_gen_reject_produced, \
+            fog_gen_reject_accepts, fog_gen_reject_gen = fog_run(
+                run, "fog_gen_reject",
+                {"GX_T_FOG_GEN_DRAW_REJECT_FRAME": str(FOG_FRAME)})
 
         if not current_wrap or not legacy_wrap or not static_wrap:
             raise RuntimeError("equirect wrap trace missing")
@@ -216,6 +227,21 @@ def main():
             raise RuntimeError(
                 f"fog LUT did not recover after second-view reject: "
                 f"{fog_two_fresh}")
+        if fog_gen.get(FOG_FRAME) != 1:
+            raise RuntimeError(
+                f"main fog generation was not accepted: {fog_gen}")
+        if fog_reject_gen.get(FOG_FRAME) != 1:
+            raise RuntimeError(
+                f"LUT reject changed main fog generation: "
+                f"{fog_reject_gen}")
+        if fog_gen_reject_gen.get(FOG_FRAME) != 0:
+            raise RuntimeError(
+                f"main fog rejected generation was still published: "
+                f"{fog_gen_reject_gen}")
+        if fog_gen_reject_gen.get(FOG_RECOVERY) != 1:
+            raise RuntimeError(
+                f"main fog generation did not recover after reject: "
+                f"{fog_gen_reject_gen}")
 
         print("SKY_FOG_FRESHNESS_CHECK: PASS "
               f"wrap=repeat/clamp "
@@ -225,6 +251,8 @@ def main():
               f"fog={fog_fresh[FOG_FRAME]}->{fog_fresh[FOG_RECOVERY]} "
               f"reject={fog_reject_fresh[FOG_FRAME]}->"
               f"{fog_reject_fresh[FOG_RECOVERY]} "
+              f"gen={fog_gen.get(FOG_FRAME)}->"
+              f"{fog_gen_reject_gen.get(FOG_FRAME)} "
               f"skybox_attempts={skybox_attempts}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:

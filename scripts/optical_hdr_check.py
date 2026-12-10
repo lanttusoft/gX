@@ -176,6 +176,33 @@ def main():
             require(delta > 0.02 and changed > 0.001,
                 f"{effect} does not visibly contribute "
                 f"(mean={delta:.3f}, changed={changed:.3%})")
+        #ai: GX-I197 — a rejected star/scatter generation must not publish its
+        #    scratch; the final frame must match the effect-off baseline.
+        for effect, toggle, reject_hook, trace_hook, zero_env in (
+                ("godray", "GX_T_GODRAY",
+                 "GX_T_GODRAY_DRAW_REJECT_FRAME", "GX_T_GODRAY_TRACE",
+                 {"GX_T_GODRAYDENSITY": "0", "GX_T_GODRAYWEIGHT": "0"}),
+                ("diffraction", "GX_T_DIFFRACTION",
+                 "GX_T_DIFFRACTION_DRAW_REJECT_FRAME",
+                 "GX_T_DIFFRACTION_TRACE",
+                 {"GX_T_DIFFRACTION_INTENSITY": "0"})):
+            zero, _ = capture(f"{effect}_zero", {
+                toggle: "1", **zero_env,
+            }, base=STAGED_BASE)
+            #ai: the screenshot request at frame 80 presents the frame-78
+            #    render on this capture path; reject that rendered frame.
+            rejected, rejected_log = capture(f"{effect}_reject", {
+                toggle: "1", reject_hook: "78", trace_hook: "1",
+            }, base=STAGED_BASE)
+            delta = audit.mean_abs_diff(zero, rejected)
+            changed = audit.diff_frac(zero, rejected, cut=4.0)
+            require(delta < 0.01 and changed < 0.0001,
+                f"rejected {effect} published its scratch "
+                f"(mean={delta:.3f}, changed={changed:.3%})")
+            require(re.search(
+                rf"{effect.upper()}_ACCEPT: frame=78 accepted=0",
+                rejected_log) is not None,
+                f"rejected {effect} generation was not observed")
 
         #ai: GX-I136 — the showcase sun is offscreen and must not paint an edge
         #    flare. The shader-level lensflare-check owns positive on-screen

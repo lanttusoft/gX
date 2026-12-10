@@ -116,6 +116,16 @@ class OpticalHdrContract(unittest.TestCase):
             self.assertNotIn("common.compositeTarget", source, name)
             self.assertNotIn("bloom.scene", source, name)
 
+    def test_hdr_generation_rejection_is_fail_closed(self):
+        for name, source in (("diffraction", self.diffraction),
+                             ("godray", self.godray)):
+            self.assertIn(f"GX_T_{name.upper()}_DRAW_REJECT_FRAME", source)
+            self.assertIn(f"{name.upper()}_ACCEPT", source)
+            self.assertIn("genOk", source)
+        for token in ("_reject", "rejected {effect} published its scratch",
+                      "was not observed"):
+            self.assertIn(token, self.check)
+
     def test_lensflare_is_declared_display_domain(self):
         self.assertIn("common.displayTarget", self.lensflare)
         self.assertIn("domain=display", self.lensflare)

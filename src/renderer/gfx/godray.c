@@ -29,6 +29,7 @@
 //   target before the one display transform.
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 
 #include "../gfx.h"
 #include "godray.h"
@@ -153,13 +154,26 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
         //   default program/texture for gX_Batch_ calls, so the godray gen
         //   shader never ran — genMap was filled by the batch's plain textured
         //   quad (white) and the additive composite whiteout the whole frame.
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)gw, (gX_F32)gh);
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *genReject =
+            getenv("GX_T_GODRAY_DRAW_REJECT_FRAME");
+        if (genReject && genReject[0]
+            && maindata.frameCount == strtoull(
+                (const char *)genReject, NULL, 10))
+            gX_Drawing_RejectNextScreenQuad();
+#endif
+        gX_I1 genOk = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)gw, (gX_F32)gh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (getenv("GX_T_GODRAY_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "GODRAY_ACCEPT: frame=%llu accepted=%d",
+            (unsigned long long)maindata.frameCount, genOk);
 
 
     //ai: composite the scattering additively into the same linear HDR image.
-    {
+    if (genOk) {
         gX_RenderTexture *tgt = hdr;
         gX_Drawing_BeginTexture(*tgt);
             gX_I1 prevBlendGod = gX_RHI_IsEnabled(gX_RHI_BLEND);

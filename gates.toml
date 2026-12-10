@@ -178,7 +178,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "GTAO's cached final texture drops on resize and only current accumulation/blur handles are bound."
+inputs = ["scripts/gtao_resize_check.py", "scripts/test_gtao_resize_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c"]
+description = "GTAO's cached final texture drops on resize, only current accumulation/blur handles are bound, and rejected gather/blur/accumulation are not committed."
 
 [gate.pbr-night]
 script = "pbr_night_check.py"
@@ -859,7 +860,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "Diffraction and god rays stay linear HDR before display; lens flare is a declared display overlay."
+inputs = ["scripts/optical_hdr_check.py", "scripts/test_optical_hdr_contract.py", "src/renderer/gfx/diffraction.c", "src/renderer/gfx/godray.c", "resources/shader/gfx_diffraction.frag", "resources/shader/gfx_godray_gen.frag", "resources/shader/gfx_lensflare.frag"]
+description = "Diffraction and god rays stay linear HDR before display; a rejected generation does not publish its scratch; lens flare is a declared display overlay."
 
 [gate.grid]
 script = "gfx_grid_check.py"

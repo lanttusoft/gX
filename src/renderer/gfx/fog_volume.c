@@ -611,12 +611,26 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
         if (gfx->fogVolume.genClampLdrLoc >= 0)
             gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0);
 
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)gw, (gX_F32)gh);
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *genReject =
+            getenv("GX_T_FOG_GEN_DRAW_REJECT_FRAME");
+        if (genReject && genReject[0]
+            && maindata.frameCount == strtoull(
+                (const char *)genReject, NULL, 10))
+            gX_Drawing_RejectNextScreenQuad();
+#endif
+        gX_I1 genOk = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)gw, (gX_F32)gh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (getenv("GX_T_FOG_GEN_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "FOG_GEN_ACCEPT: frame=%llu accepted=%d",
+            (unsigned long long)maindata.frameCount, genOk);
 
     //ai: composite the HDR fog delta in place before bloom. Preserve hdrScene
     //    alpha because it carries the per-pixel SSR roughness.
+    if (genOk) {
     {
         gX_I1 previousBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
         gX_I32 previousSrc = 0, previousDst = 0, previousEq = 0;
@@ -655,6 +669,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
             "FOG: composite hdr target=%u alpha=preserve frame=%llu",
             fogTarget->texture.id,
             (unsigned long long)gfx->fogVolume.genFrame);
+    }
     }
 
     GX_PROFILE_ZONE_END("gfx:fog_volume");
@@ -940,12 +955,26 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
         //opencode: O-blowout - planar RT is pre-tonemap HDR: keep full range
         if (gfx->fogVolume.genClampLdrLoc >= 0)
             gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0);
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)gw, (gX_F32)gh);
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *genReject =
+            getenv("GX_T_FOG_PLANAR_GEN_DRAW_REJECT_FRAME");
+        if (genReject && genReject[0]
+            && maindata.frameCount == strtoull(
+                (const char *)genReject, NULL, 10))
+            gX_Drawing_RejectNextScreenQuad();
+#endif
+        gX_I1 genOk = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)gw, (gX_F32)gh);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (getenv("GX_T_FOG_GEN_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "FOG_GEN_ACCEPT: frame=%llu plan=%d accepted=%d",
+            (unsigned long long)maindata.frameCount, 1, genOk);
 
     //opencode: composite the mirrored-view delta additively into the planar RT
     //   (same ONE/ONE recipe as FogVolume_Draw's composite)
+    if (genOk) {
     gX_Drawing_BeginTexture(gfx->reflection.planar.wrapper.rt);
         gX_I1 prevBlendFog = gX_RHI_IsEnabled(gX_RHI_BLEND);
         gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
@@ -968,6 +997,7 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
     gfx->fogVolume.genFrame = maindata.frameCount;
     gfx->fogVolume.genWriter = 2;
     gfx->fogVolume.genTexId = gfx->fogVolume.genMap.wrapper.rt.texture.id;
+    }
 }
 
 gX_I0 gX_RendererGFX_FogVolume_CacheLocs(gX_RendererGFX *gfx)

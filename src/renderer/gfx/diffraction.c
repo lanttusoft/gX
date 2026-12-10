@@ -29,6 +29,7 @@
 //   compose target before the one display transform.
 #include <string.h>
 #include <math.h>
+#include <stdlib.h>
 
 #include "../gfx.h"
 #include "diffraction.h"
@@ -147,13 +148,26 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
             gfx->diffraction.taps);
         gX_RHI_Uniform_Float(gfx->diffraction.timeLoc,
             (gX_F32)maindata.simulationTime);
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)target->texture.width,
-            (gX_F32)target->texture.height);
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *genReject =
+            getenv("GX_T_DIFFRACTION_DRAW_REJECT_FRAME");
+        if (genReject && genReject[0]
+            && maindata.frameCount == strtoull(
+                (const char *)genReject, NULL, 10))
+            gX_Drawing_RejectNextScreenQuad();
+#endif
+        gX_I1 genOk = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)target->texture.width, (gX_F32)target->texture.height);
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
+    if (getenv("GX_T_DIFFRACTION_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "DIFFRACTION_ACCEPT: frame=%llu accepted=%d",
+            (unsigned long long)maindata.frameCount, genOk);
 
     //ai: add the star map to the linear HDR image before display; running
     //   after bloom keeps the spikes sharp instead of blurring them.
+    if (genOk) {
     gX_RenderTexture *composite = hdr;
     gX_I1 previousBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
     gX_I32 previousSrc = 0, previousDst = 0, previousEq = 0;
@@ -181,6 +195,7 @@ gX_I0 gX_RendererGFX_Diffraction_Draw(gX_RendererGFX *gfx)
     gX_RHI_Blend_Func_Separate((gX_U32)previousSrc, (gX_U32)previousDst,
         (gX_U32)previousSrcA, (gX_U32)previousDstA);
     if (!previousBlend) gX_RHI_Disable(gX_RHI_BLEND);
+    }
 
     GX_PROFILE_ZONE_END("gfx:diffraction");
 }

@@ -56,6 +56,19 @@ class GtaoResizeContract(unittest.TestCase):
                       "GX_T_SSAO_BIND_TRACE", "SSAO_BIND frame="):
             self.assertIn(token, self.shader)
 
+    #ai: GX-I197 — rejected GTAO stages must not be committed or published.
+    def test_stage_acceptance_is_fail_closed(self):
+        for token in ("GX_T_GTAO_GATHER_REJECT_FRAME",
+                      "GX_T_GTAO_BLUR_REJECT_FRAME",
+                      "GX_T_GTAO_ACCUM_REJECT_FRAME",
+                      "GTAO_ACCEPT", "accumOk", "blurOk", "gatherOk"):
+            self.assertIn(token, self.draw)
+        for token in ("rejected GTAO accumulation was committed",
+                      "rejected GTAO blur was committed",
+                      "rejected GTAO gather was committed",
+                      "GTAO_ACCEPT"):
+            self.assertIn(token, self.check)
+
     def test_gate_checks_first_bind_and_recovery(self):
         for token in ("first post-resize bind was not the current blur map",
                       "post-resize GTAO bind used a stale handle",
