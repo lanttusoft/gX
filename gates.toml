@@ -1687,7 +1687,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/reflection_ssr_supplement_check.py", "scripts/test_reflection_ssr_supplement_contract.py", "scripts/reflection_limit_check.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/ssr.h", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "resources/model/primitive/cube.glb", "docs/reflection_pack.md"]
-description = "A metal sphere's native SSR map contains the planar wall's reflection of a green object behind the camera (206 green pixels); planar-off and object-off controls are 0/0. Proves one visible SSR supplement, not recursion."
+description = "A metal sphere's native SSR map contains the planar wall's reflection of a green object behind the camera (206 green pixels, 206 with alpha > 0.01, 205/206 matching the pre-SSR wall color at accepted geometry hit UVs in the wall ROI); planar-off/object-off controls are 0/0, bounce-0 is 207, and a rejected march is not inspectable. Proves one visible SSR supplement, not recursion."
 
 #ai: GX-I201 — secondary SSR march and pre-SSR color provenance.
 [gate.reflection-secondary-march]

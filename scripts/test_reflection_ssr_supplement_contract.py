@@ -37,11 +37,19 @@ class ReflectionSsrSupplementContract(unittest.TestCase):
                 '"GX_RT_DUMP_FRAME"',
                 '"GX_T_SSRENV": "0"',
                 '"GX_T_SSR_RES": "1"',
-                "read_gxrt",
+                "read_rgba",
                 "REFLECTION_SSR_SUPPLEMENT",
                 "planar_off_object_on",
                 "planar_on_object_off",
-                "MIN_DELTA"):
+                "MIN_DELTA",
+                "SPHERE_ROI",
+                "WALL_UV",
+                "MIN_ALPHA_GREEN",
+                "MIN_PRE_GREEN",
+                "GX_T_SSRDEBUG",
+                "GX_T_HDRDUMP",
+                "GX_T_SSR_MARCH_FAIL_FRAME",
+                "GX_SSR_BOUNCES"):
             self.assertIn(token, self.script)
         self.assertIn("def read_gxrt", self.limit)
 
@@ -50,6 +58,12 @@ class ReflectionSsrSupplementContract(unittest.TestCase):
         self.assertIn('"position": [0.0, 2.0, -8.0]', self.script)
         self.assertIn('"target": [0.0, 2.0, 5.0]', self.script)
         self.assertIn("axis_mirrors_ssr.json", self.script)
+
+    def test_gate_pins_origin_alpha_and_pre_ssr_color(self):
+        for token in ("alpha > 0.01", "accepted geometry hit",
+                      "outside the wall ROI", "pre-SSR wall color",
+                      "rejected SSR march was still inspectable"):
+            self.assertIn(token, self.script)
 
     def test_contract_names_the_supplement_route(self):
         self.assertIn("SSR supplements it", self.pack)

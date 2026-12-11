@@ -68,6 +68,12 @@ keeps the red wall in the non-planar control. A mutation that excludes planar
 receivers only for plane 0 fails with
 `plane 1 captured a planar wall (44,633 green pixels)`.
 
+The SSR-supplement witness is tightened. `reflection-ssr-supplement-check`
+now pins the sphere ROI, accepted geometry hit UVs in the wall ROI, retained
+confidence (`206/206` alpha > `0.01`), and the pre-SSR wall color (`205/206`
+green at the hit UV); planar-off/object-off controls are `0/0`, bounce-0 is
+`207`, and a rejected march is not inspectable.
+
 Diagnostic freshness is fixed. The planar RT inspector now calls
 `Planar_GetCapture`, so the rejection/generation/depth/extent checks apply;
 `planar-capture-check` reports valid/failed inspector `1/0`. The SSR inspector
