@@ -34,7 +34,13 @@ camera rail, background and sky/physics follow).
    editable tint, streak stretch, contrast, roughness, metalness and seed.
    These directly serve the AI-assisted asset pipeline by normalizing and
    packing generated maps.
-4. **Scene-space painting** *(implemented, `make gfx-decal-bake-check`)*.
+<!-- [ai: GX-I205] proposed temporal capture scope. -->
+4. **Temporal capture** *(proposed, GX-I205)*. Record a timeline and a moving
+   camera setup, then emit a PNG sequence, GIF and (via external `ffmpeg`)
+   video. The engine owns the capture record and optional GIF writer; no codec
+   library is linked into the binary. See
+   [`temporal_capture.md`](temporal_capture.md).
+5. **Scene-space painting** *(implemented, `make gfx-decal-bake-check`)*.
    Decals stake out "painting in the scene"; the bake step projects them
    top-down into albedo (bake color + coverage alpha) and ORM (AO / bake
    roughness / bake metalness) PNGs, closing the texturing loop without a
