@@ -114,10 +114,16 @@ of unchecked `atoi`; the hook is debug-only and compiled out of Lean, which
 restores 209 B of headroom. The adjacent-id gate still rejects the `+1`
 mutation (`28,774` pixels).
 
-The open follow-up findings are: composition/freshness evidence is narrower
-than the contract summary, and the diagnostic trace hooks still enable on any
-defined value (including `"0"`). Those hooks are logging-only and do not
-change rendering.
+The composition evidence is broadened: the gate pins native `640x480` dump
+extents, frame-local depth bindings, plane-0 central and plane-1 left blue
+ROIs with a 100 px minimum extent, and the plane-0-only fog handoff. A full
+per-pixel composition mask remains outside this diagnostic's scope; the gate
+can no longer pass on aggregate color alone.
+
+The only remaining follow-up note is that the logging-only trace hooks still
+enable on any defined value (including `"0"`). They do not change rendering,
+so this is accepted rather than fixed. The owner offset, which could change
+the uploaded id, is bounded and debug-only.
 
 The pair-history correspondence P2 is witnessed. `mirror-check` now traces the
 counterpart binding and requires A view→B slab→`histA` and B view→A

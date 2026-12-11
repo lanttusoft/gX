@@ -44,18 +44,19 @@ class ReflectionLimitContract(unittest.TestCase):
                 "PLANAR_BIND",
                 "PLANAR_BIND_DEPTH",
                 "planar limit: plane {plane} captured a planar wall",
-                "planar limit: plane {plane} captured a planar wall",
                 "planar limit: plane {plane} capture is empty",
-                "planar limit: blue object outside the central ROI",
                 "non-planar control: wall missing",
                 "planar limit: non-planar object missing",
                 "left_planar",
-                "MIN_RED_DELTA", "expected {WIDTH}x{HEIGHT}"):
+                "MIN_RED_DELTA", "expected {WIDTH}x{HEIGHT}",
+                "MIN_BLUE_EXTENT", "blue_extent",
+                "plane 0 blue object outside the central ROI",
+                "plane 1 blue object outside the left ROI"):
             self.assertIn(token, self.script)
         self.assertIn("axis_mirrors.json", self.script)
         self.assertIn("primitive/cube.glb", self.script)
         self.assertIn("color_counts", self.script)
-        self.assertIn("blue_centroid", self.script)
+        self.assertIn("blue_extent", self.script)
 
     def test_planar_inspector_is_current_frame_only(self):
         #ai: GX-I202 — b188f05 moved the freshness check from the pipeline

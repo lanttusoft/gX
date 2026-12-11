@@ -1676,7 +1676,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/reflection_limit_check.py", "scripts/test_reflection_limit_contract.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/reflection.h", "resources/tools/axis_mirrors.json", "resources/model/checkerboard.glb", "resources/model/primitive/cube.glb", "docs/reflection_pack.md"]
-description = "Per active plane, the current native capture contains the non-planar blue object and excludes the planar red/green walls; plane 0's control includes the red wall when non-planar. Frame-local depth bindings are checked, and a plane-1-only exclusion mutation fails (44,633 green pixels). With volume fog enabled, the plane-0 capture changes under GX_T_FOG_SKIP_PLANAR (mean 0.007709, 26,808 pixels) while plane 1 is byte-identical. Diagnostic tier; not a pack-wide depth bound."
+description = "Per active plane, the current native capture contains the non-planar blue object and excludes the planar red/green walls; plane 0's control includes the red wall when non-planar. Frame-local depth bindings are checked, and a plane-1-only exclusion mutation fails (44,633 green pixels). With volume fog enabled, the plane-0 capture changes under GX_T_FOG_SKIP_PLANAR (mean 0.007709, 26,808 pixels) while plane 1 is byte-identical. Plane 0/1 blue ROIs are pinned at (430.9,257.3)/(78.9,258.5) with a 100 px minimum extent. Diagnostic tier; not a pack-wide depth bound."
 
 #ai: GX-I201 — SSR supplement of a planar reflection on visible content.
 [gate.reflection-ssr-supplement]

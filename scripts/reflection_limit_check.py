@@ -36,6 +36,7 @@ MAX_PLANE_RED = 20
 MIN_RED_DELTA = 80
 MIN_FOG_PIXELS = 1000
 MIN_FOG_MEAN = 0.001
+MIN_BLUE_EXTENT = 100
 BIND_RE = re.compile(
     r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
     r"bounce=(\d+) active=(\d+)")
@@ -210,14 +211,16 @@ def color_counts(pixels):
     return int(red.sum()), int(blue.sum()), int(green.sum())
 
 
-def blue_centroid(pixels):
+def blue_extent(pixels):
     blue = ((pixels[..., 2] > 2.0)
             & (pixels[..., 2] > 3.0 * pixels[..., 0])
             & (pixels[..., 2] > 3.0 * pixels[..., 1]))
     ys, xs = np.nonzero(blue)
     if len(xs) == 0:
         return None
-    return float(xs.mean()), float(ys.mean())
+    return (float(xs.mean()), float(ys.mean()),
+            int(xs.max() - xs.min() + 1),
+            int(ys.max() - ys.min() + 1))
 
 
 def bright_count(pixels):
@@ -332,16 +335,30 @@ def main():
                 if bright_count(pixels) < MIN_BLUE:
                     raise RuntimeError(
                         f"planar limit: plane {plane} capture is empty")
-            centroid = blue_centroid(limit0)
-            if centroid is None:
+            extent0 = blue_extent(limit0)
+            if extent0 is None:
                 raise RuntimeError(
                     "planar limit: no blue object in plane 0")
-            cx, cy = centroid
+            cx, cy, width0, height0 = extent0
             if not (0.2 * WIDTH <= cx <= 0.8 * WIDTH
-                    and 0.2 * HEIGHT <= cy <= 0.8 * HEIGHT):
+                    and 0.2 * HEIGHT <= cy <= 0.8 * HEIGHT
+                    and width0 >= MIN_BLUE_EXTENT
+                    and height0 >= MIN_BLUE_EXTENT):
                 raise RuntimeError(
-                    f"planar limit: blue object outside the central ROI "
-                    f"({cx:.1f},{cy:.1f})")
+                    "planar limit: plane 0 blue object outside the central ROI "
+                    f"({cx:.1f},{cy:.1f} {width0}x{height0})")
+            extent1 = blue_extent(limit1)
+            if extent1 is None:
+                raise RuntimeError(
+                    "planar limit: no blue object in plane 1")
+            cx1, cy1, width1, height1 = extent1
+            if not (cx1 <= 0.25 * WIDTH
+                    and 0.2 * HEIGHT <= cy1 <= 0.8 * HEIGHT
+                    and width1 >= MIN_BLUE_EXTENT
+                    and height1 >= MIN_BLUE_EXTENT):
+                raise RuntimeError(
+                    "planar limit: plane 1 blue object outside the left ROI "
+                    f"({cx1:.1f},{cy1:.1f} {width1}x{height1})")
             if c0_blue < MIN_BLUE:
                 raise RuntimeError(
                     f"non-planar control: object missing "
@@ -392,6 +409,8 @@ def main():
                 f"->{c0_blue}/{c1_blue} "
                 f"green={l0_green}/{l1_green}/{l2_green}"
                 f"->{c0_green}/{c1_green} "
+                f"roi0={cx:.1f},{cy:.1f}/{width0}x{height0} "
+                f"roi1={cx1:.1f},{cy1:.1f}/{width1}x{height1} "
                 f"fog0={fog0_mean:.6f}/{fog0_pixels}/{fog0_max:.6f} "
                 f"fog1={fog1_mean:.6f}/{fog1_pixels}/{fog1_max:.6f}")
     return 0
