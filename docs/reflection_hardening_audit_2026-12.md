@@ -109,9 +109,15 @@ volume fog and compares each plane against `GX_T_FOG_SKIP_PLANAR=1`: plane 0
 changes (`0.007709` mean, `26,808` pixels, `0.293945` max) while plane 1 is
 byte-identical, matching the documented plane-0-only handoff.
 
+The owner-id diagnostic offset is now parsed with a bounded `strtol` instead
+of unchecked `atoi`; the hook is debug-only and compiled out of Lean, which
+restores 209 B of headroom. The adjacent-id gate still rejects the `+1`
+mutation (`28,774` pixels).
+
 The open follow-up findings are: composition/freshness evidence is narrower
-than the contract summary, and the diagnostic trace hooks enable on any
-defined value while the owner offset uses unchecked `atoi`.
+than the contract summary, and the diagnostic trace hooks still enable on any
+defined value (including `"0"`). Those hooks are logging-only and do not
+change rendering.
 
 The pair-history correspondence P2 is witnessed. `mirror-check` now traces the
 counterpart binding and requires A view→B slab→`histA` and B view→A

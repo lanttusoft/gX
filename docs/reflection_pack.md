@@ -910,7 +910,8 @@ FBO/viewport restore.
 
 Owner ids are integer labels: the beauty ownership gate and the SSR owner
 reader use exact `texelFetch` samples, so a bilinear adjacent-id blend cannot
-enter the compare. The SSR shader defines `gl_FragDepth` on every path and
+enter the compare. The `GX_T_PLANAR_OWNER_ID_OFFSET` diagnostic is parsed with
+a bounded `strtol` and compiled out of Lean. The SSR shader defines `gl_FragDepth` on every path and
 writes the committed marker only for a committed terminal fallback; glass,
 sky and debug early returns keep the uncommitted value.
 

@@ -2640,10 +2640,18 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     ownerGateActive ? 1 : 0);
             if (rshader->locations.planarOwnerIdLoc >= 0) {
                 gX_I32 ownerUpload = ownerId;
+#ifndef GX_LEAN_RELEASE
+                //ai: GX-I202 — bound the diagnostic offset; atoi overflow is
+                //    undefined and the gate only needs adjacent-id probes.
                 const gX_I8 *offsetHook = getenv(
                     "GX_T_PLANAR_OWNER_ID_OFFSET");
-                if (offsetHook && offsetHook[0])
-                    ownerUpload += atoi((const char *)offsetHook);
+                if (offsetHook && offsetHook[0]) {
+                    long offset = strtol((const char *)offsetHook, NULL, 10);
+                    if (offset < -16) offset = -16;
+                    if (offset > 16) offset = 16;
+                    ownerUpload += (gX_I32)offset;
+                }
+#endif
                 gX_Shader_SetValue_Int(shaderProg,
                     rshader->locations.planarOwnerIdLoc, ownerUpload);
             }
