@@ -403,3 +403,15 @@ synthetic wrong-profile tree is the negative control. The Default caps are
 unchanged (4,194,304 payload / 2,705,000 BSS; 4,194,095 measured, 209 B
 headroom). The Core build directory, sub-cap and `--color-code` guard are the
 next slice.
+
+### Core guard pilot (2026-12-11)
+
+The first optional-authoring boundary is implemented: Core excludes
+`src/tools/color_code_present.c`, rejects the `--color-code*` family before
+backend init, and keeps the shared codec objects in `gx_engine_core`.
+`make core` builds `build/core` with `GX_PROFILE=core`; `make
+core-guard-check` proves the presenter object/symbol is absent from Core,
+the codec objects are present pre-GC, the CLI family exits nonzero without a
+backend, and Core still boots `--gfx`. Core measured `4,169,359` payload and
+`2,687,776` BSS; no sub-cap is set. The final Core link drops the unused
+codec symbols because no Core consumer references them.

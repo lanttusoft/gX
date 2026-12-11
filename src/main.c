@@ -235,7 +235,9 @@ int main(int argc, char **argv) {
     if (errors > 0) goto error;
 
 #if gX_ENABLE_RENDERER == 1
-    //ai: standalone screen-code presentation; owns its loop and returns to unload.
+#ifndef GX_PROFILE_CORE
+    //ai: GX-I204 — Core rejects the screen-code family before boot and drops
+    //    this presenter; the shared codec stays linked for other consumers.
     if (arguments.hasColorCode) {
         extern gX_I32 gX_ColorCode_Present(const gX_I8 *payload, gX_I1 tv);
         extern gX_I32 gX_ColorCode_PresentFile(const gX_I8 *path, gX_I1 tv);
@@ -253,6 +255,7 @@ int main(int argc, char **argv) {
         arguments.colorCodePayload = NULL;
         goto error;
     }
+#endif
 #endif
 
     errors = gX_Loop();

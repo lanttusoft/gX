@@ -79,7 +79,7 @@ sources = [
 cmake_targets = ["gX_build", "gx_engine_core"]
 entry_points = []
 resource_paths = []
-witnesses = ["color-code-check"]
+witnesses = ["color-code-check", "core-guard-check"]
 
 [capability.color-code-present]
 tier = "optional-authoring"
@@ -95,7 +95,7 @@ entry_points = [
   "--color-code-file",
 ]
 resource_paths = []
-witnesses = ["color-code-check"]
+witnesses = ["color-code-check", "core-guard-check"]
 
 [capability.imgui-editor]
 tier = "optional-authoring"

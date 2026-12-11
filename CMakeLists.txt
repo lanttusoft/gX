@@ -130,6 +130,12 @@ if(GX_USE_ANGELSCRIPT AND NOT GX_ENABLE_SCENE)
 endif()
 
 set(GX_RHI_DEPTH_PROBE_SRC src/rhi/rhi_depth_probe.c)
+#ai: GX-I204 — the screen-code presenter is optional-authoring; Core keeps
+#   the shared codec and drops only the presentation mode.
+set(GX_COLOR_CODE_PRESENT_SRC src/tools/color_code_present.c)
+if(GX_PROFILE STREQUAL "core")
+    set(GX_COLOR_CODE_PRESENT_SRC "")
+endif()
 if(GX_GLES)
     set(GX_RHI_DEPTH_PROBE_SRC src/rhi/rhi_depth_probe_stub.c)
 endif()
@@ -347,7 +353,7 @@ set(GX_SOURCES
     src/tools/editor_host.cpp
     src/tools/tools.c
     #ai: standalone screen-code presentation mode.
-    src/tools/color_code_present.c
+    ${GX_COLOR_CODE_PRESENT_SRC}
     #ai: shared crosshair/tool mode (GMod-style toolgun) for editors.
     src/tools/toolgun.c
     src/gui/style.c

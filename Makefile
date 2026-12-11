@@ -3018,6 +3018,24 @@ lean-profile-check:
 	python3 -m unittest discover -s scripts -p test_lean_profile_check.py
 	python3 scripts/lean_profile_check.py --profile default
 
+#ai: GX-I204 — explicit Core profile build; payload report only, no sub-cap.
+.PHONY: core
+core:
+	cmake -B build/core . -DCMAKE_BUILD_TYPE=Release -DGX_PROFILE=core \
+		-DGX_ENABLE_RENDERER=ON -DGX_ENABLE_SCENE=ON -DGX_COMPUTE=OFF \
+		-DGX_GLES=OFF -DGX_SANITIZE=OFF -DGX_TSAN=OFF -DGX_COVERAGE=OFF \
+		-DGX_HARDEN=OFF -DGX_USE_ANGELSCRIPT=OFF
+	cmake --build build/core -j$$(nproc)
+	python3 scripts/lean_profile_check.py --profile core --build-dir build/core
+	bash scripts/lean_gate.sh build/core/gX_build --json
+
+#ai: GX-I204 — Core guard pilot: presenter absent, family rejected, --gfx boots.
+.PHONY: core-guard-check
+core-guard-check:
+	@echo "== [gX CI] Core profile guard =="
+	python3 -m unittest discover -s scripts -p test_core_guard_check.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/core_guard_check.py
+
 .PHONY: payload-audit payload-audit-semantic
 payload-audit: release
 	python3 -m unittest discover -s scripts -p test_payload_audit.py

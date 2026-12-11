@@ -411,6 +411,18 @@ gX_I32 gX_Parse(int argc, char **argv) {
                 if (!strcmp(long_options[option_index].name,"test-only")) {
                     arguments.hasTestOnly = true;
                 }
+#ifdef GX_PROFILE_CORE
+                //ai: GX-I204 — Core excludes the screen-code presenter; reject
+                //    the family before allocation or backend init.
+                if (!strncmp(long_options[option_index].name,
+                        "color-code", 10)) {
+                    fprintf(stderr,
+                        "PARSE: --%s is not available in the Core profile\n",
+                        long_options[option_index].name);
+                    errors++;
+                    return errors;
+                }
+#endif
                 if (!strcmp(long_options[option_index].name,"color-code")) {
                     arguments.hasColorCode = true;
                     arguments.hasColorCodeFile = false;

@@ -84,3 +84,21 @@ capabilities (3 core, 5 optional, 1 test), 31 source paths and 6 resource
 paths, with the existing 4,194,304 payload / 2,705,000 BSS caps and
 `4,194,095` payload (209 B headroom, assessment D). The Core build directory
 and sub-cap remain unmeasured; this slice changes no cap, baseline or default.
+
+## Core guard pilot (`--color-code`)
+
+`make core` configures `build/core` with `GX_PROFILE=core`, builds the
+Release Core artifact and reports its payload/BSS without grading a sub-cap.
+`make core-guard-check` validates the first optional-authoring boundary:
+
+- the Default artifact contains the presenter object and
+  `gX_ColorCode_Present`; the Core artifact contains neither;
+- Core compiles the shared codec objects (`color_code.c`,
+  `color_code_tv.c`, `color_code_detect.c`) into `gx_engine_core`; the final
+  link may GC unused codec symbols because no Core consumer references them;
+- `--color-code*` is rejected before backend init (`reject_rc=1`);
+- Core still boots a retained `--gfx` scene to `Unloading done`.
+
+Measured: Core payload `4,169,359`, BSS `2,687,776`; Default presenter object
+`15,992 B`; codec objects `82,616 B`; final Core codec symbols `0` (pre-GC
+objects present). No sub-cap, baseline or default change.
