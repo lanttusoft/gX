@@ -1700,6 +1700,17 @@ requires = ["display"]
 inputs = ["scripts/reflection_secondary_march_check.py", "scripts/test_reflection_secondary_march_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/constants.h", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "resources/model/primitive/cube.glb", "docs/reflection_pack.md"]
 description = "The optional secondary march exists only at bounce 1 (35,594 vs 0 pixels), contributes visible radiance (15,996 changed pixels, mean 0.0840), samples the pre-SSR scene at 13,366/13,368 comparable hits (median 0.00037 vs 0.61 for resolved SSR), and does not reconstruct an off-screen marker (red 1,358 vs 0). Diagnostic tier; release remains 212."
 
+#ai: GX-I201 — single-plane SSR defer with the optional aux view off/on.
+[gate.reflection-ssr-defer]
+script = "reflection_ssr_defer_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/reflection_ssr_defer_check.py", "scripts/test_reflection_ssr_defer_contract.py", "src/renderer/gfx/draw.c", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "docs/reflection_pack.md"]
+description = "A vertical mirror defers SSR on-plane with the aux view off or on (wall alpha 0.0000), a non-planar sphere keeps SSR (0.7903), a rejected mirror capture keeps SSR (0.7932), and the next frame recovers (0.0000). Resolved HDR matches the SSR-off reference (0.0000 vs 0.6577). Diagnostic tier; release remains 212."
+
 #ai: GX-I173 — the planar capture sky must follow the mirrored camera.
 [gate.planar-sky]
 script = "planar_sky_check.py"

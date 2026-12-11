@@ -2395,6 +2395,13 @@ reflection-ssr-supplement-check: all
 	python3 -m unittest discover -s scripts -p test_reflection_ssr_supplement_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_ssr_supplement -- python3 scripts/reflection_ssr_supplement_check.py
 
+#ai: GX-I201 — single-plane SSR defer with aux off/on.
+.PHONY: reflection-ssr-defer-check
+reflection-ssr-defer-check: all
+	@echo "== [gX CI] reflection SSR defer =="
+	python3 -m unittest discover -s scripts -p test_reflection_ssr_defer_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_ssr_defer -- python3 scripts/reflection_ssr_defer_check.py
+
 #ai: GX-I201 — secondary SSR march and pre-SSR color provenance.
 .PHONY: reflection-secondary-march-check
 reflection-secondary-march-check: all

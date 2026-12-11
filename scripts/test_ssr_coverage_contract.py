@@ -31,8 +31,8 @@ C_CLAUSES = {
     #    tuple; frame/generation are checked by GetCapture, not by a separate
     #    filledThisFrame clause beside the bind.
     "capture_valid": "gX_I1 planarAuxValid = planarCapture0Valid || planarPairAux;",
-    "capture_frame": "if (gfx->reflection.planarCaptureFrame[plane] != maindata.frameCount) return 0;",
-    "capture_generation": "if (gfx->reflection.planarCaptureGeneration[plane] != gfx->reflection.planarGeneration) return 0;",
+    "capture_frame": "else if (gfx->reflection.planarCaptureFrame[plane] != maindata.frameCount) reason = \"stale-frame\";",
+    "capture_generation": "else if (gfx->reflection.planarCaptureGeneration[plane] != gfx->reflection.planarGeneration) reason = \"stale-generation\";",
     "bind": "if (planarAuxOn && gfx->state.ENABLE_SSR_AUXVIEW && gfx->ssr.planarMapLoc >= 0)",
     "dynamic_env": "gX_I1 ssrHasEnv = (gfx->reflection.cubeUpdatedThisFrame && gfx->reflection.dynamicCubemap.id > 0);",
     "probe_env": "if (!ep->baked || ep->cube.id == 0) continue;",

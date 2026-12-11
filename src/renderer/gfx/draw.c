@@ -1772,6 +1772,13 @@ static gX_I1 gfx_planar_capture_failed(gX_I32 plane)
 {
     const gX_I8 *hook = getenv("GX_T_PLANAR_CAPTURE_FAIL");
     if (!hook || !hook[0]) return 0;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *at = strchr((const char *)hook, '@');
+    if (at) {
+        gX_U64 frame = strtoull((const char *)at + 1, NULL, 10);
+        if (maindata.frameCount != frame) return 0;
+    }
+#endif
     return atoi((const char *)hook) == plane;
 }
 
@@ -1781,25 +1788,53 @@ static gX_I1 gfx_planar_capture_failed(gX_I32 plane)
 gX_I1 gX_RendererGFX_Planar_GetCapture(gX_RendererGFX *gfx, gX_I32 plane,
     gX_RendererGFX_PlanarCapture *out)
 {
-    if (!gfx || !out || plane < 0 || plane >= GFX_PLANAR_MAX
-        || plane >= gfx->reflection.planarCount) return 0;
-    if (gfx_planar_capture_failed(plane)) return 0;
-    if (!gfx->reflection.planarFilled[plane]) return 0;
-    if (gfx->reflection.planarCaptureFrame[plane] != maindata.frameCount)
-        return 0;
-    if (gfx->reflection.planarCaptureGeneration[plane]
-        != gfx->reflection.planarGeneration) return 0;
-    const gX_RendererGFX_RenderTexture *rt = (plane == 0)
+    const gX_I8 *reason = NULL;
+    const gX_RendererGFX_RenderTexture *rt = (gfx && plane >= 0
+        && plane < GFX_PLANAR_MAX && plane == 0)
         ? &gfx->reflection.planar
-        : &gfx->reflection.planarExtra[plane - 1];
-    if (!rt->wrapper.loadingState.loaded
-        || rt->wrapper.rt.texture.id == 0) return 0;
+        : (gfx && plane > 0 && plane < GFX_PLANAR_MAX)
+            ? &gfx->reflection.planarExtra[plane - 1] : NULL;
+    if (!gfx || !out || plane < 0 || plane >= GFX_PLANAR_MAX
+        || plane >= gfx->reflection.planarCount) reason = "args";
+    else if (gfx_planar_capture_failed(plane)) reason = "failed";
+    else if (!gfx->reflection.planarFilled[plane]) reason = "unfilled";
+    else if (gfx->reflection.planarCaptureFrame[plane] != maindata.frameCount)
+        reason = "stale-frame";
+    else if (gfx->reflection.planarCaptureGeneration[plane]
+        != gfx->reflection.planarGeneration) reason = "stale-generation";
+    else if (!rt || !rt->wrapper.loadingState.loaded
+        || rt->wrapper.rt.texture.id == 0) reason = "rt";
+    else if (rt->wrapper.rt.texture.width == 0
+        || rt->wrapper.rt.texture.height == 0
+        || gfx->reflection.planarDepthTex[plane] == 0) reason = "depth";
+    else if (gfx->reflection.planarDepthWidth[plane]
+            != rt->wrapper.rt.texture.width
+        || gfx->reflection.planarDepthHeight[plane]
+            != rt->wrapper.rt.texture.height) reason = "depth-extent";
+    if (reason) {
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_PLANAR_CAPTURE_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "PLANAR_GETCAP_FAIL: frame=%llu plane=%d reason=%s "
+                "filled=%d capture_frame=%llu gen=%u/%u depth=%u "
+                "dw=%u dh=%u loaded=%d tex=%u w=%u h=%u",
+                (unsigned long long)maindata.frameCount, plane, reason,
+                gfx ? (gX_I32)gfx->reflection.planarFilled[plane] : -1,
+                gfx ? (unsigned long long)gfx->reflection.planarCaptureFrame[plane] : 0,
+                gfx ? gfx->reflection.planarCaptureGeneration[plane] : 0,
+                gfx ? gfx->reflection.planarGeneration : 0,
+                gfx ? gfx->reflection.planarDepthTex[plane] : 0,
+                gfx ? gfx->reflection.planarDepthWidth[plane] : 0,
+                gfx ? gfx->reflection.planarDepthHeight[plane] : 0,
+                rt ? (gX_I32)rt->wrapper.loadingState.loaded : -1,
+                rt ? rt->wrapper.rt.texture.id : 0,
+                rt ? rt->wrapper.rt.texture.width : 0,
+                rt ? rt->wrapper.rt.texture.height : 0);
+#endif
+        return 0;
+    }
     gX_U32 width = rt->wrapper.rt.texture.width;
     gX_U32 height = rt->wrapper.rt.texture.height;
-    if (width == 0 || height == 0
-        || gfx->reflection.planarDepthTex[plane] == 0) return 0;
-    if (gfx->reflection.planarDepthWidth[plane] != width
-        || gfx->reflection.planarDepthHeight[plane] != height) return 0;
     memset(out, 0, sizeof(*out));
     out->plane = plane;
     out->color = rt->wrapper.rt.texture;
@@ -5286,6 +5321,34 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //    capture, not the optional aux view.
             //ai: GX-I201 — use the validated plane-0/pair tuple, not a
             //    sibling plane's fill flag. A rejected plane must keep SSR.
+            //ai: GX-I201 — the defer test needs the current plane even when
+            //    the optional aux view is off; otherwise a vertical/tilted
+            //    mirror tests the default horizontal plane and keeps SSR.
+            {
+                gX_F32 ownerPlaneD = 0.0f;
+                gX_F32v3 ownerPlaneN = {0.0f, 1.0f, 0.0f};
+                if (planarCapture0Valid) {
+                    ownerPlaneD = planarCapture0.dist;
+                    ownerPlaneN = planarCapture0.normal;
+                } else if (planarPairAux) {
+                    ownerPlaneD = gfx->reflection.planarDist[0];
+                    ownerPlaneN = gfx->reflection.planarNormal[0];
+                    const gX_I8 *legacyPair = getenv(
+                        "GX_T_SSR_AUX_PAIR_LEGACY");
+                    if (legacyPair && legacyPair[0] == '1') {
+                        ownerPlaneD = gfx->reflection.planeDist;
+                        ownerPlaneN = gfx->reflection.planeNormal;
+                    }
+                }
+                if (planarAuxValid) {
+                    if (gfx->ssr.planeDistLoc >= 0)
+                        gX_Shader_SetValue_Float(sha, gfx->ssr.planeDistLoc,
+                            ownerPlaneD);
+                    if (gfx->ssr.planeNormalLoc >= 0)
+                        gX_Shader_SetValue_V3(sha, gfx->ssr.planeNormalLoc,
+                            ownerPlaneN);
+                }
+            }
             if (gfx->ssr.hasPlanarOwnerLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
                     planarAuxValid ? 1 : 0);

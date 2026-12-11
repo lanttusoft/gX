@@ -291,6 +291,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `reflection-limit-check` (diagnostic) | per-plane composition: every active plane's native capture contains the non-planar blue object and excludes the planar red/green walls; plane 0's control includes the red wall when non-planar; frame-local depth bindings; a plane-1-only exclusion mutation fails (`44,633` green pixels) |
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (`206` green, `206` with alpha > `0.01`, `205/206` matching the pre-SSR wall color at accepted geometry hit UVs in the wall ROI; controls `0/0`, bounce-0 `207`, rejected march not inspectable) |
 | `reflection-secondary-march-check` (diagnostic) | secondary march exists only at bounce 1 (`35,594` vs `0`), contributes visible radiance (`15,996` changed pixels, mean `0.0840`), samples pre-SSR color at `13,366/13,368` comparable hits (median `0.00037` vs `0.61` for resolved SSR), and does not reconstruct an off-screen marker (red `1,358` vs `0`) |
+| `reflection-ssr-defer-check` (diagnostic) | a vertical mirror defers SSR with aux off/on (`0.0000` wall alpha), a non-planar sphere keeps SSR (`0.7903`), a rejected capture keeps SSR (`0.7932`), the next frame recovers (`0.0000`), and resolved HDR matches the SSR-off reference (`0.0000` vs `0.6577`) |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
 | `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
 | `offscreen-reflection` | dynamic cube vs SSR off-screen witness |
@@ -298,8 +299,9 @@ tonemap, gamma or dither; the receiver applies the response once.
 
 Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
 for forward ids, exposure/fog identity across all sources, planar RT
-minification, overflow/pair edge cases, and a general off-screen second-surface
-reconstruction (not implemented). The SSR supplement is witnessed by
+minification, overflow/pair edge cases, tagged-pair/ordinary-mirror
+interaction, and a general off-screen second-surface reconstruction (not
+implemented). The SSR supplement is witnessed by
 `reflection-ssr-supplement-check`; the secondary march, pre-SSR provenance and
 off-screen-marker negative control are witnessed by
 `reflection-secondary-march-check`.

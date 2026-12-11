@@ -74,6 +74,24 @@ confidence (`206/206` alpha > `0.01`), and the pre-SSR wall color (`205/206`
 green at the hit UV); planar-off/object-off controls are `0/0`, bounce-0 is
 `207`, and a rejected march is not inspectable.
 
+## Follow-up audit — 2026-12-11
+
+A read-only `openai/gpt-6.2-sol` audit at `085dd9d` found no P0, two P1s and
+three P2s. The first P1 is fixed: single-plane SSR defer now uploads the
+validated plane tuple even when the optional aux view is off. The
+`reflection-ssr-defer-check` diagnostic reports wall alpha `0.0000` with aux
+off/on and after warm recovery, `0.7932` when the mirror capture is rejected,
+sphere SSR `0.7903/0.7907`, and resolved HDR `0.0000` vs `0.6577` against the
+SSR-off reference.
+
+The open follow-up findings are: a valid tagged pair can displace unrelated
+ordinary mirrors and an incomplete pair can still supply aux/defer from A; the
+exact owner-id comparison can see a bilinearly interpolated adjacent ID; the
+ID-8 source-map publication has an early-return path without `gl_FragDepth`;
+composition/freshness evidence is narrower than the contract summary; the
+diagnostic trace hooks enable on any defined value and the owner offset uses
+unchecked `atoi`; and the planar-fog handoff witness is still to be added.
+
 The pair-history correspondence P2 is witnessed. `mirror-check` now traces the
 counterpart binding and requires A view→B slab→`histA` and B view→A
 slab→`histB`; a test-only swap hook produces the exchanged mapping. The
