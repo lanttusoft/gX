@@ -11,11 +11,11 @@
 """Run and validate a deterministic temporal capture, then publish a GIF."""
 
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 from PIL import Image
@@ -182,15 +182,12 @@ def build_gif(out, manifest, validation):
     finally:
         for image in images:
             image.close()
-    summary = {
-        "schema_version": 1,
-        "gif": GIF,
+    return {
+        "path": GIF,
         "frame_count": validation["frame_count"],
         "delays_cs": validation["delays_cs"],
         "loop": int(manifest["loop"]),
     }
-    (out / SUMMARY).write_text(json.dumps(summary, indent=2) + "\n")
-    return summary
 
 
 def validate_gif(out, manifest, summary):
@@ -220,12 +217,86 @@ def validate_gif(out, manifest, summary):
     return durations
 
 
-def _sha256(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def ffconcat_text(manifest):
+    lines = ["ffconcat version 1.0"]
+    for frame in manifest["frames"]:
+        lines.append(f"file '{frame['path']}'")
+        lines.append(f"duration {float(frame['dt']):.9f}")
+    return "\n".join(lines) + "\n"
+
+
+def probe_video(path):
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise CaptureError("ffprobe not found")
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_frames",
+         "-show_entries",
+         "stream=codec_name,nb_read_frames,width,height,duration",
+         "-of", "json", str(path)],
+        capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise CaptureError(f"ffprobe failed: {result.stderr[-300:]}")
+    streams = json.loads(result.stdout or "{}").get("streams", [])
+    if not streams:
+        raise CaptureError(f"ffprobe found no video stream in {path}")
+    return streams[0]
+
+
+def validate_video(path, manifest, stream):
+    if int(stream.get("nb_read_frames", 0)) != manifest["frame_count"]:
+        raise CaptureError(
+            f"video frames {stream.get('nb_read_frames')} != "
+            f"{manifest['frame_count']}")
+    if int(stream.get("width", 0)) != manifest["width"] \
+            or int(stream.get("height", 0)) != manifest["height"]:
+        raise CaptureError(
+            f"video extent {stream.get('width')}x{stream.get('height')} "
+            f"!= {manifest['width']}x{manifest['height']}")
+    duration = float(stream.get("duration", 0.0))
+    expected = sum(float(frame["dt"]) for frame in manifest["frames"])
+    tolerance = max(0.1, 2.0 * float(manifest["frames"][0]["dt"]))
+    if duration <= 0.0 or abs(duration - expected) > tolerance:
+        raise CaptureError(
+            f"video duration {duration:.3f} != expected {expected:.3f}")
+
+
+def build_video(out, manifest):
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        return {"path": "animation.mp4",
+                "skipped": "ffmpeg/ffprobe not found"}
+    out = Path(out)
+    concat = out / "frames.ffconcat"
+    concat.write_text(ffconcat_text(manifest))
+    video = out / "animation.mp4"
+    encoders = subprocess.run(
+        [ffmpeg, "-hide_banner", "-encoders"], capture_output=True,
+        text=True, check=False).stdout
+    codec = "libx264" if "libx264" in encoders else "mpeg4"
+    command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+               "-f", "concat", "-safe", "0", "-i", str(concat),
+               "-fps_mode", "vfr", "-pix_fmt", "yuv420p", "-c:v", codec]
+    if codec == "libx264":
+        command += ["-crf", "18", "-preset", "medium"]
+    else:
+        command += ["-q:v", "3"]
+    command += ["-movflags", "+faststart", str(video)]
+    result = subprocess.run(
+        command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise CaptureError(f"ffmpeg failed: {result.stderr[-400:]}")
+    stream = probe_video(video)
+    validate_video(video, manifest, stream)
+    return {
+        "path": "animation.mp4",
+        "codec": stream.get("codec_name"),
+        "frame_count": int(stream["nb_read_frames"]),
+        "duration": float(stream["duration"]),
+        "width": int(stream["width"]),
+        "height": int(stream["height"]),
+    }
 
 
 def run_capture(args):
@@ -264,9 +335,18 @@ def run_capture(args):
         extra_args=("--disableAudio",))
     manifest = load_manifest(out)
     validation = validate_capture(out, manifest)
-    summary = None if args.no_gif else build_gif(out, manifest, validation)
-    if summary is not None:
+    summary = {
+        "schema_version": 1,
+        "frame_count": validation["frame_count"],
+        "delays_cs": validation["delays_cs"],
+        "loop": int(manifest["loop"]),
+    }
+    if not args.no_gif:
+        summary["gif"] = build_gif(out, manifest, validation)
         validate_gif(out, manifest, summary)
+    if args.video:
+        summary["video"] = build_video(out, manifest)
+    (out / SUMMARY).write_text(json.dumps(summary, indent=2) + "\n")
     return out, manifest, validation, summary
 
 
@@ -289,6 +369,7 @@ def main(argv=None):
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--no-gif", action="store_true")
+    parser.add_argument("--video", action="store_true")
     parser.add_argument("--validate-only", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -297,20 +378,31 @@ def main(argv=None):
             manifest = load_manifest(out)
             validation = validate_capture(out, manifest)
             summary = None
-            if (out / SUMMARY).is_file() and (out / GIF).is_file():
+            if (out / SUMMARY).is_file():
                 summary = json.loads((out / SUMMARY).read_text())
-                validate_gif(out, manifest, summary)
+                if (out / GIF).is_file() and "gif" in summary:
+                    validate_gif(out, manifest, summary)
+                if "video" in summary:
+                    video = summary["video"]
+                    if "skipped" not in video:
+                        path = out / video["path"]
+                        if not path.is_file():
+                            raise CaptureError(f"missing {path}")
+                        validate_video(path, manifest, probe_video(path))
             print(
                 f"TEMPORAL_CAPTURE: PASS validate-only frames="
                 f"{validation['frame_count']} moved={validation['camera_moved']}"
-                f" gif={bool(summary)}")
+                f" gif={bool(summary and 'gif' in summary)} "
+                f"video={bool(summary and 'video' in summary)}")
             return 0
         out, manifest, validation, summary = run_capture(args)
+        video = summary.get("video", {}) if summary else {}
         print(
             "TEMPORAL_CAPTURE: PASS "
             f"frames={validation['frame_count']} "
             f"moved={validation['camera_moved']} "
-            f"gif={bool(summary)} "
+            f"gif={bool(summary and 'gif' in summary)} "
+            f"video={video.get('frame_count', 'skipped')} "
             f"out={out}")
         return 0
     except (CaptureError, OSError, RuntimeError, ValueError) as error:

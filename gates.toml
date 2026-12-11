@@ -1753,7 +1753,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/temporal_capture_check.py", "scripts/temporal_capture.py", "scripts/test_temporal_capture_contract.py", "src/main_update.c", "docs/temporal_capture.md"]
-description = "A deterministic 6-frame camera move writes capture.json with sim/wall time, dt, declared source and per-frame camera pose, numbered PNGs and a GIF whose per-frame delays follow dt. A repeat is pixel-exact and missing, non-monotonic, duplicate and wrong-extent frames are rejected. Diagnostic tier; release remains 212."
+description = "A deterministic 6-frame camera move writes capture.json with sim/wall time, dt, declared source and per-frame camera pose, numbered PNGs and a GIF whose per-frame delays follow dt. When ffmpeg/ffprobe are available, an MP4 is also built from the recorded durations and checked for frame count, extent and duration; otherwise the video skip is recorded. A repeat is pixel-exact and missing, non-monotonic, duplicate and wrong-extent frames are rejected. Diagnostic tier; release remains 212."
 
 #ai: GX-I176 C06 — planar capture wrapper scope balance.
 [gate.planar-scope]

@@ -5,8 +5,9 @@
 
 Status: **partial** (first slice implemented 2026-12-11). This is a
 capture/tooling surface, not a renderer default change and not a video editor.
-The first slice is debug-only; video and the tour rail/keyframe source are
-still proposed.
+The timeline, PNG sequence, GIF and optional external-`ffmpeg` video are
+implemented; the tour rail/keyframe source and temporal sidecars are still
+proposed.
 
 ## Why
 
@@ -154,10 +155,12 @@ tool/gate dependency, not an engine dependency.
 `make temporal-capture-check` (diagnostic gate `temporal-capture`) captures six
 frames at 640x480 with `GX_CAM_SPIN=4`, checks the timeline and GIF, repeats
 pixel-exact, and rejects missing, non-monotonic, duplicate and wrong-extent
-frames. First result: `frames=6 moved=5 gif=6 repeat=exact negatives=4`;
-gate matrix 233 total / 212 full-matrix.
+frames. With `ffmpeg`/`ffprobe` present it also builds an MP4 from the
+recorded durations (`ffconcat` + VFR) and checks the decoded frame count,
+extent and duration; otherwise the skip is recorded. First result:
+`frames=6 moved=5 gif=6 video=6 repeat=exact negatives=4`; gate matrix 233
+total / 212 full-matrix.
 
-Still open: video via the external ffmpeg helper, the tour rail/keyframe
-camera source, optional velocity/depth/TAA/audio sidecars, and the
-backbuffer's one-frame presentation convention (the pose is sampled at the
-update after the captured frame).
+Still open: the tour rail/keyframe camera source, optional
+velocity/depth/TAA/audio sidecars, and the backbuffer's one-frame presentation
+convention (the pose is sampled at the update after the captured frame).

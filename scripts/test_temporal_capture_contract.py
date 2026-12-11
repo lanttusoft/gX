@@ -61,7 +61,9 @@ class TemporalCaptureContract(unittest.TestCase):
     def test_tool_validates_and_publishes_gif(self):
         for token in ("capture.json", "animation.gif", "capture.summary.json",
                       "frame_delays_cs", "validate_capture", "validate_gif",
-                      "camera_moved", "--validate-only", "clean=True"):
+                      "ffconcat_text", "build_video", "probe_video",
+                      "validate_video", "animation.mp4", "ffmpeg", "ffprobe",
+                      "camera_moved", "--validate-only", "--video", "clean=True"):
             self.assertIn(token, self.tool)
         self.assertIn("TEMPORAL_CAPTURE_CHECK: PASS", self.gate)
         self.assertIn("repeat=exact", self.gate)
@@ -75,6 +77,19 @@ class TemporalCaptureContract(unittest.TestCase):
         self.assertEqual(capture.frame_delays_cs(frames), [3, 4, 2, 65535])
         with self.assertRaises(capture.CaptureError):
             capture.frame_delays_cs([frame(0, "e", 0.0, 0.0, 0.0)])
+
+    def test_ffconcat_timing(self):
+        manifest = {
+            "frames": [
+                frame(0, "frames/000000.png", 0.0, 0.0, 0.033),
+                frame(1, "frames/000001.png", 0.033, 0.033, 0.041),
+            ],
+        }
+        text = capture.ffconcat_text(manifest)
+        self.assertIn("ffconcat version 1.0", text)
+        self.assertIn("file 'frames/000000.png'", text)
+        self.assertIn("duration 0.033000000", text)
+        self.assertIn("duration 0.041000000", text)
 
     def test_manifest_validation_and_negatives(self):
         with tempfile.TemporaryDirectory(

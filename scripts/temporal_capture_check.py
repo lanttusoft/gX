@@ -32,12 +32,12 @@ WIDTH = 640
 HEIGHT = 480
 
 
-def arguments(out):
+def arguments(out, video=False):
     return SimpleNamespace(
         out=out, force=True, frames=FRAMES, start=START, every=1, loop=0,
         scene="--showcase", spin=SPIN, yaw=None, pitch=None, dist=None,
         fps=FPS, width=WIDTH, height=HEIGHT, binary=capture.DEFAULT_BIN,
-        timeout=180, no_gif=False)
+        timeout=180, no_gif=False, video=video)
 
 
 def pixels(path):
@@ -57,7 +57,7 @@ def checks(root):
     first = root / "first"
     second = root / "second"
     out1, manifest1, validation1, summary1 = capture.run_capture(
-        arguments(first))
+        arguments(first, video=True))
     out2, manifest2, validation2, summary2 = capture.run_capture(
         arguments(second))
     if validation1["frame_count"] != FRAMES:
@@ -77,6 +77,18 @@ def checks(root):
     if summary1["delays_cs"] != [3] * FRAMES:
         raise RuntimeError(f"GIF delays {summary1['delays_cs']}")
     capture.validate_gif(out1, manifest1, summary1)
+    video = summary1.get("video", {})
+    if "skipped" in video:
+        video_label = "skipped"
+    else:
+        path = out1 / video["path"]
+        if not path.is_file():
+            raise RuntimeError(f"missing video {path}")
+        stream = capture.probe_video(path)
+        capture.validate_video(path, manifest1, stream)
+        if video.get("frame_count") != FRAMES:
+            raise RuntimeError(f"video frames {video.get('frame_count')}")
+        video_label = str(video["frame_count"])
     for first_frame, second_frame in zip(
             manifest1["frames"], manifest2["frames"]):
         if first_frame["sim_time"] != second_frame["sim_time"] \
@@ -103,7 +115,8 @@ def checks(root):
         "TEMPORAL_CAPTURE_CHECK: PASS "
         f"frames={validation1['frame_count']} "
         f"moved={validation1['camera_moved']} "
-        f"gif={summary1['frame_count']} repeat=exact negatives={negatives}")
+        f"gif={summary1['frame_count']} video={video_label} "
+        f"repeat=exact negatives={negatives}")
     return 0
 
 

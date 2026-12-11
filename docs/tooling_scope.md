@@ -36,9 +36,9 @@ camera rail, background and sky/physics follow).
    packing generated maps.
 <!-- [ai: GX-I205] proposed temporal capture scope. -->
 4. **Temporal capture** *(partial, GX-I205)*. The debug build records a
-   timeline and a moving camera setup, then emits a PNG sequence and GIF;
-   video via external `ffmpeg` remains proposed. The engine owns the capture
-   record; no codec library is linked into the binary. See
+   timeline and a moving camera setup, then emits a PNG sequence, GIF and an
+   optional MP4 through external `ffmpeg`. The engine owns the capture record;
+   no codec library is linked into the binary. See
    [`temporal_capture.md`](temporal_capture.md).
 5. **Scene-space painting** *(implemented, `make gfx-decal-bake-check`)*.
    Decals stake out "painting in the scene"; the bake step projects them
