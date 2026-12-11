@@ -25,6 +25,7 @@
 
 
 #include "main.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include "wrappers/wrappers.h"
 
@@ -256,6 +257,115 @@ gX_I32 gX_MainData_Update_Before(gX_I0) {
     return errors;
 }
 
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I205 — debug-only temporal capture. The session writes numbered PNGs
+//    and a JSON timeline with the declared capture source, sim/wall time, dt
+//    and the actual render camera pose. The manifest is published last.
+static FILE *s_temporalManifest = NULL;
+static gX_U64 s_temporalStart = 0;
+static gX_U64 s_temporalCount = 0;
+static gX_U64 s_temporalEvery = 1;
+static gX_U64 s_temporalIndex = 0;
+
+static const gX_I8 *temporal_EnvOr(const gX_I8 *name, const gX_I8 *fallback)
+{
+    const gX_I8 *value = getenv((const char *)name);
+    return (value && value[0]) ? value : fallback;
+}
+
+static gX_I0 temporal_CaptureFrame(const gX_I8 *directory, gX_U64 start)
+{
+    gX_I8 manifestPath[1024];
+    gX_I8 framePath[1024];
+    gX_I8 relative[64];
+    const gX_Camera3D *view = &camera.render3D;
+    if (view->fovy <= 0.0f) view = &camera.camera3D;
+    if (!s_temporalManifest)
+    {
+        snprintf(manifestPath, sizeof(manifestPath), "%s/capture.json",
+            directory);
+        s_temporalManifest = fopen((const char *)manifestPath, "w");
+        if (!s_temporalManifest)
+        {
+            gX_TraceLog(gX_LOG_WARNING, "TEMPORAL: cannot open %s",
+                manifestPath);
+            maindata.loop = false;
+            return;
+        }
+        fprintf(s_temporalManifest,
+            "{\n"
+            "  \"schema_version\": 1,\n"
+            "  \"mode\": \"%s\",\n"
+            "  \"source\": \"backbuffer\",\n"
+            "  \"width\": %d,\n"
+            "  \"height\": %d,\n"
+            "  \"frame_count\": %llu,\n"
+            "  \"every\": %llu,\n"
+            "  \"start_frame\": %llu,\n"
+            "  \"loop\": %d,\n"
+            "  \"camera\": {\"source\": \"showcase-orbit\", "
+            "\"spin_deg_per_frame\": %.6f, \"yaw_deg\": %.6f, "
+            "\"pitch_deg\": %.6f, \"distance\": %.6f},\n"
+            "  \"frames\": [\n",
+            getenv("GX_FIXED_DT") ? "fixed" : "interactive",
+            gX_GetRenderWidth(), gX_GetRenderHeight(),
+            (unsigned long long)s_temporalCount,
+            (unsigned long long)s_temporalEvery,
+            (unsigned long long)start,
+            atoi((const char *)temporal_EnvOr("GX_CAPTURE_LOOP", "0")),
+            atof((const char *)temporal_EnvOr("GX_CAM_SPIN", "0")),
+            atof((const char *)temporal_EnvOr("GX_CAM_YAW", "0")),
+            atof((const char *)temporal_EnvOr("GX_CAM_PITCH", "0")),
+            atof((const char *)temporal_EnvOr("GX_CAM_DIST", "0")));
+    }
+    snprintf(relative, sizeof(relative), "frames/%06llu.png",
+        (unsigned long long)s_temporalIndex);
+    snprintf(framePath, sizeof(framePath), "%s/%s", directory, relative);
+    gX_I1 exported = gX_TakeScreenShot(framePath);
+    if (!exported)
+    {
+        fprintf(s_temporalManifest,
+            "%s{\"index\": %llu, \"error\": \"export_failed\"}",
+            s_temporalIndex ? ",\n" : "",
+            (unsigned long long)s_temporalIndex);
+        fclose(s_temporalManifest);
+        s_temporalManifest = NULL;
+        maindata.loop = false;
+        return;
+    }
+    fprintf(s_temporalManifest,
+        "%s{\"index\": %llu, \"frame\": %llu, \"sim_time\": %.9f, "
+        "\"wall_time\": %.9f, \"dt\": %.9f, \"path\": \"%s\", "
+        "\"width\": %d, \"height\": %d, "
+        "\"camera\": {\"position\": [%.6f, %.6f, %.6f], "
+        "\"target\": [%.6f, %.6f, %.6f], "
+        "\"up\": [%.6f, %.6f, %.6f], "
+        "\"fovy\": %.6f, \"projection\": %d}}",
+        s_temporalIndex ? ",\n" : "",
+        (unsigned long long)s_temporalIndex,
+        (unsigned long long)maindata.frameCount,
+        maindata.simulationTime, maindata.timeElapsed,
+        gX_FrameTime_Get(), relative,
+        gX_GetRenderWidth(), gX_GetRenderHeight(),
+        view->position.x, view->position.y, view->position.z,
+        view->target.x, view->target.y, view->target.z,
+        view->up.x, view->up.y, view->up.z,
+        view->fovy, view->projection);
+    s_temporalIndex++;
+    if (s_temporalIndex >= s_temporalCount)
+    {
+        fprintf(s_temporalManifest, "\n]\n}\n");
+        fclose(s_temporalManifest);
+        s_temporalManifest = NULL;
+        maindata.loop = false;
+    }
+    else
+    {
+        fflush(s_temporalManifest);
+    }
+}
+#endif
+
 gX_I32 gX_MainData_Update_After(gX_I0) {
     gX_I32 errors = 0;
     
@@ -341,6 +451,47 @@ gX_I32 gX_MainData_Update_After(gX_I0) {
     if ((arguments.aiScreenshotFinal || arguments.hasAiScreenshotAfter) && !maindata.screenshot) {
         gX_U64 target = arguments.hasAiScreenshotAfter
             ? (gX_U64)arguments.aiScreenshotAfter : 180;
+#ifndef GX_LEAN_RELEASE
+        //ai: GX-I205 — timeline capture wins over the legacy burst path.
+        const gX_I8 *temporalDirectory = getenv("GX_TEMPORAL_CAPTURE");
+        if (temporalDirectory && temporalDirectory[0]
+            && arguments.hasAiScreenshotAfter)
+        {
+            const gX_I8 *countValue = getenv("GX_CAPTURE_FRAMES");
+            const gX_I8 *everyValue = getenv("GX_CAPTURE_EVERY");
+            const gX_I8 *startValue = getenv("GX_CAPTURE_START");
+            gX_U64 count = countValue && countValue[0]
+                ? strtoull((const char *)countValue, NULL, 10) : 12;
+            gX_U64 every = everyValue && everyValue[0]
+                ? strtoull((const char *)everyValue, NULL, 10) : 1;
+            gX_U64 start = startValue && startValue[0]
+                ? strtoull((const char *)startValue, NULL, 10) : target;
+            if (count < 1) count = 1;
+            if (count > 600) count = 600;
+            if (every < 1) every = 1;
+            if (every > 60) every = 60;
+            if (maindata.frameCount == start)
+            {
+                if (s_temporalManifest)
+                {
+                    fclose(s_temporalManifest);
+                    s_temporalManifest = NULL;
+                }
+                s_temporalStart = start;
+                s_temporalCount = count;
+                s_temporalEvery = every;
+                s_temporalIndex = 0;
+            }
+            if (maindata.frameCount >= start
+                && maindata.frameCount < start + count * every
+                && ((maindata.frameCount - start) % every) == 0
+                && s_temporalIndex < count)
+            {
+                temporal_CaptureFrame(temporalDirectory, start);
+                return errors;
+            }
+        }
+#endif
         //opencode: DEBUG-FLICKER — burst-capture 12 consecutive frames from one
         //   live run (temporal-nondeterminism probe; separate runs hide it)
         if (getenv("GX_BURST") && arguments.hasAiScreenshotAfter && maindata.frameCount >= target && maindata.frameCount < target + 12) {

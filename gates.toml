@@ -1744,6 +1744,17 @@ requires = ["display"]
 inputs = ["scripts/capture_screen_space_check.py", "scripts/test_capture_screen_space_contract.py", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/draw.c", "resources/tools/gfx_showcase.json"]
 description = "The planar capture trace requests main=0 and restores main=1; the mirror 3D ROI is unchanged by main SSAO while the main view still loses its SSAO delta when disabled. The legacy control keeps main=1 throughout the capture. A poisoned AO/contact field is a follow-up."
 
+#ai: GX-I205 — temporal capture timeline and GIF delay witness.
+[gate.temporal-capture]
+script = "temporal_capture_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/temporal_capture_check.py", "scripts/temporal_capture.py", "scripts/test_temporal_capture_contract.py", "src/main_update.c", "docs/temporal_capture.md"]
+description = "A deterministic 6-frame camera move writes capture.json with sim/wall time, dt, declared source and per-frame camera pose, numbered PNGs and a GIF whose per-frame delays follow dt. A repeat is pixel-exact and missing, non-monotonic, duplicate and wrong-extent frames are rejected. Diagnostic tier; release remains 212."
+
 #ai: GX-I176 C06 — planar capture wrapper scope balance.
 [gate.planar-scope]
 script = "planar_scope_check.py"

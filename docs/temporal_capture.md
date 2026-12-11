@@ -3,9 +3,10 @@
 <!-- [ai: GX-I205] proposal only; no implementation is authorized by this
      document. -->
 
-Status: **proposed**. This is a capture/tooling idea, not a renderer default
-change and not a video editor. It does not change the screenshot path until a
-slice is approved and gated.
+Status: **partial** (first slice implemented 2026-12-11). This is a
+capture/tooling surface, not a renderer default change and not a video editor.
+The first slice is debug-only; video and the tour rail/keyframe source are
+still proposed.
 
 ## Why
 
@@ -128,3 +129,35 @@ boundary is not justified. The `ffmpeg` helper adds no engine payload.
   separate binary container.
 - Windows/macOS `ffmpeg` discovery and the exact skip/error contract.
 - Promotion path from this proposal to a `GX-I205` implementation slice.
+
+## Implemented first slice (2026-12-11)
+
+The debug build (`#ifndef GX_LEAN_RELEASE`) now has a temporal capture path in
+`src/main_update.c`:
+
+- `GX_TEMPORAL_CAPTURE=<dir>` starts a session; `GX_CAPTURE_FRAMES`,
+  `GX_CAPTURE_EVERY`, `GX_CAPTURE_START` and `GX_CAPTURE_LOOP` bound it.
+- `capture.json` is written last with `schema_version`, mode, source, extent,
+  frame count, start/every, loop, the showcase-orbit camera setup and one
+  record per frame: `index`, `frame`, `sim_time`, `wall_time`, `dt`, relative
+  PNG path, extent and the actual `camera.render3D` pose/`fovy`/projection.
+- Frames are numbered PNGs under `frames/`; a failed export publishes an
+  error record and closes the manifest instead of pretending success.
+- The path is compiled out of Lean Release, so the 4 MiB payload is unchanged.
+
+`scripts/temporal_capture.py` runs a deterministic camera move, validates the
+manifest and PNG extents, and writes `animation.gif` plus
+`capture.summary.json`. GIF delays are `round(dt * 100)` centiseconds
+(minimum 2, maximum 65535); the exact `dt` stays in the manifest. Pillow is a
+tool/gate dependency, not an engine dependency.
+
+`make temporal-capture-check` (diagnostic gate `temporal-capture`) captures six
+frames at 640x480 with `GX_CAM_SPIN=4`, checks the timeline and GIF, repeats
+pixel-exact, and rejects missing, non-monotonic, duplicate and wrong-extent
+frames. First result: `frames=6 moved=5 gif=6 repeat=exact negatives=4`;
+gate matrix 233 total / 212 full-matrix.
+
+Still open: video via the external ffmpeg helper, the tour rail/keyframe
+camera source, optional velocity/depth/TAA/audio sidecars, and the
+backbuffer's one-frame presentation convention (the pose is sampled at the
+update after the captured frame).

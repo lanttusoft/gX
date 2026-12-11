@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I205 — display-free controls for the temporal capture timeline, the
+#   GIF delay mapping and the manifest negative cases.
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+import temporal_capture as capture
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN_UPDATE = ROOT / "src/main_update.c"
+TOOL = ROOT / "scripts/temporal_capture.py"
+GATE = ROOT / "scripts/temporal_capture_check.py"
+GATES = ROOT / "gates.toml"
+MAKEFILE = ROOT / "Makefile"
+DOC = ROOT / "docs/temporal_capture.md"
+
+
+def frame(index, path, sim, wall, dt, width=2, height=2):
+    return {
+        "index": index,
+        "frame": 8 + index,
+        "sim_time": sim,
+        "wall_time": wall,
+        "dt": dt,
+        "path": path,
+        "width": width,
+        "height": height,
+        "camera": {
+            "position": [0.0, 0.0, 0.0],
+            "target": [0.0, 0.0, 0.0],
+            "up": [0.0, 1.0, 0.0],
+            "fovy": 45.0,
+            "projection": 0,
+        },
+    }
+
+
+class TemporalCaptureContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.main_update = MAIN_UPDATE.read_text()
+        cls.tool = TOOL.read_text()
+        cls.gate = GATE.read_text()
+
+    def test_engine_timeline_is_debug_only(self):
+        for token in ("#ifndef GX_LEAN_RELEASE", "GX_TEMPORAL_CAPTURE",
+                      "GX_CAPTURE_FRAMES", "GX_CAPTURE_EVERY",
+                      "capture.json", "camera.render3D",
+                      "gX_FrameTime_Get", "maindata.loop = false"):
+            self.assertIn(token, self.main_update)
+
+    def test_tool_validates_and_publishes_gif(self):
+        for token in ("capture.json", "animation.gif", "capture.summary.json",
+                      "frame_delays_cs", "validate_capture", "validate_gif",
+                      "camera_moved", "--validate-only", "clean=True"):
+            self.assertIn(token, self.tool)
+        self.assertIn("TEMPORAL_CAPTURE_CHECK: PASS", self.gate)
+        self.assertIn("repeat=exact", self.gate)
+        self.assertIn("negative", self.gate)
+
+    def test_delay_mapping(self):
+        frames = [frame(0, "a", 0.0, 0.0, 1.0 / 30.0),
+                  frame(1, "b", 1.0, 1.0, 1.0 / 24.0),
+                  frame(2, "c", 2.0, 2.0, 0.001),
+                  frame(3, "d", 3.0, 3.0, 1000.0)]
+        self.assertEqual(capture.frame_delays_cs(frames), [3, 4, 2, 65535])
+        with self.assertRaises(capture.CaptureError):
+            capture.frame_delays_cs([frame(0, "e", 0.0, 0.0, 0.0)])
+
+    def test_manifest_validation_and_negatives(self):
+        with tempfile.TemporaryDirectory(
+                prefix="temporal_contract_", dir="/tmp/opencode") as temporary:
+            out = Path(temporary)
+            (out / "frames").mkdir()
+            for name in ("000000.png", "000001.png"):
+                Image.new("RGB", (2, 2), (0, 0, 0)).save(out / "frames" / name)
+            manifest = {
+                "schema_version": 1,
+                "mode": "fixed",
+                "source": "backbuffer",
+                "width": 2,
+                "height": 2,
+                "frame_count": 2,
+                "every": 1,
+                "start_frame": 8,
+                "loop": 0,
+                "camera": {"source": "showcase-orbit"},
+                "frames": [
+                    frame(0, "frames/000000.png", 0.0, 0.0, 0.033),
+                    frame(1, "frames/000001.png", 0.033, 0.033, 0.033),
+                ],
+            }
+            result = capture.validate_capture(out, manifest)
+            self.assertEqual(result["frame_count"], 2)
+            self.assertEqual(result["delays_cs"], [3, 3])
+
+            bad = copy.deepcopy(manifest)
+            bad["frames"][1]["path"] = "frames/missing.png"
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, bad)
+
+            bad = copy.deepcopy(manifest)
+            bad["frames"][1]["sim_time"] = -1.0
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, bad)
+
+            bad = copy.deepcopy(manifest)
+            bad["frames"][1]["index"] = 0
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, bad)
+
+            bad = copy.deepcopy(manifest)
+            bad["frames"][0]["width"] = 3
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, bad)
+
+    def test_gate_and_docs_registered(self):
+        self.assertIn("[gate.temporal-capture]", GATES.read_text())
+        self.assertIn("temporal-capture-check", MAKEFILE.read_text())
+        doc = DOC.read_text()
+        self.assertIn("capture.json", doc)
+        self.assertIn("camera", doc)
+        self.assertIn("GIF", doc)
+
+
+if __name__ == "__main__":
+    unittest.main()

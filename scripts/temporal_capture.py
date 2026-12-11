@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I205 — first temporal-capture slice. The engine writes numbered PNGs
+#   plus capture.json (sim/wall time, dt, declared source, actual camera pose).
+#   This tool runs a deterministic camera move, validates the timeline and
+#   publishes a GIF whose per-frame delays follow the recorded dt. Pillow is a
+#   tool/gate dependency only; the engine links no codec library.
+"""Run and validate a deterministic temporal capture, then publish a GIF."""
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import shutil
+import sys
+
+from PIL import Image
+
+import audit_common as audit
+
+
+ROOT = audit.ROOT
+DEFAULT_BIN = ROOT / "build/gX_build"
+GIF = "animation.gif"
+SUMMARY = "capture.summary.json"
+MANIFEST = "capture.json"
+MIN_DELAY_CS = 2
+MAX_DELAY_CS = 65535
+
+
+class CaptureError(RuntimeError):
+    pass
+
+
+def _finite(value):
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _vec3(value):
+    return (isinstance(value, list) and len(value) == 3
+            and all(_finite(item) for item in value))
+
+
+def frame_delays_cs(frames):
+    delays = []
+    for frame in frames:
+        dt = float(frame["dt"])
+        if dt <= 0.0:
+            raise CaptureError(f"frame {frame['index']}: non-positive dt {dt}")
+        delays.append(max(MIN_DELAY_CS,
+                          min(MAX_DELAY_CS, int(round(dt * 100.0)))))
+    return delays
+
+
+def load_manifest(out):
+    path = Path(out) / MANIFEST
+    if not path.is_file():
+        raise CaptureError(
+            f"missing {path}; temporal capture requires the development build")
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise CaptureError(f"invalid {path}: {error}") from error
+
+
+def validate_capture(out, manifest):
+    out = Path(out)
+    if manifest.get("schema_version") != 1:
+        raise CaptureError("schema_version must be 1")
+    if manifest.get("mode") not in ("fixed", "interactive"):
+        raise CaptureError(f"invalid mode {manifest.get('mode')}")
+    if not isinstance(manifest.get("source"), str) or not manifest["source"]:
+        raise CaptureError("source is required")
+    if not isinstance(manifest.get("camera"), dict):
+        raise CaptureError("camera setup is required")
+    width = manifest.get("width")
+    height = manifest.get("height")
+    if not isinstance(width, int) or not isinstance(height, int) \
+            or width <= 0 or height <= 0:
+        raise CaptureError("invalid capture extent")
+    frames = manifest.get("frames")
+    if not isinstance(frames, list) or not frames:
+        raise CaptureError("frames must be a non-empty list")
+    count = manifest.get("frame_count")
+    every = manifest.get("every")
+    start = manifest.get("start_frame")
+    loop = manifest.get("loop")
+    if count != len(frames):
+        raise CaptureError(
+            f"frame_count {count} does not match {len(frames)} frames")
+    if not isinstance(every, int) or every < 1:
+        raise CaptureError("every must be a positive integer")
+    if not isinstance(start, int) or start < 0:
+        raise CaptureError("start_frame must be non-negative")
+    if not isinstance(loop, int) or loop < 0:
+        raise CaptureError("loop must be non-negative")
+    previous_sim = -math.inf
+    previous_wall = -math.inf
+    previous_frame = None
+    paths = set()
+    camera_positions = []
+    for index, frame in enumerate(frames):
+        if frame.get("index") != index:
+            raise CaptureError(f"frame {index}: index out of order")
+        expected = start + index * every
+        if frame.get("frame") != expected:
+            raise CaptureError(
+                f"frame {index}: frame {frame.get('frame')} != {expected}")
+        if previous_frame is not None and frame["frame"] <= previous_frame:
+            raise CaptureError(f"frame {index}: non-monotonic frame index")
+        previous_frame = frame["frame"]
+        if frame.get("width") != width or frame.get("height") != height:
+            raise CaptureError(f"frame {index}: extent mismatch")
+        sim = frame.get("sim_time")
+        wall = frame.get("wall_time")
+        dt = frame.get("dt")
+        if not _finite(sim) or not _finite(wall) or not _finite(dt):
+            raise CaptureError(f"frame {index}: non-finite timing")
+        if sim < previous_sim or wall < previous_wall:
+            raise CaptureError(f"frame {index}: non-monotonic time")
+        if dt <= 0.0:
+            raise CaptureError(f"frame {index}: non-positive dt")
+        previous_sim = sim
+        previous_wall = wall
+        relative = frame.get("path")
+        if not isinstance(relative, str) or not relative:
+            raise CaptureError(f"frame {index}: path is required")
+        if relative.startswith("/") or ".." in Path(relative).parts:
+            raise CaptureError(f"frame {index}: path escapes the capture root")
+        if relative in paths:
+            raise CaptureError(f"frame {index}: duplicate path {relative}")
+        paths.add(relative)
+        path = out / relative
+        if not path.is_file():
+            raise CaptureError(f"frame {index}: missing {path}")
+        try:
+            with Image.open(path) as image:
+                if image.size != (width, height):
+                    raise CaptureError(
+                        f"frame {index}: image {image.size} != "
+                        f"{(width, height)}")
+        except OSError as error:
+            raise CaptureError(f"frame {index}: unreadable image: {error}") from error
+        camera = frame.get("camera")
+        if not isinstance(camera, dict):
+            raise CaptureError(f"frame {index}: camera pose is required")
+        for key in ("position", "target", "up"):
+            if not _vec3(camera.get(key)):
+                raise CaptureError(f"frame {index}: invalid camera {key}")
+        if not _finite(camera.get("fovy")) or camera["fovy"] <= 0.0:
+            raise CaptureError(f"frame {index}: invalid camera fovy")
+        if camera.get("projection") not in (0, 1):
+            raise CaptureError(f"frame {index}: invalid camera projection")
+        camera_positions.append(tuple(camera["position"]))
+    moved = sum(1 for index in range(1, len(camera_positions))
+                if camera_positions[index] != camera_positions[0])
+    return {
+        "frame_count": count,
+        "camera_moved": moved,
+        "delays_cs": frame_delays_cs(frames),
+        "paths": [frame["path"] for frame in frames],
+    }
+
+
+def build_gif(out, manifest, validation):
+    out = Path(out)
+    frames = manifest["frames"]
+    images = []
+    try:
+        for frame in frames:
+            images.append(Image.open(out / frame["path"]).convert("RGB"))
+        durations = [delay * 10 for delay in validation["delays_cs"]]
+        gif_path = out / GIF
+        images[0].save(
+            gif_path, save_all=True, append_images=images[1:],
+            duration=durations, loop=int(manifest["loop"]),
+            disposal=2, optimize=False)
+    finally:
+        for image in images:
+            image.close()
+    summary = {
+        "schema_version": 1,
+        "gif": GIF,
+        "frame_count": validation["frame_count"],
+        "delays_cs": validation["delays_cs"],
+        "loop": int(manifest["loop"]),
+    }
+    (out / SUMMARY).write_text(json.dumps(summary, indent=2) + "\n")
+    return summary
+
+
+def validate_gif(out, manifest, summary):
+    path = Path(out) / GIF
+    if not path.is_file():
+        raise CaptureError(f"missing {path}")
+    with Image.open(path) as gif:
+        if gif.size != (manifest["width"], manifest["height"]):
+            raise CaptureError(
+                f"GIF size {gif.size} != {(manifest['width'], manifest['height'])}")
+        if getattr(gif, "n_frames", 1) != manifest["frame_count"]:
+            raise CaptureError(
+                f"GIF frames {gif.n_frames} != {manifest['frame_count']}")
+        if int(gif.info.get("loop", -1)) != int(manifest["loop"]):
+            raise CaptureError(
+                f"GIF loop {gif.info.get('loop')} != {manifest['loop']}")
+        durations = []
+        for index in range(gif.n_frames):
+            gif.seek(index)
+            durations.append(int(gif.info.get("duration", 0)))
+    expected = [delay * 10 for delay in summary["delays_cs"]]
+    if len(durations) != len(expected) \
+            or any(abs(actual - want) > 10
+                   for actual, want in zip(durations, expected)):
+        raise CaptureError(
+            f"GIF durations {durations} != expected {expected}")
+    return durations
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run_capture(args):
+    out = Path(args.out).resolve()
+    if out.exists() and (out / MANIFEST).exists() and not args.force:
+        raise CaptureError(
+            f"{out / MANIFEST} already exists; use --force to replace it")
+    if args.force and out.exists():
+        shutil.rmtree(out / "frames", ignore_errors=True)
+        for name in (MANIFEST, SUMMARY, GIF):
+            (out / name).unlink(missing_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
+    environment = {
+        "GX_TEMPORAL_CAPTURE": str(out),
+        "GX_CAPTURE_FRAMES": str(args.frames),
+        "GX_CAPTURE_EVERY": str(args.every),
+        "GX_CAPTURE_LOOP": str(args.loop),
+        "GX_FIXED_DT": "%.12f" % (1.0 / float(args.fps)),
+        "GX_CAM_SPIN": "%.6f" % args.spin,
+        "GX_AUDIT_WINDOW": "hidden",
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_SKIP_TESTS": "1",
+        "GX_EDITOR_DEFAULT_SCENE": "0",
+    }
+    if args.yaw is not None:
+        environment["GX_CAM_YAW"] = "%.6f" % args.yaw
+    if args.pitch is not None:
+        environment["GX_CAM_PITCH"] = "%.6f" % args.pitch
+    if args.dist is not None:
+        environment["GX_CAM_DIST"] = "%.6f" % args.dist
+    audit.run_scene(
+        args.scene, environment, binary=Path(args.binary),
+        width=args.width, height=args.height, frames=None,
+        screenshot_dir=out, shot_frame=args.start, screenshot_after=True,
+        timeout=args.timeout, check=True, clean=True,
+        extra_args=("--disableAudio",))
+    manifest = load_manifest(out)
+    validation = validate_capture(out, manifest)
+    summary = None if args.no_gif else build_gif(out, manifest, validation)
+    if summary is not None:
+        validate_gif(out, manifest, summary)
+    return out, manifest, validation, summary
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--frames", type=int, default=12)
+    parser.add_argument("--start", type=int, default=8)
+    parser.add_argument("--every", type=int, default=1)
+    parser.add_argument("--loop", type=int, default=0)
+    parser.add_argument("--scene", default="--showcase")
+    parser.add_argument("--spin", type=float, default=4.0)
+    parser.add_argument("--yaw", type=float)
+    parser.add_argument("--pitch", type=float)
+    parser.add_argument("--dist", type=float)
+    parser.add_argument("--fps", type=float, default=30.0)
+    parser.add_argument("--width", type=int, default=640)
+    parser.add_argument("--height", type=int, default=480)
+    parser.add_argument("--binary", type=Path, default=DEFAULT_BIN)
+    parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--no-gif", action="store_true")
+    parser.add_argument("--validate-only", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.validate_only:
+            out = args.out.resolve()
+            manifest = load_manifest(out)
+            validation = validate_capture(out, manifest)
+            summary = None
+            if (out / SUMMARY).is_file() and (out / GIF).is_file():
+                summary = json.loads((out / SUMMARY).read_text())
+                validate_gif(out, manifest, summary)
+            print(
+                f"TEMPORAL_CAPTURE: PASS validate-only frames="
+                f"{validation['frame_count']} moved={validation['camera_moved']}"
+                f" gif={bool(summary)}")
+            return 0
+        out, manifest, validation, summary = run_capture(args)
+        print(
+            "TEMPORAL_CAPTURE: PASS "
+            f"frames={validation['frame_count']} "
+            f"moved={validation['camera_moved']} "
+            f"gif={bool(summary)} "
+            f"out={out}")
+        return 0
+    except (CaptureError, OSError, RuntimeError, ValueError) as error:
+        print(f"TEMPORAL_CAPTURE: FAIL — {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

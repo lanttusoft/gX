@@ -2369,6 +2369,13 @@ capture-screen-space-check: all
 	python3 scripts/test_capture_screen_space_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name capture_screen_space -- python3 scripts/capture_screen_space_check.py
 
+#ai: GX-I205 — temporal timeline + GIF delay witness.
+.PHONY: temporal-capture-check
+temporal-capture-check: all
+	@echo "== [gX CI] temporal capture =="
+	python3 -m unittest discover -s scripts -p test_temporal_capture_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name temporal_capture -- python3 scripts/temporal_capture_check.py
+
 #ai: GX-I176 C06 — planar capture wrapper scope must balance every frame.
 planar-scope-check: all
 	@echo "== [gX CI] planar capture scope =="
