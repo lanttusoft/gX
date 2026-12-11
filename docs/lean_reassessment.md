@@ -377,3 +377,16 @@ This explains the table estimate and argues against treating it as a gX
 feature-removal target. Object attribution is still a symbol-size estimate:
 aliases, GC and linker pooling can hide ownership, and a table may be
 intentional third-party support code.
+
+## Core/Default profile split design (2026-12-11)
+
+Recorded as proposed GX-I204 from a read-only `openai/gpt-6.2-sol` design pass.
+Keep the existing Default Release under the 4 MiB payload cap; add Core as a
+separate, explicitly selected Release artifact with its own measured sub-cap.
+Core keeps the shared runtime/renderer/RHI, native GUI, input/camera, settings,
+audio, resource loading and playback of authored content; it excludes editor
+chrome, authoring operations, preview labs and dedicated diagnostic routes.
+Development remains the test/instrumentation lane. The first slice is evidence
+first: a profile/capability inventory plus hardened Default artifact identity
+with a wrong-profile control, then the `--color-code` presentation family as
+the first Core guard. No code, cap or default change yet.
