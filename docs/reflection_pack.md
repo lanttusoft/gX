@@ -147,7 +147,12 @@ recursion rule.
 
 Two facing mirrors are the one deliberate mutual case. They must be tagged
 with `mirrorPair`; the pair path swaps **decaying history** rather than
-capturing N images per frame. Untagged facing planar mirrors exclude each
+capturing N images per frame. The tagged pair is an exclusive scene: if an
+unrelated ordinary planar receiver is also present, the pair is disabled with
+a one-shot warning and every plane falls back to regular per-plane captures,
+so the unrelated mirror is not silently displaced. An incomplete or
+odd-resize pair supplies no SSR aux/defer from A alone; that path requires the
+current committed pair. Untagged facing planar mirrors exclude each
 other from their captures. SSR does not turn this into arbitrary recursion:
 it has a primary hit plus one optional secondary march, both pre-SSR, and no
 temporal history, so it can supplement the pair on visible content but cannot
@@ -292,6 +297,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (`206` green, `206` with alpha > `0.01`, `205/206` matching the pre-SSR wall color at accepted geometry hit UVs in the wall ROI; controls `0/0`, bounce-0 `207`, rejected march not inspectable) |
 | `reflection-secondary-march-check` (diagnostic) | secondary march exists only at bounce 1 (`35,594` vs `0`), contributes visible radiance (`15,996` changed pixels, mean `0.0840`), samples pre-SSR color at `13,366/13,368` comparable hits (median `0.00037` vs `0.61` for resolved SSR), and does not reconstruct an off-screen marker (red `1,358` vs `0`) |
 | `reflection-ssr-defer-check` (diagnostic) | a vertical mirror defers SSR with aux off/on (`0.0000` wall alpha), a non-planar sphere keeps SSR (`0.7903`), a rejected capture keeps SSR (`0.7932`), the next frame recovers (`0.0000`), and resolved HDR matches the SSR-off reference (`0.0000` vs `0.6577`) |
+| `reflection-pair-mixed-check` (diagnostic) | a tagged A/B pair binds its history and captures exclusively; adding an unrelated ordinary planar receiver warns once, disables the pair, captures all three planes regularly and binds no pair history; an incomplete odd-resize pair supplies no SSR aux (`planes=0 enabled=0 valid=0`) |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
 | `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
 | `offscreen-reflection` | dynamic cube vs SSR off-screen witness |
@@ -902,9 +908,11 @@ buffer audit plus `GX_DRAW_TARGET_TRACE=1` over `--showcase-planar` and
 requires zero `frame_scope_leak`, zero target-identity mismatches and a nested
 FBO/viewport restore.
 
-The tagged A/B SSR auxiliary path requires a current A capture and binds
-A's own plane coefficients; `GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed
-A-color/B-plane control. The optional second bounce now owns a private
+The tagged A/B SSR auxiliary path requires the current committed pair
+(`Mirror_Current`) and binds A's own plane coefficients;
+`GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed A-color/B-plane control. An
+incomplete pair (one tag missing, duplicate tag, odd resize, skipped half or
+write failure) fails closed and supplies no aux/defer from A alone. The optional second bounce now owns a private
 sampleable D24 and its consumer binds that depth;
 `GX_T_PLANAR_BOUNCE_LEGACY=1` pairs the bounce color with the first-bounce D24
 as the control, and the bounce pass no longer overwrites the first-bounce

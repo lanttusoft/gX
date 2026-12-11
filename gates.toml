@@ -971,7 +971,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/ssr_aux_pair_check.py", "scripts/test_ssr_aux_pair_contract.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/mirror.c", "src/renderer/gfx/mirror.h", "src/renderer/gfx/reflection.h", "src/renderer/gfx/scene.c", "src/renderer/gfx/update.c", "src/renderer/gfx/taa.c"]
-description = "The tagged A/B pair SSR aux trace carries A's +X normal and plane distance, while GX_T_SSR_AUX_PAIR_LEGACY=1 keeps B's -X tuple as the control; a moved slab clears both histories while the history-legacy control keeps stale content."
+description = "The tagged A/B pair SSR aux trace carries A's +X normal and plane distance, while GX_T_SSR_AUX_PAIR_LEGACY=1 keeps B's -X tuple as the control; a moved slab clears both histories while the history-legacy control keeps stale content, and an incomplete odd-resize pair supplies no aux (planes=0 enabled=0 valid=0)."
 
 [gate.ssr-hiz-route]
 script = "ssr_hiz_route_check.py"
@@ -1710,6 +1710,17 @@ cache = "content"
 requires = ["display"]
 inputs = ["scripts/reflection_ssr_defer_check.py", "scripts/test_reflection_ssr_defer_contract.py", "src/renderer/gfx/draw.c", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "docs/reflection_pack.md"]
 description = "A vertical mirror defers SSR on-plane with the aux view off or on (wall alpha 0.0000), a non-planar sphere keeps SSR (0.7903), a rejected mirror capture keeps SSR (0.7932), and the next frame recovers (0.0000). Resolved HDR matches the SSR-off reference (0.0000 vs 0.6577). Diagnostic tier; release remains 212."
+
+#ai: GX-I202 — tagged pair exclusivity and incomplete-pair aux.
+[gate.reflection-pair-mixed]
+script = "reflection_pair_mixed_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/reflection_pair_mixed_check.py", "scripts/test_reflection_pair_mixed_contract.py", "scripts/ssr_aux_pair_check.py", "src/renderer/gfx/draw.c", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "docs/reflection_pack.md"]
+description = "A tagged A/B pair binds its history and captures exclusively; adding an unrelated ordinary planar receiver warns once, disables the pair, captures all three planes regularly and binds no pair history. The incomplete odd-resize pair supplies no SSR aux. Diagnostic tier; release remains 212."
 
 #ai: GX-I173 — the planar capture sky must follow the mirrored camera.
 [gate.planar-sky]

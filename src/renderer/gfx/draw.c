@@ -2142,11 +2142,20 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             //    or B slots and could write pairNormal[2]/pairDist[2].
             static gX_I1 pairTagWarning = 0;
             gX_I1 pairValid = 1;
+            //ai: GX-I202 — the tagged pair is an exclusive A/B scene. An
+            //    unrelated ordinary planar receiver would be displaced by the
+            //    pair-only capture path, so fail closed to regular per-plane
+            //    captures instead of silently dropping that mirror. Detect it
+            //    in the existing tag scan to keep the lean payload in cap.
+            gX_I1 pairMixed = 0;
             for (gX_I32 tag = 1; tag <= 2; tag++) {
                 gX_I32 matches = 0;
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pmodel) {
                     if (!pmodel->loaded) continue;
                     if (!gfx_model_planar_source(gfx, pmodel)) continue;
+                    if (pmodel->params.mirrorPair == 0
+                        || pmodel->params.mirrorPair > 2)
+                        pairMixed = 1;
                     if (pmodel->params.mirrorPair != tag) continue;
                     matches++;
                     if (matches == 1) {
@@ -2164,13 +2173,27 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     break;
                 }
             }
+            gX_I1 pairDisabledByMix = 0;
+            if (pairValid && pairMixed) {
+                pairValid = 0;
+                pairDisabledByMix = 1;
+#ifndef GX_LEAN_RELEASE
+                static gX_I1 pairMixedWarning = 0;
+                if (!pairMixedWarning) {
+                    gX_TraceLog_GFX(gX_LOG_WARNING,
+                        "MIRROR: tagged pair requires an exclusive A/B scene; "
+                        "unrelated planar receivers present, pair disabled");
+                    pairMixedWarning = 1;
+                }
+#endif
+            }
             if (pairValid) {
                 pairCount = 2;
                 needRefl = true;
                 pairTagWarning = 0;
             } else {
                 pairCount = 0;
-                if (!pairTagWarning) {
+                if (!pairDisabledByMix && !pairTagWarning) {
                     gX_TraceLog_GFX(gX_LOG_WARNING,
                         "MIRROR: pair tags require exactly one loaded A and B "
                         "receiver; tagged pair disabled");
@@ -2241,7 +2264,8 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, pmodel) {
                     if (!pmodel->loaded || !gfx_model_planar_source(gfx, pmodel))
                         continue;
-                    if (pmodel->params.mirrorPair > 0) continue;
+                    if (pairCount == 2 && pmodel->params.mirrorPair > 0)
+                        continue;
                     //ai: the source plane is already plane 0.
                     if (pmodel->params.reflectionSource) continue;
                     gX_F32v3 normal;
@@ -5307,9 +5331,11 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             gX_RendererGFX_PlanarCapture planarCapture0 = {0};
             gX_I1 planarCapture0Valid =
                 gX_RendererGFX_Planar_GetCapture(gfx, 0, &planarCapture0);
+            //ai: GX-I202 — an incomplete/odd-resize pair must not supply
+            //    SSR aux/defer from A; forward binding already requires the
+            //    current committed pair.
             gX_I1 planarPairAux = gfx->reflection.planarCount == 0
-                && gX_RendererGFX_Mirror_Active(gfx)
-                && gfx->reflection.filledThisFrame;
+                && gX_RendererGFX_Mirror_Current(gfx);
             gX_I1 planarAuxValid = planarCapture0Valid || planarPairAux;
             gX_I1 planarAuxOn = gfx->reflection.planarCount <= 1
                 && planarAuxValid;

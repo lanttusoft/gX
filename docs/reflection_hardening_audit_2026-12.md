@@ -84,13 +84,22 @@ off/on and after warm recovery, `0.7932` when the mirror capture is rejected,
 sphere SSR `0.7903/0.7907`, and resolved HDR `0.0000` vs `0.6577` against the
 SSR-off reference.
 
-The open follow-up findings are: a valid tagged pair can displace unrelated
-ordinary mirrors and an incomplete pair can still supply aux/defer from A; the
-exact owner-id comparison can see a bilinearly interpolated adjacent ID; the
-ID-8 source-map publication has an early-return path without `gl_FragDepth`;
-composition/freshness evidence is narrower than the contract summary; the
-diagnostic trace hooks enable on any defined value and the owner offset uses
-unchecked `atoi`; and the planar-fog handoff witness is still to be added.
+The second P1 is fixed. A tagged A/B pair is now an exclusive scene: if an
+unrelated ordinary planar receiver is present, the pair is disabled with a
+one-shot warning and every plane falls back to regular per-plane captures, so
+the unrelated mirror is not silently displaced. The SSR aux/defer path now
+requires the current committed pair (`Mirror_Current`), so an incomplete,
+duplicate-tag, odd-resize or failed-write pair cannot supply aux/defer from A
+alone. `reflection-pair-mixed-check` pins the exclusive control and the
+three-plane fallback with no pair history; `ssr-aux-pair-check` adds an
+odd-resize arm that requires `planes=0 enabled=0 valid=0`.
+
+The open follow-up findings are: the exact owner-id comparison can see a
+bilinearly interpolated adjacent ID; the ID-8 source-map publication has an
+early-return path without `gl_FragDepth`; composition/freshness evidence is
+narrower than the contract summary; the diagnostic trace hooks enable on any
+defined value and the owner offset uses unchecked `atoi`; and the planar-fog
+handoff witness is still to be added.
 
 The pair-history correspondence P2 is witnessed. `mirror-check` now traces the
 counterpart binding and requires A view→B slab→`histA` and B view→A

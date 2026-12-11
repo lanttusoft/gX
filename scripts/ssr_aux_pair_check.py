@@ -26,7 +26,8 @@ FRAME = 30
 MOVE_FRAME = 14
 TUPLE_RE = re.compile(
     r"SSR_AUX_TUPLE: pair=(\d) n=\(([-0-9.]+),([-0-9.]+),([-0-9.]+)\) d=([-0-9.]+)")
-TRACE_RE = re.compile(r"SSR_AUX planes=(\d+) enabled=(\d+) filled=(\d+)")
+TRACE_RE = re.compile(
+    r"SSR_AUX planes=(\d+) enabled=(\d+) filled=(\d+) valid=(\d+)")
 MOVE_RE = re.compile(r"MIRROR_PAIR_MOVE: frame=(\d+)")
 CLEAR_RE = re.compile(
     r"MIRROR: history cleared \((plane/continuity|camera/size/exposure) "
@@ -36,10 +37,11 @@ GL_ERROR = re.compile(
     r"\bGL_INVALID_OPERATION\b")
 
 
-def capture(run, tag, legacy, move=False, history_legacy=False):
+def capture(run, tag, legacy, move=False, history_legacy=False,
+            resize=False):
     directory = run / tag
     directory.mkdir()
-    frame = MOVE_FRAME if move else FRAME
+    frame = 40 if resize else (MOVE_FRAME if move else FRAME)
     environment = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_MIRROR_PAIR": "1",
@@ -58,10 +60,13 @@ def capture(run, tag, legacy, move=False, history_legacy=False):
         environment["GX_T_MIRROR_PAIR_MOVE"] = "1"
     if history_legacy:
         environment["GX_T_MIRROR_PAIR_HISTORY_LEGACY"] = "1"
+    if resize:
+        environment["GX_RESIZE_TEST"] = "641x479"
+        environment["GX_RESIZE_TEST_FRAME"] = "30"
     result = audit.run_scene(
         "--showcase-minimal", environment, width=WIDTH, height=HEIGHT,
-        frames=max(FRAME + 1, frame + 2), shot_frame=frame,
-        screenshot_dir=directory, timeout=180, check=True)
+        frames=70 if resize else max(FRAME + 1, frame + 2),
+        shot_frame=frame, screenshot_dir=directory, timeout=180, check=True)
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
     if GL_ERROR.search(log):
@@ -97,7 +102,7 @@ def main():
             run, "exact", False)
         legacy, legacy_tuple, legacy_aux, legacy_log = capture(
             run, "legacy", True)
-        if exact_tuple[0] != 1 or exact_aux != (0, 1, 1):
+        if exact_tuple[0] != 1 or exact_aux != (0, 1, 1, 1):
             raise RuntimeError(
                 f"pair aux exact trace {exact_tuple} {exact_aux}")
         if not close(exact_tuple[1], (1.0, 0.0, 0.0)) \
@@ -138,12 +143,21 @@ def main():
             raise RuntimeError(
                 f"pair plane move did not expose stale history: "
                 f"mean={move_mean:.4f} fraction={move_fraction:.4f}")
+
+        odd, odd_tuple, odd_aux, odd_log = capture(
+            run, "odd_resize", False, resize=True)
+        if odd_aux[1] != 0 or odd_aux[3] != 0:
+            raise RuntimeError(
+                f"incomplete pair still supplied SSR aux: {odd_aux}")
+        if not odd_aux[0] == 0:
+            raise RuntimeError(
+                f"odd resize left a regular plane count: {odd_aux}")
         print("SSR_AUX_PAIR_CHECK: PASS "
               f"exact_n={exact_tuple[1]} d={exact_tuple[2]:.3f} "
               f"legacy_n={legacy_tuple[1]} "
               f"mean={mean:.3f} fraction={fraction:.4f} "
               f"move={move_mean:.3f}/{move_fraction:.4f} "
-              f"history=clear/stale")
+              f"history=clear/stale odd_aux={odd_aux}")
         return 0
     except (OSError, RuntimeError) as error:
         print(f"SSR_AUX_PAIR_CHECK: FAIL — {error}", file=sys.stderr)

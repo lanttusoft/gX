@@ -58,11 +58,14 @@ class ReflectionLimitContract(unittest.TestCase):
         self.assertIn("blue_centroid", self.script)
 
     def test_planar_inspector_is_current_frame_only(self):
-        for token in ("planarCaptureFrame[plane] == maindata.frameCount",
-                      "planarFilled[plane]",
-                      "GFX_PLANAR_MAX",
-                      '"planar"'):
-            self.assertIn(token, self.pipeline)
+        #ai: GX-I202 — b188f05 moved the freshness check from the pipeline
+        #    orchestrator into the capture accessor; keep the contract on the
+        #    file that owns it.
+        for token in ("planarCaptureFrame[plane] != maindata.frameCount",
+                      "planarFilled[plane]"):
+            self.assertIn(token, self.draw)
+        self.assertIn("GFX_PLANAR_MAX", self.draw)
+        self.assertIn('"planar"', self.pipeline)
 
     def test_contract_names_the_planar_capture_limit(self):
         self.assertIn("### 1.11 Hard limits (as-built)", self.pack)
