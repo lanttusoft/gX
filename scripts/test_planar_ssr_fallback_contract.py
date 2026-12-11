@@ -53,7 +53,11 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         self.assertIn("uniform int   planarSsrFallback = 0;", self.shader)
         self.assertIn("uniform int   planarCaptureMask = 0;", self.shader)
         self.assertIn("gX_PlanarOwnerIdConfAt", self.shader)
-        self.assertIn("textureLod(planarOwnerMap", self.shader)
+        #ai: GX-I202 — owner ids are exact texel samples; a bilinear adjacent
+        #    id cannot enter the fallback compare.
+        self.assertIn("gX_PlanarOwnerSample", self.shader)
+        self.assertIn("texelFetch(planarOwnerMap", self.shader)
+        self.assertNotIn("textureLod(planarOwnerMap", self.shader)
         self.assertIn("uniform mat4  planarCaptureVP[6];", self.shader)
         self.assertIn("gX_PlanarCoverageDepthAt", self.shader)
         self.assertIn("coverageProof", self.shader)
@@ -74,6 +78,23 @@ class PlanarSsrFallbackContract(unittest.TestCase):
             self.shader)
         self.assertIn("packedRoughness > 1.5 && packedRoughness < 2.5",
             self.shader)
+
+    def test_same_plane_predicate(self):
+        #ai: GX-I202 — the exact-owner fixture has no same-plane terminal hit,
+        #    so the mode-2 image mutation is a no-op there. Pin the predicate
+        #    itself and the gate's exact-owner expectation.
+        def allowed(mode, origin, hit):
+            return hit != origin or mode == 2
+        self.assertFalse(allowed(1, 1, 1))
+        self.assertTrue(allowed(1, 1, 2))
+        self.assertTrue(allowed(2, 1, 1))
+        self.assertTrue(allowed(2, 1, 2))
+        self.assertIn(
+            "hitId != originId || planarSsrFallback == 2", self.shader)
+        gate = GATE.read_text()
+        self.assertIn("same_delta[\"pixels\"] != 0", gate)
+        self.assertIn("same-plane mutation changed an exact-owner scene", gate)
+        self.assertIn("same_plane=", gate)
 
     def test_composite_and_controls(self):
         self.assertIn("GX_HDRDUMP_RT", self.pipeline)

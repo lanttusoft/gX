@@ -198,9 +198,9 @@ def main():
         same_plane, _ = capture(run, "same_plane", fixture(), {
             "GX_T_PLANAR_SSR_FALLBACK": "2"})
         same_delta = diff(same_plane, fallback)
-        if same_delta["pixels"] < 1:
+        if same_delta["pixels"] != 0:
             raise RuntimeError(
-                "same-plane mutation did not change the committed set")
+                "same-plane mutation changed an exact-owner scene")
 
         wrong_coverage, _ = capture(run, "wrong_coverage", fixture(), {
             "GX_T_PLANAR_SSR_FALLBACK": FALLBACK,

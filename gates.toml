@@ -1817,7 +1817,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/planar_ssr_fallback_check.py", "scripts/test_planar_ssr_fallback_contract.py", "scripts/planar_owner_check.py", "src/renderer/gfx/load.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/reflection.h", "src/renderer/gfx/constants.h", "src/renderer/gfx/gfx_pipeline.c", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors_ssr.json"]
-description = "An opt-in planar receiver replaces a screen-space hole with one current, different-plane captured receiver; missing owner/capture data, same-plane hits and SSR-off keep the baseline. The terminal commit has an independent front-face predicate; a flipped-predicate mutation rejects every hit (26 pixels, mean 0)."
+description = "An opt-in planar receiver replaces a screen-space hole with one current, different-plane captured receiver; missing owner/capture data, same-plane hits and SSR-off keep the baseline. Owner ids are exact texel samples, so the fixture has no same-plane terminal hit and the mode-2 same-plane mutation is a no-op there; the predicate is pinned by the display-free contract, and the route validator rejects same-plane commits. The terminal commit has an independent front-face predicate; a flipped-predicate mutation rejects every hit (26 pixels, mean 0)."
 
 #ai: GX-I173 — reflection-system lab fixture coverage.
 [gate.reflection-systems-lab]

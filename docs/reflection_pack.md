@@ -285,7 +285,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `reflection-independence` | SSR-only, planar-only, both and neither remain distinct |
 | `planar-capture-check` | per-plane failure, no plane-0 substitution, no cross-receiver change |
 | `planar-owner-check` / `planar-owner-gate-check` | exact owner id/confidence and fail-closed admission; a `+1` adjacent-id mutation is rejected (`28,774` changed pixels) |
-| `planar-ssr-fallback-check` | committed terminal route and id 8; independent front-face predicate, and a flipped-predicate mutation fails |
+| `planar-ssr-fallback-check` | committed terminal route and id 8; exact-owner fixture has no same-plane terminal hit, so the mode-2 same-plane mutation is a no-op there and the predicate is pinned by the display-free contract; independent front-face predicate, and a flipped-predicate mutation fails |
 | `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
 | `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; skipped or rejected marches are not inspectable (`1/0`) |
@@ -341,7 +341,7 @@ as contract unless a change explicitly updates this table.
 | Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. The material cube override is draw-local; a skipped/failed write restores the authored cube instead of retaining the previous capture. | `offscreen-reflection`, six-face audit, `dynamic-origin-check` material trace. |
 | SSR depth | One primary screen-space hit plus one optional secondary march (`maxBounces`, pre-SSR); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; `reflection-secondary-march-check` covers the secondary-only, pre-SSR provenance and off-screen-marker controls. |
 | SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
-| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits and back-face terminal hits rejected by an independent predicate. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
+| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; exact owner-texel ids keep seams from inventing same-plane hits; same-plane/self hits and back-face terminal hits rejected by an independent predicate. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
 | Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |
 | Transparent/refractive | Forward-owned; not SSR/planar receivers or planar sources; not recursively reflected. The shared `gfx_glass_post_capture` predicate gates SSR, planar reception and planar source admission. | `glass-refraction-check`, `reflection-limit-check` (refractive sphere remains `plane=-1/active=0`), GX-I052/GX-I084 gates. |
 | Source-map forward ids | Model-level; a planar label can coexist with zero per-pixel contribution. | Debt audit; per-pixel truth is a hardening item. |
@@ -1233,14 +1233,16 @@ is on, so owner boundaries are not upsampled. Missing owner data, a zero
 capture mask, missing coverage, F0-off, planar-off and SSR-off are exact
 baseline controls; repeat is exact.
 `planar-ssr-fallback-check` on `axis_mirrors_ssr.json` reports
-`changed=386,310` pixels, `mean=0.0131`, `max=0.1477`, `route=391,491`,
-`zero_owner=0` and `overlap=386,310`; forcing plane 0 coverage changes
-282,734 pixels and permitting same-plane hits changes 145. The landmark
-recolour arm changes 154,928 route pixels with fallback on vs 126,065 with it
-off. The source map labels the committed route
-as id `8` (388,458 pixels). The resize witness alternates 1024x768/641x479 and ends with all five planes
-at 641x479 and active; a same-size reload and a preset reload at frame 20
-stay byte-identical. Still open: the remaining mutation arms and multi-plane
+`changed=384,289` pixels, `mean=0.0138`, `max=0.1683`, `route=391,622`,
+`zero_owner=0` and `overlap=384,289`; forcing plane 0 coverage changes
+280,849 pixels. The exact-owner fixture has no same-plane terminal hit, so the
+mode-2 same-plane mutation changes `0` pixels; the predicate is pinned by the
+display-free contract and the route validator rejects same-plane commits. The
+landmark recolour arm changes 155,023 route pixels with fallback on vs 126,102
+with it off. The source map labels the committed route as id `8`. The resize
+witness alternates 1024x768/641x479 and ends with all five planes at 641x479
+and active; a same-size reload and a preset reload at frame 20 stay
+byte-identical. Still open: the remaining mutation arms and multi-plane
 selection.
 
 ## Known limits
