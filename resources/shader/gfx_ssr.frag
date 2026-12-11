@@ -1228,6 +1228,10 @@ void main() {
     int finalBounce = 0;
     MarchResult firstMr;
     bool firstSet = false;
+    //ai: GX-I201 — secondary-march provenance record for debug modes 37/38.
+    MarchResult secondMr;
+    bool secondSet = false;
+    vec3 secondCol = vec3(0.0);
     vec3 curDir = reflectDir;
     vec3 curStart = rayStart;
     //ai: GX-I155 — the probe lookup uses the actual receiver origin, not the
@@ -1316,6 +1320,11 @@ void main() {
             //   sampled too coarse mips and read as soft patches; 3.0 caps
             //   the worst-case LOD at ~2.55
             vec3 col = textureLod(colorMap, mr.hitUV, pxRough * 3.0).rgb;
+            if (b == 1) {
+                secondMr = mr;
+                secondCol = col;
+                secondSet = true;
+            }
             float fadeB = clamp(1.0 - mr.trav / reachB, 0.0, 1.0);
             accColor += col * accMul * fadeB;
             if (b >= maxBounces) break;
@@ -1440,6 +1449,17 @@ void main() {
         finalColor = vec4(finalBounce == 0 ? 1.0 : 0.0,
                           finalBounce == 1 ? 1.0 : 0.0,
                           finalBounce == 2 ? 1.0 : 0.0, 1.0);
+        return;
+    }
+    if (debugMode == 37) {
+        //ai: GX-I201 — secondary hit UV. Alpha marks a secondary geometry hit.
+        finalColor = secondSet
+            ? vec4(secondMr.hitUV, 1.0, 1.0) : vec4(0.0);
+        return;
+    }
+    if (debugMode == 38) {
+        //ai: GX-I201 — secondary sampled color (pre-SSR colorMap).
+        finalColor = secondSet ? vec4(secondCol, 1.0) : vec4(0.0);
         return;
     }
     if (debugMode == 11) {

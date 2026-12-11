@@ -265,6 +265,8 @@ tonemap, gamma or dither; the receiver applies the response once.
 - Debug off must be byte-identical to the production image.
 - Traces such as `REFLECTION_SOURCE`, `PLANAR_BIND`, `PLANAR_CAPTURE` and the
   SSR traces are evidence, not substitutes for a numeric readback.
+- SSR debug modes 37/38 expose the secondary hit UV and sampled color for the
+  pre-SSR provenance witness.
 - A screenshot alone is not evidence. Gates read linear HDR or native source
   ids, not only tonemapped PNGs.
 
@@ -284,6 +286,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `planar-capture-check` (diagnostic) | per-plane rejection does not alias plane 0; a rejected floor keeps SSR on the resolved target (`126,430` vs `28,276`) while a valid floor is `129,828/129,828` |
 | `reflection-limit-check` (diagnostic) | single-bounce color composition: the non-planar object is in the capture, the coplanar-visible planar wall is not, and the wall appears when its planar flag is off |
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (206 vs 0/0 controls) |
+| `reflection-secondary-march-check` (diagnostic) | secondary march exists only at bounce 1 (`35,594` vs `0`), contributes visible radiance (`15,996` changed pixels, mean `0.0840`), samples pre-SSR color at `13,366/13,368` comparable hits (median `0.00037` vs `0.61` for resolved SSR), and does not reconstruct an off-screen marker (red `1,358` vs `0`) |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
 | `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
 | `offscreen-reflection` | dynamic cube vs SSR off-screen witness |
@@ -291,10 +294,11 @@ tonemap, gamma or dither; the receiver applies the response once.
 
 Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
 for forward ids, exposure/fog identity across all sources, planar RT
-minification, overflow/pair edge cases, secondary-march-only provenance, and a
-no-chain/off-screen second-bounce negative control. The SSR supplement
-itself is witnessed by `reflection-ssr-supplement-check`; the separate
-secondary-march and no-chain controls are still open.
+minification, overflow/pair edge cases, and a general off-screen second-surface
+reconstruction (not implemented). The SSR supplement is witnessed by
+`reflection-ssr-supplement-check`; the secondary march, pre-SSR provenance and
+off-screen-marker negative control are witnessed by
+`reflection-secondary-march-check`.
 
 The December 2026 audit's code-level findings are fixed: source-map id 8
 publication/palette parity, pair B validation, retained dynamic-cube color,
@@ -314,7 +318,7 @@ as contract unless a change explicitly updates this table.
 | Limit | As-built behavior | Status / evidence |
 |---|---|---|
 | Planar capture depth | **One planar color capture per receiver plane.** A planar receiver reflects the captured scene; another planar receiver is not in that regular color capture, so the regular planar path cannot show a planar-in-planar reflection. Tagged `mirrorPair` counterparts use their own A/B history instead. | Settled planar-capture beta limit; `reflection-limit-check` proves the non-planar object is captured, the planar wall is not (red 0 -> 36,554), and the planar-off control includes it (blue 26,172/26,172). `GX_PLANAR_BOUNCES=2` is an opt-in bounded extra bounce, not general recursion. **This is not a pack-wide reflection-depth bound:** SSR can hit a planar receiver whose forward color already contains its planar reflection. |
-| SSR / combined depth | One primary SSR hit plus one optional secondary march (`maxBounces=1` default) supplement the base source. Both sample pre-SSR scene color; there is no SSR→SSR feedback or temporal chain. The sampled color may already contain a forward planar reflection. | `reflection-ssr-supplement-check` proves the primary supplement (206 green vs 0/0 controls); secondary-march-only provenance and no-chain controls are still open. |
+| SSR / combined depth | One primary SSR hit plus one optional secondary march (`maxBounces=1` default) supplement the base source. Both sample pre-SSR scene color; there is no SSR→SSR feedback or temporal chain. The sampled color may already contain a forward planar reflection. | `reflection-ssr-supplement-check` proves the primary supplement (206 green vs 0/0 controls); `reflection-secondary-march-check` proves the secondary march, pre-SSR provenance and the off-screen-marker control. |
 | Off-screen second bounce | Not available. Probes, cube and sky are one-bounce, and SSR is screen-space. | By design; a second bounce behind the camera or outside the view is not reconstructed. |
 | Planar plane count | Up to 6 unique planes (`GFX_PLANAR_MAX`). | `planar-capture-check`; overflow is logged, not fully specified. |
 | Planar color contents | Sky and non-planar models. All planar receivers, `reflectionSource` models and `excludeFromPlanarCapture` models are excluded. | `draw.c` fill policy; a closed mirror room reflects only sky/non-planar content. |
@@ -323,7 +327,7 @@ as contract unless a change explicitly updates this table.
 | Probe count and resolution | Up to 4 probes, 128², baked after settle, one per frame, static after bake; moving lights/models do not invalidate. | `probe-check`; opt-in. |
 | Probe crossfade | Nearest two, capped 0.5 weight; probe B cannot win a forward `>0.5` label. | Source-map limit. |
 | Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. The material cube override is draw-local; a skipped/failed write restores the authored cube instead of retaining the previous capture. | `offscreen-reflection`, six-face audit, `dynamic-origin-check` material trace. |
-| SSR depth | One primary screen-space hit plus one optional secondary march (`maxBounces`, pre-SSR); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; secondary-march-only provenance is a hardening item. |
+| SSR depth | One primary screen-space hit plus one optional secondary march (`maxBounces`, pre-SSR); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; `reflection-secondary-march-check` covers the secondary-only, pre-SSR provenance and off-screen-marker controls. |
 | SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
 | Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits rejected. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
 | Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |

@@ -52,6 +52,14 @@ mode-19 palette matching the published set and an exact beauty image.
 documented limit); the per-pixel SSR palette and the numeric map share the
 committed bit.
 
+The secondary march is now witnessed. `reflection-secondary-march-check`
+(diagnostic tier) reports `bounce1=35,594` vs `0`, `15,996` changed pixels
+(mean `0.0840`), `16,268` secondary geometry hits, pre-SSR provenance
+`13,366/13,368` (median `0.00037` vs `0.61` for the resolved SSR target), and
+an off-screen marker red count `1,358` vs `0`. Debug modes 37/38 expose the
+secondary hit UV and sampled color for the provenance comparison; forcing the
+secondary record away from pre-SSR fails at median `0.8486`.
+
 The rejected-plane SSR finding also exposed a second layer: the model-side
 `receiveSSR` flag can be fixed, but the shader-side global
 `ssrPlanarDefer`/owner path still suppresses on the failed plane. That needs

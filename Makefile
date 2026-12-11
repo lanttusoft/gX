@@ -2394,6 +2394,13 @@ reflection-ssr-supplement-check: all
 	python3 -m unittest discover -s scripts -p test_reflection_ssr_supplement_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_ssr_supplement -- python3 scripts/reflection_ssr_supplement_check.py
 
+#ai: GX-I201 — secondary SSR march and pre-SSR color provenance.
+.PHONY: reflection-secondary-march-check
+reflection-secondary-march-check: all
+	@echo "== [gX CI] reflection secondary march =="
+	python3 -m unittest discover -s scripts -p test_reflection_secondary_march_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_secondary_march -- python3 scripts/reflection_secondary_march_check.py
+
 #ai: GX-I173 phase 3 — opt-in planar-to-planar terminal fallback.
 planar-ssr-fallback-check: all
 	@echo "== [gX CI] planar SSR fallback =="
