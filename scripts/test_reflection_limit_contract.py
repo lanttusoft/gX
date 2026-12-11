@@ -50,7 +50,7 @@ class ReflectionLimitContract(unittest.TestCase):
                 "non-planar control: wall missing",
                 "planar limit: non-planar object missing",
                 "left_planar",
-                "MIN_RED_DELTA"):
+                "MIN_RED_DELTA", "expected {WIDTH}x{HEIGHT}"):
             self.assertIn(token, self.script)
         self.assertIn("axis_mirrors.json", self.script)
         self.assertIn("primitive/cube.glb", self.script)
@@ -78,6 +78,16 @@ class ReflectionLimitContract(unittest.TestCase):
         self.assertIn("N-mirror recursion", self.pack)
         self.assertIn("mirrorPair", self.pack)
         self.assertIn("GX_PLANAR_BOUNCES=2", self.pack)
+
+    def test_planar_fog_handoff_is_plane_zero_only(self):
+        #ai: GX-I202 — the planar fog pass is plane-0-only by construction;
+        #    the skip hook is the unfogged A/B reference.
+        for token in ("GX_T_FOG_SKIP_PLANAR", "fog_plane0", "fog_plane1",
+                      "MIN_FOG_PIXELS", "MIN_FOG_MEAN",
+                      "ENABLE_VOLUME_FOG", "fogVolume"):
+            self.assertIn(token, self.script)
+        self.assertIn("if (planeIndex == 0 && !bouncePass)", self.draw)
+        self.assertIn("gX_RendererGFX_FogVolume_PlanarFog", self.draw)
 
     def test_refractive_surfaces_are_forward_only(self):
         for token in ("forwardOnlySurface",

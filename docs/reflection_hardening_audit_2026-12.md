@@ -104,10 +104,14 @@ publish a false ID 8. The source-map gate still reports zero ID 8 outside the
 committed bit, and the owner gates keep their identity, offset-rejection and
 seam arms.
 
+The planar-fog handoff is now witnessed. `reflection-limit-check` enables
+volume fog and compares each plane against `GX_T_FOG_SKIP_PLANAR=1`: plane 0
+changes (`0.007709` mean, `26,808` pixels, `0.293945` max) while plane 1 is
+byte-identical, matching the documented plane-0-only handoff.
+
 The open follow-up findings are: composition/freshness evidence is narrower
-than the contract summary; the diagnostic trace hooks enable on any defined
-value and the owner offset uses unchecked `atoi`; and the planar-fog handoff
-witness is still to be added.
+than the contract summary, and the diagnostic trace hooks enable on any
+defined value while the owner offset uses unchecked `atoi`.
 
 The pair-history correspondence P2 is witnessed. `mirror-check` now traces the
 counterpart binding and requires A view→B slab→`histA` and B view→A

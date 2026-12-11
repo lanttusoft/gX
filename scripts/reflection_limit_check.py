@@ -34,6 +34,8 @@ MIN_BLUE = 120
 MIN_RED = 120
 MAX_PLANE_RED = 20
 MIN_RED_DELTA = 80
+MIN_FOG_PIXELS = 1000
+MIN_FOG_MEAN = 0.001
 BIND_RE = re.compile(
     r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
     r"bounce=(\d+) active=(\d+)")
@@ -56,7 +58,7 @@ def base_model(data, index, pos, scale, rotation, **params):
     return model
 
 
-def fixture(left_planar):
+def fixture(left_planar, fog=False):
     source = json.loads(
         (audit.ROOT / "resources/tools/axis_mirrors.json").read_text())
     wall = {
@@ -142,11 +144,11 @@ def fixture(left_planar):
         "ENABLE_ENV_AMBIENT": False,
         "ENABLE_TAA": False,
         "ENABLE_BLOOM": False,
-        "ENABLE_FOG": False,
+        "ENABLE_FOG": bool(fog),
         "ENABLE_SHADOWS": False,
         "ENABLE_POINT_SHADOWS": False,
         "ENABLE_SSAO": False,
-        "ENABLE_VOLUME_FOG": False,
+        "ENABLE_VOLUME_FOG": bool(fog),
         "ENABLE_GODRAYS": False,
         "ENABLE_LENS_FLARE": False,
         "ENABLE_DIFFRACTION": False,
@@ -165,6 +167,8 @@ def fixture(left_planar):
     data["camera"] = camera
     data["cameras"] = [{"name": "Camera 1", "description": "", "view": camera}]
     data["models"] = [back, left, right, blue, glass]
+    if fog:
+        data["fogVolume"]["density"] = 0.02
     data["lights"] = []
     data["textures"] = []
     return data
@@ -178,6 +182,10 @@ def read_gxrt(path):
     if channels < 3 or width == 0 or height == 0:
         raise RuntimeError(
             f"{path.name}: invalid {width}x{height}x{channels}")
+    if (width, height) != (WIDTH, HEIGHT):
+        raise RuntimeError(
+            f"{path.name}: extent {width}x{height}, "
+            f"expected {WIDTH}x{HEIGHT}")
     need = 20 + width * height * channels * 4
     if len(raw) != need:
         raise RuntimeError(
@@ -216,9 +224,16 @@ def bright_count(pixels):
     return int((pixels.max(axis=2) > 0.1).sum())
 
 
-def capture(run, tag, left_planar, plane):
+def delta(first, second):
+    difference = np.abs(first - second)
+    return (float(difference.mean()),
+            int((difference.max(axis=2) > 0.001).sum()),
+            float(difference.max()))
+
+
+def capture(run, tag, left_planar, plane, fog=False, extra_env=None):
     preset = run / (tag + ".json")
-    preset.write_text(json.dumps(fixture(left_planar)))
+    preset.write_text(json.dumps(fixture(left_planar, fog)))
     dump = run / tag
     dump.mkdir()
     environment = {
@@ -233,6 +248,8 @@ def capture(run, tag, left_planar, plane):
         "GX_RT_DUMP_DIR": str(dump),
         "GX_RT_DUMP_FRAME": str(FRAME),
     }
+    if extra_env:
+        environment.update(extra_env)
     result = audit.run_scene(
         "--gfx", audit.scene_env(environment, clean=True),
         width=WIDTH, height=HEIGHT, frames=FRAME + 10, shot_frame=FRAME,
@@ -344,6 +361,29 @@ def main():
                 raise RuntimeError(
                     f"planar limit: red delta too small "
                     f"({c0_red} - {limit_red})")
+            #ai: GX-I202 — planar fog is a plane-0-only handoff. The skip hook
+            #    gives the unfogged reference: plane 0 must change, plane 1
+            #    must stay byte-identical.
+            fog0, _ = capture(run, "fog_plane0", True, 0, fog=True)
+            fog0_skip, _ = capture(
+                run, "fog_plane0_skip", True, 0, fog=True,
+                extra_env={"GX_T_FOG_SKIP_PLANAR": "1"})
+            fog1, _ = capture(run, "fog_plane1", True, 1, fog=True)
+            fog1_skip, _ = capture(
+                run, "fog_plane1_skip", True, 1, fog=True,
+                extra_env={"GX_T_FOG_SKIP_PLANAR": "1"})
+            fog0_mean, fog0_pixels, fog0_max = delta(fog0, fog0_skip)
+            fog1_mean, fog1_pixels, fog1_max = delta(fog1, fog1_skip)
+            if fog0_pixels < MIN_FOG_PIXELS or fog0_mean < MIN_FOG_MEAN:
+                raise RuntimeError(
+                    "planar fog: plane 0 did not receive the fog handoff "
+                    f"(mean={fog0_mean:.6f} pixels={fog0_pixels} "
+                    f"max={fog0_max:.6f})")
+            if fog1_max > 0.000001:
+                raise RuntimeError(
+                    "planar fog: plane 1 changed with the plane-0 skip hook "
+                    f"(mean={fog1_mean:.6f} pixels={fog1_pixels} "
+                    f"max={fog1_max:.6f})")
             print(
                 "REFLECTION_LIMIT: PASS "
                 f"planes={limit_planes}/{control_planes} "
@@ -351,7 +391,9 @@ def main():
                 f"blue={l0_blue}/{l1_blue}/{l2_blue} "
                 f"->{c0_blue}/{c1_blue} "
                 f"green={l0_green}/{l1_green}/{l2_green}"
-                f"->{c0_green}/{c1_green}")
+                f"->{c0_green}/{c1_green} "
+                f"fog0={fog0_mean:.6f}/{fog0_pixels}/{fog0_max:.6f} "
+                f"fog1={fog1_mean:.6f}/{fog1_pixels}/{fog1_max:.6f}")
     return 0
 
 
