@@ -390,3 +390,16 @@ Development remains the test/instrumentation lane. The first slice is evidence
 first: a profile/capability inventory plus hardened Default artifact identity
 with a wrong-profile control, then the `--color-code` presentation family as
 the first Core guard. No code, cap or default change yet.
+
+### Profile inventory first slice (2026-12-11)
+
+Implemented as proposed GX-I204: `GX_PROFILE` is an explicit CMake cache
+value (`default`, `core`, `development`) recorded in `gx_build_info.h`, and
+`profiles.toml` seeds the capability manifest (id, tier, profiles, requires,
+sources, cmake targets, entry points, resources, witnesses).
+`make lean-profile-check` validates the manifest against the tree and checks
+the Default artifact's cache, flags, header and embedded revision; a
+synthetic wrong-profile tree is the negative control. The Default caps are
+unchanged (4,194,304 payload / 2,705,000 BSS; 4,194,095 measured, 209 B
+headroom). The Core build directory, sub-cap and `--color-code` guard are the
+next slice.

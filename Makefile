@@ -3011,6 +3011,13 @@ lean-bump-advice: release
 	python3 -m unittest discover -s scripts -p test_lean_bump_advice.py
 	python3 scripts/lean_bump_advice.py --binary build/release/gX_build --tier "$${TIER:-unknown}" --change "$${CHANGE:-the current change}" --semantic
 
+#ai: GX-I204 — report-only profile/capability inventory and Default identity.
+.PHONY: lean-profile-check
+lean-profile-check:
+	@echo "== [gX CI] lean profile identity =="
+	python3 -m unittest discover -s scripts -p test_lean_profile_check.py
+	python3 scripts/lean_profile_check.py --profile default
+
 .PHONY: payload-audit payload-audit-semantic
 payload-audit: release
 	python3 -m unittest discover -s scripts -p test_payload_audit.py

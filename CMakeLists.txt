@@ -5,6 +5,15 @@ set(CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 include(CompilerFlags)
 
+#ai: GX-I204 — explicit build profile. Default is the full Release artifact;
+#   Core is a separate, explicitly selected artifact once its sub-cap is
+#   measured. Development keeps the test/instrumentation lane.
+set(GX_PROFILE "default" CACHE STRING "Build profile (default, core, development)")
+set_property(CACHE GX_PROFILE PROPERTY STRINGS default core development)
+if(NOT GX_PROFILE MATCHES "^(default|core|development)$")
+    message(FATAL_ERROR "GX_PROFILE must be default, core or development")
+endif()
+
 #ai: opt-in compiler runtimes. The capability probes above decide support;
 #   these flags stay off the default build.
 option(GX_SANITIZE "Build gX targets with ASan + UBSan" OFF)
@@ -792,6 +801,7 @@ file(MAKE_DIRECTORY ${GX_BUILD_INFO_DIR})
 add_custom_target(gx_build_info ALL
     COMMAND ${CMAKE_COMMAND}
         -DGX_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+        -DGX_PROFILE=${GX_PROFILE}
         -DGX_OUTPUT=${GX_BUILD_INFO_DIR}/gx_build_info.h
         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake
     COMMENT "Recording gX source revision"
@@ -976,6 +986,13 @@ add_definitions(-DGX_GPU_SKINNING=1)
 if(CMAKE_BUILD_TYPE MATCHES "Release")
     add_definitions(-DGX_LEAN_RELEASE=1)
 endif()
+#ai: GX-I204 — the profile is a build identity for every configuration; the
+#   Core guard uses GX_PROFILE_CORE once the capability pilot lands.
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    "GX_PROFILE=\"${GX_PROFILE}\"")
+if(GX_PROFILE STREQUAL "core")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE GX_PROFILE_CORE=1)
+endif()
 
 # raylib: build from bundled submodule (external/raylib)
 set(GX_RAYLIB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/raylib)
@@ -1051,6 +1068,11 @@ if(GX_USE_ODE)
 endif()
 if(CMAKE_BUILD_TYPE MATCHES "Release")
     target_compile_definitions(gx_engine_core PRIVATE GX_LEAN_RELEASE=1)
+endif()
+target_compile_definitions(gx_engine_core PRIVATE
+    "GX_PROFILE=\"${GX_PROFILE}\"")
+if(GX_PROFILE STREQUAL "core")
+    target_compile_definitions(gx_engine_core PRIVATE GX_PROFILE_CORE=1)
 endif()
 
 #ai: scripting shell include roots — the AngelScript public header, the

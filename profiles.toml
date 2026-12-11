@@ -1,0 +1,159 @@
+# gX build-profile and capability manifest.
+#
+# <!-- [ai: GX-I204] seed inventory; report-only until the Core sub-cap is
+#      measured. Default stays under the existing 4 MiB payload cap. -->
+#
+# A capability is the unit of profile accounting. `tier = "core"` must be in
+# every release profile; optional tiers must not appear in `core`. The
+# checker validates paths, targets, entry points and witnesses against the
+# tree and the built artifact; it never changes caps or baselines.
+
+schema_version = 1
+
+[profile.default]
+build_type = "Release"
+build_dir = "build/release"
+gx_profile = "default"
+lean_release = true
+payload_cap = 4194304
+bss_cap = 2705000
+
+[profile.core]
+build_type = "Release"
+build_dir = "build/core"
+gx_profile = "core"
+lean_release = true
+# No sub-cap until two clean Core builds are measured.
+
+[profile.development]
+build_type = "Debug"
+build_dir = "build"
+gx_profile = "development"
+lean_release = false
+
+[capability.runtime-core]
+tier = "core"
+profiles = ["default", "core", "development"]
+requires = []
+sources = [
+  "src/main.c",
+  "src/main_parse.c",
+  "src/main_load.c",
+  "src/renderer/",
+  "src/rhi/",
+  "src/audio/",
+  "src/camera.c",
+  "src/gui/",
+  "src/scene/",
+  "src/gxmath/",
+  "src/wrappers/",
+  "src/backend/",
+]
+cmake_targets = ["gX_build", "gx_engine_core"]
+entry_points = ["--gfx"]
+resource_paths = ["resources/shader/", "resources/model/"]
+witnesses = ["gfx-scene-audit", "reflection-alignment"]
+
+[capability.native-gui]
+tier = "core"
+profiles = ["default", "core", "development"]
+requires = ["runtime-core"]
+sources = ["src/gui/"]
+cmake_targets = ["gX_build"]
+entry_points = ["--gfx"]
+resource_paths = []
+witnesses = ["gui-check"]
+
+[capability.color-code-codec]
+tier = "core"
+profiles = ["default", "core", "development"]
+requires = []
+sources = [
+  "src/common/color_code.c",
+  "src/common/color_code.h",
+  "src/common/color_code_detect.c",
+  "src/common/color_code_detect.h",
+  "src/common/color_code_tv.c",
+  "src/common/color_code_tv.h",
+]
+cmake_targets = ["gX_build", "gx_engine_core"]
+entry_points = []
+resource_paths = []
+witnesses = ["color-code-check"]
+
+[capability.color-code-present]
+tier = "optional-authoring"
+profiles = ["default", "development"]
+requires = ["color-code-codec"]
+sources = ["src/tools/color_code_present.c"]
+cmake_targets = ["gX_build"]
+entry_points = [
+  "--color-code",
+  "--color-code-tv",
+  "--color-code-ecc",
+  "--color-code-palette",
+  "--color-code-file",
+]
+resource_paths = []
+witnesses = ["color-code-check"]
+
+[capability.imgui-editor]
+tier = "optional-authoring"
+profiles = ["default", "development"]
+requires = ["runtime-core", "native-gui"]
+sources = [
+  "src/tools/imgui/",
+  "src/tools/editor/",
+  "src/tools/editor_host.cpp",
+  "src/tools/editor_host.h",
+  "src/tools/gfx/",
+]
+cmake_targets = ["gX_build"]
+entry_points = ["--gfx-editor"]
+resource_paths = ["resources/tools/"]
+witnesses = ["gfx-layout-analyzer"]
+
+[capability.demo-labs]
+tier = "optional-demo"
+profiles = ["default", "development"]
+requires = ["runtime-core"]
+sources = ["src/renderer/gfx/showcase.c", "src/renderer/gfx/showcase.h"]
+cmake_targets = ["gX_build"]
+entry_points = [
+  "--showcase",
+  "--showcase-minimal",
+  "--showcase-planar",
+  "--showcase-offscreen",
+]
+resource_paths = ["resources/tools/", "resources/model/"]
+witnesses = ["reflection-suite", "offscreen-reflection-check"]
+
+[capability.diagnostics]
+tier = "optional-diagnostics"
+profiles = ["default", "development"]
+requires = ["runtime-core"]
+sources = ["src/renderer/gfx/debug_vis.h"]
+cmake_targets = ["gX_build"]
+entry_points = ["--gfx-profile"]
+resource_paths = []
+witnesses = ["gfx-profile-check"]
+
+[capability.module-host]
+tier = "optional-authoring"
+profiles = ["default", "development"]
+requires = ["runtime-core"]
+sources = ["src/module/"]
+cmake_targets = ["gX_build", "gx_shell"]
+entry_points = ["--module"]
+resource_paths = ["modules/"]
+witnesses = ["module-exports"]
+
+[capability.tests]
+tier = "test"
+profiles = ["development"]
+requires = ["runtime-core", "color-code-codec"]
+sources = ["src/main_tests.c", "src/common/color_code_tests.c"]
+cmake_targets = ["gX_build"]
+entry_points = ["--test-only"]
+resource_paths = []
+witnesses = ["check"]

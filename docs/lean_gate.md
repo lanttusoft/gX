@@ -58,3 +58,29 @@ It never edits caps or the baseline; a bump remains a separate reviewed
 change. The 32 KiB reserve is a planning trigger, not a blocking threshold.
 The first run on `5c1700b` reported `4,194,191 / 4,194,304` payload
 (113 B headroom, `reclaim`) and `2,688,576 / 2,705,000` BSS.
+
+## Profile inventory (evidence-first)
+
+`profiles.toml` is the seed GX-I204 manifest. It names the `default`, `core`
+and `development` profiles plus capabilities with `id`, `tier`, `profiles`,
+`requires`, `sources`, `cmake_targets`, `entry_points`, `resource_paths` and
+`witnesses`. `GX_PROFILE` is a CMake cache value (`default`, `core`,
+`development`) and is written into `gx_build_info.h` as
+`GX_BUILD_PROFILE`.
+
+`make lean-profile-check` runs the display-free contract tests and validates
+the manifest against the tree (paths, targets, entry points, witnesses,
+dependency cycles and profile tiers), then checks the Default artifact:
+
+- `CMakeCache.txt` says `GX_PROFILE=default` and `CMAKE_BUILD_TYPE=Release`;
+- the build flags carry `-DGX_LEAN_RELEASE=1` and `-DGX_PROFILE="default"`;
+- the generated header says `GX_BUILD_PROFILE "default"`;
+- the binary contains the header revision and that revision matches HEAD
+  (a `-dirty` suffix is accepted for a locally modified tree).
+
+The wrong-profile control builds a synthetic `core` cache/header/flags tree
+and requires the checker to reject it. The first Default run reported 9
+capabilities (3 core, 5 optional, 1 test), 31 source paths and 6 resource
+paths, with the existing 4,194,304 payload / 2,705,000 BSS caps and
+`4,194,095` payload (209 B headroom, assessment D). The Core build directory
+and sub-cap remain unmeasured; this slice changes no cap, baseline or default.
