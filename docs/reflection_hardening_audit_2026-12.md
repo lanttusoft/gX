@@ -94,12 +94,20 @@ alone. `reflection-pair-mixed-check` pins the exclusive control and the
 three-plane fallback with no pair history; `ssr-aux-pair-check` adds an
 odd-resize arm that requires `planes=0 enabled=0 valid=0`.
 
-The open follow-up findings are: the exact owner-id comparison can see a
-bilinearly interpolated adjacent ID; the ID-8 source-map publication has an
-early-return path without `gl_FragDepth`; composition/freshness evidence is
-narrower than the contract summary; the diagnostic trace hooks enable on any
-defined value and the owner offset uses unchecked `atoi`; and the planar-fog
-handoff witness is still to be added.
+Two more P2s are fixed. Owner ids are integer labels, so the beauty gate and
+the SSR owner reader now use `texelFetch` on the exact texel instead of a
+bilinear `texture`/`textureLod` sample; an adjacent plane id can no longer
+blend into the compare. The SSR shader now defines `gl_FragDepth = 1.0` as
+the first statement of `main`, and only the committed fallback writes `0.25`,
+so glass/sky/debug early returns cannot inherit the quad's raster depth and
+publish a false ID 8. The source-map gate still reports zero ID 8 outside the
+committed bit, and the owner gates keep their identity, offset-rejection and
+seam arms.
+
+The open follow-up findings are: composition/freshness evidence is narrower
+than the contract summary; the diagnostic trace hooks enable on any defined
+value and the owner offset uses unchecked `atoi`; and the planar-fog handoff
+witness is still to be added.
 
 The pair-history correspondence P2 is witnessed. `mirror-check` now traces the
 counterpart binding and requires A view→B slab→`histA` and B view→A

@@ -76,6 +76,13 @@ class PlanarOwnerGateContract(unittest.TestCase):
         self.assertIn("owner.g * owner.b", self.standard)
         self.assertIn("step(0.5,", self.standard)
         self.assertNotIn("step(1.5,", self.standard)
+        #ai: GX-I202 — owner ids are labels; linear filtering could blend an
+        #    adjacent id into the compare.
+        self.assertIn("texelFetch(planarOwnerMap", self.standard)
+        self.assertNotIn("texture(planarOwnerMap", self.standard)
+        self.assertIn("gX_PlanarOwnerSample", self.ssr)
+        self.assertIn("texelFetch(planarOwnerMap", self.ssr)
+        self.assertNotIn("textureLod(planarOwnerMap", self.ssr)
         self.assertIn("GX_T_PLANAR_OWNER_ID_OFFSET", self.model)
         self.assertIn("GX_T_PLANAR_OWNER_ID_OFFSET", self.gate)
         self.assertIn("flat_offset", self.gate)

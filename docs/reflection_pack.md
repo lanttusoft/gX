@@ -908,6 +908,12 @@ buffer audit plus `GX_DRAW_TARGET_TRACE=1` over `--showcase-planar` and
 requires zero `frame_scope_leak`, zero target-identity mismatches and a nested
 FBO/viewport restore.
 
+Owner ids are integer labels: the beauty ownership gate and the SSR owner
+reader use exact `texelFetch` samples, so a bilinear adjacent-id blend cannot
+enter the compare. The SSR shader defines `gl_FragDepth` on every path and
+writes the committed marker only for a committed terminal fallback; glass,
+sky and debug early returns keep the uncommitted value.
+
 The tagged A/B SSR auxiliary path requires the current committed pair
 (`Mirror_Current`) and binds A's own plane coefficients;
 `GX_T_SSR_AUX_PAIR_LEGACY=1` keeps the old mixed A-color/B-plane control. An

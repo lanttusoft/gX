@@ -69,9 +69,14 @@ class ReflectionSourceMapTests(unittest.TestCase):
     def test_committed_route_is_carried_by_ssr_depth(self):
         #ai: GX-I201 — the SSR pass writes only its own committed bit into the
         #    map depth; the resolve pass reads that bit and never infers ID 8.
+        #ai: GX-I202 — every path must define the route depth before its first
+        #    early return; glass/sky/debug must not inherit the quad depth.
         ssr = (ROOT / "resources/shader/gfx_ssr.frag").read_text()
-        self.assertIn(
-            "gl_FragDepth = fallbackCommitted ? 0.25 : 1.0;", ssr)
+        main = ssr[ssr.index("void main() {"):]
+        self.assertIn("gl_FragDepth = 1.0;", main)
+        self.assertLess(main.index("gl_FragDepth = 1.0;"),
+                        main.index("return;"))
+        self.assertIn("if (fallbackCommitted) gl_FragDepth = 0.25;", ssr)
         self.assertIn("float paletteConfidence = coverage * fresnel * fade", ssr)
         self.assertIn("? vec4(1.00, 0.05, 0.05, 1.0)", ssr)
         draw = (ROOT / "src/renderer/gfx/draw.c").read_text()

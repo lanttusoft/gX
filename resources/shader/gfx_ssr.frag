@@ -904,14 +904,22 @@ vec2 planarSampleUV(vec3 wp) {
     return vec2((ndcA.x + 1.0) * 0.5, (ndcA.y + 1.0) * 0.5);
     }
 
+//ai: GX-I202 — owner ids are integer labels; sample the exact texel so a
+//    bilinearly blended adjacent id cannot enter the ownership compare.
+vec4 gX_PlanarOwnerSample(vec2 screenUv) {
+    ivec2 size = textureSize(planarOwnerMap, 0);
+    ivec2 texel = clamp(ivec2(screenUv * vec2(size)), ivec2(0), size - 1);
+    return texelFetch(planarOwnerMap, texel, 0);
+}
+
 //ai: GX-I168 phase 1 — strict planar ownership for SSR defer/aux. The
 //    screen UV is the same unflipped RT lookup used by depthMap/colorMap.
 float gX_PlanarOwnerAt(vec2 screenUv, float expectedId) {
     if (planarOwnerGate == 0) return 1.0;
     if (hasPlanarOwnerMap == 0) return 0.0;
-    vec4 owner = textureLod(planarOwnerMap, screenUv, 0.0);
+    vec4 owner = gX_PlanarOwnerSample(screenUv);
     float id = floor(owner.r * 255.0 + 0.5);
-    float idMatch = 1.0 - step(1.5, abs(id - expectedId));
+    float idMatch = 1.0 - step(0.5, abs(id - expectedId));
     return idMatch * smoothstep(0.15, 0.55, owner.g * owner.b);
 }
 
@@ -919,7 +927,7 @@ float gX_PlanarOwnerAt(vec2 screenUv, float expectedId) {
 //    must come from the owner map at this pixel, not a draw-time uniform.
 vec3 gX_PlanarOwnerIdConfAlphaAt(vec2 screenUv) {
     if (hasPlanarOwnerMap == 0) return vec3(0.0);
-    vec4 owner = textureLod(planarOwnerMap, screenUv, 0.0);
+    vec4 owner = gX_PlanarOwnerSample(screenUv);
     float id = floor(owner.r * 255.0 + 0.5);
     return vec3(id, smoothstep(0.15, 0.55, owner.g * owner.b), owner.a);
 }
@@ -948,6 +956,10 @@ float gX_SpecularOcclusion(float ao, float NdotV, float roughness) {
 }
 
 void main() {
+    //ai: GX-I202 — define the source-map route depth on every path. Early
+    //    returns (glass, sky, debug) must not inherit the quad's raster
+    //    depth, which the source map would read as a committed fallback.
+    gl_FragDepth = 1.0;
     //opencode: v0.3.8 - derive the world-space view axis from invVP
     {
         vec4 fa4 = invVP * vec4(0.0, 0.0, -1.0, 1.0);
@@ -1885,7 +1897,7 @@ void main() {
     //    depth so the numeric source map can publish ID 8 without inferring
     //    it from confidence or owner data. Radiance and confidence are
     //    untouched; 0.25 is the committed marker, 1.0 is uncommitted.
-    gl_FragDepth = fallbackCommitted ? 0.25 : 1.0;
+    if (fallbackCommitted) gl_FragDepth = 0.25;
     finalColor = vec4(accColor, coverage * fresnel * fade * marginTerm * roughnessFade * waterBlend);
     //opencode: hunt - planar defer (see uniform note): transparent output
     //   lets the forward-planar mirror own plane pixels. Covers hits AND

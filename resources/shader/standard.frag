@@ -1285,8 +1285,12 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
             if (hasPlanarOwnerMap == 0 || planarOwnerId <= 0) {
                 ownerMask = 0.0;
             } else {
-                vec2 ownerUv = gl_FragCoord.xy / resolution;
-                vec4 owner = texture(planarOwnerMap, ownerUv);
+                //ai: GX-I202 — owner ids are integer labels; bilinear
+                //    filtering could blend an adjacent id into the compare.
+                ivec2 ownerSize = textureSize(planarOwnerMap, 0);
+                vec4 owner = texelFetch(planarOwnerMap,
+                    clamp(ivec2(gl_FragCoord.xy), ivec2(0),
+                        ownerSize - 1), 0);
                 float ownerId = floor(owner.r * 255.0 + 0.5);
                 float idMatch = 1.0 - step(0.5,
                     abs(ownerId - float(planarOwnerId)));
