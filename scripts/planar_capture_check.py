@@ -23,6 +23,7 @@ import planar_owner_check as owner
 
 
 OUT = audit.SCRATCH / "planar_capture_check"
+FRAME = owner.FRAME
 BIND_RE = re.compile(
     r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
     r"bounce=(\d+) active=(\d+)")
@@ -233,6 +234,20 @@ def capture_floor(run, tag, ssr, fail):
     return floor_red(image)
 
 
+def inspector_capture(run, tag, fail_plane):
+    extra = {
+        "GX_RT_VIEW": "planar0",
+        "GX_RT_DUMP_DIR": str(run / tag),
+        "GX_RT_DUMP_FRAME": str(FRAME),
+        "GX_RT_DUMP_COUNT": "1",
+    }
+    if fail_plane is not None:
+        extra["GX_T_PLANAR_CAPTURE_FAIL"] = str(fail_plane)
+    owner.capture(run, tag, owner.fixture(), owner=True, coverage=False,
+        extra_env=extra)
+    return sorted((run / tag).glob(f"planar0_{FRAME:06d}.gxrt"))
+
+
 def changed(left, right):
     delta = np.abs(left[..., :3] - right[..., :3])
     return int((delta.max(axis=2) > 0.001).sum()), float(delta.max())
@@ -268,6 +283,17 @@ def main():
     fail0_active = active_planes(fail0_rows)
     if 0 in fail0_active:
         raise RuntimeError("plane 0 stayed active after its capture failed")
+
+    valid_inspector = inspector_capture(run, "inspector_valid", None)
+    if len(valid_inspector) != 1:
+        raise RuntimeError(
+            f"planar inspector did not publish a valid plane 0 dump "
+            f"({len(valid_inspector)} files)")
+    failed_inspector = inspector_capture(run, "inspector_fail0", 0)
+    if failed_inspector:
+        raise RuntimeError(
+            "failed planar capture was still inspectable "
+            f"({len(failed_inspector)} files)")
     if fail0_active != base_active - {0}:
         raise RuntimeError(
             f"plane 0 failure changed other receivers: {sorted(fail0_active)}")
@@ -335,6 +361,7 @@ def main():
           f"base_planes={len(base_active)} "
           f"fail1_planes={len(fail1_active)} fail1_pixels={fail1_pixels} "
           f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels} "
+          f"inspector=1/0 "
           f"floor_red=valid {floor_valid_on}/{floor_valid_off} "
           f"failed {floor_fail_on}/{floor_fail_off} "
           f"resize={resize_w}x{resize_h} same_size=identity "

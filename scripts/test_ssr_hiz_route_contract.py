@@ -75,6 +75,18 @@ class SsrHizRouteContract(unittest.TestCase):
         self.assertIn("secondary_self", self.gate)
         self.assertIn("pinned_self", self.gate)
         self.assertIn("beauty_self_pinned", self.gate)
+        self.assertIn("inspector-valid", self.gate)
+        self.assertIn("inspector-fail", self.gate)
+        self.assertIn("rejected SSR march was still inspectable", self.gate)
+
+    def test_inspectors_require_current_capture_or_march(self):
+        self.assertIn("gfx->ssr.drewThisFrame", self.pipeline)
+        self.assertIn(
+            "gX_RendererGFX_Planar_GetCapture(gfx, plane, &capture)",
+            self.pipeline)
+        self.assertIn("gX_RendererGFX_Planar_GetCapture(gfx,",
+                      self.draw)
+        self.assertIn("sourcePlane, &sourceCapture", self.draw)
 
     def test_build_acceptance_is_current_frame(self):
         for token in ("hizFresh", "hizFrame"):

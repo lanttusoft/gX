@@ -167,6 +167,7 @@ static gX_I1 Pass_On_SsrVis(gX_RendererGFX *gfx)
     return (gfx->common.sceneColorFresh
         && gfx->common.sceneDepthFresh
         && !gfx->viewportGrid.rendering && gfx->state.SHOW_SSR_VISUALIZER
+        && gfx->ssr.drewThisFrame
         && gfx->ssr.map.wrapper.loadingState.loaded);
 }
 //ai: Raw bypasses the optional post chain, but not the in-processing effects
@@ -2038,6 +2039,7 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_I32 channelMode = 0;
     if ((!strcmp((const char *)name, "ssr")
             || !strcmp((const char *)name, "ssrNoTAA"))
+        && gfx->ssr.drewThisFrame
         && gfx->ssr.map.wrapper.loadingState.loaded) {
         srcTex = gfx->ssr.map.wrapper.rt.texture;
         srcTarget = &gfx->ssr.map.wrapper.rt; haveTex = 1;
@@ -2065,12 +2067,9 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             ? &gfx->reflection.planar
             : (plane > 0 && plane < GFX_PLANAR_MAX)
                 ? &gfx->reflection.planarExtra[plane - 1] : NULL;
-        if (target && plane < gfx->reflection.planarCount
-            && gfx->reflection.planarFilled[plane]
-            && gfx->reflection.planarCaptureFrame[plane] == maindata.frameCount
-            && target->wrapper.loadingState.loaded
-            && target->wrapper.rt.texture.id != 0) {
-            srcTex = target->wrapper.rt.texture;
+        gX_RendererGFX_PlanarCapture capture;
+        if (target && gX_RendererGFX_Planar_GetCapture(gfx, plane, &capture)) {
+            srcTex = capture.color;
             srcTarget = &target->wrapper.rt; haveTex = 1;
         }
     } else if (!strcmp((const char *)name, "normal")

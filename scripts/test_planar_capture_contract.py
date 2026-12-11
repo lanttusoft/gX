@@ -86,7 +86,10 @@ class PlanarCaptureContract(unittest.TestCase):
         self.assertIn("SSR_OWNER", self.draw)
         for token in ("floor_fixture", "floor_red", "GX_HDRDUMP_RT",
                       "GX_T_PLANAR_CAPTURE_FAIL", "floor_fail_on",
-                      "FLOOR_MIN_DELTA"):
+                      "FLOOR_MIN_DELTA", "inspector_capture",
+                      "inspector_valid", "inspector_fail0", "GX_RT_VIEW",
+                      "GX_RT_DUMP_FRAME",
+                      "failed planar capture was still inspectable"):
             self.assertIn(token, self.gate)
 
     def test_runtime_target(self):

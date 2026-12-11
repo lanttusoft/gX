@@ -68,6 +68,13 @@ keeps the red wall in the non-planar control. A mutation that excludes planar
 receivers only for plane 0 fails with
 `plane 1 captured a planar wall (44,633 green pixels)`.
 
+Diagnostic freshness is fixed. The planar RT inspector now calls
+`Planar_GetCapture`, so the rejection/generation/depth/extent checks apply;
+`planar-capture-check` reports valid/failed inspector `1/0`. The SSR inspector
+and visualizer require `drewThisFrame`; `ssr-hiz-route` reports inspector
+`1/0`. The explicit planar bounce fill validates the source tuple with
+`Planar_GetCapture` and binds the returned color/MVP.
+
 The rejected-plane SSR finding also exposed a second layer: the model-side
 `receiveSSR` flag can be fixed, but the shader-side global
 `ssrPlanarDefer`/owner path still suppresses on the failed plane. That needs

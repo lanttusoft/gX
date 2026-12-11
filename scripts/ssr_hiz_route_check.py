@@ -311,7 +311,7 @@ def check_routes(run):
     }
 
 
-def build_admission_case(run, tag, extra):
+def build_admission_case(run, tag, extra, inspector_dir=None):
     env = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_FRAMES": "24",
@@ -329,6 +329,11 @@ def build_admission_case(run, tag, extra):
         "GX_CAM_CUT_YAW": "180",
         **(extra or {}),
     }, clean=True)
+    if inspector_dir is not None:
+        env["GX_RT_VIEW"] = "ssr"
+        env["GX_RT_DUMP_DIR"] = str(inspector_dir)
+        env["GX_RT_DUMP_FRAME"] = "20"
+        env["GX_RT_DUMP_COUNT"] = "1"
     result = audit.run_scene("--gfx", env, width=640, height=480,
                              frames=24, fps=None, timeout=180, check=True)
     log = audit.strip_ansi(result.stdout or "")
@@ -376,6 +381,21 @@ def check_build_admission(run):
                     "march-fail: build should stay fresh at frame 20")
         elif build.get(20) != 0:
             raise RuntimeError(f"{tag}: frame 20 build was published")
+    valid_dir = run / "inspector-valid"
+    valid_dir.mkdir()
+    build_admission_case(run, "inspector-valid", {},
+                         inspector_dir=valid_dir)
+    if len(list(valid_dir.glob("ssr_000020.gxrt"))) != 1:
+        raise RuntimeError(
+            "valid SSR inspector did not publish a current-march dump")
+    fail_dir = run / "inspector-fail"
+    fail_dir.mkdir()
+    build_admission_case(
+        run, "inspector-fail", {"GX_T_SSR_MARCH_FAIL_FRAME": "20"},
+        inspector_dir=fail_dir)
+    if list(fail_dir.glob("ssr_000020.gxrt")):
+        raise RuntimeError(
+            "rejected SSR march was still inspectable")
     return len(arms)
 
 
@@ -406,7 +426,7 @@ def checks(out):
     print(f"Hi-Z even levels={len(even)} odd levels={len(odd)} "
           f"isolated_levels={len(isolated)} feedback=exact")
     print(f"SSR build admission arms={admission} skipped/rejected never "
-          f"march or composite")
+          f"march or composite; inspector=1/0")
     print("SSR routes "
           f"geometry={route['geometry']:.4f} sky={route['sky']:.4f} "
           f"env={route['environment']:.4f}")

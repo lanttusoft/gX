@@ -979,7 +979,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "Native Hi-Z min-reduction known answer, fixed-camera SSR route attribution, and current-frame build/march/composite admission with skip, fail-level and march-reject arms."
+description = "Native Hi-Z min-reduction known answer, fixed-camera SSR route attribution, and current-frame build/march/composite admission with skip, fail-level and march-reject arms; the SSR inspector publishes a current accepted march and rejects a failed one (1/0)."
 
 [gate.lighting-model]
 script = "lighting_model_check.py"
@@ -1663,7 +1663,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/planar_capture_check.py", "scripts/test_planar_capture_contract.py", "scripts/planar_owner_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/reflection.h", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/cube.glb"]
-description = "Per-plane failure does not alias plane 0; a rejected floor keeps SSR (resolved target: 126,430 red vs 28,276 without SSR), while a valid planar floor is 129,828/129,828. Diagnostic tier; release remains 212."
+description = "Per-plane failure does not alias plane 0; a rejected floor keeps SSR (resolved target: 126,430 red vs 28,276 without SSR), while a valid planar floor is 129,828/129,828. The planar inspector publishes a valid current capture and rejects a failed one (1/0). Diagnostic tier; release remains 212."
 
 #ai: GX-I201 — single-bounce planar capture inclusion limit. Focused evidence
 #    while the reflection pack hardens; promote into admission/release only

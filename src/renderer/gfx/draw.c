@@ -2953,10 +2953,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                             gX_I32 sourcePlane =
                                 gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
                             if (sourcePlane == bounceIndex) continue;
-                            if (sourcePlane < 0
-                                || sourcePlane >= gfx->reflection.planarCount
-                                || !gfx->reflection.planarFilled[sourcePlane])
-                                continue;
+                            gX_RendererGFX_PlanarCapture sourceCapture;
+                            if (!gX_RendererGFX_Planar_GetCapture(gfx,
+                                    sourcePlane, &sourceCapture)) continue;
+                            (void)sourceCapture;
                         }
                     } else {
                         if (gfx_model_planar_source(gfx, rmodel)
@@ -3079,10 +3079,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                             gX_I32 sourcePlane =
                                 gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
                             if (sourcePlane == bounceIndex) continue;
-                            if (sourcePlane < 0
-                                || sourcePlane >= gfx->reflection.planarCount
-                                || !gfx->reflection.planarFilled[sourcePlane])
-                                continue;
+                            gX_RendererGFX_PlanarCapture sourceCapture;
+                            if (!gX_RendererGFX_Planar_GetCapture(gfx,
+                                    sourcePlane, &sourceCapture)) continue;
+                            (void)sourceCapture;
                         }
                     } else {
                         if (gfx_model_planar_source(gfx, rmodel)
@@ -3347,7 +3347,10 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         && rmodel->params.mirrorPair == 0) {
                         gX_I32 sourcePlane =
                             gX_RendererGFX_Planar_IndexForModel(gfx, rmodel);
-                        if (sourcePlane != bounceIndex) {
+                        gX_RendererGFX_PlanarCapture sourceCapture;
+                        if (sourcePlane != bounceIndex
+                            && gX_RendererGFX_Planar_GetCapture(gfx,
+                                sourcePlane, &sourceCapture)) {
                             gX_F32v3 sourceNormal =
                                 rmodel->params.reflectionNormal;
                             gX_F32 sourceDistance =
@@ -3378,12 +3381,12 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                             if (gfx->shader.locations.reflTexLoc >= 0)
                                 gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
                                     gfx->shader.locations.reflTexLoc,
-                                    gX_RendererGFX_Planar_Texture(gfx, sourcePlane),
+                                    sourceCapture.color,
                                     gX_GFX_TEXUNIT_REFLECTION);
                             if (gfx->shader.locations.reflMVPLoc >= 0)
                                 gX_Shader_SetValue_Matrix(gfx->shader.shader,
                                     gfx->shader.locations.reflMVPLoc,
-                                    gX_RendererGFX_Planar_Mvp(gfx, sourcePlane));
+                                    sourceCapture.mvp);
                         }
                     }
                     gX_Matrix smat = gX_Matrix_Scale(rmodel->params.scale.x, rmodel->params.scale.y, rmodel->params.scale.z);

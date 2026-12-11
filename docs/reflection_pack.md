@@ -267,6 +267,9 @@ tonemap, gamma or dither; the receiver applies the response once.
   SSR traces are evidence, not substitutes for a numeric readback.
 - SSR debug modes 37/38 expose the secondary hit UV and sampled color for the
   pre-SSR provenance witness.
+- Diagnostics read only current tuples: the planar inspector rejects a failed
+  or stale plane, and the SSR inspector/visualizer require a current accepted
+  march.
 - A screenshot alone is not evidence. Gates read linear HDR or native source
   ids, not only tonemapped PNGs.
 
@@ -280,10 +283,11 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `planar-ssr-fallback-check` | committed terminal route and id 8 |
 | `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
+| `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; skipped or rejected marches are not inspectable (`1/0`) |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
 | `mirror-check` | tagged pair response/decay/repeat and current-pair odd-resize consumer validation |
-| `planar-capture-check` (diagnostic) | per-plane rejection does not alias plane 0; a rejected floor keeps SSR on the resolved target (`126,430` vs `28,276`) while a valid floor is `129,828/129,828` |
+| `planar-capture-check` (diagnostic) | per-plane rejection does not alias plane 0; a rejected floor keeps SSR on the resolved target (`126,430` vs `28,276`) while a valid floor is `129,828/129,828`; the planar inspector publishes a valid current capture and rejects a failed one (`1/0`) |
 | `reflection-limit-check` (diagnostic) | per-plane composition: every active plane's native capture contains the non-planar blue object and excludes the planar red/green walls; plane 0's control includes the red wall when non-planar; frame-local depth bindings; a plane-1-only exclusion mutation fails (`44,633` green pixels) |
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (206 vs 0/0 controls) |
 | `reflection-secondary-march-check` (diagnostic) | secondary march exists only at bounce 1 (`35,594` vs `0`), contributes visible radiance (`15,996` changed pixels, mean `0.0840`), samples pre-SSR color at `13,366/13,368` comparable hits (median `0.00037` vs `0.61` for resolved SSR), and does not reconstruct an off-screen marker (red `1,358` vs `0`) |
