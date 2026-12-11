@@ -2998,6 +2998,12 @@ lean:
 	bash scripts/lean_gate.sh build/release/gX_build
 
 #ai: repeatable section/symbol attribution for a built Release payload.
+#ai: GX-I203 — report-only lean bump advice; never edits caps or baseline.
+.PHONY: lean-bump-advice
+lean-bump-advice: release
+	python3 -m unittest discover -s scripts -p test_lean_bump_advice.py
+	python3 scripts/lean_bump_advice.py --binary build/release/gX_build --tier "$${TIER:-unknown}" --change "$${CHANGE:-the current change}" --semantic
+
 .PHONY: payload-audit payload-audit-semantic
 payload-audit: release
 	python3 -m unittest discover -s scripts -p test_payload_audit.py

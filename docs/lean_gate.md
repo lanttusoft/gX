@@ -39,3 +39,22 @@ stub and the other test translation units (`gxmath_tests.c`,
 them (≈78 KB of payload). Development builds keep the full suite for
 `make check`; the Release binary reports the missing suite when `--test-only`
 is requested. Keep new development-only code inside this guard.
+
+## Bump advice (report-only)
+
+`make lean-bump-advice TIER=core CHANGE="..."` (or
+`python3 scripts/lean_bump_advice.py --binary build/release/gX_build --tier ... --semantic`)
+reads `.lean_baseline`, `.lean_budget.json` and the current Release artifact,
+then prints the payload/BSS headroom, semantic attribution and one decision:
+
+- `fit` — the change fits and the 32 KiB planning reserve is intact;
+- `reclaim` — the reserve is low or the growth is unclassified;
+- `profile` — optional authoring/diagnostics/test code belongs outside the
+  default profile;
+- `bump-candidate` — permanent core growth with no automatic reclaim; the tool
+  prints a rationale draft.
+
+It never edits caps or the baseline; a bump remains a separate reviewed
+change. The 32 KiB reserve is a planning trigger, not a blocking threshold.
+The first run on `5c1700b` reported `4,194,191 / 4,194,304` payload
+(113 B headroom, `reclaim`) and `2,688,576 / 2,705,000` BSS.
