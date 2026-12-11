@@ -60,6 +60,14 @@ an off-screen marker red count `1,358` vs `0`. Debug modes 37/38 expose the
 secondary hit UV and sampled color for the provenance comparison; forcing the
 secondary record away from pre-SSR fails at median `0.8486`.
 
+The planar-limit witness is tightened. `reflection-limit-check` now captures
+every active plane (`0/1/2`), checks frame-local `PLANAR_BIND_DEPTH`
+color/depth bindings, requires the non-planar blue object in planes `0/1` and
+the central ROI, excludes the red/green planar walls from every plane, and
+keeps the red wall in the non-planar control. A mutation that excludes planar
+receivers only for plane 0 fails with
+`plane 1 captured a planar wall (44,633 green pixels)`.
+
 The rejected-plane SSR finding also exposed a second layer: the model-side
 `receiveSSR` flag can be fixed, but the shader-side global
 `ssrPlanarDefer`/owner path still suppresses on the failed plane. That needs

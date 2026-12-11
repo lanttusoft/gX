@@ -1676,7 +1676,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/reflection_limit_check.py", "scripts/test_reflection_limit_contract.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/reflection.h", "resources/tools/axis_mirrors.json", "resources/model/checkerboard.glb", "resources/model/primitive/cube.glb", "docs/reflection_pack.md"]
-description = "A planar receiver's current capture contains a non-planar emissive object and excludes a coplanar-visible planar wall; the same wall appears when its planar flag is off. Pins the planar-capture inclusion limit only; SSR supplements it with one visible bounce, so this is not a pack-wide depth bound."
+description = "Per active plane, the current native capture contains the non-planar blue object and excludes the planar red/green walls; plane 0's control includes the red wall when non-planar. Frame-local depth bindings are checked, and a plane-1-only exclusion mutation fails (44,633 green pixels). Diagnostic tier; not a pack-wide depth bound."
 
 #ai: GX-I201 — SSR supplement of a planar reflection on visible content.
 [gate.reflection-ssr-supplement]

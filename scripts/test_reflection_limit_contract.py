@@ -5,8 +5,9 @@
 
 #ai: GX-I201 — the gate pins the planar-capture inclusion limit, not a
 #   pack-wide reflection-depth bound. SSR is a separate screen-space path and
-#   is deliberately not exercised here. Keep the planar0 native dump, the
-#   planar exclusion, and the non-planar control coupled.
+#   is deliberately not exercised here. Keep the per-plane native dumps, the
+#   frame-local depth bindings, the planar exclusion and the non-planar control
+#   coupled.
 
 from pathlib import Path
 import unittest
@@ -35,13 +36,17 @@ class ReflectionLimitContract(unittest.TestCase):
         cls.gates = GATES.read_text()
         cls.makefile = MAKEFILE.read_text()
 
-    def test_gate_has_both_arms_and_the_native_dump(self):
+    def test_gate_has_per_plane_arms_and_native_dumps(self):
         for token in (
-                'GX_RT_VIEW": "planar0"',
+                'GX_RT_VIEW": f"planar{plane}"',
                 '"GX_RT_DUMP_DIR"',
                 '"GX_RT_DUMP_FRAME"',
                 "PLANAR_BIND",
-                "planar limit: planar wall appeared in the capture",
+                "PLANAR_BIND_DEPTH",
+                "planar limit: plane {plane} captured a planar wall",
+                "planar limit: plane {plane} captured a planar wall",
+                "planar limit: plane {plane} capture is empty",
+                "planar limit: blue object outside the central ROI",
                 "non-planar control: wall missing",
                 "planar limit: non-planar object missing",
                 "left_planar",
@@ -49,6 +54,8 @@ class ReflectionLimitContract(unittest.TestCase):
             self.assertIn(token, self.script)
         self.assertIn("axis_mirrors.json", self.script)
         self.assertIn("primitive/cube.glb", self.script)
+        self.assertIn("color_counts", self.script)
+        self.assertIn("blue_centroid", self.script)
 
     def test_planar_inspector_is_current_frame_only(self):
         for token in ("planarCaptureFrame[plane] == maindata.frameCount",

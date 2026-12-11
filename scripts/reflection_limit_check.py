@@ -5,9 +5,11 @@
 
 #ai: GX-I201 reflection-limit witness. The as-built contract says a planar
 #   receiver captures one reflection and excludes every planar receiver from
-#   that color fill. This gate proves both halves: a non-planar emissive object
-#   appears in the capture, while a coplanar-visible planar wall does not, and
-#   the same wall appears when it is no longer planar.
+#   that color fill. This gate proves both halves per active plane: a
+#   non-planar emissive object appears in the capture, while coplanar-visible
+#   planar walls do not, and the same wall appears when it is no longer planar.
+#   Each plane's native dump and frame-local depth binding are checked; the
+#   plane-1-only exclusion mutation must fail.
 """Check the single-bounce planar capture inclusion limit."""
 
 import argparse
@@ -35,6 +37,9 @@ MIN_RED_DELTA = 80
 BIND_RE = re.compile(
     r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
     r"bounce=(\d+) active=(\d+)")
+BIND_DEPTH_RE = re.compile(
+    r"PLANAR_BIND_DEPTH: frame=(\d+) plane=(\d+) pair=(\d+) bounce=(\d+) "
+    r"color=(\d+) depth=(\d+) first=(\d+) legacy=(\d+)")
 MAGIC = b"GXRTF32\x00"
 
 
@@ -72,6 +77,8 @@ def fixture(left_planar):
         "reflectionNormal": [0.0, 0.0, -1.0],
         "reflectionPlaneHeight": -5.0,
         "planarReflectionStrength": 1.0,
+        "albedoTint": rgb((0, 255, 0)),
+        "emissiveColor": rgb((0, 255, 0)),
     })
     left = base_model(source, 2, (-5.0, 1.0, 0.0), (5.0, 1.0, 10.0),
                       (0.0, 0.0, 90.0), **wall)
@@ -82,6 +89,15 @@ def fixture(left_planar):
         "planarReflectionStrength": 1.0,
         "emissiveColor": rgb((255, 0, 0)),
         "albedoTint": rgb((255, 0, 0)),
+    })
+    right = base_model(source, 0, (5.0, 1.0, 0.0), (5.0, 1.0, 10.0),
+                       (0.0, 0.0, -90.0), **wall)
+    right["params"].update({
+        "reflectionNormal": [-1.0, 0.0, 0.0],
+        "reflectionPlaneHeight": -5.0,
+        "planarReflectionStrength": 1.0,
+        "albedoTint": rgb((0, 255, 0)),
+        "emissiveColor": rgb((0, 255, 0)),
     })
     blue = base_model(source, 5, (0.0, 1.5, 2.0), (2.0, 2.0, 2.0),
                       (0.0, 0.0, 0.0), **wall)
@@ -116,8 +132,9 @@ def fixture(left_planar):
     data = copy.deepcopy(source)
     data["name"] = "Reflection limit lab"
     data["description"] = (
-        "Closed mirror wall plus one non-planar emissive object. The left wall "
-        "is planar in the limit arm and non-planar in the control arm.")
+        "Closed mirror room with green back/right walls and a red left wall. "
+        "The blue object is the non-planar control; every plane capture must "
+        "exclude the other planar walls.")
     data["state"].update({
         "ENABLE_PLANAR_REFLECTIONS": True,
         "ENABLE_SSR": False,
@@ -147,7 +164,7 @@ def fixture(left_planar):
     }
     data["camera"] = camera
     data["cameras"] = [{"name": "Camera 1", "description": "", "view": camera}]
-    data["models"] = [back, left, blue, glass]
+    data["models"] = [back, left, right, blue, glass]
     data["lights"] = []
     data["textures"] = []
     return data
@@ -179,10 +196,27 @@ def color_counts(pixels):
     blue = ((pixels[..., 2] > 2.0)
             & (pixels[..., 2] > 3.0 * pixels[..., 0])
             & (pixels[..., 2] > 3.0 * pixels[..., 1]))
-    return int(red.sum()), int(blue.sum())
+    green = ((pixels[..., 1] > 2.0)
+             & (pixels[..., 1] > 3.0 * pixels[..., 0])
+             & (pixels[..., 1] > 3.0 * pixels[..., 2]))
+    return int(red.sum()), int(blue.sum()), int(green.sum())
 
 
-def capture(run, tag, left_planar):
+def blue_centroid(pixels):
+    blue = ((pixels[..., 2] > 2.0)
+            & (pixels[..., 2] > 3.0 * pixels[..., 0])
+            & (pixels[..., 2] > 3.0 * pixels[..., 1]))
+    ys, xs = np.nonzero(blue)
+    if len(xs) == 0:
+        return None
+    return float(xs.mean()), float(ys.mean())
+
+
+def bright_count(pixels):
+    return int((pixels.max(axis=2) > 0.1).sum())
+
+
+def capture(run, tag, left_planar, plane):
     preset = run / (tag + ".json")
     preset.write_text(json.dumps(fixture(left_planar)))
     dump = run / tag
@@ -194,7 +228,8 @@ def capture(run, tag, left_planar):
         "GX_EDITOR_DEFAULT_SCENE": "0",
         "GX_T_PLANAR_CAPTURE_TRACE": "1",
         "GX_T_PLANAR_OWNER": "0",
-        "GX_RT_VIEW": "planar0",
+        "GX_T_PLANAR_BIND_TRACE": "1",
+        "GX_RT_VIEW": f"planar{plane}",
         "GX_RT_DUMP_DIR": str(dump),
         "GX_RT_DUMP_FRAME": str(FRAME),
     }
@@ -212,7 +247,7 @@ def capture(run, tag, left_planar):
         raise RuntimeError(f"{tag}: engine/GL error")
     planes = sorted({int(row[1]) for row in BIND_RE.findall(log)
                      if int(row[2]) == 1 and int(row[5]) == 1})
-    expected = [0, 1] if left_planar else [0]
+    expected = [0, 1, 2] if left_planar else [0, 1]
     if planes != expected:
         raise RuntimeError(
             f"{tag}: planar receivers {planes}, expected {expected}")
@@ -224,10 +259,20 @@ def capture(run, tag, left_planar):
     if any(int(row[2]) != 0 or int(row[5]) != 0 for row in glass_rows):
         raise RuntimeError(
             f"{tag}: refractive planar receiver was active: {glass_rows}")
-    files = sorted(dump.glob(f"planar0_{FRAME:06d}.gxrt"))
+    depth_rows = [row for row in BIND_DEPTH_RE.findall(log)
+                  if int(row[0]) == FRAME and int(row[1]) == plane]
+    if not depth_rows:
+        raise RuntimeError(
+            f"{tag}: no frame-{FRAME} depth binding for plane {plane}")
+    if any(int(row[2]) != 0 or int(row[3]) != 0
+           or int(row[4]) <= 0 or int(row[5]) <= 0
+           for row in depth_rows):
+        raise RuntimeError(
+            f"{tag}: invalid depth binding for plane {plane}: {depth_rows}")
+    files = sorted(dump.glob(f"planar{plane}_{FRAME:06d}.gxrt"))
     if len(files) != 1:
         raise RuntimeError(
-            f"{tag}: planar0 dump missing/stale ({len(files)} files)")
+            f"{tag}: planar{plane} dump missing/stale ({len(files)} files)")
     return read_gxrt(files[0]), planes
 
 
@@ -240,35 +285,73 @@ def main():
     with audit.settings_clean():
         with audit.scratch_run(
                 "reflection_limit_check", root=out, keep=args.keep) as run:
-            limit, limit_planes = capture(run, "planar_limit", True)
-            control, control_planes = capture(run, "nonplanar_control", False)
-            limit_red, limit_blue = color_counts(limit)
-            control_red, control_blue = color_counts(control)
-            if limit_blue < MIN_BLUE:
+            limit0, limit_planes = capture(run, "planar_limit0", True, 0)
+            limit1, _ = capture(run, "planar_limit1", True, 1)
+            limit2, _ = capture(run, "planar_limit2", True, 2)
+            control0, control_planes = capture(
+                run, "nonplanar_control0", False, 0)
+            control1, _ = capture(run, "nonplanar_control1", False, 1)
+            l0_red, l0_blue, l0_green = color_counts(limit0)
+            l1_red, l1_blue, l1_green = color_counts(limit1)
+            l2_red, l2_blue, l2_green = color_counts(limit2)
+            c0_red, c0_blue, c0_green = color_counts(control0)
+            c1_red, c1_blue, c1_green = color_counts(control1)
+            if l0_blue < MIN_BLUE or l1_blue < MIN_BLUE:
                 raise RuntimeError(
-                    f"planar limit: non-planar object missing "
-                    f"({limit_blue} blue pixels)")
-            if limit_red > MAX_PLANE_RED:
+                    "planar limit: non-planar object missing from a plane "
+                    f"({l0_blue}/{l1_blue} blue pixels)")
+            for plane, red, green in ((0, l0_red, l0_green),
+                                      (1, l1_red, l1_green),
+                                      (2, l2_red, l2_green)):
+                if red > MAX_PLANE_RED:
+                    raise RuntimeError(
+                        f"planar limit: plane {plane} captured a planar wall "
+                        f"({red} red pixels)")
+                if green > MAX_PLANE_RED:
+                    raise RuntimeError(
+                        f"planar limit: plane {plane} captured a planar wall "
+                        f"({green} green pixels)")
+            for plane, pixels in ((1, limit1), (2, limit2)):
+                if bright_count(pixels) < MIN_BLUE:
+                    raise RuntimeError(
+                        f"planar limit: plane {plane} capture is empty")
+            centroid = blue_centroid(limit0)
+            if centroid is None:
                 raise RuntimeError(
-                    f"planar limit: planar wall appeared in the capture "
-                    f"({limit_red} red pixels)")
-            if control_blue < MIN_BLUE:
+                    "planar limit: no blue object in plane 0")
+            cx, cy = centroid
+            if not (0.2 * WIDTH <= cx <= 0.8 * WIDTH
+                    and 0.2 * HEIGHT <= cy <= 0.8 * HEIGHT):
+                raise RuntimeError(
+                    f"planar limit: blue object outside the central ROI "
+                    f"({cx:.1f},{cy:.1f})")
+            if c0_blue < MIN_BLUE:
                 raise RuntimeError(
                     f"non-planar control: object missing "
-                    f"({control_blue} blue pixels)")
-            if control_red < MIN_RED:
+                    f"({c0_blue} blue pixels)")
+            if bright_count(control1) < MIN_BLUE:
+                raise RuntimeError("non-planar control: plane 1 is empty")
+            if c0_red < MIN_RED:
                 raise RuntimeError(
                     f"non-planar control: wall missing "
-                    f"({control_red} red pixels)")
-            if control_red - limit_red < MIN_RED_DELTA:
+                    f"({c0_red} red pixels)")
+            if c0_green > MAX_PLANE_RED or c1_green > MAX_PLANE_RED:
+                raise RuntimeError(
+                    "non-planar control: plane captured a planar wall "
+                    f"({c0_green}/{c1_green} green pixels)")
+            limit_red = max(l0_red, l1_red, l2_red)
+            if c0_red - limit_red < MIN_RED_DELTA:
                 raise RuntimeError(
                     f"planar limit: red delta too small "
-                    f"({control_red} - {limit_red})")
+                    f"({c0_red} - {limit_red})")
             print(
                 "REFLECTION_LIMIT: PASS "
                 f"planes={limit_planes}/{control_planes} "
-                f"red={limit_red}->{control_red} "
-                f"blue={limit_blue}/{control_blue}")
+                f"red={l0_red}/{l1_red}/{l2_red}->{c0_red}/{c1_red} "
+                f"blue={l0_blue}/{l1_blue}/{l2_blue} "
+                f"->{c0_blue}/{c1_blue} "
+                f"green={l0_green}/{l1_green}/{l2_green}"
+                f"->{c0_green}/{c1_green}")
     return 0
 
 
