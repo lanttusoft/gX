@@ -74,6 +74,12 @@ confidence (`206/206` alpha > `0.01`), and the pre-SSR wall color (`205/206`
 green at the hit UV); planar-off/object-off controls are `0/0`, bounce-0 is
 `207`, and a rejected march is not inspectable.
 
+The owner-gate P2 is fixed. `standard.frag` requires the exact receiver id
+instead of accepting an adjacent integer; `planar-owner-gate-check` adds a
+test-only `+1` id-offset arm and reports `28,774` changed pixels, while the old
+`1.5` tolerance leaves `0`. The terminal fallback now has an independent
+front-face predicate; flipping it rejects every hit (`26` pixels, mean `0`).
+
 Diagnostic freshness is fixed. The planar RT inspector now calls
 `Planar_GetCapture`, so the rejection/generation/depth/extent checks apply;
 `planar-capture-check` reports valid/failed inspector `1/0`. The SSR inspector
@@ -81,11 +87,9 @@ and visualizer require `drewThisFrame`; `ssr-hiz-route` reports inspector
 `1/0`. The explicit planar bounce fill validates the source tuple with
 `Planar_GetCapture` and binds the returned color/MVP.
 
-The rejected-plane SSR finding also exposed a second layer: the model-side
-`receiveSSR` flag can be fixed, but the shader-side global
-`ssrPlanarDefer`/owner path still suppresses on the failed plane. That needs
-per-plane defer ownership, so the partial change was reverted and the P1
-remains open.
+The rejected-plane SSR finding's second layer — the shader-side global
+`ssrPlanarDefer`/owner path — is fixed by the receiver-owned tuple plus the
+validated `hasPlanarOwner`; see the rejected-plane update below.
 
 Pair B validation is fixed. `gX_RendererGFX_Mirror_Current` requires both
 fresh sides, a current commit, no capture in flight, and targets whose aspect

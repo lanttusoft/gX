@@ -159,6 +159,13 @@ def main():
         raise RuntimeError(
             "flat receiver changed with the owner gate: "
             f"max={flat['max']:.6f} pixels={flat['pixels']}")
+    flat_offset, _ = capture(run, "flat_offset", owner.fixture(), gate=True,
+        extra_env={"GX_T_PLANAR_OWNER_ID_OFFSET": "1"})
+    owner_offset = diff(flat_on, flat_offset)
+    if owner_offset["pixels"] < MIN_CURVED_PIXELS:
+        raise RuntimeError(
+            "adjacent owner id survived the exact gate: "
+            f"pixels={owner_offset['pixels']}")
 
     curved_off, curved_off_log = capture(run, "curved_off",
         curved_fixture(True, False), gate=False)
@@ -325,6 +332,7 @@ def main():
           f"flat=identity curved_control={curved_delta['pixels']}px/"
           f"max{curved_delta['max']:.4f} "
           f"curved_gate=identity explicit=identity "
+          f"owner_offset={owner_offset['pixels']}px "
           f"curved_box={legacy['pixels']}px/max{legacy['max']:.4f} "
           f"curved_ssr=green{green_on:.4f}/{green_off:.4f} "
           f"weight={hit_count}/{miss_count} "

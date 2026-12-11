@@ -2638,9 +2638,15 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gX_Shader_SetValue_Int(shaderProg,
                     rshader->locations.planarOwnerGateLoc,
                     ownerGateActive ? 1 : 0);
-            if (rshader->locations.planarOwnerIdLoc >= 0)
+            if (rshader->locations.planarOwnerIdLoc >= 0) {
+                gX_I32 ownerUpload = ownerId;
+                const gX_I8 *offsetHook = getenv(
+                    "GX_T_PLANAR_OWNER_ID_OFFSET");
+                if (offsetHook && offsetHook[0])
+                    ownerUpload += atoi((const char *)offsetHook);
                 gX_Shader_SetValue_Int(shaderProg,
-                    rshader->locations.planarOwnerIdLoc, ownerId);
+                    rshader->locations.planarOwnerIdLoc, ownerUpload);
+            }
             if (rshader->locations.hasPlanarOwnerMapLoc >= 0)
                 gX_Shader_SetValue_Int(shaderProg,
                     rshader->locations.hasPlanarOwnerMapLoc,

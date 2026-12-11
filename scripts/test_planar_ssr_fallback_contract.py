@@ -58,6 +58,8 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         self.assertIn("gX_PlanarCoverageDepthAt", self.shader)
         self.assertIn("coverageProof", self.shader)
         self.assertIn("abs(covD - hitD) <= 0.0005", self.shader)
+        self.assertIn("fallbackFrontFacing", self.shader)
+        self.assertIn("hitNormalAt(firstMr.hitUV)", self.shader)
         self.assertIn("hitId != originId || planarSsrFallback == 2",
             self.shader)
         self.assertIn("(planarCaptureMask & (1 << originBit)) != 0",

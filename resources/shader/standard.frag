@@ -1288,7 +1288,7 @@ void reflection(inout vec4 color, in vec3 normal, inout Positions pos) {
                 vec2 ownerUv = gl_FragCoord.xy / resolution;
                 vec4 owner = texture(planarOwnerMap, ownerUv);
                 float ownerId = floor(owner.r * 255.0 + 0.5);
-                float idMatch = 1.0 - step(1.5,
+                float idMatch = 1.0 - step(0.5,
                     abs(ownerId - float(planarOwnerId)));
                 ownerMask = idMatch * smoothstep(0.15, 0.55,
                     owner.g * owner.b);

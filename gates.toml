@@ -1651,7 +1651,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/planar_owner_gate_check.py", "scripts/planar_owner_check.py", "scripts/test_planar_owner_gate_contract.py", "src/renderer/gfx/model.c", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "resources/shader/standard.frag", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "resources/model/axis.glb"]
-description = "The owner gate leaves a flat receiver byte-identical, rejects a curved planar impostor and preserves the explicit curved path; the explicit curved path differs from the legacy component-wise box control, keeps the authored SSR tier, records the default saturation plus the normal-weight diagnostic photo-hit/miss split, measures the GPU direction seam in an eroded sphere ROI, tags the explicit curved owner-map pixels, and exercises the opt-in curved-owner terminal fallback."
+description = "The owner gate leaves a flat receiver byte-identical, rejects a curved planar impostor and preserves the explicit curved path; it requires the exact owner id (a +1 adjacent-id mutation changes 28,774 pixels). The explicit curved path differs from the legacy component-wise box control, keeps the authored SSR tier, records the default saturation plus the normal-weight diagnostic photo-hit/miss split, measures the GPU direction seam in an eroded sphere ROI, tags the explicit curved owner-map pixels, and exercises the opt-in curved-owner terminal fallback."
 
 #ai: GX-I168 phase 2 / GX-I201 — validated per-plane capture tuple and the
 #    rejected-plane SSR-survival floor witness.
@@ -1795,7 +1795,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/planar_ssr_fallback_check.py", "scripts/test_planar_ssr_fallback_contract.py", "scripts/planar_owner_check.py", "src/renderer/gfx/load.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/reflection.h", "src/renderer/gfx/constants.h", "src/renderer/gfx/gfx_pipeline.c", "resources/shader/gfx_ssr.frag", "resources/tools/axis_mirrors_ssr.json"]
-description = "An opt-in planar receiver replaces a screen-space hole with one current, different-plane captured receiver; missing owner/capture data, same-plane hits and SSR-off keep the baseline."
+description = "An opt-in planar receiver replaces a screen-space hole with one current, different-plane captured receiver; missing owner/capture data, same-plane hits and SSR-off keep the baseline. The terminal commit has an independent front-face predicate; a flipped-predicate mutation rejects every hit (26 pixels, mean 0)."
 
 #ai: GX-I173 — reflection-system lab fixture coverage.
 [gate.reflection-systems-lab]

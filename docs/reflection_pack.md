@@ -222,7 +222,7 @@ A source is usable only when its whole tuple is current:
 
 - Planar: color, sampleable depth, extent, VP, writer frame and generation.
   Any mismatch means no capture. No plane-0 fallback.
-- Owner gate: receiver plane id plus G*B confidence. Missing/stale owner data
+- Owner gate: exact receiver plane id plus G*B confidence. Missing/stale owner data
   fails closed.
 - SSR: current map and Hi-Z at the expected size.
 - Probes: current generation and a complete six-face bake.
@@ -279,8 +279,8 @@ tonemap, gamma or dither; the receiver applies the response once.
 |---|---|
 | `reflection-independence` | SSR-only, planar-only, both and neither remain distinct |
 | `planar-capture-check` | per-plane failure, no plane-0 substitution, no cross-receiver change |
-| `planar-owner-check` / `planar-owner-gate-check` | owner id/confidence and fail-closed admission |
-| `planar-ssr-fallback-check` | committed terminal route and id 8 |
+| `planar-owner-check` / `planar-owner-gate-check` | exact owner id/confidence and fail-closed admission; a `+1` adjacent-id mutation is rejected (`28,774` changed pixels) |
+| `planar-ssr-fallback-check` | committed terminal route and id 8; independent front-face predicate, and a flipped-predicate mutation fails |
 | `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
 | `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; skipped or rejected marches are not inspectable (`1/0`) |
@@ -333,7 +333,7 @@ as contract unless a change explicitly updates this table.
 | Dynamic cube | One origin, six faces; excludes planar/reflective sources; no recursion. The material cube override is draw-local; a skipped/failed write restores the authored cube instead of retaining the previous capture. | `offscreen-reflection`, six-face audit, `dynamic-origin-check` material trace. |
 | SSR depth | One primary screen-space hit plus one optional secondary march (`maxBounces`, pre-SSR); no temporal reflection history; roughness > 0.85 and missing depth produce no overlay. | `reflect-check`, SSR lanes; `reflection-secondary-march-check` covers the secondary-only, pre-SSR provenance and off-screen-marker controls. |
 | SSR resolution | Map divisor 1/2/4; default 1 unless the preset selects otherwise. | `ssr-prebloom`, source map. |
-| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits rejected. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
+| Terminal fallback | Opt-in, one front-facing terminal hit on a different eligible plane; same-plane/self hits and back-face terminal hits rejected by an independent predicate. | `planar-ssr-fallback-check`; source id 8 is published from the current committed bit when the source map is enabled. |
 | Water | One dedicated receiver; the previous LUT may be accepted by its own contract. | Water reflection/freshness gates. |
 | Transparent/refractive | Forward-owned; not SSR/planar receivers or planar sources; not recursively reflected. The shared `gfx_glass_post_capture` predicate gates SSR, planar reception and planar source admission. | `glass-refraction-check`, `reflection-limit-check` (refractive sphere remains `plane=-1/active=0`), GX-I052/GX-I084 gates. |
 | Source-map forward ids | Model-level; a planar label can coexist with zero per-pixel contribution. | Debt audit; per-pixel truth is a hardening item. |

@@ -1647,8 +1647,16 @@ void main() {
         && originOwner.z > 0.25 && originOwner.z < 0.75;
     bool fallbackOriginOwned = planarOwnedAtUv
         || (originCurved && originOwner.x > 0.5);
+    //ai: GX-I201 — the terminal commit needs its own front-face predicate.
+    //    The generic hit-facing test is bypassed at the shipped -1 threshold.
+    vec3 fallbackHitN = normalize(hitNormalAt(firstMr.hitUV));
+    if (dot(fallbackHitN, cameraPos - firstMr.hitPos) < 0.0)
+        fallbackHitN = -fallbackHitN;
+    bool fallbackFrontFacing = dot(fallbackHitN,
+        normalize(-reflectDir)) > 0.0;
     if (planarSsrFallback > 0 && ssrPlanarDefer == 1 && hasPlanarOwner == 1
-        && !isWater && firstMr.hitType == 1 && fallbackOriginOwned) {
+        && !isWater && firstMr.hitType == 1 && fallbackOriginOwned
+        && fallbackFrontFacing) {
         vec3 hitOwnerFull = gX_PlanarOwnerIdConfAlphaAt(firstMr.hitUV);
         vec2 hitOwner = hitOwnerFull.xy;
         int originId = int(originOwner.x + 0.5);
