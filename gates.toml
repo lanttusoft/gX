@@ -627,8 +627,8 @@ cache = "content"
 mode = "capability"
 requires = ["display"]
 required_for = ["release"]
-inputs = ["scripts/mirror_check.py", "src/renderer/gfx/mirror.c", "src/renderer/gfx/mirror.h", "src/renderer/gfx/model.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/scene.c"]
-description = "mirror audit gate; pair response, decay, repeat and the current-pair odd-resize consumer witness."
+inputs = ["scripts/mirror_check.py", "scripts/test_mirror_history_contract.py", "src/renderer/gfx/mirror.c", "src/renderer/gfx/mirror.h", "src/renderer/gfx/model.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/scene.c"]
+description = "mirror audit gate; pair response, decay, repeat, the current-pair odd-resize consumer witness, and the A->histA/B->histB counterpart mapping with a swapped-mapping control."
 
 [gate.light]
 script = "gfx_light_check.py"

@@ -74,6 +74,12 @@ confidence (`206/206` alpha > `0.01`), and the pre-SSR wall color (`205/206`
 green at the hit UV); planar-off/object-off controls are `0/0`, bounce-0 is
 `207`, and a rejected march is not inspectable.
 
+The pair-history correspondence P2 is witnessed. `mirror-check` now traces the
+counterpart binding and requires A view→B slab→`histA` and B view→A
+slab→`histB`; a test-only swap hook produces the exchanged mapping. The
+existing energy/settle arms cover the one-decayed-prior-image bound, and the
+commit copies fresh A→`histA`, fresh B→`histB`.
+
 The owner-gate P2 is fixed. `standard.frag` requires the exact receiver id
 instead of accepting an adjacent integer; `planar-owner-gate-check` adds a
 test-only `+1` id-offset arm and reports `28,774` changed pixels, while the old

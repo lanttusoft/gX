@@ -84,9 +84,39 @@ def difference(first, second):
 BIND_RE = re.compile(
     r"PLANAR_BIND: path=(\S+) plane=(-?\d+) capture=(\d+) pair=(\d+) "
     r"bounce=(\d+) active=(\d+)")
+HISTORY_RE = re.compile(
+    r"MIRROR_HISTORY: frame=(\d+) capture=(\d+) model=(\d+) "
+    r"other=(\d+) tex=(\d+)")
 GL_ERROR = re.compile(
     r"GL_DEBUG \[HIGH\].*GL_INVALID_OPERATION|"
     r"\bGL_INVALID_OPERATION\b")
+
+
+def history_trace(tag, swap=False):
+    environment = request(True, 40, 0, 0.9)
+    environment["GX_T_MIRROR_HISTORY_TRACE"] = "1"
+    if swap:
+        environment["GX_T_MIRROR_HISTORY_SWAP"] = "1"
+    result = audit.run_scene(
+        "--showcase-minimal", environment, width=1024, height=768,
+        frames=70, shot_frame=40, timeout=180, check=True)
+    log = audit.strip_ansi(result.stdout or "")
+    (OUT / (tag + ".log")).write_text(log)
+    if GL_ERROR.search(log):
+        raise RuntimeError(f"{tag}: GL invalid operation")
+    rows = HISTORY_RE.findall(log)
+    if not rows:
+        raise RuntimeError(f"{tag}: no MIRROR_HISTORY trace")
+    return rows
+
+
+def history_mapping(rows):
+    mapping = {(int(row[1]), int(row[2]), int(row[3])) for row in rows}
+    textures = {int(row[3]): int(row[4]) for row in rows}
+    if len(set(textures.values())) != 2:
+        raise RuntimeError(
+            f"history sides alias one texture: {sorted(textures.items())}")
+    return mapping
 
 
 def pair_trace(tag, resize=None):
@@ -145,6 +175,19 @@ def main():
     even_pair = any(row[3] == "1" for row in even_rows)
     odd_pair = any(row[3] == "1" for row in odd_rows)
     pair_current = even_pair and not odd_pair
+    #ai: GX-I201 — the counterpart must sample its own side's prior capture:
+    #    A view -> B slab -> histA; B view -> A slab -> histB. The swap hook is
+    #    a mutation control and must produce the exchanged mapping.
+    history_map = history_mapping(history_trace("pair_history"))
+    swap_map = history_mapping(history_trace("pair_history_swap", swap=True))
+    expected_history = {(0, 2, 0), (1, 1, 1)}
+    expected_swap = {(0, 2, 1), (1, 1, 0)}
+    if history_map != expected_history:
+        raise RuntimeError(
+            f"pair history mapping wrong: {sorted(history_map)}")
+    if swap_map != expected_swap:
+        raise RuntimeError(
+            f"pair history swap control wrong: {sorted(swap_map)}")
 
     comparisons = {
         "response": difference(values["off"], values["pair"]),
@@ -159,7 +202,9 @@ def main():
         "resolution": [1024, 768],
         "seed": 424242,
         "mirror": {"energy": 0.90, "depth_budget": 1, "planes": 2,
-                   "pair_current": {"even": even_pair, "odd": odd_pair}},
+                   "pair_current": {"even": even_pair, "odd": odd_pair},
+                   "history": {"map": sorted(history_map),
+                               "swap": sorted(swap_map)}},
         "captures": captures,
         "comparisons": comparisons,
         "budgets": {
@@ -196,6 +241,8 @@ def main():
             comparisons[name]["fraction_over_2"], comparisons[name]["max_channel"]))
     print("  repeat max %.1f" % comparisons["repeat"]["max_channel"])
     print("  pair_current even=%d odd=%d" % (even_pair, odd_pair))
+    print("  history A->histA/B->histB=%s swap=%s" % (
+        sorted(history_map), sorted(swap_map)))
     print("  report: %s" % (OUT / "report.json"))
     return 0 if report["pass"] else 1
 

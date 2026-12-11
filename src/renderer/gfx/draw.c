@@ -3307,6 +3307,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     //   only; the solid debug path keeps flat colors.
                     if (gX_RendererGFX_Mirror_IsCounterpart(gfx, rmodel->params.mirrorPair)) {
                         gX_I32 other = (rmodel->params.mirrorPair == 1) ? 1 : 0;
+                        const gX_I8 *swapHook = getenv(
+                            "GX_T_MIRROR_HISTORY_SWAP");
+                        if (swapHook && swapHook[0] == '1') other = 1 - other;
+                        gX_Texture histTex =
+                            gX_RendererGFX_Mirror_HistTex(gfx, other);
                         if (gfx->shader.locations.planarReflectionLoc >= 0)
                             gX_Shader_SetValue_Int(gfx->shader.shader,
                                 gfx->shader.locations.planarReflectionLoc, 1);
@@ -3333,12 +3338,19 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         if (gfx->shader.locations.reflTexLoc >= 0)
                             gX_Shader_SetValue_TextureSlot(gfx->shader.shader,
                                 gfx->shader.locations.reflTexLoc,
-                                gX_RendererGFX_Mirror_HistTex(gfx, other),
+                                histTex,
                                 gX_GFX_TEXUNIT_REFLECTION);
                         if (gfx->shader.locations.reflMVPLoc >= 0)
                             gX_Shader_SetValue_Matrix(gfx->shader.shader,
                                 gfx->shader.locations.reflMVPLoc,
                                 gX_RendererGFX_Mirror_HistMvp(gfx, other));
+                        if (getenv("GX_T_MIRROR_HISTORY_TRACE"))
+                            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                                "MIRROR_HISTORY: frame=%llu capture=%d "
+                                "model=%d other=%d tex=%u",
+                                (unsigned long long)maindata.frameCount,
+                                planeIndex, rmodel->params.mirrorPair, other,
+                                histTex.id);
                     }
                     //ai: bounce pass includes other planar receivers and
                     //    binds their immutable first-bounce target. The

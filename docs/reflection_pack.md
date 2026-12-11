@@ -286,7 +286,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; skipped or rejected marches are not inspectable (`1/0`) |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
-| `mirror-check` | tagged pair response/decay/repeat and current-pair odd-resize consumer validation |
+| `mirror-check` | tagged pair response/decay/repeat, current-pair odd-resize consumer validation, and A view→B slab→histA / B view→A slab→histB correspondence with a swapped-mapping control |
 | `planar-capture-check` (diagnostic) | per-plane rejection does not alias plane 0; a rejected floor keeps SSR on the resolved target (`126,430` vs `28,276`) while a valid floor is `129,828/129,828`; the planar inspector publishes a valid current capture and rejects a failed one (`1/0`) |
 | `reflection-limit-check` (diagnostic) | per-plane composition: every active plane's native capture contains the non-planar blue object and excludes the planar red/green walls; plane 0's control includes the red wall when non-planar; frame-local depth bindings; a plane-1-only exclusion mutation fails (`44,633` green pixels) |
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (`206` green, `206` with alpha > `0.01`, `205/206` matching the pre-SSR wall color at accepted geometry hit UVs in the wall ROI; controls `0/0`, bounce-0 `207`, rejected march not inspectable) |

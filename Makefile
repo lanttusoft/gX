@@ -912,6 +912,7 @@ materials-check: material-maps-check
 #opencode: opt-in two-mirror feedback: settle, buildup, churn, repeat.
 mirror-check: all
 	@echo "== [gX review] deterministic mirror pair =="
+	python3 -m unittest discover -s scripts -p test_mirror_history_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/mirror_check.py
 
 #opencode: GFX effect verification matrix. Requires a live GPU display and is
