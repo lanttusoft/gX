@@ -245,6 +245,11 @@ def create_trials(database, pair_id, count, evaluator, mode, seed,
         second_path = view_dir / ("lens2" + Path(second["path"]).suffix)
         _view_link(first["path"], first_path)
         _view_link(second["path"], second_path)
+        if sha256_file(first_path) != first["sha256"] \
+                or sha256_file(second_path) != second["sha256"]:
+            shutil.rmtree(view_dir, ignore_errors=True)
+            raise OpticianError(
+                f"pair {pair_id} view copy did not match its capture")
         database.execute(
             "INSERT INTO trials(id, pair_id, trial_index, order_ab, "
             "evaluator, mode, view_mode, session, view_dir, created) "
@@ -313,14 +318,25 @@ def wilson(wins, total, z=Z95):
     return (max(0.0, centre - margin), min(1.0, centre + margin))
 
 
-def report_pair(database, pair_id):
+def report_pair(database, pair_id, trial_ids=None):
     pair = database.execute(
         "SELECT * FROM pairs WHERE id = ?", (pair_id,)).fetchone()
     if pair is None:
         raise OpticianError(f"unknown pair {pair_id}")
-    trials = database.execute(
-        "SELECT * FROM trials WHERE pair_id = ? ORDER BY trial_index",
-        (pair_id,)).fetchall()
+    if trial_ids is None:
+        trials = database.execute(
+            "SELECT * FROM trials WHERE pair_id = ? ORDER BY trial_index",
+            (pair_id,)).fetchall()
+    else:
+        identifiers = list(trial_ids)
+        if not identifiers:
+            trials = []
+        else:
+            marks = ",".join("?" for _ in identifiers)
+            trials = database.execute(
+                f"SELECT * FROM trials WHERE pair_id = ? "
+                f"AND id IN ({marks}) ORDER BY trial_index",
+                (pair_id, *identifiers)).fetchall()
     a_wins = b_wins = indifferent = unrecorded = 0
     position1 = position2 = 0
     by_order = {0: {"position1": 0, "position2": 0},

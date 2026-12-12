@@ -110,12 +110,14 @@ open the batch in place or copy that tree too.
 
 `record` requires an explicit non-null `1`/`x`/`2`, validates the whole
 response set first and applies it in one SQLite transaction, so an invalid
-later answer cannot leave earlier verdicts committed. Partial batches are
-allowed and reported as `unrecorded`; `--force` only replaces a recognized
-`optician_batch` output directory. `summary` reads pair/control membership
-from the operator DB, not the editable manifest, and separates normal pairs
-from the identical-pair control. `make optician-batch-check` is the
-display-free gate.
+later answer cannot leave earlier verdicts committed. The exact pair/trial
+inventory is stored in SQLite; a manifest with missing or extra trials is
+rejected rather than summarized. Partial answers are allowed and reported as
+`unrecorded`; `--force` only replaces a directory with the regular
+`.optician_batch` owner marker and matching manifest, never a symlinked
+marker. `summary` reads pair/control membership and labels from the operator
+DB, not the editable manifest, and separates normal pairs from the
+identical-pair control. `make optician-batch-check` is the display-free gate.
 
 ## Statistics
 
@@ -174,7 +176,8 @@ from a real TAA preference.
   mapping. Human evaluator IDs should be pseudonymous. Source captures are
   hash-checked before sealing and copied, not hardlinked, into the view.
 - Do not distribute the spec or operator DB with the evaluator bundle when a
-  supplied seed could replay the order; the default seed is private.
+  supplied seed could replay the order; the default seed is private. The DB
+  also holds the exact batch inventory and control classification.
 - Do not use the harness to certify aesthetic quality or to compare different
   content/cameras.
 - The store lives under `build/`; the harness is Python-only and adds no

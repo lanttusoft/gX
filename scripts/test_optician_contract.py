@@ -10,6 +10,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -129,6 +130,21 @@ class OpticianContract(unittest.TestCase):
             optician.create_trials(
                 self.db, pair_id, 2, "human:test", "human", 6)
         self.assertEqual(Path(rows[0]["lens1"]).read_bytes(), sealed)
+
+    def test_source_change_during_copy_is_rejected(self):
+        pair_id = self._pair()
+        original = self.a.read_bytes()
+        real_copy = optician.shutil.copy2
+
+        def racy(source, target):
+            Path(source).write_bytes(b"changed during copy")
+            real_copy(source, target)
+
+        with mock.patch.object(optician.shutil, "copy2", side_effect=racy):
+            with self.assertRaises(optician.OpticianError):
+                optician.create_trials(
+                    self.db, pair_id, 1, "human:test", "human", 5)
+        self.a.write_bytes(original)
 
     def test_null_choice_is_rejected(self):
         pair_id = self._pair()

@@ -33,6 +33,8 @@ SCHEMA_VERSION = 1
 BATCH_FILE = "batch.json"
 SUMMARY_FILE = "summary.json"
 RECORDED_FILE = "recorded.json"
+OWNER_FILE = ".optician_batch"
+INVENTORY_PREFIX = "batch_inventory:"
 CONTROL_IDENTICAL = "identical"
 GENERATOR = "optician_batch"
 VIDEO_SUFFIXES = optician.VIDEO_SUFFIXES
@@ -154,13 +156,22 @@ def validate_spec(spec):
     }
 
 
-def _owned_batch(path):
+def _owned_batch(out):
+    marker = Path(out) / BATCH_FILE
+    owner = Path(out) / OWNER_FILE
+    if marker.is_symlink() or owner.is_symlink() \
+            or not marker.is_file() or not owner.is_file():
+        return False
     try:
-        payload = json.loads(Path(path).read_text())
+        payload = json.loads(marker.read_text())
+        owner_payload = json.loads(owner.read_text())
     except (OSError, json.JSONDecodeError):
         return False
-    return payload.get("generator") == GENERATOR \
-        and payload.get("schema_version") == SCHEMA_VERSION
+    return isinstance(payload, dict) and isinstance(owner_payload, dict) \
+        and payload.get("generator") == GENERATOR \
+        and payload.get("schema_version") == SCHEMA_VERSION \
+        and owner_payload.get("generator") == GENERATOR \
+        and owner_payload.get("batch_id") == payload.get("batch_id")
 
 
 def _database_path(database):
@@ -190,7 +201,7 @@ def prepare_output(database, spec, out, force):
         if any(out.iterdir()):
             if not force:
                 raise BatchError(f"{out} is not empty; use --force")
-            if not _owned_batch(out / BATCH_FILE):
+            if not _owned_batch(out):
                 raise BatchError(
                     f"refusing to replace unrecognized directory {out}")
             shutil.rmtree(out)
@@ -295,6 +306,68 @@ render();
     (out / "index.html").write_text(page)
 
 
+def _load_inventory(database, batch_id):
+    row = database.execute(
+        "SELECT value FROM meta WHERE key = ?",
+        (INVENTORY_PREFIX + batch_id,)).fetchone()
+    if row is None:
+        raise BatchError(f"missing batch inventory for {batch_id}")
+    try:
+        inventory = json.loads(row["value"])
+    except (TypeError, json.JSONDecodeError) as error:
+        raise BatchError(f"invalid batch inventory for {batch_id}") from error
+    if not isinstance(inventory, dict) \
+            or inventory.get("schema_version") != SCHEMA_VERSION \
+            or inventory.get("batch_id") != batch_id:
+        raise BatchError(f"invalid batch inventory for {batch_id}")
+    return inventory
+
+
+def _validate_manifest(batch, inventory):
+    if not isinstance(batch, dict) or batch.get("batch_id") != inventory["batch_id"]:
+        raise BatchError("batch manifest does not match the operator inventory")
+    for key in ("feature", "evaluator", "mode", "view_mode"):
+        if batch.get(key) != inventory.get(key):
+            raise BatchError(f"batch manifest {key} differs from the inventory")
+    pairs = {}
+    for pair in inventory.get("pairs") or []:
+        if not isinstance(pair, dict) or not isinstance(pair.get("pair_id"), str):
+            raise BatchError("invalid inventory pair")
+        pairs[pair["pair_id"]] = pair
+    trials = {}
+    for trial in inventory.get("trials") or []:
+        if not isinstance(trial, dict) or not isinstance(trial.get("trial_id"), str) \
+                or trial.get("pair_id") not in pairs:
+            raise BatchError("invalid inventory trial")
+        if trial["trial_id"] in trials:
+            raise BatchError("duplicate inventory trial")
+        trials[trial["trial_id"]] = trial
+    manifest_pairs = set()
+    for pair in batch.get("pairs") or []:
+        if not isinstance(pair, dict) or not isinstance(pair.get("pair_id"), str):
+            raise BatchError("invalid batch pair")
+        if pair["pair_id"] in manifest_pairs:
+            raise BatchError("duplicate batch pair")
+        manifest_pairs.add(pair["pair_id"])
+    manifest_trials = {}
+    for trial in batch.get("trials") or []:
+        if not isinstance(trial, dict):
+            raise BatchError("invalid batch trial")
+        trial_id = trial.get("trial_id")
+        pair_id = trial.get("pair_id")
+        if not isinstance(trial_id, str) or pair_id not in manifest_pairs:
+            raise BatchError("invalid batch trial")
+        if trial_id in manifest_trials:
+            raise BatchError("duplicate batch trial")
+        manifest_trials[trial_id] = pair_id
+    if manifest_pairs != set(pairs) or set(manifest_trials) != set(trials):
+        raise BatchError("batch manifest is incomplete or has foreign trials")
+    for trial_id, pair_id in manifest_trials.items():
+        if trials[trial_id]["pair_id"] != pair_id:
+            raise BatchError("batch manifest trial membership differs")
+    return pairs, trials
+
+
 def create_batch(database, spec, out, force=False):
     spec = validate_spec(spec)
     out = prepare_output(database, spec, out, force)
@@ -304,6 +377,8 @@ def create_batch(database, spec, out, force=False):
         "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
         (f"batch_seed:{batch_id}", str(spec["seed"])))
     pair_records = []
+    inventory_pairs = []
+    inventory_trials = []
     trial_records = []
     for index, pair in enumerate(spec["pairs"]):
         context = dict(pair["context"])
@@ -319,7 +394,15 @@ def create_batch(database, spec, out, force=False):
             database, pair_id, spec["trials_per_pair"], spec["evaluator"],
             spec["mode"], spec["seed"] + index, spec["view_mode"])
         pair_records.append({"pair_id": pair_id})
+        inventory_pairs.append({
+            "pair_id": pair_id,
+            "control": pair["control"],
+        })
         for row in rows:
+            inventory_trials.append({
+                "trial_id": row["trial_id"],
+                "pair_id": pair_id,
+            })
             trial_records.append({
                 "trial_id": row["trial_id"],
                 "pair_id": pair_id,
@@ -340,6 +423,20 @@ def create_batch(database, spec, out, force=False):
         "pairs": pair_records,
         "trials": trial_records,
     }
+    inventory = {
+        "schema_version": SCHEMA_VERSION,
+        "batch_id": batch_id,
+        "feature": spec["feature"],
+        "evaluator": spec["evaluator"],
+        "mode": spec["mode"],
+        "view_mode": spec["view_mode"],
+        "pairs": inventory_pairs,
+        "trials": inventory_trials,
+    }
+    database.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+        (INVENTORY_PREFIX + batch_id, json.dumps(inventory)))
+    database.commit()
     (out / BATCH_FILE).write_text(json.dumps(batch, indent=2) + "\n")
     write_html(out, batch)
     prompt_index = {}
@@ -360,6 +457,10 @@ def create_batch(database, spec, out, force=False):
              "confidence": 0.0, "reason": ""}
             for trial in trial_records
         ]
+    }, indent=2) + "\n")
+    (out / OWNER_FILE).write_text(json.dumps({
+        "generator": GENERATOR,
+        "batch_id": batch_id,
     }, indent=2) + "\n")
     (out / "README.md").write_text(f"""# Optician batch {batch_id}
 
@@ -383,7 +484,8 @@ The viewer never shows the sealed A/B order. `x` is a real outcome, not a tie.
 
 def load_batch(path):
     batch = load_json(path)
-    if batch.get("generator") != GENERATOR \
+    if not isinstance(batch, dict) \
+            or batch.get("generator") != GENERATOR \
             or batch.get("schema_version") != SCHEMA_VERSION:
         raise BatchError("unsupported batch manifest")
     if not isinstance(batch.get("pairs"), list) or not batch["pairs"]:
@@ -393,35 +495,13 @@ def load_batch(path):
     return batch
 
 
-def _membership(batch):
-    pairs = set()
-    trials = {}
-    for pair in batch["pairs"]:
-        pair_id = pair.get("pair_id")
-        if not isinstance(pair_id, str) or not pair_id:
-            raise BatchError("batch pair is missing its id")
-        if pair_id in pairs:
-            raise BatchError(f"duplicate batch pair {pair_id}")
-        pairs.add(pair_id)
-    for trial in batch["trials"]:
-        trial_id = trial.get("trial_id")
-        pair_id = trial.get("pair_id")
-        if not isinstance(trial_id, str) or not trial_id:
-            raise BatchError("batch trial is missing its id")
-        if trial_id in trials:
-            raise BatchError(f"duplicate batch trial {trial_id}")
-        if pair_id not in pairs:
-            raise BatchError(f"trial {trial_id} has a foreign pair")
-        trials[trial_id] = pair_id
-    return pairs, trials
-
-
 def record_batch(database, batch, responses):
     if isinstance(responses, dict):
         responses = responses.get("responses")
     if not isinstance(responses, list):
         raise BatchError("responses must be a list")
-    pairs, trials = _membership(batch)
+    inventory = _load_inventory(database, batch["batch_id"])
+    pairs, trials = _validate_manifest(batch, inventory)
     seen = set()
     normalized = []
     for index, item in enumerate(responses):
@@ -456,7 +536,8 @@ def record_batch(database, batch, responses):
         if context.get("batch") != batch["batch_id"]:
             raise BatchError(
                 f"response {index}: trial belongs to another batch")
-        if row["pair_id"] not in pairs or trials[trial_id] != row["pair_id"]:
+        if row["pair_id"] not in pairs \
+                or trials[trial_id]["pair_id"] != row["pair_id"]:
             raise BatchError(f"response {index}: trial membership mismatch")
         if row["choice"] is not None:
             raise BatchError(f"trial {trial_id} is already recorded")
@@ -503,10 +584,10 @@ def _aggregate(reports):
 
 
 def summarize(database, batch):
-    pairs, _trials = _membership(batch)
+    inventory = _load_inventory(database, batch["batch_id"])
+    pairs, trials = _validate_manifest(batch, inventory)
     reports = []
-    for pair in batch["pairs"]:
-        pair_id = pair["pair_id"]
+    for pair_id, pair in pairs.items():
         row = database.execute(
             "SELECT context FROM pairs WHERE id = ?", (pair_id,)).fetchone()
         if row is None:
@@ -514,8 +595,10 @@ def summarize(database, batch):
         context = json.loads(row["context"] or "{}")
         if context.get("batch") != batch["batch_id"]:
             raise BatchError(f"pair {pair_id} belongs to another batch")
-        report = optician.report_pair(database, pair_id)
-        report["control"] = context.get("control")
+        trial_ids = [trial_id for trial_id, trial in trials.items()
+                     if trial["pair_id"] == pair_id]
+        report = optician.report_pair(database, pair_id, trial_ids)
+        report["control"] = pair.get("control")
         report["pair_id"] = pair_id
         reports.append(report)
     controls = [report for report in reports if report["control"]]
@@ -529,10 +612,10 @@ def summarize(database, batch):
             swapped.append(row)
     return {
         "schema_version": SCHEMA_VERSION,
-        "batch_id": batch["batch_id"],
-        "feature": batch["feature"],
-        "evaluator": batch["evaluator"],
-        "mode": batch["mode"],
+        "batch_id": inventory["batch_id"],
+        "feature": inventory["feature"],
+        "evaluator": inventory["evaluator"],
+        "mode": inventory["mode"],
         "pairs": len(reports),
         "trials": len(batch["trials"]),
         "recorded": sum(report["recorded"] for report in reports),

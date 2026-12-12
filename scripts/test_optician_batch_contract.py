@@ -176,6 +176,29 @@ class OpticianBatchContract(unittest.TestCase):
                 self.db, foreign,
                 [{"trial_id": "trial_missing", "choice": "1"}])
 
+    def test_inventory_is_authoritative(self):
+        out = self.root / "batch"
+        batch = optician_batch.create_batch(self.db, self.spec(), out)
+        pair_id = batch["pairs"][0]["pair_id"]
+        extra = optician.create_trials(
+            self.db, pair_id, 2, "synthetic:unit", "synthetic", 99)
+        summary = optician_batch.summarize(self.db, batch)
+        self.assertEqual(summary["unrecorded"], 8)
+        self.assertNotIn(extra[0]["trial_id"], [
+            trial["trial_id"] for trial in batch["trials"]
+        ])
+        truncated = json.loads((out / "batch.json").read_text())
+        truncated["trials"] = truncated["trials"][:-1]
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(self.db, truncated, [])
+        expanded = json.loads((out / "batch.json").read_text())
+        expanded["trials"].append({
+            "trial_id": extra[0]["trial_id"],
+            "pair_id": pair_id,
+        })
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.summarize(self.db, expanded)
+
     def test_force_and_output_safety(self):
         with self.assertRaises(optician_batch.BatchError):
             optician_batch.create_batch(
@@ -191,6 +214,19 @@ class OpticianBatchContract(unittest.TestCase):
             optician_batch.create_batch(
                 self.db, self.spec(), unowned, force=True)
         self.assertTrue((unowned / "sentinel").is_file())
+
+        valid = self.root / "valid"
+        optician_batch.create_batch(self.db, self.spec(), valid)
+        linked = self.root / "linked"
+        linked.mkdir()
+        (linked / "sentinel").write_text("keep")
+        (linked / "batch.json").symlink_to(valid / "batch.json")
+        (linked / ".optician_batch").write_text(
+            (valid / ".optician_batch").read_text())
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.create_batch(
+                self.db, self.spec(), linked, force=True)
+        self.assertTrue((linked / "sentinel").is_file())
 
     def test_negative_cases(self):
         bad = self.spec(control=False)
