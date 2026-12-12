@@ -124,16 +124,18 @@ into the timeline PNG, so the beauty image and the AOVs share a rendered frame.
 grid GIF/MP4 with the recorded cadence. It always validates the bundle: pass
 paths, canonical stems, channel counts, frame suffixes, frame cadence,
 `source`/`beauty_source`, forced rendering metadata and the exact dump
-inventory. A missing, extra, frozen or mismatched pass fails; legacy manifests
-with no pass maps remain supported.
+inventory. `validate_capture` also compares every beauty PNG against its
+postfx dump, so `--validate-only` cannot accept a stale or mismatched PNG. A
+missing, extra, frozen or mismatched pass fails; legacy manifests with no pass
+maps remain supported.
 
 `make aov-timeline-check` proves the end-to-end path: 8 frames at 640x480 and
 30 fps, 24 AOV dumps plus 8 postfx dumps, a 960x720
 `linear_color,normal,depth,text` grid, GIF delays of 3 cs, and a decoded MP4
-with the same 8 frames/duration. It checks postfx spatial/temporal freshness,
-consecutive AOV deltas, a stride-2 capture, a frozen-normal negative and a
-frozen postfx/PNG negative. This is a real multi-frame timeline, not a still
-bundle.
+with the same 8 frames/duration. It checks per-channel postfx spatial/temporal
+freshness, consecutive AOV deltas, a stride-2 capture, a frozen-normal
+negative, a frozen postfx/PNG negative and a uniform postfx/PNG negative. This
+is a real multi-frame timeline, not a still bundle.
 
 Still open: the interactive display witness, cell spans, and the optional
 velocity/roughness/owner passes.

@@ -326,7 +326,7 @@ static gX_I0 temporal_CaptureFrame(const gX_I8 *directory, gX_U64 start)
     if (!exported)
     {
         fprintf(s_temporalManifest,
-            "%s{\"index\": %llu, \"error\": \"export_failed\"}",
+            "%s{\"index\": %llu, \"error\": \"export_failed\"}\n]\n}\n",
             s_temporalIndex ? ",\n" : "",
             (unsigned long long)s_temporalIndex);
         fclose(s_temporalManifest);

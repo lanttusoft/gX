@@ -498,7 +498,8 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
 //    while dumping the same frame's color, depth and shading normal.
 static gX_I0 Pass_Dump_AovBundle(gX_RendererGFX *gfx)
 {
-    if (!getenv("GX_T_AOV_DUMP")) return;
+    const gX_I8 *hook = getenv("GX_T_AOV_DUMP");
+    if (!hook || !hook[0] || hook[0] == '0') return;
     Pass_Dump_RtViewTarget("aov_color",
         &gfx->bloom.hdrScene.wrapper.rt, 0);
     Pass_Dump_RtViewTarget("aov_depth",
@@ -2721,7 +2722,7 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
     //ai: GX-I207 — AOV temporal beauty requires a successful presentation;
     //    diagnostic postfx users may still inspect a failed/cleared canvas.
     const gX_I8 *aovHook = getenv("GX_T_AOV_DUMP");
-    gX_I1 aovBeauty = aovHook && aovHook[0] != '0';
+    gX_I1 aovBeauty = aovHook && aovHook[0] && aovHook[0] != '0';
     if (getenv("GX_T_POSTFX_DUMP")
         && (!aovBeauty || gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY))
         Pass_Dump_RtViewTarget((const gX_I8 *)"postfx",

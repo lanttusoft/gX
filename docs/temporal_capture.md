@@ -190,18 +190,21 @@ a `passes` map and the manifest gains `passes.names/channels/encoding/rendering`
 `pass_bundle.py sequence` reads those paths directly and composes a 2×2
 `linear_color,normal,depth,text` grid with the recorded sim/wall/`dt` and camera
 pose. It always runs the pass-bundle validator; legacy manifests with no pass
-maps remain supported, while a frame pass map without bundle metadata is
-rejected. `--aov` forces `GX_T_SSR=1` and `GX_SSR_NORMALS=1`; the manifest
+maps remain supported, while a frame pass map or a `postfx` beauty declaration
+without bundle metadata is rejected. `validate_capture` (including
+`--validate-only`) compares every beauty PNG against its postfx dump, so a
+stale/wrong PNG cannot pass standalone validation. `--aov` forces `GX_T_SSR=1` and `GX_SSR_NORMALS=1`; the manifest
 records that rendering configuration, so the beauty image is not an SSR-off
 capture.
 
 `make aov-timeline-check` captures eight frames at 640x480/30 fps, validates
 all 24 AOV dumps plus the postfx dumps, ties every beauty PNG pixel-exactly
-to its postfx frame, requires postfx spatial variation and consecutive change,
-checks that consecutive AOV passes actually change, composes a 960x720 grid
-GIF/MP4 with 3 cs delays, validates the decoded video and runs a stride-2
-capture (`frames=4`, `every=2`) to prove exact frame selection and sample `dt`.
-It also freezes one normal frame and one postfx/PNG pair as negative controls.
+to its postfx frame, requires per-channel postfx spatial variation and
+consecutive change, checks that consecutive AOV passes actually change,
+composes a 960x720 grid GIF/MP4 with 3 cs delays, validates the decoded video
+and runs a stride-2 capture (`frames=4`, `every=2`) to prove exact frame
+selection and sample `dt`. It freezes one normal frame, one postfx/PNG pair and
+one uniform-color postfx/PNG pair as negative controls.
 Capture requests are bounded to `start >= 1`, `1..600` frames and `1..60`
 stride. No
 engine payload change; the dump code is inside `#ifndef GX_LEAN_RELEASE`.

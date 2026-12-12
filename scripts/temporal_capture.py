@@ -19,8 +19,9 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 import audit_common as audit
 
@@ -126,6 +127,9 @@ def validate_pass_bundle(out, manifest):
             if frame.get("passes") is not None:
                 raise CaptureError(
                     f"frame {index}: passes without bundle metadata")
+        if manifest.get("source") == "postfx" \
+                or manifest.get("beauty_source") == "postfx":
+            raise CaptureError("postfx beauty requires pass bundle metadata")
         return [], 0
     if not isinstance(passes, dict):
         raise CaptureError("passes must be an object")
@@ -210,13 +214,40 @@ def validate_pass_bundle(out, manifest):
     return names, len(frames) * len(names)
 
 
+def validate_beauty_png(out, manifest):
+    if manifest.get("beauty_source") != "postfx":
+        return 0
+    import pass_bundle
+    for index, frame in enumerate(manifest.get("frames") or []):
+        postfx = safe_path(
+            out, f"passes/postfx_{frame['frame']:06d}.gxrt", "postfx")
+        expected = pass_bundle.gxrt_to_image(postfx, "postfx")
+        saved = safe_path(out, frame.get("path"), "beauty")
+        try:
+            with Image.open(saved) as image:
+                if image.size != expected.size:
+                    raise CaptureError(
+                        f"frame {index}: beauty extent {image.size} != "
+                        f"{expected.size}")
+                difference = ImageChops.difference(
+                    image.convert("RGB"), expected.convert("RGB"))
+                if difference.getbbox() is not None:
+                    raise CaptureError(
+                        f"frame {index}: beauty PNG is not the postfx frame")
+        except OSError as error:
+            raise CaptureError(
+                f"frame {index}: unreadable beauty PNG: {error}") from error
+        finally:
+            expected.close()
+    return len(manifest["frames"])
+
+
 def attach_passes(out, manifest):
     out = Path(out)
     import pass_bundle
     names = list(AOV_PASSES)
     channels = {name: spec[1] for name, spec in AOV_PASSES.items()}
-    staged = out / ".staged"
-    staged.mkdir(parents=True, exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=".staged_", dir=out))
     images = []
     for index, frame in enumerate(manifest["frames"]):
         files = {}
@@ -246,12 +277,11 @@ def attach_passes(out, manifest):
         "rendering": {"ssr": 1, "ssr_normals": 1},
     }
     validate_pass_bundle(out, manifest)
-    for temporary, final in images:
-        os.replace(temporary, final)
     try:
-        staged.rmdir()
-    except OSError:
-        pass
+        for temporary, final in images:
+            os.replace(temporary, final)
+    finally:
+        shutil.rmtree(staged, ignore_errors=True)
     temporary = out / (MANIFEST + ".tmp")
     temporary.write_text(json.dumps(manifest, indent=2) + "\n")
     os.replace(temporary, out / MANIFEST)
@@ -348,6 +378,7 @@ def validate_capture(out, manifest):
             raise CaptureError(f"frame {index}: invalid camera projection")
         camera_positions.append(tuple(camera["position"]))
     pass_names, pass_files = validate_pass_bundle(out, manifest)
+    validate_beauty_png(out, manifest)
     moved = sum(1 for index in range(1, len(camera_positions))
                 if camera_positions[index] != camera_positions[0])
     return {

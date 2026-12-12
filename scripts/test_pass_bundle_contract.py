@@ -228,6 +228,18 @@ class PassBundleContract(unittest.TestCase):
                 self.assertGreater(image.getpixel((10, 10))[0], 150)
                 self.assertGreater(image.getpixel((74, 10))[1], 100)
                 self.assertGreater(image.getpixel((10, 74))[0], 200)
+            bypass = json.loads(manifest.read_text())
+            del bypass["passes"]
+            bypass_path = root / "bypass.json"
+            bypass_path.write_text(json.dumps(bypass))
+            result = pass_bundle.main([
+                "sequence", "--grid", "2x2",
+                "--cells", "linear_color,normal,depth,text",
+                "--manifest", str(bypass_path),
+                "--out", str(root / "bypass_out"),
+                "--cell-width", "64", "--cell-height", "64",
+                "--no-labels", "--no-video"])
+            self.assertEqual(result, 1)
 
     def test_sequence_propagates_video_failure(self):
         with tempfile.TemporaryDirectory(

@@ -1806,7 +1806,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/aov_timeline_check.py", "scripts/temporal_capture.py", "scripts/pass_bundle.py", "scripts/test_aov_timeline_contract.py", "scripts/test_temporal_capture_contract.py", "scripts/test_pass_bundle_contract.py", "src/main_update.c", "src/renderer/gfx/gfx_pipeline.c", "docs/temporal_capture.md", "docs/pass_bundles.md"]
-description = "One temporal capture run writes 8 beauty frames plus 24 color/normal/depth GXRT dumps and 8 postfx dumps with real sim/wall/dt and camera pose; the beauty PNG is tied to its postfx frame, consecutive passes must change, pass paths/inventory are strict, and pass_bundle composes a 960x720 2×2 grid GIF/MP4 with 3 cs delays and the recorded cadence. The decoded video, a stride-2 capture and a frozen-normal negative are checked. Diagnostic tier; release remains 212."
+description = "One temporal capture run writes 8 beauty frames plus 24 color/normal/depth GXRT dumps and 8 postfx dumps with real sim/wall/dt and camera pose; the beauty PNG is tied to its postfx frame, consecutive passes must change, pass paths/inventory are strict, and pass_bundle composes a 960x720 2×2 grid GIF/MP4 with 3 cs delays and the recorded cadence. The decoded video, a stride-2 capture, a frozen-normal negative and frozen/uniform postfx negatives are checked. Diagnostic tier; release remains 212."
 
 #ai: GX-I176 C06 — planar capture wrapper scope balance.
 [gate.planar-scope]

@@ -67,7 +67,8 @@ class TemporalCaptureContract(unittest.TestCase):
                       "capture.json", "camera.render3D",
                       "gX_FrameTime_Get", "maindata.loop = false"):
             self.assertIn(token, self.main_update)
-        for token in ("GX_T_AOV_DUMP", "GX_T_POSTFX_DUMP", "aov_color",
+        for token in ("GX_T_AOV_DUMP", "GX_T_POSTFX_DUMP",
+                      "GX_GFX_PRESENT_BEAUTY", "aov_color",
                       "aov_normal", "aov_depth", "GX_RT_DUMP_EVERY",
                       "Pass_Dump_AovBundle", "#ifndef GX_LEAN_RELEASE"):
             self.assertIn(token, self.gfx_pipeline)
@@ -205,6 +206,13 @@ class TemporalCaptureContract(unittest.TestCase):
             self.assertEqual(result["passes"],
                              ["linear_color", "normal", "depth"])
             self.assertEqual(result["pass_files"], 6)
+
+            beauty = out / manifest["frames"][0]["path"]
+            original = beauty.read_bytes()
+            Image.new("RGB", (2, 2), (255, 0, 0)).save(beauty)
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, manifest)
+            beauty.write_bytes(original)
 
             bad = copy.deepcopy(manifest)
             bad["frames"][0]["passes"]["normal"] = \

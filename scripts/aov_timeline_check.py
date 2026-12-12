@@ -12,6 +12,7 @@
 import argparse
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -85,8 +86,11 @@ def validate_passes(out, manifest):
         postfx = pass_bundle.gxrt_to_image(
             out / f"passes/postfx_{frame['frame']:06d}.gxrt", "postfx")
         postfx_pixels = np.asarray(postfx.convert("RGB"), dtype=np.float32)
-        require(float(postfx_pixels.std()) >= 1.0,
-                f"frame {frame['frame']}: postfx is flat")
+        spatial = [float(postfx_pixels[:, :, channel].std())
+                   for channel in range(3)]
+        require(max(spatial) >= 1.0,
+                f"frame {frame['frame']}: postfx is spatially flat "
+                f"{spatial}")
         if previous_postfx is not None:
             postfx_delta = float(np.abs(
                 postfx_pixels - previous_postfx).mean())
@@ -257,6 +261,29 @@ def validate_frozen_postfx(out, manifest):
         image_path.write_bytes(png_original)
 
 
+def validate_uniform_postfx(out, manifest):
+    frame = manifest["frames"][0]
+    postfx = out / f"passes/postfx_{frame['frame']:06d}.gxrt"
+    image_path = out / frame["path"]
+    postfx_original = postfx.read_bytes()
+    png_original = image_path.read_bytes()
+    pixels = np.zeros((HEIGHT, WIDTH, 4), dtype="<f4")
+    pixels[..., 0] = 1.0
+    pixels[..., 3] = 1.0
+    header = struct.pack("<8sIII", b"GXRTF32\x00",
+                         WIDTH, HEIGHT, 4)
+    try:
+        postfx.write_bytes(header + pixels.tobytes())
+        image = pass_bundle.gxrt_to_image(postfx, "postfx")
+        image.save(image_path)
+        image.close()
+        return expect_failure(
+            "uniform postfx", lambda: validate_passes(out, manifest))
+    finally:
+        postfx.write_bytes(postfx_original)
+        image_path.write_bytes(png_original)
+
+
 def validate_stride(run):
     stride_args = capture_arguments(run / "stride")
     stride_args.frames = 4
@@ -327,6 +354,7 @@ def main():
             video = validate_video(grid_out, grid, grid_manifest)
             negatives = validate_frozen_control(out, manifest)
             negatives += validate_frozen_postfx(out, manifest)
+            negatives += validate_uniform_postfx(out, manifest)
             stride = validate_stride(run)
             print(
                 "AOV_TIMELINE_CHECK: PASS "
