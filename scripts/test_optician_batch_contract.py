@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I206 — display-free controls for the optician batch: sealed creation,
+#   offline HTML without A/B/order leakage, balanced trials, identical-pair
+#   control, response recording, summary statistics and negative cases.
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+import optician
+import optician_batch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+GATES = ROOT / "gates.toml"
+MAKEFILE = ROOT / "Makefile"
+DOC = ROOT / "docs/preference_harness.md"
+
+
+class OpticianBatchContract(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="optician_batch_", dir="/tmp/opencode")
+        self.root = Path(self.temporary.name)
+        self.db_path = self.root / "optician.sqlite"
+        self.db = optician.connect(self.db_path)
+        self.a = self.root / "a.png"
+        self.b = self.root / "b.png"
+        self.same = self.root / "same.png"
+        Image.new("RGB", (8, 8), (220, 30, 30)).save(self.a)
+        Image.new("RGB", (8, 8), (30, 30, 220)).save(self.b)
+        Image.new("RGB", (8, 8), (30, 180, 30)).save(self.same)
+
+    def tearDown(self):
+        self.db.close()
+        self.temporary.cleanup()
+
+    def spec(self, control=True):
+        pairs = [{
+            "a": str(self.a), "b": str(self.b),
+            "a_variant": "on", "b_variant": "off",
+            "context": {"scene": "unit", "fps": 30},
+        }]
+        if control:
+            pairs.append({
+                "a": str(self.same), "b": str(self.same),
+                "a_variant": "same", "b_variant": "same",
+                "control": "identical",
+                "context": {"scene": "unit", "fps": 30},
+            })
+        return {
+            "feature": "taa",
+            "trials_per_pair": 4,
+            "evaluator": "synthetic:unit",
+            "mode": "synthetic",
+            "seed": 7,
+            "pairs": pairs,
+        }
+
+    def test_create_is_sealed_and_balanced(self):
+        out = self.root / "batch"
+        batch = optician_batch.create_batch(self.db, self.spec(), out)
+        self.assertEqual(len(batch["pairs"]), 2)
+        self.assertEqual(len(batch["trials"]), 8)
+        self.assertEqual(batch["pairs"][1]["control"], "identical")
+        text = (out / "batch.json").read_text()
+        for token in ("order_ab", "a_variant", "b_variant",
+                      str(self.a), str(self.b)):
+            self.assertNotIn(token, text)
+        page = (out / "index.html").read_text()
+        for token in ("order_ab", "a_variant", "b_variant",
+                      str(self.a), str(self.b)):
+            self.assertNotIn(token, page)
+        for trial in batch["trials"]:
+            self.assertIn(trial["trial_id"], page)
+            self.assertTrue(Path(trial["lens1"]).is_file())
+            self.assertTrue(Path(trial["lens2"]).is_file())
+            self.assertFalse(Path(trial["lens1"]).is_symlink())
+            self.assertFalse(Path(trial["lens2"]).is_symlink())
+            self.assertTrue(
+                (out / "prompts" / trial["trial_id"] / "prompt.md").is_file())
+        for pair in batch["pairs"]:
+            orders = [row["order_ab"] for row in self.db.execute(
+                "SELECT order_ab FROM trials WHERE pair_id = ?",
+                (pair["pair_id"],)).fetchall()]
+            self.assertEqual(orders.count(1), 2)
+            self.assertEqual(orders.count(0), 2)
+        self.assertTrue((out / "responses.example.json").is_file())
+        self.assertTrue((out / "agent_index.json").is_file())
+        self.assertTrue((out / "README.md").is_file())
+
+    def responses(self, batch):
+        result = []
+        for trial in batch["trials"]:
+            pair = batch["pairs"][trial["pair_index"]]
+            order = self.db.execute(
+                "SELECT order_ab FROM trials WHERE id = ?",
+                (trial["trial_id"],)).fetchone()[0]
+            if pair["control"] == "identical":
+                choice = "x"
+            else:
+                choice = "1" if order == 1 else "2"
+            result.append({
+                "trial_id": trial["trial_id"],
+                "choice": choice,
+                "confidence": 0.9,
+                "reason": "synthetic",
+            })
+        return {"responses": result}
+
+    def test_record_and_summary(self):
+        out = self.root / "batch"
+        batch = optician_batch.create_batch(self.db, self.spec(), out)
+        count = optician_batch.record_batch(
+            self.db, batch, self.responses(batch))
+        self.assertEqual(count, 8)
+        summary = optician_batch.summarize(self.db, batch)
+        self.assertEqual(summary["recorded"], 8)
+        self.assertEqual(summary["unrecorded"], 0)
+        self.assertEqual(summary["noncontrol"]["a_wins"], 4)
+        self.assertEqual(summary["noncontrol"]["b_wins"], 0)
+        self.assertEqual(summary["noncontrol"]["a_preference"], 1.0)
+        self.assertEqual(summary["noncontrol"]["position1"], 2)
+        self.assertEqual(summary["noncontrol"]["position2"], 2)
+        self.assertEqual(summary["control_aggregate"]["no_difference"], 4)
+        self.assertEqual(summary["controls"][0]["a_wins"], 0)
+        self.assertEqual(len(summary["swapped_order"]), 2)
+        self.assertTrue(all(item["consistent"]
+                            for item in summary["swapped_order"]))
+        written = out / "summary.json"
+        written.write_text(json.dumps(summary, indent=2) + "\n")
+        self.assertEqual(json.loads(written.read_text())["batch_id"],
+                         batch["batch_id"])
+
+    def test_negative_cases(self):
+        bad = self.spec(control=False)
+        bad["pairs"].append({
+            "a": str(self.a), "b": str(self.b),
+            "control": "identical", "context": {"scene": "unit"},
+        })
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.create_batch(self.db, bad, self.root / "bad")
+
+        out = self.root / "batch"
+        batch = optician_batch.create_batch(self.db, self.spec(), out)
+        trial = batch["trials"][0]["trial_id"]
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(
+                self.db, batch, [{"trial_id": "trial_missing", "choice": "1"}])
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(
+                self.db, batch, [{"trial_id": trial, "choice": "1"},
+                                 {"trial_id": trial, "choice": "2"}])
+        optician_batch.record_batch(
+            self.db, batch, [{"trial_id": trial, "choice": "1"}])
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(
+                self.db, batch, [{"trial_id": trial, "choice": "2"}])
+        try:
+            (out / "index.html").write_text("existing")
+            optician_batch.create_batch(self.db, self.spec(), out)
+        except optician_batch.BatchError:
+            pass
+        else:
+            raise AssertionError("non-empty batch directory was reused")
+
+    def test_gate_and_docs_registered(self):
+        self.assertIn("[gate.optician-batch]", GATES.read_text())
+        self.assertIn("optician-batch-check", MAKEFILE.read_text())
+        doc = DOC.read_text()
+        self.assertIn("optician_batch.py", doc)
+        self.assertIn("identical", doc.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

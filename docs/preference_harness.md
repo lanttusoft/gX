@@ -3,10 +3,10 @@
 <!-- [ai: GX-I206] first slice; preference evidence only, never a default
      change or a quality certificate. -->
 
-Status: **partial** (first slice implemented 2026-12-12). The optician records
-blind pairwise preference trials and exposes statistics/correlations over the
-trial store. It does not replace the numeric gates, the oracle, or human
-review.
+Status: **partial** (first slice and batch viewer implemented 2026-12-12).
+The optician records blind pairwise preference trials and exposes
+statistics/correlations over the trial store. It does not replace the numeric
+gates, the oracle, or human review.
 
 ## Why
 
@@ -63,6 +63,49 @@ python3 scripts/optician.py --db build/optician/optician.sqlite \
 `agent-prompt` writes a prompt and JSON schema with only the lens paths and
 the allowed `1/x/2` choices; it never includes `order_ab`.
 
+## Batch workflow
+
+`scripts/optician_batch.py` wraps the store for a multi-pair session. A spec
+creates a normal pair plus an identical-pair control:
+
+```json
+{
+  "feature": "taa",
+  "trials_per_pair": 4,
+  "evaluator": "human:local",
+  "mode": "human",
+  "seed": 1337,
+  "pairs": [
+    {"a": "taa_on.mp4", "b": "taa_off.mp4",
+     "a_variant": "on", "b_variant": "off",
+     "context": {"scene": "showcase"}},
+    {"a": "taa_on.mp4", "b": "taa_on.mp4",
+     "control": "identical",
+     "context": {"scene": "showcase"}}
+  ]
+}
+```
+
+```bash
+python3 scripts/optician_batch.py --db build/optician/optician.sqlite \
+  create --spec batch.json --out build/optician/batch_taa
+
+python3 scripts/optician_batch.py --db build/optician/optician.sqlite \
+  record --batch build/optician/batch_taa/batch.json --responses responses.json
+
+python3 scripts/optician_batch.py --db build/optician/optician.sqlite \
+  summary --batch build/optician/batch_taa/batch.json
+```
+
+`create` writes `index.html`, an offline 1/x/2 viewer with lens 1/lens 2
+media and a `responses.json` download; the page never exposes `order_ab`, the
+A/B variant labels or the original capture paths. It also writes per-trial
+`agent_prompt` files and `agent_index.json`. The viewer stores answers in
+localStorage until the response file is downloaded. `record` validates every
+trial and records the batch; `summary` separates normal pairs from the
+identical-pair control and reports both position bias and the control `x` rate.
+`make optician-batch-check` is the display-free gate.
+
 ## Statistics
 
 Per pair:
@@ -77,6 +120,7 @@ Across pairs:
 
 - feature/variant preference rates with Wilson intervals;
 - grouping by evaluator, mode or scene context;
+- batch summaries separating normal pairs from an identical-pair control;
 - JSONL export for external analysis.
 
 These are descriptive statistics. A correlation is observational unless the
@@ -105,8 +149,9 @@ position 1 in both orders, so the pair is **inconclusive** and the TAA
 preference is not claimed. This is the harness working as intended: a
 single-order result would have looked like a TAA win.
 
-Next: more randomized trials, a human dogfooder, a different scene/model, and
-a forced-order or blank-cell control if the position bias persists.
+Next: run a randomized batch with the identical-pair control, a human
+dogfooder and a different scene/model; the control separates position bias
+from a real TAA preference.
 
 ## Guardrails
 
@@ -123,8 +168,7 @@ a forced-order or blank-cell control if the position bias persists.
 
 ## Open questions
 
-- Human-facing viewer: local HTML sheet first, optional in-engine overlay
-  later.
+- Optional in-engine overlay after the local HTML viewer.
 - Evaluator identity and model-variant granularity.
 - Mixed-effects or Bayesian aggregation once the trial volume justifies it.
 - Pre-registered feature scans and held-out scenes for causal claims.

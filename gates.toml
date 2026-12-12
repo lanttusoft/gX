@@ -1765,6 +1765,16 @@ cache = "never"
 inputs = ["scripts/optician_check.py", "scripts/optician.py", "scripts/test_optician_contract.py", "docs/preference_harness.md"]
 description = "A synthetic pair creates balanced blinded trials, records 1/x/2 verdicts, reports A/B/no-difference counts, position bias and swapped-order consistency, correlates the feature, exports JSONL and writes an agent prompt without leaking the sealed mapping. Tooling tier; release remains 212."
 
+#ai: GX-I206 — batch viewer and identical-pair control.
+[gate.optician-batch]
+script = "optician_batch_check.py"
+args = []
+tier = ["tooling"]
+group = "tooling"
+cache = "never"
+inputs = ["scripts/optician_batch.py", "scripts/optician_batch_check.py", "scripts/test_optician_batch_contract.py", "scripts/optician.py", "docs/preference_harness.md"]
+description = "A synthetic batch creates a normal pair and an identical-pair control, writes an offline HTML 1/x/2 viewer without the sealed A/B/order mapping, records the responses, and summarizes non-control preference plus control position/x rates. Tooling tier; release remains 212."
+
 #ai: GX-I205/GX-I206 — TAA on/off video pair for the optician.
 [gate.taa-video]
 script = "taa_video_check.py"

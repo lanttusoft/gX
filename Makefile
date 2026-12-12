@@ -2383,6 +2383,13 @@ optician-check:
 	python3 -m unittest discover -s scripts -p test_optician_contract.py
 	python3 scripts/optician_check.py
 
+#ai: GX-I206 — batch viewer, identical control and summary.
+.PHONY: optician-batch-check
+optician-batch-check:
+	@echo "== [gX CI] optician batch =="
+	python3 -m unittest discover -s scripts -p test_optician_batch_contract.py
+	python3 scripts/optician_batch_check.py
+
 #ai: GX-I205/GX-I206 — TAA on/off video pair + optician prompt.
 .PHONY: taa-video-check
 taa-video-check: all

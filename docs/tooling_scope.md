@@ -42,7 +42,8 @@ camera rail, background and sky/physics follow).
    [`temporal_capture.md`](temporal_capture.md).
 5. **Preference harness** *(partial, GX-I206)*. Blind `1/x/2` optician trials
    over captures, with a SQLite trial store, Wilson intervals, position-bias
-   and swapped-order checks, feature correlations and an agent prompt. See
+   and swapped-order checks, feature correlations, an agent prompt, and a
+   batch HTML viewer with an identical-pair control. See
    [`preference_harness.md`](preference_harness.md).
 6. **AOV/pass-bundle capture** *(partial, GX-I207)*. Per-frame color, normal,
    depth, velocity and other buffers mapped to stills, GIF/video and derived

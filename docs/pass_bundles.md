@@ -149,6 +149,14 @@ and a uniform postfx/PNG negative. This is a real multi-frame timeline, not a
 still bundle. The 2×2 color/normal/depth/text grid remains the default;
 velocity is an optional cell in the 2×3 gate grid.
 
+**Visual audit (2026-12-12):** GPT-6.3 Astra read the eight-frame 2×3 grid and
+the TAA pair. Layout, cell isolation, pass alignment, normal/depth mapping,
+text values and temporal progression passed. Caveats: the velocity `x20`
+display saturates roughly 38.6% of red and 7.1% of green samples; the GIF is
+0.240 s versus the MP4's 0.266667 s because of 3 cs quantization; linear-color
+is darker than the postfx capture; and TAA shows visible smoothing, not a
+numerical reprojection proof.
+
 Still open: the interactive display witness, cell spans, and the optional
 roughness/owner passes.
 

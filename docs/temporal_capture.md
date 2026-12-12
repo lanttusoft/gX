@@ -226,7 +226,10 @@ prompt. The preference verdict is recorded through
 [`preference_harness.md`](preference_harness.md); the existing `temporal-check`
 remains the numeric TAA stability gate. The first Astra pair chose lens 1 in
 both orders (TAA on in trial 1, TAA off in trial 2), so the report flags
-position bias and the TAA preference is inconclusive.
+position bias and the TAA preference is inconclusive. A later visual audit of
+the same pair saw mild TAA smoothing with no convincing global shift or ghost
+trail; that is evidence of an observable effect, not a preference verdict or a
+numerical reprojection proof.
 
 Still open: the tour rail/keyframe camera source, TAA/audio sidecars, and the
 non-AOV backbuffer's one-frame presentation convention. The AOV path replaces
