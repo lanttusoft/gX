@@ -260,8 +260,15 @@ def last_rt_targets(path):
     for line in Path(path).read_text(errors="replace").splitlines():
         match = TARGET_RE.search(line)
         if match:
-            frames.setdefault(int(match.group(1)), {})[match.group(2)] = (
-                int(match.group(3)), int(match.group(4)))
+            name = match.group(2)
+            width = int(match.group(3))
+            height = int(match.group(4))
+            #ai: raw RHI fallback ids are allocation-order labels, not target
+            #    identity. Compare an unnamed target by its extent instead.
+            if name.startswith("fbo_"):
+                name = f"unnamed:{width}x{height}"
+            frames.setdefault(int(match.group(1)), {})[name] = (
+                width, height)
     if not frames:
         raise RuntimeError(f"no buffer-audit target summaries in {path}")
     return frames[max(frames)]
