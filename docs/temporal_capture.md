@@ -54,7 +54,10 @@ capture/<run>/
 The exact `dt` values stay in JSON. GIF uses per-frame centisecond delays;
 video uses the recorded timestamps as VFR input. A missing, stale, duplicate
 or wrong-extent frame fails the session rather than producing a partial GIF or
-video.
+video. In `fixed` mode `wall_time` advances with the fixed tick; it is timeline
+time, not a monotonic OS clock. With `every > 1`, `dt` is the interval between
+captured samples (the engine tick times the stride), not the skipped-frame
+tick.
 
 ## Camera setups
 
@@ -178,13 +181,26 @@ The debug engine path (`GX_T_AOV_DUMP`, compiled out of Lean) dumps the resolved
 HDR scene color, raw depth and the SSR shading normal as native float `GXRTF32`
 files without changing the presented canvas; `GX_RT_DUMP_FRAME`,
 `GX_RT_DUMP_COUNT` and `GX_RT_DUMP_EVERY` bound the same start/every grid as
-the capture. Each frame record gains a `passes` map and the manifest gains
-`passes.names/channels/encoding`. `pass_bundle.py sequence` reads those paths
-directly and composes a 2×2 `linear_color,normal,depth,text` grid with the
-recorded sim/wall/`dt` and camera pose. `make aov-timeline-check` captures eight
-frames at 640x480/30 fps, validates all 24 dumps, composes a 960x720 grid
-GIF/MP4 with 3 cs delays and validates the decoded video. No engine payload
-change; the dump code is inside `#ifndef GX_LEAN_RELEASE`.
+the capture. `GX_T_POSTFX_DUMP` writes the final postfx canvas for the same
+frames; `attach_passes` converts that dump into the timeline PNG and sets
+`source`/`beauty_source` to `postfx`, so the beauty image is the captured
+frame rather than the previously presented backbuffer. Each frame record gains
+a `passes` map and the manifest gains `passes.names/channels/encoding/rendering`.
+`pass_bundle.py sequence` reads those paths directly and composes a 2×2
+`linear_color,normal,depth,text` grid with the recorded sim/wall/`dt` and camera
+pose. `--aov` forces `GX_T_SSR=1` and `GX_SSR_NORMALS=1`; the manifest records
+that rendering configuration, so the beauty image is not an SSR-off capture.
+
+`make aov-timeline-check` captures eight frames at 640x480/30 fps, validates
+all 24 AOV dumps plus the postfx dumps, ties every beauty PNG back to its
+postfx frame, checks that consecutive passes actually change, composes a
+960x720 grid GIF/MP4 with 3 cs delays, validates the decoded video and runs a
+stride-2 capture (`frames=4`, `every=2`) to prove exact frame selection and
+sample `dt`. It also freezes one normal frame as a negative control. Capture
+requests are bounded to `start >= 1`, `1..600` frames and `1..60` stride. No
+engine payload change; the dump code is inside `#ifndef GX_LEAN_RELEASE`.
+`GXRTF32` v1 is native-endian (currently little-endian hosts), so cross-host
+files need an explicit byte-order decision.
 
 **TAA video pair:** `make taa-video-check` captures the same 8-frame moving
 camera with TAA on and off, validates both timelines/videos and matching camera
@@ -197,5 +213,5 @@ both orders (TAA on in trial 1, TAA off in trial 2), so the report flags
 position bias and the TAA preference is inconclusive.
 
 Still open: the tour rail/keyframe camera source, velocity/TAA/audio
-sidecars, and the backbuffer's one-frame presentation convention (the pose is
-sampled at the update after the captured frame).
+sidecars, and the non-AOV backbuffer's one-frame presentation convention. The
+AOV path replaces the backbuffer PNG with the current postfx frame.

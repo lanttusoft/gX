@@ -266,6 +266,7 @@ static gX_U64 s_temporalStart = 0;
 static gX_U64 s_temporalCount = 0;
 static gX_U64 s_temporalEvery = 1;
 static gX_U64 s_temporalIndex = 0;
+static gX_F64 s_temporalLastSim = 0.0;
 
 static const gX_I8 *temporal_EnvOr(const gX_I8 *name, const gX_I8 *fallback)
 {
@@ -333,6 +334,11 @@ static gX_I0 temporal_CaptureFrame(const gX_I8 *directory, gX_U64 start)
         maindata.loop = false;
         return;
     }
+    gX_F64 sampleDt = s_temporalIndex == 0
+        ? gX_FrameTime_Get() * (gX_F64)s_temporalEvery
+        : maindata.simulationTime - s_temporalLastSim;
+    if (sampleDt <= 0.0) sampleDt = gX_FrameTime_Get();
+    s_temporalLastSim = maindata.simulationTime;
     fprintf(s_temporalManifest,
         "%s{\"index\": %llu, \"frame\": %llu, \"sim_time\": %.9f, "
         "\"wall_time\": %.9f, \"dt\": %.9f, \"path\": \"%s\", "
@@ -345,7 +351,7 @@ static gX_I0 temporal_CaptureFrame(const gX_I8 *directory, gX_U64 start)
         (unsigned long long)s_temporalIndex,
         (unsigned long long)maindata.frameCount,
         maindata.simulationTime, maindata.timeElapsed,
-        gX_FrameTime_Get(), relative,
+        sampleDt, relative,
         gX_GetRenderWidth(), gX_GetRenderHeight(),
         view->position.x, view->position.y, view->position.z,
         view->target.x, view->target.y, view->target.z,
@@ -470,6 +476,7 @@ gX_I32 gX_MainData_Update_After(gX_I0) {
             if (count > 600) count = 600;
             if (every < 1) every = 1;
             if (every > 60) every = 60;
+            if (start == 0) start = 1;
             if (maindata.frameCount == start)
             {
                 if (s_temporalManifest)
@@ -481,13 +488,25 @@ gX_I32 gX_MainData_Update_After(gX_I0) {
                 s_temporalCount = count;
                 s_temporalEvery = every;
                 s_temporalIndex = 0;
+                s_temporalLastSim = maindata.simulationTime;
             }
             if (maindata.frameCount >= start
-                && maindata.frameCount < start + count * every
-                && ((maindata.frameCount - start) % every) == 0
-                && s_temporalIndex < count)
+                && maindata.frameCount < start + count * every)
             {
-                temporal_CaptureFrame(temporalDirectory, start);
+                if (((maindata.frameCount - start) % every) == 0
+                    && s_temporalIndex < count)
+                    temporal_CaptureFrame(temporalDirectory, start);
+                return errors;
+            }
+            if (maindata.frameCount >= start + count * every)
+            {
+                if (s_temporalManifest)
+                {
+                    fprintf(s_temporalManifest, "\n]\n}\n");
+                    fclose(s_temporalManifest);
+                    s_temporalManifest = NULL;
+                }
+                maindata.loop = false;
                 return errors;
             }
         }

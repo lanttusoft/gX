@@ -366,11 +366,13 @@ def sequence(args):
     frames = manifest.get("frames") or []
     if not frames:
         raise PassBundleError("manifest has no frames")
+    manifest_dir = Path(args.manifest).resolve().parent
+    if manifest.get("passes") is not None:
+        capture.validate_pass_bundle(manifest_dir, manifest)
     args.out.mkdir(parents=True, exist_ok=True)
     frame_dir = args.out / "frames"
     frame_dir.mkdir(parents=True, exist_ok=True)
     font = load_font(args.font_size)
-    manifest_dir = Path(args.manifest).resolve().parent
     grid_frames = []
     for index, frame in enumerate(frames):
         color_fallback = manifest_dir / frame["path"]
@@ -412,10 +414,7 @@ def sequence(args):
     gif_summary = capture.build_gif(args.out, grid_manifest, validation)
     video = None
     if not args.no_video:
-        try:
-            video = capture.build_video(args.out, grid_manifest)
-        except capture.CaptureError as error:
-            video = {"skipped": str(error)}
+        video = capture.build_video(args.out, grid_manifest)
     layout = layout_document(
         rows, columns, cells, args.cell_width, args.cell_height, args.fit,
         {name: str(path) for name, path in directories.items()},
@@ -424,6 +423,7 @@ def sequence(args):
     layout["frames"] = grid_frames
     layout["passes"] = manifest.get("passes")
     layout["source_manifest"] = str(args.manifest)
+    layout["source_base"] = str(manifest_dir)
     layout["gif"] = gif_summary
     layout["video"] = video
     (args.out / "grid.json").write_text(json.dumps(layout, indent=2) + "\n")

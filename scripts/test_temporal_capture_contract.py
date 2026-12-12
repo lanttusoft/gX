@@ -10,6 +10,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from PIL import Image
 
@@ -66,16 +67,17 @@ class TemporalCaptureContract(unittest.TestCase):
                       "capture.json", "camera.render3D",
                       "gX_FrameTime_Get", "maindata.loop = false"):
             self.assertIn(token, self.main_update)
-        for token in ("GX_T_AOV_DUMP", "aov_color", "aov_normal",
-                      "aov_depth", "GX_RT_DUMP_EVERY",
+        for token in ("GX_T_AOV_DUMP", "GX_T_POSTFX_DUMP", "aov_color",
+                      "aov_normal", "aov_depth", "GX_RT_DUMP_EVERY",
                       "Pass_Dump_AovBundle", "#ifndef GX_LEAN_RELEASE"):
             self.assertIn(token, self.gfx_pipeline)
 
     def test_tool_accepts_aov_passes(self):
         for token in ("--aov", "GX_T_AOV_DUMP", "GX_RT_DUMP_DIR",
-                      "GX_RT_DUMP_EVERY", "attach_passes", "validate_gxrt",
-                      "linear_color", "aov_color", "aov_normal",
-                      "aov_depth", "\"passes\""):
+                      "GX_RT_DUMP_EVERY", "GX_T_POSTFX_DUMP",
+                      "attach_passes", "validate_gxrt", "validate_pass_bundle",
+                      "beauty_source", "postfx_", "linear_color",
+                      "aov_color", "aov_normal", "aov_depth", "\"passes\""):
             self.assertIn(token, self.tool)
 
     def test_tool_validates_and_publishes_gif(self):
@@ -180,6 +182,8 @@ class TemporalCaptureContract(unittest.TestCase):
                      2, 2, 4)
                 gxrt(out / f"passes/aov_depth_{8 + item['index']:06d}.gxrt",
                      2, 2, 1)
+                gxrt(out / f"passes/postfx_{8 + item['index']:06d}.gxrt",
+                     2, 2, 4)
             manifest = {
                 "schema_version": 1,
                 "mode": "fixed",
@@ -225,6 +229,32 @@ class TemporalCaptureContract(unittest.TestCase):
             del bad["frames"][1]["passes"]["depth"]
             with self.assertRaises(capture.CaptureError):
                 capture.validate_capture(out, bad)
+
+    def capture_args(self, out, **overrides):
+        values = dict(
+            out=out, force=False, frames=2, start=8, every=1, loop=0,
+            scene="--showcase-minimal", spin=4.0, yaw=None, pitch=None,
+            dist=None, fps=30.0, width=2, height=2,
+            binary=Path("/nonexistent"), timeout=1, no_gif=True,
+            video=False, taa=False, aov=True)
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    def test_capture_request_bounds_and_fresh_passes(self):
+        with tempfile.TemporaryDirectory(
+                prefix="temporal_bounds_", dir="/tmp/opencode") as temporary:
+            root = Path(temporary)
+            with self.assertRaises(capture.CaptureError):
+                capture.run_capture(self.capture_args(root / "zero", start=0))
+            with self.assertRaises(capture.CaptureError):
+                capture.run_capture(self.capture_args(root / "many", frames=601))
+            with self.assertRaises(capture.CaptureError):
+                capture.run_capture(self.capture_args(root / "stride", every=61))
+            stale = root / "stale"
+            (stale / "passes").mkdir(parents=True)
+            (stale / "passes/old.gxrt").write_bytes(b"old")
+            with self.assertRaises(capture.CaptureError):
+                capture.run_capture(self.capture_args(stale))
 
     def test_gate_and_docs_registered(self):
         self.assertIn("[gate.temporal-capture]", GATES.read_text())

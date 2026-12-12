@@ -503,7 +503,7 @@ static gX_I0 Pass_Dump_AovBundle(gX_RendererGFX *gfx)
         &gfx->bloom.hdrScene.wrapper.rt, 0);
     Pass_Dump_RtViewTarget("aov_depth",
         &gfx->bloom.hdrScene.wrapper.rt, 1);
-    if (gfx->state.ENABLE_SSR
+    if (gfx->state.ENABLE_SSR && gfx->ssr.normalBufferEnabled
         && gfx->ssr.normalMap.wrapper.loadingState.loaded)
         Pass_Dump_RtViewTarget("aov_normal",
             &gfx->ssr.normalMap.wrapper.rt, 0);

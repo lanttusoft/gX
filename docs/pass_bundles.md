@@ -114,16 +114,22 @@ printing fabricated values.
 
 `temporal_capture.py --aov` now writes the passes into the same run and
 manifest as the beauty timeline. The capture manifest gains a top-level
-`passes` block (`source: gxrt`, names, channel counts, encodings) and each
-frame gains a `passes` map with relative `aov_color`/`aov_normal`/`aov_depth`
-paths. `pass_bundle.py sequence` prefers those per-frame paths, carries the
-recorded `sim_time`, `wall_time`, `dt` and camera pose into `grid.json`, and
-writes the grid GIF/MP4 with the recorded cadence.
+`passes` block (`source: gxrt`, names, channel counts, encodings, forced SSR
+rendering) and each frame gains a `passes` map with relative
+`aov_color`/`aov_normal`/`aov_depth` paths. The final postfx canvas is dumped
+for the same frame and converted into the timeline PNG, so the beauty image and
+the AOVs share a rendered frame. `pass_bundle.py sequence` prefers those
+per-frame paths, carries the recorded `sim_time`, `wall_time`, `dt` and camera
+pose into `grid.json`, and writes the grid GIF/MP4 with the recorded cadence.
+Pass paths, canonical stems, channel counts, frame suffixes and the exact dump
+inventory are validated; a missing, extra or frozen pass fails.
 
 `make aov-timeline-check` proves the end-to-end path: 8 frames at 640x480 and
-30 fps, 24 same-frame dumps, a 960x720 `linear_color,normal,depth,text` grid,
-GIF delays of 3 cs, and a decoded MP4 with the same 8 frames/duration. This is
-a real multi-frame timeline, not a still bundle.
+30 fps, 24 AOV dumps plus 8 postfx dumps, a 960x720
+`linear_color,normal,depth,text` grid, GIF delays of 3 cs, and a decoded MP4
+with the same 8 frames/duration. It also checks consecutive pass deltas, a
+stride-2 capture and a frozen-normal negative. This is a real multi-frame
+timeline, not a still bundle.
 
 Still open: the interactive display witness, cell spans, and the optional
 velocity/roughness/owner passes.

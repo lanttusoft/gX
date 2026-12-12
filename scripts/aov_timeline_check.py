@@ -58,54 +58,95 @@ def sequence_arguments(manifest, out):
         pass_dir=None, color_dir=None, normal_dir=None, depth_dir=None)
 
 
-def require_stat(pixels, label):
+def channel_stats(pixels, label):
     require(bool(np.isfinite(pixels).all()),
             f"{label} contains non-finite samples")
+    rgb = pixels[:, :, :3]
     return {
-        "min": float(pixels.min()),
-        "max": float(pixels.max()),
-        "std": float(pixels[:, :, :min(3, pixels.shape[2])].std()),
+        "min": float(rgb.min()),
+        "max": float(rgb.max()),
+        "channel_std": [float(rgb[:, :, index].std())
+                        for index in range(3)],
     }
 
 
 def validate_passes(out, manifest):
-    names = manifest.get("passes", {}).get("names")
+    names, files = capture.validate_pass_bundle(out, manifest)
     require(names == ["linear_color", "normal", "depth"],
             f"unexpected pass names {names}")
-    frames = manifest["frames"]
-    for frame in frames:
-        passes = frame.get("passes")
-        require(isinstance(passes, dict), "frame is missing its pass map")
-        require(set(passes) == set(names), "frame pass map is incomplete")
-    first = frames[0]
-    color = pass_bundle.read_gxrt(out / first["passes"]["linear_color"])
-    normal = pass_bundle.read_gxrt(out / first["passes"]["normal"])
-    depth = pass_bundle.read_gxrt(out / first["passes"]["depth"])
-    require(color.shape == (HEIGHT, WIDTH, 4),
-            f"color extent {color.shape}")
-    require(normal.shape == (HEIGHT, WIDTH, 4),
-            f"normal extent {normal.shape}")
-    require(depth.shape == (HEIGHT, WIDTH, 1),
-            f"depth extent {depth.shape}")
-    color_stats = require_stat(color, "color")
-    normal_stats = require_stat(normal, "normal")
-    depth_stats = require_stat(depth, "depth")
-    require(color_stats["max"] > 1.0,
-            f"color is not linear HDR (max {color_stats['max']:.3f})")
-    require(color_stats["std"] >= 0.02,
-            f"color is flat (std {color_stats['std']:.3f})")
-    require(normal_stats["min"] >= 0.0 and normal_stats["max"] <= 1.0,
-            "normal is outside the encoded 0..1 range")
-    require(normal_stats["std"] >= 0.02,
-            f"normal is flat (std {normal_stats['std']:.3f})")
-    require(depth_stats["max"] - depth_stats["min"] >= 1.0e-3,
-            f"depth range {depth_stats['max'] - depth_stats['min']:.6f}")
+    require(files == FRAMES * 3, f"pass file count {files}")
+    require(manifest.get("source") == "postfx"
+            and manifest.get("beauty_source") == "postfx",
+            "AOV beauty is not sourced from the current postfx target")
+    previous = None
+    first = None
+    for frame in manifest["frames"]:
+        postfx = pass_bundle.gxrt_to_image(
+            out / f"passes/postfx_{frame['frame']:06d}.gxrt", "postfx")
+        with Image.open(out / frame["path"]) as saved:
+            require(saved.size == postfx.size,
+                    f"frame {frame['frame']}: beauty extent changed")
+            difference = float(np.abs(
+                np.asarray(saved.convert("RGB"), dtype=np.float32)
+                - np.asarray(postfx, dtype=np.float32)).mean())
+            require(difference <= 1.0,
+                    f"frame {frame['frame']}: beauty PNG is not the "
+                    f"postfx frame (delta {difference:.3f})")
+        postfx.close()
+        color = pass_bundle.read_gxrt(
+            out / frame["passes"]["linear_color"])
+        normal = pass_bundle.read_gxrt(
+            out / frame["passes"]["normal"])
+        depth = pass_bundle.read_gxrt(
+            out / frame["passes"]["depth"])[:, :, 0]
+        require(color.shape == (HEIGHT, WIDTH, 4),
+                f"color extent {color.shape}")
+        require(normal.shape == (HEIGHT, WIDTH, 4),
+                f"normal extent {normal.shape}")
+        require(depth.shape == (HEIGHT, WIDTH),
+                f"depth extent {depth.shape}")
+        color_stats = channel_stats(color, "color")
+        normal_stats = channel_stats(normal, "normal")
+        require(color_stats["max"] > 1.0,
+                f"frame {frame['frame']}: color is not linear HDR "
+                f"(max {color_stats['max']:.3f})")
+        require(min(color_stats["channel_std"]) >= 0.01,
+                f"frame {frame['frame']}: color channel is flat "
+                f"{color_stats['channel_std']}")
+        require(normal_stats["min"] >= 0.0 and normal_stats["max"] <= 1.0,
+                f"frame {frame['frame']}: normal is outside 0..1")
+        require(min(normal_stats["channel_std"]) >= 0.01,
+                f"frame {frame['frame']}: normal channel is flat "
+                f"{normal_stats['channel_std']}")
+        depth_range = float(depth.max() - depth.min())
+        require(depth_range >= 1.0e-3,
+                f"frame {frame['frame']}: depth range {depth_range:.6f}")
+        require(float(depth.std()) >= 1.0e-4,
+                f"frame {frame['frame']}: depth is flat")
+        if previous is not None:
+            color_delta = float(np.abs(
+                color[:, :, :3] - previous[0][:, :, :3]).mean())
+            normal_delta = float(np.abs(
+                normal[:, :, :3] - previous[1][:, :, :3]).mean())
+            depth_delta = float(np.abs(depth - previous[2]).mean())
+            require(color_delta >= 1.0e-3,
+                    f"frame {frame['frame']}: color did not change "
+                    f"({color_delta:.6f})")
+            require(normal_delta >= 5.0e-4,
+                    f"frame {frame['frame']}: normal did not change "
+                    f"({normal_delta:.6f})")
+            require(depth_delta >= 1.0e-6,
+                    f"frame {frame['frame']}: depth did not change "
+                    f"({depth_delta:.8f})")
+        previous = (color, normal, depth)
+        if first is None:
+            first = (color_stats, normal_stats, depth_range)
     return {
         "names": names,
-        "files": len(frames) * len(names),
-        "color": color_stats,
-        "normal": normal_stats,
-        "depth": depth_stats,
+        "files": files,
+        "color": first[0],
+        "normal": first[1],
+        "depth_range": first[2],
     }
 
 
@@ -117,6 +158,17 @@ def validate_timeline(manifest, grid):
             f"grid extent {grid['width']}x{grid['height']}")
     require(grid.get("passes", {}).get("source") == "gxrt",
             "grid lost the AOV pass metadata")
+    expected_frames = [START + index for index in range(FRAMES)]
+    actual_frames = [frame.get("frame") for frame in manifest["frames"]]
+    require(actual_frames == expected_frames,
+            f"frame grid {actual_frames} != {expected_frames}")
+    for index, source in enumerate(manifest["frames"]):
+        expected_sim = source["frame"] / FPS
+        require(abs(source["sim_time"] - expected_sim) <= 1.0e-6,
+                f"frame {index}: sim {source['sim_time']} != "
+                f"{expected_sim}")
+        require(abs(source["dt"] - 1.0 / FPS) <= 1.0e-9,
+                f"frame {index}: dt {source['dt']}")
     for index, (source, composed) in enumerate(
             zip(manifest["frames"], grid["frames"])):
         for key in ("frame", "sim_time", "wall_time", "dt", "camera"):
@@ -151,9 +203,52 @@ def validate_grid_image(path):
     return stats
 
 
+def expect_failure(label, function):
+    try:
+        function()
+    except (RuntimeError, capture.CaptureError,
+            pass_bundle.PassBundleError):
+        return 1
+    raise RuntimeError(f"negative control accepted: {label}")
+
+
+def validate_frozen_control(out, manifest):
+    previous = manifest["frames"][0]["frame"]
+    current = manifest["frames"][1]["frame"]
+    source = out / f"passes/aov_normal_{current:06d}.gxrt"
+    frozen = out / f"passes/aov_normal_{previous:06d}.gxrt"
+    original = source.read_bytes()
+    try:
+        source.write_bytes(frozen.read_bytes())
+        return expect_failure(
+            "frozen normal", lambda: validate_passes(out, manifest))
+    finally:
+        source.write_bytes(original)
+
+
+def validate_stride(run):
+    stride_args = capture_arguments(run / "stride")
+    stride_args.frames = 4
+    stride_args.every = 2
+    out, manifest, validation, _summary = capture.run_capture(stride_args)
+    frames = [frame["frame"] for frame in manifest["frames"]]
+    expected = [START + index * 2 for index in range(4)]
+    require(frames == expected, f"stride frames {frames} != {expected}")
+    for frame in manifest["frames"]:
+        require(abs(frame["dt"] - 2.0 / FPS) <= 1.0e-9,
+                f"stride dt {frame['dt']}")
+    require(validation["pass_files"] == 12,
+            f"stride pass files {validation['pass_files']}")
+    dumps = len(list((out / "passes").glob("*.gxrt")))
+    require(dumps == 16, f"stride dump count {dumps}")
+    return len(frames)
+
+
 def validate_video(grid_out, grid, grid_manifest):
     video = grid.get("video") or {}
     if "skipped" in video:
+        require(video["skipped"] == "ffmpeg/ffprobe not found",
+                f"video failed: {video['skipped']}")
         return "skipped"
     path = Path(grid_out) / video["path"]
     require(path.is_file(), f"missing video {path}")
@@ -183,7 +278,8 @@ def main():
                 out / "capture.json", grid_out))
             grid = json.loads((grid_out / "grid.json").read_text())
             validate_timeline(manifest, grid)
-            validate_grid_image(grid_out / grid["frames"][0]["path"])
+            for frame in grid["frames"]:
+                validate_grid_image(grid_out / frame["path"])
             require(grid["gif"]["delays_cs"] == [3] * FRAMES,
                     f"GIF delays {grid['gif']['delays_cs']}")
             grid_manifest = {
@@ -193,8 +289,13 @@ def main():
                 "loop": int(grid["gif"]["loop"]),
                 "frames": grid["frames"],
             }
-            capture.validate_gif(grid_out, grid_manifest, grid["gif"])
+            durations = capture.validate_gif(
+                grid_out, grid_manifest, grid["gif"])
+            require(durations == [30] * FRAMES,
+                    f"decoded GIF durations {durations}")
             video = validate_video(grid_out, grid, grid_manifest)
+            negatives = validate_frozen_control(out, manifest)
+            stride = validate_stride(run)
             print(
                 "AOV_TIMELINE_CHECK: PASS "
                 f"frames={validation['frame_count']} "
@@ -202,9 +303,10 @@ def main():
                 f"passes={passes['files']} "
                 f"grid={grid['width']}x{grid['height']} "
                 f"gif={grid['gif']['frame_count']} video={video} "
-                f"color_std={passes['color']['std']:.2f} "
-                f"normal_std={passes['normal']['std']:.2f} "
-                f"depth_std={passes['depth']['std']:.4f} "
+                f"stride={stride} negatives={negatives} "
+                f"color_std={min(passes['color']['channel_std']):.2f} "
+                f"normal_std={min(passes['normal']['channel_std']):.2f} "
+                f"depth_range={passes['depth_range']:.4f} "
                 f"out={grid_out / grid['frames'][0]['path']}")
         return 0
     except (OSError, RuntimeError, ValueError,

@@ -13,6 +13,7 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -102,8 +103,74 @@ def validate_gxrt(path, width, height, channels):
         raise CaptureError(f"{path}: {size} bytes, expected {expected}")
 
 
+def validate_pass_bundle(out, manifest):
+    out = Path(out)
+    passes = manifest.get("passes")
+    frames = manifest.get("frames") or []
+    if passes is None:
+        for index, frame in enumerate(frames):
+            if frame.get("passes") is not None:
+                raise CaptureError(
+                    f"frame {index}: passes without bundle metadata")
+        return [], 0
+    if not isinstance(passes, dict):
+        raise CaptureError("passes must be an object")
+    if passes.get("schema_version") != 1:
+        raise CaptureError("passes schema_version must be 1")
+    if passes.get("source") != "gxrt":
+        raise CaptureError("passes source must be gxrt")
+    names = list(AOV_PASSES)
+    if passes.get("names") != names:
+        raise CaptureError(
+            f"passes names {passes.get('names')} != {names}")
+    channels = {name: spec[1] for name, spec in AOV_PASSES.items()}
+    if passes.get("channels") != channels:
+        raise CaptureError("passes channels do not match the v1 bundle")
+    if passes.get("encoding") != AOV_ENCODING:
+        raise CaptureError("passes encoding does not match the v1 bundle")
+    width = manifest.get("width")
+    height = manifest.get("height")
+    if not isinstance(width, int) or not isinstance(height, int):
+        raise CaptureError("passes bundle needs a valid extent")
+    expected = set()
+    beauty_source = manifest.get("beauty_source")
+    if beauty_source not in (None, "postfx"):
+        raise CaptureError(f"unsupported beauty source {beauty_source}")
+    for index, frame in enumerate(frames):
+        frame_passes = frame.get("passes")
+        if not isinstance(frame_passes, dict) \
+                or set(frame_passes) != set(names):
+            raise CaptureError(
+                f"frame {index}: pass set does not match the bundle")
+        frame_number = frame.get("frame")
+        if not isinstance(frame_number, int):
+            raise CaptureError(f"frame {index}: frame number is required")
+        for name, (stem, channel_count) in AOV_PASSES.items():
+            relative = f"passes/{stem}_{frame_number:06d}.gxrt"
+            if frame_passes.get(name) != relative:
+                raise CaptureError(
+                    f"frame {index}: pass {name} path "
+                    f"{frame_passes.get(name)!r} != {relative!r}")
+            validate_gxrt(out / relative, width, height, channel_count)
+            expected.add(relative)
+        if beauty_source == "postfx":
+            postfx = f"passes/postfx_{frame_number:06d}.gxrt"
+            validate_gxrt(out / postfx, width, height, 4)
+            expected.add(postfx)
+    actual = {str(path.relative_to(out))
+              for path in (out / "passes").glob("*.gxrt")}
+    if actual != expected:
+        missing = sorted(expected - actual)
+        extra = sorted(actual - expected)
+        raise CaptureError(
+            f"pass inventory mismatch missing={missing[:4]} "
+            f"extra={extra[:4]}")
+    return names, len(frames) * len(names)
+
+
 def attach_passes(out, manifest):
     out = Path(out)
+    import pass_bundle
     names = list(AOV_PASSES)
     channels = {name: spec[1] for name, spec in AOV_PASSES.items()}
     for frame in manifest["frames"]:
@@ -114,14 +181,25 @@ def attach_passes(out, manifest):
                           manifest["height"], channel_count)
             files[name] = relative
         frame["passes"] = files
+        postfx = f"passes/postfx_{frame['frame']:06d}.gxrt"
+        validate_gxrt(out / postfx, manifest["width"], manifest["height"], 4)
+        image = pass_bundle.gxrt_to_image(out / postfx, "postfx")
+        image.save(out / frame["path"])
+        image.close()
+    manifest["beauty_source"] = "postfx"
+    manifest["source"] = "postfx"
     manifest["passes"] = {
         "schema_version": 1,
         "source": "gxrt",
         "names": names,
         "channels": channels,
         "encoding": AOV_ENCODING,
+        "rendering": {"ssr": 1, "ssr_normals": 1},
     }
-    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n")
+    validate_pass_bundle(out, manifest)
+    temporary = out / (MANIFEST + ".tmp")
+    temporary.write_text(json.dumps(manifest, indent=2) + "\n")
+    os.replace(temporary, out / MANIFEST)
     return manifest
 
 
@@ -161,31 +239,6 @@ def validate_capture(out, manifest):
     previous_frame = None
     paths = set()
     camera_positions = []
-    passes = manifest.get("passes")
-    pass_names = []
-    pass_channels = {}
-    if passes is not None:
-        if not isinstance(passes, dict):
-            raise CaptureError("passes must be an object")
-        if passes.get("schema_version") != 1:
-            raise CaptureError("passes schema_version must be 1")
-        if passes.get("source") != "gxrt":
-            raise CaptureError("passes source must be gxrt")
-        pass_names = passes.get("names")
-        if not isinstance(pass_names, list) or not pass_names \
-                or not all(isinstance(name, str) and name
-                           for name in pass_names):
-            raise CaptureError("passes names must be non-empty strings")
-        if len(set(pass_names)) != len(pass_names):
-            raise CaptureError("passes names must be unique")
-        pass_channels = passes.get("channels")
-        if not isinstance(pass_channels, dict):
-            raise CaptureError("passes channels must be an object")
-        for name in pass_names:
-            channels = pass_channels.get(name)
-            if not isinstance(channels, int) or channels <= 0:
-                raise CaptureError(
-                    f"passes channel count is invalid for {name}")
     for index, frame in enumerate(frames):
         if frame.get("index") != index:
             raise CaptureError(f"frame {index}: index out of order")
@@ -239,31 +292,7 @@ def validate_capture(out, manifest):
         if camera.get("projection") not in (0, 1):
             raise CaptureError(f"frame {index}: invalid camera projection")
         camera_positions.append(tuple(camera["position"]))
-        frame_passes = frame.get("passes")
-        if passes is not None:
-            if not isinstance(frame_passes, dict) \
-                    or set(frame_passes) != set(pass_names):
-                raise CaptureError(
-                    f"frame {index}: pass set does not match the bundle")
-            suffix = f"_{frame['frame']:06d}.gxrt"
-            for name in pass_names:
-                pass_relative = frame_passes[name]
-                if not isinstance(pass_relative, str) or not pass_relative:
-                    raise CaptureError(
-                        f"frame {index}: pass {name} path is required")
-                if pass_relative.startswith("/") \
-                        or ".." in Path(pass_relative).parts:
-                    raise CaptureError(
-                        f"frame {index}: pass {name} escapes the root")
-                if not pass_relative.endswith(suffix):
-                    raise CaptureError(
-                        f"frame {index}: pass {name} path does not carry "
-                        f"frame {frame['frame']}")
-                validate_gxrt(out / pass_relative, width, height,
-                              pass_channels[name])
-        elif frame_passes is not None:
-            raise CaptureError(
-                f"frame {index}: passes without bundle metadata")
+    pass_names, pass_files = validate_pass_bundle(out, manifest)
     moved = sum(1 for index in range(1, len(camera_positions))
                 if camera_positions[index] != camera_positions[0])
     return {
@@ -272,8 +301,7 @@ def validate_capture(out, manifest):
         "delays_cs": frame_delays_cs(frames),
         "paths": [frame["path"] for frame in frames],
         "passes": pass_names,
-        "pass_files": (len(frames) * len(pass_names) if passes is not None
-                       else 0),
+        "pass_files": pass_files,
     }
 
 
@@ -466,12 +494,25 @@ def build_video(out, manifest):
 
 def run_capture(args):
     out = Path(args.out).resolve()
+    if args.start < 1:
+        raise CaptureError("start must be >= 1")
+    if args.frames < 1 or args.frames > 600:
+        raise CaptureError("frames must be between 1 and 600")
+    if args.every < 1 or args.every > 60:
+        raise CaptureError("every must be between 1 and 60")
+    if args.fps <= 0.0:
+        raise CaptureError("fps must be positive")
+    if args.width <= 0 or args.height <= 0:
+        raise CaptureError("width/height must be positive")
+    if args.loop < 0:
+        raise CaptureError("loop must be non-negative")
     if out.exists() and (out / MANIFEST).exists() and not args.force:
         raise CaptureError(
             f"{out / MANIFEST} already exists; use --force to replace it")
     if args.force and out.exists():
         shutil.rmtree(out / "frames", ignore_errors=True)
-        shutil.rmtree(out / "passes", ignore_errors=True)
+        if (out / "passes").exists():
+            shutil.rmtree(out / "passes")
         for name in (MANIFEST, SUMMARY, GIF):
             (out / name).unlink(missing_ok=True)
     out.mkdir(parents=True, exist_ok=True)
@@ -490,7 +531,11 @@ def run_capture(args):
         "GX_EDITOR_DEFAULT_SCENE": "0",
     }
     if aov:
-        (out / "passes").mkdir(parents=True, exist_ok=True)
+        pass_dir = out / "passes"
+        if pass_dir.exists() and any(pass_dir.iterdir()):
+            raise CaptureError(
+                f"{pass_dir} already contains pass dumps; use --force")
+        pass_dir.mkdir(parents=True, exist_ok=True)
         environment.update({
             "GX_T_AOV_DUMP": "1",
             "GX_T_SSR": "1",
@@ -499,6 +544,7 @@ def run_capture(args):
             "GX_RT_DUMP_FRAME": str(args.start),
             "GX_RT_DUMP_COUNT": str(args.frames),
             "GX_RT_DUMP_EVERY": str(args.every),
+            "GX_T_POSTFX_DUMP": "1",
         })
     if args.yaw is not None:
         environment["GX_CAM_YAW"] = "%.6f" % args.yaw
@@ -539,6 +585,8 @@ def run_capture(args):
         summary["passes"] = {
             "names": validation["passes"],
             "files": validation["pass_files"],
+            "beauty_source": manifest.get("beauty_source"),
+            "rendering": manifest.get("passes", {}).get("rendering"),
         }
     if not args.no_gif:
         summary["gif"] = build_gif(out, manifest, validation)

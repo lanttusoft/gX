@@ -10,11 +10,20 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 from PIL import Image
 
 import pass_bundle
+
+
+def write_gxrt(path, pixels):
+    height, width, channels = pixels.shape
+    header = struct.pack("<8sIII", b"GXRTF32\x00", width, height, channels)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(header + np.asarray(pixels, dtype="<f4").tobytes())
 
 
 def frame(index):
@@ -162,15 +171,22 @@ class PassBundleContract(unittest.TestCase):
             manifest_frames = []
             for index in range(2):
                 passes = {}
-                for name, color in (("linear_color", (255, 0, 0)),
-                                    ("normal", (0, 255, 0)),
-                                    ("depth", (0, 0, 255))):
-                    directory = root / "passes"
-                    directory.mkdir(parents=True, exist_ok=True)
-                    stem = "aov_color" if name == "linear_color" else \
-                        f"aov_{name}"
-                    path = directory / f"{stem}_{8 + index:06d}.png"
-                    Image.new("RGB", (8, 8), color).save(path)
+                values = {
+                    "linear_color": np.zeros((8, 8, 4), dtype="<f4"),
+                    "normal": np.zeros((8, 8, 4), dtype="<f4"),
+                    "depth": np.zeros((8, 8, 1), dtype="<f4"),
+                }
+                values["linear_color"][..., 0] = 1.0
+                values["linear_color"][..., 3] = 1.0
+                values["normal"][..., 1] = 0.5
+                values["normal"][..., 3] = 1.0
+                values["depth"][:, 4:, 0] = 1.0
+                for name, (stem, _channels) in (
+                        ("linear_color", ("aov_color", 4)),
+                        ("normal", ("aov_normal", 4)),
+                        ("depth", ("aov_depth", 1))):
+                    path = root / "passes" / f"{stem}_{8 + index:06d}.gxrt"
+                    write_gxrt(path, values[name])
                     passes[name] = f"passes/{path.name}"
                 record = frame(index)
                 record["path"] = f"frames/{index:06d}.png"
@@ -186,6 +202,11 @@ class PassBundleContract(unittest.TestCase):
                     "names": ["linear_color", "normal", "depth"],
                     "channels": {"linear_color": 4, "normal": 4,
                                  "depth": 1},
+                    "encoding": {
+                        "linear_color": "linear HDR",
+                        "normal": "encoded RGB 0..1",
+                        "depth": "raw depth",
+                    },
                 },
                 "frames": manifest_frames,
             }))
@@ -203,9 +224,37 @@ class PassBundleContract(unittest.TestCase):
             self.assertEqual(layout["passes"]["names"],
                              ["linear_color", "normal", "depth"])
             with Image.open(out / "frames/000000.png") as image:
-                self.assertEqual(image.getpixel((10, 10)), (255, 0, 0))
-                self.assertEqual(image.getpixel((74, 10)), (0, 255, 0))
-                self.assertEqual(image.getpixel((10, 74)), (0, 0, 255))
+                self.assertGreater(image.getpixel((10, 10))[0], 150)
+                self.assertGreater(image.getpixel((74, 10))[1], 100)
+                self.assertGreater(image.getpixel((10, 74))[0], 200)
+
+    def test_sequence_propagates_video_failure(self):
+        with tempfile.TemporaryDirectory(
+                prefix="pass_video_", dir="/tmp/opencode") as temporary:
+            root = Path(temporary)
+            (root / "frames").mkdir()
+            Image.new("RGB", (8, 8), (0, 0, 0)).save(
+                root / "frames/000000.png")
+            manifest = root / "capture.json"
+            record = frame(0)
+            record["path"] = "frames/000000.png"
+            manifest.write_text(json.dumps({
+                "schema_version": 1, "width": 8, "height": 8,
+                "frame_count": 1, "every": 1, "start_frame": 8,
+                "loop": 0, "camera": {},
+                "frames": [record],
+            }))
+            arguments = SimpleNamespace(
+                grid="2x2", cells="blank,blank,blank,text",
+                out=root / "sequence", cell_width=64, cell_height=64,
+                fit="contain", manifest=manifest, font_size=8,
+                no_labels=True, no_video=False, pass_dir=None,
+                color_dir=None, normal_dir=None, depth_dir=None)
+            with mock.patch.object(
+                    pass_bundle.capture, "build_video",
+                    side_effect=pass_bundle.capture.CaptureError("bad pts")):
+                with self.assertRaises(pass_bundle.capture.CaptureError):
+                    pass_bundle.sequence(arguments)
 
     def test_sequence_gif(self):
         with tempfile.TemporaryDirectory(
