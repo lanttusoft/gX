@@ -81,6 +81,9 @@ typedef struct gX_RendererGFX gX_RendererGFX;
 
 //opencode: pair active — fixture hook set, RTs loaded.
 gX_I1 gX_RendererGFX_Mirror_Active(gX_RendererGFX *gfx);
+//ai: GX-I202 — scene/preset replacement invalidates pair history even when
+//    camera, extent and plane equations happen to match.
+gX_I0 gX_RendererGFX_Mirror_Invalidate(gX_RendererGFX *gfx);
 //ai: GX-I201 — a pair is consumable only after both sides filled and committed
 //    this frame, with targets that still match the scene aspect.
 gX_I1 gX_RendererGFX_Mirror_Current(gX_RendererGFX *gfx);

@@ -98,6 +98,25 @@ gX_I1 gX_RendererGFX_Mirror_Current(gX_RendererGFX *gfx)
     return 1;
 }
 
+//ai: GX-I202 — a scene/preset replacement is a history discontinuity even
+//    when the camera and plane tuple are byte-identical. Invalidate the VP/
+//    size/exposure tuple too so the diagnostic history-legacy control cannot
+//    carry the old scene across the boundary.
+gX_I0 gX_RendererGFX_Mirror_Invalidate(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    memset(&gfx->mirror.lastVP, 0, sizeof(gfx->mirror.lastVP));
+    gfx->mirror.lastWidth = 0;
+    gfx->mirror.lastHeight = 0;
+    gfx->mirror.lastExposure = -1.0f;
+    gfx->mirror.lastPairValid = 0;
+    gfx->mirror.historyValid = 0;
+    gfx->mirror.lastFrame = 0;
+    gfx->mirror.freshValidA = 0;
+    gfx->mirror.freshValidB = 0;
+    gfx->mirror.renderingPlane = -1;
+}
+
 //opencode: validity gate — exact compare is deterministic under fixed
 //   cameras and trips on any drift, resize, or exposure change.
 gX_I0 gX_RendererGFX_Mirror_BeginFrame(gX_RendererGFX *gfx,

@@ -1917,6 +1917,7 @@ gX_I0 gX_RendererGFX_Reflection_InvalidateScene(gX_RendererGFX *gfx)
     gfx->reflection.nextProbe = 0;
     gfx->reflection.filledThisFrame = false;
     gfx->reflection.probeGeneration++;
+    gX_RendererGFX_Mirror_Invalidate(gfx);
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "REFLECTION_CAPTURE_RESET: frame=%llu probes=0 cube=0 generation=%u",
         (unsigned long long)maindata.frameCount,

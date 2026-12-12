@@ -310,8 +310,11 @@ interaction, and a general off-screen second-surface reconstruction (not
 implemented). The 2026-12-12 Astra reflection audit additionally reopened the
 default Hi-Z footprint (GX-I130) and mirror-history scene invalidation. The
 source/planar role split and tagged-pair forward SSR ownership are fixed and
-witnessed by `reflection-source-roles-check` and `ssr-aux-pair-check`; the
-mixed-pair rejection edge remains a follow-up. The SSR supplement is witnessed by
+witnessed by `reflection-source-roles-check` and `ssr-aux-pair-check`; mirror
+pair history is invalidated at a scene/preset boundary by
+`mirror-scene-swap-check`, which requires a clear and no red-marker carryover
+into the new green scene. The mixed-pair rejected-capture witness remains a
+follow-up. The SSR supplement is witnessed by
 `reflection-ssr-supplement-check`; the secondary march, pre-SSR provenance and
 off-screen-marker negative control are witnessed by
 `reflection-secondary-march-check`.

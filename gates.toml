@@ -1722,6 +1722,17 @@ requires = ["display"]
 inputs = ["scripts/reflection_pair_mixed_check.py", "scripts/test_reflection_pair_mixed_contract.py", "scripts/ssr_aux_pair_check.py", "src/renderer/gfx/draw.c", "resources/tools/axis_mirrors_ssr.json", "resources/model/checkerboard.glb", "resources/model/primitive/sphere.glb", "docs/reflection_pack.md"]
 description = "A tagged A/B pair binds its history and captures exclusively; adding an unrelated ordinary planar receiver warns once, disables the pair, captures all three planes regularly and binds no pair history. The incomplete odd-resize pair supplies no SSR aux. Diagnostic tier; release remains 212."
 
+#ai: GX-I202 — mirror history invalidates across a preset/scene swap.
+[gate.mirror-scene-swap]
+script = "mirror_scene_swap_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/mirror_scene_swap_check.py", "scripts/test_mirror_scene_swap_contract.py", "scripts/reflection_pair_mixed_check.py", "src/renderer/gfx/mirror.c", "src/renderer/gfx/mirror.h", "src/renderer/gfx/draw.c", "src/renderer/gfx/schema.c", "src/renderer/gfx/scene.c", "docs/reflection_pack.md"]
+description = "Two presets share camera and facing pair but use red/green emissive markers; a preset reload logs a mirror history clear and the new green scene carries no red history. Diagnostic tier; release remains 212."
+
 #ai: GX-I201 — reflectionSource and planarReflection are independent roles.
 [gate.reflection-source-roles]
 script = "reflection_source_roles_check.py"
