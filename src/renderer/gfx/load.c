@@ -155,6 +155,21 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
     //opencode: CSM defaults — 1 cascade (no split, same behavior as today).
     gfx->ssr.maxSteps = gX_GFX_SSR_MAX_STEPS;
     gfx->ssr.stepSize = gX_GFX_SSR_STEP_SIZE;
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I130 — opt-in march tuning for the corrected Hi-Z footprint.
+    {
+        const gX_I8 *stepsHook = getenv("GX_SSR_MAX_STEPS");
+        if (stepsHook && stepsHook[0]) {
+            gX_I32 steps = atoi((const char *)stepsHook);
+            if (steps > 0 && steps <= 512) gfx->ssr.maxSteps = steps;
+        }
+        const gX_I8 *stepHook = getenv("GX_SSR_STEP_SIZE");
+        if (stepHook && stepHook[0]) {
+            gX_F32 step = (gX_F32)atof((const char *)stepHook);
+            if (step > 0.0f && step <= 4.0f) gfx->ssr.stepSize = step;
+        }
+    }
+#endif
     gfx->ssr.maxDistance = gX_GFX_SSR_MAX_DISTANCE;
     gfx->ssr.depthBias = gX_GFX_SSR_DEPTH_BIAS;
     gfx->state.ENABLE_SSR_AUXVIEW = true;   //opencode: v0.3.4 auxview ships on

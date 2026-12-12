@@ -114,7 +114,7 @@ def fixture(mixed):
     return data
 
 
-def capture(run, tag, mixed):
+def capture(run, tag, mixed, extra_env=None):
     directory = run / tag
     directory.mkdir()
     preset = run / (tag + ".json")
@@ -134,6 +134,8 @@ def capture(run, tag, mixed):
         "GX_T_SSAO": "0",
         "GX_T_SHADOWS": "0",
     }
+    if extra_env:
+        environment.update(extra_env)
     result = audit.run_scene(
         "--gfx", audit.scene_env(environment, clean=True),
         width=WIDTH, height=HEIGHT, frames=FRAME + 1, shot_frame=FRAME,
@@ -179,10 +181,41 @@ def checks(run):
     if mixed_history:
         raise RuntimeError(
             f"mixed scene still bound pair history: {sorted(mixed_history)}")
+    #ai: GX-I202 — the mixed fallback must consume only validated regular
+    #    captures. Reject plane 0 for every frame and require its receiver to
+    #    fail closed while the other regular planes keep their own captures.
+    reject_rows, reject_history, reject_log = capture(
+        run, "pair_mixed_reject", True,
+        extra_env={"GX_T_PLANAR_CAPTURE_FAIL": "0"})
+    if MIXED_WARNING not in reject_log:
+        raise RuntimeError("rejected mixed scene lost the pair warning")
+    if any(row[3] == 1 for row in reject_rows):
+        raise RuntimeError("rejected mixed scene still bound a tagged pair")
+    rejected = [row for row in reject_rows if row[1] == 0]
+    if not rejected:
+        raise RuntimeError("rejected plane 0 was never traced")
+    if any(row[2] != 0 or row[3] != 0 or row[4] != 0
+           for row in rejected):
+        raise RuntimeError(
+            f"rejected plane 0 still bound a capture: {rejected[:3]}")
+    remaining = {row[1] for row in reject_rows
+                 if row[3] == 0 and row[2] == 1 and row[4] == 1}
+    if not {1, 2}.issubset(remaining):
+        raise RuntimeError(
+            f"rejected mixed scene lost a regular plane: {sorted(remaining)}")
+    if reject_history:
+        raise RuntimeError(
+            f"rejected mixed scene still bound pair history: "
+            f"{sorted(reject_history)}")
+    if ("PLANAR_GETCAP_FAIL:" not in reject_log
+            or "plane=0" not in reject_log
+            or "reason=failed" not in reject_log):
+        raise RuntimeError("rejected mixed scene did not report the failed tuple")
     print("REFLECTION_PAIR_MIXED_CHECK: PASS "
           f"control_pair={len(pair_rows)} control_history="
           f"{sorted(control_history)} mixed_planes={sorted(planes)} "
-          "mixed_history=0")
+          f"rejected_planes={sorted(remaining)} mixed_history=0 "
+          "rejected_history=0")
 
 
 def main():

@@ -4706,7 +4706,9 @@ gX_I1 gX_RendererGFX_SSR_HiZ_Chain(gX_RendererGFX *gfx)
     gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizDepthMapLoc, gfx->bloom.hdrScene.wrapper.rt.depth, gX_GFX_TEXUNIT_DEPTH);
     gX_Shader_SetValue_TextureSlot(hz, gfx->ssr.hizHizMapLoc, gfx->ssr.hizTex, gX_GFX_TEXUNIT_HIZ);
 
-    gX_I1 hizScratchFix = 0;
+    //ai: GX-I130 — the exact 2x2/clamped-odd reduction is the default. The
+    //    legacy reduction remains an explicit A/B control.
+    gX_I1 hizScratchFix = 1;
     {
         const gX_I8 *hook = getenv("GX_SSR_HIZ_SCRATCH");
         if (hook && hook[0]) hizScratchFix = atoi((const char *)hook) != 0;

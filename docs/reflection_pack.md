@@ -288,7 +288,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `planar-ssr-fallback-check` | committed terminal route and id 8; exact-owner fixture has no same-plane terminal hit, so the mode-2 same-plane mutation is a no-op there and the predicate is pinned by the display-free contract; independent front-face predicate, and a flipped-predicate mutation fails |
 | `reflection-source-map` / `reflection-source-debug` | numeric source ids `0–8`, committed-route publication, palette parity and beauty identity |
 | `ssr-prebloom-check` | linear HDR resolve before bloom |
-| `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; skipped or rejected marches are not inspectable (`1/0`) |
+| `ssr-hiz-route` | current-frame Hi-Z build/march/composite admission; the default reduction matches an independent CPU min oracle at even/odd extents; skipped or rejected marches are not inspectable (`1/0`) |
 | `ssr-probe-fallback-check` | receiver-local probe selection and fallback |
 | `reflection-alignment` | plane, mirror VP, UV and ownership alignment |
 | `mirror-check` | tagged pair response/decay/repeat, current-pair odd-resize consumer validation, and A view→B slab→histA / B view→A slab→histB correspondence with a swapped-mapping control |
@@ -297,7 +297,7 @@ tonemap, gamma or dither; the receiver applies the response once.
 | `reflection-ssr-supplement-check` (diagnostic) | SSR supplement of a planar reflection on visible content: a green object behind the camera appears in the native SSR map only with planar + object (`206` green, `206` with alpha > `0.01`, `205/206` matching the pre-SSR wall color at accepted geometry hit UVs in the wall ROI; controls `0/0`, bounce-0 `207`, rejected march not inspectable) |
 | `reflection-secondary-march-check` (diagnostic) | secondary march exists only at bounce 1 (`35,594` vs `0`), contributes visible radiance (`15,996` changed pixels, mean `0.0840`), samples pre-SSR color at `13,366/13,368` comparable hits (median `0.00037` vs `0.61` for resolved SSR), and does not reconstruct an off-screen marker (red `1,358` vs `0`) |
 | `reflection-ssr-defer-check` (diagnostic) | a vertical mirror defers SSR with aux off/on (`0.0000` wall alpha), a non-planar sphere keeps SSR (`0.7903`), a rejected capture keeps SSR (`0.7932`), the next frame recovers (`0.0000`), and resolved HDR matches the SSR-off reference (`0.0000` vs `0.6577`) |
-| `reflection-pair-mixed-check` (diagnostic) | a tagged A/B pair binds its history and captures exclusively; adding an unrelated ordinary planar receiver warns once, disables the pair, captures all three planes regularly and binds no pair history; an incomplete odd-resize pair supplies no SSR aux (`planes=0 enabled=0 valid=0`) |
+| `reflection-pair-mixed-check` (diagnostic) | a tagged A/B pair binds its history and captures exclusively; adding an unrelated ordinary planar receiver warns once, disables the pair, captures all three planes regularly and binds no pair history; a rejected plane-0 capture fails closed while planes 1/2 keep regular captures and no pair history binds; an incomplete odd-resize pair supplies no SSR aux (`planes=0 enabled=0 valid=0`) |
 | `reflection-suite` / `reflect-check` | isolated fidelity rows |
 | `reflection-f0-identity` / `ssr-reflection-f0` | receiver-response parity and sign controls |
 | `offscreen-reflection` | dynamic cube vs SSR off-screen witness |
@@ -305,16 +305,15 @@ tonemap, gamma or dither; the receiver applies the response once.
 
 Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
 for forward ids, exposure/fog identity across all sources, planar RT
-minification, overflow/pair edge cases, tagged-pair/ordinary-mirror
-interaction, and a general off-screen second-surface reconstruction (not
-implemented). The 2026-12-12 Astra reflection audit additionally reopened the
-default Hi-Z footprint (GX-I130) and mirror-history scene invalidation. The
-source/planar role split and tagged-pair forward SSR ownership are fixed and
-witnessed by `reflection-source-roles-check` and `ssr-aux-pair-check`; mirror
-pair history is invalidated at a scene/preset boundary by
-`mirror-scene-swap-check`, which requires a clear and no red-marker carryover
-into the new green scene. The mixed-pair rejected-capture witness remains a
-follow-up. The SSR supplement is witnessed by
+minification, overflow/pair edge cases, and a general off-screen
+second-surface reconstruction (not implemented). The 2026-12-12 Astra
+reflection audit's default Hi-Z footprint (GX-I130), source/planar role split,
+tagged-pair forward SSR ownership and mirror-history scene invalidation are
+fixed and witnessed by `ssr-hiz-route-check`, `reflection-source-roles-check`,
+`ssr-aux-pair-check` and `mirror-scene-swap-check`; the last requires a clear
+and no red-marker carryover into the new green scene. The mixed-pair fallback
+also has a rejected-capture arm: plane 0 fails closed while planes 1/2 keep
+regular captures and no pair history binds. The SSR supplement is witnessed by
 `reflection-ssr-supplement-check`; the secondary march, pre-SSR provenance and
 off-screen-marker negative control are witnessed by
 `reflection-secondary-march-check`.

@@ -175,8 +175,10 @@ extern "C" {
 
 //opencode: SSR tuning defaults — authoring-speed profile; presets can raise
 //   steps/step size for showcase-quality reflections.
-#define gX_GFX_SSR_MAX_STEPS          64
-#define gX_GFX_SSR_STEP_SIZE            0.5f
+//ai: GX-I130 — the exact Hi-Z footprint needs a finer march to preserve the
+//    legacy reflection grades; 0.1/128 restores the nonplanar fallback.
+#define gX_GFX_SSR_MAX_STEPS          128
+#define gX_GFX_SSR_STEP_SIZE            0.1f
 #define gX_GFX_SSR_MAX_DISTANCE        100.0f
 #define gX_GFX_SSR_DEPTH_BIAS           0.25f
 #define gX_GFX_SSR_OPACITY              0.8f

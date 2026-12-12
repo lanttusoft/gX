@@ -42,8 +42,10 @@ class SsrHizRouteContract(unittest.TestCase):
         self.assertIn("gfx->ssr.hizScratchTex, gX_GFX_TEXUNIT_HIZ", self.draw)
         self.assertIn("gfx->ssr.hizScratchTex.id", self.load)
         self.assertIn("gfx->ssr.hizScratchFbo", self.update)
+        self.assertIn("gX_I1 hizScratchFix = 1;", self.draw)
         self.assertIn("GX_SSR_HIZ_SCRATCH", self.draw)
         self.assertIn("GX_SSR_HIZ_LEGACY_FEEDBACK", self.draw)
+        self.assertIn("scratch=None", self.gate)
         self.assertIn("HIZ_ISOLATE", self.draw)
         self.assertIn("gX_RHI_Blit(gfx->ssr.hizFbo, gfx->ssr.hizScratchFbo",
                       self.draw)
@@ -56,9 +58,11 @@ class SsrHizRouteContract(unittest.TestCase):
     def test_shader_has_scratch_copy_and_odd_tail_taps(self):
         self.assertIn("else if (mode == 2)", self.hiz)
         self.assertIn("texelFetch(hizMap, ivec2(gl_FragCoord.xy), 0)", self.hiz)
-        self.assertIn("base.x + 2 < srcSize.x", self.hiz)
-        self.assertIn("base.y + 2 < srcSize.y", self.hiz)
+        self.assertIn("base.x + 2 == srcSize.x - 1", self.hiz)
+        self.assertIn("base.y + 2 == srcSize.y - 1", self.hiz)
         self.assertIn("base = ivec2(gl_FragCoord.xy) * 2", self.hiz)
+        self.assertIn("limitX", self.hiz)
+        self.assertIn("limitY", self.hiz)
 
     def test_native_dump_and_route_hooks_exist(self):
         self.assertIn("GX_HIZ_DUMP", self.draw)

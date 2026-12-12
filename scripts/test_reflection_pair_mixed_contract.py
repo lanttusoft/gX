@@ -47,6 +47,9 @@ class ReflectionPairMixedContract(unittest.TestCase):
                       "control_history", "mixed_planes", "mixed_history",
                       "{0, 1, 2}"):
             self.assertIn(token, self.gate)
+        for token in ("pair_mixed_reject", "GX_T_PLANAR_CAPTURE_FAIL",
+                      "rejected_planes", "rejected_history", "reason=failed"):
+            self.assertIn(token, self.gate)
         self.assertIn("[gate.reflection-pair-mixed]", self.gates)
         self.assertIn("reflection_pair_mixed_check.py", self.gates)
         self.assertIn('tier = ["diagnostic"]', self.gates)
