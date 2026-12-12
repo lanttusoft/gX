@@ -313,7 +313,11 @@ fixed and witnessed by `ssr-hiz-route-check`, `reflection-source-roles-check`,
 `ssr-aux-pair-check` and `mirror-scene-swap-check`; the last requires a clear
 and no red-marker carryover into the new green scene. The mixed-pair fallback
 also has a rejected-capture arm: plane 0 fails closed while planes 1/2 keep
-regular captures and no pair history binds. The SSR supplement is witnessed by
+regular captures and no pair history binds. A separate 2026-12-12
+SSR/planar/curved audit records five open P1 ownership/admission gaps
+(planar-defer proximity, GLB BLEND exclusion, rejected planar writes, pair
+feedback and secondary-direction reconstruction); see
+[the audit](ssr_planar_curved_audit_2026-12-12.md). The SSR supplement is witnessed by
 `reflection-ssr-supplement-check`; the secondary march, pre-SSR provenance and
 off-screen-marker negative control are witnessed by
 `reflection-secondary-march-check`.
