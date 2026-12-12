@@ -2390,6 +2390,13 @@ taa-video-check: all
 	python3 -m unittest discover -s scripts -p test_taa_video_check_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name taa_video -- python3 scripts/taa_video_check.py
 
+#ai: GX-I207 — M×N pass-grid compositor.
+.PHONY: pass-bundle-check
+pass-bundle-check:
+	@echo "== [gX CI] pass-grid compositor =="
+	python3 -m unittest discover -s scripts -p test_pass_bundle_contract.py
+	python3 scripts/pass_bundle_check.py
+
 #ai: GX-I176 C06 — planar capture wrapper scope must balance every frame.
 planar-scope-check: all
 	@echo "== [gX CI] planar capture scope =="

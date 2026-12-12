@@ -2,8 +2,9 @@
 
 <!-- [ai: GX-I207] proposed; no renderer/default change. -->
 
-Status: **proposed**. This is an evidence/authoring output layer, not a new
-default renderer pass and not an AOV editor.
+Status: **partial** (first compositor slice implemented 2026-12-12). This is
+an evidence/authoring output layer, not a new default renderer pass and not an
+AOV editor.
 
 ## Pass bundle
 
@@ -64,16 +65,32 @@ For vision agents, one quad attachment carries color, geometry and timing in
 a single media item, within the prompt attachment limit. Separate pass
 attachments remain available when a task needs full resolution.
 
-## First slice
+## Implemented first slice (2026-12-12)
 
-1. Python compositor over existing pass PNGs (or synthetic fixtures):
-   `color`, `normal`, `depth`, `text` → `quad.png`, `quad.gif`, `quad.mp4`.
-2. Text panel drawn from the bundle manifest; verify labels and values.
-3. CPU contract: region placement, no cross-region bleed, exact quad extent,
-   text values, GIF/MP4 cadence.
-4. Wire the engine's existing debug RT dumps into the bundle; add a display
-   witness when the pass set is current-frame.
-5. Then optional velocity/roughness/owner passes and split/wipe variants.
+`scripts/pass_bundle.py` composes a grid from per-pass PNGs:
+
+```bash
+python3 scripts/pass_bundle.py compose --grid 2x2 \
+  --cells color,normal,depth,text \
+  --color color.png --normal normal.png --depth depth.png \
+  --manifest capture.json --out grid.png
+
+python3 scripts/pass_bundle.py sequence --grid 2x2 \
+  --cells color,normal,depth,text --manifest capture.json \
+  --color-dir color --normal-dir normal --depth-dir depth \
+  --out grid_run
+```
+
+`compose` writes `grid.png` and `grid.json`; `sequence` writes numbered grid
+frames plus `animation.gif`/`animation.mp4` using the temporal-capture cadence.
+Cells are row-major pass/`text`/`blank` names; the text cell is generated from
+the manifest (frame, sim/wall time, `dt`, camera, grid and pass encodings).
+`--fit contain|stretch`, `--cell-width/height`, labels and `--no-labels` are
+supported; cell spans/merges are still open. `make pass-bundle-check` verifies
+a synthetic 2×2 and 1×4 grid with exact extents and layout names/kinds.
+
+Still open: engine debug-dump wiring, the display witness, cell spans and the
+optional velocity/roughness/owner passes.
 
 ## Guardrails
 

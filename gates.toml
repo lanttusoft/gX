@@ -1776,6 +1776,16 @@ requires = ["display"]
 inputs = ["scripts/taa_video_check.py", "scripts/temporal_capture.py", "scripts/optician.py", "scripts/test_taa_video_check_contract.py", "src/main_update.c", "resources/tools/gfx_showcase.json", "docs/temporal_capture.md", "docs/preference_harness.md"]
 description = "TAA on/off captures the same 8-frame moving camera at 640x480/30 fps; the timelines and videos validate, the camera poses match, and TAA changes the image (mean 1.0022, 315,320 pixels, max 92). A blind optician pair and Astra prompt are published. Diagnostic tier; release remains 212."
 
+#ai: GX-I207 — M×N pass-grid compositor.
+[gate.pass-bundle]
+script = "pass_bundle_check.py"
+args = []
+tier = ["tooling"]
+group = "tooling"
+cache = "never"
+inputs = ["scripts/pass_bundle.py", "scripts/pass_bundle_check.py", "scripts/test_pass_bundle_contract.py", "docs/pass_bundles.md"]
+description = "A synthetic 2×2 and 1×4 pass grid compose in row-major order with color/normal/depth/text cells, exact output extents, layout names/kinds and a non-empty text cell. Tooling tier; release remains 212."
+
 #ai: GX-I176 C06 — planar capture wrapper scope balance.
 [gate.planar-scope]
 script = "planar_scope_check.py"
