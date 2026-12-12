@@ -10,6 +10,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -227,6 +228,59 @@ class OpticianBatchContract(unittest.TestCase):
             optician_batch.create_batch(
                 self.db, self.spec(), linked, force=True)
         self.assertTrue((linked / "sentinel").is_file())
+
+        owner_link = self.root / "owner_link"
+        owner_link.mkdir()
+        (owner_link / "sentinel").write_text("keep")
+        (owner_link / "batch.json").write_text(
+            (valid / "batch.json").read_text())
+        (owner_link / ".optician_batch").symlink_to(
+            valid / ".optician_batch")
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.create_batch(
+                self.db, self.spec(), owner_link, force=True)
+        self.assertTrue((owner_link / "sentinel").is_file())
+
+        idless = self.root / "idless"
+        idless.mkdir()
+        (idless / "sentinel").write_text("keep")
+        manifest = json.loads((valid / "batch.json").read_text())
+        owner = json.loads((valid / ".optician_batch").read_text())
+        del manifest["batch_id"]
+        del owner["batch_id"]
+        (idless / "batch.json").write_text(json.dumps(manifest))
+        (idless / ".optician_batch").write_text(json.dumps(owner))
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.create_batch(
+                self.db, self.spec(), idless, force=True)
+        self.assertTrue((idless / "sentinel").is_file())
+
+    def test_identical_control_mutation_before_registration(self):
+        same_a = self.root / "same_a.png"
+        same_b = self.root / "same_b.png"
+        payload = (30, 180, 30)
+        Image.new("RGB", (8, 8), payload).save(same_a)
+        Image.new("RGB", (8, 8), payload).save(same_b)
+        spec = {
+            "feature": "taa", "trials_per_pair": 2,
+            "evaluator": "synthetic:unit", "mode": "synthetic", "seed": 7,
+            "pairs": [{
+                "a": str(same_a), "b": str(same_b),
+                "control": "identical", "context": {"scene": "unit"},
+            }],
+        }
+        real_create = optician.create_pair
+
+        def racy(database, a, b, *args, **kwargs):
+            Image.new("RGB", (8, 8), (255, 255, 0)).save(a)
+            return real_create(database, a, b, *args, **kwargs)
+
+        with mock.patch.object(optician, "create_pair", side_effect=racy):
+            with self.assertRaises(optician_batch.BatchError):
+                optician_batch.create_batch(
+                    self.db, spec, self.root / "mutation")
+        pairs = self.db.execute("SELECT COUNT(*) FROM pairs").fetchone()[0]
+        self.assertEqual(pairs, 0)
 
     def test_negative_cases(self):
         bad = self.spec(control=False)

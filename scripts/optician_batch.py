@@ -167,11 +167,15 @@ def _owned_batch(out):
         owner_payload = json.loads(owner.read_text())
     except (OSError, json.JSONDecodeError):
         return False
-    return isinstance(payload, dict) and isinstance(owner_payload, dict) \
-        and payload.get("generator") == GENERATOR \
+    if not isinstance(payload, dict) or not isinstance(owner_payload, dict):
+        return False
+    batch_id = payload.get("batch_id")
+    owner_id = owner_payload.get("batch_id")
+    return payload.get("generator") == GENERATOR \
         and payload.get("schema_version") == SCHEMA_VERSION \
         and owner_payload.get("generator") == GENERATOR \
-        and owner_payload.get("batch_id") == payload.get("batch_id")
+        and isinstance(batch_id, str) and bool(batch_id) \
+        and batch_id == owner_id
 
 
 def _database_path(database):
@@ -390,6 +394,17 @@ def create_batch(database, spec, out, force=False):
             pair["a_variant"], pair["b_variant"], context,
             pair["a_scene"], pair["b_scene"],
             pair["a_features"], pair["b_features"])
+        if pair["control"] == CONTROL_IDENTICAL:
+            sealed = database.execute(
+                "SELECT a.sha256 AS a_sha, b.sha256 AS b_sha "
+                "FROM pairs p JOIN captures a ON a.id = p.a_capture "
+                "JOIN captures b ON b.id = p.b_capture WHERE p.id = ?",
+                (pair_id,)).fetchone()
+            if sealed is None or sealed["a_sha"] != sealed["b_sha"]:
+                database.execute("DELETE FROM pairs WHERE id = ?", (pair_id,))
+                database.commit()
+                raise BatchError(
+                    f"pair {index}: identical control changed before sealing")
         rows = optician.create_trials(
             database, pair_id, spec["trials_per_pair"], spec["evaluator"],
             spec["mode"], spec["seed"] + index, spec["view_mode"])
