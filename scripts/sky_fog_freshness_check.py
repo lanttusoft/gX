@@ -176,6 +176,16 @@ def main():
             fog_gen_glfail_accepts, fog_gen_glfail_gen = fog_run(
                 run, "fog_gen_glfail",
                 {"GX_T_FOG_GEN_GL_FAIL_FRAME": str(FOG_FRAME)})
+        sky_reject_fresh, sky_reject_produced, sky_reject_accepts, \
+            sky_reject_gen = fog_run(
+                run, "sky_lut_reject",
+                {"GX_T_SKY_LUT_DRAW_REJECT": str(FOG_FRAME)})
+        fog_interface_fresh, fog_interface_produced, \
+            fog_interface_accepts, fog_interface_gen = fog_run(
+                run, "fog_interface",
+                {"GX_T_SHADER_FORCE_RELOAD": "gfx_fog_vol_gen.frag",
+                 "GX_T_SHADER_INTERFACE_OMIT": "lutMode"})
+        fog_interface_log = (run / "fog_interface.log").read_text()
 
         if not current_wrap or not legacy_wrap or not static_wrap:
             raise RuntimeError("equirect wrap trace missing")
@@ -254,6 +264,40 @@ def main():
             raise RuntimeError(
                 f"main fog generation did not recover after a GL error: "
                 f"{fog_gen_glfail_gen}")
+        #ai: GX-I133 F01 — a rejected sky base must not publish a fog LUT,
+        #    while the independent main fog pass still succeeds.
+        if sky_reject_fresh.get(FOG_FRAME, 0) != 0:
+            raise RuntimeError(
+                f"rejected sky base left a fresh fog LUT: {sky_reject_fresh}")
+        if sky_reject_produced.get(FOG_FRAME, 0) != 0:
+            raise RuntimeError(
+                f"rejected sky base published a current fog LUT: "
+                f"{sky_reject_produced}")
+        if sky_reject_accepts.get(FOG_FRAME):
+            raise RuntimeError(
+                f"rejected sky base reached LUT production: "
+                f"{sky_reject_accepts}")
+        if sky_reject_gen.get(FOG_FRAME) != 1:
+            raise RuntimeError(
+                f"rejected sky base changed main fog generation: "
+                f"{sky_reject_gen}")
+        if sky_reject_fresh.get(FOG_RECOVERY) != 1:
+            raise RuntimeError(
+                f"fog LUT did not recover after sky reject: "
+                f"{sky_reject_fresh}")
+        #ai: GX-I133 F03 — a candidate missing an essential gen uniform must
+        #    keep the live program; the current generation still succeeds.
+        if ("GFX_SHADER_INTERFACE: rejected" not in fog_interface_log
+                or "gfx_fog_vol_gen.frag" not in fog_interface_log):
+            raise RuntimeError("fog interface reject trace missing")
+        if fog_interface_gen.get(FOG_FRAME) != 1:
+            raise RuntimeError(
+                f"fog interface reject stopped generation: "
+                f"{fog_interface_gen}")
+        if fog_interface_gen.get(FOG_RECOVERY) != 1:
+            raise RuntimeError(
+                f"fog interface reject did not recover: "
+                f"{fog_interface_gen}")
 
         print("SKY_FOG_FRESHNESS_CHECK: PASS "
               f"wrap=repeat/clamp "
@@ -267,6 +311,10 @@ def main():
               f"{fog_gen_reject_gen.get(FOG_FRAME)} "
               f"glfail={fog_gen_glfail_gen.get(FOG_FRAME)}->"
               f"{fog_gen_glfail_gen.get(FOG_RECOVERY)} "
+              f"sky_reject={sky_reject_fresh.get(FOG_FRAME, 0)}->"
+              f"{sky_reject_fresh.get(FOG_RECOVERY)} "
+              f"interface={fog_interface_gen.get(FOG_FRAME)}->"
+              f"{fog_interface_gen.get(FOG_RECOVERY)} "
               f"skybox_attempts={skybox_attempts}")
         return 0
     except (OSError, RuntimeError, ValueError) as error:

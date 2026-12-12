@@ -699,6 +699,15 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
                     (unsigned long long)gfx->common.hdrMipsFrame);
         }
         if (gfx->ssr.skyLut.wrapper.loadingState.loaded) {
+#ifndef GX_LEAN_RELEASE
+            //ai: GX-I133 F01 — reject the sky LUT quad to prove a failed base
+            //    cannot publish a current fog LUT.
+            const gX_I8 *skyReject = getenv("GX_T_SKY_LUT_DRAW_REJECT");
+            if (skyReject && skyReject[0]
+                && maindata.frameCount == (gX_U64)strtoull(
+                    (const char *)skyReject, NULL, 10))
+                gX_Drawing_RejectNextScreenQuad();
+#endif
             gX_I1 skyProduced = gX_RendererGFX_Sky_DrawTo(gfx,
                 gfx->ssr.skyLut.wrapper.rt, 1);
             gfx->ssr.skyLutFrame = skyProduced ? maindata.frameCount : 0;

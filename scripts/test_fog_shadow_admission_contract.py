@@ -35,9 +35,16 @@ class FogShadowAdmissionTests(unittest.TestCase):
     def test_fault_and_transition_hooks(self):
         source = (ROOT / "src/renderer/gfx/fog_volume.c").read_text()
         self.assertIn('getenv("GX_T_FOG_CSM_COPY_FAIL")', source)
+        self.assertIn('getenv("GX_T_FOG_CSM_ATTACH_FAIL")', source)
         self.assertIn('getenv("GX_T_FOG_PT_COPY_FAIL")', source)
         self.assertIn('getenv("GX_T_FOG_PT_COPY_FACE_FAIL")', source)
+        self.assertIn('getenv("GX_T_FOG_PT_ATTACH_FAIL")', source)
         self.assertIn('getenv("GX_T_FOG_SHADOW_TRACE")', source)
+        self.assertIn("attach_failed=%d", source)
+        gate = (ROOT / "scripts/fog_shadow_admission_check.py").read_text()
+        for token in ("GX_T_FOG_CSM_ATTACH_FAIL", "GX_T_FOG_PT_ATTACH_FAIL",
+                      "csm attach fail", "point attach fail"):
+            self.assertIn(token, gate)
         self.assertIn("csmCopyValidFar", source)
         self.assertIn("gX_RHI_FBO_IsComplete()", source)
         self.assertIn("gX_RHI_GetError()", source)

@@ -163,9 +163,31 @@ gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
     for (int ci = 1; ci < wanted; ci++) {
         if (failLayer > 0 && ci >= failLayer) break;
         gX_RHI_BindFBO(gfx->fogVolume.csmSrcFbo);
-        gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, ci);
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        //ai: GX-I133 F02 — a rejected layer attachment must truncate the
+        //    prefix before the blit; completeness alone can retain the prior
+        //    layer and copy it into this cascade.
+        gX_I1 attachFailed = 0;
+#ifndef GX_LEAN_RELEASE
+        {
+            const gX_I8 *attachHook =
+                getenv("GX_T_FOG_CSM_ATTACH_FAIL");
+            if (attachHook && attachHook[0]
+                && ci == atoi((const char *)attachHook))
+                attachFailed = 1;
+        }
+#endif
+        if (!attachFailed)
+            gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId,
+                gX_RHI_DEPTH_ATTACHMENT, 0, ci);
+        if (attachFailed || gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+            if (getenv("GX_T_FOG_CSM_COPY_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "FOG_CSM_COPY: cascade=%d attach_failed=%d",
+                    ci, (gX_I32)attachFailed);
+            break;
+        }
         if (!gX_RHI_FBO_IsComplete()) break;
-        (void)gX_RHI_GetError();
         gX_RHI_Blit(gfx->fogVolume.csmSrcFbo, gfx->fogVolume.csmCopyFbo[ci],
             0, 0, (gX_U32)blitW, (gX_U32)blitH,
             0, 0, (gX_U32)blitW, (gX_U32)blitH,
@@ -308,10 +330,27 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
             if (failFace == f) { copied = 0; break; }
             gX_U32 dx = (gX_U32)((slot * 6 + f)) * p;
             gX_RHI_BindFBO(gfx->fogVolume.ptShadowSrcFbo);
-            gX_RHI_FBO_AttachLayer(gfx->common.pointShadowArray,
-                gX_RHI_DEPTH_ATTACHMENT, 0, heap * 6 + f);
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+            //ai: GX-I133 F02 — a rejected face attachment must invalidate the
+            //    whole tile, not leave the prior face bound for the blit.
+            gX_I1 attachFailed = 0;
+#ifndef GX_LEAN_RELEASE
+            {
+                const gX_I8 *attachHook =
+                    getenv("GX_T_FOG_PT_ATTACH_FAIL");
+                if (attachHook && attachHook[0]
+                    && f == atoi((const char *)attachHook))
+                    attachFailed = 1;
+            }
+#endif
+            if (!attachFailed)
+                gX_RHI_FBO_AttachLayer(gfx->common.pointShadowArray,
+                    gX_RHI_DEPTH_ATTACHMENT, 0, heap * 6 + f);
+            if (attachFailed || gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+                copied = 0;
+                break;
+            }
             if (!gX_RHI_FBO_IsComplete()) { copied = 0; break; }
-            (void)gX_RHI_GetError();
             gX_RHI_Blit(gfx->fogVolume.ptShadowSrcFbo, gfx->fogVolume.ptShadowAtlasFbo,
                 0, 0, p, p, dx, 0, p, p,
                 gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
@@ -508,6 +547,30 @@ static gX_I0 FogVolume_UploadPoints(gX_RendererGFX *gfx)
     return;
 }
 
+//ai: GX-I133 F03 — the gen program must expose every uniform the C upload
+//    path writes; a location of -1 is a silent default, not a valid setup.
+static gX_I1 FogVolume_GenLocationsReady(gX_RendererGFX *gfx)
+{
+    if (!gfx || !gfx->fogVolume.genShader.loaded) return 0;
+    return gfx->fogVolume.genSceneColorLoc >= 0
+        && gfx->fogVolume.genSceneDepthLoc >= 0
+        && gfx->fogVolume.genSunDirLoc >= 0
+        && gfx->fogVolume.genSunColorLoc >= 0
+        && gfx->fogVolume.genSunBrightnessLoc >= 0
+        && gfx->fogVolume.genDensityLoc >= 0
+        && gfx->fogVolume.genHeightFalloffLoc >= 0
+        && gfx->fogVolume.genScatteringLoc >= 0
+        && gfx->fogVolume.genColorLoc >= 0
+        && gfx->fogVolume.genCamPosLoc >= 0
+        && gfx->fogVolume.genInvProjLoc >= 0
+        && gfx->fogVolume.genInvViewLoc >= 0
+        && gfx->fogVolume.genLutModeLoc >= 0
+        && gfx->fogVolume.genHgLoc >= 0
+        && gfx->fogVolume.genShadowMapLoc >= 0
+        && gfx->fogVolume.genPointCountLoc >= 0
+        && gfx->fogVolume.genSpotDirLoc >= 0;
+}
+
 //ai: GX-I135 — main fog reconstructs against the TAA-jittered projection.
 gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
 {
@@ -582,6 +645,11 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
             gfx->fogVolume.locsCached = false;
             gX_RendererGFX_FogVolume_CacheLocs(gfx);
         }
+        //ai: GX-I133 F03 — clear stale errors before setup, then reject a
+        //    generation whose required uniform locations or uploads are not
+        //    intact instead of publishing a default-driven image.
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        gX_I1 genLocsOk = FogVolume_GenLocationsReady(gfx);
         gX_Drawing_BeginShader(genS);
         gX_RHI_Shader_Use(genS.id);
         //opencode: bind uniforms AFTER BeginShader
@@ -612,23 +680,34 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
             gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0);
 
 #ifndef GX_LEAN_RELEASE
-        const gX_I8 *genReject =
-            getenv("GX_T_FOG_GEN_DRAW_REJECT_FRAME");
-        if (genReject && genReject[0]
+        const gX_I8 *genUploadFail =
+            getenv("GX_T_FOG_GEN_UPLOAD_FAIL_FRAME");
+        if (genUploadFail && genUploadFail[0]
             && maindata.frameCount == strtoull(
-                (const char *)genReject, NULL, 10))
-            gX_Drawing_RejectNextScreenQuad();
-#endif
-        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-#ifndef GX_LEAN_RELEASE
-        const gX_I8 *genGlFail = getenv("GX_T_FOG_GEN_GL_FAIL_FRAME");
-        if (genGlFail && genGlFail[0]
-            && maindata.frameCount == strtoull(
-                (const char *)genGlFail, NULL, 10))
+                (const char *)genUploadFail, NULL, 10))
             gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
 #endif
-        gX_I1 genOk = gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)gw, (gX_F32)gh)
+        gX_I1 genSetupOk = genLocsOk
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+#ifndef GX_LEAN_RELEASE
+        if (genSetupOk) {
+            const gX_I8 *genReject =
+                getenv("GX_T_FOG_GEN_DRAW_REJECT_FRAME");
+            if (genReject && genReject[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)genReject, NULL, 10))
+                gX_Drawing_RejectNextScreenQuad();
+            const gX_I8 *genGlFail =
+                getenv("GX_T_FOG_GEN_GL_FAIL_FRAME");
+            if (genGlFail && genGlFail[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)genGlFail, NULL, 10))
+                gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+        }
+#endif
+        gX_I1 genOk = genSetupOk
+            && gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)gw, (gX_F32)gh)
             && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
@@ -806,6 +885,8 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
             gfx->fogVolume.locsCached = false;
             gX_RendererGFX_FogVolume_CacheLocs(gfx);
         }
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        gX_I1 lutLocsOk = FogVolume_GenLocationsReady(gfx);
         gX_Drawing_BeginShader(genS);
         gX_RHI_Shader_Use(genS.id);
         //opencode: color source = the sky LUT (the sceneCol term of the delta
@@ -839,6 +920,17 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
         if (gfx->fogVolume.genClampLdrLoc >= 0)
             gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0);
 #ifndef GX_LEAN_RELEASE
+        const gX_I8 *lutUploadFail =
+            getenv("GX_T_FOG_LUT_UPLOAD_FAIL_FRAME");
+        if (lutUploadFail && lutUploadFail[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)lutUploadFail, NULL, 10))
+            gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+#endif
+        gX_I1 lutSetupOk = lutLocsOk
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+#ifndef GX_LEAN_RELEASE
+        if (lutSetupOk)
         {
             gX_I1 reject = s_fogLutSecondViewReject;
             const gX_I8 *rejectHook = getenv("GX_T_FOG_LUT_DRAW_REJECT");
@@ -849,10 +941,8 @@ gX_I0 gX_RendererGFX_FogVolume_LutPass(gX_RendererGFX *gfx)
             if (reject) gX_Drawing_RejectNextScreenQuad();
         }
 #endif
-        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-        lutAccepted = gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)lw, (gX_F32)lh);
-        lutAccepted = lutAccepted
+        lutAccepted = lutSetupOk
+            && gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)lw, (gX_F32)lh)
             && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();
@@ -941,6 +1031,8 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
             gfx->fogVolume.locsCached = false;
             gX_RendererGFX_FogVolume_CacheLocs(gfx);
         }
+        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+        gX_I1 genLocsOk = FogVolume_GenLocationsReady(gfx);
         gX_Drawing_BeginShader(genS);
         gX_RHI_Shader_Use(genS.id);
         //opencode: color source = the planar RT itself (the mirrored scene);
@@ -967,24 +1059,34 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
         if (gfx->fogVolume.genClampLdrLoc >= 0)
             gX_RHI_UniformInt(gfx->fogVolume.genClampLdrLoc, 0);
 #ifndef GX_LEAN_RELEASE
-        const gX_I8 *genReject =
-            getenv("GX_T_FOG_PLANAR_GEN_DRAW_REJECT_FRAME");
-        if (genReject && genReject[0]
+        const gX_I8 *genUploadFail =
+            getenv("GX_T_FOG_PLANAR_GEN_UPLOAD_FAIL_FRAME");
+        if (genUploadFail && genUploadFail[0]
             && maindata.frameCount == strtoull(
-                (const char *)genReject, NULL, 10))
-            gX_Drawing_RejectNextScreenQuad();
-#endif
-        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
-#ifndef GX_LEAN_RELEASE
-        const gX_I8 *genGlFail =
-            getenv("GX_T_FOG_PLANAR_GEN_GL_FAIL_FRAME");
-        if (genGlFail && genGlFail[0]
-            && maindata.frameCount == strtoull(
-                (const char *)genGlFail, NULL, 10))
+                (const char *)genUploadFail, NULL, 10))
             gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
 #endif
-        gX_I1 genOk = gX_Drawing_DrawScreenQuad(0, 0,
-            (gX_F32)gw, (gX_F32)gh)
+        gX_I1 genSetupOk = genLocsOk
+            && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+#ifndef GX_LEAN_RELEASE
+        if (genSetupOk) {
+            const gX_I8 *genReject =
+                getenv("GX_T_FOG_PLANAR_GEN_DRAW_REJECT_FRAME");
+            if (genReject && genReject[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)genReject, NULL, 10))
+                gX_Drawing_RejectNextScreenQuad();
+            const gX_I8 *genGlFail =
+                getenv("GX_T_FOG_PLANAR_GEN_GL_FAIL_FRAME");
+            if (genGlFail && genGlFail[0]
+                && maindata.frameCount == strtoull(
+                    (const char *)genGlFail, NULL, 10))
+                gX_RHI_Debug_InjectError(gX_RHI_INVALID_OPERATION);
+        }
+#endif
+        gX_I1 genOk = genSetupOk
+            && gX_Drawing_DrawScreenQuad(0, 0,
+                (gX_F32)gw, (gX_F32)gh)
             && gX_RHI_GetError() == gX_RHI_NO_ERROR;
         gX_Drawing_EndShader();
     gX_Drawing_EndTexture();

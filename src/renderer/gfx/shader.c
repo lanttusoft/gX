@@ -739,6 +739,19 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         {"sceneColor", gX_RHI_SAMPLER_2D},
         {"sceneDepth", gX_RHI_SAMPLER_2D},
         {"sunDir", gX_RHI_FLOAT_VEC3},
+        //ai: GX-I133 F03 — the generation transform and mode are essential;
+        //    a candidate missing one of these must not replace the live program.
+        {"lutMode", gX_RHI_INT},
+        {"invProjection", gX_RHI_FLOAT_MAT4},
+        {"invView", gX_RHI_FLOAT_MAT4},
+        {"cameraPos", gX_RHI_FLOAT_VEC3},
+        {"density", gX_RHI_FLOAT},
+        {"heightFalloff", gX_RHI_FLOAT},
+        {"scattering", gX_RHI_FLOAT},
+        {"fogSunColor", gX_RHI_FLOAT_VEC3},
+        {"fogSunBrightness", gX_RHI_FLOAT},
+        {"fogVolumeColor", gX_RHI_FLOAT_VEC3},
+        {"hgAsymmetry", gX_RHI_FLOAT},
     };
     static const gX_RendererGFX_ShaderRequirement fogBlendReq[] = {
         {"fogMap", gX_RHI_SAMPLER_2D},
@@ -867,9 +880,21 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
             && strstr(frag, "gfx_ssgi.frag"))))
         return 0;
 #endif
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *omitHook = getenv("GX_T_SHADER_INTERFACE_OMIT");
+#endif
     for (gX_U32 i = 0; i < count; i++)
+    {
+#ifndef GX_LEAN_RELEASE
+        //ai: GX-I133 F03 — simulate a candidate that renamed or dropped one
+        //    required uniform; the live program must be retained.
+        if (omitHook && omitHook[0]
+            && strcmp(required[i].name, (const char *)omitHook) == 0)
+            return 0;
+#endif
         if (!gX_RendererGFX_Shader_HasUniform(candidate,
                 required[i].name, required[i].type)) return 0;
+    }
     return 1;
 }
 

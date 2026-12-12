@@ -166,7 +166,9 @@ static gX_I0 gfx_probe_coverage_dump(gX_Camera3D *faceCam, gX_I32 faceIndex, gX_
 
 //opencode: v0.1.16 — forward decl: procedural sky inner draw (defined below the
 //   cubemap face callback, which uses it)
-static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
+//ai: GX-I133 F01 — propagate the quad result so a rejected sky LUT does not
+//    publish a current fog base.
+static gX_I1 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
                                      gX_I1 equirect,
                                      gX_F32v3 cpos, gX_F32v3 ctarget, gX_F32v3 cup,
                                      gX_F32 fovy, gX_I1 ImageBackground);
@@ -3918,13 +3920,13 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
 //   v0.1.16 — camera params are explicit (cpos/ctarget/cup/fovy, final FOV
 //   INCLUDING any multiplier): the reflection cubemap faces pass their face
 //   orientation with FOV exactly 90 (the main-view multiplier must not apply).
-static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
+static gX_I1 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
                                      gX_I1 equirect,
                                      gX_F32v3 cpos, gX_F32v3 ctarget, gX_F32v3 cup,
                                      gX_F32 fovy, gX_I1 ImageBackground)
 {
-    if (gfx->proceduralSky.shader.id == 0) return;
-    if (!gfx->state.ENABLE_PROCEDURAL_SKY && !ImageBackground) return;
+    if (gfx->proceduralSky.shader.id == 0) return 0;
+    if (!gfx->state.ENABLE_PROCEDURAL_SKY && !ImageBackground) return 0;
 
     //opencode: ----- procedural Rayleigh sky (sky_new.frag) -----
     //opencode: cache procedural sky uniform locations once
@@ -4061,8 +4063,9 @@ static gX_I0 gfx_sky_upload_and_draw(gX_RendererGFX *gfx, gX_F32 w, gX_F32 h,
         gX_Matrix skyOrtho = gX_Matrix_Ortho(0.0f, w, h, 0.0f, 0.0f, 1.0f);
         gX_Shader_SetValue_Matrix(sha, skyMvpLoc, skyOrtho);
     }
-    gX_Drawing_DrawScreenQuad(0, 0, w, h);
+    gX_I1 accepted = gX_Drawing_DrawScreenQuad(0, 0, w, h);
     gX_Drawing_EndShader();
+    return accepted;
 }
 
 //ai: only the scene background may opt into the loaded image; public LUT/capture calls remain procedural.
@@ -4074,17 +4077,18 @@ static gX_I1 gfx_sky_draw_to_camera(gX_RendererGFX *gfx,
     if (!gfx->state.ENABLE_PROCEDURAL_SKY && !ImageBackground) return 0;
     if (target.id == 0 || !cam) return 0;
 
+    gX_I1 accepted = 0;
     gX_Drawing_BeginTexture(target);
         gX_Drawing_ClearBG(gfx->sky.color);
         //opencode: rotation-only sky camera — position at origin, direction from view matrix
         gX_Matrix viewNoTrans = gX_Camera_GetViewNoTranslate(cam);
         gX_F32v3 skyFwd = {-viewNoTrans.m2, -viewNoTrans.m6, -viewNoTrans.m10};
-        gfx_sky_upload_and_draw(gfx, (gX_F32)target.texture.width, (gX_F32)target.texture.height,
-                                equirect, (gX_F32v3){0.0f, 0.0f, 0.0f}, skyFwd,
-                                cam->up,
-                                cam->fovy * GX_SKY_FOV_MULTIPLIER, ImageBackground);
+        accepted = gfx_sky_upload_and_draw(gfx,
+            (gX_F32)target.texture.width, (gX_F32)target.texture.height,
+            equirect, (gX_F32v3){0.0f, 0.0f, 0.0f}, skyFwd,
+            cam->up, cam->fovy * GX_SKY_FOV_MULTIPLIER, ImageBackground);
     gX_Drawing_EndTexture();
-    return 1;
+    return accepted;
 }
 
 static gX_U64 gfx_sky_hash_u32(gX_U64 hash, gX_U32 value)

@@ -183,6 +183,10 @@ def checks(out, binary):
     csm_one, csm_one_log = capture(run, "csm_one", fixture(cascades=1))
     csm_one_fields = require_admission(
         "csm one", csm_one_log, csm=1, requested=1, tiles=0)
+    csm_three, csm_three_log = capture(
+        run, "csm_three", fixture(cascades=3))
+    csm_three_fields = require_admission(
+        "csm three", csm_three_log, csm=3, requested=3, tiles=0)
     if csm_two_fields["valid_far"] < 100.0:
         raise RuntimeError(
             f"csm two: valid_far={csm_two_fields['valid_far']} is too short")
@@ -222,6 +226,24 @@ def checks(out, binary):
             "csm copy fail: valid_far does not stop at the admitted split "
             f"({fail_fields['valid_far']} vs {csm_two_fields['valid_far']})")
 
+    attach_fail, attach_fail_log = capture(
+        run, "csm_attach_fail", fixture(cascades=3),
+        {"GX_T_FOG_CSM_ATTACH_FAIL": "2",
+         "GX_T_FOG_CSM_COPY_TRACE": "1"})
+    attach_fields = require_admission(
+        "csm attach fail", attach_fail_log, requested=3)
+    if attach_fields["csm"] != 2:
+        raise RuntimeError(
+            f"csm attach fail: admitted {attach_fields['csm']} cascades, "
+            "expected the prefix before the rejected attach")
+    if not (0.0 < attach_fields["valid_far"] < csm_three_fields["valid_far"]):
+        raise RuntimeError(
+            "csm attach fail: valid_far does not stop at the rejected layer "
+            f"({attach_fields['valid_far']} vs "
+            f"{csm_three_fields['valid_far']})")
+    if "FOG_CSM_COPY: cascade=2 attach_failed=1" not in attach_fail_log:
+        raise RuntimeError("csm attach fail: rejection trace missing")
+
     point_on, point_on_log = capture(run, "point_on", fixture(point=True))
     require_admission("point on", point_on_log, tiles=1, requested=2,
                       tile_far=30.0, tile_layer=0.0, tile_has=1.0)
@@ -246,6 +268,13 @@ def checks(out, binary):
          "GX_T_FOG_PT_COPY_TRACE": "1"})
     require_admission("point face fail", point_face_log, tiles=0)
     require_match("point face fail fallback", point_face_fail, point_fail)
+
+    point_attach_fail, point_attach_log = capture(
+        run, "point_attach_fail", fixture(point=True),
+        {"GX_T_FOG_PT_ATTACH_FAIL": "3",
+         "GX_T_FOG_PT_COPY_TRACE": "1"})
+    require_admission("point attach fail", point_attach_log, tiles=0)
+    require_match("point attach fail fallback", point_attach_fail, point_fail)
 
     print("FOG_SHADOW_ADMISSION_CHECK: PASS "
           f"csm transition={delta(transition, csm_one)[0]:.3f} "
