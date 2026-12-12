@@ -62,7 +62,9 @@ class TemporalCaptureContract(unittest.TestCase):
         for token in ("capture.json", "animation.gif", "capture.summary.json",
                       "frame_delays_cs", "validate_capture", "validate_gif",
                       "ffconcat_text", "build_video", "probe_video",
-                      "validate_video", "animation.mp4", "ffmpeg", "ffprobe",
+                      "probe_frames", "frame timestamps", "validate_video",
+                      "animation.mp4", "ffmpeg", "ffprobe",
+                      "option framerate 1000",
                       "camera_moved", "--validate-only", "--video", "clean=True"):
             self.assertIn(token, self.tool)
         self.assertIn("TEMPORAL_CAPTURE_CHECK: PASS", self.gate)
@@ -90,6 +92,7 @@ class TemporalCaptureContract(unittest.TestCase):
         self.assertIn("file 'frames/000000.png'", text)
         self.assertIn("duration 0.033000000", text)
         self.assertIn("duration 0.041000000", text)
+        self.assertIn("option framerate 1000", text)
 
     def test_manifest_validation_and_negatives(self):
         with tempfile.TemporaryDirectory(

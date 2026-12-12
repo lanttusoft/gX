@@ -218,9 +218,12 @@ def validate_gif(out, manifest, summary):
 
 
 def ffconcat_text(manifest):
+    #ai: GX-I205 — a high image2 timebase is required for the concat demuxer
+    #    to honor per-frame durations; the default 25 fps quantizes them.
     lines = ["ffconcat version 1.0"]
     for frame in manifest["frames"]:
         lines.append(f"file '{frame['path']}'")
+        lines.append("option framerate 1000")
         lines.append(f"duration {float(frame['dt']):.9f}")
     return "\n".join(lines) + "\n"
 
@@ -243,6 +246,29 @@ def probe_video(path):
     return streams[0]
 
 
+def probe_frames(path):
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise CaptureError("ffprobe not found")
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "frame=pts_time,duration_time",
+         "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise CaptureError(f"ffprobe frames failed: {result.stderr[-300:]}")
+    frames = []
+    for line in result.stdout.splitlines():
+        fields = line.split(",")
+        if len(fields) < 2:
+            continue
+        try:
+            frames.append((float(fields[0]), float(fields[1])))
+        except ValueError:
+            continue
+    return frames
+
+
 def validate_video(path, manifest, stream):
     if int(stream.get("nb_read_frames", 0)) != manifest["frame_count"]:
         raise CaptureError(
@@ -255,10 +281,24 @@ def validate_video(path, manifest, stream):
             f"!= {manifest['width']}x{manifest['height']}")
     duration = float(stream.get("duration", 0.0))
     expected = sum(float(frame["dt"]) for frame in manifest["frames"])
-    tolerance = max(0.1, 2.0 * float(manifest["frames"][0]["dt"]))
-    if duration <= 0.0 or abs(duration - expected) > tolerance:
+    if duration <= 0.0 or abs(duration - expected) > 0.01:
         raise CaptureError(
             f"video duration {duration:.3f} != expected {expected:.3f}")
+    frames = probe_frames(path)
+    if len(frames) != manifest["frame_count"]:
+        raise CaptureError(
+            f"video frame timestamps {len(frames)} != "
+            f"{manifest['frame_count']}")
+    expected_pts = []
+    elapsed = 0.0
+    for frame in manifest["frames"]:
+        expected_pts.append(elapsed)
+        elapsed += float(frame["dt"])
+    for index, (pts, _duration) in enumerate(frames):
+        if abs(pts - expected_pts[index]) > 0.002:
+            raise CaptureError(
+                f"video frame {index} pts {pts:.6f} != "
+                f"expected {expected_pts[index]:.6f}")
 
 
 def build_video(out, manifest):
@@ -268,16 +308,30 @@ def build_video(out, manifest):
         return {"path": "animation.mp4",
                 "skipped": "ffmpeg/ffprobe not found"}
     out = Path(out)
-    concat = out / "frames.ffconcat"
-    concat.write_text(ffconcat_text(manifest))
     video = out / "animation.mp4"
     encoders = subprocess.run(
         [ffmpeg, "-hide_banner", "-encoders"], capture_output=True,
         text=True, check=False).stdout
     codec = "libx264" if "libx264" in encoders else "mpeg4"
-    command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-               "-f", "concat", "-safe", "0", "-i", str(concat),
-               "-fps_mode", "vfr", "-pix_fmt", "yuv420p", "-c:v", codec]
+    dts = [float(frame["dt"]) for frame in manifest["frames"]]
+    uniform = max(dts) - min(dts) <= 1e-9
+    if uniform:
+        #ai: GX-I205 — image2 at the recorded rate preserves exact cadence.
+        fps = 1.0 / dts[0]
+        rate = str(int(round(fps))) if abs(fps - round(fps)) < 1e-6 \
+            else f"{fps:.9f}"
+        command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                   "-framerate", rate, "-start_number", "0",
+                   "-i", str(out / "frames/%06d.png"),
+                   "-fps_mode", "cfr", "-pix_fmt", "yuv420p",
+                   "-c:v", codec]
+    else:
+        concat = out / "frames.ffconcat"
+        concat.write_text(ffconcat_text(manifest))
+        command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                   "-f", "concat", "-safe", "0", "-i", str(concat),
+                   "-fps_mode", "vfr", "-pix_fmt", "yuv420p",
+                   "-c:v", codec, "-t", f"{sum(dts):.9f}"]
     if codec == "libx264":
         command += ["-crf", "18", "-preset", "medium"]
     else:

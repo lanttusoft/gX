@@ -156,10 +156,19 @@ tool/gate dependency, not an engine dependency.
 frames at 640x480 with `GX_CAM_SPIN=4`, checks the timeline and GIF, repeats
 pixel-exact, and rejects missing, non-monotonic, duplicate and wrong-extent
 frames. With `ffmpeg`/`ffprobe` present it also builds an MP4 from the
-recorded durations (`ffconcat` + VFR) and checks the decoded frame count,
-extent and duration; otherwise the skip is recorded. First result:
+recorded durations and checks the decoded frame count, extent, duration and
+per-frame PTS. Uniform `dt` uses image2 at the recorded rate; variable `dt`
+uses the high-timebase concat/VFR path. The per-frame PTS check is deliberate:
+an early concat implementation silently fell back to 25 fps and passed the
+old duration-only check. First result:
 `frames=6 moved=5 gif=6 video=6 repeat=exact negatives=4`; gate matrix 233
 total / 212 full-matrix.
+
+**Consumer check (2026-12-12):** OpenCode v2.5.0 passed the 8-frame MP4 and
+`capture.json` to GPT-6.3 Astra. Astra read the video, matched all eight camera
+poses, and caught the 25 fps cadence bug. After the fix it re-confirmed
+`30 fps`, `33.333 ms` intervals, `266.667 ms` duration and `120°/s` camera
+rotation. This is cross-harness validation, not a gX gate.
 
 Still open: the tour rail/keyframe camera source, optional
 velocity/depth/TAA/audio sidecars, and the backbuffer's one-frame presentation
