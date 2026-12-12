@@ -195,8 +195,10 @@ def create_pair(database, a, b, feature, a_variant=None, b_variant=None,
 
 
 def _view_link(source, target):
+    #ai: GX-I206 — neutral hardlinks/copies keep the original on/off name out
+    #    of the evaluator view; symlinks would expose the target.
     try:
-        os.symlink(str(source), str(target))
+        os.link(str(source), str(target))
     except OSError:
         shutil.copy2(source, target)
 

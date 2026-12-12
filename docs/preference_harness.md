@@ -31,7 +31,7 @@ stores:
 - `trials`: pair, trial index, sealed `order_ab`, evaluator, mode, view mode,
   session, view directory, choice, confidence, reason, latency, timestamps.
 
-Each trial gets a private `views/<trial>/lens1.*` and `lens2.*` symlink so the
+Each trial gets a private `views/<trial>/lens1.*` and `lens2.*` hardlink/copy so the
 evaluator does not see the original A/B names. The DB keeps the mapping.
 
 ## Commands
@@ -90,6 +90,23 @@ off, validates both timelines/videos, requires matching camera poses and a
 measurable TAA image change, then publishes a blind optician pair and an Astra
 prompt. The model/human verdict is recorded with `record`; `report` unblinds
 it. The existing `temporal-check` remains the numeric TAA stability gate.
+
+## First real trial (2026-12-12)
+
+Pair `pair_5effe2138ed2` compared TAA on/off from the 8-frame moving-camera
+capture. Astra evaluated both orders:
+
+- trial 1 (`order_ab=1`, lens 1 = TAA on): chose `1`, confidence `0.84`;
+- trial 2 (`order_ab=0`, lens 1 = TAA off): chose `1`, confidence `0.84`.
+
+The report is `a=1`, `b=1`, `x=0`, `position1=2`, `position2=0`,
+`position1_rate=1.0`, swapped-order consistency `false`. The model preferred
+position 1 in both orders, so the pair is **inconclusive** and the TAA
+preference is not claimed. This is the harness working as intended: a
+single-order result would have looked like a TAA win.
+
+Next: more randomized trials, a human dogfooder, a different scene/model, and
+a forced-order or blank-cell control if the position bias persists.
 
 ## Guardrails
 

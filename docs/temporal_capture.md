@@ -177,7 +177,9 @@ poses, requires a measurable TAA change (first run: mean `1.0022`, `315,320`
 changed pixels, max `92`), and publishes a blind optician pair plus an Astra
 prompt. The preference verdict is recorded through
 [`preference_harness.md`](preference_harness.md); the existing `temporal-check`
-remains the numeric TAA stability gate.
+remains the numeric TAA stability gate. The first Astra pair chose lens 1 in
+both orders (TAA on in trial 1, TAA off in trial 2), so the report flags
+position bias and the TAA preference is inconclusive.
 
 Still open: the tour rail/keyframe camera source, optional
 velocity/depth/TAA/audio sidecars, and the backbuffer's one-frame presentation

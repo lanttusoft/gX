@@ -54,6 +54,8 @@ class OpticianContract(unittest.TestCase):
         for row in rows:
             self.assertTrue(Path(row["lens1"]).is_file())
             self.assertTrue(Path(row["lens2"]).is_file())
+            self.assertFalse(Path(row["lens1"]).is_symlink())
+            self.assertFalse(Path(row["lens2"]).is_symlink())
             self.assertNotEqual(row["lens1"], row["lens2"])
 
     def test_verdicts_and_report(self):
