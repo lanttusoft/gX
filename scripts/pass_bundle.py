@@ -28,7 +28,7 @@ ENCODINGS = {
     "linear_color": "linear HDR (tonemapped)",
     "normal": "encoded RGB 0..1",
     "depth": "min/max normalized (near=white)",
-    "velocity": "UV motion",
+    "velocity": "UV motion (RG, x20)",
     "roughness": "0..1",
     "metalness": "0..1",
     "albedo": "sRGB",
@@ -151,6 +151,16 @@ def gxrt_to_image(path, pass_name):
             normalized = (depth - low) / (high - low)
             gray = ((1.0 - normalized) * 255.0).astype(np.uint8)
         return Image.fromarray(gray, "L").convert("RGB")
+    if pass_name == "velocity":
+        if channels < 2:
+            raise PassBundleError(f"{path}: velocity pass needs RG")
+        motion = np.clip(pixels[..., :2] * 20.0 + 0.5, 0.0, 1.0)
+        rgb = np.zeros((pixels.shape[0], pixels.shape[1], 3),
+                       dtype=np.float32)
+        rgb[..., 0] = motion[..., 0]
+        rgb[..., 1] = motion[..., 1]
+        rgb[..., 2] = 0.5
+        return Image.fromarray((rgb * 255.0).astype(np.uint8), "RGB")
     if channels >= 3:
         mapped = np.clip(pixels[..., :3], 0.0, 1.0)
         return Image.fromarray((mapped * 255.0).astype(np.uint8), "RGB")

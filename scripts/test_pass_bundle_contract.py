@@ -175,16 +175,20 @@ class PassBundleContract(unittest.TestCase):
                     "linear_color": np.zeros((8, 8, 4), dtype="<f4"),
                     "normal": np.zeros((8, 8, 4), dtype="<f4"),
                     "depth": np.zeros((8, 8, 1), dtype="<f4"),
+                    "velocity": np.zeros((8, 8, 4), dtype="<f4"),
                 }
                 values["linear_color"][..., 0] = 1.0
                 values["linear_color"][..., 3] = 1.0
                 values["normal"][..., 1] = 0.5
                 values["normal"][..., 3] = 1.0
                 values["depth"][:, 4:, 0] = 1.0
+                values["velocity"][..., 0] = 0.5
+                values["velocity"][..., 3] = 1.0
                 for name, (stem, _channels) in (
                         ("linear_color", ("aov_color", 4)),
                         ("normal", ("aov_normal", 4)),
-                        ("depth", ("aov_depth", 1))):
+                        ("depth", ("aov_depth", 1)),
+                        ("velocity", ("aov_velocity", 4))):
                     path = root / "passes" / f"{stem}_{8 + index:06d}.gxrt"
                     write_gxrt(path, values[name])
                     passes[name] = f"passes/{path.name}"
@@ -199,13 +203,15 @@ class PassBundleContract(unittest.TestCase):
                 "loop": 0, "camera": {},
                 "passes": {
                     "schema_version": 1, "source": "gxrt",
-                    "names": ["linear_color", "normal", "depth"],
+                    "names": ["linear_color", "normal", "depth",
+                              "velocity"],
                     "channels": {"linear_color": 4, "normal": 4,
-                                 "depth": 1},
+                                 "depth": 1, "velocity": 4},
                     "encoding": {
                         "linear_color": "linear HDR",
                         "normal": "encoded RGB 0..1",
                         "depth": "raw depth",
+                        "velocity": "UV motion (RG, x20)",
                     },
                     "rendering": {"ssr": 1, "ssr_normals": 1},
                 },
@@ -223,7 +229,7 @@ class PassBundleContract(unittest.TestCase):
             layout = json.loads((out / "grid.json").read_text())
             self.assertEqual(layout["frame_count"], 2)
             self.assertEqual(layout["passes"]["names"],
-                             ["linear_color", "normal", "depth"])
+                             ["linear_color", "normal", "depth", "velocity"])
             with Image.open(out / "frames/000000.png") as image:
                 self.assertGreater(image.getpixel((10, 10))[0], 150)
                 self.assertGreater(image.getpixel((74, 10))[1], 100)

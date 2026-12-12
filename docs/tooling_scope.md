@@ -48,8 +48,8 @@ camera rail, background and sky/physics follow).
    depth, velocity and other buffers mapped to stills, GIF/video and derived
    composites, with a versioned pass manifest. The composite is an M×N pass
    grid (2×2 color/normal/depth/text is the default); the Python compositor,
-   one-run color/normal/depth dump wiring and the real AOV timeline are
-   implemented. Reuse existing dumps; no codec library in the engine. See
+   one-run color/normal/depth/velocity dump wiring and the real AOV timeline
+   are implemented. Reuse existing dumps; no codec library in the engine. See
    [`pass_bundles.md`](pass_bundles.md).
 7. **Scene-space painting** *(implemented, `make gfx-decal-bake-check`)*.
    Decals stake out "painting in the scene"; the bake step projects them

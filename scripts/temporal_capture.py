@@ -36,11 +36,13 @@ AOV_PASSES = {
     "linear_color": ("aov_color", 4),
     "normal": ("aov_normal", 4),
     "depth": ("aov_depth", 1),
+    "velocity": ("aov_velocity", 4),
 }
 AOV_ENCODING = {
     "linear_color": "linear HDR",
     "normal": "encoded RGB 0..1",
     "depth": "raw depth",
+    "velocity": "UV motion (RG, x20)",
 }
 MIN_DELAY_CS = 2
 MAX_DELAY_CS = 65535

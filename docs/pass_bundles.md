@@ -102,13 +102,13 @@ GX_RT_DUMP_DIR=<run> GX_RT_DUMP_FRAME=8 GX_RT_DUMP_COUNT=8
 ```
 
 `make aov-bundle-check` runs `--showcase-minimal` at 640x480 with a fixed
-`dt=1/30`, validates all 24 dumps (finite, HDR color, encoded `0..1` normals,
-non-flat depth), then composes the real 2×2 grid. Color is tonemapped for
-display, normals are written as stored, and depth is min/max normalized
-(near=white) for legibility; the raw floats remain in the `.gxrt` source. The
-`RT_DUMP:` log lines for each frame are the same-frame witness. The text cell
-omits sim/wall/`dt` when the dump source does not carry them rather than
-printing fabricated values.
+`dt=1/30`, validates all 32 dumps (finite, HDR color, encoded `0..1` normals,
+non-flat depth and velocity), then composes the real 2×2 grid. Color is
+tonemapped for display, normals are written as stored, depth is min/max
+normalized (near=white) and velocity maps RG through `x20` for legibility; the
+raw floats remain in the `.gxrt` source. The `RT_DUMP:` log lines for each
+frame are the same-frame witness. The text cell omits sim/wall/`dt` when the
+dump source does not carry them rather than printing fabricated values.
 
 ## AOV timeline (2026-12-12)
 
@@ -116,8 +116,9 @@ printing fabricated values.
 manifest as the beauty timeline. The capture manifest gains a top-level
 `passes` block (`source: gxrt`, names, channel counts, encodings, forced SSR
 rendering) and each frame gains a `passes` map with relative
-`aov_color`/`aov_normal`/`aov_depth` paths. The final postfx canvas is dumped
-for the same frame only after a successful beauty presentation, then converted
+`aov_color`/`aov_normal`/`aov_depth`/`aov_velocity` paths. The final postfx
+canvas is dumped for the same frame only after a successful beauty
+presentation, then converted
 into the timeline PNG, so the beauty image and the AOVs share a rendered frame.
 `pass_bundle.py sequence` prefers those per-frame paths, carries the recorded
 `sim_time`, `wall_time`, `dt` and camera pose into `grid.json`, and writes the
@@ -130,15 +131,17 @@ missing, extra, frozen or mismatched pass fails; legacy manifests with no pass
 maps remain supported.
 
 `make aov-timeline-check` proves the end-to-end path: 8 frames at 640x480 and
-30 fps, 24 AOV dumps plus 8 postfx dumps, a 960x720
-`linear_color,normal,depth,text` grid, GIF delays of 3 cs, and a decoded MP4
-with the same 8 frames/duration. It checks per-channel postfx spatial/temporal
+30 fps, 32 AOV dumps plus 8 postfx dumps, a 1440x720
+`linear_color,normal,depth,velocity,text,blank` grid, GIF delays of 3 cs, and
+a decoded MP4 with the same 8 frames/duration. It checks per-channel postfx spatial/temporal
 freshness, consecutive AOV deltas, a stride-2 capture, a frozen-normal
 negative, a frozen postfx/PNG negative and a uniform postfx/PNG negative. This
-is a real multi-frame timeline, not a still bundle.
+is a real multi-frame timeline, not a still bundle. The 2×2
+color/normal/depth/text grid remains the default; velocity is an optional cell
+in the 2×3 gate grid.
 
 Still open: the interactive display witness, cell spans, and the optional
-velocity/roughness/owner passes.
+roughness/owner passes.
 
 ## Guardrails
 

@@ -33,8 +33,12 @@ WIDTH = 640
 HEIGHT = 480
 CELL_WIDTH = 480
 CELL_HEIGHT = 360
+CELL_ROWS = 2
+CELL_COLUMNS = 3
+GRID_WIDTH = CELL_COLUMNS * CELL_WIDTH
+GRID_HEIGHT = CELL_ROWS * CELL_HEIGHT
 FONT_SIZE = 14
-CELLS = "linear_color,normal,depth,text"
+CELLS = "linear_color,normal,depth,velocity,text,blank"
 
 
 def require(condition, message):
@@ -53,7 +57,7 @@ def capture_arguments(out):
 
 def sequence_arguments(manifest, out):
     return SimpleNamespace(
-        grid="2x2", cells=CELLS, out=out, cell_width=CELL_WIDTH,
+        grid="2x3", cells=CELLS, out=out, cell_width=CELL_WIDTH,
         cell_height=CELL_HEIGHT, fit="contain", manifest=manifest,
         font_size=FONT_SIZE, no_labels=False, no_video=False,
         pass_dir=None, color_dir=None, normal_dir=None, depth_dir=None)
@@ -73,9 +77,9 @@ def channel_stats(pixels, label):
 
 def validate_passes(out, manifest):
     names, files = capture.validate_pass_bundle(out, manifest)
-    require(names == ["linear_color", "normal", "depth"],
+    require(names == ["linear_color", "normal", "depth", "velocity"],
             f"unexpected pass names {names}")
-    require(files == FRAMES * 3, f"pass file count {files}")
+    require(files == FRAMES * 4, f"pass file count {files}")
     require(manifest.get("source") == "postfx"
             and manifest.get("beauty_source") == "postfx",
             "AOV beauty is not sourced from the current postfx target")
@@ -114,6 +118,8 @@ def validate_passes(out, manifest):
             out / frame["passes"]["normal"])
         depth = pass_bundle.read_gxrt(
             out / frame["passes"]["depth"])[:, :, 0]
+        velocity = pass_bundle.read_gxrt(
+            out / frame["passes"]["velocity"])[:, :, :2]
         require(color.shape == (HEIGHT, WIDTH, 4),
                 f"color extent {color.shape}")
         require(normal.shape == (HEIGHT, WIDTH, 4),
@@ -138,12 +144,19 @@ def validate_passes(out, manifest):
                 f"frame {frame['frame']}: depth range {depth_range:.6f}")
         require(float(depth.std()) >= 1.0e-4,
                 f"frame {frame['frame']}: depth is flat")
+        require(bool(np.isfinite(velocity).all()),
+                f"frame {frame['frame']}: velocity is non-finite")
+        velocity_std = float(velocity.std())
+        require(velocity_std >= 1.0e-3,
+                f"frame {frame['frame']}: velocity is flat "
+                f"({velocity_std:.6f})")
         if previous is not None:
             color_delta = float(np.abs(
                 color[:, :, :3] - previous[0][:, :, :3]).mean())
             normal_delta = float(np.abs(
                 normal[:, :, :3] - previous[1][:, :, :3]).mean())
             depth_delta = float(np.abs(depth - previous[2]).mean())
+            velocity_delta = float(np.abs(velocity - previous[3]).mean())
             require(color_delta >= 1.0e-3,
                     f"frame {frame['frame']}: color did not change "
                     f"({color_delta:.6f})")
@@ -153,23 +166,27 @@ def validate_passes(out, manifest):
             require(depth_delta >= 1.0e-6,
                     f"frame {frame['frame']}: depth did not change "
                     f"({depth_delta:.8f})")
-        previous = (color, normal, depth)
+            require(velocity_delta >= 1.0e-5,
+                    f"frame {frame['frame']}: velocity did not change "
+                    f"({velocity_delta:.8f})")
+        previous = (color, normal, depth, velocity)
         if first is None:
-            first = (color_stats, normal_stats, depth_range)
+            first = (color_stats, normal_stats, depth_range, velocity_std)
     return {
         "names": names,
         "files": files,
         "color": first[0],
         "normal": first[1],
         "depth_range": first[2],
+        "velocity_std": first[3],
     }
 
 
 def validate_timeline(manifest, grid):
     require(grid["frame_count"] == FRAMES,
             f"grid frame count {grid['frame_count']}")
-    require(grid["width"] == 2 * CELL_WIDTH
-            and grid["height"] == 2 * CELL_HEIGHT,
+    require(grid["width"] == GRID_WIDTH
+            and grid["height"] == GRID_HEIGHT,
             f"grid extent {grid['width']}x{grid['height']}")
     require(grid.get("passes", {}).get("source") == "gxrt",
             "grid lost the AOV pass metadata")
@@ -195,12 +212,13 @@ def validate_timeline(manifest, grid):
 
 def validate_grid_image(path):
     with Image.open(path) as image:
-        require(image.size == (2 * CELL_WIDTH, 2 * CELL_HEIGHT),
+        require(image.size == (GRID_WIDTH, GRID_HEIGHT),
                 f"grid image extent {image.size}")
         regions = {
             "linear_color": (0, 0, CELL_WIDTH, CELL_HEIGHT),
             "normal": (CELL_WIDTH, 0, 2 * CELL_WIDTH, CELL_HEIGHT),
-            "depth": (0, CELL_HEIGHT, CELL_WIDTH, 2 * CELL_HEIGHT),
+            "depth": (2 * CELL_WIDTH, 0, 3 * CELL_WIDTH, CELL_HEIGHT),
+            "velocity": (0, CELL_HEIGHT, CELL_WIDTH, 2 * CELL_HEIGHT),
         }
         stats = {}
         for name, box in regions.items():
@@ -215,6 +233,11 @@ def validate_grid_image(path):
             image.crop((CELL_WIDTH, CELL_HEIGHT, 2 * CELL_WIDTH,
                         2 * CELL_HEIGHT)), dtype=np.float32)
         require(float(text.max()) > 128.0, "grid text cell is empty")
+        blank = np.asarray(
+            image.crop((2 * CELL_WIDTH + 40, CELL_HEIGHT + 40,
+                        3 * CELL_WIDTH - 24, 2 * CELL_HEIGHT - 24)),
+            dtype=np.float32)
+        require(float(blank.max()) < 64.0, "grid blank cell is not neutral")
     return stats
 
 
@@ -295,10 +318,10 @@ def validate_stride(run):
     for frame in manifest["frames"]:
         require(abs(frame["dt"] - 2.0 / FPS) <= 1.0e-9,
                 f"stride dt {frame['dt']}")
-    require(validation["pass_files"] == 12,
+    require(validation["pass_files"] == 16,
             f"stride pass files {validation['pass_files']}")
     dumps = len(list((out / "passes").glob("*.gxrt")))
-    require(dumps == 16, f"stride dump count {dumps}")
+    require(dumps == 20, f"stride dump count {dumps}")
     return len(frames)
 
 
@@ -367,6 +390,7 @@ def main():
                 f"color_std={min(passes['color']['channel_std']):.2f} "
                 f"normal_std={min(passes['normal']['channel_std']):.2f} "
                 f"depth_range={passes['depth_range']:.4f} "
+                f"velocity_std={passes['velocity_std']:.5f} "
                 f"out={grid_out / grid['frames'][0]['path']}")
         return 0
     except (OSError, RuntimeError, ValueError,

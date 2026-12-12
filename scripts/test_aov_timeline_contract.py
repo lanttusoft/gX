@@ -24,11 +24,11 @@ class AovTimelineContract(unittest.TestCase):
 
     def test_gate_validates_the_real_pass_grid(self):
         source = GATE.read_text()
-        for token in ("linear_color", "normal", "depth", "pass_bundle.sequence",
-                      "validate_passes", "validate_timeline",
-                      "validate_grid_image", "validate_gif",
-                      "probe_video", "validate_video", "delays_cs",
-                      "GXRT"):
+        for token in ("linear_color", "normal", "depth", "velocity",
+                      "pass_bundle.sequence", "validate_passes",
+                      "validate_timeline", "validate_grid_image",
+                      "validate_gif", "probe_video", "validate_video",
+                      "delays_cs", "GXRT"):
             self.assertIn(token, source)
 
     def test_docs_record_the_aov_timeline(self):

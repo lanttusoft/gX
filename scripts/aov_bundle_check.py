@@ -4,10 +4,10 @@
 # This file is part of gX. See LICENSE.
 
 #ai: GX-I207 — one-run AOV wiring witness. A single debug run dumps resolved
-#   color, shading normal and resolved depth for the same frames; the gate
-#   validates all 8 frames, converts the .gxrt floats to PNGs and composes a
-#   real 2×2 color/normal/depth/text pass grid. No engine payload change.
-"""Capture color/normal/depth in one run and compose a real pass grid."""
+#   color, shading normal, resolved depth and velocity for the same frames; the
+#   gate validates all 8 frames, converts the .gxrt floats to PNGs and composes
+#   a real 2×2 color/normal/depth/text pass grid. No engine payload change.
+"""Capture color/normal/depth/velocity in one run and compose a pass grid."""
 
 import argparse
 import json
@@ -48,9 +48,7 @@ def scene_environment(dump_dir):
         "GX_CAM_SPIN": "4",
         "GX_T_SSR": "1",
         "GX_SSR_NORMALS": "1",
-        "GX_RT_VIEW": "normal",
-        "GX_T_MSAA_COLOR_DUMP": "1",
-        "GX_T_MSAA_DEPTH_DUMP": "1",
+        "GX_T_AOV_DUMP": "1",
         "GX_RT_DUMP_DIR": str(dump_dir),
         "GX_RT_DUMP_FRAME": str(START),
         "GX_RT_DUMP_COUNT": str(FRAMES),
@@ -90,9 +88,10 @@ def capture(directory):
         name, frame, width, height, channels = match.groups()
         dumps[(name, int(frame))] = (int(width), int(height), int(channels))
     expected = {
-        "msaa_resolved_color": 4,
-        "normal": 4,
-        "msaa_resolved_depth": 1,
+        "aov_color": 4,
+        "aov_normal": 4,
+        "aov_depth": 1,
+        "aov_velocity": 4,
     }
     for frame in range(START, START + FRAMES):
         for name, channels in expected.items():
@@ -117,21 +116,26 @@ def frame_stats(pixels, label):
 
 
 def validate_frame(directory, frame):
-    color_path = directory / f"msaa_resolved_color_{frame:06d}.gxrt"
-    normal_path = directory / f"normal_{frame:06d}.gxrt"
-    depth_path = directory / f"msaa_resolved_depth_{frame:06d}.gxrt"
+    color_path = directory / f"aov_color_{frame:06d}.gxrt"
+    normal_path = directory / f"aov_normal_{frame:06d}.gxrt"
+    depth_path = directory / f"aov_depth_{frame:06d}.gxrt"
+    velocity_path = directory / f"aov_velocity_{frame:06d}.gxrt"
     color = pass_bundle.read_gxrt(color_path)
     normal = pass_bundle.read_gxrt(normal_path)
     depth = pass_bundle.read_gxrt(depth_path)
+    velocity = pass_bundle.read_gxrt(velocity_path)
     require(color.shape == (HEIGHT, WIDTH, 4),
             f"color frame {frame} extent {color.shape}")
     require(normal.shape == (HEIGHT, WIDTH, 4),
             f"normal frame {frame} extent {normal.shape}")
     require(depth.shape == (HEIGHT, WIDTH, 1),
             f"depth frame {frame} extent {depth.shape}")
+    require(velocity.shape == (HEIGHT, WIDTH, 4),
+            f"velocity frame {frame} extent {velocity.shape}")
     color_stats = frame_stats(color, f"color frame {frame}")
     normal_stats = frame_stats(normal, f"normal frame {frame}")
     depth_stats = frame_stats(depth, f"depth frame {frame}")
+    velocity_stats = frame_stats(velocity[:, :, :2], f"velocity frame {frame}")
     require(color_stats["std"] >= MIN_COLOR_STD,
             f"color frame {frame} is flat (std {color_stats['std']:.3f})")
     require(color_stats["max"] > 1.0,
@@ -143,26 +147,28 @@ def validate_frame(directory, frame):
             f"normal frame {frame} is outside the encoded 0..1 range")
     require(depth_stats["std"] >= MIN_DEPTH_STD,
             f"depth frame {frame} is flat (std {depth_stats['std']:.3f})")
+    require(velocity_stats["std"] >= 1.0e-3,
+            f"velocity frame {frame} is flat (std {velocity_stats['std']:.5f})")
     return {
         "frame": frame,
         "color": color_stats,
         "normal": normal_stats,
         "depth": depth_stats,
+        "velocity": velocity_stats,
     }
 
 
 def compose_grid(directory, output, frame_number):
     passes = {
-        "linear_color":
-            directory / f"msaa_resolved_color_{frame_number:06d}.gxrt",
-        "normal": directory / f"normal_{frame_number:06d}.gxrt",
-        "depth": directory / f"msaa_resolved_depth_{frame_number:06d}.gxrt",
+        "linear_color": directory / f"aov_color_{frame_number:06d}.gxrt",
+        "normal": directory / f"aov_normal_{frame_number:06d}.gxrt",
+        "depth": directory / f"aov_depth_{frame_number:06d}.gxrt",
     }
     cells = ["linear_color", "normal", "depth", "text"]
     frame = {
         "frame": frame_number,
-        "source": "engine RT dumps (same run)",
-        "camera": {"source": "RT_VIEW normal + MSAA color/depth"},
+        "source": "engine AOV dumps (same run)",
+        "camera": {"source": "GX_T_AOV_DUMP color/normal/depth/velocity"},
     }
     image = pass_bundle.compose_frame(
         passes, cells, 2, 2, CELL_WIDTH, CELL_HEIGHT, "contain", frame,
@@ -237,12 +243,14 @@ def main():
             color = frames[0]["color"]
             normal = frames[0]["normal"]
             depth = frames[0]["depth"]
+            velocity = frames[0]["velocity"]
             print(
                 "AOV_BUNDLE_CHECK: PASS "
                 f"frames={FRAMES} dumps={len(dumps)} "
                 f"color_std={color['std']:.2f} "
                 f"normal_std={normal['std']:.2f} "
                 f"depth_std={depth['std']:.4f} "
+                f"velocity_std={velocity['std']:.5f} "
                 f"grid={image.width}x{image.height} "
                 f"grid_std={grid['color']:.2f}/{grid['normal']:.2f}/"
                 f"{grid['depth']:.2f} "

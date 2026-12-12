@@ -78,7 +78,8 @@ class TemporalCaptureContract(unittest.TestCase):
                       "GX_RT_DUMP_EVERY", "GX_T_POSTFX_DUMP",
                       "attach_passes", "validate_gxrt", "validate_pass_bundle",
                       "beauty_source", "postfx_", "linear_color",
-                      "aov_color", "aov_normal", "aov_depth", "\"passes\""):
+                      "aov_color", "aov_normal", "aov_depth", "aov_velocity",
+                      "\"passes\""):
             self.assertIn(token, self.tool)
 
     def test_tool_validates_and_publishes_gif(self):
@@ -183,6 +184,8 @@ class TemporalCaptureContract(unittest.TestCase):
                      2, 2, 4)
                 gxrt(out / f"passes/aov_depth_{8 + item['index']:06d}.gxrt",
                      2, 2, 1)
+                gxrt(out / f"passes/aov_velocity_{8 + item['index']:06d}.gxrt",
+                     2, 2, 4)
                 gxrt(out / f"passes/postfx_{8 + item['index']:06d}.gxrt",
                      2, 2, 4)
             manifest = {
@@ -201,11 +204,11 @@ class TemporalCaptureContract(unittest.TestCase):
             capture.attach_passes(out, manifest)
             self.assertTrue((out / "capture.json").is_file())
             self.assertEqual(manifest["passes"]["names"],
-                             ["linear_color", "normal", "depth"])
+                             ["linear_color", "normal", "depth", "velocity"])
             result = capture.validate_capture(out, manifest)
             self.assertEqual(result["passes"],
-                             ["linear_color", "normal", "depth"])
-            self.assertEqual(result["pass_files"], 6)
+                             ["linear_color", "normal", "depth", "velocity"])
+            self.assertEqual(result["pass_files"], 8)
 
             beauty = out / manifest["frames"][0]["path"]
             original = beauty.read_bytes()
