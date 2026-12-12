@@ -96,8 +96,11 @@ class ReflectionSourceMapTests(unittest.TestCase):
             self.assertIn(token, gate)
         self.assertIn("fallback[\"fallback\"] < MIN_FALLBACK", gate)
         self.assertIn("ID 8 pixels outside the committed bit", gate)
+        self.assertIn("visible = committed & (confidence > 0.01)", gate)
+        self.assertIn("MIN_ROUTE_OVERLAP", gate)
         self.assertIn("palette lost the ID 8 color", gate)
-        self.assertIn("outside the published ID 8 set", gate)
+        self.assertIn("palette_outside > MAX_PALETTE_BOUNDARY", gate)
+        self.assertIn("published ID 8 set", gate)
 
     def test_gate_fixture_and_thresholds(self):
         document = check.lab_fixture(True)

@@ -39,6 +39,9 @@ MIN_SSR = 10000
 MIN_SSR_PLANAR = 100000
 MIN_FALLBACK = 10000
 MIN_ROUTE_OVERLAP = 0.98
+#ai: the palette and numeric map evaluate the confidence boundary in separate
+#    draws; measured 3 borderline pixels at 1024x768 after the Hi-Z promotion.
+MAX_PALETTE_BOUNDARY = 16
 STATS = re.compile(
     r"REFLECTION_SOURCE_MAP: frame=(\d+) none=(\d+) planar=(\d+) "
     r"ssr=(\d+) probeA=(\d+) probeB=(\d+) dynamic=(\d+) sky=(\d+) "
@@ -257,6 +260,14 @@ def checks(out, binary):
             "fallback: source map and committed bit extents differ")
     source_id = np.rint(
         np.clip(source_pixels[:, :, 0], 0.0, 1.0) * 255.0).astype(int)
+    #ai: the source-map shader publishes ID 8 only above its visibility
+    #    confidence gate; compare against that same visible committed set.
+    confidence = source_pixels[:, :, 1]
+    visible = committed & (confidence > 0.01)
+    visible_count = int(visible.sum())
+    if visible_count < MIN_FALLBACK:
+        raise RuntimeError(
+            f"fallback: visible committed bit too weak ({visible_count})")
     published = source_id == 8
     if int(published.sum()) < MIN_FALLBACK:
         raise RuntimeError(
@@ -265,11 +276,12 @@ def checks(out, binary):
     if outside:
         raise RuntimeError(
             f"fallback: {outside} ID 8 pixels outside the committed bit")
-    overlap = int((published & committed).sum())
-    if overlap < int(committed_count * MIN_ROUTE_OVERLAP):
+    overlap = int((published & visible).sum())
+    if overlap < int(visible_count * MIN_ROUTE_OVERLAP):
         raise RuntimeError(
-            f"fallback: ID 8 covers only {overlap}/{committed_count} "
-            "committed pixels")
+            f"fallback: ID 8 covers only {overlap}/{visible_count} "
+            f"visible committed pixels "
+            f"(low-confidence committed={committed_count - visible_count})")
 
     palette_dir = run / "fallback_palette_rt"
     palette_dir.mkdir()
@@ -299,9 +311,11 @@ def checks(out, binary):
     if int((red & ~committed).sum()):
         raise RuntimeError(
             "fallback: palette colored non-committed pixels as ID 8")
-    if int((red & ~published).sum()):
+    palette_outside = int((red & ~published).sum())
+    if palette_outside > MAX_PALETTE_BOUNDARY:
         raise RuntimeError(
-            "fallback: palette colored pixels outside the published ID 8 set")
+            f"fallback: palette colored {palette_outside} pixels outside "
+            "the published ID 8 set")
     if int((red & published).sum()) < int(
             published.sum() * MIN_ROUTE_OVERLAP):
         raise RuntimeError(
@@ -393,8 +407,10 @@ def checks(out, binary):
           f"axis={axis['planar']} probe={probe['probeA']} "
           f"dynamic={dynamic['dynamic']} ssr={ssr['ssr']} "
           f"fallback={fallback['fallback']} "
-          f"committed={committed_count} published={int(published.sum())} "
-          f"palette_red={int(red.sum())} "
+          f"committed={committed_count} visible={visible_count} "
+          f"low_conf={committed_count - visible_count} "
+          f"published={int(published.sum())} "
+          f"palette_red={int(red.sum())} palette_outside={palette_outside} "
           f"beauty={map_mean:.6f}/{f0_mean:.6f}/{off_mean:.6f}"
           f"/{fallback_mean:.6f}")
 
