@@ -1797,6 +1797,17 @@ requires = ["display"]
 inputs = ["scripts/aov_bundle_check.py", "scripts/pass_bundle.py", "src/renderer/gfx/gfx_pipeline.c", "docs/pass_bundles.md"]
 description = "One debug run dumps msaa_resolved_color, normal and msaa_resolved_depth for 8 frames; all 24 dumps are finite, color is linear HDR, normals encode 0..1, depth has range, and a real 2×2 color/normal/depth/text grid composes at 1280x960 with non-flat cells. Diagnostic tier; release remains 212."
 
+#ai: GX-I207 — real AOV timeline and grid sequence.
+[gate.aov-timeline]
+script = "aov_timeline_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/aov_timeline_check.py", "scripts/temporal_capture.py", "scripts/pass_bundle.py", "scripts/test_aov_timeline_contract.py", "scripts/test_temporal_capture_contract.py", "scripts/test_pass_bundle_contract.py", "src/main_update.c", "src/renderer/gfx/gfx_pipeline.c", "docs/temporal_capture.md", "docs/pass_bundles.md"]
+description = "One temporal capture run writes 8 beauty frames plus 24 same-frame color/normal/depth GXRT dumps with real sim/wall/dt and camera pose; pass_bundle composes a 960x720 2×2 grid GIF/MP4 with 3 cs delays and the recorded cadence, and validates the decoded video. Diagnostic tier; release remains 212."
+
 #ai: GX-I176 C06 — planar capture wrapper scope balance.
 [gate.planar-scope]
 script = "planar_scope_check.py"

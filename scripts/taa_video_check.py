@@ -40,7 +40,7 @@ def arguments(out, taa):
         out=out, force=True, frames=FRAMES, start=START, every=1, loop=0,
         scene="--showcase", spin=SPIN, yaw=None, pitch=None, dist=None,
         fps=FPS, width=WIDTH, height=HEIGHT, binary=capture.DEFAULT_BIN,
-        timeout=240, no_gif=False, video=True, taa=taa)
+        timeout=240, no_gif=False, video=True, taa=taa, aov=False)
 
 
 def compare_frames(on_out, on_manifest, off_out, off_manifest):

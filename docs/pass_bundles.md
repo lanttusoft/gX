@@ -110,9 +110,23 @@ display, normals are written as stored, and depth is min/max normalized
 omits sim/wall/`dt` when the dump source does not carry them rather than
 printing fabricated values.
 
-Still open: the interactive display witness, cell spans, the optional
-velocity/roughness/owner passes and wiring dumps into a multi-frame
-temporal-capture timeline.
+## AOV timeline (2026-12-12)
+
+`temporal_capture.py --aov` now writes the passes into the same run and
+manifest as the beauty timeline. The capture manifest gains a top-level
+`passes` block (`source: gxrt`, names, channel counts, encodings) and each
+frame gains a `passes` map with relative `aov_color`/`aov_normal`/`aov_depth`
+paths. `pass_bundle.py sequence` prefers those per-frame paths, carries the
+recorded `sim_time`, `wall_time`, `dt` and camera pose into `grid.json`, and
+writes the grid GIF/MP4 with the recorded cadence.
+
+`make aov-timeline-check` proves the end-to-end path: 8 frames at 640x480 and
+30 fps, 24 same-frame dumps, a 960x720 `linear_color,normal,depth,text` grid,
+GIF delays of 3 cs, and a decoded MP4 with the same 8 frames/duration. This is
+a real multi-frame timeline, not a still bundle.
+
+Still open: the interactive display witness, cell spans, and the optional
+velocity/roughness/owner passes.
 
 ## Guardrails
 

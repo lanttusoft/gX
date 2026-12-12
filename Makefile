@@ -2403,6 +2403,15 @@ aov-bundle-check: all
 	@echo "== [gX CI] AOV pass grid =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name aov_bundle -- python3 scripts/aov_bundle_check.py
 
+#ai: GX-I207 — real AOV timeline: capture metadata + color/normal/depth grid.
+.PHONY: aov-timeline-check
+aov-timeline-check: all
+	@echo "== [gX CI] AOV timeline =="
+	python3 -m unittest discover -s scripts -p test_aov_timeline_contract.py
+	python3 -m unittest discover -s scripts -p test_temporal_capture_contract.py
+	python3 -m unittest discover -s scripts -p test_pass_bundle_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name aov_timeline -- python3 scripts/aov_timeline_check.py
+
 #ai: GX-I176 C06 — planar capture wrapper scope must balance every frame.
 planar-scope-check: all
 	@echo "== [gX CI] planar capture scope =="

@@ -155,6 +155,58 @@ class PassBundleContract(unittest.TestCase):
                 "--cell-width", "64", "--cell-height", "64"])
             self.assertEqual(result, 1)
 
+    def test_sequence_uses_manifest_passes(self):
+        with tempfile.TemporaryDirectory(
+                prefix="pass_manifest_", dir="/tmp/opencode") as temporary:
+            root = Path(temporary)
+            manifest_frames = []
+            for index in range(2):
+                passes = {}
+                for name, color in (("linear_color", (255, 0, 0)),
+                                    ("normal", (0, 255, 0)),
+                                    ("depth", (0, 0, 255))):
+                    directory = root / "passes"
+                    directory.mkdir(parents=True, exist_ok=True)
+                    stem = "aov_color" if name == "linear_color" else \
+                        f"aov_{name}"
+                    path = directory / f"{stem}_{8 + index:06d}.png"
+                    Image.new("RGB", (8, 8), color).save(path)
+                    passes[name] = f"passes/{path.name}"
+                record = frame(index)
+                record["path"] = f"frames/{index:06d}.png"
+                record["passes"] = passes
+                manifest_frames.append(record)
+            manifest = root / "capture.json"
+            manifest.write_text(json.dumps({
+                "schema_version": 1, "width": 8, "height": 8,
+                "frame_count": 2, "every": 1, "start_frame": 8,
+                "loop": 0, "camera": {},
+                "passes": {
+                    "schema_version": 1, "source": "gxrt",
+                    "names": ["linear_color", "normal", "depth"],
+                    "channels": {"linear_color": 4, "normal": 4,
+                                 "depth": 1},
+                },
+                "frames": manifest_frames,
+            }))
+            out = root / "sequence"
+            result = pass_bundle.main([
+                "sequence", "--grid", "2x2",
+                "--cells", "linear_color,normal,depth,text",
+                "--manifest", str(manifest),
+                "--out", str(out),
+                "--cell-width", "64", "--cell-height", "64",
+                "--no-labels", "--no-video"])
+            self.assertEqual(result, 0)
+            layout = json.loads((out / "grid.json").read_text())
+            self.assertEqual(layout["frame_count"], 2)
+            self.assertEqual(layout["passes"]["names"],
+                             ["linear_color", "normal", "depth"])
+            with Image.open(out / "frames/000000.png") as image:
+                self.assertEqual(image.getpixel((10, 10)), (255, 0, 0))
+                self.assertEqual(image.getpixel((74, 10)), (0, 255, 0))
+                self.assertEqual(image.getpixel((10, 74)), (0, 0, 255))
+
     def test_sequence_gif(self):
         with tempfile.TemporaryDirectory(
                 prefix="pass_seq_", dir="/tmp/opencode") as temporary:

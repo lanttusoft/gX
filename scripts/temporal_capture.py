@@ -15,6 +15,7 @@ import json
 import math
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -28,6 +29,17 @@ DEFAULT_BIN = ROOT / "build/gX_build"
 GIF = "animation.gif"
 SUMMARY = "capture.summary.json"
 MANIFEST = "capture.json"
+GXRT_MAGIC = b"GXRTF32\x00"
+AOV_PASSES = {
+    "linear_color": ("aov_color", 4),
+    "normal": ("aov_normal", 4),
+    "depth": ("aov_depth", 1),
+}
+AOV_ENCODING = {
+    "linear_color": "linear HDR",
+    "normal": "encoded RGB 0..1",
+    "depth": "raw depth",
+}
 MIN_DELAY_CS = 2
 MAX_DELAY_CS = 65535
 
@@ -67,6 +79,52 @@ def load_manifest(out):
         raise CaptureError(f"invalid {path}: {error}") from error
 
 
+def validate_gxrt(path, width, height, channels):
+    path = Path(path)
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            header = stream.read(20)
+    except OSError as error:
+        raise CaptureError(f"unreadable pass dump {path}: {error}") from error
+    if len(header) != 20 or header[:8] != GXRT_MAGIC:
+        raise CaptureError(f"{path}: invalid GXRT header")
+    sample_width, sample_height, sample_channels = struct.unpack(
+        "<III", header[8:])
+    if (sample_width, sample_height, sample_channels) != (
+            width, height, channels):
+        raise CaptureError(
+            f"{path}: extent/channels "
+            f"{sample_width}x{sample_height}x{sample_channels} != "
+            f"{width}x{height}x{channels}")
+    expected = 20 + width * height * channels * 4
+    if size != expected:
+        raise CaptureError(f"{path}: {size} bytes, expected {expected}")
+
+
+def attach_passes(out, manifest):
+    out = Path(out)
+    names = list(AOV_PASSES)
+    channels = {name: spec[1] for name, spec in AOV_PASSES.items()}
+    for frame in manifest["frames"]:
+        files = {}
+        for name, (stem, channel_count) in AOV_PASSES.items():
+            relative = f"passes/{stem}_{frame['frame']:06d}.gxrt"
+            validate_gxrt(out / relative, manifest["width"],
+                          manifest["height"], channel_count)
+            files[name] = relative
+        frame["passes"] = files
+    manifest["passes"] = {
+        "schema_version": 1,
+        "source": "gxrt",
+        "names": names,
+        "channels": channels,
+        "encoding": AOV_ENCODING,
+    }
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n")
+    return manifest
+
+
 def validate_capture(out, manifest):
     out = Path(out)
     if manifest.get("schema_version") != 1:
@@ -103,6 +161,31 @@ def validate_capture(out, manifest):
     previous_frame = None
     paths = set()
     camera_positions = []
+    passes = manifest.get("passes")
+    pass_names = []
+    pass_channels = {}
+    if passes is not None:
+        if not isinstance(passes, dict):
+            raise CaptureError("passes must be an object")
+        if passes.get("schema_version") != 1:
+            raise CaptureError("passes schema_version must be 1")
+        if passes.get("source") != "gxrt":
+            raise CaptureError("passes source must be gxrt")
+        pass_names = passes.get("names")
+        if not isinstance(pass_names, list) or not pass_names \
+                or not all(isinstance(name, str) and name
+                           for name in pass_names):
+            raise CaptureError("passes names must be non-empty strings")
+        if len(set(pass_names)) != len(pass_names):
+            raise CaptureError("passes names must be unique")
+        pass_channels = passes.get("channels")
+        if not isinstance(pass_channels, dict):
+            raise CaptureError("passes channels must be an object")
+        for name in pass_names:
+            channels = pass_channels.get(name)
+            if not isinstance(channels, int) or channels <= 0:
+                raise CaptureError(
+                    f"passes channel count is invalid for {name}")
     for index, frame in enumerate(frames):
         if frame.get("index") != index:
             raise CaptureError(f"frame {index}: index out of order")
@@ -156,6 +239,31 @@ def validate_capture(out, manifest):
         if camera.get("projection") not in (0, 1):
             raise CaptureError(f"frame {index}: invalid camera projection")
         camera_positions.append(tuple(camera["position"]))
+        frame_passes = frame.get("passes")
+        if passes is not None:
+            if not isinstance(frame_passes, dict) \
+                    or set(frame_passes) != set(pass_names):
+                raise CaptureError(
+                    f"frame {index}: pass set does not match the bundle")
+            suffix = f"_{frame['frame']:06d}.gxrt"
+            for name in pass_names:
+                pass_relative = frame_passes[name]
+                if not isinstance(pass_relative, str) or not pass_relative:
+                    raise CaptureError(
+                        f"frame {index}: pass {name} path is required")
+                if pass_relative.startswith("/") \
+                        or ".." in Path(pass_relative).parts:
+                    raise CaptureError(
+                        f"frame {index}: pass {name} escapes the root")
+                if not pass_relative.endswith(suffix):
+                    raise CaptureError(
+                        f"frame {index}: pass {name} path does not carry "
+                        f"frame {frame['frame']}")
+                validate_gxrt(out / pass_relative, width, height,
+                              pass_channels[name])
+        elif frame_passes is not None:
+            raise CaptureError(
+                f"frame {index}: passes without bundle metadata")
     moved = sum(1 for index in range(1, len(camera_positions))
                 if camera_positions[index] != camera_positions[0])
     return {
@@ -163,6 +271,9 @@ def validate_capture(out, manifest):
         "camera_moved": moved,
         "delays_cs": frame_delays_cs(frames),
         "paths": [frame["path"] for frame in frames],
+        "passes": pass_names,
+        "pass_files": (len(frames) * len(pass_names) if passes is not None
+                       else 0),
     }
 
 
@@ -360,9 +471,11 @@ def run_capture(args):
             f"{out / MANIFEST} already exists; use --force to replace it")
     if args.force and out.exists():
         shutil.rmtree(out / "frames", ignore_errors=True)
+        shutil.rmtree(out / "passes", ignore_errors=True)
         for name in (MANIFEST, SUMMARY, GIF):
             (out / name).unlink(missing_ok=True)
     out.mkdir(parents=True, exist_ok=True)
+    aov = bool(getattr(args, "aov", False))
     environment = {
         "GX_TEMPORAL_CAPTURE": str(out),
         "GX_CAPTURE_FRAMES": str(args.frames),
@@ -376,6 +489,17 @@ def run_capture(args):
         "GX_SKIP_TESTS": "1",
         "GX_EDITOR_DEFAULT_SCENE": "0",
     }
+    if aov:
+        (out / "passes").mkdir(parents=True, exist_ok=True)
+        environment.update({
+            "GX_T_AOV_DUMP": "1",
+            "GX_T_SSR": "1",
+            "GX_SSR_NORMALS": "1",
+            "GX_RT_DUMP_DIR": str(out / "passes"),
+            "GX_RT_DUMP_FRAME": str(args.start),
+            "GX_RT_DUMP_COUNT": str(args.frames),
+            "GX_RT_DUMP_EVERY": str(args.every),
+        })
     if args.yaw is not None:
         environment["GX_CAM_YAW"] = "%.6f" % args.yaw
     if args.pitch is not None:
@@ -389,6 +513,8 @@ def run_capture(args):
         timeout=args.timeout, check=True, clean=True,
         extra_args=("--disableAudio",))
     manifest = load_manifest(out)
+    if aov:
+        attach_passes(out, manifest)
     validation = validate_capture(out, manifest)
     summary = {
         "schema_version": 1,
@@ -398,6 +524,7 @@ def run_capture(args):
         "request": {
             "scene": args.scene,
             "taa": bool(args.taa),
+            "aov": aov,
             "fps": args.fps,
             "spin": args.spin,
             "frames": args.frames,
@@ -408,6 +535,11 @@ def run_capture(args):
             "loop": args.loop,
         },
     }
+    if validation["passes"]:
+        summary["passes"] = {
+            "names": validation["passes"],
+            "files": validation["pass_files"],
+        }
     if not args.no_gif:
         summary["gif"] = build_gif(out, manifest, validation)
         validate_gif(out, manifest, summary)
@@ -427,6 +559,7 @@ def main(argv=None):
     parser.add_argument("--scene", default="--showcase")
     parser.add_argument("--spin", type=float, default=4.0)
     parser.add_argument("--taa", action="store_true")
+    parser.add_argument("--aov", action="store_true")
     parser.add_argument("--yaw", type=float)
     parser.add_argument("--pitch", type=float)
     parser.add_argument("--dist", type=float)
@@ -460,7 +593,8 @@ def main(argv=None):
             print(
                 f"TEMPORAL_CAPTURE: PASS validate-only frames="
                 f"{validation['frame_count']} moved={validation['camera_moved']}"
-                f" gif={bool(summary and 'gif' in summary)} "
+                f" passes={len(validation['passes'])} "
+                f"gif={bool(summary and 'gif' in summary)} "
                 f"video={bool(summary and 'video' in summary)}")
             return 0
         out, manifest, validation, summary = run_capture(args)
@@ -469,6 +603,7 @@ def main(argv=None):
             "TEMPORAL_CAPTURE: PASS "
             f"frames={validation['frame_count']} "
             f"moved={validation['camera_moved']} "
+            f"passes={len(validation['passes'])} "
             f"gif={bool(summary and 'gif' in summary)} "
             f"video={video.get('frame_count', 'skipped')} "
             f"out={out}")

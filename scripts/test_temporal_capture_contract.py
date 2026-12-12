@@ -6,6 +6,7 @@
 #ai: GX-I205 — display-free controls for the temporal capture timeline, the
 #   GIF delay mapping and the manifest negative cases.
 import copy
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,11 +18,18 @@ import temporal_capture as capture
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_UPDATE = ROOT / "src/main_update.c"
+GFX_PIPELINE = ROOT / "src/renderer/gfx/gfx_pipeline.c"
 TOOL = ROOT / "scripts/temporal_capture.py"
 GATE = ROOT / "scripts/temporal_capture_check.py"
 GATES = ROOT / "gates.toml"
 MAKEFILE = ROOT / "Makefile"
 DOC = ROOT / "docs/temporal_capture.md"
+
+
+def gxrt(path, width, height, channels):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = struct.pack("<8sIII", b"GXRTF32\x00", width, height, channels)
+    path.write_bytes(header + b"\0" * width * height * channels * 4)
 
 
 def frame(index, path, sim, wall, dt, width=2, height=2):
@@ -48,6 +56,7 @@ class TemporalCaptureContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.main_update = MAIN_UPDATE.read_text()
+        cls.gfx_pipeline = GFX_PIPELINE.read_text()
         cls.tool = TOOL.read_text()
         cls.gate = GATE.read_text()
 
@@ -57,6 +66,17 @@ class TemporalCaptureContract(unittest.TestCase):
                       "capture.json", "camera.render3D",
                       "gX_FrameTime_Get", "maindata.loop = false"):
             self.assertIn(token, self.main_update)
+        for token in ("GX_T_AOV_DUMP", "aov_color", "aov_normal",
+                      "aov_depth", "GX_RT_DUMP_EVERY",
+                      "Pass_Dump_AovBundle", "#ifndef GX_LEAN_RELEASE"):
+            self.assertIn(token, self.gfx_pipeline)
+
+    def test_tool_accepts_aov_passes(self):
+        for token in ("--aov", "GX_T_AOV_DUMP", "GX_RT_DUMP_DIR",
+                      "GX_RT_DUMP_EVERY", "attach_passes", "validate_gxrt",
+                      "linear_color", "aov_color", "aov_normal",
+                      "aov_depth", "\"passes\""):
+            self.assertIn(token, self.tool)
 
     def test_tool_validates_and_publishes_gif(self):
         for token in ("capture.json", "animation.gif", "capture.summary.json",
@@ -139,6 +159,70 @@ class TemporalCaptureContract(unittest.TestCase):
 
             bad = copy.deepcopy(manifest)
             bad["frames"][0]["width"] = 3
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, bad)
+
+    def test_aov_manifest_passes(self):
+        with tempfile.TemporaryDirectory(
+                prefix="temporal_aov_", dir="/tmp/opencode") as temporary:
+            out = Path(temporary)
+            (out / "frames").mkdir()
+            for name in ("000000.png", "000001.png"):
+                Image.new("RGB", (2, 2), (0, 0, 0)).save(out / "frames" / name)
+            frames = [
+                frame(0, "frames/000000.png", 0.0, 0.0, 0.033),
+                frame(1, "frames/000001.png", 0.033, 0.033, 0.033),
+            ]
+            for item in frames:
+                gxrt(out / f"passes/aov_color_{8 + item['index']:06d}.gxrt",
+                     2, 2, 4)
+                gxrt(out / f"passes/aov_normal_{8 + item['index']:06d}.gxrt",
+                     2, 2, 4)
+                gxrt(out / f"passes/aov_depth_{8 + item['index']:06d}.gxrt",
+                     2, 2, 1)
+            manifest = {
+                "schema_version": 1,
+                "mode": "fixed",
+                "source": "backbuffer",
+                "width": 2,
+                "height": 2,
+                "frame_count": 2,
+                "every": 1,
+                "start_frame": 8,
+                "loop": 0,
+                "camera": {"source": "showcase-orbit"},
+                "frames": frames,
+            }
+            capture.attach_passes(out, manifest)
+            self.assertTrue((out / "capture.json").is_file())
+            self.assertEqual(manifest["passes"]["names"],
+                             ["linear_color", "normal", "depth"])
+            result = capture.validate_capture(out, manifest)
+            self.assertEqual(result["passes"],
+                             ["linear_color", "normal", "depth"])
+            self.assertEqual(result["pass_files"], 6)
+
+            bad = copy.deepcopy(manifest)
+            bad["frames"][0]["passes"]["normal"] = \
+                "passes/aov_color_000009.gxrt"
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, bad)
+
+            (out / "passes/aov_depth_000009.gxrt").unlink()
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, manifest)
+
+            gxrt(out / "passes/aov_depth_000009.gxrt", 3, 2, 1)
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, manifest)
+
+            gxrt(out / "passes/aov_depth_000009.gxrt", 2, 2, 4)
+            with self.assertRaises(capture.CaptureError):
+                capture.validate_capture(out, manifest)
+
+            gxrt(out / "passes/aov_depth_000009.gxrt", 2, 2, 1)
+            bad = copy.deepcopy(manifest)
+            del bad["frames"][1]["passes"]["depth"]
             with self.assertRaises(capture.CaptureError):
                 capture.validate_capture(out, bad)
 

@@ -5,9 +5,9 @@
 
 Status: **partial** (first slice implemented 2026-12-11). This is a
 capture/tooling surface, not a renderer default change and not a video editor.
-The timeline, PNG sequence, GIF and optional external-`ffmpeg` video are
-implemented; the tour rail/keyframe source and temporal sidecars are still
-proposed.
+The timeline, PNG sequence, GIF, optional external-`ffmpeg` video and
+same-frame color/normal/depth AOV passes are implemented; the tour
+rail/keyframe source and the remaining temporal sidecars are still proposed.
 
 ## Why
 
@@ -89,8 +89,9 @@ data and the reproducibility oracle.
    spin/orbit camera; gate decodes the GIF independently.
 2. Tour rail/keyframe camera source with sampled-pose verification.
 3. `ffmpeg` video helper with VFR timestamps and a skip-recorded gate.
-4. Optional temporal sidecars: velocity/motion vectors, depth, TAA history,
-   audio and object transforms. Bounded, opt-in, never default.
+4. Optional temporal sidecars. Color/normal/depth are implemented; velocity,
+   TAA history, audio and object transforms remain proposed. Bounded, opt-in,
+   never default.
 
 ## Gates
 
@@ -171,6 +172,20 @@ poses, and caught the 25 fps cadence bug. After the fix it re-confirmed
 `30 fps`, `33.333 ms` intervals, `266.667 ms` duration and `120°/s` camera
 rotation. This is cross-harness validation, not a gX gate.
 
+**AOV passes (`--aov`):** `scripts/temporal_capture.py --aov` keeps the beauty
+PNG sequence and adds same-frame color/normal/depth passes to `capture.json`.
+The debug engine path (`GX_T_AOV_DUMP`, compiled out of Lean) dumps the resolved
+HDR scene color, raw depth and the SSR shading normal as native float `GXRTF32`
+files without changing the presented canvas; `GX_RT_DUMP_FRAME`,
+`GX_RT_DUMP_COUNT` and `GX_RT_DUMP_EVERY` bound the same start/every grid as
+the capture. Each frame record gains a `passes` map and the manifest gains
+`passes.names/channels/encoding`. `pass_bundle.py sequence` reads those paths
+directly and composes a 2×2 `linear_color,normal,depth,text` grid with the
+recorded sim/wall/`dt` and camera pose. `make aov-timeline-check` captures eight
+frames at 640x480/30 fps, validates all 24 dumps, composes a 960x720 grid
+GIF/MP4 with 3 cs delays and validates the decoded video. No engine payload
+change; the dump code is inside `#ifndef GX_LEAN_RELEASE`.
+
 **TAA video pair:** `make taa-video-check` captures the same 8-frame moving
 camera with TAA on and off, validates both timelines/videos and matching camera
 poses, requires a measurable TAA change (first run: mean `1.0022`, `315,320`
@@ -181,6 +196,6 @@ remains the numeric TAA stability gate. The first Astra pair chose lens 1 in
 both orders (TAA on in trial 1, TAA off in trial 2), so the report flags
 position bias and the TAA preference is inconclusive.
 
-Still open: the tour rail/keyframe camera source, optional
-velocity/depth/TAA/audio sidecars, and the backbuffer's one-frame presentation
-convention (the pose is sampled at the update after the captured frame).
+Still open: the tour rail/keyframe camera source, velocity/TAA/audio
+sidecars, and the backbuffer's one-frame presentation convention (the pose is
+sampled at the update after the captured frame).

@@ -492,6 +492,22 @@ static gX_I0 Pass_Run_Terrain(gX_RendererGFX *gfx, gX_RenderTexture *)
 #ifndef GX_LEAN_RELEASE
 static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     gX_RenderTexture *target, gX_I1 depthTarget);
+
+//ai: GX-I207 — opt-in temporal AOV dump. Unlike GX_RT_VIEW this does not draw
+//    into the canvas, so a temporal capture can keep its beauty backbuffer
+//    while dumping the same frame's color, depth and shading normal.
+static gX_I0 Pass_Dump_AovBundle(gX_RendererGFX *gfx)
+{
+    if (!getenv("GX_T_AOV_DUMP")) return;
+    Pass_Dump_RtViewTarget("aov_color",
+        &gfx->bloom.hdrScene.wrapper.rt, 0);
+    Pass_Dump_RtViewTarget("aov_depth",
+        &gfx->bloom.hdrScene.wrapper.rt, 1);
+    if (gfx->state.ENABLE_SSR
+        && gfx->ssr.normalMap.wrapper.loadingState.loaded)
+        Pass_Dump_RtViewTarget("aov_normal",
+            &gfx->ssr.normalMap.wrapper.rt, 0);
+}
 #endif
 
 static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
@@ -628,6 +644,9 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
     gX_U32 colorId = gfx->bloom.hdrScene.wrapper.rt.texture.id;
     if (gfx->state.ENABLE_SSR)
         gX_RendererGFX_SSR_DrawNormals(gfx);
+#ifndef GX_LEAN_RELEASE
+    Pass_Dump_AovBundle(gfx);
+#endif
     //ai: GX-I165 — source-map-only runs need the forward id prepass even when
     //    SSR is off; F0-only prepass remains gated by the SSR consumer.
     if (gfx->ssr.sourceMapEnabled
@@ -1931,8 +1950,10 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     const gX_I8 *dumpDir = getenv("GX_RT_DUMP_DIR");
     const gX_I8 *frameHook = getenv("GX_RT_DUMP_FRAME");
     const gX_I8 *countHook = getenv("GX_RT_DUMP_COUNT");
+    const gX_I8 *everyHook = getenv("GX_RT_DUMP_EVERY");
     gX_U64 firstFrame;
     gX_U64 frameCount;
+    gX_U64 dumpEvery;
     gX_U32 width;
     gX_U32 height;
     gX_U32 channels;
@@ -1949,12 +1970,16 @@ static gX_I0 Pass_Dump_RtViewTarget(const gX_I8 *name,
     frameCount = countHook && countHook[0]
         ? (gX_U64)strtoull((const char *)countHook, NULL, 10) : 1;
     if (frameCount == 0) frameCount = 1;
+    dumpEvery = everyHook && everyHook[0]
+        ? (gX_U64)strtoull((const char *)everyHook, NULL, 10) : 1;
+    if (dumpEvery == 0) dumpEvery = 1;
     if (maindata.frameCount != lastDumpFrame) {
         lastDumpFrame = maindata.frameCount;
         dumpedNameCount = 0;
     }
     if (maindata.frameCount < firstFrame
-        || maindata.frameCount - firstFrame >= frameCount) return;
+        || (maindata.frameCount - firstFrame) / dumpEvery >= frameCount
+        || ((maindata.frameCount - firstFrame) % dumpEvery) != 0) return;
     for (gX_I32 i = 0; i < dumpedNameCount; i++) {
         if (strncmp((const char *)dumpedNames[i], (const char *)name,
                 sizeof(dumpedNames[i])) == 0) return;

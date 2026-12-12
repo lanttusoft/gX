@@ -306,9 +306,26 @@ def layout_document(rows, columns, cells, cell_width, cell_height, fit,
     }
 
 
-def _passes_for_frame(frame, pass_dirs_map, color_fallback):
+def _passes_for_frame(frame, pass_dirs_map, color_fallback, root=None):
     passes = {}
+    frame_passes = frame.get("passes")
+    if isinstance(frame_passes, dict) and root is not None:
+        for name, relative in frame_passes.items():
+            if not isinstance(relative, str) or not relative:
+                raise PassBundleError(f"frame {frame.get('index')}: "
+                                      f"empty pass path for {name}")
+            if Path(relative).is_absolute() \
+                    or ".." in Path(relative).parts:
+                raise PassBundleError(f"frame {frame.get('index')}: "
+                                      f"pass {name} escapes the root")
+            path = Path(root) / relative
+            if not path.is_file():
+                raise PassBundleError(f"frame {frame.get('index')}: "
+                                      f"missing pass {name} at {path}")
+            passes[name] = path
     for name, directory in pass_dirs_map.items():
+        if name in passes:
+            continue
         passes[name] = find_pass_frame(directory, frame["index"],
                                        color_fallback if name == "color"
                                        else None)
@@ -357,7 +374,8 @@ def sequence(args):
     grid_frames = []
     for index, frame in enumerate(frames):
         color_fallback = manifest_dir / frame["path"]
-        passes = _passes_for_frame(frame, directories, color_fallback)
+        passes = _passes_for_frame(frame, directories, color_fallback,
+                                   manifest_dir)
         image = compose_frame(
             passes, cells, rows, columns, args.cell_width, args.cell_height,
             args.fit, frame, not args.no_labels, font, args.font_size)
@@ -372,6 +390,7 @@ def sequence(args):
             "width": image.width,
             "height": image.height,
             "camera": frame.get("camera") or {},
+            "passes": frame.get("passes") or {},
         })
     grid_manifest = {
         "schema_version": 1,
@@ -402,6 +421,9 @@ def sequence(args):
         {name: str(path) for name, path in directories.items()},
         str(args.out))
     layout["frame_count"] = len(grid_frames)
+    layout["frames"] = grid_frames
+    layout["passes"] = manifest.get("passes")
+    layout["source_manifest"] = str(args.manifest)
     layout["gif"] = gif_summary
     layout["video"] = video
     (args.out / "grid.json").write_text(json.dumps(layout, indent=2) + "\n")
