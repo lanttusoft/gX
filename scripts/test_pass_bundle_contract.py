@@ -6,10 +6,12 @@
 #ai: GX-I207 — display-free controls for the M×N pass-grid compositor:
 #   row-major placement, fit, text values, layout manifest and sequence GIF.
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 import pass_bundle
@@ -65,6 +67,40 @@ class PassBundleContract(unittest.TestCase):
             text = image.crop((66, 66, 128, 128))
             self.assertIsNotNone(text.getbbox())
 
+    def test_gxrt_conversion(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gxrt_", dir="/tmp/opencode") as temporary:
+            root = Path(temporary)
+            normal = np.zeros((2, 2, 4), dtype="<f4")
+            normal[..., 0] = 0.75
+            normal[..., 1] = 0.25
+            normal[..., 2] = 0.5
+            path = root / "normal_000001.gxrt"
+            path.write_bytes(struct.pack("<8sIII", b"GXRTF32\x00", 2, 2, 4)
+                             + normal.tobytes())
+            image = pass_bundle.gxrt_to_image(path, "normal")
+            self.assertEqual(image.size, (2, 2))
+            self.assertGreater(image.getpixel((0, 0))[0], 180)
+            depth = np.array([[[0.0], [0.5]], [[1.0], [0.25]]],
+                             dtype="<f4")
+            path = root / "depth_000001.gxrt"
+            path.write_bytes(struct.pack("<8sIII", b"GXRTF32\x00", 2, 2, 1)
+                             + depth.tobytes())
+            image = pass_bundle.gxrt_to_image(path, "depth")
+            # GXRT rows are GL bottom-up; the reader flips them top-down.
+            self.assertEqual(image.getpixel((0, 1))[0], 255)
+            self.assertEqual(image.getpixel((0, 0))[0], 0)
+            color = np.ones((2, 2, 4), dtype="<f4")
+            path = root / "color_000001.gxrt"
+            path.write_bytes(struct.pack("<8sIII", b"GXRTF32\x00", 2, 2, 4)
+                             + color.tobytes())
+            image = pass_bundle.gxrt_to_image(path, "linear_color")
+            self.assertGreater(image.getpixel((0, 0))[0], 150)
+            bad = root / "bad.gxrt"
+            bad.write_bytes(b"not a dump")
+            with self.assertRaises(pass_bundle.PassBundleError):
+                pass_bundle.gxrt_to_image(bad, "normal")
+
     def test_text_lines_and_layout(self):
         lines = pass_bundle.text_lines(
             frame(2), 2, 2, ["color", "normal", "depth", "text"])
@@ -72,7 +108,15 @@ class PassBundleContract(unittest.TestCase):
         self.assertIn("frame 10", text)
         self.assertIn("cam (1.000, 2.000, 3.000)", text)
         self.assertIn("grid 2x2", text)
-        self.assertIn("normal: RGB [-1,1]", text)
+        self.assertIn("normal: encoded RGB 0..1", text)
+        static = "\n".join(pass_bundle.text_lines(
+            {"frame": 8, "camera": {"source": "RT dumps"}},
+            2, 2, ["color", "normal", "depth", "text"]))
+        self.assertIn("frame 8", static)
+        self.assertIn("camera RT dumps", static)
+        self.assertNotIn("sim ", static)
+        self.assertNotIn("wall ", static)
+        self.assertNotIn("dt ", static)
         layout = pass_bundle.layout_document(
             2, 2, ["color", "blank", "depth", "text"], 64, 64,
             "contain", {}, "out.png")

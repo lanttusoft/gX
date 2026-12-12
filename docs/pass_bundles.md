@@ -46,7 +46,7 @@ The layout grammar is row-major, one cell per entry:
 
 A cell is a pass name, `text` (a generated manifest panel) or `blank` (a
 neutral cell). The layout manifest records rows, columns, the cell map, labels,
-the fit policy (`contain`/`cover`/`stretch`, default `contain`) and each pass's
+the fit policy (`contain`/`stretch`, default `contain`) and each pass's
 encoding. Cell spans/merges are a later extension; the first slice keeps every
 cell independent.
 
@@ -85,12 +85,34 @@ python3 scripts/pass_bundle.py sequence --grid 2x2 \
 frames plus `animation.gif`/`animation.mp4` using the temporal-capture cadence.
 Cells are row-major pass/`text`/`blank` names; the text cell is generated from
 the manifest (frame, sim/wall time, `dt`, camera, grid and pass encodings).
-`--fit contain|stretch`, `--cell-width/height`, labels and `--no-labels` are
+Static `.gxrt` dumps are accepted directly and converted per pass. `--fit
+contain|stretch`, `--cell-width/height`, labels and `--no-labels` are
 supported; cell spans/merges are still open. `make pass-bundle-check` verifies
 a synthetic 2×2 and 1×4 grid with exact extents and layout names/kinds.
 
-Still open: engine debug-dump wiring, the display witness, cell spans and the
-optional velocity/roughness/owner passes.
+## Engine AOV wiring (2026-12-12)
+
+One debug run dumps all three passes from the same frames with the existing
+frame-addressed hooks:
+
+```text
+GX_RT_VIEW=normal GX_T_SSR=1 GX_SSR_NORMALS=1
+GX_T_MSAA_COLOR_DUMP=1 GX_T_MSAA_DEPTH_DUMP=1
+GX_RT_DUMP_DIR=<run> GX_RT_DUMP_FRAME=8 GX_RT_DUMP_COUNT=8
+```
+
+`make aov-bundle-check` runs `--showcase-minimal` at 640x480 with a fixed
+`dt=1/30`, validates all 24 dumps (finite, HDR color, encoded `0..1` normals,
+non-flat depth), then composes the real 2×2 grid. Color is tonemapped for
+display, normals are written as stored, and depth is min/max normalized
+(near=white) for legibility; the raw floats remain in the `.gxrt` source. The
+`RT_DUMP:` log lines for each frame are the same-frame witness. The text cell
+omits sim/wall/`dt` when the dump source does not carry them rather than
+printing fabricated values.
+
+Still open: the interactive display witness, cell spans, the optional
+velocity/roughness/owner passes and wiring dumps into a multi-frame
+temporal-capture timeline.
 
 ## Guardrails
 

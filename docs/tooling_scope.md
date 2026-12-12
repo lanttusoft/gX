@@ -47,9 +47,9 @@ camera rail, background and sky/physics follow).
 6. **AOV/pass-bundle capture** *(partial, GX-I207)*. Per-frame color, normal,
    depth, velocity and other buffers mapped to stills, GIF/video and derived
    composites, with a versioned pass manifest. The composite is an M×N pass
-   grid (2×2 color/normal/depth/text is the default); the Python compositor
-   and tooling gate are implemented, engine debug-dump wiring is next. Reuse
-   existing dumps; no codec library in the engine. See
+   grid (2×2 color/normal/depth/text is the default); the Python compositor,
+   one-run color/normal/depth dump wiring and both gates are implemented.
+   Reuse existing dumps; no codec library in the engine. See
    [`pass_bundles.md`](pass_bundles.md).
 7. **Scene-space painting** *(implemented, `make gfx-decal-bake-check`)*.
    Decals stake out "painting in the scene"; the bake step projects them

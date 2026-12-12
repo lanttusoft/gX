@@ -12,18 +12,22 @@
 import argparse
 import json
 from pathlib import Path
+import struct
 import sys
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import temporal_capture as capture
 
 
 SCHEMA_VERSION = 1
+GXRT_MAGIC = b"GXRTF32\x00"
 ENCODINGS = {
     "color": "sRGB beauty",
-    "normal": "RGB [-1,1]",
-    "depth": "linear/raw depth",
+    "linear_color": "linear HDR (tonemapped)",
+    "normal": "encoded RGB 0..1",
+    "depth": "min/max normalized (near=white)",
     "velocity": "UV motion",
     "roughness": "0..1",
     "metalness": "0..1",
@@ -104,12 +108,68 @@ def find_pass_frame(directory, index, fallback=None):
     raise PassBundleError(f"missing pass frame {index} in {directory}")
 
 
-def load_image(path):
+def read_gxrt(path):
+    raw = Path(path).read_bytes()
+    if len(raw) < 20 or raw[:8] != GXRT_MAGIC:
+        raise PassBundleError(f"{path}: invalid GXRT header")
+    width, height, channels = struct.unpack_from("<III", raw, 8)
+    if width == 0 or height == 0 or channels == 0:
+        raise PassBundleError(f"{path}: invalid GXRT extent")
+    need = 20 + width * height * channels * 4
+    if len(raw) != need:
+        raise PassBundleError(f"{path}: {len(raw)} bytes, expected {need}")
+    values = np.frombuffer(raw, dtype="<f4", offset=20)
+    pixels = values.reshape(height, width, channels)[::-1]
+    if not np.isfinite(pixels).all():
+        raise PassBundleError(f"{path}: non-finite GXRT sample")
+    return pixels
+
+
+def gxrt_to_image(path, pass_name):
+    pixels = read_gxrt(path)
+    channels = pixels.shape[2]
+    if pass_name in ("color", "linear_color", "albedo", "emission"):
+        if channels < 3:
+            raise PassBundleError(f"{path}: color pass needs 3 channels")
+        linear = np.clip(pixels[..., :3], 0.0, None)
+        mapped = linear / (1.0 + linear)
+        mapped = np.power(mapped, 1.0 / 2.2)
+        return Image.fromarray(
+            (np.clip(mapped, 0.0, 1.0) * 255.0).astype(np.uint8), "RGB")
+    if pass_name == "normal":
+        if channels < 3:
+            raise PassBundleError(f"{path}: normal pass needs 3 channels")
+        mapped = np.clip(pixels[..., :3], 0.0, 1.0)
+        return Image.fromarray((mapped * 255.0).astype(np.uint8), "RGB")
+    if pass_name == "depth":
+        depth = pixels[..., 0]
+        low = float(depth.min())
+        high = float(depth.max())
+        if high - low < 1.0e-6:
+            gray = np.full(depth.shape, 128, dtype=np.uint8)
+        else:
+            normalized = (depth - low) / (high - low)
+            gray = ((1.0 - normalized) * 255.0).astype(np.uint8)
+        return Image.fromarray(gray, "L").convert("RGB")
+    if channels >= 3:
+        mapped = np.clip(pixels[..., :3], 0.0, 1.0)
+        return Image.fromarray((mapped * 255.0).astype(np.uint8), "RGB")
+    gray = np.clip(pixels[..., 0], 0.0, 1.0)
+    return Image.fromarray((gray * 255.0).astype(np.uint8), "L").convert("RGB")
+
+
+def load_pass_image(path, pass_name):
+    if Path(path).suffix.lower() == ".gxrt":
+        return gxrt_to_image(path, pass_name)
     try:
         with Image.open(path) as image:
             return image.convert("RGB")
     except OSError as error:
         raise PassBundleError(f"unreadable pass image {path}: {error}") from error
+
+
+def load_image(path):
+    return load_pass_image(path, "")
 
 
 def fit_image(image, cell_width, cell_height, fit):
@@ -145,12 +205,15 @@ def draw_label(image, text, font):
 
 def text_lines(frame, rows, columns, cells):
     camera = frame.get("camera") or {}
-    lines = [
-        f"frame {frame.get('frame', frame.get('index', 0))}",
-        f"sim {float(frame.get('sim_time', 0.0)):.6f} s",
-        f"wall {float(frame.get('wall_time', 0.0)):.6f} s",
-        f"dt {float(frame.get('dt', 0.0)):.6f} s",
-    ]
+    lines = [f"frame {frame.get('frame', frame.get('index', 0))}"]
+    if frame.get("sim_time") is not None:
+        lines.append(f"sim {float(frame['sim_time']):.6f} s")
+    if frame.get("wall_time") is not None:
+        lines.append(f"wall {float(frame['wall_time']):.6f} s")
+    if frame.get("dt") is not None:
+        lines.append(f"dt {float(frame['dt']):.6f} s")
+    if frame.get("source"):
+        lines.append(f"source {frame['source']}")
     position = camera.get("position")
     target = camera.get("target")
     if isinstance(position, list) and len(position) == 3:
@@ -159,6 +222,8 @@ def text_lines(frame, rows, columns, cells):
         lines.append("tgt (%.3f, %.3f, %.3f)" % tuple(target))
     if camera.get("fovy") is not None:
         lines.append(f"fov {float(camera['fovy']):.1f}")
+    if camera.get("source"):
+        lines.append(f"camera {camera['source']}")
     lines.append(f"grid {rows}x{columns}")
     for cell in cells:
         if cell in ENCODINGS:
@@ -195,10 +260,10 @@ def compose_frame(passes, cells, rows, columns, cell_width, cell_height,
         else:
             if name not in passes:
                 raise PassBundleError(f"no source for pass {name}")
-            cell = fit_image(load_image(passes[name]), cell_width,
-                             cell_height, fit)
+            cell = fit_image(load_pass_image(passes[name], name),
+                             cell_width, cell_height, fit)
             label = name
-        if labels:
+        if labels and name != "text":
             draw_label(cell, label, font)
         x, y, _, _ = cell_rect(index, rows, columns, cell_width, cell_height)
         grid.paste(cell, (x, y))

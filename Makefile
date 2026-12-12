@@ -2397,6 +2397,12 @@ pass-bundle-check:
 	python3 -m unittest discover -s scripts -p test_pass_bundle_contract.py
 	python3 scripts/pass_bundle_check.py
 
+#ai: GX-I207 — one-run color/normal/depth AOV wiring into a real pass grid.
+.PHONY: aov-bundle-check
+aov-bundle-check: all
+	@echo "== [gX CI] AOV pass grid =="
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name aov_bundle -- python3 scripts/aov_bundle_check.py
+
 #ai: GX-I176 C06 — planar capture wrapper scope must balance every frame.
 planar-scope-check: all
 	@echo "== [gX CI] planar capture scope =="
