@@ -31,8 +31,10 @@ stores:
 - `trials`: pair, trial index, sealed `order_ab`, evaluator, mode, view mode,
   session, view directory, choice, confidence, reason, latency, timestamps.
 
-Each trial gets a private `views/<trial>/lens1.*` and `lens2.*` hardlink/copy so the
-evaluator does not see the original A/B names. The DB keeps the mapping.
+Each trial gets a private `views/<trial>/lens1.*` and `lens2.*` independent
+copy so the evaluator does not see the original A/B names and later source
+changes cannot alter sealed evidence. The DB keeps the mapping. Source hashes
+are rechecked before sealing and the stored capture path must still match.
 
 ## Commands
 
@@ -74,7 +76,6 @@ creates a normal pair plus an identical-pair control:
   "trials_per_pair": 4,
   "evaluator": "human:local",
   "mode": "human",
-  "seed": 1337,
   "pairs": [
     {"a": "taa_on.mp4", "b": "taa_off.mp4",
      "a_variant": "on", "b_variant": "off",
@@ -99,12 +100,22 @@ python3 scripts/optician_batch.py --db build/optician/optician.sqlite \
 
 `create` writes `index.html`, an offline 1/x/2 viewer with lens 1/lens 2
 media and a `responses.json` download; the page never exposes `order_ab`, the
-A/B variant labels or the original capture paths. It also writes per-trial
-`agent_prompt` files and `agent_index.json`. The viewer stores answers in
-localStorage until the response file is downloaded. `record` validates every
-trial and records the batch; `summary` separates normal pairs from the
-identical-pair control and reports both position bias and the control `x` rate.
-`make optician-batch-check` is the display-free gate.
+A/B variant labels, the control classification, the seed, pair/trial indices
+or the original capture paths. The default shuffle seed is private random
+data stored only in the operator DB; a user-supplied seed is also kept out of
+the published manifest. It also writes per-trial `agent_prompt` files and
+`agent_index.json`. The viewer stores answers in localStorage until the
+response file is downloaded; the media live under the DB `views/` tree, so
+open the batch in place or copy that tree too.
+
+`record` requires an explicit non-null `1`/`x`/`2`, validates the whole
+response set first and applies it in one SQLite transaction, so an invalid
+later answer cannot leave earlier verdicts committed. Partial batches are
+allowed and reported as `unrecorded`; `--force` only replaces a recognized
+`optician_batch` output directory. `summary` reads pair/control membership
+from the operator DB, not the editable manifest, and separates normal pairs
+from the identical-pair control. `make optician-batch-check` is the
+display-free gate.
 
 ## Statistics
 
@@ -160,7 +171,10 @@ from a real TAA preference.
 - No single trial changes a preset or default; use repeated, randomized
   trials and report uncertainty.
 - Record capture provenance, hashes, evaluator/model identity and the sealed
-  mapping. Human evaluator IDs should be pseudonymous.
+  mapping. Human evaluator IDs should be pseudonymous. Source captures are
+  hash-checked before sealing and copied, not hardlinked, into the view.
+- Do not distribute the spec or operator DB with the evaluator bundle when a
+  supplied seed could replay the order; the default seed is private.
 - Do not use the harness to certify aesthetic quality or to compare different
   content/cameras.
 - The store lives under `build/`; the harness is Python-only and adds no

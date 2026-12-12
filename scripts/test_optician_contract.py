@@ -119,6 +119,24 @@ class OpticianContract(unittest.TestCase):
         self.assertEqual(len(lines), 4)
         self.assertIn("order_ab", json.loads(lines[0]))
 
+    def test_capture_change_and_copy_immutability(self):
+        pair_id = self._pair()
+        rows = optician.create_trials(
+            self.db, pair_id, 2, "human:test", "human", 5)
+        sealed = Path(rows[0]["lens1"]).read_bytes()
+        Image.new("RGB", (4, 4), (255, 255, 0)).save(self.a)
+        with self.assertRaises(optician.OpticianError):
+            optician.create_trials(
+                self.db, pair_id, 2, "human:test", "human", 6)
+        self.assertEqual(Path(rows[0]["lens1"]).read_bytes(), sealed)
+
+    def test_null_choice_is_rejected(self):
+        pair_id = self._pair()
+        rows = optician.create_trials(
+            self.db, pair_id, 1, "human:test", "human", 5)
+        with self.assertRaises(optician.OpticianError):
+            optician.record_trial(self.db, rows[0]["trial_id"], None)
+
     def test_agent_prompt_hides_mapping(self):
         pair_id = self._pair()
         rows = optician.create_trials(

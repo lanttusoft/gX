@@ -14,7 +14,6 @@ import argparse
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import random
 import shutil
@@ -165,8 +164,13 @@ def capture_id(database, path, scene=None, features=None):
     digest = sha256_file(path)
     identifier = "cap_" + digest[:16]
     row = database.execute(
-        "SELECT id FROM captures WHERE id = ?", (identifier,)).fetchone()
+        "SELECT id, path, sha256 FROM captures WHERE id = ?",
+        (identifier,)).fetchone()
     if row is not None:
+        stored = Path(row["path"])
+        if not stored.is_file() or sha256_file(stored) != row["sha256"]:
+            raise OpticianError(
+                f"registered capture changed on disk: {stored}")
         return identifier
     info = probe_media(path)
     database.execute(
@@ -195,12 +199,10 @@ def create_pair(database, a, b, feature, a_variant=None, b_variant=None,
 
 
 def _view_link(source, target):
-    #ai: GX-I206 — neutral hardlinks/copies keep the original on/off name out
-    #    of the evaluator view; symlinks would expose the target.
-    try:
-        os.link(str(source), str(target))
-    except OSError:
-        shutil.copy2(source, target)
+    #ai: GX-I206 — copy into a sealed view. Independent copies keep the
+    #    original on/off name out of the evaluator view and stay immutable if
+    #    the source path is later overwritten.
+    shutil.copy2(source, target)
 
 
 def create_trials(database, pair_id, count, evaluator, mode, seed,
@@ -215,6 +217,12 @@ def create_trials(database, pair_id, count, evaluator, mode, seed,
         "SELECT * FROM captures WHERE id = ?", (pair["b_capture"],)).fetchone()
     if a is None or b is None:
         raise OpticianError(f"pair {pair_id} has missing captures")
+    for label, capture in (("a", a), ("b", b)):
+        source = Path(capture["path"])
+        if not source.is_file() \
+                or sha256_file(source) != capture["sha256"]:
+            raise OpticianError(
+                f"pair {pair_id} {label} capture changed before sealing")
     if count < 1:
         raise OpticianError("trial count must be positive")
     rng = random.Random(seed)
@@ -257,7 +265,11 @@ def create_trials(database, pair_id, count, evaluator, mode, seed,
 
 
 def normalize_choice(value):
+    if value is None:
+        raise OpticianError("choice must be 1, x or 2 (got null)")
     text = str(value).strip().lower()
+    if not text:
+        raise OpticianError("choice must be 1, x or 2 (got empty)")
     if text in ("1", "lens 1", "lens1"):
         return "1"
     if text in ("2", "lens 2", "lens2"):

@@ -68,10 +68,16 @@ class OpticianBatchContract(unittest.TestCase):
         batch = optician_batch.create_batch(self.db, self.spec(), out)
         self.assertEqual(len(batch["pairs"]), 2)
         self.assertEqual(len(batch["trials"]), 8)
-        self.assertEqual(batch["pairs"][1]["control"], "identical")
+        controls = []
+        for pair in batch["pairs"]:
+            row = self.db.execute(
+                "SELECT context FROM pairs WHERE id = ?",
+                (pair["pair_id"],)).fetchone()
+            controls.append(json.loads(row["context"]).get("control"))
+        self.assertEqual(controls, [None, "identical"])
         text = (out / "batch.json").read_text()
-        for token in ("order_ab", "a_variant", "b_variant",
-                      str(self.a), str(self.b)):
+        for token in ("order_ab", "a_variant", "b_variant", "seed",
+                      "pair_index", "control", str(self.a), str(self.b)):
             self.assertNotIn(token, text)
         page = (out / "index.html").read_text()
         for token in ("order_ab", "a_variant", "b_variant",
@@ -98,11 +104,13 @@ class OpticianBatchContract(unittest.TestCase):
     def responses(self, batch):
         result = []
         for trial in batch["trials"]:
-            pair = batch["pairs"][trial["pair_index"]]
-            order = self.db.execute(
-                "SELECT order_ab FROM trials WHERE id = ?",
-                (trial["trial_id"],)).fetchone()[0]
-            if pair["control"] == "identical":
+            row = self.db.execute(
+                "SELECT t.order_ab, p.context FROM trials t "
+                "JOIN pairs p ON p.id = t.pair_id WHERE t.id = ?",
+                (trial["trial_id"],)).fetchone()
+            order = row[0]
+            control = json.loads(row[1]).get("control")
+            if control == "identical":
                 choice = "x"
             else:
                 choice = "1" if order == 1 else "2"
@@ -137,6 +145,52 @@ class OpticianBatchContract(unittest.TestCase):
         written.write_text(json.dumps(summary, indent=2) + "\n")
         self.assertEqual(json.loads(written.read_text())["batch_id"],
                          batch["batch_id"])
+
+    def test_record_preflight_and_manifest_membership(self):
+        out = self.root / "batch"
+        batch = optician_batch.create_batch(self.db, self.spec(), out)
+        trials = [trial["trial_id"] for trial in batch["trials"]]
+        responses = [
+            {"trial_id": trials[0], "choice": "1"},
+            {"trial_id": trials[1], "choice": "1", "confidence": 2.0},
+        ]
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(self.db, batch, responses)
+        for trial_id in trials[:2]:
+            choice = self.db.execute(
+                "SELECT choice FROM trials WHERE id = ?", (trial_id,)
+            ).fetchone()[0]
+            self.assertIsNone(choice)
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(
+                self.db, batch, [{"trial_id": trials[0], "choice": None}])
+
+        duplicate = json.loads((out / "batch.json").read_text())
+        duplicate["pairs"].append(duplicate["pairs"][0])
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(self.db, duplicate, [])
+        foreign = json.loads((out / "batch.json").read_text())
+        foreign["trials"][0]["trial_id"] = "trial_missing"
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.record_batch(
+                self.db, foreign,
+                [{"trial_id": "trial_missing", "choice": "1"}])
+
+    def test_force_and_output_safety(self):
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.create_batch(
+                self.db, self.spec(), self.root)
+        link = self.root / "batch_link"
+        link.symlink_to(self.root / "batch")
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.create_batch(self.db, self.spec(), link)
+        unowned = self.root / "unowned"
+        unowned.mkdir()
+        (unowned / "sentinel").write_text("keep")
+        with self.assertRaises(optician_batch.BatchError):
+            optician_batch.create_batch(
+                self.db, self.spec(), unowned, force=True)
+        self.assertTrue((unowned / "sentinel").is_file())
 
     def test_negative_cases(self):
         bad = self.spec(control=False)

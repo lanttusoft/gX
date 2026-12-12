@@ -25,11 +25,13 @@ OUT = Path("/tmp/opencode/optician_batch_check")
 def responses(database, batch):
     result = []
     for trial in batch["trials"]:
-        pair = batch["pairs"][trial["pair_index"]]
-        order = database.execute(
-            "SELECT order_ab FROM trials WHERE id = ?",
-            (trial["trial_id"],)).fetchone()[0]
-        if pair["control"] == "identical":
+        row = database.execute(
+            "SELECT t.order_ab, p.context FROM trials t "
+            "JOIN pairs p ON p.id = t.pair_id WHERE t.id = ?",
+            (trial["trial_id"],)).fetchone()
+        order = row[0]
+        control = json.loads(row[1]).get("control")
+        if control == "identical":
             choice = "x"
         else:
             choice = "1" if order == 1 else "2"
