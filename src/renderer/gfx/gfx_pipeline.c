@@ -508,7 +508,8 @@ static gX_I0 Pass_Dump_AovBundle(gX_RendererGFX *gfx)
         && gfx->ssr.normalMap.wrapper.loadingState.loaded)
         Pass_Dump_RtViewTarget("aov_normal",
             &gfx->ssr.normalMap.wrapper.rt, 0);
-    if (gfx->velocity.map.wrapper.loadingState.loaded)
+    if (gX_RendererGFX_Velocity_Current(
+            &gfx->velocity, maindata.frameCount))
         Pass_Dump_RtViewTarget("aov_velocity",
             &gfx->velocity.map.wrapper.rt, 0);
 }

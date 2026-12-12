@@ -178,9 +178,10 @@ rotation. This is cross-harness validation, not a gX gate.
 **AOV passes (`--aov`):** `scripts/temporal_capture.py --aov` keeps the beauty
 PNG sequence and adds same-frame color/normal/depth/velocity passes to
 `capture.json`. The debug engine path (`GX_T_AOV_DUMP`, compiled out of Lean)
-dumps the resolved HDR scene color, raw depth, the SSR shading normal and the
-velocity map as native float `GXRTF32` files without changing the presented
-canvas; `GX_RT_DUMP_FRAME`, `GX_RT_DUMP_COUNT` and `GX_RT_DUMP_EVERY` bound the
+dumps the resolved HDR scene color, raw depth, the SSR shading normal and a
+current-frame velocity map as native float `GXRTF32` files without changing
+the presented canvas; velocity uses `gX_RendererGFX_Velocity_Current()` and is
+absent rather than retained when the producer skips the frame; `GX_RT_DUMP_FRAME`, `GX_RT_DUMP_COUNT` and `GX_RT_DUMP_EVERY` bound the
 same start/every grid as the capture. `GX_T_POSTFX_DUMP` writes the final postfx canvas for the same
 frames only when the presentation outcome is `GX_GFX_PRESENT_BEAUTY`;
 `attach_passes` converts that dump into the timeline PNG and sets
@@ -190,7 +191,11 @@ a `passes` map and the manifest gains `passes.names/channels/encoding/rendering`
 `pass_bundle.py sequence` reads those paths directly and composes a 2×3
 `linear_color,normal,depth,velocity,text,blank` grid with the recorded
 sim/wall/`dt` and camera pose; the 2×2 color/normal/depth/text grid remains the
-default and velocity is optional. It always runs the pass-bundle validator;
+default and velocity is optional. Bundle schema v1 accepts both the original
+three-pass set and the four-pass set. Velocity RG is raw current-minus-previous
+UV displacement; the compositor's `x20` map is display-only, and with
+`every > 1` the value still spans the preceding rendered frame, not the
+captured sample interval. It always runs the pass-bundle validator;
 legacy manifests with no pass maps remain supported, while a frame pass map or
 a `postfx` beauty declaration without bundle metadata is rejected. `validate_capture` (including
 `--validate-only`) compares every beauty PNG against its postfx dump, so a
@@ -203,10 +208,10 @@ all 32 AOV dumps plus the postfx dumps, ties every beauty PNG pixel-exactly
 to its postfx frame, requires per-channel postfx spatial variation and
 consecutive change, checks that consecutive AOV passes actually change,
 composes a 1440x720 2×3 grid GIF/MP4 with 3 cs delays, validates the decoded
-video
-and runs a stride-2 capture (`frames=4`, `every=2`) to prove exact frame
-selection and sample `dt`. It freezes one normal frame, one postfx/PNG pair and
-one uniform-color postfx/PNG pair as negative controls.
+video, rejects frozen/uniform velocity and runs a stride-2 capture (`frames=4`,
+`every=2`) to prove exact frame selection and sample `dt`. It freezes one
+normal frame, one velocity frame, one uniform-velocity field, one postfx/PNG
+pair and one uniform-color postfx/PNG pair as negative controls.
 Capture requests are bounded to `start >= 1`, `1..600` frames and `1..60`
 stride. No
 engine payload change; the dump code is inside `#ifndef GX_LEAN_RELEASE`.

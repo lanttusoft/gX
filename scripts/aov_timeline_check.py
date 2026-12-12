@@ -120,6 +120,8 @@ def validate_passes(out, manifest):
             out / frame["passes"]["depth"])[:, :, 0]
         velocity = pass_bundle.read_gxrt(
             out / frame["passes"]["velocity"])[:, :, :2]
+        velocity_spatial = [float(velocity[:, :, channel].std())
+                            for channel in range(2)]
         require(color.shape == (HEIGHT, WIDTH, 4),
                 f"color extent {color.shape}")
         require(normal.shape == (HEIGHT, WIDTH, 4),
@@ -146,10 +148,10 @@ def validate_passes(out, manifest):
                 f"frame {frame['frame']}: depth is flat")
         require(bool(np.isfinite(velocity).all()),
                 f"frame {frame['frame']}: velocity is non-finite")
-        velocity_std = float(velocity.std())
+        velocity_std = max(velocity_spatial)
         require(velocity_std >= 1.0e-3,
-                f"frame {frame['frame']}: velocity is flat "
-                f"({velocity_std:.6f})")
+                f"frame {frame['frame']}: velocity is spatially flat "
+                f"({velocity_spatial})")
         if previous is not None:
             color_delta = float(np.abs(
                 color[:, :, :3] - previous[0][:, :, :3]).mean())
@@ -226,8 +228,16 @@ def validate_grid_image(path):
                 image.crop(box).crop((24, 40, CELL_WIDTH - 24,
                                       CELL_HEIGHT - 24)),
                 dtype=np.float32)
-            std = float(pixels.std())
-            require(std >= 1.0, f"grid {name} cell is flat (std {std:.3f})")
+            if name == "velocity":
+                spatial = [float(pixels[:, :, channel].std())
+                           for channel in range(3)]
+                std = max(spatial)
+                require(std >= 1.0,
+                        f"grid velocity cell is spatially flat {spatial}")
+            else:
+                std = float(pixels.std())
+                require(std >= 1.0,
+                        f"grid {name} cell is flat (std {std:.3f})")
             stats[name] = std
         text = np.asarray(
             image.crop((CELL_WIDTH, CELL_HEIGHT, 2 * CELL_WIDTH,
@@ -307,6 +317,37 @@ def validate_uniform_postfx(out, manifest):
         image_path.write_bytes(png_original)
 
 
+def validate_frozen_velocity(out, manifest):
+    previous = manifest["frames"][0]
+    current = manifest["frames"][1]
+    source = out / f"passes/aov_velocity_{current['frame']:06d}.gxrt"
+    frozen = out / f"passes/aov_velocity_{previous['frame']:06d}.gxrt"
+    original = source.read_bytes()
+    try:
+        source.write_bytes(frozen.read_bytes())
+        return expect_failure(
+            "frozen velocity", lambda: validate_passes(out, manifest))
+    finally:
+        source.write_bytes(original)
+
+
+def validate_uniform_velocity(out, manifest):
+    frame = manifest["frames"][0]
+    velocity = out / f"passes/aov_velocity_{frame['frame']:06d}.gxrt"
+    original = velocity.read_bytes()
+    pixels = np.zeros((HEIGHT, WIDTH, 4), dtype="<f4")
+    pixels[..., 0] = 0.01
+    pixels[..., 3] = 1.0
+    header = struct.pack("<8sIII", b"GXRTF32\x00",
+                         WIDTH, HEIGHT, 4)
+    try:
+        velocity.write_bytes(header + pixels.tobytes())
+        return expect_failure(
+            "uniform velocity", lambda: validate_passes(out, manifest))
+    finally:
+        velocity.write_bytes(original)
+
+
 def validate_stride(run):
     stride_args = capture_arguments(run / "stride")
     stride_args.frames = 4
@@ -378,6 +419,8 @@ def main():
             negatives = validate_frozen_control(out, manifest)
             negatives += validate_frozen_postfx(out, manifest)
             negatives += validate_uniform_postfx(out, manifest)
+            negatives += validate_frozen_velocity(out, manifest)
+            negatives += validate_uniform_velocity(out, manifest)
             stride = validate_stride(run)
             print(
                 "AOV_TIMELINE_CHECK: PASS "

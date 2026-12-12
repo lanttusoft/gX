@@ -68,9 +68,11 @@ class TemporalCaptureContract(unittest.TestCase):
                       "gX_FrameTime_Get", "maindata.loop = false"):
             self.assertIn(token, self.main_update)
         for token in ("GX_T_AOV_DUMP", "GX_T_POSTFX_DUMP",
+                      "gX_RendererGFX_Velocity_Current",
                       "GX_GFX_PRESENT_BEAUTY", "aov_color",
-                      "aov_normal", "aov_depth", "GX_RT_DUMP_EVERY",
-                      "Pass_Dump_AovBundle", "#ifndef GX_LEAN_RELEASE"):
+                      "aov_normal", "aov_depth", "aov_velocity",
+                      "GX_RT_DUMP_EVERY", "Pass_Dump_AovBundle",
+                      "#ifndef GX_LEAN_RELEASE"):
             self.assertIn(token, self.gfx_pipeline)
 
     def test_tool_accepts_aov_passes(self):
@@ -209,6 +211,44 @@ class TemporalCaptureContract(unittest.TestCase):
             self.assertEqual(result["passes"],
                              ["linear_color", "normal", "depth", "velocity"])
             self.assertEqual(result["pass_files"], 8)
+
+            legacy_dir = out / "legacy"
+            legacy_frames = []
+            for index in range(2):
+                files = {}
+                for name, stem, channels in (
+                        ("linear_color", "aov_color", 4),
+                        ("normal", "aov_normal", 4),
+                        ("depth", "aov_depth", 1)):
+                    relative = f"passes/{stem}_{8 + index:06d}.gxrt"
+                    gxrt(legacy_dir / relative, 2, 2, channels)
+                    files[name] = relative
+                legacy_frames.append({
+                    "index": index, "frame": 8 + index, "passes": files,
+                })
+            legacy = {
+                "schema_version": 1, "mode": "fixed", "source": "backbuffer",
+                "width": 2, "height": 2, "frame_count": 2, "every": 1,
+                "start_frame": 8, "loop": 0, "camera": {},
+                "passes": {
+                    "schema_version": 1, "source": "gxrt",
+                    "names": ["linear_color", "normal", "depth"],
+                    "channels": {"linear_color": 4, "normal": 4,
+                                 "depth": 1},
+                    "encoding": {
+                        "linear_color": "linear HDR",
+                        "normal": "encoded RGB 0..1",
+                        "depth": "raw depth",
+                    },
+                    "rendering": {"ssr": 1, "ssr_normals": 1},
+                },
+                "frames": legacy_frames,
+            }
+            legacy_names, legacy_files = capture.validate_pass_bundle(
+                legacy_dir, legacy)
+            self.assertEqual(legacy_names,
+                             ["linear_color", "normal", "depth"])
+            self.assertEqual(legacy_files, 6)
 
             beauty = out / manifest["frames"][0]["path"]
             original = beauty.read_bytes()

@@ -92,23 +92,30 @@ a synthetic 2×2 and 1×4 grid with exact extents and layout names/kinds.
 
 ## Engine AOV wiring (2026-12-12)
 
-One debug run dumps all three passes from the same frames with the existing
+One debug run dumps all four passes from the same frames with the existing
 frame-addressed hooks:
 
 ```text
-GX_RT_VIEW=normal GX_T_SSR=1 GX_SSR_NORMALS=1
-GX_T_MSAA_COLOR_DUMP=1 GX_T_MSAA_DEPTH_DUMP=1
+GX_T_AOV_DUMP=1 GX_T_SSR=1 GX_SSR_NORMALS=1
 GX_RT_DUMP_DIR=<run> GX_RT_DUMP_FRAME=8 GX_RT_DUMP_COUNT=8
 ```
 
+The older `GX_RT_VIEW=normal` + MSAA resolve dump recipe remains diagnostic
+coverage for `msaa_depth_resolve_check.py` and `oracle_surface_detail_check.py`;
+it is not the AOV bundle source. Velocity is admitted only when the producer's
+`gX_RendererGFX_Velocity_Current()` predicate says the map was written for the
+current frame and previous VP. `GX_T_VELOCITY_SKIP_FROM` is the negative
+control: the AOV dump must be absent, not retained.
+
 `make aov-bundle-check` runs `--showcase-minimal` at 640x480 with a fixed
-`dt=1/30`, validates all 32 dumps (finite, HDR color, encoded `0..1` normals,
-non-flat depth and velocity), then composes the real 2×2 grid. Color is
-tonemapped for display, normals are written as stored, depth is min/max
-normalized (near=white) and velocity maps RG through `x20` for legibility; the
-raw floats remain in the `.gxrt` source. The `RT_DUMP:` log lines for each
-frame are the same-frame witness. The text cell omits sim/wall/`dt` when the
-dump source does not carry them rather than printing fabricated values.
+`dt=1/30`, requires the exact 32-dump inventory, validates finite HDR color,
+encoded `0..1` normals, non-flat depth and per-channel spatially varying RG
+velocity, then composes the real 2×2 grid. Color is tonemapped for display,
+normals are written as stored, depth is min/max normalized (near=white) and
+velocity maps signed RG through `x20 + 0.5` for legibility; the raw floats
+remain in the `.gxrt` source. The `RT_DUMP:` log lines for each frame are the
+same-frame witness. The text cell omits sim/wall/`dt` when the dump source does
+not carry them rather than printing fabricated values.
 
 ## AOV timeline (2026-12-12)
 
@@ -127,18 +134,20 @@ paths, canonical stems, channel counts, frame suffixes, frame cadence,
 `source`/`beauty_source`, forced rendering metadata and the exact dump
 inventory. `validate_capture` also compares every beauty PNG against its
 postfx dump, so `--validate-only` cannot accept a stale or mismatched PNG. A
-missing, extra, frozen or mismatched pass fails; legacy manifests with no pass
-maps remain supported.
+missing, extra, frozen or mismatched pass fails. Bundle schema v1 accepts the
+original three-pass `linear_color,normal,depth` inventory and the current
+four-pass inventory with `velocity`; new captures always write four. Legacy
+manifests with no pass maps remain supported.
 
 `make aov-timeline-check` proves the end-to-end path: 8 frames at 640x480 and
 30 fps, 32 AOV dumps plus 8 postfx dumps, a 1440x720
 `linear_color,normal,depth,velocity,text,blank` grid, GIF delays of 3 cs, and
 a decoded MP4 with the same 8 frames/duration. It checks per-channel postfx spatial/temporal
-freshness, consecutive AOV deltas, a stride-2 capture, a frozen-normal
-negative, a frozen postfx/PNG negative and a uniform postfx/PNG negative. This
-is a real multi-frame timeline, not a still bundle. The 2×2
-color/normal/depth/text grid remains the default; velocity is an optional cell
-in the 2×3 gate grid.
+freshness, consecutive AOV deltas, a stride-2 capture, frozen-normal,
+frozen-velocity and uniform-velocity negatives, a frozen postfx/PNG negative
+and a uniform postfx/PNG negative. This is a real multi-frame timeline, not a
+still bundle. The 2×2 color/normal/depth/text grid remains the default;
+velocity is an optional cell in the 2×3 gate grid.
 
 Still open: the interactive display witness, cell spans, and the optional
 roughness/owner passes.

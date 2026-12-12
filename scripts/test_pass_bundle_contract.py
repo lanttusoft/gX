@@ -211,7 +211,7 @@ class PassBundleContract(unittest.TestCase):
                         "linear_color": "linear HDR",
                         "normal": "encoded RGB 0..1",
                         "depth": "raw depth",
-                        "velocity": "UV motion (RG, x20)",
+                        "velocity": "UV motion (RG raw)",
                     },
                     "rendering": {"ssr": 1, "ssr_normals": 1},
                 },

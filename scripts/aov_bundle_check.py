@@ -13,6 +13,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 
@@ -42,8 +43,8 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def scene_environment(dump_dir):
-    return audit.scene_env({
+def scene_environment(dump_dir, skip_velocity=None):
+    environment = {
         "GX_FIXED_DT": f"{DT:.10f}",
         "GX_CAM_SPIN": "4",
         "GX_T_SSR": "1",
@@ -66,13 +67,16 @@ def scene_environment(dump_dir):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_EDITOR_DEFAULT_SCENE": "0",
-    }, clean=True)
+    }
+    if skip_velocity is not None:
+        environment["GX_T_VELOCITY_SKIP_FROM"] = str(skip_velocity)
+    return audit.scene_env(environment, clean=True)
 
 
-def capture(directory):
+def capture(directory, require_velocity=True, skip_velocity=None):
     directory.mkdir(parents=True, exist_ok=True)
     result = audit.run_scene(
-        "--showcase-minimal", scene_environment(directory),
+        "--showcase-minimal", scene_environment(directory, skip_velocity),
         width=WIDTH, height=HEIGHT, fps=None, frames=START + FRAMES + 2,
         timeout=240, check=False)
     log = audit.strip_ansi(result.stdout or "")
@@ -93,6 +97,17 @@ def capture(directory):
         "aov_depth": 1,
         "aov_velocity": 4,
     }
+    if not require_velocity:
+        del expected["aov_velocity"]
+    expected_keys = {
+        (name, frame)
+        for name in expected
+        for frame in range(START, START + FRAMES)
+    }
+    require(set(dumps) == expected_keys,
+            f"AOV dump inventory differs: "
+            f"missing={sorted(expected_keys - set(dumps))[:4]} "
+            f"extra={sorted(set(dumps) - expected_keys)[:4]}")
     for frame in range(START, START + FRAMES):
         for name, channels in expected.items():
             key = (name, frame)
@@ -136,6 +151,9 @@ def validate_frame(directory, frame):
     normal_stats = frame_stats(normal, f"normal frame {frame}")
     depth_stats = frame_stats(depth, f"depth frame {frame}")
     velocity_stats = frame_stats(velocity[:, :, :2], f"velocity frame {frame}")
+    velocity_spatial = [float(velocity[:, :, channel].std())
+                        for channel in range(2)]
+    velocity_stats["spatial_std"] = velocity_spatial
     require(color_stats["std"] >= MIN_COLOR_STD,
             f"color frame {frame} is flat (std {color_stats['std']:.3f})")
     require(color_stats["max"] > 1.0,
@@ -147,8 +165,9 @@ def validate_frame(directory, frame):
             f"normal frame {frame} is outside the encoded 0..1 range")
     require(depth_stats["std"] >= MIN_DEPTH_STD,
             f"depth frame {frame} is flat (std {depth_stats['std']:.3f})")
-    require(velocity_stats["std"] >= 1.0e-3,
-            f"velocity frame {frame} is flat (std {velocity_stats['std']:.5f})")
+    require(max(velocity_spatial) >= 1.0e-3,
+            f"velocity frame {frame} is spatially flat "
+            f"({velocity_spatial})")
     return {
         "frame": frame,
         "color": color_stats,
@@ -220,6 +239,29 @@ def main():
             dumps = capture(run)
             frames = [validate_frame(run, frame)
                       for frame in range(START, START + FRAMES)]
+            skip = capture(run / "velocity_skip", require_velocity=False,
+                           skip_velocity=START)
+            for frame in range(START, START + FRAMES):
+                require(("aov_velocity", frame) not in skip,
+                        f"skipped velocity dump survived at frame {frame}")
+            velocity_path = run / f"aov_velocity_{START:06d}.gxrt"
+            velocity_original = velocity_path.read_bytes()
+            uniform = np.zeros((HEIGHT, WIDTH, 4), dtype="<f4")
+            uniform[..., 0] = 0.01
+            uniform[..., 3] = 1.0
+            header = struct.pack("<8sIII", b"GXRTF32\x00",
+                                 WIDTH, HEIGHT, 4)
+            try:
+                velocity_path.write_bytes(header + uniform.tobytes())
+                try:
+                    validate_frame(run, START)
+                except RuntimeError:
+                    negatives = 1
+                else:
+                    raise RuntimeError(
+                        "uniform velocity was accepted")
+            finally:
+                velocity_path.write_bytes(velocity_original)
             image, layout = compose_grid(run, run / "aov_grid.png", START)
             grid = validate_grid(image, layout)
             report = {
@@ -250,7 +292,8 @@ def main():
                 f"color_std={color['std']:.2f} "
                 f"normal_std={normal['std']:.2f} "
                 f"depth_std={depth['std']:.4f} "
-                f"velocity_std={velocity['std']:.5f} "
+                f"velocity_std={max(velocity['spatial_std']):.5f} "
+                f"velocity_skip=absent negatives={negatives} "
                 f"grid={image.width}x{image.height} "
                 f"grid_std={grid['color']:.2f}/{grid['normal']:.2f}/"
                 f"{grid['depth']:.2f} "

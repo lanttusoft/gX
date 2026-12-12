@@ -42,8 +42,9 @@ AOV_ENCODING = {
     "linear_color": "linear HDR",
     "normal": "encoded RGB 0..1",
     "depth": "raw depth",
-    "velocity": "UV motion (RG, x20)",
+    "velocity": "UV motion (RG raw)",
 }
+AOV_V1_NAMES = ["linear_color", "normal", "depth"]
 MIN_DELAY_CS = 2
 MAX_DELAY_CS = 65535
 
@@ -139,14 +140,16 @@ def validate_pass_bundle(out, manifest):
         raise CaptureError("passes schema_version must be 1")
     if passes.get("source") != "gxrt":
         raise CaptureError("passes source must be gxrt")
-    names = list(AOV_PASSES)
-    if passes.get("names") != names:
+    canonical = list(AOV_PASSES)
+    names = passes.get("names")
+    if names not in (AOV_V1_NAMES, canonical):
         raise CaptureError(
-            f"passes names {passes.get('names')} != {names}")
-    channels = {name: spec[1] for name, spec in AOV_PASSES.items()}
+            f"passes names {names} are not a v1 bundle")
+    channels = {name: AOV_PASSES[name][1] for name in names}
     if passes.get("channels") != channels:
         raise CaptureError("passes channels do not match the v1 bundle")
-    if passes.get("encoding") != AOV_ENCODING:
+    encoding = {name: AOV_ENCODING[name] for name in names}
+    if passes.get("encoding") != encoding:
         raise CaptureError("passes encoding does not match the v1 bundle")
     if passes.get("rendering") != {"ssr": 1, "ssr_normals": 1}:
         raise CaptureError("passes rendering does not match the v1 bundle")
@@ -192,7 +195,8 @@ def validate_pass_bundle(out, manifest):
                 or set(frame_passes) != set(names):
             raise CaptureError(
                 f"frame {index}: pass set does not match the bundle")
-        for name, (stem, channel_count) in AOV_PASSES.items():
+        for name in names:
+            stem, channel_count = AOV_PASSES[name]
             relative = f"passes/{stem}_{frame_number:06d}.gxrt"
             if frame_passes.get(name) != relative:
                 raise CaptureError(

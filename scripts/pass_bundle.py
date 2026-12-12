@@ -28,7 +28,7 @@ ENCODINGS = {
     "linear_color": "linear HDR (tonemapped)",
     "normal": "encoded RGB 0..1",
     "depth": "min/max normalized (near=white)",
-    "velocity": "UV motion (RG, x20)",
+    "velocity": "UV motion (RG, display x20)",
     "roughness": "0..1",
     "metalness": "0..1",
     "albedo": "sRGB",
