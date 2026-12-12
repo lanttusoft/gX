@@ -182,22 +182,28 @@ HDR scene color, raw depth and the SSR shading normal as native float `GXRTF32`
 files without changing the presented canvas; `GX_RT_DUMP_FRAME`,
 `GX_RT_DUMP_COUNT` and `GX_RT_DUMP_EVERY` bound the same start/every grid as
 the capture. `GX_T_POSTFX_DUMP` writes the final postfx canvas for the same
-frames; `attach_passes` converts that dump into the timeline PNG and sets
+frames only when the presentation outcome is `GX_GFX_PRESENT_BEAUTY`;
+`attach_passes` converts that dump into the timeline PNG and sets
 `source`/`beauty_source` to `postfx`, so the beauty image is the captured
 frame rather than the previously presented backbuffer. Each frame record gains
 a `passes` map and the manifest gains `passes.names/channels/encoding/rendering`.
 `pass_bundle.py sequence` reads those paths directly and composes a 2×2
 `linear_color,normal,depth,text` grid with the recorded sim/wall/`dt` and camera
-pose. `--aov` forces `GX_T_SSR=1` and `GX_SSR_NORMALS=1`; the manifest records
-that rendering configuration, so the beauty image is not an SSR-off capture.
+pose. It always runs the pass-bundle validator; legacy manifests with no pass
+maps remain supported, while a frame pass map without bundle metadata is
+rejected. `--aov` forces `GX_T_SSR=1` and `GX_SSR_NORMALS=1`; the manifest
+records that rendering configuration, so the beauty image is not an SSR-off
+capture.
 
 `make aov-timeline-check` captures eight frames at 640x480/30 fps, validates
-all 24 AOV dumps plus the postfx dumps, ties every beauty PNG back to its
-postfx frame, checks that consecutive passes actually change, composes a
-960x720 grid GIF/MP4 with 3 cs delays, validates the decoded video and runs a
-stride-2 capture (`frames=4`, `every=2`) to prove exact frame selection and
-sample `dt`. It also freezes one normal frame as a negative control. Capture
-requests are bounded to `start >= 1`, `1..600` frames and `1..60` stride. No
+all 24 AOV dumps plus the postfx dumps, ties every beauty PNG pixel-exactly
+to its postfx frame, requires postfx spatial variation and consecutive change,
+checks that consecutive AOV passes actually change, composes a 960x720 grid
+GIF/MP4 with 3 cs delays, validates the decoded video and runs a stride-2
+capture (`frames=4`, `every=2`) to prove exact frame selection and sample `dt`.
+It also freezes one normal frame and one postfx/PNG pair as negative controls.
+Capture requests are bounded to `start >= 1`, `1..600` frames and `1..60`
+stride. No
 engine payload change; the dump code is inside `#ifndef GX_LEAN_RELEASE`.
 `GXRTF32` v1 is native-endian (currently little-endian hosts), so cross-host
 files need an explicit byte-order decision.

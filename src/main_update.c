@@ -490,6 +490,7 @@ gX_I32 gX_MainData_Update_After(gX_I0) {
                 s_temporalIndex = 0;
                 s_temporalLastSim = maindata.simulationTime;
             }
+            if (maindata.frameCount < start) return errors;
             if (maindata.frameCount >= start
                 && maindata.frameCount < start + count * every)
             {

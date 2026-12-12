@@ -79,19 +79,30 @@ def validate_passes(out, manifest):
             and manifest.get("beauty_source") == "postfx",
             "AOV beauty is not sourced from the current postfx target")
     previous = None
+    previous_postfx = None
     first = None
     for frame in manifest["frames"]:
         postfx = pass_bundle.gxrt_to_image(
             out / f"passes/postfx_{frame['frame']:06d}.gxrt", "postfx")
+        postfx_pixels = np.asarray(postfx.convert("RGB"), dtype=np.float32)
+        require(float(postfx_pixels.std()) >= 1.0,
+                f"frame {frame['frame']}: postfx is flat")
+        if previous_postfx is not None:
+            postfx_delta = float(np.abs(
+                postfx_pixels - previous_postfx).mean())
+            require(postfx_delta >= 1.0e-3,
+                    f"frame {frame['frame']}: postfx did not change "
+                    f"({postfx_delta:.6f})")
+        previous_postfx = postfx_pixels
         with Image.open(out / frame["path"]) as saved:
             require(saved.size == postfx.size,
                     f"frame {frame['frame']}: beauty extent changed")
             difference = float(np.abs(
                 np.asarray(saved.convert("RGB"), dtype=np.float32)
-                - np.asarray(postfx, dtype=np.float32)).mean())
-            require(difference <= 1.0,
+                - postfx_pixels).mean())
+            require(difference == 0.0,
                     f"frame {frame['frame']}: beauty PNG is not the "
-                    f"postfx frame (delta {difference:.3f})")
+                    f"postfx frame (delta {difference:.6f})")
         postfx.close()
         color = pass_bundle.read_gxrt(
             out / frame["passes"]["linear_color"])
@@ -226,6 +237,26 @@ def validate_frozen_control(out, manifest):
         source.write_bytes(original)
 
 
+def validate_frozen_postfx(out, manifest):
+    previous = manifest["frames"][0]
+    current = manifest["frames"][1]
+    source = out / f"passes/postfx_{current['frame']:06d}.gxrt"
+    frozen = out / f"passes/postfx_{previous['frame']:06d}.gxrt"
+    image_path = out / current["path"]
+    postfx_original = source.read_bytes()
+    png_original = image_path.read_bytes()
+    try:
+        source.write_bytes(frozen.read_bytes())
+        image = pass_bundle.gxrt_to_image(source, "postfx")
+        image.save(image_path)
+        image.close()
+        return expect_failure(
+            "frozen postfx", lambda: validate_passes(out, manifest))
+    finally:
+        source.write_bytes(postfx_original)
+        image_path.write_bytes(png_original)
+
+
 def validate_stride(run):
     stride_args = capture_arguments(run / "stride")
     stride_args.frames = 4
@@ -295,6 +326,7 @@ def main():
                     f"decoded GIF durations {durations}")
             video = validate_video(grid_out, grid, grid_manifest)
             negatives = validate_frozen_control(out, manifest)
+            negatives += validate_frozen_postfx(out, manifest)
             stride = validate_stride(run)
             print(
                 "AOV_TIMELINE_CHECK: PASS "

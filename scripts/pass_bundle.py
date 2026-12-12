@@ -367,8 +367,7 @@ def sequence(args):
     if not frames:
         raise PassBundleError("manifest has no frames")
     manifest_dir = Path(args.manifest).resolve().parent
-    if manifest.get("passes") is not None:
-        capture.validate_pass_bundle(manifest_dir, manifest)
+    capture.validate_pass_bundle(manifest_dir, manifest)
     args.out.mkdir(parents=True, exist_ok=True)
     frame_dir = args.out / "frames"
     frame_dir.mkdir(parents=True, exist_ok=True)

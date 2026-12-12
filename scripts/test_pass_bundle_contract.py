@@ -207,6 +207,7 @@ class PassBundleContract(unittest.TestCase):
                         "normal": "encoded RGB 0..1",
                         "depth": "raw depth",
                     },
+                    "rendering": {"ssr": 1, "ssr_normals": 1},
                 },
                 "frames": manifest_frames,
             }))

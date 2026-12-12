@@ -103,6 +103,20 @@ def validate_gxrt(path, width, height, channels):
         raise CaptureError(f"{path}: {size} bytes, expected {expected}")
 
 
+def safe_path(out, relative, label):
+    if not isinstance(relative, str) or not relative:
+        raise CaptureError(f"{label} path is required")
+    if Path(relative).is_absolute() or ".." in Path(relative).parts:
+        raise CaptureError(f"{label} path escapes the capture root")
+    root = Path(out).resolve()
+    path = (Path(out) / relative).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError as error:
+        raise CaptureError(f"{label} path escapes the capture root") from error
+    return path
+
+
 def validate_pass_bundle(out, manifest):
     out = Path(out)
     passes = manifest.get("passes")
@@ -128,34 +142,62 @@ def validate_pass_bundle(out, manifest):
         raise CaptureError("passes channels do not match the v1 bundle")
     if passes.get("encoding") != AOV_ENCODING:
         raise CaptureError("passes encoding does not match the v1 bundle")
+    if passes.get("rendering") != {"ssr": 1, "ssr_normals": 1}:
+        raise CaptureError("passes rendering does not match the v1 bundle")
     width = manifest.get("width")
     height = manifest.get("height")
-    if not isinstance(width, int) or not isinstance(height, int):
+    if not isinstance(width, int) or not isinstance(height, int) \
+            or width <= 0 or height <= 0:
         raise CaptureError("passes bundle needs a valid extent")
-    expected = set()
+    count = manifest.get("frame_count")
+    start = manifest.get("start_frame")
+    every = manifest.get("every")
+    if count != len(frames):
+        raise CaptureError(
+            f"passes frame_count {count} != {len(frames)}")
+    if not isinstance(start, int) or start < 0:
+        raise CaptureError("passes start_frame is invalid")
+    if not isinstance(every, int) or every < 1:
+        raise CaptureError("passes every is invalid")
+    source = manifest.get("source")
     beauty_source = manifest.get("beauty_source")
     if beauty_source not in (None, "postfx"):
         raise CaptureError(f"unsupported beauty source {beauty_source}")
+    if (source == "postfx") != (beauty_source == "postfx"):
+        raise CaptureError(
+            "source and beauty_source must agree for AOV beauty")
+    seen_frames = set()
+    expected = set()
     for index, frame in enumerate(frames):
+        if frame.get("index") != index:
+            raise CaptureError(f"frame {index}: index out of order")
+        frame_number = frame.get("frame")
+        if not isinstance(frame_number, int):
+            raise CaptureError(f"frame {index}: frame number is required")
+        if frame_number != start + index * every:
+            raise CaptureError(
+                f"frame {index}: frame {frame_number} != "
+                f"{start + index * every}")
+        if frame_number in seen_frames:
+            raise CaptureError(f"frame {index}: duplicate frame number")
+        seen_frames.add(frame_number)
         frame_passes = frame.get("passes")
         if not isinstance(frame_passes, dict) \
                 or set(frame_passes) != set(names):
             raise CaptureError(
                 f"frame {index}: pass set does not match the bundle")
-        frame_number = frame.get("frame")
-        if not isinstance(frame_number, int):
-            raise CaptureError(f"frame {index}: frame number is required")
         for name, (stem, channel_count) in AOV_PASSES.items():
             relative = f"passes/{stem}_{frame_number:06d}.gxrt"
             if frame_passes.get(name) != relative:
                 raise CaptureError(
                     f"frame {index}: pass {name} path "
                     f"{frame_passes.get(name)!r} != {relative!r}")
-            validate_gxrt(out / relative, width, height, channel_count)
+            validate_gxrt(safe_path(out, relative, f"pass {name}"),
+                          width, height, channel_count)
             expected.add(relative)
         if beauty_source == "postfx":
             postfx = f"passes/postfx_{frame_number:06d}.gxrt"
-            validate_gxrt(out / postfx, width, height, 4)
+            validate_gxrt(safe_path(out, postfx, "postfx"), width, height, 4)
             expected.add(postfx)
     actual = {str(path.relative_to(out))
               for path in (out / "passes").glob("*.gxrt")}
@@ -173,19 +215,26 @@ def attach_passes(out, manifest):
     import pass_bundle
     names = list(AOV_PASSES)
     channels = {name: spec[1] for name, spec in AOV_PASSES.items()}
-    for frame in manifest["frames"]:
+    staged = out / ".staged"
+    staged.mkdir(parents=True, exist_ok=True)
+    images = []
+    for index, frame in enumerate(manifest["frames"]):
         files = {}
         for name, (stem, channel_count) in AOV_PASSES.items():
             relative = f"passes/{stem}_{frame['frame']:06d}.gxrt"
-            validate_gxrt(out / relative, manifest["width"],
-                          manifest["height"], channel_count)
+            validate_gxrt(safe_path(out, relative, f"pass {name}"),
+                          manifest["width"], manifest["height"], channel_count)
             files[name] = relative
         frame["passes"] = files
         postfx = f"passes/postfx_{frame['frame']:06d}.gxrt"
-        validate_gxrt(out / postfx, manifest["width"], manifest["height"], 4)
-        image = pass_bundle.gxrt_to_image(out / postfx, "postfx")
-        image.save(out / frame["path"])
+        validate_gxrt(safe_path(out, postfx, "postfx"),
+                      manifest["width"], manifest["height"], 4)
+        image = pass_bundle.gxrt_to_image(
+            safe_path(out, postfx, "postfx"), "postfx")
+        temporary = staged / f"{index:06d}.png"
+        image.save(temporary)
         image.close()
+        images.append((temporary, safe_path(out, frame.get("path"), "beauty")))
     manifest["beauty_source"] = "postfx"
     manifest["source"] = "postfx"
     manifest["passes"] = {
@@ -197,6 +246,12 @@ def attach_passes(out, manifest):
         "rendering": {"ssr": 1, "ssr_normals": 1},
     }
     validate_pass_bundle(out, manifest)
+    for temporary, final in images:
+        os.replace(temporary, final)
+    try:
+        staged.rmdir()
+    except OSError:
+        pass
     temporary = out / (MANIFEST + ".tmp")
     temporary.write_text(json.dumps(manifest, indent=2) + "\n")
     os.replace(temporary, out / MANIFEST)

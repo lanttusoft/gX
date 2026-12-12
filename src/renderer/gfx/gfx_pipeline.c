@@ -2718,7 +2718,12 @@ gX_I0 gX_RendererGFX_DrawTo(gX_RendererGFX *gfx, gX_RenderTexture *outputRT) {
 #ifndef GX_LEAN_RELEASE
     //ai: GX-I198 — final-canvas witness after the post-blit chain; the
     //    present dump runs before motion blur and DOF publish.
-    if (getenv("GX_T_POSTFX_DUMP"))
+    //ai: GX-I207 — AOV temporal beauty requires a successful presentation;
+    //    diagnostic postfx users may still inspect a failed/cleared canvas.
+    const gX_I8 *aovHook = getenv("GX_T_AOV_DUMP");
+    gX_I1 aovBeauty = aovHook && aovHook[0] != '0';
+    if (getenv("GX_T_POSTFX_DUMP")
+        && (!aovBeauty || gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY))
         Pass_Dump_RtViewTarget((const gX_I8 *)"postfx",
             outputRT ? outputRT : &renderer.canvas, 0);
 #endif
