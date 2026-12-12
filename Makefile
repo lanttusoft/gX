@@ -2376,6 +2376,20 @@ temporal-capture-check: all
 	python3 -m unittest discover -s scripts -p test_temporal_capture_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name temporal_capture -- python3 scripts/temporal_capture_check.py
 
+#ai: GX-I206 — optician preference store and statistics.
+.PHONY: optician-check
+optician-check:
+	@echo "== [gX CI] optician preference store =="
+	python3 -m unittest discover -s scripts -p test_optician_contract.py
+	python3 scripts/optician_check.py
+
+#ai: GX-I205/GX-I206 — TAA on/off video pair + optician prompt.
+.PHONY: taa-video-check
+taa-video-check: all
+	@echo "== [gX CI] TAA video pair =="
+	python3 -m unittest discover -s scripts -p test_taa_video_check_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name taa_video -- python3 scripts/taa_video_check.py
+
 #ai: GX-I176 C06 — planar capture wrapper scope must balance every frame.
 planar-scope-check: all
 	@echo "== [gX CI] planar capture scope =="

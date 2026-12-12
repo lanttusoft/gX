@@ -40,7 +40,17 @@ camera rail, background and sky/physics follow).
    optional MP4 through external `ffmpeg`. The engine owns the capture record;
    no codec library is linked into the binary. See
    [`temporal_capture.md`](temporal_capture.md).
-5. **Scene-space painting** *(implemented, `make gfx-decal-bake-check`)*.
+5. **Preference harness** *(partial, GX-I206)*. Blind `1/x/2` optician trials
+   over captures, with a SQLite trial store, Wilson intervals, position-bias
+   and swapped-order checks, feature correlations and an agent prompt. See
+   [`preference_harness.md`](preference_harness.md).
+6. **AOV/pass-bundle capture** *(proposed, GX-I207)*. Per-frame color, normal,
+   depth, velocity and other buffers mapped to stills, GIF/video and derived
+   composites, with a versioned pass manifest. The composite is an M×N pass
+   grid (2×2 color/normal/depth/text is the default). Reuse existing debug
+   dumps; no codec library in the engine. See
+   [`pass_bundles.md`](pass_bundles.md).
+7. **Scene-space painting** *(implemented, `make gfx-decal-bake-check`)*.
    Decals stake out "painting in the scene"; the bake step projects them
    top-down into albedo (bake color + coverage alpha) and ORM (AO / bake
    roughness / bake metalness) PNGs, closing the texturing loop without a

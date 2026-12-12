@@ -1755,6 +1755,27 @@ requires = ["display"]
 inputs = ["scripts/temporal_capture_check.py", "scripts/temporal_capture.py", "scripts/test_temporal_capture_contract.py", "src/main_update.c", "docs/temporal_capture.md"]
 description = "A deterministic 6-frame camera move writes capture.json with sim/wall time, dt, declared source and per-frame camera pose, numbered PNGs and a GIF whose per-frame delays follow dt. When ffmpeg/ffprobe are available, an MP4 is also built from the recorded durations and checked for frame count, extent, duration and per-frame PTS; otherwise the video skip is recorded. A repeat is pixel-exact and missing, non-monotonic, duplicate and wrong-extent frames are rejected. Diagnostic tier; release remains 212."
 
+#ai: GX-I206 — blind optician preference store and statistics.
+[gate.optician]
+script = "optician_check.py"
+args = []
+tier = ["tooling"]
+group = "tooling"
+cache = "never"
+inputs = ["scripts/optician_check.py", "scripts/optician.py", "scripts/test_optician_contract.py", "docs/preference_harness.md"]
+description = "A synthetic pair creates balanced blinded trials, records 1/x/2 verdicts, reports A/B/no-difference counts, position bias and swapped-order consistency, correlates the feature, exports JSONL and writes an agent prompt without leaking the sealed mapping. Tooling tier; release remains 212."
+
+#ai: GX-I205/GX-I206 — TAA on/off video pair for the optician.
+[gate.taa-video]
+script = "taa_video_check.py"
+args = []
+tier = ["diagnostic"]
+group = "render"
+cache = "content"
+requires = ["display"]
+inputs = ["scripts/taa_video_check.py", "scripts/temporal_capture.py", "scripts/optician.py", "scripts/test_taa_video_check_contract.py", "src/main_update.c", "resources/tools/gfx_showcase.json", "docs/temporal_capture.md", "docs/preference_harness.md"]
+description = "TAA on/off captures the same 8-frame moving camera at 640x480/30 fps; the timelines and videos validate, the camera poses match, and TAA changes the image (mean 1.0022, 315,320 pixels, max 92). A blind optician pair and Astra prompt are published. Diagnostic tier; release remains 212."
+
 #ai: GX-I176 C06 — planar capture wrapper scope balance.
 [gate.planar-scope]
 script = "planar_scope_check.py"

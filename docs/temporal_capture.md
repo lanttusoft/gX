@@ -149,7 +149,8 @@ The debug build (`#ifndef GX_LEAN_RELEASE`) now has a temporal capture path in
 `scripts/temporal_capture.py` runs a deterministic camera move, validates the
 manifest and PNG extents, and writes `animation.gif` plus
 `capture.summary.json`. GIF delays are `round(dt * 100)` centiseconds
-(minimum 2, maximum 65535); the exact `dt` stays in the manifest. Pillow is a
+(minimum 2, maximum 65535); the exact `dt` stays in the manifest. `--taa`
+enables TAA for the run and records `request.taa` in the summary. Pillow is a
 tool/gate dependency, not an engine dependency.
 
 `make temporal-capture-check` (diagnostic gate `temporal-capture`) captures six
@@ -169,6 +170,14 @@ total / 212 full-matrix.
 poses, and caught the 25 fps cadence bug. After the fix it re-confirmed
 `30 fps`, `33.333 ms` intervals, `266.667 ms` duration and `120°/s` camera
 rotation. This is cross-harness validation, not a gX gate.
+
+**TAA video pair:** `make taa-video-check` captures the same 8-frame moving
+camera with TAA on and off, validates both timelines/videos and matching camera
+poses, requires a measurable TAA change (first run: mean `1.0022`, `315,320`
+changed pixels, max `92`), and publishes a blind optician pair plus an Astra
+prompt. The preference verdict is recorded through
+[`preference_harness.md`](preference_harness.md); the existing `temporal-check`
+remains the numeric TAA stability gate.
 
 Still open: the tour rail/keyframe camera source, optional
 velocity/depth/TAA/audio sidecars, and the backbuffer's one-frame presentation

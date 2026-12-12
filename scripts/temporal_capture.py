@@ -370,6 +370,7 @@ def run_capture(args):
         "GX_CAPTURE_LOOP": str(args.loop),
         "GX_FIXED_DT": "%.12f" % (1.0 / float(args.fps)),
         "GX_CAM_SPIN": "%.6f" % args.spin,
+        "GX_T_TAA": "1" if args.taa else "0",
         "GX_AUDIT_WINDOW": "hidden",
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
@@ -394,6 +395,18 @@ def run_capture(args):
         "frame_count": validation["frame_count"],
         "delays_cs": validation["delays_cs"],
         "loop": int(manifest["loop"]),
+        "request": {
+            "scene": args.scene,
+            "taa": bool(args.taa),
+            "fps": args.fps,
+            "spin": args.spin,
+            "frames": args.frames,
+            "start": args.start,
+            "every": args.every,
+            "width": args.width,
+            "height": args.height,
+            "loop": args.loop,
+        },
     }
     if not args.no_gif:
         summary["gif"] = build_gif(out, manifest, validation)
@@ -413,6 +426,7 @@ def main(argv=None):
     parser.add_argument("--loop", type=int, default=0)
     parser.add_argument("--scene", default="--showcase")
     parser.add_argument("--spin", type=float, default=4.0)
+    parser.add_argument("--taa", action="store_true")
     parser.add_argument("--yaw", type=float)
     parser.add_argument("--pitch", type=float)
     parser.add_argument("--dist", type=float)

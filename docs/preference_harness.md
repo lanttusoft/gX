@@ -1,0 +1,115 @@
+# Preference harness (optician)
+
+<!-- [ai: GX-I206] first slice; preference evidence only, never a default
+     change or a quality certificate. -->
+
+Status: **partial** (first slice implemented 2026-12-12). The optician records
+blind pairwise preference trials and exposes statistics/correlations over the
+trial store. It does not replace the numeric gates, the oracle, or human
+review.
+
+## Why
+
+An image diff answers "what changed"; a preference trial answers "which is
+better for this task." The optician uses a three-way answer:
+
+- `1`: prefer lens 1;
+- `x`: no meaningful difference;
+- `2`: prefer lens 2.
+
+`x` is a first-class outcome, not a tie and not a discarded vote. The mapping
+from 1/2 to the actual A/B variant stays sealed until the verdict is recorded.
+
+## Store
+
+`scripts/optician.py` uses SQLite (stdlib) plus JSONL export. The first slice
+stores:
+
+- `captures`: path, SHA-256, kind, extent, duration, PTS hash, scene and
+  feature JSON;
+- `pairs`: A/B captures, feature label, A/B variant labels, context JSON;
+- `trials`: pair, trial index, sealed `order_ab`, evaluator, mode, view mode,
+  session, view directory, choice, confidence, reason, latency, timestamps.
+
+Each trial gets a private `views/<trial>/lens1.*` and `lens2.*` symlink so the
+evaluator does not see the original A/B names. The DB keeps the mapping.
+
+## Commands
+
+```bash
+python3 scripts/optician.py --db build/optician/optician.sqlite \
+  pair --a on.mp4 --b off.mp4 --feature taa \
+  --a-variant on --b-variant off --context '{"scene":"showcase"}'
+
+python3 scripts/optician.py --db build/optician/optician.sqlite \
+  trials --pair pair_... --n 8 --evaluator agent:astra --mode agent --seed 1337
+
+python3 scripts/optician.py --db build/optician/optician.sqlite \
+  record --trial trial_... --choice x --confidence 0.8 --reason "indistinguishable"
+
+python3 scripts/optician.py --db build/optician/optician.sqlite \
+  report --pair pair_... --json
+
+python3 scripts/optician.py --db build/optician/optician.sqlite \
+  correlate --feature taa --group-by evaluator --json
+
+python3 scripts/optician.py --db build/optician/optician.sqlite \
+  export --out trials.jsonl
+
+python3 scripts/optician.py --db build/optician/optician.sqlite \
+  agent-prompt --pair pair_... --trial trial_... --out prompt/
+```
+
+`agent-prompt` writes a prompt and JSON schema with only the lens paths and
+the allowed `1/x/2` choices; it never includes `order_ab`.
+
+## Statistics
+
+Per pair:
+
+- A/B/no-difference counts;
+- A preference rate excluding `x`, with a Wilson 95% interval;
+- no-difference rate;
+- position-1/position-2 counts and rates by order;
+- swapped-order consistency per evaluator/session.
+
+Across pairs:
+
+- feature/variant preference rates with Wilson intervals;
+- grouping by evaluator, mode or scene context;
+- JSONL export for external analysis.
+
+These are descriptive statistics. A correlation is observational unless the
+feature assignment or trial order was randomized. Multiple feature scans need
+multiple-comparison control; small samples stay inconclusive.
+
+## TAA video first use
+
+`make taa-video-check` captures the same 8-frame moving camera with TAA on and
+off, validates both timelines/videos, requires matching camera poses and a
+measurable TAA image change, then publishes a blind optician pair and an Astra
+prompt. The model/human verdict is recorded with `record`; `report` unblinds
+it. The existing `temporal-check` remains the numeric TAA stability gate.
+
+## Guardrails
+
+- Both variants must share camera, frame, extent, duration, PTS and display
+  transform.
+- No single trial changes a preset or default; use repeated, randomized
+  trials and report uncertainty.
+- Record capture provenance, hashes, evaluator/model identity and the sealed
+  mapping. Human evaluator IDs should be pseudonymous.
+- Do not use the harness to certify aesthetic quality or to compare different
+  content/cameras.
+- The store lives under `build/`; the harness is Python-only and adds no
+  engine payload.
+
+## Open questions
+
+- Human-facing viewer: local HTML sheet first, optional in-engine overlay
+  later.
+- Evaluator identity and model-variant granularity.
+- Mixed-effects or Bayesian aggregation once the trial volume justifies it.
+- Pre-registered feature scans and held-out scenes for causal claims.
+- Whether video trials need a synchronized wipe/flicker view in addition to
+  side-by-side.

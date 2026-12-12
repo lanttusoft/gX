@@ -65,7 +65,8 @@ class TemporalCaptureContract(unittest.TestCase):
                       "probe_frames", "frame timestamps", "validate_video",
                       "animation.mp4", "ffmpeg", "ffprobe",
                       "option framerate 1000",
-                      "camera_moved", "--validate-only", "--video", "clean=True"):
+                      "camera_moved", "--validate-only", "--video", "--taa",
+                      "\"request\"", "\"taa\": bool(args.taa)", "clean=True"):
             self.assertIn(token, self.tool)
         self.assertIn("TEMPORAL_CAPTURE_CHECK: PASS", self.gate)
         self.assertIn("repeat=exact", self.gate)

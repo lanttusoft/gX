@@ -37,7 +37,7 @@ def arguments(out, video=False):
         out=out, force=True, frames=FRAMES, start=START, every=1, loop=0,
         scene="--showcase", spin=SPIN, yaw=None, pitch=None, dist=None,
         fps=FPS, width=WIDTH, height=HEIGHT, binary=capture.DEFAULT_BIN,
-        timeout=180, no_gif=False, video=video)
+        timeout=180, no_gif=False, video=video, taa=False)
 
 
 def pixels(path):
