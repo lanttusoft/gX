@@ -29,6 +29,9 @@ TUPLE_RE = re.compile(
 TRACE_RE = re.compile(
     r"SSR_AUX planes=(\d+) enabled=(\d+) filled=(\d+) valid=(\d+)")
 MOVE_RE = re.compile(r"MIRROR_PAIR_MOVE: frame=(\d+)")
+RECEIVER_RE = re.compile(
+    r"SSR_RECEIVER: frame=(\d+) path=(\S+) receive=(\d+) own=(\d+) "
+    r"active=(\d+)")
 CLEAR_RE = re.compile(
     r"MIRROR: history cleared \((plane/continuity|camera/size/exposure) "
     r"change\) frame=(\d+)")
@@ -49,6 +52,7 @@ def capture(run, tag, legacy, move=False, history_legacy=False,
         "GX_T_SSRAUX": "1",
         "GX_PLANAR_AUX": "1",
         "GX_SSR_AUX_TRACE": "1",
+        "GX_T_SSR_RECEIVER_TRACE": "1",
         "GX_T_TAA": "0",
         "GX_T_BLOOM": "0",
         "GX_T_FOG": "0",
@@ -111,6 +115,15 @@ def main():
         if legacy_tuple[0] != 1 or not close(legacy_tuple[1],
                 (-1.0, 0.0, 0.0)) or abs(legacy_tuple[2] + 2.0) > 0.01:
             raise RuntimeError(f"pair aux legacy tuple {legacy_tuple}")
+        pair_receivers = [row for row in RECEIVER_RE.findall(exact_log)
+                          if int(row[0]) == FRAME]
+        owned_pair = [row for row in pair_receivers
+                      if int(row[2]) == 0 and int(row[3]) == 1
+                      and int(row[4]) == 1]
+        if len(owned_pair) < 2:
+            raise RuntimeError(
+                f"tagged pair did not suppress SSR on both receivers: "
+                f"{pair_receivers}")
         delta = np.abs(exact - legacy)
         mean = float(delta.mean())
         fraction = float((delta.max(axis=2) > 2.0).mean())
@@ -155,6 +168,7 @@ def main():
         print("SSR_AUX_PAIR_CHECK: PASS "
               f"exact_n={exact_tuple[1]} d={exact_tuple[2]:.3f} "
               f"legacy_n={legacy_tuple[1]} "
+              f"pair_ssr={len(owned_pair)} "
               f"mean={mean:.3f} fraction={fraction:.4f} "
               f"move={move_mean:.3f}/{move_fraction:.4f} "
               f"history=clear/stale odd_aux={odd_aux}")

@@ -2459,6 +2459,13 @@ reflection-pair-mixed-check: all
 	python3 -m unittest discover -s scripts -p test_reflection_pair_mixed_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_pair_mixed -- python3 scripts/reflection_pair_mixed_check.py
 
+#ai: GX-I201 — fill-only and dual-role reflection source composition.
+.PHONY: reflection-source-roles-check
+reflection-source-roles-check: all
+	@echo "== [gX CI] reflection source roles =="
+	python3 -m unittest discover -s scripts -p test_reflection_source_roles_contract.py
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name reflection_source_roles -- python3 scripts/reflection_source_roles_check.py
+
 #ai: GX-I201 — secondary SSR march and pre-SSR color provenance.
 .PHONY: reflection-secondary-march-check
 reflection-secondary-march-check: all

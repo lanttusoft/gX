@@ -307,15 +307,22 @@ Known gate gaps: multi-plane **color** composition, per-pixel source-map truth
 for forward ids, exposure/fog identity across all sources, planar RT
 minification, overflow/pair edge cases, tagged-pair/ordinary-mirror
 interaction, and a general off-screen second-surface reconstruction (not
-implemented). The SSR supplement is witnessed by
+implemented). The 2026-12-12 Astra reflection audit additionally reopened the
+default Hi-Z footprint (GX-I130) and mirror-history scene invalidation. The
+source/planar role split and tagged-pair forward SSR ownership are fixed and
+witnessed by `reflection-source-roles-check` and `ssr-aux-pair-check`; the
+mixed-pair rejection edge remains a follow-up. The SSR supplement is witnessed by
 `reflection-ssr-supplement-check`; the secondary march, pre-SSR provenance and
 off-screen-marker negative control are witnessed by
 `reflection-secondary-march-check`.
 
-The December 2026 audit's code-level findings are fixed: source-map id 8
-publication/palette parity, pair B validation, retained dynamic-cube color,
-rejected-plane SSR suppression and refractive/transparent planar admission.
-See [reflection hardening audit](reflection_hardening_audit_2026-12.md).
+The December 2026 audit's code-level findings are fixed for source-map id 8
+publication/palette parity, pair B capture validation, retained dynamic-cube
+color, rejected-plane SSR suppression and refractive/transparent planar
+admission. See [reflection hardening audit](reflection_hardening_audit_2026-12.md).
+The later reflection audit keeps the default Hi-Z correctness and
+mirror-history scene-boundary items open; equivalence to the legacy Hi-Z path
+is not a correctness proof.
 
 `reflection-limit-check` is **diagnostic-tier**: it is a focused witness for
 the limit above, runs through its Make target, and is intentionally outside

@@ -2538,16 +2538,23 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         gX_I1 receiverPlanarValid = 0;
         if (model->params.planarReflection
             && planarAdmitted
-            && !model->params.nonPlanarReflection
-            && gfx->reflection.planarCount > 1) {
-            gX_I32 receiverPlane = gX_RendererGFX_Planar_IndexForModel(
-                gfx, model);
-            gX_RendererGFX_PlanarCapture receiverCapture = {0};
-            receiverPlanarValid = gX_RendererGFX_Planar_GetCapture(gfx,
-                receiverPlane, &receiverCapture);
-            if (model->params.mirrorPair > 0
-                && gX_RendererGFX_Mirror_Active(gfx))
+            && !model->params.nonPlanarReflection) {
+            //ai: GX-I201/GX-I202 — a current tagged pair forward-owns both
+            //    tagged receivers. A disabled/mixed pair falls back to each
+            //    receiver's own validated regular capture; tag presence alone
+            //    never suppresses SSR.
+            gX_I1 pairCurrent = model->params.mirrorPair > 0
+                && gX_RendererGFX_Mirror_Current(gfx);
+            if (pairCurrent) {
                 receiverPlanarValid = 1;
+            } else if (model->params.mirrorPair > 0
+                || gfx->reflection.planarCount > 1) {
+                gX_I32 receiverPlane = gX_RendererGFX_Planar_IndexForModel(
+                    gfx, model);
+                gX_RendererGFX_PlanarCapture receiverCapture = {0};
+                receiverPlanarValid = gX_RendererGFX_Planar_GetCapture(gfx,
+                    receiverPlane, &receiverCapture);
+            }
         }
         if (receiverPlanarValid)
             receiveSSR = 0;

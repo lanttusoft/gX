@@ -69,6 +69,8 @@ class SsrAuxPairContract(unittest.TestCase):
     def test_pair_gate_is_registered(self):
         self.assertIn("SSR_AUX_TUPLE", GATE)
         self.assertIn("GX_T_SSR_AUX_PAIR_LEGACY", GATE)
+        self.assertIn("SSR_RECEIVER", GATE)
+        self.assertIn("GX_T_SSR_RECEIVER_TRACE", GATE)
         self.assertIn("[gate.ssr-aux-pair]", MANIFEST)
 
 

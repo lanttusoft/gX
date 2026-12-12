@@ -1752,10 +1752,10 @@ gX_I1 gX_RendererGFX_Planar_ModelAdmitted(
 //ai: GX-I168 phase 1 — a planar-flagged model is a mirror source/receiver
 //    only when the gate admits it as flat. Non-admitted models still draw
 //    normally and may appear in a mirror, but they do not define a plane.
-static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
+static gX_I1 gfx_model_planar_plane_eligible(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model)
 {
-    if (!gfx || !model || !model->params.planarReflection) return 0;
+    if (!gfx || !model) return 0;
     //ai: GX-I201 — refractive/sub-opacity surfaces are forward-owned. They may
     //    appear in a capture, but they do not define or receive a planar plane.
     if (gfx_glass_post_capture(model->params.enableRefraction,
@@ -1764,6 +1764,22 @@ static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
     if (gfx->reflection.planarOwnerGate
         && !gX_RendererGFX_Planar_ModelAdmitted(model)) return 0;
     return 1;
+}
+
+static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model)
+{
+    return model && model->params.planarReflection
+        && gfx_model_planar_plane_eligible(gfx, model);
+}
+
+//ai: GX-I201 — an explicit reflection source may be fill-only: it defines an
+//    auxiliary mirror view without being a forward planar receiver.
+static gX_I1 gfx_model_reflection_source(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model)
+{
+    return model && model->params.reflectionSource
+        && gfx_model_planar_plane_eligible(gfx, model);
 }
 
 //ai: GX-I168 phase 2 — diagnostic capture rejection for the no-fallback
@@ -2230,8 +2246,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             if (gfx->state.ENABLE_SSR && gfx->state.ENABLE_SSR_AUXVIEW) {
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, amodel) {
                     if (!amodel->loaded || amodel->params.mirrorPair != 0
-                        || !amodel->params.reflectionSource
-                        || !gfx_model_planar_source(gfx, amodel))
+                        || !gfx_model_reflection_source(gfx, amodel))
                         continue;
                     if (gfx->reflection.planarCount != 0) continue;
                     gX_F32v3 normal;
@@ -2266,8 +2281,6 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         continue;
                     if (pairCount == 2 && pmodel->params.mirrorPair > 0)
                         continue;
-                    //ai: the source plane is already plane 0.
-                    if (pmodel->params.reflectionSource) continue;
                     gX_F32v3 normal;
                     gX_F32 distance;
                     if (!gfx_reflection_plane_world(pmodel, &normal, &distance))

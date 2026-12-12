@@ -26,17 +26,18 @@ class PlanarOwnershipContract(unittest.TestCase):
             "        gfx->reflection.planarFilled[plane] = 0;", DRAW)
 
     def test_ssr_suppression_requires_receiver_ownership(self):
-        #ai: GX-I201 — the receiver's own validated tuple suppresses SSR; a
-        #    sibling fill flag must not. The shader owner flag uses the same
-        #    validated plane-0/pair tuple.
+        #ai: GX-I201/GX-I202 — a current pair owns both tagged receivers;
+        #    otherwise only the receiver's own validated capture suppresses SSR.
         self.assertIn("gX_I1 receiverPlanarValid = 0;", MODEL)
+        self.assertIn("gX_I1 pairCurrent", MODEL)
+        self.assertIn("gX_RendererGFX_Mirror_Current(gfx)", MODEL)
         self.assertIn(
-            "receiverPlanarValid = gX_RendererGFX_Planar_GetCapture(gfx,\n"
-            "                receiverPlane, &receiverCapture);", MODEL)
+            "receiverPlanarValid = gX_RendererGFX_Planar_GetCapture(gfx,", MODEL)
         self.assertIn(
             "if (receiverPlanarValid)\n"
             "            receiveSSR = 0;", MODEL)
         self.assertIn("planarAuxValid ? 1 : 0", DRAW)
+        self.assertNotIn("Mirror_Active(gfx))\n                receiverPlanarValid = 1", MODEL)
 
     def test_model_init_clears_runtime_source_owner(self):
         #ai: GX-I173 — reflectionSource is a built-in-scene runtime flag and is
@@ -48,11 +49,13 @@ class PlanarOwnershipContract(unittest.TestCase):
                       MODEL[start:end])
 
     def test_explicit_source_is_collected_before_receivers(self):
-        source = DRAW.index("params.reflectionSource", DRAW.index(
-            "if (!needRefl && pairCount != 2)"))
+        start = DRAW.index("if (!needRefl && pairCount != 2)")
+        source = DRAW.index("gfx_model_reflection_source(gfx, amodel)", start)
         receivers = DRAW.index("if (gfx->state.ENABLE_PLANAR_REFLECTIONS)",
             source)
         self.assertLess(source, receivers)
+        self.assertNotIn("if (pmodel->params.reflectionSource) continue;", DRAW)
+        self.assertIn("gfx_model_reflection_source", DRAW)
 
     def test_failed_fbo_capture_is_rejected_before_freshness(self):
         completeness = DRAW.index("if (!gX_RHI_FBO_IsComplete())")

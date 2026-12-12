@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 lanttu, opencode
+# This file is part of gX. See LICENSE.
+
+#ai: GX-I201 — display-free controls for the reflection source/receiver split
+#   and the tagged-pair forward SSR ownership.
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DRAW = (ROOT / "src/renderer/gfx/draw.c").read_text()
+MODEL = (ROOT / "src/renderer/gfx/model.c").read_text()
+GATE = (ROOT / "scripts/reflection_source_roles_check.py").read_text()
+PAIR_GATE = (ROOT / "scripts/ssr_aux_pair_check.py").read_text()
+MANIFEST = (ROOT / "gates.toml").read_text()
+MAKEFILE = (ROOT / "Makefile").read_text()
+
+
+class ReflectionSourceRolesContract(unittest.TestCase):
+    def test_fill_only_and_dual_role_helpers_are_distinct(self):
+        self.assertIn("gfx_model_planar_plane_eligible", DRAW)
+        self.assertIn("gfx_model_reflection_source", DRAW)
+        self.assertIn("model->params.reflectionSource", DRAW)
+        self.assertIn("gfx_model_reflection_source(gfx, amodel)", DRAW)
+        self.assertNotIn("if (pmodel->params.reflectionSource) continue;", DRAW)
+        self.assertIn("--ledrow", GATE)
+        self.assertIn("--showcase-y2k", GATE)
+
+    def test_tagged_pair_owns_both_forward_receivers(self):
+        self.assertIn("pairCurrent", MODEL)
+        self.assertIn("gX_RendererGFX_Mirror_Current(gfx)", MODEL)
+        self.assertIn("receiverPlanarValid = 1", MODEL)
+        self.assertNotIn(
+            "&& gX_RendererGFX_Mirror_Active(gfx))\\n                receiverPlanarValid = 1;",
+            MODEL)
+        self.assertIn("SSR_RECEIVER", PAIR_GATE)
+        self.assertIn("GX_T_SSR_RECEIVER_TRACE", PAIR_GATE)
+
+    def test_gate_is_registered(self):
+        self.assertIn("[gate.reflection-source-roles]", MANIFEST)
+        self.assertIn("reflection-source-roles-check", MAKEFILE)
+        self.assertIn("REFLECTION_SOURCE_ROLES_CHECK: PASS", GATE)
+
+
+if __name__ == "__main__":
+    unittest.main()
