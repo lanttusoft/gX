@@ -208,6 +208,34 @@ def make_form(directory, session="S1", role="owner", verdict="PASS",
     return path
 
 
+def make_feedback(directory, session="S1", signed=True):
+    text = dogfood.render_feedback_form(
+        MATRIX, session, OWNER, "owner", IDENTITY, "campaign-test",
+        GENERATED, MATRIX_SHA, "build/gX_build")
+    text = text.replace("Answer:", "Answer: Concrete feedback for this node.")
+    text = text.replace("Status:", "Status: resolved")
+    text = text.replace("Rating:", "Rating: 3")
+    if signed:
+        text = text.replace('signed_by: ""', f'signed_by: "{OWNER}"')
+        text = text.replace('signed_utc: ""',
+                            'signed_utc: "2026-12-13T14:20:00Z"')
+    path = Path(directory) / f"{session}-feedback.md"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def valid_feedback():
+    return {
+        "overall": 3,
+        "confidence": 4,
+        "highlights": "The title and pause paths worked.",
+        "blockers": "Editor exit discoverability.",
+        "themes": ["editor exit", "tooltips"],
+        "recommendations": ["Make Esc consistent"],
+        "next_actions": ["Fix S1-01-X2-01"],
+    }
+
+
 def quiet(call, *args, **kwargs):
     with contextlib.redirect_stdout(io.StringIO()):
         return call(*args, **kwargs)
@@ -215,6 +243,7 @@ def quiet(call, *args, **kwargs):
 
 def write_review(path, summary, signed=SIGNED):
     review = dogfood.review_template(summary, OWNER)
+    review["feedback"] = valid_feedback()
     review["reviewer"] = OWNER
     review["decision"] = "PASS"
     review["signed_utc"] = signed
@@ -455,6 +484,113 @@ class ValidationTests(unittest.TestCase):
                             for error in result["errors"]))
 
 
+class FeedbackTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir="/tmp/opencode")
+        self.addCleanup(self.temp.cleanup)
+
+    def validate(self, path, historical=False):
+        with mock.patch.object(dogfood, "collect_identity",
+                               return_value=IDENTITY):
+            return dogfood.validate_feedback_form(
+                path, MATRIX, root="/tmp/opencode", historical=historical)
+
+    def test_generated_feedback_is_incomplete(self):
+        text = dogfood.render_feedback_form(
+            MATRIX, "S1", OWNER, "owner", IDENTITY, "campaign-test",
+            GENERATED, MATRIX_SHA, "build/gX_build")
+        path = Path(self.temp.name) / "S1-feedback.md"
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "INCOMPLETE")
+        self.assertEqual(len(result["nodes"]), 24)
+
+    def test_filled_feedback_is_valid(self):
+        path = make_feedback(self.temp.name)
+        result = self.validate(path)
+        self.assertEqual(result["status"], "VALID", result["errors"])
+
+    def test_feedback_new_writes_private_form(self):
+        out = Path(self.temp.name) / "S1-feedback.md"
+        args = SimpleNamespace(
+            matrix=MATRIX["_path"], root=Path(self.temp.name) / "repo",
+            session="S1", owner=OWNER, role="owner", campaign="c1",
+            out=out, binary="build/gX_build", json=False)
+        with mock.patch.object(dogfood, "collect_identity",
+                               return_value=IDENTITY):
+            quiet(dogfood.feedback_new_command, args)
+        self.assertTrue(out.is_file())
+        self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+        self.assertIn("## A1 \u2014 First run", out.read_text(encoding="utf-8"))
+
+    def test_resolved_node_cannot_have_child(self):
+        path = make_feedback(self.temp.name)
+        text = path.read_text(encoding="utf-8")
+        marker = "### A1.1 —"
+        index = text.index(marker)
+        status_index = text.index("Status:", index)
+        end = text.index("\n", status_index)
+        text = (text[:end + 1] +
+                "\n#### A1.1.1 — Why was the hint hard to find?\n"
+                "Status: resolved\nAnswer: It was visible but brief.\n" +
+                text[end + 1:])
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "INVALID")
+        self.assertTrue(any("resolved node has child questions" in error
+                            for error in result["errors"]))
+
+    def test_vague_node_needs_a_child(self):
+        path = make_feedback(self.temp.name)
+        text = path.read_text(encoding="utf-8")
+        start = text.index("### A1.1 —")
+        end = text.index("### A1.2 —")
+        section = text[start:end].replace("Status: resolved",
+                                          "Status: vague")
+        text = text[:start] + section + text[end:]
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "INCOMPLETE")
+        self.assertTrue(any("needs a child question" in error
+                            for error in result["errors"]))
+
+    def test_nested_child_resolves_vague_parent(self):
+        path = make_feedback(self.temp.name)
+        text = path.read_text(encoding="utf-8")
+        start = text.index("### A1.1 —")
+        end = text.index("### A1.2 —")
+        section = text[start:end].replace("Status: resolved",
+                                          "Status: vague")
+        section += ("\n#### A1.1.1 — Why was the hint hard to find?\n"
+                    "Rating:\n"
+                    "Answer: It was visible but brief.\n"
+                    "Status: resolved\n")
+        text = text[:start] + section + text[end:]
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "VALID", result["errors"])
+        ids = [node["id"] for node in result["nodes"]]
+        self.assertIn("A1.1.1", ids)
+
+    def test_edited_generated_question_is_rejected(self):
+        path = make_feedback(self.temp.name)
+        text = path.read_text(encoding="utf-8").replace(
+            "First run: how did it go overall?", "First run?", 1)
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "INVALID")
+        self.assertTrue(any("generated area question" in error
+                            for error in result["errors"]))
+
+    def test_stale_feedback_identity_is_not_valid(self):
+        path = make_feedback(self.temp.name)
+        other = dict(IDENTITY, commit="d" * 40)
+        with mock.patch.object(dogfood, "collect_identity", return_value=other):
+            result = dogfood.validate_feedback_form(
+                path, MATRIX, root="/tmp/opencode")
+        self.assertEqual(result["status"], "STALE")
+
+
 class SummaryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir="/tmp/opencode")
@@ -481,12 +617,49 @@ class SummaryTests(unittest.TestCase):
     def test_review_packet_attests_gate_one(self):
         for session in dogfood.SESSIONS:
             make_form(self.directory, session=session)
+            make_feedback(self.directory, session=session)
         summary = self.summary()
         review = write_review(Path(self.temp.name) / "review.json", summary,
                               signed="2026-12-13T15:00:00Z")
         result = self.summary(review=review)
         self.assertEqual(result["status"], "GATE1_ATTESTED",
                          result.get("review_errors"))
+
+    def test_review_requires_feedback_file(self):
+        for session in dogfood.SESSIONS:
+            make_form(self.directory, session=session)
+        summary = self.summary()
+        review = write_review(Path(self.temp.name) / "review.json", summary,
+                              signed="2026-12-13T15:00:00Z")
+        result = self.summary(review=review)
+        self.assertEqual(result["status"], "READY_FOR_OWNER_REVIEW")
+        self.assertTrue(any("missing feedback for S1" in item
+                            for item in result.get("review_errors", [])))
+
+    def test_review_requires_campaign_feedback(self):
+        for session in dogfood.SESSIONS:
+            make_form(self.directory, session=session)
+            make_feedback(self.directory, session=session)
+        summary = self.summary()
+        review = dogfood.review_template(summary, OWNER)
+        review["reviewer"] = OWNER
+        review["decision"] = "PASS"
+        review["signed_utc"] = "2026-12-13T15:00:00Z"
+        path = Path(self.temp.name) / "review.json"
+        path.write_text(json.dumps(review), encoding="utf-8")
+        result = self.summary(review=path)
+        self.assertEqual(result["status"], "READY_FOR_OWNER_REVIEW")
+        self.assertTrue(any("feedback overall" in item
+                            for item in result.get("review_errors", [])))
+
+    def test_summary_reports_feedback(self):
+        for session in dogfood.SESSIONS:
+            make_form(self.directory, session=session)
+            make_feedback(self.directory, session=session)
+        result = self.summary()
+        self.assertEqual(len(result["feedback"]), 5)
+        for session in dogfood.SESSIONS:
+            self.assertEqual(result["feedback"][session]["status"], "VALID")
 
     def test_proxy_form_gives_no_credit(self):
         for session in dogfood.SESSIONS[:-1]:
@@ -559,6 +732,7 @@ class CommandTests(unittest.TestCase):
         directory.mkdir()
         for session in dogfood.SESSIONS:
             make_form(directory, session=session)
+            make_feedback(directory, session=session)
         with mock.patch.object(dogfood, "collect_identity",
                                return_value=IDENTITY):
             summary = dogfood.summarize(directory, MATRIX,
@@ -596,6 +770,7 @@ class CommandTests(unittest.TestCase):
         directory.mkdir()
         for session in dogfood.SESSIONS:
             make_form(directory, session=session)
+            make_feedback(directory, session=session)
         with mock.patch.object(dogfood, "collect_identity",
                                return_value=IDENTITY):
             summary = dogfood.summarize(directory, MATRIX,
@@ -613,6 +788,42 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result["status"], "READY_FOR_OWNER_REVIEW")
         self.assertTrue(any("packet" in item
                             for item in result.get("review_errors", [])))
+
+    def test_report_renders_feedback_and_findings(self):
+        directory = Path(self.temp.name) / "campaign"
+        directory.mkdir()
+        for session in dogfood.SESSIONS:
+            make_form(directory, session=session)
+            make_feedback(directory, session=session)
+        with mock.patch.object(dogfood, "collect_identity",
+                               return_value=IDENTITY):
+            summary = dogfood.summarize(directory, MATRIX,
+                                        root="/tmp/opencode", owner=OWNER)
+        review = write_review(Path(self.temp.name) / "review.json", summary,
+                              signed="2026-12-13T15:00:00Z")
+        out = Path(self.temp.name) / "report.md"
+        args = SimpleNamespace(
+            matrix=MATRIX["_path"], root=Path(self.temp.name) / "repo",
+            dir=directory, owner=OWNER, review=review, out=out,
+            force=False, json=False)
+        with mock.patch.object(dogfood, "collect_identity",
+                               return_value=IDENTITY):
+            quiet(dogfood.report_command, args)
+        text = out.read_text(encoding="utf-8")
+        self.assertIn("Dogfooding report", text)
+        self.assertIn("Executive feedback", text)
+        self.assertIn("A1 — First run", text)
+        self.assertIn("No findings.", text)
+        args.out = None
+        args.json = True
+        buffer = io.StringIO()
+        with mock.patch.object(dogfood, "collect_identity",
+                               return_value=IDENTITY), \
+                contextlib.redirect_stdout(buffer):
+            dogfood.report_command(args)
+        data = json.loads(buffer.getvalue())
+        self.assertEqual(data["status"], "GATE1_ATTESTED")
+        self.assertNotIn("Concrete feedback", buffer.getvalue())
 
 
 if __name__ == "__main__":

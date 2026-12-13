@@ -19,8 +19,8 @@ ever reorganized:
 - `worktree_inventory.py` — per-repository branch/worktree inventory.
 - `release.py`, `sbom.py`, `secret_scan.py`, `certify.py` — release/evidence
   entry points.
-- `dogfood.py` — generate/validate the private owner walk forms and campaign
-  summary; on-demand only, never a release prerequisite.
+- `dogfood.py` — generate/validate the private owner walk forms, feedback
+  trees and campaign report; on-demand only, never a release prerequisite.
 
 ## Current naming convention
 

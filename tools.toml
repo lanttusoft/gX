@@ -30,7 +30,7 @@ ideas = ["GX-I071"]
 
 [tool.dogfood]
 path = "scripts/dogfood.py"
-purpose = "Generate and validate private owner dogfood forms and campaign evidence"
+purpose = "Generate, validate and report private owner dogfood evidence"
 kind = "generator"
 gate = ""
 docs = ["docs/dogfooding.md"]

@@ -183,6 +183,72 @@ generated snapshot is not a signature.
 | X2 | ALL | Readability, discovery and escape | Current route | You can read and act on the primary decision at the recorded size, undo or cancel as offered, regain control and exit. | H |
 <!-- dogfood-matrix:end -->
 
+## Feedback tree and report
+
+The main form records pass/fail and findings. The feedback tree records how the
+session felt and what still needs expansion. Generate one per session:
+
+```bash
+python3 scripts/dogfood.py feedback new --session S1 --owner local-author \
+  --role owner --out certificates/dogfood/<campaign>/S1-feedback.md
+```
+
+The generator seeds only the necessary area and step questions. Answer each
+one; `Rating:` is optional 1–5. `Status:` is the expansion keyword:
+
+- blank or `resolved`: the answer is clear; add no child questions.
+- `vague`, `unresolved` or `indeterminate`: add a child question with one more
+  heading level and one more ID segment, for example `#### A1.1.1 — ...`.
+  Answer it; a child can itself be marked and expanded.
+- A resolved node must not have child questions. This prevents extraneous
+  questions: expand only where the answer is vague, unresolved or
+  indeterminate.
+
+Example:
+
+```markdown
+### A1.1 — Confirm settings/save absent and launch. What did you observe?
+Rating: 4
+Answer: Cold launch opened GFX in the isolated fresh state.
+Status: resolved
+
+### A3.2 — Physics sandbox. What did you observe?
+Rating: 2
+Answer: Prop drag/reset worked; the sky flickered after a GFX visit.
+Status: unresolved
+
+#### A3.2.1 — What triggers the visual artifact?
+Answer: It appears after a GFX-to-physics transition; interaction still works.
+Status: resolved
+```
+
+Validate it:
+
+```bash
+python3 scripts/dogfood.py feedback validate \
+  certificates/dogfood/<campaign>/S1-feedback.md
+```
+
+A valid feedback file requires an answer for every seeded question, an answer
+for every added child, and the owner signature. A blank answer, a non-resolved
+node without a child, a resolved node with a child, or a missing signature is
+`INCOMPLETE` or `INVALID`; it cannot support the owner assertion.
+
+Render the private report:
+
+```bash
+python3 scripts/dogfood.py report --dir certificates/dogfood/<campaign> \
+  --review certificates/dogfood/<campaign>/review.json \
+  --out certificates/dogfood/<campaign>/report.md
+```
+
+The report merges the session verdicts, findings, feedback trees and the
+campaign feedback summary from `review.json`. It stays private; never commit
+it. The review's `feedback` block is the campaign summary: overall and
+confidence, highlights, blockers, themes, recommendations and next actions.
+`GATE1_ATTESTED` requires a valid feedback file for every credited session and
+a filled campaign feedback block.
+
 ## Severity and decision
 
 Use the existing bug-reporting impact vocabulary, but keep the walk impact
@@ -265,8 +331,8 @@ absolute private paths or uploads. Do not put originals solely in `/tmp` or an
 auto-cleaned gate scratch.
 
 One campaign directory holds `S1-01.md`, additional `S3-02.md` attempts,
-optional `EXTRA-*.md`, the exact policy/matrix snapshot and a distinct private
-`review.json`. Archive all attempts. Freeze signed bytes; retain the receipt,
+`S1-feedback.md` feedback trees, optional `EXTRA-*.md`, the exact policy/matrix
+snapshot and a distinct private `review.json`. Archive all attempts. Freeze signed bytes; retain the receipt,
 bound logs and artifacts separately by subject and class. Suggested retention:
 as long as relied on and at least 12 months after supersession. A lost or
 unverifiable packet is historical/unavailable, not current support.
@@ -292,7 +358,9 @@ A **packet digest** is SHA-256 over canonical JSON containing the policy,
 matrix digest, campaign, commit, tree, binary digest and every retained form's
 ID and byte digest, sorted by attempt ID. `review.json` is a separate private
 worksheet with the packet digest, credited attempts, finding dispositions,
-scope gaps, reviewer, independence, conflicts, owner, decision and signature.
+scope gaps, campaign feedback (overall/confidence, highlights, blockers,
+themes, recommendations, next actions), reviewer, independence, conflicts,
+owner, decision and signature.
 The review is dated after every underlying form. It cannot override a failed
 invariant.
 
@@ -303,6 +371,8 @@ Validate one form:
 ```bash
 python3 scripts/dogfood.py validate certificates/dogfood/w1/S1-01.md
 python3 scripts/dogfood.py validate --require-pass certificates/dogfood/w1/S1-01.md
+python3 scripts/dogfood.py feedback validate \
+  certificates/dogfood/w1/S1-feedback.md
 ```
 
 The label distinguishes `VALID OWNER PASS`, `VALID OWNER FAIL`, `VALID
@@ -319,11 +389,12 @@ python3 scripts/dogfood.py summary --dir certificates/dogfood/w1 \
 
 The summary reads the whole campaign, not just selected PASS files, and
 reports credited cards, missing/failed/invalid attempts, proxy forms, finding
-dispositions and the packet digest. `HOLD` and `READY_FOR_OWNER_REVIEW` are
-informational; `--require-ready` makes the latter a zero exit.
-`GATE1_ATTESTED` requires a matching completed `review.json` whose decision is
-PASS and whose signature is after every form. The tool never writes a
-certificate or a gate PASS.
+dispositions, feedback status and the packet digest. `HOLD` and
+`READY_FOR_OWNER_REVIEW` are informational; `--require-ready` makes the latter
+a zero exit. `GATE1_ATTESTED` requires a matching completed `review.json`
+whose decision is PASS and whose signature is after every form, a valid
+feedback file for every credited session, and a filled campaign feedback
+block. The tool never writes a certificate or a gate PASS.
 
 Check the gold prerequisite without issuing anything:
 

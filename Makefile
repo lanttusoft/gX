@@ -2952,7 +2952,7 @@ certify:
 
 #ai: GX-I211 owner walk v1 — private generated forms and display-free checks.
 #   These are on-demand owner tools: never prerequisites of all/check*/certify.
-.PHONY: dogfood-new dogfood-check dogfood-test dogfood-matrix
+.PHONY: dogfood-new dogfood-check dogfood-test dogfood-matrix dogfood-feedback dogfood-report
 dogfood-new:
 	@test -n "$(SESSION)" || (echo "dogfood-new: SESSION=S1..S5 required" >&2; exit 2)
 	@test -n "$(OWNER)" || (echo "dogfood-new: OWNER=alias required" >&2; exit 2)
@@ -2980,6 +2980,15 @@ dogfood-test:
 
 dogfood-matrix:
 	python3 scripts/dogfood.py matrix --check-doc
+
+dogfood-feedback:
+	@test -n "$(SESSION)" || (echo "dogfood-feedback: SESSION=S1..S5 required" >&2; exit 2)
+	@test -n "$(OWNER)" || (echo "dogfood-feedback: OWNER=alias required" >&2; exit 2)
+	python3 scripts/dogfood.py feedback new --session "$(SESSION)" --owner "$(OWNER)" --role "$(if $(ROLE),$(ROLE),owner)" $(if $(CAMPAIGN),--campaign "$(CAMPAIGN)") $(if $(OUT),--out "$(OUT)")
+
+dogfood-report:
+	@test -n "$(DOGFOOD_DIR)" || (echo "dogfood-report: DOGFOOD_DIR=... required" >&2; exit 2)
+	python3 scripts/dogfood.py report --dir "$(DOGFOOD_DIR)" $(if $(OWNER),--owner "$(OWNER)") $(if $(REVIEW),--review "$(REVIEW)") $(if $(OUT),--out "$(OUT)") $(if $(FORCE),--force)
 
 #ai: GX-I070 curated tool metadata, purpose/owner/docs and generated index.
 .PHONY: tools-check
