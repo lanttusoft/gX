@@ -119,6 +119,13 @@ def main():
 def run_oracle(capture_dir, Image):
     env = {"GX_DIAG_CUBE": "1", "GX_CUBE_ROT": "0",
            "GX_T_TAA": os.environ.get("GX_ORACLE_TAA", "0"),
+           #ai: GX-I209 P1-5 — score the primary planar chain; the corrected
+           #    secondary ray has its own A/B gate.
+           "GX_SSR_BOUNCES": "0",
+           #ai: GX-I209 P1-1 — planar composition uses the per-pixel owner
+           #    gate as the exact defer path.
+           "GX_T_PLANAR_OWNER": "1",
+           "GX_T_PLANAR_OWNER_GATE": "1",
            "GX_T_BLOOM": "0",  # opencode: halo-free hard edges for bbox truth
            "GX_T_TONEMAP": "0",  # opencode: raw echoes (ACES/gamma corrupt UVs)
            "GX_CAM_YAW": "30", "GX_CAM_PITCH": "25", "GX_CAM_DIST": "6",

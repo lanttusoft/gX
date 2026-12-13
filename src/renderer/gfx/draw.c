@@ -4938,7 +4938,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
         //    SSR on a nonreceiver or rejected sibling. The owner gate is the
         //    exact path, so the legacy approximation fails closed.
         if (gfx->state.ENABLE_PLANAR_REFLECTIONS
-            && gfx->reflection.planarOwnerGate
+            && (gfx->reflection.planarOwnerGate
+                || gfx->reflection.planarSsrFallback > 0)
             && gfx->reflection.planarCount > 0)
             ssrPlanarDefer = 1;
         //opencode: hunt - GX_T_DEFER forces the defer switch for A/B runs

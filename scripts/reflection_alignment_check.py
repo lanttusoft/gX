@@ -31,6 +31,10 @@ def run_planar_oracle():
             dir=str(audit.SCRATCH)) as out:
         environment = dict(os.environ)
         environment["GX_ORACLE_TAA"] = "0"
+        #ai: GX-I209 P1-1 — planar composition now uses the owner gate as
+        #    the exact per-pixel defer path; the oracle exercises that path.
+        environment["GX_T_PLANAR_OWNER"] = "1"
+        environment["GX_T_PLANAR_OWNER_GATE"] = "1"
         result = subprocess.run(
             [sys.executable, str(audit.ROOT / "scripts" / "oracle_planar.py"),
              out],
