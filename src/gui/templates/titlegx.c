@@ -97,6 +97,11 @@ gX_I0 gX_GUI_Template_TitleGX_SetView(gX_I32 view) {
     }
 }
 
+gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0);
+gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0) {
+    return titleView;
+}
+
 //opencode: title subviews return to the main menu through keyboard/gamepad Back.
 //ai: console save browsing returns to its shell rather than the engine menu.
 gX_I1 gX_GUI_Template_TitleGX_Back(gX_I0)

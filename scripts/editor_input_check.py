@@ -123,6 +123,39 @@ def main():
             if not host_ok:
                 failures.append("host-close: host bar/UI stayed inert after close")
 
+            #ai: X2-01 — one Esc closes the active editor (and hides chrome);
+            #   a second eligible press must not close it again.
+            esc_close = run({
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            esc_ok = (
+                "TOOLS_SESSION: end" in esc_close
+                and "EDITOR_HOST: open=0" in esc_close
+                and "Tools: runtime tools closed" in esc_close)
+            print(f"{'esc-close':<12} {'PASS' if esc_ok else 'FAIL'}  "
+                  f"first Esc closes the active editor")
+            if not esc_ok:
+                failures.append("esc-close: Esc did not close the active editor")
+
+            esc_twice = run({
+                "GX_TOOLS_OPEN": "editor",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_AI_INPUT": "1.0 key 256; 2.0 key 256",
+            })
+            esc_twice_ok = (
+                esc_twice.count("Tools: runtime tools closed") == 1
+                and esc_twice.count("TOOLS_SESSION: end") == 1)
+            print(f"{'esc-twice':<12} {'PASS' if esc_twice_ok else 'FAIL'}  "
+                  f"second Esc does not re-close")
+            if not esc_twice_ok:
+                failures.append("esc-twice: a second Esc repeated the close")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

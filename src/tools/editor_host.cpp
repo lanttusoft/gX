@@ -529,7 +529,7 @@ static gX_I0 host_close_editor_and_bar(void) {
     //   native GUI click. A dirty GFX preset vetoes the close and opens its
     //   Save/Discard/Cancel prompt instead.
     if (!gX_EditorCloseGuard_CanClose()) return;
-    gX_Tools_Close_Runtime();
+    gX_Tools_Close_Editor();
     gX_EditorHost_SetOpen(1);
     s_closeHostPending = 20;
     host_trace_active();

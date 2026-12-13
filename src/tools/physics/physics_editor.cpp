@@ -112,6 +112,11 @@ static gX_I0 PeEditor_FreeCamera(gX_I1 active) {
         s_peFreeCamera ? "on" : "off");
 }
 
+extern "C" gX_I1 gX_Tools_Physics_FreeCameraActive(gX_I0);
+extern "C" gX_I1 gX_Tools_Physics_FreeCameraActive(gX_I0) {
+    return s_peFreeCamera;
+}
+
 //ai: the toolgun's tools — each maps to a sandbox action on the crosshair
 //   aim (grab/freeze/heat/impulse/pin/remove); the scene-side effects are the
 //   gX_ScenePhysics_Tool* surface, the trivial ones call the wrapper.

@@ -649,6 +649,8 @@ gX_I0 gX_Widget_OnClick_OpenShaderLab(gX_I0 *arg) {
 gX_I0 gX_Widget_OnClick_OpenGfx(gX_I0 *arg) {
     (void)arg;
     extern gX_I0 gX_Tools_OpenGfx_Runtime(gX_I0);
+    extern gX_I0 gX_Tools_Session_Capture(gX_I0);
+    gX_Tools_Session_Capture();
     //opencode: menu GFX button routes to the GFX scene first — there is
     //   nothing to light on the title (mirrors --gfx-editor CLI routing).
     //   Stays put on scenes that already carry 3D content.
@@ -674,6 +676,8 @@ gX_I0 gX_Widget_OnClick_OpenWavetable(gX_I0 *arg) {
 gX_I0 gX_Widget_OnClick_OpenTextwriter(gX_I0 *arg) {
     (void)arg;
     extern gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0);
+    extern gX_I0 gX_Tools_Session_Capture(gX_I0);
+    gX_Tools_Session_Capture();
 #if gX_ENABLE_RENDERER == 1
     if (maindata.masterIndex != gX_SCENE_RENDERER_TEXTWRITER) {
         gX_GUI_Focus_Clear();

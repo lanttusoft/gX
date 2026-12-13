@@ -504,10 +504,6 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
         tools_close_theme_runtime();
         return;
     }
-    if (input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED) {
-        tools_close_theme_runtime();
-        return;
-    }
     if (!ImGui::Begin(themeTitle, &thOpen)) {
         ImGui::End();
         ImGui::PopItemWidth();

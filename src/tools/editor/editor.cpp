@@ -1912,18 +1912,6 @@ extern "C" gX_I0 gX_Tools_Editor_Draw(gX_I0) {
         if (canvas && !io.WantTextInput) {
             gX_I32 selectionIndex = tools_selection_index(canvas);
             gX_I1 hasSel = selectionIndex >= 0;
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-                if (s_tourStep >= 0) {
-                    s_tourStep = -1;
-                    settings.edTourSeen = 1;
-                    settings.dirtyFlag = 1;
-                } else {
-                    tools_selection_clear();
-                    s_dragMode = 0;
-                }
-            }
-            selectionIndex = tools_selection_index(canvas);
-            hasSel = selectionIndex >= 0;
             if (ImGui::IsKeyPressed(ImGuiKey_Delete) && hasSel) s_confirmRemove = 1;
             if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D) && hasSel) {
                 tools_duplicate_element(selectionIndex);

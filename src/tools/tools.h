@@ -84,6 +84,16 @@ gX_I0 gX_Tools_OpenSky_Runtime(gX_I0);
 //ai: scripting debugger panel opener (opt-in scripting builds).
 gX_I0 gX_Tools_OpenScript_Runtime(gX_I0);
 gX_I0 gX_Tools_Close_Runtime(gX_I0);
+//ai: X2-01 — one editor session origin, one guarded close request and one
+//    terminal completion. Replacement/workspace switches keep Close_Runtime.
+gX_I0 gX_Tools_Session_Capture(gX_I0);
+gX_I0 gX_Tools_Session_SceneSwitch(gX_I32 target);
+gX_I0 gX_Tools_Session_End(gX_I0);
+gX_I0 gX_Tools_Session_Update(gX_I0);
+gX_I1 gX_Tools_Session_Valid(gX_I0);
+gX_I1 gX_Tools_EscapeAvailable(gX_I0);
+gX_I1 gX_Tools_RequestClose(gX_I0);
+gX_I0 gX_Tools_Close_Editor(gX_I0);
 //opencode: edit lock — editor target canvas inert while edited.
 gX_I0 gX_Tools_Editor_ClearEditLock(gX_I0);
 gX_I0 gX_Tools_Editor_SoloRestore(gX_I0);

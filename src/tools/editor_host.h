@@ -39,6 +39,7 @@ extern "C" {
 //   and routes editor switching/console/quit. Panels remain the existing tool
 //   windows until the workspace migration lands.
 gX_I0 gX_EditorHost_Toggle(gX_I0);
+gX_I0 gX_EditorHost_EnsureCommands(gX_I0);
 gX_I0 gX_EditorHost_SetOpen(gX_I1 open);
 gX_I1 gX_EditorHost_IsOpen(gX_I0);
 gX_I1 gX_EditorHost_Active(gX_I0);

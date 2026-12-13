@@ -35,6 +35,7 @@
 #include <stdlib.h>
 
 #include "tools.h"
+#include "editor/editor_closeguard.h"
 #include "editor/editor_modal.h"
 #include "editor_host.h"
 #include "../main.h"
@@ -347,6 +348,95 @@ gX_I1 gX_Tools_RuntimeActive(gX_I0) {
             || s_runtimeBackground || s_runtimeSky) ? 1 : 0;
 }
 
+//ai: X2-01 — one origin for the editor session. Capture before the first
+//   editor-induced scene switch; replace only the working scene afterward.
+//   A terminal close restores the origin once the tool is fully down.
+static gX_I1 s_sessionActive = 0;
+static gX_I32 s_sessionOrigin = 0;
+static gX_I1 s_sessionOwnsScene = 0;
+static gX_I32 s_sessionOriginView = -1;
+static gX_I1 s_sessionRestorePending = 0;
+static gX_I32 s_sessionRestoreTarget = 0;
+static gX_I32 s_sessionRestoreView = -1;
+static gX_U32 s_sessionGeneration = 0;
+
+gX_I1 gX_Tools_Session_Valid(gX_I0) {
+    return s_sessionActive;
+}
+
+gX_I0 gX_Tools_Session_Capture(gX_I0) {
+    if (s_sessionActive) return;
+    s_sessionActive = 1;
+    s_sessionOrigin = maindata.masterIndex;
+    s_sessionOwnsScene = 0;
+    s_sessionOriginView = -1;
+    s_sessionRestorePending = 0;
+    if (s_sessionOrigin == gX_SCENE_TITLE) {
+        extern gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0);
+        s_sessionOriginView = gX_GUI_Template_TitleGX_GetView();
+    }
+    s_sessionGeneration++;
+    gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: capture origin=%s view=%d gen=%u",
+        gX_Scenes_String(s_sessionOrigin), s_sessionOriginView,
+        (unsigned)s_sessionGeneration);
+}
+
+gX_I0 gX_Tools_Session_SceneSwitch(gX_I32 target) {
+    if (!s_sessionActive) gX_Tools_Session_Capture();
+    if (!s_sessionActive) return;
+    if (target != s_sessionOrigin) s_sessionOwnsScene = 1;
+    gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: working scene=%s owns=%d",
+        gX_Scenes_String(target), (gX_I32)s_sessionOwnsScene);
+}
+
+gX_I0 gX_Tools_Session_End(gX_I0) {
+    if (!s_sessionActive) return;
+    s_sessionActive = 0;
+    if (s_sessionOwnsScene && s_sessionOrigin != maindata.masterIndex) {
+        s_sessionRestorePending = 1;
+        s_sessionRestoreTarget = s_sessionOrigin;
+        s_sessionRestoreView = s_sessionOriginView;
+    }
+    s_sessionOwnsScene = 0;
+    s_sessionOriginView = -1;
+    s_sessionGeneration++;
+    gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: end restore=%d target=%s gen=%u",
+        (gX_I32)s_sessionRestorePending,
+        gX_Scenes_String(s_sessionRestoreTarget),
+        (unsigned)s_sessionGeneration);
+}
+
+gX_I0 gX_Tools_Session_Update(gX_I0) {
+    if (!s_sessionRestorePending) return;
+    if (gX_Tools_RuntimeActive()) return;
+    if (maindata.masterIndexSwitch || maindata.masterIndexSwitched) return;
+    if (gui.directdraw.fadeActive) return;
+    s_sessionRestorePending = 0;
+    if (s_sessionRestoreTarget == gX_SCENE_TITLE && s_sessionRestoreView >= 0) {
+        extern gX_I0 gX_GUI_Template_TitleGX_SetView(gX_I32);
+        gX_GUI_Template_TitleGX_SetView(s_sessionRestoreView);
+    }
+    if (s_sessionRestoreTarget != maindata.masterIndex) {
+        gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: restoring scene=%s",
+            gX_Scenes_String(s_sessionRestoreTarget));
+        gX_MainData_Switch(s_sessionRestoreTarget);
+    }
+    s_sessionRestoreView = -1;
+}
+
+gX_I1 gX_Tools_EscapeAvailable(gX_I0) {
+    extern gX_I1 gX_Tools_ImGui_WantsTextInput(gX_I0);
+    extern gX_I1 gX_Tools_ImGui_PopupOpen(gX_I0);
+    extern gX_I1 gX_Tools_Gfx_FreeCameraActive(gX_I0);
+    extern gX_I1 gX_Tools_Physics_FreeCameraActive(gX_I0);
+    if (gX_EditorModal_Active()) return 0;
+    if (gX_Tools_ImGui_WantsTextInput()) return 0;
+    if (gX_Tools_ImGui_PopupOpen()) return 0;
+    if (gX_Tools_Gfx_FreeCameraActive()) return 0;
+    if (gX_Tools_Physics_FreeCameraActive()) return 0;
+    return 1;
+}
+
 
 
 //opencode: openers are exclusive — every runtime flag clears before the
@@ -368,6 +458,8 @@ static gX_I0 gX_Tools_ClearRuntimeFlags(gX_I0) {
 }
 
 gX_I0 gX_Tools_OpenEditor_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);
     //opencode: out-of-box target = canvas 0 (whatever scene is up; title by
@@ -380,6 +472,8 @@ gX_I0 gX_Tools_OpenEditor_Runtime(gX_I0) {
 }
 
 gX_I0 gX_Tools_OpenTheme_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(1);
     //opencode: edit the default theme out-of-box (--theme-editor remains
@@ -434,6 +528,8 @@ gX_I0 gX_Tools_OpenShaderLab_Runtime(gX_I0) {
 //opencode: wavetable editor — synth wavetable authoring (draw/generate,
 //   preview, raw .f32 fixtures). Exclusive like the other runtime editors.
 gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Wavetable_Reset(gX_I0);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);
@@ -445,6 +541,8 @@ gX_I0 gX_Tools_OpenWavetable_Runtime(gX_I0) {
 
 //ai: synth lab — playable demo synth with LMMS key rows, tuning and patches.
 gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Synth_Reset(gX_I0);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);
@@ -457,6 +555,8 @@ gX_I0 gX_Tools_OpenSynth_Runtime(gX_I0) {
 //opencode: textwriter editor — line/tag/choice authoring over the live
 //   writer with scene preview. Exclusive like the other runtime editors.
 gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Textwriter_Reset(gX_I0);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);
@@ -470,11 +570,13 @@ gX_I0 gX_Tools_OpenTextwriter_Runtime(gX_I0) {
 //ai: physics editor — sandbox/applier tuning with JSON presets; routes to
 //   the physics scene (the tuning target) like the textwriter editor.
 gX_I0 gX_Tools_OpenPhysics_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
     extern gX_I0 gX_Tools_Physics_Reset(gX_I0);
 #if gX_ENABLE_RENDERER == 1
     if (maindata.masterIndex != gX_SCENE_PHYSICS) {
         gX_GUI_Focus_Clear();
         gX_MainData_Switch(gX_SCENE_PHYSICS);
+        gX_Tools_Session_SceneSwitch(gX_SCENE_PHYSICS);
     }
 #endif
     gX_GUI_Load_ImGui();
@@ -494,6 +596,8 @@ gX_I0 gX_Tools_OpenRail_Runtime(gX_I0) {
             "Tools: camera rail editor needs the gx_shell module (docs/dynamic_modules.md)");
         return;
     }
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);
     gX_Tools_ClearRuntimeFlags();
@@ -504,10 +608,12 @@ gX_I0 gX_Tools_OpenRail_Runtime(gX_I0) {
 //opencode: background editor — focused background authoring; routes to the
 //   --background scene (the preview surface), mirroring the physics editor.
 gX_I0 gX_Tools_OpenBackground_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
 #if gX_ENABLE_RENDERER == 1
     if (maindata.masterIndex != gX_SCENE_RENDERER_BACKGROUND) {
         gX_GUI_Focus_Clear();
         gX_MainData_Switch(gX_SCENE_RENDERER_BACKGROUND);
+        gX_Tools_Session_SceneSwitch(gX_SCENE_RENDERER_BACKGROUND);
     }
 #endif
     gX_GUI_Load_ImGui();
@@ -521,10 +627,12 @@ gX_I0 gX_Tools_OpenBackground_Runtime(gX_I0) {
 //opencode: sky editor — look parameters + the ephemeris clock; routes to the
 //   sky scene (the preview surface).
 gX_I0 gX_Tools_OpenSky_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
 #if gX_ENABLE_RENDERER == 1
     if (maindata.masterIndex != gX_SCENE_RENDERER_SKY) {
         gX_GUI_Focus_Clear();
         gX_MainData_Switch(gX_SCENE_RENDERER_SKY);
+        gX_Tools_Session_SceneSwitch(gX_SCENE_RENDERER_SKY);
     }
 #endif
     gX_GUI_Load_ImGui();
@@ -583,6 +691,20 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: runtime tools closed");
 }
 
+gX_I0 gX_Tools_Close_Editor(gX_I0) {
+    gX_Tools_Close_Runtime();
+    gX_Tools_Session_End();
+}
+
+gX_I1 gX_Tools_RequestClose(gX_I0) {
+    if (!gX_Tools_RuntimeActive()) return 0;
+    extern gX_I0 gX_EditorHost_EnsureCommands(gX_I0);
+    gX_EditorHost_EnsureCommands();
+    if (!gX_EditorCloseGuard_CanClose()) return 1;
+    gX_Tools_Close_Editor();
+    return 1;
+}
+
 gX_I1 *gX_Tools_RuntimeEditorFlag(gX_I0) { return &s_runtimeEditor; }
 gX_I1 *gX_Tools_RuntimeThemeFlag(gX_I0) { return &s_runtimeTheme; }
 gX_I1 *gX_Tools_RuntimeGfxFlag(gX_I0) { return &s_runtimeGfx; }
@@ -604,6 +726,8 @@ gX_I0 gX_Tools_OpenScript_Runtime(gX_I0) {
             "Tools: scripting debugger needs the gx_shell module (docs/dynamic_modules.md)");
         return;
     }
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);
     if (s_runtimeSynth) gX_Tools_Synth_Shutdown();
@@ -620,6 +744,8 @@ gX_I0 gX_Tools_OpenScript_Runtime(gX_I0) {
 //opencode: gfx editor — third tool. Exclusive like the theme editor
 //   (one dock panel at a time); edits live GFX state, needs no path.
 gX_I0 gX_Tools_OpenGfx_Runtime(gX_I0) {
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(maindata.masterIndex);
     extern gX_I0 gX_Tools_Gfx_Open(gX_I0);
     gX_GUI_Load_ImGui();
     gX_Tools_SetImGuiThemeMode(0);

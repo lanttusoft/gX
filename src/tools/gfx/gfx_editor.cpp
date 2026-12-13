@@ -2954,6 +2954,45 @@ static gX_I0 gfx_preset_commands_register(gX_I0) {
 
 //opencode: v0.6.10 — shared preset bar; load is confirmed because it replaces
 //   all live models, lights, and textures.
+//ai: X2-01 — the dirty-close decision is always submitted, independent of the
+//   Inspector/Document collapse, panel mask, focus view or free camera. The
+//   guard sets the request; this scope owns the visible prompt and completion.
+static gX_I0 gfx_preset_close_prompt(gX_RendererGFX *gfx) {
+    gX_EditorDocument *document = gfx_preset_document();
+    if (s_presetCloseRequested) {
+        s_presetCloseRequested = 0;
+        gX_EditorModal_Open((const gX_I8 *)"gfx.close",
+            (const gX_I8 *)"Unsaved GFX preset");
+        ImGui::OpenPopup("Unsaved GFX preset changes");
+        gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: close prompt");
+    }
+    if (!ImGui::BeginPopupModal("Unsaved GFX preset changes", NULL,
+            ImGuiWindowFlags_AlwaysAutoResize)) return;
+    ImGui::TextWrapped("The preset has unsaved changes.");
+    ImGui::Text("File: %s", s_presetPath);
+    if (ImGui::Button("Save and close")) {
+        gfx_preset_save_commit(gfx);
+        if (!gX_EditorDocument_Dirty(document)) {
+            gX_EditorModal_Close((const gX_I8 *)"gfx.close");
+            ImGui::CloseCurrentPopup();
+            gX_Tools_Close_Editor();
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Discard and close")) {
+        gX_EditorDocument_ClearDirty(document);
+        gX_EditorModal_Close((const gX_I8 *)"gfx.close");
+        ImGui::CloseCurrentPopup();
+        gX_Tools_Close_Editor();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) {
+        gX_EditorModal_Close((const gX_I8 *)"gfx.close");
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
     gfx_preset_commands_register();
     gX_EditorDocument *document = gfx_preset_document();
@@ -3068,39 +3107,6 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
-    if (s_presetCloseRequested) {
-        s_presetCloseRequested = 0;
-        gX_EditorModal_Open((const gX_I8 *)"gfx.close",
-            (const gX_I8 *)"Unsaved GFX preset");
-        ImGui::OpenPopup("Unsaved GFX preset changes");
-        gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: close prompt");
-    }
-    if (ImGui::BeginPopupModal("Unsaved GFX preset changes", NULL,
-            ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextWrapped("The preset has unsaved changes.");
-        ImGui::Text("File: %s", s_presetPath);
-        if (ImGui::Button("Save and close")) {
-            gfx_preset_save_commit(gfx);
-            if (!gX_EditorDocument_Dirty(document)) {
-                gX_EditorModal_Close((const gX_I8 *)"gfx.close");
-                ImGui::CloseCurrentPopup();
-                gX_Tools_Close_Runtime();
-            }
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Discard and close")) {
-            gX_EditorDocument_ClearDirty(document);
-            gX_EditorModal_Close((const gX_I8 *)"gfx.close");
-            ImGui::CloseCurrentPopup();
-            gX_Tools_Close_Runtime();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel")) {
-            gX_EditorModal_Close((const gX_I8 *)"gfx.close");
-            ImGui::CloseCurrentPopup();
-        }
         ImGui::EndPopup();
     }
 }
@@ -7647,6 +7653,11 @@ static gX_I0 gfx_free_camera_set(gX_I1 active) {
         gX_Cursor_Pop("gfx-freecam");
 }
 
+extern "C" gX_I1 gX_Tools_Gfx_FreeCameraActive(gX_I0);
+extern "C" gX_I1 gX_Tools_Gfx_FreeCameraActive(gX_I0) {
+    return s_freeCameraActive;
+}
+
 //opencode: keep current viewport, transform, and save shortcuts visible.
 //opencode: build a compact world-space frustum so authored cameras read as 3D
 //   objects and keep a steady screen size at any distance.
@@ -8887,7 +8898,7 @@ static gX_I0 gfx_menu_bar(gX_RendererGFX *gfx) {
             ImGui::OpenPopup("Confirm GFX preset load");
         }
         if (ImGui::MenuItem("Close editor")) {
-            if (gX_Tools_Gfx_CloseGuard()) gX_Tools_Close_Runtime();
+            if (gX_Tools_Gfx_CloseGuard()) gX_Tools_Close_Editor();
         }
         ImGui::EndMenu();
     }
@@ -9171,6 +9182,10 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
     s_layoutMetrics.presetFits = 1;
     s_layoutMetrics.labsFit = 1;
     gX_I32 palette = gfx_editor_palette_push();
+    {
+        gX_RendererGFX *closeGfx = gfx_state();
+        if (closeGfx) gfx_preset_close_prompt(closeGfx);
+    }
     //opencode: Escape exits free camera; a direct cursor toggle also restores
     //   authoring mode.
     if (s_freeCameraActive && (input.keyboard.keys[gX_KEY_ESCAPE].state.PRESSED

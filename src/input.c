@@ -1276,6 +1276,10 @@ gX_I0 gX_Input_Update(gX_I0) {
         gX_Input_Respond();
         GX_PROFILE_ZONE_END("input:respond");
     }
+    {
+        extern gX_I0 gX_Tools_Session_Update(gX_I0);
+        gX_Tools_Session_Update();
+    }
 
     //opencode: runtime tools suppress gameplay binds except for an explicitly
     //   activated editor camera, which uses the existing scene camera binds.
@@ -1368,7 +1372,18 @@ gX_I0 gX_Input_Update(gX_I0) {
     gX_I1 consoleStartPressed = gX_Input_ConsoleController_Enabled()
         && input.gamepad[0].available
         && input.gamepad[0].buttons[gX_GAMEPAD_BUTTON_MIDDLE_RIGHT].PRESSED;
-    if ((input.keyboard.keys[input.menuKey].state.PRESSED || consoleStartPressed)
+    gX_I1 escPressed = input.keyboard.keys[input.menuKey].state.PRESSED;
+    gX_I1 escConsumed = 0;
+    //ai: X2-01 — one editor Esc edge. Modal/text/popup/free-camera owners get
+    //   first refusal; an ordinary press requests the guarded editor close and
+    //   never falls through to the native pause branch in the same frame.
+    if (escPressed && gX_Tools_RuntimeActive()) {
+        extern gX_I1 gX_Tools_EscapeAvailable(gX_I0);
+        extern gX_I1 gX_Tools_RequestClose(gX_I0);
+        if (gX_Tools_EscapeAvailable()) gX_Tools_RequestClose();
+        escConsumed = 1;
+    }
+    if (!escConsumed && (escPressed || consoleStartPressed)
         && !gX_Tools_RuntimeActive()) {
         //opencode: ignore ESC during scene transition (fade in progress, canvases may not exist)
         if (gui.directdraw.fadeActive || maindata.masterIndexSwitch) return;
