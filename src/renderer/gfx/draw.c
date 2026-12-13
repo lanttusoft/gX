@@ -1800,6 +1800,25 @@ static gX_I1 gfx_planar_capture_failed(gX_I32 plane)
     return atoi((const char *)hook) == plane;
 }
 
+//ai: GX-I209 P1-3 — a rejected raw mesh draw must not stamp a fresh planar
+//    capture. The hook is diagnostic-only; production uses the draw result.
+static gX_I1 gfx_planar_raw_rejected(gX_I32 plane)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_PLANAR_RAW_REJECT");
+    if (hook && hook[0]) {
+        const gX_I8 *at = strchr((const char *)hook, '@');
+        if (at) {
+            gX_U64 frame = strtoull((const char *)at + 1, NULL, 10);
+            if (maindata.frameCount != frame) return 0;
+        }
+        return atoi((const char *)hook) == plane;
+    }
+#endif
+    (void)plane;
+    return 0;
+}
+
 //ai: GX-I168 phase 2 — a capture is usable only while its color, sampleable
 //    depth, extent, VP and writer generation all describe the same current
 //    plane. No fallback to plane 0 and no retained partial tuple.
@@ -2392,6 +2411,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         for (gX_I32 iteration = 0; iteration < passCount; iteration++) {
             gX_I1 bouncePass = (iteration >= planeRenders);
             gX_I32 planeIndex = bouncePass ? bounceIndex : iteration;
+            //ai: GX-I209 P1-3 — a rejected raw mesh draw invalidates the
+            //    whole plane capture; freshness is stamped only after this.
+            gX_I1 planarDrawOk = 1;
             if (pairCount == 2) {
                 planeDist = pairDist[planeIndex];
                 planeNormal = pairNormal[planeIndex];
@@ -3062,7 +3084,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     gX_Model m = rmodel->model;
                     for (gX_I32 mi = 0; mi < m.meshCount; mi++) {
                         if (m.meshes[mi].vaoId == 0) continue;
-                        gX_Raw_Mesh_Draw(m.meshes[mi]);
+                        if (gfx_planar_raw_rejected(planeIndex)
+                            || !gX_Raw_Mesh_Draw(m.meshes[mi]))
+                            planarDrawOk = 0;
                     }
                 }
                 }
@@ -3534,7 +3558,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                             gfx->shader.locations.emissiveFactorLoc,
                             gfx->shader.locations.emissiveColorLoc, mi);
                         gfx_planar_capture_mesh_maps(gfx, rmodel, meshMat, mi);
-                        gX_Raw_Mesh_Draw(md.meshes[mi]);
+                        if (gfx_planar_raw_rejected(planeIndex)
+                            || !gX_Raw_Mesh_Draw(md.meshes[mi]))
+                            planarDrawOk = 0;
                     }
                     if (rmodel->params.doubleSided) {
                         if (modelCullWas) {
@@ -3580,7 +3606,30 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             gX_Drawing_End3D();
             gX_RHI_Cull_Mode((gX_U32)prevCullRefl);
             gX_Drawing_EndTexture();
-            if (bouncePass) {
+            if (!planarDrawOk) {
+                //ai: GX-I209 P1-3 — a rejected mesh draw leaves a partial
+                //    capture; fail closed and never publish it as current.
+                if (bouncePass) {
+                    gfx->reflection.planarBounceFilled = 0;
+                    gfx->reflection.planarBounceFrame = 0;
+                } else {
+                    if (pairCount == 2) {
+                        if (planeIndex == 0) gfx->mirror.freshValidA = 0;
+                        else if (planeIndex == 1) gfx->mirror.freshValidB = 0;
+                    }
+                    if (planeIndex == 0)
+                        gfx->reflection.filledThisFrame = false;
+                    if (planeIndex < GFX_PLANAR_MAX) {
+                        gfx->reflection.planarFilled[planeIndex] = 0;
+                        gfx->reflection.planarCaptureFrame[planeIndex] = 0;
+                        gfx->reflection.planarCaptureGeneration[planeIndex] = 0;
+                    }
+                }
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "PLANAR: plane=%d bounce=%d raw draw rejected; "
+                    "not marked fresh",
+                    planeIndex, (gX_I32)bouncePass);
+            } else if (bouncePass) {
                 gfx->reflection.planarBounceFilled = 1;
                 gfx->reflection.planarBounceFrame = maindata.frameCount;
                 if ((maindata.frameCount % 30) == 0) {
@@ -5213,6 +5262,13 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 if (followHook && followHook[0])
                     follow = atoi((const char *)followHook) != 0;
                 gX_Shader_SetValue_Int(sha, gfx->ssr.selfDepthFollowLoc, follow);
+            }
+            if (gfx->ssr.secondaryLegacyLoc >= 0)
+            {
+                const gX_I8 *legacyHook =
+                    getenv("GX_T_SSR_SECONDARY_LEGACY");
+                gX_Shader_SetValue_Int(sha, gfx->ssr.secondaryLegacyLoc,
+                    legacyHook && legacyHook[0] == '1' ? 1 : 0);
             }
             if (gfx->ssr.maxBouncesLoc >= 0)
             {

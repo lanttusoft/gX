@@ -280,6 +280,33 @@ def main():
     if fail1_active != base_active - {1}:
         raise RuntimeError(
             f"plane 1 failure changed other receivers: {sorted(fail1_active)}")
+    #ai: GX-I209 P1-3 — a rejected raw mesh draw must not leave a partial
+    #    capture marked current. Reject every plane-1 draw and require the
+    #    same fail-closed receiver behavior as a rejected lookup.
+    raw_fail1, raw_fail1_log = owner.capture(run, "raw_fail1",
+        owner.fixture(), owner=True, coverage=False,
+        extra_env={"GX_T_PLANAR_CAPTURE_TRACE": "1",
+                   "GX_T_PLANAR_RAW_REJECT": "1"})
+    raw_fail1_rows = parse_rows(raw_fail1_log)
+    if not raw_fail1_rows:
+        raise RuntimeError("raw_fail1: no PLANAR_BIND trace")
+    raw_fail1_active = active_planes(raw_fail1_rows)
+    if 1 in raw_fail1_active:
+        raise RuntimeError(
+            "plane 1 stayed active after its raw draw was rejected")
+    if not any(row["plane"] == 1 and row["capture"] == 0
+               and row["active"] == 0 for row in raw_fail1_rows):
+        raise RuntimeError(
+            "raw plane 1 rejection was not observed in the trace")
+    if raw_fail1_active != base_active - {1}:
+        raise RuntimeError(
+            f"raw plane 1 rejection changed other receivers: "
+            f"{sorted(raw_fail1_active)}")
+    if "raw draw rejected" not in raw_fail1_log:
+        raise RuntimeError("raw plane 1 rejection trace missing")
+    raw_fail1_pixels, raw_fail1_max = changed(base, raw_fail1)
+    if raw_fail1_pixels < MIN_CHANGED_PIXELS or raw_fail1_max <= 0.0:
+        raise RuntimeError("raw plane 1 rejection did not change the image")
     fail0_active = active_planes(fail0_rows)
     if 0 in fail0_active:
         raise RuntimeError("plane 0 stayed active after its capture failed")
@@ -360,6 +387,8 @@ def main():
     print("PLANAR_CAPTURE_CHECK: PASS "
           f"base_planes={len(base_active)} "
           f"fail1_planes={len(fail1_active)} fail1_pixels={fail1_pixels} "
+          f"raw_fail1_planes={len(raw_fail1_active)} "
+          f"raw_fail1_pixels={raw_fail1_pixels} "
           f"fail0_planes={len(fail0_active)} fail0_pixels={fail0_pixels} "
           f"inspector=1/0 "
           f"floor_red=valid {floor_valid_on}/{floor_valid_off} "

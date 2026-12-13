@@ -54,7 +54,7 @@ gX_I1 gX_GL_IsRawProgram(gX_U32 programId);
 //opencode: raw GL mesh draw — binds VAO, draws elements.
 //   Does NOT touch material maps or raylib uniforms. The caller must have
 //   already bound textures and uploaded shader uniforms.
-gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh);
+gX_I1 gX_Raw_Mesh_Draw(gX_Mesh mesh);
 
 //ai: instanced variant — one draw call covers N layers/instances. Used by the
 //   E5 layered point-shadow path; the caller supplies the shader uniforms.

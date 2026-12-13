@@ -64,6 +64,13 @@ class PlanarCaptureContract(unittest.TestCase):
 
     def test_diagnostic_fail_and_trace(self):
         self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", self.draw)
+        self.assertIn("GX_T_PLANAR_RAW_REJECT", self.draw)
+        self.assertIn("planarDrawOk", self.draw)
+        self.assertIn("raw draw rejected", self.draw)
+        rhi = (ROOT / "src/rhi/rhi.h").read_text()
+        self.assertIn("gX_I1 gX_Raw_Mesh_Draw", rhi)
+        self.assertIn("GX_T_PLANAR_RAW_REJECT", self.gate)
+        self.assertIn("raw_fail1", self.gate)
         self.assertIn("GX_T_PLANAR_CAPTURE_TRACE", self.model)
         self.assertIn("PLANAR_BIND", self.model)
         self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", self.gate)

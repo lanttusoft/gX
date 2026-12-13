@@ -18,8 +18,11 @@ class ReflectionSecondaryMarchTests(unittest.TestCase):
         shader = (ROOT / "resources/shader/gfx_ssr.frag").read_text()
         for token in ("uniform int maxBounces", "secondMr", "secondSet",
                       "secondCol", "debugMode == 37", "debugMode == 38",
-                      "textureLod(colorMap, mr.hitUV"):
+                      "textureLod(colorMap, mr.hitUV",
+                      "reflect(curDir, hn)", "secondaryLegacy"):
             self.assertIn(token, shader)
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        self.assertIn("GX_T_SSR_SECONDARY_LEGACY", draw)
         self.assertNotIn("uniform sampler2D ssrMap", shader)
 
     def test_draw_binds_pre_ssr_color_and_bounce_cap(self):
@@ -36,7 +39,8 @@ class ReflectionSecondaryMarchTests(unittest.TestCase):
                       "GX_HDRDUMP_RT", "bounce0", "bounce1",
                       "secondary_uv", "secondary_color", "pre_ssr",
                       "resolved_ssr", "marker_off", "MAX_PRE_MEDIAN",
-                      "MIN_PRE_CLOSER"):
+                      "MIN_PRE_CLOSER", "legacy_hits",
+                      "GX_T_SSR_SECONDARY_LEGACY"):
             self.assertIn(token, gate)
         self.assertIn("off-screen marker was reconstructed", gate)
         self.assertIn("secondary sample is not the pre-SSR color", gate)

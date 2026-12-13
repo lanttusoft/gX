@@ -231,9 +231,9 @@ static gX_I1 gX_Draw_ValidateBinding(const gX_I8 *label, gX_U32 binding,
 }
 #endif
 
-gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
-    if (mesh.vaoId == 0) return;
-    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_Draw")) return;
+gX_I1 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
+    if (mesh.vaoId == 0) return 0;
+    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_Draw")) return 0;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, 0, (gX_U32)mesh.vaoId, (gX_U32)mesh.triangleCount, "Mesh");
     g_drawCallCount++;
     glBindVertexArray(mesh.vaoId);
@@ -272,7 +272,7 @@ gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
         if (!gX_Draw_ValidateEbo("MeshDraw",
                 (gX_U32)mesh.triangleCount * 3u, GL_UNSIGNED_SHORT)) {
             glBindVertexArray(0);
-            return;
+            return 0;
         }
 #endif
         //opencode: index type is ALWAYS short: gX_Mesh.indices is U16 by
@@ -286,6 +286,7 @@ gX_I0 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
         glDrawArrays(GL_TRIANGLES, 0, mesh.vertexCount);
     }
     glBindVertexArray(0);
+    return 1;
 }
 
 //ai: instanced raw mesh draw (E5 layered point shadows). Mirrors

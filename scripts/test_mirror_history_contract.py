@@ -41,6 +41,16 @@ class MirrorHistoryContract(unittest.TestCase):
             "? &mirror->histB.wrapper.rt : &mirror->histA.wrapper.rt;",
             self.mirror)
 
+    def test_rejected_feedback_clears_both_histories(self):
+        for token in ("GX_T_MIRROR_FEEDBACK_REJECT", "feedbackOk",
+                      "history cleared (feedback rejected)"):
+            self.assertIn(token, self.mirror)
+        for token in ("GX_T_MIRROR_FEEDBACK_REJECT",
+                      "pair_history_reject",
+                      "history cleared (feedback rejected)",
+                      "frame 41 did not recover the pair mapping"):
+            self.assertIn(token, self.gate)
+
     def test_gate_pins_mapping_and_swap_control(self):
         for token in ("HISTORY_RE", "history_trace", "history_mapping",
                       "expected_history", "expected_swap",

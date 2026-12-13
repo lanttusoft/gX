@@ -201,9 +201,12 @@ def nonplanar_case(out_png, yaw=45.0, pitch=25.0):
     #    fixed-dt shot. A real-time 120-frame capture varied 0.497-0.528 and
     #    straddled the 0.50 cube gate; fixed dt at 360 frames is exact at
     #    0.512. Disable the HUD so the reference capture stays stable.
+    #ai: GX-I209 P1-5 — score the primary curved fallback only. The corrected
+    #    incoming-ray secondary bounce is witnessed by its own A/B gate.
     capture_env("--showcase-planar", {
         "GX_NONPLANAR_TEST": "1",
         "GX_DIAG_CUBE": "1",
+        "GX_SSR_BOUNCES": "0",
         "GX_T_TAA": "0",
         "GX_T_HUD": "0",
         "GX_CAM_YAW": str(yaw),

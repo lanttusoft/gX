@@ -195,6 +195,7 @@ typedef struct gX_RendererGFX_SSR {
     gX_I32  edgeFadeLoc;
     gX_I32  maxBouncesLoc;
     gX_I32  selfDepthFollowLoc;   //ai: GX-I132 bounce self-surface A/B
+    gX_I32  secondaryLegacyLoc;   //ai: GX-I209 P1-5 legacy eye-ray A/B
     gX_I32  bounceAttenLoc;
 
     //opencode: SSR tuning uniform locations

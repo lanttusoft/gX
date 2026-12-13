@@ -171,7 +171,7 @@ def route_document():
 
 
 def route_capture(run, tag, document, debug=None, ssr=True, bounces=None,
-                  self_follow=None):
+                  self_follow=None, legacy_secondary=False):
     directory = run / tag
     directory.mkdir()
     preset = run / f"{tag}.json"
@@ -196,6 +196,11 @@ def route_capture(run, tag, document, debug=None, ssr=True, bounces=None,
         env["GX_SSR_BOUNCES"] = str(bounces)
     if self_follow is not None:
         env["GX_SSR_SELF_FOLLOW"] = "1" if self_follow else "0"
+    if legacy_secondary:
+        #ai: GX-I209 P1-5 — the GX-I132 self-depth fixture was built for the
+        #    legacy eye-ray bounce; pin it explicitly so the default incoming
+        #    ray is witnessed by reflection-secondary-march-check instead.
+        env["GX_T_SSR_SECONDARY_LEGACY"] = "1"
     if debug is not None:
         env["GX_RT_VIEW"] = "ssr"
         env["GX_RT_DUMP_DIR"] = str(directory)
@@ -260,15 +265,18 @@ def check_routes(run):
                           debug=ROUTE_DEBUG_MODES["early"])
     early_white = float((early.min(axis=2) > 0.9).mean())
     secondary = route_capture(run, "route_self_secondary", document,
-                              debug=33, bounces=3, self_follow=True)
+                              debug=33, bounces=3, self_follow=True,
+                              legacy_secondary=True)
     secondary_repeat = route_capture(run, "route_self_secondary_repeat",
                                      document, debug=33, bounces=3,
-                                     self_follow=True)
+                                     self_follow=True,
+                                     legacy_secondary=True)
     if not np.array_equal(secondary, secondary_repeat):
         raise RuntimeError("secondary self probe is not deterministic")
     secondary_self = float((secondary[:, :, 0] > 0.0).mean())
     pinned = route_capture(run, "route_self_pinned", document,
-                           debug=33, bounces=3, self_follow=False)
+                           debug=33, bounces=3, self_follow=False,
+                           legacy_secondary=True)
     pinned_self = float((pinned[:, :, 0] > 0.0).mean())
     if secondary_self <= 1e-5:
         raise RuntimeError(
@@ -289,9 +297,11 @@ def check_routes(run):
             f"ratio={self_ratio:.3f}")
 
     beauty_follow = route_capture(run, "beauty_self_follow", document,
-                                  bounces=3, self_follow=True)
+                                  bounces=3, self_follow=True,
+                                  legacy_secondary=True)
     beauty_pinned = route_capture(run, "beauty_self_pinned", document,
-                                  bounces=3, self_follow=False)
+                                  bounces=3, self_follow=False,
+                                  legacy_secondary=True)
     beauty_delta = np.abs(beauty_follow.astype(np.int16)
                           - beauty_pinned.astype(np.int16))
     beauty_mean = float(beauty_delta.mean())

@@ -92,11 +92,13 @@ GL_ERROR = re.compile(
     r"\bGL_INVALID_OPERATION\b")
 
 
-def history_trace(tag, swap=False):
+def history_trace(tag, swap=False, extra=None):
     environment = request(True, 40, 0, 0.9)
     environment["GX_T_MIRROR_HISTORY_TRACE"] = "1"
     if swap:
         environment["GX_T_MIRROR_HISTORY_SWAP"] = "1"
+    if extra:
+        environment.update(extra)
     result = audit.run_scene(
         "--showcase-minimal", environment, width=1024, height=768,
         frames=70, shot_frame=40, timeout=180, check=True)
@@ -188,6 +190,29 @@ def main():
     if swap_map != expected_swap:
         raise RuntimeError(
             f"pair history swap control wrong: {sorted(swap_map)}")
+    #ai: GX-I209 P1-4 — a rejected feedback copy must clear both histories;
+    #    frame 41 cannot bind the pair and frame 42 must recover.
+    reject_frames = {}
+    for plane in (0, 1):
+        tag = f"pair_history_reject_{plane}"
+        rows = history_trace(tag, extra={
+            "GX_T_MIRROR_FEEDBACK_REJECT": f"{plane}@40"})
+        frames = {int(row[0]) for row in rows}
+        log = (OUT / (tag + ".log")).read_text()
+        if "history cleared (feedback rejected) frame=40" not in log:
+            raise RuntimeError(f"{tag}: rejection trace missing")
+        #ai: pass order clears the rejected pair, then frame 41 captures and
+        #    commits a fresh pair before the forward bind. Recovery therefore
+        #    lands at 41, not 42; the cleared old content is never sampled.
+        recovered = {(int(row[1]), int(row[2]), int(row[3]))
+                     for row in rows if int(row[0]) == 41}
+        if recovered != expected_history:
+            raise RuntimeError(
+                f"{tag}: frame 41 did not recover the pair mapping: "
+                f"{sorted(recovered)}")
+        if 42 not in frames:
+            raise RuntimeError(f"{tag}: history did not continue at frame 42")
+        reject_frames[plane] = sorted(frames)
 
     comparisons = {
         "response": difference(values["off"], values["pair"]),
@@ -204,7 +229,8 @@ def main():
         "mirror": {"energy": 0.90, "depth_budget": 1, "planes": 2,
                    "pair_current": {"even": even_pair, "odd": odd_pair},
                    "history": {"map": sorted(history_map),
-                               "swap": sorted(swap_map)}},
+                               "swap": sorted(swap_map),
+                               "reject": reject_frames}},
         "captures": captures,
         "comparisons": comparisons,
         "budgets": {
@@ -243,6 +269,8 @@ def main():
     print("  pair_current even=%d odd=%d" % (even_pair, odd_pair))
     print("  history A->histA/B->histB=%s swap=%s" % (
         sorted(history_map), sorted(swap_map)))
+    print("  history reject A=%s B=%s" % (
+        reject_frames[0], reject_frames[1]))
     print("  report: %s" % (OUT / "report.json"))
     return 0 if report["pass"] else 1
 

@@ -275,6 +275,7 @@ gX_I0 gX_RendererGFX_Mirror_Commit(gX_RendererGFX *gfx)
         mirror->locsCached = 1;
     }
     GX_PROFILE_ZONE_BEGIN("gfx:mirror_feedback");
+    gX_I1 feedbackOk = 1;
     for (gX_I32 plane = 0; plane < 2; plane++)
     {
         gX_RenderTexture *fresh = (plane == 1)
@@ -283,13 +284,50 @@ gX_I0 gX_RendererGFX_Mirror_Commit(gX_RendererGFX *gfx)
             ? &mirror->histB.wrapper.rt : &mirror->histA.wrapper.rt;
         if (plane == 0 && !gfx->reflection.planar.wrapper.loadingState.loaded) continue;
         gX_Shader feedback = mirror->feedbackShader.shader;
+#ifndef GX_LEAN_RELEASE
+        //ai: GX-I209 P1-4 — reject one history copy to prove the pair never
+        //    advances a mixed-age/unwritten side.
+        {
+            const gX_I8 *rejectHook =
+                getenv("GX_T_MIRROR_FEEDBACK_REJECT");
+            if (rejectHook && rejectHook[0]) {
+                const gX_I8 *at = strchr((const char *)rejectHook, '@');
+                gX_U64 frame = at ? strtoull((const char *)at + 1, NULL, 10)
+                    : maindata.frameCount;
+                if (maindata.frameCount == frame
+                    && atoi((const char *)rejectHook) == plane)
+                    gX_Drawing_RejectNextScreenQuad();
+            }
+        }
+#endif
         gX_RendererGFX_Fullscreen_Begin(*hist, feedback);
             gX_Shader_SetValue_TextureSlot(feedback, mirror->histMapLoc,
                 fresh->texture, gX_GFX_TEXUNIT_SCENE);
             gX_Shader_SetValue_Float(feedback, mirror->energyLoc, mirror->energy);
-            gX_RendererGFX_Fullscreen_Draw(0, 0,
-                (gX_F32)hist->texture.width, (gX_F32)hist->texture.height);
+            feedbackOk = feedbackOk
+                && gX_RendererGFX_Fullscreen_Draw(0, 0,
+                    (gX_F32)hist->texture.width,
+                    (gX_F32)hist->texture.height);
         gX_RendererGFX_Fullscreen_End();
+    }
+    if (!feedbackOk)
+    {
+        //ai: GX-I209 P1-4 — one rejected copy clears both histories; the
+        //    next frame must not pass continuity on a mixed pair.
+        gX_Drawing_BeginTexture(mirror->histA.wrapper.rt);
+            gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
+        gX_Drawing_EndTexture();
+        gX_Drawing_BeginTexture(mirror->histB.wrapper.rt);
+            gX_Drawing_ClearBG((gX_Color){0, 0, 0, 255});
+        gX_Drawing_EndTexture();
+        mirror->historyValid = 0;
+        mirror->lastFrame = 0;
+        mirror->renderingPlane = -1;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "MIRROR: history cleared (feedback rejected) frame=%llu",
+            (unsigned long long)maindata.frameCount);
+        GX_PROFILE_ZONE_END("gfx:mirror_feedback");
+        return;
     }
     //ai: GX-I176 C02 — history color now belongs to the current plane MVP.
     //    The next frame's counterpart samples this exact pair, not whatever

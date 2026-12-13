@@ -152,6 +152,7 @@ uniform float waterTime = 0.0;
 uniform int hasEnvMap = 0;                    //opencode: dynamic cubemap available (behind-camera content)
 uniform float edgeFade = 0.08;                //opencode: screen-edge dissolve band (fraction of screen)
 uniform int maxBounces = 1;                   //opencode: extra ray bounces after the first hit
+uniform int secondaryLegacy = 0;               //ai: GX-I209 P1-5 legacy eye-ray A/B
 uniform int selfDepthFollow = 1;              //ai: 1 = self-plane depth follows each bounce
 uniform float bounceAtten = 0.4;              //opencode: per-bounce energy attenuation
 
@@ -1342,8 +1343,16 @@ void main() {
             if (b >= maxBounces) break;
             //opencode: reflect at the hit normal for the next bounce
             vec3 hn = hitNormalAt(mr.hitUV);
-            vec3 viewAtHit = normalize(mr.hitPos - cameraPos);
-            vec3 outDir = normalize(reflect(viewAtHit, hn));
+            //ai: GX-I209 P1-5 — continue the incoming segment. The legacy
+            //    eye-to-hit vector reflects a different ray on every bounce;
+            //    keep it only as an explicit A/B control.
+            vec3 outDir;
+            if (secondaryLegacy == 1) {
+                vec3 viewAtHit = normalize(mr.hitPos - cameraPos);
+                outDir = normalize(reflect(viewAtHit, hn));
+            } else {
+                outDir = normalize(reflect(curDir, hn));
+            }
             curStart = mr.hitPos + outDir * (curStep * 2.0 * 0.75);
             lookupOrigin = mr.hitPos;
             curDir = outDir;

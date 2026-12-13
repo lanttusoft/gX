@@ -27,12 +27,15 @@ WIDTH = 640
 HEIGHT = 480
 FRAME = 30
 MIN_BOUNCE_PIXELS = 10000
-MIN_SECONDARY_HITS = 5000
-MIN_CHANGED_PIXELS = 10000
-MIN_CHANGED_MEAN = 0.02
-MIN_RED_PIXELS = 100
+#ai: GX-I209 P1-5 — the corrected incoming-segment direction has a smaller
+#    but valid screen-space secondary set; measured 691 hits, 631 changed,
+#    72 red and 629 provenance pixels. Keep margin and pin the legacy A/B.
+MIN_SECONDARY_HITS = 500
+MIN_CHANGED_PIXELS = 500
+MIN_CHANGED_MEAN = 0.05
+MIN_RED_PIXELS = 50
 MAX_RED_CONTROL = 10
-MIN_PROVENANCE_PIXELS = 1000
+MIN_PROVENANCE_PIXELS = 500
 MAX_PRE_MEDIAN = 0.01
 MIN_SSR_MEDIAN = 0.10
 MIN_PRE_CLOSER = 0.99
@@ -187,7 +190,8 @@ def read_hdr(path):
     return values.reshape((height, width, channels))
 
 
-def capture(run, tag, *, bounces, debug=None, hdr=None, marker_visible=True):
+def capture(run, tag, *, bounces, debug=None, hdr=None, marker_visible=True,
+            legacy=False):
     directory = run / tag
     directory.mkdir()
     preset = run / (tag + ".json")
@@ -204,6 +208,8 @@ def capture(run, tag, *, bounces, debug=None, hdr=None, marker_visible=True):
         "GX_RT_DUMP_DIR": str(directory),
         "GX_RT_DUMP_FRAME": str(FRAME),
     }
+    if legacy:
+        environment["GX_T_SSR_SECONDARY_LEGACY"] = "1"
     if debug is not None:
         environment["GX_T_SSRDEBUG"] = str(debug)
     if hdr is not None:
@@ -266,6 +272,18 @@ def checks(run):
     if np.any(uv[second, 0] < 0.0) or np.any(uv[second, 0] > 1.0) \
             or np.any(uv[second, 1] < 0.0) or np.any(uv[second, 1] > 1.0):
         raise RuntimeError("secondary hit UV outside the screen")
+    #ai: GX-I209 P1-5 — the legacy eye-ray direction must produce a
+    #    materially different secondary hit set; the corrected default is
+    #    the incoming-segment continuation.
+    legacy_uv = capture(run, "secondary_uv_legacy", bounces=1,
+                        debug=37, legacy=True)
+    legacy_second = legacy_uv[..., 3] > 0.5
+    if np.array_equal(legacy_uv, uv):
+        raise RuntimeError("legacy secondary direction is byte-identical")
+    if int(legacy_second.sum()) <= int(second.sum()) * 2:
+        raise RuntimeError(
+            f"legacy secondary direction did not change the hit set "
+            f"({int(legacy_second.sum())} vs {int(second.sum())})")
 
     sample = capture(run, "secondary_color", bounces=1, debug=38)
     pre = capture(run, "pre_ssr", bounces=1, hdr="pre")
@@ -324,7 +342,8 @@ def checks(run):
 
     print("REFLECTION_SECONDARY_MARCH_CHECK: PASS "
           f"bounce1={int(bounce1.sum())} bounce0={int(bounce0.sum())} "
-          f"hits={int(second.sum())} changed={int(changed.sum())} "
+          f"hits={int(second.sum())} legacy_hits={int(legacy_second.sum())} "
+          f"changed={int(changed.sum())} "
           f"mean={changed_mean:.4f} red={red_on}/{red_off} "
           f"provenance={closer}/{total} "
           f"pre={pre_median:.6f} ssr={ssr_median:.6f}")
