@@ -50,3 +50,13 @@ gx_editor_workspace.txt
 
 #opencode: local GL program binary cache (regenerated; never shipped).
 gx_shader_cache/
+
+# User-local experiment presets and root capture screenshots (kept on disk,
+# not release content).
+/resources/tools/axis_mirrors_ssr_stainedglass.json
+/resources/tools/axis_mirrors_ssr_stainedglass_spotlight.json
+/resources/tools/golden_teapot2.json
+/resources/tools/golden_teapot_rgblights.json
+/resources/tools/raymarch_bryce.json
+/resources/tools/raymarch_cool.json
+/screenshot*.png
