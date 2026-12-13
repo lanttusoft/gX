@@ -161,6 +161,8 @@ def capture(run, tag, aux, extra_env=None, hdr=False, ssr=True):
         "GX_T_SSRENV": "0",
         "GX_T_SSR_RES": "1",
         "GX_T_SSRAUX": "1" if aux else "0",
+        "GX_T_PLANAR_OWNER": "1",
+        "GX_T_PLANAR_OWNER_GATE": "1",
         "GX_SSR_AUX_TRACE": "1",
         "GX_T_PLANAR_CAPTURE_TRACE": "1",
         "GX_RT_VIEW": "ssr",

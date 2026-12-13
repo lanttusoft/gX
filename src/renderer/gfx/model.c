@@ -3432,6 +3432,37 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 }
             }
             gX_F32 Opacity = needBlend ? bFac : 1.0f;
+            //ai: GX-I209 P1-2 — resolve receiver ownership per primitive. A
+            //    mixed GLB can carry BLEND materials while model-level
+            //    blending is off; those primitives must not receive SSR or
+            //    planar, and must stay out of the depth/owner prepasses.
+            gX_I1 primitiveBlend = bFac < 0.999f
+                || (AlphaIndex >= 0 && model->glbData
+                    && model->glbData->alphaModes
+                    && model->glbData->alphaModes[AlphaIndex] == 2);
+            gX_I32 meshReceiveSSR = receiveSSR;
+            gX_I32 meshPlanar = planarActive ? 1 : 0;
+            gX_I32 meshNonPlanar = (planarActive
+                && model->params.nonPlanarReflection) ? 1 : 0;
+            if (!depthMode && primitiveBlend) {
+                meshReceiveSSR = 0;
+                meshPlanar = 0;
+                meshNonPlanar = 0;
+            }
+            if (!depthMode) {
+                if (rshader->locations.receiveSSRLoc >= 0)
+                    gX_Shader_SetValue_Int(shaderProg,
+                        rshader->locations.receiveSSRLoc, meshReceiveSSR);
+                if (rshader->locations.planarReflectionLoc >= 0)
+                    gX_Shader_SetValue_Int(shaderProg,
+                        rshader->locations.planarReflectionLoc, meshPlanar);
+                if (rshader->locations.nonPlanarReflectionLoc >= 0)
+                    gX_Shader_SetValue_Int(shaderProg,
+                        rshader->locations.nonPlanarReflectionLoc,
+                        meshNonPlanar);
+            }
+            if ((depthMode || gfx->reflection.planarOwnerPass)
+                && primitiveBlend) continue;
             if (BlendedMaterials && (!HaveOpacity || PreviousOpacity != Opacity))
             {
                 gX_Shader_SetValue_Float(shaderProg, rshader->locations.blendOpacityLoc, Opacity);
@@ -3459,8 +3490,11 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     ? gfx_glb_material_index((gX_I32)matIdx, m.materialCount,
                         model->glbData->sourceMaterialCount) : -1;
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
-                    "MATERIAL_UNIFORM_TRACE: path=%s mesh=%d native=%u source=%d needBlend=%d opacity=%g albedoTexture=%u",
+                    "MATERIAL_UNIFORM_TRACE: path=%s mesh=%d native=%u "
+                    "source=%d needBlend=%d opacity=%g receiveSSR=%d "
+                    "planar=%d albedoTexture=%u",
                     model->path, mi, matIdx, TraceMaterial, needBlend, Opacity,
+                    meshReceiveSSR, meshPlanar,
                     meshMat->maps ? meshMat->maps[gX_MATERIAL_MAP_ALBEDO].texture.id : 0);
                 for (gX_U32 TraceIndex = 0; TraceIndex < sizeof(Names) / sizeof(Names[0]); TraceIndex++)
                 {
@@ -3483,7 +3517,11 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     gX_RHI_Blend_Func_Separate(gX_RHI_ZERO, gX_RHI_ONE,
                         gX_RHI_ONE, gX_RHI_ZERO);
                 else
-                    gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA);
+                    //ai: GX-I209 P1-2 — HDR alpha carries the receiver's SSR
+                    //    roughness. A transparent primitive blends RGB but
+                    //    must preserve the opaque destination alpha.
+                    gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA,
+                        gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_ZERO, gX_RHI_ONE);
                 gX_RHI_Depth_Write(0);
                 blendOn = 1;
             } else if (!needBlend && blendOn) {

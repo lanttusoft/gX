@@ -4931,10 +4931,14 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
     //   other SSR uniforms below).
     gX_I32 ssrPlanarDefer = 0;
     {
-        GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, dm) {
-            if (dm->loaded
-                && gfx_model_planar_source(gfx, dm)) { ssrPlanarDefer = 1; break; }
-        }
+        //ai: GX-I209 P1-1 — defer belongs to a captured forward planar plane
+        //    and needs the per-pixel owner map; proximity alone can suppress
+        //    SSR on a nonreceiver or rejected sibling. The owner gate is the
+        //    exact path, so the legacy approximation fails closed.
+        if (gfx->state.ENABLE_PLANAR_REFLECTIONS
+            && gfx->reflection.planarOwnerGate
+            && gfx->reflection.planarCount > 0)
+            ssrPlanarDefer = 1;
         //opencode: hunt - GX_T_DEFER forces the defer switch for A/B runs
         { const gX_I8 *td = getenv("GX_T_DEFER"); if (td && td[0]) ssrPlanarDefer = atoi(td); }
         //opencode: hunt - one-shot gate audit (dead visualizer triage)
@@ -5453,14 +5457,16 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             if (gfx->ssr.hasPlanarOwnerLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
-                    planarAuxValid ? 1 : 0);
+                    (planarAuxValid && ssrPlanarDefer) ? 1 : 0);
             if (getenv("GX_SSR_AUX_TRACE"))
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "SSR_OWNER: frame=%llu planes=%d capture0=%d "
-                    "auxValid=%d owner=%d defer=%d",
+                    "auxValid=%d owner=%d defer=%d state=%d gate=%d",
                     (unsigned long long)maindata.frameCount,
                     gfx->reflection.planarCount, planarCapture0Valid,
-                    planarAuxValid, planarAuxValid ? 1 : 0, ssrPlanarDefer);
+                    planarAuxValid, planarAuxValid ? 1 : 0, ssrPlanarDefer,
+                    (gX_I32)gfx->state.ENABLE_PLANAR_REFLECTIONS,
+                    (gX_I32)gfx->reflection.planarOwnerGate);
             //ai: GX-I168 phase 1 — bind the visible owner mask to SSR.
             //    Missing/stale owner data keeps the gate on with no map so
             //    the shader fails closed instead of sampling plane 0.

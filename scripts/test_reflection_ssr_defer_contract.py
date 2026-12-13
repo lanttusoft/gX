@@ -35,6 +35,11 @@ class ReflectionSsrDeferContract(unittest.TestCase):
         self.assertIn("originOnPlane", self.ssr)
         self.assertIn("planarDeferPixel", self.ssr)
 
+    def test_defer_requires_forward_planar_and_owner_gate(self):
+        self.assertIn("gfx->reflection.planarOwnerGate", self.draw)
+        self.assertIn("planarAuxValid && ssrPlanarDefer", self.draw)
+        self.assertIn("GX_T_PLANAR_OWNER", self.gate)
+
     def test_fail_hook_supports_a_single_frame(self):
         self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", self.draw)
         self.assertIn("strchr((const char *)hook, '@')", self.draw)

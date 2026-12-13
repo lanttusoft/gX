@@ -28,6 +28,21 @@ class ReflectionSourceRolesContract(unittest.TestCase):
         self.assertIn("--ledrow", GATE)
         self.assertIn("--showcase-y2k", GATE)
 
+    def test_defer_requires_a_forward_planar_receiver(self):
+        self.assertIn("if (gfx->state.ENABLE_PLANAR_REFLECTIONS)", DRAW)
+        self.assertIn("planarAuxValid && ssrPlanarDefer", DRAW)
+        for token in ("defer_off_default", "defer_off_forced", "GX_T_DEFER",
+                      "GX_T_PLANAR_OWNER_GATE", "defer_off="):
+            self.assertIn(token, GATE)
+
+    def test_glb_blend_primitives_are_forward_only(self):
+        for token in ("primitiveBlend", "meshReceiveSSR", "meshPlanar",
+                      "planarOwnerPass", "gX_RHI_ZERO, gX_RHI_ONE",
+                      "HDR alpha carries"):
+            self.assertIn(token, MODEL)
+        for token in ("GLB_BLEND_RE", "tubetech_vt.glb", "blend_prims"):
+            self.assertIn(token, GATE)
+
     def test_tagged_pair_owns_both_forward_receivers(self):
         self.assertIn("pairCurrent", MODEL)
         self.assertIn("gX_RendererGFX_Mirror_Current(gfx)", MODEL)
