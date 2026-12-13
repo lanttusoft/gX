@@ -204,6 +204,11 @@ one; `Rating:` is optional 1–5. `Status:` is the expansion keyword:
   questions: expand only where the answer is vague, unresolved or
   indeterminate.
 
+There is no required number of child questions or minimum depth. Add a child
+only when the parent answer needs more detail; the child question is whatever
+is necessary to answer the parent. IDs can nest further (`A1.1.1.1`, …), one
+segment and one heading level per step.
+
 Example:
 
 ```markdown
