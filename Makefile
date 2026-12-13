@@ -2950,6 +2950,37 @@ certify:
 	@test -n "$(CLASS)" || (echo "certify: CLASS=... required" >&2; exit 2)
 	python3 scripts/certify.py --class "$(CLASS)" $${AUDIT_JSON:+--audit-json "$$AUDIT_JSON"} $${EVIDENCE_JSON:+--evidence-json "$$EVIDENCE_JSON"}
 
+#ai: GX-I211 owner walk v1 — private generated forms and display-free checks.
+#   These are on-demand owner tools: never prerequisites of all/check*/certify.
+.PHONY: dogfood-new dogfood-check dogfood-test dogfood-matrix
+dogfood-new:
+	@test -n "$(SESSION)" || (echo "dogfood-new: SESSION=S1..S5 required" >&2; exit 2)
+	@test -n "$(OWNER)" || (echo "dogfood-new: OWNER=alias required" >&2; exit 2)
+	@test -n "$(ROLE)" || (echo "dogfood-new: ROLE=owner|ai-proxy|observer required" >&2; exit 2)
+	python3 scripts/dogfood.py new --session "$(SESSION)" --owner "$(OWNER)" --role "$(ROLE)" $(if $(AREA),--area "$(AREA)") $(if $(CAMPAIGN),--campaign "$(CAMPAIGN)") $(if $(OUT),--out "$(OUT)") $(if $(INTERACTIVE),--interactive)
+
+dogfood-check:
+	@if [ -n "$(FORM)" ] && [ -n "$(DOGFOOD_DIR)" ]; then \
+	  echo "dogfood-check: use FORM=... or DOGFOOD_DIR=..., not both" >&2; \
+	  exit 2; \
+	fi
+	@if [ -z "$(FORM)" ] && [ -z "$(DOGFOOD_DIR)" ]; then \
+	  echo "dogfood-check: FORM=... or DOGFOOD_DIR=... required" >&2; \
+	  exit 2; \
+	fi
+	@if [ -n "$(FORM)" ]; then \
+	  python3 scripts/dogfood.py validate --require-pass "$(FORM)"; \
+	else \
+	  python3 scripts/dogfood.py summary --dir "$(DOGFOOD_DIR)" \
+	    $(if $(OWNER),--owner "$(OWNER)") --require-ready; \
+	fi
+
+dogfood-test:
+	env -u DISPLAY -u WAYLAND_DISPLAY python3 -B -m unittest discover -s scripts -p test_dogfood.py
+
+dogfood-matrix:
+	python3 scripts/dogfood.py matrix --check-doc
+
 #ai: GX-I070 curated tool metadata, purpose/owner/docs and generated index.
 .PHONY: tools-check
 tools-check:

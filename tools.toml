@@ -28,6 +28,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I071"]
 
+[tool.dogfood]
+path = "scripts/dogfood.py"
+purpose = "Generate and validate private owner dogfood forms and campaign evidence"
+kind = "generator"
+gate = ""
+docs = ["docs/dogfooding.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I211"]
+
 [tool.evidence-capture]
 path = "scripts/evidence_capture.py"
 purpose = "Capture command exit status and hashed logs into an evidence bundle"

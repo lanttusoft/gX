@@ -13,6 +13,7 @@ and inputs stay in `gates.toml`.
 | `comment-audit` | gate | Parse comment attribution tags, classify unmarked/body comments and gate private material | `scripts/comment_audit.py` | comment-audit | experimental | tooling | [comment_attribution.md](comment_attribution.md) | GX-I121 |
 | `compute-shader` | gate | Pin compute shader versions/workgroups/bindings, C dispatch/fallback and offline compile | `scripts/compute_shader_check.py` | compute-shader | experimental | renderer | [compute_shaders.md](compute_shaders.md) | GX-I121 |
 | `disk-report` | analysis | Report scratch, build, shader-cache and rescue usage against budgets without deleting | `scripts/disk_report.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
+| `dogfood` | generator | Generate and validate private owner dogfood forms and campaign evidence | `scripts/dogfood.py` | - | experimental | tooling | [dogfooding.md](dogfooding.md) | GX-I211 |
 | `evidence-capture` | evidence | Capture command exit status and hashed logs into an evidence bundle | `scripts/evidence_capture.py` | - | experimental | tooling | [certification.md](certification.md) | GX-I071 |
 | `gate-capabilities` | analysis | Probe optional gate capabilities without installing dependencies | `scripts/gate_capabilities.py` | - | experimental | tooling | [gate_memory.md](gate_memory.md) | GX-I071 |
 | `gate-manifest` | runner | List, plan, run and explain gates from gates.toml | `scripts/gates.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
@@ -41,4 +42,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 33 tools.
+Total: 34 tools.

@@ -13,9 +13,13 @@ not by a green `make check`.
 
 | # | Gate | Contract | Evidence |
 | --- | --- | --- | --- |
-| 1 | **Author dogfooding** | 5 recorded sessions using only the public tree (no private assets, no private tooling), each with friction notes and a pass/fail | private dogfood log, one entry per session |
+| 1 | **Author dogfooding** | Five distinct, complete, passing owner sessions S1–S5 under [the owner walk standard](dogfooding.md), using only the public tree and public assets/tooling; one private signed record per attempt; all required checks and finding dispositions current for the candidate. | private walk packet and `review.json`, one form per attempt |
 | 2 | **RC completeness** | every row in the completeness ledger below holds with current evidence | this document + linked reports |
 | 3 | **Demand signals** | at least 3 recorded, clear signals (issue, external request, or documented evaluation) with a source, a scope and an owner decision | private signal ledger |
+
+The `dogfood-walk` owner assertion used by gold summarizes the same five
+sessions; an AI proxy or observer session gives no credit. A clean checkout is
+a precondition, not a session, and does not close gate 1.
 
 A release candidate also requires the operations contract in
 [`publish_readiness.md`](publish_readiness.md) to be executed without open
@@ -29,11 +33,11 @@ status.
 | Item | Value |
 | --- | --- |
 | Version | v0.46.0 (beta) |
-| Public tree | `lanttusoft/gX`; signed `v0.46.0` tag targets `90988fb` (tag object `cdb7eba`); `main` carries the post-release ledger closeout, the modal/notification stack, the close-guard registry, the editor-kernel lean pass, the hardening/Clang lanes, the type-audit cleanup, the paper attribution contract, the citation ledger/paper gate, layout-dump v2 with the four-scale text/highlight gate, opt-in GTAO-derived specular occlusion for PBR/SSR, the known-alpha transparency conformance lab, deterministic generated material fixtures with live water/glass A/Bs, cellular decorative-glass fixtures with a live refractive A/B, a backlit stained-glass panel gate, opt-in colored transmission and independent SSR-only/planar editor modes, a static GFX editor hierarchy/UX analyzer, the glass/refraction capture-order gate, the transparent-shadow caster policy, driver-safe sun and point alpha cutout shadows, the shallow-pool normal-only footstep ripple core, the authored bounded shallow-pool surface, opt-in depth-based shallow water tint, the physics-entry GFX pool bridge, the reusable wading source with audio-hook validation, the opt-in third-person wader demo with a visible avatar, the tooling-only gate redundancy audit, the curated GFX editor Basic mode, a CPU-only GFX editor scene classifier/overlap audit, a live GFX editor Scene audit panel, and the explicit GPL-3.0-or-later wording |
+| Public tree | `lanttusoft/gX`; signed `v0.46.0` tag targets `90988fb` (tag object `cdb7eba`); `main` carries the post-release ledger closeout, the modal/notification stack, the close-guard registry, the editor-kernel lean pass, the hardening/Clang lanes, the type-audit cleanup, the paper attribution contract, the citation ledger/paper gate, layout-dump v2 with the four-scale text/highlight gate, opt-in GTAO-derived specular occlusion for PBR/SSR, the known-alpha transparency conformance lab, deterministic generated material fixtures with live water/glass A/Bs, cellular decorative-glass fixtures with a live refractive A/B, a backlit stained-glass panel gate, opt-in colored transmission and independent SSR-only/planar editor modes, a static GFX editor hierarchy/UX analyzer, the glass/refraction capture-order gate, the transparent-shadow caster policy, driver-safe sun and point alpha cutout shadows, the shallow-pool normal-only footstep ripple core, the authored bounded shallow-pool surface, opt-in depth-based shallow water tint, the physics-entry GFX pool bridge, the reusable wading source with audio-hook validation, the opt-in third-person wader demo with a visible avatar, the tooling-only gate redundancy audit, the curated GFX editor Basic mode, a CPU-only GFX editor scene classifier/overlap audit, a live GFX editor Scene audit panel, the owner dogfooding walk standard with generated private forms, and the explicit GPL-3.0-or-later wording |
 | License | GPL-3.0-or-later, plus the asset provenance contract |
-| Audit baseline | 226 manifest entries; PASS — 212/212 release gates, 2,449.5 s wall / 4,855.7 s gate time (clean, no cache, no retries) at `965445a`; the v0.46.0 admission was 110/110 at `90988fb` |
+| Audit baseline | 241 manifest entries; PASS — 212/212 release gates, 2,543.7 s wall / 4,963.3 s gate time (clean, no cache, no retries) at `6b3860c`; four solo gates (`horizon`, `transparent-shadow`, `shadow-admission`, `layered-shadows`) passed first-attempt; the v0.46.0 admission was 110/110 at `90988fb` |
 | Proof pin | `gx-proofs` `v0.19.0-proofs`, 60 core / 125 total modules, 1,347 / 3,071 declarations |
-| Lean gate | payload 3,998,267 B (196,037 B headroom), BSS 2,691,360 B (13,640 B headroom), assessment D — post-live-audit `make check` at `ad94db2` |
+| Lean gate | payload 4,191,951 B (2,353 B headroom), BSS 2,688,576 B (16,424 B headroom), assessment D — Default Release at `6b3860c` |
 | Release class | MINOR (v0.46.0: editor framework kernel — command registry, Ctrl+P palette, workspace panel registry, per-frame input owner, dirty workspace guard; workspace suite masks add an optional `#v2` line while legacy suites still parse) |
 
 ## Completeness ledger
@@ -57,7 +61,7 @@ Status values: **holds** (evidence current), **partial** (works, gaps named),
 | Assets | no private/gameX assets; no quarantined path tracked | holds | provenance audit + `license/provenance.json` |
 | Packaging | no private members, screenshots or settings in the archive | holds | archive member scan per release |
 | Hardware | reference-class matrix (NVIDIA/AMD/Intel + llvmpipe) attached | open | NVIDIA GTX 1060 6GB re-verified at `81191f6`; llvmpipe verified at `b3cbabd`; AMD/Intel pending |
-| Dogfooding | 5 public-tree sessions recorded | open | gate 1 |
+| Dogfooding | 5 public-tree owner sessions pass under `walk-v1` | open | gate 1; use [the owner walk](dogfooding.md) and `scripts/dogfood.py`; proxy sessions give zero credit |
 | Demand | 3 clear signals recorded | open | gate 3 |
 | Security | no credentials; secret-scan/alert review | holds | `secret-scan` quick gate over tracked files + hosted secret scanning |
 | Operations | `publish_readiness.md` executed with no open items | open | v0.45.0 runbook executed as a worked example through `scripts/release.py`; RC sign-off pending (operations record) |
@@ -192,9 +196,15 @@ Status values: **holds** (evidence current), **partial** (works, gaps named),
 
 | 2026-12-10 | Clean release receipt at `965445a`: **212/212**, 2,449.5 s wall / 4,855.7 s gate time, 0 skipped/0 blocked, `tracked_dirty=false`. Silver certificate **CERTIFIED** with bound `make-check`, `math-check`, `proofs-full` (local artifact sha256 `8a2a720a6a22f61586a75accd85e3395a22775c4b128f4486e3b7b59bac6ebfe`). Gold is missing only `dogfood-walk`; platinum is missing `dogfood-walk`, `hardware-coverage`, `operations-signoff` and `rc-ledger-complete`. No tag/push; no RC claim. | owner/agent |
 
+| 2026-12-13 | Owner dogfooding standard `walk-v1`: five distinct owner sessions S1–S5, a versioned 28-area matrix, generated private Markdown forms, a display-free validator/summary/review packet and the gold/RC gate-1 handoff. The 212-gate release matrix is unchanged; proxy or observer sessions give zero credit. The standard is implemented in documentation and tooling; the first owner packet is still open at its subject candidate. | owner/agent |
+
 ## Change rule
 
 Update this ledger whenever an item changes state. If a **holds** row
 regresses, the RC claim (if any) is withdrawn until it is green again. The
 public beta may continue to publish prereleases while rows are open; those
 releases must not use RC or certification language.
+
+A dogfooding **holds** row is scoped to the exact candidate commit/tree/binary;
+a new commit, rebuilt binary or contrary evidence reopens it until a new
+five-session packet and matching evidence exist.

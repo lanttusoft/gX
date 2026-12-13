@@ -1,0 +1,503 @@
+# gX owner dogfooding matrix (GX-I211).
+#
+# Versioned source for the owner walk forms. The generator, validator, summary
+# and docs reference section all read this file; do not hand-edit a rendered
+# checklist to change policy. Route text is display-only and is never executed.
+#
+# Scope: public beta, public tree only. Five distinct owner sessions S1-S5.
+# A session is credited only when the latest attempt is a complete owner PASS
+# with every required row and the X1/X2 cross-checks. E6 is a mandatory scope
+# decision: PARKED is valid without approved hardware; APPROVED requires the
+# physical test. The 212-gate release matrix is unchanged.
+
+schema_version = 1
+policy = "walk-v1"
+
+[[session]]
+id = "S1"
+title = "Arrive and return"
+goal = "Cold boot without a flag; find the launcher, run a demo, recover and quit safely."
+time_guide = "10-15 min"
+areas = ["A1", "A2", "A3", "A4", "X1", "X2"]
+
+[[session]]
+id = "S2"
+title = "Configure the machine"
+goal = "Change a binding and accessible display preferences, restart to prove persistence, test focus and audio."
+time_guide = "15-20 min"
+areas = ["B1", "B2", "B3", "B4", "B5", "X1", "X2"]
+
+[[session]]
+id = "S3"
+title = "Author a scene"
+goal = "Inspect motion, build a distinct GFX scene, recover from mistakes and reload saved work after restart."
+time_guide = "20-30 min"
+areas = ["C1", "C2", "C3", "C4", "C5", "C6", "X1", "X2"]
+
+[[session]]
+id = "S4"
+title = "Edit an interface"
+goal = "Exercise runtime and CLI GUI workflows, save/reopen markup and a theme, and report a problem locally."
+time_guide = "15-25 min"
+areas = ["D1", "D2", "D3", "D4", "D5", "X1", "X2"]
+
+[[session]]
+id = "S5"
+title = "Use gX-240"
+goal = "Cross three cartridges, change video, save a nondefault view, restore after restart and check wake/pause."
+time_guide = "15-25 min"
+areas = ["E1", "E2", "E3", "E4", "E5", "E6", "X1", "X2"]
+
+[[area]]
+id = "A1"
+session = "S1"
+title = "First run"
+scope = "required"
+route = "./build/gX_build"
+steps = [
+  "Confirm resources/settings.json and save/gx.sav are absent; launch with no flags.",
+  "Read the brief hint, press Esc and choose Resume.",
+  "Press Esc again and choose Back to Title.",
+]
+expected = "Live GFX, a visible ESC menu / Back to Title hint, readable pause, Resume returns to the scene and Back reaches the launcher."
+watch = "Wrong initial scene, blank output or trapped cursor is H; too brief to discover is M; crash is B."
+impact = "H"
+source = "src/main_load.c:248-275; src/renderer/gfx/showcase.c:66-74,816-829; src/gui/templates/templates.c:476-481"
+
+[[area]]
+id = "A2"
+session = "S1"
+title = "Front end"
+scope = "required"
+route = "./build/gX_build --title"
+steps = [
+  "Use arrows/Enter and the mouse to move through the launcher.",
+  "Open HELP, CREDITS and EXTRAS; use Back from each.",
+  "Hover an EXTRAS card; reach OPEN GFX and return.",
+  "Choose QUIT and Cancel; later choose QUIT and Quit.",
+]
+expected = "Visible focus, one activation per choice, legible controls, correct Back target; Cancel leaves the launcher usable and confirmed quit exits."
+watch = "Wrong destination, double click-through or unintended quit is H; overlapping nonessential tooltip is L/M. No duplicate RUN DEMO is required."
+impact = "H"
+source = "src/gui/templates/titlegx.c:654-686,804-818,901-953,1037-1063; src/gui/binding.c:766-777; scripts/title_flow_check.py:42-59"
+
+[[area]]
+id = "A3"
+session = "S1"
+title = "Save Slots and Demos"
+scope = "required"
+route = "./build/gX_build --title"
+steps = [
+  "Open SAVE SLOTS; try both reserved rows, then slot 1; return.",
+  "Open DEMOS > PHYSICS SANDBOX; drag a prop and reset with R; return.",
+  "Enter BATTLE ARENA; change action with left/right and confirm an available choice.",
+]
+expected = "Reserved rows inert; slot 1 opens GFX with no fake save; physics responds and resets; battle shows selection/action feedback; the menu remains usable."
+watch = "Dead working card, misleading save success or a previous scene intercepting input is H; hard-to-find Back is M. No campaign progress requirement."
+impact = "H"
+source = "src/gui/templates/titlegx.c:396-423,460-567; docs/architecture.md:106-123; src/scene/battle.c:1174-1194"
+
+[[area]]
+id = "A4"
+session = "S1"
+title = "CLI recovery"
+scope = "required"
+route = "./build/gX_build --help ; ./build/gX_build --tools --screenWidth 1024 ; ./build/gX_build --title"
+steps = [
+  "Find the four front doors in --help.",
+  "Omit the markup path and note the exit code and message.",
+  "Recover by launching --title.",
+]
+expected = "Help exits 0; the malformed command exits nonzero, points at a required markup path and does not boot; the next title launch works."
+watch = "Swallowed flag, silent success or a scene boot after the error is H; vague actionable wording is L/M. Record misleading help flags separately."
+impact = "H"
+source = "src/main_parse.c:75-96,856-869,984-991; scripts/cli_contract_check.py:43-54,77-84"
+
+[[area]]
+id = "B1"
+session = "S2"
+title = "Settings, video and save"
+scope = "required"
+route = "./build/gX_build --title -> SETTINGS ; ./build/gX_build"
+steps = [
+  "Record the original settings values.",
+  "Switch Basic -> Advanced -> Expert -> Advanced; change FPS one step and volume modestly; Apply and Save.",
+  "Inspect the settings file before exit, quit, relaunch plain and compare the actual values.",
+]
+expected = "Extra controls appear at higher levels; the file reflects the chosen values; the return launch opens the title and values survive; Save is not confused with exit auto-save."
+watch = "False success or silent settings corruption is B; cannot save valid changes is H; Apply vs Save unclear is M. FPS is a target, not a measured rate."
+impact = "H"
+source = "src/gui/templates/settings.c:181-211,226-266; src/settings.c:681-699,761-800,832-840; src/main_unload.c:92-93"
+
+[[area]]
+id = "B2"
+session = "S2"
+title = "Input rebinding"
+scope = "required"
+route = "./build/gX_build --title -> SETTINGS -> Key Bindings ; ./build/gX_build --showcase-y2k"
+steps = [
+  "Record the secondary Move Fwd key.",
+  "Change it to an unused key; look for PRESS KEY; Save and restart.",
+  "Use C fly mode and compare the replacement and primary key; restore the original and Save.",
+]
+expected = "The right binding changes and persists; ordinary input returns after capture; the mapped control works and can be restored."
+watch = "Binding leaks into menus, blocks escape or fails ordinary movement is H; uncertain capture feedback is M. Do not change the only Cancel key."
+impact = "H"
+source = "src/gui/templates/settings.c:59-65,115-142; src/settings.c:362-363; src/input.c:113-116; src/camera.c:380; src/renderer/gfx/showcase.c:616-658"
+
+[[area]]
+id = "B3"
+session = "S2"
+title = "Accessibility and scale"
+scope = "required"
+route = "./build/gX_build --title -> SETTINGS"
+steps = [
+  "Try High contrast and Color-safe; compare title focus and disabled slots against Default.",
+  "Toggle Reduce Motion; revisit title and pause.",
+  "In Advanced enable Tool Nav and move Tool UI from 100% to 175%; open Ctrl+P and navigate with Tab/arrows/Enter.",
+  "Check after restart; restore the default scale before C/D except for the narrow checks.",
+]
+expected = "Theme change is visible; selected versus disabled is distinguishable without guessing by hue; reduced transitions snap; tool text and targets grow without hiding essential actions."
+watch = "Essential action unreadable or unreachable, or motion control ignored on its promised path, is H; cramped but recoverable layout is M. No screen-reader or full native keyboard certification."
+impact = "H"
+source = "docs/accessibility.md:9-24,28-68; src/gui/templates/settings.c:212-239; docs/editors.md:71-80"
+
+[[area]]
+id = "B4"
+session = "S2"
+title = "Window and input handoff"
+scope = "required"
+route = "./build/gX_build --title -w 1024 -h 768 ; ./build/gX_build --gfx -w 1600 -h 900"
+steps = [
+  "Compare the native windows and record the actual dimensions.",
+  "Use F11 in and out at ordinary desktop settings.",
+  "Alt-Tab away and back from a menu and from a captured scene; release held input while away; retest cursor, Esc and a click.",
+]
+expected = "Normal window, fullscreen and return are usable; cursor, scene, layout and hit points agree; no stuck movement, double action, lasting blank or shifted picks."
+watch = "Lost control or persistent broken view is H; desktop/compositor reset is B, stop. Drag-resize is intentionally disabled. Startup --fullScreen and WM-specific behavior need owner check; no custom monitor modes."
+impact = "H"
+source = "src/wrappers/wrappers.c:75-86; src/main_load.c:87-108,337-357; src/input.c:287,773,1403-1407; src/settings.c:794-799"
+
+[[area]]
+id = "B5"
+session = "S2"
+title = "Sound and feel"
+scope = "required"
+route = "./build/gX_build --title --synth-lab"
+steps = [
+  "Check the muted state first.",
+  "Press and release an on-screen note and a keyboard note; inspect the scope.",
+  "If an audio device is available, enable SOUND at low volume, compare, turn it off and leave; otherwise record NO_DEVICE and complete the visual/mute checks.",
+]
+expected = "Key highlights and live scope respond even when muted; on a configured device a deliberate sound toggle changes output and no note sticks after release or exit."
+watch = "Stuck note, unresponsive or uncontrollable normal output is H; obscure default mute is M. Device listening needs owner check; lack of a device is a declared gap, not a listening pass."
+impact = "H"
+source = "docs/editors.md:28-30; docs/scripting.md:190-197; src/tools/synth/synth_lab.cpp:254,376,444-447"
+
+[[area]]
+id = "C1"
+session = "S3"
+title = "GFX versus showcase"
+scope = "required"
+route = "./build/gX_build --gfx ; ./build/gX_build --showcase ; ./build/gX_build --showcase-y2k"
+steps = [
+  "Inspect ordinary lit geometry on --gfx; press Esc and return.",
+  "In the interactive showcase, left-drag orbit and wheel zoom.",
+  "On Y2K try C fly/return, H HUD twice and B bloom twice at one view.",
+  "Observe glass, bright edges and reflections while moving and after stopping; describe one landmark before and after.",
+]
+expected = "Readable scenes, controls work on the appropriate route, HUD/effect toggles are reversible, and there is no persistent previous view, ghost double image or missing scene."
+watch = "Blank or stale output, or a reproducible unusable default, is H; a distracting but bounded optional artifact is M. Do not require all effects, a perfect offscreen reflection or an exact screenshot match."
+impact = "H"
+source = "src/main_parse.c:307,644-652,701-718; src/renderer/gfx/showcase.c:151-174,616-663,719-739; docs/architecture.md:111-116"
+
+[[area]]
+id = "C2"
+session = "S3"
+title = "Basic stage"
+scope = "required"
+route = "./build/gX_build --gfx-editor"
+steps = [
+  "Confirm Basic; open F1 and close the guide.",
+  "Find resources/model/primitive/cube.glb in the asset browser and add it to the scene.",
+  "Select it, press F to frame; middle-drag orbit, Shift+middle pan, drag to move, R to rotate and S to scale.",
+  "Undo/redo one selected transform with Ctrl+Z/Y outside text entry; duplicate, remove only the duplicate and reselect the original.",
+]
+expected = "The stage stays usable, the selected model matches the inspector/list, and transform and undo/redo visibly correspond; end with one identifiable addition and record its numeric transform."
+watch = "Wrong object changes, cannot place, frame or undo an edit is H; poor discovery is M. Do not require universal structural undo."
+impact = "H"
+source = "docs/gfx_basic_mode.md:61-76; src/tools/gfx/gfx_editor_overlay.cpp:104-113; src/tools/gfx/gfx_editor.cpp:4453,5731-5757,6679-6699"
+
+[[area]]
+id = "C3"
+session = "S3"
+title = "Appearance, light and tier"
+scope = "required"
+route = "./build/gX_build --gfx-editor"
+steps = [
+  "Apply a material and change roughness/tint.",
+  "On a loaded mesh compare None/Environment in Surface > reflection; inspect Planar mirror/Screen-space choices.",
+  "Add or select a light and change brightness or colour.",
+  "Render > Look: alter exposure; Quality: change preset (0-3) and Apply preset, then restore.",
+  "Preview with F6 twice and record the material, reflection choice and light value for C5.",
+]
+expected = "Scene and selected values respond; panel hiding reverses and work remains. Record the material, reflection choice and light value for C5."
+watch = "Missing Basic path or wrong persistent state is H; unclear distinction between Look and staged quality is M. Surface disabled on an unloaded mesh is expected."
+impact = "H"
+source = "src/tools/gfx/model_surface_panel.cpp:87-129; src/tools/gfx/scene_create_panel.cpp:59-79; src/tools/gfx/render_panel.cpp:70-96,243-260; docs/gfx_basic_mode.md:246-263"
+
+[[area]]
+id = "C4"
+session = "S3"
+title = "Host, dirty guard and cancel"
+scope = "required"
+route = "./build/gX_build --gfx-editor"
+steps = [
+  "Set the inspector path to W/scene.json and verify it again after every picker action.",
+  "Modify a selected model or light; try File > Close Editor and Cancel; try switching workspace and Cancel.",
+  "Browse a shipped preset, press Enter, read the replacement warning and Cancel; re-enter the scratch path.",
+  "Open Ctrl+P search and dismiss it; try View > Reset Layout after preserving work.",
+]
+expected = "Dirty state is visible; the modal owns input; Cancel preserves the editor, workspace, target work and unsaved transform; the picker can be dismissed; Reset restores usable panels."
+watch = "Silent loss or overwrite is B, missing guard or trapped modal is H, and a misleading path after cancellation is M/H. Use the GFX inspector, not the disabled generic host Save."
+impact = "H"
+source = "docs/editors.md:82-108,119-164; src/tools/editor_host.cpp:1075-1099; src/tools/gfx/gfx_editor.cpp:2984-3029,3042-3104"
+
+[[area]]
+id = "C5"
+session = "S3"
+title = "Save, restart and reload"
+scope = "required"
+route = "./build/gX_build --gfx-editor"
+steps = [
+  "Save W/scene.json once; modify again, attempt another save and Cancel the overwrite.",
+  "Confirm the file did not change; discard only that deliberate change via Close Editor.",
+  "Relaunch --gfx-editor; type the scratch path, Load path > Load and replace; compare C2/C3 values.",
+]
+expected = "The new local file exists, the first save cleared dirty, Cancel did not overwrite, and reload reproduces the object count, transform, selected material, reflection choice and light parameters. No shipped path changed."
+watch = "Lost or corrupted work, or unrelated writes, is B; cannot complete save/reload is H. Do not rely on a toast, camera-only resemblance or a staged path as proof."
+impact = "H"
+source = "src/tools/gfx/gfx_editor.cpp:2818-2849,2965-3029,3042-3104; docs/presets.md:63-81,101-102"
+
+[[area]]
+id = "C6"
+session = "S3"
+title = "Error and recovery"
+scope = "required"
+route = "./build/gX_build --gfx-editor"
+steps = [
+  "Try Load path with W/absent.json.",
+  "In Create > Add model by path, use resources/model/does_not_exist.obj and Add typed model path; then a valid resources/model/primitive/cube.glb.",
+  "Check the terminal as well as the UI and record which detail level shows the message.",
+  "Reload the good scratch preset.",
+]
+expected = "A missing preset visibly reports file not found; a missing model produces a diagnostic and no phantom model; the valid request works and the known file is intact."
+watch = "Silent destructive replacement is B, false success or no recovery is H, and a terminal-only notice that looks like a dead button is M. Do not rename or remove shipped assets."
+impact = "H"
+source = "src/tools/gfx/gfx_editor.cpp:2858-2869; src/tools/gfx/scene_create_panel.cpp:80-103; scripts/error_check.py:46-64,80-90; docs/release_matrix_triage_2026-12.md:24"
+
+[[area]]
+id = "D1"
+session = "S4"
+title = "Runtime GUI editor"
+scope = "required"
+route = "./build/gX_build --title -> EXTRAS -> GUI EDITOR"
+steps = [
+  "Follow the first-run tour, or Help > Restart tour.",
+  "Try Next/Back/Skip and F1.",
+  "Click the panel X, then OPEN GFX; reopen via Ctrl+P > Open GUI editor; use File > Close Editor.",
+]
+expected = "The tour fits, there is no same-click activation below it, the host yields input, and the native button responds after close."
+watch = "Swallowed next click or no exit is H; clipped nonessential tips are L/M. --editor is not the markup editor route."
+impact = "H"
+source = "src/tools/tools.c:370-379; src/tools/editor_host.cpp:757-759; src/tools/editor/editor.cpp:1790-1798,2055; docs/editors.md:166-184,205-211"
+
+[[area]]
+id = "D2"
+session = "S4"
+title = "Markup editor"
+scope = "required"
+route = "./build/gX_build --tools resources/tools/tools_demo.json"
+steps = [
+  "Find bg, hello, stripe and gradient; filter hello.",
+  "Try locked left-drag, wheel zoom, middle pan and Fit; scroll over the panel.",
+  "Unlock, move/nudge and resize hello; duplicate Ctrl+D; undo/redo Ctrl+Z/Y.",
+]
+expected = "A populated preview with named rows; locked elements do not move; panel scrolling does not move the canvas; Fit resets; unlocked selection and history match the properties."
+watch = "Empty/UNKNOWN canvas, unusable lock or wrong element edited is H; confusing gesture scope is M. No live markup actions are required while editing."
+impact = "H"
+source = "docs/editors.md:166-175,186-203,246-257; docs/scripting.md:104-107"
+
+[[area]]
+id = "D3"
+session = "S4"
+title = "Markup persistence and scale"
+scope = "required"
+route = "./build/gX_build --tools build/dogfood-work/w1/ui.json -w 1024 -h 768"
+steps = [
+  "Before any Save, change save path to W/ui.json.",
+  "Save the identifiable edit; close; reopen the saved copy at Tool UI 175% (set through Advanced settings beforehand); compare element geometry.",
+  "Reopen the tour, try Fit and close.",
+]
+expected = "Changed geometry survives; lock returns and the runtime is not zoomed; tour controls, toolbar and properties are usable at both scales; the shipped demo is untouched."
+watch = "Corrupted or overwritten source is B; unreadable essential controls or a lost valid edit is H; wrapping that requires scrolling alone is fine."
+impact = "H"
+source = "src/tools/editor/editor.cpp:1512-1516,1648-1662,1744,2256-2284; docs/editors.md:177-211"
+
+[[area]]
+id = "D4"
+session = "S4"
+title = "Theme and gallery"
+scope = "required"
+route = "cp resources/style/theme.json W/theme.json ; ./build/gX_build --themlab --theme-editor build/dogfood-work/w1/theme.json"
+steps = [
+  "Copy resources/style/theme.json to W/theme.json only as a new file.",
+  "Filter button, edit core.buttonBase and inspect the affected preview.",
+  "Ctrl+Z then Ctrl+Y; verify the target is still W/theme.json; Save theme; change again and Reload from file.",
+  "Relaunch --title --theme build/dogfood-work/w1/theme.json; try runtime EXTRAS > THEME LAB > Back to title.",
+]
+expected = "The panel and gallery are visible; the relevant token visibly updates; undo/redo and file restoration agree; the saved theme reloads; Back leaves a usable title."
+watch = "Hidden panel, lost change or stuck host is H; intentionally saving to a shipped path is a protocol error; unexpected overwrite is B. Presets can change the target, so check before every save."
+impact = "H"
+source = "docs/themlab.md:3-12; docs/theme_editor_tutorial.md:18-28,43-48; src/tools/theme/theme_editor.cpp:582-615; docs/editors.md:225-244"
+
+[[area]]
+id = "D5"
+session = "S4"
+title = "Modal reporting"
+scope = "required"
+route = "./build/gX_build --title ; Shift+F10"
+steps = [
+  "Type harmless sample text and use arrows over the title.",
+  "Close and reopen the form; scroll at a large scale; Reset; close.",
+  "Try a title action; optionally save a genuine issue locally with attachments off.",
+]
+expected = "The draft survives dismissal, Reset clears it, typing does not move the title or trigger commands, opening alone writes no file, and close returns focus."
+watch = "Input leak or an unclosable form is H; a surprise sensitive write is B; cramped but reachable fields are M. Plain F10 is not this form."
+impact = "H"
+source = "docs/bug_reporting.md:5-19,113-132; docs/editors.md:225-244"
+
+[[area]]
+id = "E1"
+session = "S5"
+title = "Console shell"
+scope = "required"
+route = "./build/gX_build --title -> DEMOS -> CONSOLE SHELL ; ./build/gX_build --console-shell -w 1024 -h 768"
+steps = [
+  "Compare the title entry route with the direct shell launch.",
+  "Move focus through cartridges, video and the empty save browser; use Back; pointer-select Sharp, then boot Y2K.",
+]
+expected = "The same usable shell, no live control on empty slots, correct Back, the shell video choice carried into the cartridge, a scaled banner that fades, and legible native OSD/menus."
+watch = "Dead entry, stale profile or hidden focus trap is H; cropped banner is M."
+impact = "H"
+source = "src/gui/binding.c:356-365; docs/console_240p.md:242-276,303-317"
+
+[[area]]
+id = "E2"
+session = "S5"
+title = "Video and pause"
+scope = "required"
+route = "Y2K via the console shell"
+steps = [
+  "Press Esc and change Video through Soft/Sharp/SSAA 2x/Native.",
+  "Toggle PRISM-1 and GRAIN separately at 240p; observe native control size, fine edges and OSD.",
+  "Resume and pause; press F6 Step, F7 arm 2x and Resume; pause again and cycle F7 through 4x and 8x to Off, then Resume.",
+]
+expected = "The scene pauses while the UI works; OSD agrees with the selection; 2x resolves 640x480 to 320x240; native bypasses treatments; Step remains paused; FF visibly arms; Resume responds; no surprise title jump."
+watch = "Lasting black frame, mismatched controls or an unpausable simulation is H; a hard-to-see optional effect is M. No human claim of exact tick timing."
+impact = "H"
+source = "docs/console_240p.md:215-228,257-288,391-411; src/settings.c:702-743"
+
+[[area]]
+id = "E3"
+session = "S5"
+title = "Save and recover"
+scope = "required"
+route = "Y2K; restart ./build/gX_build --console-shell"
+steps = [
+  "With new isolated slots, orbit to a named landmark and set distinctive video.",
+  "Press F5, check SAVED and the file; move/change video; press F8 and compare.",
+  "Exit to Shell, restart and use SAVE STATES > LOAD slot 1.",
+]
+expected = "Feedback and the actual cartridge, camera framing and video agree; normal speed after load. READY means the file exists, not verification."
+watch = "A damaged slot or false save that destroys work is B; lost camera/profile, wrong cartridge or load feedback is H. Do not demand a full physics snapshot."
+impact = "H"
+source = "docs/console_240p.md:258-265,281-289,313-324; src/gui/console_state.c:58-74,91-123,217-236"
+
+[[area]]
+id = "E4"
+session = "S5"
+title = "Cartridge transitions"
+scope = "required"
+route = "shell Y2K > Exit to Shell > RAY-1 > shell > PARTICLE SANDBOX ; ./build/gX_build --cartridge-y2k ; ./build/gX_build --cartridge-ray1 ; ./build/gX_build --cartridge-particle"
+steps = [
+  "From the shell, move through Y2K > Exit to Shell > RAY-1 > shell > PARTICLE SANDBOX; move the RAY-1 camera, pause/resume, compare the sandbox HUD and motion, then return.",
+  "Cold-launch each cartridge separately with a new, absent GX_SETTINGS_PATH under W.",
+  "Compare identity and default presentation against the shell.",
+]
+expected = "Distinct fresh scenes, raymarch versus sandbox, no stale Y2K, workable pause and Exit to Shell; the particle status HUD is intentional; Y2K is clean of dev HUD; direct boots default to 320x240 Soft absent overrides."
+watch = "Previous scene/camera surviving cold boot, wrong scene or missing exit is H; minor label spacing is L."
+impact = "H"
+source = "src/main_parse.c:709-749; docs/console_240p.md:53-79,229-249,351-375; src/settings.c:557-560"
+
+[[area]]
+id = "E5"
+session = "S5"
+title = "Idle and compact input"
+scope = "required"
+route = "./build/gX_build --console-shell -w 640 -h 480"
+steps = [
+  "Visit the pause and save views.",
+  "Leave the shell untouched for at least 120 s until blank; wake with a navigation/confirm input; try a deliberate second press.",
+]
+expected = "Visible bounds, no pause hint over Step/FF, a dim drifting mark then wake; the first input performs no hidden action and the second works."
+watch = "Secret activation, stuck blank or unreachable action is H; crowded but legible is M. Do not shorten this human check with a test hook."
+impact = "H"
+source = "docs/console_240p.md:250-256,303-312,360-373"
+
+[[area]]
+id = "E6"
+session = "S5"
+title = "Gamepad scope"
+scope = "conditional"
+route = "Default PARKED; physical test only with explicit owner approval and available hardware"
+steps = [
+  "Choose the scope: PARKED (default, no approved hardware) or APPROVED (owner approved a physical test).",
+  "If APPROVED, test primary pad D-pad, south confirm, east Back and Start pause/resume; hold Start briefly and release; on a digital pad try the free-camera fallback.",
+  "Record mapping and disconnect behavior separately. The keyboard path remains mandatory.",
+]
+expected = "With approved hardware: one transition per press, visible focus, Back/resume work and keyboard remains recoverable. Otherwise report not tested with no hardware credit."
+watch = "An approved path that is broken is H; an ambiguous glyph is M. PARKED is a valid scope decision, not a PASS of the hardware path."
+impact = "H"
+source = "docs/console_240p.md:289-302,361-381,489-491; docs/release_candidate.md:75-78,116"
+
+[[area]]
+id = "X1"
+session = "ALL"
+title = "Feel and reliability"
+scope = "cross"
+route = "Current route"
+steps = [
+  "Time launch to first usable interaction.",
+  "After warm-up, repeat one short task three times (navigate, move, drag, scroll or pause). Record the action, successful attempts out of three, largest approximate stall, cold versus warm, visual discontinuities and whether the cursor or sound got stuck.",
+]
+expected = "All intended actions take effect once, the scene catches up, and there is no persistent artifact or lost input. A brief transition fade is not a stuck black frame."
+watch = "Reproducible lost/duplicate input, or two of three ordinary warm actions freezing for roughly a second or more and interrupting control, is H; a single bounded hitch is M; hang/reset is B. This is not an FPS guarantee."
+impact = "H"
+source = "docs/good_enough_audit.md:56-61,84-113; docs/hardware.md:3-8,35-40"
+
+[[area]]
+id = "X2"
+session = "ALL"
+title = "Readability, discovery and escape"
+scope = "cross"
+route = "Current route"
+steps = [
+  "Name a control found unaided, the first wrong turn or none, and a non-colour signal for selection/state.",
+  "Check focus, essential text, visible warning, click target, keyboard versus pointer, cancellation and exit.",
+  "Give one specific outcome even if friction-free.",
+]
+expected = "You can read and act on the primary decision at the recorded size, undo or cancel as offered, regain control and exit."
+watch = "Invisible destructive choice, cannot escape or complete is H/B; needing a shipped workaround or more than two minutes to find a key action is M; cosmetic alignment only is L."
+impact = "H"
+source = "docs/accessibility.md:9-24,28-68; docs/editors.md:71-80,205-211"

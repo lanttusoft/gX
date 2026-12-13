@@ -25,7 +25,10 @@ unbound or incomplete entry as missing and a mismatched commit/tree/dirty/
 binary/command/log as a failure; an inline status clears the captured binding.
 Owner assertions (`rc-ledger-complete`, `hardware-coverage`,
 `operations-signoff`, `dogfood-walk`, `owner-signoff`) remain explicit
-sign-offs, not captured command logs.
+sign-offs, not captured command logs. The `dogfood-walk` assertion summarizes
+the five distinct owner sessions defined by [the owner walk](dogfooding.md);
+`scripts/dogfood.py` generates and validates the private packet, but never
+writes a certificate or injects the status.
 
 `--commit` must match the checked-out HEAD and `--tree-hash` must belong to the
 commit. A platinum receipt must be the canonical, strict, uncached `release`
@@ -38,7 +41,7 @@ receipts do not satisfy it.
 |---|---|---|---|
 | `bronze` | `base` | `make check` evidence | No |
 | `silver` | `bronze` | full gate matrix, `proofs-full`, `math-check` | Yes |
-| `gold` | `silver` | version check, reproducible/archive packaging, dogfood walk | Yes |
+| `gold` | `silver` | version check, reproducible/archive packaging, five-session owner dogfood packet | Yes |
 | `platinum` | `gold` | RC-ledger completeness, hardware coverage, operations sign-off, release receipt | Yes |
 | `diamond` | `platinum` | external audit, long soak, cross-platform coverage, owner sign-off | Yes, owner-only |
 
@@ -81,7 +84,13 @@ AUDIT_JSON=/tmp/opencode/audit-summary.json \
 
 Evidence bundles captured before the commit/tree binding (including the
 historical `certificates/evidence.json` entries) are unbound and cannot
-satisfy a current certificate; recapture them into a fresh bundle.
+satisfy a current certificate; recapture them into a fresh bundle. Do not
+extend an issued class's bundle in place: freeze a disjoint bundle (and its
+log directory) per final candidate, or pass a separate `--evidence-json` for
+additional evidence. `evidence_capture.py` rewrites by name, so the original
+file digest is not a stable historical snapshot. For a release receipt, prefer
+`--require-receipt-plan release` with a strict, uncached `make check-all`
+receipt.
 
 `audit_summary.py --context release` turns a required capability skip into
 `BLOCKED`. `audit-summary-full` uses that context and writes the machine-readable
@@ -122,6 +131,7 @@ certificate `NOT CERTIFIED` rather than passing silently.
 | 2026-11-17 | `bronze` | `2a4f6c07845d` | `CERTIFIED` | captured `make-check` PASS; local artifact SHA-256 `f347861ba0e7f440b736ce46261c989721b4d205854cfe21e8ef039e3b8b3363` |
 | 2026-11-17 | `silver` | `d3196cde562a` | `CERTIFIED` | `make-check`, `math-check`, `proofs-full` PASS; 136/136 release-context matrix; local artifact SHA-256 `7eb97746c24626db8333ab2b62629e6558b2918e2541a6bfba2650b744713c14` |
 | 2026-12-10 | `silver` | `965445a8f4cc` | `CERTIFIED` | Clean 212/212 release receipt (2449.5 s, `tracked_dirty=false`); bound `make-check`, `math-check`, `proofs-full`; local artifact SHA-256 `8a2a720a6a22f61586a75accd85e3395a22775c4b128f4486e3b7b59bac6ebfe`. Gold is missing only `dogfood-walk`; platinum is missing `dogfood-walk`, `hardware-coverage`, `operations-signoff` and `rc-ledger-complete`. |
+| 2026-12-13 | `silver` | `6b3860c07ffc` | `CERTIFIED` | Clean 212/212 release receipt (2543.7 s, 0 retries, `tracked_dirty=false`, four solo gates first-attempt); bound `make-check`, `math-check`, `proofs-full`; local artifact SHA-256 `4c4411c71aa7648fa0fad788897faa936fc9d7a761c4a3f04ecb8393231fb485`. Gold is held pending the five-session owner walk; platinum remains missing the owner evidence. |
 
 The artifact is local evidence under the ignored `certificates/` tree; the
 certificate hash and the capture command are the durable record.
@@ -138,6 +148,12 @@ certificate hash and the capture command are the durable record.
   written and reviewed.
 - A certificate is bound to its commit, tree, binary and environment. Cached
   passes are not release evidence.
+- The owner dogfood packet is five distinct owner sessions under `walk-v1`;
+  AI-proxy or observer sessions give zero credit. Keep the forms and review
+  private under ignored `certificates/dogfood/` or outside the checkout.
+- A fix changes the candidate: retain old attempts, replay the affected card,
+  repeat all five for the new identity, and recapture the full matrix and bound
+  evidence before issuing against the replacement.
 - This layer records claims; it does not replace the RC ledger in
   [`release_candidate.md`](release_candidate.md), the evidence manifest, or the
   gate memory rules in [`gate_memory.md`](gate_memory.md).

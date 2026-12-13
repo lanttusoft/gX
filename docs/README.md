@@ -46,6 +46,11 @@ Start here:
 - [Release candidate ledger](release_candidate.md) — the three gates (author
   dogfooding, RC completeness, demand signals) and the completeness rows that
   gate an RC claim.
+- [Owner dogfooding — walk v1](dogfooding.md) — five generated owner cards,
+  strict severity/disposition rules, a private packet and the gate-1/gold
+  assertion handoff. Proxy sessions do not count.
+- [Owner dogfooding audit — December 2026](dogfood_audit_2026-12-13.md) —
+  read-only process audit, findings and the walk-v1 implementation boundary.
 - [Certification classes](certification.md) — bronze/silver/gold/platinum/diamond
   as reserved certificate classes, scoped evidence classes and `NOT CERTIFIED`
   artifacts.

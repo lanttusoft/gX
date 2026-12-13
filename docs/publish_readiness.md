@@ -14,6 +14,9 @@ number a change gets; this decides *whether and how* a release goes out.
 
 - [ ] The release-candidate ledger holds all three gates (dogfooding, RC
       completeness, demand signals).
+- [ ] Gate 1 is five distinct signed owner sessions under
+      [`dogfooding.md`](dogfooding.md); a proxy run, a clean checkout or a
+      hand-written summary does not close it.
 - [ ] The operations checklist below has no open items.
 - [ ] Owner go/no-go is recorded in the ledger's decision log.
 - [ ] No secrets, private paths, screenshots, settings or guest assets are
@@ -104,8 +107,10 @@ From a fresh clone of the tag (no local tree):
 
 Each release keeps, outside the public tree: the release notes, the archive
 and checksum, the admission logs, the clean-extraction logs, the post-publish
-smoke logs and the ledger entry. This document is the public contract; the
-evidence stays private.
+smoke logs and the ledger entry. The owner walk keeps its signed forms,
+matrix/policy snapshot, packet digest and `review.json` in the same private
+vault; the public record carries only the sanitized result and an opaque
+reference. This document is the public contract; the evidence stays private.
 
 ## Sign-off
 
