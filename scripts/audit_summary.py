@@ -247,15 +247,18 @@ def main():
     def run_gate(gate, allow_cache=True):
         name, script, script_args, tiers, cache_policy = gate
         meta = META.get(name, {})
+        solo = bool(meta.get("solo", False))
         status, reason = capability_check(meta, args.context,
                                           explicit_selection)
         if status != "PASS":
-            return {"gate": name, "ok": status == "SKIP", "status": status,
+            return {"gate": name, "solo": solo,
+                    "ok": status == "SKIP", "status": status,
                     "seconds": 0.0, "verdict": f"{status}: {reason}",
                     "skip_reason": reason}
         script_path = Path(audit.ROOT) / "scripts" / script
         if not script_path.is_file():
-            return {"gate": name, "ok": False, "status": "FAIL", "seconds": 0.0,
+            return {"gate": name, "solo": solo, "ok": False,
+                    "status": "FAIL", "seconds": 0.0,
                     "verdict": "script missing"}
         gate_timeout = (float(args.timeout) if args.timeout is not None
                         else float(meta.get("timeout", 1200)))
@@ -268,7 +271,8 @@ def main():
             entry = audit_cache.lookup(cache, name, key)
             if entry:
                 cached = {
-                    "gate": name, "ok": True, "status": "PASS",
+                    "gate": name, "solo": solo,
+                    "ok": True, "status": "PASS",
                     "seconds": 0.0,
                     "verdict": f"{entry['verdict']} (cached)",
                     "cached": True, "provenance_source": "cache",
@@ -341,7 +345,7 @@ def main():
             print(f"{name:20s} evidence {scratch}", flush=True)
         if ok and use_gate_cache:
             audit_cache.store(cache, name, key, seconds, verdict, script, parts)
-        record = {"gate": name, "ok": ok, "status": status,
+        record = {"gate": name, "solo": solo, "ok": ok, "status": status,
                   "seconds": seconds, "verdict": verdict,
                   "timeout": gate_timeout,
                   "timed_out": bool(timed_out),
@@ -361,18 +365,36 @@ def main():
         return record
 
     summary_start = time.perf_counter()
+    solo_count = sum(1 for gate in ordered
+                     if META[gate[0]].get("solo", False))
     print(f"audit summary: {len(ordered)} gates"
           + (f" (plan {args.plan})" if plan else
              " (full)" if args.full else " (quick)")
           + (f", {args.jobs} jobs" if args.jobs > 1 else "")
+          + (f", {solo_count} solo" if solo_count else "")
           + (f", {len(excluded)} excluded" if excluded else ""))
     results = []
     if args.jobs > 1:
-        with concurrent.futures.ThreadPoolExecutor(
-                max_workers=args.jobs) as pool:
-            futures = [pool.submit(run_gate, gate) for gate in ordered]
-            for future in concurrent.futures.as_completed(futures):
-                record = future.result()
+        parallel = [gate for gate in ordered
+                    if not META[gate[0]].get("solo", False)]
+        solo = [gate for gate in ordered
+                if META[gate[0]].get("solo", False)]
+        if parallel:
+            with concurrent.futures.ThreadPoolExecutor(
+                    max_workers=args.jobs) as pool:
+                futures = [pool.submit(run_gate, gate) for gate in parallel]
+                for future in concurrent.futures.as_completed(futures):
+                    record = future.result()
+                    results.append(record)
+                    print(f"{record['gate']:20s} "
+                          f"{'ok' if record['ok'] else 'FAIL':4s} "
+                          f"{record['seconds']:6.1f}s  {record['verdict']}",
+                          flush=True)
+        if solo:
+            print(f"audit summary: {len(solo)} solo gate(s) run sequentially",
+                  flush=True)
+            for gate in solo:
+                record = run_gate(gate)
                 results.append(record)
                 print(f"{record['gate']:20s} "
                       f"{'ok' if record['ok'] else 'FAIL':4s} "
@@ -403,7 +425,8 @@ def main():
                 retry["first_scratch"] = first_scratch
             retry["seconds"] += record["seconds"]
             retry["parallel_verdict"] = record["verdict"]
-            retry["retry_kind"] = "parallel-failure"
+            retry["retry_kind"] = ("solo-failure" if record.get("solo")
+                                   else "parallel-failure")
             retry["verdict"] += " (sequential retry)"
             results[index] = retry
             print(f"{retry['gate']:20s} "
@@ -459,6 +482,8 @@ def main():
             "only": only_list,
             "exclude": sorted(excluded),
             "jobs": args.jobs,
+            "solo_gates": [gate[0] for gate in ordered
+                           if META[gate[0]].get("solo", False)],
             "cache": use_cache,
             "timeout": args.timeout,
         },

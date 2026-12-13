@@ -110,6 +110,21 @@ class ManifestTests(unittest.TestCase):
         for path in self.manifest["shared"]:
             self.assertTrue((gate_manifest.ROOT / path).is_file(), path)
 
+    def test_solo_gates_are_declared(self):
+        solo = {gate["name"] for gate in self.manifest["gates"]
+                if gate.get("solo")}
+        self.assertTrue(
+            {"horizon", "transparent-shadow", "shadow-admission",
+             "layered-shadows"} <= solo)
+
+    def test_audit_summary_honors_solo_metadata(self):
+        source = (gate_manifest.ROOT / "scripts" /
+                  "audit_summary.py").read_text()
+        for token in ('META[gate[0]].get("solo"',
+                      "solo gate(s) run sequentially",
+                      '"solo-failure"', '"solo_gates"'):
+            self.assertIn(token, source)
+
     def test_declared_inputs_match_tracked_paths(self):
         tracked = subprocess.check_output(
             ["git", "ls-files"], cwd=gate_manifest.ROOT, text=True).splitlines()

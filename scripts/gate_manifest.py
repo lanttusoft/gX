@@ -82,6 +82,7 @@ def load(path=None):
             "cache": cache,
             "timeout": entry.get("timeout", defaults.get("timeout", 1200)),
             "retries": entry.get("retries", defaults.get("retries", 1)),
+            "solo": bool(entry.get("solo", False)),
             "description": entry.get("description", ""),
             "superseded_by": entry.get("superseded_by", ""),
             "inputs": list(entry.get("inputs", [])),
