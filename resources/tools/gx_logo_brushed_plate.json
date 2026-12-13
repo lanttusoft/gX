@@ -759,7 +759,7 @@
         "materialOverrides": [],
         "hasDetailNormalMap": true,
         "injectedDetailNormalMapID": 2,
-        "detailNormalMapFactor": 1.0,
+        "detailNormalMapFactor": 2.0,
         "detailNormalMapScale": [
           4.0,
           4.0
@@ -770,7 +770,7 @@
         ],
         "hasDetailHeightMap": true,
         "injectedDetailHeightMapID": 3,
-        "detailHeightMapFactor": 0.5,
+        "detailHeightMapFactor": 0.75,
         "detailHeightMapScale": [
           4.0,
           4.0
