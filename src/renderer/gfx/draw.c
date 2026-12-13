@@ -3625,10 +3625,12 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         gfx->reflection.planarCaptureGeneration[planeIndex] = 0;
                     }
                 }
+#ifndef GX_LEAN_RELEASE
                 gX_TraceLog_GFX(gX_LOG_WARNING,
                     "PLANAR: plane=%d bounce=%d raw draw rejected; "
                     "not marked fresh",
                     planeIndex, (gX_I32)bouncePass);
+#endif
             } else if (bouncePass) {
                 gfx->reflection.planarBounceFilled = 1;
                 gfx->reflection.planarBounceFrame = maindata.frameCount;
@@ -5267,6 +5269,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     follow = atoi((const char *)followHook) != 0;
                 gX_Shader_SetValue_Int(sha, gfx->ssr.selfDepthFollowLoc, follow);
             }
+#ifndef GX_LEAN_RELEASE
             if (gfx->ssr.secondaryLegacyLoc >= 0)
             {
                 const gX_I8 *legacyHook =
@@ -5274,6 +5277,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.secondaryLegacyLoc,
                     legacyHook && legacyHook[0] == '1' ? 1 : 0);
             }
+#endif
             if (gfx->ssr.maxBouncesLoc >= 0)
             {
                 gX_I32 bounces = gfx->ssr.maxBounces;
@@ -5458,6 +5462,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             if (gfx->ssr.hasPlanarOwnerLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.hasPlanarOwnerLoc,
                     (planarAuxValid && ssrPlanarDefer) ? 1 : 0);
+#ifndef GX_LEAN_RELEASE
             if (getenv("GX_SSR_AUX_TRACE"))
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "SSR_OWNER: frame=%llu planes=%d capture0=%d "
@@ -5467,6 +5472,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     planarAuxValid, planarAuxValid ? 1 : 0, ssrPlanarDefer,
                     (gX_I32)gfx->state.ENABLE_PLANAR_REFLECTIONS,
                     (gX_I32)gfx->reflection.planarOwnerGate);
+#endif
             //ai: GX-I168 phase 1 — bind the visible owner mask to SSR.
             //    Missing/stale owner data keeps the gate on with no map so
             //    the shader fails closed instead of sampling plane 0.

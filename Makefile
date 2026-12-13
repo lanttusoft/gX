@@ -2539,6 +2539,7 @@ view-effect-check: all
 #   GPU-only because it validates raster shading and UV displacement visually.
 material-maps-check: all
 	@echo "== [gX CI] material-map normal/parallax gate =="
+	python3 -m unittest discover -s scripts -p test_material_schema_contract.py
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/material_maps_check.py
 
 #ai: GX-I112 C1 — opt-in glTF base/emissive decode with data-map control.

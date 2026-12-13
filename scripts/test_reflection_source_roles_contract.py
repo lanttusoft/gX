@@ -36,7 +36,7 @@ class ReflectionSourceRolesContract(unittest.TestCase):
             self.assertIn(token, GATE)
 
     def test_glb_blend_primitives_are_forward_only(self):
-        for token in ("primitiveBlend", "meshReceiveSSR", "meshPlanar",
+        for token in ("primitiveBlend", "receiverOverride",
                       "planarOwnerPass", "gX_RHI_ZERO, gX_RHI_ONE",
                       "HDR alpha carries"):
             self.assertIn(token, MODEL)

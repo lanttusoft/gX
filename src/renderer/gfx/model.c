@@ -32,6 +32,7 @@
 
 #include "../gfx.h"
 #include "model.h"
+#include "schema.h"
 #include "../../common/error.h"
 #include "animation.h"
 #include "motion_path.h"
@@ -80,27 +81,11 @@
 //   Format: { "materials": [ { material, emissiveColor, emissive,
 //   albedo, roughness, metalness }, ... ] }.
 //   GX_MATERIALS_OFF=1 skips loading entirely (A/B captures, debugging).
-//opencode: sidecar field table — material is required, authoring values are
-//   sparse, and the array lives inside params for simple schema offsets.
-static gX_SchemaField gX_materialOverrideFields[] = {
-    GX_SCHEMA_REQUIRED_STRING("material", gX_RendererGFX_MaterialOverride, material),
-    GX_SCHEMA_SPARSE_COLOR("emissiveColor", gX_RendererGFX_MaterialOverride, emissiveColor),
-    GX_SCHEMA_SPARSE_F32("emissive", gX_RendererGFX_MaterialOverride, emissive),
-    GX_SCHEMA_SPARSE_COLOR("albedo", gX_RendererGFX_MaterialOverride, albedo),
-    GX_SCHEMA_SPARSE_F32("roughness", gX_RendererGFX_MaterialOverride, roughness),
-    GX_SCHEMA_SPARSE_F32("metalness", gX_RendererGFX_MaterialOverride, metalness),
-    GX_SCHEMA_SPARSE_STRING("albedoMap", gX_RendererGFX_MaterialOverride, albedoMap),
-    GX_SCHEMA_SPARSE_STRING("emissiveMap", gX_RendererGFX_MaterialOverride, emissiveMap),
-    //ai: terrain blending is explicit and absent fields preserve existing materials.
-    GX_SCHEMA_BOOL_DEF("terrainBlend", gX_RendererGFX_MaterialOverride, terrainBlend, 0),
-    GX_SCHEMA_SPARSE_STRING("terrainAlbedoMap", gX_RendererGFX_MaterialOverride, terrainAlbedoMap),
-    GX_SCHEMA_SPARSE_STRING("terrainDetailMap", gX_RendererGFX_MaterialOverride, terrainDetailMap),
-    GX_SCHEMA_SPARSE_F32("terrainDetailScale", gX_RendererGFX_MaterialOverride, terrainDetailScale),
-};
+//ai: GX-I210 — the child field table is shared with the preset schema in
+//    schema.c; both loaders keep their own parent policy.
 static gX_SchemaField gX_materialSidecarFields[] = {
     GX_SCHEMA_ARRAY_OBJECT("materials", gX_RendererGFX_Model_Parameters, materialOverrides,
-        gX_materialOverrideFields,
-        (gX_U32)(sizeof(gX_materialOverrideFields) / sizeof(gX_materialOverrideFields[0])),
+        gX_materialOverrideFields, GX_MATERIAL_OVERRIDE_FIELD_COUNT,
         gX_GFX_MATERIAL_OVERRIDES),
 };
 
@@ -3381,6 +3366,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &pDepthMask);
         }
         gX_I1 blendOn = 0;
+        gX_I1 receiverOverride = 0;
         gX_I1 HaveOpacity = 0;
         gX_F32 PreviousOpacity = 0.0f;
         if (BlendedMaterials && rshader->locations.roughnessAlphaLoc >= 0)
@@ -3440,26 +3426,22 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 || (AlphaIndex >= 0 && model->glbData
                     && model->glbData->alphaModes
                     && model->glbData->alphaModes[AlphaIndex] == 2);
-            gX_I32 meshReceiveSSR = receiveSSR;
-            gX_I32 meshPlanar = planarActive ? 1 : 0;
-            gX_I32 meshNonPlanar = (planarActive
-                && model->params.nonPlanarReflection) ? 1 : 0;
-            if (!depthMode && primitiveBlend) {
-                meshReceiveSSR = 0;
-                meshPlanar = 0;
-                meshNonPlanar = 0;
-            }
-            if (!depthMode) {
+            if (!depthMode && (primitiveBlend || receiverOverride)) {
                 if (rshader->locations.receiveSSRLoc >= 0)
                     gX_Shader_SetValue_Int(shaderProg,
-                        rshader->locations.receiveSSRLoc, meshReceiveSSR);
+                        rshader->locations.receiveSSRLoc,
+                        primitiveBlend ? 0 : receiveSSR);
                 if (rshader->locations.planarReflectionLoc >= 0)
                     gX_Shader_SetValue_Int(shaderProg,
-                        rshader->locations.planarReflectionLoc, meshPlanar);
+                        rshader->locations.planarReflectionLoc,
+                        primitiveBlend ? 0 : (planarActive ? 1 : 0));
                 if (rshader->locations.nonPlanarReflectionLoc >= 0)
                     gX_Shader_SetValue_Int(shaderProg,
                         rshader->locations.nonPlanarReflectionLoc,
-                        meshNonPlanar);
+                        primitiveBlend ? 0
+                            : ((planarActive
+                                && model->params.nonPlanarReflection) ? 1 : 0));
+                receiverOverride = primitiveBlend;
             }
             if ((depthMode || gfx->reflection.planarOwnerPass)
                 && primitiveBlend) continue;
@@ -3479,6 +3461,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 &boundRoughness, &boundMetalness);
             gX_RendererGFX_Model_MeshEmissive(model, shaderProg,
                 rshader->locations.emissiveFactorLoc, rshader->locations.emissiveColorLoc, mi);
+#ifndef GX_LEAN_RELEASE
             //ai: read-only opt-in draw-state diagnostic; no uniform uploads or shader changes.
             if (!depthMode && maindata.frameCount == 60 && getenv("GX_MATERIAL_UNIFORM_TRACE"))
             {
@@ -3494,7 +3477,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     "source=%d needBlend=%d opacity=%g receiveSSR=%d "
                     "planar=%d albedoTexture=%u",
                     model->path, mi, matIdx, TraceMaterial, needBlend, Opacity,
-                    meshReceiveSSR, meshPlanar,
+                    primitiveBlend ? 0 : receiveSSR,
+                    primitiveBlend ? 0 : (planarActive ? 1 : 0),
                     meshMat->maps ? meshMat->maps[gX_MATERIAL_MAP_ALBEDO].texture.id : 0);
                 for (gX_U32 TraceIndex = 0; TraceIndex < sizeof(Names) / sizeof(Names[0]); TraceIndex++)
                 {
@@ -3508,6 +3492,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                         model->path, mi, Names[TraceIndex], Values[0], Values[1], Values[2], Values[3]);
                 }
             }
+#endif
             if (needBlend && !blendOn) {
                 gX_RHI_Enable(gX_RHI_BLEND);
                 if (gfx && gfx->state.glassRecordPass)

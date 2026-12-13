@@ -262,9 +262,11 @@ gX_I0 gX_RendererGFX_Mirror_Commit(gX_RendererGFX *gfx)
         mirror->historyValid = 0;
         mirror->lastFrame = 0;
         mirror->renderingPlane = -1;
+#ifndef GX_LEAN_RELEASE
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "MIRROR: history cleared (incomplete pair capture) frame=%llu",
             (unsigned long long)maindata.frameCount);
+#endif
         return;
     }
     if (!mirror->locsCached)
@@ -323,9 +325,11 @@ gX_I0 gX_RendererGFX_Mirror_Commit(gX_RendererGFX *gfx)
         mirror->historyValid = 0;
         mirror->lastFrame = 0;
         mirror->renderingPlane = -1;
+#ifndef GX_LEAN_RELEASE
         gX_TraceLog_GFX(gX_LOG_NOTICE,
             "MIRROR: history cleared (feedback rejected) frame=%llu",
             (unsigned long long)maindata.frameCount);
+#endif
         GX_PROFILE_ZONE_END("gfx:mirror_feedback");
         return;
     }

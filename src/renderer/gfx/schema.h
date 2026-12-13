@@ -28,6 +28,7 @@
 #define RENDERER_GFX_SCHEMA2_H
 
 #include "../../common/types.h"
+#include "../../common/schema.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,11 @@ extern "C" {
 
 //opencode: forward-declare gX_RendererGFX (defined in gfx.h)
 typedef struct gX_RendererGFX gX_RendererGFX;
+
+//ai: GX-I210 — one shared material-override child table for the preset and
+//    sidecar loaders. Keep the count checked at the definition.
+#define GX_MATERIAL_OVERRIDE_FIELD_COUNT 12
+extern gX_SchemaField gX_materialOverrideFields[GX_MATERIAL_OVERRIDE_FIELD_COUNT];
 
 //opencode: offset-based schema preset save/load — new API
 gX_I32 gX_RendererGFX_Preset_Save_New(gX_RendererGFX *gfx, const gX_I8 *path);

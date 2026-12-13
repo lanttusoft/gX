@@ -2441,7 +2441,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.edgeFadeLoc = gX_Shader_GetLocation(sh, "edgeFade");
             gfx->ssr.maxBouncesLoc = gX_Shader_GetLocation(sh, "maxBounces");
             gfx->ssr.selfDepthFollowLoc = gX_Shader_GetLocation(sh, "selfDepthFollow");
+#ifndef GX_LEAN_RELEASE
             gfx->ssr.secondaryLegacyLoc = gX_Shader_GetLocation(sh, "secondaryLegacy");
+#endif
             gfx->ssr.bounceAttenLoc = gX_Shader_GetLocation(sh, "bounceAtten");
             ssrLocsCached = true;
             gfx->ssr.shader.locsStale = false;

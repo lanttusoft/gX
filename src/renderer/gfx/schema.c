@@ -114,7 +114,7 @@ static gX_I32 gfx_material_override_add(gX_I0 *base)
 }
 
 //opencode: material names identify override targets; remaining override values are sparse.
-static gX_SchemaField gfx_material_override_fields[] = {
+gX_SchemaField gX_materialOverrideFields[GX_MATERIAL_OVERRIDE_FIELD_COUNT] = {
     GX_SCHEMA_REQUIRED_STRING("material", gX_RendererGFX_MaterialOverride, material),
     GX_SCHEMA_SPARSE_COLOR("emissiveColor", gX_RendererGFX_MaterialOverride, emissiveColor),
     GX_SCHEMA_SPARSE_F32("emissive", gX_RendererGFX_MaterialOverride, emissive),
@@ -129,6 +129,8 @@ static gX_SchemaField gfx_material_override_fields[] = {
     GX_SCHEMA_SPARSE_STRING("terrainDetailMap", gX_RendererGFX_MaterialOverride, terrainDetailMap),
     GX_SCHEMA_SPARSE_F32("terrainDetailScale", gX_RendererGFX_MaterialOverride, terrainDetailScale),
 };
+_Static_assert(sizeof(gX_materialOverrideFields) / sizeof(gX_materialOverrideFields[0])
+    == GX_MATERIAL_OVERRIDE_FIELD_COUNT, "material override field count");
 
 // ---------------------------------------------------------------------------
 // Heap callbacks — lights
@@ -585,8 +587,8 @@ static gX_SchemaField gfx_model_params_fields[] = {
     //   resolve at Model_Load (runtime IDs are never serialized).
     GX_SCHEMA_HEAP("materialOverrides", gX_RendererGFX_Model_Parameters, materialOverrides,
         gfx_material_override_count, gfx_material_override_at, gfx_material_override_add,
-        gfx_material_override_fields,
-        (gX_U32)(sizeof(gfx_material_override_fields) / sizeof(gfx_material_override_fields[0]))),
+        gX_materialOverrideFields,
+        GX_MATERIAL_OVERRIDE_FIELD_COUNT),
 };
 
 // ---------------------------------------------------------------------------
