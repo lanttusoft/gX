@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 import io
 import json
 from pathlib import Path
+import re
 import stat
 import tempfile
 import unittest
@@ -222,6 +223,31 @@ def make_feedback(directory, session="S1", signed=True):
     path = Path(directory) / f"{session}-feedback.md"
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def make_feedback_v2(directory, session="S1", attempt=1, signed=True):
+    directory = Path(directory)
+    main = directory / f"{session}-{attempt:02d}.md"
+    if not main.exists():
+        main = make_form(directory, session=session, attempt=attempt)
+    out = directory / f"{session}-{attempt:02d}-feedback.md"
+    args = SimpleNamespace(
+        matrix=MATRIX["_path"], root=Path(directory) / "repo",
+        from_form=main, session=None, owner=None, role=None, campaign=None,
+        out=out, json=False)
+    with mock.patch.object(dogfood, "utc_now", return_value=GENERATED), \
+            mock.patch.object(dogfood, "collect_identity",
+                              return_value=IDENTITY):
+        quiet(dogfood.feedback_new_command, args)
+    text = out.read_text(encoding="utf-8")
+    text = re.sub(r"(?m)^Answer:$",
+                  "Answer: Concrete feedback for this question.", text)
+    if signed:
+        text = text.replace('signed_by: ""', f'signed_by: "{OWNER}"')
+        text = text.replace('signed_utc: ""',
+                            'signed_utc: "2026-12-13T14:20:00Z"')
+    out.write_text(text, encoding="utf-8")
+    return out
 
 
 def valid_feedback():
@@ -511,17 +537,22 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(result["status"], "VALID", result["errors"])
 
     def test_feedback_new_writes_private_form(self):
-        out = Path(self.temp.name) / "S1-feedback.md"
+        main = make_form(self.temp.name, session="S1")
+        out = Path(self.temp.name) / "S1-01-feedback.md"
         args = SimpleNamespace(
             matrix=MATRIX["_path"], root=Path(self.temp.name) / "repo",
-            session="S1", owner=OWNER, role="owner", campaign="c1",
-            out=out, binary="build/gX_build", json=False)
+            from_form=main, session=None, owner=None, role=None,
+            campaign=None, out=out, json=False)
         with mock.patch.object(dogfood, "collect_identity",
                                return_value=IDENTITY):
             quiet(dogfood.feedback_new_command, args)
         self.assertTrue(out.is_file())
         self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
-        self.assertIn("## A1 \u2014 First run", out.read_text(encoding="utf-8"))
+        text = out.read_text(encoding="utf-8")
+        self.assertIn("feedback_schema: 2", text)
+        self.assertIn("## Q1 \u2014", text)
+        self.assertIn("## Q2 \u2014", text)
+        self.assertNotIn("## A1", text)
 
     def test_resolved_node_cannot_have_child(self):
         path = make_feedback(self.temp.name)
@@ -589,6 +620,54 @@ class FeedbackTests(unittest.TestCase):
             result = dogfood.validate_feedback_form(
                 path, MATRIX, root="/tmp/opencode")
         self.assertEqual(result["status"], "STALE")
+
+    def test_v2_filled_feedback_has_two_questions(self):
+        path = make_feedback_v2(self.temp.name)
+        result = self.validate(path)
+        self.assertEqual(result["status"], "VALID", result["errors"])
+        self.assertEqual([node["id"] for node in result["nodes"]],
+                         ["Q1", "Q2"])
+        self.assertEqual(result["attempt"], 1)
+        self.assertEqual(len(result["main_sha256"]), 64)
+
+    def test_v2_vague_node_needs_child(self):
+        path = make_feedback_v2(self.temp.name)
+        text = path.read_text(encoding="utf-8")
+        text = text.replace(
+            "Answer: Concrete feedback for this question.",
+            "Answer: Concrete feedback for this question.\nStatus: vague", 1)
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "INCOMPLETE")
+        self.assertTrue(any("needs a child question" in error
+                            for error in result["errors"]))
+
+    def test_v2_resolved_root_cannot_have_child(self):
+        path = make_feedback_v2(self.temp.name)
+        text = path.read_text(encoding="utf-8")
+        text = text.replace(
+            "Answer: Concrete feedback for this question.\n\n## Q2",
+            "Answer: Concrete feedback for this question.\n\n"
+            "### Q1.1 — What did you expect instead?\n"
+            "Answer: A clearer destination.\nStatus: resolved\n\n## Q2", 1)
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "INVALID")
+        self.assertTrue(any("resolved node has child questions" in error
+                            for error in result["errors"]))
+
+    def test_v2_child_resolves_vague_root(self):
+        path = make_feedback_v2(self.temp.name)
+        text = path.read_text(encoding="utf-8")
+        text = text.replace(
+            "Answer: Concrete feedback for this question.\n\n## Q2",
+            "Answer: Concrete feedback for this question.\nStatus: vague\n\n"
+            "### Q1.1 — What did you expect instead?\n"
+            "Answer: A clearer destination.\nStatus: resolved\n\n## Q2", 1)
+        path.write_text(text, encoding="utf-8")
+        result = self.validate(path)
+        self.assertEqual(result["status"], "VALID", result["errors"])
+        self.assertIn("Q1.1", [node["id"] for node in result["nodes"]])
 
 
 class SummaryTests(unittest.TestCase):
@@ -660,6 +739,48 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(len(result["feedback"]), 5)
         for session in dogfood.SESSIONS:
             self.assertEqual(result["feedback"][session]["status"], "VALID")
+
+    def test_v2_feedback_binds_to_credited_attempt(self):
+        for session in dogfood.SESSIONS:
+            make_form(self.directory, session=session)
+            make_feedback_v2(self.directory, session=session)
+        result = self.summary()
+        self.assertEqual(len(result["feedback"]), 5)
+        for session in dogfood.SESSIONS:
+            self.assertEqual(result["feedback"][session]["status"], "VALID")
+            self.assertEqual(result["feedback"][session]["attempt"], 1)
+        self.assertEqual(len(result["packet"]["feedback"]), 5)
+        review = write_review(Path(self.temp.name) / "review.json", result,
+                              signed="2026-12-13T15:00:00Z")
+        attested = self.summary(review=review)
+        self.assertEqual(attested["status"], "GATE1_ATTESTED",
+                         attested.get("review_errors"))
+
+    def test_v2_feedback_main_hash_mismatch_is_invalid(self):
+        for session in dogfood.SESSIONS:
+            make_form(self.directory, session=session)
+            make_feedback_v2(self.directory, session=session)
+        feedback = self.directory / "S1-01-feedback.md"
+        text = feedback.read_text(encoding="utf-8")
+        text = set_front_matter(text, main_sha256="f" * 64)
+        feedback.write_text(text, encoding="utf-8")
+        result = self.summary()
+        self.assertEqual(result["status"], "HOLD")
+        self.assertTrue(any("feedback binding" in item
+                            for item in result["invalid"]))
+        self.assertEqual(result["feedback"]["S1"]["status"], "INVALID")
+
+    def test_v2_duplicate_feedback_tree_is_invalid(self):
+        for session in dogfood.SESSIONS:
+            make_form(self.directory, session=session)
+            make_feedback_v2(self.directory, session=session)
+        source = self.directory / "S1-01-feedback.md"
+        duplicate = self.directory / "S1-copy-feedback.md"
+        duplicate.write_bytes(source.read_bytes())
+        result = self.summary()
+        self.assertEqual(result["status"], "HOLD")
+        self.assertTrue(any("duplicate feedback tree" in item
+                            for item in result["invalid"]))
 
     def test_proxy_form_gives_no_credit(self):
         for session in dogfood.SESSIONS[:-1]:
@@ -788,6 +909,20 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result["status"], "READY_FOR_OWNER_REVIEW")
         self.assertTrue(any("packet" in item
                             for item in result.get("review_errors", [])))
+
+    def test_report_rejects_output_inside_campaign(self):
+        directory = Path(self.temp.name) / "campaign"
+        directory.mkdir()
+        for session in dogfood.SESSIONS:
+            make_form(directory, session=session)
+        args = SimpleNamespace(
+            matrix=MATRIX["_path"], root=Path(self.temp.name) / "repo",
+            dir=directory, owner=OWNER, review=None,
+            out=directory / "report.md", force=False, json=False)
+        with mock.patch.object(dogfood, "collect_identity",
+                               return_value=IDENTITY), \
+                self.assertRaises(dogfood.DogfoodError):
+            dogfood.report_command(args)
 
     def test_report_renders_feedback_and_findings(self):
         directory = Path(self.temp.name) / "campaign"

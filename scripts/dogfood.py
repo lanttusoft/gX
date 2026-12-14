@@ -3,10 +3,11 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
-#ai: GX-I211 owner dogfooding standard v1 — generated forms, strict private
-#   validation, campaign summary and the gold/RC gate-1 bridge. The release
-#   matrix is untouched; this tool never launches the engine or issues a
-#   certificate.
+#ai: GX-I211 owner dogfooding standard — generated forms, strict private
+#   validation, campaign summary and the gold/RC gate-1 bridge. v2 feedback
+#   uses two exit questions bound to a signed main form's attempt/hash; v1
+#   feedback remains readable for historical campaigns. The release matrix is
+#   untouched; this tool never launches the engine or issues a certificate.
 """Generate and validate private owner dogfooding forms.
 
 The source of truth is ``scripts/dogfood_matrix.toml``. Forms are Markdown
@@ -83,6 +84,41 @@ FEEDBACK_FRONT_MATTER_FIELDS = (
 )
 FEEDBACK_HEADING_RE = re.compile(
     r"^(#{2,}) ([A-Z][0-9]+(?:\.[0-9]+)*) \u2014 (.+)$")
+
+#ai: X2/dogfood v2 — two exit questions per session instead of replaying every
+#   main-form step. The main form keeps the objective evidence; feedback asks
+#   only what the owner had to guess/feel and which cue to keep or change.
+FEEDBACK_SCHEMA_VERSION = 2
+FEEDBACK_QUESTIONS = {
+    "S1": (
+        "What, if anything, made you hesitate before leaving a scene?",
+        "Which single cue would you keep or change for a first-time visitor?",
+    ),
+    "S2": (
+        "Which setting, if any, left you guessing when it would take effect?",
+        "Which one piece of feedback would most help you trust a settings change?",
+    ),
+    "S3": (
+        "At which decision, if any, were you unsure what work you might lose?",
+        "Which one cue would you keep or change to make editing feel safer?",
+    ),
+    "S4": (
+        "Where, if anywhere, did you lose track of what you were editing?",
+        "Which one cue would best distinguish the working copy from the original?",
+    ),
+    "S5": (
+        "When, if ever, were you unsure which state you would return to?",
+        "Which one signal would you rely on most before resuming a cartridge?",
+    ),
+}
+FEEDBACK_V2_FRONT_MATTER_FIELDS = (
+    "schema", "policy", "feedback_schema", "matrix_sha256", "campaign",
+    "session", "attempt", "owner", "role", "assistance",
+    "assistance_detail", "commit", "tree", "binary", "binary_sha256",
+    "main_sha256", "generated_utc", "signed_by", "signed_utc",
+)
+FEEDBACK_V2_HEADING_RE = re.compile(
+    r"^(#{2,}) (Q[12](?:\.[0-9]+)*) \u2014 (.+)$")
 
 
 class DogfoodError(Exception):
@@ -579,6 +615,332 @@ def parse_feedback_body(body, matrix, session_id):
     return raw_nodes
 
 
+def feedback_questions(session_id):
+    try:
+        return FEEDBACK_QUESTIONS[session_id]
+    except KeyError as error:
+        raise DogfoodError(f"unknown feedback session: {session_id}") from error
+
+
+def render_feedback_form_v2(matrix, session_id, owner, role, identity,
+                            campaign, attempt, main_sha256, generated,
+                            matrix_sha, binary):
+    session = session_by_id(matrix, session_id)
+    questions = feedback_questions(session_id)
+    values = {
+        "schema": SCHEMA_VERSION,
+        "policy": POLICY,
+        "feedback_schema": FEEDBACK_SCHEMA_VERSION,
+        "matrix_sha256": matrix_sha,
+        "campaign": campaign,
+        "session": session_id,
+        "attempt": attempt,
+        "owner": owner,
+        "role": role,
+        "assistance": "none",
+        "assistance_detail": "none",
+        "commit": identity["commit"],
+        "tree": identity["tree"],
+        "binary": identity["binary"],
+        "binary_sha256": identity["binary_sha256"],
+        "main_sha256": main_sha256,
+        "generated_utc": format_utc(generated),
+        "signed_by": "",
+        "signed_utc": "",
+    }
+    lines = [render_front_matter(values, FEEDBACK_V2_FRONT_MATTER_FIELDS), ""]
+    lines.append(f"# {session_id} feedback \u2014 {session['title']}")
+    lines.append("")
+    lines.append(f"Read-only binding: campaign {campaign}; owner {owner}; "
+                 f"attempt {attempt}; main SHA-256 {main_sha256}.")
+    lines.append("")
+    lines.append("<!-- Two exit questions. Keep the objective evidence on the")
+    lines.append("     main form; answer only what the form cannot record.")
+    lines.append("     A clear answer needs no Status. If an answer is vague,")
+    lines.append("     unresolved or indeterminate, add Status and one child")
+    lines.append("     question under it, for example:")
+    lines.append("     Status: vague")
+    lines.append("     ### Q1.1 \u2014 What did you expect instead?")
+    lines.append("     Answer:")
+    lines.append("     A resolved node must not have child questions. -->")
+    lines.append("")
+    for index, question in enumerate(questions, 1):
+        lines.append(f"## Q{index} \u2014 {question}")
+        lines.append("Answer:")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def parse_feedback_body_v2(body, session_id):
+    questions = feedback_questions(session_id)
+    text = strip_html_comments(body)
+    lines = text.splitlines()
+    raw_nodes = []
+    current = None
+    current_lines = []
+
+    def finish():
+        nonlocal current, current_lines
+        if current is None:
+            return
+        fields = {}
+        field = None
+        for raw in current_lines:
+            stripped = raw.strip()
+            if not stripped:
+                continue
+            match = FIELD_RE.match(stripped)
+            if match and match.group(1) in ("Rating", "Answer", "Status"):
+                field = match.group(1)
+                fields[field] = match.group(2).strip()
+                continue
+            if field:
+                fields[field] = (fields[field] + " " + stripped).strip()
+                continue
+            raise DogfoodError(
+                f"{current['id']}: unexpected feedback text: {stripped!r}")
+        current["fields"] = fields
+        raw_nodes.append(current)
+        current = None
+        current_lines = []
+
+    for line in lines:
+        match = FEEDBACK_V2_HEADING_RE.match(line.rstrip())
+        if match:
+            finish()
+            current = {"id": match.group(2), "level": len(match.group(1)),
+                       "question": match.group(3).strip()}
+            current_lines = []
+            continue
+        if current is not None:
+            current_lines.append(line)
+    finish()
+    if not raw_nodes:
+        raise DogfoodError("feedback has no questions")
+
+    roots = []
+    stack = []
+    for node in raw_nodes:
+        node_id = node["id"]
+        level = node["level"]
+        while stack and stack[-1]["level"] >= level:
+            stack.pop()
+        if level == 2:
+            if node_id not in ("Q1", "Q2"):
+                raise DogfoodError(
+                    f"{node_id}: feedback roots must be Q1 and Q2")
+            index = int(node_id[1]) - 1
+            if node["question"] != questions[index]:
+                raise DogfoodError(
+                    f"{node_id}: generated feedback question was edited")
+            node["parent"] = None
+            node["children"] = []
+            roots.append(node)
+            stack = [node]
+        else:
+            if not stack or stack[-1]["level"] != level - 1:
+                raise DogfoodError(
+                    f"{node_id}: child must be one heading level below "
+                    f"its parent")
+            parent = stack[-1]
+            prefix = parent["id"] + "."
+            if not node_id.startswith(prefix):
+                raise DogfoodError(
+                    f"{node_id}: child id must extend {parent['id']}")
+            tail = node_id[len(prefix):]
+            if not tail.isdigit():
+                raise DogfoodError(
+                    f"{node_id}: child id must end in digits")
+            if not node["question"]:
+                raise DogfoodError(f"{node_id}: child question is empty")
+            node["parent"] = parent["id"]
+            node["children"] = []
+            parent["children"].append(node)
+            stack.append(node)
+    if [node["id"] for node in roots] != ["Q1", "Q2"]:
+        raise DogfoodError("feedback questions must be exactly Q1 then Q2")
+    for node in raw_nodes:
+        fields = node["fields"]
+        rating = fields.get("Rating", "").strip()
+        if rating:
+            try:
+                value = int(rating)
+            except ValueError as error:
+                raise DogfoodError(
+                    f"{node['id']}: Rating must be 1-5") from error
+            if not 1 <= value <= 5:
+                raise DogfoodError(f"{node['id']}: Rating must be 1-5")
+            node["rating"] = value
+        else:
+            node["rating"] = None
+        status = fields.get("Status", "").strip().lower() or "resolved"
+        if status not in FEEDBACK_STATUSES:
+            raise DogfoodError(
+                f"{node['id']}: Status must be resolved/vague/unresolved/"
+                f"indeterminate")
+        node["status"] = status
+        node["answer"] = fields.get("Answer", "").strip()
+    return raw_nodes
+
+
+def validate_feedback_form_v2(path, matrix, root=ROOT, historical=False):
+    path = Path(path)
+    result = {
+        "path": str(path),
+        "sha256": "",
+        "session": "",
+        "owner": "",
+        "role": "",
+        "attempt": None,
+        "main_sha256": "",
+        "status": "INVALID",
+        "errors": [],
+        "warnings": [],
+        "nodes": [],
+        "values": {},
+    }
+    try:
+        raw = path.read_bytes()
+        result["sha256"] = sha256_bytes(raw)
+        text = raw.decode("utf-8")
+        values, body = parse_front_matter(text)
+    except (OSError, UnicodeDecodeError, DogfoodError) as error:
+        result["errors"].append(str(error))
+        return result
+    result["values"] = values
+    result["session"] = values.get("session", "")
+    result["owner"] = values.get("owner", "")
+    result["role"] = values.get("role", "")
+    result["attempt"] = values.get("attempt")
+    result["main_sha256"] = values.get("main_sha256", "")
+
+    def fail(message):
+        result["errors"].append(message)
+
+    unknown = sorted(set(values) - set(FEEDBACK_V2_FRONT_MATTER_FIELDS))
+    if unknown:
+        fail(f"unknown feedback front-matter keys: {', '.join(unknown)}")
+    for field in FEEDBACK_V2_FRONT_MATTER_FIELDS:
+        if field not in values:
+            fail(f"missing feedback front-matter key: {field}")
+    if result["errors"]:
+        return result
+    if values["schema"] != SCHEMA_VERSION:
+        fail(f"feedback schema must be {SCHEMA_VERSION}")
+    if values["policy"] != POLICY:
+        fail(f"feedback policy must be {POLICY}")
+    if values["feedback_schema"] != FEEDBACK_SCHEMA_VERSION:
+        fail(f"feedback_schema must be {FEEDBACK_SCHEMA_VERSION}")
+    if not isinstance(values["matrix_sha256"], str) or not SHA_RE.match(
+            values["matrix_sha256"]):
+        fail("feedback matrix_sha256 must be a lowercase SHA-256")
+    if values["matrix_sha256"] != matrix_digest(matrix["_path"]):
+        fail("feedback matrix_sha256 does not match the current matrix")
+    if not isinstance(values["campaign"], str) or not SLUG_RE.match(
+            values["campaign"]):
+        fail("feedback campaign must be a short slug")
+    if values["session"] not in SESSIONS:
+        fail("feedback session must be S1-S5")
+        return result
+    if not isinstance(values["attempt"], int) or isinstance(
+            values["attempt"], bool) or values["attempt"] <= 0:
+        fail("feedback attempt must be a positive integer")
+    if not isinstance(values["owner"], str) or not SLUG_RE.match(
+            values["owner"]):
+        fail("feedback owner must be a short alias")
+    if values["role"] not in ROLES:
+        fail(f"feedback role must be one of {', '.join(ROLES)}")
+    if values["assistance"] not in ASSISTANCE:
+        fail(f"feedback assistance must be one of {', '.join(ASSISTANCE)}")
+    if not isinstance(values["assistance_detail"], str) or not values[
+            "assistance_detail"].strip():
+        fail("feedback assistance_detail must be nonempty")
+    if not isinstance(values["commit"], str) or not GIT_RE.match(
+            values["commit"]):
+        fail("feedback commit must be a full Git object id")
+    if not isinstance(values["tree"], str) or not GIT_RE.match(values["tree"]):
+        fail("feedback tree must be a full Git object id")
+    if not isinstance(values["binary"], str) or not values["binary"].strip():
+        fail("feedback binary must be a relative path")
+    if not isinstance(values["binary_sha256"], str) or not SHA_RE.match(
+            values["binary_sha256"]):
+        fail("feedback binary_sha256 must be a lowercase SHA-256")
+    if not isinstance(values["main_sha256"], str) or not SHA_RE.match(
+            values["main_sha256"]):
+        fail("feedback main_sha256 must be a lowercase SHA-256")
+    for field in ("generated_utc", "signed_by", "signed_utc"):
+        if not isinstance(values[field], str):
+            fail(f"feedback {field} must be a string")
+    if result["errors"]:
+        return result
+
+    try:
+        nodes = parse_feedback_body_v2(body, values["session"])
+    except DogfoodError as error:
+        fail(str(error))
+        return result
+    result["nodes"] = nodes
+    incomplete = False
+    for node in nodes:
+        if not node["answer"]:
+            incomplete = True
+            fail(f"{node['id']}: answer is empty")
+        if node["status"] == "resolved" and node["children"]:
+            fail(f"{node['id']}: resolved node has child questions; mark it "
+                 f"vague/unresolved/indeterminate or remove the children")
+        if node["status"] != "resolved" and not node["children"]:
+            incomplete = True
+            fail(f"{node['id']}: {node['status']} answer needs a child "
+                 f"question or must be resolved")
+    if values["role"] != "owner" or values["assistance"] in (
+            "assisted-drive", "proxy"):
+        incomplete = True
+        fail("feedback must be owner-driven; proxy/assisted-drive does not "
+             "satisfy the review")
+    if values["signed_by"] != values["owner"]:
+        incomplete = True
+        fail("feedback signed_by must equal owner")
+    if not values["signed_utc"]:
+        incomplete = True
+        fail("feedback signed_utc is required")
+    else:
+        try:
+            generated = parse_utc(values["generated_utc"], "generated_utc")
+            signed = parse_utc(values["signed_utc"], "signed_utc")
+            if signed < generated:
+                incomplete = True
+                fail("feedback signed_utc predates generated_utc")
+        except DogfoodError as error:
+            fail(str(error))
+    if historical:
+        result["status"] = "INVALID" if result["errors"] else (
+            "INCOMPLETE" if incomplete else "VALID")
+        return result
+    try:
+        live = collect_identity(root, values["binary"])
+    except DogfoodError as error:
+        result["status"] = "STALE"
+        result["errors"].append(str(error))
+        return result
+    if live["commit"] != values["commit"]:
+        result["status"] = "STALE"
+        fail(f"feedback commit mismatch: form {values['commit'][:12]} vs "
+             f"HEAD {live['commit'][:12]}")
+    if live["tree"] != values["tree"]:
+        result["status"] = "STALE"
+        fail("feedback tree mismatch")
+    if live["binary_sha256"] != values["binary_sha256"]:
+        result["status"] = "STALE"
+        fail("feedback binary SHA-256 mismatch")
+    if result["status"] == "STALE":
+        return result
+    if result["errors"]:
+        result["status"] = "INCOMPLETE" if incomplete else "INVALID"
+        return result
+    result["status"] = "INCOMPLETE" if incomplete else "VALID"
+    return result
+
+
 def validate_feedback_form(path, matrix, root=ROOT, historical=False):
     path = Path(path)
     result = {
@@ -601,6 +963,9 @@ def validate_feedback_form(path, matrix, root=ROOT, historical=False):
     except (OSError, UnicodeDecodeError, DogfoodError) as error:
         result["errors"].append(str(error))
         return result
+    if values.get("feedback_schema") == FEEDBACK_SCHEMA_VERSION:
+        return validate_feedback_form_v2(path, matrix, root=root,
+                                         historical=historical)
     result["values"] = values
     result["session"] = values.get("session", "")
     result["owner"] = values.get("owner", "")
@@ -728,38 +1093,79 @@ def validate_feedback_form(path, matrix, root=ROOT, historical=False):
 
 def feedback_new_command(args):
     matrix = load_matrix(args.matrix)
-    if args.session not in SESSIONS:
-        raise DogfoodError(f"--session must be one of {', '.join(SESSIONS)}")
-    if args.role not in ROLES:
-        raise DogfoodError(f"--role must be one of {', '.join(ROLES)}")
-    if not SLUG_RE.match(args.owner):
-        raise DogfoodError("--owner must be a short alias")
-    identity = collect_identity(args.root, args.binary)
-    campaign = args.campaign or campaign_id(identity)
-    if not SLUG_RE.match(campaign):
-        raise DogfoodError("--campaign must be a short slug")
+    if not args.from_form:
+        raise DogfoodError(
+            "feedback new requires --from-form <signed main form>")
+    main_path = Path(args.from_form)
+    if not main_path.is_file():
+        raise DogfoodError(f"main form missing: {main_path}")
+    try:
+        main_values, _ = parse_front_matter(
+            main_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, DogfoodError) as error:
+        raise DogfoodError(f"main form unreadable: {error}") from error
+    required = ("campaign", "session", "attempt", "owner", "role", "commit",
+                "tree", "binary", "binary_sha256")
+    missing = [field for field in required if field not in main_values]
+    if missing:
+        raise DogfoodError(
+            f"main form is missing: {', '.join(missing)}")
+    session = main_values["session"]
+    if session not in SESSIONS:
+        raise DogfoodError("main form session must be S1-S5")
+    owner = main_values["owner"]
+    role = main_values["role"]
+    campaign = main_values["campaign"]
+    attempt = main_values["attempt"]
+    if not isinstance(owner, str) or not SLUG_RE.match(owner):
+        raise DogfoodError("main form owner must be a short alias")
+    if role not in ROLES:
+        raise DogfoodError(f"main form role must be one of {', '.join(ROLES)}")
+    if not isinstance(campaign, str) or not SLUG_RE.match(campaign):
+        raise DogfoodError("main form campaign must be a short slug")
+    if not isinstance(attempt, int) or isinstance(attempt, bool) or attempt <= 0:
+        raise DogfoodError("main form attempt must be a positive integer")
+    if main_values.get("signed_by") != owner or not main_values.get(
+            "signed_utc"):
+        raise DogfoodError("main form must be signed before feedback")
+    if args.session and args.session != session:
+        raise DogfoodError("--session does not match the main form")
+    if args.owner and args.owner != owner:
+        raise DogfoodError("--owner does not match the main form")
+    if args.role and args.role != role:
+        raise DogfoodError("--role does not match the main form")
+    if args.campaign and args.campaign != campaign:
+        raise DogfoodError("--campaign does not match the main form")
+    live = collect_identity(args.root, main_values["binary"])
+    for key in ("commit", "tree", "binary_sha256"):
+        if live[key] != main_values[key]:
+            raise DogfoodError(
+                f"main form {key} does not match the current checkout/binary")
+    main_sha256 = sha256_file(main_path)
     generated = utc_now()
-    text = render_feedback_form(
-        matrix, args.session, args.owner, args.role, identity, campaign,
-        generated, matrix_digest(args.matrix), args.binary)
+    text = render_feedback_form_v2(
+        matrix, session, owner, role, live, campaign, attempt, main_sha256,
+        generated, matrix_digest(args.matrix), main_values["binary"])
     if args.out:
         out = check_output_path(args.root, args.out, explicit=True)
     else:
         out = check_output_path(
             args.root,
             Path("certificates") / "dogfood" / campaign /
-            f"{args.session}-feedback.md",
+            f"{session}-{attempt:02d}-feedback.md",
             explicit=True)
     written = exclusive_write(out, text)
     print(f"DOGFOOD FEEDBACK: wrote {written}")
-    print(f"DOGFOOD FEEDBACK: session {args.session}, campaign {campaign}")
-    print("DOGFOOD FEEDBACK: answer the seeded questions; add a child only "
-          "when the answer is vague/unresolved/indeterminate.")
+    print(f"DOGFOOD FEEDBACK: {session} attempt {attempt}, campaign {campaign}")
+    print("DOGFOOD FEEDBACK: answer Q1/Q2; add one child only when an answer "
+          "is vague/unresolved/indeterminate.")
     if args.json:
         print(json.dumps({
             "path": str(written),
             "campaign": campaign,
-            "session": args.session,
+            "session": session,
+            "attempt": attempt,
+            "main_sha256": main_sha256,
             "matrix_sha256": matrix_digest(args.matrix),
         }, indent=2, sort_keys=True))
     return 0
@@ -1544,7 +1950,8 @@ def validate_form(path, matrix, root=ROOT, historical=False):
     return result
 
 
-def canonical_packet(forms, matrix_sha, campaign, commit, tree, binary_sha):
+def canonical_packet(forms, matrix_sha, campaign, commit, tree, binary_sha,
+                     feedback=None):
     entries = []
     for result in sorted(forms, key=lambda item: (
             item["values"].get("session", ""),
@@ -1564,6 +1971,12 @@ def canonical_packet(forms, matrix_sha, campaign, commit, tree, binary_sha):
         "binary_sha256": binary_sha,
         "forms": entries,
     }
+    #ai: v2 feedback bytes are part of the packet digest; v1 packets keep
+    #   their historical main-only digest.
+    if feedback:
+        payload["feedback"] = sorted(
+            feedback, key=lambda item: (
+                item["session"], item["attempt"], item["sha256"]))
     encoded = json.dumps(payload, sort_keys=True,
                          separators=(",", ":")).encode("utf-8")
     return sha256_bytes(encoded), payload
@@ -1615,6 +2028,16 @@ def summarize(directory, matrix, root=ROOT, owner="", review_path=None,
     if len(identities) != 1:
         summary["status"] = "HOLD"
         summary["invalid"].append("mixed commit/tree/binary identity")
+    campaigns = {item["values"].get("campaign")
+                 for item in identity_forms}
+    if len(campaigns) != 1:
+        summary["invalid"].append("mixed campaign identity")
+    form_by_key = {}
+    for item in results:
+        session = item["values"].get("session")
+        attempt = item["values"].get("attempt")
+        if session in SESSIONS and isinstance(attempt, int):
+            form_by_key[(session, attempt)] = item
     by_session = {session: [] for session in SESSIONS}
     latest_seen = {}
     seen_attempts = set()
@@ -1668,17 +2091,91 @@ def summarize(directory, matrix, root=ROOT, owner="", review_path=None,
     for session in summary["failed"]:
         if session in summary["missing"]:
             summary["missing"].remove(session)
+    credited_owners = set()
+    for session in summary["credited"]:
+        attempt = int(summary["credited"][session].rsplit("-", 1)[1])
+        form = form_by_key.get((session, attempt))
+        if form:
+            credited_owners.add(form["values"].get("owner"))
+    if len(credited_owners) > 1:
+        summary["invalid"].append("credited forms have mixed owners")
     for finding in summary["findings"]:
         summary["severity_counts"][finding["severity"]] += 1
         summary["disposition_counts"][finding["disposition"]] += 1
-    feedback = {}
+    feedback_by_session = {}
+    v2_by_key = {}
+    v1_by_session = {}
+    v2_entries = []
     for path in sorted(directory.glob("*-feedback.md")):
         result = validate_feedback_form(path, matrix, root=root,
                                         historical=historical)
         session = result.get("session")
-        if session in SESSIONS:
-            feedback[session] = result
-    summary["feedback"] = feedback
+        if session not in SESSIONS:
+            continue
+        if result["values"].get("feedback_schema") == FEEDBACK_SCHEMA_VERSION:
+            key = (session, result.get("attempt"))
+            if key in v2_by_key:
+                for duplicate in (v2_by_key[key], result):
+                    duplicate["status"] = "INVALID"
+                    duplicate["errors"].append(
+                        "duplicate feedback tree for session/attempt")
+                summary["invalid"].append(
+                    f"{Path(result['path']).name}: duplicate feedback tree")
+                continue
+            v2_by_key[key] = result
+            form = form_by_key.get(key)
+            binding_errors = []
+            if not form:
+                binding_errors.append("feedback has no matching main attempt")
+            else:
+                if result.get("main_sha256") != form["sha256"]:
+                    binding_errors.append(
+                        "feedback main_sha256 does not match the main form")
+                for field in ("owner", "campaign", "role", "commit", "tree",
+                              "binary", "binary_sha256"):
+                    if result["values"].get(field) != form["values"].get(field):
+                        binding_errors.append(
+                            f"feedback {field} does not match the main form")
+            if binding_errors:
+                result["status"] = "INVALID"
+                result["errors"].extend(binding_errors)
+                summary["invalid"].append(
+                    f"{Path(result['path']).name}: feedback binding")
+            v2_entries.append({
+                "session": session,
+                "attempt": result.get("attempt") or 0,
+                "sha256": result["sha256"],
+                "main_sha256": result.get("main_sha256", ""),
+            })
+        else:
+            if session in v1_by_session:
+                for duplicate in (v1_by_session[session], result):
+                    duplicate["status"] = "INVALID"
+                    duplicate["errors"].append(
+                        "duplicate v1 feedback tree for session")
+                summary["invalid"].append(
+                    f"{Path(result['path']).name}: duplicate feedback tree")
+                continue
+            v1_by_session[session] = result
+    for session in SESSIONS:
+        if session in v1_by_session and any(
+                key[0] == session for key in v2_by_key):
+            summary["invalid"].append(
+                f"{session}: mixed v1/v2 feedback trees")
+        credited = summary["credited"].get(session)
+        chosen = None
+        if credited:
+            attempt = int(credited.rsplit("-", 1)[1])
+            chosen = v2_by_key.get((session, attempt))
+        if chosen is None:
+            keys = sorted(key for key in v2_by_key if key[0] == session)
+            if keys:
+                chosen = v2_by_key[keys[-1]]
+        if chosen is None:
+            chosen = v1_by_session.get(session)
+        if chosen:
+            feedback_by_session[session] = chosen
+    summary["feedback"] = feedback_by_session
     unresolved = []
     for finding in summary["findings"]:
         if finding["disposition"] == "open":
@@ -1691,7 +2188,8 @@ def summarize(directory, matrix, root=ROOT, owner="", review_path=None,
     summary["unresolved"] = sorted(set(unresolved))
     summary["packet_sha256"], summary["packet"] = canonical_packet(
         results, matrix_digest(matrix["_path"]), summary["campaign"],
-        summary["commit"], summary["tree"], summary["binary_sha256"])
+        summary["commit"], summary["tree"], summary["binary_sha256"],
+        feedback=v2_entries)
     ready = (
         len(summary["credited"]) == len(SESSIONS)
         and not summary["missing"]
@@ -1769,6 +2267,46 @@ def check_review(path, summary, owner=""):
         errors.append("review decision is not PASS")
     if owner and data["owner"] != owner:
         errors.append("review owner does not match --owner")
+    credited_forms = {}
+    for session in SESSIONS:
+        credited = summary["credited"].get(session)
+        if not credited:
+            continue
+        try:
+            attempt = int(credited.rsplit("-", 1)[1])
+        except (ValueError, IndexError):
+            errors.append(f"credited attempt is malformed for {session}")
+            continue
+        form = next((item for item in summary["forms"]
+                     if item["values"].get("session") == session
+                     and item["values"].get("attempt") == attempt), None)
+        if not form:
+            errors.append(f"credited form is missing for {session}")
+            continue
+        credited_forms[session] = form
+        if form["values"].get("owner") != data["owner"]:
+            errors.append(
+                f"credited form owner does not match review for {session}")
+        if form["values"].get("campaign") != summary["campaign"]:
+            errors.append(
+                f"credited form campaign does not match summary for {session}")
+        feedback = summary["feedback"].get(session)
+        if (feedback and feedback["values"].get("feedback_schema")
+                == FEEDBACK_SCHEMA_VERSION):
+            values = feedback["values"]
+            if values.get("attempt") != attempt:
+                errors.append(
+                    f"feedback attempt does not match credit for {session}")
+            if values.get("main_sha256") != form["sha256"]:
+                errors.append(
+                    f"feedback main hash does not match credited form for "
+                    f"{session}")
+            if values.get("owner") != data["owner"]:
+                errors.append(
+                    f"feedback owner does not match review for {session}")
+            if values.get("campaign") != summary["campaign"]:
+                errors.append(
+                    f"feedback campaign does not match summary for {session}")
     if not isinstance(data["reviewer"], str) or not data["reviewer"].strip():
         errors.append("review reviewer is empty")
     if data["independent"] not in (True, False):
@@ -1780,11 +2318,16 @@ def check_review(path, summary, owner=""):
         errors.append("review scope_gaps must be a string array")
     try:
         signed = parse_utc(data["signed_utc"], "review signed_utc")
-        latest = max(
+        signatures = [
             parse_utc(item["values"]["signed_utc"], "form signed_utc")
-            for item in summary["forms"] if item["status"] == "VALID")
-        if signed < latest:
-            errors.append("review signed_utc predates a form signature")
+            for item in summary["forms"] if item["status"] == "VALID"]
+        signatures.extend(
+            parse_utc(item["values"]["signed_utc"], "feedback signed_utc")
+            for item in summary["feedback"].values()
+            if item["status"] == "VALID")
+        if signatures and signed < max(signatures):
+            errors.append(
+                "review signed_utc predates a main/feedback signature")
     except (DogfoodError, ValueError) as error:
         errors.append(str(error))
     credited = data["credited_attempts"]
@@ -2001,6 +2544,17 @@ def render_report(summary, review):
     return "\n".join(lines) + "\n"
 
 
+def check_report_output(directory, out, review=None):
+    directory = Path(directory).resolve()
+    out = Path(out).resolve()
+    if out == directory or directory in out.parents:
+        raise DogfoodError(
+            "report output must be outside the campaign scan directory")
+    if review and out == Path(review).resolve():
+        raise DogfoodError("report output must not overwrite the review")
+    return out
+
+
 def report_command(args):
     matrix = load_matrix(args.matrix)
     summary = summarize(args.dir, matrix, root=args.root, owner=args.owner,
@@ -2030,7 +2584,8 @@ def report_command(args):
         return 0
     report = render_report(summary, review)
     if args.out:
-        out = check_output_path(args.root, args.out, explicit=True)
+        out = check_report_output(args.dir, args.out, args.review)
+        out = check_output_path(args.root, out, explicit=True)
         if args.force and out.exists():
             out.write_text(report, encoding="utf-8")
             os.chmod(out, 0o600)
@@ -2335,13 +2890,14 @@ def build_parser():
         "feedback", help="generate or validate per-session feedback")
     feedback_sub = feedback.add_subparsers(dest="feedback_command",
                                            required=True)
-    fb_new = feedback_sub.add_parser("new", help="generate one feedback form")
-    fb_new.add_argument("--session", choices=SESSIONS, required=True)
-    fb_new.add_argument("--owner", required=True)
-    fb_new.add_argument("--role", default="owner", choices=ROLES)
+    fb_new = feedback_sub.add_parser(
+        "new", help="generate v2 feedback from a signed main form")
+    fb_new.add_argument("--from-form", type=Path, required=True)
+    fb_new.add_argument("--session", choices=SESSIONS)
+    fb_new.add_argument("--owner")
+    fb_new.add_argument("--role", choices=ROLES)
     fb_new.add_argument("--campaign")
     fb_new.add_argument("--out", type=Path)
-    fb_new.add_argument("--binary", default=DEFAULT_BINARY)
     fb_new.add_argument("--json", action="store_true")
     fb_validate = feedback_sub.add_parser("validate",
                                           help="validate one feedback form")

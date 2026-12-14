@@ -185,72 +185,76 @@ generated snapshot is not a signature.
 
 ## Feedback tree and report
 
-The main form records pass/fail and findings. The feedback tree records how the
-session felt and what still needs expansion. Generate one per session:
+The main form records the objective evidence: launch, actions, observed result,
+friction and verdict. Feedback records only what the form cannot: hesitation,
+guesswork and the one cue worth keeping or changing. Generate it **after the
+main form is signed**, so the feedback binds to that exact attempt and bytes:
 
 ```bash
-python3 scripts/dogfood.py feedback new --session S1 --owner local-author \
-  --role owner --out certificates/dogfood/<campaign>/S1-feedback.md
+python3 scripts/dogfood.py feedback new --from-form \
+  certificates/dogfood/<campaign>/S1-01.md \
+  --out certificates/dogfood/<campaign>/S1-01-feedback.md
 ```
 
-The generator seeds only the necessary area and step questions. Answer each
-one; `Rating:` is optional 1–5. `Status:` is the expansion keyword:
+The generator emits two exit questions for the session and writes
+`feedback_schema: 2`, the attempt number and the main form SHA-256. It refuses
+an unsigned main form. The session, owner, role, campaign and identity are
+derived from that form; optional `--session`, `--owner`, `--role` or
+`--campaign` flags are consistency checks only.
+
+`Status:` is the expansion keyword:
 
 - blank or `resolved`: the answer is clear; add no child questions.
-- `vague`, `unresolved` or `indeterminate`: add a child question with one more
-  heading level and one more ID segment, for example `#### A1.1.1 — ...`.
-  Answer it; a child can itself be marked and expanded.
-- A resolved node must not have child questions. This prevents extraneous
-  questions: expand only where the answer is vague, unresolved or
-  indeterminate.
-
-There is no required number of child questions or minimum depth. Add a child
-only when the parent answer needs more detail; the child question is whatever
-is necessary to answer the parent. IDs can nest further (`A1.1.1.1`, …), one
-segment and one heading level per step.
+- `vague`, `unresolved` or `indeterminate`: add one child question under that
+  answer with one more heading level and one more ID segment, for example
+  `### Q1.1 — ...`. Answer it; a child can itself be marked and expanded.
+- A resolved node must not have child questions at any depth. Expand only where
+  the answer is genuinely unclear; do not turn feedback into a second form.
 
 Example:
 
 ```markdown
-### A1.1 — Confirm settings/save absent and launch. What did you observe?
-Rating: 4
-Answer: Cold launch opened GFX in the isolated fresh state.
-Status: resolved
-
-### A3.2 — Physics sandbox. What did you observe?
-Rating: 2
-Answer: Prop drag/reset worked; the sky flickered after a GFX visit.
+## Q1 — What, if anything, made you hesitate before leaving a scene?
+Answer: The Esc decision, because the bar returned before the scene did.
 Status: unresolved
 
-#### A3.2.1 — What triggers the visual artifact?
-Answer: It appears after a GFX-to-physics transition; interaction still works.
+### Q1.1 — At which decision did you think the close had failed?
+Answer: After Esc from the editor; the scene changed on the next frame.
 Status: resolved
+
+## Q2 — Which single cue would you keep or change for a first-time visitor?
+Answer: Keep the yellow selection marker; change the close hint.
 ```
 
 Validate it:
 
 ```bash
 python3 scripts/dogfood.py feedback validate \
-  certificates/dogfood/<campaign>/S1-feedback.md
+  certificates/dogfood/<campaign>/S1-01-feedback.md
 ```
 
-A valid feedback file requires an answer for every seeded question, an answer
-for every added child, and the owner signature. A blank answer, a non-resolved
-node without a child, a resolved node with a child, or a missing signature is
-`INCOMPLETE` or `INVALID`; it cannot support the owner assertion.
+A valid v2 feedback file requires answers to Q1 and Q2, an answer for every
+added child, a matching owner signature, and a main SHA-256/attempt that match
+a credited form in the same campaign. A blank answer, a non-resolved node
+without a child, a resolved node with a child, a duplicate session/attempt
+tree, or a missing signature is `INCOMPLETE` or `INVALID`; it cannot support
+the owner assertion. V1 feedback files remain readable for historical
+campaigns only.
 
-Render the private report:
+Render the private report **outside** the campaign scan directory:
 
 ```bash
 python3 scripts/dogfood.py report --dir certificates/dogfood/<campaign> \
-  --review certificates/dogfood/<campaign>/review.json \
-  --out certificates/dogfood/<campaign>/report.md
+  --review <private-review>.json \
+  --out /path/outside/campaign/report.md
 ```
 
 The report merges the session verdicts, findings, feedback trees and the
 campaign feedback summary from `review.json`. It stays private; never commit
-it. The review's `feedback` block is the campaign summary: overall and
-confidence, highlights, blockers, themes, recommendations and next actions.
+it. The `--out` guard refuses a path inside the campaign or the review file,
+because `summary` scans every top-level `.md` except `*-feedback.md` as a form.
+The review's `feedback` block is the campaign summary: overall and confidence,
+highlights, blockers, themes, recommendations and next actions.
 `GATE1_ATTESTED` requires a valid feedback file for every credited session and
 a filled campaign feedback block.
 
@@ -336,11 +340,13 @@ absolute private paths or uploads. Do not put originals solely in `/tmp` or an
 auto-cleaned gate scratch.
 
 One campaign directory holds `S1-01.md`, additional `S3-02.md` attempts,
-`S1-feedback.md` feedback trees, optional `EXTRA-*.md`, the exact policy/matrix
-snapshot and a distinct private `review.json`. Archive all attempts. Freeze signed bytes; retain the receipt,
-bound logs and artifacts separately by subject and class. Suggested retention:
-as long as relied on and at least 12 months after supersession. A lost or
-unverifiable packet is historical/unavailable, not current support.
+matching `S1-01-feedback.md` v2 trees, optional `EXTRA-*.md`, the exact
+policy/matrix snapshot and a distinct private review JSON. Keep only one active
+v2 feedback tree per session/attempt in the scan directory; archive earlier
+trees separately. Archive all attempts. Freeze signed bytes; retain the
+receipt, bound logs and artifacts separately by subject and class. Suggested
+retention: as long as relied on and at least 12 months after supersession. A
+lost or unverifiable packet is historical/unavailable, not current support.
 
 The form front matter is a narrow, strict subset of YAML: one `key: value` per
 line, values are JSON double-quoted strings, lowercase booleans, decimal
@@ -361,13 +367,14 @@ multiline YAML. Core fields:
 
 A **packet digest** is SHA-256 over canonical JSON containing the policy,
 matrix digest, campaign, commit, tree, binary digest and every retained form's
-ID and byte digest, sorted by attempt ID. `review.json` is a separate private
-worksheet with the packet digest, credited attempts, finding dispositions,
-scope gaps, campaign feedback (overall/confidence, highlights, blockers,
-themes, recommendations, next actions), reviewer, independence, conflicts,
-owner, decision and signature.
-The review is dated after every underlying form. It cannot override a failed
-invariant.
+ID and byte digest, sorted by attempt ID. V2 feedback bytes, their attempt
+number and main-form SHA-256 are included too; v1 packets retain their
+historical main-only digest. The review is a separate private worksheet with
+the packet digest, credited attempts, finding dispositions, scope gaps,
+campaign feedback (overall/confidence, highlights, blockers, themes,
+recommendations, next actions), reviewer, independence, conflicts, owner,
+decision and signature. The review is dated after every underlying main form
+and feedback signature. It cannot override a failed invariant.
 
 ## Summary and owner assertion
 
@@ -377,7 +384,7 @@ Validate one form:
 python3 scripts/dogfood.py validate certificates/dogfood/w1/S1-01.md
 python3 scripts/dogfood.py validate --require-pass certificates/dogfood/w1/S1-01.md
 python3 scripts/dogfood.py feedback validate \
-  certificates/dogfood/w1/S1-feedback.md
+  certificates/dogfood/w1/S1-01-feedback.md
 ```
 
 The label distinguishes `VALID OWNER PASS`, `VALID OWNER FAIL`, `VALID
