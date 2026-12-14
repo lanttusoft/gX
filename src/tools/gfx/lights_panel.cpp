@@ -55,6 +55,8 @@ static gX_I0 (*s_seedTangents)(gX_F32 *, gX_I32, gX_F32 *, gX_F32 *, gX_I32);
 static gX_I0 (*s_mirrorIn)(const gX_F32 *, gX_F32 *, gX_I32);
 static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light);
 
+extern "C" gX_I0 gX_Tools_Gfx_MarkEdited(gX_I0);
+
 static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
     if (!ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) return;
     gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_LIGHTS,
@@ -62,16 +64,42 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
     gX_I1 lightAdvanced = gfx_ui_domain_section(
         GX_SETTINGS_UI_DOMAIN_LIGHTS, (const gX_I8 *)"light_advanced",
         GX_SETTINGS_UI_ADVANCED);
-    ImGui::DragFloat("sun brightness", &gfx->sun.brightness, 0.02f, 0.0f, 8.0f);
-    s_colorEdit("sun color", &gfx->sun.color);
+    if (ImGui::DragFloat("sun brightness", &gfx->sun.brightness,
+            0.02f, 0.0f, 8.0f))
+        gX_Tools_Gfx_MarkEdited();
+    {
+        gX_Color before = gfx->sun.color;
+        s_colorEdit("sun color", &gfx->sun.color);
+        if (memcmp(&before, &gfx->sun.color, sizeof(before)) != 0)
+            gX_Tools_Gfx_MarkEdited();
+    }
     gX_I1 sunShadows = gfx->sun.castShadows ? 1 : 0;
-    if (ImGui::Checkbox("sun casts shadows", (bool *)&sunShadows)) gfx->sun.castShadows = sunShadows;
+    if (ImGui::Checkbox("sun casts shadows", (bool *)&sunShadows)) {
+        gfx->sun.castShadows = sunShadows;
+        gX_Tools_Gfx_MarkEdited();
+    }
     if (lightAdvanced) {
-        ImGui::DragFloat3("sun dir", (float *)&gfx->sun.dir, 0.02f, -1.0f, 1.0f);
-        s_colorEdit("sun diffuse tint", &gfx->sun.diffuseTint);
-        s_colorEdit("sun specular tint", &gfx->sun.specularTint);
-        ImGui::DragFloat("sun diffuse factor", &gfx->sun.diffuseFactor, 0.01f, 0.0f, 4.0f);
-        ImGui::DragFloat("sun specular factor", &gfx->sun.specularFactor, 0.01f, 0.0f, 4.0f);
+        if (ImGui::DragFloat3("sun dir", (float *)&gfx->sun.dir,
+                0.02f, -1.0f, 1.0f))
+            gX_Tools_Gfx_MarkEdited();
+        {
+            gX_Color before = gfx->sun.diffuseTint;
+            s_colorEdit("sun diffuse tint", &gfx->sun.diffuseTint);
+            if (memcmp(&before, &gfx->sun.diffuseTint, sizeof(before)) != 0)
+                gX_Tools_Gfx_MarkEdited();
+        }
+        {
+            gX_Color before = gfx->sun.specularTint;
+            s_colorEdit("sun specular tint", &gfx->sun.specularTint);
+            if (memcmp(&before, &gfx->sun.specularTint, sizeof(before)) != 0)
+                gX_Tools_Gfx_MarkEdited();
+        }
+        if (ImGui::DragFloat("sun diffuse factor", &gfx->sun.diffuseFactor,
+                0.01f, 0.0f, 4.0f))
+            gX_Tools_Gfx_MarkEdited();
+        if (ImGui::DragFloat("sun specular factor", &gfx->sun.specularFactor,
+                0.01f, 0.0f, 4.0f))
+            gX_Tools_Gfx_MarkEdited();
     }
 
     //opencode: heap select list — index validated per frame (remove/add
@@ -85,6 +113,7 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
         if (idx >= 0) {
             s_selectedLight = idx;
             s_selectedModel = -1;
+            gX_Tools_Gfx_MarkEdited();
             gX_TraceLog(gX_LOG_INFO, "GfxEd: light added at %d", idx);
         }
     }
@@ -93,6 +122,7 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
         gX_RendererGFX_Light_Remove(gfx, (gX_U32)s_selectedLight);
         gX_TraceLog(gX_LOG_INFO, "GfxEd: light %d removed", s_selectedLight);
         s_selectedLight = -1;
+        gX_Tools_Gfx_MarkEdited();
     }
     //opencode: Sky Lab light studio — classic key/fill/rim triple. Additive
     //   (remove by hand); directional dirs are light-travel directions.
@@ -115,6 +145,7 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
             l->type = 0; l->dir = (gX_F32v3){-0.15f, -0.55f, 0.8f};
             l->brightness = 1.4f; l->color = (gX_Color){255, 255, 240, 255};
         }
+        if (key >= 0 || fill >= 0 || rim >= 0) gX_Tools_Gfx_MarkEdited();
         gX_TraceLog(gX_LOG_INFO, "GfxEd: 3-point studio added (key=%d fill=%d rim=%d)", key, fill, rim);
     }
     if (s_selectedLight >= 0 && !s_lightAt(gfx, s_selectedLight)) s_selectedLight = -1;
@@ -187,6 +218,7 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
 
 static gX_I0 gfx_shadow_panel(gX_RendererGFX *gfx) {
     if (!ImGui::CollapsingHeader("Shadow")) return;
+    gX_RendererGFX_State before = gfx->state;
     gX_I1 shadows = gfx->state.ENABLE_SHADOWS ? 1 : 0;
     if (ImGui::Checkbox("directional / CSM shadows", (bool *)&shadows))
         gfx->state.ENABLE_SHADOWS = shadows;
@@ -198,6 +230,8 @@ static gX_I0 gfx_shadow_panel(gX_RendererGFX *gfx) {
     ImGui::DragFloat("point bias", &gfx->state.pointShadowBias, 0.0005f, 0.0f, 0.1f, "%.4f");
     ImGui::DragFloat("point min bias", &gfx->state.pointShadowMinBias, 0.0005f, 0.0f, 0.1f, "%.4f");
     ImGui::DragFloat("point extra", &gfx->state.pointShadowExtra, 0.01f, 0.0f, 2.0f);
+    if (memcmp(&before, &gfx->state, sizeof(before)) != 0)
+        gX_Tools_Gfx_MarkEdited();
 }
 
 static gX_I0 gfx_csm_panel(gX_RendererGFX *gfx) {
@@ -207,12 +241,17 @@ static gX_I0 gfx_csm_panel(gX_RendererGFX *gfx) {
     int cc = gfx->csm.cascadeCount;
     if (cc < 1) cc = 1;
     if (cc > 4) cc = 4;
-    if (ImGui::SliderInt("cascades", &cc, 1, 4)) gfx->csm.cascadeCount = cc;
-    ImGui::DragFloat("distance 0", &gfx->csm.cascadeDistances[0], 0.5f, 1.0f, 200.0f);
-    ImGui::DragFloat("distance 1", &gfx->csm.cascadeDistances[1], 0.5f, 1.0f, 400.0f);
-    ImGui::DragFloat("distance 2", &gfx->csm.cascadeDistances[2], 1.0f, 1.0f, 800.0f);
-    ImGui::DragFloat("distance 3", &gfx->csm.cascadeDistances[3], 1.0f, 1.0f, 1500.0f);
-    ImGui::DragFloat("cascade blend scale", &gfx->csm.blendScale, 0.01f, 0.0f, 2.0f);
+    gX_I1 csmChanged = 0;
+    if (ImGui::SliderInt("cascades", &cc, 1, 4)) {
+        gfx->csm.cascadeCount = cc;
+        csmChanged = 1;
+    }
+    csmChanged |= ImGui::DragFloat("distance 0", &gfx->csm.cascadeDistances[0], 0.5f, 1.0f, 200.0f);
+    csmChanged |= ImGui::DragFloat("distance 1", &gfx->csm.cascadeDistances[1], 0.5f, 1.0f, 400.0f);
+    csmChanged |= ImGui::DragFloat("distance 2", &gfx->csm.cascadeDistances[2], 1.0f, 1.0f, 800.0f);
+    csmChanged |= ImGui::DragFloat("distance 3", &gfx->csm.cascadeDistances[3], 1.0f, 1.0f, 1500.0f);
+    csmChanged |= ImGui::DragFloat("cascade blend scale", &gfx->csm.blendScale, 0.01f, 0.0f, 2.0f);
+    if (csmChanged) gX_Tools_Gfx_MarkEdited();
 }
 
 static gX_I0 gfx_light_orbit_capture_center(gX_RendererGFX_Light *light) {

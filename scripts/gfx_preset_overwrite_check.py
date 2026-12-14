@@ -98,6 +98,41 @@ def main():
                 if hashlib.sha256(preset.read_bytes()).hexdigest() == beforePrompt:
                     raise RuntimeError("confirmed overwrite left the preset unchanged")
 
+                #ai: X2-01 — staging a browsed target must not retarget Save.
+                active = root / "stage_active.json"
+                staged = root / "stage_browsed.json"
+                sentinel = b"STAGED-BYTES-MUST-NOT-CHANGE"
+                staged.write_bytes(sentinel)
+                environment = audit.scene_env({
+                    "GX_FIXED_DT": "0.0166666667",
+                    "GX_FRAMES": "30",
+                    "GX_GFX_PRESET_STAGE_SAVE":
+                        f"{active}|{staged}",
+                })
+                for key in ("GX_AI_INPUT", "GX_GFX_PRESET_LOAD",
+                        "GX_GFX_PRESET_SAVE", "GX_GFX_PRESET_SAVE_UI",
+                        "GX_GFX_PRESET_BATCH"):
+                    environment.pop(key, None)
+                stagedRun = subprocess.run(
+                    [str(BIN), "--gfx", "--gfx-editor"],
+                    cwd=ROOT, env=environment, text=True,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    timeout=120)
+                stagedLog = audit.strip_ansi(stagedRun.stdout)
+                if stagedRun.returncode != 0:
+                    raise RuntimeError("staged-path run exited "
+                        f"{stagedRun.returncode}\n{stagedLog[-2000:]}")
+                if not active.is_file() or active.stat().st_size == 0:
+                    raise RuntimeError("staged browse retargeted Save away "
+                        "from the active path")
+                if staged.read_bytes() != sentinel:
+                    raise RuntimeError("staged browse was overwritten by Save")
+                marker = (f"GFX_PRESET_STAGE_SAVE: active={active} "
+                    f"pending={staged} rc=1")
+                if marker not in stagedLog:
+                    raise RuntimeError("staged-path trace missing\n"
+                        f"{stagedLog[-2000:]}")
+
             with_settings_preserved(exercise)
             print("GFX_PRESET_OVERWRITE_CHECK: Cancel preserved the file; explicit Overwrite saved it")
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:

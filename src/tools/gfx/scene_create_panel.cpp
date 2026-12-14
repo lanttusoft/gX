@@ -56,6 +56,8 @@ static gX_RendererGFX_Model *(*s_modelAt)(gX_RendererGFX *, gX_I32);
 static gX_I0 (*s_textDisabled)(const gX_I8 *);
 static gX_I0 (*s_addCamera)(void);
 
+extern "C" gX_I0 gX_Tools_Gfx_MarkEdited(gX_I0);
+
 static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx) {
     //ai: stack the create actions when the scaled panel cannot fit one row.
     gX_I1 narrowCreate = ImGui::GetContentRegionAvail().x < 430.0f;
@@ -68,6 +70,7 @@ static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx) {
         if (index >= 0) {
             s_selectedLight = index;
             s_selectedModel = -1;
+            gX_Tools_Gfx_MarkEdited();
         }
     }
     ImGui::SameLine();
@@ -96,8 +99,13 @@ static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx) {
                 gX_TraceLog(gX_LOG_WARNING, "GfxEd: model path exceeds 127 characters");
             } else if (s_fileExists(s_modelPath)) {
                 gX_I32 index = gX_RendererGFX_Model_Add(gfx, s_modelPath);
-                if (index >= 0) { s_selectedModel = index; s_selectedLight = -1; }
-                else gX_TraceLog(gX_LOG_WARNING, "GfxEd: model heap is full");
+                if (index >= 0) {
+                    s_selectedModel = index;
+                    s_selectedLight = -1;
+                    gX_Tools_Gfx_MarkEdited();
+                } else {
+                    gX_TraceLog(gX_LOG_WARNING, "GfxEd: model heap is full");
+                }
             } else {
                 gX_TraceLog(gX_LOG_WARNING, "GfxEd: model not found '%s'", s_modelPath);
             }
@@ -118,6 +126,7 @@ static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx) {
             }
             selected->params.textVisible = 1;
             selected->params.textBillboard = 1;
+            gX_Tools_Gfx_MarkEdited();
             gX_TraceLog(gX_LOG_INFO, "GfxEd: 3D text enabled on model %d",
                 s_selectedModel);
         }
@@ -135,6 +144,8 @@ static gX_I0 gfx_scene_create_panel(gX_RendererGFX *gfx) {
         if (s_primitiveAdd(gfx, s_primitiveType, s_primitiveSize,
                 s_primitiveDetail) < 0)
             gX_TraceLog(gX_LOG_ERROR, "GfxEd: primitive generation failed");
+        else
+            gX_Tools_Gfx_MarkEdited();
     }
     s_textDisabled("Procedural mesh; no asset file.");
 }

@@ -226,6 +226,47 @@ def check_preset_close(name):
             f"{name}: dirty close did not raise the modal input owner")
 
 
+def check_preset_mutation(name, extra, marker):
+    environment = dict(os.environ)
+    environment.update({
+        "DISPLAY": audit.display(),
+        "GX_AUDIT_WINDOW": "hidden",
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_SKIP_TESTS": "1",
+        "GX_DOCK_DISABLE": "1",
+        "GX_FRAMES": "80",
+        "GX_UI_SCALE": "1.00",
+        "GX_UI_LEVEL": "advanced",
+        "GX_EDITOR_HOST": "1",
+        "GX_EDITOR_CLOSE": "1",
+        "GX_EDITOR_CLOSE_TRACE": "1",
+        "GX_EDITOR_MODAL_TRACE": "1",
+        "GX_EDITOR_INPUT_TRACE": "1",
+    })
+    environment.update(extra)
+    try:
+        result = subprocess.run(
+            [str(BIN), "--gfx", "--gfx-editor",
+             "--screenWidth", "1024", "--screenHeight", "768"],
+            cwd=str(ROOT), env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"{name}: {error}") from error
+    log = audit.strip_ansi(result.stdout or "")
+    if result.returncode != 0:
+        raise RuntimeError(f"{name}: mutation run exited {result.returncode}: "
+                           f"{log[-500:]}")
+    require(marker in log, f"{name}: real mutation was not applied")
+    require("GFX_PRESET: close blocked dirty" in log,
+            f"{name}: mutation did not mark the preset dirty")
+    require("EDITOR_CLOSE_GUARD: veto id=gfx.preset" in log,
+            f"{name}: dirty mutation bypassed the close-guard registry")
+    require("GFX_PRESET: close prompt" in log,
+            f"{name}: dirty mutation did not open the prompt")
+    require("Tools: runtime tools closed" not in log,
+            f"{name}: dirty mutation allowed teardown")
+
+
 def check_preset_switch(name, dirty):
     environment = dict(os.environ)
     environment.update({
@@ -335,6 +376,12 @@ def main():
         check_preset_picker("preset-1024-175", 1024, 768, "1.75")
         check_preset_document("preset-document")
         check_preset_close("preset-close-dirty")
+        check_preset_mutation("preset-close-camera",
+            {"GX_GFX_CAMERA_TEST": "1"},
+            "GFX_CAMERA_TEST: added count=")
+        check_preset_mutation("preset-close-feature",
+            {"GX_GFX_PANEL_LABS": "0x20", "GX_GFX_FEATURE_TEST": "1"},
+            "GFX_FEATURE_TEST: toggled bloom")
         check_preset_switch("preset-switch-dirty", True)
         check_preset_switch("preset-switch-clean", False)
 

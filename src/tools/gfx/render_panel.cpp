@@ -44,6 +44,7 @@
 #include "../../settings.h"
 #include "../imgui/imgui.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static gX_I1 (*s_colorEdit)(const gX_I8 *, gX_Color *);
@@ -52,6 +53,8 @@ static const gX_I8 *(*s_basename)(const gX_I8 *);
 static gX_I1 (*s_fileExists)(const gX_I8 *);
 static gX_I8 *s_textureScratch;
 static gX_I32 s_textureScratchCapacity;
+
+extern "C" gX_I0 gX_Tools_Gfx_MarkEdited(gX_I0);
 
 static gX_I0 gfx_shader_tuning_panel(gX_RendererGFX *gfx) {
     if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"shader_tuning",
@@ -378,6 +381,29 @@ gX_I0 gfx_editor_render_lab(gX_RendererGFX *gfx, gX_I8 *TextureScratch,
     s_fileExists = FileExists;
     s_textureScratch = TextureScratch;
     s_textureScratchCapacity = TextureScratchCapacity;
+    //ai: X2-01 — the render state is pure authored data; one before/after
+    //   snapshot catches every toggle, template and tuning edit in this lab.
+    gX_RendererGFX_State authoredBefore = gfx->state;
+#ifndef GX_LEAN_RELEASE
+    {
+        static gX_I1 featureTestDone = 0;
+        const gX_I8 *featureTest = getenv("GX_GFX_FEATURE_TEST");
+        if (!featureTestDone && featureTest && featureTest[0]
+            && featureTest[0] != '0') {
+            for (gX_U32 i = 0; i < gX_RendererGFX_Feature_Count(); i++) {
+                const gX_RendererGFX_FeatureInfo *info =
+                    gX_RendererGFX_Feature_InfoAt(i);
+                if (!info || !info->id || strcmp((const char *)info->id,
+                        "bloom") != 0) continue;
+                gX_RendererGFX_Feature_Set(gfx, i,
+                    gX_RendererGFX_Feature_IsEnabled(gfx, i) ? 0 : 1);
+                featureTestDone = 1;
+                gX_TraceLog(gX_LOG_INFO, "GFX_FEATURE_TEST: toggled bloom");
+                break;
+            }
+        }
+    }
+#endif
     gfx_ui_domain_selector(GX_SETTINGS_UI_DOMAIN_RENDER,
         "detail##render", &settings.uiLevelRender);
     gfx_look_panel(gfx);
@@ -386,6 +412,8 @@ gX_I0 gfx_editor_render_lab(gX_RendererGFX *gfx, gX_I8 *TextureScratch,
     gfx_features_panel(gfx);
     gfx_quality_panel(gfx);
     gfx_toggles_panel(gfx);
+    if (memcmp(&authoredBefore, &gfx->state, sizeof(authoredBefore)) != 0)
+        gX_Tools_Gfx_MarkEdited();
 }
 
 #endif //gX_ENABLE_RENDERER

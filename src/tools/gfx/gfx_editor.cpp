@@ -195,6 +195,9 @@ static gX_I8 s_normalTexturePath[256] = "resources/texture/texture_normal.png";
 //opencode: v0.6.10 — editor preset path/status. The default stays inside the
 //   existing tools resource directory so a first Save works without setup.
 static gX_I8 s_presetPath[256] = "resources/tools/gfx_showcase.json";
+//ai: X2-01 — browsing stages a load target; it becomes the active save path
+//   only after the replacement succeeds.
+static gX_I8 s_presetPendingPath[256] = { 0 };
 static gX_I8 s_presetStatus[160] = { 0 };
 static gX_I1 s_presetStatusOK = 1;
 //opencode: transient search, selection, and filesystem index for the preset browser.
@@ -217,6 +220,12 @@ static gX_EditorDocument *gfx_preset_document(void) {
 static gX_I0 gfx_preset_document_touch(void) {
     gX_EditorDocument *document = gfx_preset_document();
     if (document) gX_EditorDocument_MarkDirty(document);
+}
+
+//ai: X2-01 — split panels (render/lights/create) and structural edits report
+//   authored changes through one internal entry point.
+extern "C" gX_I0 gX_Tools_Gfx_MarkEdited(gX_I0) {
+    gfx_preset_document_touch();
 }
 
 static gX_I1 s_presetCloseRequested = 0;
@@ -601,6 +610,10 @@ static gX_I1 s_headlessPresetTouchDone = 0;
 static gX_I1 s_headlessSceneAuditDone = 0;
 //ai: GX-I043 — exercise the close guard for headless document-state checks.
 static gX_I1 s_headlessPresetCloseDone = 0;
+#ifndef GX_LEAN_RELEASE
+static gX_I1 s_headlessCameraTestDone = 0;
+static gX_I1 s_headlessStageSaveDone = 0;
+#endif
 //opencode: headless prefab check (gate hook): capture the fixture's selected
 //   model + nearby lights, place a copy 2m along +X, and report the counts.
 #ifndef GX_LEAN_RELEASE
@@ -1261,11 +1274,11 @@ static gX_I0 gfx_preset_comments_read(const gX_I8 *path) {
 static gX_I0 gfx_preset_picker_accept(const gX_I8 *path, gX_I0 *user) {
     (void)user;
     if (!path || !path[0]) return;
-    snprintf(s_presetPath, sizeof(s_presetPath), "%s", path);
+    snprintf(s_presetPendingPath, sizeof(s_presetPendingPath), "%s", path);
     snprintf(s_presetSelectedPath, sizeof(s_presetSelectedPath), "%s", path);
     s_presetConfirmPending = 1;
     s_inspectorPanelOpen = 1;
-    gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: accept %s", s_presetPath);
+    gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: accept %s", s_presetPendingPath);
 }
 
 static gX_I0 gfx_preset_picker_open(gX_I0) {
@@ -1340,9 +1353,14 @@ static gX_I1 gfx_camera_json_read_vec3(struct json_object *parent,
 //opencode: presets carry the camera list as a top-level section the engine
 //   schema does not know about; the editor appends it after a save and reads
 //   it back after a load.
-static gX_I0 gfx_cameras_preset_write(const gX_I8 *path) {
+static gX_I1 gfx_cameras_preset_write(const gX_I8 *path) {
     struct json_object *root = json_object_from_file((char *)path);
-    if (!root) root = json_object_new_object();
+    if (!root) {
+        //ai: the scene was just saved; a missing reread must not publish a
+        //   cameras-only root over it.
+        gfx_camera_status("Camera section reread failed", 0);
+        return 0;
+    }
     struct json_object *array = json_object_new_array();
     for (gX_I32 ci = 0; ci < s_cameraCount; ci++) {
         const gX_GFX_Editor_Camera *cameraEntry = &s_cameras[ci];
@@ -1360,11 +1378,16 @@ static gX_I0 gfx_cameras_preset_write(const gX_I8 *path) {
         JSON_C_TO_STRING_PRETTY) == 0;
     json_object_put(root);
     if (!ok) gfx_camera_status("Camera section write failed", 0);
+    return ok;
 }
 
 static gX_I0 gfx_cameras_preset_read(const gX_I8 *path) {
     struct json_object *root = json_object_from_file((char *)path);
     if (!root) return;
+    //ai: a preset without a cameras section owns an empty list; never inherit
+    //   the previous scene's cameras.
+    s_cameraCount = 0;
+    s_selectedCamera = -1;
     struct json_object *body = root;
     struct json_object *bodyObj = NULL;
     if (json_object_object_get_ex(root, "body", &bodyObj)
@@ -2812,41 +2835,48 @@ static gX_I32 gfx_prefab_place(gX_RendererGFX *gfx, const gX_I8 *path,
         "at=%.2f,%.2f,%.2f path=%s",
         placedModels, placedLights, placedDecals, placedEmitters,
         (gX_F64)at.x, (gX_F64)at.y, (gX_F64)at.z, path);
+    if (placedModels + placedLights + placedDecals + placedEmitters > 0)
+        gfx_preset_document_touch();
     return placedModels + placedLights + placedDecals + placedEmitters;
 }
 
-static gX_I0 gfx_preset_save_commit(gX_RendererGFX *gfx) {
+static gX_I1 gfx_preset_save_commit(gX_RendererGFX *gfx) {
     if (!s_presetPath[0]) {
         gfx_preset_set_status("Save failed: enter a preset path", 0);
         GX_ERROR_SET(GX_ERR_INVALID, "preset save without a path");
-        return;
+        return 0;
     }
-    if (gX_RendererGFX_Preset_Save_New(gfx, s_presetPath) == 0) {
-        gfx_cameras_preset_write(s_presetPath);
-        gX_EditorDocument *document = gfx_preset_document();
-        if (document) {
-            gX_EditorDocument_SetPath(document, s_presetPath);
-            gX_EditorDocument_ClearDirty(document);
-        }
-        gfx_preset_set_status("Preset saved", 1);
-    } else {
+    if (gX_RendererGFX_Preset_Save_New(gfx, s_presetPath) != 0) {
         gfx_preset_set_status("Preset save failed", 0);
         GX_ERROR_SET(GX_ERR_IO, "preset save failed: %s", s_presetPath);
+        return 0;
     }
+    if (!gfx_cameras_preset_write(s_presetPath)) {
+        gfx_preset_set_status("Preset saved; camera section failed", 0);
+        GX_ERROR_SET(GX_ERR_IO, "camera section save failed: %s", s_presetPath);
+        return 0;
+    }
+    gX_EditorDocument *document = gfx_preset_document();
+    if (document) {
+        gX_EditorDocument_SetPath(document, s_presetPath);
+        gX_EditorDocument_ClearDirty(document);
+    }
+    gfx_preset_set_status("Preset saved", 1);
+    return 1;
 }
 
 //opencode: protect existing scene files from an accidental Ctrl+S or button click.
-static gX_I0 gfx_preset_save(gX_RendererGFX *gfx) {
+static gX_I1 gfx_preset_save(gX_RendererGFX *gfx) {
     if (!s_presetPath[0]) {
         gfx_preset_set_status("Save failed: enter a preset path", 0);
-        return;
+        return 0;
     }
     if (gfx_preset_file_exists(s_presetPath)) {
         s_presetOverwritePending = 1;
         gfx_preset_set_status("Confirm overwrite before saving this preset", 0);
-        return;
+        return 0;
     }
-    gfx_preset_save_commit(gfx);
+    return gfx_preset_save_commit(gfx);
 }
 
 #if gX_ENABLE_RENDERER == 1
@@ -2855,20 +2885,20 @@ static gX_I0 gfx_mirror_snapshots_clear(gX_I0);
 
 //opencode: reset transient editor state after a preset replaces the live
 //   model/light heaps, including the Sky Lab's derived sun sliders.
-static gX_I0 gfx_preset_load(gX_RendererGFX *gfx) {
+static gX_I1 gfx_preset_load_path(gX_RendererGFX *gfx, const gX_I8 *path) {
     gfx_preset_comments_clear();
-    if (!s_presetPath[0]) {
+    if (!path || !path[0]) {
         gfx_preset_set_status("Load failed: enter a preset path", 0);
-        return;
+        return 0;
     }
-    if (!gfx_preset_file_exists(s_presetPath)) {
+    if (!gfx_preset_file_exists(path)) {
         gfx_preset_set_status("Load failed: file not found", 0);
-        GX_ERROR_SET(GX_ERR_NOT_FOUND, "preset not found: %s", s_presetPath);
-        return;
+        GX_ERROR_SET(GX_ERR_NOT_FOUND, "preset not found: %s", path);
+        return 0;
     }
-    if (gX_RendererGFX_Preset_Load_New(gfx, s_presetPath) == 0) {
-        gfx_preset_comments_read(s_presetPath);
-        gfx_cameras_preset_read(s_presetPath);
+    if (gX_RendererGFX_Preset_Load_New(gfx, path) == 0) {
+        gfx_preset_comments_read(path);
+        gfx_cameras_preset_read(path);
         s_selLight = -1;
         s_selModel = -1;
         s_draggingLight = 0;
@@ -2898,19 +2928,25 @@ static gX_I0 gfx_preset_load(gX_RendererGFX *gfx) {
                     "PBR preset requests MEDIUM quality");
             }
         }
+        snprintf((char *)s_presetPath, sizeof(s_presetPath), "%s", path);
         {
             gX_EditorDocument *document = gfx_preset_document();
             if (document) {
-                gX_EditorDocument_SetPath(document, s_presetPath);
+                gX_EditorDocument_SetPath(document, path);
                 gX_EditorDocument_ClearDirty(document);
             }
         }
         gfx_preset_set_status("Preset loaded", 1);
-    } else {
-        gfx_preset_comments_clear();
-        gfx_preset_set_status("Preset load failed", 0);
-        GX_ERROR_SET(GX_ERR_PARSE, "preset load failed: %s", s_presetPath);
+        return 1;
     }
+    gfx_preset_comments_clear();
+    gfx_preset_set_status("Preset load failed", 0);
+    GX_ERROR_SET(GX_ERR_PARSE, "preset load failed: %s", path);
+    return 0;
+}
+
+static gX_I1 gfx_preset_load(gX_RendererGFX *gfx) {
+    return gfx_preset_load_path(gfx, s_presetPath);
 }
 
 //ai: GX-I043 — preset actions are commands first; the panel and headless
@@ -2928,6 +2964,8 @@ static gX_I0 gfx_preset_cmd_load(gX_I0 *user) {
 
 static gX_I0 gfx_preset_cmd_reload(gX_I0 *user) {
     (void)user;
+    snprintf((char *)s_presetPendingPath, sizeof(s_presetPendingPath), "%s",
+        (const char *)s_presetPath);
     ImGui::OpenPopup("Confirm GFX preset load");
 }
 
@@ -2970,9 +3008,13 @@ static gX_I0 gfx_preset_close_prompt(gX_RendererGFX *gfx) {
             ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::TextWrapped("The preset has unsaved changes.");
     ImGui::Text("File: %s", s_presetPath);
-    if (ImGui::Button("Save and close")) {
-        gfx_preset_save_commit(gfx);
-        if (!gX_EditorDocument_Dirty(document)) {
+    gX_I1 replacing = gfx_preset_file_exists(s_presetPath);
+    if (replacing)
+        ImGui::TextWrapped("That file exists; closing will replace it.");
+    if (s_presetStatus[0]) ImGui::TextUnformatted((const char *)s_presetStatus);
+    if (ImGui::Button(replacing ? "Overwrite and close" : "Save and close")) {
+        if (gfx_preset_save_commit(gfx)
+            && !gX_EditorDocument_Dirty(document)) {
             gX_EditorModal_Close((const gX_I8 *)"gfx.close");
             ImGui::CloseCurrentPopup();
             gX_Tools_Close_Editor();
@@ -3030,17 +3072,20 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
     //opencode: one-click shipped presets through the same confirmed-load
     //   flow as a typed path (load replaces all live content).
     if (ImGui::Button("Default")) {
-        snprintf(s_presetPath, sizeof(s_presetPath), "%s", "resources/tools/gfx_editor.json");
+        snprintf((char *)s_presetPendingPath, sizeof(s_presetPendingPath), "%s",
+            "resources/tools/gfx_editor.json");
         ImGui::OpenPopup("Confirm GFX preset load");
     }
     ImGui::SameLine();
     if (ImGui::Button("Y2K")) {
-        snprintf(s_presetPath, sizeof(s_presetPath), "%s", "resources/tools/gfx_y2k.json");
+        snprintf((char *)s_presetPendingPath, sizeof(s_presetPendingPath), "%s",
+            "resources/tools/gfx_y2k.json");
         ImGui::OpenPopup("Confirm GFX preset load");
     }
     ImGui::SameLine();
     if (ImGui::Button("Empty")) {
-        snprintf(s_presetPath, sizeof(s_presetPath), "%s", "resources/tools/empty.json");
+        snprintf((char *)s_presetPendingPath, sizeof(s_presetPendingPath), "%s",
+            "resources/tools/empty.json");
         ImGui::OpenPopup("Confirm GFX preset load");
     }
     ImGui::SameLine();
@@ -3054,10 +3099,12 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
         if (!s_presetPath[0]) {
             gfx_preset_set_status("Load failed: enter a preset path", 0);
         } else {
+            snprintf((char *)s_presetPendingPath, sizeof(s_presetPendingPath),
+                "%s", (const char *)s_presetPath);
             s_inspectorPanelOpen = 1;
             s_presetConfirmPending = 1;
             gX_TraceLog(gX_LOG_INFO, "GFX_PRESET: typed path %s",
-                s_presetPath);
+                s_presetPendingPath);
         }
     }
     if (ImGui::IsItemHovered())
@@ -3079,22 +3126,29 @@ static gX_I0 gfx_preset_panel(gX_RendererGFX *gfx) {
             ImGui::TextDisabled("v1 save drops comments until the v2 migration.");
     }
     if (ImGui::BeginPopupModal("Confirm GFX preset load", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const gX_I8 *loadPath = s_presetPendingPath[0]
+            ? s_presetPendingPath : s_presetPath;
         ImGui::TextWrapped("This replaces the live GFX scene and renderer settings.");
         if (gX_EditorDocument_Dirty(document))
             ImGui::TextColored(ImVec4(1.0f, 0.76f, 0.35f, 1.0f),
                 "Unsaved preset changes will be lost.");
-        ImGui::Text("File: %s", s_presetPath);
-        if (s_presetPath[0] == '/' || strstr((const char *)s_presetPath, "..")
-            || !strstr((const char *)s_presetPath, "resources/"))
+        ImGui::Text("File: %s", loadPath);
+        if (loadPath[0] == '/' || strstr((const char *)loadPath, "..")
+            || !strstr((const char *)loadPath, "resources/"))
             ImGui::TextColored(ImVec4(1.0f, 0.76f, 0.35f, 1.0f),
                 "External preset: local assets resolve under the preset tree; "
                 "only load files you trust.");
         if (ImGui::Button("Load and replace")) {
-            gfx_preset_load(gfx);
-            ImGui::CloseCurrentPopup();
+            if (gfx_preset_load_path(gfx, loadPath)) {
+                s_presetPendingPath[0] = 0;
+                ImGui::CloseCurrentPopup();
+            }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+        if (ImGui::Button("Cancel")) {
+            s_presetPendingPath[0] = 0;
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::EndPopup();
     }
     if (ImGui::BeginPopupModal("Confirm GFX preset overwrite", NULL,
@@ -4458,7 +4512,10 @@ static gX_I0 gfx_asset_browser_window(gX_RendererGFX *gfx) {
                     ImGui::BeginDisabled(!pathFits);
                     if (ImGui::Button("Add model to scene",
                             ImVec2(-FLT_MIN, 0.0f)))
-                        if (gfx_asset_browser_apply(gfx)) open = false;
+                        if (gfx_asset_browser_apply(gfx)) {
+                            gfx_preset_document_touch();
+                            open = false;
+                        }
                     ImGui::EndDisabled();
                 }
             } else {
@@ -4478,7 +4535,10 @@ static gX_I0 gfx_asset_browser_window(gX_RendererGFX *gfx) {
                                                       : "Assign albedo map";
                 ImGui::BeginDisabled(!pathFits);
                 if (ImGui::Button(action, ImVec2(-FLT_MIN, 0.0f)))
-                    if (gfx_asset_browser_apply(gfx)) open = false;
+                    if (gfx_asset_browser_apply(gfx)) {
+                        gfx_preset_document_touch();
+                        open = false;
+                    }
                 ImGui::EndDisabled();
             }
         } else {
@@ -5778,11 +5838,13 @@ static gX_I0 gfx_editor_keyboard_input(gX_RendererGFX *gfx) {
             s_modelRevertValid = 0;
             gfx_model_history_reset();
             gfx_model_snapshots_clear();
+            gfx_preset_document_touch();
             return;
         }
         if (light) {
             gX_RendererGFX_Light_Remove(gfx, (gX_U32)s_selLight);
             s_selLight = -1;
+            gfx_preset_document_touch();
             return;
         }
     }
@@ -6692,6 +6754,7 @@ static gX_I0 gfx_model_list_panel(gX_RendererGFX *gfx) {
                 clone->params.pos.x += 1.0f;
                 s_selModel = index;
                 s_selLight = -1;
+                gfx_preset_document_touch();
             }
         }
     }
@@ -6702,6 +6765,7 @@ static gX_I0 gfx_model_list_panel(gX_RendererGFX *gfx) {
         s_selModel = -1;
         s_modelRevertModel = -1;
         s_modelRevertValid = 0;
+        gfx_preset_document_touch();
     }
     gX_F32 modelListHeight = ImGui::GetTextLineHeightWithSpacing() * 10.0f
         + ImGui::GetStyle().WindowPadding.y * 2.0f;
@@ -7080,6 +7144,8 @@ static const gX_I8 *gfx_live_audit_severity_name(gX_I32 severity)
     return gfx_editor_live_audit_severity_name(severity);
 }
 
+static gX_I0 gfx_scene_add_camera(void);
+
 static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
     gfx_state_script_apply(gfx);
 #ifndef GX_LEAN_RELEASE
@@ -7445,6 +7511,16 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             "GFX_REFLECT_FIT: index=%d ok=%d", index, fit ? 1 : 0);
         s_headlessReflectFitDone = 1;
     }
+#ifndef GX_LEAN_RELEASE
+    const char *cameraTest = getenv("GX_GFX_CAMERA_TEST");
+    if (cameraTest && cameraTest[0] && cameraTest[0] != '0'
+        && !s_headlessCameraTestDone && maindata.frameCount >= 3) {
+        gfx_scene_add_camera();
+        gX_TraceLog(gX_LOG_INFO, "GFX_CAMERA_TEST: added count=%d",
+            s_cameraCount);
+        s_headlessCameraTestDone = 1;
+    }
+#endif
     const char *presetClose = getenv("GX_GFX_PRESET_CLOSE");
     if (presetClose && presetClose[0] && !s_headlessPresetCloseDone
         && maindata.frameCount >= 3) {
@@ -7496,6 +7572,28 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         gfx_preset_save(gfx);
         s_headlessPresetSaveUiDone = 1;
     }
+#ifndef GX_LEAN_RELEASE
+    //ai: staged-path probe — active A, browse/stage B, save must write A and
+    //   leave B untouched. Format: "A|B".
+    const char *stageSave = getenv("GX_GFX_PRESET_STAGE_SAVE");
+    if (stageSave && stageSave[0] && !s_headlessStageSaveDone
+        && maindata.frameCount >= 5) {
+        const char *sep = strchr(stageSave, '|');
+        if (sep) {
+            gX_I32 length = (gX_I32)(sep - stageSave);
+            if (length >= (gX_I32)sizeof(s_presetPath))
+                length = (gX_I32)sizeof(s_presetPath) - 1;
+            memcpy(s_presetPath, stageSave, (size_t)length);
+            s_presetPath[length] = 0;
+            gfx_preset_picker_accept((const gX_I8 *)(sep + 1), NULL);
+            gX_I1 ok = gfx_preset_save_commit(gfx);
+            gX_TraceLog(gX_LOG_INFO,
+                "GFX_PRESET_STAGE_SAVE: active=%s pending=%s rc=%d",
+                s_presetPath, s_presetPendingPath, (gX_I32)ok);
+        }
+        s_headlessStageSaveDone = 1;
+    }
+#endif
     const char *sceneAudit = getenv("GX_GFX_SCENE_AUDIT");
     const char *sceneAuditFrame = getenv("GX_GFX_SCENE_AUDIT_FRAME");
     gX_U32 sceneAuditAt = sceneAuditFrame
@@ -7927,11 +8025,13 @@ static gX_I0 gfx_particles_panel(gX_RendererGFX *gfx) {
     ImGui::Text("emitters: %u / %u", gfx->particle.emitters.amount, gX_GFX_MAX_EMITTERS);
     if (ImGui::Button("Add emitter")) {
         s_selEmitter = gX_RendererGFX_Emitter_Add(gfx);
+        if (s_selEmitter >= 0) gfx_preset_document_touch();
     }
     ImGui::SameLine();
     if (ImGui::Button("Remove emitter") && gfx_emitter_at(gfx, s_selEmitter)) {
         gX_RendererGFX_Emitter_Remove(gfx, (gX_U32)s_selEmitter);
         s_selEmitter = -1;
+        gfx_preset_document_touch();
     }
     for (gX_U32 ei = 0; ei < gfx->particle.emitters.amount; ei++) {
         gX_RendererGFX_Emitter *emitter = gfx_emitter_at(gfx, (gX_I32)ei);
@@ -8144,6 +8244,7 @@ static gX_I0 gfx_scene_cameras_panel(gX_RendererGFX *gfx) {
         s_cameraCount--;
         memset(&s_cameras[s_cameraCount], 0, sizeof(s_cameras[0]));
         if (s_selectedCamera >= s_cameraCount) s_selectedCamera = s_cameraCount - 1;
+        gfx_preset_document_touch();
     }
     for (gX_I32 ci = 0; ci < s_cameraCount; ci++) {
         gX_I8 label[160];
@@ -8159,12 +8260,22 @@ static gX_I0 gfx_scene_cameras_panel(gX_RendererGFX *gfx) {
     if (s_selectedCamera >= 0 && s_selectedCamera < s_cameraCount) {
         gX_GFX_Editor_Camera *cameraEntry = &s_cameras[s_selectedCamera];
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::InputText("name##camera", cameraEntry->name, sizeof(cameraEntry->name));
-        ImGui::DragFloat3("position##camera", (float *)&cameraEntry->view.position, 0.05f);
-        ImGui::DragFloat3("target##camera", (float *)&cameraEntry->view.target, 0.05f);
-        ImGui::SliderFloat("fovy##camera", &cameraEntry->view.fovy, 15.0f, 120.0f);
-        if (ImGui::Button("View -> Camera"))
+        if (ImGui::InputText("name##camera", cameraEntry->name,
+                sizeof(cameraEntry->name)))
+            gfx_preset_document_touch();
+        if (ImGui::DragFloat3("position##camera",
+                (float *)&cameraEntry->view.position, 0.05f))
+            gfx_preset_document_touch();
+        if (ImGui::DragFloat3("target##camera",
+                (float *)&cameraEntry->view.target, 0.05f))
+            gfx_preset_document_touch();
+        if (ImGui::SliderFloat("fovy##camera", &cameraEntry->view.fovy,
+                15.0f, 120.0f))
+            gfx_preset_document_touch();
+        if (ImGui::Button("View -> Camera")) {
             cameraEntry->view = camera.camera3D;
+            gfx_preset_document_touch();
+        }
         ImGui::SameLine();
         if (ImGui::Button("Look through"))
             camera.camera3D = cameraEntry->view;
@@ -8475,6 +8586,7 @@ static gX_I0 gfx_scene_add_camera(void)
     cameraEntry->view = camera.camera3D;
     s_selectedCamera = s_cameraCount;
     s_cameraCount++;
+    gfx_preset_document_touch();
 }
 
 //ai: GX-I194 — adapt the split decals panel to the editor's scene state.
@@ -8666,6 +8778,7 @@ static gX_I0 gfx_editor_selection_panel(gX_RendererGFX *gfx) {
                 gX_RendererGFX_Light_Remove(gfx, (gX_U32)s_selLight);
                 s_selLight = -1;
             }
+            gfx_preset_document_touch();
         }
     }
     //ai: the raymarch inspect fixture needs its control above the fold; hide
@@ -8924,6 +9037,7 @@ static gX_I0 gfx_menu_bar(gX_RendererGFX *gfx) {
                 gX_RendererGFX_Light_Remove(gfx, (gX_U32)s_selLight);
                 s_selLight = -1;
             }
+            gfx_preset_document_touch();
         }
         ImGui::EndMenu();
     }

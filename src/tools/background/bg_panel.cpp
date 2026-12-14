@@ -75,13 +75,25 @@ gX_I1 gX_Tools_BG_Edited(gX_I0) {
     return s_bgEdited;
 }
 
+extern "C" gX_I1 *gX_Tools_RuntimeGfxFlag(gX_I0);
+extern "C" gX_I0 gX_Tools_Gfx_MarkEdited(gX_I0);
+
+static gX_I0 bg_mark_gfx(gX_I0) {
+    if (*gX_Tools_RuntimeGfxFlag()) gX_Tools_Gfx_MarkEdited();
+}
+
+static gX_I0 bg_mark_edited(gX_I0) {
+    gX_Tools_BG_MarkEdited();
+    bg_mark_gfx();
+}
+
 static gX_I0 bg_color_edit(const gX_I8 *label,
     gX_RenBG_ParamV4 *param) {
     gX_F32v4 value = param->constant;
     float rgba[4] = {value.x, value.y, value.z, value.w};
     if (ImGui::ColorEdit4(label, rgba, ImGuiColorEditFlags_NoInputs)) {
         param->constant = (gX_F32v4){rgba[0], rgba[1], rgba[2], rgba[3]};
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
 }
 
@@ -100,7 +112,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
     if (ImGui::Checkbox("enabled##bgPalette", &paletteOn))
     {
         bg->state.paletteEnabled = paletteOn ? 1 : 0;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     static const char *paletteModes[] = {
         "0 colors cycle", "1 wave posterize", "2 image index",
@@ -115,7 +127,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
             if (ImGui::Selectable(paletteModes[mi], mi == paletteMode)) {
                 bg->palette.mode = mi;
                 bg->state.paletteEnabled = 1;
-                gX_Tools_BG_MarkEdited();
+                bg_mark_edited();
             }
         }
         ImGui::EndCombo();
@@ -125,21 +137,21 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
             256.0f, "%.0f"))
     {
         bg->palette.size.constant = paletteSize;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     ImGui::SameLine();
     gX_I32 rowCount = bg->palette.rowCount;
     if (ImGui::DragInt("rows##bgPalette", &rowCount, 0.5f, 1, 256))
     {
         bg->palette.rowCount = rowCount;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     gX_F32 amount = bg->palette.amount.constant;
     if (ImGui::DragFloat("amount##bgPalette", &amount, 0.5f, 1.0f, 64.0f,
             "%.0f"))
     {
         bg->palette.amount.constant = amount;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     ImGui::SameLine();
     gX_F32 paletteSpeed = bg->palette.speed.constant;
@@ -147,14 +159,14 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
             4.0f, "%.3f"))
     {
         bg->palette.speed.constant = paletteSpeed;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     gX_F32 paletteFrequency = bg->palette.frequency.constant;
     if (ImGui::DragFloat("frequency##bgPalette", &paletteFrequency, 0.01f,
             -16.0f, 16.0f, "%.3f"))
     {
         bg->palette.frequency.constant = paletteFrequency;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     ImGui::SameLine();
     gX_F32 bgBoundary = bg->palette.bgBoundary.constant;
@@ -162,14 +174,14 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
             1.0f, "%.3f"))
     {
         bg->palette.bgBoundary.constant = bgBoundary;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     gX_F32 fgBoundary = bg->palette.fgBoundary.constant;
     if (ImGui::DragFloat("fg cutoff##bgPalette", &fgBoundary, 0.005f, 0.0f,
             1.0f, "%.3f"))
     {
         bg->palette.fgBoundary.constant = fgBoundary;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     bg_color_edit("color1##bgPalette", &bg->palette.color1);
     ImGui::SameLine();
@@ -208,7 +220,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
             bg->palette.colors[s_bgColorIndex].constant =
                 (gX_F32v4){rgba[0], rgba[1], rgba[2], rgba[3]};
             bg->state.colorsDirty = true;
-            gX_Tools_BG_MarkEdited();
+            bg_mark_edited();
         }
     }
     {
@@ -221,7 +233,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
                 if (ImGui::Selectable(blendModes[bi], bi == blendMode))
                 {
                     bg->palette.blendMode = bi;
-                    gX_Tools_BG_MarkEdited();
+                    bg_mark_edited();
                 }
             ImGui::EndCombo();
         }
@@ -236,7 +248,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
                 if (ImGui::Selectable(colorMathModes[cmi], cmi == colorMath))
                 {
                     bg->palette.colorMathMode = cmi;
-                    gX_Tools_BG_MarkEdited();
+                    bg_mark_edited();
                 }
             ImGui::EndCombo();
         }
@@ -249,13 +261,13 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
     if (ImGui::DragInt("max colors##bgImgPro", &paletteMax, 1.0f, 2, 256))
     {
         bg->imgpro.paletteMax = (gX_U32)paletteMax;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
     }
     ImGui::SameLine();
     if (ImGui::Button("Run decomposer##bgImgPro")) {
         if (s_bgImgProPath[0]) {
             gX_RendererBackground_ImgPro_Run(bg, s_bgImgProPath);
-            gX_Tools_BG_MarkEdited();
+            bg_mark_edited();
             snprintf((char *)s_bgPanelStatus, sizeof(s_bgPanelStatus),
                 "decomposed: %u colors (mode %d)", bg->imgpro.paletteSize,
                 bg->palette.mode);
@@ -270,7 +282,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
     if (ImGui::Button("Clear##bgImgPro")) {
         gX_RendererBackground_ImgPro_Unload(bg);
         bg->state.paletteEnabled = 0;
-        gX_Tools_BG_MarkEdited();
+        bg_mark_edited();
         snprintf((char *)s_bgPanelStatus, sizeof(s_bgPanelStatus),
             "decomposer cleared");
     }
@@ -302,7 +314,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
             bg->state.colorsDirty = true;
             bg->state.sinusoidDirty = true;
             bg->state.paramsDirty = true;
-            gX_Tools_BG_MarkEdited();
+            bg_mark_edited();
             snprintf((char *)s_bgPanelStatus, sizeof(s_bgPanelStatus),
                 "built-in %s loaded (unsaved)", (const char *)bgPresetNames[s_bgPreset]);
         }
@@ -316,7 +328,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
                         "saved %.*s", (gX_I32)sizeof(s_bgPanelStatus) - 16,
                         (const char *)s_bgPresetPath);
                 } else {
-                    gX_Tools_BG_MarkEdited();
+                    bg_mark_edited();
                     snprintf((char *)s_bgPanelStatus, sizeof(s_bgPanelStatus),
                         "SAVE FAILED %.*s", (gX_I32)sizeof(s_bgPanelStatus) - 20,
                         (const char *)s_bgPresetPath);
@@ -331,6 +343,7 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
             if (s_bgPresetPath[0]) {
                 if (gX_RendererBG_Preset_Load_New(bg, s_bgPresetPath) == 0) {
                     gX_Tools_BG_ResetEdited();
+                    bg_mark_gfx();
                     bg->state.colorsDirty = true;
                     bg->state.sinusoidDirty = true;
                     bg->state.paramsDirty = true;
