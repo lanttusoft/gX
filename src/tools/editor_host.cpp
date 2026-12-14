@@ -921,6 +921,9 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
         s_pendingSuite = -2;
         if (pending >= 0) host_apply_suite(pending);
     }
+#ifndef GX_LEAN_RELEASE
+    //ai: headless editor-host hooks are display-test drivers, not release
+    //   behavior; keeping them out of Lean preserves the payload budget.
     {
         static gX_I1 notifyEnvDone = 0;
         if (!notifyEnvDone && maindata.frameCount >= 5) {
@@ -988,6 +991,7 @@ extern "C" gX_I0 gX_EditorHost_Update(gX_I0) {
             }
         }
     }
+#endif
     if (!s_guarded && s_suite >= 0 && ImGui::GetCurrentContext()) {
         ImGuiIO &io = ImGui::GetIO();
         static gX_U64 lastSaveFrame = 0;
@@ -1071,6 +1075,7 @@ static gX_I0 host_draw_suite_tabs(void) {
                 s_pendingSuite = i;
             if (selected)
                 ImGui::PopStyleColor();
+#ifndef GX_LEAN_RELEASE
             {
                 const gX_I8 *tabTrace = getenv("GX_EDITOR_HOST_TAB_TRACE");
                 static gX_I1 traced = 0;
@@ -1085,6 +1090,7 @@ static gX_I0 host_draw_suite_tabs(void) {
                     if (i == s_suiteCount - 1) traced = 1;
                 }
             }
+#endif
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Switch to the %s workspace",
                     (const char *)host_suite_name(i));
@@ -1301,6 +1307,7 @@ static gX_I0 host_draw_notifications(gX_I0) {
                 : ImVec4(1.0f, 0.75f, 0.40f, 1.0f), "%s",
                 (const char *)text);
         }
+#ifndef GX_LEAN_RELEASE
         static gX_I1 traced = 0;
         const gX_I8 *trace = getenv("GX_TOOLS_LAYOUT_TRACE");
         if (!traced && trace && trace[0]) {
@@ -1312,6 +1319,7 @@ static gX_I0 host_draw_notifications(gX_I0) {
                 "EDITOR_NOTIFY: window=%.0f,%.0f,%.0f,%.0f count=%d",
                 mn.x, mn.y, mx.x, mx.y, count);
         }
+#endif
     }
     ImGui::End();
 }
