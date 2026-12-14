@@ -272,6 +272,104 @@ def main():
                 failures.append(
                     "tw-dirty: Textwriter closed over unsaved line edits")
 
+            #ai: X2-01 — Sky edits and a deliberate clock scrub are authored;
+            #   close must veto and offer return to editing.
+            sky_dirty = run({
+                "GX_TOOLS_OPEN": "sky",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SKY_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            sky_dirty_ok = (
+                "SKY_EDITOR: test dirty" in sky_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=sky.preset" in sky_dirty
+                and "EDITOR_HOST: close decision label=Sky editor"
+                in sky_dirty
+                and "Tools: runtime tools closed" not in sky_dirty)
+            print(f"{'sky-dirty':<12} "
+                  f"{'PASS' if sky_dirty_ok else 'FAIL'}  "
+                  f"dirty Sky vetoes close")
+            if not sky_dirty_ok:
+                failures.append(
+                    "sky-dirty: Sky closed over unsaved look edits")
+
+            sky_clock = run({
+                "GX_TOOLS_OPEN": "sky",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SKY_TEST_CLOCK": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            sky_clock_ok = (
+                "SKY_EDITOR: test clock" in sky_clock
+                and "EDITOR_CLOSE_GUARD: veto id=sky.preset" in sky_clock
+                and "EDITOR_HOST: close decision label=Sky editor"
+                in sky_clock
+                and "Tools: runtime tools closed" not in sky_clock)
+            print(f"{'sky-clock':<12} "
+                  f"{'PASS' if sky_clock_ok else 'FAIL'}  "
+                  f"authored Sky clock vetoes close")
+            if not sky_clock_ok:
+                failures.append(
+                    "sky-clock: Sky closed over a deliberate clock edit")
+
+            #ai: X2-01 — a checked Sky save is the way out: success clears the
+            #   guard and permits close, while a failed write keeps it dirty.
+            with tempfile.TemporaryDirectory(prefix="gx-sky-save-") as tmpdir:
+                savepath = Path(tmpdir) / "preset.json"
+                sky_saved = run({
+                    "GX_TOOLS_OPEN": "sky",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_SKY_TEST_EDIT": "1",
+                    "GX_SKY_TEST_SAVE": str(savepath),
+                    "GX_EDITOR_CLOSE_TRACE": "1",
+                    "GX_AI_INPUT": "2.0 key 256",
+                })
+                saved_text = savepath.read_text() if savepath.exists() else ""
+                sky_saved_ok = (
+                    "SKY_EDITOR: test dirty" in sky_saved
+                    and "Sky: saved preset to" in sky_saved
+                    and '"sky_preset"' in saved_text
+                    and "Tools: runtime tools closed" in sky_saved
+                    and "EDITOR_CLOSE_GUARD: veto" not in sky_saved)
+                print(f"{'sky-save':<12} "
+                      f"{'PASS' if sky_saved_ok else 'FAIL'}  "
+                      f"checked Sky save clears the guard")
+                if not sky_saved_ok:
+                    failures.append(
+                        "sky-save: a successful Sky save did not permit close")
+
+                failpath = Path(tmpdir) / "missing" / "preset.json"
+                sky_save_failed = run({
+                    "GX_TOOLS_OPEN": "sky",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_SKY_TEST_EDIT": "1",
+                    "GX_SKY_TEST_SAVE": str(failpath),
+                    "GX_EDITOR_CLOSE_TRACE": "1",
+                    "GX_AI_INPUT": "1.5 key 256",
+                })
+                sky_failed_ok = (
+                    "SKY_EDITOR: test dirty" in sky_save_failed
+                    and "Sky: failed to save preset" in sky_save_failed
+                    and "EDITOR_CLOSE_GUARD: veto id=sky.preset"
+                    in sky_save_failed
+                    and "Tools: runtime tools closed" not in sky_save_failed)
+                print(f"{'sky-save-fail':<12} "
+                      f"{'PASS' if sky_failed_ok else 'FAIL'}  "
+                      f"failed Sky save keeps the editor dirty")
+                if not sky_failed_ok:
+                    failures.append(
+                        "sky-save-fail: a failed Sky save cleared the guard")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

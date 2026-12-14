@@ -55,6 +55,7 @@
 
 extern "C" gX_I1 *gX_Tools_RuntimeSkyFlag(gX_I0);
 extern "C" gX_F64 gX_FrameTime_Get(gX_I0);
+extern "C" gX_I0 gX_Tools_RequestClose(gX_I0);
 
 //opencode: kernel profile — the sky scene lives in the renderer cluster, so
 //   the whole implementation is guarded and the entry point becomes a no-op
@@ -118,6 +119,78 @@ static gX_I0 Skye_UiResetMode(gX_I0 *user)
 static gX_F32 s_skyeSpeed = 600.0f;   // ephemeris seconds per real second
 static gX_F64 s_skyeTimeSec = 0.0;
 
+//ai: X2-01 — the sky preset's authored look fields. A baseline lets the
+//   guard see every row edit without threading changed flags through the
+//   shared UI layer; clock playback stays preview-only.
+typedef struct gX_SkyeLook {
+    gX_F32 skyDensity;
+    gX_F32 skyHue;
+    gX_F32 horizonGlow;
+    gX_F32 skyContrast;
+    gX_F32 altitude;
+    gX_F32 turbidity;
+    gX_F32 sunDiskSize;
+    gX_F32 sunDiskIntensity;
+    gX_F32 starDensity;
+    gX_F32 starBrightness;
+    gX_F32 starTwinkleSpeed;
+    gX_F32 moonSize;
+    gX_F32 moonBrightness;
+    gX_I1  showHelpers;
+} gX_SkyeLook;
+
+static gX_SkyeLook s_skyeBaseline;
+static gX_I1 s_skyeBaselineValid = 0;
+static gX_I1 s_skyeTimeEdited = 0;
+static gX_I1 s_skyeSeenOpen = 0;
+
+static gX_I0 Skye_Look(gX_RendererSky *sky, gX_SkyeLook *look) {
+    memset(look, 0, sizeof(*look));
+    look->skyDensity = sky->skyDensity;
+    look->skyHue = sky->skyHue;
+    look->horizonGlow = sky->horizonGlow;
+    look->skyContrast = sky->skyContrast;
+    look->altitude = sky->altitude;
+    look->turbidity = sky->turbidity;
+    look->sunDiskSize = sky->sunDiskSize;
+    look->sunDiskIntensity = sky->sunDiskIntensity;
+    look->starDensity = sky->starDensity;
+    look->starBrightness = sky->starBrightness;
+    look->starTwinkleSpeed = sky->starTwinkleSpeed;
+    look->moonSize = sky->moonSize;
+    look->moonBrightness = sky->moonBrightness;
+    look->showHelpers = sky->showHelpers;
+}
+
+static gX_I0 Skye_CaptureBaseline(gX_RendererSky *sky) {
+    if (!sky) {
+        s_skyeBaselineValid = 0;
+        return;
+    }
+    Skye_Look(sky, &s_skyeBaseline);
+    s_skyeBaselineValid = 1;
+    s_skyeTimeEdited = 0;
+}
+
+static gX_I1 Skye_LookDirty(gX_RendererSky *sky) {
+    if (!sky || !s_skyeBaselineValid) return 0;
+    gX_SkyeLook look;
+    Skye_Look(sky, &look);
+    return memcmp(&look, &s_skyeBaseline, sizeof(look)) != 0;
+}
+
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
+static gX_RendererSky *Skye_Active(void);
+
+extern "C" gX_I1 gX_Tools_Sky_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Sky_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimeSkyFlag()) return 1;
+    gX_RendererSky *sky = Skye_Active();
+    if (!s_skyeTimeEdited && !Skye_LookDirty(sky)) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"Sky editor");
+    return 0;
+}
+
 static gX_RendererSky *Skye_Active(void) {
     if (!renderer.sky.data || renderer.sky.amount == 0) return NULL;
     return (gX_RendererSky *)renderer.sky.data;
@@ -146,6 +219,7 @@ static gX_F32 Skye_SunElevation(void) {
 static gX_I0 Skye_Load(gX_RendererSky *sky, const gX_I8 *path) {
     if (gX_RendererSky_Preset_Load(sky, path) == 0) {
         s_skyeTimeSec = gamedata.ephemeris.timeSec;
+        Skye_CaptureBaseline(sky);
         Skye_Status("loaded %s (t=%.0fs)", path, s_skyeTimeSec);
     } else {
         Skye_Status("LOAD FAILED <- %s", path);
@@ -160,6 +234,7 @@ static gX_I0 Skye_PathLoad(const char *path, gX_I0 *user) {
 static gX_I0 Skye_PathSave(const char *path, gX_I0 *user) {
     gX_RendererSky *sky = (gX_RendererSky *)user;
     if (gX_RendererSky_Preset_Save(sky, (const gX_I8 *)path) == 0) {
+        Skye_CaptureBaseline(sky);
         Skye_Status("saved -> %s", path);
         Skye_RefreshFiles();
     } else {
@@ -170,7 +245,49 @@ static gX_I0 Skye_PathSave(const char *path, gX_I0 *user) {
 extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeSkyFlag();
-    if (!open) return;
+    if (!open) {
+        s_skyeSeenOpen = 0;
+        return;
+    }
+#ifndef GX_LEAN_RELEASE
+    {
+        //ai: mutate an authored row only after the open baseline exists, so
+        //   the display test proves baseline comparison rather than the hook.
+        static gX_I1 testEditDone = 0;
+        const gX_I8 *testEdit = getenv("GX_SKY_TEST_EDIT");
+        if (!testEditDone && s_skyeBaselineValid && s_skyeSeenOpen
+            && testEdit && testEdit[0] && testEdit[0] != '0') {
+            gX_RendererSky *testSky = Skye_Active();
+            if (testSky) {
+                testSky->skyHue += 0.05f;
+                testEditDone = 1;
+                gX_TraceLog(gX_LOG_INFO, "SKY_EDITOR: test dirty");
+            }
+        }
+    }
+    {
+        static gX_I1 testClockDone = 0;
+        const gX_I8 *testClock = getenv("GX_SKY_TEST_CLOCK");
+        if (!testClockDone && s_skyeBaselineValid && s_skyeSeenOpen
+            && testClock && testClock[0] && testClock[0] != '0') {
+            testClockDone = 1;
+            s_skyeTimeEdited = 1;
+            gX_TraceLog(gX_LOG_INFO, "SKY_EDITOR: test clock");
+        }
+    }
+    {
+        //ai: exercise the real checked save adapter after the test edit; a
+        //   success must clear the guard, a failure must keep it dirty.
+        static gX_I1 testSaveDone = 0;
+        const gX_I8 *testSave = getenv("GX_SKY_TEST_SAVE");
+        gX_RendererSky *saveSky = Skye_Active();
+        if (!testSaveDone && s_skyeBaselineValid && s_skyeSeenOpen
+            && testSave && testSave[0] && Skye_LookDirty(saveSky)) {
+            testSaveDone = 1;
+            Skye_PathSave((const char *)testSave, (gX_I0 *)saveSky);
+        }
+    }
+#endif
 
     //ai: availability trace (not expansion) — the check gate asserts it.
     if (!s_skyeTraced) {
@@ -189,6 +306,9 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
     ImGui::SetNextWindowPos(ImVec2(60, 60), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("gX Tools - Sky Editor", &open)) {
         gX_RendererSky *sky = Skye_Active();
+        if (sky && (!s_skyeSeenOpen || !s_skyeBaselineValid))
+            Skye_CaptureBaseline(sky);
+        s_skyeSeenOpen = 1;
         if (!sky) {
             ImGui::TextUnformatted("sky module unavailable — run the --sky scene");
         } else {
@@ -205,6 +325,7 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
             ImGui::SetNextItemWidth(-(170.0f * gX_Tools_UI_Scale()));
             if (ImGui::SliderFloat("sec", &tSec, 0.0f, (gX_F32)GX_SKYE_YEAR_SEC * 2.0f, "%.0f")) {
                 Skye_ApplyTime((gX_F64)tSec);
+                s_skyeTimeEdited = 1;
             }
             ImGui::SameLine();
             ImGui::Text("%.1f yr", s_skyeTimeSec / GX_SKYE_YEAR_SEC);
@@ -349,11 +470,12 @@ extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) {
         ImGui::TextUnformatted((const char *)s_skyeStatus);
     }
     ImGui::End();
-    if (!open) *gX_Tools_RuntimeSkyFlag() = 0;
+    if (!open) gX_Tools_RequestClose();
 }
 
 #else //!gX_ENABLE_RENDERER — no sky scene to edit (kernel profile)
 
 extern "C" gX_I0 gX_Tools_Sky_Draw(gX_I0) { }
+extern "C" gX_I1 gX_Tools_Sky_CloseGuard(gX_I0) { return 1; }
 
 #endif
