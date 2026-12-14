@@ -7147,6 +7147,7 @@ static const gX_I8 *gfx_live_audit_severity_name(gX_I32 severity)
 static gX_I0 gfx_scene_add_camera(void);
 
 static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
+#ifndef GX_LEAN_RELEASE
     gfx_state_script_apply(gfx);
 #ifndef GX_LEAN_RELEASE
     const char *materialAssetPath = getenv("GX_GFX_MATERIAL_ASSET_CHECK");
@@ -7603,6 +7604,9 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         gfx_live_audit_trace(gfx);
         s_headlessSceneAuditDone = 1;
     }
+#else
+    (void)gfx;
+#endif
 }
 
 //opencode: point-light orbit controls live in lights_panel.cpp.
