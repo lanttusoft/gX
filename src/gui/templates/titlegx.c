@@ -697,23 +697,30 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
                     gX_GUI_Builder_ColorV(&b, gui.style.title2.saveSlotBg);
                     gX_GUI_Element_Template_Button(b.currentElement);
                     gX_GUI_Builder_Text_Begin(&b);
-                        gX_GUI_Builder_Text_Set(&b, tools[ti].label);
+                        const gX_I8 *cardLabel = tools[ti].label;
+                        if (tools[ti].which == 9 && !gX_Tools_ToolAvailable(9))
+                            cardLabel = (const gX_I8 *)"RAIL EDITOR (MODULE)";
+                        gX_GUI_Builder_Text_Set(&b, cardLabel);
                         b.currentElement->stateRendering.TEXT_CENTER_X = true;
                         b.currentElement->stateRendering.TEXT_CENTER_Y = true;
                         if (b.curText) { b.curText->fontSize = 14; b.curText->color = gui.style.title2.saveSlotText; }
                     gX_GUI_Builder_Text_End(&b);
-                    if (tools[ti].which == 0) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenEditor, 0);
-                    else if (tools[ti].which == 1) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenTheme, 0);
-                    else if (tools[ti].which == 2) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenThemLab, 0);
-                    else if (tools[ti].which == 3) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenGfx, 0);
-                    else if (tools[ti].which == 4) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenMaterials, 0);
-                    else if (tools[ti].which == 5) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenShaderLab, 0);
-                    else if (tools[ti].which == 6) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenWavetable, 0);
-                    else if (tools[ti].which == 7) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenTextwriter, 0);
-                    else if (tools[ti].which == 8) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenPhysics, 0);
-                    else if (tools[ti].which == 9) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenRail, 0);
-                    else if (tools[ti].which == 10) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenBackground, 0);
-                    else gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenSky, 0);
+                    if (gX_Tools_ToolAvailable(tools[ti].which)) {
+                        if (tools[ti].which == 0) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenEditor, 0);
+                        else if (tools[ti].which == 1) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenTheme, 0);
+                        else if (tools[ti].which == 2) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenThemLab, 0);
+                        else if (tools[ti].which == 3) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenGfx, 0);
+                        else if (tools[ti].which == 4) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenMaterials, 0);
+                        else if (tools[ti].which == 5) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenShaderLab, 0);
+                        else if (tools[ti].which == 6) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenWavetable, 0);
+                        else if (tools[ti].which == 7) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenTextwriter, 0);
+                        else if (tools[ti].which == 8) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenPhysics, 0);
+                        else if (tools[ti].which == 9) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenRail, 0);
+                        else if (tools[ti].which == 10) gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenBackground, 0);
+                        else gX_GUI_OnClick(b.currentElement, gX_Widget_OnClick_OpenSky, 0);
+                    } else {
+                        b.currentElement->state.DISABLED = 1;
+                    }
                     //opencode: tool maturity ships in the element description
                     //   (hover/focus tooltip) from the internal tool-status
                     //   table; the card label stays compact.
@@ -731,6 +738,13 @@ gX_I0 gX_GUI_Template_TitleGX(gX_I32 canvasindex) {
                             //    tip; hover still shows the status text.
                             b.currentElement->stateRendering.TOOLTIP_CURSOR_ONLY = 1;
                         }
+                    }
+                    if (!gX_Tools_ToolAvailable(tools[ti].which)) {
+                        strncpy(b.currentElement->description,
+                            "Requires the gx_shell module; run a module build.",
+                            sizeof(b.currentElement->description) - 1);
+                        b.currentElement->description[
+                            sizeof(b.currentElement->description) - 1] = '\0';
                     }
                 gX_GUI_Builder_Element_End(&b);
             }

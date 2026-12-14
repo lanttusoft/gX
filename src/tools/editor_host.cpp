@@ -45,6 +45,7 @@ extern "C" {
 
 extern "C" gX_I1 gX_Tools_Gfx_CloseGuard(gX_I0);
 extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0);
+extern "C" gX_I1 gX_Module_ToolsAvailable(gX_I0);
 #include "tools.h"
 #include "editor/editor_closeguard.h"
 #include "editor/editor_commands.h"
@@ -502,10 +503,18 @@ static gX_I32 host_read_selection(gX_I0) {
     return -1;
 }
 
+static gX_I1 host_editor_available(const HostEditor *editor) {
+    if (!editor || !editor->enabled) return 0;
+    if ((strcmp((const char *)editor->label, "Rail") == 0)
+        || (strcmp((const char *)editor->label, "Script") == 0))
+        return gX_Module_ToolsAvailable();
+    return 1;
+}
+
 static gX_I0 host_open_editor(gX_I32 index) {
     if (index < 0 || index >= kEditorCount) return;
     const HostEditor *editor = &kEditors[index];
-    if (!editor->enabled || !editor->open) return;
+    if (!host_editor_available(editor) || !editor->open) return;
     editor->open();
     gX_EditorHost_SetOpen(1);
     host_trace_active();
@@ -567,9 +576,9 @@ static gX_I0 host_save_user_suite(const gX_I8 *name) {
             "open an editor first");
         return;
     }
-    if (!kEditors[editor].enabled) {
+    if (!host_editor_available(&kEditors[editor])) {
         snprintf((char *)s_saveError, sizeof(s_saveError),
-            "that editor is not hostable yet");
+            "that editor is unavailable in this build");
         return;
     }
     if (found < 0) {
@@ -633,6 +642,15 @@ static gX_I0 host_delete_suite(gX_I32 index) {
 
 static gX_I0 host_apply_suite(gX_I32 index) {
     if (index < 0 || index >= s_suiteCount) return;
+    gX_I32 editorIndex = host_suite_editor(index);
+    if (editorIndex >= 0 && !host_editor_available(&kEditors[editorIndex])) {
+        gX_EditorNotify_Post(
+            (const gX_I8 *)"Workspace needs the gx_shell module", 0, 150);
+        gX_TraceLog(gX_LOG_WARNING,
+            "EDITOR_HOST: workspace unavailable editor=%s",
+            (const char *)kEditors[editorIndex].label);
+        return;
+    }
     host_save_layout();
     if (!host_close_editor()) {
         gX_TraceLog(gX_LOG_WARNING, "EDITOR_HOST: workspace blocked=dirty");
@@ -644,7 +662,6 @@ static gX_I0 host_apply_suite(gX_I32 index) {
     s_suite = index;
     gX_TraceLog(gX_LOG_INFO, "EDITOR_HOST: workspace=%s",
         (const char *)host_suite_name(index));
-    gX_I32 editorIndex = host_suite_editor(index);
     if (editorIndex >= 0) host_open_editor(editorIndex);
     if (editorIndex >= 0
         && strcmp((const char *)kEditors[editorIndex].label, "GFX") == 0) {
@@ -1050,18 +1067,23 @@ static gX_I0 host_draw_menu_bar(void) {
         if (ImGui::BeginMenu("Change Editor")) {
             for (gX_I32 i = 0; i < kEditorCount; i++) {
                 const HostEditor *editor = &kEditors[i];
+                gX_I1 available = host_editor_available(editor);
+                const char *reason = !editor->enabled ? " - migration pending"
+                    : !available ? " - needs gx_shell" : "";
                 gX_I8 label[96];
                 snprintf(label, sizeof(label), "%s  (%s)%s",
                     (const char *)editor->label, (const char *)editor->tier,
-                    editor->enabled ? "" : " - migration pending");
-                if (ImGui::MenuItem(label, NULL, false, editor->enabled))
+                    reason);
+                if (ImGui::MenuItem(label, NULL, false, available))
                     host_open_editor(i);
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Close Editor")) host_close_editor_and_bar();
             ImGui::EndMenu();
         }
-        if (ImGui::MenuItem("Console", "F10")) {
+        if (!gX_Module_ToolsAvailable()) {
+            ImGui::MenuItem("Console (needs gx_shell)", "F10", false, false);
+        } else if (ImGui::MenuItem("Console", "F10")) {
             gX_Tools_OpenScript_Runtime();
             host_trace_active();
         }
@@ -1103,7 +1125,7 @@ static gX_I0 host_draw_menu_bar(void) {
         ImGui::Separator();
         for (gX_I32 i = 0; i < kEditorCount; i++) {
             const HostEditor *editor = &kEditors[i];
-            if (!editor->enabled) continue;
+            if (!host_editor_available(editor)) continue;
             gX_I1 open = *editor->flag() ? 1 : 0;
             if (ImGui::MenuItem(editor->label, NULL, &open)) {
                 if (open) host_open_editor(i);
@@ -1121,7 +1143,7 @@ static gX_I0 host_draw_menu_bar(void) {
     if (ImGui::BeginMenu("Window")) {
         for (gX_I32 i = 0; i < kEditorCount; i++) {
             const HostEditor *editor = &kEditors[i];
-            if (!editor->enabled) continue;
+            if (!host_editor_available(editor)) continue;
             gX_I1 open = *editor->flag() ? 1 : 0;
             if (ImGui::MenuItem(editor->label, NULL, &open)) {
                 if (open) host_open_editor(i);

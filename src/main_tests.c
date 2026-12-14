@@ -6129,6 +6129,28 @@ static gX_I32 gX_Tests_EditorSession(gX_I0) {
         errors++;
     }
 
+    {
+        extern gX_I1 gX_Module_ToolsAvailable(gX_I0);
+        gX_I1 module = gX_Module_ToolsAvailable();
+        if (module) {
+            if (!gX_Tools_ToolAvailable(9) || !gX_Tools_ToolAvailable(12)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR SESSION FAIL: module editors unavailable");
+                errors++;
+            }
+        } else {
+            if (gX_Tools_ToolAvailable(9) || gX_Tools_ToolAvailable(12)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR SESSION FAIL: module editors look available");
+                errors++;
+            }
+            if (!gX_Tools_ToolAvailable(0) || !gX_Tools_ToolAvailable(3)) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "EDITOR SESSION FAIL: ordinary editors unavailable");
+                errors++;
+            }
+        }
+    }
     maindata.masterIndex = savedScene;
     maindata.masterIndexSwitch = savedSwitch;
     maindata.masterIndexSwitched = savedSwitched;

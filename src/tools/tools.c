@@ -118,6 +118,14 @@ const gX_I8 *gX_Tools_Status_TierLabel(gX_ToolTier tier)
     return tier == GX_TOOL_TIER_BETA ? "beta" : "alpha";
 }
 
+gX_I1 gX_Tools_ToolAvailable(gX_I32 index)
+{
+    //ai: Rail (9) and the script debugger (12) are drawn by gx_shell. Keep
+    //   the entries visible but disabled when the module provider is absent.
+    if (index == 9 || index == 12) return gX_Module_ToolsAvailable();
+    return 1;
+}
+
 
 //opencode: v0.6.5 — runtime open flags (CLI inits + EXTRAS buttons set these;
 //   ImGui window-X writes back; draw gate reads).

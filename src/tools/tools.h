@@ -55,6 +55,9 @@ typedef struct gX_ToolStatus {
 gX_I32 gX_Tools_Status_Count(gX_I0);
 const gX_ToolStatus *gX_Tools_Status_At(gX_I32 index);
 const gX_I8 *gX_Tools_Status_TierLabel(gX_ToolTier tier);
+//ai: X2-04 — module-dependent editor entries are visibly unavailable instead
+//   of looking live and doing nothing. Index matches gX_ToolStatusTable.
+gX_I1 gX_Tools_ToolAvailable(gX_I32 index);
 gX_I1 gX_Tools_RuntimeActive(gX_I0);
 gX_I0 gX_Tools_OpenEditor_Runtime(gX_I0);
 gX_I0 gX_Tools_OpenTheme_Runtime(gX_I0);
