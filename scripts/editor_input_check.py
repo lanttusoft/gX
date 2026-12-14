@@ -156,6 +156,26 @@ def main():
             if not esc_twice_ok:
                 failures.append("esc-twice: a second Esc repeated the close")
 
+            #ai: X2-01 data safety — a non-GFX editor without a registered
+            #   guard keeps its working scene instead of restoring over live
+            #   values. Background -> Title is the known palette-reset path.
+            bg_close = run({
+                "GX_TOOLS_OPEN": "background",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            bg_ok = (
+                "TOOLS_SESSION: restore deferred editor=9" in bg_close
+                and "Tools: runtime tools closed" in bg_close
+                and "TOOLS_SESSION: restoring scene=" not in bg_close)
+            print(f"{'bg-deferred':<12} {'PASS' if bg_ok else 'FAIL'}  "
+                  f"unguarded editor keeps its scene")
+            if not bg_ok:
+                failures.append(
+                    "bg-deferred: Background restored over live palette values")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

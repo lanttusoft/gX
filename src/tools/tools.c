@@ -397,13 +397,38 @@ gX_I0 gX_Tools_Session_SceneSwitch(gX_I32 target) {
         gX_Scenes_String(target), (gX_I32)s_sessionOwnsScene);
 }
 
-gX_I0 gX_Tools_Session_End(gX_I0) {
+gX_I32 gX_Tools_ActiveEditorId(gX_I0) {
+    if (s_runtimeEditor) return 0;
+    if (s_runtimeTheme) return 1;
+    if (s_runtimeGfx) return 2;
+    if (s_runtimeScript) return 3;
+    if (s_runtimeWavetable) return 4;
+    if (s_runtimeSynth) return 5;
+    if (s_runtimeTextwriter) return 6;
+    if (s_runtimePhysics) return 7;
+    if (s_runtimeRail) return 8;
+    if (s_runtimeBackground) return 9;
+    if (s_runtimeSky) return 10;
+    return -1;
+}
+
+gX_I0 gX_Tools_Session_End(gX_I32 editorId) {
     if (!s_sessionActive) return;
     s_sessionActive = 0;
-    if (s_sessionOwnsScene && s_sessionOrigin != maindata.masterIndex) {
+    //ai: only GFX has a registered close guard at this slice. Other editors
+    //   keep their working scene rather than letting the origin restore
+    //   overwrite live values (e.g. Background palette speed -> Title reset).
+    if (editorId == 2 && s_sessionOwnsScene
+        && s_sessionOrigin != maindata.masterIndex) {
         s_sessionRestorePending = 1;
         s_sessionRestoreTarget = s_sessionOrigin;
         s_sessionRestoreView = s_sessionOriginView;
+    } else if (s_sessionOwnsScene
+               && s_sessionOrigin != maindata.masterIndex) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "TOOLS_SESSION: restore deferred editor=%d origin=%s live=%s",
+            editorId, gX_Scenes_String(s_sessionOrigin),
+            gX_Scenes_String(maindata.masterIndex));
     }
     s_sessionOwnsScene = 0;
     s_sessionOriginView = -1;
@@ -700,8 +725,9 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
 }
 
 gX_I0 gX_Tools_Close_Editor(gX_I0) {
+    gX_I32 editorId = gX_Tools_ActiveEditorId();
     gX_Tools_Close_Runtime();
-    gX_Tools_Session_End();
+    gX_Tools_Session_End(editorId);
 }
 
 gX_I1 gX_Tools_RequestClose(gX_I0) {

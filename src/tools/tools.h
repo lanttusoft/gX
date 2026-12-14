@@ -91,8 +91,9 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0);
 //    terminal completion. Replacement/workspace switches keep Close_Runtime.
 gX_I0 gX_Tools_Session_Capture(gX_I0);
 gX_I0 gX_Tools_Session_SceneSwitch(gX_I32 target);
-gX_I0 gX_Tools_Session_End(gX_I0);
+gX_I0 gX_Tools_Session_End(gX_I32 editorId);
 gX_I0 gX_Tools_Session_Update(gX_I0);
+gX_I32 gX_Tools_ActiveEditorId(gX_I0);
 gX_I1 gX_Tools_Session_Valid(gX_I0);
 gX_I1 gX_Tools_EscapeAvailable(gX_I0);
 gX_I1 gX_Tools_RequestClose(gX_I0);
