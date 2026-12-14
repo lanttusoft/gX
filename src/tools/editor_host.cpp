@@ -326,6 +326,12 @@ static gX_I1 host_sky_close_guard(gX_I0 *user) {
     return gX_Tools_Sky_CloseGuard();
 }
 
+extern "C" gX_I1 gX_Tools_Wavetable_CloseGuard(gX_I0);
+static gX_I1 host_wavetable_close_guard(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Wavetable_CloseGuard();
+}
+
 static gX_I0 host_register_panels(gX_I0) {
     if (s_panelsRegistered) return;
     s_panelsRegistered = 1;
@@ -848,6 +854,8 @@ static gX_I0 host_init_env(gX_I0) {
         host_textwriter_close_guard, NULL);
     gX_EditorCloseGuard_Register((const gX_I8 *)"sky.preset",
         host_sky_close_guard, NULL);
+    gX_EditorCloseGuard_Register((const gX_I8 *)"wavetable.slot",
+        host_wavetable_close_guard, NULL);
     host_register_commands();
     const gX_I8 *guard = getenv("GX_NO_SETTINGS_SAVE");
     s_guarded = (guard && guard[0] && guard[0] != '0') ? 1 : 0;

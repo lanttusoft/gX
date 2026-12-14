@@ -370,6 +370,107 @@ def main():
                     failures.append(
                         "sky-save-fail: a failed Sky save cleared the guard")
 
+            #ai: X2-01 — Wavetable slots save independently. A dirty slot
+            #   vetoes close; a checked slot save clears only that slot.
+            wavetable_dirty = run({
+                "GX_TOOLS_OPEN": "wavetable",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_WAVETABLE_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            wt_dirty_ok = (
+                "WAVETABLE_EDITOR: test dirty" in wavetable_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
+                in wavetable_dirty
+                and "EDITOR_HOST: close decision label=Wavetable editor"
+                in wavetable_dirty
+                and "Tools: runtime tools closed" not in wavetable_dirty)
+            print(f"{'wt-dirty':<12} "
+                  f"{'PASS' if wt_dirty_ok else 'FAIL'}  "
+                  f"dirty Wavetable vetoes close")
+            if not wt_dirty_ok:
+                failures.append(
+                    "wt-dirty: Wavetable closed over an unsaved slot")
+
+            with tempfile.TemporaryDirectory(prefix="gx-wt-save-") as tmpdir:
+                savepath = Path(tmpdir) / "slot0.f32"
+                wt_saved = run({
+                    "GX_TOOLS_OPEN": "wavetable",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_WAVETABLE_TEST_EDIT": "1",
+                    "GX_WAVETABLE_TEST_SAVE": str(savepath),
+                    "GX_EDITOR_CLOSE_TRACE": "1",
+                    "GX_AI_INPUT": "2.0 key 256",
+                })
+                wt_saved_ok = (
+                    "WAVETABLE_EDITOR: test dirty" in wt_saved
+                    and "SYNTH: saved wavetable 0 to" in wt_saved
+                    and savepath.exists() and savepath.stat().st_size > 0
+                    and "Tools: runtime tools closed" in wt_saved
+                    and "EDITOR_CLOSE_GUARD: veto" not in wt_saved)
+                print(f"{'wt-save':<12} "
+                      f"{'PASS' if wt_saved_ok else 'FAIL'}  "
+                      f"checked Wavetable save clears the guard")
+                if not wt_saved_ok:
+                    failures.append(
+                        "wt-save: a successful Wavetable save did not permit close")
+
+                failpath = Path(tmpdir) / "missing" / "slot0.f32"
+                wt_save_failed = run({
+                    "GX_TOOLS_OPEN": "wavetable",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_WAVETABLE_TEST_EDIT": "1",
+                    "GX_WAVETABLE_TEST_SAVE": str(failpath),
+                    "GX_EDITOR_CLOSE_TRACE": "1",
+                    "GX_AI_INPUT": "1.5 key 256",
+                })
+                wt_failed_ok = (
+                    "WAVETABLE_EDITOR: test dirty" in wt_save_failed
+                    and "SYNTH: failed to open wavetable file for write"
+                    in wt_save_failed
+                    and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
+                    in wt_save_failed
+                    and "Tools: runtime tools closed" not in wt_save_failed)
+                print(f"{'wt-save-fail':<12} "
+                      f"{'PASS' if wt_failed_ok else 'FAIL'}  "
+                      f"failed Wavetable save keeps the slot dirty")
+                if not wt_failed_ok:
+                    failures.append(
+                        "wt-save-fail: a failed Wavetable save cleared the guard")
+
+                siblingpath = Path(tmpdir) / "slot0-sibling.f32"
+                wt_sibling = run({
+                    "GX_TOOLS_OPEN": "wavetable",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_WAVETABLE_TEST_EDIT": "1",
+                    "GX_WAVETABLE_TEST_SAVE": str(siblingpath),
+                    "GX_WAVETABLE_TEST_SIBLING": "1",
+                    "GX_EDITOR_CLOSE_TRACE": "1",
+                    "GX_AI_INPUT": "2.0 key 256",
+                })
+                wt_sibling_ok = (
+                    "SYNTH: saved wavetable 0 to" in wt_sibling
+                    and "WAVETABLE_EDITOR: sibling dirty slot=1"
+                    in wt_sibling
+                    and "EDITOR_CLOSE_GUARD: veto id=wavetable.slot"
+                    in wt_sibling
+                    and "Tools: runtime tools closed" not in wt_sibling)
+                print(f"{'wt-sibling':<12} "
+                      f"{'PASS' if wt_sibling_ok else 'FAIL'}  "
+                      f"slot save keeps a dirty sibling guarded")
+                if not wt_sibling_ok:
+                    failures.append(
+                        "wt-sibling: a single-slot save cleared sibling work")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

@@ -44,6 +44,8 @@
 #include <string.h>
 
 extern "C" gX_I1 *gX_Tools_RuntimeWavetableFlag(gX_I0);
+extern "C" gX_I0 gX_Tools_RequestClose(gX_I0);
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
 
 #define GX_WT_EDITOR_PATH_MAX 256
 #define GX_WT_EDITOR_FILE_MAX 16
@@ -58,6 +60,9 @@ static gX_I32 s_wtLastIndex = -1;
 static gX_F32 s_wtLastValue = 0.5f;
 static gX_I8  s_wtFiles[GX_WT_EDITOR_FILE_MAX][128];
 static gX_I32 s_wtFileCount = 0;
+//ai: X2-01 — slots save independently, so keep one dirty bit per slot. A
+//   successful single-slot save must never clear a sibling's work.
+static gX_I32 s_wtDirtyMask = 0;
 
 #define WtEditor_Status(...) gX_Tools_UI_Status((char *)s_wtStatus, \
     (gX_I32)sizeof(s_wtStatus), __VA_ARGS__)
@@ -97,6 +102,47 @@ static gX_I0 WtEditor_EnsureLoaded(void) {
     }
 }
 
+static gX_I0 WtEditor_MarkEdited(void) {
+    if (s_wtSlot >= 0 && s_wtSlot < GX_SYNTH_MAX_WT)
+        s_wtDirtyMask |= (1 << s_wtSlot);
+}
+
+static gX_I0 WtEditor_ClearEdited(void) {
+    if (s_wtSlot >= 0 && s_wtSlot < GX_SYNTH_MAX_WT)
+        s_wtDirtyMask &= ~(1 << s_wtSlot);
+}
+
+static gX_I32 WtEditor_SaveSlot(const gX_I8 *path) {
+    gX_I32 rc = gX_Synth_WT_SaveFile((gX_U32)s_wtSlot, path);
+    if (rc == 0) {
+        WtEditor_ClearEdited();
+        WtEditor_Status("saved slot %d -> %s", s_wtSlot, path);
+        WtEditor_RefreshFiles();
+    } else {
+        WtEditor_Status("SAVE FAILED -> %s", path);
+    }
+    return rc;
+}
+
+static gX_I32 WtEditor_LoadSlot(const gX_I8 *path) {
+    gX_I32 rc = gX_Synth_WT_LoadFile((gX_U32)s_wtSlot, path);
+    if (rc == 0) {
+        WtEditor_ClearEdited();
+        WtEditor_Status("loaded %s -> slot %d", path, s_wtSlot);
+    } else {
+        WtEditor_Status("LOAD FAILED <- %s", path);
+    }
+    return rc;
+}
+
+extern "C" gX_I1 gX_Tools_Wavetable_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Wavetable_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimeWavetableFlag()) return 1;
+    if (!s_wtDirtyMask) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"Wavetable editor");
+    return 0;
+}
+
 extern "C" gX_I0 gX_Tools_Wavetable_Reset(gX_I0);
 extern "C" gX_I0 gX_Tools_Wavetable_Reset(gX_I0) {
     s_wtPreviewVoice = -1;
@@ -118,6 +164,43 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
         WtEditor_StopPreview();
         return;
     }
+#ifndef GX_LEAN_RELEASE
+    {
+        static gX_I1 testEditDone = 0;
+        const gX_I8 *testEdit = getenv("GX_WAVETABLE_TEST_EDIT");
+        if (!testEditDone && testEdit && testEdit[0] && testEdit[0] != '0') {
+            testEditDone = 1;
+            WtEditor_MarkEdited();
+            gX_TraceLog(gX_LOG_INFO, "WAVETABLE_EDITOR: test dirty");
+        }
+    }
+    {
+        //ai: drive the same checked slot saver the buttons use; success must
+        //   clear only this slot, failure must keep it dirty.
+        static gX_I1 testSaveDone = 0;
+        const gX_I8 *testSave = getenv("GX_WAVETABLE_TEST_SAVE");
+        if (!testSaveDone && testSave && testSave[0]
+            && (s_wtDirtyMask & (1 << s_wtSlot))) {
+            testSaveDone = 1;
+            WtEditor_SaveSlot((const gX_I8 *)testSave);
+        }
+    }
+    {
+        //ai: after the selected slot saves cleanly, dirty a sibling; close
+        //   must still veto, proving one-slot save never clears the rest.
+        static gX_I1 testSiblingDone = 0;
+        const gX_I8 *testSibling = getenv("GX_WAVETABLE_TEST_SIBLING");
+        if (!testSiblingDone && testSibling && testSibling[0]
+            && !(s_wtDirtyMask & (1 << s_wtSlot))
+            && s_wtSlot >= 0 && s_wtSlot < GX_SYNTH_MAX_WT) {
+            testSiblingDone = 1;
+            gX_I32 sibling = (s_wtSlot + 1) % GX_SYNTH_MAX_WT;
+            s_wtDirtyMask |= (1 << sibling);
+            gX_TraceLog(gX_LOG_INFO,
+                "WAVETABLE_EDITOR: sibling dirty slot=%d", sibling);
+        }
+    }
+#endif
 
     ImGui::SetNextWindowSize(ImVec2(gX_Tools_UI_ScaleWidth(560.0f), 620), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(60, 60), ImGuiCond_FirstUseEver);
@@ -143,6 +226,7 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
         ImGui::SameLine();
         if (ImGui::Button("Generate")) {
             gX_Synth_WT_Generate((gX_U32)s_wtSlot, (gX_I32)s_wtShape);
+            WtEditor_MarkEdited();
             WtEditor_Status("generated %s in slot %d", WtEditor_ShapeName(s_wtShape), s_wtSlot);
         }
         ImGui::SameLine();
@@ -156,7 +240,13 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
                 }
                 gX_F32 span = hi - lo;
                 if (span > 1e-6f) {
-                    for (gX_U32 i = 0; i < wt->size; i++) wt->data[i] = (wt->data[i] - lo) / span;
+                    gX_I1 changed = 0;
+                    for (gX_U32 i = 0; i < wt->size; i++) {
+                        gX_F32 sample = (wt->data[i] - lo) / span;
+                        if (wt->data[i] != sample) changed = 1;
+                        wt->data[i] = sample;
+                    }
+                    if (changed) WtEditor_MarkEdited();
                 }
                 WtEditor_Status("normalized slot %d", s_wtSlot);
             }
@@ -206,6 +296,7 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
             if (v < 0.0f) v = 0.0f;
             if (v > 1.0f) v = 1.0f;
             gX_I32 idx = (gX_I32)(t * (gX_F32)(wt->size - 1));
+            gX_I1 changed = 0;
             if (s_wtLastIndex >= 0 && s_wtLastIndex != idx) {
                 //opencode: fill the gap so fast drags leave no unpainted run.
                 gX_I32 step = (idx > s_wtLastIndex) ? 1 : -1;
@@ -213,11 +304,15 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
                 for (gX_I32 k = 1; k <= span; k++) {
                     gX_I32 ii = s_wtLastIndex + k * step;
                     gX_F32 f = (gX_F32)k / (gX_F32)span;
-                    wt->data[ii] = s_wtLastValue + (v - s_wtLastValue) * f;
+                    gX_F32 sample = s_wtLastValue + (v - s_wtLastValue) * f;
+                    if (wt->data[ii] != sample) changed = 1;
+                    wt->data[ii] = sample;
                 }
             } else {
+                if (wt->data[idx] != v) changed = 1;
                 wt->data[idx] = v;
             }
+            if (changed) WtEditor_MarkEdited();
             s_wtLastIndex = idx;
             s_wtLastValue = v;
         } else {
@@ -248,19 +343,11 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
         ImGui::InputText("##wtpath", (char *)s_wtPath, sizeof(s_wtPath));
         ImGui::SameLine();
         if (ImGui::Button("Save .f32")) {
-            gX_I32 rc = gX_Synth_WT_SaveFile((gX_U32)s_wtSlot, s_wtPath);
-            if (rc == 0) {
-                WtEditor_Status("saved slot %d -> %s", s_wtSlot, s_wtPath);
-                WtEditor_RefreshFiles();
-            } else {
-                WtEditor_Status("SAVE FAILED -> %s", s_wtPath);
-            }
+            WtEditor_SaveSlot(s_wtPath);
         }
         ImGui::SameLine();
         if (ImGui::Button("Load .f32")) {
-            gX_I32 rc = gX_Synth_WT_LoadFile((gX_U32)s_wtSlot, s_wtPath);
-            if (rc == 0) WtEditor_Status("loaded %s -> slot %d", s_wtPath, s_wtSlot);
-            else WtEditor_Status("LOAD FAILED <- %s", s_wtPath);
+            WtEditor_LoadSlot(s_wtPath);
             wt = WtEditor_Slot();
         }
 
@@ -269,17 +356,13 @@ extern "C" gX_I0 gX_Tools_Wavetable_Draw(gX_I0) {
         if (picked >= 0) {
             snprintf((char *)s_wtPath, sizeof(s_wtPath), GX_WT_EDITOR_DIR "/%s",
                 (const char *)s_wtFiles[picked]);
-            if (gX_Synth_WT_LoadFile((gX_U32)s_wtSlot, s_wtPath) == 0) {
-                WtEditor_Status("loaded fixture %s -> slot %d",
-                    s_wtFiles[picked], s_wtSlot);
-            } else {
-                WtEditor_Status("LOAD FAILED <- %s", s_wtPath);
-            }
+            WtEditor_LoadSlot(s_wtPath);
+            wt = WtEditor_Slot();
         }
         ImGui::SameLine();
         if (ImGui::Button("Refresh")) WtEditor_RefreshFiles();
         ImGui::TextUnformatted((const char *)s_wtStatus);
     }
     ImGui::End();
-    if (!open) *gX_Tools_RuntimeWavetableFlag() = 0;
+    if (!open) gX_Tools_RequestClose();
 }
