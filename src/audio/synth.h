@@ -398,8 +398,8 @@ gX_I0  gX_Synth_Arp_Update(gX_F32 deltaTime); // called from main thread each fr
 
 // Patch system
 gX_I0  gX_Synth_Patch_Init(gX_Synth_Patch *patch);
-gX_I0  gX_Synth_Patch_Save(gX_Synth_Patch *patch, const gX_I8 *path);
-gX_I0  gX_Synth_Patch_Load(gX_Synth_Patch *patch, const gX_I8 *path);
+gX_I32 gX_Synth_Patch_Save(gX_Synth_Patch *patch, const gX_I8 *path);
+gX_I32 gX_Synth_Patch_Load(gX_Synth_Patch *patch, const gX_I8 *path);
 gX_I0  gX_Synth_Patch_Apply(gX_Synth_Patch *patch);
 gX_I0  gX_Synth_Patch_SaveToBank(gX_U32 bankIndex, const gX_I8 *name);
 gX_I0  gX_Synth_Patch_LoadFromBank(gX_U32 voiceIndex, gX_U32 bankIndex);

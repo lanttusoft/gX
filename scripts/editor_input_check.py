@@ -471,6 +471,82 @@ def main():
                     failures.append(
                         "wt-sibling: a single-slot save cleared sibling work")
 
+            #ai: X2-01 — Synth Lab patch fields are the saved document. Dirty
+            #   close vetoes; checked patch save clears; failed save does not.
+            synth_dirty = run({
+                "GX_TOOLS_OPEN": "synth",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_SYNTH_MUTE": "1",
+                "GX_SYNTH_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            synth_dirty_ok = (
+                "SYNTH_LAB: test dirty" in synth_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=synth.patch" in synth_dirty
+                and "EDITOR_HOST: close decision label=Synth Lab"
+                in synth_dirty
+                and "Tools: runtime tools closed" not in synth_dirty)
+            print(f"{'synth-dirty':<12} "
+                  f"{'PASS' if synth_dirty_ok else 'FAIL'}  "
+                  f"dirty Synth Lab vetoes close")
+            if not synth_dirty_ok:
+                failures.append(
+                    "synth-dirty: Synth Lab closed over an unsaved patch")
+
+            with tempfile.TemporaryDirectory(prefix="gx-synth-save-") as tmpdir:
+                savepath = Path(tmpdir) / "patch.json"
+                synth_saved = run({
+                    "GX_TOOLS_OPEN": "synth",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_SYNTH_MUTE": "1",
+                    "GX_SYNTH_TEST_EDIT": "1",
+                    "GX_SYNTH_TEST_SAVE": str(savepath),
+                    "GX_EDITOR_CLOSE_TRACE": "1",
+                    "GX_AI_INPUT": "2.0 key 256",
+                })
+                synth_saved_ok = (
+                    "SYNTH_LAB: test dirty" in synth_saved
+                    and "SYNTH: patch 'synth edit' saved to" in synth_saved
+                    and savepath.exists() and savepath.stat().st_size > 0
+                    and "Tools: runtime tools closed" in synth_saved
+                    and "EDITOR_CLOSE_GUARD: veto" not in synth_saved)
+                print(f"{'synth-save':<12} "
+                      f"{'PASS' if synth_saved_ok else 'FAIL'}  "
+                      f"checked Synth save clears the guard")
+                if not synth_saved_ok:
+                    failures.append(
+                        "synth-save: a successful Synth save did not permit close")
+
+                failpath = Path(tmpdir) / "missing" / "patch.json"
+                synth_failed = run({
+                    "GX_TOOLS_OPEN": "synth",
+                    "GX_EDITOR_HOST": "1",
+                    "GX_TOUR": "0",
+                    "GX_DOCK_DISABLE": "1",
+                    "GX_SYNTH_MUTE": "1",
+                    "GX_SYNTH_TEST_EDIT": "1",
+                    "GX_SYNTH_TEST_SAVE": str(failpath),
+                    "GX_EDITOR_CLOSE_TRACE": "1",
+                    "GX_AI_INPUT": "1.5 key 256",
+                })
+                synth_failed_ok = (
+                    "SYNTH_LAB: test dirty" in synth_failed
+                    and "SYNTH_LAB: SAVE FAILED" in synth_failed
+                    and "EDITOR_CLOSE_GUARD: veto id=synth.patch"
+                    in synth_failed
+                    and "Tools: runtime tools closed" not in synth_failed)
+                print(f"{'synth-save-fail':<12} "
+                      f"{'PASS' if synth_failed_ok else 'FAIL'}  "
+                      f"failed Synth save keeps the guard")
+                if not synth_failed_ok:
+                    failures.append(
+                        "synth-save-fail: a failed Synth save cleared the guard")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

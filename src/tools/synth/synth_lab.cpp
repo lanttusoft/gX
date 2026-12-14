@@ -47,6 +47,8 @@
 #include <string.h>
 
 extern "C" gX_I1 *gX_Tools_RuntimeSynthFlag(gX_I0);
+extern "C" gX_I0 gX_Tools_RequestClose(gX_I0);
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
 
 #define SYNTH_LAB_WHITE 14
 #define SYNTH_LAB_BLACK 10
@@ -102,6 +104,11 @@ static gX_I8 s_patchPath[SYNTH_LAB_PATH_MAX] =
     "resources/audio/presets/synth_lab.json";
 static gX_I8 s_patchName[GX_SYNTH_PATCH_NAME_MAX] = "synth lab";
 static gX_I8 s_status[192] = "ready";
+//ai: X2-01 — the patch capture is the saved document. Compare the current
+//   patch projection with this baseline before allowing close.
+static gX_Synth_Patch s_patchBaseline;
+static gX_I1 s_patchBaselineValid = 0;
+static gX_I1 s_synthSeenOpen = 0;
 
 static gX_I0 SynthLab_Status(const char *fmt, ...) {
     va_list args;
@@ -363,8 +370,56 @@ static gX_I1 SynthLab_PatchExists(const char *path) {
     return 1;
 }
 
+static gX_I0 SynthLab_CaptureBaseline(void) {
+    SynthLab_CapturePatch(&s_patchBaseline);
+    s_patchBaselineValid = 1;
+}
+
+static gX_I1 SynthLab_PatchDirty(void) {
+    if (!s_patchBaselineValid) return 0;
+    gX_Synth_Patch current;
+    SynthLab_CapturePatch(&current);
+    return memcmp(&current, &s_patchBaseline, sizeof(current)) != 0;
+}
+
+static gX_I32 SynthLab_SavePatch(const gX_I8 *path) {
+    gX_Synth_Patch patch;
+    SynthLab_CapturePatch(&patch);
+    gX_I32 rc = gX_Synth_Patch_Save(&patch, path);
+    if (rc == 0) {
+        SynthLab_CaptureBaseline();
+        SynthLab_Status("saved %s", path);
+    } else {
+        SynthLab_Status("SAVE FAILED -> %s", path);
+    }
+    return rc;
+}
+
+static gX_I32 SynthLab_LoadPatch(const gX_I8 *path) {
+    gX_Synth_Patch patch;
+    gX_I32 rc = gX_Synth_Patch_Load(&patch, path);
+    if (rc == 0) {
+        SynthLab_ApplyPatch(&patch);
+        SynthLab_CaptureBaseline();
+        SynthLab_Status("loaded %s", path);
+    } else {
+        SynthLab_Status("LOAD FAILED <- %s", path);
+    }
+    return rc;
+}
+
+extern "C" gX_I1 gX_Tools_Synth_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Synth_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimeSynthFlag()) return 1;
+    if (!SynthLab_PatchDirty()) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"Synth Lab");
+    return 0;
+}
+
 extern "C" gX_I0 gX_Tools_Synth_Reset(gX_I0);
 extern "C" gX_I0 gX_Tools_Synth_Reset(gX_I0) {
+    s_synthSeenOpen = 0;
+    s_patchBaselineValid = 0;
     for (gX_I32 i = 0; i < SYNTH_LAB_NOTES; i++) {
         s_noteVoice[i] = -1;
         s_physicalHeld[i] = 0;
@@ -398,13 +453,14 @@ extern "C" gX_I0 gX_Tools_Synth_Reset(gX_I0) {
     if (selftest && selftest[0] && selftest[0] != '0') {
         gX_Synth_Patch saved;
         SynthLab_CapturePatch(&saved);
-        gX_Synth_Patch_Save(&saved, s_patchPath);
+        gX_I32 saveRc = gX_Synth_Patch_Save(&saved, s_patchPath);
         gX_Synth_SetDefaultWaveform(GX_SYNTH_WAVE_SAWTOOTH);
         gX_Synth_SetDefaultADSR(0.5f, 0.5f, 0.5f, 0.5f);
         gX_Synth_Patch loaded;
-        gX_Synth_Patch_Load(&loaded, s_patchPath);
-        SynthLab_ApplyPatch(&loaded);
-        if (g_synth.defaultWaveform == saved.waveform
+        gX_I32 loadRc = gX_Synth_Patch_Load(&loaded, s_patchPath);
+        if (saveRc == 0 && loadRc == 0) SynthLab_ApplyPatch(&loaded);
+        if (saveRc == 0 && loadRc == 0
+            && g_synth.defaultWaveform == saved.waveform
             && fabsf(g_synth.defaultAttackTime - saved.attackTime) < 1e-4f
             && fabsf(g_synth.defaultFM.op1Ratio - saved.fm.op1Ratio) < 1e-4f)
             SynthLab_Status("selftest ok");
@@ -424,9 +480,37 @@ extern "C" gX_I0 gX_Tools_Synth_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Synth_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeSynthFlag();
     if (!open) {
+        s_synthSeenOpen = 0;
         SynthLab_ReleaseAll();
         return;
     }
+    if (!s_synthSeenOpen) {
+        SynthLab_CaptureBaseline();
+        s_synthSeenOpen = 1;
+    }
+#ifndef GX_LEAN_RELEASE
+    {
+        static gX_I1 testEditDone = 0;
+        const gX_I8 *testEdit = getenv("GX_SYNTH_TEST_EDIT");
+        if (!testEditDone && s_patchBaselineValid && testEdit
+            && testEdit[0] && testEdit[0] != '0') {
+            testEditDone = 1;
+            snprintf((char *)s_patchName, sizeof(s_patchName),
+                "synth edit");
+            gX_TraceLog(gX_LOG_INFO, "SYNTH_LAB: test dirty");
+        }
+    }
+    {
+        //ai: exercise the same checked patch saver the buttons use.
+        static gX_I1 testSaveDone = 0;
+        const gX_I8 *testSave = getenv("GX_SYNTH_TEST_SAVE");
+        if (!testSaveDone && testSave && testSave[0]
+            && SynthLab_PatchDirty()) {
+            testSaveDone = 1;
+            SynthLab_SavePatch((const gX_I8 *)testSave);
+        }
+    }
+#endif
 
     gX_F32 windowHeight = ImGui::GetIO().DisplaySize.y - 40.0f;
     if (windowHeight > 780.0f) windowHeight = 780.0f;
@@ -677,28 +761,19 @@ extern "C" gX_I0 gX_Tools_Synth_Draw(gX_I0) {
         }
         ImGui::SameLine();
         if (ImGui::Button("Save")) {
-            gX_Synth_Patch patch;
-            SynthLab_CapturePatch(&patch);
-            gX_Synth_Patch_Save(&patch, s_patchPath);
-            SynthLab_Status("saved %s", s_patchPath);
+            SynthLab_SavePatch((const gX_I8 *)s_patchPath);
         }
         ImGui::SameLine();
         if (ImGui::Button("Load")) {
             if (!SynthLab_PatchExists((const char *)s_patchPath)) {
                 SynthLab_Status("missing %s", s_patchPath);
             } else {
-                gX_Synth_Patch patch;
-                gX_Synth_Patch_Load(&patch, s_patchPath);
-                SynthLab_ApplyPatch(&patch);
-                SynthLab_Status("loaded %s", s_patchPath);
+                SynthLab_LoadPatch((const gX_I8 *)s_patchPath);
             }
         }
         ImGui::SameLine();
         ImGui::TextDisabled("%s", s_status);
     }
     ImGui::End();
-    if (!open) {
-        *gX_Tools_RuntimeSynthFlag() = 0;
-        SynthLab_ReleaseAll();
-    }
+    if (!open) gX_Tools_RequestClose();
 }

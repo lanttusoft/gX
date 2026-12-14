@@ -1167,10 +1167,21 @@ gX_I0 gX_Synth_Patch_Init(gX_Synth_Patch *patch) {
     gX_Synth_FMConfig_Init(&patch->fm);
 }
 
-//opencode: save a patch to JSON file
-gX_I0 gX_Synth_Patch_Save(gX_Synth_Patch *patch, const gX_I8 *path) {
+//opencode: save a patch to JSON file; 0 saved, 1 failed.
+gX_I32 gX_Synth_Patch_Save(gX_Synth_Patch *patch, const gX_I8 *path) {
+    if (!patch || !path || !path[0]) return 1;
+    if (getenv("GX_NO_SETTINGS_SAVE")
+        && strstr((const char *)path, "resources/audio/presets/")) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "SYNTH: refusing to overwrite a shipped patch under the harness guard: %s",
+            path);
+        return 1;
+    }
     struct json_object *root = json_object_new_object();
-    if (!root) { gX_TraceLog(gX_LOG_ERROR, "SYNTH: failed to create JSON root for patch save"); return; }
+    if (!root) {
+        gX_TraceLog(gX_LOG_ERROR, "SYNTH: failed to create JSON root for patch save");
+        return 1;
+    }
 
     json_object_object_add(root, "name",         json_object_new_string(patch->name));
     json_object_object_add(root, "waveform",     json_object_new_int(patch->waveform));
@@ -1199,69 +1210,79 @@ gX_I0 gX_Synth_Patch_Save(gX_Synth_Patch *patch, const gX_I8 *path) {
 
     if (ret == 0) {
         gX_TraceLog(gX_LOG_NOTICE, "SYNTH: patch '%s' saved to %s", patch->name, path);
-    } else {
-        gX_TraceLog(gX_LOG_ERROR, "SYNTH: failed to save patch to %s", path);
+        return 0;
     }
+    gX_TraceLog(gX_LOG_ERROR, "SYNTH: failed to save patch to %s", path);
+    return 1;
 }
 
-//opencode: load a patch from JSON file
-gX_I0 gX_Synth_Patch_Load(gX_Synth_Patch *patch, const gX_I8 *path) {
+//opencode: load a patch from JSON; 0 loaded, 1 failed. Parse into a staged
+//   patch so a rejected file never overwrites the caller's live copy.
+gX_I32 gX_Synth_Patch_Load(gX_Synth_Patch *patch, const gX_I8 *path) {
+    if (!patch || !path || !path[0]) return 1;
     struct json_object *root = json_object_from_file(path);
-    if (!root) {
+    if (!root || json_object_get_type(root) != json_type_object) {
+        if (root) json_object_put(root);
         gX_TraceLog(gX_LOG_ERROR, "SYNTH: failed to load patch from %s", path);
-        gX_Synth_Patch_Init(patch);
-        return;
+        return 1;
+    }
+    struct json_object *val = NULL;
+    if (!json_object_object_get_ex(root, "name", &val)
+        || json_object_get_type(val) != json_type_string) {
+        json_object_put(root);
+        gX_TraceLog(gX_LOG_ERROR, "SYNTH: patch %s has no name", path);
+        return 1;
     }
 
-    gX_Synth_Patch_Init(patch);
-
-    struct json_object *val;
-
-    if (json_object_object_get_ex(root, "name", &val))
-        strncpy(patch->name, json_object_get_string(val), GX_SYNTH_PATCH_NAME_MAX - 1);
+    gX_Synth_Patch staged;
+    gX_Synth_Patch_Init(&staged);
+    strncpy(staged.name, json_object_get_string(val),
+        GX_SYNTH_PATCH_NAME_MAX - 1);
     if (json_object_object_get_ex(root, "waveform", &val))
-        patch->waveform = json_object_get_int(val);
+        staged.waveform = json_object_get_int(val);
     if (json_object_object_get_ex(root, "attackTime", &val))
-        patch->attackTime = (gX_F32)json_object_get_double(val);
+        staged.attackTime = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "decayTime", &val))
-        patch->decayTime = (gX_F32)json_object_get_double(val);
+        staged.decayTime = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "sustainLevel", &val))
-        patch->sustainLevel = (gX_F32)json_object_get_double(val);
+        staged.sustainLevel = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "releaseTime", &val))
-        patch->releaseTime = (gX_F32)json_object_get_double(val);
+        staged.releaseTime = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "filterMode", &val))
-        patch->filterMode = json_object_get_int(val);
+        staged.filterMode = json_object_get_int(val);
     if (json_object_object_get_ex(root, "filterCutoff", &val))
-        patch->filterCutoff = (gX_F32)json_object_get_double(val);
+        staged.filterCutoff = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "filterRes", &val))
-        patch->filterRes = (gX_F32)json_object_get_double(val);
+        staged.filterRes = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "lfoTarget", &val))
-        patch->lfoTarget = json_object_get_int(val);
+        staged.lfoTarget = json_object_get_int(val);
     if (json_object_object_get_ex(root, "lfoFreq", &val))
-        patch->lfoFreq = (gX_F32)json_object_get_double(val);
+        staged.lfoFreq = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "lfoDepth", &val))
-        patch->lfoDepth = (gX_F32)json_object_get_double(val);
+        staged.lfoDepth = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "lfoWaveform", &val))
-        patch->lfoWaveform = json_object_get_int(val);
+        staged.lfoWaveform = json_object_get_int(val);
     if (json_object_object_get_ex(root, "pulseWidth", &val))
-        patch->pulseWidth = (gX_F32)json_object_get_double(val);
+        staged.pulseWidth = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "portamentoTime", &val))
-        patch->portamentoTime = (gX_F32)json_object_get_double(val);
+        staged.portamentoTime = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "fmAlgorithm", &val))
-        patch->fm.algorithm = json_object_get_int(val);
+        staged.fm.algorithm = json_object_get_int(val);
     if (json_object_object_get_ex(root, "fmOp1Ratio", &val))
-        patch->fm.op1Ratio = (gX_F32)json_object_get_double(val);
+        staged.fm.op1Ratio = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "fmOp1Level", &val))
-        patch->fm.op1Level = (gX_F32)json_object_get_double(val);
+        staged.fm.op1Level = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "fmOp2Ratio", &val))
-        patch->fm.op2Ratio = (gX_F32)json_object_get_double(val);
+        staged.fm.op2Ratio = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "fmOp2Level", &val))
-        patch->fm.op2Level = (gX_F32)json_object_get_double(val);
+        staged.fm.op2Level = (gX_F32)json_object_get_double(val);
     if (json_object_object_get_ex(root, "fmFeedback", &val))
-        patch->fm.feedback = (gX_F32)json_object_get_double(val);
+        staged.fm.feedback = (gX_F32)json_object_get_double(val);
 
     json_object_put(root);
+    memcpy(patch, &staged, sizeof(staged));
     gX_TraceLog(gX_LOG_NOTICE, "SYNTH: patch '%s' loaded from %s", patch->name, path);
+    return 0;
 }
 
 //opencode: apply a patch as global defaults for new notes
