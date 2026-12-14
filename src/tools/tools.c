@@ -372,6 +372,24 @@ static gX_I32 s_sessionOriginView = -1;
 static gX_I1 s_sessionRestorePending = 0;
 static gX_I32 s_sessionRestoreTarget = 0;
 static gX_I32 s_sessionRestoreView = -1;
+
+//ai: X2-01 — every editor with a registered close guard restores its origin.
+//   GUI and Rail stay deferred until their own guards/document paths land.
+static gX_I1 tools_editor_restores_origin(gX_I32 editorId) {
+    switch (editorId) {
+        case 1:  // Theme
+        case 2:  // GFX
+        case 4:  // Wavetable
+        case 5:  // Synth
+        case 6:  // Textwriter
+        case 7:  // Physics
+        case 9:  // Background
+        case 10: // Sky
+            return 1;
+        default:
+            return 0;
+    }
+}
 static gX_U32 s_sessionGeneration = 0;
 
 gX_I1 gX_Tools_Session_Valid(gX_I0) {
@@ -425,11 +443,10 @@ GX_TOOLS_NOINLINE gX_I32 gX_Tools_ActiveEditorId(gX_I0) {
 GX_TOOLS_NOINLINE gX_I0 gX_Tools_Session_End(gX_I32 editorId) {
     if (!s_sessionActive) return;
     s_sessionActive = 0;
-    //ai: only GFX restores its origin at this slice. Other editors keep their
-    //   working scene rather than letting the origin restore overwrite live
-    //   values (e.g. Background palette speed -> Title reset); their guards
-    //   prevent silent loss while that restore path is made safe.
-    if (editorId == 2 && s_sessionOwnsScene
+    //ai: guarded editors restore once their close is approved; unguarded GUI
+    //   and Rail keep the working scene so the origin cannot overwrite live
+    //   values before they have a document guard.
+    if (tools_editor_restores_origin(editorId) && s_sessionOwnsScene
         && s_sessionOrigin != maindata.masterIndex) {
         s_sessionRestorePending = 1;
         s_sessionRestoreTarget = s_sessionOrigin;

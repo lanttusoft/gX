@@ -156,9 +156,8 @@ def main():
             if not esc_twice_ok:
                 failures.append("esc-twice: a second Esc repeated the close")
 
-            #ai: X2-01 data safety — a non-GFX editor without a registered
-            #   guard keeps its working scene instead of restoring over live
-            #   values. Background -> Title is the known palette-reset path.
+            #ai: X2-01 — a guarded editor's clean close returns to the scene
+            #   it was opened from. Background -> Title is the first round trip.
             bg_close = run({
                 "GX_TOOLS_OPEN": "background",
                 "GX_EDITOR_HOST": "1",
@@ -167,14 +166,14 @@ def main():
                 "GX_AI_INPUT": "1.0 key 256",
             })
             bg_ok = (
-                "TOOLS_SESSION: restore deferred editor=9" in bg_close
-                and "Tools: runtime tools closed" in bg_close
-                and "TOOLS_SESSION: restoring scene=" not in bg_close)
-            print(f"{'bg-deferred':<12} {'PASS' if bg_ok else 'FAIL'}  "
-                  f"unguarded editor keeps its scene")
+                "TOOLS_SESSION: end restore=1 target=TITLE" in bg_close
+                and "TOOLS_SESSION: restoring scene=TITLE" in bg_close
+                and "Tools: runtime tools closed" in bg_close)
+            print(f"{'bg-restore':<12} {'PASS' if bg_ok else 'FAIL'}  "
+                  f"guarded Background returns to Title")
             if not bg_ok:
                 failures.append(
-                    "bg-deferred: Background restored over live palette values")
+                    "bg-restore: guarded Background did not return to Title")
 
             #ai: X2-01 — a dirty Theme editor must veto the close and show a
             #   return-to-editing decision, not tear down or write a file.

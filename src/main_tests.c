@@ -6116,16 +6116,35 @@ static gX_I32 gX_Tests_EditorSession(gX_I0) {
     gX_Tools_Session_Capture();
     gX_Tools_Session_SceneSwitch(gX_SCENE_RENDERER_GFX);
     maindata.masterIndex = gX_SCENE_RENDERER_GFX;
-    gX_Tools_Session_End(9);
+    gX_Tools_Session_End(0);
     maindata.masterIndexSwitch = 0;
     maindata.masterIndexSwitched = 0;
     gX_Tools_Session_Update();
     if (maindata.masterIndex != gX_SCENE_RENDERER_GFX
         || maindata.masterIndexSwitch) {
         gX_TraceLog(gX_LOG_INFO,
-            "EDITOR SESSION FAIL: unguarded editor restored over live work");
+            "EDITOR SESSION FAIL: unguarded GUI restored over live work");
         errors++;
     }
+
+    maindata.masterIndex = gX_SCENE_TITLE;
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(gX_SCENE_RENDERER_GFX);
+    maindata.masterIndex = gX_SCENE_RENDERER_GFX;
+    gX_Tools_Session_End(9);
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
+    gX_Tools_Session_Update();
+    if (maindata.masterIndex != gX_SCENE_TITLE
+        || !maindata.masterIndexSwitch) {
+        gX_TraceLog(gX_LOG_INFO,
+            "EDITOR SESSION FAIL: guarded Background did not restore Title");
+        errors++;
+    }
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
 
     maindata.masterIndex = gX_SCENE_TITLE;
     gX_Tools_Session_Capture();
