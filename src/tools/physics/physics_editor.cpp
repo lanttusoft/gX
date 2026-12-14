@@ -292,6 +292,17 @@ extern "C" gX_I0 gX_Tools_Physics_Shutdown(gX_I0) {
 
 static gX_ScenePhysics_Tuning s_peTuning;
 static gX_I1 s_peValid = 0;
+static gX_I1 s_peEdited = 0;
+
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
+extern "C" gX_I1 gX_Tools_Physics_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Physics_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimePhysicsFlag()) return 1;
+    if (!s_peEdited) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"Physics editor");
+    return 0;
+}
+extern "C" gX_I0 gX_Tools_RequestClose(gX_I0);
 static gX_U32 s_peEpoch = 0;
 static gX_I8 s_pePath[GX_PE_PATH_MAX] = GX_PE_DIR "/tuning_edit.json";
 static gX_I8 s_peStatus[224] = "ready";
@@ -423,6 +434,15 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
 
     ImGui::SetNextWindowSize(ImVec2(gX_Tools_UI_ScaleWidth(700.0f), 720), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(60, 40), ImGuiCond_FirstUseEver);
+    {
+        static gX_I1 testEditDone = 0;
+        const gX_I8 *testEdit = getenv("GX_PHYSICS_TEST_EDIT");
+        if (!testEditDone && testEdit && testEdit[0] && testEdit[0] != '0') {
+            testEditDone = 1;
+            s_peEdited = 1;
+            gX_TraceLog(gX_LOG_INFO, "PHYSICS_EDITOR: test dirty");
+        }
+    }
     if (ImGui::Begin("gX Tools - Physics Editor", &open)) {
         gX_ScenePhysics *sc = &scene.physicsScene;
         if (!sc->loaded) {
@@ -452,6 +472,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
             ImGui::SameLine();
             if (ImGui::SmallButton("Defaults")) {
                 *t = gX_ScenePhysics_Tuning_Defaults();
+                s_peEdited = 1;
             }
             ImGui::SameLine();
             if (ImGui::SmallButton("Free camera")) PeEditor_FreeCamera(1);
@@ -550,7 +571,10 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
             }
             ImGui::EndChild();
 
-            if (changed) PeEditor_Apply(t);
+            if (changed) {
+                s_peEdited = 1;
+                PeEditor_Apply(t);
+            }
 
             ImGui::SeparatorText("presets (" GX_PE_DIR ")");
             ImGui::SetNextItemWidth(-(215.0f * gX_Tools_UI_Scale()));
@@ -558,6 +582,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
             ImGui::SameLine();
             if (ImGui::Button("Save")) {
                 if (gX_ScenePhysics_Tuning_Save(s_pePath, t) == 0) {
+                    s_peEdited = 0;
                     PeEditor_Status("saved %s", s_pePath);
                     PeEditor_RefreshFiles();
                 } else {
@@ -569,6 +594,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
                 gX_ScenePhysics_Tuning loaded;
                 if (gX_ScenePhysics_Tuning_Load(s_pePath, &loaded) == 0) {
                     s_peTuning = loaded;
+                    s_peEdited = 0;
                     PeEditor_Apply(&s_peTuning);
                     PeEditor_Status("loaded %s", s_pePath);
                 } else {
@@ -583,6 +609,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
                 gX_ScenePhysics_Tuning loaded;
                 if (gX_ScenePhysics_Tuning_Load(s_pePath, &loaded) == 0) {
                     s_peTuning = loaded;
+                    s_peEdited = 0;
                     PeEditor_Apply(&s_peTuning);
                     PeEditor_Status("loaded %s", s_pePath);
                 } else {
@@ -597,7 +624,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
         }
     }
     ImGui::End();
-    if (!open) *gX_Tools_RuntimePhysicsFlag() = 0;
+    if (!open) gX_Tools_RequestClose();
 }
 
 #else //!gX_ENABLE_RENDERER — no sandbox scene to edit (kernel profile)
@@ -605,5 +632,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
 extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) { }
 extern "C" gX_I0 gX_Tools_Physics_Reset(gX_I0) { }
 extern "C" gX_I0 gX_Tools_Physics_Shutdown(gX_I0) { }
+extern "C" gX_I1 gX_Tools_Physics_CloseGuard(gX_I0) { return 1; }
+extern "C" gX_I1 gX_Tools_Physics_FreeCameraActive(gX_I0) { return 0; }
 
 #endif

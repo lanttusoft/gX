@@ -222,6 +222,31 @@ def main():
                 failures.append(
                     "bg-dirty: Background closed over unsaved palette edits")
 
+            #ai: X2-01 — Physics tuning is an authored draft; dirty close must
+            #   veto and offer return to editing.
+            physics_dirty = run({
+                "GX_TOOLS_OPEN": "physics",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_PHYSICS_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            physics_dirty_ok = (
+                "PHYSICS_EDITOR: test dirty" in physics_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=physics.tuning"
+                in physics_dirty
+                and "EDITOR_HOST: close decision label=Physics editor"
+                in physics_dirty
+                and "Tools: runtime tools closed" not in physics_dirty)
+            print(f"{'physics-dirty':<12} "
+                  f"{'PASS' if physics_dirty_ok else 'FAIL'}  "
+                  f"dirty Physics vetoes close")
+            if not physics_dirty_ok:
+                failures.append(
+                    "physics-dirty: Physics closed over an unsaved tuning draft")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

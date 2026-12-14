@@ -9477,5 +9477,6 @@ extern "C" gX_I0 gX_Tools_BugReport_DrawGlobal(gX_I0) {
 extern "C" gX_I0 gX_Tools_BugReport_OpenGlobal(gX_I0) {}
 extern "C" gX_I1 gX_Tools_BugReport_IsOpen(gX_I0) { return 0; }
 extern "C" gX_I0 gX_Tools_BugReport_DrawGlobal(gX_I0) {}
+extern "C" gX_I1 gX_Tools_Gfx_FreeCameraActive(gX_I0) { return 0; }
 #endif
 

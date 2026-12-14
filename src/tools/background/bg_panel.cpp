@@ -355,5 +355,8 @@ gX_I0 gX_Tools_BG_PanelBody(gX_I1 withHeader, gX_I1 withPresets) {
 
 gX_RendererBackground *gX_Tools_BG_Active(gX_I0) { return 0; }
 gX_I0 gX_Tools_BG_PanelBody(gX_I1, gX_I1) { }
+gX_I0 gX_Tools_BG_MarkEdited(gX_I0) { }
+gX_I0 gX_Tools_BG_ResetEdited(gX_I0) { }
+gX_I1 gX_Tools_BG_Edited(gX_I0) { return 0; }
 
 #endif
