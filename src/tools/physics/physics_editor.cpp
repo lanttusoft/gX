@@ -434,6 +434,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
 
     ImGui::SetNextWindowSize(ImVec2(gX_Tools_UI_ScaleWidth(700.0f), 720), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(60, 40), ImGuiCond_FirstUseEver);
+#ifndef GX_LEAN_RELEASE
     {
         static gX_I1 testEditDone = 0;
         const gX_I8 *testEdit = getenv("GX_PHYSICS_TEST_EDIT");
@@ -443,6 +444,7 @@ extern "C" gX_I0 gX_Tools_Physics_Draw(gX_I0) {
             gX_TraceLog(gX_LOG_INFO, "PHYSICS_EDITOR: test dirty");
         }
     }
+#endif
     if (ImGui::Begin("gX Tools - Physics Editor", &open)) {
         gX_ScenePhysics *sc = &scene.physicsScene;
         if (!sc->loaded) {

@@ -122,6 +122,7 @@ extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeBackgroundFlag();
     if (!open) return;
+#ifndef GX_LEAN_RELEASE
     {
         //ai: display-backed dirty-guard control; never changes a value.
         static gX_I1 testEditDone = 0;
@@ -132,6 +133,7 @@ extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0) {
             gX_TraceLog(gX_LOG_INFO, "BG_EDITOR_UI: test dirty");
         }
     }
+#endif
     //ai: availability trace (not expansion) — the check gate asserts it.
     if (!s_bgeTraced) {
         gX_TraceLog(gX_LOG_INFO, "BG_EDITOR_UI: panel=1");

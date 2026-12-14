@@ -247,6 +247,31 @@ def main():
                 failures.append(
                     "physics-dirty: Physics closed over an unsaved tuning draft")
 
+            #ai: X2-01 — Textwriter line edits are a draft; dirty close must
+            #   veto and offer return to editing.
+            textwriter_dirty = run({
+                "GX_TOOLS_OPEN": "textwriter",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_TEXTWRITER_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            textwriter_dirty_ok = (
+                "TEXTWRITER_EDITOR: test dirty" in textwriter_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=textwriter.doc"
+                in textwriter_dirty
+                and "EDITOR_HOST: close decision label=Textwriter editor"
+                in textwriter_dirty
+                and "Tools: runtime tools closed" not in textwriter_dirty)
+            print(f"{'tw-dirty':<12} "
+                  f"{'PASS' if textwriter_dirty_ok else 'FAIL'}  "
+                  f"dirty Textwriter vetoes close")
+            if not textwriter_dirty_ok:
+                failures.append(
+                    "tw-dirty: Textwriter closed over unsaved line edits")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

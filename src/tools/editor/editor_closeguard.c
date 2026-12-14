@@ -41,6 +41,7 @@ static gX_I32 editor_closeguard_find(const gX_I8 *id)
     return -1;
 }
 
+#ifndef GX_LEAN_RELEASE
 static gX_I0 editor_closeguard_trace(const gX_I8 *action, const gX_I8 *id)
 {
     const gX_I8 *trace = getenv("GX_EDITOR_CLOSE_TRACE");
@@ -48,6 +49,11 @@ static gX_I0 editor_closeguard_trace(const gX_I8 *action, const gX_I8 *id)
     gX_TraceLog(gX_LOG_INFO, "EDITOR_CLOSE_GUARD: %s id=%s",
         (const char *)action, id ? (const char *)id : "");
 }
+#define EDITOR_CLOSEGUARD_TRACE(action, id) \
+    editor_closeguard_trace((action), (id))
+#else
+#define EDITOR_CLOSEGUARD_TRACE(action, id) ((gX_I0)0)
+#endif
 
 gX_I0 gX_EditorCloseGuard_Clear(gX_I0)
 {
@@ -92,7 +98,7 @@ gX_I1 gX_EditorCloseGuard_CanClose(gX_I0)
 {
     if (gX_EditorModal_Active())
     {
-        editor_closeguard_trace((const gX_I8 *)"veto",
+        EDITOR_CLOSEGUARD_TRACE((const gX_I8 *)"veto",
             gX_EditorModal_Top());
         return 0;
     }
@@ -101,7 +107,7 @@ gX_I1 gX_EditorCloseGuard_CanClose(gX_I0)
         if (!s_guards[i].used || !s_guards[i].guard) continue;
         if (!s_guards[i].guard(s_guards[i].user))
         {
-            editor_closeguard_trace((const gX_I8 *)"veto", s_guards[i].id);
+            EDITOR_CLOSEGUARD_TRACE((const gX_I8 *)"veto", s_guards[i].id);
             return 0;
         }
     }

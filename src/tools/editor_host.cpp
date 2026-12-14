@@ -61,14 +61,17 @@ extern "C" gX_I0 gX_EditorHost_SetOpen(gX_I1 open);
 static gX_I1 s_hostOpen = 0;
 static gX_I32 s_closeHostPending = 0;
 static gX_I1 s_closeDecisionPending = 0;
-static gX_I8 s_closeDecisionLabel[96] = { 0 };
+//ai: guard labels are static literals owned by the editor; keep the pointer
+//   instead of copying into a fixed buffer just to display it once.
+static const gX_I8 *s_closeDecisionLabel = (const gX_I8 *)"Editor";
 
 extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label) {
-    snprintf((char *)s_closeDecisionLabel, sizeof(s_closeDecisionLabel), "%s",
-        label ? (const char *)label : "Editor");
+    s_closeDecisionLabel = label ? label : (const gX_I8 *)"Editor";
     s_closeDecisionPending = 1;
+#ifndef GX_LEAN_RELEASE
     gX_TraceLog(gX_LOG_INFO, "EDITOR_HOST: close decision label=%s",
         (const char *)s_closeDecisionLabel);
+#endif
     //ai: a guard can veto while the host bar is hidden (F9). Reveal the
     //   decision instead of leaving an invisible veto.
     gX_EditorHost_SetOpen(1);
@@ -309,6 +312,12 @@ extern "C" gX_I1 gX_Tools_Physics_CloseGuard(gX_I0);
 static gX_I1 host_physics_close_guard(gX_I0 *user) {
     (void)user;
     return gX_Tools_Physics_CloseGuard();
+}
+
+extern "C" gX_I1 gX_Tools_Textwriter_CloseGuard(gX_I0);
+static gX_I1 host_textwriter_close_guard(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Textwriter_CloseGuard();
 }
 
 static gX_I0 host_register_panels(gX_I0) {
@@ -829,6 +838,8 @@ static gX_I0 host_init_env(gX_I0) {
         host_background_close_guard, NULL);
     gX_EditorCloseGuard_Register((const gX_I8 *)"physics.tuning",
         host_physics_close_guard, NULL);
+    gX_EditorCloseGuard_Register((const gX_I8 *)"textwriter.doc",
+        host_textwriter_close_guard, NULL);
     host_register_commands();
     const gX_I8 *guard = getenv("GX_NO_SETTINGS_SAVE");
     s_guarded = (guard && guard[0] && guard[0] != '0') ? 1 : 0;

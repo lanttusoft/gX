@@ -504,6 +504,7 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
         }
         s_prevDocked = dockNow;
     }
+#ifndef GX_LEAN_RELEASE
     {
         //ai: display-backed dirty-guard control; never sets a token value.
         static gX_I1 testEditDone = 0;
@@ -514,6 +515,7 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
             gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: test dirty");
         }
     }
+#endif
     ImGui::PushItemWidth(-FLT_MIN);
     bool thOpen = (*gX_Tools_RuntimeThemeFlag()) != 0;
     const char *themeTitle = gui.viewportDocked

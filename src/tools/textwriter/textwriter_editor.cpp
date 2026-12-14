@@ -50,12 +50,24 @@
 #include <string.h>
 
 extern "C" gX_I1 *gX_Tools_RuntimeTextwriterFlag(gX_I0);
+extern "C" gX_I0 gX_Tools_RequestClose(gX_I0);
 
 //opencode: kernel profile — the textwriter scene lives in the renderer
 //   cluster, so the whole implementation is guarded and both entry points
 //   become no-ops there (previously the editor's renderer references broke
 //   `make check-kernel`; same shape as the physics editor).
 #if gX_ENABLE_RENDERER == 1
+
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
+static gX_I1 s_twEdited = 0;
+
+extern "C" gX_I1 gX_Tools_Textwriter_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Textwriter_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimeTextwriterFlag()) return 1;
+    if (!s_twEdited) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"Textwriter editor");
+    return 0;
+}
 
 #define GX_TW_EDITOR_PATH_MAX 256
 #define GX_TW_EDITOR_FILE_MAX 16
@@ -89,6 +101,7 @@ static gX_I0 TwEditor_RefreshLine(gX_RendererTextWriter *tw, gX_U32 line) {
 static gX_I0 TwEditor_LoadPath(gX_RendererTextWriter *tw, const gX_I8 *path) {
     gX_I32 rc = gX_TextWriter_LoadFileTXT(tw, path);
     if (rc == 0) {
+        s_twEdited = 0;
         s_twSelected = 0;
         TwEditor_Status("loaded %s (%u lines)", path, tw->lineBuffer.linesAmount);
     } else {
@@ -116,6 +129,7 @@ static gX_I0 TwEditor_AppendSnippet(const char *snippet) {
         return;
     }
     memcpy(line + len, snippet, add + 1);
+    s_twEdited = 1;
     if ((gX_U32)s_twSelected == tw->lineBuffer.currentLine) {
         TwEditor_RefreshLine(tw, (gX_U32)s_twSelected);
     }
@@ -129,6 +143,7 @@ extern "C" gX_I0 gX_Tools_Textwriter_Reset(gX_I0) {
         gX_TextWriter_LoadFileTXT(tw, GX_TW_EDITOR_DIR "/textwriter.txt");
     }
     TwEditor_RefreshFiles();
+    s_twEdited = 0;
     s_twSelected = 0;
     TwEditor_Status("ready — > previews a line on the textwriter scene");
 }
@@ -138,6 +153,17 @@ extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeTextwriterFlag();
     if (!open) return;
 
+#ifndef GX_LEAN_RELEASE
+    {
+        static gX_I1 testEditDone = 0;
+        const gX_I8 *testEdit = getenv("GX_TEXTWRITER_TEST_EDIT");
+        if (!testEditDone && testEdit && testEdit[0] && testEdit[0] != '0') {
+            testEditDone = 1;
+            s_twEdited = 1;
+            gX_TraceLog(gX_LOG_INFO, "TEXTWRITER_EDITOR: test dirty");
+        }
+    }
+#endif
     ImGui::SetNextWindowSize(ImVec2(gX_Tools_UI_ScaleWidth(660.0f), 660), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(60, 60), ImGuiCond_FirstUseEver);
     if (ImGui::Begin("gX Tools - Textwriter Editor", &open)) {
@@ -156,6 +182,7 @@ extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) {
             if (ImGui::Button("Save .txt")) {
                 gX_I32 rc = gX_TextWriter_SaveFileTXT(tw, s_twPath);
                 if (rc == 0) {
+                    s_twEdited = 0;
                     TwEditor_Status("saved %u lines -> %s", buf->linesAmount, s_twPath);
                     TwEditor_RefreshFiles();
                 } else {
@@ -183,6 +210,7 @@ extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) {
                 if (buf->linesAmount < GX_TEXTWRITER_LINES_MAX) {
                     buf->lines[buf->linesAmount][0] = '\0';
                     buf->linesAmount++;
+                    s_twEdited = 1;
                     TwEditor_Status("line appended (%u total)", buf->linesAmount);
                 } else {
                     TwEditor_Status("line limit (%d) reached", GX_TEXTWRITER_LINES_MAX);
@@ -243,6 +271,7 @@ extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) {
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(-(46.0f * gX_Tools_UI_Scale()));
                 if (ImGui::InputText("##line", (char *)buf->lines[i], GX_TEXTWRITER_LINE_LENGTH)) {
+                    s_twEdited = 1;
                     if (i == buf->currentLine) TwEditor_RefreshLine(tw, i);
                 }
                 if (ImGui::IsItemActive()) s_twSelected = (gX_I32)i;
@@ -252,6 +281,7 @@ extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) {
                         memcpy(buf->lines[j], buf->lines[j + 1], GX_TEXTWRITER_LINE_LENGTH);
                     }
                     buf->linesAmount--;
+                    s_twEdited = 1;
                     if (buf->linesAmount == 0) {
                         buf->loaded = false;
                         tw->textFileLoaded = false;
@@ -270,12 +300,13 @@ extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) {
         }
     }
     ImGui::End();
-    if (!open) *gX_Tools_RuntimeTextwriterFlag() = 0;
+    if (!open) gX_Tools_RequestClose();
 }
 
 #else //!gX_ENABLE_RENDERER — no textwriter scene to edit (kernel profile)
 
 extern "C" gX_I0 gX_Tools_Textwriter_Reset(gX_I0) { }
 extern "C" gX_I0 gX_Tools_Textwriter_Draw(gX_I0) { }
+extern "C" gX_I1 gX_Tools_Textwriter_CloseGuard(gX_I0) { return 1; }
 
 #endif

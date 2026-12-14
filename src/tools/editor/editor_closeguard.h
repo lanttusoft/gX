@@ -21,7 +21,9 @@
 extern "C" {
 #endif
 
-#define GX_EDITOR_CLOSE_GUARD_MAX 4
+//ai: X2-01 — one bounded slot per authoring owner. The original four slots
+//   silently dropped later registrations once Theme/Background/Physics joined.
+#define GX_EDITOR_CLOSE_GUARD_MAX 12
 #define GX_EDITOR_CLOSE_GUARD_ID 48
 
 typedef gX_I1 (*gX_EditorCloseGuardFunc)(gX_I0 *user);

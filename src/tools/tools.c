@@ -359,6 +359,12 @@ gX_I1 gX_Tools_RuntimeActive(gX_I0) {
 //ai: X2-01 — one origin for the editor session. Capture before the first
 //   editor-induced scene switch; replace only the working scene afterward.
 //   A terminal close restores the origin once the tool is fully down.
+#if defined(__GNUC__)
+#define GX_TOOLS_NOINLINE __attribute__((noinline))
+#else
+#define GX_TOOLS_NOINLINE
+#endif
+
 static gX_I1 s_sessionActive = 0;
 static gX_I32 s_sessionOrigin = 0;
 static gX_I1 s_sessionOwnsScene = 0;
@@ -372,7 +378,7 @@ gX_I1 gX_Tools_Session_Valid(gX_I0) {
     return s_sessionActive;
 }
 
-gX_I0 gX_Tools_Session_Capture(gX_I0) {
+GX_TOOLS_NOINLINE gX_I0 gX_Tools_Session_Capture(gX_I0) {
     if (s_sessionActive) return;
     s_sessionActive = 1;
     s_sessionOrigin = maindata.masterIndex;
@@ -384,20 +390,24 @@ gX_I0 gX_Tools_Session_Capture(gX_I0) {
         s_sessionOriginView = gX_GUI_Template_TitleGX_GetView();
     }
     s_sessionGeneration++;
+#ifndef GX_LEAN_RELEASE
     gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: capture origin=%s view=%d gen=%u",
         gX_Scenes_String(s_sessionOrigin), s_sessionOriginView,
         (unsigned)s_sessionGeneration);
+#endif
 }
 
-gX_I0 gX_Tools_Session_SceneSwitch(gX_I32 target) {
+GX_TOOLS_NOINLINE gX_I0 gX_Tools_Session_SceneSwitch(gX_I32 target) {
     if (!s_sessionActive) gX_Tools_Session_Capture();
     if (!s_sessionActive) return;
     if (target != s_sessionOrigin) s_sessionOwnsScene = 1;
+#ifndef GX_LEAN_RELEASE
     gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: working scene=%s owns=%d",
         gX_Scenes_String(target), (gX_I32)s_sessionOwnsScene);
+#endif
 }
 
-gX_I32 gX_Tools_ActiveEditorId(gX_I0) {
+GX_TOOLS_NOINLINE gX_I32 gX_Tools_ActiveEditorId(gX_I0) {
     if (s_runtimeEditor) return 0;
     if (s_runtimeTheme) return 1;
     if (s_runtimeGfx) return 2;
@@ -412,12 +422,13 @@ gX_I32 gX_Tools_ActiveEditorId(gX_I0) {
     return -1;
 }
 
-gX_I0 gX_Tools_Session_End(gX_I32 editorId) {
+GX_TOOLS_NOINLINE gX_I0 gX_Tools_Session_End(gX_I32 editorId) {
     if (!s_sessionActive) return;
     s_sessionActive = 0;
-    //ai: only GFX has a registered close guard at this slice. Other editors
-    //   keep their working scene rather than letting the origin restore
-    //   overwrite live values (e.g. Background palette speed -> Title reset).
+    //ai: only GFX restores its origin at this slice. Other editors keep their
+    //   working scene rather than letting the origin restore overwrite live
+    //   values (e.g. Background palette speed -> Title reset); their guards
+    //   prevent silent loss while that restore path is made safe.
     if (editorId == 2 && s_sessionOwnsScene
         && s_sessionOrigin != maindata.masterIndex) {
         s_sessionRestorePending = 1;
@@ -425,21 +436,25 @@ gX_I0 gX_Tools_Session_End(gX_I32 editorId) {
         s_sessionRestoreView = s_sessionOriginView;
     } else if (s_sessionOwnsScene
                && s_sessionOrigin != maindata.masterIndex) {
+#ifndef GX_LEAN_RELEASE
         gX_TraceLog(gX_LOG_WARNING,
             "TOOLS_SESSION: restore deferred editor=%d origin=%s live=%s",
             editorId, gX_Scenes_String(s_sessionOrigin),
             gX_Scenes_String(maindata.masterIndex));
+#endif
     }
     s_sessionOwnsScene = 0;
     s_sessionOriginView = -1;
     s_sessionGeneration++;
+#ifndef GX_LEAN_RELEASE
     gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: end restore=%d target=%s gen=%u",
         (gX_I32)s_sessionRestorePending,
         gX_Scenes_String(s_sessionRestoreTarget),
         (unsigned)s_sessionGeneration);
+#endif
 }
 
-gX_I0 gX_Tools_Session_Update(gX_I0) {
+GX_TOOLS_NOINLINE gX_I0 gX_Tools_Session_Update(gX_I0) {
     if (!s_sessionRestorePending) return;
     if (gX_Tools_RuntimeActive()) return;
     if (maindata.masterIndexSwitch || maindata.masterIndexSwitched) return;
@@ -450,14 +465,16 @@ gX_I0 gX_Tools_Session_Update(gX_I0) {
         gX_GUI_Template_TitleGX_SetView(s_sessionRestoreView);
     }
     if (s_sessionRestoreTarget != maindata.masterIndex) {
+#ifndef GX_LEAN_RELEASE
         gX_TraceLog(gX_LOG_INFO, "TOOLS_SESSION: restoring scene=%s",
             gX_Scenes_String(s_sessionRestoreTarget));
+#endif
         gX_MainData_Switch(s_sessionRestoreTarget);
     }
     s_sessionRestoreView = -1;
 }
 
-gX_I1 gX_Tools_EscapeAvailable(gX_I0) {
+GX_TOOLS_NOINLINE gX_I1 gX_Tools_EscapeAvailable(gX_I0) {
     extern gX_I1 gX_Tools_ImGui_WantsTextInput(gX_I0);
     extern gX_I1 gX_Tools_ImGui_PopupOpen(gX_I0);
     extern gX_I1 gX_Tools_Gfx_FreeCameraActive(gX_I0);
@@ -724,13 +741,13 @@ gX_I0 gX_Tools_Close_Runtime(gX_I0) {
     gX_TraceLog(gX_LOG_INFO, "Tools: runtime tools closed");
 }
 
-gX_I0 gX_Tools_Close_Editor(gX_I0) {
+GX_TOOLS_NOINLINE gX_I0 gX_Tools_Close_Editor(gX_I0) {
     gX_I32 editorId = gX_Tools_ActiveEditorId();
     gX_Tools_Close_Runtime();
     gX_Tools_Session_End(editorId);
 }
 
-gX_I1 gX_Tools_RequestClose(gX_I0) {
+GX_TOOLS_NOINLINE gX_I1 gX_Tools_RequestClose(gX_I0) {
     if (!gX_Tools_RuntimeActive()) return 0;
     extern gX_I0 gX_EditorHost_EnsureCommands(gX_I0);
     gX_EditorHost_EnsureCommands();
