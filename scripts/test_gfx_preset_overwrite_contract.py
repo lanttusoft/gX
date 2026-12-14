@@ -64,11 +64,13 @@ class GfxPresetOverwriteContract(unittest.TestCase):
                 "if (gfx_preset_file_exists(s_presetPath)) {",
                 "s_presetOverwritePending = 1;",
                 "gfx_preset_set_status(\"Confirm overwrite before saving this preset\", 0);",
-                "return;",
-                "gfx_preset_save_commit(gfx);"):
+                "return 0;",
+                "return gfx_preset_save_commit(gfx);"):
             self.assertIn(compact(token), body)
         commit = compact(c_body(self.source, "gfx_preset_save_commit"))
         for token in ("gX_RendererGFX_Preset_Save_New(gfx, s_presetPath)",
+                      "if (!gfx_cameras_preset_write(s_presetPath)) {",
+                      "return 0;",
                       "gX_EditorDocument_ClearDirty(document)",
                       "gfx_preset_set_status(\"Preset saved\", 1)"):
             self.assertIn(compact(token), commit)

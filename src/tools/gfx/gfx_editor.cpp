@@ -3013,8 +3013,8 @@ static gX_I0 gfx_preset_close_prompt(gX_RendererGFX *gfx) {
         ImGui::TextWrapped("That file exists; closing will replace it.");
     if (s_presetStatus[0]) ImGui::TextUnformatted((const char *)s_presetStatus);
     if (ImGui::Button(replacing ? "Overwrite and close" : "Save and close")) {
-        if (gfx_preset_save_commit(gfx)
-            && !gX_EditorDocument_Dirty(document)) {
+        gX_I1 saved = gfx_preset_save_commit(gfx);
+        if (saved && !gX_EditorDocument_Dirty(document)) {
             gX_EditorModal_Close((const gX_I8 *)"gfx.close");
             ImGui::CloseCurrentPopup();
             gX_Tools_Close_Editor();
