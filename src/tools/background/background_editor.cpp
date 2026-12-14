@@ -53,6 +53,16 @@
 #include <string.h>
 
 extern "C" gX_I1 *gX_Tools_RuntimeBackgroundFlag(gX_I0);
+extern "C" gX_I1 gX_Tools_BG_Edited(gX_I0);
+extern "C" gX_I0 gX_Tools_RequestClose(gX_I0);
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
+
+extern "C" gX_I1 gX_Tools_Background_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimeBackgroundFlag()) return 1;
+    if (!gX_Tools_BG_Edited()) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"Background editor");
+    return 0;
+}
 
 //opencode: kernel profile — the background scene lives in the renderer
 //   cluster, so the whole implementation is guarded and the entry point
@@ -81,6 +91,7 @@ static gX_I0 Bge_RefreshFiles(void) {
 
 static gX_I0 Bge_Load(gX_RendererBackground *bg, const gX_I8 *path) {
     if (gX_RendererBG_Preset_Load_New(bg, path) == 0) {
+        gX_Tools_BG_ResetEdited();
         Bge_Status("loaded %s", path);
     } else {
         Bge_Status("LOAD FAILED <- %s", path);
@@ -89,6 +100,7 @@ static gX_I0 Bge_Load(gX_RendererBackground *bg, const gX_I8 *path) {
 
 static gX_I0 Bge_Save(gX_RendererBackground *bg, const gX_I8 *path) {
     if (gX_RendererBG_Preset_Save_New(bg, path) == 0) {
+        gX_Tools_BG_ResetEdited();
         Bge_Status("saved -> %s", path);
         Bge_RefreshFiles();
     } else {
@@ -110,6 +122,16 @@ extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0) {
     gX_I1 open = *gX_Tools_RuntimeBackgroundFlag();
     if (!open) return;
+    {
+        //ai: display-backed dirty-guard control; never changes a value.
+        static gX_I1 testEditDone = 0;
+        const gX_I8 *testEdit = getenv("GX_BG_TEST_EDIT");
+        if (!testEditDone && testEdit && testEdit[0] && testEdit[0] != '0') {
+            testEditDone = 1;
+            gX_Tools_BG_MarkEdited();
+            gX_TraceLog(gX_LOG_INFO, "BG_EDITOR_UI: test dirty");
+        }
+    }
     //ai: availability trace (not expansion) — the check gate asserts it.
     if (!s_bgeTraced) {
         gX_TraceLog(gX_LOG_INFO, "BG_EDITOR_UI: panel=1");
@@ -216,7 +238,7 @@ extern "C" gX_I0 gX_Tools_Background_Draw(gX_I0) {
         ImGui::TextUnformatted((const char *)s_bgeStatus);
     }
     ImGui::End();
-    if (!open) *gX_Tools_RuntimeBackgroundFlag() = 0;
+    if (!open) gX_Tools_RequestClose();
 }
 
 #else //!gX_ENABLE_RENDERER — no background scene to edit (kernel profile)

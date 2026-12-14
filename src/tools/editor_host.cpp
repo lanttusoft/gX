@@ -60,6 +60,19 @@ extern "C" gX_I0 gX_EditorHost_SetOpen(gX_I1 open);
 
 static gX_I1 s_hostOpen = 0;
 static gX_I32 s_closeHostPending = 0;
+static gX_I1 s_closeDecisionPending = 0;
+static gX_I8 s_closeDecisionLabel[96] = { 0 };
+
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label) {
+    snprintf((char *)s_closeDecisionLabel, sizeof(s_closeDecisionLabel), "%s",
+        label ? (const char *)label : "Editor");
+    s_closeDecisionPending = 1;
+    gX_TraceLog(gX_LOG_INFO, "EDITOR_HOST: close decision label=%s",
+        (const char *)s_closeDecisionLabel);
+    //ai: a guard can veto while the host bar is hidden (F9). Reveal the
+    //   decision instead of leaving an invisible veto.
+    gX_EditorHost_SetOpen(1);
+}
 static gX_I1 s_inited = 0;
 static gX_I1 s_guarded = 0;
 static gX_I1 s_aboutOpen = 0;
@@ -278,6 +291,18 @@ static gX_U32 host_panel_mask_from_legacy(gX_I1 scene, gX_I1 inspector,
 static gX_I1 host_gfx_close_guard(gX_I0 *user) {
     (void)user;
     return gX_Tools_Gfx_CloseGuard();
+}
+
+extern "C" gX_I1 gX_Tools_Theme_CloseGuard(gX_I0);
+static gX_I1 host_theme_close_guard(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Theme_CloseGuard();
+}
+
+extern "C" gX_I1 gX_Tools_Background_CloseGuard(gX_I0);
+static gX_I1 host_background_close_guard(gX_I0 *user) {
+    (void)user;
+    return gX_Tools_Background_CloseGuard();
 }
 
 static gX_I0 host_register_panels(gX_I0) {
@@ -792,6 +817,10 @@ static gX_I0 host_init_env(gX_I0) {
     host_register_panels();
     gX_EditorCloseGuard_Register((const gX_I8 *)"gfx.preset",
         host_gfx_close_guard, NULL);
+    gX_EditorCloseGuard_Register((const gX_I8 *)"theme.preset",
+        host_theme_close_guard, NULL);
+    gX_EditorCloseGuard_Register((const gX_I8 *)"bg.preset",
+        host_background_close_guard, NULL);
     host_register_commands();
     const gX_I8 *guard = getenv("GX_NO_SETTINGS_SAVE");
     s_guarded = (guard && guard[0] && guard[0] != '0') ? 1 : 0;
@@ -1213,6 +1242,18 @@ static gX_I0 host_draw_windows(void) {
             ImGui::TextUnformatted("F12   screenshot");
         }
         ImGui::End();
+    }
+    if (s_closeDecisionPending) {
+        s_closeDecisionPending = 0;
+        ImGui::OpenPopup("Editor has unsaved changes");
+    }
+    if (ImGui::BeginPopupModal("Editor has unsaved changes", NULL,
+            ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("%s has unsaved changes.", s_closeDecisionLabel);
+        ImGui::TextWrapped("Save in the editor, then close again. Nothing was "
+            "discarded.");
+        if (ImGui::Button("Return to editing")) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
 }
 

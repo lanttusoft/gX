@@ -176,6 +176,52 @@ def main():
                 failures.append(
                     "bg-deferred: Background restored over live palette values")
 
+            #ai: X2-01 — a dirty Theme editor must veto the close and show a
+            #   return-to-editing decision, not tear down or write a file.
+            theme_dirty = run({
+                "GX_TOOLS_OPEN": "theme",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_THEME_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            theme_dirty_ok = (
+                "THEME_EDITOR: test dirty" in theme_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=theme.preset" in theme_dirty
+                and "EDITOR_HOST: close decision label=Theme editor"
+                in theme_dirty
+                and "Tools: runtime tools closed" not in theme_dirty)
+            print(f"{'theme-dirty':<12} {'PASS' if theme_dirty_ok else 'FAIL'}  "
+                  f"dirty Theme vetoes close")
+            if not theme_dirty_ok:
+                failures.append(
+                    "theme-dirty: Theme closed over unsaved token edits")
+
+            #ai: X2-01 — the concrete Background palette loss path: an edited
+            #   Background must veto close instead of returning over the edit.
+            bg_dirty = run({
+                "GX_TOOLS_OPEN": "background",
+                "GX_EDITOR_HOST": "1",
+                "GX_TOUR": "0",
+                "GX_DOCK_DISABLE": "1",
+                "GX_BG_TEST_EDIT": "1",
+                "GX_EDITOR_CLOSE_TRACE": "1",
+                "GX_AI_INPUT": "1.0 key 256",
+            })
+            bg_dirty_ok = (
+                "BG_EDITOR_UI: test dirty" in bg_dirty
+                and "EDITOR_CLOSE_GUARD: veto id=bg.preset" in bg_dirty
+                and "EDITOR_HOST: close decision label=Background editor"
+                in bg_dirty
+                and "Tools: runtime tools closed" not in bg_dirty)
+            print(f"{'bg-dirty':<12} {'PASS' if bg_dirty_ok else 'FAIL'}  "
+                  f"dirty Background vetoes close")
+            if not bg_dirty_ok:
+                failures.append(
+                    "bg-dirty: Background closed over unsaved palette edits")
+
             palette = run({
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",

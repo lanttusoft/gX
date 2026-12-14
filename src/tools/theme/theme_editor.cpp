@@ -80,6 +80,15 @@ static gX_U32 theme_token_size(gX_U32 dt) {
     }
 }
 
+extern "C" gX_I0 gX_EditorHost_CloseDecision(const gX_I8 *label);
+extern "C" gX_I1 gX_Tools_Theme_CloseGuard(gX_I0);
+extern "C" gX_I1 gX_Tools_Theme_CloseGuard(gX_I0) {
+    if (!*gX_Tools_RuntimeThemeFlag()) return 1;
+    if (!s_edited) return 1;
+    gX_EditorHost_CloseDecision((const gX_I8 *)"Theme editor");
+    return 0;
+}
+
 static gX_I0 theme_capture_baseline(gX_I0) {
     s_baselineCount = gX_GUI_Style_TokenCount();
     if (s_baselineCount > GX_TOOLS_THEME_MAXTOKENS) s_baselineCount = GX_TOOLS_THEME_MAXTOKENS;
@@ -495,19 +504,29 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
         }
         s_prevDocked = dockNow;
     }
+    {
+        //ai: display-backed dirty-guard control; never sets a token value.
+        static gX_I1 testEditDone = 0;
+        const gX_I8 *testEdit = getenv("GX_THEME_TEST_EDIT");
+        if (!testEditDone && testEdit && testEdit[0] && testEdit[0] != '0') {
+            testEditDone = 1;
+            s_edited = 1;
+            gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: test dirty");
+        }
+    }
     ImGui::PushItemWidth(-FLT_MIN);
     bool thOpen = (*gX_Tools_RuntimeThemeFlag()) != 0;
     const char *themeTitle = gui.viewportDocked
         ? "gX Tools - Theme###theme_editor"
         : "gX Tools - Theme Editor###theme_editor";
     if (!thOpen) {
-        tools_close_theme_runtime();
+        gX_Tools_RequestClose();
         return;
     }
     if (!ImGui::Begin(themeTitle, &thOpen)) {
         ImGui::End();
         ImGui::PopItemWidth();
-        if (!thOpen) tools_close_theme_runtime();
+        if (!thOpen) gX_Tools_RequestClose();
         return;
     }
     static gX_I1 topTraced = 0;
@@ -522,7 +541,7 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
             "THEME_EDITOR: panel=%.0f,%.0f,%.0f,%.0f hostbottom=%.0f",
             wpos.x, wpos.y, wpos.x + wsize.x, wpos.y + wsize.y, hostBottom);
     }
-    if (!thOpen) tools_close_theme_runtime();
+    if (!thOpen) gX_Tools_RequestClose();
     if (!s_panelTraced) {
         s_panelTraced = 1;
         gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: panel=1");
@@ -533,7 +552,7 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
     //ai: the preview canvas cannot receive clicks while the paired runtime
     //   tool owns input, so the accessible Back route lives on the panel.
     if (ImGui::Button("Back to title")) {
-        tools_close_theme_runtime();
+        gX_Tools_RequestClose();
         gX_TraceLog(gX_LOG_INFO, "THEME_EDITOR: back");
     }
     if (ImGui::IsItemHovered())
@@ -598,7 +617,7 @@ extern "C" gX_I0 gX_Tools_Theme_Draw(gX_I0) {
     if (ImGui::Button("Save theme")) theme_save(s_themePath);
     ImGui::SameLine();
     ImGui::SameLine();
-    if (ImGui::Button("Close")) tools_close_theme_runtime();
+    if (ImGui::Button("Close")) gX_Tools_RequestClose();
     if (ImGui::Button("Reload from file") && s_themePath[0]) {
         gX_GUI_Style_SetThemePath(s_themePath);
         gX_GUI_Style_LoadDefault();

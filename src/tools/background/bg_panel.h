@@ -40,6 +40,11 @@ extern "C" {
 
 //opencode: active background module instance (NULL when not loaded).
 gX_RendererBackground *gX_Tools_BG_Active(gX_I0);
+//ai: X2-01 — authored preset-change marker shared by the standalone
+//   Background editor and its embedded GFX section.
+gX_I0 gX_Tools_BG_MarkEdited(gX_I0);
+gX_I0 gX_Tools_BG_ResetEdited(gX_I0);
+gX_I1 gX_Tools_BG_Edited(gX_I0);
 //opencode: draw the tuning body; withHeader=1 wraps it in the GFX editor's
 //   "Background" collapsing header, withPresets=0 lets a host draw its own
 //   preset workflow (the gate's marker draws either way).
