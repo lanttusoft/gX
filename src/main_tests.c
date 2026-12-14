@@ -64,6 +64,7 @@
 #include "gui/markup.h"
 #include "tools/editor/editor_commands.h"
 #include "tools/editor/editor_documents.h"
+#include "tools/tools.h"
 #include "gui/style.h"
 #include "gui/binding.h"
 #include "gui/builder.h"
@@ -6063,6 +6064,82 @@ static gX_I32 gX_Tests_PlatformRealPath(void)
     return errors;
 }
 
+//ai: X2-01 — the session records the editor origin before a scene switch and
+//   restores it exactly once on approved close; same-scene close does not
+//   reload, and a new capture cancels a stale restore.
+static gX_I32 gX_Tests_EditorSession(gX_I0) {
+    extern gX_I32 gX_GUI_Template_TitleGX_GetView(gX_I0);
+    extern gX_I0 gX_GUI_Template_TitleGX_SetView(gX_I32);
+    gX_I32 errors = 0;
+    gX_I32 savedScene = maindata.masterIndex;
+    gX_I1 savedSwitch = maindata.masterIndexSwitch;
+    gX_I1 savedSwitched = maindata.masterIndexSwitched;
+    gX_I1 savedFade = gui.directdraw.fadeActive;
+    gX_I1 savedLoading = gui.directdraw.drawLoadingScreen;
+    gX_I32 savedView = gX_GUI_Template_TitleGX_GetView();
+
+    maindata.masterIndex = gX_SCENE_RENDERER_GFX;
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
+    gui.directdraw.fadeActive = 0;
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_End();
+    gX_Tools_Session_Update();
+    if (maindata.masterIndex != gX_SCENE_RENDERER_GFX
+        || maindata.masterIndexSwitch) {
+        gX_TraceLog(gX_LOG_INFO,
+            "EDITOR SESSION FAIL: same-scene close scheduled a switch");
+        errors++;
+    }
+
+    maindata.masterIndex = gX_SCENE_TITLE;
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
+    gui.directdraw.fadeActive = 0;
+    gX_GUI_Template_TitleGX_SetView(2);
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(gX_SCENE_RENDERER_GFX);
+    maindata.masterIndex = gX_SCENE_RENDERER_GFX;
+    gX_Tools_Session_End();
+    gX_Tools_Session_Update();
+    if (maindata.masterIndex != gX_SCENE_TITLE
+        || !maindata.masterIndexSwitch
+        || gX_GUI_Template_TitleGX_GetView() != 2) {
+        gX_TraceLog(gX_LOG_INFO,
+            "EDITOR SESSION FAIL: title origin/subview not restored");
+        errors++;
+    }
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
+
+    maindata.masterIndex = gX_SCENE_TITLE;
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_SceneSwitch(gX_SCENE_RENDERER_GFX);
+    maindata.masterIndex = gX_SCENE_RENDERER_GFX;
+    gX_Tools_Session_End();
+    gX_Tools_Session_Capture();
+    gX_Tools_Session_End();
+    maindata.masterIndexSwitch = 0;
+    maindata.masterIndexSwitched = 0;
+    gX_Tools_Session_Update();
+    if (maindata.masterIndex != gX_SCENE_RENDERER_GFX
+        || maindata.masterIndexSwitch) {
+        gX_TraceLog(gX_LOG_INFO,
+            "EDITOR SESSION FAIL: stale restore survived a new capture");
+        errors++;
+    }
+
+    maindata.masterIndex = savedScene;
+    maindata.masterIndexSwitch = savedSwitch;
+    maindata.masterIndexSwitched = savedSwitched;
+    gui.directdraw.fadeActive = savedFade;
+    gui.directdraw.drawLoadingScreen = savedLoading;
+    gX_GUI_Template_TitleGX_SetView(savedView);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "EDITOR SESSION tests: all passed");
+    return errors;
+}
+
 gX_I32 gX_Tests(gX_I0);
 //ai: allocator regression failures participate in the test-only admission verdict.
 gX_I32 gX_Tests(gX_I0) {
@@ -6155,6 +6232,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GUI_EditorIdentity();
     errors += gX_Tests_EditorCommands();
     errors += gX_Tests_EditorDocuments();
+    errors += gX_Tests_EditorSession();
     errors += gX_Tests_ScrollMath();
     errors += gX_Tests_Layout();
     //opencode: targeted GUI audit regressions stay in the headless test gate.
