@@ -28,7 +28,9 @@ Owner assertions (`rc-ledger-complete`, `hardware-coverage`,
 sign-offs, not captured command logs. The `dogfood-walk` assertion summarizes
 the five distinct owner sessions defined by [the owner walk](dogfooding.md);
 `scripts/dogfood.py` generates and validates the private packet, but never
-writes a certificate or injects the status.
+writes a certificate or injects the status. Each credited session also carries
+a valid `S*-feedback.md` feedback tree, and the review carries the campaign
+feedback summary; both stay private.
 
 `--commit` must match the checked-out HEAD and `--tree-hash` must belong to the
 commit. A platinum receipt must be the canonical, strict, uncached `release`
@@ -149,8 +151,10 @@ certificate hash and the capture command are the durable record.
 - A certificate is bound to its commit, tree, binary and environment. Cached
   passes are not release evidence.
 - The owner dogfood packet is five distinct owner sessions under `walk-v1`;
-  AI-proxy or observer sessions give zero credit. Keep the forms and review
-  private under ignored `certificates/dogfood/` or outside the checkout.
+  AI-proxy or observer sessions give zero credit. Each credited session needs
+  a valid feedback tree, and the review needs the campaign feedback summary.
+  Keep the forms, feedback, report and review private under ignored
+  `certificates/dogfood/` or outside the checkout.
 - A fix changes the candidate: retain old attempts, replay the affected card,
   repeat all five for the new identity, and recapture the full matrix and bound
   evidence before issuing against the replacement.
