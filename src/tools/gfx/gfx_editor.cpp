@@ -613,6 +613,9 @@ static gX_I1 s_headlessPresetCloseDone = 0;
 #ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessCameraTestDone = 0;
 static gX_I1 s_headlessGlbOwnerTestDone = 0;
+static gX_I1 s_headlessGlbPromoteTestDone = 0;
+static gX_I32 s_headlessGlbPromoteTestStage = 0;
+static gX_I32 s_headlessGlbPromoteTestSlot = -1;
 static gX_I1 s_headlessStageSaveDone = 0;
 #endif
 //opencode: headless prefab check (gate hook): capture the fixture's selected
@@ -5067,6 +5070,20 @@ static gX_I1 gfx_editor_path_handle_pick(gX_RendererGFX *gfx, gX_F32v2 gameMouse
 //opencode: write the dragged handle position back as a tangent; grabbing the in
 //   side of a mirrored path switches it to independent handles first (mirroring
 //   the out side) so the curve does not jump.
+//ai: light edit entry point promotes imported state and marks the preset dirty.
+#ifndef GX_LEAN_RELEASE
+#if defined(__GNUC__)
+#define GX_GFX_EDITOR_NOINLINE __attribute__((noinline))
+#else
+#define GX_GFX_EDITOR_NOINLINE
+#endif
+static GX_GFX_EDITOR_NOINLINE gX_I0 gfx_editor_light_edited(
+    gX_RendererGFX_Light *light) {
+    gX_RendererGFX_Light_Promote(light);
+    gfx_preset_document_touch();
+}
+#endif
+
 static gX_I0 gfx_editor_handle_apply(gX_RendererGFX *gfx, gX_F32v3 position) {
     if (s_dragHandleIndex < 0) return;
     const gX_F32 *waypoints = NULL, *tangents = NULL, *tangentsIn = NULL;
@@ -5076,6 +5093,10 @@ static gX_I0 gfx_editor_handle_apply(gX_RendererGFX *gfx, gX_F32v3 position) {
             &independent, &count, &isLight))
         return;
     if (s_dragHandleIndex >= count) return;
+#ifndef GX_LEAN_RELEASE
+    if (isLight)
+        gfx_editor_light_edited(gfx_light_at(gfx, s_selLight));
+#endif
     gX_F32 *outTangent = (gX_F32 *)tangents + s_dragHandleIndex * 3;
     gX_F32 *inTangent = (gX_F32 *)tangentsIn + s_dragHandleIndex * 3;
     const gX_F32v3 point = {waypoints[s_dragHandleIndex * 3],
@@ -5311,6 +5332,9 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                         if (fabsf(mouse.x - s_dragStartMouseX) > 1.0f
                             || fabsf(mouse.y - s_dragStartMouseY) > 1.0f)
                             s_dragMoved = 1;
+#ifndef GX_LEAN_RELEASE
+                        gfx_editor_light_edited(light);
+#endif
                         light->pos = (gX_F32v3){
                             s_dragStartPosition.x + axis.x * delta,
                             s_dragStartPosition.y + axis.y * delta,
@@ -5333,6 +5357,9 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                         if (fabsf(mouse.x - s_dragStartMouseX) > 1.0f
                             || fabsf(mouse.y - s_dragStartMouseY) > 1.0f)
                             s_dragMoved = 1;
+#ifndef GX_LEAN_RELEASE
+                        gfx_editor_light_edited(light);
+#endif
                         light->pos = s_dragStartPosition;
                         if (s_dragViewPlane || s_moveAxis == 0 || s_moveAxis == 1) light->pos.x += delta.x;
                         if (s_dragViewPlane || s_moveAxis == 0 || s_moveAxis == 2) light->pos.y += delta.y;
@@ -5856,10 +5883,19 @@ static gX_I0 gfx_editor_keyboard_input(gX_RendererGFX *gfx) {
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) model->params.pos.z -= step;
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) model->params.pos.z += step;
     } else if (light) {
+#ifndef GX_LEAN_RELEASE
+        gX_I1 moved = 0;
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { light->pos.x -= step; moved = 1; }
+        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { light->pos.x += step; moved = 1; }
+        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) { light->pos.z -= step; moved = 1; }
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) { light->pos.z += step; moved = 1; }
+        if (moved) gfx_editor_light_edited(light);
+#else
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) light->pos.x -= step;
         if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) light->pos.x += step;
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) light->pos.z -= step;
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) light->pos.z += step;
+#endif
     }
 }
 
@@ -7568,6 +7604,93 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         s_selLight = -1;
         s_headlessGlbOwnerTestDone = 1;
     }
+    const char *glbPromoteTest = getenv("GX_GFX_GLB_PROMOTE_TEST");
+    if (glbPromoteTest && glbPromoteTest[0] && glbPromoteTest[0] != '0'
+        && !s_headlessGlbPromoteTestDone) {
+        if (s_headlessGlbPromoteTestStage == 0 && maindata.frameCount >= 10) {
+            gX_RendererGFX_Model *target = NULL;
+            for (gX_U32 i = 0; i < gfx->models.amount; i++) {
+                gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)i);
+                if (candidate && candidate->loaded && candidate->glbData
+                    && candidate->glbData->lightCount > 0) {
+                    target = candidate;
+                    break;
+                }
+            }
+            if (target) {
+                gX_I32 slot = target->glbData->lightIndices[0];
+                gX_RendererGFX_Light *light = slot >= 0
+                    && (gX_U32)slot < gfx->lights.amount
+                    ? (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(
+                        &gfx->lights, (gX_U32)slot) : NULL;
+                if (light && light->ownerUid == target->uid) {
+                    s_headlessGlbPromoteTestSlot = slot;
+                    light->pos = (gX_F32v3){1.0f, 2.0f, 3.0f};
+                    light->brightness = 4.25f;
+                    light->color = (gX_Color){7, 8, 9, 255};
+                    gfx_editor_light_edited(light);
+                    s_headlessGlbPromoteTestStage = 1;
+                }
+            }
+        } else if (s_headlessGlbPromoteTestStage == 1
+            && maindata.frameCount >= 12) {
+            gX_RendererGFX_Light *light = s_headlessGlbPromoteTestSlot >= 0
+                && (gX_U32)s_headlessGlbPromoteTestSlot < gfx->lights.amount
+                ? (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(&gfx->lights,
+                    (gX_U32)s_headlessGlbPromoteTestSlot) : NULL;
+            gX_I1 stay = light
+                && gfx->lights.meta[s_headlessGlbPromoteTestSlot].USED
+                && light->ownerUid == 0
+                && fabsf(light->pos.x - 1.0f) < 1e-4f
+                && fabsf(light->pos.y - 2.0f) < 1e-4f
+                && fabsf(light->pos.z - 3.0f) < 1e-4f
+                && fabsf(light->brightness - 4.25f) < 1e-4f
+                && light->color.r == 7 && light->color.g == 8
+                && light->color.b == 9 && light->color.a == 255;
+            gX_TraceLog(stay ? gX_LOG_NOTICE : gX_LOG_ERROR,
+                "GFX_GLB_PROMOTE_TEST: STAY %s slot=%d owner=%u pos=(%.1f,%.1f,%.1f) brightness=%.2f",
+                stay ? "PASS" : "FAIL", s_headlessGlbPromoteTestSlot,
+                light ? light->ownerUid : 0u,
+                light ? light->pos.x : 0.0f, light ? light->pos.y : 0.0f,
+                light ? light->pos.z : 0.0f,
+                light ? (double)light->brightness : 0.0);
+            s_headlessGlbPromoteTestStage = 2;
+        } else if (s_headlessGlbPromoteTestStage == 2
+            && maindata.frameCount >= 14) {
+            for (gX_U32 i = 0; i < gfx->models.amount; i++) {
+                gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)i);
+                if (candidate && candidate->loaded && candidate->glbData
+                    && candidate->glbData->lightCount > 0) {
+                    gX_RendererGFX_Model_Remove(gfx, (gX_U32)i);
+                    break;
+                }
+            }
+            s_headlessGlbPromoteTestStage = 3;
+        } else if (s_headlessGlbPromoteTestStage == 3
+            && maindata.frameCount >= 16) {
+            gX_RendererGFX_Light *light = s_headlessGlbPromoteTestSlot >= 0
+                && (gX_U32)s_headlessGlbPromoteTestSlot < gfx->lights.amount
+                ? (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(&gfx->lights,
+                    (gX_U32)s_headlessGlbPromoteTestSlot) : NULL;
+            gX_I1 pass = light
+                && gfx->lights.meta[s_headlessGlbPromoteTestSlot].USED
+                && light->ownerUid == 0
+                && fabsf(light->pos.x - 1.0f) < 1e-4f
+                && fabsf(light->pos.y - 2.0f) < 1e-4f
+                && fabsf(light->pos.z - 3.0f) < 1e-4f
+                && fabsf(light->brightness - 4.25f) < 1e-4f
+                && light->color.r == 7 && light->color.g == 8
+                && light->color.b == 9 && light->color.a == 255;
+            gX_TraceLog(pass ? gX_LOG_NOTICE : gX_LOG_ERROR,
+                "GFX_GLB_PROMOTE_TEST: %s slot=%d owner=%u pos=(%.1f,%.1f,%.1f) brightness=%.2f",
+                pass ? "PASS" : "FAIL", s_headlessGlbPromoteTestSlot,
+                light ? light->ownerUid : 0u,
+                light ? light->pos.x : 0.0f, light ? light->pos.y : 0.0f,
+                light ? light->pos.z : 0.0f,
+                light ? (double)light->brightness : 0.0);
+            s_headlessGlbPromoteTestDone = 1;
+        }
+    }
     const char *cameraTest = getenv("GX_GFX_CAMERA_TEST");
     if (cameraTest && cameraTest[0] && cameraTest[0] != '0'
         && !s_headlessCameraTestDone && maindata.frameCount >= 3) {
@@ -8259,7 +8382,12 @@ static gX_I0 gfx_scene_quick_controls(gX_RendererGFX *Gfx) {
     } else if (Light) {
         ImGui::SeparatorText("Quick light edit");
         ImGui::TextDisabled("%d: %s", s_selLight, gfx_light_type_name(Light->type));
+#ifndef GX_LEAN_RELEASE
+        if (ImGui::DragFloat3("position", (float *)&Light->pos, 0.05f))
+            gfx_editor_light_edited(Light);
+#else
         ImGui::DragFloat3("position", (float *)&Light->pos, 0.05f);
+#endif
     }
 }
 
@@ -8287,8 +8415,15 @@ static gX_I0 gfx_scene_lights_panel(gX_RendererGFX *gfx) {
     if (count == 0) ImGui::TextDisabled("no heap lights");
     gX_RendererGFX_Light *selected = gfx_light_at(gfx, s_selLight);
     if (selected) {
+#ifndef GX_LEAN_RELEASE
+        if (ImGui::DragFloat("brightness", &selected->brightness, 0.02f, 0.0f, 8.0f))
+            gfx_editor_light_edited(selected);
+        if (gfx_color_edit("color##selected_light", &selected->color))
+            gfx_editor_light_edited(selected);
+#else
         ImGui::DragFloat("brightness", &selected->brightness, 0.02f, 0.0f, 8.0f);
         gfx_color_edit("color##selected_light", &selected->color);
+#endif
         ImGui::TextDisabled("Full controls: Lights tab.");
     }
 }

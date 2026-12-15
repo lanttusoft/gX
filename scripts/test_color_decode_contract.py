@@ -292,6 +292,44 @@ int main(void) {
                       "staticLightmap=no"):
             self.assertIn(token, self.color_gate)
 
+    def test_imported_light_promotion_persists_authored_edits(self):
+        light_h = (ROOT / "src/renderer/gfx/light.h").read_text()
+        light_c = (ROOT / "src/renderer/gfx/light.c").read_text()
+        self.assertIn("gX_RendererGFX_Light_Promote", light_h)
+        self.assertIn("light->ownerUid = 0;", light_c)
+        panel = (ROOT / "src/tools/gfx/lights_panel.cpp").read_text()
+        for token in ("gX_RendererGFX_Light lightBefore = *l;",
+                      "Promote to authored light",
+                      "Imported light: follows model TRS",
+                      "gX_RendererGFX_Light_Promote(l);",
+                      "memcmp(&lightBefore, l, sizeof(lightBefore))"):
+            self.assertIn(token, panel)
+        editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        for token in ("gfx_editor_light_edited",
+                      "gX_RendererGFX_Light_Promote(light);",
+                      "gfx_editor_light_edited(gfx_light_at(gfx, s_selLight));",
+                      "gfx_editor_light_edited(light)",
+                      "gfx_editor_light_edited(Light)",
+                      "gfx_editor_light_edited(selected)",
+                      "GX_GFX_GLB_PROMOTE_TEST",
+                      "GFX_GLB_PROMOTE_TEST: STAY %s",
+                      "GFX_GLB_PROMOTE_TEST: %s"):
+            self.assertIn(token, editor)
+        self.assertGreaterEqual(editor.count(
+            "gfx_editor_light_edited(light);"), 3)
+        self.assertGreaterEqual(editor.count(
+            "gfx_editor_light_edited(selected)"), 2)
+        for token in ("light_promotion_case", "GX_GFX_GLB_PROMOTE_TEST",
+                      "GLB: unloaded 1 lights", "(kept 1 foreign)",
+                      "promoted.json", "promoted reload did not re-import"):
+            self.assertIn(token, self.color_gate)
+        api = (ROOT / "docs/api_reference.md").read_text()
+        self.assertIn("gX_RendererGFX_Light_Promote", api)
+        self.assertIn("promoted copy coexists", api)
+        recipe = (ROOT / "docs/source_map_viewing.md").read_text()
+        self.assertIn("Promote to authored light", recipe)
+        self.assertIn("promoted", recipe.lower())
+
     def test_preset_compaction_defaults(self):
         schema_h = (ROOT / "src/common/schema.h").read_text()
         schema_json = (ROOT / "src/common/marshal/schema_json.c").read_text()

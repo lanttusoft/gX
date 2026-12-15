@@ -293,7 +293,13 @@ scale/rotation/translation every frame, and imported light directions and an
 owned environment sun rotate with the model; asset-space bases are retained
 for these updates. The model surface panel toggle reloads the
 model. Ordinary preset saves omit derived GLB lights; the importing model
-recreates them on load, so a save/reload does not duplicate them. File-derived
+recreates them on load, so a save/reload does not duplicate them.
+`gX_RendererGFX_Light_Promote` clears an imported light's model owner when the
+user edits it or chooses **Promote to authored light**: the light stops
+following model TRS, ordinary saves include it, and model unload preserves it.
+Reloading the model re-imports its source lights, so a promoted copy coexists
+with the fresh derived lights; remove either if only one source is desired.
+File-derived
 model emission (`emissiveColor`/`emissiveFactor` seeded from GLB materials) is
 also reset to defaults in ordinary saves and re-derived per material on load;
 legacy presets whose saved emission matches the first used GLB emissive

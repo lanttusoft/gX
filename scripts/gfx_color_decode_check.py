@@ -424,6 +424,102 @@ def preview_label_case(work):
     return {'no_uv2': True, 'uv2': True}
 
 
+def light_promotion_case(work):
+    folder = work / "light_promotion"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "light_promotion.glb"
+    fixture(model, map_light_count=2)
+    preset = label_fixture()
+    preset['models'] = [{
+        'path': str(model),
+        'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                   'textVisible': False},
+    }]
+    preset['camera'] = {
+        'position': [0, 0, -8], 'target': [0, 0, 0],
+        'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+    }
+    source = folder / "input.json"
+    source.write_text(json.dumps(preset))
+    saved = folder / "promoted.json"
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_GFX_PRESET_SAVE": str(saved),
+        "GX_GFX_PRESET_SAVE_FRAME": "13",
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_GLB_PROMOTE_TEST": "1",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=18,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (folder / "renderer.log").write_text(log)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"light promotion fixture exited {result.returncode}\n"
+            f"{log[-3000:]}")
+    required = (
+        "GFX_GLB_PROMOTE_TEST: STAY PASS",
+        "GFX_GLB_PROMOTE_TEST: PASS",
+        "GLB: unloaded 1 lights",
+        "(kept 1 foreign)",
+    )
+    missing = [token for token in required if token not in log]
+    if missing:
+        raise RuntimeError(
+            f"light promotion missing {missing}\n{log[-3000:]}")
+    if not saved.is_file():
+        raise RuntimeError("light promotion did not save a preset")
+    body = json.loads(saved.read_text())
+    body = body.get("body", body)
+    lights = body.get("lights", [])
+    if len(lights) != 1:
+        raise RuntimeError(
+            f"light promotion saved {len(lights)} lights; expected only the "
+            f"promoted authored light: {lights!r}")
+    entry = lights[0]
+    if (abs(float(entry.get("brightness", 0.0)) - 4.25) > 1e-3
+            or entry.get("pos") != [1.0, 2.0, 3.0]
+            or entry.get("color") != [7, 8, 9, 255]):
+        raise RuntimeError(f"promoted light values wrong: {entry!r}")
+
+    resaved = folder / "resaved.json"
+    environment2 = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(saved),
+        "GX_GFX_PRESET_SAVE": str(resaved),
+        "GX_GFX_PRESET_SAVE_FRAME": "10",
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result2 = audit.run_scene(
+        "--gfx", environment2, width=320, height=240, frames=14,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log2 = audit.strip_ansi(result2.stdout or "")
+    (folder / "reload.log").write_text(log2)
+    if result2.returncode != 0:
+        raise RuntimeError(
+            f"promoted preset reload exited {result2.returncode}\n"
+            f"{log2[-3000:]}")
+    if "created=2 source=2" not in log2:
+        raise RuntimeError(
+            f"promoted reload did not re-import derived lights\n{log2[-3000:]}")
+    if not resaved.is_file():
+        raise RuntimeError("promoted preset reload did not save")
+    body2 = json.loads(resaved.read_text())
+    body2 = body2.get("body", body2)
+    lights2 = body2.get("lights", [])
+    if len(lights2) != 1:
+        raise RuntimeError(
+            f"promoted reload saved {len(lights2)} lights: {lights2!r}")
+    entry2 = lights2[0]
+    if (abs(float(entry2.get("brightness", 0.0)) - 4.25) > 1e-3
+            or entry2.get("pos") != [1.0, 2.0, 3.0]
+            or entry2.get("color") != [7, 8, 9, 255]):
+        raise RuntimeError(
+            f"promoted light changed across reload: {entry2!r}")
+    return {'promoted_saved': True, 'stayed': True,
+            'unload_kept': True, 'reload_fixed_point': True}
+
+
 def emissive_roundtrip_case(work):
     folder = work / "emissive_roundtrip"
     folder.mkdir(parents=True, exist_ok=True)
@@ -719,6 +815,7 @@ def main():
         map_cycle = map_cycle_case(work)
         preset_compaction = preset_compaction_case(work)
         preview_label = preview_label_case(work)
+        light_promotion = light_promotion_case(work)
         emissive_roundtrip = emissive_roundtrip_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
@@ -767,6 +864,7 @@ def main():
         "map_cycle": map_cycle,
         "preset_compaction": preset_compaction,
         "preview_label": preview_label,
+        "light_promotion": light_promotion,
         "emissive_roundtrip": emissive_roundtrip,
     }
     OUT.mkdir(parents=True, exist_ok=True)

@@ -317,6 +317,13 @@ gX_I0 gX_RendererGFX_Light_Update(gX_RendererGFX *gfx, gX_RendererGFX_Light *lig
     }
 }
 
+//ai: clear model ownership so the imported light persists as authored state.
+gX_I1 gX_RendererGFX_Light_Promote(gX_RendererGFX_Light *light) {
+    if (!light || light->ownerUid == 0) return 0;
+    light->ownerUid = 0;
+    return 1;
+}
+
 //opencode: dynamic scene management via heap
 gX_I32 gX_RendererGFX_Light_Add(gX_RendererGFX *gfx) {
     gX_RendererGFX_Light *light = gX_Heap_Add_FirstEmpty_NoPtr(&gfx->lights);

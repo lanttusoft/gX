@@ -128,6 +128,9 @@ typedef struct gX_RendererGFX_Light {
     gX_F32      shadowRange; //opencode: max distance for shadow casting, 0=unlimited
 } gX_RendererGFX_Light;
 
+//ai: a user-edited or explicitly promoted imported light becomes authored state.
+gX_I1 gX_RendererGFX_Light_Promote(gX_RendererGFX_Light *light);
+
 //ai: transient shading light. Point lights that are close, chromatically
 //    compatible, and free of shadow/cookie ownership may share one of these.
 //    Authored lights remain untouched for editing, markers and shadow passes.

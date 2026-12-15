@@ -72,7 +72,11 @@ GLB: skipped 10 point/spot lights over the 32-slot upload budget
 7. **Save and inspect the compact preset.** Ordinary saves omit declared
    defaults and derived GLB lights/emission; reload recreates derived lights
    and per-material emission. File-derived light/emission state is not
-   duplicated in the JSON.
+   duplicated in the JSON. Editing an imported light or using
+   **Promote to authored light** in the Lights panel clears its model owner;
+   the edited light stops following model TRS, is saved in `lights`, and
+   survives model unload. Reloading the model still imports fresh derived
+   lights, so a promoted copy coexists with them.
 
 ## Local light budget and conversion
 

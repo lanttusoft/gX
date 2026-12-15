@@ -33,6 +33,8 @@ Omitted defaults load as `GX_SCHEMA_MISSING_IGNORE`, keeping the initialized
 runtime value, and saving the loaded document again is a fixed point.
 Non-default authored values and file-derived emission resets are preserved;
 see `scripts/gfx_color_decode_check.py` for the compact fixed-point case.
+Editing or explicitly promoting an imported GLB light makes it authored, so
+ordinary saves include it and model unload preserves it.
 
 ## v2 (read format)
 
