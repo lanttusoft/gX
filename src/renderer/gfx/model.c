@@ -857,8 +857,8 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->params.gltfColorDecode = false;
     model->params.glbEnvironmentSun = false;
 #ifndef GX_LEAN_RELEASE
-    memset(model->params.glbSuppressedLights, 0,
-        sizeof(model->params.glbSuppressedLights));
+    memset(model->glbSuppressedLights, 0xFF,
+        sizeof(model->glbSuppressedLights));
 #endif
     //ai: per-model surface controls stay off for legacy presets.
     model->params.doubleSided = false;

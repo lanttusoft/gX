@@ -438,8 +438,6 @@ static gX_SchemaField gfx_model_params_fields[] = {
     //[ai: reason="opt in to a unique/equivalent GLB directional environment sun"]
     GX_SCHEMA_BOOL_DEF("glbEnvironmentSun", gX_RendererGFX_Model_Parameters,
         glbEnvironmentSun, 0),
-    GX_SCHEMA_ARRAY_DEF("glbSuppressedLights",
-        gX_RendererGFX_Model_Parameters, glbSuppressedLights, U32, 8, 0.0),
 #endif
     GX_SCHEMA_BOOL_DEF("doubleSided", gX_RendererGFX_Model_Parameters, doubleSided, 0),
     GX_SCHEMA_BOOL_DEF("flipNormals", gX_RendererGFX_Model_Parameters, flipNormals, 0),
@@ -617,6 +615,11 @@ static gX_SchemaField gfx_model_fields[] = {
         I32, gX_GFX_MODEL_TEXTURE_SLOTS, -1),
     GX_SCHEMA_ARRAY_DEF("texturePurpose", gX_RendererGFX_Model, texturePurpose,
         I32, gX_GFX_MODEL_TEXTURE_SLOTS, -1),
+    //ai: source-light indices replaced by promoted authored lights (-1 unused).
+#ifndef GX_LEAN_RELEASE
+    GX_SCHEMA_ARRAY_DEF("glbSuppressedLights", gX_RendererGFX_Model,
+        glbSuppressedLights, I32, gX_GFX_MODEL_SUPPRESSED_LIGHTS, -1.0),
+#endif
 };
 
 // ---------------------------------------------------------------------------
@@ -1695,6 +1698,26 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
         json_object_put(root);
         return 1;
     }
+#ifdef GX_LEAN_RELEASE
+    //ai: Lean builds omit source-light promotion; reject override presets.
+    struct json_object *leanModels = NULL;
+    if (json_object_object_get_ex(body, "models", &leanModels)
+        && json_object_get_type(leanModels) == json_type_array) {
+        size_t modelCount = json_object_array_length(leanModels);
+        for (size_t modelIndex = 0; modelIndex < modelCount; modelIndex++) {
+            struct json_object *modelEntry =
+                json_object_array_get_idx(leanModels, modelIndex);
+            struct json_object *overrides = NULL;
+            if (modelEntry && json_object_object_get_ex(modelEntry,
+                    "glbSuppressedLights", &overrides)) {
+                gX_TraceLog_GFX(gX_LOG_ERROR,
+                    "GFX_PRESET: source-light overrides unsupported");
+                json_object_put(root);
+                return 1;
+            }
+        }
+    }
+#endif
     gX_I8 assetRoot[1024] = {0};
     if (!gfx_preset_asset_root(body, resolved, header, assetRoot,
             sizeof(assetRoot))) {

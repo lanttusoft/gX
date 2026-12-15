@@ -34,9 +34,11 @@ runtime value, and saving the loaded document again is a fixed point.
 Non-default authored values and file-derived emission resets are preserved;
 see `scripts/gfx_color_decode_check.py` for the compact fixed-point case.
 In authoring builds, editing or explicitly promoting an imported GLB light
-makes it authored, records the replaced source definition in
-`glbSuppressedLights` (default zero omitted), includes the light in ordinary
-saves and preserves it on model unload/reload without duplicating the source.
+makes it authored and appends the replaced source definition index to the
+model's `glbSuppressedLights` (16 entries, `-1` unused; omitted when all
+unused); ordinary saves include the light and model unload/reload preserves it
+without duplicating the source. Lean Release rejects presets containing that
+override field instead of silently duplicating the source.
 
 ## v2 (read format)
 

@@ -169,8 +169,8 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
         if (l->ownerUid != 0) {
             ImGui::TextDisabled("Imported light: follows model TRS. Editing or promoting it replaces that source on reload.");
             if (ImGui::Button("Promote to authored light")) {
-                gX_RendererGFX_Light_Promote(gfx, l);
-                gX_Tools_Gfx_MarkEdited();
+                gX_I1 promoted = gX_RendererGFX_Light_Promote(gfx, l);
+                if (promoted) gX_Tools_Gfx_MarkEdited();
             }
         }
 #endif
@@ -206,19 +206,23 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
             if (ImGui::Checkbox("projected cookie", (bool *)&cookie)) {
                 l->cookieEnabled = cookie;
                 gfx->common.cookieAtlasDirty = 1;
+                gX_Tools_Gfx_MarkEdited();
             }
             ImGui::InputText("cookie texture", s_textureScratch, (size_t)s_textureScratchCapacity);
             ImGui::SameLine();
             if (ImGui::SmallButton("Browse##cookie"))
                 s_browseCookie(s_selectedLight);
             if (ImGui::Button("Set cookie from path")
-                && s_fileExists(s_textureScratch))
+                && s_fileExists(s_textureScratch)) {
                 gX_RendererGFX_Light_SetCookie(gfx, l, s_textureScratch);
+                gX_Tools_Gfx_MarkEdited();
+            }
             ImGui::SameLine();
             if (ImGui::Button("Clear cookie")) {
                 l->cookieEnabled = 0;
                 l->cookiePath[0] = 0;
                 gfx->common.cookieAtlasDirty = 1;
+                gX_Tools_Gfx_MarkEdited();
             }
             if (l->cookiePath[0]) ImGui::TextDisabled("cookie: %s", l->cookiePath);
         }

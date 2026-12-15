@@ -504,14 +504,16 @@ gX_I0 gX_RendererGFX_GLB_UpdateModelLights(gX_RendererGFX *gfx,
 
 //[ai: reason="map-scale GLB metadata uses full-source tables and bounded light tracking"]
 #ifndef GX_LEAN_RELEASE
-//[ai: reason="authored light promotion suppresses its replaced source definition on reload"]
 static gX_I1 glb_light_suppressed(const gX_RendererGFX_Model *model,
     gX_I32 index)
 {
-    if (!model || index < 0 || index >= 256) return 0;
-    gX_U32 word = (gX_U32)index >> 5;
-    gX_U32 bit = (gX_U32)index & 31u;
-    return (model->params.glbSuppressedLights[word] >> bit) & 1u;
+    if (!model || index < 0) return 0;
+    for (gX_U32 i = 0; i < gX_GFX_MODEL_SUPPRESSED_LIGHTS; i++) {
+        gX_I32 value = model->glbSuppressedLights[i];
+        if (value < 0) break;
+        if (value == index) return 1;
+    }
+    return 0;
 }
 #endif
 

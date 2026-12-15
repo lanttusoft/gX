@@ -508,7 +508,11 @@ typedef struct gX_GFX_Light_Edit_State {
     gX_F32 pathTangents[gX_GFX_LIGHT_WAYPOINTS * 3];
     gX_F32 pathTangentsIn[gX_GFX_LIGHT_WAYPOINTS * 3];
     gX_I1 pathHandlesIndependent;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 cookieEnabled;
+    gX_I8 cookiePath[128];
     gX_U32 ownerUid;
+#endif
 } gX_GFX_Light_Edit_State;
 //opencode: the history and snapshot slots each hold a full params copy; they
 //   are heap-allocated on first use so the editor's BSS footprint does not
@@ -546,6 +550,9 @@ static gX_I1 s_dragStartLightEditValid = 0;
 //opencode: orbit playback drives pos; re-baseline when it stops so runtime
 //   motion is never recorded as an authored edit.
 static gX_I1 s_lightOrbitDriving = 0;
+#ifndef GX_LEAN_RELEASE
+static gX_I1 s_lightHistoryApplied = 0;
+#endif
 static gX_I0 gfx_model_history_reset(gX_I0);
 static gX_I0 gfx_model_snapshots_clear(gX_I0);
 //opencode: forward declarations for the prefab helpers defined earlier in the
@@ -3459,6 +3466,8 @@ static gX_I0 gfx_light_edit_capture(gX_GFX_Light_Edit_State *state,
         sizeof(state->pathTangentsIn));
     state->pathHandlesIndependent = light->pathHandlesIndependent;
 #ifndef GX_LEAN_RELEASE
+    state->cookieEnabled = light->cookieEnabled;
+    memcpy(state->cookiePath, light->cookiePath, sizeof(state->cookiePath));
     state->ownerUid = light->ownerUid;
 #endif
 }
@@ -3504,7 +3513,11 @@ static gX_I0 gfx_light_edit_apply(gX_RendererGFX_Light *light,
         sizeof(light->pathTangentsIn));
     light->pathHandlesIndependent = state->pathHandlesIndependent;
 #ifndef GX_LEAN_RELEASE
-    gX_RendererGFX_Light_RestoreOwner(gfx_state(), light, state->ownerUid);
+    light->cookieEnabled = state->cookieEnabled;
+    memcpy(light->cookiePath, state->cookiePath, sizeof(light->cookiePath));
+    gX_RendererGFX *ownerGfx = gfx_state();
+    if (ownerGfx) ownerGfx->common.cookieAtlasDirty = 1;
+    gX_RendererGFX_Light_RestoreOwner(ownerGfx, light, state->ownerUid);
 #endif
 }
 
@@ -3545,6 +3558,18 @@ static gX_I0 gfx_light_history_observe(gX_I32 index, gX_RendererGFX_Light *light
     }
     gX_GFX_Light_Edit_State current;
     gfx_light_edit_capture(&current, light);
+#ifndef GX_LEAN_RELEASE
+    if (light->ownerUid != 0) {
+        if (!s_lightHistoryValid || s_lightHistoryLight != index) {
+            s_lightUndoCount = 0;
+            s_lightRedoCount = 0;
+        }
+        memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
+        s_lightHistoryLight = index;
+        s_lightHistoryValid = 1;
+        return;
+    }
+#endif
     if (s_lightOrbitDriving) {
         s_lightOrbitDriving = 0;
         memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
@@ -3578,6 +3603,9 @@ static gX_I0 gfx_light_history_move(gX_RendererGFX_Light *light, gX_I1 redo) {
     gfx_light_history_push(to, toCount, &s_lightHistoryCurrent);
     (*fromCount)--;
     gfx_light_edit_apply(light, &from[*fromCount]);
+#ifndef GX_LEAN_RELEASE
+    s_lightHistoryApplied = 1;
+#endif
     memcpy(&s_lightHistoryCurrent, &from[*fromCount],
         sizeof(s_lightHistoryCurrent));
 }
@@ -5363,7 +5391,12 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                 }
             }
         } else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-            if (s_dragMoved) {
+            gX_I1 movedPosition = 1;
+#ifndef GX_LEAN_RELEASE
+            movedPosition = memcmp(&light->pos, &s_dragStartPosition,
+                sizeof(light->pos)) != 0;
+#endif
+            if (s_dragMoved && movedPosition) {
                 gX_TraceLog(gX_LOG_INFO,
                     "GfxEd: light drag end light=%d startPos=(%.3f,%.3f,%.3f) pos=(%.3f,%.3f,%.3f)",
                     s_dragLight,
@@ -9472,7 +9505,7 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
 #if gX_ENABLE_RENDERER == 1
 #ifndef GX_LEAN_RELEASE
-    gX_RendererGFX_Light lightWatchBefore;
+    gX_GFX_Light_Edit_State lightWatchBefore;
     gX_I1 lightWatchActive = 0;
     gX_I32 lightWatchSlot = -1;
     gX_U32 lightWatchOwner = 0;
@@ -9512,7 +9545,7 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
     if (gfx) {
         gX_RendererGFX_Light *watch = gfx_light_at(gfx, s_selLight);
         if (watch && watch->ownerUid != 0) {
-            lightWatchBefore = *watch;
+            gfx_light_edit_capture(&lightWatchBefore, watch);
             lightWatchActive = 1;
             lightWatchSlot = s_selLight;
             lightWatchOwner = watch->ownerUid;
@@ -9528,11 +9561,11 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
 #endif
     gX_Tools_Gfx_BugReport_Draw();
     if (gfx && !s_assetBrowserOpen && !gX_BugReport.open) {
+        gfx_light_history_observe(s_selLight, gfx_light_at(gfx, s_selLight));
         gfx_preset_headless_hooks(gfx);
         gfx_editor_viewport_input(gfx);
         gfx_editor_keyboard_input(gfx);
         gfx_model_history_observe(s_selModel, gfx_model_at(gfx, s_selModel));
-        gfx_light_history_observe(s_selLight, gfx_light_at(gfx, s_selLight));
     }
     gX_F32 scrW = (gX_F32)maindata.windowWidth;
     gX_F32 scrH = (gX_F32)maindata.windowHeight;
@@ -9751,15 +9784,20 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
     }
     gfx_asset_browser_window(gfx);
 #ifndef GX_LEAN_RELEASE
-    if (lightWatchActive && gfx && s_selLight == lightWatchSlot) {
+    if (lightWatchActive && gfx && s_selLight == lightWatchSlot
+        && !s_lightHistoryApplied) {
         gX_RendererGFX_Light *watchNow = gfx_light_at(gfx, s_selLight);
-        if (watchNow && watchNow->ownerUid == lightWatchOwner
-            && memcmp(&lightWatchBefore, watchNow,
-                sizeof(lightWatchBefore)) != 0) {
-            gX_RendererGFX_Light_Promote(gfx, watchNow);
-            gfx_preset_document_touch();
+        if (watchNow && watchNow->ownerUid == lightWatchOwner) {
+            gX_GFX_Light_Edit_State watchCurrent;
+            gfx_light_edit_capture(&watchCurrent, watchNow);
+            if (memcmp(&lightWatchBefore, &watchCurrent,
+                    sizeof(lightWatchBefore)) != 0) {
+                gX_I1 promoted = gX_RendererGFX_Light_Promote(gfx, watchNow);
+                if (promoted) gfx_preset_document_touch();
+            }
         }
     }
+    s_lightHistoryApplied = 0;
 #endif
     gfx_editor_layout_trace(scrW, scrH, sceneW, inspectorW,
         &s_layoutMetrics, s_scenePanelOpen, s_inspectorPanelOpen);

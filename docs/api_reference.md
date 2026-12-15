@@ -298,14 +298,23 @@ model. Ordinary preset saves omit derived GLB lights; the importing model
 recreates them on load, so a save/reload does not duplicate them.
 `gX_RendererGFX_Light_Promote` clears an imported light's model owner when an
 authoring-build user edits it or chooses **Promote to authored light**, and
-records the replaced source definition in `params.glbSuppressedLights` (an
-8-element U32 bitmask, compact-omitted while zero, covering up to 256 source
-definitions). The light stops following model TRS, ordinary saves include it,
-model unload preserves it, and model reload skips that source definition so it
-does not duplicate. `gX_RendererGFX_Light_RestoreOwner` keeps the mask and
-ownership reversible through editor undo/redo. Lean Release keeps imported
-lights as runtime-only derived state and omits the promotion authoring path.
-File-derived
+appends the replaced source definition index to the model's
+`glbSuppressedLights` list (16 I32 entries, `-1` unused, compact-omitted while
+all `-1`). Keeping the list on the model, outside editable `params`, means
+reset/revert/snapshot/duplicate parameter operations cannot drop or copy it.
+The light stops following model TRS, ordinary saves include it, model unload
+preserves it, and model reload skips that source definition so it does not
+duplicate. Promotion fails without clearing ownership if the list is full or
+the model association is unavailable.
+`gX_RendererGFX_Light_RestoreOwner` validates that the current
+model still owns the light slot before restoring ownership, and keeps the
+suppression list reversible through editor undo/redo. Suppression indices are
+source-definition positions, so re-exporting a reordered light list may target
+a different definition. Lean Release keeps imported lights runtime-only, omits
+the promotion authoring path, and rejects presets containing
+`glbSuppressedLights` instead of silently duplicating the source. Deleting a
+promoted authored light leaves that source suppressed in the model's saved
+list; clear the list entry to restore the imported source. File-derived
 model emission (`emissiveColor`/`emissiveFactor` seeded from GLB materials) is
 also reset to defaults in ordinary saves and re-derived per material on load;
 legacy presets whose saved emission matches the first used GLB emissive

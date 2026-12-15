@@ -315,7 +315,7 @@ int main(void) {
                       "if (s_dragMoved) gfx_editor_handle_apply(gfx, hit);",
                       "if (s_dragMoved && gfx_ray_axis_parameter(ray,",
                       "state->ownerUid = light->ownerUid;",
-                      "gX_RendererGFX_Light_RestoreOwner(gfx_state(), light, "
+                      "gX_RendererGFX_Light_RestoreOwner(ownerGfx, light, "
                       "state->ownerUid);",
                       "GX_GFX_GLB_PROMOTE_TEST",
                       "GFX_GLB_PROMOTE_TEST: SELECT_OK %s",
@@ -328,17 +328,55 @@ int main(void) {
             editor.index("gX_RendererGFX_Light_Promote(gfx, watchNow);"))
         model_h = (ROOT / "src/renderer/gfx/model.h").read_text()
         model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
-        self.assertIn("glbSuppressedLights[8]", model_h)
-        self.assertIn("memset(model->params.glbSuppressedLights", model_c)
+        self.assertIn("glbSuppressedLights[gX_GFX_MODEL_SUPPRESSED_LIGHTS]",
+                      model_h)
+        self.assertIn("memset(model->glbSuppressedLights, 0xFF,",
+                      model_c)
         self.assertIn("glbSuppressedLights", self.schema)
+        self.assertIn("GX_SCHEMA_ARRAY_DEF(\"glbSuppressedLights\", gX_RendererGFX_Model,",
+                      self.schema)
         glb_loader = (ROOT / "src/renderer/gfx/glb_loader.c").read_text()
         for token in ("glb_light_suppressed", "l->sourceLightIndex = Best;",
                       "l->sourceOwnerUid = model->uid;"):
             self.assertIn(token, glb_loader)
-        for token in ("light_promotion_case", "GX_GFX_GLB_PROMOTE_TEST",
+        self.assertIn("#ifndef GX_LEAN_RELEASE\n        "
+                      "if (glb_light_suppressed", glb_loader)
+        self.assertIn("#ifdef GX_LEAN_RELEASE", self.schema)
+        self.assertIn("source-light overrides unsupported", self.schema)
+        for token in ("gfx_light_model_attached", "gfx_light_set_source_mask",
+                      "gX_GFX_MODEL_SUPPRESSED_LIGHTS"):
+            self.assertIn(token, light_c)
+        for token in ("state->cookieEnabled = light->cookieEnabled;",
+                      "memcpy(state->cookiePath, light->cookiePath",
+                      "s_lightHistoryApplied", "light->ownerUid != 0",
+                      "gfx_light_edit_capture(&lightWatchBefore, watch);",
+                      "gfx_light_edit_capture(&watchCurrent, watchNow);",
+                      "if (promoted) gfx_preset_document_touch();",
+                      "gfx_light_history_observe(s_selLight, "
+                      "gfx_light_at(gfx, s_selLight));\n"
+                      "        gfx_preset_headless_hooks(gfx);"):
+            self.assertIn(token, editor)
+        self.assertIn("#ifndef GX_LEAN_RELEASE\nstatic gX_I1 "
+                      "gfx_light_model_attached", light_c)
+        self.assertNotIn("gfx_model_params_copy_keep_mask", editor)
+        self.assertNotIn("gX_RendererGFX_Model_ParamsCopyKeepSourceOverrides",
+                         editor)
+        for token in ("projected cookie",
+                      "gX_RendererGFX_Light_Promote(gfx, l);",
+                      "gX_RendererGFX_Light_SetCookie(gfx, l, s_textureScratch);",
+                      "if (promoted) gX_Tools_Gfx_MarkEdited();",
+                      "gX_Tools_Gfx_MarkEdited();"):
+            self.assertIn(token, panel)
+        self.assertGreaterEqual(panel.count("gX_Tools_Gfx_MarkEdited();"), 4)
+        for token in ("light_promotion_case", "light_promotion_wide_case",
+                      "GX_GFX_GLB_PROMOTE_TEST",
                       "GFX_GLB_PROMOTE_TEST: SELECT_OK PASS",
+                      "wide source index 256 not recorded in mask",
                       "glbSuppressedLights", "created=1 source=2",
-                      "eligible=1", "GLB: unloaded 1 lights",
+                      "eligible=1",
+                      "eligible=256 vacancies=31 shaderLimit=32 "
+                      "created=31 source=257",
+                      "GLB: unloaded 1 lights",
                       "(kept 1 foreign)", "promoted.json",
                       "source suppression changed across reload"):
             self.assertIn(token, self.color_gate)

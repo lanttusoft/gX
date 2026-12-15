@@ -45,6 +45,8 @@ typedef struct gX_RendererGFX_ShaderLocs gX_RendererGFX_ShaderLocs;
 #define gX_GFX_MODEL_MESH_MASK 16
 //opencode: material override sidecar (`<model>.materials.json`) capacity.
 #define gX_GFX_MATERIAL_OVERRIDES 8
+//ai: fixed-capacity source-light override list; -1 marks an unused entry.
+#define gX_GFX_MODEL_SUPPRESSED_LIGHTS 16
 
 //opencode: per-mesh material resolution bits (see materialMeshMask).
 #define gX_GFX_MMASK_EMISSIVE      1
@@ -173,8 +175,6 @@ typedef struct gX_RendererGFX_Model_Parameters {
     gX_I1   gltfColorDecode;
     //[ai: reason="opt in to a unique/equivalent GLB directional environment sun"]
     gX_I1   glbEnvironmentSun;
-    //ai: source-light definitions replaced by promoted authored lights.
-    gX_U32  glbSuppressedLights[8];
     //ai: per-model surface controls for imported/one-sided assets.
     gX_I1   doubleSided;
     gX_I1   flipNormals;
@@ -369,6 +369,8 @@ typedef struct gX_RendererGFX_Model_Parameters {
 
 } gX_RendererGFX_Model_Parameters;
 
+//ai: source-light override list lives outside params so reset/snapshot/duplicate
+//    parameter copies cannot drop or clone model-owned suppression.
 typedef struct gX_RendererGFX_Model {
     gX_I1 loadAsap;
     gX_I1 loaded;
@@ -384,6 +386,10 @@ typedef struct gX_RendererGFX_Model {
     gX_I32 materialFilter;
     gX_I32 textureID[gX_GFX_MODEL_TEXTURE_SLOTS];
     gX_I32 texturePurpose[gX_GFX_MODEL_TEXTURE_SLOTS];
+    //ai: source-light indices replaced by promoted authored lights (-1 unused).
+#ifndef GX_LEAN_RELEASE
+    gX_I32 glbSuppressedLights[gX_GFX_MODEL_SUPPRESSED_LIGHTS];
+#endif
     //[ai: reason="stable model identity owns derived GLB lights across slot reuse"]
     gX_U32 uid;
     //ai: resolved file used for post-parse passes; path stays the authored preset key.

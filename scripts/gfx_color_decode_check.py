@@ -483,12 +483,11 @@ def light_promotion_case(work):
             or entry.get("pos") != [1.0, 2.0, 3.0]
             or entry.get("color") != [7, 8, 9, 255]):
         raise RuntimeError(f"promoted light values wrong: {entry!r}")
-    params = body.get("models", [{}])[0].get("params", {})
-    mask = params.get("glbSuppressedLights", [])
-    if (not isinstance(mask, list) or len(mask) != 8
-            or sum(bin(int(value)).count("1") for value in mask) != 1):
+    mask = body.get("models", [{}])[0].get("glbSuppressedLights", [])
+    if (not isinstance(mask, list) or len(mask) != 16
+            or [int(value) for value in mask if int(value) >= 0] != [1]):
         raise RuntimeError(
-            f"light promotion did not suppress one source definition: {mask!r}")
+            f"light promotion did not suppress source definition 1: {mask!r}")
 
     resaved = folder / "resaved.json"
     environment2 = audit.scene_env({
@@ -524,14 +523,92 @@ def light_promotion_case(work):
             or entry2.get("color") != [7, 8, 9, 255]):
         raise RuntimeError(
             f"promoted light changed across reload: {entry2!r}")
-    params2 = body2.get("models", [{}])[0].get("params", {})
-    if params2.get("glbSuppressedLights") != mask:
+    model2 = body2.get("models", [{}])[0]
+    if model2.get("glbSuppressedLights") != mask:
         raise RuntimeError(
             f"source suppression changed across reload: "
-            f"{params2.get('glbSuppressedLights')!r} != {mask!r}")
+            f"{model2.get('glbSuppressedLights')!r} != {mask!r}")
     return {'promoted_saved': True, 'stayed': True,
             'select_did_not_promote': True, 'source_suppressed': True,
             'unload_kept': True, 'reload_fixed_point': True}
+
+
+def light_promotion_wide_case(work):
+    folder = work / "light_promotion_wide"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "wide.glb"
+    fixture(model, map_light_count=257)
+    preset = label_fixture()
+    preset['models'] = [{
+        'path': str(model),
+        'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                   'textVisible': False},
+    }]
+    preset['camera'] = {
+        'position': [0, 0, -8], 'target': [0, 0, 0],
+        'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+    }
+    source = folder / "input.json"
+    source.write_text(json.dumps(preset))
+    saved = folder / "promoted.json"
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_GFX_PRESET_SAVE": str(saved),
+        "GX_GFX_PRESET_SAVE_FRAME": "14",
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_GLB_PROMOTE_TEST": "1",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=20,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (folder / "renderer.log").write_text(log)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"wide light promotion exited {result.returncode}\n"
+            f"{log[-3000:]}")
+    for token in ("GFX_GLB_PROMOTE_TEST: SELECT_OK PASS",
+                  "GFX_GLB_PROMOTE_TEST: STAY PASS",
+                  "GFX_GLB_PROMOTE_TEST: PASS"):
+        if token not in log:
+            raise RuntimeError(
+                f"wide light promotion missing {token}\n{log[-3000:]}")
+    body = json.loads(saved.read_text())
+    body = body.get("body", body)
+    model_entry = body.get("models", [{}])[0]
+    mask = model_entry.get("glbSuppressedLights", [])
+    if (not isinstance(mask, list) or len(mask) != 16
+            or [int(v) for v in mask if int(v) >= 0] != [256]):
+        raise RuntimeError(
+            f"wide source index 256 not recorded in mask: {mask!r}")
+    if len(body.get("lights", [])) != 1:
+        raise RuntimeError("wide light promotion did not save one authored light")
+    resaved = folder / "resaved.json"
+    environment2 = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(saved),
+        "GX_GFX_PRESET_SAVE": str(resaved),
+        "GX_GFX_PRESET_SAVE_FRAME": "10",
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result2 = audit.run_scene(
+        "--gfx", environment2, width=320, height=240, frames=14,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log2 = audit.strip_ansi(result2.stdout or "")
+    (folder / "reload.log").write_text(log2)
+    if result2.returncode != 0:
+        raise RuntimeError(
+            f"wide promotion reload exited {result2.returncode}\n"
+            f"{log2[-3000:]}")
+    if ("eligible=256 vacancies=31 shaderLimit=32 created=31 source=257"
+            not in log2):
+        raise RuntimeError(
+            f"wide promotion reload did not skip source 256\n{log2[-3000:]}")
+    body2 = json.loads(resaved.read_text())
+    body2 = body2.get("body", body2)
+    if body2.get("models", [{}])[0].get("glbSuppressedLights") != mask:
+        raise RuntimeError("wide source suppression changed across reload")
+    return {'source_index': 256, 'reload_eligible': 256,
+            'reload_created': 31, 'mask_preserved': True}
 
 
 def emissive_roundtrip_case(work):
@@ -830,6 +907,7 @@ def main():
         preset_compaction = preset_compaction_case(work)
         preview_label = preview_label_case(work)
         light_promotion = light_promotion_case(work)
+        light_promotion_wide = light_promotion_wide_case(work)
         emissive_roundtrip = emissive_roundtrip_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
@@ -879,6 +957,7 @@ def main():
         "preset_compaction": preset_compaction,
         "preview_label": preview_label,
         "light_promotion": light_promotion,
+        "light_promotion_wide": light_promotion_wide,
         "emissive_roundtrip": emissive_roundtrip,
     }
     OUT.mkdir(parents=True, exist_ok=True)

@@ -26,6 +26,7 @@
 
 #include "light.h"
 #include "motion_path.h"
+#include "glb_loader.h"
 
 #include "../gfx.h"
 
@@ -45,8 +46,10 @@
 
 gX_I32 gX_RendererGFX_Light_Init(gX_RendererGFX_Light *light) {
     light->ownerUid = 0;
+#ifndef GX_LEAN_RELEASE
     light->sourceLightIndex = -1;
     light->sourceOwnerUid = 0;
+#endif
     light->dir = (gX_F32v3){1.0f,-1.0f,1.0f}; //opencode: sun shines from above, casts downward shadows
     //opencode: initialize pos to a visible default (was uninit, causing debug spheres at origin)
     light->pos = (gX_F32v3){0.0f, 5.0f, 0.0f}; //opencode: above center for shadow testing
@@ -319,38 +322,64 @@ gX_I0 gX_RendererGFX_Light_Update(gX_RendererGFX *gfx, gX_RendererGFX_Light *lig
     }
 }
 
-static gX_I0 gfx_light_set_source_mask(gX_RendererGFX *gfx,
+#ifndef GX_LEAN_RELEASE
+static gX_I1 gfx_light_model_attached(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model, gX_RendererGFX_Light *light) {
+    if (!gfx || !model || !model->glbData || !gfx->lights.data) return 0;
+    gX_U8 *base = (gX_U8 *)gfx->lights.data;
+    gX_U8 *ptr = (gX_U8 *)light;
+    if (ptr < base || ptr >= base
+        + (size_t)gfx->lights.amount * sizeof(*light)) return 0;
+    gX_I32 slot = (gX_I32)((ptr - base) / sizeof(*light));
+    for (gX_I32 i = 0; i < model->glbData->lightCount; i++)
+        if (model->glbData->lightIndices[i] == slot) return 1;
+    return 0;
+}
+
+static gX_I1 gfx_light_set_source_mask(gX_RendererGFX *gfx,
     gX_RendererGFX_Light *light, gX_I1 suppressed) {
-    if (!gfx || !light || light->sourceLightIndex < 0
-        || light->sourceLightIndex >= 256) return;
+    if (!gfx || !light || light->sourceLightIndex < 0) return 0;
     gX_U32 owner = light->sourceOwnerUid
         ? light->sourceOwnerUid : light->ownerUid;
-    if (owner == 0) return;
+    if (owner == 0) return 0;
     for (gX_U32 i = 0; i < gfx->models.amount; i++) {
         if (!gfx->models.meta[i].USED) continue;
         gX_RendererGFX_Model *model = (gX_RendererGFX_Model *)
             gX_Heap_SeekPtr_Index(&gfx->models, i);
         if (!model || model->uid != owner || !model->glbData) continue;
-        gX_U32 bit = (gX_U32)light->sourceLightIndex;
-        gX_U32 mask = (gX_U32)1u << (bit & 31u);
-        if (suppressed)
-            model->params.glbSuppressedLights[bit >> 5] |= mask;
-        else
-            model->params.glbSuppressedLights[bit >> 5] &= ~mask;
-        break;
+        gX_I32 *list = model->glbSuppressedLights;
+        if (suppressed) {
+            for (gX_U32 j = 0; j < gX_GFX_MODEL_SUPPRESSED_LIGHTS; j++)
+                if (list[j] == light->sourceLightIndex) return 1;
+            for (gX_U32 j = 0; j < gX_GFX_MODEL_SUPPRESSED_LIGHTS; j++)
+                if (list[j] < 0) {
+                    list[j] = light->sourceLightIndex;
+                    return 1;
+                }
+            return 0;
+        }
+        for (gX_U32 j = 0; j < gX_GFX_MODEL_SUPPRESSED_LIGHTS; j++)
+            if (list[j] == light->sourceLightIndex) {
+                for (gX_U32 k = j; k + 1 < gX_GFX_MODEL_SUPPRESSED_LIGHTS; k++)
+                    list[k] = list[k + 1];
+                list[gX_GFX_MODEL_SUPPRESSED_LIGHTS - 1] = -1;
+                break;
+            }
+        return 1;
     }
+    return 0;
 }
 
 //ai: clear model ownership and suppress the replaced source light on reload.
 gX_I1 gX_RendererGFX_Light_Promote(gX_RendererGFX *gfx,
     gX_RendererGFX_Light *light) {
     if (!light || light->ownerUid == 0) return 0;
-    gfx_light_set_source_mask(gfx, light, 1);
+    if (!gfx_light_set_source_mask(gfx, light, 1)) return 0;
     light->ownerUid = 0;
     return 1;
 }
 
-//ai: undo/redo restores ownership and keeps the source-suppression mask in sync.
+//ai: undo/redo restores ownership and keeps the source-suppression list in sync.
 gX_I0 gX_RendererGFX_Light_RestoreOwner(gX_RendererGFX *gfx,
     gX_RendererGFX_Light *light, gX_U32 ownerUid) {
     if (!light) return;
@@ -360,7 +389,8 @@ gX_I0 gX_RendererGFX_Light_RestoreOwner(gX_RendererGFX *gfx,
             if (!gfx->models.meta[i].USED) continue;
             gX_RendererGFX_Model *model = (gX_RendererGFX_Model *)
                 gX_Heap_SeekPtr_Index(&gfx->models, i);
-            if (model && model->uid == ownerUid && model->glbData) {
+            if (model && model->uid == ownerUid && model->glbData
+                && gfx_light_model_attached(gfx, model, light)) {
                 ownerValid = 1;
                 break;
             }
@@ -374,6 +404,7 @@ gX_I0 gX_RendererGFX_Light_RestoreOwner(gX_RendererGFX *gfx,
         light->ownerUid = 0;
     }
 }
+#endif
 
 //opencode: dynamic scene management via heap
 gX_I32 gX_RendererGFX_Light_Add(gX_RendererGFX *gfx) {
