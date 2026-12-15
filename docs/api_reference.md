@@ -268,10 +268,16 @@ releases these with model metadata. MASK uploads reset per primitive; authored
 model alpha-test settings retain precedence. BLEND routing covers all source
 materials. Legacy water/transmission opacity remains unchanged. File emission
 uses per-material metadata when present and falls back to native material RGB.
-`KHR_lights_punctual` lights resolve transforms from the full node table and
-are tracked for model unload. Light creation is capped at the 64-entry
-shade-light list; the default uniform shader uploads the first 32 lights (64
-in the `GX_COMPUTE` SSBO build), with a warning when the cap truncates.
+`KHR_lights_punctual` point and spot lights resolve transforms from the full
+node table and carry the owning model identity so unload cannot remove a
+reused slot. Directional KHR lights are skipped with a count because the scene
+sun owns directional shading. Creation is capped at the 64-entry shade-light
+list; the default uniform shader uploads slots 0-31 (slots 0-63 in the
+`GX_COMPUTE` SSBO build). Created slots outside the shader upload span, skipped
+directionals and creation-cap skips are reported separately. Ordinary preset
+saves omit derived GLB lights; the importing model recreates them on load, so
+a save/reload does not duplicate them. Diagnostic snapshots retain the live
+heap for inspection.
 
 <!-- //ai: independent opt-in visible cubemap background. -->
 Sky parameter `visibleImageSky` defaults false. With `ENABLE_SKYBOX` and a

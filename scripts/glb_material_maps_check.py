@@ -123,7 +123,8 @@ int main(void)
 def fixture(path, emissive_tail=False, textureless=False, water_material=False, material_order=None,
             surface_case=None, surface_uniform=False, albedo_pattern=False,
             large_material_count=0, albedo_gray=None, factor_panel_colors=None,
-            external_image_uri=None, map_padding_nodes=0, map_light_count=0):
+            external_image_uri=None, map_padding_nodes=0, map_light_count=0,
+            map_directional_count=0, map_cycle_nodes=0):
     binary = bytearray()
     views, accessors, primitives, images = [], [], [], []
 
@@ -248,10 +249,9 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
             for primitive in mesh['primitives']:
                 primitive['material'] = material_order.index(primitive['material'])
     #ai: optional map-scale metadata fixture: padding nodes and KHR punctual lights.
-    if map_padding_nodes or map_light_count:
-        if map_light_count:
-            doc['extensionsUsed'] = ['KHR_lights_punctual']
-            doc['extensions'] = {'KHR_lights_punctual': {'lights': []}}
+    if map_padding_nodes or map_light_count or map_directional_count:
+        doc['extensionsUsed'] = ['KHR_lights_punctual']
+        doc['extensions'] = {'KHR_lights_punctual': {'lights': []}}
         roots = doc['scenes'][0]['nodes']
         for index in range(map_padding_nodes):
             roots.append(len(doc['nodes']))
@@ -272,6 +272,29 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
                 'type': 'point',
                 'color': [1.0, 0.5, 0.25],
                 'intensity': 100.0,
+            })
+        for index in range(map_directional_count):
+            light_index = map_light_count + index
+            roots.append(len(doc['nodes']))
+            doc['nodes'].append({
+                'name': 'map_dir_%02d' % index,
+                'translation': [70.0 + index, 80.0, 90.0],
+                'extensions': {
+                    'KHR_lights_punctual': {'light': light_index}},
+            })
+            doc['extensions']['KHR_lights_punctual']['lights'].append({
+                'name': 'map_dir_%02d' % index,
+                'type': 'directional',
+                'color': [1.0, 1.0, 1.0],
+                'intensity': 100.0,
+            })
+    #ai: disconnected non-mesh cycle escapes the native mesh-only traversal.
+    if map_cycle_nodes >= 2:
+        first = len(doc['nodes'])
+        for index in range(map_cycle_nodes):
+            doc['nodes'].append({
+                'name': 'map_cycle_%02d' % index,
+                'children': [first + (index + 1) % map_cycle_nodes],
             })
     encoded = json.dumps(doc).encode()
     encoded += b' ' * (-len(encoded) % 4)

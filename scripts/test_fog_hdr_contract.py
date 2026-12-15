@@ -127,16 +127,21 @@ class FogHdrContract(unittest.TestCase):
             self.pipeline)
 
     def test_visible_defaults_enables_volume_fog(self):
-        start = self.fx_panel.index('if (ImGui::Button("visible defaults"))')
-        end = self.fx_panel.index("\n    }", start)
+        start = self.fx_panel.index(
+            "static gX_I0 gfx_fogvolume_visible_defaults")
+        end = self.fx_panel.index("\n}\n", start)
         block = self.fx_panel[start:end]
-        for token in ("gfx->state.ENABLE_VOLUME_FOG = 1;",
-                      "gfx->fogVolume.density = 0.003f;",
+        for token in ("gfx->fogVolume.density = 0.003f;",
                       "gfx->fogVolume.heightFalloff = 1.2f;",
                       "gfx->fogVolume.scattering = 1.0f;",
                       "gfx->fogVolume.hgAsymmetry = 0.85f;",
-                      "gfx->fogVolume.matchSceneFog = 1;"):
+                      "gfx->fogVolume.matchSceneFog = 1;",
+                      "gX_Tools_Gfx_MarkEdited();",
+                      'gfx_fx_feature_set(gfx, (const gX_I8 *)"volume-fog", 1);'):
             self.assertIn(token, block)
+        self.assertIn('if (ImGui::Button("visible defaults"))\n'
+                      '        gfx_fogvolume_visible_defaults(gfx);',
+                      self.fx_panel)
         self.assertIn("enables volume fog", self.fx_panel)
 
     def test_gate_and_docs_pin_the_path(self):

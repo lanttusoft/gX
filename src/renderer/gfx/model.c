@@ -768,10 +768,17 @@ static gX_I0 gfx_model_mesh_bounds_ensure(gX_RendererGFX_Model *Model)
         gfx_mesh_bounds_build(&Model->model.meshes[Index], Model->meshBounds + Index * 6);
 }
 
+//[ai: reason="model identity is stable across load/reload for derived light ownership"]
+static gX_U32 s_nextModelUid = 0;
+
 //ai: zero-default label offset preserves legacy model-anchored placement.
 gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path) {
     //ai: GX-I175 — owned texture lists must start empty for generated models.
     model->model = (gX_Model){0};
+    s_nextModelUid++;
+    if (s_nextModelUid == 0) s_nextModelUid = 1;
+    model->uid = s_nextModelUid;
+    model->loadedPath[0] = '\0';
     model->meshBounds = NULL;
     model->meshBoundsOwner = NULL;
     model->meshBoundsCount = 0;
@@ -1380,6 +1387,10 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
         return -1;
     }
 
+    //[ai: reason="file-derived passes use the resolved file, not the authored key"]
+    snprintf((char *)model->loadedPath, sizeof(model->loadedPath), "%s",
+        (const char *)loadPath);
+
     //ai: GX-I112 C1 — opt-in glTF base/emissive sRGB decode. The data-map
     //    control is role-based: normal/height/ORM/AO slots never enter this path.
     if (model->params.gltfColorDecode && gfx_model_path_is_gltf(model->path))
@@ -1531,7 +1542,8 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
     model->params.emissiveFromFile = 0;
 
     //opencode: post-parse GLB for KHR_lights_punctual lights + material names (water detection)
-    gX_RendererGFX_GLB_Extract(model->path, gfx, model);
+    gX_RendererGFX_GLB_Extract(model->loadedPath[0]
+        ? model->loadedPath : model->path, gfx, model);
 
     //opencode: authored animation keys persist in a `<model>.anim.json`
     //   sidecar (same convention as the material override sidecar).
@@ -1620,16 +1632,33 @@ gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *mo
     //opencode: free GLB post-parse data + remove GLB-created lights (heap + shadow
     //   FBOs) — previously lights leaked on model removal/reload
     if (model->glbData) {
+        gX_I32 Removed = 0;
+        gX_I32 Kept = 0;
         for (gX_I32 li = 0; li < model->glbData->lightCount; li++) {
             gX_I32 idx = model->glbData->lightIndices[li];
-            if (idx >= 0) gX_RendererGFX_Light_Remove(gfx, (gX_U32)idx);
+            if (idx < 0 || (gX_U32)idx >= gfx->lights.amount
+                || !gfx->lights.meta[idx].USED) continue;
+            gX_RendererGFX_Light *light =
+                gX_Heap_SeekPtr_Index(&gfx->lights, (gX_U32)idx);
+            if (!light) continue;
+            if (light->ownerUid != model->uid) {
+                Kept++;
+                continue;
+            }
+            if (gX_RendererGFX_Light_Remove(gfx, (gX_U32)idx) == 0)
+                Removed++;
         }
         if (model->glbData->lightCount > 0)
-            gX_TraceLog(gX_LOG_INFO, "GLB: unloaded %d lights for %s",
-                model->glbData->lightCount, model->path);
+            gX_TraceLog(gX_LOG_INFO,
+                "GLB: unloaded %d lights for %s (kept %d foreign)",
+                Removed, model->loadedPath[0] ? model->loadedPath : model->path,
+                Kept);
         gX_RendererGFX_GLB_Free(model->glbData);
         model->glbData = 0;
     }
+    model->lightStartIdx = -1;
+    model->lightCount = 0;
+    model->loadedPath[0] = '\0';
     return 0;
 }
 

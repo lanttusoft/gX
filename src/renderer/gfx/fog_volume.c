@@ -83,16 +83,16 @@ static gX_I1 FogVolume_SkipFromHook(const gX_I8 *name)
         >= (gX_U64)strtoull((const char *)value, NULL, 10);
 }
 
-//ai: scene fog color can drive the volume tint without a second source of truth.
+//[ai: reason="linked scene fog resolves at upload without changing the authored tint"]
 static gX_I0 FogVolume_UploadColor(gX_RendererGFX *gfx)
 {
-    if (gfx->fogVolume.matchSceneFog)
-        gfx->fogVolume.color = gfx->fog.color;
+    gX_Color Color = gfx->fogVolume.matchSceneFog
+        ? gfx->fog.color : gfx->fogVolume.color;
     if (gfx->fogVolume.genColorLoc >= 0)
         gX_RHI_Uniform_Vec3(gfx->fogVolume.genColorLoc,
-            gfx->fogVolume.color.r / 255.0f,
-            gfx->fogVolume.color.g / 255.0f,
-            gfx->fogVolume.color.b / 255.0f);
+            Color.r / 255.0f,
+            Color.g / 255.0f,
+            Color.b / 255.0f);
 }
 
 //ai: GX-I174 — farthest distance covered by the currently admitted copy

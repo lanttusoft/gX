@@ -145,6 +145,14 @@ static gX_U32 gX_RendererGFX_TAA_FeatureSignature(const gX_RendererGFX *gfx)
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fogVolume.density);
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fogVolume.scattering);
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fogVolume.heightFalloff);
+    signature = gX_RendererGFX_TAA_HashF32(signature, gfx->fogVolume.hgAsymmetry);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->fogVolume.color.r);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->fogVolume.color.g);
+    signature = gX_RendererGFX_TAA_HashU32(signature, gfx->fogVolume.color.b);
+    signature = gX_RendererGFX_TAA_HashU32(signature,
+        gfx->fogVolume.matchSceneFog ? 1u : 0u);
+    signature = gX_RendererGFX_TAA_HashU32(signature,
+        gfx->fogVolume.enablePointLights ? 1u : 0u);
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->godray.density);
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->godray.decay);
     signature = gX_RendererGFX_TAA_HashF32(signature, gfx->godray.weight);

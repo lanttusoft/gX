@@ -40,6 +40,11 @@ class FogHistoryContract(unittest.TestCase):
             "gfx->sky.color.r",
             "gfx->fogVolume.density",
             "gfx->fogVolume.scattering",
+            "gfx->fogVolume.heightFalloff",
+            "gfx->fogVolume.hgAsymmetry",
+            "gfx->fogVolume.color.r",
+            "gfx->fogVolume.matchSceneFog",
+            "gfx->fogVolume.enablePointLights",
             "gfx->godray.density",
         ):
             self.assertIn(field, self.taa)

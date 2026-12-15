@@ -612,6 +612,7 @@ static gX_I1 s_headlessSceneAuditDone = 0;
 static gX_I1 s_headlessPresetCloseDone = 0;
 #ifndef GX_LEAN_RELEASE
 static gX_I1 s_headlessCameraTestDone = 0;
+static gX_I1 s_headlessGlbOwnerTestDone = 0;
 static gX_I1 s_headlessStageSaveDone = 0;
 #endif
 //opencode: headless prefab check (gate hook): capture the fixture's selected
@@ -7513,6 +7514,60 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         s_headlessReflectFitDone = 1;
     }
 #ifndef GX_LEAN_RELEASE
+    const char *glbOwnerTest = getenv("GX_GFX_GLB_OWNER_TEST");
+    if (glbOwnerTest && glbOwnerTest[0] && glbOwnerTest[0] != '0'
+        && !s_headlessGlbOwnerTestDone && maindata.frameCount >= 12) {
+        gX_I32 modelIndex = -1;
+        gX_RendererGFX_Model *model = NULL;
+        for (gX_U32 i = 0; i < gfx->models.amount; i++) {
+            gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)i);
+            if (candidate && candidate->loaded && candidate->glbData
+                && candidate->glbData->lightCount > 0) {
+                modelIndex = (gX_I32)i;
+                model = candidate;
+                break;
+            }
+        }
+        gX_I1 pass = 0;
+        gX_I32 oldSlot = -1;
+        gX_I32 sentinel = -1;
+        gX_F32 sentinelBrightness = 0.0f;
+        if (model) {
+            oldSlot = model->glbData->lightIndices[0];
+            if (oldSlot >= 0
+                && gX_RendererGFX_Light_Remove(gfx,
+                    (gX_U32)oldSlot) == 0) {
+                sentinel = gX_RendererGFX_Light_Add(gfx);
+                if (sentinel == oldSlot) {
+                    gX_RendererGFX_Light *sp =
+                        (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(
+                            &gfx->lights, (gX_U32)sentinel);
+                    if (sp) {
+                        sp->ownerUid = 0;
+                        sp->brightness = 7.0f;
+                        sp->color = (gX_Color){1, 2, 3, 255};
+                    }
+                    gX_RendererGFX_Model_Remove(gfx, (gX_U32)modelIndex);
+                    gX_RendererGFX_Light *kept =
+                        (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(
+                            &gfx->lights, (gX_U32)sentinel);
+                    if (kept && gfx->lights.meta[sentinel].USED) {
+                        sentinelBrightness = kept->brightness;
+                        pass = kept->brightness == 7.0f
+                            && kept->color.r == 1 && kept->color.g == 2
+                            && kept->color.b == 3;
+                    }
+                }
+            }
+        }
+        gX_TraceLog(pass ? gX_LOG_NOTICE : gX_LOG_ERROR,
+            "GFX_GLB_OWNER_TEST: %s slot=%d sentinel=%d brightness=%.1f",
+            pass ? "PASS" : "FAIL", oldSlot, sentinel,
+            (double)sentinelBrightness);
+        s_selModel = -1;
+        s_selLight = -1;
+        s_headlessGlbOwnerTestDone = 1;
+    }
     const char *cameraTest = getenv("GX_GFX_CAMERA_TEST");
     if (cameraTest && cameraTest[0] && cameraTest[0] != '0'
         && !s_headlessCameraTestDone && maindata.frameCount >= 3) {
@@ -7557,7 +7612,9 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
     }
 #endif
     const char *savePath = getenv("GX_GFX_PRESET_SAVE");
-    if (savePath && savePath[0] && !s_headlessPresetSaveDone && maindata.frameCount >= 3) {
+    const char *saveFrame = getenv("GX_GFX_PRESET_SAVE_FRAME");
+    gX_U32 saveAt = saveFrame ? (gX_U32)atoi(saveFrame) : 3;
+    if (savePath && savePath[0] && !s_headlessPresetSaveDone && maindata.frameCount >= saveAt) {
         strncpy(s_presetPath, savePath, sizeof(s_presetPath) - 1);
         s_presetPath[sizeof(s_presetPath) - 1] = 0;
         gfx_preset_save_commit(gfx);

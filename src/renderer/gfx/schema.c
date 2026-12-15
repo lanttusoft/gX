@@ -1208,6 +1208,26 @@ static gX_SchemaField gfx_root_fields[] = {
 //opencode: json-c types needed for manual root construction (meta fields)
 #include "../../common/marshal/json_impl.h"
 
+//[ai: reason="derived GLB lights are runtime state and re-import with their model"]
+static struct json_object *gfx_authored_lights_to_obj(gX_RendererGFX *gfx)
+{
+    struct json_object *Array = json_object_new_array();
+    if (!Array || !gfx->lights.meta) return Array;
+    for (gX_U32 Index = 0; Index < gfx->lights.amount; Index++) {
+        if (!gfx->lights.meta[Index].USED) continue;
+        gX_RendererGFX_Light *Light =
+            (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(&gfx->lights, Index);
+        if (!Light || Light->ownerUid != 0) continue;
+        struct json_object *Entry = json_object_new_object();
+        if (!Entry) continue;
+        gX_Schema_JSON_SaveToObj(gfx_light_fields,
+            (gX_U32)(sizeof(gfx_light_fields) / sizeof(gfx_light_fields[0])),
+            (gX_I0 *)Light, Entry);
+        json_object_array_add(Array, Entry);
+    }
+    return Array;
+}
+
 //ai: one camera schema encoder serves all three consumers; caller owns the object.
 struct json_object *gX_RendererGFX_Preset_CameraToObj(const gX_Camera3D *Camera)
 {
@@ -1249,6 +1269,10 @@ struct json_object *gX_RendererGFX_Preset_ToObj(gX_RendererGFX *gfx, gX_I1 Diagn
             && strcmp(gfx_root_fields[fc].key, "detail") != 0) fc++;
     }
     gX_Schema_JSON_SaveToObj(gfx_root_fields, fc, (gX_I0*)gfx, root);
+    if (!Diagnostic) {
+        struct json_object *Authored = gfx_authored_lights_to_obj(gfx);
+        if (Authored) json_object_object_add(root, "lights", Authored);
+    }
     struct json_object *cameraObj = gX_RendererGFX_Preset_CameraToObj(&camera.camera3D);
     json_object_object_add(root, "camera", cameraObj);
     struct json_object *editorObj = json_object_new_object();

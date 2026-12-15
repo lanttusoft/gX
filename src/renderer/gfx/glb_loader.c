@@ -151,21 +151,22 @@ gX_I0 gX_RendererGFX_GLB_TerrainMasksLoad(gX_RendererGFX_Model *Model)
     for (gX_I32 Index = 0; Index < Model->params.materialOverrideCount; Index++)
         Requested |= Model->params.materialOverrides[Index].terrainBlend;
     if (!Requested || Model->model.meshCount <= 0) return;
+    const gX_I8 *Path = Model->loadedPath[0] ? Model->loadedPath : Model->path;
     cgltf_options Options = {0};
     cgltf_data *Data = NULL;
-    cgltf_result Result = cgltf_parse_file(&Options, Model->path, &Data);
-    if (Result == cgltf_result_success) Result = cgltf_load_buffers(&Options, Data, Model->path);
+    cgltf_result Result = cgltf_parse_file(&Options, Path, &Data);
+    if (Result == cgltf_result_success) Result = cgltf_load_buffers(&Options, Data, Path);
     if (Result == cgltf_result_success) Result = cgltf_validate(Data);
     if (Result != cgltf_result_success)
     {
-        gX_TraceLog_GFX(gX_LOG_WARNING, "TERRAIN_BLEND: mask parse failed for '%s' (%d)", Model->path, (gX_I32)Result);
+        gX_TraceLog_GFX(gX_LOG_WARNING, "TERRAIN_BLEND: mask parse failed for '%s' (%d)", Path, (gX_I32)Result);
         cgltf_free(Data);
         return;
     }
     gX_U32 *Buffers = calloc((size_t)Model->model.meshCount, sizeof(*Buffers));
     if (!Buffers)
     {
-        gX_TraceLog_GFX(gX_LOG_WARNING, "TERRAIN_BLEND: mask buffer allocation failed for '%s'", Model->path);
+        gX_TraceLog_GFX(gX_LOG_WARNING, "TERRAIN_BLEND: mask buffer allocation failed for '%s'", Path);
         cgltf_free(Data);
         return;
     }
@@ -327,6 +328,20 @@ gX_I0 gX_RendererGFX_GLB_Free(gX_RendererGFX_GLB_Data *data) {
     free(data);
 }
 
+//[ai: reason="unused source materials must not seed model-wide defaults"]
+static gX_I1 glb_material_referenced(const cgltf_data *Data, gX_I32 Material)
+{
+    if (!Data || Material < 0) return 0;
+    for (cgltf_size Mesh = 0; Mesh < Data->meshes_count; Mesh++) {
+        for (cgltf_size Primitive = 0;
+            Primitive < Data->meshes[Mesh].primitives_count; Primitive++) {
+            if (Data->meshes[Mesh].primitives[Primitive].material
+                == &Data->materials[Material]) return 1;
+        }
+    }
+    return 0;
+}
+
 //[ai: reason="map-scale GLB metadata uses full-source tables and bounded light tracking"]
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     if (!path || !gfx || !model) return;
@@ -342,6 +357,14 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     result = cgltf_load_buffers(&options, data, path);
     if (result != cgltf_result_success) {
         gX_TraceLog(gX_LOG_WARNING, "GLB: cgltf_load_buffers failed for %s (result=%d)", path, (gX_I32)result);
+        cgltf_free(data);
+        return;
+    }
+    result = cgltf_validate(data);
+    if (result != cgltf_result_success) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "GLB: validate failed for %s (result=%d); metadata skipped",
+            path, (gX_I32)result);
         cgltf_free(data);
         return;
     }
@@ -582,26 +605,38 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     // Extract lights (KHR_lights_punctual)
     // ==================================================================
     gX_I32 CreatedLights = 0;
-    for (cgltf_size li = 0; li < data->lights_count && CreatedLights < LightCap; li++) {
+    gX_I32 SkippedDirectionals = 0;
+    gX_I32 SkippedCapacity = 0;
+    for (cgltf_size li = 0; li < data->lights_count; li++) {
         cgltf_light *cl = &data->lights[li];
+        if (cl->type == cgltf_light_type_directional) {
+            SkippedDirectionals++;
+            continue;
+        }
+        if (CreatedLights >= LightCap) {
+            SkippedCapacity++;
+            continue;
+        }
         gX_I32 lightIdx = gX_RendererGFX_Light_Add(gfx);
         if (lightIdx < 0) {
             gX_TraceLog(gX_LOG_WARNING,
                 "GLB: light heap full at light %zu; remaining %zu lights skipped",
                 li, data->lights_count - li);
+            SkippedCapacity += (gX_I32)(data->lights_count - li);
             break;
         }
         gX_RendererGFX_Light *l = gX_Heap_SeekPtr_Index(&gfx->lights, (gX_U32)lightIdx);
         if (!l) {
             gX_RendererGFX_Light_Remove(gfx, (gX_U32)lightIdx);
+            SkippedCapacity++;
             continue;
         }
 
         glb->lightIndices[CreatedLights++] = lightIdx;
+        l->ownerUid = model->uid;
 
         // Type mapping
-        if (cl->type == cgltf_light_type_directional) l->type = 0;
-        else if (cl->type == cgltf_light_type_point) l->type = 1;
+        if (cl->type == cgltf_light_type_point) l->type = 1;
         else if (cl->type == cgltf_light_type_spot) l->type = 2;
         else l->type = 1;
 
@@ -650,18 +685,25 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS;
 #endif
     if (glb->lightCount > 0) {
+        gX_I32 Outside = 0;
+        for (gX_I32 i = 0; i < glb->lightCount; i++)
+            if (glb->lightIndices[i] >= ShaderLightLimit) Outside++;
         gX_TraceLog(gX_LOG_INFO,
-            "GLB: lights created=%d shaderLimit=%d source=%zu",
-            glb->lightCount, ShaderLightLimit, data->lights_count);
-        if (glb->lightCount > ShaderLightLimit)
+            "GLB: lights created=%d shaderLimit=%d source=%zu outside=%d",
+            glb->lightCount, ShaderLightLimit, data->lights_count, Outside);
+        if (Outside > 0)
             gX_TraceLog(gX_LOG_WARNING,
-                "GLB: %d lights exceed shader limit %d; extra lights stay unlit",
-                glb->lightCount, ShaderLightLimit);
+                "GLB: %d created light slots are outside the %d-slot shader upload span",
+                Outside, ShaderLightLimit);
     }
-    if (data->lights_count > (cgltf_size)glb->lightCount)
+    if (SkippedDirectionals > 0)
         gX_TraceLog(gX_LOG_WARNING,
-            "GLB: %zu source lights; %d created (max %d)",
-            data->lights_count, glb->lightCount, GX_GFX_MAX_SHADE_LIGHTS);
+            "GLB: skipped %d directional lights; scene sun owns directional shading",
+            SkippedDirectionals);
+    if (SkippedCapacity > 0)
+        gX_TraceLog(gX_LOG_WARNING,
+            "GLB: skipped %d lights over the %d-light creation cap",
+            SkippedCapacity, GX_GFX_MAX_SHADE_LIGHTS);
 
     model->lightStartIdx = glb->lightCount > 0 ? glb->lightIndices[0] : -1;
     model->lightCount = glb->lightCount;
@@ -741,6 +783,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     // ==================================================================
     for (gX_I32 mi = 0; mi < glb->materialCount; mi++) {
         gX_RendererGFX_GLB_Material *gm = &glb->materials[mi];
+        gX_I1 Used = glb_material_referenced(data, mi);
 
         // Alpha mode: blend or has transmission
         gX_I1 needsBlend = (gm->alphaMode == 2);
@@ -751,7 +794,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
             if (gm->hasIor && gm->ior > 0.1f) {
                 gm->enableRefraction = 1;
             }
-            glb->hasBlendedMaterials = 1;
+            if (Used) glb->hasBlendedMaterials = 1;
         } else {
             gm->blendOpacity = 1.0f;
             gm->enableRefraction = 0;
@@ -768,7 +811,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         //   emission (and no emissiveFromFile flag for per-mesh resolve).
 
         // Specular
-        if (gm->hasSpecular && gm->specularFactor > 0.0f) {
+        if (Used && gm->hasSpecular && gm->specularFactor > 0.0f) {
             model->params.specularColor = gm->specularColorFactor;
         }
 
@@ -780,7 +823,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         //   forward above only switches refraction on; without this every
         //   transmissive GLB refracted at the 1.0 default = air = no bend).
         //   Same defaults-fill precedence: a scene-set index survives.
-        if (gm->hasIor && gm->ior > 0.1f
+        if (Used && gm->hasIor && gm->ior > 0.1f
             && model->params.refractiveIndex == gX_GFX_REFRACTIVE_INDEX_DEF)
             model->params.refractiveIndex = gm->ior;
         //opencode: load-time material audit (one line per material — makes
@@ -796,7 +839,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         //   glTF default emissive_factor is [0,0,0] = no emission, so this
         //   only lights models that actually emit. Same defaults-fill
         //   precedence as metalness above: a scene-set emissive survives.
-        if ((gm->emissiveColorFactor.x > 0.0f || gm->emissiveColorFactor.y > 0.0f
+        if (Used && (gm->emissiveColorFactor.x > 0.0f || gm->emissiveColorFactor.y > 0.0f
             || gm->emissiveColorFactor.z > 0.0f)
             && model->params.emissiveFactor == gX_GFX_EMISSIVE_FACTOR_DEF
             && model->params.emissiveColor.r == 0
@@ -828,38 +871,38 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         //   parse-only too (only gates the color forward). Untouched when the GLB
         //   carries no transform (calloc-zeroed hasTransform), and never
         //   over a scene-set scale/offset (same precedence as above).
-        if (gm->texTransform[0].hasTransform
+        if (Used && gm->texTransform[0].hasTransform
             && model->params.albedoMapScale.x == 1.0f && model->params.albedoMapScale.y == 1.0f
             && model->params.albedoMapOffset.x == 0.0f && model->params.albedoMapOffset.y == 0.0f) {
             model->params.albedoMapScale = gm->texTransform[0].scale;
             model->params.albedoMapOffset = gm->texTransform[0].offset;
         }
-        if (gm->texTransform[1].hasTransform
+        if (Used && gm->texTransform[1].hasTransform
             && model->params.metalnessMapScale.x == 1.0f && model->params.metalnessMapScale.y == 1.0f
             && model->params.metalnessMapOffset.x == 0.0f && model->params.metalnessMapOffset.y == 0.0f) {
             model->params.metalnessMapScale = gm->texTransform[1].scale;
             model->params.metalnessMapOffset = gm->texTransform[1].offset;
         }
-        if (gm->texTransform[2].hasTransform
+        if (Used && gm->texTransform[2].hasTransform
             && model->params.normalMapScale.x == gX_GFX_MAP_SCALE_DEFAULT
             && model->params.normalMapScale.y == gX_GFX_MAP_SCALE_DEFAULT
             && model->params.normalMapOffset.x == 0.0f && model->params.normalMapOffset.y == 0.0f) {
             model->params.normalMapScale = gm->texTransform[2].scale;
             model->params.normalMapOffset = gm->texTransform[2].offset;
         }
-        if (gm->texTransform[3].hasTransform
+        if (Used && gm->texTransform[3].hasTransform
             && model->params.roughnessMapScale.x == 1.0f && model->params.roughnessMapScale.y == 1.0f
             && model->params.roughnessMapOffset.x == 0.0f && model->params.roughnessMapOffset.y == 0.0f) {
             model->params.roughnessMapScale = gm->texTransform[3].scale;
             model->params.roughnessMapOffset = gm->texTransform[3].offset;
         }
-        if (gm->texTransform[4].hasTransform
+        if (Used && gm->texTransform[4].hasTransform
             && model->params.aoMapScale.x == 1.0f && model->params.aoMapScale.y == 1.0f
             && model->params.aoMapOffset.x == 0.0f && model->params.aoMapOffset.y == 0.0f) {
             model->params.aoMapScale = gm->texTransform[4].scale;
             model->params.aoMapOffset = gm->texTransform[4].offset;
         }
-        if (gm->texTransform[5].hasTransform
+        if (Used && gm->texTransform[5].hasTransform
             && model->params.emissiveMapScale.x == 1.0f && model->params.emissiveMapScale.y == 1.0f
             && model->params.emissiveMapOffset.x == 0.0f && model->params.emissiveMapOffset.y == 0.0f) {
             model->params.emissiveMapScale = gm->texTransform[5].scale;
@@ -880,7 +923,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
             if (gm->hasIor && gm->ior > 0.1f) {
                 gm->enableRefraction = 1;
             }
-            glb->hasBlendedMaterials = 1;
+            if (Used) glb->hasBlendedMaterials = 1;
             gX_TraceLog(gX_LOG_INFO, "GLB: material '%s' detected as water — blend=%.2f",
                 gm->name, gm->blendOpacity);
         }
@@ -914,11 +957,13 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
                 glb->alphaCutoffs[Index] = Material->alpha_cutoff;
                 gX_I1 Transmission = Material->has_transmission
                     && Material->transmission.transmission_factor > 0.01f;
+                gX_I1 Used = glb_material_referenced(data, Index);
                 glb->blendOpacities[Index] = Index < glb->materialCount
                     ? glb->materials[Index].blendOpacity
                     : (Transmission ? 1.0f - Material->transmission.transmission_factor
                         : (Material->alpha_mode == cgltf_alpha_mode_blend ? 0.65f : 1.0f));
-                if (Material->alpha_mode == cgltf_alpha_mode_blend || Transmission)
+                if (Used && (Material->alpha_mode == cgltf_alpha_mode_blend
+                    || Transmission))
                     glb->hasBlendedMaterials = 1;
             }
         }

@@ -29,15 +29,46 @@
 
 #include "raylib.h"
 #include "raymath.h"
+#include <stdlib.h>
+#include <string.h>
 #include "../../common/types.h"
 #if gX_ENABLE_RENDERER == 1
 #include "fx_panel.h"
 #include "gfx_editor_ui.h"
 #include "../../renderer/gfx.h"
+#include "../../renderer/gfx/features.h"
 #include "../imgui/imgui.h"
 
 static gX_I1 (*s_colorEdit)(const gX_I8 *, gX_Color *);
 static gX_I0 (*s_textDisabled)(const gX_I8 *);
+
+extern "C" gX_I0 gX_Tools_Gfx_MarkEdited(gX_I0);
+
+static gX_I0 gfx_fx_feature_set(gX_RendererGFX *gfx, const gX_I8 *id,
+    gX_I1 enabled)
+{
+    gX_U32 count = gX_RendererGFX_Feature_Count();
+    for (gX_U32 i = 0; i < count; i++) {
+        const gX_RendererGFX_FeatureInfo *info =
+            gX_RendererGFX_Feature_InfoAt(i);
+        if (info && info->id
+            && strcmp((const char *)info->id, (const char *)id) == 0) {
+            gX_RendererGFX_Feature_Set(gfx, i, enabled);
+            return;
+        }
+    }
+}
+
+static gX_I0 gfx_fogvolume_visible_defaults(gX_RendererGFX *gfx) {
+    gfx_fx_feature_set(gfx, (const gX_I8 *)"volume-fog", 1);
+    gfx->fogVolume.density = 0.003f;
+    gfx->fogVolume.heightFalloff = 1.2f;
+    gfx->fogVolume.scattering = 1.0f;
+    gfx->fogVolume.hgAsymmetry = 0.85f;
+    gfx->fogVolume.color = (gX_Color){255, 255, 255, 255};
+    gfx->fogVolume.matchSceneFog = 1;
+    gX_Tools_Gfx_MarkEdited();
+}
 
 static gX_I0 gfx_bloom_panel(gX_RendererGFX *gfx) {
     gX_I1 basicVisible = gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"bloom",
@@ -79,22 +110,30 @@ static gX_I0 gfx_bloom_panel(gX_RendererGFX *gfx) {
 static gX_I0 gfx_fog_panel(gX_RendererGFX *gfx) {
     if (!ImGui::CollapsingHeader("Fog")) return;
     gX_I1 fe = gfx->state.ENABLE_FOG ? 1 : 0;
-    if (ImGui::Checkbox("enable fog", (bool *)&fe))
+    if (ImGui::Checkbox("enable fog", (bool *)&fe)) {
         gfx->state.ENABLE_FOG = fe ? 1 : 0;
-    ImGui::DragFloat("near", &gfx->fog.near, 1.0f, 0.0f, 500.0f);
-    ImGui::DragFloat("far", &gfx->fog.far, 5.0f, 1.0f, 2000.0f);
+        gX_Tools_Gfx_MarkEdited();
+    }
+    if (ImGui::DragFloat("near", &gfx->fog.near, 1.0f, 0.0f, 500.0f))
+        gX_Tools_Gfx_MarkEdited();
+    if (ImGui::DragFloat("far", &gfx->fog.far, 5.0f, 1.0f, 2000.0f))
+        gX_Tools_Gfx_MarkEdited();
     bool matchVoid = gfx->fog.matchVoidColor != 0;
     if (ImGui::Checkbox("match void color", &matchVoid)) {
         gfx->fog.matchVoidColor = matchVoid ? 1 : 0;
         if (matchVoid) gfx->fog.color = gfx->sky.color;
+        gX_Tools_Gfx_MarkEdited();
     }
     ImGui::BeginDisabled(gfx->fog.matchVoidColor != 0);
-    s_colorEdit("color##fog", &gfx->fog.color);
+    if (s_colorEdit("color##fog", &gfx->fog.color))
+        gX_Tools_Gfx_MarkEdited();
     ImGui::EndDisabled();
     if (gfx->fog.matchVoidColor)
         ImGui::TextDisabled("Linked to Sky > color; disable to keep a manual fog color.");
-    ImGui::DragFloat("height density", &gfx->fog.heightDensity, 0.001f, 0.0f, 0.5f, "%.4f");
-    ImGui::DragFloat("height base", &gfx->fog.heightBase, 0.1f, -50.0f, 100.0f);
+    if (ImGui::DragFloat("height density", &gfx->fog.heightDensity, 0.001f, 0.0f, 0.5f, "%.4f"))
+        gX_Tools_Gfx_MarkEdited();
+    if (ImGui::DragFloat("height base", &gfx->fog.heightBase, 0.1f, -50.0f, 100.0f))
+        gX_Tools_Gfx_MarkEdited();
 }
 
 //[ai: reason="visible defaults must also turn volume fog on"]
@@ -103,25 +142,31 @@ static gX_I0 gfx_fogvolume_panel(gX_RendererGFX *gfx) {
             GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Fog Volume")) return;
     gX_I1 ve = gfx->state.ENABLE_VOLUME_FOG ? 1 : 0;
-    if (ImGui::Checkbox("enable volume fog", (bool *)&ve))
-        gfx->state.ENABLE_VOLUME_FOG = ve ? 1 : 0;
-    ImGui::DragFloat("density##fog_volume", &gfx->fogVolume.density, 0.001f, 0.001f, 0.1f, "%.4f");
-    ImGui::DragFloat("height falloff", &gfx->fogVolume.heightFalloff, 0.05f, 0.1f, 20.0f);
-    ImGui::DragFloat("scattering", &gfx->fogVolume.scattering, 0.01f, 0.0f, 1.0f);
-    ImGui::DragFloat("hg asymmetry", &gfx->fogVolume.hgAsymmetry, 0.01f, -0.9f, 0.9f);
-    s_colorEdit("color##fog_volume", &gfx->fogVolume.color);
-    gX_I1 matchFog = gfx->fogVolume.matchSceneFog ? 1 : 0;
-    if (ImGui::Checkbox("match scene fog color", (bool *)&matchFog))
-        gfx->fogVolume.matchSceneFog = matchFog ? 1 : 0;
-    if (ImGui::Button("visible defaults")) {
-        gfx->state.ENABLE_VOLUME_FOG = 1;
-        gfx->fogVolume.density = 0.003f;
-        gfx->fogVolume.heightFalloff = 1.2f;
-        gfx->fogVolume.scattering = 1.0f;
-        gfx->fogVolume.hgAsymmetry = 0.85f;
-        gfx->fogVolume.color = (gX_Color){255, 255, 255, 255};
-        gfx->fogVolume.matchSceneFog = 1;
+    if (ImGui::Checkbox("enable volume fog", (bool *)&ve)) {
+        gfx_fx_feature_set(gfx, (const gX_I8 *)"volume-fog", ve ? 1 : 0);
+        gX_Tools_Gfx_MarkEdited();
     }
+    if (ImGui::DragFloat("density##fog_volume", &gfx->fogVolume.density, 0.001f, 0.001f, 0.1f, "%.4f"))
+        gX_Tools_Gfx_MarkEdited();
+    if (ImGui::DragFloat("height falloff", &gfx->fogVolume.heightFalloff, 0.05f, 0.1f, 20.0f))
+        gX_Tools_Gfx_MarkEdited();
+    if (ImGui::DragFloat("scattering", &gfx->fogVolume.scattering, 0.01f, 0.0f, 1.0f))
+        gX_Tools_Gfx_MarkEdited();
+    if (ImGui::DragFloat("hg asymmetry", &gfx->fogVolume.hgAsymmetry, 0.01f, -0.9f, 0.9f))
+        gX_Tools_Gfx_MarkEdited();
+    gX_I1 matchFog = gfx->fogVolume.matchSceneFog ? 1 : 0;
+    if (ImGui::Checkbox("match scene fog color", (bool *)&matchFog)) {
+        gfx->fogVolume.matchSceneFog = matchFog ? 1 : 0;
+        gX_Tools_Gfx_MarkEdited();
+    }
+    ImGui::BeginDisabled(gfx->fogVolume.matchSceneFog != 0);
+    if (s_colorEdit("color##fog_volume", &gfx->fogVolume.color))
+        gX_Tools_Gfx_MarkEdited();
+    ImGui::EndDisabled();
+    if (gfx->fogVolume.matchSceneFog)
+        s_textDisabled("Linked to Fog > color; disable match scene fog color to keep a manual volume tint.");
+    if (ImGui::Button("visible defaults"))
+        gfx_fogvolume_visible_defaults(gfx);
     ImGui::SameLine();
     ImGui::TextDisabled("0.003 density; enables volume fog; follows scene fog color");
 }
@@ -191,6 +236,15 @@ gX_I0 gfx_editor_fx_lab(gX_RendererGFX *gfx,
 {
     s_colorEdit = ColorEdit;
     s_textDisabled = TextDisabled;
+#ifndef GX_LEAN_RELEASE
+    static gX_I1 fogTestDone = 0;
+    const gX_I8 *fogTest = getenv("GX_GFX_FOG_TEST");
+    if (!fogTestDone && fogTest && fogTest[0] && fogTest[0] != '0') {
+        gfx_fogvolume_visible_defaults(gfx);
+        gX_TraceLog(gX_LOG_INFO, "GFX_FOG_TEST: visible defaults set");
+        fogTestDone = 1;
+    }
+#endif
     gfx_fog_panel(gfx);
     gfx_fogvolume_panel(gfx);
     gfx_bloom_panel(gfx);

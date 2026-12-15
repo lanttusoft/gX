@@ -74,7 +74,7 @@ def map_metadata_case(work):
     folder.mkdir(parents=True, exist_ok=True)
     model = folder / "map_metadata.glb"
     fixture(model, large_material_count=176, map_padding_nodes=300,
-            map_light_count=40)
+            map_light_count=40, map_directional_count=2)
     preset = label_fixture()
     preset['models'] = [{
         'path': str(model),
@@ -90,12 +90,16 @@ def map_metadata_case(work):
     }
     source = folder / "input.json"
     source.write_text(json.dumps(preset))
+    saved = folder / "saved.json"
     environment = audit.scene_env({
         "GX_GFX_PRESET_LOAD": str(source),
+        "GX_GFX_PRESET_SAVE": str(saved),
+        "GX_GFX_PRESET_SAVE_FRAME": "10",
         "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_GLB_OWNER_TEST": "1",
     }, clean=True)
     result = audit.run_scene(
-        "--gfx", environment, width=320, height=240, frames=12, fps=None,
+        "--gfx", environment, width=320, height=240, frames=18, fps=None,
         timeout=120, check=False, extra_args=("--gfx-editor",))
     log = audit.strip_ansi(result.stdout or "")
     (folder / "renderer.log").write_text(log)
@@ -104,13 +108,18 @@ def map_metadata_case(work):
             f"map metadata fixture exited {result.returncode}\n"
             f"{log[-3000:]}")
     checks = {
-        'summary': "176 materials, 341 nodes, 40 lights",
+        'summary': "176 materials, 343 nodes, 42 lights",
         'last_material': "GLB: mat='owned_unused_175'",
         'last_light': (
             "GLB: light 39 'map_light_39' type=1 "
             "pos=(49.0,39.5,-69.0)"),
         'light_policy': re.compile(
-            r"GLB: lights created=40 shaderLimit=(?:32|64) source=40"),
+            r"GLB: lights created=40 shaderLimit=(?:32|64) source=42 "
+            r"outside=\d+"),
+        'directional_policy': (
+            "GLB: skipped 2 directional lights; "
+            "scene sun owns directional shading"),
+        'owner_policy': "GFX_GLB_OWNER_TEST: PASS",
     }
     missing = []
     for name, expected in checks.items():
@@ -122,7 +131,53 @@ def map_metadata_case(work):
     if missing:
         raise RuntimeError(
             f"map metadata fixture missing {missing}\n{log[-3000:]}")
-    return {'materials': 176, 'nodes': 341, 'lights': 40}
+    if not saved.is_file():
+        raise RuntimeError("map metadata fixture did not save a preset")
+    document = json.loads(saved.read_text())
+    body = document.get("body", document)
+    if body.get("lights") != []:
+        raise RuntimeError(
+            "derived GLB lights leaked into the saved preset: "
+            f"{body.get('lights')!r}")
+    return {'materials': 176, 'nodes': 343, 'lights': 42,
+            'created': 40, 'directionals_skipped': 2,
+            'saved_lights': 0}
+
+
+def map_cycle_case(work):
+    folder = work / "map_cycle"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "map_cycle.glb"
+    fixture(model, map_padding_nodes=300, map_cycle_nodes=2)
+    preset = label_fixture()
+    preset['models'] = [{
+        'path': str(model),
+        'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                   'textVisible': False},
+    }]
+    preset['camera'] = {
+        'position': [0, 0, -8], 'target': [0, 0, 0],
+        'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+    }
+    source = folder / "input.json"
+    source.write_text(json.dumps(preset))
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=12, fps=None,
+        timeout=40, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (folder / "renderer.log").write_text(log)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"map cycle fixture exited {result.returncode}\n"
+            f"{log[-3000:]}")
+    if "GLB: validate failed" not in log:
+        raise RuntimeError(
+            f"map cycle fixture was not rejected\n{log[-3000:]}")
+    return {'cycle_rejected': True}
 
 
 def srgb_mip_probe(work):
@@ -284,6 +339,7 @@ def main():
         srgb_mips = srgb_mip_probe(work)
         confinement = confinement_case(work)
         map_metadata = map_metadata_case(work)
+        map_cycle = map_cycle_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
     color_mean = float(color_delta.mean())
@@ -326,6 +382,7 @@ def main():
         "confinement_symlink": bool(confinement) and
             "GLTF_CONFINEMENT" in confinement[2],
         "map_metadata": map_metadata,
+        "map_cycle": map_cycle,
     }
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "report.json").write_text(

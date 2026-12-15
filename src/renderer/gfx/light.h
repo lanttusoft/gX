@@ -70,6 +70,8 @@ gX_I1 gX_RendererGFX_Shadow_GetSun(struct gX_RendererGFX *gfx,
 typedef struct gX_RendererGFX_Light {
     gX_I1   sun;
     gX_I32  type;
+    //[ai: reason="derived GLB lights carry the owning model identity"]
+    gX_U32  ownerUid;
     
     gX_F32      fov;
     gX_F32v3    pos;

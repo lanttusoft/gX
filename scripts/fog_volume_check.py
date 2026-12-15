@@ -255,7 +255,7 @@ def check_preset_roundtrip(root):
     })
     fixture["fogVolume"].update({
         "density": 0.003, "heightFalloff": 1.2, "scattering": 1.0,
-        "hgAsymmetry": 0.85, "color": [255, 255, 255, 255],
+        "hgAsymmetry": 0.85, "color": [255, 0, 255, 255],
         "matchSceneFog": True,
     })
     source.write_text(json.dumps(fixture, indent=2) + "\n")

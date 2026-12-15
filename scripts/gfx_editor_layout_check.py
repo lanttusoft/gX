@@ -379,6 +379,9 @@ def main():
         check_preset_mutation("preset-close-camera",
             {"GX_GFX_CAMERA_TEST": "1"},
             "GFX_CAMERA_TEST: added count=")
+        check_preset_mutation("preset-close-fog",
+            {"GX_GFX_PANEL_LABS": "0x8", "GX_GFX_FOG_TEST": "1"},
+            "GFX_FOG_TEST: visible defaults set")
         check_preset_mutation("preset-close-feature",
             {"GX_GFX_PANEL_LABS": "0x20", "GX_GFX_FEATURE_TEST": "1"},
             "GFX_FEATURE_TEST: toggled bloom")

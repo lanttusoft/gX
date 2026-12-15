@@ -380,6 +380,10 @@ typedef struct gX_RendererGFX_Model {
     gX_I32 materialFilter;
     gX_I32 textureID[gX_GFX_MODEL_TEXTURE_SLOTS];
     gX_I32 texturePurpose[gX_GFX_MODEL_TEXTURE_SLOTS];
+    //[ai: reason="stable model identity owns derived GLB lights across slot reuse"]
+    gX_U32 uid;
+    //ai: resolved file used for post-parse passes; path stays the authored preset key.
+    gX_I8 loadedPath[1024];
     gX_TextLine path;
     gX_Model model;
     gX_RendererGFX_Model_Parameters params;

@@ -44,6 +44,7 @@
 #include "../../rhi/rhi_tex.h"
 
 gX_I32 gX_RendererGFX_Light_Init(gX_RendererGFX_Light *light) {
+    light->ownerUid = 0;
     light->dir = (gX_F32v3){1.0f,-1.0f,1.0f}; //opencode: sun shines from above, casts downward shadows
     //opencode: initialize pos to a visible default (was uninit, causing debug spheres at origin)
     light->pos = (gX_F32v3){0.0f, 5.0f, 0.0f}; //opencode: above center for shadow testing

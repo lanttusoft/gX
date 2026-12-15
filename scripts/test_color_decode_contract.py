@@ -184,16 +184,28 @@ int main(void) {
                       "free(data->materials);",
                       "free(data->nodes);",
                       "free(data->lightIndices);",
-                      "GLB: lights created=%d shaderLimit=%d source=%zu"):
+                      "GLB: lights created=%d shaderLimit=%d source=%zu outside=%d",
+                      "cgltf_validate(data)",
+                      "l->ownerUid = model->uid;",
+                      "skipped %d directional lights",
+                      "created light slots are outside"):
             self.assertIn(token, self.glb_loader)
+        self.assertIn("ownerUid != model->uid", self.model)
+        self.assertIn("model->loadedPath[0]", self.model)
+        self.assertIn("gX_I32 Removed = 0;", self.model)
+        self.assertIn("gfx_authored_lights_to_obj", self.schema)
+        self.assertIn("Light->ownerUid != 0", self.schema)
+        self.assertIn("GX_GFX_PRESET_SAVE_FRAME", self.editor)
         self.assertIn(
             "for (gX_I32 li = 0; li < model->glbData->lightCount; li++)",
             self.model)
         self.assertNotIn(
             "li < model->glbData->lightCount && li < 8", self.model)
-        for token in ("map_metadata_case", "map_padding_nodes",
-                      "map_light_count", "owned_unused_175",
-                      "GLB: light 39 'map_light_39'"):
+        for token in ("map_metadata_case", "map_cycle_case",
+                      "map_padding_nodes", "map_light_count",
+                      "map_directional_count", "map_cycle_nodes",
+                      "owned_unused_175", "GLB: light 39 'map_light_39'",
+                      "GFX_GLB_OWNER_TEST: PASS"):
             self.assertIn(token, self.color_gate)
 
     def test_model_gate_is_opt_in_and_role_scoped(self):
