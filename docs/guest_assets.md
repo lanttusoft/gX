@@ -118,6 +118,9 @@ GX_ASSETS=/path/gameA/resources:/path/gameB/resources
 
 ## DAE sources → GLB
 
+For a prepared static map, start with the dynamic-preview recipe and lighting
+labels in [`source_map_viewing.md`](source_map_viewing.md).
+
 COLLADA (`.dae`) is not loaded natively; gX stays raylib-only and never links
 an asset importer. Convert the source offline with the repository importer,
 which wraps assimp, copies external textures beside the GLB, and validates the

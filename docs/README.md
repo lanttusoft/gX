@@ -179,6 +179,8 @@ Start here:
 - [“Good enough” audit — reflections](good_enough_audit.md)
 - [Light Culling Upgrade — Research Note (v0.5.0 prep)](light_culling_research.md)
 - [Static lightmaps](lightmap_baking.md)
+- [Prepared static maps — dynamic preview](source_map_viewing.md) — GLB
+  lighting label, light budget, sun/atmosphere recipe and viewer limits.
 - [Probe box-projection contract](probe_box_contract.md)
 - [Raymarch](raymarch.md)
 - [SDF node matrix tutorial](raymarch_sdf_matrix_tutorial.md) — click-by-click

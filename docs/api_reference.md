@@ -275,8 +275,15 @@ sun owns directional shading. Point/spot selection is deterministic: free
 shader slots are counted first, then lights are chosen by highest glTF
 intensity with source order as the tie-breaker, up to 64 entries. The default
 uniform shader uploads slots 0-31 (slots 0-63 in the `GX_COMPUTE` SSBO build);
-over-budget and creation-cap skips are reported separately. This is a dynamic
-preview heuristic, not Source lightmap or room-coverage parity. Model
+over-budget and creation-cap skips are reported separately. These are
+addressable shader slots, not a semantic "first 32 lights" promise: merged LED
+members stay at their seed slot, fog consumes a subset of shade entries, and
+shadow admission is separately bounded. The loader logs
+`lighting=dynamic-preview lightmapUV2=yes|no staticLightmap=yes|no`, and the
+model surface panel shows the same dynamic-preview/static-lightmap status in
+authoring builds. See [`source_map_viewing.md`](source_map_viewing.md) for the
+prepared-map recipe and limits. This is a dynamic preview heuristic, not
+Source lightmap or room-coverage parity. Model
 parameter `glbEnvironmentSun` (default false) opts into using directional KHR
 lights as the scene sun: it applies only when every directional definition is
 valid and equivalent in direction, color and intensity; ambiguous sets keep

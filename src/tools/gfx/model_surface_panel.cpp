@@ -35,6 +35,9 @@
 #include "surface_panels.h"
 #include "gfx_editor_ui.h"
 #include "../../renderer/gfx.h"
+#ifndef GX_LEAN_RELEASE
+#include "../../renderer/gfx/glb_loader.h"
+#endif
 #include "../../main.h"
 #include "../../input.h"
 #include "../imgui/imgui.h"
@@ -79,6 +82,20 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
     }
     ImGui::TextDisabled("Surface controls for %d: %s", s_selectedModel,
         s_basename(model->path));
+#ifndef GX_LEAN_RELEASE
+    if (model->loaded && model->glbData) {
+        gX_I1 staticLightmap = model->params.hasLightmap
+            && model->params.lightmapID >= 0;
+        if (staticLightmap && model->glbData->hasLightmapUV2)
+            ImGui::TextDisabled("Lighting: dynamic + static lightmap (UV2)");
+        else if (staticLightmap)
+            ImGui::TextDisabled("Lighting: dynamic preview (lightmap configured, source has no UV2)");
+        else if (model->glbData->hasLightmapUV2)
+            ImGui::TextDisabled("Lighting: dynamic preview (UV2 available, no lightmap configured)");
+        else
+            ImGui::TextDisabled("Lighting: dynamic preview (no UV2; live KHR lights and sun)");
+    }
+#endif
     const gX_I8 *reflectTrace = getenv("GX_GFX_REFLECT_TRACE");
     const gX_I8 *reflectFocus = getenv("GX_GFX_REFLECT_FOCUS");
     static const gX_I8 *reflectionModes[] = {

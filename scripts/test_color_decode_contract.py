@@ -261,6 +261,37 @@ int main(void) {
         self.assertIn("\"glTF color decode\"", self.editor)
         self.assertIn("s_modelReload(gfx, model);", self.editor)
 
+    def test_source_map_dynamic_preview_label_and_recipe(self):
+        for token in ("GLB: lighting=dynamic-preview lightmapUV2=%s "
+                      "staticLightmap=%s",
+                      "cgltf_attribute_type_texcoord",
+                      "attr->index == 1",
+                      "glb->hasLightmapUV2 = HasLightmapUV2;"):
+            self.assertIn(token, self.glb_loader)
+        self.assertIn("gX_I1  hasLightmapUV2;", self.glb_loader_h)
+        surface = (ROOT / "src/tools/gfx/model_surface_panel.cpp").read_text()
+        for token in ("Lighting: dynamic preview",
+                      "Lighting: dynamic + static lightmap",
+                      "model->glbData->hasLightmapUV2"):
+            self.assertIn(token, surface)
+        doc = (ROOT / "docs/source_map_viewing.md").read_text()
+        api = (ROOT / "docs/api_reference.md").read_text()
+        for token in ("dynamic preview", "TEXCOORD_1", "glbEnvironmentSun",
+                      "intensity / 100", "slots `0..31`", "slots `0..63`",
+                      "ENABLE_VOLUME_FOG", "AABB contains the light"):
+            self.assertIn(token, doc)
+        for token in ("source_map_viewing.md",
+                      "lighting=dynamic-preview lightmapUV2=yes|no",
+                      "staticLightmap=yes|no",
+                      "addressable shader slots"):
+            self.assertIn(token, api)
+        for token in ("preview_label_case", "map_lightmap_uv2",
+                      "GLB: lighting=dynamic-preview lightmapUV2=no "
+                      "staticLightmap=no",
+                      "GLB: lighting=dynamic-preview lightmapUV2=yes "
+                      "staticLightmap=no"):
+            self.assertIn(token, self.color_gate)
+
     def test_preset_compaction_defaults(self):
         schema_h = (ROOT / "src/common/schema.h").read_text()
         schema_json = (ROOT / "src/common/marshal/schema_json.c").read_text()

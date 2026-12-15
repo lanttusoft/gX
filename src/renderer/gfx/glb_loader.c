@@ -537,6 +537,31 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         return;
     }
 
+#ifndef GX_LEAN_RELEASE
+    //[ai: reason="dynamic-preview label distinguishes source UV2 availability from a configured lightmap"]
+    gX_I1 HasLightmapUV2 = data->meshes_count > 0;
+    for (cgltf_size mi = 0; mi < data->meshes_count && HasLightmapUV2; mi++) {
+        cgltf_mesh *mesh = &data->meshes[mi];
+        if (mesh->primitives_count == 0) {
+            HasLightmapUV2 = 0;
+            break;
+        }
+        for (cgltf_size pi = 0; pi < mesh->primitives_count && HasLightmapUV2; pi++) {
+            cgltf_primitive *prim = &mesh->primitives[pi];
+            cgltf_bool HasAttr = 0;
+            for (cgltf_size ai = 0; ai < prim->attributes_count; ai++) {
+                cgltf_attribute *attr = &prim->attributes[ai];
+                if (attr->type == cgltf_attribute_type_texcoord
+                    && attr->index == 1) {
+                    HasAttr = 1;
+                    break;
+                }
+            }
+            if (!HasAttr) HasLightmapUV2 = 0;
+        }
+    }
+#endif
+
     // Allocate GLB data struct
     gX_RendererGFX_GLB_Data *glb = (gX_RendererGFX_GLB_Data*)calloc(1, sizeof(gX_RendererGFX_GLB_Data));
     if (!glb) { cgltf_free(data); return; }
@@ -544,6 +569,14 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     gX_TraceLog(gX_LOG_INFO, "GLB: %s — %zu meshes, %zu materials, %zu nodes, %zu lights, %zu animations",
         path, data->meshes_count, data->materials_count, data->nodes_count,
         data->lights_count, data->animations_count);
+#ifndef GX_LEAN_RELEASE
+    glb->hasLightmapUV2 = HasLightmapUV2;
+    gX_TraceLog(gX_LOG_INFO,
+        "GLB: lighting=dynamic-preview lightmapUV2=%s staticLightmap=%s",
+        HasLightmapUV2 ? "yes" : "no",
+        (model->params.hasLightmap && model->params.lightmapID >= 0)
+            ? "yes" : "no");
+#endif
 
     glb->sourceMaterialCount = (gX_I32)data->materials_count;
     glb->materialCount = glb->sourceMaterialCount;

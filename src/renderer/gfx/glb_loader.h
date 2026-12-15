@@ -177,6 +177,8 @@ typedef struct gX_RendererGFX_GLB_Data {
     gX_F32 savedSunBrightness;
     gX_U32 savedSunOwnerUid;
     gX_I1  hasBlendedMaterials; // quick check: any material needs blending
+    //ai: source TEXCOORD_1 presence drives the dynamic-preview label.
+    gX_I1  hasLightmapUV2;
 } gX_RendererGFX_GLB_Data;
 
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model);

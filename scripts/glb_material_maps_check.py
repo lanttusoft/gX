@@ -125,7 +125,8 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
             large_material_count=0, albedo_gray=None, factor_panel_colors=None,
             external_image_uri=None, map_padding_nodes=0, map_light_count=0,
             map_directional_count=0, map_cycle_nodes=0,
-            map_directional_mixed=False, panel_emissive=None):
+            map_directional_mixed=False, panel_emissive=None,
+            map_lightmap_uv2=False):
     binary = bytearray()
     views, accessors, primitives, images = [], [], [], []
 
@@ -168,7 +169,10 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
         accessors[pos].update(min=[x-.8, -.8, 0], max=[x+.8, .8, 0])
         normal = accessor([0, 0, -1]*6, 'VEC3', 6)
         uv = accessor([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0], 'VEC2', 6)
-        primitives.append({'attributes': {'POSITION': pos, 'NORMAL': normal, 'TEXCOORD_0': uv},
+        attributes = {'POSITION': pos, 'NORMAL': normal, 'TEXCOORD_0': uv}
+        if map_lightmap_uv2:
+            attributes['TEXCOORD_1'] = uv
+        primitives.append({'attributes': attributes,
                            'material': material_indices[panel]})
         if surface_case is None:
             image_color = albedo_gray if albedo_gray is not None else color

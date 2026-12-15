@@ -377,6 +377,53 @@ def preset_compaction_case(work):
             'non_default_kept': True}
 
 
+def preview_label_case(work):
+    folder = work / "preview_label"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def run(tag, model):
+        preset = label_fixture()
+        params = {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                  'textVisible': False}
+        preset['models'] = [{'path': str(model), 'params': params}]
+        preset['camera'] = {
+            'position': [0, 0, -8], 'target': [0, 0, 0],
+            'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+        }
+        source = folder / f"{tag}.json"
+        source.write_text(json.dumps(preset))
+        environment = audit.scene_env({
+            "GX_GFX_PRESET_LOAD": str(source),
+            "GX_FIXED_DT": "0.0166666667",
+        }, clean=True)
+        result = audit.run_scene(
+            "--gfx", environment, width=320, height=240, frames=8, fps=None,
+            timeout=60, check=False, extra_args=("--gfx-editor",))
+        log = audit.strip_ansi(result.stdout or "")
+        (folder / f"{tag}.log").write_text(log)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"preview label {tag} exited {result.returncode}\n"
+                f"{log[-2000:]}")
+        return log
+
+    no_uv2 = folder / "no_uv2.glb"
+    with_uv2 = folder / "with_uv2.glb"
+    fixture(no_uv2)
+    fixture(with_uv2, map_lightmap_uv2=True)
+    no_log = run("no_uv2", no_uv2)
+    uv2_log = run("with_uv2", with_uv2)
+    expected_no = "GLB: lighting=dynamic-preview lightmapUV2=no staticLightmap=no"
+    expected_uv2 = "GLB: lighting=dynamic-preview lightmapUV2=yes staticLightmap=no"
+    if expected_no not in no_log:
+        raise RuntimeError(
+            f"preview label missing no-UV2 dynamic label\n{no_log[-2000:]}")
+    if expected_uv2 not in uv2_log:
+        raise RuntimeError(
+            f"preview label missing UV2 dynamic label\n{uv2_log[-2000:]}")
+    return {'no_uv2': True, 'uv2': True}
+
+
 def emissive_roundtrip_case(work):
     folder = work / "emissive_roundtrip"
     folder.mkdir(parents=True, exist_ok=True)
@@ -671,6 +718,7 @@ def main():
         model_trs = model_trs_case(work)
         map_cycle = map_cycle_case(work)
         preset_compaction = preset_compaction_case(work)
+        preview_label = preview_label_case(work)
         emissive_roundtrip = emissive_roundtrip_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
@@ -718,6 +766,7 @@ def main():
         "model_trs": model_trs,
         "map_cycle": map_cycle,
         "preset_compaction": preset_compaction,
+        "preview_label": preview_label,
         "emissive_roundtrip": emissive_roundtrip,
     }
     OUT.mkdir(parents=True, exist_ok=True)
