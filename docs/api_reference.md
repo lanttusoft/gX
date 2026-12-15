@@ -286,8 +286,13 @@ scale/rotation/translation every frame, and imported light directions and an
 owned environment sun rotate with the model; asset-space bases are retained
 for these updates. The model surface panel toggle reloads the
 model. Ordinary preset saves omit derived GLB lights; the importing model
-recreates them on load, so a save/reload does not duplicate them. Diagnostic
-snapshots retain the live heap for inspection.
+recreates them on load, so a save/reload does not duplicate them. File-derived
+model emission (`emissiveColor`/`emissiveFactor` seeded from GLB materials) is
+also reset to defaults in ordinary saves and re-derived per material on load;
+legacy presets whose saved emission matches the first used GLB emissive
+material re-enable per-material resolution instead of treating it as
+model-wide authored glow. Diagnostic snapshots retain the live heap and live
+emission for inspection.
 
 <!-- //ai: independent opt-in visible cubemap background. -->
 Sky parameter `visibleImageSky` defaults false. With `ENABLE_SKYBOX` and a

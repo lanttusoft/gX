@@ -1067,25 +1067,40 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         //   glTF default emissive_factor is [0,0,0] = no emission, so this
         //   only lights models that actually emit. Same defaults-fill
         //   precedence as metalness above: a scene-set emissive survives.
+        //[ai: reason="derived file emission must not persist as authored model-wide emission"]
         if (Used && (gm->emissiveColorFactor.x > 0.0f || gm->emissiveColorFactor.y > 0.0f
-            || gm->emissiveColorFactor.z > 0.0f)
-            && model->params.emissiveFactor == gX_GFX_EMISSIVE_FACTOR_DEF
-            && model->params.emissiveColor.r == 0
-            && model->params.emissiveColor.g == 0
-            && model->params.emissiveColor.b == 0) {
+            || gm->emissiveColorFactor.z > 0.0f)) {
             gX_F32 er = gm->emissiveColorFactor.x * 255.0f;
             gX_F32 eg = gm->emissiveColorFactor.y * 255.0f;
             gX_F32 eb = gm->emissiveColorFactor.z * 255.0f;
-            model->params.emissiveColor = (gX_Color){
+            gX_Color FileColor = {
                 (gX_U8)(er > 255.0f ? 255.0f : er),
                 (gX_U8)(eg > 255.0f ? 255.0f : eg),
                 (gX_U8)(eb > 255.0f ? 255.0f : eb), 255};
-            model->params.emissiveFactor = (gm->hasEmissiveStrength
+            gX_F32 FileFactor = (gm->hasEmissiveStrength
                 && gm->emissiveStrength > 0.0f) ? gm->emissiveStrength : 1.0f;
-            //opencode: this model's emission came from file data, so the
-            //   per-mesh scan resolves each material's own emissive (the
-            //   model-level params remain the mesh-0 fallback).
-            model->params.emissiveFromFile = 1;
+            if (model->params.emissiveFactor == gX_GFX_EMISSIVE_FACTOR_DEF
+                && model->params.emissiveColor.r == 0
+                && model->params.emissiveColor.g == 0
+                && model->params.emissiveColor.b == 0) {
+                model->params.emissiveColor = FileColor;
+                model->params.emissiveFactor = FileFactor;
+                //opencode: this model's emission came from file data, so the
+                //   per-mesh scan resolves each material's own emissive (the
+                //   model-level params remain the mesh-0 fallback).
+                model->params.emissiveFromFile = 1;
+            }
+#ifndef GX_LEAN_RELEASE
+            else if (!model->params.emissiveFromFile
+                && model->params.emissiveFactor == FileFactor
+                && model->params.emissiveColor.r == FileColor.r
+                && model->params.emissiveColor.g == FileColor.g
+                && model->params.emissiveColor.b == FileColor.b) {
+                //ai: older presets serialized file-derived values; re-derive
+                //    per material instead of treating them as authored glow.
+                model->params.emissiveFromFile = 1;
+            }
+#endif
         }
 
         //opencode: KHR_texture_transform scale + offset into the matching

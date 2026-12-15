@@ -125,7 +125,7 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
             large_material_count=0, albedo_gray=None, factor_panel_colors=None,
             external_image_uri=None, map_padding_nodes=0, map_light_count=0,
             map_directional_count=0, map_cycle_nodes=0,
-            map_directional_mixed=False):
+            map_directional_mixed=False, panel_emissive=None):
     binary = bytearray()
     views, accessors, primitives, images = [], [], [], []
 
@@ -198,6 +198,8 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
         pbr = {'metallicFactor': 0.0, 'roughnessFactor': 1.0}
         material = {'name': 'owned_panel_'+str(panel) if panel >= 0
                     else 'owned_unused_'+str(material_index), 'doubleSided': True}
+        if panel_emissive is not None and panel >= 0:
+            material['emissiveFactor'] = list(panel_emissive[panel])
         if surface_case == 'factor':
             if factor_panel_colors is None:
                 pbr['baseColorFactor'] = factor_colors[panel] if panel >= 0 else [1, 1, 1, 1]

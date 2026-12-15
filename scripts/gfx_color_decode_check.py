@@ -276,6 +276,137 @@ def map_cycle_case(work):
     return {'cycle_rejected': True}
 
 
+def emissive_roundtrip_case(work):
+    folder = work / "emissive_roundtrip"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "emissive_roundtrip.glb"
+    fixture(model, surface_case='factor',
+            factor_panel_colors=([0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1]),
+            panel_emissive=([1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]))
+    width, height = 320, 240
+
+    def document():
+        preset = label_fixture()
+        preset['state'].update(
+            ENABLE_LIGHTING_AMBIENT=False,
+            ENABLE_LIGHTING_DIFFUSE=False,
+            ENABLE_LIGHTING_SPECULAR=False,
+            ENABLE_ENV_AMBIENT=False,
+            ENABLE_PROCEDURAL_SKY=False,
+            ENABLE_SKYBOX=False,
+            ENABLE_SHADOWS=False,
+            ENABLE_POINT_SHADOWS=False,
+            ENABLE_FOG=False,
+            ENABLE_VOLUME_FOG=False,
+            ENABLE_BLOOM=False,
+            ENABLE_TAA=False,
+            ENABLE_SSR=False,
+            ENABLE_REFLECTIONS=False,
+            ENABLE_PLANAR_REFLECTIONS=False,
+            ENABLE_SSAO=False,
+            shaderQuality=1,
+        )
+        preset['sky'] = {'color': [0, 0, 0, 255], 'strength': 0.0}
+        preset['sun'] = {'dir': [0, 0, 1], 'color': [0, 0, 0, 255],
+                         'brightness': 0.0, 'diffuseFactor': 0.0,
+                         'specularFactor': 0.0}
+        preset['models'] = [{
+            'path': str(model),
+            'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                       'textVisible': False, 'usePBR': True},
+        }]
+        preset['camera'] = {
+            'position': [0, 0, -8], 'target': [0, 0, 0],
+            'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+        }
+        return preset
+
+    def run(tag, preset_path, save_path=None):
+        dump = folder / f"{tag}.bin"
+        environment = audit.scene_env({
+            "GX_GFX_PRESET_LOAD": str(preset_path),
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_T_HDRDUMP": "1",
+            "GX_HDRDUMP_FRAME": "16",
+            "GX_HDRDUMP_PATH": str(dump),
+            "GX_NO_SHADER_CACHE": "1",
+        }, clean=True)
+        if save_path:
+            environment["GX_GFX_PRESET_SAVE"] = str(save_path)
+            environment["GX_GFX_PRESET_SAVE_FRAME"] = "10"
+        result = audit.run_scene(
+            "--gfx", environment, width=width, height=height, frames=18,
+            fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+        log = audit.strip_ansi(result.stdout or "")
+        (folder / f"{tag}.log").write_text(log)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"emissive roundtrip {tag} exited {result.returncode}\n"
+                f"{log[-2000:]}")
+        data = dump.read_bytes()
+        if data[:8] != b"GXHDR1\0\0":
+            raise RuntimeError(f"emissive roundtrip {tag}: missing dump")
+        if struct.unpack_from("<III", data, 8) != (width, height, 4):
+            raise RuntimeError(f"emissive roundtrip {tag}: bad dump shape")
+        rgba = np.frombuffer(data, "<f4", offset=20).reshape(
+            height, width, 4)
+        if not np.isfinite(rgba).all():
+            raise RuntimeError(f"emissive roundtrip {tag}: non-finite pixels")
+        return rgba
+
+    source = folder / "input.json"
+    source.write_text(json.dumps(document()))
+    saved = folder / "saved.json"
+    fresh = run("fresh", source, saved)
+    if not saved.is_file():
+        raise RuntimeError("emissive roundtrip: preset was not saved")
+    saved_doc = json.loads(saved.read_text())
+    saved_body = saved_doc.get("body", saved_doc)
+    saved_params = saved_body['models'][0]['params']
+    if (saved_params.get("emissiveFactor") != 0.0
+            or saved_params.get("emissiveColor") != [0, 0, 0, 255]):
+        raise RuntimeError(
+            "file-derived emission leaked into saved model params: "
+            f"{saved_params.get('emissiveFactor')} "
+            f"{saved_params.get('emissiveColor')}")
+    reloaded = run("reloaded", saved)
+    legacy_doc = document()
+    legacy_doc['models'][0]['params'].update(
+        emissiveColor=[255, 0, 0, 255], emissiveFactor=1.0)
+    legacy = folder / "legacy_saved.json"
+    legacy.write_text(json.dumps(legacy_doc))
+    legacy_image = run("legacy_saved", legacy)
+
+    def panels(image):
+        return [image[112:129, x - 8:x + 8, :3].mean(axis=(0, 1)).tolist()
+                for x in (232, 160, 88)]
+
+    fresh_panels = panels(fresh)
+    reload_panels = panels(reloaded)
+    legacy_panels = panels(legacy_image)
+    for label, image_panels in (("fresh", fresh_panels),
+                                ("reloaded", reload_panels),
+                                ("legacy", legacy_panels)):
+        red, green, blue = image_panels
+        if red[0] < 0.5 or red[1] > 0.05 or red[2] > 0.05:
+            raise RuntimeError(
+                f"emissive roundtrip {label}: red panel lost ({red})")
+        for name, sample in (("middle", green), ("right", blue)):
+            if max(sample) > 0.05:
+                raise RuntimeError(
+                    f"emissive roundtrip {label}: dark {name} panel lit "
+                    f"({sample})")
+    for label, image in (("reloaded", reloaded), ("legacy", legacy_image)):
+        delta = float(np.abs(image - fresh).max())
+        if delta > 1.0e-4:
+            raise RuntimeError(
+                f"emissive roundtrip {label} differs from fresh (max {delta})")
+    return {'fresh_panels': fresh_panels,
+            'reloaded_panels': reload_panels,
+            'legacy_panels': legacy_panels,
+            'saved_defaults': True}
+
+
 def srgb_mip_probe(work):
     #ai: GX-I108 — an odd 7x5 RGBA source must produce three real levels, not
     #    an immutable one-level allocation advertised as a full chain.
@@ -438,6 +569,7 @@ def main():
         environment_sun_ambiguous = environment_sun_ambiguous_case(work)
         model_trs = model_trs_case(work)
         map_cycle = map_cycle_case(work)
+        emissive_roundtrip = emissive_roundtrip_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
     color_mean = float(color_delta.mean())
@@ -483,6 +615,7 @@ def main():
         "environment_sun_ambiguous": environment_sun_ambiguous,
         "model_trs": model_trs,
         "map_cycle": map_cycle,
+        "emissive_roundtrip": emissive_roundtrip,
     }
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "report.json").write_text(

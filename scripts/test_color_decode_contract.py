@@ -226,9 +226,22 @@ int main(void) {
                       "environment sun ambiguous",
                       "model_trs_case", "GX_GLB_TRS_TRACE",
                       "GLB_TRS: model=",
+                      "emissive_roundtrip_case", "panel_emissive",
+                      "file-derived emission leaked into saved model params",
+                      "differs from fresh",
                       "GLB: restored scene sun for",
                       "GFX_GLB_OWNER_TEST: PASS"):
             self.assertIn(token, self.color_gate)
+        for token in (
+                "gfx_models_reset_derived_emission",
+                'json_object_object_add(Params, "emissiveFactor"',
+                'json_object_object_add(Params, "emissiveColor"'):
+            self.assertIn(token, self.schema)
+        for token in (
+                "model->params.emissiveColor.r == FileColor.r",
+                "model->params.emissiveFromFile = 1;",
+                "derived file emission must not persist as authored"):
+            self.assertIn(token, self.glb_loader)
 
     def test_model_gate_is_opt_in_and_role_scoped(self):
         self.assertIn(

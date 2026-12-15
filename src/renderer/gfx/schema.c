@@ -1242,6 +1242,40 @@ struct json_object *gX_RendererGFX_Preset_CameraToObj(const gX_Camera3D *Camera)
     return Object;
 }
 
+//[ai: reason="file-derived model emission is re-derived from the GLB instead of saved as authored"]
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gfx_models_reset_derived_emission(gX_RendererGFX *gfx,
+    struct json_object *Root)
+{
+    struct json_object *Models = NULL;
+    if (!gfx || !Root
+        || !json_object_object_get_ex(Root, "models", &Models)
+        || !Models || json_object_get_type(Models) != json_type_array)
+        return;
+    size_t SavedIndex = 0;
+    for (gX_U32 Index = 0; Index < gfx->models.amount; Index++) {
+        if (!gfx->models.meta[Index].USED) continue;
+        gX_RendererGFX_Model *Model =
+            (gX_RendererGFX_Model *)gX_Heap_SeekPtr_Index(&gfx->models, Index);
+        struct json_object *Entry =
+            json_object_array_get_idx(Models, SavedIndex++);
+        if (!Model || !Entry || !Model->params.emissiveFromFile) continue;
+        struct json_object *Params = NULL;
+        if (!json_object_object_get_ex(Entry, "params", &Params)
+            || !Params) continue;
+        json_object_object_add(Params, "emissiveFactor",
+            json_object_new_double(0.0));
+        struct json_object *Color = json_object_new_array();
+        if (!Color) continue;
+        json_object_array_add(Color, json_object_new_int(0));
+        json_object_array_add(Color, json_object_new_int(0));
+        json_object_array_add(Color, json_object_new_int(0));
+        json_object_array_add(Color, json_object_new_int(255));
+        json_object_object_add(Params, "emissiveColor", Color);
+    }
+}
+#endif
+
 //ai: share serialization with consent-based reports, without intermediate files.
 struct json_object *gX_RendererGFX_Preset_ToObj(gX_RendererGFX *gfx, gX_I1 Diagnostic)
 {
@@ -1277,6 +1311,9 @@ struct json_object *gX_RendererGFX_Preset_ToObj(gX_RendererGFX *gfx, gX_I1 Diagn
     if (!Diagnostic) {
         struct json_object *Authored = gfx_authored_lights_to_obj(gfx);
         if (Authored) json_object_object_add(root, "lights", Authored);
+#ifndef GX_LEAN_RELEASE
+        gfx_models_reset_derived_emission(gfx, root);
+#endif
     }
     struct json_object *cameraObj = gX_RendererGFX_Preset_CameraToObj(&camera.camera3D);
     json_object_object_add(root, "camera", cameraObj);
