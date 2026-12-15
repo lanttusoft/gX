@@ -1633,6 +1633,7 @@ gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *mo
     //opencode: free GLB post-parse data + remove GLB-created lights (heap + shadow
     //   FBOs) — previously lights leaked on model removal/reload
     if (model->glbData) {
+#ifndef GX_LEAN_RELEASE
         if (model->glbData->sunApplied
             && gfx->sun.ownerUid == model->uid) {
             gfx->sun.dir = model->glbData->savedSunDir;
@@ -1645,6 +1646,7 @@ gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *mo
                 "GLB: restored scene sun for %s",
                 model->loadedPath[0] ? model->loadedPath : model->path);
         }
+#endif
         gX_I32 Removed = 0;
         gX_I32 Kept = 0;
         for (gX_I32 li = 0; li < model->glbData->lightCount; li++) {

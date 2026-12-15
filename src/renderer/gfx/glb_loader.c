@@ -342,6 +342,7 @@ static gX_I1 glb_material_referenced(const cgltf_data *Data, gX_I32 Material)
     return 0;
 }
 
+#ifndef GX_LEAN_RELEASE
 //[ai: reason="an opt-in environment sun requires unique equivalent directionals"]
 static gX_I0 glb_apply_environment_sun(const cgltf_data *data,
     gX_RendererGFX *gfx, gX_RendererGFX_Model *model,
@@ -435,6 +436,7 @@ static gX_I0 glb_apply_environment_sun(const cgltf_data *data,
         gfx->sun.color.r, gfx->sun.color.g, gfx->sun.color.b,
         gfx->sun.brightness);
 }
+#endif
 
 //[ai: reason="map-scale GLB metadata uses full-source tables and bounded light tracking"]
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
@@ -712,8 +714,10 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         copy_extras(gn->extras, sizeof(gn->extras), &cn->extras);
     }
 
+#ifndef GX_LEAN_RELEASE
     if (model->params.glbEnvironmentSun)
         glb_apply_environment_sun(data, gfx, model, glb);
+#endif
 
     // ==================================================================
     // Extract lights (KHR_lights_punctual)
