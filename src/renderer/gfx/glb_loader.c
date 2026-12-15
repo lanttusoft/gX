@@ -392,12 +392,29 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     glb->nodeCount = (gX_I32)data->nodes_count;
     if (glb->nodeCount > 0)
         glb->nodes = calloc((size_t)glb->nodeCount, sizeof(*glb->nodes));
-    gX_I32 LightCap = 0;
-    if (data->lights_count > 0) {
-        LightCap = (gX_I32)(data->lights_count > (cgltf_size)GX_GFX_MAX_SHADE_LIGHTS
-            ? (cgltf_size)GX_GFX_MAX_SHADE_LIGHTS : data->lights_count);
-        glb->lightIndices = calloc((size_t)LightCap, sizeof(*glb->lightIndices));
+#ifdef GX_COMPUTE
+    const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS_SSBO;
+#else
+    const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS;
+#endif
+    gX_I32 EligibleLights = 0;
+    for (cgltf_size li = 0; li < data->lights_count; li++)
+        if (data->lights[li].type != cgltf_light_type_directional)
+            EligibleLights++;
+    gX_I32 FreeSlots = 0;
+    for (gX_I32 slot = 0; slot < ShaderLightLimit; slot++) {
+        if ((gX_U32)slot >= gfx->lights.amount) {
+            FreeSlots += ShaderLightLimit - slot;
+            break;
+        }
+        if (!gfx->lights.meta[slot].USED) FreeSlots++;
     }
+    gX_I32 LightCap = EligibleLights;
+    if (LightCap > GX_GFX_MAX_SHADE_LIGHTS)
+        LightCap = GX_GFX_MAX_SHADE_LIGHTS;
+    if (LightCap > FreeSlots) LightCap = FreeSlots;
+    if (LightCap > 0)
+        glb->lightIndices = calloc((size_t)LightCap, sizeof(*glb->lightIndices));
     if ((glb->materialCount > 0 && !glb->materials)
         || (glb->nodeCount > 0 && !glb->nodes)
         || (LightCap > 0 && !glb->lightIndices)) {
@@ -607,22 +624,44 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     gX_I32 CreatedLights = 0;
     gX_I32 SkippedDirectionals = 0;
     gX_I32 SkippedCapacity = 0;
-    for (cgltf_size li = 0; li < data->lights_count; li++) {
-        cgltf_light *cl = &data->lights[li];
-        if (cl->type == cgltf_light_type_directional) {
+    for (cgltf_size li = 0; li < data->lights_count; li++)
+        if (data->lights[li].type == cgltf_light_type_directional)
             SkippedDirectionals++;
-            continue;
+    gX_I1 *Picked = NULL;
+    if (LightCap > 0) {
+        Picked = calloc((size_t)data->lights_count, sizeof(*Picked));
+        if (!Picked) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "GLB: light selection allocation failed for %s", path);
+            free(glb->lightIndices);
+            glb->lightIndices = NULL;
+            SkippedCapacity = LightCap;
+            LightCap = 0;
         }
-        if (CreatedLights >= LightCap) {
-            SkippedCapacity++;
-            continue;
+    }
+    for (gX_I32 Pick = 0; Pick < LightCap; Pick++) {
+        gX_I32 Best = -1;
+        gX_F32 BestIntensity = -1.0f;
+        for (gX_I32 li = 0; li < (gX_I32)data->lights_count; li++) {
+            cgltf_light *Candidate = &data->lights[li];
+            if (Candidate->type == cgltf_light_type_directional
+                || Picked[li]) continue;
+            gX_F32 Score = Candidate->intensity > 0.0f
+                ? Candidate->intensity : 0.0f;
+            if (Best < 0 || Score > BestIntensity) {
+                Best = li;
+                BestIntensity = Score;
+            }
         }
+        if (Best < 0) break;
+        Picked[Best] = 1;
+        cgltf_light *cl = &data->lights[Best];
         gX_I32 lightIdx = gX_RendererGFX_Light_Add(gfx);
         if (lightIdx < 0) {
             gX_TraceLog(gX_LOG_WARNING,
-                "GLB: light heap full at light %zu; remaining %zu lights skipped",
-                li, data->lights_count - li);
-            SkippedCapacity += (gX_I32)(data->lights_count - li);
+                "GLB: light heap full at light %d; remaining selected lights skipped",
+                Best);
+            SkippedCapacity += LightCap - CreatedLights;
             break;
         }
         gX_RendererGFX_Light *l = gX_Heap_SeekPtr_Index(&gfx->lights, (gX_U32)lightIdx);
@@ -655,7 +694,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         // Find parent node for world transform
         gX_I1 FoundNode = 0;
         for (gX_I32 ni = 0; ni < glb->nodeCount; ni++) {
-            if (glb->nodes[ni].lightIdx == (gX_I32)li) {
+            if (glb->nodes[ni].lightIdx == Best) {
                 l->pos = glb->nodes[ni].pos;
                 l->dir.x = -glb->nodes[ni].pos.x; // approximate: direction from origin toward node
                 // Better: extract direction from world matrix column 2
@@ -671,39 +710,35 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         }
         if (!FoundNode)
             gX_TraceLog(gX_LOG_WARNING,
-                "GLB: light %zu '%s' has no node transform; keeping defaults",
-                li, cl->name ? cl->name : "");
+                "GLB: light %d '%s' has no node transform; keeping defaults",
+                Best, cl->name ? cl->name : "");
 
-        gX_TraceLog(gX_LOG_INFO, "GLB: light %zu '%s' type=%d pos=(%.1f,%.1f,%.1f) color=(%u,%u,%u) intensity=%.1f",
-            li, cl->name ? cl->name : "", l->type, l->pos.x, l->pos.y, l->pos.z,
+        gX_TraceLog(gX_LOG_INFO, "GLB: light %d '%s' type=%d pos=(%.1f,%.1f,%.1f) color=(%u,%u,%u) intensity=%.1f",
+            Best, cl->name ? cl->name : "", l->type, l->pos.x, l->pos.y, l->pos.z,
             l->color.r, l->color.g, l->color.b, l->brightness);
     }
+    free(Picked);
     glb->lightCount = CreatedLights;
-#ifdef GX_COMPUTE
-    const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS_SSBO;
-#else
-    const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS;
-#endif
-    if (glb->lightCount > 0) {
-        gX_I32 Outside = 0;
-        for (gX_I32 i = 0; i < glb->lightCount; i++)
-            if (glb->lightIndices[i] >= ShaderLightLimit) Outside++;
+    gX_I32 SkippedBudget = EligibleLights - CreatedLights - SkippedCapacity;
+    if (SkippedBudget < 0) SkippedBudget = 0;
+    if (data->lights_count > 0) {
         gX_TraceLog(gX_LOG_INFO,
-            "GLB: lights created=%d shaderLimit=%d source=%zu outside=%d",
-            glb->lightCount, ShaderLightLimit, data->lights_count, Outside);
-        if (Outside > 0)
+            "GLB: light budget eligible=%d vacancies=%d shaderLimit=%d created=%d source=%zu",
+            EligibleLights, FreeSlots, ShaderLightLimit, CreatedLights,
+            data->lights_count);
+        if (SkippedDirectionals > 0)
             gX_TraceLog(gX_LOG_WARNING,
-                "GLB: %d created light slots are outside the %d-slot shader upload span",
-                Outside, ShaderLightLimit);
+                "GLB: skipped %d directional lights; scene sun owns directional shading",
+                SkippedDirectionals);
+        if (SkippedBudget > 0)
+            gX_TraceLog(gX_LOG_WARNING,
+                "GLB: skipped %d point/spot lights over the %d-slot upload budget",
+                SkippedBudget, ShaderLightLimit);
+        if (SkippedCapacity > 0)
+            gX_TraceLog(gX_LOG_WARNING,
+                "GLB: skipped %d lights over the %d-light creation cap",
+                SkippedCapacity, GX_GFX_MAX_SHADE_LIGHTS);
     }
-    if (SkippedDirectionals > 0)
-        gX_TraceLog(gX_LOG_WARNING,
-            "GLB: skipped %d directional lights; scene sun owns directional shading",
-            SkippedDirectionals);
-    if (SkippedCapacity > 0)
-        gX_TraceLog(gX_LOG_WARNING,
-            "GLB: skipped %d lights over the %d-light creation cap",
-            SkippedCapacity, GX_GFX_MAX_SHADE_LIGHTS);
 
     model->lightStartIdx = glb->lightCount > 0 ? glb->lightIndices[0] : -1;
     model->lightCount = glb->lightCount;

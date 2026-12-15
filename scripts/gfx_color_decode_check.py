@@ -114,23 +114,36 @@ def map_metadata_case(work):
             "GLB: light 39 'map_light_39' type=1 "
             "pos=(49.0,39.5,-69.0)"),
         'light_policy': re.compile(
-            r"GLB: lights created=40 shaderLimit=(?:32|64) source=42 "
-            r"outside=\d+"),
+            r"GLB: light budget eligible=40 vacancies=(\d+) "
+            r"shaderLimit=(\d+) created=(\d+) source=42"),
         'directional_policy': (
             "GLB: skipped 2 directional lights; "
             "scene sun owns directional shading"),
         'owner_policy': "GFX_GLB_OWNER_TEST: PASS",
     }
     missing = []
+    budget = None
     for name, expected in checks.items():
         if name == 'light_policy':
-            if not expected.search(log):
+            budget = expected.search(log)
+            if not budget:
                 missing.append(name)
         elif expected not in log:
             missing.append(name)
     if missing:
         raise RuntimeError(
             f"map metadata fixture missing {missing}\n{log[-3000:]}")
+    created = int(budget.group(3))
+    limit = int(budget.group(2))
+    if created != min(40, limit):
+        raise RuntimeError(
+            f"light budget selected {created} of 40 at limit {limit}")
+    save_marker = "Saving preset (new schema) to"
+    light_marker = "GLB: light budget eligible=40"
+    if save_marker not in log or light_marker not in log \
+            or log.index(light_marker) > log.index(save_marker):
+        raise RuntimeError(
+            "map metadata fixture saved before the derived lights loaded")
     if not saved.is_file():
         raise RuntimeError("map metadata fixture did not save a preset")
     document = json.loads(saved.read_text())
@@ -140,7 +153,7 @@ def map_metadata_case(work):
             "derived GLB lights leaked into the saved preset: "
             f"{body.get('lights')!r}")
     return {'materials': 176, 'nodes': 343, 'lights': 42,
-            'created': 40, 'directionals_skipped': 2,
+            'created': created, 'directionals_skipped': 2,
             'saved_lights': 0}
 
 

@@ -271,7 +271,7 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
                 'name': 'map_light_%02d' % index,
                 'type': 'point',
                 'color': [1.0, 0.5, 0.25],
-                'intensity': 100.0,
+                'intensity': 100.0 + index * 10.0,
             })
         for index in range(map_directional_count):
             light_index = map_light_count + index

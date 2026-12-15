@@ -271,10 +271,12 @@ uses per-material metadata when present and falls back to native material RGB.
 `KHR_lights_punctual` point and spot lights resolve transforms from the full
 node table and carry the owning model identity so unload cannot remove a
 reused slot. Directional KHR lights are skipped with a count because the scene
-sun owns directional shading. Creation is capped at the 64-entry shade-light
-list; the default uniform shader uploads slots 0-31 (slots 0-63 in the
-`GX_COMPUTE` SSBO build). Created slots outside the shader upload span, skipped
-directionals and creation-cap skips are reported separately. Ordinary preset
+sun owns directional shading. Point/spot selection is deterministic: free
+shader slots are counted first, then lights are chosen by highest glTF
+intensity with source order as the tie-breaker, up to 64 entries. The default
+uniform shader uploads slots 0-31 (slots 0-63 in the `GX_COMPUTE` SSBO build);
+over-budget and creation-cap skips are reported separately. This is a dynamic
+preview heuristic, not Source lightmap or room-coverage parity. Ordinary preset
 saves omit derived GLB lights; the importing model recreates them on load, so
 a save/reload does not duplicate them. Diagnostic snapshots retain the live
 heap for inspection.

@@ -184,11 +184,12 @@ int main(void) {
                       "free(data->materials);",
                       "free(data->nodes);",
                       "free(data->lightIndices);",
-                      "GLB: lights created=%d shaderLimit=%d source=%zu outside=%d",
+                      "GLB: light budget eligible=%d vacancies=%d "
+                      "shaderLimit=%d created=%d source=%zu",
                       "cgltf_validate(data)",
                       "l->ownerUid = model->uid;",
                       "skipped %d directional lights",
-                      "created light slots are outside"):
+                      "skipped %d point/spot lights over the %d-slot upload budget"):
             self.assertIn(token, self.glb_loader)
         self.assertIn("ownerUid != model->uid", self.model)
         self.assertIn("model->loadedPath[0]", self.model)
