@@ -19,15 +19,20 @@ The GLB metadata pass logs a one-line lighting label and the light budget:
 
 ```text
 GLB: lighting=dynamic-preview lightmapUV2=no staticLightmap=no
-GLB: light budget eligible=40 vacancies=32 shaderLimit=32 created=32 source=42
+GLB: light budget eligible=42 vacancies=32 shaderLimit=32 created=32 source=49
 GLB: skipped 7 directional lights from local light slots
 GLB: skipped 10 point/spot lights over the 32-slot upload budget
 ```
 
-- `lightmapUV2` is `yes` when every source mesh primitive has `TEXCOORD_1`
-  (the draw path disables a lightmap if any mesh lacks UV2).
-  `staticLightmap` is `yes` when the preset enables `params.hasLightmap` with
-  `params.lightmapID >= 0`.
+- `lightmapUV2` reports **source coverage**: `yes` when every source mesh
+  primitive has `TEXCOORD_1`. Runtime lightmap use additionally requires
+  native mesh UV2 (`texcoords2`), a valid used `lightmapID` slot whose texture
+  loads, a bound sampler and nonzero strength; an unbaked or unused UV2 layer
+  can still contribute nothing.
+- `staticLightmap` reports configuration only: `yes` when the preset enables
+  `params.hasLightmap` with `params.lightmapID >= 0`, not proof that the atlas
+  loaded or contributes. The Surface panel therefore says "static lightmap
+  configured" rather than claiming active baked lighting.
 - In the GFX editor, selecting a loaded GLB model shows the same
   dynamic-preview/static-lightmap status in the surface panel (authoring
   builds).
@@ -58,12 +63,18 @@ GLB: skipped 10 point/spot lights over the 32-slot upload budget
    slots: leave `glbEnvironmentSun` off to keep the authored preset sun, or
    enable it on the model when every directional definition is valid and
    equivalent. Ambiguous or incomplete sets warn and keep the authored sun.
-   The model owns the applied sun and restores the previous sun when unloaded.
+   The model owns the applied sun and restores the previous sun fields when
+   that single active owner model unloads. Ordinary saves serialize the live
+   sun state, so if an imported sun is active, restore or keep the authored
+   fallback separately before saving; out-of-order removal of multiple
+   environment-sun models is not a transitive stack.
 5. **Set atmosphere deliberately.** Author sky/ambient, ordinary distance fog
    and optional volume fog in the preset; `ENABLE_VOLUME_FOG` is separate from
    distance fog. The Fog Volume "visible defaults" button enables volume fog
-   and fills its defaults. Fog links to sky color when `matchSceneFog` or
-   `matchVoidColor` is enabled, so store the intended sky/fog pair.
+   and fills its defaults. The two links are independent: `matchVoidColor`
+   copies sky color into ordinary fog, while `matchSceneFog` copies ordinary
+   fog color into volume fog; both may be on only if that two-stage chain is
+   intended.
 6. **Use reflections only for prepared receivers.** Planar receivers trigger
    a six-face dynamic cubemap capture plus a planar capture; on dense maps this
    is much more expensive than the default preview. Add flat opaque mirror
@@ -72,11 +83,14 @@ GLB: skipped 10 point/spot lights over the 32-slot upload budget
 7. **Save and inspect the compact preset.** Ordinary saves omit declared
    defaults and derived GLB lights/emission; reload recreates derived lights
    and per-material emission. File-derived light/emission state is not
-   duplicated in the JSON. Editing an imported light or using
-   **Promote to authored light** in the Lights panel clears its model owner;
-   the edited light stops following model TRS, is saved in `lights`, and
-   survives model unload. Reloading the model still imports fresh derived
-   lights, so a promoted copy coexists with them.
+   duplicated in the JSON. In authoring builds (`!GX_LEAN_RELEASE`), editing
+   an imported light or using **Promote to authored light** in the Lights panel
+   clears its model owner and sets one bit in the model's
+   `glbSuppressedLights` array (up to 256 source definitions): the edited light
+   stops following model TRS, is saved in `lights`, survives model unload, and
+   the replaced source definition is skipped on reload so it does not duplicate.
+   The suppression array is compact-omitted when zero; Lean Release keeps
+   imported lights as runtime-only derived state.
 
 ## Local light budget and conversion
 

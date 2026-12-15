@@ -167,14 +167,13 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
         ImGui::Text("light %d (%s)", s_selectedLight, s_lightTypeName(l->type));
 #ifndef GX_LEAN_RELEASE
         if (l->ownerUid != 0) {
-            ImGui::TextDisabled("Imported light: follows model TRS and is omitted from ordinary saves.");
+            ImGui::TextDisabled("Imported light: follows model TRS. Editing or promoting it replaces that source on reload.");
             if (ImGui::Button("Promote to authored light")) {
-                gX_RendererGFX_Light_Promote(l);
+                gX_RendererGFX_Light_Promote(gfx, l);
                 gX_Tools_Gfx_MarkEdited();
             }
         }
 #endif
-        gX_RendererGFX_Light lightBefore = *l;
         const gX_I8 *types[3] = { "directional", "point", "spot" };
         int ti = (l->type < 0 || l->type > 2) ? 1 : l->type;
         if (ImGui::Combo("type", &ti, types, 3)) l->type = ti;
@@ -222,10 +221,6 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
                 gfx->common.cookieAtlasDirty = 1;
             }
             if (l->cookiePath[0]) ImGui::TextDisabled("cookie: %s", l->cookiePath);
-        }
-        if (memcmp(&lightBefore, l, sizeof(lightBefore)) != 0) {
-            gX_RendererGFX_Light_Promote(l);
-            gX_Tools_Gfx_MarkEdited();
         }
     }
 }

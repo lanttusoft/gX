@@ -72,6 +72,9 @@ typedef struct gX_RendererGFX_Light {
     gX_I32  type;
     //[ai: reason="derived GLB lights carry the owning model identity"]
     gX_U32  ownerUid;
+    //ai: runtime-only source identity for promoted/overridden GLB lights.
+    gX_I32  sourceLightIndex;
+    gX_U32  sourceOwnerUid;
     
     gX_F32      fov;
     gX_F32v3    pos;
@@ -129,7 +132,10 @@ typedef struct gX_RendererGFX_Light {
 } gX_RendererGFX_Light;
 
 //ai: a user-edited or explicitly promoted imported light becomes authored state.
-gX_I1 gX_RendererGFX_Light_Promote(gX_RendererGFX_Light *light);
+gX_I1 gX_RendererGFX_Light_Promote(struct gX_RendererGFX *gfx,
+    gX_RendererGFX_Light *light);
+gX_I0 gX_RendererGFX_Light_RestoreOwner(struct gX_RendererGFX *gfx,
+    gX_RendererGFX_Light *light, gX_U32 ownerUid);
 
 //ai: transient shading light. Point lights that are close, chromatically
 //    compatible, and free of shadow/cookie ownership may share one of these.

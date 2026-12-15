@@ -503,6 +503,18 @@ gX_I0 gX_RendererGFX_GLB_UpdateModelLights(gX_RendererGFX *gfx,
 #endif
 
 //[ai: reason="map-scale GLB metadata uses full-source tables and bounded light tracking"]
+#ifndef GX_LEAN_RELEASE
+//[ai: reason="authored light promotion suppresses its replaced source definition on reload"]
+static gX_I1 glb_light_suppressed(const gX_RendererGFX_Model *model,
+    gX_I32 index)
+{
+    if (!model || index < 0 || index >= 256) return 0;
+    gX_U32 word = (gX_U32)index >> 5;
+    gX_U32 bit = (gX_U32)index & 31u;
+    return (model->params.glbSuppressedLights[word] >> bit) & 1u;
+}
+#endif
+
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     if (!path || !gfx || !model) return;
     if (model->glbData) return; // already extracted
@@ -537,8 +549,8 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         return;
     }
 
+//[ai: reason="JSON diagnostics distinguish source UV2 coverage from configured lightmap binding"]
 #ifndef GX_LEAN_RELEASE
-    //[ai: reason="dynamic-preview label distinguishes source UV2 availability from a configured lightmap"]
     gX_I1 HasLightmapUV2 = data->meshes_count > 0;
     for (cgltf_size mi = 0; mi < data->meshes_count && HasLightmapUV2; mi++) {
         cgltf_mesh *mesh = &data->meshes[mi];
@@ -591,9 +603,14 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS;
 #endif
     gX_I32 EligibleLights = 0;
-    for (cgltf_size li = 0; li < data->lights_count; li++)
-        if (data->lights[li].type != cgltf_light_type_directional)
-            EligibleLights++;
+    for (cgltf_size li = 0; li < data->lights_count; li++) {
+        if (data->lights[li].type == cgltf_light_type_directional)
+            continue;
+#ifndef GX_LEAN_RELEASE
+        if (glb_light_suppressed(model, (gX_I32)li)) continue;
+#endif
+        EligibleLights++;
+    }
     gX_I32 FreeSlots = 0;
     for (gX_I32 slot = 0; slot < ShaderLightLimit; slot++) {
         if ((gX_U32)slot >= gfx->lights.amount) {
@@ -857,6 +874,9 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
             cgltf_light *Candidate = &data->lights[li];
             if (Candidate->type == cgltf_light_type_directional
                 || Picked[li]) continue;
+#ifndef GX_LEAN_RELEASE
+            if (glb_light_suppressed(model, li)) continue;
+#endif
             gX_F32 Score = Candidate->intensity > 0.0f
                 ? Candidate->intensity : 0.0f;
             if (Best < 0 || Score > BestIntensity) {
@@ -884,6 +904,10 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
 
         glb->lightIndices[CreatedLights++] = lightIdx;
         l->ownerUid = model->uid;
+#ifndef GX_LEAN_RELEASE
+        l->sourceLightIndex = Best;
+        l->sourceOwnerUid = model->uid;
+#endif
 
         // Type mapping
         if (cl->type == cgltf_light_type_point) l->type = 1;

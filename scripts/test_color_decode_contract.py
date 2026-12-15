@@ -271,7 +271,7 @@ int main(void) {
         self.assertIn("gX_I1  hasLightmapUV2;", self.glb_loader_h)
         surface = (ROOT / "src/tools/gfx/model_surface_panel.cpp").read_text()
         for token in ("Lighting: dynamic preview",
-                      "Lighting: dynamic + static lightmap",
+                      "Lighting: dynamic preview + static lightmap configured",
                       "model->glbData->hasLightmapUV2"):
             self.assertIn(token, surface)
         doc = (ROOT / "docs/source_map_viewing.md").read_text()
@@ -296,39 +296,63 @@ int main(void) {
         light_h = (ROOT / "src/renderer/gfx/light.h").read_text()
         light_c = (ROOT / "src/renderer/gfx/light.c").read_text()
         self.assertIn("gX_RendererGFX_Light_Promote", light_h)
+        self.assertIn("gX_RendererGFX_Light_RestoreOwner", light_h)
         self.assertIn("light->ownerUid = 0;", light_c)
+        self.assertIn("gfx_light_set_source_mask", light_c)
+        self.assertIn("glbSuppressedLights", light_c)
         panel = (ROOT / "src/tools/gfx/lights_panel.cpp").read_text()
-        for token in ("gX_RendererGFX_Light lightBefore = *l;",
-                      "Promote to authored light",
+        for token in ("Promote to authored light",
                       "Imported light: follows model TRS",
-                      "gX_RendererGFX_Light_Promote(l);",
-                      "memcmp(&lightBefore, l, sizeof(lightBefore))"):
+                      "Editing or promoting it replaces that source on reload.",
+                      "gX_RendererGFX_Light_Promote(gfx, l);"):
             self.assertIn(token, panel)
+        self.assertNotIn("lightBefore", panel)
         editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
-        for token in ("gfx_editor_light_edited",
-                      "gX_RendererGFX_Light_Promote(light);",
-                      "gfx_editor_light_edited(gfx_light_at(gfx, s_selLight));",
-                      "gfx_editor_light_edited(light)",
-                      "gfx_editor_light_edited(Light)",
-                      "gfx_editor_light_edited(selected)",
+        for token in ("lightWatchBefore", "lightWatchActive",
+                      "lightWatchSlot", "lightWatchOwner",
+                      "gX_RendererGFX_Light_Promote(gfx, watchNow);",
+                      "gfx_asset_browser_window(gfx);",
+                      "if (s_dragMoved) gfx_editor_handle_apply(gfx, hit);",
+                      "if (s_dragMoved && gfx_ray_axis_parameter(ray,",
+                      "state->ownerUid = light->ownerUid;",
+                      "gX_RendererGFX_Light_RestoreOwner(gfx_state(), light, "
+                      "state->ownerUid);",
                       "GX_GFX_GLB_PROMOTE_TEST",
+                      "GFX_GLB_PROMOTE_TEST: SELECT_OK %s",
                       "GFX_GLB_PROMOTE_TEST: STAY %s",
                       "GFX_GLB_PROMOTE_TEST: %s"):
             self.assertIn(token, editor)
-        self.assertGreaterEqual(editor.count(
-            "gfx_editor_light_edited(light);"), 3)
-        self.assertGreaterEqual(editor.count(
-            "gfx_editor_light_edited(selected)"), 2)
+        self.assertNotIn("gfx_editor_light_edited", editor)
+        self.assertLess(
+            editor.index("gfx_asset_browser_window(gfx);"),
+            editor.index("gX_RendererGFX_Light_Promote(gfx, watchNow);"))
+        model_h = (ROOT / "src/renderer/gfx/model.h").read_text()
+        model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
+        self.assertIn("glbSuppressedLights[8]", model_h)
+        self.assertIn("memset(model->params.glbSuppressedLights", model_c)
+        self.assertIn("glbSuppressedLights", self.schema)
+        glb_loader = (ROOT / "src/renderer/gfx/glb_loader.c").read_text()
+        for token in ("glb_light_suppressed", "l->sourceLightIndex = Best;",
+                      "l->sourceOwnerUid = model->uid;"):
+            self.assertIn(token, glb_loader)
         for token in ("light_promotion_case", "GX_GFX_GLB_PROMOTE_TEST",
-                      "GLB: unloaded 1 lights", "(kept 1 foreign)",
-                      "promoted.json", "promoted reload did not re-import"):
+                      "GFX_GLB_PROMOTE_TEST: SELECT_OK PASS",
+                      "glbSuppressedLights", "created=1 source=2",
+                      "eligible=1", "GLB: unloaded 1 lights",
+                      "(kept 1 foreign)", "promoted.json",
+                      "source suppression changed across reload"):
             self.assertIn(token, self.color_gate)
         api = (ROOT / "docs/api_reference.md").read_text()
         self.assertIn("gX_RendererGFX_Light_Promote", api)
-        self.assertIn("promoted copy coexists", api)
+        self.assertIn("glbSuppressedLights", api)
+        self.assertIn("gX_RendererGFX_Light_RestoreOwner", api)
         recipe = (ROOT / "docs/source_map_viewing.md").read_text()
         self.assertIn("Promote to authored light", recipe)
-        self.assertIn("promoted", recipe.lower())
+        self.assertIn("glbSuppressedLights", recipe)
+        self.assertIn("eligible=42 vacancies=32 shaderLimit=32 "
+                      "created=32 source=49", recipe)
+        self.assertIn("source coverage", recipe)
+        self.assertIn("single active owner", recipe)
 
     def test_preset_compaction_defaults(self):
         schema_h = (ROOT / "src/common/schema.h").read_text()

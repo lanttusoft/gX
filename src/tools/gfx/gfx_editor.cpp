@@ -508,6 +508,7 @@ typedef struct gX_GFX_Light_Edit_State {
     gX_F32 pathTangents[gX_GFX_LIGHT_WAYPOINTS * 3];
     gX_F32 pathTangentsIn[gX_GFX_LIGHT_WAYPOINTS * 3];
     gX_I1 pathHandlesIndependent;
+    gX_U32 ownerUid;
 } gX_GFX_Light_Edit_State;
 //opencode: the history and snapshot slots each hold a full params copy; they
 //   are heap-allocated on first use so the editor's BSS footprint does not
@@ -3457,6 +3458,9 @@ static gX_I0 gfx_light_edit_capture(gX_GFX_Light_Edit_State *state,
     memcpy(state->pathTangentsIn, light->pathTangentsIn,
         sizeof(state->pathTangentsIn));
     state->pathHandlesIndependent = light->pathHandlesIndependent;
+#ifndef GX_LEAN_RELEASE
+    state->ownerUid = light->ownerUid;
+#endif
 }
 
 static gX_I0 gfx_light_edit_apply(gX_RendererGFX_Light *light,
@@ -3499,6 +3503,9 @@ static gX_I0 gfx_light_edit_apply(gX_RendererGFX_Light *light,
     memcpy(light->pathTangentsIn, state->pathTangentsIn,
         sizeof(light->pathTangentsIn));
     light->pathHandlesIndependent = state->pathHandlesIndependent;
+#ifndef GX_LEAN_RELEASE
+    gX_RendererGFX_Light_RestoreOwner(gfx_state(), light, state->ownerUid);
+#endif
 }
 
 static gX_I0 gfx_light_history_push(gX_GFX_Light_Edit_State *stack,
@@ -5070,20 +5077,6 @@ static gX_I1 gfx_editor_path_handle_pick(gX_RendererGFX *gfx, gX_F32v2 gameMouse
 //opencode: write the dragged handle position back as a tangent; grabbing the in
 //   side of a mirrored path switches it to independent handles first (mirroring
 //   the out side) so the curve does not jump.
-//ai: light edit entry point promotes imported state and marks the preset dirty.
-#ifndef GX_LEAN_RELEASE
-#if defined(__GNUC__)
-#define GX_GFX_EDITOR_NOINLINE __attribute__((noinline))
-#else
-#define GX_GFX_EDITOR_NOINLINE
-#endif
-static GX_GFX_EDITOR_NOINLINE gX_I0 gfx_editor_light_edited(
-    gX_RendererGFX_Light *light) {
-    gX_RendererGFX_Light_Promote(light);
-    gfx_preset_document_touch();
-}
-#endif
-
 static gX_I0 gfx_editor_handle_apply(gX_RendererGFX *gfx, gX_F32v3 position) {
     if (s_dragHandleIndex < 0) return;
     const gX_F32 *waypoints = NULL, *tangents = NULL, *tangentsIn = NULL;
@@ -5093,10 +5086,6 @@ static gX_I0 gfx_editor_handle_apply(gX_RendererGFX *gfx, gX_F32v3 position) {
             &independent, &count, &isLight))
         return;
     if (s_dragHandleIndex >= count) return;
-#ifndef GX_LEAN_RELEASE
-    if (isLight)
-        gfx_editor_light_edited(gfx_light_at(gfx, s_selLight));
-#endif
     gX_F32 *outTangent = (gX_F32 *)tangents + s_dragHandleIndex * 3;
     gX_F32 *inTangent = (gX_F32 *)tangentsIn + s_dragHandleIndex * 3;
     const gX_F32v3 point = {waypoints[s_dragHandleIndex * 3],
@@ -5300,7 +5289,7 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                     if (fabsf(mouse.x - s_dragStartMouseX) > 1.0f
                         || fabsf(mouse.y - s_dragStartMouseY) > 1.0f)
                         s_dragMoved = 1;
-                    gfx_editor_handle_apply(gfx, hit);
+                    if (s_dragMoved) gfx_editor_handle_apply(gfx, hit);
                 }
             }
         } else {
@@ -5326,15 +5315,12 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                 if (s_dragMode == gX_GFX_EDITOR_DRAG_AXIS) {
                     gX_F32 parameter = 0.0f;
                     gX_F32v3 axis = gfx_editor_axis_vector(s_dragAxis);
-                    if (gfx_ray_axis_parameter(ray, s_dragStartPosition, axis,
-                            &parameter)) {
+                    if (fabsf(mouse.x - s_dragStartMouseX) > 1.0f
+                        || fabsf(mouse.y - s_dragStartMouseY) > 1.0f)
+                        s_dragMoved = 1;
+                    if (s_dragMoved && gfx_ray_axis_parameter(ray,
+                            s_dragStartPosition, axis, &parameter)) {
                         gX_F32 delta = parameter - s_dragStartAxisParameter;
-                        if (fabsf(mouse.x - s_dragStartMouseX) > 1.0f
-                            || fabsf(mouse.y - s_dragStartMouseY) > 1.0f)
-                            s_dragMoved = 1;
-#ifndef GX_LEAN_RELEASE
-                        gfx_editor_light_edited(light);
-#endif
                         light->pos = (gX_F32v3){
                             s_dragStartPosition.x + axis.x * delta,
                             s_dragStartPosition.y + axis.y * delta,
@@ -5351,15 +5337,13 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                 } else {
                     gfx_editor_view_plane_sync(ray, light->pos, mouse);
                     gX_F32v3 hit;
-                    if (gfx_ray_plane(ray, s_dragPlanePoint, s_dragPlaneNormal, &hit)) {
+                    if (fabsf(mouse.x - s_dragStartMouseX) > 1.0f
+                        || fabsf(mouse.y - s_dragStartMouseY) > 1.0f)
+                        s_dragMoved = 1;
+                    if (s_dragMoved && gfx_ray_plane(ray, s_dragPlanePoint,
+                            s_dragPlaneNormal, &hit)) {
                         gX_F32v3 delta = {hit.x - s_dragStartHit.x,
                             hit.y - s_dragStartHit.y, hit.z - s_dragStartHit.z};
-                        if (fabsf(mouse.x - s_dragStartMouseX) > 1.0f
-                            || fabsf(mouse.y - s_dragStartMouseY) > 1.0f)
-                            s_dragMoved = 1;
-#ifndef GX_LEAN_RELEASE
-                        gfx_editor_light_edited(light);
-#endif
                         light->pos = s_dragStartPosition;
                         if (s_dragViewPlane || s_moveAxis == 0 || s_moveAxis == 1) light->pos.x += delta.x;
                         if (s_dragViewPlane || s_moveAxis == 0 || s_moveAxis == 2) light->pos.y += delta.y;
@@ -5883,19 +5867,10 @@ static gX_I0 gfx_editor_keyboard_input(gX_RendererGFX *gfx) {
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) model->params.pos.z -= step;
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) model->params.pos.z += step;
     } else if (light) {
-#ifndef GX_LEAN_RELEASE
-        gX_I1 moved = 0;
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) { light->pos.x -= step; moved = 1; }
-        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) { light->pos.x += step; moved = 1; }
-        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) { light->pos.z -= step; moved = 1; }
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) { light->pos.z += step; moved = 1; }
-        if (moved) gfx_editor_light_edited(light);
-#else
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) light->pos.x -= step;
         if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) light->pos.x += step;
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) light->pos.z -= step;
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) light->pos.z += step;
-#endif
     }
 }
 
@@ -7607,7 +7582,7 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
     const char *glbPromoteTest = getenv("GX_GFX_GLB_PROMOTE_TEST");
     if (glbPromoteTest && glbPromoteTest[0] && glbPromoteTest[0] != '0'
         && !s_headlessGlbPromoteTestDone) {
-        if (s_headlessGlbPromoteTestStage == 0 && maindata.frameCount >= 10) {
+        if (s_headlessGlbPromoteTestStage == 0 && maindata.frameCount >= 8) {
             gX_RendererGFX_Model *target = NULL;
             for (gX_U32 i = 0; i < gfx->models.amount; i++) {
                 gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)i);
@@ -7625,15 +7600,37 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
                         &gfx->lights, (gX_U32)slot) : NULL;
                 if (light && light->ownerUid == target->uid) {
                     s_headlessGlbPromoteTestSlot = slot;
-                    light->pos = (gX_F32v3){1.0f, 2.0f, 3.0f};
-                    light->brightness = 4.25f;
-                    light->color = (gX_Color){7, 8, 9, 255};
-                    gfx_editor_light_edited(light);
+                    s_selLight = slot;
+                    s_selModel = -1;
                     s_headlessGlbPromoteTestStage = 1;
                 }
             }
         } else if (s_headlessGlbPromoteTestStage == 1
-            && maindata.frameCount >= 12) {
+            && maindata.frameCount >= 10) {
+            gX_RendererGFX_Light *light = s_headlessGlbPromoteTestSlot >= 0
+                && (gX_U32)s_headlessGlbPromoteTestSlot < gfx->lights.amount
+                ? (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(&gfx->lights,
+                    (gX_U32)s_headlessGlbPromoteTestSlot) : NULL;
+            gX_I1 selected = light && light->ownerUid != 0
+                && light->brightness != 4.25f;
+            gX_TraceLog(selected ? gX_LOG_NOTICE : gX_LOG_ERROR,
+                "GFX_GLB_PROMOTE_TEST: SELECT_OK %s owner=%u",
+                selected ? "PASS" : "FAIL", light ? light->ownerUid : 0u);
+            s_headlessGlbPromoteTestStage = 2;
+        } else if (s_headlessGlbPromoteTestStage == 2
+            && maindata.frameCount >= 11) {
+            gX_RendererGFX_Light *light = s_headlessGlbPromoteTestSlot >= 0
+                && (gX_U32)s_headlessGlbPromoteTestSlot < gfx->lights.amount
+                ? (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(&gfx->lights,
+                    (gX_U32)s_headlessGlbPromoteTestSlot) : NULL;
+            if (light && light->ownerUid != 0) {
+                light->pos = (gX_F32v3){1.0f, 2.0f, 3.0f};
+                light->brightness = 4.25f;
+                light->color = (gX_Color){7, 8, 9, 255};
+            }
+            s_headlessGlbPromoteTestStage = 3;
+        } else if (s_headlessGlbPromoteTestStage == 3
+            && maindata.frameCount >= 13) {
             gX_RendererGFX_Light *light = s_headlessGlbPromoteTestSlot >= 0
                 && (gX_U32)s_headlessGlbPromoteTestSlot < gfx->lights.amount
                 ? (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(&gfx->lights,
@@ -7654,9 +7651,9 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
                 light ? light->pos.x : 0.0f, light ? light->pos.y : 0.0f,
                 light ? light->pos.z : 0.0f,
                 light ? (double)light->brightness : 0.0);
-            s_headlessGlbPromoteTestStage = 2;
-        } else if (s_headlessGlbPromoteTestStage == 2
-            && maindata.frameCount >= 14) {
+            s_headlessGlbPromoteTestStage = 4;
+        } else if (s_headlessGlbPromoteTestStage == 4
+            && maindata.frameCount >= 15) {
             for (gX_U32 i = 0; i < gfx->models.amount; i++) {
                 gX_RendererGFX_Model *candidate = gfx_model_at(gfx, (gX_I32)i);
                 if (candidate && candidate->loaded && candidate->glbData
@@ -7665,9 +7662,9 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
                     break;
                 }
             }
-            s_headlessGlbPromoteTestStage = 3;
-        } else if (s_headlessGlbPromoteTestStage == 3
-            && maindata.frameCount >= 16) {
+            s_headlessGlbPromoteTestStage = 5;
+        } else if (s_headlessGlbPromoteTestStage == 5
+            && maindata.frameCount >= 17) {
             gX_RendererGFX_Light *light = s_headlessGlbPromoteTestSlot >= 0
                 && (gX_U32)s_headlessGlbPromoteTestSlot < gfx->lights.amount
                 ? (gX_RendererGFX_Light *)gX_Heap_SeekPtr_Index(&gfx->lights,
@@ -8382,12 +8379,7 @@ static gX_I0 gfx_scene_quick_controls(gX_RendererGFX *Gfx) {
     } else if (Light) {
         ImGui::SeparatorText("Quick light edit");
         ImGui::TextDisabled("%d: %s", s_selLight, gfx_light_type_name(Light->type));
-#ifndef GX_LEAN_RELEASE
-        if (ImGui::DragFloat3("position", (float *)&Light->pos, 0.05f))
-            gfx_editor_light_edited(Light);
-#else
         ImGui::DragFloat3("position", (float *)&Light->pos, 0.05f);
-#endif
     }
 }
 
@@ -8415,15 +8407,8 @@ static gX_I0 gfx_scene_lights_panel(gX_RendererGFX *gfx) {
     if (count == 0) ImGui::TextDisabled("no heap lights");
     gX_RendererGFX_Light *selected = gfx_light_at(gfx, s_selLight);
     if (selected) {
-#ifndef GX_LEAN_RELEASE
-        if (ImGui::DragFloat("brightness", &selected->brightness, 0.02f, 0.0f, 8.0f))
-            gfx_editor_light_edited(selected);
-        if (gfx_color_edit("color##selected_light", &selected->color))
-            gfx_editor_light_edited(selected);
-#else
         ImGui::DragFloat("brightness", &selected->brightness, 0.02f, 0.0f, 8.0f);
         gfx_color_edit("color##selected_light", &selected->color);
-#endif
         ImGui::TextDisabled("Full controls: Lights tab.");
     }
 }
@@ -9486,6 +9471,12 @@ static gX_I0 gfx_editor_overlay_context(gX_RendererGFX *gfx,
 extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0);
 extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
 #if gX_ENABLE_RENDERER == 1
+#ifndef GX_LEAN_RELEASE
+    gX_RendererGFX_Light lightWatchBefore;
+    gX_I1 lightWatchActive = 0;
+    gX_I32 lightWatchSlot = -1;
+    gX_U32 lightWatchOwner = 0;
+#endif
     memset(&s_layoutMetrics, 0, sizeof(s_layoutMetrics));
     s_layoutMetrics.scenePickFits = 1;
     s_layoutMetrics.sceneButtonsFits = 1;
@@ -9517,6 +9508,17 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
         s_assetThumbnailClearPending = 0;
     }
     gX_RendererGFX *gfx = gfx_state();
+#ifndef GX_LEAN_RELEASE
+    if (gfx) {
+        gX_RendererGFX_Light *watch = gfx_light_at(gfx, s_selLight);
+        if (watch && watch->ownerUid != 0) {
+            lightWatchBefore = *watch;
+            lightWatchActive = 1;
+            lightWatchSlot = s_selLight;
+            lightWatchOwner = watch->ownerUid;
+        }
+    }
+#endif
     gfx_camera_render_tick(gfx);
     if (input.keyboard.keys[gX_KEY_F6].state.PRESSED)
         gfx_focus_viewport_set(!s_focusViewport);
@@ -9748,6 +9750,17 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
         gfx_editor_guide_draw(&overlay);
     }
     gfx_asset_browser_window(gfx);
+#ifndef GX_LEAN_RELEASE
+    if (lightWatchActive && gfx && s_selLight == lightWatchSlot) {
+        gX_RendererGFX_Light *watchNow = gfx_light_at(gfx, s_selLight);
+        if (watchNow && watchNow->ownerUid == lightWatchOwner
+            && memcmp(&lightWatchBefore, watchNow,
+                sizeof(lightWatchBefore)) != 0) {
+            gX_RendererGFX_Light_Promote(gfx, watchNow);
+            gfx_preset_document_touch();
+        }
+    }
+#endif
     gfx_editor_layout_trace(scrW, scrH, sceneW, inspectorW,
         &s_layoutMetrics, s_scenePanelOpen, s_inspectorPanelOpen);
 #ifndef GX_LEAN_RELEASE

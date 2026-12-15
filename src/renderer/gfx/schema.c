@@ -438,6 +438,8 @@ static gX_SchemaField gfx_model_params_fields[] = {
     //[ai: reason="opt in to a unique/equivalent GLB directional environment sun"]
     GX_SCHEMA_BOOL_DEF("glbEnvironmentSun", gX_RendererGFX_Model_Parameters,
         glbEnvironmentSun, 0),
+    GX_SCHEMA_ARRAY_DEF("glbSuppressedLights",
+        gX_RendererGFX_Model_Parameters, glbSuppressedLights, U32, 8, 0.0),
 #endif
     GX_SCHEMA_BOOL_DEF("doubleSided", gX_RendererGFX_Model_Parameters, doubleSided, 0),
     GX_SCHEMA_BOOL_DEF("flipNormals", gX_RendererGFX_Model_Parameters, flipNormals, 0),

@@ -278,12 +278,14 @@ uniform shader uploads slots 0-31 (slots 0-63 in the `GX_COMPUTE` SSBO build);
 over-budget and creation-cap skips are reported separately. These are
 addressable shader slots, not a semantic "first 32 lights" promise: merged LED
 members stay at their seed slot, fog consumes a subset of shade entries, and
-shadow admission is separately bounded. The loader logs
-`lighting=dynamic-preview lightmapUV2=yes|no staticLightmap=yes|no`, and the
-model surface panel shows the same dynamic-preview/static-lightmap status in
-authoring builds. See [`source_map_viewing.md`](source_map_viewing.md) for the
-prepared-map recipe and limits. This is a dynamic preview heuristic, not
-Source lightmap or room-coverage parity. Model
+shadow admission is separately bounded. The loader's diagnostic is
+`lighting=dynamic-preview lightmapUV2=yes|no staticLightmap=yes|no`:
+`lightmapUV2` reports source primitive coverage and `staticLightmap` reports
+preset configuration, neither proves runtime atlas binding. The model surface
+panel shows the same configured/static status in authoring builds. See
+[`source_map_viewing.md`](source_map_viewing.md) for the prepared-map recipe
+and limits. This is a dynamic preview heuristic, not Source lightmap or
+room-coverage parity. Model
 parameter `glbEnvironmentSun` (default false) opts into using directional KHR
 lights as the scene sun: it applies only when every directional definition is
 valid and equivalent in direction, color and intensity; ambiguous sets keep
@@ -294,11 +296,15 @@ owned environment sun rotate with the model; asset-space bases are retained
 for these updates. The model surface panel toggle reloads the
 model. Ordinary preset saves omit derived GLB lights; the importing model
 recreates them on load, so a save/reload does not duplicate them.
-`gX_RendererGFX_Light_Promote` clears an imported light's model owner when the
-user edits it or chooses **Promote to authored light**: the light stops
-following model TRS, ordinary saves include it, and model unload preserves it.
-Reloading the model re-imports its source lights, so a promoted copy coexists
-with the fresh derived lights; remove either if only one source is desired.
+`gX_RendererGFX_Light_Promote` clears an imported light's model owner when an
+authoring-build user edits it or chooses **Promote to authored light**, and
+records the replaced source definition in `params.glbSuppressedLights` (an
+8-element U32 bitmask, compact-omitted while zero, covering up to 256 source
+definitions). The light stops following model TRS, ordinary saves include it,
+model unload preserves it, and model reload skips that source definition so it
+does not duplicate. `gX_RendererGFX_Light_RestoreOwner` keeps the mask and
+ownership reversible through editor undo/redo. Lean Release keeps imported
+lights as runtime-only derived state and omits the promotion authoring path.
 File-derived
 model emission (`emissiveColor`/`emissiveFactor` seeded from GLB materials) is
 also reset to defaults in ordinary saves and re-derived per material on load;

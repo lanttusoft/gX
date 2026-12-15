@@ -45,6 +45,8 @@
 
 gX_I32 gX_RendererGFX_Light_Init(gX_RendererGFX_Light *light) {
     light->ownerUid = 0;
+    light->sourceLightIndex = -1;
+    light->sourceOwnerUid = 0;
     light->dir = (gX_F32v3){1.0f,-1.0f,1.0f}; //opencode: sun shines from above, casts downward shadows
     //opencode: initialize pos to a visible default (was uninit, causing debug spheres at origin)
     light->pos = (gX_F32v3){0.0f, 5.0f, 0.0f}; //opencode: above center for shadow testing
@@ -317,11 +319,60 @@ gX_I0 gX_RendererGFX_Light_Update(gX_RendererGFX *gfx, gX_RendererGFX_Light *lig
     }
 }
 
-//ai: clear model ownership so the imported light persists as authored state.
-gX_I1 gX_RendererGFX_Light_Promote(gX_RendererGFX_Light *light) {
+static gX_I0 gfx_light_set_source_mask(gX_RendererGFX *gfx,
+    gX_RendererGFX_Light *light, gX_I1 suppressed) {
+    if (!gfx || !light || light->sourceLightIndex < 0
+        || light->sourceLightIndex >= 256) return;
+    gX_U32 owner = light->sourceOwnerUid
+        ? light->sourceOwnerUid : light->ownerUid;
+    if (owner == 0) return;
+    for (gX_U32 i = 0; i < gfx->models.amount; i++) {
+        if (!gfx->models.meta[i].USED) continue;
+        gX_RendererGFX_Model *model = (gX_RendererGFX_Model *)
+            gX_Heap_SeekPtr_Index(&gfx->models, i);
+        if (!model || model->uid != owner || !model->glbData) continue;
+        gX_U32 bit = (gX_U32)light->sourceLightIndex;
+        gX_U32 mask = (gX_U32)1u << (bit & 31u);
+        if (suppressed)
+            model->params.glbSuppressedLights[bit >> 5] |= mask;
+        else
+            model->params.glbSuppressedLights[bit >> 5] &= ~mask;
+        break;
+    }
+}
+
+//ai: clear model ownership and suppress the replaced source light on reload.
+gX_I1 gX_RendererGFX_Light_Promote(gX_RendererGFX *gfx,
+    gX_RendererGFX_Light *light) {
     if (!light || light->ownerUid == 0) return 0;
+    gfx_light_set_source_mask(gfx, light, 1);
     light->ownerUid = 0;
     return 1;
+}
+
+//ai: undo/redo restores ownership and keeps the source-suppression mask in sync.
+gX_I0 gX_RendererGFX_Light_RestoreOwner(gX_RendererGFX *gfx,
+    gX_RendererGFX_Light *light, gX_U32 ownerUid) {
+    if (!light) return;
+    gX_I1 ownerValid = 0;
+    if (ownerUid != 0 && gfx && light->sourceOwnerUid == ownerUid) {
+        for (gX_U32 i = 0; i < gfx->models.amount; i++) {
+            if (!gfx->models.meta[i].USED) continue;
+            gX_RendererGFX_Model *model = (gX_RendererGFX_Model *)
+                gX_Heap_SeekPtr_Index(&gfx->models, i);
+            if (model && model->uid == ownerUid && model->glbData) {
+                ownerValid = 1;
+                break;
+            }
+        }
+    }
+    if (ownerValid) {
+        gfx_light_set_source_mask(gfx, light, 0);
+        light->ownerUid = ownerUid;
+    } else {
+        gfx_light_set_source_mask(gfx, light, 1);
+        light->ownerUid = 0;
+    }
 }
 
 //opencode: dynamic scene management via heap

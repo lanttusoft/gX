@@ -87,13 +87,13 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
         gX_I1 staticLightmap = model->params.hasLightmap
             && model->params.lightmapID >= 0;
         if (staticLightmap && model->glbData->hasLightmapUV2)
-            ImGui::TextDisabled("Lighting: dynamic + static lightmap (UV2)");
+            ImGui::TextDisabled("Lighting: dynamic preview + static lightmap configured (source UV2)");
         else if (staticLightmap)
-            ImGui::TextDisabled("Lighting: dynamic preview (lightmap configured, source has no UV2)");
+            ImGui::TextDisabled("Lighting: dynamic preview (lightmap configured; source has no UV2)");
         else if (model->glbData->hasLightmapUV2)
-            ImGui::TextDisabled("Lighting: dynamic preview (UV2 available, no lightmap configured)");
+            ImGui::TextDisabled("Lighting: dynamic preview (source UV2 available; no lightmap configured)");
         else
-            ImGui::TextDisabled("Lighting: dynamic preview (no UV2; live KHR lights and sun)");
+            ImGui::TextDisabled("Lighting: dynamic preview (no source UV2; live lights only)");
     }
 #endif
     const gX_I8 *reflectTrace = getenv("GX_GFX_REFLECT_TRACE");

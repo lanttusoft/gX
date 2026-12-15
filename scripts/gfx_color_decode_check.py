@@ -445,12 +445,12 @@ def light_promotion_case(work):
     environment = audit.scene_env({
         "GX_GFX_PRESET_LOAD": str(source),
         "GX_GFX_PRESET_SAVE": str(saved),
-        "GX_GFX_PRESET_SAVE_FRAME": "13",
+        "GX_GFX_PRESET_SAVE_FRAME": "14",
         "GX_FIXED_DT": "0.0166666667",
         "GX_GFX_GLB_PROMOTE_TEST": "1",
     }, clean=True)
     result = audit.run_scene(
-        "--gfx", environment, width=320, height=240, frames=18,
+        "--gfx", environment, width=320, height=240, frames=20,
         fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
     log = audit.strip_ansi(result.stdout or "")
     (folder / "renderer.log").write_text(log)
@@ -459,6 +459,7 @@ def light_promotion_case(work):
             f"light promotion fixture exited {result.returncode}\n"
             f"{log[-3000:]}")
     required = (
+        "GFX_GLB_PROMOTE_TEST: SELECT_OK PASS",
         "GFX_GLB_PROMOTE_TEST: STAY PASS",
         "GFX_GLB_PROMOTE_TEST: PASS",
         "GLB: unloaded 1 lights",
@@ -482,6 +483,12 @@ def light_promotion_case(work):
             or entry.get("pos") != [1.0, 2.0, 3.0]
             or entry.get("color") != [7, 8, 9, 255]):
         raise RuntimeError(f"promoted light values wrong: {entry!r}")
+    params = body.get("models", [{}])[0].get("params", {})
+    mask = params.get("glbSuppressedLights", [])
+    if (not isinstance(mask, list) or len(mask) != 8
+            or sum(bin(int(value)).count("1") for value in mask) != 1):
+        raise RuntimeError(
+            f"light promotion did not suppress one source definition: {mask!r}")
 
     resaved = folder / "resaved.json"
     environment2 = audit.scene_env({
@@ -499,9 +506,10 @@ def light_promotion_case(work):
         raise RuntimeError(
             f"promoted preset reload exited {result2.returncode}\n"
             f"{log2[-3000:]}")
-    if "created=2 source=2" not in log2:
+    if "eligible=1" not in log2 or "created=1 source=2" not in log2:
         raise RuntimeError(
-            f"promoted reload did not re-import derived lights\n{log2[-3000:]}")
+            f"promoted reload did not skip the replaced source light\n"
+            f"{log2[-3000:]}")
     if not resaved.is_file():
         raise RuntimeError("promoted preset reload did not save")
     body2 = json.loads(resaved.read_text())
@@ -516,7 +524,13 @@ def light_promotion_case(work):
             or entry2.get("color") != [7, 8, 9, 255]):
         raise RuntimeError(
             f"promoted light changed across reload: {entry2!r}")
+    params2 = body2.get("models", [{}])[0].get("params", {})
+    if params2.get("glbSuppressedLights") != mask:
+        raise RuntimeError(
+            f"source suppression changed across reload: "
+            f"{params2.get('glbSuppressedLights')!r} != {mask!r}")
     return {'promoted_saved': True, 'stayed': True,
+            'select_did_not_promote': True, 'source_suppressed': True,
             'unload_kept': True, 'reload_fixed_point': True}
 
 

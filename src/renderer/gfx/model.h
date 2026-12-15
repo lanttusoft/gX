@@ -173,6 +173,8 @@ typedef struct gX_RendererGFX_Model_Parameters {
     gX_I1   gltfColorDecode;
     //[ai: reason="opt in to a unique/equivalent GLB directional environment sun"]
     gX_I1   glbEnvironmentSun;
+    //ai: source-light definitions replaced by promoted authored lights.
+    gX_U32  glbSuppressedLights[8];
     //ai: per-model surface controls for imported/one-sided assets.
     gX_I1   doubleSided;
     gX_I1   flipNormals;
