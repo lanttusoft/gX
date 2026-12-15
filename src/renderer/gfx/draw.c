@@ -3759,7 +3759,9 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
         //   with SSR off must still render the faces or the reflection goes
         //   black (skybox fallback missing).
         gX_I1 waterUsesCube = gfx->state.ENABLE_WATER && gfx->water.loadingstate.loaded;
-        gX_I1 cubemapNeeded = anyReflective || ssrPassWillRun || !gfx->ibl.ready
+        //[ai: reason="unused dynamic cubemap: IBL fallback only runs while environment ambient is enabled"]
+        gX_I1 iblFallback = gfx->state.ENABLE_ENV_AMBIENT && !gfx->ibl.ready;
+        gX_I1 cubemapNeeded = anyReflective || ssrPassWillRun || iblFallback
                                || waterUsesCube;
         if (cubemapNeeded)
         {

@@ -198,6 +198,11 @@ presentation / overlays / output
   a successful six-face capture in the current generation. Probe rebakes start
   after the load and direct consumers fall back to the recreated dynamic cube
   until all allocated probes are ready; a failed refresh clears readiness.
+- The dynamic reflection cubemap captures only for a live consumer: a
+  reflective or planar model, SSR, water, or the IBL fallback while
+  `ENABLE_ENV_AMBIENT` is enabled and the IBL pair is not ready. The default
+  `ENABLE_PLANAR_REFLECTIONS` state alone does not render six faces in a scene
+  with no planar receiver.
 - Planar reflection captures have opt-in exposure ownership
   (`GX_T_REFLECTION_CAPTURE_EXPOSURE=1`): capture geometry and terrain render
   unexposed, the forward receiver applies `state.exposure` once, and SSR's

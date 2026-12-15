@@ -41,10 +41,22 @@ class DynamicOriginContract(unittest.TestCase):
         self.assertIn("material retained the dynamic cube", GATE)
         self.assertIn("GX_T_DYNAMIC_BIND_TRACE", GATE)
 
+    def test_unused_dynamic_cube_requires_consumer(self):
+        for token in ("iblFallback", "ENABLE_ENV_AMBIENT",
+                      "iblFallback = gfx->state.ENABLE_ENV_AMBIENT && !gfx->ibl.ready",
+                      "cubemapNeeded = anyReflective || ssrPassWillRun || iblFallback"):
+            self.assertIn(token, DRAW)
+        for token in ("capture_preset_gate", "no_consumer", "consumer_control",
+                      "unused dynamic cube captured without a consumer",
+                      "consumer control did not capture a complete cube",
+                      "ENABLE_PLANAR_REFLECTIONS", "ENABLE_ENV_AMBIENT"):
+            self.assertIn(token, GATE)
+
     def test_gate_is_registered(self):
         self.assertIn("DYNAMIC_CAPTURE", GATE)
         self.assertIn("GX_T_DYNAMIC_LEGACY_ORIGIN", GATE)
         self.assertIn("GX_T_CUBEMAP_SKIP_FROM", GATE)
+        self.assertIn("unused=0", GATE)
         self.assertIn("[gate.dynamic-origin]", MANIFEST)
 
 

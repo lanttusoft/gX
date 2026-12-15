@@ -6,9 +6,10 @@
 #ai: GX-I176 C03 — dynamic-cube consumers must use the producer's recorded
 #   capture origin only with a current completed face set; the legacy
 #   per-receiver origin is a control, and a warm-skipped cube fails closed.
-"""Check dynamic-cube capture origin ownership and warm-skip fallback."""
+"""Check dynamic-cube capture origin ownership, consumer gating and warm-skip fallback."""
 
 import argparse
+import json
 import re
 from pathlib import Path
 import sys
@@ -71,6 +72,60 @@ def capture(run, tag, legacy=False, skip=0):
     return audit.load_rgb(shot), log
 
 
+#ai: default planar state without a reflection consumer must not capture a cube.
+def capture_preset_gate(run, tag, reflective):
+    directory = run / tag
+    directory.mkdir()
+    preset = directory / "preset.json"
+    preset.write_text(json.dumps({
+        "name": "Dynamic cube consumer gate",
+        "state": {
+            "ENABLE_ENV_AMBIENT": False,
+            "ENABLE_REFLECTIONS": bool(reflective),
+            "ENABLE_PLANAR_REFLECTIONS": True,
+            "ENABLE_SSR": False,
+            "ENABLE_WATER": False,
+            "ENABLE_SHADOWS": False,
+            "ENABLE_BLOOM": False,
+            "ENABLE_TAA": False,
+            "ENABLE_SSAO": False,
+            "ENABLE_FOG": False,
+            "ENABLE_PROCEDURAL_SKY": False,
+            "ENABLE_SKYBOX": False,
+            "ENABLE_PHONG": True,
+            "shaderQuality": 0,
+        },
+        "models": [{
+            "path": "resources/model/primitive/cube.glb",
+            "params": {
+                "pos": [0, 0, 0], "scale": [1, 1, 1],
+                "textVisible": False,
+                "enableReflections": bool(reflective),
+                "planarReflection": False,
+            },
+        }],
+        "camera": {
+            "position": [0, 2, -8], "target": [0, 0, 0],
+            "up": [0, 1, 0], "fovy": 45, "projection": 0,
+        },
+    }))
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_DYNAMIC_ORIGIN_TRACE": "1",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=WIDTH, height=HEIGHT, fps=None,
+        frames=12, timeout=60, check=True, clean=True,
+        extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    marker = log.find("Preset loaded")
+    if marker < 0:
+        raise RuntimeError(f"{tag}: preset did not load")
+    return log[marker:]
+
+
 def close(a, b, tol=0.01):
     return all(abs(a[i] - b[i]) <= tol for i in range(3))
 
@@ -98,6 +153,10 @@ def main():
             legacy, legacy_log = capture(run, "legacy", legacy=True)
             skip, skip_log = capture(run, "skip", skip=25)
             never, never_log = capture(run, "never", skip=1)
+            no_consumer_log = capture_preset_gate(
+                run, "no_consumer", False)
+            consumer_log = capture_preset_gate(
+                run, "consumer_control", True)
 
         caps = CAP_RE.findall(current_log)
         orgs = ORG_RE.findall(current_log)
@@ -137,6 +196,16 @@ def main():
         if not skip_orgs or any(row[1] != "0" for row in skip_orgs):
             raise RuntimeError("warm-skip did not fail closed")
 
+        no_consumer_caps = CAP_RE.findall(no_consumer_log)
+        if no_consumer_caps:
+            raise RuntimeError(
+                f"unused dynamic cube captured without a consumer: "
+                f"{no_consumer_caps[:2]}")
+        consumer_caps = CAP_RE.findall(consumer_log)
+        if not any(row[4] == "1" for row in consumer_caps):
+            raise RuntimeError(
+                "consumer control did not capture a complete cube")
+
         mat_rows = MAT_RE.findall(
             current_log + skip_log + never_log)
         if not mat_rows:
@@ -169,7 +238,8 @@ def main():
         print("DYNAMIC_ORIGIN_CHECK: PASS "
               f"recorded={recorded} legacy={sorted(legacy_used)} "
               f"mean={mean:.3f} fraction={fraction:.4f} "
-              f"skip=closed mat=clean "
+              f"skip=closed mat=clean unused=0 "
+              f"control={len(consumer_caps)} "
               f"active_mean={active_delta['mean_abs_channel']:.3f} "
               f"repeat={repeat_delta:.4f}")
         return 0
