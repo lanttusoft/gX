@@ -188,8 +188,10 @@ static gX_SchemaField rm_debug_fields[] = {
 //ai: flat numeric arrays reuse the scalar schema bridge; each node/domain occupies four entries.
 static gX_SchemaField rm_graph_fields[] = {
     GX_SCHEMA_I32("root", gX_Raymarch_Graph, root),
-    GX_SCHEMA_ARRAY("nodes", gX_Raymarch_Graph, nodes, F32, GX_RM_GRAPH_SLOTS*4),
-    GX_SCHEMA_ARRAY("domains", gX_Raymarch_Graph, domains, F32, GX_RM_GRAPH_SLOTS*4),
+    GX_SCHEMA_ARRAY_DEF("nodes", gX_Raymarch_Graph, nodes, F32,
+        GX_RM_GRAPH_SLOTS * 4, 0.0),
+    GX_SCHEMA_ARRAY_DEF("domains", gX_Raymarch_Graph, domains, F32,
+        GX_RM_GRAPH_SLOTS * 4, 0.0),
 };
 
 static gX_SchemaField rm_root_fields[] = {

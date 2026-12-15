@@ -826,6 +826,9 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->params.pathPingPong = 0;
     model->params.pathSmooth = 0;
     memset(model->params.pathWaypoints, 0, sizeof(model->params.pathWaypoints));
+    //ai: zero both tangent arrays for reused model slots; omitted default
+    //    arrays rely on the same initialized state.
+    memset(model->params.pathTangents, 0, sizeof(model->params.pathTangents));
     //opencode: in-handles mirror the out side until authored independently.
     model->params.pathHandlesIndependent = 0;
     memset(model->params.pathTangentsIn, 0,

@@ -102,6 +102,57 @@ def roundtrip_batch(presets):
     return results, log
 
 
+#opencode: compact saves omit fields whose runtime value equals the declared
+#   default; missing keys still round-trip to the same initialized value.
+def _is_omitted_default(path, key, value):
+    def numbers(values, expected):
+        return isinstance(values, list) and len(values) == len(expected) and all(
+            isinstance(v, (int, float)) and math.isclose(
+                float(v), float(goal), rel_tol=0.0, abs_tol=1e-5)
+            for v, goal in zip(values, expected))
+
+    if path.endswith(".params"):
+        if key in ("pos", "rotation", "orbitCenter", "textOffset") \
+                and numbers(value, [0.0, 0.0, 0.0]):
+            return True
+        if key in ("scale", "specularColor") \
+                and numbers(value, [1.0, 1.0, 1.0]):
+            return True
+        if key in ("albedoMapScale", "metalnessMapScale",
+                   "detailNormalMapScale", "detailHeightMapScale",
+                   "emissiveMapScale", "roughnessMapScale", "aoMapScale",
+                   "lightmapScale") and numbers(value, [1.0, 1.0]):
+            return True
+        if key in ("normalMapScale", "heightMapScale") \
+                and numbers(value, [10.0, 10.0]):
+            return True
+        if key in ("albedoMapOffset", "metalnessMapOffset", "normalMapOffset",
+                   "heightMapOffset", "detailNormalMapOffset",
+                   "detailHeightMapOffset", "emissiveMapOffset",
+                   "roughnessMapOffset", "aoMapOffset", "lightmapOffset") \
+                and numbers(value, [0.0, 0.0]):
+            return True
+        if key in ("albedoTint", "albedoTintTop", "textColor") \
+                and value == [255, 255, 255, 255]:
+            return True
+        if key == "textShadowColor" and value == [0, 0, 0, 0]:
+            return True
+        if key == "emissiveColor" and value == [0, 0, 0, 255]:
+            return True
+        if key in ("emissiveMaterial", "textString", "textFontPath") \
+                and value == "":
+            return True
+        if key in ("pathWaypoints", "pathTangents", "pathTangentsIn"):
+            return numbers(value, [0.0] * 24)
+        if key == "poseOverrides":
+            return numbers(value, [0.0] * 88)
+    if ".models[" in path and key in ("textureID", "texturePurpose"):
+        return value == [-1] * 8
+    if path.endswith(".graph") and key in ("nodes", "domains"):
+        return numbers(value, [0.0] * 128)
+    return False
+
+
 #opencode: compare every field authored in the source preset, not only the
 #   historic model-slot signature. New schema fields are added to the probe
 #   below with non-default values so nested heaps and renderer subobjects get
@@ -118,6 +169,8 @@ def check_authored_values(name, before, after):
                 if key in ("name", "description", "created_date", "created_time"):
                     continue
                 if key not in actual:
+                    if _is_omitted_default(path, key, value):
+                        continue
                     differences.append((f"{path}.{key}", value, "<missing>"))
                 else:
                     compare(value, actual[key], f"{path}.{key}")

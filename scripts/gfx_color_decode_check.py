@@ -276,6 +276,107 @@ def map_cycle_case(work):
     return {'cycle_rejected': True}
 
 
+def preset_compaction_case(work):
+    folder = work / "preset_compaction"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def document():
+        preset = label_fixture()
+        preset['camera'] = {
+            'position': [0, 2, -8], 'target': [0, 0, 0],
+            'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+        }
+        preset['models'] = [{
+            'path': 'resources/model/primitive/cube.glb',
+            'useTextures': True,
+            'textureID': [-1] * 8,
+            'texturePurpose': [-1] * 8,
+            'params': {
+                'pos': [1.5, 0.0, 0.0],
+                'scale': [1.0, 1.0, 1.0],
+                'rotation': [0.0, 0.0, 0.0],
+                'orbitCenter': [0.0, 0.0, 0.0],
+                'pathWaypoints': [0.0] * 24,
+                'pathTangents': [0.0] * 24,
+                'pathTangentsIn': [0.0] * 24,
+                'poseOverrides': [0.0] * 88,
+                'albedoTint': [255, 255, 255, 255],
+                'albedoMapScale': [1.0, 1.0],
+                'albedoMapOffset': [0.0, 0.0],
+                'normalMapScale': [10.0, 10.0],
+                'specularColor': [1.0, 1.0, 1.0],
+                'emissiveColor': [0, 0, 0, 255],
+                'emissiveMaterial': '',
+                'textString': '',
+                'textFontPath': '',
+                'textOffset': [0.0, 0.0, 0.0],
+                'textColor': [200, 40, 20, 255],
+                'textShadowColor': [0, 0, 0, 0],
+            },
+        }]
+        return preset
+
+    def run(tag, source, save_path, expect_clean_load=False):
+        environment = audit.scene_env({
+            "GX_GFX_PRESET_LOAD": str(source),
+            "GX_GFX_PRESET_SAVE": str(save_path),
+            "GX_GFX_PRESET_SAVE_FRAME": "8",
+            "GX_FIXED_DT": "0.0166666667",
+        }, clean=True)
+        result = audit.run_scene(
+            "--gfx", environment, width=320, height=240, frames=10,
+            fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+        log = audit.strip_ansi(result.stdout or "")
+        (folder / f"{tag}.log").write_text(log)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"preset compaction {tag} exited {result.returncode}\n"
+                f"{log[-2000:]}")
+        if not save_path.is_file():
+            raise RuntimeError(f"preset compaction {tag}: not saved")
+        if expect_clean_load and "schema_json: missing" in log:
+            raise RuntimeError(
+                f"preset compaction {tag}: missing-field warning\n"
+                f"{log[-2000:]}")
+        return log
+
+    source = folder / "input.json"
+    source.write_text(json.dumps(document()))
+    first = folder / "compact.json"
+    run("compact", source, first)
+    saved = json.loads(first.read_text())
+    body = saved.get("body", saved)
+    model = body['models'][0]
+    params = model['params']
+    if params.get('pos') != [1.5, 0.0, 0.0]:
+        raise RuntimeError("compact save lost non-default pos")
+    if params.get('textColor') != [200, 40, 20, 255]:
+        raise RuntimeError("compact save lost non-default textColor")
+    omitted = ('scale', 'rotation', 'orbitCenter', 'pathWaypoints',
+               'pathTangents', 'pathTangentsIn', 'poseOverrides',
+               'albedoTint', 'albedoMapScale', 'albedoMapOffset',
+               'normalMapScale', 'specularColor', 'emissiveColor',
+               'emissiveMaterial', 'textString', 'textFontPath',
+               'textOffset', 'textShadowColor')
+    leaked = [key for key in omitted if key in params]
+    if leaked:
+        raise RuntimeError(
+            f"compact save retained default model params: {leaked}")
+    if 'textureID' in model or 'texturePurpose' in model:
+        raise RuntimeError("compact save retained default texture slot arrays")
+    second = folder / "compact2.json"
+    run("reload", first, second, expect_clean_load=True)
+    first_doc = json.loads(first.read_text())
+    second_doc = json.loads(second.read_text())
+    for key in ("name", "description", "created_date", "created_time"):
+        first_doc.pop(key, None)
+        second_doc.pop(key, None)
+    if first_doc != second_doc:
+        raise RuntimeError("compact preset reload was not a fixed point")
+    return {'omitted': len(omitted), 'fixed_point': True,
+            'non_default_kept': True}
+
+
 def emissive_roundtrip_case(work):
     folder = work / "emissive_roundtrip"
     folder.mkdir(parents=True, exist_ok=True)
@@ -569,6 +670,7 @@ def main():
         environment_sun_ambiguous = environment_sun_ambiguous_case(work)
         model_trs = model_trs_case(work)
         map_cycle = map_cycle_case(work)
+        preset_compaction = preset_compaction_case(work)
         emissive_roundtrip = emissive_roundtrip_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
@@ -615,6 +717,7 @@ def main():
         "environment_sun_ambiguous": environment_sun_ambiguous,
         "model_trs": model_trs,
         "map_cycle": map_cycle,
+        "preset_compaction": preset_compaction,
         "emissive_roundtrip": emissive_roundtrip,
     }
     OUT.mkdir(parents=True, exist_ok=True)

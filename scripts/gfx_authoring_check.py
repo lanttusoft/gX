@@ -154,7 +154,7 @@ def main(labels_only=False):
             pos=[0,0,0],rotation=[0,180,0],textWorldSize=[4.0,1.0])
         original_position=params['pos']
         off,legacy=capture('label_off',probe)
-        if legacy['models'][0]['params']['textOffset']!=[0,0,0]:
+        if legacy['models'][0]['params'].get('textOffset', [0, 0, 0]) != [0, 0, 0]:
             raise RuntimeError('Legacy preset lacks zero-default label offset')
         for billboard in (True,False):
             params.update(textVisible=True,textBillboard=billboard,textOffset=[0,0,0])

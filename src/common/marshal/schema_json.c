@@ -194,6 +194,22 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
                         matchesDefault = (v->x == def && v->y == def && v->z == def && v->w == def);
                         break;
                     }
+#ifndef GX_LEAN_RELEASE
+                    case gX_DATATYPE_STRING:
+                        matchesDefault = (((gX_I8 *)fieldPtr)[0] == '\0'
+                            && f->defaultValue == 0.0);
+                        break;
+                    case gX_DATATYPE_COLOR:
+                    {
+                        gX_Color *c = (gX_Color *)fieldPtr;
+                        gX_U32 packed = (gX_U32)c->r
+                            | ((gX_U32)c->g << 8)
+                            | ((gX_U32)c->b << 16)
+                            | ((gX_U32)c->a << 24);
+                        matchesDefault = (packed == (gX_U32)f->defaultValue);
+                        break;
+                    }
+#endif
                     case gX_DATATYPE_F64V2:
                     {
                         gX_F64v2 *v = (gX_F64v2 *)fieldPtr;
@@ -219,9 +235,49 @@ static gX_I32 schema_json_write_field(gX_SchemaField *f, gX_I0 *base,
             case GX_SCHEMA_ENUM:
             case GX_SCHEMA_OBJECT:
             case GX_SCHEMA_HEAP:
+#ifdef GX_LEAN_RELEASE
             case GX_SCHEMA_ARRAY:
+#endif
             default:
                 break;
+#ifndef GX_LEAN_RELEASE
+            case GX_SCHEMA_ARRAY:
+            {
+                if (f->arrayCount == 0) { matchesDefault = 1; break; }
+                gX_U32 stride = f->arrayStride > 0 ? f->arrayStride
+                    : gX_Datatype_Size(f->datatype);
+                gX_I1 allDefault = 1;
+                for (gX_U32 i = 0; i < f->arrayCount; i++)
+                {
+                    gX_I0 *elem = (gX_I0 *)((gX_U8 *)fieldPtr + i * stride);
+                    gX_I1 matches = 0;
+                    switch (f->datatype)
+                    {
+                        case gX_DATATYPE_F32:
+                            matches = (*(gX_F32 *)elem
+                                == (gX_F32)f->defaultValue);
+                            break;
+                        case gX_DATATYPE_I32:
+                            matches = (*(gX_I32 *)elem
+                                == (gX_I32)f->defaultValue);
+                            break;
+                        case gX_DATATYPE_U32:
+                            matches = (*(gX_U32 *)elem
+                                == (gX_U32)f->defaultValue);
+                            break;
+                        case gX_DATATYPE_I1:
+                            matches = (*(gX_I1 *)elem
+                                == (gX_I1)f->defaultValue);
+                            break;
+                        default:
+                            break;
+                    }
+                    if (!matches) { allDefault = 0; break; }
+                }
+                matchesDefault = allDefault;
+                break;
+            }
+#endif
         }
         if (matchesDefault)
         {

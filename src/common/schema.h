@@ -243,12 +243,14 @@ typedef struct gX_SchemaField {
 #define GX_SCHEMA_F32_DEF(key_, structType, field, def) \
     { .key = key_, .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_F32, \
       .offset = offsetof(structType, field), \
-      .hasDefault = 1, .defaultValue = (gX_F64)(def) }
+      .hasDefault = 1, .defaultValue = (gX_F64)(def), \
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE }
 
 #define GX_SCHEMA_I32_DEF(key_, structType, field, def) \
     { .key = key_, .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_I32, \
       .offset = offsetof(structType, field), \
-      .hasDefault = 1, .defaultValue = (gX_F64)(def) }
+      .hasDefault = 1, .defaultValue = (gX_F64)(def), \
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE }
 
 #define GX_SCHEMA_BOOL_DEF(key_, structType, field, def) \
     { .key = key_, .fieldType = GX_SCHEMA_BOOL, .datatype = gX_DATATYPE_I1, \
@@ -259,12 +261,38 @@ typedef struct gX_SchemaField {
 #define GX_SCHEMA_V3_DEF(key_, structType, field, def) \
     { .key = key_, .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_F32V3, \
       .offset = offsetof(structType, field), \
-      .hasDefault = 1, .defaultValue = (gX_F64)(def) }
+      .hasDefault = 1, .defaultValue = (gX_F64)(def), \
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE }
 
 #define GX_SCHEMA_V2_DEF(key_, structType, field, def) \
     { .key = key_, .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_F32V2, \
       .offset = offsetof(structType, field), \
-      .hasDefault = 1, .defaultValue = (gX_F64)(def) }
+      .hasDefault = 1, .defaultValue = (gX_F64)(def), \
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE }
+
+//ai: packed default RGBA comparison avoids growing the schema descriptor.
+#define GX_SCHEMA_COLOR_DEF(key_, structType, field, r_, g_, b_, a_) \
+    { .key = key_, .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_COLOR, \
+      .offset = offsetof(structType, field), \
+      .hasDefault = 1, \
+      .defaultValue = (gX_F64)((gX_U32)(gX_U8)(r_) \
+          | ((gX_U32)(gX_U8)(g_) << 8) \
+          | ((gX_U32)(gX_U8)(b_) << 16) \
+          | ((gX_U32)(gX_U8)(a_) << 24)), \
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE }
+
+#define GX_SCHEMA_STRING_EMPTY(key_, structType, field) \
+    { .key = key_, .fieldType = GX_SCHEMA_SCALAR, .datatype = gX_DATATYPE_STRING, \
+      .offset = offsetof(structType, field), \
+      .stringCap = (gX_U32)sizeof(((structType*)0)->field), \
+      .hasDefault = 1, .defaultValue = 0.0, \
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE }
+
+#define GX_SCHEMA_ARRAY_DEF(key_, structType, field, dtype, count, def) \
+    { .key = key_, .fieldType = GX_SCHEMA_ARRAY, .datatype = gX_DATATYPE_##dtype, \
+      .offset = offsetof(structType, field), .arrayCount = count, \
+      .arrayStride = 0, .hasDefault = 1, .defaultValue = (gX_F64)(def), \
+      .missingSeverity = GX_SCHEMA_MISSING_IGNORE }
 
 // ---------------------------------------------------------------------------
 // Datatype size helper — returns the byte size of a gX_DATATYPE_* value.

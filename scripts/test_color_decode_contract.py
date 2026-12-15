@@ -261,6 +261,30 @@ int main(void) {
         self.assertIn("\"glTF color decode\"", self.editor)
         self.assertIn("s_modelReload(gfx, model);", self.editor)
 
+    def test_preset_compaction_defaults(self):
+        schema_h = (ROOT / "src/common/schema.h").read_text()
+        schema_json = (ROOT / "src/common/marshal/schema_json.c").read_text()
+        raymarch = (ROOT / "src/renderer/raymarch/schema2.c").read_text()
+        for token in ("GX_SCHEMA_COLOR_DEF", "GX_SCHEMA_STRING_EMPTY",
+                      "GX_SCHEMA_ARRAY_DEF", "GX_SCHEMA_MISSING_IGNORE"):
+            self.assertIn(token, schema_h)
+        for token in ("packed == (gX_U32)f->defaultValue",
+                      "matchesDefault = allDefault;"):
+            self.assertIn(token, schema_json)
+        for token in ('GX_SCHEMA_ARRAY_DEF("pathWaypoints"',
+                      'GX_SCHEMA_ARRAY_DEF("pathTangents"',
+                      'GX_SCHEMA_ARRAY_DEF("poseOverrides"',
+                      'GX_SCHEMA_COLOR_DEF("albedoTint"',
+                      'GX_SCHEMA_STRING_EMPTY("emissiveMaterial"',
+                      'GX_SCHEMA_ARRAY_DEF("textureID"'):
+            self.assertIn(token, self.schema)
+        for token in ('GX_SCHEMA_ARRAY_DEF("nodes"',
+                      'GX_SCHEMA_ARRAY_DEF("domains"'):
+            self.assertIn(token, raymarch)
+        for token in ("preset_compaction_case", "compact save retained default",
+                      "compact preset reload was not a fixed point"):
+            self.assertIn(token, self.color_gate)
+
     def test_gate_and_contract_are_wired(self):
         self.assertIn("test_color_decode_contract.py", self.makefile)
         self.assertIn("[gate.gfx-color-decode]", self.gates)

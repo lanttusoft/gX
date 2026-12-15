@@ -66,6 +66,11 @@ def main():
                     raise RuntimeError(
                         f"embedded raymarch coverage {coverage!r} "
                         f"!= {COVERAGE}")
+                graph = section.get("graph", {})
+                for key in ("nodes", "domains"):
+                    if key in graph:
+                        raise RuntimeError(
+                            f"compact raymarch graph retained default {key}")
                 print(
                     "GFX_RAYMARCH_EMBED_CHECK: PASS "
                     f"coverage={coverage:.6f} keys={len(section)}")

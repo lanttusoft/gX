@@ -302,9 +302,9 @@ static gX_SchemaField gfx_editor_fields[] = {
 // ---------------------------------------------------------------------------
 
 static gX_SchemaField gfx_model_params_fields[] = {
-    GX_SCHEMA_V3("pos",       gX_RendererGFX_Model_Parameters, pos),
-    GX_SCHEMA_V3("scale",    gX_RendererGFX_Model_Parameters, scale),
-    GX_SCHEMA_V3("rotation",  gX_RendererGFX_Model_Parameters, rotation),
+    GX_SCHEMA_V3_DEF("pos",       gX_RendererGFX_Model_Parameters, pos, 0.0),
+    GX_SCHEMA_V3_DEF("scale",     gX_RendererGFX_Model_Parameters, scale, 1.0),
+    GX_SCHEMA_V3_DEF("rotation",  gX_RendererGFX_Model_Parameters, rotation, 0.0),
     //opencode: optional model motion keys preserve defaults in older presets.
     { .key = "orbitEnabled", .fieldType = GX_SCHEMA_BOOL,
       .datatype = gX_DATATYPE_I1,
@@ -322,10 +322,8 @@ static gX_SchemaField gfx_model_params_fields[] = {
       .datatype = gX_DATATYPE_I32,
       .offset = offsetof(gX_RendererGFX_Model_Parameters, orbitPlane),
       .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
-    { .key = "orbitCenter", .fieldType = GX_SCHEMA_SCALAR,
-      .datatype = gX_DATATYPE_F32V3,
-      .offset = offsetof(gX_RendererGFX_Model_Parameters, orbitCenter),
-      .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
+    GX_SCHEMA_V3_DEF("orbitCenter", gX_RendererGFX_Model_Parameters,
+        orbitCenter, 0.0),
     { .key = "orbitRadius", .fieldType = GX_SCHEMA_SCALAR,
       .datatype = gX_DATATYPE_F32,
       .offset = offsetof(gX_RendererGFX_Model_Parameters, orbitRadius),
@@ -351,11 +349,9 @@ static gX_SchemaField gfx_model_params_fields[] = {
       .datatype = gX_DATATYPE_I32,
       .offset = offsetof(gX_RendererGFX_Model_Parameters, pathWaypointCount),
       .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
-    { .key = "pathWaypoints", .fieldType = GX_SCHEMA_ARRAY,
-      .datatype = gX_DATATYPE_F32,
-      .offset = offsetof(gX_RendererGFX_Model_Parameters, pathWaypoints),
-      .arrayCount = gX_GFX_MODEL_WAYPOINTS * 3,
-      .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
+    GX_SCHEMA_ARRAY_DEF("pathWaypoints",
+        gX_RendererGFX_Model_Parameters, pathWaypoints, F32,
+        gX_GFX_MODEL_WAYPOINTS * 3, 0.0),
     { .key = "pathPingPong", .fieldType = GX_SCHEMA_BOOL,
       .datatype = gX_DATATYPE_I1,
       .offset = offsetof(gX_RendererGFX_Model_Parameters, pathPingPong),
@@ -370,17 +366,13 @@ static gX_SchemaField gfx_model_params_fields[] = {
       .datatype = gX_DATATYPE_I1,
       .offset = offsetof(gX_RendererGFX_Model_Parameters, pathBezier),
       .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
-    { .key = "pathTangents", .fieldType = GX_SCHEMA_ARRAY,
-      .datatype = gX_DATATYPE_F32,
-      .offset = offsetof(gX_RendererGFX_Model_Parameters, pathTangents),
-      .arrayCount = gX_GFX_MODEL_WAYPOINTS * 3,
-      .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
+    GX_SCHEMA_ARRAY_DEF("pathTangents",
+        gX_RendererGFX_Model_Parameters, pathTangents, F32,
+        gX_GFX_MODEL_WAYPOINTS * 3, 0.0),
     //opencode: independent in-handles + the mirror switch.
-    { .key = "pathTangentsIn", .fieldType = GX_SCHEMA_ARRAY,
-      .datatype = gX_DATATYPE_F32,
-      .offset = offsetof(gX_RendererGFX_Model_Parameters, pathTangentsIn),
-      .arrayCount = gX_GFX_MODEL_WAYPOINTS * 3,
-      .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
+    GX_SCHEMA_ARRAY_DEF("pathTangentsIn",
+        gX_RendererGFX_Model_Parameters, pathTangentsIn, F32,
+        gX_GFX_MODEL_WAYPOINTS * 3, 0.0),
     { .key = "pathHandlesIndependent", .fieldType = GX_SCHEMA_BOOL,
       .datatype = gX_DATATYPE_I1,
       .offset = offsetof(gX_RendererGFX_Model_Parameters,
@@ -430,11 +422,9 @@ static gX_SchemaField gfx_model_params_fields[] = {
       .datatype = gX_DATATYPE_I32,
       .offset = offsetof(gX_RendererGFX_Model_Parameters, poseOverrideCount),
       .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
-    { .key = "poseOverrides", .fieldType = GX_SCHEMA_ARRAY,
-      .datatype = gX_DATATYPE_F32,
-      .offset = offsetof(gX_RendererGFX_Model_Parameters, poseOverrides),
-      .arrayCount = gX_GFX_MODEL_POSE_OVERRIDES * 11,
-      .missingSeverity = GX_SCHEMA_MISSING_IGNORE },
+    GX_SCHEMA_ARRAY_DEF("poseOverrides",
+        gX_RendererGFX_Model_Parameters, poseOverrides, F32,
+        gX_GFX_MODEL_POSE_OVERRIDES * 11, 0.0),
 
     //opencode: lighting model — 0=Phong (default), 1=PBR. Per-model opt-in
     //   for the Cook-Torrance + IBL path. Existing presets load with Phong.
@@ -456,44 +446,46 @@ static gX_SchemaField gfx_model_params_fields[] = {
 
     // Albedo
     GX_SCHEMA_F32("albedo",          gX_RendererGFX_Model_Parameters, albedo),
-    GX_SCHEMA_COLOR("albedoTint", gX_RendererGFX_Model_Parameters, albedoTint),
-    GX_SCHEMA_COLOR("albedoTintTop", gX_RendererGFX_Model_Parameters, albedoTintTop),
+    GX_SCHEMA_COLOR_DEF("albedoTint", gX_RendererGFX_Model_Parameters,
+        albedoTint, 255, 255, 255, 255),
+    GX_SCHEMA_COLOR_DEF("albedoTintTop", gX_RendererGFX_Model_Parameters,
+        albedoTintTop, 255, 255, 255, 255),
     GX_SCHEMA_BOOL("useTopTint", gX_RendererGFX_Model_Parameters, useTopTint),
     GX_SCHEMA_BOOL("hasAlbedoMap",   gX_RendererGFX_Model_Parameters, hasAlbedoMap),
     GX_SCHEMA_F32("albedoMapFactor", gX_RendererGFX_Model_Parameters, albedoMapFactor),
-    GX_SCHEMA_V2("albedoMapScale",   gX_RendererGFX_Model_Parameters, albedoMapScale),
-    GX_SCHEMA_V2("albedoMapOffset",  gX_RendererGFX_Model_Parameters, albedoMapOffset),
+    GX_SCHEMA_V2_DEF("albedoMapScale",   gX_RendererGFX_Model_Parameters, albedoMapScale, 1.0),
+    GX_SCHEMA_V2_DEF("albedoMapOffset",  gX_RendererGFX_Model_Parameters, albedoMapOffset, 0.0),
 
     // Metalness
     GX_SCHEMA_F32("metalness",          gX_RendererGFX_Model_Parameters, metalness),
     GX_SCHEMA_BOOL("hasMetalnessMap",   gX_RendererGFX_Model_Parameters, hasMetalnessMap),
     GX_SCHEMA_F32("metalnessMapFactor", gX_RendererGFX_Model_Parameters, metalnessMapFactor),
-    GX_SCHEMA_V2("metalnessMapScale",   gX_RendererGFX_Model_Parameters, metalnessMapScale),
-    GX_SCHEMA_V2("metalnessMapOffset",  gX_RendererGFX_Model_Parameters, metalnessMapOffset),
+    GX_SCHEMA_V2_DEF("metalnessMapScale",   gX_RendererGFX_Model_Parameters, metalnessMapScale, 1.0),
+    GX_SCHEMA_V2_DEF("metalnessMapOffset",  gX_RendererGFX_Model_Parameters, metalnessMapOffset, 0.0),
 
     // Normal
     GX_SCHEMA_BOOL("hasNormalMap",    gX_RendererGFX_Model_Parameters, hasNormalMap),
     GX_SCHEMA_F32("normalMapFactor",  gX_RendererGFX_Model_Parameters, normalMapFactor),
-    GX_SCHEMA_V2("normalMapScale",    gX_RendererGFX_Model_Parameters, normalMapScale),
-    GX_SCHEMA_V2("normalMapOffset",   gX_RendererGFX_Model_Parameters, normalMapOffset),
+    GX_SCHEMA_V2_DEF("normalMapScale",    gX_RendererGFX_Model_Parameters, normalMapScale, 10.0),
+    GX_SCHEMA_V2_DEF("normalMapOffset",   gX_RendererGFX_Model_Parameters, normalMapOffset, 0.0),
 
     // Height
     GX_SCHEMA_BOOL("hasHeightMap",    gX_RendererGFX_Model_Parameters, hasHeightMap),
     GX_SCHEMA_F32("heightMapFactor",  gX_RendererGFX_Model_Parameters, heightMapFactor),
-    GX_SCHEMA_V2("heightMapScale",    gX_RendererGFX_Model_Parameters, heightMapScale),
-    GX_SCHEMA_V2("heightMapOffset",   gX_RendererGFX_Model_Parameters, heightMapOffset),
+    GX_SCHEMA_V2_DEF("heightMapScale",    gX_RendererGFX_Model_Parameters, heightMapScale, 10.0),
+    GX_SCHEMA_V2_DEF("heightMapOffset",   gX_RendererGFX_Model_Parameters, heightMapOffset, 0.0),
     //ai: detail overlay maps for molded logo over a tiled base surface.
     GX_SCHEMA_BOOL("hasDetailNormalMap", gX_RendererGFX_Model_Parameters, hasDetailNormalMap),
     GX_SCHEMA_I32("injectedDetailNormalMapID", gX_RendererGFX_Model_Parameters, injectedDetailNormalMapID),
     GX_SCHEMA_F32("detailNormalMapFactor", gX_RendererGFX_Model_Parameters, detailNormalMapFactor),
     GX_SCHEMA_F32("detailNormalMix", gX_RendererGFX_Model_Parameters, detailNormalMix),
-    GX_SCHEMA_V2("detailNormalMapScale", gX_RendererGFX_Model_Parameters, detailNormalMapScale),
-    GX_SCHEMA_V2("detailNormalMapOffset", gX_RendererGFX_Model_Parameters, detailNormalMapOffset),
+    GX_SCHEMA_V2_DEF("detailNormalMapScale", gX_RendererGFX_Model_Parameters, detailNormalMapScale, 1.0),
+    GX_SCHEMA_V2_DEF("detailNormalMapOffset", gX_RendererGFX_Model_Parameters, detailNormalMapOffset, 0.0),
     GX_SCHEMA_BOOL("hasDetailHeightMap", gX_RendererGFX_Model_Parameters, hasDetailHeightMap),
     GX_SCHEMA_I32("injectedDetailHeightMapID", gX_RendererGFX_Model_Parameters, injectedDetailHeightMapID),
     GX_SCHEMA_F32("detailHeightMapFactor", gX_RendererGFX_Model_Parameters, detailHeightMapFactor),
-    GX_SCHEMA_V2("detailHeightMapScale", gX_RendererGFX_Model_Parameters, detailHeightMapScale),
-    GX_SCHEMA_V2("detailHeightMapOffset", gX_RendererGFX_Model_Parameters, detailHeightMapOffset),
+    GX_SCHEMA_V2_DEF("detailHeightMapScale", gX_RendererGFX_Model_Parameters, detailHeightMapScale, 1.0),
+    GX_SCHEMA_V2_DEF("detailHeightMapOffset", gX_RendererGFX_Model_Parameters, detailHeightMapOffset, 0.0),
     //opencode: parallax quality (0=simple, 1=steep, 2=steep+self-shadow)
     GX_SCHEMA_I32("parallaxMode",     gX_RendererGFX_Model_Parameters, parallaxMode),
 
@@ -516,15 +508,18 @@ static gX_SchemaField gfx_model_params_fields[] = {
     GX_SCHEMA_F32("waveAmplitude",          gX_RendererGFX_Model_Parameters, waveAmplitude),
 
     // Specular
-    GX_SCHEMA_V3("specularColor",           gX_RendererGFX_Model_Parameters, specularColor),
+    GX_SCHEMA_V3_DEF("specularColor", gX_RendererGFX_Model_Parameters,
+        specularColor, 1.0),
 
     // Emissive
     GX_SCHEMA_BOOL("hasEmissiveMap",     gX_RendererGFX_Model_Parameters, hasEmissiveMap),
     GX_SCHEMA_F32("emissiveFactor",      gX_RendererGFX_Model_Parameters, emissiveFactor),
-    GX_SCHEMA_COLOR("emissiveColor",     gX_RendererGFX_Model_Parameters, emissiveColor),
-    GX_SCHEMA_STRING("emissiveMaterial", gX_RendererGFX_Model_Parameters, emissiveMaterial),
-    GX_SCHEMA_V2("emissiveMapScale",     gX_RendererGFX_Model_Parameters, emissiveMapScale),
-    GX_SCHEMA_V2("emissiveMapOffset",    gX_RendererGFX_Model_Parameters, emissiveMapOffset),
+    GX_SCHEMA_COLOR_DEF("emissiveColor", gX_RendererGFX_Model_Parameters,
+        emissiveColor, 0, 0, 0, 255),
+    GX_SCHEMA_STRING_EMPTY("emissiveMaterial",
+        gX_RendererGFX_Model_Parameters, emissiveMaterial),
+    GX_SCHEMA_V2_DEF("emissiveMapScale", gX_RendererGFX_Model_Parameters, emissiveMapScale, 1.0),
+    GX_SCHEMA_V2_DEF("emissiveMapOffset", gX_RendererGFX_Model_Parameters, emissiveMapOffset, 0.0),
     GX_SCHEMA_F32("emissiveMapFactor",   gX_RendererGFX_Model_Parameters, emissiveMapFactor),
 
     // Alpha / blending
@@ -537,22 +532,22 @@ static gX_SchemaField gfx_model_params_fields[] = {
     GX_SCHEMA_F32("roughness",            gX_RendererGFX_Model_Parameters, roughness),
     GX_SCHEMA_BOOL("hasRoughnessMap",     gX_RendererGFX_Model_Parameters, hasRoughnessMap),
     GX_SCHEMA_F32("roughnessMapFactor",   gX_RendererGFX_Model_Parameters, roughnessMapFactor),
-    GX_SCHEMA_V2("roughnessMapScale",     gX_RendererGFX_Model_Parameters, roughnessMapScale),
-    GX_SCHEMA_V2("roughnessMapOffset",    gX_RendererGFX_Model_Parameters, roughnessMapOffset),
+    GX_SCHEMA_V2_DEF("roughnessMapScale", gX_RendererGFX_Model_Parameters, roughnessMapScale, 1.0),
+    GX_SCHEMA_V2_DEF("roughnessMapOffset", gX_RendererGFX_Model_Parameters, roughnessMapOffset, 0.0),
 
     // PBR ambient occlusion
     GX_SCHEMA_F32("ao",                  gX_RendererGFX_Model_Parameters, ao),
     GX_SCHEMA_BOOL("hasAoMap",           gX_RendererGFX_Model_Parameters, hasAoMap),
     GX_SCHEMA_F32("aoMapFactor",         gX_RendererGFX_Model_Parameters, aoMapFactor),
-    GX_SCHEMA_V2("aoMapScale",           gX_RendererGFX_Model_Parameters, aoMapScale),
-    GX_SCHEMA_V2("aoMapOffset",          gX_RendererGFX_Model_Parameters, aoMapOffset),
+    GX_SCHEMA_V2_DEF("aoMapScale", gX_RendererGFX_Model_Parameters, aoMapScale, 1.0),
+    GX_SCHEMA_V2_DEF("aoMapOffset", gX_RendererGFX_Model_Parameters, aoMapOffset, 0.0),
 
     //opencode: opt-in static lightmap sampled from TEXCOORD_1.
     GX_SCHEMA_BOOL("hasLightmap",         gX_RendererGFX_Model_Parameters, hasLightmap),
     GX_SCHEMA_I32("lightmapID",           gX_RendererGFX_Model_Parameters, lightmapID),
     GX_SCHEMA_F32("lightmapStrength",     gX_RendererGFX_Model_Parameters, lightmapStrength),
-    GX_SCHEMA_V2("lightmapScale",         gX_RendererGFX_Model_Parameters, lightmapScale),
-    GX_SCHEMA_V2("lightmapOffset",        gX_RendererGFX_Model_Parameters, lightmapOffset),
+    GX_SCHEMA_V2_DEF("lightmapScale", gX_RendererGFX_Model_Parameters, lightmapScale, 1.0),
+    GX_SCHEMA_V2_DEF("lightmapOffset", gX_RendererGFX_Model_Parameters, lightmapOffset, 0.0),
 
     // GLB water
     GX_SCHEMA_BOOL("hasWater",           gX_RendererGFX_Model_Parameters, hasWater),
@@ -572,19 +567,24 @@ static gX_SchemaField gfx_model_params_fields[] = {
     //opencode: 3D text label
     GX_SCHEMA_BOOL("textVisible",        gX_RendererGFX_Model_Parameters, textVisible),
     GX_SCHEMA_BOOL("textBillboard",      gX_RendererGFX_Model_Parameters, textBillboard),
-    GX_SCHEMA_STRING("textString",       gX_RendererGFX_Model_Parameters, textString),
-    GX_SCHEMA_STRING("textFontPath",     gX_RendererGFX_Model_Parameters, textFontPath),
+    GX_SCHEMA_STRING_EMPTY("textString",
+        gX_RendererGFX_Model_Parameters, textString),
+    GX_SCHEMA_STRING_EMPTY("textFontPath",
+        gX_RendererGFX_Model_Parameters, textFontPath),
     GX_SCHEMA_F32("textFontSize",        gX_RendererGFX_Model_Parameters, textFontSize),
     GX_SCHEMA_F32("textSpacing",         gX_RendererGFX_Model_Parameters, textSpacing),
     //ai: label placement is saved with model parameters and covered by parameter history copies.
-    GX_SCHEMA_V3("textOffset",           gX_RendererGFX_Model_Parameters, textOffset),
+    GX_SCHEMA_V3_DEF("textOffset", gX_RendererGFX_Model_Parameters,
+        textOffset, 0.0),
     //ai: persisted label styling/top attachment.
     GX_SCHEMA_BOOL("textAnchorTop",     gX_RendererGFX_Model_Parameters, textAnchorTop),
     GX_SCHEMA_F32("textGap",            gX_RendererGFX_Model_Parameters, textGap),
     GX_SCHEMA_V2("textWorldSize",       gX_RendererGFX_Model_Parameters, textWorldSize),
     GX_SCHEMA_BOOL("textFit",           gX_RendererGFX_Model_Parameters, textFit),
-    GX_SCHEMA_COLOR("textColor",        gX_RendererGFX_Model_Parameters, textColor),
-    GX_SCHEMA_COLOR("textShadowColor",  gX_RendererGFX_Model_Parameters, textShadowColor),
+    GX_SCHEMA_COLOR_DEF("textColor", gX_RendererGFX_Model_Parameters,
+        textColor, 255, 255, 255, 255),
+    GX_SCHEMA_COLOR_DEF("textShadowColor",
+        gX_RendererGFX_Model_Parameters, textShadowColor, 0, 0, 0, 0),
     GX_SCHEMA_F32("textShadowPixels",   gX_RendererGFX_Model_Parameters, textShadowPixels),
 
     //opencode: per-material override entries (sidecar-format data carried in
@@ -611,8 +611,10 @@ static gX_SchemaField gfx_model_fields[] = {
     //opencode: texture injection slots — 8 entries, each textureID[i] is an index
     //   into gfx->textures (-1 = none) and texturePurpose[i] is a gX_MaterialMapIndex.
     //   These were previously runtime-only and got lost on preset save.
-    GX_SCHEMA_ARRAY("textureID",      gX_RendererGFX_Model, textureID,      I32, gX_GFX_MODEL_TEXTURE_SLOTS),
-    GX_SCHEMA_ARRAY("texturePurpose", gX_RendererGFX_Model, texturePurpose, I32, gX_GFX_MODEL_TEXTURE_SLOTS),
+    GX_SCHEMA_ARRAY_DEF("textureID", gX_RendererGFX_Model, textureID,
+        I32, gX_GFX_MODEL_TEXTURE_SLOTS, -1),
+    GX_SCHEMA_ARRAY_DEF("texturePurpose", gX_RendererGFX_Model, texturePurpose,
+        I32, gX_GFX_MODEL_TEXTURE_SLOTS, -1),
 };
 
 // ---------------------------------------------------------------------------

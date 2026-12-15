@@ -370,7 +370,8 @@ def main():
                 run_editor(independent_preset, frames=30, save=saved_path)
                 saved_params = json.loads(
                     saved_path.read_text())["models"][0]["params"]
-                saved_in = saved_params.get("pathTangentsIn", [])
+                saved_in = saved_params.get("pathTangentsIn",
+                                            [0.0] * (3 * 8))
                 if (not saved_params.get("pathHandlesIndependent")
                         or len(saved_in) < 24
                         or any(abs(float(value)) > 1e-6 for value in saved_in)):

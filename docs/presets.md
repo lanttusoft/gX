@@ -23,6 +23,17 @@ The existing flat root is still accepted:
 
 The editor keeps writing this shape. Existing presets and tools remain valid.
 
+### Compact saves
+
+Preset saves omit fields whose runtime value equals the descriptor's declared
+default (for example zero transforms, white tints, empty label strings, zero
+path arrays and unset `-1` texture-slot arrays). This is opt-in per schema
+field (`hasDefault`); fields without a declared default are always written.
+Omitted defaults load as `GX_SCHEMA_MISSING_IGNORE`, keeping the initialized
+runtime value, and saving the loaded document again is a fixed point.
+Non-default authored values and file-derived emission resets are preserved;
+see `scripts/gfx_color_decode_check.py` for the compact fixed-point case.
+
 ## v2 (read format)
 
 ```json
