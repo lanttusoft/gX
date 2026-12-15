@@ -313,8 +313,9 @@ suppression list reversible through editor undo/redo. Suppression indices are
 source-definition positions, so re-exporting a reordered light list may target
 a different definition. Legacy presets with the older nested
 `models[].params.glbSuppressedLights` U32[8] bitmask migrate into this list on
-load. Sparse list entries are accepted: any entry equal to a source index
-suppresses it. Lean Release keeps imported lights runtime-only, omits the
+load when they fit the 16-entry bound; larger masks are rejected before the
+scene is cleared. Sparse list entries are accepted: any entry equal to a
+source index suppresses it. Lean Release keeps imported lights runtime-only, omits the
 promotion authoring path, and rejects presets containing either override form
 instead of silently duplicating the source. Deleting a promoted authored
 light leaves that source suppressed in the model's saved list; clear the set

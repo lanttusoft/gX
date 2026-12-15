@@ -540,6 +540,7 @@ def light_promotion_case(work):
     legacy_model.pop("glbSuppressedLights", None)
     legacy_model.setdefault("params", {})[
         "glbSuppressedLights"] = legacy_words
+    legacy_body.setdefault("models", []).insert(0, None)
     legacy.write_text(json.dumps(legacy_body))
     migrated = folder / "legacy_migrated.json"
     environment3 = audit.scene_env({
@@ -572,10 +573,32 @@ def light_promotion_case(work):
             f"{migrated_model.get('glbSuppressedLights')!r}")
     if "glbSuppressedLights" in migrated_model.get("params", {}):
         raise RuntimeError("legacy nested suppression was not removed on save")
+    overflow = folder / "legacy_overflow.json"
+    overflow_body = json.loads(json.dumps(legacy_body))
+    overflow_model = next(entry for entry in overflow_body["models"] if entry)
+    overflow_model["params"]["glbSuppressedLights"] = [
+        (1 << 17) - 1] + [0] * 7
+    overflow.write_text(json.dumps(overflow_body))
+    environment4 = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(overflow),
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result4 = audit.run_scene(
+        "--gfx", environment4, width=320, height=240, frames=8,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log4 = audit.strip_ansi(result4.stdout or "")
+    (folder / "legacy_overflow.log").write_text(log4)
+    if result4.returncode != 0:
+        raise RuntimeError(
+            f"legacy overflow rejection exited {result4.returncode}\n"
+            f"{log4[-3000:]}")
+    if "GFX_PRESET: legacy light overrides exceed capacity" not in log4:
+        raise RuntimeError(
+            f"legacy overflow was not rejected before load\n{log4[-3000:]}")
     return {'promoted_saved': True, 'stayed': True,
             'select_did_not_promote': True, 'source_suppressed': True,
             'unload_kept': True, 'reload_fixed_point': True,
-            'legacy_migrated': True}
+            'legacy_migrated': True, 'legacy_overflow_rejected': True}
 
 
 def light_promotion_wide_case(work):

@@ -344,6 +344,8 @@ int main(void) {
         self.assertIn("#ifdef GX_LEAN_RELEASE", self.schema)
         self.assertIn("source-light overrides unsupported", self.schema)
         for token in ("gfx_models_migrate_legacy_suppression",
+                      "gfx_models_validate_legacy_suppression",
+                      "gfx_saved_model_entry",
                       "legacyParams",
                       "json_object_object_get_ex(legacyParams,"):
             self.assertIn(token, self.schema)
@@ -359,6 +361,7 @@ int main(void) {
                       "gfx_light_edit_restore_authored",
                       "gfx_light_edit_restore_authored(watchNow,",
                       "gfx_light_edit_restore_authored(light,",
+                      "s_dragCurrentPosition",
                       "!s_draggingLight",
                       "gX_RendererGFX_Light_Remove(gfx, "
                       "(gX_U32)s_selLight);\n"
@@ -369,6 +372,12 @@ int main(void) {
                       "gfx_light_at(gfx, s_selLight));\n"
                       "        gfx_preset_headless_hooks(gfx);"):
             self.assertIn(token, editor)
+        light_h = (ROOT / "src/renderer/gfx/light.h").read_text()
+        light_c = (ROOT / "src/renderer/gfx/light.c").read_text()
+        self.assertIn("orbitAutoPaused", light_h)
+        self.assertIn("orbitAutoPaused", light_c)
+        self.assertIn("orbitAutoPaused = 1;", light_c)
+        self.assertIn("orbitAutoPaused = 0;", panel)
         self.assertIn("#ifndef GX_LEAN_RELEASE\nstatic gX_I1 "
                       "gfx_light_model_attached", light_c)
         self.assertNotIn("gfx_model_params_copy_keep_mask", editor)
@@ -391,6 +400,8 @@ int main(void) {
                       "legacy_migrated", "legacy.json",
                       "legacy nested suppression did not skip source 1",
                       "legacy nested suppression was not removed on save",
+                      "legacy_overflow_rejected",
+                      "legacy light overrides exceed capacity",
                       "sparse suppression mask did not skip source 1",
                       "glbSuppressedLights", "created=1 source=2",
                       "eligible=1",
@@ -405,11 +416,13 @@ int main(void) {
         self.assertIn("glbSuppressedLights", api)
         self.assertIn("Sparse list entries are accepted", api)
         self.assertIn("Legacy presets", api)
+        self.assertIn("larger masks are rejected", api)
         self.assertIn("gX_RendererGFX_Light_RestoreOwner", api)
         recipe = (ROOT / "docs/source_map_viewing.md").read_text()
         self.assertIn("Promote to authored light", recipe)
         self.assertIn("glbSuppressedLights", recipe)
         self.assertIn("legacy nested", recipe)
+        self.assertIn("larger masks are rejected", recipe)
         self.assertIn("Sparse list entries are accepted", recipe)
         self.assertIn("eligible=42 vacancies=32 shaderLimit=32 "
                       "created=32 source=49", recipe)

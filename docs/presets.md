@@ -39,8 +39,9 @@ model's `glbSuppressedLights` (16 entries, `-1` unused; omitted when all
 unused); ordinary saves include the light and model unload/reload preserves it
 without duplicating the source. Presets with the older nested
 `models[].params.glbSuppressedLights` U32[8] bitmask migrate into the list on
-load. Lean Release rejects presets containing either override form instead of
-silently duplicating the source.
+load when they fit the 16-entry bound; larger masks are rejected. Lean
+Release rejects presets containing either override form instead of silently
+duplicating the source.
 
 ## v2 (read format)
 

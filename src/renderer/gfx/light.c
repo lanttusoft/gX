@@ -49,6 +49,7 @@ gX_I32 gX_RendererGFX_Light_Init(gX_RendererGFX_Light *light) {
 #ifndef GX_LEAN_RELEASE
     light->sourceLightIndex = -1;
     light->sourceOwnerUid = 0;
+    light->orbitAutoPaused = 0;
 #endif
     light->dir = (gX_F32v3){1.0f,-1.0f,1.0f}; //opencode: sun shines from above, casts downward shadows
     //opencode: initialize pos to a visible default (was uninit, causing debug spheres at origin)
@@ -104,14 +105,25 @@ gX_I32 gX_RendererGFX_Light_Init(gX_RendererGFX_Light *light) {
 //   frame delta so window stalls do not teleport the light around its path.
 gX_I0 gX_RendererGFX_Light_Orbit_Update(gX_RendererGFX_Light *light,
     gX_F64 deltaTime) {
-    if (!light || !light->orbitEnabled || light->type != 1) return;
+    if (!light) return;
+#ifndef GX_LEAN_RELEASE
+    if (!light->orbitEnabled || light->type != 1 || !light->orbitPaused)
+        light->orbitAutoPaused = 0;
+#endif
+    if (!light->orbitEnabled || light->type != 1) return;
     if (light->pathMode == 1 && light->pathWaypointCount >= 2) {
+#ifndef GX_LEAN_RELEASE
+        gX_I1 wasPaused = light->orbitPaused;
+#endif
         gX_MotionPath_Waypoint_Update(light->pathWaypoints, light->pathTangents,
             light->pathTangentsIn, light->pathHandlesIndependent,
             &light->pathWaypointCount, gX_GFX_LIGHT_WAYPOINTS, light->orbitLoop,
             light->pathPingPong, light->pathSmooth, light->pathBezier,
             light->orbitSpeed, deltaTime, &light->orbitElapsed,
             &light->orbitPaused, &light->pos);
+#ifndef GX_LEAN_RELEASE
+        if (!wasPaused && light->orbitPaused) light->orbitAutoPaused = 1;
+#endif
     } else {
         if (!isfinite(light->orbitElapsed) || light->orbitElapsed < 0.0)
             light->orbitElapsed = 0.0;
@@ -125,6 +137,9 @@ gX_I0 gX_RendererGFX_Light_Orbit_Update(gX_RendererGFX_Light *light,
             if (light->orbitElapsed >= duration) {
                 light->orbitElapsed = duration;
                 light->orbitPaused = 1;
+#ifndef GX_LEAN_RELEASE
+                light->orbitAutoPaused = 1;
+#endif
             }
         }
         gX_F64 phase = isfinite(light->orbitPhase) ? light->orbitPhase : 0.0;

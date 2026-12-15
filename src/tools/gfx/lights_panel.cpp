@@ -351,6 +351,9 @@ static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light) {
         light->pathMode = mode;
         light->orbitElapsed = 0.0;
         light->orbitPaused = 0;
+#ifndef GX_LEAN_RELEASE
+        light->orbitAutoPaused = 0;
+#endif
         if (mode == 0) {
             gfx_light_orbit_capture_center(light);
         } else if (light->pathWaypointCount < 2) {
@@ -372,6 +375,9 @@ static gX_I0 gfx_light_orbit_panel(gX_RendererGFX_Light *light) {
     ImGui::BeginDisabled(!enabled);
     if (ImGui::Button(paused ? "Play##light_motion" : "Pause##light_motion")) {
         light->orbitPaused = paused ? 0 : 1;
+#ifndef GX_LEAN_RELEASE
+        light->orbitAutoPaused = 0;
+#endif
     }
     ImGui::SameLine();
     bool loop = light->orbitLoop != 0;

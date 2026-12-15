@@ -91,6 +91,10 @@ typedef struct gX_RendererGFX_Light {
     gX_F32      orbitSpeed;
     gX_F32      orbitPhase;
     gX_F64      orbitElapsed;
+#ifndef GX_LEAN_RELEASE
+    //ai: runtime marker: automatic one-shot pause is not authored history.
+    gX_I1       orbitAutoPaused;
+#endif
     //opencode: waypoint motion path — flat xyz triples for the F32 schema array.
     gX_I32      pathMode;          //opencode: 0=circle, 1=waypoints
     gX_I32      pathWaypointCount; //opencode: 2..gX_GFX_LIGHT_WAYPOINTS

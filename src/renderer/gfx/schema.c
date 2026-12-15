@@ -1249,6 +1249,23 @@ struct json_object *gX_RendererGFX_Preset_CameraToObj(const gX_Camera3D *Camera)
     return Object;
 }
 
+//[ai: reason="schema heap load skips JSON null model entries"]
+#ifndef GX_LEAN_RELEASE
+static struct json_object *gfx_saved_model_entry(struct json_object *Models,
+    size_t *SavedIndex)
+{
+    if (!Models || json_object_get_type(Models) != json_type_array
+        || !SavedIndex) return NULL;
+    size_t Count = json_object_array_length(Models);
+    while (*SavedIndex < Count) {
+        struct json_object *Entry =
+            json_object_array_get_idx(Models, (*SavedIndex)++);
+        if (Entry) return Entry;
+    }
+    return NULL;
+}
+#endif
+
 //[ai: reason="file-derived model emission is re-derived from the GLB instead of saved as authored"]
 #ifndef GX_LEAN_RELEASE
 static gX_I0 gfx_models_reset_derived_emission(gX_RendererGFX *gfx,
@@ -1265,7 +1282,7 @@ static gX_I0 gfx_models_reset_derived_emission(gX_RendererGFX *gfx,
         gX_RendererGFX_Model *Model =
             (gX_RendererGFX_Model *)gX_Heap_SeekPtr_Index(&gfx->models, Index);
         struct json_object *Entry =
-            json_object_array_get_idx(Models, SavedIndex++);
+            gfx_saved_model_entry(Models, &SavedIndex);
         if (!Model || !Entry || !Model->params.emissiveFromFile) continue;
         struct json_object *Params = NULL;
         if (!json_object_object_get_ex(Entry, "params", &Params)
@@ -1299,7 +1316,7 @@ static gX_I0 gfx_models_migrate_legacy_suppression(gX_RendererGFX *gfx,
         gX_RendererGFX_Model *Model =
             (gX_RendererGFX_Model *)gX_Heap_SeekPtr_Index(&gfx->models, Index);
         struct json_object *Entry =
-            json_object_array_get_idx(Models, SavedIndex++);
+            gfx_saved_model_entry(Models, &SavedIndex);
         if (!Model || !Entry) continue;
         struct json_object *Params = NULL;
         struct json_object *Legacy = NULL;
@@ -1343,6 +1360,72 @@ static gX_I0 gfx_models_migrate_legacy_suppression(gX_RendererGFX *gfx,
             }
         }
     }
+}
+
+static gX_I1 gfx_suppression_seen_add(gX_I32 *Seen, gX_U32 *Count,
+    gX_I32 Source)
+{
+    for (gX_U32 i = 0; i < *Count; i++)
+        if (Seen[i] == Source) return 1;
+    if (*Count >= gX_GFX_MODEL_SUPPRESSED_LIGHTS) return 0;
+    Seen[(*Count)++] = Source;
+    return 1;
+}
+
+//[ai: reason="reject unrepresentable legacy masks before clearing the live scene"]
+static gX_I1 gfx_models_validate_legacy_suppression(struct json_object *Root)
+{
+    struct json_object *Models = NULL;
+    if (!Root || !json_object_object_get_ex(Root, "models", &Models)
+        || !Models || json_object_get_type(Models) != json_type_array)
+        return 1;
+    size_t Count = json_object_array_length(Models);
+    for (size_t mi = 0; mi < Count; mi++) {
+        struct json_object *Entry = json_object_array_get_idx(Models, mi);
+        if (!Entry || json_object_get_type(Entry) != json_type_object)
+            continue;
+        struct json_object *Params = NULL;
+        struct json_object *Legacy = NULL;
+        if (!json_object_object_get_ex(Entry, "params", &Params)
+            || !Params
+            || !json_object_object_get_ex(Params,
+                "glbSuppressedLights", &Legacy)
+            || !Legacy || json_object_get_type(Legacy) != json_type_array)
+            continue;
+        gX_I32 Seen[gX_GFX_MODEL_SUPPRESSED_LIGHTS];
+        gX_U32 SeenCount = 0;
+        struct json_object *Current = NULL;
+        if (json_object_object_get_ex(Entry, "glbSuppressedLights", &Current)
+            && Current && json_object_get_type(Current) == json_type_array) {
+            size_t CurrentCount = json_object_array_length(Current);
+            if (CurrentCount > gX_GFX_MODEL_SUPPRESSED_LIGHTS)
+                CurrentCount = gX_GFX_MODEL_SUPPRESSED_LIGHTS;
+            for (size_t ci = 0; ci < CurrentCount; ci++) {
+                struct json_object *Item =
+                    json_object_array_get_idx(Current, ci);
+                if (!Item) continue;
+                gX_I32 Source = (gX_I32)json_object_get_int64(Item);
+                if (Source < 0) continue;
+                if (!gfx_suppression_seen_add(Seen, &SeenCount, Source))
+                    return 0;
+            }
+        }
+        gX_U32 Words = (gX_U32)json_object_array_length(Legacy);
+        if (Words > 8) Words = 8;
+        for (gX_U32 wi = 0; wi < Words; wi++) {
+            struct json_object *WordObj =
+                json_object_array_get_idx(Legacy, wi);
+            if (!WordObj) continue;
+            gX_U32 Word = (gX_U32)json_object_get_int64(WordObj);
+            for (gX_U32 bit = 0; bit < 32; bit++) {
+                if (!(Word & (1u << bit))) continue;
+                gX_I32 Source = (gX_I32)(wi * 32 + bit);
+                if (!gfx_suppression_seen_add(Seen, &SeenCount, Source))
+                    return 0;
+            }
+        }
+    }
+    return 1;
 }
 #endif
 
@@ -1784,6 +1867,14 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
                 return 1;
             }
         }
+    }
+#endif
+#ifndef GX_LEAN_RELEASE
+    if (!gfx_models_validate_legacy_suppression(body)) {
+        gX_TraceLog_GFX(gX_LOG_ERROR,
+            "GFX_PRESET: legacy light overrides exceed capacity");
+        json_object_put(root);
+        return 1;
     }
 #endif
     gX_I8 assetRoot[1024] = {0};

@@ -320,6 +320,9 @@ static gX_I1 s_dragMoved = 0;
 static gX_I32 s_dragMode = gX_GFX_EDITOR_DRAG_PLANE;
 static gX_I32 s_dragAxis = -1;
 static gX_F32v3 s_dragStartPosition;
+#ifndef GX_LEAN_RELEASE
+static gX_F32v3 s_dragCurrentPosition;
+#endif
 static gX_F32v3 s_dragStartRotation;
 static gX_F32v3 s_dragStartScale;
 static gX_F32v3 s_dragStartHit;
@@ -3623,7 +3626,6 @@ static gX_I0 gfx_light_history_observe(gX_I32 index, gX_RendererGFX_Light *light
         gX_GFX_Light_Edit_State before = s_lightHistoryCurrent;
         before.pos = current.pos;
         if (memcmp(&current, &before, sizeof(current)) != 0) {
-            s_lightHistoryCurrent.pos = current.pos;
             gfx_light_history_push(s_lightUndo, &s_lightUndoCount,
                 &s_lightHistoryCurrent);
             memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
@@ -3637,10 +3639,9 @@ static gX_I0 gfx_light_history_observe(gX_I32 index, gX_RendererGFX_Light *light
     if (s_lightOrbitDriving) {
         gX_GFX_Light_Edit_State before = s_lightHistoryCurrent;
         before.pos = current.pos;
-        before.orbitPaused = current.orbitPaused;
+        if (light->orbitAutoPaused)
+            before.orbitPaused = current.orbitPaused;
         if (memcmp(&current, &before, sizeof(current)) != 0) {
-            s_lightHistoryCurrent.pos = current.pos;
-            s_lightHistoryCurrent.orbitPaused = current.orbitPaused;
             gfx_light_history_push(s_lightUndo, &s_lightUndoCount,
                 &s_lightHistoryCurrent);
             s_lightRedoCount = 0;
@@ -5449,6 +5450,9 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
             s_dragMoved = 0;
             s_dragLight = -1;
         } else if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+#ifndef GX_LEAN_RELEASE
+            light->pos = s_dragCurrentPosition;
+#endif
             if (!io.WantTextInput) {
                 gX_Ray ray = gX_Mouse_GetRay(gameMouse, camera.camera3D);
                 if (s_dragMode == gX_GFX_EDITOR_DRAG_AXIS) {
@@ -5501,7 +5505,13 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                     }
                 }
             }
+#ifndef GX_LEAN_RELEASE
+            s_dragCurrentPosition = light->pos;
+#endif
         } else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+#ifndef GX_LEAN_RELEASE
+            light->pos = s_dragCurrentPosition;
+#endif
             gX_I1 movedPosition = 1;
 #ifndef GX_LEAN_RELEASE
             movedPosition = memcmp(&light->pos, &s_dragStartPosition,
@@ -5802,6 +5812,9 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
         gX_TraceLog(gX_LOG_INFO, "GfxEd: picked light %d at distance %.2f",
             pickedLight, lightDistance);
         s_dragStartPosition = light->pos;
+#ifndef GX_LEAN_RELEASE
+        s_dragCurrentPosition = s_dragStartPosition;
+#endif
         s_dragStartMouseX = mouse.x;
         s_dragStartMouseY = mouse.y;
         s_dragLight = pickedLight;

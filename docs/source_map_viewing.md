@@ -88,7 +88,8 @@ GLB: skipped 10 point/spot lights over the 32-slot upload budget
    clears its model owner and appends the replaced source index to the model's
    `glbSuppressedLights` list (16 I32 entries, `-1` unused; compact-omitted
    while all `-1`; legacy nested `params.glbSuppressedLights` bitmasks
-   migrate on load). The edited light stops following model TRS, is saved in
+   migrate on load within that bound, and larger masks are rejected). The
+   edited light stops following model TRS, is saved in
    `lights`, survives model unload, and the replaced source definition is
    skipped on reload so it does not duplicate. Promotion fails without
    clearing ownership when the list is full or the model has no live source
