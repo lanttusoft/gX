@@ -342,6 +342,100 @@ static gX_I1 glb_material_referenced(const cgltf_data *Data, gX_I32 Material)
     return 0;
 }
 
+//[ai: reason="an opt-in environment sun requires unique equivalent directionals"]
+static gX_I0 glb_apply_environment_sun(const cgltf_data *data,
+    gX_RendererGFX *gfx, gX_RendererGFX_Model *model,
+    gX_RendererGFX_GLB_Data *glb)
+{
+    gX_I32 DirectionalCount = 0;
+    gX_I32 ValidCount = 0;
+    gX_I32 DistinctCount = 0;
+    gX_F32v3 Direction = {0.0f, 0.0f, -1.0f};
+    gX_F32v3 Color = {1.0f, 1.0f, 1.0f};
+    gX_F32 Intensity = 0.0f;
+    for (cgltf_size li = 0; li < data->lights_count; li++) {
+        cgltf_light *cl = &data->lights[li];
+        if (cl->type != cgltf_light_type_directional) continue;
+        DirectionalCount++;
+        cgltf_node *node = NULL;
+        for (cgltf_size ni = 0; ni < data->nodes_count; ni++) {
+            if (data->nodes[ni].light == cl) {
+                node = &data->nodes[ni];
+                break;
+            }
+        }
+        if (!node) continue;
+        cgltf_float world[16];
+        cgltf_node_transform_world(node, world);
+        gX_F32v3 Dir = {-world[8], -world[9], -world[10]};
+        gX_F32 Len = sqrtf(Dir.x * Dir.x + Dir.y * Dir.y + Dir.z * Dir.z);
+        if (!isfinite(Len) || Len < 1e-6f) continue;
+        Dir.x /= Len;
+        Dir.y /= Len;
+        Dir.z /= Len;
+        if (fabsf(Dir.x) < 1e-8f) Dir.x = 0.0f;
+        if (fabsf(Dir.y) < 1e-8f) Dir.y = 0.0f;
+        if (fabsf(Dir.z) < 1e-8f) Dir.z = 0.0f;
+        if (!isfinite(cl->intensity) || cl->intensity < 0.0f
+            || !isfinite(cl->color[0]) || !isfinite(cl->color[1])
+            || !isfinite(cl->color[2])) continue;
+        gX_F32 Red = cl->color[0] < 0.0f ? 0.0f
+            : (cl->color[0] > 1.0f ? 1.0f : cl->color[0]);
+        gX_F32 Green = cl->color[1] < 0.0f ? 0.0f
+            : (cl->color[1] > 1.0f ? 1.0f : cl->color[1]);
+        gX_F32 Blue = cl->color[2] < 0.0f ? 0.0f
+            : (cl->color[2] > 1.0f ? 1.0f : cl->color[2]);
+        if (ValidCount == 0) {
+            Direction = Dir;
+            Color = (gX_F32v3){Red, Green, Blue};
+            Intensity = cl->intensity;
+            ValidCount = 1;
+            continue;
+        }
+        ValidCount++;
+        gX_F32 Dot = Direction.x * Dir.x + Direction.y * Dir.y
+            + Direction.z * Dir.z;
+        gX_F32 ColorDelta = fabsf(Color.x - Red)
+            + fabsf(Color.y - Green) + fabsf(Color.z - Blue);
+        gX_F32 IntensityTolerance = 0.001f * fmaxf(1.0f, Intensity);
+        if (Dot < 0.9995f || ColorDelta > 0.003f
+            || fabsf(Intensity - cl->intensity) > IntensityTolerance)
+            DistinctCount++;
+    }
+    if (ValidCount == 0) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "GLB: environment sun requested but no usable directional light; scene sun kept");
+        return;
+    }
+    if (DistinctCount > 0 || ValidCount != DirectionalCount) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "GLB: environment sun ambiguous across %d directional lights; scene sun kept",
+            DirectionalCount);
+        return;
+    }
+    glb->savedSunDir = gfx->sun.dir;
+    glb->savedSunColor = gfx->sun.color;
+    glb->savedSunDiffuseTint = gfx->sun.diffuseTint;
+    glb->savedSunSpecularTint = gfx->sun.specularTint;
+    glb->savedSunBrightness = gfx->sun.brightness;
+    glb->savedSunOwnerUid = gfx->sun.ownerUid;
+    glb->sunApplied = 1;
+    gfx->sun.ownerUid = model->uid;
+    gfx->sun.dir = Direction;
+    gfx->sun.color = (gX_Color){
+        (gX_U8)(Color.x * 255.0f + 0.5f),
+        (gX_U8)(Color.y * 255.0f + 0.5f),
+        (gX_U8)(Color.z * 255.0f + 0.5f), 255};
+    gfx->sun.diffuseTint = gfx->sun.color;
+    gfx->sun.specularTint = gfx->sun.color;
+    gfx->sun.brightness = Intensity / 100.0f;
+    gX_TraceLog(gX_LOG_INFO,
+        "GLB: environment sun applied from %d equivalent directionals dir=(%.3f,%.3f,%.3f) color=(%u,%u,%u) brightness=%.2f",
+        ValidCount, Direction.x, Direction.y, Direction.z,
+        gfx->sun.color.r, gfx->sun.color.g, gfx->sun.color.b,
+        gfx->sun.brightness);
+}
+
 //[ai: reason="map-scale GLB metadata uses full-source tables and bounded light tracking"]
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     if (!path || !gfx || !model) return;
@@ -618,6 +712,9 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         copy_extras(gn->extras, sizeof(gn->extras), &cn->extras);
     }
 
+    if (model->params.glbEnvironmentSun)
+        glb_apply_environment_sun(data, gfx, model, glb);
+
     // ==================================================================
     // Extract lights (KHR_lights_punctual)
     // ==================================================================
@@ -728,7 +825,9 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
             data->lights_count);
         if (SkippedDirectionals > 0)
             gX_TraceLog(gX_LOG_WARNING,
-                "GLB: skipped %d directional lights; scene sun owns directional shading",
+                model->params.glbEnvironmentSun
+                    ? "GLB: skipped %d directional lights from local light slots"
+                    : "GLB: skipped %d directional lights; scene sun owns directional shading",
                 SkippedDirectionals);
         if (SkippedBudget > 0)
             gX_TraceLog(gX_LOG_WARNING,

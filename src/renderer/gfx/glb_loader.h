@@ -164,6 +164,14 @@ typedef struct gX_RendererGFX_GLB_Data {
     gX_RendererGFX_GLB_Animation animations[GX_GLB_MAX_ANIMS];
     gX_I32 lightCount; // number of GFX lights created for this GLB
     gX_I32 *lightIndices; // heap indices of created lights — removed on Model_Unload
+    //[ai: reason="model-owned environment sun restores the prior scene sun on unload"]
+    gX_I1  sunApplied;
+    gX_F32v3 savedSunDir;
+    gX_Color savedSunColor;
+    gX_Color savedSunDiffuseTint;
+    gX_Color savedSunSpecularTint;
+    gX_F32 savedSunBrightness;
+    gX_U32 savedSunOwnerUid;
     gX_I1  hasBlendedMaterials; // quick check: any material needs blending
 } gX_RendererGFX_GLB_Data;
 

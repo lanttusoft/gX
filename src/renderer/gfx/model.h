@@ -171,6 +171,8 @@ typedef struct gX_RendererGFX_Model_Parameters {
     //ai: GX-I112 C1 — opt-in sRGB decode for glTF base-color/emissive maps.
     //    Data maps (normal/height/ORM/AO) remain raw. Default off for presets.
     gX_I1   gltfColorDecode;
+    //[ai: reason="opt in to a unique/equivalent GLB directional environment sun"]
+    gX_I1   glbEnvironmentSun;
     //ai: per-model surface controls for imported/one-sided assets.
     gX_I1   doubleSided;
     gX_I1   flipNormals;

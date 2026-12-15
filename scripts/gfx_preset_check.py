@@ -176,6 +176,7 @@ def make_schema_probe():
     })
     probe["models"][0]["useTextures"] = False
     probe["models"][0]["params"].update({
+        "glbEnvironmentSun": True,
         "emissiveMaterial": "roundtrip_probe_material",
         "glossMapID": -1,
         "excludeFromPlanarCapture": True,

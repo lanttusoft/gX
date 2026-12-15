@@ -189,11 +189,19 @@ int main(void) {
                       "cgltf_validate(data)",
                       "l->ownerUid = model->uid;",
                       "skipped %d directional lights",
-                      "skipped %d point/spot lights over the %d-slot upload budget"):
+                      "skipped %d point/spot lights over the %d-slot upload budget",
+                      "glb_apply_environment_sun(data, gfx, model, glb)",
+                      "environment sun ambiguous across %d directional lights",
+                      "environment sun applied from %d equivalent directionals"):
             self.assertIn(token, self.glb_loader)
+        self.assertIn("glbEnvironmentSun", self.schema)
+        self.assertIn("model->params.glbEnvironmentSun = false;", self.model)
+        self.assertIn("glbEnvironmentSun", self.editor)
         self.assertIn("ownerUid != model->uid", self.model)
         self.assertIn("model->loadedPath[0]", self.model)
         self.assertIn("gX_I32 Removed = 0;", self.model)
+        self.assertIn("savedSunDir", self.model)
+        self.assertIn("restored scene sun", self.model)
         self.assertIn("gfx_authored_lights_to_obj", self.schema)
         self.assertIn("Light->ownerUid != 0", self.schema)
         self.assertIn("GX_GFX_PRESET_SAVE_FRAME", self.editor)
@@ -203,9 +211,14 @@ int main(void) {
         self.assertNotIn(
             "li < model->glbData->lightCount && li < 8", self.model)
         for token in ("map_metadata_case", "map_cycle_case",
+                      "environment_sun_ambiguous_case",
                       "map_padding_nodes", "map_light_count",
-                      "map_directional_count", "map_cycle_nodes",
-                      "owned_unused_175", "GLB: light 39 'map_light_39'",
+                      "map_directional_count", "map_directional_mixed",
+                      "map_cycle_nodes", "owned_unused_175",
+                      "GLB: light 39 'map_light_39'",
+                      "GLB: environment sun applied",
+                      "environment sun ambiguous",
+                      "GLB: restored scene sun for",
                       "GFX_GLB_OWNER_TEST: PASS"):
             self.assertIn(token, self.color_gate)
 

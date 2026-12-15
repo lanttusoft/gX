@@ -124,7 +124,8 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
             surface_case=None, surface_uniform=False, albedo_pattern=False,
             large_material_count=0, albedo_gray=None, factor_panel_colors=None,
             external_image_uri=None, map_padding_nodes=0, map_light_count=0,
-            map_directional_count=0, map_cycle_nodes=0):
+            map_directional_count=0, map_cycle_nodes=0,
+            map_directional_mixed=False):
     binary = bytearray()
     views, accessors, primitives, images = [], [], [], []
 
@@ -285,7 +286,8 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
             doc['extensions']['KHR_lights_punctual']['lights'].append({
                 'name': 'map_dir_%02d' % index,
                 'type': 'directional',
-                'color': [1.0, 1.0, 1.0],
+                'color': ([1.0, 1.0, 1.0] if index == 0
+                          or not map_directional_mixed else [0.5, 1.0, 1.0]),
                 'intensity': 100.0,
             })
     #ai: disconnected non-mesh cycle escapes the native mesh-only traversal.

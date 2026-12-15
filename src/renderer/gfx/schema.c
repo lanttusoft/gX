@@ -444,6 +444,9 @@ static gX_SchemaField gfx_model_params_fields[] = {
         lightingModel, -1),
     //ai: GX-I112 C1 — opt-in glTF color decode; absent in legacy presets = off.
     GX_SCHEMA_BOOL_DEF("gltfColorDecode", gX_RendererGFX_Model_Parameters, gltfColorDecode, 0),
+    //[ai: reason="opt in to a unique/equivalent GLB directional environment sun"]
+    GX_SCHEMA_BOOL_DEF("glbEnvironmentSun", gX_RendererGFX_Model_Parameters,
+        glbEnvironmentSun, 0),
     GX_SCHEMA_BOOL_DEF("doubleSided", gX_RendererGFX_Model_Parameters, doubleSided, 0),
     GX_SCHEMA_BOOL_DEF("flipNormals", gX_RendererGFX_Model_Parameters, flipNormals, 0),
 

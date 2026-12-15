@@ -272,6 +272,14 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx) {
         s_textDisabled(
             "Decode glTF base-color and emissive maps from sRGB after reload; "
             "normal, height, ORM and AO maps stay raw data.");
+        gX_I1 glbEnvironmentSun = model->params.glbEnvironmentSun ? 1 : 0;
+        if (ImGui::Checkbox("glTF environment sun", (bool *)&glbEnvironmentSun)) {
+            model->params.glbEnvironmentSun = glbEnvironmentSun ? 1 : 0;
+            s_modelReload(gfx, model);
+        }
+        s_textDisabled(
+            "Use one unique/equivalent GLB directional light as scene sun on "
+            "reload; ambiguous directionals keep the authored sun.");
         gX_I1 alphaTest = model->params.enableAlphaTest ? 1 : 0;
         if (ImGui::Checkbox("alpha test", (bool *)&alphaTest)) model->params.enableAlphaTest = alphaTest ? 1 : 0;
         ImGui::DragFloat("alpha cutoff", &model->params.alphaCutoff, 0.01f, 0.0f, 1.0f);

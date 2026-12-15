@@ -79,7 +79,7 @@ def map_metadata_case(work):
     preset['models'] = [{
         'path': str(model),
         'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
-                   'textVisible': False},
+                   'textVisible': False, 'glbEnvironmentSun': True},
     }]
     preset['camera'] = {
         'position': [0, 0, -8],
@@ -117,9 +117,12 @@ def map_metadata_case(work):
             r"GLB: light budget eligible=40 vacancies=(\d+) "
             r"shaderLimit=(\d+) created=(\d+) source=42"),
         'directional_policy': (
-            "GLB: skipped 2 directional lights; "
-            "scene sun owns directional shading"),
+            "GLB: skipped 2 directional lights from local light slots"),
+        'environment_sun': (
+            "GLB: environment sun applied from 2 equivalent directionals "
+            "dir=(0.000,0.000,-1.000) color=(255,255,255) brightness=1.00"),
         'owner_policy': "GFX_GLB_OWNER_TEST: PASS",
+        'sun_restore': "GLB: restored scene sun for",
     }
     missing = []
     budget = None
@@ -154,7 +157,45 @@ def map_metadata_case(work):
             f"{body.get('lights')!r}")
     return {'materials': 176, 'nodes': 343, 'lights': 42,
             'created': created, 'directionals_skipped': 2,
-            'saved_lights': 0}
+            'environment_sun': True, 'saved_lights': 0}
+
+
+def environment_sun_ambiguous_case(work):
+    folder = work / "environment_sun_ambiguous"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "ambiguous.glb"
+    fixture(model, map_directional_count=2, map_directional_mixed=True)
+    preset = label_fixture()
+    preset['models'] = [{
+        'path': str(model),
+        'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                   'textVisible': False, 'glbEnvironmentSun': True},
+    }]
+    preset['camera'] = {
+        'position': [0, 0, -8], 'target': [0, 0, 0],
+        'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+    }
+    source = folder / "input.json"
+    source.write_text(json.dumps(preset))
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=10, fps=None,
+        timeout=60, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (folder / "renderer.log").write_text(log)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"ambiguous environment sun fixture exited {result.returncode}\n"
+            f"{log[-3000:]}")
+    message = ("GLB: environment sun ambiguous across 2 directional lights; "
+               "scene sun kept")
+    if message not in log or "environment sun applied" in log:
+        raise RuntimeError(
+            f"ambiguous environment sun was not rejected\n{log[-3000:]}")
+    return {'ambiguous_kept': True}
 
 
 def map_cycle_case(work):
@@ -352,6 +393,7 @@ def main():
         srgb_mips = srgb_mip_probe(work)
         confinement = confinement_case(work)
         map_metadata = map_metadata_case(work)
+        environment_sun_ambiguous = environment_sun_ambiguous_case(work)
         map_cycle = map_cycle_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
@@ -395,6 +437,7 @@ def main():
         "confinement_symlink": bool(confinement) and
             "GLTF_CONFINEMENT" in confinement[2],
         "map_metadata": map_metadata,
+        "environment_sun_ambiguous": environment_sun_ambiguous,
         "map_cycle": map_cycle,
     }
     OUT.mkdir(parents=True, exist_ok=True)

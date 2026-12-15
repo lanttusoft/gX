@@ -852,6 +852,7 @@ gX_I32 gX_RendererGFX_Model_Init(gX_RendererGFX_Model *model, const gX_I8 *path)
     model->lightingModelWarned = false;
     //ai: GX-I112 C1 is opt-in; legacy imports keep their raw-code samples.
     model->params.gltfColorDecode = false;
+    model->params.glbEnvironmentSun = false;
     //ai: per-model surface controls stay off for legacy presets.
     model->params.doubleSided = false;
     model->params.flipNormals = false;
@@ -1632,6 +1633,18 @@ gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *mo
     //opencode: free GLB post-parse data + remove GLB-created lights (heap + shadow
     //   FBOs) — previously lights leaked on model removal/reload
     if (model->glbData) {
+        if (model->glbData->sunApplied
+            && gfx->sun.ownerUid == model->uid) {
+            gfx->sun.dir = model->glbData->savedSunDir;
+            gfx->sun.color = model->glbData->savedSunColor;
+            gfx->sun.diffuseTint = model->glbData->savedSunDiffuseTint;
+            gfx->sun.specularTint = model->glbData->savedSunSpecularTint;
+            gfx->sun.brightness = model->glbData->savedSunBrightness;
+            gfx->sun.ownerUid = model->glbData->savedSunOwnerUid;
+            gX_TraceLog(gX_LOG_INFO,
+                "GLB: restored scene sun for %s",
+                model->loadedPath[0] ? model->loadedPath : model->path);
+        }
         gX_I32 Removed = 0;
         gX_I32 Kept = 0;
         for (gX_I32 li = 0; li < model->glbData->lightCount; li++) {
