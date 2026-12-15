@@ -261,13 +261,17 @@ this source beta.
 
 ## renderer
 
-<!-- //ai: alpha routing and emission resolution are independent of the rich-material cache. -->
-GLB loading retains compact full-source alpha mode/cutoff/opacity arrays.
-`gX_RendererGFX_GLB_Free` releases these with model metadata. MASK uploads
-reset per primitive; authored model alpha-test settings retain precedence.
-BLEND routing includes materials beyond the rich metadata cache. Cached
-legacy water/transmission opacity remains unchanged. Uncached file emission
-uses native material RGB; uncached emissive-strength extensions remain limited.
+<!-- [ai: reason="map-scale GLB metadata keeps full source materials, nodes and bounded lights"] -->
+GLB loading retains the full source material and node tables plus compact
+full-source alpha mode/cutoff/opacity arrays. `gX_RendererGFX_GLB_Free`
+releases these with model metadata. MASK uploads reset per primitive; authored
+model alpha-test settings retain precedence. BLEND routing covers all source
+materials. Legacy water/transmission opacity remains unchanged. File emission
+uses per-material metadata when present and falls back to native material RGB.
+`KHR_lights_punctual` lights resolve transforms from the full node table and
+are tracked for model unload. Light creation is capped at the 64-entry
+shade-light list; the default uniform shader uploads the first 32 lights (64
+in the `GX_COMPUTE` SSBO build), with a warning when the cap truncates.
 
 <!-- //ai: independent opt-in visible cubemap background. -->
 Sky parameter `visibleImageSky` defaults false. With `ENABLE_SKYBOX` and a

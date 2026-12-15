@@ -240,6 +240,69 @@ def check_freshness(root):
           "SSR=current/stale")
 
 
+#ai: fog/volume-fog preset fields round-trip, including the enabled toggle.
+def check_preset_roundtrip(root):
+    source = root / "roundtrip_source.json"
+    saved = root / "roundtrip_saved.json"
+    make_fixture(source, density=0.003, color=(255, 255, 255, 255),
+                 match_scene=True)
+    fixture = json.loads(source.read_text())
+    fixture["state"]["ENABLE_FOG"] = True
+    fixture["fog"].update({
+        "near": 5.0, "far": 100.0, "matchVoidColor": True,
+        "color": [200, 200, 255, 255],
+        "heightDensity": 0.0, "heightBase": 0.0,
+    })
+    fixture["fogVolume"].update({
+        "density": 0.003, "heightFalloff": 1.2, "scattering": 1.0,
+        "hgAsymmetry": 0.85, "color": [255, 255, 255, 255],
+        "matchSceneFog": True,
+    })
+    source.write_text(json.dumps(fixture, indent=2) + "\n")
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_GFX_PRESET_SAVE": str(saved),
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene(
+            "--gfx", environment, width=320, height=240, frames=4, fps=None,
+            timeout=120, check=False, extra_args=("--gfx-editor",))
+    if result.returncode != 0 or not saved.is_file():
+        raise RuntimeError(
+            f"fog preset round-trip failed (exit {result.returncode})\n"
+            f"{audit.strip_ansi(result.stdout or '')[-3000:]}")
+    document = json.loads(saved.read_text())
+    body = document.get("body", document)
+    state = body.get("state", {})
+    if not state.get("ENABLE_VOLUME_FOG") or not state.get("ENABLE_FOG"):
+        raise RuntimeError(
+            "fog preset round-trip lost fog enables: "
+            f"ENABLE_FOG={state.get('ENABLE_FOG')!r} "
+            f"ENABLE_VOLUME_FOG={state.get('ENABLE_VOLUME_FOG')!r}")
+    volume = body.get("fogVolume", {})
+    expected_volume = fixture["fogVolume"]
+    for key, value in expected_volume.items():
+        actual = volume.get(key)
+        if isinstance(value, bool):
+            if actual != value:
+                raise RuntimeError(
+                    f"fog preset round-trip changed fogVolume.{key}: "
+                    f"{value!r} -> {actual!r}")
+        elif isinstance(value, list):
+            if (not isinstance(actual, list) or len(actual) != len(value)
+                    or any(abs(float(a) - float(b)) > 1e-5
+                           for a, b in zip(actual, value))):
+                raise RuntimeError(
+                    f"fog preset round-trip changed fogVolume.{key}: "
+                    f"{value!r} -> {actual!r}")
+        elif abs(float(actual) - float(value)) > 1e-5:
+            raise RuntimeError(
+                f"fog preset round-trip changed fogVolume.{key}: "
+                f"{value!r} -> {actual!r}")
+    return {"ENABLE_VOLUME_FOG": True, "fogVolume": volume}
+
+
 #ai: GX-I135 — dump the native main fog map for a translated-camera A/B.
 def capture_fog_map(root, name, preset):
     directory = root / name
@@ -324,6 +387,7 @@ def main():
                     f"changed={map_changed:.4f}")
 
             check_freshness(root)
+            check_preset_roundtrip(root)
 
             for name, log in (("on", on_log), ("red", red_log)):
                 if ("FOG: gen linear" not in log
@@ -364,6 +428,7 @@ def main():
             print(f"  match scene fog: match={match_arm}, no_match={no_match_arm}")
             print(f"  translation invariance: mean={map_mean:.6f}, "
                   f"max={map_max:.6f}, changed={map_changed:.4f}")
+            print("  preset round-trip: ENABLE_FOG/ENABLE_VOLUME_FOG/fogVolume preserved")
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"FOG_VOLUME_CHECK: FAIL: {error}", file=sys.stderr)
         return 1

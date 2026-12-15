@@ -69,6 +69,62 @@ def confinement_case(work):
     return safe_log, lexical_log, symlink_log
 
 
+def map_metadata_case(work):
+    folder = work / "map_metadata"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "map_metadata.glb"
+    fixture(model, large_material_count=176, map_padding_nodes=300,
+            map_light_count=40)
+    preset = label_fixture()
+    preset['models'] = [{
+        'path': str(model),
+        'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                   'textVisible': False},
+    }]
+    preset['camera'] = {
+        'position': [0, 0, -8],
+        'target': [0, 0, 0],
+        'up': [0, 1, 0],
+        'fovy': 45,
+        'projection': 0,
+    }
+    source = folder / "input.json"
+    source.write_text(json.dumps(preset))
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=12, fps=None,
+        timeout=120, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (folder / "renderer.log").write_text(log)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"map metadata fixture exited {result.returncode}\n"
+            f"{log[-3000:]}")
+    checks = {
+        'summary': "176 materials, 341 nodes, 40 lights",
+        'last_material': "GLB: mat='owned_unused_175'",
+        'last_light': (
+            "GLB: light 39 'map_light_39' type=1 "
+            "pos=(49.0,39.5,-69.0)"),
+        'light_policy': re.compile(
+            r"GLB: lights created=40 shaderLimit=(?:32|64) source=40"),
+    }
+    missing = []
+    for name, expected in checks.items():
+        if name == 'light_policy':
+            if not expected.search(log):
+                missing.append(name)
+        elif expected not in log:
+            missing.append(name)
+    if missing:
+        raise RuntimeError(
+            f"map metadata fixture missing {missing}\n{log[-3000:]}")
+    return {'materials': 176, 'nodes': 341, 'lights': 40}
+
+
 def srgb_mip_probe(work):
     #ai: GX-I108 — an odd 7x5 RGBA source must produce three real levels, not
     #    an immutable one-level allocation advertised as a full chain.
@@ -227,6 +283,7 @@ def main():
             factor_model, False, "factor", "factor", work)
         srgb_mips = srgb_mip_probe(work)
         confinement = confinement_case(work)
+        map_metadata = map_metadata_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
     color_mean = float(color_delta.mean())
@@ -268,6 +325,7 @@ def main():
             "GLTF_CONFINEMENT" in confinement[1],
         "confinement_symlink": bool(confinement) and
             "GLTF_CONFINEMENT" in confinement[2],
+        "map_metadata": map_metadata,
     }
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "report.json").write_text(

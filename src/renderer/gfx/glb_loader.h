@@ -29,8 +29,6 @@
 
 #include "../../common/types.h"
 
-#define GX_GLB_MAX_MATERIALS 32
-#define GX_GLB_MAX_NODES     256
 #define GX_GLB_MAX_ANIMS     16
 #define GX_GLB_EXTRAS_LEN    1024
 
@@ -150,22 +148,22 @@ typedef struct gX_RendererGFX_GLB_Animation {
 
 typedef struct gX_RendererGFX_GLB_Data {
     gX_I32 materialCount;
-    //ai: source count allows debug selectors to address materials outside the metadata cache.
+    //[ai: reason="map-scale GLB metadata tables follow the full source counts"]
+    //ai: source count allows debug selectors to address materials in the full table.
     gX_I32 sourceMaterialCount;
-    //ai: compact full-source alpha routing is independent of the bounded rich-material cache.
     gX_I32 *alphaModes;
     gX_F32 *alphaCutoffs;
     gX_F32 *blendOpacities;
     //ai: opt-in COLOR_1 VBOs are indexed by the native node/primitive traversal.
     gX_U32 *terrainMaskBuffers;
     gX_I32 terrainMaskCount;
-    gX_RendererGFX_GLB_Material materials[GX_GLB_MAX_MATERIALS];
+    gX_RendererGFX_GLB_Material *materials;
     gX_I32 nodeCount;
-    gX_RendererGFX_GLB_Node nodes[GX_GLB_MAX_NODES];
+    gX_RendererGFX_GLB_Node *nodes;
     gX_I32 animCount;
     gX_RendererGFX_GLB_Animation animations[GX_GLB_MAX_ANIMS];
     gX_I32 lightCount; // number of GFX lights created for this GLB
-    gX_I32 lightIndices[8]; //opencode: heap indices of created lights — removed on Model_Unload
+    gX_I32 *lightIndices; // heap indices of created lights — removed on Model_Unload
     gX_I1  hasBlendedMaterials; // quick check: any material needs blending
 } gX_RendererGFX_GLB_Data;
 

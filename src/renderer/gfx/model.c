@@ -1550,6 +1550,7 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
     return 0;
 }
 
+//[ai: reason="all created GLB lights are removed, not only the first eight"]
 gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     gfx_model_mesh_bounds_clear(model);
     if (model->asyncRequest != 0) {
@@ -1619,10 +1620,13 @@ gX_I32 gX_RendererGFX_Model_Unload(gX_RendererGFX *gfx, gX_RendererGFX_Model *mo
     //opencode: free GLB post-parse data + remove GLB-created lights (heap + shadow
     //   FBOs) — previously lights leaked on model removal/reload
     if (model->glbData) {
-        for (gX_I32 li = 0; li < model->glbData->lightCount && li < 8; li++) {
+        for (gX_I32 li = 0; li < model->glbData->lightCount; li++) {
             gX_I32 idx = model->glbData->lightIndices[li];
             if (idx >= 0) gX_RendererGFX_Light_Remove(gfx, (gX_U32)idx);
         }
+        if (model->glbData->lightCount > 0)
+            gX_TraceLog(gX_LOG_INFO, "GLB: unloaded %d lights for %s",
+                model->glbData->lightCount, model->path);
         gX_RendererGFX_GLB_Free(model->glbData);
         model->glbData = 0;
     }

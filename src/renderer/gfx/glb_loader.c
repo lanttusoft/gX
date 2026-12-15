@@ -304,6 +304,7 @@ static gX_I0 fill_tex_transform(gX_RendererGFX_GLB_TexTransform *dst, const cglt
     }
 }
 
+//[ai: reason="dynamic map-scale metadata tables share the GLB data lifecycle"]
 gX_I0 gX_RendererGFX_GLB_Free(gX_RendererGFX_GLB_Data *data) {
     if (!data) return;
     for (gX_I32 Index = 0; Index < data->terrainMaskCount; Index++)
@@ -313,6 +314,9 @@ gX_I0 gX_RendererGFX_GLB_Free(gX_RendererGFX_GLB_Data *data) {
     free(data->alphaModes);
     free(data->alphaCutoffs);
     free(data->blendOpacities);
+    free(data->materials);
+    free(data->nodes);
+    free(data->lightIndices);
     for (gX_I32 ai = 0; ai < data->animCount && ai < GX_GLB_MAX_ANIMS; ai++) {
         for (gX_I32 ci = 0; ci < data->animations[ai].channelCount && ci < 8; ci++) {
             gX_RendererGFX_GLB_AnimChannel *ch = &data->animations[ai].channels[ci];
@@ -323,7 +327,7 @@ gX_I0 gX_RendererGFX_GLB_Free(gX_RendererGFX_GLB_Data *data) {
     free(data);
 }
 
-//ai: retain the full source material count for selectors beyond the bounded metadata cache.
+//[ai: reason="map-scale GLB metadata uses full-source tables and bounded light tracking"]
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     if (!path || !gfx || !model) return;
     if (model->glbData) return; // already extracted
@@ -342,21 +346,47 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         return;
     }
 
+    if (data->materials_count > (cgltf_size)INT32_MAX
+        || data->nodes_count > (cgltf_size)INT32_MAX
+        || data->lights_count > (cgltf_size)INT32_MAX) {
+        gX_TraceLog(gX_LOG_WARNING, "GLB: metadata table too large: %s", path);
+        cgltf_free(data);
+        return;
+    }
+
     // Allocate GLB data struct
     gX_RendererGFX_GLB_Data *glb = (gX_RendererGFX_GLB_Data*)calloc(1, sizeof(gX_RendererGFX_GLB_Data));
     if (!glb) { cgltf_free(data); return; }
-    glb->lightCount = 0;
-    for (gX_I32 li = 0; li < 8; li++) glb->lightIndices[li] = -1;
 
     gX_TraceLog(gX_LOG_INFO, "GLB: %s — %zu meshes, %zu materials, %zu nodes, %zu lights, %zu animations",
         path, data->meshes_count, data->materials_count, data->nodes_count,
         data->lights_count, data->animations_count);
 
+    glb->sourceMaterialCount = (gX_I32)data->materials_count;
+    glb->materialCount = glb->sourceMaterialCount;
+    if (glb->materialCount > 0)
+        glb->materials = calloc((size_t)glb->materialCount, sizeof(*glb->materials));
+    glb->nodeCount = (gX_I32)data->nodes_count;
+    if (glb->nodeCount > 0)
+        glb->nodes = calloc((size_t)glb->nodeCount, sizeof(*glb->nodes));
+    gX_I32 LightCap = 0;
+    if (data->lights_count > 0) {
+        LightCap = (gX_I32)(data->lights_count > (cgltf_size)GX_GFX_MAX_SHADE_LIGHTS
+            ? (cgltf_size)GX_GFX_MAX_SHADE_LIGHTS : data->lights_count);
+        glb->lightIndices = calloc((size_t)LightCap, sizeof(*glb->lightIndices));
+    }
+    if ((glb->materialCount > 0 && !glb->materials)
+        || (glb->nodeCount > 0 && !glb->nodes)
+        || (LightCap > 0 && !glb->lightIndices)) {
+        gX_TraceLog(gX_LOG_WARNING, "GLB: metadata allocation failed: %s", path);
+        gX_RendererGFX_GLB_Free(glb);
+        cgltf_free(data);
+        return;
+    }
+
     // ==================================================================
     // Extract materials (with all KHR extensions)
     // ==================================================================
-    glb->sourceMaterialCount = (gX_I32)data->materials_count;
-    glb->materialCount = (gX_I32)(data->materials_count < GX_GLB_MAX_MATERIALS ? data->materials_count : GX_GLB_MAX_MATERIALS);
     for (gX_I32 mi = 0; mi < glb->materialCount; mi++) {
         cgltf_material *cm = &data->materials[mi];
         gX_RendererGFX_GLB_Material *gm = &glb->materials[mi];
@@ -471,7 +501,6 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     // ==================================================================
     // Extract nodes (hierarchy + transforms)
     // ==================================================================
-    glb->nodeCount = (gX_I32)(data->nodes_count < GX_GLB_MAX_NODES ? data->nodes_count : GX_GLB_MAX_NODES);
     for (gX_I32 ni = 0; ni < glb->nodeCount; ni++) {
         cgltf_node *cn = &data->nodes[ni];
         gX_RendererGFX_GLB_Node *gn = &glb->nodes[ni];
@@ -552,17 +581,23 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     // ==================================================================
     // Extract lights (KHR_lights_punctual)
     // ==================================================================
-    for (cgltf_size li = 0; li < data->lights_count; li++) {
+    gX_I32 CreatedLights = 0;
+    for (cgltf_size li = 0; li < data->lights_count && CreatedLights < LightCap; li++) {
         cgltf_light *cl = &data->lights[li];
         gX_I32 lightIdx = gX_RendererGFX_Light_Add(gfx);
-        if (lightIdx < 0) continue;
+        if (lightIdx < 0) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "GLB: light heap full at light %zu; remaining %zu lights skipped",
+                li, data->lights_count - li);
+            break;
+        }
         gX_RendererGFX_Light *l = gX_Heap_SeekPtr_Index(&gfx->lights, (gX_U32)lightIdx);
-        if (!l) continue;
+        if (!l) {
+            gX_RendererGFX_Light_Remove(gfx, (gX_U32)lightIdx);
+            continue;
+        }
 
-        //opencode: track the created light's heap index so Model_Unload can
-        //   remove it (previously GLB lights leaked — heap + shadow FBOs)
-        if (glb->lightCount < 8) glb->lightIndices[glb->lightCount] = lightIdx;
-        glb->lightCount++;
+        glb->lightIndices[CreatedLights++] = lightIdx;
 
         // Type mapping
         if (cl->type == cgltf_light_type_directional) l->type = 0;
@@ -583,6 +618,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         }
 
         // Find parent node for world transform
+        gX_I1 FoundNode = 0;
         for (gX_I32 ni = 0; ni < glb->nodeCount; ni++) {
             if (glb->nodes[ni].lightIdx == (gX_I32)li) {
                 l->pos = glb->nodes[ni].pos;
@@ -594,36 +630,41 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
                 l->dir.x = -world[8];
                 l->dir.y = -world[9];
                 l->dir.z = -world[10];
+                FoundNode = 1;
                 break;
             }
         }
+        if (!FoundNode)
+            gX_TraceLog(gX_LOG_WARNING,
+                "GLB: light %zu '%s' has no node transform; keeping defaults",
+                li, cl->name ? cl->name : "");
 
         gX_TraceLog(gX_LOG_INFO, "GLB: light %zu '%s' type=%d pos=(%.1f,%.1f,%.1f) color=(%u,%u,%u) intensity=%.1f",
             li, cl->name ? cl->name : "", l->type, l->pos.x, l->pos.y, l->pos.z,
             l->color.r, l->color.g, l->color.b, l->brightness);
     }
-
-    // Link node light indices to GFX light indices
-    {
-        gX_I32 gfxLightBase = -1;
-        GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, ll) {
-            gX_U32 hi = (gX_U32)(ll - (gX_RendererGFX_Light*)gfx->lights.data);
-            // Find matching node by position (approximate)
-            for (gX_I32 ni = 0; ni < glb->nodeCount; ni++) {
-                if (glb->nodes[ni].lightIdx >= 0) {
-                    gX_F32 dx = ll->pos.x - glb->nodes[ni].pos.x;
-                    gX_F32 dy = ll->pos.y - glb->nodes[ni].pos.y;
-                    gX_F32 dz = ll->pos.z - glb->nodes[ni].pos.z;
-                    if (dx * dx + dy * dy + dz * dz < 0.01f) {
-                        if (gfxLightBase < 0) gfxLightBase = (gX_I32)hi;
-                        break;
-                    }
-                }
-            }
-        }
-        model->lightStartIdx = gfxLightBase;
-        model->lightCount = glb->lightCount;
+    glb->lightCount = CreatedLights;
+#ifdef GX_COMPUTE
+    const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS_SSBO;
+#else
+    const gX_I32 ShaderLightLimit = gX_GFX_MAX_LIGHTS;
+#endif
+    if (glb->lightCount > 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GLB: lights created=%d shaderLimit=%d source=%zu",
+            glb->lightCount, ShaderLightLimit, data->lights_count);
+        if (glb->lightCount > ShaderLightLimit)
+            gX_TraceLog(gX_LOG_WARNING,
+                "GLB: %d lights exceed shader limit %d; extra lights stay unlit",
+                glb->lightCount, ShaderLightLimit);
     }
+    if (data->lights_count > (cgltf_size)glb->lightCount)
+        gX_TraceLog(gX_LOG_WARNING,
+            "GLB: %zu source lights; %d created (max %d)",
+            data->lights_count, glb->lightCount, GX_GFX_MAX_SHADE_LIGHTS);
+
+    model->lightStartIdx = glb->lightCount > 0 ? glb->lightIndices[0] : -1;
+    model->lightCount = glb->lightCount;
 
     // ==================================================================
     // Extract animations

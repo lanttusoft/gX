@@ -123,7 +123,7 @@ int main(void)
 def fixture(path, emissive_tail=False, textureless=False, water_material=False, material_order=None,
             surface_case=None, surface_uniform=False, albedo_pattern=False,
             large_material_count=0, albedo_gray=None, factor_panel_colors=None,
-            external_image_uri=None):
+            external_image_uri=None, map_padding_nodes=0, map_light_count=0):
     binary = bytearray()
     views, accessors, primitives, images = [], [], [], []
 
@@ -247,6 +247,32 @@ def fixture(path, emissive_tail=False, textureless=False, water_material=False, 
         for mesh in doc['meshes']:
             for primitive in mesh['primitives']:
                 primitive['material'] = material_order.index(primitive['material'])
+    #ai: optional map-scale metadata fixture: padding nodes and KHR punctual lights.
+    if map_padding_nodes or map_light_count:
+        if map_light_count:
+            doc['extensionsUsed'] = ['KHR_lights_punctual']
+            doc['extensions'] = {'KHR_lights_punctual': {'lights': []}}
+        roots = doc['scenes'][0]['nodes']
+        for index in range(map_padding_nodes):
+            roots.append(len(doc['nodes']))
+            doc['nodes'].append({
+                'name': 'map_padding_%03d' % index,
+                'translation': [500.0 + index, 0.0, 0.0],
+            })
+        for index in range(map_light_count):
+            roots.append(len(doc['nodes']))
+            doc['nodes'].append({
+                'name': 'map_light_%02d' % index,
+                'translation': [10.0 + index, 20.0 + index * 0.5,
+                                -30.0 - index],
+                'extensions': {'KHR_lights_punctual': {'light': index}},
+            })
+            doc['extensions']['KHR_lights_punctual']['lights'].append({
+                'name': 'map_light_%02d' % index,
+                'type': 'point',
+                'color': [1.0, 0.5, 0.25],
+                'intensity': 100.0,
+            })
     encoded = json.dumps(doc).encode()
     encoded += b' ' * (-len(encoded) % 4)
     chunks = struct.pack('<II', len(encoded), 0x4E4F534A)+encoded
@@ -380,7 +406,7 @@ def surface_material_check(binary, out, surface_case):
     print('GLB_MATERIAL_SURFACE_SLOT_CHECK: PASS', surface_case, deltas)
 
 
-#ai: a large GLB keeps raylib's default prefix separate from gX's 32-entry metadata cache.
+#ai: a large GLB keeps raylib's default prefix separate from gX's full-source metadata table.
 def large_material_surface_check(binary, out):
     rgba = checks(binary, out, surface_case='factor',
                   large_material_count=176)
@@ -395,7 +421,7 @@ def large_material_surface_check(binary, out):
         raise RuntimeError('Large-GLB factors failed for cached/uncached materials: '
                            +str([sample.tolist() for sample in centers]))
     (out/'large_material_surface_report.json').write_text(json.dumps(
-        {'source_material_count': 176, 'metadata_cache_count': 32,
+        {'source_material_count': 176, 'metadata_cache_count': 176,
          'panel_rgb': [sample.tolist() for sample in centers]}, indent=2)+'\n')
     print('GLB_LARGE_MATERIAL_SURFACE_CHECK: PASS',
           [sample.tolist() for sample in centers])

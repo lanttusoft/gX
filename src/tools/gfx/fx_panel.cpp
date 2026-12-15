@@ -97,6 +97,7 @@ static gX_I0 gfx_fog_panel(gX_RendererGFX *gfx) {
     ImGui::DragFloat("height base", &gfx->fog.heightBase, 0.1f, -50.0f, 100.0f);
 }
 
+//[ai: reason="visible defaults must also turn volume fog on"]
 static gX_I0 gfx_fogvolume_panel(gX_RendererGFX *gfx) {
     if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"fog_volume",
             GX_SETTINGS_UI_ADVANCED)) return;
@@ -113,6 +114,7 @@ static gX_I0 gfx_fogvolume_panel(gX_RendererGFX *gfx) {
     if (ImGui::Checkbox("match scene fog color", (bool *)&matchFog))
         gfx->fogVolume.matchSceneFog = matchFog ? 1 : 0;
     if (ImGui::Button("visible defaults")) {
+        gfx->state.ENABLE_VOLUME_FOG = 1;
         gfx->fogVolume.density = 0.003f;
         gfx->fogVolume.heightFalloff = 1.2f;
         gfx->fogVolume.scattering = 1.0f;
@@ -121,7 +123,7 @@ static gX_I0 gfx_fogvolume_panel(gX_RendererGFX *gfx) {
         gfx->fogVolume.matchSceneFog = 1;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("0.003 density; follows scene fog color");
+    ImGui::TextDisabled("0.003 density; enables volume fog; follows scene fog color");
 }
 
 static gX_I0 gfx_godray_panel(gX_RendererGFX *gfx) {

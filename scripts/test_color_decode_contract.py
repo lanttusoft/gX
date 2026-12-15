@@ -20,6 +20,8 @@ TEXTURE_C = ROOT / "src/renderer/gfx/texture.c"
 MAIN_LOAD = ROOT / "src/main_load.c"
 COLOR_GATE = ROOT / "scripts/gfx_color_decode_check.py"
 MODEL_C = ROOT / "src/renderer/gfx/model.c"
+GLB_LOADER_C = ROOT / "src/renderer/gfx/glb_loader.c"
+GLB_LOADER_H = ROOT / "src/renderer/gfx/glb_loader.h"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 RHI_ENUMS = ROOT / "src/rhi/rhi_enums.h"
@@ -38,6 +40,8 @@ class ColorDecodeContract(unittest.TestCase):
         cls.main_load = MAIN_LOAD.read_text()
         cls.color_gate = COLOR_GATE.read_text()
         cls.model = MODEL_C.read_text()
+        cls.glb_loader = GLB_LOADER_C.read_text()
+        cls.glb_loader_h = GLB_LOADER_H.read_text()
         cls.schema = SCHEMA.read_text()
         cls.editor = editor_source_text()
         cls.rhi_enums = RHI_ENUMS.read_text()
@@ -164,6 +168,33 @@ int main(void) {
         for token in ("confinement_case", "confinement_symlink",
                       "symlink glTF image escape", "confinement_lexical"):
             self.assertIn(token, gate)
+
+    def test_glb_map_scale_metadata_is_dynamic(self):
+        for token in ("gX_RendererGFX_GLB_Material *materials;",
+                      "gX_RendererGFX_GLB_Node *nodes;",
+                      "gX_I32 *lightIndices;"):
+            self.assertIn(token, self.glb_loader_h)
+        for token in ("GX_GLB_MAX_MATERIALS", "GX_GLB_MAX_NODES",
+                      "lightIndices[8]"):
+            self.assertNotIn(token, self.glb_loader_h)
+        for token in ("glb->materialCount = glb->sourceMaterialCount;",
+                      "glb->nodeCount = (gX_I32)data->nodes_count;",
+                      "glb->lightIndices = calloc((size_t)LightCap",
+                      "GX_GFX_MAX_SHADE_LIGHTS",
+                      "free(data->materials);",
+                      "free(data->nodes);",
+                      "free(data->lightIndices);",
+                      "GLB: lights created=%d shaderLimit=%d source=%zu"):
+            self.assertIn(token, self.glb_loader)
+        self.assertIn(
+            "for (gX_I32 li = 0; li < model->glbData->lightCount; li++)",
+            self.model)
+        self.assertNotIn(
+            "li < model->glbData->lightCount && li < 8", self.model)
+        for token in ("map_metadata_case", "map_padding_nodes",
+                      "map_light_count", "owned_unused_175",
+                      "GLB: light 39 'map_light_39'"):
+            self.assertIn(token, self.color_gate)
 
     def test_model_gate_is_opt_in_and_role_scoped(self):
         self.assertIn(

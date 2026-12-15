@@ -158,6 +158,8 @@ def make_schema_probe():
         "normalYThreshold": 0.23,
         "ENABLE_WATER": False,
         "ENABLE_PLANAR_REFLECTIONS": False,
+        "ENABLE_FOG": True,
+        "ENABLE_VOLUME_FOG": True,
     })
     probe["ssr"].update({
         "normalBufferEnabled": True,
@@ -244,6 +246,15 @@ def make_schema_probe():
         "heightDensity": 0.023,
         "heightBase": -1.25,
         "matchVoidColor": True,
+    }
+    #opencode: pin the volume-fog visible-defaults round trip.
+    probe["fogVolume"] = {
+        "density": 0.003,
+        "heightFalloff": 1.2,
+        "scattering": 1.0,
+        "hgAsymmetry": 0.85,
+        "color": [255, 255, 255, 255],
+        "matchSceneFog": True,
     }
     probe["weather"] = {
         "targetCount": 31,

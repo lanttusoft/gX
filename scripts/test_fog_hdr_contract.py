@@ -21,6 +21,7 @@ SSR_H = ROOT / "src/renderer/gfx/ssr.h"
 UPDATE = ROOT / "src/renderer/gfx/update.c"
 LOAD = ROOT / "src/renderer/gfx/load.c"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
+FX_PANEL = ROOT / "src/tools/gfx/fx_panel.cpp"
 CHECK = ROOT / "scripts/fog_volume_check.py"
 MAKEFILE = ROOT / "Makefile"
 CONTRACT = ROOT / "docs/gfx_pipeline_contract.md"
@@ -39,6 +40,7 @@ class FogHdrContract(unittest.TestCase):
         cls.update = UPDATE.read_text()
         cls.load = LOAD.read_text()
         cls.schema = SCHEMA.read_text()
+        cls.fx_panel = FX_PANEL.read_text()
         cls.check = CHECK.read_text()
         cls.makefile = MAKEFILE.read_text()
         cls.contract = CONTRACT.read_text()
@@ -123,6 +125,19 @@ class FogHdrContract(unittest.TestCase):
         self.assertNotIn(
             '{"fog",         Pass_On_OptionalPost, Pass_Run_Fog,       "bloom.scene',
             self.pipeline)
+
+    def test_visible_defaults_enables_volume_fog(self):
+        start = self.fx_panel.index('if (ImGui::Button("visible defaults"))')
+        end = self.fx_panel.index("\n    }", start)
+        block = self.fx_panel[start:end]
+        for token in ("gfx->state.ENABLE_VOLUME_FOG = 1;",
+                      "gfx->fogVolume.density = 0.003f;",
+                      "gfx->fogVolume.heightFalloff = 1.2f;",
+                      "gfx->fogVolume.scattering = 1.0f;",
+                      "gfx->fogVolume.hgAsymmetry = 0.85f;",
+                      "gfx->fogVolume.matchSceneFog = 1;"):
+            self.assertIn(token, block)
+        self.assertIn("enables volume fog", self.fx_panel)
 
     def test_gate_and_docs_pin_the_path(self):
         for needle in ("FOG: gen linear", "clamp=0", "FOG: composite hdr"):
