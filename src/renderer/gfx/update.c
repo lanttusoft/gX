@@ -67,6 +67,9 @@
 #include "../../rhi/rhi_tex.h"
 #include "../../rhi/rhi_state.h"
 #include "scene.h"
+#ifndef GX_LEAN_RELEASE
+#include "glb_loader.h"
+#endif
 //opencode: hunt - implicit-decl sweep
 
 //ai: isolated glass diagnostics move the actual camera or first refractive model once, without resizing.
@@ -1030,6 +1033,12 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         }
     }
 
+#ifndef GX_LEAN_RELEASE
+    GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, attachedModel) {
+        if (attachedModel->loaded && attachedModel->glbData)
+            gX_RendererGFX_GLB_UpdateModelLights(gfx, attachedModel);
+    }
+#endif
     gX_RendererGFX_Light_Update(gfx, &gfx->sun);
     //opencode: ENABLE_SHADOWS is now independent from sun.castShadows.
     //   ImGui toggles of ENABLE_SHADOWS are no longer overwritten per-frame.

@@ -281,7 +281,10 @@ parameter `glbEnvironmentSun` (default false) opts into using directional KHR
 lights as the scene sun: it applies only when every directional definition is
 valid and equivalent in direction, color and intensity; ambiguous sets keep
 the authored scene sun. The applying model owns the scene sun and restores the
-previous sun fields on unload. The model surface panel toggle reloads the
+previous sun fields on unload. Imported light positions use the model's full
+scale/rotation/translation every frame, and imported light directions and an
+owned environment sun rotate with the model; asset-space bases are retained
+for these updates. The model surface panel toggle reloads the
 model. Ordinary preset saves omit derived GLB lights; the importing model
 recreates them on load, so a save/reload does not duplicate them. Diagnostic
 snapshots retain the live heap for inspection.

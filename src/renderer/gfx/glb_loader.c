@@ -41,6 +41,9 @@
 
 #include "../../common/log.h"
 #include "../../common/platform.h"
+#ifndef GX_LEAN_RELEASE
+#include "../../gxmath/constants.h"
+#endif
 #include "../gfx.h"
 #include "model.h"
 #include "light.h"
@@ -318,6 +321,10 @@ gX_I0 gX_RendererGFX_GLB_Free(gX_RendererGFX_GLB_Data *data) {
     free(data->materials);
     free(data->nodes);
     free(data->lightIndices);
+#ifndef GX_LEAN_RELEASE
+    free(data->lightBasePos);
+    free(data->lightBaseDir);
+#endif
     for (gX_I32 ai = 0; ai < data->animCount && ai < GX_GLB_MAX_ANIMS; ai++) {
         for (gX_I32 ci = 0; ci < data->animations[ai].channelCount && ci < 8; ci++) {
             gX_RendererGFX_GLB_AnimChannel *ch = &data->animations[ai].channels[ci];
@@ -343,6 +350,23 @@ static gX_I1 glb_material_referenced(const cgltf_data *Data, gX_I32 Material)
 }
 
 #ifndef GX_LEAN_RELEASE
+static gX_F32v3 glb_rotate_model_direction(gX_F32v3 Direction,
+    gX_F32v3 Rotation)
+{
+    gX_Matrix Rot = gX_Matrix_RotateXYZ((gX_F32v3){
+        Rotation.x * gX_DEG2RAD,
+        Rotation.y * gX_DEG2RAD,
+        Rotation.z * gX_DEG2RAD});
+    gX_F32v3 Out = gX_F32v3_Transform(Direction, Rot);
+    gX_F32 Len = sqrtf(Out.x * Out.x + Out.y * Out.y + Out.z * Out.z);
+    if (isfinite(Len) && Len > 1e-6f) {
+        Out.x /= Len;
+        Out.y /= Len;
+        Out.z /= Len;
+    }
+    return Out;
+}
+
 //[ai: reason="an opt-in environment sun requires unique equivalent directionals"]
 static gX_I0 glb_apply_environment_sun(const cgltf_data *data,
     gX_RendererGFX *gfx, gX_RendererGFX_Model *model,
@@ -420,9 +444,11 @@ static gX_I0 glb_apply_environment_sun(const cgltf_data *data,
     glb->savedSunSpecularTint = gfx->sun.specularTint;
     glb->savedSunBrightness = gfx->sun.brightness;
     glb->savedSunOwnerUid = gfx->sun.ownerUid;
+    glb->sunBaseDir = Direction;
     glb->sunApplied = 1;
     gfx->sun.ownerUid = model->uid;
-    gfx->sun.dir = Direction;
+    gfx->sun.dir = glb_rotate_model_direction(Direction,
+        model->params.rotation);
     gfx->sun.color = (gX_Color){
         (gX_U8)(Color.x * 255.0f + 0.5f),
         (gX_U8)(Color.y * 255.0f + 0.5f),
@@ -432,9 +458,47 @@ static gX_I0 glb_apply_environment_sun(const cgltf_data *data,
     gfx->sun.brightness = Intensity / 100.0f;
     gX_TraceLog(gX_LOG_INFO,
         "GLB: environment sun applied from %d equivalent directionals dir=(%.3f,%.3f,%.3f) color=(%u,%u,%u) brightness=%.2f",
-        ValidCount, Direction.x, Direction.y, Direction.z,
+        ValidCount, gfx->sun.dir.x, gfx->sun.dir.y, gfx->sun.dir.z,
         gfx->sun.color.r, gfx->sun.color.g, gfx->sun.color.b,
         gfx->sun.brightness);
+}
+
+//[ai: reason="imported lights and owned sun follow the model instance TRS"]
+gX_I0 gX_RendererGFX_GLB_UpdateModelLights(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model)
+{
+    if (!gfx || !model || !model->glbData) return;
+    gX_RendererGFX_GLB_Data *glb = model->glbData;
+    gX_Matrix Trs = gX_RendererGFX_Model_WorldMatrix(model);
+    for (gX_I32 i = 0; i < glb->lightCount; i++) {
+        gX_I32 Index = glb->lightIndices[i];
+        if (Index < 0 || (gX_U32)Index >= gfx->lights.amount
+            || !gfx->lights.meta[Index].USED) continue;
+        gX_RendererGFX_Light *Light = gX_Heap_SeekPtr_Index(&gfx->lights,
+            (gX_U32)Index);
+        if (!Light || Light->ownerUid != model->uid) continue;
+        Light->pos = gX_F32v3_Transform(glb->lightBasePos[i], Trs);
+        Light->dir = glb_rotate_model_direction(glb->lightBaseDir[i],
+            model->params.rotation);
+    }
+    if (glb->sunApplied && gfx->sun.ownerUid == model->uid)
+        gfx->sun.dir = glb_rotate_model_direction(glb->sunBaseDir,
+            model->params.rotation);
+    const gX_I8 *Trace = getenv("GX_GLB_TRS_TRACE");
+    if (Trace && Trace[0] && Trace[0] != '0') {
+        gX_RendererGFX_Light *First = NULL;
+        if (glb->lightCount > 0 && glb->lightIndices[0] >= 0
+            && (gX_U32)glb->lightIndices[0] < gfx->lights.amount)
+            First = gX_Heap_SeekPtr_Index(&gfx->lights,
+                (gX_U32)glb->lightIndices[0]);
+        gX_TraceLog(gX_LOG_INFO,
+            "GLB_TRS: model=%s lights=%d pos=(%.1f,%.1f,%.1f) sun=(%.3f,%.3f,%.3f) sunApplied=%d",
+            model->path, glb->lightCount,
+            First ? First->pos.x : 0.0f, First ? First->pos.y : 0.0f,
+            First ? First->pos.z : 0.0f,
+            gfx->sun.dir.x, gfx->sun.dir.y, gfx->sun.dir.z,
+            glb->sunApplied);
+    }
 }
 #endif
 
@@ -511,9 +575,22 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     if (LightCap > FreeSlots) LightCap = FreeSlots;
     if (LightCap > 0)
         glb->lightIndices = calloc((size_t)LightCap, sizeof(*glb->lightIndices));
-    if ((glb->materialCount > 0 && !glb->materials)
+#ifndef GX_LEAN_RELEASE
+    if (LightCap > 0) {
+        glb->lightBasePos = calloc((size_t)LightCap,
+            sizeof(*glb->lightBasePos));
+        glb->lightBaseDir = calloc((size_t)LightCap,
+            sizeof(*glb->lightBaseDir));
+    }
+#endif
+    gX_I1 MetadataFailed = (glb->materialCount > 0 && !glb->materials)
         || (glb->nodeCount > 0 && !glb->nodes)
-        || (LightCap > 0 && !glb->lightIndices)) {
+        || (LightCap > 0 && !glb->lightIndices);
+#ifndef GX_LEAN_RELEASE
+    MetadataFailed = MetadataFailed || (LightCap > 0
+        && (!glb->lightBasePos || !glb->lightBaseDir));
+#endif
+    if (MetadataFailed) {
         gX_TraceLog(gX_LOG_WARNING, "GLB: metadata allocation failed: %s", path);
         gX_RendererGFX_GLB_Free(glb);
         cgltf_free(data);
@@ -813,6 +890,19 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
             gX_TraceLog(gX_LOG_WARNING,
                 "GLB: light %d '%s' has no node transform; keeping defaults",
                 Best, cl->name ? cl->name : "");
+#ifndef GX_LEAN_RELEASE
+        gX_I32 BaseSlot = CreatedLights - 1;
+        glb->lightBasePos[BaseSlot] = l->pos;
+        gX_F32v3 BaseDir = l->dir;
+        gX_F32 BaseLen = sqrtf(BaseDir.x * BaseDir.x
+            + BaseDir.y * BaseDir.y + BaseDir.z * BaseDir.z);
+        if (isfinite(BaseLen) && BaseLen > 1e-6f) {
+            BaseDir.x /= BaseLen;
+            BaseDir.y /= BaseLen;
+            BaseDir.z /= BaseLen;
+        }
+        glb->lightBaseDir[BaseSlot] = BaseDir;
+#endif
 
         gX_TraceLog(gX_LOG_INFO, "GLB: light %d '%s' type=%d pos=(%.1f,%.1f,%.1f) color=(%u,%u,%u) intensity=%.1f",
             Best, cl->name ? cl->name : "", l->type, l->pos.x, l->pos.y, l->pos.z,
@@ -1107,6 +1197,9 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         }
     }
     model->glbData = glb;
+#ifndef GX_LEAN_RELEASE
+    gX_RendererGFX_GLB_UpdateModelLights(gfx, model);
+#endif
 
     cgltf_free(data);
 }

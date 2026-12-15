@@ -192,8 +192,14 @@ int main(void) {
                       "skipped %d point/spot lights over the %d-slot upload budget",
                       "glb_apply_environment_sun(data, gfx, model, glb)",
                       "environment sun ambiguous across %d directional lights",
-                      "environment sun applied from %d equivalent directionals"):
+                      "environment sun applied from %d equivalent directionals",
+                      "gX_RendererGFX_GLB_UpdateModelLights(gfx, model)",
+                      "lightBasePos", "lightBaseDir",
+                      "GLB_TRS: model=%s lights=%d"):
             self.assertIn(token, self.glb_loader)
+        update = (ROOT / "src/renderer/gfx/update.c").read_text()
+        self.assertIn("gX_RendererGFX_GLB_UpdateModelLights(gfx, attachedModel)",
+                      update)
         self.assertIn("glbEnvironmentSun", self.schema)
         self.assertIn("model->params.glbEnvironmentSun = false;", self.model)
         self.assertIn("glbEnvironmentSun", self.editor)
@@ -218,6 +224,8 @@ int main(void) {
                       "GLB: light 39 'map_light_39'",
                       "GLB: environment sun applied",
                       "environment sun ambiguous",
+                      "model_trs_case", "GX_GLB_TRS_TRACE",
+                      "GLB_TRS: model=",
                       "GLB: restored scene sun for",
                       "GFX_GLB_OWNER_TEST: PASS"):
             self.assertIn(token, self.color_gate)

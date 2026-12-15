@@ -198,6 +198,48 @@ def environment_sun_ambiguous_case(work):
     return {'ambiguous_kept': True}
 
 
+def model_trs_case(work):
+    folder = work / "model_trs"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "model_trs.glb"
+    fixture(model, map_light_count=1, map_directional_count=1)
+    preset = label_fixture()
+    preset['models'] = [{
+        'path': str(model),
+        'params': {'pos': [10, 20, 30], 'scale': [2, 2, 2],
+                   'rotation': [0, 90, 0], 'textVisible': False,
+                   'glbEnvironmentSun': True},
+    }]
+    preset['camera'] = {
+        'position': [0, 0, -8], 'target': [0, 0, 0],
+        'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+    }
+    source = folder / "input.json"
+    source.write_text(json.dumps(preset))
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GLB_TRS_TRACE": "1",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=10, fps=None,
+        timeout=60, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (folder / "renderer.log").write_text(log)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"model TRS fixture exited {result.returncode}\n"
+            f"{log[-3000:]}")
+    expected = (
+        "GLB_TRS: model=", "lights=1 pos=(70.0,60.0,50.0) "
+        "sun=(1.000,0.000,0.000) sunApplied=1")
+    if not all(token in log for token in expected):
+        raise RuntimeError(
+            f"model TRS light transform missing\n{log[-3000:]}")
+    return {'light_pos': [70.0, 60.0, 50.0],
+            'sun_dir': [1.0, 0.0, 0.0]}
+
+
 def map_cycle_case(work):
     folder = work / "map_cycle"
     folder.mkdir(parents=True, exist_ok=True)
@@ -394,6 +436,7 @@ def main():
         confinement = confinement_case(work)
         map_metadata = map_metadata_case(work)
         environment_sun_ambiguous = environment_sun_ambiguous_case(work)
+        model_trs = model_trs_case(work)
         map_cycle = map_cycle_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
@@ -438,6 +481,7 @@ def main():
             "GLTF_CONFINEMENT" in confinement[2],
         "map_metadata": map_metadata,
         "environment_sun_ambiguous": environment_sun_ambiguous,
+        "model_trs": model_trs,
         "map_cycle": map_cycle,
     }
     OUT.mkdir(parents=True, exist_ok=True)

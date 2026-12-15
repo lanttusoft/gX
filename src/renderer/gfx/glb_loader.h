@@ -164,7 +164,11 @@ typedef struct gX_RendererGFX_GLB_Data {
     gX_RendererGFX_GLB_Animation animations[GX_GLB_MAX_ANIMS];
     gX_I32 lightCount; // number of GFX lights created for this GLB
     gX_I32 *lightIndices; // heap indices of created lights — removed on Model_Unload
+    //[ai: reason="imported lights retain asset-space bases for model TRS updates"]
+    gX_F32v3 *lightBasePos;
+    gX_F32v3 *lightBaseDir;
     //[ai: reason="model-owned environment sun restores the prior scene sun on unload"]
+    gX_F32v3 sunBaseDir;
     gX_I1  sunApplied;
     gX_F32v3 savedSunDir;
     gX_Color savedSunColor;
@@ -177,6 +181,10 @@ typedef struct gX_RendererGFX_GLB_Data {
 
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model);
 gX_I0 gX_RendererGFX_GLB_Free(gX_RendererGFX_GLB_Data *data);
+#ifndef GX_LEAN_RELEASE
+gX_I0 gX_RendererGFX_GLB_UpdateModelLights(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model);
+#endif
 //ai: preserve COLOR_1 for opted-in native mesh materials without replacing COLOR_0.
 gX_I0 gX_RendererGFX_GLB_TerrainMasksLoad(gX_RendererGFX_Model *model);
 
