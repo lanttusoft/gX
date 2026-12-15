@@ -510,7 +510,6 @@ static gX_I1 glb_light_suppressed(const gX_RendererGFX_Model *model,
     if (!model || index < 0) return 0;
     for (gX_U32 i = 0; i < gX_GFX_MODEL_SUPPRESSED_LIGHTS; i++) {
         gX_I32 value = model->glbSuppressedLights[i];
-        if (value < 0) break;
         if (value == index) return 1;
     }
     return 0;

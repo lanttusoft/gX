@@ -343,6 +343,11 @@ int main(void) {
                       "if (glb_light_suppressed", glb_loader)
         self.assertIn("#ifdef GX_LEAN_RELEASE", self.schema)
         self.assertIn("source-light overrides unsupported", self.schema)
+        for token in ("gfx_models_migrate_legacy_suppression",
+                      "legacyParams",
+                      "json_object_object_get_ex(legacyParams,"):
+            self.assertIn(token, self.schema)
+        self.assertNotIn("if (value < 0) break;", glb_loader)
         for token in ("gfx_light_model_attached", "gfx_light_set_source_mask",
                       "gX_GFX_MODEL_SUPPRESSED_LIGHTS"):
             self.assertIn(token, light_c)
@@ -351,6 +356,14 @@ int main(void) {
                       "s_lightHistoryApplied", "light->ownerUid != 0",
                       "gfx_light_edit_capture(&lightWatchBefore, watch);",
                       "gfx_light_edit_capture(&watchCurrent, watchNow);",
+                      "gfx_light_edit_restore_authored",
+                      "gfx_light_edit_restore_authored(watchNow,",
+                      "gfx_light_edit_restore_authored(light,",
+                      "!s_draggingLight",
+                      "gX_RendererGFX_Light_Remove(gfx, "
+                      "(gX_U32)s_selLight);\n"
+                      "        s_selLight = -1;\n"
+                      "        gfx_preset_document_touch();",
                       "if (promoted) gfx_preset_document_touch();",
                       "gfx_light_history_observe(s_selLight, "
                       "gfx_light_at(gfx, s_selLight));\n"
@@ -364,14 +377,21 @@ int main(void) {
         for token in ("projected cookie",
                       "gX_RendererGFX_Light_Promote(gfx, l);",
                       "gX_RendererGFX_Light_SetCookie(gfx, l, s_textureScratch);",
+                      "sizeof(l->cookiePath)",
+                      "if (l->ownerUid == 0) gX_Tools_Gfx_MarkEdited();",
                       "if (promoted) gX_Tools_Gfx_MarkEdited();",
                       "gX_Tools_Gfx_MarkEdited();"):
             self.assertIn(token, panel)
         self.assertGreaterEqual(panel.count("gX_Tools_Gfx_MarkEdited();"), 4)
         for token in ("light_promotion_case", "light_promotion_wide_case",
+                      "light_suppression_sparse_case",
                       "GX_GFX_GLB_PROMOTE_TEST",
                       "GFX_GLB_PROMOTE_TEST: SELECT_OK PASS",
                       "wide source index 256 not recorded in mask",
+                      "legacy_migrated", "legacy.json",
+                      "legacy nested suppression did not skip source 1",
+                      "legacy nested suppression was not removed on save",
+                      "sparse suppression mask did not skip source 1",
                       "glbSuppressedLights", "created=1 source=2",
                       "eligible=1",
                       "eligible=256 vacancies=31 shaderLimit=32 "
@@ -383,10 +403,14 @@ int main(void) {
         api = (ROOT / "docs/api_reference.md").read_text()
         self.assertIn("gX_RendererGFX_Light_Promote", api)
         self.assertIn("glbSuppressedLights", api)
+        self.assertIn("Sparse list entries are accepted", api)
+        self.assertIn("Legacy presets", api)
         self.assertIn("gX_RendererGFX_Light_RestoreOwner", api)
         recipe = (ROOT / "docs/source_map_viewing.md").read_text()
         self.assertIn("Promote to authored light", recipe)
         self.assertIn("glbSuppressedLights", recipe)
+        self.assertIn("legacy nested", recipe)
+        self.assertIn("Sparse list entries are accepted", recipe)
         self.assertIn("eligible=42 vacancies=32 shaderLimit=32 "
                       "created=32 source=49", recipe)
         self.assertIn("source coverage", recipe)

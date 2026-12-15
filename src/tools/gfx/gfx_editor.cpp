@@ -2529,6 +2529,25 @@ static gX_I1 gfx_prefab_capture(gX_RendererGFX *gfx, const gX_I8 *name,
             json_object_new_boolean(model->params.planarReflection ? 1 : 0));
         gfx_material_json_add_color(entry, "albedoTint",
             model->params.albedoTint);
+#ifndef GX_LEAN_RELEASE
+        gX_I1 anySuppressed = 0;
+        for (gX_U32 si = 0; si < gX_GFX_MODEL_SUPPRESSED_LIGHTS; si++)
+            if (model->glbSuppressedLights[si] >= 0) {
+                anySuppressed = 1;
+                break;
+            }
+        if (anySuppressed) {
+            struct json_object *suppressed = json_object_new_array();
+            if (suppressed) {
+                for (gX_U32 si = 0;
+                        si < gX_GFX_MODEL_SUPPRESSED_LIGHTS; si++)
+                    json_object_array_add(suppressed,
+                        json_object_new_int(model->glbSuppressedLights[si]));
+                json_object_object_add(entry, "glbSuppressedLights",
+                    suppressed);
+            }
+        }
+#endif
         json_object_array_add(entries, entry);
         modelCount++;
     }
@@ -2536,6 +2555,9 @@ static gX_I1 gfx_prefab_capture(gX_RendererGFX *gfx, const gX_I8 *name,
     for (gX_U32 li = 0; li < gfx->lights.amount; li++) {
         gX_RendererGFX_Light *light = gfx_light_at(gfx, (gX_I32)li);
         if (!light) continue;
+#ifndef GX_LEAN_RELEASE
+        if (light->ownerUid != 0) continue;
+#endif
         if (useTags && (li >= 32 || !(s_taggedLights & (1u << li))))
             continue;
         gX_F32 dx = light->pos.x - anchor->params.pos.x;
@@ -2760,6 +2782,26 @@ static gX_I32 gfx_prefab_place(gX_RendererGFX *gfx, const gX_I8 *path,
             model->params.planarReflection =
                 gfx_prefab_read_bool(entry, "planarReflection", 0);
             gfx_prefab_read_color(entry, "albedoTint", &model->params.albedoTint);
+#ifndef GX_LEAN_RELEASE
+            struct json_object *suppressed = NULL;
+            if (json_object_object_get_ex(entry, "glbSuppressedLights",
+                    &suppressed) && suppressed
+                && json_object_get_type(suppressed) == json_type_array) {
+                gX_U32 supCount =
+                    (gX_U32)json_object_array_length(suppressed);
+                for (gX_U32 si = 0;
+                        si < gX_GFX_MODEL_SUPPRESSED_LIGHTS; si++) {
+                    gX_I32 value = -1;
+                    if (si < supCount) {
+                        struct json_object *item =
+                            json_object_array_get_idx(suppressed, si);
+                        if (item) value = (gX_I32)json_object_get_int(item);
+                        if (value < 0) value = -1;
+                    }
+                    model->glbSuppressedLights[si] = value;
+                }
+            }
+#endif
             if (placedModels == 0)
                 gX_TraceLog(gX_LOG_INFO,
                     "GfxEd: prefab model placed at=%.2f,%.2f,%.2f path=%s",
@@ -3472,7 +3514,7 @@ static gX_I0 gfx_light_edit_capture(gX_GFX_Light_Edit_State *state,
 #endif
 }
 
-static gX_I0 gfx_light_edit_apply(gX_RendererGFX_Light *light,
+static gX_I0 gfx_light_edit_restore_authored(gX_RendererGFX_Light *light,
     const gX_GFX_Light_Edit_State *state) {
     light->type = state->type;
     light->pos = state->pos;
@@ -3515,8 +3557,16 @@ static gX_I0 gfx_light_edit_apply(gX_RendererGFX_Light *light,
 #ifndef GX_LEAN_RELEASE
     light->cookieEnabled = state->cookieEnabled;
     memcpy(light->cookiePath, state->cookiePath, sizeof(light->cookiePath));
+    gX_RendererGFX *gfx = gfx_state();
+    if (gfx) gfx->common.cookieAtlasDirty = 1;
+#endif
+}
+
+static gX_I0 gfx_light_edit_apply(gX_RendererGFX_Light *light,
+    const gX_GFX_Light_Edit_State *state) {
+    gfx_light_edit_restore_authored(light, state);
+#ifndef GX_LEAN_RELEASE
     gX_RendererGFX *ownerGfx = gfx_state();
-    if (ownerGfx) ownerGfx->common.cookieAtlasDirty = 1;
     gX_RendererGFX_Light_RestoreOwner(ownerGfx, light, state->ownerUid);
 #endif
 }
@@ -3549,8 +3599,62 @@ static gX_I0 gfx_light_history_observe(gX_I32 index, gX_RendererGFX_Light *light
     }
     //opencode: a drag coalesces into one entry pushed at release.
     if (s_draggingLight || s_draggingHandle) return;
-    //opencode: an active orbit path drives pos every frame; keep runtime motion
-    //   out of the history (authored orbit values are still observed).
+#ifndef GX_LEAN_RELEASE
+    gX_I1 driving = light->orbitEnabled && !light->orbitPaused && light->type == 1;
+    gX_GFX_Light_Edit_State current;
+    gfx_light_edit_capture(&current, light);
+    if (!s_lightHistoryValid || s_lightHistoryLight != index) {
+        s_lightUndoCount = 0;
+        s_lightRedoCount = 0;
+        memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
+        s_lightHistoryLight = index;
+        s_lightHistoryValid = 1;
+        s_lightOrbitDriving = driving;
+        return;
+    }
+    if (light->ownerUid != 0) {
+        memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
+        s_lightOrbitDriving = driving;
+        return;
+    }
+    //opencode: an active orbit path drives pos every frame; ignore runtime
+    //   motion while still recording authored edits made during playback.
+    if (driving) {
+        gX_GFX_Light_Edit_State before = s_lightHistoryCurrent;
+        before.pos = current.pos;
+        if (memcmp(&current, &before, sizeof(current)) != 0) {
+            s_lightHistoryCurrent.pos = current.pos;
+            gfx_light_history_push(s_lightUndo, &s_lightUndoCount,
+                &s_lightHistoryCurrent);
+            memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
+            s_lightRedoCount = 0;
+        } else {
+            s_lightHistoryCurrent.pos = current.pos;
+        }
+        s_lightOrbitDriving = 1;
+        return;
+    }
+    if (s_lightOrbitDriving) {
+        gX_GFX_Light_Edit_State before = s_lightHistoryCurrent;
+        before.pos = current.pos;
+        before.orbitPaused = current.orbitPaused;
+        if (memcmp(&current, &before, sizeof(current)) != 0) {
+            s_lightHistoryCurrent.pos = current.pos;
+            s_lightHistoryCurrent.orbitPaused = current.orbitPaused;
+            gfx_light_history_push(s_lightUndo, &s_lightUndoCount,
+                &s_lightHistoryCurrent);
+            s_lightRedoCount = 0;
+        }
+        memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
+        s_lightOrbitDriving = 0;
+        return;
+    }
+    if (memcmp(&current, &s_lightHistoryCurrent, sizeof(current)) != 0) {
+        gfx_light_history_push(s_lightUndo, &s_lightUndoCount, &s_lightHistoryCurrent);
+        memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
+        s_lightRedoCount = 0;
+    }
+#else
     gX_I1 driving = light->orbitEnabled && !light->orbitPaused && light->type == 1;
     if (driving) {
         s_lightOrbitDriving = 1;
@@ -3558,18 +3662,6 @@ static gX_I0 gfx_light_history_observe(gX_I32 index, gX_RendererGFX_Light *light
     }
     gX_GFX_Light_Edit_State current;
     gfx_light_edit_capture(&current, light);
-#ifndef GX_LEAN_RELEASE
-    if (light->ownerUid != 0) {
-        if (!s_lightHistoryValid || s_lightHistoryLight != index) {
-            s_lightUndoCount = 0;
-            s_lightRedoCount = 0;
-        }
-        memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
-        s_lightHistoryLight = index;
-        s_lightHistoryValid = 1;
-        return;
-    }
-#endif
     if (s_lightOrbitDriving) {
         s_lightOrbitDriving = 0;
         memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
@@ -3590,6 +3682,7 @@ static gX_I0 gfx_light_history_observe(gX_I32 index, gX_RendererGFX_Light *light
         memcpy(&s_lightHistoryCurrent, &current, sizeof(current));
         s_lightRedoCount = 0;
     }
+#endif
 }
 
 //opencode: one directional mover keeps a single copy of the apply path.
@@ -4299,7 +4392,21 @@ static gX_I1 gfx_asset_browser_apply(gX_RendererGFX *gfx) {
                 "The light no longer exists; reopen the browser from its panel.");
             return 0;
         }
+#ifndef GX_LEAN_RELEASE
+        if (strlen(s_assetSelectedPath) >= sizeof(light->cookiePath)) {
+            snprintf(s_assetBrowserStatus, sizeof(s_assetBrowserStatus),
+                "Cookie path exceeds the renderer's 127-character path limit.");
+            return 0;
+        }
+        gX_I1 changed = !light->cookieEnabled
+            || strcmp(light->cookiePath, s_assetSelectedPath) != 0;
+        if (changed) {
+            gX_RendererGFX_Light_SetCookie(gfx, light, s_assetSelectedPath);
+            if (light->ownerUid == 0) gfx_preset_document_touch();
+        }
+#else
         gX_RendererGFX_Light_SetCookie(gfx, light, s_assetSelectedPath);
+#endif
         gX_TraceLog(gX_LOG_INFO, "GfxEd: cookie assigned light=%d path=%s",
             s_assetTargetIndex, s_assetSelectedPath);
         return 1;
@@ -4575,7 +4682,11 @@ static gX_I0 gfx_asset_browser_window(gX_RendererGFX *gfx) {
                 ImGui::BeginDisabled(!pathFits);
                 if (ImGui::Button(action, ImVec2(-FLT_MIN, 0.0f)))
                     if (gfx_asset_browser_apply(gfx)) {
-                        gfx_preset_document_touch();
+#ifndef GX_LEAN_RELEASE
+                        if (s_assetTextureTarget
+                            != gX_GFX_ASSET_TARGET_LIGHT_COOKIE)
+#endif
+                            gfx_preset_document_touch();
                         open = false;
                     }
                 ImGui::EndDisabled();
@@ -5397,6 +5508,21 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
                 sizeof(light->pos)) != 0;
 #endif
             if (s_dragMoved && movedPosition) {
+#ifndef GX_LEAN_RELEASE
+                if (light->ownerUid != 0) {
+                    if (gX_RendererGFX_Light_Promote(gfx, light)) {
+                        gfx_preset_document_touch();
+                    } else {
+                        gfx_light_edit_restore_authored(light,
+                            s_dragStartLightEdit);
+                        gX_TraceLog(gX_LOG_WARNING,
+                            "GfxEd: light promotion failed light=%d; drag reverted",
+                            s_dragLight);
+                        s_dragStartLightEditValid = 0;
+                    }
+                    s_lightHistoryApplied = 1;
+                }
+#endif
                 gX_TraceLog(gX_LOG_INFO,
                     "GfxEd: light drag end light=%d startPos=(%.3f,%.3f,%.3f) pos=(%.3f,%.3f,%.3f)",
                     s_dragLight,
@@ -8423,6 +8549,7 @@ static gX_I0 gfx_scene_lights_panel(gX_RendererGFX *gfx) {
     if (ImGui::Button("Remove selected") && s_selLight >= 0) {
         gX_RendererGFX_Light_Remove(gfx, (gX_U32)s_selLight);
         s_selLight = -1;
+        gfx_preset_document_touch();
     }
     gX_U32 count = 0;
     for (gX_U32 li = 0; li < gfx->lights.amount; li++) {
@@ -9785,7 +9912,7 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
     gfx_asset_browser_window(gfx);
 #ifndef GX_LEAN_RELEASE
     if (lightWatchActive && gfx && s_selLight == lightWatchSlot
-        && !s_lightHistoryApplied) {
+        && !s_lightHistoryApplied && !s_draggingLight) {
         gX_RendererGFX_Light *watchNow = gfx_light_at(gfx, s_selLight);
         if (watchNow && watchNow->ownerUid == lightWatchOwner) {
             gX_GFX_Light_Edit_State watchCurrent;
@@ -9794,6 +9921,13 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
                     sizeof(lightWatchBefore)) != 0) {
                 gX_I1 promoted = gX_RendererGFX_Light_Promote(gfx, watchNow);
                 if (promoted) gfx_preset_document_touch();
+                else {
+                    gfx_light_edit_restore_authored(watchNow,
+                        &lightWatchBefore);
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "GfxEd: light promotion failed light=%d; edit reverted",
+                        s_selLight);
+                }
             }
         }
     }

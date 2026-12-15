@@ -305,17 +305,22 @@ reset/revert/snapshot/duplicate parameter operations cannot drop or copy it.
 The light stops following model TRS, ordinary saves include it, model unload
 preserves it, and model reload skips that source definition so it does not
 duplicate. Promotion fails without clearing ownership if the list is full or
-the model association is unavailable.
+the model association is unavailable; a failed promotion reverts the pending
+edit instead of leaving an unsavable change.
 `gX_RendererGFX_Light_RestoreOwner` validates that the current
 model still owns the light slot before restoring ownership, and keeps the
 suppression list reversible through editor undo/redo. Suppression indices are
 source-definition positions, so re-exporting a reordered light list may target
-a different definition. Lean Release keeps imported lights runtime-only, omits
-the promotion authoring path, and rejects presets containing
-`glbSuppressedLights` instead of silently duplicating the source. Deleting a
-promoted authored light leaves that source suppressed in the model's saved
-list; clear the list entry to restore the imported source. File-derived
-model emission (`emissiveColor`/`emissiveFactor` seeded from GLB materials) is
+a different definition. Legacy presets with the older nested
+`models[].params.glbSuppressedLights` U32[8] bitmask migrate into this list on
+load. Sparse list entries are accepted: any entry equal to a source index
+suppresses it. Lean Release keeps imported lights runtime-only, omits the
+promotion authoring path, and rejects presets containing either override form
+instead of silently duplicating the source. Deleting a promoted authored
+light leaves that source suppressed in the model's saved list; clear the set
+entries to `-1` (or remove the override field) to restore the imported
+source. File-derived model emission
+(`emissiveColor`/`emissiveFactor` seeded from GLB materials) is
 also reset to defaults in ordinary saves and re-derived per material on load;
 legacy presets whose saved emission matches the first used GLB emissive
 material re-enable per-material resolution instead of treating it as

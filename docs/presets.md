@@ -37,8 +37,10 @@ In authoring builds, editing or explicitly promoting an imported GLB light
 makes it authored and appends the replaced source definition index to the
 model's `glbSuppressedLights` (16 entries, `-1` unused; omitted when all
 unused); ordinary saves include the light and model unload/reload preserves it
-without duplicating the source. Lean Release rejects presets containing that
-override field instead of silently duplicating the source.
+without duplicating the source. Presets with the older nested
+`models[].params.glbSuppressedLights` U32[8] bitmask migrate into the list on
+load. Lean Release rejects presets containing either override form instead of
+silently duplicating the source.
 
 ## v2 (read format)
 

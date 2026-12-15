@@ -1283,6 +1283,69 @@ static gX_I0 gfx_models_reset_derived_emission(gX_RendererGFX *gfx,
 }
 #endif
 
+//[ai: reason="legacy nested suppression bitmasks migrate into model-owned source lists"]
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gfx_models_migrate_legacy_suppression(gX_RendererGFX *gfx,
+    struct json_object *Root)
+{
+    struct json_object *Models = NULL;
+    if (!gfx || !Root
+        || !json_object_object_get_ex(Root, "models", &Models)
+        || !Models || json_object_get_type(Models) != json_type_array)
+        return;
+    size_t SavedIndex = 0;
+    for (gX_U32 Index = 0; Index < gfx->models.amount; Index++) {
+        if (!gfx->models.meta[Index].USED) continue;
+        gX_RendererGFX_Model *Model =
+            (gX_RendererGFX_Model *)gX_Heap_SeekPtr_Index(&gfx->models, Index);
+        struct json_object *Entry =
+            json_object_array_get_idx(Models, SavedIndex++);
+        if (!Model || !Entry) continue;
+        struct json_object *Params = NULL;
+        struct json_object *Legacy = NULL;
+        if (!json_object_object_get_ex(Entry, "params", &Params)
+            || !Params
+            || !json_object_object_get_ex(Params,
+                "glbSuppressedLights", &Legacy)
+            || !Legacy || json_object_get_type(Legacy) != json_type_array)
+            continue;
+        gX_U32 Words = (gX_U32)json_object_array_length(Legacy);
+        if (Words > 8) Words = 8;
+        gX_I1 Full = 0;
+        for (gX_U32 wi = 0; wi < Words && !Full; wi++) {
+            struct json_object *WordObj =
+                json_object_array_get_idx(Legacy, wi);
+            if (!WordObj) continue;
+            gX_U32 Word = (gX_U32)json_object_get_int64(WordObj);
+            for (gX_U32 bit = 0; bit < 32; bit++) {
+                if (!(Word & (1u << bit))) continue;
+                gX_I32 Source = (gX_I32)(wi * 32 + bit);
+                gX_I1 Exists = 0;
+                for (gX_U32 j = 0; j < gX_GFX_MODEL_SUPPRESSED_LIGHTS; j++)
+                    if (Model->glbSuppressedLights[j] == Source) {
+                        Exists = 1;
+                        break;
+                    }
+                if (Exists) continue;
+                gX_I1 Added = 0;
+                for (gX_U32 j = 0; j < gX_GFX_MODEL_SUPPRESSED_LIGHTS; j++)
+                    if (Model->glbSuppressedLights[j] < 0) {
+                        Model->glbSuppressedLights[j] = Source;
+                        Added = 1;
+                        break;
+                    }
+                if (!Added) {
+                    gX_TraceLog_GFX(gX_LOG_WARNING,
+                        "GFX_PRESET: legacy light overrides exceed capacity");
+                    Full = 1;
+                    break;
+                }
+            }
+        }
+    }
+}
+#endif
+
 //ai: share serialization with consent-based reports, without intermediate files.
 struct json_object *gX_RendererGFX_Preset_ToObj(gX_RendererGFX *gfx, gX_I1 Diagnostic)
 {
@@ -1708,8 +1771,13 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
             struct json_object *modelEntry =
                 json_object_array_get_idx(leanModels, modelIndex);
             struct json_object *overrides = NULL;
-            if (modelEntry && json_object_object_get_ex(modelEntry,
-                    "glbSuppressedLights", &overrides)) {
+            struct json_object *legacyParams = NULL;
+            if (modelEntry && (json_object_object_get_ex(modelEntry,
+                    "glbSuppressedLights", &overrides)
+                || (json_object_object_get_ex(modelEntry, "params",
+                        &legacyParams) && legacyParams
+                    && json_object_object_get_ex(legacyParams,
+                        "glbSuppressedLights", &overrides)))) {
                 gX_TraceLog_GFX(gX_LOG_ERROR,
                     "GFX_PRESET: source-light overrides unsupported");
                 json_object_put(root);
@@ -1744,6 +1812,10 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
     gX_I32 ret = gX_Schema_JSON_LoadFromObjPath(gfx_root_fields, fc,
         (gX_I0*)gfx, body, resolved);
     if (ret == 0) {
+#ifndef GX_LEAN_RELEASE
+        //[ai: reason="old model params bitmasks upgrade to the model-owned source list"]
+        gfx_models_migrate_legacy_suppression(gfx, body);
+#endif
         const gX_I8 *name = gfx_preset_root_text(header, body, "name");
         const gX_I8 *description = gfx_preset_root_text(header, body,
             "description");

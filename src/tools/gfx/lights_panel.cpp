@@ -171,6 +171,11 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
             if (ImGui::Button("Promote to authored light")) {
                 gX_I1 promoted = gX_RendererGFX_Light_Promote(gfx, l);
                 if (promoted) gX_Tools_Gfx_MarkEdited();
+                else {
+                    gX_TraceLog(gX_LOG_WARNING,
+                        "GfxEd: light promotion failed light=%d",
+                        s_selectedLight);
+                }
             }
         }
 #endif
@@ -203,27 +208,63 @@ static gX_I0 gfx_lights_panel(gX_RendererGFX *gfx) {
             if (ImGui::SliderInt("shadow resolution", &shadowSize, 128, 4096))
                 l->shadowSize = (gX_U32)shadowSize;
             gX_I1 cookie = l->cookieEnabled ? 1 : 0;
+#ifndef GX_LEAN_RELEASE
+            gX_I1 cookieWas = cookie;
+#endif
             if (ImGui::Checkbox("projected cookie", (bool *)&cookie)) {
                 l->cookieEnabled = cookie;
+#ifndef GX_LEAN_RELEASE
+                if (cookie != cookieWas) {
+#endif
                 gfx->common.cookieAtlasDirty = 1;
+#ifndef GX_LEAN_RELEASE
+                if (l->ownerUid == 0) gX_Tools_Gfx_MarkEdited();
+                }
+#else
                 gX_Tools_Gfx_MarkEdited();
+#endif
             }
             ImGui::InputText("cookie texture", s_textureScratch, (size_t)s_textureScratchCapacity);
             ImGui::SameLine();
             if (ImGui::SmallButton("Browse##cookie"))
                 s_browseCookie(s_selectedLight);
+            gX_I1 cookieFits = 1;
+#ifndef GX_LEAN_RELEASE
+            cookieFits = strlen((const char *)s_textureScratch)
+                < sizeof(l->cookiePath);
+#endif
             if (ImGui::Button("Set cookie from path")
-                && s_fileExists(s_textureScratch)) {
+                && s_fileExists(s_textureScratch) && cookieFits) {
+#ifndef GX_LEAN_RELEASE
+                gX_I1 changed = !l->cookieEnabled
+                    || strcmp((const char *)l->cookiePath,
+                        (const char *)s_textureScratch) != 0;
+                if (changed) {
+#endif
                 gX_RendererGFX_Light_SetCookie(gfx, l, s_textureScratch);
+#ifndef GX_LEAN_RELEASE
+                if (l->ownerUid == 0) gX_Tools_Gfx_MarkEdited();
+                }
+#else
                 gX_Tools_Gfx_MarkEdited();
+#endif
             }
             ImGui::SameLine();
             if (ImGui::Button("Clear cookie")) {
+#ifndef GX_LEAN_RELEASE
+                if (l->cookieEnabled || l->cookiePath[0]) {
+#endif
                 l->cookieEnabled = 0;
                 l->cookiePath[0] = 0;
                 gfx->common.cookieAtlasDirty = 1;
+#ifndef GX_LEAN_RELEASE
+                if (l->ownerUid == 0) gX_Tools_Gfx_MarkEdited();
+                }
+#else
                 gX_Tools_Gfx_MarkEdited();
+#endif
             }
+            if (!cookieFits) ImGui::TextDisabled("cookie path exceeds 127 characters");
             if (l->cookiePath[0]) ImGui::TextDisabled("cookie: %s", l->cookiePath);
         }
     }

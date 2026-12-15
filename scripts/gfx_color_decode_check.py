@@ -528,9 +528,54 @@ def light_promotion_case(work):
         raise RuntimeError(
             f"source suppression changed across reload: "
             f"{model2.get('glbSuppressedLights')!r} != {mask!r}")
+    legacy = folder / "legacy.json"
+    legacy_body = json.loads(saved.read_text())
+    legacy_body = legacy_body.get("body", legacy_body)
+    legacy_model = legacy_body.get("models", [{}])[0]
+    legacy_words = [0] * 8
+    for value in mask:
+        source_index = int(value)
+        if source_index >= 0 and source_index < 256:
+            legacy_words[source_index >> 5] |= 1 << (source_index & 31)
+    legacy_model.pop("glbSuppressedLights", None)
+    legacy_model.setdefault("params", {})[
+        "glbSuppressedLights"] = legacy_words
+    legacy.write_text(json.dumps(legacy_body))
+    migrated = folder / "legacy_migrated.json"
+    environment3 = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(legacy),
+        "GX_GFX_PRESET_SAVE": str(migrated),
+        "GX_GFX_PRESET_SAVE_FRAME": "10",
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result3 = audit.run_scene(
+        "--gfx", environment3, width=320, height=240, frames=14,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log3 = audit.strip_ansi(result3.stdout or "")
+    (folder / "legacy.log").write_text(log3)
+    if result3.returncode != 0:
+        raise RuntimeError(
+            f"legacy suppression reload exited {result3.returncode}\n"
+            f"{log3[-3000:]}")
+    if "eligible=1" not in log3 or "created=1 source=2" not in log3:
+        raise RuntimeError(
+            f"legacy nested suppression did not skip source 1\n"
+            f"{log3[-3000:]}")
+    if not migrated.is_file():
+        raise RuntimeError("legacy suppression reload did not save")
+    migrated_body = json.loads(migrated.read_text())
+    migrated_body = migrated_body.get("body", migrated_body)
+    migrated_model = migrated_body.get("models", [{}])[0]
+    if migrated_model.get("glbSuppressedLights") != mask:
+        raise RuntimeError(
+            f"legacy suppression did not migrate to model list: "
+            f"{migrated_model.get('glbSuppressedLights')!r}")
+    if "glbSuppressedLights" in migrated_model.get("params", {}):
+        raise RuntimeError("legacy nested suppression was not removed on save")
     return {'promoted_saved': True, 'stayed': True,
             'select_did_not_promote': True, 'source_suppressed': True,
-            'unload_kept': True, 'reload_fixed_point': True}
+            'unload_kept': True, 'reload_fixed_point': True,
+            'legacy_migrated': True}
 
 
 def light_promotion_wide_case(work):
@@ -609,6 +654,45 @@ def light_promotion_wide_case(work):
         raise RuntimeError("wide source suppression changed across reload")
     return {'source_index': 256, 'reload_eligible': 256,
             'reload_created': 31, 'mask_preserved': True}
+
+
+def light_suppression_sparse_case(work):
+    folder = work / "light_suppression_sparse"
+    folder.mkdir(parents=True, exist_ok=True)
+    model = folder / "sparse.glb"
+    fixture(model, map_light_count=2)
+    preset = label_fixture()
+    sparse_mask = [-1, 1] + [-1] * 14
+    preset['models'] = [{
+        'path': str(model),
+        'params': {'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                   'textVisible': False},
+        'glbSuppressedLights': sparse_mask,
+    }]
+    preset['camera'] = {
+        'position': [0, 0, -8], 'target': [0, 0, 0],
+        'up': [0, 1, 0], 'fovy': 45, 'projection': 0,
+    }
+    source = folder / "input.json"
+    source.write_text(json.dumps(preset))
+    environment = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, width=320, height=240, frames=14,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (folder / "renderer.log").write_text(log)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"sparse suppression exited {result.returncode}\n"
+            f"{log[-3000:]}")
+    if "eligible=1" not in log or "created=1 source=2" not in log:
+        raise RuntimeError(
+            f"sparse suppression mask did not skip source 1\n"
+            f"{log[-3000:]}")
+    return {'sparse_mask_skipped': True, 'eligible': 1}
 
 
 def emissive_roundtrip_case(work):
@@ -908,6 +992,7 @@ def main():
         preview_label = preview_label_case(work)
         light_promotion = light_promotion_case(work)
         light_promotion_wide = light_promotion_wide_case(work)
+        light_suppression_sparse = light_suppression_sparse_case(work)
         emissive_roundtrip = emissive_roundtrip_case(work)
 
     color_delta = np.abs(color_on[..., :3] - color_off[..., :3])
@@ -958,6 +1043,7 @@ def main():
         "preview_label": preview_label,
         "light_promotion": light_promotion,
         "light_promotion_wide": light_promotion_wide,
+        "light_suppression_sparse": light_suppression_sparse,
         "emissive_roundtrip": emissive_roundtrip,
     }
     OUT.mkdir(parents=True, exist_ok=True)

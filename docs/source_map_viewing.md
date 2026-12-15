@@ -87,17 +87,19 @@ GLB: skipped 10 point/spot lights over the 32-slot upload budget
    an imported light or using **Promote to authored light** in the Lights panel
    clears its model owner and appends the replaced source index to the model's
    `glbSuppressedLights` list (16 I32 entries, `-1` unused; compact-omitted
-   while all `-1`). The edited light stops following model TRS, is saved in
+   while all `-1`; legacy nested `params.glbSuppressedLights` bitmasks
+   migrate on load). The edited light stops following model TRS, is saved in
    `lights`, survives model unload, and the replaced source definition is
    skipped on reload so it does not duplicate. Promotion fails without
    clearing ownership when the list is full or the model has no live source
-   association. Because indices are source-definition positions, re-exporting
-   a reordered light list can retarget an override. Lean Release omits the
-   promotion authoring path and rejects presets that contain
-   `glbSuppressedLights` rather than silently duplicating the source light.
-   Deleting a promoted authored light does not clear its model's suppression
-   entry; clear that model's `glbSuppressedLights` entries to re-enable the
-   imported source.
+   association and reverts the pending edit. Because indices are
+   source-definition positions, re-exporting a reordered light list can
+   retarget an override. Sparse list entries are accepted: any entry equal to
+   a source index suppresses it. Lean Release omits the promotion authoring
+   path and rejects presets that contain either override form rather than
+   silently duplicating the source light. Deleting a promoted authored light
+   does not clear its model's suppression entry; clear the set entries to
+   `-1` (or remove the override field) to re-enable the imported source.
 
 ## Local light budget and conversion
 
