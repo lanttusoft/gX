@@ -55,6 +55,34 @@ class LightCullContract(unittest.TestCase):
         #    instead of keeping a second hardcoded gate list.
         self.assertIn("gate_manifest.load", summary)
 
+    def test_phong_and_pbr_share_cluster_and_cone_culling(self):
+        frag = (ROOT / "resources/shader/standard.frag").read_text()
+        for token in (
+            "#define GX_LIGHT_PRECOMPUTE 0",
+            "uniform vec2 lightsSpotCos[32]",
+            "#define L_DIR_NORM",
+            "#define L_SPOT_COS_OUTER",
+            "#define L_SPOT_COS_INNER",
+            "slotIdxP",
+            "clusteredEnabled == 1 && oracleRaysP == 0",
+            "fragDot * fragDot <= cosOuter * cosOuter * distSq",
+            "fragDotP * fragDotP <= cosOuterP * cosOuterP * distSqP",
+            "if (L_COOKIE(i))",
+            "gX_PhongDiffusePrepared",
+            "gX_PhongSpecularPrepared",
+            "if (NdotR <= 0.0 && shininess > 0.0) return vec3(0.0);",
+        ):
+            self.assertIn(token, frag)
+        shader_h = (ROOT / "src/renderer/gfx/shader.h").read_text()
+        shader_c = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        self.assertIn("lightsSpotCosLoc", shader_h)
+        self.assertIn("lightsSpotCos", shader_c)
+        self.assertIn("#ifndef GX_LEAN_RELEASE\n    //ai: precomputed spot cone cosines; absent in Lean fallback.\n    gX_I32  lightsSpotCosLoc;",
+                      shader_h)
+        self.assertIn("#if !defined(GX_LEAN_RELEASE) && !defined(GX_COMPUTE)",
+                      shader_c)
+        self.assertIn("#define GX_LIGHT_PRECOMPUTE 1", shader_c)
+
 
 if __name__ == "__main__":
     unittest.main()

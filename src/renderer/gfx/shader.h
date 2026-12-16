@@ -193,6 +193,10 @@ typedef struct gX_RendererGFX_ShaderLocs {
     gX_I32  lightsAmountLoc;
     gX_I32  lightsTypeLoc;
     gX_I32  lightsFovLoc;
+#ifndef GX_LEAN_RELEASE
+    //ai: precomputed spot cone cosines; absent in Lean fallback.
+    gX_I32  lightsSpotCosLoc;
+#endif
     gX_I32  lightsBrightnessLoc;
     gX_I32  lightsPosLoc;
     gX_I32  lightsDirLoc;

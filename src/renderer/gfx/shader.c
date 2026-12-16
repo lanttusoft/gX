@@ -26,6 +26,7 @@
 
 #include <stdlib.h> //opencode: spike-2 APPLY hook (getenv)
 #include <string.h>
+#include <math.h>
 
 #include "../gfx.h"
 #include "features.h"
@@ -245,6 +246,10 @@ static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader
     GFX_SHADER_GETLOC(lightsAmount)
     GFX_SHADER_GETLOC(lightsType)
     GFX_SHADER_GETLOC(lightsFov)
+#ifndef GX_LEAN_RELEASE
+    //ai: precomputed normalized directions and spot cone cosines (non-Lean).
+    GFX_SHADER_GETLOC(lightsSpotCos)
+#endif
     GFX_SHADER_GETLOC(lightsBrightness)
     GFX_SHADER_GETLOC(lightsPos)
     GFX_SHADER_GETLOC(lightsDir)
@@ -1608,6 +1613,11 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         gX_F32v3 poss[gX_GFX_MAX_LIGHTS] = {{0}};
         gX_F32v3 dirs[gX_GFX_MAX_LIGHTS] = {{0}};
         gX_F32v4 cols[gX_GFX_MAX_LIGHTS] = {{0}};
+#ifndef GX_LEAN_RELEASE
+        //ai: per-frame precompute: normalized light dirs + spot cos outer/inner;
+        //    shader uses L_DIR_NORM/L_SPOT_COS_* under GX_LIGHT_PRECOMPUTE.
+        gX_F32v2 spotCos[gX_GFX_MAX_LIGHTS] = {{0}};
+#endif
         //opencode: heap-indexed writes (not packed): shader index i must
         //   equal the heap index so farPlanes/ranges (heap loop above),
         //   shadow layers (heap lightIdx*6) and cookie rects/flags (heap)
@@ -1628,7 +1638,24 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
                 diffFactors[li] = light->diffuseFactor;
                 specFactors[li] = light->specularFactor;
                 poss[li] = light->pos;
+#ifndef GX_LEAN_RELEASE
+                {
+                    gX_F32 dx = light->dir.x, dy = light->dir.y,
+                        dz = light->dir.z;
+                    gX_F32 len = sqrtf(dx * dx + dy * dy + dz * dz);
+                    if (len > 1e-6f) {
+                        dx /= len;
+                        dy /= len;
+                        dz /= len;
+                    }
+                    dirs[li] = (gX_F32v3){dx, dy, dz};
+                    gX_F32 halfAngle = light->fov * 0.5f * 0.0174533f;
+                    spotCos[li].x = cosf(halfAngle);
+                    spotCos[li].y = cosf(halfAngle * 0.9f);
+                }
+#else
                 dirs[li] = light->dir;
+#endif
                 cols[li].x = (gX_F32)light->color.r / 255.0f;
                 cols[li].y = (gX_F32)light->color.g / 255.0f;
                 cols[li].z = (gX_F32)light->color.b / 255.0f;
@@ -1637,6 +1664,11 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         }
         gX_Shader_SetValue_IntArray(shader->shader, shader->locations.lightsTypeLoc, types, gX_GFX_MAX_LIGHTS);
         gX_Shader_SetValue_FloatArray(shader->shader, shader->locations.lightsFovLoc, fovs, gX_GFX_MAX_LIGHTS);
+#ifndef GX_LEAN_RELEASE
+        if (shader->locations.lightsSpotCosLoc >= 0)
+            gX_Shader_SetValue_V2Array(shader->shader,
+                shader->locations.lightsSpotCosLoc, spotCos, gX_GFX_MAX_LIGHTS);
+#endif
         gX_Shader_SetValue_FloatArray(shader->shader, shader->locations.lightsBrightnessLoc, brights, gX_GFX_MAX_LIGHTS);
         gX_Shader_SetValue_FloatArray(shader->shader, shader->locations.lightsAttenConstLoc, attenConsts, gX_GFX_MAX_LIGHTS);
         gX_Shader_SetValue_FloatArray(shader->shader, shader->locations.lightsAttenLinearLoc, attenLinears, gX_GFX_MAX_LIGHTS);
@@ -1808,6 +1840,13 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
         "",
 #endif
         gX_GL_ShaderDefines());
+#if !defined(GX_LEAN_RELEASE) && !defined(GX_COMPUTE)
+    {
+        size_t used = strlen((const char *)shader->defines);
+        snprintf(shader->defines + used, sizeof(shader->defines) - used,
+            "#define GX_LIGHT_PRECOMPUTE 1\n");
+    }
+#endif
     return strcmp((const char *)previous, (const char *)shader->defines) != 0;
 }
 

@@ -14,6 +14,9 @@
 #ifndef GX_GLFW_FRAG
 #define GX_GLFW_FRAG 0
 #endif
+#ifndef GX_LIGHT_PRECOMPUTE
+#define GX_LIGHT_PRECOMPUTE 0
+#endif
 
 uniform float exposure = 1.0;
 
@@ -371,6 +374,9 @@ uniform float lightsBrightness[32];
 uniform vec3 lightsPos[32];
 uniform vec3 lightsDir[32];
 uniform vec4 lightsColor[32];
+#if GX_LIGHT_PRECOMPUTE
+uniform vec2 lightsSpotCos[32];
+#endif
 
 //opencode: v0.5.0 — SSBO light data (GX_COMPUTE_SSBO build). 7x vec4 per light,
 //   std430 (no padding): pos+type, dir+fov, color, atten+brightness, diff/spec+
@@ -395,6 +401,9 @@ layout(std430, binding = 0) buffer LightDataBlock {
 #define L_FARPLANE(i)    lightDataBlock.lightsData[(i)*7 + 5].x
 #define L_COOKIE(i)      ((int(lightDataBlock.lightsData[(i)*7 + 4].z) & 4) != 0)
 #define L_COOKIERECT(i)  lightDataBlock.lightsData[(i)*7 + 6]
+#define L_DIR_NORM(i)    normalize(L_DIR(i))
+#define L_SPOT_COS_OUTER(i) cos(L_FOV(i) * 0.5 * 0.0174533)
+#define L_SPOT_COS_INNER(i) cos(L_FOV(i) * 0.5 * 0.0174533 * 0.9)
 #else
 #define L_POS(i)    lightsPos[i]
 #define L_TYPE(i)   lightsType[i]
@@ -409,6 +418,15 @@ layout(std430, binding = 0) buffer LightDataBlock {
 #define L_FARPLANE(i)    pointShadowFarPlanes[i]
 #define L_COOKIE(i)      (lightsCookieEnabled[i] != 0)
 #define L_COOKIERECT(i)  lightsCookieRects[i]
+#if GX_LIGHT_PRECOMPUTE
+#define L_DIR_NORM(i)    lightsDir[i]
+#define L_SPOT_COS_OUTER(i) lightsSpotCos[i].x
+#define L_SPOT_COS_INNER(i) lightsSpotCos[i].y
+#else
+#define L_DIR_NORM(i)    normalize(lightsDir[i])
+#define L_SPOT_COS_OUTER(i) cos(L_FOV(i) * 0.5 * 0.0174533)
+#define L_SPOT_COS_INNER(i) cos(L_FOV(i) * 0.5 * 0.0174533 * 0.9)
+#endif
 #endif
 uniform float lightsAttenConst[32];
 uniform float lightsAttenLinear[32];
@@ -734,6 +752,34 @@ vec3 phong_specular(vec3 normal, vec3 lightdir, vec3 viewdir, vec4 lightColor, f
     return spec;
 }
 
+//ai: loop-invariant Phong material samples are fetched once per fragment;
+//    the per-light multiply order matches phong_diffuse/phong_specular.
+vec3 gX_PhongDiffusePrepared(vec3 normal, vec3 lightdir, vec4 col,
+    float brightness, vec3 albedoTerm, bool albedoActive) {
+    vec3 diffuse = vec3(albedoFactor);
+    diffuse *= (brightness * col.rgb);
+    diffuse *= max(dot(normal.xyz, lightdir), 0.0);
+    if (albedoActive) diffuse *= albedoTerm;
+    return diffuse;
+}
+
+vec3 gX_PhongSpecularPrepared(vec3 normal, vec3 lightdir, vec3 viewdir,
+    vec4 lightColor, float lightBrightness, float shininess,
+    vec3 specularBase, vec3 metalTerm, bool metalActive) {
+    vec3 reflectDir = reflect(-lightdir, normal.xyz);
+    float NdotR = max(dot(viewdir, reflectDir), 0.0);
+    if (NdotR <= 0.0 && shininess > 0.0) return vec3(0.0);
+    vec3 spec = specularBase;
+    spec *= (lightBrightness * lightColor.rgb);
+    spec *= pow(NdotR, shininess);
+    float om = 1.0 - NdotR;
+    float om2 = om * om;
+    float fresnel = 0.04 + 0.96 * (om2 * om2 * om);
+    spec *= fresnel;
+    if (metalActive) spec *= metalTerm;
+    return spec;
+}
+
 //opencode: phong_shadow replaced by shared gX_Shadow_PCF from common/shadow.glsl
 //   The shared function uses the same improved bias values and PCF kernel.
 
@@ -822,11 +868,10 @@ void phong(inout vec4 color, in vec3 normal, inout Positions pos, vec2 tex, floa
 
         //opencode: spot light cone falloff - smoothstep from inner to outer cone
         if (L_TYPE(i) == 2) {
-            vec3 worldLightDir = normalize(L_DIR(i));
+            vec3 worldLightDir = L_DIR_NORM(i);
             vec3 worldToFrag = normalize(fs_in.fragPosition - L_POS(i));
             float cosAng = max(dot(worldToFrag, worldLightDir), 0.0);
-            float halfAngle = L_FOV(i) * 0.5 * 0.0174533;
-            atten *= smoothstep(cos(halfAngle), cos(halfAngle * 0.9), cosAng);
+            atten *= smoothstep(L_SPOT_COS_OUTER(i), L_SPOT_COS_INNER(i), cosAng);
             //opencode: light cookie - projected texture for spot lights.
             //   Always sample the texture (compiler can't eliminate it) but
             //   mix with 1.0 when cookie is disabled so atten is unchanged.
@@ -2025,14 +2070,24 @@ void main() {
                     if (si == oraclePicks[rk]) oracleHits++;
                 if (oracleHits == 0) continue;
             }
-            float worldDist = length(fs_in.fragPosition - L_POS(i));
-            if (L_SHADOWRANGE(i) > 0.0 && worldDist > L_SHADOWRANGE(i)) continue;
-
-            vec3 lp = L_POS(i);
-            if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
-            vec3 delta = lp - pos.fragpos;
-            float dist = length(delta);
-            vec3 L = delta / dist;
+            vec3 worldDelta = L_POS(i) - fs_in.fragPosition;
+            int lightType = L_TYPE(i);
+            vec3 worldLightDir = vec3(0.0);
+            float fragDot = 0.0;
+            float cosOuter = 0.0;
+            float distSq = dot(worldDelta, worldDelta);
+            if (lightType == 2) {
+                worldLightDir = L_DIR_NORM(i);
+                fragDot = dot(-worldDelta, worldLightDir);
+                cosOuter = L_SPOT_COS_OUTER(i);
+                if (cosOuter > 0.0 && (fragDot <= 0.0
+                    || fragDot * fragDot <= cosOuter * cosOuter * distSq)) continue;
+            }
+            float dist = sqrt(distSq);
+            if (L_SHADOWRANGE(i) > 0.0 && dist > L_SHADOWRANGE(i)) continue;
+            vec3 worldDir = worldDelta / dist;
+            vec3 L = worldDir;
+            if (GX_TANGENT_NORMAL) L = fs_in.matTNB * worldDir;
             //ai: unused heap holes upload all-zero attenuation; keep PBR safe
             //   even when clustering does not filter the hole.
             float attenDenom = L_ATTEN(i).x + L_ATTEN(i).y * dist
@@ -2041,13 +2096,12 @@ void main() {
             float atten = 1.0 / attenDenom;
 
             //opencode: spot light cone falloff (PBR path)
-            if (L_TYPE(i) == 2) {
-                vec3 worldLightDir = normalize(L_DIR(i));
-                vec3 worldToFrag = normalize(fs_in.fragPosition - L_POS(i));
-                float cosAng = max(dot(worldToFrag, worldLightDir), 0.0);
-                float halfAngle = L_FOV(i) * 0.5 * 0.0174533;
-                atten *= smoothstep(cos(halfAngle), cos(halfAngle * 0.9), cosAng);
-                {
+            if (lightType == 2) {
+                vec3 worldToFrag = -worldDir;
+                float cosAng = max(fragDot / dist, 0.0);
+                atten *= smoothstep(cosOuter, L_SPOT_COS_INNER(i), cosAng);
+                if (atten <= 0.0) continue;
+                if (L_COOKIE(i)) {
                     vec3 Lc = worldLightDir;
                     vec3 Uc = normalize(cross(abs(Lc.y) < 0.99 ? vec3(0,1,0) : vec3(1,0,0), Lc));
                     vec3 Vc = cross(Lc, Uc);
@@ -2061,12 +2115,13 @@ void main() {
                     atten *= mix(1.0, cookieSample, float(L_COOKIE(i)));
                 }
             }
+            if (atten <= 0.0) continue;
 
             // point light shadow - sampler2DArray (layer = light*6+face)
             float pointShadow = 0.0;
             if (L_FARPLANE(i) > 0.0) {
-                vec3 ltf = fs_in.fragPosition - L_POS(i);
-                if (L_SHADOWRANGE(i) <= 0.0 || length(ltf) <= L_SHADOWRANGE(i)) {
+                vec3 ltf = -worldDelta;
+                if (L_SHADOWRANGE(i) <= 0.0 || dist <= L_SHADOWRANGE(i)) {
                     float bias = pointShadowBias;
                     bias += max(pointShadowExtra * (1.0 - dot(worldN, -normalize(ltf))), 0.0);
                     bias = max(bias, pointShadowMinBias);
@@ -2148,43 +2203,97 @@ void main() {
                 oraclePicksP[rk] = gX_OraclePick(lightsAmount, rk);
             oraclePickScaleP = float(lightsAmount) / float(oracleRaysP);
         }
-        for (int i = 0; i < lightsAmount; i++) {
+        //ai: per-fragment Phong material terms fetched once, not per light.
+        vec3 gxPhongAlbedoTerm = vec3(1.0);
+        bool gxPhongAlbedoActive = (enableMapAlbedo == 1 && hasAlbedoMap == 1);
+        if (enableLightingDiffuse == 1 && gxPhongAlbedoActive) {
+            vec2 albedoCoord = albedoMapScale * texcoord - albedoMapOffset;
+            gxPhongAlbedoTerm = albedoMapFactor * gX_MaterialAlbedo(albedoCoord);
+        }
+        float gxPhongShininess = modelShininess;
+        if (enableLightingSpecular == 1 && hasGlossMap == 1)
+            gxPhongShininess *= texture(glossMap, texcoord).r;
+        vec3 gxPhongMetalTerm = vec3(1.0);
+        bool gxPhongMetalActive = (enableMapMetalness == 1 && hasMetalnessMap == 1);
+        if (enableLightingSpecular == 1 && gxPhongMetalActive) {
+            vec2 metalCoord = metalnessMapScale * texcoord - metalnessMapOffset;
+            gxPhongMetalTerm = metalnessMapFactor * texture(metalnessMap, metalCoord).rgb;
+        }
+        vec3 gxPhongSpecularBase = specularColor * metalnessFactor;
+        int slotCountP = 0;
+        int slotIdxP[64];
+        if (clusteredEnabled == 1 && oracleRaysP == 0) {
+            ivec2 tile = ivec2(gl_FragCoord.xy / 16.0);
+            uint mask = texelFetch(lightGridTex, tile, 0).r;
+            uint maskHi = texelFetch(lightGridTex, tile, 0).g;
+            while (mask != 0u) {
+                uint lowbit = mask & (~mask + 1u);
+                slotIdxP[slotCountP++] = int(log2(float(lowbit)));
+                mask ^= lowbit;
+            }
+            while (maskHi != 0u) {
+                uint lowbit = maskHi & (~maskHi + 1u);
+                slotIdxP[slotCountP++] = 32 + int(log2(float(lowbit)));
+                maskHi ^= lowbit;
+            }
+        } else {
+            int n = lightsAmount;
+            #ifdef GX_COMPUTE_SSBO
+                if (n > 64) n = 64;
+            #else
+                if (n > 32) n = 32;
+            #endif
+            for (int si = 0; si < n; si++) slotIdxP[si] = si;
+            slotCountP = n;
+        }
+        for (int si = 0; si < slotCountP; si++) {
+            int i = slotIdxP[si];
+            if (i < 0 || i >= lightsAmount) continue;
             int oracleHitsP = 0;
             if (oracleRaysP > 0) {
                 for (int rk = 0; rk < oracleRaysP; rk++)
                     if (i == oraclePicksP[rk]) oracleHitsP++;
                 if (oracleHitsP == 0) continue;
             }
-            float worldDist = length(fs_in.fragPosition - L_POS(i));
-            if (L_SHADOWRANGE(i) > 0.0 && worldDist > L_SHADOWRANGE(i)) continue;
-
-            vec3 lp = L_POS(i);
-            if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
-            vec3 delta = lp - pos.fragpos;
-            float dist = length(delta);
-            vec3 pldir = delta / dist;
+            vec3 worldDeltaP = L_POS(i) - fs_in.fragPosition;
+            int lightTypeP = L_TYPE(i);
+            vec3 worldLightDirP = vec3(0.0);
+            float fragDotP = 0.0;
+            float cosOuterP = 0.0;
+            float distSqP = dot(worldDeltaP, worldDeltaP);
+            if (lightTypeP == 2) {
+                worldLightDirP = L_DIR_NORM(i);
+                fragDotP = dot(-worldDeltaP, worldLightDirP);
+                cosOuterP = L_SPOT_COS_OUTER(i);
+                if (cosOuterP > 0.0 && (fragDotP <= 0.0
+                    || fragDotP * fragDotP <= cosOuterP * cosOuterP * distSqP)) continue;
+            }
+            float distP = sqrt(distSqP);
+            if (L_SHADOWRANGE(i) > 0.0 && distP > L_SHADOWRANGE(i)) continue;
+            vec3 worldDirP = worldDeltaP / distP;
+            vec3 pldir = worldDirP;
+            if (GX_TANGENT_NORMAL) pldir = fs_in.matTNB * worldDirP;
             //ai: unused heap holes upload all-zero attenuation; skip them
             //   before the reciprocal (NaN sanitizer must not mask the light).
-            float attenDenom = L_ATTEN(i).x + L_ATTEN(i).y * dist
-                + L_ATTEN(i).z * dist * dist;
+            float attenDenom = L_ATTEN(i).x + L_ATTEN(i).y * distP
+                + L_ATTEN(i).z * distP * distP;
             if (attenDenom <= 0.0) continue;
             float atten = 1.0 / attenDenom;
 
-            if (L_TYPE(i) == 2) {
-                vec3 worldLightDir = normalize(L_DIR(i));
-                vec3 worldToFrag = normalize(fs_in.fragPosition - L_POS(i));
-                float cosAng = max(dot(worldToFrag, worldLightDir), 0.0);
-                float halfAngle = L_FOV(i) * 0.5 * 0.0174533;
-                atten *= smoothstep(cos(halfAngle), cos(halfAngle * 0.9), cosAng);
+            if (lightTypeP == 2) {
+                vec3 worldToFragP = -worldDirP;
+                float cosAng = max(fragDotP / distP, 0.0);
+                atten *= smoothstep(cosOuterP, L_SPOT_COS_INNER(i), cosAng);
+                if (atten <= 0.0) continue;
                 //opencode: light cookie - projected texture for spot lights
                 //   (was missing from the inline path - the dead phong() function
                 //   had it, so cookies silently did nothing in the active path)
-                {
-                    vec3 L = worldLightDir;
+                if (L_COOKIE(i)) {
+                    vec3 L = worldLightDirP;
                     vec3 U = normalize(cross(abs(L.y) < 0.99 ? vec3(0,1,0) : vec3(1,0,0), L));
                     vec3 V = cross(L, U);
                     float d = max(cosAng, 0.001);
-                    vec2 cookieUV = vec2(dot(worldToFrag, U), dot(worldToFrag, V)) / d;
+                    vec2 cookieUV = vec2(dot(worldToFragP, U), dot(worldToFragP, V)) / d;
                     cookieUV = cookieUV * 0.5 + 0.5;
                     float cookieSample = 1.0;
                     if (all(greaterThanEqual(cookieUV, vec2(0.0))) && all(lessThanEqual(cookieUV, vec2(1.0)))) {
@@ -2193,12 +2302,13 @@ void main() {
                     atten *= mix(1.0, cookieSample, float(L_COOKIE(i)));
                 }
             }
+            if (atten <= 0.0) continue;
 
             // Point shadow attenuation - sampler2DArray (layer = light*6+face)
             float pointShadow = 0.0;
             if (L_FARPLANE(i) > 0.0) {
-                vec3 ltf = fs_in.fragPosition - L_POS(i);
-                if (L_SHADOWRANGE(i) <= 0.0 || length(ltf) <= L_SHADOWRANGE(i)) {
+                vec3 ltf = -worldDeltaP;
+                if (L_SHADOWRANGE(i) <= 0.0 || distP <= L_SHADOWRANGE(i)) {
                     float bias = pointShadowBias;
                     bias += max(pointShadowExtra * (1.0 - dot(shadowNormal, -normalize(ltf))), 0.0);
                     bias = max(bias, pointShadowMinBias);
@@ -2208,9 +2318,9 @@ void main() {
             }
 
             if (enableLightingDiffuse == 1)
-                pointDiffuse += (1.0 - pointShadow) * atten * L_DIFF(i) * phong_diffuse(normal, pldir, L_COLOR(i), L_BRIGHT(i), texcoord) * (oraclePickScaleP * float(max(oracleHitsP, 1)));
+                pointDiffuse += (1.0 - pointShadow) * atten * L_DIFF(i) * gX_PhongDiffusePrepared(normal, pldir, L_COLOR(i), L_BRIGHT(i), gxPhongAlbedoTerm, gxPhongAlbedoActive) * (oraclePickScaleP * float(max(oracleHitsP, 1)));
             if (enableLightingSpecular == 1)
-                pointSpecular += (1.0 - pointShadow) * atten * L_SPEC(i) * phong_specular(normal, pldir, viewDir, L_COLOR(i), L_BRIGHT(i), texcoord) * (oraclePickScaleP * float(max(oracleHitsP, 1)));
+                pointSpecular += (1.0 - pointShadow) * atten * L_SPEC(i) * gX_PhongSpecularPrepared(normal, pldir, viewDir, L_COLOR(i), L_BRIGHT(i), gxPhongShininess, gxPhongSpecularBase, gxPhongMetalTerm, gxPhongMetalActive) * (oraclePickScaleP * float(max(oracleHitsP, 1)));
         }
 
         float shadowAttn = 1.0 - shadow * 0.85;
@@ -2234,12 +2344,11 @@ void main() {
                 if (L_SHADOWRANGE(i) > 0.0 && dist > L_SHADOWRANGE(i))
                     continue;
                 if (L_TYPE(i) == 2) {
-                    vec3 worldLightDir = normalize(L_DIR(i));
+                    vec3 worldLightDir = L_DIR_NORM(i);
                     vec3 worldToFrag = normalize(
                         fs_in.fragPosition - L_POS(i));
                     float cosAng = max(dot(worldToFrag, worldLightDir), 0.0);
-                    float halfAngle = L_FOV(i) * 0.5 * 0.0174533;
-                    if (cosAng < cos(halfAngle)) continue;
+                    if (cosAng < L_SPOT_COS_OUTER(i)) continue;
                 }
                 float denom = L_ATTEN(i).x + L_ATTEN(i).y * dist
                     + L_ATTEN(i).z * dist * dist;
