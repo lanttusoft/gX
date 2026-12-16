@@ -2094,6 +2094,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->reflection.cubeFboID = fbo;
         gfx->reflection.cubeDepthRbo = depthRbo;
         gfx->reflection.cubeReady = true;
+#ifndef GX_LEAN_RELEASE
+        gfx->reflection.cubeCacheSignature = 0;
+        gfx->reflection.cubeCacheValid = 0;
+#endif
         //opencode: seamless cubemap sampling — blends across face boundaries
         gX_RHI_Enable(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
     }

@@ -1902,6 +1902,337 @@ gX_Matrix gX_RendererGFX_Planar_Mvp(gX_RendererGFX *gfx, gX_I32 plane)
     return gfx->reflection.planarMvp[plane];
 }
 
+#ifndef GX_LEAN_RELEASE
+//ai: dynamic-cube reuse key — every input drawn into a face (origin, sky/sun,
+//    lights, state, model transforms/materials, cookies) contributes. Reuse is
+//    disabled for diagnostic hooks and for animated night-star twinkle.
+static gX_U64 gfx_cube_hash_u32(gX_U64 hash, gX_U32 value)
+{
+    for (gX_I32 index = 0; index < 4; index++) {
+        hash ^= (gX_U8)((value >> (index * 8)) & 0xffu);
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static gX_U64 gfx_cube_hash_u64(gX_U64 hash, gX_U64 value)
+{
+    for (gX_I32 index = 0; index < 8; index++) {
+        hash ^= (gX_U8)((value >> (index * 8)) & 0xffu);
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static gX_U64 gfx_cube_hash_f32(gX_U64 hash, gX_F32 value)
+{
+    gX_U32 bits = 0;
+    memcpy(&bits, &value, sizeof(bits));
+    return gfx_cube_hash_u32(hash, bits);
+}
+
+static gX_U64 gfx_cube_hash_bytes(gX_U64 hash, const void *data, size_t size)
+{
+    const gX_U8 *bytes = (const gX_U8 *)data;
+    for (size_t i = 0; i < size; i++) {
+        hash ^= bytes[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static gX_U64 gfx_cube_hash_string(gX_U64 hash, const gX_I8 *text)
+{
+    if (!text) return gfx_cube_hash_u32(hash, 0xFFFFFFFFu);
+    while (*text) {
+        hash ^= (gX_U8)*text++;
+        hash *= 1099511628211ULL;
+    }
+    return gfx_cube_hash_u32(hash, 0);
+}
+
+static gX_U64 gfx_cube_hash_texture(gX_U64 hash, const gX_Texture *texture)
+{
+    if (!texture) return gfx_cube_hash_u32(hash, 0);
+    hash = gfx_cube_hash_u32(hash, texture->id);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)texture->width);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)texture->height);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)texture->mipmaps);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)texture->format);
+    return hash;
+}
+
+static gX_I1 gfx_cube_env_active(const gX_I8 *name)
+{
+    const gX_I8 *value = getenv(name);
+    return value && value[0] && !(value[0] == '0' && value[1] == '\0');
+}
+
+static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
+    gX_F32v3 cubePos, gX_F32 cubeSize, gX_F32v3 clearCol)
+{
+    gX_U64 hash = 1469598103934665603ULL;
+    hash = gfx_cube_hash_f32(hash, cubePos.x);
+    hash = gfx_cube_hash_f32(hash, cubePos.y);
+    hash = gfx_cube_hash_f32(hash, cubePos.z);
+    hash = gfx_cube_hash_f32(hash, cubeSize);
+    hash = gfx_cube_hash_f32(hash, clearCol.x);
+    hash = gfx_cube_hash_f32(hash, clearCol.y);
+    hash = gfx_cube_hash_f32(hash, clearCol.z);
+    hash = gfx_cube_hash_u32(hash, gfx->reflection.dynamicCubemap.id);
+    hash = gfx_cube_hash_u32(hash, gfx->reflection.cubeFboID);
+    hash = gfx_cube_hash_u32(hash, gfx->reflection.cubeDepthRbo);
+    hash = gfx_cube_hash_bytes(hash, &gfx->state, sizeof(gfx->state));
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->shader.shader.id);
+    hash = gfx_cube_hash_bytes(hash, &gfx->transparentBackground,
+        sizeof(gfx->transparentBackground));
+    hash = gfx_cube_hash_bytes(hash, &gfx->fog, sizeof(gfx->fog));
+    hash = gfx_cube_hash_bytes(hash, &gfx->detail, sizeof(gfx->detail));
+    hash = gfx_cube_hash_bytes(hash, &gfx->csm, sizeof(gfx->csm));
+    hash = gfx_cube_hash_bytes(hash, &gfx->sun, sizeof(gfx->sun));
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->shadowState.sunCascades);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->shadowState.sunRequested);
+    hash = gfx_cube_hash_bytes(hash, gfx->shadowState.sunVP,
+        sizeof(gfx->shadowState.sunVP));
+    hash = gfx_cube_hash_f32(hash, gfx->reflection.bias);
+    hash = gfx_cube_hash_u32(hash,
+        (gX_U32)gfx->reflection.planarOwnerPass);
+    hash = gfx_cube_hash_u32(hash,
+        (gX_U32)gfx->reflection.planarOwnerGate);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->reflection.planarCount);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->ssr.normalPass);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->ssr.materialPass);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->proceduralSky.shader.id);
+    hash = gfx_cube_hash_bytes(hash, &gfx->sky.color,
+        sizeof(gfx->sky.color));
+    hash = gfx_cube_hash_f32(hash, gfx->sky.strength);
+    hash = gfx_cube_hash_bytes(hash, &gfx->sky.visibleImageSky,
+        sizeof(gfx->sky.visibleImageSky));
+    hash = gfx_cube_hash_f32(hash, gfx->sky.altitude);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.turbidity);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.density);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.hue);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.horizon);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.sunIntensity);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.contrast);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.starDensity);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.starBrightness);
+    hash = gfx_cube_hash_f32(hash, gfx->sky.starTwinkle);
+    hash = gfx_cube_hash_bytes(hash, &gfx->shadeLights,
+        sizeof(gfx->shadeLights));
+    hash = gfx_cube_hash_u32(hash, gfx->common.cookieAtlasTex);
+    hash = gfx_cube_hash_bytes(hash, &gfx->common.cookieAtlasDirty,
+        sizeof(gfx->common.cookieAtlasDirty));
+    hash = gfx_cube_hash_bytes(hash, gfx->common.cookieRects,
+        sizeof(gfx->common.cookieRects));
+    hash = gfx_cube_hash_u32(hash, gfx->common.cookieFallback.id);
+    hash = gfx_cube_hash_u32(hash, gfx->common.pointShadowArray);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowSize);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowInited);
+    hash = gfx_cube_hash_u32(hash,
+        (gX_U32)gfx->common.pointShadowPlaceholder);
+    hash = gfx_cube_hash_u32(hash, gfx->lightmapSampler);
+    hash = gfx_cube_hash_u32(hash, gfx->lights.amount);
+    if (gfx->lights.data && gfx->lights.meta) {
+        const gX_RendererGFX_Light *authored =
+            (const gX_RendererGFX_Light *)gfx->lights.data;
+        for (gX_U32 li = 0; li < gfx->lights.amount; li++) {
+            gX_I1 used = gfx->lights.meta[li].USED ? 1 : 0;
+            hash = gfx_cube_hash_u32(hash, used ? 1u : 0u);
+            if (used)
+                hash = gfx_cube_hash_bytes(hash, &authored[li],
+                    sizeof(authored[li]));
+        }
+    }
+    hash = gfx_cube_hash_u32(hash, gfx->textures.amount);
+    if (gfx->textures.data && gfx->textures.meta) {
+        for (gX_U32 ti = 0; ti < gfx->textures.amount; ti++) {
+            gX_I1 used = gfx->textures.meta[ti].USED ? 1 : 0;
+            hash = gfx_cube_hash_u32(hash, used ? 1u : 0u);
+            if (!used) continue;
+            gX_RendererGFX_Texture *texture =
+                (gX_RendererGFX_Texture *)gX_Heap_SeekPtr_Index(
+                    &gfx->textures, ti);
+            if (!texture) continue;
+            hash = gfx_cube_hash_texture(hash, &texture->wrapper.texture);
+            hash = gfx_cube_hash_u64(hash,
+                (gX_U64)texture->wrapper.loadingState.loaded);
+            hash = gfx_cube_hash_u32(hash,
+                (gX_U32)texture->wrapper.filter);
+            hash = gfx_cube_hash_u32(hash, (gX_U32)texture->wrapper.wrap);
+            hash = gfx_cube_hash_u64(hash, texture->assetGeneration);
+        }
+    }
+    hash = gfx_cube_hash_u32(hash, gfx->models.amount);
+    for (gX_U32 mi = 0; mi < gfx->models.amount; mi++) {
+        if (!gfx->models.meta || !gfx->models.meta[mi].USED) {
+            hash = gfx_cube_hash_u32(hash, 0);
+            continue;
+        }
+        gX_RendererGFX_Model *model =
+            (gX_RendererGFX_Model *)gX_Heap_SeekPtr_Index(&gfx->models, mi);
+        if (!model) {
+            hash = gfx_cube_hash_u32(hash, 0);
+            continue;
+        }
+        hash = gfx_cube_hash_u32(hash, 1);
+        hash = gfx_cube_hash_u32(hash, mi);
+        hash = gfx_cube_hash_u32(hash, model->uid);
+        hash = gfx_cube_hash_bytes(hash, &model->loadAsap,
+            sizeof(model->loadAsap));
+        hash = gfx_cube_hash_bytes(hash, &model->loaded,
+            sizeof(model->loaded));
+        hash = gfx_cube_hash_bytes(hash, &model->reload,
+            sizeof(model->reload));
+        hash = gfx_cube_hash_bytes(hash, &model->asyncLoading,
+            sizeof(model->asyncLoading));
+        hash = gfx_cube_hash_u32(hash, model->asyncRequest);
+        hash = gfx_cube_hash_string(hash, model->path);
+        hash = gfx_cube_hash_string(hash, model->loadedPath);
+        hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)model->glbData);
+        if (!model->loaded) continue;
+        hash = gfx_cube_hash_bytes(hash, &model->useTextures,
+            sizeof(model->useTextures));
+        hash = gfx_cube_hash_bytes(hash, &model->depthMode,
+            sizeof(model->depthMode));
+        hash = gfx_cube_hash_u32(hash, (gX_U32)model->materialFilter);
+        hash = gfx_cube_hash_bytes(hash, model->textureID,
+            sizeof(model->textureID));
+        hash = gfx_cube_hash_bytes(hash, model->texturePurpose,
+            sizeof(model->texturePurpose));
+        hash = gfx_cube_hash_bytes(hash, &model->params,
+            sizeof(model->params));
+        hash = gfx_cube_hash_bytes(hash, &model->model.transform,
+            sizeof(model->model.transform));
+        hash = gfx_cube_hash_u32(hash,
+            (gX_U32)model->model.skeleton.boneCount);
+        hash = gfx_cube_hash_u64(hash,
+            (gX_U64)(size_t)model->model.currentPose);
+        hash = gfx_cube_hash_u64(hash,
+            (gX_U64)(size_t)model->model.boneMatrices);
+        if (model->model.skeleton.boneCount > 0) {
+            if (model->model.currentPose)
+                hash = gfx_cube_hash_bytes(hash, model->model.currentPose,
+                    (size_t)model->model.skeleton.boneCount
+                        * sizeof(gX_Transform));
+            gX_I32 uploadBones = gX_Skin_UploadBoneCount(
+                model->model.skeleton.boneCount);
+            if (model->model.boneMatrices && uploadBones > 0)
+                hash = gfx_cube_hash_bytes(hash, model->model.boneMatrices,
+                    (size_t)uploadBones * sizeof(gX_Matrix));
+        }
+        hash = gfx_cube_hash_u32(hash, (gX_U32)model->model.meshCount);
+        hash = gfx_cube_hash_u32(hash, (gX_U32)model->model.materialCount);
+        hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)model->model.meshes);
+        hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)model->model.materials);
+        hash = gfx_cube_hash_u64(hash,
+            (gX_U64)(size_t)model->model.meshMaterial);
+        for (gX_I32 meshIndex = 0; meshIndex < model->model.meshCount;
+                meshIndex++) {
+            gX_Mesh *mesh = &model->model.meshes[meshIndex];
+            hash = gfx_cube_hash_u32(hash, (gX_U32)mesh->vertexCount);
+            hash = gfx_cube_hash_u32(hash, (gX_U32)mesh->triangleCount);
+            hash = gfx_cube_hash_u32(hash, mesh->boneCount);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->vertices);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->texcoords);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->texcoords2);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->normals);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->tangents);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->colors);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->indices);
+            hash = gfx_cube_hash_u64(hash,
+                (gX_U64)(size_t)mesh->boneIndices);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->boneWeights);
+            hash = gfx_cube_hash_u64(hash,
+                (gX_U64)(size_t)mesh->animVertices);
+            hash = gfx_cube_hash_u64(hash,
+                (gX_U64)(size_t)mesh->animNormals);
+            hash = gfx_cube_hash_u32(hash, mesh->vaoId);
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)mesh->vboId);
+            if (model->model.meshMaterial)
+                hash = gfx_cube_hash_u32(hash,
+                    (gX_U32)model->model.meshMaterial[meshIndex]);
+        }
+        for (gX_I32 matIndex = 0; matIndex < model->model.materialCount;
+                matIndex++) {
+            gX_Material *material = &model->model.materials[matIndex];
+            hash = gfx_cube_hash_u32(hash, (gX_U32)material->shader.id);
+            hash = gfx_cube_hash_bytes(hash, material->params,
+                sizeof(material->params));
+            hash = gfx_cube_hash_u64(hash, (gX_U64)(size_t)material->maps);
+            if (!material->maps) continue;
+            for (gX_I32 mapIndex = 0;
+                    mapIndex <= gX_MATERIAL_MAP_BRDF; mapIndex++) {
+                gX_MaterialMap *map = &material->maps[mapIndex];
+                hash = gfx_cube_hash_texture(hash, &map->texture);
+                hash = gfx_cube_hash_bytes(hash, &map->color,
+                    sizeof(map->color));
+                hash = gfx_cube_hash_f32(hash, map->value);
+            }
+        }
+    }
+    return hash ? hash : 1;
+}
+
+static gX_I1 gfx_cube_cache_allowed(gX_RendererGFX *gfx)
+{
+    if (!gfx) return 0;
+    const gX_I8 *optOut = getenv("GX_T_CUBEMAP_REUSE");
+    if (optOut && optOut[0] == '0') return 0;
+    if (gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_FACE_DEBUG")
+        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_HDR_PREFIX")
+        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_HDR_CAPTURE")
+        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_STATE_TRACE")
+        || gfx_cube_env_active((const gX_I8 *)"GX_DYNAMIC_ORIGIN_TRACE")
+        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_TEST"))
+        return 0;
+    static const gX_I8 *const oracleHooks[] = {
+        (const gX_I8 *)"GX_T_ORACLE",
+        (const gX_I8 *)"GX_T_ORACLE_BOUNCE",
+        (const gX_I8 *)"GX_T_ORACLEEST",
+        (const gX_I8 *)"GX_T_ORACLE_GGX",
+        (const gX_I8 *)"GX_T_ORACLE_GPU",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_BOUNCES",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_PREVIEW",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_PREVIEW_WIDTH",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_REFERENCE",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_REFERENCE_ALL",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_REFERENCE_BOUNCES",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_REFERENCE_ONLY",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_REFERENCE_TRACE",
+        (const gX_I8 *)"GX_T_ORACLE_GPU_REFLECTION",
+        (const gX_I8 *)"GX_T_ORACLE_MATTE",
+        (const gX_I8 *)"GX_T_ORACLE_POINTS",
+        (const gX_I8 *)"GX_T_ORACLEPATH",
+        (const gX_I8 *)"GX_T_ORACLERAYS",
+        (const gX_I8 *)"GX_T_ORACLESEED"
+    };
+    for (size_t i = 0; i < sizeof(oracleHooks) / sizeof(oracleHooks[0]); i++) {
+        if (gfx_cube_env_active(oracleHooks[i])) return 0;
+    }
+    if (gfx->state.ENABLE_PROCEDURAL_SKY && gfx->sky.starDensity > 0.0f
+        && gfx->sky.starBrightness > 0.0f && gfx->sky.starTwinkle != 0.0f) {
+        gX_F32 dx = gfx->sun.dir.x, dy = gfx->sun.dir.y,
+            dz = gfx->sun.dir.z;
+        gX_F32 len2 = dx * dx + dy * dy + dz * dz;
+        gX_F32 sunY = len2 > 1e-12f ? -dy / sqrtf(len2) : 1.0f;
+        gX_F32 dayFactor = sunY * 0.55f + 0.55f;
+        if (dayFactor < 0.0f) dayFactor = 0.0f;
+        if (dayFactor > 1.0f) dayFactor = 1.0f;
+        if (dayFactor < 0.3f) return 0;
+    }
+    GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model) {
+        if (!model->loaded) continue;
+        if (model->params.enableReflections
+            || gfx_model_planar_source(gfx, model)) continue;
+        if (model->params.waveAmplitude > 0.001f) return 0;
+        if (model->params.planarReflection) return 0;
+        if (model->params.enableRefraction) return 0;
+    }
+    return 1;
+}
+#endif
+
 //ai: GX-I173 — preset/scene changes invalidate retained environment captures.
 //    Probe-grid and dynamic-cube faces are not per-frame; a stale teapot from
 //    the previous scene otherwise reappears inside the new mirror balls.
@@ -1919,6 +2250,10 @@ gX_I0 gX_RendererGFX_Reflection_InvalidateScene(gX_RendererGFX *gfx)
     gfx->reflection.dynamicCubemap.id = 0;
     gfx->reflection.cubeReady = false;
     gfx->reflection.cubeUpdatedThisFrame = false;
+#ifndef GX_LEAN_RELEASE
+    gfx->reflection.cubeCacheSignature = 0;
+    gfx->reflection.cubeCacheValid = 0;
+#endif
     for (gX_U32 pi = 0; pi < (gX_U32)GFX_PROBE_MAX; pi++) {
         if (gfx->reflection.probes[pi].fboID > 0)
             gX_RHI_FBO_Delete(gfx->reflection.probes[pi].fboID);
@@ -3839,18 +4174,51 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             (gX_F32)gfx->sky.color.b / 255.0f
         };
 
-        gX_I1 cubeOk = gX_Cubemap_RenderEx(gfx->reflection.dynamicCubemap,
-                            gfx->reflection.cubeSize, cubePos, clearCol,
-                            &gfx_cubemap_draw_face,
-                            gfx->reflection.cubeFboID, gfx->reflection.cubeDepthRbo);
+        gX_I1 cubeOk = 1;
+#ifndef GX_LEAN_RELEASE
+        gX_I1 cubeReused = 0;
+        gX_I1 cubeCacheEligible = gfx_cube_cache_allowed(gfx);
+        gX_U64 cubeSignature = 0;
+        if (cubeCacheEligible) {
+            cubeSignature = gfx_cube_cache_signature(gfx, cubePos,
+                gfx->reflection.cubeSize, clearCol);
+            if (gfx->reflection.cubeCacheValid
+                && gfx->reflection.cubeCacheSignature == cubeSignature)
+                cubeReused = 1;
+        }
+        if (!cubeReused) {
+#endif
+            cubeOk = gX_Cubemap_RenderEx(gfx->reflection.dynamicCubemap,
+                                gfx->reflection.cubeSize, cubePos, clearCol,
+                                &gfx_cubemap_draw_face,
+                                gfx->reflection.cubeFboID, gfx->reflection.cubeDepthRbo);
+#ifndef GX_LEAN_RELEASE
+            if (cubeOk && cubeCacheEligible) {
+                gfx->reflection.cubeCacheSignature = cubeSignature;
+                gfx->reflection.cubeCacheValid = 1;
+            } else {
+                gfx->reflection.cubeCacheValid = 0;
+            }
+        }
+#endif
         //ai: GX-I176 C03 — retain the origin only with the completed texture;
         //    consumers reject a non-current cube instead of inventing an eye.
         if (cubeOk) {
             gfx->reflection.dynamicCapturePosition = cubePos;
-            gfx->reflection.dynamicSkyOnly = !g_cubemap_hasLocal;
+#ifndef GX_LEAN_RELEASE
+            if (!cubeReused)
+#endif
+                gfx->reflection.dynamicSkyOnly = !g_cubemap_hasLocal;
         } else {
             gfx->reflection.dynamicSkyOnly = 0;
         }
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_CUBEMAP_REUSE_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "CUBEMAP_CACHE: frame=%llu reused=%d eligible=%d ok=%d",
+                (unsigned long long)maindata.frameCount, cubeReused ? 1 : 0,
+                cubeCacheEligible ? 1 : 0, cubeOk ? 1 : 0);
+#endif
         if (getenv("GX_DYNAMIC_ORIGIN_TRACE"))
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "DYNAMIC_CAPTURE: frame=%llu pos=(%.4f,%.4f,%.4f) ok=%d "

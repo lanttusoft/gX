@@ -14,6 +14,8 @@ DRAW = ROOT / "src/renderer/gfx/draw.c"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
 SCENE = ROOT / "src/renderer/gfx/scene.c"
 CUBEMAP = ROOT / "src/renderer/cubemap.c"
+LOAD = ROOT / "src/renderer/gfx/load.c"
+UPDATE = ROOT / "src/renderer/gfx/update.c"
 GATE = ROOT / "scripts/reflection_systems_lab_check.py"
 
 
@@ -24,6 +26,8 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         cls.schema = SCHEMA.read_text()
         cls.scene = SCENE.read_text()
         cls.cubemap = CUBEMAP.read_text()
+        cls.load = LOAD.read_text()
+        cls.update = UPDATE.read_text()
         cls.gate = GATE.read_text()
 
     def test_reset_function_deletes_cube_and_probes(self):
@@ -71,6 +75,40 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertIn("PROBE_STATE", self.gate)
         self.assertIn("probe_state", self.gate)
         self.assertIn("probe_gen=", self.gate)
+
+    def test_dynamic_cube_reuse_has_complete_key_and_invalidation(self):
+        for token in (
+            "cubeCacheSignature", "cubeCacheValid",
+            "gfx_cube_cache_signature", "gfx_cube_cache_allowed",
+            "GX_T_CUBEMAP_REUSE", "gfx_cube_hash_bytes",
+            "gfx->state", "gfx->sun", "gfx->shadeLights",
+            "gfx->lights.amount", "gfx->textures.amount",
+            "gfx->models.amount", "model->params",
+            "model->model.transform", "skeleton.boneCount",
+            "boneMatrices", "material->maps", "cookieRects",
+            "shadowState.sunVP", "pointShadowArray",
+        ):
+            self.assertIn(token, self.draw)
+        start = self.draw.index("static gX_U64 gfx_cube_cache_signature")
+        end = self.draw.index("static gX_I1 gfx_cube_cache_allowed")
+        signature = self.draw[start:end]
+        self.assertNotIn("shadowState.sunFrame", signature)
+        self.assertNotIn("shadowState.pointFrame", signature)
+        self.assertIn("cubeCacheValid = 0", self.draw)
+        self.assertIn("cubeCacheValid = 0", self.load)
+        self.assertIn("cubeCacheValid = 0", self.update)
+
+    def test_dynamic_cube_reuse_bypasses_diagnostics_and_time_inputs(self):
+        for token in (
+            "GX_CUBEMAP_FACE_DEBUG", "GX_CUBEMAP_HDR_PREFIX",
+            "GX_CUBEMAP_STATE_TRACE", "GX_CUBEMAP_TEST",
+            "GX_DYNAMIC_ORIGIN_TRACE", "GX_T_ORACLE",
+            "starTwinkle", "waveAmplitude", "planarReflection",
+            "enableRefraction",
+        ):
+            self.assertIn(token, self.draw)
+        self.assertIn("GX_T_CUBEMAP_SKIP_FROM", self.draw)
+        self.assertIn("cubeSkip", self.draw)
 
 
 if __name__ == "__main__":

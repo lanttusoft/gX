@@ -1360,6 +1360,10 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     gfx->reflection.cubeDepthRbo = 0;
     gfx->reflection.dynamicCubemap.id = 0;
     gfx->reflection.cubeReady = false;
+#ifndef GX_LEAN_RELEASE
+    gfx->reflection.cubeCacheSignature = 0;
+    gfx->reflection.cubeCacheValid = 0;
+#endif
     //opencode: probe grid cleanup (mirrors the dynamic cubemap above)
     for (gX_U32 pi = 0; pi < (gX_U32)GFX_PROBE_MAX; pi++) {
         if (gfx->reflection.probes[pi].fboID > 0) gX_RHI_FBO_Delete(gfx->reflection.probes[pi].fboID);

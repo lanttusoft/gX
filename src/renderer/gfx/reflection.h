@@ -132,6 +132,12 @@ typedef struct gX_RendererGFX_Reflection {
     //   the Reflect lab status line. filledThisFrame got the same reset
     //   treatment (was gated inside ENABLE_REFLECTIONS).
     gX_I1       cubeUpdatedThisFrame;
+#ifndef GX_LEAN_RELEASE
+    //ai: verified-unchanged dynamic capture reuse; invalidated on scene reset,
+    //    capture failure, or any capture-input signature change.
+    gX_U64      cubeCacheSignature;
+    gX_I1       cubeCacheValid;
+#endif
     gX_F32      bias;
     //ai: GX-I156 — render planar captures without the receiver scene gain.
     gX_I1       captureExposureEnabled;
