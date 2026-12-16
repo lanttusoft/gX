@@ -88,7 +88,13 @@ static inline gX_I32 gX_Platform_SetEnv(const gX_I8 *name, const gX_I8 *value)
 
 //ai: canonicalize into caller storage. Implemented in platform.c so POSIX
 //   feature macros stay out of C++ translation units that include this header.
+#ifdef __cplusplus
+extern "C" {
+#endif
 gX_I32 gX_Platform_RealPath(const gX_I8 *path, gX_I8 *out, gX_U32 size);
+#ifdef __cplusplus
+}
+#endif
 
 #if defined(_WIN32)
 //ai: MinGW has no setenv/unsetenv; the test and parse paths use the POSIX

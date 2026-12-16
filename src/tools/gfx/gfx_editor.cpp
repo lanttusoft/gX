@@ -131,6 +131,7 @@ extern "C" gX_I0 gX_Tools_ImGui_Aero_MenuBar(gX_I0);
 #include <time.h>
 #include <errno.h>
 #include "../../common/data.h"
+#include "../../common/platform.h"
 
 //opencode: the editor is a cold UI translation unit; size-optimize it so
 //   interactive authoring features stay inside the release lean budget.
@@ -7356,6 +7357,13 @@ static gX_I1 gfx_cookie_path_within_root(const gX_I8 *path,
     return next == '\0' || next == '/' ? 1 : 0;
 }
 
+static gX_I1 gfx_cookie_resolve_path(const gX_I8 *path, gX_I8 *out,
+    gX_U32 outSize)
+{
+    if (!path || !path[0] || !out) return 0;
+    return gX_Platform_RealPath(path, out, outSize) == 0 ? 1 : 0;
+}
+
 static gX_I1 gfx_cookie_replace_atomic(const gX_I8 *destination,
     const gX_I8 *source)
 {
@@ -7384,13 +7392,23 @@ static gX_I1 gfx_cookie_replace_atomic(const gX_I8 *destination,
         return 0;
     }
     char tempPath[1024];
-    int tempLength = snprintf(tempPath, sizeof(tempPath), "%s.tmp",
-        (const char *)destination);
-    if (tempLength <= 0 || tempLength >= (int)sizeof(tempPath)) {
-        free(bytes);
-        return 0;
+    FILE *tempFile = NULL;
+    static gX_U32 tempSerial = 0;
+    for (gX_U32 attempt = 0; attempt < 32 && !tempFile; attempt++) {
+        gX_U32 serial = ++tempSerial;
+        int tempLength = snprintf(tempPath, sizeof(tempPath),
+            "%s.gxtmp.%llx.%08x", (const char *)destination,
+            (unsigned long long)maindata.frameCount, serial);
+        if (tempLength <= 0 || tempLength >= (int)sizeof(tempPath)) {
+            free(bytes);
+            return 0;
+        }
+        tempFile = fopen(tempPath, "wbx");
+        if (!tempFile && errno != EEXIST) {
+            free(bytes);
+            return 0;
+        }
     }
-    FILE *tempFile = fopen(tempPath, "wb");
     if (!tempFile) {
         free(bytes);
         return 0;
@@ -8048,11 +8066,23 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
                     if (sourceLength > 0 && sourceLength < sizeof(sourcePath)) {
                         memcpy(sourcePath, sourceField, sourceLength);
                         sourcePath[sourceLength] = 0;
-                        if (gfx_cookie_path_within_root(sourcePath, root)
+                        gX_I8 resolvedRoot[1024];
+                        gX_I8 resolvedSource[1024];
+                        gX_I8 resolvedDestination[1024];
+                        if (gfx_cookie_resolve_path(root, resolvedRoot,
+                                sizeof(resolvedRoot))
+                            && gfx_cookie_resolve_path(sourcePath,
+                                resolvedSource, sizeof(resolvedSource))
+                            && gfx_cookie_resolve_path(
+                                reloadLight->cookiePath,
+                                resolvedDestination,
+                                sizeof(resolvedDestination))
+                            && gfx_cookie_path_within_root(resolvedSource,
+                                resolvedRoot)
                             && gfx_cookie_path_within_root(
-                                reloadLight->cookiePath, root)) {
+                                resolvedDestination, resolvedRoot)) {
                             replaced = gfx_cookie_replace_atomic(
-                                reloadLight->cookiePath, sourcePath);
+                                resolvedDestination, resolvedSource);
                         }
                     }
                 }

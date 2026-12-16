@@ -167,7 +167,11 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         for token in (
             "GX_T_COOKIE_RELOAD_TEST", "GX_T_CUBEMAP_REUSE",
             "failed cookie replacement modified the original asset",
+            "out-of-root cookie replacement modified the original asset",
+            "cookie replacement touched an existing temporary file",
             "one-shot raw reject escaped zero-eligible capture",
+            "six-callback capture on the injected frame",
+            "out-of-root cookie replacement was not rejected",
             "binary=str(binary)",
             "GX_CUBEMAP_FACE_DEBUG",
             "GX_T_CAPTURE_SCREEN_SPACE_LEGACY",
@@ -181,8 +185,13 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         ):
             self.assertIn(token, self.cache_audit)
         editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
-        self.assertIn("GX_T_COOKIE_RELOAD_TEST", editor)
-        self.assertIn("COOKIE_RELOAD_TEST:", editor)
+        for token in (
+            "GX_T_COOKIE_RELOAD_TEST", "COOKIE_RELOAD_TEST:",
+            "gX_Platform_RealPath", "gfx_cookie_resolve_path",
+            'fopen(tempPath, "wbx")', "resolvedDestination",
+            "resolvedSource", "resolvedRoot",
+        ):
+            self.assertIn(token, editor)
 
 
 if __name__ == "__main__":

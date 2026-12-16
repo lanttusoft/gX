@@ -129,11 +129,13 @@ def document(cookie_path, procedural_sky=False, local_model=True):
 
 def run_case(run, tag, white_cookie, black_cookie, extra=None,
              frames=FRAMES, shot=SHOT, procedural_sky=False,
-             local_model=True, binary=audit.BIN):
+             local_model=True, binary=audit.BIN, preexisting_temp=None):
     directory = run / tag
     directory.mkdir()
     cookie = directory / "cookie.png"
     shutil.copyfile(white_cookie, cookie)
+    if preexisting_temp is not None:
+        (directory / "cookie.png.tmp").write_bytes(preexisting_temp)
     preset = directory / "preset.json"
     preset.write_text(json.dumps(document(cookie, procedural_sky,
                                           local_model)))
@@ -203,6 +205,10 @@ def checks(out, binary):
     Image.new("L", (256, 256), 0).save(black_cookie)
     run = Path(tempfile.mkdtemp(prefix="run_", dir=out))
     root = str(out)
+    allowed_root = out / "allowed_root"
+    allowed_root.mkdir(exist_ok=True)
+    allowed_cookie = allowed_root / "black.png"
+    shutil.copyfile(black_cookie, allowed_cookie)
 
     def fixture(*args, **kwargs):
         return run_case(*args, binary=binary, **kwargs)
@@ -216,7 +222,8 @@ def checks(out, binary):
         reload_on_img, reload_on_log = fixture(
             run, "reload_on", white_cookie, black_cookie,
             {"GX_T_COOKIE_RELOAD_TEST":
-             f"{RELOAD_FRAME}:{black_cookie}:{root}"})
+             f"{RELOAD_FRAME}:{black_cookie}:{root}"},
+            preexisting_temp=b"preserve-existing-temp")
         reload_off_img, reload_off_log = fixture(
             run, "reload_off", white_cookie, black_cookie,
             {"GX_T_CUBEMAP_REUSE": "0",
@@ -226,6 +233,10 @@ def checks(out, binary):
             run, "reload_missing", white_cookie, black_cookie,
             {"GX_T_COOKIE_RELOAD_TEST":
              f"{RELOAD_FRAME}:{out / 'missing_cookie.png'}:{root}"})
+        reload_outside_img, reload_outside_log = fixture(
+            run, "reload_outside", white_cookie, black_cookie,
+            {"GX_T_COOKIE_RELOAD_TEST":
+             f"{RELOAD_FRAME}:{allowed_cookie}:{allowed_root}"})
         diagnostic_runs = []
         for hook, frame in (
             ("GX_CUBEMAP_FACE_DEBUG", 9),
@@ -310,6 +321,18 @@ def checks(out, binary):
                     if row["frame"] > RELOAD_FRAME]
     require(any(row["reused"] == 1 for row in missing_rows),
             "failed cookie replacement invalidated the cache")
+    require((run / "reload_on" / "cookie.png.tmp").read_bytes()
+            == b"preserve-existing-temp",
+            "cookie replacement touched an existing temporary file")
+    outside_matches = COOKIE_RE.findall(reload_outside_log)
+    require(len(outside_matches) == 1
+            and int(outside_matches[0][2]) == 0,
+            "out-of-root cookie replacement was not rejected")
+    require((run / "reload_outside" / "cookie.png").read_bytes()
+            == white_cookie.read_bytes(),
+            "out-of-root cookie replacement modified the original asset")
+    require(delta(base_img, reload_outside_img)["max"] == 0.0,
+            "out-of-root cookie replacement changed the rendered image")
 
     for hook, value, log in diagnostic_runs:
         rows = cache_rows(log)
@@ -346,8 +369,12 @@ def checks(out, binary):
         require(delta(reference, image)["max"] == 0.0,
                 f"{tag} rejection recovery image differs from clean control")
     zero_rows = cache_rows(zero_reject_log)
-    require(any(row["ok"] == 1 for row in zero_rows),
-            "zero-eligible raw reject fixture did not capture")
+    injected_zero = [row for row in zero_rows
+                     if row["frame"] == REJECT_FRAME]
+    require(len(injected_zero) == 1 and injected_zero[0]["ok"] == 1
+            and injected_zero[0]["callbacks"] == 6,
+            "zero-eligible raw reject fixture did not complete its "
+            "six-callback capture on the injected frame")
     require(delta(zero_clean_img, zero_reject_img)["max"] == 0.0,
             "one-shot raw reject escaped zero-eligible capture")
 
@@ -360,6 +387,8 @@ def checks(out, binary):
             "changed_pixels_vs_base":
                 delta(base_img, reload_on_img)["changed_2"],
             "failed_preserved_max": delta(base_img, reload_missing_img)["max"],
+            "outside_preserved_max":
+                delta(base_img, reload_outside_img)["max"],
         },
         "diagnostic_variants": len(diagnostic_runs),
         "rejections": {
