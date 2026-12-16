@@ -91,6 +91,29 @@ repeat medians. Each repeat still records its own statistics; artifacts validate
 the aggregate sample counts. Older reports' aggregate p95 should not be read as
 frame-tail latency.
 
+### Advisory load-capacity suite (2026-12-16)
+
+`scripts/gfx_capacity_benchmark.py` adds an advisory load-scaling suite because
+the fixed feature rows answer "what does an effect cost?" rather than "how much
+can I add before the frame budget breaks?". It builds deterministic presets from
+the empty scene for four modes — `lights` (0..32 point lights around a wall),
+`cubes` (per-model cube submissions, adaptive grid scale), `mirrors` (0..6
+planar mirror receivers, the engine `GFX_PLANAR_MAX` ceiling) and `highpoly`
+(generated GLB grids with 12,800 triangles per model at the default grid 80,
+adaptive screen layout) — runs each level for repeated windows, and records CPU
+and GPU p50/p95/p99/min/max plus per-stage GPU timings. It reads the existing
+`GX_BENCHMARK_CPU_CSV` and `--gfx-profile` frame-matched streams through
+`scripts/gfx_benchmark.py` helpers, pools post-warmup frames across repeats, and
+interpolates the number of objects between the last passing and first failing
+level for 60 FPS and half-target (30 FPS) budgets. JSON and Markdown reports
+include statuses (`bracketed`, `capped`, `below-first`, `no-pass`) and engine
+limits. The default grid, levels, warmup/frames/repeats and output root are
+configurable; `--quick` shortens timing and uses one repeat. This is an
+advisory host report (not a deterministic pixel gate and not a cross-driver
+claim); promotion to a gate requires variance/reference calibration like
+`gfx_benchmark.py`. See idea ledger GX-I212 for the companion reflection-reuse
+and local-light shader slices.
+
 #### 2026-10-01 raymarch review
 
 GTX 1060 6GB-class, GL33, 1024×768, Release, fixed timestep,

@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import gfx_benchmark as benchmark
+import gfx_capacity_benchmark as capacity
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -182,6 +183,58 @@ class ProfileCpuWindow(unittest.TestCase):
         rows[3]["cpu_ms"] = float("nan")
         with self.assertRaisesRegex(RuntimeError, "timing"):
             self.read(rows)
+
+
+class CapacityFixtureContract(unittest.TestCase):
+    def row(self, load, cpu_ms, gpu_ms):
+        return {
+            "load": load,
+            "cpu": {"median_ms": cpu_ms, "p95_ms": cpu_ms + 1.0},
+            "gpu": {"median_ms": gpu_ms, "p95_ms": gpu_ms + 1.0},
+        }
+
+    def test_capacity_interpolates_target_and_half_crossings(self):
+        rows = [self.row(0, 2.0, 2.0), self.row(10, 6.0, 6.0),
+                self.row(20, 12.0, 12.0), self.row(40, 24.0, 24.0)]
+        target = capacity.capacity_for(rows, 16.67, "gpu", "median_ms")
+        self.assertEqual(target["status"], "bracketed")
+        self.assertEqual(target["last_pass"], 20)
+        self.assertEqual(target["first_fail"], 40)
+        self.assertAlmostEqual(target["capacity"], 27.7833, places=3)
+        half = capacity.capacity_for(rows, 33.34, "cpu", "p95_ms")
+        self.assertEqual(half["status"], "capped")
+        self.assertEqual(half["capacity"], 40)
+        capped = capacity.capacity_for(rows, 100.0, "gpu", "median_ms")
+        self.assertEqual(capped["status"], "capped")
+
+    def test_capacity_fixtures_keep_modes_and_counts_explicit(self):
+        assets = SCRATCH / "capacity_fixture.glb"
+        lights = capacity.build_document("lights", 4, assets, 16)
+        self.assertEqual(len(lights["lights"]), 4)
+        self.assertTrue(all(light["type"] == 1 for light in lights["lights"]))
+        cubes = capacity.build_document("cubes", 16, assets, 16)
+        self.assertEqual(len(cubes["models"]), 16)
+        mirrors = capacity.build_document("mirrors", 2, assets, 16)
+        mirror_flags = [m["params"].get("planarReflection", False)
+                        for m in mirrors["models"]]
+        self.assertEqual(sum(mirror_flags), 2)
+        highpoly = capacity.build_document("highpoly", 4, assets, 16)
+        self.assertEqual(len(highpoly["models"]), 4)
+        self.assertEqual(highpoly["models"][0]["path"], str(assets))
+        with self.assertRaisesRegex(RuntimeError, "unknown capacity mode"):
+            capacity.build_document("nope", 1, assets, 16)
+
+    def test_highpoly_glb_generator_is_bounded_and_valid(self):
+        with tempfile.TemporaryDirectory(prefix="gfx_capacity_glb_",
+                                         dir=SCRATCH) as directory:
+            path = Path(directory) / "fixture.glb"
+            capacity.write_highpoly_glb(path, 8)
+            raw = path.read_bytes()
+        self.assertEqual(raw[:4], b"glTF")
+        self.assertEqual(int.from_bytes(raw[4:8], "little"), 2)
+        self.assertEqual(int.from_bytes(raw[8:12], "little"), len(raw))
+        with self.assertRaisesRegex(RuntimeError, "at least 2"):
+            capacity.write_highpoly_glb(Path("/tmp/opencode/never.glb"), 1)
 
 
 #ai: compile the actual collector with owned RHI/allocation stubs; no GPU or duplicate model of its ring logic.
