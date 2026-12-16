@@ -236,6 +236,16 @@ class CapacityFixtureContract(unittest.TestCase):
         self.assertEqual(recovered["recoveries"],
                          [{"load": 4, "value": 10.0}])
         self.assertIn("recovered at 4", capacity.recovery_text(recovered))
+        nonzero = capacity.capacity_for(
+            [self.row(8, 20.0, 20.0), self.row(16, 12.0, 12.0)],
+            16.67, "gpu", "median_ms")
+        self.assertEqual(nonzero["status"], "below-first-load")
+        self.assertIsNone(nonzero["capacity"])
+        self.assertEqual(nonzero["baseline_load"], 8)
+        self.assertEqual(nonzero["recoveries"],
+                         [{"load": 16, "value": 12.0}])
+        self.assertIn("< 8 (first tested load over budget)",
+                      capacity.capacity_cell(nonzero))
 
     def test_capacity_fixtures_keep_modes_and_counts_explicit(self):
         assets = SCRATCH / "capacity_fixture.glb"

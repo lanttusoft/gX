@@ -20,9 +20,10 @@
 
 //ai: GX-I212 P2 — max-absolute scaling shares CPU/shader normalization policy.
 vec3 gX_LightDirNormalize(vec3 value) {
+    if (any(isnan(value)) || any(isinf(value))) return vec3(0.0);
     vec3 a = abs(value);
     float maxAbs = max(a.x, max(a.y, a.z));
-    if (!(maxAbs > 0.0) || isinf(maxAbs) || isnan(maxAbs)) return vec3(0.0);
+    if (!(maxAbs > 0.0)) return vec3(0.0);
     vec3 n = value / maxAbs;
     return n * inversesqrt(dot(n, n));
 }

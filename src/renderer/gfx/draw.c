@@ -518,6 +518,7 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     gX_RendererGFX_Shader_SetCaptureScreenSpace(cgfx, 1);
     gX_Batch_Flush();
 #ifndef GX_LEAN_RELEASE
+    gX_RHI_ClearNextRawDrawReject();
     if (gX_RHI_Validate_DrawRejects() != rejectsBefore
         || gX_RHI_RawDrawRejects() != rawRejectsBefore) accepted = 0;
     if (accepted && faceLocal) g_cubemap_hasLocal = 1;

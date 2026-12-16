@@ -153,7 +153,8 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         for token in (
             "accepted = 1;", "gX_I1 skyAccepted", "if (!skyAccepted) accepted = 0;",
             "gX_RHI_Validate_DrawRejects()", "gX_RHI_RawDrawRejects()",
-            "gX_RHI_RejectNextRawDraw()", "if (accepted && faceLocal)",
+            "gX_RHI_RejectNextRawDraw()", "gX_RHI_ClearNextRawDrawReject()",
+            "if (accepted && faceLocal)",
             "return accepted;", "GX_T_CUBEMAP_FACE_SKY_REJECT",
             "GX_T_CUBEMAP_FACE_RAW_REJECT",
         ):
@@ -165,6 +166,9 @@ class ReflectionCaptureResetContract(unittest.TestCase):
     def test_runtime_audit_check_witnesses_reload_bypass_and_recovery(self):
         for token in (
             "GX_T_COOKIE_RELOAD_TEST", "GX_T_CUBEMAP_REUSE",
+            "failed cookie replacement modified the original asset",
+            "one-shot raw reject escaped zero-eligible capture",
+            "binary=str(binary)",
             "GX_CUBEMAP_FACE_DEBUG",
             "GX_T_CAPTURE_SCREEN_SPACE_LEGACY",
             "GX_T_CAPTURE_SCREEN_SPACE_TRACE",

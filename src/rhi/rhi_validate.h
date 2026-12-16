@@ -82,6 +82,7 @@ gX_U32 gX_RHI_Validate_DrawRejects(void);
 //    one-shot reject for capture-acceptance recovery tests.
 gX_U32 gX_RHI_RawDrawRejects(void);
 gX_I0 gX_RHI_RejectNextRawDraw(gX_I0);
+gX_I0 gX_RHI_ClearNextRawDrawReject(gX_I0);
 #endif
 
 //ai: GX-I171 — sampler/target/format checks are debug-only. The cache is

@@ -7341,6 +7341,73 @@ static const gX_I8 *gfx_live_audit_severity_name(gX_I32 severity)
 
 static gX_I0 gfx_scene_add_camera(void);
 
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I212 re-audit — bounded scratch-root validation and atomic cookie replacement.
+static gX_I1 gfx_cookie_path_within_root(const gX_I8 *path,
+    const gX_I8 *root)
+{
+    if (!path || !path[0] || !root || !root[0]) return 0;
+    size_t rootLength = strlen((const char *)root);
+    if (rootLength > 1 && root[rootLength - 1] == '/') rootLength--;
+    if (rootLength < 2) return 0;
+    if (strncmp((const char *)path, (const char *)root, rootLength) != 0)
+        return 0;
+    char next = (char)path[rootLength];
+    return next == '\0' || next == '/' ? 1 : 0;
+}
+
+static gX_I1 gfx_cookie_replace_atomic(const gX_I8 *destination,
+    const gX_I8 *source)
+{
+    if (!destination || !destination[0] || !source || !source[0]) return 0;
+    if (strcmp((const char *)destination, (const char *)source) == 0) return 0;
+    FILE *sourceFile = fopen((const char *)source, "rb");
+    if (!sourceFile) return 0;
+    long sourceSize = -1;
+    if (fseek(sourceFile, 0, SEEK_END) == 0)
+        sourceSize = ftell(sourceFile);
+    if (sourceSize <= 0 || sourceSize > 4 * 1024 * 1024
+        || fseek(sourceFile, 0, SEEK_SET) != 0) {
+        fclose(sourceFile);
+        return 0;
+    }
+    gX_U8 *bytes = (gX_U8 *)malloc((size_t)sourceSize);
+    if (!bytes) {
+        fclose(sourceFile);
+        return 0;
+    }
+    size_t readBytes = fread(bytes, 1, (size_t)sourceSize, sourceFile);
+    gX_I1 sourceOk = readBytes == (size_t)sourceSize;
+    if (fclose(sourceFile) != 0) sourceOk = 0;
+    if (!sourceOk) {
+        free(bytes);
+        return 0;
+    }
+    char tempPath[1024];
+    int tempLength = snprintf(tempPath, sizeof(tempPath), "%s.tmp",
+        (const char *)destination);
+    if (tempLength <= 0 || tempLength >= (int)sizeof(tempPath)) {
+        free(bytes);
+        return 0;
+    }
+    FILE *tempFile = fopen(tempPath, "wb");
+    if (!tempFile) {
+        free(bytes);
+        return 0;
+    }
+    gX_I1 written = 0;
+    if (fwrite(bytes, 1, (size_t)sourceSize, tempFile) == (size_t)sourceSize
+        && fflush(tempFile) == 0) written = 1;
+    if (fclose(tempFile) != 0) written = 0;
+    free(bytes);
+    if (!written || rename(tempPath, (const char *)destination) != 0) {
+        remove(tempPath);
+        return 0;
+    }
+    return 1;
+}
+#endif
+
 static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
 #ifndef GX_LEAN_RELEASE
     gfx_state_script_apply(gfx);
@@ -7972,33 +8039,36 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
             }
             gX_I1 replaced = 0;
             if (reloadLight && colon && colon[1]) {
-                FILE *sourceFile = fopen(colon + 1, "rb");
-                FILE *targetFile = fopen(
-                    (const char *)reloadLight->cookiePath, "wb");
-                if (sourceFile && targetFile) {
-                    gX_U8 buffer[4096];
-                    size_t readBytes = 0;
-                    replaced = 1;
-                    while ((readBytes = fread(buffer, 1, sizeof(buffer),
-                            sourceFile)) > 0) {
-                        if (fwrite(buffer, 1, readBytes, targetFile)
-                            != readBytes) {
-                            replaced = 0;
-                            break;
+                const char *sourceField = colon + 1;
+                const char *rootField = strchr(sourceField, ':');
+                if (rootField && rootField[1]) {
+                    const char *root = rootField + 1;
+                    size_t sourceLength = (size_t)(rootField - sourceField);
+                    gX_I8 sourcePath[512];
+                    if (sourceLength > 0 && sourceLength < sizeof(sourcePath)) {
+                        memcpy(sourcePath, sourceField, sourceLength);
+                        sourcePath[sourceLength] = 0;
+                        if (gfx_cookie_path_within_root(sourcePath, root)
+                            && gfx_cookie_path_within_root(
+                                reloadLight->cookiePath, root)) {
+                            replaced = gfx_cookie_replace_atomic(
+                                reloadLight->cookiePath, sourcePath);
                         }
                     }
                 }
-                if (sourceFile) fclose(sourceFile);
-                if (targetFile) fclose(targetFile);
             }
-            if (reloadLight) {
+            if (reloadLight && replaced) {
+                gX_I8 cookiePathCopy[sizeof(reloadLight->cookiePath)];
+                snprintf((char *)cookiePathCopy, sizeof(cookiePathCopy), "%s",
+                    (const char *)reloadLight->cookiePath);
                 gX_RendererGFX_Light_SetCookie(gfx, reloadLight,
-                    reloadLight->cookiePath);
+                    cookiePathCopy);
+            }
+            if (reloadLight)
                 gX_TraceLog(gX_LOG_NOTICE,
                     "COOKIE_RELOAD_TEST: frame=%llu path=%s replaced=%d",
                     (unsigned long long)maindata.frameCount,
                     (const char *)reloadLight->cookiePath, replaced ? 1 : 0);
-            }
             s_headlessCookieReloadDone = 1;
         }
     }

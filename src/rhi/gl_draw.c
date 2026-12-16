@@ -245,6 +245,11 @@ gX_I0 gX_RHI_RejectNextRawDraw(gX_I0)
 {
     g_rejectNextRawDraw = 1;
 }
+
+gX_I0 gX_RHI_ClearNextRawDrawReject(gX_I0)
+{
+    g_rejectNextRawDraw = 0;
+}
 #endif
 
 gX_I1 gX_Raw_Mesh_Draw(gX_Mesh mesh) {

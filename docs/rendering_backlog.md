@@ -111,9 +111,11 @@ frame-matched streams through `scripts/gfx_benchmark.py` helpers, pools
 post-warmup frames across repeats, and reports a first-crossing capacity
 estimate between the last passing before failure and first failing level for
 60 FPS and half-target (30 FPS) budgets. JSON and Markdown reports distinguish
-statuses (`bracketed`, `capped`, `below-baseline`, `no-pass`), show
-status/inequality in table cells, and list later passing levels as recoveries
-without changing the first-crossing value. `GPU-eq FPS` columns are
+statuses (`bracketed`, `capped`, `below-baseline`, `below-first-load`,
+`no-pass`), show status/inequality in table cells, and list later passing
+levels as recoveries without changing the first-crossing value; a nonzero
+smallest tested load that fails is reported as `< load` rather than a measured
+zero-load failure. `GPU-eq FPS` columns are
 `1000 / GPU frame time` at p50/p95 ms, not delivered p95 FPS; capacity
 thresholds and interpolation use milliseconds.
 

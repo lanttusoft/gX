@@ -63,6 +63,7 @@ class LightCullContract(unittest.TestCase):
             "#define GX_LIGHT_PRECOMPUTE 0",
             "uniform vec2 lightsSpotCos[32]",
             "vec3 gX_LightDirNormalize(vec3 value)",
+            "if (any(isnan(value)) || any(isinf(value))) return vec3(0.0);",
             "#define L_DIR_NORM(i)    lightsDir[i]",
             "#define L_DIR_NORM(i)    gX_LightDirNormalize(lightsDir[i])",
             "#define L_SPOT_COS_OUTER",

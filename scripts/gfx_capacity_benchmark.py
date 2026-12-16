@@ -484,9 +484,18 @@ def capacity_for(rows, budget_ms, source, metric):
         return {"status": "capped", "capacity": last_pass[0],
                 "tested_max": ordered[-1]["load"], "recoveries": []}
     if last_pass is None:
-        return {"status": "below-baseline", "capacity": 0,
+        baseline_load = ordered[0]["load"]
+        if baseline_load == 0:
+            return {"status": "below-baseline", "capacity": 0,
+                    "first_fail": first_fail[0],
+                    "first_fail_ms": first_fail[1],
+                    "baseline_load": baseline_load,
+                    "baseline_ms": ordered[0][source][metric],
+                    "tested_max": ordered[-1]["load"],
+                    "recoveries": recoveries}
+        return {"status": "below-first-load", "capacity": None,
                 "first_fail": first_fail[0], "first_fail_ms": first_fail[1],
-                "baseline_load": ordered[0]["load"],
+                "baseline_load": baseline_load,
                 "baseline_ms": ordered[0][source][metric],
                 "tested_max": ordered[-1]["load"], "recoveries": recoveries}
     pass_load, pass_ms = last_pass
@@ -517,6 +526,9 @@ def capacity_cell(entry):
         return "~%s" % value
     if status == "below-baseline":
         return "0 (baseline over budget)"
+    if status == "below-first-load":
+        return "< %s (first tested load over budget)" % entry.get(
+            "baseline_load")
     if status == "no-pass":
         return "n/a (missing data)"
     return "n/a"
@@ -736,8 +748,10 @@ def main():
         "",
         "Statuses: `capped` means the tested maximum stayed inside budget, "
         "`bracketed` interpolates across the first failing level, "
-        "`below-baseline` means even load 0 exceeded budget, and `no-pass` "
-        "means no timing rows were available. Later passing levels are "
+        "`below-baseline` means measured load 0 exceeded budget, "
+        "`below-first-load` means the smallest tested load was nonzero and "
+        "exceeded budget (zero was not measured), and `no-pass` means no "
+        "timing rows were available. Later passing levels are "
         "reported as recoveries without changing the first-crossing value. "
         "`GPU-eq FPS` is `1000 / GPU frame time` at p50/p95 ms, not delivered "
         "p95 FPS; capacity thresholds use milliseconds.",
