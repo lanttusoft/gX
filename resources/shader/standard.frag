@@ -18,6 +18,15 @@
 #define GX_LIGHT_PRECOMPUTE 0
 #endif
 
+//ai: GX-I212 P2 — max-absolute scaling shares CPU/shader normalization policy.
+vec3 gX_LightDirNormalize(vec3 value) {
+    vec3 a = abs(value);
+    float maxAbs = max(a.x, max(a.y, a.z));
+    if (!(maxAbs > 0.0) || isinf(maxAbs) || isnan(maxAbs)) return vec3(0.0);
+    vec3 n = value / maxAbs;
+    return n * inversesqrt(dot(n, n));
+}
+
 uniform float exposure = 1.0;
 
 //opencode: ACES filmic tone mapping (Narkowicz 2014 approximation) - wider
@@ -401,7 +410,7 @@ layout(std430, binding = 0) buffer LightDataBlock {
 #define L_FARPLANE(i)    lightDataBlock.lightsData[(i)*7 + 5].x
 #define L_COOKIE(i)      ((int(lightDataBlock.lightsData[(i)*7 + 4].z) & 4) != 0)
 #define L_COOKIERECT(i)  lightDataBlock.lightsData[(i)*7 + 6]
-#define L_DIR_NORM(i)    normalize(L_DIR(i))
+#define L_DIR_NORM(i)    gX_LightDirNormalize(L_DIR(i))
 #define L_SPOT_COS_OUTER(i) cos(L_FOV(i) * 0.5 * 0.0174533)
 #define L_SPOT_COS_INNER(i) cos(L_FOV(i) * 0.5 * 0.0174533 * 0.9)
 #else
@@ -423,7 +432,7 @@ layout(std430, binding = 0) buffer LightDataBlock {
 #define L_SPOT_COS_OUTER(i) lightsSpotCos[i].x
 #define L_SPOT_COS_INNER(i) lightsSpotCos[i].y
 #else
-#define L_DIR_NORM(i)    normalize(lightsDir[i])
+#define L_DIR_NORM(i)    gX_LightDirNormalize(lightsDir[i])
 #define L_SPOT_COS_OUTER(i) cos(L_FOV(i) * 0.5 * 0.0174533)
 #define L_SPOT_COS_INNER(i) cos(L_FOV(i) * 0.5 * 0.0174533 * 0.9)
 #endif
@@ -2223,35 +2232,8 @@ void main() {
             gxPhongMetalTerm = metalnessMapFactor * texture(metalnessMap, metalCoord).rgb;
         }
         vec3 gxPhongSpecularBase = specularColor * metalnessFactor;
-        int slotCountP = 0;
-        int slotIdxP[64];
-        if (clusteredEnabled == 1 && oracleRaysP == 0) {
-            ivec2 tile = ivec2(gl_FragCoord.xy / 16.0);
-            uint mask = texelFetch(lightGridTex, tile, 0).r;
-            uint maskHi = texelFetch(lightGridTex, tile, 0).g;
-            while (mask != 0u) {
-                uint lowbit = mask & (~mask + 1u);
-                slotIdxP[slotCountP++] = int(log2(float(lowbit)));
-                mask ^= lowbit;
-            }
-            while (maskHi != 0u) {
-                uint lowbit = maskHi & (~maskHi + 1u);
-                slotIdxP[slotCountP++] = 32 + int(log2(float(lowbit)));
-                maskHi ^= lowbit;
-            }
-        } else {
-            int n = lightsAmount;
-            #ifdef GX_COMPUTE_SSBO
-                if (n > 64) n = 64;
-            #else
-                if (n > 32) n = 32;
-            #endif
-            for (int si = 0; si < n; si++) slotIdxP[si] = si;
-            slotCountP = n;
-        }
-        for (int si = 0; si < slotCountP; si++) {
-            int i = slotIdxP[si];
-            if (i < 0 || i >= lightsAmount) continue;
+        //ai: GX-I212 P1 — all-slot Phong until cluster producer bounds are conservative.
+        for (int i = 0; i < lightsAmount; i++) {
             int oracleHitsP = 0;
             if (oracleRaysP > 0) {
                 for (int rk = 0; rk < oracleRaysP; rk++)

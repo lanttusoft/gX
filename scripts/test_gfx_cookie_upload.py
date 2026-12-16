@@ -41,7 +41,7 @@ class CookieUpload(unittest.TestCase):
 #define gX_GFX_MAX_LIGHTS 32
 #define gX_GFX_MAX_LIGHTS_SSBO 128
 typedef struct {int cookieEnabled;char cookiePath[256];} gX_RendererGFX_Light;
-typedef struct {unsigned cookieAtlasTex;int cookieAtlasDirty;Rectangle cookieRects[128];} Common;
+typedef struct {unsigned cookieAtlasTex;int cookieAtlasDirty;unsigned cookieAtlasGeneration;Rectangle cookieRects[128];} Common;
 typedef struct {int USED;} Meta;
 typedef struct {unsigned amount;void *data;Meta *meta;} Heap;
 typedef struct {Common common;Heap lights;} gX_RendererGFX;
@@ -150,7 +150,7 @@ int main(int argc,char **argv)
         else {assert(Loads==1 && Unloads==1 && Logs>0);assert(Conversions==((Mode==10 || Mode==11) ? 1 : 0));}
     }
     if(Mode<15)assert(Loads==Unloads);
-    assert(!gfx.common.cookieAtlasDirty);free(Atlas);return 0;
+    assert(!gfx.common.cookieAtlasDirty && gfx.common.cookieAtlasGeneration==1);free(Atlas);return 0;
 }
 '''
         prelude = (prelude.replace("RAYLIB_HEADER", str(ROOT / "external/raylib/src/raylib.h"))

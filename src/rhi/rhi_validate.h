@@ -77,6 +77,12 @@ gX_I1 gX_RHI_Validate_PreDraw(const gX_I8 *label);
 //    producers snapshot it around one layer/face and publish only when the
 //    layer produced no rejected submissions.
 gX_U32 gX_RHI_Validate_DrawRejects(void);
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I212 P1 — monotonic raw-mesh submission reject count and diagnostic
+//    one-shot reject for capture-acceptance recovery tests.
+gX_U32 gX_RHI_RawDrawRejects(void);
+gX_I0 gX_RHI_RejectNextRawDraw(gX_I0);
+#endif
 
 //ai: GX-I171 — sampler/target/format checks are debug-only. The cache is
 //    invalidated by RHI texture/sampler binds, sampler-uniform uploads and

@@ -136,6 +136,7 @@ typedef struct gX_RendererGFX_Reflection {
     //ai: verified-unchanged dynamic capture reuse; invalidated on scene reset,
     //    capture failure, or any capture-input signature change.
     gX_U64      cubeCacheSignature;
+    gX_U64      cubeCacheQuick;
     gX_I1       cubeCacheValid;
 #endif
     gX_F32      bias;

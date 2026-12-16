@@ -2095,7 +2095,9 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         gfx->reflection.cubeDepthRbo = depthRbo;
         gfx->reflection.cubeReady = true;
 #ifndef GX_LEAN_RELEASE
+        //ai: GX-I212 P2 — clear quick key with the full cache signature.
         gfx->reflection.cubeCacheSignature = 0;
+        gfx->reflection.cubeCacheQuick = 0;
         gfx->reflection.cubeCacheValid = 0;
 #endif
         //opencode: seamless cubemap sampling — blends across face boundaries

@@ -43,7 +43,12 @@ extern "C" {
 // The GL state on entry: FBO=cubemap face, viewport=0,0,size,size,
 // scissor=off, clear color set to clearColor. On exit: leave the face
 // rendered into the FBO.
+//ai: GX-I212 P1 — return 1 only when every required submission was accepted.
+#ifndef GX_LEAN_RELEASE
+typedef gX_I1 (*gX_Cubemap_DrawFace)(gX_Camera3D *faceCam, gX_I32 faceIndex);
+#else
 typedef gX_I0 (*gX_Cubemap_DrawFace)(gX_Camera3D *faceCam, gX_I32 faceIndex);
+#endif
 
 // Standard cubemap face directions: +X, -X, +Y, -Y, +Z, -Z
 extern const gX_F32v3 gX_CUBEMAP_TARGETS[6];

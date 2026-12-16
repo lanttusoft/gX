@@ -293,7 +293,15 @@ gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
                 (unsigned)pixel[0], (unsigned)pixel[1], (unsigned)pixel[2], (unsigned)pixel[3]);
             continue;
         }
+        //ai: GX-I212 P1 — non-Lean callback acceptance breaks the capture.
+#ifndef GX_LEAN_RELEASE
+        if (!drawFn(&faceCam, face)) {
+            success = 0;
+            break;
+        }
+#else
         drawFn(&faceCam, face);
+#endif
         gx_cubemap_hdr_dump(size, face);
     }
 

@@ -628,6 +628,8 @@ static gX_I1 s_headlessGlbPromoteTestDone = 0;
 static gX_I32 s_headlessGlbPromoteTestStage = 0;
 static gX_I32 s_headlessGlbPromoteTestSlot = -1;
 static gX_I1 s_headlessStageSaveDone = 0;
+static gX_I1 s_headlessCapacityAuditDone = 0;
+static gX_I1 s_headlessCookieReloadDone = 0;
 #endif
 //opencode: headless prefab check (gate hook): capture the fixture's selected
 //   model + nearby lights, place a copy 2m along +X, and report the counts.
@@ -2985,7 +2987,16 @@ static gX_I1 gfx_preset_load_path(gX_RendererGFX *gfx, const gX_I8 *path) {
                     "PBR preset requests MEDIUM quality");
             }
         }
+        //ai: GX-I212 P2 — avoid overlapping snprintf when path aliases s_presetPath.
+#ifndef GX_LEAN_RELEASE
+        if (path != (const gX_I8 *)s_presetPath) {
+            gX_I8 presetPathCopy[sizeof(s_presetPath)];
+            snprintf((char *)presetPathCopy, sizeof(presetPathCopy), "%s", path);
+            memcpy(s_presetPath, presetPathCopy, sizeof(s_presetPath));
+        }
+#else
         snprintf((char *)s_presetPath, sizeof(s_presetPath), "%s", path);
+#endif
         {
             gX_EditorDocument *document = gfx_preset_document();
             if (document) {
@@ -7944,6 +7955,79 @@ static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
         s_headlessStageSaveDone = 1;
     }
 #endif
+    //ai: GX-I212 — headless audit hooks for cookie reload and capacity readiness.
+    const char *cookieReload = getenv("GX_T_COOKIE_RELOAD_TEST");
+    if (cookieReload && cookieReload[0] && !s_headlessCookieReloadDone) {
+        const char *colon = strchr(cookieReload, ':');
+        gX_U64 reloadFrame = (gX_U64)strtoull(cookieReload, NULL, 10);
+        if (maindata.frameCount >= reloadFrame) {
+            gX_RendererGFX_Light *reloadLight = NULL;
+            for (gX_U32 ci = 0; ci < gfx->lights.amount; ci++) {
+                gX_RendererGFX_Light *candidate =
+                    gfx_light_at(gfx, (gX_I32)ci);
+                if (candidate && candidate->cookiePath[0]) {
+                    reloadLight = candidate;
+                    break;
+                }
+            }
+            gX_I1 replaced = 0;
+            if (reloadLight && colon && colon[1]) {
+                FILE *sourceFile = fopen(colon + 1, "rb");
+                FILE *targetFile = fopen(
+                    (const char *)reloadLight->cookiePath, "wb");
+                if (sourceFile && targetFile) {
+                    gX_U8 buffer[4096];
+                    size_t readBytes = 0;
+                    replaced = 1;
+                    while ((readBytes = fread(buffer, 1, sizeof(buffer),
+                            sourceFile)) > 0) {
+                        if (fwrite(buffer, 1, readBytes, targetFile)
+                            != readBytes) {
+                            replaced = 0;
+                            break;
+                        }
+                    }
+                }
+                if (sourceFile) fclose(sourceFile);
+                if (targetFile) fclose(targetFile);
+            }
+            if (reloadLight) {
+                gX_RendererGFX_Light_SetCookie(gfx, reloadLight,
+                    reloadLight->cookiePath);
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "COOKIE_RELOAD_TEST: frame=%llu path=%s replaced=%d",
+                    (unsigned long long)maindata.frameCount,
+                    (const char *)reloadLight->cookiePath, replaced ? 1 : 0);
+            }
+            s_headlessCookieReloadDone = 1;
+        }
+    }
+    const char *capacityAudit = getenv("GX_GFX_CAPACITY_AUDIT");
+    if (capacityAudit && capacityAudit[0] == '1'
+        && !s_headlessCapacityAuditDone && maindata.frameCount >= 7) {
+        gX_U32 models = 0, loaded = 0, lights = 0, activeLights = 0;
+        gX_I32 planar = 0;
+        for (gX_U32 ci = 0; ci < gfx->models.amount; ci++) {
+            gX_RendererGFX_Model *model = gfx_model_at(gfx, (gX_I32)ci);
+            if (!model) continue;
+            models++;
+            if (model->loaded) loaded++;
+            if (model->params.planarReflection) planar++;
+        }
+        for (gX_U32 ci = 0; ci < gfx->lights.amount; ci++) {
+            gX_RendererGFX_Light *light = gfx_light_at(gfx, (gX_I32)ci);
+            if (!light) continue;
+            lights++;
+            if (light->brightness > 0.0f
+                && (light->type == 1 || light->type == 2)) activeLights++;
+        }
+        gX_TraceLog(gX_LOG_NOTICE,
+            "GFX_CAPACITY_AUDIT: frame=%llu preset=%s models=%u loaded=%u "
+            "lights=%u activeLights=%u planar=%d",
+            (unsigned long long)maindata.frameCount, (const char *)s_presetPath,
+            models, loaded, lights, activeLights, planar);
+        s_headlessCapacityAuditDone = 1;
+    }
     const char *sceneAudit = getenv("GX_GFX_SCENE_AUDIT");
     const char *sceneAuditFrame = getenv("GX_GFX_SCENE_AUDIT_FRAME");
     gX_U32 sceneAuditAt = sceneAuditFrame

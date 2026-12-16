@@ -91,28 +91,45 @@ repeat medians. Each repeat still records its own statistics; artifacts validate
 the aggregate sample counts. Older reports' aggregate p95 should not be read as
 frame-tail latency.
 
+<!-- [ai: GX-I212 audit-fix capacity validation, labels and status tables] -->
 ### Advisory load-capacity suite (2026-12-16)
 
 `scripts/gfx_capacity_benchmark.py` adds an advisory load-scaling suite because
 the fixed feature rows answer "what does an effect cost?" rather than "how much
 can I add before the frame budget breaks?". It builds deterministic presets from
 the empty scene for four modes — `lights` (0..32 point lights around a wall),
-`cubes` (per-model cube submissions, adaptive grid scale), `mirrors` (0..6
-planar mirror receivers, the engine `GFX_PLANAR_MAX` ceiling) and `highpoly`
-(generated GLB grids with 12,800 triangles per model at the default grid 80,
-adaptive screen layout) — runs each level for repeated windows, and records CPU
-and GPU p50/p95/p99/min/max plus per-stage GPU timings. It reads the existing
-`GX_BENCHMARK_CPU_CSV` and `--gfx-profile` frame-matched streams through
-`scripts/gfx_benchmark.py` helpers, pools post-warmup frames across repeats, and
-interpolates the number of objects between the last passing and first failing
-level for 60 FPS and half-target (30 FPS) budgets. JSON and Markdown reports
-include statuses (`bracketed`, `capped`, `below-first`, `no-pass`) and engine
-limits. The default grid, levels, warmup/frames/repeats and output root are
-configurable; `--quick` shortens timing and uses one repeat. This is an
-advisory host report (not a deterministic pixel gate and not a cross-driver
-claim); promotion to a gate requires variance/reference calibration like
-`gfx_benchmark.py`. See idea ledger GX-I212 for the companion reflection-reuse
-and local-light shader slices.
+`cubes` (per-model cube submissions, adaptive grid scale using the `cube.glb`
+full ±1 width and centered singleton axes), `mirrors` (0..6 planar mirror
+receivers, the engine `GFX_PLANAR_MAX` ceiling) and `highpoly` (generated GLB
+grids with 12,800 triangles per model at the default grid 80, adaptive screen
+layout). Mirror rows stack parallel planar planes to measure per-plane capture
+cost; they are not six independently visible full-screen mirrors. Lights keep
+the same lighting state at load 0 and loaded levels. It runs each level for
+repeated windows and records CPU and GPU p50/p95/p99/min/max plus per-stage GPU
+timings. It reads the existing `GX_BENCHMARK_CPU_CSV` and `--gfx-profile`
+frame-matched streams through `scripts/gfx_benchmark.py` helpers, pools
+post-warmup frames across repeats, and reports a first-crossing capacity
+estimate between the last passing before failure and first failing level for
+60 FPS and half-target (30 FPS) budgets. JSON and Markdown reports distinguish
+statuses (`bracketed`, `capped`, `below-baseline`, `no-pass`), show
+status/inequality in table cells, and list later passing levels as recoveries
+without changing the first-crossing value. `GPU-eq FPS` columns are
+`1000 / GPU frame time` at p50/p95 ms, not delivered p95 FPS; capacity
+thresholds and interpolation use milliseconds.
+
+Input validation requires nonempty arrays of nonnegative exact integers,
+enforces the suite limits (32 lights, 6 planar mirrors) and the highpoly grid
+range 2..255 before allocation, and requires finite positive target FPS and
+timeout. The measured window must start after `GX_TOOLS_CLOSE_AT=8`
+(`warmup >= 8`); the engine emits a pre-window capacity audit record with frame,
+effective preset path, requested/loaded model counts, light/active-light counts
+and planar count, and rejects failed or partial loads while preserving a preset
+path and SHA-256 per level. The default grid, levels, warmup/frames/repeats and
+output root are configurable; `--quick` shortens timing and uses one repeat.
+This is an advisory host report (not a deterministic pixel gate and not a
+cross-driver claim); promotion to a gate requires variance/reference
+calibration like `gfx_benchmark.py`. See idea ledger GX-I212 for the companion
+reflection-reuse and local-light shader slices.
 
 #### 2026-10-01 raymarch review
 

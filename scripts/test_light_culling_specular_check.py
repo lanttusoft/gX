@@ -8,6 +8,8 @@
 #   clustered/unclustered A/B and repeat controls wired.
 
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 import light_culling_specular_check as check
@@ -55,16 +57,19 @@ class LightCullContract(unittest.TestCase):
         #    instead of keeping a second hardcoded gate list.
         self.assertIn("gate_manifest.load", summary)
 
-    def test_phong_and_pbr_share_cluster_and_cone_culling(self):
+    def test_pbr_cluster_and_both_paths_cone_culling(self):
         frag = (ROOT / "resources/shader/standard.frag").read_text()
         for token in (
             "#define GX_LIGHT_PRECOMPUTE 0",
             "uniform vec2 lightsSpotCos[32]",
-            "#define L_DIR_NORM",
+            "vec3 gX_LightDirNormalize(vec3 value)",
+            "#define L_DIR_NORM(i)    lightsDir[i]",
+            "#define L_DIR_NORM(i)    gX_LightDirNormalize(lightsDir[i])",
             "#define L_SPOT_COS_OUTER",
             "#define L_SPOT_COS_INNER",
-            "slotIdxP",
-            "clusteredEnabled == 1 && oracleRaysP == 0",
+            "int slotIdx[64];",
+            "if (clusteredEnabled == 1) {",
+            "if (i < 0 || i >= lightsAmount) continue;",
             "fragDot * fragDot <= cosOuter * cosOuter * distSq",
             "fragDotP * fragDotP <= cosOuterP * cosOuterP * distSqP",
             "if (L_COOKIE(i))",
@@ -73,15 +78,86 @@ class LightCullContract(unittest.TestCase):
             "if (NdotR <= 0.0 && shininess > 0.0) return vec3(0.0);",
         ):
             self.assertIn(token, frag)
+        phong_start = frag.index("vec3 gxPhongSpecularBase")
+        phong_end = frag.index("pointDiffuse +=", phong_start)
+        phong = frag[phong_start:phong_end]
+        self.assertIn("for (int i = 0; i < lightsAmount; i++)", phong)
+        self.assertNotIn("slotIdx", phong)
+        self.assertNotIn("lightGridTex", phong)
         shader_h = (ROOT / "src/renderer/gfx/shader.h").read_text()
         shader_c = (ROOT / "src/renderer/gfx/shader.c").read_text()
         self.assertIn("lightsSpotCosLoc", shader_h)
         self.assertIn("lightsSpotCos", shader_c)
+        self.assertIn("static gX_F32v3 gfx_light_dir_normalize(gX_F32v3 value)",
+                      shader_c)
+        self.assertIn("fabsf(value.x)", shader_c)
+        self.assertNotIn("len > 1e-6f", shader_c)
         self.assertIn("#ifndef GX_LEAN_RELEASE\n    //ai: precomputed spot cone cosines; absent in Lean fallback.\n    gX_I32  lightsSpotCosLoc;",
                       shader_h)
         self.assertIn("#if !defined(GX_LEAN_RELEASE) && !defined(GX_COMPUTE)",
                       shader_c)
         self.assertIn("#define GX_LIGHT_PRECOMPUTE 1", shader_c)
+        self.assertIn("gX_LightDirNormalize(L_DIR(i))", frag)
+        self.assertIn("gX_LightDirNormalize(lightsDir[i])", frag)
+        self.assertIn("cosf(halfAngle)", shader_c)
+        self.assertIn("cosf(halfAngle * 0.9f)", shader_c)
+        self.assertIn("cos(L_FOV(i) * 0.5 * 0.0174533)", frag)
+        self.assertIn("cos(L_FOV(i) * 0.5 * 0.0174533 * 0.9)", frag)
+
+    def test_light_direction_policy_handles_magnitude_zero_and_nonfinite(self):
+        shader_c = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        start = shader_c.index("static gX_F32v3 gfx_light_dir_normalize")
+        brace = shader_c.index("{", start)
+        depth = 0
+        end = brace
+        for index in range(brace, len(shader_c)):
+            if shader_c[index] == "{":
+                depth += 1
+            elif shader_c[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        function = shader_c[start:end]
+        source = r'''
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+typedef float gX_F32;
+typedef struct { gX_F32 x, y, z; } gX_F32v3;
+''' + function + r'''
+static int close(gX_F32 a, gX_F32 b) { return fabsf(a - b) < 1e-6f; }
+int main(void)
+{
+    gX_F32v3 tiny = gfx_light_dir_normalize((gX_F32v3){0.0f, -1e-7f, 0.0f});
+    gX_F32v3 huge = gfx_light_dir_normalize((gX_F32v3){0.0f, -1e20f, 0.0f});
+    gX_F32v3 base = gfx_light_dir_normalize((gX_F32v3){3e20f, 4e20f, 0.0f});
+    gX_F32v3 small = gfx_light_dir_normalize((gX_F32v3){3e-20f, 4e-20f, 0.0f});
+    gX_F32v3 zero = gfx_light_dir_normalize((gX_F32v3){0.0f, 0.0f, 0.0f});
+    gX_F32v3 inf = gfx_light_dir_normalize((gX_F32v3){INFINITY, 1.0f, 0.0f});
+    gX_F32v3 nan = gfx_light_dir_normalize((gX_F32v3){NAN, 1.0f, 0.0f});
+    assert(close(tiny.x, 0.0f) && close(tiny.y, -1.0f) && close(tiny.z, 0.0f));
+    assert(close(huge.x, 0.0f) && close(huge.y, -1.0f) && close(huge.z, 0.0f));
+    assert(close(base.x, 0.6f) && close(base.y, 0.8f));
+    assert(close(small.x, 0.6f) && close(small.y, 0.8f));
+    assert(zero.x == 0.0f && zero.y == 0.0f && zero.z == 0.0f);
+    assert(inf.x == 0.0f && inf.y == 0.0f && inf.z == 0.0f);
+    assert(nan.x == 0.0f && nan.y == 0.0f && nan.z == 0.0f);
+    puts("ok");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="light_dir_", dir=check.audit.SCRATCH) as directory:
+            path = Path(directory) / "probe.c"
+            exe = Path(directory) / "probe"
+            path.write_text(source)
+            build = subprocess.run(
+                ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                 str(path), "-lm", "-o", str(exe)],
+                capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == "__main__":

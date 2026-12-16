@@ -83,6 +83,10 @@ static gX_U32 g_planarDepthTex = 0;
 static gX_RendererGFX *g_cubemap_gfx = NULL;
 //ai: classify capture contents across all six callback invocations.
 static gX_I1 g_cubemap_hasLocal = 0;
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I212 P1 — diagnostic callback count for cache/diagnostic witnesses.
+static gX_U32 g_cubemap_face_calls = 0;
+#endif
 //opencode: sky-only IBL capture — skip models and use the capture's own size.
 static gX_I1 g_cubemap_sky_only = 0;
 static gX_U32 g_cubemap_render_size = 0;
@@ -351,11 +355,39 @@ static gX_Matrix gfx_projection_jittered(gX_RendererGFX *gfx, gX_I1 legacy)
     return gX_Matrix_Multiply(projection, jitter);
 }
 
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I212 P1 — diagnostic-only one-frame sky/raw reject on face 0.
+static gX_I1 gfx_cubemap_face_reject_frame(const gX_I8 *name, gX_I32 faceIndex)
+{
+    if (faceIndex != 0) return 0;
+    const gX_I8 *hook = getenv(name);
+    if (!hook || !hook[0]) return 0;
+    char *end = NULL;
+    unsigned long long frame = strtoull((const char *)hook, &end, 10);
+    if (end == (const char *)hook) return 0;
+    return frame == (unsigned long long)maindata.frameCount ? 1 : 0;
+}
+#endif
+
 //opencode: cubemap face draw callback — renders GFX models + skybox for one face
+//ai: GX-I212 P1 — non-Lean callback returns submission acceptance across sky/raw draws.
+#ifndef GX_LEAN_RELEASE
+static gX_I1 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
+#else
 static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
+#endif
 {
     gX_RendererGFX *cgfx = g_cubemap_gfx;
+#ifndef GX_LEAN_RELEASE
+    if (!cgfx) return 0;
+    g_cubemap_face_calls++;
+    gX_I1 accepted = 1;
+    gX_I1 faceLocal = 0;
+    gX_U32 rejectsBefore = gX_RHI_Validate_DrawRejects();
+    gX_U32 rawRejectsBefore = gX_RHI_RawDrawRejects();
+#else
     if (!cgfx) return;
+#endif
     gX_F32 captureSize = (gX_F32)(g_cubemap_render_size > 0
         ? g_cubemap_render_size : cgfx->reflection.cubeSize);
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
@@ -390,10 +422,22 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
         gX_RHI_Matrix_Ortho(0, captureSize, captureSize, 0, 0.0, 1.0);
         gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
         gX_RHI_Matrix_LoadIdentity();
+#ifndef GX_LEAN_RELEASE
+        if (gfx_cubemap_face_reject_frame(
+                (const gX_I8 *)"GX_T_CUBEMAP_FACE_SKY_REJECT", faceIndex))
+            gX_Drawing_RejectNextScreenQuad();
+        gX_I1 skyAccepted = gfx_sky_upload_and_draw(cgfx, captureSize,
+                                captureSize, 0,
+                                (gX_F32v3){0.0f, 0.0f, 0.0f},
+                                gX_CUBEMAP_TARGETS[faceIndex],
+                                gX_CUBEMAP_UPS[faceIndex], 90.0f, 0);
+        if (!skyAccepted) accepted = 0;
+#else
         gfx_sky_upload_and_draw(cgfx, captureSize, captureSize, 0,
                                 (gX_F32v3){0.0f, 0.0f, 0.0f},
                                 gX_CUBEMAP_TARGETS[faceIndex],
                                 gX_CUBEMAP_UPS[faceIndex], 90.0f, 0);
+#endif
         gX_RHI_Enable(gX_RHI_DEPTH_TEST);
         gX_RHI_Depth_Write(1);
     }
@@ -402,7 +446,13 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     if (g_cubemap_sky_only)
     {
         gX_Batch_Flush();
+#ifndef GX_LEAN_RELEASE
+        if (gX_RHI_Validate_DrawRejects() != rejectsBefore
+            || gX_RHI_RawDrawRejects() != rawRejectsBefore) accepted = 0;
+        return accepted;
+#else
         return;
+#endif
     }
 
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
@@ -446,11 +496,20 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     cgfx->state.ENABLE_FRUSTUM_CULLING = false;
     gX_RendererGFX_Shader_SetCaptureScreenSpace(cgfx,
         gfx_capture_screen_space_legacy());
+#ifndef GX_LEAN_RELEASE
+    if (gfx_cubemap_face_reject_frame(
+            (const gX_I8 *)"GX_T_CUBEMAP_FACE_RAW_REJECT", faceIndex))
+        gX_RHI_RejectNextRawDraw();
+#endif
     GX_HEAP_FOREACH(cgfx->models, gX_RendererGFX_Model, m) {
         if (!m->loaded) continue;
         if (m->params.enableReflections
             || gfx_model_planar_source(cgfx, m)) continue;
+#ifndef GX_LEAN_RELEASE
+        faceLocal = 1;
+#else
         g_cubemap_hasLocal = 1;
+#endif
         gX_RendererGFX_Model_Draw(m, cgfx, false);
     }
     cgfx->state.ENABLE_FRUSTUM_CULLING = frustumCulling;
@@ -458,6 +517,11 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
     camera.renderView = mainRenderView;
     gX_RendererGFX_Shader_SetCaptureScreenSpace(cgfx, 1);
     gX_Batch_Flush();
+#ifndef GX_LEAN_RELEASE
+    if (gX_RHI_Validate_DrawRejects() != rejectsBefore
+        || gX_RHI_RawDrawRejects() != rawRejectsBefore) accepted = 0;
+    if (accepted && faceLocal) g_cubemap_hasLocal = 1;
+#endif
 
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
     if (coverage)
@@ -479,6 +543,9 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
         gX_GL_Matrix_SetModelView(mainView);
         gX_GL_Matrix_SetProjection(mainProjection);
     }
+#ifndef GX_LEAN_RELEASE
+    return accepted;
+#endif
 }
 
 //opencode: render a one-time, sky-only cubemap for PBR image-based lighting.
@@ -1931,10 +1998,19 @@ static gX_U64 gfx_cube_hash_f32(gX_U64 hash, gX_F32 value)
     return gfx_cube_hash_u32(hash, bits);
 }
 
+//ai: GX-I212 P2 — word-wise block hashing bounds cache-hit CPU cost.
 static gX_U64 gfx_cube_hash_bytes(gX_U64 hash, const void *data, size_t size)
 {
     const gX_U8 *bytes = (const gX_U8 *)data;
-    for (size_t i = 0; i < size; i++) {
+    size_t i = 0;
+    for (; i + 8 <= size; i += 8) {
+        gX_U64 word = 0;
+        memcpy(&word, bytes + i, sizeof(word));
+        hash ^= word;
+        hash *= 1099511628211ULL;
+        hash ^= hash >> 32;
+    }
+    for (; i < size; i++) {
         hash ^= bytes[i];
         hash *= 1099511628211ULL;
     }
@@ -1962,10 +2038,28 @@ static gX_U64 gfx_cube_hash_texture(gX_U64 hash, const gX_Texture *texture)
     return hash;
 }
 
-static gX_I1 gfx_cube_env_active(const gX_I8 *name)
+//ai: GX-I212 P2 — presence-based diagnostic bypass matches consumer rules.
+static gX_I1 gfx_cube_env_present(const gX_I8 *name)
 {
-    const gX_I8 *value = getenv(name);
-    return value && value[0] && !(value[0] == '0' && value[1] == '\0');
+    return getenv(name) != NULL;
+}
+
+//ai: GX-I212 P2 — cheap origin/clear prefix skips full hashing on moving misses.
+static gX_U64 gfx_cube_cache_quick_signature(gX_RendererGFX *gfx,
+    gX_F32v3 cubePos, gX_F32 cubeSize, gX_F32v3 clearCol)
+{
+    gX_U64 hash = 1469598103934665603ULL;
+    hash = gfx_cube_hash_f32(hash, cubePos.x);
+    hash = gfx_cube_hash_f32(hash, cubePos.y);
+    hash = gfx_cube_hash_f32(hash, cubePos.z);
+    hash = gfx_cube_hash_f32(hash, cubeSize);
+    hash = gfx_cube_hash_f32(hash, clearCol.x);
+    hash = gfx_cube_hash_f32(hash, clearCol.y);
+    hash = gfx_cube_hash_f32(hash, clearCol.z);
+    hash = gfx_cube_hash_u32(hash, gfx->reflection.dynamicCubemap.id);
+    hash = gfx_cube_hash_u32(hash, gfx->reflection.cubeFboID);
+    hash = gfx_cube_hash_u32(hash, gfx->reflection.cubeDepthRbo);
+    return hash ? hash : 1;
 }
 
 static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
@@ -2003,11 +2097,17 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
     hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->ssr.normalPass);
     hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->ssr.materialPass);
     hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->proceduralSky.shader.id);
+    hash = gfx_cube_hash_u32(hash,
+        (gX_U32)gX_RendererGFX_Shader_FlatSkyActive(gfx));
     hash = gfx_cube_hash_bytes(hash, &gfx->sky.color,
         sizeof(gfx->sky.color));
     hash = gfx_cube_hash_f32(hash, gfx->sky.strength);
     hash = gfx_cube_hash_bytes(hash, &gfx->sky.visibleImageSky,
         sizeof(gfx->sky.visibleImageSky));
+    hash = gfx_cube_hash_u32(hash,
+        (gX_U32)gfx->sky.skybox.wrapper.loadingState.loaded);
+    hash = gfx_cube_hash_texture(hash, &gfx->sky.skybox.wrapper.texture);
+    hash = gfx_cube_hash_u64(hash, gfx->sky.skybox.assetGeneration);
     hash = gfx_cube_hash_f32(hash, gfx->sky.altitude);
     hash = gfx_cube_hash_f32(hash, gfx->sky.turbidity);
     hash = gfx_cube_hash_f32(hash, gfx->sky.density);
@@ -2023,6 +2123,7 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
     hash = gfx_cube_hash_u32(hash, gfx->common.cookieAtlasTex);
     hash = gfx_cube_hash_bytes(hash, &gfx->common.cookieAtlasDirty,
         sizeof(gfx->common.cookieAtlasDirty));
+    hash = gfx_cube_hash_u32(hash, gfx->common.cookieAtlasGeneration);
     hash = gfx_cube_hash_bytes(hash, gfx->common.cookieRects,
         sizeof(gfx->common.cookieRects));
     hash = gfx_cube_hash_u32(hash, gfx->common.cookieFallback.id);
@@ -2074,6 +2175,13 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
         if (!model) {
             hash = gfx_cube_hash_u32(hash, 0);
             continue;
+        }
+        if (model->loaded
+            && !(model->params.enableReflections
+                || gfx_model_planar_source(gfx, model))) {
+            if (model->params.waveAmplitude > 0.001f
+                || model->params.planarReflection
+                || model->params.enableRefraction) return 0;
         }
         hash = gfx_cube_hash_u32(hash, 1);
         hash = gfx_cube_hash_u32(hash, mi);
@@ -2174,18 +2282,32 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
     return hash ? hash : 1;
 }
 
+//ai: GX-I212 P2 — diagnostic/oracle activation bypasses conservatively on presence.
 static gX_I1 gfx_cube_cache_allowed(gX_RendererGFX *gfx)
 {
     if (!gfx) return 0;
     const gX_I8 *optOut = getenv("GX_T_CUBEMAP_REUSE");
     if (optOut && optOut[0] == '0') return 0;
-    if (gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_FACE_DEBUG")
-        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_HDR_PREFIX")
-        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_HDR_CAPTURE")
-        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_STATE_TRACE")
-        || gfx_cube_env_active((const gX_I8 *)"GX_DYNAMIC_ORIGIN_TRACE")
-        || gfx_cube_env_active((const gX_I8 *)"GX_CUBEMAP_TEST"))
-        return 0;
+    static const gX_I8 *const diagnosticHooks[] = {
+        (const gX_I8 *)"GX_CUBEMAP_FACE_DEBUG",
+        (const gX_I8 *)"GX_CUBEMAP_HDR_PREFIX",
+        (const gX_I8 *)"GX_CUBEMAP_HDR_CAPTURE",
+        (const gX_I8 *)"GX_CUBEMAP_STATE_TRACE",
+        (const gX_I8 *)"GX_DYNAMIC_ORIGIN_TRACE",
+        (const gX_I8 *)"GX_CUBEMAP_TEST",
+        (const gX_I8 *)"GX_T_CAPTURE_SCREEN_SPACE_LEGACY",
+        (const gX_I8 *)"GX_T_CAPTURE_SCREEN_SPACE_TRACE",
+        (const gX_I8 *)"GX_PROBE_COVERAGE",
+        (const gX_I8 *)"GX_PROBE_COVERAGE_DIR",
+        (const gX_I8 *)"GX_PROBE_PROXY_FIXTURE",
+        (const gX_I8 *)"GX_PROBE_PROXY_SPLIT",
+        (const gX_I8 *)"GX_PROBE_PROXY_DIAGNOSTIC",
+        (const gX_I8 *)"GX_PROBE_PROXY_SKY_DIRECTION"
+    };
+    for (size_t i = 0;
+            i < sizeof(diagnosticHooks) / sizeof(diagnosticHooks[0]); i++) {
+        if (gfx_cube_env_present(diagnosticHooks[i])) return 0;
+    }
     static const gX_I8 *const oracleHooks[] = {
         (const gX_I8 *)"GX_T_ORACLE",
         (const gX_I8 *)"GX_T_ORACLE_BOUNCE",
@@ -2208,7 +2330,7 @@ static gX_I1 gfx_cube_cache_allowed(gX_RendererGFX *gfx)
         (const gX_I8 *)"GX_T_ORACLESEED"
     };
     for (size_t i = 0; i < sizeof(oracleHooks) / sizeof(oracleHooks[0]); i++) {
-        if (gfx_cube_env_active(oracleHooks[i])) return 0;
+        if (gfx_cube_env_present(oracleHooks[i])) return 0;
     }
     if (gfx->state.ENABLE_PROCEDURAL_SKY && gfx->sky.starDensity > 0.0f
         && gfx->sky.starBrightness > 0.0f && gfx->sky.starTwinkle != 0.0f) {
@@ -2220,14 +2342,6 @@ static gX_I1 gfx_cube_cache_allowed(gX_RendererGFX *gfx)
         if (dayFactor < 0.0f) dayFactor = 0.0f;
         if (dayFactor > 1.0f) dayFactor = 1.0f;
         if (dayFactor < 0.3f) return 0;
-    }
-    GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model) {
-        if (!model->loaded) continue;
-        if (model->params.enableReflections
-            || gfx_model_planar_source(gfx, model)) continue;
-        if (model->params.waveAmplitude > 0.001f) return 0;
-        if (model->params.planarReflection) return 0;
-        if (model->params.enableRefraction) return 0;
     }
     return 1;
 }
@@ -2252,6 +2366,7 @@ gX_I0 gX_RendererGFX_Reflection_InvalidateScene(gX_RendererGFX *gfx)
     gfx->reflection.cubeUpdatedThisFrame = false;
 #ifndef GX_LEAN_RELEASE
     gfx->reflection.cubeCacheSignature = 0;
+    gfx->reflection.cubeCacheQuick = 0;
     gfx->reflection.cubeCacheValid = 0;
 #endif
     for (gX_U32 pi = 0; pi < (gX_U32)GFX_PROBE_MAX; pi++) {
@@ -4174,18 +4289,31 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             (gX_F32)gfx->sky.color.b / 255.0f
         };
 
+        //ai: GX-I212 P1/P2 — publish capture reuse only after accepted, keyed faces.
         gX_I1 cubeOk = 1;
 #ifndef GX_LEAN_RELEASE
         gX_I1 cubeReused = 0;
         gX_I1 cubeCacheEligible = gfx_cube_cache_allowed(gfx);
         gX_U64 cubeSignature = 0;
+        gX_U64 cubeQuick = 0;
+        gX_I1 cubeQuickMatch = 0;
         if (cubeCacheEligible) {
-            cubeSignature = gfx_cube_cache_signature(gfx, cubePos,
+            cubeQuick = gfx_cube_cache_quick_signature(gfx, cubePos,
                 gfx->reflection.cubeSize, clearCol);
-            if (gfx->reflection.cubeCacheValid
-                && gfx->reflection.cubeCacheSignature == cubeSignature)
-                cubeReused = 1;
+            cubeQuickMatch = gfx->reflection.cubeCacheQuick == cubeQuick;
+            //ai: GX-I212 P2 — defer full scene signature until the quick key matches.
+            if (cubeQuickMatch) {
+                cubeSignature = gfx_cube_cache_signature(gfx, cubePos,
+                    gfx->reflection.cubeSize, clearCol);
+                if (cubeSignature == 0) {
+                    cubeCacheEligible = 0;
+                } else if (gfx->reflection.cubeCacheValid
+                    && gfx->reflection.cubeCacheSignature == cubeSignature) {
+                    cubeReused = 1;
+                }
+            }
         }
+        g_cubemap_face_calls = 0;
         if (!cubeReused) {
 #endif
             cubeOk = gX_Cubemap_RenderEx(gfx->reflection.dynamicCubemap,
@@ -4193,10 +4321,13 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                                 &gfx_cubemap_draw_face,
                                 gfx->reflection.cubeFboID, gfx->reflection.cubeDepthRbo);
 #ifndef GX_LEAN_RELEASE
-            if (cubeOk && cubeCacheEligible) {
+            if (cubeOk && cubeCacheEligible && cubeSignature != 0) {
                 gfx->reflection.cubeCacheSignature = cubeSignature;
+                gfx->reflection.cubeCacheQuick = cubeQuick;
                 gfx->reflection.cubeCacheValid = 1;
             } else {
+                gfx->reflection.cubeCacheQuick = cubeCacheEligible
+                    ? cubeQuick : 0;
                 gfx->reflection.cubeCacheValid = 0;
             }
         }
@@ -4215,9 +4346,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
 #ifndef GX_LEAN_RELEASE
         if (getenv("GX_T_CUBEMAP_REUSE_TRACE"))
             gX_TraceLog_GFX(gX_LOG_NOTICE,
-                "CUBEMAP_CACHE: frame=%llu reused=%d eligible=%d ok=%d",
+                "CUBEMAP_CACHE: frame=%llu reused=%d eligible=%d ok=%d "
+                "callbacks=%u",
                 (unsigned long long)maindata.frameCount, cubeReused ? 1 : 0,
-                cubeCacheEligible ? 1 : 0, cubeOk ? 1 : 0);
+                cubeCacheEligible ? 1 : 0, cubeOk ? 1 : 0,
+                g_cubemap_face_calls);
 #endif
         if (getenv("GX_DYNAMIC_ORIGIN_TRACE"))
             gX_TraceLog_GFX(gX_LOG_NOTICE,

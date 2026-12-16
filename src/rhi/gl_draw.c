@@ -231,9 +231,42 @@ static gX_I1 gX_Draw_ValidateBinding(const gX_I8 *label, gX_U32 binding,
 }
 #endif
 
+//ai: GX-I212 P1 — raw-draw acceptance counter for capture-face publication.
+#ifndef GX_LEAN_RELEASE
+static gX_U32 g_rawDrawRejects = 0;
+static gX_I1 g_rejectNextRawDraw = 0;
+
+gX_U32 gX_RHI_RawDrawRejects(void)
+{
+    return g_rawDrawRejects;
+}
+
+gX_I0 gX_RHI_RejectNextRawDraw(gX_I0)
+{
+    g_rejectNextRawDraw = 1;
+}
+#endif
+
 gX_I1 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
-    if (mesh.vaoId == 0) return 0;
-    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_Draw")) return 0;
+#ifndef GX_LEAN_RELEASE
+    if (g_rejectNextRawDraw) {
+        g_rejectNextRawDraw = 0;
+        g_rawDrawRejects++;
+        return 0;
+    }
+#endif
+    if (mesh.vaoId == 0) {
+#ifndef GX_LEAN_RELEASE
+        g_rawDrawRejects++;
+#endif
+        return 0;
+    }
+    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_Draw")) {
+#ifndef GX_LEAN_RELEASE
+        g_rawDrawRejects++;
+#endif
+        return 0;
+    }
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, 0, (gX_U32)mesh.vaoId, (gX_U32)mesh.triangleCount, "Mesh");
     g_drawCallCount++;
     glBindVertexArray(mesh.vaoId);
@@ -272,6 +305,9 @@ gX_I1 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
         if (!gX_Draw_ValidateEbo("MeshDraw",
                 (gX_U32)mesh.triangleCount * 3u, GL_UNSIGNED_SHORT)) {
             glBindVertexArray(0);
+#ifndef GX_LEAN_RELEASE
+            g_rawDrawRejects++;
+#endif
             return 0;
         }
 #endif
@@ -293,8 +329,18 @@ gX_I1 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
 //   gX_Raw_Mesh_Draw but issues one draw for all instances; gl_Layer selects
 //   the target layer in the layered depth shader.
 gX_I0 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
-    if (mesh.vaoId == 0 || instanceCount == 0) return;
-    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_DrawInstanced")) return;
+    if (mesh.vaoId == 0 || instanceCount == 0) {
+#ifndef GX_LEAN_RELEASE
+        g_rawDrawRejects++;
+#endif
+        return;
+    }
+    if (!gX_RHI_Validate_PreDraw("Raw_Mesh_DrawInstanced")) {
+#ifndef GX_LEAN_RELEASE
+        g_rawDrawRejects++;
+#endif
+        return;
+    }
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, 0, (gX_U32)mesh.vaoId,
         (gX_U32)mesh.triangleCount, "MeshInstanced");
     g_drawCallCount++;

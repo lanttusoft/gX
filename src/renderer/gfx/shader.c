@@ -989,6 +989,28 @@ static gX_I1 Shader_FlatSkyActive(const gX_RendererGFX *gfx)
     return (procedural || image) ? 0 : 1;
 }
 
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I212 P1 — effective flat-sky state consumed by fog exposure and cubemap reuse.
+gX_I1 gX_RendererGFX_Shader_FlatSkyActive(const gX_RendererGFX *gfx)
+{
+    return Shader_FlatSkyActive(gfx);
+}
+
+//ai: GX-I212 P2 — CPU light direction policy shared with gX_LightDirNormalize().
+static gX_F32v3 gfx_light_dir_normalize(gX_F32v3 value)
+{
+    gX_F32 maxAbs = fmaxf(fmaxf(fabsf(value.x), fabsf(value.y)),
+        fabsf(value.z));
+    if (!(maxAbs > 0.0f) || !isfinite(maxAbs)) return (gX_F32v3){0.0f,0.0f,0.0f};
+    gX_F32 nx = value.x / maxAbs;
+    gX_F32 ny = value.y / maxAbs;
+    gX_F32 nz = value.z / maxAbs;
+    gX_F32 length = sqrtf(nx * nx + ny * ny + nz * nz);
+    if (!(length > 0.0f) || !isfinite(length)) return (gX_F32v3){0.0f,0.0f,0.0f};
+    return (gX_F32v3){nx / length, ny / length, nz / length};
+}
+#endif
+
 static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx) {
 
     //ai: L05 — forward shadow sampling is admitted only from this frame's
@@ -1640,15 +1662,8 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
                 poss[li] = light->pos;
 #ifndef GX_LEAN_RELEASE
                 {
-                    gX_F32 dx = light->dir.x, dy = light->dir.y,
-                        dz = light->dir.z;
-                    gX_F32 len = sqrtf(dx * dx + dy * dy + dz * dz);
-                    if (len > 1e-6f) {
-                        dx /= len;
-                        dy /= len;
-                        dz /= len;
-                    }
-                    dirs[li] = (gX_F32v3){dx, dy, dz};
+                    //ai: GX-I212 P2 — precompute uses the shared maxAbs/shader policy.
+                    dirs[li] = gfx_light_dir_normalize(light->dir);
                     gX_F32 halfAngle = light->fov * 0.5f * 0.0174533f;
                     spotCos[li].x = cosf(halfAngle);
                     spotCos[li].y = cosf(halfAngle * 0.9f);
@@ -1806,6 +1821,12 @@ gX_I0 gX_RendererGFX_CookieAtlas_Rebuild(gX_RendererGFX *gfx) {
             gX_Image_Unload(img);
         }
     }
+//ai: GX-I212 P1 — same-ID atlas rebuild changes content generation.
+#ifndef GX_LEAN_RELEASE
+    gfx->common.cookieAtlasGeneration++;
+    if (gfx->common.cookieAtlasGeneration == 0)
+        gfx->common.cookieAtlasGeneration = 1;
+#endif
     gfx->common.cookieAtlasDirty = 0;
 }
 
@@ -1815,6 +1836,12 @@ gX_I0 gX_RendererGFX_CookieAtlas_Delete(gX_RendererGFX *gfx) {
         gX_RHI_Tex_Delete(gfx->common.cookieAtlasTex);
         gfx->common.cookieAtlasTex = 0;
     }
+//ai: GX-I212 P1 — atlas deletion also invalidates cached captures.
+#ifndef GX_LEAN_RELEASE
+    gfx->common.cookieAtlasGeneration++;
+    if (gfx->common.cookieAtlasGeneration == 0)
+        gfx->common.cookieAtlasGeneration = 1;
+#endif
     gfx->common.cookieAtlasDirty = 1;
 }
 

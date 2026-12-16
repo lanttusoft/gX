@@ -54,6 +54,10 @@ typedef struct gX_RendererGFX_Common {
     //   cookie instead of the first-enabled-only single sampler.
     gX_U32      cookieAtlasTex;
     gX_I1       cookieAtlasDirty;
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I212 P1 — monotonic cookie atlas content generation for capture-cache keys.
+    gX_U32      cookieAtlasGeneration;
+#endif
 #ifdef GX_COMPUTE
     gX_Rectangle cookieRects[gX_GFX_MAX_LIGHTS_SSBO]; //opencode: v0.5.2 — atlas rects for the SSBO range
 #else

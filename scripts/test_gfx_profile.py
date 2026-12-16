@@ -7,9 +7,12 @@ import csv
 import os
 import re
 import subprocess
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import gfx_benchmark as benchmark
 import gfx_capacity_benchmark as capacity
@@ -201,19 +204,62 @@ class CapacityFixtureContract(unittest.TestCase):
         self.assertEqual(target["last_pass"], 20)
         self.assertEqual(target["first_fail"], 40)
         self.assertAlmostEqual(target["capacity"], 27.7833, places=3)
+        self.assertEqual(target["recoveries"], [])
         half = capacity.capacity_for(rows, 33.34, "cpu", "p95_ms")
         self.assertEqual(half["status"], "capped")
         self.assertEqual(half["capacity"], 40)
         capped = capacity.capacity_for(rows, 100.0, "gpu", "median_ms")
         self.assertEqual(capped["status"], "capped")
+        self.assertEqual(capped["tested_max"], 40)
+
+    def test_capacity_first_crossing_flags_recoveries_and_baseline(self):
+        rows = [self.row(0, 10.0, 10.0), self.row(4, 19.0, 19.0),
+                self.row(8, 12.0, 12.0)]
+        target = capacity.capacity_for(rows, 16.67, "gpu", "median_ms")
+        self.assertEqual(target["status"], "bracketed")
+        self.assertEqual(target["capacity"], 2.964)
+        self.assertEqual(target["recoveries"],
+                         [{"load": 8, "value": 12.0}])
+        baseline = capacity.capacity_for(rows[:2], 9.0, "gpu", "p95_ms")
+        self.assertEqual(baseline["status"], "below-baseline")
+        self.assertEqual(baseline["capacity"], 0)
+        self.assertEqual(baseline["baseline_load"], 0)
+        self.assertIn("baseline over budget", capacity.capacity_cell(baseline))
+        missing = capacity.capacity_for([], 16.67, "gpu", "median_ms")
+        self.assertEqual(missing["status"], "no-pass")
+        self.assertIsNone(missing["capacity"])
+        self.assertIn("missing data", capacity.capacity_cell(missing))
+        recovered = capacity.capacity_for(
+            [self.row(0, 20.0, 20.0), self.row(4, 10.0, 10.0)],
+            16.67, "gpu", "median_ms")
+        self.assertEqual(recovered["status"], "below-baseline")
+        self.assertEqual(recovered["recoveries"],
+                         [{"load": 4, "value": 10.0}])
+        self.assertIn("recovered at 4", capacity.recovery_text(recovered))
 
     def test_capacity_fixtures_keep_modes_and_counts_explicit(self):
         assets = SCRATCH / "capacity_fixture.glb"
         lights = capacity.build_document("lights", 4, assets, 16)
         self.assertEqual(len(lights["lights"]), 4)
         self.assertTrue(all(light["type"] == 1 for light in lights["lights"]))
+        base_lights = capacity.build_document("lights", 0, assets, 16)
+        self.assertEqual(base_lights["state"]["ENABLE_LIGHTING_AMBIENT"],
+                         lights["state"]["ENABLE_LIGHTING_AMBIENT"])
         cubes = capacity.build_document("cubes", 16, assets, 16)
         self.assertEqual(len(cubes["models"]), 16)
+        cell_x, cell_y = capacity.grid_cell(16, 3.0, 2.0)
+        side = cubes["models"][0]["params"]["scale"][0] * 2.0
+        self.assertLessEqual(side, 0.75 * min(cell_x, cell_y) + 1e-9)
+        self.assertLess(side, min(cell_x, cell_y))
+        single = capacity.build_document("cubes", 1, assets, 16)
+        self.assertEqual(single["models"][0]["params"]["pos"], [0.0, 0.0, 0.0])
+        two = capacity.build_document("cubes", 2, assets, 16)
+        self.assertTrue(all(m["params"]["pos"][1] == 0.0
+                            for m in two["models"]))
+        dense = capacity.build_document("cubes", 1024, assets, 16)
+        dense_side = dense["models"][0]["params"]["scale"][0] * 2.0
+        dense_x, dense_y = capacity.grid_cell(1024, 3.0, 2.0)
+        self.assertLess(dense_side, min(dense_x, dense_y))
         mirrors = capacity.build_document("mirrors", 2, assets, 16)
         mirror_flags = [m["params"].get("planarReflection", False)
                         for m in mirrors["models"]]
@@ -223,6 +269,33 @@ class CapacityFixtureContract(unittest.TestCase):
         self.assertEqual(highpoly["models"][0]["path"], str(assets))
         with self.assertRaisesRegex(RuntimeError, "unknown capacity mode"):
             capacity.build_document("nope", 1, assets, 16)
+        with self.assertRaisesRegex(RuntimeError, "suite limit"):
+            capacity.build_document("lights", 33, assets, 16)
+        with self.assertRaisesRegex(RuntimeError, "suite limit"):
+            capacity.build_document("mirrors", 7, assets, 16)
+        for bad_level in (-1, 1.0, "4", True):
+            with self.subTest(level=bad_level):
+                with self.assertRaisesRegex(RuntimeError, "nonnegative"):
+                    capacity.build_document("lights", bad_level, assets, 16)
+        for bad_grid in (1, 256, 2.0, True):
+            with self.subTest(grid=bad_grid):
+                with self.assertRaisesRegex(RuntimeError, "between 2 and 255"):
+                    capacity.build_document("highpoly", 1, assets, bad_grid)
+
+    def test_parse_levels_rejects_invalid_overrides(self):
+        defaults = capacity.parse_levels(None)
+        self.assertTrue(all(defaults[mode] for mode in capacity.DEFAULT_LEVELS))
+        self.assertEqual(capacity.parse_levels('{"lights":[4,0,4]}')["lights"],
+                         [0, 4])
+        invalid = [
+            '{"lights":[]}', '{"lights":[-1]}', '{"lights":[1.5]}',
+            '{"lights":["32"]}', '{"lights":[true]}', '{"lights":[null]}',
+            '{}', '[]', '{"unknown":[1]}',
+        ]
+        for raw in invalid:
+            with self.subTest(raw=raw):
+                with self.assertRaises(RuntimeError):
+                    capacity.parse_levels(raw)
 
     def test_highpoly_glb_generator_is_bounded_and_valid(self):
         with tempfile.TemporaryDirectory(prefix="gfx_capacity_glb_",
@@ -230,11 +303,151 @@ class CapacityFixtureContract(unittest.TestCase):
             path = Path(directory) / "fixture.glb"
             capacity.write_highpoly_glb(path, 8)
             raw = path.read_bytes()
+            rejected = Path(directory) / "rejected.glb"
+            with self.assertRaisesRegex(RuntimeError, "between 2 and 255"):
+                capacity.write_highpoly_glb(rejected, 256)
+            self.assertFalse(rejected.exists())
         self.assertEqual(raw[:4], b"glTF")
         self.assertEqual(int.from_bytes(raw[4:8], "little"), 2)
         self.assertEqual(int.from_bytes(raw[8:12], "little"), len(raw))
-        with self.assertRaisesRegex(RuntimeError, "at least 2"):
-            capacity.write_highpoly_glb(Path("/tmp/opencode/never.glb"), 1)
+        for grid in (1, 0, 256, -1, 2.0, True):
+            with self.subTest(grid=grid):
+                with self.assertRaisesRegex(RuntimeError, "between 2 and 255"):
+                    capacity.write_highpoly_glb(Path("/tmp/opencode/never.glb"),
+                                                grid)
+
+    def test_capacity_fps_labels_handle_zero_and_use_equivalent_frames(self):
+        self.assertIsNone(capacity.fps_from_ms(0.0))
+        self.assertIsNone(capacity.fps_from_ms(float("nan")))
+        self.assertEqual(capacity.fps_from_ms(20.0), 50.0)
+        self.assertEqual(capacity.format_fps(None), "n/a")
+        repeat_data = [([2.0], [4.0], {"opaque_ms": [4.0]}, {"samples": 1},
+                        {"frame": 7, "preset": "/tmp/p.json", "models": 0,
+                         "loaded": 0, "lights": 0, "activeLights": 0,
+                         "planar": 0})]
+        row = capacity.summarize_row("lights", 0, repeat_data)
+        self.assertEqual(row["gpu_equivalent_fps_at_p50"], 250.0)
+        self.assertEqual(row["gpu_equivalent_fps_at_p95"], 250.0)
+        self.assertNotIn("fps_median", row)
+        self.assertNotIn("fps_p95", row)
+
+    def test_capacity_audit_requires_loaded_workload_and_settled_window(self):
+        preset = "/tmp/opencode/main/presets/lights-0004.json"
+        good = (
+            f"Loading preset (new schema) from {preset}\n"
+            "GFX_PRESET: Preset loaded\n"
+            f"GFX_CAPACITY_AUDIT: frame=7 preset={preset} models=2 loaded=2 "
+            "lights=4 activeLights=4 planar=0\n"
+        )
+        row = capacity.validate_capacity_log(good, preset, 2, 4, 0, 8)
+        self.assertEqual(row["frame"], 7)
+        self.assertEqual(row["activeLights"], 4)
+        failed = good.replace("GFX_PRESET: Preset loaded",
+                              "GFX_PRESET: Preset load failed")
+        with self.assertRaisesRegex(RuntimeError,
+                                    "preset load failed|did not load"):
+            capacity.validate_capacity_log(failed, preset, 2, 4, 0, 8)
+        partial = good.replace("loaded=2", "loaded=1")
+        with self.assertRaisesRegex(RuntimeError, "workload counts"):
+            capacity.validate_capacity_log(partial, preset, 2, 4, 0, 8)
+        wrong_lights = good.replace("activeLights=4", "activeLights=3")
+        with self.assertRaisesRegex(RuntimeError, "workload counts"):
+            capacity.validate_capacity_log(wrong_lights, preset, 2, 4, 0, 8)
+        late = good.replace("frame=7", "frame=9")
+        with self.assertRaisesRegex(RuntimeError, "not before"):
+            capacity.validate_capacity_log(late, preset, 2, 4, 0, 8)
+        with self.assertRaisesRegex(RuntimeError, "preset path mismatch"):
+            capacity.validate_capacity_log(good, "/tmp/opencode/other.json",
+                                           2, 4, 0, 8)
+        with self.assertRaisesRegex(RuntimeError, "missing or repeated"):
+            capacity.validate_capacity_log(
+                good.replace("GFX_CAPACITY_AUDIT:", "NO_AUDIT:"),
+                preset, 2, 4, 0, 8)
+
+    def test_capacity_run_rejects_failed_load_with_valid_timing_stream(self):
+        with tempfile.TemporaryDirectory(prefix="capacity_run_",
+                                         dir=SCRATCH) as directory:
+            root = Path(directory)
+            preset = root / "preset.json"
+            preset.write_text("{}")
+            output = root / "out"
+            args = types.SimpleNamespace(
+                warmup=8, frames=2, repeats=1, width=320, height=240,
+                target_fps=60.0, timeout=30.0)
+            expected = {"models": 0, "lights": 0, "planar": 0}
+            valid_log = (
+                f"Loading preset (new schema) from {preset}\n"
+                "GFX_PRESET: Preset loaded\n"
+                f"GFX_CAPACITY_AUDIT: frame=7 preset={preset} models=0 "
+                "loaded=0 lights=0 activeLights=0 planar=0\n"
+            )
+            failed_log = (
+                f"Loading preset (new schema) from {preset}\n"
+                "GFX_PRESET: Preset load failed\n"
+                f"GFX_CAPACITY_AUDIT: frame=7 preset={preset} models=0 "
+                "loaded=0 lights=0 activeLights=0 planar=0\n"
+            )
+            state = {"fail": False}
+
+            def fake_run(scene, environment, **kwargs):
+                del scene
+                cpu_path = Path(environment["GX_BENCHMARK_CPU_CSV"])
+                with cpu_path.open("w", newline="") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(["frame", "cpu_ms"])
+                    for frame in range(1, 27):
+                        writer.writerow([frame, 2.5])
+                gpu_path = cpu_path.parent / "gpu.csv"
+                for item in kwargs.get("extra_args", ()):
+                    if item.startswith("--gfx-profile="):
+                        gpu_path = Path(item.split("=", 1)[1])
+                with gpu_path.open("w", newline="") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(["frame", "draw", "readback_frame",
+                                     "total_ms", "ssr_ms"])
+                    for frame in range(1, 27):
+                        writer.writerow([frame, frame - 1, frame + 1,
+                                         4.0, 1.0])
+                return types.SimpleNamespace(
+                    returncode=0,
+                    stdout=failed_log if state["fail"] else valid_log)
+
+            with mock.patch.object(capacity.audit, "run_scene",
+                                   side_effect=fake_run):
+                result = capacity.run_one(
+                    Path("/bin/true"), preset, "lights", 0, 0, args,
+                    output, expected)
+                self.assertEqual(result[4]["loaded"], 0)
+                state["fail"] = True
+                with self.assertRaisesRegex(RuntimeError,
+                                            "preset load failed|did not load"):
+                    capacity.run_one(
+                        Path("/bin/true"), preset, "lights", 0, 1, args,
+                        output, expected)
+
+    def test_capacity_cli_rejects_early_window_and_invalid_inputs(self):
+        script = ROOT / "scripts" / "gfx_capacity_benchmark.py"
+        cases = [
+            (["--warmup", "7", "--modes", "lights",
+              "--levels", '{"lights":[0]}'], "warmup"),
+            (["--target-fps", "nan", "--modes", "lights",
+              "--levels", '{"lights":[0]}'], "target-fps"),
+            (["--timeout", "0", "--modes", "lights",
+              "--levels", '{"lights":[0]}'], "timeout"),
+            (["--highpoly-grid", "256", "--modes", "lights",
+              "--levels", '{"lights":[0]}'], "highpoly-grid"),
+            (["--modes", "lights", "--levels", '{"lights":[]}',
+              "--check"], "levels"),
+            (["--modes", "lights", "--levels", '{"lights":[33]}'],
+             "suite limit"),
+        ]
+        for extra, expected in cases:
+            with self.subTest(extra=extra):
+                result = subprocess.run(
+                    [sys.executable, str(script)] + extra,
+                    capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
 
 
 #ai: compile the actual collector with owned RHI/allocation stubs; no GPU or duplicate model of its ring logic.

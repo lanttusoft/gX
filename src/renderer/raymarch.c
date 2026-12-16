@@ -2615,9 +2615,18 @@ gX_I0 gX_RendererRaymarch_Defines_Set(gX_RendererRaymarch *rm,
 //opencode: cubemap face draw callback — renders raymarch terrain for one face
 static gX_RendererRaymarch *g_rm_cubemap = NULL;
 static gX_U32 g_rm_cubemap_size = 0;
+//ai: GX-I212 P1 — non-Lean callback return type propagates capture acceptance.
+#ifndef GX_LEAN_RELEASE
+static gX_I1 rm_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex) {
+#else
 static gX_I0 rm_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex) {
+#endif
     gX_RendererRaymarch *rm = g_rm_cubemap;
+#ifndef GX_LEAN_RELEASE
+    if (!rm) return 0;
+#else
     if (!rm) return;
+#endif
 
     gX_F32 time = 0.0f; //opencode: always 0 — consistent cubemap faces
     gX_I1 legacy = 0;
@@ -2679,6 +2688,9 @@ static gX_I0 rm_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex) {
                 "res=%.0fx%.0f",
                 faceIndex, size, faceCam->fovy, legacy ? 1 : 0, size, size);
     }
+#ifndef GX_LEAN_RELEASE
+    return 1;
+#endif
 }
 
 gX_Texture gX_RendererRaymarch_GenerateCubemap(gX_RendererRaymarch *rm,

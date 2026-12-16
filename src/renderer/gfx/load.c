@@ -1361,7 +1361,9 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     gfx->reflection.dynamicCubemap.id = 0;
     gfx->reflection.cubeReady = false;
 #ifndef GX_LEAN_RELEASE
+    //ai: GX-I212 P2 — clear quick key with the full cache signature.
     gfx->reflection.cubeCacheSignature = 0;
+    gfx->reflection.cubeCacheQuick = 0;
     gfx->reflection.cubeCacheValid = 0;
 #endif
     //opencode: probe grid cleanup (mirrors the dynamic cubemap above)

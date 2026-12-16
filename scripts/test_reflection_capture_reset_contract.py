@@ -26,9 +26,16 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         cls.schema = SCHEMA.read_text()
         cls.scene = SCENE.read_text()
         cls.cubemap = CUBEMAP.read_text()
+        cls.cubemap_h = (ROOT / "src/renderer/cubemap.h").read_text()
         cls.load = LOAD.read_text()
         cls.update = UPDATE.read_text()
         cls.gate = GATE.read_text()
+        cls.shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        cls.common = (ROOT / "src/renderer/gfx/common.h").read_text()
+        cls.reflection = (ROOT / "src/renderer/gfx/reflection.h").read_text()
+        cls.gl_draw = (ROOT / "src/rhi/gl_draw.c").read_text()
+        cls.cache_audit = (
+            ROOT / "scripts/cubemap_cache_audit_check.py").read_text()
 
     def test_reset_function_deletes_cube_and_probes(self):
         self.assertIn("gX_RendererGFX_Reflection_InvalidateScene", self.draw)
@@ -51,8 +58,10 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertIn("gX_I1 gX_Cubemap_RenderEx", self.cubemap)
         self.assertIn("gX_I1 success = 1;", self.cubemap)
         self.assertIn("if (!gX_RHI_FBO_IsComplete())", self.cubemap)
+        self.assertIn("if (!drawFn(&faceCam, face))", self.cubemap)
         self.assertIn("if (success)\n        gX_RHI_Tex_GenMipmap", self.cubemap)
         self.assertIn("return success;", self.cubemap)
+        self.assertIn("typedef gX_I1 (*gX_Cubemap_DrawFace)", self.cubemap_h)
 
     def test_probe_readiness_requires_generation(self):
         self.assertIn("probeGeneration", self.draw)
@@ -77,38 +86,99 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertIn("probe_gen=", self.gate)
 
     def test_dynamic_cube_reuse_has_complete_key_and_invalidation(self):
+        start = self.draw.index("static gX_U64 gfx_cube_cache_signature")
+        end = self.draw.index("static gX_I1 gfx_cube_cache_allowed")
+        signature = self.draw[start:end]
         for token in (
-            "cubeCacheSignature", "cubeCacheValid",
-            "gfx_cube_cache_signature", "gfx_cube_cache_allowed",
-            "GX_T_CUBEMAP_REUSE", "gfx_cube_hash_bytes",
             "gfx->state", "gfx->sun", "gfx->shadeLights",
             "gfx->lights.amount", "gfx->textures.amount",
             "gfx->models.amount", "model->params",
             "model->model.transform", "skeleton.boneCount",
             "boneMatrices", "material->maps", "cookieRects",
+            "cookieAtlasGeneration", "gX_RendererGFX_Shader_FlatSkyActive",
+            "skybox.wrapper.loadingState.loaded",
+            "skybox.wrapper.texture", "skybox.assetGeneration",
             "shadowState.sunVP", "pointShadowArray",
         ):
-            self.assertIn(token, self.draw)
-        start = self.draw.index("static gX_U64 gfx_cube_cache_signature")
-        end = self.draw.index("static gX_I1 gfx_cube_cache_allowed")
-        signature = self.draw[start:end]
+            self.assertIn(token, signature)
         self.assertNotIn("shadowState.sunFrame", signature)
         self.assertNotIn("shadowState.pointFrame", signature)
+        for token in (
+            "cubeCacheSignature", "cubeCacheQuick", "cubeCacheValid",
+            "gfx_cube_cache_signature", "gfx_cube_cache_quick_signature",
+            "gfx_cube_cache_allowed", "GX_T_CUBEMAP_REUSE",
+            "gfx_cube_hash_bytes", "cubeQuickMatch",
+        ):
+            self.assertIn(token, self.draw + self.reflection)
         self.assertIn("cubeCacheValid = 0", self.draw)
+        self.assertIn("cubeCacheQuick = 0", self.draw)
         self.assertIn("cubeCacheValid = 0", self.load)
+        self.assertIn("cubeCacheQuick = 0", self.load)
         self.assertIn("cubeCacheValid = 0", self.update)
+        self.assertIn("cubeCacheQuick = 0", self.update)
+        self.assertIn("gX_U32      cookieAtlasGeneration", self.common)
+        self.assertGreaterEqual(self.shader.count("cookieAtlasGeneration++"), 2)
+        self.assertIn("gX_I1 gX_RendererGFX_Shader_FlatSkyActive", self.shader)
+        self.assertIn("return Shader_FlatSkyActive(gfx);", self.shader)
 
     def test_dynamic_cube_reuse_bypasses_diagnostics_and_time_inputs(self):
+        start = self.draw.index("static gX_I1 gfx_cube_cache_allowed")
+        allowed = self.draw[start:self.draw.index("#endif", start)]
         for token in (
             "GX_CUBEMAP_FACE_DEBUG", "GX_CUBEMAP_HDR_PREFIX",
             "GX_CUBEMAP_STATE_TRACE", "GX_CUBEMAP_TEST",
             "GX_DYNAMIC_ORIGIN_TRACE", "GX_T_ORACLE",
-            "starTwinkle", "waveAmplitude", "planarReflection",
-            "enableRefraction",
+            "GX_T_CAPTURE_SCREEN_SPACE_LEGACY",
+            "GX_T_CAPTURE_SCREEN_SPACE_TRACE",
+            "GX_PROBE_COVERAGE", "GX_PROBE_PROXY_FIXTURE",
+            "GX_PROBE_PROXY_SPLIT",
+            "starTwinkle",
         ):
-            self.assertIn(token, self.draw)
+            self.assertIn(token, allowed)
+        self.assertIn("gfx_cube_env_present(diagnosticHooks[i])", allowed)
+        self.assertIn("gfx_cube_env_present(oracleHooks[i])", allowed)
+        signature_start = self.draw.index("static gX_U64 gfx_cube_cache_signature")
+        signature = self.draw[signature_start:start]
+        for token in ("waveAmplitude", "planarReflection",
+                      "enableRefraction"):
+            self.assertIn(token, signature)
         self.assertIn("GX_T_CUBEMAP_SKIP_FROM", self.draw)
         self.assertIn("cubeSkip", self.draw)
+
+    def test_face_callback_aggregates_sky_and_raw_rejections(self):
+        start = self.draw.index("static gX_I1 gfx_cubemap_draw_face")
+        end = self.draw.index("//opencode: render a one-time, sky-only cubemap",
+                              start)
+        face = self.draw[start:end]
+        for token in (
+            "accepted = 1;", "gX_I1 skyAccepted", "if (!skyAccepted) accepted = 0;",
+            "gX_RHI_Validate_DrawRejects()", "gX_RHI_RawDrawRejects()",
+            "gX_RHI_RejectNextRawDraw()", "if (accepted && faceLocal)",
+            "return accepted;", "GX_T_CUBEMAP_FACE_SKY_REJECT",
+            "GX_T_CUBEMAP_FACE_RAW_REJECT",
+        ):
+            self.assertIn(token, face)
+        self.assertIn("if (!drawFn(&faceCam, face))", self.cubemap)
+        self.assertIn("g_rawDrawRejects++", self.gl_draw)
+        self.assertIn("gX_RHI_RawDrawRejects", self.gl_draw)
+
+    def test_runtime_audit_check_witnesses_reload_bypass_and_recovery(self):
+        for token in (
+            "GX_T_COOKIE_RELOAD_TEST", "GX_T_CUBEMAP_REUSE",
+            "GX_CUBEMAP_FACE_DEBUG",
+            "GX_T_CAPTURE_SCREEN_SPACE_LEGACY",
+            "GX_T_CAPTURE_SCREEN_SPACE_TRACE",
+            "GX_T_CUBEMAP_FACE_SKY_REJECT",
+            "GX_T_CUBEMAP_FACE_RAW_REJECT",
+            'delta(reload_on_img, reload_off_img)["max"] == 0.0',
+            'delta(base_img, off_img)["max"] == 0.0',
+            "rejection did not return to reuse",
+            "rejection recovery image differs from clean control",
+        ):
+            self.assertIn(token, self.cache_audit)
+        editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        self.assertIn("GX_T_COOKIE_RELOAD_TEST", editor)
+        self.assertIn("COOKIE_RELOAD_TEST:", editor)
 
 
 if __name__ == "__main__":
