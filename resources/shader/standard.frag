@@ -2070,24 +2070,27 @@ void main() {
                     if (si == oraclePicks[rk]) oracleHits++;
                 if (oracleHits == 0) continue;
             }
-            vec3 worldDelta = L_POS(i) - fs_in.fragPosition;
             int lightType = L_TYPE(i);
             vec3 worldLightDir = vec3(0.0);
-            float fragDot = 0.0;
             float cosOuter = 0.0;
-            float distSq = dot(worldDelta, worldDelta);
             if (lightType == 2) {
+                vec3 worldDelta = L_POS(i) - fs_in.fragPosition;
                 worldLightDir = L_DIR_NORM(i);
-                fragDot = dot(-worldDelta, worldLightDir);
+                float fragDot = dot(-worldDelta, worldLightDir);
+                float distSq = dot(worldDelta, worldDelta);
                 cosOuter = L_SPOT_COS_OUTER(i);
                 if (cosOuter > 0.0 && (fragDot <= 0.0
                     || fragDot * fragDot <= cosOuter * cosOuter * distSq)) continue;
             }
-            float dist = sqrt(distSq);
-            if (L_SHADOWRANGE(i) > 0.0 && dist > L_SHADOWRANGE(i)) continue;
-            vec3 worldDir = worldDelta / dist;
-            vec3 L = worldDir;
-            if (GX_TANGENT_NORMAL) L = fs_in.matTNB * worldDir;
+            if (L_SHADOWRANGE(i) > 0.0) {
+                float worldDist = length(fs_in.fragPosition - L_POS(i));
+                if (worldDist > L_SHADOWRANGE(i)) continue;
+            }
+            vec3 lp = L_POS(i);
+            if (GX_TANGENT_NORMAL) lp = fs_in.matTNB * lp;
+            vec3 delta = lp - pos.fragpos;
+            float dist = length(delta);
+            vec3 L = delta / dist;
             //ai: unused heap holes upload all-zero attenuation; keep PBR safe
             //   even when clustering does not filter the hole.
             float attenDenom = L_ATTEN(i).x + L_ATTEN(i).y * dist
@@ -2097,8 +2100,8 @@ void main() {
 
             //opencode: spot light cone falloff (PBR path)
             if (lightType == 2) {
-                vec3 worldToFrag = -worldDir;
-                float cosAng = max(fragDot / dist, 0.0);
+                vec3 worldToFrag = normalize(fs_in.fragPosition - L_POS(i));
+                float cosAng = max(dot(worldToFrag, worldLightDir), 0.0);
                 atten *= smoothstep(cosOuter, L_SPOT_COS_INNER(i), cosAng);
                 if (atten <= 0.0) continue;
                 if (L_COOKIE(i)) {
@@ -2120,8 +2123,8 @@ void main() {
             // point light shadow - sampler2DArray (layer = light*6+face)
             float pointShadow = 0.0;
             if (L_FARPLANE(i) > 0.0) {
-                vec3 ltf = -worldDelta;
-                if (L_SHADOWRANGE(i) <= 0.0 || dist <= L_SHADOWRANGE(i)) {
+                vec3 ltf = fs_in.fragPosition - L_POS(i);
+                if (L_SHADOWRANGE(i) <= 0.0 || length(ltf) <= L_SHADOWRANGE(i)) {
                     float bias = pointShadowBias;
                     bias += max(pointShadowExtra * (1.0 - dot(worldN, -normalize(ltf))), 0.0);
                     bias = max(bias, pointShadowMinBias);
@@ -2255,24 +2258,27 @@ void main() {
                     if (i == oraclePicksP[rk]) oracleHitsP++;
                 if (oracleHitsP == 0) continue;
             }
-            vec3 worldDeltaP = L_POS(i) - fs_in.fragPosition;
             int lightTypeP = L_TYPE(i);
             vec3 worldLightDirP = vec3(0.0);
-            float fragDotP = 0.0;
             float cosOuterP = 0.0;
-            float distSqP = dot(worldDeltaP, worldDeltaP);
             if (lightTypeP == 2) {
+                vec3 worldDeltaP = L_POS(i) - fs_in.fragPosition;
                 worldLightDirP = L_DIR_NORM(i);
-                fragDotP = dot(-worldDeltaP, worldLightDirP);
+                float fragDotP = dot(-worldDeltaP, worldLightDirP);
+                float distSqP = dot(worldDeltaP, worldDeltaP);
                 cosOuterP = L_SPOT_COS_OUTER(i);
                 if (cosOuterP > 0.0 && (fragDotP <= 0.0
                     || fragDotP * fragDotP <= cosOuterP * cosOuterP * distSqP)) continue;
             }
-            float distP = sqrt(distSqP);
-            if (L_SHADOWRANGE(i) > 0.0 && distP > L_SHADOWRANGE(i)) continue;
-            vec3 worldDirP = worldDeltaP / distP;
-            vec3 pldir = worldDirP;
-            if (GX_TANGENT_NORMAL) pldir = fs_in.matTNB * worldDirP;
+            if (L_SHADOWRANGE(i) > 0.0) {
+                float worldDistP = length(fs_in.fragPosition - L_POS(i));
+                if (worldDistP > L_SHADOWRANGE(i)) continue;
+            }
+            vec3 lpP = L_POS(i);
+            if (GX_TANGENT_NORMAL) lpP = fs_in.matTNB * lpP;
+            vec3 deltaP = lpP - pos.fragpos;
+            float distP = length(deltaP);
+            vec3 pldir = deltaP / distP;
             //ai: unused heap holes upload all-zero attenuation; skip them
             //   before the reciprocal (NaN sanitizer must not mask the light).
             float attenDenom = L_ATTEN(i).x + L_ATTEN(i).y * distP
@@ -2281,8 +2287,8 @@ void main() {
             float atten = 1.0 / attenDenom;
 
             if (lightTypeP == 2) {
-                vec3 worldToFragP = -worldDirP;
-                float cosAng = max(fragDotP / distP, 0.0);
+                vec3 worldToFragP = normalize(fs_in.fragPosition - L_POS(i));
+                float cosAng = max(dot(worldToFragP, worldLightDirP), 0.0);
                 atten *= smoothstep(cosOuterP, L_SPOT_COS_INNER(i), cosAng);
                 if (atten <= 0.0) continue;
                 //opencode: light cookie - projected texture for spot lights
@@ -2307,8 +2313,8 @@ void main() {
             // Point shadow attenuation - sampler2DArray (layer = light*6+face)
             float pointShadow = 0.0;
             if (L_FARPLANE(i) > 0.0) {
-                vec3 ltf = -worldDeltaP;
-                if (L_SHADOWRANGE(i) <= 0.0 || distP <= L_SHADOWRANGE(i)) {
+                vec3 ltf = fs_in.fragPosition - L_POS(i);
+                if (L_SHADOWRANGE(i) <= 0.0 || length(ltf) <= L_SHADOWRANGE(i)) {
                     float bias = pointShadowBias;
                     bias += max(pointShadowExtra * (1.0 - dot(shadowNormal, -normalize(ltf))), 0.0);
                     bias = max(bias, pointShadowMinBias);
