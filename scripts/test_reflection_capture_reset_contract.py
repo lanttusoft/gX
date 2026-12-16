@@ -58,10 +58,11 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertIn("gX_I1 gX_Cubemap_RenderEx", self.cubemap)
         self.assertIn("gX_I1 success = 1;", self.cubemap)
         self.assertIn("if (!gX_RHI_FBO_IsComplete())", self.cubemap)
-        self.assertIn("if (!drawFn(&faceCam, face))", self.cubemap)
+        self.assertIn("gX_Cubemap_FaceAcceptReset();", self.cubemap)
+        self.assertIn("if (!gX_Cubemap_FaceAccepted())", self.cubemap)
         self.assertIn("if (success)\n        gX_RHI_Tex_GenMipmap", self.cubemap)
         self.assertIn("return success;", self.cubemap)
-        self.assertIn("typedef gX_I1 (*gX_Cubemap_DrawFace)", self.cubemap_h)
+        self.assertIn("typedef gX_I0 (*gX_Cubemap_DrawFace)", self.cubemap_h)
 
     def test_probe_readiness_requires_generation(self):
         self.assertIn("probeGeneration", self.draw)
@@ -146,7 +147,7 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertIn("cubeSkip", self.draw)
 
     def test_face_callback_aggregates_sky_and_raw_rejections(self):
-        start = self.draw.index("static gX_I1 gfx_cubemap_draw_face")
+        start = self.draw.index("static gX_I0 gfx_cubemap_draw_face")
         end = self.draw.index("//opencode: render a one-time, sky-only cubemap",
                               start)
         face = self.draw[start:end]
@@ -155,11 +156,11 @@ class ReflectionCaptureResetContract(unittest.TestCase):
             "gX_RHI_Validate_DrawRejects()", "gX_RHI_RawDrawRejects()",
             "gX_RHI_RejectNextRawDraw()", "gX_RHI_ClearNextRawDrawReject()",
             "if (accepted && faceLocal)",
-            "return accepted;", "GX_T_CUBEMAP_FACE_SKY_REJECT",
+            "gX_Cubemap_FaceAccept(accepted)", "GX_T_CUBEMAP_FACE_SKY_REJECT",
             "GX_T_CUBEMAP_FACE_RAW_REJECT",
         ):
             self.assertIn(token, face)
-        self.assertIn("if (!drawFn(&faceCam, face))", self.cubemap)
+        self.assertIn("gX_Cubemap_FaceAccepted()", self.cubemap)
         self.assertIn("g_rawDrawRejects++", self.gl_draw)
         self.assertIn("gX_RHI_RawDrawRejects", self.gl_draw)
 

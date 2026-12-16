@@ -43,11 +43,13 @@ extern "C" {
 // The GL state on entry: FBO=cubemap face, viewport=0,0,size,size,
 // scissor=off, clear color set to clearColor. On exit: leave the face
 // rendered into the FBO.
-//ai: GX-I212 P1 — return 1 only when every required submission was accepted.
-#ifndef GX_LEAN_RELEASE
-typedef gX_I1 (*gX_Cubemap_DrawFace)(gX_Camera3D *faceCam, gX_I32 faceIndex);
-#else
 typedef gX_I0 (*gX_Cubemap_DrawFace)(gX_Camera3D *faceCam, gX_I32 faceIndex);
+
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I212 P1 — out-of-band callback acceptance keeps Long-standing ABI.
+gX_I0 gX_Cubemap_FaceAcceptReset(gX_I0);
+gX_I0 gX_Cubemap_FaceAccept(gX_I1 accepted);
+gX_I1 gX_Cubemap_FaceAccepted(gX_I0);
 #endif
 
 // Standard cubemap face directions: +X, -X, +Y, -Y, +Z, -Z

@@ -370,23 +370,17 @@ static gX_I1 gfx_cubemap_face_reject_frame(const gX_I8 *name, gX_I32 faceIndex)
 #endif
 
 //opencode: cubemap face draw callback — renders GFX models + skybox for one face
-//ai: GX-I212 P1 — non-Lean callback returns submission acceptance across sky/raw draws.
-#ifndef GX_LEAN_RELEASE
-static gX_I1 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
-#else
+//ai: GX-I212 P1 — non-Lean callback reports acceptance via cubemap face state.
 static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
-#endif
 {
     gX_RendererGFX *cgfx = g_cubemap_gfx;
+    if (!cgfx) return;
 #ifndef GX_LEAN_RELEASE
-    if (!cgfx) return 0;
     g_cubemap_face_calls++;
     gX_I1 accepted = 1;
     gX_I1 faceLocal = 0;
     gX_U32 rejectsBefore = gX_RHI_Validate_DrawRejects();
     gX_U32 rawRejectsBefore = gX_RHI_RawDrawRejects();
-#else
-    if (!cgfx) return;
 #endif
     gX_F32 captureSize = (gX_F32)(g_cubemap_render_size > 0
         ? g_cubemap_render_size : cgfx->reflection.cubeSize);
@@ -449,10 +443,9 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
 #ifndef GX_LEAN_RELEASE
         if (gX_RHI_Validate_DrawRejects() != rejectsBefore
             || gX_RHI_RawDrawRejects() != rawRejectsBefore) accepted = 0;
-        return accepted;
-#else
-        return;
+        gX_Cubemap_FaceAccept(accepted);
 #endif
+        return;
     }
 
 #if defined(GX_PROBE_COVERAGE_EXPERIMENT)
@@ -545,7 +538,7 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
         gX_GL_Matrix_SetProjection(mainProjection);
     }
 #ifndef GX_LEAN_RELEASE
-    return accepted;
+    gX_Cubemap_FaceAccept(accepted);
 #endif
 }
 
