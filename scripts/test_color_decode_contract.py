@@ -345,6 +345,7 @@ int main(void) {
         self.assertIn("source-light overrides unsupported", self.schema)
         for token in ("gfx_models_migrate_legacy_suppression",
                       "gfx_models_validate_legacy_suppression",
+                      "gfx_model_compact_suppression",
                       "gfx_saved_model_entry",
                       "legacyParams",
                       "json_object_object_get_ex(legacyParams,"):
@@ -362,6 +363,7 @@ int main(void) {
                       "gfx_light_edit_restore_authored(watchNow,",
                       "gfx_light_edit_restore_authored(light,",
                       "s_dragCurrentPosition",
+                      "s_dragStartLightEdit->pos",
                       "!s_draggingLight",
                       "gX_RendererGFX_Light_Remove(gfx, "
                       "(gX_U32)s_selLight);\n"
@@ -401,7 +403,10 @@ int main(void) {
                       "legacy nested suppression did not skip source 1",
                       "legacy nested suppression was not removed on save",
                       "legacy_overflow_rejected",
-                      "legacy light overrides exceed capacity",
+                      "legacy light overrides exceed 16-entry capacity; ",
+                      "preset rejected",
+                      "mixed_capacity_migrated",
+                      "mixed_capacity.json",
                       "sparse suppression mask did not skip source 1",
                       "glbSuppressedLights", "created=1 source=2",
                       "eligible=1",

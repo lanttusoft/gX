@@ -5514,7 +5514,7 @@ static gX_I0 gfx_editor_viewport_input(gX_RendererGFX *gfx) {
 #endif
             gX_I1 movedPosition = 1;
 #ifndef GX_LEAN_RELEASE
-            movedPosition = memcmp(&light->pos, &s_dragStartPosition,
+            movedPosition = memcmp(&light->pos, &s_dragStartLightEdit->pos,
                 sizeof(light->pos)) != 0;
 #endif
             if (s_dragMoved && movedPosition) {

@@ -592,13 +592,55 @@ def light_promotion_case(work):
         raise RuntimeError(
             f"legacy overflow rejection exited {result4.returncode}\n"
             f"{log4[-3000:]}")
-    if "GFX_PRESET: legacy light overrides exceed capacity" not in log4:
+    if ("GFX_PRESET: legacy light overrides exceed 16-entry capacity; "
+            "preset rejected" not in log4):
         raise RuntimeError(
             f"legacy overflow was not rejected before load\n{log4[-3000:]}")
+    mixed = folder / "mixed_capacity.json"
+    mixed_body = json.loads(json.dumps(body))
+    mixed_model = mixed_body.get("models", [{}])[0]
+    mixed_model["glbSuppressedLights"] = [0] * 16
+    mixed_model.setdefault("params", {})["glbSuppressedLights"] = [
+        2] + [0] * 7
+    mixed.write_text(json.dumps(mixed_body))
+    migrated_mixed = folder / "mixed_capacity_migrated.json"
+    environment5 = audit.scene_env({
+        "GX_GFX_PRESET_LOAD": str(mixed),
+        "GX_GFX_PRESET_SAVE": str(migrated_mixed),
+        "GX_GFX_PRESET_SAVE_FRAME": "10",
+        "GX_FIXED_DT": "0.0166666667",
+    }, clean=True)
+    result5 = audit.run_scene(
+        "--gfx", environment5, width=320, height=240, frames=14,
+        fps=None, timeout=60, check=False, extra_args=("--gfx-editor",))
+    log5 = audit.strip_ansi(result5.stdout or "")
+    (folder / "mixed_capacity.log").write_text(log5)
+    if result5.returncode != 0:
+        raise RuntimeError(
+            f"mixed suppression migration exited {result5.returncode}\n"
+            f"{log5[-3000:]}")
+    if "eligible=0" not in log5 or "created=0 source=2" not in log5:
+        raise RuntimeError(
+            f"mixed suppression did not skip both sources\n{log5[-3000:]}")
+    if not migrated_mixed.is_file():
+        raise RuntimeError("mixed suppression migration did not save")
+    mixed_body = json.loads(migrated_mixed.read_text())
+    mixed_body = mixed_body.get("body", mixed_body)
+    mixed_model = mixed_body.get("models", [{}])[0]
+    mixed_mask = mixed_model.get("glbSuppressedLights", [])
+    if (not isinstance(mixed_mask, list) or len(mixed_mask) != 16
+            or sorted(int(v) for v in mixed_mask if int(v) >= 0)
+            != [0, 1]):
+        raise RuntimeError(
+            f"mixed suppression did not compact/migrate: {mixed_mask!r}")
+    if "glbSuppressedLights" in mixed_model.get("params", {}):
+        raise RuntimeError(
+            "mixed legacy suppression was not removed on save")
     return {'promoted_saved': True, 'stayed': True,
             'select_did_not_promote': True, 'source_suppressed': True,
             'unload_kept': True, 'reload_fixed_point': True,
-            'legacy_migrated': True, 'legacy_overflow_rejected': True}
+            'legacy_migrated': True, 'legacy_overflow_rejected': True,
+            'mixed_capacity_migrated': True}
 
 
 def light_promotion_wide_case(work):

@@ -1300,6 +1300,27 @@ static gX_I0 gfx_models_reset_derived_emission(gX_RendererGFX *gfx,
 }
 #endif
 
+//[ai: reason="compact duplicate or sparse suppression entries before migration"]
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gfx_model_compact_suppression(gX_I32 *List)
+{
+    gX_U32 Write = 0;
+    for (gX_U32 i = 0; i < gX_GFX_MODEL_SUPPRESSED_LIGHTS; i++) {
+        gX_I32 Value = List[i];
+        if (Value < 0) continue;
+        gX_I1 Duplicate = 0;
+        for (gX_U32 j = 0; j < Write; j++)
+            if (List[j] == Value) {
+                Duplicate = 1;
+                break;
+            }
+        if (!Duplicate) List[Write++] = Value;
+    }
+    for (gX_U32 i = Write; i < gX_GFX_MODEL_SUPPRESSED_LIGHTS; i++)
+        List[i] = -1;
+}
+#endif
+
 //[ai: reason="legacy nested suppression bitmasks migrate into model-owned source lists"]
 #ifndef GX_LEAN_RELEASE
 static gX_I0 gfx_models_migrate_legacy_suppression(gX_RendererGFX *gfx,
@@ -1318,6 +1339,7 @@ static gX_I0 gfx_models_migrate_legacy_suppression(gX_RendererGFX *gfx,
         struct json_object *Entry =
             gfx_saved_model_entry(Models, &SavedIndex);
         if (!Model || !Entry) continue;
+        gfx_model_compact_suppression(Model->glbSuppressedLights);
         struct json_object *Params = NULL;
         struct json_object *Legacy = NULL;
         if (!json_object_object_get_ex(Entry, "params", &Params)
@@ -1353,7 +1375,7 @@ static gX_I0 gfx_models_migrate_legacy_suppression(gX_RendererGFX *gfx,
                     }
                 if (!Added) {
                     gX_TraceLog_GFX(gX_LOG_WARNING,
-                        "GFX_PRESET: legacy light overrides exceed capacity");
+                        "GFX_PRESET: legacy light overrides exceed capacity during migration");
                     Full = 1;
                     break;
                 }
@@ -1872,7 +1894,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
 #ifndef GX_LEAN_RELEASE
     if (!gfx_models_validate_legacy_suppression(body)) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
-            "GFX_PRESET: legacy light overrides exceed capacity");
+            "GFX_PRESET: legacy light overrides exceed 16-entry capacity; preset rejected");
         json_object_put(root);
         return 1;
     }
