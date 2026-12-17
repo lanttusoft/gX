@@ -55,6 +55,13 @@ int main(void) {
  m.params.materialMeshMask[0]=1;m.params.effectiveEmissiveGlow[0]=2;m.params.effectiveEmissiveColor[0]=(gX_Color){0,0,255,255};
  gX_RendererGFX_Model_MeshEmissive(&m,(gX_Shader){1},0,1,0);
  assert(factor==2 && color.b==255);
+ Map objMaps[20]={0}; Mat objMats[20]={0}; int objAssignment[20]={0};
+ for(int i=0;i<20;i++)objMats[i].maps=&objMaps[i];
+ objAssignment[16]=3;objMaps[3].color=(gX_Color){0,200,0,255};
+ gX_RendererGFX_Model obj={0};obj.model=(Model){17,20,objAssignment,objMats};
+ obj.params.emissiveMeshActive=1;
+ gX_RendererGFX_Model_MeshEmissive(&obj,(gX_Shader){1},0,1,16);
+ assert(factor==1 && color.g==200 && color.r==0 && color.b==0);
  return 0;
 }
 '''

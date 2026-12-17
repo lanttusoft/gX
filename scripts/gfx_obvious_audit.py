@@ -99,6 +99,7 @@ MATERIAL_UNIFORM_SOURCES = (
      "gX_Shader_SetValue_Int", "rshader->locations.hasLightmapLoc",
      "(!depthMode && lightmapEnabled) ? 1 : 0", "hasLightmap"),
 )
+#ai: authored map flags and default-texture exclusion are part of the presence contract.
 MESH_MAP_FLAG_PATTERNS = (
     ("reset", re.compile(r"\bgX_I32\s+mapFlags\s*=\s*0\s*;"),
      "reset map-presence bits for each mesh"),

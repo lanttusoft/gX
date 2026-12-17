@@ -173,7 +173,8 @@ class ModelMaterialMapContract(unittest.TestCase):
         cls.draw_c = (ROOT / "src/renderer/gfx/draw.c").read_text()
 
     def test_refresh_map_flags_compiles_and_honors_sources_and_toggles(self):
-        start = self.model_c.index("static gX_I0 gfx_model_refresh_map_flags")
+        start = self.model_c.index(
+            "static gX_I0 gfx_model_emissive_slot_defaults")
         end = self.model_c.index(
             "//opencode: resolve per-mesh material values", start)
         source = self.model_c[start:end]
@@ -222,6 +223,7 @@ enum {
     gX_MATERIAL_MAP_EMISSION = 5,
     gX_MATERIAL_MAP_HEIGHT = 6,
 };
+#define GX_MODEL_SIZE_TIER
 #define gX_GFX_MODEL_TEXTURE_SLOTS 8
 #define gX_GFX_MATERIAL_OVERRIDES 4
 static gX_U32 gX_RHI_Tex_GetDefault(void) { return 99; }
@@ -296,15 +298,20 @@ int main(void)
     model.model.materials = &material;
     model.textureID[0] = 2;
     model.texturePurpose[0] = gX_MATERIAL_MAP_EMISSION;
+    model.params.hasEmissiveMap = 0;
+    gfx_model_refresh_map_flags(&model);
+    assert(!model.params.hasEmissiveMap);
+    assert(model.params.emissiveColor.r == 0
+        && model.params.emissiveColor.g == 0
+        && model.params.emissiveColor.b == 0);
+    assert(model.params.emissiveFactor == 0.0f);
+    model.params.hasEmissiveMap = 1;
     gfx_model_refresh_map_flags(&model);
     assert(model.params.hasEmissiveMap);
     assert(model.params.emissiveColor.r == 255
         && model.params.emissiveColor.g == 255
         && model.params.emissiveColor.b == 255);
     assert(model.params.emissiveFactor == 1.0f);
-    model.params.hasEmissiveMap = 0;
-    gfx_model_refresh_map_flags(&model);
-    assert(!model.params.hasEmissiveMap);
 
     defaults(&model);
     model.params.materialOverrideCount = 1;
@@ -316,7 +323,7 @@ int main(void)
     return 0;
 }
 """
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as directory:
+        with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(prelude + source + tests)
             subprocess.run(["cc", "-std=c99", str(path / "test.c"),
@@ -339,6 +346,10 @@ int main(void)
         scan = load.index("gX_RendererGFX_Model_MeshEmissiveScan(model);", refresh)
         self.assertLess(resolve, refresh)
         self.assertLess(refresh, scan)
+        prep = load.index("gfx_model_emissive_slot_defaults(model);")
+        extract = load.index("gX_RendererGFX_GLB_Extract")
+        self.assertLess(prep, extract)
+        self.assertLess(extract, resolve)
         refresh_body = self.model_c[self.model_c.index(
             "static gX_I0 gfx_model_refresh_map_flags"):self.model_c.index(
             "//opencode: resolve per-mesh material values")]
@@ -346,6 +357,7 @@ int main(void)
         self.assertIn("model->params.injectedNormalMapID >= 0", refresh_body)
         self.assertIn("ov->albedoMapID > 0", refresh_body)
         self.assertIn("ov->emissiveMapID > 0", refresh_body)
+        self.assertIn("gfx_model_emissive_slot_defaults(model);", refresh_body)
         for assignment in (" = true", " = 1;"):
             self.assertNotIn("model->params.hasAlbedoMap" + assignment,
                              refresh_body)
@@ -373,17 +385,50 @@ int main(void)
         self.assertNotRegex(draw, r"meshmaterial->maps\[[^\]]+\]\.texture\s*=")
         self.assertNotIn("savedModelCubemap", draw)
         self.assertNotIn("restoreModelCubemap", draw)
-        self.assertIn("injectedMapIDs[purpose] = tex->wrapper.texture.id;", draw)
-        self.assertIn("modelCubemap = tex->wrapper.texture;", draw)
+        self.assertIn("gfx_model_bind_injected_maps(model, gfx, injectedMapIDs", draw)
         self.assertIn("modelCubemap = gfx->reflection.dynamicCubemap;", draw)
         self.assertIn("modelCubemap = bestTex;", draw)
         self.assertIn("injectedMapIDs[mi] > 0", draw)
         self.assertIn("injectedMapIDs[gX_MATERIAL_MAP_ALBEDO]",
                       draw[draw.index("if (depthMode && gfx->depth.locations.cutoutMapLoc"):
                            draw.index("gX_RendererGFX_Model_MeshBindMaps(model, mapProgram")])
+        self.assertIn("AlphaTest && model->params.hasAlbedoMap", draw)
+        self.assertIn("gfx->state.ENABLE_MAP_ALBEDO", draw)
+        self.assertIn("gfx_model_draw_instanced(gfx, model, n, xforms,", draw)
+        self.assertIn("injectedMapIDs, modelCubemap)", draw)
+        bind = self.model_c[self.model_c.index(
+            "gfx_model_bind_injected_maps"):self.model_c.index(
+            "gfx_model_injected_albedo_texture")]
+        self.assertIn("injectedMapIDs[purpose] = tex->wrapper.texture.id;", bind)
+        self.assertIn("*modelCubemap = tex->wrapper.texture;", bind)
+        self.assertIn("injectedMapIDs[gX_MATERIAL_MAP_NORMAL]", bind)
+        self.assertIn("gX_GFX_MAX_MATERIAL_MAPS", bind)
         self.assertIn("materialCount <= 1", self.model_c)
-        self.assertIn("gfx_model_injected_albedo_texture(model, gfx)",
-                      self.model_c)
+        cutout = self.model_c[self.model_c.index(
+            "gfx_model_injected_albedo_texture"):self.model_c.index(
+            "gX_RendererGFX_Model_PointShadow_DisableCutout")]
+        self.assertIn("slot = gX_GFX_MODEL_TEXTURE_SLOTS - 1; slot >= 0", cutout)
+        self.assertIn("gfx_model_injected_albedo_texture(model, gfx)", cutout)
+        self.assertIn("model->params.hasAlbedoMap", cutout)
+        self.assertIn("gfx->state.ENABLE_MAP_ALBEDO", cutout)
+        instanced = self.model_c[self.model_c.index(
+            "static gX_I0 gfx_model_draw_instanced"):self.model_c.index(
+            "gX_I0 gX_RendererGFX_Model_DrawInstanced")]
+        self.assertIn("mapi == gX_MATERIAL_MAP_CUBEMAP", instanced)
+        self.assertIn("injectedMaps[mapi] > 0", instanced)
+        self.assertIn("matIdx < 0 || matIdx >= m.materialCount", instanced)
+        wrapper = self.model_c[self.model_c.index(
+            "gX_I0 gX_RendererGFX_Model_DrawInstanced"):self.model_c.index(
+            "gX_I32 gX_RendererGFX_Model_Add")]
+        self.assertIn("gfx_model_bind_injected_maps(model, gfx,", wrapper)
+        self.assertIn("gfx_model_draw_instanced(gfx, model,", wrapper)
+        scan = self.model_c[self.model_c.index(
+            "gX_I0 gX_RendererGFX_Model_MeshEmissiveScan"):self.model_c.index(
+            "//opencode: load `<path>.materials.json`")]
+        self.assertIn("mi < meshModel->meshCount", scan)
+        self.assertIn("if (mi < gX_GFX_MODEL_MESH_MASK)", scan)
+        self.assertIn("!perMesh && !model->glbData", self.model_c)
+        self.assertIn("matIdx < 0 || matIdx >= m.materialCount", draw)
         planar = self.draw_c[self.draw_c.index(
             "gfx_planar_capture_mesh_maps"):self.draw_c.index(
             "gX_RendererGFX_Draw_PointShadows")]

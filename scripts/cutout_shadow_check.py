@@ -143,7 +143,7 @@ def require_metrics(result, label="shadow"):
             f"(max={result['repeat_max']:.3f}, mask={result['repeat_mask']})")
 
 
-def fixture(cutoff, shadows, mode="sun"):
+def fixture(cutoff, shadows, mode="sun", albedo_map=True):
     document = json.loads(TEMPLATE.read_text())
     cube = next(entry for entry in document["models"]
                 if entry.get("path", "").endswith("primitive/cube.glb"))
@@ -188,7 +188,7 @@ def fixture(cutoff, shadows, mode="sun"):
         "enableBlending": False,
         "blendOpacity": 1.0,
         "enableRefraction": False,
-        "hasAlbedoMap": False,
+        "hasAlbedoMap": albedo_map,
         "hasMetalnessMap": False,
         "hasNormalMap": False,
         "hasHeightMap": False,
@@ -322,6 +322,8 @@ def source_checks():
         ("gX_GFX_TEXUNIT_CUTOUT", model),
         ("gX_RHI_Tex_BindOnUnit(casterTexture, gX_GFX_TEXUNIT_CUTOUT)", model),
         ("effectiveAlbedoMap", model),
+        ("model->params.hasAlbedoMap", model),
+        ("gfx->state.ENABLE_MAP_ALBEDO", model),
         ("GFX_SHADER_GETLOC(cutoutEnabled)", shader),
         ("GFX_SHADER_GETLOC(cutoutThreshold)", shader),
         ("GFX_SHADER_GETLOC(cutoutUvScale)", shader),
@@ -360,22 +362,43 @@ def checks_run(run, binary):
             full_tag = f"{mode}_{tag}"
             captures[tag] = capture(
                 run, full_tag, fixture(cutoff, shadows, mode), binary)
+        captures["albedo_off_base"] = capture(
+            run, f"{mode}_albedo_off_base",
+            fixture(0.5, False, mode, albedo_map=False), binary)
+        captures["albedo_off"] = capture(
+            run, f"{mode}_albedo_off",
+            fixture(0.5, True, mode, albedo_map=False), binary)
         result = metrics(captures["opaque_off"], captures["opaque_on"],
                          captures["cutout_off"], captures["cutout_on"],
                          captures["discard_off"], captures["discard_on"],
                          captures["cutout_repeat"])
+        opaque_mask = shadow_mask(captures["opaque_off"], captures["opaque_on"])
+        disabled_mask = shadow_mask(captures["albedo_off_base"],
+                                    captures["albedo_off"])
+        result["albedo_off_mask"] = int((opaque_mask ^ disabled_mask).sum())
+        result["albedo_off_changed"] = abs(int(disabled_mask.sum())
+                                           - int(opaque_mask.sum()))
         report[mode] = result
         require_metrics(result, mode)
+        allowed_disabled = max(100, int(0.002 * result["opaque_count"]))
+        if result["albedo_off_mask"] > allowed_disabled \
+                or result["albedo_off_changed"] > allowed_disabled:
+            raise RuntimeError(
+                f"{mode}: disabled hasAlbedoMap still cut shadow by "
+                f"{result['albedo_off_mask']} px / "
+                f"{result['albedo_off_changed']} count delta "
+                f"(allowed {allowed_disabled})")
     (run / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     sun = report["sun"]
     point = report["point"]
     print("CUTOUT_SHADOW_CHECK: PASS "
           f"sun opaque={sun['opaque_count']} cutout={sun['cutout_count']} "
           f"holes={sun['holes']} ratio={sun['ratio']:.3f} "
-          f"discard={sun['discard_count']}; "
+          f"discard={sun['discard_count']} albedo_off={sun['albedo_off_mask']}; "
           f"point opaque={point['opaque_count']} cutout={point['cutout_count']} "
           f"holes={point['holes']} ratio={point['ratio']:.3f} "
-          f"discard={point['discard_count']}")
+          f"discard={point['discard_count']} "
+          f"albedo_off={point['albedo_off_mask']}")
 
 
 def checks(out, binary, keep=False):

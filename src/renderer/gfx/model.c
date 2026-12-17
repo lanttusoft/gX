@@ -163,11 +163,30 @@ gX_I0 gX_RendererGFX_Model_MeshMaterialValues(
     }
 }
 
+//[ai: reason="texture-slot emission injection keeps the white/1 default only when emission is enabled"]
+GX_MODEL_SIZE_TIER
+static gX_I0 gfx_model_emissive_slot_defaults(gX_RendererGFX_Model *model)
+{
+    if (!model || !model->params.hasEmissiveMap) return;
+    if (model->params.emissiveColor.r != 0
+        || model->params.emissiveColor.g != 0
+        || model->params.emissiveColor.b != 0) return;
+    for (gX_I32 si = 0; si < gX_GFX_MODEL_TEXTURE_SLOTS; si++) {
+        if (model->textureID[si] < 0
+            || model->texturePurpose[si] != gX_MATERIAL_MAP_EMISSION) continue;
+        model->params.emissiveColor = (gX_Color){255, 255, 255, 255};
+        if (model->params.emissiveFactor <= 0.0f)
+            model->params.emissiveFactor = 1.0f;
+        return;
+    }
+}
+
 //ai: map flags default true; load-time detection only clears a flag without a file, slot, injected or sidecar source.
 GX_MODEL_SIZE_TIER
 static gX_I0 gfx_model_refresh_map_flags(gX_RendererGFX_Model *model)
 {
     if (!model) return;
+    gfx_model_emissive_slot_defaults(model);
     gX_U32 defaultTexture = gX_RHI_Tex_GetDefault();
     gX_I32 found = 0;
     for (gX_I32 mi = 0; mi < model->model.materialCount
@@ -184,14 +203,6 @@ static gX_I0 gfx_model_refresh_map_flags(gX_RendererGFX_Model *model)
         if (model->textureID[si] < 0 || purpose < 0
             || purpose > gX_MATERIAL_MAP_HEIGHT) continue;
         found |= 1 << purpose;
-        if (purpose == gX_MATERIAL_MAP_EMISSION
-            && model->params.emissiveColor.r == 0
-            && model->params.emissiveColor.g == 0
-            && model->params.emissiveColor.b == 0) {
-            model->params.emissiveColor = (gX_Color){255, 255, 255, 255};
-            if (model->params.emissiveFactor <= 0.0f)
-                model->params.emissiveFactor = 1.0f;
-        }
     }
     if (model->params.injectedNormalMapID >= 0)
         found |= 1 << gX_MATERIAL_MAP_NORMAL;
@@ -242,16 +253,19 @@ gX_I0 gX_RendererGFX_Model_MeshEmissiveScan(gX_RendererGFX_Model *model)
             || model->params.emissiveColor.g != 0
             || model->params.emissiveColor.b != 0
             || model->params.emissiveFactor > 0.0f) return;
-        for (gX_I32 mi = 0; mi < count && meshModel->materials; mi++) {
+        for (gX_I32 mi = 0; mi < meshModel->meshCount
+                && meshModel->materials; mi++) {
             gX_I32 matIndex = meshModel->meshMaterial[mi];
             if (matIndex < 0 || matIndex >= meshModel->materialCount) continue;
             const gX_Material *mat = &meshModel->materials[matIndex];
             if (!mat->maps) continue;
             gX_Color emission = mat->maps[gX_MATERIAL_MAP_EMISSION].color;
             if (emission.r == 0 && emission.g == 0 && emission.b == 0) continue;
-            model->params.materialMeshMask[mi] |= gX_GFX_MMASK_EMISSIVE;
-            model->params.effectiveEmissiveColor[mi] = emission;
-            model->params.effectiveEmissiveGlow[mi] = 1.0f;
+            if (mi < gX_GFX_MODEL_MESH_MASK) {
+                model->params.materialMeshMask[mi] |= gX_GFX_MMASK_EMISSIVE;
+                model->params.effectiveEmissiveColor[mi] = emission;
+                model->params.effectiveEmissiveGlow[mi] = 1.0f;
+            }
             model->params.emissiveMeshActive = 1;
         }
         return;
@@ -465,7 +479,8 @@ gX_I0 gX_RendererGFX_Model_MaterialOverridesResolve(gX_RendererGFX_Model *model)
 gX_I0 gX_RendererGFX_Model_MeshEmissive(gX_RendererGFX_Model *model, gX_Shader shaderProg,
     gX_I32 factorLoc, gX_I32 colorLoc, gX_I32 meshIndex)
 {
-    //opencode: skip redundant uploads — the raw program bind inside
+    //[ai: reason="native OBJ emission resolves every material including meshes past the cached mask"]
+//opencode: skip redundant uploads — the raw program bind inside
     //   SetValue desyncs rlgl and perturbs speculars (verified on the fixture
     //   shoe highlights). Readback is exact for float uniforms. Meshes
     //   without the bit fall back to the params values, so a model that
@@ -478,6 +493,16 @@ gX_I0 gX_RendererGFX_Model_MeshEmissive(gX_RendererGFX_Model *model, gX_Shader s
                           : model->params.emissiveFactor;
     gX_Color wantColor = perMesh ? model->params.effectiveEmissiveColor[meshIndex]
                                   : model->params.emissiveColor;
+    if (!perMesh && !model->glbData && model->model.meshMaterial
+        && model->model.materials && meshIndex < model->model.meshCount) {
+        gX_I32 matIndex = model->model.meshMaterial[meshIndex];
+        if (matIndex >= 0 && matIndex < model->model.materialCount
+            && model->model.materials[matIndex].maps) {
+            wantColor = model->model.materials[matIndex]
+                .maps[gX_MATERIAL_MAP_EMISSION].color;
+            want = (wantColor.r || wantColor.g || wantColor.b) ? 1.0f : 0.0f;
+        }
+    }
     //ai: fallback follows unresolved material metadata, not just the mesh-mask capacity.
     if (!perMesh && model->params.emissiveFromFile
         && model->glbData && model->model.meshMaterial)
@@ -1561,6 +1586,7 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
     //   them for GLB/OBJ embedded textures; previously this block wiped them,
     //   leaving every textured model sampling unbound samplers = flat albedo).
     model->params.hasGlossMap = 0;
+    gfx_model_emissive_slot_defaults(model);
     //opencode: re-derive file emissive on (re)load; the loader sets it only
     //   when it forwards a file value (scene-set params keep priority).
     model->params.emissiveFromFile = 0;
@@ -2041,13 +2067,48 @@ gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
     return 0;
 }
 
+//[ai: reason="draw-local material injection is shared by main and instanced draws"]
+GX_MODEL_SIZE_TIER
+static gX_I0 gfx_model_bind_injected_maps(gX_RendererGFX_Model *model,
+    gX_RendererGFX *gfx, gX_U32 *injectedMapIDs, gX_Texture *modelCubemap)
+{
+    if (!model || !gfx || !injectedMapIDs) return;
+    for (gX_I32 i = 0; i < gX_GFX_MODEL_TEXTURE_SLOTS; i++) {
+        if (model->texturePurpose[i] < 0 || model->textureID[i] < 0) continue;
+        if (model->texturePurpose[i] >= gX_GFX_MAX_MATERIAL_MAPS) {
+            static gX_I1 purposeWarned = 0;
+            if (!purposeWarned) {
+                purposeWarned = 1;
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "texturePurpose[%d]=%d out of bindable range 0-%d - injection skipped",
+                    i, model->texturePurpose[i], gX_GFX_MAX_MATERIAL_MAPS - 1);
+            }
+            continue;
+        }
+        gX_RendererGFX_Texture *tex = gX_Heap_SeekPtr_Index(&gfx->textures,
+            (gX_U32)model->textureID[i]);
+        if (!tex || !gfx->textures.meta[model->textureID[i]].USED) continue;
+        gX_I32 purpose = model->texturePurpose[i];
+        if (purpose <= gX_MATERIAL_MAP_HEIGHT)
+            injectedMapIDs[purpose] = tex->wrapper.texture.id;
+        else if (purpose == gX_MATERIAL_MAP_CUBEMAP && modelCubemap)
+            *modelCubemap = tex->wrapper.texture;
+    }
+    if (model->params.injectedNormalMapID >= 0) {
+        gX_RendererGFX_Texture *injTex = gX_Heap_SeekPtr_Index(&gfx->textures,
+            (gX_U32)model->params.injectedNormalMapID);
+        if (injTex && gfx->textures.meta[model->params.injectedNormalMapID].USED)
+            injectedMapIDs[gX_MATERIAL_MAP_NORMAL] = injTex->wrapper.texture.id;
+    }
+}
+
 //ai: cutout uses the same draw-local albedo source order as the main pass.
 GX_MODEL_SIZE_TIER
 static gX_U32 gfx_model_injected_albedo_texture(gX_RendererGFX_Model *model,
     gX_RendererGFX *gfx)
 {
     if (!model || !gfx) return 0;
-    for (gX_I32 slot = 0; slot < gX_GFX_MODEL_TEXTURE_SLOTS; slot++) {
+    for (gX_I32 slot = gX_GFX_MODEL_TEXTURE_SLOTS - 1; slot >= 0; slot--) {
         if (model->texturePurpose[slot] != gX_MATERIAL_MAP_ALBEDO
             || model->textureID[slot] < 0) continue;
         gX_U32 index = (gX_U32)model->textureID[slot];
@@ -2060,6 +2121,7 @@ static gX_U32 gfx_model_injected_albedo_texture(gX_RendererGFX_Model *model,
     return 0;
 }
 
+//[ai: reason="point cutout honors the authored albedo gate and last injection slot"]
 GX_MODEL_SIZE_TIER
 static gX_I0 gfx_model_point_shadow_bind_cutout(
     gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I32 meshIndex)
@@ -2071,11 +2133,12 @@ static gX_I0 gfx_model_point_shadow_bind_cutout(
     gX_U32 texture = 0;
     gX_Material *meshMat = NULL;
     if (model->model.meshMaterial && model->model.materialCount > 0) {
-        gX_U32 matIdx = model->model.meshMaterial[meshIndex];
-        if (matIdx < model->model.materialCount)
+        gX_I32 matIdx = model->model.meshMaterial[meshIndex];
+        if (matIdx >= 0 && matIdx < model->model.materialCount)
             meshMat = &model->model.materials[matIdx];
     }
-    if (alphaTest) {
+    if (alphaTest && model->params.hasAlbedoMap
+        && gfx->state.ENABLE_MAP_ALBEDO) {
         if (model->params.materialAlbedoMapActive
             && meshIndex < gX_GFX_MODEL_MESH_MASK
             && model->params.effectiveAlbedoMap[meshIndex] > 0)
@@ -2266,6 +2329,11 @@ static gX_I1 gfx_glass_debug_enabled(gX_I0) {
     return 0;
 #endif
 }
+
+//[ai: reason="draw-local map state and native material index bounds"]
+static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model, gX_U32 instanceCount, gX_Matrix *transforms,
+    const gX_U32 *injectedMaps, gX_Texture modelCubemap);
 
 gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode) {
     //opencode: per-draw detail sits at TRACE2 — `trace` keeps the coarse
@@ -2851,41 +2919,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_RHI_Depth_Write(0);
         
         //opencode: per-model texture binding via textureID[]/texturePurpose[] arrays
-        for (int i = 0; i < gX_GFX_MODEL_TEXTURE_SLOTS; i++) {
-            if (model->texturePurpose[i] >= 0 && model->textureID[i] >= 0) {
-                //opencode: M7 - purpose range guard. raylib Material.maps has
-                //   12 entries but only slots 0-7 are ever bound (8+ are
-                //   effect units: SHADOW/SKYBOX/CSM_ARRAY/COOKIE). An
-                //   unchecked schema purpose >= 12 wrote out of bounds;
-                //   8-11 injected silently nowhere. Warn once and skip.
-                if (model->texturePurpose[i] >= gX_GFX_MAX_MATERIAL_MAPS) {
-                    static gX_I1 purposeWarned = 0;
-                    if (!purposeWarned) {
-                        purposeWarned = 1;
-                        gX_TraceLog_GFX(gX_LOG_WARNING,
-                            "texturePurpose[%d]=%d out of bindable range 0-%d - injection skipped",
-                            i, model->texturePurpose[i], gX_GFX_MAX_MATERIAL_MAPS - 1);
-                    }
-                    continue;
-                }
-                gX_RendererGFX_Texture *tex = gX_Heap_SeekPtr_Index(&gfx->textures, (gX_U32)model->textureID[i]);
-                if (tex && gfx->textures.meta[model->textureID[i]].USED) {
-                    gX_I32 purpose = model->texturePurpose[i];
-                    if (purpose <= gX_MATERIAL_MAP_HEIGHT)
-                        injectedMapIDs[purpose] = tex->wrapper.texture.id;
-                    else if (purpose == gX_MATERIAL_MAP_CUBEMAP)
-                        modelCubemap = tex->wrapper.texture;
-                }
-            }
-        }
-        //opencode: texture injection — override normal map from textures heap
-        if (model->params.injectedNormalMapID >= 0) {
-            gX_RendererGFX_Texture *injTex = gX_Heap_SeekPtr_Index(&gfx->textures,
-                (gX_U32)model->params.injectedNormalMapID);
-            if (injTex && gfx->textures.meta[model->params.injectedNormalMapID].USED) {
-                injectedMapIDs[gX_MATERIAL_MAP_NORMAL] = injTex->wrapper.texture.id;
-            }
-        }
+        gfx_model_bind_injected_maps(model, gfx, injectedMapIDs, &modelCubemap);
         //opencode: dynamic cubemap — override material cubemap for models with enableReflections.
         //   Planar models need it too: the projective fallback samples the
         //   env cubemap where the mirror camera cannot see (grazing angles);
@@ -3395,8 +3429,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 xforms[ii] = gX_Matrix_Multiply(s, r);
                 xforms[ii] = gX_Matrix_Multiply(xforms[ii], t);
             }
-            gX_U32 modelIdx = (gX_U32)(model - (gX_RendererGFX_Model*)gfx->models.data);
-            gX_RendererGFX_Model_DrawInstanced(gfx, modelIdx, n, xforms);
+            gfx_model_draw_instanced(gfx, model, n, xforms,
+                injectedMapIDs, modelCubemap);
         } else {
 
         //ai: cache per-draw map and surface state so multi-material GLBs do
@@ -3458,10 +3492,10 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 && !model->params.materialAlbedoMapActive
                 && !model->params.materialEmissiveMapActive)
                 gX_RendererGFX_Model_MeshEmissiveScan(model);
-            gX_U32 matIdx = m.meshMaterial ? (gX_U32)m.meshMaterial[mi] : 0;
+            gX_I32 matIdx = m.meshMaterial ? m.meshMaterial[mi] : 0;
+            if (matIdx < 0 || matIdx >= m.materialCount) matIdx = 0;
             gX_Material *meshMat = meshmaterial;
-            if ((m.meshMaterial || BlendedMaterials)
-                && (gX_I32)matIdx < m.materialCount)
+            if ((m.meshMaterial || BlendedMaterials) && matIdx < m.materialCount)
                 meshMat = &m.materials[matIdx];
             gX_I1 needBlend = 0;
             gX_F32 bFac = 1.0f;
@@ -3469,7 +3503,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             gX_I1 AlphaTest = model->params.enableAlphaTest;
             gX_F32 AlphaCutoff = model->params.alphaCutoff;
             gX_I32 AlphaIndex = model->glbData
-                ? gfx_glb_material_index((gX_I32)matIdx, m.materialCount,
+                ? gfx_glb_material_index(matIdx, m.materialCount,
                     model->glbData->sourceMaterialCount) : -1;
             if (model->glbData && AlphaIndex >= 0 && model->glbData->alphaModes)
             {
@@ -3545,13 +3579,13 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     "hasAlbedoMap", "albedoColor", "enableAlphaTest",
                     "alphaCutoff", "blendOpacity"};
                 gX_I32 TraceMaterial = model->glbData
-                    ? gfx_glb_material_index((gX_I32)matIdx, m.materialCount,
+                    ? gfx_glb_material_index(matIdx, m.materialCount,
                         model->glbData->sourceMaterialCount) : -1;
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
                     "MATERIAL_UNIFORM_TRACE: path=%s mesh=%d native=%u "
                     "source=%d needBlend=%d opacity=%g receiveSSR=%d "
                     "planar=%d albedoTexture=%u",
-                    model->path, mi, matIdx, TraceMaterial, needBlend, Opacity,
+                    model->path, mi, (gX_U32)matIdx, TraceMaterial, needBlend, Opacity,
                     primitiveBlend ? 0 : receiveSSR,
                     primitiveBlend ? 0 : (planarActive ? 1 : 0),
                     meshMat->maps ? meshMat->maps[gX_MATERIAL_MAP_ALBEDO].texture.id : 0);
@@ -3597,7 +3631,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             //   sampler or uniform is routed through the main program.
             if (depthMode && gfx->depth.locations.cutoutMapLoc >= 0) {
                 gX_U32 casterTexture = 0;
-                if (AlphaTest) {
+                if (AlphaTest && model->params.hasAlbedoMap
+                    && gfx->state.ENABLE_MAP_ALBEDO) {
                     if (model->params.materialAlbedoMapActive
                         && mi >= 0 && mi < gX_GFX_MODEL_MESH_MASK
                         && model->params.effectiveAlbedoMap[mi] > 0)
@@ -3856,13 +3891,14 @@ gX_I1 gX_RendererGFX_Model_Draw_Occluded(gX_RendererGFX_Model *model, gX_Rendere
 //opencode: hardware instancing — draw N instances of a model with per-instance
 //   transforms uploaded as a uniform array. The vertex shader reads
 //   instanceMatrices[gl_InstanceID] when instanceCount > 0.
-gX_I0 gX_RendererGFX_Model_DrawInstanced(gX_RendererGFX *gfx, gX_U32 modelIndex,
-    gX_U32 instanceCount, gX_Matrix *transforms)
+//[ai: reason="instanced draw consumes draw-local injection and bounds native indices"]
+GX_MODEL_SIZE_TIER
+static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
+    gX_RendererGFX_Model *model, gX_U32 instanceCount, gX_Matrix *transforms,
+    const gX_U32 *injectedMaps, gX_Texture modelCubemap)
 {
-    if (!gfx || !gX_GL.hasInstancing || instanceCount == 0) return;
+    if (!gfx || !gX_GL.hasInstancing || !model || instanceCount == 0) return;
     if (instanceCount > 64) instanceCount = 64;
-    gX_RendererGFX_Model *model = gX_Heap_SeekPtr_Index(&gfx->models, modelIndex);
-    if (!model || !model->loaded) return;
     //ai: the instanced path applies the same per-model surface controls.
     gX_I1 cullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
     gX_I32 cullMode = 0;
@@ -3906,9 +3942,9 @@ gX_I0 gX_RendererGFX_Model_DrawInstanced(gX_RendererGFX *gfx, gX_U32 modelIndex,
         gX_Mesh *mesh = &m.meshes[mi];
         if (mesh->vaoId == 0 || mesh->triangleCount == 0) continue;
 
-        gX_U32 matIdx = (m.meshMaterial != NULL) ? (gX_U32)m.meshMaterial[mi] : 0;
+        gX_I32 matIdx = (m.meshMaterial != NULL) ? m.meshMaterial[mi] : 0;
         if (m.materialCount == 0) continue;
-        if ((gX_I32)matIdx >= m.materialCount) matIdx = 0;
+        if (matIdx < 0 || matIdx >= m.materialCount) matIdx = 0;
 
         //opencode: bind material + shader + VAO, draw instanced
         gX_Material *mat = &m.materials[matIdx];
@@ -3924,9 +3960,14 @@ gX_I0 gX_RendererGFX_Model_DrawInstanced(gX_RendererGFX *gfx, gX_U32 modelIndex,
         //   path bypasses raylib_Mesh_Draw, so per-mesh materials were never
         //   bound (mesh 1+ sampled material 0's textures)
         for (gX_I32 mapi = 0; mapi < 8; mapi++) {
-            if (mat->maps[mapi].texture.id > 0) {
-                gX_RHI_Tex_BindOnUnit(mat->maps[mapi].texture.id, (gX_U32)mapi);
-            }
+            gX_Texture bind = {0};
+            if (mapi == gX_MATERIAL_MAP_CUBEMAP) bind = modelCubemap;
+            else if (mat->maps) bind = mat->maps[mapi].texture;
+            if (mapi <= gX_MATERIAL_MAP_HEIGHT && injectedMaps
+                && injectedMaps[mapi] > 0)
+                bind.id = injectedMaps[mapi];
+            if (bind.id > 0)
+                gX_RHI_Tex_BindOnUnit(bind.id, (gX_U32)mapi);
         }
 
         //opencode: bind shader + VAO, draw instanced.
@@ -3974,6 +4015,24 @@ gX_I0 gX_RendererGFX_Model_DrawInstanced(gX_RendererGFX *gfx, gX_U32 modelIndex,
             gX_RHI_Disable(gX_RHI_CULL_FACE);
         }
     }
+}
+
+//[ai: reason="public instanced entry shares draw-local injection resolution"]
+gX_I0 gX_RendererGFX_Model_DrawInstanced(gX_RendererGFX *gfx, gX_U32 modelIndex,
+    gX_U32 instanceCount, gX_Matrix *transforms)
+{
+    if (!gfx || !gX_GL.hasInstancing || instanceCount == 0) return;
+    gX_RendererGFX_Model *model = gX_Heap_SeekPtr_Index(&gfx->models, modelIndex);
+    if (!model || !model->loaded) return;
+    gX_U32 injectedMapIDs[gX_MATERIAL_MAP_HEIGHT + 1] = {0};
+    gX_Texture modelCubemap = {0};
+    if (model->model.materialCount > 0 && model->model.materials
+        && model->model.materials[0].maps)
+        modelCubemap =
+            model->model.materials[0].maps[gX_MATERIAL_MAP_CUBEMAP].texture;
+    gfx_model_bind_injected_maps(model, gfx, injectedMapIDs, &modelCubemap);
+    gfx_model_draw_instanced(gfx, model, instanceCount, transforms,
+        injectedMapIDs, modelCubemap);
 }
 
 //opencode: dynamic scene management via heap

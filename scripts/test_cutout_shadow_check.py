@@ -141,6 +141,7 @@ class CutoutFixtureTests(unittest.TestCase):
         params = cards_entry["params"]
         self.assertEqual(cards_entry["path"], check.CARDS)
         self.assertIs(params["enableAlphaTest"], True)
+        self.assertIs(params["hasAlbedoMap"], True)
         self.assertEqual(params["alphaCutoff"], 0.5)
         override = params["materialOverrides"][0]
         self.assertEqual(override["material"], "FoliageCard")
@@ -157,6 +158,8 @@ class CutoutFixtureTests(unittest.TestCase):
         self.assertIs(document["state"]["ENABLE_SHADOWS"], False)
         floor = document["models"][0]
         self.assertIs(floor["params"]["enableAlphaTest"], False)
+        self.assertIs(check.fixture(0.5, True, albedo_map=False)[
+            "models"][1]["params"]["hasAlbedoMap"], False)
 
     def test_point_fixture_uses_the_point_shadow_path(self):
         document = check.fixture(0.5, True, "point")

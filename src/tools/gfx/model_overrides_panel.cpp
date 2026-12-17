@@ -183,9 +183,13 @@ static gX_I0 gfx_model_overrides_panel(gX_RendererGFX *gfx,
         s_saveOverride(assetTarget);
     ImGui::SameLine();
     if (ImGui::Button("Load and apply asset")) {
-        if (s_loadApply(s_assetPath, assetTarget))
+        if (s_loadApply(s_assetPath, assetTarget)) {
+            if (assetTarget->albedoMap[0])
+                model->params.hasAlbedoMap = 1;
+            if (assetTarget->emissiveMap[0])
+                model->params.hasEmissiveMap = 1;
             s_setStatus("Material asset applied; reload the model to update its meshes", 1);
-        else
+        } else
             s_setStatus("Material asset load failed or file is invalid", 0);
     }
     ImGui::EndDisabled();
@@ -200,6 +204,7 @@ static gX_I0 gfx_model_overrides_panel(gX_RendererGFX *gfx,
     ImGui::TextDisabled("Changes apply after reloading the model.");
     if (ImGui::Button("Reload model and apply overrides")) s_modelReload(gfx, model);
 }
+//[ai: reason="material asset apply re-enables authored albedo/emission map gates"]
 gX_I0 gfx_editor_model_overrides_panel(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, const GfxModelOverridesPanelContext *Context)
 {

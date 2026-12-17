@@ -32,6 +32,7 @@ class MaterialSchemaContract(unittest.TestCase):
             "gX_materialOverrideFields, GX_MATERIAL_OVERRIDE_FIELD_COUNT",
             MODEL)
 
+    #ai: assigning an override map must re-enable the matching authored has*Map gate.
     def test_override_map_assignment_reenables_the_authored_gate(self):
         editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
         start = editor.index("static gX_I1 gfx_material_override_map_assign")
@@ -42,6 +43,15 @@ class MaterialSchemaContract(unittest.TestCase):
         self.assertGreater(mark, resolve)
         self.assertIn("entry->emissiveMapID : entry->albedoMapID", body)
         self.assertIn("gX_MATERIAL_MAP_EMISSION : gX_MATERIAL_MAP_ALBEDO", body)
+
+    def test_material_asset_apply_preserves_map_enablement(self):
+        panel = (ROOT / "src/tools/gfx/model_overrides_panel.cpp").read_text()
+        start = panel.index('if (ImGui::Button("Load and apply asset"))')
+        end = panel.index('s_assetPopup(assetTarget);', start)
+        body = panel[start:end]
+        for token in ("assetTarget->albedoMap[0]", "hasAlbedoMap = 1",
+                      "assetTarget->emissiveMap[0]", "hasEmissiveMap = 1"):
+            self.assertIn(token, body)
 
     def test_both_loaders_keep_their_own_parent_policy(self):
         self.assertIn(

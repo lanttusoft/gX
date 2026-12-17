@@ -490,6 +490,8 @@ def fix_contract_check(binary, out):
         source = directory / 'input.json'
         source.write_text(json.dumps(preset))
         dump = directory / 'hdr.bin'
+        if dump.exists():
+            dump.unlink()
         environment = {'GX_GFX_PRESET_LOAD': str(source),
                        'GX_FIXED_DT': '0.0166666667',
                        'GX_T_HDRDUMP': '1', 'GX_HDRDUMP_FRAME': '29',
@@ -504,7 +506,10 @@ def fix_contract_check(binary, out):
         data = dump.read_bytes()
         if data[:8] != b'GXHDR1\0\0' or struct.unpack_from('<III', data, 8) != (800, 600, 4):
             raise RuntimeError('model/material fix HDR dump header mismatch')
-        return np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)[..., :3].copy()
+        image = np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)[..., :3].copy()
+        if not np.isfinite(image).all():
+            raise RuntimeError(f'{name}: non-finite HDR dump values')
+        return image
 
     def main_preset(model, params_extra=None, state_extra=None, textures=None,
                     entry_extra=None):
@@ -607,12 +612,11 @@ def fix_contract_check(binary, out):
     normals[..., 1] = np.clip((yy / 63.0) * 2.0 - 1.0, -1.0, 1.0) * 127.0 + 128.0
     normals[..., 2] = 255
     Image.fromarray(normals, 'RGB').save(ramp)
-    injection_params = {'hasAlbedoMap': True, 'injectedNormalMapID': 1}
-    injection_entry = {'textureID': [0, 1] + [-1] * 6,
-                       'texturePurpose': [0, 2] + [-1] * 6}
+    injection_entry = {'textureID': [0] + [-1] * 7,
+                       'texturePurpose': [0] + [-1] * 7}
     base_preset = main_preset(normal_glb)
-    injection_preset = main_preset(normal_glb, injection_params,
-        textures=[pink, ramp], entry_extra=injection_entry)
+    injection_preset = main_preset(normal_glb, {'hasAlbedoMap': True},
+        textures=[pink], entry_extra=injection_entry)
     base_path = out / 'injection_base_preset.json'
     base_path.write_text(json.dumps(base_preset))
     baseline = run_preset('injection_base', base_preset)
@@ -633,6 +637,38 @@ def fix_contract_check(binary, out):
                 f'material injection {label} leaked native map state: '
                 f'max={residual.max()} changed='
                 f'{int((residual.max(axis=2) > 1e-5).sum())}')
+
+    #ai: dedicated normal injection and generic normal-slot injection are isolated from albedo injection.
+    normal_slot_preset = main_preset(normal_glb, {'hasAlbedoMap': False},
+        textures=[ramp], entry_extra={'textureID': [0] + [-1] * 7,
+                                      'texturePurpose': [2] + [-1] * 7})
+    dedicated_normal_preset = main_preset(normal_glb,
+        {'hasAlbedoMap': False, 'injectedNormalMapID': 0}, textures=[ramp])
+    dedicated_normal = run_preset('normal_dedicated_on', dedicated_normal_preset)
+    dedicated_normal_clear = run_preset('normal_dedicated_clear',
+        dedicated_normal_preset,
+        {'GX_GFX_STATE_SCRIPT': '10:MODEL0_CLEAR_INJECTION=1'})
+    slot_normal = run_preset('normal_slot_on', normal_slot_preset)
+    slot_normal_clear = run_preset('normal_slot_clear', normal_slot_preset,
+        {'GX_GFX_STATE_SCRIPT': '10:MODEL0_CLEAR_INJECTION=1'})
+    normal_injection_metrics = {}
+    for label, image, cleared_image in (
+            ('dedicated', dedicated_normal, dedicated_normal_clear),
+            ('slot', slot_normal, slot_normal_clear)):
+        diff = np.abs(image - normal_on)
+        changed = int((diff.max(axis=2) > 1e-5).sum())
+        if changed < 1000 or float(diff.max()) < 0.02:
+            raise RuntimeError(
+                f'{label} normal injection did not affect the draw: '
+                f'changed={changed} max={diff.max()}')
+        residual = np.abs(cleared_image - normal_on)
+        if float(residual.max()) > 1e-6:
+            raise RuntimeError(
+                f'{label} normal injection clear leaked state: '
+                f'max={residual.max()}')
+        normal_injection_metrics[label] = {
+            'changed': changed, 'max': float(diff.max()),
+            'clear_max': float(residual.max())}
 
     #ai: two-material OBJ keeps per-material diffuse and emission colors.
     obj_dir = fixture_dir / 'obj'
@@ -686,7 +722,7 @@ f 5 6 7 8
         sun_dir=(0, 0, 1), sun_brightness=1.5))
     rr, gg, bb = planar_obj[..., 0], planar_obj[..., 1], planar_obj[..., 2]
     red = (rr > 0.1) & (rr > gg * 2.0) & (rr > bb * 2.0)
-    green = (gg > 0.1) & (gg > rr * 2.0)
+    green = (gg > 0.1) & (gg > rr * 2.0) & (bb > 0.1)
     direct_red = int(red[300:450].sum())
     direct_green = int(green[300:450].sum())
     mirror_red = int(red[120:290].sum())
@@ -697,12 +733,30 @@ f 5 6 7 8
             'planar/main OBJ material parity failed: '
             f'direct={direct_red}/{direct_green} mirror={mirror_red}/{mirror_green}')
 
+    #ai: hardware instancing also consumes draw-local injected textures.
+    instanced_state = {'ENABLE_INSTANCING': True}
+    instanced_params = {'instanceCount': 2}
+    instanced_base = run_preset('instanced_base', main_preset(
+        albedo_glb, instanced_params, state_extra=instanced_state))
+    instanced_injected = run_preset('instanced_injected', main_preset(
+        albedo_glb, instanced_params, state_extra=instanced_state,
+        textures=[pink], entry_extra=injection_entry))
+    instanced_diff = np.abs(instanced_injected - instanced_base)
+    instanced_changed = int((instanced_diff.max(axis=2) > 1e-5).sum())
+    if instanced_changed < 1000 or float(instanced_diff.max()) < 0.1:
+        raise RuntimeError(
+            'instanced draw ignored draw-local injection: '
+            f'changed={instanced_changed} max={instanced_diff.max()}')
+
     (out / 'fix_contract_report.json').write_text(json.dumps({
         'albedo_changed': albedo_changed,
         'normal_changed': normal_changed,
         'injection_changed': int((injection_diff.max(axis=2) > 1e-5).sum()),
         'injection_clear_max_residual': float(np.abs(cleared - baseline).max()),
         'injection_reload_max_residual': float(np.abs(reloaded - baseline).max()),
+        'normal_injection': normal_injection_metrics,
+        'instanced_injection_changed': instanced_changed,
+        'instanced_injection_max': float(instanced_diff.max()),
         'obj_centers': [c.tolist() for c in centers],
         'planar_toggle_upper': upper, 'planar_toggle_lower': lower,
         'planar_obj_direct': [direct_red, direct_green],
@@ -711,6 +765,8 @@ f 5 6 7 8
     print('MODEL_MATERIAL_FIX_CHECK: PASS', {
         'albedo_changed': albedo_changed, 'normal_changed': normal_changed,
         'injection_changed': int((injection_diff.max(axis=2) > 1e-5).sum()),
+        'normal_injection': normal_injection_metrics,
+        'instanced_injection_changed': instanced_changed,
         'obj_centers': [c.tolist() for c in centers],
         'planar_toggle': [upper, lower],
         'planar_obj': [[direct_red, direct_green], [mirror_red, mirror_green]]})

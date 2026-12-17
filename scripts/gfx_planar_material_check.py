@@ -65,6 +65,7 @@ def make_fixture(path, exclude_source, glass=False, sky=False):
         "albedo": 1.0,
         "albedoTint": [255, 255, 255, 255],
         "usePBR": False,
+        #ai: authored flag must be enabled for the supplied cutout/emissive map override.
         "hasEmissiveMap": True,
         "emissiveFactor": 2.0,
         "emissiveColor": [255, 255, 255, 255],
