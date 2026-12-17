@@ -5,6 +5,7 @@
 
 #ai: synthetic controls for the transparency center-sample and color checks.
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -26,6 +27,27 @@ class TransparencyTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             check.check_color("bad", (80.0, 40.0, 0.0),
                               lambda r, g, b: r > 40 and g < 30 and b < 5)
+
+    def test_sort_fixture_covers_mirror_and_rotation(self):
+        red = check.sort_pane([0, 0, 1.0], [1.5, 1.5, 0.05], [255, 20, 20, 255])
+        green = check.sort_pane([0, 0, 0.4], [-1.5, 1.5, 0.05],
+                                [20, 255, 20, 255], [0.0, 45.0, 0.0])
+        preset = check.sort_preset([1.8, 0.0, -6.0], [0.2, 0.0, 0.7], [red, green])
+        self.assertEqual(len(preset["models"]), 2)
+        self.assertTrue(all(model["params"]["doubleSided"] for model in preset["models"]))
+        self.assertTrue(all(model["params"]["enableBlending"] for model in preset["models"]))
+        self.assertLess(green["params"]["scale"][0], 0.0)
+        self.assertNotEqual(green["params"]["rotation"], [0, 0, 0])
+
+    def test_transparent_sort_uses_world_aabb_helper(self):
+        draw = (Path(__file__).resolve().parent.parent /
+                "src/renderer/gfx/draw.c").read_text()
+        self.assertIn("gfx_transparent_nearest_distance2(&modelPtrs[mi], camPos)", draw)
+        helper = draw[draw.index("gfx_transparent_nearest_distance2("):
+                      draw.index("gX_RendererGFX_Draw_Transparent")]
+        self.assertIn("gX_RendererGFX_Model_WorldMatrix(model)", helper)
+        self.assertIn("corner < 8", helper)
+        self.assertIn("mn[0] = fminf", helper)
 
 
 if __name__ == "__main__":

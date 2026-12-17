@@ -6315,6 +6315,37 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 
 }
 
+//ai: GX-I215 F06 — the nearest-distance key uses the full SRT world AABB so
+//    rotated and negatively scaled transparent geometry sorts like it draws.
+static gX_F32 gfx_transparent_nearest_distance2(
+    const gX_RendererGFX_Model *model, gX_F32v3 camPos)
+{
+    if (!model->aabbValid) {
+        gX_F32v3 delta = gX_F32v3_Sub(model->params.pos, camPos);
+        return gX_F32v3_Dot(delta, delta);
+    }
+    gX_Matrix world = gX_RendererGFX_Model_WorldMatrix(model);
+    gX_F32 mn[3] = {INFINITY, INFINITY, INFINITY};
+    gX_F32 mx[3] = {-INFINITY, -INFINITY, -INFINITY};
+    for (gX_U32 corner = 0; corner < 8; corner++) {
+        gX_F32v3 point = {
+            (corner & 1) ? model->aabbMax[0] : model->aabbMin[0],
+            (corner & 2) ? model->aabbMax[1] : model->aabbMin[1],
+            (corner & 4) ? model->aabbMax[2] : model->aabbMin[2]};
+        point = gX_F32v3_Transform(point, world);
+        mn[0] = fminf(mn[0], point.x);
+        mn[1] = fminf(mn[1], point.y);
+        mn[2] = fminf(mn[2], point.z);
+        mx[0] = fmaxf(mx[0], point.x);
+        mx[1] = fmaxf(mx[1], point.y);
+        mx[2] = fmaxf(mx[2], point.z);
+    }
+    gX_F32 dx = (camPos.x < mn[0]) ? mn[0] - camPos.x : (camPos.x > mx[0]) ? camPos.x - mx[0] : 0.0f;
+    gX_F32 dy = (camPos.y < mn[1]) ? mn[1] - camPos.y : (camPos.y > mx[1]) ? camPos.y - mx[1] : 0.0f;
+    gX_F32 dz = (camPos.z < mn[2]) ? mn[2] - camPos.z : (camPos.z > mx[2]) ? camPos.z - mx[2] : 0.0f;
+    return dx*dx + dy*dy + dz*dz;
+}
+
 //opencode: mark the complete refraction-background copy before transparent samples.
 //ai: all active refractive surfaces, including full opacity, draw only after the same-frame copy.
 gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
@@ -6419,28 +6450,8 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             //   transparent objects (wide buildings, tall glass walls) when
             //   the camera is near or inside their footprint, causing wrong
             //   overlap at scene boundaries.
-            if (modelPtrs[mi].aabbValid)
-            {
-                gX_F32 mn[3] = {
-                    modelPtrs[mi].params.pos.x + modelPtrs[mi].aabbMin[0] * modelPtrs[mi].params.scale.x,
-                    modelPtrs[mi].params.pos.y + modelPtrs[mi].aabbMin[1] * modelPtrs[mi].params.scale.y,
-                    modelPtrs[mi].params.pos.z + modelPtrs[mi].aabbMin[2] * modelPtrs[mi].params.scale.z
-                };
-                gX_F32 mx[3] = {
-                    modelPtrs[mi].params.pos.x + modelPtrs[mi].aabbMax[0] * modelPtrs[mi].params.scale.x,
-                    modelPtrs[mi].params.pos.y + modelPtrs[mi].aabbMax[1] * modelPtrs[mi].params.scale.y,
-                    modelPtrs[mi].params.pos.z + modelPtrs[mi].aabbMax[2] * modelPtrs[mi].params.scale.z
-                };
-                gX_F32 dx = (camPos.x < mn[0]) ? mn[0] - camPos.x : (camPos.x > mx[0]) ? camPos.x - mx[0] : 0.0f;
-                gX_F32 dy = (camPos.y < mn[1]) ? mn[1] - camPos.y : (camPos.y > mx[1]) ? camPos.y - mx[1] : 0.0f;
-                gX_F32 dz = (camPos.z < mn[2]) ? mn[2] - camPos.z : (camPos.z > mx[2]) ? camPos.z - mx[2] : 0.0f;
-                transparentDists[transparentCount] = dx*dx + dy*dy + dz*dz;
-            }
-            else
-            {
-                gX_F32v3 delta = gX_F32v3_Sub(modelPtrs[mi].params.pos, camPos);
-                transparentDists[transparentCount] = gX_F32v3_Dot(delta, delta);
-            }
+            transparentDists[transparentCount] =
+                gfx_transparent_nearest_distance2(&modelPtrs[mi], camPos);
             transparentIndices[transparentCount] = mi;
             transparentCount++;
         }
