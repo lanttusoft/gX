@@ -411,6 +411,16 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   render targets,
   reflections (planar + non-planar), CSM, IBL, SSR, SSAO, bloom, TAA,
   decals, particles, fog volume, god rays, lens flare, HDR pipeline
+  <!-- [ai: idea=GX-I215] target admission, reflection shadow uniforms and translucent depth policy. -->
+  `gX_RendererGFX_Render_Draw` admits colour targets by FBO/color
+  attachment/extents and depth-only shadow targets by FBO/depth
+  attachment/extents, returning acceptance so rejected shadow layers never
+  advance a cascade stamp. `gX_RendererGFX_Shader_UploadWorldShadows`
+  republishes current-frame admitted sun/CSM/point-shadow uniforms after
+  shadow production for planar/cubemap/probe captures; dynamic-cubemap reuse
+  keys the admitted shadow tuple. Transparent beauty/repair/decal scopes keep
+  depth writes disabled after `Begin3D`, and the roughness-alpha repair pass
+  owns blend policy for opacity-one and blending-off transparent models.
   <!-- //ai: explicit terrain material sidecars preserve separate vertex color semantics. -->
   Material overrides optionally accept `terrainBlend` (default false),
   `terrainAlbedoMap` (second albedo), `terrainDetailMap` (optional non-color

@@ -279,6 +279,9 @@ static gX_I0 Pass_Run_Shadow(gX_RendererGFX *gfx, gX_RenderTexture *)
     GX_PROFILE_ZONE_BEGIN("gfx:shadow");
     gX_RendererGFX_Draw_Shadow(gfx);
     gX_RendererGFX_Draw_PointShadows(gfx);
+    //ai: GX-I215 — reflection/cubemap captures consume these current shadow
+    //    uniforms; publish them after both shadow producers finish.
+    gX_RendererGFX_Shader_UploadWorldShadows(&gfx->shader, gfx);
     gX_RendererGFX_Shadow_TraceAdmission(gfx);
     GX_PROFILE_ZONE_END("gfx:shadow");
     gX_RHI_Debug_PopGroup();

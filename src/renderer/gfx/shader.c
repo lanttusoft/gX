@@ -1011,15 +1011,296 @@ static gX_F32v3 gfx_light_dir_normalize(gX_F32v3 value)
 }
 #endif
 
-static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx) {
+#ifdef GX_COMPUTE
+static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
+    gX_U64 shadowFrame)
+{
+    if (!gfx) return;
+    gX_RendererGFX_ShadeLights *shadeLights = &gfx->shadeLights;
+    //opencode: v0.5.0 — SSBO light data (GX_COMPUTE build). 7x vec4 per
+    //   light, std430 (no padding): pos+type, dir+fov, color, atten+
+    //   brightness, diff+spec. Heap order == uniform-array order, so the
+    //   per-tile mask slot maps to the same light both paths. Cookies +
+    //   point-shadow arrays stay uniform-capped at 32 (their samplers are
+    //   fixed-size arrays in the shader).
+    //opencode: NOTE — heap-indexed SSBO writes (not dense-packed): the
+    //   per-tile cluster mask addresses lights by HEAP slot, and
+    //   farPlanes/layers/cookies are heap-ordered, so a dense pack
+    //   misaligns every light after the first heap hole (editor/GLB
+    //   removal, RemoveAll + re-add) — the same hole bug fixed above
+    //   for the uniform path. Holes stay zero-filled (type 0 inert).
+    gX_F32 lightData[gX_GFX_MAX_LIGHTS_SSBO * 28] = {0};
+    gX_U32 ssboCount = shadeLights->span;
+    if (ssboCount > gX_GFX_MAX_LIGHTS_SSBO)
+        ssboCount = gX_GFX_MAX_LIGHTS_SSBO;
+    for (gX_U32 slot = 0; slot < ssboCount; slot++) {
+        if (!shadeLights->used[slot]) continue;
+        gX_RendererGFX_ShadeLight *light = &shadeLights->lights[slot];
+        gX_F32 *d = &lightData[slot * 28];
+        d[0] = light->pos.x;  d[1] = light->pos.y;  d[2] = light->pos.z;
+        d[3] = (gX_F32)light->type;
+        d[4] = light->dir.x;  d[5] = light->dir.y;  d[6] = light->dir.z;
+        d[7] = light->fov;
+        d[8]  = (gX_F32)light->color.r / 255.0f;
+        d[9]  = (gX_F32)light->color.g / 255.0f;
+        d[10] = (gX_F32)light->color.b / 255.0f;
+        d[11] = (gX_F32)light->color.a / 255.0f;
+        d[12] = light->attenConst;  d[13] = light->attenLinear;
+        d[14] = light->attenQuad;   d[15] = light->brightness;
+        d[16] = light->diffuseFactor; d[17] = light->specularFactor;
+        d[18] = (gX_F32)((light->sun ? 1 : 0) + (light->castShadows ? 2 : 0) +
+            (light->cookieEnabled ? 4 : 0));
+        d[19] = light->shadowRange;
+        //opencode: far plane for the shared point-shadow 2D array; 0 = no
+        //   cubemap -> shader skips sampling (mirrors the uniform path).
+        //   (gX_GFX_MAX_LIGHTS_SSBO * 24: 6 vec4s per light, std430)
+        d[20] = 0.0f;
+        if (gfx->state.ENABLE_POINT_SHADOWS &&
+            gX_RendererGFX_PointShadow_SlotAdmit(slot) &&
+            gX_RendererGFX_Shadow_FrameCurrent(
+                gfx->shadowState.pointFrame[slot], shadowFrame) &&
+            light->castShadows && light->hasShadowDepth)
+            d[20] = light->shadowFar;
 
-    //ai: L05 — forward shadow sampling is admitted only from this frame's
-    //    producer stamps, never from requested or allocated shadow state.
+        d[21] = 0.0f; d[22] = 0.0f; d[23] = 0.0f;
+        //opencode: cookie atlas rect (vec4) — mirrors the uniform upload;
+        //   (gX_GFX_MAX_LIGHTS_SSBO * 28: 7 vec4s per light, std430)
+        if (light->cookieEnabled) {
+            gX_Rectangle cr = gfx->common.cookieRects[slot];
+            d[24] = cr.x; d[25] = cr.y; d[26] = cr.width; d[27] = cr.height;
+        }
+    }
+    if (!gfx->clusters.lightSsbo) {
+        gfx->clusters.lightSsboCapacity = gX_GFX_MAX_LIGHTS_SSBO * 28 * 4;
+        gfx->clusters.lightSsbo = rlLoadShaderBuffer(
+            gfx->clusters.lightSsboCapacity, NULL, RL_DYNAMIC_COPY);
+    }
+    rlUpdateShaderBuffer(gfx->clusters.lightSsbo, lightData,
+        ssboCount * 28 * 4, 0);
+    rlBindShaderBuffer(gfx->clusters.lightSsbo, 0);
+}
+#endif
+
+//ai: GX-I215 — publish every world-shadow uniform from current producer
+//    stamps. Called after shadow production so reflection/cubemap captures
+//    see the same admitted sun/CSM/point-shadow state as the main opaque pass.
+static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
+    gX_RendererGFX *gfx, const gX_I8 *stage)
+{
+    if (!shader || !gfx || shader->shader.id == 0) return;
     const gX_U64 shadowFrame = maindata.frameCount;
     const gX_I1 sunShadowCurrent = gX_RendererGFX_Shadow_FrameCurrent(
         gfx->shadowState.sunFrame, shadowFrame);
     const gX_I32 sunShadowCascades = sunShadowCurrent
         ? gfx->shadowState.sunCascades : 0;
+    gX_RendererGFX_ShaderLocs *l = &shader->locations;
+
+    gX_RHI_Shader_Use(shader->shader.id);
+    //opencode: Step-3-bis — never bind an array through the 2D-forcing
+    //   raylib path: during the CSM cascade loop sun.camera.map is aliased
+    //   to the array wrapper (draw.c), so depth.id is the 2D-array texture
+    //   and this bind raised GL_INVALID_OPERATION "target mismatch" once
+    //   per frame on every driver (the array is sampled via
+    //   csmShadowMapArray; the 2D shadowMap sampler keeps its cascade-0
+    //   binding, which depth draws never sample anyway).
+    if (gfx->sun.camera.map && gfx->sun.camera.map->depth.id > 0
+        && gX_RHI_Tex_GetTarget(gfx->sun.camera.map->depth.id)
+            != gX_RHI_TEXTURE_2D_ARRAY) {
+        gX_Shader_SetValue_TextureSlot(shader->shader, l->shadowMapLoc,
+            gfx->sun.camera.map->depth, gX_GFX_TEXUNIT_SHADOW);
+    }
+    //opencode: CSM — single sampler2DArray at dedicated unit. Bound via the
+    //   target-aware RHI path; the unit upload is unconditional so the
+    //   sampler is valid before deferred CSM init (arrayTexId==0).
+    if (l->csmShadowMapArrayLoc >= 0) {
+        if (gfx->csm.arrayTexId > 0) {
+            gX_RHI_Tex_BindOnUnit(gfx->csm.arrayTexId,
+                gX_GFX_TEXUNIT_CSM_ARRAY);
+        }
+        gX_RHI_Shader_Use(shader->shader.id);
+        gX_RHI_UniformInt(l->csmShadowMapArrayLoc, gX_GFX_TEXUNIT_CSM_ARRAY);
+    }
+    if (l->csmVPLoc >= 0) {
+        gX_Shader_SetValue_Matrix(shader->shader, l->csmVPLoc,
+            gfx->shadowState.sunVP[0]);
+        for (gX_I32 ci = 1; ci < sunShadowCascades && ci < 4; ci++) {
+            gX_Shader_SetValue_Matrix(shader->shader, l->csmVPLoc + ci,
+                gfx->shadowState.sunVP[ci]);
+        }
+    }
+    if (l->csmSplitsLoc >= 0) {
+        gX_F32v3 splits = {gfx->csm.splits[0], gfx->csm.splits[1],
+            gfx->csm.splits[2]};
+        gX_Shader_SetValue_V3(shader->shader, l->csmSplitsLoc, splits);
+    }
+    if (l->csmBlendScaleLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->csmBlendScaleLoc,
+            gfx->csm.blendScale);
+    gX_Shader_SetValue_Int(shader->shader, l->cascadeCountLoc,
+        sunShadowCascades);
+    //opencode: matLightSpace drives fs_in.lightspaceFragPosition, which the
+    //   shader uses for cascade 0 (shadowMap). In CSM mode that must be
+    //   cascade 0's VP, not the full-scene VP.
+    if (l->lightSpaceLoc >= 0)
+        gX_Shader_SetValue_Matrix(shader->shader, l->lightSpaceLoc,
+            sunShadowCurrent ? gfx->shadowState.sunVP[0]
+                             : gfx->sun.camera.viewProjection);
+    gX_Shader_SetValue_Int(shader->shader, l->enableShadowsLoc,
+        (gfx->state.ENABLE_SHADOWS && sunShadowCurrent) ? 1 : 0);
+    if (l->shadowBiasMaxLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->shadowBiasMaxLoc,
+            gfx->state.shadowBiasMax);
+    if (l->shadowBiasMinLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->shadowBiasMinLoc,
+            gfx->state.shadowBiasMin);
+    if (l->shadowDiffuseBiasLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->shadowDiffuseBiasLoc,
+            gfx->state.shadowDiffuseBias);
+    if (l->shadowSpecularBiasLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->shadowSpecularBiasLoc,
+            gfx->state.shadowSpecularBias);
+    if (l->pbrShadowAmbientLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->pbrShadowAmbientLoc,
+            gfx->state.pbrShadowAmbient);
+    if (l->pointShadowBiasLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->pointShadowBiasLoc,
+            gfx->state.pointShadowBias);
+    if (l->pointShadowExtraLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->pointShadowExtraLoc,
+            gfx->state.pointShadowExtra);
+    if (l->pointShadowMinBiasLoc >= 0)
+        gX_Shader_SetValue_Float(shader->shader, l->pointShadowMinBiasLoc,
+            gfx->state.pointShadowMinBias);
+
+    {
+        gX_RendererGFX_Light *lightPtrs = gfx->lights.data;
+        if (l->pointShadowMapsLoc >= 0) {
+            gX_U32 arrayId = gfx->common.pointShadowArray;
+            if (arrayId == 0) {
+                //opencode: Phase 1b — lazy point-shadow storage: the full
+                //   384-layer array (~400 MB) is created only for a real
+                //   shadow-casting point light; otherwise a tiny placeholder
+                //   keeps the sampler valid (farPlanes stay 0 -> never sampled).
+                gX_I1 needArray = 0;
+                GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, pl) {
+                    if (!needArray && pl->castShadows && !pl->sun)
+                        needArray = 1;
+                }
+                if (needArray) gX_RendererGFX_PointShadow_InitArray(gfx);
+                else gX_RendererGFX_PointShadow_InitPlaceholder(gfx);
+                arrayId = gfx->common.pointShadowArray;
+            }
+            //opencode: target-aware RHI bind for the 2D array.
+            if (arrayId > 0) {
+                gX_RHI_Tex_BindOnUnit(arrayId, gX_GFX_TEXUNIT_POINT_SHADOW);
+                gX_RHI_Shader_Use(shader->shader.id);
+                gX_RHI_UniformInt(l->pointShadowMapsLoc,
+                    gX_GFX_TEXUNIT_POINT_SHADOW);
+            }
+        }
+        for (gX_U32 li = 0; li < gX_GFX_MAX_LIGHTS; li++) {
+            gX_F32 farPlane = 0.0f;
+            if (gfx->state.ENABLE_POINT_SHADOWS &&
+                li < gfx->lights.amount &&
+                gfx->lights.meta[li].USED &&
+                gX_RendererGFX_PointShadow_SlotAdmit(li) &&
+                gX_RendererGFX_Shadow_FrameCurrent(
+                    gfx->shadowState.pointFrame[li], shadowFrame) &&
+                lightPtrs[li].castShadows &&
+                lightPtrs[li].shadowDepth.id > 0) {
+                farPlane = lightPtrs[li].shadowFar;
+            }
+            if (l->pointShadowFarPlanesLoc >= 0) {
+                gX_Shader_SetValue_Float(shader->shader,
+                    l->pointShadowFarPlanesLoc + (gX_I32)li, farPlane);
+            }
+            //opencode: per-light shadow range — 0 = unlimited, >0 = max distance
+            if (l->pointShadowRangesLoc >= 0) {
+                gX_F32 rangeVal = 0.0f;
+                if (li < gfx->lights.amount &&
+                    gfx->lights.meta[li].USED && lightPtrs[li].castShadows) {
+                    rangeVal = lightPtrs[li].shadowRange;
+                }
+                gX_Shader_SetValue_Float(shader->shader,
+                    l->pointShadowRangesLoc + (gX_I32)li, rangeVal);
+            }
+        }
+    }
+
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_T_SHADOW_UNIFORM_TRACE")
+        && shader->shader.id == gfx->shader.shader.id) {
+        gX_I32 enableRead = -1;
+        gX_I32 cascadesRead = -1;
+        gX_F32 nearRead = 0.0f;
+        gX_F32 farRead = 0.0f;
+        gX_F32 splitsRead[3] = {0.0f, 0.0f, 0.0f};
+        gX_F32 far0Read = 0.0f;
+        gX_F32 range0Read = 0.0f;
+        gX_F32 vp0Read[16] = {0};
+        gX_F32 vp1Read[16] = {0};
+        if (l->enableShadowsLoc >= 0)
+            gX_RHI_GetUniformiv(shader->shader.id, l->enableShadowsLoc, 1,
+                &enableRead);
+        if (l->cascadeCountLoc >= 0)
+            gX_RHI_GetUniformiv(shader->shader.id, l->cascadeCountLoc, 1,
+                &cascadesRead);
+        if (l->nearPlaneLoc >= 0)
+            gX_RHI_GetUniformfv(shader->shader.id, l->nearPlaneLoc, 1,
+                &nearRead);
+        if (l->farPlaneLoc >= 0)
+            gX_RHI_GetUniformfv(shader->shader.id, l->farPlaneLoc, 1,
+                &farRead);
+        if (l->csmSplitsLoc >= 0)
+            gX_RHI_GetUniformfv(shader->shader.id, l->csmSplitsLoc, 3,
+                splitsRead);
+        if (l->pointShadowFarPlanesLoc >= 0)
+            gX_RHI_GetUniformfv(shader->shader.id, l->pointShadowFarPlanesLoc,
+                1, &far0Read);
+        if (l->pointShadowRangesLoc >= 0)
+            gX_RHI_GetUniformfv(shader->shader.id, l->pointShadowRangesLoc,
+                1, &range0Read);
+        if (l->csmVPLoc >= 0) {
+            gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc, 16, vp0Read);
+            gX_RHI_GetUniformfv(shader->shader.id, l->csmVPLoc + 1, 16,
+                vp1Read);
+        }
+        gX_U32 pointCurrent = 0;
+        for (gX_U32 pi = 0; pi < gX_GFX_MAX_LIGHTS; pi++)
+            if (gX_RendererGFX_Shadow_FrameCurrent(
+                    gfx->shadowState.pointFrame[pi], shadowFrame))
+                pointCurrent++;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SHADOW_UNIFORMS: frame=%llu stage=%s program=%u stamps_sun=%d "
+            "stamps_cascades=%d stamps_point=%u enable=%d cascades=%d "
+            "near=%.3f far=%.3f split0=%.3f split1=%.3f split2=%.3f "
+            "pointFar0=%.3f pointRange0=%.3f vp0m0=%.5f vp1m0=%.5f",
+            (unsigned long long)shadowFrame, stage ? stage : (const gX_I8 *)"?",
+            shader->shader.id, sunShadowCurrent ? 1 : 0, sunShadowCascades,
+            pointCurrent, enableRead, cascadesRead, nearRead, farRead,
+            splitsRead[0], splitsRead[1], splitsRead[2], far0Read, range0Read,
+            vp0Read[0], vp1Read[0]);
+    }
+#endif
+#ifdef GX_COMPUTE
+    if (stage && strcmp((const char *)stage, "setvalues") != 0
+        && shader->shader.id == gfx->shader.shader.id
+        && l->lightsAmountLoc >= 0)
+        gfx_upload_compute_light_ssbo(gfx, shadowFrame);
+#endif
+}
+
+gX_I0 gX_RendererGFX_Shader_UploadWorldShadows(
+    gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx)
+{
+    gfx_upload_world_shadows(shader, gfx, (const gX_I8 *)"post-shadow");
+}
+
+static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx) {
+
+    //ai: L05 — forward shadow sampling is admitted only from this frame's
+    //    producer stamps, never from requested or allocated shadow state.
+    const gX_U64 shadowFrame = maindata.frameCount;
 
     //opencode: UBO upload was abandoned — the shader uses individual uniforms instead
     //   (preprocessor injects STANDARD_UNIFORM_TEXT, not a std140 UBO block).
@@ -1033,17 +1314,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //   RHI uniform calls in the lights block target the previously-active effect
     //   program and spam "uniform not found" per frame.
     gX_RHI_Shader_Use(shader->shader.id);
-    //opencode: Step-3-bis — never bind an array through the 2D-forcing
-    //   raylib path: during the CSM cascade loop sun.camera.map is aliased
-    //   to the array wrapper (draw.c), so depth.id is the 2D-array texture
-    //   and this bind raised GL_INVALID_OPERATION "target mismatch" once
-    //   per frame on every driver (the array is sampled via
-    //   csmShadowMapArray; the 2D shadowMap sampler keeps its cascade-0
-    //   binding, which depth draws never sample anyway).
-    if (gfx->sun.camera.map && gfx->sun.camera.map->depth.id > 0
-        && gX_RHI_Tex_GetTarget(gfx->sun.camera.map->depth.id) != gX_RHI_TEXTURE_2D_ARRAY) {
-        gX_Shader_SetValue_TextureSlot(shader->shader, shader->locations.shadowMapLoc, gfx->sun.camera.map->depth, gX_GFX_TEXUNIT_SHADOW);
-    }
+    gfx_upload_world_shadows(shader, gfx, (const gX_I8 *)"setvalues");
 
     //opencode: cubeMap — sky environment cubemap for legacy env/reflection
     //   sampling in standard.frag. Was never bound: the sampler uniform stayed
@@ -1062,50 +1333,6 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
                 gX_Shader_SetValue_CubemapSlot(shader->shader, shader->locations.cubeMapBLoc, envCube, gX_GFX_TEXUNIT_SKYBOX);
         }
     }
-    
-    //opencode: CSM uniforms — cascade shadow maps + matrices (up to 4 cascades)
-    //   shadowMap stays bound to map0 (cascade 0); the shader samples the array
-    //   layers for cascades 1..N-1, selected by view depth against csmSplits.
-    //opencode: CSM — single sampler2DArray at dedicated unit. Bound via
-    //   the target-aware RHI path: the rl TextureSlot bind forces
-    //   GL_TEXTURE_2D, which rejects the array (GL_INVALID_OPERATION
-    //   "target mismatch" ~700x/run, sampler reads black = no CSM).
-    //   The unit upload is UNCONDITIONAL: before deferred CSM init
-    //   (arrayTexId==0, frame 1) the sampler would sit at default unit
-    //   0 alongside albedoMap — cross-type collision (2DARRAY vs 2D)
-    //   fails program validation and strict drivers skip the draw.
-    //   Parked on its dedicated unit it validates; sampling black is
-    //   gated by cascade state anyway.
-    if (shader->locations.csmShadowMapArrayLoc >= 0) {
-        if (gfx->csm.arrayTexId > 0) {
-            gX_RHI_Tex_BindOnUnit(gfx->csm.arrayTexId, gX_GFX_TEXUNIT_CSM_ARRAY);
-        }
-        gX_RHI_Shader_Use(shader->shader.id);
-        gX_RHI_UniformInt(shader->locations.csmShadowMapArrayLoc, gX_GFX_TEXUNIT_CSM_ARRAY);
-    }
-    //opencode: CSM VP matrices + split distances + cascade count
-    if (shader->locations.csmVPLoc >= 0) {
-        gX_Shader_SetValue_Matrix(shader->shader, shader->locations.csmVPLoc, gfx->shadowState.sunVP[0]);
-        for (gX_I32 ci = 1; ci < sunShadowCascades && ci < 4; ci++) {
-            gX_I32 vpLoc = shader->locations.csmVPLoc + ci;
-            gX_Shader_SetValue_Matrix(shader->shader, vpLoc, gfx->shadowState.sunVP[ci]);
-        }
-    }
-    if (shader->locations.csmSplitsLoc >= 0) {
-        gX_F32v3 splits = {gfx->csm.splits[0], gfx->csm.splits[1], gfx->csm.splits[2]};
-        gX_Shader_SetValue_V3(shader->shader, shader->locations.csmSplitsLoc, splits);
-    }
-    if (shader->locations.csmBlendScaleLoc >= 0)
-        gX_Shader_SetValue_Float(shader->shader, shader->locations.csmBlendScaleLoc, gfx->csm.blendScale);
-    gX_Shader_SetValue_Int(shader->shader, shader->locations.cascadeCountLoc, sunShadowCascades);
-    
-    //opencode: matLightSpace drives fs_in.lightspaceFragPosition, which the
-    //   shader uses for cascade 0 (shadowMap). In CSM mode that must be
-    //   cascade 0's VP, not the full-scene VP.
-    if (shader->locations.lightSpaceLoc >= 0)
-        gX_Shader_SetValue_Matrix(shader->shader, shader->locations.lightSpaceLoc,
-            sunShadowCurrent ? gfx->shadowState.sunVP[0]
-                             : gfx->sun.camera.viewProjection);
     
     //opencode: cascade selection linearizes MAIN-view depth, so these must
     //   be the main camera planes (0.1/1000) — the old sun-camera values
@@ -1162,71 +1389,6 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             gX_RHI_UniformInt(shader->locations.hasFogLutLoc, 1);
     } else if (shader->locations.hasFogLutLoc >= 0) {
         gX_RHI_UniformInt(shader->locations.hasFogLutLoc, 0);
-    }
-
-    {
-        gX_RendererGFX_Light *lightPtrs = gfx->lights.data;
-        //opencode: bind the shared point shadow 2D array (layer = light*6+face).
-        //   Always bound — the driver validates sampler/texture combos at draw
-        //   time; an unbound sampler2DArray at unit 0 (2D material textures)
-        //   would reject the draw ("program texture usage" — black scene).
-        //   farPlanes stay gated (0 = no sampling), so it's inert when off.
-        if (shader->locations.pointShadowMapsLoc >= 0) {
-            gX_U32 arrayId = gfx->common.pointShadowArray;
-            if (arrayId == 0) {
-                //opencode: Phase 1b — lazy point-shadow storage: the full
-                //   384-layer array (~400 MB) is created only for a real
-                //   shadow-casting point light (same predicate as
-                //   Light_Update); otherwise a tiny placeholder keeps the
-                //   sampler valid (farPlanes stay 0 → never sampled).
-                gX_I1 needArray = 0;
-                GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, pl) {
-                    //opencode: no break — GX_HEAP_FOREACH break only skips
-                    //   to the next entry; the flag guards instead.
-                    if (!needArray && pl->castShadows && !pl->sun) needArray = 1;
-                }
-                if (needArray) gX_RendererGFX_PointShadow_InitArray(gfx);
-                else gX_RendererGFX_PointShadow_InitPlaceholder(gfx);
-                arrayId = gfx->common.pointShadowArray;
-            }
-            //opencode: target-aware RHI bind — the rl TextureSlot bind forces
-            //   GL_TEXTURE_2D, which rejects the 2D_ARRAY (GL_INVALID_OPERATION
-            //   "target mismatch" ~350x/run, sampler reads black). Same class
-            //   as the CSM array + env-cubemap material fixes.
-            if (arrayId > 0) {
-                gX_RHI_Tex_BindOnUnit(arrayId, gX_GFX_TEXUNIT_POINT_SHADOW);
-                gX_RHI_Shader_Use(shader->shader.id);
-                gX_RHI_UniformInt(shader->locations.pointShadowMapsLoc, gX_GFX_TEXUNIT_POINT_SHADOW);
-            }
-        }
-        for (gX_U32 li = 0; li < gX_GFX_MAX_LIGHTS; li++) {
-            gX_F32 farPlane = 0.0f;
-            if (gfx->state.ENABLE_POINT_SHADOWS &&
-                li < gfx->lights.amount &&
-                gfx->lights.meta[li].USED &&
-                gX_RendererGFX_PointShadow_SlotAdmit(li) &&
-                gX_RendererGFX_Shadow_FrameCurrent(
-                    gfx->shadowState.pointFrame[li], shadowFrame) &&
-                lightPtrs[li].castShadows &&
-                lightPtrs[li].shadowDepth.id > 0) {
-                farPlane = lightPtrs[li].shadowFar;
-            }
-            if (shader->locations.pointShadowFarPlanesLoc >= 0) {
-                gX_Shader_SetValue_Float(shader->shader,
-                    shader->locations.pointShadowFarPlanesLoc + (gX_I32)li, farPlane);
-            }
-
-            //opencode: per-light shadow range — 0 = unlimited, >0 = max distance for shadows
-            if (shader->locations.pointShadowRangesLoc >= 0) {
-                gX_F32 rangeVal = 0.0f;
-                if (li < gfx->lights.amount &&
-                    gfx->lights.meta[li].USED && lightPtrs[li].castShadows) {
-                    rangeVal = lightPtrs[li].shadowRange;
-                }
-                gX_Shader_SetValue_Float(shader->shader,
-                    shader->locations.pointShadowRangesLoc + (gX_I32)li, rangeVal);
-            }
-        }
     }
 
     //opencode: sun.dir is direction light TRAVELS; shader expects direction TO light
@@ -1295,8 +1457,6 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
 
     gX_Shader_SetValue_Int(shader->shader,shader->locations.enableFogLoc,
         gX_RendererGFX_Feature_FogEnabled(gfx));
-    gX_Shader_SetValue_Int(shader->shader,shader->locations.enableShadowsLoc,
-        (gfx->state.ENABLE_SHADOWS && sunShadowCurrent) ? 1 : 0);
     gX_Shader_SetValue_Int(shader->shader,shader->locations.enableReflectionsLoc,   gfx->state.ENABLE_REFLECTIONS);
     if (shader->locations.reflectionSourceLoc >= 0)
         gX_Shader_SetValue_Int(shader->shader,
@@ -1408,16 +1568,6 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //opencode: configurable shader tuning constant uploads
     {
         gX_RendererGFX_ShaderLocs *l = &shader->locations;
-        if (l->shadowBiasMaxLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->shadowBiasMaxLoc, gfx->state.shadowBiasMax);
-        if (l->shadowBiasMinLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->shadowBiasMinLoc, gfx->state.shadowBiasMin);
-        if (l->shadowDiffuseBiasLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->shadowDiffuseBiasLoc, gfx->state.shadowDiffuseBias);
-        if (l->shadowSpecularBiasLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->shadowSpecularBiasLoc, gfx->state.shadowSpecularBias);
-        if (l->pbrShadowAmbientLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->pbrShadowAmbientLoc, gfx->state.pbrShadowAmbient);
         if (l->parallaxMinLayersLoc >= 0)
             gX_Shader_SetValue_Float(shader->shader, l->parallaxMinLayersLoc, gfx->state.parallaxMinLayers);
         if (l->parallaxMaxLayersLoc >= 0)
@@ -1428,12 +1578,6 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             gX_Shader_SetValue_Float(shader->shader, l->parallaxShadowOffsetLoc, gfx->state.parallaxShadowOffset);
         if (l->parallaxShadowStepsLoc >= 0)
             gX_Shader_SetValue_Float(shader->shader, l->parallaxShadowStepsLoc, gfx->state.parallaxShadowSteps);
-        if (l->pointShadowBiasLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->pointShadowBiasLoc, gfx->state.pointShadowBias);
-        if (l->pointShadowExtraLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->pointShadowExtraLoc, gfx->state.pointShadowExtra);
-        if (l->pointShadowMinBiasLoc >= 0)
-            gX_Shader_SetValue_Float(shader->shader, l->pointShadowMinBiasLoc, gfx->state.pointShadowMinBias);
         if (l->tangentLengthThresholdLoc >= 0)
             gX_Shader_SetValue_Float(shader->shader, l->tangentLengthThresholdLoc, gfx->state.tangentLengthThreshold);
         if (l->normalYThresholdLoc >= 0)
@@ -1563,66 +1707,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //opencode: upload per-light uniforms — skip if shader has no lights array
     if (shader->locations.lightsAmountLoc >= 0) {
 #ifdef GX_COMPUTE
-        //opencode: v0.5.0 — SSBO light data (GX_COMPUTE build). 7x vec4 per
-        //   light, std430 (no padding): pos+type, dir+fov, color, atten+
-        //   brightness, diff+spec. Heap order == uniform-array order, so the
-        //   per-tile mask slot maps to the same light both paths. Cookies +
-        //   point-shadow arrays stay uniform-capped at 32 (their samplers are
-        //   fixed-size arrays in the shader).
-        //opencode: NOTE — heap-indexed SSBO writes (not dense-packed): the
-        //   per-tile cluster mask addresses lights by HEAP slot, and
-        //   farPlanes/layers/cookies are heap-ordered, so a dense pack
-        //   misaligns every light after the first heap hole (editor/GLB
-        //   removal, RemoveAll + re-add) — the same hole bug fixed above
-        //   for the uniform path. Holes stay zero-filled (type 0 inert).
-        gX_F32 lightData[gX_GFX_MAX_LIGHTS_SSBO * 28] = {0};
-        gX_U32 ssboCount = shadeLights->span;
-        if (ssboCount > gX_GFX_MAX_LIGHTS_SSBO)
-            ssboCount = gX_GFX_MAX_LIGHTS_SSBO;
-        for (gX_U32 slot = 0; slot < ssboCount; slot++) {
-            if (!shadeLights->used[slot]) continue;
-            gX_RendererGFX_ShadeLight *light = &shadeLights->lights[slot];
-            gX_F32 *d = &lightData[slot * 28];
-            d[0] = light->pos.x;  d[1] = light->pos.y;  d[2] = light->pos.z;
-            d[3] = (gX_F32)light->type;
-            d[4] = light->dir.x;  d[5] = light->dir.y;  d[6] = light->dir.z;
-            d[7] = light->fov;
-            d[8]  = (gX_F32)light->color.r / 255.0f;
-            d[9]  = (gX_F32)light->color.g / 255.0f;
-            d[10] = (gX_F32)light->color.b / 255.0f;
-            d[11] = (gX_F32)light->color.a / 255.0f;
-            d[12] = light->attenConst;  d[13] = light->attenLinear;
-            d[14] = light->attenQuad;   d[15] = light->brightness;
-            d[16] = light->diffuseFactor; d[17] = light->specularFactor;
-            d[18] = (gX_F32)((light->sun ? 1 : 0) + (light->castShadows ? 2 : 0) +
-                (light->cookieEnabled ? 4 : 0));
-            d[19] = light->shadowRange;
-            //opencode: far plane for the shared point-shadow 2D array; 0 = no
-            //   cubemap -> shader skips sampling (mirrors the uniform path).
-            //   (gX_GFX_MAX_LIGHTS_SSBO * 24: 6 vec4s per light, std430)
-            d[20] = 0.0f;
-            if (gfx->state.ENABLE_POINT_SHADOWS &&
-                gX_RendererGFX_PointShadow_SlotAdmit(slot) &&
-                gX_RendererGFX_Shadow_FrameCurrent(
-                    gfx->shadowState.pointFrame[slot], shadowFrame) &&
-                light->castShadows && light->hasShadowDepth)
-                d[20] = light->shadowFar;
-
-            d[21] = 0.0f; d[22] = 0.0f; d[23] = 0.0f;
-            //opencode: cookie atlas rect (vec4) — mirrors the uniform upload;
-            //   (gX_GFX_MAX_LIGHTS_SSBO * 28: 7 vec4s per light, std430)
-            if (light->cookieEnabled) {
-                gX_Rectangle cr = gfx->common.cookieRects[slot];
-                d[24] = cr.x; d[25] = cr.y; d[26] = cr.width; d[27] = cr.height;
-            }
-        }
-        if (!gfx->clusters.lightSsbo) {
-            gfx->clusters.lightSsboCapacity = gX_GFX_MAX_LIGHTS_SSBO * 28 * 4;
-            gfx->clusters.lightSsbo = rlLoadShaderBuffer(
-                gfx->clusters.lightSsboCapacity, NULL, RL_DYNAMIC_COPY);
-        }
-        rlUpdateShaderBuffer(gfx->clusters.lightSsbo, lightData, ssboCount * 28 * 4, 0);
-        rlBindShaderBuffer(gfx->clusters.lightSsbo, 0);
+        gfx_upload_compute_light_ssbo(gfx, shadowFrame);
 #else
         gX_I32 types[gX_GFX_MAX_LIGHTS] = {0};
         gX_F32 fovs[gX_GFX_MAX_LIGHTS] = {0};

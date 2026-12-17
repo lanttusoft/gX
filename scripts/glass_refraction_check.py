@@ -8,6 +8,7 @@ import argparse
 import copy
 import json
 from pathlib import Path
+import re
 import struct
 
 import numpy as np
@@ -70,6 +71,15 @@ def source_checks():
         raise RuntimeError('Refraction copy no longer checks blit acceptance')
     if 'if (blitOk)' not in copy_block or 'refractionReady = true;' not in copy_block:
         raise RuntimeError('Refraction readiness is not gated by blit acceptance')
+    if 'GX_T_TRANSPARENT_DEPTH_TRACE' not in draw or \
+            'TRANSPARENT_DEPTH:' not in draw:
+        raise RuntimeError('Transparent depth trace witness is missing')
+    if 'repairBlend' not in model or 'modelBlend' not in model:
+        raise RuntimeError('Repair pass no longer owns blend policy')
+    if 'TRANSPARENT_REPAIR_STATE:' not in model:
+        raise RuntimeError('Repair blend state trace is missing')
+    if 'GX_T_TRANSPARENT_DEPTH_TRACE' not in model:
+        raise RuntimeError('Repair blend state trace is not opt-in')
 
 
 def native(out):
@@ -157,6 +167,88 @@ def blit_trace(run, tag, preset, index, extra, binary):
     return log
 
 
+#ai: GX-I215 — transparent/repair/decal depth write and repair blend policy.
+DEPTH_TRACE_RE = re.compile(
+    r'TRANSPARENT_DEPTH: frame=(\d+) stage=(\S+) hash=([0-9a-f]+) '
+    r'nonfar=(\d+) objects=(\d+)')
+REPAIR_TRACE_RE = re.compile(
+    r'TRANSPARENT_REPAIR_STATE: frame=(\d+) path=(\S+) mesh=(\d+) '
+    r'blend=(\d) depthWrite=(\d)')
+DEPTH_STAGES = ('beauty_before', 'beauty_after', 'repair_before',
+                'repair_after', 'decals_before', 'decals_after')
+
+
+def transparent_depth_trace(run, preset, index, binary):
+    arms = (
+        ('blend_off', False, 1.0),
+        ('opacity_one', True, 1.0),
+        ('opacity_half', True, 0.5),
+    )
+    metrics = {}
+    for tag, blending, opacity in arms:
+        variant = copy.deepcopy(preset)
+        variant['models'][index]['params'].update(
+            enableBlending=blending, blendOpacity=opacity,
+            enableRefraction=True, refractiveIndex=1.5)
+        variant['state']['ENABLE_DECALS'] = True
+        variant['decals'] = [{
+            'pos': [0.0, 0.0, -1.53], 'normal': [0.0, 0.0, -1.0],
+            'size': 0.9, 'rotation': 0.0, 'textureIndex': -1,
+            'alpha': 0.8, 'snowLayer': False, 'expireTime': -1.0,
+        }]
+        source = run / f'depth_{tag}.json'
+        source.write_text(json.dumps(variant))
+        hooks = {
+            'GX_FIXED_DT': '0.0166666667',
+            'GX_GFX_PRESET_LOAD': str(source),
+            'GX_T_TRANSPARENT_DEPTH_TRACE': '1',
+            'GX_T_TRANSPARENT_DEPTH_FRAME': '13',
+            'GX_T_REFRACTION_TRACE': '1',
+        }
+        result = audit.run_scene(
+            '--gfx', audit.scene_env(hooks, clean=True), binary=binary,
+            width=800, height=600, fps=None, frames=14, shot_frame=None,
+            timeout=180, check=True, extra_args=('--gfx-editor',))
+        log = audit.strip_ansi(result.stdout or '')
+        (run / f'depth_{tag}.log').write_text(log)
+        if 'REFRACTION_BG: frame=13 accepted=1' not in log:
+            raise RuntimeError(f'{tag}: refraction pre-copy was not accepted')
+        stages = {}
+        for frame, stage, digest, nonfar, objects in \
+                DEPTH_TRACE_RE.findall(log):
+            if int(frame) != 13:
+                continue
+            if stage in stages:
+                raise RuntimeError(f'{tag}: duplicate depth stage {stage}')
+            stages[stage] = {
+                'hash': digest, 'nonfar': int(nonfar),
+                'objects': int(objects),
+            }
+        if set(stages) != set(DEPTH_STAGES):
+            raise RuntimeError(f'{tag}: incomplete depth trace {sorted(stages)}')
+        if len({item['hash'] for item in stages.values()}) != 1:
+            raise RuntimeError(
+                f'{tag}: transparent/repair/decal wrote scene depth '
+                f'({stages})')
+        if any(item['nonfar'] < 1000 for item in stages.values()):
+            raise RuntimeError(f'{tag}: baseline depth is empty ({stages})')
+        if stages['decals_after']['objects'] < 1:
+            raise RuntimeError(f'{tag}: decal did not draw')
+        repair = [(path, blend, depth) for frame, path, mesh, blend, depth in
+                  REPAIR_TRACE_RE.findall(log) if int(frame) == 13]
+        if not repair or any(blend != '1' or depth != '0'
+                             for _, blend, depth in repair):
+            raise RuntimeError(
+                f'{tag}: repair blend/depth policy wrong ({repair})')
+        metrics[tag] = {
+            'hash': stages['beauty_before']['hash'],
+            'nonfar': stages['beauty_before']['nonfar'],
+            'repair_draws': len(repair),
+        }
+    (run / 'depth_report.json').write_text(json.dumps(metrics, indent=2) + '\n')
+    return metrics
+
+
 def refraction_blit_controls(run, preset, index, binary):
     accepted = blit_trace(run, 'blit_accept', preset, index, {}, binary)
     if 'REFRACTION_BG:' not in accepted or 'accepted=1' not in accepted:
@@ -178,6 +270,7 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
     else:
         preset, index = fixture()
     refraction_blit_controls(run, preset, index, binary)
+    transparent_depth_trace(run, preset, index, binary)
     metrics = {}
     failures = []
     fresh_controls = {}
@@ -207,7 +300,7 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
     (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
     if failures:
         raise RuntimeError('HDR freshness/effect bound failed for '+str(failures)+'; all case metrics retained at '+str(run))
-    print('GLASS_REFRACTION_CHECK: PASS native routing, immediate/settled full-opacity HDR freshness and refraction-effect controls')
+    print('GLASS_REFRACTION_CHECK: PASS native routing, immediate/settled full-opacity HDR freshness, transparent/repair/decal depth policy and refraction-effect controls')
 
 
 def checks(out, binary, preset_path=None, keep_ao=False, keep=False):
