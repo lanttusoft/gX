@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 import audit_common as audit
+from glb_material_maps_check import fix_contract_check
 
 
 ROOT = audit.ROOT
@@ -275,6 +276,7 @@ def main():
         raise RuntimeError("detailNormalMix=0 did not isolate the base normal")
     if mix1_delta[0] != 0.0 or mix1_delta[1] != 0.0:
         raise RuntimeError("detailNormalMix=1 did not match the detail layer")
+    fix_contract_check(audit.BIN, OUT / "model_material_contract")
     print("MATERIAL-MAPS: PASS")
 
 

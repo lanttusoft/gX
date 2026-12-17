@@ -32,6 +32,17 @@ class MaterialSchemaContract(unittest.TestCase):
             "gX_materialOverrideFields, GX_MATERIAL_OVERRIDE_FIELD_COUNT",
             MODEL)
 
+    def test_override_map_assignment_reenables_the_authored_gate(self):
+        editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        start = editor.index("static gX_I1 gfx_material_override_map_assign")
+        end = editor.index("static gX_I0 gfx_asset_browser_open_material_map", start)
+        body = editor[start:end]
+        resolve = body.index("gX_RendererGFX_Model_MaterialOverridesResolve(model)")
+        mark = body.index("gfx_model_map_mark_present(model", resolve)
+        self.assertGreater(mark, resolve)
+        self.assertIn("entry->emissiveMapID : entry->albedoMapID", body)
+        self.assertIn("gX_MATERIAL_MAP_EMISSION : gX_MATERIAL_MAP_ALBEDO", body)
+
     def test_both_loaders_keep_their_own_parent_policy(self):
         self.assertIn(
             'GX_SCHEMA_ARRAY_OBJECT("materials"', MODEL)

@@ -127,13 +127,17 @@ MESH_MAP_FLAG_PATTERNS = (
         r"model->params\.effectiveEmissiveMap\s*\[\s*meshIndex\s*\]\s*;\s*\}"),
      "apply the effective emissive override before presence testing"),
     ("presence", re.compile(
-        r"if\s*\(\s*texture\.id\s*>\s*0\s*\)\s*"
+        r"if\s*\(\s*texture\.id\s*>\s*0\s*&&\s*"
+        r"texture\.id\s*!=\s*defaultTexture\s*\)\s*"
         r"mapFlags\s*\|=\s*1\s*<<\s*mapIndex\s*;"),
-     "mark a map present only when its selected texture ID is valid"),
+     "mark a map present only when its selected texture ID is valid and not the default texture"),
     ("fallback", re.compile(
         r"if\s*\(\s*texture\.id\s*==\s*0\s*\)\s*"
-        r"texture\.id\s*=\s*gX_RHI_Tex_GetDefault\s*\(\s*\)\s*;"),
+        r"texture\.id\s*=\s*defaultTexture\s*;"),
      "bind the white fallback only after map presence is determined"),
+    ("authored_mask", re.compile(
+        r"mapFlags\s*&=\s*enabledFlags\s*;"),
+     "mask present maps with the authored has*Map toggles"),
     ("cache_guard", re.compile(
         r"if\s*\(\s*boundFlags\s*&&\s*\*\s*boundFlags\s*!=\s*mapFlags\s*\)"),
      "refresh flags when the current mesh differs from the cached mesh"),
@@ -573,8 +577,8 @@ def audit_mesh_map_presence(root, findings):
         positions[name] = match.start()
     ordered = (
         "reset", "texture", "mesh", "injected", "albedo_override",
-        "emissive_override", "presence", "fallback", "cache_guard",
-        "upload", "cache_update",
+        "emissive_override", "presence", "fallback", "authored_mask",
+        "cache_guard", "upload", "cache_update",
     )
     for before, after in zip(ordered, ordered[1:]):
         if before in positions and after in positions and positions[before] >= positions[after]:

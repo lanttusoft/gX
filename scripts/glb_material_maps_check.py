@@ -478,6 +478,242 @@ def opacity_check(binary, out, model_blending=False):
     print('GLB_OPACITY_CHECK: PASS material-table permutation invariance', metrics)
 
 
+
+#ai: model/material fixes — owned A/B assets for authored map toggles, draw-local injection and multi-material OBJ parity.
+def fix_contract_check(binary, out):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    def run_preset(name, preset, env_extra=None):
+        directory = out / name
+        directory.mkdir(parents=True, exist_ok=True)
+        source = directory / 'input.json'
+        source.write_text(json.dumps(preset))
+        dump = directory / 'hdr.bin'
+        environment = {'GX_GFX_PRESET_LOAD': str(source),
+                       'GX_FIXED_DT': '0.0166666667',
+                       'GX_T_HDRDUMP': '1', 'GX_HDRDUMP_FRAME': '29',
+                       'GX_HDRDUMP_PATH': str(dump)}
+        if env_extra:
+            environment.update(env_extra)
+        result = audit.run_scene('--gfx', audit.scene_env(environment, clean=True),
+                                 binary=binary, width=800, height=600, frames=30,
+                                 fps=None, extra_args=('--gfx-editor',), check=True)
+        (directory / 'renderer.log').write_text(
+            audit.strip_ansi(result.stdout or ''))
+        data = dump.read_bytes()
+        if data[:8] != b'GXHDR1\0\0' or struct.unpack_from('<III', data, 8) != (800, 600, 4):
+            raise RuntimeError('model/material fix HDR dump header mismatch')
+        return np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)[..., :3].copy()
+
+    def main_preset(model, params_extra=None, state_extra=None, textures=None,
+                    entry_extra=None):
+        preset = label_fixture()
+        preset['sky'].update(color=[255, 255, 255, 255], strength=1.0)
+        preset['state'].update(ENABLE_SHADOWS=False,
+            ENABLE_LIGHTING_AMBIENT=True, ENABLE_LIGHTING_DIFFUSE=True,
+            ENABLE_LIGHTING_SPECULAR=False, ENABLE_MAP_ALBEDO=True,
+            ENABLE_MAP_NORMAL=True, shaderQuality=1)
+        preset['sun'] = {'dir': [0.5, 0.3, 0.8], 'color': [255, 255, 255, 255],
+                         'brightness': 2.0, 'diffuseFactor': 1.0,
+                         'specularFactor': 0.0}
+        preset['camera'] = {'position': [0, 0, -8], 'target': [0, 0, 0],
+                            'up': [0, 1, 0], 'fovy': 45, 'projection': 0}
+        params = {'pos': [0, 0, 0], 'scale': [1, 1, 1], 'textVisible': False,
+                  'usePBR': True, 'hasAlbedoMap': True,
+                  'albedoTint': [255, 255, 255, 255],
+                  'specularColor': [255, 255, 255, 255]}
+        if params_extra:
+            params.update(params_extra)
+        entry = {'path': str(model), 'params': params}
+        if entry_extra:
+            entry.update(entry_extra)
+        preset['models'] = [entry]
+        if textures:
+            preset['textures'] = [{'path': str(path)} for path in textures]
+        if state_extra:
+            preset['state'].update(state_extra)
+        return preset
+
+    def planar_preset(source_path, source_params, sky_color=(0, 0, 0, 255),
+                      sun_dir=(0.5, 0.3, 0.8), sun_brightness=1.0):
+        preset = label_fixture()
+        preset['sky'].update(color=list(sky_color), strength=0.0)
+        preset['state'].update({
+            'ENABLE_SHADOWS': False, 'ENABLE_LIGHTING_AMBIENT': True,
+            'ENABLE_LIGHTING_DIFFUSE': True, 'ENABLE_LIGHTING_SPECULAR': False,
+            'ENABLE_MAP_ALBEDO': True, 'ENABLE_MAP_NORMAL': True,
+            'shaderQuality': 1, 'ENABLE_REFLECTIONS': False,
+            'ENABLE_PLANAR_REFLECTIONS': True, 'ENABLE_BLOOM': False,
+            'ENABLE_FXAA': False, 'ENABLE_TAA': False, 'ENABLE_SKYBOX': False,
+            'ENABLE_PROCEDURAL_SKY': False, 'ENABLE_FOG': False,
+            'ENABLE_WATER': False})
+        preset['sun'] = {'dir': list(sun_dir), 'color': [255, 255, 255, 255],
+                         'brightness': sun_brightness, 'diffuseFactor': 1.0,
+                         'specularFactor': 0.0}
+        preset['camera'] = {'position': [4, 4, 6], 'target': [0, 0.2, 0],
+                            'up': [0, 1, 0], 'fovy': 45, 'projection': 0}
+        plane = {'pos': [0, 0, 0], 'scale': [8, 0.1, 8], 'rotation': [0, 0, 0],
+                 'usePBR': True, 'metalness': 1.0, 'roughness': 0.05,
+                 'albedo': 1.0, 'albedoTint': [255, 255, 255, 255],
+                 'planarReflection': True, 'enableReflections': False,
+                 'receiveSSR': False, 'reflectionNormal': [0, 1, 0],
+                 'reflectionPlaneHeight': 0.05, 'textVisible': False,
+                 'specularColor': [255, 255, 255, 255]}
+        source = {'pos': [0, 1.2, 0], 'scale': [0.8, 0.8, 0.8],
+                  'rotation': [0, 0, 0], 'usePBR': True,
+                  'hasAlbedoMap': True, 'albedoTint': [255, 255, 255, 255],
+                  'specularColor': [0, 0, 0, 255], 'doubleSided': True,
+                  'textVisible': False}
+        source.update(source_params)
+        preset['models'] = [
+            {'path': str(audit.ROOT / 'resources/model/primitive/cube.glb'),
+             'params': plane},
+            {'path': str(source_path), 'params': source}]
+        return preset
+
+    fixture_dir = out / 'fixtures'
+    fixture_dir.mkdir(parents=True, exist_ok=True)
+    albedo_glb = fixture_dir / 'albedo.glb'
+    fixture(albedo_glb)
+    normal_glb = fixture_dir / 'normal.glb'
+    fixture(normal_glb, surface_case='normal')
+
+    #ai: authored has*Map toggles survive load and gate the draw uniforms.
+    albedo_on = run_preset('albedo_on', main_preset(albedo_glb))
+    albedo_off = run_preset('albedo_off', main_preset(albedo_glb, {'hasAlbedoMap': False}))
+    albedo_diff = np.abs(albedo_on - albedo_off)
+    albedo_changed = int((albedo_diff.max(axis=2) > 1e-5).sum())
+    if albedo_changed < 10000 or float(albedo_diff.max()) < 0.5:
+        raise RuntimeError('authored hasAlbedoMap toggle did not change rendered maps: '
+                           f'changed={albedo_changed} max={albedo_diff.max()}')
+    normal_on = run_preset('normal_on', main_preset(normal_glb, {'hasAlbedoMap': False}))
+    normal_off = run_preset('normal_off', main_preset(
+        normal_glb, {'hasAlbedoMap': False, 'hasNormalMap': False,
+                     'normalMapFactor': 1.0}))
+    normal_diff = np.abs(normal_on - normal_off)
+    normal_changed = int((normal_diff.max(axis=2) > 1e-5).sum())
+    if normal_changed < 10000 or float(normal_diff.max()) < 0.5:
+        raise RuntimeError('authored hasNormalMap toggle did not change rendered maps: '
+                           f'changed={normal_changed} max={normal_diff.max()}')
+
+    #ai: injection is draw-local; clearing it or reloading restores the native map exactly.
+    pink = fixture_dir / 'injection_albedo.png'
+    Image.new('RGB', (8, 8), (240, 20, 240)).save(pink)
+    ramp = fixture_dir / 'injection_normal.png'
+    yy, xx = np.indices((64, 64))
+    normals = np.empty((64, 64, 3), dtype=np.uint8)
+    normals[..., 0] = np.clip((xx / 63.0) * 2.0 - 1.0, -1.0, 1.0) * 127.0 + 128.0
+    normals[..., 1] = np.clip((yy / 63.0) * 2.0 - 1.0, -1.0, 1.0) * 127.0 + 128.0
+    normals[..., 2] = 255
+    Image.fromarray(normals, 'RGB').save(ramp)
+    injection_params = {'hasAlbedoMap': True, 'injectedNormalMapID': 1}
+    injection_entry = {'textureID': [0, 1] + [-1] * 6,
+                       'texturePurpose': [0, 2] + [-1] * 6}
+    base_preset = main_preset(normal_glb)
+    injection_preset = main_preset(normal_glb, injection_params,
+        textures=[pink, ramp], entry_extra=injection_entry)
+    base_path = out / 'injection_base_preset.json'
+    base_path.write_text(json.dumps(base_preset))
+    baseline = run_preset('injection_base', base_preset)
+    injected = run_preset('injection_on', injection_preset)
+    cleared = run_preset('injection_clear', injection_preset,
+                         {'GX_GFX_STATE_SCRIPT': '10:MODEL0_CLEAR_INJECTION=1'})
+    reloaded = run_preset('injection_reload', injection_preset,
+                          {'GX_GFX_PRESET_RELOAD': str(base_path),
+                           'GX_GFX_PRESET_RELOAD_FRAME': '15'})
+    injection_diff = np.abs(injected - baseline)
+    if int((injection_diff.max(axis=2) > 1e-5).sum()) < 10000 \
+            or float(injection_diff.max()) < 0.5:
+        raise RuntimeError('draw-time material injection did not affect the draw')
+    for label, image in (('clear', cleared), ('reload', reloaded)):
+        residual = np.abs(image - baseline)
+        if float(residual.max()) > 1e-6:
+            raise RuntimeError(
+                f'material injection {label} leaked native map state: '
+                f'max={residual.max()} changed='
+                f'{int((residual.max(axis=2) > 1e-5).sum())}')
+
+    #ai: two-material OBJ keeps per-material diffuse and emission colors.
+    obj_dir = fixture_dir / 'obj'
+    obj_dir.mkdir(exist_ok=True)
+    (obj_dir / 'two.mtl').write_text(
+        'newmtl red\nKd 1.0 0.0 0.0\nKe 0 0 0\n'
+        'newmtl green\nKd 0.0 1.0 0.0\nKe 0 0 1\n')
+    obj_path = obj_dir / 'two.obj'
+    obj_path.write_text('''mtllib two.mtl
+o left
+v -1.8 0.8 0
+v -1.8 -0.8 0
+v -0.2 -0.8 0
+v -0.2 0.8 0
+usemtl red
+f 1 2 3 4
+o right
+v 0.2 0.8 0
+v 0.2 -0.8 0
+v 1.8 -0.8 0
+v 1.8 0.8 0
+usemtl green
+f 5 6 7 8
+''')
+    obj_params = {'hasAlbedoMap': False, 'lightingModel': 0, 'albedo': 1.0,
+                  'doubleSided': True}
+    obj_image = run_preset('obj_main', main_preset(
+        obj_path, obj_params, state_extra={'ENABLE_MAP_ALBEDO': False}))
+    centers = [obj_image[300, x] for x in (280, 520)]
+    red_centers = [c for c in centers if c[0] > 0.3 and c[1] < 0.1 and c[2] < 0.1]
+    green_centers = [c for c in centers if c[1] > 0.3 and c[2] > 0.1 and c[0] < 0.1]
+    if len(red_centers) != 1 or len(green_centers) != 1:
+        raise RuntimeError('multi-material OBJ lost per-mesh diffuse/emission: '
+                           + str([c.tolist() for c in centers]))
+
+    #ai: planar raw fill and main draw agree on authored map toggles.
+    planar_on = run_preset('planar_map_on', planar_preset(albedo_glb, {}))
+    planar_off = run_preset('planar_map_off', planar_preset(
+        albedo_glb, {'hasAlbedoMap': False}))
+    planar_diff = np.abs(planar_on - planar_off).max(axis=2)
+    upper = int((planar_diff[:300] > 0.05).sum())
+    lower = int((planar_diff[300:] > 0.05).sum())
+    if float(planar_diff.max()) < 0.1 or upper < 5000 or lower < 5000:
+        raise RuntimeError(
+            'planar/main map toggle parity failed: '
+            f'upper={upper} lower={lower} max={planar_diff.max()}')
+
+    #ai: planar reflection of a multi-material OBJ shows both mesh colors.
+    planar_obj = run_preset('planar_obj', planar_preset(
+        obj_path, {**obj_params, 'usePBR': True},
+        sun_dir=(0, 0, 1), sun_brightness=1.5))
+    rr, gg, bb = planar_obj[..., 0], planar_obj[..., 1], planar_obj[..., 2]
+    red = (rr > 0.1) & (rr > gg * 2.0) & (rr > bb * 2.0)
+    green = (gg > 0.1) & (gg > rr * 2.0)
+    direct_red = int(red[300:450].sum())
+    direct_green = int(green[300:450].sum())
+    mirror_red = int(red[120:290].sum())
+    mirror_green = int(green[120:290].sum())
+    if direct_red < 5000 or direct_green < 5000 \
+            or mirror_red < 2000 or mirror_green < 2000:
+        raise RuntimeError(
+            'planar/main OBJ material parity failed: '
+            f'direct={direct_red}/{direct_green} mirror={mirror_red}/{mirror_green}')
+
+    (out / 'fix_contract_report.json').write_text(json.dumps({
+        'albedo_changed': albedo_changed,
+        'normal_changed': normal_changed,
+        'injection_changed': int((injection_diff.max(axis=2) > 1e-5).sum()),
+        'injection_clear_max_residual': float(np.abs(cleared - baseline).max()),
+        'injection_reload_max_residual': float(np.abs(reloaded - baseline).max()),
+        'obj_centers': [c.tolist() for c in centers],
+        'planar_toggle_upper': upper, 'planar_toggle_lower': lower,
+        'planar_obj_direct': [direct_red, direct_green],
+        'planar_obj_mirror': [mirror_red, mirror_green],
+    }, indent=2) + '\n')
+    print('MODEL_MATERIAL_FIX_CHECK: PASS', {
+        'albedo_changed': albedo_changed, 'normal_changed': normal_changed,
+        'injection_changed': int((injection_diff.max(axis=2) > 1e-5).sum()),
+        'obj_centers': [c.tolist() for c in centers],
+        'planar_toggle': [upper, lower],
+        'planar_obj': [[direct_red, direct_green], [mirror_red, mirror_green]]})
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', type=Path, default=audit.ROOT/'build/gX_build')

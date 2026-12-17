@@ -1542,6 +1542,7 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
 }
 
 //opencode: reproduce the material-map portion of the main model draw for the raw planar-fill path.
+//[ai: reason="planar parity excludes the default texture and honors authored map toggles"]
 static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_Material *material, gX_I32 meshIndex)
 {
@@ -1609,20 +1610,28 @@ static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
             maps[gX_MATERIAL_MAP_EMISSION].id =
                 (gX_U32)model->params.effectiveEmissiveMap[meshIndex];
     }
+    gX_U32 defaultTexture = gX_RHI_Tex_GetDefault();
     gX_I1 hasAlbedoMap = model->params.hasAlbedoMap
-        && maps[gX_MATERIAL_MAP_ALBEDO].id > 0;
+        && maps[gX_MATERIAL_MAP_ALBEDO].id > 0
+        && maps[gX_MATERIAL_MAP_ALBEDO].id != defaultTexture;
     gX_I1 hasMetalnessMap = model->params.hasMetalnessMap
-        && maps[gX_MATERIAL_MAP_METALNESS].id > 0;
+        && maps[gX_MATERIAL_MAP_METALNESS].id > 0
+        && maps[gX_MATERIAL_MAP_METALNESS].id != defaultTexture;
     gX_I1 hasNormalMap = model->params.hasNormalMap
-        && maps[gX_MATERIAL_MAP_NORMAL].id > 0;
+        && maps[gX_MATERIAL_MAP_NORMAL].id > 0
+        && maps[gX_MATERIAL_MAP_NORMAL].id != defaultTexture;
     gX_I1 hasHeightMap = model->params.hasHeightMap
-        && maps[gX_MATERIAL_MAP_HEIGHT].id > 0;
+        && maps[gX_MATERIAL_MAP_HEIGHT].id > 0
+        && maps[gX_MATERIAL_MAP_HEIGHT].id != defaultTexture;
     gX_I1 hasEmissiveMap = model->params.hasEmissiveMap
-        && maps[gX_MATERIAL_MAP_EMISSION].id > 0;
+        && maps[gX_MATERIAL_MAP_EMISSION].id > 0
+        && maps[gX_MATERIAL_MAP_EMISSION].id != defaultTexture;
     gX_I1 hasRoughnessMap = model->params.hasRoughnessMap
-        && maps[gX_MATERIAL_MAP_ROUGHNESS].id > 0;
+        && maps[gX_MATERIAL_MAP_ROUGHNESS].id > 0
+        && maps[gX_MATERIAL_MAP_ROUGHNESS].id != defaultTexture;
     gX_I1 hasAoMap = model->params.hasAoMap
-        && maps[gX_MATERIAL_MAP_OCCLUSION].id > 0;
+        && maps[gX_MATERIAL_MAP_OCCLUSION].id > 0
+        && maps[gX_MATERIAL_MAP_OCCLUSION].id != defaultTexture;
     gX_RendererGFX_ShaderLocs *locations = &gfx->shader.locations;
     gX_Shader shader = gfx->shader.shader;
     gX_Shader_SetValue_Int(shader, locations->hasAlbedoMapLoc, hasAlbedoMap);

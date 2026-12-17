@@ -4277,6 +4277,7 @@ static gX_I1 gfx_asset_texture_assign(gX_RendererGFX *gfx, gX_I32 textureIndex) 
 //opencode: write a browsed texture path into a per-material override map and
 //   force the runtime IDs to re-resolve. Shared by the browser and the
 //   headless material-map check.
+//[ai: reason="assigning an override map re-enables the matching authored has*Map gate"]
 static gX_I1 gfx_material_override_map_assign(gX_RendererGFX_Model *model,
     gX_I32 overrideIndex, gX_I32 mapKind, const gX_I8 *path) {
     if (!model || !path || !path[0]) return 0;
@@ -4293,6 +4294,9 @@ static gX_I1 gfx_material_override_map_assign(gX_RendererGFX_Model *model,
     entry->albedoMapID = -1;
     entry->emissiveMapID = -1;
     gX_RendererGFX_Model_MaterialOverridesResolve(model);
+    if ((mapKind == 1 ? entry->emissiveMapID : entry->albedoMapID) > 0)
+        gfx_model_map_mark_present(model, mapKind == 1
+            ? gX_MATERIAL_MAP_EMISSION : gX_MATERIAL_MAP_ALBEDO);
     gX_TraceLog(gX_LOG_INFO,
         "GfxEd: material map assigned override=%d kind=%s path=%s",
         overrideIndex, mapKind == 1 ? "emissive" : "albedo", destination);
@@ -7245,13 +7249,14 @@ static gX_I1 gfx_state_flag_known(const gX_I8 *name) {
         "ENABLE_GODRAYS", "SHOW_CAMERA_MARKERS", "SHOW_LIGHT_MARKERS",
         "MODEL0_PLANAR_REFLECTION",
         "MODEL0_NONPLANAR_REFLECTION", "MODEL0_ENABLE_REFLECTIONS",
-        "MODEL0_RECEIVE_SSR",
+        "MODEL0_RECEIVE_SSR", "MODEL0_CLEAR_INJECTION",
     };
     for (gX_U32 i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         if (strcmp((const char *)name, (const char *)names[i]) == 0) return 1;
     return 0;
 }
 
+//[ai: reason="MODEL0_CLEAR_INJECTION clears draw-local material injection state"]
 static gX_I0 gfx_state_script_apply(gX_RendererGFX *gfx) {
     if (s_stateChangeCount < 0) {
         s_stateChangeCount = 0;
@@ -7286,6 +7291,21 @@ static gX_I0 gfx_state_script_apply(gX_RendererGFX *gfx) {
     }
     for (gX_I32 i = 0; i < s_stateChangeCount; i++) {
         if (s_stateChanges[i].frame != (gX_I32)maindata.frameCount) continue;
+        if (strcmp((const char *)s_stateChanges[i].name,
+                "MODEL0_CLEAR_INJECTION") == 0) {
+            if (s_stateChanges[i].value) {
+                gX_RendererGFX_Model *model = gfx_model_at(gfx, 0);
+                if (model) {
+                    for (gX_I32 slot = 0; slot < gX_GFX_MODEL_TEXTURE_SLOTS;
+                         slot++) {
+                        model->textureID[slot] = -1;
+                        model->texturePurpose[slot] = -1;
+                    }
+                    model->params.injectedNormalMapID = -1;
+                }
+            }
+            continue;
+        }
         gX_I1 *flag = gfx_state_flag_resolve(gfx, s_stateChanges[i].name);
         if (!flag || *flag == s_stateChanges[i].value) continue;
         *flag = s_stateChanges[i].value;

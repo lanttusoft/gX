@@ -434,7 +434,7 @@
      1.0,
      1.0
     ],
-    "hasEmissiveMap": false,
+    "hasEmissiveMap": true,
     "emissiveFactor": 0.0,
     "emissiveColor": [
      0,

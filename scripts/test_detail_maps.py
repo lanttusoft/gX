@@ -165,5 +165,233 @@ class DetailMapContract(unittest.TestCase):
             self.assertEqual(params[prefix + "Offset"], [2.5, 2.0])
 
 
+#ai: authored has*Map defaults and downward-only detection stay in sync with draw gating.
+class ModelMaterialMapContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
+        cls.draw_c = (ROOT / "src/renderer/gfx/draw.c").read_text()
+
+    def test_refresh_map_flags_compiles_and_honors_sources_and_toggles(self):
+        start = self.model_c.index("static gX_I0 gfx_model_refresh_map_flags")
+        end = self.model_c.index(
+            "//opencode: resolve per-mesh material values", start)
+        source = self.model_c[start:end]
+        prelude = r"""
+#include <assert.h>
+#include <string.h>
+typedef unsigned char gX_U8;
+typedef unsigned char gX_I8;
+typedef unsigned char gX_I1;
+typedef int gX_I32;
+typedef unsigned int gX_U32;
+typedef float gX_F32;
+typedef void gX_I0;
+typedef struct { gX_U8 r, g, b, a; } gX_Color;
+typedef struct { gX_U32 id; } gX_Texture;
+typedef struct { gX_Texture texture; gX_Color color; } gX_MaterialMap;
+typedef struct { gX_MaterialMap *maps; } gX_Material;
+typedef struct { gX_I8 material[64]; gX_I32 albedoMapID, emissiveMapID; } gX_RendererGFX_MaterialOverride;
+typedef struct {
+    gX_I1 hasAlbedoMap;
+    gX_I1 hasMetalnessMap;
+    gX_I1 hasNormalMap;
+    gX_I1 hasHeightMap;
+    gX_I1 hasEmissiveMap;
+    gX_I1 hasRoughnessMap;
+    gX_I1 hasAoMap;
+    gX_Color emissiveColor;
+    gX_F32 emissiveFactor;
+    gX_I32 injectedNormalMapID;
+    gX_I32 materialOverrideCount;
+    gX_RendererGFX_MaterialOverride materialOverrides[4];
+} Params;
+typedef struct { gX_U32 materialCount; gX_Material *materials; } gX_Model;
+typedef struct {
+    gX_Model model;
+    Params params;
+    gX_I32 textureID[8];
+    gX_I32 texturePurpose[8];
+} gX_RendererGFX_Model;
+enum {
+    gX_MATERIAL_MAP_ALBEDO = 0,
+    gX_MATERIAL_MAP_METALNESS = 1,
+    gX_MATERIAL_MAP_NORMAL = 2,
+    gX_MATERIAL_MAP_ROUGHNESS = 3,
+    gX_MATERIAL_MAP_OCCLUSION = 4,
+    gX_MATERIAL_MAP_EMISSION = 5,
+    gX_MATERIAL_MAP_HEIGHT = 6,
+};
+#define gX_GFX_MODEL_TEXTURE_SLOTS 8
+#define gX_GFX_MATERIAL_OVERRIDES 4
+static gX_U32 gX_RHI_Tex_GetDefault(void) { return 99; }
+"""
+        tests = r"""
+static void defaults(gX_RendererGFX_Model *model)
+{
+    memset(model, 0, sizeof(*model));
+    model->params.hasAlbedoMap = 1;
+    model->params.hasMetalnessMap = 1;
+    model->params.hasNormalMap = 1;
+    model->params.hasHeightMap = 1;
+    model->params.hasEmissiveMap = 1;
+    model->params.hasRoughnessMap = 1;
+    model->params.hasAoMap = 1;
+    model->params.injectedNormalMapID = -1;
+    for (int i = 0; i < 8; i++)
+    {
+        model->textureID[i] = -1;
+        model->texturePurpose[i] = -1;
+    }
+}
+int main(void)
+{
+    gX_RendererGFX_Model model;
+    gX_MaterialMap maps[7];
+    gX_Material material = { maps };
+    gX_MaterialMap emptyMaps[7];
+    gX_Material emptyMaterial = { emptyMaps };
+
+    defaults(&model);
+    memset(emptyMaps, 0, sizeof(emptyMaps));
+    model.model.materialCount = 1;
+    model.model.materials = &emptyMaterial;
+    gfx_model_refresh_map_flags(&model);
+    assert(!model.params.hasAlbedoMap && !model.params.hasMetalnessMap
+        && !model.params.hasNormalMap && !model.params.hasHeightMap
+        && !model.params.hasEmissiveMap && !model.params.hasRoughnessMap
+        && !model.params.hasAoMap);
+
+    defaults(&model);
+    memset(maps, 0, sizeof(maps));
+    maps[gX_MATERIAL_MAP_ALBEDO].texture.id = 99;
+    maps[gX_MATERIAL_MAP_NORMAL].texture.id = 5;
+    model.model.materialCount = 1;
+    model.model.materials = &material;
+    gfx_model_refresh_map_flags(&model);
+    assert(!model.params.hasAlbedoMap);
+    assert(model.params.hasNormalMap);
+    assert(!model.params.hasMetalnessMap);
+
+    defaults(&model);
+    memset(maps, 0, sizeof(maps));
+    model.model.materialCount = 1;
+    model.model.materials = &material;
+    model.params.hasAlbedoMap = 0;
+    model.params.hasNormalMap = 0;
+    maps[gX_MATERIAL_MAP_ALBEDO].texture.id = 7;
+    maps[gX_MATERIAL_MAP_NORMAL].texture.id = 8;
+    gfx_model_refresh_map_flags(&model);
+    assert(!model.params.hasAlbedoMap);
+    assert(!model.params.hasNormalMap);
+
+    defaults(&model);
+    model.params.injectedNormalMapID = 3;
+    gfx_model_refresh_map_flags(&model);
+    assert(model.params.hasNormalMap);
+
+    defaults(&model);
+    memset(maps, 0, sizeof(maps));
+    model.model.materialCount = 1;
+    model.model.materials = &material;
+    model.textureID[0] = 2;
+    model.texturePurpose[0] = gX_MATERIAL_MAP_EMISSION;
+    gfx_model_refresh_map_flags(&model);
+    assert(model.params.hasEmissiveMap);
+    assert(model.params.emissiveColor.r == 255
+        && model.params.emissiveColor.g == 255
+        && model.params.emissiveColor.b == 255);
+    assert(model.params.emissiveFactor == 1.0f);
+    model.params.hasEmissiveMap = 0;
+    gfx_model_refresh_map_flags(&model);
+    assert(!model.params.hasEmissiveMap);
+
+    defaults(&model);
+    model.params.materialOverrideCount = 1;
+    model.params.materialOverrides[0].albedoMapID = 4;
+    model.params.materialOverrides[0].emissiveMapID = 6;
+    gfx_model_refresh_map_flags(&model);
+    assert(model.params.hasAlbedoMap);
+    assert(model.params.hasEmissiveMap);
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as directory:
+            path = Path(directory)
+            (path / "test.c").write_text(prelude + source + tests)
+            subprocess.run(["cc", "-std=c99", str(path / "test.c"),
+                            "-o", str(path / "test")], check=True)
+            subprocess.run([str(path / "test")], check=True)
+
+    def test_load_and_async_refresh_after_sidecar_resolution(self):
+        init = self.model_c[self.model_c.index(
+            "gX_I32 gX_RendererGFX_Model_Init"):self.model_c.index(
+            "gX_I32 gX_RendererGFX_Model_Load")]
+        for flag in ("hasAlbedoMap", "hasMetalnessMap", "hasNormalMap",
+                     "hasHeightMap", "hasEmissiveMap", "hasRoughnessMap",
+                     "hasAoMap"):
+            self.assertIn(f"model->params.{flag} = true;", init)
+        load = self.model_c[self.model_c.index(
+            "gX_I32 gX_RendererGFX_Model_Load"):self.model_c.index(
+            "gX_I32 gX_RendererGFX_Model_Unload")]
+        resolve = load.index("gX_RendererGFX_Model_MaterialOverridesResolve")
+        refresh = load.index("gfx_model_refresh_map_flags(model);", resolve)
+        scan = load.index("gX_RendererGFX_Model_MeshEmissiveScan(model);", refresh)
+        self.assertLess(resolve, refresh)
+        self.assertLess(refresh, scan)
+        refresh_body = self.model_c[self.model_c.index(
+            "static gX_I0 gfx_model_refresh_map_flags"):self.model_c.index(
+            "//opencode: resolve per-mesh material values")]
+        self.assertIn("id > 0 && id != defaultTexture", refresh_body)
+        self.assertIn("model->params.injectedNormalMapID >= 0", refresh_body)
+        self.assertIn("ov->albedoMapID > 0", refresh_body)
+        self.assertIn("ov->emissiveMapID > 0", refresh_body)
+        for assignment in (" = true", " = 1;"):
+            self.assertNotIn("model->params.hasAlbedoMap" + assignment,
+                             refresh_body)
+            self.assertNotIn("model->params.hasNormalMap" + assignment,
+                             refresh_body)
+        self.assertIn("gfx_model_refresh_map_flags(model);",
+                      self.model_c[self.model_c.index(
+                          "gX_I0 gX_RendererGFX_Model_Update"):])
+
+    def test_mesh_bind_masks_authored_flags_and_excludes_default_texture(self):
+        bind = self.model_c[self.model_c.index(
+            "gX_I0 gX_RendererGFX_Model_MeshBindMaps"):self.model_c.index(
+            "gX_I32 gX_RendererGFX_Model_Init")]
+        self.assertIn("defaultTexture = gX_RHI_Tex_GetDefault()", bind)
+        self.assertIn("texture.id > 0 && texture.id != defaultTexture", bind)
+        self.assertIn("mapFlags &= enabledFlags;", bind)
+        for flag in ("hasAlbedoMap", "hasMetalnessMap", "hasNormalMap",
+                     "hasRoughnessMap", "hasAoMap", "hasEmissiveMap",
+                     "hasHeightMap"):
+            self.assertIn(f"model->params.{flag} ?", bind)
+
+    def test_draw_injection_is_local_and_surface_reaches_multi_material_obj(self):
+        draw = self.model_c[self.model_c.index(
+            "gX_I0 gX_RendererGFX_Model_Draw"):]
+        self.assertNotRegex(draw, r"meshmaterial->maps\[[^\]]+\]\.texture\s*=")
+        self.assertNotIn("savedModelCubemap", draw)
+        self.assertNotIn("restoreModelCubemap", draw)
+        self.assertIn("injectedMapIDs[purpose] = tex->wrapper.texture.id;", draw)
+        self.assertIn("modelCubemap = tex->wrapper.texture;", draw)
+        self.assertIn("modelCubemap = gfx->reflection.dynamicCubemap;", draw)
+        self.assertIn("modelCubemap = bestTex;", draw)
+        self.assertIn("injectedMapIDs[mi] > 0", draw)
+        self.assertIn("injectedMapIDs[gX_MATERIAL_MAP_ALBEDO]",
+                      draw[draw.index("if (depthMode && gfx->depth.locations.cutoutMapLoc"):
+                           draw.index("gX_RendererGFX_Model_MeshBindMaps(model, mapProgram")])
+        self.assertIn("materialCount <= 1", self.model_c)
+        self.assertIn("gfx_model_injected_albedo_texture(model, gfx)",
+                      self.model_c)
+        planar = self.draw_c[self.draw_c.index(
+            "gfx_planar_capture_mesh_maps"):self.draw_c.index(
+            "gX_RendererGFX_Draw_PointShadows")]
+        self.assertIn("defaultTexture", planar)
+        self.assertIn("!= defaultTexture", planar)
+        self.assertIn("model->texturePurpose[textureSlot]", planar)
+        self.assertIn("injectedNormalMapID", planar)
+
+
 if __name__ == "__main__":
     unittest.main()

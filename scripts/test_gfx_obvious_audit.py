@@ -259,9 +259,13 @@ class MeshMapPresenceTests(unittest.TestCase):
             "            && model->params.effectiveEmissiveMap[meshIndex] > 0) {\n"
             "            texture.id = (gX_U32)model->params.effectiveEmissiveMap[meshIndex];\n"
             "        }\n"
-            "        if (texture.id > 0) mapFlags |= 1 << mapIndex;\n"
-            "        if (texture.id == 0) texture.id = gX_RHI_Tex_GetDefault();\n"
+            "        if (texture.id > 0 && texture.id != defaultTexture)\n"
+            "            mapFlags |= 1 << mapIndex;\n"
+            "        if (texture.id == 0) texture.id = defaultTexture;\n"
             "    }\n"
+            "    if (gfx_model_force_no_albedo())\n"
+            "        mapFlags &= ~(1 << gX_MATERIAL_MAP_ALBEDO);\n"
+            "    mapFlags &= enabledFlags;\n"
             "    if (boundFlags && *boundFlags != mapFlags) {\n"
             "        for (gX_I32 mapIndex = 0; mapIndex <= gX_MATERIAL_MAP_HEIGHT; mapIndex++) {\n"
             "            if (flagLocations[mapIndex] >= 0)\n"
@@ -302,8 +306,9 @@ class MeshMapPresenceTests(unittest.TestCase):
             self.make_fixture(root)
             path = root / "src" / "renderer" / "gfx" / "model.c"
             text = path.read_text()
-            presence = "        if (texture.id > 0) mapFlags |= 1 << mapIndex;\n"
-            fallback = "        if (texture.id == 0) texture.id = gX_RHI_Tex_GetDefault();\n"
+            presence = ("        if (texture.id > 0 && texture.id != defaultTexture)\n"
+                        "            mapFlags |= 1 << mapIndex;\n")
+            fallback = "        if (texture.id == 0) texture.id = defaultTexture;\n"
             path.write_text(text.replace(presence + fallback, fallback + presence))
             findings = self.audit_fixture(root)
             self.assertTrue(any("fallback must occur after presence" in finding[4]
@@ -335,6 +340,21 @@ class MeshMapPresenceTests(unittest.TestCase):
                 "gX_GFX_MMASK_ALBEDO_MAP", "gX_GFX_MMASK_EMISSIVE_MAP", 1))
             findings = self.audit_fixture(root)
             self.assertTrue(any("effective albedo override" in finding[4]
+                                for finding in findings))
+
+    def test_authored_has_flag_mask_and_default_texture_exclusion_are_required(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_fixture(root)
+            path = root / "src" / "renderer" / "gfx" / "model.c"
+            original = path.read_text()
+            path.write_text(original.replace("    mapFlags &= enabledFlags;\n", ""))
+            findings = self.audit_fixture(root)
+            self.assertTrue(any("authored has*Map" in finding[4]
+                                for finding in findings))
+            path.write_text(original.replace("texture.id != defaultTexture", "1"))
+            findings = self.audit_fixture(root)
+            self.assertTrue(any("valid and not the default texture" in finding[4]
                                 for finding in findings))
 
     def test_flag_cache_starts_invalid_for_first_mapless_or_neighbor_mesh(self):
