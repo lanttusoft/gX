@@ -1608,7 +1608,7 @@ tier = ["quick"]
 group = "render"
 cache = "content"
 inputs = ["scripts/glass_refraction_check.py", "scripts/test_glass_refraction_check.py", "scripts/water_ripple_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "src/renderer/gfx/glass_contract.h", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb"]
-description = "Glass/refraction routing, capture freshness and refraction-effect gate."
+description = "Glass/refraction routing, capture freshness, refraction-effect and decal roughness-alpha reset gate."
 
 #ai: transparent-shadow caster policy for sun and point shadow passes.
 [gate.transparent-shadow]

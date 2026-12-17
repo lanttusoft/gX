@@ -70,6 +70,10 @@ def source_checks():
         raise RuntimeError('Refraction copy no longer checks blit acceptance')
     if 'if (blitOk)' not in copy_block or 'refractionReady = true;' not in copy_block:
         raise RuntimeError('Refraction readiness is not gated by blit acceptance')
+    decals = draw[draw.index('gX_RendererGFX_Draw_Decals'):]
+    if ('locs->roughnessAlphaLoc, 0' not in decals
+            or 'locs->roughnessAlphaLoc >=' not in decals):
+        raise RuntimeError('Decal material path no longer resets inherited roughnessAlpha')
 
 
 def native(out):
@@ -95,6 +99,73 @@ def fixture():
         'usePBR': True, 'roughness': 0.05, 'enableBlending': True, 'blendOpacity': 1.0,
         'enableRefraction': True, 'refractiveIndex': 1.5}})
     return preset, len(preset['models'])-1
+
+
+#ai: GX-I215 F04 — decal coverage must not inherit repair-pass roughness alpha.
+def decal_fixture(with_decal=True, with_transparent=False):
+    preset = scene()
+    preset['name'] = 'Decal roughness-alpha witness'
+    preset['state'].update(shaderQuality=1, ENABLE_WATER=False, ENABLE_SHADOWS=False,
+                           ENABLE_SSR=False, ENABLE_TAA=False, ENABLE_MOTION_BLUR=False,
+                           ENABLE_SSAO=False, ENABLE_BLOOM=False,
+                           ENABLE_REFLECTIONS=False, ENABLE_PLANAR_REFLECTIONS=False,
+                           ENABLE_PROCEDURAL_SKY=False, ENABLE_VOLUME_FOG=False,
+                           ENABLE_DECALS=True)
+    preset['camera'].update(position=[0.0, 2.2, -4.0], target=[0.0, 0.0, 0.0])
+    preset['models'] = [{'path': 'resources/model/primitive/cube.glb', 'params': {
+        'pos': [0.0, -0.1, 0.0], 'scale': [4.0, 0.1, 4.0],
+        'textVisible': False, 'usePBR': True,
+        'albedoTint': [200, 170, 120, 255], 'emissiveColor': [200, 170, 120, 255],
+        'emissiveFactor': 0.7}}]
+    if with_transparent:
+        preset['models'].append({'path': 'resources/model/primitive/cube.glb', 'params': {
+            'pos': [40.0, 0.0, 0.0], 'scale': [0.5, 0.5, 0.5],
+            'textVisible': False, 'usePBR': True,
+            'albedoTint': [40, 200, 90, 255], 'emissiveColor': [40, 200, 90, 255],
+            'emissiveFactor': 1.0, 'enableBlending': True, 'blendOpacity': 0.5}})
+    if with_decal:
+        preset['decals'] = [{'pos': [0.0, 0.02, 0.0], 'normal': [0.0, 1.0, 0.0],
+                             'size': 1.4, 'rotation': 0.35, 'textureIndex': -1,
+                             'alpha': 0.5, 'snowLayer': False, 'expireTime': -1.0}]
+    return preset
+
+
+def decal_capture(out, tag, preset, binary):
+    directory = out / tag
+    directory.mkdir()
+    source = directory / 'input.json'
+    source.write_text(json.dumps(preset))
+    dump = directory / 'hdr.bin'
+    hooks = {'GX_FIXED_DT': '0.0166666667', 'GX_GFX_PRESET_LOAD': str(source),
+             'GX_T_HDRDUMP': '1', 'GX_HDRDUMP_FRAME': '13', 'GX_HDRDUMP_PATH': str(dump)}
+    run = audit.run_scene('--gfx', audit.scene_env(hooks, clean=True), binary=binary,
+        width=800, height=600, fps=None, frames=14, extra_args=('--gfx-editor',), check=True)
+    log = audit.strip_ansi(run.stdout or '')
+    (directory / 'renderer.log').write_text(log)
+    data = dump.read_bytes()
+    if data[:8] != b'GXHDR1\0\0' or struct.unpack_from('<III', data, 8) != (800, 600, 4):
+        raise RuntimeError('Wrong decal HDR capture identity/size')
+    array = np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)
+    if not np.isfinite(array).all():
+        raise RuntimeError('Non-finite decal HDR evidence')
+    return array
+
+
+def decal_roughness_control(run, binary):
+    baseline = decal_capture(run, 'decal_base', decal_fixture(False, False), binary)
+    decal_only = decal_capture(run, 'decal_only', decal_fixture(True, False), binary)
+    after_repair = decal_capture(run, 'decal_repair', decal_fixture(True, True), binary)
+    visible = int((np.abs(decal_only - baseline).max(axis=2) > 1e-5).sum())
+    delta = np.abs(after_repair - decal_only)
+    rgb_max = float(delta[..., :3].max())
+    alpha_max = float(delta[..., 3].max())
+    metrics = {'visible': visible, 'rgb_max': rgb_max, 'alpha_max': alpha_max,
+               'changed': int((delta.max(axis=2) > 1e-5).sum())}
+    (run / 'decal_report.json').write_text(json.dumps(metrics, indent=2) + '\n')
+    if visible < 500:
+        raise RuntimeError('Decal witness did not cover the expected ROI: ' + str(metrics))
+    if rgb_max > 1e-5 or alpha_max > 1e-5:
+        raise RuntimeError('Decal inherited roughness-alpha state: ' + str(metrics))
 
 
 def hdr(out, tag, preset, binary, moved, frame, target='hdr'):
@@ -178,6 +249,8 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
     else:
         preset, index = fixture()
     refraction_blit_controls(run, preset, index, binary)
+    if not preset_path:
+        decal_roughness_control(run, binary)
     metrics = {}
     failures = []
     fresh_controls = {}
@@ -207,7 +280,7 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
     (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
     if failures:
         raise RuntimeError('HDR freshness/effect bound failed for '+str(failures)+'; all case metrics retained at '+str(run))
-    print('GLASS_REFRACTION_CHECK: PASS native routing, immediate/settled full-opacity HDR freshness and refraction-effect controls')
+    print('GLASS_REFRACTION_CHECK: PASS native routing, immediate/settled full-opacity HDR freshness, refraction-effect controls and decal roughness-alpha reset')
 
 
 def checks(out, binary, preset_path=None, keep_ao=False, keep=False):

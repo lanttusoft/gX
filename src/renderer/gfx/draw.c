@@ -6757,6 +6757,11 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
                     gX_LIGHTING_MODEL_PBR);
             gX_Shader_SetValue_Float(sha, locs->blendOpacityLoc,
                 (d->alpha >= 1.0f) ? 0.998f : d->alpha);
+            //ai: GX-I215 F04 — decals never emit SSR roughness alpha; reset the
+            //    uniform so a preceding transparent repair pass cannot change
+            //    decal coverage/blend weight through inherited state.
+            if (locs->roughnessAlphaLoc >= 0)
+                gX_Shader_SetValue_Int(sha, locs->roughnessAlphaLoc, 0);
             for (gX_I32 mi = 0; mi < decalCopy.meshCount; mi++) {
                 if (decalCopy.meshes[mi].vaoId == 0) continue;
                 gX_Raw_Mesh_Draw(decalCopy.meshes[mi]);
