@@ -133,7 +133,10 @@ def read_rt(path):
     if width != WIDTH or height != HEIGHT or channels < 4 \
             or values.size != width * height * channels:
         raise RuntimeError(f"{path}: invalid RT dump dimensions")
-    return values.reshape((height, width, channels))
+    pixels = values.reshape((height, width, channels))
+    if not np.isfinite(pixels).all():
+        raise RuntimeError(f"{path}: non-finite RT payload")
+    return pixels
 
 
 def read_hdr(path):
@@ -145,7 +148,10 @@ def read_hdr(path):
     if (width, height, channels) != (WIDTH, HEIGHT, 4) \
             or values.size != width * height * channels:
         raise RuntimeError(f"{path}: invalid HDR dump dimensions")
-    return values.reshape((height, width, channels))
+    pixels = values.reshape((height, width, channels))
+    if not np.isfinite(pixels).all():
+        raise RuntimeError(f"{path}: non-finite HDR payload")
+    return pixels
 
 
 def capture(run, tag, aux, extra_env=None, hdr=False, ssr=True):
@@ -208,7 +214,13 @@ def roi_mean(image, roi):
     xb = int(x1 * WIDTH)
     ya = int(y0 * HEIGHT)
     yb = int(y1 * HEIGHT)
-    return float(image[ya:yb, xa:xb].mean())
+    region = image[ya:yb, xa:xb]
+    if not np.isfinite(region).all():
+        raise RuntimeError("ROI payload contains non-finite samples")
+    result = float(region.mean())
+    if not np.isfinite(result):
+        raise RuntimeError("ROI mean is non-finite")
+    return result
 
 
 def wall_alpha(pixels):

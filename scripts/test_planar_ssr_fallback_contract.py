@@ -5,8 +5,14 @@
 
 #ai: GX-I173 phase 3 — source contract for the opt-in terminal
 #   planar-to-planar screen-space fallback.
+import struct
+import tempfile
 import unittest
 from pathlib import Path
+
+import numpy as np
+
+import planar_ssr_fallback_check as check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,6 +115,38 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         self.assertIn("PLANAR_SSR_FALLBACK_CHECK: PASS", gate)
         self.assertIn("albedoTint", gate)
         self.assertIn("landmark", gate)
+
+    def test_route_and_diff_reject_nonfinite_payloads(self):
+        width, height = 128, 128
+        route = np.zeros((height, width, 4), dtype="<f4")
+        route[..., 0] = 1.0 / 255.0
+        route[..., 1] = 2.0 / 255.0
+        route[..., 2] = 1.0
+        route[..., 3] = 1.0
+        route[height - 1, width - 1, :3] = 0.0
+        header = b"SSRMAP01" + struct.pack("<II", width, height)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "route.bin"
+            path.write_bytes(header + route[::-1].tobytes())
+            flags = check.read_route(path)
+            self.assertEqual(int(flags.sum()), width * height - 1)
+            for value in (np.nan, np.inf, -np.inf):
+                dirty = route.copy()
+                dirty[0, 0, 0] = value
+                path.write_bytes(header + dirty[::-1].tobytes())
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "non-finite"):
+                        check.read_route(path)
+        left = np.ones((4, 4, 4), dtype="<f4")
+        right = np.ones((4, 4, 4), dtype="<f4")
+        self.assertEqual(check.diff(left, right)["max"], 0.0)
+        for value in (np.nan, np.inf, -np.inf):
+            dirty = left.copy()
+            dirty[0, 0, 3] = value
+            with self.subTest(diff_value=value):
+                with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                    check.diff(dirty, right)
 
     def test_gate_registered(self):
         self.assertIn("planar-ssr-fallback-check", MAKEFILE.read_text())

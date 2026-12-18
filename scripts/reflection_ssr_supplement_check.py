@@ -142,6 +142,8 @@ def fixture(planar, green):
 
 
 def green_mask(pixels):
+    if not np.isfinite(pixels).all():
+        raise RuntimeError("non-finite green mask payload")
     return ((pixels[..., 1] > 0.5)
             & (pixels[..., 1] > 2.0 * pixels[..., 0])
             & (pixels[..., 1] > 2.0 * pixels[..., 2]))
@@ -159,7 +161,10 @@ def read_rgba(path):
     if channels < 4 or width == 0 or height == 0:
         raise RuntimeError(f"{path}: invalid {width}x{height}x{channels}")
     values = np.frombuffer(raw[20:], dtype="<f4")
-    return values.reshape(height, width, channels)[..., :4]
+    decoded = values.reshape(height, width, channels)
+    if not np.isfinite(decoded).all():
+        raise RuntimeError(f"{path}: non-finite RT payload")
+    return decoded[..., :4]
 
 
 def read_hdr(path):
@@ -169,8 +174,11 @@ def read_hdr(path):
     width, height, channels = struct.unpack_from("<III", data, 8)
     if (width, height, channels) != (WIDTH, HEIGHT, 4):
         raise RuntimeError(f"{path}: invalid HDR dump extent")
-    return np.frombuffer(data, dtype="<f4", offset=20).reshape(
-        height, width, channels)[..., :3]
+    decoded = np.frombuffer(data, dtype="<f4", offset=20).reshape(
+        height, width, channels)
+    if not np.isfinite(decoded).all():
+        raise RuntimeError(f"{path}: non-finite HDR payload")
+    return decoded[..., :3]
 
 
 def capture_pixels(run, tag, planar, green, extra_env=None, hdr=False,

@@ -82,7 +82,10 @@ def read_ssr_dump(path):
     if width == 0 or height == 0 or channels != 4 \
             or values.size != width * height * channels:
         raise RuntimeError(f"{path}: invalid SSR dump dimensions")
-    return values.reshape((height, width, channels))
+    pixels = values.reshape((height, width, channels))
+    if not np.isfinite(pixels).all():
+        raise RuntimeError(f"{path}: non-finite SSR dump payload")
+    return pixels
 
 
 def capture_preset(run, tag, document, extra, ssr_dump=False,

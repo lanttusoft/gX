@@ -5,7 +5,12 @@
 
 #ai: GX-I201 controls for the secondary SSR march: bounce cap, pre-SSR color
 #   provenance and the off-screen marker negative control.
+import struct
+import tempfile
 import unittest
+from pathlib import Path
+
+import numpy as np
 
 import reflection_secondary_march_check as check
 
@@ -44,6 +49,41 @@ class ReflectionSecondaryMarchTests(unittest.TestCase):
             self.assertIn(token, gate)
         self.assertIn("off-screen marker was reconstructed", gate)
         self.assertIn("secondary sample is not the pre-SSR color", gate)
+
+    def test_nonfinite_readers_masks_and_metrics_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for magic, reader in ((b"GXRTF32\0", check.read_rt),
+                                  (b"GXHDR1\0\0", check.read_hdr)):
+                clean = np.zeros((check.HEIGHT, check.WIDTH, 4),
+                                 dtype="<f4")
+                clean[1, 1, :3] = 0.5
+                path = root / "clean.bin"
+                path.write_bytes(
+                    struct.pack("<8sIII", magic, check.WIDTH,
+                                check.HEIGHT, 4) + clean.tobytes())
+                pixels = reader(path)
+                self.assertTrue(np.isfinite(pixels).all())
+                for index, value in enumerate((np.nan, np.inf, -np.inf)):
+                    dirty = clean.copy()
+                    dirty[check.HEIGHT - 1, check.WIDTH - 1, 3] = value
+                    path = root / f"dirty_{index}.bin"
+                    path.write_bytes(
+                        struct.pack("<8sIII", magic, check.WIDTH,
+                                    check.HEIGHT, 4) + dirty.tobytes())
+                    with self.subTest(magic=magic, value=value):
+                        with self.assertRaisesRegex(RuntimeError,
+                                                    "non-finite"):
+                            reader(path)
+        for value in (np.nan, np.inf, -np.inf):
+            pixels = np.zeros((check.HEIGHT, check.WIDTH, 4), dtype="<f4")
+            pixels[0, 0, 0] = value
+            with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                check.red_mask(pixels)
+            with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                check.secondary_mask(pixels)
+            with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                check.require_finite_metric(float(value), "metric")
 
     def test_fixture_marker_positions(self):
         visible = check.fixture(True)

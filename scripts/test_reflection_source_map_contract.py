@@ -4,7 +4,12 @@
 # This file is part of gX. See LICENSE.
 
 #ai: display-free controls for GX-I165 unified reflection source map.
+import struct
+import tempfile
 import unittest
+from pathlib import Path
+
+import numpy as np
 
 import reflection_source_map_check as check
 
@@ -87,6 +92,22 @@ class ReflectionSourceMapTests(unittest.TestCase):
         pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
         self.assertIn("gX_GFX_TEXUNIT_SSR_ROUTE", pipeline)
         self.assertIn("gfx->ssr.map.wrapper.rt.depth.id", pipeline)
+
+    def test_source_map_reader_rejects_nonfinite_inactive_pixels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ssr.gxrt"
+            clean = np.zeros((4, 4, 4), dtype="<f4")
+            header = struct.pack("<8sIII", b"GXRTF32\0", 4, 4, 4)
+            path.write_bytes(header + clean.tobytes())
+            self.assertTrue(np.isfinite(check.read_rt(path)).all())
+            for value in (np.nan, np.inf, -np.inf):
+                dirty = clean.copy()
+                dirty[3, 3, 3] = value
+                path.write_bytes(header + dirty.tobytes())
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "non-finite"):
+                        check.read_rt(path)
 
     def test_gate_uses_committed_debug_bit(self):
         gate = (ROOT / "scripts/reflection_source_map_check.py").read_text()

@@ -6,8 +6,14 @@
 #ai: GX-I201 — single-plane SSR defer must use the validated current plane
 #   even when the optional aux view is off. The gate also pins sphere SSR
 #   preservation, rejected-capture SSR retention, warm recovery and HDR.
+import struct
+import tempfile
 import unittest
 from pathlib import Path
+
+import numpy as np
+
+import reflection_ssr_defer_check as check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +50,38 @@ class ReflectionSsrDeferContract(unittest.TestCase):
         self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", self.draw)
         self.assertIn("strchr((const char *)hook, '@')", self.draw)
         self.assertIn("strtoull((const char *)at + 1", self.draw)
+
+    def test_nonfinite_payloads_and_derived_metrics_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for magic, reader in ((b"GXRTF32\0", check.read_rt),
+                                  (b"GXHDR1\0\0", check.read_hdr)):
+                clean = np.zeros((check.HEIGHT, check.WIDTH, 4),
+                                 dtype="<f4")
+                path = root / "clean.bin"
+                path.write_bytes(
+                    struct.pack("<8sIII", magic, check.WIDTH,
+                                check.HEIGHT, 4) + clean.tobytes())
+                pixels = reader(path)
+                self.assertEqual(pixels.shape,
+                                 (check.HEIGHT, check.WIDTH, 4))
+                self.assertTrue(np.isfinite(pixels).all())
+                for index, value in enumerate((np.nan, np.inf, -np.inf)):
+                    dirty = clean.copy()
+                    dirty[check.HEIGHT - 1, check.WIDTH - 1, 3] = value
+                    path = root / f"dirty_{index}.bin"
+                    path.write_bytes(
+                        struct.pack("<8sIII", magic, check.WIDTH,
+                                    check.HEIGHT, 4) + dirty.tobytes())
+                    with self.subTest(magic=magic, value=value):
+                        with self.assertRaisesRegex(RuntimeError,
+                                                    "non-finite"):
+                            reader(path)
+        for value in (np.nan, np.inf, -np.inf):
+            image = np.ones((check.HEIGHT, check.WIDTH, 4), dtype="<f4")
+            image[check.HEIGHT // 2, check.WIDTH // 2, 2] = value
+            with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                check.roi_mean(image, check.SPHERE_ROI)
 
     def test_gate_pins_aux_off_on_reject_and_recovery(self):
         for token in ("aux_off", "aux_on", "aux_off_fail", "aux_off_warm",
