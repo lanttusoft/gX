@@ -294,13 +294,15 @@ at matching start/ping/pong dimensions, keeping both base UV and source-texel
 spacing valid; a separate presentation uses the actual destination dimensions.
 Source guards track this repaired policy and retain historical scalar negatives.
 
-`make gfx-pp-check` includes `scripts/pp_routing_check.py`: 16 asymmetric GPU
+`make gfx-pp-check` includes `scripts/pp_routing_check.py`: 18 asymmetric GPU
 fixtures cover scale 1/0.5, odd dimensions, one/multiple passes, destination RTs,
 default/empty/all-zero input, a zero-loop tail, explicit feedback/injection/tint,
-canvas aliasing and an unloaded-start early return. Corner/notch evidence and
-scope-depth logs live under `/tmp/opencode/pp_routing_check`; the opt-in probe is
-Debug-only. The earlier four-repeat/cropped BLUR and black-default outputs fail
-the same spatial metrics. This is finite GPU evidence, not universal accuracy.
+canvas aliasing, an unloaded-start early return, pre-draw first-pass rejection and
+second-pass rejection fallback. Corner/notch evidence and scope-depth logs live
+under run-private `audit.SCRATCH/pp_routing_check` directories; the opt-in
+rejection probe uses the real pre-draw reject hook and is Debug-only. The earlier
+four-repeat/cropped BLUR and black-default outputs fail the same spatial metrics.
+This is finite GPU evidence, not universal accuracy.
 
 Valid names and matching allocated effect-buffer dimensions, input population,
 opaque transfer, coordinate orientation, wrap/filter behavior and GPU accuracy
