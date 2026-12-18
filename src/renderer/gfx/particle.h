@@ -93,7 +93,7 @@ gX_I0 gX_RendererGFX_Particle_Init(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Particle_Unload(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Particle_Update(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Particle_Draw(gX_RendererGFX *gfx);
-gX_I0 gX_RendererGFX_Particle_DrawVelocity(gX_RendererGFX *gfx,
+gX_I1 gX_RendererGFX_Particle_DrawVelocity(gX_RendererGFX *gfx,
     const gX_Matrix *currVP, const gX_Matrix *prevVP, gX_I1 hasPrevVP);
 
 #ifdef __cplusplus

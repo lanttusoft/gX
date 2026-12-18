@@ -1272,19 +1272,19 @@ static gX_I0 Terrain_VelocityPredict(const gX_Matrix *invVP, const gX_Matrix *pr
 //   this color-only fallback so visible model vectors resolve by depth.
 //   Hook + MSAA gated; leaves all GL state as found (blend save/restore,
 //   no depth touches).
-gX_I0 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx)
+gX_I1 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx)
 {
     const gX_I8 *hook = getenv("GX_T_TERRAINDEPTH");
-    if (!hook || hook[0] == '\0' || atof((const char *)hook) == 0.0f) return;
-    if (gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) return;
+    if (!hook || hook[0] == '\0' || atof((const char *)hook) == 0.0f) return 1;
+    if (gfx->bloom.hdrMSAA.wrapper.loadingState.loaded) return 1;
     if (!gfx->terrain.velShader.loaded) {
         static gX_I1 loggedNoVel = 0;
         if (!loggedNoVel) { loggedNoVel = 1;
             gX_TraceLog_GFX(gX_LOG_WARNING, "terrain: velocity shader not loaded"); }
-        return;
+        return 1;
     }
-    if (!gfx->velocity.map.wrapper.loadingState.loaded) return;
-    if (!gfx->second.rt) return;
+    if (!gfx->velocity.map.wrapper.loadingState.loaded) return 1;
+    if (!gfx->second.rt) return 1;
 
     //opencode: same unjittered VP as the velocity.c model path.
     gX_Matrix curView = camera.renderView;
@@ -1310,6 +1310,7 @@ gX_I0 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx)
         }
     }
 
+    gX_I1 accepted = 1;
     gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
     gX_RHI_Disable(gX_RHI_BLEND);
     {
@@ -1321,11 +1322,12 @@ gX_I0 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx)
         gX_Shader_SetValue_Matrix(vs, gfx->terrain.velPrevVPLoc, usePrevVP);
         gX_Shader_SetValue_V2(vs, gfx->terrain.velResolutionLoc,
             ((gX_F32v2){(gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight}));
-        gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
+        accepted = gX_Drawing_DrawScreenQuad(0, 0,
+            (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight);
         gX_Drawing_EndShader();
     }
     if (prevBlend) gX_RHI_Enable(gX_RHI_BLEND);
-    return;
+    return accepted;
 }
 
 //opencode: spike 3 — TERVELSTATS: velocity buffer vs CPU reproject on

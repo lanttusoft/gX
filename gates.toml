@@ -168,8 +168,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/velocity_admission_check.py", "scripts/test_velocity_admission_contract.py", "src/renderer/gfx/velocity.c", "src/renderer/gfx/velocity.h", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "src/renderer/gfx/load.c", "resources/tools/axis_mirrors_ssr_glass.json"]
-description = "SSR/TAA/SSGI/GTAO/motion-blur velocity consumers require this frame's producer write; a warm retained map is rejected and a live producer still admits."
+inputs = ["scripts/velocity_admission_check.py", "scripts/test_velocity_admission_contract.py", "src/renderer/gfx/velocity.c", "src/renderer/gfx/velocity.h", "src/renderer/gfx/draw.c", "src/renderer/gfx/taa.c", "src/renderer/gfx/motionblur.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "src/renderer/gfx/load.c", "src/renderer/gfx/terrain.c", "src/renderer/gfx/terrain.h", "src/renderer/gfx/particle.c", "src/renderer/gfx/particle.h", "src/renderer/water.c", "src/rhi/gl_draw.c", "src/rhi/rhi_validate.h", "resources/tools/axis_mirrors_ssr_glass.json"]
+description = "SSR/TAA/SSGI/GTAO/motion-blur velocity consumers require this frame's accepted producer write; warm retained maps and zero-VAO/raw-rejected builds are rejected, continuity is invalidated without stale transform reuse, and live/recovered producers still admit."
 
 [gate.gtao-resize]
 script = "gtao_resize_check.py"

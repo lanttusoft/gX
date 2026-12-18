@@ -22,11 +22,30 @@ class VelocityAdmissionTests(unittest.TestCase):
         self.assertIn("gfx->velocity.writtenFrame = 0;", source)
         self.assertIn("gfx->velocity.writtenFrame = maindata.frameCount;", source)
         self.assertIn('getenv("GX_T_VELOCITY_SKIP_FROM")', source)
-        self.assertEqual(
-            source.count("gfx->velocity.hasPrevVP = false;"), 3)
+        self.assertIn("velocity_invalidate_continuity", source)
+        self.assertIn("gfx->velocity.hasPrevVP = false;", source)
+        self.assertIn("model->prevModelValid = false;", source)
+        self.assertIn('getenv("GX_T_VELOCITY_ZERO_VAO_FRAME")', source)
+        self.assertIn('getenv("GX_T_VELOCITY_REJECT_RAW_FRAME")', source)
+        self.assertIn("gX_Raw_Mesh_Draw(zeroMesh)", source)
+        self.assertIn("gX_RHI_Validate_DrawRejects() != validateRejectsBefore",
+                      source)
+        self.assertGreaterEqual(source.count("velocity_invalidate_continuity(gfx)"), 4)
         self.assertLess(
             source.index("gfx->velocity.writtenFrame = 0;"),
             source.index("gfx->velocity.writtenFrame = maindata.frameCount;"))
+        terrain = (ROOT / "src/renderer/gfx/terrain.c").read_text()
+        particle = (ROOT / "src/renderer/gfx/particle.c").read_text()
+        self.assertIn("gX_I1 gX_RendererGFX_Terrain_VelocityQuad", terrain)
+        self.assertIn("gX_I1 gX_RendererGFX_Particle_DrawVelocity", particle)
+        self.assertIn("accepted = gX_Drawing_DrawScreenQuad", terrain)
+        self.assertIn("gX_I1 accepted = gX_RHI_DrawArrays", particle)
+        check = (ROOT / "scripts/velocity_admission_check.py").read_text()
+        for token in ("zero_vao", "raw_reject", "zero_vao_recover",
+                      "VELOCITY_DRAW: frame=",
+                      "recovery reused stale transform continuity",
+                      "zero-VAO rejection did not invalidate velocity"):
+            self.assertIn(token, check)
 
     def test_consumers_require_current_stamp(self):
         draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
