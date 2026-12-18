@@ -1172,8 +1172,6 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         //   would reject the draw ("program texture usage" — black scene).
         //   farPlanes stay gated (0 = no sampling), so it's inert when off.
         if (shader->locations.pointShadowMapsLoc >= 0) {
-            if (!gfx->common.pointShadowCapCached)
-                gX_RendererGFX_PointShadow_CacheLimits(gfx);
             gX_U32 arrayId = gfx->common.pointShadowArray;
             if (arrayId == 0) {
                 //opencode: Phase 1b — lazy point-shadow storage: the full

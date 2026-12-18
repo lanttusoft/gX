@@ -212,18 +212,14 @@ static gX_U32 PointShadow_MaxLayers(void)
     return layers;
 }
 
+__attribute__((noinline, optimize("Os")))
 gX_I0 gX_RendererGFX_PointShadow_CacheLimits(gX_RendererGFX *gfx)
 {
     if (!gfx) return;
     gX_U32 maxLayers = PointShadow_MaxLayers();
     gX_U32 maxLights = gX_RendererGFX_PointShadow_AdmitLights(maxLayers);
-    if (gfx->common.pointShadowCapCached
-        && gfx->common.pointShadowMaxLayers == maxLayers
-        && gfx->common.pointShadowMaxLights == maxLights)
-        return;
     gfx->common.pointShadowMaxLayers = maxLayers;
     gfx->common.pointShadowMaxLights = maxLights;
-    gfx->common.pointShadowCapCached = 1;
     gX_TraceLog_GFX(gX_LOG_NOTICE,
         "POINT_SHADOW_LIMIT: max_layers=%u admitted_lights=%u engine_lights=%u",
         maxLayers, maxLights, (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS);
@@ -246,10 +242,9 @@ static gX_I1 PointShadow_HookEnabled(const gX_I8 *name)
 }
 #endif
 
+__attribute__((noinline, optimize("Os")))
 gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
     if (gfx->common.pointShadowInited) return;
-    if (!gfx->common.pointShadowCapCached)
-        gX_RendererGFX_PointShadow_CacheLimits(gfx);
     gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "point_shadow_placeholder");
     if (tex == 0 || gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1,
             gX_RHI_DEPTH_COMPONENT24, 8, 8, 1) != 0) {
@@ -272,10 +267,9 @@ gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
         "point shadow placeholder created: 8x8 layers=1 tex=%u", tex);
 }
 
+__attribute__((noinline, optimize("Os")))
 gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
     if (gfx->common.pointShadowInited && !gfx->common.pointShadowPlaceholder) return;
-    if (!gfx->common.pointShadowCapCached)
-        gX_RendererGFX_PointShadow_CacheLimits(gfx);
     gX_U32 maxLights = gfx->common.pointShadowMaxLights;
     if (maxLights == 0) {
         if (!gfx->common.pointShadowInited)
@@ -455,8 +449,6 @@ gX_I0 gX_RendererGFX_Light_Update(gX_RendererGFX *gfx, gX_RendererGFX_Light *lig
     //   renderer-wide 2D array texture (created on demand); the light only
     //   owns its 6 face view matrices
     if (light->castShadows && !light->sun) {
-        if (!gfx->common.pointShadowCapCached)
-            gX_RendererGFX_PointShadow_CacheLimits(gfx);
         gX_U32 slot = 0;
         if (gfx->lights.data) {
             const gX_U8 *base = (const gX_U8 *)gfx->lights.data;

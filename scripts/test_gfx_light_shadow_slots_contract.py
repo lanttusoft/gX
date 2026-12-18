@@ -35,6 +35,7 @@ class GfxLightShadowSlotsContract(unittest.TestCase):
         cls.light = (ROOT / "src/renderer/gfx/light.c").read_text()
         cls.draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
         cls.shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        cls.gfx = (ROOT / "src/renderer/gfx.c").read_text()
         cls.makefile = (ROOT / "Makefile").read_text()
 
     def test_capacity_constants(self):
@@ -97,7 +98,7 @@ class GfxLightShadowSlotsContract(unittest.TestCase):
                 "light->shadowDepth.id = gfx->common.pointShadowArray;",
                 "gX_DetachShadowResources"):
             self.assertIn(token, self.light)
-        self.assertIn("gX_RendererGFX_PointShadow_CacheLimits", self.shader)
+        self.assertIn("gX_RendererGFX_PointShadow_CacheLimits", self.gfx)
         self.assertIn("slot < gfx->common.pointShadowMaxLights", self.shader)
         self.assertNotIn("gX_RHI_Tex_Delete(gfx->common.pointShadowArray);\n"
                          "        gfx->common.pointShadowArray = 0;", self.light)

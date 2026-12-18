@@ -75,7 +75,6 @@ typedef struct gX_RendererGFX_Common {
     //ai: GX-I235 — cached hardware array-layer admission and runtime light cap.
     gX_U32      pointShadowMaxLayers;
     gX_U32      pointShadowMaxLights;
-    gX_I1       pointShadowCapCached;
     gX_RenderTexture *compositeTarget;
     //ai: GX-I112 C2c — Bloom owns HDR compose, the display pass owns the one
     //    transform. hdrComposeTarget is the linear image optical effects may

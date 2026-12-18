@@ -1299,7 +1299,6 @@ gX_I0 gX_RendererGFX_Unload_FreeRTs(gX_RendererGFX *gfx)
     gfx->common.pointShadowPlaceholder = false;
     gfx->common.pointShadowMaxLayers = 0;
     gfx->common.pointShadowMaxLights = 0;
-    gfx->common.pointShadowCapCached = false;
 
     GX_GFX_RT_UNLOAD(gfx, motionBlur.map);
     GX_GFX_RT_UNLOAD(gfx, dof.cocMap);
