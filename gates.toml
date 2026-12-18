@@ -196,7 +196,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "Forward+ tile storage rejects oversized views and point-shadow slots >=64 are skipped, not clamped."
+description = "Forward+ tile storage rejects oversized views including INT32_MAX overflow axes and point-shadow slots >=64 are skipped not clamped; overflow-safe tile counts."
 
 [gate.cluster-schedule]
 script = "cluster_schedule_check.py"
@@ -1141,7 +1141,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "compute shader binding/dispatch/offline-compile audit gate."
+description = "Compute shader binding/dispatch/offline-compile gate; compute feature witness also checks light SSBO rejection/recovery."
 
 [gate.row-fft]
 script = "row_fft_check.py"

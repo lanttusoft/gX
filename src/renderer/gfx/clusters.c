@@ -251,8 +251,8 @@ gX_I0 gX_RendererGFX_LightClusters_Build(gX_RendererGFX *gfx)
 
     const gX_I32 rw = maindata.renderWidth;
     const gX_I32 rh = maindata.renderHeight;
-    const gX_I32 tilesX = (rw + GX_CLUSTER_TILE - 1) / GX_CLUSTER_TILE;
-    const gX_I32 tilesY = (rh + GX_CLUSTER_TILE - 1) / GX_CLUSTER_TILE;
+    const gX_I32 tilesX = gX_RendererGFX_LightClusters_TileCount(rw);
+    const gX_I32 tilesY = gX_RendererGFX_LightClusters_TileCount(rh);
 
     //ai: L02 — never write/dispatch an oversized tile grid. Consumers fall
     //    back to the bounded legacy light loop until a valid view returns.

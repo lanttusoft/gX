@@ -1534,11 +1534,53 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
     //   to 64 below) never reads past the buffer when the heap overflows it.
     if (usedLightCount > gX_GFX_MAX_LIGHTS_SSBO) usedLightCount = gX_GFX_MAX_LIGHTS_SSBO;
 #endif
+#ifdef GX_COMPUTE
+    gX_I1 lightStorageReady = 1;
+    {
+        gX_I1 forceStorageFail = 0;
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *ssboFailHook = getenv("GX_T_LIGHT_SSBO_FAIL_FRAME");
+        if (ssboFailHook && ssboFailHook[0]
+            && (gX_U64)atoi((const char *)ssboFailHook) == maindata.frameCount)
+            forceStorageFail = 1;
+#endif
+        if (!gfx->clusters.lightSsbo) {
+            if (!forceStorageFail) {
+                gfx->clusters.lightSsboCapacity = gX_GFX_MAX_LIGHTS_SSBO * 28 * 4;
+                gfx->clusters.lightSsbo = rlLoadShaderBuffer(
+                    gfx->clusters.lightSsboCapacity, NULL, RL_DYNAMIC_COPY);
+            }
+            if (!gfx->clusters.lightSsbo) {
+                gfx->clusters.lightSsboCapacity = 0;
+                lightStorageReady = 0;
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "LIGHT_SSBO: allocation rejected frame=%llu; lights disabled",
+                    (unsigned long long)maindata.frameCount);
+            }
+        } else if (forceStorageFail) {
+            lightStorageReady = 0;
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "LIGHT_SSBO: storage update rejected frame=%llu; lights disabled",
+                (unsigned long long)maindata.frameCount);
+        }
+        if (!lightStorageReady) usedLightCount = 0;
+#ifndef GX_LEAN_RELEASE
+        static gX_I1 lastLightStorageReady = 1;
+        if (lightStorageReady && !lastLightStorageReady)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "LIGHT_SSBO: storage recovered frame=%llu",
+                (unsigned long long)maindata.frameCount);
+        lastLightStorageReady = lightStorageReady;
+#endif
+    }
+#else
+    gX_I1 lightStorageReady = 1;
+#endif
     gX_Shader_SetValue_Int(shader->shader,shader->locations.lightsAmountLoc, (gX_I32)usedLightCount);
 
     //opencode: v0.3.2 — Forward+ tile grid bind + enable flag
     if (gfx->state.ENABLE_CLUSTERED && gfx->clusters.inited
-        && gfx->clusters.gridValid) {
+        && gfx->clusters.gridValid && lightStorageReady) {
         gX_Texture gridTex = {0}; gridTex.id = gfx->clusters.gridTex;
         gX_Shader_SetValue_TextureSlot(shader->shader,
             gX_Shader_GetLocation(shader->shader, "lightGridTex"), gridTex, 29);
@@ -1616,13 +1658,10 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
                 d[24] = cr.x; d[25] = cr.y; d[26] = cr.width; d[27] = cr.height;
             }
         }
-        if (!gfx->clusters.lightSsbo) {
-            gfx->clusters.lightSsboCapacity = gX_GFX_MAX_LIGHTS_SSBO * 28 * 4;
-            gfx->clusters.lightSsbo = rlLoadShaderBuffer(
-                gfx->clusters.lightSsboCapacity, NULL, RL_DYNAMIC_COPY);
+        if (lightStorageReady && gfx->clusters.lightSsbo > 0) {
+            rlUpdateShaderBuffer(gfx->clusters.lightSsbo, lightData, ssboCount * 28 * 4, 0);
+            rlBindShaderBuffer(gfx->clusters.lightSsbo, 0);
         }
-        rlUpdateShaderBuffer(gfx->clusters.lightSsbo, lightData, ssboCount * 28 * 4, 0);
-        rlBindShaderBuffer(gfx->clusters.lightSsbo, 0);
 #else
         gX_I32 types[gX_GFX_MAX_LIGHTS] = {0};
         gX_F32 fovs[gX_GFX_MAX_LIGHTS] = {0};
@@ -1709,13 +1748,18 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
                 gX_RendererGFX_CookieAtlas_Rebuild(gfx);
             }
 
+            gX_I1 cookiesReady = gfx->common.cookieAtlasReady
+                && gfx->common.cookieAtlasTex > 0;
             for (gX_U32 ci = 0; ci < gfx->lights.amount && ci < gX_GFX_MAX_LIGHTS; ci++) {
-                cookieEnabledFlags[ci] = (gfx->lights.meta[ci].USED && lptr[ci].cookieEnabled) ? 1 : 0;
+                cookieEnabledFlags[ci] = (cookiesReady
+                    && gfx->lights.meta[ci].USED && lptr[ci].cookieEnabled) ? 1 : 0;
 
             }
             //opencode: bind atlas texture on dedicated unit — gX_RHI_Tex_BindOnUnit handles
             //   activeTexture save/restore internally
-            gX_RHI_Tex_BindOnUnit(gfx->common.cookieAtlasTex, boundCookieUnit);
+            gX_U32 cookieBind = cookiesReady ? gfx->common.cookieAtlasTex
+                : gfx->common.cookieFallback.id;
+            gX_RHI_Tex_BindOnUnit(cookieBind, boundCookieUnit);
             gX_RHI_UniformInt(shader->locations.lightsCookieAtlasLoc, (gX_I32)boundCookieUnit);
             if (shader->locations.lightsCookieRectsLoc >= 0) {
                 //opencode: v0.5.2 FIX — vec4 array must go through glUniform4fv;
@@ -1757,22 +1801,61 @@ gX_I0 gX_RendererGFX_CookieAtlas_Rebuild(gX_RendererGFX *gfx) {
     if (gfx->common.cookieAtlasTex == 0) {
         gfx->common.cookieAtlasTex = gX_RHI_Tex_Create2D(atlasSize, atlasSize,
             gX_RHI_RGBA, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, NULL, "cookie_atlas");
+        if (gfx->common.cookieAtlasTex == 0) {
+            gfx->common.cookieAtlasReady = 0;
+            gX_TraceLog_GFX(gX_LOG_WARNING, "COOKIE_ATLAS: texture creation failed; publication aborted");
+            return;
+        }
         gX_RHI_Tex_Param(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_LINEAR);
         gX_RHI_Tex_Param(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_LINEAR);
         gX_RHI_Tex_Param(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
         gX_RHI_Tex_Param(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
     }
-    //opencode: gX_Calloc takes BYTES and returns gX_I0* — pass the raw byte
-    //   count, never divide by 8. The old (bytes+7)/8 math allocated 512KB and
-    //   overflowed the 4MB white fill → heap corruption on first cookie enable.
-    gX_I0 *whiteUnits = gX_Calloc(atlasSize * atlasSize * 4);
+    const gX_U32 atlasBytes = atlasSize * atlasSize * 4;
+    gX_I0 *whiteUnits = gX_Calloc(atlasBytes);
     gX_U8 *whiteCell = (gX_U8*)whiteUnits;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *stagingHook = getenv("GX_T_COOKIE_STAGING_FAIL");
+    if (whiteCell && stagingHook
+        && (stagingHook[0] == '1' || stagingHook[0] == '2')) {
+        gX_Free(whiteUnits);
+        whiteUnits = NULL;
+        whiteCell = NULL;
+        gX_TraceLog_GFX(gX_LOG_WARNING, "COOKIE_ATLAS: injected staging allocation failure");
+    }
+#endif
     if (whiteCell) {
-        for (gX_U32 i = 0; i < atlasSize * atlasSize * 4; i += 4)
+        for (gX_U32 i = 0; i < atlasBytes; i += 4)
             whiteCell[i] = whiteCell[i+1] = whiteCell[i+2] = whiteCell[i+3] = 255;
         gX_RHI_Tex_Upload(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, 0, 0, 0,
             atlasSize, atlasSize, gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, whiteCell);
         gX_Free(whiteUnits);
+    } else {
+        const gX_U32 cellBytes = GX_COOKIE_ATLAS_CELL * GX_COOKIE_ATLAS_CELL * 4;
+        gX_U8 *whiteTile = (gX_U8*)gX_Calloc(cellBytes);
+#ifndef GX_LEAN_RELEASE
+        if (whiteTile && stagingHook && stagingHook[0] == '2') {
+            gX_Free(whiteTile);
+            whiteTile = NULL;
+            gX_TraceLog_GFX(gX_LOG_WARNING, "COOKIE_ATLAS: injected bounded-tile allocation failure");
+        }
+#endif
+        if (!whiteTile) {
+            gfx->common.cookieAtlasReady = 0;
+            gX_TraceLog_GFX(gX_LOG_WARNING, "COOKIE_ATLAS: staging allocation failed; publication aborted");
+            return;
+        }
+        for (gX_U32 i = 0; i < cellBytes; i += 4)
+            whiteTile[i] = whiteTile[i+1] = whiteTile[i+2] = whiteTile[i+3] = 255;
+        for (gX_U32 cy = 0; cy < GX_COOKIE_ATLAS_CELLS; cy++)
+            for (gX_U32 cx = 0; cx < GX_COOKIE_ATLAS_CELLS; cx++)
+                gX_RHI_Tex_Upload(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, 0,
+                    (gX_I32)(cx * GX_COOKIE_ATLAS_CELL),
+                    (gX_I32)(cy * GX_COOKIE_ATLAS_CELL),
+                    GX_COOKIE_ATLAS_CELL, GX_COOKIE_ATLAS_CELL,
+                    gX_RHI_RGBA, gX_RHI_UNSIGNED_BYTE, whiteTile);
+        gX_Free(whiteTile);
+        gX_TraceLog_GFX(gX_LOG_WARNING, "COOKIE_ATLAS: bounded tile fallback cleared atlas");
     }
     gX_F32 inv = 1.0f / (gX_F32)atlasSize;
 #ifdef GX_COMPUTE
@@ -1827,6 +1910,7 @@ gX_I0 gX_RendererGFX_CookieAtlas_Rebuild(gX_RendererGFX *gfx) {
     if (gfx->common.cookieAtlasGeneration == 0)
         gfx->common.cookieAtlasGeneration = 1;
 #endif
+    gfx->common.cookieAtlasReady = 1;
     gfx->common.cookieAtlasDirty = 0;
 }
 
@@ -1836,6 +1920,7 @@ gX_I0 gX_RendererGFX_CookieAtlas_Delete(gX_RendererGFX *gfx) {
         gX_RHI_Tex_Delete(gfx->common.cookieAtlasTex);
         gfx->common.cookieAtlasTex = 0;
     }
+    gfx->common.cookieAtlasReady = 0;
 //ai: GX-I212 P1 — atlas deletion also invalidates cached captures.
 #ifndef GX_LEAN_RELEASE
     gfx->common.cookieAtlasGeneration++;

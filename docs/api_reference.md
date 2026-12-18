@@ -371,6 +371,13 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 - `gX_Renderer_GetPresentTextureId/Width/Height` — presented scene target:
   the 320x240 console resolve when 2x SSAA is active, otherwise the renderer
   canvas and render dimensions.
+<!-- [ai: GX-I239 overflow-safe cluster ceiling and cookie/SSBO failure publication.] -->
+- `gX_RendererGFX_LightClusters_TileCount` — overflow-safe
+  `(extent - 1) / GX_CLUSTER_TILE + 1` tile count;
+  `gX_RendererGFX_LightClusters_Admit` rejects non-positive dimensions and
+  extents above 4,096 before tile division. Cookie atlas rebuilds fall back to
+  a bounded white tile or abort publication (`cookieAtlasReady`); compute
+  light SSBO publication requires valid storage.
 - `gX_RendererGFX_Feature_*` — shared scene-feature closure predicates
   (`HasEffects`, `NeedHdr`, `HasSsgi`, `Trace`) used by the pass table, the
   render-target lifecycle and `GX_GFX_FEATURE_TRACE=1`.
