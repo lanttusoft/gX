@@ -136,8 +136,9 @@ typedef struct gX_RendererGFX_GLB_AnimChannel {
     gX_I32  targetPath;     // 0=translation, 1=rotation, 2=scale, 3=weights, 4=UV_offset
     gX_I32  keyframeCount;
     gX_F32 *times;   // keyframe times (seconds)
-    gX_F32 *values;  // keyframe values
+    gX_F32 *values;  // keyframe values ([inTangent,] value [, outTangent] per key)
     gX_I32  valueStride; // 1=float, 3=vec3, 4=vec4/quat
+    gX_I32  interpolation; // 0=linear, 1=step, 2=cubic spline
 } gX_RendererGFX_GLB_AnimChannel;
 
 typedef struct gX_RendererGFX_GLB_Animation {

@@ -65,31 +65,63 @@ static gX_I32 Animation_FindNode(const gX_RendererGFX_GLB_Data *glb,
     return -1;
 }
 
-//opencode: sample one channel at t (linear; rotations are normalized after the
-//   blend so nlerp stays a unit quaternion).
+//ai: GX-I240 — interpolation-aware animation sampling.
+static const gX_F32 *Animation_ChannelValue(
+    const gX_RendererGFX_GLB_AnimChannel *channel, gX_I32 key, gX_I32 slot) {
+    gX_I32 stride = channel->valueStride;
+    if (stride < 1) stride = 1;
+    gX_I32 factor = channel->interpolation == 2 ? 3 : 1;
+    return &channel->values[(key * factor + slot) * stride];
+}
+
 static gX_I0 Animation_SampleChannel(
     const gX_RendererGFX_GLB_AnimChannel *channel, gX_F32 t, gX_F32 *out) {
     if (!channel || !channel->times || !channel->values
         || channel->keyframeCount <= 0) return;
     gX_I32 stride = channel->valueStride;
     if (stride < 1) stride = 1;
+    gX_I32 cubic = channel->interpolation == 2 ? 1 : 0;
+    gX_I32 vertex = cubic ? 1 : 0;
     gX_I32 last = channel->keyframeCount - 1;
     if (last == 0 || t <= channel->times[0]) {
-        for (gX_I32 c = 0; c < stride; c++) out[c] = channel->values[c];
+        const gX_F32 *src = Animation_ChannelValue(channel, 0, vertex);
+        for (gX_I32 c = 0; c < stride; c++) out[c] = src[c];
     } else if (t >= channel->times[last]) {
-        for (gX_I32 c = 0; c < stride; c++)
-            out[c] = channel->values[last * stride + c];
+        const gX_F32 *src = Animation_ChannelValue(channel, last, vertex);
+        for (gX_I32 c = 0; c < stride; c++) out[c] = src[c];
     } else {
         gX_I32 index = 0;
-        while (index + 1 < channel->keyframeCount
-            && channel->times[index + 1] < t) index++;
+        while (index + 1 < last
+            && channel->times[index + 1] <= t) index++;
         gX_F32 t0 = channel->times[index];
         gX_F32 t1 = channel->times[index + 1];
         gX_F32 k = (t1 > t0) ? (t - t0) / (t1 - t0) : 0.0f;
-        for (gX_I32 c = 0; c < stride; c++) {
-            gX_F32 a = channel->values[index * stride + c];
-            gX_F32 b = channel->values[(index + 1) * stride + c];
-            out[c] = a + (b - a) * k;
+        if (channel->interpolation == 1) {
+            const gX_F32 *src = Animation_ChannelValue(channel, index, vertex);
+            for (gX_I32 c = 0; c < stride; c++) out[c] = src[c];
+        } else if (cubic) {
+            const gX_F32 *p0 = Animation_ChannelValue(channel, index, 1);
+            const gX_F32 *m0 = Animation_ChannelValue(channel, index, 2);
+            const gX_F32 *p1 = Animation_ChannelValue(channel, index + 1, 1);
+            const gX_F32 *m1 = Animation_ChannelValue(channel, index + 1, 0);
+            gX_F32 sign = 1.0f;
+            if (stride == 4 && p0[0] * p1[0] + p0[1] * p1[1]
+                + p0[2] * p1[2] + p0[3] * p1[3] < 0.0f) sign = -1.0f;
+            gX_F32 k2 = k * k;
+            gX_F32 k3 = k2 * k;
+            gX_F32 h0 = 2.0f * k3 - 3.0f * k2 + 1.0f;
+            gX_F32 h1 = k3 - 2.0f * k2 + k;
+            gX_F32 h2 = -2.0f * k3 + 3.0f * k2;
+            gX_F32 h3 = k3 - k2;
+            gX_F32 dt = t1 - t0;
+            for (gX_I32 c = 0; c < stride; c++)
+                out[c] = h0 * p0[c] + h1 * m0[c] * dt
+                    + h2 * sign * p1[c] + h3 * sign * m1[c] * dt;
+        } else {
+            const gX_F32 *a = Animation_ChannelValue(channel, index, 0);
+            const gX_F32 *b = Animation_ChannelValue(channel, index + 1, 0);
+            for (gX_I32 c = 0; c < stride; c++)
+                out[c] = a[c] + (b[c] - a[c]) * k;
         }
     }
     if (stride == 4) {
@@ -105,6 +137,7 @@ static gX_I0 Animation_SampleChannel(
         }
     }
 }
+//ai: GX-I240 end
 
 static gX_F32 Animation_ClipDuration(
     const gX_RendererGFX_GLB_Animation *clip) {
@@ -410,10 +443,12 @@ static gX_I32 Animation_ChannelAddKey(gX_RendererGFX_GLB_AnimChannel *channel,
     gX_F32 time, const gX_F32 *value) {
     gX_I32 stride = channel->valueStride;
     if (stride < 1) stride = 1;
+    gX_I32 factor = channel->interpolation == 2 ? 3 : 1;
+    gX_I32 vertex = factor == 3 ? 1 : 0;
     for (gX_I32 ki = 0; ki < channel->keyframeCount; ki++) {
         if (fabsf(channel->times[ki] - time) <= 0.0005f) {
             for (gX_I32 c = 0; c < stride; c++)
-                channel->values[ki * stride + c] = value[c];
+                channel->values[(ki * factor + vertex) * stride + c] = value[c];
             return 0;
         }
     }
@@ -424,18 +459,21 @@ static gX_I32 Animation_ChannelAddKey(gX_RendererGFX_GLB_AnimChannel *channel,
     if (!times) return -1;
     channel->times = times;
     gX_F32 *values = (gX_F32 *)realloc(channel->values,
-        (size_t)(channel->keyframeCount + 1) * (size_t)stride
-            * sizeof(gX_F32));
+        (size_t)(channel->keyframeCount + 1) * (size_t)factor
+            * (size_t)stride * sizeof(gX_F32));
     if (!values) return -1;
     channel->values = values;
     memmove(&channel->times[at + 1], &channel->times[at],
         (size_t)(channel->keyframeCount - at) * sizeof(gX_F32));
-    memmove(&channel->values[(at + 1) * stride], &channel->values[at * stride],
-        (size_t)(channel->keyframeCount - at) * (size_t)stride
-            * sizeof(gX_F32));
+    memmove(&channel->values[(at + 1) * factor * stride],
+        &channel->values[at * factor * stride],
+        (size_t)(channel->keyframeCount - at) * (size_t)factor
+            * (size_t)stride * sizeof(gX_F32));
     channel->times[at] = time;
+    for (gX_I32 c = 0; c < factor * stride; c++)
+        channel->values[(at * factor) * stride + c] = 0.0f;
     for (gX_I32 c = 0; c < stride; c++)
-        channel->values[at * stride + c] = value[c];
+        channel->values[(at * factor + vertex) * stride + c] = value[c];
     channel->keyframeCount++;
     return 1;
 }
@@ -671,6 +709,8 @@ gX_I32 gX_RendererGFX_Animation_SidecarSave(gX_RendererGFX_Model *model) {
                 nodeName = model->glbData->nodes[channel->targetNode].name;
             gX_I32 stride = channel->valueStride;
             if (stride < 1) stride = 1;
+            gX_I32 factor = channel->interpolation == 2 ? 3 : 1;
+            gX_I32 vertex = factor == 3 ? 1 : 0;
             for (gX_I32 ki = 0; ki < channel->keyframeCount; ki++) {
                 struct json_object *key = json_object_new_object();
                 struct json_object *value = json_object_new_array();
@@ -687,7 +727,7 @@ gX_I32 gX_RendererGFX_Animation_SidecarSave(gX_RendererGFX_Model *model) {
                     json_object_new_double(channel->times[ki]));
                 for (gX_I32 vi = 0; vi < stride; vi++)
                     json_object_array_add(value, json_object_new_double(
-                        channel->values[ki * stride + vi]));
+                        channel->values[(ki * factor + vertex) * stride + vi]));
                 json_object_object_add(key, "value", value);
                 json_object_array_add(keys, key);
                 written++;
