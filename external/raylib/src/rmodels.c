@@ -5740,6 +5740,24 @@ static BoneInfo *LoadBoneInfoGLTF(cgltf_skin skin, int *boneCount)
 }
 
 // Load glTF file into model struct, .gltf and .glb supported
+static bool GLTF_IndicesFitU16(const cgltf_primitive *primitive,
+    cgltf_size *maxIndexOut)
+{
+    if (maxIndexOut != NULL) *maxIndexOut = 0;
+    if (primitive == NULL || primitive->indices == NULL
+        || primitive->indices->buffer_view == NULL) return true;
+    cgltf_accessor *accessor = primitive->indices;
+    if (accessor->component_type != cgltf_component_type_r_32u) return true;
+    cgltf_size maxIndex = 0;
+    for (cgltf_size i = 0; i < accessor->count; i++)
+    {
+        cgltf_size value = cgltf_accessor_read_index(accessor, i);
+        if (value > maxIndex) maxIndex = value;
+    }
+    if (maxIndexOut != NULL) *maxIndexOut = maxIndex;
+    return maxIndex <= 0xFFFFu;
+}
+
 static Model LoadGLTF(const char *fileName)
 {
     /*********************************************************************************************
@@ -5767,7 +5785,7 @@ static Model LoadGLTF(const char *fileName)
               > Normals: vec3: float
               > Texcoords: vec2: float
               > Colors: vec4: u8, u16, f32 (normalized)
-              > Indices: u16, u32 (truncated to u16)
+              > Indices: u16, u8, u32 (u32 must reference indices <= 65535)
           - Scenes defined in the glTF file are ignored. All nodes in the file are used
 
     ***********************************************************************************************/
@@ -5840,7 +5858,16 @@ static Model LoadGLTF(const char *fileName)
                     TRACELOG(LOG_WARNING, "MODEL: [%s] Failed to load mesh data, Draco compression not supported", fileName);
                     break;
                 }
-                else if (mesh->primitives[p].type == cgltf_primitive_type_triangles) primitivesCount++;
+                else if (mesh->primitives[p].type == cgltf_primitive_type_triangles)
+                {
+                    cgltf_size maxIndex = 0;
+                    if (!GLTF_IndicesFitU16(&mesh->primitives[p], &maxIndex))
+                    {
+                        TRACELOG(LOG_WARNING, "MODEL: [%s] u32 index %u exceeds u16 range; primitive skipped", fileName, (unsigned int)maxIndex);
+                        continue;
+                    }
+                    primitivesCount++;
+                }
             }
         }
 
@@ -6017,6 +6044,7 @@ static Model LoadGLTF(const char *fileName)
                 // NOTE: Only support primitives defined by triangles
                 // Other alternatives: points, lines, line_strip, triangle_strip
                 if (mesh->primitives[p].type != cgltf_primitive_type_triangles) continue;
+                if (!GLTF_IndicesFitU16(&mesh->primitives[p], NULL)) continue;
 
                 // NOTE: Attributes data could be provided in several data formats (8, 8u, 16u, 32...),
                 // Only some formats for each attribute type are supported, read info at the top of this function!
@@ -6519,6 +6547,7 @@ static Model LoadGLTF(const char *fileName)
 
                 // NOTE: Only support primitives defined by triangles
                 if (mesh->primitives[p].type != cgltf_primitive_type_triangles) continue;
+                if (!GLTF_IndicesFitU16(&mesh->primitives[p], NULL)) continue;
 
                 for (unsigned int j = 0; j < mesh->primitives[p].attributes_count; j++)
                 {

@@ -227,6 +227,7 @@ gX_I32 gX_Tests_FeatureManifest(gX_I0);
 #include "renderer/gfx/view_effect.h"
 #include "renderer/gfx/texture.h"
 #include "renderer/gfx/color_decode.h"
+#include "renderer/gfx/glb_writer.h"
 #include "gxmath/convert.h"
 #endif
 
@@ -5737,6 +5738,61 @@ static gX_I32 gX_Tests_LightBounds(gX_I0)
     return errors;
 }
 
+//ai: GX-I236 — synthetic near-UINT32_MAX layouts must be rejected before any
+//    allocation or copy, leaving no partial GLB file behind.
+static gX_I32 gX_Tests_GLBWriterOverflow(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_RendererGFX_Model model;
+    gX_Mesh mesh;
+    memset(&model, 0, sizeof(model));
+    memset(&mesh, 0, sizeof(mesh));
+    gX_F32 vertex[3] = {0.0f, 0.0f, 0.0f};
+    gX_U16 index[3] = {0, 0, 0};
+    mesh.vertices = vertex;
+    mesh.indices = index;
+    mesh.vertexCount = 3;
+    mesh.triangleCount = 1;
+    model.loaded = 1;
+    model.model.meshCount = 1;
+    model.model.meshes = &mesh;
+    gX_I8 path[] = "/tmp/opencode/gx_glb_overflow_test.glb";
+    remove(path);
+    mesh.vertexCount = 357913942;
+    if (gX_RendererGFX_GLB_WriteModel(&model, path)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GLB OVERFLOW FAIL: wrapped vertex layout accepted");
+        errors++;
+    }
+    FILE *partial = fopen((const char *)path, "rb");
+    if (partial) {
+        fclose(partial);
+        remove(path);
+        gX_TraceLog(gX_LOG_INFO,
+            "GLB OVERFLOW FAIL: rejected vertex layout wrote a file");
+        errors++;
+    }
+    mesh.vertexCount = 3;
+    mesh.triangleCount = 1431655766;
+    if (gX_RendererGFX_GLB_WriteModel(&model, path)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GLB OVERFLOW FAIL: wrapped index layout accepted");
+        errors++;
+    }
+    partial = fopen((const char *)path, "rb");
+    if (partial) {
+        fclose(partial);
+        remove(path);
+        gX_TraceLog(gX_LOG_INFO,
+            "GLB OVERFLOW FAIL: rejected index layout wrote a file");
+        errors++;
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "GLB WRITER OVERFLOW: PASS (vertex/index layout rejected)");
+    return errors;
+}
+
 static gX_I32 gX_Tests_LightingModel(gX_I0)
 {
     gX_I32 errors = 0;
@@ -6268,6 +6324,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ViewEffect();
     errors += gX_Tests_LightingModel();
     errors += gX_Tests_LightBounds();
+    errors += gX_Tests_GLBWriterOverflow();
 #endif
     errors += gX_Tests_Wrap();
     errors += gX_Tests_GUI_TextLayout();

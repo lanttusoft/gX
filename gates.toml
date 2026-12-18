@@ -931,7 +931,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "material-maps audit gate."
+description = "material-maps audit gate, including GLB u32-index bounds (u16-safe maximum accepted, 65536 rejected, long small-set stream accepted) and checked GLB writer overflow rejection."
 
 [gate.ssr-aux-plane]
 script = "ssr_aux_plane_check.py"
@@ -1374,7 +1374,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "export audit gate."
+description = "Scene export audit: OBJ/MTL/GLB counts, baked transforms, embedded maps, and overflow-checked GLB layout arithmetic."
 
 #ai: GX-I175 — sync OBJ 6/47-gon load and emitted mesh split.
 [gate.obj-ngon]
