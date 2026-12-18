@@ -28,7 +28,10 @@ in vec4 vertexTangent;
 //   per-mesh switch below keeps unskinned meshes on the plain path.
 layout(location = 7) in vec4 vertexBoneIndices;
 layout(location = 8) in vec4 vertexBoneWeights;
-uniform mat4 boneMatrices[128];
+#ifndef GX_BONE_PALETTE_SIZE
+#define GX_BONE_PALETTE_SIZE 128
+#endif
+uniform mat4 boneMatrices[GX_BONE_PALETTE_SIZE];
 //opencode: per-mesh switch (the backend sets it at draw time) — generic vertex
 //   attributes default to (0,0,0,1), which would otherwise skin unskinned
 //   meshes by bone 0.
@@ -69,8 +72,11 @@ uniform float gxTime = 0.0;
 //opencode: instancing - uniform array for per-instance model matrices.
 //   When instanceCount > 0, use instanceMatrices[gl_InstanceID] instead of gX_ModelMatrix.
 uniform int instanceCount;
-#define MAX_INSTANCES 64
-uniform mat4 instanceMatrices[MAX_INSTANCES];
+#ifndef GX_INSTANCE_PALETTE_SIZE
+#define GX_INSTANCE_PALETTE_SIZE 64
+#endif
+#define MAX_INSTANCES GX_INSTANCE_PALETTE_SIZE
+uniform mat4 instanceMatrices[GX_INSTANCE_PALETTE_SIZE];
 
 out VS_OUT {
     vec3  fragPosition;

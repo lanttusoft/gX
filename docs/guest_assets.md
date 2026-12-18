@@ -150,11 +150,13 @@ owned fixture (it skips with a message when `assimp` is not installed).
   parent folder.
 - Blender 5.2's bundled `simple_collada_importer` imported a test character
   with 0 bones and exported 0 glTF skins; do not use it for rigged COLLADA.
-- gX uploads at most 128 bone matrices per draw (`boneMatrices[128]`), and
-  raylib stores joint indices as u8. A rig above the cap is rendered in its
-  authored bind pose with a WARNING naming the bone count instead of
-  collapsing vertices. Retarget or reduce to ≤128 joints when the model must
-  animate.
+- gX uploads at most 128 bone matrices per draw (`boneMatrices[GX_BONE_PALETTE_SIZE]`),
+  fitted at load to the vertex uniform component budget: 128 bones / 64
+  instances at 4096 components, 64 / 32 at 2048, and 32 / 16 at 1024.
+  Raylib stores joint indices as u8. A rig above the effective cap is
+  rendered in its authored bind pose with a WARNING naming the bone count
+  instead of collapsing vertices. Retarget or reduce to the admitted joint
+  count when the model must animate.
 - Assimp omits `doubleSided` and usually `alphaMode`; closed meshes are
   unaffected, but hair/card layers may need the per-model **double-sided**
   surface toggle (color, depth/shadow, instanced and planar paths) or an

@@ -48,6 +48,7 @@
 #include "../../common/log.h"
 #include "../../common/macros.h"
 #include "../../common/utils.h"
+#include "../../common/utils/shader.h"
 #include "../../common/alloc.h"
 #include "../../common/shader_compiler.h"
 
@@ -83,6 +84,36 @@ gX_I0 gX_RendererGFX_Shader_SetType(gX_RendererGFX_Shader *shader, gX_I32 shader
 
 #define GFX_SHADER_GETLOC(name) \
     shader->locations.name##Loc = gX_Shader_GetLocation(shader->shader,#name);
+
+//ai: GX-I237 — active sampler uniforms are counted after link so the
+//    fragment-stage consumption is admitted against the per-stage cap while
+//    individual sampler unit indices are checked against the combined limit.
+static gX_I1 gfx_shader_is_sampler_type(gX_U32 type)
+{
+    return (type >= 0x8B5Du && type <= 0x8B64u)
+        || (type >= 0x8DC0u && type <= 0x8DD8u)
+        || (type >= 0x900Cu && type <= 0x900Fu)
+        || (type >= 0x9108u && type <= 0x910Du);
+}
+
+__attribute__((noinline, optimize("Os")))
+static gX_U32 gfx_shader_active_sampler_count(gX_Shader shader)
+{
+    static gX_I8 found[96];
+    gX_I32 active = 0;
+    gX_U32 count = 0;
+    gX_RHI_GetProgramiv(shader.id, gX_RHI_ACTIVE_UNIFORMS, &active);
+    for (gX_I32 i = 0; i < active; i++)
+    {
+        gX_I32 size = 0;
+        gX_U32 foundType = 0;
+        gX_RHI_GetActiveUniform(shader.id, (gX_U32)i, found,
+            sizeof(found), &size, &foundType);
+        if (gfx_shader_is_sampler_type(foundType))
+            count += (gX_U32)(size > 0 ? size : 1);
+    }
+    return count;
+}
 
 //ai: load the standard and diagnostic shader uniform locations.
 static gX_I32 gX_RendererGFX_Shader_Load_Locations(gX_RendererGFX_Shader *shader) {
@@ -547,6 +578,26 @@ static gX_I32 gX_RendererGFX_Shader_LoadInternal(
         shader->loaded = false;
         shader->loadAsap = false;
         return 0;
+    }
+    {
+        const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+        gX_U32 activeSamplers =
+            gfx_shader_active_sampler_count(shader->shader);
+        gX_I32 fragCap = caps ? (caps->maxFragmentTextureUnits > 0
+            ? caps->maxFragmentTextureUnits : caps->maxTextureUnits) : 0;
+        if (!caps || caps->maxBonePalette <= 0
+            || caps->maxInstancePalette <= 0
+            || (fragCap > 0 ? activeSamplers > (gX_U32)fragCap
+                : activeSamplers != 0)) {
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "GFX_SHADER_SAMPLER/BUDGET: rejected %s active=%u limit=%d",
+                shader->fragPath, activeSamplers, fragCap);
+            gX_Shader_Unload(shader->shader);
+            shader->shader = (gX_Shader){0};
+            shader->loaded = false;
+            shader->loadAsap = false;
+            return 0;
+        }
     }
     gX_RendererGFX_Shader_Load_Locations(shader);
     gX_RendererGFX_Shader_BindTextureUniforms(shader);
@@ -1859,8 +1910,16 @@ static gX_I1 gX_BuildShaderDefines(gX_RendererGFX_Shader *shader, gX_RendererGFX
     //   with sampler arrays (cookies, point shadows) compiles and works correctly.
     //   On GLFW with GL 4.3 Core Profile, GX_GLFW_FRAG=0 to enable cookies + PBR.
     gX_I1 useGXFrag = 0;
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    gX_U32 boneLimit = caps && caps->maxBonePalette > 0
+        ? (gX_U32)caps->maxBonePalette : 1u;
+    gX_U32 instanceLimit = caps && caps->maxInstancePalette > 0
+        ? (gX_U32)caps->maxInstancePalette : 1u;
     snprintf(shader->defines, sizeof(shader->defines),
-        "#define QUALITY %d\n#define GX_GLFW_FRAG %d\n%s%s", q, useGXFrag,
+        "#define QUALITY %d\n#define GX_GLFW_FRAG %d\n"
+        "#define GX_BONE_PALETTE_SIZE %u\n"
+        "#define GX_INSTANCE_PALETTE_SIZE %u\n%s%s", q, useGXFrag,
+        boneLimit, instanceLimit,
 #ifdef GX_COMPUTE
         "#define GX_COMPUTE_SSBO 1\n",
 #else

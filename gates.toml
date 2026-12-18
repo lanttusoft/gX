@@ -196,7 +196,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "Forward+ tile storage rejects oversized views and point-shadow slots >=64 are skipped, not clamped."
+description = "Forward+ tile storage rejects oversized views, point-shadow slots >=64 are skipped not clamped, and capability admission fits sampler stages and vertex-uniform skin/instance palettes."
 
 [gate.cluster-schedule]
 script = "cluster_schedule_check.py"

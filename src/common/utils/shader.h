@@ -32,8 +32,24 @@ extern "C" {
 #include <stdarg.h>
     
 #include "../types.h"
+#include "../../rhi/rhi_caps.h"
     
 gX_I0 gX_Shader_GetDefaultLocations(gX_Shader *shader);
+
+//ai: GX-I237 — capability admission for the GFX shader interface. Sampler
+//    unit addressability (combined limit) is distinct from per-stage active
+//    sampler counts; skin/instance palettes are fitted to the vertex uniform
+//    component budget with headroom reserved for the other active uniforms.
+static inline gX_I0 gX_Shader_PaletteLimits(const gX_RHI_Caps *caps,
+    gX_U32 *bonesOut, gX_U32 *instancesOut)
+{
+    gX_RHI_CapsPaletteLimits(caps, bonesOut, instancesOut);
+}
+
+gX_U32 gX_Shader_MaxLevelForCaps(const gX_RHI_Caps *caps);
+gX_I1 gX_Shader_AdmitSamplerInterface(const gX_RHI_Caps *caps,
+    gX_U32 fragmentSamplers, gX_U32 vertexSamplers, gX_U32 highestUnit);
+gX_I1 gX_Shader_AdmitSamplerSlot(gX_I32 slot);
 
 gX_I0 gX_Shader_SetValue_Int(       gX_Shader shader, gX_I32 loc, gX_I32 i);
 gX_I0 gX_Shader_SetValue_Float(     gX_Shader shader, gX_I32 loc, gX_F32 f);

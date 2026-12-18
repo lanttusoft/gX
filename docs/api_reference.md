@@ -118,6 +118,14 @@ this source beta.
   formats) with `gX_*_String()`
 - `gX_Shader_Compiler_*` — GLSL preprocessor/compiler (hot-reload, ES/VK
   dialect transforms)
+<!-- [ai: GX-I237 capability admission helpers and derived caps fields.] -->
+- `gX_Shader_PaletteLimits` / `gX_Shader_MaxLevelForCaps` /
+  `gX_Shader_AdmitSamplerInterface` / `gX_Shader_AdmitSamplerSlot` —
+  capability admission helpers: skin/instance palette sizes fitted to the
+  vertex uniform budget (1,024 -> 32/16, 2,048 -> 64/32, 4,096 -> 128/64;
+  below 288 components rejects), backend feature level capped by combined and
+  fragment texture units, per-stage sampler/unit admission, and combined-unit
+  bounds for texture/cubemap slot binds.
 - `gX_Path/GX_PATH(type, name)` — resource path resolution
 - `gX_Profiler` / `GX_PROFILER_CHECK` — frame profiling
 - `gX_Polisher_*` — runtime tuning of registered magic-number defaults
@@ -238,7 +246,11 @@ this source beta.
   expose chronological order after wrap (`Get` remains the raw array)
 - `gX_RHI_Buf_*` — VBO/UBO create/upload
 - `gX_RHI_State_*` / `gl_state` — enable/disable/blend/depth/cull
-- `gX_RHI_Caps_*` — capability queries
+<!-- [ai: GX-I237 derived capability admission fields.] -->
+- `gX_RHI_Caps_*` — capability queries, including `maxFragmentTextureUnits`,
+  `maxVertexTextureUnits` and the derived `maxBonePalette` /
+  `maxInstancePalette` fields; `gX_RHI_CapsPaletteLimits` computes the latter
+  from `maxUniformComponents`.
 - `gX_RHI_Shader_SetLoading` / `gX_RHI_Shader_HasLoading` — scoped compile
   presentation callback; KHR/ARB completion polling keeps GL ownership on the
   context thread, callback zero cancels. Used by raymarch's RGB-gas loader.

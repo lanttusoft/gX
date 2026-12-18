@@ -80,6 +80,24 @@ static gX_I0 parseVersion(const gX_I8 *str, gX_I32 *major, gX_I32 *minor)
 static gX_RHI_Caps gX_Caps;
 static gX_I1 gX_CapsDetected = 0;
 
+//ai: GX-I237 — derive skin/instance palette sizes from the vertex uniform
+//    component budget, reserving headroom for other active uniforms.
+__attribute__((noinline, optimize("Os")))
+gX_I0 gX_RHI_CapsPaletteLimits(const gX_RHI_Caps *caps,
+    gX_U32 *bonesOut, gX_U32 *instancesOut)
+{
+    static const gX_U16 thresholds[8] = {
+        288u, 320u, 384u, 512u, 768u, 1024u, 1792u, 3328u
+    };
+    gX_U32 comps = (caps && caps->maxUniformComponents > 0)
+        ? (gX_U32)caps->maxUniformComponents : 4096u;
+    gX_U32 level = 0;
+    while (level < 8u && comps >= thresholds[level]) level++;
+    gX_U32 bones = level ? (1u << (level - 1u)) : 0u;
+    *bonesOut = bones;
+    *instancesOut = level > 5u ? bones >> 1 : bones;
+}
+
 const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
 {
     if (gX_CapsDetected) return &gX_Caps;
@@ -109,8 +127,14 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
 
     // --- numeric limits ---
     gX_RHI_GetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &gX_Caps.maxTextureUnits);
+    gX_RHI_GetIntegerv(gX_RHI_MAX_TEXTURE_IMAGE_UNITS, &gX_Caps.maxFragmentTextureUnits);
+    gX_RHI_GetIntegerv(gX_RHI_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &gX_Caps.maxVertexTextureUnits);
     gX_RHI_GetIntegerv(GL_MAX_TEXTURE_SIZE, &gX_Caps.maxTextureSize);
     gX_RHI_GetIntegerv(GL_MAX_VERTEX_UNIFORM_COMPONENTS, &gX_Caps.maxUniformComponents);
+    gX_U32 paletteBones = 0, paletteInstances = 0;
+    gX_RHI_CapsPaletteLimits(&gX_Caps, &paletteBones, &paletteInstances);
+    gX_Caps.maxBonePalette = (gX_I32)paletteBones;
+    gX_Caps.maxInstancePalette = (gX_I32)paletteInstances;
     gX_RHI_GetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &gX_Caps.maxColorAttachments);
     //ai: anisotropic filtering is an extension limit, not a core version
     //    feature; report 1 (unsupported) unless the extension is present.
