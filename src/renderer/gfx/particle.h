@@ -34,6 +34,7 @@ extern "C" {
 #include "../../common/types.h"
 #include "../../common/heap.h"
 #include "../../gxmath/matrix.h"
+#include "../../rhi/rhi_caps.h"
 
 //opencode: particle emitter — per-emitter configuration.
 //   Each emitter owns a fixed range of particles (PARTICLES_PER_EMITTER).
@@ -80,6 +81,15 @@ typedef struct gX_RendererGFX_Particle {
     //opencode: uniform locations (velocity)
     gX_I32 uVelocityCurrVP, uVelocityPrevVP, uVelocityGlass, uVelocityPointSize;
 } gX_RendererGFX_Particle;
+
+//ai: GX-I238 — GPU particles require compute + SSBO on both the detected
+//    hardware caps and the selected policy level before any GL resource exists.
+static inline gX_I1 gX_RendererGFX_Particle_Capable(const gX_RHI_Caps *caps,
+    gX_I1 glCompute, gX_I1 glSSBO)
+{
+    return caps && !caps->isGLES && caps->hasCompute && caps->hasSSBO
+        && glCompute && glSSBO;
+}
 
 typedef struct gX_RendererGFX gX_RendererGFX;
 

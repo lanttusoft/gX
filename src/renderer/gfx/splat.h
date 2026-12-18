@@ -71,6 +71,8 @@ typedef struct gX_RendererGFX_Splat {
     gX_U32 renderProg;
     gX_I1 loaded;
     gX_I1 locsCached;
+    gX_I1 buffersReady;
+    gX_I1 initFailed;
     gX_I32 uVP;
     gX_I32 uHalfView;
     gX_I32 uAxisU;

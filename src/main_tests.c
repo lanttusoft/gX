@@ -5737,6 +5737,120 @@ static gX_I32 gX_Tests_LightBounds(gX_I0)
     return errors;
 }
 
+static gX_I1 gX_Tests_WeatherPointersClear(const gX_RendererGFX_Weather *w)
+{
+    return !w->posX && !w->posY && !w->posZ && !w->flakeSize
+        && !w->flakeAlpha && !w->flakePhase && !w->flakeSpeed
+        && !w->snowUpload && !w->rainPosX && !w->rainPosY
+        && !w->rainPosZ && !w->rainAlpha && !w->rainUpload
+        && !w->fogPosX && !w->fogPosY && !w->fogPosZ
+        && !w->fogAlpha && !w->fogSize && !w->fogUpload;
+}
+
+static gX_I1 gX_Tests_SplatPointersClear(const gX_RendererGFX_Splat *sp)
+{
+    return !sp->posX && !sp->posY && !sp->posZ && !sp->colR && !sp->colG
+        && !sp->colB && !sp->depth && !sp->conic && !sp->eigenU
+        && !sp->eigenV && !sp->order && !sp->upload;
+}
+
+//ai: GX-I238 — CPU-only capability/transactional-allocation witnesses for the
+//    particle, weather and splat failure-safety slice.
+static gX_I32 gX_Tests_LimitsFailureSafety(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_RHI_Caps caps = {0};
+    caps.glMajor = 4;
+    caps.glMinor = 3;
+    caps.shaderModel = 430;
+    caps.hasCompute = 1;
+    caps.hasSSBO = 1;
+    if (!gX_RendererGFX_Particle_Capable(&caps, 1, 1)) errors++;
+    caps.hasCompute = 0;
+    if (gX_RendererGFX_Particle_Capable(&caps, 1, 1)) errors++;
+    caps.hasCompute = 1;
+    caps.hasSSBO = 0;
+    if (gX_RendererGFX_Particle_Capable(&caps, 1, 1)) errors++;
+    caps.hasSSBO = 1;
+    if (gX_RendererGFX_Particle_Capable(&caps, 0, 1)
+        || gX_RendererGFX_Particle_Capable(&caps, 1, 0)) errors++;
+    caps.isGLES = 1;
+    if (gX_RendererGFX_Particle_Capable(&caps, 1, 1)) errors++;
+    caps.isGLES = 0;
+    if (gX_RendererGFX_Particle_Capable(NULL, 1, 1)) errors++;
+    gX_RendererGFX *gfx = calloc(1, sizeof(*gfx));
+    if (!gfx) return errors + 1;
+    const gX_I8 *oldWeatherHook = getenv("GX_T_WEATHER_ALLOC_FAIL_AT");
+    gX_I8 savedWeather[32] = {0};
+    if (oldWeatherHook)
+        snprintf((char *)savedWeather, sizeof(savedWeather), "%s",
+            (const char *)oldWeatherHook);
+    gX_I8 indexText[16];
+    gX_U32 weatherFaults = 0;
+    for (gX_U32 index = 1; index <= 19; index++)
+    {
+        snprintf((char *)indexText, sizeof(indexText), "%u", index);
+        setenv("GX_T_WEATHER_ALLOC_FAIL_AT", (const char *)indexText, 1);
+        gX_RendererGFX_Weather_Init(gfx);
+        gX_RendererGFX_Weather *weather = &gfx->weather;
+        if (weather->buffersReady
+            || !gX_Tests_WeatherPointersClear(weather)) errors++;
+        gfx->state.ENABLE_SNOWFALL = 1;
+        gfx->state.ENABLE_RAIN = 1;
+        gfx->state.ENABLE_FOGSPRITE = 1;
+        gX_RendererGFX_Weather_Update(gfx);
+        if (weather->activeCount || weather->rainActive || weather->fogActive)
+            errors++;
+        gX_RendererGFX_Weather_Unload(gfx);
+        if (!gX_Tests_WeatherPointersClear(weather)) errors++;
+        weatherFaults++;
+    }
+    setenv("GX_T_WEATHER_ALLOC_FAIL_AT", "20", 1);
+    gX_RendererGFX_Weather_Init(gfx);
+    if (!gfx->weather.buffersReady
+        || gX_Tests_WeatherPointersClear(&gfx->weather)) errors++;
+    gX_RendererGFX_Weather_Unload(gfx);
+    if (oldWeatherHook) setenv("GX_T_WEATHER_ALLOC_FAIL_AT",
+        (const char *)savedWeather, 1);
+    else unsetenv("GX_T_WEATHER_ALLOC_FAIL_AT");
+    const gX_I8 *oldSplatHook = getenv("GX_T_SPLAT_ALLOC_FAIL_AT");
+    gX_I8 savedSplat[32] = {0};
+    if (oldSplatHook)
+        snprintf((char *)savedSplat, sizeof(savedSplat), "%s",
+            (const char *)oldSplatHook);
+    gX_U32 splatFaults = 0;
+    for (gX_U32 index = 1; index <= 12; index++)
+    {
+        snprintf((char *)indexText, sizeof(indexText), "%u", index);
+        setenv("GX_T_SPLAT_ALLOC_FAIL_AT", (const char *)indexText, 1);
+        gX_RendererGFX_Splat_Init(gfx);
+        gX_RendererGFX_Splat *splat = &gfx->splat;
+        if (splat->buffersReady
+            || !gX_Tests_SplatPointersClear(splat)) errors++;
+        gfx->state.ENABLE_SPLAT = 1;
+        gX_RendererGFX_Splat_Update(gfx);
+        if (splat->activeCount) errors++;
+        gX_RendererGFX_Splat_Unload(gfx);
+        if (!gX_Tests_SplatPointersClear(splat)) errors++;
+        splatFaults++;
+    }
+    setenv("GX_T_SPLAT_ALLOC_FAIL_AT", "13", 1);
+    gX_RendererGFX_Splat_Init(gfx);
+    if (!gfx->splat.buffersReady
+        || gX_Tests_SplatPointersClear(&gfx->splat)) errors++;
+    gX_RendererGFX_Splat_Unload(gfx);
+    if (oldSplatHook) setenv("GX_T_SPLAT_ALLOC_FAIL_AT",
+        (const char *)savedSplat, 1);
+    else unsetenv("GX_T_SPLAT_ALLOC_FAIL_AT");
+    free(gfx);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "LIMITS_FAILURE_SAFETY: PASS (particle_profiles=7 "
+            "weather_faults=%u splat_faults=%u)",
+            weatherFaults, splatFaults);
+    return errors;
+}
+
 static gX_I32 gX_Tests_LightingModel(gX_I0)
 {
     gX_I32 errors = 0;
@@ -6268,6 +6382,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ViewEffect();
     errors += gX_Tests_LightingModel();
     errors += gX_Tests_LightBounds();
+    errors += gX_Tests_LimitsFailureSafety();
 #endif
     errors += gX_Tests_Wrap();
     errors += gX_Tests_GUI_TextLayout();

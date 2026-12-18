@@ -59,7 +59,10 @@ SOURCE_CONTRACTS = {
         "gX_RHI_DispatchCompute((gX_U32)tilesX, (gX_U32)tilesY, 1)",
     ),
     "src/renderer/gfx/particle.c": (
-        "if (gX_GL.hasCompute)",
+        "gX_RendererGFX_Particle_Capable(caps, gX_GL.hasCompute, gX_GL.hasSSBO)",
+        "Particles: buffer allocation failed — disabled",
+        "Particle_ReleaseGPU(p)",
+        "GX_T_PARTICLE_ALLOC_FAIL",
         "gX_RHI_SSBO_Bind(p->ssbo, 0)",
         "((gX_U32)(offset + count) + 63) / 64",
         "Particles: GPU path unavailable — disabled",

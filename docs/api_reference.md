@@ -371,6 +371,12 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 - `gX_Renderer_GetPresentTextureId/Width/Height` — presented scene target:
   the 320x240 console resolve when 2x SSAA is active, otherwise the renderer
   canvas and render dimensions.
+<!-- [ai: GX-I238 failure-safety admission and transactional CPU buffers.] -->
+- `gX_RendererGFX_Particle_Capable` — GPU particle admission requires
+  compute+SSBO on detected hardware caps and the selected policy level before
+  any GL resource exists; weather/splat CPU buffers allocate transactionally
+  with rollback (`buffersReady`), and a failed splat shader candidate releases
+  handles and latches failure until explicit unload/reload.
 - `gX_RendererGFX_Feature_*` — shared scene-feature closure predicates
   (`HasEffects`, `NeedHdr`, `HasSsgi`, `Trace`) used by the pass table, the
   render-target lifecycle and `GX_GFX_FEATURE_TRACE=1`.
