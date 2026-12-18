@@ -940,11 +940,8 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     //opencode: REPLACE write — the hdrScene alpha carries the per-pixel SSR
     //   roughness; a blend would darken the copy (dst*(1-a) + src*a with
     //   a=roughness<1) and the SSR already reads hdrScene directly
-    gX_I32 scPB_S, scPB_D, scPB_Eq;
-    gX_I1 scPB_Blend = gX_RHI_IsEnabled(gX_RHI_BLEND);
-    gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &scPB_S);
-    gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &scPB_D);
-    gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &scPB_Eq);
+    gX_RHI_BlendState scPB;
+    gX_RHI_Blend_Save(&scPB);
     gX_RHI_Disable(gX_RHI_BLEND);
     //ai: HDR SSR copies the linear scene into ssrScene, then resolves the SSR
     //    map there before display. The legacy path keeps the post-display
@@ -969,9 +966,7 @@ static gX_I0 Pass_Run_SceneCopy(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     gX_Drawing_EndTexture();
     if (copyDrawOk)
         copyDrawOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
-    gX_RHI_Blend_Equation((gX_U32)scPB_Eq);
-    gX_RHI_Blend_Func_Separate((gX_U32)scPB_S, (gX_U32)scPB_D, (gX_U32)scPB_S, (gX_U32)scPB_D);
-    if (scPB_Blend) gX_RHI_Enable(gX_RHI_BLEND);
+    gX_RHI_Blend_Restore(&scPB);
     GX_PROFILE_ZONE_END("gfx:scene_copy");
 
     if (!copyDrawOk)
@@ -1089,11 +1084,8 @@ static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target
     //   (The old planar-scene skip is gone: the march runs everywhere
     //   now; the confidence-weighted replace blend lets march content
     //   win where confident and forward-planar show through elsewhere.)
-    gX_I32 pbS, pbD, pbEq;
-    gX_I1 pbBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
-    gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &pbS);
-    gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &pbD);
-    gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &pbEq);
+    gX_RHI_BlendState pb;
+    gX_RHI_Blend_Save(&pb);
     gX_RHI_Enable(gX_RHI_BLEND);
     //ai: GX-I156 — the corrected F0 path stores premultiplied radiance; the
     //    legacy F0-off path keeps its historical SRC_ALPHA composite.
@@ -1119,9 +1111,7 @@ static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target
         });
         gX_Batch_Flush();
     gX_Drawing_EndTexture();
-    gX_RHI_Blend_Equation((gX_U32)pbEq);
-    gX_RHI_Blend_Func_Separate((gX_U32)pbS, (gX_U32)pbD, (gX_U32)pbS, (gX_U32)pbD);
-    if (!pbBlend) gX_RHI_Disable(gX_RHI_BLEND);
+    gX_RHI_Blend_Restore(&pb);
     GX_PROFILE_ZONE_END("gfx:ssr_composite");
     gX_RHI_Debug_PopGroup(); // GFX_SSR_Composite
 }

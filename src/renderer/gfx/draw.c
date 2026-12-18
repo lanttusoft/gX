@@ -91,6 +91,39 @@ static gX_U32 g_cubemap_face_calls = 0;
 static gX_I1 g_cubemap_sky_only = 0;
 static gX_U32 g_cubemap_render_size = 0;
 
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I215 F09 — opt-in asymmetric inherited blend seed/trace for pass restore witnesses.
+static gX_I0 gfx_blend_test_seed(const char *label)
+{
+    (void)label;
+    const gX_I8 *hook = getenv("GX_T_BLEND_INHERIT");
+    if (!hook || hook[0] != '1') return;
+    gX_RHI_Enable(gX_RHI_BLEND);
+    gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE,
+        gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_ZERO);
+    gX_RHI_Blend_Equation_Separate(gX_RHI_FUNC_SUBTRACT,
+        gX_RHI_FUNC_REVERSE_SUBTRACT);
+}
+
+static gX_I0 gfx_blend_test_trace(const char *label)
+{
+    const gX_I8 *hook = getenv("GX_T_BLEND_TRACE");
+    if (!hook || hook[0] != '1') return;
+    gX_RHI_BlendState state = {0};
+    gX_RHI_Blend_Save(&state);
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "BLEND_TRACE: label=%s enabled=%u src=%u dst=%u srcA=%u dstA=%u eq=%u eqA=%u",
+        label, (gX_U32)state.enabled, state.srcRGB, state.dstRGB,
+        state.srcAlpha, state.dstAlpha, state.equationRGB,
+        state.equationAlpha);
+}
+#define GFX_BLEND_SEED(label) gfx_blend_test_seed(label)
+#define GFX_BLEND_TRACE(label) gfx_blend_test_trace(label)
+#else
+#define GFX_BLEND_SEED(label) ((gX_I0)0)
+#define GFX_BLEND_TRACE(label) ((gX_I0)0)
+#endif
+
 //ai: GX-I168 phase 1 — forward declaration: cubemap capture runs before the
 //    planar helper definition but must exclude only admitted mirrors.
 static gX_I1 gfx_model_planar_source(gX_RendererGFX *gfx,
@@ -5469,11 +5502,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
         //   outputs non-premultiplied RGBA with alpha=confidence; GL blending
         //   would premultiply the map (composite then double-blends → dim
         //   reflections) and bleed stale pixels into the cleared target.
-        gX_I32 ssrPB_S, ssrPB_D, ssrPB_Eq;
-        gX_I1 ssrPB_Blend = gX_RHI_IsEnabled(gX_RHI_BLEND);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &ssrPB_S);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &ssrPB_D);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &ssrPB_Eq);
+        GFX_BLEND_SEED("ssr");
+        gX_RHI_BlendState ssrPB;
+        gX_RHI_Blend_Save(&ssrPB);
         gX_RHI_Disable(gX_RHI_BLEND);
         gX_Drawing_BeginTexture(gfx->ssr.map.wrapper.rt);
             gX_Drawing_ClearBG((gX_Color){0,0,0,0});
@@ -6289,9 +6320,8 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             gfx->ssr.drewThisFrame = marchAccepted;
             gX_Drawing_EndShader();
         gX_Drawing_EndTexture();
-        gX_RHI_Blend_Equation((gX_U32)ssrPB_Eq);
-        gX_RHI_Blend_Func_Separate((gX_U32)ssrPB_S, (gX_U32)ssrPB_D, (gX_U32)ssrPB_S, (gX_U32)ssrPB_D);
-        if (ssrPB_Blend) gX_RHI_Enable(gX_RHI_BLEND);
+        gX_RHI_Blend_Restore(&ssrPB);
+        GFX_BLEND_TRACE("ssr");
         GX_PROFILE_ZONE_END("gfx:ssr");
         if (getenv("GX_T_SSR_MARCH_TRACE") || !marchAccepted)
             gX_TraceLog_GFX(gX_LOG_NOTICE,
@@ -6319,6 +6349,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 //ai: all active refractive surfaces, including full opacity, draw only after the same-frame copy.
 gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
 {
+    GFX_BLEND_SEED("transparent");
     gfx->debugVis.refractionReady = false;
     gfx->debugVis.glassRecordFrame = 0;
     gX_RenderTexture *transparentTarget = gX_RendererGFX_Feature_SceneColorTarget(gfx);
@@ -6504,16 +6535,11 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             if (recordClear && recordDepth && gfx->debugVis.refractionReady
                 && transparentCount > 0)
             {
-                gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
+                gX_RHI_BlendState prevBlend;
+                gX_RHI_Blend_Save(&prevBlend);
                 gX_I1 prevDepthMask = 1;
                 gX_I1 prevDepthTest = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
                 gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &prevDepthMask);
-                gX_I32 prevSrc, prevDst, prevEq, prevSrcA, prevDstA;
-                gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevSrc);
-                gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevDst);
-                gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevEq);
-                gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_ALPHA, &prevSrcA);
-                gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_ALPHA, &prevDstA);
                 gX_RHI_Enable(gX_RHI_BLEND);
                 gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ZERO,
                     gX_RHI_ONE, gX_RHI_ZERO);
@@ -6534,12 +6560,9 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
                 gX_Drawing_EndTexture();
                 gfx->state.glassRecordPass = 0;
                 recordDrawOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
-                gX_RHI_Blend_Equation((gX_U32)prevEq);
-                gX_RHI_Blend_Func_Separate((gX_U32)prevSrc,
-                    (gX_U32)prevDst, (gX_U32)prevSrcA, (gX_U32)prevDstA);
+                gX_RHI_Blend_Restore(&prevBlend);
                 gX_RHI_Depth_Write(prevDepthMask);
                 if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
-                if (!prevBlend) gX_RHI_Disable(gX_RHI_BLEND);
             }
             recordAccepted = recordClear && recordDepth && recordDrawOk;
             if (recordAccepted)
@@ -6564,17 +6587,11 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
         // Draw transparent models back-to-front.
         if (transparentCount > 0)
         {
-            gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
+            gX_RHI_BlendState prevBlend;
+            gX_RHI_Blend_Save(&prevBlend);
             gX_I1 prevDepthMask = 1;
             gX_I1 prevDepthTest = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
             gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &prevDepthMask);
-            gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
-            gX_I32 prevBlendSrcA, prevBlendDstA;
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevBlendSrc);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevBlendDst);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevBlendEq);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_ALPHA, &prevBlendSrcA);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_ALPHA, &prevBlendDstA);
             gX_RHI_Enable(gX_RHI_BLEND);
             //ai: the isolated record owns the replace policy; beauty keeps
             //    ordinary alpha blending even in the debug arm.
@@ -6621,14 +6638,13 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             gfx->state.transparentRoughnessPass = 0;
 
             if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
-            gX_RHI_Blend_Equation((gX_U32)prevBlendEq);
-            gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrcA, (gX_U32)prevBlendDstA);
-            if (!prevBlend) gX_RHI_Disable(gX_RHI_BLEND);
+            gX_RHI_Blend_Restore(&prevBlend);
             gX_RHI_Depth_Write(prevDepthMask);
         }
         gfx->debugVis.refractionReady = false;
         GX_PROFILE_ZONE_END("gfx:transparent");
     }
+    GFX_BLEND_TRACE("transparent");
 
 }
 
@@ -6639,14 +6655,11 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
     if (gfx->state.ENABLE_DECALS && gfx->decals.amount > 0)
     {
         GX_PROFILE_ZONE_BEGIN("gfx:decals");
-        gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
+        gX_RHI_BlendState prevBlend;
+        gX_RHI_Blend_Save(&prevBlend);
         gX_I1 prevDepthTest = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
         gX_I1 prevDepthMask = 1;
         gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &prevDepthMask);
-        gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevBlendSrc);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevBlendDst);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevBlendEq);
         gX_RHI_Enable(gX_RHI_DEPTH_TEST);
         gX_RHI_Depth_Write(0);
         gX_RHI_Enable(gX_RHI_BLEND);
@@ -6764,9 +6777,7 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
         }
         gX_Drawing_End3D();
         if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
-        gX_RHI_Blend_Equation((gX_U32)prevBlendEq);
-        gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrc, (gX_U32)prevBlendDst);
-        if (!prevBlend) gX_RHI_Disable(gX_RHI_BLEND);
+        gX_RHI_Blend_Restore(&prevBlend);
         gX_RHI_Depth_Write(prevDepthMask);
         GX_PROFILE_ZONE_END("gfx:decals");
     }

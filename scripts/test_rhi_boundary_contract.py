@@ -14,6 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GL_STATE_C = ROOT / "src/rhi/gl_state.c"
 GL_STATE_H = ROOT / "src/rhi/gl_state.h"
+RHI_STATE_C = ROOT / "src/rhi/rhi_state.c"
+RHI_STATE_H = ROOT / "src/rhi/rhi_state.h"
 GFX_SHADER = ROOT / "src/renderer/gfx/shader.c"
 MAKEFILE = ROOT / "Makefile"
 GATES = ROOT / "gates.toml"
@@ -205,6 +207,40 @@ class RhiBoundaryContract(unittest.TestCase):
         factors = restore.index("gX_RHI_Blend_Func_Separate")
         equation = restore.index("gX_RHI_Blend_Equation_Separate")
         self.assertLess(factors, equation)
+
+    def test_shared_blend_snapshot_preserves_factors_and_equations(self):
+        state_h = RHI_STATE_H.read_text()
+        state_c = RHI_STATE_C.read_text()
+        self.assertIn("typedef struct gX_RHI_BlendState", state_h)
+        for token in ("srcRGB, dstRGB, srcAlpha, dstAlpha",
+                      "equationRGB, equationAlpha",
+                      "gX_RHI_Blend_Save(gX_RHI_BlendState *state)",
+                      "gX_RHI_Blend_Restore(const gX_RHI_BlendState *state)"):
+            self.assertIn(token, state_h)
+        save = state_c[state_c.index("gX_I0 gX_RHI_Blend_Save"):
+            state_c.index("gX_I0 gX_RHI_Blend_Restore")]
+        for token in ("gX_RHI_BLEND_SRC_RGB", "gX_RHI_BLEND_DST_RGB",
+                      "gX_RHI_BLEND_SRC_ALPHA", "gX_RHI_BLEND_DST_ALPHA",
+                      "gX_RHI_BLEND_EQUATION_RGB",
+                      "gX_RHI_BLEND_EQUATION_ALPHA"):
+            self.assertIn(token, save)
+        restore = state_c[state_c.index("gX_I0 gX_RHI_Blend_Restore"):
+            state_c.index("gX_I0 gX_RHI_Blend_Equation_Separate")]
+        factors = restore.index("gX_RHI_Blend_Func_Separate")
+        equation = restore.index("gX_RHI_Blend_Equation_Separate")
+        self.assertLess(factors, equation)
+        self.assertIn("state->srcAlpha", restore)
+        self.assertIn("state->equationAlpha", restore)
+        migrated = ("draw.c", "gfx_pipeline.c", "bloom.c", "diffraction.c",
+                    "lensflare.c", "fog_volume.c", "godray.c")
+        for name in migrated:
+            source = (ROOT / "src/renderer/gfx" / name).read_text()
+            self.assertIn("gX_RHI_Blend_Save", source, name)
+            self.assertIn("gX_RHI_Blend_Restore", source, name)
+            for stale in ("GetIntegerv(gX_RHI_BLEND_SRC_RGB",
+                          "Blend_Equation((gX_U32)prev",
+                          "Blend_Equation((gX_U32)previous"):
+                self.assertNotIn(stale, source, name)
 
     def test_scissor_box_round_trip(self):
         self.assertIn("gX_I32 scissorBox[4];", self.state_h)

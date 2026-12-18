@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "rhi_state.h"
+#include "rhi_enums.h"
 #include "rhi_gl.h"
 #include "rhi_buf.h"
 #include "rhi_fbo.h"
@@ -224,6 +225,37 @@ gX_I0 gX_RHI_Cull_Mode(gX_U32 mode)
 gX_I0 gX_RHI_FrontFace(gX_U32 mode)
 {
     glFrontFace(mode);
+}
+
+//ai: GX-I215 F09 — shared blend snapshot preserves all four factors,
+//   separate RGB/alpha equations and enable state across manual scopes.
+gX_I0 gX_RHI_Blend_Save(gX_RHI_BlendState *state)
+{
+    if (!state) return;
+    gX_I32 value = 0;
+    state->enabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
+    gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &value);
+    state->srcRGB = (gX_U32)value;
+    gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &value);
+    state->dstRGB = (gX_U32)value;
+    gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_ALPHA, &value);
+    state->srcAlpha = (gX_U32)value;
+    gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_ALPHA, &value);
+    state->dstAlpha = (gX_U32)value;
+    gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &value);
+    state->equationRGB = (gX_U32)value;
+    gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_ALPHA, &value);
+    state->equationAlpha = (gX_U32)value;
+}
+
+gX_I0 gX_RHI_Blend_Restore(const gX_RHI_BlendState *state)
+{
+    if (!state) return;
+    gX_RHI_Blend_Func_Separate(state->srcRGB, state->dstRGB,
+        state->srcAlpha, state->dstAlpha);
+    gX_RHI_Blend_Equation_Separate(state->equationRGB, state->equationAlpha);
+    if (state->enabled) gX_RHI_Enable(gX_RHI_BLEND);
+    else gX_RHI_Disable(gX_RHI_BLEND);
 }
 
 gX_I0 gX_RHI_Blend_Equation_Separate(gX_U32 modeRGB, gX_U32 modeAlpha)

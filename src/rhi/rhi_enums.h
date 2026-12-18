@@ -115,6 +115,7 @@
 #define gX_RHI_FRONT_FACE                                  0x0B46   // GL_FRONT_FACE
 #define gX_RHI_FUNC_ADD                                    0x8006   // GL_FUNC_ADD
 #define gX_RHI_FUNC_SUBTRACT                               0x800A   // GL_FUNC_SUBTRACT
+#define gX_RHI_FUNC_REVERSE_SUBTRACT                       0x800B   // GL_FUNC_REVERSE_SUBTRACT
 #define gX_RHI_GEOMETRY_SHADER                             0x8DD9   // GL_GEOMETRY_SHADER
 #define gX_RHI_HALF_FLOAT                                  0x140B   // GL_HALF_FLOAT
 #define gX_RHI_INT                                         0x1404   // GL_INT

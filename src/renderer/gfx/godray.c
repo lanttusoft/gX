@@ -187,11 +187,8 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
     if (genOk) {
         gX_RenderTexture *tgt = hdr;
         gX_Drawing_BeginTexture(*tgt);
-            gX_I1 prevBlendGod = gX_RHI_IsEnabled(gX_RHI_BLEND);
-            gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevBlendSrc);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevBlendDst);
-            gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevBlendEq);
+            gX_RHI_BlendState prevBlendGod;
+            gX_RHI_Blend_Save(&prevBlendGod);
             gX_RHI_Enable(gX_RHI_BLEND);
             gX_RHI_Blend_Equation(gX_RHI_FUNC_ADD);
             gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE);
@@ -202,9 +199,7 @@ gX_I0 gX_RendererGFX_Godray_Draw(gX_RendererGFX *gfx)
                 .scale = {1, 1}
             });
             gX_Batch_Flush();
-            gX_RHI_Blend_Equation((gX_U32)prevBlendEq);
-            gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrc, (gX_U32)prevBlendDst);
-            if (!prevBlendGod) gX_RHI_Disable(gX_RHI_BLEND);
+            gX_RHI_Blend_Restore(&prevBlendGod);
         gX_Drawing_EndTexture();
     }
 

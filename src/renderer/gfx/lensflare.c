@@ -177,11 +177,8 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
     //ai: display-domain overlay — additive blend onto the transformed image,
     //    sourced from the separate LDR sky seed for occlusion/brightness.
     gX_Drawing_BeginTexture(*tgt);
-        gX_I1 prevBlendFlare = gX_RHI_IsEnabled(gX_RHI_BLEND);
-        gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevBlendSrc);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevBlendDst);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevBlendEq);
+        gX_RHI_BlendState prevBlendFlareState;
+        gX_RHI_Blend_Save(&prevBlendFlareState);
         gX_RHI_Enable(gX_RHI_BLEND);
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE);
         gX_Shader sha = gfx->lensflare.shader.shader;
@@ -198,9 +195,7 @@ gX_I0 gX_RendererGFX_LensFlare_Draw(gX_RendererGFX *gfx)
             (gX_F32v2){(gX_F32)tgt->texture.width, (gX_F32)tgt->texture.height});
             gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)tgt->texture.width, (gX_F32)tgt->texture.height);
         gX_Drawing_EndShader();
-        gX_RHI_Blend_Equation((gX_U32)prevBlendEq);
-        gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrc, (gX_U32)prevBlendDst);
-        if (!prevBlendFlare) gX_RHI_Disable(gX_RHI_BLEND);
+        gX_RHI_Blend_Restore(&prevBlendFlareState);
     gX_Drawing_EndTexture();
 
     GX_PROFILE_ZONE_END("gfx:lensflare");
