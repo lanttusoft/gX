@@ -27,9 +27,16 @@ HEIGHT = 768
 TOL = 4.0
 
 
-def capture(name, extra):
-    directory = OUT / name
+def capture_directory(run, name):
+    #ai: GX-I233 P3-1 — every capture lives in the current run child, never in
+    #    a fixed directory that could retain previous-run screenshots.
+    directory = Path(run) / name
     directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def capture(run, name, extra):
+    directory = capture_directory(run, name)
     env = {
         "GX_SKIP_TESTS": "1",
         "GX_NO_SETTINGS_SAVE": "1",
@@ -154,8 +161,8 @@ def check_sort_controls(run):
     (Path(run) / "sort_report.json").write_text(json.dumps(metrics, indent=2) + "\n")
 
 
-def blend_trace_capture(label):
-    directory = OUT / "blend_trace"
+def blend_trace_capture(run, label):
+    directory = Path(run) / "blend_trace"
     directory.mkdir(parents=True, exist_ok=True)
     env = audit.scene_env({
         "GX_SKIP_TESTS": "1",
@@ -189,13 +196,15 @@ def blend_trace_capture(label):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="gx-transparency-", dir="/tmp/opencode") as run:
-        front = capture("front", {"GX_T_TRANSPARENCY_ONE": "front"})
-        back = capture("back", {"GX_T_TRANSPARENCY_ONE": "back"})
-        both = capture("both", {})
-        swap = capture("swap", {"GX_T_TRANSPARENCY_SWAP": "1"})
+    with audit.scratch_run("transparency", root=OUT) as run, \
+            tempfile.TemporaryDirectory(prefix="gx-transparency-",
+                                        dir="/tmp/opencode"):
+        front = capture(run, "front", {"GX_T_TRANSPARENCY_ONE": "front"})
+        back = capture(run, "back", {"GX_T_TRANSPARENCY_ONE": "back"})
+        both = capture(run, "both", {})
+        swap = capture(run, "swap", {"GX_T_TRANSPARENCY_SWAP": "1"})
         check_sort_controls(run)
-        blend_trace_capture("transparent")
+        blend_trace_capture(run, "transparent")
     front_c = center_rgb(front)
     back_c = center_rgb(back)
     both_c = center_rgb(both)
