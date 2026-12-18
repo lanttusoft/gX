@@ -129,7 +129,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "Rejected tonemap and FXAA draws must not publish a fresh display; the tonemap-reject arm requires HDR and LDR both loaded before the HDR display is cleared, a rejected FXAA draw retains the pre-FXAA source, LDR-seed failure retains procedural/image sky at MSAA 0/4, and the Present copy scopes inherited scissor and verifies actual read/draw bindings at an asymmetric odd caller extent with sentinel recovery."
+description = "Rejected tonemap and FXAA draws must not publish a fresh display; the tonemap-reject arm requires HDR and LDR both loaded before the HDR display is cleared, a rejected FXAA draw retains the pre-FXAA source, LDR-seed failure retains procedural/image sky at MSAA 0/4, the Present copy scopes inherited scissor and verifies actual read/draw bindings at an asymmetric odd caller extent with sentinel recovery, and a failed Present blit/clear validates and clears the destination while invalidating displayFresh."
 
 [gate.gfx-post-reject]
 script = "gfx_post_reject_check.py"
@@ -724,8 +724,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/taa_resolve_acceptance_check.py", "scripts/test_taa_fog_acceptance_contract.py", "src/renderer/gfx/taa.c", "src/renderer/gfx/taa.h", "src/renderer/gfx/temporal_history.c", "src/renderer/gfx/temporal_history.h", "src/renderer/gfx/fog_volume.c"]
-description = "A rejected TAA resolve must leave parity, sample index and lastResolveFrame unchanged, invalidate history, and recover next frame; a rejected same-frame second view cannot be authorized by the first commit."
+inputs = ["scripts/taa_resolve_acceptance_check.py", "scripts/test_taa_fog_acceptance_contract.py", "src/renderer/gfx/taa.c", "src/renderer/gfx/taa.h", "src/renderer/gfx/temporal_history.c", "src/renderer/gfx/temporal_history.h", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/gfx_pipeline.c"]
+description = "A rejected TAA resolve must leave parity, sample index and lastResolveFrame unchanged, invalidate history, and recover next frame; a rejected same-frame second view cannot be authorized by the first commit; Present clear/fail reject history, and failed Present clear sets displayFresh=0."
 
 [gate.sky-fog-freshness]
 script = "sky_fog_freshness_check.py"

@@ -242,6 +242,18 @@ class GfxStateMachineModel(unittest.TestCase):
         for token in ("presentOutcome", "GX_GFX_PRESENT_BEAUTY"):
             self.assertIn(token, SPEC)
 
+    def test_present_failure_invalidates_display_fresh(self):
+        start = PIPELINE.index("static gX_I0 Pass_Run_Present")
+        end = PIPELINE.index("static gX_I0 Pass_Run_Particles", start)
+        block = PIPELINE[start:end]
+        failed_at = block.index("gfx->common.presentOutcome = GX_GFX_PRESENT_FAILED;")
+        fresh_at = block.index("gfx->common.displayFresh = 0;", failed_at)
+        self.assertLess(failed_at, fresh_at)
+        self.assertIn("PRESENT_STATE: frame=", block)
+        self.assertIn("failed clear invalidates displayFresh",
+                      (ROOT / "scripts/taa_resolve_acceptance_check.py").read_text())
+        self.assertIn("displayFresh = 0", SPEC)
+
     def test_display_draw_admission(self):
         for token in ("GX_T_DISPLAY_GL_FAIL", "gX_RHI_GetDrawFBOActual",
                       "gX_RHI_DRAW_BUFFER0", "DISPLAY_DRAW:", "targetOk",

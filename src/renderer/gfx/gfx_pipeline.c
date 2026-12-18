@@ -1518,6 +1518,16 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_I1 cleared = Pass_PresentClear(outTgt);
         gfx->common.presentOutcome = cleared
             ? GX_GFX_PRESENT_CLEARED : GX_GFX_PRESENT_FAILED;
+        if (!cleared) gfx->common.displayFresh = 0;
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_PRESENT_TRACE") || !cleared)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "PRESENT_STATE: frame=%llu displayFresh=%d outcome=%d "
+                "route=clear",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)gfx->common.displayFresh,
+                (gX_I32)gfx->common.presentOutcome);
+#endif
         if (!cleared)
             gX_TraceLog_GFX(gX_LOG_ERROR,
                 "DrawTo: cleared-surface submission failed");
@@ -1814,8 +1824,19 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         if (presentAccepted)
             gfx->common.presentOutcome = presentCleared
                 ? GX_GFX_PRESENT_CLEARED : GX_GFX_PRESENT_BEAUTY;
-        else
+        else {
             gfx->common.presentOutcome = GX_GFX_PRESENT_FAILED;
+            gfx->common.displayFresh = 0;
+        }
+#ifndef GX_LEAN_RELEASE
+        if (getenv("GX_T_PRESENT_TRACE") || !presentAccepted)
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "PRESENT_STATE: frame=%llu displayFresh=%d outcome=%d "
+                "route=%s",
+                (unsigned long long)maindata.frameCount,
+                (gX_I32)gfx->common.displayFresh,
+                (gX_I32)gfx->common.presentOutcome, presentRoute);
+#endif
         if (!outputRT && presentAccepted) {
             gX_Renderer_SetCanvasDrawn(1);
             //opencode: the GFX pipeline composites its own content into the

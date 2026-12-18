@@ -262,8 +262,9 @@ def check_scene_target(root):
     print("  scene target reject: no FBO-0 scene draw, present cleared")
 
 
-def capture_present_fail(root):
-    directory = root / "present_reject"
+def capture_present_fail(root, extra=None):
+    directory = root / ("present_reject" if not extra
+                        else "present_clear_fail")
     directory.mkdir(parents=True, exist_ok=True)
     with audit.settings_preserved():
         environment = audit.scene_env({
@@ -275,6 +276,7 @@ def capture_present_fail(root):
             "GX_T_PRESENT_TRACE": "1",
             "GX_RT_DUMP_FRAME": "19",
             "GX_RT_DUMP_COUNT": "2",
+            **(extra or {}),
         }, clean=True)
         result = audit.run_scene(
             "--showcase-minimal", environment, width=640, height=480,
@@ -307,7 +309,23 @@ def check_present(root):
     require("PRESENT: frame=20 source=" in log
             and "accepted=1 route=clear" in log,
             "failed present blit did not publish a verified clear")
-    print("  present reject: warm frame 19, failed frame 20 verified clear")
+    require("PRESENT_STATE: frame=20 displayFresh=1 outcome=2 route=clear"
+            in log,
+            "verified clear did not retain accepted display state")
+    fail_log, fail_frames = capture_present_fail(
+        root, {"GX_T_PRESENT_CLEAR_FAIL": "1"})
+    require(float(np.abs(fail_frames[19][..., :3]).mean()) > 0.001,
+            "present clear-fail: warm frame 19 is empty")
+    require(np.all(fail_frames[20][..., :3] == 0.0),
+            "failed present clear left the warm destination image")
+    require("PRESENT: frame=20 source=" in fail_log
+            and "accepted=0 route=none" in fail_log,
+            "failed present clear did not report failure")
+    require("PRESENT_STATE: frame=20 displayFresh=0 outcome=3 route=none"
+            in fail_log,
+            "failed present clear left displayFresh or outcome admitted")
+    print("  present reject: warm frame 19, failed frame 20 verified clear; "
+          "failed clear invalidates displayFresh on cleared destination")
 
 
 def capture_present_odd(root, name, extra=None):
