@@ -330,7 +330,7 @@ gX_RHI_FBO gX_RHI_GetDrawFBOActual(gX_I0) {
     return (gX_RHI_FBO)bound;
 }
 
-//ai: GX-I215 P1-5 — actual read binding without cached-state trust.
+//ai: GX-I215 P1-5 / GX-I225 P2-7 — actual read binding without cached-state trust.
 gX_RHI_FBO gX_RHI_GetReadFBOActual(gX_I0) {
     GLint bound = 0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &bound);
