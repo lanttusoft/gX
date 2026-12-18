@@ -12,7 +12,6 @@
 import json
 import struct
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -196,9 +195,7 @@ def blend_trace_capture(run, label):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    with audit.scratch_run("transparency", root=OUT) as run, \
-            tempfile.TemporaryDirectory(prefix="gx-transparency-",
-                                        dir="/tmp/opencode"):
+    with audit.scratch_run("transparency", root=OUT) as run:
         front = capture(run, "front", {"GX_T_TRANSPARENCY_ONE": "front"})
         back = capture(run, "back", {"GX_T_TRANSPARENCY_ONE": "back"})
         both = capture(run, "both", {})

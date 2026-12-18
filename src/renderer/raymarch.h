@@ -510,7 +510,7 @@ gX_I0 gX_RendererRaymarch_DrawSharedDepth(gX_RendererRaymarch *rm,
 gX_I0 gX_RendererRaymarch_DrawSharedDepthOnly(gX_RendererRaymarch *rm,
     gX_RenderTexture *outputRT);
 //ai: encoded world normals and binary coverage into the SSR target's private depth.
-gX_I0 gX_RendererRaymarch_DrawSharedNormals(gX_RendererRaymarch *rm,
+gX_I1 gX_RendererRaymarch_DrawSharedNormals(gX_RendererRaymarch *rm,
     gX_RenderTexture *outputRT);
 //ai: replace covered raster vectors with static-camera fallback ownership markers.
 gX_I0 gX_RendererRaymarch_DrawSharedTemporal(gX_RendererRaymarch *rm,

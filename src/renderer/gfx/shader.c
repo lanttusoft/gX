@@ -33,6 +33,7 @@
 #include "shader.h"
 #include "../../rhi/rhi.h"
 #include "../../rhi/rhi_tex.h"
+#include "../../rhi/rhi_state.h"
 //opencode: hunt - implicit-decl sweep
 #include "../../rhi/rhi_buf.h"
 #include "../renderer.h"
@@ -1086,6 +1087,18 @@ static gX_F32v3 gfx_light_dir_normalize(gX_F32v3 value)
 #endif
 
 #ifdef GX_COMPUTE
+//ai: GX-I241 — a nonzero SSBO name is not storage; require the queried size.
+static gX_I1 gfx_light_ssbo_storage_ok(gX_U32 id, gX_U32 capacity)
+{
+    if (!id || capacity == 0) return 0;
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    gX_U32 actual = rlGetShaderBufferSize(id);
+    gX_I1 ok = actual >= capacity
+        && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+    gX_RHI_Buffer_Bind(gX_RHI_SHADER_STORAGE_BUFFER, 0);
+    return ok;
+}
+
 static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
     gX_U64 shadowFrame)
 {
@@ -1772,12 +1785,20 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             forceStorageFail = 1;
 #endif
         if (!gfx->clusters.lightSsbo) {
-            if (!forceStorageFail) {
-                gfx->clusters.lightSsboCapacity = gX_GFX_MAX_LIGHTS_SSBO * 28 * 4;
+            gfx->clusters.lightSsboCapacity = gX_GFX_MAX_LIGHTS_SSBO * 28 * 4;
+#ifndef GX_LEAN_RELEASE
+            if (forceStorageFail)
+                gfx->clusters.lightSsbo = gX_RHI_Buffer_Create(
+                    (const gX_I8 *)"light_ssbo");
+            else
+#endif
                 gfx->clusters.lightSsbo = rlLoadShaderBuffer(
                     gfx->clusters.lightSsboCapacity, NULL, RL_DYNAMIC_COPY);
-            }
-            if (!gfx->clusters.lightSsbo) {
+            if (!gfx_light_ssbo_storage_ok(gfx->clusters.lightSsbo,
+                    gfx->clusters.lightSsboCapacity)) {
+                if (gfx->clusters.lightSsbo)
+                    gX_RHI_Buffer_Delete(gfx->clusters.lightSsbo);
+                gfx->clusters.lightSsbo = 0;
                 gfx->clusters.lightSsboCapacity = 0;
                 lightStorageReady = 0;
                 gX_TraceLog_GFX(gX_LOG_WARNING,

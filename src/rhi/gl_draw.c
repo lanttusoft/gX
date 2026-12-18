@@ -828,25 +828,27 @@ gX_U32 gX_RHI_Tex_GetDefault(gX_I0) {
 }
 
 //opencode: instanced draws
-gX_I0 gX_RHI_DrawArraysInstanced(gX_U32 mode, gX_I32 first, gX_U32 count, gX_U32 primcount) {
-    if (!gX_RHI_Validate_PreDraw("DrawArraysInstanced")) return;
+gX_I1 gX_RHI_DrawArraysInstanced(gX_U32 mode, gX_I32 first, gX_U32 count, gX_U32 primcount) {
+    if (!gX_RHI_Validate_PreDraw("DrawArraysInstanced")) return 0;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, (gX_U32)first, count, "DrawArraysInstanced");
     //opencode: include instanced RHI draws in lifecycle summaries.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawArraysInstanced", count * primcount);
     g_drawCallCount++;
     glDrawArraysInstanced((GLenum)mode, (GLint)first, (GLsizei)count, (GLsizei)primcount);
+    return 1;
 }
 
-gX_I0 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices, gX_U32 primcount) {
+gX_I1 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices, gX_U32 primcount) {
 #ifndef GX_LEAN_RELEASE
-    if (!gX_Draw_ValidateEbo("DrawElementsInstanced", count, type)) return;
+    if (!gX_Draw_ValidateEbo("DrawElementsInstanced", count, type)) return 0;
 #endif
-    if (!gX_RHI_Validate_PreDraw("DrawElementsInstanced")) return;
+    if (!gX_RHI_Validate_PreDraw("DrawElementsInstanced")) return 0;
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, mode, count, type, "DrawElementsInstanced");
     //opencode: include instanced indexed submissions in target summaries.
     gX_RHI_BufferAudit_Draw((const gX_I8 *)"DrawElementsInstanced", count * primcount);
     g_drawCallCount++;
     glDrawElementsInstanced((GLenum)mode, (GLsizei)count, (GLenum)type, indices, (GLsizei)primcount);
+    return 1;
 }
 
 //opencode: compute shader dispatch

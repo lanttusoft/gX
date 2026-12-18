@@ -382,7 +382,7 @@ int main(void)
     def test_instancing_witness_proves_submission_cardinality_and_full_rgb_finiteness(self):
         model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
         instanced = model_c[model_c.index(
-            "static gX_I0 gfx_model_draw_instanced"):model_c.index(
+            "static gX_I1 gfx_model_draw_instanced"):model_c.index(
             "gX_I0 gX_RendererGFX_Model_DrawInstanced")]
         for token in ("GX_T_INSTANCED_TRACE", "instancedMeshes++",
                       "INSTANCED_DRAW: frame=%llu model=%s instances=%u "
@@ -438,10 +438,13 @@ int main(void)
         self.assertNotIn("glbw_align4(", writer)
         tests = (ROOT / "src/main_tests.c").read_text()
         for token in ("gX_Tests_GLBWriterOverflow",
+                      "gX_Tests_TempPath((const gX_I8 *)"
+                      "\"gx_glb_overflow_test.glb\"",
                       "GLB OVERFLOW FAIL: wrapped vertex layout accepted",
                       "GLB OVERFLOW FAIL: wrapped index layout accepted",
                       "GLB WRITER OVERFLOW: PASS"):
             self.assertIn(token, tests)
+        self.assertNotIn('"/tmp/opencode/gx_glb_overflow_test.glb"', tests)
         gate = (ROOT / "scripts/glb_material_maps_check.py").read_text()
         for token in ("def glb_index_fixture",
                       "def glb_index_bounds_check",
@@ -455,7 +458,7 @@ int main(void)
 
     def test_draw_injection_is_local_and_surface_reaches_multi_material_obj(self):
         draw = self.model_c[self.model_c.index(
-            "gX_I0 gX_RendererGFX_Model_Draw"):]
+            "gX_I1 gX_RendererGFX_Model_Draw"):]
         self.assertNotRegex(draw, r"meshmaterial->maps\[[^\]]+\]\.texture\s*=")
         self.assertNotIn("savedModelCubemap", draw)
         self.assertNotIn("restoreModelCubemap", draw)
@@ -486,7 +489,7 @@ int main(void)
         self.assertIn("model->params.hasAlbedoMap", cutout)
         self.assertIn("gfx->state.ENABLE_MAP_ALBEDO", cutout)
         instanced = self.model_c[self.model_c.index(
-            "static gX_I0 gfx_model_draw_instanced"):self.model_c.index(
+            "static gX_I1 gfx_model_draw_instanced"):self.model_c.index(
             "gX_I0 gX_RendererGFX_Model_DrawInstanced")]
         self.assertIn("mapi == gX_MATERIAL_MAP_CUBEMAP", instanced)
         self.assertIn("injectedMaps[mapi] > 0", instanced)

@@ -452,7 +452,7 @@ gX_I32 gX_RendererGFX_Render_Init(          gX_RendererGFX_Render *render,  gX_R
 gX_I0 gX_RendererGFX_Model_Update(          gX_RendererGFX_Model *model,    gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Shader_Update(         gX_RendererGFX_Shader *shader,  gX_RendererGFX *gfx);
 
-gX_I0 gX_RendererGFX_Model_Draw(    gX_RendererGFX_Model *model,    gX_RendererGFX *gfx, gX_I1 depthMode);
+gX_I1 gX_RendererGFX_Model_Draw(    gX_RendererGFX_Model *model,    gX_RendererGFX *gfx, gX_I1 depthMode);
 gX_I1 gX_RendererGFX_Render_Draw(   gX_RendererGFX_Render *render,  gX_RendererGFX *gfx);
 
 gX_I32 gX_RendererGFX_Load(gX_RendererGFX *gfx);

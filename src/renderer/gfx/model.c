@@ -2365,11 +2365,29 @@ static gX_I1 gfx_glass_debug_enabled(gX_I0) {
 }
 
 //[ai: reason="draw-local map state and native material index bounds"]
-static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
+static gX_I1 gfx_model_draw_instanced(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_U32 instanceCount, gX_Matrix *transforms,
     const gX_U32 *injectedMaps, gX_Texture modelCubemap);
 
-gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode) {
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I241 — fault witness for the zero-VAO branch in shadow/SSR-normal passes.
+static gX_I1 gfx_model_zero_vao_forced(gX_RendererGFX *gfx, gX_I1 depthMode)
+{
+    if (!depthMode && !(gfx && gfx->ssr.normalPass)) return 0;
+    const gX_I8 *hook = getenv("GX_T_MODEL_ZERO_VAO_FRAME");
+    if (!hook || !hook[0]) return 0;
+    gX_U64 start = strtoull((const char *)hook, NULL, 10);
+    const gX_I8 *sep = strchr((const char *)hook, ':');
+    if (sep) {
+        gX_U64 end = strtoull((const char *)sep + 1, NULL, 10);
+        return maindata.frameCount >= start && maindata.frameCount < end;
+    }
+    return maindata.frameCount == start;
+}
+#endif
+
+gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode) {
+    gX_I1 accepted = 1;
     //opencode: per-draw detail sits at TRACE2 — `trace` keeps the coarse
     //   flow, TRACE2 adds the per-model granularity
     gX_TraceLog(gX_LOG_TRACE2, "DRAW: model '%s' meshes=%d depth=%d",
@@ -2386,8 +2404,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 }
             }
         }
-        if (!depthMode && (gfx->shader.shader.id == 0 || !gfx->shader.loaded)) return;
-        if (depthMode && (gfx->depth.shader.id == 0 || !gfx->depth.loaded)) return;
+        if (!depthMode && (gfx->shader.shader.id == 0 || !gfx->shader.loaded)) return 0;
+        if (depthMode && (gfx->depth.shader.id == 0 || !gfx->depth.loaded)) return 0;
         //ai: authored double-sided models keep their backfaces in color/depth.
         gX_I1 cullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
         gX_I32 cullMode = 0;
@@ -3472,8 +3490,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 xforms[ii] = gX_Matrix_Multiply(s, r);
                 xforms[ii] = gX_Matrix_Multiply(xforms[ii], t);
             }
-            gfx_model_draw_instanced(gfx, model, n, xforms,
-                injectedMapIDs, modelCubemap);
+            if (!gfx_model_draw_instanced(gfx, model, n, xforms,
+                injectedMapIDs, modelCubemap))
+                accepted = 0;
         } else {
 
         //ai: cache per-draw map and surface state so multi-material GLBs do
@@ -3526,7 +3545,16 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 (gfx && gfx->state.transparentRoughnessPass) ? 1 : 0);
         for (gX_I32 mi = 0; mi < m.meshCount; mi++) {
             if (MeshCulling && gfx_mesh_bounds_outside(model->meshBounds + mi * 6, MeshMVP)) continue;
-            if (!BlendedMaterials && m.meshes[mi].vaoId == 0) continue;
+#ifndef GX_LEAN_RELEASE
+            if (mi == 0 && gfx_model_zero_vao_forced(gfx, depthMode)) {
+                accepted = 0;
+                continue;
+            }
+#endif
+            if (m.meshes[mi].vaoId == 0) {
+                accepted = 0;
+                continue;
+            }
             if (!BlendedMaterials
                 && (model->params.materialOverrideCount > 0
                     || model->params.emissiveMaterial[0] != '\0')
@@ -3727,7 +3755,8 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                     mi, (gX_I32)blendNow, (gX_I32)depthNow);
             }
 #endif
-            gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform);
+            if (!gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform))
+                accepted = 0;
         }
         if (blendOn) {
             if (!pBlend && !(gfx && gfx->state.glassRecordPass)
@@ -3771,6 +3800,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             }
         }
     }
+    return accepted;
 }
 
 //opencode: occlusion query — create GL query object on first use
@@ -3912,19 +3942,20 @@ gX_I0 gX_RendererGFX_Model_Occlusion_DrawBBox(gX_RendererGFX *gfx, gX_RendererGF
 //opencode: draw model with occlusion culling — checks last frame's visibility,
 //   issues occlusion query for next frame, only draws full model if visible.
 //   Called from the opaque pass in place of the standard Model_Draw call.
-//   Returns 1 if the model was drawn (visible), 0 if occlusion-culled.
+//   Returns 1 when culled or accepted; 0 only when a visible draw was rejected.
 gX_I1 gX_RendererGFX_Model_Draw_Occluded(gX_RendererGFX_Model *model, gX_RendererGFX *gfx, gX_I1 depthMode)
 {
     //opencode: poll last frame's query result, check visibility
     gX_RendererGFX_Model_Occlusion_Poll(gfx, model);
     gX_I1 visible = gX_RendererGFX_Model_Occlusion_IsVisible(gfx, model);
+    gX_I1 accepted = 1;
 
     //opencode: only draw the full model if it was visible last frame
     //   NOTE: AABB query runs AFTER model draw so the depth buffer already has
     //   the scene's geometry (wall, floor, etc.) from previous models in this
     //   pass. The AABB is depth-tested against this scene depth, not its own.
     if (visible) {
-        gX_RendererGFX_Model_Draw(model, gfx, depthMode);
+        accepted = gX_RendererGFX_Model_Draw(model, gfx, depthMode);
     }
 
     //opencode: occlusion query bbox — draw after the model so the depth buffer
@@ -3945,7 +3976,7 @@ gX_I1 gX_RendererGFX_Model_Draw_Occluded(gX_RendererGFX_Model *model, gX_Rendere
         gX_GL_State_Pop();
     }
 
-    return visible;
+    return accepted;
 }
 
 //opencode: hardware instancing — draw N instances of a model with per-instance
@@ -3953,11 +3984,12 @@ gX_I1 gX_RendererGFX_Model_Draw_Occluded(gX_RendererGFX_Model *model, gX_Rendere
 //   instanceMatrices[gl_InstanceID] when instanceCount > 0.
 //[ai: reason="instanced draw consumes draw-local injection and bounds native indices"]
 GX_MODEL_SIZE_TIER
-static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
+static gX_I1 gfx_model_draw_instanced(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_U32 instanceCount, gX_Matrix *transforms,
     const gX_U32 *injectedMaps, gX_Texture modelCubemap)
 {
-    if (!gfx || !gX_GL.hasInstancing || !model || instanceCount == 0) return;
+    if (!gfx || !gX_GL.hasInstancing || !model || instanceCount == 0) return 0;
+    gX_I1 accepted = 1;
     gX_U32 instanceLimit = gfx_model_instance_limit();
     if (instanceCount > instanceLimit) instanceCount = instanceLimit;
     //ai: the instanced path applies the same per-model surface controls.
@@ -4004,10 +4036,17 @@ static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
 #endif
     for (gX_I32 mi = 0; mi < m.meshCount; mi++) {
         gX_Mesh *mesh = &m.meshes[mi];
-        if (mesh->vaoId == 0 || mesh->triangleCount == 0) continue;
+        if (mesh->vaoId == 0) {
+            accepted = 0;
+            continue;
+        }
+        if (mesh->triangleCount == 0) continue;
 
         gX_I32 matIdx = (m.meshMaterial != NULL) ? m.meshMaterial[mi] : 0;
-        if (m.materialCount == 0) continue;
+        if (m.materialCount == 0) {
+            accepted = 0;
+            continue;
+        }
         if (matIdx < 0 || matIdx >= m.materialCount) matIdx = 0;
 
         //opencode: bind material + shader + VAO, draw instanced
@@ -4055,14 +4094,16 @@ static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
             //opencode: index type is ALWAYS short (U16 struct contract;
             //   count sizes the draw, never the type - see gl_draw.c).
             gX_U32 idxType = gX_RHI_UNSIGNED_SHORT;
-            gX_RHI_DrawElementsInstanced(gX_RHI_TRIANGLES,
-                (gX_U32)(mesh->triangleCount * 3),
-                idxType, (const void*)0,
-                (gX_U32)instanceCount);
+            if (!gX_RHI_DrawElementsInstanced(gX_RHI_TRIANGLES,
+                    (gX_U32)(mesh->triangleCount * 3),
+                    idxType, (const void*)0,
+                    (gX_U32)instanceCount))
+                accepted = 0;
         } else {
-            gX_RHI_DrawArraysInstanced(gX_RHI_TRIANGLES, 0,
-                (gX_U32)mesh->vertexCount,
-                (gX_U32)instanceCount);
+            if (!gX_RHI_DrawArraysInstanced(gX_RHI_TRIANGLES, 0,
+                    (gX_U32)mesh->vertexCount,
+                    (gX_U32)instanceCount))
+                accepted = 0;
         }
 #ifndef GX_LEAN_RELEASE
         instancedMeshes++;
@@ -4091,6 +4132,7 @@ static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
             gX_RHI_Disable(gX_RHI_CULL_FACE);
         }
     }
+    return accepted;
 }
 
 //[ai: reason="public instanced entry shares draw-local injection resolution"]

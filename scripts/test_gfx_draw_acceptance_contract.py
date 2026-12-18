@@ -37,8 +37,16 @@ class DrawAcceptanceContract(unittest.TestCase):
     def test_rhi_draw_arrays_returns_acceptance(self):
         self.assertIn("gX_I1 gX_RHI_DrawArrays", self.rhi_h)
         self.assertIn("gX_I1 gX_RHI_DrawArrays", self.rhi_draw)
+        self.assertIn("gX_I1 gX_RHI_DrawArraysInstanced", self.rhi_h)
+        self.assertIn("gX_I1 gX_RHI_DrawElementsInstanced", self.rhi_h)
         self.assertIn(
             'if (!gX_RHI_Validate_PreDraw("DrawArrays")) return 0;',
+            self.rhi_draw)
+        self.assertIn(
+            'if (!gX_RHI_Validate_PreDraw("DrawArraysInstanced")) return 0;',
+            self.rhi_draw)
+        self.assertIn(
+            'if (!gX_RHI_Validate_PreDraw("DrawElementsInstanced")) return 0;',
             self.rhi_draw)
         self.assertIn("return 1;", self.rhi_draw)
 

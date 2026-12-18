@@ -5271,7 +5271,8 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
         gX_I1 blendWasEnabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
         gX_RHI_Disable(gX_RHI_BLEND);
         gfx->ssr.normalPass = true;
-        gX_RendererGFX_Render_Draw(&normalRender, gfx);
+        if (!gX_RendererGFX_Render_Draw(&normalRender, gfx))
+            accepted = 0;
         gfx->ssr.normalPass = false;
         //ai: GX-I165 — the uniform is program state, not the CPU flag; clear it so
         //    a later draw on the same program cannot inherit the data-only branch.
@@ -5287,8 +5288,11 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     //ai: SDF normals compete against raster normals through this target's private depth.
     if (accepted && renderer.state.raymarchDepth == 2
         && renderer.raymarch.data && renderer.raymarch.amount > 0)
-        gX_RendererRaymarch_DrawSharedNormals(renderer.raymarch.data,
+        accepted = gX_RendererRaymarch_DrawSharedNormals(renderer.raymarch.data,
             &gfx->ssr.normalMap.wrapper.rt);
+    if (gX_RHI_Validate_DrawRejects() != rejectsBefore
+        || ssr_normal_raw_rejects() != rawBefore)
+        accepted = 0;
     if (accepted) gfx->ssr.normalMapFrame = maindata.frameCount;
 #ifndef GX_LEAN_RELEASE
     if (getenv("GX_T_SSR_NORMAL_TRACE") || !accepted)

@@ -5855,7 +5855,9 @@ static gX_I32 gX_Tests_GLBWriterOverflow(gX_I0)
     model.loaded = 1;
     model.model.meshCount = 1;
     model.model.meshes = &mesh;
-    gX_I8 path[] = "/tmp/opencode/gx_glb_overflow_test.glb";
+    gX_I8 path[256];
+    gX_Tests_TempPath((const gX_I8 *)"gx_glb_overflow_test.glb", path,
+        sizeof(path));
     remove(path);
     mesh.vertexCount = 357913942;
     if (gX_RendererGFX_GLB_WriteModel(&model, path)) {

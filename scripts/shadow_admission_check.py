@@ -262,6 +262,21 @@ def checks(out, binary):
                     requested=1)
     require_match("sun skip fallback", sun_skip, sun_off)
 
+    sun_zero_vao, sun_zero_vao_log = capture(
+        run, "sun_zero_vao", fixture(False, True, 1),
+        {"GX_T_MODEL_ZERO_VAO_FRAME": "20:41"})
+    require_current("sun zero vao", sun_zero_vao_log, sun=0, cascades=0,
+                    requested=1)
+    require_match("sun zero vao fallback", sun_zero_vao, sun_off)
+    if "SUN_SHADOW_BUILD:" not in sun_zero_vao_log:
+        raise RuntimeError("sun zero vao: no producer trace")
+    sun_zero_vao_recover, sun_zero_vao_recover_log = capture(
+        run, "sun_zero_vao_recover", fixture(False, True, 1),
+        {"GX_T_MODEL_ZERO_VAO_FRAME": "20:30"})
+    require_current("sun zero vao recover", sun_zero_vao_recover_log,
+                    sun=1, cascades=1, requested=1)
+    require_match("sun zero vao recover", sun_zero_vao_recover, sun_on)
+
     csm_on, csm_on_log = capture(run, "sun_csm_on",
                                  fixture(False, True, 4))
     require_current("csm four", csm_on_log, sun=1, cascades=4,

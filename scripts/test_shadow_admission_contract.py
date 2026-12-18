@@ -84,7 +84,9 @@ int main(void) {
                       "SUN_SHADOW_BUILD", "POINT_SHADOW_BUILD",
                       "surface=2", "source=2", "valid_far_max",
                       "point_pair_fixture", "slots=2", "GX_T_CSM_DEPTH_DUMP",
-                      "csm-far", "sun_far_layer"):
+                      "csm-far", "sun_far_layer", "GX_T_MODEL_ZERO_VAO_FRAME",
+                      "sun_zero_vao", "sun zero vao fallback",
+                      "sun_zero_vao_recover"):
             self.assertIn(token, gate)
 
     def test_far_cascade_target_admission_and_propagation(self):
@@ -92,8 +94,18 @@ int main(void) {
         self.assertIn("gX_I1 gX_RendererGFX_Render_Draw", render)
         for token in ("render->depthMap",
                       "rt->depth.id != 0", "rt->texture.id != 0",
-                      "rt->texture.width > 0", "return 0;", "return 1;"):
+                      "rt->texture.width > 0", "return 0;", "return 1;",
+                      "modelAccepted = gX_RendererGFX_Model_Draw(model, gfx",
+                      "gX_RHI_Validate_DrawRejects() != validateRejects",
+                      "if (!modelAccepted) accepted = 0;"):
             self.assertIn(token, render)
+        model = (ROOT / "src/renderer/gfx/model.c").read_text()
+        for token in ("gX_I1 gX_RendererGFX_Model_Draw",
+                      "GX_T_MODEL_ZERO_VAO_FRAME",
+                      "if (m.meshes[mi].vaoId == 0) {",
+                      "if (!gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform))",
+                      "return accepted;"):
+            self.assertIn(token, model)
         draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
         self.assertGreaterEqual(draw.count(
             "if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx))"), 3)

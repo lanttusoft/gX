@@ -271,11 +271,18 @@ int main(void)
             shader_c.index('gX_RHI_Tex_Upload(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, 0, 0, 0,'),
             shader_c.index('gfx->common.cookieAtlasReady = 1;'))
         self.assertIn("GX_T_LIGHT_SSBO_FAIL_FRAME", shader_c)
+        for token in ("gfx_light_ssbo_storage_ok", "rlGetShaderBufferSize",
+                      "gX_RHI_Buffer_Create(", "gX_RHI_Buffer_Delete(",
+                      "actual >= capacity"):
+            self.assertIn(token, shader_c)
         self.assertIn("LIGHT_SSBO: allocation rejected", shader_c)
         self.assertIn("LIGHT_SSBO: storage update rejected", shader_c)
         self.assertIn("LIGHT_SSBO: storage recovered", shader_c)
         self.assertLess(
             shader_c.index("gfx->clusters.lightSsbo = rlLoadShaderBuffer("),
+            shader_c.index("gX_Shader_SetValue_Int(shader->shader,shader->locations.lightsAmountLoc, (gX_I32)usedLightCount);", shader_c.index("#ifdef GX_COMPUTE")))
+        self.assertLess(
+            shader_c.index("gfx_light_ssbo_storage_ok(gfx->clusters.lightSsbo,"),
             shader_c.index("gX_Shader_SetValue_Int(shader->shader,shader->locations.lightsAmountLoc, (gX_I32)usedLightCount);", shader_c.index("#ifdef GX_COMPUTE")))
         self.assertIn("lightStorageReady && gfx->clusters.lightSsbo > 0", shader_c)
         for token in ("INT32_MAX", "gX_RendererGFX_LightClusters_TileCount"):

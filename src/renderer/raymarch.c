@@ -1935,8 +1935,9 @@ static gX_I0 rm_bind_cubemap(gX_Shader shader, gX_I32 location,
     }
 }
 
-static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
+static gX_I1 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
     gX_Texture rasterDepth, gX_I32 hybridMode) {
+    gX_I1 accepted = 0;
     //opencode: deferred GPU timer init
     if (!rm->timersInited) {
         if (gX_RHI_Query_Timer_Init(&rm->timerDraw, "rm:draw") >= 0 &&
@@ -1965,7 +1966,7 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
         gX_RendererRaymarch_Proxy_Draw(rm, &cam, &target);
         gX_RHI_Query_Timer_End(&rm->timerTotal);
         rm_profile_write(rm);
-        return;
+        return 1;
     }
 
     //opencode: sync sun direction with sky/ephemeris for consistent lighting
@@ -2021,7 +2022,7 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
                 "RENDERER_RM: private hybrid color target unavailable (%ux%u); "
                 "refusing aliased depth fill", hw, hh);
             gX_RHI_Query_Timer_End(&rm->timerTotal);
-            return;
+            return 0;
         }
         rm->cachedRT.width = hw;
         rm->cachedRT.height = hh;
@@ -2160,7 +2161,7 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
                     gX_RHI_Disable(gX_RHI_DEPTH_TEST);
                     gX_RHI_Depth_Write(0);
                 }
-                gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)rw, (gX_F32)rh);
+                accepted = gX_Drawing_DrawScreenQuad(0, 0, (gX_F32)rw, (gX_F32)rh);
 #ifndef GX_LEAN_RELEASE
                 {
                     static gX_U64 tracedFrame = (gX_U64)-1;
@@ -2212,6 +2213,7 @@ static gX_I0 rm_draw(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT,
             rm_cubemap_probe(rm);
         }
     }
+    return accepted;
 }
 
 //ai: standalone/module rendering retains its original color-only contract.
@@ -2236,17 +2238,27 @@ gX_I0 gX_RendererRaymarch_DrawHybrid(gX_RendererRaymarch *rm,
 }
 
 //ai: bracket the raw depth draw and restore state before downstream GFX passes.
-static gX_I0 rm_draw_shared(gX_RendererRaymarch *rm,
+static gX_I1 rm_draw_shared(gX_RendererRaymarch *rm,
     gX_RenderTexture *outputRT, gX_I32 mode, gX_Texture rasterDepth)
 {
     if (!outputRT || !outputRT->id || !outputRT->depth.id
-        || !rm->shader.shader.loadingState.loaded || camera.render3D.projection != 0) return;
+        || !rm->shader.shader.loadingState.loaded || camera.render3D.projection != 0) return 0;
+#ifndef GX_LEAN_RELEASE
+    if (mode == 3) {
+        const gX_I8 *rejectHook = getenv("GX_T_RAYMARCH_NORMAL_REJECT_FRAME");
+        if (rejectHook && rejectHook[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)rejectHook, NULL, 10))
+            gX_Drawing_RejectNextScreenQuad();
+    }
+#endif
     gX_Batch_Flush();
     gX_GL_State_Push();
-    rm_draw(rm,outputRT,rasterDepth,mode);
+    gX_I1 accepted = rm_draw(rm,outputRT,rasterDepth,mode);
     gX_Batch_Flush();
     gX_GL_State_Pop();
     gX_RHI_InvalidateCaches();
+    return accepted;
 }
 
 //ai: the shared scene color/depth and normal coverage use the same primary-hit precision.
@@ -2269,9 +2281,9 @@ gX_I0 gX_RendererRaymarch_DrawSharedDepthOnly(gX_RendererRaymarch *rm,
 }
 
 //ai: rerender primary hits only into the normal target, preserving foreground raster normals.
-gX_I0 gX_RendererRaymarch_DrawSharedNormals(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT)
+gX_I1 gX_RendererRaymarch_DrawSharedNormals(gX_RendererRaymarch *rm, gX_RenderTexture *outputRT)
 {
-    rm_draw_shared(rm,outputRT,3,(gX_Texture){0});
+    return rm_draw_shared(rm,outputRT,3,(gX_Texture){0});
 }
 
 //ai: fingerprint authored inputs and texture identities/sampling only; camera/profiling do not invalidate history.

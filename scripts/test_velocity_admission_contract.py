@@ -106,8 +106,25 @@ class VelocityAdmissionTests(unittest.TestCase):
                       "SSR_NORMAL_BIND: frame=",
                       "gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr,\n"
                       "            maindata.frameCount)) return;",
+                      "if (!gX_RendererGFX_Render_Draw(&normalRender, gfx))",
+                      "accepted = gX_RendererRaymarch_DrawSharedNormals(",
                       "gX_RHI_Validate_DrawRejects() != rejectsBefore"):
             self.assertIn(token, draw)
+        model = (ROOT / "src/renderer/gfx/model.c").read_text()
+        for token in ("GX_T_MODEL_ZERO_VAO_FRAME",
+                      "gfx_model_zero_vao_forced(gfx, depthMode)",
+                      "gX_I1 gX_RendererGFX_Model_Draw",
+                      "if (!gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform))"):
+            self.assertIn(token, model)
+        raymarch = (ROOT / "src/renderer/raymarch.c").read_text()
+        raymarch_h = (ROOT / "src/renderer/raymarch.h").read_text()
+        for token in ("gX_I1 gX_RendererRaymarch_DrawSharedNormals",
+                      "GX_T_RAYMARCH_NORMAL_REJECT_FRAME",
+                      "accepted = gX_Drawing_DrawScreenQuad",
+                      "return rm_draw_shared(rm,outputRT,3,(gX_Texture){0});"):
+            self.assertIn(token, raymarch)
+        self.assertIn("gX_I1 gX_RendererRaymarch_DrawSharedNormals",
+                      raymarch_h)
         for path in ("src/renderer/gfx/update.c", "src/renderer/gfx/load.c",
                      "src/renderer/gfx/schema.c"):
             self.assertIn("normalMapFrame = 0;",
@@ -120,6 +137,9 @@ class VelocityAdmissionTests(unittest.TestCase):
         for token in ("def capture_probe", "normal_skip", "normal_fail",
                       "GX_T_NORMAL_PASS_SKIP_FRAME",
                       "GX_T_NORMAL_PASS_FAIL_FRAME",
+                      "normal_zero_vao", "GX_T_MODEL_ZERO_VAO_FRAME",
+                      "normal_raymarch", "GX_T_RAYMARCH_NORMAL_REJECT_FRAME",
+                      "GX_GFX_RAYMARCH_DEPTH", "GX_RAYMARCH_DEPTH_TEST",
                       "SSR_NORMAL_BIND: frame=",
                       '"velocityStatic"', "rejected normal inspector",
                       "exposed a skipped retained frame",

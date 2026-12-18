@@ -267,11 +267,17 @@ def main():
             for frame in range(START, START + FRAMES):
                 require(("aov_velocity", frame) not in skip,
                         f"skipped velocity dump survived at frame {frame}")
-            for label, hook in (
-                    ("normal_skip", "GX_T_NORMAL_PASS_SKIP_FRAME"),
-                    ("normal_fail", "GX_T_NORMAL_PASS_FAIL_FRAME")):
+            for label, extra in (
+                    ("normal_skip", {"GX_T_NORMAL_PASS_SKIP_FRAME": str(START)}),
+                    ("normal_fail", {"GX_T_NORMAL_PASS_FAIL_FRAME": str(START)}),
+                    ("normal_zero_vao",
+                     {"GX_T_MODEL_ZERO_VAO_FRAME": str(START)}),
+                    ("normal_raymarch",
+                     {"GX_GFX_RAYMARCH_DEPTH": "2",
+                      "GX_RAYMARCH_DEPTH_TEST": "front",
+                      "GX_T_RAYMARCH_NORMAL_REJECT_FRAME": str(START)})):
                 probe_log, probe_dumps = capture_probe(run / label, {
-                    hook: str(START),
+                    **extra,
                     "GX_T_SSR_NORMAL_TRACE": "1",
                     "GX_RT_DUMP_FRAME": str(START),
                     "GX_RT_DUMP_COUNT": "2",
@@ -371,6 +377,7 @@ def main():
                 f"depth_std={depth['std']:.4f} "
                 f"velocity_std={max(velocity['spatial_std']):.5f} "
                 f"velocity_skip=absent normal_skip=absent normal_fail=absent "
+                f"normal_zero_vao=absent normal_raymarch=absent "
                 f"normal_view=current velocity_view=current "
                 f"negatives={negatives} "
                 f"grid={image.width}x{image.height} "

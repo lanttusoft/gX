@@ -156,8 +156,8 @@ gX_I0 gX_RHI_Image_Bind(gX_U32 texture, gX_U32 unit, gX_U32 access, gX_U32 forma
 gX_U32 gX_RHI_Shader_Compile_Compute(const gX_I8 *src, const gX_I8 *name, gX_I8 *errorLog, gX_U64 errorLogSize);
 
 //opencode: instanced draws — wraps glDrawArraysInstanced / glDrawElementsInstanced.
-gX_I0 gX_RHI_DrawArraysInstanced(gX_U32 mode, gX_I32 first, gX_U32 count, gX_U32 primcount);
-gX_I0 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices, gX_U32 primcount);
+gX_I1 gX_RHI_DrawArraysInstanced(gX_U32 mode, gX_I32 first, gX_U32 count, gX_U32 primcount);
+gX_I1 gX_RHI_DrawElementsInstanced(gX_U32 mode, gX_U32 count, gX_U32 type, const void *indices, gX_U32 primcount);
 
 //opencode: uniform wrappers — wraps glUniform1f, glUniform2f, glUniform3f, glUniform1iv, glUniformBlockBinding
 gX_I0 gX_RHI_Uniform_Float(gX_I32 location, gX_F32 value);

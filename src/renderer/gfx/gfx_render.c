@@ -71,6 +71,8 @@ gX_I1 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
         }
         return 0;
     }
+    gX_U32 validateRejects = gX_RHI_Validate_DrawRejects();
+    gX_I1 accepted = 1;
     gX_Camera3D cam = *render->camera;
     if (render->useLightCamera) {
         if (render->lightCameraSun) cam = gfx->sun.camera.camera3D;
@@ -113,20 +115,24 @@ gX_I1 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
                             model->params.enableRefraction, model->params.enableBlending,
                             model->params.blendOpacity, gfx->state.shaderQuality));
                     if (model->loaded && !skip) {
+                        gX_I1 modelAccepted = 1;
                         if (!render->depthMap) {
                             if (render->skipOcclusion)
-                                gX_RendererGFX_Model_Draw(model, gfx,
+                                modelAccepted = gX_RendererGFX_Model_Draw(model, gfx,
                                     render->depthMap);
                             else
-                                gX_RendererGFX_Model_Draw_Occluded(model, gfx,
+                                modelAccepted = gX_RendererGFX_Model_Draw_Occluded(model, gfx,
                                     render->depthMap);
                         } else {
-                            gX_RendererGFX_Model_Draw(model, gfx, render->depthMap);
+                            modelAccepted = gX_RendererGFX_Model_Draw(model, gfx, render->depthMap);
                         }
+                        if (!modelAccepted) accepted = 0;
                         //opencode: account for model submissions through the GFX renderer path.
                         gX_RHI_BufferAudit_Draw((const gX_I8 *)"GFXModel", 1);
                     }
                 }
+                if (gX_RHI_Validate_DrawRejects() != validateRejects)
+                    accepted = 0;
             }
         gX_Drawing_End3D();
         //opencode: Phase 1 — drain-and-count (was a silent swallow): the
@@ -151,5 +157,6 @@ gX_I1 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
             else gX_RHI_Disable(gX_RHI_CULL_FACE);
         }
     gX_Drawing_EndTexture();
+    if (!accepted) return 0;
     return 1;
 }
