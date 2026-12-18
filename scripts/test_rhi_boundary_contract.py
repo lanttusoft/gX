@@ -114,6 +114,8 @@ class RhiBoundaryContract(unittest.TestCase):
                       "GFX_SHADER_RELOAD: rejected",
                       "GFX_SHADER_RELOAD: swapped",
                       "GFX_SHADER_INTERFACE: rejected",
+                      "GFX_SHADER_COLD_INTERFACE: rejected",
+                      "gX_RendererGFX_Shader_InterfaceOk(shader, compiled, 0)",
                       "GX_T_GFX_SHADER_RELOAD_FAIL",
                       "GX_T_GFX_SHADER_INTERFACE_FAIL",
                       "gfx_depth_visualizer.frag", "sky_new.frag",
@@ -265,10 +267,17 @@ class RhiBoundaryContract(unittest.TestCase):
             "static gX_I32 gX_RendererGFX_Shader_LoadInternal("):
             self.shader.index("gX_I32 gX_RendererGFX_Shader_Load(")]
         self.assertIn("GFX_SHADER: rejected borrowed/zero program", load)
-        self.assertIn("shader->shader.id == gX_RHI_Shader_GetDefault()", load)
+        self.assertIn("compiled.id == gX_RHI_Shader_GetDefault()", load)
         self.assertIn("shader->loaded = false;", load)
         self.assertLess(load.index("GFX_SHADER: rejected borrowed/zero program"),
                         load.index("gX_RendererGFX_Shader_Load_Locations"))
+        self.assertIn("GFX_SHADER_COLD_INTERFACE: rejected", load)
+        self.assertIn(
+            "gX_RendererGFX_Shader_InterfaceOk(shader, compiled, 0)", load)
+        self.assertLess(
+            load.index("gX_RendererGFX_Shader_InterfaceOk(shader, compiled, 0)"),
+            load.index("gX_RendererGFX_Shader_Load_Locations(shader)"))
+        self.assertIn("gX_Shader_Unload(compiled);", load)
         self.assertIn("gX_GL_RawRegister(shader->shader.id)", load)
         self.assertIn("if (watch && shader->shader.id > 0)", load)
         watch = self.shader[self.shader.index(

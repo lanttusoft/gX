@@ -1288,8 +1288,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/gfx_shader_reload_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/shader.c"]
-description = "A rejected core GFX standard-shader reload keeps the admitted program and production pixels; a valid candidate swaps only after it loads and the next draw uses the new program."
+inputs = ["scripts/gfx_shader_reload_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/shader.c", "src/wrappers/shader.c", "src/common/shader_compiler.c"]
+description = "Cold and replacement core GFX standard-shader candidates run the same reflected-interface validator before publishing owner state; rejected forced/interface/watch candidates and real missing/wrong-type uniform candidates keep the admitted program and production pixels, valid swaps use the new program, and cold malformed candidates publish no loaded/drawn standard program."
 
 [gate.raymarch-reload]
 script = "raymarch_reload_check.py"

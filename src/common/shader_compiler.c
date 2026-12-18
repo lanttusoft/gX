@@ -1836,6 +1836,14 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
     gX_I8 *vPath = e->vertPath[0] ? e->vertPath : NULL;
     gX_I8 *fPath = e->fragPath[0] ? e->fragPath : NULL;
     gX_I8 *gPath = e->geoPath[0]  ? e->geoPath  : NULL;
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I232 P2-5 — compile a real alternate candidate source on a
+    //    forced watch reload while retaining the owner's watched paths.
+    const gX_I8 *watchVert = getenv("GX_T_SHADER_WATCH_VERT");
+    const gX_I8 *watchFrag = getenv("GX_T_SHADER_WATCH_FRAG");
+    if (vPath && watchVert && watchVert[0]) vPath = (gX_I8 *)watchVert;
+    if (fPath && watchFrag && watchFrag[0]) fPath = (gX_I8 *)watchFrag;
+#endif
     const gX_I8 *defs = e->defines[0] ? e->defines : NULL;
 
     if (vPath) processedVert = gX_Shader_Compiler_Preprocess(vPath, defs, &vertLen);
