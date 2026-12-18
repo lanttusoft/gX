@@ -50,7 +50,7 @@ extern "C" {
 typedef struct gX_RendererGFX_Common {
     gX_Texture  cookieFallback;
     //opencode: cookie atlas — packs all enabled light cookies into one
-    //   texture (4x4 grid of 256px cells) so every spot light gets its own
+    //   texture (8x8 grid of 256px cells) so every spot light gets its own
     //   cookie instead of the first-enabled-only single sampler.
     gX_U32      cookieAtlasTex;
     gX_I1       cookieAtlasDirty;

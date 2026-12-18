@@ -3102,7 +3102,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
             if (planarOverflow) {
                 gX_TraceLog_GFX(gX_LOG_WARNING,
                     "PLANAR: %d unique planes exceed the %d-plane budget; "
-                    "extra receivers fall back to plane 0",
+                    "extra receivers are not captured (no plane-0 fallback)",
                     planarSeen, planarLimit);
             }
         }

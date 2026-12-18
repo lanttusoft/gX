@@ -796,7 +796,7 @@ static gX_I32 test_multiframe_large(gX_I0)
         if (gX_ColorCode_EncodeMulti(atCap,
                 GX_COLOR_CODE_MAX_MULTI_PAYLOAD, frames,
                 GX_COLOR_CODE_MAX_MULTI_FRAMES, &count)
-            != GX_COLOR_CODE_OK)
+            != GX_COLOR_CODE_OK || count != 189)
             errors++;
         if (gX_ColorCode_EncodeMulti(overCap,
                 GX_COLOR_CODE_MAX_MULTI_PAYLOAD + 1, frames,
@@ -1346,6 +1346,8 @@ static gX_I32 test_rs_parity_erasure(const gX_U8 *payload, gX_U32 length)
     return errors;
 }
 
+static gX_I32 test_multiframe_rs_frames(gX_U32 expected);
+
 static gX_I32 test_rs_mode(const gX_U8 *payload, gX_U32 length)
 {
     gX_I32 errors = 0;
@@ -1364,6 +1366,7 @@ static gX_I32 test_rs_mode(const gX_U8 *payload, gX_U32 length)
     errors += test_erased_cells(payload, length, overLimit, 3,
         GX_COLOR_CODE_ERR_ERASURE, 0);
     errors += test_multiframe();
+    errors += test_multiframe_rs_frames(190);
     gX_U8 tooLarge[GX_COLOR_CODE_MAX_PAYLOAD];
     memset(tooLarge, 0x22, sizeof(tooLarge));
     gX_ColorCodeFrame frame;
@@ -1536,6 +1539,29 @@ static gX_I32 test_8color_multiframe_cap(gX_I0)
     return errors;
 }
 
+static gX_I32 test_multiframe_rs_frames(gX_U32 expected)
+{
+    gX_I32 errors = 0;
+    gX_U8 *payload = (gX_U8 *)gX_Calloc(GX_COLOR_CODE_MAX_MULTI_PAYLOAD);
+    gX_ColorCodeFrame *frames = (gX_ColorCodeFrame *)gX_Calloc(
+        sizeof(gX_ColorCodeFrame) * GX_COLOR_CODE_MAX_MULTI_FRAMES);
+    if (!payload || !frames)
+    {
+        gX_Free(payload);
+        gX_Free(frames);
+        return 1;
+    }
+    gX_U32 count = 0;
+    if (gX_ColorCode_EncodeMulti(payload,
+            GX_COLOR_CODE_MAX_MULTI_PAYLOAD, frames,
+            GX_COLOR_CODE_MAX_MULTI_FRAMES, &count)
+        != GX_COLOR_CODE_OK || count != expected)
+        errors++;
+    gX_Free(payload);
+    gX_Free(frames);
+    return errors;
+}
+
 static gX_I32 test_8color_multiframe(gX_I0)
 {
     gX_I32 errors = 0;
@@ -1608,6 +1634,7 @@ static gX_I32 test_8color_rs(const gX_U8 *payload, gX_U32 length)
             GX_COLOR_CODE_8COLOR_RS_MAX_PAYLOAD + 1, 0, 1, &frame)
         != GX_COLOR_CODE_ERR_CAPACITY)
         errors++;
+    errors += test_multiframe_rs_frames(253);
     gX_U32 single[1] = {0};
     errors += test_erased_cells(payload, length, single, 1,
         GX_COLOR_CODE_OK, 1);

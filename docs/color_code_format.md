@@ -86,8 +86,9 @@ sets the same 16-bit payload ID and whole-payload CRC on every frame.
 exactly `frameTotal` unique indices with one shared payload ID, concatenates in
 index order, enforces the output capacity and verifies the whole-payload CRC. A
 missing, duplicate or mixed-payload set fails closed. The worst case is 255
-frames in 4-colour mode (38,505 bytes), 252 in 8-colour and 189 in 16-colour;
-`frameTotal` is one byte, so 255 is the hard ceiling.
+frames in 4-colour mode (38,505 bytes). At the 57,344-byte cap, non-RS mode
+needs 252 frames in 8-colour and 189 in 16-colour mode; RS mode needs 253 and
+190 respectively. `frameTotal` is one byte, so 255 is the hard ceiling.
 
 `--color-code <text>` cycles multi-frame payloads once per second for small
 sets; sets larger than 32 frames advance every 15 ticks, and

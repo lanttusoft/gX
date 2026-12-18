@@ -412,7 +412,8 @@ static gX_I0 gfx_live_audit_run(gX_RendererGFX *gfx,
         gfx_live_audit_add(audit, 1,
             (const gX_I8 *)"multi-plane-planar", planarLabels,
             (const gX_I8 *)"distinct planar planes exceed the six-plane "
-            "capture budget; extra receivers fall back to plane 0");
+            "capture budget; extra receivers are not captured "
+            "(no plane-0 fallback)");
     if (mirrorCount > 0
         && (mirrorTagCount[1] != 1 || mirrorTagCount[2] != 1))
         gfx_live_audit_add(audit, 1,

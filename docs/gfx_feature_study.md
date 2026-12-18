@@ -158,7 +158,7 @@ naming a qualified fallback, not a requirement.
    need scale/offset; a UV-less mesh needs generated UVs or the map samples one
    texel.
 6. **Planar budget.** Six unique planes are the current budget; extra
-   receivers fall back to plane 0 with a warning.
+   receivers are not captured (no plane-0 fallback) and log a warning.
 7. **RT diet.** It is a VRAM trade, not a free quality toggle; sharp specular
    edges show quantization first.
 8. **Console profile.** The 240p grid is intentional. TAA, SSR and high-res

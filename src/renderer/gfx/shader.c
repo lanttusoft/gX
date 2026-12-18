@@ -1113,9 +1113,9 @@ static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
     //opencode: v0.5.0 — SSBO light data (GX_COMPUTE build). 7x vec4 per
     //   light, std430 (no padding): pos+type, dir+fov, color, atten+
     //   brightness, diff+spec. Heap order == uniform-array order, so the
-    //   per-tile mask slot maps to the same light both paths. Cookies +
-    //   point-shadow arrays stay uniform-capped at 32 (their samplers are
-    //   fixed-size arrays in the shader).
+    //   per-tile mask slot maps to the same light both paths. The SSBO
+    //   7-vec4 record carries the far plane and cookie rect through slot 63;
+    //   the non-SSBO uniform arrays remain fixed at 32 entries.
     //opencode: NOTE — heap-indexed SSBO writes (not dense-packed): the
     //   per-tile cluster mask addresses lights by HEAP slot, and
     //   farPlanes/layers/cookies are heap-ordered, so a dense pack
@@ -1928,7 +1928,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
 #endif //GX_COMPUTE
 
         //opencode: light cookies — pack all enabled cookies into a shared atlas
-        //   (4x4 grid of 256px cells) and bind it once; every spot light gets
+        //   (8x8 grid of 256px cells) and bind it once; every spot light gets
         //   its own cookie via per-light UV rects. Single-sampler bind (atlas)
         //   stays under GL_MAX_FRAGMENT_IMAGE_UNIFORMS.
         if (gfx->state.ENABLE_COOKIES && shader->locations.lightsCookieAtlasLoc >= 0) {

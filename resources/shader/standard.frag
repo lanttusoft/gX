@@ -445,7 +445,7 @@ uniform float lightsDiffuseFactor[32];
 uniform float lightsSpecularFactor[32];
 
 uniform int lightsCookieEnabled[32];
-uniform sampler2D lightsCookieAtlas; //opencode: packed cookie atlas (4x4 grid)
+uniform sampler2D lightsCookieAtlas; //opencode: packed cookie atlas (8x8 grid)
 uniform vec4 lightsCookieRects[32];  //opencode: per-light UV rect into the atlas
 
 uniform int shadowMode = 0;

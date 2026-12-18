@@ -74,8 +74,9 @@ extern "C" {
 #define GX_COLOR_CODE_8COLOR_RS_MAX_PAYLOAD 227
 #define GX_COLOR_CODE_4COLOR_MAX_PAYLOAD    151
 #define GX_COLOR_CODE_4COLOR_RS_MAX_PAYLOAD 151
-//opencode: 56 KiB multi-frame budget; frameTotal is one byte. The 8-colour
-//   worst case is 252 frames; 4-colour mode tops out at 255 frames (38,505 B).
+//opencode: 56 KiB multi-frame budget; frameTotal is one byte. At the cap,
+//   non-RS needs 252 frames (8-colour) / 189 (16-colour); RS needs 253 / 190;
+//   4-colour mode tops out at 255 frames (38,505 B).
 #define GX_COLOR_CODE_MAX_MULTI_PAYLOAD 57344
 #define GX_COLOR_CODE_MAX_MULTI_FRAMES  255
 #if GX_COLOR_CODE_MAX_MULTI_FRAMES > 255
