@@ -113,7 +113,7 @@ def source_check():
     require('gtaoTemporalActive = gfx->state.ENABLE_SSAO && gfx->ssao.useGTAO' in velocityPass
             and '&& !gtaoTemporalActive' in velocityPass,
             'velocity pass skips temporal GTAO when other vector consumers are disabled')
-    terrainVelocityIndex=velocityPass.index('gX_RendererGFX_Terrain_VelocityQuad(gfx);')
+    terrainVelocityIndex=velocityPass.index('gX_RendererGFX_Terrain_VelocityQuad(gfx)')
     depthClearIndex=velocityPass.index('gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);',terrainVelocityIndex)
     depthEnableIndex=velocityPass.index('gX_RHI_Enable(gX_RHI_DEPTH_TEST);',depthClearIndex)
     modelDrawIndex=velocityPass.index('GX_HEAP_FOREACH(gfx->models',depthEnableIndex)
