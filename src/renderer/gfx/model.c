@@ -2087,7 +2087,8 @@ static gX_I0 gfx_model_bind_injected_maps(gX_RendererGFX_Model *model,
         }
         gX_RendererGFX_Texture *tex = gX_Heap_SeekPtr_Index(&gfx->textures,
             (gX_U32)model->textureID[i]);
-        if (!tex || !gfx->textures.meta[model->textureID[i]].USED) continue;
+        if (!gfx_injected_texture_ready(tex)
+            || !gfx->textures.meta[model->textureID[i]].USED) continue;
         gX_I32 purpose = model->texturePurpose[i];
         if (purpose <= gX_MATERIAL_MAP_HEIGHT)
             injectedMapIDs[purpose] = tex->wrapper.texture.id;
@@ -2097,7 +2098,8 @@ static gX_I0 gfx_model_bind_injected_maps(gX_RendererGFX_Model *model,
     if (model->params.injectedNormalMapID >= 0) {
         gX_RendererGFX_Texture *injTex = gX_Heap_SeekPtr_Index(&gfx->textures,
             (gX_U32)model->params.injectedNormalMapID);
-        if (injTex && gfx->textures.meta[model->params.injectedNormalMapID].USED)
+        if (gfx_injected_texture_ready(injTex)
+            && gfx->textures.meta[model->params.injectedNormalMapID].USED)
             injectedMapIDs[gX_MATERIAL_MAP_NORMAL] = injTex->wrapper.texture.id;
     }
 }
@@ -2116,7 +2118,8 @@ static gX_U32 gfx_model_injected_albedo_texture(gX_RendererGFX_Model *model,
             continue;
         gX_RendererGFX_Texture *texture = gX_Heap_SeekPtr_Index(&gfx->textures,
             index);
-        if (texture) return texture->wrapper.texture.id;
+        if (gfx_injected_texture_ready(texture))
+            return texture->wrapper.texture.id;
     }
     return 0;
 }

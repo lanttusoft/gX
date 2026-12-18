@@ -664,7 +664,7 @@ args = []
 tier = ["full"]
 group = "water"
 cache = "content"
-description = "planar-material audit gate, including the second bounce's private D24 and the first-bounce legacy depth control."
+description = "planar-material audit gate, including the second bounce's private D24, the first-bounce legacy depth control, and zero-ID injected map native fallback parity."
 
 [gate.mirror-alignment]
 script = "gfx_mirror_alignment_check.py"

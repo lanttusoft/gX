@@ -1560,14 +1560,16 @@ static gX_I0 gfx_planar_capture_mesh_maps(gX_RendererGFX *gfx,
             || !gfx->textures.meta[textureIndex].USED) continue;
         gX_RendererGFX_Texture *texture = gX_Heap_SeekPtr_Index(&gfx->textures,
             (gX_U32)textureIndex);
-        if (texture) maps[purpose] = texture->wrapper.texture;
+        if (gfx_injected_texture_ready(texture))
+            maps[purpose] = texture->wrapper.texture;
     }
     if (model->params.injectedNormalMapID >= 0
         && (gX_U32)model->params.injectedNormalMapID < gfx->textures.amount
         && gfx->textures.meta[model->params.injectedNormalMapID].USED) {
         gX_RendererGFX_Texture *texture = gX_Heap_SeekPtr_Index(&gfx->textures,
             (gX_U32)model->params.injectedNormalMapID);
-        if (texture) maps[gX_MATERIAL_MAP_NORMAL] = texture->wrapper.texture;
+        if (gfx_injected_texture_ready(texture))
+            maps[gX_MATERIAL_MAP_NORMAL] = texture->wrapper.texture;
     }
     //ai: the planar/mirror capture uses the same fragment shader; bind the
     //    logo overlay on the shared main-model detail units.
