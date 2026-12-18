@@ -487,9 +487,9 @@ gX_I1 gX_RendererGFX_Model_Draw_Occluded(gX_RendererGFX_Model *model, gX_Rendere
 gX_I1 gX_RendererGFX_Model_PointShadow_NeedsCutout(
     const gX_RendererGFX_Model *model);
 gX_I0 gX_RendererGFX_Model_PointShadow_DisableCutout(gX_RendererGFX *gfx);
-gX_I0 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
+gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
     gX_RendererGFX_Model *model, gX_RendererGFX *gfx);
-gX_I0 gX_RendererGFX_Model_PointShadow_DrawMeshes(
+gX_I1 gX_RendererGFX_Model_PointShadow_DrawMeshes(
     gX_RendererGFX_Model *model, gX_RendererGFX *gfx);
 
 //opencode: camera framing — reposition orbit camera to show a model

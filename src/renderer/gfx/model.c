@@ -2170,20 +2170,23 @@ gX_I0 gX_RendererGFX_Model_PointShadow_DisableCutout(gX_RendererGFX *gfx)
     gX_RHI_UniformInt(gfx->pointDepth.cutoutEnabledLoc, 0);
 }
 
-gX_I0 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
+gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
     gX_RendererGFX_Model *model, gX_RendererGFX *gfx)
 {
-    if (!model || !gfx) return;
+    if (!model || !gfx) return 0;
+    gX_I1 accepted = 1;
     for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
         gfx_model_point_shadow_bind_cutout(model, gfx, mi);
-        gX_Raw_Mesh_DrawInstanced(model->model.meshes[mi], 6);
+        if (!gX_Raw_Mesh_DrawInstanced(model->model.meshes[mi], 6))
+            accepted = 0;
     }
+    return accepted;
 }
 
-gX_I0 gX_RendererGFX_Model_PointShadow_DrawMeshes(
+gX_I1 gX_RendererGFX_Model_PointShadow_DrawMeshes(
     gX_RendererGFX_Model *model, gX_RendererGFX *gfx)
 {
-    if (!model || !gfx) return;
+    if (!model || !gfx) return 0;
     if (gfx->pointDepth.boneMatricesLoc >= 0
         && model->model.skeleton.boneCount > 0
         && model->model.boneMatrices) {
@@ -2192,12 +2195,15 @@ gX_I0 gX_RendererGFX_Model_PointShadow_DrawMeshes(
         gX_RHI_UniformMatrix(gfx->pointDepth.boneMatricesLoc,
             (gX_U32)bones, 1, &model->model.boneMatrices[0].m0);
     }
+    gX_I1 accepted = 1;
     for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
         gfx_model_point_shadow_bind_cutout(model, gfx, mi);
         gX_RendererGFX_Model_MeshSkinning(model,
             gfx->pointDepth.useSkinningLoc, mi);
-        gX_Raw_Mesh_Draw(model->model.meshes[mi]);
+        if (!gX_Raw_Mesh_Draw(model->model.meshes[mi]))
+            accepted = 0;
     }
+    return accepted;
 }
 
 //opencode: depth-program gX_UseSkinning location (the depth pass runs a

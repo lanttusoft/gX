@@ -71,8 +71,9 @@ class GfxLightShadowSlotsContract(unittest.TestCase):
         self.assertIn(
             "gfx->shadowState.pointFrame[lightIdx] = maindata.frameCount;",
             self.draw)
-        self.assertIn("gX_RHI_FBO_AttachLayer(light->shadowDepth.id",
+        self.assertIn("gfx_shadow_attach_layer(light->shadowDepth.id",
                       self.draw)
+        self.assertIn("gX_RHI_FBO_AttachLayerChecked", self.draw)
         self.assertIn("lightIdx * 6u + (gX_U32)face", self.draw)
 
     def test_shared_storage_lifecycle(self):

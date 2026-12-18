@@ -29,6 +29,7 @@
 //   raylib's rlgl tracker with raw GL calls.
 #include "rhi_fbo.h"
 #include "rhi.h"
+#include "rhi_state.h"
 #include "rhi_debug.h"
 #include "rhi_gl.h"
 #include "rhi_caps.h"
@@ -483,6 +484,25 @@ gX_I0 gX_RHI_ClearDepth(gX_F64 depth) {
 gX_I0 gX_RHI_FBO_AttachLayer(gX_U32 texId, gX_I32 attachment, gX_I32 level, gX_I32 layer) {
     glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, (GLenum)attachment,
         (GLuint)texId, (GLint)level, (GLint)layer);
+}
+
+//ai: GX-I215 F05 — checked depth attachments return acceptance so shadow
+//    producers cannot publish from an old attachment after a GL error.
+gX_I1 gX_RHI_FBO_AttachLayerChecked(gX_U32 texId, gX_I32 attachment,
+    gX_I32 level, gX_I32 layer)
+{
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, (GLenum)attachment,
+        (GLuint)texId, (GLint)level, (GLint)layer);
+    return gX_RHI_GetError() == gX_RHI_NO_ERROR;
+}
+
+gX_I1 gX_RHI_FBO_AttachLayeredDepthChecked(gX_U32 texId)
+{
+    while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+    glFramebufferTexture(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+        (GLuint)texId, 0);
+    return gX_RHI_GetError() == gX_RHI_NO_ERROR;
 }
 
 //ai: layered depth attachment — the draw selects the layer with gl_Layer.

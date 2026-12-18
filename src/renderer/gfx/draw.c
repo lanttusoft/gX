@@ -667,8 +667,78 @@ static gX_I32 gfx_shadow_fail_index(const char *name)
     return (gX_I32)strtol((const char *)value, NULL, 10);
 }
 
-//ai: P1-4 — a layer is publishable only when its target is complete. The
-//    caller's FBO is restored so the check cannot redirect later work.
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I215 F05 — optional index[:start[:end]] window for failure hooks.
+static gX_I1 gfx_shadow_hook_match(const char *name, gX_I32 index)
+{
+    const gX_I8 *value = getenv(name);
+    if (!value || !value[0]) return 0;
+    const char *text = (const char *)value;
+    char *end = NULL;
+    gX_I32 target = (gX_I32)strtol(text, &end, 10);
+    if (end == text || target != index) return 0;
+    if (*end != ':') return 1;
+    gX_U64 start = (gX_U64)strtoull(end + 1, &end, 10);
+    if (*end != ':') return maindata.frameCount >= start;
+    gX_U64 finish = (gX_U64)strtoull(end + 1, NULL, 10);
+    return maindata.frameCount >= start && maindata.frameCount < finish;
+}
+#define GFX_SHADOW_BAD_ATTACH(name, index) gfx_shadow_hook_match(name, index)
+#define GFX_SHADOW_REJECT_RAW(name, index) gfx_shadow_hook_match(name, index)
+#else
+#define GFX_SHADOW_BAD_ATTACH(name, index) ((gX_I1)0)
+#define GFX_SHADOW_REJECT_RAW(name, index) ((gX_I1)0)
+#endif
+
+static gX_U32 gfx_shadow_raw_rejects(void)
+{
+#ifndef GX_LEAN_RELEASE
+    return gX_RHI_RawDrawRejects();
+#else
+    return 0;
+#endif
+}
+
+static gX_I0 gfx_shadow_reject_next_raw(void)
+{
+#ifndef GX_LEAN_RELEASE
+    gX_RHI_RejectNextRawDraw();
+#endif
+}
+
+//ai: GX-I215 F05 — one shadow transaction watches both validation and raw
+//    mesh submission rejections; either channel invalidates publication.
+static gX_I1 gfx_shadow_submissions_changed(gX_U32 validateRejects,
+    gX_U32 rawRejects)
+{
+    if (gX_RHI_Validate_DrawRejects() != validateRejects) return 1;
+#ifndef GX_LEAN_RELEASE
+    if (gX_RHI_RawDrawRejects() != rawRejects) return 1;
+#else
+    (void)rawRejects;
+#endif
+    return 0;
+}
+
+//ai: GX-I215 F05 — checked depth attachments; a forced-bad hook uses an
+//    invalid layer/texture so GL reports an error while the old complete
+//    attachment stays bound, proving publication does not consume stale layers.
+static gX_I1 gfx_shadow_attach_layer(gX_U32 tex, gX_I32 layer, gX_I1 bad)
+{
+    if (bad)
+        return gX_RHI_FBO_AttachLayerChecked(tex, gX_RHI_DEPTH_ATTACHMENT, 0,
+            0x3fffffff);
+    return gX_RHI_FBO_AttachLayerChecked(tex, gX_RHI_DEPTH_ATTACHMENT, 0,
+        layer);
+}
+
+static gX_I1 gfx_shadow_attach_layered(gX_U32 tex, gX_I1 bad)
+{
+    if (bad)
+        return gX_RHI_FBO_AttachLayeredDepthChecked(0x7fffffffu);
+    return gX_RHI_FBO_AttachLayeredDepthChecked(tex);
+}
+
 static gX_I1 gfx_shadow_fbo_complete(gX_U32 fbo)
 {
     if (fbo == 0) return 0;
@@ -681,7 +751,8 @@ static gX_I1 gfx_shadow_fbo_complete(gX_U32 fbo)
 }
 
 //opencode: point light shadow cubemap depth pass (6 faces, raw OpenGL)
-static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX_Light *light)
+static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx,
+    gX_RendererGFX_Light *light, gX_I1 layeredClearOk)
 {
     if (gfx_shadow_skip_from("GX_T_SHADOW_SKIP_POINT")) return;
     if (!light->castShadows || light->shadowFboID == 0) return;
@@ -740,65 +811,78 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
                 "LAYERED_SHADOWS: active — six point-shadow faces in one instanced pass");
             layeredLogged = 1;
         }
-        gX_I1 accepted = !forcedFail;
+        gX_I1 accepted = !forcedFail && layeredClearOk;
         gX_U32 rejects = gX_RHI_Validate_DrawRejects();
-        gX_RHI_FBO_AttachLayeredDepth(light->shadowDepth.id);
+        gX_U32 rawRejects = gfx_shadow_raw_rejects();
+        gX_I1 badAttach = GFX_SHADOW_BAD_ATTACH(
+            "GX_T_SHADOW_BAD_LAYERED_ATTACH", (gX_I32)lightIdx);
+        if (!gfx_shadow_attach_layered(light->shadowDepth.id, badAttach))
+            accepted = 0;
         if (accepted && !gfx_shadow_fbo_complete(light->shadowFboID))
             accepted = 0;
-        gX_RHI_Shader_Use(gfx->pointDepth.shader.shader.id);
-        if (gfx->pointDepth.lightPosLoc >= 0)
-            gX_Shader_SetValue_V3(gfx->pointDepth.shader.shader,
-                gfx->pointDepth.lightPosLoc, light->pos);
-        if (gfx->pointDepth.farPlaneLoc >= 0)
-            gX_Shader_SetValue_Float(gfx->pointDepth.shader.shader,
-                gfx->pointDepth.farPlaneLoc, light->shadowFar);
-        if (gfx->pointDepth.useSkinningLoc >= 0)
-            gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
-                gfx->pointDepth.useSkinningLoc, 0);
-        if (gfx->pointDepth.layeredLoc >= 0)
-            gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
-                gfx->pointDepth.layeredLoc, 1);
-        if (gfx->pointDepth.layerBaseLoc >= 0)
-            gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
-                gfx->pointDepth.layerBaseLoc, (gX_I32)(lightIdx * 6u));
-        if (gfx->pointDepth.layeredMatsLoc >= 0)
-            gX_RHI_UniformMatrix(gfx->pointDepth.layeredMatsLoc, 6, 1,
-                &light->shadowViews[0].m0);
-        GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, mp) {
-            if (!mp->loaded) continue;
-            //ai: L04 — layered point shadows use the same post-capture glass
-            //    exclusion as the six-pass route; cutout stays per-mesh.
-            if (!gfx_shadow_caster(mp->params.enableRefraction,
-                    mp->params.enableBlending, mp->params.blendOpacity,
-                    gfx->state.shaderQuality)) continue;
-            gX_Matrix tmat = gX_Matrix_Translate(mp->params.pos.x,
-                mp->params.pos.y, mp->params.pos.z);
-            gX_Matrix rmat = gX_Matrix_RotateXYZ((gX_F32v3){
-                mp->params.rotation.x * gX_DEG2RAD,
-                mp->params.rotation.y * gX_DEG2RAD,
-                mp->params.rotation.z * gX_DEG2RAD
-            });
-            gX_Matrix smat = gX_Matrix_Scale(mp->params.scale.x,
-                mp->params.scale.y, mp->params.scale.z);
-            gX_Matrix trsPoint = gX_Matrix_Multiply(smat, rmat);
-            trsPoint = gX_Matrix_Multiply(trsPoint, tmat);
-            if (mp->aabbValid) {
-                gX_Matrix invTrs = gX_Matrix_Invert(trsPoint);
-                gX_F32v3 lightLocal = gX_F32v3_Transform(light->pos, invTrs);
-                if (lightLocal.x >= mp->aabbMin[0] && lightLocal.x <= mp->aabbMax[0]
-                    && lightLocal.y >= mp->aabbMin[1] && lightLocal.y <= mp->aabbMax[1]
-                    && lightLocal.z >= mp->aabbMin[2] && lightLocal.z <= mp->aabbMax[2])
-                    continue;
+        if (accepted && GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_LAYERED_RAW",
+                (gX_I32)lightIdx))
+            gfx_shadow_reject_next_raw();
+        if (accepted) {
+            gX_RHI_Shader_Use(gfx->pointDepth.shader.shader.id);
+            if (gfx->pointDepth.lightPosLoc >= 0)
+                gX_Shader_SetValue_V3(gfx->pointDepth.shader.shader,
+                    gfx->pointDepth.lightPosLoc, light->pos);
+            if (gfx->pointDepth.farPlaneLoc >= 0)
+                gX_Shader_SetValue_Float(gfx->pointDepth.shader.shader,
+                    gfx->pointDepth.farPlaneLoc, light->shadowFar);
+            if (gfx->pointDepth.useSkinningLoc >= 0)
+                gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
+                    gfx->pointDepth.useSkinningLoc, 0);
+            if (gfx->pointDepth.layeredLoc >= 0)
+                gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
+                    gfx->pointDepth.layeredLoc, 1);
+            if (gfx->pointDepth.layerBaseLoc >= 0)
+                gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
+                    gfx->pointDepth.layerBaseLoc, (gX_I32)(lightIdx * 6u));
+            if (gfx->pointDepth.layeredMatsLoc >= 0)
+                gX_RHI_UniformMatrix(gfx->pointDepth.layeredMatsLoc, 6, 1,
+                    &light->shadowViews[0].m0);
+            GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, mp) {
+                if (!mp->loaded) continue;
+                //ai: L04 — layered point shadows use the same post-capture glass
+                //    exclusion as the six-pass route; cutout stays per-mesh.
+                if (!gfx_shadow_caster(mp->params.enableRefraction,
+                        mp->params.enableBlending, mp->params.blendOpacity,
+                        gfx->state.shaderQuality)) continue;
+                gX_Matrix tmat = gX_Matrix_Translate(mp->params.pos.x,
+                    mp->params.pos.y, mp->params.pos.z);
+                gX_Matrix rmat = gX_Matrix_RotateXYZ((gX_F32v3){
+                    mp->params.rotation.x * gX_DEG2RAD,
+                    mp->params.rotation.y * gX_DEG2RAD,
+                    mp->params.rotation.z * gX_DEG2RAD
+                });
+                gX_Matrix smat = gX_Matrix_Scale(mp->params.scale.x,
+                    mp->params.scale.y, mp->params.scale.z);
+                gX_Matrix trsPoint = gX_Matrix_Multiply(smat, rmat);
+                trsPoint = gX_Matrix_Multiply(trsPoint, tmat);
+                if (mp->aabbValid) {
+                    gX_Matrix invTrs = gX_Matrix_Invert(trsPoint);
+                    gX_F32v3 lightLocal = gX_F32v3_Transform(light->pos, invTrs);
+                    if (lightLocal.x >= mp->aabbMin[0] && lightLocal.x <= mp->aabbMax[0]
+                        && lightLocal.y >= mp->aabbMin[1] && lightLocal.y <= mp->aabbMax[1]
+                        && lightLocal.z >= mp->aabbMin[2] && lightLocal.z <= mp->aabbMax[2])
+                        continue;
+                }
+                if (gfx->pointDepth.matModelLoc >= 0)
+                    gX_Shader_SetValue_Matrix(gfx->pointDepth.shader.shader,
+                        gfx->pointDepth.matModelLoc, trsPoint);
+                if (!gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(mp, gfx))
+                    accepted = 0;
             }
-            if (gfx->pointDepth.matModelLoc >= 0)
-                gX_Shader_SetValue_Matrix(gfx->pointDepth.shader.shader,
-                    gfx->pointDepth.matModelLoc, trsPoint);
-            gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(mp, gfx);
+            if (gfx->pointDepth.layeredLoc >= 0)
+                gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
+                    gfx->pointDepth.layeredLoc, 0);
         }
-        if (gfx->pointDepth.layeredLoc >= 0)
-            gX_Shader_SetValue_Int(gfx->pointDepth.shader.shader,
-                gfx->pointDepth.layeredLoc, 0);
-        if (accepted && gX_RHI_Validate_DrawRejects() != rejects)
+#ifndef GX_LEAN_RELEASE
+        gX_RHI_ClearNextRawDrawReject();
+#endif
+        if (accepted && gfx_shadow_submissions_changed(rejects, rawRejects))
             accepted = 0;
         gX_RHI_UnbindFBO();
         gX_RHI_BindFBO(prevFbo);
@@ -823,15 +907,21 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
             break;
         }
         //opencode: attach the (lightIdx*6+face) array layer as the depth target
-        gX_RHI_FBO_AttachLayer(light->shadowDepth.id, gX_RHI_DEPTH_ATTACHMENT, 0,
-            lightIdx * 6u + (gX_U32)face);
+        gX_I32 faceIndex = (gX_I32)(lightIdx * 6u) + face;
+        gX_I1 badAttach = GFX_SHADOW_BAD_ATTACH(
+            "GX_T_SHADOW_BAD_POINT_ATTACH", faceIndex);
+        if (!gfx_shadow_attach_layer(light->shadowDepth.id,
+                lightIdx * 6u + (gX_U32)face, badAttach)) {
+            accepted = 0;
+            failedFace = face;
+            break;
+        }
         if (!gfx_shadow_fbo_complete(light->shadowFboID)) {
             accepted = 0;
             failedFace = face;
             break;
         }
 
-        while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
         gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
         if (gX_RHI_GetError() != gX_RHI_NO_ERROR) {
             accepted = 0;
@@ -839,6 +929,11 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
             break;
         }
         gX_U32 rejects = gX_RHI_Validate_DrawRejects();
+        gX_U32 rawRejects = gfx_shadow_raw_rejects();
+        if (GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_POINT_RAW",
+                faceIndex))
+            gfx_shadow_reject_next_raw();
+        gX_I1 faceAccepted = 1;
 
         //opencode: activate the point depth shader BEFORE uniform uploads —
         //   glUniform* targets the CURRENT program; with none active the
@@ -890,7 +985,8 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
             if (gX_RendererGFX_Model_PointShadow_NeedsCutout(mp)) {
                 //ai: per-mesh cutout needs a raw loop; this path also uploads
                 //   bone matrices and the per-mesh skinning switch.
-                gX_RendererGFX_Model_PointShadow_DrawMeshes(mp, gfx);
+                if (!gX_RendererGFX_Model_PointShadow_DrawMeshes(mp, gfx))
+                    faceAccepted = 0;
             } else {
                 //ai: clear a previous caster's cutout flag before the legacy
                 //   draw so the shared point program cannot discard this model.
@@ -903,7 +999,11 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
             md2.transform = saveT;
         }
         gX_Batch_Flush();
-        if (gX_RHI_Validate_DrawRejects() != rejects) {
+#ifndef GX_LEAN_RELEASE
+        gX_RHI_ClearNextRawDrawReject();
+#endif
+        if (!faceAccepted
+            || gfx_shadow_submissions_changed(rejects, rawRejects)) {
             accepted = 0;
             failedFace = face;
             break;
@@ -1438,8 +1538,14 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             if (ok)
             {
                 gX_U32 rejects = gX_RHI_Validate_DrawRejects();
+                gX_U32 rawRejects = gfx_shadow_raw_rejects();
+                if (GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_SUN_RAW", 0))
+                    gfx_shadow_reject_next_raw();
                 gX_RendererGFX_Render_Draw(&gfx->first, gfx);
-                if (gX_RHI_Validate_DrawRejects() != rejects) ok = 0;
+#ifndef GX_LEAN_RELEASE
+                gX_RHI_ClearNextRawDrawReject();
+#endif
+                if (gfx_shadow_submissions_changed(rejects, rawRejects)) ok = 0;
             }
             if (ok)
             {
@@ -1462,14 +1568,26 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                 gfx->sun.camera.map = &gfx->csm.map.wrapper.rt;
                 gfx->first.rt = gfx->sun.camera.map;
                 gX_RHI_BindFBO(gfx->csm.fboId);
-                gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, ci);
+                gX_I1 badAttach = GFX_SHADOW_BAD_ATTACH(
+                    "GX_T_SHADOW_BAD_SUN_ATTACH", ci);
+                if (!gfx_shadow_attach_layer(gfx->csm.arrayTexId, ci,
+                        badAttach)) {
+                    ok = 0;
+                    break;
+                }
                 if (!gfx_shadow_fbo_complete(gfx->csm.fboId)) {
                     ok = 0;
                     break;
                 }
                 gX_U32 rejects = gX_RHI_Validate_DrawRejects();
+                gX_U32 rawRejects = gfx_shadow_raw_rejects();
+                if (GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_SUN_RAW", ci))
+                    gfx_shadow_reject_next_raw();
                 gX_RendererGFX_Render_Draw(&gfx->first, gfx);
-                if (gX_RHI_Validate_DrawRejects() != rejects) {
+#ifndef GX_LEAN_RELEASE
+                gX_RHI_ClearNextRawDrawReject();
+#endif
+                if (gfx_shadow_submissions_changed(rejects, rawRejects)) {
                     ok = 0;
                     break;
                 }
@@ -1515,8 +1633,14 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             if (ok)
             {
                 gX_U32 rejects = gX_RHI_Validate_DrawRejects();
+                gX_U32 rawRejects = gfx_shadow_raw_rejects();
+                if (GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_SUN_RAW", 0))
+                    gfx_shadow_reject_next_raw();
                 gX_RendererGFX_Render_Draw(&gfx->first, gfx); // sun shadow map (single cascade)
-                if (gX_RHI_Validate_DrawRejects() != rejects) ok = 0;
+#ifndef GX_LEAN_RELEASE
+                gX_RHI_ClearNextRawDrawReject();
+#endif
+                if (gfx_shadow_submissions_changed(rejects, rawRejects)) ok = 0;
             }
             gfx->shadowState.sunRequested = 1;
             if (ok)
@@ -1695,18 +1819,29 @@ gX_I0 gX_RendererGFX_Draw_PointShadows(gX_RendererGFX *gfx)
         //ai: layered lights write disjoint 6-layer ranges, so clear the whole
         //   array once. A per-light glClear would wipe every earlier light's
         //   layers (glClear ignores gl_Layer and clears all layers).
+        gX_I1 layeredClearOk = 1;
         if (gX_RendererGFX_PointShadow_LayeredWanted(gfx)
             && gX_RendererGFX_PointShadow_AllStatic(gfx)
             && gfx->common.pointShadowFbo > 0) {
             gX_RHI_BindFBO(gfx->common.pointShadowFbo);
-            gX_RHI_FBO_AttachLayeredDepth(gfx->common.pointShadowArray);
-            gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+            if (!gX_RHI_FBO_AttachLayeredDepthChecked(
+                    gfx->common.pointShadowArray))
+                layeredClearOk = 0;
+            if (layeredClearOk
+                && !gfx_shadow_fbo_complete(gfx->common.pointShadowFbo))
+                layeredClearOk = 0;
+            if (layeredClearOk) {
+                gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
+                if (gX_RHI_GetError() != gX_RHI_NO_ERROR)
+                    layeredClearOk = 0;
+            }
             gX_RHI_UnbindFBO();
         }
         GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, light) {
             if (light->castShadows && !light->sun)
             {
-                gX_RendererGFX_PointShadow_Draw(gfx, light);
+                gX_RendererGFX_PointShadow_Draw(gfx, light,
+                    layeredClearOk);
             }
         }
     }
