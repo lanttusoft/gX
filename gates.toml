@@ -1029,7 +1029,7 @@ args = []
 tier = ["full"]
 group = "gui"
 cache = "content"
-description = "animation audit gate."
+description = "animation audit gate; CPU witness also covers accessor-aware normalized/strided/sparse/cubic GLB channel decode."
 
 [gate.label-font]
 script = "gfx_label_font_check.py"

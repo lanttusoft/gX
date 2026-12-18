@@ -218,6 +218,8 @@ check-cpu: all
 	python3 scripts/test_pbr_night_contract.py
 	#ai: L02/L03 cluster dimension and point-shadow slot admission.
 	python3 scripts/test_light_bounds_contract.py
+	#ai: GX-I240 GLB animation accessor decode and interpolation witness.
+	python3 scripts/test_glb_animation_decode.py
 	#ai: L01 Forward+ tile grid feeds the current opaque draw.
 	python3 scripts/test_light_cluster_schedule_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
@@ -527,6 +529,8 @@ check-fast: all
 	python3 scripts/test_pbr_night_contract.py
 	#ai: L02/L03 cluster dimension and point-shadow slot admission.
 	python3 scripts/test_light_bounds_contract.py
+	#ai: GX-I240 GLB animation accessor decode and interpolation witness.
+	python3 scripts/test_glb_animation_decode.py
 	#ai: L01 Forward+ tile grid feeds the current opaque draw.
 	python3 scripts/test_light_cluster_schedule_contract.py
 	#ai: GX-I112 C2b — HDR SSR is linear, before display and bloom-independent.
@@ -1844,6 +1848,11 @@ pbr-night-check: all
 light-bounds-check: all
 	python3 scripts/test_light_bounds_contract.py
 	python3 scripts/light_bounds_check.py
+
+#ai: GX-I240 CPU accessor-aware GLB animation decode witness.
+.PHONY: glb-animation-check
+glb-animation-check:
+	python3 scripts/test_glb_animation_decode.py
 
 #ai: L01 live pass order and current tile-grid span.
 .PHONY: cluster-schedule-check

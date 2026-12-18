@@ -24,6 +24,11 @@
 **********************************************************************************************/
 
 
+//ai: GX-I240 — GLB extraction is load-time metadata work; size-favor this unit.
+#if defined(__GNUC__)
+#pragma GCC optimize("Os")
+#endif
+
 //opencode: post-parse GLB files for all extensions + node hierarchy + animations
 //   raylib's LoadModel() discards cgltf data after extracting meshes/materials/textures.
 //   This file re-parses the GLB via cgltf (which ships inside raylib) to extract
@@ -515,6 +520,125 @@ static gX_I1 glb_light_suppressed(const gX_RendererGFX_Model *model,
     return 0;
 }
 #endif
+
+//ai: GX-I240 — accessor-aware GLB animation channel decoding.
+static gX_I1 glb_anim_output_ok(const cgltf_accessor *Output)
+{
+    if (Output->component_type == cgltf_component_type_r_32f) return 1;
+    if (!Output->normalized) return 0;
+    return Output->component_type == cgltf_component_type_r_8
+        || Output->component_type == cgltf_component_type_r_8u
+        || Output->component_type == cgltf_component_type_r_16
+        || Output->component_type == cgltf_component_type_r_16u;
+}
+
+static gX_I1 glb_anim_decode_channel(const cgltf_animation_channel *Channel,
+    gX_RendererGFX_GLB_AnimChannel *Dst)
+{
+    if (!Channel || !Channel->sampler || !Dst) return 0;
+    const cgltf_animation_sampler *Sampler = Channel->sampler;
+    const cgltf_accessor *Input = Sampler->input;
+    const cgltf_accessor *Output = Sampler->output;
+    if (!Input || !Output || Dst->targetNode < 0 || Dst->targetPath < 0
+        || !glb_anim_output_ok(Output))
+        return 0;
+    if (Input->type != cgltf_type_scalar || Input->count == 0
+        || Input->count > (cgltf_size)INT32_MAX)
+        return 0;
+    if (Input->component_type != cgltf_component_type_r_32f
+        && (Input->component_type != cgltf_component_type_r_32u
+            || Input->normalized))
+        return 0;
+    gX_I32 Interp = Sampler->interpolation == cgltf_interpolation_type_linear ? 0
+        : Sampler->interpolation == cgltf_interpolation_type_step ? 1
+        : Sampler->interpolation == cgltf_interpolation_type_cubic_spline ? 2
+        : -1;
+    if (Interp < 0) return 0;
+    gX_I32 Factor = Interp == 2 ? 3 : 1;
+    gX_I32 Stride = 0;
+    if (Dst->targetPath == 0 || Dst->targetPath == 2)
+    {
+        if (Output->type != cgltf_type_vec3) return 0;
+        Stride = 3;
+    }
+    else if (Dst->targetPath == 1)
+    {
+        if (Output->type != cgltf_type_vec4) return 0;
+        Stride = 4;
+    }
+    else if (Dst->targetPath == 3)
+    {
+        if (Output->type != cgltf_type_scalar || !Channel->target_node
+            || !Channel->target_node->mesh
+            || !Channel->target_node->mesh->primitives_count)
+            return 0;
+        cgltf_size Targets = Channel->target_node->mesh
+            ->primitives[0].targets_count;
+        if (Targets == 0 || Targets > (cgltf_size)INT32_MAX) return 0;
+        Stride = (gX_I32)Targets;
+    }
+    else return 0;
+    cgltf_size Keys = Input->count;
+    if (Keys > (cgltf_size)INT32_MAX / (cgltf_size)Factor / (cgltf_size)Stride)
+        return 0;
+    cgltf_size Expected = Keys * (cgltf_size)Factor
+        * (Dst->targetPath == 3 ? (cgltf_size)Stride : 1);
+    if (Output->count != Expected) return 0;
+    size_t ValueCount = (size_t)Keys * (size_t)Factor * (size_t)Stride;
+    Dst->times = (gX_F32 *)malloc((size_t)Keys * sizeof(gX_F32));
+    Dst->values = (gX_F32 *)malloc(ValueCount * sizeof(gX_F32));
+    if (!Dst->times || !Dst->values)
+    {
+        free(Dst->times);
+        free(Dst->values);
+        Dst->times = NULL;
+        Dst->values = NULL;
+        return 0;
+    }
+    gX_I1 Ok = 1;
+    gX_F32 TimeScale = Input->component_type == cgltf_component_type_r_32u
+        ? 0.001f : 1.0f;
+    for (cgltf_size Key = 0; Key < Keys && Ok; Key++)
+    {
+        cgltf_float Time = 0.0f;
+        Ok = cgltf_accessor_read_float(Input, Key, &Time, 1);
+        Dst->times[Key] = (gX_F32)Time * TimeScale;
+    }
+    gX_I32 SlotWidth = Dst->targetPath == 3 ? 1 : Stride;
+    cgltf_size ElementsPerSlot = Dst->targetPath == 3 ? (cgltf_size)Stride : 1;
+    for (cgltf_size Key = 0; Key < Keys && Ok; Key++)
+    {
+        for (gX_I32 Slot = 0; Slot < Factor && Ok; Slot++)
+        {
+            for (cgltf_size Element = 0; Element < ElementsPerSlot && Ok; Element++)
+            {
+                cgltf_float Values[4] = {0};
+                cgltf_size Index = ((Key * (cgltf_size)Factor
+                    + (cgltf_size)Slot) * ElementsPerSlot) + Element;
+                Ok = cgltf_accessor_read_float(Output, Index, Values,
+                    (cgltf_size)SlotWidth);
+                for (gX_I32 Component = 0; Component < SlotWidth && Ok; Component++)
+                    Dst->values[((Key * (cgltf_size)Factor
+                        + (cgltf_size)Slot) * (cgltf_size)Stride)
+                        + Element * (cgltf_size)SlotWidth
+                        + (cgltf_size)Component] = (gX_F32)Values[Component];
+            }
+        }
+    }
+    if (!Ok)
+    {
+        free(Dst->times);
+        free(Dst->values);
+        Dst->times = NULL;
+        Dst->values = NULL;
+        return 0;
+    }
+    Dst->keyframeCount = (gX_I32)Keys;
+    Dst->valueStride = Stride;
+    Dst->interpolation = Interp;
+    return 1;
+}
+//ai: GX-I240 end
 
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     if (!path || !gfx || !model) return;
@@ -1011,7 +1135,6 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
         for (gX_I32 ci = 0; ci < ga->channelCount; ci++) {
             cgltf_animation_channel *cc = &ca->channels[ci];
             gX_RendererGFX_GLB_AnimChannel *gc = &ga->channels[ci];
-            cgltf_animation_sampler *cs = cc->sampler;
 
             // Target node
             gc->targetNode = -1;
@@ -1032,34 +1155,15 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
             else gc->targetPath = -1;
 
             // Keyframe data
-            if (cs && cs->input && cs->output && cs->input->buffer_view && cs->input->buffer_view->buffer && cs->output->buffer_view && cs->output->buffer_view->buffer) {
-                gc->keyframeCount = (gX_I32)cs->input->count;
-                gc->valueStride = (cs->output->type == cgltf_type_vec3) ? 3 :
-                                  (cs->output->type == cgltf_type_vec4) ? 4 : 1;
-
-                // Copy times
-                size_t timeBytes = (size_t)gc->keyframeCount * sizeof(gX_F32);
-                gc->times = (gX_F32*)malloc(timeBytes);
-                if (gc->times) {
-                    gX_U8 *srcT = (gX_U8*)cs->input->buffer_view->buffer->data + cs->input->offset + cs->input->buffer_view->offset;
-                    memcpy(gc->times, srcT, timeBytes);
-                    // Convert to seconds if stored as integer
-                    if (cs->input->component_type == cgltf_component_type_r_32u) {
-                        for (gX_I32 ki = 0; ki < gc->keyframeCount; ki++)
-                            gc->times[ki] *= 0.001f; // milliseconds→seconds
-                    }
-                }
-
-                // Copy values
-                size_t valBytes = (size_t)gc->keyframeCount * (size_t)gc->valueStride * sizeof(gX_F32);
-                gc->values = (gX_F32*)malloc(valBytes);
-                if (gc->values) {
-                    gX_U8 *srcV = (gX_U8*)cs->output->buffer_view->buffer->data + cs->output->offset + cs->output->buffer_view->offset;
-                    memcpy(gc->values, srcV, valBytes);
-                }
-
-                gX_TraceLog(gX_LOG_TRACE, "GLB: anim '%s' channel %d node=%d path=%d keys=%d stride=%d",
-                    ga->name, ci, gc->targetNode, gc->targetPath, gc->keyframeCount, gc->valueStride);
+            if (!glb_anim_decode_channel(cc, gc)) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "GLB: anim '%s' channel %d skipped (invalid accessor or interpolation)",
+                    ga->name, ci);
+            } else {
+                gX_TraceLog(gX_LOG_TRACE,
+                    "GLB: anim '%s' channel %d node=%d path=%d keys=%d stride=%d interp=%d",
+                    ga->name, ci, gc->targetNode, gc->targetPath,
+                    gc->keyframeCount, gc->valueStride, gc->interpolation);
             }
         }
     }
