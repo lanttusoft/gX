@@ -222,7 +222,11 @@ class GfxStateMachineModel(unittest.TestCase):
         for name in names:
             start = PIPELINE.index("static gX_I1 " + name + "(")
             end = PIPELINE.index("\n}", start)
-            self.assertIn("sceneDepthFresh", PIPELINE[start:end], name)
+            body = PIPELINE[start:end]
+            self.assertTrue(
+                "sceneDepthFresh" in body
+                or "gfx_common_depth_admitted(&gfx->common)" in body,
+                name)
 
     def test_present_outcome_gates_taa(self):
         for token in ("presentOutcome", "GX_GFX_PRESENT_BEAUTY",

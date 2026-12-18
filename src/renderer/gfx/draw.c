@@ -1652,10 +1652,14 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             if (ok)
             {
                 gX_U32 rejects = gX_RHI_Validate_DrawRejects();
+                gX_I1 drawOk = 1;
                 gX_U32 rawRejects = gfx_shadow_raw_rejects();
+#ifndef GX_LEAN_RELEASE
                 if (GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_SUN_RAW", 0))
                     gfx_shadow_reject_next_raw();
-                gX_I1 drawOk = gX_RendererGFX_Render_Draw(&gfx->first, gfx);
+#endif
+                if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx))
+                    drawOk = 0;
 #ifndef GX_LEAN_RELEASE
                 gX_RHI_ClearNextRawDrawReject();
 #endif
@@ -1698,7 +1702,9 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                 gX_U32 rawRejects = gfx_shadow_raw_rejects();
                 if (GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_SUN_RAW", ci))
                     gfx_shadow_reject_next_raw();
-                gX_I1 drawOk = gX_RendererGFX_Render_Draw(&gfx->first, gfx);
+                gX_I1 drawOk = 1;
+                if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx))
+                    drawOk = 0;
 #ifndef GX_LEAN_RELEASE
                 gX_RHI_ClearNextRawDrawReject();
 #endif
@@ -1754,7 +1760,9 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                 gX_U32 rawRejects = gfx_shadow_raw_rejects();
                 if (GFX_SHADOW_REJECT_RAW("GX_T_SHADOW_REJECT_SUN_RAW", 0))
                     gfx_shadow_reject_next_raw();
-                gX_I1 drawOk = gX_RendererGFX_Render_Draw(&gfx->first, gfx); // sun shadow map (single cascade)
+                gX_I1 drawOk = 1;
+                if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx)) // sun shadow map (single cascade)
+                    drawOk = 0;
 #ifndef GX_LEAN_RELEASE
                 gX_RHI_ClearNextRawDrawReject();
 #endif
