@@ -490,6 +490,178 @@ def opacity_check(binary, out, model_blending=False):
 
 
 
+#ai: GX-I236 — GLB U32 indices are accepted only when the actual maximum
+#   referenced index fits U16; index count itself has no such cap.
+def glb_index_fixture(path, vertex_count, indices):
+    path = Path(path)
+    positions = np.zeros((vertex_count, 3), dtype='<f4')
+    points = np.asarray([[-0.8, -0.8, 0.0], [0.8, 0.8, 0.0],
+                         [0.8, -0.8, 0.0]], dtype='<f4')
+    positions[:3] = points
+    if vertex_count >= 6:
+        positions[-3:] = points
+    normals = np.zeros((vertex_count, 3), dtype='<f4')
+    normals[:, 2] = -1.0
+    index_values = np.asarray(indices, dtype='<u4')
+    binary = bytearray()
+    views = []
+
+    def add_view(payload):
+        binary.extend(b'\0' * (-len(binary) % 4))
+        views.append({'buffer': 0, 'byteOffset': len(binary),
+                      'byteLength': len(payload)})
+        binary.extend(payload)
+        return len(views) - 1
+
+    pos_view = add_view(positions.tobytes())
+    nrm_view = add_view(normals.tobytes())
+    idx_view = add_view(index_values.tobytes())
+    document = {
+        'asset': {'version': '2.0', 'generator': 'gX index-bounds fixture'},
+        'scene': 0,
+        'scenes': [{'nodes': [0]}],
+        'nodes': [{'mesh': 0}],
+        'meshes': [{'primitives': [{
+            'attributes': {'POSITION': 0, 'NORMAL': 1},
+            'indices': 2, 'material': 0, 'mode': 4}]}],
+        'materials': [{
+            'name': 'index_bounds',
+            'doubleSided': True,
+            'pbrMetallicRoughness': {
+                'baseColorFactor': [1.0, 0.08, 0.08, 1.0],
+                'metallicFactor': 0.0,
+                'roughnessFactor': 1.0}}],
+        'accessors': [
+            {'bufferView': pos_view, 'componentType': 5126,
+             'count': vertex_count, 'type': 'VEC3',
+             'min': positions.min(axis=0).tolist(),
+             'max': positions.max(axis=0).tolist()},
+            {'bufferView': nrm_view, 'componentType': 5126,
+             'count': vertex_count, 'type': 'VEC3'},
+            {'bufferView': idx_view, 'componentType': 5125,
+             'count': int(index_values.size), 'type': 'SCALAR'}],
+        'bufferViews': [
+            {'buffer': 0, 'byteOffset': views[0]['byteOffset'],
+             'byteLength': views[0]['byteLength'], 'target': 34962},
+            {'buffer': 0, 'byteOffset': views[1]['byteOffset'],
+             'byteLength': views[1]['byteLength'], 'target': 34962},
+            {'buffer': 0, 'byteOffset': views[2]['byteOffset'],
+             'byteLength': views[2]['byteLength'], 'target': 34963}],
+        'buffers': [{'byteLength': len(binary)}],
+    }
+    encoded = json.dumps(document, separators=(',', ':')).encode('utf-8')
+    encoded += b' ' * (-len(encoded) % 4)
+    binary.extend(b'\0' * (-len(binary) % 4))
+    total = 12 + 8 + len(encoded) + 8 + len(binary)
+    data = struct.pack('<III', 0x46546C67, 2, total)
+    data += struct.pack('<II', len(encoded), 0x4E4F534A) + encoded
+    data += struct.pack('<II', len(binary), 0x004E4942) + bytes(binary)
+    path.write_bytes(data)
+    return path
+
+
+def glb_index_bounds_check(binary, out):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    def preset(model_path):
+        document = label_fixture()
+        document['sky'].update(color=[255, 255, 255, 255], strength=1.0)
+        document['state'].update(
+            ENABLE_SHADOWS=False, ENABLE_LIGHTING_AMBIENT=True,
+            ENABLE_LIGHTING_DIFFUSE=True, ENABLE_LIGHTING_SPECULAR=False,
+            shaderQuality=1)
+        document['sun'] = {
+            'dir': [0.5, 0.3, 0.8], 'color': [255, 255, 255, 255],
+            'brightness': 2.0, 'diffuseFactor': 1.0, 'specularFactor': 0.0}
+        document['camera'] = {
+            'position': [0, 0, -8], 'target': [0, 0, 0], 'up': [0, 1, 0],
+            'fovy': 45, 'projection': 0}
+        document['models'] = []
+        if model_path:
+            document['models'] = [{
+                'path': str(model_path),
+                'params': {
+                    'pos': [0, 0, 0], 'scale': [1, 1, 1],
+                    'textVisible': False, 'usePBR': True,
+                    'hasAlbedoMap': False,
+                    'albedoTint': [255, 255, 255, 255],
+                    'specularColor': [255, 255, 255, 255]}}]
+        return document
+
+    def render(name, model_path):
+        directory = out / name
+        directory.mkdir(parents=True, exist_ok=True)
+        source = directory / 'input.json'
+        source.write_text(json.dumps(preset(model_path)))
+        dump = directory / 'hdr.bin'
+        if dump.exists():
+            dump.unlink()
+        environment = audit.scene_env({
+            'GX_GFX_PRESET_LOAD': str(source),
+            'GX_FIXED_DT': '0.0166666667',
+            'GX_T_HDRDUMP': '1', 'GX_HDRDUMP_FRAME': '29',
+            'GX_HDRDUMP_PATH': str(dump),
+            'GX_GFX_PANEL_SCENE': '0',
+            'GX_GFX_PANEL_INSPECTOR': '0',
+            'GX_GFX_PANEL_LABS': '0',
+            'GX_GFX_PANEL_ASSET': '0',
+            'GX_GFX_PANEL_FOOTER': '0',
+            'GX_GFX_PANEL_DOCK': '0'}, clean=True)
+        result = audit.run_scene(
+            '--gfx', environment, binary=binary, width=800, height=600,
+            frames=30, fps=None, extra_args=('--gfx-editor',), check=True)
+        log = audit.strip_ansi(result.stdout or '')
+        (directory / 'renderer.log').write_text(log)
+        data = dump.read_bytes()
+        if data[:8] != b'GXHDR1\0\0' or \
+                struct.unpack_from('<III', data, 8) != (800, 600, 4):
+            raise RuntimeError(f'{name}: HDR dump header mismatch')
+        image = np.frombuffer(data, '<f4', offset=20).reshape(
+            600, 800, 4)[..., :3].copy()
+        if not np.isfinite(image).all():
+            raise RuntimeError(f'{name}: non-finite HDR dump values')
+        return image, log
+
+    baseline, _ = render('index_baseline', None)
+    max_u16 = glb_index_fixture(
+        out / 'max_65535.glb', 65536, [0, 1, 2, 65533, 65534, 65535])
+    accepted, accepted_log = render('index_max65535', max_u16)
+    if 'exceeds u16 range' in accepted_log:
+        raise RuntimeError('max index 65535 was rejected')
+    if 'max_65535.glb (meshes=1 vcount=65536)' not in accepted_log:
+        raise RuntimeError('max index 65535 did not load one mesh')
+    if int((np.abs(accepted - baseline).max(axis=2) > 1e-4).sum()) < 1000:
+        raise RuntimeError('max index 65535 did not render geometry')
+    long_stream = glb_index_fixture(
+        out / 'long_small_set.glb', 3, [0, 1, 2] * 23334)
+    long_image, long_log = render('index_long_small', long_stream)
+    if 'exceeds u16 range' in long_log:
+        raise RuntimeError('long index stream over a small vertex set was rejected')
+    if 'long_small_set.glb (meshes=1 vcount=3)' not in long_log:
+        raise RuntimeError('long index stream did not load one mesh')
+    if int((np.abs(long_image - baseline).max(axis=2) > 1e-4).sum()) < 1000:
+        raise RuntimeError('long index stream did not render geometry')
+    over = glb_index_fixture(
+        out / 'max_65536.glb', 65537, [0, 1, 2, 65535, 65536, 65535])
+    rejected, rejected_log = render('index_max65536', over)
+    marker = 'max_65536.glb (meshes=0 vcount=0)'
+    if marker not in rejected_log:
+        raise RuntimeError('max index 65536 did not hit the u16 rejection path')
+    if not np.isfinite(rejected).all():
+        raise RuntimeError('max index 65536 produced non-finite output')
+    if float(np.abs(rejected - baseline).mean()) > 0.001:
+        raise RuntimeError('rejected u32-index primitive still rendered geometry')
+    result = {
+        'accepted_changed': int((np.abs(accepted - baseline).max(axis=2) > 1e-4).sum()),
+        'long_changed': int((np.abs(long_image - baseline).max(axis=2) > 1e-4).sum()),
+        'rejected_marker': marker,
+        'rejected_delta': float(np.abs(rejected - baseline).mean()),
+    }
+    print('GLB_INDEX_BOUNDS_CHECK: PASS', result)
+    return result
+
+
 #ai: model/material fixes — owned A/B assets for authored map toggles, draw-local injection and multi-material OBJ parity.
 def fix_contract_check(binary, out):
     out = Path(out)
@@ -791,6 +963,9 @@ f 5 6 7 8
     if instanced_re.findall(off_log):
         raise RuntimeError('non-instanced control emitted an instanced draw trace')
 
+    glb_index_bounds = glb_index_bounds_check(
+        binary, out / 'glb_index_bounds')
+
     (out / 'fix_contract_report.json').write_text(json.dumps({
         'albedo_changed': albedo_changed,
         'normal_changed': normal_changed,
@@ -805,6 +980,7 @@ f 5 6 7 8
         'instanced_clear_max_residual': instanced_clear_residual,
         'instanced_trace_count': instanced_trace_count,
         'instanced_control_trace_count': 0,
+        'glb_index_bounds': glb_index_bounds,
         'obj_centers': [c.tolist() for c in centers],
         'planar_toggle_upper': upper, 'planar_toggle_lower': lower,
         'planar_obj_direct': [direct_red, direct_green],
@@ -818,6 +994,7 @@ f 5 6 7 8
         'instanced_injection_regions': [instanced_left, instanced_right],
         'instanced_clear_residual': instanced_clear_residual,
         'instanced_trace_count': instanced_trace_count,
+        'glb_index_bounds': glb_index_bounds,
         'obj_centers': [c.tolist() for c in centers],
         'planar_toggle': [upper, lower],
         'planar_obj': [[direct_red, direct_green], [mirror_red, mirror_green]]})

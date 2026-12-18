@@ -45,12 +45,16 @@
 #include "../../wrappers/file.h"
 
 #define GX_GLBW_MAX_IMAGES 8
+//ai: GX-I236 — GLB lengths must fit both the 32-bit chunk fields and the
+//    signed 32-bit file-save size; all layout arithmetic uses checked 64-bit
+//    accumulation before any allocation or copy.
+#define GX_GLBW_MAX_LENGTH 0x7FFFFFFFu
 
 //opencode: growable byte builder for the JSON chunk.
 typedef struct {
     gX_U8 *data;
-    gX_U32 len;
-    gX_U32 cap;
+    gX_U64 len;
+    gX_U64 cap;
     gX_I1 ok;
 } gX_GLBW_SB;
 
@@ -74,8 +78,28 @@ typedef struct {
     gX_I32 texture;
 } gX_GLBW_Image;
 
-static gX_U32 glbw_align4(gX_U32 value) {
-    return (value + 3u) & ~3u;
+static gX_I1 glbw_align4_size(gX_U64 value, gX_U64 *out) {
+    if (value > GX_GLBW_MAX_LENGTH - 3u) return 0;
+    *out = (value + 3u) & ~(gX_U64)3u;
+    return 1;
+}
+
+static gX_I1 glbw_add_size(gX_U64 *out, gX_U64 first, gX_U64 second) {
+    if (first > GX_GLBW_MAX_LENGTH
+        || second > GX_GLBW_MAX_LENGTH - first) return 0;
+    *out = first + second;
+    return 1;
+}
+
+static gX_I1 glbw_append_size(gX_U64 *cursor, gX_U64 size,
+    gX_U64 *offsetOut) {
+    gX_U64 aligned = 0;
+    if (!cursor || !offsetOut
+        || !glbw_align4_size(*cursor, &aligned)) return 0;
+    if (size > GX_GLBW_MAX_LENGTH - aligned) return 0;
+    *offsetOut = aligned;
+    *cursor = aligned + size;
+    return 1;
 }
 
 static gX_I0 glbw_put_u32(gX_U8 *dst, gX_U32 value) {
@@ -85,12 +109,34 @@ static gX_I0 glbw_put_u32(gX_U8 *dst, gX_U32 value) {
     dst[3] = (gX_U8)((value >> 24) & 0xFF);
 }
 
-static gX_I0 glbw_sb_reserve(gX_GLBW_SB *sb, gX_U32 extra) {
+static gX_I1 glbw_size_error(const gX_I8 *stage) {
+    gX_TraceLog(gX_LOG_ERROR,
+        "GLB: export size overflow at %s (limit %u bytes)",
+        stage ? stage : "layout", (gX_U32)GX_GLBW_MAX_LENGTH);
+    return 0;
+}
+
+static gX_I0 glbw_sb_reserve(gX_GLBW_SB *sb, gX_U64 extra) {
     if (!sb->ok) return;
-    if (sb->len + extra <= sb->cap) return;
-    gX_U32 cap = sb->cap ? sb->cap : 65536u;
-    while (cap < sb->len + extra) cap *= 2u;
-    gX_U8 *grown = (gX_U8 *)realloc(sb->data, cap);
+    if (extra > GX_GLBW_MAX_LENGTH - sb->len) {
+        sb->ok = 0;
+        return;
+    }
+    gX_U64 needed = sb->len + extra;
+    if (needed <= sb->cap) return;
+    gX_U64 cap = sb->cap ? sb->cap : 65536u;
+    while (cap < needed) {
+        if (cap > GX_GLBW_MAX_LENGTH / 2u) {
+            cap = GX_GLBW_MAX_LENGTH;
+            break;
+        }
+        cap *= 2u;
+    }
+    if (cap < needed) {
+        sb->ok = 0;
+        return;
+    }
+    gX_U8 *grown = (gX_U8 *)realloc(sb->data, (size_t)cap);
     if (!grown) {
         sb->ok = 0;
         return;
@@ -101,10 +147,14 @@ static gX_I0 glbw_sb_reserve(gX_GLBW_SB *sb, gX_U32 extra) {
 
 static gX_I0 glbw_sb_puts(gX_GLBW_SB *sb, const gX_I8 *text) {
     size_t length = strlen(text);
-    glbw_sb_reserve(sb, (gX_U32)length);
+    if (length > GX_GLBW_MAX_LENGTH) {
+        sb->ok = 0;
+        return;
+    }
+    glbw_sb_reserve(sb, (gX_U64)length);
     if (!sb->ok) return;
     memcpy(sb->data + sb->len, text, length);
-    sb->len += (gX_U32)length;
+    sb->len += (gX_U64)length;
 }
 
 static gX_I0 glbw_sb_putf(gX_GLBW_SB *sb, const gX_I8 *format, ...) {
@@ -118,10 +168,10 @@ static gX_I0 glbw_sb_putf(gX_GLBW_SB *sb, const gX_I8 *format, ...) {
         return;
     }
     if (written >= (int)sizeof(tmp)) written = (int)sizeof(tmp) - 1;
-    glbw_sb_reserve(sb, (gX_U32)written);
+    glbw_sb_reserve(sb, (gX_U64)written);
     if (!sb->ok) return;
     memcpy(sb->data + sb->len, tmp, (size_t)written);
-    sb->len += (gX_U32)written;
+    sb->len += (gX_U64)written;
 }
 
 static gX_I0 glbw_sb_put_json_string(gX_GLBW_SB *sb, const gX_I8 *text) {
@@ -154,7 +204,7 @@ static const gX_I8 *glbw_basename(const gX_I8 *path) {
 //opencode: find-or-load an override map (resource subpath) as an embedded
 //   image; dedupes by path and caps the per-model image count.
 static gX_I32 glbw_image_find_or_add(gX_GLBW_Image *images, gX_I32 *count,
-    const gX_I8 *subpath, gX_U32 *binOffset)
+    const gX_I8 *subpath, gX_U64 *binOffset, gX_I1 *overflow)
 {
     if (!subpath || !subpath[0]) return -1;
     gX_I8 source[512];
@@ -171,6 +221,12 @@ static gX_I32 glbw_image_find_or_add(gX_GLBW_Image *images, gX_I32 *count,
         gX_FileData_Unload(bytes);
         return -1;
     }
+    gX_U64 offset = 0;
+    if (!glbw_append_size(binOffset, (gX_U64)size, &offset)) {
+        if (overflow) *overflow = 1;
+        gX_FileData_Unload(bytes);
+        return -1;
+    }
     gX_GLBW_Image *image = &images[*count];
     memset(image, 0, sizeof(*image));
     snprintf((char *)image->path, sizeof(image->path), "%s",
@@ -182,8 +238,7 @@ static gX_I32 glbw_image_find_or_add(gX_GLBW_Image *images, gX_I32 *count,
         jpeg ? "image/jpeg" : "image/png");
     image->bytes = bytes;
     image->size = size;
-    image->off = glbw_align4(*binOffset);
-    *binOffset = image->off + (gX_U32)size;
+    image->off = (gX_U32)offset;
     image->texture = *count;
     (*count)++;
     return *count - 1;
@@ -203,27 +258,44 @@ static gX_I0 glbw_bake_position(const gX_Mesh *mesh, gX_Matrix world,
 }
 
 static gX_I1 glbw_write_file(const gX_I8 *path, gX_GLBW_SB *json,
-    const gX_U8 *bin, gX_U32 binSize)
+    const gX_U8 *bin, gX_U64 binSize)
 {
-    gX_U32 jsonPad = glbw_align4(json->len);
-    gX_U32 binPad = glbw_align4(binSize);
-    gX_U32 total = 12u + 8u + jsonPad + 8u + binPad;
-    gX_U8 *file = (gX_U8 *)calloc(total, 1);
+    if (!json || !json->ok) return 0;
+    gX_U64 jsonPad = 0;
+    gX_U64 binPad = 0;
+    gX_U64 total = 0;
+    gX_U64 binChunk = 0;
+    if (!glbw_align4_size(json->len, &jsonPad)
+        || !glbw_align4_size(binSize, &binPad)
+        || !glbw_add_size(&total, 12u, 8u)
+        || !glbw_add_size(&total, total, jsonPad)
+        || !glbw_add_size(&total, total, 8u)
+        || !glbw_add_size(&total, total, binPad)
+        || !glbw_add_size(&binChunk, 20u, jsonPad)) {
+        glbw_size_error("file header");
+        return 0;
+    }
+    gX_U8 *file = (gX_U8 *)calloc((size_t)total, 1);
     if (!file) return 0;
     glbw_put_u32(file + 0, 0x46546C67u);
     glbw_put_u32(file + 4, 2u);
-    glbw_put_u32(file + 8, total);
-    glbw_put_u32(file + 12, jsonPad);
+    glbw_put_u32(file + 8, (gX_U32)total);
+    glbw_put_u32(file + 12, (gX_U32)jsonPad);
     glbw_put_u32(file + 16, 0x4E4F534Au);
-    memcpy(file + 20, json->data, json->len);
-    memset(file + 20 + json->len, ' ', jsonPad - json->len);
-    gX_U32 binChunk = 20u + jsonPad;
-    glbw_put_u32(file + binChunk, binPad);
-    glbw_put_u32(file + binChunk + 4, 0x004E4942u);
-    memcpy(file + binChunk + 8, bin, binSize);
+    memcpy(file + 20, json->data, (size_t)json->len);
+    memset(file + 20 + (size_t)json->len, ' ',
+        (size_t)(jsonPad - json->len));
+    glbw_put_u32(file + (size_t)binChunk, (gX_U32)binPad);
+    glbw_put_u32(file + (size_t)binChunk + 4, 0x004E4942u);
+    memcpy(file + (size_t)binChunk + 8, bin, (size_t)binSize);
     gX_I1 ok = gX_FileData_Save(path, (gX_I0 *)file, (gX_I32)total);
     free(file);
     return ok;
+}
+
+static gX_I0 glbw_unload_images(gX_GLBW_Image *images, gX_I32 count) {
+    for (gX_I32 i = 0; i < count; i++)
+        gX_FileData_Unload(images[i].bytes);
 }
 
 gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
@@ -242,11 +314,24 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
     for (gX_I32 mi = 0; mi < md->meshCount; mi++) {
         const gX_Mesh *mesh = &md->meshes[mi];
         if (!mesh->vertices || mesh->vertexCount <= 0) continue;
+        gX_U64 indexCount = 0;
+        if (mesh->indices) {
+            if (mesh->triangleCount < 0
+                || (gX_U64)(gX_U32)mesh->triangleCount
+                    > GX_GLBW_MAX_LENGTH / 3u) {
+                free(meshes);
+                return glbw_size_error("mesh indices");
+            }
+            indexCount = (gX_U64)(gX_U32)mesh->triangleCount * 3u;
+            if (indexCount > GX_GLBW_MAX_LENGTH) {
+                free(meshes);
+                return glbw_size_error("mesh indices");
+            }
+        }
         gX_GLBW_Mesh *record = &meshes[count++];
         record->source = mi;
         record->vertexCount = (gX_U32)mesh->vertexCount;
-        record->indexCount = mesh->indices
-            ? (gX_U32)mesh->triangleCount * 3u : 0u;
+        record->indexCount = (gX_U32)indexCount;
         record->albedoImage = -1;
         record->emissiveImage = -1;
     }
@@ -260,7 +345,8 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
     gX_Matrix world = gX_RendererGFX_Model_WorldMatrix(model);
 
     //opencode: bin layout — mesh attributes first, then embedded images.
-    gX_U32 binOffset = 0;
+    gX_U64 binOffset = 0;
+    gX_U64 offset = 0;
     gX_U32 totalViews = 0;
     gX_U32 totalAccessors = 0;
     for (gX_I32 i = 0; i < count; i++) {
@@ -269,24 +355,40 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
         record->viewBase = totalViews;
         record->accBase = totalAccessors;
         if (record->indexCount > 0) {
-            record->idxOff = glbw_align4(binOffset);
-            binOffset = record->idxOff + record->indexCount * 2u;
+            if (!glbw_append_size(&binOffset,
+                    (gX_U64)record->indexCount * 2u, &offset)) {
+                free(meshes);
+                return glbw_size_error("index attributes");
+            }
+            record->idxOff = (gX_U32)offset;
             totalViews++;
             totalAccessors++;
         }
-        record->posOff = glbw_align4(binOffset);
-        binOffset = record->posOff + record->vertexCount * 12u;
+        if (!glbw_append_size(&binOffset,
+                (gX_U64)record->vertexCount * 12u, &offset)) {
+            free(meshes);
+            return glbw_size_error("position attributes");
+        }
+        record->posOff = (gX_U32)offset;
         totalViews++;
         totalAccessors++;
         if (mesh->normals) {
-            record->nrmOff = glbw_align4(binOffset);
-            binOffset = record->nrmOff + record->vertexCount * 12u;
+            if (!glbw_append_size(&binOffset,
+                    (gX_U64)record->vertexCount * 12u, &offset)) {
+                free(meshes);
+                return glbw_size_error("normal attributes");
+            }
+            record->nrmOff = (gX_U32)offset;
             totalViews++;
             totalAccessors++;
         }
         if (mesh->texcoords) {
-            record->uvOff = glbw_align4(binOffset);
-            binOffset = record->uvOff + record->vertexCount * 8u;
+            if (!glbw_append_size(&binOffset,
+                    (gX_U64)record->vertexCount * 8u, &offset)) {
+                free(meshes);
+                return glbw_size_error("uv attributes");
+            }
+            record->uvOff = (gX_U32)offset;
             totalViews++;
             totalAccessors++;
         }
@@ -296,13 +398,30 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
         gX_RendererGFX_MeshMaterialValues values;
         gX_RendererGFX_Model_MeshMaterialValues(model, meshes[i].source,
             &values);
+        gX_I1 imageOverflow = 0;
         meshes[i].albedoImage = glbw_image_find_or_add(images, &imageCount,
-            values.albedoMap, &binOffset);
+            values.albedoMap, &binOffset, &imageOverflow);
+        if (imageOverflow) {
+            glbw_unload_images(images, imageCount);
+            free(meshes);
+            return glbw_size_error("albedo image");
+        }
         meshes[i].emissiveImage = glbw_image_find_or_add(images, &imageCount,
-            values.emissiveMap, &binOffset);
+            values.emissiveMap, &binOffset, &imageOverflow);
+        if (imageOverflow) {
+            glbw_unload_images(images, imageCount);
+            free(meshes);
+            return glbw_size_error("emissive image");
+        }
     }
-    gX_U32 binSize = glbw_align4(binOffset);
-    gX_U8 *bin = (gX_U8 *)calloc(binSize > 0 ? binSize : 4u, 1);
+    gX_U64 binSize = 0;
+    if (!glbw_align4_size(binOffset, &binSize)) {
+        glbw_unload_images(images, imageCount);
+        free(meshes);
+        return glbw_size_error("binary chunk");
+    }
+    gX_U8 *bin = (gX_U8 *)calloc(
+        (size_t)(binSize > 0 ? binSize : 4u), 1);
     if (!bin) {
         for (gX_I32 i = 0; i < imageCount; i++)
             gX_FileData_Unload(images[i].bytes);
@@ -319,21 +438,21 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
                 (size_t)record->indexCount * 2u);
         gX_F32 *positions = (gX_F32 *)(bin + record->posOff);
         for (gX_U32 vi = 0; vi < record->vertexCount; vi++)
-            glbw_bake_position(mesh, world, (gX_I32)vi, &positions[vi * 3]);
+            glbw_bake_position(mesh, world, (gX_I32)vi, &positions[vi * 3u]);
         if (mesh->normals) {
             gX_F32 *normals = (gX_F32 *)(bin + record->nrmOff);
             for (gX_U32 vi = 0; vi < record->vertexCount; vi++) {
-                gX_F32 nx = mesh->normals[vi * 3 + 0];
-                gX_F32 ny = mesh->normals[vi * 3 + 1];
-                gX_F32 nz = mesh->normals[vi * 3 + 2];
+                gX_F32 nx = mesh->normals[vi * 3u + 0];
+                gX_F32 ny = mesh->normals[vi * 3u + 1];
+                gX_F32 nz = mesh->normals[vi * 3u + 2];
                 gX_F32 tx = world.m0 * nx + world.m4 * ny + world.m8 * nz;
                 gX_F32 ty = world.m1 * nx + world.m5 * ny + world.m9 * nz;
                 gX_F32 tz = world.m2 * nx + world.m6 * ny + world.m10 * nz;
                 gX_F32 length = sqrtf(tx * tx + ty * ty + tz * tz);
                 gX_F32 inv = (length > 1e-8f) ? 1.0f / length : 0.0f;
-                normals[vi * 3 + 0] = tx * inv;
-                normals[vi * 3 + 1] = ty * inv;
-                normals[vi * 3 + 2] = tz * inv;
+                normals[vi * 3u + 0] = tx * inv;
+                normals[vi * 3u + 1] = ty * inv;
+                normals[vi * 3u + 2] = tz * inv;
             }
         }
         if (mesh->texcoords)
@@ -506,14 +625,16 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
                 i ? "," : "", i);
         glbw_sb_puts(&json, "],");
     }
-    glbw_sb_putf(&json, "\"buffers\":[{\"byteLength\":%u}]}", binSize);
+    glbw_sb_putf(&json, "\"buffers\":[{\"byteLength\":%u}]}",
+        (gX_U32)binSize);
 
     gX_I1 ok = json.ok;
     if (ok) ok = glbw_write_file(path, &json, bin, binSize);
     if (ok)
         gX_TraceLog(gX_LOG_INFO,
-            "GLB: wrote %d meshes, %d images, %u bytes -> %s",
-            count, imageCount, binSize, (const char *)path);
+            "GLB: wrote %d meshes, %d images, %llu bytes -> %s",
+            count, imageCount, (unsigned long long)binSize,
+            (const char *)path);
     for (gX_I32 i = 0; i < imageCount; i++)
         gX_FileData_Unload(images[i].bytes);
     free(json.data);

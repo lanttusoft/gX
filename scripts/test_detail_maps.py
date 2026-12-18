@@ -418,6 +418,41 @@ int main(void)
                                                 "non-finite HDR"):
                         material_check.read_hdr_rgb(path)
 
+    def test_glb_u32_index_bounds_and_writer_overflow_contract(self):
+        loader = (ROOT / "external/raylib/src/rmodels.c").read_text()
+        for token in ("static bool GLTF_IndicesFitU16",
+                      "cgltf_accessor_read_index(accessor, i)",
+                      "return maxIndex <= 0xFFFFu;",
+                      "u32 index %u exceeds u16 range; primitive skipped"):
+            self.assertIn(token, loader)
+        self.assertEqual(loader.count("GLTF_IndicesFitU16("), 4)
+        writer = (ROOT / "src/renderer/gfx/glb_writer.c").read_text()
+        for token in ("#define GX_GLBW_MAX_LENGTH 0x7FFFFFFFu",
+                      "static gX_I1 glbw_align4_size",
+                      "static gX_I1 glbw_add_size",
+                      "static gX_I1 glbw_append_size",
+                      "GLB: export size overflow at %s",
+                      "if (!glbw_append_size(&binOffset,",
+                      "if (!glbw_align4_size(binOffset, &binSize))"):
+            self.assertIn(token, writer)
+        self.assertNotIn("glbw_align4(", writer)
+        tests = (ROOT / "src/main_tests.c").read_text()
+        for token in ("gX_Tests_GLBWriterOverflow",
+                      "GLB OVERFLOW FAIL: wrapped vertex layout accepted",
+                      "GLB OVERFLOW FAIL: wrapped index layout accepted",
+                      "GLB WRITER OVERFLOW: PASS"):
+            self.assertIn(token, tests)
+        gate = (ROOT / "scripts/glb_material_maps_check.py").read_text()
+        for token in ("def glb_index_fixture",
+                      "def glb_index_bounds_check",
+                      "GLB_INDEX_BOUNDS_CHECK: PASS",
+                      "max_65536.glb (meshes=0 vcount=0)",
+                      "max_65535.glb (meshes=1 vcount=65536)",
+                      "long_small_set.glb (meshes=1 vcount=3)",
+                      "[0, 1, 2] * 23334",
+                      "max_65535.glb", "max_65536.glb"):
+            self.assertIn(token, gate)
+
     def test_draw_injection_is_local_and_surface_reaches_multi_material_obj(self):
         draw = self.model_c[self.model_c.index(
             "gX_I0 gX_RendererGFX_Model_Draw"):]
