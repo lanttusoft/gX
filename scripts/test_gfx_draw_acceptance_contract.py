@@ -92,7 +92,10 @@ class DrawAcceptanceContract(unittest.TestCase):
             self.assertIn(token, self.pipeline)
         for token in ("present_reject", "warm/failed dump pair missing",
                       "failed present blit left the warm image",
-                      "accepted=1 route=clear"):
+                      "accepted=1 route=clear", "GX_T_PRESENT_CLEAR_FAIL",
+                      "PRESENT_STATE: frame=20 displayFresh=0 outcome=3 "
+                      "route=none",
+                      "failed clear invalidates displayFresh"):
             self.assertIn(token, self.check)
 
     def test_rtview_cube_uses_distinct_sampler_units(self):

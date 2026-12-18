@@ -16,6 +16,10 @@ from pathlib import Path
 
 import audit_common as audit
 
+PRESENT_STATE_RE = re.compile(
+    r"PRESENT_STATE: frame=(\d+) displayFresh=(\d) outcome=(\d) "
+    r"route=([\w-]+)")
+
 
 OUT = audit.SCRATCH / "taa_resolve_acceptance_check"
 WIDTH = 640
@@ -152,6 +156,19 @@ def check_present_reject(rows, reason):
             f"present: recovery stamp {after['last']} != {REJECT_FRAME + 1}")
 
 
+def require_present_state(log, frame, display_fresh, outcome, route):
+    match = [m for m in PRESENT_STATE_RE.findall(log)
+             if int(m[0]) == frame]
+    require(bool(match),
+            f"present state trace for frame {frame} missing")
+    _, fresh, got_outcome, got_route = match[-1]
+    require(int(fresh) == display_fresh and int(got_outcome) == outcome
+            and got_route == route,
+            f"present state frame {frame} was "
+            f"fresh={fresh} outcome={got_outcome} route={got_route}, "
+            f"expected {display_fresh}/{outcome}/{route}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)
@@ -171,22 +188,27 @@ def main():
             check_second_view_reject(second)
 
             present, present_log = capture("present_clear", {
-                "GX_T_PRESENT_BLIT_FAIL_FRAME": str(REJECT_FRAME)})
+                "GX_T_PRESENT_BLIT_FAIL_FRAME": str(REJECT_FRAME),
+                "GX_T_PRESENT_TRACE": "1"})
             (out / "present_clear.log").write_text(present_log)
             check_present_reject(present, "present-clear")
+            require_present_state(present_log, REJECT_FRAME, 1, 2, "clear")
 
             present_fail, present_fail_log = capture("present_fail", {
                 "GX_T_PRESENT_BLIT_FAIL_FRAME": str(REJECT_FRAME),
-                "GX_T_PRESENT_CLEAR_FAIL": "1"})
+                "GX_T_PRESENT_CLEAR_FAIL": "1",
+                "GX_T_PRESENT_TRACE": "1"})
             (out / "present_fail.log").write_text(present_fail_log)
             check_present_reject(present_fail, "present-fail")
+            require_present_state(present_fail_log, REJECT_FRAME, 0, 3,
+                                  "none")
     except (OSError, RuntimeError) as error:
         print(f"TAA_RESOLVE_ACCEPTANCE: FAIL — {error}", file=sys.stderr)
         return 1
     print("TAA_RESOLVE_ACCEPTANCE: PASS "
           f"reject frame {REJECT_FRAME} unchanged; second-view reject "
-          "invalidates first history; present clear/fail reject history; "
-          "frame 21 recovers")
+          "invalidates first history; present clear/fail reject history "
+          "and failed clear invalidates displayFresh; frame 21 recovers")
     return 0
 
 

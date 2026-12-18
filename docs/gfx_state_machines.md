@@ -140,7 +140,9 @@ Source anchors:
 
 - `src/renderer/gfx/gfx_pipeline.c`: `Pass_Run_Resolve`,
   `Pass_Run_Present`, `gX_RendererGFX_DisplayRouter_Present`,
-  `presentOutcome` and `GX_GFX_PRESENT_{NONE,BEAUTY,CLEARED,FAILED}`.
+  `presentOutcome` and `GX_GFX_PRESENT_{NONE,BEAUTY,CLEARED,FAILED}`;
+  a final Present failure clears `displayFresh = 0` and traces
+  `PRESENT_STATE`.
 - `src/renderer/gfx/taa.c`: `presentOutcome != GX_GFX_PRESENT_BEAUTY` →
   `TemporalHistory_RejectPass`, `present-clear`/`present-fail` trace.
 - `src/renderer/gfx/bloom.c`: `gX_RHI_GetDrawFBOActual`,
