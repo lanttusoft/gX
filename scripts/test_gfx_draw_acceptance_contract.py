@@ -95,6 +95,40 @@ class DrawAcceptanceContract(unittest.TestCase):
                       "accepted=1 route=clear"):
             self.assertIn(token, self.check)
 
+    def test_present_copy_verifies_actual_bindings_and_scissor(self):
+        for token in ("GX_T_PRESENT_CALLER_TARGET", "GX_T_PRESENT_TRACE",
+                      "PRESENT_COPY: frame=", "scissor_inherited=",
+                      "gX_RHI_GetReadFBOActual", "gX_RHI_GetDrawFBOActual",
+                      "gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0)",
+                      "gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0)",
+                      "gX_RHI_READ_BUFFER", "gX_RHI_DRAW_BUFFER0",
+                      "readSelector == gX_RHI_COLOR_ATTACHMENT0",
+                      "drawSelector == gX_RHI_COLOR_ATTACHMENT0",
+                      "selectorsOk", "copyScissorOff",
+                      "bindOk && selectorsOk && complete && copyScissorOff",
+                      "if (scissorWas) gX_RHI_Disable(gX_RHI_SCISSOR_TEST)",
+                      "GX_T_PRESENT_INHERIT_SCISSOR_FRAME",
+                      "PRESENT_SCISSOR: frame=",
+                      "GX_T_PRESENT_SENTINEL_FRAME",
+                      "gX_RHI_Debug_DesyncBindings",
+                      "PRESENT_SENTINEL: frame="):
+            self.assertIn(token, self.pipeline)
+        fbo_c = (ROOT / "src/rhi/rhi_fbo.c").read_text()
+        fbo_h = (ROOT / "src/rhi/rhi_fbo.h").read_text()
+        for token in ("gX_RHI_GetReadFBOActual", "GL_READ_FRAMEBUFFER_BINDING",
+                      "gX_RHI_Debug_DesyncBindings"):
+            self.assertIn(token, fbo_c)
+        for token in ("gX_RHI_GetReadFBOActual",
+                      "gX_RHI_Debug_DesyncBindings"):
+            self.assertIn(token, fbo_h)
+        for token in ("capture_present_odd", "present_odd_baseline",
+                      "present_odd_scissor", "present_odd_sentinel",
+                      "present_odd_recover", "961x601",
+                      "restricted scissor clipped",
+                      "stale FBO tracker",
+                      "odd present recovery"):
+            self.assertIn(token, self.check)
+
     def test_rtview_cube_uses_distinct_sampler_units(self):
         constants = (ROOT / "src/renderer/gfx/constants.h").read_text()
         self.assertIn("gX_GFX_TEXUNIT_RTVIEW_CUBE", constants)

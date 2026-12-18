@@ -330,6 +330,24 @@ gX_RHI_FBO gX_RHI_GetDrawFBOActual(gX_I0) {
     return (gX_RHI_FBO)bound;
 }
 
+//ai: GX-I215 P1-5 — actual read binding without cached-state trust.
+gX_RHI_FBO gX_RHI_GetReadFBOActual(gX_I0) {
+    GLint bound = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &bound);
+    return (gX_RHI_FBO)bound;
+}
+
+#ifndef GX_LEAN_RELEASE
+//ai: GX-I215 P1-5 — witness stale tracker state while GL holds distinct FBOs.
+gX_I0 gX_RHI_Debug_DesyncBindings(gX_RHI_FBO readCache,
+    gX_RHI_FBO drawCache, gX_RHI_FBO readActual, gX_RHI_FBO drawActual) {
+    g_readFbo = readCache;
+    g_drawFbo = drawCache;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)readActual);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)drawActual);
+}
+#endif
+
 #if defined(GAME_BACKEND_RAYLIB)
 //opencode: after an RHI blit, re-assert the draw FBO binding. raylib 6.0's
 //   rlEnableFramebuffer is literally glBindFramebuffer(GL_FRAMEBUFFER, id)

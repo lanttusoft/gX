@@ -129,7 +129,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "Rejected tonemap and FXAA draws must not publish a fresh display; the tonemap-reject arm requires HDR and LDR both loaded before the HDR display is cleared, a rejected FXAA draw retains the pre-FXAA source, and LDR-seed failure retains procedural/image sky at MSAA 0/4."
+description = "Rejected tonemap and FXAA draws must not publish a fresh display; the tonemap-reject arm requires HDR and LDR both loaded before the HDR display is cleared, a rejected FXAA draw retains the pre-FXAA source, LDR-seed failure retains procedural/image sky at MSAA 0/4, and the Present copy scopes inherited scissor and verifies actual read/draw bindings at an asymmetric odd caller extent with sentinel recovery."
 
 [gate.gfx-post-reject]
 script = "gfx_post_reject_check.py"
