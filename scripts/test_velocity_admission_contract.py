@@ -55,6 +55,58 @@ class VelocityAdmissionTests(unittest.TestCase):
         load = (ROOT / "src/renderer/gfx/load.c").read_text()
         self.assertIn("gfx->velocity.writtenFrame = 0;", load)
 
+    def test_normal_freshness_and_inspectors_require_current_write(self):
+        ssr_h = (ROOT / "src/renderer/gfx/ssr.h").read_text()
+        for token in ("gX_U64      normalMapFrame;",
+                      "gX_RendererGFX_SSR_NormalCurrent",
+                      "Ssr->normalMapFrame != 0 && Ssr->normalMapFrame == Frame"):
+            self.assertIn(token, ssr_h)
+        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        for token in (
+                "gfx->ssr.normalMapFrame = 0;",
+                "gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr,\n"
+                "            maindata.frameCount)",
+                "gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr,\n"
+                "            maindata.frameCount)) {\n"
+                "        //opencode: SSR normal-buffer inspector",
+                "gX_RendererGFX_Velocity_Current(&gfx->velocity,\n"
+                "            maindata.frameCount)) {\n"
+                "        srcTex = gfx->velocity.map.wrapper.rt.texture;",
+                "gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr, maindata.frameCount)"):
+            self.assertIn(token, pipeline)
+        self.assertNotIn(
+            '(!strcmp((const char *)name, "normal")\n'
+            '        && gfx->ssr.normalMap.wrapper.loadingState.loaded)',
+            pipeline)
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        for token in ("gfx->ssr.normalMapFrame = 0;",
+                      "if (accepted) gfx->ssr.normalMapFrame = maindata.frameCount;",
+                      'getenv("GX_T_NORMAL_PASS_SKIP_FRAME")',
+                      'getenv("GX_T_NORMAL_PASS_FAIL_FRAME")',
+                      "SSR_NORMAL_PASS: frame=",
+                      "SSR_NORMAL_BIND: frame=",
+                      "gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr,\n"
+                      "            maindata.frameCount)) return;",
+                      "gX_RHI_Validate_DrawRejects() != rejectsBefore"):
+            self.assertIn(token, draw)
+        for path in ("src/renderer/gfx/update.c", "src/renderer/gfx/load.c",
+                     "src/renderer/gfx/schema.c"):
+            self.assertIn("normalMapFrame = 0;",
+                          (ROOT / path).read_text())
+        editor = (ROOT / "src/tools/gfx/gfx_editor.cpp").read_text()
+        self.assertIn("gfx->ssr.normalMapFrame = 0;", editor)
+
+    def test_aov_gate_queries_rejected_inspector_cases(self):
+        gate = (ROOT / "scripts/aov_bundle_check.py").read_text()
+        for token in ("def capture_probe", "normal_skip", "normal_fail",
+                      "GX_T_NORMAL_PASS_SKIP_FRAME",
+                      "GX_T_NORMAL_PASS_FAIL_FRAME",
+                      "SSR_NORMAL_BIND: frame=",
+                      '"velocityStatic"', "rejected normal inspector",
+                      "exposed a skipped retained frame",
+                      "normal_view=current velocity_view=current"):
+            self.assertIn(token, gate)
+
     def test_fixtures_disable_other_vector_consumers(self):
         cold = check.fixture(False)
         self.assertFalse(cold["state"]["ENABLE_TAA"])

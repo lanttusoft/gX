@@ -736,6 +736,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.normalMap.wrapper.width = maindata.renderWidth;
             gfx->ssr.normalMap.wrapper.height = maindata.renderHeight;
         }
+        gfx->ssr.normalMapFrame = 0;
         if (gfx->ssr.materialBufferEnabled) {
             GX_GFX_RT_RELOAD(gfx, ssr.materialMap);
             gfx->ssr.materialMap.wrapper.width = maindata.renderWidth;

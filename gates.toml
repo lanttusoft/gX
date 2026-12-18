@@ -1829,8 +1829,8 @@ tier = ["diagnostic"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/aov_bundle_check.py", "scripts/pass_bundle.py", "src/renderer/gfx/gfx_pipeline.c", "docs/pass_bundles.md"]
-description = "One debug run dumps exactly aov_color, aov_normal, aov_depth and aov_velocity for 8 frames; all 32 dumps are finite, color is linear HDR, normals encode 0..1, depth has range, velocity is current-frame and per-channel spatially non-flat, and a real 2×2 color/normal/depth/text grid composes at 1280x960 with non-flat cells. A velocity-skip run must omit the velocity dumps and a uniform velocity field must be rejected. Diagnostic tier; release remains 212."
+inputs = ["scripts/aov_bundle_check.py", "scripts/pass_bundle.py", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/ssr.h", "src/renderer/gfx/draw.c", "src/renderer/gfx/update.c", "src/renderer/gfx/load.c", "docs/pass_bundles.md"]
+description = "One debug run dumps exactly aov_color, aov_normal, aov_depth and aov_velocity for 8 frames; all 32 dumps are finite, color is linear HDR, normals encode 0..1, depth has range, velocity is current-frame and per-channel spatially non-flat, and a real 2x2 color/normal/depth/text grid composes at 1280x960 with non-flat cells. A velocity-skip run must omit the velocity dumps and a uniform velocity field must be rejected. Normal pass skip/fail probes must omit the rejected AOV and inspector dumps, reject SSR normal sampler admission, then publish fresh data on the recovery frame; velocity and velocityStatic inspector probes must omit skipped retained frames. Diagnostic tier; release remains 212."
 
 #ai: GX-I207 — real AOV timeline and grid sequence.
 [gate.aov-timeline]

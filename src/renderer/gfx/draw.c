@@ -4845,6 +4845,8 @@ static gX_I0 gX_RendererGFX_SSR_DumpNormals(gX_RendererGFX *gfx)
 {
     const gX_I8 *hook = getenv("GX_SSR_NORMAL_DUMP");
     if (!hook || hook[0] == '0') return;
+    if (!gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr,
+            maindata.frameCount)) return;
     static gX_U32 dumpedTexture = 0;
     gX_U32 textureId = gfx->ssr.normalMap.wrapper.rt.texture.id;
     if (textureId == 0 || textureId == dumpedTexture) return;
@@ -4888,13 +4890,45 @@ static gX_I0 gX_RendererGFX_SSR_DumpNormals(gX_RendererGFX *gfx)
         path, width, height, textureId);
 }
 
+//ai: GX-I226 P2-3 — raw reject snapshot keeps the normal write stamp honest.
+static gX_U32 ssr_normal_raw_rejects(void)
+{
+#ifndef GX_LEAN_RELEASE
+    return gX_RHI_RawDrawRejects();
+#else
+    return 0;
+#endif
+}
+
 //opencode: opt-in SSR shading-normal pass. It reuses the production model
 //ai: shader and vertex path render into a separate RGBA16F target so exact
 //   encoded zero components and interpolated normals survive reconstruction.
 gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
 {
+    gfx->ssr.normalMapFrame = 0;
     if (!gfx->ssr.normalBufferEnabled
-        || !gfx->ssr.normalMap.wrapper.loadingState.loaded) return;
+        || !gfx->ssr.normalMap.wrapper.loadingState.loaded
+        || gfx->ssr.normalMap.wrapper.rt.id == 0
+        || gfx->ssr.normalMap.wrapper.rt.texture.id == 0) return;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *skipHook = getenv("GX_T_NORMAL_PASS_SKIP_FRAME");
+    gX_I1 forcedSkip = skipHook && skipHook[0]
+        && maindata.frameCount == (gX_U64)strtoull(
+            (const char *)skipHook, NULL, 10);
+    const gX_I8 *failHook = getenv("GX_T_NORMAL_PASS_FAIL_FRAME");
+    gX_I1 forcedFail = failHook && failHook[0]
+        && maindata.frameCount == (gX_U64)strtoull(
+            (const char *)failHook, NULL, 10);
+    if (forcedSkip) {
+        if (getenv("GX_T_SSR_NORMAL_TRACE"))
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "SSR_NORMAL_PASS: frame=%llu accepted=0 skipped=1 failed=0",
+                (unsigned long long)maindata.frameCount);
+        return;
+    }
+#else
+    gX_I1 forcedFail = 0;
+#endif
 
     static gX_U32 filteredTexture = 0;
     gX_U32 normalTexture = gfx->ssr.normalMap.wrapper.rt.texture.id;
@@ -4910,6 +4944,8 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
                     gX_RHI_TEXTURE_MIN_FILTER));
     }
 
+    gX_U32 rejectsBefore = gX_RHI_Validate_DrawRejects();
+    gX_U32 rawBefore = ssr_normal_raw_rejects();
     gX_RendererGFX_Render normalRender = gfx->second;
     gX_Color clearNormal = (gX_Color){0, 0, 0, 0};
     normalRender.rt = &gfx->ssr.normalMap.wrapper.rt;
@@ -4919,27 +4955,50 @@ gX_I0 gX_RendererGFX_SSR_DrawNormals(gX_RendererGFX *gfx)
     //opencode: normal RTs have their own depth attachment. Clear both buffers
     //   before the shared render loop; otherwise its first depth-tested draw
     //   sees undefined depth and coverage varies by driver/frame.
+    gX_I1 targetOk = 0;
     gX_Drawing_BeginTexture(*(normalRender.rt));
         gX_Drawing_ClearBG(clearNormal);
         gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT | gX_RHI_STENCIL_BUFFER_BIT);
+        targetOk = gX_RHI_GetDrawFBOActual() == normalRender.rt->id
+            && gX_RHI_FBO_IsComplete();
     gX_Drawing_EndTexture();
     normalRender.skipColorClear = true;
     normalRender.depthMap = false;
 
-    gX_I1 blendWasEnabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
-    gX_RHI_Disable(gX_RHI_BLEND);
-    gfx->ssr.normalPass = true;
-    gX_RendererGFX_Render_Draw(&normalRender, gfx);
-    gfx->ssr.normalPass = false;
-    //ai: GX-I165 — the uniform is program state, not the CPU flag; clear it so
-    //    a later draw on the same program cannot inherit the data-only branch.
-    if (gfx->shader.locations.ssrNormalPassLoc >= 0)
-        gX_Shader_SetValue_Int(gfx->shader.shader,
-            gfx->shader.locations.ssrNormalPassLoc, 0);
-    if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
+    gX_I1 accepted = targetOk;
+    if (targetOk) {
+        gX_I1 blendWasEnabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
+        gX_RHI_Disable(gX_RHI_BLEND);
+        gfx->ssr.normalPass = true;
+        gX_RendererGFX_Render_Draw(&normalRender, gfx);
+        gfx->ssr.normalPass = false;
+        //ai: GX-I165 — the uniform is program state, not the CPU flag; clear it so
+        //    a later draw on the same program cannot inherit the data-only branch.
+        if (gfx->shader.locations.ssrNormalPassLoc >= 0)
+            gX_Shader_SetValue_Int(gfx->shader.shader,
+                gfx->shader.locations.ssrNormalPassLoc, 0);
+        if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
+    }
+    if (gX_RHI_Validate_DrawRejects() != rejectsBefore
+        || ssr_normal_raw_rejects() != rawBefore)
+        accepted = 0;
+    if (forcedFail) accepted = 0;
     //ai: SDF normals compete against raster normals through this target's private depth.
-    if (renderer.state.raymarchDepth == 2 && renderer.raymarch.data && renderer.raymarch.amount > 0)
-        gX_RendererRaymarch_DrawSharedNormals(renderer.raymarch.data,&gfx->ssr.normalMap.wrapper.rt);
+    if (accepted && renderer.state.raymarchDepth == 2
+        && renderer.raymarch.data && renderer.raymarch.amount > 0)
+        gX_RendererRaymarch_DrawSharedNormals(renderer.raymarch.data,
+            &gfx->ssr.normalMap.wrapper.rt);
+    if (accepted) gfx->ssr.normalMapFrame = maindata.frameCount;
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_T_SSR_NORMAL_TRACE") || !accepted)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SSR_NORMAL_PASS: frame=%llu accepted=%d target=%d skipped=0 "
+            "failed=%d rejects=%u raw=%u",
+            (unsigned long long)maindata.frameCount, (gX_I32)accepted,
+            (gX_I32)targetOk, (gX_I32)forcedFail,
+            gX_RHI_Validate_DrawRejects() - rejectsBefore,
+            ssr_normal_raw_rejects() - rawBefore);
+#endif
     gX_RendererGFX_SSR_DumpNormals(gfx);
 }
 
@@ -5498,9 +5557,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             //opencode: SSR normal target lives on a high texture unit; bind it
             //   through raw GL because raylib's rlSetTexture path is limited
             //   to units 0-11 on the supported GL configurations.
-            if (gfx->ssr.normalBufferEnabled
-                && gfx->ssr.normalMap.wrapper.loadingState.loaded
-                && gfx->ssr.normalMapLoc >= 0) {
+            gX_I1 normalFresh = gX_RendererGFX_SSR_NormalCurrent(
+                &gfx->ssr, maindata.frameCount);
+            if (normalFresh && gfx->ssr.normalMapLoc >= 0) {
                 gX_RHI_Tex_BindOnUnit(gfx->ssr.normalMap.wrapper.rt.texture.id,
                     gX_GFX_TEXUNIT_SSR_NORMAL);
                 gX_RHI_Shader_Use(sha.id);
@@ -5511,6 +5570,15 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                 gX_RHI_Shader_Use(sha.id);
                 gX_RHI_UniformInt(gfx->ssr.hasNormalMapLoc, 0);
             }
+#ifndef GX_LEAN_RELEASE
+            if (getenv("GX_T_SSR_NORMAL_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "SSR_NORMAL_BIND: frame=%llu fresh=%d bound=%d loc=%d",
+                    (unsigned long long)maindata.frameCount,
+                    (gX_I32)normalFresh,
+                    (gX_I32)(normalFresh && gfx->ssr.normalMapLoc >= 0),
+                    gfx->ssr.normalMapLoc);
+#endif
             //ai: GX-I164 — receiver F0/source prepass.
             const gX_I8 *materialBindHook = getenv("GX_T_REFLECTION_MATERIAL_BIND");
             gX_I1 materialBound = gfx->ssr.materialF0Enabled

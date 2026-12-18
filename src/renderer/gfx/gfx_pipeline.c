@@ -504,8 +504,7 @@ static gX_I0 Pass_Dump_AovBundle(gX_RendererGFX *gfx)
         &gfx->bloom.hdrScene.wrapper.rt, 0);
     Pass_Dump_RtViewTarget("aov_depth",
         &gfx->bloom.hdrScene.wrapper.rt, 1);
-    if (gfx->state.ENABLE_SSR && gfx->ssr.normalBufferEnabled
-        && gfx->ssr.normalMap.wrapper.loadingState.loaded)
+    if (gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr, maindata.frameCount))
         Pass_Dump_RtViewTarget("aov_normal",
             &gfx->ssr.normalMap.wrapper.rt, 0);
     if (gX_RendererGFX_Velocity_Current(
@@ -626,6 +625,7 @@ static gX_I0 Pass_Run_PlanarOwner(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
+    gfx->ssr.normalMapFrame = 0;
     if (!gfx->common.sceneColorFresh || !gfx->common.sceneDepthFresh) {
         gfx->common.hdrMipsFrame = 0;
         gfx->ssr.skyLutFrame = 0;
@@ -2112,14 +2112,16 @@ static gX_I0 Pass_Run_RtView(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
             srcTarget = &target->wrapper.rt; haveTex = 1;
         }
     } else if (!strcmp((const char *)name, "normal")
-        && gfx->ssr.normalMap.wrapper.loadingState.loaded) {
+        && gX_RendererGFX_SSR_NormalCurrent(&gfx->ssr,
+            maindata.frameCount)) {
         //opencode: SSR normal-buffer inspector (default-on evaluation
         //   follow-up) — same LAST-pass present pattern as the other names.
         srcTex = gfx->ssr.normalMap.wrapper.rt.texture;
         srcTarget = &gfx->ssr.normalMap.wrapper.rt; haveTex = 1;
     } else if ((!strcmp((const char *)name, "velocity")
             || !strcmp((const char *)name, "velocityStatic"))
-        && gfx->velocity.map.wrapper.loadingState.loaded) {
+        && gX_RendererGFX_Velocity_Current(&gfx->velocity,
+            maindata.frameCount)) {
         srcTex = gfx->velocity.map.wrapper.rt.texture;
         srcTarget = &gfx->velocity.map.wrapper.rt; haveTex = 1; channelMode = 2;
     } else if (!strcmp((const char *)name, "ssao")

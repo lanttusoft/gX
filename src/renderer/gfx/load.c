@@ -798,6 +798,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         const gX_I8 *normalHook = getenv("GX_SSR_NORMALS");
         gfx->ssr.normalBufferEnabled = normalHook && normalHook[0] != '0';
         gfx->ssr.normalPass = false;
+        gfx->ssr.normalMapFrame = 0;
         gX_RendererGFX_RenderTexture_Init(&gfx->ssr.normalMap);
         gfx->ssr.normalMap.wrapper.width = maindata.renderWidth;
         gfx->ssr.normalMap.wrapper.height = maindata.renderHeight;
