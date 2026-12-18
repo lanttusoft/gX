@@ -73,6 +73,9 @@ def showcase_environment(layered):
         "GX_T_POINT_SHADOWS": "1",
         "GX_EXTRA_SHADOW_LIGHTS": str(EXTRA_LIGHTS),
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+        #ai: auto-exposure adapts with the real frame clock, not GX_FIXED_DT;
+        #    pin manual exposure so parity is not a frame-time coin flip.
+        "GX_NO_AE": "1",
     }, clean=True)
     return environment
 
@@ -112,6 +115,12 @@ def main():
     preset_base = audit.scene_env({
         "GX_GL43_CONTEXT": "1",
         "GX_FIXED_DT": "%.12f" % (1.0 / 60.0),
+        "GX_NO_AE": "1",
+        "GX_GFX_PANEL_SCENE": "0",
+        "GX_GFX_PANEL_INSPECTOR": "0",
+        "GX_GFX_PANEL_LABS": "0",
+        "GX_GFX_PANEL_ASSET": "0",
+        "GX_GFX_PANEL_FOOTER": "0",
     }, clean=True)
     preset_off, preset_off_log = capture(
         out, "preset-off", {**preset_base, "GX_GFX_PRESET_LOAD": str(off_preset)},
