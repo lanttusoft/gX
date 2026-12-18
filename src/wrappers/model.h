@@ -82,7 +82,7 @@ gX_Mesh  gX_Mesh_GenCubicMap(   gX_Image cubicMap,  gX_F32v3 size);
 
 gX_I0    gX_Mesh_Upload(gX_Mesh *mesh, gX_I1 dynamic);
 gX_I0    gX_Mesh_Unload(gX_Mesh mesh);
-gX_I0    gX_Mesh_Draw(  gX_Mesh mesh, gX_Material material, gX_Matrix transform);
+gX_I1    gX_Mesh_Draw(  gX_Mesh mesh, gX_Material material, gX_Matrix transform);
 gX_I0    gX_Mesh_GenTangents(gX_Mesh *mesh);
 
 gX_Model gX_Model_Load(             const gX_I8 *path);

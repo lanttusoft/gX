@@ -333,18 +333,25 @@ gX_I1 gX_Raw_Mesh_Draw(gX_Mesh mesh) {
 //ai: instanced raw mesh draw (E5 layered point shadows). Mirrors
 //   gX_Raw_Mesh_Draw but issues one draw for all instances; gl_Layer selects
 //   the target layer in the layered depth shader.
-gX_I0 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
+gX_I1 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
+#ifndef GX_LEAN_RELEASE
+    if (g_rejectNextRawDraw) {
+        g_rejectNextRawDraw = 0;
+        g_rawDrawRejects++;
+        return 0;
+    }
+#endif
     if (mesh.vaoId == 0 || instanceCount == 0) {
 #ifndef GX_LEAN_RELEASE
         g_rawDrawRejects++;
 #endif
-        return;
+        return 0;
     }
     if (!gX_RHI_Validate_PreDraw("Raw_Mesh_DrawInstanced")) {
 #ifndef GX_LEAN_RELEASE
         g_rawDrawRejects++;
 #endif
-        return;
+        return 0;
     }
     gX_RHI_EventLog_Push(GX_RHI_EVENT_DRAW, 0, (gX_U32)mesh.vaoId,
         (gX_U32)mesh.triangleCount, "MeshInstanced");
@@ -370,7 +377,10 @@ gX_I0 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
         if (!gX_Draw_ValidateEbo("MeshDrawInstanced",
                 (gX_U32)mesh.triangleCount * 3u, GL_UNSIGNED_SHORT)) {
             glBindVertexArray(0);
-            return;
+#ifndef GX_LEAN_RELEASE
+            g_rawDrawRejects++;
+#endif
+            return 0;
         }
 #endif
         glDrawElementsInstanced(GL_TRIANGLES, mesh.triangleCount * 3,
@@ -380,6 +390,7 @@ gX_I0 gX_Raw_Mesh_DrawInstanced(gX_Mesh mesh, gX_U32 instanceCount) {
             (GLsizei)instanceCount);
     }
     glBindVertexArray(0);
+    return 1;
 }
 
 //opencode: activate shader — binds via GL directly (raylib's rlEnableShader

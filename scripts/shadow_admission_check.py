@@ -163,6 +163,22 @@ def point_pair_fixture():
     return document
 
 
+def cutout_point_pair_fixture():
+    document = point_pair_fixture()
+    document["models"][1]["params"].update(enableAlphaTest=True,
+                                           alphaCutoff=0.1)
+    return document
+
+
+def layered_point_pair_fixture():
+    document = fixture_source.fixture(False, True, True, layered=True)
+    second = json.loads(json.dumps(document["lights"][0]))
+    second["pos"] = [-3.0, 4.0, -3.0]
+    second["color"] = [255, 220, 180, 255]
+    document["lights"].append(second)
+    return document
+
+
 def with_volume_fog(document):
     document["state"]["ENABLE_VOLUME_FOG"] = True
     return document
@@ -353,6 +369,129 @@ def checks(out, binary):
         raise RuntimeError("point pair fail: no producer trace")
     if "slot=0" not in pair_fail_log or "accepted=0" not in pair_fail_log:
         raise RuntimeError("point pair fail: failed slot was published")
+
+    #ai: GX-I215 F05 — checked attachments leave old complete layers bound;
+    #   the producer must reject the affected slot/prefix and recover exactly.
+    sun_on_fog, sun_on_fog_log = capture(
+        run, "sun_on_fog", with_volume_fog(fixture(False, True, 4)), fog)
+    require_current("sun on fog", sun_on_fog_log, sun=1, cascades=4,
+                    surface=4, requested=4)
+    require_fog("sun on fog", sun_on_fog_log, csm=4, source=4)
+    sun_bad_attach, sun_bad_attach_log = capture(
+        run, "sun_bad_attach", with_volume_fog(fixture(False, True, 4)),
+        {**fog, "GX_T_SHADOW_BAD_SUN_ATTACH": "2:20:41"})
+    require_current("sun bad attach", sun_bad_attach_log, sun=1,
+                    cascades=2, surface=2, requested=4)
+    require_fog("sun bad attach", sun_bad_attach_log, csm=2, source=2,
+                valid_far_max=100.0)
+    require_match("sun bad attach prefix", sun_bad_attach, sun_fail_far)
+    if "accepted=0 admitted=2" not in sun_bad_attach_log:
+        raise RuntimeError("sun bad attach: producer published rejected layer")
+    sun_bad_attach_recover, sun_bad_attach_recover_log = capture(
+        run, "sun_bad_attach_recover", with_volume_fog(fixture(False, True, 4)),
+        {**fog, "GX_T_SHADOW_BAD_SUN_ATTACH": "2:20:30"})
+    require_current("sun bad attach recovery", sun_bad_attach_recover_log,
+                    sun=1, cascades=4, surface=4, requested=4)
+    require_fog("sun bad attach recovery", sun_bad_attach_recover_log,
+                csm=4, source=4)
+    require_match("sun bad attach recovery", sun_bad_attach_recover,
+                  sun_on_fog)
+
+    sun_raw_reject, sun_raw_reject_log = capture(
+        run, "sun_raw_reject", fixture(False, True, 1),
+        {"GX_T_SHADOW_REJECT_SUN_RAW": "0:20:41"})
+    require_current("sun raw reject", sun_raw_reject_log, sun=0,
+                    cascades=0, requested=1)
+    require_match("sun raw reject fallback", sun_raw_reject, sun_off)
+    sun_raw_recover, sun_raw_recover_log = capture(
+        run, "sun_raw_recover", fixture(False, True, 1),
+        {"GX_T_SHADOW_REJECT_SUN_RAW": "0:20:30"})
+    require_current("sun raw recovery", sun_raw_recover_log, sun=1,
+                    cascades=1, requested=1)
+    require_match("sun raw recovery", sun_raw_recover, sun_on)
+
+    point_bad_attach, point_bad_attach_log = capture(
+        run, "point_bad_attach", with_volume_fog(point_pair_fixture()),
+        {**fog, "GX_T_SHADOW_BAD_POINT_ATTACH": "3:20:41"})
+    require_current("point bad attach", point_bad_attach_log, point=1,
+                    slots=2)
+    require_fog("point bad attach", point_bad_attach_log, tiles=1)
+    if ("POINT_SHADOW_BUILD:" not in point_bad_attach_log
+            or "slot=0" not in point_bad_attach_log
+            or "accepted=0" not in point_bad_attach_log):
+        raise RuntimeError("point bad attach: failed slot was published")
+    require_match("point bad attach prefix", point_bad_attach, pair_fail)
+    point_bad_attach_recover, point_bad_attach_recover_log = capture(
+        run, "point_bad_attach_recover",
+        with_volume_fog(point_pair_fixture()),
+        {**fog, "GX_T_SHADOW_BAD_POINT_ATTACH": "3:20:30"})
+    require_current("point bad attach recovery",
+                    point_bad_attach_recover_log, point=2, slots=3)
+    require_fog("point bad attach recovery",
+                point_bad_attach_recover_log, tiles=2)
+    require_match("point bad attach recovery", point_bad_attach_recover,
+                  pair_on)
+
+    cutout_pair_on, cutout_pair_on_log = capture(
+        run, "point_cutout_on", with_volume_fog(cutout_point_pair_fixture()),
+        fog)
+    require_current("point cutout on", cutout_pair_on_log, point=2, slots=3)
+    point_raw, point_raw_log = capture(
+        run, "point_cutout_raw_reject",
+        with_volume_fog(cutout_point_pair_fixture()),
+        {**fog, "GX_T_SHADOW_REJECT_POINT_RAW": "3:20:41"})
+    require_current("point cutout raw reject", point_raw_log, point=1,
+                    slots=2)
+    require_fog("point cutout raw reject", point_raw_log, tiles=1)
+    if ("POINT_SHADOW_BUILD:" not in point_raw_log
+            or "slot=0" not in point_raw_log
+            or "accepted=0" not in point_raw_log):
+        raise RuntimeError("point cutout raw reject: failed slot was published")
+    require_match("point cutout raw reject prefix", point_raw, pair_fail)
+    point_raw_recover, point_raw_recover_log = capture(
+        run, "point_cutout_raw_recover",
+        with_volume_fog(cutout_point_pair_fixture()),
+        {**fog, "GX_T_SHADOW_REJECT_POINT_RAW": "3:20:30"})
+    require_current("point cutout raw recovery", point_raw_recover_log,
+                    point=2, slots=3)
+    require_match("point cutout raw recovery", point_raw_recover,
+                  cutout_pair_on)
+
+    layered_env = {"GX_GL43_CONTEXT": "1", "GX_LAYERED_SHADOWS": "1"}
+    layered_on, layered_on_log = capture(
+        run, "point_layered_on",
+        with_volume_fog(layered_point_pair_fixture()),
+        {**fog, **layered_env})
+    if "LAYERED_SHADOWS: active" not in layered_on_log:
+        raise RuntimeError("layered point shadows did not activate")
+    require_current("point layered on", layered_on_log, point=2, slots=3)
+    require_fog("point layered on", layered_on_log, tiles=2)
+    layered_raw, layered_raw_log = capture(
+        run, "point_layered_raw_reject",
+        with_volume_fog(layered_point_pair_fixture()),
+        {**fog, **layered_env, "GX_T_SHADOW_REJECT_LAYERED_RAW": "0:20:41"})
+    require_current("point layered raw reject", layered_raw_log, point=1,
+                    slots=2)
+    require_fog("point layered raw reject", layered_raw_log, tiles=1)
+    if ("POINT_SHADOW_BUILD:" not in layered_raw_log
+            or "layered=1 accepted=0" not in layered_raw_log):
+        raise RuntimeError("layered raw reject: failed slot was published")
+    require_match("layered raw reject prefix", layered_raw, pair_fail)
+    layered_attach, layered_attach_log = capture(
+        run, "point_layered_bad_attach",
+        with_volume_fog(layered_point_pair_fixture()),
+        {**fog, **layered_env,
+         "GX_T_SHADOW_BAD_LAYERED_ATTACH": "0:20:41"})
+    require_current("point layered bad attach", layered_attach_log, point=1,
+                    slots=2)
+    require_match("layered bad attach prefix", layered_attach, layered_raw)
+    layered_recover, layered_recover_log = capture(
+        run, "point_layered_recover",
+        with_volume_fog(layered_point_pair_fixture()),
+        {**fog, **layered_env, "GX_T_SHADOW_REJECT_LAYERED_RAW": "0:20:30"})
+    require_current("point layered recovery", layered_recover_log, point=2,
+                    slots=3)
+    require_match("point layered recovery", layered_recover, layered_on)
 
     print("SHADOW_ADMISSION_CHECK: PASS "
           f"sun shadow={sun_count} px skip={delta(sun_skip, sun_off)[0]:.3f} "

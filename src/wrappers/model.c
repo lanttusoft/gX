@@ -1369,12 +1369,13 @@ gX_I0 gX_Mesh_Unload(gX_Mesh mesh) {
     raylib_Mesh_Unload(mesh);
 }
 
-gX_I0 gX_Mesh_Draw(gX_Mesh mesh, gX_Material material, gX_Matrix transform) {
+gX_I1 gX_Mesh_Draw(gX_Mesh mesh, gX_Material material, gX_Matrix transform) {
     //opencode: routing — check if the material's shader program is registered for raw draw.
     if (gX_GL_IsRawProgram((gX_U32)material.shader.id)) {
-        gX_Raw_Mesh_Draw(mesh);
+        return gX_Raw_Mesh_Draw(mesh);
     } else {
         raylib_Mesh_Draw(mesh, material, transform);
+        return 1;
     }
 }
 

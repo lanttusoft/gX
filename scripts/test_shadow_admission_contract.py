@@ -137,6 +137,61 @@ int main(void) {
         self.assertIn("hash = gfx_cube_hash_u32(hash, sunCurrent ? 1u : 0u);",
                       draw)
 
+    def test_checked_shadow_transactions_and_raw_rejections(self):
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        for token in ("GX_T_SHADOW_BAD_SUN_ATTACH",
+                      "GX_T_SHADOW_BAD_POINT_ATTACH",
+                      "GX_T_SHADOW_BAD_LAYERED_ATTACH",
+                      "GX_T_SHADOW_REJECT_SUN_RAW",
+                      "GX_T_SHADOW_REJECT_POINT_RAW",
+                      "GX_T_SHADOW_REJECT_LAYERED_RAW",
+                      "gfx_shadow_hook_match",
+                      "gfx_shadow_attach_layer",
+                      "gfx_shadow_attach_layered",
+                      "gfx_shadow_raw_rejects",
+                      "gfx_shadow_submissions_changed",
+                      "gX_RHI_FBO_AttachLayerChecked",
+                      "gX_RHI_FBO_AttachLayeredDepthChecked"):
+            self.assertIn(token, draw)
+        legacy = draw[draw.index("for (int face = 0; face < 6; face++)"):]
+        self.assertIn("gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);", legacy)
+        self.assertIn("gX_RHI_GetError() != gX_RHI_NO_ERROR", legacy)
+        self.assertIn("gfx_shadow_submissions_changed(rejects, rawRejects)",
+                      legacy)
+        layered = draw[draw.index("if (layered) {", draw.index(
+            "gX_RendererGFX_PointShadow_Draw")):]
+        self.assertIn("gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes",
+                      layered)
+        self.assertIn("gfx_shadow_submissions_changed(rejects, rawRejects)",
+                      layered)
+        shared = draw[draw.index("gX_RendererGFX_Draw_PointShadows"):]
+        self.assertIn("layeredClearOk", shared)
+        self.assertIn("gX_RHI_FBO_AttachLayeredDepthChecked", shared)
+        gl = (ROOT / "src/rhi/gl_draw.c").read_text()
+        self.assertIn("gX_I1 gX_Raw_Mesh_DrawInstanced", gl)
+        instanced = gl[gl.index("gX_I1 gX_Raw_Mesh_DrawInstanced"):]
+        self.assertIn("g_rawDrawRejects++;", instanced)
+        self.assertIn("return 0;", instanced)
+        self.assertIn("return 1;", instanced)
+        fbo = (ROOT / "src/rhi/rhi_fbo.c").read_text()
+        self.assertIn("gX_RHI_FBO_AttachLayerChecked", fbo)
+        self.assertIn("gX_RHI_FBO_AttachLayeredDepthChecked", fbo)
+        model = (ROOT / "src/renderer/gfx/model.c").read_text()
+        self.assertIn("gX_I1 gX_RendererGFX_Model_PointShadow_DrawMeshes", model)
+        self.assertIn("gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes", model)
+        wrapper = (ROOT / "src/wrappers/model.c").read_text()
+        self.assertIn("gX_I1 gX_Mesh_Draw", wrapper)
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in ("GX_T_SHADOW_BAD_SUN_ATTACH",
+                      "GX_T_SHADOW_BAD_POINT_ATTACH",
+                      "GX_T_SHADOW_BAD_LAYERED_ATTACH",
+                      "GX_T_SHADOW_REJECT_SUN_RAW",
+                      "GX_T_SHADOW_REJECT_POINT_RAW",
+                      "GX_T_SHADOW_REJECT_LAYERED_RAW",
+                      "cutout_point_pair_fixture",
+                      "layered_point_pair_fixture"):
+            self.assertIn(token, gate)
+
     def test_fixtures_keep_shadow_state_isolated(self):
         sun = check.fixture(False, True, 1)
         self.assertTrue(sun["state"]["ENABLE_SHADOWS"])
@@ -146,6 +201,11 @@ int main(void) {
         self.assertFalse(point["state"]["ENABLE_SHADOWS"])
         self.assertTrue(point["state"]["ENABLE_POINT_SHADOWS"])
         self.assertTrue(point["lights"][0]["castShadows"])
+        cutout = check.cutout_point_pair_fixture()
+        self.assertTrue(cutout["models"][1]["params"]["enableAlphaTest"])
+        layered = check.layered_point_pair_fixture()
+        self.assertTrue(layered["state"]["ENABLE_LAYERED_SHADOWS"])
+        self.assertEqual(len(layered["lights"]), 2)
 
 
 if __name__ == "__main__":

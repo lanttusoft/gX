@@ -136,6 +136,12 @@ gX_I0 gX_RHI_FBO_AttachLayer(gX_U32 texId, gX_I32 attachment, gX_I32 level, gX_I
 //   shadows: one pass writes six faces through gl_Layer).
 gX_I0 gX_RHI_FBO_AttachLayeredDepth(gX_U32 texId);
 
+//ai: GX-I215 F05 — checked attachment variants drain stale errors, perform
+//   the depth attachment and report whether the GL call succeeded.
+gX_I1 gX_RHI_FBO_AttachLayerChecked(gX_U32 texId, gX_I32 attachment,
+    gX_I32 level, gX_I32 layer);
+gX_I1 gX_RHI_FBO_AttachLayeredDepthChecked(gX_U32 texId);
+
 // Attach a 2D texture to a color attachment slot of the currently bound FBO.
 //   attachment = gX_RHI_COLOR_ATTACHMENT0..gX_RHI_COLOR_ATTACHMENTn, or gX_RHI_DEPTH_ATTACHMENT.
 gX_I0 gX_RHI_FBO_AttachTexture(gX_U32 texId, gX_I32 attachment, gX_I32 target);
