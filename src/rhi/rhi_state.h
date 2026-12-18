@@ -67,6 +67,15 @@ gX_I0 gX_RHI_FrontFace(gX_U32 mode);
 // Set blend equation for RGB and alpha separately — wraps glBlendEquationSeparate.
 gX_I0 gX_RHI_Blend_Equation_Separate(gX_U32 modeRGB, gX_U32 modeAlpha);
 
+//ai: GX-I215 F09 — save/restore blend enable, four factors and separate equations.
+typedef struct gX_RHI_BlendState {
+    gX_I1 enabled;
+    gX_U32 srcRGB, dstRGB, srcAlpha, dstAlpha;
+    gX_U32 equationRGB, equationAlpha;
+} gX_RHI_BlendState;
+gX_I0 gX_RHI_Blend_Save(gX_RHI_BlendState *state);
+gX_I0 gX_RHI_Blend_Restore(const gX_RHI_BlendState *state);
+
 // Set color mask — wraps glColorMask.
 gX_I0 gX_RHI_Color_Mask(gX_I1 r, gX_I1 g, gX_I1 b, gX_I1 a);
 

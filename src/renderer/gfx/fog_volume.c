@@ -722,11 +722,8 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
     //    alpha because it carries the per-pixel SSR roughness.
     if (genOk) {
     {
-        gX_I1 previousBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
-        gX_I32 previousSrc = 0, previousDst = 0, previousEq = 0;
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &previousSrc);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &previousDst);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &previousEq);
+        gX_RHI_BlendState previousBlendState;
+        gX_RHI_Blend_Save(&previousBlendState);
         gX_RHI_Enable(gX_RHI_BLEND);
         gX_RHI_Blend_Equation(gX_RHI_FUNC_ADD);
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE,
@@ -742,10 +739,7 @@ gX_I0 gX_RendererGFX_FogVolume_Draw(gX_RendererGFX *gfx)
                 });
             gX_Batch_Flush();
         gX_Drawing_EndTexture();
-        gX_RHI_Blend_Equation((gX_U32)previousEq);
-        gX_RHI_Blend_Func_Separate((gX_U32)previousSrc, (gX_U32)previousDst,
-            (gX_U32)previousSrc, (gX_U32)previousDst);
-        if (!previousBlend) gX_RHI_Disable(gX_RHI_BLEND);
+        gX_RHI_Blend_Restore(&previousBlendState);
     }
     gfx->fogVolume.genFrame = maindata.frameCount;
     gfx->fogVolume.genWriter = 1;
@@ -1101,11 +1095,8 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
     //   (same ONE/ONE recipe as FogVolume_Draw's composite)
     if (genOk) {
     gX_Drawing_BeginTexture(gfx->reflection.planar.wrapper.rt);
-        gX_I1 prevBlendFog = gX_RHI_IsEnabled(gX_RHI_BLEND);
-        gX_I32 prevBlendSrc, prevBlendDst, prevBlendEq;
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_SRC_RGB, &prevBlendSrc);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_DST_RGB, &prevBlendDst);
-        gX_RHI_GetIntegerv(gX_RHI_BLEND_EQUATION_RGB, &prevBlendEq);
+        gX_RHI_BlendState prevBlendFog;
+        gX_RHI_Blend_Save(&prevBlendFog);
         gX_RHI_Enable(gX_RHI_BLEND);
         gX_RHI_Blend_Equation(gX_RHI_FUNC_ADD);
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE, gX_RHI_ONE);
@@ -1115,9 +1106,7 @@ gX_I0 gX_RendererGFX_FogVolume_PlanarFog(gX_RendererGFX *gfx, gX_F32v3 camPos,
             .scale = {1, 1}
         });
         gX_Batch_Flush();
-        gX_RHI_Blend_Equation((gX_U32)prevBlendEq);
-        gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrc, (gX_U32)prevBlendDst);
-        if (!prevBlendFog) gX_RHI_Disable(gX_RHI_BLEND);
+        gX_RHI_Blend_Restore(&prevBlendFog);
     gX_Drawing_EndTexture();
     gfx->fogVolume.genFrame = maindata.frameCount;
     gfx->fogVolume.genWriter = 2;

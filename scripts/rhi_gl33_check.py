@@ -109,6 +109,8 @@ def main():
             raise RuntimeError("typed NaN injection witness missing")
         if "RHI_GL33_CHECK: PASS" not in log:
             raise RuntimeError("fixture did not report PASS")
+        if "BLEND_STATE_ROUNDTRIP: PASS inclusive cache-hit" not in log:
+            raise RuntimeError("blend snapshot round-trip witness missing")
         print("RHI_GL33_CHECK: PASS 2D/array sampler state "
               "vao/texture-unit/sampler blend-equation scissor split-fbo "
               "nested-pop formatted-rt-unload format-labels mutable-mip-storage "

@@ -109,6 +109,8 @@ def hiz_case(run, width, height, scratch=None, feedback=False,
         "GX_T_SSRENV": "0",
         "GX_T_SSR_ENV_TRACE": "1",
         "GX_HIZ_ISOLATE_TRACE": "1",
+        "GX_T_BLEND_INHERIT": "1",
+        "GX_T_BLEND_TRACE": "1",
         "GX_HIZ_DUMP": str(dump),
         **({} if scratch is None
            else {"GX_SSR_HIZ_SCRATCH": "1" if scratch else "0"}),
@@ -123,6 +125,21 @@ def hiz_case(run, width, height, scratch=None, feedback=False,
             or "hasEnv=0 dummy=1" not in log):
         raise RuntimeError(
             f"Hi-Z {width}x{height}: no-env dummy cube bind missing")
+    trace = [line for line in log.splitlines()
+             if "BLEND_TRACE: label=ssr " in line]
+    if not trace:
+        raise RuntimeError(f"Hi-Z {width}x{height}: no SSR blend restore trace")
+    fields = {}
+    for token in trace[-1].split("BLEND_TRACE:", 1)[1].split():
+        if "=" in token:
+            key, value = token.split("=", 1)
+            fields[key] = value
+    expected = {"label": "ssr", "enabled": "1", "src": "770", "dst": "1",
+                "srcA": "771", "dstA": "0", "eq": "32778", "eqA": "32779"}
+    if fields != expected:
+        raise RuntimeError(
+            f"Hi-Z {width}x{height}: SSR blend restore diverged "
+            f"{fields} expected {expected}")
     if not dump.is_file():
         raise RuntimeError(f"Hi-Z {width}x{height}: dump missing")
     images = parse_hiz(dump)

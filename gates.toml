@@ -1587,8 +1587,8 @@ args = []
 tier = ["quick"]
 group = "render"
 cache = "content"
-inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/renderer/gfx/draw.c", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
-description = "known-alpha transparency over-composite, ordering and transformed AABB sort gate."
+inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
+description = "known-alpha transparency over-composite, ordering, transformed AABB sort and asymmetric inherited blend-state restore gate."
 
 #ai: deterministic generated height/normal fixtures and regeneration contract.
 [gate.material-fixtures]
@@ -1883,8 +1883,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/rhi_gl33_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_gl33/main.c", "src/rhi/gl_state.c", "src/rhi/gl_state.h", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "src/rhi/rhi_fbo.c", "src/rhi/rhi_fbo.h", "src/rhi/rhi_debug.c", "src/rhi/rhi_debug.h", "src/renderer/gfx/shader.c", "src/wrappers/texture.c"]
-description = "A strict GL 3.3 context keeps one object through anisotropic/trilinear/point, filters a 2D array by target, and restores blend equation, factors, scissor box, split FBOs, VAO, per-target texture bindings and sampler."
+inputs = ["scripts/rhi_gl33_check.py", "scripts/test_rhi_boundary_contract.py", "scripts/fixtures/rhi_gl33/main.c", "src/rhi/gl_state.c", "src/rhi/gl_state.h", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/rhi/rhi_tex.c", "src/rhi/rhi_tex.h", "src/rhi/rhi_fbo.c", "src/rhi/rhi_fbo.h", "src/rhi/rhi_debug.c", "src/rhi/rhi_debug.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/bloom.c", "src/renderer/gfx/diffraction.c", "src/renderer/gfx/lensflare.c", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/godray.c", "src/wrappers/texture.c"]
+description = "A strict GL 3.3 context keeps one object through anisotropic/trilinear/point, filters a 2D array by target, restores blend equation, factors, scissor box, split FBOs, VAO, per-target texture bindings and sampler, and round-trips the shared asymmetric blend snapshot including its factor cache-hit path."
 
 #ai: GX-I171 — GL 4.3 compute-dispatch SSBO/image ownership preflight.
 [gate.rhi-compute]

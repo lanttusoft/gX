@@ -325,6 +325,75 @@ static void test_state_roundtrip(void)
     gX_RHI_Tex_Delete(array);
 }
 
+//ai: GX-I215 F09 — a shared blend snapshot must preserve asymmetric RGB/alpha
+//   factors and separate equations including a factor-cache hit.
+static void check_blend_snapshot(const char *label, gX_U32 srcRGB, gX_U32 dstRGB,
+    gX_U32 srcA, gX_U32 dstA, gX_U32 eqRGB, gX_U32 eqA, gX_I1 enabled)
+{
+    GLint factors[4] = {0, 0, 0, 0};
+    GLint equations[2] = {0, 0};
+    glGetIntegerv(GL_BLEND_SRC_RGB, &factors[0]);
+    glGetIntegerv(GL_BLEND_DST_RGB, &factors[1]);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &factors[2]);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &factors[3]);
+    glGetIntegerv(GL_BLEND_EQUATION_RGB, &equations[0]);
+    glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &equations[1]);
+    EXPECT((gX_U32)factors[0] == srcRGB && (gX_U32)factors[1] == dstRGB
+        && (gX_U32)factors[2] == srcA && (gX_U32)factors[3] == dstA,
+        "%s factors=%d/%d/%d/%d want %u/%u/%u/%u", label,
+        factors[0], factors[1], factors[2], factors[3],
+        srcRGB, dstRGB, srcA, dstA);
+    EXPECT((gX_U32)equations[0] == eqRGB && (gX_U32)equations[1] == eqA,
+        "%s equations=0x%x/0x%x want 0x%x/0x%x", label,
+        equations[0], equations[1], eqRGB, eqA);
+    EXPECT((glIsEnabled(GL_BLEND) == GL_TRUE) == (enabled != 0),
+        "%s enabled mismatch", label);
+}
+
+static void test_blend_state_snapshot(void)
+{
+    gX_RHI_Enable(gX_RHI_BLEND);
+    gX_RHI_Blend_Func_Separate(GL_SRC_ALPHA, GL_ONE,
+        GL_ONE_MINUS_SRC_ALPHA, GL_ZERO);
+    gX_RHI_Blend_Equation_Separate(GL_FUNC_SUBTRACT,
+        GL_FUNC_REVERSE_SUBTRACT);
+    gX_RHI_BlendState saved = {0};
+    gX_RHI_Blend_Save(&saved);
+    EXPECT(saved.enabled == 1 && saved.srcRGB == GL_SRC_ALPHA
+        && saved.dstRGB == GL_ONE && saved.srcAlpha == GL_ONE_MINUS_SRC_ALPHA
+        && saved.dstAlpha == GL_ZERO && saved.equationRGB == GL_FUNC_SUBTRACT
+        && saved.equationAlpha == GL_FUNC_REVERSE_SUBTRACT,
+        "snapshot fields did not capture asymmetric blend state");
+    gX_RHI_Blend_Func_Separate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
+    gX_RHI_Blend_Func_Separate(GL_SRC_ALPHA, GL_ONE,
+        GL_ONE_MINUS_SRC_ALPHA, GL_ZERO);
+    gX_RHI_Disable(gX_RHI_BLEND);
+    gX_RHI_Blend_Restore(&saved);
+    check_blend_snapshot("enabled-cache", GL_SRC_ALPHA, GL_ONE,
+        GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_FUNC_SUBTRACT,
+        GL_FUNC_REVERSE_SUBTRACT, 1);
+
+    gX_RHI_Disable(gX_RHI_BLEND);
+    gX_RHI_Blend_Func_Separate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
+    gX_RHI_Blend_Equation_Separate(GL_FUNC_SUBTRACT,
+        GL_FUNC_REVERSE_SUBTRACT);
+    gX_RHI_BlendState disabled = {0};
+    gX_RHI_Blend_Save(&disabled);
+    gX_RHI_Enable(gX_RHI_BLEND);
+    gX_RHI_Blend_Func_Separate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+        GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gX_RHI_Blend_Equation_Separate(GL_FUNC_ADD, GL_FUNC_ADD);
+    gX_RHI_Blend_Restore(&disabled);
+    check_blend_snapshot("disabled", GL_ONE, GL_ZERO, GL_ZERO, GL_ONE,
+        GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT, 0);
+    EXPECT(glGetError() == GL_NO_ERROR,
+        "blend snapshot round-trip raised GL error");
+    printf("BLEND_STATE_ROUNDTRIP: PASS inclusive cache-hit\n");
+    gX_RHI_Disable(gX_RHI_BLEND);
+    gX_RHI_Blend_Func_Separate(GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
+    gX_RHI_Blend_Equation_Separate(GL_FUNC_ADD, GL_FUNC_ADD);
+}
+
 static void test_formatted_rt_unload(void)
 {
     gX_U32 guardColor = gX_RHI_Tex_Create2D_Immutable(32, 32,
@@ -1090,6 +1159,7 @@ int main(void)
 
     test_sampler_transitions(caps->maxAnisotropy);
     test_state_roundtrip();
+    test_blend_state_snapshot();
     test_formatted_rt_unload();
     test_formatted_rt_format_labels();
     test_mutable_mip_storage();

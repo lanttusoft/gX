@@ -157,7 +157,9 @@ class OpticalHdrContract(unittest.TestCase):
         end = self.bloom.index("gfx->common.hdrComposeTarget", start)
         compose = self.bloom[start:end]
         self.assertIn("GX_T_BLOOM_COMPOSE_ADD", compose)
-        self.assertIn("composePrevBlend", compose)
+        self.assertIn("gX_RHI_BlendState composePrev", compose)
+        self.assertIn("gX_RHI_Blend_Save(&composePrev)", compose)
+        self.assertIn("gX_RHI_Blend_Restore(&composePrev)", compose)
         self.assertIn("gX_RHI_Disable(gX_RHI_BLEND);", compose)
         for name, source in (("diffraction", self.diffraction),
                              ("godray", self.godray),

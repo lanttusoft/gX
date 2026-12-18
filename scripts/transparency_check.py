@@ -154,6 +154,39 @@ def check_sort_controls(run):
     (Path(run) / "sort_report.json").write_text(json.dumps(metrics, indent=2) + "\n")
 
 
+def blend_trace_capture(label):
+    directory = OUT / "blend_trace"
+    directory.mkdir(parents=True, exist_ok=True)
+    env = audit.scene_env({
+        "GX_SKIP_TESTS": "1",
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_T_BLEND_INHERIT": "1",
+        "GX_T_BLEND_TRACE": "1",
+    }, clean=True)
+    result = audit.run_scene(
+        "--transparency-lab", env, width=WIDTH, height=HEIGHT, frames=20,
+        fps=60, shot_frame=FRAME, screenshot_dir=directory, timeout=180,
+        check=True)
+    log = audit.strip_ansi(result.stdout or "")
+    lines = [line for line in log.splitlines()
+             if "BLEND_TRACE: label=" + label + " " in line]
+    if not lines:
+        raise RuntimeError(f"no {label} blend restore trace")
+    fields = {}
+    for token in lines[-1].split("BLEND_TRACE:", 1)[1].split():
+        if "=" not in token:
+            continue
+        key, value = token.split("=", 1)
+        fields[key] = value
+    expected = {"label": label, "enabled": "1", "src": "770", "dst": "1",
+                "srcA": "771", "dstA": "0", "eq": "32778", "eqA": "32779"}
+    if fields != expected:
+        raise RuntimeError(
+            f"{label} blend restore diverged: {fields} expected {expected}")
+    return fields
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="gx-transparency-", dir="/tmp/opencode") as run:
@@ -162,6 +195,7 @@ def main():
         both = capture("both", {})
         swap = capture("swap", {"GX_T_TRANSPARENCY_SWAP": "1"})
         check_sort_controls(run)
+        blend_trace_capture("transparent")
     front_c = center_rgb(front)
     back_c = center_rgb(back)
     both_c = center_rgb(both)
