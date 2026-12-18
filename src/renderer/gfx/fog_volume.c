@@ -302,7 +302,8 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
                 && gX_RendererGFX_Shadow_FrameCurrent(
                     gfx->shadowState.pointFrame[li], frame)
                 && failHeap != (gX_I32)li && failHeap != -1
-                && ((gX_I32)li * 6 + 5) < ((gX_I32)gX_GFX_MAX_POINT_SHADOW_LIGHTS * 6)) ? 1 : 0;
+                && gX_RendererGFX_PointShadow_SlotAdmit(li)
+                && li < gfx->common.pointShadowMaxLights) ? 1 : 0;
             if (has && slots < GX_FOGVOL_MAX_PT_SHADOW)
             {
                 gfx->fogVolume.ptShadowTiles[n * 4 + 0] = (gX_F32)slots / (gX_F32)GX_FOGVOL_MAX_PT_SHADOW;

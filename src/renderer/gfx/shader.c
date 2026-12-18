@@ -1172,18 +1172,24 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
         //   would reject the draw ("program texture usage" — black scene).
         //   farPlanes stay gated (0 = no sampling), so it's inert when off.
         if (shader->locations.pointShadowMapsLoc >= 0) {
+            if (!gfx->common.pointShadowCapCached)
+                gX_RendererGFX_PointShadow_CacheLimits(gfx);
             gX_U32 arrayId = gfx->common.pointShadowArray;
             if (arrayId == 0) {
                 //opencode: Phase 1b — lazy point-shadow storage: the full
-                //   384-layer array (~400 MB) is created only for a real
-                //   shadow-casting point light (same predicate as
-                //   Light_Update); otherwise a tiny placeholder keeps the
-                //   sampler valid (farPlanes stay 0 → never sampled).
+                //   array is created only for a real admitted shadow-casting
+                //   point light (same predicate as Light_Update); otherwise a
+                //   tiny placeholder keeps the sampler valid.
                 gX_I1 needArray = 0;
                 GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, pl) {
                     //opencode: no break — GX_HEAP_FOREACH break only skips
                     //   to the next entry; the flag guards instead.
-                    if (!needArray && pl->castShadows && !pl->sun) needArray = 1;
+                    if (!needArray && pl->castShadows && !pl->sun) {
+                        gX_U32 slot = (gX_U32)(pl - lightPtrs);
+                        if (gX_RendererGFX_PointShadow_SlotAdmit(slot)
+                            && slot < gfx->common.pointShadowMaxLights)
+                            needArray = 1;
+                    }
                 }
                 if (needArray) gX_RendererGFX_PointShadow_InitArray(gfx);
                 else gX_RendererGFX_PointShadow_InitPlaceholder(gfx);
@@ -1205,6 +1211,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
                 li < gfx->lights.amount &&
                 gfx->lights.meta[li].USED &&
                 gX_RendererGFX_PointShadow_SlotAdmit(li) &&
+                li < gfx->common.pointShadowMaxLights &&
                 gX_RendererGFX_Shadow_FrameCurrent(
                     gfx->shadowState.pointFrame[li], shadowFrame) &&
                 lightPtrs[li].castShadows &&
@@ -1603,6 +1610,7 @@ static gX_I0 gX_RendererGFX_Shader_SetValues(gX_RendererGFX_Shader *shader, gX_R
             d[20] = 0.0f;
             if (gfx->state.ENABLE_POINT_SHADOWS &&
                 gX_RendererGFX_PointShadow_SlotAdmit(slot) &&
+                slot < gfx->common.pointShadowMaxLights &&
                 gX_RendererGFX_Shadow_FrameCurrent(
                     gfx->shadowState.pointFrame[slot], shadowFrame) &&
                 light->castShadows && light->hasShadowDepth)

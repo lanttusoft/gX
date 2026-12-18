@@ -42,6 +42,7 @@
 #include <math.h>
 #include "../../rhi/rhi_fbo.h"
 #include "../../rhi/rhi.h"
+#include "../../rhi/rhi_caps.h"
 #include "../../rhi/rhi_tex.h"
 
 gX_I32 gX_RendererGFX_Light_Init(gX_RendererGFX_Light *light) {
@@ -185,14 +186,78 @@ gX_I0 gX_RendererGFX_Light_Orbit_Update(gX_RendererGFX_Light *light,
 //   texture (6 layers per shadow light) replaces the per-light depth cubemaps.
 //   The array is created once (gX_RendererGFX_PointShadow_InitArray); lights
 //   reference it via shadowFboID/shadowDepth.
-//opencode: Phase 1b — lazy storage: the full 384-layer array (~400 MB) is
-//   created only for a real shadow-casting point light (see the demand scan
-//   in shader.c + Light_Update below). Otherwise a tiny 1-layer placeholder
-//   keeps the sampler valid (farPlanes stay 0 → never sampled).
+//opencode: Phase 1b — lazy storage: the full array is created only for a real
+//   shadow-casting point light (see the demand scan in shader.c + Light_Update
+//   below). Otherwise a tiny 1-layer placeholder keeps the sampler valid
+//   (farPlanes stay 0 → never sampled).
+//ai: GX-I235 — array-depth admission and lifecycle evidence. Candidate storage
+//    is fully validated before the placeholder is retired; failed attempts keep
+//    the placeholder usable and allow a later retry.
+static gX_U32 PointShadow_MaxLayers(void)
+{
+    gX_U32 layers = 0;
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (caps && caps->maxArrayTextureLayers > 0)
+        layers = (gX_U32)caps->maxArrayTextureLayers;
+    else
+        layers = (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS * 6u;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_POINT_SHADOW_MAX_LAYERS");
+    if (hook && hook[0])
+    {
+        gX_I32 value = atoi((const char *)hook);
+        if (value >= 0) layers = (gX_U32)value;
+    }
+#endif
+    return layers;
+}
+
+gX_I0 gX_RendererGFX_PointShadow_CacheLimits(gX_RendererGFX *gfx)
+{
+    if (!gfx) return;
+    gX_U32 maxLayers = PointShadow_MaxLayers();
+    gX_U32 maxLights = gX_RendererGFX_PointShadow_AdmitLights(maxLayers);
+    if (gfx->common.pointShadowCapCached
+        && gfx->common.pointShadowMaxLayers == maxLayers
+        && gfx->common.pointShadowMaxLights == maxLights)
+        return;
+    gfx->common.pointShadowMaxLayers = maxLayers;
+    gfx->common.pointShadowMaxLights = maxLights;
+    gfx->common.pointShadowCapCached = 1;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "POINT_SHADOW_LIMIT: max_layers=%u admitted_lights=%u engine_lights=%u",
+        maxLayers, maxLights, (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS);
+}
+
+#ifndef GX_LEAN_RELEASE
+static gX_I1 PointShadow_TakeHookOnce(const gX_I8 *name, gX_I1 *used)
+{
+    if (*used) return 0;
+    const gX_I8 *value = getenv(name);
+    if (!value || !value[0] || value[0] == '0') return 0;
+    *used = 1;
+    return 1;
+}
+
+static gX_I1 PointShadow_HookEnabled(const gX_I8 *name)
+{
+    const gX_I8 *value = getenv(name);
+    return value && value[0] && value[0] != '0';
+}
+#endif
+
 gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
     if (gfx->common.pointShadowInited) return;
+    if (!gfx->common.pointShadowCapCached)
+        gX_RendererGFX_PointShadow_CacheLimits(gfx);
     gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "point_shadow_placeholder");
-    gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1, gX_RHI_DEPTH_COMPONENT24, 8, 8, 1);
+    if (tex == 0 || gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1,
+            gX_RHI_DEPTH_COMPONENT24, 8, 8, 1) != 0) {
+        if (tex > 0) gX_RHI_Tex_Delete(tex);
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "POINT_SHADOW: placeholder allocation failed");
+        return;
+    }
     gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
     gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
     gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
@@ -203,50 +268,111 @@ gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
     gfx->common.pointShadowSize = 8;
     gfx->common.pointShadowInited = true;
     gfx->common.pointShadowPlaceholder = true;
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "point shadow placeholder created: 8x8 layers=1 tex=%u", tex);
 }
+
 gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
     if (gfx->common.pointShadowInited && !gfx->common.pointShadowPlaceholder) return;
-    if (gfx->common.pointShadowInited && gfx->common.pointShadowPlaceholder) {
-        gX_RHI_Tex_Delete(gfx->common.pointShadowArray);
-        gfx->common.pointShadowArray = 0;
-        gfx->common.pointShadowPlaceholder = false;
-    }
-    gX_U32 size = gX_GFX_POINT_SHADOW_ARRAY_SIZE;
-    gX_U32 layers = (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS * 6u;
-    gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "point_shadow_array");
-    gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1, gX_RHI_DEPTH_COMPONENT24, size, size, layers);
-    gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
-    gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
-    gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
-    gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
-    gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
-    gX_U32 fbo = 0;
-    gX_RHI_FBO_Gen(1, &fbo);
-    gX_RHI_BindFBO(fbo);
-    gX_RHI_FBO_AttachLayer(tex, gX_RHI_DEPTH_ATTACHMENT, 0, 0);
-    gX_RHI_DrawBuffer(gX_RHI_NONE);
-    gX_RHI_ReadBuffer(gX_RHI_NONE);
-    if (!gX_RHI_FBO_IsComplete()) {
-        gX_TraceLog_GFX(gX_LOG_ERROR, "point shadow array FBO incomplete");
-        gX_RHI_FBO_Delete(fbo);
-        gX_RHI_Tex_Delete(tex);
-        gX_RHI_UnbindFBO();
-        gX_RHI_DrawBuffer(gX_RHI_BACK);
+    if (!gfx->common.pointShadowCapCached)
+        gX_RendererGFX_PointShadow_CacheLimits(gfx);
+    gX_U32 maxLights = gfx->common.pointShadowMaxLights;
+    if (maxLights == 0) {
+        if (!gfx->common.pointShadowInited)
+            gX_RendererGFX_PointShadow_InitPlaceholder(gfx);
         return;
     }
-    gX_RHI_UnbindFBO();
-    gX_RHI_DrawBuffer(gX_RHI_BACK);
+#ifndef GX_LEAN_RELEASE
+    if (PointShadow_HookEnabled("GX_T_POINT_SHADOW_PLACEHOLDER_FIRST")
+        && !gfx->common.pointShadowInited)
+        gX_RendererGFX_PointShadow_InitPlaceholder(gfx);
+#endif
+    gX_I1 hadPlaceholder = gfx->common.pointShadowInited
+        && gfx->common.pointShadowPlaceholder;
+    gX_U32 size = gX_GFX_POINT_SHADOW_ARRAY_SIZE;
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (caps && caps->maxTextureSize > 0
+        && (gX_U32)caps->maxTextureSize < size)
+        size = (gX_U32)caps->maxTextureSize;
+    if (size == 0) size = 1;
+    gX_U32 layers = maxLights * 6u;
+    gX_U32 tex = 0;
+    gX_U32 fbo = 0;
+    gX_I1 storageFailed = 0;
+    gX_I1 fboFailed = 0;
+#ifndef GX_LEAN_RELEASE
+    static gX_I1 storageHookUsed = 0;
+    static gX_I1 fboHookUsed = 0;
+    if (PointShadow_TakeHookOnce("GX_T_POINT_SHADOW_STORAGE_FAIL_ONCE",
+            &storageHookUsed))
+        storageFailed = 1;
+#endif
+    if (!storageFailed) {
+        tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "point_shadow_array");
+        if (tex == 0) storageFailed = 1;
+    }
+    if (!storageFailed) {
+        if (gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1,
+                gX_RHI_DEPTH_COMPONENT24, size, size, layers) != 0)
+            storageFailed = 1;
+    }
+    if (!storageFailed) {
+        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
+        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_EDGE);
+        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_EDGE);
+        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D_ARRAY, gX_RHI_TEXTURE_COMPARE_MODE, gX_RHI_NONE);
+        if (gX_RHI_FBO_Gen(1, &fbo) != 0 || fbo == 0)
+            fboFailed = 1;
+    }
+    if (!storageFailed && !fboFailed) {
+        gX_RHI_BindFBO(fbo);
+        gX_RHI_FBO_AttachLayer(tex, gX_RHI_DEPTH_ATTACHMENT, 0, 0);
+        gX_RHI_DrawBuffer(gX_RHI_NONE);
+        gX_RHI_ReadBuffer(gX_RHI_NONE);
+        gX_I1 complete = gX_RHI_FBO_IsComplete();
+#ifndef GX_LEAN_RELEASE
+        if (complete && PointShadow_TakeHookOnce(
+                "GX_T_POINT_SHADOW_FBO_FAIL_ONCE", &fboHookUsed))
+            complete = 0;
+#endif
+        gX_RHI_UnbindFBO();
+        gX_RHI_DrawBuffer(gX_RHI_BACK);
+        if (!complete) fboFailed = 1;
+    }
+    if (storageFailed || fboFailed) {
+        if (fbo > 0) gX_RHI_FBO_Delete(fbo);
+        if (tex > 0) gX_RHI_Tex_Delete(tex);
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "POINT_SHADOW: candidate rejected reason=%s layers=%u size=%u "
+            "keeping=%s",
+            storageFailed ? "storage" : "fbo", layers, size,
+            hadPlaceholder ? "placeholder" : "none");
+        return;
+    }
+    if (hadPlaceholder && gfx->common.pointShadowArray > 0)
+        gX_RHI_Tex_Delete(gfx->common.pointShadowArray);
     gfx->common.pointShadowArray = tex;
     gfx->common.pointShadowFbo = fbo;
     gfx->common.pointShadowSize = (gX_I32)size;
     gfx->common.pointShadowInited = true;
     gfx->common.pointShadowPlaceholder = false;
-    gX_TraceLog_GFX(gX_LOG_NOTICE, "point shadow array created: %dx%d layers=%u tex=%u fbo=%u", size, size, layers, tex, fbo);
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "point shadow array created: %dx%d layers=%u tex=%u fbo=%u "
+        "admitted_lights=%u max_layers=%u",
+        size, size, layers, tex, fbo, maxLights,
+        gfx->common.pointShadowMaxLayers);
 }
 
 //opencode: attach a shadow light to the shared array (no per-light FBO/cubemap)
 static gX_I0 gX_AttachPointShadowToArray(gX_RendererGFX *gfx, gX_RendererGFX_Light *light) {
-    if (!gfx->common.pointShadowInited) return;
+    if (!gfx->common.pointShadowInited || gfx->common.pointShadowPlaceholder
+        || gfx->common.pointShadowFbo == 0) {
+        light->shadowFboID = 0;
+        light->shadowDepth = (gX_Texture){0};
+        light->shadowSize = 0;
+        return;
+    }
     light->shadowFboID = gfx->common.pointShadowFbo;
     light->shadowDepth.id = gfx->common.pointShadowArray;
     light->shadowDepth.width = gfx->common.pointShadowSize;
@@ -329,10 +455,32 @@ gX_I0 gX_RendererGFX_Light_Update(gX_RendererGFX *gfx, gX_RendererGFX_Light *lig
     //   renderer-wide 2D array texture (created on demand); the light only
     //   owns its 6 face view matrices
     if (light->castShadows && !light->sun) {
-        if (!gfx->common.pointShadowInited || gfx->common.pointShadowPlaceholder) {
-            gX_RendererGFX_PointShadow_InitArray(gfx);
+        if (!gfx->common.pointShadowCapCached)
+            gX_RendererGFX_PointShadow_CacheLimits(gfx);
+        gX_U32 slot = 0;
+        if (gfx->lights.data) {
+            const gX_U8 *base = (const gX_U8 *)gfx->lights.data;
+            const gX_U8 *ptr = (const gX_U8 *)light;
+            if (ptr >= base) slot = (gX_U32)((ptr - base) / sizeof(*light));
         }
-        gX_AttachPointShadowToArray(gfx, light);
+        gX_I1 wanted = gX_RendererGFX_PointShadow_SlotAdmit(slot)
+            && slot < gfx->common.pointShadowMaxLights;
+        if (wanted) {
+            if (!gfx->common.pointShadowInited || gfx->common.pointShadowPlaceholder) {
+                gX_RendererGFX_PointShadow_InitArray(gfx);
+            }
+        }
+        gX_I1 admitted = wanted
+            && gfx->common.pointShadowInited
+            && !gfx->common.pointShadowPlaceholder
+            && gfx->common.pointShadowFbo > 0;
+        if (admitted)
+            gX_AttachPointShadowToArray(gfx, light);
+        else {
+            light->shadowFboID = 0;
+            light->shadowDepth = (gX_Texture){0};
+            light->shadowSize = 0;
+        }
         gX_ComputePointShadowMatrices(light);
     }
 }

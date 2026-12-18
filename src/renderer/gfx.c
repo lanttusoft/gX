@@ -190,6 +190,7 @@ gX_I32 gX_RendererGFX_Load(gX_RendererGFX *gfx) {
     gX_GL_Detect();
     
     gX_RendererGFX_Load_SetDefaults(gfx);
+    gX_RendererGFX_PointShadow_CacheLimits(gfx);
     memset(&gfx->shadowState, 0, sizeof(gfx->shadowState));
     gfx->common.sceneCopyFrame = 0;
     gfx->common.sceneCopyTarget = gX_GFX_SCENE_COPY_NONE;

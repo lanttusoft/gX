@@ -60,6 +60,7 @@ typedef struct gX_RHI_Caps {
     gX_I32 shaderModel;            // highest GLSL version as int (330, 400, 430; 0 = none)
     gX_I32 maxTextureUnits;        // GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS
     gX_I32 maxTextureSize;         // GL_MAX_TEXTURE_SIZE (largest square dimension)
+    gX_I32 maxArrayTextureLayers;  // GL_MAX_ARRAY_TEXTURE_LAYERS (2D array depth)
     gX_I32 maxUniformComponents;   // GL_MAX_VERTEX_UNIFORM_COMPONENTS
     gX_I32 maxColorAttachments;    // GL_MAX_COLOR_ATTACHMENTS
     gX_F32 maxAnisotropy;          // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT (<=1 = unsupported)

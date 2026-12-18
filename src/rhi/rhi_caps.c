@@ -110,6 +110,7 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
     // --- numeric limits ---
     gX_RHI_GetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &gX_Caps.maxTextureUnits);
     gX_RHI_GetIntegerv(GL_MAX_TEXTURE_SIZE, &gX_Caps.maxTextureSize);
+    gX_RHI_GetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &gX_Caps.maxArrayTextureLayers);
     gX_RHI_GetIntegerv(GL_MAX_VERTEX_UNIFORM_COMPONENTS, &gX_Caps.maxUniformComponents);
     gX_RHI_GetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &gX_Caps.maxColorAttachments);
     //ai: anisotropic filtering is an extension limit, not a core version

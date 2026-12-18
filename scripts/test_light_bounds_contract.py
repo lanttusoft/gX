@@ -48,6 +48,7 @@ class LightBoundsContract(unittest.TestCase):
 
     def test_point_shadow_slot_is_rejected_not_clamped(self):
         self.assertIn("gX_RendererGFX_PointShadow_SlotAdmit", self.light_h)
+        self.assertIn("gX_RendererGFX_PointShadow_AdmitLights", self.light_h)
         self.assertIn("gX_RendererGFX_PointShadow_SlotAdmit(lightIdx)",
                       self.draw_c)
         self.assertIn("POINT_SHADOW: skip authored slot", self.draw_c)
@@ -58,7 +59,9 @@ class LightBoundsContract(unittest.TestCase):
 
     def test_native_cases_and_gate(self):
         for token in ("LIGHT_BOUNDS: PASS", "4097", "5120",
-                      "gX_RendererGFX_PointShadow_SlotAdmit(64)"):
+                      "layers 5/6/256",
+                      "gX_RendererGFX_PointShadow_SlotAdmit(64)",
+                      "gX_RendererGFX_PointShadow_AdmitLights(256) != 42"):
             self.assertIn(token, self.tests)
         for token in ("LIGHT_BOUNDS: PASS", "TEST_ONLY: 0 errors"):
             self.assertIn(token, self.check)

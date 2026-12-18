@@ -79,17 +79,44 @@ class GfxLightShadowSlotsContract(unittest.TestCase):
         for token in (
                 "gX_RendererGFX_PointShadow_InitPlaceholder",
                 "gX_RendererGFX_PointShadow_InitArray",
-                "layers = (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS * 6u",
+                "gX_RendererGFX_PointShadow_CacheLimits",
+                "gX_RendererGFX_PointShadow_AdmitLights",
+                "gX_U32 layers = maxLights * 6u;",
+                "gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1",
                 "gX_RHI_FBO_AttachLayer(tex, gX_RHI_DEPTH_ATTACHMENT, 0, 0)",
-                "if (!gX_RHI_FBO_IsComplete())",
+                "gX_I1 complete = gX_RHI_FBO_IsComplete();",
+                "POINT_SHADOW: candidate rejected reason=%s",
+                "keeping=%s",
+                "GX_T_POINT_SHADOW_MAX_LAYERS",
+                "GX_T_POINT_SHADOW_STORAGE_FAIL_ONCE",
+                "GX_T_POINT_SHADOW_FBO_FAIL_ONCE",
+                "GX_T_POINT_SHADOW_PLACEHOLDER_FIRST",
+                "gX_RendererGFX_PointShadow_SlotAdmit(slot)",
+                "slot < gfx->common.pointShadowMaxLights",
                 "gX_AttachPointShadowToArray",
                 "light->shadowDepth.id = gfx->common.pointShadowArray;",
                 "gX_DetachShadowResources"):
             self.assertIn(token, self.light)
+        self.assertIn("gX_RendererGFX_PointShadow_CacheLimits", self.shader)
+        self.assertIn("slot < gfx->common.pointShadowMaxLights", self.shader)
+        self.assertNotIn("gX_RHI_Tex_Delete(gfx->common.pointShadowArray);\n"
+                         "        gfx->common.pointShadowArray = 0;", self.light)
+        storage_at = self.light.index(
+            "gX_RHI_Tex_Storage3D(tex, gX_RHI_TEXTURE_2D_ARRAY, 1")
+        retire_at = self.light.index(
+            "if (hadPlaceholder && gfx->common.pointShadowArray > 0)")
+        self.assertLess(storage_at, retire_at)
         self.assertIn("if (light->castShadows && !light->sun)",
                       self.light)
         self.assertIn("if (!gfx->common.pointShadowInited || gfx->common.pointShadowPlaceholder)",
                       self.light)
+        self.assertIn("#define gX_GFX_MAX_POINT_SHADOW_LIGHTS 64",
+                      self.constants)
+        self.assertIn("#define gX_GFX_POINT_SHADOW_ARRAY_SIZE 512",
+                      self.constants)
+        self.assertIn("maxArrayTextureLayers", (ROOT / "src/rhi/rhi_caps.h").read_text())
+        self.assertIn("GL_MAX_ARRAY_TEXTURE_LAYERS", (ROOT / "src/rhi/rhi_caps.c").read_text())
+        self.assertIn("gX_U32      pointShadowMaxLights;", (ROOT / "src/renderer/gfx/common.h").read_text())
 
     def test_guard_is_wired(self):
         self.assertIn("test_gfx_light_shadow_slots_contract.py", self.makefile)

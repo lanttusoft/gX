@@ -698,6 +698,17 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx, gX_RendererGFX
         }
         return;
     }
+    if (lightIdx >= gfx->common.pointShadowMaxLights) {
+        static gX_I32 loggedCapSlot = -1;
+        if (loggedCapSlot != (gX_I32)lightIdx) {
+            loggedCapSlot = (gX_I32)lightIdx;
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "POINT_SHADOW: skip slot %u (admitted_lights=%u max_layers=%u)",
+                lightIdx, gfx->common.pointShadowMaxLights,
+                gfx->common.pointShadowMaxLayers);
+        }
+        return;
+    }
     gX_TraceLog(gX_LOG_TRACE2, "SHADOW: point pass at (%.1f,%.1f,%.1f) size=%u",
         (gX_F64)light->pos.x, (gX_F64)light->pos.y, (gX_F64)light->pos.z,
         light->shadowSize);
@@ -2133,6 +2144,7 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
     hash = gfx_cube_hash_u32(hash, gfx->common.pointShadowArray);
     hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowSize);
     hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowInited);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowMaxLights);
     hash = gfx_cube_hash_u32(hash,
         (gX_U32)gfx->common.pointShadowPlaceholder);
     hash = gfx_cube_hash_u32(hash, gfx->lightmapSampler);
