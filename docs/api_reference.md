@@ -241,6 +241,8 @@ this source beta.
 - `gX_RHI_FBO_*` — FBO create/bind/attach/blit (deferred deletes)
 - `gX_RHI_Validate_*` — per-draw validation; strict reject admission and the
   monotonic draw-reject count consumed by shadow layer acceptance
+- `gX_RHI_DrawArraysInstanced`, `gX_RHI_DrawElementsInstanced` — instanced
+  submission helpers returning acceptance; validation/EBO rejects return 0
 <!-- //ai: RC-L4 — chronological event-log access after ring wrap. -->
 - `gX_RHI_EventLog_*` — bounded draw/error breadcrumbs; `Count`/`At`/`Dropped`
   expose chronological order after wrap (`Get` remains the raw array)
@@ -449,7 +451,11 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `gX_RendererGFX_Render_Draw` admits colour targets by FBO/color
   attachment/extents and depth-only shadow targets by FBO/depth
   attachment/extents, returning acceptance so rejected shadow layers never
-  advance a cascade stamp. `gX_RendererGFX_Shader_UploadWorldShadows`
+  advance a cascade stamp. `gX_RendererGFX_Model_Draw` and
+  `gX_RendererGFX_Model_Draw_Occluded` return submission acceptance:
+  zero-VAO meshes, rejected mesh/instanced draws and strict validation rejects
+  invalidate the pass, so incomplete shadow or SSR-normal production is never
+  published fresh. `gX_RendererGFX_Shader_UploadWorldShadows`
   republishes current-frame admitted sun/CSM/point-shadow uniforms after
   shadow production for planar/cubemap/probe captures; dynamic-cubemap reuse
   keys the admitted shadow tuple. Transparent beauty/repair/decal scopes keep
@@ -582,7 +588,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
 - `gX_RendererRaymarch_DrawSharedDepth` — opaque HDR color plus projected depth
   through the depth test, without sampling the attached scene depth.
 - `gX_RendererRaymarch_DrawSharedNormals` — primary world normals and binary
-  coverage into the opt-in SSR normal target, with private depth ownership.
+  coverage into the opt-in SSR normal target, with private depth ownership;
+  returns submission acceptance so a rejected draw cannot mark the target
+  fresh.
 - `gX_RendererRaymarch_DrawSharedTemporal` — opt-in SDF ownership markers for
   static camera-only TAA fallback, visibility-checked against separate shared depth.
 - `gX_RendererRaymarch_Temporal_Signature` — authored-input fingerprint for

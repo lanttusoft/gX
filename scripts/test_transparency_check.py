@@ -34,6 +34,7 @@ class TransparencyTests(unittest.TestCase):
         self.assertIn('directory = Path(run) / name', source)
         self.assertNotIn("directory = OUT / name", source)
         self.assertNotIn("gx-transparency-", source)
+
     def test_center_sample_averages_eight_by_eight(self):
         image = np.zeros((100, 100, 3), dtype=np.float32)
         image[46:54, 46:54] = 10.0
