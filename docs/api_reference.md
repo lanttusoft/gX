@@ -388,6 +388,13 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   Model parameter `gltfColorDecode` (default false) applies that path to glTF
   base-color and emissive maps on load/reload. Normal, height, ORM, roughness,
   metalness and AO maps remain raw; legacy presets do not set the field.
+<!-- [ai: GX-I235 point-shadow layer admission and transactional placeholder promotion.] -->
+- `gX_RendererGFX_PointShadow_CacheLimits` /
+  `gX_RendererGFX_PointShadow_AdmitLights` — cache
+  `GL_MAX_ARRAY_TEXTURE_LAYERS` admission at GFX load; point-shadow arrays
+  admit `floor(maxLayers / 6)` lights (engine cap 64), allocate only admitted
+  layers, and keep the live placeholder if candidate storage/FBO creation
+  fails until a later retry succeeds.
 - `gX_RendererGFX_LightingModel_String` / `gX_RendererGFX_LightingModel_SceneModel`
   / `gX_RendererGFX_Model_LightingModel` — canonical per-model lighting model
   (`params.lightingModel`: Unlit 0, Flat 1, Gouraud 2, Phong 3, PBR 4; -1
