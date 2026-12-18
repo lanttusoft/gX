@@ -49,7 +49,11 @@ Source anchors:
   with separate `resolved`/`cleared` trace fields.
 - `src/renderer/gfx/gfx_pipeline.c`: depth consumers (`ssr`, `ssr_vis`,
   `raymarch_depth`, `depthvis`, `motionblur`, `dof`, `taa`, `ssao`, `contact`,
-  `ssgi`) require `sceneDepthFresh`.
+  `ssgi`, `fog`, `scene_mask`) admit through one predicate:
+  `gfx_common_depth_admitted(&gfx->common)` = `sceneColorFresh &&
+  sceneDepthFresh`; a failed color resolve suppresses every depth consumer
+  while a successful color resolve with verified far depth clear still admits
+  them.
 
 ## 2. Shader reload transaction
 

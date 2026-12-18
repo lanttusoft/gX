@@ -269,6 +269,49 @@ def check_color_failure_after_warm(root, ref_color, ref_present,
     print("  warm A / failed B: rejected, then recovered next frame")
 
 
+def check_color_failure_depth_consumers(root):
+    name = "color_fail_depth_consumers"
+    log, depths, colors, presents = capture(root, name, {
+        "GX_T_CONTACT": "1",
+        "GX_T_CONTACT_TRACE": "1",
+        "GX_T_SSAO": "1",
+        "GX_T_GTAO_ACCEPT_TRACE": "1",
+        "GX_GFX_TRANSPARENT_BG": "1",
+        "GX_T_SCENE_MASK_TRACE": "1",
+        "GX_CAM_CUT_FRAME": "20",
+        "GX_CAM_CUT_YAW": "180",
+        "GX_T_MSAA_COLOR_FAIL_FRAME": "20",
+        "GX_RT_DUMP_FRAME": "19",
+        "GX_RT_DUMP_COUNT": "3",
+    }, shot_frame=22)
+    require(len(colors) >= 3 and len(presents) >= 3,
+            "depth-consumer failure dumps were not all written")
+    require("GTAO_ACCEPT frame=19 gather=1 blur=1" in log,
+            "SSAO was not admitted on the warm frame")
+    require("CONTACT_FINAL: frame=19 accepted=1" in log,
+            "contact was not admitted on the warm frame")
+    require("SCENE_MASK_READY: frame=19 admitted=1" in log,
+            "scene mask was not admitted on the warm frame")
+    require("GTAO_ACCEPT frame=20 " not in log,
+            "SSAO consumed depth-only freshness on a failed color resolve")
+    require("CONTACT_FINAL: frame=20 " not in log,
+            "contact shadow consumed depth-only freshness on a failed color resolve")
+    require(re.search(
+        r"SCENE_MASK_READY: frame=20 admitted=0 color=0 depth=1", log),
+        "scene mask consumed depth-only freshness on a failed color resolve")
+    require("GTAO_ACCEPT frame=21 gather=1 blur=1" in log,
+            "SSAO did not recover after the color-failure frame")
+    require("CONTACT_FINAL: frame=21 accepted=1" in log,
+            "contact did not recover after the color-failure frame")
+    require("SCENE_MASK_READY: frame=21 admitted=1" in log,
+            "scene mask did not recover after the color-failure frame")
+    require(np.all(depths[1] == 1.0),
+            "failed color frame did not retain the known far depth clear")
+    require(np.all(presents[1][..., :3] == 0.0),
+            "failed color frame presented stale depth-consumer output")
+    print("  color failure: SSAO/contact/scene-mask skipped while depth admitted, recovery exact")
+
+
 def check_stale_source_not_presented(root):
     name = "stale_source"
     log, depths, colors, presents = capture(root, name, {
@@ -338,6 +381,33 @@ def check_depth_failure_after_warm(root, ref_color, ref_present):
     print("  depth-only failure: scene B color still admitted")
 
 
+def check_depth_failure_depth_consumers(root):
+    log, depths, colors, presents = capture(root, "depth_fail_consumers", {
+        "GX_CAM_CUT_FRAME": "20",
+        "GX_CAM_CUT_YAW": "180",
+        "GX_T_MSAA_DEPTH_FAIL_FRAME": "20",
+        "GX_T_CONTACT": "1",
+        "GX_T_CONTACT_TRACE": "1",
+        "GX_T_SSAO": "1",
+        "GX_T_GTAO_ACCEPT_TRACE": "1",
+        "GX_GFX_TRANSPARENT_BG": "1",
+        "GX_T_SCENE_MASK_TRACE": "1",
+        "GX_RT_DUMP_FRAME": "20",
+        "GX_RT_DUMP_COUNT": "1",
+    }, shot_frame=20)
+    require("GTAO_ACCEPT frame=20 gather=1 blur=1" in log,
+            "depth-only failure suppressed SSAO with fresh color")
+    require("CONTACT_FINAL: frame=20 accepted=1" in log,
+            "depth-only failure suppressed contact with fresh color")
+    require("SCENE_MASK_READY: frame=20 admitted=1 color=1 depth=1" in log,
+            "depth-only failure suppressed the scene mask with fresh color")
+    require(np.all(depths[-1] == 1.0),
+            "depth-only consumer arm did not retain the far depth clear")
+    require(np.abs(presents[-1][..., :3]).mean() > 0.001,
+            "depth-only consumer arm cleared a valid frame")
+    print("  depth-only failure: SSAO/contact/scene-mask still admitted")
+
+
 def main():
     if not audit.BIN.is_file():
         print(f"MSAA_DEPTH_RESOLVE: binary missing: {audit.BIN}",
@@ -357,7 +427,9 @@ def main():
                 root, ref_color, ref_present,
                 ref_recovery_color, ref_recovery_present)
             check_stale_source_not_presented(root)
+            check_color_failure_depth_consumers(root)
             check_depth_failure_after_warm(root, ref_color, ref_present)
+            check_depth_failure_depth_consumers(root)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"MSAA_DEPTH_RESOLVE: FAIL: {error}", file=sys.stderr)
         return 1

@@ -120,7 +120,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "MSAA color and depth publish together; creation/resolve restore split bindings, depth formats match, depth failures clear far, and a failed color resolve clears and invalidates the scene and its consumers before Present."
+description = "MSAA color and depth publish together; creation/resolve restore split bindings, depth formats match, depth failures clear far, a failed color resolve clears and invalidates the scene and suppresses all depth consumers (SSAO/contact/scene-mask) while a depth-only failure still admits them, with recovery before Present."
 
 [gate.gfx-draw-acceptance]
 script = "gfx_draw_acceptance_check.py"
