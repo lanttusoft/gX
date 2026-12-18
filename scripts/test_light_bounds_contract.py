@@ -60,10 +60,73 @@ class LightBoundsContract(unittest.TestCase):
         for token in ("LIGHT_BOUNDS: PASS", "4097", "5120",
                       "gX_RendererGFX_PointShadow_SlotAdmit(64)"):
             self.assertIn(token, self.tests)
-        for token in ("LIGHT_BOUNDS: PASS", "TEST_ONLY: 0 errors"):
+        for token in ("LIGHT_BOUNDS: PASS", "CAPABILITY_ADMISSION: PASS",
+                      "TEST_ONLY: 0 errors"):
             self.assertIn(token, self.check)
         self.assertIn("light-bounds-check", self.makefile)
         self.assertIn('script = "light_bounds_check.py"', self.gates)
+
+    def test_capability_admission_profiles_and_bindings(self):
+        caps_h = (ROOT / "src/rhi/rhi_caps.h").read_text()
+        caps_c = (ROOT / "src/rhi/rhi_caps.c").read_text()
+        caps_enums = (ROOT / "src/rhi/rhi_enums.h").read_text()
+        utils_h = (ROOT / "src/common/utils/shader.h").read_text()
+        utils_c = (ROOT / "src/common/utils/shader.c").read_text()
+        gfx_shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        wrapper_shader = (ROOT / "src/wrappers/shader.c").read_text()
+        for token in ("maxFragmentTextureUnits", "maxVertexTextureUnits",
+                      "maxBonePalette", "maxInstancePalette"):
+            self.assertIn(token, caps_h)
+        for token in ("maxFragmentTextureUnits", "maxVertexTextureUnits",
+                      "maxBonePalette", "maxInstancePalette"):
+            self.assertIn(token, caps_c)
+        self.assertIn("gX_RHI_MAX_VERTEX_TEXTURE_IMAGE_UNITS", caps_enums)
+        for token in ("gX_Shader_PaletteLimits",
+                      "gX_RHI_CapsPaletteLimits",
+                      "gX_Shader_MaxLevelForCaps",
+                      "gX_Shader_AdmitSamplerInterface",
+                      "gX_Shader_AdmitSamplerSlot"):
+            self.assertIn(token, utils_h)
+        self.assertIn("GX_SHADER_VERTEX_RESERVED_COMPONENTS 256u", caps_h)
+        for token in ("effective >= 23u", "effective >= 19u",
+                      "effective >= 12u", "highestUnit >= combined",
+                      "288u", "3328u", "level > 5u"):
+            self.assertNotIn(token, utils_h)
+        for token in ("effective >= 23u", "effective >= 19u",
+                      "effective >= 12u", "highestUnit >= combined"):
+            self.assertIn(token, utils_c)
+        self.assertIn("GX_SHADER_VERTEX_RESERVED_COMPONENTS 256u", caps_h)
+        self.assertIn("gX_RHI_CapsPaletteLimits", caps_c)
+        for token in ("288u", "3328u", "level > 5u"):
+            self.assertIn(token, caps_c)
+        self.assertIn("gX_Shader_MaxLevelForCaps(caps)", utils_c)
+        self.assertIn("GX_SHADER_TYPE_COUNT", utils_c)
+        for token in ("GX_BONE_PALETTE_SIZE %u",
+                      "GX_INSTANCE_PALETTE_SIZE %u",
+                      "GFX_SHADER_SAMPLER/BUDGET: rejected",
+                      "gfx_shader_active_sampler_count"):
+            self.assertIn(token, gfx_shader)
+        self.assertIn("gX_Shader_AdmitSamplerSlot", utils_c)
+        self.assertIn("gX_Shader_AdmitSamplerSlot", wrapper_shader)
+        for path in ("resources/shader/standard.vert",
+                     "resources/shader/gfx_depth.vert",
+                     "resources/shader/gfx_pointdepth.vert"):
+            text = (ROOT / path).read_text()
+            self.assertIn("GX_BONE_PALETTE_SIZE", text)
+            self.assertIn("uniform mat4 boneMatrices[GX_BONE_PALETTE_SIZE];",
+                          text)
+        self.assertIn("GX_INSTANCE_PALETTE_SIZE",
+                      (ROOT / "resources/shader/standard.vert").read_text())
+        model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
+        self.assertIn("maxBonePalette", model_c)
+        self.assertIn("maxInstancePalette", model_c)
+        for token in ("CAPABILITY_ADMISSION: PASS",
+                      "gX_Shader_MaxLevelForCaps(&caps) != 3",
+                      "gX_Shader_AdmitSamplerInterface(&caps, 1, 0, 31)",
+                      "bones != 32 || instances != 16",
+                      "bones != 64 || instances != 32",
+                      "bones != 128 || instances != 64"):
+            self.assertIn(token, self.tests)
 
 
 if __name__ == "__main__":

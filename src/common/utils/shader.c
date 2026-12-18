@@ -40,6 +40,48 @@
 #define RL_MAX_SHADER_LOCATIONS 32
 #endif
 
+//ai: GX-I237 — capability admission helpers shared by GFX shader load,
+//    define injection and CPU vertex/instance upload clamps.
+gX_U32 gX_Shader_MaxLevelForCaps(const gX_RHI_Caps *caps)
+{
+    if (!caps || caps->glMajor < 2) return 0;
+    if (!caps->hasFBO || caps->shaderModel < 130) return 1;
+    gX_U32 combined = caps->maxTextureUnits > 0
+        ? (gX_U32)caps->maxTextureUnits : 0;
+    gX_U32 fragment = caps->maxFragmentTextureUnits > 0
+        ? (gX_U32)caps->maxFragmentTextureUnits : combined;
+    gX_U32 effective = combined < fragment ? combined : fragment;
+    if (effective >= 23u) return 5;
+    if (effective >= 19u) return 4;
+    if (effective >= 12u) return 3;
+    return 2;
+}
+
+gX_I1 gX_Shader_AdmitSamplerInterface(const gX_RHI_Caps *caps,
+    gX_U32 fragmentSamplers, gX_U32 vertexSamplers, gX_U32 highestUnit)
+{
+    if (!caps) return 0;
+    gX_U32 combined = caps->maxTextureUnits > 0
+        ? (gX_U32)caps->maxTextureUnits : 0;
+    if (combined == 0) return fragmentSamplers == 0 && vertexSamplers == 0;
+    gX_U32 fragment = caps->maxFragmentTextureUnits > 0
+        ? (gX_U32)caps->maxFragmentTextureUnits : combined;
+    gX_U32 vertex = caps->maxVertexTextureUnits > 0
+        ? (gX_U32)caps->maxVertexTextureUnits : 0;
+    if (fragmentSamplers > fragment) return 0;
+    if (vertexSamplers > vertex) return 0;
+    if ((fragmentSamplers > 0 || vertexSamplers > 0)
+        && highestUnit >= combined) return 0;
+    return 1;
+}
+
+gX_I1 gX_Shader_AdmitSamplerSlot(gX_I32 slot)
+{
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    return slot >= 0 && (!caps || caps->maxTextureUnits <= 0
+        || slot < caps->maxTextureUnits);
+}
+
 gX_I0 gX_Shader_GetDefaultLocations(gX_Shader *shader) {
     if (!shader->locs) {
         shader->locs = (int*)calloc((size_t)RL_MAX_SHADER_LOCATIONS, sizeof(int));
@@ -331,13 +373,7 @@ static gX_I0 gX_Shader_InitBackendCaps(gX_I0) {
     gX_shader_capsInitialized = 1;
 
     const gX_RHI_Caps *caps = gX_RHI_GetCaps();
-    gX_U32 maxL = 0;
-    if (caps->glMajor >= 2) maxL = 1;
-    if (maxL >= 1 && caps->hasFBO && caps->shaderModel >= 130) maxL = 2;
-    if (maxL >= 2 && caps->maxTextureUnits >= 12) maxL = 3;
-    if (maxL >= 3 && caps->maxTextureUnits >= 19) maxL = 4;
-    if (maxL >= 4 && caps->maxTextureUnits >= 23) maxL = 5;
-    if (maxL > GX_SHADER_LEVEL_MAX) maxL = GX_SHADER_LEVEL_MAX;
+    gX_U32 maxL = gX_Shader_MaxLevelForCaps(caps);
     for (gX_U32 i = 0; i < GX_SHADER_TYPE_COUNT; i++)
         gX_shader_backendCaps.maxLevel[i] = maxL;
     gX_shader_backendCaps.supportsCompute = (gX_I1)caps->hasCompute;

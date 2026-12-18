@@ -10,7 +10,10 @@ in vec2 vertexTexCoord2;
 //   locations 7/8, per-mesh switch set by the backend at mesh draw time).
 layout(location = 7) in vec4 vertexBoneIndices;
 layout(location = 8) in vec4 vertexBoneWeights;
-uniform mat4 boneMatrices[128];
+#ifndef GX_BONE_PALETTE_SIZE
+#define GX_BONE_PALETTE_SIZE 128
+#endif
+uniform mat4 boneMatrices[GX_BONE_PALETTE_SIZE];
 uniform int gX_UseSkinning = 0;
 
 uniform mat4 matModelDepth;

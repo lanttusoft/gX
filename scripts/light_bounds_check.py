@@ -34,14 +34,18 @@ def main():
             print("LIGHT_BOUNDS: FAIL: native admission cases missing",
                   file=sys.stderr)
             return 1
+        if "CAPABILITY_ADMISSION: PASS" not in log:
+            print("LIGHT_BOUNDS: FAIL: capability admission profiles missing",
+                  file=sys.stderr)
+            return 1
         if "TEST_ONLY: 0 errors" not in log:
             print("LIGHT_BOUNDS: FAIL: test suite errors", file=sys.stderr)
             return 1
         if "CLUSTERS: grid invalid" not in log:
             print("LIGHT_BOUNDS: note — invalid-grid trace not reached in "
                   "this run")
-        print("LIGHT_BOUNDS: PASS — tile 4096/4097/5120 and shadow "
-              "63/64 admission")
+        print("LIGHT_BOUNDS: PASS — tile 4096/4097/5120, shadow "
+              "63/64 and capability admission profiles")
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         print(f"LIGHT_BOUNDS: FAIL: {error}", file=sys.stderr)
         return 1

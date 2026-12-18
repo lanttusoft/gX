@@ -41,6 +41,7 @@
 #include "common/log.h"
 #include "common/msg.h"
 #include "common/utils.h"
+#include "common/utils/shader.h"
 #include "common/threading.h"
 #include "rhi/rhi_fbo.h"
 #include "rhi/rhi_tex.h"
@@ -5737,6 +5738,82 @@ static gX_I32 gX_Tests_LightBounds(gX_I0)
     return errors;
 }
 
+//ai: GX-I237 — CPU capability profiles for sampler-stage admission and
+//    capability-fitted vertex uniform palettes.
+static gX_I32 gX_Tests_CapabilityAdmission(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_RHI_Caps caps = {0};
+    caps.glMajor = 3;
+    caps.glMinor = 3;
+    caps.shaderModel = 330;
+    caps.hasFBO = 1;
+    caps.maxTextureUnits = 48;
+    caps.maxFragmentTextureUnits = 16;
+    caps.maxVertexTextureUnits = 16;
+    caps.maxUniformComponents = 1024;
+    if (gX_Shader_MaxLevelForCaps(&caps) != 3) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: 48/16 must stop at L3");
+        errors++;
+    }
+    if (!gX_Shader_AdmitSamplerInterface(&caps, 1, 0, 31)) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: sparse unit 31 rejected");
+        errors++;
+    }
+    if (gX_Shader_AdmitSamplerInterface(&caps, 17, 0, 0)) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: fragment over-budget admitted");
+        errors++;
+    }
+    if (gX_Shader_AdmitSamplerInterface(&caps, 0, 17, 0)) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: vertex over-budget admitted");
+        errors++;
+    }
+    if (gX_Shader_AdmitSamplerInterface(&caps, 1, 0, 48)) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: combined unit 48 admitted");
+        errors++;
+    }
+    caps.maxTextureUnits = 64;
+    caps.maxFragmentTextureUnits = 24;
+    if (gX_Shader_MaxLevelForCaps(&caps) != 5) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: 64/24 did not admit L5");
+        errors++;
+    }
+    caps.maxFragmentTextureUnits = 16;
+    if (gX_Shader_MaxLevelForCaps(&caps) != 3) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: high combined over-admitted");
+        errors++;
+    }
+    gX_U32 bones = 0, instances = 0;
+    caps.maxUniformComponents = 1024;
+    gX_Shader_PaletteLimits(&caps, &bones, &instances);
+    if (bones != 32 || instances != 16) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: 1024 palette profile");
+        errors++;
+    }
+    caps.maxUniformComponents = 2048;
+    gX_Shader_PaletteLimits(&caps, &bones, &instances);
+    if (bones != 64 || instances != 32) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: 2048 palette profile");
+        errors++;
+    }
+    caps.maxUniformComponents = 4096;
+    gX_Shader_PaletteLimits(&caps, &bones, &instances);
+    if (bones != 128 || instances != 64) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: 4096 palette profile");
+        errors++;
+    }
+    caps.maxUniformComponents = 256;
+    gX_Shader_PaletteLimits(&caps, &bones, &instances);
+    if (bones != 0 || instances != 0) {
+        gX_TraceLog(gX_LOG_INFO, "CAPABILITY FAIL: reserved budget admitted");
+        errors++;
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "CAPABILITY_ADMISSION: PASS (sampler 48/16, palettes 1024/2048/4096)");
+    return errors;
+}
+
 static gX_I32 gX_Tests_LightingModel(gX_I0)
 {
     gX_I32 errors = 0;
@@ -6268,6 +6345,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ViewEffect();
     errors += gX_Tests_LightingModel();
     errors += gX_Tests_LightBounds();
+    errors += gX_Tests_CapabilityAdmission();
 #endif
     errors += gX_Tests_Wrap();
     errors += gX_Tests_GUI_TextLayout();

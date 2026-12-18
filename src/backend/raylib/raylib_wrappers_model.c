@@ -40,6 +40,7 @@
 #include "../../wrappers/convert.h"
 #include "../../common/log.h"
 #include "../../common/macros.h"
+#include "../../common/utils/shader.h"
 #include "../../gxmath/constants.h"
 #include "../../gxmath/matrix.h"
 #include "../../gxmath/scalar.h"
@@ -764,6 +765,10 @@ gX_I0 raylib_Model_DrawEx(gX_Model model, gX_F32v3 position, gX_F32v3 rotationAx
             //ai: clamp to the shader array cap — a >128-bone skeleton would
             //    otherwise issue an oversized glUniformMatrix4fv and collapse.
             gX_I32 uploadBones = gX_Skin_UploadBoneCount(model.skeleton.boneCount);
+            const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+            if (caps && caps->maxBonePalette > 0
+                && uploadBones > caps->maxBonePalette)
+                uploadBones = caps->maxBonePalette;
             rlEnableShader(shader.id);
             if (uploadBones > 0)
                 rlSetUniformMatrices(boneMatricesLoc,

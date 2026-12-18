@@ -59,8 +59,12 @@ typedef struct gX_RHI_Caps {
     gX_I32 glMinor;                // GL minor version
     gX_I32 shaderModel;            // highest GLSL version as int (330, 400, 430; 0 = none)
     gX_I32 maxTextureUnits;        // GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS
+    gX_I32 maxFragmentTextureUnits; // GL_MAX_TEXTURE_IMAGE_UNITS (fragment stage)
+    gX_I32 maxVertexTextureUnits;  // GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS
     gX_I32 maxTextureSize;         // GL_MAX_TEXTURE_SIZE (largest square dimension)
     gX_I32 maxUniformComponents;   // GL_MAX_VERTEX_UNIFORM_COMPONENTS
+    gX_I32 maxBonePalette;         // skin matrices admitted by the vertex budget
+    gX_I32 maxInstancePalette;     // instance matrices admitted by the budget
     gX_I32 maxColorAttachments;    // GL_MAX_COLOR_ATTACHMENTS
     gX_F32 maxAnisotropy;          // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT (<=1 = unsupported)
     gX_I1 isGLES;                  // OpenGL ES context (vs desktop GL)
@@ -85,6 +89,12 @@ typedef struct gX_RHI_Caps {
     gX_I1 hasBPTC;                 // BC7 (GL 4.2 / ARB_texture_compression_bptc)
     gX_I1 hasRGTC;                 // BC4/BC5 (GL 3.0 / ARB_texture_compression_rgtc)
 } gX_RHI_Caps;
+
+//ai: GX-I237 — derive the compile-time skin/instance palette sizes from the
+//    vertex uniform component budget, reserving headroom for other uniforms.
+#define GX_SHADER_VERTEX_RESERVED_COMPONENTS 256u
+gX_I0 gX_RHI_CapsPaletteLimits(const gX_RHI_Caps *caps,
+    gX_U32 *bonesOut, gX_U32 *instancesOut);
 
 //opencode: query backend capabilities. Lazy — detected on first call and
 //   cached. Returns a pointer to the static struct (stable address).

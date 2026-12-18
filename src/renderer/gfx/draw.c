@@ -37,6 +37,7 @@
 #include "../../common/profiler.h"
 #include "../../common/path.h"
 #include "../../common/utils.h"
+#include "../../common/utils/shader.h"
 #include "../../gxmath/matrix.h"
 #include "../../gxmath/constants.h"
 #include "../gfx.h"
@@ -2511,6 +2512,10 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
                         * sizeof(gX_Transform));
             gX_I32 uploadBones = gX_Skin_UploadBoneCount(
                 model->model.skeleton.boneCount);
+            const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+            if (caps && caps->maxBonePalette > 0
+                && uploadBones > caps->maxBonePalette)
+                uploadBones = caps->maxBonePalette;
             if (model->model.boneMatrices && uploadBones > 0)
                 hash = gfx_cube_hash_bytes(hash, model->model.boneMatrices,
                     (size_t)uploadBones * sizeof(gX_Matrix));

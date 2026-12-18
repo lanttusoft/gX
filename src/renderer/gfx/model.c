@@ -55,6 +55,7 @@
 #include "../../common/log.h"
 #include "../../common/macros.h"
 #include "../../common/utils.h"
+#include "../../common/utils/shader.h"
 #include "../../common/schema.h"
 #include "../../common/marshal/schema_json.h"
 #include "../../gxmath/matrix.h"
@@ -2186,6 +2187,26 @@ gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
     return accepted;
 }
 
+//ai: GX-I237 — capability-fitted CPU upload limits shared by model draw paths.
+__attribute__((noinline, optimize("Os")))
+static gX_I32 gfx_model_bone_upload_cap(gX_I0)
+{
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    gX_I32 cap = gX_GFX_SKIN_MAX_BONES;
+    if (caps && caps->maxBonePalette > 0
+        && cap > caps->maxBonePalette) cap = caps->maxBonePalette;
+    return cap;
+}
+
+__attribute__((noinline, optimize("Os")))
+static gX_U32 gfx_model_instance_limit(gX_I0)
+{
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    gX_U32 limit = caps && caps->maxInstancePalette > 0
+        ? (gX_U32)caps->maxInstancePalette : 0u;
+    return limit > 64u ? 64u : limit;
+}
+
 gX_I1 gX_RendererGFX_Model_PointShadow_DrawMeshes(
     gX_RendererGFX_Model *model, gX_RendererGFX *gfx)
 {
@@ -2194,9 +2215,11 @@ gX_I1 gX_RendererGFX_Model_PointShadow_DrawMeshes(
         && model->model.skeleton.boneCount > 0
         && model->model.boneMatrices) {
         gX_I32 bones = model->model.skeleton.boneCount;
-        if (bones > gX_GFX_SKIN_MAX_BONES) bones = gX_GFX_SKIN_MAX_BONES;
-        gX_RHI_UniformMatrix(gfx->pointDepth.boneMatricesLoc,
-            (gX_U32)bones, 1, &model->model.boneMatrices[0].m0);
+        gX_I32 boneLimit = gfx_model_bone_upload_cap();
+        if (bones > boneLimit) bones = boneLimit;
+        if (bones > 0)
+            gX_RHI_UniformMatrix(gfx->pointDepth.boneMatricesLoc,
+                (gX_U32)bones, 1, &model->model.boneMatrices[0].m0);
     }
     gX_I1 accepted = 1;
     for (gX_I32 mi = 0; mi < model->model.meshCount; mi++) {
@@ -3347,8 +3370,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (cachedBoneMatricesLoc >= 0) {
                 gX_I32 sourceBones = model->model.skeleton.boneCount;
                 gX_I32 boneCount = sourceBones;
-                if (boneCount > gX_GFX_SKIN_MAX_BONES)
-                    boneCount = gX_GFX_SKIN_MAX_BONES;
+                gX_I32 uploadCap = gfx_model_bone_upload_cap();
+                if (boneCount > uploadCap)
+                    boneCount = uploadCap;
                 //opencode: per-model trace at a settled frame — a global cap
                 //   let unskinned scene models consume the budget before the
                 //   rigged model was drawn.
@@ -3360,7 +3384,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                         gX_TraceLog(gX_LOG_INFO,
                             "GX_SKIN_TRACE: pass=depth model=%s bones=%d uploaded=%d cap=%d",
                             name ? name + 1 : (const char *)model->path,
-                            sourceBones, boneCount, gX_GFX_SKIN_MAX_BONES);
+                            sourceBones, boneCount, uploadCap);
                     }
                 }
                 if (boneCount > 0 && model->model.boneMatrices)
@@ -3385,8 +3409,9 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (rshader->locations.boneMatricesLoc >= 0) {
                 gX_I32 sourceBones = model->model.skeleton.boneCount;
                 gX_I32 boneCount = sourceBones;
-                if (boneCount > gX_GFX_SKIN_MAX_BONES)
-                    boneCount = gX_GFX_SKIN_MAX_BONES;
+                gX_I32 uploadCap = gfx_model_bone_upload_cap();
+                if (boneCount > uploadCap)
+                    boneCount = uploadCap;
                 //opencode: per-model trace at a settled frame (see the depth
                 //   path note); the gate keys on model=skinprobe80.glb.
                 if (maindata.frameCount >= 60 && maindata.frameCount <= 62
@@ -3397,7 +3422,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                         gX_TraceLog(gX_LOG_INFO,
                             "GX_SKIN_TRACE: pass=main model=%s bones=%d uploaded=%d cap=%d",
                             name ? name + 1 : (const char *)model->path,
-                            sourceBones, boneCount, gX_GFX_SKIN_MAX_BONES);
+                            sourceBones, boneCount, uploadCap);
                     }
                 }
                 if (boneCount > 0 && model->model.boneMatrices)
@@ -3419,10 +3444,12 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             && gfx->state.ENABLE_INSTANCING && model->params.instanceCount > 0
             && !gfx->state.glassRecordPass) {
             gX_U32 n = model->params.instanceCount;
-            if (n > 64) {
-                gX_TraceLog_GFX(gX_LOG_WARNING, "instanceCount %u clamped to 64 (shader uniform array limit)",
-                    (gX_U32)model->params.instanceCount);
-                n = 64;
+            gX_U32 instanceLimit = gfx_model_instance_limit();
+            if (n > instanceLimit) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "instanceCount %u clamped to %u (shader uniform array limit)",
+                    (gX_U32)model->params.instanceCount, instanceLimit);
+                n = instanceLimit;
             }
             gX_Matrix xforms[64];
             gX_I32 side = (gX_I32)ceilf(sqrtf((gX_F32)n));
@@ -3929,7 +3956,8 @@ static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
     const gX_U32 *injectedMaps, gX_Texture modelCubemap)
 {
     if (!gfx || !gX_GL.hasInstancing || !model || instanceCount == 0) return;
-    if (instanceCount > 64) instanceCount = 64;
+    gX_U32 instanceLimit = gfx_model_instance_limit();
+    if (instanceCount > instanceLimit) instanceCount = instanceLimit;
     //ai: the instanced path applies the same per-model surface controls.
     gX_I1 cullWas = gX_RHI_IsEnabled(gX_RHI_CULL_FACE);
     gX_I32 cullMode = 0;
