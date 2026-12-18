@@ -53,10 +53,15 @@
 #include "gl_level.h"
 #include "glass_contract.h"
 
-gX_I0 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *gfx) {
-    //ai: GX-I192 — an unloaded/zero scene target must never bind FBO 0.
-    if (!render || !render->rt || render->rt->id == 0
-        || render->rt->texture.id == 0) {
+//ai: GX-I215 — depth-only CSM targets have a valid FBO/depth attachment and
+//    extents; color targets need their color attachment. Return acceptance so
+//    the shadow producer never publishes a layer whose draw was skipped.
+gX_I1 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *gfx) {
+    gX_RenderTexture *rt = render ? render->rt : NULL;
+    gX_I1 ok = gfx && rt && rt->id != 0
+        && rt->texture.width > 0 && rt->texture.height > 0
+        && (render->depthMap ? rt->depth.id != 0 : rt->texture.id != 0);
+    if (!ok) {
         static gX_I1 loggedSceneSkip = 0;
         if (!loggedSceneSkip || getenv("GX_T_SCENE_TARGET_TRACE")) {
             loggedSceneSkip = 1;
@@ -64,7 +69,7 @@ gX_I0 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
                 "RENDER_SCENE: frame=%llu skipped=1 target=0",
                 (unsigned long long)maindata.frameCount);
         }
-        return;
+        return 0;
     }
     gX_Camera3D cam = *render->camera;
     if (render->useLightCamera) {
@@ -146,4 +151,5 @@ gX_I0 gX_RendererGFX_Render_Draw(gX_RendererGFX_Render *render, gX_RendererGFX *
             else gX_RHI_Disable(gX_RHI_CULL_FACE);
         }
     gX_Drawing_EndTexture();
+    return 1;
 }

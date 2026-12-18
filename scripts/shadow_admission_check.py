@@ -168,6 +168,47 @@ def with_volume_fog(document):
     return document
 
 
+#ai: GX-I215 — far-CSM depth-only admission and native layer readback witness.
+def pbr_fixture(shadows, cascades, splits):
+    document = fixture(False, shadows, cascades)
+    document["state"]["shaderQuality"] = 1
+    for entry in document["models"]:
+        entry["params"]["usePBR"] = True
+        entry["params"]["lightingModel"] = 4
+    for index, value in enumerate(splits):
+        document["csm"][f"distance{index}"] = value
+    return document
+
+
+def require_csm_dump(directory, frame, cascades):
+    hashes = set()
+    for layer in range(1, cascades):
+        path = directory / f"csm_layer{layer}_{frame:06d}.gxrt"
+        if not path.is_file():
+            raise RuntimeError(f"missing CSM depth dump for layer {layer}")
+        payload = path.read_bytes()
+        if payload[:8] != b"GXRTF32\x00":
+            raise RuntimeError("bad CSM depth dump magic")
+        width, height, channels = (int(v) for v in
+                                   np.frombuffer(payload[8:20], "<u4"))
+        values = np.frombuffer(payload[20:], "<f4")
+        if (width, height, channels) != (1024, 1024, 1):
+            raise RuntimeError(
+                f"layer {layer} bad dump extent {width}x{height}x{channels}")
+        if values.size != width * height or not np.isfinite(values).all():
+            raise RuntimeError(f"layer {layer} invalid depth payload")
+        if float(values.min()) < 0.0 or float(values.max()) > 1.0:
+            raise RuntimeError(f"layer {layer} depth outside [0,1]")
+        nonclear = int((values < 0.999999).sum())
+        if nonclear < 1000:
+            raise RuntimeError(
+                f"layer {layer} depth readback has too little geometry "
+                f"({nonclear} px)")
+        hashes.add(values.tobytes())
+    if len(hashes) != cascades - 1:
+        raise RuntimeError("CSM layers contain duplicate depth images")
+
+
 def require_match(label, first, second, allowed_mean=MAX_MATCH_MEAN,
                   allowed_fraction=MAX_MATCH_FRACTION):
     mean, fraction = delta(first, second)
@@ -217,6 +258,44 @@ def checks(out, binary):
     require_current("csm missing storage", csm_missing_log, sun=1,
                     cascades=1, requested=4)
     require_match("csm single-map fallback", csm_missing, sun_on)
+
+    #ai: GX-I215 — PBR/CSM receivers must render and sample far layers. The
+    #    old color-only target guard skipped every depth-only cascade >= 1.
+    far_off, _ = capture(
+        run, "sun_far_off",
+        pbr_fixture(False, 2, (2.0, 30.0, 60.0, 100.0)))
+    far_on, far_on_log = capture(
+        run, "sun_far_on",
+        pbr_fixture(True, 2, (2.0, 30.0, 60.0, 100.0)))
+    require_current("csm far two", far_on_log, sun=1, cascades=2,
+                    requested=2)
+    far_count = require_shadow("csm far two", far_off, far_on)
+    layer_counts = {}
+    dump_dir = None
+    for layer, splits in (
+        (1, (2.0, 30.0, 60.0, 100.0)),
+        (2, (2.0, 3.0, 30.0, 100.0)),
+        (3, (2.0, 3.0, 4.0, 100.0)),
+    ):
+        environment = None
+        if layer == 3:
+            dump_dir = run / "csm_depth_dump"
+            dump_dir.mkdir()
+            environment = {
+                "GX_T_CSM_DEPTH_DUMP": str(dump_dir),
+                "GX_T_CSM_DEPTH_DUMP_FRAME": str(FRAME),
+            }
+        image, log = capture(
+            run, f"sun_far_layer{layer}", pbr_fixture(True, 4, splits),
+            environment)
+        require_current(f"csm layer {layer}", log, sun=1, cascades=4,
+                        requested=4)
+        layer_counts[layer] = require_shadow(
+            f"csm layer {layer}", far_off, image)
+        if layer == 3:
+            if "CSM_DEPTH_DUMP: frame=40 layer=1" not in log:
+                raise RuntimeError("CSM depth dump did not execute")
+    require_csm_dump(dump_dir, FRAME, 4)
 
     point_on, point_on_log = capture(run, "point_on",
                                      fixture(True, True))
@@ -278,6 +357,8 @@ def checks(out, binary):
     print("SHADOW_ADMISSION_CHECK: PASS "
           f"sun shadow={sun_count} px skip={delta(sun_skip, sun_off)[0]:.3f} "
           f"csm-missing={delta(csm_missing, sun_on)[0]:.3f} "
+          f"csm-far={far_count} px "
+          f"csm-layers={layer_counts[1]}/{layer_counts[2]}/{layer_counts[3]} "
           f"point shadow={point_count} px "
           f"skip={delta(point_skip, point_off)[0]:.3f} "
           f"prefix={delta(sun_fail_far, sun_off_fog)[0]:.3f} "

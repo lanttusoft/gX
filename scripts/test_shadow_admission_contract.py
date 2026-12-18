@@ -49,17 +49,16 @@ int main(void) {
         legacy = draw.index(stamp, layered + len(stamp))
         self.assertGreater(legacy, draw.rindex("if (accepted) {", start, legacy))
         csm = draw.index("gfx->shadowState.sunCascades = admitted;")
+        call = "if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx))"
         self.assertGreater(
             csm,
-            draw.rindex("gX_RendererGFX_Render_Draw(&gfx->first, gfx);",
-                        draw.index("gX_RendererGFX_Draw_Shadow"),
-                        csm))
+            draw.rindex(call, draw.index("gX_RendererGFX_Draw_Shadow"), csm))
         self.assertIn("gfx->shadowState.sunCascades = 0;", draw)
         single = draw.index("gfx->shadowState.sunCascades = 1;")
         self.assertGreater(
             single,
-            draw.index("gX_RendererGFX_Render_Draw(&gfx->first, gfx);",
-                       draw.index("GX_PROFILE_ZONE_BEGIN(\"gfx:shadow\")")))
+            draw.index(call, draw.index(
+                "GX_PROFILE_ZONE_BEGIN(\"gfx:shadow\")")))
         for token in ("GX_T_SHADOW_FAIL_SUN_LAYER",
                       "GX_T_SHADOW_FAIL_POINT_SLOT",
                       "GX_T_SHADOW_FAIL_POINT_FACE",
@@ -84,8 +83,23 @@ int main(void) {
                       "GX_T_SHADOW_FAIL_POINT_FACE",
                       "SUN_SHADOW_BUILD", "POINT_SHADOW_BUILD",
                       "surface=2", "source=2", "valid_far_max",
-                      "point_pair_fixture", "slots=2"):
+                      "point_pair_fixture", "slots=2", "GX_T_CSM_DEPTH_DUMP",
+                      "csm-far", "sun_far_layer"):
             self.assertIn(token, gate)
+
+    def test_far_cascade_target_admission_and_propagation(self):
+        render = (ROOT / "src/renderer/gfx/gfx_render.c").read_text()
+        self.assertIn("gX_I1 gX_RendererGFX_Render_Draw", render)
+        for token in ("render->depthMap",
+                      "rt->depth.id != 0", "rt->texture.id != 0",
+                      "rt->texture.width > 0", "return 0;", "return 1;"):
+            self.assertIn(token, render)
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        self.assertGreaterEqual(draw.count(
+            "if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx))"), 3)
+        for token in ("GX_T_CSM_DEPTH_DUMP", "gfx_csm_depth_dump",
+                      "CSM_DEPTH_DUMP: frame="):
+            self.assertIn(token, draw)
 
     def test_consumers_require_current_production(self):
         shader = (ROOT / "src/renderer/gfx/shader.c").read_text()
@@ -95,23 +109,33 @@ int main(void) {
         terrain = (ROOT / "src/renderer/gfx/terrain.c").read_text()
         self.assertIn("gfx->shadowState.sunCascades", terrain)
         self.assertIn("gfx->shadowState.sunVP", terrain)
-        self.assertIn("gX_RendererGFX_Shadow_FrameCurrent(\n"
-                      "        gfx->shadowState.sunFrame, shadowFrame)", shader)
+        self.assertIn("gfx_upload_world_shadows", shader)
+        self.assertIn("gX_RendererGFX_Shader_UploadWorldShadows", shader)
+        self.assertIn("const gX_I1 sunShadowCurrent = "
+                      "gX_RendererGFX_Shadow_FrameCurrent(", shader)
         self.assertIn("(gfx->state.ENABLE_SHADOWS && sunShadowCurrent) ? 1 : 0",
                       shader)
-        self.assertIn("shader->locations.cascadeCountLoc, sunShadowCascades",
-                      shader)
+        self.assertIn("l->cascadeCountLoc,\n        sunShadowCascades", shader)
         self.assertGreaterEqual(
-            shader.count("gX_RendererGFX_Shadow_FrameCurrent(\n"
-                         "                    gfx->shadowState.pointFrame["),
-            1)
-        self.assertIn("gX_RendererGFX_Shadow_FrameCurrent(\n"
-                      "                    gfx->shadowState.pointFrame[slot], "
-                      "shadowFrame)", shader)
+            shader.count("gX_RendererGFX_Shadow_FrameCurrent("), 3)
+        self.assertIn("gfx->shadowState.pointFrame[",
+                      shader)
+        self.assertIn("gX_RendererGFX_Shader_UploadWorldShadows",
+                      (ROOT / "src/renderer/gfx/shader.h").read_text())
+        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        self.assertIn("gX_RendererGFX_Shader_UploadWorldShadows(&gfx->shader, gfx);",
+                      pipeline)
+        shadow = pipeline.index("gX_RendererGFX_Draw_PointShadows(gfx);")
+        upload = pipeline.index(
+            "gX_RendererGFX_Shader_UploadWorldShadows(&gfx->shader, gfx);")
+        trace = pipeline.index("gX_RendererGFX_Shadow_TraceAdmission(gfx);")
+        self.assertLess(shadow, upload)
+        self.assertLess(upload, trace)
         update = (ROOT / "src/renderer/gfx/update.c").read_text()
         self.assertIn('getenv("GX_T_CSM_STORAGE")', update)
-        pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
-        self.assertIn("gX_RendererGFX_Shadow_TraceAdmission(gfx);", pipeline)
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        self.assertIn("hash = gfx_cube_hash_u32(hash, sunCurrent ? 1u : 0u);",
+                      draw)
 
     def test_fixtures_keep_shadow_state_isolated(self):
         sun = check.fixture(False, True, 1)

@@ -1607,8 +1607,8 @@ args = []
 tier = ["quick"]
 group = "render"
 cache = "content"
-inputs = ["scripts/glass_refraction_check.py", "scripts/test_glass_refraction_check.py", "scripts/water_ripple_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "src/renderer/gfx/glass_contract.h", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb"]
-description = "Glass/refraction routing, capture freshness and refraction-effect gate."
+inputs = ["scripts/glass_refraction_check.py", "scripts/test_glass_refraction_check.py", "scripts/water_ripple_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "src/renderer/gfx/glass_contract.h", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "src/wrappers/drawing.c", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb"]
+description = "Glass/refraction routing, capture freshness, refraction-effect, and transparent/repair/decal no-depth-write/repair-blend policy gate."
 
 #ai: transparent-shadow caster policy for sun and point shadow passes.
 [gate.transparent-shadow]
@@ -1630,8 +1630,8 @@ group = "render"
 cache = "content"
 solo = true
 requires = ["display"]
-inputs = ["scripts/shadow_admission_check.py", "scripts/test_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/terrain.c", "src/renderer/gfx.c", "src/renderer/gfx.h", "src/renderer/gfx/light.h", "src/rhi/rhi_validate.c", "src/rhi/rhi_validate.h", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
-description = "Forward sun/CSM and point shadow sampling requires this frame's accepted producer write; skipped producers fall back lit, failed layers publish only an accepted prefix/no map, and CSM without storage uses the single-map VP/count."
+inputs = ["scripts/shadow_admission_check.py", "scripts/test_shadow_admission_contract.py", "scripts/transparent_shadow_check.py", "src/renderer/gfx/draw.c", "src/renderer/gfx/draw.h", "src/renderer/gfx/shader.c", "src/renderer/gfx/update.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/fog_volume.c", "src/renderer/gfx/terrain.c", "src/renderer/gfx.c", "src/renderer/gfx.h", "src/renderer/gfx/light.h", "src/rhi/rhi_validate.c", "src/rhi/rhi_validate.h", "resources/shader/standard.frag", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb"]
+description = "Forward sun/CSM and point shadow sampling requires this frame's accepted producer write; skipped producers fall back lit, failed layers publish only an accepted prefix/no map, far CSM depth-only targets render and are admitted through native layer readbacks, and CSM without storage uses the single-map VP/count."
 
 #ai: GX-I174 — terrain consumes the validated sun/CSM tuple, not requested state.
 [gate.terrain-shadow]
@@ -1766,8 +1766,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/capture_screen_space_check.py", "scripts/test_capture_screen_space_contract.py", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/draw.c", "resources/tools/gfx_showcase.json"]
-description = "The planar capture trace requests main=0 and restores main=1; the mirror 3D ROI is unchanged by main SSAO while the main view still loses its SSAO delta when disabled. The legacy control keeps main=1 throughout the capture. A poisoned AO/contact field is a follow-up."
+inputs = ["scripts/capture_screen_space_check.py", "scripts/test_capture_screen_space_contract.py", "src/renderer/gfx/shader.c", "src/renderer/gfx/shader.h", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/update.c", "src/renderer/cubemap.c", "resources/shader/standard.frag", "resources/tools/gfx_editor.json", "resources/model/primitive/cube.glb", "resources/tools/gfx_showcase.json"]
+description = "The planar capture trace requests main=0 and restores main=1; the mirror 3D ROI is unchanged by main SSAO while the main view still loses its SSAO delta when disabled. The legacy control keeps main=1 throughout the capture. Planar and cubemap captures receive current-frame sun/CSM and point shadow uniforms, and the dynamic-cube cache invalidates and recovers on shadow admission changes."
 
 #ai: GX-I205 — temporal capture timeline and GIF delay witness.
 [gate.temporal-capture]

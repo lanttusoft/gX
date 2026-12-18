@@ -2481,6 +2481,11 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //   INVALID_INDEX, so it never executed)
         gX_I1 blendingThisDraw = model->params.enableBlending
             && model->params.blendOpacity < 0.999f;
+        //ai: GX-I215 — the repair pass owns blend policy even for
+        //    opacity-one / blending-off transparent models.
+        gX_I1 repairBlend = !depthMode && gfx
+            && gfx->state.transparentRoughnessPass;
+        gX_I1 modelBlend = blendingThisDraw || repairBlend;
         gX_Shader_SetValue_Int(shaderProg, rshader->locations.hasNormalMapLoc, model->params.hasNormalMap);
         gX_Shader_SetValue_Float(shaderProg, rshader->locations.normalMapFactorLoc, model->params.normalMapFactor);
         gX_Shader_SetValue_V2(shaderProg, rshader->locations.normalMapScaleLoc, model->params.normalMapScale);
@@ -2895,7 +2900,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         //   writes ssrRoughness into finalColor.a) and any leftover blend would
         //   darken the draw by (1-roughness)
         gX_I1 blendWasEnabled = 0, depthMaskWas = 1;
-        if (blendingThisDraw) {
+        if (modelBlend) {
             blendWasEnabled = gX_RHI_IsEnabled(gX_RHI_BLEND);
             gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &depthMaskWas);
             gX_RHI_Enable(gX_RHI_BLEND);
@@ -2905,7 +2910,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
             if (gfx && gfx->state.glassRecordPass)
                 gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ZERO,
                     gX_RHI_ONE, gX_RHI_ZERO);
-            else if (gfx && gfx->state.transparentRoughnessPass)
+            else if (repairBlend)
                 gX_RHI_Blend_Func_Separate(gX_RHI_ZERO, gX_RHI_ONE,
                     gX_RHI_ONE, gX_RHI_ZERO);
             else
@@ -3619,9 +3624,11 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 gX_RHI_Depth_Write(0);
                 blendOn = 1;
             } else if (!needBlend && blendOn) {
-                if (!pBlend && !(gfx && gfx->state.glassRecordPass))
+                if (!pBlend && !(gfx && gfx->state.glassRecordPass)
+                    && !repairBlend)
                     gX_RHI_Disable(gX_RHI_BLEND);
-                if (pDepthMask && !(gfx && gfx->state.glassRecordPass))
+                if (pDepthMask && !(gfx && gfx->state.glassRecordPass)
+                    && !repairBlend)
                     gX_RHI_Depth_Write(1);
                 blendOn = 0;
             }
@@ -3669,12 +3676,27 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                           : rshader->locations.gX_UseSkinningLoc, mi);
             if (gfx && gfx->state.glassRecordPass)
                 gX_RHI_Depth_Write(0);
+#ifndef GX_LEAN_RELEASE
+            if (repairBlend
+                && getenv("GX_T_TRANSPARENT_DEPTH_TRACE")) {
+                gX_I1 blendNow = gX_RHI_IsEnabled(gX_RHI_BLEND);
+                gX_I1 depthNow = 1;
+                gX_RHI_GetBooleanv(gX_RHI_DEPTH_WRITEMASK, &depthNow);
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "TRANSPARENT_REPAIR_STATE: frame=%llu path=%s mesh=%d "
+                    "blend=%d depthWrite=%d",
+                    (unsigned long long)maindata.frameCount, model->path,
+                    mi, (gX_I32)blendNow, (gX_I32)depthNow);
+            }
+#endif
             gX_Mesh_Draw(m.meshes[mi], *meshMat, m.transform);
         }
         if (blendOn) {
-            if (!pBlend && !(gfx && gfx->state.glassRecordPass))
+            if (!pBlend && !(gfx && gfx->state.glassRecordPass)
+                && !repairBlend)
                 gX_RHI_Disable(gX_RHI_BLEND);
-            if (pDepthMask && !(gfx && gfx->state.glassRecordPass))
+            if (pDepthMask && !(gfx && gfx->state.glassRecordPass)
+                && !repairBlend)
                 gX_RHI_Depth_Write(1);
         }
         } //opencode: end of non-instancing else block
@@ -3695,7 +3717,7 @@ gX_I0 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
         m.transform = savedTransform;
         
         //opencode: restore GL state after blending
-        if (blendingThisDraw) {
+        if (modelBlend) {
             if (!blendWasEnabled) gX_RHI_Disable(gX_RHI_BLEND);
             if (gfx && gfx->state.glassRecordPass)
                 gX_RHI_Depth_Write(0);

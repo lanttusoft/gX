@@ -100,10 +100,25 @@ class ReflectionCaptureResetContract(unittest.TestCase):
             "skybox.wrapper.loadingState.loaded",
             "skybox.wrapper.texture", "skybox.assetGeneration",
             "shadowState.sunVP", "pointShadowArray",
+            "shadowState.sunRequested",
+            "sunCurrent ? 1u : 0u",
         ):
             self.assertIn(token, signature)
-        self.assertNotIn("shadowState.sunFrame", signature)
-        self.assertNotIn("shadowState.pointFrame", signature)
+        self.assertIn(
+            "gX_RendererGFX_Shadow_FrameCurrent(\n"
+            "            gfx->shadowState.sunFrame, shadowFrame)", signature)
+        self.assertIn(
+            "gX_RendererGFX_Shadow_FrameCurrent(\n"
+            "                    gfx->shadowState.pointFrame[li], shadowFrame)",
+            signature)
+        for token in (
+            "gfx_cube_hash_u64(hash, gfx->shadowState.sunFrame",
+            "gfx_cube_hash_u32(hash, (gX_U32)gfx->shadowState.sunFrame",
+            "gfx_cube_hash_bytes(hash, &gfx->shadowState.sunFrame",
+            "gfx_cube_hash_u64(hash, gfx->shadowState.pointFrame",
+            "gfx_cube_hash_bytes(hash, &gfx->shadowState.pointFrame",
+        ):
+            self.assertNotIn(token, signature)
         for token in (
             "cubeCacheSignature", "cubeCacheQuick", "cubeCacheValid",
             "gfx_cube_cache_signature", "gfx_cube_cache_quick_signature",

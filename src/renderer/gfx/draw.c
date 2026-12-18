@@ -650,12 +650,22 @@ static gX_I1 gX_RendererGFX_PointShadow_LayeredWanted(gX_RendererGFX *gfx) {
 }
 
 //ai: L05 test hook — skip the producer from the named frame onward so a warm
-//    retained map can be tested for stale admission.
+//    retained map can be tested for stale admission. Optional start:end
+//    window lets a gate prove recovery after a skipped span.
 static gX_I1 gfx_shadow_skip_from(const char *name)
 {
     const gX_I8 *value = getenv(name);
     if (!value || !value[0] || value[0] == '0') return 0;
-    return maindata.frameCount >= (gX_U64)strtoull((const char *)value, NULL, 10);
+    gX_U64 frame = maindata.frameCount;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *colon = strchr((const char *)value, ':');
+    if (colon) {
+        gX_U64 start = (gX_U64)strtoull((const char *)value, NULL, 10);
+        gX_U64 finish = (gX_U64)strtoull((const char *)colon + 1, NULL, 10);
+        return frame >= start && frame < finish;
+    }
+#endif
+    return frame >= (gX_U64)strtoull((const char *)value, NULL, 10);
 }
 
 //ai: P1-4 test hook — index of the cascade/face/slot the producer must treat
@@ -1385,6 +1395,75 @@ static gX_I0 gX_RendererGFX_SSAO_Draw(gX_RendererGFX *gfx)
 #endif
 }
 
+//ai: GX-I215 — native CSM layer readback witness for far-cascade admission.
+//    Opt-in only; reads the depth-only layers through the shared array FBO.
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gfx_csm_depth_dump(gX_RendererGFX *gfx, gX_I32 count)
+{
+    const gX_I8 *directory = getenv("GX_T_CSM_DEPTH_DUMP");
+    if (!directory || !directory[0] || !gfx || count <= 1) return;
+    const gX_I8 *frameHook = getenv("GX_T_CSM_DEPTH_DUMP_FRAME");
+    gX_U64 targetFrame = frameHook && frameHook[0]
+        ? (gX_U64)strtoull((const char *)frameHook, NULL, 10)
+        : maindata.frameCount;
+    if (maindata.frameCount != targetFrame) return;
+    gX_U32 width = (gX_U32)gfx->csm.map.wrapper.rt.texture.width;
+    gX_U32 height = (gX_U32)gfx->csm.map.wrapper.rt.texture.height;
+    if (width == 0 || height == 0 || gfx->csm.fboId == 0
+        || gfx->csm.arrayTexId == 0) return;
+    size_t pixelCount = (size_t)width * (size_t)height;
+    gX_F32 *pixels = (gX_F32 *)malloc(pixelCount * sizeof(gX_F32));
+    if (!pixels) return;
+    gX_I32 previousDraw = 0;
+    gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &previousDraw);
+    for (gX_I32 layer = 1; layer < count; layer++)
+    {
+        gX_RHI_BindFBO(gfx->csm.fboId);
+        gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, layer);
+        gX_I1 readOk = gX_RHI_ReadPixelsChecked(gfx->csm.fboId, 0, 0, 0,
+            width, height, gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, pixels);
+        if (!readOk) {
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "CSM_DEPTH_DUMP: readback rejected frame=%llu layer=%d",
+                (unsigned long long)maindata.frameCount, layer);
+            continue;
+        }
+        gX_F32 minimum = 1.0f, maximum = 0.0f;
+        gX_U64 nonclear = 0;
+        for (size_t i = 0; i < pixelCount; i++) {
+            gX_F32 d = pixels[i];
+            if (d < minimum) minimum = d;
+            if (d > maximum) maximum = d;
+            if (d < 0.999999f) nonclear++;
+        }
+        gX_I8 path[512];
+        snprintf((char *)path, sizeof(path), "%s/csm_layer%u_%06llu.gxrt",
+            (const char *)directory, (gX_U32)layer,
+            (unsigned long long)maindata.frameCount);
+        FILE *file = fopen((const char *)path, "wb");
+        gX_I1 writeOk = 0;
+        if (file) {
+            gX_U32 header[3] = {width, height, 1u};
+            const gX_I8 magic[8] = {'G','X','R','T','F','3','2',0};
+            writeOk = fwrite(magic, sizeof(magic), 1, file) == 1
+                && fwrite(header, sizeof(header[0]), 3, file) == 3
+                && fwrite(pixels, sizeof(gX_F32), pixelCount, file) == pixelCount;
+            if (fclose(file) != 0) writeOk = 0;
+            if (!writeOk) remove((const char *)path);
+        }
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "CSM_DEPTH_DUMP: frame=%llu layer=%d size=%ux%u min=%.6f "
+            "max=%.6f nonclear=%llu accepted=%d path=%s",
+            (unsigned long long)maindata.frameCount, layer, width, height,
+            minimum, maximum, (unsigned long long)nonclear,
+            (gX_I32)writeOk, path);
+    }
+    gX_RHI_BindFBO((gX_U32)previousDraw);
+    gX_RHI_FBO_AttachLayer(gfx->csm.arrayTexId, gX_RHI_DEPTH_ATTACHMENT, 0, 0);
+    free(pixels);
+}
+#endif
+
 gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
 {
 
@@ -1438,7 +1517,7 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             if (ok)
             {
                 gX_U32 rejects = gX_RHI_Validate_DrawRejects();
-                gX_RendererGFX_Render_Draw(&gfx->first, gfx);
+                if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx)) ok = 0;
                 if (gX_RHI_Validate_DrawRejects() != rejects) ok = 0;
             }
             if (ok)
@@ -1468,7 +1547,10 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                     break;
                 }
                 gX_U32 rejects = gX_RHI_Validate_DrawRejects();
-                gX_RendererGFX_Render_Draw(&gfx->first, gfx);
+                if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx)) {
+                    ok = 0;
+                    break;
+                }
                 if (gX_RHI_Validate_DrawRejects() != rejects) {
                     ok = 0;
                     break;
@@ -1503,6 +1585,9 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
                     "SUN_SHADOW_BUILD: frame=%llu accepted=%d admitted=%d requested=%d fail_layer=%d",
                     (unsigned long long)maindata.frameCount, (gX_I32)ok,
                     admitted, count, failLayer);
+#ifndef GX_LEAN_RELEASE
+            gfx_csm_depth_dump(gfx, count);
+#endif
 
             GX_PROFILE_ZONE_END("gfx:csm_shadow");
         }
@@ -1515,7 +1600,7 @@ gX_I0 gX_RendererGFX_Draw_Shadow(gX_RendererGFX *gfx)
             if (ok)
             {
                 gX_U32 rejects = gX_RHI_Validate_DrawRejects();
-                gX_RendererGFX_Render_Draw(&gfx->first, gfx); // sun shadow map (single cascade)
+                if (!gX_RendererGFX_Render_Draw(&gfx->first, gfx)) ok = 0; // sun shadow map (single cascade)
                 if (gX_RHI_Validate_DrawRejects() != rejects) ok = 0;
             }
             gfx->shadowState.sunRequested = 1;
@@ -2087,10 +2172,40 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
     hash = gfx_cube_hash_bytes(hash, &gfx->detail, sizeof(gfx->detail));
     hash = gfx_cube_hash_bytes(hash, &gfx->csm, sizeof(gfx->csm));
     hash = gfx_cube_hash_bytes(hash, &gfx->sun, sizeof(gfx->sun));
-    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->shadowState.sunCascades);
-    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->shadowState.sunRequested);
-    hash = gfx_cube_hash_bytes(hash, gfx->shadowState.sunVP,
-        sizeof(gfx->shadowState.sunVP));
+    //ai: GX-I215 — hash the admitted shadow tuple, not retained request state.
+    //    A skipped producer leaves last-frame stamps/cascades/VP behind; the
+    //    cube must recapture when current admission changes and stay reusable
+    //    while admitted content is unchanged across frames.
+    hash = gfx_cube_hash_u32(hash, gfx->shadowState.sunRequested);
+    {
+        gX_U64 shadowFrame = maindata.frameCount;
+        gX_I1 sunCurrent = gX_RendererGFX_Shadow_FrameCurrent(
+            gfx->shadowState.sunFrame, shadowFrame);
+        gX_I32 sunCascades = sunCurrent ? gfx->shadowState.sunCascades : 0;
+        hash = gfx_cube_hash_u32(hash, sunCurrent ? 1u : 0u);
+        hash = gfx_cube_hash_u32(hash, (gX_U32)sunCascades);
+        if (sunCurrent) {
+            for (gX_I32 ci = 0; ci < sunCascades && ci < 4; ci++)
+                hash = gfx_cube_hash_bytes(hash, &gfx->shadowState.sunVP[ci],
+                    sizeof(gfx->shadowState.sunVP[ci]));
+        }
+        const gX_RendererGFX_Light *shadowLights =
+            (const gX_RendererGFX_Light *)gfx->lights.data;
+        for (gX_U32 li = 0; li < gX_GFX_MAX_POINT_SHADOW_LIGHTS; li++) {
+            gX_I1 admitted = shadowLights && li < gfx->lights.amount
+                && li < gX_GFX_MAX_LIGHTS
+                && gfx->state.ENABLE_POINT_SHADOWS
+                && gfx->lights.meta[li].USED
+                && gX_RendererGFX_PointShadow_SlotAdmit(li)
+                && gX_RendererGFX_Shadow_FrameCurrent(
+                    gfx->shadowState.pointFrame[li], shadowFrame)
+                && shadowLights[li].castShadows
+                && shadowLights[li].shadowDepth.id > 0;
+            hash = gfx_cube_hash_u32(hash, admitted ? 1u : 0u);
+            if (admitted)
+                hash = gfx_cube_hash_f32(hash, shadowLights[li].shadowFar);
+        }
+    }
     hash = gfx_cube_hash_f32(hash, gfx->reflection.bias);
     hash = gfx_cube_hash_u32(hash,
         (gX_U32)gfx->reflection.planarOwnerPass);
@@ -6315,6 +6430,52 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 
 }
 
+//ai: GX-I215 — opt-in scene-depth state witness around translucent stages.
+#ifndef GX_LEAN_RELEASE
+static gX_I0 gfx_transparent_depth_trace(gX_RenderTexture *target,
+    const gX_I8 *stage, gX_U32 objects)
+{
+    const gX_I8 *hook = getenv("GX_T_TRANSPARENT_DEPTH_TRACE");
+    if (!hook || hook[0] != '1' || !target || target->id == 0) return;
+    const gX_I8 *frameHook = getenv("GX_T_TRANSPARENT_DEPTH_FRAME");
+    gX_U64 frame = frameHook && frameHook[0]
+        ? (gX_U64)strtoull((const char *)frameHook, NULL, 10)
+        : maindata.frameCount;
+    if (maindata.frameCount != frame) return;
+    gX_U32 width = (gX_U32)target->texture.width;
+    gX_U32 height = (gX_U32)target->texture.height;
+    if (width == 0 || height == 0) return;
+    size_t count = (size_t)width * (size_t)height;
+    gX_F32 *pixels = (gX_F32 *)malloc(count * sizeof(gX_F32));
+    if (!pixels) return;
+    if (!gX_RHI_ReadPixelsChecked(target->id, 0, 0, 0, width, height,
+            gX_RHI_DEPTH_COMPONENT, gX_RHI_FLOAT, pixels)) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "TRANSPARENT_DEPTH: frame=%llu stage=%s readback=0",
+            (unsigned long long)maindata.frameCount,
+            stage ? stage : (const gX_I8 *)"?");
+        free(pixels);
+        return;
+    }
+    gX_U64 hash = 1469598103934665603ULL;
+    gX_U64 nonfar = 0;
+    for (size_t i = 0; i < count; i++) {
+        gX_U32 bits = 0;
+        memcpy(&bits, &pixels[i], sizeof(bits));
+        hash ^= bits;
+        hash *= 1099511628211ULL;
+        if (pixels[i] < 0.999999f) nonfar++;
+    }
+    gX_TraceLog_GFX(gX_LOG_NOTICE,
+        "TRANSPARENT_DEPTH: frame=%llu stage=%s hash=%016llx nonfar=%llu "
+        "objects=%u",
+        (unsigned long long)maindata.frameCount,
+        stage ? stage : (const gX_I8 *)"?",
+        (unsigned long long)hash, (unsigned long long)nonfar, objects);
+    free(pixels);
+}
+#endif
+
 //opencode: mark the complete refraction-background copy before transparent samples.
 //ai: all active refractive surfaces, including full opacity, draw only after the same-frame copy.
 gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
@@ -6564,6 +6725,10 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
         // Draw transparent models back-to-front.
         if (transparentCount > 0)
         {
+#ifndef GX_LEAN_RELEASE
+            gfx_transparent_depth_trace(transparentTarget, "beauty_before",
+                transparentCount);
+#endif
             gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
             gX_I1 prevDepthMask = 1;
             gX_I1 prevDepthTest = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
@@ -6581,11 +6746,13 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA,
                 gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA,
                 gX_RHI_ONE_MINUS_SRC_ALPHA);
-            gX_RHI_Depth_Write(0);
 
             gX_RHI_Enable(gX_RHI_DEPTH_TEST);
             gX_Drawing_BeginTexture(*transparentTarget);
             gX_Drawing_Begin3D(camera.render3D);
+            //ai: GX-I215 — Begin3D re-enables depth writes; transparent
+            //    beauty must not write scene depth for SSR/AO/DOF/TAA.
+            gX_RHI_Depth_Write(0);
 
             for (gX_U32 ti = 0; ti < transparentCount; ti++)
             {
@@ -6595,6 +6762,10 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
 
             gX_Drawing_End3D();
             gX_Drawing_EndTexture();
+#ifndef GX_LEAN_RELEASE
+            gfx_transparent_depth_trace(transparentTarget, "beauty_after",
+                transparentCount);
+#endif
 
             //opencode: M1 - roughness-alpha repair pass. Pass 1 leaves
             //   blended opacity in hdrScene alpha, which SSR reads as
@@ -6607,10 +6778,19 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
             //   unchanged (no write), so identical pixels are covered.
             gfx->state.transparentRoughnessPass = 1;
             {
-                gX_RHI_Blend_Func_Separate(gX_RHI_ZERO, gX_RHI_ONE,
-                    gX_RHI_ONE, gX_RHI_ZERO);
+#ifndef GX_LEAN_RELEASE
+                gfx_transparent_depth_trace(transparentTarget, "repair_before",
+                    transparentCount);
+#endif
                 gX_Drawing_BeginTexture(*transparentTarget);
                 gX_Drawing_Begin3D(camera.render3D);
+                //ai: GX-I215 — the repair pass owns its blend policy and
+                //    depth mask: preserve RGB, replace alpha, never write
+                //    depth.
+                gX_RHI_Enable(gX_RHI_BLEND);
+                gX_RHI_Blend_Func_Separate(gX_RHI_ZERO, gX_RHI_ONE,
+                    gX_RHI_ONE, gX_RHI_ZERO);
+                gX_RHI_Depth_Write(0);
                 for (gX_U32 ti = 0; ti < transparentCount; ti++) {
                     gX_U32 mi = transparentIndices[ti];
                     gX_RendererGFX_Model_Draw(&modelPtrs[mi], gfx, false);
@@ -6618,6 +6798,10 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
                 gX_Drawing_End3D();
                 gX_Drawing_EndTexture();
             }
+#ifndef GX_LEAN_RELEASE
+            gfx_transparent_depth_trace(transparentTarget, "repair_after",
+                transparentCount);
+#endif
             gfx->state.transparentRoughnessPass = 0;
 
             if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
@@ -6639,6 +6823,12 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
     if (gfx->state.ENABLE_DECALS && gfx->decals.amount > 0)
     {
         GX_PROFILE_ZONE_BEGIN("gfx:decals");
+#ifndef GX_LEAN_RELEASE
+        gX_RenderTexture *decalDepthTarget =
+            gX_RendererGFX_Feature_SceneColorTarget(gfx);
+        gfx_transparent_depth_trace(decalDepthTarget, "decals_before",
+            gfx->decals.amount);
+#endif
         gX_I1 prevBlend = gX_RHI_IsEnabled(gX_RHI_BLEND);
         gX_I1 prevDepthTest = gX_RHI_IsEnabled(gX_RHI_DEPTH_TEST);
         gX_I1 prevDepthMask = 1;
@@ -6652,6 +6842,8 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
         gX_RHI_Enable(gX_RHI_BLEND);
         gX_RHI_Blend_Func_Separate(gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA, gX_RHI_SRC_ALPHA, gX_RHI_ONE_MINUS_SRC_ALPHA);
         gX_Drawing_Begin3D(camera.render3D);
+        //ai: GX-I215 — decals must not write scene depth after Begin3D.
+        gX_RHI_Depth_Write(0);
         //opencode: draw through the GFX main shader (marker pattern), NOT
         //   the default material: DrawModelEx binds the default program and
         //   leaks it, darkening every later pass (verified in-capture), and
@@ -6660,6 +6852,9 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
         gX_Shader sha = gfx->shader.shader;
         gX_RendererGFX_ShaderLocs *locs = &gfx->shader.locations;
         gX_RHI_Shader_Use(sha.id);
+#ifndef GX_LEAN_RELEASE
+        gX_U32 decalsDrawn = 0;
+#endif
         GX_HEAP_FOREACH(gfx->decals, gX_RendererGFX_Decal, d) {
             gX_Model decalCopy = gfx->decalQuad;
             //opencode: decal transform via Multiply constructors (same
@@ -6760,9 +6955,16 @@ gX_I0 gX_RendererGFX_Draw_Decals(gX_RendererGFX *gfx)
             for (gX_I32 mi = 0; mi < decalCopy.meshCount; mi++) {
                 if (decalCopy.meshes[mi].vaoId == 0) continue;
                 gX_Raw_Mesh_Draw(decalCopy.meshes[mi]);
+#ifndef GX_LEAN_RELEASE
+                decalsDrawn++;
+#endif
             }
         }
         gX_Drawing_End3D();
+#ifndef GX_LEAN_RELEASE
+        gfx_transparent_depth_trace(decalDepthTarget, "decals_after",
+            decalsDrawn);
+#endif
         if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);
         gX_RHI_Blend_Equation((gX_U32)prevBlendEq);
         gX_RHI_Blend_Func_Separate((gX_U32)prevBlendSrc, (gX_U32)prevBlendDst, (gX_U32)prevBlendSrc, (gX_U32)prevBlendDst);

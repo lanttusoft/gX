@@ -46,6 +46,25 @@ class CaptureScreenSpaceContract(unittest.TestCase):
         self.assertIn("GX_T_CAPTURE_SCREEN_SPACE_LEGACY", GATE)
         self.assertIn("[gate.capture-screen-space]", MANIFEST)
 
+    #ai: GX-I215 — current-frame shadow uniforms and cache reuse witness.
+    def test_reflection_capture_shadow_publication_witness(self):
+        for token in ("GX_T_SHADOW_UNIFORM_TRACE", "GX_T_CUBEMAP_REUSE_TRACE",
+                      "GX_T_SHADOW_SKIP_SUN", "GX_T_SHADOW_SKIP_POINT",
+                      "GX_CUBEMAP_HDR_PREFIX", "GX_RT_VIEW", "shadow_capture_witness",
+                      "SHADOW_UNIFORMS", "CUBEMAP_CACHE", "point_far0",
+                      "planar_pixels", "cube_pixels"):
+            self.assertIn(token, GATE)
+        self.assertIn("Pass_Run_Shadow", (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text())
+        self.assertIn("gX_RendererGFX_Shader_UploadWorldShadows(&gfx->shader, gfx);",
+                      (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text())
+        for token in ("GX_T_SHADOW_UNIFORM_TRACE", "SHADOW_UNIFORMS: frame=",
+                      "stamps_sun=", "stamps_point=", "pointFar0="):
+            self.assertIn(token, SHADER_C)
+        for token in ("sunCurrent ? 1u : 0u", "shadowState.pointFrame[li]",
+                      "gfx_cube_cache_signature"):
+            self.assertIn(token, DRAW)
+        self.assertIn("GX_T_CSM_DEPTH_DUMP", DRAW)
+
 
 if __name__ == "__main__":
     unittest.main()

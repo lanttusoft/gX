@@ -452,6 +452,9 @@ gX_I0  gX_RendererGFX_Shader_BindTextureUniforms(gX_RendererGFX_Shader *shader);
 //ai: GX-I176 C01 — capture geometry must not consume main-view screen-space inputs.
 gX_I0  gX_RendererGFX_Shader_SetCaptureScreenSpace(gX_RendererGFX *gfx,
     gX_I1 mainView);
+//ai: GX-I215 — publish current-frame shadow admissions before capture passes.
+gX_I0  gX_RendererGFX_Shader_UploadWorldShadows(
+    gX_RendererGFX_Shader *shader, gX_RendererGFX *gfx);
 #ifndef GX_LEAN_RELEASE
 //ai: GX-I212 P1 — share the effective flat-sky predicate with the cubemap cache key.
 gX_I1  gX_RendererGFX_Shader_FlatSkyActive(const gX_RendererGFX *gfx);
