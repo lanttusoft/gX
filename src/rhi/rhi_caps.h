@@ -62,6 +62,7 @@ typedef struct gX_RHI_Caps {
     gX_I32 maxFragmentTextureUnits; // GL_MAX_TEXTURE_IMAGE_UNITS (fragment stage)
     gX_I32 maxVertexTextureUnits;  // GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS
     gX_I32 maxTextureSize;         // GL_MAX_TEXTURE_SIZE (largest square dimension)
+    gX_I32 maxArrayTextureLayers;  // GL_MAX_ARRAY_TEXTURE_LAYERS (2D array depth)
     gX_I32 maxUniformComponents;   // GL_MAX_VERTEX_UNIFORM_COMPONENTS
     gX_I32 maxBonePalette;         // skin matrices admitted by the vertex budget
     gX_I32 maxInstancePalette;     // instance matrices admitted by the budget

@@ -192,6 +192,26 @@ int main(void) {
                       "layered_point_pair_fixture"):
             self.assertIn(token, gate)
 
+    def test_point_shadow_capacity_and_retry_witnesses(self):
+        gate = (ROOT / "scripts/shadow_admission_check.py").read_text()
+        for token in (
+                "GX_T_POINT_SHADOW_MAX_LAYERS",
+                "GX_T_POINT_SHADOW_PLACEHOLDER_FIRST",
+                "GX_T_POINT_SHADOW_STORAGE_FAIL_ONCE",
+                "GX_T_POINT_SHADOW_FBO_FAIL_ONCE",
+                "POINT_SHADOW_LIMIT: max_layers=256 admitted_lights=42",
+                "point shadow array created: 512x512 layers=252",
+                "POINT_SHADOW_LIMIT: max_layers=6 admitted_lights=1",
+                "point shadow array created: 512x512 layers=6 tex=",
+                "POINT_SHADOW_LIMIT: max_layers=5 admitted_lights=0",
+                "point shadow placeholder created: 8x8 layers=1",
+                "candidate rejected reason=storage",
+                "candidate rejected reason=fbo",
+                "keeping=placeholder",
+                "point cap5 fallback",
+                "point retry"):
+            self.assertIn(token, gate)
+
     def test_fixtures_keep_shadow_state_isolated(self):
         sun = check.fixture(False, True, 1)
         self.assertTrue(sun["state"]["ENABLE_SHADOWS"])

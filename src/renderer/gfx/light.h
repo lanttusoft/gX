@@ -35,11 +35,23 @@
 //opencode: fixed waypoint capacity for authored light motion paths.
 #define gX_GFX_LIGHT_WAYPOINTS 8
 
+struct gX_RendererGFX;
+
 //ai: L03 — authored light slots outside the shared shadow array are not
 //    admitted as point-shadow writers (never clamped onto the last slot).
 static inline gX_I1 gX_RendererGFX_PointShadow_SlotAdmit(gX_U32 slot)
 {
     return slot < (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS;
+}
+
+//ai: GX-I235 — hardware array layers admit floor(layers / 6) point lights,
+//    capped by the engine's authored/lighting limit.
+static inline gX_U32 gX_RendererGFX_PointShadow_AdmitLights(gX_U32 maxLayers)
+{
+    gX_U32 lights = maxLayers / 6u;
+    if (lights > (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS)
+        lights = (gX_U32)gX_GFX_MAX_POINT_SHADOW_LIGHTS;
+    return lights;
 }
 
 //ai: L05 — a producer stamp admits sampling only when it is this frame's
@@ -63,7 +75,6 @@ typedef struct gX_RendererGFX_ShadowSun {
     gX_U32  mapHeight;
 } gX_RendererGFX_ShadowSun;
 
-struct gX_RendererGFX;
 gX_I1 gX_RendererGFX_Shadow_GetSun(struct gX_RendererGFX *gfx,
     gX_RendererGFX_ShadowSun *out);
 
@@ -187,6 +198,7 @@ gX_I0 gX_RendererGFX_Light_Orbit_Update(gX_RendererGFX_Light *light,
     gX_F64 deltaTime);
 gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx);
+gX_I0 gX_RendererGFX_PointShadow_CacheLimits(gX_RendererGFX *gfx);
 gX_I0  gX_RendererGFX_Light_SetCookie(gX_RendererGFX *gfx, gX_RendererGFX_Light *light, const gX_I8 *path);
 //ai: rebuild the transient shade list once per frame after light animation.
 gX_I0  gX_RendererGFX_LightShading_Build(gX_RendererGFX *gfx);

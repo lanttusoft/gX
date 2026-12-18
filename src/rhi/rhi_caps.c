@@ -130,6 +130,7 @@ const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0)
     gX_RHI_GetIntegerv(gX_RHI_MAX_TEXTURE_IMAGE_UNITS, &gX_Caps.maxFragmentTextureUnits);
     gX_RHI_GetIntegerv(gX_RHI_MAX_VERTEX_TEXTURE_IMAGE_UNITS, &gX_Caps.maxVertexTextureUnits);
     gX_RHI_GetIntegerv(GL_MAX_TEXTURE_SIZE, &gX_Caps.maxTextureSize);
+    gX_RHI_GetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &gX_Caps.maxArrayTextureLayers);
     gX_RHI_GetIntegerv(GL_MAX_VERTEX_UNIFORM_COMPONENTS, &gX_Caps.maxUniformComponents);
     gX_U32 paletteBones = 0, paletteInstances = 0;
     gX_RHI_CapsPaletteLimits(&gX_Caps, &paletteBones, &paletteInstances);

@@ -813,6 +813,7 @@ static gX_I0 gX_RendererGFX_PointShadow_Draw(gX_RendererGFX *gfx,
         }
         return;
     }
+    if (lightIdx >= gfx->common.pointShadowMaxLights) return;
     gX_TraceLog(gX_LOG_TRACE2, "SHADOW: point pass at (%.1f,%.1f,%.1f) size=%u",
         (gX_F64)light->pos.x, (gX_F64)light->pos.y, (gX_F64)light->pos.z,
         light->shadowSize);
@@ -2417,6 +2418,7 @@ static gX_U64 gfx_cube_cache_signature(gX_RendererGFX *gfx,
     hash = gfx_cube_hash_u32(hash, gfx->common.pointShadowArray);
     hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowSize);
     hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowInited);
+    hash = gfx_cube_hash_u32(hash, (gX_U32)gfx->common.pointShadowMaxLights);
     hash = gfx_cube_hash_u32(hash,
         (gX_U32)gfx->common.pointShadowPlaceholder);
     hash = gfx_cube_hash_u32(hash, gfx->lightmapSampler);

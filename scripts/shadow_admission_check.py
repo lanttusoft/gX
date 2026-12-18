@@ -325,6 +325,63 @@ def checks(out, binary):
     require_current("point skip", point_skip_log, point=0)
     require_match("point skip fallback", point_skip, point_off)
 
+    point_cap256, point_cap256_log = capture(
+        run, "point_cap256", fixture(True, True),
+        {"GX_T_POINT_SHADOW_MAX_LAYERS": "256"})
+    if ("POINT_SHADOW_LIMIT: max_layers=256 admitted_lights=42 "
+            "engine_lights=64") not in point_cap256_log:
+        raise RuntimeError("point cap256: limit admission trace missing")
+    if ("point shadow array created: 512x512 layers=252") not in point_cap256_log:
+        raise RuntimeError("point cap256: array was not clamped to 42 lights")
+    require_current("point cap256", point_cap256_log, point=1)
+    require_shadow("point cap256", point_off, point_cap256)
+
+    point_cap6, point_cap6_log = capture(
+        run, "point_cap6", fixture(True, True),
+        {"GX_T_POINT_SHADOW_MAX_LAYERS": "6"})
+    if ("POINT_SHADOW_LIMIT: max_layers=6 admitted_lights=1 "
+            "engine_lights=64") not in point_cap6_log:
+        raise RuntimeError("point cap6: limit admission trace missing")
+    if ("point shadow array created: 512x512 layers=6 tex=") not in point_cap6_log:
+        raise RuntimeError("point cap6: six layers did not admit one light")
+    require_current("point cap6", point_cap6_log, point=1)
+    require_shadow("point cap6", point_off, point_cap6)
+
+    point_cap5, point_cap5_log = capture(
+        run, "point_cap5", fixture(True, True),
+        {"GX_T_POINT_SHADOW_MAX_LAYERS": "5"})
+    if ("POINT_SHADOW_LIMIT: max_layers=5 admitted_lights=0 "
+            "engine_lights=64") not in point_cap5_log:
+        raise RuntimeError("point cap5: unsupported limit trace missing")
+    if "point shadow array created:" in point_cap5_log:
+        raise RuntimeError("point cap5: allocated without a complete light")
+    require_current("point cap5", point_cap5_log, point=0)
+    require_match("point cap5 fallback", point_cap5, point_off)
+
+    point_retry, point_retry_log = capture(
+        run, "point_retry", fixture(True, True),
+        {"GX_T_POINT_SHADOW_MAX_LAYERS": "256",
+         "GX_T_POINT_SHADOW_PLACEHOLDER_FIRST": "1",
+         "GX_T_POINT_SHADOW_STORAGE_FAIL_ONCE": "1",
+         "GX_T_POINT_SHADOW_FBO_FAIL_ONCE": "1"})
+    storage_fail = ("POINT_SHADOW: candidate rejected reason=storage "
+                    "layers=252 size=512 keeping=placeholder")
+    fbo_fail = ("POINT_SHADOW: candidate rejected reason=fbo "
+                "layers=252 size=512 keeping=placeholder")
+    for marker in ("point shadow placeholder created: 8x8 layers=1",
+                   storage_fail, fbo_fail,
+                   "point shadow array created: 512x512 layers=252"):
+        if marker not in point_retry_log:
+            raise RuntimeError(f"point retry: missing marker {marker!r}")
+    if not (point_retry_log.index("point shadow placeholder created:")
+            < point_retry_log.index(storage_fail)
+            < point_retry_log.index(fbo_fail)
+            < point_retry_log.index(
+                "point shadow array created: 512x512 layers=252")):
+        raise RuntimeError("point retry: candidate order did not preserve placeholder")
+    require_current("point retry", point_retry_log, point=1)
+    require_shadow("point retry", point_off, point_retry)
+
     #ai: P1-4 — reject the far cascade and publish only the accepted prefix;
     #    the surface shader and fog copies must both see the same prefix.
     fog = {"GX_T_FOG": "1", "GX_T_SHADOW_BUILD_TRACE": "1"}

@@ -1133,6 +1133,7 @@ static gX_I0 gfx_upload_compute_light_ssbo(gX_RendererGFX *gfx,
         d[20] = 0.0f;
         if (gfx->state.ENABLE_POINT_SHADOWS &&
             gX_RendererGFX_PointShadow_SlotAdmit(slot) &&
+            slot < gfx->common.pointShadowMaxLights &&
             gX_RendererGFX_Shadow_FrameCurrent(
                 gfx->shadowState.pointFrame[slot], shadowFrame) &&
             light->castShadows && light->hasShadowDepth)
@@ -1254,13 +1255,19 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
             gX_U32 arrayId = gfx->common.pointShadowArray;
             if (arrayId == 0) {
                 //opencode: Phase 1b — lazy point-shadow storage: the full
-                //   384-layer array (~400 MB) is created only for a real
-                //   shadow-casting point light; otherwise a tiny placeholder
-                //   keeps the sampler valid (farPlanes stay 0 -> never sampled).
+                //   array is created only for a real admitted shadow-casting
+                //   point light (same predicate as Light_Update); otherwise a
+                //   tiny placeholder keeps the sampler valid.
                 gX_I1 needArray = 0;
                 GX_HEAP_FOREACH(gfx->lights, gX_RendererGFX_Light, pl) {
-                    if (!needArray && pl->castShadows && !pl->sun)
-                        needArray = 1;
+                    //opencode: no break — GX_HEAP_FOREACH break only skips
+                    //   to the next entry; the flag guards instead.
+                    if (!needArray && pl->castShadows && !pl->sun) {
+                        gX_U32 slot = (gX_U32)(pl - lightPtrs);
+                        if (gX_RendererGFX_PointShadow_SlotAdmit(slot)
+                            && slot < gfx->common.pointShadowMaxLights)
+                            needArray = 1;
+                    }
                 }
                 if (needArray) gX_RendererGFX_PointShadow_InitArray(gfx);
                 else gX_RendererGFX_PointShadow_InitPlaceholder(gfx);
@@ -1280,6 +1287,7 @@ static gX_I0 gfx_upload_world_shadows(gX_RendererGFX_Shader *shader,
                 li < gfx->lights.amount &&
                 gfx->lights.meta[li].USED &&
                 gX_RendererGFX_PointShadow_SlotAdmit(li) &&
+                li < gfx->common.pointShadowMaxLights &&
                 gX_RendererGFX_Shadow_FrameCurrent(
                     gfx->shadowState.pointFrame[li], shadowFrame) &&
                 lightPtrs[li].castShadows &&

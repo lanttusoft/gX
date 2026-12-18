@@ -5733,8 +5733,19 @@ static gX_I32 gX_Tests_LightBounds(gX_I0)
         gX_TraceLog(gX_LOG_INFO, "LIGHT BOUNDS FAIL: shadow slot 63/64");
         errors++;
     }
+    if (gX_RendererGFX_PointShadow_AdmitLights(0) != 0
+        || gX_RendererGFX_PointShadow_AdmitLights(5) != 0
+        || gX_RendererGFX_PointShadow_AdmitLights(6) != 1
+        || gX_RendererGFX_PointShadow_AdmitLights(255) != 42
+        || gX_RendererGFX_PointShadow_AdmitLights(256) != 42
+        || gX_RendererGFX_PointShadow_AdmitLights(258) != 43
+        || gX_RendererGFX_PointShadow_AdmitLights(384) != 64
+        || gX_RendererGFX_PointShadow_AdmitLights(1000000) != 64) {
+        gX_TraceLog(gX_LOG_INFO, "LIGHT BOUNDS FAIL: array layer floor cap");
+        errors++;
+    }
     if (errors == 0)
-        gX_TraceLog(gX_LOG_INFO, "LIGHT_BOUNDS: PASS (tile 4096/4097/5120, shadow 63/64)");
+        gX_TraceLog(gX_LOG_INFO, "LIGHT_BOUNDS: PASS (tile 4096/4097/5120, shadow 63/64, layers 5/6/256)");
     return errors;
 }
 
