@@ -379,6 +379,45 @@ int main(void)
                      "hasHeightMap"):
             self.assertIn(f"model->params.{flag} ?", bind)
 
+    def test_instancing_witness_proves_submission_cardinality_and_full_rgb_finiteness(self):
+        model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
+        instanced = model_c[model_c.index(
+            "static gX_I0 gfx_model_draw_instanced"):model_c.index(
+            "gX_I0 gX_RendererGFX_Model_DrawInstanced")]
+        for token in ("GX_T_INSTANCED_TRACE", "instancedMeshes++",
+                      "INSTANCED_DRAW: frame=%llu model=%s instances=%u "
+                      "meshes=%u"):
+            self.assertIn(token, instanced)
+        gate = (ROOT / "scripts/glb_material_maps_check.py").read_text()
+        for token in ("def read_hdr_rgb", "np.isfinite(decoded).all()",
+                      "instanced_clear", "instanced_off",
+                      "INSTANCED_DRAW: frame=",
+                      "instanced injection did not cover two visible regions",
+                      "instanced injection clear did not restore native baseline",
+                      "non-instanced control emitted an instanced draw trace",
+                      "'GX_T_INSTANCED_TRACE': '1'"):
+            self.assertIn(token, gate)
+        self.assertNotIn("np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)[..., :3]", gate)
+
+    def test_read_hdr_rgb_rejects_nonfinite_alpha_before_rgb_slice(self):
+        import struct
+        import glb_material_maps_check as material_check
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "hdr.bin"
+            header = b"GXHDR1\0\0" + struct.pack("<III", 800, 600, 4)
+            clean = np.ones((600, 800, 4), dtype="<f4")
+            path.write_bytes(header + clean.tobytes())
+            rgb = material_check.read_hdr_rgb(path)
+            self.assertEqual(rgb.shape, (600, 800, 3))
+            for value in (np.nan, np.inf, -np.inf):
+                dirty = clean.copy()
+                dirty[599, 799, 3] = value
+                path.write_bytes(header + dirty.tobytes())
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "non-finite HDR"):
+                        material_check.read_hdr_rgb(path)
+
     def test_draw_injection_is_local_and_surface_reaches_multi_material_obj(self):
         draw = self.model_c[self.model_c.index(
             "gX_I0 gX_RendererGFX_Model_Draw"):]

@@ -8,6 +8,7 @@ import argparse
 import io
 import json
 from pathlib import Path
+import re
 import struct
 import tempfile
 
@@ -16,6 +17,16 @@ from PIL import Image
 import audit_common as audit
 from gfx_authoring_check import label_fixture
 from water_ripple_check import compile_run
+
+
+def read_hdr_rgb(path):
+    data = Path(path).read_bytes()
+    if data[:8] != b'GXHDR1\0\0' or struct.unpack_from('<III', data, 8) != (800, 600, 4):
+        raise RuntimeError('model/material fix HDR dump header mismatch')
+    decoded = np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)
+    if not np.isfinite(decoded).all():
+        raise RuntimeError(f'{path}: non-finite HDR dump values')
+    return decoded[..., :3].copy()
 
 
 #ai: exercise the production source-table mapper, including native defaults and invalid indices.
@@ -503,13 +514,7 @@ def fix_contract_check(binary, out):
                                  fps=None, extra_args=('--gfx-editor',), check=True)
         (directory / 'renderer.log').write_text(
             audit.strip_ansi(result.stdout or ''))
-        data = dump.read_bytes()
-        if data[:8] != b'GXHDR1\0\0' or struct.unpack_from('<III', data, 8) != (800, 600, 4):
-            raise RuntimeError('model/material fix HDR dump header mismatch')
-        image = np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)[..., :3].copy()
-        if not np.isfinite(image).all():
-            raise RuntimeError(f'{name}: non-finite HDR dump values')
-        return image
+        return read_hdr_rgb(dump)
 
     def main_preset(model, params_extra=None, state_extra=None, textures=None,
                     entry_extra=None):
@@ -733,20 +738,58 @@ f 5 6 7 8
             'planar/main OBJ material parity failed: '
             f'direct={direct_red}/{direct_green} mirror={mirror_red}/{mirror_green}')
 
-    #ai: hardware instancing also consumes draw-local injected textures.
+    #ai: hardware instancing consumes draw-local injected textures; the trace
+    #   and two visible changed regions prove the instanced submission ran.
     instanced_state = {'ENABLE_INSTANCING': True}
     instanced_params = {'instanceCount': 2}
+    instanced_trace = {'GX_T_INSTANCED_TRACE': '1'}
     instanced_base = run_preset('instanced_base', main_preset(
-        albedo_glb, instanced_params, state_extra=instanced_state))
+        albedo_glb, instanced_params, state_extra=instanced_state),
+        instanced_trace)
     instanced_injected = run_preset('instanced_injected', main_preset(
         albedo_glb, instanced_params, state_extra=instanced_state,
-        textures=[pink], entry_extra=injection_entry))
+        textures=[pink], entry_extra=injection_entry), instanced_trace)
+    instanced_clear = run_preset('instanced_clear', main_preset(
+        albedo_glb, instanced_params, state_extra=instanced_state,
+        textures=[pink], entry_extra=injection_entry),
+        {**instanced_trace, 'GX_GFX_STATE_SCRIPT': '10:MODEL0_CLEAR_INJECTION=1'})
+    instanced_off = run_preset('instanced_off', main_preset(
+        albedo_glb, instanced_params,
+        state_extra={'ENABLE_INSTANCING': False},
+        textures=[pink], entry_extra=injection_entry), instanced_trace)
     instanced_diff = np.abs(instanced_injected - instanced_base)
     instanced_changed = int((instanced_diff.max(axis=2) > 1e-5).sum())
+    instanced_left = int((instanced_diff[:, :instanced_diff.shape[1] // 2].max(axis=2) > 1e-5).sum())
+    instanced_right = int((instanced_diff[:, instanced_diff.shape[1] // 2:].max(axis=2) > 1e-5).sum())
     if instanced_changed < 1000 or float(instanced_diff.max()) < 0.1:
         raise RuntimeError(
             'instanced draw ignored draw-local injection: '
             f'changed={instanced_changed} max={instanced_diff.max()}')
+    if instanced_left < 1000 or instanced_right < 1000:
+        raise RuntimeError(
+            'instanced injection did not cover two visible regions: '
+            f'left={instanced_left} right={instanced_right}')
+    instanced_clear_residual = float(np.abs(instanced_clear - instanced_base).max())
+    if instanced_clear_residual > 1e-6:
+        raise RuntimeError(
+            'instanced injection clear did not restore native baseline: '
+            f'max={instanced_clear_residual}')
+    instanced_re = re.compile(
+        r'INSTANCED_DRAW: frame=(\d+) model=(\S+) instances=(\d+) meshes=(\d+)')
+    instanced_trace_count = 0
+    for label in ('instanced_base', 'instanced_injected', 'instanced_clear'):
+        log = (out / label / 'renderer.log').read_text()
+        matches = instanced_re.findall(log)
+        if not matches:
+            raise RuntimeError(f'{label}: instanced submission trace missing')
+        if not any(int(instances) == 2 and int(meshes) >= 1
+                   for _frame, _model, instances, meshes in matches):
+            raise RuntimeError(
+                f'{label}: instanced trace did not prove cardinality: {matches[-1]}')
+        instanced_trace_count += len(matches)
+    off_log = (out / 'instanced_off' / 'renderer.log').read_text()
+    if instanced_re.findall(off_log):
+        raise RuntimeError('non-instanced control emitted an instanced draw trace')
 
     (out / 'fix_contract_report.json').write_text(json.dumps({
         'albedo_changed': albedo_changed,
@@ -756,7 +799,12 @@ f 5 6 7 8
         'injection_reload_max_residual': float(np.abs(reloaded - baseline).max()),
         'normal_injection': normal_injection_metrics,
         'instanced_injection_changed': instanced_changed,
+        'instanced_injection_left': instanced_left,
+        'instanced_injection_right': instanced_right,
         'instanced_injection_max': float(instanced_diff.max()),
+        'instanced_clear_max_residual': instanced_clear_residual,
+        'instanced_trace_count': instanced_trace_count,
+        'instanced_control_trace_count': 0,
         'obj_centers': [c.tolist() for c in centers],
         'planar_toggle_upper': upper, 'planar_toggle_lower': lower,
         'planar_obj_direct': [direct_red, direct_green],
@@ -767,6 +815,9 @@ f 5 6 7 8
         'injection_changed': int((injection_diff.max(axis=2) > 1e-5).sum()),
         'normal_injection': normal_injection_metrics,
         'instanced_injection_changed': instanced_changed,
+        'instanced_injection_regions': [instanced_left, instanced_right],
+        'instanced_clear_residual': instanced_clear_residual,
+        'instanced_trace_count': instanced_trace_count,
         'obj_centers': [c.tolist() for c in centers],
         'planar_toggle': [upper, lower],
         'planar_obj': [[direct_red, direct_green], [mirror_red, mirror_green]]})
