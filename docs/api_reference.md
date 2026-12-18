@@ -405,9 +405,11 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   shade list; authored lights, markers, shadows and cookies stay separate),
   Animation_Update,
   Animation_ClipRange, Animation_PoseKey, and the
-  Animation_SidecarLoad/SidecarSave pair (GLB clip playback, trimmed
-  playback ranges, pose overrides, `<model>.anim.json` authored-key
-  persistence, and GPU skinning matrices), shaders (standard/depth/procedural sky),
+  <!-- [ai: GX-I240 accessor-aware GLB animation decode and interpolation sampling.] -->
+  Animation_SidecarLoad/SidecarSave pair (GLB clip playback with
+  accessor-aware normalized/strided/sparse and step/cubic-spline channel
+  decoding, trimmed playback ranges, pose overrides, `<model>.anim.json`
+  authored-key persistence, and GPU skinning matrices), shaders (standard/depth/procedural sky),
   render targets,
   reflections (planar + non-planar), CSM, IBL, SSR, SSAO, bloom, TAA,
   decals, particles, fog volume, god rays, lens flare, HDR pipeline
