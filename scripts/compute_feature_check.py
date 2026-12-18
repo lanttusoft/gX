@@ -163,6 +163,29 @@ def main():
                 raise RuntimeError("GL33 compute/SSBO fallback pin missing")
             if "CLUSTERS: Init ran (GX_COMPUTE=0)" not in gl33_log:
                 raise RuntimeError("GL33 uniform build pin missing")
+            for fault, label in ((2, "allocation rejected frame=2"),
+                                 (4, "storage update rejected frame=4")):
+                failure_env = audit.SceneEnvironment(env)
+                failure_env["GX_T_LIGHT_SSBO_FAIL_FRAME"] = str(fault)
+                failure_env["GX_FRAMES"] = "6"
+                failure_result = audit.run_scene(
+                    "--showcase", failure_env, binary=BIN, width=None,
+                    height=None, fps=None, timeout=TIMEOUT, check=False,
+                    extra_args=("--seed", "1"))
+                failure_log = audit.strip_ansi(failure_result.stdout or "")
+                (out / f"ssbo_fail_{fault}.log").write_text(
+                    failure_log, encoding="utf-8", errors="replace")
+                if failure_result.returncode != 0:
+                    raise RuntimeError(
+                        f"SSBO failure witness {fault} exited "
+                        f"{failure_result.returncode}")
+                if f"LIGHT_SSBO: {label}" not in failure_log:
+                    raise RuntimeError(
+                        f"SSBO failure witness {fault} did not reject storage")
+                if (f"LIGHT_SSBO: storage recovered frame={fault + 1}"
+                        not in failure_log):
+                    raise RuntimeError(
+                        f"SSBO failure witness {fault} did not recover")
             lift_mean, lift_max, lift_changed, lift_black = frame_metrics(gpu_shot, gl33_shot)
             lift_ok = (lift_mean >= 0.10 and lift_changed >= 0.005 and lift_black < 0.5)
             ok = grid_ok and frame_ok and lift_ok
@@ -172,7 +195,8 @@ def main():
                   f"frameMeanDelta={mean_delta:.4f} frameMaxDelta={max_delta} "
                   f"frameChanged={changed_fraction:.6f} black={black_fraction:.4f} "
                   f"ceilingMeanDelta={lift_mean:.4f} ceilingMaxDelta={lift_max} "
-                  f"ceilingChanged={lift_changed:.6f} ceilingBlack={lift_black:.4f} | "
+                  f"ceilingChanged={lift_changed:.6f} ceilingBlack={lift_black:.4f} "
+                  "ssboRejectRecover=2 | "
                   f"{'PASS' if ok else 'FAIL'}")
             return 0 if ok else 1
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:

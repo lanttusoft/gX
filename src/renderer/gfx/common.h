@@ -54,6 +54,7 @@ typedef struct gX_RendererGFX_Common {
     //   cookie instead of the first-enabled-only single sampler.
     gX_U32      cookieAtlasTex;
     gX_I1       cookieAtlasDirty;
+    gX_I1       cookieAtlasReady;
 #ifndef GX_LEAN_RELEASE
     //ai: GX-I212 P1 — monotonic cookie atlas content generation for capture-cache keys.
     gX_U32      cookieAtlasGeneration;

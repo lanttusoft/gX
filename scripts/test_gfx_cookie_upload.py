@@ -41,11 +41,11 @@ class CookieUpload(unittest.TestCase):
 #define gX_GFX_MAX_LIGHTS 32
 #define gX_GFX_MAX_LIGHTS_SSBO 128
 typedef struct {int cookieEnabled;char cookiePath[256];} gX_RendererGFX_Light;
-typedef struct {unsigned cookieAtlasTex;int cookieAtlasDirty;unsigned cookieAtlasGeneration;Rectangle cookieRects[128];} Common;
+typedef struct {unsigned cookieAtlasTex;int cookieAtlasDirty;int cookieAtlasReady;unsigned cookieAtlasGeneration;Rectangle cookieRects[128];} Common;
 typedef struct {int USED;} Meta;
 typedef struct {unsigned amount;void *data;Meta *meta;} Heap;
 typedef struct {Common common;Heap lights;} gX_RendererGFX;
-static int Mode,Logs,Loads,Unloads,Conversions,CellUploads;
+static int Mode,Logs,Loads,Unloads,Conversions,CellUploads,WhiteTiles;
 static unsigned LastX,LastY,LastW,LastH;
 static size_t SourceBytes;
 static unsigned char *Atlas;
@@ -92,6 +92,12 @@ static void gX_RHI_Tex_Upload(unsigned tex,unsigned target,int level,int x,int y
     assert(tex && target==gX_RHI_TEXTURE_2D && level==0 && format==gX_RHI_RGBA && type==gX_RHI_UNSIGNED_BYTE);
     assert(x>=0 && y>=0 && (unsigned)x+w<=2048 && (unsigned)y+h<=2048);
     if(w==2048 && h==2048){memcpy(Atlas,data,2048u*2048u*4u);return;}
+    if(w==256 && h==256 && SourceBytes==0)
+    {
+        WhiteTiles++;
+        for(unsigned row=0;row<h;row++)memcpy(Atlas+(((unsigned)y+row)*2048u+(unsigned)x)*4,(const unsigned char *)data+row*w*4,w*4);
+        return;
+    }
     assert(SourceBytes>=(size_t)w*h*4);
     CellUploads++;LastX=(unsigned)x;LastY=(unsigned)y;LastW=w;LastH=h;
     for(unsigned row=0;row<h;row++)memcpy(Atlas+(((unsigned)y+row)*2048u+(unsigned)x)*4,(const unsigned char *)data+row*w*4,w*4);
@@ -142,15 +148,31 @@ int main(int argc,char **argv)
     {
         assert(CellUploads==1 && Loads==1 && LastX==1792 && LastY==1792 && gfx.common.cookieRects[64].x==-1);
     }
+    else if(Mode==18)
+    {
+        assert(WhiteTiles==64 && CellUploads==1 && LastX==768 && LastY==0 && LastW==2 && LastH==1);
+        assert(gfx.common.cookieAtlasReady==1 && !gfx.common.cookieAtlasDirty && gfx.common.cookieAtlasGeneration==1);
+        for(unsigned y=0;y<2048u;y++)for(unsigned x=0;x<2048u;x++)
+        {
+            if(y<1 && x>=768 && x<770)continue;
+            assert(Atlas[(y*2048u+x)*4u]==255);
+        }
+    }
+    else if(Mode==19)
+    {
+        assert(WhiteTiles==0 && CellUploads==0 && Loads==0 && Unloads==0 && Logs>=1);
+        assert(gfx.common.cookieAtlasReady==0 && gfx.common.cookieAtlasDirty && gfx.common.cookieAtlasGeneration==0);
+    }
     else
     {
-        assert(CellUploads==0);
+        assert(CellUploads==0 && WhiteTiles==0);
         for(unsigned i=0;i<2048u*2048u*4u;i++)assert(Atlas[i]==255);
         if(Mode>=15)assert(Loads==0 && Unloads==0 && Logs==0);
         else {assert(Loads==1 && Unloads==1 && Logs>0);assert(Conversions==((Mode==10 || Mode==11) ? 1 : 0));}
     }
-    if(Mode<15)assert(Loads==Unloads);
-    assert(!gfx.common.cookieAtlasDirty && gfx.common.cookieAtlasGeneration==1);free(Atlas);return 0;
+    if(Mode==19)return 0;
+    if(Mode<15 || Mode==18)assert(Loads==Unloads);
+    assert(gfx.common.cookieAtlasReady==1 && !gfx.common.cookieAtlasDirty && gfx.common.cookieAtlasGeneration==1);free(Atlas);return 0;
 }
 '''
         prelude = (prelude.replace("RAYLIB_HEADER", str(ROOT / "external/raylib/src/raylib.h"))
@@ -179,7 +201,13 @@ int main(int argc,char **argv)
         cls.temporary.cleanup()
 
     def run_case(self, mode, compute=False):
-        result = subprocess.run([str(self.executables[compute]), str(mode), str(ROOT / "resources/texture/cookie_window.png")], capture_output=True, text=True)
+        environment = dict(os.environ)
+        environment.pop("GX_T_COOKIE_STAGING_FAIL", None)
+        if mode == 18:
+            environment["GX_T_COOKIE_STAGING_FAIL"] = "1"
+        elif mode == 19:
+            environment["GX_T_COOKIE_STAGING_FAIL"] = "2"
+        result = subprocess.run([str(self.executables[compute]), str(mode), str(ROOT / "resources/texture/cookie_window.png")], capture_output=True, text=True, env=environment)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_owned_native_grayscale_cookie(self):
@@ -223,6 +251,20 @@ int main(int argc,char **argv)
         self.assertIn("disabledCookieFlags", source)
         self.assertIn("if ((!gfx->state.ENABLE_COOKIES", source)
         self.assertIn("lightsCookieEnabledLoc", source)
+
+    def test_staging_failure_uses_bounded_tile_fallback(self):
+        self.run_case(18)
+        self.run_case(18, compute=True)
+
+    def test_staging_failure_aborts_publication_without_upload(self):
+        self.run_case(19)
+        self.run_case(19, compute=True)
+
+    def test_shader_requires_ready_atlas_and_fallback(self):
+        source = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        for token in ("cookieAtlasReady", "cookiesReady",
+                      "cookieFallback.id", "publication aborted"):
+            self.assertIn(token, source)
 
     def test_compute_uses_same_format_and_rejection_contract(self):
         for mode in range(14):

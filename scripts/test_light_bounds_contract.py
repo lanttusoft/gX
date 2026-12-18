@@ -38,8 +38,13 @@ class LightBoundsContract(unittest.TestCase):
 
     def test_tile_grid_has_dimension_admission(self):
         for token in ("gX_RendererGFX_LightClusters_Admit",
+                      "gX_RendererGFX_LightClusters_TileCount",
+                      "1 + (extent - 1) / GX_CLUSTER_TILE",
                       "GX_CLUSTER_TILE", "GX_CLUSTER_GRID_SIDE"):
             self.assertIn(token, self.clusters_h)
+        self.assertNotIn("(width + GX_CLUSTER_TILE - 1)", self.clusters_h)
+        self.assertIn("gX_RendererGFX_LightClusters_TileCount(rw)", self.clusters_c)
+        self.assertNotIn("(rw + GX_CLUSTER_TILE - 1)", self.clusters_c)
         self.assertIn("!gX_RendererGFX_LightClusters_Admit(rw, rh)",
                       self.clusters_c)
         self.assertIn("gfx->clusters.gridValid = 0;", self.clusters_c)
@@ -169,6 +174,29 @@ class LightBoundsContract(unittest.TestCase):
                       "weather_faults=%u splat_faults=%u"):
             self.assertIn(token, self.tests)
 
+
+    def test_cookie_ssbo_cluster_failure_safety(self):
+        shader_c = (ROOT / "src/renderer/gfx/shader.c").read_text()
+        common_h = (ROOT / "src/renderer/gfx/common.h").read_text()
+        self.assertIn("cookieAtlasReady", common_h)
+        for token in ("GX_T_COOKIE_STAGING_FAIL",
+                      "COOKIE_ATLAS: bounded tile fallback cleared atlas",
+                      "COOKIE_ATLAS: staging allocation failed; publication aborted",
+                      "cookiesReady", "cookieFallback.id"):
+            self.assertIn(token, shader_c)
+        self.assertLess(
+            shader_c.index('gX_RHI_Tex_Upload(gfx->common.cookieAtlasTex, gX_RHI_TEXTURE_2D, 0, 0, 0,'),
+            shader_c.index('gfx->common.cookieAtlasReady = 1;'))
+        self.assertIn("GX_T_LIGHT_SSBO_FAIL_FRAME", shader_c)
+        self.assertIn("LIGHT_SSBO: allocation rejected", shader_c)
+        self.assertIn("LIGHT_SSBO: storage update rejected", shader_c)
+        self.assertIn("LIGHT_SSBO: storage recovered", shader_c)
+        self.assertLess(
+            shader_c.index("gfx->clusters.lightSsbo = rlLoadShaderBuffer("),
+            shader_c.index("gX_Shader_SetValue_Int(shader->shader,shader->locations.lightsAmountLoc, (gX_I32)usedLightCount);", shader_c.index("#ifdef GX_COMPUTE")))
+        self.assertIn("lightStorageReady && gfx->clusters.lightSsbo > 0", shader_c)
+        for token in ("INT32_MAX", "gX_RendererGFX_LightClusters_TileCount"):
+            self.assertIn(token, self.tests)
 
 if __name__ == "__main__":
     unittest.main()

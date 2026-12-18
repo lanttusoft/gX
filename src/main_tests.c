@@ -5724,8 +5724,19 @@ static gX_I32 gX_Tests_LightBounds(gX_I0)
     if (gX_RendererGFX_LightClusters_Admit(4097, 4096)
         || gX_RendererGFX_LightClusters_Admit(5120, 4096)
         || gX_RendererGFX_LightClusters_Admit(4096, 4097)
-        || gX_RendererGFX_LightClusters_Admit(0, 0)) {
+        || gX_RendererGFX_LightClusters_Admit(0, 0)
+        || gX_RendererGFX_LightClusters_Admit(INT32_MAX, 1)
+        || gX_RendererGFX_LightClusters_Admit(1, INT32_MAX)
+        || gX_RendererGFX_LightClusters_Admit(INT32_MAX, INT32_MAX)
+        || gX_RendererGFX_LightClusters_Admit(INT32_MIN, 1)) {
         gX_TraceLog(gX_LOG_INFO, "LIGHT BOUNDS FAIL: oversized/empty admitted");
+        errors++;
+    }
+    if (gX_RendererGFX_LightClusters_TileCount(4096) != 256
+        || gX_RendererGFX_LightClusters_TileCount(1) != 1
+        || gX_RendererGFX_LightClusters_TileCount(0) != 0
+        || gX_RendererGFX_LightClusters_TileCount(INT32_MAX) <= 0) {
+        gX_TraceLog(gX_LOG_INFO, "LIGHT BOUNDS FAIL: tile count overflow");
         errors++;
     }
     if (!gX_RendererGFX_PointShadow_SlotAdmit(63)
