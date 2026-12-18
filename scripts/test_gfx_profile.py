@@ -32,6 +32,122 @@ def pass_contract(source):
     return identifiers[:-1], names
 
 
+PASS_ENTRY_RE = re.compile(
+    r'\{\s*"([a-z_]+)"\s*,\s*([A-Za-z_][A-Za-z0-9_]*|NULL)\s*,\s*'
+    r'([A-Za-z_][A-Za-z0-9_]*)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*\}',
+    re.S)
+
+#ai: GX-I224 P2-1 — independent ordered pass table contract (name, predicate,
+#    callback, reads, writes), not derived from the production table.
+EXPECTED_PASSES = [
+    ("shadow", "NULL", "Pass_Run_Shadow", "models", "sun.map,csm,pointarray"),
+    ("reflections", "NULL", "Pass_Run_Reflections", "models,sky", "planar,cubemap"),
+    ("scene_setup", "NULL", "Pass_Run_SceneSetup", "-", "LDR,sky,seed,second.rt"),
+    ("planar_owner", "Pass_On_PlanarOwner", "Pass_Run_PlanarOwner", "models", "planarOwner"),
+    ("clusters", "NULL", "Pass_Run_Clusters", "lights", "tile grid"),
+    ("opaque", "NULL", "Pass_Run_Opaque", "models", "second.rt"),
+    ("terrain", "NULL", "Pass_Run_Terrain", "-", "second.rt depth"),
+    ("velocity", "NULL", "Pass_Run_Velocity", "VP matrices", "velocity.map"),
+    ("resolve", "NULL", "Pass_Run_Resolve", "hdrMSAA", "hdrScene"),
+    ("raymarch_depth", "Pass_On_RaymarchDepth", "Pass_Run_RaymarchDepth",
+     "SDF,camera,hdrScene depth-test", "hdrScene color,depth"),
+    ("water", "NULL", "Pass_Run_Water", "hdrScene,cube,planar", "hdrScene"),
+    ("labels", "NULL", "Pass_Run_Labels", "-", "hdrScene"),
+    ("transparent", "NULL", "Pass_Run_Transparent", "hdrScene",
+     "hdrScene,refractionBg"),
+    ("oracle_gpu", "Pass_On_OracleGPU", "Pass_Run_OracleGPU",
+     "hdrScene,models", "hdrScene"),
+    ("ssr_inputs", "NULL", "Pass_Run_SsrInputs", "hdrScene",
+     "normalMap,mips,skyLut,fogLut,hiz"),
+    ("ssr", "NULL", "Pass_Run_Ssr", "hdrScene,hiz,LUTs", "ssr.map"),
+    ("ssr_vis", "Pass_On_SsrVis", "Pass_Run_SsrVis", "ssr.map", "hdrScene"),
+    ("scene_copy", "Pass_On_SceneCopy", "Pass_Run_SceneCopy", "hdrScene/LDR",
+     "bloom.scene/ssrScene"),
+    ("ssr_resolve", "Pass_On_SsrResolve", "Pass_Run_SsrResolve",
+     "ssr.map,ssrScene", "bloom.ssrScene"),
+    ("reflection_source", "NULL", "Pass_Run_ReflectionSource",
+     "material,ssr.map", "reflectionSource"),
+    ("ssgi", "Pass_On_Ssgi", "Pass_Run_Ssgi", "hdrScene.depth,color",
+     "ssgi.map,accum"),
+    ("fog", "Pass_On_OptionalPost", "Pass_Run_Fog",
+     "hdrScene/ssrScene,depth", "fogVolume.genMap"),
+    ("bloom", "NULL", "Pass_Run_Bloom", "hdrScene/ssrScene", "bloom.scene"),
+    ("diffraction", "Pass_On_Diffraction", "Pass_Run_Diffraction",
+     "hdrComposite", "hdrComposite,diffraction.map"),
+    ("godray", "Pass_On_OptionalPost", "Pass_Run_Godray",
+     "hdrComposite,depth", "hdrComposite"),
+    ("display", "NULL", "Pass_Run_Display", "hdrComposite/hdrScene",
+     "bloom.scene"),
+    ("lensflare", "Pass_On_OptionalPost", "Pass_Run_Lensflare",
+     "displayTarget,sceneColorLDR,hdrScene.depth", "displayTarget"),
+    ("ssr_comp", "Pass_On_SsrComp", "Pass_Run_SsrComp", "ssr.map",
+     "bloom.scene"),
+    ("posttarget", "Pass_On_PostTarget", "Pass_Run_PostTarget", "outputRT",
+     "compositeTarget"),
+    ("depthvis", "Pass_On_DepthVis", "Pass_Run_DepthVis", "depth",
+     "bloom.scene/hdrScene"),
+    ("present", "NULL", "Pass_Run_Present", "bloom.scene/hdr/LDR", "canvas"),
+    ("scene_mask", "Pass_On_SceneMask", "Pass_Run_SceneMask",
+     "hdrScene.depth", "canvas alpha"),
+    ("particles", "Pass_On_Particles", "Pass_Run_Particles",
+     "compositeTarget", "compositeTarget"),
+    ("weather", "Pass_On_Weather", "Pass_Run_Weather", "compositeTarget",
+     "compositeTarget"),
+    ("splat", "Pass_On_Splat", "Pass_Run_Splat", "compositeTarget",
+     "compositeTarget"),
+    ("motionblur", "Pass_On_MotionBlur", "Pass_Run_MotionBlur",
+     "compositeTarget", "compositeTarget"),
+    ("dof", "Pass_On_Dof", "Pass_Run_Dof", "compositeTarget",
+     "compositeTarget"),
+    ("taa", "Pass_On_Taa", "Pass_Run_Taa", "compositeTarget",
+     "compositeTarget"),
+    ("ssao", "Pass_On_Ssao", "Pass_Run_Ssao", "hdrScene.depth", "hdrScene"),
+    ("contact", "Pass_On_Contact", "Pass_Run_Contact", "hdrScene.depth",
+     "contact.map"),
+    ("oracle_preview", "Pass_On_OraclePreview", "Pass_Run_OraclePreview",
+     "rayPreview,raster.present", "canvas.preview"),
+    ("overlays", "NULL", "Pass_Run_Overlays", "-", "overlayTgt"),
+    ("hud", "NULL", "Pass_Run_Hud", "-", "overlayTgt"),
+    ("palette", "Pass_On_Palette", "Pass_Run_Palette", "canvas,sceneColorLDR",
+     "canvas"),
+    ("interlace", "Pass_On_Interlace", "Pass_Run_Interlace",
+     "canvas,sceneColorLDR", "canvas"),
+    ("rtview", "Pass_On_RtView", "Pass_Run_RtView", "debug RT", "canvas"),
+]
+
+
+def parse_pass_entries(source):
+    identifiers, names = pass_contract(source)
+    table = source[source.index("static const gX_GFX_Pass s_gfxPasses"):
+                   source.index("static gX_I0 Pass_RunRange")]
+    entries = PASS_ENTRY_RE.findall(table)
+    declared_rows = len(re.findall(r'\{"', table))
+    return identifiers, names, entries, declared_rows
+
+
+def validate_pass_contract(source, expected=EXPECTED_PASSES):
+    identifiers, names, entries, declared_rows = parse_pass_entries(source)
+    if len(entries) != declared_rows:
+        raise AssertionError(
+            f"unparsed pass rows: entries={len(entries)} declared={declared_rows}")
+    if len(entries) != len(expected):
+        raise AssertionError(
+            f"pass count {len(entries)} != expected {len(expected)}")
+    if len(identifiers) != len(entries):
+        raise AssertionError(
+            f"enum count {len(identifiers)} != table count {len(entries)}")
+    entry_names = [entry[0] for entry in entries]
+    if len(set(entry_names)) != len(entry_names):
+        raise AssertionError(f"duplicate pass name in {entry_names}")
+    enum_names = [name.removeprefix("PASS_").lower() for name in identifiers]
+    if enum_names != entry_names or names != entry_names:
+        raise AssertionError("pass enum/name order mismatch")
+    for index, (entry, want) in enumerate(zip(entries, expected)):
+        if tuple(entry) != tuple(want):
+            raise AssertionError(
+                f"pass {index} contract drift: got {entry} expected {want}")
+
+
 class ProfilePassContract(unittest.TestCase):
     def setUp(self):
         self.source = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
@@ -39,6 +155,75 @@ class ProfilePassContract(unittest.TestCase):
 
     def test_enum_matches_execution_table(self):
         self.assertEqual([name.removeprefix("PASS_").lower() for name in self.identifiers], self.names)
+
+    def test_ordered_callbacks_and_predicates_pinned(self):
+        validate_pass_contract(self.source)
+
+    def mutate_table(self, transform):
+        start = self.source.index("static const gX_GFX_Pass s_gfxPasses")
+        end = self.source.index("static gX_I0 Pass_RunRange")
+        table = self.source[start:end]
+        mutated = transform(table)
+        self.assertNotEqual(mutated, table)
+        return self.source[:start] + mutated + self.source[end:]
+
+    def table_row(self, table, name):
+        for line in table.splitlines(True):
+            if line.strip().startswith(f'{{"{name}",'):
+                return line
+        raise AssertionError(f"missing table row {name}")
+
+    def test_callback_exchange_mutations_fail_contract(self):
+        mutations = {
+            "fog_bloom_callbacks": lambda table: (
+                table.replace("Pass_Run_Fog", "__SWAP__")
+                .replace("Pass_Run_Bloom", "Pass_Run_Fog")
+                .replace("__SWAP__", "Pass_Run_Bloom")),
+            "taa_dof_predicates": lambda table: (
+                table.replace("Pass_On_Dof", "__SWAP__")
+                .replace("Pass_On_Taa", "Pass_On_Dof")
+                .replace("__SWAP__", "Pass_On_Taa")),
+        }
+        for label, transform in mutations.items():
+            with self.subTest(mutation=label):
+                mutated = self.mutate_table(transform)
+                with self.assertRaisesRegex(AssertionError,
+                                            "contract drift"):
+                    validate_pass_contract(mutated)
+
+    def test_producer_reorder_duplicate_and_missing_mutations_fail(self):
+        def swap_rows(first, second):
+            def transform(table):
+                row_a = self.table_row(table, first)
+                row_b = self.table_row(table, second)
+                return (table.replace(row_a, "__ROW_A__", 1)
+                        .replace(row_b, row_a, 1)
+                        .replace("__ROW_A__", row_b, 1))
+            return transform
+
+        def duplicate_row(name):
+            def transform(table):
+                row = self.table_row(table, name)
+                return table.replace(row, row + row, 1)
+            return transform
+
+        def remove_row(name):
+            def transform(table):
+                row = self.table_row(table, name)
+                return table.replace(row, "", 1)
+            return transform
+
+        mutations = {
+            "reorder_fog_bloom": swap_rows("fog", "bloom"),
+            "duplicate_scene_copy_producer": duplicate_row("scene_copy"),
+            "missing_scene_copy_producer": remove_row("scene_copy"),
+            "present_taa_reorder": swap_rows("present", "taa"),
+        }
+        for label, transform in mutations.items():
+            with self.subTest(mutation=label):
+                mutated = self.mutate_table(transform)
+                with self.assertRaises(AssertionError):
+                    validate_pass_contract(mutated)
 
     def test_every_pass_executes_once_in_existing_order(self):
         draw = self.source[self.source.index("gX_I0 gX_RendererGFX_DrawTo("):]
@@ -52,6 +237,19 @@ class ProfilePassContract(unittest.TestCase):
         self.assertEqual(self.names[10:17],
             ["water", "labels", "transparent", "oracle_gpu",
              "ssr_inputs", "ssr", "ssr_vis"])
+
+    def test_pass_stream_runtime_witness_is_wired(self):
+        draw = self.source[self.source.index("static gX_I0 Pass_RunRange"):]
+        for token in ("if (!p->enabled || p->enabled(gfx))",
+                      "gX_RHI_BufferAudit_BeginPass(p->name)",
+                      "gX_RHI_BufferAudit_EndPass()"):
+            self.assertIn(token, draw)
+        gate = (ROOT / "scripts/planar_scope_check.py").read_text()
+        for token in ("GFX_BUFFER_AUDIT frame=",
+                      "op=pass_(begin|end)", "PASS_ORDER", "CORE_PASSES",
+                      "validate_pass_stream", "require_taa=True",
+                      "present_before_taa=yes", "taa_stream"):
+            self.assertIn(token, gate)
 
     def test_ssr_timer_contains_only_actual_ssr_draw(self):
         draw = self.source[self.source.index("gX_I0 gX_RendererGFX_DrawTo("):]
