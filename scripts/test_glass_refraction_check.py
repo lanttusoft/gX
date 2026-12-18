@@ -31,6 +31,17 @@ class GlassRefractionTests(unittest.TestCase):
         self.assertTrue(params['enableBlending'])
         self.assertEqual(params['blendOpacity'], 1.0)
 
+    def test_decal_fixture_toggles_off_roi_transparent_predecessor(self):
+        plain = check.decal_fixture(True, False)
+        after = check.decal_fixture(True, True)
+        self.assertEqual(len(plain['decals']), 1)
+        self.assertEqual(len(plain['models']), 1)
+        self.assertTrue(plain['state']['ENABLE_DECALS'])
+        self.assertEqual(len(after['models']), 2)
+        model = after['models'][1]['params']
+        self.assertTrue(model['enableBlending'])
+        self.assertLess(model['blendOpacity'], 0.999)
+
     def test_compare_reports_max_mean_and_changed_pixels(self):
         moved = np.zeros((2, 3, 3), dtype=np.float32)
         fresh = moved.copy()

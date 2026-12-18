@@ -1587,8 +1587,8 @@ args = []
 tier = ["quick"]
 group = "render"
 cache = "content"
-inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
-description = "known-alpha transparency over-composite and ordering gate."
+inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/renderer/gfx/draw.c", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
+description = "known-alpha transparency over-composite, ordering and transformed AABB sort gate."
 
 #ai: deterministic generated height/normal fixtures and regeneration contract.
 [gate.material-fixtures]
@@ -1608,7 +1608,7 @@ tier = ["quick"]
 group = "render"
 cache = "content"
 inputs = ["scripts/glass_refraction_check.py", "scripts/test_glass_refraction_check.py", "scripts/water_ripple_check.py", "scripts/water_refraction_check.py", "scripts/gfx_water_authoring_check.py", "src/renderer/gfx/glass_contract.h", "src/renderer/gfx/gfx_render.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/renderer/gfx/gfx_pipeline.c", "src/renderer/gfx/update.c", "src/wrappers/drawing.c", "resources/model/primitive/cube.glb", "resources/model/primitive/sphere.glb"]
-description = "Glass/refraction routing, capture freshness, refraction-effect, and transparent/repair/decal no-depth-write/repair-blend policy gate."
+description = "Glass/refraction routing, capture freshness, refraction-effect, transparent/repair/decal no-depth-write/repair-blend policy, and decal roughness-alpha reset gate."
 
 #ai: transparent-shadow caster policy for sun and point shadow passes.
 [gate.transparent-shadow]
