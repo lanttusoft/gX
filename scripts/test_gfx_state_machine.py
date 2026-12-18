@@ -283,7 +283,13 @@ class GfxStateMachineModel(unittest.TestCase):
             self.assertIn(token, GFX_SHADER)
         self.assertIn("rm_shader_interface_ok", RAYMARCH)
         self.assertIn("gX_Shader_Compiler_SetValidator", RAYMARCH)
+        self.assertIn("GX_T_SHADER_WATCH_VERT", COMPILER)
+        self.assertIn("GX_T_SHADER_WATCH_FRAG", COMPILER)
+        self.assertIn("GX_T_SHADER_STANDARD_VERT", SHADER)
+        self.assertIn("GX_T_SHADER_STANDARD_FRAG", SHADER)
         for token in ("GFX_SHADER: rejected borrowed/zero program",
+                      "GFX_SHADER_COLD_INTERFACE: rejected",
+                      "gX_RendererGFX_Shader_InterfaceOk(shader, compiled, 0)",
                       "gX_RendererGFX_Shader_Load_Locations"):
             self.assertIn(token, GFX_SHADER)
         load_start = GFX_SHADER.index(
@@ -291,6 +297,12 @@ class GfxStateMachineModel(unittest.TestCase):
         self.assertLess(
             GFX_SHADER.index("GFX_SHADER: rejected borrowed/zero program",
                              load_start),
+            GFX_SHADER.index("gX_RendererGFX_Shader_Load_Locations(shader);",
+                             load_start))
+        self.assertLess(
+            GFX_SHADER.index(
+                "gX_RendererGFX_Shader_InterfaceOk(shader, compiled, 0)",
+                load_start),
             GFX_SHADER.index("gX_RendererGFX_Shader_Load_Locations(shader);",
                              load_start))
         for token in ("rejectedDefine", "gX_Renderer_RaymarchDepth_Set(0)"):

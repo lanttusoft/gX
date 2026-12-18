@@ -635,7 +635,19 @@ gX_Shader gX_Shader_Compile_Level(gX_ShaderType type, gX_F32 level, gX_U32 extra
     }
 
     // Compile via existing raylib path
-    result = gX_Shader_Load_Ex(tmpl->vertPath, tmpl->fragPath, combinedDefines);
+    const gX_I8 *vertPath = tmpl->vertPath;
+    const gX_I8 *fragPath = tmpl->fragPath;
+#ifndef GX_LEAN_RELEASE
+    //ai: GX-I232 P2-5 — compile a real alternate standard source for cold
+    //    admission witnesses; the owner paths still classify the program.
+    if (type == GX_SHADER_TYPE_STANDARD) {
+        const gX_I8 *vertOverride = getenv("GX_T_SHADER_STANDARD_VERT");
+        const gX_I8 *fragOverride = getenv("GX_T_SHADER_STANDARD_FRAG");
+        if (vertOverride && vertOverride[0]) vertPath = vertOverride;
+        if (fragOverride && fragOverride[0]) fragPath = fragOverride;
+    }
+#endif
+    result = gX_Shader_Load_Ex(vertPath, fragPath, combinedDefines);
 
     gX_TraceLog(gX_LOG_INFO, "SHADER_FEATURE: type=%s level=%u (desired=%g) flags=0x%x shader=%u caps[type]=%u",
         tmpl->name, actualLevel, (double)level, flags, result.id, caps->maxLevel[type]);

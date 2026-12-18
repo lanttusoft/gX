@@ -61,6 +61,10 @@
 //ai: GX-I111 — owner admission for automatic file-watch candidates.
 static gX_I1 gX_RendererGFX_Shader_ValidateCandidate(gX_Shader candidate,
     gX_I0 *userData);
+//ai: GX-I232 P2-5 — the same reflected-interface validator gates cold loads
+//    and replacement candidates before any owner state is published.
+static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
+    const gX_RendererGFX_Shader *shader, gX_Shader candidate, gX_I1 allowHooks);
 
 //load
 
@@ -523,31 +527,49 @@ static gX_I32 gX_RendererGFX_Shader_LoadInternal(
         snprintf(frag, sizeof(frag), "%s", shader->fragPath);
     //opencode: use Compile_Level when shaderType is set (feature level system)
     gX_I8 *definesPtr = shader->defines[0] ? shader->defines : NULL;
+    gX_Shader compiled = {0};
     if (shader->shaderType >= 0 && shader->shaderType < GX_SHADER_TYPE_COUNT) {
         //opencode: request the max feature level — gX_Shader_Compile_Level
         //   clamps by template cap AND caps-driven backend maxLevel (D7).
-        shader->shader = gX_Shader_Compile_Level(
+        compiled = gX_Shader_Compile_Level(
             (gX_ShaderType)shader->shaderType,
             (gX_F32)GX_SHADER_LEVEL_MAX, 0, definesPtr);
     } else {
         // Legacy path (fallback)
-        shader->shader = gX_Shader_Load_Ex(
+        compiled = gX_Shader_Load_Ex(
             vert[0] ? vert : NULL,
             frag[0] ? frag : NULL,
             definesPtr);
     }
     //ai: GX-I171 — reject a borrowed/zero program before touching the shared
     //    default location table or any owner state.
-    if (shader->shader.id == 0
-        || shader->shader.id == gX_RHI_Shader_GetDefault()) {
+    if (compiled.id == 0
+        || compiled.id == gX_RHI_Shader_GetDefault()) {
         gX_TraceLog_GFX(gX_LOG_WARNING,
             "GFX_SHADER: rejected borrowed/zero program [%s:%s] id=%u",
-            shader->vertPath, shader->fragPath, shader->shader.id);
+            shader->vertPath, shader->fragPath, compiled.id);
+        gX_Shader_Unload(compiled);
         shader->shader = (gX_Shader){0};
         shader->loaded = false;
         shader->loadAsap = false;
         return 0;
     }
+    //ai: GX-I232 P2-5 — a cold load must pass the same reflected owner
+    //    interface check as a replacement before locations, bindings, UBO,
+    //    watch registration or loaded state are published. Test hooks stay
+    //    scoped to replacement candidates so cold baselines remain untouched.
+    if (!gX_RendererGFX_Shader_InterfaceOk(shader, compiled, 0)) {
+        if (watch)
+            gX_TraceLog_GFX(gX_LOG_WARNING,
+                "GFX_SHADER_COLD_INTERFACE: rejected %s — interface incomplete",
+                shader->fragPath);
+        gX_Shader_Unload(compiled);
+        shader->shader = (gX_Shader){0};
+        shader->loaded = false;
+        shader->loadAsap = false;
+        return 0;
+    }
+    shader->shader = compiled;
     gX_RendererGFX_Shader_Load_Locations(shader);
     gX_RendererGFX_Shader_BindTextureUniforms(shader);
     shader->loaded = true;
@@ -613,7 +635,9 @@ static gX_I1 gX_RendererGFX_Shader_HasUniform(gX_Shader shader,
 }
 
 static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
-    const gX_RendererGFX_Shader *shader, gX_Shader candidate) {
+    const gX_RendererGFX_Shader *shader, gX_Shader candidate,
+    gX_I1 allowHooks) {
+    (void)allowHooks;
     static const gX_RendererGFX_ShaderRequirement standardReq[] = {
         {"gX_ModelMatrix", gX_RHI_FLOAT_MAT4},
         {"matView", gX_RHI_FLOAT_MAT4},
@@ -880,13 +904,14 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         count = sizeof(pointDepthReq) / sizeof(pointDepthReq[0]);
     }
 #ifndef GX_LEAN_RELEASE
-    if (count > 0 && (getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")
+    if (allowHooks && count > 0 && (getenv("GX_T_GFX_SHADER_INTERFACE_FAIL")
         || (getenv("GX_T_SSGI_SHADER_FAIL")
             && strstr(frag, "gfx_ssgi.frag"))))
         return 0;
 #endif
 #ifndef GX_LEAN_RELEASE
-    const gX_I8 *omitHook = getenv("GX_T_SHADER_INTERFACE_OMIT");
+    const gX_I8 *omitHook = allowHooks
+        ? getenv("GX_T_SHADER_INTERFACE_OMIT") : NULL;
 #endif
     for (gX_U32 i = 0; i < count; i++)
     {
@@ -906,7 +931,7 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
 static gX_I1 gX_RendererGFX_Shader_ValidateCandidate(gX_Shader candidate,
     gX_I0 *userData) {
     gX_RendererGFX_Shader *shader = (gX_RendererGFX_Shader *)userData;
-    return shader && gX_RendererGFX_Shader_InterfaceOk(shader, candidate);
+    return shader && gX_RendererGFX_Shader_InterfaceOk(shader, candidate, 1);
 }
 
 //ai: GX-I111 — build a candidate, validate ownership, then swap. A failed
@@ -924,7 +949,7 @@ static gX_I1 gX_RendererGFX_Shader_Reload(gX_RendererGFX_Shader *shader) {
     gX_RendererGFX_Shader_LoadInternal(&candidate, 0);
     gX_I1 valid = candidate.shader.id > 0
         && candidate.shader.id != gX_RHI_Shader_GetDefault();
-    if (valid && !gX_RendererGFX_Shader_InterfaceOk(shader, candidate.shader))
+    if (valid && !gX_RendererGFX_Shader_InterfaceOk(shader, candidate.shader, 1))
         valid = 0;
     if (!valid) {
         gX_TraceLog_GFX(gX_LOG_WARNING,
