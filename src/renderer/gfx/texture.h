@@ -43,6 +43,14 @@ typedef struct gX_RendererGFX_Texture {
     gX_I1 loadFailed;
 } gX_RendererGFX_Texture;
 
+//ai: GX-I215 F08 — one readiness rule for planar/beauty injected maps:
+//    a USED mismatch slot whose texture id is zero retains the native map.
+static inline gX_I1 gfx_injected_texture_ready(
+    const gX_RendererGFX_Texture *texture)
+{
+    return texture && texture->wrapper.texture.id > 0;
+}
+
 //opencode: consolidated — embeds RenderTexture_Wrapper instead of duplicating
 typedef struct gX_RendererGFX_RenderTexture {
     gX_RenderTexture_Wrapper wrapper;

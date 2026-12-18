@@ -437,6 +437,29 @@ int main(void)
         self.assertIn("model->texturePurpose[textureSlot]", planar)
         self.assertIn("injectedNormalMapID", planar)
 
+    def test_zero_id_injected_maps_preserve_native_fallback(self):
+        texture_h = (ROOT / "src/renderer/gfx/texture.h").read_text()
+        self.assertIn("gfx_injected_texture_ready", texture_h)
+        self.assertIn("texture->wrapper.texture.id > 0", texture_h)
+        planar = self.draw_c[self.draw_c.index(
+            "gfx_planar_capture_mesh_maps"):self.draw_c.index(
+            "gX_RendererGFX_Draw_PointShadows")]
+        self.assertIn("if (gfx_injected_texture_ready(texture))", planar)
+        self.assertNotIn("if (texture) maps[purpose]", planar)
+        self.assertNotIn("if (texture) maps[gX_MATERIAL_MAP_NORMAL]", planar)
+        bind = self.model_c[self.model_c.index(
+            "gfx_model_bind_injected_maps"):self.model_c.index(
+            "gfx_model_injected_albedo_texture")]
+        self.assertIn("gfx_injected_texture_ready(tex)", bind)
+        self.assertIn("gfx_injected_texture_ready(injTex)", bind)
+        gate = (ROOT / "scripts/gfx_planar_material_check.py").read_text()
+        for token in ("make_injected_fixture", "GX_T_TEXTURE_ZERO_ID_PATH",
+                      "TEXTURE_ZERO_ID: path=",
+                      "zero-ID injected texture hook did not activate",
+                      "zero-ID injected map changed planar fallback",
+                      "np.array_equal(injected_zero, injected_resident)"):
+            self.assertIn(token, gate)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -688,6 +688,18 @@ gX_I0 gX_RendererGFX_Texture_Update(gX_RendererGFX_Texture *texture) {
             texture->wrapper.wrapChanged = false;
         }
     }
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *zeroPath = getenv("GX_T_TEXTURE_ZERO_ID_PATH");
+        if (zeroPath && zeroPath[0]
+            && strcmp((const char *)texture->wrapper.path,
+                (const char *)zeroPath) == 0) {
+            texture->wrapper.texture.id = 0;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "TEXTURE_ZERO_ID: path=%s", texture->wrapper.path);
+        }
+    }
+#endif
 }
 
 gX_I0 gX_RendererGFX_RenderTexture_Update(gX_RendererGFX_RenderTexture *map) {

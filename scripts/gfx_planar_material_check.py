@@ -206,6 +206,16 @@ def make_taa_fixture(path, taa):
     path.write_text(json.dumps(fixture, indent=2) + "\n")
 
 
+def make_injected_fixture(path):
+    make_fixture(path, False)
+    fixture = json.loads(path.read_text())
+    fixture["textures"] = [{"path": "resources/texture/misc/testcard.png"}]
+    source = fixture["models"][1]
+    source["textureID"] = [0] + [-1] * 7
+    source["texturePurpose"] = [5] + [-1] * 7
+    path.write_text(json.dumps(fixture, indent=2) + "\n")
+
+
 #opencode: capture one fixture with the editor's supported deterministic screenshot path.
 def capture_run(temp_root, name, preset, extra_env=None):
     directory = temp_root / name
@@ -296,6 +306,33 @@ def main():
             make_fixture(glass_sky_preset, False, glass=True, sky=True)
             included = capture(temp_root, "included", included_preset)
             excluded = capture(temp_root, "excluded", excluded_preset)
+            injected_preset = temp_root / "injected.json"
+            make_injected_fixture(injected_preset)
+            injected_resident = capture(temp_root, "injected_resident",
+                                        injected_preset)
+            injected_zero, injected_zero_log = capture_run(
+                temp_root, "injected_zero", injected_preset,
+                {"GX_T_TEXTURE_ZERO_ID_PATH":
+                 "resources/texture/misc/testcard.png"})
+            if "TEXTURE_ZERO_ID: path=resources/texture/misc/testcard.png" \
+                    not in injected_zero_log:
+                raise RuntimeError(
+                    "zero-ID injected texture hook did not activate")
+            if (injected_resident.ndim != 3
+                    or injected_resident.shape != included.shape):
+                raise RuntimeError(
+                    "injected fixture screenshot shape mismatch: "
+                    f"{injected_resident.shape} vs {included.shape}")
+            if not np.array_equal(injected_zero, injected_resident):
+                delta = np.abs(injected_zero.astype(np.int16)
+                               - injected_resident.astype(np.int16))
+                raise RuntimeError(
+                    "zero-ID injected map changed planar fallback: "
+                    f"mean={delta.mean():.3f}")
+            if green_pixels(injected_resident) < 5000:
+                raise RuntimeError(
+                    "injected fixture lost its native material map: "
+                    f"green={green_pixels(injected_resident)}")
             if (included.ndim != 3 or included.shape[2] != 3
                     or excluded.shape != included.shape):
                 raise RuntimeError(
