@@ -1851,8 +1851,8 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-inputs = ["scripts/planar_scope_check.py", "scripts/test_planar_scope_contract.py", "src/renderer/gfx/draw.c", "src/wrappers/drawing.c", "src/rhi/rhi_buffer_audit.c"]
-description = "The planar geometry scope names the actual dedicated FBO, nested sky restores the enclosing FBO/viewport/projection, and the buffer audit reports zero frame_scope_leak, zero target-identity mismatches and a nested restore over a showcase-planar run."
+inputs = ["scripts/planar_scope_check.py", "scripts/test_planar_scope_contract.py", "src/renderer/gfx/draw.c", "src/wrappers/drawing.c", "src/rhi/rhi_fbo.c", "src/rhi/rhi_fbo.h", "src/rhi/rhi_buffer_audit.c"]
+description = "The planar geometry scope names the actual dedicated FBO, nested sky restores enclosing split draw/read FBO bindings, nonzero viewport origin/extent and projection/modelview as verified by actual post-restore GL queries at an odd 961x601 target with distinct read/draw sentinels, and the buffer audit reports zero frame_scope_leak, zero target-identity/bind mismatches and a nested split witness over a showcase-planar run."
 
 #ai: GX-I168 — solid slabs use the visible support face for planar fitting.
 [gate.planar-face-fit]

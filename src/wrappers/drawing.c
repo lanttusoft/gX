@@ -48,6 +48,7 @@
 #include "../rhi/rhi.h"
 #include "../rhi/rhi_buf.h"
 #include "../rhi/batch.h"
+#include <string.h>
 
 //opencode: PS2 backend uses GS draw library
 #include "raylib.h"
@@ -66,9 +67,12 @@ gX_DrawingInfo drawinfo;
 
 //ai: GX-I176 C06 — nested render-target scopes restore the previous FBO,
 //   viewport and projection/modelview instead of always unbinding to 0.
+//ai: GX-I225 P2-7 — keep split draw/read FBO restoration and actual-state
+//   verification for nested scopes.
 #define GX_DRAW_TARGET_SCOPE_MAX 8
 typedef struct {
     gX_U32 fbo;
+    gX_U32 readFbo;
     gX_I32 vpX;
     gX_I32 vpY;
     gX_I32 vpW;
@@ -78,6 +82,10 @@ typedef struct {
     gX_I32 drawVpW;
     gX_I32 drawVpH;
     gX_I1 matricesPushed;
+#ifndef GX_LEAN_RELEASE
+    gX_Matrix savedProjection;
+    gX_Matrix savedModelview;
+#endif
 } gX_Drawing_TargetScope;
 static gX_Drawing_TargetScope s_drawTargetScopes[GX_DRAW_TARGET_SCOPE_MAX];
 static gX_I32 s_drawTargetDepth = 0;
@@ -331,23 +339,54 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
     //opencode: flush the backend-native queue before redirecting the FBO.
     raylib_Drawing_Flush();
     gX_Batch_Flush();
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *splitHook = getenv("GX_T_DRAW_TARGET_SPLIT_FRAME");
+        if (splitHook && splitHook[0] && s_drawTargetDepth == 1
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)splitHook, NULL, 10)) {
+            gX_RHI_InvalidateFBO();
+            gX_RHI_BindReadFBO(0);
+            gX_RHI_Viewport(13, 11, 317, 211);
+        }
+    }
+#endif
+    gX_U32 savedFbo = 0;
+    gX_U32 savedReadFbo = 0;
+    gX_I32 savedVpX = 0;
+    gX_I32 savedVpY = 0;
+    gX_I32 savedVpW = 0;
+    gX_I32 savedVpH = 0;
     if (s_drawTargetDepth < GX_DRAW_TARGET_SCOPE_MAX)
     {
         gX_Drawing_TargetScope *scope = &s_drawTargetScopes[s_drawTargetDepth];
         gX_I32 previousFbo = 0;
+        gX_I32 previousReadFbo = 0;
         gX_I32 previousViewport[4] = {0};
         gX_RHI_GetIntegerv(gX_RHI_DRAW_FRAMEBUFFER_BINDING, &previousFbo);
+        gX_RHI_GetIntegerv(gX_RHI_READ_FRAMEBUFFER_BINDING, &previousReadFbo);
         gX_RHI_GetIntegerv(gX_RHI_VIEWPORT, previousViewport);
         scope->fbo = (gX_U32)previousFbo;
+        scope->readFbo = (gX_U32)previousReadFbo;
+        savedFbo = scope->fbo;
+        savedReadFbo = scope->readFbo;
         scope->vpX = previousViewport[0];
         scope->vpY = previousViewport[1];
         scope->vpW = previousViewport[2];
         scope->vpH = previousViewport[3];
+        savedVpX = scope->vpX;
+        savedVpY = scope->vpY;
+        savedVpW = scope->vpW;
+        savedVpH = scope->vpH;
         scope->drawVpX = drawinfo.vpX;
         scope->drawVpY = drawinfo.vpY;
         scope->drawVpW = drawinfo.vpW;
         scope->drawVpH = drawinfo.vpH;
         scope->matricesPushed = 1;
+#ifndef GX_LEAN_RELEASE
+        scope->savedProjection = gX_RHI_Matrix_GetProjection();
+        scope->savedModelview = gX_RHI_Matrix_GetModelview();
+#endif
         gX_RHI_Matrix_Mode(GX_RHI_MATRIX_PROJECTION);
         gX_RHI_Matrix_Push();
         gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
@@ -374,12 +413,29 @@ gX_I0 gX_Drawing_BeginTexture(gX_RenderTexture rt) {
     gX_RHI_Matrix_Ortho(0, (gX_F64)rt.texture.width, (gX_F64)rt.texture.height, 0, 0.0, 1.0);
     gX_RHI_Matrix_Mode(GX_RHI_MATRIX_MODELVIEW);
     gX_RHI_Matrix_LoadIdentity();
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_DRAW_TARGET_TRACE"))
+        gX_TraceLog(gX_LOG_NOTICE,
+            "DRAW_TARGET: begin frame=%llu fbo=%u color=%u depth=%u "
+            "vp=%dx%d stack=%d prevFbo=%u prevRead=%u "
+            "prevVp=%dx%d@%d,%d",
+            (unsigned long long)maindata.frameCount, rt.id, rt.texture.id,
+            rt.depth.id, drawinfo.vpW, drawinfo.vpH, s_drawTargetDepth,
+            savedFbo, savedReadFbo, savedVpW, savedVpH, savedVpX, savedVpY);
+#else
     if (getenv("GX_DRAW_TARGET_TRACE"))
         gX_TraceLog(gX_LOG_NOTICE,
             "DRAW_TARGET: begin frame=%llu fbo=%u color=%u depth=%u "
             "vp=%dx%d stack=%d",
             (unsigned long long)maindata.frameCount, rt.id, rt.texture.id,
             rt.depth.id, drawinfo.vpW, drawinfo.vpH, s_drawTargetDepth);
+    (void)savedFbo;
+    (void)savedReadFbo;
+    (void)savedVpX;
+    (void)savedVpY;
+    (void)savedVpW;
+    (void)savedVpH;
+#endif
 //opencode: PS2 stub — GS render-to-texture not yet implemented
     //opencode: mark canvas as drawn this frame (used by CaptureBackground).
 #if gX_ENABLE_RENDERER == 1
@@ -416,9 +472,11 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
         }
         if (scopeDepth > 1)
         {
-            //ai: nested target: restore the enclosing capture exactly.
-            gX_RHI_BindFBO(scope.fbo);
+            //ai: GX-I225 P2-7 — nested target: restore the enclosing capture
+            //    draw/read split bindings, viewport origin/extent and matrices.
             gX_RHI_InvalidateFBO();
+            gX_RHI_BindDrawFBO(scope.fbo);
+            gX_RHI_BindReadFBO(scope.readFbo);
             if (scope.vpW > 0 && scope.vpH > 0)
             {
                 drawinfo.vpX = scope.drawVpX;
@@ -431,11 +489,49 @@ gX_I0 gX_Drawing_EndTexture(gX_I0) {
             {
                 gX_Drawing_SetViewport();
             }
+#ifndef GX_LEAN_RELEASE
+            gX_I32 actualVp[4] = {0};
+            gX_RHI_GetIntegerv(gX_RHI_VIEWPORT, actualVp);
+            gX_U32 actualDraw = (gX_U32)gX_RHI_GetDrawFBOActual();
+            gX_U32 actualRead = (gX_U32)gX_RHI_GetReadFBOActual();
+            gX_Matrix actualProjection = gX_RHI_Matrix_GetProjection();
+            gX_Matrix actualModelview = gX_RHI_Matrix_GetModelview();
+            gX_I32 expectedVpX = (scope.vpW > 0 && scope.vpH > 0)
+                ? scope.vpX : drawinfo.vpX;
+            gX_I32 expectedVpY = (scope.vpW > 0 && scope.vpH > 0)
+                ? scope.vpY : drawinfo.vpY;
+            gX_I32 expectedVpW = (scope.vpW > 0 && scope.vpH > 0)
+                ? scope.vpW : drawinfo.vpW;
+            gX_I32 expectedVpH = (scope.vpW > 0 && scope.vpH > 0)
+                ? scope.vpH : drawinfo.vpH;
+            gX_I1 bindMatch = actualDraw == scope.fbo
+                && actualRead == scope.readFbo;
+            gX_I1 vpMatch = actualVp[0] == expectedVpX
+                && actualVp[1] == expectedVpY
+                && actualVp[2] == expectedVpW
+                && actualVp[3] == expectedVpH;
+            gX_I1 matrixMatch =
+                memcmp(&actualProjection, &scope.savedProjection,
+                    sizeof(gX_Matrix)) == 0
+                && memcmp(&actualModelview, &scope.savedModelview,
+                    sizeof(gX_Matrix)) == 0;
+            if (getenv("GX_DRAW_TARGET_TRACE"))
+                gX_TraceLog(gX_LOG_NOTICE,
+                    "DRAW_TARGET: end frame=%llu restore=%u vp=%dx%d stack=%d "
+                    "read=%u actualDraw=%u actualRead=%u origin=%d,%d "
+                    "bindMatch=%d vpMatch=%d matrixMatch=%d",
+                    (unsigned long long)maindata.frameCount, scope.fbo,
+                    actualVp[2], actualVp[3], s_drawTargetDepth,
+                    scope.readFbo, actualDraw, actualRead,
+                    actualVp[0], actualVp[1], (gX_I32)bindMatch,
+                    (gX_I32)vpMatch, (gX_I32)matrixMatch);
+#else
             if (getenv("GX_DRAW_TARGET_TRACE"))
                 gX_TraceLog(gX_LOG_NOTICE,
                     "DRAW_TARGET: end frame=%llu restore=%u vp=%dx%d stack=%d",
                     (unsigned long long)maindata.frameCount, scope.fbo,
                     drawinfo.vpW, drawinfo.vpH, s_drawTargetDepth);
+#endif
         }
         else
         {

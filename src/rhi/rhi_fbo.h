@@ -83,6 +83,7 @@ gX_I0 gX_RHI_InvalidateFBO(gX_I0);
 // State queries — returns currently bound FBO for each target
 gX_RHI_FBO gX_RHI_GetDrawFBO(gX_I0);
 gX_RHI_FBO gX_RHI_GetReadFBO(gX_I0);
+gX_RHI_FBO gX_RHI_GetReadFBOActual(gX_I0);
 gX_RHI_FBO gX_RHI_GetDrawFBOResolved(gX_I0);
 gX_RHI_FBO gX_RHI_GetReadFBOResolved(gX_I0);
 gX_RHI_FBO gX_RHI_GetDrawFBOActual(gX_I0);
