@@ -5,8 +5,14 @@
 
 #ai: GX-I201 — display-free controls for the reflection source/receiver split
 #   and the tagged-pair forward SSR ownership.
+import struct
+import tempfile
 import unittest
 from pathlib import Path
+
+import numpy as np
+
+import reflection_source_roles_check as check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +58,23 @@ class ReflectionSourceRolesContract(unittest.TestCase):
             MODEL)
         self.assertIn("SSR_RECEIVER", PAIR_GATE)
         self.assertIn("GX_T_SSR_RECEIVER_TRACE", PAIR_GATE)
+
+    def test_source_role_reader_rejects_nonfinite_inactive_pixels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ssr.gxrt"
+            clean = np.zeros((4, 4, 4), dtype="<f4")
+            header = struct.pack("<8sIII", b"GXRTF32\0", 4, 4, 4)
+            path.write_bytes(header + clean.tobytes())
+            pixels = check.read_ssr_dump(path)
+            self.assertTrue(np.isfinite(pixels).all())
+            for value in (np.nan, np.inf, -np.inf):
+                dirty = clean.copy()
+                dirty[3, 3, 3] = value
+                path.write_bytes(header + dirty.tobytes())
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "non-finite"):
+                        check.read_ssr_dump(path)
 
     def test_gate_is_registered(self):
         self.assertIn("[gate.reflection-source-roles]", MANIFEST)

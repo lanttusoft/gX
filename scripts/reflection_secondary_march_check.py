@@ -175,7 +175,10 @@ def read_rt(path):
     if width == 0 or height == 0 or channels != 4 \
             or values.size != width * height * channels:
         raise RuntimeError(f"{path}: invalid RT dump dimensions")
-    return values.reshape((height, width, channels))
+    pixels = values.reshape((height, width, channels))
+    if not np.isfinite(pixels).all():
+        raise RuntimeError(f"{path}: non-finite RT payload")
+    return pixels
 
 
 def read_hdr(path):
@@ -187,7 +190,10 @@ def read_hdr(path):
     if (width, height, channels) != (WIDTH, HEIGHT, 4) \
             or values.size != width * height * channels:
         raise RuntimeError(f"{path}: invalid HDR dump dimensions")
-    return values.reshape((height, width, channels))
+    pixels = values.reshape((height, width, channels))
+    if not np.isfinite(pixels).all():
+        raise RuntimeError(f"{path}: non-finite HDR payload")
+    return pixels
 
 
 def capture(run, tag, *, bounces, debug=None, hdr=None, marker_visible=True,
@@ -241,13 +247,25 @@ def capture(run, tag, *, bounces, debug=None, hdr=None, marker_visible=True,
     return read_rt(files[0])
 
 
+def require_finite_values(values, label):
+    if not np.isfinite(values).all():
+        raise RuntimeError(f"{label} contains non-finite samples")
+
+
+def require_finite_metric(value, label):
+    if not np.isfinite(value):
+        raise RuntimeError(f"{label} is non-finite")
+
+
 def red_mask(pixels):
+    require_finite_values(pixels, "red mask payload")
     return ((pixels[..., 0] > 0.2)
             & (pixels[..., 0] > 2.0 * pixels[..., 1])
             & (pixels[..., 0] > 2.0 * pixels[..., 2]))
 
 
 def secondary_mask(debug_pixels):
+    require_finite_values(debug_pixels, "secondary mask payload")
     return ((debug_pixels[..., 1] > 0.5)
             & (debug_pixels[..., 0] < 0.2)
             & (debug_pixels[..., 2] < 0.2))
@@ -265,6 +283,7 @@ def checks(run):
             f"({int(bounce0.sum())})")
 
     uv = capture(run, "secondary_uv", bounces=1, debug=37)
+    require_finite_values(uv, "secondary UV payload")
     second = uv[..., 3] > 0.5
     if int(second.sum()) < MIN_SECONDARY_HITS:
         raise RuntimeError(
@@ -277,6 +296,7 @@ def checks(run):
     #    the incoming-segment continuation.
     legacy_uv = capture(run, "secondary_uv_legacy", bounces=1,
                         debug=37, legacy=True)
+    require_finite_values(legacy_uv, "legacy secondary UV payload")
     legacy_second = legacy_uv[..., 3] > 0.5
     if np.array_equal(legacy_uv, uv):
         raise RuntimeError("legacy secondary direction is byte-identical")
@@ -288,6 +308,9 @@ def checks(run):
     sample = capture(run, "secondary_color", bounces=1, debug=38)
     pre = capture(run, "pre_ssr", bounces=1, hdr="pre")
     resolved = capture(run, "resolved_ssr", bounces=1, hdr="ssr")
+    require_finite_values(sample, "secondary color payload")
+    require_finite_values(pre, "pre-SSR color payload")
+    require_finite_values(resolved, "resolved SSR payload")
     u = uv[..., 0]
     v = uv[..., 1]
     xi = np.clip((u * WIDTH).astype(int), 0, WIDTH - 1)
@@ -303,6 +326,8 @@ def checks(run):
             f"pre-SSR/SSR difference too small ({int(comparable.sum())})")
     pre_median = float(np.median(pre_error[comparable]))
     ssr_median = float(np.median(ssr_error[comparable]))
+    require_finite_metric(pre_median, "pre-SSR median error")
+    require_finite_metric(ssr_median, "resolved SSR median error")
     closer = int((pre_error[comparable] < ssr_error[comparable]).sum())
     total = int(comparable.sum())
     if pre_median > MAX_PRE_MEDIAN:
@@ -320,12 +345,15 @@ def checks(run):
 
     color_on = capture(run, "color_on", bounces=1)
     color_off = capture(run, "color_off", bounces=0)
+    require_finite_values(color_on, "secondary color-on payload")
+    require_finite_values(color_off, "secondary color-off payload")
     delta = color_on[..., :3] - color_off[..., :3]
     changed = second & (np.abs(delta).max(axis=2) > 0.01)
     if int(changed.sum()) < MIN_CHANGED_PIXELS:
         raise RuntimeError(
             f"secondary radiance too weak ({int(changed.sum())})")
     changed_mean = float(np.abs(delta[changed]).mean())
+    require_finite_metric(changed_mean, "secondary radiance delta")
     if changed_mean < MIN_CHANGED_MEAN:
         raise RuntimeError(
             f"secondary radiance delta too small ({changed_mean:.6f})")

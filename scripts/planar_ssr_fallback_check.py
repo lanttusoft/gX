@@ -69,10 +69,16 @@ def capture(run, tag, document, extra_env=None):
 
 
 def diff(left, right):
+    if not np.isfinite(left).all() or not np.isfinite(right).all():
+        raise RuntimeError("non-finite image payload in diff")
     delta = np.abs(left[..., :3] - right[..., :3])
+    mean = float(delta.mean())
+    maximum = float(delta.max())
+    if not np.isfinite(mean) or not np.isfinite(maximum):
+        raise RuntimeError("non-finite derived diff metric")
     return {
-        "mean": float(delta.mean()),
-        "max": float(delta.max()),
+        "mean": mean,
+        "max": maximum,
         "pixels": int((delta.max(axis=2) > 0.001).sum()),
         "mask": delta.max(axis=2) > 0.001,
     }
@@ -96,6 +102,8 @@ def read_route(path):
         raise RuntimeError("invalid SSR route dump extent")
     route = np.frombuffer(data, dtype="<f4", offset=16).reshape(
         height, width, 4)[::-1].copy()
+    if not np.isfinite(route).all():
+        raise RuntimeError("non-finite SSR route payload")
     origin = np.rint(np.clip(route[..., 0], 0.0, 1.0) * 255).astype(int)
     hit = np.rint(np.clip(route[..., 1], 0.0, 1.0) * 255).astype(int)
     flag = route[..., 2] > 0.5

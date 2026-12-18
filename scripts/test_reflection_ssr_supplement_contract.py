@@ -8,8 +8,14 @@
 #   the wall's planar reflection can put green into the SSR map. Planar-off and
 #   object-off are the controls.
 
+import struct
+import tempfile
 from pathlib import Path
 import unittest
+
+import numpy as np
+
+import reflection_ssr_supplement_check as check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +76,38 @@ class ReflectionSsrSupplementContract(unittest.TestCase):
         self.assertIn("SSR supplement", self.pack)
         self.assertIn("reflection-ssr-supplement-check", self.pack)
         self.assertIn("206", self.pack)
+
+    def test_readers_and_green_mask_reject_nonfinite_inactive_pixels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            clean = np.zeros((check.HEIGHT, check.WIDTH, 4), dtype="<f4")
+            header = struct.pack("<8sIII", b"GXRTF32\0", check.WIDTH,
+                                 check.HEIGHT, 4)
+            path = root / "ssr.gxrt"
+            path.write_bytes(header + clean.tobytes())
+            self.assertTrue(np.isfinite(check.read_rgba(path)).all())
+            hdr_header = struct.pack("<8sIII", b"GXHDR1\0\0", check.WIDTH,
+                                     check.HEIGHT, 4)
+            hdr_path = root / "hdr.bin"
+            hdr_path.write_bytes(hdr_header + clean.tobytes())
+            self.assertTrue(np.isfinite(check.read_hdr(hdr_path)).all())
+            for value in (np.nan, np.inf, -np.inf):
+                dirty = clean.copy()
+                dirty[check.HEIGHT - 1, check.WIDTH - 1, 3] = value
+                path.write_bytes(header + dirty.tobytes())
+                hdr_path.write_bytes(hdr_header + dirty.tobytes())
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "non-finite"):
+                        check.read_rgba(path)
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "non-finite"):
+                        check.read_hdr(hdr_path)
+                    pixels = np.zeros((4, 4, 4), dtype="<f4")
+                    pixels[0, 0, 3] = value
+                    with self.assertRaisesRegex(RuntimeError,
+                                                "non-finite"):
+                        check.green_mask(pixels)
 
     def test_gate_is_registered_as_focused_evidence(self):
         self.assertIn("[gate.reflection-ssr-supplement]", self.gates)
