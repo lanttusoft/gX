@@ -86,6 +86,9 @@ typedef struct gX_RendererGFX_SSR {
     gX_I1       drewThisFrame;
     gX_I1       normalBufferEnabled;            //opencode: GX_SSR_NORMALS=1 opt-in
     gX_I1       normalPass;                     //opencode: main shader emits normal only
+    //ai: GX-I226 P2-3 — current-frame normal pass write stamp; allocation
+    //    alone is not proof this frame's normals were accepted.
+    gX_U64      normalMapFrame;
     //ai: GX-I164 — opt-in receiver material prepass for SSR F0 identity.
     gX_I1       materialBufferEnabled;
     //ai: GX-I165 — F0 is consumed only with the explicit F0 opt-in; the
@@ -255,6 +258,18 @@ typedef struct gX_RendererGFX_SSR {
 } gX_RendererGFX_SSR;
 
 typedef struct gX_RendererGFX gX_RendererGFX;
+
+//ai: GX-I226 P2-3 — a normal-buffer consumer admits only this frame's
+//    accepted normal pass, never an allocated retained target.
+static inline gX_I1 gX_RendererGFX_SSR_NormalCurrent(
+    const gX_RendererGFX_SSR *Ssr, gX_U64 Frame)
+{
+    return Ssr != 0 && Frame != 0 && Ssr->normalBufferEnabled
+        && Ssr->normalMapFrame != 0 && Ssr->normalMapFrame == Frame
+        && Ssr->normalMap.wrapper.loadingState.loaded
+        && Ssr->normalMap.wrapper.rt.id != 0
+        && Ssr->normalMap.wrapper.rt.texture.id != 0;
+}
 
 gX_I0 gX_RendererGFX_SSR_CacheLocs(gX_RendererGFX *gfx);
 

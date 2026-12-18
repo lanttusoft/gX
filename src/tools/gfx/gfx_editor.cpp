@@ -6886,6 +6886,7 @@ static gX_I0 gfx_item_rect4(gX_F32 *out) {
 static gX_I0 gfx_ssr_normal_buffer_set(gX_RendererGFX *gfx, gX_I1 enabled) {
     gfx->ssr.normalBufferEnabled = enabled;
     gfx->ssr.normalPass = 0;
+    gfx->ssr.normalMapFrame = 0;
     if (enabled) {
         gfx->ssr.normalMap.wrapper.loadingState.loadAsap = 1;
     } else {

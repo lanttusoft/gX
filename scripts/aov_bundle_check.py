@@ -43,7 +43,7 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def scene_environment(dump_dir, skip_velocity=None):
+def scene_environment(dump_dir, skip_velocity=None, extra=None):
     environment = {
         "GX_FIXED_DT": f"{DT:.10f}",
         "GX_CAM_SPIN": "4",
@@ -70,7 +70,30 @@ def scene_environment(dump_dir, skip_velocity=None):
     }
     if skip_velocity is not None:
         environment["GX_T_VELOCITY_SKIP_FROM"] = str(skip_velocity)
+    if extra:
+        environment.update(extra)
     return audit.scene_env(environment, clean=True)
+
+
+def capture_probe(directory, extra, frames=2):
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = scene_environment(directory, extra=extra)
+    result = audit.run_scene(
+        "--showcase-minimal", environment, width=WIDTH, height=HEIGHT,
+        fps=None, frames=START + frames + 2, timeout=240, check=False)
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log, encoding="utf-8")
+    require(result.returncode == 0,
+            f"AOV probe exited {result.returncode}")
+    lowered = log.lower()
+    require("gl_invalid" not in lowered and "compile failed" not in lowered
+            and "link failed" not in lowered,
+            "AOV probe reported a GL/shader error")
+    dumps = {}
+    for match in DUMP_PATTERN.finditer(log):
+        name, frame, width, height, channels = match.groups()
+        dumps[(name, int(frame))] = (int(width), int(height), int(channels))
+    return log, dumps
 
 
 def capture(directory, require_velocity=True, skip_velocity=None):
@@ -244,6 +267,60 @@ def main():
             for frame in range(START, START + FRAMES):
                 require(("aov_velocity", frame) not in skip,
                         f"skipped velocity dump survived at frame {frame}")
+            for label, hook in (
+                    ("normal_skip", "GX_T_NORMAL_PASS_SKIP_FRAME"),
+                    ("normal_fail", "GX_T_NORMAL_PASS_FAIL_FRAME")):
+                probe_log, probe_dumps = capture_probe(run / label, {
+                    hook: str(START),
+                    "GX_T_SSR_NORMAL_TRACE": "1",
+                    "GX_RT_DUMP_FRAME": str(START),
+                    "GX_RT_DUMP_COUNT": "2",
+                })
+                require(("aov_normal", START) not in probe_dumps,
+                        f"{label}: stale normal AOV dump at rejected frame")
+                require(("aov_normal", START + 1) in probe_dumps,
+                        f"{label}: normal AOV dump did not recover")
+                require(("aov_color", START) in probe_dumps
+                        and ("aov_depth", START) in probe_dumps,
+                        f"{label}: non-normal AOV dumps vanished")
+                require(f"SSR_NORMAL_PASS: frame={START} accepted=0"
+                        in probe_log,
+                        f"{label}: rejected normal pass not traced")
+                require(f"SSR_NORMAL_PASS: frame={START + 1} accepted=1"
+                        in probe_log,
+                        f"{label}: recovered normal pass not traced")
+                require(f"SSR_NORMAL_BIND: frame={START} fresh=0 bound=0"
+                        in probe_log,
+                        f"{label}: stale normal sampler was admitted")
+                require(f"SSR_NORMAL_BIND: frame={START + 1} fresh=1 bound=1"
+                        in probe_log,
+                        f"{label}: recovered normal sampler was not admitted")
+            normal_view_log, normal_view_dumps = capture_probe(
+                run / "normal_view", {
+                    "GX_RT_VIEW": "normal",
+                    "GX_T_NORMAL_PASS_FAIL_FRAME": str(START),
+                    "GX_T_SSR_NORMAL_TRACE": "1",
+                    "GX_RT_DUMP_FRAME": str(START),
+                    "GX_RT_DUMP_COUNT": "2",
+                })
+            require(("normal", START) not in normal_view_dumps,
+                    "rejected normal inspector published a retained dump")
+            require(("normal", START + 1) in normal_view_dumps,
+                    "recovered normal inspector did not publish")
+            require(("aov_normal", START) not in normal_view_dumps,
+                    "rejected normal inspector leaked an AOV dump")
+            for view in ("velocity", "velocityStatic"):
+                view_log, view_dumps = capture_probe(
+                    run / f"{view}_view", {
+                        "GX_RT_VIEW": view,
+                        "GX_T_VELOCITY_SKIP_FROM": str(START + 1),
+                        "GX_RT_DUMP_FRAME": str(START),
+                        "GX_RT_DUMP_COUNT": "2",
+                    })
+                require((view, START) in view_dumps,
+                        f"{view} inspector omitted the current frame")
+                require((view, START + 1) not in view_dumps,
+                        f"{view} inspector exposed a skipped retained frame")
             velocity_path = run / f"aov_velocity_{START:06d}.gxrt"
             velocity_original = velocity_path.read_bytes()
             uniform = np.zeros((HEIGHT, WIDTH, 4), dtype="<f4")
@@ -293,7 +370,9 @@ def main():
                 f"normal_std={normal['std']:.2f} "
                 f"depth_std={depth['std']:.4f} "
                 f"velocity_std={max(velocity['spatial_std']):.5f} "
-                f"velocity_skip=absent negatives={negatives} "
+                f"velocity_skip=absent normal_skip=absent normal_fail=absent "
+                f"normal_view=current velocity_view=current "
+                f"negatives={negatives} "
                 f"grid={image.width}x{image.height} "
                 f"grid_std={grid['color']:.2f}/{grid['normal']:.2f}/"
                 f"{grid['depth']:.2f} "
