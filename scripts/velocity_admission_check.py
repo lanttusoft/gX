@@ -34,12 +34,17 @@ ROI_X0 = 0.05
 ROI_X1 = 0.95
 MAX_MATCH_MEAN = 0.2
 MAX_MATCH_FRACTION = 0.002
+MAX_RECOVERY_MEAN = 0.2
+MAX_RECOVERY_FRACTION = 0.02
 SSR_RE = re.compile(
     r"SSR_VELOCITY: frame=(\d+) admitted=(\d) written=(\d+) "
     r"hasPrev=(\d) loaded=(\d)")
 TAA_RE = re.compile(
     r"TAA_VELOCITY: frame=(\d+) admitted=(\d) written=(\d+) "
     r"hasPrev=(\d) loaded=(\d)")
+DRAW_RE = re.compile(
+    r"VELOCITY_DRAW: frame=(\d+) accepted=(\d) written=(\d+) "
+    r"hasPrev=(\d) prevModels=(\d+) validate=(\d+) raw=(\d+)")
 
 
 def fixture(taa):
@@ -117,6 +122,16 @@ def last_match(pattern, log, label):
     }
 
 
+def draw_match(log, frame):
+    matches = {int(match[0]): match for match in DRAW_RE.findall(log or "")}
+    if frame not in matches:
+        raise RuntimeError(f"missing VELOCITY_DRAW trace for frame {frame}")
+    _, accepted, written, has_prev, prev_models, validate, raw = matches[frame]
+    return {"accepted": int(accepted), "written": int(written),
+            "hasPrev": int(has_prev), "prevModels": int(prev_models),
+            "validate": int(validate), "raw": int(raw)}
+
+
 def require_admission(label, fields, admitted):
     if fields["admitted"] != admitted:
         raise RuntimeError(
@@ -152,9 +167,60 @@ def checks(out, binary):
     require_admission("skipped TAA", last_match(
         TAA_RE, skipped_log, "skipped TAA"), 0)
 
+    zero_vao, zero_log = capture(
+        run, "zero_vao", fixture(True),
+        {"GX_T_VELOCITY_ZERO_VAO_FRAME": str(FRAME)})
+    require_admission("zero-VAO SSR", last_match(
+        SSR_RE, zero_log, "zero-VAO SSR"), 0)
+    require_admission("zero-VAO TAA", last_match(
+        TAA_RE, zero_log, "zero-VAO TAA"), 0)
+    zero_trace = draw_match(zero_log, FRAME)
+    if (zero_trace["accepted"] != 0 or zero_trace["written"] != 0
+            or zero_trace["hasPrev"] != 0 or zero_trace["raw"] < 1):
+        raise RuntimeError(
+            f"zero-VAO rejection did not invalidate velocity: {zero_trace}")
+    if f"VELOCITY_BUILD: frame={FRAME} accepted=0" not in zero_log:
+        raise RuntimeError("zero-VAO failure did not trace a rejected build")
+
+    raw_reject, raw_log = capture(
+        run, "raw_reject", fixture(True),
+        {"GX_T_VELOCITY_REJECT_RAW_FRAME": str(FRAME)})
+    require_admission("raw-reject SSR", last_match(
+        SSR_RE, raw_log, "raw-reject SSR"), 0)
+    raw_trace = draw_match(raw_log, FRAME)
+    if (raw_trace["accepted"] != 0 or raw_trace["hasPrev"] != 0
+            or raw_trace["raw"] < 1):
+        raise RuntimeError(
+            f"raw rejection did not invalidate velocity: {raw_trace}")
+
+    recover, recover_log = capture(
+        run, "zero_vao_recover", fixture(True),
+        {"GX_T_VELOCITY_ZERO_VAO_FRAME": str(TRANSITION)})
+    require_admission("recovered SSR", last_match(
+        SSR_RE, recover_log, "recovered SSR"), 1)
+    require_admission("recovered TAA", last_match(
+        TAA_RE, recover_log, "recovered TAA"), 1)
+    failed_trace = draw_match(recover_log, TRANSITION)
+    first_recovery = draw_match(recover_log, TRANSITION + 1)
+    if (failed_trace["accepted"] != 0
+            or first_recovery["accepted"] != 1
+            or first_recovery["hasPrev"] != 1
+            or first_recovery["prevModels"] != 0):
+        raise RuntimeError(
+            f"recovery reused stale transform continuity: "
+            f"failed={failed_trace} next={first_recovery}")
+    recovered = draw_match(recover_log, FRAME)
+    if recovered["accepted"] != 1 or recovered["written"] != FRAME:
+        raise RuntimeError(f"recovered velocity not current: {recovered}")
+    recover_delta = delta(recover, current)
+    if recover_delta[0] > MAX_RECOVERY_MEAN or recover_delta[1] > MAX_RECOVERY_FRACTION:
+        raise RuntimeError(
+            f"recovered image differs from baseline: mean={recover_delta[0]:.3f} "
+            f"fraction={recover_delta[1]:.3%}")
+
     print("VELOCITY_ADMISSION_CHECK: PASS "
           f"warm-vs-cold mean={match:.4f} "
-          f"cold=0 warm=0 live=1 skipped=0")
+          f"cold=0 warm=0 live=1 skipped=0 zero-vao=0 raw=0 recover=1")
 
 
 def main():

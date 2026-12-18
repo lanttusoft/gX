@@ -114,7 +114,7 @@ gX_I0 gX_RendererGFX_Terrain_DrawMirror(gX_RendererGFX *gfx, gX_Matrix mirrorVP)
 gX_I0 gX_RendererGFX_Terrain_PlanarStats(gX_RendererGFX *gfx, gX_U32 planarFbo);
 //opencode: spike 3 — quad runs inside Velocity_Draw (after clear, before
 //   models); stats run from the pass after models (fresh buffer).
-gX_I0 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx);
+gX_I1 gX_RendererGFX_Terrain_VelocityQuad(gX_RendererGFX *gfx);
 gX_I0 gX_RendererGFX_Terrain_VelocityStats(gX_RendererGFX *gfx);
 
 #ifdef __cplusplus

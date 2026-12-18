@@ -48,11 +48,35 @@
 #include "../../rhi/rhi_fbo.h"
 #include "../../rhi/rhi_gl.h"
 #include "../../rhi/rhi_state.h"
+#include "../../rhi/rhi_validate.h"
 
 #include "../../gxmath/matrix.h"
 #include "../../rhi/rhi.h"
 #include "../../rhi/rhi_fbo.h"
 //opencode: hunt - implicit-decl sweep
+
+static gX_U32 velocity_raw_rejects(void)
+{
+#ifndef GX_LEAN_RELEASE
+    return gX_RHI_RawDrawRejects();
+#else
+    return 0;
+#endif
+}
+
+//ai: GX-I215 P1-2 — failed/skipped production invalidates temporal continuity
+//    and drops previous model transforms so the next frame cannot reuse them.
+static gX_I0 velocity_invalidate_continuity(gX_RendererGFX *gfx)
+{
+    gfx->velocity.writtenFrame = 0;
+    gfx->velocity.hasPrevVP = false;
+    gfx->velocity.cameraMoved = false;
+    gfx->velocity.planarReactive = false;
+    GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, model)
+    {
+        if (model->loaded) model->prevModelValid = false;
+    }
+}
 
 //opencode: build the SRT model matrix exactly like every other consumer
 //   (model.c frustum path, planar raw path) so conventions stay identical.
@@ -100,8 +124,7 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
     if (skipHook && skipHook[0]
         && maindata.frameCount >= (gX_U64)strtoull((const char *)skipHook, NULL, 10))
     {
-        gfx->velocity.hasPrevVP = false;
-        gfx->velocity.cameraMoved = false;
+        velocity_invalidate_continuity(gfx);
         GX_PROFILE_ZONE_END("gfx:velocity");
         return;
     }
@@ -113,15 +136,13 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
     if (!gfx->state.ENABLE_TAA && !gfx->ssao.useSSGI && !gfx->state.ENABLE_MOTION_BLUR
         && !gtaoTemporalActive)
     {
-        gfx->velocity.hasPrevVP = false;
-        gfx->velocity.cameraMoved = false;
+        velocity_invalidate_continuity(gfx);
         GX_PROFILE_ZONE_END("gfx:velocity");
         return;
     }
     if (!gfx->velocity.shader.loaded || !gfx->velocity.map.wrapper.loadingState.loaded)
     {
-        gfx->velocity.hasPrevVP = false;
-        gfx->velocity.cameraMoved = false;
+        velocity_invalidate_continuity(gfx);
         GX_PROFILE_ZONE_END("gfx:velocity");
         return;
     }
@@ -180,10 +201,22 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
     gX_RHI_Disable(gX_RHI_BLEND);
     gX_RHI_Disable(gX_RHI_DEPTH_TEST);
     gX_RHI_Depth_Write(false);
+    gX_U32 validateRejectsBefore = gX_RHI_Validate_DrawRejects();
+    gX_U32 rawRejectsBefore = velocity_raw_rejects();
+    gX_I1 passAccepted = 1;
+#ifndef GX_LEAN_RELEASE
+    {
+        const gX_I8 *rejectRaw = getenv("GX_T_VELOCITY_REJECT_RAW_FRAME");
+        if (rejectRaw && rejectRaw[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)rejectRaw, NULL, 10))
+            gX_RHI_RejectNextRawDraw();
+    }
+#endif
 
     //opencode: Paper 2 spike 3 — terrain-velocity quad under the models
     //   (camera motion for non-model pixels; models overwrite afterwards).
-    gX_RendererGFX_Terrain_VelocityQuad(gfx);
+    if (!gX_RendererGFX_Terrain_VelocityQuad(gfx)) passAccepted = 0;
     gX_RHI_Depth_Write(true);
     gX_RHI_Clear(gX_RHI_DEPTH_BUFFER_BIT);
     gX_RHI_Enable(gX_RHI_DEPTH_TEST);
@@ -273,6 +306,16 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
     gX_F32 maxModelDelta = 0.0f;
     gX_U32 changedModels = 0;
     gX_U32 trackedModels = 0;
+#ifndef GX_LEAN_RELEASE
+    gX_I1 forcedZeroVaoDone = 0;
+    const gX_I8 *zeroVaoHook = getenv("GX_T_VELOCITY_ZERO_VAO_FRAME");
+    gX_I1 forcedZeroVao = zeroVaoHook && zeroVaoHook[0]
+        && maindata.frameCount == (gX_U64)strtoull(
+            (const char *)zeroVaoHook, NULL, 10);
+#else
+    gX_I1 forcedZeroVaoDone = 0;
+    gX_I1 forcedZeroVao = 0;
+#endif
     GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, vm)
     {
         if (!vm->loaded) continue;
@@ -321,8 +364,14 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
         }
         gX_Model m = vm->model;
         for (gX_I32 mi = 0; mi < m.meshCount; mi++) {
-            if (m.meshes[mi].vaoId == 0) continue;
-            gX_Raw_Mesh_Draw(m.meshes[mi]);
+            if (forcedZeroVao && !forcedZeroVaoDone) {
+                gX_Mesh zeroMesh = m.meshes[mi];
+                zeroMesh.vaoId = 0;
+                if (!gX_Raw_Mesh_Draw(zeroMesh)) passAccepted = 0;
+                forcedZeroVaoDone = 1;
+                continue;
+            }
+            if (!gX_Raw_Mesh_Draw(m.meshes[mi])) passAccepted = 0;
         }
         vm->prevModelMat = trs;
         vm->prevModelValid = true;
@@ -334,13 +383,40 @@ gX_I0 gX_RendererGFX_Velocity_Draw(gX_RendererGFX *gfx)
 
     //opencode: particles render after present, so paint their current/previous
     //   point sprites after models to match the beauty-pass visibility order.
-    gX_RendererGFX_Particle_DrawVelocity(gfx, &currVP,
-        &gfx->velocity.prevVP, gfx->velocity.hasPrevVP);
+    if (!gX_RendererGFX_Particle_DrawVelocity(gfx, &currVP,
+            &gfx->velocity.prevVP, gfx->velocity.hasPrevVP))
+        passAccepted = 0;
+    if (gX_RHI_Validate_DrawRejects() != validateRejectsBefore
+        || velocity_raw_rejects() != rawRejectsBefore)
+        passAccepted = 0;
+#ifndef GX_LEAN_RELEASE
+    gX_RHI_ClearNextRawDrawReject();
+#endif
 
-    //opencode: store this frame's VP as next frame's previous
-    gfx->velocity.prevVP = currVP;
-    gfx->velocity.hasPrevVP = true;
-    gfx->velocity.writtenFrame = maindata.frameCount;
+    if (passAccepted) {
+        gfx->velocity.prevVP = currVP;
+        gfx->velocity.hasPrevVP = true;
+        gfx->velocity.writtenFrame = maindata.frameCount;
+    } else {
+        velocity_invalidate_continuity(gfx);
+    }
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_T_VELOCITY_ADMIT_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "VELOCITY_DRAW: frame=%llu accepted=%d written=%llu hasPrev=%d "
+            "prevModels=%u validate=%u raw=%u",
+            (unsigned long long)maindata.frameCount, (gX_I32)passAccepted,
+            (unsigned long long)gfx->velocity.writtenFrame,
+            (gX_I32)gfx->velocity.hasPrevVP, trackedModels,
+            gX_RHI_Validate_DrawRejects() - validateRejectsBefore,
+            velocity_raw_rejects() - rawRejectsBefore);
+    if (!passAccepted)
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "VELOCITY_BUILD: frame=%llu accepted=0 validate=%u raw=%u",
+            (unsigned long long)maindata.frameCount,
+            gX_RHI_Validate_DrawRejects() - validateRejectsBefore,
+            velocity_raw_rejects() - rawRejectsBefore);
+#endif
     if (velPrevDepthTest) gX_RHI_Enable(gX_RHI_DEPTH_TEST);
     else gX_RHI_Disable(gX_RHI_DEPTH_TEST);
     gX_RHI_Depth_Write(velPrevDepthWrite);

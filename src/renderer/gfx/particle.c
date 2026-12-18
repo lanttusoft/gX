@@ -344,13 +344,13 @@ gX_I0 gX_RendererGFX_Particle_Draw(gX_RendererGFX *gfx)
 
 //opencode: particle velocity pass — paint current/previous SSBO positions
 //   into the shared velocity target with the same point footprint as beauty.
-gX_I0 gX_RendererGFX_Particle_DrawVelocity(gX_RendererGFX *gfx,
+gX_I1 gX_RendererGFX_Particle_DrawVelocity(gX_RendererGFX *gfx,
     const gX_Matrix *currVP, const gX_Matrix *prevVP, gX_I1 hasPrevVP)
 {
     gX_RendererGFX_Particle *p = &gfx->particle;
     if (!gfx->state.ENABLE_PARTICLES || !p->loaded || p->velocityProg == 0
-        || p->ssbo == 0 || p->vao == 0 || p->emitters.amount == 0) return;
-    if (!currVP || !prevVP) return;
+        || p->ssbo == 0 || p->vao == 0 || p->emitters.amount == 0) return 1;
+    if (!currVP || !prevVP) return 1;
 
     gX_GL_State_Push();
     gX_RHI_Disable(gX_RHI_BLEND);
@@ -368,9 +368,9 @@ gX_I0 gX_RendererGFX_Particle_DrawVelocity(gX_RendererGFX *gfx,
         gX_RHI_Uniform_Float(p->uVelocityPointSize,
             4.0f + (gX_F32)maindata.renderHeight * 0.008f);
     gX_RHI_VAO_Bind(p->vao);
-    gX_RHI_DrawArrays(gX_RHI_POINTS, 0, p->maxCount);
+    gX_I1 accepted = gX_RHI_DrawArrays(gX_RHI_POINTS, 0, p->maxCount);
     gX_RHI_VAO_Bind(0);
     gX_RHI_Shader_Use(0);
     gX_GL_State_Pop();
-    return;
+    return accepted;
 }
