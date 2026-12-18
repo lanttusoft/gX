@@ -4998,17 +4998,20 @@ gX_I0 gX_RendererGFX_Draw_Sky(gX_RendererGFX *gfx)
     if (drawProcedural || ImageBackground)
     {
         GX_PROFILE_ZONE_BEGIN("gfx:sky");
-        //opencode: draw sky to sceneColorLDR (8-bit) when available, falling
-        //   back to hdrScene (float) for the HDR pipeline. The scene target
-        //   ensures the sky appears in the LDR output without float→ubyte
-        //   conversion. When bloom is enabled, the sky in hdrScene is used
-        //   for the HDR effect pipeline.
-        gX_RenderTexture skyTarget = gfx->sceneColorLDR.wrapper.loadingState.loaded
-            ? gfx->sceneColorLDR.wrapper.rt
-            : gfx->bloom.hdrScene.wrapper.rt;
-        gfx_sky_draw_to(gfx, skyTarget, 0, ImageBackground);
-        // Clear depth only — preserve sky color in HDR RT for model pass
-        gfx->second.skipColorClear = true;
+        //ai: GX-I215 F07 — draw fallback sky directly into the selected scene
+        //    target when the LDR seed target is unavailable; publish skip-clear
+        //    only when the sky submission was accepted.
+        gX_RenderTexture skyTarget;
+        if (gfx->sceneColorLDR.wrapper.loadingState.loaded)
+            skyTarget = gfx->sceneColorLDR.wrapper.rt;
+        else if (gfx->second.rt && gfx->second.rt->id != 0
+            && gfx->second.rt->texture.id != 0)
+            skyTarget = *gfx->second.rt;
+        else
+            skyTarget = gfx->bloom.hdrScene.wrapper.rt;
+        gX_I1 skyAccepted = gfx_sky_draw_to(gfx, skyTarget, 0, ImageBackground);
+        // Clear depth only — preserve sky color in the selected RT for model pass
+        gfx->second.skipColorClear = skyAccepted ? true : false;
         GX_PROFILE_ZONE_END("gfx:sky");
     }
     else

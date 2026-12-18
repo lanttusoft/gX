@@ -7,6 +7,7 @@
 #   destination. The tonemap rejection clears the presented surface; a
 #   rejected FXAA draw retains the pre-FXAA display source.
 
+import json
 import os
 from pathlib import Path
 import re
@@ -326,6 +327,115 @@ def check_bloom(root):
           f"(bloom scratch={composite_id})")
 
 
+def sky_preset(image_sky, msaa):
+    document = json.loads((audit.ROOT / "resources" / "tools" /
+                           "gfx_editor.json").read_text())
+    cube = next(model for model in document["models"]
+                if model.get("path", "").endswith("primitive/cube.glb"))
+    model = json.loads(json.dumps(cube))
+    model["params"].update({
+        "pos": [0.0, 0.0, 0.0], "scale": [0.6, 0.6, 0.6],
+        "rotation": [0.0, 25.0, 0.0], "textVisible": False,
+        "albedoTint": [32, 48, 64, 255], "enableReflections": False,
+        "receiveSSR": False,
+    })
+    document["models"] = [model]
+    document["lights"] = []
+    document["camera"] = {
+        "position": [0.0, 2.0, -6.0], "target": [0.0, 1.0, 2.0],
+        "up": [0.0, 1.0, 0.0], "fovy": 45.0, "projection": 0,
+    }
+    document["state"].update({
+        "ENABLE_PROCEDURAL_SKY": True,
+        "ENABLE_SKYBOX": bool(image_sky),
+        "msaaLevel": msaa,
+        "ENABLE_SSR": False, "ENABLE_REFLECTIONS": False,
+        "ENABLE_PLANAR_REFLECTIONS": False, "ENABLE_SSAO": False,
+        "ENABLE_BLOOM": False, "ENABLE_TAA": False, "ENABLE_FXAA": False,
+        "ENABLE_SHADOWS": False, "ENABLE_POINT_SHADOWS": False,
+        "ENABLE_FOG": False, "ENABLE_VOLUME_FOG": False,
+        "ENABLE_MOTION_BLUR": False, "ENABLE_DOF": False,
+        "ENABLE_GODRAYS": False, "ENABLE_LENS_FLARE": False,
+        "ENABLE_PARTICLES": False, "ENABLE_WATER": False,
+        "ENABLE_AGX_TONEMAP": False, "ENABLE_ACES_TONEMAP": False,
+        "ENABLE_GAMMA_CORRECTION": False,
+    })
+    document["sky"]["visibleImageSky"] = bool(image_sky)
+    if image_sky:
+        document["sky"]["skyboxPath"] = "resources/texture/skybox/skybox1.png"
+    return document
+
+
+def sky_capture(run, tag, preset, env):
+    directory = run / tag
+    directory.mkdir(parents=True, exist_ok=True)
+    source = run / (tag + ".json")
+    source.write_text(json.dumps(preset))
+    dump = directory / "hdr.bin"
+    hooks = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(source),
+        "GX_T_TAA": "0", "GX_T_SSR": "0", "GX_T_SSAO": "0",
+        "GX_T_BLOOM": "0", "GX_T_FXAA": "0",
+        "GX_T_SCENE_TARGET_TRACE": "1",
+        "GX_T_HDRDUMP": "1", "GX_HDRDUMP_FRAME": "13",
+        "GX_HDRDUMP_PATH": str(dump),
+        **env,
+    }
+    result = audit.run_scene(
+        "--gfx", audit.scene_env(hooks, clean=True), binary=audit.BIN,
+        width=640, height=480, fps=None, frames=14, timeout=180, check=True,
+        extra_args=("--gfx-editor",))
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
+    data = dump.read_bytes()
+    if data[:8] != b"GXHDR1\0\0":
+        raise RuntimeError(f"{tag}: bad HDR dump header")
+    width, height, channels = struct.unpack_from("<III", data, 8)
+    image = np.frombuffer(data, "<f4", offset=20).reshape(
+        height, width, channels)
+    require(np.isfinite(image).all(), f"{tag}: non-finite HDR sky dump")
+    return image, log
+
+
+def check_sky_fallback(root):
+    baselines = {}
+    for image_sky in (False, True):
+        for msaa in (0, 4):
+            tag = f"sky_{'image' if image_sky else 'procedural'}_m{msaa}"
+            preset = sky_preset(image_sky, msaa)
+            base, base_log = sky_capture(root, tag + "_base", preset, {})
+            baselines[(image_sky, msaa)] = base
+            failed, fail_log = sky_capture(root, tag + "_ldr_fail", preset, {
+                "GX_T_LDR_TARGET_FAIL_FRAME": "13"})
+            require("SCENE_TARGET: frame=13 ldr=1 hdr=1" in base_log
+                    and "accepted=1" in base_log,
+                    f"{tag}: baseline scene target missing")
+            if image_sky:
+                require("skybox load failed" not in base_log,
+                        f"{tag}: visible image skybox did not load")
+            require("SCENE_TARGET: frame=13 ldr=0 hdr=1" in fail_log
+                    and "accepted=1" in fail_log,
+                    f"{tag}: LDR-failure scene target was not accepted")
+            sky = base[:base.shape[0] * 55 // 100, :, :3]
+            failed_sky = failed[:failed.shape[0] * 55 // 100, :, :3]
+            base_std = float(sky.std())
+            fail_std = float(failed_sky.std())
+            require(base_std > 0.01,
+                    f"{tag}: baseline sky region is flat ({base_std})")
+            require(fail_std > 0.01,
+                    f"{tag}: LDR-failure sky region was erased ({fail_std})")
+            mean_delta = float(np.abs(sky - failed_sky).mean())
+            require(mean_delta < max(0.05, base_std * 0.75),
+                    f"{tag}: LDR failure changed sky content ({mean_delta:.3f},"
+                    f" base std {base_std:.3f})")
+    image_delta = float(np.abs(
+        baselines[(True, 0)][..., :3] - baselines[(False, 0)][..., :3]).mean())
+    require(image_delta > 0.01,
+            f"visible image sky matched procedural sky ({image_delta:.4f})")
+    print("  sky fallback: LDR-fail retains procedural/image sky at MSAA 0/4")
+
+
 def main():
     if not audit.BIN.is_file():
         print(f"DRAW_ACCEPTANCE: binary missing: {audit.BIN}",
@@ -344,6 +454,7 @@ def main():
             check_present(root)
             check_scene_target(root)
             check_readback(root)
+            check_sky_fallback(root)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"DRAW_ACCEPTANCE: FAIL: {error}", file=sys.stderr)
         return 1
@@ -352,7 +463,8 @@ def main():
           "valid display source, rejected bloom compose falls back to the "
           "uncomposed scene, rejected present publishes a verified clear, "
           "missing scene targets never draw to FBO 0, readback scopes pack "
-          "state and fails closed")
+          "state and fails closed, and LDR-seed failure retains procedural/"
+          "image sky at MSAA 0/4")
     return 0
 
 
