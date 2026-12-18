@@ -1443,10 +1443,36 @@ static gX_I1 Pass_PresentClear(gX_RenderTexture *outTgt)
     return cleared && complete;
 }
 
+//ai: GX-I215 P1-5 — Present scopes inherited scissor, verifies actual split
+//    bindings/selectors and can exercise a caller-sized odd output target.
 static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
     gfx->common.presentOutcome = GX_GFX_PRESENT_NONE;
     gX_RenderTexture *outTgt = outputRT ? outputRT : &renderer.canvas;
+#ifndef GX_LEAN_RELEASE
+    static gX_RenderTexture callerWitness = {0};
+    static gX_U32 callerWitnessW = 0;
+    static gX_U32 callerWitnessH = 0;
+    {
+        const gX_I8 *callerHook = getenv("GX_T_PRESENT_CALLER_TARGET");
+        gX_U32 witnessW = 0;
+        gX_U32 witnessH = 0;
+        if (callerHook && callerHook[0] && !outputRT
+            && sscanf((const char *)callerHook, "%ux%u",
+                &witnessW, &witnessH) == 2
+            && witnessW > 0 && witnessH > 0) {
+            if (callerWitness.id == 0 || callerWitnessW != witnessW
+                || callerWitnessH != witnessH) {
+                if (callerWitness.id != 0)
+                    gX_RenderTexture_Unload(callerWitness);
+                callerWitness = gX_RenderTexture_Load_HDR(witnessW, witnessH);
+                callerWitnessW = witnessW;
+                callerWitnessH = witnessH;
+            }
+            if (callerWitness.id != 0) outTgt = &callerWitness;
+        }
+    }
+#endif
     gX_U32 srcId = 0;
     gX_U32 srcTexId = 0;
     gX_U32 srcW = maindata.renderWidth;
@@ -1576,6 +1602,24 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
         gX_I1 presentAccepted = 0;
         gX_I1 presentCleared = 0;
         const char *presentRoute = "none";
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *scissorHook = getenv(
+            "GX_T_PRESENT_INHERIT_SCISSOR_FRAME");
+        gX_I1 inheritScissor = scissorHook && scissorHook[0]
+            && maindata.frameCount == (gX_U64)strtoull(
+                (const char *)scissorHook, NULL, 10);
+        gX_I1 hookScissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+        gX_I32 hookScissorBox[4] = {0, 0, 0, 0};
+        if (inheritScissor) {
+            gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, hookScissorBox);
+            gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+            gX_RHI_Scissor(0, 0, 17, 13);
+        }
+#else
+        gX_I1 inheritScissor = 0;
+        gX_I1 hookScissorWas = 0;
+        gX_I32 hookScissorBox[4] = {0, 0, 0, 0};
+#endif
         //ai: compare the attached color image, not just FBO names; a
         //    fallback display may already be on the output target.
         if (gX_RendererGFX_DisplayRouter_SameImage(srcTexId, outTgt->texture.id)) {
@@ -1590,25 +1634,122 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 || (failFrameHook && failFrameHook[0]
                     && maindata.frameCount == (gX_U64)strtoull(
                         (const char *)failFrameHook, NULL, 10));
+            gX_I32 sentinelMode = 0;
+            gX_U32 sentinelRead = 0;
+            gX_U32 sentinelDraw = 0;
+            {
+                const gX_I8 *sentinelHook = getenv(
+                    "GX_T_PRESENT_SENTINEL_FRAME");
+                if (sentinelHook && sentinelHook[0]
+                    && maindata.frameCount == (gX_U64)strtoull(
+                        (const char *)sentinelHook, NULL, 10)) {
+                    const gX_I8 *modeHook = getenv("GX_T_PRESENT_SENTINEL_MODE");
+                    sentinelMode = (modeHook && modeHook[0]
+                        && modeHook[0] == '2') ? 2 : 1;
+                }
+            }
 #else
             gX_I1 forceFail = 0;
+            gX_I32 sentinelMode = 0;
+            gX_U32 sentinelRead = 0;
+            gX_U32 sentinelDraw = 0;
 #endif
             if (!forceFail) {
                 gX_Batch_Flush();
+#ifndef GX_LEAN_RELEASE
+                if (sentinelMode != 0) {
+                    gX_U32 candidates[4];
+                    candidates[0] = gfx->bloom.hdrScene.wrapper.rt.id;
+                    candidates[1] = gfx->bloom.scene.wrapper.rt.id;
+                    candidates[2] = gfx->bloom.hdrComposite.wrapper.rt.id;
+                    candidates[3] = gfx->sceneColorLDR.wrapper.rt.id;
+                    for (gX_I32 ci = 0; ci < 4; ci++) {
+                        gX_U32 id = candidates[ci];
+                        if (id == 0 || id == srcId || id == outTgt->id) continue;
+                        if (sentinelRead == 0) sentinelRead = id;
+                        else if (id != sentinelRead && sentinelDraw == 0)
+                            sentinelDraw = id;
+                    }
+                    if (sentinelRead != 0 && ((sentinelMode == 2
+                            && sentinelDraw != 0) || sentinelMode == 1)) {
+                        gX_RHI_InvalidateFBO();
+                        gX_RHI_BindReadFBO(srcId);
+                        gX_RHI_BindDrawFBO(outTgt->id);
+                        gX_RHI_Debug_DesyncBindings(srcId, outTgt->id,
+                            sentinelRead,
+                            sentinelMode == 2 ? sentinelDraw : outTgt->id);
+                        if (getenv("GX_T_PRESENT_TRACE"))
+                            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                                "PRESENT_SENTINEL: frame=%llu mode=%d "
+                                "cacheRead=%u cacheDraw=%u actualRead=%u "
+                                "actualDraw=%u",
+                                (unsigned long long)maindata.frameCount,
+                                (gX_I32)sentinelMode, srcId, outTgt->id,
+                                sentinelRead,
+                                sentinelMode == 2 ? sentinelDraw : outTgt->id);
+                    } else {
+                        sentinelMode = 0;
+                        sentinelRead = 0;
+                        sentinelDraw = 0;
+                    }
+                }
+#endif
+                gX_I1 scissorWas = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
+                if (scissorWas) gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+                gX_I1 copyScissorOff = !gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST);
                 while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
+                gX_RHI_InvalidateFBO();
                 gX_RHI_BindReadFBO(srcId);
                 gX_RHI_ReadBuffer(gX_RHI_COLOR_ATTACHMENT0);
                 gX_RHI_BindDrawFBO(outTgt->id);
                 gX_RHI_DrawBuffer(gX_RHI_COLOR_ATTACHMENT0);
-                gX_I1 bindOk = gX_RHI_GetReadFBOResolved() == srcId
-                    && gX_RHI_GetDrawFBOActual() == outTgt->id;
+                gX_I32 readSelector = 0;
+                gX_I32 drawSelector = 0;
+                gX_RHI_GetIntegerv(gX_RHI_READ_BUFFER, &readSelector);
+                gX_RHI_GetIntegerv(gX_RHI_DRAW_BUFFER0, &drawSelector);
+                gX_I1 selectorsOk = gX_RHI_GetError() == gX_RHI_NO_ERROR
+                    && readSelector == gX_RHI_COLOR_ATTACHMENT0
+                    && (outTgt->id == 0
+                        ? (drawSelector == gX_RHI_BACK
+                            || drawSelector == gX_RHI_FRONT
+                            || drawSelector == gX_RHI_FRONT_AND_BACK)
+                        : drawSelector == gX_RHI_COLOR_ATTACHMENT0);
+                gX_U32 actualRead = (gX_U32)gX_RHI_GetReadFBOActual();
+                gX_U32 actualDraw = (gX_U32)gX_RHI_GetDrawFBOActual();
+                gX_I1 bindOk = actualRead == srcId
+                    && actualDraw == outTgt->id;
                 gX_I1 complete = gX_RHI_FBO_IsComplete();
-                gX_RHI_Blit(srcId, outTgt->id, 0, 0, srcW, srcH, 0, 0,
-                    dstW, dstH, gX_RHI_COLOR_BUFFER_BIT, gX_RHI_NEAREST);
-                presentAccepted = bindOk && complete
-                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                if (bindOk && selectorsOk && complete && copyScissorOff) {
+                    gX_RHI_Blit(srcId, outTgt->id, 0, 0, srcW, srcH, 0, 0,
+                        dstW, dstH, gX_RHI_COLOR_BUFFER_BIT,
+                        gX_RHI_NEAREST);
+                    presentAccepted = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                }
+                if (scissorWas) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
                 gX_RHI_UnbindReadFBO();
                 gX_RHI_UnbindDrawFBO();
+#ifndef GX_LEAN_RELEASE
+                if (getenv("GX_T_PRESENT_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "PRESENT_COPY: frame=%llu src=%u dst=%u read=%u "
+                        "draw=%u size=%ux%u selectors=%d "
+                        "scissor_inherited=%d scissor_disabled=%d "
+                        "accepted=%d sentinel=%d",
+                        (unsigned long long)maindata.frameCount, srcId,
+                        outTgt->id, actualRead, actualDraw, dstW, dstH,
+                        (gX_I32)selectorsOk, (gX_I32)scissorWas,
+                        (gX_I32)copyScissorOff, (gX_I32)presentAccepted,
+                        (gX_I32)sentinelMode);
+#else
+                (void)actualRead;
+                (void)actualDraw;
+                (void)selectorsOk;
+                (void)copyScissorOff;
+                (void)scissorWas;
+                (void)sentinelMode;
+                (void)sentinelRead;
+                (void)sentinelDraw;
+#endif
                 presentRoute = presentAccepted ? "blit" : "blit-failed";
             } else {
                 presentRoute = "reject";
@@ -1622,6 +1763,35 @@ static gX_I0 Pass_Run_Present(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
                 presentRoute = cleared ? "clear" : "none";
             }
         }
+#ifndef GX_LEAN_RELEASE
+        if (inheritScissor) {
+            gX_RHI_Scissor(hookScissorBox[0], hookScissorBox[1],
+                hookScissorBox[2], hookScissorBox[3]);
+            if (hookScissorWas) gX_RHI_Enable(gX_RHI_SCISSOR_TEST);
+            else gX_RHI_Disable(gX_RHI_SCISSOR_TEST);
+            gX_I32 restoredBox[4] = {0, 0, 0, 0};
+            gX_RHI_GetIntegerv(gX_RHI_SCISSOR_BOX, restoredBox);
+            gX_I1 restored = gX_RHI_IsEnabled(gX_RHI_SCISSOR_TEST)
+                == hookScissorWas;
+            if (hookScissorWas)
+                restored = restored && restoredBox[0] == hookScissorBox[0]
+                    && restoredBox[1] == hookScissorBox[1]
+                    && restoredBox[2] == hookScissorBox[2]
+                    && restoredBox[3] == hookScissorBox[3];
+            if (getenv("GX_T_PRESENT_TRACE"))
+                gX_TraceLog_GFX(gX_LOG_NOTICE,
+                    "PRESENT_SCISSOR: frame=%llu was=%d restored=%d "
+                    "box=%d,%d,%d,%d",
+                    (unsigned long long)maindata.frameCount,
+                    (gX_I32)hookScissorWas, (gX_I32)restored,
+                    restoredBox[0], restoredBox[1], restoredBox[2],
+                    restoredBox[3]);
+        }
+#else
+        (void)inheritScissor;
+        (void)hookScissorWas;
+        (void)hookScissorBox;
+#endif
         if (presentAccepted)
             gfx->common.presentOutcome = presentCleared
                 ? GX_GFX_PRESENT_CLEARED : GX_GFX_PRESENT_BEAUTY;

@@ -69,8 +69,10 @@ class RhiBoundaryContract(unittest.TestCase):
         cls.gates = GATES.read_text()
 
     def test_core_split_binding_restores_use_resolved_getters(self):
-        self.assertIn("gX_RHI_GetReadFBOResolved() == srcId",
-                      GFX_PIPELINE)
+        self.assertNotIn("gX_RHI_GetReadFBOResolved() == srcId",
+                         GFX_PIPELINE)
+        self.assertIn("gX_RHI_GetReadFBOActual()", GFX_PIPELINE)
+        self.assertIn("actualRead == srcId", GFX_PIPELINE)
         self.assertIn("gX_RHI_GetDrawFBOActual() == prevFbo", CUBEMAP)
         self.assertIn("gX_RHI_FBO savedFbo = gX_RHI_GetDrawFBOResolved()",
                       UPDATE)
