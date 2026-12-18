@@ -248,6 +248,47 @@ static gX_I0 Weather_ApplyEnv(gX_RendererGFX_Weather *weather)
     return;
 }
 
+//ai: GX-I238 — test-only per-allocation failure injection for the CPU weather
+//    buffers; release keeps the checked transactional allocation path.
+static gX_F32 *Weather_AllocateF32(size_t Count, gX_U32 Index)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_WEATHER_ALLOC_FAIL_AT");
+    if (hook && hook[0] && atoi((const char *)hook) == (gX_I32)Index) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "Weather: injected allocation failure %u", Index);
+        return NULL;
+    }
+#else
+    (void)Index;
+#endif
+    return (gX_F32*)malloc(Count * sizeof(gX_F32));
+}
+
+static gX_I0 Weather_FreeCPU(gX_RendererGFX_Weather *weather)
+{
+    free(weather->posX); weather->posX = NULL;
+    free(weather->posY); weather->posY = NULL;
+    free(weather->posZ); weather->posZ = NULL;
+    free(weather->flakeSize); weather->flakeSize = NULL;
+    free(weather->flakeAlpha); weather->flakeAlpha = NULL;
+    free(weather->flakePhase); weather->flakePhase = NULL;
+    free(weather->flakeSpeed); weather->flakeSpeed = NULL;
+    free(weather->snowUpload); weather->snowUpload = NULL;
+    free(weather->rainPosX); weather->rainPosX = NULL;
+    free(weather->rainPosY); weather->rainPosY = NULL;
+    free(weather->rainPosZ); weather->rainPosZ = NULL;
+    free(weather->rainAlpha); weather->rainAlpha = NULL;
+    free(weather->rainUpload); weather->rainUpload = NULL;
+    free(weather->fogPosX); weather->fogPosX = NULL;
+    free(weather->fogPosY); weather->fogPosY = NULL;
+    free(weather->fogPosZ); weather->fogPosZ = NULL;
+    free(weather->fogAlpha); weather->fogAlpha = NULL;
+    free(weather->fogSize); weather->fogSize = NULL;
+    free(weather->fogUpload); weather->fogUpload = NULL;
+    weather->buffersReady = 0;
+}
+
 gX_I0 gX_RendererGFX_Weather_Init(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Weather *weather = &gfx->weather;
@@ -284,19 +325,6 @@ gX_I0 gX_RendererGFX_Weather_Init(gX_RendererGFX *gfx)
     weather->rainLoaded = 0;
     weather->rainLocsCached = 0;
     weather->rainUvp = -1;
-    weather->posX = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * sizeof(gX_F32));
-    weather->posY = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * sizeof(gX_F32));
-    weather->posZ = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * sizeof(gX_F32));
-    weather->flakeSize = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * sizeof(gX_F32));
-    weather->flakeAlpha = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * sizeof(gX_F32));
-    weather->flakePhase = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * sizeof(gX_F32));
-    weather->flakeSpeed = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * sizeof(gX_F32));
-    weather->snowUpload = (gX_F32*)malloc(gX_WEATHER_SNOW_MAX * 5 * sizeof(gX_F32));
-    weather->rainPosX = (gX_F32*)malloc(gX_WEATHER_RAIN_MAX * sizeof(gX_F32));
-    weather->rainPosY = (gX_F32*)malloc(gX_WEATHER_RAIN_MAX * sizeof(gX_F32));
-    weather->rainPosZ = (gX_F32*)malloc(gX_WEATHER_RAIN_MAX * sizeof(gX_F32));
-    weather->rainAlpha = (gX_F32*)malloc(gX_WEATHER_RAIN_MAX * sizeof(gX_F32));
-    weather->rainUpload = (gX_F32*)malloc(gX_WEATHER_RAIN_MAX * 2 * 4 * sizeof(gX_F32));
     weather->fogSeed = 4242u;
     weather->fogRng = 4242u;
     weather->fogTarget = 28;
@@ -305,30 +333,55 @@ gX_I0 gX_RendererGFX_Weather_Init(gX_RendererGFX *gfx)
     weather->fogWindZ = 0.15f;
     weather->fogOpacity = 0.10f;
     weather->fogScale = 1.4f;
-    weather->fogPosX = (gX_F32*)malloc(gX_WEATHER_FOGSPRITE_MAX * sizeof(gX_F32));
-    weather->fogPosY = (gX_F32*)malloc(gX_WEATHER_FOGSPRITE_MAX * sizeof(gX_F32));
-    weather->fogPosZ = (gX_F32*)malloc(gX_WEATHER_FOGSPRITE_MAX * sizeof(gX_F32));
-    weather->fogAlpha = (gX_F32*)malloc(gX_WEATHER_FOGSPRITE_MAX * sizeof(gX_F32));
-    weather->fogSize = (gX_F32*)malloc(gX_WEATHER_FOGSPRITE_MAX * sizeof(gX_F32));
-    weather->fogUpload = (gX_F32*)malloc(gX_WEATHER_FOGSPRITE_MAX * 6 * 6 * sizeof(gX_F32));
     weather->fogVbo = weather->fogVao = weather->fogProg = 0;
     weather->fogLoaded = 0;
     weather->fogLocsCached = 0;
     weather->fogUvp = weather->fogUtint = -1;
-    if (!weather->posX || !weather->posY || !weather->posZ
-        || !weather->flakeSize || !weather->flakeAlpha || !weather->flakePhase
-        || !weather->flakeSpeed || !weather->snowUpload
-        || !weather->rainPosX || !weather->rainPosY || !weather->rainPosZ
-        || !weather->rainAlpha || !weather->rainUpload
-        || !weather->fogPosX || !weather->fogPosY || !weather->fogPosZ
-        || !weather->fogAlpha || !weather->fogSize || !weather->fogUpload)
-    {
-        gX_TraceLog_GFX(gX_LOG_ERROR, "Weather: buffer allocation failed");
-        return;
-    }
+    weather->buffersReady = 0;
+    weather->posX = NULL; weather->posY = NULL; weather->posZ = NULL;
+    weather->flakeSize = NULL; weather->flakeAlpha = NULL;
+    weather->flakePhase = NULL; weather->flakeSpeed = NULL;
+    weather->snowUpload = NULL;
+    weather->rainPosX = NULL; weather->rainPosY = NULL;
+    weather->rainPosZ = NULL; weather->rainAlpha = NULL;
+    weather->rainUpload = NULL;
+    weather->fogPosX = NULL; weather->fogPosY = NULL;
+    weather->fogPosZ = NULL; weather->fogAlpha = NULL;
+    weather->fogSize = NULL; weather->fogUpload = NULL;
+    gX_U32 allocIndex = 1;
+#define WEATHER_ALLOC(field, count) \
+    do { \
+        weather->field = Weather_AllocateF32((count), allocIndex++); \
+        if (!weather->field) goto weather_init_failed; \
+    } while (0)
+    WEATHER_ALLOC(posX, gX_WEATHER_SNOW_MAX);
+    WEATHER_ALLOC(posY, gX_WEATHER_SNOW_MAX);
+    WEATHER_ALLOC(posZ, gX_WEATHER_SNOW_MAX);
+    WEATHER_ALLOC(flakeSize, gX_WEATHER_SNOW_MAX);
+    WEATHER_ALLOC(flakeAlpha, gX_WEATHER_SNOW_MAX);
+    WEATHER_ALLOC(flakePhase, gX_WEATHER_SNOW_MAX);
+    WEATHER_ALLOC(flakeSpeed, gX_WEATHER_SNOW_MAX);
+    WEATHER_ALLOC(snowUpload, gX_WEATHER_SNOW_MAX * 5);
+    WEATHER_ALLOC(rainPosX, gX_WEATHER_RAIN_MAX);
+    WEATHER_ALLOC(rainPosY, gX_WEATHER_RAIN_MAX);
+    WEATHER_ALLOC(rainPosZ, gX_WEATHER_RAIN_MAX);
+    WEATHER_ALLOC(rainAlpha, gX_WEATHER_RAIN_MAX);
+    WEATHER_ALLOC(rainUpload, gX_WEATHER_RAIN_MAX * 2 * 4);
+    WEATHER_ALLOC(fogPosX, gX_WEATHER_FOGSPRITE_MAX);
+    WEATHER_ALLOC(fogPosY, gX_WEATHER_FOGSPRITE_MAX);
+    WEATHER_ALLOC(fogPosZ, gX_WEATHER_FOGSPRITE_MAX);
+    WEATHER_ALLOC(fogAlpha, gX_WEATHER_FOGSPRITE_MAX);
+    WEATHER_ALLOC(fogSize, gX_WEATHER_FOGSPRITE_MAX);
+    WEATHER_ALLOC(fogUpload, gX_WEATHER_FOGSPRITE_MAX * 6 * 6);
+#undef WEATHER_ALLOC
     for (gX_U32 i = 0; i < gX_WEATHER_SNOW_MAX; i++) Weather_RespawnFlake(weather, i, 1, 0.0f, 0.0f);
     for (gX_U32 i = 0; i < gX_WEATHER_RAIN_MAX; i++) Weather_RespawnRain(weather, i, 1, 0.0f, 0.0f);
     for (gX_U32 i = 0; i < gX_WEATHER_FOGSPRITE_MAX; i++) Weather_RespawnFog(weather, i, 1, 0.0f, 0.0f);
+    weather->buffersReady = 1;
+    return;
+weather_init_failed:
+    Weather_FreeCPU(weather);
+    gX_TraceLog_GFX(gX_LOG_ERROR, "Weather: buffer allocation failed — disabled");
     return;
 }
 
@@ -341,25 +394,7 @@ gX_I0 gX_RendererGFX_Weather_Unload(gX_RendererGFX *gfx)
     if (weather->rainVbo > 0) { gX_RHI_Buffer_Delete(weather->rainVbo); weather->rainVbo = 0; }
     if (weather->rainVao > 0) { gX_RHI_VAO_Delete(weather->rainVao); weather->rainVao = 0; }
     if (weather->rainProg > 0) { gX_RHI_Shader_Delete(weather->rainProg); weather->rainProg = 0; }
-    free(weather->posX); weather->posX = NULL;
-    free(weather->posY); weather->posY = NULL;
-    free(weather->posZ); weather->posZ = NULL;
-    free(weather->flakeSize); weather->flakeSize = NULL;
-    free(weather->flakeAlpha); weather->flakeAlpha = NULL;
-    free(weather->flakePhase); weather->flakePhase = NULL;
-    free(weather->flakeSpeed); weather->flakeSpeed = NULL;
-    free(weather->snowUpload); weather->snowUpload = NULL;
-    free(weather->rainPosX); weather->rainPosX = NULL;
-    free(weather->rainPosY); weather->rainPosY = NULL;
-    free(weather->rainPosZ); weather->rainPosZ = NULL;
-    free(weather->rainAlpha); weather->rainAlpha = NULL;
-    free(weather->rainUpload); weather->rainUpload = NULL;
-    free(weather->fogPosX); weather->fogPosX = NULL;
-    free(weather->fogPosY); weather->fogPosY = NULL;
-    free(weather->fogPosZ); weather->fogPosZ = NULL;
-    free(weather->fogAlpha); weather->fogAlpha = NULL;
-    free(weather->fogSize); weather->fogSize = NULL;
-    free(weather->fogUpload); weather->fogUpload = NULL;
+    Weather_FreeCPU(weather);
     if (weather->fogVbo > 0) { gX_RHI_Buffer_Delete(weather->fogVbo); weather->fogVbo = 0; }
     if (weather->fogVao > 0) { gX_RHI_VAO_Delete(weather->fogVao); weather->fogVao = 0; }
     if (weather->fogProg > 0) { gX_RHI_Shader_Delete(weather->fogProg); weather->fogProg = 0; }
@@ -393,6 +428,7 @@ gX_I0 gX_RendererGFX_Weather_Update(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Weather *weather = &gfx->weather;
     if (!gfx->state.ENABLE_SNOWFALL && !gfx->state.ENABLE_RAIN && !gfx->state.ENABLE_FOGSPRITE) { weather->activeCount = 0; weather->rainActive = 0; weather->fogActive = 0; return; }
+    if (!weather->buffersReady) { weather->activeCount = 0; weather->rainActive = 0; weather->fogActive = 0; return; }
     if (gX_RHI_GetCaps()->isGLES)
     {
         //ai: GX-I171 — weather/rain/fog still load raw desktop GLSL outside
@@ -634,7 +670,7 @@ static gX_I0 Weather_LightTint(gX_RendererGFX *gfx, gX_F32 *out)
 gX_I0 gX_RendererGFX_Weather_Draw(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Weather *weather = &gfx->weather;
-    if (!maindata.backendLoaded) return;
+    if (!maindata.backendLoaded || !weather->buffersReady) return;
     gX_Matrix view = camera.renderView;
     gX_F32 aspect = (gX_F32)maindata.renderWidth / (gX_F32)maindata.renderHeight;
     gX_Matrix proj = gX_Matrix_Perspective(camera.render3D.fovy * gX_DEG2RAD, aspect, camera.frustum.near, camera.frustum.far);

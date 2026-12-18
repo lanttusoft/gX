@@ -301,7 +301,7 @@ args = []
 tier = ["quick"]
 group = "render"
 cache = "content"
-description = "snowfall audit gate."
+description = "Snowfall simulation gate, including transactional weather CPU-buffer allocation failure suppression."
 
 [gate.rain]
 script = "rain_check.py"
@@ -617,7 +617,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "splat audit gate."
+description = "Splat cloud gate, including shader-failure candidate rollback/latch isolation from the off baseline."
 
 [gate.mirror]
 script = "mirror_check.py"
@@ -1141,7 +1141,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "compute shader binding/dispatch/offline-compile audit gate."
+description = "Compute shader binding/dispatch/offline-compile gate, including particle compute/SSBO capability admission and allocation-failure cleanup contract."
 
 [gate.row-fft]
 script = "row_fft_check.py"
@@ -1454,7 +1454,7 @@ args = []
 tier = ["full"]
 group = "render"
 cache = "content"
-description = "gl-level-ui audit gate."
+description = "GL-level request/readout gate, including particle disabled-path and allocation-failure non-initialization witnesses."
 
 [gate.camera-render]
 script = "gfx_camera_render_check.py"

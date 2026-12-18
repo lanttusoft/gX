@@ -90,6 +90,7 @@ typedef struct gX_RendererGFX_Weather {
     gX_I32 uPointScale;
     //opencode: weather lighting tint (ambient + sun) for the sprite shaders.
     gX_I32 uLightTint;
+    gX_I1 buffersReady;
     gX_U32 rainSeed;
     gX_U32 rainRng;
     gX_I32 rainTarget;

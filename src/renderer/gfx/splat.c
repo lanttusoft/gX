@@ -102,52 +102,25 @@ static gX_I0 Splat_ApplyEnv(gX_RendererGFX_Splat *splat)
     return;
 }
 
-gX_I0 gX_RendererGFX_Splat_Init(gX_RendererGFX *gfx)
+//ai: GX-I238 — test-only per-allocation failure injection for the CPU splat
+//    buffers; release keeps the checked transactional allocation path.
+static gX_F32 *Splat_AllocateF32(size_t Count, gX_U32 Index)
 {
-    gX_RendererGFX_Splat *splat = &gfx->splat;
-    splat->seed = 777u;
-    gX_Random32_Seed(&splat->rng, 777u, 0u);
-    splat->targetCount = 256;
-    splat->activeCount = 0;
-    splat->sigma = 0.06f;
-    splat->centerX = 0.0f;
-    splat->centerY = 2.2f;
-    splat->centerZ = -4.5f;
-    splat->radius = 1.0f;
-    splat->posX = (gX_F32*)malloc(gX_SPLAT_MAX * sizeof(gX_F32));
-    splat->posY = (gX_F32*)malloc(gX_SPLAT_MAX * sizeof(gX_F32));
-    splat->posZ = (gX_F32*)malloc(gX_SPLAT_MAX * sizeof(gX_F32));
-    splat->colR = (gX_F32*)malloc(gX_SPLAT_MAX * sizeof(gX_F32));
-    splat->colG = (gX_F32*)malloc(gX_SPLAT_MAX * sizeof(gX_F32));
-    splat->colB = (gX_F32*)malloc(gX_SPLAT_MAX * sizeof(gX_F32));
-    splat->depth = (gX_F32*)malloc(gX_SPLAT_MAX * sizeof(gX_F32));
-    splat->conic = (gX_F32*)malloc(gX_SPLAT_MAX * 3 * sizeof(gX_F32));
-    splat->eigenU = (gX_F32*)malloc(gX_SPLAT_MAX * 2 * sizeof(gX_F32));
-    splat->eigenV = (gX_F32*)malloc(gX_SPLAT_MAX * 2 * sizeof(gX_F32));
-    splat->order = (gX_U32*)malloc(gX_SPLAT_MAX * sizeof(gX_U32));
-    splat->upload = (gX_F32*)malloc(gX_SPLAT_MAX * 6 * 16 * sizeof(gX_F32));
-    splat->vbo = splat->vao = splat->renderProg = 0;
-    splat->loaded = 0;
-    splat->locsCached = 0;
-    splat->uVP = splat->uHalfView = -1;
-    if (!splat->posX || !splat->posY || !splat->posZ
-        || !splat->colR || !splat->colG || !splat->colB
-        || !splat->depth || !splat->conic || !splat->eigenU
-        || !splat->eigenV || !splat->order || !splat->upload)
-    {
-        gX_TraceLog_GFX(gX_LOG_ERROR, "Splat: buffer allocation failed");
-        return;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_SPLAT_ALLOC_FAIL_AT");
+    if (hook && hook[0] && atoi((const char *)hook) == (gX_I32)Index) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "Splat: injected allocation failure %u", Index);
+        return NULL;
     }
-    Splat_BuildCloud(splat);
-    return;
+#else
+    (void)Index;
+#endif
+    return (gX_F32*)malloc(Count * sizeof(gX_F32));
 }
 
-gX_I0 gX_RendererGFX_Splat_Unload(gX_RendererGFX *gfx)
+static gX_I0 Splat_FreeCPU(gX_RendererGFX_Splat *splat)
 {
-    gX_RendererGFX_Splat *splat = &gfx->splat;
-    if (splat->vbo > 0) { gX_RHI_Buffer_Delete(splat->vbo); splat->vbo = 0; }
-    if (splat->vao > 0) { gX_RHI_VAO_Delete(splat->vao); splat->vao = 0; }
-    if (splat->renderProg > 0) { gX_RHI_Shader_Delete(splat->renderProg); splat->renderProg = 0; }
     free(splat->posX); splat->posX = NULL;
     free(splat->posY); splat->posY = NULL;
     free(splat->posZ); splat->posZ = NULL;
@@ -160,8 +133,70 @@ gX_I0 gX_RendererGFX_Splat_Unload(gX_RendererGFX *gfx)
     free(splat->eigenV); splat->eigenV = NULL;
     free(splat->order); splat->order = NULL;
     free(splat->upload); splat->upload = NULL;
+    splat->buffersReady = 0;
+}
+
+gX_I0 gX_RendererGFX_Splat_Init(gX_RendererGFX *gfx)
+{
+    gX_RendererGFX_Splat *splat = &gfx->splat;
+    splat->seed = 777u;
+    gX_Random32_Seed(&splat->rng, 777u, 0u);
+    splat->targetCount = 256;
+    splat->activeCount = 0;
+    splat->sigma = 0.06f;
+    splat->centerX = 0.0f;
+    splat->centerY = 2.2f;
+    splat->centerZ = -4.5f;
+    splat->radius = 1.0f;
+    splat->vbo = splat->vao = splat->renderProg = 0;
     splat->loaded = 0;
     splat->locsCached = 0;
+    splat->buffersReady = 0;
+    splat->initFailed = 0;
+    splat->uVP = splat->uHalfView = -1;
+    splat->posX = NULL; splat->posY = NULL; splat->posZ = NULL;
+    splat->colR = NULL; splat->colG = NULL; splat->colB = NULL;
+    splat->depth = NULL; splat->conic = NULL; splat->eigenU = NULL;
+    splat->eigenV = NULL; splat->order = NULL; splat->upload = NULL;
+    gX_U32 allocIndex = 1;
+#define SPLAT_ALLOC(field, count) \
+    do { \
+        splat->field = Splat_AllocateF32((count), allocIndex++); \
+        if (!splat->field) goto splat_init_failed; \
+    } while (0)
+    SPLAT_ALLOC(posX, gX_SPLAT_MAX);
+    SPLAT_ALLOC(posY, gX_SPLAT_MAX);
+    SPLAT_ALLOC(posZ, gX_SPLAT_MAX);
+    SPLAT_ALLOC(colR, gX_SPLAT_MAX);
+    SPLAT_ALLOC(colG, gX_SPLAT_MAX);
+    SPLAT_ALLOC(colB, gX_SPLAT_MAX);
+    SPLAT_ALLOC(depth, gX_SPLAT_MAX);
+    SPLAT_ALLOC(conic, gX_SPLAT_MAX * 3);
+    SPLAT_ALLOC(eigenU, gX_SPLAT_MAX * 2);
+    SPLAT_ALLOC(eigenV, gX_SPLAT_MAX * 2);
+    splat->order = (gX_U32*)Splat_AllocateF32(gX_SPLAT_MAX, allocIndex++);
+    if (!splat->order) goto splat_init_failed;
+    SPLAT_ALLOC(upload, gX_SPLAT_MAX * 6 * 16);
+#undef SPLAT_ALLOC
+    Splat_BuildCloud(splat);
+    splat->buffersReady = 1;
+    return;
+splat_init_failed:
+    Splat_FreeCPU(splat);
+    gX_TraceLog_GFX(gX_LOG_ERROR, "Splat: buffer allocation failed — disabled");
+    return;
+}
+
+gX_I0 gX_RendererGFX_Splat_Unload(gX_RendererGFX *gfx)
+{
+    gX_RendererGFX_Splat *splat = &gfx->splat;
+    if (splat->vbo > 0) { gX_RHI_Buffer_Delete(splat->vbo); splat->vbo = 0; }
+    if (splat->vao > 0) { gX_RHI_VAO_Delete(splat->vao); splat->vao = 0; }
+    if (splat->renderProg > 0) { gX_RHI_Shader_Delete(splat->renderProg); splat->renderProg = 0; }
+    Splat_FreeCPU(splat);
+    splat->loaded = 0;
+    splat->locsCached = 0;
+    splat->initFailed = 0;
     return;
 }
 
@@ -169,45 +204,74 @@ gX_I0 gX_RendererGFX_Splat_Update(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Splat *splat = &gfx->splat;
     if (!gfx->state.ENABLE_SPLAT) { splat->activeCount = 0; return; }
-    if (!splat->loaded && maindata.backendLoaded)
+    if (!splat->buffersReady) { splat->activeCount = 0; return; }
+    if (!splat->loaded && !splat->initFailed && maindata.backendLoaded)
     {
-        splat->vao = gX_RHI_VAO_Create("splat_vao");
-        splat->vbo = gX_RHI_Buffer_Create("splat_vbo");
-        gX_RHI_VAO_Bind(splat->vao);
-        gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, splat->vbo);
-        gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER, (gX_U32)(gX_SPLAT_MAX * 6 * 16 * sizeof(gX_F32)), NULL, gX_RHI_DYNAMIC_DRAW);
-        gX_RHI_Attrib_Pointer(0, 3, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)0);
-        gX_RHI_Attrib_Enable(0);
-        gX_RHI_Attrib_Pointer(1, 2, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(3 * sizeof(gX_F32)));
-        gX_RHI_Attrib_Enable(1);
-        gX_RHI_Attrib_Pointer(2, 3, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(5 * sizeof(gX_F32)));
-        gX_RHI_Attrib_Enable(2);
-        gX_RHI_Attrib_Pointer(3, 3, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(8 * sizeof(gX_F32)));
-        gX_RHI_Attrib_Enable(3);
-        gX_RHI_Attrib_Pointer(4, 1, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(11 * sizeof(gX_F32)));
-        gX_RHI_Attrib_Enable(4);
-        gX_RHI_Attrib_Pointer(5, 2, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(12 * sizeof(gX_F32)));
-        gX_RHI_Attrib_Enable(5);
-        gX_RHI_Attrib_Pointer(6, 2, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(14 * sizeof(gX_F32)));
-        gX_RHI_Attrib_Enable(6);
-        gX_RHI_VAO_Bind(0);
-        gX_I8 vertPath[gX_GFX_PATH_BUFFER];
-        gX_I8 fragPath[gX_GFX_PATH_BUFFER];
-        snprintf(vertPath, sizeof(vertPath), "%s", GX_PATH("shader", "gfx_splat.vert"));
-        snprintf(fragPath, sizeof(fragPath), "%s", GX_PATH("shader", "gfx_splat.frag"));
-        gX_I8 *vertSrc = gX_File_ReadText(vertPath, NULL);
-        gX_I8 *fragSrc = gX_File_ReadText(fragPath, NULL);
-        if (vertSrc && fragSrc)
+        gX_U32 candidateVao = gX_RHI_VAO_Create("splat_vao");
+        gX_U32 candidateVbo = candidateVao > 0
+            ? gX_RHI_Buffer_Create("splat_vbo") : 0;
+        gX_U32 candidateProg = 0;
+        if (candidateVao > 0 && candidateVbo > 0)
         {
-            gX_I8 errorLog[1024] = {0};
-            splat->renderProg = gX_RHI_Shader_Compile(vertSrc, NULL, fragSrc, "splat_render", errorLog, sizeof(errorLog));
-            if (splat->renderProg == 0) gX_TraceLog_GFX(gX_LOG_ERROR, "Splat render shader: %s", errorLog);
+            gX_RHI_VAO_Bind(candidateVao);
+            gX_RHI_Buffer_Bind(gX_RHI_ARRAY_BUFFER, candidateVbo);
+            gX_RHI_Buffer_Data(gX_RHI_ARRAY_BUFFER, (gX_U32)(gX_SPLAT_MAX * 6 * 16 * sizeof(gX_F32)), NULL, gX_RHI_DYNAMIC_DRAW);
+            gX_RHI_Attrib_Pointer(0, 3, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)0);
+            gX_RHI_Attrib_Enable(0);
+            gX_RHI_Attrib_Pointer(1, 2, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(3 * sizeof(gX_F32)));
+            gX_RHI_Attrib_Enable(1);
+            gX_RHI_Attrib_Pointer(2, 3, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(5 * sizeof(gX_F32)));
+            gX_RHI_Attrib_Enable(2);
+            gX_RHI_Attrib_Pointer(3, 3, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(8 * sizeof(gX_F32)));
+            gX_RHI_Attrib_Enable(3);
+            gX_RHI_Attrib_Pointer(4, 1, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(11 * sizeof(gX_F32)));
+            gX_RHI_Attrib_Enable(4);
+            gX_RHI_Attrib_Pointer(5, 2, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(12 * sizeof(gX_F32)));
+            gX_RHI_Attrib_Enable(5);
+            gX_RHI_Attrib_Pointer(6, 2, gX_RHI_FLOAT, 0, (gX_I32)(16 * sizeof(gX_F32)), (void*)(14 * sizeof(gX_F32)));
+            gX_RHI_Attrib_Enable(6);
+            gX_RHI_VAO_Bind(0);
+            gX_I8 vertPath[gX_GFX_PATH_BUFFER];
+            gX_I8 fragPath[gX_GFX_PATH_BUFFER];
+            snprintf(vertPath, sizeof(vertPath), "%s", GX_PATH("shader", "gfx_splat.vert"));
+            snprintf(fragPath, sizeof(fragPath), "%s", GX_PATH("shader", "gfx_splat.frag"));
+            gX_I8 *vertSrc = gX_File_ReadText(vertPath, NULL);
+            gX_I8 *fragSrc = gX_File_ReadText(fragPath, NULL);
+            if (vertSrc && fragSrc)
+            {
+                gX_I8 errorLog[1024] = {0};
+                candidateProg = gX_RHI_Shader_Compile(vertSrc, NULL, fragSrc, "splat_render", errorLog, sizeof(errorLog));
+                if (candidateProg == 0) gX_TraceLog_GFX(gX_LOG_ERROR, "Splat render shader: %s", errorLog);
+            }
+            if (vertSrc) free(vertSrc);
+            if (fragSrc) free(fragSrc);
         }
-        if (vertSrc) free(vertSrc);
-        if (fragSrc) free(fragSrc);
-        if (splat->renderProg > 0 && splat->vao > 0 && splat->vbo > 0) splat->loaded = 1;
-        gX_TraceLog_GFX(gX_LOG_NOTICE, "Splat: render=%u vao=%u vbo=%u",
-            splat->renderProg, splat->vao, splat->vbo);
+#ifndef GX_LEAN_RELEASE
+        const gX_I8 *failHook = getenv("GX_T_SPLAT_SHADER_FAIL");
+        if (failHook && failHook[0] && failHook[0] != '0' && candidateProg > 0)
+        {
+            gX_RHI_Shader_Delete(candidateProg);
+            candidateProg = 0;
+            gX_TraceLog_GFX(gX_LOG_WARNING, "Splat: injected shader failure");
+        }
+#endif
+        if (candidateProg > 0 && candidateVao > 0 && candidateVbo > 0)
+        {
+            splat->vao = candidateVao;
+            splat->vbo = candidateVbo;
+            splat->renderProg = candidateProg;
+            splat->loaded = 1;
+            gX_TraceLog_GFX(gX_LOG_NOTICE, "Splat: render=%u vao=%u vbo=%u",
+                splat->renderProg, splat->vao, splat->vbo);
+        }
+        else
+        {
+            if (candidateProg > 0) gX_RHI_Shader_Delete(candidateProg);
+            if (candidateVbo > 0) gX_RHI_Buffer_Delete(candidateVbo);
+            if (candidateVao > 0) gX_RHI_VAO_Delete(candidateVao);
+            splat->initFailed = 1;
+            gX_TraceLog_GFX(gX_LOG_ERROR, "Splat: render shader failed — disabled");
+        }
     }
     Splat_ApplyEnv(splat);
     if (splat->targetCount <= 0 || !splat->posX) { splat->activeCount = 0; return; }
@@ -226,7 +290,7 @@ gX_I0 gX_RendererGFX_Splat_Update(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_Splat_Draw(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Splat *splat = &gfx->splat;
-    if (!gfx->state.ENABLE_SPLAT || !splat->loaded) return;
+    if (!gfx->state.ENABLE_SPLAT || !splat->buffersReady || !splat->loaded) return;
     if (splat->renderProg == 0 || splat->vao == 0 || splat->vbo == 0) return;
     if (splat->activeCount <= 0 || !splat->upload || !splat->posX || !splat->order) return;
     if (!maindata.backendLoaded) return;

@@ -23,6 +23,39 @@ TRACE_RE = re.compile(
     r"GFX_GL: detected=(\d+) user=(\d+) compute=(\d+) ssbo=(\d+) setting=(\d+)")
 
 
+def run_particle_witness(level, gl43=False, alloc_fail=False):
+    overrides = {
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_FRAMES": "12",
+        "GX_GL_LEVEL": str(level),
+        "GX_T_PARTICLES": "1",
+        "GX_T_TAA": "0",
+        "GX_T_BLOOM": "0",
+        "GX_T_SSR": "0",
+        "GX_T_FOG": "0",
+        "GX_T_SSAO": "0",
+        "GX_T_SHADOWS": "0",
+        "GX_T_POINT_SHADOWS": "0",
+        "GX_T_REFL": "0",
+        "GX_T_FXAA": "0",
+        "GX_T_MOTIONBLUR": "0",
+        "GX_T_DOF": "0",
+        "GX_T_COOKIES": "0",
+        "GX_T_DECALS": "0",
+        "GX_T_ENVAMBIENT": "0",
+        "GX_NO_AE": "1",
+    }
+    if gl43:
+        overrides["GX_GL43_CONTEXT"] = gl43
+    if alloc_fail:
+        overrides["GX_T_PARTICLE_ALLOC_FAIL"] = "1"
+    environment = audit.scene_env(overrides, clean=True)
+    result = audit.run_scene("--showcase", environment, width=None,
+                             height=None, fps=None, timeout=120, check=True,
+                             extra_args=("--seed", "1"))
+    return audit.strip_ansi(result.stdout or "")
+
+
 def run_readout(level, gl43=None):
     overrides = {
         "GX_FIXED_DT": "0.0166666667",
@@ -69,11 +102,31 @@ def main():
                     raise RuntimeError(
                         f"level {level}: gate wrote the persisted setting "
                         f"({setting})")
+            disabled_log = run_particle_witness(330)
+            if disabled_log.count(
+                    "Particles: GPU path unavailable — disabled") != 1:
+                raise RuntimeError(
+                    "particle disabled diagnostic missing or repeated: "
+                    f"{disabled_log.count('Particles: GPU path unavailable — disabled')}")
+            if "Particles: compute=" in disabled_log:
+                raise RuntimeError(
+                    "particle disabled path still initialized GPU state")
+            alloc_log = run_particle_witness(430, gl43="1", alloc_fail=True)
+            if alloc_log.count(
+                    "Particles: buffer allocation failed — disabled") != 1:
+                raise RuntimeError(
+                    "particle allocation-failure diagnostic missing or repeated")
+            if "Particles: injected allocation failure" not in alloc_log:
+                raise RuntimeError("particle allocation failure hook not reached")
+            if "Particles: compute=" in alloc_log:
+                raise RuntimeError(
+                    "particle allocation failure path still initialized GPU state")
     except (OSError, RuntimeError, ValueError) as error:
         print(f"GFX_GL_LEVEL_UI_CHECK: FAIL — {error}", file=sys.stderr)
         return 1
     print("GFX_GL_LEVEL_UI_CHECK: PASS request 330 disables compute/SSBO, "
-          "430 enables them, readout follows")
+          "430 enables them, readout follows; particle disabled/alloc-failure "
+          "paths stay uninitialized")
     return 0
 
 

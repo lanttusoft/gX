@@ -106,14 +106,34 @@ gX_I0 gX_RendererGFX_Particle_Init(gX_RendererGFX *gfx)
     gX_Heap_Init(&p->emitters);
 }
 
+static gX_I0 Particle_ReleaseGPU(gX_RendererGFX_Particle *p)
+{
+    if (p->ssbo > 0) { gX_RHI_Buffer_Delete(p->ssbo); p->ssbo = 0; }
+    if (p->vao > 0) { gX_RHI_VAO_Delete(p->vao); p->vao = 0; }
+    if (p->computeProg > 0) { gX_RHI_Shader_Delete(p->computeProg); p->computeProg = 0; }
+    if (p->renderProg > 0) { gX_RHI_Shader_Delete(p->renderProg); p->renderProg = 0; }
+    if (p->velocityProg > 0) { gX_RHI_Shader_Delete(p->velocityProg); p->velocityProg = 0; }
+}
+
+//ai: GX-I238 — test-only zero-fill allocation failure hook (release keeps calloc).
+static gX_F32 *Particle_AllocateZero(gX_U64 Size)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_PARTICLE_ALLOC_FAIL");
+    if (hook && hook[0] && hook[0] != '0') {
+        gX_TraceLog_GFX(gX_LOG_WARNING, "Particles: injected allocation failure");
+        return NULL;
+    }
+#else
+    (void)0;
+#endif
+    return (gX_F32*)calloc(1, (size_t)Size);
+}
+
 gX_I0 gX_RendererGFX_Particle_Unload(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Particle *p = &gfx->particle;
-    if (p->ssbo > 0)        { gX_RHI_Buffer_Delete(p->ssbo); p->ssbo = 0; }
-    if (p->vao > 0)         { gX_RHI_VAO_Delete(p->vao); p->vao = 0; }
-    if (p->computeProg > 0) { gX_RHI_Shader_Delete(p->computeProg); p->computeProg = 0; }
-    if (p->renderProg > 0)  { gX_RHI_Shader_Delete(p->renderProg); p->renderProg = 0; }
-    if (p->velocityProg > 0) { gX_RHI_Shader_Delete(p->velocityProg); p->velocityProg = 0; }
+    Particle_ReleaseGPU(p);
     gX_Heap_DeInit(&p->emitters);
     p->loaded = false;
 }
@@ -122,7 +142,8 @@ gX_I0 gX_RendererGFX_Particle_Update(gX_RendererGFX *gfx)
 {
     gX_RendererGFX_Particle *p = &gfx->particle;
     if (!gfx->state.ENABLE_PARTICLES) return;
-    if (gX_RHI_GetCaps()->isGLES)
+    const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+    if (caps->isGLES)
     {
         if (!p->loaded)
         {
@@ -132,78 +153,91 @@ gX_I0 gX_RendererGFX_Particle_Update(gX_RendererGFX *gfx)
         }
         return;
     }
-
-    //opencode: deferred GL init
+    if (!gX_RendererGFX_Particle_Capable(caps, gX_GL.hasCompute, gX_GL.hasSSBO))
+    {
+        if (!p->loaded)
+        {
+            p->loaded = true;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "Particles: GPU path unavailable — disabled");
+        }
+        return;
+    }
     if (!p->loaded && maindata.backendLoaded)
     {
         gX_U64 sz = (gX_U64)p->maxCount * PARTICLE_BYTES;
+        gX_F32 *zero = Particle_AllocateZero(sz);
+        if (!zero)
+        {
+            p->loaded = true;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "Particles: buffer allocation failed — disabled");
+            return;
+        }
         p->ssbo = gX_RHI_Buffer_Create("particle_ssbo");
+        if (p->ssbo == 0)
+        {
+            free(zero);
+            p->loaded = true;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "Particles: GPU path unavailable — disabled");
+            return;
+        }
         gX_RHI_Buffer_Bind(gX_RHI_SHADER_STORAGE_BUFFER, p->ssbo);
         gX_RHI_Buffer_Data(gX_RHI_SHADER_STORAGE_BUFFER, (gX_U32)sz, NULL, gX_RHI_DYNAMIC_DRAW);
-        gX_F32 *zero = (gX_F32*)calloc(1, (size_t)sz);
         gX_RHI_Buffer_SubData(gX_RHI_SHADER_STORAGE_BUFFER, 0, (gX_U32)sz, zero);
-        free(zero);
         gX_RHI_Buffer_Bind(gX_RHI_SHADER_STORAGE_BUFFER, 0);
-
+        free(zero);
         p->vao = gX_RHI_VAO_Create("particle_vao");
-
+        if (p->vao == 0)
+        {
+            Particle_ReleaseGPU(p);
+            p->loaded = true;
+            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                "Particles: GPU path unavailable — disabled");
+            return;
+        }
         gX_I8 cpath[gX_GFX_PATH_BUFFER];
         p->computeProg = 0;
-        if (gX_GL.hasCompute) {
-            snprintf(cpath, sizeof(cpath), "%s", GX_PATH("shader", "gfx_particle_update.glsl"));
-            gX_I8 *csrc = gX_File_ReadText(cpath, NULL);
-            if (csrc) {
-                gX_I8 errorLog[1024] = {0};
-                p->computeProg = gX_RHI_Shader_Compile_Compute(csrc, "particle_compute", errorLog, sizeof(errorLog));
-                if (p->computeProg == 0)
-                    gX_TraceLog_GFX(gX_LOG_ERROR, "Particle compute shader: %s", errorLog);
-                free(csrc);
-            }
+        snprintf(cpath, sizeof(cpath), "%s", GX_PATH("shader", "gfx_particle_update.glsl"));
+        gX_I8 *csrc = gX_File_ReadText(cpath, NULL);
+        if (csrc) {
+            gX_I8 errorLog[1024] = {0};
+            p->computeProg = gX_RHI_Shader_Compile_Compute(csrc, "particle_compute", errorLog, sizeof(errorLog));
+            if (p->computeProg == 0)
+                gX_TraceLog_GFX(gX_LOG_ERROR, "Particle compute shader: %s", errorLog);
+            free(csrc);
         }
-
         gX_I8 vpath[gX_GFX_PATH_BUFFER], fpath[gX_GFX_PATH_BUFFER];
         gX_I8 velocityVpath[gX_GFX_PATH_BUFFER], velocityFpath[gX_GFX_PATH_BUFFER];
         snprintf(vpath, sizeof(vpath), "%s", GX_PATH("shader", "gfx_particle.vert"));
         snprintf(fpath, sizeof(fpath), "%s", GX_PATH("shader", "gfx_particle.frag"));
         snprintf(velocityVpath, sizeof(velocityVpath), "%s", GX_PATH("shader", "gfx_particle_velocity.vert"));
         snprintf(velocityFpath, sizeof(velocityFpath), "%s", GX_PATH("shader", "gfx_particle_velocity.frag"));
-        //opencode: particle render/velocity shaders read SSBO binding 0 and
-        //   use gl_VertexID/uint arithmetic — GL 4.3+ (or ES 3.1+) only by
-        //   design. Compiling them below SSBO level can only produce version
-        //   errors (430 has no legacy spelling), and the draw path already
-        //   no-ops without programs, so skip silently like the compute load.
-        if (gX_GL.hasSSBO) {
-            gX_I8 *vsrc = gX_File_ReadText(vpath, NULL);
-            gX_I8 *fsrc = gX_File_ReadText(fpath, NULL);
-            gX_I8 *velocityVsrc = gX_File_ReadText(velocityVpath, NULL);
-            gX_I8 *velocityFsrc = gX_File_ReadText(velocityFpath, NULL);
-            if (vsrc && fsrc) {
-                gX_I8 errorLog[1024] = {0};
-                p->renderProg = gX_RHI_Shader_Compile(vsrc, NULL, fsrc, "particle_render", errorLog, sizeof(errorLog));
-                if (p->renderProg == 0)
-                    gX_TraceLog_GFX(gX_LOG_ERROR, "Particle render shader: %s", errorLog);
-            }
-            if (velocityVsrc && velocityFsrc) {
-                gX_I8 errorLog[1024] = {0};
-                p->velocityProg = gX_RHI_Shader_Compile(velocityVsrc, NULL, velocityFsrc,
-                    "particle_velocity", errorLog, sizeof(errorLog));
-                if (p->velocityProg == 0)
-                    gX_TraceLog_GFX(gX_LOG_ERROR, "Particle velocity shader: %s", errorLog);
-            }
-            if (vsrc) free(vsrc);
-            if (fsrc) free(fsrc);
-            if (velocityVsrc) free(velocityVsrc);
-            if (velocityFsrc) free(velocityFsrc);
+        gX_I8 *vsrc = gX_File_ReadText(vpath, NULL);
+        gX_I8 *fsrc = gX_File_ReadText(fpath, NULL);
+        gX_I8 *velocityVsrc = gX_File_ReadText(velocityVpath, NULL);
+        gX_I8 *velocityFsrc = gX_File_ReadText(velocityFpath, NULL);
+        if (vsrc && fsrc) {
+            gX_I8 errorLog[1024] = {0};
+            p->renderProg = gX_RHI_Shader_Compile(vsrc, NULL, fsrc, "particle_render", errorLog, sizeof(errorLog));
+            if (p->renderProg == 0)
+                gX_TraceLog_GFX(gX_LOG_ERROR, "Particle render shader: %s", errorLog);
         }
-
+        if (velocityVsrc && velocityFsrc) {
+            gX_I8 errorLog[1024] = {0};
+            p->velocityProg = gX_RHI_Shader_Compile(velocityVsrc, NULL, velocityFsrc,
+                "particle_velocity", errorLog, sizeof(errorLog));
+            if (p->velocityProg == 0)
+                gX_TraceLog_GFX(gX_LOG_ERROR, "Particle velocity shader: %s", errorLog);
+        }
+        if (vsrc) free(vsrc);
+        if (fsrc) free(fsrc);
+        if (velocityVsrc) free(velocityVsrc);
+        if (velocityFsrc) free(velocityFsrc);
         if (p->computeProg > 0 && p->renderProg > 0) p->loaded = true;
-        //opencode: v0.1.21 — GL 3.3 contexts have no compute/SSBO support:
-        //   computeProg stays 0 and `loaded` never became true, so this whole
-        //   deferred-init block re-ran EVERY FRAME — recreating the SSBO + VAO
-        //   and recompiling both particle shaders per frame (program/buffer id
-        //   explosion + per-frame compile cost). Any failed route is terminal;
-        //   Draw no-ops on the zero program/SSBO handles.
         else {
+            Particle_ReleaseGPU(p);
             p->loaded = true;
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "Particles: GPU path unavailable — disabled");

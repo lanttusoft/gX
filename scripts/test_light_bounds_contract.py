@@ -64,6 +64,7 @@ class LightBoundsContract(unittest.TestCase):
                       "gX_RendererGFX_PointShadow_AdmitLights(256) != 42"):
             self.assertIn(token, self.tests)
         for token in ("LIGHT_BOUNDS: PASS", "CAPABILITY_ADMISSION: PASS",
+                      "LIMITS_FAILURE_SAFETY: PASS",
                       "TEST_ONLY: 0 errors"):
             self.assertIn(token, self.check)
         self.assertIn("light-bounds-check", self.makefile)
@@ -129,6 +130,43 @@ class LightBoundsContract(unittest.TestCase):
                       "bones != 32 || instances != 16",
                       "bones != 64 || instances != 32",
                       "bones != 128 || instances != 64"):
+            self.assertIn(token, self.tests)
+
+    def test_limits_failure_safety_contract(self):
+        particle_h = (ROOT / "src/renderer/gfx/particle.h").read_text()
+        particle_c = (ROOT / "src/renderer/gfx/particle.c").read_text()
+        weather_h = (ROOT / "src/renderer/gfx/weather.h").read_text()
+        weather_c = (ROOT / "src/renderer/gfx/weather.c").read_text()
+        splat_h = (ROOT / "src/renderer/gfx/splat.h").read_text()
+        splat_c = (ROOT / "src/renderer/gfx/splat.c").read_text()
+        self.assertIn("gX_RendererGFX_Particle_Capable", particle_h)
+        self.assertIn("!caps->isGLES && caps->hasCompute && caps->hasSSBO",
+                      particle_h)
+        self.assertIn("gX_RendererGFX_Particle_Capable(caps, gX_GL.hasCompute, gX_GL.hasSSBO)",
+                      particle_c)
+        self.assertLess(
+            particle_c.index("gX_RendererGFX_Particle_Capable(caps"),
+            particle_c.index('gX_RHI_Buffer_Create("particle_ssbo")'))
+        for token in ("GX_T_PARTICLE_ALLOC_FAIL",
+                      "Particles: buffer allocation failed — disabled",
+                      "Particle_ReleaseGPU(p)",
+                      "gX_F32 *zero = Particle_AllocateZero(sz);"):
+            self.assertIn(token, particle_c)
+        for token in ("buffersReady", "GX_T_WEATHER_ALLOC_FAIL_AT",
+                      "buffersReady = 1;", "Weather_FreeCPU(weather);"):
+            self.assertIn(token, weather_h + weather_c)
+        self.assertIn("if (!weather->buffersReady)", weather_c)
+        self.assertLess(weather_c.index("if (!weather->buffersReady)"),
+                        weather_c.index("if (gX_RHI_GetCaps()->isGLES)"))
+        for token in ("buffersReady", "initFailed", "GX_T_SPLAT_ALLOC_FAIL_AT",
+                      "GX_T_SPLAT_SHADER_FAIL",
+                      "Splat: render shader failed — disabled",
+                      "candidateVao", "candidateVbo", "candidateProg"):
+            self.assertIn(token, splat_h + splat_c)
+        self.assertIn("if (!splat->buffersReady)", splat_c)
+        self.assertIn("!splat->initFailed", splat_c)
+        for token in ("LIMITS_FAILURE_SAFETY: PASS", "particle_profiles=7",
+                      "weather_faults=%u splat_faults=%u"):
             self.assertIn(token, self.tests)
 
 

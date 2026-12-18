@@ -87,6 +87,9 @@ def main():
         "off_far": ("--showcase", request(False, 777, 256, 20), SEED_ARGS),
         "splat_far": ("--showcase", request(True, 777, 256, 20), SEED_ARGS),
     }
+    fail_env = request(True, 777, 256, 10)
+    fail_env["GX_T_SPLAT_SHADER_FAIL"] = "1"
+    requests["splat_fail"] = ("--showcase", fail_env, SEED_ARGS)
     pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
     shots = pool.capture_all(requests, shot_frame=180)
     missing = sorted(set(requests) - set(shots))
@@ -101,6 +104,7 @@ def main():
         "seed_response": difference(values["splat_near"], values["splat_reseed"]),
         "count_response": difference(values["splat_near"], values["splat_sparse"]),
         "repeat": difference(values["splat_near"], values["splat_repeat"]),
+        "alloc_failure_suppressed": difference(values["off_near"], values["splat_fail"]),
     }
     report = {
         "schema": 1,
@@ -121,6 +125,7 @@ def main():
             "min_far_fraction_over_2": 0.0001,
             "min_control_response": 0.005,
             "max_repeat_channel": 0.0,
+            "max_failure_channel": 0.0,
         },
         "pass": True,
     }
@@ -136,6 +141,15 @@ def main():
             report["pass"] = False
     if comparisons["repeat"]["max_channel"] > report["budgets"]["max_repeat_channel"]:
         report["pass"] = False
+    if comparisons["alloc_failure_suppressed"]["max_channel"] > report["budgets"]["max_failure_channel"]:
+        report["pass"] = False
+    fail_log = pool.logs.get("splat_fail", "")
+    if fail_log.count("Splat: render shader failed — disabled") != 1:
+        report["pass"] = False
+    if "Splat: injected shader failure" not in fail_log:
+        report["pass"] = False
+    if "Splat: render=" in fail_log:
+        report["pass"] = False
     with open(OUT / "report.json", "w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")
@@ -145,6 +159,7 @@ def main():
             name, comparisons[name]["mean_abs_channel"],
             comparisons[name]["fraction_over_2"], comparisons[name]["max_channel"]))
     print("  repeat max %.1f" % comparisons["repeat"]["max_channel"])
+    print("  alloc-failure suppressed max %.1f" % comparisons["alloc_failure_suppressed"]["max_channel"])
     print("  report: %s" % (OUT / "report.json"))
     return 0 if report["pass"] else 1
 

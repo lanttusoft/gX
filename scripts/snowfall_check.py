@@ -118,6 +118,9 @@ def main():
         "off_far": ("--showcase", request(False, 1337, 448, 0.35, False, 18), SEED_ARGS),
         "fall_far": ("--showcase", request(True, 1337, 448, 0.35, False, 18), SEED_ARGS),
     }
+    fail_env = request(True, 1337, 448, 0.35, False, 6)
+    fail_env["GX_T_WEATHER_ALLOC_FAIL_AT"] = "5"
+    requests["snow_alloc_fail"] = ("--showcase", fail_env, SEED_ARGS)
     pool = audit.CapturePool(jobs=4, raw_dir=RAW, strict_export=True)
     shots = pool.capture_all(requests, shot_frame=180)
     missing = sorted(set(requests) - set(shots))
@@ -140,6 +143,7 @@ def main():
         "alpha_response": difference(values["fall_near"], values["fall_alpha"]),
         "profile_response": difference(values["fall_near"], values["fall_profile"]),
         "profile_repeat": difference(values["fall_profile"], values["fall_profile_repeat"]),
+        "alloc_failure_suppressed": difference(values["off_near"], values["snow_alloc_fail"]),
     }
     report = {
         "schema": 1,
@@ -156,6 +160,7 @@ def main():
             "min_far_fraction_over_2": 0.0001,
             "min_control_response": 0.005,
             "max_repeat_channel": 0.0,
+            "max_failure_channel": 0.0,
         },
         "pass": True,
     }
@@ -173,6 +178,13 @@ def main():
     for name in ("repeat", "default_neutral", "profile_repeat"):
         if comparisons[name]["max_channel"] > report["budgets"]["max_repeat_channel"]:
             report["pass"] = False
+    if comparisons["alloc_failure_suppressed"]["max_channel"] > report["budgets"]["max_failure_channel"]:
+        report["pass"] = False
+    fail_log = pool.logs.get("snow_alloc_fail", "")
+    if fail_log.count("Weather: buffer allocation failed — disabled") != 1:
+        report["pass"] = False
+    if "Weather: injected allocation failure 5" not in fail_log:
+        report["pass"] = False
     with open(OUT / "report.json", "w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")
@@ -186,6 +198,7 @@ def main():
     print("  repeat max %.1f" % comparisons["repeat"]["max_channel"])
     print("  default-neutral max %.1f" % comparisons["default_neutral"]["max_channel"])
     print("  profile repeat max %.1f" % comparisons["profile_repeat"]["max_channel"])
+    print("  alloc-failure suppressed max %.1f" % comparisons["alloc_failure_suppressed"]["max_channel"])
     print("  report: %s" % (OUT / "report.json"))
     return 0 if report["pass"] else 1
 

@@ -50,6 +50,10 @@ layout(r32f, binding = 4) uniform writeonly image2D mask;
                       compute.SOURCE_CONTRACTS["src/renderer/gfx/clusters.c"][-1])
         self.assertIn("Particles: GPU path unavailable — disabled",
                       compute.SOURCE_CONTRACTS["src/renderer/gfx/particle.c"])
+        self.assertIn("gX_RendererGFX_Particle_Capable(caps, gX_GL.hasCompute, gX_GL.hasSSBO)",
+                      compute.SOURCE_CONTRACTS["src/renderer/gfx/particle.c"])
+        self.assertIn("Particles: buffer allocation failed — disabled",
+                      compute.SOURCE_CONTRACTS["src/renderer/gfx/particle.c"])
         self.assertIn("gX_RHI_DispatchCompute(fft->height, 1, 1)",
                       compute.SOURCE_CONTRACTS[
                           "src/renderer/analog/row_fft.c"][-1])
