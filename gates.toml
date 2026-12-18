@@ -1588,7 +1588,7 @@ tier = ["quick"]
 group = "render"
 cache = "content"
 inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
-description = "known-alpha transparency over-composite and ordering gate."
+description = "known-alpha transparency over-composite and ordering gate; direct and wrapped invocations capture in a run-private scratch child so previous-run screenshots cannot be reused."
 
 #ai: deterministic generated height/normal fixtures and regeneration contract.
 [gate.material-fixtures]
