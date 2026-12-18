@@ -740,7 +740,6 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
         {"colorMap", gX_RHI_SAMPLER_2D},
         {"depthMap", gX_RHI_SAMPLER_2D},
         {"velocityMap", gX_RHI_SAMPLER_2D},
-        {"resolution", gX_RHI_FLOAT_VEC2},
     };
     static const gX_RendererGFX_ShaderRequirement taaReq[] = {
         {"colorMap", gX_RHI_SAMPLER_2D},
@@ -795,7 +794,6 @@ static gX_I1 gX_RendererGFX_Shader_InterfaceOk(
     };
     static const gX_RendererGFX_ShaderRequirement dofCocReq[] = {
         {"depthMap", gX_RHI_SAMPLER_2D},
-        {"resolution", gX_RHI_FLOAT_VEC2},
         {"focalDistance", gX_RHI_FLOAT},
         {"focalRange", gX_RHI_FLOAT},
     };

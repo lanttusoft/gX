@@ -14,12 +14,12 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `background.frag` | core | fragment | 330 | derived from bg_postprocess.frag from game1 | — | src/common/shader_compiler.c, src/renderer/background.c |
 | `background_new.frag` | core | fragment | 330 | dual-layer background shader — mat4 transform + 8 sinusoid modes + HDMA + 2 texture layers + blend + | — | src/renderer/background.c |
 | `billboard.frag` | gfx | fragment | 330 | — | — | src/wrappers/shader.c |
-| `common/fog.glsl` | common | include | — | shared fog blending helpers | — | scripts/test_fog_sky_contract.py, include:standard.frag |
+| `common/fog.glsl` | common | include | — | shared fog blending helpers | — | scripts/gfx_shader_reload_check.py, scripts/test_fog_sky_contract.py, include:standard.frag |
 | `common/noise.glsl` | common | include | — | shared noise functions - simplex noise and hash helpers | — | sbom/gX.spdx.json, scripts/attribution_audit.py, scripts/sbom.py, include:raymarch_new.frag |
 | `common/sdf_basic.glsl` | common | include | — | shared basic SDF primitives | — | scripts/attribution_audit.py, scripts/test_raymarch_shader_dependencies.py, src/gxmath/sdf.c, include:raymarch_new.frag |
 | `common/sdf_deform.glsl` | common | include | — | shared SDF space deformation utilities | — | include:raymarch_new.frag |
 | `common/sdf_ops.glsl` | common | include | — | shared SDF boolean operations and domain repetition | — | include:raymarch_new.frag |
-| `common/shadow.glsl` | common | include | — | shared shadow mapping - PCSS (Percentage-Closer Soft Shadows) + PCF fallback. | — | scripts/csm_contract_check.py, scripts/cubemap_geometry_check.py, scripts/oracle_cpu_path.py, include:gfx_terrain_depth.frag, include:standard.frag |
+| `common/shadow.glsl` | common | include | — | shared shadow mapping - PCSS (Percentage-Closer Soft Shadows) + PCF fallback. | — | scripts/csm_contract_check.py, scripts/cubemap_geometry_check.py, scripts/gfx_shader_reload_check.py, include:gfx_terrain_depth.frag, include:standard.frag |
 | `debug_normals.frag` | debug | fragment | 330 | debug normal lines fragment shader - just outputs the line color. | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/update.c |
 | `debug_normals.geom` | debug | geometry | 330 | debug normal/tangent lines geometry shader. | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/update.c |
 | `debug_normals.vert` | debug | vertex | 330 | debug normal lines vertex shader - pass through for geometry shader. | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/update.c |
@@ -171,7 +171,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `sky.frag` | legacy/raymarch | fragment | 330 | — | — | scripts/test_shader_source_syntax.py, src/renderer/gfx/draw.c, src/wrappers/shader.c |
 | `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | gates.toml, scripts/test_fog_lut_contract.py, scripts/test_rhi_boundary_contract.py |
 | `standard.frag` | gfx | fragment | 330 | primary fragment shader - full PBR lighting body ported from gfx.frag | common/fog.glsl, common/shadow.glsl | gates.toml, scripts/bake_lightmap.py, scripts/compute_feature_check.py |
-| `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | gates.toml, scripts/gfx_obvious_audit.py, scripts/lightmap_check.py |
+| `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | gates.toml, scripts/gfx_obvious_audit.py, scripts/gfx_shader_reload_check.py |
 | `vhs.frag` | analog | fragment | 330 | VHS combined shader - includes tape, machine, and format effect components | vhs_tape.frag, vhs_machine.frag, vhs_format.frag | src/common/shader_compiler.c, src/renderer/analog.c, src/renderer/analog.h |
 | `vhs_format.frag` | analog | fragment (include) | — | VHS format effects - color encoding, bleed, Hi-Fi audio interference | — | include:vhs.frag |
 | `vhs_machine.frag` | analog | fragment (include) | — | VHS machine (VCR deck) effects - head wear, motor noise, dirty heads, playback speed | — | include:vhs.frag |
