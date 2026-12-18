@@ -46,7 +46,7 @@
 #include "../rhi/gl_state.h"
 
 #ifndef GX_LEAN_RELEASE
-static gX_I1 s_ppDrawReject = 0;
+static gX_I32 s_ppDrawReject = 0;
 #endif
 
 #define gX_ENUMNAME_CASE(name,stri) \
@@ -680,11 +680,13 @@ gX_I0 gX_RendererPostProcess_DrawTo(gX_RendererPostProcess *pp, gX_RenderTexture
                     gX_Shader_SetValue_TextureSlot(pp->shaders[i].shader,
                         pp->shaders[i].locFeedback, renderer.feedback.texture, 15);
                 }
+#ifndef GX_LEAN_RELEASE
+                if (s_ppDrawReject > 0
+                    && iterations == (gX_U32)(s_ppDrawReject - 1))
+                    gX_Drawing_RejectNextScreenQuad();
+#endif
                 gX_I1 accepted = gX_Drawing_DrawScreenQuad(
                     0, 0, (gX_F32)curW, (gX_F32)curH);
-#ifndef GX_LEAN_RELEASE
-                if (s_ppDrawReject) accepted = 0;
-#endif
             gX_Drawing_EndShader();
             gX_Drawing_BeginBlend(gX_BLEND_ALPHA);
             gX_Drawing_EndTexture();

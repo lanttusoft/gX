@@ -57,6 +57,31 @@ class PresetTransactionContract(unittest.TestCase):
         self.assertIn("def check_resize(", gate)
         self.assertIn("PP_RESIZE: targets=", gate)
 
+    def test_pp_routing_is_private_and_rejects_before_submit(self):
+        post = (ROOT / "src/renderer/postprocess.c").read_text()
+        probe = (ROOT / "src/renderer/postprocess/routing_probe.h").read_text()
+        gate = (ROOT / "scripts/pp_routing_check.py").read_text()
+        self.assertNotIn("if (s_ppDrawReject) accepted = 0;", post)
+        start = post.index("gX_I0 gX_RendererPostProcess_DrawTo(")
+        draw_at = post.index("gX_Drawing_DrawScreenQuad", start)
+        reject_at = post.index("gX_Drawing_RejectNextScreenQuad", start)
+        self.assertLess(reject_at, draw_at)
+        for token in ("s_ppDrawReject > 0",
+                      "iterations == (gX_U32)(s_ppDrawReject - 1)",
+                      "PP_DRAW: iteration=%u rejected"):
+            self.assertIn(token, post)
+        self.assertIn("Case < 18", probe)
+        self.assertIn("Case == 17 ? 641", probe)
+        self.assertIn("s_ppDrawReject = Case == 16 ? 1 : Case == 17 ? 2 : 0;",
+                      probe)
+        for token in ("scratch_run", "CASES = 18", "EXPECTED_INPUT_SIZES",
+                      "EXPECTED_OUTPUT_SIZES", "'GX_PP_ROUTING_CHECK': str(run)",
+                      "PP_DRAW: iteration=0 rejected",
+                      "PP_DRAW: iteration=1 rejected",
+                      "PP routing case inventory drifted"):
+            self.assertIn(token, gate)
+        self.assertNotIn("/tmp/opencode/pp_routing_check", gate)
+
     def test_gate_verdict_requires_executable_chain(self):
         marker = ("GFX_PP_CHECK: PASS save=0 load=0 restored=1 programs=1 "
                   "reject=1 kept=1 chain=1")

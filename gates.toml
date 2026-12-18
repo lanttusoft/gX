@@ -1350,7 +1350,7 @@ group = "render"
 cache = "content"
 requires = ["display"]
 inputs = ["scripts/pp_routing_check.py", "src/renderer/postprocess.c", "src/renderer/postprocess.h", "src/renderer/postprocess/routing_probe.h", "src/renderer/postprocess/shader.c"]
-description = "Asymmetric PP routing at native and odd extents; a rejected 961x601 pass presents its accepted input, never the prefilled destination or an advanced scratch."
+description = "18 asymmetric PP routing fixtures run in a private scratch child under audit.SCRATCH with exact input/output extents and case inventory; first-pass and second-pass rejections use the real pre-draw reject hook so a rejected 961x601/641x481 pass presents its accepted input, never the prefilled destination or an advanced scratch."
 
 [gate.background]
 script = "gfx_background_check.py"
