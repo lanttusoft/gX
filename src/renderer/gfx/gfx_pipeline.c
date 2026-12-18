@@ -164,8 +164,7 @@ typedef enum gX_GFX_PassId {
 
 static gX_I1 Pass_On_SsrVis(gX_RendererGFX *gfx)
 {
-    return (gfx->common.sceneColorFresh
-        && gfx->common.sceneDepthFresh
+    return (gfx_common_depth_admitted(&gfx->common)
         && !gfx->viewportGrid.rendering && gfx->state.SHOW_SSR_VISUALIZER
         && gfx->ssr.drewThisFrame
         && gfx->ssr.map.wrapper.loadingState.loaded);
@@ -190,7 +189,7 @@ static gX_I1 Pass_On_PostTarget(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_SsrBase(gX_RendererGFX *gfx)
 {
-    return (gfx->common.sceneDepthFresh
+    return (gfx_common_depth_admitted(&gfx->common)
         && gfx->state.ENABLE_SSR && gfx->ssr.drewThisFrame
         && gfx->ssr.map.wrapper.loadingState.loaded);
 }
@@ -210,8 +209,7 @@ static gX_I1 Pass_On_SsrResolve(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_DepthVis(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneColorFresh
-        && gfx->common.sceneDepthFresh
+    return gfx_common_depth_admitted(&gfx->common)
         && !gfx->viewportGrid.rendering && gfx->state.SHOW_DEPTH_VISUALIZER;
 }
 static gX_I1 Pass_On_Particles(gX_RendererGFX *gfx)
@@ -228,22 +226,19 @@ static gX_I1 Pass_On_Splat(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_MotionBlur(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneColorFresh
-        && gfx->common.sceneDepthFresh
+    return gfx_common_depth_admitted(&gfx->common)
         && gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY
         && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR;
 }
 static gX_I1 Pass_On_Dof(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneColorFresh
-        && gfx->common.sceneDepthFresh
+    return gfx_common_depth_admitted(&gfx->common)
         && gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY
         && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF;
 }
 static gX_I1 Pass_On_Taa(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneColorFresh
-        && gfx->common.sceneDepthFresh
+    return gfx_common_depth_admitted(&gfx->common)
         && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA;
 }
 static gX_I1 Pass_On_RtView(gX_RendererGFX *gfx)
@@ -254,20 +249,21 @@ static gX_I1 Pass_On_RtView(gX_RendererGFX *gfx)
 }
 static gX_I1 Pass_On_Ssao(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneDepthFresh && gfx->state.ENABLE_SSAO;
+    return gfx_common_depth_admitted(&gfx->common)
+        && gfx->state.ENABLE_SSAO;
 }
 //opencode: contact shadows (spike 1) — hook-gated (default OFF).
 static gX_I1 Pass_On_Contact(gX_RendererGFX *gfx)
 {
     const gX_I8 *hook = getenv("GX_T_CONTACT");
-    return (gfx->common.sceneDepthFresh && !gfx->viewportGrid.rendering
+    return (gfx_common_depth_admitted(&gfx->common)
+        && !gfx->viewportGrid.rendering
         && hook && hook[0] != '\0' && hook[0] != '0'
         && gfx->contact.map.wrapper.loadingState.loaded) ? 1 : 0;
 }
 static gX_I1 Pass_On_Ssgi(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneColorFresh
-        && gfx->common.sceneDepthFresh
+    return gfx_common_depth_admitted(&gfx->common)
         && gX_RendererGFX_Feature_HasSsgi(gfx);
 }
 
@@ -550,8 +546,7 @@ static gX_I0 Pass_Run_Resolve(gX_RendererGFX *gfx, gX_RenderTexture *)
 //   consumers, while the raster depth is still the current frame's.
 static gX_I1 Pass_On_RaymarchDepth(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneColorFresh
-        && gfx->common.sceneDepthFresh
+    return gfx_common_depth_admitted(&gfx->common)
         && renderer.state.raymarchDepth != 0 && renderer.raymarch.data
         && renderer.raymarch.amount > 0 && gfx->bloom.hdrScene.wrapper.loadingState.loaded;
 }
@@ -589,8 +584,7 @@ static gX_I0 Pass_Run_RaymarchDepth(gX_RendererGFX *gfx, gX_RenderTexture *)
 
 static gX_I0 Pass_Run_Water(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    if (!gfx->common.sceneColorFresh) return;
-    if (!gfx->common.sceneDepthFresh) return;
+    if (!gfx_common_depth_admitted(&gfx->common)) return;
     gX_RHI_Enable(gX_RHI_DEPTH_TEST);
     gX_RendererGFX_Draw_Water(gfx);
     return;
@@ -626,7 +620,7 @@ static gX_I0 Pass_Run_PlanarOwner(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    if (!gfx->common.sceneColorFresh || !gfx->common.sceneDepthFresh) {
+    if (!gfx_common_depth_admitted(&gfx->common)) {
         gfx->common.hdrMipsFrame = 0;
         gfx->ssr.skyLutFrame = 0;
         gfx->ssr.fogLutFrame = 0;
@@ -746,7 +740,7 @@ static gX_I0 Pass_Run_SsrInputs(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_Ssr(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    if (!gfx->common.sceneColorFresh || !gfx->common.sceneDepthFresh) {
+    if (!gfx_common_depth_admitted(&gfx->common)) {
         gfx->ssr.drewThisFrame = 0;
         gfx->common.hdrMipsFrame = 0;
         return;
@@ -1249,7 +1243,7 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
 }
 static gX_I0 Pass_Run_Fog(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    if (!gfx->common.sceneDepthFresh) return;
+    if (!gfx_common_depth_admitted(&gfx->common)) return;
     //ai: GX-I112 C2a — generate the fog delta from the resolved linear scene
     //    before bloom. Bloom_Draw adds it to hdrComposite before display; it
     //    must not run after the display transform or sample bloom.scene.
@@ -1368,8 +1362,17 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
 //   use a loaded mask shader; correctness is bound to the compositor path.
 static gX_I1 Pass_On_SceneMask(gX_RendererGFX *gfx)
 {
-    return gfx->common.sceneDepthFresh && gfx->transparentBackground
-        && gfx->alphaMaskShader.loaded;
+    gX_I1 admitted = gfx_common_depth_admitted(&gfx->common)
+        && gfx->transparentBackground && gfx->alphaMaskShader.loaded;
+#ifndef GX_LEAN_RELEASE
+    if (getenv("GX_T_SCENE_MASK_TRACE"))
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "SCENE_MASK_READY: frame=%llu admitted=%d color=%d depth=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)admitted,
+            (gX_I32)gfx->common.sceneColorFresh,
+            (gX_I32)gfx->common.sceneDepthFresh);
+#endif
+    return admitted;
 }
 
 //opencode: writes the gfx layer's alpha from the scene depth (geometry 1,
@@ -1378,7 +1381,7 @@ static gX_I1 Pass_On_SceneMask(gX_RendererGFX *gfx)
 //   then ALPHA-blends the layer over the backdrop (true compositing).
 static gX_I0 Pass_Run_SceneMask(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
 {
-    if (!gfx->common.sceneDepthFresh) return;
+    if (!gfx_common_depth_admitted(&gfx->common)) return;
     if (!outputRT || outputRT->id == 0) return;
     gX_Texture depthTex = gfx->bloom.hdrScene.wrapper.rt.depth;
     if (depthTex.id == 0 || !gfx->alphaMaskShader.loaded) return;

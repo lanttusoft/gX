@@ -135,6 +135,7 @@ gX_I0 gX_RendererGFX_Contact_CacheLocs(gX_RendererGFX *gfx)
 gX_I0 gX_RendererGFX_Contact_Draw(gX_RendererGFX *gfx)
 {
     gfx->contact.mapFrame = 0;
+    if (!gfx_common_depth_admitted(&gfx->common)) return;
     const gX_I8 *hook = getenv("GX_T_CONTACT");
     if (!hook || hook[0] == '\0' || hook[0] == '0') return;
     if (!gfx->contact.map.wrapper.loadingState.loaded) return;

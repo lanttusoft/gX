@@ -99,18 +99,32 @@ class MsaaDepthResolveContract(unittest.TestCase):
             self.assertIn(token, self.pipeline)
         self.assertGreaterEqual(
             self.pipeline.count("if (!gfx->common.sceneColorFresh) return;"),
-            3)
+            2)
         self.assertIn("!gfx->common.sceneColorFresh\n        || !gfx->ssr.sourceMapEnabled",
                       self.pipeline)
         for token in (
                 "sceneColorFresh\n        && !gfx->viewportGrid.rendering && hook",
                 "sceneColorFresh\n        && gfx->oracleGpu.previewMode",
-                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->viewportGrid.rendering && gfx->state.SHOW_DEPTH_VISUALIZER",
                 "sceneColorFresh\n        && gX_RendererGFX_Feature_PaletteActive",
                 "sceneColorFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT",
-                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_TAA",
-                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_MOTION_BLUR",
-                "sceneColorFresh\n        && gfx->common.sceneDepthFresh\n        && gfx->common.presentOutcome == GX_GFX_PRESENT_BEAUTY\n        && !gfx->state.ENABLE_RAW_OUTPUT && gfx->state.ENABLE_DOF"):
+                "gfx_common_depth_admitted(&gfx->common)"):
+            self.assertIn(token, self.pipeline)
+        self.assertIn("gfx_common_depth_admitted", self.common)
+        self.assertIn("common->sceneColorFresh && common->sceneDepthFresh",
+                      self.common)
+        self.assertGreaterEqual(
+            self.pipeline.count("gfx_common_depth_admitted(&gfx->common)"), 12)
+        for block in ("Pass_On_SsrBase", "Pass_On_Ssao", "Pass_On_Contact",
+                      "Pass_On_SceneMask", "Pass_Run_Fog", "Pass_Run_SceneMask"):
+            start = self.pipeline.index("static gX_I1 " + block
+                if block.startswith("Pass_On_") else "static gX_I0 " + block)
+            body = self.pipeline[start:start + 700]
+            self.assertIn("gfx_common_depth_admitted(&gfx->common)", body,
+                          block)
+        contact = (ROOT / "src/renderer/gfx/contact.c").read_text()
+        self.assertIn("if (!gfx_common_depth_admitted(&gfx->common)) return;",
+                      contact)
+        for token in ("SCENE_MASK_READY: frame=", "GX_T_SCENE_MASK_TRACE"):
             self.assertIn(token, self.pipeline)
         self.assertIn("s_debugView > 0 && gfx->common.sceneColorFresh",
                       self.showcase)
@@ -128,7 +142,15 @@ class MsaaDepthResolveContract(unittest.TestCase):
                       "check_color_failure", "check_cut_reference",
                       "check_color_failure_after_warm",
                       "check_stale_source_not_presented",
+                      "check_color_failure_depth_consumers",
                       "check_depth_failure_after_warm", "read_color",
+                      "SCENE_MASK_READY: frame=20 admitted=0 color=0 depth=1",
+                      "SSAO consumed depth-only freshness",
+                      "contact shadow consumed depth-only freshness",
+                      "scene mask consumed depth-only freshness",
+                      "SCENE_MASK_READY: frame=20 admitted=1 color=1 depth=1",
+                      "check_depth_failure_depth_consumers",
+                      "depth-only failure suppressed SSAO with fresh color",
                       "SCENE_COPY: frame=20",
                       "color=1", "MSAA_COLOR: color resolve failed",
                       "Present retained warm scene A",

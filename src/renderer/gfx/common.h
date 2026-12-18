@@ -105,6 +105,13 @@ typedef struct gX_RendererGFX_Common {
     gX_I32      pickedModelIndex;
 } gX_RendererGFX_Common;
 
+//ai: GX-I215 P1-3 — depth consumers require current color acceptance too.
+static inline gX_I1 gfx_common_depth_admitted(
+    const gX_RendererGFX_Common *common)
+{
+    return common && common->sceneColorFresh && common->sceneDepthFresh;
+}
+
 #ifdef __cplusplus
 }
 #endif
