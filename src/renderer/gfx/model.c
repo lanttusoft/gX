@@ -84,6 +84,8 @@
 #define GX_MODEL_SIZE_TIER
 #endif
 
+static gX_I32 gfx_model_bone_upload_cap(gX_I0);
+
 //opencode: material override sidecar loader. The sidecar sits next to the
 //   model file, keyed by stem ("fixture.glb" -> "fixture.materials.json").
 //   Format: { "materials": [ { material, emissiveColor, emissive,
@@ -1488,13 +1490,13 @@ gX_I32 gX_RendererGFX_Model_Load(gX_RendererGFX_Model *model, gX_RendererGFX *gf
                     model->model.meshCount > 0 ? model->model.meshes[0].vertexCount : 0);
 
     //ai: oversized rigs cannot fit one boneMatrices upload. The draw path
-    //    falls back to the authored bind pose (see MeshSkinning); surface the
-    //    trade-off so a silently static character is not mistaken for a fix.
-    if (model->model.skeleton.boneCount > gX_GFX_SKIN_MAX_BONES) {
+    //    falls back to the authored bind pose (see MeshSkinning); use the
+    //    same hardware-fitted cap the upload/skinning paths enforce.
+    if (model->model.skeleton.boneCount > gfx_model_bone_upload_cap()) {
         gX_TraceLog_GFX(gX_LOG_WARNING,
             "Model rig '%s' has %d bones (cap %d) — rendering bind pose, animation disabled",
             model->path, model->model.skeleton.boneCount,
-            gX_GFX_SKIN_MAX_BONES);
+            gfx_model_bone_upload_cap());
     }
 
     //opencode: guard against failed load — 0 meshes means file was not found or corrupt
@@ -2026,12 +2028,12 @@ static gX_I0 gX_RendererGFX_Model_MeshSkinning(gX_RendererGFX_Model *model,
         gX_Mesh *mesh = &model->model.meshes[meshIndex];
         skin = (mesh->boneIndices != NULL && mesh->boneWeights != NULL) ? 1 : 0;
     }
-    //ai: rigs above the shader's per-draw upload cap cannot be skinned
+    //ai: rigs above the shader's effective per-draw palette cannot be skinned
     //    correctly (raylib stores joint indices as u8 and the uniform array is
-    //    boneMatrices[128]). glTF vertices are authored in bind pose, so
-    //    disabling the shader path renders the model intact instead of
-    //    collapsing vertices whose joints fall outside the uploaded prefix.
-    if (model->model.skeleton.boneCount > gX_GFX_SKIN_MAX_BONES) skin = 0;
+    //    boneMatrices[GX_BONE_PALETTE_SIZE]). glTF vertices are authored in
+    //    bind pose, so disabling the shader path renders the model intact
+    //    instead of collapsing vertices outside the uploaded prefix.
+    if (model->model.skeleton.boneCount > gfx_model_bone_upload_cap()) skin = 0;
     gX_RHI_UniformInt(useSkinningLoc, skin);
 }
 

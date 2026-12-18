@@ -135,8 +135,9 @@ python3 scripts/model_import.py a.dae b.dae --out-dir converted --json
 The default output is `<name>.glb` beside the source. `--force` overwrites,
 `--strict` rejects warnings, and `--no-textures` skips the copy when maps are
 already in place. The summary prints mesh, material, skin and joint counts; a
-rig above `gX_SKIN_MAX_BONES` (128) warns because gX uploads at most 128
-matrices per draw.
+rig above the effective `GX_BONE_PALETTE_SIZE` cap (128 at 4,096 vertex
+uniform components, 64 at 2,048, 32 at 1,024) warns because gX uploads at
+most that many matrices per draw.
 
 The editor's asset browser lists `.dae` files without loading them. Select one
 and use **Copy convert command**, run it in the repository, then **Refresh**;

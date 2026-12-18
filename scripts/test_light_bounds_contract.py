@@ -8,6 +8,8 @@
 #   six-layer range must be skipped rather than clamped.
 
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 
@@ -74,6 +76,87 @@ class LightBoundsContract(unittest.TestCase):
             self.assertIn(token, self.check)
         self.assertIn("light-bounds-check", self.makefile)
         self.assertIn('script = "light_bounds_check.py"', self.gates)
+
+    def test_reduced_palette_disables_skinning_above_effective_cap(self):
+        model_c = (ROOT / "src/renderer/gfx/model.c").read_text()
+        self.assertGreaterEqual(
+            model_c.count("if (model->model.skeleton.boneCount > gfx_model_bone_upload_cap())"),
+            2)
+        self.assertNotIn("> gX_GFX_SKIN_MAX_BONES)", model_c)
+
+        def extract(marker):
+            start = model_c.index(marker)
+            end = model_c.index("\n}\n", start) + 3
+            return model_c[start:end]
+
+        probe = r'''
+#include <assert.h>
+#include <stddef.h>
+typedef void gX_I0;
+typedef int gX_I1;
+typedef int gX_I32;
+typedef struct { void *boneIndices; void *boneWeights; } gX_Mesh;
+typedef struct {
+    gX_Mesh *meshes;
+    gX_I32 meshCount;
+    struct { gX_I32 boneCount; } skeleton;
+} gX_RendererGFX_ModelInner;
+typedef struct { gX_RendererGFX_ModelInner model; } gX_RendererGFX_Model;
+typedef struct { gX_I32 maxBonePalette; } gX_RHI_Caps;
+#define gX_GFX_SKIN_MAX_BONES 128
+static gX_RHI_Caps TestCaps;
+static gX_I32 LastSkin = -1;
+static const gX_RHI_Caps *gX_RHI_GetCaps(gX_I0) { return &TestCaps; }
+static gX_I0 gX_RHI_UniformInt(gX_I32 location, gX_I32 value)
+{
+    assert(location == 7);
+    LastSkin = value;
+}
+''' + extract("static gX_I32 gfx_model_bone_upload_cap(gX_I0)\n{") + "\n" + extract(
+    "static gX_I0 gX_RendererGFX_Model_MeshSkinning(") + r'''
+int main(void)
+{
+    gX_Mesh mesh = {(void *)1, (void *)1};
+    gX_RendererGFX_Model model = {0};
+    model.model.meshes = &mesh;
+    model.model.meshCount = 1;
+    TestCaps.maxBonePalette = 64;
+    model.model.skeleton.boneCount = 64;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 1);
+    model.model.skeleton.boneCount = 65;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 0);
+    TestCaps.maxBonePalette = 32;
+    model.model.skeleton.boneCount = 32;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 1);
+    model.model.skeleton.boneCount = 33;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 0);
+    TestCaps.maxBonePalette = 0;
+    model.model.skeleton.boneCount = 128;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 1);
+    model.model.skeleton.boneCount = 129;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 0);
+    mesh.boneWeights = NULL;
+    TestCaps.maxBonePalette = 64;
+    model.model.skeleton.boneCount = 64;
+    gX_RendererGFX_Model_MeshSkinning(&model, 7, 0);
+    assert(LastSkin == 0);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="gx_skin_palette_",
+                                         dir="/tmp/opencode") as directory:
+            path = Path(directory)
+            (path / "probe.c").write_text(probe)
+            subprocess.run(["cc", "-std=gnu11", "-O0", "-g", "-Wall",
+                            "-Wextra", "-Werror", str(path / "probe.c"),
+                            "-o", str(path / "probe")], check=True)
+            subprocess.run([str(path / "probe")], check=True)
 
     def test_capability_admission_profiles_and_bindings(self):
         caps_h = (ROOT / "src/rhi/rhi_caps.h").read_text()
