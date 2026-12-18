@@ -8,6 +8,8 @@
 from pathlib import Path
 import unittest
 
+import program_sampler_check as check
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = ROOT / "scripts/program_sampler_check.py"
@@ -61,6 +63,69 @@ class ProgramSamplerContract(unittest.TestCase):
             "#define gX_RHI_DumpProgramSamplers(label, program) ((void)0)",
             self.validate_h)
         self.assertIn("water->samplerAuditedId", self.water_cfg)
+
+    def test_parse_keeps_distinct_programs_and_latest_event(self):
+        log = "\n".join((
+            "PROGRAM_SAMPLER: label=/shaders/standard.frag program=7 "
+            "name=albedoMap unit=4 type=0x8b5e",
+            "PROGRAM_SAMPLER: label=/shaders/standard.frag program=7 "
+            "name=shadowMap unit=8 type=0x8b5e",
+            "PROGRAM_SAMPLER: label=/shaders/standard.frag program=9 "
+            "name=albedoMap unit=5 type=0x8b5e",
+            "PROGRAM_SAMPLER: label=/shaders/standard.frag program=7 "
+            "name=albedoMap unit=6 type=0x8b5e",
+        ))
+        snapshots = check.parse(log)
+        self.assertEqual(set(snapshots), {("standard.frag", 7),
+                                          ("standard.frag", 9)})
+        self.assertEqual(snapshots[("standard.frag", 7)],
+                         {"albedoMap": (6, 0x8B5E)})
+        self.assertEqual(snapshots[("standard.frag", 9)],
+                         {"albedoMap": (5, 0x8B5E)})
+
+    def test_reflected_type_and_mixed_unit_checks_reject_bad_traces(self):
+        def valid():
+            return {
+                "albedoMap": (4, 0x8B5E),
+                "shadowMap": (8, 0x8B5E),
+                "lightmapMap": (5, 0x8B5E),
+                "csmShadowMapArray": (10, 0x8DC1),
+                "pointShadowMaps": (20, 0x8DC1),
+                "cubeMap": (9, 0x8B60),
+                "lightGridTex": (29, 0x8DD2),
+            }
+        good = {("standard.frag", 3): valid()}
+        check.validate_label(good, "standard.frag",
+                             check.REQUIRED["standard.frag"],
+                             check.EXPECTED_UNITS["standard.frag"],
+                             check.EXPECTED_TYPES["standard.frag"])
+        wrong_type = valid()
+        wrong_type["albedoMap"] = (4, 0x8B60)
+        with self.assertRaisesRegex(RuntimeError, "type"):
+            check.validate_label(
+                {("standard.frag", 3): wrong_type}, "standard.frag",
+                check.REQUIRED["standard.frag"],
+                check.EXPECTED_UNITS["standard.frag"],
+                check.EXPECTED_TYPES["standard.frag"])
+        missing = valid()
+        del missing["lightmapMap"]
+        with self.assertRaisesRegex(RuntimeError, "missing samplers"):
+            check.validate_label(
+                {("standard.frag", 3): missing}, "standard.frag",
+                check.REQUIRED["standard.frag"])
+        mixed = valid()
+        mixed["cubeMap"] = (4, 0x8B60)
+        with self.assertRaisesRegex(RuntimeError, "mixed sampler types"):
+            check.validate_label(
+                {("standard.frag", 3): mixed}, "standard.frag")
+        with self.assertRaisesRegex(RuntimeError, "no linked-program"):
+            check.validate_label({}, "standard.frag")
+
+    def test_contract_is_registered_in_cpu_manifest(self):
+        manifest = (ROOT / "scripts/fixtures/check_cpu_tests.txt").read_text()
+        self.assertIn(
+            "python3 -m unittest discover -s scripts -p "
+            "test_program_sampler_contract.py", manifest)
 
     def test_gate_is_registered(self):
         self.assertIn("program-sampler-check", self.makefile)

@@ -33,6 +33,54 @@ REQUIRED = {
     "gfx_ssr.frag": ("depthMap", "colorMap", "hizMap"),
 }
 MAX_UNIT = 31
+SAMPLER_2D = 0x8B5E
+SAMPLER_CUBE = 0x8B60
+SAMPLER_2D_ARRAY = 0x8DC1
+SAMPLER_2D_UINT = 0x8DD2
+REQUIRED_TYPES = {
+    "standard.frag": {
+        "albedoMap": SAMPLER_2D,
+        "shadowMap": SAMPLER_2D,
+        "lightmapMap": SAMPLER_2D,
+    },
+    "water.frag": {
+        "skyBox": SAMPLER_CUBE,
+        "normalMap": SAMPLER_2D,
+        "waterSceneColor": SAMPLER_2D,
+        "waterSceneDepth": SAMPLER_2D,
+    },
+    "gfx_ssr.frag": {
+        "depthMap": SAMPLER_2D,
+        "colorMap": SAMPLER_2D,
+        "hizMap": SAMPLER_2D,
+    },
+}
+EXPECTED_TYPES = {
+    "standard.frag": {
+        "albedoMap": SAMPLER_2D,
+        "shadowMap": SAMPLER_2D,
+        "lightmapMap": SAMPLER_2D,
+        "csmShadowMapArray": SAMPLER_2D_ARRAY,
+        "pointShadowMaps": SAMPLER_2D_ARRAY,
+        "cubeMap": SAMPLER_CUBE,
+        "lightGridTex": SAMPLER_2D_UINT,
+        "terrainAlbedoMap": SAMPLER_2D,
+        "terrainDetailMap": SAMPLER_2D,
+    },
+    "water.frag": {
+        "skyBox": SAMPLER_CUBE,
+        "skyTex2D": SAMPLER_2D,
+        "normalMap": SAMPLER_2D,
+        "waterSceneColor": SAMPLER_2D,
+        "waterSceneDepth": SAMPLER_2D,
+    },
+    "gfx_ssr.frag": {
+        "depthMap": SAMPLER_2D,
+        "colorMap": SAMPLER_2D,
+        "hizMap": SAMPLER_2D,
+        "envMap": SAMPLER_CUBE,
+    },
+}
 TERRAIN_UNITS = {
     "terrainDetailMap": 25,
     "terrainAlbedoMap": 28,
@@ -146,16 +194,92 @@ def terrain_capture(run):
 
 
 def parse(log):
-    # A program can be dumped more than once (load then post-frame); keep the
-    # last observation so the witness reflects the bound units, not defaults.
-    latest = {}
+    # Each contiguous program dump is a snapshot. Keep distinct program IDs
+    # (even with the same filename) separate and replace an older snapshot of
+    # the same (label, program) with its latest event.
+    events = []
+    current_key = None
+    current = None
     for label, program, name, unit, kind in TRACE_RE.findall(log):
-        latest[(Path(label).name, int(program), name)] = (
-            int(unit), int(kind, 16))
-    programs = {}
-    for (label, _program, name), (unit, kind) in latest.items():
-        programs.setdefault(label, []).append((name, unit, kind))
-    return programs
+        key = (Path(label).name, int(program))
+        if key != current_key:
+            current = {}
+            events.append((key, current))
+            current_key = key
+        current[name] = (int(unit), int(kind, 16))
+    snapshots = {}
+    for key, samplers in events:
+        snapshots[key] = dict(samplers)
+    return snapshots
+
+
+def validate_snapshot(label, program, samplers, required=(),
+                      expected_units=None, expected_types=None):
+    missing = [name for name in required if name not in samplers]
+    if missing:
+        raise RuntimeError(
+            f"{label} program {program}: missing samplers {missing}")
+    by_unit = {}
+    for name, (unit, kind) in samplers.items():
+        if unit < 0 or unit > MAX_UNIT:
+            raise RuntimeError(
+                f"{label} program {program}: sampler units out of range "
+                f"[({name}, {unit})]")
+        by_unit.setdefault(unit, set()).add(kind)
+    conflicts = {unit: sorted(kinds)
+                 for unit, kinds in by_unit.items() if len(kinds) > 1}
+    if conflicts:
+        raise RuntimeError(
+            f"{label} program {program}: mixed sampler types on unit(s) "
+            f"{conflicts}")
+    for name, kind in (expected_types or {}).items():
+        if name in samplers and samplers[name][1] != kind:
+            raise RuntimeError(
+                f"{label} program {program}: sampler {name} type "
+                f"0x{samplers[name][1]:x} != 0x{kind:x}")
+    for name, unit in (expected_units or {}).items():
+        actual = samplers.get(name)
+        if actual is None or actual[0] != unit:
+            raise RuntimeError(
+                f"{label} program {program}: {name} unit "
+                f"{actual[0] if actual is not None else None} != {unit}")
+
+
+def validate_label(snapshots, label, required=(), expected_units=None,
+                   expected_types=None):
+    matches = [(program, samplers)
+               for (name, program), samplers in snapshots.items()
+               if name == label]
+    if not matches:
+        raise RuntimeError(f"{label}: no linked-program sampler trace")
+    for program, samplers in sorted(matches):
+        validate_snapshot(label, program, samplers, required,
+                          expected_units, expected_types)
+    return matches
+
+
+def validate_label_any(snapshots, label, required=(), expected_units=None,
+                       expected_types=None):
+    matches = [(program, samplers)
+               for (name, program), samplers in snapshots.items()
+               if name == label]
+    if not matches:
+        raise RuntimeError(f"{label}: no linked-program sampler trace")
+    for program, samplers in sorted(matches):
+        validate_snapshot(label, program, samplers, (),
+                          None, expected_types)
+    valid = []
+    for program, samplers in sorted(matches):
+        try:
+            validate_snapshot(label, program, samplers, required,
+                              expected_units, expected_types)
+        except RuntimeError:
+            continue
+        valid.append((program, samplers))
+    if not valid:
+        raise RuntimeError(
+            f"{label}: no snapshot satisfies the required interface")
+    return valid
 
 
 def main():
@@ -175,42 +299,26 @@ def main():
         cluster_log = capture(run, cluster_off=True)
         (run / "cluster_off.log").write_text(cluster_log)
         cluster_programs = parse(cluster_log)
+        total = 0
         for label, required in REQUIRED.items():
-            if label not in programs:
-                raise RuntimeError(f"{label}: no linked-program sampler trace")
-            names = {name for name, _unit, _type in programs[label]}
-            missing = [name for name in required if name not in names]
-            if missing:
-                raise RuntimeError(f"{label}: missing samplers {missing}")
-            bad = [(name, unit) for name, unit, _type in programs[label]
-                   if unit < 0 or unit > MAX_UNIT]
-            if bad:
-                raise RuntimeError(f"{label}: sampler units out of range {bad}")
-            actual = {name: unit for name, unit, _type in programs[label]}
-            for name, unit in EXPECTED_UNITS.get(label, {}).items():
-                if actual.get(name) != unit:
-                    raise RuntimeError(
-                        f"{label}: {name} unit {actual.get(name)} != {unit}")
-        terrain = {name: unit for name, unit, _type
-                   in terrain_programs.get("standard.frag", [])}
-        for name, unit in TERRAIN_UNITS.items():
-            if terrain.get(name) != unit:
-                raise RuntimeError(
-                    f"terrain standard: {name} unit {terrain.get(name)} != {unit}")
+            matches = validate_label(
+                programs, label, required, EXPECTED_UNITS.get(label),
+                EXPECTED_TYPES.get(label))
+            total += sum(len(samplers) for _program, samplers in matches)
+        terrain_matches = validate_label_any(
+            terrain_programs, "standard.frag",
+            ("terrainDetailMap", "terrainAlbedoMap", "lightGridTex"),
+            TERRAIN_UNITS, EXPECTED_TYPES["standard.frag"])
+        terrain = {name: unit for name, (unit, _kind)
+                   in sorted(terrain_matches)[-1][1].items()}
         if terrain["terrainDetailMap"] == terrain["lightGridTex"]:
             raise RuntimeError("terrain detail shares the Forward+ grid unit")
-        if terrain["terrainDetailMap"] < 0 or terrain["terrainDetailMap"] > MAX_UNIT:
-            raise RuntimeError(
-                f"terrain detail unit out of range {terrain['terrainDetailMap']}")
-        cluster = {name: unit for name, unit, _type
-                   in cluster_programs.get("standard.frag", [])}
-        if cluster.get("lightGridTex") != 29:
-            raise RuntimeError(
-                "cluster-off standard lightGridTex unit "
-                f"{cluster.get('lightGridTex')} != 29")
-        total = sum(len(entries) for entries in programs.values())
+        validate_label_any(
+            cluster_programs, "standard.frag", ("lightGridTex",),
+            {"lightGridTex": 29}, EXPECTED_TYPES["standard.frag"])
+        labels = sorted({label for label, _program in programs})
         print("PROGRAM_SAMPLER: PASS "
-              f"programs={sorted(programs)} samplers={total} "
+              f"programs={labels} samplers={total} "
               f"maxUnit={MAX_UNIT}")
         print("PROGRAM_SAMPLER_TERRAIN: PASS "
               f"detail={terrain['terrainDetailMap']} "
