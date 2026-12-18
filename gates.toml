@@ -158,7 +158,7 @@ tier = ["full"]
 group = "render"
 cache = "content"
 requires = ["display"]
-description = "Repeated resizes keep one live velocity FBO/color/depth tuple and a stable render-target total."
+description = "Repeated resizes retire exactly one velocity FBO/color/depth tuple per step, load one new generation, account for GL name reuse and keep a stable render-target total."
 
 #ai: G07 — retained velocity maps are not admitted after a skipped producer.
 [gate.velocity-admission]

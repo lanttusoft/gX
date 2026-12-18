@@ -411,6 +411,14 @@ gX_I32 gX_RendererGFX_RenderTexture_Init(gX_RendererGFX_RenderTexture *map) {
     map->dietFormat = 0;
     map->colorOnly = 0;
     map->dietEpoch = gX_RendererGFX_RT_DietEpoch();
+    map->loadGeneration = 0;
+    map->retireCount = 0;
+    map->retiredGeneration = 0;
+    map->retiredVramBytes = 0;
+    map->retiredFbo = 0;
+    map->retiredColor = 0;
+    map->retiredDepth = 0;
+    map->nameReuseMask = 0;
     return 0;
 }
 
@@ -639,6 +647,19 @@ gX_I32 gX_RendererGFX_RenderTexture_Load(gX_RendererGFX_RenderTexture *map) {
     //   (FBO becomes incomplete). Planar reflections fall back gracefully.
 
     map->wrapper.loadingState.loaded = true;
+    map->loadGeneration++;
+    map->nameReuseMask = 0;
+    if (map->retireCount > 0
+        && map->retiredGeneration + 1 == map->loadGeneration) {
+        if (map->retiredFbo != 0 && map->wrapper.rt.id == map->retiredFbo)
+            map->nameReuseMask |= 1u;
+        if (map->retiredColor != 0
+            && map->wrapper.rt.texture.id == map->retiredColor)
+            map->nameReuseMask |= 2u;
+        if (map->retiredDepth != 0
+            && map->wrapper.rt.depth.id == map->retiredDepth)
+            map->nameReuseMask |= 4u;
+    }
     //ai: keep the load/reload state machine explicit; a successful load
     //    consumes the request, a resize/diet path raises it again.
     map->wrapper.loadingState.loadAsap = false;
@@ -652,6 +673,13 @@ gX_I32 gX_RendererGFX_Texture_Unload(gX_RendererGFX_Texture *texture) {
 }
 
 gX_I32 gX_RendererGFX_RenderTexture_Unload(gX_RendererGFX_RenderTexture *map) {
+    gX_I1 hadTuple = map->wrapper.loadingState.loaded
+        || map->wrapper.rt.id != 0 || map->wrapper.rt.texture.id != 0
+        || map->wrapper.rt.depth.id != 0;
+    gX_U32 oldFbo = map->wrapper.rt.id;
+    gX_U32 oldColor = map->wrapper.rt.texture.id;
+    gX_U32 oldDepth = map->wrapper.rt.depth.id;
+    gX_U64 oldVram = map->vramBytes;
     //ai: G09 — a stale handle can survive loaded=false after an old resize;
     //    delete it before the next load overwrites it, then clear the tuple.
     if (map->wrapper.loadingState.loaded || map->wrapper.rt.id != 0) {
@@ -664,6 +692,15 @@ gX_I32 gX_RendererGFX_RenderTexture_Unload(gX_RendererGFX_RenderTexture *map) {
         gX_RendererGFX_RT_VramTotal = gX_RendererGFX_RT_VramTotal >= map->vramBytes
             ? gX_RendererGFX_RT_VramTotal - map->vramBytes : 0;
         map->vramBytes = 0;
+    }
+    if (hadTuple) {
+        map->retireCount++;
+        map->retiredGeneration = map->loadGeneration;
+        map->retiredFbo = oldFbo;
+        map->retiredColor = oldColor;
+        map->retiredDepth = oldDepth;
+        map->retiredVramBytes = oldVram;
+        map->nameReuseMask = 0;
     }
     map->wrapper.loadingState.loaded = false;
     return 0;
