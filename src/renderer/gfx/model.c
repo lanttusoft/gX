@@ -3969,6 +3969,9 @@ static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
     m.transform = trs;
 
     //opencode: draw instanced
+#ifndef GX_LEAN_RELEASE
+    gX_U32 instancedMeshes = 0;
+#endif
     for (gX_I32 mi = 0; mi < m.meshCount; mi++) {
         gX_Mesh *mesh = &m.meshes[mi];
         if (mesh->vaoId == 0 || mesh->triangleCount == 0) continue;
@@ -4031,8 +4034,20 @@ static gX_I0 gfx_model_draw_instanced(gX_RendererGFX *gfx,
                 (gX_U32)mesh->vertexCount,
                 (gX_U32)instanceCount);
         }
+#ifndef GX_LEAN_RELEASE
+        instancedMeshes++;
+#endif
         gX_RHI_VAO_Bind(0);
     }
+#ifndef GX_LEAN_RELEASE
+    if (instancedMeshes > 0 && getenv("GX_T_INSTANCED_TRACE")) {
+        const gX_I8 *base = strrchr((const gX_I8 *)model->path, '/');
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "INSTANCED_DRAW: frame=%llu model=%s instances=%u meshes=%u",
+            (unsigned long long)maindata.frameCount,
+            base ? base + 1 : model->path, instanceCount, instancedMeshes);
+    }
+#endif
 
     //opencode: reset instanceCount to 0 for non-instanced draws
     gX_Shader_SetValue_Int(gfx->shader.shader, gfx->shader.locations.instanceCountLoc, 0);
