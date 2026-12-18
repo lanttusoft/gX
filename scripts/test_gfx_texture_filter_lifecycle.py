@@ -20,12 +20,17 @@ class TextureFilterLifecycle(unittest.TestCase):
         policy_end = update.index('            gX_RendererGFX_Texture_Update(tex);', policy_start)
         prelude = r'''
 #include <assert.h>
+#include <stdlib.h>
+#include <string.h>
 typedef void gX_I0;
+typedef char gX_I8;
 #define false 0
 #define true 1
+#define gX_LOG_NOTICE 0
+#define gX_TraceLog_GFX(...) ((void)0)
 typedef struct {int id;} Texture;
 typedef struct {int loadAsap,loaded;} State;
-typedef struct {State loadingState;int filterChanged,wrapChanged,filter,wrap,isSkybox;Texture texture;} Wrapper;
+typedef struct {State loadingState;int filterChanged,wrapChanged,filter,wrap,isSkybox;char path[128];Texture texture;} Wrapper;
 typedef struct {Wrapper wrapper;} gX_RendererGFX_Texture;
 typedef struct {struct {int textureFilter;} state;} Gfx;
 static struct {int backendLoaded;} maindata={1};
