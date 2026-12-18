@@ -63,6 +63,16 @@ typedef struct gX_RendererGFX_RenderTexture {
     gX_I1 depth24;
     gX_U64 vramBytes;   // estimated color+depth storage for the lab report
     gX_U64 dietEpoch;   // reload generation for the preset/editor diet toggle
+    //ai: GX-I234 P3-2 — lifecycle/name-reuse accounting so resize witnesses can
+    //    distinguish a fresh owned tuple from a stale or reused GL name.
+    gX_U64 loadGeneration;
+    gX_U64 retireCount;
+    gX_U64 retiredGeneration;
+    gX_U64 retiredVramBytes;
+    gX_U32 retiredFbo;
+    gX_U32 retiredColor;
+    gX_U32 retiredDepth;
+    gX_U32 nameReuseMask;
 } gX_RendererGFX_RenderTexture;
 
 //opencode: forward decl for gX_RendererGFX (defined in gfx.h)

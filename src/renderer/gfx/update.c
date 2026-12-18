@@ -1363,7 +1363,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
         if (getenv("GX_T_VELOCITY_RESIZE_TRACE"))
             gX_TraceLog_GFX(gX_LOG_NOTICE,
                 "VELOCITY_STATE frame=%llu size=%ux%u fbo=%u color=%u "
-                "depth=%u vram=%llu total=%llu loaded=%d",
+                "depth=%u vram=%llu total=%llu loaded=%d gen=%llu "
+                "retired=%llu retired_gen=%llu retired_fbo=%u "
+                "retired_color=%u retired_depth=%u retired_vram=%llu "
+                "name_reuse=%u",
                 (unsigned long long)maindata.frameCount,
                 gfx->velocity.map.wrapper.width,
                 gfx->velocity.map.wrapper.height,
@@ -1372,7 +1375,15 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
                 gfx->velocity.map.wrapper.rt.depth.id,
                 (unsigned long long)gfx->velocity.map.vramBytes,
                 (unsigned long long)gX_RendererGFX_RT_VramBytes(),
-                gfx->velocity.map.wrapper.loadingState.loaded ? 1 : 0);
+                gfx->velocity.map.wrapper.loadingState.loaded ? 1 : 0,
+                (unsigned long long)gfx->velocity.map.loadGeneration,
+                (unsigned long long)gfx->velocity.map.retireCount,
+                (unsigned long long)gfx->velocity.map.retiredGeneration,
+                gfx->velocity.map.retiredFbo,
+                gfx->velocity.map.retiredColor,
+                gfx->velocity.map.retiredDepth,
+                (unsigned long long)gfx->velocity.map.retiredVramBytes,
+                gfx->velocity.map.nameReuseMask);
     }
     //opencode: RT inspector (GX_RT_VIEW) — viewer shader + locs, live only
     //   while the hook is set so default runs pay nothing.
