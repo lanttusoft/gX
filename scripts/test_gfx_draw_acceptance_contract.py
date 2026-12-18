@@ -142,6 +142,20 @@ class DrawAcceptanceContract(unittest.TestCase):
                       "expected one current present dump"):
             self.assertIn(token, self.check)
 
+    def test_ldr_fallback_sky_retained(self):
+        for token in ("GX_T_LDR_TARGET_FAIL_FRAME", "ldrFailFrame",
+                      "ldrAvailable", "seededFromLdr",
+                      "!gfx->second.skipColorClear"):
+            self.assertIn(token, self.pipeline)
+        draw = (ROOT / "src/renderer/gfx/draw.c").read_text()
+        for token in ("skyAccepted", "gfx->second.rt",
+                      "gfx->second.skipColorClear = skyAccepted"):
+            self.assertIn(token, draw)
+        for token in ("check_sky_fallback", "GX_T_LDR_TARGET_FAIL_FRAME",
+                      "LDR-failure sky region was erased",
+                      "sky_{'image' if image_sky else 'procedural'}_m{msaa}"):
+            self.assertIn(token, self.check)
+
     def test_gate_and_wiring(self):
         for token in ("GX_T_DISPLAY_DRAW_REJECT", "GX_T_FXAA_DRAW_REJECT",
                       "GX_T_PRESENT_DUMP", "rejected tonemap published",

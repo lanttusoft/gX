@@ -374,7 +374,16 @@ static gX_I1 Pass_DumpSkyPrecisionPair(gX_RendererGFX *gfx)
 
 static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
 {
-    gX_I1 ldrLoaded = gfx->sceneColorLDR.wrapper.loadingState.loaded
+    gX_I1 ldrAvailable = gfx->sceneColorLDR.wrapper.loadingState.loaded;
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *ldrFailHook = getenv("GX_T_LDR_TARGET_FAIL_FRAME");
+    gX_I1 ldrFailFrame = ldrFailHook && ldrFailHook[0]
+        && maindata.frameCount == (gX_U64)strtoull(
+            (const char *)ldrFailHook, NULL, 10);
+#else
+    gX_I1 ldrFailFrame = 0;
+#endif
+    gX_I1 ldrLoaded = !ldrFailFrame && ldrAvailable
         && gfx->sceneColorLDR.wrapper.rt.id != 0
         && gfx->sceneColorLDR.wrapper.rt.texture.id != 0
         && gfx->sceneColorLDR.wrapper.rt.texture.width > 0
@@ -418,7 +427,15 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
             gX_Drawing_ClearBG(gfx->sky.color);
         gX_Drawing_EndTexture();
     }
+#ifndef GX_LEAN_RELEASE
+    if (ldrFailFrame)
+        gfx->sceneColorLDR.wrapper.loadingState.loaded = 0;
+#endif
     gX_RendererGFX_Draw_Sky(gfx);
+#ifndef GX_LEAN_RELEASE
+    if (ldrFailFrame)
+        gfx->sceneColorLDR.wrapper.loadingState.loaded = ldrAvailable;
+#endif
     gX_I1 pairedSkyDraw = Pass_DumpSkyPrecisionPair(gfx);
 
     gX_I1 needHdrSceneDepth = gX_RendererGFX_Feature_NeedHdr(gfx);
@@ -439,20 +456,26 @@ static gX_I0 Pass_Run_SceneSetup(gX_RendererGFX *gfx, gX_RenderTexture *)
         && gfx->proceduralSky.shader.id > 0
         && hdrLoaded;
     if (directHdrSky) {
-        if (sceneTarget != &gfx->bloom.hdrScene.wrapper.rt || !pairedSkyDraw)
-            gX_RendererGFX_Sky_DrawTo(gfx, *sceneTarget, 0);
-        gfx->second.skipColorClear = true;
+        if (sceneTarget != &gfx->bloom.hdrScene.wrapper.rt || !pairedSkyDraw) {
+            gX_I1 directAccepted = gX_RendererGFX_Sky_DrawTo(gfx, *sceneTarget, 0);
+            gfx->second.skipColorClear = directAccepted ? true : false;
+        } else {
+            gfx->second.skipColorClear = true;
+        }
     } else if (hdrLoaded) {
-        gX_Drawing_BeginTexture(*sceneTarget);
-            gX_Drawing_ClearBG(gfx->sky.color);
-            if (ldrLoaded)
-                gX_Texture_Draw(gfx->sceneColorLDR.wrapper.rt.texture,
-                    (gX_Texture_Draw_Params){
-                    .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
-                    .tint = gX_WHITE,
-                    .scale = {1, 1}
-                });
-        gX_Drawing_EndTexture();
+        gX_I1 seededFromLdr = ldrLoaded && gfx->second.skipColorClear;
+        if (seededFromLdr || !gfx->second.skipColorClear) {
+            gX_Drawing_BeginTexture(*sceneTarget);
+                gX_Drawing_ClearBG(gfx->sky.color);
+                if (seededFromLdr)
+                    gX_Texture_Draw(gfx->sceneColorLDR.wrapper.rt.texture,
+                        (gX_Texture_Draw_Params){
+                        .dst = (gX_Rectangle){0, 0, (gX_F32)maindata.renderWidth, (gX_F32)maindata.renderHeight},
+                        .tint = gX_WHITE,
+                        .scale = {1, 1}
+                    });
+            gX_Drawing_EndTexture();
+        }
     }
     if (getenv("GX_T_SCENE_TARGET_TRACE") || targetFailFrame)
         gX_TraceLog_GFX(gX_LOG_NOTICE,
