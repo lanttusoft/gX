@@ -463,20 +463,11 @@ static gX_I0 gX_Shader_Compiler_StorePathCache(const gX_I8 *name, const gX_I8 *r
 }
 
 //opencode: resolve include path, returns allocated path or NULL
-//   Checks the path cache first; stores result in cache on first resolution.
+//ai: GX-I244 — resolve the including directory before consulting the shared
+//    name-only cache; local results are directory-specific and not cached.
 static gX_I8 *resolveIncludePath(const gX_I8 *baseDir, const gX_I8 *includeName) {
-    //opencode: check cache
-    {
-        const gX_I8 *cached = gX_Shader_Compiler_LookupPathCache(includeName);
-        if (cached) {
-            gX_I8 *dup = strdup(cached);
-            if (dup) return dup;
-        }
-    }
-
     gX_I8 *res = NULL;
     size_t nlen = strlen(includeName);
-    // try baseDir first
     if (baseDir && baseDir[0]) {
         size_t blen = strlen(baseDir);
         gX_I8 *full = (gX_I8*)malloc(blen + nlen + 2);
@@ -484,7 +475,14 @@ static gX_I8 *resolveIncludePath(const gX_I8 *baseDir, const gX_I8 *includeName)
             sprintf(full, "%s/%s", baseDir, includeName);
             res = testPath(full);
             free(full);
-            if (res) { gX_Shader_Compiler_StorePathCache(includeName, res); return res; }
+            if (res) return res;
+        }
+    }
+    {
+        const gX_I8 *cached = gX_Shader_Compiler_LookupPathCache(includeName);
+        if (cached) {
+            gX_I8 *dup = strdup(cached);
+            if (dup) return dup;
         }
     }
     // try registered search paths
@@ -722,7 +720,8 @@ static gX_I1 preprocessFile(
 //opencode: process a single #include line, recursing.
 //   parentSourceLine is the line number of the #include directive in the parent file.
 //   parentPath is the parent file path (for #line restore).
-static gX_I1 processInclude(
+//ai: GX-I244 — 1 = included, 0 = missing include, -1 = fatal nested failure.
+static gX_I32 processInclude(
     const gX_I8 *baseDir,
     const gX_I8 *includeName,
     const gX_I8 *defines,
@@ -761,7 +760,7 @@ static gX_I1 processInclude(
         if (n > 0) bufferAppend(out, buf, (gX_U64)n);
     }
     free(resolved);
-    return result;
+    return result ? 1 : -1;
 }
 
 //opencode: GLES mode — strip uniform initializers. GLSL ES 3.00 forbids
@@ -830,6 +829,7 @@ static gX_I0 esStripUniformInitializers(gX_Shader_Compiler_Buffer *out,
 }
 
 //opencode: preprocess a single file (recursive for includes)
+//ai: GX-I244 — stack exhaustion is a preprocessing failure, not an overwrite.
 static gX_I1 preprocessFile(
     const gX_I8 *path,
     const gX_I8 *defines,
@@ -919,7 +919,8 @@ static gX_I1 preprocessFile(
         memcpy(expr, cursor + 7, exprLen);
         expr[exprLen] = '\0';
         gX_I1 cond = gX_Shader_Compiler_EvalIfCond(expr, ifDefines, ifDefineCount);
-        if (ifDepth < GX_IF_STACK_MAX - 1) ifDepth++;
+        if (ifDepth >= GX_IF_STACK_MAX - 1) { free(src); return 0; }
+        ifDepth++;
         ifActive[ifDepth] = ifActive[ifDepth - 1] && cond;
         elseTaken[ifDepth] = cond;
         goto nextLine;
@@ -931,7 +932,8 @@ static gX_I1 preprocessFile(
         memcpy(expr, cursor + 8, exprLen);
         expr[exprLen] = '\0';
         gX_I1 cond = gX_Shader_Compiler_EvalIfCond(expr, ifDefines, ifDefineCount);
-        if (ifDepth < GX_IF_STACK_MAX - 1) ifDepth++;
+        if (ifDepth >= GX_IF_STACK_MAX - 1) { free(src); return 0; }
+        ifDepth++;
         ifActive[ifDepth] = ifActive[ifDepth - 1] && !cond;
         elseTaken[ifDepth] = !cond;
         goto nextLine;
@@ -947,7 +949,8 @@ static gX_I1 preprocessFile(
             expr[exprLen] = '\0';
             cond = gX_Shader_Compiler_EvalIfCond(expr, ifDefines, ifDefineCount);
         }
-        if (ifDepth < GX_IF_STACK_MAX - 1) ifDepth++;
+        if (ifDepth >= GX_IF_STACK_MAX - 1) { free(src); return 0; }
+        ifDepth++;
         ifActive[ifDepth] = ifActive[ifDepth - 1] && cond;
         elseTaken[ifDepth] = cond;
         goto nextLine;
@@ -1023,7 +1026,12 @@ static gX_I1 preprocessFile(
 
                     gX_TraceLog(gX_LOG_TRACE, "SHADER_COMPILER: resolving include '%s' from '%s'",
                         includeName, path);
-                    if (!processInclude(dir, includeName, defines, depth, sourceLine, path, out)) {
+                    gX_I32 includeResult = processInclude(dir, includeName, defines, depth, sourceLine, path, out);
+                    if (includeResult < 0) {
+                        free(src);
+                        return 0;
+                    }
+                    if (!includeResult) {
                         // include not found, emit original #include as comment
                         bufferAppend(out, "// [missing: ", 13);
                         bufferAppend(out, includeName, nameLen);

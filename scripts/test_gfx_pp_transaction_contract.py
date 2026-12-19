@@ -37,6 +37,46 @@ class PresetTransactionContract(unittest.TestCase):
         self.assertIn("postprocess preset chain has no entries", self.reader)
         self.assertIn("entries != %u declared", self.reader)
 
+    #ai: GX-I244 — signed declarations, raw arrays and malformed field types are bounded.
+    def test_preset_chain_counts_are_bounded_before_staging(self):
+        for token in (
+                "if (json_object_get_type(section) != json_type_object)",
+                "postprocess preset shaders section is not an object",
+                "gX_I64 declaredSigned = 0;",
+                "gX_I1 hasDeclared = 0;",
+                "if (json_object_get_type(jVal) != json_type_int)",
+                "postprocess preset shadersAmount is not an integer",
+                "declaredSigned < 0 || declaredSigned > GX_PP_SHADERS_MAX",
+                "postprocess preset chain declares %lld shaders (max %d)",
+                "size_t rawCount = json_object_array_length(arr);",
+                "if (json_object_get_type(arr) != json_type_array)",
+                "postprocess preset shader chain is not an array",
+                "rawCount > GX_PP_SHADERS_MAX",
+                "postprocess preset chain has %llu entries (max %d)",
+                "if (!hasDeclared) declared = count;"):
+            self.assertIn(token, self.reader)
+        self.assertNotIn(
+            "if (declared > GX_PP_SHADERS_MAX) declared = GX_PP_SHADERS_MAX;",
+            self.reader)
+        self.assertNotIn(
+            "if (count > GX_PP_SHADERS_MAX) count = GX_PP_SHADERS_MAX;",
+            self.reader)
+        self.assertNotIn("if (declared == 0) declared = count;", self.reader)
+        declared_at = self.reader.index("declaredSigned > GX_PP_SHADERS_MAX")
+        raw_at = self.reader.index("rawCount > GX_PP_SHADERS_MAX")
+        stage_at = self.reader.index("gX_RendererPostProcess_Shader staged[")
+        self.assertLess(declared_at, raw_at)
+        self.assertLess(raw_at, stage_at)
+
+    #ai: GX-I244 — rejected chain must not arm flat state flags first.
+    def test_state_is_applied_after_chain_admission(self):
+        start = self.source.index(
+            "gX_I32 gX_RendererPostProcess_Preset_Load_New(")
+        block = self.source[start:]
+        self.assertLess(
+            block.index("if (pp_sections_from_json(pp, root) != 0)"),
+            block.index("gX_Schema_JSON_LoadFromObj(pp_root_fields"))
+
     def test_load_propagates_chain_failure(self):
         start = self.source.index(
             "gX_I32 gX_RendererPostProcess_Preset_Load_New(")

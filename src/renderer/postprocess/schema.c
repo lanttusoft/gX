@@ -333,16 +333,37 @@ static gX_I32 pp_commit_shaders(gX_RendererPostProcess *pp,
 //ai: GX-I197 — a preset chain is executable state, not metadata. Stage and
 //   load every program before replacing the live chain; a bad entry keeps the
 //   previous chain intact.
+//ai: GX-I244 — reject signed/oversized counts and raw array overflow before
+//   staging or clamping.
 static gX_I32 pp_read_shaders(gX_RendererPostProcess *pp, struct json_object *root)
 {
     struct json_object *section = NULL;
     if (!json_object_object_get_ex(root, "shaders", &section)) return 0;
+    if (json_object_get_type(section) != json_type_object) {
+        GX_ERROR_SET(GX_ERR_INVALID,
+            "postprocess preset shaders section is not an object");
+        return 1;
+    }
 
-    gX_U32 declared = 0;
+    gX_I64 declaredSigned = 0;
+    gX_I1 hasDeclared = 0;
     struct json_object *jVal = NULL;
-    if (json_object_object_get_ex(section, "shadersAmount", &jVal))
-        declared = (gX_U32)json_object_get_int64(jVal);
-    if (declared > GX_PP_SHADERS_MAX) declared = GX_PP_SHADERS_MAX;
+    if (json_object_object_get_ex(section, "shadersAmount", &jVal)) {
+        hasDeclared = 1;
+        if (json_object_get_type(jVal) != json_type_int) {
+            GX_ERROR_SET(GX_ERR_INVALID,
+                "postprocess preset shadersAmount is not an integer");
+            return 1;
+        }
+        declaredSigned = json_object_get_int64(jVal);
+        if (declaredSigned < 0 || declaredSigned > GX_PP_SHADERS_MAX) {
+            GX_ERROR_SET(GX_ERR_INVALID,
+                "postprocess preset chain declares %lld shaders (max %d)",
+                (long long)declaredSigned, GX_PP_SHADERS_MAX);
+            return 1;
+        }
+    }
+    gX_U32 declared = (gX_U32)declaredSigned;
 
     struct json_object *arr = NULL;
     if (!json_object_object_get_ex(section, "shader", &arr))
@@ -356,10 +377,21 @@ static gX_I32 pp_read_shaders(gX_RendererPostProcess *pp, struct json_object *ro
         gX_RendererPostProcess_Shader empty[GX_PP_SHADERS_MAX] = {0};
         return pp_commit_shaders(pp, empty, 0);
     }
+    if (json_object_get_type(arr) != json_type_array) {
+        GX_ERROR_SET(GX_ERR_INVALID,
+            "postprocess preset shader chain is not an array");
+        return 1;
+    }
 
-    gX_U32 count = (gX_U32)json_object_array_length(arr);
-    if (count > GX_PP_SHADERS_MAX) count = GX_PP_SHADERS_MAX;
-    if (declared == 0) declared = count;
+    size_t rawCount = json_object_array_length(arr);
+    if (rawCount > GX_PP_SHADERS_MAX) {
+        GX_ERROR_SET(GX_ERR_INVALID,
+            "postprocess preset chain has %llu entries (max %d)",
+            (unsigned long long)rawCount, GX_PP_SHADERS_MAX);
+        return 1;
+    }
+    gX_U32 count = (gX_U32)rawCount;
+    if (!hasDeclared) declared = count;
     if (count != declared)
     {
         GX_ERROR_SET(GX_ERR_INVALID,
@@ -558,6 +590,8 @@ gX_I32 gX_RendererPostProcess_Preset_Save_New(gX_RendererPostProcess *pp, const 
 // Preset Load — new API
 // ===========================================================================
 
+//ai: GX-I244 — validate the executable chain before applying flat state flags;
+//    a rejected preset must not arm push/pop/reload state on the live chain.
 gX_I32 gX_RendererPostProcess_Preset_Load_New(gX_RendererPostProcess *pp, const gX_I8 *path)
 {
     gX_TraceLog_POSTPROCESS(gX_LOG_INFO,
@@ -571,11 +605,7 @@ gX_I32 gX_RendererPostProcess_Preset_Load_New(gX_RendererPostProcess *pp, const 
         return 1;
     }
 
-    // Schema-driven flat fields (state booleans)
-    gX_U32 fc = (gX_U32)(sizeof(pp_root_fields) / sizeof(pp_root_fields[0]));
-    gX_Schema_JSON_LoadFromObj(pp_root_fields, fc, (gX_I0*)pp, root);
-
-    // Bridge sections (shaders first: a rejected chain keeps the live one)
+    // Bridge sections first: a rejected chain keeps the live state intact.
     if (pp_sections_from_json(pp, root) != 0)
     {
         json_object_put(root);
@@ -583,6 +613,10 @@ gX_I32 gX_RendererPostProcess_Preset_Load_New(gX_RendererPostProcess *pp, const 
             "RENDERER_PP: Preset chain rejected; retaining live chain");
         return 1;
     }
+
+    // Schema-driven flat fields (state booleans)
+    gX_U32 fc = (gX_U32)(sizeof(pp_root_fields) / sizeof(pp_root_fields[0]));
+    gX_Schema_JSON_LoadFromObj(pp_root_fields, fc, (gX_I0*)pp, root);
 
     json_object_put(root);
 

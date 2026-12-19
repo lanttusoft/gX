@@ -930,6 +930,68 @@ static gX_I32 gX_Tests_Input_Transitions(gX_I0) {
     return errors;
 }
 
+//ai: GX-I244 — cursor stack rejects full-stack pushes and overlength owners.
+static gX_I32 gX_Tests_CursorOwnership(gX_I0) {
+    gX_I32 errors = 0;
+    gX_Input savedInput = input;
+    gX_I8 owner[40];
+    gX_Cursor_Reset(GX_CURSOR_STATE_UI);
+    for (gX_I32 i = 0; i < 9; i++) {
+        snprintf((char *)owner, sizeof(owner), "owner%ld", (long)i);
+        gX_Cursor_Push(GX_CURSOR_STATE_CAPTURED, owner, 10 + i);
+    }
+    if (strcmp((const char *)gX_Cursor_Owner(), "owner7") != 0
+        || gX_Cursor_Get() != GX_CURSOR_STATE_CAPTURED) {
+        gX_TraceLog(gX_LOG_INFO,
+            "CURSOR OWNERSHIP FAIL: ninth push was not rejected");
+        errors++;
+    }
+    gX_Cursor_Pop("owner8");
+    if (strcmp((const char *)gX_Cursor_Owner(), "owner7") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "CURSOR OWNERSHIP FAIL: rejected owner entered stack");
+        errors++;
+    }
+    gX_Cursor_Push(GX_CURSOR_STATE_UI, "owner3", 77);
+    if (strcmp((const char *)gX_Cursor_Owner(), "owner3") != 0
+        || gX_Cursor_Get() != GX_CURSOR_STATE_UI) {
+        gX_TraceLog(gX_LOG_INFO,
+            "CURSOR OWNERSHIP FAIL: full-stack owner update failed");
+        errors++;
+    }
+    gX_Cursor_Pop("owner3");
+    if (strcmp((const char *)gX_Cursor_Owner(), "owner7") != 0) errors++;
+    gX_Cursor_Pop("owner7");
+    if (strcmp((const char *)gX_Cursor_Owner(), "owner6") != 0) errors++;
+    gX_Cursor_Push(GX_CURSOR_STATE_CAPTURED, "owner8", 99);
+    if (strcmp((const char *)gX_Cursor_Owner(), "owner8") != 0
+        || gX_Cursor_Get() != GX_CURSOR_STATE_CAPTURED) errors++;
+    gX_Cursor_Reset(GX_CURSOR_STATE_UI);
+    for (gX_I32 i = 0; i < 32; i++) owner[i] = 'x';
+    owner[32] = '\0';
+    gX_Cursor_Push(GX_CURSOR_STATE_CAPTURED, owner, 100);
+    if (gX_Cursor_Get() != GX_CURSOR_STATE_UI
+        || strcmp((const char *)gX_Cursor_Owner(), "scene") != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "CURSOR OWNERSHIP FAIL: 32-byte owner was accepted");
+        errors++;
+    }
+    gX_Cursor_Pop(owner);
+    owner[31] = '\0';
+    gX_Cursor_Push(GX_CURSOR_STATE_CAPTURED, owner, 100);
+    if (gX_Cursor_Get() != GX_CURSOR_STATE_CAPTURED
+        || strcmp((const char *)gX_Cursor_Owner(), (const char *)owner) != 0) {
+        gX_TraceLog(gX_LOG_INFO,
+            "CURSOR OWNERSHIP FAIL: 31-byte owner was rejected");
+        errors++;
+    }
+    gX_Cursor_Reset(GX_CURSOR_STATE_UI);
+    input = savedInput;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "CURSOR ownership tests: all passed");
+    return errors;
+}
+
 //opencode: v0.6.0 — GUI word-wrap tests (headless: mock glyph measurement)
 typedef gX_F32 (*gX_GUI_TextMeasureFn)(const gX_I8 *segment, gX_I0 *userData);
 extern gX_I32 gX_GUI_Element_Text_Wrap(const gX_I8 *text, gX_F32 maxWidth,
@@ -2829,7 +2891,6 @@ static gX_I32 gX_Tests_GLTFConfinement(gX_I0)
         "/tmp/gx_gltf_long_%ld", (long)getpid());
     if (baseLength <= 0 || baseLength >= (gX_I32)sizeof(longPath)) return errors + 1;
     if (mkdir((char *)longPath, 0700) != 0) errors++;
-    gX_I32 depth = 0;
     for (gX_I32 d = 0; d < 5; d++) {
         size_t length = strlen((char *)longPath);
         if (length + 1 + 220 + 16 >= sizeof(longPath)) break;
@@ -2838,7 +2899,6 @@ static gX_I32 gX_Tests_GLTFConfinement(gX_I0)
         length += 220;
         longPath[length] = '\0';
         if (mkdir((char *)longPath, 0700) != 0) { errors++; break; }
-        depth++;
     }
     snprintf((char *)longModel, sizeof(longModel), "%s/long.gltf", longPath);
     if (strlen((char *)longModel) <= 1023
@@ -2859,6 +2919,214 @@ static gX_I32 gX_Tests_GLTFConfinement(gX_I0)
     rmdir((char *)longPath);
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "GLTF confinement tests: all passed");
+    return errors;
+#endif
+}
+
+//ai: GX-I244 — shader includes resolve per directory and condition overflow fails.
+static gX_I0 gx_test_append_text(gX_I8 *dst, size_t size, const gX_I8 *src)
+{
+    size_t have = strlen((const char *)dst);
+    size_t add = strlen((const char *)src);
+    if (have + add + 1 >= size) return;
+    memcpy(dst + have, src, add + 1);
+}
+
+static gX_I32 gX_Tests_ShaderCompilerBounds(gX_I0)
+{
+#if defined(_WIN32)
+    return 0;
+#else
+    gX_I32 errors = 0;
+    gX_I8 root[256], dirA[320], dirB[320], file[384], mainPath[384];
+    gX_I8 dirLocal[320], dirNoLocal[320], dirOnly[320], dirMissing[320];
+    snprintf((char *)root, sizeof(root), "/tmp/gx_shader_bounds_%ld",
+        (long)getpid());
+    rmdir((char *)root);
+    if (mkdir((char *)root, 0700) != 0) return 1;
+    snprintf((char *)dirA, sizeof(dirA), "%s/a", root);
+    snprintf((char *)dirB, sizeof(dirB), "%s/b", root);
+    if (mkdir((char *)dirA, 0700) != 0 || mkdir((char *)dirB, 0700) != 0) {
+        rmdir((char *)dirA);
+        rmdir((char *)dirB);
+        rmdir((char *)root);
+        return 1;
+    }
+    snprintf((char *)file, sizeof(file), "%s/common.glsl", dirA);
+    if (!gx_test_write_text_file(file, "float commonA = 11.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/common.glsl", dirB);
+    if (!gx_test_write_text_file(file, "float commonB = 22.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/a.glsl", dirA);
+    if (!gx_test_write_text_file(file,
+            "#include \"common.glsl\"\nfloat fromA = commonA;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/b.glsl", dirB);
+    if (!gx_test_write_text_file(file,
+            "#include \"common.glsl\"\nfloat fromB = commonB;\n")) errors++;
+    snprintf((char *)mainPath, sizeof(mainPath), "%s/main.frag", root);
+    if (!gx_test_write_text_file(mainPath,
+            "#version 330\n#include \"a/a.glsl\"\n#include \"b/b.glsl\"\n"
+            "void main(){gl_FragColor=vec4(fromA+fromB);}\n")) errors++;
+    gX_U64 length = 0;
+    gX_I8 *preprocessed = gX_Shader_Compiler_Preprocess(mainPath, NULL, &length);
+    if (!preprocessed) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER BOUNDS FAIL: include preprocessing failed");
+        errors++;
+    } else {
+        const char *text = (const char *)preprocessed;
+        if (!strstr(text, "float commonA = 11.0;")
+            || !strstr(text, "float commonB = 22.0;")
+            || !strstr(text, "float fromA = commonA;")
+            || !strstr(text, "float fromB = commonB;")
+            || strstr(text, "// [missing:")) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SHADER BOUNDS FAIL: nested include cache leaked directories");
+            errors++;
+        }
+        gX_Shader_Compiler_FreeSource(preprocessed);
+    }
+
+    snprintf((char *)dirLocal, sizeof(dirLocal), "%s/localc", root);
+    snprintf((char *)dirNoLocal, sizeof(dirNoLocal), "%s/nolocalc", root);
+    snprintf((char *)dirOnly, sizeof(dirOnly), "%s/onlylocal", root);
+    snprintf((char *)dirMissing, sizeof(dirMissing), "%s/onlymissing", root);
+    if (mkdir((char *)dirLocal, 0700) != 0
+        || mkdir((char *)dirNoLocal, 0700) != 0
+        || mkdir((char *)dirOnly, 0700) != 0
+        || mkdir((char *)dirMissing, 0700) != 0) errors++;
+    snprintf((char *)file, sizeof(file), "%s/fractal_math.glsl", dirLocal);
+    if (!gx_test_write_text_file(file, "float localMath = 44.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/step.glsl", dirNoLocal);
+    if (!gx_test_write_text_file(file,
+            "#include \"fractal_math.glsl\"\nfloat noLocal = 33.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/step.glsl", dirLocal);
+    if (!gx_test_write_text_file(file,
+            "#include \"fractal_math.glsl\"\nfloat localStep = localMath;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/only.glsl", dirOnly);
+    if (!gx_test_write_text_file(file, "float localOnly = 55.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/step.glsl", dirOnly);
+    if (!gx_test_write_text_file(file,
+            "#include \"only.glsl\"\nfloat fromLocal = localOnly;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/step.glsl", dirMissing);
+    if (!gx_test_write_text_file(file, "#include \"only.glsl\"\n")) errors++;
+    snprintf((char *)mainPath, sizeof(mainPath), "%s/cache_main.frag", root);
+    if (!gx_test_write_text_file(mainPath,
+            "#version 330\n"
+            "#include \"nolocalc/step.glsl\"\n"
+            "#include \"localc/step.glsl\"\n"
+            "#include \"onlylocal/step.glsl\"\n"
+            "#include \"onlymissing/step.glsl\"\n"
+            "void main(){}\n")) errors++;
+    length = 0;
+    preprocessed = gX_Shader_Compiler_Preprocess(mainPath, NULL, &length);
+    if (!preprocessed) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER BOUNDS FAIL: shared/local include preprocessing failed");
+        errors++;
+    } else {
+        const char *text = (const char *)preprocessed;
+        if (!strstr(text, "vec2 dd_quick_two_sum")
+            || !strstr(text, "float noLocal = 33.0;")
+            || !strstr(text, "float localMath = 44.0;")
+            || !strstr(text, "float localStep = localMath;")
+            || !strstr(text, "float localOnly = 55.0;")
+            || !strstr(text, "float fromLocal = localOnly;")
+            || !strstr(text, "// [missing: only.glsl]")
+            || strstr(text, "// [missing: fractal_math.glsl]")) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SHADER BOUNDS FAIL: shared/local include cache ordering drifted");
+            errors++;
+        }
+        gX_Shader_Compiler_FreeSource(preprocessed);
+    }
+
+    gX_I8 source[2048];
+    source[0] = '\0';
+    gx_test_append_text(source, sizeof(source), "#version 330\n");
+    for (gX_I32 i = 0; i < 31; i++)
+        gx_test_append_text(source, sizeof(source), "#if 1\n");
+    gx_test_append_text(source, sizeof(source), "int keep = 31;\n");
+    for (gX_I32 i = 0; i < 31; i++)
+        gx_test_append_text(source, sizeof(source), "#endif\n");
+    gx_test_append_text(source, sizeof(source),
+        "#if 0\nint hidden = 1;\n#else\nint sibling = 1;\n#endif\n");
+    snprintf((char *)file, sizeof(file), "%s/nest31.frag", root);
+    if (!gx_test_write_text_file(file, source)) errors++;
+    length = 0;
+    preprocessed = gX_Shader_Compiler_Preprocess(file, NULL, &length);
+    if (!preprocessed) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER BOUNDS FAIL: 31 nested conditions rejected");
+        errors++;
+    } else {
+        const char *text = (const char *)preprocessed;
+        if (!strstr(text, "int keep = 31;")
+            || !strstr(text, "int sibling = 1;")
+            || strstr(text, "int hidden = 1;")) {
+            gX_TraceLog(gX_LOG_INFO,
+                "SHADER BOUNDS FAIL: valid nesting/sibling state lost");
+            errors++;
+        }
+        gX_Shader_Compiler_FreeSource(preprocessed);
+    }
+
+    source[0] = '\0';
+    gx_test_append_text(source, sizeof(source), "#version 330\n");
+    for (gX_I32 i = 0; i < 32; i++)
+        gx_test_append_text(source, sizeof(source), "#if 1\n");
+    gx_test_append_text(source, sizeof(source), "int keep = 32;\n");
+    for (gX_I32 i = 0; i < 32; i++)
+        gx_test_append_text(source, sizeof(source), "#endif\n");
+    snprintf((char *)file, sizeof(file), "%s/nest32.frag", root);
+    if (!gx_test_write_text_file(file, source)) errors++;
+    length = 0;
+    preprocessed = gX_Shader_Compiler_Preprocess(file, NULL, &length);
+    if (preprocessed) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER BOUNDS FAIL: 32 nested conditions accepted");
+        gX_Shader_Compiler_FreeSource(preprocessed);
+        errors++;
+    }
+
+    snprintf((char *)file, sizeof(file), "%s/deep.glsl", root);
+    if (!gx_test_write_text_file(file, source)) errors++;
+    snprintf((char *)mainPath, sizeof(mainPath), "%s/deep_root.frag", root);
+    if (!gx_test_write_text_file(mainPath,
+            "#version 330\n#include \"deep.glsl\"\nvoid main(){}\n")) errors++;
+    length = 0;
+    preprocessed = gX_Shader_Compiler_Preprocess(mainPath, NULL, &length);
+    if (preprocessed) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER BOUNDS FAIL: nested include overflow masked as missing");
+        gX_Shader_Compiler_FreeSource(preprocessed);
+        errors++;
+    }
+
+    snprintf((char *)file, sizeof(file), "%s/localc/fractal_math.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/localc/step.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/nolocalc/step.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/onlylocal/only.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/onlylocal/step.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/onlymissing/step.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/cache_main.frag", root); remove((char *)file);
+    rmdir((char *)dirLocal);
+    rmdir((char *)dirNoLocal);
+    rmdir((char *)dirOnly);
+    rmdir((char *)dirMissing);
+    snprintf((char *)file, sizeof(file), "%s/a/common.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/b/common.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/a/a.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/b/b.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/main.frag", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/nest31.frag", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/nest32.frag", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/deep.glsl", root); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/deep_root.frag", root); remove((char *)file);
+    rmdir((char *)dirA);
+    rmdir((char *)dirB);
+    rmdir((char *)root);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "SHADER compiler bounds tests: all passed");
     return errors;
 #endif
 }
@@ -6585,6 +6853,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_Math();
     errors += gX_Tests_Input();
     errors += gX_Tests_Input_Transitions();
+    errors += gX_Tests_CursorOwnership();
     errors += gX_Tests_JSON();
     errors += gX_Tests_ResourceAdmission();
     errors += gX_Tests_ShaderCompiler();
@@ -6595,6 +6864,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ModelAsyncOwnership();
     errors += gX_Tests_DirectoryLoopGuard();
     errors += gX_Tests_GLTFConfinement();
+    errors += gX_Tests_ShaderCompilerBounds();
     errors += gX_Tests_MeshTangents();
     errors += gX_Tests_Threading();
     errors += gX_Tests_SkinUploadClamp();

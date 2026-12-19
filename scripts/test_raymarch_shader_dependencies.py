@@ -72,6 +72,35 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
                       "strstr(expr, \">=\")"):
             self.assertIn(token, source)
 
+    #ai: GX-I244 — local include resolution precedes the name-only cache and
+    #    conditional stack exhaustion fails the whole preprocessing pass.
+    def test_preprocessor_include_cache_and_nesting_bounds(self):
+        source = PREPROCESSOR.read_text()
+        start = source.index("static gX_I8 *resolveIncludePath")
+        end = source.index("\n}\n", start) + 3
+        resolve = source[start:end]
+        self.assertLess(resolve.index("if (baseDir && baseDir[0])"),
+                        resolve.index("gX_Shader_Compiler_LookupPathCache"))
+        local_cache_end = resolve.index("gX_Shader_Compiler_LookupPathCache")
+        self.assertNotIn("StorePathCache",
+                         resolve[resolve.index("if (baseDir && baseDir[0])"):
+                                 local_cache_end])
+        self.assertEqual(
+            source.count("if (ifDepth >= GX_IF_STACK_MAX - 1) { free(src); return 0; }"),
+            3)
+        self.assertNotIn("if (ifDepth < GX_IF_STACK_MAX - 1) ifDepth++;",
+                         source)
+        process = source[source.index("static gX_I32 processInclude"):
+                         source.index("\n}\n", source.index(
+                             "static gX_I32 processInclude")) + 3]
+        self.assertIn("return result ? 1 : -1;", process)
+        include_at = source.index("gX_I32 includeResult = processInclude")
+        include_block = source[include_at:source.index("//opencode: restore #line",
+                                                       include_at)]
+        self.assertIn("if (includeResult < 0)", include_block)
+        self.assertIn("free(src);", include_block)
+        self.assertIn("return 0;", include_block)
+
     def test_fallback_and_baked_paths_remain_distinct(self):
         self.assertIn("textureLod(texNoise", self.terrain)
         self.assertIn("rmPNoise(uv", self.terrain)

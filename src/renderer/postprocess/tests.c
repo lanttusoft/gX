@@ -40,6 +40,16 @@
 
 #include "../../common/log.h"
 
+//ai: GX-I244 — reject oversized/negative preset counts and keep live state.
+static gX_I1 pp_test_write_text(const gX_I8 *path, const gX_I8 *text)
+{
+    FILE *file = fopen((const char *)path, "wb");
+    if (!file) return 0;
+    fputs((const char *)text, file);
+    fclose(file);
+    return 1;
+}
+
 gX_I32 gX_Tests_PostProcess(gX_I0)
 {
     gX_I32 errors = 0;
@@ -158,6 +168,41 @@ gX_I32 gX_Tests_PostProcess(gX_I0)
             }
         }
         remove((char *)path);
+    }
+
+    {
+        const gX_I8 *scratch = getenv("GX_SCRATCH");
+        if (!scratch || !scratch[0]) scratch = GX_TEST_SCRATCH_ROOT;
+        gX_I8 rejectPath[256];
+        snprintf((char *)rejectPath, sizeof(rejectPath),
+            "%s/pp_reject_%ld.json", scratch, (long)getpid());
+        const gX_I8 *cases[] = {
+            "{\"state\":{\"popShader\":true},\"shaders\":{\"shadersAmount\":8,\"shader\":[{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0}]}}",
+            "{\"state\":{\"popShader\":true},\"shaders\":{\"shadersAmount\":9,\"shader\":[{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0}]}}",
+            "{\"state\":{\"popShader\":true},\"shaders\":{\"shadersAmount\":-1,\"shader\":[{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0},{\"type\":0}]}}",
+            "{\"state\":{\"popShader\":true},\"shaders\":{\"shadersAmount\":-0.5,\"shader\":[]}}",
+            "{\"state\":{\"popShader\":true},\"shaders\":{\"shadersAmount\":0,\"shader\":{}}}",
+            "{\"state\":{\"popShader\":true},\"shaders\":{\"shadersAmount\":0,\"shader\":[{\"type\":0}]}}",
+            "{\"state\":{\"popShader\":true},\"shaders\":[]}"
+        };
+        for (gX_U32 i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            gX_RendererPostProcess ppReject;
+            memset(&ppReject, 0, sizeof(ppReject));
+            ppReject.shadersAmount = 1;
+            ppReject.shaders[0].type = 7;
+            ppReject.state.popShader = 0;
+            if (!pp_test_write_text(rejectPath, cases[i])
+                || gX_RendererPostProcess_Preset_Load_New(&ppReject, rejectPath) != 1
+                || ppReject.shadersAmount != 1
+                || ppReject.shaders[0].type != 7
+                || ppReject.state.popShader != 0) {
+                gX_TraceLog(gX_LOG_ERROR,
+                    "PP TEST FAIL: oversized/invalid chain replaced live state (%u)",
+                    i);
+                errors++;
+            }
+        }
+        remove((char *)rejectPath);
     }
 
     if (errors == 0)

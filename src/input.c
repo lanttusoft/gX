@@ -377,8 +377,11 @@ gX_I0 gX_Cursor_Reset(gX_CursorState state) {
     gX_Cursor_SetDefault(state);
 }
 
+//ai: GX-I244 — reject full-stack pushes and overlength owners instead of
+//    overwriting an entry or comparing against a truncated name.
 gX_I0 gX_Cursor_Push(gX_CursorState state, const gX_I8 *owner, gX_I32 priority) {
     if (!owner || !owner[0]) owner = "?";
+    if (strlen((const char *)owner) >= GX_CURSOR_OWNER_MAX) return;
     state = state == GX_CURSOR_STATE_CAPTURED
         ? GX_CURSOR_STATE_CAPTURED : GX_CURSOR_STATE_UI;
     for (gX_I32 i = s_cursorDepth - 1; i >= 0; i--) {
@@ -392,7 +395,7 @@ gX_I0 gX_Cursor_Push(gX_CursorState state, const gX_I8 *owner, gX_I32 priority) 
         s_cursorDepth--;
         break;
     }
-    if (s_cursorDepth >= GX_CURSOR_STACK_MAX) s_cursorDepth = GX_CURSOR_STACK_MAX - 1;
+    if (s_cursorDepth >= GX_CURSOR_STACK_MAX) return;
     s_cursorStack[s_cursorDepth].state = state;
     s_cursorStack[s_cursorDepth].priority = priority;
     snprintf((char *)s_cursorStack[s_cursorDepth].owner,
