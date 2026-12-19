@@ -97,3 +97,4 @@ python3 -m unittest discover -s scripts -p test_param_json_contract.py
 python3 -m unittest discover -s scripts -p test_file_directory_contract.py
 python3 -m unittest discover -s scripts -p test_tools_ui_contract.py
 python3 -m unittest discover -s scripts -p test_program_sampler_contract.py
+python3 -m unittest discover -s scripts -p test_weather_editor_persistence.py

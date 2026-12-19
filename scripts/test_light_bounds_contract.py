@@ -288,5 +288,33 @@ int main(void)
         for token in ("INT32_MAX", "gX_RendererGFX_LightClusters_TileCount"):
             self.assertIn(token, self.tests)
 
+    #[ai: idea=GX-I248, reason="pin env-conditional weather overrides and final count clamps"]
+    def test_weather_editor_override_persistence_contract(self):
+        weather_c = (ROOT / "src/renderer/gfx/weather.c").read_text()
+        apply_block = weather_c[
+            weather_c.index("static gX_I0 Weather_ApplyRainEnv("):
+            weather_c.index("static gX_F32 *Weather_AllocateF32")]
+        for token in (
+            "if (seedHook && seedHook[0])",
+            "if (rateHook && rateHook[0])",
+            "if (windHook && windHook[0])",
+            "if (speedHook && speedHook[0])",
+            "if (weather->targetCount < 0) weather->targetCount = 0;",
+            "if (weather->targetCount > gX_WEATHER_SNOW_MAX)",
+            "if (weather->rainTarget < 0) weather->rainTarget = 0;",
+            "if (weather->rainTarget > (gX_I32)gX_WEATHER_RAIN_MAX)",
+            "if (weather->fogTarget < 0) weather->fogTarget = 0;",
+            "if (weather->fogTarget > (gX_I32)gX_WEATHER_FOGSPRITE_MAX)",
+            "weather->fogWindZ = weather->fogWindX * 0.60f;",
+        ):
+            self.assertIn(token, apply_block)
+        for token in ("weather->targetCount = 448;",
+                      "weather->rainTarget = 384;",
+                      "weather->fogTarget = 28;"):
+            self.assertNotIn(token, apply_block)
+        self.assertIn("test_weather_editor_persistence.py", self.makefile)
+        manifest = (ROOT / "scripts/fixtures/check_cpu_tests.txt").read_text()
+        self.assertIn("test_weather_editor_persistence.py", manifest)
+
 if __name__ == "__main__":
     unittest.main()

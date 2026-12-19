@@ -111,6 +111,7 @@ static gX_I0 Weather_RespawnRain(gX_RendererGFX_Weather *weather, gX_U32 index, 
 }
 
 //opencode: read the deterministic rain fixture hooks.
+//[ai: idea=GX-I248, reason="env hooks override only when present; effective counts are clamped"]
 static gX_I0 Weather_ApplyRainEnv(gX_RendererGFX_Weather *weather)
 {
     const gX_I8 *seedHook = getenv("GX_RAIN_SEED");
@@ -118,25 +119,37 @@ static gX_I0 Weather_ApplyRainEnv(gX_RendererGFX_Weather *weather)
     const gX_I8 *windHook = getenv("GX_RAIN_WIND");
     const gX_I8 *windZHook = getenv("GX_RAIN_WINDZ");
     const gX_I8 *speedHook = getenv("GX_RAIN_SPEED");
-    gX_U32 seed = seedHook ? (gX_U32)atoi((const char *)seedHook) : 7331u;
-    gX_I32 rate = rateHook ? (gX_I32)atoi((const char *)rateHook) : 384;
-    gX_F32 windX = windHook ? (gX_F32)atof((const char *)windHook) : 1.20f;
-    gX_F32 windZ = windZHook ? (gX_F32)atof((const char *)windZHook) : 0.40f;
-    gX_F32 speed = speedHook ? (gX_F32)atof((const char *)speedHook) : 1.0f;
-    if (rate < 0) rate = 0;
-    if (rate > (gX_I32)gX_WEATHER_RAIN_MAX) rate = (gX_I32)gX_WEATHER_RAIN_MAX;
-    if (speed < 0.0f) speed = 0.0f;
-    if (speed > 4.0f) speed = 4.0f;
-    if (seed != weather->rainSeed)
+    if (seedHook && seedHook[0])
     {
-        weather->rainSeed = seed;
-        weather->rainRng = seed;
-        for (gX_U32 i = 0; i < gX_WEATHER_RAIN_MAX; i++) Weather_RespawnRain(weather, i, 1, 0.0f, 0.0f);
+        gX_U32 seed = (gX_U32)atoi((const char *)seedHook);
+        if (seed != weather->rainSeed)
+        {
+            weather->rainSeed = seed;
+            weather->rainRng = seed;
+            for (gX_U32 i = 0; i < gX_WEATHER_RAIN_MAX; i++) Weather_RespawnRain(weather, i, 1, 0.0f, 0.0f);
+        }
     }
-    weather->rainTarget = rate;
-    weather->rainWindX = windX;
-    weather->rainWindZ = windZ;
-    weather->rainFall = 7.0f * speed;
+    if (rateHook && rateHook[0])
+    {
+        gX_I32 rate = (gX_I32)atoi((const char *)rateHook);
+        if (rate < 0) rate = 0;
+        if (rate > (gX_I32)gX_WEATHER_RAIN_MAX) rate = (gX_I32)gX_WEATHER_RAIN_MAX;
+        weather->rainTarget = rate;
+    }
+    if (windHook && windHook[0])
+        weather->rainWindX = (gX_F32)atof((const char *)windHook);
+    if (windZHook && windZHook[0])
+        weather->rainWindZ = (gX_F32)atof((const char *)windZHook);
+    if (speedHook && speedHook[0])
+    {
+        gX_F32 speed = (gX_F32)atof((const char *)speedHook);
+        if (speed < 0.0f) speed = 0.0f;
+        if (speed > 4.0f) speed = 4.0f;
+        weather->rainFall = 7.0f * speed;
+    }
+    if (weather->rainTarget < 0) weather->rainTarget = 0;
+    if (weather->rainTarget > (gX_I32)gX_WEATHER_RAIN_MAX)
+        weather->rainTarget = (gX_I32)gX_WEATHER_RAIN_MAX;
     return;
 }
 
@@ -168,24 +181,38 @@ static gX_I0 Weather_ApplyFogEnv(gX_RendererGFX_Weather *weather)
     const gX_I8 *countHook = getenv("GX_FOGSPRITE_COUNT");
     const gX_I8 *windHook = getenv("GX_FOGSPRITE_WIND");
     const gX_I8 *opacityHook = getenv("GX_FOGSPRITE_OPACITY");
-    gX_U32 seed = seedHook ? (gX_U32)atoi((const char *)seedHook) : 4242u;
-    gX_I32 count = countHook ? (gX_I32)atoi((const char *)countHook) : 28;
-    gX_F32 wind = windHook ? (gX_F32)atof((const char *)windHook) : 0.25f;
-    gX_F32 opacity = opacityHook ? (gX_F32)atof((const char *)opacityHook) : 0.10f;
-    if (count < 0) count = 0;
-    if (count > (gX_I32)gX_WEATHER_FOGSPRITE_MAX) count = (gX_I32)gX_WEATHER_FOGSPRITE_MAX;
-    if (opacity < 0.0f) opacity = 0.0f;
-    if (opacity > 0.5f) opacity = 0.5f;
-    if (seed != weather->fogSeed)
+    if (seedHook && seedHook[0])
     {
-        weather->fogSeed = seed;
-        weather->fogRng = seed;
-        for (gX_U32 i = 0; i < gX_WEATHER_FOGSPRITE_MAX; i++) Weather_RespawnFog(weather, i, 1, 0.0f, 0.0f);
+        gX_U32 seed = (gX_U32)atoi((const char *)seedHook);
+        if (seed != weather->fogSeed)
+        {
+            weather->fogSeed = seed;
+            weather->fogRng = seed;
+            for (gX_U32 i = 0; i < gX_WEATHER_FOGSPRITE_MAX; i++) Weather_RespawnFog(weather, i, 1, 0.0f, 0.0f);
+        }
     }
-    weather->fogTarget = count;
-    weather->fogWindX = wind;
-    weather->fogWindZ = wind * 0.60f;
-    weather->fogOpacity = opacity;
+    if (countHook && countHook[0])
+    {
+        gX_I32 count = (gX_I32)atoi((const char *)countHook);
+        if (count < 0) count = 0;
+        if (count > (gX_I32)gX_WEATHER_FOGSPRITE_MAX) count = (gX_I32)gX_WEATHER_FOGSPRITE_MAX;
+        weather->fogTarget = count;
+    }
+    if (windHook && windHook[0])
+    {
+        weather->fogWindX = (gX_F32)atof((const char *)windHook);
+        weather->fogWindZ = weather->fogWindX * 0.60f;
+    }
+    if (opacityHook && opacityHook[0])
+    {
+        gX_F32 opacity = (gX_F32)atof((const char *)opacityHook);
+        if (opacity < 0.0f) opacity = 0.0f;
+        if (opacity > 0.5f) opacity = 0.5f;
+        weather->fogOpacity = opacity;
+    }
+    if (weather->fogTarget < 0) weather->fogTarget = 0;
+    if (weather->fogTarget > (gX_I32)gX_WEATHER_FOGSPRITE_MAX)
+        weather->fogTarget = (gX_I32)gX_WEATHER_FOGSPRITE_MAX;
     return;
 }
 
@@ -206,6 +233,7 @@ static gX_F32 Weather_ProfileValue(const gX_I8 *hook, gX_F32 fallback,
 }
 
 //opencode: read the deterministic snowfall fixture hooks.
+//[ai: idea=GX-I248, reason="snow env hooks override only when present; counts clamp before simulation"]
 static gX_I0 Weather_ApplyEnv(gX_RendererGFX_Weather *weather)
 {
     const gX_I8 *seedHook = getenv("GX_SNOWFALL_SEED");
@@ -217,34 +245,50 @@ static gX_I0 Weather_ApplyEnv(gX_RendererGFX_Weather *weather)
     const gX_I8 *turbulenceHook = getenv("GX_SNOWFALL_TURBULENCE");
     const gX_I8 *sizeHook = getenv("GX_SNOWFALL_SIZE");
     const gX_I8 *alphaHook = getenv("GX_SNOWFALL_ALPHA");
-    gX_U32 seed = seedHook ? (gX_U32)atoi((const char *)seedHook) : 1337u;
-    gX_I32 rate = rateHook ? (gX_I32)atoi((const char *)rateHook) : 448;
-    gX_F32 windX = windHook ? (gX_F32)atof((const char *)windHook) : 0.35f;
-    gX_F32 windZ = windZHook ? (gX_F32)atof((const char *)windZHook) : 0.15f;
-    gX_F32 speed = speedHook ? (gX_F32)atof((const char *)speedHook) : 1.0f;
-    gX_F32 gust = Weather_ProfileValue(gustHook, 0.0f, 0.0f, 1.5f);
-    gX_F32 turbulence = Weather_ProfileValue(turbulenceHook, 0.0f, 0.0f, 2.0f);
-    gX_F32 size = Weather_ProfileValue(sizeHook, 1.0f, 0.25f, 2.0f);
-    gX_F32 alpha = Weather_ProfileValue(alphaHook, 1.0f, 0.0f, 1.0f);
-    if (rate < 0) rate = 0;
-    if (rate > (gX_I32)gX_WEATHER_SNOW_MAX) rate = (gX_I32)gX_WEATHER_SNOW_MAX;
-    if (speed < 0.0f) speed = 0.0f;
-    if (speed > 4.0f) speed = 4.0f;
-    if (seed != weather->seed)
+    if (seedHook && seedHook[0])
     {
-        weather->seed = seed;
-        gX_Random32_Seed(&weather->rng, (gX_U64)seed, 0u);
-        weather->timeAccum = 0.0f;
-        for (gX_U32 i = 0; i < gX_WEATHER_SNOW_MAX; i++) Weather_RespawnFlake(weather, i, 1, 0.0f, 0.0f);
+        gX_U32 seed = (gX_U32)atoi((const char *)seedHook);
+        if (seed != weather->seed)
+        {
+            weather->seed = seed;
+            gX_Random32_Seed(&weather->rng, (gX_U64)seed, 0u);
+            weather->timeAccum = 0.0f;
+            for (gX_U32 i = 0; i < gX_WEATHER_SNOW_MAX; i++) Weather_RespawnFlake(weather, i, 1, 0.0f, 0.0f);
+        }
     }
-    weather->targetCount = rate;
-    weather->windX = windX;
-    weather->windZ = windZ;
-    weather->fallSpeed = 0.55f * speed;
-    weather->gustStrength = gust;
-    weather->turbulenceStrength = turbulence;
-    weather->flakeSizeScale = size;
-    weather->flakeAlphaScale = alpha;
+    if (rateHook && rateHook[0])
+    {
+        gX_I32 rate = (gX_I32)atoi((const char *)rateHook);
+        if (rate < 0) rate = 0;
+        if (rate > (gX_I32)gX_WEATHER_SNOW_MAX) rate = (gX_I32)gX_WEATHER_SNOW_MAX;
+        weather->targetCount = rate;
+    }
+    if (windHook && windHook[0])
+        weather->windX = (gX_F32)atof((const char *)windHook);
+    if (windZHook && windZHook[0])
+        weather->windZ = (gX_F32)atof((const char *)windZHook);
+    if (speedHook && speedHook[0])
+    {
+        gX_F32 speed = (gX_F32)atof((const char *)speedHook);
+        if (speed < 0.0f) speed = 0.0f;
+        if (speed > 4.0f) speed = 4.0f;
+        weather->fallSpeed = 0.55f * speed;
+    }
+    if (gustHook && gustHook[0])
+        weather->gustStrength = Weather_ProfileValue(gustHook,
+            weather->gustStrength, 0.0f, 1.5f);
+    if (turbulenceHook && turbulenceHook[0])
+        weather->turbulenceStrength = Weather_ProfileValue(turbulenceHook,
+            weather->turbulenceStrength, 0.0f, 2.0f);
+    if (sizeHook && sizeHook[0])
+        weather->flakeSizeScale = Weather_ProfileValue(sizeHook,
+            weather->flakeSizeScale, 0.25f, 2.0f);
+    if (alphaHook && alphaHook[0])
+        weather->flakeAlphaScale = Weather_ProfileValue(alphaHook,
+            weather->flakeAlphaScale, 0.0f, 1.0f);
+    if (weather->targetCount < 0) weather->targetCount = 0;
+    if (weather->targetCount > gX_WEATHER_SNOW_MAX)
+        weather->targetCount = gX_WEATHER_SNOW_MAX;
     return;
 }
 

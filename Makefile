@@ -1772,6 +1772,7 @@ godray-check:
 #ai: native camera-follow/wrap regression before the existing weather pixel gates.
 .PHONY: weather-follow-check
 weather-follow-check: all
+	python3 -m unittest discover -s scripts -p test_weather_editor_persistence.py
 	python3 scripts/weather_godray_contract_check.py
 	python3 scripts/weather_follow_check.py
 	python3 scripts/weather_vertical_check.py
