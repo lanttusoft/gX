@@ -4,6 +4,8 @@
 # This file is part of gX. See LICENSE.
 
 #ai: extract the real camera-center policy and all three CPU loops; GPU coverage stays separate.
+
+#[ai: idea=GX-I248, reason="weather harness follows current camera render3D field"]
 import argparse
 from pathlib import Path
 import re
@@ -48,7 +50,7 @@ struct gX_RendererGFX {
     gX_RendererGFX_Weather weather;
     struct { gX_I1 ENABLE_SNOWFALL, ENABLE_RAIN, ENABLE_FOGSPRITE; } state;
 };
-struct { struct { gX_F32v3 position, target; } camera3D; } camera;
+struct { struct { gX_F32v3 position, target; } render3D; } camera;
 '''+helpers+'''
 static gX_I0 Sim(gX_RendererGFX *gfx, gX_F32 step)
 {
@@ -73,7 +75,7 @@ int main(void)
     gX_I32 Errors=0, Witnesses=0;
     for (gX_U32 Case=0; Case<5; Case++)
     {
-        camera.camera3D.position=Positions[Case]; camera.camera3D.target=Targets[Case];
+        camera.render3D.position=Positions[Case]; camera.render3D.target=Targets[Case];
         for(gX_U32 Layer=0;Layer<3;Layer++) for(gX_U32 Particle=0;Particle<8;Particle++)
         {
             X[Layer][Particle]=(gX_F32)Particle*.2f;

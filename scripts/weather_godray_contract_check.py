@@ -4,6 +4,8 @@
 # This file is part of gX. See LICENSE.
 
 #ai: explicit source-drift guards, not AST equivalence or a float/GPU certificate.
+
+#[ai: idea=GX-I248, reason="weather contract guards current camera render3D field"]
 import argparse
 from pathlib import Path
 from weather_follow_check import extract, ROOT
@@ -31,21 +33,21 @@ def main():
     require(extract(weather,'Weather_VerticalBand'),[
         'gX_F32 Height = weather->spawnTop - weather->floorY;',
         'if (Height <= 0.0f) Height = 1.0f;',
-        '*Bottom = fmaxf(weather->floorY, camera.camera3D.position.y - Height * 0.5f);',
-        '*Top = fmaxf(weather->floorY + Height, camera.camera3D.position.y + Height * 0.5f);'],'Weather band')
+        '*Bottom = fmaxf(weather->floorY, camera.render3D.position.y - Height * 0.5f);',
+        '*Top = fmaxf(weather->floorY + Height, camera.render3D.position.y + Height * 0.5f);'],'Weather band')
     for name,field in [('Weather_RespawnFlake','posY'),('Weather_RespawnRain','rainPosY')]:
         require(extract(weather,name),[
             'Weather_VerticalBand(weather, &Bottom, &Top);',
             f'if (initial) weather->{field}[index] = Bottom + pickThree * (Top - Bottom);',
             f'else weather->{field}[index] = Top + pickThree * 1.0f;'],'Precipitation spawn')
     require(extract(weather,'Weather_RespawnFog'),[
-        'weather->fogPosY[index] = camera.camera3D.position.y - 1.80f + pickThree * 2.80f;'],'Fog spawn')
+        'weather->fogPosY[index] = camera.render3D.position.y - 1.80f + pickThree * 2.80f;'],'Fog spawn')
     require(extract(weather,'gX_RendererGFX_Weather_Update'),[
-        'gX_F32 centerX = camera.camera3D.position.x;',
-        'gX_F32 centerZ = camera.camera3D.position.z;',
-        'weather->fogPosY[index] = Weather_Wrap(weather->fogPosY[index], camera.camera3D.position.y - 0.40f, 1.40f);'],'Eye anchor')
+        'gX_F32 centerX = camera.render3D.position.x;',
+        'gX_F32 centerZ = camera.render3D.position.z;',
+        'weather->fogPosY[index] = Weather_Wrap(weather->fogPosY[index], camera.render3D.position.y - 0.40f, 1.40f);'],'Eye anchor')
     require(extract(weather,'gX_RendererGFX_Weather_Draw'),[
-        'gX_F32 heightFade = 1.50f - (cy - camera.camera3D.position.y + 2.0f) / 3.0f;',
+        'gX_F32 heightFade = 1.50f - (cy - camera.render3D.position.y + 2.0f) / 3.0f;',
         'if (heightFade > 1.0f) heightFade = 1.0f;',
         'if (heightFade < 0.30f) heightFade = 0.30f;'],'Fog fade')
     require(args.godray.read_text(),[

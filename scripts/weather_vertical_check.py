@@ -4,6 +4,8 @@
 # This file is part of gX. See LICENSE.
 
 #ai: native vertical-follow witnesses with a fixed precipitation floor; no GPU/state substitutes.
+
+#[ai: idea=GX-I248, reason="weather harness follows current camera render3D field"]
 import argparse
 from pathlib import Path
 import subprocess
@@ -40,7 +42,7 @@ struct gX_RendererGFX {
     gX_RendererGFX_Weather weather;
     struct {gX_I1 ENABLE_SNOWFALL,ENABLE_RAIN,ENABLE_FOGSPRITE;} state;
 };
-struct {struct {gX_F32v3 position,target;} camera3D;} camera;
+struct {struct {gX_F32v3 position,target;} render3D;} camera;
 '''+helpers+'''
 static gX_I0 Sim(gX_RendererGFX *gfx,gX_F32 step)
 {
@@ -66,8 +68,8 @@ int main(void)
     gX_I32 Errors=0,Witnesses=0;
     for(gX_U32 Case=0;Case<5;Case++)
     {
-        camera.camera3D.position=(gX_F32v3){0,Heights[Case],0};
-        camera.camera3D.target=(gX_F32v3){0,Heights[Case],-6};
+        camera.render3D.position=(gX_F32v3){0,Heights[Case],0};
+        camera.render3D.target=(gX_F32v3){0,Heights[Case],-6};
         for(gX_U32 Layer=0;Layer<3;Layer++) for(gX_U32 Particle=0;Particle<8;Particle++)
         {
             Y[Layer][Particle]=Case==0?1.5f:Heights[Case-1]+1.0f;
@@ -85,8 +87,8 @@ int main(void)
         }
         if(G.weather.floorY!=0 || G.weather.spawnTop!=6) Errors++;
     }
-    camera.camera3D.position=(gX_F32v3){0,2,0};
-    camera.camera3D.target=(gX_F32v3){0,2,-6};
+    camera.render3D.position=(gX_F32v3){0,2,0};
+    camera.render3D.target=(gX_F32v3){0,2,-6};
     G.weather.fallSpeed=1; G.weather.rainFall=2;
     for(gX_U32 Particle=0;Particle<8;Particle++)
     {
