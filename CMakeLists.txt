@@ -866,6 +866,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         #ai: CLI parsing runs once at startup, never on the frame path.
         src/main_parse.c
         src/renderer/gfx/schema.c
+        #[ai: idea=GX-I246, reason="cold GLB export is Release authoring I/O"]
+        src/renderer/gfx/glb_writer.c
         #ai: physics demo cold paths — sandbox/ragdoll/EM/element code is not
         #   frame-critical math (the shared world module in src/physics/physics.c
         #   stays O3); this keeps the Release lean gate honest.

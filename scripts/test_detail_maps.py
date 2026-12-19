@@ -456,6 +456,22 @@ int main(void)
                       "max_65535.glb", "max_65536.glb"):
             self.assertIn(token, gate)
 
+    #[ai: idea=GX-I246, reason="pin Release-only -Os size tier for GLB export"]
+    def test_glb_writer_release_size_tier(self):
+        cmake = (ROOT / "CMakeLists.txt").read_text()
+        start = cmake.index("src/scene/battle_runtime.c src/gui/style.c")
+        os_end = cmake.index(
+            'COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")', start)
+        os_block = cmake[start:os_end]
+        self.assertEqual(
+            os_block.count("src/renderer/gfx/glb_writer.c"), 1)
+        self.assertEqual(cmake.count("src/renderer/gfx/glb_writer.c"), 2)
+        oz_start = cmake.index(
+            "src/scene/physics.c src/physics/ragdoll.c", os_end)
+        oz_block = cmake[oz_start:cmake.index(
+            'COMPILE_OPTIONS "$<$<CONFIG:Release>:-Oz>")', oz_start)]
+        self.assertNotIn("src/renderer/gfx/glb_writer.c", oz_block)
+
     def test_draw_injection_is_local_and_surface_reaches_multi_material_obj(self):
         draw = self.model_c[self.model_c.index(
             "gX_I1 gX_RendererGFX_Model_Draw"):]
