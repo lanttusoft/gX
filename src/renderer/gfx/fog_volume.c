@@ -200,6 +200,7 @@ gX_I0 gX_RendererGFX_FogVolume_UpdateCascadeCopies(gX_RendererGFX *gfx)
     }
 }
 
+//[ai: idea=GX-I247, reason="fit atlas to caps and publish only a complete initialized resource"]
 //opencode: point-shadow atlas refresh — plain-2D tile copies of the point
 //   array layers for shadow-casting dense lights (the fog gen program
 //   cannot declare sampler2DArray — M3.1 poison — so layers are blitted
@@ -216,6 +217,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
     gX_I32 failHeap;
     gX_I32 failFace = -1;
     gX_U32 p;
+    gX_U32 tileSize;
     gX_U64 frame = maindata.frameCount;
     if (!gX_RendererGFX_Feature_VolumeFogEnabled(gfx)) return;
     hook = getenv("GX_T_FOGPTSHADOW");
@@ -252,39 +254,154 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
     if (!gfx->state.ENABLE_POINT_SHADOWS) return;
     if (gfx->common.pointShadowPlaceholder) return;
     if (gfx->common.pointShadowArray == 0) return;
-    p = (gX_U32)gX_GFX_POINT_SHADOW_ARRAY_SIZE;
+    p = (gX_U32)gfx->common.pointShadowSize;
+    if (!gfx->common.pointShadowInited || p == 0) return;
     if (!gfx->fogVolume.ptShadowInited)
     {
-        gX_U32 w = 6u * (gX_U32)GX_FOGVOL_MAX_PT_SHADOW * p;
-        gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "fog_ptshadow_atlas");
-        gX_RHI_Tex_Storage2D(tex, gX_RHI_TEXTURE_2D, 1, gX_RHI_DEPTH_COMPONENT24,
-            (gX_I32)w, (gX_I32)p);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_BORDER);
-        gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_BORDER);
+        static gX_I1 capacityWarned = 0;
+        static gX_I1 rejectLogged = 0;
+        const gX_RHI_Caps *caps = gX_RHI_GetCaps();
+        gX_U32 maxTex = 0;
+        gX_U32 tile;
+        gX_U32 w;
+        gX_U32 tex = 0;
+        gX_U32 atlasFbo = 0;
+        gX_U32 srcFbo = 0;
+        gX_RHI_FBO prevDraw = 0;
+        gX_RHI_FBO prevRead = 0;
+        gX_I32 fboFailStage = 0;
+        gX_I1 storageFail = 0;
+        gX_I1 incompleteFail = 0;
+        gX_I1 ok = 1;
+        const gX_I8 *reason = NULL;
+        if (caps && caps->maxTextureSize > 0)
+            maxTex = (gX_U32)caps->maxTextureSize;
+#ifndef GX_LEAN_RELEASE
         {
-            gX_F32 borderC[] = {1.0f, 1.0f, 1.0f, 1.0f};
-            gX_RHI_Tex_Paramfv(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_BORDER_COLOR, borderC);
+            const gX_I8 *capHook = getenv("GX_T_FOG_PT_ATLAS_MAX_TEX");
+            if (capHook && capHook[0]) {
+                gX_U32 value = (gX_U32)strtoul((const char *)capHook, NULL, 10);
+                if (maxTex > 0 && value > 0 && value < maxTex)
+                    maxTex = value;
+            }
         }
         {
-            gX_U32 fbo = 0;
-            gX_RHI_FBO_Gen(1, &fbo);
-            gX_RHI_BindFBO(fbo);
+            static gX_I1 storageUsed = 0;
+            static gX_I1 fboUsed = 0;
+            static gX_I1 incompleteUsed = 0;
+            const gX_I8 *h = getenv("GX_T_FOG_PT_ATLAS_STORAGE_FAIL_ONCE");
+            if (!storageUsed && h && h[0] && h[0] != '0') {
+                storageUsed = 1;
+                storageFail = 1;
+            }
+            h = getenv("GX_T_FOG_PT_ATLAS_FBO_FAIL_ONCE");
+            if (!fboUsed && h && h[0] && h[0] != '0') {
+                fboUsed = 1;
+                fboFailStage = atoi((const char *)h);
+            }
+            h = getenv("GX_T_FOG_PT_ATLAS_INCOMPLETE_FAIL_ONCE");
+            if (!incompleteUsed && h && h[0] && h[0] != '0') {
+                incompleteUsed = 1;
+                incompleteFail = 1;
+            }
+        }
+#endif
+        tile = maxTex / (6u * (gX_U32)GX_FOGVOL_MAX_PT_SHADOW);
+        if (tile > p) tile = p;
+        if (tile == 0) {
+            if (!capacityWarned) {
+                capacityWarned = 1;
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "PTSHADOW: atlas init rejected reason=capacity src=%u max=%u tile=0",
+                    p, maxTex);
+            }
+            return;
+        }
+        w = 6u * (gX_U32)GX_FOGVOL_MAX_PT_SHADOW * tile;
+        if (storageFail) {
+            ok = 0;
+            reason = (const gX_I8 *)"storage";
+        }
+        if (ok) {
+            tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D, "fog_ptshadow_atlas");
+            if (tex == 0) {
+                ok = 0;
+                reason = (const gX_I8 *)"texture";
+            }
+        }
+        if (ok && gX_RHI_Tex_Storage2D(tex, gX_RHI_TEXTURE_2D, 1,
+                gX_RHI_DEPTH_COMPONENT24, (gX_I32)w, (gX_I32)tile) != 0) {
+            ok = 0;
+            reason = (const gX_I8 *)"storage";
+        }
+        if (ok) {
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MIN_FILTER, gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_MAG_FILTER, gX_RHI_NEAREST);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_S, gX_RHI_CLAMP_TO_BORDER);
+            gX_RHI_Tex_Param(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_WRAP_T, gX_RHI_CLAMP_TO_BORDER);
+            {
+                gX_F32 borderC[] = {1.0f, 1.0f, 1.0f, 1.0f};
+                gX_RHI_Tex_Paramfv(tex, gX_RHI_TEXTURE_2D, gX_RHI_TEXTURE_BORDER_COLOR, borderC);
+            }
+        }
+        if (ok && (fboFailStage == 1
+                || gX_RHI_FBO_Gen(1, &atlasFbo) != 0 || atlasFbo == 0)) {
+            ok = 0;
+            reason = (const gX_I8 *)"fbo";
+        }
+        if (ok) {
+            prevDraw = gX_RHI_GetDrawFBOResolved();
+            prevRead = gX_RHI_GetReadFBOResolved();
+            gX_RHI_BindFBO(atlasFbo);
+            while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
             gX_RHI_FBO_AttachTexture(tex, gX_RHI_DEPTH_ATTACHMENT, gX_RHI_TEXTURE_2D);
-            gfx->fogVolume.ptShadowAtlasFbo = fbo;
+            if (incompleteFail || !gX_RHI_FBO_IsComplete()
+                || gX_RHI_GetError() != gX_RHI_NO_ERROR) {
+                ok = 0;
+                reason = (const gX_I8 *)"incomplete";
+            }
         }
-        gX_RHI_FBO_Gen(1, &gfx->fogVolume.ptShadowSrcFbo);
+        if (ok && (fboFailStage == 2
+                || gX_RHI_FBO_Gen(1, &srcFbo) != 0 || srcFbo == 0)) {
+            ok = 0;
+            reason = (const gX_I8 *)"fbo";
+        }
+        if (!ok) {
+            if (atlasFbo > 0) {
+                gX_RHI_BindDrawFBO(prevDraw);
+                gX_RHI_BindReadFBO(prevRead);
+                gX_RHI_FBO_Delete(atlasFbo);
+            }
+            if (srcFbo > 0) gX_RHI_FBO_Delete(srcFbo);
+            if (tex > 0) gX_RHI_Tex_Delete(tex);
+            gfx->fogVolume.ptShadowAtlasTex = 0;
+            gfx->fogVolume.ptShadowAtlasFbo = 0;
+            gfx->fogVolume.ptShadowSrcFbo = 0;
+            gfx->fogVolume.ptShadowAtlasTile = 0;
+            gfx->fogVolume.ptShadowInited = 0;
+            if (!rejectLogged) {
+                rejectLogged = 1;
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "PTSHADOW: atlas init rejected reason=%s src=%u max=%u tile=%u",
+                    reason ? (const char *)reason : "?",
+                    p, maxTex, tile);
+            }
+            return;
+        }
         gfx->fogVolume.ptShadowAtlasTex = tex;
+        gfx->fogVolume.ptShadowAtlasFbo = atlasFbo;
+        gfx->fogVolume.ptShadowSrcFbo = srcFbo;
+        gfx->fogVolume.ptShadowAtlasTile = tile;
         gfx->fogVolume.ptShadowInited = 1;
+        rejectLogged = 0;
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "PTSHADOW: atlas init src=%u max=%u tile=%u size=%ux%u",
+            p, maxTex, tile, w, tile);
     }
     //ai: GX-I174 — do not publish any tile into an incomplete atlas.
     gX_RHI_BindFBO(gfx->fogVolume.ptShadowAtlasFbo);
-    if (!gX_RHI_FBO_IsComplete()) {
-        gX_TraceLog_GFX(gX_LOG_WARNING,
-            "PTSHADOW: atlas FBO incomplete; fog stays lit");
-        return;
-    }
+    tileSize = gfx->fogVolume.ptShadowAtlasTile;
+    if (tileSize == 0) return;
     slots = 0;
     n = 0;
     if (gfx->fogVolume.enablePointLights)
@@ -329,7 +446,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
         for (gX_I32 f = 0; f < 6; f++)
         {
             if (failFace == f) { copied = 0; break; }
-            gX_U32 dx = (gX_U32)((slot * 6 + f)) * p;
+            gX_U32 dx = (gX_U32)(slot * 6 + f) * tileSize;
             gX_RHI_BindFBO(gfx->fogVolume.ptShadowSrcFbo);
             while (gX_RHI_GetError() != gX_RHI_NO_ERROR) {}
             //ai: GX-I133 F02 — a rejected face attachment must invalidate the
@@ -353,7 +470,7 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
             }
             if (!gX_RHI_FBO_IsComplete()) { copied = 0; break; }
             gX_RHI_Blit(gfx->fogVolume.ptShadowSrcFbo, gfx->fogVolume.ptShadowAtlasFbo,
-                0, 0, p, p, dx, 0, p, p,
+                0, 0, p, p, dx, 0, tileSize, tileSize,
                 gX_RHI_DEPTH_BUFFER_BIT, gX_RHI_NEAREST);
             if (gX_RHI_GetError() != 0) { copied = 0; break; }
         }
@@ -382,8 +499,8 @@ static gX_I0 FogVolume_UpdatePointShadowCopies(gX_RendererGFX *gfx)
         if (!logged && published > 0)
         {
             logged = 1;
-            gX_TraceLog_GFX(gX_LOG_NOTICE, "PTSHADOW: atlas=%u slots=%d",
-                gfx->fogVolume.ptShadowAtlasTex, published);
+            gX_TraceLog_GFX(gX_LOG_NOTICE, "PTSHADOW: atlas=%u tile=%u slots=%d",
+                gfx->fogVolume.ptShadowAtlasTex, tileSize, published);
         }
     }
     return;
@@ -537,7 +654,7 @@ static gX_I0 FogVolume_UploadPoints(gX_RendererGFX *gfx)
             GX_FOGVOL_MAX_POINT_LIGHTS, gfx->fogVolume.ptShadowTiles);
     if (gfx->fogVolume.genPointShadowTileWLoc >= 0)
         gX_RHI_Uniform_Float(gfx->fogVolume.genPointShadowTileWLoc,
-            (gX_F32)gX_GFX_POINT_SHADOW_ARRAY_SIZE / (gX_F32)(6 * GX_FOGVOL_MAX_PT_SHADOW * gX_GFX_POINT_SHADOW_ARRAY_SIZE));
+            1.0f / (gX_F32)(6 * GX_FOGVOL_MAX_PT_SHADOW));
     if (gfx->fogVolume.genPointShadowBiasLoc >= 0)
         gX_RHI_Uniform_Float(gfx->fogVolume.genPointShadowBiasLoc, gfx->state.pointShadowBias);
     if (gfx->fogVolume.genPointShadowAtlasLoc >= 0 && gfx->fogVolume.ptShadowAtlasTex > 0)

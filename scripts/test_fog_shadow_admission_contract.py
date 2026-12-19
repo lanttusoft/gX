@@ -57,6 +57,62 @@ class FogShadowAdmissionTests(unittest.TestCase):
         self.assertIn("uniform float csmValidFar", shader)
         self.assertIn("if (t > csmValidFar) return 1.0;", shader)
 
+    #[ai: idea=GX-I247, reason="pin fitted atlas capacity, transactional init and half-texel inset"]
+    def test_point_atlas_size_transaction_and_texel_contract(self):
+        source = (ROOT / "src/renderer/gfx/fog_volume.c").read_text()
+        header = (ROOT / "src/renderer/gfx/fog_volume.h").read_text()
+        shader = (ROOT / "resources/shader/gfx_fog_vol_gen.frag").read_text()
+        gate = (ROOT / "scripts/fog_shadow_admission_check.py").read_text()
+        body = source[
+            source.index("static gX_I0 FogVolume_UpdatePointShadowCopies"):
+            source.index("gX_I0 gX_RendererGFX_FogVolume_TraceShadowAdmission")]
+        self.assertIn("ptShadowAtlasTile;", header)
+        self.assertNotIn("gX_GFX_POINT_SHADOW_ARRAY_SIZE", source)
+        for token in (
+            "const gX_RHI_Caps *caps = gX_RHI_GetCaps();",
+            "caps->maxTextureSize > 0",
+            "GX_T_FOG_PT_ATLAS_MAX_TEX",
+            "GX_T_FOG_PT_ATLAS_STORAGE_FAIL_ONCE",
+            "GX_T_FOG_PT_ATLAS_FBO_FAIL_ONCE",
+            "GX_T_FOG_PT_ATLAS_INCOMPLETE_FAIL_ONCE",
+            "p = (gX_U32)gfx->common.pointShadowSize;",
+            "tile = maxTex / (6u * (gX_U32)GX_FOGVOL_MAX_PT_SHADOW);",
+            "if (tile > p) tile = p;",
+            "tileSize = gfx->fogVolume.ptShadowAtlasTile;",
+            "gX_U32 dx = (gX_U32)(slot * 6 + f) * tileSize;",
+            "0, 0, p, p, dx, 0, tileSize, tileSize,",
+            "gX_RHI_Tex_Delete(tex);",
+            "gX_RHI_FBO_Delete(atlasFbo);",
+            "gX_RHI_FBO_Delete(srcFbo);",
+            "gfx->fogVolume.ptShadowAtlasTile = 0;",
+            "gfx->fogVolume.ptShadowInited = 0;",
+        ):
+            self.assertIn(token, body)
+        self.assertIn("1.0f / (gX_F32)(6 * GX_FOGVOL_MAX_PT_SHADOW)",
+                      source)
+        self.assertLess(
+            body.index("gX_RHI_FBO_IsComplete()"),
+            body.index("ptShadowInited = 1;"))
+        self.assertEqual(body.count("ptShadowInited = 1;"), 1)
+        for token in (
+            "float tilePx = float(textureSize(fogPointShadowAtlas, 0).y);",
+            "float inset = 0.5 / max(tilePx, 1.0);",
+            "uv = clamp(uv, vec2(inset), vec2(1.0 - inset));",
+        ):
+            self.assertIn(token, shader)
+        for token in (
+            "def atlas_init",
+            "def require_atlas_retry",
+            "GX_T_FOG_PT_ATLAS_MAX_TEX",
+            "GX_T_FOG_PT_ATLAS_STORAGE_FAIL_ONCE",
+            "GX_T_FOG_PT_ATLAS_FBO_FAIL_ONCE",
+            "GX_T_FOG_PT_ATLAS_INCOMPLETE_FAIL_ONCE",
+            "PTSHADOW: atlas init rejected reason=",
+            "point cap23 fallback",
+            "point init retry",
+        ):
+            self.assertIn(token, gate)
+
     def test_fixtures_isolate_shadow_sources(self):
         csm = check.fixture(cascades=2)
         self.assertTrue(csm["state"]["ENABLE_VOLUME_FOG"])

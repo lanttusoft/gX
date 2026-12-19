@@ -41,6 +41,12 @@ TRACE_RE = re.compile(
     r"FOG_SHADOW: frame=(\d+) csm=(-?\d+) source=(-?\d+) "
     r"requested=(-?\d+) valid_far=([-\d.]+) tiles=(\d+) "
     r"tile0=\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)")
+ATLAS_RE = re.compile(
+    r"PTSHADOW: atlas init src=(\d+) max=(\d+) tile=(\d+) "
+    r"size=(\d+)x(\d+)")
+ATLAS_REJECT_RE = re.compile(
+    r"PTSHADOW: atlas init rejected reason=([a-z]+) src=(\d+) "
+    r"max=(\d+) tile=(\d+)")
 
 
 def fixture(point=False, shadows=True, cascades=2):
@@ -172,6 +178,51 @@ def require_admission(label, log, **expected):
     return fields
 
 
+#[ai: idea=GX-I247, reason="atlas fit and transactional init witnesses"]
+def atlas_init(log):
+    matches = ATLAS_RE.findall(log or "")
+    if not matches:
+        raise RuntimeError("no PTSHADOW atlas init trace")
+    src, max_texture, tile, width, height = (
+        int(value) for value in matches[-1])
+    if max_texture <= 0 or tile <= 0:
+        raise RuntimeError(
+            f"invalid point atlas tx extent src={src} max={max_texture} "
+            f"tile={tile}")
+    if width != 6 * 4 * tile or height != tile:
+        raise RuntimeError(
+            f"point atlas size {width}x{height} does not match tile {tile}")
+    if width > max_texture or height > max_texture:
+        raise RuntimeError(
+            f"point atlas {width}x{height} exceeds maxTextureSize "
+            f"{max_texture}")
+    expected = min(src, max_texture // 24)
+    if tile != expected:
+        raise RuntimeError(
+            f"point atlas tile {tile} != fitted {expected} "
+            f"(src={src}, max={max_texture})")
+    return {
+        "src": src,
+        "max_texture": max_texture,
+        "tile": tile,
+        "width": width,
+        "height": height,
+    }
+
+
+def require_atlas_retry(label, log, reason):
+    match = ATLAS_REJECT_RE.search(log or "")
+    if not match:
+        raise RuntimeError(f"{label}: no PTSHADOW atlas init rejection trace")
+    if match.group(1) != reason:
+        raise RuntimeError(
+            f"{label}: rejected reason={match.group(1)} expected {reason}")
+    init_at = (log or "").find("PTSHADOW: atlas init src=")
+    if init_at < 0 or match.start() >= init_at:
+        raise RuntimeError(f"{label}: rejection did not precede successful init")
+    return atlas_init(log)
+
+
 def checks(out, binary):
     global BIN
     BIN = binary
@@ -247,9 +298,57 @@ def checks(out, binary):
     point_on, point_on_log = capture(run, "point_on", fixture(point=True))
     require_admission("point on", point_on_log, tiles=1, requested=2,
                       tile_far=30.0, tile_layer=0.0, tile_has=1.0)
+    default_atlas = atlas_init(point_on_log)
     point_off_image, point_off_log = capture(run, "point_off", point_off())
     require_admission("point off", point_off_log, tiles=0)
     require_difference("point shadows", point_on, point_off_image)
+    point_fog_off, point_fog_off_log = capture(
+        run, "point_fog_off", fixture(point=True),
+        {"GX_T_FOGPTSHADOW": "0"})
+    require_admission("point fog off", point_fog_off_log, tiles=0)
+
+    point_cap, point_cap_log = capture(
+        run, "point_cap8192", fixture(point=True),
+        {"GX_T_FOG_PT_ATLAS_MAX_TEX": "8192"})
+    require_admission("point cap8192", point_cap_log, tiles=1, requested=2,
+                      tile_far=30.0, tile_layer=0.0, tile_has=1.0)
+    cap_atlas = atlas_init(point_cap_log)
+    if cap_atlas["max_texture"] > 8192:
+        raise RuntimeError(
+            f"point cap8192: maxTextureSize {cap_atlas['max_texture']} "
+            "did not fit 8192")
+    if default_atlas["max_texture"] >= 12288 and cap_atlas["tile"] != 341:
+        raise RuntimeError(
+            f"point cap8192: tile {cap_atlas['tile']} != 341 "
+            f"(default max={default_atlas['max_texture']})")
+    require_difference("point cap8192", point_cap, point_off_image)
+
+    point_cap_fail, point_cap_fail_log = capture(
+        run, "point_cap23", fixture(point=True),
+        {"GX_T_FOG_PT_ATLAS_MAX_TEX": "23"})
+    require_admission("point cap23 fallback", point_cap_fail_log, tiles=0)
+    if "PTSHADOW: atlas init rejected reason=capacity" not in \
+            point_cap_fail_log:
+        raise RuntimeError("point cap23: capacity rejection trace missing")
+    if "PTSHADOW: atlas init src=" in point_cap_fail_log:
+        raise RuntimeError("point cap23: atlas initialized above texture cap")
+    require_match("point cap23 fallback", point_cap_fail, point_fog_off)
+
+    retry_arms = (
+        ("storage", "GX_T_FOG_PT_ATLAS_STORAGE_FAIL_ONCE", "1", "storage"),
+        ("fbo_atlas", "GX_T_FOG_PT_ATLAS_FBO_FAIL_ONCE", "1", "fbo"),
+        ("fbo_source", "GX_T_FOG_PT_ATLAS_FBO_FAIL_ONCE", "2", "fbo"),
+        ("incomplete", "GX_T_FOG_PT_ATLAS_INCOMPLETE_FAIL_ONCE", "1",
+         "incomplete"),
+    )
+    for tag, hook, value, reason in retry_arms:
+        retry_image, retry_log = capture(
+            run, f"point_init_{tag}", fixture(point=True), {hook: value})
+        require_admission(
+            f"point init retry {tag}", retry_log, tiles=1, requested=2,
+            tile_far=30.0, tile_layer=0.0, tile_has=1.0)
+        require_atlas_retry(f"point init retry {tag}", retry_log, reason)
+        require_match(f"point init retry {tag}", retry_image, point_on)
 
     point_skip, point_skip_log = capture(
         run, "point_skip", fixture(point=True),

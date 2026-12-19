@@ -191,6 +191,7 @@ must not select retained tail records.
 `standard.frag::main` owns the clustered and direct iteration branches.
 A grid optimization must not become the authority for which lights exist.
 
+<!-- [ai: idea=GX-I247] point-atlas capacity and transactional admission update -->
 ### 6.3 Shadow publication requires accepted coverage
 
 **Rule.** Publish only the sun/CSM layers and complete point-light face sets
@@ -198,13 +199,14 @@ actually produced. Point slots must fit both the engine limit and the
 hardware layer budget divided by six. Never alias an excess slot onto
 another light. Missing coverage is lit, not a retained shadow.
 
-**Implemented for source admission; fog atlas admission is partial.**
+**Implemented for source admission and fog point-atlas admission.**
 `light.c::gX_RendererGFX_PointShadow_CacheLimits` and
 `gX_RendererGFX_PointShadow_InitArray` own capacity and promotion.
 `draw.c::gX_RendererGFX_Draw_Shadow`, `gX_RendererGFX_PointShadow_Draw`
 and `gX_RendererGFX_Shadow_GetSun` own production and selection.
-`fog_volume.c::FogVolume_UpdatePointShadowCopies` must independently
-accept the copies used by the fog march.
+`fog_volume.c::FogVolume_UpdatePointShadowCopies` independently validates
+admitted current copies, fits the atlas tile to `maxTextureSize`, and
+initializes texture/FBO state transactionally before publishing tiles.
 
 ### 6.4 Reflection priority belongs to the receiver
 
@@ -259,13 +261,6 @@ Source-visible gaps at the review revision, not a complete audit queue:
 - **Shader watch coverage:** `src/common/shader_compiler.c::gX_Shader_Compiler_Watch_Ex`
   scans at most four direct includes and stops its stage loop at a null path.
   This can miss dependencies, including those of fragment-only programs.
-- **Fog point atlas:** `fog_volume.c::FogVolume_UpdatePointShadowCopies`
-  allocates a fixed 12,288 × 512 D24 atlas and latches `ptShadowInited` before
-  completeness is checked; a failed or incomplete initialization suppresses
-  publication but is not retried into a clean state. Texture-size admission
-  remains absent, and
-  [`gfx_fog_vol_gen.frag::fogPointVis`](../resources/shader/gfx_fog_vol_gen.frag)
-  maps face-edge UVs without a per-face half-texel inset.
 - **Animation capacity:** `glb_loader.c::gX_RendererGFX_GLB_Extract` limits
   imported clips to `GX_GLB_MAX_ANIMS` (16) and channels to eight per clip.
   Accessor-aware decoding does not itself prevent silent loss above those bounds.

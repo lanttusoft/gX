@@ -59,10 +59,11 @@ uniform vec4 fogPointAtten[8];
 //   cosHalf rides fogPointAtten.w (unused by the distance formula). Points
 //   upload outer -2.0 (sentinel: real cosines never go below -1).
 uniform vec4 fogSpotDir[8];
-//opencode: point-light shadows in the march — plain-2D atlas of 512px tiles
-//   (slot*6+face), blitted per frame from the point array (M3.1: no
-//   sampler2DArray in this program). Tile = (tileU0, farPlane, layerBase,
-//   hasShadow); beyond-far samples skip the test (depths invalid past far).
+//opencode: point-light shadows in the march — plain-2D atlas (slot*6+face)
+//   blitted per frame from the point array (M3.1: no sampler2DArray in
+//   this program). Tile = (tileU0, farPlane, layerBase, hasShadow); the
+//   atlas tile size is fitted to maxTextureSize and face UVs are inset by
+//   half a texel to avoid sampling the neighboring face.
 uniform sampler2D fogPointShadowAtlas;
 uniform vec4 fogPointShadowTile[8];
 uniform float fogPointShadowTileW = 0.0416667;
@@ -123,6 +124,7 @@ float shadowAtWorld(vec3 wp, float t) {
     return csmTest(wp, layer0Mat, sunShadowMap);
 }
 
+//[ai: idea=GX-I247, reason="half-texel per-face inset prevents neighbor-face sampling"]
 //opencode: point-light visibility from the plain-2D shadow atlas (face math
 //   mirrors gX_PointShadow_PCF, single hard tap like csmTest above).
 float fogPointVis(vec3 lightToFrag, float farPlane, float tileU0) {
@@ -143,6 +145,9 @@ float fogPointVis(vec3 lightToFrag, float farPlane, float tileU0) {
         uv = vec2((dir.z >= 0.0) ? dir.x : -dir.x, -dir.y) / a.z;
     }
     uv = uv * 0.5 + 0.5;
+    float tilePx = float(textureSize(fogPointShadowAtlas, 0).y);
+    float inset = 0.5 / max(tilePx, 1.0);
+    uv = clamp(uv, vec2(inset), vec2(1.0 - inset));
     vec2 auv = vec2(tileU0 + (face + uv.x) * fogPointShadowTileW, uv.y);
     float stored = texture(fogPointShadowAtlas, auv).r;
     return (currentDepth - fogPointShadowBias > stored * farPlane) ? 0.0 : 1.0;
