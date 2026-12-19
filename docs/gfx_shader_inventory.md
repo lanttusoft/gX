@@ -172,7 +172,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `sky_new.frag` | gfx | fragment | 330 | physically-based procedural sky with Rayleigh/Mie scattering, altitude, turbidity | — | gates.toml, scripts/test_fog_lut_contract.py, scripts/test_rhi_boundary_contract.py |
 | `standard.frag` | gfx | fragment | 330 | primary fragment shader - full PBR lighting body ported from gfx.frag | common/fog.glsl, common/shadow.glsl | gates.toml, scripts/bake_lightmap.py, scripts/compute_feature_check.py |
 | `standard.vert` | gfx | vertex | 330 | primary vertex shader - replaces gfx.vert, all uniforms as plain for raylib compat | — | gates.toml, scripts/gfx_obvious_audit.py, scripts/gfx_shader_reload_check.py |
-| `vhs.frag` | analog | fragment | 330 | VHS combined shader - includes tape, machine, and format effect components | vhs_tape.frag, vhs_machine.frag, vhs_format.frag | src/common/shader_compiler.c, src/renderer/analog.c, src/renderer/analog.h |
+| `vhs.frag` | analog | fragment | 330 | VHS combined shader - includes tape, machine, and format effect components | vhs_tape.frag, vhs_machine.frag, vhs_format.frag | src/renderer/analog.c, src/renderer/analog.h, src/renderer/analog/vhs/vhs.h |
 | `vhs_format.frag` | analog | fragment (include) | — | VHS format effects - color encoding, bleed, Hi-Fi audio interference | — | include:vhs.frag |
 | `vhs_machine.frag` | analog | fragment (include) | — | VHS machine (VCR deck) effects - head wear, motor noise, dirty heads, playback speed | — | include:vhs.frag |
 | `vhs_tape.frag` | analog | fragment (include) | — | VHS tape effects - dropouts, tracking, generation loss, recording mode, tape type | — | include:vhs.frag |
