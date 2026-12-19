@@ -26,7 +26,7 @@ Texture unit budget: units ≤ 31 (`src/renderer/gfx/constants.h`).
 | `diffuse.frag` | core | fragment | 330 | from vertex shader | — | src/resource/loaddefaults.c |
 | `diffuse.vert` | core | vertex | 330 | from vertex data | — | src/resource/loaddefaults.c |
 | `fractal.frag` | legacy/raymarch | fragment | 330 | modified from bg.frag | fractal_math.glsl | src/renderer/fractal.c |
-| `fractal_math.glsl` | legacy/raymarch | include | — | Double-double (DD48) emulated precision library for fractal rendering | — | include:fractal.frag |
+| `fractal_math.glsl` | legacy/raymarch | include | — | Double-double (DD48) emulated precision library for fractal rendering | — | src/main_tests.c, include:fractal.frag |
 | `generate.frag` | gfx | fragment | 330 | procedural pattern generator - plasma, gradient, checker, noise modes | — | src/renderer/generate.c |
 | `geo_demo.frag` | core | fragment | 330 | geometry shader demo - fragment shader | — | src/renderer/gfx/update.c |
 | `geo_demo.geom` | core | geometry | 330 | geometry shader demo — "explode" effect | — | scripts/shader_uniform_validator.py, src/renderer/gfx/update.c |
