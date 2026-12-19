@@ -169,6 +169,70 @@ int main(void) {
                       "symlink glTF image escape", "confinement_lexical"):
             self.assertIn(token, gate)
 
+    #ai: GX-I243 — confinement rejects truncation and canonicalization errors.
+    def test_gltf_confinement_fails_closed(self):
+        loader = self.glb_loader
+        self.assertIn("#include <errno.h>", loader)
+        for token in (
+                "rootLength < 0 || (size_t)rootLength >= sizeof(root)",
+                "GLTF_CONFINEMENT: model path too long",
+                "GLTF_CONFINEMENT: cannot resolve model directory",
+                "joinedLength < 0 || (size_t)joinedLength >= sizeof(joined)",
+                "GLTF_CONFINEMENT: %s uri='%s' path too long",
+                "errno = 0;",
+                "errno == ENOENT || errno == ENOTDIR",
+                "GLTF_CONFINEMENT: cannot resolve %s uri='%s'",
+                "— failing closed"):
+            self.assertIn(token, loader)
+        root_fail = loader.index(
+            "gX_Platform_RealPath(root, rootReal, sizeof(rootReal))")
+        root_block = loader[root_fail:loader.index("gX_I1 safe = 1", root_fail)]
+        self.assertIn("return 0;", root_block)
+        self.assertNotIn("return 1;", root_block)
+        sidecar_fail = loader.index(
+            "gX_Platform_RealPath(joined, real, sizeof(real))")
+        sidecar_block = loader[
+            sidecar_fail:loader.index("glb_path_within_root(real", sidecar_fail)]
+        self.assertIn("if (errno == ENOENT || errno == ENOTDIR)", sidecar_block)
+        self.assertIn("continue;", sidecar_block)
+        self.assertIn("safe = 0;", sidecar_block)
+
+    #ai: GX-I243 — helper boundary handles root and trailing-separator cases.
+    def test_gltf_path_root_boundary_helper(self):
+        source = self.glb_loader
+        start = source.index("static gX_I1 glb_path_within_root")
+        end = source.index("\n}\n", start) + 3
+        harness = r"""
+#include <assert.h>
+#include <string.h>
+typedef char gX_I8;
+typedef signed char gX_I1;
+""" + source[start:end] + r"""
+int main(void) {
+    assert(glb_path_within_root("/tmp/a/model.png", "/tmp/a"));
+    assert(glb_path_within_root("/tmp/a", "/tmp/a"));
+    assert(!glb_path_within_root("/tmp/ab/model.png", "/tmp/a"));
+    assert(glb_path_within_root("/etc/file", "/"));
+    assert(glb_path_within_root("C:\\work\\file.png", "C:\\work"));
+    assert(glb_path_within_root("C:\\work\\file.png", "C:\\"));
+    assert(!glb_path_within_root("C:\\workshop\\file.png", "C:\\work"));
+    assert(!glb_path_within_root(NULL, "/tmp"));
+    assert(!glb_path_within_root("/tmp/a", ""));
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="gltf_root_",
+                                         dir="/tmp/opencode") as folder:
+            binary = Path(folder) / "gltf_root"
+            result = subprocess.run(
+                ["cc", "-std=c99", "-O2", "-x", "c", "-", "-o", str(binary)],
+                input=harness, text=True, capture_output=True, check=False)
+            if result.returncode != 0:
+                self.fail(result.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True,
+                                 check=False)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_glb_map_scale_metadata_is_dynamic(self):
         for token in ("gX_RendererGFX_GLB_Material *materials;",
                       "gX_RendererGFX_GLB_Node *nodes;",

@@ -37,6 +37,7 @@
 //   NOTE: CGLTF_IMPLEMENTATION is NOT defined here — raylib's rmodels.c defines it
 //   and implementation symbols are linked from libraylib.a.
 //   D15: header vendored into src/external/ (also works for the GLFW build).
+#include <errno.h>
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -76,11 +77,15 @@ static gX_I1 glb_image_uri_lexically_safe(const gX_I8 *uri)
     return 1;
 }
 
+//ai: GX-I243 — sidecar confinement fails closed on truncation, root
+//    canonicalization failure and indeterminate sidecar resolution.
 static gX_I1 glb_path_within_root(const gX_I8 *candidate, const gX_I8 *root)
 {
+    if (!candidate || !root || !root[0]) return 0;
     size_t n = strlen((const char *)root);
     if (strncmp((const char *)candidate, (const char *)root, n) != 0)
         return 0;
+    if (root[n - 1] == '/' || root[n - 1] == '\\') return 1;
     return candidate[n] == 0 || candidate[n] == '/' || candidate[n] == '\\';
 }
 
@@ -100,7 +105,13 @@ gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
         return 0;
     }
     gX_I8 root[1024];
-    snprintf((char *)root, sizeof(root), "%s", (const char *)path);
+    gX_I32 rootLength = snprintf((char *)root, sizeof(root), "%s", (const char *)path);
+    if (rootLength < 0 || (size_t)rootLength >= sizeof(root)) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "GLTF_CONFINEMENT: model path too long '%s' — failing closed", path);
+        cgltf_free(data);
+        return 0;
+    }
     gX_I8 *slash = strrchr((char *)root, '/');
     gX_I8 *bslash = strrchr((char *)root, '\\');
     if (bslash && (!slash || bslash > slash)) slash = bslash;
@@ -113,8 +124,11 @@ gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
     }
     gX_I8 rootReal[1024];
     if (gX_Platform_RealPath(root, rootReal, sizeof(rootReal)) != 0) {
+        gX_TraceLog_GFX(gX_LOG_WARNING,
+            "GLTF_CONFINEMENT: cannot resolve model directory '%s' — failing closed",
+            path);
         cgltf_free(data);
-        return 1;
+        return 0;
     }
     gX_I1 safe = 1;
     for (gX_I32 kind = 0; kind < 2 && safe; kind++) {
@@ -133,10 +147,25 @@ gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
                 break;
             }
             gX_I8 joined[2048], real[2048];
-            snprintf((char *)joined, sizeof(joined), "%s/%s",
+            gX_I32 joinedLength = snprintf((char *)joined, sizeof(joined), "%s/%s",
                 (const char *)rootReal, uri);
-            if (gX_Platform_RealPath(joined, real, sizeof(real)) != 0)
-                continue; // missing file is a load failure, not an escape
+            if (joinedLength < 0 || (size_t)joinedLength >= sizeof(joined)) {
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "GLTF_CONFINEMENT: %s uri='%s' path too long model='%s' — failing closed",
+                    label, uri, path);
+                safe = 0;
+                break;
+            }
+            errno = 0;
+            if (gX_Platform_RealPath(joined, real, sizeof(real)) != 0) {
+                if (errno == ENOENT || errno == ENOTDIR)
+                    continue;
+                gX_TraceLog_GFX(gX_LOG_WARNING,
+                    "GLTF_CONFINEMENT: cannot resolve %s uri='%s' model='%s' — failing closed",
+                    label, uri, path);
+                safe = 0;
+                break;
+            }
             if (!glb_path_within_root(real, rootReal)) {
                 gX_TraceLog_GFX(gX_LOG_WARNING,
                     "GLTF_CONFINEMENT: %s uri='%s' resolves outside model='%s'",

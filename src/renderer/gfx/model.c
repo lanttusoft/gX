@@ -1391,6 +1391,17 @@ static gX_I0 gfx_model_apply_auto_scale(gX_RendererGFX_Model *model) {
     model->autoScale = false;
 }
 
+//ai: GX-I243 — indexed meshes gate tangent generation on triangleCount, not
+//    triangle-soup vertexCount divisibility.
+static gX_I1 gfx_model_mesh_needs_tangents(const gX_Mesh *mesh)
+{
+    if (!mesh || mesh->tangents != NULL || mesh->texcoords == NULL
+        || mesh->vertices == NULL || mesh->normals == NULL
+        || mesh->vertexCount < 3) return 0;
+    if (mesh->indices != NULL) return mesh->triangleCount > 0;
+    return (mesh->vertexCount % 3) == 0;
+}
+
 //ai: GX-I175 — large meshes skip normal generation; never leave NaNs.
 //ai: GX-I175 — one normal/tangent preparation path for sync and async OBJ.
 static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
@@ -1407,13 +1418,7 @@ static gX_I0 gfx_model_prepare_meshes(gX_RendererGFX_Model *model) {
                 mi, vc);
             skipTangents = 1;
         }
-        if (!skipTangents
-            && mesh->tangents == NULL
-            && mesh->texcoords != NULL
-            && mesh->vertices != NULL
-            && mesh->normals != NULL
-            && mesh->vertexCount >= 3
-            && (mesh->vertexCount % 3) == 0) {
+        if (!skipTangents && gfx_model_mesh_needs_tangents(mesh)) {
             gX_Mesh_GenTangents(mesh);
             gX_Model_RefreshAttribute(mesh, 4, 4, mesh->tangents);
             generatedTangents++;

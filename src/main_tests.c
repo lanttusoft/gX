@@ -229,6 +229,7 @@ gX_I32 gX_Tests_FeatureManifest(gX_I0);
 #include "renderer/gfx/texture.h"
 #include "renderer/gfx/color_decode.h"
 #include "renderer/gfx/glb_writer.h"
+#include "renderer/gfx/glb_loader.h"
 #include "gxmath/convert.h"
 #endif
 
@@ -2764,6 +2765,102 @@ static gX_I32 gX_Tests_ModelAsyncOwnership(gX_I0) {
     if (errors == 0)
         gX_TraceLog(gX_LOG_INFO, "MODEL async ownership tests: all passed");
     return errors;
+}
+
+//ai: GX-I243 — glTF confinement fails closed for truncated roots and joins,
+//    unresolvable roots and indeterminate sidecar canonicalization.
+static gX_I1 gx_test_write_text_file(const gX_I8 *path, const gX_I8 *text)
+{
+    FILE *file = fopen((const char *)path, "wb");
+    if (!file) return 0;
+    fputs((const char *)text, file);
+    fclose(file);
+    return 1;
+}
+
+static gX_I32 gX_Tests_GLTFConfinement(gX_I0)
+{
+#if defined(_WIN32)
+    return 0;
+#else
+    gX_I32 errors = 0;
+    gX_I8 root[256], model[384], sidecar[384], blocked[384];
+    gX_I8 longPath[2048], longModel[2080];
+    snprintf((char *)root, sizeof(root), "/tmp/gx_gltf_conf_%ld", (long)getpid());
+    rmdir((char *)root);
+    if (mkdir((char *)root, 0700) != 0) return 1;
+    snprintf((char *)sidecar, sizeof(sidecar), "%s/secret.png", root);
+    if (!gx_test_write_text_file(sidecar, "x")) errors++;
+    snprintf((char *)model, sizeof(model), "%s/safe.gltf", root);
+    if (!gx_test_write_text_file(model,
+            "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"secret.png\"}]}")
+        || !gX_RendererGFX_GLB_ValidateImageConfinement(model)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GLTF CONFINEMENT FAIL: in-root sidecar rejected");
+        errors++;
+    }
+    snprintf((char *)model, sizeof(model), "%s/missing.gltf", root);
+    if (!gx_test_write_text_file(model,
+            "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"missing.png\"}]}")
+        || !gX_RendererGFX_GLB_ValidateImageConfinement(model)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GLTF CONFINEMENT FAIL: missing sidecar rejected");
+        errors++;
+    }
+    snprintf((char *)blocked, sizeof(blocked), "%s/blocked", root);
+    if (mkdir((char *)blocked, 0700) != 0) {
+        errors++;
+    } else {
+        if (chmod((char *)blocked, 0) != 0) errors++;
+        snprintf((char *)model, sizeof(model), "%s/blocked.gltf", root);
+        if (!gx_test_write_text_file(model,
+                "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"uri\":\"blocked/secret.png\"}]}")
+            || gX_RendererGFX_GLB_ValidateImageConfinement(model)) {
+            gX_TraceLog(gX_LOG_INFO,
+                "GLTF CONFINEMENT FAIL: unreadable sidecar accepted");
+            errors++;
+        }
+        chmod((char *)blocked, 0700);
+        rmdir((char *)blocked);
+    }
+    rmdir((char *)root);
+
+    gX_I32 baseLength = snprintf((char *)longPath, sizeof(longPath),
+        "/tmp/gx_gltf_long_%ld", (long)getpid());
+    if (baseLength <= 0 || baseLength >= (gX_I32)sizeof(longPath)) return errors + 1;
+    if (mkdir((char *)longPath, 0700) != 0) errors++;
+    gX_I32 depth = 0;
+    for (gX_I32 d = 0; d < 5; d++) {
+        size_t length = strlen((char *)longPath);
+        if (length + 1 + 220 + 16 >= sizeof(longPath)) break;
+        longPath[length++] = '/';
+        memset(longPath + length, (int)('a' + d), 220);
+        length += 220;
+        longPath[length] = '\0';
+        if (mkdir((char *)longPath, 0700) != 0) { errors++; break; }
+        depth++;
+    }
+    snprintf((char *)longModel, sizeof(longModel), "%s/long.gltf", longPath);
+    if (strlen((char *)longModel) <= 1023
+        || !gx_test_write_text_file(longModel,
+            "{\"asset\":{\"version\":\"2.0\"}}")
+        || gX_RendererGFX_GLB_ValidateImageConfinement(longModel)) {
+        gX_TraceLog(gX_LOG_INFO,
+            "GLTF CONFINEMENT FAIL: long model root accepted");
+        errors++;
+    }
+    remove((char *)longModel);
+    while ((gX_I32)strlen((char *)longPath) > baseLength) {
+        rmdir((char *)longPath);
+        gX_I8 *slash = strrchr((char *)longPath, '/');
+        if (!slash) break;
+        *slash = '\0';
+    }
+    rmdir((char *)longPath);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "GLTF confinement tests: all passed");
+    return errors;
+#endif
 }
 
 //ai: GX-I177 — recursive asset scans must skip symlinked directories; a
@@ -6497,6 +6594,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ModelObjParse();
     errors += gX_Tests_ModelAsyncOwnership();
     errors += gX_Tests_DirectoryLoopGuard();
+    errors += gX_Tests_GLTFConfinement();
     errors += gX_Tests_MeshTangents();
     errors += gX_Tests_Threading();
     errors += gX_Tests_SkinUploadClamp();
