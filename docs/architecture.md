@@ -9,6 +9,11 @@ filters (see `docs/pivot_gx.md` in the gameX repo). The tier model
 (platform → kernel → shell → orchestration) is documented in
 [`docs/tiers.md`](tiers.md).
 
+Root ownership and admission contracts: [`docs/gfx_root_canon.md`](gfx_root_canon.md)
+for the renderer and [`docs/rhi_root_contract.md`](rhi_root_contract.md) for
+the RHI boundary. They sit above the detailed pipeline, state-machine and
+boundary documents and name implementation gaps explicitly.
+
 ## Dependency order
 
 ```

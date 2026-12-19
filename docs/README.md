@@ -101,6 +101,9 @@ Start here:
 ## Engine and platform
 
 - [Active-ragdoll lab — body-first contract](active_ragdoll_lab.md)
+<!-- //ai: root ownership/admission contracts for GFX and RHI. -->
+- [GFX Root Canon](gfx_root_canon.md) — normative renderer ownership, production and admission contract.
+- [RHI Root Contract](rhi_root_contract.md) — normative RHI boundary, resource/state postconditions and validation contract.
 - [GFX state machines](gfx_state_machines.md) — finite-state tables for frame freshness, shader reload admission and display publish.
 - [gX — Architecture](architecture.md)
 - [Platform support](platforms.md) — Linux supported; Windows beta; macOS source-only
