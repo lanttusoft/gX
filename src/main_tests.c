@@ -2840,6 +2840,8 @@ static gX_I1 gx_test_write_text_file(const gX_I8 *path, const gX_I8 *text)
     return 1;
 }
 
+//ai: GX-I243 — renderer-only confinement tests stay out of kernel builds.
+#if gX_ENABLE_RENDERER == 1
 static gX_I32 gX_Tests_GLTFConfinement(gX_I0)
 {
 #if defined(_WIN32)
@@ -2922,6 +2924,7 @@ static gX_I32 gX_Tests_GLTFConfinement(gX_I0)
     return errors;
 #endif
 }
+#endif
 
 //ai: GX-I244 — shader includes resolve per directory and condition overflow fails.
 static gX_I0 gx_test_append_text(gX_I8 *dst, size_t size, const gX_I8 *src)
@@ -6863,7 +6866,9 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_ModelObjParse();
     errors += gX_Tests_ModelAsyncOwnership();
     errors += gX_Tests_DirectoryLoopGuard();
+#if gX_ENABLE_RENDERER == 1
     errors += gX_Tests_GLTFConfinement();
+#endif
     errors += gX_Tests_ShaderCompilerBounds();
     errors += gX_Tests_MeshTangents();
     errors += gX_Tests_Threading();
