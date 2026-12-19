@@ -101,6 +101,52 @@ class RaymarchShaderDependencyContract(unittest.TestCase):
         self.assertIn("free(src);", include_block)
         self.assertIn("return 0;", include_block)
 
+    #ai: GX-I249 — watch coverage follows the resolved preprocessor include
+    #    closure across all supplied stages and is rebuilt on reload.
+    def test_hot_reload_watch_collects_resolved_include_closure(self):
+        source = PREPROCESSOR.read_text()
+        header = (ROOT / "src/common/shader_compiler.h").read_text()
+        self.assertNotIn("GX_SHADER_COMPILER_MAX_INCLUDES", source)
+        self.assertNotIn("scanPaths", source)
+        for token in (
+                "gX_Shader_Compiler_DepList",
+                "gX_Shader_Compiler_DepsAdd",
+                "gX_Shader_Compiler_WatchRebuildDeps",
+                "const gX_I8 *stages[3] = { e->vertPath, e->fragPath, e->geoPath };",
+                "Preprocess_Collect",
+                "gX_Shader_Compiler_DepsReplace(&e->deps, &newDeps);",
+                "gX_Shader_Compiler_WatchRebuildDeps(&gX_Shader_Compiler_watched[i]);",
+                "gX_Shader_Compiler_DepsClear(&e->deps);",
+                "refusing overlong watch path"):
+            self.assertIn(token, source)
+        self.assertEqual(
+            source.count("gX_Shader_Compiler_DepsReplace(&e->deps, &newDeps);"),
+            2)
+        self.assertIn(
+            "gX_I32 gX_Shader_Compiler_GetDependencyCount(gX_Shader shader);",
+            header)
+        process = source[source.index("static gX_I32 processInclude"):
+                         source.index("\n}\n", source.index(
+                             "static gX_I32 processInclude")) + 3]
+        self.assertIn("gX_Shader_Compiler_DepsAdd(deps, resolved)", process)
+        self.assertIn("preprocessFile(resolved, defines, depth + 1, deps, out)",
+                      process)
+        watch = source[source.index("gX_I0 gX_Shader_Compiler_Watch_Ex("):
+                       source.index("gX_I0 gX_Shader_Compiler_Watch(",
+                                    source.index(
+                                        "gX_I0 gX_Shader_Compiler_Watch_Ex("))]
+        self.assertIn("gX_Shader_Compiler_WatchRebuildDeps(e);", watch)
+        self.assertIn("gX_Shader_Compiler_DepsClear(&e->deps);", watch)
+        reload = source[source.index("gX_I1 gX_Shader_Compiler_CheckReload("):
+                         source.index("const gX_I8 *gX_Shader_Compiler_GetLastError",
+                                      source.index(
+                                          "gX_I1 gX_Shader_Compiler_CheckReload("))]
+        self.assertGreaterEqual(
+            reload.count("gX_Shader_Compiler_DepsClear(&newDeps);"), 3)
+        self.assertLess(
+            reload.index("e->validateCallback(candidate"),
+            reload.index("gX_Shader_Compiler_DepsReplace(&e->deps, &newDeps);"))
+
     def test_fallback_and_baked_paths_remain_distinct(self):
         self.assertIn("textureLod(texNoise", self.terrain)
         self.assertIn("rmPNoise(uv", self.terrain)

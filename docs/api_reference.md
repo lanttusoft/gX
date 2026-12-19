@@ -117,7 +117,10 @@ this source beta.
 - `gX_Enum*` — X-macro enums (scenes, datatypes, keys, binds, texture
   formats) with `gX_*_String()`
 - `gX_Shader_Compiler_*` — GLSL preprocessor/compiler (hot-reload, ES/VK
-  dialect transforms)
+  dialect transforms). `gX_Shader_Compiler_Watch_Ex` stores the full resolved
+  include closure for every supplied vertex, fragment and geometry stage;
+  `gX_Shader_Compiler_SetDefines` and successful reloads rebuild the closure,
+  and `gX_Shader_Compiler_GetDependencyCount` reports the watched count.
 <!-- [ai: GX-I237 capability admission helpers and derived caps fields.] -->
 - `gX_Shader_PaletteLimits` / `gX_Shader_MaxLevelForCaps` /
   `gX_Shader_AdmitSamplerInterface` / `gX_Shader_AdmitSamplerSlot` —

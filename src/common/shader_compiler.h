@@ -168,6 +168,10 @@ gX_I0 gX_Shader_Compiler_Unsubscribe(
 //   used by diagnostics and the observer unit tests.
 gX_I32 gX_Shader_Compiler_GetObserverCount(gX_Shader shader);
 
+//ai: GX-I249 — count resolved include dependencies watched for a program
+//   (0 when unwatched or the shader has no resolved includes).
+gX_I32 gX_Shader_Compiler_GetDependencyCount(gX_Shader shader);
+
 // Set custom #define string for a watched shader.
 // The defines string is used during hot-reload preprocessing.
 // Call after Watch() if the shader was loaded with custom defines.

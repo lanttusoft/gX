@@ -117,7 +117,7 @@ def main():
               "call-trace buffer-validation buffer-ownership caps-report "
               "thread-ownership nan-injection sampler-validation "
               "state-snapshot message-ring error-budget debug-groups "
-              "validation-binding strict-validation")
+              "validation-binding strict-validation shader-watch")
         return 0
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"RHI_GL33_CHECK: FAIL — {error}", file=sys.stderr)

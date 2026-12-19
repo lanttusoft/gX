@@ -3134,6 +3134,170 @@ static gX_I32 gX_Tests_ShaderCompilerBounds(gX_I0)
 #endif
 }
 
+//ai: GX-I249 — hot-reload dependencies follow the resolved preprocessor
+//    closure for every stage, including fragment-only and long paths.
+static gX_I32 gX_Tests_ShaderWatchDependencies(gX_I0)
+{
+#if defined(_WIN32)
+    return 0;
+#else
+    gX_I32 errors = 0;
+    gX_I8 root[160], inc[192], cond[192], longBase[192], longDir[512];
+    gX_I8 file[768], longLeaf[768], frag[256], vert[256], geo[256];
+    gX_I8 fragCond[256], fragShort[256], fragLong[256];
+    gX_I8 longComponent[240], overlong[300], source[1024], line[128];
+    snprintf((char *)root, sizeof(root), "/tmp/gx_shader_watch_%ld",
+        (long)getpid());
+    if (mkdir((char *)root, 0700) != 0) return 1;
+    snprintf((char *)inc, sizeof(inc), "%s/inc", root);
+    snprintf((char *)cond, sizeof(cond), "%s/cond", root);
+    snprintf((char *)longBase, sizeof(longBase), "%s/long", root);
+    if (mkdir((char *)inc, 0700) != 0 || mkdir((char *)cond, 0700) != 0
+        || mkdir((char *)longBase, 0700) != 0) {
+        rmdir((char *)inc);
+        rmdir((char *)cond);
+        rmdir((char *)longBase);
+        rmdir((char *)root);
+        return 1;
+    }
+    memset(longComponent, 'a', 230);
+    longComponent[230] = '\0';
+    snprintf((char *)longDir, sizeof(longDir), "%s/%s", longBase, longComponent);
+    if (mkdir((char *)longDir, 0700) != 0) {
+        rmdir((char *)longBase);
+        rmdir((char *)root);
+        return 1;
+    }
+    snprintf((char *)file, sizeof(file), "%s/leaf.glsl", inc);
+    if (!gx_test_write_text_file(file, "float leaf = 1.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/wrap.glsl", inc);
+    if (!gx_test_write_text_file(file, "#include \"leaf.glsl\"\nfloat wrap = 1.0;\n"))
+        errors++;
+    snprintf((char *)file, sizeof(file), "%s/v.glsl", inc);
+    if (!gx_test_write_text_file(file, "float vertDep = 1.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/g.glsl", inc);
+    if (!gx_test_write_text_file(file, "float geoDep = 1.0;\n")) errors++;
+    for (gX_I32 i = 1; i <= 5; i++) {
+        snprintf((char *)file, sizeof(file), "%s/d%d.glsl", inc, i);
+        snprintf((char *)line, sizeof(line), "float d%d = 1.0;\n", i);
+        if (!gx_test_write_text_file(file, line)) errors++;
+    }
+    snprintf((char *)file, sizeof(file), "%s/extra.glsl", cond);
+    if (!gx_test_write_text_file(file, "float extra = 1.0;\n")) errors++;
+    snprintf((char *)file, sizeof(file), "%s/leaf.glsl", longDir);
+    if (!gx_test_write_text_file(file, "float longLeaf = 1.0;\n")) errors++;
+    snprintf((char *)longLeaf, sizeof(longLeaf), "%s/leaf.glsl", longDir);
+    snprintf((char *)frag, sizeof(frag), "%s/frag.frag", root);
+    source[0] = '\0';
+    gx_test_append_text(source, sizeof(source),
+        "#version 330\n#include \"inc/wrap.glsl\"\n");
+    for (gX_I32 i = 1; i <= 5; i++) {
+        snprintf((char *)line, sizeof(line), "#include \"inc/d%d.glsl\"\n", i);
+        gx_test_append_text(source, sizeof(source), line);
+    }
+    gx_test_append_text(source, sizeof(source), "void main(){}\n");
+    if (!gx_test_write_text_file(frag, source)) errors++;
+    snprintf((char *)vert, sizeof(vert), "%s/stage.vert", root);
+    if (!gx_test_write_text_file(vert,
+            "#version 330\n#include \"inc/v.glsl\"\nvoid main(){}\n")) errors++;
+    snprintf((char *)geo, sizeof(geo), "%s/stage.geom", root);
+    if (!gx_test_write_text_file(geo,
+            "#version 330\n#include \"inc/g.glsl\"\nvoid main(){}\n")) errors++;
+    snprintf((char *)fragCond, sizeof(fragCond), "%s/cond.frag", root);
+    if (!gx_test_write_text_file(fragCond,
+            "#version 330\n#if GX_WATCH_EXTRA\n"
+            "#include \"cond/extra.glsl\"\n#endif\nvoid main(){}\n")) errors++;
+    snprintf((char *)fragShort, sizeof(fragShort), "%s/short.frag", root);
+    if (!gx_test_write_text_file(fragShort,
+            "#version 330\n#include \"inc/d1.glsl\"\nvoid main(){}\n")) errors++;
+    snprintf((char *)fragLong, sizeof(fragLong), "%s/long.frag", root);
+    snprintf((char *)source, sizeof(source),
+        "#version 330\n#include \"long/%s/leaf.glsl\"\nvoid main(){}\n",
+        longComponent);
+    if (!gx_test_write_text_file(fragLong, source)) errors++;
+
+    gX_Shader shader = {0};
+    shader.id = 460001;
+    gX_Shader_Compiler_Watch_Ex(shader, NULL, frag, NULL, NULL, NULL);
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 7) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER WATCH FAIL: fragment closure count=%d want 7",
+            gX_Shader_Compiler_GetDependencyCount(shader));
+        errors++;
+    }
+    gX_Shader_Compiler_Unwatch(shader);
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 0) errors++;
+
+    gX_Shader_Compiler_Watch_Ex(shader, vert, NULL, geo, NULL, NULL);
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 2) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER WATCH FAIL: independent stages count=%d want 2",
+            gX_Shader_Compiler_GetDependencyCount(shader));
+        errors++;
+    }
+    gX_Shader_Compiler_Unwatch(shader);
+
+    gX_Shader_Compiler_Watch_Ex(shader, NULL, fragLong, NULL, NULL, NULL);
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 1) {
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER WATCH FAIL: long resolved include count=%d want 1",
+            gX_Shader_Compiler_GetDependencyCount(shader));
+        errors++;
+    }
+    gX_Shader_Compiler_Unwatch(shader);
+
+    gX_Shader_Compiler_Watch_Ex(shader, NULL, fragCond, NULL, NULL, NULL);
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 0) errors++;
+    gX_Shader_Compiler_SetDefines(shader, "#define GX_WATCH_EXTRA 1\n");
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 1) errors++;
+    gX_Shader_Compiler_SetDefines(shader, "#define GX_WATCH_EXTRA 0\n");
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 0) errors++;
+    gX_Shader_Compiler_Unwatch(shader);
+
+    gX_Shader_Compiler_Watch_Ex(shader, NULL, fragShort, NULL, NULL, NULL);
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 1) errors++;
+    gx_test_write_text_file(fragShort,
+        "#version 330\n#include \"inc/d1.glsl\"\n"
+        "#include \"inc/d2.glsl\"\nvoid main(){}\n");
+    gX_Shader_Compiler_Watch_Ex(shader, NULL, fragShort, NULL, NULL, NULL);
+    if (gX_Shader_Compiler_GetDependencyCount(shader) != 2) errors++;
+    gX_Shader_Compiler_Unwatch(shader);
+
+    memset(overlong, 'a', sizeof(overlong) - 1);
+    overlong[sizeof(overlong) - 1] = '\0';
+    gX_Shader other = {0};
+    other.id = 460002;
+    gX_Shader_Compiler_Watch_Ex(other, overlong, NULL, NULL, NULL, NULL);
+    if (gX_Shader_Compiler_GetDependencyCount(other) != 0) errors++;
+
+    snprintf((char *)file, sizeof(file), "%s/leaf.glsl", inc); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/wrap.glsl", inc); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/v.glsl", inc); remove((char *)file);
+    snprintf((char *)file, sizeof(file), "%s/g.glsl", inc); remove((char *)file);
+    for (gX_I32 i = 1; i <= 5; i++) {
+        snprintf((char *)file, sizeof(file), "%s/d%d.glsl", inc, i);
+        remove((char *)file);
+    }
+    snprintf((char *)file, sizeof(file), "%s/extra.glsl", cond); remove((char *)file);
+    remove((char *)longLeaf);
+    remove((char *)frag);
+    remove((char *)vert);
+    remove((char *)geo);
+    remove((char *)fragCond);
+    remove((char *)fragShort);
+    remove((char *)fragLong);
+    rmdir((char *)cond);
+    rmdir((char *)inc);
+    rmdir((char *)longDir);
+    rmdir((char *)longBase);
+    rmdir((char *)root);
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO,
+            "SHADER watch dependency tests: all passed");
+    return errors;
+#endif
+}
+
 //ai: GX-I177 — recursive asset scans must skip symlinked directories; a
 //    guest root containing loop -> parent must not recurse forever.
 static gX_I32 gX_Tests_DirectoryLoopGuard(gX_I0) {
@@ -6870,6 +7034,7 @@ gX_I32 gX_Tests(gX_I0) {
     errors += gX_Tests_GLTFConfinement();
 #endif
     errors += gX_Tests_ShaderCompilerBounds();
+    errors += gX_Tests_ShaderWatchDependencies();
     errors += gX_Tests_MeshTangents();
     errors += gX_Tests_Threading();
     errors += gX_Tests_SkinUploadClamp();

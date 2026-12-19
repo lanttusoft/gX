@@ -153,13 +153,14 @@ linking, resource admission and owner interface validation. Rejection retains
 the admitted program and recipe. Automatic reload must pass the same owner
 validation before a deferred swap. Never retire a borrowed default.
 
-**Implemented for the validated GFX path; dependency discovery is partial.**
-See `shader.c::gX_RendererGFX_Shader_LoadInternal`,
+**Implemented for the validated GFX path.** See
+`shader.c::gX_RendererGFX_Shader_LoadInternal`,
 `gX_RendererGFX_Shader_ValidateCandidate` and `gX_RendererGFX_Shader_Reload`,
 [`gX_Shader_Wrapper_Reload_Validated`](../src/wrappers/shader.c) and
 [`gX_Shader_Compiler_Watch_Ex`](../src/common/shader_compiler.c).
-A valid replacement transaction does not imply every changed include
-will trigger one.
+Validated replacement transactions watch the resolved include closure for
+every supplied stage; dependency definitions follow defines changes and
+successful reloads rebuild the closure before publishing a new program.
 
 ## 6. Materials, lighting and reflections
 
@@ -258,9 +259,6 @@ Source-visible gaps at the review revision, not a complete audit queue:
 
 - **View identity:** frame-only stamps such as `contact.c::gX_RendererGFX_Contact_Current`
   do not independently establish camera or destination continuity.
-- **Shader watch coverage:** `src/common/shader_compiler.c::gX_Shader_Compiler_Watch_Ex`
-  scans at most four direct includes and stops its stage loop at a null path.
-  This can miss dependencies, including those of fragment-only programs.
 - **Animation capacity:** `glb_loader.c::gX_RendererGFX_GLB_Extract` limits
   imported clips to `GX_GLB_MAX_ANIMS` (16) and channels to eight per clip.
   Accessor-aware decoding does not itself prevent silent loss above those bounds.

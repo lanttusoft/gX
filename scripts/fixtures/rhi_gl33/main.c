@@ -21,10 +21,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include <utime.h>
 
 #include "common/types.h"
 #include "common/enum.h"
 #include "common/threading.h"
+#include "common/shader_compiler.h"
 #include "rhi/rhi.h"
 #include "rhi/rhi_tex.h"
 #include "rhi/rhi_fbo.h"
@@ -1116,6 +1121,210 @@ static void test_validation_preserves_texture_binding(void)
     gX_RHI_Tex_Delete(guard);
 }
 
+//ai: GX-I249 — hot-reload dependency closure across nested includes, fragment-
+//    only stages, long resolved paths, and dependency rebuilding after reload.
+static int watch_write_file(const char *path, const char *text, time_t stamp)
+{
+    FILE *file = fopen(path, "wb");
+    if (!file) return 0;
+    fputs(text, file);
+    fclose(file);
+    if (stamp > 0) {
+        struct utimbuf times;
+        times.actime = stamp;
+        times.modtime = stamp;
+        if (utime(path, &times) != 0) return 0;
+    }
+    return 1;
+}
+
+static gX_U32 watch_compile_fragment(const char *fragPath, char *error,
+    size_t errorSize)
+{
+    static const char *vert =
+        "#version 330\n"
+        "layout(location = 0) in vec3 vertexPosition;\n"
+        "void main() { gl_Position = vec4(vertexPosition, 1.0); }\n";
+    gX_U64 length = 0;
+    gX_I8 *fragment = gX_Shader_Compiler_Preprocess(
+        (const gX_I8 *)fragPath, NULL, &length);
+    if (!fragment) return 0;
+    gX_U32 program = gX_RHI_Shader_Compile((const gX_I8 *)vert, NULL,
+        fragment, "watch_reload", error, errorSize);
+    gX_Shader_Compiler_FreeSource(fragment);
+    return program;
+}
+
+static void watch_wait_reload_window(void)
+{
+    struct timespec delay;
+    delay.tv_sec = 0;
+    delay.tv_nsec = 550000000L;
+    nanosleep(&delay, NULL);
+}
+
+static void test_shader_watch_reload(void)
+{
+    char root[160], common[192], deps[192], longBase[192], longDir[512];
+    char inner[256], outer[256], dep[256], extra[256], mainPath[256];
+    char longLeaf[768], component[240], line[128], error[512];
+    char shortFrag[1024], extraFrag[1024];
+    snprintf(root, sizeof(root), "/tmp/gx_rhi_watch_%ld", (long)getpid());
+    if (mkdir(root, 0700) != 0) {
+        EXPECT(0, "watch fixture could not create %s", root);
+        return;
+    }
+    snprintf(common, sizeof(common), "%s/common", root);
+    snprintf(deps, sizeof(deps), "%s/deps", root);
+    snprintf(longBase, sizeof(longBase), "%s/long", root);
+    if (mkdir(common, 0700) != 0 || mkdir(deps, 0700) != 0
+        || mkdir(longBase, 0700) != 0) {
+        EXPECT(0, "watch fixture could not create directories");
+        return;
+    }
+    memset(component, 'a', 230);
+    component[230] = '\0';
+    snprintf(longDir, sizeof(longDir), "%s/%s", longBase, component);
+    if (mkdir(longDir, 0700) != 0) {
+        EXPECT(0, "watch fixture could not create long directory");
+        return;
+    }
+    time_t stamp = time(NULL) + 100;
+    snprintf(inner, sizeof(inner), "%s/inner.glsl", common);
+    snprintf(outer, sizeof(outer), "%s/outer.glsl", common);
+    snprintf(longLeaf, sizeof(longLeaf), "%s/leaf.glsl", longDir);
+    snprintf(extra, sizeof(extra), "%s/extra.glsl", root);
+    snprintf(mainPath, sizeof(mainPath), "%s/main.frag", root);
+    EXPECT(watch_write_file(inner, "#define GX_RHI_WATCH 1.0\n", 0),
+        "watch inner write failed");
+    EXPECT(watch_write_file(outer, "#include \"inner.glsl\"\n", 0),
+        "watch outer write failed");
+    for (int i = 1; i <= 5; i++) {
+        snprintf(dep, sizeof(dep), "%s/d%d.glsl", deps, i);
+        snprintf(line, sizeof(line), "#define GX_RHI_D%d 1.0\n", i);
+        EXPECT(watch_write_file(dep, line, 0), "watch dep write failed");
+    }
+    EXPECT(watch_write_file(longLeaf, "#define GX_RHI_LONG 1.0\n", 0),
+        "watch long write failed");
+    EXPECT(watch_write_file(extra, "#define GX_RHI_EXTRA 1.0\n", 0),
+        "watch extra write failed");
+    snprintf(shortFrag, sizeof(shortFrag),
+        "#version 330\n"
+        "#include \"common/outer.glsl\"\n"
+        "#include \"deps/d1.glsl\"\n"
+        "#include \"deps/d2.glsl\"\n"
+        "#include \"deps/d3.glsl\"\n"
+        "#include \"deps/d4.glsl\"\n"
+        "#include \"deps/d5.glsl\"\n"
+        "#include \"long/%s/leaf.glsl\"\n"
+        "out vec4 fragColor;\n"
+        "void main() { fragColor = vec4(GX_RHI_WATCH); }\n", component);
+    snprintf(extraFrag, sizeof(extraFrag),
+        "#version 330\n"
+        "#include \"common/outer.glsl\"\n"
+        "#include \"deps/d1.glsl\"\n"
+        "#include \"deps/d2.glsl\"\n"
+        "#include \"deps/d3.glsl\"\n"
+        "#include \"deps/d4.glsl\"\n"
+        "#include \"deps/d5.glsl\"\n"
+        "#include \"long/%s/leaf.glsl\"\n"
+        "#include \"extra.glsl\"\n"
+        "out vec4 fragColor;\n"
+        "void main() { fragColor = vec4(GX_RHI_WATCH); }\n", component);
+    EXPECT(watch_write_file(mainPath, shortFrag, 0),
+        "watch main write failed");
+
+    error[0] = '\0';
+    gX_Shader shader = {0};
+    shader.id = watch_compile_fragment(mainPath, error, sizeof(error));
+    EXPECT(shader.id != 0, "watch initial compile failed: %s", error);
+    if (shader.id == 0) return;
+    gX_Shader_Compiler_Watch_Ex(shader, NULL, (const gX_I8 *)mainPath,
+        NULL, NULL, NULL);
+    EXPECT(gX_Shader_Compiler_GetDependencyCount(shader) == 8,
+        "fragment-only closure count=%d want 8",
+        gX_Shader_Compiler_GetDependencyCount(shader));
+
+    snprintf(dep, sizeof(dep), "%s/d5.glsl", deps);
+    EXPECT(watch_write_file(dep, "#define GX_RHI_D5 0.5\n", stamp++),
+        "watch dep mutation failed");
+    gX_U32 previous = shader.id;
+    EXPECT(gX_Shader_Compiler_CheckReload(&shader) == 1,
+        "fifth include change did not reload");
+    EXPECT(shader.id != previous && shader.id != 0,
+        "fifth include reload did not publish a new program");
+
+    watch_wait_reload_window();
+    EXPECT(watch_write_file(longLeaf, "#define GX_RHI_LONG 0.5\n", stamp++),
+        "watch long mutation failed");
+    previous = shader.id;
+    EXPECT(gX_Shader_Compiler_CheckReload(&shader) == 1,
+        "long resolved include change did not reload");
+    EXPECT(shader.id != previous && shader.id != 0,
+        "long include reload did not publish a new program");
+
+    watch_wait_reload_window();
+    EXPECT(watch_write_file(mainPath, extraFrag, stamp++),
+        "watch source rewrite failed");
+    previous = shader.id;
+    EXPECT(gX_Shader_Compiler_CheckReload(&shader) == 1,
+        "source rewrite adding an include did not reload");
+    EXPECT(shader.id != previous && shader.id != 0,
+        "include rewrite reload did not publish a new program");
+    EXPECT(gX_Shader_Compiler_GetDependencyCount(shader) == 9,
+        "rebuilt closure count=%d want 9",
+        gX_Shader_Compiler_GetDependencyCount(shader));
+
+    watch_wait_reload_window();
+    EXPECT(watch_write_file(extra, "#define GX_RHI_EXTRA 0.5\n", stamp++),
+        "watch extra mutation failed");
+    previous = shader.id;
+    EXPECT(gX_Shader_Compiler_CheckReload(&shader) == 1,
+        "rebuilt include dependency did not reload");
+    EXPECT(shader.id != previous && shader.id != 0,
+        "rebuilt include reload did not publish a new program");
+
+    watch_wait_reload_window();
+    EXPECT(watch_write_file(mainPath, shortFrag, stamp++),
+        "watch source revert failed");
+    previous = shader.id;
+    EXPECT(gX_Shader_Compiler_CheckReload(&shader) == 1,
+        "source rewrite removing an include did not reload");
+    EXPECT(shader.id != previous && shader.id != 0,
+        "removed include reload did not publish a new program");
+    EXPECT(gX_Shader_Compiler_GetDependencyCount(shader) == 8,
+        "shrunk closure count=%d want 8",
+        gX_Shader_Compiler_GetDependencyCount(shader));
+
+    watch_wait_reload_window();
+    EXPECT(watch_write_file(extra, "#define GX_RHI_EXTRA 0.25\n", stamp++),
+        "watch removed extra mutation failed");
+    previous = shader.id;
+    EXPECT(gX_Shader_Compiler_CheckReload(&shader) == 0,
+        "removed include dependency still triggered a reload");
+    EXPECT(shader.id == previous,
+        "removed include changed the live program");
+
+    gX_Shader_Compiler_Unwatch(shader);
+    if (shader.id != 0) gX_RHI_Shader_Delete(shader.id);
+    free(shader.locs);
+
+    remove(mainPath);
+    remove(extra);
+    remove(longLeaf);
+    for (int i = 1; i <= 5; i++) {
+        snprintf(dep, sizeof(dep), "%s/d%d.glsl", deps, i);
+        remove(dep);
+    }
+    remove(outer);
+    remove(inner);
+    rmdir(deps);
+    rmdir(common);
+    rmdir(longDir);
+    rmdir(longBase);
+    rmdir(root);
+}
+
 int main(void)
 {
     rlGlDiagnostics preInit;
@@ -1175,6 +1384,7 @@ int main(void)
     test_validation_preserves_texture_binding();
     test_sampler_validation();
     test_validation_strict_rejects();
+    test_shader_watch_reload();
 
     glfwDestroyWindow(window);
     glfwTerminate();
@@ -1182,6 +1392,6 @@ int main(void)
         fprintf(stderr, "RHI_GL33_CHECK: FAIL (%d assertions)\n", g_failures);
         return 1;
     }
-    printf("RHI_GL33_CHECK: PASS sampler=2D/array state=blend/scissor/fbo\n");
+    printf("RHI_GL33_CHECK: PASS sampler=2D/array state=blend/scissor/fbo shader-watch=closure/reload\n");
     return 0;
 }

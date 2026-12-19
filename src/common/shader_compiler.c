@@ -83,6 +83,72 @@ static gX_I8 *readFile(const gX_I8 *path, gX_U64 *outLen) {
     return buf;
 }
 
+//ai: GX-I249 — resolved hot-reload include closure items (paths owned).
+typedef struct {
+    gX_I8  *path;
+    gX_I64  mtime;
+} gX_Shader_Compiler_Dep;
+
+typedef struct {
+    gX_Shader_Compiler_Dep *items;
+    gX_U32 count;
+    gX_U32 capacity;
+} gX_Shader_Compiler_DepList;
+
+static gX_I64 gX_Shader_Compiler_GetMtime(const gX_I8 *path);
+
+static gX_I0 gX_Shader_Compiler_DepsClear(gX_Shader_Compiler_DepList *list) {
+    if (!list) return;
+    for (gX_U32 i = 0; i < list->count; i++) free(list->items[i].path);
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+    list->capacity = 0;
+}
+
+static gX_I0 gX_Shader_Compiler_DepsReplace(gX_Shader_Compiler_DepList *dst,
+    gX_Shader_Compiler_DepList *src) {
+    gX_Shader_Compiler_DepsClear(dst);
+    *dst = *src;
+    src->items = NULL;
+    src->count = 0;
+    src->capacity = 0;
+}
+
+static gX_I1 gX_Shader_Compiler_DepsAdd(gX_Shader_Compiler_DepList *list,
+    const gX_I8 *path) {
+    if (!list || !path || !path[0]) return 0;
+    for (gX_U32 i = 0; i < list->count; i++)
+        if (strcmp(list->items[i].path, path) == 0) return 1;
+    if (list->count >= list->capacity) {
+        gX_U32 capacity = list->capacity ? list->capacity * 2 : 8;
+        if (capacity <= list->capacity) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "SHADER_COMPILER: include dependency table overflow");
+            return 0;
+        }
+        gX_Shader_Compiler_Dep *grown = (gX_Shader_Compiler_Dep *)realloc(
+            list->items, (size_t)capacity * sizeof(*grown));
+        if (!grown) {
+            gX_TraceLog(gX_LOG_ERROR,
+                "SHADER_COMPILER: unable to grow include dependency list");
+            return 0;
+        }
+        list->items = grown;
+        list->capacity = capacity;
+    }
+    gX_I8 *copy = strdup(path);
+    if (!copy) {
+        gX_TraceLog(gX_LOG_ERROR,
+            "SHADER_COMPILER: unable to store include dependency");
+        return 0;
+    }
+    list->items[list->count].path = copy;
+    list->items[list->count].mtime = gX_Shader_Compiler_GetMtime(path);
+    list->count++;
+    return 1;
+}
+
 //opencode: extract directory path from file path (mutates input, returns path up to last '/' or '\\')
 static gX_I0 getDir(const gX_I8 *path, gX_I8 *dir, gX_U32 maxLen) {
     dir[0] = '\0';
@@ -712,6 +778,7 @@ static gX_I1 preprocessFile(
     const gX_I8 *path,
     const gX_I8 *defines,
     gX_I32 depth,
+    gX_Shader_Compiler_DepList *deps,
     gX_Shader_Compiler_Buffer *out
 );
 
@@ -728,6 +795,7 @@ static gX_I32 processInclude(
     gX_I32 depth,
     gX_U64 parentSourceLine,
     const gX_I8 *parentPath,
+    gX_Shader_Compiler_DepList *deps,
     gX_Shader_Compiler_Buffer *out
 ) {
     if (depth >= GX_SHADER_COMPILER_MAX_INCLUDE_DEPTH) {
@@ -740,13 +808,17 @@ static gX_I32 processInclude(
         gX_TraceLog(gX_LOG_WARNING, "SHADER_COMPILER: include '%s' not found", includeName);
         return 0;
     }
+    if (deps && !gX_Shader_Compiler_DepsAdd(deps, resolved)) {
+        free(resolved);
+        return -1;
+    }
     //opencode: emit #line pointing to included file's line 1
     {
         gX_I8 buf[512];
         gX_I32 n = snprintf(buf, sizeof(buf), "#line 1\n");
         if (n > 0) bufferAppend(out, buf, (gX_U64)n);
     }
-    gX_I1 result = preprocessFile(resolved, defines, depth + 1, out);
+    gX_I1 result = preprocessFile(resolved, defines, depth + 1, deps, out);
     //opencode: emit #line back to parent file (next line after #include)
     if (parentSourceLine > 0 && parentPath) {
         gX_I8 buf[512];
@@ -834,6 +906,7 @@ static gX_I1 preprocessFile(
     const gX_I8 *path,
     const gX_I8 *defines,
     gX_I32 depth,
+    gX_Shader_Compiler_DepList *deps,
     gX_Shader_Compiler_Buffer *out
 ) {
     //opencode: emit initial #line for this file so GLSL compiler tracks correct file origin.
@@ -1026,7 +1099,7 @@ static gX_I1 preprocessFile(
 
                     gX_TraceLog(gX_LOG_TRACE, "SHADER_COMPILER: resolving include '%s' from '%s'",
                         includeName, path);
-                    gX_I32 includeResult = processInclude(dir, includeName, defines, depth, sourceLine, path, out);
+                    gX_I32 includeResult = processInclude(dir, includeName, defines, depth, sourceLine, path, deps, out);
                     if (includeResult < 0) {
                         free(src);
                         return 0;
@@ -1246,7 +1319,8 @@ static gX_I1 preprocessFile(
 static gX_I8 *Preprocess_Internal(
     const gX_I8 *path,
     const gX_I8 *defines,
-    gX_U64 *outLen
+    gX_U64 *outLen,
+    gX_Shader_Compiler_DepList *deps
 ) {
     if (!path) return NULL;
 
@@ -1254,7 +1328,7 @@ static gX_I8 *Preprocess_Internal(
     gX_Shader_Compiler_ClearPathCache();
 
     gX_Shader_Compiler_Buffer buf = {0};
-    if (!preprocessFile(path, defines, 0, &buf)) {
+    if (!preprocessFile(path, defines, 0, deps, &buf)) {
         free(buf.data);
         return NULL;
     }
@@ -1281,16 +1355,27 @@ static gX_I8 *Preprocess_Internal(
 //   main thread, corrupting output (stray NULs / swallowed braces -> moving
 //   "unexpected {" compile failures). The pool was removed, but the lock stays
 //   as a guard for any future worker caller.
+static pthread_mutex_t gX_Shader_Compiler_ppMutex = PTHREAD_MUTEX_INITIALIZER;
+
+//ai: GX-I249 — same locked preprocessing path for optional dependency output.
+static gX_I8 *Preprocess_Collect(
+    const gX_I8 *path,
+    const gX_I8 *defines,
+    gX_U64 *outLen,
+    gX_Shader_Compiler_DepList *deps
+) {
+    pthread_mutex_lock(&gX_Shader_Compiler_ppMutex);
+    gX_I8 *result = Preprocess_Internal(path, defines, outLen, deps);
+    pthread_mutex_unlock(&gX_Shader_Compiler_ppMutex);
+    return result;
+}
+
 gX_I8 *gX_Shader_Compiler_Preprocess(
     const gX_I8 *path,
     const gX_I8 *defines,
     gX_U64 *outLen
 ) {
-    static pthread_mutex_t s_ppMutex = PTHREAD_MUTEX_INITIALIZER;
-    pthread_mutex_lock(&s_ppMutex);
-    gX_I8 *result = Preprocess_Internal(path, defines, outLen);
-    pthread_mutex_unlock(&s_ppMutex);
-    return result;
+    return Preprocess_Collect(path, defines, outLen, NULL);
 }
 
 gX_I0 gX_Shader_Compiler_FreeSource(gX_I8 *source) {
@@ -1432,9 +1517,7 @@ gX_I0 gX_Shader_Compiler_ParseUniforms(
 
 //opencode: hot-reload — watched shader tracking grows with the active shader set
 #define GX_SHADER_COMPILER_INITIAL_WATCHED 16
-//opencode: compression P5 — was 16 (~48K bss); include closure is single-level
-//   and the deepest chain in gX shaders = 3 includes (vhs.frag), most have 0-2.
-#define GX_SHADER_COMPILER_MAX_INCLUDES 4
+#define GX_SHADER_COMPILER_WATCH_PATH 256
 //opencode: additive reload observers per watched program. The owner (who
 //   registered paths) owns the entry; short-lived consumers (GUI elements)
 //   subscribe and get notified on reload WITHOUT clobbering the owner.
@@ -1448,9 +1531,9 @@ typedef struct {
     gX_U32  pendingProgramId;
     gX_I32 *pendingLocs;
     gX_Shader *shaderPtr;
-    gX_I8   vertPath[256];
-    gX_I8   fragPath[256];
-    gX_I8   geoPath[256];
+    gX_I8   vertPath[GX_SHADER_COMPILER_WATCH_PATH];
+    gX_I8   fragPath[GX_SHADER_COMPILER_WATCH_PATH];
+    gX_I8   geoPath[GX_SHADER_COMPILER_WATCH_PATH];
     gX_I8   defines[2048];
     gX_I64  vertMtime;
     gX_I64  fragMtime;
@@ -1468,10 +1551,8 @@ typedef struct {
     gX_I1   observerActive[GX_SHADER_COMPILER_MAX_OBSERVERS];
     gX_I8   errorLog[1024];
     gX_I1   active;
-    //opencode: include dependency tracking — paths and mtimes of #include'd files
-    gX_I8   incPaths[GX_SHADER_COMPILER_MAX_INCLUDES][256];
-    gX_I64  incMtimes[GX_SHADER_COMPILER_MAX_INCLUDES];
-    gX_I32  incCount;
+    //ai: GX-I249 — resolved include closure with full paths and mtimes.
+    gX_Shader_Compiler_DepList deps;
 } gX_Shader_Compiler_WatchedEntry;
 
 static gX_Shader_Compiler_WatchedEntry *gX_Shader_Compiler_watched = NULL;
@@ -1549,12 +1630,47 @@ static gX_I64 gX_Shader_Compiler_GetMtime(const gX_I8 *path) {
     return (gX_I64)st.st_mtime;
 }
 
+//ai: GX-I249 — collect each stage's resolved include closure through the
+//    preprocessor, then replace the watch snapshot only after collection.
+static gX_I0 gX_Shader_Compiler_WatchRebuildDeps(gX_Shader_Compiler_WatchedEntry *e) {
+    gX_Shader_Compiler_DepList fresh = {0};
+    const gX_I8 *stages[3] = { e->vertPath, e->fragPath, e->geoPath };
+    for (gX_I32 pi = 0; pi < 3; pi++) {
+        if (!stages[pi][0]) continue;
+        gX_U64 ignoredLen = 0;
+        gX_I8 *ignored = Preprocess_Collect(stages[pi],
+            e->defines[0] ? e->defines : NULL, &ignoredLen, &fresh);
+        if (ignored) {
+            gX_Shader_Compiler_FreeSource(ignored);
+        } else {
+            gX_TraceLog(gX_LOG_WARNING,
+                "SHADER_COMPILER: dependency collection failed for '%s'", stages[pi]);
+        }
+    }
+    gX_Shader_Compiler_DepsReplace(&e->deps, &fresh);
+    if (e->deps.count > 0) {
+        gX_TraceLog(gX_LOG_INFO, "SHADER_COMPILER: watching %u include deps for '%s'",
+            e->deps.count,
+            e->fragPath[0] ? e->fragPath : (e->vertPath[0] ? e->vertPath : e->geoPath));
+        for (gX_I32 di = 0; di < (gX_I32)e->deps.count && di < 3; di++)
+            gX_TraceLog(gX_LOG_DEBUG, "  dep[%d]: %s", di, e->deps.items[di].path);
+    }
+}
+
 gX_I0 gX_Shader_Compiler_Watch_Ex(
     gX_Shader shader,
     const gX_I8 *vertPath, const gX_I8 *fragPath, const gX_I8 *geoPath,
     gX_Shader_ReloadCallback callback, gX_I0 *userData
 ) {
     if (shader.id == 0) return;
+    //ai: GX-I249 — reject overlong owner paths instead of overflowing or truncating.
+    if ((vertPath && strlen(vertPath) >= GX_SHADER_COMPILER_WATCH_PATH) ||
+        (fragPath && strlen(fragPath) >= GX_SHADER_COMPILER_WATCH_PATH) ||
+        (geoPath  && strlen(geoPath)  >= GX_SHADER_COMPILER_WATCH_PATH)) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "SHADER_COMPILER: refusing overlong watch path (program %u)", shader.id);
+        return;
+    }
     //opencode: refuse a watch with NO source paths — a path-less entry can
     //   never detect file changes, yet it still reuses the program slot and
     //   wipes the owner's paths/mtimes/callback. Consumers that only want
@@ -1594,6 +1710,7 @@ gX_I0 gX_Shader_Compiler_Watch_Ex(
             e->observerData[oi] = NULL;
         }
     }
+    gX_Shader_Compiler_DepsClear(&e->deps);
     e->programId = shader.id;
     if (vertPath) { strcpy(e->vertPath, vertPath); } else { e->vertPath[0] = '\0'; }
     if (fragPath) { strcpy(e->fragPath, fragPath); } else { e->fragPath[0] = '\0'; }
@@ -1610,52 +1727,7 @@ gX_I0 gX_Shader_Compiler_Watch_Ex(
     e->validateCallback = NULL;
     e->validateUserData = NULL;
     e->active = 1;
-
-    //opencode: extract include dependencies by scanning source files for #include
-    e->incCount = 0;
-    const gX_I8 *scanPaths[] = {vertPath, fragPath, geoPath, NULL};
-    for (gX_I32 pi = 0; scanPaths[pi] && e->incCount < GX_SHADER_COMPILER_MAX_INCLUDES; pi++) {
-        const gX_I8 *fp = scanPaths[pi];
-        if (!fp || !fp[0]) continue;
-        FILE *f = fopen(fp, "r");
-        if (!f) continue;
-        gX_I8 line[512];
-        while (fgets(line, sizeof(line), f) && e->incCount < GX_SHADER_COMPILER_MAX_INCLUDES) {
-            //opencode: match #include "..." or #include <...>
-            gX_I8 *inc = strstr(line, "#include");
-            if (!inc) continue;
-            gX_I8 *q1 = strchr(inc, '"');
-            gX_I8 *q2 = q1 ? strchr(q1 + 1, '"') : NULL;
-            gX_I8 *a1 = !q1 ? strchr(inc, '<') : NULL;
-            gX_I8 *a2 = a1 ? strchr(a1 + 1, '>') : NULL;
-            gX_I8 *nameStart = q1 ? q1 + 1 : (a1 ? a1 + 1 : NULL);
-            gX_I8 *nameEnd = q2 ? q2 : (a2 ? a2 : NULL);
-            if (!nameStart || !nameEnd) continue;
-            gX_I32 plen = (gX_I32)(nameEnd - nameStart);
-            if (plen <= 0 || plen >= 256) continue;
-            gX_I8 incName[256];
-            memcpy(incName, nameStart, (size_t)plen);
-            incName[plen] = '\0';
-            // resolve include path using the same logic as preprocessor
-            gX_I8 dir[256];
-            getDir(fp, dir, sizeof(dir));
-            gX_I8 *resolved = resolveIncludePath(dir[0] ? dir : NULL, incName);
-            if (resolved) {
-                strncpy(e->incPaths[e->incCount], resolved, 255);
-                e->incPaths[e->incCount][255] = '\0';
-                e->incMtimes[e->incCount] = gX_Shader_Compiler_GetMtime(e->incPaths[e->incCount]);
-                if (e->incMtimes[e->incCount] > 0) e->incCount++;
-                free(resolved);
-            }
-        }
-        fclose(f);
-    }
-    if (e->incCount > 0) {
-        gX_TraceLog(gX_LOG_INFO, "SHADER_COMPILER: watching %d include deps for '%s'",
-            e->incCount, fragPath ? fragPath : (vertPath ? vertPath : "?"));
-        for (gX_I32 di = 0; di < e->incCount && di < 3; di++)
-            gX_TraceLog(gX_LOG_DEBUG, "  dep[%d]: %s", di, e->incPaths[di]);
-    }
+    gX_Shader_Compiler_WatchRebuildDeps(e);
 }
 
 gX_I0 gX_Shader_Compiler_Watch(gX_Shader shader, const gX_I8 *vertPath, const gX_I8 *fragPath) {
@@ -1667,6 +1739,7 @@ gX_I0 gX_Shader_Compiler_Unwatch(gX_Shader shader) {
         if (gX_Shader_Compiler_watched[i].active &&
             gX_Shader_Compiler_watched[i].programId == shader.id) {
             gX_Shader_Compiler_watched[i].active = 0;
+            gX_Shader_Compiler_DepsClear(&gX_Shader_Compiler_watched[i].deps);
             return;
         }
     }
@@ -1742,6 +1815,12 @@ gX_I32 gX_Shader_Compiler_GetObserverCount(gX_Shader shader) {
     return count;
 }
 
+gX_I32 gX_Shader_Compiler_GetDependencyCount(gX_Shader shader) {
+    gX_Shader_Compiler_WatchedEntry *e = gX_Shader_Compiler_FindWatch(shader.id);
+    if (!e) return 0;
+    return (gX_I32)e->deps.count;
+}
+
 //opencode: invoke all observers after a successful reload (owner callback first)
 static gX_I0 gX_Shader_Compiler_NotifyObservers(gX_Shader_Compiler_WatchedEntry *e, gX_Shader *shader) {
     for (gX_I32 i = 0; i < GX_SHADER_COMPILER_MAX_OBSERVERS; i++) {
@@ -1763,6 +1842,7 @@ gX_I0 gX_Shader_Compiler_SetDefines(gX_Shader shader, const gX_I8 *defines) {
             } else {
                 gX_Shader_Compiler_watched[i].defines[0] = '\0';
             }
+            gX_Shader_Compiler_WatchRebuildDeps(&gX_Shader_Compiler_watched[i]);
             return;
         }
     }
@@ -1826,9 +1906,9 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
     if (!force && newVertMtime == e->vertMtime && newFragMtime == e->fragMtime && newGeoMtime == e->geoMtime) {
         //opencode: check include dependency mtimes too
         gX_I1 incChanged = 0;
-        for (gX_I32 di = 0; di < e->incCount; di++) {
-            gX_I64 newIncMtime = gX_Shader_Compiler_GetMtime(e->incPaths[di]);
-            if (newIncMtime != e->incMtimes[di]) { incChanged = 1; break; }
+        for (gX_U32 di = 0; di < e->deps.count; di++) {
+            gX_I64 newIncMtime = gX_Shader_Compiler_GetMtime(e->deps.items[di].path);
+            if (newIncMtime != e->deps.items[di].mtime) { incChanged = 1; break; }
         }
         if (!incChanged) return 0;
     }
@@ -1841,6 +1921,7 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
     gX_I8 *processedVert = NULL;
     gX_I8 *processedFrag = NULL;
     gX_I8 *processedGeo = NULL;
+    gX_Shader_Compiler_DepList newDeps = {0};
     gX_I8 *vPath = e->vertPath[0] ? e->vertPath : NULL;
     gX_I8 *fPath = e->fragPath[0] ? e->fragPath : NULL;
     gX_I8 *gPath = e->geoPath[0]  ? e->geoPath  : NULL;
@@ -1854,9 +1935,9 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
 #endif
     const gX_I8 *defs = e->defines[0] ? e->defines : NULL;
 
-    if (vPath) processedVert = gX_Shader_Compiler_Preprocess(vPath, defs, &vertLen);
-    if (fPath) processedFrag = gX_Shader_Compiler_Preprocess(fPath, defs, &fragLen);
-    if (gPath) processedGeo  = gX_Shader_Compiler_Preprocess(gPath, defs, &geoLen);
+    if (vPath) processedVert = Preprocess_Collect(vPath, defs, &vertLen, &newDeps);
+    if (fPath) processedFrag = Preprocess_Collect(fPath, defs, &fragLen, &newDeps);
+    if (gPath) processedGeo  = Preprocess_Collect(gPath, defs, &geoLen, &newDeps);
 
     //opencode: on preprocess failure, keep old mtime so next save retries
     if ((vPath && !processedVert) || (fPath && !processedFrag) || (gPath && !processedGeo)) {
@@ -1864,6 +1945,7 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
         gX_Shader_Compiler_FreeSource(processedVert);
         gX_Shader_Compiler_FreeSource(processedFrag);
         gX_Shader_Compiler_FreeSource(processedGeo);
+        gX_Shader_Compiler_DepsClear(&newDeps);
         return 0;
     }
 
@@ -1892,6 +1974,7 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
             gX_TraceLog(gX_LOG_WARNING, "SHADER_COMPILER: hot-reload compile failed, keeping old program");
             e->errorLog[0] = '\0';
         }
+        gX_Shader_Compiler_DepsClear(&newDeps);
         return 0;
     }
 
@@ -1919,6 +2002,7 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
                 e->vertPath, e->fragPath, shader->id);
             gX_RHI_Shader_Delete(newProgramId);
             free(newLocs);
+            gX_Shader_Compiler_DepsClear(&newDeps);
             e->lastReloadTimeMs = gX_Shader_Compiler_NowMs();
             return 0;
         }
@@ -1933,8 +2017,7 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
         e->vertMtime = newVertMtime;
         e->fragMtime = newFragMtime;
         e->geoMtime  = newGeoMtime;
-        for (gX_I32 di = 0; di < e->incCount; di++)
-            e->incMtimes[di] = gX_Shader_Compiler_GetMtime(e->incPaths[di]);
+        gX_Shader_Compiler_DepsReplace(&e->deps, &newDeps);
         e->lastReloadTimeMs = gX_Shader_Compiler_NowMs();
         gX_TraceLog(gX_LOG_INFO, "SHADER_COMPILER: hot-reload deferred (mid-frame) — %u -> %u",
             shader->id, newProgramId);
@@ -1952,9 +2035,7 @@ gX_I1 gX_Shader_Compiler_CheckReload(gX_Shader *shader) {
     e->vertMtime = newVertMtime;
     e->fragMtime = newFragMtime;
     e->geoMtime  = newGeoMtime;
-    //opencode: update include dependency mtimes
-    for (gX_I32 di = 0; di < e->incCount; di++)
-        e->incMtimes[di] = gX_Shader_Compiler_GetMtime(e->incPaths[di]);
+    gX_Shader_Compiler_DepsReplace(&e->deps, &newDeps);
     e->lastReloadTimeMs = gX_Shader_Compiler_NowMs();
 
     gX_RHI_Shader_Delete(oldId);
