@@ -249,9 +249,11 @@ report the fallback. Never silently narrow an index or claim missing data.
 
 **Partial.** `shader.c::gX_RendererGFX_Shader_LoadInternal`,
 `model.c::gfx_model_bone_upload_cap`, `particle.c::gX_RendererGFX_Particle_Init`,
-`weather.c::gX_RendererGFX_Weather_Init` and `splat.c::gX_RendererGFX_Splat_Init`
-provide bounded or transactional paths. These are not a renderer-wide
-guarantee of allocation recovery.
+`weather.c::gX_RendererGFX_Weather_Init`, `splat.c::gX_RendererGFX_Splat_Init`
+and `glb_loader.c::glb_extract_animations` provide bounded or transactional
+paths; animation clip and per-clip channel truncation reports imported,
+source and limit counts. These are not a renderer-wide guarantee of allocation
+recovery.
 
 ## 8. Known open boundaries
 
@@ -259,9 +261,6 @@ Source-visible gaps at the review revision, not a complete audit queue:
 
 - **View identity:** frame-only stamps such as `contact.c::gX_RendererGFX_Contact_Current`
   do not independently establish camera or destination continuity.
-- **Animation capacity:** `glb_loader.c::gX_RendererGFX_GLB_Extract` limits
-  imported clips to `GX_GLB_MAX_ANIMS` (16) and channels to eight per clip.
-  Accessor-aware decoding does not itself prevent silent loss above those bounds.
 
 A fix closes a boundary only for the behavior it establishes. Record the
 owner, rejected case, fallback and recovery witness alongside the change.

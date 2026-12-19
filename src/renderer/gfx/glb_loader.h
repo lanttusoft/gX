@@ -29,8 +29,9 @@
 
 #include "../../common/types.h"
 
-#define GX_GLB_MAX_ANIMS     16
-#define GX_GLB_EXTRAS_LEN    1024
+#define GX_GLB_MAX_ANIMS          16
+#define GX_GLB_MAX_ANIM_CHANNELS  8
+#define GX_GLB_EXTRAS_LEN         1024
 
 typedef struct gX_RendererGFX gX_RendererGFX;
 typedef struct gX_RendererGFX_Model gX_RendererGFX_Model;
@@ -144,7 +145,8 @@ typedef struct gX_RendererGFX_GLB_AnimChannel {
 typedef struct gX_RendererGFX_GLB_Animation {
     gX_I8   name[64];
     gX_I32  channelCount;
-    gX_RendererGFX_GLB_AnimChannel channels[8];
+    //ai: GX-I250 — named bounded channel capacity.
+    gX_RendererGFX_GLB_AnimChannel channels[GX_GLB_MAX_ANIM_CHANNELS];
 } gX_RendererGFX_GLB_Animation;
 
 typedef struct gX_RendererGFX_GLB_Data {

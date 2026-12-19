@@ -481,7 +481,7 @@ static gX_I32 Animation_ChannelAddKey(gX_RendererGFX_GLB_AnimChannel *channel,
 //opencode: create an empty channel for (node, path); -1 = full.
 static gX_I32 Animation_ChannelCreate(gX_RendererGFX_GLB_Animation *clip,
     gX_I32 node, gX_I32 path, gX_I32 stride) {
-    if (clip->channelCount >= 8) return -1;
+    if (clip->channelCount >= GX_GLB_MAX_ANIM_CHANNELS) return -1;
     gX_I32 index = clip->channelCount;
     gX_RendererGFX_GLB_AnimChannel *channel = &clip->channels[index];
     memset(channel, 0, sizeof(*channel));

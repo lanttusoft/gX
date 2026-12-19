@@ -360,7 +360,8 @@ gX_I0 gX_RendererGFX_GLB_Free(gX_RendererGFX_GLB_Data *data) {
     free(data->lightBaseDir);
 #endif
     for (gX_I32 ai = 0; ai < data->animCount && ai < GX_GLB_MAX_ANIMS; ai++) {
-        for (gX_I32 ci = 0; ci < data->animations[ai].channelCount && ci < 8; ci++) {
+        for (gX_I32 ci = 0; ci < data->animations[ai].channelCount
+            && ci < GX_GLB_MAX_ANIM_CHANNELS; ci++) {
             gX_RendererGFX_GLB_AnimChannel *ch = &data->animations[ai].channels[ci];
             if (ch->times)  { free(ch->times);  ch->times = 0; }
             if (ch->values) { free(ch->values); ch->values = 0; }
@@ -668,6 +669,74 @@ static gX_I1 glb_anim_decode_channel(const cgltf_animation_channel *Channel,
     return 1;
 }
 //ai: GX-I240 end
+
+//ai: GX-I250 — bounded clip and channel extraction reports truncation counts.
+static gX_I0 glb_extract_animations(const cgltf_data *data,
+    gX_RendererGFX_GLB_Data *glb)
+{
+    cgltf_size sourceClips = data->animations_count;
+    glb->animCount = (gX_I32)(sourceClips < GX_GLB_MAX_ANIMS
+        ? sourceClips : GX_GLB_MAX_ANIMS);
+    if (sourceClips > GX_GLB_MAX_ANIMS) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "GLB: animations truncated: imported=%d source=%zu limit=%d",
+            glb->animCount, (size_t)sourceClips, GX_GLB_MAX_ANIMS);
+    }
+    for (gX_I32 ai = 0; ai < glb->animCount; ai++) {
+        cgltf_animation *ca = &data->animations[ai];
+        gX_RendererGFX_GLB_Animation *ga = &glb->animations[ai];
+
+        if (ca->name) {
+            strncpy(ga->name, ca->name, sizeof(ga->name) - 1);
+            ga->name[sizeof(ga->name) - 1] = '\0';
+        }
+
+        cgltf_size sourceChannels = ca->channels_count;
+        ga->channelCount = (gX_I32)(sourceChannels < GX_GLB_MAX_ANIM_CHANNELS
+            ? sourceChannels : GX_GLB_MAX_ANIM_CHANNELS);
+        if (sourceChannels > GX_GLB_MAX_ANIM_CHANNELS) {
+            gX_TraceLog(gX_LOG_WARNING,
+                "GLB: anim '%s' channels truncated: imported=%d source=%zu limit=%d",
+                ga->name, ga->channelCount, (size_t)sourceChannels,
+                GX_GLB_MAX_ANIM_CHANNELS);
+        }
+        for (gX_I32 ci = 0; ci < ga->channelCount; ci++) {
+            cgltf_animation_channel *cc = &ca->channels[ci];
+            gX_RendererGFX_GLB_AnimChannel *gc = &ga->channels[ci];
+
+            // Target node
+            gc->targetNode = -1;
+            if (cc->target_node) {
+                for (gX_I32 ni = 0; ni < glb->nodeCount; ni++) {
+                    if (&data->nodes[ni] == cc->target_node) {
+                        gc->targetNode = ni;
+                        break;
+                    }
+                }
+            }
+
+            // Target path
+            if (cc->target_path == cgltf_animation_path_type_translation) gc->targetPath = 0;
+            else if (cc->target_path == cgltf_animation_path_type_rotation) gc->targetPath = 1;
+            else if (cc->target_path == cgltf_animation_path_type_scale) gc->targetPath = 2;
+            else if (cc->target_path == cgltf_animation_path_type_weights) gc->targetPath = 3;
+            else gc->targetPath = -1;
+
+            // Keyframe data
+            if (!glb_anim_decode_channel(cc, gc)) {
+                gX_TraceLog(gX_LOG_WARNING,
+                    "GLB: anim '%s' channel %d skipped (invalid accessor or interpolation)",
+                    ga->name, ci);
+            } else {
+                gX_TraceLog(gX_LOG_TRACE,
+                    "GLB: anim '%s' channel %d node=%d path=%d keys=%d stride=%d interp=%d",
+                    ga->name, ci, gc->targetNode, gc->targetPath,
+                    gc->keyframeCount, gc->valueStride, gc->interpolation);
+            }
+        }
+    }
+}
+//ai: GX-I250 end
 
 gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_RendererGFX_Model *model) {
     if (!path || !gfx || !model) return;
@@ -1150,52 +1219,7 @@ gX_I0 gX_RendererGFX_GLB_Extract(const gX_I8 *path, gX_RendererGFX *gfx, gX_Rend
     // ==================================================================
     // Extract animations
     // ==================================================================
-    glb->animCount = (gX_I32)(data->animations_count < GX_GLB_MAX_ANIMS ? data->animations_count : GX_GLB_MAX_ANIMS);
-    for (gX_I32 ai = 0; ai < glb->animCount; ai++) {
-        cgltf_animation *ca = &data->animations[ai];
-        gX_RendererGFX_GLB_Animation *ga = &glb->animations[ai];
-
-        if (ca->name) {
-            strncpy(ga->name, ca->name, sizeof(ga->name) - 1);
-            ga->name[sizeof(ga->name) - 1] = '\0';
-        }
-
-        ga->channelCount = (gX_I32)(ca->channels_count < 8 ? ca->channels_count : 8);
-        for (gX_I32 ci = 0; ci < ga->channelCount; ci++) {
-            cgltf_animation_channel *cc = &ca->channels[ci];
-            gX_RendererGFX_GLB_AnimChannel *gc = &ga->channels[ci];
-
-            // Target node
-            gc->targetNode = -1;
-            if (cc->target_node) {
-                for (gX_I32 ni = 0; ni < glb->nodeCount; ni++) {
-                    if (&data->nodes[ni] == cc->target_node) {
-                        gc->targetNode = ni;
-                        break;
-                    }
-                }
-            }
-
-            // Target path
-            if (cc->target_path == cgltf_animation_path_type_translation) gc->targetPath = 0;
-            else if (cc->target_path == cgltf_animation_path_type_rotation) gc->targetPath = 1;
-            else if (cc->target_path == cgltf_animation_path_type_scale) gc->targetPath = 2;
-            else if (cc->target_path == cgltf_animation_path_type_weights) gc->targetPath = 3;
-            else gc->targetPath = -1;
-
-            // Keyframe data
-            if (!glb_anim_decode_channel(cc, gc)) {
-                gX_TraceLog(gX_LOG_WARNING,
-                    "GLB: anim '%s' channel %d skipped (invalid accessor or interpolation)",
-                    ga->name, ci);
-            } else {
-                gX_TraceLog(gX_LOG_TRACE,
-                    "GLB: anim '%s' channel %d node=%d path=%d keys=%d stride=%d interp=%d",
-                    ga->name, ci, gc->targetNode, gc->targetPath,
-                    gc->keyframeCount, gc->valueStride, gc->interpolation);
-            }
-        }
-    }
+    glb_extract_animations(data, glb);
 
     // ==================================================================
     // Apply material params (per-material flags, no model-level blending)

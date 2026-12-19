@@ -33,10 +33,9 @@ SHORT = 5122
 USHORT = 5123
 
 
-def source_block(path, marker):
+def source_block(path, marker, end_marker="//ai: GX-I240 end"):
     text = path.read_text()
     start = text.index(marker)
-    end_marker = "//ai: GX-I240 end"
     end = text.index(end_marker, start) + len(end_marker)
     return text[start:end]
 
@@ -89,14 +88,16 @@ class GlbBuilder:
         return self.add_accessor(view, FLOAT, len(times), "SCALAR",
                                  byte_offset=offset, bounds=(min(times), max(times)))
 
-    def animation(self, name, inputs, outputs, paths, interpolation):
+    def animation(self, name, inputs, outputs, paths, interpolation, nodes=None):
         samplers = []
         channels = []
         for index, output in enumerate(outputs):
             samplers.append({"input": inputs, "output": output,
                              "interpolation": interpolation})
+            target_node = nodes[index] if nodes is not None else 0
             channels.append({"sampler": index,
-                             "target": {"node": 0, "path": paths[index]}})
+                             "target": {"node": target_node,
+                                        "path": paths[index]}})
         return {"name": name, "samplers": samplers, "channels": channels}
 
     def write(self, path, animations, nodes=None, extra_views=None):
@@ -196,12 +197,57 @@ def invalid_channel_glb(path):
         ["rotation", "translation"], "LINEAR")])
 
 
+#ai: GX-I250 — exercise bounded clip and channel extraction warnings.
+def bounded_clips_glb(path, count):
+    builder = GlbBuilder()
+    times = builder.add_times([0.0, 1.0])
+    animations = []
+    for index in range(count):
+        view = builder.add_view(struct.pack(
+            "<6f", float(index), 0.0, 0.0, float(index) + 0.5, 0.0, 0.0))
+        output = builder.add_accessor(view, FLOAT, 2, "VEC3")
+        animations.append(builder.animation(
+            f"clip{index}", times, [output], ["translation"], "LINEAR"))
+    builder.write(path, animations)
+
+
+def bounded_channels_glb(path, count):
+    builder = GlbBuilder()
+    times = builder.add_times([0.0, 1.0])
+    outputs = []
+    paths = []
+    target_nodes = []
+    for index in range(count):
+        view = builder.add_view(struct.pack(
+            "<6f", float(index), 0.0, 0.0, float(index) + 0.5, 0.0, 0.0))
+        outputs.append(builder.add_accessor(view, FLOAT, 2, "VEC3"))
+        paths.append("translation")
+        target_nodes.append(index)
+    nodes = [{"name": f"joint{index}"} for index in range(count)]
+    builder.write(path, [builder.animation(
+        "nine", times, outputs, paths, "LINEAR", target_nodes)], nodes=nodes)
+
+
 PROBE_PRELUDE = """
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#define gX_LOG_WARNING 2
+#define gX_LOG_TRACE 4
+static void probe_log_emit(int level, const char *fmt, ...)
+{
+    (void)level;
+    va_list args;
+    va_start(args, fmt);
+    printf("LOG ");
+    vprintf(fmt, args);
+    printf("\\n");
+    va_end(args);
+}
+#define gX_TraceLog(level, ...) probe_log_emit((level), __VA_ARGS__)
 #define CGLTF_IMPLEMENTATION
 #include "CGLTF_HEADER"
 #include "GLB_HEADER"
@@ -305,6 +351,49 @@ static void probe_invalid(void)
     printf("INVALID_OK\n");
 }
 
+static int probe_extract(const char *path)
+{
+    cgltf_options options;
+    memset(&options, 0, sizeof(options));
+    cgltf_data *data = NULL;
+    if (cgltf_parse_file(&options, path, &data) != cgltf_result_success)
+    {
+        printf("PARSE_FAIL\n");
+        return 1;
+    }
+    if (cgltf_load_buffers(&options, data, path) != cgltf_result_success
+        || cgltf_validate(data) != cgltf_result_success)
+    {
+        printf("VALIDATE_FAIL\n");
+        cgltf_free(data);
+        return 1;
+    }
+    gX_RendererGFX_GLB_Data glb;
+    memset(&glb, 0, sizeof(glb));
+    glb.nodeCount = (gX_I32)data->nodes_count;
+    glb_extract_animations(data, &glb);
+    printf("EXTRACT %d %zu\n", glb.animCount,
+        (size_t)data->animations_count);
+    for (gX_I32 ai = 0; ai < glb.animCount; ai++)
+    {
+        gX_RendererGFX_GLB_Animation *clip = &glb.animations[ai];
+        cgltf_animation *source = &data->animations[ai];
+        printf("CLIP %d %s %d %zu\n", ai, clip->name[0] ? clip->name : "-",
+            clip->channelCount, (size_t)source->channels_count);
+        for (gX_I32 ci = 0; ci < clip->channelCount; ci++)
+        {
+            gX_RendererGFX_GLB_AnimChannel *channel = &clip->channels[ci];
+            printf("CLIP_CHANNEL %d %d %d %d %d\n", ai, ci,
+                channel->targetNode, channel->targetPath,
+                channel->keyframeCount);
+            free(channel->times);
+            free(channel->values);
+        }
+    }
+    cgltf_free(data);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc >= 2 && strcmp(argv[1], "invalid") == 0)
@@ -312,6 +401,8 @@ int main(int argc, char **argv)
         probe_invalid();
         return 0;
     }
+    if (argc >= 3 && strcmp(argv[1], "extract") == 0)
+        return probe_extract(argv[2]);
     if (argc < 2) return 2;
     int sampleCount = argc > 2 ? argc - 2 : 0;
     gX_F32 sampleTimes[16];
@@ -412,6 +503,11 @@ class GlbAnimationDecode(unittest.TestCase):
                       "//ai: GX-I240 — accessor-aware GLB animation channel decoding.")
                   + "\n"
                   + source_block(
+                      GLB_LOADER,
+                      "//ai: GX-I250 — bounded clip and channel extraction reports truncation counts.",
+                      "//ai: GX-I250 end")
+                  + "\n"
+                  + source_block(
                       ANIMATION,
                       "//ai: GX-I240 — interpolation-aware animation sampling.")
                   + "\n" + PROBE_BODY)
@@ -461,6 +557,43 @@ class GlbAnimationDecode(unittest.TestCase):
                 current["samples"][float(parts[2])] = [
                     float(v) for v in parts[3:]]
         return channels
+
+    def extract(self, builder, name):
+        path = self.directory / f"{name}.glb"
+        builder(path)
+        result = subprocess.run(
+            [str(self.executable), "extract", str(path)],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("VALIDATE_FAIL", result.stdout)
+        extracted = {"logs": [], "clips": [], "anim_count": 0,
+                     "source_clips": 0}
+        current = None
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if not parts:
+                continue
+            if parts[0] == "LOG":
+                extracted["logs"].append(line[4:])
+            elif parts[0] == "EXTRACT":
+                extracted["anim_count"] = int(parts[1])
+                extracted["source_clips"] = int(parts[2])
+            elif parts[0] == "CLIP":
+                current = {
+                    "index": int(parts[1]),
+                    "name": "" if parts[2] == "-" else parts[2],
+                    "channels": int(parts[3]),
+                    "source_channels": int(parts[4]),
+                    "channel_rows": [],
+                }
+                extracted["clips"].append(current)
+            elif parts[0] == "CLIP_CHANNEL":
+                current["channel_rows"].append({
+                    "clip": int(parts[1]), "index": int(parts[2]),
+                    "node": int(parts[3]), "path": int(parts[4]),
+                    "keys": int(parts[5]),
+                })
+        return extracted
 
     def assert_close(self, actual, expected, tolerance=1.0e-3):
         self.assertEqual(len(actual), len(expected))
@@ -542,14 +675,70 @@ class GlbAnimationDecode(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("INVALID_OK", result.stdout)
 
+    def test_capacity_warns_and_truncates_clips_at_16(self):
+        extracted = self.extract(
+            lambda path: bounded_clips_glb(path, 17), "clips17")
+        self.assertEqual(extracted["anim_count"], 16)
+        self.assertEqual(extracted["source_clips"], 17)
+        self.assertEqual(len(extracted["clips"]), 16)
+        self.assertEqual(extracted["clips"][0]["name"], "clip0")
+        self.assertEqual(extracted["clips"][-1]["name"], "clip15")
+        self.assertTrue(all(
+            clip["channel_rows"][0]["keys"] == 2
+            for clip in extracted["clips"]))
+        self.assertIn(
+            "GLB: animations truncated: imported=16 source=17 limit=16",
+            extracted["logs"])
+
+    def test_capacity_warns_and_truncates_channels_at_8(self):
+        extracted = self.extract(
+            lambda path: bounded_channels_glb(path, 9), "channels9")
+        self.assertEqual(extracted["anim_count"], 1)
+        self.assertEqual(len(extracted["clips"]), 1)
+        clip = extracted["clips"][0]
+        self.assertEqual(clip["name"], "nine")
+        self.assertEqual(clip["channels"], 8)
+        self.assertEqual(clip["source_channels"], 9)
+        self.assertEqual([row["node"] for row in clip["channel_rows"]],
+                         list(range(8)))
+        self.assertTrue(all(row["keys"] == 2
+                            for row in clip["channel_rows"]))
+        self.assertIn(
+            "GLB: anim 'nine' channels truncated: "
+            "imported=8 source=9 limit=8", extracted["logs"])
+
+    def test_capacity_boundaries_do_not_warn(self):
+        clips = self.extract(
+            lambda path: bounded_clips_glb(path, 16), "clips16")
+        self.assertEqual(clips["anim_count"], 16)
+        self.assertEqual(len(clips["clips"]), 16)
+        self.assertFalse(any("truncated" in line for line in clips["logs"]))
+        channels = self.extract(
+            lambda path: bounded_channels_glb(path, 8), "channels8")
+        clip = channels["clips"][0]
+        self.assertEqual(clip["channels"], 8)
+        self.assertEqual(clip["source_channels"], 8)
+        self.assertFalse(any("truncated" in line for line in channels["logs"]))
+
     def test_production_uses_accessor_decode_and_interpolation(self):
         loader = GLB_LOADER.read_text()
         animation = ANIMATION.read_text()
         header = GLB_HEADER.read_text()
         self.assertIn("glb_anim_decode_channel(cc, gc)", loader)
+        self.assertIn("glb_extract_animations(data, glb);", loader)
+        self.assertIn("glb_extract_animations(const cgltf_data *data,", loader)
+        self.assertIn(
+            "GLB: animations truncated: imported=%d source=%zu limit=%d",
+            loader)
+        self.assertIn(
+            "GLB: anim '%s' channels truncated: imported=%d source=%zu limit=%d",
+            loader)
         self.assertIn("cgltf_accessor_read_float", loader)
         self.assertNotIn("srcT", loader)
         self.assertNotIn("srcV", loader)
+        self.assertIn("GX_GLB_MAX_ANIM_CHANNELS", header)
+        self.assertIn("channels[GX_GLB_MAX_ANIM_CHANNELS]", header)
+        self.assertIn("channelCount >= GX_GLB_MAX_ANIM_CHANNELS", animation)
         self.assertIn("gX_I32  interpolation;", header)
         self.assertIn("Animation_ChannelValue", animation)
         self.assertIn("channel->interpolation == 2", animation)
