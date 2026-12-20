@@ -125,6 +125,7 @@ The default report inspects both lanes. `--target check` or
 target) fails on duplicate test invocations and verifies the nine
 GX-I184 dedup-owned tests are still reachable through their sub-targets.
 
+<!-- [ai: GX-I253 lane profile grouping, metadata and shell timestamps.] -->
 ## Timing
 
 ```bash
@@ -135,10 +136,20 @@ make check-profile CHECK_TARGET=check-fast \
 ```
 
 `check-profile` runs the selected lane through `scripts/check_shell.py`, a
-drop-in `/bin/sh` proxy that writes one JSONL timing record per recipe command.
-The summary marks nested `make` totals; `leaf_seconds` excludes them so totals
-are not double-counted. A full `make check` profile is intentionally explicit
-because it repeats the admission run.
+drop-in `/bin/sh` proxy that writes one JSONL timing record per recipe command
+with elapsed time and wall-clock start/end timestamps. The summary marks nested
+`make` totals; `leaf_seconds` excludes them so totals are not double-counted.
+It also records grouped command categories (`nested_make`, `build`,
+`build_internal`, `native_test`, `python_suite`, `direct_display`,
+`dispatcher`, `python_script`, `other`), the git revision/branch/dirtiness,
+the selected binary path/size/SHA-256, lane job counts and ISO start/finish
+timestamps. Recursive `make` invocations include absolute paths such as
+`/usr/bin/make`; commands run by CMake-generated Makefiles inside a
+`build.sh` wrapper are grouped as `build_internal` through wall-clock interval
+containment. Both `nested_make` totals and `build_internal` child details are
+excluded from `leaf_seconds` so nested work is not double-counted. A full
+`make check` profile is intentionally explicit because it repeats the
+admission run.
 
 <!-- //ai: GX-I186 gate telemetry wrapper. -->
 ## Telemetry wrapper

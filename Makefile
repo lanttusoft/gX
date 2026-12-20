@@ -419,6 +419,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_gate_manifest.py
 	#ai: GX-I184 — check recipe inventory/expansion controls are display-free.
 	python3 -m unittest discover -s scripts -p test_check_plan.py
+	#ai: GX-I253 — lane profiler grouping, metadata and shell-proxy controls.
+	python3 -m unittest discover -s scripts -p test_check_profile.py
 	#ai: explicit supersede edges are a DAG; advisory clusters never skip gates.
 	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 	#ai: GX-I040 — release orchestration is dry-run-first.
@@ -2229,7 +2231,8 @@ check-cpu-tests-parallel:
 	python3 scripts/check_cpu_runner.py --jobs $(CPU_TEST_JOBS)
 
 check-profile:
-	python3 scripts/check_profile.py --target "$(CHECK_TARGET)" --json "$(CHECK_PROFILE_JSON)" --log "$(CHECK_PROFILE_LOG)"
+	#ai: GX-I253 — record lane job counts and binary/git profile identity.
+	python3 scripts/check_profile.py --target "$(CHECK_TARGET)" --json "$(CHECK_PROFILE_JSON)" --log "$(CHECK_PROFILE_LOG)" --jobs "$(AUDIT_JOBS)" --cpu-jobs "$(CPU_TEST_JOBS)"
 
 .PHONY: check-plan check-plan-check check-cpu-tests-parallel check-gpu check-fast-gpu check-profile
 CHECK_TARGET ?= check

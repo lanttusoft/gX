@@ -5,6 +5,7 @@ python3 -m unittest discover -s scripts -p test_bug_replay.py
 python3 -m unittest discover -s scripts -p test_version_suggest.py
 python3 -m unittest discover -s scripts -p test_gate_manifest.py
 python3 -m unittest discover -s scripts -p test_check_plan.py
+python3 -m unittest discover -s scripts -p test_check_profile.py
 python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 python3 -m unittest discover -s scripts -p test_release.py
 python3 -m unittest discover -s scripts -p test_release_archive.py
