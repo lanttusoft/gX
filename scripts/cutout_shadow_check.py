@@ -4,6 +4,7 @@
 # This file is part of gX. See LICENSE.
 
 #ai: GX-I254 — label cutout captures in GX_GATE_PROFILE_JSON.
+#ai: GX-I261 — pair shadow-off/on captures in one temporal-capture launch.
 #ai: driver-safe sun/point depth-alpha cutout gate. The fixture uses
 #   procedurally generated crossed foliage cards and the deterministic fractal
 #   cutout, so a pass proves both depth programs sample the material albedo on
@@ -33,6 +34,9 @@ CUTOUT = "test/foliage_cutout.png"
 WIDTH = 1024
 HEIGHT = 768
 FRAME = 40
+PAIR_OFF_FRAME = FRAME
+PAIR_ON_FRAME = PAIR_OFF_FRAME + FRAME - 1
+PAIR_TOGGLE_FRAME = PAIR_OFF_FRAME
 SHADOW_DELTA = 15.0
 FLOOR_LUMA = 120.0
 ROI_TOP = 0.30
@@ -273,6 +277,19 @@ def fixture(cutoff, shadows, mode="sun", albedo_map=True):
     return document
 
 
+def _capture_result(tag, log, shot):
+    errors = GL_ERROR.findall(log)
+    if errors:
+        raise RuntimeError(
+            f"{tag}: {len(errors)} GL error line(s): {errors[0]}")
+    if shot is None:
+        raise RuntimeError(f"{tag}: no screenshot")
+    image = audit.load_rgb(shot)
+    x, y, width, height = audit.dock_viewport(
+        log, image.shape[1], image.shape[0])
+    return image[y:y + height, x:x + width]
+
+
 def capture(run, tag, document, binary):
     directory = run / tag
     directory.mkdir()
@@ -292,16 +309,66 @@ def capture(run, tag, document, binary):
         profile_label=f"cutout:{tag}")
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
+    return _capture_result(tag, log, audit.newest_shot(directory))
+
+
+def capture_pair(run, tag, document, binary, mode):
+    directory = run / tag
+    directory.mkdir()
+    (directory / "frames").mkdir()
+    preset = directory / "input.json"
+    preset.write_text(json.dumps(document))
+    toggle_hook = ("GX_T_SHADOWS_FROM" if mode == "sun"
+        else "GX_T_POINT_SHADOWS_FROM")
+    environment = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_GFX_PRESET_LOAD": str(preset),
+        "GX_DOCK_TRACE": "1",
+        "GX_AI_INPUT": "0.2 key 295 1",
+        "GX_NO_SETTINGS_SAVE": "1",
+        "GX_TEMPORAL_CAPTURE": str(directory),
+        "GX_CAPTURE_START": str(PAIR_OFF_FRAME),
+        "GX_CAPTURE_FRAMES": "2",
+        "GX_CAPTURE_EVERY": str(PAIR_ON_FRAME - PAIR_OFF_FRAME),
+        toggle_hook: str(PAIR_TOGGLE_FRAME),
+        "GX_T_AUTOEXPOSURE_RESET_FROM": str(PAIR_TOGGLE_FRAME),
+    }, clean=True)
+    result = audit.run_scene(
+        "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
+        frames=PAIR_ON_FRAME + 1, shot_frame=PAIR_OFF_FRAME,
+        screenshot_dir=directory, screenshot_after=True, timeout=180,
+        check=True, extra_args=("--gfx-editor",),
+        profile_label=f"cutout:{tag}")
+    log = audit.strip_ansi(result.stdout or "")
+    (directory / "renderer.log").write_text(log)
     errors = GL_ERROR.findall(log)
     if errors:
         raise RuntimeError(
             f"{tag}: {len(errors)} GL error line(s): {errors[0]}")
-    shot = audit.newest_shot(directory)
-    if shot is None:
-        raise RuntimeError(f"{tag}: no screenshot")
-    image = audit.load_rgb(shot)
-    x, y, width, height = audit.dock_viewport(log, image.shape[1], image.shape[0])
-    return image[y:y + height, x:x + width]
+    marker = (f"SHADOW_TEST_ON: frame={PAIR_TOGGLE_FRAME} "
+        f"sun={int(mode == 'sun')} point={int(mode == 'point')}")
+    if marker not in log:
+        raise RuntimeError(f"{tag}: shadow toggle witness missing")
+    reset_marker = f"AUTOEXPOSURE_RESET: frame={PAIR_TOGGLE_FRAME}"
+    if reset_marker not in log:
+        raise RuntimeError(f"{tag}: auto-exposure reset witness missing")
+    manifest_path = directory / "capture.json"
+    if not manifest_path.is_file():
+        raise RuntimeError(f"{tag}: temporal capture manifest missing")
+    manifest = json.loads(manifest_path.read_text())
+    entries = manifest.get("frames", [])
+    if ([entry.get("frame") for entry in entries]
+            != [PAIR_OFF_FRAME, PAIR_ON_FRAME]):
+        raise RuntimeError(
+            f"{tag}: capture frames did not match "
+            f"{[PAIR_OFF_FRAME, PAIR_ON_FRAME]}")
+    images = []
+    for entry in entries:
+        shot = directory / entry.get("path", "")
+        if not shot.is_file():
+            raise RuntimeError(f"{tag}: capture frame missing: {shot}")
+        images.append(_capture_result(tag, log, shot))
+    return images[0], images[1]
 
 
 def source_checks():
@@ -342,6 +409,11 @@ def source_checks():
         ("gX_RendererGFX_Model_PointShadow_NeedsCutout", draw),
         ("gX_RendererGFX_Model_PointShadow_DrawMeshes", draw),
         ("gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes", draw),
+        ("GX_T_SHADOWS_FROM", update),
+        ("GX_T_POINT_SHADOWS_FROM", update),
+        ("SHADOW_TEST_ON", update),
+        ("GX_T_AUTOEXPOSURE_RESET_FROM", update),
+        ("AUTOEXPOSURE_RESET", update),
     )
     for needle, text in required:
         if needle not in text:
@@ -353,23 +425,20 @@ def checks_run(run, binary):
     report = {}
     for mode in ("sun", "point"):
         captures = {}
-        for tag, cutoff, shadows in (
-                ("opaque_off", 0.0, False),
-                ("opaque_on", 0.0, True),
-                ("cutout_off", 0.5, False),
-                ("cutout_on", 0.5, True),
-                ("cutout_repeat", 0.5, True),
-                ("discard_off", 1.01, False),
-                ("discard_on", 1.01, True)):
-            full_tag = f"{mode}_{tag}"
-            captures[tag] = capture(
-                run, full_tag, fixture(cutoff, shadows, mode), binary)
-        captures["albedo_off_base"] = capture(
-            run, f"{mode}_albedo_off_base",
-            fixture(0.5, False, mode, albedo_map=False), binary)
-        captures["albedo_off"] = capture(
-            run, f"{mode}_albedo_off",
-            fixture(0.5, True, mode, albedo_map=False), binary)
+        for tag, cutoff, albedo, off_key, on_key in (
+                ("opaque", 0.0, True, "opaque_off", "opaque_on"),
+                ("cutout", 0.5, True, "cutout_off", "cutout_on"),
+                ("discard", 1.01, True, "discard_off", "discard_on"),
+                ("albedo", 0.5, False, "albedo_off_base", "albedo_off")):
+            off, on = capture_pair(
+                run, f"{mode}_{tag}_pair",
+                fixture(cutoff, False, mode, albedo), binary, mode)
+            captures[off_key] = off
+            captures[on_key] = on
+        _, repeated_on = capture_pair(
+            run, f"{mode}_cutout_repeat_pair",
+            fixture(0.5, False, mode), binary, mode)
+        captures["cutout_repeat"] = repeated_on
         result = metrics(captures["opaque_off"], captures["opaque_on"],
                          captures["cutout_off"], captures["cutout_on"],
                          captures["discard_off"], captures["discard_on"],

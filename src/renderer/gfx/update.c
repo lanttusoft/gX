@@ -148,6 +148,51 @@ static gX_I0 taa_test_off_from(gX_RendererGFX *Gfx)
         Gfx->state.ENABLE_TAA = 0;
 }
 
+#ifndef GX_LEAN_RELEASE
+//[ai: GX-I261 — one-way runtime shadow enable hooks for paired off/on captures.]
+static gX_I0 cutout_shadow_test_on_from(gX_RendererGFX *Gfx)
+{
+    const gX_I8 *Sun = getenv("GX_T_SHADOWS_FROM");
+    const gX_I8 *Point = getenv("GX_T_POINT_SHADOWS_FROM");
+    gX_I1 Changed = 0;
+    if (Sun && Sun[0] && !Gfx->state.ENABLE_SHADOWS
+        && maindata.frameCount >= (gX_U64)strtoull(
+            (const char *)Sun, NULL, 10))
+    {
+        Gfx->state.ENABLE_SHADOWS = 1;
+        Changed = 1;
+    }
+    if (Point && Point[0] && !Gfx->state.ENABLE_POINT_SHADOWS
+        && maindata.frameCount >= (gX_U64)strtoull(
+            (const char *)Point, NULL, 10))
+    {
+        Gfx->state.ENABLE_POINT_SHADOWS = 1;
+        Changed = 1;
+    }
+    if (Changed)
+        gX_TraceLog(gX_LOG_NOTICE,
+            "SHADOW_TEST_ON: frame=%llu sun=%d point=%d",
+            (unsigned long long)maindata.frameCount,
+            (gX_I32)Gfx->state.ENABLE_SHADOWS,
+            (gX_I32)Gfx->state.ENABLE_POINT_SHADOWS);
+}
+
+//[ai: GX-I261 — replay auto-exposure adaptation after a runtime shadow toggle.]
+static gX_I0 autoexposure_test_reset_from(gX_RendererGFX *Gfx)
+{
+    const gX_I8 *Hook = getenv("GX_T_AUTOEXPOSURE_RESET_FROM");
+    if (!Hook || !Hook[0]) return;
+    if (maindata.frameCount != (gX_U64)strtoull(
+            (const char *)Hook, NULL, 10)) return;
+    Gfx->bloom.adaptedExposure = 1.0f;
+    Gfx->bloom.meterValid = 0;
+    Gfx->bloom.luminanceAvg = 0.0f;
+    Gfx->bloom.luminanceFrame = 0;
+    gX_TraceLog(gX_LOG_NOTICE, "AUTOEXPOSURE_RESET: frame=%llu",
+        (unsigned long long)maindata.frameCount);
+}
+#endif
+
 //ai: bounded headless transitions exercise authored runtime state, not launch overrides or shader reloads.
 static gX_I0 water_refraction_test_toggle(gX_RendererGFX *Gfx){
     const gX_I8 *Hook = getenv("GX_WATER_REFRACTION_TEST_TOGGLE");
@@ -333,6 +378,10 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
     gX_Showcase_Update(gfx);
     fog_view_test_edit();
     taa_test_off_from(gfx);
+#ifndef GX_LEAN_RELEASE
+    cutout_shadow_test_on_from(gfx);
+    autoexposure_test_reset_from(gfx);
+#endif
     //ai: deterministic Raw-display probe for display/comparison gates.
     {
         const gX_I8 *rawHook = getenv("GX_RAW_OUTPUT");

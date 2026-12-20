@@ -5,12 +5,15 @@
 
 #ai: display-free controls for the cutout-shadow gate: synthetic mask
 #   separation, cutoff controls, fixture wiring and GLB regeneration.
+#ai: GX-I261 — paired off/on temporal-capture controls.
 """Unit tests for the alpha-tested cutout shadow gate."""
 
 import json
 from pathlib import Path
 import struct
 import tempfile
+from types import SimpleNamespace
+from unittest import mock
 import unittest
 
 import numpy as np
@@ -192,6 +195,129 @@ class CutoutFixtureTests(unittest.TestCase):
             "GL_DEBUG [HIGH] src=0x824C id=7 GL_INVALID_OPERATION"))
         self.assertTrue(check.GL_ERROR.search("renderer: 0x502"))
         self.assertFalse(check.GL_ERROR.search("clean renderer log"))
+
+    def test_capture_pair_uses_temporal_frames_and_shadow_toggle(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-cutout-pair-", dir="/tmp/opencode") as temporary:
+            run = Path(temporary) / "run"
+            run.mkdir()
+            calls = []
+
+            def fake_run(scene, env, **kwargs):
+                directory = Path(env["GX_TEMPORAL_CAPTURE"])
+                frames = directory / "frames"
+                frames.mkdir(exist_ok=True)
+                entries = []
+                for index, frame in enumerate(
+                        (check.PAIR_OFF_FRAME, check.PAIR_ON_FRAME)):
+                    relative = f"frames/{index:06d}.png"
+                    (directory / relative).write_bytes(b"")
+                    entries.append({"frame": frame, "path": relative})
+                (directory / "capture.json").write_text(
+                    json.dumps({"frames": entries}))
+                sun = int("GX_T_SHADOWS_FROM" in env)
+                point = int("GX_T_POINT_SHADOWS_FROM" in env)
+                marker = (f"SHADOW_TEST_ON: frame={check.PAIR_TOGGLE_FRAME} "
+                    f"sun={sun} point={point}\n"
+                    f"AUTOEXPOSURE_RESET: frame={check.PAIR_TOGGLE_FRAME}")
+                calls.append((scene, env, kwargs))
+                return SimpleNamespace(stdout=marker)
+
+            with mock.patch.object(
+                    check.audit, "run_scene", side_effect=fake_run), \
+                    mock.patch.object(
+                        check.audit, "load_rgb",
+                        side_effect=lambda path: np.zeros(
+                            (4, 4, 3), dtype=np.float32)):
+                sun_off, sun_on = check.capture_pair(
+                    run, "sun_pair", check.fixture(0.0, False, "sun"),
+                    Path("/unused"), "sun")
+                point_off, point_on = check.capture_pair(
+                    run, "point_pair", check.fixture(0.5, False, "point"),
+                    Path("/unused"), "point")
+
+            self.assertEqual(sun_off.shape, (4, 4, 3))
+            self.assertEqual(sun_on.shape, (4, 4, 3))
+            self.assertEqual(point_off.shape, (4, 4, 3))
+            self.assertEqual(point_on.shape, (4, 4, 3))
+            sun_env = calls[0][1]
+            self.assertEqual(
+                sun_env["GX_T_SHADOWS_FROM"], str(check.PAIR_TOGGLE_FRAME))
+            self.assertEqual(
+                sun_env["GX_T_AUTOEXPOSURE_RESET_FROM"],
+                str(check.PAIR_TOGGLE_FRAME))
+            self.assertNotIn("GX_T_POINT_SHADOWS_FROM", sun_env)
+            self.assertEqual(
+                sun_env["GX_CAPTURE_START"], str(check.PAIR_OFF_FRAME))
+            self.assertEqual(sun_env["GX_CAPTURE_FRAMES"], "2")
+            self.assertEqual(
+                sun_env["GX_CAPTURE_EVERY"],
+                str(check.PAIR_ON_FRAME - check.PAIR_OFF_FRAME))
+            self.assertEqual(calls[0][2]["frames"], check.PAIR_ON_FRAME + 1)
+            self.assertEqual(calls[0][2]["shot_frame"], check.PAIR_OFF_FRAME)
+            self.assertTrue(calls[0][2]["screenshot_after"])
+            self.assertEqual(calls[0][2]["profile_label"],
+                             "cutout:sun_pair")
+            point_env = calls[1][1]
+            self.assertEqual(point_env["GX_T_POINT_SHADOWS_FROM"],
+                             str(check.PAIR_TOGGLE_FRAME))
+            self.assertNotIn("GX_T_SHADOWS_FROM", point_env)
+            preset = json.loads(
+                (run / "sun_pair" / "input.json").read_text())
+            self.assertIs(preset["state"]["ENABLE_SHADOWS"], False)
+
+    def test_capture_pair_rejects_missing_toggle_or_bad_manifest(self):
+        with tempfile.TemporaryDirectory(
+                prefix="gx-cutout-pair-", dir="/tmp/opencode") as temporary:
+            run = Path(temporary) / "run"
+            run.mkdir()
+
+            def bad_run(log_marker=True, bad_frames=False):
+                def fake_run(scene, env, **kwargs):
+                    directory = Path(env["GX_TEMPORAL_CAPTURE"])
+                    (directory / "frames").mkdir(exist_ok=True)
+                    entries = []
+                    for index, frame in enumerate(
+                            (check.PAIR_OFF_FRAME, check.PAIR_ON_FRAME)):
+                        relative = f"frames/{index:06d}.png"
+                        (directory / relative).write_bytes(b"")
+                        entries.append({
+                            "frame": frame + (1 if bad_frames else 0),
+                            "path": relative})
+                    (directory / "capture.json").write_text(
+                        json.dumps({"frames": entries}))
+                    marker = (
+                        f"SHADOW_TEST_ON: frame={check.PAIR_TOGGLE_FRAME} "
+                        "sun=1 point=0\n"
+                        f"AUTOEXPOSURE_RESET: frame={check.PAIR_TOGGLE_FRAME}"
+                    ) if log_marker else "clean renderer log"
+                    return SimpleNamespace(stdout=marker)
+                return fake_run
+
+            with mock.patch.object(
+                    check.audit, "run_scene",
+                    side_effect=bad_run(log_marker=False)), \
+                    mock.patch.object(
+                        check.audit, "load_rgb",
+                        side_effect=lambda path: np.zeros(
+                            (4, 4, 3), dtype=np.float32)):
+                with self.assertRaisesRegex(
+                        RuntimeError, "shadow toggle witness missing"):
+                    check.capture_pair(
+                        run, "no-marker", check.fixture(0.0, False),
+                        Path("/unused"), "sun")
+            with mock.patch.object(
+                    check.audit, "run_scene",
+                    side_effect=bad_run(bad_frames=True)), \
+                    mock.patch.object(
+                        check.audit, "load_rgb",
+                        side_effect=lambda path: np.zeros(
+                            (4, 4, 3), dtype=np.float32)):
+                with self.assertRaisesRegex(
+                        RuntimeError, "capture frames did not match"):
+                    check.capture_pair(
+                        run, "bad-frames", check.fixture(0.0, False),
+                        Path("/unused"), "sun")
 
 
 def parse_glb(data):
