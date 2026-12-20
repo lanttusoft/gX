@@ -5,6 +5,7 @@
 
 #ai: editor-input gate — ImGui owns the pointer/keys over its windows, while
 #   canvas wheel zoom and middle-drag pan only run inside the free viewport.
+#ai: GX-I255 — derive per-script frame budgets from deterministic input times.
 import re
 import sys
 import tempfile
@@ -13,7 +14,40 @@ from pathlib import Path
 import audit_common as audit
 
 
-def run(environment, frames=200, shot_frame=180, screenshot=None):
+FRAME_DT = 0.0166666667
+DEFAULT_FRAMES = 200
+MIN_FRAMES = 40
+SETTLE_SECONDS = 1.0
+
+
+def script_last_seconds(script):
+    if not script:
+        return 0.0
+    latest = 0.0
+    for part in script.split(";"):
+        fields = part.strip().split()
+        if not fields:
+            continue
+        try:
+            timestamp = float(fields[0])
+        except ValueError:
+            continue
+        if timestamp > latest:
+            latest = timestamp
+    return latest
+
+
+def frames_for_script(script):
+    if not script:
+        return DEFAULT_FRAMES
+    seconds = script_last_seconds(script) + SETTLE_SECONDS
+    frames = int(round(seconds / FRAME_DT))
+    return max(MIN_FRAMES, min(DEFAULT_FRAMES, frames))
+
+
+def run(environment, frames=None, shot_frame=180, screenshot=None):
+    if frames is None:
+        frames = frames_for_script(environment.get("GX_AI_INPUT"))
     base = {
         "GX_SKIP_TESTS": "1",
         "GX_FIXED_DT": "0.0166666667",
