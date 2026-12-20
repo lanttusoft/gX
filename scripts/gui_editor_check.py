@@ -35,8 +35,41 @@ TOUR_RE = re.compile(
 STATE_FRAMES = 40
 TOOLS_STATE_FRAMES = 60
 TOUR_FRAMES = 90
-ACTION_FRAMES = 400
-ACTION_SHOT_FRAME = 395
+#ai: GX-I259 — derive action shot/frame budgets from GX_AI_INPUT timing.
+FRAME_DT = 0.0166666667
+SETTLE_SECONDS = 1.0
+ACTION_TAIL_FRAMES = 5
+
+
+def script_last_seconds(script):
+    if not script:
+        return 0.0
+    latest = 0.0
+    for part in script.split(";"):
+        fields = part.strip().split()
+        if not fields:
+            continue
+        try:
+            timestamp = float(fields[0])
+        except ValueError:
+            continue
+        if timestamp > latest:
+            latest = timestamp
+    return latest
+
+
+def action_frame_budget(actions):
+    seconds = script_last_seconds(actions) + SETTLE_SECONDS
+    shot = int(round(seconds / FRAME_DT))
+    return shot, shot + ACTION_TAIL_FRAMES
+
+
+def require_action_witnesses(log, target, tag, duplicate=False):
+    if duplicate:
+        require("Tools: duplicated element " in log,
+            f"{tag}: duplicate action witness missing")
+    require(f"Tools: markup saved '{target}'" in log,
+        f"{tag}: save action witness missing")
 
 
 def require(condition, message):
@@ -123,6 +156,7 @@ def hook_counts(log, tag):
 #ai: GUI-H1/M1 — toolbar/menu actions on a disposable shipped markup. Used for
 #   undo/save survival and for shortcuts while an ImGui pane has keyboard focus.
 def run_tools_actions(target, shots, actions):
+    shot_frame, frames = action_frame_budget(actions)
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -132,9 +166,9 @@ def run_tools_actions(target, shots, actions):
         "GX_SKIP_TESTS": "1",
         "GX_SYNTH_MUTE": "1",
         "GX_AUDIO_MUTE": "1",
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_FRAMES": str(ACTION_FRAMES),
-        "GX_SHOT_FRAME": str(ACTION_SHOT_FRAME),
+        "GX_FIXED_DT": str(FRAME_DT),
+        "GX_FRAMES": str(frames),
+        "GX_SHOT_FRAME": str(shot_frame),
         "GX_GUI_TRACE": "1",
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_TOUR": "0",
@@ -230,11 +264,13 @@ def main():
         undo_shots.mkdir()
         shutil.copyfile(ROOT / "resources" / "tools" / "tools_demo.json",
             undo_path)
-        run_tools_actions(undo_path, undo_shots,
+        undo_log = run_tools_actions(undo_path, undo_shots,
             "1.0 move 73 143 200;1.5 click 73 143;"
             "2.5 move 172 10 200;2.9 click 172 10;"
             "3.4 move 190 32 200;3.8 click 190 32;"
             "4.5 move 150 143 200;4.9 click 150 143")
+        require_action_witnesses(undo_log, undo_path, "undo/save",
+            duplicate=True)
         restored = json.loads(undo_path.read_text(encoding="utf-8"))
         require(len(restored.get("elements", [])) == 4,
             "undo/save wrote an empty or truncated markup canvas")
@@ -249,9 +285,11 @@ def main():
         shortcut_shots.mkdir()
         shutil.copyfile(ROOT / "resources" / "tools" / "tools_demo.json",
             shortcut_path)
-        run_tools_actions(shortcut_path, shortcut_shots,
+        shortcut_log = run_tools_actions(shortcut_path, shortcut_shots,
             "1.0 move 73 143 200;1.5 click 73 143;"
             "2.5 key 90 0 1;3.5 move 150 143 200;4.0 click 150 143")
+        require_action_witnesses(shortcut_log, shortcut_path,
+            "shortcut-undo/save", duplicate=True)
         shortcut_saved = json.loads(shortcut_path.read_text(encoding="utf-8"))
         require(len(shortcut_saved.get("elements", [])) == 4,
             "Ctrl+Z shortcut did not undo the duplicate before Save")
@@ -266,9 +304,10 @@ def main():
         shipped = json.loads(nudge_path.read_text(encoding="utf-8"))
         shipped_hello = next(element for element in shipped["elements"]
             if element.get("name") == "hello")
-        run_tools_actions(nudge_path, nudge_shots,
+        nudge_log = run_tools_actions(nudge_path, nudge_shots,
             "1.0 move 500 450 200;2.0 key 262;"
             "3.0 move 150 143 200;3.4 click 150 143")
+        require_action_witnesses(nudge_log, nudge_path, "nudge/save")
         nudged = json.loads(nudge_path.read_text(encoding="utf-8"))
         require(len(nudged.get("elements", [])) == 4,
             "arrow nudge/save wrote an empty or truncated canvas")
