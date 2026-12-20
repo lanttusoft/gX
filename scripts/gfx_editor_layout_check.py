@@ -20,6 +20,12 @@ import gate_profile
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "build" / "gX_build"
 SETTINGS = ROOT / "resources" / "settings.json"
+#ai: GX-I258 — per-hook frame budgets: layout traces at 30/60, close hooks 3/5/50.
+LAYOUT_FRAMES = 65
+DOCUMENT_FRAMES = 40
+CLOSE_FRAMES = 40
+MUTATION_FRAMES = 65
+SWITCH_FRAMES = 40
 TRACE_RE = re.compile(
     r"GFX_LAYOUT: window=(\d+)x(\d+) scene=(\d+) inspector=(\d+) "
     r"stage=(\d+) viewport=(\d+) pick=(\d+) buttons=(\d+) preset=(\d+) "
@@ -37,7 +43,7 @@ PICKER_ITEM_RE = re.compile(
     r"EDITOR_PICKER: item id=(\S+) path=(\S+) avail=(\d+) item=(\d+)")
 
 
-def run(name, width, height, scale, level):
+def run(name, width, height, scale, level, frames=LAYOUT_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -45,7 +51,7 @@ def run(name, width, height, scale, level):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
-        "GX_FRAMES": "80",
+        "GX_FRAMES": str(frames),
         "GX_UI_SCALE": scale,
         "GX_UI_LEVEL": level,
         "GX_GFX_LAYOUT_TRACE": "1",
@@ -74,7 +80,7 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def check_asset_grid(name, width, height, scale):
+def check_asset_grid(name, width, height, scale, frames=LAYOUT_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -82,7 +88,7 @@ def check_asset_grid(name, width, height, scale):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
-        "GX_FRAMES": "80",
+        "GX_FRAMES": str(frames),
         "GX_UI_SCALE": scale,
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_GFX_ASSET_BROWSER": "1",
@@ -112,7 +118,7 @@ def check_asset_grid(name, width, height, scale):
                 f"(line {line}px)")
 
 
-def check_preset_picker(name, width, height, scale):
+def check_preset_picker(name, width, height, scale, frames=LAYOUT_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -120,7 +126,7 @@ def check_preset_picker(name, width, height, scale):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
-        "GX_FRAMES": "80",
+        "GX_FRAMES": str(frames),
         "GX_UI_SCALE": scale,
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_GFX_PRESET_PICKER": "1",
@@ -156,7 +162,7 @@ def check_preset_picker(name, width, height, scale):
                 f"{name}: picker path '{path}' is {item}px in a {avail}px row")
 
 
-def check_preset_document(name):
+def check_preset_document(name, frames=DOCUMENT_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -164,7 +170,7 @@ def check_preset_document(name):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
-        "GX_FRAMES": "80",
+        "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_GFX_PRESET_TOUCH": "1",
@@ -192,7 +198,7 @@ def check_preset_document(name):
             f"{name}: clean preset did not allow close")
 
 
-def check_preset_close(name):
+def check_preset_close(name, frames=CLOSE_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -200,7 +206,7 @@ def check_preset_close(name):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
-        "GX_FRAMES": "80",
+        "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_GFX_PRESET_TOUCH": "1",
@@ -233,7 +239,7 @@ def check_preset_close(name):
             f"{name}: dirty close did not raise the modal input owner")
 
 
-def check_preset_mutation(name, extra, marker):
+def check_preset_mutation(name, extra, marker, frames=MUTATION_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -241,7 +247,7 @@ def check_preset_mutation(name, extra, marker):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
-        "GX_FRAMES": "80",
+        "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_UI_LEVEL": "advanced",
         "GX_EDITOR_HOST": "1",
@@ -275,7 +281,7 @@ def check_preset_mutation(name, extra, marker):
             f"{name}: dirty mutation allowed teardown")
 
 
-def check_preset_switch(name, dirty):
+def check_preset_switch(name, dirty, frames=SWITCH_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -283,7 +289,7 @@ def check_preset_switch(name, dirty):
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
         "GX_DOCK_DISABLE": "1",
-        "GX_FRAMES": "80",
+        "GX_FRAMES": str(frames),
         "GX_UI_SCALE": "1.00",
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_EDITOR_HOST": "1",

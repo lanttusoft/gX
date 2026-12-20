@@ -429,6 +429,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_editor_host_check.py
 	#ai: GX-I257 — GUI editor state-probe frame budget controls.
 	python3 -m unittest discover -s scripts -p test_gui_editor_frames.py
+	#ai: GX-I258 — GFX editor layout per-hook frame budget controls.
+	python3 -m unittest discover -s scripts -p test_gfx_editor_layout_frames.py
 	#ai: explicit supersede edges are a DAG; advisory clusters never skip gates.
 	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 	#ai: GX-I040 — release orchestration is dry-run-first.

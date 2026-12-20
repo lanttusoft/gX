@@ -10,6 +10,7 @@ python3 -m unittest discover -s scripts -p test_gate_profile.py
 python3 -m unittest discover -s scripts -p test_editor_input_frames.py
 python3 -m unittest discover -s scripts -p test_editor_host_check.py
 python3 -m unittest discover -s scripts -p test_gui_editor_frames.py
+python3 -m unittest discover -s scripts -p test_gfx_editor_layout_frames.py
 python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 python3 -m unittest discover -s scripts -p test_release.py
 python3 -m unittest discover -s scripts -p test_release_archive.py
