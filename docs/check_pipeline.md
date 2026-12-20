@@ -34,6 +34,17 @@ stays the smaller `admission` plan. The lane is now the `platinum` receipt
 requirement (`receipt_plan = "release"`) and is green at `949c1a3`:
 **212/212** in 2453.3 s wall.
 
+<!-- [ai: GX-I252 early shader-inventory freshness preflight and single-pass check.] -->
+## Shader-inventory preflight
+
+`check-cpu` (and therefore `check`, `check-changed` and `check-all`) and
+`check-fast` run `python3 scripts/gen_shader_inventory.py --check` before
+their first test or GPU work. The full `shader-inventory` gate remains in the
+release plan; `scripts/shader_inventory_check.py` now runs
+`gen_shader_inventory.py --check --json PATH` once so freshness verification
+and JSON report validation use the same inventory snapshot. A stale index
+stops the lane without regenerating files.
+
 ## Named plans
 
 `plans.toml` is the evidence-scope source for named lanes. Each plan fixes an

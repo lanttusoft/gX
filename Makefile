@@ -71,6 +71,8 @@ check-all: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --plan release --jobs $(AUDIT_JOBS) --receipt "$(CHECK_ALL_RECEIPT)" --plan-name check-all
 
 check-cpu: all
+	#ai: GX-I252 — fail closed on stale shader inventory before expensive checks.
+	python3 scripts/gen_shader_inventory.py --check
 	$(MAKE) -s check-cpu-tests-parallel
 	$(MAKE) -s check-plan-check
 	#ai: GX-I184 — check recipe inventory/expansion controls are display-free.
@@ -403,6 +405,8 @@ check-changed: all
 	python3 scripts/gates.py run --tier "$${TIER:-quick}" --changed "$${BASE:-HEAD}" --jobs "$${AUDIT_JOBS:-1}" $(if $(filter 0,$(CHECK_CHANGED_CACHE)),--no-cache) $(if $(GATE_EVIDENCE),--evidence "$(GATE_EVIDENCE)",) $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked)
 
 check-fast: all
+	#ai: GX-I252 — fail closed on stale shader inventory before the fast lane.
+	python3 scripts/gen_shader_inventory.py --check
 	python3 -m unittest discover -s scripts -p test_check_cpu_runner.py
 	python3 -m unittest discover -s scripts -p test_gate_telemetry.py
 	python3 -m unittest discover -s scripts -p test_isolation_matrix.py
