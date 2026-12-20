@@ -61,6 +61,34 @@ class TransparencyTests(unittest.TestCase):
         self.assertLess(green["params"]["scale"][0], 0.0)
         self.assertNotEqual(green["params"]["rotation"], [0, 0, 0])
 
+    def test_capacity_center_rejects_dropped_129th(self):
+        alone = np.zeros((32, 32, 3), dtype=np.float32)
+        alone[12:20, 12:20] = [0.1, 0.4, 1.0]
+        expected, actual = check.check_capacity_images(
+            "ok", alone, alone.copy())
+        self.assertGreater(float(actual.max()), 0.5)
+        self.assertEqual(expected.tolist(), actual.tolist())
+        with self.assertRaises(RuntimeError):
+            check.check_capacity_images(
+                "dropped", alone, np.zeros_like(alone))
+
+    #ai: GX-I251 — transparent sort workspace covers model heap capacity and
+    #    the gate invokes the 129-model visible-color witness.
+    def test_transparent_capacity_covers_model_heap(self):
+        root = Path(__file__).resolve().parent.parent
+        constants = (root / "src/renderer/gfx/constants.h").read_text()
+        draw = (root / "src/renderer/gfx/draw.c").read_text()
+        source = (root / "scripts/transparency_check.py").read_text()
+        self.assertIn(
+            "#define gX_GFX_MAX_TRANSPARENT        gX_GFX_MODELS_HEAP_MAX",
+            constants)
+        self.assertIn("transparentIndices[gX_GFX_MAX_TRANSPARENT]", draw)
+        self.assertIn("transparentCount < gX_GFX_MAX_TRANSPARENT", draw)
+        self.assertIn("for index in range(128)", source)
+        self.assertIn('check_capacity_images(\n        "transparent 129th"',
+                      source)
+        self.assertIn("check_model_capacity(run)", source)
+
     def test_transparent_sort_uses_world_aabb_helper(self):
         draw = (Path(__file__).resolve().parent.parent /
                 "src/renderer/gfx/draw.c").read_text()

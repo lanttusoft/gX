@@ -160,6 +160,51 @@ def check_sort_controls(run):
     (Path(run) / "sort_report.json").write_text(json.dumps(metrics, indent=2) + "\n")
 
 
+#ai: GX-I251 — the 129th transparent model must remain visible when 128
+#   transparent models precede it in the model heap.
+def check_capacity_images(label, alone, crowded):
+    height, width = alone.shape[:2]
+    if height < 8 or width < 8:
+        raise RuntimeError(f"{label}: capture too small")
+    region = (slice(height // 2 - 4, height // 2 + 4),
+              slice(width // 2 - 4, width // 2 + 4))
+    expected = np.asarray(alone[..., :3], dtype=np.float32)[region].mean(
+        axis=(0, 1))
+    actual = np.asarray(crowded[..., :3], dtype=np.float32)[region].mean(
+        axis=(0, 1))
+    if float(expected.max()) < 0.02:
+        raise RuntimeError(f"{label}: solo target is not visible: {expected}")
+    delta = float(np.abs(actual - expected).max())
+    if delta > 0.005:
+        raise RuntimeError(
+            f"{label}: center RGB {actual} != solo {expected} (delta {delta})")
+    return expected, actual
+
+
+def check_model_capacity(run):
+    camera = [0.0, 0.0, -6.0]
+    target = [0.0, 0.0, 0.0]
+    visible = sort_pane([0.0, 0.0, 0.0], [2.0, 2.0, 0.05],
+                        [20, 80, 255, 255])
+    blockers = [
+        sort_pane([900.0 + index * 4.0, 0.0, 0.0], [0.5, 0.5, 0.05],
+                  [255, 20, 20, 255])
+        for index in range(128)
+    ]
+    alone = sort_capture(run, "capacity_alone",
+                         sort_preset(camera, target, [visible]))[..., :3]
+    overflow = sort_capture(
+        run, "capacity_129",
+        sort_preset(camera, target, blockers + [visible]))[..., :3]
+    expected, actual = check_capacity_images(
+        "transparent 129th", alone, overflow)
+    (Path(run) / "capacity_report.json").write_text(json.dumps({
+        "models": 129,
+        "solo_center": [float(value) for value in expected],
+        "crowded_center": [float(value) for value in actual],
+    }, indent=2) + "\n")
+
+
 def blend_trace_capture(run, label):
     directory = Path(run) / "blend_trace"
     directory.mkdir(parents=True, exist_ok=True)
@@ -201,6 +246,7 @@ def main():
         both = capture(run, "both", {})
         swap = capture(run, "swap", {"GX_T_TRANSPARENCY_SWAP": "1"})
         check_sort_controls(run)
+        check_model_capacity(run)
         blend_trace_capture(run, "transparent")
     front_c = center_rgb(front)
     back_c = center_rgb(back)

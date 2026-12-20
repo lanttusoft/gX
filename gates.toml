@@ -1587,8 +1587,8 @@ args = []
 tier = ["quick"]
 group = "render"
 cache = "content"
-inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/scene.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
-description = "known-alpha transparency over-composite, ordering, transformed AABB sort and asymmetric inherited blend-state restore gate; direct and wrapped invocations capture in a run-private scratch child so previous-run screenshots cannot be reused."
+inputs = ["scripts/transparency_check.py", "scripts/test_transparency_check.py", "src/renderer/gfx/constants.h", "src/renderer/gfx/scene.c", "src/renderer/gfx/draw.c", "src/renderer/gfx/model.c", "src/rhi/rhi_state.c", "src/rhi/rhi_state.h", "src/camera.c", "src/main_parse.c", "src/renderer/gfx/showcase.c"]
+description = "known-alpha transparency over-composite, ordering, transformed AABB sort, 129th transparent model visibility beyond the old 128 cap, and asymmetric inherited blend-state restore gate; direct and wrapped invocations capture in a run-private scratch child so previous-run screenshots cannot be reused."
 
 #ai: deterministic generated height/normal fixtures and regeneration contract.
 [gate.material-fixtures]

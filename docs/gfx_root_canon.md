@@ -252,7 +252,9 @@ report the fallback. Never silently narrow an index or claim missing data.
 `weather.c::gX_RendererGFX_Weather_Init`, `splat.c::gX_RendererGFX_Splat_Init`
 and `glb_loader.c::glb_extract_animations` provide bounded or transactional
 paths; animation clip and per-clip channel truncation reports imported,
-source and limit counts. These are not a renderer-wide guarantee of allocation
+source and limit counts. The transparent model sort workspace covers the full
+model heap (`gX_GFX_MODELS_HEAP_MAX`), so models beyond the former 128-entry
+bound are not dropped. These are not a renderer-wide guarantee of allocation
 recovery.
 
 ## 8. Known open boundaries

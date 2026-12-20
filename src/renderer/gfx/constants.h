@@ -168,8 +168,9 @@ extern "C" {
 #define gX_GFX_MODEL_TEXTURE_SLOTS      8
 #define gX_GFX_MAX_MATERIAL_MAPS        8
 
-//opencode: transparent model sort limit (stack array)
-#define gX_GFX_MAX_TRANSPARENT        128
+//ai: GX-I251 — cover the full model heap so model 129 cannot be dropped.
+//opencode: transparent model sort workspace (stack array)
+#define gX_GFX_MAX_TRANSPARENT        gX_GFX_MODELS_HEAP_MAX
 #define gX_GFX_MAX_POINT_SHADOW_LIGHTS 64  //opencode: shadow-casting point lights (2D array = 6*N layers)
 #define gX_GFX_POINT_SHADOW_ARRAY_SIZE 512 //opencode: shared array slice size
 
