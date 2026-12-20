@@ -47,6 +47,10 @@ class EditorInputFrameBudgetTests(unittest.TestCase):
         self.assertEqual(kwargs["frames"], 120)
         self.assertEqual(kwargs["shot_frame"], 180)
 
+    def test_palette_budget_is_explicit(self):
+        self.assertEqual(check.PALETTE_FRAMES, 60)
+        self.assertEqual(check.frames_for_script(None), 200)
+
     def test_explicit_frames_override_script_budget(self):
         result = mock.Mock(stdout="")
         fake_env = contextlib.nullcontext()

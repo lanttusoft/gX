@@ -31,6 +31,14 @@ TOUR_RE = re.compile(
     r"next_right=(\d+) skip_right=(\d+) window_right=(\d+)")
 
 
+#ai: GX-I257 — explicit state-probe frame budgets; tours/actions unchanged.
+STATE_FRAMES = 40
+TOOLS_STATE_FRAMES = 60
+TOUR_FRAMES = 90
+ACTION_FRAMES = 400
+ACTION_SHOT_FRAME = 395
+
+
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
@@ -52,7 +60,7 @@ def check_tour(tag, log, scale):
         f"{tag}: Skip button clipped ({skip_right:.0f} > {window_right:.0f})")
 
 
-def run(tag, extra, frames=90):
+def run(tag, extra, frames=TOUR_FRAMES):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
@@ -75,14 +83,14 @@ def run(tag, extra, frames=90):
     return log
 
 
-def run_tools(tag):
+def run_tools(tag, frames=140):
     environment = dict(os.environ)
     environment.update({
         "DISPLAY": audit.display(),
         "GX_AUDIT_WINDOW": "hidden",
         "GX_NO_SETTINGS_SAVE": "1",
         "GX_SKIP_TESTS": "1",
-        "GX_FRAMES": "140",
+        "GX_FRAMES": str(frames),
         "GX_TOUR": "0",
         "GX_SYNTH_MUTE": "1",
     })
@@ -125,8 +133,8 @@ def run_tools_actions(target, shots, actions):
         "GX_SYNTH_MUTE": "1",
         "GX_AUDIO_MUTE": "1",
         "GX_FIXED_DT": "0.0166666667",
-        "GX_FRAMES": "400",
-        "GX_SHOT_FRAME": "395",
+        "GX_FRAMES": str(ACTION_FRAMES),
+        "GX_SHOT_FRAME": str(ACTION_SHOT_FRAME),
         "GX_GUI_TRACE": "1",
         "GX_GFX_LAYOUT_TRACE": "1",
         "GX_TOUR": "0",
@@ -162,7 +170,7 @@ def main():
             "GX_TOOLS_FILTER": "button",
             "GX_TOOLS_SOLO": "1",
             "GX_TOOLS_SAVE": str(save_path),
-        })
+        }, frames=STATE_FRAMES)
         require(TOOLS in log and "headless snapshot saved" in log,
             "open/save path is missing")
         require(save_path.is_file(), "editor snapshot file missing")
@@ -177,7 +185,7 @@ def main():
         require(tree is not None and int(tree.group(4)) > 0,
             "title editor tree has no readable names or text labels")
 
-        tools = run_tools("tools-markup")
+        tools = run_tools("tools-markup", frames=TOOLS_STATE_FRAMES)
         require("GUI editor deferred open applied (canvas 0, 4 elements)" in tools,
             "deferred --tools open did not see the markup canvas")
         require("GUI_EDITOR_TREE: canvas=0 elements=4 named=4 labeled=4" in tools,
@@ -200,7 +208,7 @@ def main():
             "175% editor tour did not open")
         check_tour("tour-175", tour175, 1.75)
 
-        added = run("add", {"GX_TOOLS_ADD": "0"})
+        added = run("add", {"GX_TOOLS_ADD": "0"}, frames=STATE_FRAMES)
         counts = hook_counts(added, "add")
         require(counts["after"] == counts["before"] + 1,
             f"add hook changed {counts['before']} -> {counts['after']}")
@@ -208,7 +216,7 @@ def main():
         undo = run("remove-undo", {
             "GX_TOOLS_REMOVE": "2",
             "GX_TOOLS_UNDO": "1",
-        })
+        }, frames=STATE_FRAMES)
         require("Tools: removed element 2" in undo,
             "remove hook did not run")
         counts = hook_counts(undo, "remove-undo")
@@ -274,7 +282,7 @@ def main():
         try:
             guard = run("guard", {
                 "GX_TOOLS_SAVE": "resources/tools/gui_editor_guard_probe.json",
-            })
+            }, frames=STATE_FRAMES)
             require("refusing to overwrite shipped GUI markup" in guard,
                 "shipped-markup guard message missing")
             require(not probe.exists(),

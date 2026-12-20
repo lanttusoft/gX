@@ -18,6 +18,8 @@ FRAME_DT = 0.0166666667
 DEFAULT_FRAMES = 200
 MIN_FRAMES = 40
 SETTLE_SECONDS = 1.0
+#ai: GX-I257 — state-only palette open has no scripted input; hook fires at frame 2.
+PALETTE_FRAMES = 60
 
 
 def script_last_seconds(script):
@@ -584,7 +586,7 @@ def main():
                 "GX_EDITOR_PALETTE": "1",
                 "GX_EDITOR_PICKER_TRACE": "1",
                 "GX_EDITOR_MODAL_TRACE": "1",
-            })
+            }, frames=PALETTE_FRAMES)
             palette_ok = (
                 "EDITOR_PALETTE: open commands=" in palette
                 and "EDITOR_PICKER: open id=editor.palette" in palette
