@@ -8,10 +8,11 @@ import copy
 import json
 from pathlib import Path
 import re
-import subprocess
 import tempfile
 
 import audit_common as audit
+#ai: GX-I254 — label native compile/run probes in GX_GATE_PROFILE_JSON.
+import gate_profile
 
 
 def compile_run(out, name, source, cpp=False):
@@ -24,11 +25,15 @@ def compile_run(out, name, source, cpp=False):
         command += ['-std=c++17', '-I' + str(imgui)]
         command += [str(imgui / file) for file in
                     ('imgui.cpp', 'imgui_draw.cpp', 'imgui_tables.cpp', 'imgui_widgets.cpp')]
-    result = subprocess.run(command, text=True, capture_output=True, timeout=120)
+    result = gate_profile.run(
+        command, label=f"compile:{name}", text=True, capture_output=True,
+        timeout=120)
     (out / (name + '_build.log')).write_text(result.stdout + result.stderr)
     if result.returncode:
         raise RuntimeError(name + ' compilation failed')
-    result = subprocess.run([str(binary)], text=True, capture_output=True, timeout=30)
+    result = gate_profile.run(
+        [str(binary)], label=f"native:{name}", text=True, capture_output=True,
+        timeout=30)
     (out / (name + '.log')).write_text(result.stdout + result.stderr)
     if result.returncode:
         raise RuntimeError(name + ' failed')

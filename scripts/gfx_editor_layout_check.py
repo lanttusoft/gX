@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 import audit_common as audit
+#ai: GX-I254 — label these layout engine probes in GX_GATE_PROFILE_JSON.
+import gate_profile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,9 +51,10 @@ def run(name, width, height, scale, level):
         "GX_GFX_LAYOUT_TRACE": "1",
     })
     try:
-        result = subprocess.run(
+        result = gate_profile.run(
             [str(BIN), "--gfx", "--gfx-editor",
              "--screenWidth", str(width), "--screenHeight", str(height)],
+            label=f"layout:{name}",
             cwd=str(ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
@@ -85,9 +88,10 @@ def check_asset_grid(name, width, height, scale):
         "GX_GFX_ASSET_BROWSER": "1",
     })
     try:
-        result = subprocess.run(
+        result = gate_profile.run(
             [str(BIN), "--gfx", "--gfx-editor",
              "--screenWidth", str(width), "--screenHeight", str(height)],
+            label=f"layout-grid:{name}",
             cwd=str(ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
@@ -123,9 +127,10 @@ def check_preset_picker(name, width, height, scale):
         "GX_EDITOR_PICKER_TRACE": "1",
     })
     try:
-        result = subprocess.run(
+        result = gate_profile.run(
             [str(BIN), "--gfx", "--gfx-editor",
              "--screenWidth", str(width), "--screenHeight", str(height)],
+            label=f"layout-picker:{name}",
             cwd=str(ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
@@ -167,9 +172,10 @@ def check_preset_document(name):
         "GX_GFX_PRESET_CLOSE": "1",
     })
     try:
-        result = subprocess.run(
+        result = gate_profile.run(
             [str(BIN), "--gfx", "--gfx-editor",
              "--screenWidth", "1024", "--screenHeight", "768"],
+            label=f"layout-document:{name}",
             cwd=str(ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
@@ -203,9 +209,10 @@ def check_preset_close(name):
         "GX_EDITOR_INPUT_TRACE": "1",
     })
     try:
-        result = subprocess.run(
+        result = gate_profile.run(
             [str(BIN), "--gfx", "--gfx-editor",
              "--screenWidth", "1024", "--screenHeight", "768"],
+            label=f"layout-close:{name}",
             cwd=str(ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
@@ -245,9 +252,10 @@ def check_preset_mutation(name, extra, marker):
     })
     environment.update(extra)
     try:
-        result = subprocess.run(
+        result = gate_profile.run(
             [str(BIN), "--gfx", "--gfx-editor",
              "--screenWidth", "1024", "--screenHeight", "768"],
+            label=f"layout-mutation:{name}",
             cwd=str(ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
@@ -287,9 +295,10 @@ def check_preset_switch(name, dirty):
     if dirty:
         environment["GX_GFX_PRESET_TOUCH"] = "1"
     try:
-        result = subprocess.run(
+        result = gate_profile.run(
             [str(BIN), "--gfx", "--gfx-editor",
              "--screenWidth", "1024", "--screenHeight", "768"],
+            label=f"layout-switch:{name}",
             cwd=str(ROOT), env=environment, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:

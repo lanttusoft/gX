@@ -7,6 +7,7 @@
 #   renders the application menu bar in any scene, not only while an editor is
 #   open. The sky editor is the pilot panel. F9 is raylib KEY_F9 = 298.
 
+#ai: GX-I254 — label these UI/HDR engine captures in GX_GATE_PROFILE_JSON.
 import re
 import shutil
 import sys
@@ -188,7 +189,8 @@ def check_console_max(tag, virtual, full=False):
         environment["GX_VIRTUAL_HEIGHT"] = "240"
     env = audit.scene_env(environment, clean=True)
     result = audit.run_scene("--gfx", env, width=WIDTH, height=HEIGHT,
-        fps=None, frames=240, screenshot_dir=None, timeout=180, check=False)
+        fps=None, frames=240, screenshot_dir=None, timeout=180, check=False,
+        profile_label=f"editor-host:{tag}:--gfx")
     if result.returncode != 0:
         raise RuntimeError(f"console max {tag} failed ({result.returncode})")
     log = audit.strip_ansi(result.stdout or "")
@@ -309,7 +311,8 @@ def check_console_resize():
         env = audit.scene_env(environment, clean=True)
         result = audit.run_scene("--gfx", env, width=WIDTH, height=HEIGHT,
             fps=None, frames=100, shot_frame=90, screenshot_dir=shot_dir,
-            timeout=180, check=False)
+            timeout=180, check=False,
+            profile_label=f"editor-host-resize:{tag}")
         log = audit.strip_ansi(result.stdout or "")
         if result.returncode != 0:
             raise RuntimeError(f"console resize {tag} failed "
@@ -359,7 +362,8 @@ def run(tag, scene, extra, frames=30, shot=20, extra_args=()):
     environment = audit.scene_env(overrides, clean=True)
     result = audit.run_scene(scene, environment, width=WIDTH, height=HEIGHT,
         fps=None, frames=frames, shot_frame=shot, screenshot_dir=directory,
-        timeout=150, check=False, extra_args=extra_args)
+        timeout=150, check=False, extra_args=extra_args,
+        profile_label=f"editor-host:{tag}:{scene}")
     log = audit.strip_ansi(result.stdout or "")
     image = None
     shot_file = audit.newest_shot(directory)

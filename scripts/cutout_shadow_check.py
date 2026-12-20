@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
+#ai: GX-I254 — label cutout captures in GX_GATE_PROFILE_JSON.
 #ai: driver-safe sun/point depth-alpha cutout gate. The fixture uses
 #   procedurally generated crossed foliage cards and the deterministic fractal
 #   cutout, so a pass proves both depth programs sample the material albedo on
@@ -287,7 +288,8 @@ def capture(run, tag, document, binary):
     result = audit.run_scene(
         "--gfx", environment, binary=binary, width=WIDTH, height=HEIGHT,
         frames=FRAME + 1, shot_frame=FRAME, screenshot_dir=directory,
-        timeout=180, check=True, extra_args=("--gfx-editor",))
+        timeout=180, check=True, extra_args=("--gfx-editor",),
+        profile_label=f"cutout:{tag}")
     log = audit.strip_ansi(result.stdout or "")
     (directory / "renderer.log").write_text(log)
     errors = GL_ERROR.findall(log)

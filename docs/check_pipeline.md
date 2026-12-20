@@ -154,6 +154,26 @@ totals rather than treating profiled wall time as the unprofiled lane cost. A
 full `make check` profile is intentionally explicit because it repeats the
 admission run.
 
+<!-- [ai: GX-I254 opt-in gate-internal process profile.] -->
+## Gate-internal profile
+
+Set `GX_GATE_PROFILE_JSON` for one gate script to record its child process
+timings without changing gate output or verdicts:
+
+```bash
+GX_GATE_PROFILE_JSON=/tmp/opencode/editor_input-profile.json \
+  DISPLAY=:1 python3 scripts/editor_input_check.py
+```
+
+`scripts/gate_profile.py` is opt-in and does nothing when the variable is
+unset. It records every instrumented subprocess (`audit_common.run_scene`,
+layout/editor engine calls and native compile probes) with label, program,
+elapsed seconds, offset, return code and error, plus total wall time,
+process seconds, wall-minus-process residual seconds and per-label totals.
+`gate_scratch.py` passes the variable to the child gate and detaches the
+wrapper so the child profile is not overwritten. This is a profiling aid, not
+a gate or receipt input; gates, plans, cache policy and receipts are unchanged.
+
 <!-- //ai: GX-I186 gate telemetry wrapper. -->
 ## Telemetry wrapper
 

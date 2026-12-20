@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
+#ai: GX-I254 — label glass HDR/blit captures in GX_GATE_PROFILE_JSON.
 #ai: native routing/feature predicates and HDR moved-vs-fresh full-opacity regressions; no authored asset writes.
 import argparse
 import copy
@@ -149,7 +150,8 @@ def decal_capture(out, tag, preset, binary):
     hooks = {'GX_FIXED_DT': '0.0166666667', 'GX_GFX_PRESET_LOAD': str(source),
              'GX_T_HDRDUMP': '1', 'GX_HDRDUMP_FRAME': '13', 'GX_HDRDUMP_PATH': str(dump)}
     run = audit.run_scene('--gfx', audit.scene_env(hooks, clean=True), binary=binary,
-        width=800, height=600, fps=None, frames=14, extra_args=('--gfx-editor',), check=True)
+        width=800, height=600, fps=None, frames=14, extra_args=('--gfx-editor',), check=True,
+        profile_label=f'glass-decal:{tag}')
     log = audit.strip_ansi(run.stdout or '')
     (directory / 'renderer.log').write_text(log)
     data = dump.read_bytes()
@@ -197,7 +199,8 @@ def hdr(out, tag, preset, binary, moved, frame, target='hdr'):
         hooks['GX_WATER_REFRACTION_TEST_TRANSITION'] = '1'
     run = audit.run_scene('--gfx', audit.scene_env(hooks, clean=True), binary=binary,
         width=1024 if moved else 800, height=768 if moved else 600,
-        fps=None, frames=frame+1, extra_args=('--gfx-editor',), check=True)
+        fps=None, frames=frame+1, extra_args=('--gfx-editor',), check=True,
+        profile_label=f'glass-hdr:{tag}')
     log = audit.strip_ansi(run.stdout or '')
     (directory / 'renderer.log').write_text(log)
     if moved and 'WATER_REFRACTION_TEST_TRANSITION: frame=12' not in log:
@@ -232,7 +235,8 @@ def blit_trace(run, tag, preset, index, extra, binary):
     result = audit.run_scene(
         '--gfx', audit.scene_env(hooks, clean=True), binary=binary,
         width=800, height=600, fps=None, frames=14, shot_frame=None,
-        timeout=120, check=True, extra_args=('--gfx-editor',))
+        timeout=120, check=True, extra_args=('--gfx-editor',),
+        profile_label=f'glass-blit:{tag}')
     log = audit.strip_ansi(result.stdout or '')
     (run / f'{tag}.log').write_text(log)
     return log
@@ -279,7 +283,8 @@ def transparent_depth_trace(run, preset, index, binary):
         result = audit.run_scene(
             '--gfx', audit.scene_env(hooks, clean=True), binary=binary,
             width=800, height=600, fps=None, frames=14, shot_frame=None,
-            timeout=180, check=True, extra_args=('--gfx-editor',))
+            timeout=180, check=True, extra_args=('--gfx-editor',),
+            profile_label=f'glass-depth:{tag}')
         log = audit.strip_ansi(result.stdout or '')
         (run / f'depth_{tag}.log').write_text(log)
         if 'REFRACTION_BG: frame=13 accepted=1' not in log:

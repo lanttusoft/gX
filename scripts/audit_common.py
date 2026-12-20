@@ -30,6 +30,8 @@ from pathlib import Path
 import numpy as np
 
 import audit_cache
+#ai: GX-I254 — opt-in gate-internal process timing around engine runs.
+import gate_profile
 import gx_paths
 
 #opencode: gates whose assertions depend on the engine's own window geometry
@@ -355,7 +357,8 @@ def run_scene(scene, env=None, *, binary=None, width=MATRIX_WIDTH,
               height=MATRIX_HEIGHT,
               fps=MATRIX_FPS, frames=None, shot_frame=DEFAULT_SHOT_FRAME,
               screenshot_dir=None, timeout=DEFAULT_TIMEOUT, check=True,
-              extra_args=(), screenshot_after=False, clean=False):
+              extra_args=(), screenshot_after=False, clean=False,
+              profile_label=None):
     """Run the engine once; capture a screenshot when screenshot_dir is given.
 
     binary overrides the default build for checks that use an isolated
@@ -398,8 +401,20 @@ def run_scene(scene, env=None, *, binary=None, width=MATRIX_WIDTH,
         else:
             command.append("--ai-screenshot-final")
     command += list(extra_args)
-    result = subprocess.run(
-        command, cwd=ROOT, env=environment, text=True,
+    label = profile_label
+    if label is None:
+        parts = [f"engine:{scene}"]
+        frame_count = environment.get("GX_FRAMES")
+        if frame_count:
+            parts.append(f"frames={frame_count}")
+        if screenshot_dir is not None:
+            parts.append("shot")
+        tools = environment.get("GX_TOOLS_OPEN")
+        if tools:
+            parts.append(f"tools={tools}")
+        label = ":".join(parts)
+    result = gate_profile.run(
+        command, label=label, cwd=ROOT, env=environment, text=True,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
     if check and result.returncode != 0:
         raise RuntimeError(f"{scene} exited {result.returncode}\n"

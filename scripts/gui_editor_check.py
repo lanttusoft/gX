@@ -15,6 +15,8 @@ import sys
 import tempfile
 
 import audit_common as audit
+#ai: GX-I254 — label these editor engine probes in GX_GATE_PROFILE_JSON.
+import gate_profile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,9 +65,10 @@ def run(tag, extra, frames=90):
         "GX_SYNTH_MUTE": "1",
     })
     environment.update({key: str(value) for key, value in extra.items()})
-    result = subprocess.run([str(BIN), "--title"], cwd=str(ROOT),
-        env=environment, text=True, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, timeout=120)
+    result = gate_profile.run(
+        [str(BIN), "--title"], label=f"gui-editor:{tag}",
+        cwd=str(ROOT), env=environment, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
     log = audit.strip_ansi(result.stdout or "")
     require(result.returncode == 0,
         f"{tag}: editor exited {result.returncode}: {log[-500:]}")
@@ -84,8 +87,9 @@ def run_tools(tag):
         "GX_SYNTH_MUTE": "1",
     })
     environment.pop("GX_TOOLS_OPEN", None)
-    result = subprocess.run(
+    result = gate_profile.run(
         [str(BIN), "--tools", "resources/tools/tools_demo.json"],
+        label=f"gui-editor-tools:{tag}",
         cwd=str(ROOT), env=environment, text=True, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, timeout=120)
     log = audit.strip_ansi(result.stdout or "")
@@ -133,9 +137,10 @@ def run_tools_actions(target, shots, actions):
         "GX_SCREENSHOT_DIR": str(shots),
         "GX_AI_INPUT": actions,
     })
-    result = subprocess.run(
+    result = gate_profile.run(
         [str(BIN), "--tools", str(target), "--screenWidth", "1024",
          "--screenHeight", "768", "--ai-screenshot-final"],
+        label="gui-editor-tools-actions",
         cwd=str(ROOT), env=environment, text=True, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, timeout=180)
     log = audit.strip_ansi(result.stdout or "")

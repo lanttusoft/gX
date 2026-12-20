@@ -421,6 +421,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_check_plan.py
 	#ai: GX-I253 — lane profiler grouping, metadata and shell-proxy controls.
 	python3 -m unittest discover -s scripts -p test_check_profile.py
+	#ai: GX-I254 — opt-in gate-internal process profiler and scratch wrappers.
+	python3 -m unittest discover -s scripts -p test_gate_profile.py
 	#ai: explicit supersede edges are a DAG; advisory clusters never skip gates.
 	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 	#ai: GX-I040 — release orchestration is dry-run-first.

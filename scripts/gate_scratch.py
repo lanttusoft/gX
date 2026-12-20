@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 
 import audit_common as audit
+#ai: GX-I254 — wrapper keeps the child gate's profile path but does not write its own.
+import gate_profile
 
 
 def main():
@@ -38,6 +40,7 @@ def main():
                            keep=args.keep_evidence) as run:
         environment = dict(os.environ)
         environment["GX_SCRATCH"] = str(run)
+        gate_profile.detach_parent_export()
         try:
             result = subprocess.run(command, cwd=str(audit.ROOT),
                                     env=environment)

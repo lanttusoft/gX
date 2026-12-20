@@ -3,6 +3,7 @@
 # Copyright (c) 2025-2026 lanttu, opencode
 # This file is part of gX. See LICENSE.
 
+#ai: GX-I254 — label color-decode render probes in GX_GATE_PROFILE_JSON.
 #ai: GX-I112 C1/C4 focused GPU witness. The color fixture must darken when the
 #   opt-in glTF sRGB decode is enabled; the same-byte normal-map fixture must
 #   stay byte-identical and emit no decode record. A factor-only fixture must
@@ -1003,7 +1004,8 @@ def render(model, decode, mode, tag, folder):
     }, clean=True)
     result = audit.run_scene(
         "--gfx", environment, width=WIDTH, height=HEIGHT, frames=FRAME + 1,
-        fps=None, extra_args=("--gfx-editor",), check=True)
+        fps=None, extra_args=("--gfx-editor",), check=True,
+        profile_label=f"color-decode:{tag}")
     log = audit.strip_ansi(result.stdout or "")
     data = dump.read_bytes()
     if data[:8] != b"GXHDR1\0\0":
