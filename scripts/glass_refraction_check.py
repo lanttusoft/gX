@@ -4,6 +4,7 @@
 # This file is part of gX. See LICENSE.
 
 #ai: GX-I254 — label glass HDR/blit captures in GX_GATE_PROFILE_JSON.
+#ai: GX-I260 — capture frames 13/29 in one HDR launch per moved/fresh variant.
 #ai: native routing/feature predicates and HDR moved-vs-fresh full-opacity regressions; no authored asset writes.
 import argparse
 import copy
@@ -17,6 +18,10 @@ import numpy as np
 import audit_common as audit
 from water_ripple_check import compile_run
 from water_refraction_check import scene
+
+HDR_FRAMES = (13, 29)
+HDR_WIDTH = 800
+HDR_HEIGHT = 600
 
 
 def routing(out):
@@ -180,38 +185,48 @@ def decal_roughness_control(run, binary):
         raise RuntimeError('Decal inherited roughness-alpha state: ' + str(metrics))
 
 
-def hdr(out, tag, preset, binary, moved, frame, target='hdr'):
+def load_hdr(path, log, frame):
+    audit.require_hdr_dump(log, str(path), frame, HDR_WIDTH, HDR_HEIGHT)
+    data = path.read_bytes()
+    if (data[:8] != b'GXHDR1\0\0'
+            or struct.unpack_from('<III', data, 8)
+            != (HDR_WIDTH, HDR_HEIGHT, 4)):
+        raise RuntimeError('Wrong HDR capture identity/size')
+    array = np.frombuffer(data, '<f4', offset=20).reshape(
+        HDR_HEIGHT, HDR_WIDTH, 4)[..., :3]
+    if not np.isfinite(array).all():
+        raise RuntimeError('Non-finite glass HDR evidence')
+    return array
+
+
+def hdr_pair(out, tag, preset, binary, moved, frames=HDR_FRAMES):
     directory = out / tag
     directory.mkdir()
     variant = copy.deepcopy(preset)
     if not moved:
         variant['camera']['position'][0] = 0.75
-    source = out / 'input.json'
-    text = json.dumps(variant)
-    source.write_text(text)
-    (directory / 'input.json').write_text(text)
-    dump = directory / 'hdr.bin'
-    hooks = {'GX_FIXED_DT': '0.0166666667', 'GX_GFX_PRESET_LOAD': str(source),
-             'GX_T_HDRDUMP': '1', 'GX_HDRDUMP_FRAME': str(frame), 'GX_HDRDUMP_PATH': str(dump)}
-    if target != 'hdr':
-        hooks['GX_HDRDUMP_RT'] = target
+    source = directory / 'input.json'
+    source.write_text(json.dumps(variant))
+    dumps = {frame: directory / f'hdr_f{frame}.bin' for frame in frames}
+    hooks = {
+        'GX_FIXED_DT': '0.0166666667',
+        'GX_GFX_PRESET_LOAD': str(source),
+        'GX_T_HDRDUMP': '1',
+        'GX_HDRDUMP_FRAME': ','.join(str(frame) for frame in frames),
+        'GX_HDRDUMP_PATH': ','.join(str(dumps[frame]) for frame in frames),
+    }
     if moved:
         hooks['GX_WATER_REFRACTION_TEST_TRANSITION'] = '1'
-    run = audit.run_scene('--gfx', audit.scene_env(hooks, clean=True), binary=binary,
-        width=1024 if moved else 800, height=768 if moved else 600,
-        fps=None, frames=frame+1, extra_args=('--gfx-editor',), check=True,
+    run = audit.run_scene('--gfx', audit.scene_env(hooks, clean=True),
+        binary=binary, width=1024 if moved else 800,
+        height=768 if moved else 600, fps=None, frames=max(frames) + 1,
+        extra_args=('--gfx-editor',), check=True,
         profile_label=f'glass-hdr:{tag}')
     log = audit.strip_ansi(run.stdout or '')
     (directory / 'renderer.log').write_text(log)
     if moved and 'WATER_REFRACTION_TEST_TRANSITION: frame=12' not in log:
         raise RuntimeError('Native camera/resize transition did not execute')
-    data = dump.read_bytes()
-    if data[:8] != b'GXHDR1\0\0' or struct.unpack_from('<III', data, 8) != (800, 600, 4):
-        raise RuntimeError('Wrong HDR capture identity/size')
-    array = np.frombuffer(data, '<f4', offset=20).reshape(600, 800, 4)[..., :3]
-    if not np.isfinite(array).all():
-        raise RuntimeError('Non-finite glass HDR evidence')
-    return array
+    return {frame: load_hdr(dumps[frame], log, frame) for frame in frames}
 
 
 def compare(moved, fresh):
@@ -359,21 +374,25 @@ def checks_run(run, binary, preset_path=None, keep_ao=False):
             variant.setdefault('ssao', {})['useSSGI'] = False
             if not keep_ao:
                 variant['ssao']['useGTAO'] = False
-            for frame in (13, 29):
-                tag = f'o{opacity}_r{int(enabled)}_f{frame}'
-                moved = hdr(run, tag+'_moved', variant, binary, True, frame)
-                fresh = hdr(run, tag+'_fresh', variant, binary, False, frame)
-                metrics[tag] = compare(moved, fresh)
+            base_tag = f'o{opacity}_r{int(enabled)}'
+            moved = hdr_pair(run, base_tag + '_moved', variant,
+                binary, True)
+            fresh = hdr_pair(run, base_tag + '_fresh', variant,
+                binary, False)
+            for frame in HDR_FRAMES:
+                tag = f'{base_tag}_f{frame}'
+                metrics[tag] = compare(moved[frame], fresh[frame])
                 if metrics[tag]['max'] > 0.0011:
                     failures.append(tag)
                 if enabled:
-                    effect = compare(fresh, fresh_controls[(opacity, frame)])
+                    effect = compare(fresh[frame],
+                        fresh_controls[(opacity, frame)])
                     effect_tag = f'effect_o{opacity}_f{frame}'
                     metrics[effect_tag] = effect
                     if effect['max'] < 0.5 or effect['changed_1e-5'] < 1000:
                         failures.append(effect_tag)
                 else:
-                    fresh_controls[(opacity, frame)] = fresh
+                    fresh_controls[(opacity, frame)] = fresh[frame]
                 (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
     (run / 'report.json').write_text(json.dumps(metrics, indent=2)+'\n')
     if failures:

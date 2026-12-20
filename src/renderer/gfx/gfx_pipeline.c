@@ -1308,6 +1308,105 @@ static gX_I0 Pass_Run_DepthVis(gX_RendererGFX *gfx, gX_RenderTexture *)
     }
     return;
 }
+//[ai: GX-I260 — debug-only multi-frame HDR capture for launch consolidation.]
+#ifndef GX_LEAN_RELEASE
+static gX_I1 gX_RendererGFX_DumpHDRFrames(gX_RendererGFX *gfx)
+{
+    const gX_I8 *FrameHook = getenv("GX_HDRDUMP_FRAME");
+    const gX_I8 *PathHook = getenv("GX_HDRDUMP_PATH");
+    if (!FrameHook || !PathHook) return 0;
+    if (!strchr((const char *)FrameHook, ',')
+        && !strchr((const char *)PathHook, ',')) return 0;
+    if (!gfx->bloom.hdrScene.wrapper.loadingState.loaded) return 1;
+    static gX_U32 DumpedMask = 0;
+    gX_RenderTexture *Rt = &gfx->bloom.hdrScene.wrapper.rt;
+    const gX_I8 *RtHook = getenv("GX_HDRDUMP_RT");
+    if (RtHook && strcmp((const char *)RtHook, "ldr") == 0
+        && gfx->sceneColorLDR.wrapper.loadingState.loaded)
+        Rt = &gfx->sceneColorLDR.wrapper.rt;
+    else if (RtHook && strcmp((const char *)RtHook, "ssr") == 0
+        && gfx->bloom.ssrScene.wrapper.loadingState.loaded)
+        Rt = &gfx->bloom.ssrScene.wrapper.rt;
+    const gX_I8 *Frames = FrameHook;
+    const gX_I8 *Paths = PathHook;
+    gX_I32 Index = 0;
+    while (*Frames && *Paths && Index < 32)
+    {
+        gX_I32 Target = atoi((const char *)Frames);
+        while (*Frames && *Frames != ',') Frames++;
+        const gX_I8 *PathStart = Paths;
+        while (*Paths && *Paths != ',') Paths++;
+        size_t PathLength = (size_t)(Paths - PathStart);
+        gX_U32 Bit = 1u << (gX_U32)Index;
+        if ((gX_I32)maindata.frameCount >= Target
+            && (DumpedMask & Bit) == 0)
+        {
+            DumpedMask |= Bit;
+            gX_I8 Path[1024];
+            if (PathLength == 0 || PathLength >= sizeof(Path))
+            {
+                gX_TraceLog_GFX(gX_LOG_ERROR, "HDRDUMP path invalid");
+            }
+            else
+            {
+                memcpy(Path, PathStart, PathLength);
+                Path[PathLength] = 0;
+                gX_U32 Width = (gX_U32)Rt->texture.width;
+                gX_U32 Height = (gX_U32)Rt->texture.height;
+                gX_U64 PixelsCount = (gX_U64)Width * (gX_U64)Height * 4u;
+                gX_F32 *Pixels = (gX_F32 *)malloc(
+                    (size_t)(PixelsCount * sizeof(gX_F32)));
+                if (!Pixels)
+                {
+                    gX_TraceLog_GFX(gX_LOG_ERROR,
+                        "HDRDUMP allocation failed (%ux%u)", Width, Height);
+                }
+                else
+                {
+                    if (!gX_RHI_ReadPixelsChecked(Rt->id, 1, 0, 0,
+                            Width, Height, gX_RHI_RGBA, gX_RHI_FLOAT, Pixels))
+                    {
+                        gX_TraceLog_GFX(gX_LOG_ERROR,
+                            "HDRDUMP readback rejected (%ux%u)", Width, Height);
+                    }
+                    else
+                    {
+                        FILE *File = fopen((const char *)Path, "wb");
+                        if (!File)
+                        {
+                            gX_TraceLog_GFX(gX_LOG_ERROR,
+                                "HDRDUMP open failed: %s", Path);
+                        }
+                        else
+                        {
+                            const gX_I8 Magic[8] = {'G', 'X', 'H', 'D',
+                                'R', '1', 0, 0};
+                            gX_U32 Channels = 4;
+                            fwrite(Magic, sizeof(Magic), 1, File);
+                            fwrite(&Width, sizeof(Width), 1, File);
+                            fwrite(&Height, sizeof(Height), 1, File);
+                            fwrite(&Channels, sizeof(Channels), 1, File);
+                            fwrite(Pixels, sizeof(gX_F32),
+                                (size_t)PixelsCount, File);
+                            fclose(File);
+                            gX_TraceLog_GFX(gX_LOG_NOTICE,
+                                "HDRDUMP path=%s size=%ux%u frame=%d",
+                                Path, Width, Height,
+                                (gX_I32)maindata.frameCount);
+                        }
+                    }
+                    free(Pixels);
+                }
+            }
+        }
+        if (*Frames == ',') Frames++;
+        if (*Paths == ',') Paths++;
+        Index++;
+    }
+    return 1;
+}
+#endif
+
 //opencode: Paper 1 M2 — opt-in linear HDR readback for raster/oracle parity.
 //   The dump is taken from hdrScene before the final blit and tonemap. The
 //   binary payload is GXHDR1 + little-endian width/height/channels + RGBA32F,
@@ -1316,6 +1415,9 @@ static gX_I0 gX_RendererGFX_DumpHDR(gX_RendererGFX *gfx)
 {
     const gX_I8 *hook = getenv("GX_T_HDRDUMP");
     if (!hook || hook[0] == '0') return;
+#ifndef GX_LEAN_RELEASE
+    if (gX_RendererGFX_DumpHDRFrames(gfx)) return;
+#endif
     static gX_I1 dumped = false;
     if (dumped || !gfx->bloom.hdrScene.wrapper.loadingState.loaded) return;
     gX_I32 targetFrame = 1;

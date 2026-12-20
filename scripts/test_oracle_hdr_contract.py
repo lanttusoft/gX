@@ -53,6 +53,20 @@ class OracleHdrContract(unittest.TestCase):
             self.assertIn("fresh_capture_root", source)
             self.assertIn("enabled=False", source)
 
+    def test_multi_frame_hdr_dump_is_debug_only_and_paired(self):
+        source = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
+        self.assertIn("gX_RendererGFX_DumpHDRFrames", source)
+        self.assertIn(
+            "if (gX_RendererGFX_DumpHDRFrames(gfx)) return;", source)
+        self.assertIn(
+            "strchr((const char *)FrameHook, ',')", source)
+        self.assertIn(
+            "strchr((const char *)PathHook, ',')", source)
+        self.assertIn(
+            'gX_TraceLog_GFX(gX_LOG_NOTICE,\n'
+            '                                "HDRDUMP path=%s size=%ux%u frame=%d"',
+            source)
+
     def test_shared_coverage_guard_rejects_interior_dropout(self):
         bvh, _ = oracle.make_scene(matte_fixture=False)
         aov = oracle.surface_aovs(bvh, gpu.WIDTH, gpu.HEIGHT)
