@@ -377,6 +377,34 @@ def top_band(image):
     return image[:TOP, :, :]
 
 
+#ai: GX-I256 — validate Default workspace and tab hit boxes from one traced run.
+def validate_default_workspace(log):
+    if "EDITOR_HOST: workspace=Default" not in log:
+        raise RuntimeError("Default workspace was not applied")
+    if "EDITOR_HOST: active=none" not in log:
+        raise RuntimeError("Default workspace unexpectedly opened an editor")
+
+
+def validate_tab_rects(log):
+    if not TAB_RE.search(log):
+        raise RuntimeError("workspace tab rect trace missing")
+    tabs = [(name, int(x), int(y), int(w), int(h))
+            for name, x, y, w, h in TAB_ALL_RE.findall(log)]
+    if len(tabs) < 3:
+        raise RuntimeError(f"workspace tab rects missing ({len(tabs)})")
+    for name, x, y, w, h in tabs:
+        if w > 200:
+            raise RuntimeError(
+                f"workspace tab '{name}' is too wide ({w}px)")
+    for index in range(len(tabs) - 1):
+        name, x, y, w, h = tabs[index]
+        next_x = tabs[index + 1][1]
+        if x + w > next_x:
+            raise RuntimeError(
+                f"workspace tab '{name}' overlaps the next tab")
+    return tabs
+
+
 def main():
     if not audit.BIN.is_file():
         print("EDITOR_HOST_CHECK: FAIL — missing binary", file=sys.stderr)
@@ -682,37 +710,12 @@ def main():
                 raise RuntimeError("GFX preset-dir default save path is wrong")
 
         default_code, default_log, _ = run("default", "--title",
-            {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Default"},
-            frames=40, shot=30)
-        if default_code != 0:
-            raise RuntimeError(f"default workspace run failed ({default_code})")
-        if "EDITOR_HOST: workspace=Default" not in default_log:
-            raise RuntimeError("Default workspace was not applied")
-        if "EDITOR_HOST: active=none" not in default_log:
-            raise RuntimeError("Default workspace unexpectedly opened an editor")
-
-        trace_code, trace_log, _ = run("tabs", "--title",
             {"GX_EDITOR_HOST": "1", "GX_EDITOR_WORKSPACE": "Default",
              "GX_EDITOR_HOST_TAB_TRACE": "1"}, frames=60, shot=40)
-        match = TAB_RE.search(trace_log)
-        if trace_code != 0 or not match:
-            raise RuntimeError("workspace tab rect trace missing")
-        #opencode: every tab owns only its own hit box. A full-row Selectable
-        #   (the v0.30.1 host bug) made the first tab swallow every click.
-        tabs = [(name, int(x), int(y), int(w), int(h))
-                for name, x, y, w, h in TAB_ALL_RE.findall(trace_log)]
-        if len(tabs) < 3:
-            raise RuntimeError(f"workspace tab rects missing ({len(tabs)})")
-        for name, x, y, w, h in tabs:
-            if w > 200:
-                raise RuntimeError(
-                    f"workspace tab '{name}' is too wide ({w}px)")
-        for index in range(len(tabs) - 1):
-            name, x, y, w, h = tabs[index]
-            next_x = tabs[index + 1][1]
-            if x + w > next_x:
-                raise RuntimeError(
-                    f"workspace tab '{name}' overlaps the next tab")
+        if default_code != 0:
+            raise RuntimeError(f"default workspace run failed ({default_code})")
+        validate_default_workspace(default_log)
+        validate_tab_rects(default_log)
     except (OSError, RuntimeError, ValueError) as error:
         print(f"EDITOR_HOST_CHECK: FAIL — {error}", file=sys.stderr)
         return 1

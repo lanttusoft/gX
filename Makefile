@@ -425,6 +425,8 @@ check-fast: all
 	python3 -m unittest discover -s scripts -p test_gate_profile.py
 	#ai: GX-I255 — deterministic editor-input frame-budget controls.
 	python3 -m unittest discover -s scripts -p test_editor_input_frames.py
+	#ai: GX-I256 — editor-host combined workspace/tab trace parser controls.
+	python3 -m unittest discover -s scripts -p test_editor_host_check.py
 	#ai: explicit supersede edges are a DAG; advisory clusters never skip gates.
 	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
 	#ai: GX-I040 — release orchestration is dry-run-first.
