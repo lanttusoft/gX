@@ -147,8 +147,11 @@ timestamps. Recursive `make` invocations include absolute paths such as
 `/usr/bin/make`; commands run by CMake-generated Makefiles inside a
 `build.sh` wrapper are grouped as `build_internal` through wall-clock interval
 containment. Both `nested_make` totals and `build_internal` child details are
-excluded from `leaf_seconds` so nested work is not double-counted. A full
-`make check` profile is intentionally explicit because it repeats the
+excluded from `leaf_seconds` so nested work is not double-counted. Profiling
+adds a Python proxy invocation per recorded command; in the fast lane the
+instrumentation residual is about 2% of wall time, so compare leaf/category
+totals rather than treating profiled wall time as the unprofiled lane cost. A
+full `make check` profile is intentionally explicit because it repeats the
 admission run.
 
 <!-- //ai: GX-I186 gate telemetry wrapper. -->
