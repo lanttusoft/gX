@@ -19,6 +19,7 @@ class LoggingContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.header = (ROOT / "src/common/log.h").read_text()
         cls.source = (ROOT / "src/common/log.c").read_text()
+        cls.platform = (ROOT / "src/common/platform.c").read_text()
         cls.debug = (ROOT / "src/common/debug.c").read_text()
         cls.loop = (ROOT / "src/main_loop.c").read_text()
         cls.panel = (ROOT / "src/tools/gfx/debug_panel.cpp").read_text()
@@ -44,13 +45,17 @@ class LoggingContractTests(unittest.TestCase):
             formatted.index("gX_Log_ApplyModuleLevels();"),
             formatted.index("effectiveLevel = gX_LogState.globalLevel"))
         for token in (
-                "GX_LOG_RING_MAX_LINES 4096", "gX_Log_ParseUnsigned",
-                "strtoull", "if (isFatal) exit(EXIT_FAILURE)",
+                "GX_LOG_RING_MAX_LINES 4096",
+                "gX_Platform_EnvUnsigned",
+                "if (isFatal) exit(EXIT_FAILURE)",
                 "if (logTypePrint == gX_LOG_FATAL) exit(EXIT_FAILURE)",
                 "gX_LogDedupLastModule", "gX_LogDedupLastType",
                 "gX_LogState.maxStackDepth == 0",
                 "sizeof(gX_LogState.functionStack"):
             self.assertIn(token, self.source)
+        for token in ("gX_Platform_ParseUnsigned",
+                      "gX_Platform_EnvUnsigned", "strtoull"):
+            self.assertIn(token, self.platform)
         self.assertNotIn("atoi(ring)", self.source)
         self.assertNotIn("atoi((const char *)ring)", self.source)
 
@@ -94,7 +99,7 @@ class LoggingContractTests(unittest.TestCase):
         for token in (
                 "#include \"../../common/msg.h\"",
                 "Log filter", "##logfilter", "logLevelNames",
-                "msg.output.history", "TextWrapped",
+                "gX_Msg_Output_Query", "TextWrapped",
                 "no matching log history"):
             self.assertIn(token, self.panel)
         for token in (

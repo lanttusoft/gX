@@ -38,36 +38,6 @@
 #include "gui/style.h"
 #include "common/log.h"
 
-//ai: named log thresholds; "warning" is the practical quiet mode (warning,
-//   error, alert and fatal only). Numeric enum values remain accepted.
-static gX_I32 gX_Parse_LogLevel(const gX_I8 *text) {
-    if (!text || !text[0]) return -1;
-    if (!strcasecmp((const char *)text, "all")) return gX_LOG_ALL;
-    if (!strcasecmp((const char *)text, "trace5")) return gX_LOG_TRACE5;
-    if (!strcasecmp((const char *)text, "trace4")) return gX_LOG_TRACE4;
-    if (!strcasecmp((const char *)text, "trace3")) return gX_LOG_TRACE3;
-    if (!strcasecmp((const char *)text, "trace2")) return gX_LOG_TRACE2;
-    if (!strcasecmp((const char *)text, "trace")) return gX_LOG_TRACE;
-    if (!strcasecmp((const char *)text, "debug")) return gX_LOG_DEBUG;
-    if (!strcasecmp((const char *)text, "info")) return gX_LOG_INFO;
-    if (!strcasecmp((const char *)text, "notice")) return gX_LOG_NOTICE;
-    if (!strcasecmp((const char *)text, "warning")
-        || !strcasecmp((const char *)text, "warnings")
-        || !strcasecmp((const char *)text, "warn")) return gX_LOG_WARNING;
-    if (!strcasecmp((const char *)text, "error")) return gX_LOG_ERROR;
-    if (!strcasecmp((const char *)text, "alert")) return gX_LOG_ALERT;
-    if (!strcasecmp((const char *)text, "fatal")) return gX_LOG_FATAL;
-    if (!strcasecmp((const char *)text, "none")
-        || !strcasecmp((const char *)text, "off")) return gX_LOG_NONE;
-    char *end = NULL;
-    gX_I64 value = (gX_I64)strtol((const char *)text, &end, 10);
-    if (end && end != (char *)text && *end == '\0'
-        && value >= gX_LOG_ALL && value <= gX_LOG_NONE) {
-        return (gX_I32)value;
-    }
-    return -1;
-}
-
 //opencode: help function + expanded option handlers
 static gX_I0 gX_Parse_Help(const gX_I8 *name) {
     fprintf(stdout,
@@ -547,7 +517,7 @@ gX_I32 gX_Parse(int argc, char **argv) {
                 }
                 if (!strcmp(long_options[option_index].name,"logLevel")
                     || !strcmp(long_options[option_index].name,"log-level")) {
-                    gX_I32 level = gX_Parse_LogLevel(optarg);
+                    gX_I32 level = gX_Log_LevelParse((const gX_I8 *)optarg);
                     if (level < 0) {
                         fprintf(stderr, "PARSE: --logLevel expects trace5..trace, "
                             "debug, info, notice, warning, error, alert, fatal, "

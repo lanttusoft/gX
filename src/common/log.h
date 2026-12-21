@@ -168,6 +168,7 @@ gX_I0 gX_Log_ScopeEnd(gX_I0);
 gX_I0 gX_Log_SetFrame(gX_U64 frame);
 gX_I0 gX_Log_GetStats(gX_LogStats *out);
 gX_I0 gX_Log_PrintSummary(gX_I0);
+gX_I32 gX_Log_LevelParse(const gX_I8 *text);
 
 // Stack tracking (used by PROLOGUE/EPILOGUE macros)
 gX_I0 gX_Log_StackPush(const gX_I8 *funName);

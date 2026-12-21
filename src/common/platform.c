@@ -33,9 +33,48 @@
 #include "platform.h"
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #if defined(_WIN32)
 #include <sys/stat.h>
 #endif
+
+//ai: GX-I189 — shared monotonic clock and checked env/number parsing.
+gX_U64 gX_Platform_MonotonicNs(gX_I0)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0;
+    return (gX_U64)now.tv_sec * 1000000000ull + (gX_U64)now.tv_nsec;
+}
+
+gX_U64 gX_Platform_MonotonicMs(gX_I0)
+{
+    return gX_Platform_MonotonicNs() / 1000000ull;
+}
+
+gX_F64 gX_Platform_MonotonicSeconds(gX_I0)
+{
+    return (gX_F64)gX_Platform_MonotonicNs() / 1000000000.0;
+}
+
+gX_U64 gX_Platform_ParseUnsigned(const gX_I8 *text, gX_U64 fallback,
+    gX_U64 maximum)
+{
+    gX_I8 *end = NULL;
+    gX_U64 value;
+    if (!text || !text[0]) return fallback;
+    if (text[0] == '-') return 0;
+    value = (gX_U64)strtoull((const char *)text, (char **)&end, 10);
+    if (!end || end == text || *end != '\0') return 0;
+    if (value > maximum) return maximum;
+    return value;
+}
+
+gX_U64 gX_Platform_EnvUnsigned(const gX_I8 *name, gX_U64 fallback,
+    gX_U64 maximum)
+{
+    const gX_I8 *text = name ? (const gX_I8 *)getenv((const char *)name) : NULL;
+    return gX_Platform_ParseUnsigned(text, fallback, maximum);
+}
 
 //ai: canonicalize into caller storage. Allocate the platform result first so
 //   POSIX realpath cannot overflow a caller buffer smaller than PATH_MAX;

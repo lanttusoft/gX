@@ -29,6 +29,7 @@
 //   undefined engine symbols; this file owns the dlopen/entry/handshake flow
 //   and the kernel-side hook registry the engine calls unconditionally.
 #include "module.h"
+#include "../common/path.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -277,11 +278,11 @@ static gX_I32 gX_Module_LoadDirectory(const gX_I8 *dir) {
     for (gX_I32 i = 0; i < listing.count; i++) {
         const gX_I8 *name = listing.names[i];
         if (!name[0] || name[0] == '.') continue;
-        const gX_I8 *dot = strrchr(name, '.');
+        const gX_I8 *dot = gX_Path_Extension(name);
         if (!dot || strcmp(dot, ".so") != 0) continue;
 
         gX_I8 fullPath[512];
-        snprintf(fullPath, sizeof(fullPath), "%s/%s", dir, name);
+        if (!gX_Path_Join(fullPath, sizeof(fullPath), dir, name)) continue;
         if (gX_Module_Load(fullPath) == 0) loaded++;
         //opencode: an unloadable auto-discovered module warns (loader logs)
         //   but does not fail the boot; explicit paths do.

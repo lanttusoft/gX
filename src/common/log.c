@@ -41,6 +41,9 @@
 #include "msg.h"
 #include "config.h"
 #include "error.h"
+#include "json_escape.h"
+#include "path.h"
+#include "platform.h"
 
 #include "../wrappers/wrappers.h"
 #include "../wrappers/wrappers_stdlib.h"
@@ -119,46 +122,32 @@ static gX_I32 gX_LogRingSetting = -1;
 
 static gX_I0 gX_Log_CloseFile(gX_I0);
 
-static gX_U64 gX_Log_ParseUnsigned(const gX_I8 *text, gX_U64 fallback,
-    gX_U64 maximum) {
+gX_I32 gX_Log_LevelParse(const gX_I8 *text) {
     gX_I8 *end = NULL;
-    gX_U64 value;
-    if (!text || !text[0]) return fallback;
-    if (text[0] == '-') return 0;
-    value = (gX_U64)strtoull((const char *)text, (char **)&end, 10);
-    if (!end || end == text || *end != '\0') return 0;
-    if (value > maximum) return maximum;
-    return value;
-}
-
-static gX_I32 gX_Log_ParseLevelName(const gX_I8 *name) {
-    static const gX_I8 *const levelNames[] = {
-        "all", "trace5", "trace4", "trace3", "trace2", "trace",
-        "debug", "info", "notice", "warning", "warnings", "warn",
-        "error", "alert", "fatal", "none", "off"
-    };
-    static const gX_I32 levelValues[] = {
-        gX_LOG_ALL, gX_LOG_TRACE5, gX_LOG_TRACE4, gX_LOG_TRACE3,
-        gX_LOG_TRACE2, gX_LOG_TRACE, gX_LOG_DEBUG, gX_LOG_INFO,
-        gX_LOG_NOTICE, gX_LOG_WARNING, gX_LOG_WARNING, gX_LOG_WARNING,
-        gX_LOG_ERROR, gX_LOG_ALERT, gX_LOG_FATAL, gX_LOG_NONE, gX_LOG_NONE
-    };
-    if (!name || !name[0]) return -1;
-    for (gX_U32 i = 0;
-        i < (gX_U32)(sizeof(levelNames) / sizeof(levelNames[0])); i++) {
-        if (!strcasecmp((const char *)name, (const char *)levelNames[i]))
-            return levelValues[i];
-    }
+    gX_I64 value;
+    if (!text || !text[0]) return -1;
+    if (!strcasecmp((const char *)text, "all")) return gX_LOG_ALL;
+    if (!strcasecmp((const char *)text, "trace5")) return gX_LOG_TRACE5;
+    if (!strcasecmp((const char *)text, "trace4")) return gX_LOG_TRACE4;
+    if (!strcasecmp((const char *)text, "trace3")) return gX_LOG_TRACE3;
+    if (!strcasecmp((const char *)text, "trace2")) return gX_LOG_TRACE2;
+    if (!strcasecmp((const char *)text, "trace")) return gX_LOG_TRACE;
+    if (!strcasecmp((const char *)text, "debug")) return gX_LOG_DEBUG;
+    if (!strcasecmp((const char *)text, "info")) return gX_LOG_INFO;
+    if (!strcasecmp((const char *)text, "notice")) return gX_LOG_NOTICE;
+    if (!strcasecmp((const char *)text, "warning")
+        || !strcasecmp((const char *)text, "warnings")
+        || !strcasecmp((const char *)text, "warn")) return gX_LOG_WARNING;
+    if (!strcasecmp((const char *)text, "error")) return gX_LOG_ERROR;
+    if (!strcasecmp((const char *)text, "alert")) return gX_LOG_ALERT;
+    if (!strcasecmp((const char *)text, "fatal")) return gX_LOG_FATAL;
+    if (!strcasecmp((const char *)text, "none")
+        || !strcasecmp((const char *)text, "off")) return gX_LOG_NONE;
+    value = (gX_I64)strtol((const char *)text, (char **)&end, 10);
+    if (end && end != text && *end == '\0'
+        && value >= gX_LOG_ALL && value <= gX_LOG_NONE)
+        return (gX_I32)value;
     return -1;
-}
-
-static const gX_I8 *gX_Log_Basename(const gX_I8 *path) {
-    const gX_I8 *base = path;
-    if (!path) return (const gX_I8 *)"";
-    for (gX_I32 i = 0; path[i]; i++) {
-        if (path[i] == '/' || path[i] == '\\') base = &path[i + 1];
-    }
-    return base;
 }
 
 static gX_U64 gX_Log_ThreadId(gX_I0) {
@@ -213,62 +202,6 @@ static const gX_I8 *gX_Log_LevelName(gX_I32 logTypePrint) {
         case gX_LOG_TRACE2_WARNING: return "WARNING";
         default: return "OTHER";
     }
-}
-
-static gX_I0 gX_Log_JsonEscape(const gX_I8 *in, gX_I8 *out, gX_I32 outSize,
-    gX_I1 *truncated) {
-    gX_I32 o = 0;
-    gX_I32 i = 0;
-    if (!in) in = (const gX_I8 *)"";
-    while (in[i] && o < outSize - 1) {
-        gX_U8 c = (gX_U8)in[i];
-        gX_I8 esc[8];
-        gX_I32 need = 1;
-        if (c >= 0x80) {
-            gX_I32 len = 0;
-            gX_I1 valid = 1;
-            if (c >= 0xC2 && c <= 0xDF) len = 2;
-            else if (c >= 0xE0 && c <= 0xEF) len = 3;
-            else if (c >= 0xF0 && c <= 0xF4) len = 4;
-            for (gX_I32 j = 1; valid && len > 0 && j < len; j++) {
-                gX_U8 next = (gX_U8)in[i + j];
-                if (next < 0x80 || next > 0xBF) valid = 0;
-            }
-            if (valid && len > 0) {
-                if (o + len >= outSize) {
-                    if (truncated) *truncated = 1;
-                    break;
-                }
-                memcpy(&out[o], &in[i], (size_t)len);
-                o += len;
-                i += len;
-                continue;
-            }
-            esc[0] = '?';
-            need = 1;
-        } else if (c == '"' || c == '\\') {
-            esc[0] = '\\'; esc[1] = (gX_I8)c; need = 2;
-        } else if (c == '\n') {
-            esc[0] = '\\'; esc[1] = 'n'; need = 2;
-        } else if (c == '\r') {
-            esc[0] = '\\'; esc[1] = 'r'; need = 2;
-        } else if (c == '\t') {
-            esc[0] = '\\'; esc[1] = 't'; need = 2;
-        } else if (c < 0x20) {
-            snprintf((char *)esc, sizeof(esc), "\\u%04x", (unsigned int)c);
-            need = 6;
-        } else {
-            esc[0] = (gX_I8)c; need = 1;
-        }
-        if (o + need >= outSize) {
-            if (truncated) *truncated = 1;
-            break;
-        }
-        memcpy(&out[o], esc, (size_t)need);
-        o += need;
-        i++;
-    }
-    out[o] = 0;
 }
 
 static gX_LogContext *gX_Log_CurrentContext(gX_I0) {
@@ -341,7 +274,7 @@ static gX_I0 gX_Log_ApplyModuleLevels(gX_I0) {
                     (const char *)name) == 0) { module = m; break; }
         }
         if (module < 0) continue;
-        gX_I32 level = gX_Log_ParseLevelName(equals + 1);
+        gX_I32 level = gX_Log_LevelParse(equals + 1);
         if (level >= 0) gX_LogState.moduleLevels[module] = level;
     }
 }
@@ -535,18 +468,18 @@ gX_I0 gX_Log_ErrorWriteReport(gX_I0) {
         return;
     }
     slot = gX_Error_Get();
-    gX_Log_JsonEscape(gX_LogLastErrorMsg, messageEsc, sizeof(messageEsc),
+    gX_JSON_Escape(gX_LogLastErrorMsg, messageEsc, sizeof(messageEsc),
         &truncated);
-    gX_Log_JsonEscape(gX_LogState.errorName, nameEsc, sizeof(nameEsc), NULL);
-    gX_Log_JsonEscape(gX_LogState.errorDescription, descEsc, sizeof(descEsc),
+    gX_JSON_Escape(gX_LogState.errorName, nameEsc, sizeof(nameEsc), NULL);
+    gX_JSON_Escape(gX_LogState.errorDescription, descEsc, sizeof(descEsc),
         NULL);
-    gX_Log_JsonEscape(gX_Log_Basename(gX_LogState.errorFileName), fileEsc,
+    gX_JSON_Escape(gX_Path_Basename(gX_LogState.errorFileName), fileEsc,
         sizeof(fileEsc), NULL);
-    gX_Log_JsonEscape(gX_LogLastErrorSource, sourceEsc, sizeof(sourceEsc),
+    gX_JSON_Escape(gX_LogLastErrorSource, sourceEsc, sizeof(sourceEsc),
         NULL);
-    gX_Log_JsonEscape(slot ? (const gX_I8 *)slot->message
+    gX_JSON_Escape(slot ? (const gX_I8 *)slot->message
         : (const gX_I8 *)"", slotMsgEsc, sizeof(slotMsgEsc), NULL);
-    gX_Log_JsonEscape(slot ? gX_Log_Basename(slot->file)
+    gX_JSON_Escape(slot ? gX_Path_Basename(slot->file)
         : (const gX_I8 *)"", slotFileEsc, sizeof(slotFileEsc), NULL);
     fprintf(report,
         "{\"schema\":1,\"seq\":%llu,\"frame\":%llu,\"thread\":%llu,"
@@ -792,15 +725,13 @@ static gX_I0 gX_Log_InitSinks(gX_I0) {
             }
         }
     }
-    const gX_I8 *maxBytes =
-        (const gX_I8 *)getenv("GX_LOG_FILE_MAX_BYTES");
-    gX_LogFileMaxBytes = gX_Log_ParseUnsigned(maxBytes, 0, 1ull << 30);
-    const gX_I8 *keep = (const gX_I8 *)getenv("GX_LOG_FILE_KEEP");
-    gX_LogFileKeep = (gX_I32)gX_Log_ParseUnsigned(keep, 3, 9);
+    gX_LogFileMaxBytes = gX_Platform_EnvUnsigned("GX_LOG_FILE_MAX_BYTES",
+        0, 1ull << 30);
+    gX_LogFileKeep = (gX_I32)gX_Platform_EnvUnsigned("GX_LOG_FILE_KEEP", 3, 9);
     if (gX_LogFileKeep < 1) gX_LogFileKeep = 1;
-    gX_LogFileLevel = gX_Log_ParseLevelName(
+    gX_LogFileLevel = gX_Log_LevelParse(
         (const gX_I8 *)getenv("GX_LOG_FILE_LEVEL"));
-    gX_LogConsoleLevel = gX_Log_ParseLevelName(
+    gX_LogConsoleLevel = gX_Log_LevelParse(
         (const gX_I8 *)getenv("GX_LOG_CONSOLE_LEVEL"));
     const gX_I8 *json = (const gX_I8 *)getenv("GX_LOG_JSON");
     gX_LogJsonOn = (json && json[0] == '1');
@@ -933,9 +864,8 @@ static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType,
     if (gX_LogRingSetting != 0) {
         if (!gX_LogRingChecked) {
             gX_LogRingChecked = 1;
-            const gX_I8 *ring = (const gX_I8 *)getenv("GX_LOG_RING");
-            gX_LogRingSetting = (gX_I32)gX_Log_ParseUnsigned(ring, 32,
-                GX_LOG_RING_MAX_LINES);
+            gX_LogRingSetting = (gX_I32)gX_Platform_EnvUnsigned("GX_LOG_RING",
+                32, GX_LOG_RING_MAX_LINES);
             if (gX_LogRingSetting > 0) {
                 gX_LogRing = (gX_I8 *)gX_Malloc(
                     (gX_U32)gX_LogRingSetting * GX_LOG_RING_LINE);
@@ -1028,7 +958,7 @@ static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType,
             gX_I8 plainTs[sizeof(gX_TextLine)];
             gX_I8 *start = plainTs;
             gX_I8 *end;
-            gX_Log_JsonEscape(formattedMsg, escaped, sizeof(escaped),
+            gX_JSON_Escape(formattedMsg, escaped, sizeof(escaped),
                 &anyTruncated);
             snprintf((char *)plainTs, sizeof(plainTs), "%s",
                 (const char *)timestamp);
@@ -1036,18 +966,18 @@ static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType,
             end = strchr((const char *)start, '>');
             if (end) *end = 0;
             if (gX_LogJsonlOn) {
-                gX_Log_JsonEscape(context ? (const gX_I8 *)context->section
+                gX_JSON_Escape(context ? (const gX_I8 *)context->section
                     : (const gX_I8 *)"", sectionEsc, sizeof(sectionEsc),
                     &anyTruncated);
-                gX_Log_JsonEscape(context ? (const gX_I8 *)context->event
+                gX_JSON_Escape(context ? (const gX_I8 *)context->event
                     : (const gX_I8 *)"", eventEsc, sizeof(eventEsc),
                     &anyTruncated);
-                gX_Log_JsonEscape(context ? (const gX_I8 *)context->fields
+                gX_JSON_Escape(context ? (const gX_I8 *)context->fields
                     : (const gX_I8 *)"", fieldsEsc, sizeof(fieldsEsc),
                     &anyTruncated);
-                gX_Log_JsonEscape(gX_Log_Basename(siteFile), sourceEsc,
+                gX_JSON_Escape(gX_Path_Basename(siteFile), sourceEsc,
                     sizeof(sourceEsc), &anyTruncated);
-                gX_Log_JsonEscape(siteFunction, functionEsc,
+                gX_JSON_Escape(siteFunction, functionEsc,
                     sizeof(functionEsc), &anyTruncated);
                 snprintf((char *)output, sizeof(output),
                     "{\"schema\":1,\"seq\":%llu,\"ts\":\"%s\","
@@ -1152,7 +1082,7 @@ static gX_I0 gX_Log_PrintFormatted(gX_I32 module, gX_I32 logType,
                 gX_LogLastErrorTruncated = 1;
             written = snprintf((char *)gX_LogLastErrorSource,
                 sizeof(gX_LogLastErrorSource), "%s",
-                gX_Log_Basename(siteFile));
+                gX_Path_Basename(siteFile));
             if (written < 0 || written >= (gX_I32)sizeof(gX_LogLastErrorSource))
                 gX_LogLastErrorTruncated = 1;
             gX_LogLastErrorLine = siteLine;

@@ -29,6 +29,10 @@
 
 #include "types.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct gX_Msg_Output {
     gX_U32 startpoint;
     gX_I32 type[128];       // gX_LOG_INFO, gX_LOG_WARNING, gX_LOG_ERROR
@@ -48,15 +52,29 @@ typedef struct gX_Msg {
 
 extern gX_Msg msg;
 
+typedef struct gX_Msg_Output_Match {
+    const gX_I8 *text;
+    gX_I32 type;
+} gX_Msg_Output_Match;
+
 gX_I32 gX_Msg_Init(gX_I0);
 
 gX_I32 gX_Msg_Output_Push(const gX_I8 *message);
 
 gX_I32 gX_Msg_Output_Push_Type(const gX_I8 *message, gX_I32 type);
 
+//[ai: idea=GX-I189, reason="shared newest-first bounded history query for UI/tools"]
+gX_U32 gX_Msg_Output_Query(const gX_Msg_Output *output, gX_I32 minLevel,
+    const gX_I8 *substring, gX_Msg_Output_Match *out, gX_U32 limit,
+    gX_U32 *matchedTotal);
+
 //ai: RC-H1 regression tests — bounded history copy (Debug test suite).
 gX_I32 gX_Msg_Tests(gX_I0);
 
 gX_I32 gX_Msg_Show(const gX_I8 *name);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif //GX_MSG_H

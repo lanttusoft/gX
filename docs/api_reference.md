@@ -84,6 +84,19 @@ this source beta.
   structured logging call sites, scoped section/event/fields context, frame
   id, bounded counters/summary and opt-in error report (see
   `docs/debugging.md`); legacy wrappers remain source-less and unchanged
+- `gX_Log_LevelParse(text)` — shared named/numeric log threshold parser used
+  by CLI options and log sink environment settings
+- `gX_Path_Basename` / `gX_Path_Extension` / `gX_Path_WithinRoot` /
+  `gX_Path_Join` — shared path component, extension, root-containment and
+  bounded join helpers
+- `gX_Platform_MonotonicNs` / `gX_Platform_MonotonicMs` /
+  `gX_Platform_MonotonicSeconds` / `gX_Platform_ParseUnsigned` /
+  `gX_Platform_EnvUnsigned` — shared monotonic-clock and checked
+  environment/number parsing helpers
+- `gX_JSON_Escape` / `gX_JSON_EscapeFile` — bounded UTF-8-aware JSON string
+  escaping for diagnostics
+- `gX_Msg_Output_Query` — newest-first bounded on-screen log-history query
+  (min level/substring/match count) reused by the Scene log filter
 - `gX_LogState.globalLevel` — log threshold
 - `gX_Text_Format/Replace/...` — string utils, including the screenshot path
   builder: `gX_Text_Screenshot` uses the fixed text-line buffer and

@@ -36,6 +36,7 @@
 #include "../gui/element/struct.h"
 #include "../gui/element/element.h"
 #include "../main.h"
+#include "../common/json_escape.h"
 #include "../common/log.h"
 #include <string.h>
 #include <stdio.h>
@@ -432,27 +433,10 @@ gX_I0 gX_UI_Layout_DrawStatePanel(gX_F32 screenW, gX_F32 screenH,
     #undef STYLE_FIELD_COUNT
 }
 
-//opencode: JSON-escape element/canvas names. The previous dump wrote names
-//   raw, so a quote or control byte could corrupt the whole report.
+//[ai: idea=GX-I189, reason="reuse shared bounded JSON escaping"]
 static gX_I0 gX_UI_Layout_JsonString(FILE *f, const gX_I8 *value) {
     fputc('"', f);
-    if (value) {
-        for (const gX_U8 *p = (const gX_U8*)value; *p; p++) {
-            switch (*p) {
-                case '"':  fputs("\\\"", f); break;
-                case '\\': fputs("\\\\", f); break;
-                case '\b': fputs("\\b", f); break;
-                case '\f': fputs("\\f", f); break;
-                case '\n': fputs("\\n", f); break;
-                case '\r': fputs("\\r", f); break;
-                case '\t': fputs("\\t", f); break;
-                default:
-                    if (*p < 0x20) fprintf(f, "\\u%04x", (gX_U32)*p);
-                    else fputc((gX_I32)*p, f);
-                    break;
-            }
-        }
-    }
+    gX_JSON_EscapeFile(f, value);
     fputc('"', f);
 }
 

@@ -33,6 +33,8 @@
 
 #include "log.h"
 #include "alloc.h"
+#include "json_escape.h"
+#include "platform.h"
 
 #define GX_PROFILER_MAX_ENTRIES 192
 #define GX_PROFILER_MAX_DEPTH   32
@@ -110,9 +112,7 @@ static gX_U32 gX_Profiler_HistoryCount;
 static gX_U32 gX_Profiler_HistoryHead;
 
 static gX_U64 gX_Profiler_Now(gX_I0) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (gX_U64)now.tv_sec * 1000000000ull + (gX_U64)now.tv_nsec;
+    return gX_Platform_MonotonicNs();
 }
 
 static gX_I32 gX_Profiler_SlotIndex(const gX_ProfilerSlot *slot) {
@@ -535,14 +535,18 @@ gX_I0 gX_Profiler_TraceWrite(gX_I0) {
             && (gX_U32)slot->parent < gX_Profiler_SlotCount)
             ? gX_Profiler_Slots[slot->parent].name
             : (const gX_I8 *)"-";
-        fprintf(file, "%s{\"name\":\"%s\",\"ph\":\"X\",\"ts\":%.3f,"
-            "\"dur\":%.3f,\"pid\":1,\"tid\":1,\"args\":{\"parent\":\"%s\","
-            "\"depth\":%u,\"slot\":%d,\"self_ms\":%.3f}}",
-            written ? "," : "", (const char *)slot->name,
+        if (written) fputs(",", file);
+        fputs("{\"name\":\"", file);
+        gX_JSON_EscapeFile(file, slot->name);
+        fputs("\",\"ph\":\"X\",", file);
+        fprintf(file, "\"ts\":%.3f,"
+            "\"dur\":%.3f,\"pid\":1,\"tid\":1,\"args\":{\"parent\":\"",
             (gX_F64)(event->startNs - baseNs) / 1000.0,
-            (gX_F64)(event->endNs - event->startNs) / 1000.0,
-            (const char *)parentName, (gX_U32)slot->depth,
-            (gX_I32)event->slot,
+            (gX_F64)(event->endNs - event->startNs) / 1000.0);
+        gX_JSON_EscapeFile(file, parentName);
+        fprintf(file, "\","
+            "\"depth\":%u,\"slot\":%d,\"self_ms\":%.3f}}",
+            (gX_U32)slot->depth, (gX_I32)event->slot,
             (gX_F64)event->selfNs / 1000000.0);
         written++;
     }

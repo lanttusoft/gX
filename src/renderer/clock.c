@@ -32,6 +32,7 @@
 
 #include "../common/log.h"
 #include "../common/macros.h"
+#include "../common/platform.h"
 #include "../common/utils.h"
 #include "../gxmath/matrix.h"
 #include "../gxmath/vector3.h"
@@ -52,9 +53,7 @@ static const gX_F32 PALETTES[3][3] = {
 
 // Monotonic smooth time — avoids TIME_UTC jumps from NTP/clock adjustments
 static gX_F64 smooth_time(gX_I0) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (gX_F64)ts.tv_sec + (gX_F64)ts.tv_nsec / 1e9;
+    return gX_Platform_MonotonicSeconds();
 }
 
 //opencode: compute 3D orbital position for orb index i

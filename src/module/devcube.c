@@ -37,6 +37,7 @@
 #include <time.h>
 
 #include "../common/log.h"
+#include "../common/platform.h"
 #include "../main.h"
 #include "../rhi/gl_state.h"
 #include "../rhi/rhi_enums.h"
@@ -92,9 +93,7 @@ static const gX_Color g_devcubeOrbColors[3] = {
 
 static gX_I64 gX_DevCube_NowNs(gX_I0)
 {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
-    return (gX_I64)ts.tv_sec * GX_DEVCUBE_NS_PER_SECOND + (gX_I64)ts.tv_nsec;
+    return (gX_I64)gX_Platform_MonotonicNs();
 }
 
 static gX_I0 gX_DevCube_Reset(gX_I1 active)

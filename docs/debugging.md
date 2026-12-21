@@ -123,8 +123,11 @@ on-screen `gX_Msg` feed. Env hooks:
 - The Scene panel stays on its existing sections; Expert **Watches** includes
   a bounded **Log filter** (substring plus all/notice+/warning+/error+) over
   the last 128 on-screen history entries without changing console/file/crash
-  behavior. This filter is a development-build feature (`GX_LEAN_RELEASE`
-  omits it).
+  behavior. Filtering/counting uses the shared `gX_Msg_Output_Query()` helper
+  in `src/common/msg.c`; JSON diagnostics share `gX_JSON_Escape()` /
+  `gX_JSON_EscapeFile()` and log thresholds share `gX_Log_LevelParse()`. The
+  UI filter itself is a development-build feature (`GX_LEAN_RELEASE` omits
+  it).
 - `GX_GL_BACKTRACE=1` prints a native call stack to stderr for each
   `GL_INVALID_OPERATION` reported by the GL debug callback (Linux builds).
   It is diagnostic-only and does not change rendering.

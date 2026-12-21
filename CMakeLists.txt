@@ -168,6 +168,7 @@ set(GX_SOURCES
     src/input.c
     src/common/heap.c
     src/common/log.c
+    src/common/json_escape.c
     src/common/error.c
     src/common/debug.c
     src/common/enum.c
@@ -851,6 +852,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         # [ai: idea=GX-I264] logging is diagnostic infrastructure; size-favor
         #   Release payload alongside the profiler.
         src/common/log.c
+        src/common/json_escape.c
         src/common/profiler.c
         src/common/shader_compiler.c
         src/tools/gfx/water_panel.cpp src/tools/gfx/glass_panel.cpp

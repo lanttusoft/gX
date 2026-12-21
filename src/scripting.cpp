@@ -41,6 +41,7 @@
 
 #include "common/log.h"
 #include "common/heap.h"
+#include "common/path.h"
 #include "main.h"
 #include "input.h"
 
@@ -164,11 +165,11 @@ static gX_I32 gX_Scripting_ScanDirectory(const gX_I8 *dir, const gX_I8 *tag) {
     for (gX_I32 i = 0; i < listing.count; i++) {
         const gX_I8 *name = listing.names[i];
         if (!name[0] || name[0] == '.') continue;
-        const gX_I8 *dot = strrchr(name, '.');
+        const gX_I8 *dot = gX_Path_Extension(name);
         if (!dot || strcmp(dot, ".as") != 0) continue;
 
         gX_I8 fullPath[512];
-        snprintf(fullPath, sizeof(fullPath), "%s/%s", dir, name);
+        if (!gX_Path_Join(fullPath, sizeof(fullPath), dir, name)) continue;
         if (gX_Scripting_AddScript(fullPath) >= 0) loaded++;
     }
 

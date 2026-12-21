@@ -29,7 +29,7 @@
 //   RHI must not depend on main.h).
 #include "rhi_event_log.h"
 #include <string.h>
-#include <time.h>
+#include "../common/platform.h"
 
 static gX_RHI_Event g_events[GX_RHI_EVENT_LOG_SIZE];
 static gX_U32 g_eventHead = 0;
@@ -38,9 +38,7 @@ static gX_U32 g_eventDropped = 0;
 static gX_U32 g_eventFrame = 0;
 
 static gX_F64 now_seconds(gX_I0) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (gX_F64)ts.tv_sec + (gX_F64)ts.tv_nsec / 1e9;
+    return gX_Platform_MonotonicSeconds();
 }
 
 gX_I0 gX_RHI_EventLog_Push(gX_RHI_EventType type,

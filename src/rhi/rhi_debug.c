@@ -31,6 +31,7 @@
 #include "rhi_event_log.h"
 #include "rhi_fbo.h"
 #include "rhi_state.h"
+#include "../common/json_escape.h"
 #include "../common/log.h"
 #include "../common/threading.h"
 #include <stdlib.h>
@@ -769,27 +770,6 @@ const gX_RHI_DebugMessage *gX_RHI_Debug_MessageAt(gX_U32 logicalIndex)
     return &s_messages[(start + logicalIndex) % s_messageCap];
 }
 
-static gX_I1 gX_Debug_JsonEscape(FILE *file, const gX_I8 *text)
-{
-    if (!file) return 0;
-    if (!text) text = (const gX_I8 *)"";
-    for (const gX_I8 *p = text; *p; p++) {
-        gX_U8 c = (gX_U8)*p;
-        switch (c) {
-            case '"': fputs("\\\"", file); break;
-            case '\\': fputs("\\\\", file); break;
-            case '\n': fputs("\\n", file); break;
-            case '\r': fputs("\\r", file); break;
-            case '\t': fputs("\\t", file); break;
-            default:
-                if (c < 0x20) fprintf(file, "\\u%04x", c);
-                else fputc(c, file);
-                break;
-        }
-    }
-    return 1;
-}
-
 gX_I1 gX_RHI_Debug_MessageExport(const gX_I8 *path)
 {
     if (!path || !path[0] || !s_messages) return 0;
@@ -807,11 +787,11 @@ gX_I1 gX_RHI_Debug_MessageExport(const gX_I8 *path)
             (unsigned long long)message->frame, message->sequence,
             message->source, message->type, message->id,
             message->severity);
-        gX_Debug_JsonEscape(file, message->group);
+        gX_JSON_EscapeFile(file, message->group);
         fputs("\",\"call\":\"", file);
-        gX_Debug_JsonEscape(file, message->call);
+        gX_JSON_EscapeFile(file, message->call);
         fputs("\",\"text\":\"", file);
-        gX_Debug_JsonEscape(file, message->text);
+        gX_JSON_EscapeFile(file, message->text);
         fputs("\"}\n", file);
     }
     gX_I1 ok = ferror(file) ? 0 : 1;

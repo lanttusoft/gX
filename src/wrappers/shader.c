@@ -140,9 +140,7 @@ static gX_I1 gX_Shader_TimingEnabled(gX_I0)
 
 static gX_F64 gX_Shader_Now(gX_I0)
 {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0.0;
-    return (gX_F64)ts.tv_sec + (gX_F64)ts.tv_nsec / 1000000000.0;
+    return gX_Platform_MonotonicSeconds();
 }
 
 static gX_I1 gX_Shader_CachePath(gX_U64 key, gX_I8 *out, gX_U32 size, gX_I1 create)

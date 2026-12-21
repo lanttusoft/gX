@@ -37,6 +37,7 @@
 
 #include "config.h"
 #include "path.h"
+#include "platform.h"
 
 #include "../rhi/rhi.h"
 
@@ -1850,9 +1851,7 @@ gX_I0 gX_Shader_Compiler_SetDefines(gX_Shader shader, const gX_I8 *defines) {
 
 //opencode: get current monotonic time in milliseconds
 static gX_I64 gX_Shader_Compiler_NowMs(gX_I0) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (gX_I64)ts.tv_sec * 1000 + (gX_I64)ts.tv_nsec / 1000000;
+    return (gX_I64)gX_Platform_MonotonicMs();
 }
 
 //opencode: compile V+F or V+G+F using raw OpenGL.

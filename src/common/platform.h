@@ -88,10 +88,18 @@ static inline gX_I32 gX_Platform_SetEnv(const gX_I8 *name, const gX_I8 *value)
 
 //ai: canonicalize into caller storage. Implemented in platform.c so POSIX
 //   feature macros stay out of C++ translation units that include this header.
+//[ai: idea=GX-I189, reason="shared monotonic clock and checked env/number parsing"]
 #ifdef __cplusplus
 extern "C" {
 #endif
 gX_I32 gX_Platform_RealPath(const gX_I8 *path, gX_I8 *out, gX_U32 size);
+gX_U64 gX_Platform_MonotonicNs(gX_I0);
+gX_U64 gX_Platform_MonotonicMs(gX_I0);
+gX_F64 gX_Platform_MonotonicSeconds(gX_I0);
+gX_U64 gX_Platform_ParseUnsigned(const gX_I8 *text, gX_U64 fallback,
+    gX_U64 maximum);
+gX_U64 gX_Platform_EnvUnsigned(const gX_I8 *name, gX_U64 fallback,
+    gX_U64 maximum);
 #ifdef __cplusplus
 }
 #endif

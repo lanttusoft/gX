@@ -177,7 +177,7 @@ gX_I0 gX_Model_ObjFree(gX_Model_ObjData *data) {
 }
 
 gX_I1 gX_Model_PathIsObj(const gX_I8 *path) {
-    const gX_I8 *extension = path ? strrchr((const char *)path, '.') : NULL;
+    const gX_I8 *extension = gX_Path_Extension(path);
     return extension && strcasecmp((const char *)extension, ".obj") == 0;
 }
 
@@ -426,9 +426,7 @@ static gX_I1 gX_Model_ObjResolve(const gX_I8 *baseFile, const gX_I8 *name,
         return 1;
     }
     gX_Model_ObjDirname(baseFile, directory, sizeof(directory));
-    written = snprintf((char *)out, cap, "%s/%s", (const char *)directory,
-        (const char *)name);
-    if (written < 0 || (gX_U32)written >= cap) {
+    if (!gX_Path_Join(out, cap, directory, name)) {
         out[0] = '\0';
         return 0;
     }

@@ -40,6 +40,7 @@
 #include "main.h"
 #include "common/enum.h"
 #include "common/log.h"
+#include "common/platform.h"
 
 #include "common/profiler.h"
 
@@ -986,10 +987,9 @@ static gX_I0 gX_AI_Input_Apply(gX_I0) {
         if (step > 0.0) {
             g_aiInput.clock += (gX_F32)step;
         } else {
-            struct timespec now;
-            clock_gettime(CLOCK_MONOTONIC, &now);
-            if (g_aiInput.t0Wall < 0.0) g_aiInput.t0Wall = (gX_F64)now.tv_sec + (gX_F64)now.tv_nsec / 1e9;
-            g_aiInput.clock = (gX_F32)((gX_F64)now.tv_sec + (gX_F64)now.tv_nsec / 1e9 - g_aiInput.t0Wall);
+            gX_F64 wallNow = gX_Platform_MonotonicSeconds();
+            if (g_aiInput.t0Wall < 0.0) g_aiInput.t0Wall = wallNow;
+            g_aiInput.clock = (gX_F32)(wallNow - g_aiInput.t0Wall);
         }
     }
     const float t = g_aiInput.clock;

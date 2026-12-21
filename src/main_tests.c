@@ -40,7 +40,9 @@
 #include "common/hashmap.h"
 #include "common/heap.h"
 #include "common/log.h"
+#include "common/json_escape.h"
 #include "common/msg.h"
+#include "common/path.h"
 #include "common/profiler.h"
 #include "common/utils.h"
 #include "common/utils/shader.h"
@@ -7020,6 +7022,71 @@ static gX_I32 gX_Tests_PlatformRealPath(void)
     return errors;
 }
 
+static gX_I32 gX_Tests_CommonReuse(void)
+{
+    gX_I8 joined[64];
+    gX_I8 escaped[32];
+    gX_I1 truncated = 0;
+    gX_I32 errors = 0;
+    if (strcmp((const char *)gX_Path_Basename(
+            (const gX_I8 *)"dir/sub\\file.glb"), "file.glb") != 0)
+        errors++;
+    if (gX_Path_Basename(NULL)[0] != '\0') errors++;
+    if (gX_Path_Extension((const gX_I8 *)"dir.v1/file") != NULL) errors++;
+    if (strcmp((const char *)gX_Path_Extension(
+            (const gX_I8 *)"dir/file.glb"), ".glb") != 0)
+        errors++;
+    if (!gX_Path_WithinRoot((const gX_I8 *)"/tmp/root/a",
+            (const gX_I8 *)"/tmp/root/"))
+        errors++;
+    if (gX_Path_WithinRoot((const gX_I8 *)"/tmp/rootx/a",
+            (const gX_I8 *)"/tmp/root"))
+        errors++;
+    if (!gX_Path_Join(joined, sizeof(joined), (const gX_I8 *)"/tmp/root/",
+            (const gX_I8 *)"a.glb")
+        || strcmp((const char *)joined, "/tmp/root/a.glb") != 0)
+        errors++;
+    if (gX_Path_Join(joined, 4, (const gX_I8 *)"/tmp", (const gX_I8 *)"long"))
+        errors++;
+    gX_JSON_Escape((const gX_I8 *)"q\"s", escaped, sizeof(escaped),
+        &truncated);
+    if (truncated || strcmp((const char *)escaped, "q\\\"s") != 0)
+        errors++;
+    truncated = 0;
+    gX_JSON_Escape((const gX_I8 *)"a\n\x01", escaped, sizeof(escaped),
+        &truncated);
+    if (truncated || strcmp((const char *)escaped, "a\\n\\u0001") != 0)
+        errors++;
+    truncated = 0;
+    gX_JSON_Escape((const gX_I8 *)"\xC3\xA9", escaped, sizeof(escaped),
+        &truncated);
+    if (truncated || strcmp((const char *)escaped, "\xC3\xA9") != 0)
+        errors++;
+    truncated = 0;
+    gX_JSON_Escape((const gX_I8 *)"\xFF", escaped, sizeof(escaped),
+        &truncated);
+    if (truncated || strcmp((const char *)escaped, "?") != 0)
+        errors++;
+    truncated = 0;
+    gX_JSON_Escape((const gX_I8 *)"abcd", escaped, 3, &truncated);
+    if (!truncated || strcmp((const char *)escaped, "ab") != 0)
+        errors++;
+    if (gX_Platform_ParseUnsigned((const gX_I8 *)"", 7, 10) != 7) errors++;
+    if (gX_Platform_ParseUnsigned((const gX_I8 *)"123", 0, 100) != 100)
+        errors++;
+    if (gX_Platform_ParseUnsigned((const gX_I8 *)"12x", 0, 100) != 0)
+        errors++;
+    if (gX_Platform_ParseUnsigned((const gX_I8 *)"-1", 0, 100) != 0)
+        errors++;
+    if (gX_Log_LevelParse((const gX_I8 *)"warning") != gX_LOG_WARNING)
+        errors++;
+    if (gX_Log_LevelParse((const gX_I8 *)"7") != gX_LOG_INFO) errors++;
+    if (gX_Log_LevelParse((const gX_I8 *)"bogus") != -1) errors++;
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "COMMON REUSE tests: all passed");
+    return errors;
+}
+
 //ai: X2-01 — the session records the editor origin before a scene switch and
 //   restores it exactly once on approved close; same-scene close does not
 //   reload, and a new capture cancels a stale restore.
@@ -7159,6 +7226,7 @@ gX_I32 gX_Tests(gX_I0) {
     
     errors += gX_Alloc_Tests();
     errors += gX_Tests_PlatformRealPath();
+    errors += gX_Tests_CommonReuse();
     errors += gX_Tests_ScreenshotPath();
 #if gX_ENABLE_RENDERER == 1
     errors += gX_Tests_RHIErrorCodes();

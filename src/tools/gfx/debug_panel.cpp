@@ -396,19 +396,11 @@ static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
             sizeof(logFilter));
         ImGui::Combo("level##logfilter", &logMinLevel, logLevelNames, 4);
         gX_I32 minLevel = logLevelValues[logMinLevel];
-        gX_U32 shown = 0;
-        gX_U32 start = msg.output.startpoint;
-        for (gX_U32 li = 0; li < 128 && shown < 12; li++) {
-            gX_U32 idx = (start + 127 + 128 - li) % 128;
-            const gX_I8 *entry = (const gX_I8 *)msg.output.history[idx];
-            if (!entry[0]) continue;
-            if (minLevel > 0 && msg.output.type[idx] < minLevel) continue;
-            if (logFilter[0]
-                && !strstr((const char *)entry, (const char *)logFilter))
-                continue;
-            ImGui::TextWrapped("%s", (const char *)entry);
-            shown++;
-        }
+        gX_Msg_Output_Match matches[12];
+        gX_U32 shown = gX_Msg_Output_Query(&msg.output, minLevel, logFilter,
+            matches, 12, NULL);
+        for (gX_U32 li = 0; li < shown; li++)
+            ImGui::TextWrapped("%s", (const char *)matches[li].text);
         if (shown == 0)
             ImGui::TextDisabled("no matching log history");
 #endif

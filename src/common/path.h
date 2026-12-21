@@ -30,6 +30,10 @@
 
 #include "types.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 //opencode: compile-time path generator — GX_PATH("texture", "title/bg2.png")
 //   yields "resources/texture/title/bg2.png" at compile time.
 //   Used as the default fallback when runtime resolution finds nothing.
@@ -37,6 +41,13 @@
 #define GX_RESOURCE_DIR "resources"
 #endif
 #define GX_PATH(type, file) GX_RESOURCE_DIR "/" type "/" file
+
+//[ai: idea=GX-I189, reason="shared path component/containment helpers across systems"]
+const gX_I8 *gX_Path_Basename(const gX_I8 *path);
+const gX_I8 *gX_Path_Extension(const gX_I8 *path);
+gX_I1 gX_Path_WithinRoot(const gX_I8 *candidate, const gX_I8 *root);
+gX_I1 gX_Path_Join(gX_I8 *out, gX_U32 capacity, const gX_I8 *dir,
+    const gX_I8 *name);
 
 //opencode: runtime path resolution — multi-tier search with type aliases.
 //   Call gX_Path_Init() once at startup, then register dirs and resolve paths.
@@ -73,5 +84,9 @@ gX_I32 gX_Path_ResolveOverride(const gX_I8 *type, const gX_I8 *subpath,
 //   when the caller's path contains no type segment or nothing resolves.
 //   Static buffer (valid until next call) like gX_Path_Resolve.
 const gX_I8 *gX_Path_GuestFallback(const gX_I8 *type, const gX_I8 *fullPath);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif //GX_PATH_H

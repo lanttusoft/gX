@@ -47,9 +47,7 @@
 
 //opencode: GX — simple timer-based frame time using clock_gettime
 static gX_F64 gX_Time_GetSeconds(gX_I0) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (gX_F64)ts.tv_sec + (gX_F64)ts.tv_nsec / 1000000000.0;
+    return gX_Platform_MonotonicSeconds();
 }
 
 gX_I32 exitKey;

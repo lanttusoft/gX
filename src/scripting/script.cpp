@@ -37,6 +37,7 @@
 #include <angelscript.h>
 
 #include "../common/log.h"
+#include "../common/path.h"
 
 static gX_I64 gX_Script_GetFileMtime(const gX_I8 *path) {
     struct stat st;
@@ -45,9 +46,7 @@ static gX_I64 gX_Script_GetFileMtime(const gX_I8 *path) {
 }
 
 static gX_I0 gX_Script_SetNameFromPath(gX_Script *s, const gX_I8 *path) {
-    const gX_I8 *base = strrchr(path, '/');
-    if (!base) base = strrchr(path, '\\');
-    if (!base) base = path; else base++;
+    const gX_I8 *base = gX_Path_Basename(path);
     strncpy(s->name, base, GX_SCRIPT_NAME_MAX - 1);
     s->name[GX_SCRIPT_NAME_MAX - 1] = '\0';
     gX_I8 *dot = strrchr(s->name, '.');

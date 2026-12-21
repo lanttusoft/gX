@@ -107,3 +107,4 @@ python3 -m unittest discover -s scripts -p test_weather_editor_persistence.py
 python3 -m unittest discover -s scripts -p test_gfx_performance_audit.py
 python3 -m unittest discover -s scripts -p test_profiler_hierarchy.py
 python3 -m unittest discover -s scripts -p test_logging_contract.py
+python3 -m unittest discover -s scripts -p test_common_reuse.py

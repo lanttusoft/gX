@@ -49,6 +49,7 @@
 #include "../../main.h"
 #include "../../common/log.h"
 #include "../../common/error.h"
+#include "../../common/path.h"
 #include "../../common/profiler.h"
 #include "../../common/debug.h"
 //ai: the palette helper uses settings without the renderer cluster, so keep
@@ -2075,9 +2076,8 @@ static gX_I0 gfx_export_slug(const gX_I8 *path, gX_I8 *out, gX_I32 outSize) {
 //   paths are copied next to the OBJ so the export stays self-contained for
 //   Blender/Krita. GLB export remains a later slice.
 static gX_I0 gfx_export_basename(const gX_I8 *path, gX_I8 *out, gX_I32 outSize) {
-    const gX_I8 *slash = strrchr((const char *)path, '/');
-    const gX_I8 *base = slash ? slash + 1 : path;
-    snprintf((char *)out, outSize, "%s", (const char *)base);
+    snprintf((char *)out, outSize, "%s",
+        (const char *)gX_Path_Basename(path));
     gX_I8 *dot = strrchr((char *)out, '.');
     if (dot) *dot = '\0';
 }
@@ -3252,7 +3252,6 @@ static gX_RendererGFX_Texture *gfx_texture_at(gX_RendererGFX *gfx, gX_I32 index)
 }
 
 //opencode: shared basename helper is defined with the scene model browser.
-static const gX_I8 *gfx_model_basename(const gX_I8 *path);
 static gX_I0 gfx_asset_browser_open(gX_RendererGFX *gfx, gX_I32 kind,
     gX_I32 targetType, gX_I32 targetIndex, gX_I32 targetSlot,
     gX_I32 targetPurpose, gX_I32 currentTexture);
@@ -3271,14 +3270,14 @@ static gX_I0 gfx_texture_combo(const gX_I8 *label, gX_RendererGFX *gfx,
     gX_I32 *selected, gX_I32 targetType, gX_I32 targetIndex,
     gX_I32 targetSlot, gX_I32 targetPurpose) {
     gX_RendererGFX_Texture *current = gfx_texture_at(gfx, *selected);
-    const gX_I8 *preview = current ? gfx_model_basename(current->wrapper.path) : "None";
+    const gX_I8 *preview = current ? gX_Path_Basename(current->wrapper.path) : "None";
     if (ImGui::BeginCombo(label, preview)) {
         if (ImGui::Selectable("None", *selected < 0)) *selected = -1;
         for (gX_U32 ti = 0; ti < gfx->textures.amount; ti++) {
             gX_RendererGFX_Texture *texture = gfx_texture_at(gfx, (gX_I32)ti);
             if (!texture) continue;
             gX_I8 name[192];
-            snprintf(name, sizeof(name), "%u: %s", ti, gfx_model_basename(texture->wrapper.path));
+            snprintf(name, sizeof(name), "%u: %s", ti, gX_Path_Basename(texture->wrapper.path));
             if (ImGui::Selectable(name, *selected == (gX_I32)ti)) *selected = (gX_I32)ti;
         }
         ImGui::EndCombo();
@@ -3819,13 +3818,6 @@ static gX_RendererGFX_Light *gfx_light_at(gX_RendererGFX *gfx, gX_I32 index) {
         || index < 0 || (gX_U32)index >= gfx->lights.amount) return 0;
     if (!gfx->lights.meta[index].USED) return 0;
     return &((gX_RendererGFX_Light *)gfx->lights.data)[index];
-}
-
-//opencode: keep the model list useful at narrow dock widths by displaying the
-//   final path component while the full path remains in the inspector.
-static const gX_I8 *gfx_model_basename(const gX_I8 *path) {
-    const gX_I8 *slash = strrchr(path, '/');
-    return slash ? slash + 1 : path;
 }
 
 //opencode: file lists are owned by raylib and released when the index refreshes.
@@ -4573,7 +4565,7 @@ static gX_I0 gfx_asset_browser_window(gX_RendererGFX *gfx) {
                     if (selected) ImGui::PushStyleColor(ImGuiCol_Button,
                         ImVec4(0.18f, 0.42f, 0.68f, 1.0f));
                     if (s_assetBrowserKind == gX_GFX_ASSET_MODELS) {
-                        if (ImGui::Button(gfx_model_basename(path), ImVec2(-FLT_MIN, 76.0f)))
+                        if (ImGui::Button(gX_Path_Basename(path), ImVec2(-FLT_MIN, 76.0f)))
                             gfx_asset_select(path);
                         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", path);
                         gX_F32 pathAvail = ImGui::GetContentRegionAvail().x;
@@ -4602,7 +4594,7 @@ static gX_I0 gfx_asset_browser_window(gX_RendererGFX *gfx) {
                         } else {
                             ImGui::Dummy(itemSize);
                         }
-                        ImGui::TextWrapped("%s", gfx_model_basename(path));
+                        ImGui::TextWrapped("%s", gX_Path_Basename(path));
                     }
                     if (selected) ImGui::PopStyleColor();
                     ImGui::PopID();
@@ -6975,7 +6967,7 @@ static gX_I0 gfx_model_list_panel(gX_RendererGFX *gfx) {
         gX_RendererGFX_Model *model = gfx_model_at(gfx, (gX_I32)mi);
         if (!model) continue;
         gX_I8 label[192];
-        snprintf(label, sizeof(label), "%u: %s%s", mi, gfx_model_basename(model->path),
+        snprintf(label, sizeof(label), "%u: %s%s", mi, gX_Path_Basename(model->path),
             model->loaded ? "" : " [loading]");
         if (ImGui::Selectable(label, (gX_I32)mi == s_selModel)) {
             s_selModel = (gX_I32)mi;
@@ -7048,7 +7040,7 @@ static gX_I0 gfx_model_surface_panel(gX_RendererGFX *gfx)
 {
     GfxModelSurfacePanelContext context = {
         &s_planarFitModel, &s_planarFitRatio, &s_selModel,
-        gfx_model_at, gfx_model_basename, gfx_model_generate_reflection_plane,
+        gfx_model_at, gX_Path_Basename, gfx_model_generate_reflection_plane,
         gfx_model_make_planar_mirror, gfx_model_reflection_mode,
         gfx_model_reflection_mode_set, gfx_model_reflection_normal_flip,
         gfx_model_reflection_plane_follow_set, gfx_model_reflection_warnings,
@@ -7080,14 +7072,14 @@ static gX_I0 gfx_model_overrides_panel(gX_RendererGFX *gfx,
 //ai: GX-I194 — adapt the split postprocess panel to the editor's services.
 static gX_I0 gfx_pp_panel(gX_RendererPostProcess *pp)
 {
-    gfx_editor_pp_panel(pp, gfx_color_edit, gfx_model_basename);
+    gfx_editor_pp_panel(pp, gfx_color_edit, gX_Path_Basename);
 }
 
 //ai: GX-I194 — adapt the split model text/detail panel to the editor services.
 static gX_I0 gfx_model_text_panel(gX_RendererGFX *gfx, gX_RendererGFX_Model *model)
 {
     gfx_editor_model_text_panel(gfx, model, gfx_color_edit,
-        gfx_model_basename, gfx_model_inject_detail_texture);
+        gX_Path_Basename, gfx_model_inject_detail_texture);
 }
 
 //ai: GX-I194 — adapt the split material section to the editor's services.
@@ -7112,7 +7104,7 @@ static gX_I0 gfx_model_inspector_panel(gX_RendererGFX *gfx)
     GfxModelInspectorPanelContext context = {
         &s_selModel, &s_selLight, s_modelRevertModel, s_modelRevertValid,
         s_modelRevertParams, s_modelRevertUseTextures,
-        gfx_model_at, gfx_model_basename, gfx_item_rect4,
+        gfx_model_at, gX_Path_Basename, gfx_item_rect4,
         gfx_model_reflection_plane_offset,
         gfx_model_generate_reflection_plane, gfx_camera_frame_model,
         gfx_camera_inspection_view, gfx_model_reset_defaults,
@@ -7332,7 +7324,7 @@ static gX_I0 gfx_scene_audit_context(GfxSceneAuditContext *context)
     context->LightAt = gfx_light_at;
     context->DecalAt = gfx_decal_at;
     context->EmitterAt = gfx_emitter_at;
-    context->Basename = gfx_model_basename;
+    context->Basename = gX_Path_Basename;
     context->CameraCount = s_cameraCount;
     context->CameraPosition = gfx_scene_audit_camera_position;
 }
@@ -8230,7 +8222,7 @@ static gX_I0 gfx_sky_panel(gX_RendererGFX *gfx) {
         gfx->state.ENABLE_SKYBOX = 0;
     }
     ImGui::TextDisabled("cubemap: %s", gfx->sky.skyboxPath[0]
-        ? gfx_model_basename(gfx->sky.skyboxPath) : "none");
+        ? gX_Path_Basename(gfx->sky.skyboxPath) : "none");
 }
 
 static gX_I0 gfx_skylab_panel(gX_RendererGFX *gfx) {
@@ -8743,7 +8735,7 @@ static gX_I0 gfx_scene_quick_controls(gX_RendererGFX *Gfx) {
     gX_RendererGFX_Light *Light = gfx_light_at(Gfx, s_selLight);
     if (Model) {
         ImGui::SeparatorText("Quick model edit");
-        ImGui::TextDisabled("%d: %s", s_selModel, gfx_model_basename(Model->path));
+        ImGui::TextDisabled("%d: %s", s_selModel, gX_Path_Basename(Model->path));
         ImGui::DragFloat3("position", (float *)&Model->params.pos, 0.05f);
         if (ImGui::Button("Reset position"))
             Model->params.pos = (gX_F32v3){0.0f, 0.0f, 0.0f};
@@ -9009,7 +9001,7 @@ static gX_I0 gfx_raymarch_panel(gX_RendererRaymarch *rm)
 {
     return gfx_editor_raymarch_panel(rm, gfx_state() != 0,
         gfx_color_edit, gfx_text_disabled_wrapped,
-        gfx_raymarch_browse_texture, gfx_model_basename);
+        gfx_raymarch_browse_texture, gX_Path_Basename);
 }
 
 //ai: postprocess chain editor — the module presented by --pp (and usable as a
@@ -9186,7 +9178,7 @@ static gX_I0 gfx_scene_prefabs_panel(gX_RendererGFX *gfx)
         s_prefabStatus, &s_prefabStatusOK,
         &s_taggedModels, &s_taggedLights, &s_taggedDecals, &s_taggedEmitters,
         &s_selModel, &s_selLight, &s_selDecal, &s_selEmitter,
-        gfx_model_basename, gfx_prefab_capture, gfx_prefab_list_refresh,
+        gX_Path_Basename, gfx_prefab_capture, gfx_prefab_list_refresh,
         gfx_prefab_place, gfx_prefab_status
     };
     gfx_editor_scene_prefabs_panel(gfx, &context);
@@ -9316,7 +9308,7 @@ static gX_I0 gfx_editor_selection_panel(gX_RendererGFX *gfx) {
     gX_Tools_ImGui_GradientAccent(IM_COL32(74, 48, 98, 255),
         IM_COL32(224, 170, 82, 255), 2.0f);
     if (model) {
-        ImGui::Text("%d: %s", s_selModel, gfx_model_basename(model->path));
+        ImGui::Text("%d: %s", s_selModel, gX_Path_Basename(model->path));
         ImGui::TextDisabled("model");
     } else if (light) {
         ImGui::Text("%d: %s", s_selLight, gfx_light_type_name(light->type));
@@ -9409,7 +9401,7 @@ static gX_I0 gfx_lab_render_draw(gX_RendererGFX *gfx)
 {
     gfx_editor_render_lab(gfx, s_normalTexturePath,
         (gX_I32)sizeof(s_normalTexturePath), gfx_color_edit,
-        gfx_render_browse_detail, gfx_model_basename,
+        gfx_render_browse_detail, gX_Path_Basename,
         gfx_preset_file_exists);
 }
 

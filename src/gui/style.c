@@ -37,6 +37,7 @@
 #include "canvas.h"
 #include "../common/marshal/json.h"
 #include "../common/log.h"
+#include "../common/platform.h"
 #include "../common/utils.h"
 #include "../common/macros.h"
 #include <math.h>
@@ -326,9 +327,7 @@ static gX_I64 gX_GUI_Style_GetMtime(const gX_I8 *path) {
 }
 
 static gX_U64 gX_GUI_Style_NowMs(gX_I0) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (gX_U64)ts.tv_sec * 1000 + (gX_U64)(ts.tv_nsec / 1000000);
+    return gX_Platform_MonotonicMs();
 }
 
 static gX_I0 gX_GUI_Style_AssertContrast(gX_I0);

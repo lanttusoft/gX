@@ -389,7 +389,7 @@ class RhiBoundaryContract(unittest.TestCase):
         for token in ("GX_GL_MESSAGE_RING", "GX_GL_MESSAGE_EXPORT",
                       "gX_RHI_Debug_MessageRecord",
                       "gX_RHI_Debug_MessageExport",
-                      "gX_Debug_JsonEscape", "RHI_MESSAGE export=%s"):
+                      "gX_JSON_EscapeFile", "RHI_MESSAGE export=%s"):
             self.assertIn(token, RHI_DEBUG)
         self.assertIn("gX_RHI_Debug_MessageInit", MAIN_LOAD)
         self.assertIn("gX_RHI_Debug_MessageShutdown", MAIN_UNLOAD)

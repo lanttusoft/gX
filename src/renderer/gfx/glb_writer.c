@@ -42,6 +42,7 @@
 #include "../gfx.h"
 #include "model.h"
 #include "../../common/log.h"
+#include "../../common/path.h"
 #include "../../wrappers/file.h"
 
 #define GX_GLBW_MAX_IMAGES 8
@@ -196,11 +197,6 @@ static gX_F32 glbw_clamp01(gX_F32 value) {
     return value;
 }
 
-static const gX_I8 *glbw_basename(const gX_I8 *path) {
-    const gX_I8 *slash = strrchr((const char *)path, '/');
-    return slash ? slash + 1 : path;
-}
-
 //opencode: find-or-load an override map (resource subpath) as an embedded
 //   image; dedupes by path and caps the per-model image count.
 static gX_I32 glbw_image_find_or_add(gX_GLBW_Image *images, gX_I32 *count,
@@ -231,7 +227,7 @@ static gX_I32 glbw_image_find_or_add(gX_GLBW_Image *images, gX_I32 *count,
     memset(image, 0, sizeof(*image));
     snprintf((char *)image->path, sizeof(image->path), "%s",
         (const char *)source);
-    const gX_I8 *dot = strrchr((const char *)glbw_basename(source), '.');
+    const gX_I8 *dot = gX_Path_Extension(source);
     gX_I1 jpeg = dot && (strcasecmp((const char *)dot, ".jpg") == 0
         || strcasecmp((const char *)dot, ".jpeg") == 0);
     snprintf((char *)image->mime, sizeof(image->mime), "%s",
@@ -473,7 +469,7 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
     for (gX_I32 i = 0; i < count; i++) {
         glbw_sb_putf(&json, "%s{\"mesh\":%d,\"name\":", i ? "," : "", i);
         glbw_sb_put_json_string(&json,
-            glbw_basename((const gX_I8 *)model->path));
+            gX_Path_Basename((const gX_I8 *)model->path));
         glbw_sb_puts(&json, "}");
     }
     glbw_sb_puts(&json, "],\"meshes\":[");
@@ -514,7 +510,7 @@ gX_I1 gX_RendererGFX_GLB_WriteModel(const gX_RendererGFX_Model *model,
             ? glbw_clamp01(model->params.blendOpacity) : 1.0f;
         glbw_sb_putf(&json, "%s{\"name\":", i ? "," : "");
         glbw_sb_put_json_string(&json,
-            glbw_basename((const gX_I8 *)model->path));
+            gX_Path_Basename((const gX_I8 *)model->path));
         glbw_sb_putf(&json,
             ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.6f,%.6f,"
             "%.6f,%.6f],\"metallicFactor\":%.6f,\"roughnessFactor\":%.6f",

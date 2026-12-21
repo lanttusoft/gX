@@ -57,6 +57,62 @@ static struct {
 } s_path;
 static pthread_mutex_t s_overrideMutex = PTHREAD_MUTEX_INITIALIZER;
 
+//[ai: idea=GX-I189, reason="shared path helpers used by logging, tools, loaders and core"]
+const gX_I8 *gX_Path_Basename(const gX_I8 *path)
+{
+    const gX_I8 *base = path;
+    if (!path) return (const gX_I8 *)"";
+    for (gX_I32 i = 0; path[i]; i++) {
+        if (path[i] == '/' || path[i] == '\\') base = &path[i + 1];
+    }
+    return base;
+}
+
+const gX_I8 *gX_Path_Extension(const gX_I8 *path)
+{
+    const gX_I8 *base;
+    const gX_I8 *extension = NULL;
+    if (!path) return NULL;
+    base = gX_Path_Basename(path);
+    for (const gX_I8 *cursor = base; *cursor; cursor++) {
+        if (*cursor == '.') extension = cursor;
+    }
+    return extension;
+}
+
+gX_I1 gX_Path_WithinRoot(const gX_I8 *candidate, const gX_I8 *root)
+{
+    size_t rootLength;
+    if (!candidate || !candidate[0] || !root || !root[0]) return 0;
+    rootLength = strlen((const char *)root);
+    if (rootLength > 1 && root[rootLength - 1] == '/') rootLength--;
+    if (rootLength == 0) return 0;
+    if (strncmp((const char *)candidate, (const char *)root, rootLength) != 0)
+        return 0;
+    return candidate[rootLength] == 0 || candidate[rootLength] == '/'
+        ? 1 : 0;
+}
+
+gX_I1 gX_Path_Join(gX_I8 *out, gX_U32 capacity, const gX_I8 *dir,
+    const gX_I8 *name)
+{
+    gX_I32 written;
+    size_t dirLength;
+    if (!out || capacity < 2 || !dir || !name) return 0;
+    if (!dir[0]) {
+        written = snprintf((char *)out, capacity, "%s", (const char *)name);
+        return written >= 0 && (gX_U32)written < capacity ? 1 : 0;
+    }
+    dirLength = strlen((const char *)dir);
+    if (dir[dirLength - 1] == '/' || dir[dirLength - 1] == '\\')
+        written = snprintf((char *)out, capacity, "%s%s", (const char *)dir,
+            (const char *)name);
+    else
+        written = snprintf((char *)out, capacity, "%s/%s", (const char *)dir,
+            (const char *)name);
+    return written >= 0 && (gX_U32)written < capacity ? 1 : 0;
+}
+
 gX_I0 gX_Path_Init(gX_I0)
 {
     if (s_path.initialized) return;
@@ -155,17 +211,6 @@ static gX_I1 path_has_traversal(const gX_I8 *subpath)
     return 0;
 }
 
-static gX_I1 path_within_root(const gX_I8 *candidate, const gX_I8 *root)
-{
-    if (!candidate || !root || !root[0]) return 0;
-    size_t rootLength = strlen((const char *)root);
-    if (rootLength == 0) return 0;
-    if (rootLength > 1 && root[rootLength - 1] == '/') rootLength--;
-    if (strncmp((const char *)candidate, (const char *)root, rootLength) != 0)
-        return 0;
-    return candidate[rootLength] == 0 || candidate[rootLength] == '/';
-}
-
 gX_I0 gX_Path_SetOverrideDir(const gX_I8 *dir)
 {
     if (!dir || !dir[0]) {
@@ -231,7 +276,7 @@ gX_I32 gX_Path_ResolveOverride(const gX_I8 *type, const gX_I8 *subpath,
                 gX_I8 real[PATH_MAX];
                 if (gX_Platform_RealPath(candidate, real, sizeof(real)) != 0)
                     return -1;
-                if (!path_within_root(real, root)) {
+                if (!gX_Path_WithinRoot(real, root)) {
                     gX_TraceLog(gX_LOG_WARNING,
                         "PATH: refused asset escape '%s'", subpath);
                     return -1;
@@ -249,7 +294,7 @@ gX_I32 gX_Path_ResolveOverride(const gX_I8 *type, const gX_I8 *subpath,
             gX_I8 real[PATH_MAX];
             if (gX_Platform_RealPath(candidate, real, sizeof(real)) != 0)
                 return -1;
-            if (!path_within_root(real, root)) {
+            if (!gX_Path_WithinRoot(real, root)) {
                 gX_TraceLog(gX_LOG_WARNING,
                     "PATH: refused asset escape '%s'", subpath);
                 return -1;

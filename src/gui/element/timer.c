@@ -35,6 +35,7 @@
 
 #include "../../common/log.h"
 #include "../../common/macros.h"
+#include "../../common/platform.h"
 #include "../../main.h"
 
 inline gX_I0 gX_GUI_Element_Timer_Init(gX_GUI_Element_Timer *timer) {
@@ -56,9 +57,7 @@ static gX_I0 gX_GUI_Element_Timer_Update(gX_GUI_Element_Timer *timer) {
     //   monotonic wall delta so repeating timers still advance.
     {
         static gX_F64 prevWall = 0.0;
-        struct timespec now;
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        gX_F64 wall = (gX_F64)now.tv_sec + (gX_F64)now.tv_nsec / 1e9;
+        gX_F64 wall = gX_Platform_MonotonicSeconds();
         gX_F32 dt = (gX_F32)gX_FrameTime_Get();
         if (dt <= 0.0f && prevWall > 0.0) dt = (gX_F32)(wall - prevWall);
         prevWall = wall;

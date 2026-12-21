@@ -57,6 +57,7 @@
 #include "../../common/utils.h"
 #include "../../common/utils/shader.h"
 #include "../../common/schema.h"
+#include "../../common/path.h"
 #include "../../common/marshal/schema_json.h"
 #include "../../gxmath/matrix.h"
 #include "../../common/utils/billboard.h" //opencode: 3D text billboard
@@ -3404,12 +3405,11 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                 if (maindata.frameCount >= 60 && maindata.frameCount <= 62
                     && sourceBones > 0) {
                     const char *trace = getenv("GX_SKIN_TRACE");
-                    const char *name = strrchr((const char *)model->path, '/');
+                    const char *name = (const char *)gX_Path_Basename(model->path);
                     if (trace && trace[0] && trace[0] != '0') {
                         gX_TraceLog(gX_LOG_INFO,
                             "GX_SKIN_TRACE: pass=depth model=%s bones=%d uploaded=%d cap=%d",
-                            name ? name + 1 : (const char *)model->path,
-                            sourceBones, boneCount, uploadCap);
+                            name, sourceBones, boneCount, uploadCap);
                     }
                 }
                 if (boneCount > 0 && model->model.boneMatrices)
