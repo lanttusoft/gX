@@ -36,6 +36,10 @@ remain authoritative, and ask/review when a change needs human judgment.
 - **Get stage advice:** `make verify-advice STAGE=commit BASE=<ref>` prints the
   recommended verification ladder step, selected gates, commands and cautions
   from the current diff (report-only; modeled on `lean-bump-advice`).
+- **Look up paired updates:** `make change-impact PATHS=src/renderer/gfx/schema.c`
+  (or `BASE=origin/main`) prints advisory producer/generated-output,
+  focused-test, gate/capability/profile and paired-update metadata from
+  `change_impact.toml`; it never runs commands or replaces the gate planner.
 - `make check-changed` runs the full `check-cpu` lane before planning and is
   developer-only partial evidence; use `plan-changed` before paying that cost.
 - **Verification ladder:** plan/preview → `./build.sh` +

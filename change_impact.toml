@@ -1,0 +1,98 @@
+# gX advisory change-impact index (GX-I270 slice E)
+#
+# Pilot paired-update metadata for a few high-traffic artifacts. This file is
+# advisory only: gates.toml, plans.toml and the conservative changed-gate
+# planner remain authoritative, and nothing here runs commands, rewrites
+# generated outputs or edits reviewed baselines automatically.
+
+schema_version = 1
+
+# [ai: idea=GX-I270] pilot: shader inventory, one renderer schema, one tooling gate.
+[impact.shader-inventory]
+purpose = "Shader sources, inventory generator/check and generated shader inventory"
+tool = "shader-inventory"
+paths = [
+  "resources/shader/**",
+  "scripts/gen_shader_inventory.py",
+  "scripts/shader_inventory_check.py",
+  "scripts/test_shader_inventory.py",
+  "docs/gfx_shader_inventory.md",
+]
+producer = "scripts/gen_shader_inventory.py"
+regen = "python3 scripts/gen_shader_inventory.py --write"
+outputs = ["docs/gfx_shader_inventory.md"]
+checks = [
+  "python3 scripts/gen_shader_inventory.py --check",
+  "make shader-inventory-check",
+]
+tests = [
+  "scripts/test_shader_inventory.py",
+  "scripts/test_compute_shader_check.py",
+]
+gates = ["shader-inventory"]
+
+[[impact.shader-inventory.paired]]
+paths = ["resources/shader/**"]
+requires = ["license/provenance.json"]
+commands = ["make provenance-check"]
+note = "new or changed shader resources still need a matching provenance entry; compute shader changes also need make compute-shader-check"
+
+[impact.renderer-schema]
+purpose = "Renderer gfx scene schema tables, persisted preset keys and defaults"
+paths = [
+  "src/renderer/gfx/schema.c",
+  "src/renderer/gfx/schema.h",
+]
+checks = [
+  "python3 -m unittest discover -s scripts -p test_material_schema_contract.py",
+  "python3 scripts/gfx_feature_editor_map.py --check",
+  "make gfx-preset-external-check",
+]
+tests = [
+  "scripts/test_material_schema_contract.py",
+  "scripts/test_gfx_preset_external_check.py",
+  "scripts/test_gfx_preset_overwrite_contract.py",
+  "scripts/test_gfx_feature_editor_map.py",
+]
+gates = ["gfx-preset-external", "preset-overwrite", "gfx-feature-editor-map"]
+
+[[impact.renderer-schema.paired]]
+paths = ["src/renderer/gfx/schema.c", "src/renderer/gfx/schema.h"]
+requires = ["docs/presets.md", "docs/gfx_feature_editor_map.md"]
+commands = [
+  "python3 scripts/gfx_feature_editor_map.py --check",
+  "make gfx-preset-overwrite-check",
+]
+note = "persisted keys/defaults need matching preset docs; update the feature-to-editor map deliberately when schema keys or feature correspondence change"
+
+[impact.tool-registry]
+purpose = "Curated tool registry (tools.toml) and generated searchable tools index"
+tool = "tool-index"
+paths = [
+  "tools.toml",
+  "scripts/tool_index.py",
+  "scripts/test_tool_index.py",
+  "docs/tools.md",
+  "gates.toml",
+]
+producer = "scripts/tool_index.py"
+regen = "python3 scripts/tool_index.py --write"
+outputs = ["docs/tools.md"]
+checks = [
+  "python3 scripts/tool_index.py --check",
+  "make tools-check",
+]
+tests = ["scripts/test_tool_index.py"]
+gates = ["tools-check"]
+
+[[impact.tool-registry.paired]]
+paths = ["gates.toml"]
+requires = ["tools.toml", "docs/tools.md"]
+commands = ["make tools-check"]
+note = "new or changed gate scripts should be registered in tools.toml; --strict reports unregistered scripts"
+
+[[impact.tool-registry.paired]]
+paths = ["tools.toml"]
+requires = ["docs/tools.md"]
+commands = ["python3 scripts/tool_index.py --write"]
+note = "regenerate docs/tools.md and run tools-check after registry metadata changes"

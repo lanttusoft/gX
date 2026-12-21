@@ -58,6 +58,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I071"]
 
+[tool.change-impact]
+path = "scripts/change_impact.py"
+purpose = "Validate change_impact.toml and advise paired updates for changed paths"
+kind = "analysis"
+gate = ""
+docs = ["docs/change_impact_index.md", "docs/check_pipeline.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I270"]
+
 [tool.gate-manifest]
 path = "scripts/gates.py"
 purpose = "List, plan, run and explain gates from gates.toml"

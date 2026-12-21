@@ -419,6 +419,15 @@ env-preview:
 verify-advice:
 	@python3 scripts/verify_advice.py --stage "$${STAGE:-commit}" --tier "$${TIER:-quick}" --base "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked) $(if $(filter 1,$(ADVICE_JSON)),--json,)
 
+# [ai: idea=GX-I270] advisory change-impact lookup (no build/gates/files).
+change-impact:
+	@python3 scripts/change_impact.py $(if $(PATHS),--files "$(PATHS)",--base "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked)) $(if $(filter 1,$(IMPACT_JSON)),--json,)
+
+change-impact-check:
+	@echo "== [gX CI] change-impact index =="
+	python3 -m unittest discover -s scripts -p test_change_impact.py
+	python3 scripts/change_impact.py --check
+
 check-fast: all
 	#ai: GX-I252 — fail closed on stale shader inventory before the fast lane.
 	python3 scripts/gen_shader_inventory.py --check

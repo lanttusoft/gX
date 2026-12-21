@@ -47,6 +47,28 @@ It never builds, runs gates, edits files/caps/baselines/receipts. The output is
 guidance, not PASS evidence; follow it with `plan-changed`/`env-preview`,
 focused gates, `check-fast`, `check` or `check-all` as advised.
 
+<!-- [ai: idea=GX-I270] advisory change-impact index pilot. -->
+## Change-impact index (advisory)
+
+```bash
+make change-impact PATHS=src/renderer/gfx/schema.c
+IMPACT_JSON=1 make change-impact PATHS=resources/shader/gfx_ssr.frag
+make change-impact BASE=origin/main
+make change-impact-check
+```
+
+`scripts/change_impact.py` looks up changed paths in `change_impact.toml` and
+prints matched impact entries: matched paths, producer, deliberate regeneration
+command, generated outputs, focused tests, curated gates, gate-required
+capabilities, build profiles/profile capabilities derived from
+`profiles.toml`, and triggered paired-update obligations. It is an advisory
+pilot covering shader inventory, renderer `gfx` schema and tool registry; it
+never builds, runs gates or commands, edits files, rewrites baselines or
+changes selections. `gates.py plan` and `gates.toml` remain authoritative.
+`change-impact-check` runs the display-free tests and the generated-doc drift
+check; the generated change-impact-index document is
+[`docs/change_impact_index.md`](change_impact_index.md).
+
 ## Result states
 
 | State | Meaning |

@@ -10,6 +10,7 @@ and inputs stay in `gates.toml`.
 | `audit-summary` | runner | Run the curated gate set and report one pass/skip/block table | `scripts/audit_summary.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
 | `balanced-reflection` | gate | Check opt-in balanced reflection mixing against the legacy default | `scripts/balanced_reflection_check.py` | - | ad-hoc | renderer | [reflection_pack.md](reflection_pack.md) | GX-I169 |
 | `certify` | evidence | Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts | `scripts/certify.py` | certify-check | experimental | tooling | [certification.md](certification.md) | GX-I071 |
+| `change-impact` | analysis | Validate change_impact.toml and advise paired updates for changed paths | `scripts/change_impact.py` | - | experimental | tooling | [change_impact_index.md](change_impact_index.md), [check_pipeline.md](check_pipeline.md) | GX-I270 |
 | `comment-audit` | gate | Parse comment attribution tags, classify unmarked/body comments and gate private material | `scripts/comment_audit.py` | comment-audit | experimental | tooling | [comment_attribution.md](comment_attribution.md) | GX-I121 |
 | `compute-shader` | gate | Pin compute shader versions/workgroups/bindings, C dispatch/fallback and offline compile | `scripts/compute_shader_check.py` | compute-shader | experimental | renderer | [compute_shaders.md](compute_shaders.md) | GX-I121 |
 | `disk-report` | analysis | Report scratch, build, shader-cache and rescue usage against budgets without deleting | `scripts/disk_report.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
@@ -42,4 +43,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 34 tools.
+Total: 35 tools.

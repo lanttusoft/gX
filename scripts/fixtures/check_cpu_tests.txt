@@ -114,3 +114,4 @@ python3 -m unittest discover -s scripts -p test_compiler_feature_check.py
 python3 -m unittest discover -s scripts -p test_friction_preview.py
 python3 -m unittest discover -s scripts -p test_verification_integrity.py
 python3 -m unittest discover -s scripts -p test_verify_advice.py
+python3 -m unittest discover -s scripts -p test_change_impact.py

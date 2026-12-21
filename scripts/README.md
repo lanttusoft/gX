@@ -25,6 +25,9 @@ ever reorganized:
 - `gates.py` — gate manifest/plan/run CLI.
 - `env_preview.py` — build-free local capability/gate-prerequisite preview
   (`make env-preview`; report-only, no installs).
+- `change_impact.py` — advisory change-impact lookup from `change_impact.toml`
+  (producer/generated output, focused tests, gates/capabilities/profiles and
+  paired updates; report-only, `make change-impact`).
 - `unit_result.py` — strict native `--test-only` real-suite validator
   (rejects the Release stub; used by Make recipes and evidence wrappers).
 - `smoke_run.py` — bounded scene-smoke runner that retains failure logs under

@@ -60,6 +60,9 @@ Start here:
   artifacts.
 - [Tool registry](tools.md) — generated purpose/owner/gate/docs index for
   scripts and engine tools, with `tools-check` drift and reference validation.
+- [Change-impact index](change_impact_index.md) — generated advisory pilot for
+  producer/generated-output links, focused tests, gates/capabilities/profiles
+  and paired updates (`change-impact-check`; gates stay authoritative).
 - [Scripts index](../scripts/README.md) — stable entry points and the future
   `src/`-mirrored layout for the flat script tree.
 - [Publish readiness](publish_readiness.md) — the release operations contract:
