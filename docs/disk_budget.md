@@ -84,6 +84,13 @@ about 94 MiB of historical evidence and was not deleted. `build/` remained
 about 1.6 GiB and the shader cache about 29 MiB; both are report-only until a
 cleanup policy is agreed.
 
+<!-- [ai: idea=GX-I270] per-run native unit logs clean up on success and retain on failure. -->
+Native unit-test recipes (`check-cpu`, `check-fast` and texture-registry) now
+create per-run `gx_test_only_*` mktemp logs under scratch and remove them on
+success; a failure retains its log and prints the path. A fresh passing run
+therefore does not reuse or leave the shared `gx_test_only.log` name; the
+kernel wrapper log remains separate.
+
 ## Safety
 
 - No automatic deletion of old evidence, build trees or shader caches.

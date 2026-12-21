@@ -148,6 +148,12 @@ class VerificationIntegrityTests(unittest.TestCase):
             text = (ROOT / "scripts" / name).read_text()
             self.assertIn("import unit_result", text, name)
             self.assertIn("unit_result.validate", text, name)
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertGreaterEqual(makefile.count("mktemp"), 3)
+        self.assertIn("gx_test_only_XXXXXX.log", makefile)
+        self.assertIn("gx_test_only_fast_XXXXXX.log", makefile)
+        self.assertIn("gx_test_only_texture_XXXXXX.log", makefile)
+        self.assertIn("UNIT_RESULT: log retained at $$log", makefile)
         pipeline = (ROOT / "docs/check_pipeline.md").read_text()
         for token in ("Result states", "SKIP", "no-op", "unit_result.py",
                       "smoke_run.py"):

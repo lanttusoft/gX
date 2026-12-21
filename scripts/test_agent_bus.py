@@ -8,6 +8,7 @@
 
 import concurrent.futures
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -100,6 +101,74 @@ class AgentBusTests(unittest.TestCase):
         _, messages = agent_bus.read_state(self.root)
         self.assertEqual(len(messages), 1)
         self.assertEqual(messages[0]["id"], "ok")
+
+    def test_read_only_commands_do_not_create_missing_root(self):
+        script = str(Path(__file__).with_name("agent_bus.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "new-bus"
+            for command in (["list", "--json"],
+                            ["check", "--path", "src/x.c"]):
+                result = subprocess.run([
+                    sys.executable, script, "--root", str(missing), *command
+                ], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(missing.exists(), command)
+            listing = subprocess.run([
+                sys.executable, script, "--root", str(missing), "list", "--json"
+            ], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=60)
+            data = json.loads(listing.stdout)
+            self.assertEqual(data["claims"], [])
+            self.assertEqual(data["messages"], [])
+            self.assertFalse(missing.exists())
+
+    def test_mutating_commands_require_explicit_stable_session(self):
+        script = str(Path(__file__).with_name("agent_bus.py"))
+        environment = {
+            key: value for key, value in os.environ.items()
+            if key not in ("GX_AGENT_SESSION", "OPENCODE_SESSION_ID")
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "new-bus"
+            for command in (["post", "--intent", "hello"],
+                            ["claim", "--path", "src/x.c"],
+                            ["release", "--all"]):
+                result = subprocess.run([
+                    sys.executable, script, "--root", str(root), *command
+                ], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    timeout=60, env=environment)
+                self.assertEqual(result.returncode, 2, command)
+                self.assertIn("explicit stable session identity",
+                              result.stderr)
+                self.assertFalse(root.exists())
+            claimed = subprocess.run([
+                sys.executable, script, "--root", str(root), "--session",
+                "stable-test", "claim", "--path", "src/x.c"
+            ], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=60, env=environment)
+            self.assertEqual(claimed.returncode, 0, claimed.stderr)
+            released = subprocess.run([
+                sys.executable, script, "--root", str(root), "--session",
+                "stable-test", "release", "--all"
+            ], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=60, env=environment)
+            self.assertEqual(released.returncode, 0, released.stderr)
+            self.assertIn("released 1 claim(s)", released.stdout)
+            claims, _ = agent_bus.read_state(root)
+            self.assertEqual(claims["claims"], [])
+
+    def test_prune_missing_root_is_read_only_noop(self):
+        script = str(Path(__file__).with_name("agent_bus.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "new-bus"
+            result = subprocess.run([
+                sys.executable, script, "--root", str(missing), "prune"
+            ], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("pruned 0 expired claim(s)", result.stdout)
+            self.assertFalse(missing.exists())
 
 
 if __name__ == "__main__":

@@ -125,10 +125,11 @@ check-cpu: all
 	python3 scripts/test_ssr_boundary_footprint.py
 	@echo "== [gX CI] unit tests =="
 # [ai: idea=GX-I270] reject the Release stub and require the real-suite marker.
-	@status=0; log=$${GX_SCRATCH:-/tmp/opencode}/gx_test_only.log; \
+	@status=0; mkdir -p "$${GX_SCRATCH:-/tmp/opencode}"; \
+	  log=$$(mktemp "$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_XXXXXX.log") || exit 1; \
 	  ./build/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
 	  cat "$$log"; \
-	  python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "native unit tests"
+	  if python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "native unit tests"; then rm -f "$$log"; else echo "UNIT_RESULT: log retained at $$log"; exit 1; fi
 	#ai: public CLI contract — help succeeds, typos fail closed, first-run documented.
 	python3 scripts/cli_contract_check.py
 	#ai: native allocation rollback and bounded file-backed JSON admission controls.
@@ -632,10 +633,11 @@ check-fast: all
 	@echo "== [gX fast] unit tests =="
 #ai: H1 — require the process exit and a real-suite witness; the shared
 #   validator rejects the Release stub instead of trusting the summary alone.
-	@status=0; log=$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_fast.log; \
+	@status=0; mkdir -p "$${GX_SCRATCH:-/tmp/opencode}"; \
+	  log=$$(mktemp "$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_fast_XXXXXX.log") || exit 1; \
 	  ./build/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
 	  cat "$$log"; \
-	  python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "native unit tests (fast)"
+	  if python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "native unit tests (fast)"; then rm -f "$$log"; else echo "UNIT_RESULT: log retained at $$log"; exit 1; fi
 	@echo "== [gX fast] CLI contract =="
 	python3 scripts/cli_contract_check.py
 	#ai: GX-I116 K2 — forced backend failure must exit before commit/persistence.
@@ -1210,10 +1212,11 @@ reflection-independence-check: all
 texture-registry-check: all
 	@echo "== [gX CI] texture registry =="
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
-	@status=0; log=$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_texture.log; \
+	@status=0; mkdir -p "$${GX_SCRATCH:-/tmp/opencode}"; \
+	  log=$$(mktemp "$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_texture_XXXXXX.log") || exit 1; \
 	  ./build/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
 	  cat "$$log"; \
-	  python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "texture-registry unit tests"
+	  if python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "texture-registry unit tests"; then rm -f "$$log"; else echo "UNIT_RESULT: log retained at $$log"; exit 1; fi
 
 #ai: GX-I104 — cubemap sees a cube behind the camera; SSR cannot.
 .PHONY: offscreen-reflection-check

@@ -146,6 +146,11 @@ def scopes_overlap(left, right):
     return scope_matches(left, right) or scope_matches(right, left)
 
 
+def effective_session(session):
+    return (session or os.environ.get("GX_AGENT_SESSION")
+            or os.environ.get("OPENCODE_SESSION_ID"))
+
+
 def current_identity(cwd, session, worktree, branch):
     root = Path(cwd).resolve()
     try:
@@ -155,9 +160,7 @@ def current_identity(cwd, session, worktree, branch):
         top = root
         branch_name = "unknown"
     return {
-        "session": session or os.environ.get("GX_AGENT_SESSION")
-            or os.environ.get("OPENCODE_SESSION_ID")
-            or f"unknown-{os.getpid()}",
+        "session": effective_session(session) or f"unknown-{os.getpid()}",
         "worktree": str(Path(worktree).expanduser().resolve()) if worktree
             else str(top),
         "branch": branch or branch_name,
@@ -334,7 +337,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         cwd = Path(args.cwd).resolve()
-        root = prepare_root(args.root or default_root(cwd))
+        root = Path(args.root or default_root(cwd)).expanduser().resolve()
+        if args.command in ("post", "claim", "release"):
+            if not effective_session(args.session):
+                raise RuntimeError(
+                    "explicit stable session identity required for mutating "
+                    "bus commands: pass --session ID or set "
+                    "GX_AGENT_SESSION / OPENCODE_SESSION_ID")
+            root = prepare_root(root)
+        elif args.command == "prune":
+            if not root.exists():
+                print("pruned 0 expired claim(s)")
+                return 0
+            root = prepare_root(root)
         identity = current_identity(cwd, args.session, args.worktree,
             args.branch)
         if args.command == "post":

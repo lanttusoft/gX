@@ -56,10 +56,16 @@ python3 scripts/agent_bus.py prune
 python3 scripts/agent_bus.py list --json
 ```
 
-The `--session` value defaults to `GX_AGENT_SESSION`,
-`OPENCODE_SESSION_ID`, or `unknown-<pid>`. The worktree and branch default to
-the current Git checkout; `--worktree` and `--branch` override them.
-`GX_AGENT_BUS` selects a non-default bus root.
+<!-- [ai: idea=GX-I270] explicit session identity for mutating bus calls; read-only calls do not create state. -->
+The `--session` value resolves `--session`, `GX_AGENT_SESSION`, then
+`OPENCODE_SESSION_ID`. Mutating `post`, `claim` and `release` commands require
+one of those explicit identities (otherwise they exit 2 before creating the
+bus root) so separate CLI calls cannot strand claims under a per-process
+`unknown-<pid>`. `list` and `check` are read-only and do not create a missing
+bus root or lock; `prune` on a missing root prints
+`pruned 0 expired claim(s)` without creating it. The worktree and branch
+default to the current Git checkout; `--worktree` and `--branch` override
+them. `GX_AGENT_BUS` selects a non-default bus root.
 
 Claims support exact paths and subtree globs ending in `/**`. Two claims
 overlap when they cover the same path. A conflicting `claim` exits 1 and
