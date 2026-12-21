@@ -79,6 +79,7 @@ Rationale: the author's demand was a gX shell for demo/art tours and
 internal test/audit drivers, and the removal left the integration seams in
 place (markup onclick, SCRIPTING log module, virtual-input merge point).
 
+<!-- [ai: idea=GX-I269] clarify surviving gX shims and demo scene paths. -->
 ## Port checklist
 
 Code-first path (architecture matches — see "Feature-first" above for when
@@ -86,7 +87,10 @@ to take the feature-first path instead):
 
 1. Copy the file(s) from gameX.
 2. Fix includes (gX has no `src/external/glad.h` — the RHI uses raylib's
-   bundled glad; gX has no `game/`, `scene/battle.h`, `ui/imgui`, etc).
+   bundled glad; no `ui/imgui` tree — the editor/ImGui runtime lives under
+   `src/tools/`). `src/game/` is only the minimal gamedata/ephemeris shim and
+   `src/scene/battle.{h,c}` is the engine-native battle demo scene, not gameX
+   game content; do not port gameX's `game/` content or game scenes.
 3. Add the gX header banner (`[gX: /path]` + Copyright) if missing.
 4. Compile: `cmake --build build -j$(nproc)` — expect API-drift errors;
    sync the dependent headers from gameX when the drift is legit.

@@ -29,6 +29,7 @@ Five layers, each with a gate:
    - editor: Scene panel -> Watches (add frame count, live values, clear);
    - `GX_DEBUG_WATCH_TEST=1` registers `frameCount` for the gate.
 <!-- [ai: idea=GX-I263] hierarchical profiler detail and rolling window -->
+<!-- [ai: idea=GX-I269] use the actual profiler macro and focused target names. -->
 4. **Frame timing** — the profiler builds a parent tree from
    `section:update`/`section:draw` scopes, main-loop checkpoint phases and
    nested zones (including `pass:*` GFX pass zones and `module:*` content
@@ -39,14 +40,14 @@ Five layers, each with a gate:
    frames), `self_p50_ms`/`self_p95_ms`/`self_max_ms`, `depth`, `parent`,
    `index`, `window` and `total_calls`. The Scene panel's Profiler tree is
    collapsible with calls, inclusive/self and rolling p50/p95/max
-   columns; `GX_PROFILER_SECTION_BEGIN/END` and
+   columns; `GX_PROFILE_SECTION_BEGIN/END` and
    `gX_Profiler_PhaseBegin/End` are the scoped instrumentation hooks, and
    `gX_Profiler_Shutdown()` frees the heap-backed rings at unload.
    `GX_PROFILE_TRACE=<path>` records section, phase and zone instances into a
    heap ring and writes a structured Chrome trace JSON at shutdown (open it in
    Perfetto or speedscope) with per-event `parent`, `depth`, `slot` and
    `self_ms` args; `GX_PROFILE_TRACE_EVENTS=N` overrides the ring capacity
-   (default 65536, oldest events overwritten). `make profile-check` pins the
+   (default 65536, oldest events overwritten). `make gfx-profile-check` pins the
    dump hierarchy/rolling fields and the structured trace export.
    `GX_FRAME_WATCHDOG_MS=<ms>` flags frames over the budget: the overrun logs
    with a zone dump and the log tail (rate-limited to one dump per 60 frames),

@@ -16,6 +16,15 @@ Run the specific renderer, scene, or feature gate touched by a change. The full
 release audit matrix is part of the release process; a contribution should at
 minimum build, pass the unit tests, and pass its own focused gate.
 
+<!-- [ai: idea=GX-I269] source registration and feature lookup pointers. -->
+New C/C++ translation units are registered in the root `CMakeLists.txt`
+(`GX_SOURCES` and its conditional profile additions). `src/CMakeLists.txt` is
+a partial legacy list not consumed by the root build; do not add new files
+there. For feature-to-owner/docs/test/gate lookup and where to add tests, see
+[`docs/feature_owner_index.md`](docs/feature_owner_index.md) and
+[`docs/architecture.md`](docs/architecture.md). For clangd/compile-database
+setup, see [`docs/static_analysis.md`](docs/static_analysis.md) and `.clangd`.
+
 <!-- //ai: refactor budget; avoids treating every audit finding as a rewrite. -->
 ## Refactor budget
 
@@ -47,9 +56,9 @@ unrelated subsystems into one refactor.
 
 ## Code style
 
-- C99/POSIX-style C, with gX custom types (`gX_I8`..`gX_I64`, `gX_F32`,
-  `gX_I0`, `gX_I1`); do not add `stdbool.h` or raw `int` outside wrappers and
-  the backend.
+- C99/POSIX-style C compiled as GNU11 (C++11 for tools), with gX custom types
+  (`gX_I8`..`gX_I64`, `gX_F32`, `gX_I0`, `gX_I1`); do not add `stdbool.h` or
+  raw `int` outside wrappers and the backend.
 - Variables are `pascalCase`; functions follow `gX_Struct_SubStruct_Method()`.
 - Allman braces. Keep comments outside function bodies.
 - New public `gX_*` families need an entry in `docs/api_reference.md`; new

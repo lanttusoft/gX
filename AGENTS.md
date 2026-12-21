@@ -10,8 +10,9 @@ workflow.
 
 ## What this repository is
 
-- gX is a raylib-only game engine in C99, licensed GPL-3.0-or-later. It is a
-  public beta: engine core, demo scenes and engine-native tooling.
+- gX is a raylib-only game engine built as GNU11 C (C++11 for tools) in a
+  C99/POSIX style, licensed GPL-3.0-or-later. It is a public beta: engine
+  core, demo scenes and engine-native tooling.
 - It is not a game, an asset library or a modeller/paint application. New
   feature work stays inside the engine and tooling scope
   ([`docs/tooling_scope.md`](docs/tooling_scope.md)).
@@ -56,21 +57,33 @@ make version-check               # version format/consistency
 - If a gate fails, fix the cause. A known cold-start flake may be retried once
   and recorded as a retry, never hidden.
 
+<!-- [ai: idea=GX-I269] source registration, editor setup and feature lookup pointers. -->
 ## Repository map
 
 - `src/` — engine (renderer, RHI, tools, GUI, scene, audio, math)
 - `resources/` — shaders, demo assets, editor presets; every new resource
   needs a provenance entry
-- `docs/` — contracts; start at [`docs/README.md`](docs/README.md)
+- `docs/` — contracts; start at [`docs/README.md`](docs/README.md), and use
+  [`docs/feature_owner_index.md`](docs/feature_owner_index.md) when you know a
+  feature name but not its files or focused gates
 - `scripts/` — gates, audits and evidence tools
 - `../proofs/` — optional sibling Lean proof checkout (`make proofs`); the
   pinned corpus is external, see [`docs/lean_proofs.md`](docs/lean_proofs.md)
 
+Source registration is in the root [`CMakeLists.txt`](CMakeLists.txt)
+(`GX_SOURCES` and its conditional additions);
+[`src/CMakeLists.txt`](src/CMakeLists.txt) is a partial legacy list not
+consumed by the root build and should not be edited for new translation units.
+For editor navigation, use the `lint` CMake preset or export
+`compile_commands.json` as described in
+[`docs/static_analysis.md`](docs/static_analysis.md); `.clangd` points at
+`build/lint`.
+
 ## Code conventions
 
-- C99/POSIX-style C. Use gX types (`gX_I8`..`gX_I64`, `gX_F32`, `gX_I0`,
-  `gX_I1`); do not add `stdbool.h` or raw `int` outside wrappers and the
-  backend.
+- C99/POSIX-style C compiled as GNU11 (C++11 for tools). Use gX types
+  (`gX_I8`..`gX_I64`, `gX_F32`, `gX_I0`, `gX_I1`); do not add `stdbool.h` or
+  raw `int` outside wrappers and the backend.
 - Variables are `pascalCase`; functions are `gX_Struct_SubStruct_Method()`.
   Allman braces. No comments inside function bodies. Include guards on
   headers. Structs start with `name[128]` and `description[256]`.
@@ -161,9 +174,11 @@ not a lock, sandbox or cleanup authorization. Subagents receive the bus root
 and session ID from the parent. The durable record remains
 [`docs/worktree_tracking.md`](docs/worktree_tracking.md).
 
+<!-- [ai: idea=GX-I269] feature owner index entry point. -->
 ## Where to start
 
-- [`docs/architecture.md`](docs/architecture.md) — system layout
+- [`docs/feature_owner_index.md`](docs/feature_owner_index.md) — curated feature-to-code/docs/resource/test/gate lookup
+- [`docs/architecture.md`](docs/architecture.md) — entry points and system layout
 - [`docs/porting.md`](docs/porting.md) — matrix/renderer traps
 - [`docs/api_reference.md`](docs/api_reference.md) — public API index
 - [`docs/ideas.md`](docs/ideas.md) — ideas, decisions, remaining work and revisit conditions

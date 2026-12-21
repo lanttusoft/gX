@@ -11,6 +11,10 @@ Start here:
   agents; [AI-assisted contributions](../AI_CONTRIBUTING.md) — the short
   review and provenance checklist.
 - [Changelog](../CHANGELOG.md) — released versions and current changes.
+<!-- [ai: idea=GX-I269] feature lookup entry and missing workflow/audit index links. -->
+- [Feature owner index](feature_owner_index.md) — curated feature → source,
+  docs, resources, tests and focused gates; start here when you know the
+  feature name, not the file.
 <!-- //ai: versioned idea/outcome memory, separate from session handoffs. -->
 - [Ideas and decisions](ideas.md) — search before proposing work; retains done,
   partial, deferred, declined and superseded ideas with reasons and sources.
@@ -64,15 +68,18 @@ Start here:
 - [Release hardening](release_hardening.md) — reproducible Release builds,
   SPDX SBOM, tracked-file secret scan and deterministic signed archives.
 - [Static analysis and type gates](static_analysis.md) — compiler probes,
-  libclang type audit, the clang-tidy diff gate, and opt-in hardening/Clang
-  build lanes.
+  libclang type audit, the clang-tidy diff gate, `.clangd`/compile-database
+  setup (`lint` CMake preset), and opt-in hardening/Clang build lanes.
 - [Subsystem audits — November 2026](subsystem_audits_2026-11.md) — read-only
   gxmath/common/wrappers/backend audits and their remediation ledger.
 <!-- //ai: GX-I169 report-only scoped tech-debt audit. -->
 - [Cross-cutting tech-debt audit — December 2026](tech_debt_audit_2026-12.md) —
-  scoped P1/P2 inventory; no P0, no code/gate/default change.
+  scoped P1/P2 inventory; no P0, no code/gate/default change;
+  [November scope and method](tech_debt_audit_2026-11.md) retains the original
+  GX-I169 framing.
 - [Lean size gate](lean_gate.md), [Lean proof audit](lean_proofs.md),
-  [proof inventory](proof_inventory.md).
+  [proof inventory](proof_inventory.md),
+  [Lean headroom audit — 2026-12-13](lean_headroom_audit_2026-12-13.md).
 <!-- //ai: GX-I189 report-only code-reuse/lean-size audit. -->
 - [Code-reuse and lean-size audit — December 2026](code_reuse_audit_2026-12.md) —
   read-only reuse candidates for payload/BSS headroom; no source, gate, cap or
@@ -158,6 +165,11 @@ Start here:
 - [Monthly GFX audit — December 2026](gfx_audit_2026-12.md) — read-only source pass; five P1 and three P2 candidates, GPU evidence deferred.
 - [Monthly GFX audit — December 2026 follow-up](gfx_audit_2026-12_followup.md) — retained 212/212 receipt; **0 P0 / 9 P1 / 12 P2**, with the new lensflare/water false-pass paths fixed.
 - [Display, bloom and tonemap audit — 2026-11-18](gfx_display_audit_2026-11.md) — post-slice read-only P1/P2 ledger; no P0.
+- [Display invariant and Lean 4 audit — 2026-11-19](gfx_display_invariant_audit_2026-11.md) — display freshness/transform and proof-correspondence source audit.
+- [Fog, sky and horizon audit — 2026-11](gfx_fog_audit_2026-11.md) — fog endpoint, sky LUT, TAA signature and follow-up slices.
+- [Sky renderer audit — 2026-11](gfx_sky_audit_2026-11.md) — read-only sky renderer and reflected-sky validity audit.
+- [Fog and volumetrics audit — 2026-12-12](fog_volumetric_audit_2026-12-12.md) — source review of fog producers/consumers and gate sensitivity.
+- [SSR, planar and curved reflection audit — 2026-12-12](ssr_planar_curved_audit_2026-12-12.md) — reflection ownership, fallback and gate-gap source audit.
 - [Raymarch terrain/hybrid audit — 2026-11-19](gfx_raymarch_terrain_audit_2026-11.md) — backdrop/raster composition and Bryce-style gap; no P0.
 - [Raymarch correctness audit — 2026-11-19](gfx_raymarch_correctness_audit_2026-11.md) — SDF/march/shading correctness, P1 step-vs-hit and permutation issues; no P0.
 - [Texture asset lifecycle audit — 2026-11-20](gfx_texture_asset_audit_2026-11.md) — GX-I108 slice-1 review, P1 path bounds and ownership/load-state gaps; no P0.
@@ -251,6 +263,12 @@ Start here:
 - [Theme editor tutorial](theme_editor_tutorial.md)
 - [THEMLAB — live design preview](themlab.md)
 - [gX — tooling scope](tooling_scope.md)
+- [Temporal capture and animated output](temporal_capture.md) — partial
+  timeline/PNG/GIF and optional external-video capture tooling (GX-I205).
+- [Pass bundles and quad views](pass_bundles.md) — partial compositor
+  evidence/authoring output layer (GX-I207).
+- [Preference harness](preference_harness.md) — partial blind pairwise
+  preference-trial evidence harness (GX-I206).
 - [gX — UI audit (layout, discoverability, ease of use)](ui_audit.md)
 - [gX — UI battle-scene audit (HUD review)](ui_battle_audit.md)
 - [Research papers — citing and attribution contract](papers/README.md) —

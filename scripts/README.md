@@ -2,9 +2,18 @@
 
 <!-- //ai: navigation index for the flat script tree; no mass move yet. -->
 
-This directory is still mostly flat (about 620 Python files). This page is the
-working index; a future layout will mirror `src/` domains. No mass move has
-happened.
+This directory is still mostly flat (more than 800 Python files at this
+revision). This page is the working index; a future layout will mirror `src/`
+domains. No mass move has happened.
+
+<!-- [ai: idea=GX-I269] point at authoritative lookup surfaces for alias-heavy gate names. -->
+For gate lookup, `scripts/gates.py list/explain`, `gates.toml`,
+`docs/tools.md` and the Makefile targets are authoritative; script, target and
+manifest names do not always map one-to-one (for example `profile_check.py` is
+run by `make gfx-profile-check`, while `check-profile` profiles verification
+lanes rather than the engine profiler).
+[`docs/feature_owner_index.md`](../docs/feature_owner_index.md) collects
+the curated feature-level rows.
 
 ## Stable entry points
 

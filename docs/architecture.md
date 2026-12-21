@@ -12,12 +12,34 @@ filters (see `docs/pivot_gx.md` in the gameX repo). The tier model
 Root ownership and admission contracts: [`docs/gfx_root_canon.md`](gfx_root_canon.md)
 for the renderer and [`docs/rhi_root_contract.md`](rhi_root_contract.md) for
 the RHI boundary. They sit above the detailed pipeline, state-machine and
-boundary documents and name implementation gaps explicitly.
+boundary documents and name implementation gaps explicitly. For feature-name
+lookup across code, docs, resources, tests and focused gates, start at
+[`feature_owner_index.md`](feature_owner_index.md).
+
+<!-- [ai: idea=GX-I269] architecture entry-point table and tools ownership. -->
+## Entry points
+
+| Starting question | Entry point |
+|---|---|
+| Where does execution begin? | `src/main.c` (`main`) |
+| Where are CLI arguments parsed? | `src/main_parse.c`, called from `src/main.c` |
+| Who decides whether `--test-only` runs the unit suite? | `src/main.c` → `src/main_tests.c` (`gX_Tests`; lean Release stub) |
+| Where are startup/shutdown coordinated? | `src/main_load.c`, `src/main_unload.c` |
+| Where is the frame loop? | `src/main_loop.c` (`gX_Loop`, `gX_Loop_Update`, `gX_Loop_Draw`) |
+| Where are scene transitions handled? | `src/main_update.c` (`gX_MainData_Switch`, per-subsystem responses) |
+| Where does simulation step? | `src/main_loop.c` → `src/physics/physics.c` (`gX_Physics_Update`) |
+| Where is scene update/draw dispatched? | `src/scene/scene.c` (`gX_Scene_Update`, `gX_Scene_Draw`, `gX_Scene_Draw_Overlay`) |
+| Where does renderer dispatch start? | `src/renderer/renderer.c` (`gX_Renderer_Update`, `gX_Renderer_Draw`) |
+| Where is GFX pass order defined? | `src/renderer/gfx/gfx_pipeline.c` (`Pass_Run_*` table, `gX_RendererGFX_DrawTo`) |
+| Where are renderer hardware operations? | `src/rhi/rhi.h`; contract in [`rhi_root_contract.md`](rhi_root_contract.md) |
+| Where are native GUI versus editor chrome? | `src/gui/gui.c` versus `src/tools/tools.c`, `src/tools/editor_host.cpp`, `src/tools/gfx/gfx_editor.cpp` |
+| Where is module loading/hook dispatch? | `src/module/module.c` (`gX_Module_Load`, update/draw hooks); ABI in `src/module/module.h` |
+| Where are sources registered for the build? | root [`CMakeLists.txt`](../CMakeLists.txt) `GX_SOURCES` lists; `src/CMakeLists.txt` is not consumed by the root build |
 
 ## Dependency order
 
 ```
-gxmath → common → wrappers → {input,camera,audio} → physics → {gui,renderer} → scene → main
+gxmath → common → wrappers → {input,camera,audio} → physics → {gui,renderer} → {scene,module,tools} → main
 ```
 
 - `gxmath/` — standalone math library (vectors, matrices, quaternions,
@@ -44,6 +66,11 @@ gxmath → common → wrappers → {input,camera,audio} → physics → {gui,ren
 - `gui/` — canvas-based immediate-mode GUI: builder (widgets), elements
   (15 sub-modules), style/css/markup/transition, templates (registry +
   engine demo templates), respond (scene→canvas routing).
+- `tools/` — engine-native authoring layer: tools host and editor chrome
+  (`tools.c`, `editor_host.cpp`), the GFX editor (`gfx/gfx_editor.cpp`,
+  `gfx_editor_ui.{h,cpp}`, leaf panels), GUI/theme/physics/synth/textwriter
+  editors and the vendored Dear ImGui runtime under `tools/imgui/`. The
+  editor/ImGui layer is separate from the game GUI in `src/gui/`.
 - `scene/` — dispatcher (masterIndex switch, state flags) + title/battle/
   physics/synthvis demo scenes. Renderer scenes respond through the renderer's
   scene-config table.
@@ -62,10 +89,14 @@ gxmath → common → wrappers → {input,camera,audio} → physics → {gui,ren
 
 ## Draw order (main_loop.c)
 
-`ClearBG → Scene_Draw → Renderer_Draw → GUI_Draw`
+`ClearBG → Scene_Draw → Renderer_Draw → GUI_Draw → Module_Draw`
 
 Scenes own their background (title gradient, GFX lavender sky, renderer
-canvases); GUI canvases composite on top at their canvasBox.
+canvases); GUI canvases composite on top at their canvasBox. Module draw hooks
+run after the GUI so tour overlays and captions sit on top of every layer; the
+module update hook runs with the scene/renderer updates before main-loop
+update-after work. Pass order inside the renderer is the `Pass_Run_*` table in
+`src/renderer/gfx/gfx_pipeline.c`, not the layer order here.
 
 **Canvas-pass draw order**: raylib-native shapes/text queue until raylib's
 flush (e.g. `gX_Drawing_BeginTexture`/`EndTexture`), while gX batch primitives
@@ -83,7 +114,9 @@ table + gui respond templates) → `Masterindex switched`.
 
 - `gX_ENABLE_GAME 0` — game content dropped (gamedata = ephemeris shim only)
 - `gX_ENABLE_GFXAI 0` — AI probe not ported
-- `gX_GUI_USE_IMGUI 0` — debug panels dropped
+- `gX_GUI_USE_IMGUI 0` — no-op guard for game-coupled ImGui debug panels from
+  gameX (they stay excluded); the separate editor/ImGui runtime lives under
+  `src/tools/` and is not required by the native game GUI (`src/gui/config.h`)
 - `GX_USE_ANGELSCRIPT` (CMake, default OFF) — builds the `gx_shell.so`
   dynamic module (scripting + console + tour APIs; the exe stays lean and
   module-capable via `src/module/`); docs `scripting.md` + `dynamic_modules.md`,
@@ -108,7 +141,7 @@ table + gui respond templates) → `Masterindex switched`.
 Mode switching is serialized through `masterIndex` (`gX_MainData_Switch` →
 per-subsystem respond → `Masterindex switched`); every mode gets the same
 composition stages in the main loop (`Scene_Draw → Renderer_Draw →
-GUI_Draw`). Game content is one mode's payload, not the engine identity:
+GUI_Draw → Module_Draw`). Game content is one mode's payload, not the engine identity:
 title is the launcher, battle carries the game demo, synthvis an instrument,
 physics a simulation; renderer modes are composition studies. The identifiers keep the `scene` name (`gX_Scene`,
 `gX_SCENES`, `masterIndex`) — read "scene" as "mode of operation".
