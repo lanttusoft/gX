@@ -431,6 +431,30 @@ gX_I0 gX_Debug_Update(gX_I0) {
                 gX_TraceLog(gX_LOG_INFO, "GX_LOG_TEST: repeat");
         }
     }
+    //opencode: GX_LOG_TEST_EVENT=1 emits one scoped/site/error sample for
+    //   the logging gate; development builds only.
+#ifndef GX_LEAN_RELEASE
+    {
+        static gX_I1 eventDone = 0;
+        const gX_I8 *eventTest = getenv("GX_LOG_TEST_EVENT");
+        if (!eventDone && eventTest && eventTest[0]
+            && maindata.frameCount >= 5) {
+            eventDone = 1;
+            gX_Log_MessageAt(gX_LOG_MODULE_COMMON, gX_LOG_INFO,
+                (const gX_I8 *)__FILE__, __LINE__,
+                (const gX_I8 *)__func__, "GX_LOG_TEST_FRAME: update");
+            gX_Log_ScopeBegin("test", "event", "kind=unit");
+            gX_Log_MessageAt(gX_LOG_MODULE_COMMON, gX_LOG_INFO,
+                (const gX_I8 *)__FILE__, __LINE__,
+                (const gX_I8 *)__func__, "GX_LOG_TEST_EVENT: scoped");
+            gX_Log_ScopeEnd();
+            gX_Log_ScopeBegin("test", "error", "kind=failure");
+            gX_Error_Set(GX_ERR_INVALID, (const gX_I8 *)__FILE__, __LINE__,
+                "GX_LOG_TEST_ERROR: invalid");
+            gX_Log_ScopeEnd();
+        }
+    }
+#endif
     //opencode: GX_DEBUG_ASSERT_TEST=<frame> fires one deliberate failing
     //   assert (gate coverage; never set it in normal runs)
     {

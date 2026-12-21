@@ -65,6 +65,7 @@ Five layers, each with a gate:
    that the totals balance (`allocs − frees == live`), the peaks dominate, and
    the leak count stays under 64.
 
+<!-- [ai: idea=GX-I264] structured logging, scopes, sinks, rotation, summary and error report -->
 ## Logging
 
 `src/common/log.c` carries the levels (TRACE…ERROR) with per-module overrides
@@ -77,17 +78,53 @@ on-screen `gX_Msg` feed. Env hooks:
 - `GX_LOG_FILE_BUFFERED=1` switches the transcript to a 64 KiB full buffer
   for high-volume runs; warnings/errors and normal exit still flush it. Leave
   it off when a hard crash must preserve the last lines.
+- `GX_LOG_FILE_MAX_BYTES=<n>` and `GX_LOG_FILE_KEEP=<1..9>` (default 3) enable
+  opt-in file rotation (`path.1` … `path.N`); unset keeps the existing
+  truncate-on-open behavior.
+- `GX_LOG_FILE_LEVEL=<level>` and `GX_LOG_CONSOLE_LEVEL=<level>` add
+  independent per-sink thresholds (trace/trace2/trace3/debug/info/notice/
+  warning/error; the crash ring still captures before sink filters).
 - `GX_LOG_DEDUP=1` collapses consecutive identical messages into one line
-  plus a `last message repeated N times` note. Opt-in on purpose: the audit
-  gates parse every line, and the crash ring always keeps the raw truth.
-- `GX_LOG_RING=<N>` keeps the crash-context tail (layer 2).
+  plus a `last message repeated N times` note (dedup keys include module and
+  severity; FATAL always terminates). Opt-in on purpose: the audit gates parse
+  every line, and the crash ring always keeps the raw truth.
+- `GX_LOG_RING=<N>` keeps the crash-context tail (layer 2; default 32, 0
+  disables, clamped to 4096 with checked sizing).
 - `GX_LOG_MODULE_LEVELS="gfx=debug,gui=info"` overrides per-module levels at
-  startup (names match the detail tags, case-insensitive; levels
+  startup (applied before the first record is filtered; names match the
+  detail tags, case-insensitive; levels
   trace/trace2/trace3/debug/info/notice/warning/error). The UI can still
   change them afterwards.
-- `GX_LOG_JSON=1` emits machine-readable lines
+- `GX_LOG_JSON=1` emits the legacy machine-readable four-key lines
   (`{"ts","level","module","msg"}`) instead of the ANSI format; the audit
   gates keep the default. Raw `printf` output (math dumps) stays raw.
+- `GX_LOG_JSONL=1` selects the extended JSONL schema (takes precedence over
+  `GX_LOG_JSON`): `schema`, `seq`, `ts`, `elapsed_us`, `frame`, `thread`,
+  `level`, `module`, `section`, `event`, `fields`, `source`, `line`, `func`,
+  `truncated`, `msg`. `gX_Log_ScopeBegin(section, event, fields)` /
+  `gX_Log_ScopeEnd()` attach bounded context (`fields` is a bounded
+  key=value string), `gX_Log_SetFrame(frame)` sets the frame id (the main loop
+  wraps `section:update`/`section:draw` as `update`/`draw` scopes), and
+  `gX_Log_MessageAt(module, level, file, line, function, fmt, ...)` attaches an
+  optional call site with a basename-only `source`. Legacy `gX_TraceLog`/
+  `gX_Log_Message` wrappers stay source-less and byte-compatible.
+- `GX_LOG_SUMMARY=1` prints one `GX_LOG_SUMMARY: emitted=… filtered=…
+  deduped=… truncated=… ring_overwritten=… sink_errors=… rotations=…` line at
+  normal exit (valid JSON event line when JSON/JSONL mode is active);
+  `gX_Log_GetStats()` reads the same counters and `gX_Log_PrintSummary()`
+  writes the line on demand.
+- `GX_LOG_ERROR_REPORT=<path>` enables `gX_Log_ErrorWriteReport()` as a
+  single-file, bounded, nonrecursive JSON report on `ERROR` records (actual
+  event module/source/message/sequence/frame plus legacy and structured
+  `gX_Error_Get()` slot metadata; source/file paths use basenames). Unset is a
+  no-op, so normal runs create no error files. The full report writer is a
+  development-build feature; `GX_LEAN_RELEASE` builds keep a no-op stub to
+  preserve the Lean payload budget.
+- The Scene panel stays on its existing sections; Expert **Watches** includes
+  a bounded **Log filter** (substring plus all/notice+/warning+/error+) over
+  the last 128 on-screen history entries without changing console/file/crash
+  behavior. This filter is a development-build feature (`GX_LEAN_RELEASE`
+  omits it).
 - `GX_GL_BACKTRACE=1` prints a native call stack to stderr for each
   `GL_INVALID_OPERATION` reported by the GL debug callback (Linux builds).
   It is diagnostic-only and does not change rendering.

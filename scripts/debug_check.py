@@ -198,6 +198,21 @@ def log_leg():
             fps=None, frames=20, timeout=120, check=True)
     if "[GFX]" in audit.strip_ansi(result.stdout or ""):
         raise RuntimeError("GX_LOG_MODULE_LEVELS did not silence GFX")
+    #ai: GX-I264 — first-record module override and bounded ring setting
+    first_override = audit.scene_env({
+        "GX_FIXED_DT": "0.0166666667",
+        "GX_FRAMES": "15",
+        "GX_LOG_MODULE_LEVELS": "common=error",
+        "GX_LOG_TEST_EVENT": "1",
+        "GX_LOG_RING": "999999999",
+    }, clean=True)
+    with audit.settings_preserved():
+        result = audit.run_scene("--gfx", first_override, width=None,
+            height=None, fps=None, frames=15, timeout=120, check=True)
+    override_out = audit.strip_ansi(result.stdout or "")
+    if "GX_LOG_TEST_FRAME: update" in override_out \
+            or "GX_LOG_TEST_EVENT: scoped" in override_out:
+        raise RuntimeError("first-record GX_LOG_MODULE_LEVELS override leaked")
     #opencode: trace sub-levels — TRACE2 detail hidden at trace (5), shown at
     #   trace2 (4); they used to be mapped to TRACE before filtering
     counts = {}
@@ -223,12 +238,14 @@ def log_leg():
             "GX_FRAMES": "20",
             "GX_LOG_JSON": "1",
             "GX_LOG_FILE": str(json_path),
+            "GX_LOG_SUMMARY": "1",
         }, clean=True)
         with audit.settings_preserved():
             audit.run_scene("--gfx", json_env, width=None, height=None,
                 fps=None, frames=20, timeout=120, check=True)
         lines = json_path.read_text().splitlines()
         parsed = 0
+        summary_seen = 0
         for line in lines:
             try:
                 doc = json.loads(line)
@@ -236,9 +253,152 @@ def log_leg():
                 continue
             if set(doc) != {"ts", "level", "module", "msg"}:
                 raise RuntimeError(f"JSON keys wrong: {sorted(doc)}")
+            if doc["msg"].startswith("GX_LOG_SUMMARY:"):
+                summary_seen += 1
             parsed += 1
         if parsed < 100 or parsed < len(lines) * 0.9:
             raise RuntimeError(f"JSON lines: {parsed}/{len(lines)} parsed")
+        if summary_seen != 1:
+            raise RuntimeError("legacy JSON summary missing or malformed")
+    #ai: GX-I264 — extended JSONL, scopes/site fields, structured error report
+    with tempfile.TemporaryDirectory(prefix="log_jsonl_",
+                                     dir="/tmp/opencode") as temporary:
+        jsonl_path = Path(temporary) / "extended.jsonl"
+        report_path = Path(temporary) / "error.json"
+        jsonl_env = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "20",
+            "GX_LOG_JSONL": "1",
+            "GX_LOG_FILE": str(jsonl_path),
+            "GX_LOG_CONSOLE": "0",
+            "GX_LOG_TEST_EVENT": "1",
+            "GX_LOG_ERROR_REPORT": str(report_path),
+            "GX_LOG_SUMMARY": "1",
+        }, clean=True)
+        with audit.settings_preserved():
+            audit.run_scene("--gfx", jsonl_env, width=None, height=None,
+                fps=None, frames=20, timeout=120, check=True)
+        docs = []
+        for line in jsonl_path.read_text().splitlines():
+            docs.append(json.loads(line))
+        if len(docs) < 50:
+            raise RuntimeError(f"too few extended JSONL records: {len(docs)}")
+        expected_keys = {
+            "schema", "seq", "ts", "elapsed_us", "frame", "thread",
+            "level", "module", "section", "event", "fields", "source",
+            "line", "func", "truncated", "msg"}
+        last_seq = 0
+        frame_log = None
+        scoped = None
+        summary_doc = None
+        for doc in docs:
+            if set(doc) != expected_keys:
+                raise RuntimeError(
+                    f"extended JSONL keys wrong: {sorted(doc)}")
+            if doc["schema"] != 1 or doc["seq"] <= last_seq:
+                raise RuntimeError("extended JSONL schema/sequence invalid")
+            last_seq = doc["seq"]
+            if doc["frame"] < 0 or doc["thread"] < 1:
+                raise RuntimeError("extended JSONL frame/thread invalid")
+            if doc["msg"] == "GX_LOG_TEST_FRAME: update":
+                frame_log = doc
+            if doc["msg"] == "GX_LOG_TEST_EVENT: scoped":
+                scoped = doc
+            if doc["event"] == "log_summary":
+                summary_doc = doc
+        if not frame_log or frame_log["section"] != "update" \
+                or frame_log["event"] != "frame" or frame_log["frame"] < 1:
+            raise RuntimeError("extended JSONL frame scope missing")
+        if not summary_doc or not summary_doc["msg"].startswith(
+                "GX_LOG_SUMMARY:"):
+            raise RuntimeError("extended JSONL summary missing")
+        if not scoped or scoped["section"] != "test" \
+                or scoped["event"] != "event" \
+                or scoped["fields"] != "kind=unit" \
+                or not scoped["source"].endswith("debug.c") \
+                or scoped["line"] <= 0 or not scoped["func"]:
+            raise RuntimeError("extended JSONL call-site/scope fields bad")
+        if not report_path.is_file():
+            raise RuntimeError("error report file missing")
+        report = json.loads(report_path.read_text())
+        if "GX_LOG_TEST_ERROR" not in report.get("message", "") \
+                or report.get("level") != "ERROR" \
+                or report.get("error", {}).get("code") is None \
+                or report.get("last_error", {}).get("code") != 6 \
+                or not report.get("last_error", {}).get("file", "").endswith(
+                    "debug.c"):
+            raise RuntimeError(f"error report fields wrong: {report}")
+    #ai: GX-I264 — counters/summary, rotation, independent sink filter
+    with tempfile.TemporaryDirectory(prefix="log_summary_",
+                                     dir="/tmp/opencode") as temporary:
+        summary_path = Path(temporary) / "summary.log"
+        summary_env = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "15",
+            "GX_LOG_FILE": str(summary_path),
+            "GX_LOG_CONSOLE": "0",
+            "GX_LOG_DEDUP": "1",
+            "GX_LOG_TEST_REPEAT": "5",
+            "GX_LOG_SUMMARY": "1",
+        }, clean=True)
+        with audit.settings_preserved():
+            audit.run_scene("--gfx", summary_env, width=None, height=None,
+                fps=None, frames=15, timeout=120, check=True)
+        summary_text = summary_path.read_text()
+        summary_matches = re.findall(
+            r"GX_LOG_SUMMARY: emitted=(\d+) filtered=(\d+) deduped=(\d+) "
+            r"truncated=(\d+) ring_overwritten=(\d+) sink_errors=(\d+) "
+            r"rotations=(\d+)", summary_text)
+        if len(summary_matches) != 1:
+            raise RuntimeError("log summary missing or duplicated")
+        emitted, filtered, deduped, truncated, _, sink_errors, _ = (
+            int(value) for value in summary_matches[0])
+        if emitted < 50 or deduped < 4 or sink_errors != 0:
+            raise RuntimeError(
+                f"log summary counters bad: {summary_matches[0]}")
+    with tempfile.TemporaryDirectory(prefix="log_rotate_",
+                                     dir="/tmp/opencode") as temporary:
+        rotate_path = Path(temporary) / "rotate.log"
+        rotate_env = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "25",
+            "GX_LOG_FILE": str(rotate_path),
+            "GX_LOG_CONSOLE": "0",
+            "GX_LOG_FILE_MAX_BYTES": "1024",
+            "GX_LOG_FILE_KEEP": "2",
+            "GX_LOG_TEST_REPEAT": "5",
+            "GX_LOG_SUMMARY": "1",
+        }, clean=True)
+        with audit.settings_preserved():
+            audit.run_scene("--gfx", rotate_env, width=None, height=None,
+                fps=None, frames=25, timeout=120, check=True)
+        rotated_one = rotate_path.with_name(rotate_path.name + ".1")
+        rotated_two = rotate_path.with_name(rotate_path.name + ".2")
+        rotated_three = rotate_path.with_name(rotate_path.name + ".3")
+        if not rotate_path.is_file() or not rotated_one.is_file() \
+                or not rotated_two.is_file() or rotated_three.exists():
+            raise RuntimeError("log rotation generations wrong")
+        rotate_text = rotate_path.read_text()
+        match = re.search(r"rotations=(\d+)", rotate_text)
+        if not match or int(match.group(1)) < 1:
+            raise RuntimeError("log rotation counter did not advance")
+    with tempfile.TemporaryDirectory(prefix="log_filter_",
+                                     dir="/tmp/opencode") as temporary:
+        filter_path = Path(temporary) / "filtered.log"
+        filter_env = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "15",
+            "GX_LOG_FILE": str(filter_path),
+            "GX_LOG_CONSOLE": "0",
+            "GX_LOG_FILE_LEVEL": "warning",
+            "GX_LOG_TEST_REPEAT": "5",
+        }, clean=True)
+        with audit.settings_preserved():
+            audit.run_scene("--gfx", filter_env, width=None, height=None,
+                fps=None, frames=15, timeout=120, check=True)
+        filter_text = filter_path.read_text() if filter_path.is_file() else ""
+        if "GX_LOG_TEST: repeat" in filter_text or "[ INFO ]" in filter_text:
+            raise RuntimeError("GX_LOG_FILE_LEVEL did not filter INFO")
     return True
 
 

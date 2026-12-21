@@ -82,6 +82,7 @@ static gX_I32 gX_Loop_Update(gX_I0) {
     
     gX_Profiler_Reset();
     GX_PROFILE_SECTION_BEGIN("section:update");
+    gX_Log_ScopeBegin("update", "frame", NULL);
     gX_Profiler_Check("begin");
     GX_PROFILER_CHECK( gX_MainData_Update_Before(),                           "maindata" );
     GX_PROFILER_CHECK( gX_ResourceManager_Update(),                           "resource" );
@@ -144,6 +145,7 @@ static gX_I32 gX_Loop_Update(gX_I0) {
     errors = gX_MainData_Update_After();
     GX_PROFILER_CHECK( gX_Debug_Update(),                                     "debug" );
     gX_Profiler_Check("update end");
+    gX_Log_ScopeEnd();
     GX_PROFILE_SECTION_END("section:update");
     
     //backend
@@ -158,6 +160,7 @@ static gX_I32 gX_Loop_Draw(gX_I0) {
 
     if (!(maindata.backendLoaded)) return errors;
     GX_PROFILE_SECTION_BEGIN("section:draw");
+    gX_Log_ScopeBegin("draw", "frame", NULL);
     gX_Profiler_Check("draw begin");
     gX_Drawing_Begin();
     if (drawDiag) {
@@ -216,6 +219,7 @@ static gX_I32 gX_Loop_Draw(gX_I0) {
     gX_Drawing_End();
 
     gX_Profiler_Check("draw end");
+    gX_Log_ScopeEnd();
     GX_PROFILE_SECTION_END("section:draw");
     return errors;
 }
@@ -249,6 +253,7 @@ gX_I32 gX_Loop(gX_I0) {
             struct timespec frameEnd;
             if (benchmarkFile) clock_gettime(CLOCK_MONOTONIC, &frameStart);
             maindata.frameCount++;
+            gX_Log_SetFrame(maindata.frameCount);
             gX_RHI_Debug_BudgetBeginFrame(maindata.frameCount);
             //ai: v0.44.1 — deterministic editor lifecycle probe for the gate.
             {

@@ -140,12 +140,34 @@ typedef struct gX_Log {
 
 extern gX_Log gX_LogState;
 
+//[ai: idea=GX-I264] bounded counters and structured event/context metadata
+typedef struct gX_LogStats {
+    gX_U64 emitted;
+    gX_U64 filtered;
+    gX_U64 deduped;
+    gX_U64 truncated;
+    gX_U64 ringOverwritten;
+    gX_U64 sinkErrors;
+    gX_U64 rotations;
+} gX_LogStats;
+
 //opencode: New API
 
 gX_I0 gX_Log_Init(gX_I0);
 
 // Core log function — module-aware, format string
 gX_I0 gX_Log_Message(gX_I32 module, gX_I32 logType, const gX_I8 *text, ...);
+
+//[ai: idea=GX-I264] optional call-site-aware entry point and scoped context
+gX_I0 gX_Log_MessageAt(gX_I32 module, gX_I32 logType,
+    const gX_I8 *file, gX_I32 line, const gX_I8 *function,
+    const gX_I8 *text, ...);
+gX_I0 gX_Log_ScopeBegin(const gX_I8 *section, const gX_I8 *event,
+    const gX_I8 *fields);
+gX_I0 gX_Log_ScopeEnd(gX_I0);
+gX_I0 gX_Log_SetFrame(gX_U64 frame);
+gX_I0 gX_Log_GetStats(gX_LogStats *out);
+gX_I0 gX_Log_PrintSummary(gX_I0);
 
 // Stack tracking (used by PROLOGUE/EPILOGUE macros)
 gX_I0 gX_Log_StackPush(const gX_I8 *funName);

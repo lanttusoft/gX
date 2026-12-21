@@ -35,6 +35,8 @@
 #include "gfx_editor_ui.h"
 #include "../../renderer/gfx.h"
 #include "../../common/debug.h"
+#include "../../common/log.h"
+#include "../../common/msg.h"
 #include "../../common/profiler.h"
 #include "../../rhi/rhi.h"
 #include "../../rhi/rhi_buf.h"
@@ -44,6 +46,7 @@
 #include "../../rhi/rhi_caps.h"
 #include "../imgui/imgui.h"
 #include <stdio.h>
+#include <string.h>
 
 static gX_RendererGFX_Model *(*s_modelAt)(gX_RendererGFX *, gX_I32);
 static gX_RendererGFX_Light *(*s_lightAt)(gX_RendererGFX *, gX_I32);
@@ -378,6 +381,37 @@ static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
         }
         if (gX_Debug_Watch_Count() == 0)
             ImGui::TextDisabled("no watches (headless: GX_DEBUG_WATCH)");
+//[ai: idea=GX-I264, reason="development-only bounded log filter over on-screen history"]
+#ifndef GX_LEAN_RELEASE
+        ImGui::SeparatorText("Log filter");
+        static gX_I8 logFilter[64] = {0};
+        static gX_I32 logMinLevel = 0;
+        static const gX_I8 *const logLevelNames[] = {
+            "all", "notice+", "warning+", "error+"
+        };
+        static const gX_I32 logLevelValues[] = {
+            0, gX_LOG_NOTICE, gX_LOG_WARNING, gX_LOG_ERROR
+        };
+        ImGui::InputText("text##logfilter", (char *)logFilter,
+            sizeof(logFilter));
+        ImGui::Combo("level##logfilter", &logMinLevel, logLevelNames, 4);
+        gX_I32 minLevel = logLevelValues[logMinLevel];
+        gX_U32 shown = 0;
+        gX_U32 start = msg.output.startpoint;
+        for (gX_U32 li = 0; li < 128 && shown < 12; li++) {
+            gX_U32 idx = (start + 127 + 128 - li) % 128;
+            const gX_I8 *entry = (const gX_I8 *)msg.output.history[idx];
+            if (!entry[0]) continue;
+            if (minLevel > 0 && msg.output.type[idx] < minLevel) continue;
+            if (logFilter[0]
+                && !strstr((const char *)entry, (const char *)logFilter))
+                continue;
+            ImGui::TextWrapped("%s", (const char *)entry);
+            shown++;
+        }
+        if (shown == 0)
+            ImGui::TextDisabled("no matching log history");
+#endif
     }
 }
 

@@ -848,8 +848,9 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/tools/gfx/texture_panel.cpp src/tools/gfx/model_text_panel.cpp
         src/tools/gfx/scene_audit.cpp src/tools/gfx/model_inspector_panel.cpp
         src/tools/gfx/reflect_panel.cpp
-        # [ai: idea=GX-I263] profiler diagnostics are size-favored in Release
-        #   so hierarchical detail stays inside the payload cap.
+        # [ai: idea=GX-I264] logging is diagnostic infrastructure; size-favor
+        #   Release payload alongside the profiler.
+        src/common/log.c
         src/common/profiler.c
         src/common/shader_compiler.c
         src/tools/gfx/water_panel.cpp src/tools/gfx/glass_panel.cpp
