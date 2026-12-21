@@ -28,16 +28,30 @@ Five layers, each with a gate:
      change; ops are `> >= < <= == !=`;
    - editor: Scene panel -> Watches (add frame count, live values, clear);
    - `GX_DEBUG_WATCH_TEST=1` registers `frameCount` for the gate.
-4. **Frame timing** — the profiler: `GX_PROFILE_DUMP=<N>` traces one line per
-   phase/zone, and the Scene panel's Profiler table shows the last frame.
-   `GX_PROFILE_TRACE=<path>` records every zone instance into a heap ring and
-   writes a Chrome trace JSON at shutdown (open it in Perfetto or speedscope);
-   `GX_PROFILE_TRACE_EVENTS=N` overrides the ring capacity (default 65536,
-   oldest events overwritten). `make profile-check` pins the dump and the
-   trace export. `GX_FRAME_WATCHDOG_MS=<ms>` flags frames over the budget:
-   the overrun logs with a zone dump and the log tail (rate-limited to one
-   dump per 60 frames), and `GX_FRAME_WATCHDOG_ABORT=1` aborts on the first
-   overrun so the crash handler captures everything.
+<!-- [ai: idea=GX-I263] hierarchical profiler detail and rolling window -->
+4. **Frame timing** — the profiler builds a parent tree from
+   `section:update`/`section:draw` scopes, main-loop checkpoint phases and
+   nested zones (including `pass:*` GFX pass zones and `module:*` content
+   zones). Each entry records inclusive and self time, call counts, depth and
+   parent. `GX_PROFILE_DUMP=<N>` traces the last snapshot every N frames; the
+   legacy `name=… calls=… ms=… pct=…` line is preserved and extended with
+   `self_ms`, `self_pct`, rolling `p50_ms`/`p95_ms`/`max_ms` (last 32 active
+   frames), `self_p50_ms`/`self_p95_ms`/`self_max_ms`, `depth`, `parent`,
+   `index`, `window` and `total_calls`. The Scene panel's Profiler tree is
+   collapsible with calls, inclusive/self and rolling p50/p95/max
+   columns; `GX_PROFILER_SECTION_BEGIN/END` and
+   `gX_Profiler_PhaseBegin/End` are the scoped instrumentation hooks, and
+   `gX_Profiler_Shutdown()` frees the heap-backed rings at unload.
+   `GX_PROFILE_TRACE=<path>` records section, phase and zone instances into a
+   heap ring and writes a structured Chrome trace JSON at shutdown (open it in
+   Perfetto or speedscope) with per-event `parent`, `depth`, `slot` and
+   `self_ms` args; `GX_PROFILE_TRACE_EVENTS=N` overrides the ring capacity
+   (default 65536, oldest events overwritten). `make profile-check` pins the
+   dump hierarchy/rolling fields and the structured trace export.
+   `GX_FRAME_WATCHDOG_MS=<ms>` flags frames over the budget: the overrun logs
+   with a zone dump and the log tail (rate-limited to one dump per 60 frames),
+   and `GX_FRAME_WATCHDOG_ABORT=1` aborts on the first overrun so the crash
+   handler captures everything.
 
 5. **Memory** — `GX_MEM_DEBUG=1` dumps the allocator accounting after the
    unload (`GX_MEM: live=… bytes=… peak=… allocs=… frees=… leaks=…`) plus the

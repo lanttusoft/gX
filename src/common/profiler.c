@@ -23,8 +23,7 @@
 *
 **********************************************************************************************/
 
-//opencode: monotonic clock, fixed entry/zone caps, no allocation. The dump is
-//   one trace line per entry so gates can parse it.
+//[ai: idea=GX-I263, reason="hierarchical sections/phases/zones with inclusive/self time and rolling percentiles"]
 #include "profiler.h"
 
 #include <stdio.h>
@@ -35,41 +34,59 @@
 #include "log.h"
 #include "alloc.h"
 
-#define GX_PROFILER_MAX_ENTRIES 96
+#define GX_PROFILER_MAX_ENTRIES 192
 #define GX_PROFILER_MAX_DEPTH   32
 #define GX_PROFILER_HISTORY     120
+#define GX_PROFILER_SAMPLES     32
+#define GX_PROFILER_TRACE_DEFAULT_EVENTS 65536
+#define GX_PROFILER_FRAME_ZONE  1
+#define GX_PROFILER_FRAME_PHASE 2
 
 typedef struct gX_ProfilerSlot {
-    gX_I8 name[64];
-    gX_U64 frameNs;
-    gX_U64 lastNs;
+    gX_I8 name[48];
+    gX_I16 parent;
+    gX_U8 depth;
+    gX_U8 used;
     gX_U32 frameCalls;
     gX_U32 lastCalls;
-    gX_I1 used;
+    gX_U16 sampleCount;
+    gX_U16 sampleHead;
+    gX_U64 frameNs;
+    gX_U64 frameSelfNs;
+    gX_U64 lastNs;
+    gX_U64 lastSelfNs;
+    gX_U64 totalCalls;
 } gX_ProfilerSlot;
 
-typedef struct gX_ProfilerZone {
-    const gX_I8 *name;
+typedef struct gX_ProfilerFrame {
+    gX_I16 slot;
+    gX_U8 kind;
+    gX_U8 reserved;
+    gX_I32 traceIndex;
     gX_U64 startNs;
-    gX_I32 traceIndex;   //opencode: slot in the trace ring, -1 when off
-} gX_ProfilerZone;
+    gX_U64 childNs;
+} gX_ProfilerFrame;
 
-//opencode: GX_PROFILE_TRACE ring — one entry per zone instance. Heap-backed
-//   (a static ring would blow the lean gate's bss budget) and overwrites the
-//   oldest events when full, so long runs keep the tail.
+//opencode: GX_PROFILE_TRACE ring — one entry per section/phase/zone instance.
+//   Heap-backed (a static ring would blow the lean gate's bss budget) and
+//   overwrites the oldest events when full, so long runs keep the tail.
 typedef struct gX_ProfilerTraceEvent {
-    const gX_I8 *name;
     gX_U64 startNs;
     gX_U64 endNs;
+    gX_U64 selfNs;
+    gX_I32 slot;
 } gX_ProfilerTraceEvent;
-
-#define GX_PROFILER_TRACE_DEFAULT_EVENTS 65536
 
 static gX_ProfilerTraceEvent *gX_Profiler_TraceEvents;
 static gX_U32 gX_Profiler_TraceCapacity;
 static gX_U32 gX_Profiler_TraceHead;
 static gX_U64 gX_Profiler_TraceTotal;
 static gX_I8 gX_Profiler_TracePath[512];
+static gX_I1 gX_Profiler_TraceChecked;
+
+//[ai: idea=GX-I263, reason="heap-backed rolling window keeps lean bss bounded"]
+static gX_U16 *gX_Profiler_Samples;
+static gX_I1 gX_Profiler_SamplesChecked;
 
 //opencode: GX_FRAME_WATCHDOG_MS=<ms> flags frames over the budget with a
 //   zone dump + the log tail; GX_FRAME_WATCHDOG_ABORT=1 aborts on the first
@@ -77,16 +94,17 @@ static gX_I8 gX_Profiler_TracePath[512];
 static gX_F64 gX_Profiler_WatchdogMs = -1.0;
 static gX_U64 gX_Profiler_WatchdogHits;
 static gX_U64 gX_Profiler_WatchdogLastDump;
+static gX_I1 gX_Profiler_DumpEnvChecked;
+static gX_I32 gX_Profiler_DumpInterval;
 
 static gX_ProfilerSlot gX_Profiler_Slots[GX_PROFILER_MAX_ENTRIES];
 static gX_U32 gX_Profiler_SlotCount;
-static gX_ProfilerZone gX_Profiler_Zones[GX_PROFILER_MAX_DEPTH];
-static gX_I32 gX_Profiler_ZoneDepth;
+static gX_ProfilerFrame gX_Profiler_Frames[GX_PROFILER_MAX_DEPTH];
+static gX_U32 gX_Profiler_FrameDepth;
 static gX_U64 gX_Profiler_LastCheckNs;
 static gX_U64 gX_Profiler_FrameStartNs;
 static gX_U64 gX_Profiler_LastFrameNs;
 static gX_U64 gX_Profiler_FrameIndex;
-static gX_I32 gX_Profiler_DumpInterval;
 static gX_F32 gX_Profiler_History[GX_PROFILER_HISTORY];
 static gX_U32 gX_Profiler_HistoryCount;
 static gX_U32 gX_Profiler_HistoryHead;
@@ -97,34 +115,53 @@ static gX_U64 gX_Profiler_Now(gX_I0) {
     return (gX_U64)now.tv_sec * 1000000000ull + (gX_U64)now.tv_nsec;
 }
 
-static gX_ProfilerSlot *gX_Profiler_Find(const gX_I8 *name, gX_I1 create) {
+static gX_I32 gX_Profiler_SlotIndex(const gX_ProfilerSlot *slot) {
+    return (gX_I32)(slot - gX_Profiler_Slots);
+}
+
+static gX_I32 gX_Profiler_TopSlot(gX_I0) {
+    if (gX_Profiler_FrameDepth == 0) return -1;
+    return gX_Profiler_Frames[gX_Profiler_FrameDepth - 1].slot;
+}
+
+static gX_ProfilerSlot *gX_Profiler_Find(const gX_I8 *name, gX_I1 create,
+    gX_I32 parent) {
+    gX_ProfilerSlot *slot;
+    gX_I32 resolvedParent = -1;
     for (gX_U32 i = 0; i < gX_Profiler_SlotCount; i++) {
         if (strcmp((const char *)gX_Profiler_Slots[i].name,
                 (const char *)name) == 0)
             return &gX_Profiler_Slots[i];
     }
-    if (!create || gX_Profiler_SlotCount >= GX_PROFILER_MAX_ENTRIES)
+    if (!create || !name || gX_Profiler_SlotCount >= GX_PROFILER_MAX_ENTRIES)
         return NULL;
-    gX_ProfilerSlot *slot = &gX_Profiler_Slots[gX_Profiler_SlotCount++];
+    if (parent >= 0 && (gX_U32)parent < gX_Profiler_SlotCount)
+        resolvedParent = parent;
+    slot = &gX_Profiler_Slots[gX_Profiler_SlotCount++];
     memset(slot, 0, sizeof(*slot));
     snprintf((char *)slot->name, sizeof(slot->name), "%s",
         (const char *)name);
+    slot->parent = (gX_I16)resolvedParent;
+    slot->depth = resolvedParent >= 0
+        ? (gX_U8)(gX_Profiler_Slots[resolvedParent].depth + 1) : 0;
     slot->used = 1;
     return slot;
 }
 
 //opencode: lazy trace setup — read once on the first frame reset.
 static gX_I0 gX_Profiler_TraceInit(gX_I0) {
-    static gX_I1 checked = 0;
-    if (checked) return;
-    checked = 1;
-    const char *path = getenv("GX_PROFILE_TRACE");
+    gX_U32 capacity;
+    const gX_I8 *path;
+    const gX_I8 *capEnv;
+    if (gX_Profiler_TraceChecked) return;
+    gX_Profiler_TraceChecked = 1;
+    path = (const gX_I8 *)getenv("GX_PROFILE_TRACE");
     if (!path || !path[0]) return;
     snprintf((char *)gX_Profiler_TracePath, sizeof(gX_Profiler_TracePath),
-        "%s", path);
-    const char *capEnv = getenv("GX_PROFILE_TRACE_EVENTS");
-    gX_U32 capacity = (capEnv && capEnv[0])
-        ? (gX_U32)strtoul(capEnv, NULL, 10)
+        "%s", (const char *)path);
+    capEnv = (const gX_I8 *)getenv("GX_PROFILE_TRACE_EVENTS");
+    capacity = (capEnv && capEnv[0])
+        ? (gX_U32)strtoul((const char *)capEnv, NULL, 10)
         : GX_PROFILER_TRACE_DEFAULT_EVENTS;
     if (capacity < 64) capacity = 64;
     gX_Profiler_TraceEvents = (gX_ProfilerTraceEvent *)gX_Malloc(
@@ -139,13 +176,113 @@ static gX_I0 gX_Profiler_TraceInit(gX_I0) {
         capacity, gX_Profiler_TracePath);
 }
 
-gX_I0 gX_Profiler_Reset(gX_I0) {
-    gX_Profiler_TraceInit();
-    if (gX_Profiler_WatchdogMs < 0.0) {
-        const char *wd = getenv("GX_FRAME_WATCHDOG_MS");
-        gX_Profiler_WatchdogMs = (wd && wd[0]) ? atof(wd) : 0.0;
+//[ai: idea=GX-I263]
+static gX_I0 gX_Profiler_SamplesInit(gX_I0) {
+    gX_U32 bytes;
+    if (gX_Profiler_SamplesChecked) return;
+    gX_Profiler_SamplesChecked = 1;
+    bytes = GX_PROFILER_MAX_ENTRIES * GX_PROFILER_SAMPLES * 2
+        * (gX_U32)sizeof(gX_U16);
+    gX_Profiler_Samples = (gX_U16 *)gX_Malloc(bytes);
+    if (!gX_Profiler_Samples) {
+        gX_TraceLog(gX_LOG_WARNING,
+            "GX_PROFILE: rolling sample allocation failed");
+        return;
     }
-    gX_U64 now = gX_Profiler_Now();
+    memset(gX_Profiler_Samples, 0, bytes);
+}
+
+static gX_U16 *gX_Profiler_SampleAt(gX_U32 slot, gX_U32 sample,
+    gX_U32 self) {
+    gX_U32 index = (slot * GX_PROFILER_SAMPLES + sample) * 2u + self;
+    return &gX_Profiler_Samples[index];
+}
+
+static gX_U16 gX_Profiler_Quantize(gX_U64 ns) {
+    gX_U64 centiMs = ns / 10000ull;
+    if (centiMs > 65535ull) centiMs = 65535ull;
+    return (gX_U16)centiMs;
+}
+
+static gX_I32 gX_Profiler_TraceReserve(gX_U64 startNs, gX_I32 slot) {
+    gX_U32 index;
+    gX_ProfilerTraceEvent *event;
+    if (!gX_Profiler_TraceEvents || slot < 0) return -1;
+    index = gX_Profiler_TraceHead;
+    event = &gX_Profiler_TraceEvents[index];
+    event->startNs = startNs;
+    event->endNs = 0;
+    event->selfNs = 0;
+    event->slot = slot;
+    gX_Profiler_TraceHead = (gX_Profiler_TraceHead + 1)
+        % gX_Profiler_TraceCapacity;
+    gX_Profiler_TraceTotal++;
+    return (gX_I32)index;
+}
+
+static gX_I0 gX_Profiler_TraceFinish(gX_I32 index, gX_U64 endNs,
+    gX_U64 selfNs) {
+    if (index < 0 || !gX_Profiler_TraceEvents) return;
+    gX_Profiler_TraceEvents[index].endNs = endNs;
+    gX_Profiler_TraceEvents[index].selfNs = selfNs;
+}
+
+static gX_I0 gX_Profiler_TraceAdd(gX_U64 startNs, gX_U64 endNs,
+    gX_U64 selfNs, gX_I32 slot) {
+    gX_I32 index = gX_Profiler_TraceReserve(startNs, slot);
+    gX_Profiler_TraceFinish(index, endNs, selfNs);
+}
+
+static gX_U32 gX_Profiler_PercentileIndex(gX_U32 count, gX_U32 percent) {
+    gX_U32 rank = (count * percent + 99u) / 100u;
+    if (rank == 0) rank = 1;
+    if (rank > count) rank = count;
+    return rank - 1u;
+}
+
+static gX_I0 gX_Profiler_Rolling(gX_U32 slotIndex, gX_U32 self,
+    gX_U64 *p50, gX_U64 *p95, gX_U64 *maxNs) {
+    gX_U64 values[GX_PROFILER_SAMPLES];
+    gX_ProfilerSlot *slot = &gX_Profiler_Slots[slotIndex];
+    gX_U32 count = slot->sampleCount;
+    gX_U32 start;
+    *p50 = 0;
+    *p95 = 0;
+    *maxNs = 0;
+    if (!gX_Profiler_Samples || count == 0) return;
+    if (count > GX_PROFILER_SAMPLES) count = GX_PROFILER_SAMPLES;
+    start = (slot->sampleHead + GX_PROFILER_SAMPLES - count)
+        % GX_PROFILER_SAMPLES;
+    for (gX_U32 i = 0; i < count; i++) {
+        gX_U32 sample = (start + i) % GX_PROFILER_SAMPLES;
+        values[i] = (gX_U64)(*gX_Profiler_SampleAt(slotIndex, sample, self))
+            * 10000ull;
+    }
+    for (gX_U32 i = 1; i < count; i++) {
+        gX_U64 key = values[i];
+        gX_U32 j = i;
+        while (j > 0 && values[j - 1] > key) {
+            values[j] = values[j - 1];
+            j--;
+        }
+        values[j] = key;
+    }
+    *p50 = values[gX_Profiler_PercentileIndex(count, 50)];
+    *p95 = values[gX_Profiler_PercentileIndex(count, 95)];
+    *maxNs = values[count - 1];
+}
+
+gX_I0 gX_Profiler_Reset(gX_I0) {
+    gX_U64 now;
+    gX_F64 frameMs;
+    gX_Profiler_TraceInit();
+    gX_Profiler_SamplesInit();
+    if (gX_Profiler_WatchdogMs < 0.0) {
+        const gX_I8 *wd = (const gX_I8 *)getenv("GX_FRAME_WATCHDOG_MS");
+        gX_Profiler_WatchdogMs = (wd && wd[0])
+            ? atof((const char *)wd) : 0.0;
+    }
+    now = gX_Profiler_Now();
     gX_Profiler_LastFrameNs = (gX_Profiler_FrameStartNs > 0)
         ? now - gX_Profiler_FrameStartNs : 0;
     gX_Profiler_FrameStartNs = now;
@@ -157,12 +294,32 @@ gX_I0 gX_Profiler_Reset(gX_I0) {
         if (gX_Profiler_HistoryCount < GX_PROFILER_HISTORY)
             gX_Profiler_HistoryCount++;
     }
-    //opencode: frame watchdog — the previous frame's duration is known here
+    for (gX_U32 i = 0; i < gX_Profiler_SlotCount; i++) {
+        gX_ProfilerSlot *slot = &gX_Profiler_Slots[i];
+        slot->lastNs = slot->frameNs;
+        slot->lastSelfNs = slot->frameSelfNs;
+        slot->lastCalls = slot->frameCalls;
+        if (slot->lastCalls > 0 && gX_Profiler_Samples) {
+            gX_U32 head = slot->sampleHead;
+            *gX_Profiler_SampleAt(i, head, 0) =
+                gX_Profiler_Quantize(slot->lastNs);
+            *gX_Profiler_SampleAt(i, head, 1) =
+                gX_Profiler_Quantize(slot->lastSelfNs);
+            slot->sampleHead = (gX_U16)((head + 1u) % GX_PROFILER_SAMPLES);
+            if (slot->sampleCount < GX_PROFILER_SAMPLES)
+                slot->sampleCount++;
+        }
+        slot->frameNs = 0;
+        slot->frameSelfNs = 0;
+        slot->frameCalls = 0;
+    }
+    gX_Profiler_FrameDepth = 0;
+    frameMs = (gX_F64)gX_Profiler_LastFrameNs / 1000000.0;
     if (gX_Profiler_WatchdogMs > 0.0 && gX_Profiler_LastFrameNs > 0) {
-        gX_F64 frameMs = (gX_F64)gX_Profiler_LastFrameNs / 1000000.0;
         if (frameMs > gX_Profiler_WatchdogMs) {
+            const gX_I8 *abortEnv =
+                (const gX_I8 *)getenv("GX_FRAME_WATCHDOG_ABORT");
             gX_Profiler_WatchdogHits++;
-            const char *abortEnv = getenv("GX_FRAME_WATCHDOG_ABORT");
             if (abortEnv && abortEnv[0] == '1') {
                 gX_TraceLog(gX_LOG_ERROR,
                     "GX_WATCHDOG: frame %llu took %.2f ms (budget %.2f ms) "
@@ -188,16 +345,12 @@ gX_I0 gX_Profiler_Reset(gX_I0) {
     }
     gX_Profiler_LastCheckNs = now;
     gX_Profiler_FrameIndex++;
-    for (gX_U32 i = 0; i < gX_Profiler_SlotCount; i++) {
-        gX_Profiler_Slots[i].lastNs = gX_Profiler_Slots[i].frameNs;
-        gX_Profiler_Slots[i].lastCalls = gX_Profiler_Slots[i].frameCalls;
-        gX_Profiler_Slots[i].frameNs = 0;
-        gX_Profiler_Slots[i].frameCalls = 0;
-    }
-    if (gX_Profiler_DumpInterval <= 0) {
-        const char *interval = getenv("GX_PROFILE_DUMP");
+    if (!gX_Profiler_DumpEnvChecked) {
+        const gX_I8 *interval =
+            (const gX_I8 *)getenv("GX_PROFILE_DUMP");
+        gX_Profiler_DumpEnvChecked = 1;
         gX_Profiler_DumpInterval = (interval && interval[0])
-            ? atoi(interval) : 0;
+            ? atoi((const char *)interval) : 0;
     }
     if (gX_Profiler_DumpInterval > 0
         && (gX_Profiler_FrameIndex % (gX_U64)gX_Profiler_DumpInterval) == 0)
@@ -206,79 +359,191 @@ gX_I0 gX_Profiler_Reset(gX_I0) {
 
 gX_I0 gX_Profiler_Check(const gX_I8 *name) {
     gX_U64 now = gX_Profiler_Now();
-    gX_ProfilerSlot *slot = gX_Profiler_Find(name, 1);
+    gX_U64 start = gX_Profiler_LastCheckNs;
+    gX_U64 delta = now - start;
+    gX_I32 parent = gX_Profiler_TopSlot();
+    gX_ProfilerSlot *slot = gX_Profiler_Find(name, 1, parent);
     if (slot) {
-        slot->frameNs += now - gX_Profiler_LastCheckNs;
+        slot->frameNs += delta;
+        slot->frameSelfNs += delta;
         slot->frameCalls++;
+        slot->totalCalls++;
+        gX_Profiler_TraceAdd(start, now, delta,
+            gX_Profiler_SlotIndex(slot));
     }
+    if (gX_Profiler_FrameDepth > 0)
+        gX_Profiler_Frames[gX_Profiler_FrameDepth - 1].childNs += delta;
     gX_Profiler_LastCheckNs = now;
 }
 
 gX_I0 gX_Profiler_ZoneBegin(const gX_I8 *name) {
-    if (gX_Profiler_ZoneDepth >= GX_PROFILER_MAX_DEPTH) return;
-    gX_ProfilerZone *zone = &gX_Profiler_Zones[gX_Profiler_ZoneDepth++];
-    zone->name = name;
-    zone->startNs = gX_Profiler_Now();
-    zone->traceIndex = -1;
-    if (gX_Profiler_TraceEvents) {
-        gX_U32 index = gX_Profiler_TraceHead;
-        gX_ProfilerTraceEvent *event = &gX_Profiler_TraceEvents[index];
-        event->name = name;
-        event->startNs = zone->startNs;
-        event->endNs = 0;
-        gX_Profiler_TraceHead = (gX_Profiler_TraceHead + 1)
-            % gX_Profiler_TraceCapacity;
-        gX_Profiler_TraceTotal++;
-        zone->traceIndex = (gX_I32)index;
-    }
+    gX_ProfilerSlot *slot;
+    gX_ProfilerFrame *frame;
+    gX_I32 parent;
+    gX_I32 slotIndex = -1;
+    gX_U64 start;
+    if (gX_Profiler_FrameDepth >= GX_PROFILER_MAX_DEPTH) return;
+    parent = gX_Profiler_TopSlot();
+    slot = gX_Profiler_Find(name, 1, parent);
+    if (slot) slotIndex = gX_Profiler_SlotIndex(slot);
+    start = gX_Profiler_Now();
+    frame = &gX_Profiler_Frames[gX_Profiler_FrameDepth];
+    frame->slot = (gX_I16)slotIndex;
+    frame->kind = GX_PROFILER_FRAME_ZONE;
+    frame->reserved = 0;
+    frame->startNs = start;
+    frame->childNs = 0;
+    frame->traceIndex = gX_Profiler_TraceReserve(start, slotIndex);
+    gX_Profiler_FrameDepth++;
 }
 
 gX_I0 gX_Profiler_ZoneEnd(const gX_I8 *name) {
-    if (gX_Profiler_ZoneDepth <= 0) return;
-    gX_ProfilerZone *zone = &gX_Profiler_Zones[--gX_Profiler_ZoneDepth];
-    gX_U64 endNs = gX_Profiler_Now();
-    gX_U64 delta = endNs - zone->startNs;
-    if (zone->traceIndex >= 0 && gX_Profiler_TraceEvents)
-        gX_Profiler_TraceEvents[zone->traceIndex].endNs = endNs;
-    gX_ProfilerSlot *slot = gX_Profiler_Find(zone->name, 1);
-    if (slot) {
-        slot->frameNs += delta;
-        slot->frameCalls++;
+    gX_ProfilerFrame frame;
+    gX_U64 endNs;
+    gX_U64 delta;
+    gX_U64 selfDelta;
+    gX_I32 recursive = 0;
+    gX_I32 slotIndex;
+    gX_ProfilerSlot *slot = NULL;
+    if (gX_Profiler_FrameDepth == 0) return;
+    if (gX_Profiler_Frames[gX_Profiler_FrameDepth - 1].kind
+        != GX_PROFILER_FRAME_ZONE) return;
+    frame = gX_Profiler_Frames[--gX_Profiler_FrameDepth];
+    endNs = gX_Profiler_Now();
+    delta = endNs - frame.startNs;
+    selfDelta = delta > frame.childNs ? delta - frame.childNs : 0;
+    gX_Profiler_TraceFinish(frame.traceIndex, endNs, selfDelta);
+    for (gX_U32 i = 0; i < gX_Profiler_FrameDepth; i++) {
+        if (gX_Profiler_Frames[i].kind == GX_PROFILER_FRAME_ZONE
+            && gX_Profiler_Frames[i].slot == frame.slot) {
+            recursive = 1;
+            break;
+        }
     }
+    slotIndex = frame.slot;
+    if (slotIndex >= 0 && (gX_U32)slotIndex < gX_Profiler_SlotCount) {
+        slot = &gX_Profiler_Slots[slotIndex];
+        if (!recursive) slot->frameNs += delta;
+        slot->frameSelfNs += selfDelta;
+        slot->frameCalls++;
+        slot->totalCalls++;
+    }
+    if (gX_Profiler_FrameDepth > 0)
+        gX_Profiler_Frames[gX_Profiler_FrameDepth - 1].childNs += delta;
+    (void)name;
+}
+
+gX_I0 gX_Profiler_SectionBegin(const gX_I8 *name) {
+    gX_Profiler_ZoneBegin(name);
+}
+
+gX_I0 gX_Profiler_SectionEnd(const gX_I8 *name) {
+    gX_Profiler_ZoneEnd(name);
+}
+
+gX_I0 gX_Profiler_PhaseBegin(const gX_I8 *name) {
+    gX_ProfilerSlot *slot;
+    gX_ProfilerFrame *frame;
+    gX_I32 parent;
+    gX_I32 slotIndex = -1;
+    if (gX_Profiler_FrameDepth >= GX_PROFILER_MAX_DEPTH) return;
+    parent = gX_Profiler_TopSlot();
+    slot = gX_Profiler_Find(name, 1, parent);
+    if (slot) slotIndex = gX_Profiler_SlotIndex(slot);
+    frame = &gX_Profiler_Frames[gX_Profiler_FrameDepth];
+    frame->slot = (gX_I16)slotIndex;
+    frame->kind = GX_PROFILER_FRAME_PHASE;
+    frame->reserved = 0;
+    frame->traceIndex = -1;
+    frame->startNs = 0;
+    frame->childNs = 0;
+    gX_Profiler_FrameDepth++;
+}
+
+gX_I0 gX_Profiler_PhaseEnd(const gX_I8 *name) {
+    gX_ProfilerFrame frame;
+    gX_U64 now;
+    gX_U64 start;
+    gX_U64 delta;
+    gX_U64 selfDelta;
+    gX_I32 slotIndex;
+    gX_I32 frameIndex;
+    frameIndex = (gX_I32)gX_Profiler_FrameDepth - 1;
+    while (frameIndex >= 0
+        && gX_Profiler_Frames[frameIndex].kind
+            != GX_PROFILER_FRAME_PHASE)
+        frameIndex--;
+    if (frameIndex < 0) return;
+    frame = gX_Profiler_Frames[frameIndex];
+    gX_Profiler_FrameDepth = (gX_U32)frameIndex;
+    now = gX_Profiler_Now();
+    start = gX_Profiler_LastCheckNs;
+    delta = now - start;
+    selfDelta = delta > frame.childNs ? delta - frame.childNs : 0;
+    slotIndex = frame.slot;
+    if (slotIndex >= 0 && (gX_U32)slotIndex < gX_Profiler_SlotCount) {
+        gX_ProfilerSlot *slot = &gX_Profiler_Slots[slotIndex];
+        slot->frameNs += delta;
+        slot->frameSelfNs += selfDelta;
+        slot->frameCalls++;
+        slot->totalCalls++;
+        gX_Profiler_TraceAdd(start, now, selfDelta, slotIndex);
+    }
+    if (gX_Profiler_FrameDepth > 0)
+        gX_Profiler_Frames[gX_Profiler_FrameDepth - 1].childNs += delta;
+    gX_Profiler_LastCheckNs = now;
     (void)name;
 }
 
 gX_I0 gX_Profiler_TraceWrite(gX_I0) {
+    gX_U32 capacity;
+    gX_U32 count;
+    gX_U32 first;
+    gX_U32 written = 0;
+    gX_U64 baseNs = 0;
+    FILE *file;
     if (!gX_Profiler_TraceEvents || !gX_Profiler_TracePath[0]) return;
-    FILE *file = fopen((const char *)gX_Profiler_TracePath, "w");
+    file = fopen((const char *)gX_Profiler_TracePath, "w");
     if (!file) {
         gX_TraceLog(gX_LOG_WARNING, "GX_PROFILE_TRACE: cannot write '%s'",
             gX_Profiler_TracePath);
         return;
     }
-    gX_U32 capacity = gX_Profiler_TraceCapacity;
-    gX_U32 count = (gX_Profiler_TraceTotal < capacity)
+    capacity = gX_Profiler_TraceCapacity;
+    count = (gX_Profiler_TraceTotal < capacity)
         ? (gX_U32)gX_Profiler_TraceTotal : capacity;
-    gX_U32 first = (gX_Profiler_TraceTotal < capacity)
+    first = (gX_Profiler_TraceTotal < capacity)
         ? 0 : gX_Profiler_TraceHead;
-    gX_U64 baseNs = 0;
     for (gX_U32 i = 0; i < count; i++) {
         const gX_ProfilerTraceEvent *event =
             &gX_Profiler_TraceEvents[(first + i) % capacity];
-        if (event->startNs && (baseNs == 0 || event->startNs < baseNs))
+        if (event->startNs && event->endNs >= event->startNs
+            && (baseNs == 0 || event->startNs < baseNs))
             baseNs = event->startNs;
     }
     fprintf(file, "{\"traceEvents\":[");
-    gX_U32 written = 0;
     for (gX_U32 i = 0; i < count; i++) {
         const gX_ProfilerTraceEvent *event =
             &gX_Profiler_TraceEvents[(first + i) % capacity];
-        if (!event->name || event->endNs < event->startNs) continue;
+        const gX_ProfilerSlot *slot;
+        const gX_I8 *parentName;
+        if (event->slot < 0
+            || (gX_U32)event->slot >= gX_Profiler_SlotCount) continue;
+        if (!event->startNs || event->endNs < event->startNs) continue;
+        slot = &gX_Profiler_Slots[event->slot];
+        parentName = (slot->parent >= 0
+            && (gX_U32)slot->parent < gX_Profiler_SlotCount)
+            ? gX_Profiler_Slots[slot->parent].name
+            : (const gX_I8 *)"-";
         fprintf(file, "%s{\"name\":\"%s\",\"ph\":\"X\",\"ts\":%.3f,"
-            "\"dur\":%.3f,\"pid\":1,\"tid\":1}",
-            written ? "," : "", event->name,
+            "\"dur\":%.3f,\"pid\":1,\"tid\":1,\"args\":{\"parent\":\"%s\","
+            "\"depth\":%u,\"slot\":%d,\"self_ms\":%.3f}}",
+            written ? "," : "", (const char *)slot->name,
             (gX_F64)(event->startNs - baseNs) / 1000.0,
-            (gX_F64)(event->endNs - event->startNs) / 1000.0);
+            (gX_F64)(event->endNs - event->startNs) / 1000.0,
+            (const char *)parentName, (gX_U32)slot->depth,
+            (gX_I32)event->slot,
+            (gX_F64)event->selfNs / 1000000.0);
         written++;
     }
     fprintf(file, "]}\n");
@@ -289,7 +554,8 @@ gX_I0 gX_Profiler_TraceWrite(gX_I0) {
 
 gX_I0 gX_Profiler_Dump(gX_I0) {
     gX_F64 frameMs = (gX_F64)gX_Profiler_LastFrameNs / 1000000.0;
-    gX_F32 minMs = 0.0f, maxMs = 0.0f;
+    gX_F32 minMs = 0.0f;
+    gX_F32 maxMs = 0.0f;
     gX_F64 avgMs = 0.0;
     if (gX_Profiler_HistoryCount > 0) {
         minMs = gX_Profiler_History[0];
@@ -308,15 +574,32 @@ gX_I0 gX_Profiler_Dump(gX_I0) {
         (gX_F64)minMs, avgMs, (gX_F64)maxMs, gX_Profiler_HistoryCount,
         gX_Profiler_SlotCount);
     for (gX_U32 i = 0; i < gX_Profiler_SlotCount; i++) {
-        gX_ProfilerSlot *slot = &gX_Profiler_Slots[i];
-        if (!slot->used || slot->lastCalls == 0) continue;
-        gX_F64 ms = (gX_F64)slot->lastNs / 1000000.0;
-        gX_F64 pct = (gX_Profiler_LastFrameNs > 0)
-            ? 100.0 * (gX_F64)slot->lastNs
+        const gX_ProfilerEntry *entry = gX_Profiler_Entry(i);
+        gX_F64 ms;
+        gX_F64 pct;
+        if (!entry || entry->lastCalls == 0) continue;
+        ms = (gX_F64)entry->lastNs / 1000000.0;
+        pct = (gX_Profiler_LastFrameNs > 0)
+            ? 100.0 * (gX_F64)entry->lastNs
                 / (gX_F64)gX_Profiler_LastFrameNs : 0.0;
         gX_TraceLog(gX_LOG_INFO,
-            "GX_PROFILE:   name=%s calls=%u ms=%.3f pct=%.1f",
-            (const char *)slot->name, slot->lastCalls, ms, pct);
+            "GX_PROFILE:   name=%s calls=%u ms=%.3f pct=%.1f "
+            "self_ms=%.3f self_pct=%.1f p50_ms=%.3f p95_ms=%.3f max_ms=%.3f "
+            "self_p50_ms=%.3f self_p95_ms=%.3f self_max_ms=%.3f "
+            "depth=%u parent=%d index=%u window=%u total_calls=%llu",
+            (const char *)entry->name, entry->lastCalls, ms, pct,
+            (gX_F64)entry->lastSelfNs / 1000000.0,
+            (gX_Profiler_LastFrameNs > 0)
+                ? 100.0 * (gX_F64)entry->lastSelfNs
+                    / (gX_F64)gX_Profiler_LastFrameNs : 0.0,
+            (gX_F64)entry->rollingP50Ns / 1000000.0,
+            (gX_F64)entry->rollingP95Ns / 1000000.0,
+            (gX_F64)entry->rollingMaxNs / 1000000.0,
+            (gX_F64)entry->rollingSelfP50Ns / 1000000.0,
+            (gX_F64)entry->rollingSelfP95Ns / 1000000.0,
+            (gX_F64)entry->rollingSelfMaxNs / 1000000.0,
+            entry->depth, (gX_I32)entry->parent, i, entry->window,
+            (unsigned long long)entry->totalCalls);
     }
 }
 
@@ -326,10 +609,21 @@ gX_U32 gX_Profiler_EntryCount(gX_I0) {
 
 const gX_ProfilerEntry *gX_Profiler_Entry(gX_U32 index) {
     static gX_ProfilerEntry entry;
+    gX_ProfilerSlot *slot;
     if (index >= gX_Profiler_SlotCount) return NULL;
-    entry.name = gX_Profiler_Slots[index].name;
-    entry.lastNs = gX_Profiler_Slots[index].lastNs;
-    entry.lastCalls = gX_Profiler_Slots[index].lastCalls;
+    slot = &gX_Profiler_Slots[index];
+    entry.name = slot->name;
+    entry.lastNs = slot->lastNs;
+    entry.lastCalls = slot->lastCalls;
+    entry.lastSelfNs = slot->lastSelfNs;
+    entry.totalCalls = slot->totalCalls;
+    entry.parent = (gX_I32)slot->parent;
+    entry.depth = (gX_U32)slot->depth;
+    entry.window = (gX_U32)slot->sampleCount;
+    gX_Profiler_Rolling(index, 0, &entry.rollingP50Ns,
+        &entry.rollingP95Ns, &entry.rollingMaxNs);
+    gX_Profiler_Rolling(index, 1, &entry.rollingSelfP50Ns,
+        &entry.rollingSelfP95Ns, &entry.rollingSelfMaxNs);
     return &entry;
 }
 
@@ -338,12 +632,47 @@ gX_F64 gX_Profiler_FrameMs(gX_I0) {
 }
 
 gX_U32 gX_Profiler_HistoryCopy(gX_F32 *out, gX_U32 max) {
+    gX_U32 count;
+    gX_U32 start;
     if (!out || max == 0) return 0;
-    gX_U32 count = gX_Profiler_HistoryCount < max
+    count = gX_Profiler_HistoryCount < max
         ? gX_Profiler_HistoryCount : max;
-    gX_U32 start = (gX_Profiler_HistoryHead + GX_PROFILER_HISTORY
+    start = (gX_Profiler_HistoryHead + GX_PROFILER_HISTORY
         - gX_Profiler_HistoryCount) % GX_PROFILER_HISTORY;
     for (gX_U32 hi = 0; hi < count; hi++)
         out[hi] = gX_Profiler_History[(start + hi) % GX_PROFILER_HISTORY];
     return count;
+}
+
+gX_I0 gX_Profiler_Shutdown(gX_I0) {
+    if (gX_Profiler_TraceEvents) {
+        gX_Free((gX_I0 *)gX_Profiler_TraceEvents);
+        gX_Profiler_TraceEvents = NULL;
+    }
+    if (gX_Profiler_Samples) {
+        gX_Free((gX_I0 *)gX_Profiler_Samples);
+        gX_Profiler_Samples = NULL;
+    }
+    memset(gX_Profiler_Slots, 0, sizeof(gX_Profiler_Slots));
+    memset(gX_Profiler_Frames, 0, sizeof(gX_Profiler_Frames));
+    memset(gX_Profiler_History, 0, sizeof(gX_Profiler_History));
+    gX_Profiler_TracePath[0] = '\0';
+    gX_Profiler_TraceCapacity = 0;
+    gX_Profiler_TraceHead = 0;
+    gX_Profiler_TraceTotal = 0;
+    gX_Profiler_TraceChecked = 0;
+    gX_Profiler_SamplesChecked = 0;
+    gX_Profiler_SlotCount = 0;
+    gX_Profiler_FrameDepth = 0;
+    gX_Profiler_LastCheckNs = 0;
+    gX_Profiler_FrameStartNs = 0;
+    gX_Profiler_LastFrameNs = 0;
+    gX_Profiler_FrameIndex = 0;
+    gX_Profiler_HistoryCount = 0;
+    gX_Profiler_HistoryHead = 0;
+    gX_Profiler_WatchdogMs = -1.0;
+    gX_Profiler_WatchdogHits = 0;
+    gX_Profiler_WatchdogLastDump = 0;
+    gX_Profiler_DumpEnvChecked = 0;
+    gX_Profiler_DumpInterval = 0;
 }

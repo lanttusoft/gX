@@ -224,6 +224,64 @@ static gX_I0 gfx_debug_panel(gX_RendererGFX *gfx) {
 }
 
 
+//[ai: idea=GX-I263, reason="Scene profiler renders the hierarchical entry tree with inclusive/self and rolling stats"]
+typedef struct GfxProfilerEntry {
+    const gX_I8 *name;
+    gX_I32 parent;
+    gX_U32 lastCalls;
+    gX_U64 lastNs;
+    gX_U64 lastSelfNs;
+    gX_U64 rollingP50Ns;
+    gX_U64 rollingP95Ns;
+    gX_U64 rollingMaxNs;
+} GfxProfilerEntry;
+
+static gX_I0 gfx_profiler_tree_row(const GfxProfilerEntry *entries,
+    gX_U32 total, gX_U32 index)
+{
+    const GfxProfilerEntry *entry = &entries[index];
+    gX_I1 hasChildren = false;
+    ImGuiTreeNodeFlags flags;
+    gX_I1 open;
+    if (entry->lastCalls == 0) return;
+    for (gX_U32 ci = 0; ci < total; ci++) {
+        if (entries[ci].lastCalls > 0
+            && entries[ci].parent == (gX_I32)index) {
+            hasChildren = true;
+            break;
+        }
+    }
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    flags = ImGuiTreeNodeFlags_SpanAllColumns
+        | ImGuiTreeNodeFlags_DefaultOpen;
+    if (!hasChildren)
+        flags |= ImGuiTreeNodeFlags_Leaf
+            | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    open = ImGui::TreeNodeEx((const void *)(uintptr_t)(index + 1),
+        flags, "%s", (const char *)entry->name);
+    ImGui::TableNextColumn();
+    ImGui::Text("%u", entry->lastCalls);
+    ImGui::TableNextColumn();
+    ImGui::Text("%.3f", (gX_F64)entry->lastNs / 1000000.0);
+    ImGui::TableNextColumn();
+    ImGui::Text("%.3f", (gX_F64)entry->lastSelfNs / 1000000.0);
+    ImGui::TableNextColumn();
+    ImGui::Text("%.3f", (gX_F64)entry->rollingP50Ns / 1000000.0);
+    ImGui::TableNextColumn();
+    ImGui::Text("%.3f", (gX_F64)entry->rollingP95Ns / 1000000.0);
+    ImGui::TableNextColumn();
+    ImGui::Text("%.3f", (gX_F64)entry->rollingMaxNs / 1000000.0);
+    if (hasChildren && open) {
+        for (gX_U32 ci = 0; ci < total; ci++) {
+            if (entries[ci].lastCalls > 0
+                && entries[ci].parent == (gX_I32)index)
+                gfx_profiler_tree_row(entries, total, ci);
+        }
+        ImGui::TreePop();
+    }
+}
+
 static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
     gX_U32 models = 0, loaded = 0, lights = 0, decals = 0, emitters = 0;
     for (gX_U32 mi = 0; mi < gfx->models.amount; mi++) {
@@ -244,37 +302,59 @@ static gX_I0 gfx_scene_stats_panel(gX_RendererGFX *gfx) {
     if (gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_RENDER, (const gX_I8 *)"profiler",
             GX_SETTINGS_UI_ADVANCED)
         && ImGui::CollapsingHeader("Profiler")) {
-        ImGui::TextDisabled("last frame %.2f ms", gX_Profiler_FrameMs());
+        ImGui::TextDisabled("last frame %.2f ms · rolling 32 active frames",
+            gX_Profiler_FrameMs());
         static gX_F32 history[120];
         gX_U32 samples = gX_Profiler_HistoryCopy(history, 120);
         if (samples > 1)
             ImGui::PlotLines("frame ms##profiler", history, (gX_I32)samples,
                 0, NULL, 0.0f, 33.3f, ImVec2(-1.0f, 48.0f));
-        if (ImGui::BeginTable("##profiler", 4,
-                ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) {
-            ImGui::TableSetupColumn("zone");
+        if (ImGui::BeginTable("##profiler", 7,
+                ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV
+                | ImGuiTableFlags_ScrollX)) {
+            ImGui::TableSetupColumn("zone",
+                ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn("calls",
-                ImGuiTableColumnFlags_WidthFixed, 48.0f);
-            ImGui::TableSetupColumn("ms",
-                ImGuiTableColumnFlags_WidthFixed, 64.0f);
-            ImGui::TableSetupColumn("pct",
-                ImGuiTableColumnFlags_WidthFixed, 52.0f);
+                ImGuiTableColumnFlags_WidthFixed, 44.0f);
+            ImGui::TableSetupColumn("incl",
+                ImGuiTableColumnFlags_WidthFixed, 58.0f);
+            ImGui::TableSetupColumn("self",
+                ImGuiTableColumnFlags_WidthFixed, 58.0f);
+            ImGui::TableSetupColumn("p50",
+                ImGuiTableColumnFlags_WidthFixed, 58.0f);
+            ImGui::TableSetupColumn("p95",
+                ImGuiTableColumnFlags_WidthFixed, 58.0f);
+            ImGui::TableSetupColumn("max",
+                ImGuiTableColumnFlags_WidthFixed, 58.0f);
             ImGui::TableHeadersRow();
-            gX_F64 frameMs = gX_Profiler_FrameMs();
-            for (gX_U32 pi = 0; pi < gX_Profiler_EntryCount(); pi++) {
+            GfxProfilerEntry profilerEntries[256];
+            gX_U32 total = 0;
+            gX_U32 count = gX_Profiler_EntryCount();
+            if (count > 256) count = 256;
+            for (gX_U32 pi = 0; pi < count; pi++) {
                 const gX_ProfilerEntry *entry = gX_Profiler_Entry(pi);
-                if (!entry || entry->lastCalls == 0) continue;
-                gX_F64 ms = (gX_F64)entry->lastNs / 1000000.0;
-                ImGui::TableNextRow();
-                ImGui::TableNextColumn();
-                ImGui::TextUnformatted((const char *)entry->name);
-                ImGui::TableNextColumn();
-                ImGui::Text("%u", entry->lastCalls);
-                ImGui::TableNextColumn();
-                ImGui::Text("%.3f", ms);
-                ImGui::TableNextColumn();
-                ImGui::Text("%.1f", frameMs > 0.0 ? 100.0 * ms / frameMs
-                    : 0.0);
+                if (!entry) continue;
+                profilerEntries[total].name = entry->name;
+                profilerEntries[total].parent = entry->parent;
+                profilerEntries[total].lastCalls = entry->lastCalls;
+                profilerEntries[total].lastNs = entry->lastNs;
+                profilerEntries[total].lastSelfNs = entry->lastSelfNs;
+                profilerEntries[total].rollingP50Ns = entry->rollingP50Ns;
+                profilerEntries[total].rollingP95Ns = entry->rollingP95Ns;
+                profilerEntries[total].rollingMaxNs = entry->rollingMaxNs;
+                total++;
+            }
+            for (gX_U32 pi = 0; pi < total; pi++) {
+                gX_I1 hasActiveParent = false;
+                if (profilerEntries[pi].lastCalls == 0) continue;
+                if (profilerEntries[pi].parent >= 0
+                    && (gX_U32)profilerEntries[pi].parent < total) {
+                    const GfxProfilerEntry *parent =
+                        &profilerEntries[profilerEntries[pi].parent];
+                    hasActiveParent = parent->lastCalls > 0;
+                }
+                if (!hasActiveParent)
+                    gfx_profiler_tree_row(profilerEntries, total, pi);
             }
             ImGui::EndTable();
         }

@@ -67,9 +67,10 @@
 
 #include "game/game.h"
 
+//[ai: idea=GX-I263, reason="scoped sections/phases feed the hierarchical profiler tree"]
 //opencode: profiler checkpoints wired into main loop
 #define GX_PROFILER_CHECK(func, name) \
-    do { func; gX_Profiler_Check(name); } while(0)
+    do { gX_Profiler_PhaseBegin(name); func; gX_Profiler_PhaseEnd(name); } while(0)
 
 static gX_I32 gX_Loop_Update(gX_I0) {
     gX_I32 errors = 0;
@@ -79,7 +80,9 @@ static gX_I32 gX_Loop_Update(gX_I0) {
     //should be updated after those
     //ex. gui may depend on audio, so that audio gets updated before gui
     
-    GX_PROFILER_CHECK( gX_Profiler_Reset(),                                   "begin" );
+    gX_Profiler_Reset();
+    GX_PROFILE_SECTION_BEGIN("section:update");
+    gX_Profiler_Check("begin");
     GX_PROFILER_CHECK( gX_MainData_Update_Before(),                           "maindata" );
     GX_PROFILER_CHECK( gX_ResourceManager_Update(),                           "resource" );
     GX_PROFILER_CHECK( gX_GameData_Update(),                                  "gamedata" );
@@ -141,6 +144,7 @@ static gX_I32 gX_Loop_Update(gX_I0) {
     errors = gX_MainData_Update_After();
     GX_PROFILER_CHECK( gX_Debug_Update(),                                     "debug" );
     gX_Profiler_Check("update end");
+    GX_PROFILE_SECTION_END("section:update");
     
     //backend
     if (!(maindata.backendLoaded)) return errors;
@@ -153,6 +157,7 @@ static gX_I32 gX_Loop_Draw(gX_I0) {
     gX_GL_State frameBefore = {0};
 
     if (!(maindata.backendLoaded)) return errors;
+    GX_PROFILE_SECTION_BEGIN("section:draw");
     gX_Profiler_Check("draw begin");
     gX_Drawing_Begin();
     if (drawDiag) {
@@ -211,6 +216,7 @@ static gX_I32 gX_Loop_Draw(gX_I0) {
     gX_Drawing_End();
 
     gX_Profiler_Check("draw end");
+    GX_PROFILE_SECTION_END("section:draw");
     return errors;
 }
 

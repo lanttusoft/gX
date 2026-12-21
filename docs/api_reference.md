@@ -130,7 +130,10 @@ this source beta.
   fragment texture units, per-stage sampler/unit admission, and combined-unit
   bounds for texture/cubemap slot binds.
 - `gX_Path/GX_PATH(type, name)` — resource path resolution
-- `gX_Profiler` / `GX_PROFILER_CHECK` — frame profiling
+- `gX_Profiler` / `GX_PROFILER_CHECK` — hierarchical frame profiling:
+  sections/phases/zones, inclusive/self time, call counts, rolling
+  p50/p95/max (`GX_PROFILE_SECTION_BEGIN/END`, `gX_Profiler_PhaseBegin/End`,
+  `gX_Profiler_Shutdown`; see `docs/debugging.md`)
 - `gX_Polisher_*` — runtime tuning of registered magic-number defaults
   (RegisterFloat/RegisterInt/Find/ResetAll/GenerateReport/ApplyEnv; the
   `GX_POLISHER="NAME=VALUE,..."` scripted hook). See the background
@@ -153,7 +156,8 @@ this source beta.
   structs.
 - `gX_String_*`, `gX_Log_*` (log config) / `gX_TraceLog_*` (module log
   macros: gX_TraceLog_GFX/GUI/MAIN/...), `gX_LoadingState_*`,
-  `gX_Datatype_*`, `gX_Raw_*`, `gX_Profiler_*` (frame phases/zones; see
+  `gX_Datatype_*`, `gX_Raw_*`, `gX_Profiler_*` (hierarchical sections/phases/
+  zones, inclusive/self and rolling p50/p95/max; see
   `docs/debugging.md`), `gX_Error_*` (boundary codes + last-error slot; see
   `docs/error_handling.md`), `gX_Debug_*` (crash traces + variable watches;
   see `docs/debugging.md`), `gX_Path_*`

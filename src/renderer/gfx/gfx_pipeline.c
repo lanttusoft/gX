@@ -2725,6 +2725,7 @@ static const gX_GFX_Pass s_gfxPasses[PASS_COUNT] = {
     //   and captures a clean buffer view without overlays or presentation FX.
     {"rtview",      Pass_On_RtView,     Pass_Run_RtView,       "debug RT",              "canvas"},
 };
+//[ai: idea=GX-I263, reason="every enabled GFX pass reports a hierarchical pass: zone"]
 static gX_I0 Pass_RunRange(gX_RendererGFX *gfx, gX_RenderTexture *outputRT, gX_I32 from, gX_I32 to)
 {
     if (from < 0 || to > (gX_I32)PASS_COUNT || from >= to) {
@@ -2733,10 +2734,15 @@ static gX_I0 Pass_RunRange(gX_RendererGFX *gfx, gX_RenderTexture *outputRT, gX_I
     }
     for (gX_I32 i = from; i < to; i++) {
         const gX_GFX_Pass *p = &s_gfxPasses[i];
+        gX_I8 zoneName[64];
         if (!p->enabled || p->enabled(gfx)) {
+            snprintf((char *)zoneName, sizeof(zoneName), "pass:%s",
+                (const char *)p->name);
             gX_RHI_BufferAudit_BeginPass(p->name);
             gX_RHI_Debug_BudgetBeginPass(p->name);
+            GX_PROFILE_ZONE_BEGIN(zoneName);
             p->run(gfx, outputRT);
+            GX_PROFILE_ZONE_END(zoneName);
             gX_RHI_Debug_BudgetEndPass(p->name);
             gX_RHI_BufferAudit_EndPass();
         }

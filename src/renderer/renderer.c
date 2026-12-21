@@ -166,13 +166,16 @@ static gX_I0 gX_Renderer_ModuleHeaps_Init(gX_I0) {
         } \
     }
 
+//[ai: idea=GX-I263, reason="renderer content modules report update/draw zones"]
 #define RENDERER_MODULE_UPDATE(field, type, flag, scene, drawarg) \
     { \
         gX_Renderer##type *ptrs = renderer.field.data; \
         for (gX_U32 i = 0; i < renderer.field.amount; i++) { \
             if (!renderer.field.state.UPDATE_ALL) break; \
             if (!renderer.field.meta[i].UPDATE) continue; \
+            GX_PROFILE_ZONE_BEGIN("module:" #field ":update"); \
             gX_Renderer##type##_Update(&ptrs[i]); \
+            GX_PROFILE_ZONE_END("module:" #field ":update"); \
         } \
     }
 
@@ -186,7 +189,9 @@ static gX_I0 gX_Renderer_ModuleHeaps_Init(gX_I0) {
         for (gX_U32 i = 0; i < renderer.field.amount; i++) { \
             if (!renderer.field.state.DRAW_ALL) break; \
             if (!renderer.field.meta[i].DRAW) continue; \
+            GX_PROFILE_ZONE_BEGIN("module:" #field ":draw"); \
             gX_Renderer##type##_Draw(&ptrs[i]); \
+            GX_PROFILE_ZONE_END("module:" #field ":draw"); \
         } \
         gX_GL_State_Pop(); \
     }
@@ -760,7 +765,9 @@ gX_I0 gX_Renderer_Draw(gX_I0) {
                 if (!renderer.background.state.DRAW_ALL) break;
                 if (!renderer.background.meta[i].DRAW) continue;
                 gX_RendererBackground *background = &backgrounds[i];
+                GX_PROFILE_ZONE_BEGIN("module:background:draw");
                 gX_RendererBackground_Draw(background,0);
+                GX_PROFILE_ZONE_END("module:background:draw");
             }
             gX_GL_State_Pop();
             GX_PROFILE_ZONE_END("renderer:background");

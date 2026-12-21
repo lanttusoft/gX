@@ -48,7 +48,9 @@
 
 #include "module/module.h"
 
+//[ai: idea=GX-I263]
 #include "common/log.h"
+#include "common/profiler.h"
 #include "rhi/rhi_debug.h"
 
 static gX_I32 gX_Backend_DeInit(gX_I0) {
@@ -113,6 +115,7 @@ gX_I32 gX_Unload(gX_I0) {
     
     gX_Shader_Trace_Shutdown();
     gX_RHI_Debug_MessageShutdown();
+    gX_Profiler_Shutdown();
     GX_UNLOAD_NOTE(gX_Backend_DeInit());
     
     gX_TraceLog_MAIN(gX_LOG_INFO,"Unloading done");
