@@ -152,39 +152,55 @@ def _z_paths(data):
     return {os.fsdecode(item) for item in data.split(b"\0") if item}
 
 
-def changed_paths(ref="HEAD", include_untracked=True, root=None):
-    """Changed paths relative to a resolved base commit.
+def changed_context(ref="HEAD", include_untracked=True, root=None):
+    """Changed paths plus the resolved base/head and untracked policy.
 
     The base is an explicit merge base when REF is not HEAD. Index and worktree
     diffs are collected separately so a staged change canceled on disk cannot
     disappear. Git errors are fatal; NUL parsing preserves unusual filenames.
+    REF=HEAD compares staged/worktree changes only (scope_only=True), matching
+    the historical behaviour of changed_paths().
     """
     repo = Path(root or ROOT)
-    head = _git_bytes(repo, ["rev-parse", "--verify", "HEAD^{commit}"]).strip()
-    if not head:
+    head = _git_bytes(repo, ["rev-parse", "--verify", "HEAD^{commit}"])
+    if not head.strip():
         raise RuntimeError("HEAD could not be resolved")
-    if ref and ref != "HEAD":
+    head = head.strip().decode()
+    scope_only = not ref or ref == "HEAD"
+    if not scope_only:
         target = _git_bytes(repo, ["rev-parse", "--verify",
-                                   f"{ref}^{{commit}}"]).strip()
-        base = _git_bytes(repo, ["merge-base", target.decode(), head.decode()]).strip()
+                                   f"{ref}^{{commit}}"]).strip().decode()
+        base = _git_bytes(repo, ["merge-base", target, head]).strip()
         if not base:
             raise RuntimeError(f"merge-base {ref}..HEAD is unavailable")
+        base = base.decode()
     else:
         base = head
     paths = set()
     if base != head:
         paths.update(_z_paths(_git_bytes(repo, [
-            "diff", "--name-only", "--no-renames", "-z",
-            base.decode(), head.decode()])))
+            "diff", "--name-only", "--no-renames", "-z", base, head])))
     paths.update(_z_paths(_git_bytes(repo, [
-        "diff", "--cached", "--name-only", "--no-renames", "-z",
-        base.decode()])))
+        "diff", "--cached", "--name-only", "--no-renames", "-z", base])))
     paths.update(_z_paths(_git_bytes(repo, [
         "diff", "--name-only", "--no-renames", "-z"])))
     if include_untracked:
         paths.update(_z_paths(_git_bytes(repo, [
             "ls-files", "--others", "--exclude-standard", "-z"])))
-    return sorted(path for path in paths if path)
+    return {
+        "reference": ref or "HEAD",
+        "head": head,
+        "base": base,
+        "scope_only": scope_only,
+        "include_untracked": bool(include_untracked),
+        "paths": sorted(path for path in paths if path),
+    }
+
+
+def changed_paths(ref="HEAD", include_untracked=True, root=None):
+    """Compatibility wrapper returning only the changed path list."""
+    return changed_context(ref, include_untracked=include_untracked,
+                           root=root)["paths"]
 
 
 def changed_files(ref):

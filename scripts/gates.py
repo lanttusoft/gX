@@ -49,36 +49,135 @@ def command_list(manifest, arguments):
     return 0
 
 
-def resolve_changed(arguments):
+def plan_input(arguments):
     if arguments.files is not None and arguments.changed is not None:
         raise RuntimeError("use either --files or --changed, not both")
     if arguments.files is not None:
-        return [item.strip() for item in arguments.files.split(",")
-                if item.strip()]
+        paths = [item.strip() for item in arguments.files.split(",")
+                 if item.strip()]
+        return paths, {
+            "mode": "files",
+            "files": paths,
+            "path_count": len(paths),
+            "untracked_policy": "not-applicable",
+        }
     if arguments.changed is not None:
-        return gate_manifest.changed_paths(
-            arguments.changed,
-            include_untracked=not getattr(arguments, "no_untracked", False))
-    return None
+        include_untracked = not getattr(arguments, "no_untracked", False)
+        changes = gate_manifest.changed_context(
+            arguments.changed, include_untracked=include_untracked)
+        context = {
+            "mode": "changed",
+            "reference": changes["reference"],
+            "head": changes["head"],
+            "base": changes["base"],
+            "path_count": len(changes["paths"]),
+            "paths": changes["paths"],
+            "untracked_policy": ("included" if include_untracked
+                                 else "excluded"),
+        }
+        if changes["scope_only"]:
+            context["note"] = (
+                "HEAD compares staged/worktree changes only; pass an explicit "
+                "BASE/ref to include committed branch work")
+        return changes["paths"], context
+    return None, {
+        "mode": "tier",
+        "path_count": 0,
+        "untracked_policy": "not-applicable",
+    }
+
+
+def resolve_changed(arguments):
+    return plan_input(arguments)[0]
+
+
+def plan_context(manifest, arguments, changed, selected, input_context):
+    by_name = {gate["name"]: gate for gate in manifest["gates"]}
+    requires = sorted({
+        capability
+        for item in selected
+        for capability in by_name.get(item["gate"], {}).get("requires", [])
+    })
+    context = dict(input_context)
+    context.update({
+        "tier": arguments.tier,
+        "selected_count": len(selected),
+        "requires": requires,
+    })
+    if not selected:
+        if changed is None:
+            reason = "tier has no gates"
+        elif not changed:
+            reason = "no changed paths"
+        elif input_context.get("mode") == "files":
+            reason = "provided files matched no gate inputs"
+        else:
+            reason = "changed paths matched no gate inputs"
+        context["empty_reason"] = reason
+        context["expansion"] = ""
+        return context
+    context["empty_reason"] = ""
+    if changed and all(item["reason"].startswith("shared harness:")
+                       for item in selected):
+        context["expansion"] = "shared harness"
+    elif changed and all(item["reason"].startswith("unmapped build input:")
+                         for item in selected):
+        context["expansion"] = "unmapped build input"
+    elif changed is None:
+        context["expansion"] = "tier selection"
+    else:
+        context["expansion"] = ""
+    return context
+
+
+def format_plan_context(context):
+    parts = [
+        f"tier={context.get('tier', '?')}",
+        f"mode={context.get('mode', '?')}",
+        f"paths={context.get('path_count', 0)}",
+        f"untracked={context.get('untracked_policy', '?')}",
+        f"selected={context.get('selected_count', 0)}",
+    ]
+    if context.get("reference"):
+        parts.append(f"ref={context['reference']}")
+    if context.get("base"):
+        parts.append(f"base={context['base'][:12]}")
+    if context.get("head"):
+        parts.append(f"head={context['head'][:12]}")
+    if context.get("requires"):
+        parts.append("requires=" + ",".join(context["requires"]))
+    if context.get("expansion"):
+        parts.append(f"expansion={context['expansion']}")
+    if context.get("empty_reason"):
+        parts.append(f"reason={context['empty_reason']}")
+    return "GATES: context " + " ".join(parts)
 
 
 def command_plan(manifest, arguments):
     try:
-        changed = resolve_changed(arguments)
+        changed, input_context = plan_input(arguments)
     except RuntimeError as error:
         print(f"GATES: {error}", file=sys.stderr)
         return 2
     selected = gate_manifest.plan(manifest, arguments.tier, changed)
+    context = plan_context(manifest, arguments, changed, selected,
+                           input_context)
     if arguments.json:
-        print(json.dumps({"tier": arguments.tier,
-                          "changed": arguments.changed,
-                          "files": arguments.files,
-                          "gates": selected}, indent=2))
+        print(json.dumps({
+            "tier": arguments.tier,
+            "changed": arguments.changed,
+            "files": arguments.files,
+            "gates": selected,
+            "context": context,
+        }, indent=2))
         return 0
     for item in selected:
         print(f"{item['gate']:22s} {item['reason']}")
     if not selected:
         print("GATES: no affected gates")
+    print(format_plan_context(context))
+    if context.get("note"):
+        print(f"GATES: note: {context['note']}")
     return 0
 
 

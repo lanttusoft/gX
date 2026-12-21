@@ -8,6 +8,44 @@ contract. Read [`docs/ai_policy.md`](docs/ai_policy.md) and
 [`CONTRIBUTING.md`](CONTRIBUTING.md) first; this file adds the practical
 workflow.
 
+<!-- [ai: idea=GX-I270] short precedence and build-free agent loop contract. -->
+## Agent quick contract
+
+Use this table to resolve common precedence questions; the linked contracts
+remain authoritative, and ask/review when a change needs human judgment.
+
+| Topic | Precedence / default |
+|---|---|
+| Build language vs style | Build is GNU11 C (C++11 for tools); write C99/POSIX-style code with gX aliases (`cmake/CompilerFlags.cmake`, `docs/static_analysis.md`). |
+| Raw types and bool | New engine code uses gX aliases and no `stdbool.h`; existing raw declarations in the type-audit baseline are legacy, not permission to add more. |
+| Braces and comments | New code uses Allman braces and no comments inside function bodies; legacy exceptions in existing files are not a template. |
+| Structs | New engine structs start with `name[128]`/`description[256]` where required; ABI, serialization and third-party layouts keep their documented shape — never change a layout blindly. |
+| AI markers vs fields | Mark AI-authored changes (`//[ai: ...]`, `#[ai: ...]`, `<!-- [ai: ...] -->`); legacy `//ai:`/`//opencode:` stay accepted. Fields are optional; the marker is not, and report-only marker audit rules do not waive it. |
+| Script headers | Python/shell files carry GPL-3.0-or-later SPDX and copyright; follow existing year/owner wording and do not invent owners. |
+| Human review / licensing | AI output is a draft; humans own scope, architecture, licenses, visual direction and merge/publish/release decisions. Every committed asset needs provenance. |
+
+### Working loops (build-free first)
+
+- **Plan first:** `make plan-changed BASE=<ref> TIER=quick` (or
+  `python3 scripts/gates.py plan --files ...`) previews affected gates without
+  building; `PLAN_JSON=1`/`--json` includes resolved base/head, paths,
+  untracked policy, selected count and required capabilities.
+- **Preview local capabilities:** `make env-preview` reports capability probes
+  and local PASS/SKIP/BLOCKED gate semantics; it is report-only and never
+  installs tools.
+- `make check-changed` runs the full `check-cpu` lane before planning and is
+  developer-only partial evidence; use `plan-changed` before paying that cost.
+- **Verification ladder:** plan/preview → `./build.sh` +
+  `./build/gX_build --test-only` → focused gate(s) → `make check-fast`
+  (integration, historically ~12–16 min, display-heavy) → `make check`
+  (admission; needs sibling `../proofs`; 32-gate plan) → `make check-all`
+  (full 212-gate release evidence). Contribution minimum is build + unit +
+  focused gate; admission is separate. `SKIP`, cache hits and retries are not
+  fresh PASS claims; report exactly what ran.
+- **Read-only work** does not edit or run heavy gates. Before editing, follow
+  the worktree/bus rules below; on handoff record notes and release claims.
+  Never remove/prune worktrees, branches or unknown files without approval.
+
 ## What this repository is
 
 - gX is a raylib-only game engine built as GNU11 C (C++11 for tools) in a
@@ -25,6 +63,8 @@ workflow.
 ## Build and verify
 
 ```bash
+make plan-changed BASE=origin/main TIER=quick  # build-free affected-gate preview
+make env-preview                 # build-free local capability/skip preview
 ./build.sh                       # Debug build (build/gX_build)
 ./build/gX_build --test-only     # unit tests, no window
 make check-fast                  # fast admission (build + focused gates)

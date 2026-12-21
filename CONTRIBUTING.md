@@ -64,10 +64,15 @@ unrelated subsystems into one refactor.
 - New public `gX_*` families need an entry in `docs/api_reference.md`; new
   enums need their `String()` implementation.
 - AI-assisted contributions are welcome and follow the same review and
-  gates. Mark them with `//ai:` above the affected code (`#ai:` in shell,
-  `<!-- //ai: -->` in Markdown); the historical `//opencode:` alias is also
-  accepted. Read [`AI_CONTRIBUTING.md`](AI_CONTRIBUTING.md) and the
-  [AI policy](docs/ai_policy.md).
+  gates. Mark them with `//[ai: ...]` above the affected code (`#[ai: ...]` in
+  shell/Makefile, `<!-- [ai: ...] -->` in Markdown); legacy `//ai:` /
+  `//opencode:` aliases are also accepted. The marker is mandatory; optional
+  fields are earned, not required (see
+  [`docs/comment_attribution.md`](docs/comment_attribution.md)). Read
+  [`AI_CONTRIBUTING.md`](AI_CONTRIBUTING.md) and the
+  [AI policy](docs/ai_policy.md). Use `make plan-changed` and
+  `make env-preview` for build-free planning/preflight; they are not gate
+  evidence.
 
 <!-- //ai: public agent entry points; see docs/ai_policy.md. -->
 ## Working with agents

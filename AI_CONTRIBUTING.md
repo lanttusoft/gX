@@ -14,13 +14,15 @@ workflow is [`AGENTS.md`](AGENTS.md), and the limitations are in
    it, can explain it, and owns the license and the claims. Scope,
    architecture, visual direction and publishing decisions are human.
 2. **Mark it.** Put `//[ai: ...]` above AI-authored code, `#[ai: ...]` in
-   shell/Makefile, or `<!-- [ai: ...] -->` in Markdown. The historical
-   `//ai:` / `//opencode:` aliases stay valid. Mark the change, not every
-   line; optional fields are earned, not mandatory. See
+   shell/Makefile, or `<!-- [ai: ...] -->` in Markdown. The marker itself is
+   mandatory; the historical `//ai:` / `//opencode:` aliases stay valid. Mark
+   the change, not every line; optional fields are earned, not mandatory. See
    [`docs/comment_attribution.md`](docs/comment_attribution.md).
 3. **Gate it.** `make check` is admission. Run `--test-only`, `make
    check-fast` and the focused gate for the surface you touched. A green
-   local gate beats a confident paragraph.
+   local gate beats a confident paragraph. Use `make plan-changed` and
+   `make env-preview` for build-free planning/preflight; they are not gate
+   evidence.
 4. **Record assets.** AI-generated or AI-assisted resources need a
    `license/provenance.json` entry with `"origin": "ai-generated"` and the
    review described in [`docs/ai_policy.md`](docs/ai_policy.md).

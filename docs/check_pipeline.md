@@ -22,6 +22,35 @@ fresh gate run, and `GATE_EVIDENCE=...` for an observational stamp. A shared
 harness change or an unmapped build input still selects the conservative full
 set.
 
+<!-- [ai: idea=GX-I270] build-free plan/environment previews, report-only. -->
+## Build-free previews
+
+```bash
+make plan-changed BASE=origin/main TIER=quick
+PLAN_JSON=1 make plan-changed BASE=origin/main
+make env-preview
+ENV_JSON=1 CONTEXT=release make env-preview
+```
+
+`plan-changed` calls `scripts/gates.py plan` without the `all`/`check-cpu`
+prerequisite. It prints the selected gates and reasons plus a context line with
+resolved base/head, changed-path count, untracked policy, selected count and
+required capabilities; `PLAN_JSON=1` (`--json`) includes the full path list
+and context object. `BASE=HEAD` compares staged/worktree changes only — pass an
+explicit base/ref for committed branch work. The CLI `--changed` includes
+untracked paths unless `--no-untracked`; the Make targets keep the changed
+lane's default of excluding untracked files unless `CHECK_CHANGED_UNTRACKED=1`.
+An empty plan prints `GATES: no affected gates` with its reason and is **not**
+verification evidence.
+
+`env-preview` uses the existing `gate_capabilities` probes and manifest
+metadata to report local capability details, gates requiring each capability,
+and local `PASS`/`SKIP`/`BLOCKED` preview counts (required or
+context-required missing capability -> `BLOCKED`, optional capability ->
+`SKIP`, opt-in/release-only outside request -> `SKIP`). It is report-only: it
+never builds, installs tools, runs gates, or writes receipts/cache. Neither
+preview changes gate selection, plans, receipts or required gates.
+
 ## Full evidence lane
 
 ```bash
@@ -58,7 +87,7 @@ filters remain available only without a plan. `check-plan-check` now verifies
 that the Make lanes use the named plans and that the legacy
 `CHECK_GPU_GATES`/`CHECK_FAST_GPU_GATES` variables mirror the plan membership.
 
-Current admission is the 30-gate `admission` plan; `release` expands to all
+Current admission is the 32-gate `admission` plan; `release` expands to all
 212 non-superseded quick/full gates.
 
 ## Runner policy

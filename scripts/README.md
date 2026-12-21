@@ -23,6 +23,8 @@ ever reorganized:
 - `audit_common.py` — shared gate/capture helpers; imported by many gates.
 - `gate_scratch.py` — run one gate with isolated scratch and cleanup.
 - `gates.py` — gate manifest/plan/run CLI.
+- `env_preview.py` — build-free local capability/gate-prerequisite preview
+  (`make env-preview`; report-only, no installs).
 - `tool_index.py` — validate `tools.toml` and generate `docs/tools.md`.
 - `repo_ecosystem.py` — local multi-repo inventory and ledger.
 - `worktree_inventory.py` — per-repository branch/worktree inventory.
