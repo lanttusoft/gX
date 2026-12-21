@@ -239,7 +239,9 @@ class ProfilerSourceContractTests(unittest.TestCase):
                 "gX_Profiler_PhaseBegin", "gX_Profiler_PhaseEnd",
                 "gX_Profiler_SectionBegin", "gX_Profiler_Shutdown",
                 "recursive", "gX_Profiler_Rolling", "self_ms=%.3f",
-                "p50_ms=%.3f", r'parent\":\"%s\"', r'self_ms\":%.3f'):
+                "p50_ms=%.3f", r'\"parent\":\"', r'self_ms\":%.3f',
+                "gX_JSON_EscapeFile(file, slot->name)",
+                "gX_JSON_EscapeFile(file, parentName)"):
             self.assertIn(token, source)
         self.assertIn("GX_PROFILER_SAMPLES 32", " ".join(source.split()))
 
