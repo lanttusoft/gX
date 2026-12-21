@@ -407,10 +407,10 @@ check-changed: all
 # [ai: idea=GX-I270] build-free previews; neither target builds or runs gates.
 .PHONY: plan-changed env-preview
 plan-changed:
-	python3 scripts/gates.py plan --tier "$${TIER:-quick}" --changed "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked) $(if $(filter 1,$(PLAN_JSON)),--json,)
+	@python3 scripts/gates.py plan --tier "$${TIER:-quick}" --changed "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked) $(if $(filter 1,$(PLAN_JSON)),--json,)
 
 env-preview:
-	python3 scripts/env_preview.py --context "$${CONTEXT:-local}" $(if $(filter 1,$(ENV_JSON)),--json,)
+	@python3 scripts/env_preview.py --context "$${CONTEXT:-local}" $(if $(filter 1,$(ENV_JSON)),--json,)
 
 check-fast: all
 	#ai: GX-I252 — fail closed on stale shader inventory before the fast lane.

@@ -243,11 +243,11 @@ class FrictionPreviewTests(unittest.TestCase):
                       (ROOT / "scripts/fixtures/check_cpu_tests.txt").read_text())
         self.assertRegex(
             makefile,
-            r"(?m)^plan-changed:\n\tpython3 scripts/gates\.py plan ")
+            r"(?m)^plan-changed:\n\t@?python3 scripts/gates\.py plan ")
         self.assertNotRegex(makefile, r"(?m)^plan-changed:[^\n]+\n")
         self.assertRegex(
             makefile,
-            r"(?m)^env-preview:\n\tpython3 scripts/env_preview\.py ")
+            r"(?m)^env-preview:\n\t@?python3 scripts/env_preview\.py ")
         pipeline = (ROOT / "docs/check_pipeline.md").read_text()
         for token in ("plan-changed", "env-preview", "32-gate"):
             self.assertIn(token, pipeline)
