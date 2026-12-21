@@ -166,6 +166,84 @@ detail changes GPU work. Do not treat this historical table as a benchmark of
 the repaired scene; it needs a fresh isolated measurement before a performance
 claim.
 
+<!-- [ai: idea=GX-I262] advisory minimal/maximal GFX and Source-map preset performance audit. -->
+### Advisory GFX performance audit (2026-12-21)
+
+`scripts/gfx_performance_audit.py` is an advisory local harness for comparing
+user-supplied map presets across `authored`, `minimal` and `maximal` GFX state
+stacks. It is not part of `make check`, does not commit presets or assets, and
+keeps external source paths out of `report.json`/`report.md` (raw logs stay
+under the local output `raw/` directory). Source-engine maps are prepared
+static GLB/GLTF dynamic previews inside user-owned GFX presets, not reflection
+source maps, BSP/PVS scenes or Source visual-equivalence evidence.
+
+Presets are passed as `--preset LABEL=PATH`; the default invocation is a
+dry-run plan and `--run` authorizes sequential captures. Each run builds
+scratch v2 variants under a short private scratch directory, preserving the
+original preset bytes and setting an absolute `header.assetRoot` inferred with
+the engine's asset-root rules. Profile overrides are a versioned state
+allowlist (`gfx_perf_audit.profiles.v1`): geometry, lights, materials, content
+flags and cameras are preserved; minimal disables optional shadows, cookies,
+fog/volume fog, reflections/planar/SSR, SSAO/SSGI, bloom, AA, motion blur, DOF,
+godrays, lens flare, diffraction, environment ambient and rim, with low quality
+and no MSAA; maximal enables the compatible high-cost stack at Ultra quality
+(16x AF, HIGH shaders, 4x MSAA, shadows, point/layered shadows, cookies,
+distance/volume fog, environment/planar/SSR reflections, SSAO/SSGI, bloom, TAA
+and FXAA, motion blur, DOF, godrays, lens flare, diffraction, environment
+ambient and rim). Debug overlays/visualizers are disabled in both profiles.
+PBR presets may be auto-raised to MEDIUM by the engine in minimal; the log's
+quality/PBR observations are kept in the report. Prepared presets may hold
+authored views in the top-level `camera` and `cameras[]` list; `--views`
+defaults to every unique view and writes each selected view into the variant's
+`camera`. The harness rejects missing referenced model/texture/font assets
+before running and reports lightweight GLB/GLTF JSON geometry stats (models,
+unique assets, meshes, triangles, vertices, materials/textures/images, UV2
+coverage, KHR light definitions, static-lightmap configuration), asset hashes
+and a path-free asset manifest digest.
+
+Release captures use `--gfx --gfx-editor` with a hidden 1024x768 native window
+and explicit `--virtualWidth/--virtualHeight`: the scene target resolution is
+the requested resolution, up to the engine's 64..4096 clamp, and `GX_WINDOW_TRACE`
+must confirm the effective virtual/render extent. The one-shot
+`GX_GFX_PRESET_LOAD` hook in `gfx_preset_headless_hooks` is now kept in Lean
+Release builds (+256 B payload; Debug ordering unchanged) so the same external
+preset path works for the Release performance lane. The harness sets
+`GX_FIXED_DT=1/simulation_fps` independently from `--budget-fps`,
+`GX_BENCHMARK_UNCAPPED=1`, `GX_TOOLS_CLOSE_AT=8`, a private settings path,
+private shader cache, `GX_RT_MEMORY=1` and `GX_HW_REPORT=1`, and requires
+`warmup >= 8` plus the editor-close marker before the measured window. Captures
+reuse `gfx_benchmark.py` frame-identity readers: 60 warmup (24 with `--quick`),
+180 measured frames (40 quick), 3 repeats (1 quick), 16 unmeasured GPU drain
+frames, seed 424242. Each capture validates one v2 load marker, asset root,
+success load marker, matching model-load event count, editor close and render
+extent; CPU, GPU and paired bottleneck (`max(cpu_ms, gpu_ms)`) streams report
+p50/p95/p99/min/max plus GPU pass stages. Median FPS and 1% low are
+`1000/p50` and `1000/p99` throughput equivalents of the bottleneck proxy, not
+displayed/vsync FPS. `--budget-percentile` selects p50/p95/p99 (default p99 for
+60 FPS with 1% low) and `--budget-stream` selects bottleneck/cpu/gpu (default
+bottleneck); `--search-resolution` performs an aspect-preserving virtual
+resolution binary search (default 640x360..3840x2160 step 160) seeded by
+standard-resolution captures and reports `capped`, `bracketed`, `below-first`,
+`nonmonotonic` or `inconclusive` without interpolating unmeasured sizes.
+Reports include load log interval, per-model load times, load-frame and warmup
+CPU maxima, hitches over 2x median, structural render-target allocation peak
+from `RT_MEMORY` (not total VRAM), optional `/proc` RSS sampling, hardware
+report fields and the standard-resolution peak-throughput row.
+
+Display-free coverage lives in `scripts/test_gfx_performance_audit.py` (21
+tests: v1/v2 variants, relative asset roots, profiles/content preservation,
+views, GLB stats/manifests, log/load validation rejections, environment
+isolation, FPS/budget math, binary-search statuses/invalid points, report
+redaction and the Lean hook source contract) and runs in the CPU test
+manifest. Typical local use:
+
+```bash
+python3 -m unittest discover -s scripts -p test_gfx_performance_audit.py
+python3 scripts/gfx_performance_audit.py \
+  --preset town=/path/to/user-map-preset.json \
+  --profiles authored,minimal,maximal --run
+```
+
 ### P1 — Dithering
 
 Add an opt-in deterministic dither stage with selectable ordered/Bayer and

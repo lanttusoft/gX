@@ -100,6 +100,13 @@ image/cookie and font loads, including the async model loader. The preset keeps
 its original relative paths, so a later v1 save does not have to embed
 absolute paths.
 
+The one-shot `GX_GFX_PRESET_LOAD` hook used by local editor/audit runs is kept
+in Lean Release builds as well as Debug, so a Release binary can load an
+external scratch preset through `--gfx --gfx-editor` without changing normal
+interactive preset loading. Keep user map assets and source paths outside the
+tracked tree; the advisory `scripts/gfx_performance_audit.py` harness writes
+local scratch variants and redacts source paths from its report.
+
 ## Security guard
 
 - Preset paths must be local, regular `.json` files; URLs and `data:` are

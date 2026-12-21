@@ -7447,7 +7447,17 @@ static gX_I1 gfx_cookie_replace_atomic(const gX_I8 *destination,
 }
 #endif
 
+//ai: GX-I262 — lean builds keep the one-shot external preset load hook used by advisory performance audits.
 static gX_I0 gfx_preset_headless_hooks(gX_RendererGFX *gfx) {
+#ifdef GX_LEAN_RELEASE
+    const char *loadPath = getenv("GX_GFX_PRESET_LOAD");
+    if (loadPath && loadPath[0] && !s_headlessPresetLoadDone && maindata.frameCount >= 3) {
+        strncpy(s_presetPath, loadPath, sizeof(s_presetPath) - 1);
+        s_presetPath[sizeof(s_presetPath) - 1] = 0;
+        gfx_preset_load(gfx);
+        s_headlessPresetLoadDone = 1;
+    }
+#endif
 #ifndef GX_LEAN_RELEASE
     gfx_state_script_apply(gfx);
 #ifndef GX_LEAN_RELEASE
