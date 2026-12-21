@@ -461,7 +461,7 @@ int main(void)
         cmake = (ROOT / "CMakeLists.txt").read_text()
         start = cmake.index("src/scene/battle_runtime.c src/gui/style.c")
         os_end = cmake.index(
-            'COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")', start)
+            'COMPILE_OPTIONS "${GX_RELEASE_OS_OPTION}")', start)
         os_block = cmake[start:os_end]
         self.assertEqual(
             os_block.count("src/renderer/gfx/glb_writer.c"), 1)
@@ -469,7 +469,7 @@ int main(void)
         oz_start = cmake.index(
             "src/scene/physics.c src/physics/ragdoll.c", os_end)
         oz_block = cmake[oz_start:cmake.index(
-            'COMPILE_OPTIONS "$<$<CONFIG:Release>:-Oz>")', oz_start)]
+            'COMPILE_OPTIONS "${GX_RELEASE_TINY_OPTION}")', oz_start)]
         self.assertNotIn("src/renderer/gfx/glb_writer.c", oz_block)
 
     def test_draw_injection_is_local_and_surface_reaches_multi_material_obj(self):

@@ -102,7 +102,7 @@ class CommonReuseContractTests(unittest.TestCase):
             self.assertIn(token, self.api)
         start = self.cmake.index("src/scene/battle_runtime.c src/gui/style.c")
         os_end = self.cmake.index(
-            'COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")', start)
+            'COMPILE_OPTIONS "${GX_RELEASE_OS_OPTION}")', start)
         os_block = self.cmake[start:os_end]
         for token in (
                 "src/common/json_escape.c", "src/common/path.c",
