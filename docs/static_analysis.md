@@ -145,6 +145,18 @@ release reference and MinGW cross-compiler. Sanitizer/coverage/LTO/CFI stay
 separate opt-in lanes; Clang CFI (LTO + visibility) is parked because it can
 break the module/raylib boundary.
 
+<!-- [ai: idea=GX-I268] compiler-check binds probes to the configured toolchain and validates effective flags. -->
+`compiler-check` reads the configured C/C++ driver paths, target/sysroot,
+language modes (`gnu11`/`c++11`) and probed flag tiers from
+`compiler_features.txt`; the type and warning probes use those recorded drivers
+(never an ambient `$CC`/`cc`), and a missing path/mode fails closed. It also
+compiles negative fixtures to confirm the required C and C++ `-Werror=` flags
+are actually enforced. CMake probes `-Os`/`-Oz`, `-ffile-prefix-map`,
+`-ffunction-sections`/`-fdata-sections` and `-Wl,--gc-sections` for both drivers
+before applying them; Release size tiers report `Oz`, reviewed `Os` fallback or
+`none`. The CMake floor is 3.13. GCC `optimize("Os")` attributes/pragmas are
+scoped through `GX_NOINLINE`/`GX_OPTIMIZE_OS` macros and excluded from Clang.
+
 ## Runtime instrumentation (opt-in)
 
 The compiler probes also gate two separate build configurations:

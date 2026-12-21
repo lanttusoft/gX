@@ -81,6 +81,37 @@
 //opencode: scratch root for unit tests that round-trip files. The developer
 //   harness sets GX_SCRATCH; a user machine falls back to TMPDIR or /tmp.
 //   Never assume the OpenCode-specific /tmp/opencode path exists.
+//[ai: idea=GX-I268, reason="keep noinline portable and scope GCC optimize(Os) off Clang"]
+#if defined(__has_attribute)
+#  if __has_attribute(noinline)
+#    define GX_NOINLINE __attribute__((noinline))
+#  else
+#    define GX_NOINLINE
+#  endif
+#else
+#  if defined(__GNUC__)
+#    define GX_NOINLINE __attribute__((noinline))
+#  else
+#    define GX_NOINLINE
+#  endif
+#endif
+
+#if defined(__GNUC__) && !defined(__clang__)
+#  if defined(__has_attribute)
+#    if __has_attribute(optimize)
+#      define GX_OPTIMIZE_OS __attribute__((optimize("Os")))
+#    else
+#      define GX_OPTIMIZE_OS
+#    endif
+#  else
+#    define GX_OPTIMIZE_OS __attribute__((optimize("Os")))
+#  endif
+#else
+#  define GX_OPTIMIZE_OS
+#endif
+
+#define GX_NOINLINE_OPTIMIZE_OS GX_NOINLINE GX_OPTIMIZE_OS
+
 #define GX_TEST_SCRATCH_ROOT \
     ((getenv("GX_SCRATCH") && getenv("GX_SCRATCH")[0]) \
         ? getenv("GX_SCRATCH") \

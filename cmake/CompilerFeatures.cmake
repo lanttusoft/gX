@@ -9,7 +9,15 @@
 include(CheckCCompilerFlag)
 include(CheckCXXCompilerFlag)
 include(CheckCSourceCompiles)
+include(CheckCXXSourceCompiles)
 include(CheckIncludeFile)
+
+if(NOT DEFINED GX_C_LANGUAGE_MODE)
+    set(GX_C_LANGUAGE_MODE "")
+endif()
+if(NOT DEFINED GX_CXX_LANGUAGE_MODE)
+    set(GX_CXX_LANGUAGE_MODE "")
+endif()
 
 set(GX_FEATURE_FLAGS_C "")
 set(GX_FEATURE_FLAGS_CXX "")
@@ -113,7 +121,13 @@ foreach(feature IN ITEMS
         GX_HAVE_HAS_INCLUDE GX_HAVE_SANITIZE_ADDRESS
         GX_HAVE_SANITIZE_UNDEFINED GX_HAVE_FNO_COMMON GX_HAVE_LTO
         GX_HAVE_COVERAGE GX_HAVE_STACK_PROTECTOR GX_C_FLAG_TAUTOLOGICAL
-        GX_HAVE_SANITIZE_THREAD)
+        GX_HAVE_SANITIZE_THREAD
+        GX_HAVE_FUNCTION_SECTIONS_C GX_HAVE_FUNCTION_SECTIONS_CXX
+        GX_HAVE_DATA_SECTIONS_C GX_HAVE_DATA_SECTIONS_CXX
+        GX_HAVE_FILE_PREFIX_MAP_C GX_HAVE_FILE_PREFIX_MAP_CXX
+        GX_HAVE_GC_SECTIONS_C GX_HAVE_GC_SECTIONS_CXX
+        GX_HAVE_OPT_OS_C GX_HAVE_OPT_OS_CXX
+        GX_HAVE_OPT_OZ_C GX_HAVE_OPT_OZ_CXX)
     unset(${feature} CACHE)
 endforeach()
 
@@ -187,6 +201,24 @@ check_c_compiler_flag("-fstack-protector-strong" GX_HAVE_STACK_PROTECTOR)
 check_c_compiler_flag("-fstack-clash-protection" GX_HAVE_STACK_CLASH)
 check_c_compiler_flag("-fcf-protection=full" GX_HAVE_CF_PROTECTION)
 check_c_compiler_flag("-Werror=format-security" GX_HAVE_FORMAT_SECURITY)
+# [ai: idea=GX-I268] Probe Release optimization, section/link and prefix-map
+#   flags for both configured drivers instead of assuming compiler families.
+check_c_compiler_flag("-ffunction-sections" GX_HAVE_FUNCTION_SECTIONS_C)
+check_c_compiler_flag("-fdata-sections" GX_HAVE_DATA_SECTIONS_C)
+check_cxx_compiler_flag("-ffunction-sections" GX_HAVE_FUNCTION_SECTIONS_CXX)
+check_cxx_compiler_flag("-fdata-sections" GX_HAVE_DATA_SECTIONS_CXX)
+set(GX_FILE_PREFIX_MAP_FLAG "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.")
+check_c_compiler_flag("${GX_FILE_PREFIX_MAP_FLAG}" GX_HAVE_FILE_PREFIX_MAP_C)
+check_cxx_compiler_flag("${GX_FILE_PREFIX_MAP_FLAG}" GX_HAVE_FILE_PREFIX_MAP_CXX)
+check_c_compiler_flag("-Os" GX_HAVE_OPT_OS_C)
+check_cxx_compiler_flag("-Os" GX_HAVE_OPT_OS_CXX)
+check_c_compiler_flag("-Oz" GX_HAVE_OPT_OZ_C)
+check_cxx_compiler_flag("-Oz" GX_HAVE_OPT_OZ_CXX)
+set(GX_SAVED_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
+set(CMAKE_EXE_LINKER_FLAGS "${GX_SAVED_EXE_LINKER_FLAGS} -Wl,--gc-sections")
+check_c_source_compiles("int main(void){return 0;}" GX_HAVE_GC_SECTIONS_C)
+check_cxx_source_compiles("int main(){return 0;}" GX_HAVE_GC_SECTIONS_CXX)
+set(CMAKE_EXE_LINKER_FLAGS "${GX_SAVED_EXE_LINKER_FLAGS}")
 if(GX_HAVE_FNO_COMMON)
     list(APPEND GX_FEATURE_FLAGS_C "-fno-common")
 endif()
@@ -199,7 +231,13 @@ foreach(feature IN ITEMS
         GX_HAVE_BUILTIN_RETURN_ADDRESS GX_HAVE_NORETURN GX_HAVE_ALIGNAS
         GX_HAVE_HAS_INCLUDE GX_HAVE_SANITIZE_ADDRESS GX_HAVE_SANITIZE_UNDEFINED
         GX_HAVE_FNO_COMMON GX_HAVE_LTO GX_HAVE_COVERAGE GX_HAVE_STACK_PROTECTOR
-        GX_HAVE_STACK_CLASH GX_HAVE_CF_PROTECTION GX_HAVE_FORMAT_SECURITY)
+        GX_HAVE_STACK_CLASH GX_HAVE_CF_PROTECTION GX_HAVE_FORMAT_SECURITY
+        GX_HAVE_FUNCTION_SECTIONS_C GX_HAVE_FUNCTION_SECTIONS_CXX
+        GX_HAVE_DATA_SECTIONS_C GX_HAVE_DATA_SECTIONS_CXX
+        GX_HAVE_FILE_PREFIX_MAP_C GX_HAVE_FILE_PREFIX_MAP_CXX
+        GX_HAVE_GC_SECTIONS_C GX_HAVE_GC_SECTIONS_CXX
+        GX_HAVE_OPT_OS_C GX_HAVE_OPT_OS_CXX
+        GX_HAVE_OPT_OZ_C GX_HAVE_OPT_OZ_CXX)
     if(NOT ${feature})
         set(${feature} 0)
     endif()
@@ -220,6 +258,44 @@ set(GX_HAVE_QUALITY_GNU 1)
 if(NOT GX_QUALITY__Wduplicated_cond
    OR NOT GX_QUALITY__Wlogical_op)
     set(GX_HAVE_QUALITY_GNU 0)
+endif()
+
+# [ai: idea=GX-I268] combined release feature flags and selected size tiers.
+set(GX_HAVE_FUNCTION_SECTIONS 0)
+if(GX_HAVE_FUNCTION_SECTIONS_C AND GX_HAVE_FUNCTION_SECTIONS_CXX)
+    set(GX_HAVE_FUNCTION_SECTIONS 1)
+endif()
+set(GX_HAVE_DATA_SECTIONS 0)
+if(GX_HAVE_DATA_SECTIONS_C AND GX_HAVE_DATA_SECTIONS_CXX)
+    set(GX_HAVE_DATA_SECTIONS 1)
+endif()
+set(GX_HAVE_FILE_PREFIX_MAP 0)
+if(GX_HAVE_FILE_PREFIX_MAP_C AND GX_HAVE_FILE_PREFIX_MAP_CXX)
+    set(GX_HAVE_FILE_PREFIX_MAP 1)
+endif()
+set(GX_HAVE_GC_SECTIONS 0)
+if(GX_HAVE_GC_SECTIONS_C AND GX_HAVE_GC_SECTIONS_CXX)
+    set(GX_HAVE_GC_SECTIONS 1)
+endif()
+set(GX_RELEASE_OS_TIER "none")
+if(GX_HAVE_OPT_OS_C AND GX_HAVE_OPT_OS_CXX)
+    set(GX_RELEASE_OS_TIER "Os")
+endif()
+set(GX_RELEASE_TINY_TIER "none")
+if(GX_HAVE_OPT_OZ_C AND GX_HAVE_OPT_OZ_CXX)
+    set(GX_RELEASE_TINY_TIER "Oz")
+elseif(GX_RELEASE_OS_TIER STREQUAL "Os")
+    set(GX_RELEASE_TINY_TIER "Os")
+endif()
+set(GX_RELEASE_OS_OPTION "")
+if(GX_RELEASE_OS_TIER STREQUAL "Os")
+    set(GX_RELEASE_OS_OPTION "$<$<CONFIG:Release>:-Os>")
+endif()
+set(GX_RELEASE_TINY_OPTION "")
+if(GX_RELEASE_TINY_TIER STREQUAL "Oz")
+    set(GX_RELEASE_TINY_OPTION "$<$<CONFIG:Release>:-Oz>")
+elseif(GX_RELEASE_TINY_TIER STREQUAL "Os")
+    set(GX_RELEASE_TINY_OPTION "$<$<CONFIG:Release>:-Os>")
 endif()
 
 set(GX_COMPILER_FEATURE_REPORT
@@ -264,11 +340,45 @@ foreach(pair IN ITEMS
         "stack_protector=${GX_HAVE_STACK_PROTECTOR}"
         "stack_clash=${GX_HAVE_STACK_CLASH}"
         "cf_protection=${GX_HAVE_CF_PROTECTION}"
-        "format_security=${GX_HAVE_FORMAT_SECURITY}")
+        "format_security=${GX_HAVE_FORMAT_SECURITY}"
+        "function_sections=${GX_HAVE_FUNCTION_SECTIONS}"
+        "data_sections=${GX_HAVE_DATA_SECTIONS}"
+        "function_sections_c=${GX_HAVE_FUNCTION_SECTIONS_C}"
+        "function_sections_cxx=${GX_HAVE_FUNCTION_SECTIONS_CXX}"
+        "data_sections_c=${GX_HAVE_DATA_SECTIONS_C}"
+        "data_sections_cxx=${GX_HAVE_DATA_SECTIONS_CXX}"
+        "file_prefix_map=${GX_HAVE_FILE_PREFIX_MAP}"
+        "file_prefix_map_c=${GX_HAVE_FILE_PREFIX_MAP_C}"
+        "file_prefix_map_cxx=${GX_HAVE_FILE_PREFIX_MAP_CXX}"
+        "gc_sections=${GX_HAVE_GC_SECTIONS}"
+        "gc_sections_c=${GX_HAVE_GC_SECTIONS_C}"
+        "gc_sections_cxx=${GX_HAVE_GC_SECTIONS_CXX}"
+        "opt_os_c=${GX_HAVE_OPT_OS_C}"
+        "opt_os_cxx=${GX_HAVE_OPT_OS_CXX}"
+        "opt_oz_c=${GX_HAVE_OPT_OZ_C}"
+        "opt_oz_cxx=${GX_HAVE_OPT_OZ_CXX}")
     string(REPLACE "=TRUE" "=1" pair "${pair}")
     string(REPLACE "=FALSE" "=0" pair "${pair}")
     file(APPEND "${GX_COMPILER_FEATURE_REPORT}" "${pair}\n")
 endforeach()
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "compiler_path=${CMAKE_C_COMPILER}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "compiler_cxx_path=${CMAKE_CXX_COMPILER}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "compiler_target=${CMAKE_C_COMPILER_TARGET}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "compiler_cxx_target=${CMAKE_CXX_COMPILER_TARGET}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "compiler_sysroot=${CMAKE_SYSROOT}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "c_language_mode=${GX_C_LANGUAGE_MODE}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "cxx_language_mode=${GX_CXX_LANGUAGE_MODE}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "release_os_tier=${GX_RELEASE_OS_TIER}\n")
+file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
+    "release_tiny_tier=${GX_RELEASE_TINY_TIER}\n")
 file(APPEND "${GX_COMPILER_FEATURE_REPORT}"
     "c_flags=${GX_FEATURE_FLAGS_C}\n")
 file(APPEND "${GX_COMPILER_FEATURE_REPORT}"

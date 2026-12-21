@@ -136,7 +136,8 @@ extern "C" gX_I0 gX_Tools_ImGui_Aero_MenuBar(gX_I0);
 
 //opencode: the editor is a cold UI translation unit; size-optimize it so
 //   interactive authoring features stay inside the release lean budget.
-#if defined(__GNUC__)
+//[ai: idea=GX-I268] Clang defines __GNUC__ but ignores GCC optimize pragmas.
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("Os")
 #endif
 

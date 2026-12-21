@@ -79,11 +79,7 @@
 #define GX_EMISSIVE_MATCH_GLOW 2.5f
 
 //ai: load-only material scans avoid O3 loop unrolling so the Release payload stays inside the fixed cap.
-#if defined(__GNUC__) && !defined(__clang__)
-#define GX_MODEL_SIZE_TIER __attribute__((optimize("Os")))
-#else
-#define GX_MODEL_SIZE_TIER
-#endif
+#define GX_MODEL_SIZE_TIER GX_OPTIMIZE_OS
 
 static gX_I32 gfx_model_bone_upload_cap(gX_I0);
 
@@ -2196,7 +2192,7 @@ gX_I1 gX_RendererGFX_Model_PointShadow_DrawInstancedMeshes(
 }
 
 //ai: GX-I237 — capability-fitted CPU upload limits shared by model draw paths.
-__attribute__((noinline, optimize("Os")))
+GX_NOINLINE_OPTIMIZE_OS
 static gX_I32 gfx_model_bone_upload_cap(gX_I0)
 {
     const gX_RHI_Caps *caps = gX_RHI_GetCaps();
@@ -2206,7 +2202,7 @@ static gX_I32 gfx_model_bone_upload_cap(gX_I0)
     return cap;
 }
 
-__attribute__((noinline, optimize("Os")))
+GX_NOINLINE_OPTIMIZE_OS
 static gX_U32 gfx_model_instance_limit(gX_I0)
 {
     const gX_RHI_Caps *caps = gX_RHI_GetCaps();

@@ -212,7 +212,7 @@ static gX_U32 PointShadow_MaxLayers(void)
     return layers;
 }
 
-__attribute__((noinline, optimize("Os")))
+GX_NOINLINE_OPTIMIZE_OS
 gX_I0 gX_RendererGFX_PointShadow_CacheLimits(gX_RendererGFX *gfx)
 {
     if (!gfx) return;
@@ -242,7 +242,7 @@ static gX_I1 PointShadow_HookEnabled(const gX_I8 *name)
 }
 #endif
 
-__attribute__((noinline, optimize("Os")))
+GX_NOINLINE_OPTIMIZE_OS
 gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
     if (gfx->common.pointShadowInited) return;
     gX_U32 tex = gX_RHI_Tex_Gen(gX_RHI_TEXTURE_2D_ARRAY, "point_shadow_placeholder");
@@ -267,7 +267,7 @@ gX_I0 gX_RendererGFX_PointShadow_InitPlaceholder(gX_RendererGFX *gfx) {
         "point shadow placeholder created: 8x8 layers=1 tex=%u", tex);
 }
 
-__attribute__((noinline, optimize("Os")))
+GX_NOINLINE_OPTIMIZE_OS
 gX_I0 gX_RendererGFX_PointShadow_InitArray(gX_RendererGFX *gfx) {
     if (gfx->common.pointShadowInited && !gfx->common.pointShadowPlaceholder) return;
     gX_U32 maxLights = gfx->common.pointShadowMaxLights;

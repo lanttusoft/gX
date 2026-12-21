@@ -1,4 +1,5 @@
-cmake_minimum_required(VERSION 3.10)
+#ai: GX-I268 — unguarded target_link_options/target_link_directories need 3.13.
+cmake_minimum_required(VERSION 3.13)
 project(gX_build LANGUAGES C CXX ASM)
 
 set(CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
@@ -834,6 +835,8 @@ endif()
 #ai: party simulation, CPU raymarch, authoring, schema and shader parsing favor size;
 # shader tracing stays on the GPU and the main GFX renderer remains O3.
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    # [ai: idea=GX-I268] Release size tiers come from the probed C/C++ flags.
+    if(GX_RELEASE_OS_OPTION)
     set_source_files_properties(
         src/scene/battle_runtime.c src/gui/style.c
         src/tools/gfx/gfx_editor.cpp src/tools/gfx/gfx_editor_ui.cpp
@@ -940,13 +943,15 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         #   lookups per frame, off the frame-critical path; -Oz keeps the
         #   default profile's module capability cheap.
         src/module/module.c PROPERTIES
-        COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")
+        COMPILE_OPTIONS "${GX_RELEASE_OS_OPTION}")
+    endif()
 
     #ai: the physics demo cold paths go further (-Oz): the sandbox scene plus
     #   ragdoll/EM/elements/thermal/fluid are all off the frame-critical path
     #   (the shared world module stays O3) and the lean gate is payload-bound;
     #   the fluid/water slice needed the extra size tier rather than a budget
     #   bump. Codegen size only — no behavior change.
+    if(GX_RELEASE_TINY_OPTION)
     set_source_files_properties(
         src/scene/physics.c src/physics/ragdoll.c src/physics/em.c
         src/physics/relativity.c
@@ -985,7 +990,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         #   render-frame critical; the extra size tier pays for the race-free
         #   scope publication without a budget bump.
         src/audio/synth.c
-        PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Release>:-Oz>")
+        PROPERTIES COMPILE_OPTIONS "${GX_RELEASE_TINY_OPTION}")
+    endif()
 endif()
 #opencode: Debug builds export symbols so crash traces name functions.
 if(UNIX AND NOT APPLE)

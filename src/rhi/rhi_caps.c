@@ -37,6 +37,7 @@
 #include "rhi.h"
 #include "rhi_state.h"
 #include "../common/log.h"
+#include "../common/macros.h"
 
 //opencode: extension check via glGetStringi — glGetString(GL_EXTENSIONS) is
 //   GL_INVALID_ENUM in core profiles (8 GL errors per startup, fixed in the
@@ -82,7 +83,7 @@ static gX_I1 gX_CapsDetected = 0;
 
 //ai: GX-I237 — derive skin/instance palette sizes from the vertex uniform
 //    component budget, reserving headroom for other active uniforms.
-__attribute__((noinline, optimize("Os")))
+GX_NOINLINE_OPTIMIZE_OS
 gX_I0 gX_RHI_CapsPaletteLimits(const gX_RHI_Caps *caps,
     gX_U32 *bonesOut, gX_U32 *instancesOut)
 {

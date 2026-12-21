@@ -101,7 +101,7 @@ static gX_I1 gfx_shader_is_sampler_type(gX_U32 type)
         || (type >= 0x9108u && type <= 0x910Du);
 }
 
-__attribute__((noinline, optimize("Os")))
+GX_NOINLINE_OPTIMIZE_OS
 static gX_U32 gfx_shader_active_sampler_count(gX_Shader shader)
 {
     static gX_I8 found[96];

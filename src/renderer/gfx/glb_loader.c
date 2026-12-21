@@ -25,7 +25,8 @@
 
 
 //ai: GX-I240 — GLB extraction is load-time metadata work; size-favor this unit.
-#if defined(__GNUC__)
+//[ai: idea=GX-I268] Clang defines __GNUC__ but ignores GCC optimize pragmas.
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("Os")
 #endif
 

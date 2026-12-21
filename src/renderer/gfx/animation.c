@@ -32,7 +32,8 @@
 //opencode: clip evaluation is a light per-frame pass; size-optimize the TU so
 //   the playback feature stays inside the release lean budget (the editor TU
 //   uses the same treatment).
-#if defined(__GNUC__)
+//[ai: idea=GX-I268] Clang defines __GNUC__ but ignores GCC optimize pragmas.
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("Os")
 #endif
 
