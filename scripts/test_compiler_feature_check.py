@@ -188,11 +188,11 @@ class CompilerFeatureCheckTests(unittest.TestCase):
                 (1, "error: cast loses information"))))
 
     def test_cmake_and_source_contracts(self):
-        self.assertIn("cmake_minimum_required(VERSION 3.13)",
+        self.assertIn("cmake_minimum_required(VERSION 3.25)",
                       self.cmakelists)
         self.assertNotIn("cmake_minimum_required(VERSION 3.10)",
                          self.cmakelists)
-        self.assertIn("CMake >= 3.13", self.readme)
+        self.assertIn("CMake >= 3.25", self.readme)
         self.assertIn("${GX_RELEASE_OS_OPTION}", self.cmakelists)
         self.assertIn("${GX_RELEASE_TINY_OPTION}", self.cmakelists)
         self.assertNotIn('COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>"',

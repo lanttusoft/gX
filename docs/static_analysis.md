@@ -154,7 +154,8 @@ compiles negative fixtures to confirm the required C and C++ `-Werror=` flags
 are actually enforced. CMake probes `-Os`/`-Oz`, `-ffile-prefix-map`,
 `-ffunction-sections`/`-fdata-sections` and `-Wl,--gc-sections` for both drivers
 before applying them; Release size tiers report `Oz`, reviewed `Os` fallback or
-`none`. The CMake floor is 3.13. GCC `optimize("Os")` attributes/pragmas are
+`none`. The CMake floor is 3.25 (bundled raylib requires 3.25; gX target APIs
+need 3.13). GCC `optimize("Os")` attributes/pragmas are
 scoped through `GX_NOINLINE`/`GX_OPTIMIZE_OS` macros and excluded from Clang.
 
 ## Runtime instrumentation (opt-in)

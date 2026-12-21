@@ -1,5 +1,5 @@
-#ai: GX-I268 — unguarded target_link_options/target_link_directories need 3.13.
-cmake_minimum_required(VERSION 3.13)
+#ai: GX-I268 — gX target APIs need 3.13; bundled raylib requires 3.25.
+cmake_minimum_required(VERSION 3.25)
 project(gX_build LANGUAGES C CXX ASM)
 
 set(CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)

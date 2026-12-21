@@ -85,7 +85,7 @@ Features
 
 Requirements
 ------------
-- CMake >= 3.13
+- CMake >= 3.25
 - A C99 (and C++ for regex + the tools suite) compiler
 - raylib fetched as a git submodule (external/raylib)
 
