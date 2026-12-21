@@ -43,5 +43,8 @@ gX_I0 gfx_ui_domain_selector(gX_Settings_UIDomain domain,
     const gX_I8 *label, gX_I32 *value);
 gX_I1 gfx_ui_lab(const gX_I8 *label, gX_Settings_UILevel minimum);
 gX_I0 gfx_ui_level_selector(gX_I0);
+//[ai: idea=GX-I266, reason="bounded ImGui index control for authoring selectors"]
+gX_I1 gfx_ui_index_slider(const gX_I8 *label, gX_I32 *value,
+    gX_I32 minimum, gX_I32 maximum);
 
 #endif //GX_GFX_EDITOR_UI_H

@@ -28,6 +28,7 @@
 #include "../../common/types.h"
 #if gX_ENABLE_RENDERER == 1
 #include "surface_panels.h"
+#include "gfx_editor_ui.h"
 #include "../../renderer/renderer.h"
 #include "../imgui/imgui.h"
 #include <cstdlib>
@@ -97,18 +98,23 @@ void gfx_editor_water_panel(gX_RendererGFX *gfx, gX_I32 *SelectedWave,
     int wc = gfx->water.waveCount;
     if (wc < 0) wc = 0;
     if (wc > GX_WATER_MAX_WAVES) wc = GX_WATER_MAX_WAVES;
-    if (ImGui::SliderInt("wave count", &wc, 0, GX_WATER_MAX_WAVES)) gfx->water.waveCount = wc;
+    if (gfx_ui_index_slider("wave count", &wc, 0, GX_WATER_MAX_WAVES))
+        gfx->water.waveCount = wc;
     if (wc > 0)
     {
-        if (*SelectedWave >= wc) *SelectedWave = wc - 1;
-        if (*SelectedWave < 0) *SelectedWave = 0;
-        ImGui::SliderInt("selected wave", SelectedWave, 0, wc - 1);
-        ImGui::PushID(*SelectedWave);
-        ImGui::SliderAngle("direction", &gfx->water.waveDirections[*SelectedWave], -180.0f, 180.0f);
-        ImGui::DragFloat("amplitude", &gfx->water.waveAmplitudes[*SelectedWave], 0.01f, 0.0f, 2.0f);
-        ImGui::DragFloat("frequency", &gfx->water.waveFrequencies[*SelectedWave], 0.01f, 0.0f, 8.0f);
-        ImGui::DragFloat("speed", &gfx->water.waveSpeeds[*SelectedWave], 0.01f, -8.0f, 8.0f);
-        ImGui::DragFloat("steepness", &gfx->water.waveSteepness[*SelectedWave], 0.01f, 0.0f, 1.0f);
+        gX_I32 selected = *SelectedWave;
+        if (selected >= wc) selected = wc - 1;
+        if (selected < 0) selected = 0;
+        gfx_ui_index_slider("selected wave", &selected, 0, wc - 1);
+        if (selected >= wc) selected = wc - 1;
+        if (selected < 0) selected = 0;
+        *SelectedWave = selected;
+        ImGui::PushID(selected);
+        ImGui::SliderAngle("direction", &gfx->water.waveDirections[selected], -180.0f, 180.0f);
+        ImGui::DragFloat("amplitude", &gfx->water.waveAmplitudes[selected], 0.01f, 0.0f, 2.0f);
+        ImGui::DragFloat("frequency", &gfx->water.waveFrequencies[selected], 0.01f, 0.0f, 8.0f);
+        ImGui::DragFloat("speed", &gfx->water.waveSpeeds[selected], 0.01f, -8.0f, 8.0f);
+        ImGui::DragFloat("steepness", &gfx->water.waveSteepness[selected], 0.01f, 0.0f, 1.0f);
         ImGui::PopID();
     }
     ImGui::SeparatorText("Ripple sources");

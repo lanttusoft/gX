@@ -196,6 +196,31 @@ gX_I1 gfx_ui_lab(const gX_I8 *label, gX_Settings_UILevel minimum)
     return visible;
 }
 
+//[ai: idea=GX-I266, reason="keep authoring index widgets inside valid array bounds"]
+gX_I1 gfx_ui_index_slider(const gX_I8 *label, gX_I32 *value,
+    gX_I32 minimum, gX_I32 maximum)
+{
+    gX_I32 original;
+    gX_I32 current;
+    gX_I32 edited;
+    gX_I1 changed = 0;
+    if (!label || !value || maximum < minimum) return 0;
+    original = *value;
+    current = original;
+    if (current < minimum) current = minimum;
+    if (current > maximum) current = maximum;
+    if (current != original) changed = 1;
+    edited = current;
+    if (ImGui::SliderInt(label, &edited, minimum, maximum, "%d",
+            ImGuiSliderFlags_AlwaysClamp))
+        changed = 1;
+    if (edited < minimum) edited = minimum;
+    if (edited > maximum) edited = maximum;
+    if (edited != current) changed = 1;
+    *value = edited;
+    return changed;
+}
+
 gX_I0 gfx_ui_level_selector(gX_I0)
 {
     gX_Settings_UILevel effective = gX_Settings_UILevelEffective();

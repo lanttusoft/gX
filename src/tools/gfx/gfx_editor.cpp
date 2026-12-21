@@ -3738,6 +3738,9 @@ static gX_I0 gfx_model_snapshots_clear(gX_I0) {
 static gX_I0 gfx_model_snapshot_save(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_I32 index) {
     gfx_model_history_ensure();
+    if (s_modelSnapshotSlot < 0) s_modelSnapshotSlot = 0;
+    if (s_modelSnapshotSlot >= GX_GFX_SNAPSHOT_CAP)
+        s_modelSnapshotSlot = GX_GFX_SNAPSHOT_CAP - 1;
     gX_GFX_Model_Snapshot *snapshot = &s_modelSnapshots[s_modelSnapshotSlot];
     gfx_model_edit_capture(&snapshot->model, model);
     gfx_renderer_edit_capture(&snapshot->renderer, gfx);
@@ -3752,6 +3755,9 @@ static gX_I0 gfx_model_snapshot_save(gX_RendererGFX *gfx,
 static gX_I0 gfx_model_snapshot_restore(gX_RendererGFX *gfx,
     gX_RendererGFX_Model *model, gX_I32 index) {
     gfx_model_history_ensure();
+    if (s_modelSnapshotSlot < 0) s_modelSnapshotSlot = 0;
+    if (s_modelSnapshotSlot >= GX_GFX_SNAPSHOT_CAP)
+        s_modelSnapshotSlot = GX_GFX_SNAPSHOT_CAP - 1;
     gX_GFX_Model_Snapshot *snapshot = &s_modelSnapshots[s_modelSnapshotSlot];
     if (!snapshot->valid || snapshot->modelIndex != index) return;
     gfx_model_history_apply(model, &snapshot->model);
@@ -3766,11 +3772,13 @@ static gX_I0 gfx_model_history_panel(gX_RendererGFX *gfx,
     ImGui::SameLine();
     if (ImGui::Button("Redo")) gfx_model_history_step(index, model, 1);
     ImGui::TextDisabled("undo=%d redo=%d · Ctrl+Z / Ctrl+Y", s_modelUndoCount, s_modelRedoCount);
-    gX_GFX_Model_Snapshot *snapshot = &s_modelSnapshots[s_modelSnapshotSlot];
     if (gfx_ui_section((const gX_I8 *)"snapshots",
             GX_SETTINGS_UI_ADVANCED)
         && ImGui::CollapsingHeader("Snapshots")) {
-        ImGui::SliderInt("snapshot slot", &s_modelSnapshotSlot, 0, GX_GFX_SNAPSHOT_CAP - 1);
+        gfx_ui_index_slider("snapshot slot", &s_modelSnapshotSlot, 0,
+            GX_GFX_SNAPSHOT_CAP - 1);
+        gX_GFX_Model_Snapshot *snapshot =
+            &s_modelSnapshots[s_modelSnapshotSlot];
         ImGui::InputText("snapshot name", s_modelSnapshotName, sizeof(s_modelSnapshotName));
         if (ImGui::Button("Save snapshot")) gfx_model_snapshot_save(gfx, model, index);
         ImGui::SameLine();
@@ -6722,11 +6730,9 @@ static gX_I0 gfx_model_texture_slots_panel(gX_RendererGFX *gfx,
     if (!gfx_ui_domain_section(GX_SETTINGS_UI_DOMAIN_MATERIALS,
             (const gX_I8 *)"texture_slots", GX_SETTINGS_UI_ADVANCED)) return;
     if (!ImGui::CollapsingHeader("Texture slots")) return;
+    gfx_ui_index_slider("slot", &s_selectedMapSlot, 0,
+        gX_GFX_MODEL_TEXTURE_SLOTS - 1);
     int slot = s_selectedMapSlot;
-    if (slot < 0) slot = 0;
-    if (slot >= gX_GFX_MODEL_TEXTURE_SLOTS) slot = gX_GFX_MODEL_TEXTURE_SLOTS - 1;
-    if (ImGui::SliderInt("slot", &slot, 0, gX_GFX_MODEL_TEXTURE_SLOTS - 1))
-        s_selectedMapSlot = slot;
     ImGui::PushID(slot);
     int purpose = model->texturePurpose[slot];
     if (purpose < 0 || purpose >= gX_GFX_MAX_MATERIAL_MAPS) purpose = gX_MATERIAL_MAP_ALBEDO;
@@ -9653,7 +9659,7 @@ static gX_I0 gfx_menu_bar(gX_RendererGFX *gfx) {
     }
     if (ImGui::BeginMenu("Help")) {
         if (ImGui::MenuItem("Editor guide", "F1")) gfx_editor_guide_toggle();
-        if (ImGui::MenuItem("Report bug...", "F10")) gX_BugReport.open = 1;
+        if (ImGui::MenuItem("Report bug...", "Shift+F10")) gX_BugReport.open = 1;
         ImGui::Separator();
         ImGui::TextWrapped("F1 opens the step-by-step guide. Drag a model or light marker to translate; X/Y/Z constrain, R rotates, S scales, Ctrl snaps. F frames, Del removes, F6 focuses the stage.");
         ImGui::Text("Middle-drag orbits; Shift+middle-drag pans; wheel zooms.");
@@ -9906,7 +9912,6 @@ extern "C" gX_I0 gX_Tools_Gfx_Draw(gX_I0) {
 #ifndef NDEBUG
     gX_Tools_Gfx_BugReport_Test();
 #endif
-    gX_Tools_Gfx_BugReport_Draw();
     if (gfx && !s_assetBrowserOpen && !gX_BugReport.open) {
         gfx_light_history_observe(s_selLight, gfx_light_at(gfx, s_selLight));
         gfx_preset_headless_hooks(gfx);
