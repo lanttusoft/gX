@@ -100,11 +100,18 @@ class CommonReuseContractTests(unittest.TestCase):
                 "gX_Msg_Output_Query", "gX_JSON_Escape",
                 "gX_JSON_EscapeFile", "gX_Log_LevelParse"):
             self.assertIn(token, self.api)
-        self.assertIn("src/common/json_escape.c", self.cmake)
         start = self.cmake.index("src/scene/battle_runtime.c src/gui/style.c")
         os_end = self.cmake.index(
             'COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")', start)
-        self.assertIn("src/common/json_escape.c", self.cmake[start:os_end])
+        os_block = self.cmake[start:os_end]
+        for token in (
+                "src/common/json_escape.c", "src/common/path.c",
+                "src/common/platform.c", "src/common/msg.c",
+                "src/common/enum.c", "src/common/color_code.c",
+                "src/gui/css.c", "src/settings.c",
+                "src/renderer/background/schema.c",
+                "src/renderer/postprocess/schema.c"):
+            self.assertIn(token, os_block)
         self.assertIn("test_common_reuse.py", self.manifest)
         self.assertIn("gX_Tests_CommonReuse", self.main_tests)
         self.assertIn("gX_Tests_CommonReuse();", self.main_tests)

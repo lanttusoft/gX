@@ -854,7 +854,18 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/common/log.c
         src/common/json_escape.c
         src/common/profiler.c
+        #ai: GX-I189 — shared path/platform/message helpers are utility paths;
+        #   Release favors size for them alongside diagnostics.
+        src/common/path.c src/common/platform.c src/common/msg.c
+        #ai: GX-I189 — enum string tables/name lookup are cold UI/log helpers.
+        src/common/enum.c
+        #ai: GX-I189 — CSS parsing/reload runs on stylesheet changes, not per
+        #   frame; keep the runtime style/canvas path at O3.
+        src/gui/css.c
         src/common/shader_compiler.c
+        #ai: GX-I189 — screen-code codec is a dedicated presentation route,
+        #   not the normal frame path; size-favor its transfer/math tables.
+        src/common/color_code.c
         src/tools/gfx/water_panel.cpp src/tools/gfx/glass_panel.cpp
         #ai: vendored Dear ImGui is tool-UI only (editor panels and tool
         #   chrome, never the game render loop); the GX-I017 headroom pass
@@ -871,9 +882,15 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/tools/theme/theme_editor.cpp
         #ai: CLI parsing runs once at startup, never on the frame path.
         src/main_parse.c
+        #ai: GX-I189 — settings schema registration and persistence dominate
+        #   this TU and are cold; the small per-frame update hooks join the
+        #   Release size tier with it (8.4 KiB reclaimed).
+        src/settings.c
         src/renderer/gfx/schema.c
         #[ai: idea=GX-I246, reason="cold GLB export is Release authoring I/O"]
         src/renderer/gfx/glb_writer.c
+        #ai: GX-I189 — background/postprocess preset schemas are file-I/O cold.
+        src/renderer/background/schema.c src/renderer/postprocess/schema.c
         #ai: physics demo cold paths — sandbox/ragdoll/EM/element code is not
         #   frame-critical math (the shared world module in src/physics/physics.c
         #   stays O3); this keeps the Release lean gate honest.

@@ -376,7 +376,8 @@ static gX_I1 gX_GUI_CSS_ParseValue(const gX_I8 *tok, gX_CSS_Value *out) {
         return true;
     }
     out->type = gX_CSS_VALUE_KEYWORD;
-    snprintf(out->str, sizeof(out->str), "%s", tok);
+    snprintf(out->str, sizeof(out->str), "%.*s",
+        (int)(sizeof(out->str) - 1), tok);
     return true;
 }
 
