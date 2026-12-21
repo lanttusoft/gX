@@ -458,157 +458,6 @@ static gX_I32 gX_Tests_TemporalHistory(gX_I0) {
     return errors;
 }
 
-//[ai: idea=GX-I263, reason="display-free hierarchy, recursive self-time and rolling stats controls"]
-static gX_I0 gX_Tests_ProfilerDelay(gX_U64 micro)
-{
-    struct timespec start;
-    struct timespec now;
-    gX_U64 startNs;
-    gX_U64 nowNs;
-    clock_gettime(CLOCK_MONOTONIC, &start);
-    startNs = (gX_U64)start.tv_sec * 1000000000ull + (gX_U64)start.tv_nsec;
-    do {
-        clock_gettime(CLOCK_MONOTONIC, &now);
-        nowNs = (gX_U64)now.tv_sec * 1000000000ull + (gX_U64)now.tv_nsec;
-    } while (nowNs - startNs < micro * 1000ull);
-}
-
-static gX_I32 gX_Tests_ProfilerLookup(const gX_I8 *name)
-{
-    for (gX_U32 i = 0; i < gX_Profiler_EntryCount(); i++) {
-        const gX_ProfilerEntry *entry = gX_Profiler_Entry(i);
-        if (entry && strcmp((const char *)entry->name,
-                (const char *)name) == 0)
-            return (gX_I32)i;
-    }
-    return -1;
-}
-
-static gX_I32 gX_Tests_Profiler(gX_I0)
-{
-    gX_I32 errors = 0;
-    gX_I32 sectionIndex;
-    gX_I32 phaseIndex;
-    gX_I32 parentIndex;
-    gX_I32 childIndex;
-    gX_I32 recIndex;
-    gX_I32 recPhaseIndex;
-    const gX_ProfilerEntry *entry;
-    gX_Profiler_Shutdown();
-    gX_Profiler_Reset();
-    for (gX_I32 frame = 0; frame < 5; frame++) {
-        GX_PROFILE_SECTION_BEGIN("section:test");
-        gX_Profiler_PhaseBegin("phase:one");
-        gX_Profiler_ZoneBegin("zone:parent");
-        gX_Profiler_ZoneBegin("zone:child");
-        gX_Tests_ProfilerDelay((gX_U64)(1000 + frame * 200));
-        gX_Profiler_ZoneEnd("zone:child");
-        gX_Tests_ProfilerDelay(500);
-        gX_Profiler_ZoneEnd("zone:parent");
-        gX_Profiler_PhaseEnd("phase:one");
-        GX_PROFILE_SECTION_END("section:test");
-        gX_Profiler_Reset();
-    }
-    sectionIndex = gX_Tests_ProfilerLookup("section:test");
-    phaseIndex = gX_Tests_ProfilerLookup("phase:one");
-    parentIndex = gX_Tests_ProfilerLookup("zone:parent");
-    childIndex = gX_Tests_ProfilerLookup("zone:child");
-    if (sectionIndex < 0 || phaseIndex < 0 || parentIndex < 0
-        || childIndex < 0) {
-        gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: missing hierarchy slots");
-        errors++;
-    } else {
-        entry = gX_Profiler_Entry((gX_U32)sectionIndex);
-        if (!entry || entry->parent != -1 || entry->depth != 0
-            || entry->lastCalls != 1 || entry->totalCalls != 5
-            || entry->window != 5 || entry->rollingP50Ns == 0
-            || entry->rollingP50Ns > entry->rollingP95Ns
-            || entry->rollingP95Ns > entry->rollingMaxNs
-            || entry->lastSelfNs > entry->lastNs) {
-            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: section entry");
-            errors++;
-        }
-        entry = gX_Profiler_Entry((gX_U32)phaseIndex);
-        if (!entry || entry->parent != sectionIndex || entry->depth != 1
-            || entry->lastCalls != 1 || entry->totalCalls != 5
-            || entry->window != 5 || entry->rollingP50Ns == 0
-            || entry->rollingP50Ns > entry->rollingP95Ns
-            || entry->rollingP95Ns > entry->rollingMaxNs
-            || entry->lastSelfNs > entry->lastNs) {
-            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: phase entry");
-            errors++;
-        }
-        entry = gX_Profiler_Entry((gX_U32)parentIndex);
-        if (!entry || entry->parent != phaseIndex || entry->depth != 2
-            || entry->lastCalls != 1 || entry->totalCalls != 5
-            || entry->window != 5 || entry->rollingSelfMaxNs == 0
-            || entry->rollingSelfP50Ns > entry->rollingSelfP95Ns
-            || entry->rollingSelfP95Ns > entry->rollingSelfMaxNs
-            || entry->lastSelfNs > entry->lastNs) {
-            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: parent zone");
-            errors++;
-        }
-        entry = gX_Profiler_Entry((gX_U32)childIndex);
-        if (!entry || entry->parent != parentIndex || entry->depth != 3
-            || entry->lastCalls != 1 || entry->totalCalls != 5
-            || entry->window != 5 || entry->rollingMaxNs == 0
-            || entry->rollingSelfMaxNs == 0 || entry->lastNs == 0
-            || entry->rollingMaxNs + 200000ull < entry->lastNs
-            || entry->lastSelfNs != entry->lastNs) {
-            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: child zone");
-            errors++;
-        }
-    }
-    entry = parentIndex >= 0
-        ? gX_Profiler_Entry((gX_U32)parentIndex) : NULL;
-    if (parentIndex >= 0 && childIndex >= 0 && entry) {
-        gX_U64 parentNs = entry->lastNs;
-        entry = gX_Profiler_Entry((gX_U32)childIndex);
-        if (!entry || parentNs <= entry->lastNs) {
-            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: parent/child time");
-            errors++;
-        }
-    }
-    gX_Profiler_Shutdown();
-    gX_Profiler_Reset();
-    GX_PROFILE_SECTION_BEGIN("section:rec");
-    gX_Profiler_PhaseBegin("phase:rec");
-    gX_Profiler_ZoneBegin("gfx:rec");
-    gX_Tests_ProfilerDelay(500);
-    gX_Profiler_ZoneBegin("gfx:rec");
-    gX_Tests_ProfilerDelay(6000);
-    gX_Profiler_ZoneEnd("gfx:rec");
-    gX_Tests_ProfilerDelay(500);
-    gX_Profiler_ZoneEnd("gfx:rec");
-    gX_Profiler_PhaseEnd("phase:rec");
-    GX_PROFILE_SECTION_END("section:rec");
-    gX_Profiler_Reset();
-    recIndex = gX_Tests_ProfilerLookup("gfx:rec");
-    recPhaseIndex = gX_Tests_ProfilerLookup("phase:rec");
-    if (recIndex < 0 || recPhaseIndex < 0) {
-        gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: missing recursive slots");
-        errors++;
-    } else {
-        entry = gX_Profiler_Entry((gX_U32)recIndex);
-        if (!entry || entry->lastCalls != 2 || entry->totalCalls != 2
-            || entry->parent != recPhaseIndex || entry->depth != 2
-            || entry->lastNs == 0
-            || entry->lastSelfNs > entry->lastNs + 100000ull
-            || entry->lastSelfNs + 100000ull < entry->lastNs) {
-            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: recursive zone");
-            errors++;
-        }
-    }
-    gX_Profiler_Shutdown();
-    if (gX_Profiler_EntryCount() != 0) {
-        gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: shutdown state");
-        errors++;
-    }
-    if (errors == 0)
-        gX_TraceLog(gX_LOG_INFO, "PROFILER tests: all passed");
-    return errors;
-}
-
 //ai: TAA weights are authored at 60 Hz. These cases pin the frame-time
 //   conversion and its dt/base clamps so a fixed per-frame weight cannot return.
 static gX_I32 gX_Tests_TAA(gX_I0)
@@ -857,6 +706,157 @@ static gX_I32 gX_Tests_LightOrbit(gX_I0) {
     return errors;
 }
 #endif
+
+//[ai: idea=GX-I263, reason="display-free hierarchy, recursive self-time and rolling stats controls"]
+static gX_I0 gX_Tests_ProfilerDelay(gX_U64 micro)
+{
+    struct timespec start;
+    struct timespec now;
+    gX_U64 startNs;
+    gX_U64 nowNs;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    startNs = (gX_U64)start.tv_sec * 1000000000ull + (gX_U64)start.tv_nsec;
+    do {
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        nowNs = (gX_U64)now.tv_sec * 1000000000ull + (gX_U64)now.tv_nsec;
+    } while (nowNs - startNs < micro * 1000ull);
+}
+
+static gX_I32 gX_Tests_ProfilerLookup(const gX_I8 *name)
+{
+    for (gX_U32 i = 0; i < gX_Profiler_EntryCount(); i++) {
+        const gX_ProfilerEntry *entry = gX_Profiler_Entry(i);
+        if (entry && strcmp((const char *)entry->name,
+                (const char *)name) == 0)
+            return (gX_I32)i;
+    }
+    return -1;
+}
+
+static gX_I32 gX_Tests_Profiler(gX_I0)
+{
+    gX_I32 errors = 0;
+    gX_I32 sectionIndex;
+    gX_I32 phaseIndex;
+    gX_I32 parentIndex;
+    gX_I32 childIndex;
+    gX_I32 recIndex;
+    gX_I32 recPhaseIndex;
+    const gX_ProfilerEntry *entry;
+    gX_Profiler_Shutdown();
+    gX_Profiler_Reset();
+    for (gX_I32 frame = 0; frame < 5; frame++) {
+        GX_PROFILE_SECTION_BEGIN("section:test");
+        gX_Profiler_PhaseBegin("phase:one");
+        gX_Profiler_ZoneBegin("zone:parent");
+        gX_Profiler_ZoneBegin("zone:child");
+        gX_Tests_ProfilerDelay((gX_U64)(1000 + frame * 200));
+        gX_Profiler_ZoneEnd("zone:child");
+        gX_Tests_ProfilerDelay(500);
+        gX_Profiler_ZoneEnd("zone:parent");
+        gX_Profiler_PhaseEnd("phase:one");
+        GX_PROFILE_SECTION_END("section:test");
+        gX_Profiler_Reset();
+    }
+    sectionIndex = gX_Tests_ProfilerLookup("section:test");
+    phaseIndex = gX_Tests_ProfilerLookup("phase:one");
+    parentIndex = gX_Tests_ProfilerLookup("zone:parent");
+    childIndex = gX_Tests_ProfilerLookup("zone:child");
+    if (sectionIndex < 0 || phaseIndex < 0 || parentIndex < 0
+        || childIndex < 0) {
+        gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: missing hierarchy slots");
+        errors++;
+    } else {
+        entry = gX_Profiler_Entry((gX_U32)sectionIndex);
+        if (!entry || entry->parent != -1 || entry->depth != 0
+            || entry->lastCalls != 1 || entry->totalCalls != 5
+            || entry->window != 5 || entry->rollingP50Ns == 0
+            || entry->rollingP50Ns > entry->rollingP95Ns
+            || entry->rollingP95Ns > entry->rollingMaxNs
+            || entry->lastSelfNs > entry->lastNs) {
+            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: section entry");
+            errors++;
+        }
+        entry = gX_Profiler_Entry((gX_U32)phaseIndex);
+        if (!entry || entry->parent != sectionIndex || entry->depth != 1
+            || entry->lastCalls != 1 || entry->totalCalls != 5
+            || entry->window != 5 || entry->rollingP50Ns == 0
+            || entry->rollingP50Ns > entry->rollingP95Ns
+            || entry->rollingP95Ns > entry->rollingMaxNs
+            || entry->lastSelfNs > entry->lastNs) {
+            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: phase entry");
+            errors++;
+        }
+        entry = gX_Profiler_Entry((gX_U32)parentIndex);
+        if (!entry || entry->parent != phaseIndex || entry->depth != 2
+            || entry->lastCalls != 1 || entry->totalCalls != 5
+            || entry->window != 5 || entry->rollingSelfMaxNs == 0
+            || entry->rollingSelfP50Ns > entry->rollingSelfP95Ns
+            || entry->rollingSelfP95Ns > entry->rollingSelfMaxNs
+            || entry->lastSelfNs > entry->lastNs) {
+            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: parent zone");
+            errors++;
+        }
+        entry = gX_Profiler_Entry((gX_U32)childIndex);
+        if (!entry || entry->parent != parentIndex || entry->depth != 3
+            || entry->lastCalls != 1 || entry->totalCalls != 5
+            || entry->window != 5 || entry->rollingMaxNs == 0
+            || entry->rollingSelfMaxNs == 0 || entry->lastNs == 0
+            || entry->rollingMaxNs + 200000ull < entry->lastNs
+            || entry->lastSelfNs != entry->lastNs) {
+            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: child zone");
+            errors++;
+        }
+    }
+    entry = parentIndex >= 0
+        ? gX_Profiler_Entry((gX_U32)parentIndex) : NULL;
+    if (parentIndex >= 0 && childIndex >= 0 && entry) {
+        gX_U64 parentNs = entry->lastNs;
+        entry = gX_Profiler_Entry((gX_U32)childIndex);
+        if (!entry || parentNs <= entry->lastNs) {
+            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: parent/child time");
+            errors++;
+        }
+    }
+    gX_Profiler_Shutdown();
+    gX_Profiler_Reset();
+    GX_PROFILE_SECTION_BEGIN("section:rec");
+    gX_Profiler_PhaseBegin("phase:rec");
+    gX_Profiler_ZoneBegin("gfx:rec");
+    gX_Tests_ProfilerDelay(500);
+    gX_Profiler_ZoneBegin("gfx:rec");
+    gX_Tests_ProfilerDelay(6000);
+    gX_Profiler_ZoneEnd("gfx:rec");
+    gX_Tests_ProfilerDelay(500);
+    gX_Profiler_ZoneEnd("gfx:rec");
+    gX_Profiler_PhaseEnd("phase:rec");
+    GX_PROFILE_SECTION_END("section:rec");
+    gX_Profiler_Reset();
+    recIndex = gX_Tests_ProfilerLookup("gfx:rec");
+    recPhaseIndex = gX_Tests_ProfilerLookup("phase:rec");
+    if (recIndex < 0 || recPhaseIndex < 0) {
+        gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: missing recursive slots");
+        errors++;
+    } else {
+        entry = gX_Profiler_Entry((gX_U32)recIndex);
+        if (!entry || entry->lastCalls != 2 || entry->totalCalls != 2
+            || entry->parent != recPhaseIndex || entry->depth != 2
+            || entry->lastNs == 0
+            || entry->lastSelfNs > entry->lastNs + 100000ull
+            || entry->lastSelfNs + 100000ull < entry->lastNs) {
+            gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: recursive zone");
+            errors++;
+        }
+    }
+    gX_Profiler_Shutdown();
+    if (gX_Profiler_EntryCount() != 0) {
+        gX_TraceLog(gX_LOG_INFO, "PROFILER FAIL: shutdown state");
+        errors++;
+    }
+    if (errors == 0)
+        gX_TraceLog(gX_LOG_INFO, "PROFILER tests: all passed");
+    return errors;
+}
 
 //opencode: input tests — bind aliases, release edges, named lookup, and gamepad mappings.
 static gX_I32 gX_Tests_Input(gX_I0) {
