@@ -115,10 +115,11 @@ python3 scripts/lint_check.py --all --advisory
 
 ## Compiler hardening and Clang
 
+<!-- [ai: idea=GX-I267] hardening-check uses RelWithDebInfo to run the real unit suite. -->
 Two opt-in build lanes keep the default Debug/Release path unchanged:
 
 ```bash
-make hardening-check   # Release + GX_HARDEN=ON, ELF checks and --test-only
+make hardening-check   # RelWithDebInfo + GX_HARDEN=ON, ELF checks and real unit tests
 make clang-check       # Clang build, compiler-feature check and --test-only
 ```
 
@@ -131,11 +132,12 @@ make clang-check       # Clang build, compiler-feature check and --test-only
 - `-fcf-protection=full` on supported x86 targets;
 - MinGW PE `--dynamicbase`, `--nxcompat`, `--high-entropy-va`.
 
-`hardening-check` runs `readelf` against the Release binary and requires PIE,
-GNU_RELRO, BIND_NOW, a non-executable stack, `__stack_chk_fail`, at least one
-FORTIFY checked-libc symbol, the hardening flags in the compile database, and
-a passing `--test-only`. This is an engineering check, not a security
-certification.
+`hardening-check` runs `readelf` against the optimized, test-enabled
+`RelWithDebInfo` binary and requires PIE, GNU_RELRO, BIND_NOW, a
+non-executable stack, `__stack_chk_fail`, at least one FORTIFY checked-libc
+symbol, the hardening flags in the compile database, and a real passing
+`--test-only` unit suite (the Release test stub is rejected). This is an
+engineering check, not a security certification.
 
 Clang is already accepted by `compiler-check`; `clang-check` keeps the lane
 building against the Clang features and catches GCC-only drift. GCC remains the

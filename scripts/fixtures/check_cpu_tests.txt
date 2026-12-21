@@ -109,3 +109,4 @@ python3 -m unittest discover -s scripts -p test_profiler_hierarchy.py
 python3 -m unittest discover -s scripts -p test_logging_contract.py
 python3 -m unittest discover -s scripts -p test_common_reuse.py
 python3 -m unittest discover -s scripts -p test_gfx_editor_imgui_contract.py
+python3 -m unittest discover -s scripts -p test_compiler_gate_integrity.py

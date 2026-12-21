@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+RELEASE_STUB_MARKER = "TESTS: not built into this release"
+TEST_SUITE_MARKER = "PLATFORM PATH tests: all passed"
 
 
 def run(command):
@@ -27,6 +29,18 @@ def run(command):
 
 def fail(message, failures):
     failures.append(message)
+
+
+def test_output_error(returncode, output):
+    if returncode != 0:
+        return f"hardening binary --test-only failed (exit {returncode})"
+    if "TEST_ONLY: 0 errors" not in output:
+        return "hardening binary --test-only did not report zero errors"
+    if RELEASE_STUB_MARKER in output:
+        return "hardening binary is the Release test stub; unit tests did not run"
+    if TEST_SUITE_MARKER not in output:
+        return "hardening binary --test-only did not run the unit suite"
+    return None
 
 
 def read_flags(command, failures):
@@ -98,14 +112,16 @@ def main():
         fail("CMake cache does not record GX_HARDEN=ON", failures)
     if args.test:
         result = run([str(binary), "--test-only"])
-        if result.returncode != 0 or "TEST_ONLY: 0 errors" not in result.stdout:
-            fail("hardening binary --test-only failed", failures)
+        output = (result.stdout or "") + (result.stderr or "")
+        error = test_output_error(result.returncode, output)
+        if error:
+            fail(error, failures)
     if failures:
         for failure in failures:
             print(f"HARDENING_CHECK: FAIL — {failure}", file=sys.stderr)
         return 1
     print("HARDENING_CHECK: PASS — PIE, RELRO/NOW, NX stack, stack canary, "
-          "FORTIFY, GX_HARDEN flags and --test-only")
+          "FORTIFY, GX_HARDEN flags and --test-only (real unit suite)")
     return 0
 
 

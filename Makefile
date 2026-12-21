@@ -1543,13 +1543,7 @@ windows-portable-check:
 .PHONY: mingw-check
 mingw-check:
 	./build-mingw.sh
-	@if command -v wine >/dev/null 2>&1; then \
-		WINEDEBUG=-all WINEPREFIX=$${WINEPREFIX:-$$PWD/build/mingw/wineprefix} \
-		wine build/mingw/gX_build.exe --test-only; \
-		DISPLAY=$${DISPLAY:-:1} python3 scripts/mingw_module_check.py; \
-	else \
-		echo "mingw-check: wine not found — cross-build only"; \
-	fi
+	python3 scripts/mingw_runtime_check.py
 
 #ai: reflection lab — planar strength ladder + behind-plane culling.
 reflection-lab-check: all
@@ -2931,10 +2925,12 @@ gl-audit:
 compiler-check: all
 	python3 scripts/compiler_feature_check.py
 
-#ai: opt-in Release hardening build + ELF mitigation inspection.
+#ai: opt-in optimized hardening build + ELF mitigation inspection.
+#   RelWithDebInfo keeps GX_LEAN_RELEASE off so --test-only runs the real
+#   unit suite while GX_HARDEN still applies the optimized ELF protections.
 .PHONY: hardening-check
 hardening-check:
-	cmake -B build/harden -DCMAKE_BUILD_TYPE=Release -DGX_HARDEN=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON .
+	cmake -B build/harden -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGX_HARDEN=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON .
 	cmake --build build/harden -j"$$(nproc)"
 	python3 scripts/hardening_check.py --binary build/harden/gX_build --compile-db build/harden/compile_commands.json --cache build/harden/CMakeCache.txt --test
 

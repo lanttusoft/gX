@@ -22,7 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORK = ROOT / "build" / "reproducible-check"
 BINARY = "build/gX_build"
-ARTIFACTS = (BINARY, "build/libgx_engine_core.so")
+STATIC_ARCHIVE = "build/libgx_engine_core.a"
+ARTIFACTS = (BINARY, STATIC_ARCHIVE)
+WORK_MARKER = ".gx-reproducible-owner"
 
 
 def run(command, cwd, env, log):
@@ -64,16 +66,42 @@ def digest(path):
     return hasher.hexdigest()
 
 
+def prepare_work(work):
+    if work == Path(work.anchor) or work == ROOT:
+        raise RuntimeError("refusing unsafe work path: %s" % work)
+    if work.exists():
+        marker = work / WORK_MARKER
+        if not work.is_dir() or not marker.is_file():
+            raise RuntimeError(
+                "refusing to remove existing work path without ownership "
+                "marker: %s" % work)
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    (work / WORK_MARKER).write_text("gX reproducible build workspace\n",
+                                    encoding="utf-8")
+
+
 def build_tree(tree, env, log):
     run(["./build.sh", "Release"], tree, env, log)
     artifacts = {}
     for relative in ARTIFACTS:
         path = tree / relative
-        if path.is_file():
-            artifacts[relative] = digest(path)
-    if BINARY not in artifacts:
-        raise RuntimeError("missing " + BINARY)
+        if not path.is_file():
+            raise RuntimeError("missing required artifact: " + relative)
+        artifacts[relative] = digest(path)
     return artifacts
+
+
+def compare_runs(archives, artifacts):
+    failures = []
+    if archives[0] != archives[1]:
+        failures.append("source archive bytes differ between clean extractions")
+    for relative in sorted(set(artifacts[0]) | set(artifacts[1])):
+        left = artifacts[0].get(relative)
+        right = artifacts[1].get(relative)
+        if left != right:
+            failures.append("%s: %s != %s" % (relative, left, right))
+    return failures
 
 
 def main():
@@ -85,9 +113,7 @@ def main():
     args = parser.parse_args()
 
     work = args.work.resolve()
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
+    prepare_work(work)
     epoch = commit_epoch(args.commit)
     env = os.environ.copy()
     env["SOURCE_DATE_EPOCH"] = str(epoch)
@@ -101,12 +127,7 @@ def main():
         artifacts.append(build_tree(destination, env, log))
 
     archive_ok = archives[0] == archives[1]
-    differences = []
-    for relative in sorted(set(artifacts[0]) | set(artifacts[1])):
-        left = artifacts[0].get(relative)
-        right = artifacts[1].get(relative)
-        if left != right:
-            differences.append("%s: %s != %s" % (relative, left, right))
+    failures = compare_runs(archives, artifacts)
 
     log_path = work.parent / (work.name + ".log")
     log_path.write_text("\n".join(log), encoding="utf-8")
@@ -114,19 +135,22 @@ def main():
           % (args.commit, epoch, log_path))
     print("  archive: %s" % ("identical" if archive_ok
                              else "DIFFERENT bytes"))
-    for relative in sorted(artifacts[0]):
-        print("  %s: %s" % (relative, artifacts[0][relative]))
-    if differences:
-        for difference in differences:
-            print("  FAIL " + difference)
+    for relative in sorted(set(artifacts[0]) | set(artifacts[1])):
+        print("  %s: %s" % (relative, artifacts[0].get(relative)))
+    if failures:
+        for failure in failures:
+            print("  FAIL " + failure)
         print("REPRODUCIBLE_BUILD: FAIL")
         return 1
     if not args.keep:
-        shutil.rmtree(work)
+        if (work / WORK_MARKER).is_file():
+            shutil.rmtree(work)
+        else:
+            raise RuntimeError("work directory ownership marker disappeared")
     else:
         print("  trees kept under %s" % work)
     print("REPRODUCIBLE_BUILD: PASS — two clean trees produced identical "
-          "Release bytes")
+          "archive and artifact bytes")
     return 0
 
 

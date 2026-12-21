@@ -45,6 +45,12 @@ def run_package_test(extracted):
         tail = "\n".join(log.splitlines()[-20:])
         raise RuntimeError(
             f"extracted package --test-only failed ({result.returncode})\n{tail}")
+    if "TESTS: not built into this release" in log:
+        raise RuntimeError(
+            "extracted package --test-only used the Release test stub")
+    if "PLATFORM PATH tests: all passed" not in log:
+        raise RuntimeError(
+            "extracted package --test-only did not run the unit suite")
     return "pass"
 
 

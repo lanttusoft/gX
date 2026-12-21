@@ -28,12 +28,15 @@ under `build/reproducible-check/`, builds each with `./build.sh Release` and
 `SOURCE_DATE_EPOCH` set to the commit time, and compares:
 
 - the two archive byte streams;
-- `build/gX_build` (and `build/libgx_engine_core.so` when present) SHA-256.
+- `build/gX_build` and `build/libgx_engine_core.a` SHA-256 (both required).
 
+<!-- [ai: idea=GX-I267] reproducible-check now fails on archive mismatch and guards work removal. -->
 Toolchain changes (compiler version, libc, linker) still change bytes; the
 gate pins path/time leakage, not a cross-machine toolchain. Run it on the
 release machine before packaging. The two builds take the usual Release build
-time; the script keeps its logs in `build/reproducible-check/`.
+time; the script writes its build log to `build/reproducible-check.log`,
+removes the two extracted trees on success, and only replaces an existing
+work directory that carries its ownership marker.
 
 ## Evidence stamps
 
