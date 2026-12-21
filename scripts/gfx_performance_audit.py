@@ -1342,8 +1342,12 @@ def parse_capture_log(log_text, variant_path, asset_root, resolution,
     if time_load is not None and time_end is not None:
         delta = time_end - time_load
         if delta < 0.0:
-            delta += 86400.0
-        load_interval_ms = delta * 1000.0
+            if delta > -2.0:
+                delta = None
+            else:
+                delta += 86400.0
+        if delta is not None:
+            load_interval_ms = delta * 1000.0
     rt_allocations = []
     for match in LOG_RT_MEMORY_RE.finditer(clean):
         added_mb, map_w, map_h, fmt, depth, total_mb = match.groups()

@@ -568,6 +568,24 @@ class LogAndEnvironmentTests(unittest.TestCase):
         self.assertFalse(parsed["observations"]["pbr_quality_raised"])
         self.assertIn("qualityPreset=3", parsed["observations"][
             "quality_cascade"])
+        rollback = self.valid_log().replace(
+            "<10:00:01.005000000> [ INFO ] GFX_PRESET: Preset loaded",
+            "<10:00:00.999000000> [ INFO ] GFX_PRESET: Preset loaded")
+        parsed = perf.parse_capture_log(
+            rollback, self.variant, self.asset_root, (1280, 720),
+            self.args, 2)
+        self.assertIsNone(parsed["preset_load"]["log_interval_ms"])
+        midnight = self.valid_log().replace(
+            "<10:00:01.000000000> [ INFO ] [GFX] Loading preset (new schema)",
+            "<23:59:59.999000000> [ INFO ] [GFX] Loading preset (new schema)"
+        ).replace(
+            "<10:00:01.005000000> [ INFO ] GFX_PRESET: Preset loaded",
+            "<00:00:00.001000000> [ INFO ] GFX_PRESET: Preset loaded")
+        parsed = perf.parse_capture_log(
+            midnight, self.variant, self.asset_root, (1280, 720),
+            self.args, 2)
+        self.assertAlmostEqual(
+            parsed["preset_load"]["log_interval_ms"], 2.0, places=3)
 
     def test_log_validation_rejections(self):
         cases = [
