@@ -22,7 +22,31 @@ fresh gate run, and `GATE_EVIDENCE=...` for an observational stamp. A shared
 harness change or an unmapped build input still selects the conservative full
 set.
 
-<!-- [ai: idea=GX-I270] standard result states, strict native suite marker and retained smoke logs. -->
+<!-- [ai: idea=GX-I271] report-only verification advice (lean-bump-advice pattern). -->
+## Verification advice (report-only)
+
+```bash
+make verify-advice STAGE=commit BASE=origin/main
+STAGE=push ADVICE_JSON=1 make verify-advice BASE=origin/main
+python3 scripts/verify_advice.py --files src/renderer/gfx/taa.c --stage commit --json
+```
+
+`verify-advice` (modeled on `lean-bump-advice`) is a report-only decision aid.
+It combines the changed-gate planner, `gate_capabilities` probes and the
+`gates.py plan` context to classify touched surfaces and print a
+`VERIFY_ADVICE: report only` decision report (`no-op`, `docs-review`,
+`focused`, `integration`, `admission`, `full-matrix`) with the selected
+gates/requirements, recommended and escalation
+commands, and cautions (HEAD-only scope, untracked policy, conservative
+shared-harness expansion, predicted `BLOCKED`/`SKIP` gates, missing
+proof/display prerequisites, verification-infrastructure/real-lane reminders,
+and release/certification boundaries). `STAGE` is one of `edit`, `commit`,
+`push`, `published`, `release`; `TIER` selects the planner tier; pass an
+explicit `BASE` for committed branch work or `--files` for anticipated paths.
+It never builds, runs gates, edits files/caps/baselines/receipts. The output is
+guidance, not PASS evidence; follow it with `plan-changed`/`env-preview`,
+focused gates, `check-fast`, `check` or `check-all` as advised.
+
 ## Result states
 
 | State | Meaning |

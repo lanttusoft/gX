@@ -33,6 +33,9 @@ remain authoritative, and ask/review when a change needs human judgment.
 - **Preview local capabilities:** `make env-preview` reports capability probes
   and local PASS/SKIP/BLOCKED gate semantics; it is report-only and never
   installs tools.
+- **Get stage advice:** `make verify-advice STAGE=commit BASE=<ref>` prints the
+  recommended verification ladder step, selected gates, commands and cautions
+  from the current diff (report-only; modeled on `lean-bump-advice`).
 - `make check-changed` runs the full `check-cpu` lane before planning and is
   developer-only partial evidence; use `plan-changed` before paying that cost.
 - **Verification ladder:** plan/preview → `./build.sh` +

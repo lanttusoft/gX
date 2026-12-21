@@ -29,6 +29,9 @@ ever reorganized:
   (rejects the Release stub; used by Make recipes and evidence wrappers).
 - `smoke_run.py` — bounded scene-smoke runner that retains failure logs under
   scratch and prints a bounded tail/replay command.
+- `verify_advice.py` — report-only verification ladder advice
+  (`make verify-advice`; combines plan context, touched surfaces and local
+  capability probes; never builds/runs gates/edits files).
 - `tool_index.py` — validate `tools.toml` and generate `docs/tools.md`.
 - `repo_ecosystem.py` — local multi-repo inventory and ledger.
 - `worktree_inventory.py` — per-repository branch/worktree inventory.
