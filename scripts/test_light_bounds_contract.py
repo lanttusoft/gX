@@ -72,7 +72,7 @@ class LightBoundsContract(unittest.TestCase):
             self.assertIn(token, self.tests)
         for token in ("LIGHT_BOUNDS: PASS", "CAPABILITY_ADMISSION: PASS",
                       "LIMITS_FAILURE_SAFETY: PASS",
-                      "TEST_ONLY: 0 errors"):
+                      "unit_result.validate", "require_suite=True"):
             self.assertIn(token, self.check)
         self.assertIn("light-bounds-check", self.makefile)
         self.assertIn('script = "light_bounds_check.py"', self.gates)

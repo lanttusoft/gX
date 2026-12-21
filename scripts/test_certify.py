@@ -468,6 +468,10 @@ class ReceiptBindingTests(unittest.TestCase):
                            cwd=root, check=True)
             subprocess.run(["git", "config", "user.name", "gX test"],
                            cwd=root, check=True)
+            subprocess.run(["git", "config", "commit.gpgsign", "false"],
+                           cwd=root, check=True)
+            subprocess.run(["git", "config", "tag.gpgsign", "false"],
+                           cwd=root, check=True)
             (root / "a.txt").write_text("a\n", encoding="utf-8")
             subprocess.run(["git", "add", "a.txt"], cwd=root, check=True)
             subprocess.run(["git", "commit", "-qm", "base"], cwd=root,

@@ -35,6 +35,8 @@ class ChangedPathTests(unittest.TestCase):
         self.git(root, "init", "-q")
         self.git(root, "config", "user.email", "test@example.com")
         self.git(root, "config", "user.name", "gX test")
+        self.git(root, "config", "commit.gpgsign", "false")
+        self.git(root, "config", "tag.gpgsign", "false")
         (root / "a.txt").write_text("base\n", encoding="utf-8")
         (root / "b.txt").write_text("base\n", encoding="utf-8")
         self.git(root, "add", "a.txt", "b.txt")

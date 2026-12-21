@@ -112,3 +112,4 @@ python3 -m unittest discover -s scripts -p test_gfx_editor_imgui_contract.py
 python3 -m unittest discover -s scripts -p test_compiler_gate_integrity.py
 python3 -m unittest discover -s scripts -p test_compiler_feature_check.py
 python3 -m unittest discover -s scripts -p test_friction_preview.py
+python3 -m unittest discover -s scripts -p test_verification_integrity.py

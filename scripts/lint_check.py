@@ -88,7 +88,7 @@ def main():
     tidy = shutil.which("clang-tidy")
     diff_tool = find_diff_tool()
     if not tidy or not diff_tool:
-        print("LINT_CHECK: SKIP — clang-tidy or clang-tidy-diff.py not installed")
+        print("LINT_CHECK: SKIP — clang-tidy or clang-tidy-diff.py not installed (skipped, not PASS)")
         return 0
     if not ensure_database():
         print("LINT_CHECK: FAIL — compile database unavailable (%s)" % DB_DIR)

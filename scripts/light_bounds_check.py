@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import audit_common as audit
+import unit_result
 
 
 def main():
@@ -25,9 +26,11 @@ def main():
                 [str(audit.BIN), "--test-only"], cwd=str(audit.ROOT),
                 env=environment, capture_output=True, text=True, timeout=180)
         log = audit.strip_ansi((result.stdout or "") + (result.stderr or ""))
-        if result.returncode != 0:
-            print(f"LIGHT_BOUNDS: FAIL: --test-only exited "
-                  f"{result.returncode}", file=sys.stderr)
+        suite_error = unit_result.validate(
+            result.returncode, log, require_suite=True,
+            label="light-bounds --test-only")
+        if suite_error:
+            print(f"LIGHT_BOUNDS: FAIL: {suite_error}", file=sys.stderr)
             print(log[-3000:], file=sys.stderr)
             return 1
         if "LIGHT_BOUNDS: PASS" not in log:
@@ -41,9 +44,6 @@ def main():
         if "LIMITS_FAILURE_SAFETY: PASS" not in log:
             print("LIGHT_BOUNDS: FAIL: failure-safety admission cases "
                   "missing", file=sys.stderr)
-            return 1
-        if "TEST_ONLY: 0 errors" not in log:
-            print("LIGHT_BOUNDS: FAIL: test suite errors", file=sys.stderr)
             return 1
         if "CLUSTERS: grid invalid" not in log:
             print("LIGHT_BOUNDS: note — invalid-grid trace not reached in "

@@ -14,9 +14,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import unit_result
+
+
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE_STUB_MARKER = "TESTS: not built into this release"
-TEST_SUITE_MARKER = "PLATFORM PATH tests: all passed"
+RELEASE_STUB_MARKER = unit_result.RELEASE_STUB_MARKER
+TEST_SUITE_MARKER = unit_result.TEST_SUITE_MARKER
 
 
 def run(command):
@@ -32,15 +35,8 @@ def fail(message, failures):
 
 
 def test_output_error(returncode, output):
-    if returncode != 0:
-        return f"hardening binary --test-only failed (exit {returncode})"
-    if "TEST_ONLY: 0 errors" not in output:
-        return "hardening binary --test-only did not report zero errors"
-    if RELEASE_STUB_MARKER in output:
-        return "hardening binary is the Release test stub; unit tests did not run"
-    if TEST_SUITE_MARKER not in output:
-        return "hardening binary --test-only did not run the unit suite"
-    return None
+    return unit_result.validate(returncode, output, require_suite=True,
+                                label="hardening binary --test-only")
 
 
 def read_flags(command, failures):

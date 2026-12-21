@@ -43,7 +43,7 @@ def main():
     args = parser.parse_args()
     cppcheck = shutil.which("cppcheck")
     if not cppcheck:
-        print("CPPCHECK: SKIP — cppcheck not installed")
+        print("CPPCHECK: SKIP — cppcheck not installed (skipped, not PASS)")
         return 0
     if not ensure_database():
         print("CPPCHECK: FAIL — compile database unavailable")

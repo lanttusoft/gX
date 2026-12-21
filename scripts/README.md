@@ -25,6 +25,10 @@ ever reorganized:
 - `gates.py` — gate manifest/plan/run CLI.
 - `env_preview.py` — build-free local capability/gate-prerequisite preview
   (`make env-preview`; report-only, no installs).
+- `unit_result.py` — strict native `--test-only` real-suite validator
+  (rejects the Release stub; used by Make recipes and evidence wrappers).
+- `smoke_run.py` — bounded scene-smoke runner that retains failure logs under
+  scratch and prints a bounded tail/replay command.
 - `tool_index.py` — validate `tools.toml` and generate `docs/tools.md`.
 - `repo_ecosystem.py` — local multi-repo inventory and ledger.
 - `worktree_inventory.py` — per-repository branch/worktree inventory.

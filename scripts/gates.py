@@ -175,6 +175,7 @@ def command_plan(manifest, arguments):
         print(f"{item['gate']:22s} {item['reason']}")
     if not selected:
         print("GATES: no affected gates")
+        print("GATES: no-op only (zero gates selected; not verification evidence)")
     print(format_plan_context(context))
     if context.get("note"):
         print(f"GATES: note: {context['note']}")
@@ -191,6 +192,7 @@ def command_run(manifest, arguments):
     names = [item["gate"] for item in selected]
     if not names:
         print("GATES: no affected gates")
+        print("GATES: no-op only (zero gates selected; not verification evidence)")
         return 0
     command = [sys.executable, str(SUMMARY)]
     #ai: M1 — execute against the same manifest that selected the names.

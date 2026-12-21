@@ -15,9 +15,11 @@ import subprocess
 import sys
 import tempfile
 
+import unit_result
+
 
 ROOT = Path(__file__).resolve().parents[1]
-MARKER = "TEST_ONLY: 0 errors"
+MARKER = unit_result.ZERO_ERRORS_MARKER
 
 
 def main():
@@ -61,11 +63,15 @@ def main():
                             cwd=ROOT, env=environment, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=600)
-    log.write_text(result.stdout or "")
-    if result.returncode != 0 or MARKER not in (result.stdout or ""):
-        print(f"KERNEL_CPU_CHECK: FAIL: exit {result.returncode}, "
-              f"log {log}", file=sys.stderr)
-        print((result.stdout or "")[-4000:], file=sys.stderr)
+    log_text = result.stdout or ""
+    log.write_text(log_text)
+    error = unit_result.validate(result.returncode, log_text,
+                                 require_suite=True,
+                                 label="kernel --test-only")
+    if error:
+        print(f"KERNEL_CPU_CHECK: FAIL: {error}, log {log}",
+              file=sys.stderr)
+        print(log_text[-4000:], file=sys.stderr)
         return 1
     print(f"KERNEL_CPU_CHECK: PASS — {len(entries)} TUs, no cluster sources, "
           f"zero-error --test-only without a display")

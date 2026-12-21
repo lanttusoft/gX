@@ -13,25 +13,19 @@ import subprocess
 import sys
 
 import audit_common as audit
+import unit_result
 
 
 ROOT = audit.ROOT
 BIN = ROOT / "build" / "mingw" / "gX_build.exe"
 MODULE_CHECK = ROOT / "scripts" / "mingw_module_check.py"
-RELEASE_STUB_MARKER = "TESTS: not built into this release"
-TEST_SUITE_MARKER = "PLATFORM PATH tests: all passed"
+RELEASE_STUB_MARKER = unit_result.RELEASE_STUB_MARKER
+TEST_SUITE_MARKER = unit_result.TEST_SUITE_MARKER
 
 
 def validate_test_log(returncode, log):
-    if returncode != 0:
-        return f"wine --test-only failed (exit {returncode})"
-    if "TEST_ONLY: 0 errors" not in log:
-        return "wine --test-only did not report zero errors"
-    if RELEASE_STUB_MARKER in log:
-        return "wine --test-only used the Release test stub; unit tests did not run"
-    if TEST_SUITE_MARKER not in log:
-        return "wine --test-only did not run the unit suite"
-    return None
+    return unit_result.validate(returncode, log, require_suite=True,
+                                label="wine --test-only")
 
 
 def run_unit_tests(prefix):

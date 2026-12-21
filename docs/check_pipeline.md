@@ -22,6 +22,27 @@ fresh gate run, and `GATE_EVIDENCE=...` for an observational stamp. A shared
 harness change or an unmapped build input still selects the conservative full
 set.
 
+<!-- [ai: idea=GX-I270] standard result states, strict native suite marker and retained smoke logs. -->
+## Result states
+
+| State | Meaning |
+|---|---|
+| `PASS` | the gate/command ran on this revision and its own assertions passed; the summary counts fresh passes only. |
+| `SKIP` | explicit unavailable/optional work (including missing optional tools); it is **not** a `PASS` and is counted separately. |
+| `BLOCKED` | a required or context-required capability is missing; blocks strict admission/release plans. |
+| `CACHED` | a developer content-cache hit; never fresh admission/certificate evidence. |
+| `RETRY` | a failed first verdict followed by one recorded retry; both verdicts stay attached to the record/receipt. |
+| `no-op` | an empty affected-gate plan selected zero gates; exits 0 but is **not** verification evidence. |
+
+Native `--test-only` recipes (`check-cpu`, `check-fast`, texture registry and
+the kernel/light-bounds wrappers) use `scripts/unit_result.py` to require exit
+0, `TEST_ONLY: 0 errors` and the real-suite witness
+`PLATFORM PATH tests: all passed`, rejecting the Lean Release stub
+(`TESTS: not built into this release`). Scene smokes in `check-cpu`/`check-fast`
+go through `scripts/smoke_run.py`: success stays quiet and removes its log;
+failure retains the log under scratch and prints a bounded tail plus the exact
+replay command, timeout and log path.
+
 <!-- [ai: idea=GX-I270] build-free plan/environment previews, report-only. -->
 ## Build-free previews
 

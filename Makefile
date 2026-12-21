@@ -124,10 +124,11 @@ check-cpu: all
 	#ai: color-filter support must not be mistaken for point-ray visibility.
 	python3 scripts/test_ssr_boundary_footprint.py
 	@echo "== [gX CI] unit tests =="
-#opencode: emit full regression diagnostics and require the exact zero-error marker.
-	@status=0; ./build/gX_build --test-only > $${GX_SCRATCH:-/tmp/opencode}/gx_test_only.log 2>&1 || status=$$?; \
-	  cat $${GX_SCRATCH:-/tmp/opencode}/gx_test_only.log; \
-	  grep -q "TEST_ONLY: 0 errors" $${GX_SCRATCH:-/tmp/opencode}/gx_test_only.log && test $$status -eq 0
+# [ai: idea=GX-I270] reject the Release stub and require the real-suite marker.
+	@status=0; log=$${GX_SCRATCH:-/tmp/opencode}/gx_test_only.log; \
+	  ./build/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
+	  cat "$$log"; \
+	  python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "native unit tests"
 	#ai: public CLI contract — help succeeds, typos fail closed, first-run documented.
 	python3 scripts/cli_contract_check.py
 	#ai: native allocation rollback and bounded file-backed JSON admission controls.
@@ -296,10 +297,11 @@ check-cpu: all
 	@echo "== [gX CI] scene smoke (title + gfx + y2k, 60 frames each) =="
 	#opencode: the unit suite already ran above; scene smokes skip it (a test
 	#   fault must not read as a scene regression, and each spawn saves ~2 s).
-	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=60 GX_NO_SETTINGS_SAVE=1 timeout 60 ./build/gX_build --screenWidth 1024 --screenHeight 768 --title >/dev/null 2>&1
-	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=60 GX_NO_SETTINGS_SAVE=1 timeout 60 ./build/gX_build --screenWidth 1024 --screenHeight 768 --gfx >/dev/null 2>&1
+	# [ai: idea=GX-I270] retain failure logs and print replay commands.
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/smoke_run.py --name scene_title_ci --timeout 60 --env GX_SKIP_TESTS=1 --env GX_FRAMES=60 --env GX_NO_SETTINGS_SAVE=1 -- ./build/gX_build --screenWidth 1024 --screenHeight 768 --title
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/smoke_run.py --name scene_gfx_ci --timeout 60 --env GX_SKIP_TESTS=1 --env GX_FRAMES=60 --env GX_NO_SETTINGS_SAVE=1 -- ./build/gX_build --screenWidth 1024 --screenHeight 768 --gfx
 	#opencode: opt-in Y2K showcase smoke — crash-free only, defaults unchanged.
-	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=60 GX_NO_SETTINGS_SAVE=1 timeout 60 ./build/gX_build --screenWidth 1024 --screenHeight 768 --showcase-y2k >/dev/null 2>&1
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/smoke_run.py --name scene_showcase_y2k_ci --timeout 60 --env GX_SKIP_TESTS=1 --env GX_FRAMES=60 --env GX_NO_SETTINGS_SAVE=1 -- ./build/gX_build --screenWidth 1024 --screenHeight 768 --showcase-y2k
 	@echo "== [gX CI] resource + copyright audit =="
 	bash scripts/audit_resources.sh
 	python3 scripts/script_license_audit.py --strict
@@ -624,11 +626,12 @@ check-fast: all
 	python3 scripts/log_level_audit.py
 	python3 -m unittest discover -s scripts -p test_log_level_audit.py
 	@echo "== [gX fast] unit tests =="
-#ai: H1 — require both the process exit and the exact zero-error marker; a
-#   matching grep line alone must not turn a failed test run into a pass.
-	@status=0; ./build/gX_build --test-only > $${GX_SCRATCH:-/tmp/opencode}/gx_test_only_fast.log 2>&1 || status=$$?; \
-	  cat $${GX_SCRATCH:-/tmp/opencode}/gx_test_only_fast.log; \
-	  grep -q "TEST_ONLY: 0 errors" $${GX_SCRATCH:-/tmp/opencode}/gx_test_only_fast.log && test $$status -eq 0
+#ai: H1 — require the process exit and a real-suite witness; the shared
+#   validator rejects the Release stub instead of trusting the summary alone.
+	@status=0; log=$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_fast.log; \
+	  ./build/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
+	  cat "$$log"; \
+	  python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "native unit tests (fast)"
 	@echo "== [gX fast] CLI contract =="
 	python3 scripts/cli_contract_check.py
 	#ai: GX-I116 K2 — forced backend failure must exit before commit/persistence.
@@ -649,9 +652,9 @@ check-fast: all
 	@echo "== [gX fast] static-lightmap contract =="
 	python3 scripts/lightmap_check.py
 	@echo "== [gX fast] short scene smoke (title + gfx + y2k, 24 frames each) =="
-	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=24 GX_NO_SETTINGS_SAVE=1 timeout 45 ./build/gX_build --screenWidth 1024 --screenHeight 768 --title >/dev/null 2>&1
-	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=24 GX_NO_SETTINGS_SAVE=1 timeout 45 ./build/gX_build --screenWidth 1024 --screenHeight 768 --gfx >/dev/null 2>&1
-	DISPLAY=$${DISPLAY:-:1} GX_SKIP_TESTS=1 GX_FRAMES=24 GX_NO_SETTINGS_SAVE=1 timeout 45 ./build/gX_build --screenWidth 1024 --screenHeight 768 --showcase-y2k >/dev/null 2>&1
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/smoke_run.py --name scene_title_fast --timeout 45 --env GX_SKIP_TESTS=1 --env GX_FRAMES=24 --env GX_NO_SETTINGS_SAVE=1 -- ./build/gX_build --screenWidth 1024 --screenHeight 768 --title
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/smoke_run.py --name scene_gfx_fast --timeout 45 --env GX_SKIP_TESTS=1 --env GX_FRAMES=24 --env GX_NO_SETTINGS_SAVE=1 -- ./build/gX_build --screenWidth 1024 --screenHeight 768 --gfx
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/smoke_run.py --name scene_showcase_y2k_fast --timeout 45 --env GX_SKIP_TESTS=1 --env GX_FRAMES=24 --env GX_NO_SETTINGS_SAVE=1 -- ./build/gX_build --screenWidth 1024 --screenHeight 768 --showcase-y2k
 	@echo "== [gX fast] GFX/raymarch embedded preset =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_embed_check.py
 	@echo "== [gX fast] math pass (gxmath corpus vs SymPy oracle) =="
@@ -1203,7 +1206,10 @@ reflection-independence-check: all
 texture-registry-check: all
 	@echo "== [gX CI] texture registry =="
 	python3 -m unittest discover -s scripts -p test_texture_registry.py
-	./build/gX_build --test-only
+	@status=0; log=$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_texture.log; \
+	  ./build/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
+	  cat "$$log"; \
+	  python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "texture-registry unit tests"
 
 #ai: GX-I104 — cubemap sees a cube behind the camera; SSR cannot.
 .PHONY: offscreen-reflection-check
