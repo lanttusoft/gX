@@ -23,7 +23,7 @@ source-level `scripts/symbol_census.py`.
 | **Bloom** | `src/renderer/gfx/bloom.{h,c}`; `Pass_Run_Bloom` in `gfx_pipeline.c` | [`bloom_audit.md`](bloom_audit.md), [`gfx_pipeline_contract.md`](gfx_pipeline_contract.md) | `resources/shader/gfx_bloom_{extract,blur_h,blur_v,composite}.frag` | `make bloom-audit`; `scripts/test_bloom_intensity.py`; `gates.toml` gate `bloom` |
 | **DOF** (depth of field) | `src/renderer/gfx/dof.{h,c}`; dispatch in `gfx_pipeline.c` | [`gfx_pipeline_contract.md`](gfx_pipeline_contract.md), [`gfx_root_canon.md`](gfx_root_canon.md) | `resources/shader/gfx_dof_{coc,blur,composite}.frag` | `scripts/test_dof_resolution_contract.py`; `make dof-resolution-check`; `gates.toml` gate `dof-resolution` |
 | **Water** (surface, buoyancy, wading) | `src/renderer/water.{h,c}`; `gX_RendererGFX_Draw_Water` in `src/renderer/gfx/draw.c`; `src/physics/fluid.{h,c}` and scene bridge in `src/scene/physics.c` | [`api_reference.md`](api_reference.md), [`physics.md`](physics.md), [`gfx_root_canon.md`](gfx_root_canon.md) | `resources/shader/water.vert`, `water.frag` | `make water-check`; `scripts/test_gfx_water_reflection_contract.py`, `test_water_*`; `gates.toml` gates `water`, `water-authoring`, `water-refraction`, `water-wade`, `physics-water-entry` |
-| **gX-240 / 240p console** | Virtual-screen state/filter across `src/gui/binding.c`, `src/gui/console_state.c`, `src/settings.c`, `src/renderer/renderer.c`, `src/gui/gui.c` | [`console_240p.md`](console_240p.md) | — | `make console-check`; contract tests `scripts/test_console_{shell,osd,playback,ssaa}_check.py`; `gates.toml` gates `console-shell`, `console-osd`, `console-playback`, `console-ssaa`, `console-prism`, `console-ray1`, `console-particle`, `console-grain`, `console-cartridge` |
+| **gX-240 / 240p console** | Virtual-screen state/filter across `src/gui/binding.c`, `src/gui/console_state.c`, `src/settings.c`, `src/renderer/renderer.c`, `src/gui/gui.c` | [`console_240p.md`](console_240p.md) | — | `make console-check`; contract tests `scripts/test_console_shell_check.py`, `scripts/test_console_osd_check.py`, `scripts/test_console_playback_check.py`, `scripts/test_console_ssaa_check.py`; `gates.toml` gates `console-shell`, `console-osd`, `console-playback`, `console-ssaa`, `console-prism`, `console-ray1`, `console-particle`, `console-grain`, `console-cartridge` |
 
 ## Tooling, scripting and infrastructure
 
@@ -37,7 +37,7 @@ source-level `scripts/symbol_census.py`.
 | **Presets & schemas** | `src/common/schema.h`, `src/common/marshal/schema_json.c`, `src/renderer/gfx/schema.{h,c}`, `src/renderer/{background,postprocess,raymarch}/schema.c` | [`presets.md`](presets.md), [`api_reference.md`](api_reference.md), [`gfx_root_canon.md`](gfx_root_canon.md) | `resources/tools/*.json` | `scripts/test_material_schema_contract.py`, `test_gfx_preset_external_check.py`, `test_gfx_preset_overwrite_contract.py`; `make gfx-preset-external-check`, `make gfx-preset-overwrite-check` |
 | **Dynamic modules & ABI** | `src/module/module.{h,c}`, `src/module/gx_shell.c`, `src/module/devcube.c`; curated export list `modules/module_exports.txt` | [`dynamic_modules.md`](dynamic_modules.md), [`c_abi.md`](c_abi.md), [`api_reference.md`](api_reference.md) | `resources/script/` | `make check-scripting`, `make module-exports`; `scripts/mingw_module_check.py`, `scripts/module_exports.py` |
 | **Audio, SFX, synth** | `src/audio.c`, `src/audio/sfx.c`, `src/audio/synth.c`, `src/wrappers/audio.c`; synth/sfx tests in `src/audio/` | [`audio.md`](audio.md), [`api_reference.md`](api_reference.md) | `resources/audio/presets/`, `resources/audio/wavetable/` | `src/audio/sfx_tests.c` (`gX_Tests_AudioSFX`), `scripts/test_audio_synth_contract.py`; `--test-only` runner in `src/main_tests.c` |
-| **gxmath** | `src/gxmath/` (vectors, matrices, quaternions, easing, SDF, FFT, calculus, physics) | [`math_pass.md`](math_pass.md), [`api_reference.md`](api_reference.md) | — | `scripts/math_pass.py`, `scripts/test_math_*`; `make math-check` |
+| **gxmath** | `src/gxmath/` (vectors, matrices, quaternions, easing, SDF, FFT, calculus, physics) | [`math_pass.md`](math_pass.md), [`api_reference.md`](api_reference.md) | — | `scripts/math_pass.py`, `scripts/test_math_pass.py`, `scripts/test_math_boundary_contract.py`, `scripts/test_math_boundary_native.py`; `make math-check` |
 
 ## Search tips
 
@@ -77,8 +77,8 @@ source-level `scripts/symbol_census.py`.
   `#ifdef GX_LEAN_RELEASE` block near the top is only the Release stub, not
   the test list). Lean Release intentionally excludes the unit suite; see
   [`lean_gate.md`](lean_gate.md).
-- **Python contract/runtime tests:** name them `scripts/test_*.py`; wire
-  CPU-only tests into `scripts/fixtures/check_cpu_tests.txt`. Behavioural
+- **Python contract/runtime tests:** name them `test_*.py` under `scripts/`;
+  wire CPU-only tests into `scripts/fixtures/check_cpu_tests.txt`. Behavioural
   gates are declared in `gates.toml` and normally exposed through Makefile
   targets; use `scripts/gates.py explain <gate>` and the naming guidance in
   [`../scripts/README.md`](../scripts/README.md).
