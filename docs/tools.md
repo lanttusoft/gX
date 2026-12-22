@@ -47,5 +47,6 @@ and inputs stay in `gates.toml`.
 | `symbol-census` | analysis | Count and diff codebase symbols with a checked-in public API baseline | `scripts/symbol_census.py` | symbol-census | experimental | tooling | [static_analysis.md](static_analysis.md) | GX-I069 |
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
+| `vendor-health` | analysis | Audit vendored dependency versions, licenses, SBOM/NOTICE sync, patches and lock digests | `scripts/vendor_health_check.py` | - | experimental | tooling | [vendor_health.md](vendor_health.md) | GX-I276 |
 
-Total: 40 tools.
+Total: 41 tools.

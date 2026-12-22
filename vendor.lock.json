@@ -1,0 +1,45 @@
+{
+  "components": {
+    "angelscript": {
+      "bytes": 2801301,
+      "files": 95,
+      "sha256": "7cc513387d81aaf4e4932acddcd9d7e039d98d6fa0f5cd2e9651cd1cd3397810"
+    },
+    "glad-gles32": {
+      "bytes": 213385,
+      "files": 3,
+      "sha256": "4f2f2eba78e25f70588c0fb43a93fa5262a51eb5b906443106c98263b858d70d"
+    },
+    "imgui": {
+      "bytes": 3168682,
+      "files": 10,
+      "sha256": "d7bd6a276c5aea2bd0a5ea1c856ab60a5ee1e87dbdb1f7518cc508c5bec680a9"
+    },
+    "raylib": {
+      "bytes": 15668088,
+      "files": 207,
+      "sha256": "09e161ed2f78041b4f46d700d7389361b39df3723333d074d61dd3fb1ecab0b1"
+    },
+    "rlimgui": {
+      "bytes": 40725,
+      "files": 3,
+      "sha256": "8dd5ac91004f9a3b7894a22bb9bf04c618680739b0c508124b417ab4b1169878"
+    }
+  },
+  "contract": "vendor.toml",
+  "patches": {
+    "patches/raylib-gx-gl-diagnostics.patch": {
+      "bytes": 5303,
+      "sha256": "83a31c76f021d30a089a15ea60f2d7e5aa3d95cba63a02736c6c8598b338156d"
+    },
+    "patches/raylib-gx-gl30-context.patch": {
+      "bytes": 2344,
+      "sha256": "cea69d1463dc73ef1043f1002a4510a9ace0657e6bd754e9e2b313c0d1268b0b"
+    },
+    "patches/raylib-gx-legacy-default-shader.patch": {
+      "bytes": 1913,
+      "sha256": "3a7d771a5b59f069f296fccb3f8076c4c3e77017b59c68ff73286d32951685cb"
+    }
+  },
+  "schema_version": 1
+}

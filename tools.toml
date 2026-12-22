@@ -118,6 +118,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I275"]
 
+[tool.vendor-health]
+path = "scripts/vendor_health_check.py"
+purpose = "Audit vendored dependency versions, licenses, SBOM/NOTICE sync, patches and lock digests"
+kind = "analysis"
+gate = ""
+docs = ["docs/vendor_health.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I276"]
+
 [tool.gate-manifest]
 path = "scripts/gates.py"
 purpose = "List, plan, run and explain gates from gates.toml"

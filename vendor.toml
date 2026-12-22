@@ -1,0 +1,116 @@
+# gX vendored dependency health contract (GX-I276)
+#
+# Declares every vendored source tree/file in scope, its pinned version and
+# license, the source header or token that proves the version, the SBOM and
+# NOTICE entries that must stay in sync, and the patches applied to raylib.
+# Run `python3 scripts/vendor_health_check.py --write` after a deliberate
+# vendor refresh; `make vendor-health-check` verifies this contract and the
+# generated vendor.lock.json digests.
+
+schema_version = 1
+
+[policy]
+reviewed = "2026-12-22"
+update_policy = "Owner-approved explicit slices only: refresh vendored files, refresh/remove patches, update vendor.toml, regenerate vendor.lock.json, update SBOM/NOTICE/docs/tests, then run focused gates plus the full lane."
+
+[scope]
+dirs = [
+    "external/raylib",
+    "external/angelscript",
+    "external/glad_gles32",
+    "src/tools/imgui",
+]
+# Project-owned files in the shared ImGui directory, excluded from vendor trees.
+project_files = [
+    "src/tools/imgui/imgui_gx.cpp",
+    "src/tools/imgui/imgui_gx_widgets.h",
+    "src/tools/imgui/imgui_property.cpp",
+    "src/tools/imgui/imgui_property.h",
+]
+
+[components.raylib]
+name = "raylib"
+kind = "vendored"
+version = "6.1-dev"
+paths = ["external/raylib"]
+version_source = "external/raylib/src/raylib.h"
+version_pattern = 'RAYLIB_VERSION\s+"([^"]+)"'
+license = "Zlib"
+license_file = "license/raylib/LICENSE"
+upstream = "https://github.com/raysan5/raylib"
+sbom_package = "raylib"
+notice_token = "### raylib 6.1-dev"
+
+[components.angelscript]
+name = "AngelScript"
+kind = "vendored"
+version = "2.38.0"
+paths = ["external/angelscript"]
+version_source = "external/angelscript/include/angelscript.h"
+version_pattern = 'ANGELSCRIPT_VERSION_STRING\s+"([^"]+)"'
+license = "Zlib"
+license_file = "license/angelscript/LICENSE"
+upstream = "https://www.angelcode.com/angelscript/"
+sbom_package = "AngelScript"
+notice_token = "AngelScript 2.38.0"
+
+[components.glad-gles32]
+name = "glad GLES loader"
+kind = "generated-vendored"
+version = "2.0.8"
+paths = ["external/glad_gles32"]
+version_source = "license/glad_gles32/README.md"
+version_pattern = 'glad\s+([0-9]+\.[0-9]+\.[0-9]+)'
+license = "(WTFPL OR CC0-1.0) AND Apache-2.0"
+license_file = "license/glad_gles32/LICENSE"
+upstream = "https://github.com/Dav1dde/glad"
+sbom_package = "glad GLES loader"
+notice_token = "glad 2.0.8 generated GLES 3.2 loader"
+
+[components.imgui]
+name = "Dear ImGui"
+kind = "vendored"
+version = "1.92.8 WIP"
+paths = [
+    "src/tools/imgui/imconfig.h",
+    "src/tools/imgui/imgui.cpp",
+    "src/tools/imgui/imgui.h",
+    "src/tools/imgui/imgui_draw.cpp",
+    "src/tools/imgui/imgui_internal.h",
+    "src/tools/imgui/imgui_tables.cpp",
+    "src/tools/imgui/imgui_widgets.cpp",
+    "src/tools/imgui/imstb_rectpack.h",
+    "src/tools/imgui/imstb_textedit.h",
+    "src/tools/imgui/imstb_truetype.h",
+]
+version_source = "src/tools/imgui/imgui.h"
+version_pattern = 'IMGUI_VERSION\s+"([^"]+)"'
+license = "MIT"
+license_file = "license/imgui/LICENSE"
+upstream = "https://github.com/ocornut/imgui"
+sbom_package = "Dear ImGui"
+notice_token = "Dear ImGui v1.92.8 WIP"
+
+[components.rlimgui]
+name = "rlImGui"
+kind = "vendored"
+version = "vendored"
+paths = [
+    "src/tools/imgui/rlImGui.cpp",
+    "src/tools/imgui/rlImGui.h",
+    "src/tools/imgui/imgui_impl_raylib.h",
+]
+license = "Zlib"
+license_file = "license/rlimgui/LICENSE"
+upstream = "https://github.com/raysan5/rlImGui"
+sbom_package = "rlImGui"
+notice_token = "rlImGui (raylib backend for Dear ImGui)"
+
+[patches]
+target = "external/raylib"
+state = "applied"
+paths = [
+    "patches/raylib-gx-gl30-context.patch",
+    "patches/raylib-gx-gl-diagnostics.patch",
+    "patches/raylib-gx-legacy-default-shader.patch",
+]

@@ -9,7 +9,7 @@ gX, per their respective licenses.
 
 <!-- //ai: attribution audit 2026-11-17 — raymath derivative and CPU SDF credit. -->
 
-### raylib 6.0 — zlib/libpng
+### raylib 6.1-dev — zlib/libpng
 - Location: `external/raylib/` (vendored in the public beta); full license:
   `license/raylib/LICENSE`
 - raylib bundles the following (licenses apply via raylib's own

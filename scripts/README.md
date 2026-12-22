@@ -46,6 +46,11 @@ ever reorganized:
   open/write/flush/close/replace failures, durable and non-durable writes,
   previous-content preservation, empty writes, temp cleanup and concurrent
   writers (`make persistence-failure-check`).
+<!-- [ai: idea=GX-I276] vendor manifest/tree/patch health audit. -->
+- `vendor_health_check.py` — verifies `vendor.toml`/`vendor.lock.json`:
+  pinned header versions, salted tree digests and scope coverage for raylib,
+  AngelScript, glad GLES, Dear ImGui and rlImGui, SBOM/NOTICE sync, and
+  declared raylib patch hashes/applied state (`make vendor-health-check`).
 <!-- [ai: idea=GX-I275] external-content admission probe. -->
 - `external_content_check.py` — audits the shared `gX_Admission_*` contract
   used by GFX presets, path overrides and glTF sidecars, and compiles a native

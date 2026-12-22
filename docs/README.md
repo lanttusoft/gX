@@ -74,6 +74,8 @@ Start here:
   and rollback.
 - [Release hardening](release_hardening.md) — reproducible Release builds,
   SPDX SBOM, tracked-file secret scan and deterministic signed archives.
+- [Vendor health](vendor_health.md) — vendored dependency manifest, lock
+  digests, version/license/SBOM/NOTICE sync and raylib patch integrity.
 - [Static analysis and type gates](static_analysis.md) — compiler probes,
   libclang type audit, the clang-tidy diff gate, `.clangd`/compile-database
   setup (`lint` CMake preset), and opt-in hardening/Clang build lanes.

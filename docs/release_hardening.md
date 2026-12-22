@@ -143,6 +143,15 @@ where required. Standalone JSON runtime/fuzzer probes compile
 `src/common/platform.c` alongside `json_impl.c` so their saves use the same
 writer.
 
+## Vendor integrity
+
+<!-- [ai: idea=GX-I276] local vendor health lock and patch check. -->
+`make vendor-health-check` verifies `vendor.toml` and
+`vendor.lock.json`: pinned versions parsed from headers, vendored tree
+digests, license/SBOM/NOTICE synchronization, complete scope coverage and
+applied raylib patch checks. See [vendor_health.md](vendor_health.md). This is
+an offline local check, not a CVE feed or upstream update service.
+
 ## Limitations
 
 - Reproducibility is claimed for the Linux Release build with a fixed

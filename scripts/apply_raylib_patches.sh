@@ -20,15 +20,16 @@ shopt -s nullglob
 count=0
 for patch in "$ROOT"/patches/raylib-*.patch; do
     name="$(basename "$patch")"
-    if git -C "$RL" apply --reverse --check "$patch" >/dev/null 2>&1; then
+    relative="${patch#"$ROOT"/}"
+    if git -C "$ROOT" apply --directory="external/raylib" --reverse --check "$relative" >/dev/null 2>&1; then
         echo "apply_raylib_patches: already applied: $name"
     else
-        git -C "$RL" apply --check "$patch" >/dev/null 2>&1 || {
+        git -C "$ROOT" apply --directory="external/raylib" --check "$relative" >/dev/null 2>&1 || {
             echo "apply_raylib_patches: CONFLICT: $name does not apply cleanly" >&2
-            echo "apply_raylib_patches: refresh it against $(git -C "$RL" rev-parse --short HEAD 2>/dev/null)" >&2
+            echo "apply_raylib_patches: refresh it against $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) in external/raylib" >&2
             exit 1
         }
-        git -C "$RL" apply "$patch"
+        git -C "$ROOT" apply --directory="external/raylib" "$relative"
         echo "apply_raylib_patches: applied: $name"
     fi
     count=$((count + 1))

@@ -906,6 +906,11 @@ persistence-failure-check: all
 external-content-check:
 	python3 scripts/external_content_check.py
 
+# [ai: idea=GX-I276] vendored dependency manifest, integrity and patch health.
+.PHONY: vendor-health-check
+vendor-health-check:
+	python3 scripts/vendor_health_check.py --check
+
 #opencode: v0.1.36 — reflection fidelity gates (Phase C). Requires a live
 #   GPU display (DISPLAY=:1); admitted by `make check` and the full gate tier.
 reflect-check: all
