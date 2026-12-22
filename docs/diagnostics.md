@@ -15,7 +15,8 @@ The report writes one JSON file and a human-readable Markdown summary under
 
 1. the engine version/revision/build identity;
 2. `--hw-report` for GL caps and the hardware tier;
-3. `--test-only` for the offline unit suite;
+3. `--test-only` for the offline unit suite, validated through
+   `scripts/unit_result.py` (`require_suite=True`) before log truncation;
 4. a fixed 1024x768 title smoke with a hidden audit window;
 5. coarse OS, CPU, memory, GPU-vendor and audio-device facts.
 
@@ -27,6 +28,23 @@ GX_DIAGNOSE: quick report written
   Markdown: reports/gx-report-...md
   Privacy: anonymous default; raw identifiers omitted
 ```
+
+## Unit-suite result integrity
+
+<!-- [ai: idea=GX-I279] strict diagnostic unit witness and sanitized reason. -->
+The quick report validates the complete captured `--test-only` output through
+`scripts/unit_result.py` with `require_suite=True` before the log preview is
+bounded to `MAX_LOG_BYTES`. Passing requires exit 0, `TEST_ONLY: 0 errors` and
+the real-suite witness `PLATFORM PATH tests: all passed`; the Lean Release
+test stub (`TESTS: not built into this release`), a bare zero-error summary
+or a missing marker is recorded as `fail`, not `pass`. A timeout or launch
+error remains `error`.
+
+`runs.unit_tests` keeps only `status`, `exit_code`, numeric `errors` and
+`duration_ms`; non-pass results add one sanitized failure reason code
+(`exit_nonzero`, `missing_zero_errors`, `release_stub`, `missing_suite`,
+`timeout`, `execution_error` or `nonzero_errors`). Raw logs, paths and
+environment data are never written to the report.
 
 ## Privacy
 
@@ -149,7 +167,7 @@ required.
 | `audio` | device availability |
 | `gpu` | vendor class, GL/ES/shader level, caps, limits, tier and reason |
 | `recipe` | mode, scene/resolution, frames/repeats, settings isolation and network contract |
-| `runs` | quick tests/smoke or render hardware/feature-matrix status |
+| `runs` | quick tests/smoke (unit status, numeric errors, duration and sanitized failure reason) or render hardware/feature-matrix status |
 | `feature_matrix` | render mode: baseline, per-feature deltas, top stage, noise and confidence |
 | `findings` | facts such as below-minimum caps, failed runs or observed feature hotspots |
 | `hypotheses` | deterministic rule ID, confidence, because evidence and next checks |
@@ -162,10 +180,10 @@ required.
 make gx-diagnose-check
 ```
 
-The gate runs the unit controls, one real quick report, one small render
-feature matrix, compare same/regression/not-comparable controls, schema/privacy
-checks, and asserts that raw identifiers, hostname and home path are absent by
-default.
+The gate runs the unit controls, one real quick report with strict unit-witness
+validation, one small render feature matrix, compare
+same/regression/not-comparable controls, schema/privacy checks, and asserts
+that raw identifiers, hostname and home path are absent by default.
 
 ## Planned GX-I120 slices
 

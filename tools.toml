@@ -160,13 +160,13 @@ ideas = ["GX-I073"]
 
 [tool.gx-diagnose]
 path = "scripts/gx_diagnose.py"
-purpose = "Produce, compare and draft PR notes from local-only anonymous diagnostic reports"
+purpose = "Produce, compare and draft PR notes from local-only anonymous diagnostic reports with strict unit-suite validation"
 kind = "analysis"
 gate = "gx-diagnose"
 docs = ["docs/diagnostics.md"]
 status = "experimental"
 owner = "tooling"
-ideas = ["GX-I120"]
+ideas = ["GX-I120", "GX-I279"]
 
 [tool.comment-audit]
 path = "scripts/comment_audit.py"

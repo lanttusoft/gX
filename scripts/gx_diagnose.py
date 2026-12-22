@@ -22,6 +22,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import unit_result
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "build" / "gX_build"
@@ -302,17 +304,19 @@ def run_engine(args, settings_path, env_extra, timeout):
             [str(BIN), *args], cwd=ROOT, env=env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=timeout)
-        output = result.stdout or ""
+        output = strip_ansi(result.stdout or "")
         return {
             "exit_code": result.returncode,
             "duration_ms": int((time.monotonic() - started) * 1000),
-            "log": strip_ansi(output)[:MAX_LOG_BYTES],
+            "log": output[:MAX_LOG_BYTES],
+            "complete_log": output,
         }
     except subprocess.TimeoutExpired:
         return {
             "exit_code": None,
             "duration_ms": int((time.monotonic() - started) * 1000),
             "log": "",
+            "complete_log": "",
             "error": "timeout",
         }
     except OSError as error:
@@ -320,6 +324,7 @@ def run_engine(args, settings_path, env_extra, timeout):
             "exit_code": None,
             "duration_ms": int((time.monotonic() - started) * 1000),
             "log": "",
+            "complete_log": "",
             "error": type(error).__name__,
         }
 
@@ -340,21 +345,48 @@ def finding(kind, severity, confidence, summary):
     }
 
 
+# [ai: idea=GX-I279] validate the complete captured --test-only output through
+#   the shared real-suite witness before truncation; keep only a sanitized
+#   failure reason in the anonymous report.
 def test_result(run):
-    match = TEST_RE.search(run["log"])
+    output = run.get("complete_log", run.get("log", ""))
+    match = TEST_RE.search(output)
     errors = int(match.group(1)) if match else None
-    if run["exit_code"] == 0 and errors == 0:
-        status = "pass"
-    elif run["exit_code"] is None:
+    exit_code = run["exit_code"]
+    validation_error = unit_result.validate(
+        exit_code, output, require_suite=True, label="diagnostic unit tests")
+    reason = None
+    if exit_code is None:
         status = "error"
-    else:
+        reason = ("timeout" if run.get("error") == "timeout"
+                  else "execution_error")
+    elif exit_code != 0:
         status = "fail"
-    return {
+        reason = "exit_nonzero"
+    elif validation_error:
+        status = "fail"
+        if "Release test stub" in validation_error:
+            reason = "release_stub"
+        elif "did not run the unit suite" in validation_error:
+            reason = "missing_suite"
+        elif "did not report zero errors" in validation_error:
+            reason = "missing_zero_errors"
+        else:
+            reason = "validation_error"
+    elif errors != 0:
+        status = "fail"
+        reason = "nonzero_errors"
+    else:
+        status = "pass"
+    result = {
         "status": status,
-        "exit_code": run["exit_code"],
+        "exit_code": exit_code,
         "errors": errors,
         "duration_ms": run["duration_ms"],
     }
+    if reason:
+        result["reason"] = reason
+    return result
 
 
 def smoke_result(run):
@@ -610,6 +642,12 @@ def append_hypotheses(lines, document):
 def markdown_report(document):
     engine = document["engine"]
     hardware = document["gpu"]
+    unit_tests = document["runs"]["unit_tests"]
+    unit_test_summary = (
+        f"({unit_tests['errors']} errors, {unit_tests['duration_ms']} ms"
+        + (f", reason: {unit_tests['reason']}"
+           if unit_tests.get("reason") else "")
+        + ")")
     lines = [
         "# gX diagnostic report",
         "",
@@ -649,9 +687,7 @@ def markdown_report(document):
         "",
         "## Runs",
         "",
-        f"- Unit tests: {document['runs']['unit_tests']['status']} "
-        f"({document['runs']['unit_tests']['errors']} errors, "
-        f"{document['runs']['unit_tests']['duration_ms']} ms)",
+        f"- Unit tests: {unit_tests['status']} {unit_test_summary}",
         f"- Title smoke: {document['runs']['title_smoke']['status']} "
         f"({document['runs']['title_smoke']['duration_ms']} ms)",
         "",

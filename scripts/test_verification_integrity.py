@@ -13,8 +13,10 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import gates
+import gx_diagnose
 import smoke_run
 import unit_result
 
@@ -58,6 +60,37 @@ class VerificationIntegrityTests(unittest.TestCase):
                     ["--status", "0", "--log",
                      str(Path(directory) / "missing.log")]), 2)
             self.assertIn("cannot read log", error.getvalue())
+
+    def test_diagnostic_wrapper_reuses_unit_result_suite_witness(self):
+        diagnose = (ROOT / "scripts/gx_diagnose.py").read_text(
+            encoding="utf-8")
+        for token in ("import unit_result", "unit_result.validate(",
+                      "require_suite=True", "complete_log",
+                      "MAX_LOG_BYTES"):
+            self.assertIn(token, diagnose)
+        valid = VALID_SUITE
+        complete = valid + "tail\n"
+        with mock.patch.object(unit_result, "validate",
+                               return_value=None) as validate:
+            result = gx_diagnose.test_result({
+                "exit_code": 0,
+                "log": valid[:8],
+                "complete_log": complete,
+                "duration_ms": 1})
+        validate.assert_called_once_with(
+            0, complete, require_suite=True,
+            label="diagnostic unit tests")
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(
+            "release_stub",
+            gx_diagnose.test_result({
+                "exit_code": 0, "log": STUB_OUTPUT,
+                "duration_ms": 1})["reason"])
+        docs = (ROOT / "docs/diagnostics.md").read_text(encoding="utf-8")
+        for token in ("scripts/unit_result.py", "require_suite=True",
+                      "real-suite witness", "MAX_LOG_BYTES",
+                      "sanitized failure reason"):
+            self.assertIn(token, docs)
 
     def test_makefile_native_recipes_and_smokes_use_strict_helpers(self):
         makefile = (ROOT / "Makefile").read_text()

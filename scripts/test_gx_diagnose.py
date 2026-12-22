@@ -10,8 +10,10 @@
 import copy
 import json
 import tempfile
-import unittest
 from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest import mock
 
 import gx_diagnose
 
@@ -52,16 +54,95 @@ class QuickReportTests(unittest.TestCase):
         self.assertFalse(gx_diagnose.audio_info(
             "AUDIO: Loading skipped")["available"])
         self.assertIsNone(gx_diagnose.audio_info("no audio line")["available"])
-        self.assertEqual(gx_diagnose.test_result({
-            "exit_code": 0, "log": "TEST_ONLY: 0 errors — exiting",
-            "duration_ms": 1})["status"], "pass")
-        self.assertEqual(gx_diagnose.test_result({
-            "exit_code": 1, "log": "TEST_ONLY: 2 errors — exiting",
-            "duration_ms": 1})["status"], "fail")
+        valid = ("PLATFORM PATH tests: all passed\n"
+                 "TEST_ONLY: 0 errors — exiting")
+        passed = gx_diagnose.test_result({
+            "exit_code": 0, "log": valid, "duration_ms": 1})
+        self.assertEqual(passed["status"], "pass")
+        self.assertEqual(passed["errors"], 0)
+        self.assertNotIn("reason", passed)
+        failed = gx_diagnose.test_result({
+            "exit_code": 1,
+            "log": ("PLATFORM PATH tests: all passed\n"
+                    "TEST_ONLY: 2 errors — exiting"),
+            "duration_ms": 1})
+        self.assertEqual(failed["status"], "fail")
+        self.assertEqual(failed["errors"], 2)
+        self.assertEqual(failed["reason"], "exit_nonzero")
         self.assertEqual(gx_diagnose.smoke_result({
             "exit_code": 0, "duration_ms": 1})["status"], "pass")
         self.assertEqual(gx_diagnose.smoke_result({
             "exit_code": 1, "duration_ms": 1})["status"], "fail")
+
+    def test_unit_result_requires_witness_and_sanitized_reason(self):
+        valid = ("PLATFORM PATH tests: all passed\n"
+                 "TEST_ONLY: 0 errors — exiting\n")
+        stub = ("TESTS: not built into this release (use a Debug build)\n"
+                "TEST_ONLY: 0 errors — exiting\n")
+        cases = (
+            ("release stub", stub, 0, "fail", 0, "release_stub"),
+            ("stub masks suite marker",
+             stub + "PLATFORM PATH tests: all passed\n",
+             0, "fail", 0, "release_stub"),
+            ("bare zero", "TEST_ONLY: 0 errors — exiting\n",
+             0, "fail", 0, "missing_suite"),
+            ("missing zero", "PLATFORM PATH tests: all passed\n",
+             0, "fail", None, "missing_zero_errors"),
+            ("nonzero exit", valid, 2, "fail", 0, "exit_nonzero"),
+            ("leaked output", "/home/private/secret.log\n",
+             0, "fail", None, "missing_zero_errors"),
+        )
+        for label, log, exit_code, status, errors, reason in cases:
+            with self.subTest(label=label):
+                result = gx_diagnose.test_result({
+                    "exit_code": exit_code,
+                    "log": log,
+                    "duration_ms": 7})
+                self.assertEqual(result["status"], status)
+                self.assertEqual(result["errors"], errors)
+                self.assertEqual(result["reason"], reason)
+                self.assertEqual(result["duration_ms"], 7)
+                self.assertNotIn("log", result)
+                self.assertNotIn("private", json.dumps(result))
+        timeout = gx_diagnose.test_result({
+            "exit_code": None,
+            "log": "",
+            "duration_ms": 7,
+            "error": "timeout"})
+        self.assertEqual(timeout["status"], "error")
+        self.assertIsNone(timeout["exit_code"])
+        self.assertEqual(timeout["reason"], "timeout")
+        launch = gx_diagnose.test_result({
+            "exit_code": None,
+            "log": "",
+            "duration_ms": 7,
+            "error": "FileNotFoundError"})
+        self.assertEqual(launch["status"], "error")
+        self.assertEqual(launch["reason"], "execution_error")
+
+    def test_over_limit_suite_witness_uses_complete_output(self):
+        output = ("verbose line\n" * 20
+                  + "PLATFORM PATH tests: all passed\n"
+                  + "TEST_ONLY: 0 errors — exiting\n")
+        completed = SimpleNamespace(returncode=0, stdout=output)
+        with mock.patch.object(gx_diagnose, "MAX_LOG_BYTES", 128), \
+                mock.patch.object(gx_diagnose.subprocess, "run",
+                                  return_value=completed):
+            run = gx_diagnose.run_engine(
+                ["--test-only"], Path("settings.json"), {}, 30)
+        self.assertEqual(len(run["log"]), 128)
+        self.assertNotIn("PLATFORM PATH tests", run["log"])
+        self.assertNotIn("TEST_ONLY: 0 errors", run["log"])
+        result = gx_diagnose.test_result(run)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["errors"], 0)
+        self.assertNotIn("reason", result)
+        self.assertNotIn("complete_log", result)
+        truncated_only = {
+            key: value for key, value in run.items()
+            if key != "complete_log"}
+        self.assertEqual(
+            gx_diagnose.test_result(truncated_only)["status"], "fail")
 
     def test_anonymous_document_omits_raw_identifiers(self):
         hardware = gx_diagnose.parse_hardware_report(HW_REPORT, False)
@@ -84,6 +165,21 @@ class QuickReportTests(unittest.TestCase):
         self.assertNotIn("H_HARDWARE_BELOW_MINIMUM",
                          {item["rule"]
                           for item in document.get("hypotheses", [])})
+        failed = gx_diagnose.make_document(
+            {"version": "0.46.0", "channel": "beta", "label": "v0.46.0",
+             "revision": "abc", "dirty": False, "build_type": "Debug",
+             "compiler": "cc"},
+            hardware, {"available": True},
+            {"status": "fail", "exit_code": 0, "errors": 0,
+             "duration_ms": 1, "reason": "release_stub"},
+            {"status": "pass", "exit_code": 0, "duration_ms": 1},
+            False)
+        encoded_failed = json.dumps(failed)
+        self.assertNotIn("private", encoded_failed)
+        self.assertNotIn('"log"', encoded_failed)
+        self.assertNotIn('"complete_log"', encoded_failed)
+        self.assertIn("reason: release_stub",
+                      gx_diagnose.markdown_report(failed))
 
     def test_hypotheses_for_below_minimum_and_dirty(self):
         document = gx_diagnose.make_document(
