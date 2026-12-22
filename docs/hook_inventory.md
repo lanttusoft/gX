@@ -314,7 +314,7 @@ tests are excluded from references to avoid self-references.
 | `GX_MIRROR_ALIGN_TRACE` | `diagnostic` | `src/tools/gfx/model_inspector_panel.cpp:107` | `scripts/gfx_mirror_alignment_check.py` | - |
 | `GX_MIRROR_ENERGY` | `documented` | `src/renderer/gfx/mirror.c:136` | `scripts/mirror_check.py` | `docs/rendering_backlog.md` |
 | `GX_MIRROR_PAIR` | `documented` | `src/renderer/gfx/scene.c:1670` | `scripts/dynamic_origin_check.py`, `scripts/gfx_benchmark.py` (+3) | `docs/rendering_backlog.md` |
-| `GX_MODULE` | `documented` | `src/module/module.c:305` | `scripts/module_policy_check.py`, `scripts/proof_audit.py` (+3) | `docs/api_reference.md`, `docs/dogfooding.md` (+4) |
+| `GX_MODULE` | `documented` | `src/module/module.c:305` | `scripts/module_policy_check.py`, `scripts/proof_audit.py` (+3) | `docs/api_reference.md`, `docs/dogfooding.md` (+5) |
 | `GX_MOTION_TRACE` | `diagnostic` | `src/renderer/gfx/light.c:173`, `src/renderer/gfx/model.c:1798` | `scripts/gfx_motion_path_check.py` | - |
 | `GX_NONPLANAR_TEST` | `documented` | `src/renderer/gfx/scene.c:1738` | `scripts/fixtures/reflection/nonplanar_y45.json`, `scripts/probe_nonplanar_verify.py` (+2) | `docs/reflection_debt_audit_2026-11.md`, `docs/reflection_pack.md` |
 | `GX_NOON` | `gate-only` | `src/renderer/gfx/scene.c:2273` | `scripts/fog_light_check.py`, `scripts/gfx_water_check.py` | - |
