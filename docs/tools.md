@@ -27,6 +27,7 @@ and inputs stay in `gates.toml`.
 | `gfx-scene-audit` | analysis | Classify scene objects and report conservative overlap/reflection findings | `scripts/gfx_scene_audit.py` | gfx-scene-audit | stable | gui | [gfx_scene_audit.md](gfx_scene_audit.md) | GX-I064 |
 | `gfx-ui-domains` | gate | Check Materials/Lights per-domain detail overrides and inheritance | `scripts/gfx_ui_domains_check.py` | gfx-ui-domains | experimental | gui | [ui_maturity.md](ui_maturity.md), [gfx_basic_mode.md](gfx_basic_mode.md) | GX-I074 |
 | `gx-diagnose` | analysis | Produce, compare and draft PR notes from local-only anonymous diagnostic reports | `scripts/gx_diagnose.py` | gx-diagnose | experimental | tooling | [diagnostics.md](diagnostics.md) | GX-I120 |
+| `hardened-lane` | analysis | Orchestrate opt-in compiler hardening, sanitizer, Clang and TSan evidence stages | `scripts/hardened_lane.py` | - | experimental | tooling | [static_analysis.md](static_analysis.md) | GX-I272 |
 | `lint` | gate | Run the clang-tidy diff gate | `scripts/lint_check.py` | lint | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 | `material-debug` | gate | Capture exact resource/material selection in the opt-in albedo-map diagnostic | `scripts/material_debug_check.py` | - | ad-hoc | renderer | [materials_next.md](materials_next.md) | GX-I169 |
 | `model-import` | generator | Convert external COLLADA sources offline for the GFX import path | `scripts/model_import.py` | model-import | stable | gui | [tooling_scope.md](tooling_scope.md) | - |
@@ -44,4 +45,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 36 tools.
+Total: 37 tools.

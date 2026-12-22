@@ -78,6 +78,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I269"]
 
+[tool.hardened-lane]
+path = "scripts/hardened_lane.py"
+purpose = "Orchestrate opt-in compiler hardening, sanitizer, Clang and TSan evidence stages"
+kind = "analysis"
+gate = ""
+docs = ["docs/static_analysis.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I272"]
+
 [tool.gate-manifest]
 path = "scripts/gates.py"
 purpose = "List, plan, run and explain gates from gates.toml"

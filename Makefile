@@ -2980,7 +2980,12 @@ clang-check:
 	cmake -B build/clang -DCMAKE_BUILD_TYPE=Debug -DGX_HARDEN=OFF -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DGX_COMPUTE=OFF .
 	cmake --build build/clang -j"$$(nproc)"
 	python3 scripts/compiler_feature_check.py --report build/clang/generated/compiler_features.txt
-	./build/clang/gX_build --test-only
+# [ai: idea=GX-I272] require real-suite output and per-run scratch logs.
+	@status=0; mkdir -p "$${GX_SCRATCH:-/tmp/opencode}"; \
+	  log=$$(mktemp "$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_clang_XXXXXX.log") || exit 1; \
+	  ./build/clang/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
+	  cat "$$log"; \
+	  if python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "clang unit tests"; then rm -f "$$log"; else echo "UNIT_RESULT: log retained at $$log"; exit 1; fi
 
 #ai: libclang AST type audit; tooling tier (clang bindings required).
 .PHONY: type-audit-check
@@ -3087,14 +3092,29 @@ sanitize-check:
 	GX_MESH_UPLOAD_SANITIZE=1 python3 scripts/test_raylib_mesh_upload.py
 	#ai: generated-model owner and allocation-failure rollback under LSan.
 	python3 scripts/test_generated_model_lifecycle.py
-	ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/sanitize/gX_build --test-only
+# [ai: idea=GX-I272] require real-suite output and per-run scratch logs.
+	@status=0; mkdir -p "$${GX_SCRATCH:-/tmp/opencode}"; \
+	  log=$$(mktemp "$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_sanitize_XXXXXX.log") || exit 1; \
+	  ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ./build/sanitize/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
+	  cat "$$log"; \
+	  if python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "sanitize unit tests"; then rm -f "$$log"; else echo "UNIT_RESULT: log retained at $$log"; exit 1; fi
 
 #ai: ThreadSanitizer headless suite; separate build tree.
 .PHONY: tsan-check
 tsan-check:
 	cmake -B build/tsan -DCMAKE_BUILD_TYPE=Debug -DGX_TSAN=ON .
 	cmake --build build/tsan -j$$(nproc)
-	TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 ./build/tsan/gX_build --test-only
+# [ai: idea=GX-I272] require real-suite output and per-run scratch logs.
+	@status=0; mkdir -p "$${GX_SCRATCH:-/tmp/opencode}"; \
+	  log=$$(mktemp "$${GX_SCRATCH:-/tmp/opencode}/gx_test_only_tsan_XXXXXX.log") || exit 1; \
+	  TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 ./build/tsan/gX_build --test-only > "$$log" 2>&1 || status=$$?; \
+	  cat "$$log"; \
+	  if python3 scripts/unit_result.py --status "$$status" --log "$$log" --label "tsan unit tests"; then rm -f "$$log"; else echo "UNIT_RESULT: log retained at $$log"; exit 1; fi
+
+# [ai: idea=GX-I272] aggregate opt-in hardened evidence lane (no display/GPU requirement).
+.PHONY: check-hardened
+check-hardened:
+	python3 scripts/hardened_lane.py --run
 
 #ai: libFuzzer + ASan JSON parser smoke (time-boxed, tooling only).
 .PHONY: fuzz-json

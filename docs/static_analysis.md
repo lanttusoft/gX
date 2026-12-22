@@ -169,6 +169,24 @@ before applying them; Release size tiers report `Oz`, reviewed `Os` fallback or
 need 3.13). GCC `optimize("Os")` attributes/pragmas are
 scoped through `GX_NOINLINE`/`GX_OPTIMIZE_OS` macros and excluded from Clang.
 
+### Hardened verification lane
+
+<!-- [ai: idea=GX-I272] aggregate opt-in hardened evidence lane; no new certification claim. -->
+`make check-hardened` runs `python3 scripts/hardened_lane.py --run` across the
+existing opt-in stages (`compiler-check`, `hardening-check`, `sanitize-check`,
+`clang-check`, `tsan-check`). Each stage keeps its existing separate build
+directory; the lane adds no display/GPU requirement and changes no gate,
+plan, receipt, cap or default Release payload/BSS. Native `--test-only` steps
+require `scripts/unit_result.py` real-suite markers (the Lean Release stub
+fails). The script records host, tool versions, configurations, commands,
+markers, durations and bounded failure tails; `--json` and `--summary PATH`
+emit local evidence, while `--plan` is the default dry-run. Stage results are
+`PASS`, `FAIL`, `SKIPPED` or `UNAVAILABLE` (missing tools or unsupported
+sanitizer/TSan flags); overall `HARDENED_LANE` verdict `PASS` requires every
+stage to pass, while `FAIL` or any `SKIPPED`/`UNAVAILABLE` stage yields
+`INCOMPLETE` and a nonzero exit. This is engineering evidence only and is
+not release certification or a Lean proof.
+
 ## Runtime instrumentation (opt-in)
 
 The compiler probes also gate two separate build configurations:

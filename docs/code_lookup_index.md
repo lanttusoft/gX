@@ -24,7 +24,7 @@ Full literal diagnostic-hook references and classes live in
 ## Summary
 
 - Gates: 241 across 3 plans
-- Make targets: 432 (169 non-lane aggregate targets)
+- Make targets: 433 (170 non-lane aggregate targets)
 - Literal `getenv("GX_...")` hooks: 971
 - Checked-in fixtures: 15
 - Source basenames with multiple qualified paths: 54
@@ -304,6 +304,7 @@ summarized by `check-plan` and the gate table instead.
 | `capture-screen-space-check` | `scripts/capture_screen_space_check.py`, `scripts/test_capture_screen_space_contract.py` |
 | `certify-check` | `scripts/certify.py`, `scripts/test_certify.py`, `scripts/test_evidence_capture.py`, `scripts/test_gate_capabilities.py` |
 | `change-impact-check` | `scripts/change_impact.py`, `scripts/test_change_impact.py` |
+| `clang-check` | `scripts/compiler_feature_check.py`, `scripts/unit_result.py` |
 | `clean-defaults-check` | `scripts/clean_defaults_check.py`, `scripts/test_bloom_intensity.py` |
 | `cluster-radius-check` | `scripts/cluster_radius_check.py`, `scripts/test_cluster_radius_contract.py` |
 | `cluster-schedule-check` | `scripts/cluster_schedule_check.py`, `scripts/test_light_cluster_schedule_contract.py` |
@@ -428,7 +429,7 @@ summarized by `check-plan` and the gate table instead.
 | `rhi-fake-gl-check` | `scripts/rhi_fake_gl_check.py`, `scripts/test_rhi_boundary_contract.py` |
 | `rhi-gl33-check` | `scripts/rhi_gl33_check.py`, `scripts/test_rhi_boundary_contract.py` |
 | `rhi-gles-check` | `scripts/rhi_gles_check.py`, `scripts/test_rhi_boundary_contract.py` |
-| `sanitize-check` | `scripts/test_generated_model_lifecycle.py`, `scripts/test_raylib_mesh_upload.py` |
+| `sanitize-check` | `scripts/test_generated_model_lifecycle.py`, `scripts/test_raylib_mesh_upload.py`, `scripts/unit_result.py` |
 | `shadow-admission-check` | `scripts/shadow_admission_check.py`, `scripts/test_shadow_admission_contract.py` |
 | `sky-fog-freshness-check` | `scripts/sky_fog_freshness_check.py`, `scripts/test_sky_fog_freshness_contract.py` |
 | `sky-render-check` | `scripts/sky_render_check.py`, `scripts/test_sky_render_check.py` |

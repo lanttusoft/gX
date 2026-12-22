@@ -33,6 +33,9 @@ ever reorganized:
   (generated `docs/code_lookup_index.md` and `docs/hook_inventory.md`).
 - `unit_result.py` — strict native `--test-only` real-suite validator
   (rejects the Release stub; used by Make recipes and evidence wrappers).
+- `hardened_lane.py` — aggregate opt-in compiler hardening, sanitizer, Clang
+  and TSan evidence orchestrator (`make check-hardened`; PASS/FAIL/SKIPPED/
+  UNAVAILABLE summary, no new certification claim).
 - `api_definition_check.py` — declared-vs-defined public API baseline across
   executable and engine-core objects (C++ symbols demangled).
 - `smoke_run.py` — bounded scene-smoke runner that retains failure logs under
