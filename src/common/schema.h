@@ -24,6 +24,9 @@
 *
 **********************************************************************************************/
 
+//[ai: idea=GX-I269] Shared field descriptors and construction macros.
+//    Generic JSON traversal lives in marshal/schema_json.c; GFX scene
+//    preset tables and save/load policy live in src/renderer/gfx/schema.c.
 #ifndef SCHEMA_H
 #define SCHEMA_H
 

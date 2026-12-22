@@ -1,3 +1,6 @@
+#[ai: idea=GX-I269] Legacy partial source list; the root build does not
+# consume this file. Register new translation units in the repository-root
+# CMakeLists.txt (GX_SOURCES and its conditional profile additions).
 set(GX_SOURCES
     ${GX_SOURCES}
     

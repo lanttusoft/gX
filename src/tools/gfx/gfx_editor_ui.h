@@ -25,6 +25,8 @@
 
 //ai: GX-I194 — editor-owned UI level/domain gate, split out of gfx_editor.cpp
 //    so panels can include it without the whole editor translation unit.
+//[ai: idea=GX-I269] Shared helpers are implemented in gfx_editor_ui.cpp;
+//    panel-specific controls remain in the editor and sibling panel modules.
 
 #ifndef GX_GFX_EDITOR_UI_H
 #define GX_GFX_EDITOR_UI_H

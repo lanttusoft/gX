@@ -87,6 +87,9 @@
 #include "wrappers/camera.h"
 #include "wrappers/input.h"
 
+//[ai: idea=GX-I269] C unit-test registration uses the normal gX_Tests runner
+//    near EOF; this GX_LEAN_RELEASE branch is a stub. Python CPU admission
+//    tests are registered in scripts/fixtures/check_cpu_tests.txt.
 //opencode: release-lean guard — the unit-test suite is a development gate
 //   (make check runs it on the Debug build); Release keeps only a stub so the
 //   runner and its reachable helpers stay out of the payload. The other test
@@ -7219,6 +7222,9 @@ static gX_I32 gX_Tests_EditorSession(gX_I0) {
     return errors;
 }
 
+//[ai: idea=GX-I269] Normal C test registration: keep subsystem suites beside
+//    their owners where possible, declare them above and accumulate their
+//    results in gX_Tests below; the Lean branch above is only a stub.
 gX_I32 gX_Tests(gX_I0);
 //ai: allocator regression failures participate in the test-only admission verdict.
 gX_I32 gX_Tests(gX_I0) {

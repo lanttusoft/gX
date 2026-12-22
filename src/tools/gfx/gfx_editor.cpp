@@ -23,6 +23,10 @@
 *
 **********************************************************************************************/
 
+//[ai: idea=GX-I269] gX_Tools_Gfx_Open/Draw are editor entry points;
+//    editor_host.cpp owns shared host chrome. Follow private gfx_editor_*
+//    calls into sibling *_panel.cpp modules. gfx_editor_ui.h shares UI
+//    gates and palette helpers; surface_panels.h declares water and glass.
 //opencode: gfx editor — third tool in the suite. Immediate-mode ImGui panels
 //   over the live scene, editing the gX_RendererGFX state directly
 //   (write-through like the theme editor's token writes): sun + heap lights

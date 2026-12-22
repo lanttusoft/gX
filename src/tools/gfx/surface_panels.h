@@ -22,6 +22,8 @@
 *
 **********************************************************************************************/
 
+//[ai: idea=GX-I269] Dispatchers: gfx_editor.cpp calls water_panel.cpp;
+//    model_surface_panel.cpp calls glass_panel.cpp.
 //ai: private leaf panels borrow editor services without owning selection, assets or history.
 #ifndef GX_TOOLS_GFX_SURFACE_PANELS_H
 #define GX_TOOLS_GFX_SURFACE_PANELS_H

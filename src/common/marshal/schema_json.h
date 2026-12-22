@@ -23,6 +23,9 @@
 *
 **********************************************************************************************/
 
+//[ai: idea=GX-I269] Generic gX_Schema_JSON_* codec for ../schema.h
+//    descriptors. Subsystems supply their own field tables and preset
+//    policy; see src/renderer/gfx/schema.c for GFX scene presets.
 #ifndef SCHEMA_JSON_H
 #define SCHEMA_JSON_H
 

@@ -24,6 +24,10 @@
 **********************************************************************************************/
 
 
+//[ai: idea=GX-I269] GFX scene presets: schema.c owns gfx_root_fields,
+//    child tables and gX_RendererGFX_Preset_* orchestration. Generic JSON
+//    traversal is in src/common/marshal/schema_json.c; embedded raymarch
+//    state delegates to src/renderer/raymarch/schema2.c.
 #ifndef RENDERER_GFX_SCHEMA2_H
 #define RENDERER_GFX_SCHEMA2_H
 

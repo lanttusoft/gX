@@ -35,6 +35,10 @@ extern "C" {
 #include "shader.h"
 #include "texture.h"
 
+//[ai: idea=GX-I269] SSR state and helpers live here; there is no ssr.c.
+//    The principal draw is gX_RendererGFX_Draw_SSR in draw.c (draw.h),
+//    dispatched by Pass_Run_Ssr in gfx_pipeline.c; fragment shader:
+//    resources/shader/gfx_ssr.frag.
 //opencode: screen-space reflections — ray-marched reflection from depth buffer.
 //   Self-contained sub-struct with RTs, shaders, uniform locations, and tuning.
 typedef struct gX_RendererGFX_SSR {
@@ -271,6 +275,8 @@ static inline gX_I1 gX_RendererGFX_SSR_NormalCurrent(
         && Ssr->normalMap.wrapper.rt.texture.id != 0;
 }
 
+//[ai: idea=GX-I269] Declaration only; known missing definition tracked by
+//    scripts/api_definition_check.py. See gX_RendererGFX_Draw_SSR.
 gX_I0 gX_RendererGFX_SSR_CacheLocs(gX_RendererGFX *gfx);
 
 #ifdef __cplusplus
