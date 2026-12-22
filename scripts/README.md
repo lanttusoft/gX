@@ -30,6 +30,8 @@ ever reorganized:
   paired updates; report-only, `make change-impact`).
 - `unit_result.py` — strict native `--test-only` real-suite validator
   (rejects the Release stub; used by Make recipes and evidence wrappers).
+- `api_definition_check.py` — declared-vs-defined public API baseline across
+  executable and engine-core objects (C++ symbols demangled).
 - `smoke_run.py` — bounded scene-smoke runner that retains failure logs under
   scratch and prints a bounded tail/replay command.
 - `verify_advice.py` — report-only verification ladder advice

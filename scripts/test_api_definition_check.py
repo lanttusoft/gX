@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 import api_definition_check as check
@@ -59,13 +60,45 @@ class SymbolTests(unittest.TestCase):
             "gX_Defined T 0000000000000000 0000000000000010\n"
             "gX_Weak W 0000000000000000 0000000000000010\n"
             "gX_Local t 0000000000000000 0000000000000010\n"
-            "gX_Undefined U\n")
-        self.assertEqual(definitions, {"gX_Defined", "gX_Weak"})
+            "gX_Undefined U\n"
+            "gX_Tools_UI_Row(gX_Tools_UI_RowSpec*, "
+            "gX_Tools_UI_RowOps const*) T 0 726\n"
+            "ns::gX_Scoped(int) T 0 4\n")
+        self.assertEqual(definitions,
+                         {"gX_Defined", "gX_Weak", "gX_Tools_UI_Row"})
+
+    def test_default_object_dirs_cover_executable_and_engine_core(self):
+        paths = [path.as_posix() for path in check.OBJDIRS]
+        self.assertTrue(any("CMakeFiles/gX_build.dir" in path
+                            for path in paths))
+        self.assertTrue(any("CMakeFiles/gx_engine_core.dir" in path
+                            for path in paths))
+        definitions = check.collect_definitions()
+        self.assertIn("gX_Tools_UI_Row", definitions)
+        self.assertIn("gX_Settings_Load", definitions)
+
+    def test_report_names_both_object_dirs_and_demangling(self):
+        report = check.build_report(
+            {"gX_Missing": ("src/x.h", 7)}, ["gX_Missing"],
+            Counter({"gX_Missing": 2}), 337,
+            object_dirs=check.OBJDIRS)
+        self.assertIn("build/CMakeFiles/gX_build.dir", report)
+        self.assertIn("build/CMakeFiles/gx_engine_core.dir", report)
+        self.assertIn("337 objects", report)
+        self.assertIn("C++ symbols are demangled", report)
+        self.assertIn("## Known missing declarations (1)", report)
 
     def test_baseline_is_sorted_and_unique(self):
         baseline = sorted(check.KNOWN_MISSING)
         self.assertEqual(len(baseline), len(set(baseline)))
         self.assertGreater(len(baseline), 0)
+
+    def test_makefile_and_cpu_manifest_wiring(self):
+        self.assertIn("api-definition-check: all",
+                      (check.ROOT / "Makefile").read_text())
+        self.assertIn(
+            "test_api_definition_check.py",
+            (check.ROOT / "scripts/fixtures/check_cpu_tests.txt").read_text())
 
     def test_recommendation_classes(self):
         self.assertEqual(check.recommendation("gX_Mesh_GenPoly"), "implement")
@@ -85,9 +118,19 @@ class EndToEndTests(unittest.TestCase):
         baseline = self.run_check()
         self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
         self.assertIn("0 new", baseline.stdout)
+        self.assertIn("65 known baseline", baseline.stdout)
         strict = self.run_check("--strict")
         self.assertEqual(strict.returncode, 1)
         self.assertIn("STRICT FAIL", strict.stdout)
+
+    def test_missing_object_directory_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.run_check(
+                "--objdir", str(Path(directory) / "missing"))
+            self.assertEqual(result.returncode, 1,
+                             result.stdout + result.stderr)
+            self.assertIn("object directory missing",
+                          result.stdout + result.stderr)
 
     def test_fake_declaration_is_new_drift(self):
         with tempfile.TemporaryDirectory() as directory:

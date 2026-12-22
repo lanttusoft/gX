@@ -67,7 +67,9 @@ source-level `scripts/symbol_census.py`.
   root build; do not edit it for new files.
 - **Public API / enums:** update [`api_reference.md`](api_reference.md);
   follow the naming and `String()` conventions in [`AGENTS.md`](../AGENTS.md)
-  and [`static_analysis.md`](static_analysis.md).
+  and [`static_analysis.md`](static_analysis.md); verify declared-vs-defined
+  coverage across executable and engine-core objects with
+  `make api-definition-check`.
 - **Shaders and resources:** add files under `resources/`; after shader
   changes run `python3 scripts/gen_shader_inventory.py --write` and check with
   `--check`. Every new non-code asset needs a `license/provenance.json` entry

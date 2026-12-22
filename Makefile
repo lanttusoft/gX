@@ -1601,8 +1601,9 @@ audit-cache-show:
 
 #ai: declared-vs-defined public API baseline (AUD-03). Default fails only on
 #    new declarations; --strict asks for the full known list to be clean.
+#ai: GX-I269 — clean-build object coverage spans executable and engine-core targets.
 .PHONY: api-definition-check
-api-definition-check:
+api-definition-check: all
 	python3 -m unittest discover -s scripts -p test_api_definition_check.py
 	python3 scripts/api_definition_check.py
 

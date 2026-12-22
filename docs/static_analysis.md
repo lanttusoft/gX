@@ -95,6 +95,17 @@ The lexical tier counts every preprocessor branch and does not expand macros.
 The libclang declaration/definition tier and the GX-I068 hierarchy merge remain
 later slices.
 
+## API definition coverage
+
+<!-- [ai: idea=GX-I269] declared-vs-defined API audit spans executable and engine-core objects. -->
+`make api-definition-check` compares public `gX_*` header declarations with
+normal-build object definitions across both `build/CMakeFiles/gX_build.dir`
+and `build/CMakeFiles/gx_engine_core.dir`, demangling C++ symbols so
+C++-linkage helpers count as definitions. See
+[`api_reference.md`](api_reference.md) for the command, the unchanged
+65-entry known-missing baseline and `--strict` behavior.
+`scripts/test_api_definition_check.py` is registered in the CPU test manifest.
+
 ## Lint gate
 
 `scripts/lint_check.py` runs `clang-tidy` over the diff against the latest

@@ -5,9 +5,11 @@
 
 #ai: declared-versus-defined public API audit (AUD-03). Declarations come from
 #   src/**.h (backend/external/game skipped, like api_coverage.py); definitions
-#   come from every normal-build object (T/W symbols), so linker-dropped
-#   declarations are still visible. module-only gx_shell families are excluded
-#   from the default-engine baseline and listed separately in the report.
+#   come from every normal-build object in both the executable (gX_build.dir)
+#   and reusable engine archive (gx_engine_core.dir), with C++ symbols demangled
+#   before matching, so linker-dropped declarations are still visible.
+#   module-only gx_shell families are excluded from the default-engine baseline
+#   and listed separately in the report.
 #
 #   Usage:
 #     python3 scripts/api_definition_check.py
@@ -26,7 +28,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-OBJDIR = ROOT / "build" / "CMakeFiles" / "gX_build.dir"
+EXE_OBJDIR = ROOT / "build" / "CMakeFiles" / "gX_build.dir"
+ENGINE_OBJDIR = ROOT / "build" / "CMakeFiles" / "gx_engine_core.dir"
+OBJDIRS = (EXE_OBJDIR, ENGINE_OBJDIR)
+OBJDIR = EXE_OBJDIR
 SKIP_DIRS = {"backend", "external", "game"}
 #ai: gx_shell-only public families — definitions live in the module build, not
 #   in the default engine objects. The report lists them as profile-provided.
@@ -215,42 +220,84 @@ def collect_declarations(src=SRC):
     return declarations
 
 
+DEFINED_NM_RE = re.compile(
+    r"^(?P<name>.+)\s+(?P<kind>[TW])\s+[0-9a-fA-F]+"
+    r"(?:\s+[0-9a-fA-F]+)?\s*$")
+UNDEFINED_NM_RE = re.compile(r"^(?P<name>.+)\s+(?:U|w)\s*$")
+
+
+def _api_base(name):
+    value = name.strip()
+    if not value.startswith("gX_"):
+        return ""
+    if "(" in value:
+        value = value.split("(", 1)[0].strip()
+        if "<" in value:
+            value = value.split("<", 1)[0].strip()
+        return value if value.startswith("gX_") else ""
+    return value.split("<", 1)[0].strip()
+
+
 def parse_nm_output(text):
     definitions = set()
     for line in text.splitlines():
-        fields = line.split()
-        if len(fields) >= 2 and fields[0].startswith("gX_") \
-                and fields[1] in {"T", "W"}:
-            definitions.add(fields[0])
+        match = DEFINED_NM_RE.match(line.strip())
+        if not match:
+            continue
+        base = _api_base(match.group("name"))
+        if base:
+            definitions.add(base)
     return definitions
 
 
-def collect_definitions(objdir=OBJDIR):
-    object_dir = Path(objdir)
-    if not object_dir.is_dir():
-        raise RuntimeError(f"object directory missing: {object_dir} (build first)")
+def _object_dirs(objdirs=OBJDIRS):
+    if isinstance(objdirs, (str, Path)):
+        return [Path(objdirs)]
+    return [Path(item) for item in objdirs]
+
+
+def object_files(objdirs=OBJDIRS):
+    files = []
+    seen = set()
+    for object_dir in _object_dirs(objdirs):
+        if not object_dir.is_dir():
+            raise RuntimeError(
+                f"object directory missing: {object_dir} (build first)")
+        for obj in sorted(object_dir.rglob("*.o")):
+            key = obj.resolve()
+            if key not in seen:
+                seen.add(key)
+                files.append(obj)
+    return files
+
+
+def collect_definitions(objdirs=OBJDIRS):
     definitions = set()
-    for obj in sorted(object_dir.rglob("*.o")):
-        result = subprocess.run(["nm", "--defined-only", "--format=posix",
-                                 str(obj)], capture_output=True, text=True)
+    for obj in object_files(objdirs):
+        result = subprocess.run([
+            "nm", "--defined-only", "--format=posix", "-C", str(obj),
+        ], capture_output=True, text=True)
         if result.returncode != 0:
             raise RuntimeError(f"nm failed for {obj}: {result.stderr.strip()}")
         definitions |= parse_nm_output(result.stdout)
     return definitions
 
 
-def collect_callers(objdir=OBJDIR):
-    object_dir = Path(objdir)
+def collect_callers(objdirs=OBJDIRS):
     callers = Counter()
-    for obj in sorted(object_dir.rglob("*.o")):
-        result = subprocess.run(["nm", "--undefined-only", "--format=posix",
-                                 str(obj)], capture_output=True, text=True)
+    for obj in object_files(objdirs):
+        result = subprocess.run([
+            "nm", "--undefined-only", "--format=posix", "-C", str(obj),
+        ], capture_output=True, text=True)
         if result.returncode != 0:
             continue
         for line in result.stdout.splitlines():
-            fields = line.split()
-            if fields and fields[0].startswith("gX_"):
-                callers[fields[0]] += 1
+            match = UNDEFINED_NM_RE.match(line.strip())
+            if not match:
+                continue
+            base = _api_base(match.group("name"))
+            if base:
+                callers[base] += 1
     return callers
 
 
@@ -262,7 +309,19 @@ def recommendation(name):
     return "review"
 
 
-def build_report(declarations, missing, callers, objects):
+def _display_path(path):
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _object_dirs_text(objdirs):
+    return ", ".join(f"`{_display_path(item)}`" for item in objdirs)
+
+
+def build_report(declarations, missing, callers, objects, object_dirs=OBJDIRS):
     rows = []
     for index, name in enumerate(missing, 1):
         relative, line = declarations[name]
@@ -279,8 +338,10 @@ def build_report(declarations, missing, callers, objects):
         f"Declarations: every `gX_*` function signature in `src/**/*.h`, skipping",
         "`backend/`, `external/` and `game/` exactly like `api_coverage.py`.",
         "Definitions: `T`/`W` symbols from every normal-build object under",
-        f"`build/CMakeFiles/gX_build.dir` ({objects} objects), so declarations",
-        "dropped by the linker are still visible. Module-only `gx_shell` families",
+        f"{_object_dirs_text(object_dirs)} ({objects} objects), so declarations",
+        "dropped by the linker are still visible. C++ symbols are demangled",
+        "before matching, so C++-linkage helpers such as `gX_Tools_UI_*` count",
+        "as definitions. Module-only `gx_shell` families",
         "(`gX_Console_*`, `gX_Script*`, `gX_Scripting_*`, `gX_Tour*`) are excluded",
         "from this default-engine list; they are provided by the shell profile.",
         "Callers: objects with an undefined `gX_*` reference (0 means no caller in",
@@ -321,12 +382,18 @@ def main():
     parser.add_argument("--report", type=Path,
                         help="write the audit report to this path")
     parser.add_argument("--src", type=Path, default=SRC)
-    parser.add_argument("--objdir", type=Path, default=OBJDIR)
+    parser.add_argument(
+        "--objdir", type=Path, action="append",
+        help="object directory (repeatable; defaults to gX_build.dir and "
+             "gx_engine_core.dir)")
     args = parser.parse_args()
 
+    objdirs = tuple(args.objdir) if args.objdir else OBJDIRS
     try:
         declarations = collect_declarations(args.src)
-        definitions = collect_definitions(args.objdir)
+        definitions = collect_definitions(objdirs)
+        callers = collect_callers(objdirs) if args.report else Counter()
+        objects = len(object_files(objdirs))
     except RuntimeError as error:
         print(f"API_DEFINITION: FAIL — {error}", file=sys.stderr)
         return 1
@@ -334,12 +401,11 @@ def main():
     missing = sorted(set(declarations) - definitions)
     new = sorted(set(missing) - KNOWN_MISSING)
     stale = sorted(KNOWN_MISSING - set(missing))
-    callers = collect_callers(args.objdir) if args.report else Counter()
 
     if args.report:
         args.report.write_text(
-            build_report(declarations, missing, callers,
-                         len(list(Path(args.objdir).rglob("*.o")))),
+            build_report(declarations, missing, callers, objects,
+                         object_dirs=objdirs),
             encoding="utf-8")
 
     if args.json:

@@ -11,14 +11,20 @@ Types: `gX_I8..gX_I64`, `gX_U8..gX_U64`, `gX_F32`, `gX_F64`.
 
 ## Definition audit
 
+<!-- [ai: idea=GX-I269] declaration-vs-definition coverage spans executable and engine-core objects. -->
 `make api-definition-check` compares the `gX_*` declarations in `src/**/*.h`
-with `T`/`W` symbols in every normal-build object under
-`build/CMakeFiles/gX_build.dir` (linker-dropped declarations remain visible).
-`scripts/api_definition_check.py` holds the checked baseline of known
-default-engine declarations with no definition; the default gate fails only on
-new names, while `--strict` asks for the full known list to be clean.
-Module-only `gx_shell` families (`gX_Console_*`, `gX_Script*`,
-`gX_Scripting_*`, `gX_Tour*`) are excluded from the default-engine list. The
+with `T`/`W` symbols in every normal-build object from both the executable
+(`build/CMakeFiles/gX_build.dir`, covering lifecycle, tools and scenes) and
+the reusable engine archive (`build/CMakeFiles/gx_engine_core.dir`), so
+linker-dropped declarations remain visible. C++ symbols are demangled before
+matching, so C++-linkage helpers such as `gX_Tools_UI_*` count as definitions.
+Repeat `--objdir` to inspect another build tree. `scripts/api_definition_check.py`
+holds the checked baseline of 65 known default-engine declarations with no
+definition; the default check fails only on new names, while `--strict` asks
+for the full known list to be clean. Module-only `gx_shell` families
+(`gX_Console_*`, `gX_Script*`, `gX_Scripting_*`, `gX_Tour*`) are excluded from
+the default-engine list, and `scripts/test_api_definition_check.py` is
+registered in the CPU test manifest to catch coverage or parser drift. The
 dated audit report is retained in the release audit record; it is not part of
 this source beta.
 
