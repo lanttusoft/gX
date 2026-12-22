@@ -45,7 +45,9 @@ OpenGL rendering, and JSON presets (audio/GFX). What is not ported yet:
   build as Win32 DLLs and load under Wine (the exe exports the module ABI and
   emits an import library). `make mingw-scripting-check` builds and runs the
   shell. The runtime ships the MinGW libstdc++/pthread DLLs next to the
-  build.
+  build. These native modules are explicit development/lab outputs only; the
+  clean `windows-portable` package excludes module DLLs and rejects them in
+  its native-binary allowlist.
 - **RenderDoc hook**: the in-process `RENDERDOC_GetAPI` probe is POSIX-only;
   use the RenderDoc UI/launcher on Windows.
 - **Crash dumps**: `execinfo`/`ucontext` register+stack dumps are Linux-only;

@@ -88,6 +88,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I272"]
 
+[tool.module-policy]
+path = "scripts/module_policy_check.py"
+purpose = "Audit native-module trust policy, explicit loader opt-in and clean package contents"
+kind = "analysis"
+gate = ""
+docs = ["docs/dynamic_modules.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I273"]
+
 [tool.gate-manifest]
 path = "scripts/gates.py"
 purpose = "List, plan, run and explain gates from gates.toml"

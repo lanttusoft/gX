@@ -38,17 +38,17 @@ the supported tier.
    cd gX
    ./build-mingw.sh
    ```
-4. Copy to Windows, keeping the resource root beside the exe:
+4. Copy to Windows, keeping the resource root beside the exe (the clean route
+   copies only the exe and MinGW runtime, not the development lab module):
    ```text
    C:\gX\
      gX_build.exe
-     gx_devcube.dll
      libwinpthread-1.dll
      resources\
    ```
    ```bash
    mkdir -p /mnt/c/gX
-   cp -r build/mingw/* /mnt/c/gX/
+   cp build/mingw/gX_build.exe build/mingw/libwinpthread-1.dll /mnt/c/gX/
    cp -r resources /mnt/c/gX/resources
    ```
 5. Run:
@@ -94,10 +94,12 @@ Windows output is approximately:
 
 ```text
 gX_build.exe          31 MB (Debug)
-gx_devcube.dll       134 KB
 libwinpthread-1.dll   60 KB
 resources/            19 MB
 ```
+
+`gx_devcube.dll` remains a separate development/lab build output for the
+isolated module smoke and is not part of the clean portable package.
 
 A portable ZIP would therefore be roughly 50 MB uncompressed before
 compression, and the exe is currently Debug-only.
@@ -127,7 +129,6 @@ The package contains:
 
 ```text
 gX_build.exe
-gx_devcube.dll
 libwinpthread-1.dll
 resources/
 README-WINDOWS.txt
@@ -137,14 +138,18 @@ sbom/gX.spdx.json
 ```
 
 It is built from the documented cross-build and **committed** resources,
-licenses and SBOM; local user settings and untracked presets are excluded.
+licenses and SBOM; local user settings, untracked presets and native module
+DLLs are excluded. Update 2026-12-22 (`GX-I273`): the clean package excludes
+`gx_devcube.dll` and `gx_shell.dll`; the native-binary allowlist rejects
+module binaries, and the default loader never scans `modules/` implicitly.
 `PACKAGE-MANIFEST.json` records sizes/hashes and `BUILD-INFO.txt` records the
 commit and dirty state. The ZIP is a local artifact, not a published release
 asset. It is an unsigned Debug beta; SmartScreen may warn. No installer,
 registry writes or auto-update.
 
-The local gate currently reports 314 files / 293 resources, a ~25.1 MB ZIP,
-and a passing extracted `--test-only` under Wine. The artifact name is
+The local gate reports 317 files / 295 resources, a ~26.2 MB ZIP, and a
+passing extracted `--test-only` under Wine after the clean-package module
+exclusion (`GX-I273`). The artifact name is
 `gX-v<version>-debug-windows-x86_64.zip`; a future Release package should
 drop the `-debug` suffix and add signing/release evidence.
 

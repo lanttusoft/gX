@@ -129,6 +129,14 @@ if(GX_USE_ANGELSCRIPT AND NOT GX_ENABLE_SCENE)
     set(GX_USE_ANGELSCRIPT OFF CACHE BOOL "Enable the AngelScript scripting shell (opt-in)" FORCE)
     message(STATUS "AngelScript: disabled (kernel-only build — scripting needs the scene module)")
 endif()
+#ai: GX-I273 — native-module trust policy. Default builds load modules only
+#   through explicit --module/GX_MODULE paths; implicit modules/ discovery is
+#   a development-profile-only opt-in and the clean public package ships no
+#   module binaries.
+option(GX_MODULE_AUTOLOAD "Allow implicit modules/*.so discovery (development profile only)" OFF)
+if(GX_MODULE_AUTOLOAD AND NOT GX_PROFILE STREQUAL "development")
+    message(FATAL_ERROR "GX_MODULE_AUTOLOAD requires -DGX_PROFILE=development")
+endif()
 
 set(GX_RHI_DEPTH_PROBE_SRC src/rhi/rhi_depth_probe.c)
 #ai: GX-I204 — the screen-code presenter is optional-authoring; Core keeps
@@ -1110,6 +1118,10 @@ target_compile_definitions(gx_engine_core PRIVATE
     "GX_PROFILE=\"${GX_PROFILE}\"")
 if(GX_PROFILE STREQUAL "core")
     target_compile_definitions(gx_engine_core PRIVATE GX_PROFILE_CORE=1)
+endif()
+if(GX_MODULE_AUTOLOAD)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE GX_MODULE_AUTOLOAD=1)
+    target_compile_definitions(gx_engine_core PRIVATE GX_MODULE_AUTOLOAD=1)
 endif()
 
 #ai: scripting shell include roots — the AngelScript public header, the

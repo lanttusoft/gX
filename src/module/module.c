@@ -259,6 +259,8 @@ gX_I32 gX_Module_Load(const gX_I8 *path) {
 }
 
 //opencode: scan modules/*.so in sorted order (the scripting scan pattern).
+//ai: GX-I273 — compiled only with the development-profile autoload opt-in.
+#if defined(GX_MODULE_AUTOLOAD) && GX_MODULE_AUTOLOAD
 static gX_I32 gX_Module_LoadDirectory(const gX_I8 *dir) {
     gX_File_Directory listing;
     if (gX_File_Directory_List(dir, &listing) <= 0) return 0;
@@ -289,6 +291,7 @@ static gX_I32 gX_Module_LoadDirectory(const gX_I8 *dir) {
     }
     return loaded;
 }
+#endif
 
 gX_I32 gX_Module_LoadConfigured(gX_I0) {
     gX_I32 errors = 0;
@@ -314,6 +317,7 @@ gX_I32 gX_Module_LoadConfigured(gX_I0) {
         }
     }
 
+#if defined(GX_MODULE_AUTOLOAD) && GX_MODULE_AUTOLOAD
     if (!explicit) {
         gX_I32 loaded = gX_Module_LoadDirectory("modules");
         if (loaded > 0) {
@@ -321,6 +325,9 @@ gX_I32 gX_Module_LoadConfigured(gX_I0) {
                 loaded);
         }
     }
+#else
+    (void)explicit;
+#endif
     return errors;
 }
 

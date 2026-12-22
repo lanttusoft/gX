@@ -890,6 +890,12 @@ module-exports:
 	cmake -B build/modules -DGX_USE_ANGELSCRIPT=ON -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/modules -j$$(nproc)
 
+#ai: GX-I273 — native-module trust policy: static source/package checks plus
+#   Linux display-backed loader probes (no auto-scan, explicit opt-in, ABI).
+.PHONY: module-policy-check
+module-policy-check: all
+	DISPLAY=$${DISPLAY:-:1} python3 scripts/module_policy_check.py --runtime
+
 #opencode: v0.1.36 — reflection fidelity gates (Phase C). Requires a live
 #   GPU display (DISPLAY=:1); admitted by `make check` and the full gate tier.
 reflect-check: all

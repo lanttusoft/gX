@@ -12,7 +12,7 @@ cmake -B build/scripting -DGX_USE_ANGELSCRIPT=ON -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/scripting -j$(nproc)
 make check-scripting          # the same build + the module/host behavior probes
 ./build/scripting/gX_build --module build/scripting/gx_shell.so \
-    --script path/to/script.as      # or GX_MODULE=<path>, or modules/*.so auto-load
+    --script path/to/script.as      # or GX_MODULE=<path> (explicit only)
 ```
 
 The exe and the module must come from the same build profile (the module

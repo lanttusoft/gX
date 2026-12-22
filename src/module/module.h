@@ -88,8 +88,9 @@ typedef gX_I32 (*gX_Module_EntryFn)(const gX_Module_Host *host);
 //opencode: load one module by path (dlopen RTLD_NOW|RTLD_LOCAL, resolve
 //   gX_Module_Entry, handshake, run the entry). Returns 0 on success.
 gX_I32 gX_Module_Load(const gX_I8 *path);
-//opencode: load from --module <path> / GX_MODULE=<path[:path...]>; with
-//   neither set, auto-load every modules/*.so (sorted) when the dir exists.
+//opencode: load from --module <path> / GX_MODULE=<path[:path...]>. Default
+//   builds never scan modules/; implicit discovery requires the
+//   development-profile GX_MODULE_AUTOLOAD CMake opt-in.
 gX_I32 gX_Module_LoadConfigured(gX_I0);
 
 gX_I0 gX_Module_Update(gX_I0);

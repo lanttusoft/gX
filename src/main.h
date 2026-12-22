@@ -261,8 +261,9 @@ typedef struct gX_MainArguments {
     gX_TextLine256 harnessDerivative;
 
     //opencode: dynamic module host (docs/dynamic_modules.md) — the shell args
-    //   stay in the default build (inert without a module) and --module loads
-    //   a .so; GX_MODULE / modules/ auto-scan are the fallbacks.
+    //   stay in the default build (inert without a module); explicit
+    //   --module/GX_MODULE only; implicit modules/ scan requires the
+    //   development-profile GX_MODULE_AUTOLOAD CMake opt-in.
     gX_TextLine256 asScriptPath;
     gX_I1   hasAsScript;
     //ai: --script-editor — open the scripting debugger panel at load.

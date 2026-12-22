@@ -149,8 +149,11 @@ Route A + the shell as the first client is built:
   registry (update/draw/scene-enter/scene-exit/shutdown/exit-code) and the
   interop slots the engine calls unconditionally (markup onclick + companion
   scripts, ImGui tools panel, console overlay). Handles are never `dlclose`d.
-  Loading: `--module <path.so>` → `GX_MODULE=a:b` → `modules/*.so` auto-scan;
-  explicit failures fail the boot, auto-scan misses only warn.
+  Loading: explicit `--module <path.so>` or `GX_MODULE=a:b` only; implicit
+  `modules/*.so` scanning requires the development-profile
+  `-DGX_PROFILE=development -DGX_MODULE_AUTOLOAD=ON` build opt-in (default
+  OFF). Explicit missing/incompatible modules fail the boot; when automatic
+  discovery is compiled in, an unloadable discovered module only warns.
 - **Client** (`gx_shell.so`, `GX_USE_ANGELSCRIPT=ON`): SDK + `src/scripting*`
   + `src/console` + the tour APIs + the debugger panel + the new
   `src/module/gx_shell.c` entry. Measured Release: payload **1,262,231**,
@@ -189,14 +192,35 @@ Route A + the shell as the first client is built:
   module explicitly for a native `--gfx` capture, asserting the green cube,
   pink Lissajous and red/blue orb palette; it is also part of `check-fast`.
 
+## Trust and clean-profile policy (2026-12-22 — GX-I273)
+
+- Default builds never scan `modules/` implicitly; only explicit `--module`
+  or `GX_MODULE` loads native code. `GX_MODULE_AUTOLOAD` is OFF by default,
+  requires `GX_PROFILE=development`, and exists only for local lab workflows;
+  it is never enabled in default, Core or release packages.
+- Native modules are operator-trusted executable code and are not sandboxed;
+  the `GX_MODULE_ABI_VERSION`/struct-size handshake checks compatibility, not
+  intent, authenticity or safety. Load only modules from a trusted
+  operator-owned directory; an ABI handshake is not an authentication or
+  sandbox boundary.
+- Explicit module failures fail startup distinctly from unavailable optional
+  features: missing `--script`/`--console` module support warns and the
+  ordinary boot continues, while an explicit path that is missing, unloadable
+  or has an incompatible ABI fails the boot.
+- Clean packages have no module binaries: `windows-portable` and
+  source/release exports track only `modules/module_exports.txt` ABI metadata.
+  `make module-policy-check` audits source, package and runtime loader policy.
+
 ## Ship profile (audited 2026-10-21 — AUD-10)
 
 The **default executable is the shipped engine**. `gx_shell` and `gx_devcube`
 are opt-in lab clients: they build outside the release tree
 (`build/`, `build/labs/`, isolated module builds) and are never auto-loaded.
-`--module <path>` or `GX_MODULE=<path>` is the only load path; the `modules/`
-auto-scan only sees files physically placed there by an operator, and the lab
-output directories are deliberately elsewhere.
+`--module <path>` or `GX_MODULE=<path>` is the only load path in default
+builds; the opt-in `GX_MODULE_AUTOLOAD` development scan only sees files
+physically placed in `modules/` by an operator, and the lab output directories
+are deliberately elsewhere. The clean portable package ships no module
+binaries.
 
 Packaging policy:
 

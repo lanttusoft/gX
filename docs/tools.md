@@ -31,6 +31,7 @@ and inputs stay in `gates.toml`.
 | `lint` | gate | Run the clang-tidy diff gate | `scripts/lint_check.py` | lint | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 | `material-debug` | gate | Capture exact resource/material selection in the opt-in albedo-map diagnostic | `scripts/material_debug_check.py` | - | ad-hoc | renderer | [materials_next.md](materials_next.md) | GX-I169 |
 | `model-import` | generator | Convert external COLLADA sources offline for the GFX import path | `scripts/model_import.py` | model-import | stable | gui | [tooling_scope.md](tooling_scope.md) | - |
+| `module-policy` | analysis | Audit native-module trust policy, explicit loader opt-in and clean package contents | `scripts/module_policy_check.py` | - | experimental | tooling | [dynamic_modules.md](dynamic_modules.md) | GX-I273 |
 | `preset-external` | gate | Validate v1/v2 presets, external asset roots and path containment | `scripts/gfx_preset_external_check.py` | gfx-preset-external | stable | gui | [presets.md](presets.md) | GX-I066 |
 | `proof-certify` | evidence | Record proof inventory, executed proof gates and reviewed gaps | `scripts/proof_certify.py` | - | stable | proofs | [lean_proofs.md](lean_proofs.md) | GX-I036 |
 | `reflection-regions` | analysis | Check reflection tile-region sources, partition and coverage | `scripts/reflection_regions.py` | reflection-regions | experimental | renderer | [reflection_pack.md](reflection_pack.md) | GX-I065 |
@@ -45,4 +46,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 37 tools.
+Total: 38 tools.

@@ -905,8 +905,10 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   named thresholds or 0-13, --module, ...)
 - `gX_Module_*` — dynamic module host (Route A; `docs/dynamic_modules.md`):
   `Load` (dlopen `gX_Module_Entry`, ABI handshake, registration),
-  `LoadConfigured` (`--module <path.so>` → `GX_MODULE=a:b` → `modules/*.so`
-  auto-scan), `Update` / `Draw` / `SceneEnter` / `SceneExit` (registry
+  `LoadConfigured` (explicit `--module <path.so>` or `GX_MODULE=a:b`; default
+  builds never scan `modules/`, implicit discovery requires development-profile
+  `-DGX_PROFILE=development -DGX_MODULE_AUTOLOAD=ON`), `Update` / `Draw` /
+  `SceneEnter` / `SceneExit` (registry
   iterators called unconditionally by the loop), `PreUnload` / `Unload`
   (shutdown callbacks; handles never `dlclose`d), `ExitCode` (max of module
   getters drives the process exit), `AnyLoaded` / `ToolsAvailable`, and the

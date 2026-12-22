@@ -9,6 +9,8 @@
 from pathlib import Path
 import unittest
 
+import windows_portable
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "scripts/windows_portable.py"
@@ -46,6 +48,18 @@ class WindowsPortableContract(unittest.TestCase):
         self.assertIn("TEST_ONLY: 0 errors", self.check)
         self.assertIn("zipfile.ZipFile", self.check)
         self.assertIn("validate_tree", self.check)
+
+    def test_clean_package_excludes_native_module_binaries(self):
+        self.assertEqual(windows_portable.EXE_FILES,
+                         ("gX_build.exe", "libwinpthread-1.dll"))
+        for name in ("gx_devcube.dll", "gx_shell.dll"):
+            self.assertNotIn(name, windows_portable.EXE_FILES)
+            self.assertNotIn(name, windows_portable.PACKAGE_REQUIRED)
+        self.assertEqual(
+            windows_portable.native_policy_violations(
+                ["gx_devcube.dll", "modules/gx_shell.so", "gX_build.exe"]),
+            ["gx_devcube.dll", "modules/gx_shell.so"])
+        self.assertIn("native_policy_violations", self.package)
 
     def test_gate_and_targets_are_registered(self):
         self.assertIn("[gate.windows-portable]", self.gates)

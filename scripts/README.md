@@ -36,6 +36,11 @@ ever reorganized:
 - `hardened_lane.py` — aggregate opt-in compiler hardening, sanitizer, Clang
   and TSan evidence orchestrator (`make check-hardened`; PASS/FAIL/SKIPPED/
   UNAVAILABLE summary, no new certification claim).
+- `module_policy_check.py` — native-module trust policy audit: default builds
+  load only explicit `--module`/`GX_MODULE` paths, `GX_MODULE_AUTOLOAD` is a
+  development-only CMake opt-in, clean packages reject module binaries, and
+  runtime probes distinguish explicit load/ABI/missing failures from
+  unavailable optional features.
 - `api_definition_check.py` — declared-vs-defined public API baseline across
   executable and engine-core objects (C++ symbols demangled).
 - `smoke_run.py` — bounded scene-smoke runner that retains failure logs under

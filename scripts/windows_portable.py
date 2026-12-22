@@ -23,10 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MINGW = ROOT / "build" / "mingw"
 VERSION_RE = re.compile(r"^v([0-9]+\.[0-9]+\.[0-9]+)", re.MULTILINE)
-EXE_FILES = ("gX_build.exe", "gx_devcube.dll", "libwinpthread-1.dll")
-OPTIONAL_FILES = ("gx_shell.dll",)
+EXE_FILES = ("gX_build.exe", "libwinpthread-1.dll")
+NATIVE_SUFFIXES = (".so", ".dll", ".dylib", ".exe")
+ALLOWED_NATIVE_BINARIES = frozenset(EXE_FILES)
 PACKAGE_REQUIRED = (
-    "gX_build.exe", "gx_devcube.dll", "libwinpthread-1.dll",
+    "gX_build.exe", "libwinpthread-1.dll",
     "resources", "README-WINDOWS.txt", "BUILD-INFO.txt",
     "PACKAGE-MANIFEST.json", "LICENSE", "license/NOTICE.md",
     "license/ATTRIBUTIONS.md", "sbom/gX.spdx.json",
@@ -70,7 +71,6 @@ use --title for the front end.
 Package contents
 ----------------
   gX_build.exe
-  gx_devcube.dll
   libwinpthread-1.dll
   resources/
   license/
@@ -91,8 +91,9 @@ Known Windows beta limits
 - The executable is unsigned; SmartScreen may warn.
 - Full audit gates remain Linux-only.
 - RenderDoc in-process hook and crash dumps are Linux-only.
-- Dynamic modules and the AngelScript shell are optional and not included
-  unless gx_shell.dll is present.
+- The clean portable package contains no dynamic module binaries
+  (gx_devcube.dll and gx_shell.dll are development/lab outputs loaded only
+  explicitly; they are not included in this package).
 - Native Windows build tooling is not documented; this package comes from
   the Linux-host MinGW cross-build.
 """
@@ -129,6 +130,17 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def native_policy_violations(paths):
+    violations = []
+    for relative in paths:
+        name = Path(relative).name
+        if name in ALLOWED_NATIVE_BINARIES:
+            continue
+        if Path(relative).suffix.lower() in NATIVE_SUFFIXES:
+            violations.append(relative)
+    return sorted(set(violations))
 
 
 def _copy_file(source, destination):
@@ -180,10 +192,6 @@ def package(output):
             raise RuntimeError(
                 f"missing {source}; run ./build-mingw.sh first")
         _copy_file(source, package_dir / name)
-    for name in OPTIONAL_FILES:
-        source = MINGW / name
-        if source.is_file():
-            _copy_file(source, package_dir / name)
 
     #ai: package committed assets, not the working tree; this excludes local
     #    user presets/logo tweaks and any uncommitted resource edits.
@@ -273,6 +281,11 @@ def validate_tree(package_dir):
             raise RuntimeError(f"hash mismatch: {rel}")
     if actual != set(files):
         raise RuntimeError("package manifest file set does not match disk")
+    violations = native_policy_violations(actual)
+    if violations:
+        raise RuntimeError(
+            "clean package forbids native module binaries: "
+            + ", ".join(violations))
 
     for path in package_dir.rglob("*"):
         rel = path.relative_to(package_dir).as_posix()
