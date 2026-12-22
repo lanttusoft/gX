@@ -121,9 +121,11 @@ non-whitespace. Finite underflow to zero remains accepted; this is not a univers
 numerical-accuracy guarantee. Parser allocation failure rejects the document
 instead of returning truncated strings or partially populated containers.
 `make runtime-input-check` checks the real sources without an engine window;
-`python3 scripts/runtime_input_check.py --sanitize` adds ASan/UBSan. It also
-exercises the staged JSON writer (`write-ok`, missing-directory failure and
-`/dev/full` close failure) and the settings dirty-flag preservation path.
+`python3 scripts/runtime_input_check.py --sanitize` adds ASan/UBSan. The JSON
+probe links `src/common/platform.c` for the shared atomic writer and exercises
+its transactional write path (`write-ok`, missing-directory failure and
+`/dev/full` unwritable-target failure when non-root) plus the settings
+dirty-flag preservation path.
 
 Null reallocations use the established tracked malloc/calloc paths rather than
 matching an unused zero-address tracker slot. Existing moved-address tracking is

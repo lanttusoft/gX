@@ -9,6 +9,8 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -103,6 +105,22 @@ class PersistenceFailureTests(unittest.TestCase):
             "test_persistence_failure.py",
             (ROOT / "scripts/fixtures/check_cpu_tests.txt").read_text(
                 encoding="utf-8"))
+
+    def test_standalone_json_runtime_probe_links_platform_helper(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/runtime_input_check.py")],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=120, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("RUNTIME_INPUT: PASS", result.stdout)
+
+    def test_standalone_json_fuzzer_links_platform_helper(self):
+        fuzz = (ROOT / "scripts/fuzz_json.py").read_text(encoding="utf-8")
+        self.assertIn('str(ROOT / "src" / "common" / "platform.c")', fuzz)
+        runtime = (ROOT / "scripts/runtime_input_check.py").read_text(
+            encoding="utf-8")
+        self.assertIn('sources.append(str(ROOT / "src" / "common" / "platform.c"))',
+                      runtime)
 
 
 if __name__ == "__main__":

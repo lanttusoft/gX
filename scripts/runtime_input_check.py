@@ -44,8 +44,13 @@ def main():
         compiler = shlex.split(os.environ.get("CC", "cc"))
         for name, override in [("heap", args.heap_source), ("json", args.json_source)]:
             definitions = [] if override is None else [f'-DGX_{name.upper()}_SOURCE="{override.resolve()}"']
+            sources = [str(ROOT / f"scripts/runtime_{name}_probe.c")]
+            if name == "json":
+                # [ai: idea=GX-I274] json_impl.c delegates saves to the shared
+                #   atomic writer in platform.c, so the standalone probe links it.
+                sources.append(str(ROOT / "src" / "common" / "platform.c"))
             run(compiler + flags + definitions + [f"-I{ROOT / 'src/common'}",
-                f"-I{ROOT / 'src/common/marshal'}", str(ROOT / f"scripts/runtime_{name}_probe.c"),
+                f"-I{ROOT / 'src/common/marshal'}"] + sources + [
                 "-Wl,--gc-sections", "-ldl", "-lm", "-o", str(work / name)])
         env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
@@ -85,9 +90,9 @@ def main():
         run([str(work / "json"), "write-fail",
              str(work / "missing-dir" / "settings.json")],
             env=env, preexec_fn=limits)
-        #ai: /dev/full opens and accepts buffered bytes, then fails at close;
-        #   only the checked writer reports that. Skip as root to avoid a
-        #   temporary file in /dev.
+        #ai: GX-I274 — atomic saves use a sibling temp beside the destination;
+        #   non-root cannot create one in /dev, so /dev/full remains a failure
+        #   path. Skip as root so the helper can never replace the device node.
         if os.path.exists("/dev/full") and os.geteuid() != 0:
             run([str(work / "json"), "write-fail", "/dev/full"],
                 env=env, preexec_fn=limits)

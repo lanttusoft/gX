@@ -139,7 +139,9 @@ content preservation, temp cleanup and concurrent writer last-complete-wins.
 The helper does not fsync the parent directory, so power-loss durability of
 the directory entry itself is not claimed; concurrent writers may race on
 last-writer-wins ownership, and callers still own single-writer semantics
-where required.
+where required. Standalone JSON runtime/fuzzer probes compile
+`src/common/platform.c` alongside `json_impl.c` so their saves use the same
+writer.
 
 ## Limitations
 

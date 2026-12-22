@@ -44,6 +44,8 @@ def main():
         "-I", str(ROOT / "src"),
         "-I", str(ROOT / "src" / "common" / "marshal"),
         str(ROOT / "fuzz" / "fuzz_json.c"),
+        # [ai: idea=GX-I274] json_impl.c delegates saves to platform.c.
+        str(ROOT / "src" / "common" / "platform.c"),
         "-o", str(args.binary),
     ]
     result = subprocess.run(compile_command, capture_output=True, text=True)

@@ -268,7 +268,8 @@ make fuzz-json                 # 60 s default
 python3 scripts/fuzz_json.py --seconds 120 --runs 0
 ```
 
-It compiles `fuzz/fuzz_json.c` with `-fsanitize=fuzzer,address`, seeds from
+It compiles `fuzz/fuzz_json.c` and `src/common/platform.c` (the shared atomic
+writer used by JSON saves) with `-fsanitize=fuzzer,address`, seeds from
 `resources/tools/*.json`, and writes crash artifacts under
 `build/fuzz-artifacts/`. It is a manual/tooling target, not a gate.
 
