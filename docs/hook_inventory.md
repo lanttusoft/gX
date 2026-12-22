@@ -783,7 +783,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_PARALLAX_MODE` | `diagnostic` | `src/renderer/gfx/scene.c:764` | `scripts/material_maps_check.py` | `docs/reflection_pack.md` |
 | `GX_T_PARTICLES` | `diagnostic` | `src/renderer/gfx/showcase.c:508,508` | `scripts/aov_bundle_check.py`, `scripts/bloom_audit.py` (+44) | - |
 | `GX_T_PARTICLE_ALLOC_FAIL` | `failure-injection` | `src/renderer/gfx/particle.c:122` | `scripts/compute_shader_check.py`, `scripts/gfx_gl_level_ui_check.py` (+1) | `docs/ideas.md` |
-| `GX_T_PERSIST_FAIL` | `failure-injection` | `src/common/platform.c:138` | `scripts/persistence_failure_check.py`, `scripts/test_persistence_failure.py` | `docs/release_hardening.md` |
+| `GX_T_PERSIST_FAIL` | `failure-injection` | `src/common/platform.c:138` | `scripts/persistence_failure_check.py`, `scripts/test_persistence_failure.py` | `docs/ideas.md`, `docs/release_hardening.md` |
 | `GX_T_PLANAR_ADMIT_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:2075`, `src/renderer/gfx/model.c:2506` | - | - |
 | `GX_T_PLANAR_BIND_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:3208` | `scripts/gfx_planar_material_check.py`, `scripts/reflection_limit_check.py` | - |
 | `GX_T_PLANAR_BOUNCE_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:3420` | `scripts/gfx_planar_material_check.py` | - |
