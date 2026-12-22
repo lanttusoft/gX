@@ -142,6 +142,17 @@ licenses and SBOM; local user settings, untracked presets and native module
 DLLs are excluded. Update 2026-12-22 (`GX-I273`): the clean package excludes
 `gx_devcube.dll` and `gx_shell.dll`; the native-binary allowlist rejects
 module binaries, and the default loader never scans `modules/` implicitly.
+The allowlist matches exact root-level package paths only, so a nested copy
+of an allowed filename is rejected too.
+Update 2026-12-22 (`GX-I278`): packaging validates the output target before
+writing — fresh directories, empty directories and previously owned outputs
+carrying the package owner marker are accepted; symlink paths, repository
+ancestors/`.git`, existing non-directories and non-empty unowned directories
+are refused with their contents preserved. Required MinGW binaries are
+preflighted before any replacement, the package is built and validated in a
+private temporary directory, and publication swaps in the staged tree with
+backup rollback. Existing unmarked `build/windows-portable` outputs from
+older revisions must be removed or moved deliberately before reuse.
 `PACKAGE-MANIFEST.json` records sizes/hashes and `BUILD-INFO.txt` records the
 commit and dirty state. The ZIP is a local artifact, not a published release
 asset. It is an unsigned Debug beta; SmartScreen may warn. No installer,

@@ -153,6 +153,18 @@ complete scope coverage and applied raylib patch checks.
 See [vendor_health.md](vendor_health.md). This is an offline local check, not
 a CVE feed or upstream update service.
 
+## Packaging output safety
+
+<!-- [ai: idea=GX-I278] Windows portable output ownership and staging guard. -->
+`scripts/windows_portable.py` preflights the two allowed MinGW binaries before
+touching an existing output, rejects symlink paths, repository ancestors,
+`.git`, non-directories and non-empty output directories without the package
+owner marker, stages and validates the package in a private temporary tree,
+and replaces an owned output with backup rollback. `validate_tree` rejects
+native binaries by exact root package-relative path, not basename, so nested
+copies of allowed filenames cannot bypass the allowlist. Existing unmarked
+output directories require deliberate migration before reuse.
+
 ## Limitations
 
 - Reproducibility is claimed for the Linux Release build with a fixed

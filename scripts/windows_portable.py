@@ -11,11 +11,13 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -26,6 +28,8 @@ VERSION_RE = re.compile(r"^v([0-9]+\.[0-9]+\.[0-9]+)", re.MULTILINE)
 EXE_FILES = ("gX_build.exe", "libwinpthread-1.dll")
 NATIVE_SUFFIXES = (".so", ".dll", ".dylib", ".exe")
 ALLOWED_NATIVE_BINARIES = frozenset(EXE_FILES)
+OWNER_MARKER_NAME = ".gx-windows-portable-owner"
+OWNER_MARKER_TEXT = "gX portable Windows package output\n"
 PACKAGE_REQUIRED = (
     "gX_build.exe", "libwinpthread-1.dll",
     "resources", "README-WINDOWS.txt", "BUILD-INFO.txt",
@@ -132,15 +136,83 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def _package_path(relative):
+    text = os.fspath(relative).replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text
+
+
 def native_policy_violations(paths):
     violations = []
     for relative in paths:
-        name = Path(relative).name
-        if name in ALLOWED_NATIVE_BINARIES:
+        normalized = _package_path(relative)
+        if normalized in ALLOWED_NATIVE_BINARIES:
             continue
-        if Path(relative).suffix.lower() in NATIVE_SUFFIXES:
-            violations.append(relative)
+        if Path(normalized).suffix.lower() in NATIVE_SUFFIXES:
+            violations.append(Path(relative).as_posix())
     return sorted(set(violations))
+
+
+def _require_binaries():
+    for name in EXE_FILES:
+        source = MINGW / name
+        if not source.is_file():
+            raise RuntimeError(
+                f"missing {source}; run ./build-mingw.sh first")
+
+
+def _prepare_output(output):
+    raw = Path(output)
+    if raw.is_symlink():
+        raise RuntimeError(f"refusing symlink output path: {raw}")
+    absolute = Path(os.path.abspath(os.fspath(raw)))
+    physical = Path(os.path.realpath(os.fspath(raw)))
+    if absolute != physical:
+        raise RuntimeError(f"refusing symlink output path: {raw}")
+    root = ROOT.resolve()
+    if absolute == root or absolute in root.parents:
+        raise RuntimeError(f"refusing unsafe output directory: {absolute}")
+    if absolute.parent == absolute:
+        raise RuntimeError(f"refusing filesystem root output: {absolute}")
+    git_dir = root / ".git"
+    if absolute == git_dir or git_dir in absolute.parents:
+        raise RuntimeError(f"refusing repository metadata output: {absolute}")
+    if absolute.exists():
+        if not absolute.is_dir():
+            raise RuntimeError(
+                f"refusing existing non-directory output: {absolute}")
+        entries = list(absolute.iterdir())
+        if entries:
+            marker = absolute / OWNER_MARKER_NAME
+            owned = (not marker.is_symlink() and marker.is_file()
+                     and marker.read_text(
+                         encoding="utf-8", errors="replace")
+                     == OWNER_MARKER_TEXT)
+            if not owned:
+                raise RuntimeError(
+                    "refusing non-empty unowned output directory: "
+                    f"{absolute} (remove it deliberately or choose a fresh "
+                    "--output path)")
+    return absolute
+
+
+def _publish_staged(staging, output):
+    backup = None
+    if output.exists():
+        backup = Path(tempfile.mkdtemp(
+            prefix=f".{output.name}.gx-backup-", dir=output.parent))
+        backup.rmdir()
+        output.rename(backup)
+    try:
+        staging.rename(output)
+    except OSError:
+        if backup is not None and backup.exists() and not output.exists():
+            backup.rename(output)
+            backup = None
+        raise
+    if backup is not None and backup.exists():
+        shutil.rmtree(backup, ignore_errors=True)
 
 
 def _copy_file(source, destination):
@@ -175,22 +247,12 @@ def _write_manifest(package_dir, package_name, package_version):
     return manifest
 
 
-def package(output):
-    output = Path(output).resolve()
-    if output == ROOT or output == Path("/"):
-        raise RuntimeError(f"refusing unsafe output directory: {output}")
-    if output.exists():
-        shutil.rmtree(output)
-    package_version = version()
-    package_name = f"gX-v{package_version}-debug-windows-x86_64"
-    package_dir = output / package_name
+def _build_package_tree(staging, package_name, package_version):
+    package_dir = staging / package_name
     package_dir.mkdir(parents=True)
 
     for name in EXE_FILES:
         source = MINGW / name
-        if not source.is_file():
-            raise RuntimeError(
-                f"missing {source}; run ./build-mingw.sh first")
         _copy_file(source, package_dir / name)
 
     #ai: package committed assets, not the working tree; this excludes local
@@ -222,7 +284,7 @@ def package(output):
         f"toolchain: MinGW-w64 cross-build\n")
 
     manifest = _write_manifest(package_dir, package_name, package_version)
-    zip_path = output / f"{package_name}.zip"
+    zip_path = staging / f"{package_name}.zip"
     with zipfile.ZipFile(zip_path, "w", allowZip64=True) as archive:
         for path in sorted(package_dir.rglob("*")):
             if not path.is_file():
@@ -249,6 +311,30 @@ def package(output):
         "files": len(manifest["files"]),
         "size": zip_path.stat().st_size,
     }
+
+
+def package(output):
+    _require_binaries()
+    output = _prepare_output(output)
+    package_version = version()
+    package_name = f"gX-v{package_version}-debug-windows-x86_64"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(
+        prefix=f".{output.name}.gx-stage-", dir=output.parent))
+    try:
+        staged = _build_package_tree(staging, package_name, package_version)
+        validate_tree(staged["package_dir"])
+        (staging / OWNER_MARKER_NAME).write_text(
+            OWNER_MARKER_TEXT, encoding="utf-8")
+        _publish_staged(staging, output)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+    result = dict(staged)
+    result["package_dir"] = output / package_name
+    result["zip"] = output / Path(staged["zip"]).name
+    result["sidecar"] = output / Path(staged["sidecar"]).name
+    return result
 
 
 def validate_tree(package_dir):

@@ -35,7 +35,13 @@ so it only imports Windows system DLLs. Ship `resources/` next to it; the
 engine resolves the resource root from the executable location. A local
 portable ZIP can be staged with `make windows-portable` and validated with
 `make windows-portable-check`; no Windows binary asset is published yet.
-For the first-run route, packaging limits and the GX-I138 path repair, see
+Packaging refuses symlink/complex output paths, repository ancestors and
+unowned non-empty directories; it preflights the two MinGW binaries, stages
+and validates a private temporary tree, and publishes with backup rollback.
+A packaging owner marker makes repeat output replacement deliberate; native
+allowlist matching uses exact root package paths (`gX_build.exe`,
+`libwinpthread-1.dll`). For the first-run route, packaging limits and the
+GX-I138 path repair, see
 [windows_onboarding_2026-11.md](windows_onboarding_2026-11.md).
 
 What works today: the full unit suite under Wine, the GFX demo scene with
