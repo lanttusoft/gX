@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PLATFORM_H = ROOT / "src/common/platform.h"
 PLATFORM_C = ROOT / "src/common/platform.c"
 PATH_C = ROOT / "src/common/path.c"
+ADMISSION_H = ROOT / "src/common/admission.h"
+ADMISSION_C = ROOT / "src/common/admission.c"
 SCHEMA_C = ROOT / "src/renderer/gfx/schema.c"
 CMAKE = ROOT / "CMakeLists.txt"
 API = ROOT / "docs/api_reference.md"
@@ -27,6 +29,8 @@ class PlatformPathContract(unittest.TestCase):
         cls.platform_h = PLATFORM_H.read_text()
         cls.platform_c = PLATFORM_C.read_text()
         cls.path_c = PATH_C.read_text()
+        cls.admission_h = ADMISSION_H.read_text()
+        cls.admission_c = ADMISSION_C.read_text()
         cls.schema_c = SCHEMA_C.read_text()
         cls.cmake = CMAKE.read_text()
         cls.api = API.read_text()
@@ -42,14 +46,19 @@ class PlatformPathContract(unittest.TestCase):
         self.assertIn("free(resolved)", self.platform_c)
 
     def test_callers_use_helper(self):
-        for name, source in (("path", self.path_c),
+        self.assertIn("gX_Platform_RealPath", self.admission_c)
+        self.assertIn("gX_Admission_RegularFile", self.admission_h)
+        self.assertIn("gX_Admission_InRoot", self.admission_h)
+        for name, source in (("admission", self.admission_c),
+                             ("path", self.path_c),
                              ("schema", self.schema_c)):
-            self.assertIn("gX_Platform_RealPath", source, name)
             self.assertIsNone(re.search(r"\brealpath\s*\(", source), name)
 
     def test_build_and_docs_register_the_helper(self):
         self.assertIn("src/common/platform.c", self.cmake)
+        self.assertIn("src/common/admission.c", self.cmake)
         self.assertIn("RealPath", self.api)
+        self.assertIn("gX_Admission_", self.api)
         self.assertIn("test_platform_path_contract.py", self.makefile)
 
 

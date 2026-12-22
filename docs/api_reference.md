@@ -104,6 +104,17 @@ this source beta.
   write/flush/close and optional `fsync`/`_commit`, then POSIX `rename` or
   Windows `MoveFileExA` replacement; a failed save removes its temp and leaves
   the previous destination intact (GX-I274)
+<!-- [ai: idea=GX-I275] external-content admission family. -->
+- `gX_Admission_*` — shared external-content path admission (GX-I275):
+  `HasScheme` (URI/`data:` schemes; drive paths excluded), `IsAbsoluteLocal`,
+  `IsForbiddenRoot` (`/proc`, `/sys`, `/dev`), `HasTraversal` (both separator
+  spellings), `IsRelativeLocal` (relative local paths without traversal or
+  colon), `WithinRoot` (both separators, root/trailing-separator boundaries),
+  `RegularFile` / `Directory` (canonical path, regular/directory check,
+  forbidden-root rejection, optional byte cap) and `InRoot` (tri-state
+  accepted/absent/rejected containment with `ENOENT`/`ENOTDIR` distinguished
+  from canonicalization failures). Used by GFX presets, path overrides and glTF
+  sidecar confinement; covered by `make external-content-check`.
 - `gX_JSON_Escape` / `gX_JSON_EscapeFile` — bounded UTF-8-aware JSON string
   escaping for diagnostics
 - `gX_Msg_Output_Query` — newest-first bounded on-screen log-history query

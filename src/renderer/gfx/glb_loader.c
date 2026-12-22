@@ -46,7 +46,9 @@
 
 #include "../../../external/raylib/src/external/cgltf.h"
 
+#include "../../common/admission.h"
 #include "../../common/log.h"
+#include "../../common/path.h"
 #include "../../common/platform.h"
 #ifndef GX_LEAN_RELEASE
 #include "../../gxmath/constants.h"
@@ -61,35 +63,9 @@
 #include "../../rhi/rhi_buf.h"
 #include "../../rhi/rhi_state.h"
 
-//ai: GX-I108 — lexical and canonical containment for external glTF images.
-static gX_I1 glb_image_uri_lexically_safe(const gX_I8 *uri)
-{
-    if (!uri || !uri[0]) return 0;
-    if (uri[0] == '/' || uri[0] == '\\') return 0;
-    if (strchr((const char *)uri, ':')) return 0;
-    const gX_I8 *p = uri;
-    while (*p) {
-        while (*p == '/' || *p == '\\') p++;
-        const gX_I8 *start = p;
-        while (*p && *p != '/' && *p != '\\') p++;
-        if ((size_t)(p - start) == 2 && start[0] == '.'
-            && start[1] == '.') return 0;
-    }
-    return 1;
-}
-
-//ai: GX-I243 — sidecar confinement fails closed on truncation, root
-//    canonicalization failure and indeterminate sidecar resolution.
-static gX_I1 glb_path_within_root(const gX_I8 *candidate, const gX_I8 *root)
-{
-    if (!candidate || !root || !root[0]) return 0;
-    size_t n = strlen((const char *)root);
-    if (strncmp((const char *)candidate, (const char *)root, n) != 0)
-        return 0;
-    if (root[n - 1] == '/' || root[n - 1] == '\\') return 1;
-    return candidate[n] == 0 || candidate[n] == '/' || candidate[n] == '\\';
-}
-
+//[ai: idea=GX-I275] sidecar URI admission shares the local-file contract
+//   (lexical checks, canonical root containment, regular file and fail-closed
+//   resolution errors).
 gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
 {
 #if defined(GX_GLES)
@@ -140,36 +116,13 @@ gX_I1 gX_RendererGFX_GLB_ValidateImageConfinement(const gX_I8 *path)
             const char *uri = kind == 0 ? data->images[i].uri
                 : data->buffers[i].uri;
             if (!uri || !uri[0] || strncmp(uri, "data:", 5) == 0) continue;
-            if (!glb_image_uri_lexically_safe((const gX_I8 *)uri)) {
+            gX_I8 real[1024];
+            gX_I32 admitted = gX_Admission_InRoot((const gX_I8 *)rootReal,
+                (const gX_I8 *)uri, 0, real, sizeof(real));
+            if (admitted == GX_ADMISSION_ABSENT) continue;
+            if (admitted != GX_ADMISSION_ACCEPTED) {
                 gX_TraceLog_GFX(gX_LOG_WARNING,
-                    "GLTF_CONFINEMENT: rejected lexical %s uri='%s' model='%s'",
-                    label, uri, path);
-                safe = 0;
-                break;
-            }
-            gX_I8 joined[2048], real[2048];
-            gX_I32 joinedLength = snprintf((char *)joined, sizeof(joined), "%s/%s",
-                (const char *)rootReal, uri);
-            if (joinedLength < 0 || (size_t)joinedLength >= sizeof(joined)) {
-                gX_TraceLog_GFX(gX_LOG_WARNING,
-                    "GLTF_CONFINEMENT: %s uri='%s' path too long model='%s' — failing closed",
-                    label, uri, path);
-                safe = 0;
-                break;
-            }
-            errno = 0;
-            if (gX_Platform_RealPath(joined, real, sizeof(real)) != 0) {
-                if (errno == ENOENT || errno == ENOTDIR)
-                    continue;
-                gX_TraceLog_GFX(gX_LOG_WARNING,
-                    "GLTF_CONFINEMENT: cannot resolve %s uri='%s' model='%s' — failing closed",
-                    label, uri, path);
-                safe = 0;
-                break;
-            }
-            if (!glb_path_within_root(real, rootReal)) {
-                gX_TraceLog_GFX(gX_LOG_WARNING,
-                    "GLTF_CONFINEMENT: %s uri='%s' resolves outside model='%s'",
+                    "GLTF_CONFINEMENT: rejected or failed to resolve %s uri='%s' model='%s'",
                     label, uri, path);
                 safe = 0;
                 break;

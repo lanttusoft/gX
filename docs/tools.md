@@ -17,6 +17,7 @@ and inputs stay in `gates.toml`.
 | `disk-report` | analysis | Report scratch, build, shader-cache and rescue usage against budgets without deleting | `scripts/disk_report.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
 | `dogfood` | generator | Generate, validate and report private owner dogfood evidence | `scripts/dogfood.py` | - | experimental | tooling | [dogfooding.md](dogfooding.md) | GX-I211 |
 | `evidence-capture` | evidence | Capture command exit status and hashed logs into an evidence bundle | `scripts/evidence_capture.py` | - | experimental | tooling | [certification.md](certification.md) | GX-I071 |
+| `external-content` | analysis | Audit shared external-content path admission and run native boundary probes | `scripts/external_content_check.py` | - | experimental | tooling | [SECURITY.md](SECURITY.md), [presets.md](presets.md) | GX-I275 |
 | `gate-capabilities` | analysis | Probe optional gate capabilities without installing dependencies | `scripts/gate_capabilities.py` | - | experimental | tooling | [gate_memory.md](gate_memory.md) | GX-I071 |
 | `gate-manifest` | runner | List, plan, run and explain gates from gates.toml | `scripts/gates.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
 | `gate-scratch` | runner | Run one gate against a per-run GX_SCRATCH and clean it on success | `scripts/gate_scratch.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
@@ -47,4 +48,4 @@ and inputs stay in `gates.toml`.
 | `tool-index` | analysis | Validate tools.toml and generate the searchable docs/tools.md index | `scripts/tool_index.py` | tools-check | experimental | tooling | - | GX-I070 |
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 
-Total: 39 tools.
+Total: 40 tools.

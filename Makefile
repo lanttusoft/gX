@@ -901,6 +901,11 @@ module-policy-check: all
 persistence-failure-check: all
 	python3 scripts/persistence_failure_check.py
 
+# [ai: idea=GX-I275] shared external-content admission policy probes.
+.PHONY: external-content-check
+external-content-check:
+	python3 scripts/external_content_check.py
+
 #opencode: v0.1.36 — reflection fidelity gates (Phase C). Requires a live
 #   GPU display (DISPLAY=:1); admitted by `make check` and the full gate tier.
 reflect-check: all

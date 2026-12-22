@@ -23,6 +23,7 @@ MODEL_C = ROOT / "src/renderer/gfx/model.c"
 GLB_LOADER_C = ROOT / "src/renderer/gfx/glb_loader.c"
 GLB_LOADER_H = ROOT / "src/renderer/gfx/glb_loader.h"
 SCHEMA = ROOT / "src/renderer/gfx/schema.c"
+ADMISSION = ROOT / "src/common/admission.c"
 EDITOR = ROOT / "src/tools/gfx/gfx_editor.cpp"
 RHI_ENUMS = ROOT / "src/rhi/rhi_enums.h"
 RHI_TEX = ROOT / "src/rhi/rhi_tex.c"
@@ -43,6 +44,7 @@ class ColorDecodeContract(unittest.TestCase):
         cls.glb_loader = GLB_LOADER_C.read_text()
         cls.glb_loader_h = GLB_LOADER_H.read_text()
         cls.schema = SCHEMA.read_text()
+        cls.admission = ADMISSION.read_text()
         cls.editor = editor_source_text()
         cls.rhi_enums = RHI_ENUMS.read_text()
         cls.rhi_tex = RHI_TEX.read_text()
@@ -156,7 +158,7 @@ int main(void) {
         loader = (ROOT / "src/renderer/gfx/glb_loader.c").read_text()
         for token in ("gX_RendererGFX_GLB_ValidateImageConfinement",
                       "GLTF_CONFINEMENT", "gX_Platform_RealPath",
-                      "glb_path_within_root", "data->buffers_count",
+                      "gX_Admission_InRoot", "data->buffers_count",
                       "cannot parse"):
             self.assertIn(token, loader)
         for token in ("gfx_model_resolve_load_path",
@@ -169,38 +171,36 @@ int main(void) {
                       "symlink glTF image escape", "confinement_lexical"):
             self.assertIn(token, gate)
 
-    #ai: GX-I243 — confinement rejects truncation and canonicalization errors.
+    #ai: GX-I243/GX-I275 — confinement rejects truncation/canonicalization
+    #    errors through the shared admission helper.
     def test_gltf_confinement_fails_closed(self):
         loader = self.glb_loader
-        self.assertIn("#include <errno.h>", loader)
+        admission = self.admission
         for token in (
                 "rootLength < 0 || (size_t)rootLength >= sizeof(root)",
                 "GLTF_CONFINEMENT: model path too long",
                 "GLTF_CONFINEMENT: cannot resolve model directory",
-                "joinedLength < 0 || (size_t)joinedLength >= sizeof(joined)",
-                "GLTF_CONFINEMENT: %s uri='%s' path too long",
-                "errno = 0;",
-                "errno == ENOENT || errno == ENOTDIR",
-                "GLTF_CONFINEMENT: cannot resolve %s uri='%s'",
-                "— failing closed"):
+                "gX_Admission_InRoot",
+                "admitted == GX_ADMISSION_ABSENT",
+                "safe = 0;"):
             self.assertIn(token, loader)
         root_fail = loader.index(
             "gX_Platform_RealPath(root, rootReal, sizeof(rootReal))")
         root_block = loader[root_fail:loader.index("gX_I1 safe = 1", root_fail)]
         self.assertIn("return 0;", root_block)
         self.assertNotIn("return 1;", root_block)
-        sidecar_fail = loader.index(
-            "gX_Platform_RealPath(joined, real, sizeof(real))")
-        sidecar_block = loader[
-            sidecar_fail:loader.index("glb_path_within_root(real", sidecar_fail)]
-        self.assertIn("if (errno == ENOENT || errno == ENOTDIR)", sidecar_block)
-        self.assertIn("continue;", sidecar_block)
-        self.assertIn("safe = 0;", sidecar_block)
+        for token in (
+                "errno = 0;",
+                "errno == ENOENT || errno == ENOTDIR",
+                "? GX_ADMISSION_ABSENT : GX_ADMISSION_REJECTED",
+                "GX_ADMISSION_REJECTED",
+                "gX_Platform_RealPath(joined, real, sizeof(real))"):
+            self.assertIn(token, admission)
 
-    #ai: GX-I243 — helper boundary handles root and trailing-separator cases.
+    #ai: GX-I243/GX-I275 — helper boundary handles separators and roots.
     def test_gltf_path_root_boundary_helper(self):
-        source = self.glb_loader
-        start = source.index("static gX_I1 glb_path_within_root")
+        source = self.admission
+        start = source.index("gX_I1 gX_Admission_WithinRoot(")
         end = source.index("\n}\n", start) + 3
         harness = r"""
 #include <assert.h>
@@ -209,15 +209,15 @@ typedef char gX_I8;
 typedef signed char gX_I1;
 """ + source[start:end] + r"""
 int main(void) {
-    assert(glb_path_within_root("/tmp/a/model.png", "/tmp/a"));
-    assert(glb_path_within_root("/tmp/a", "/tmp/a"));
-    assert(!glb_path_within_root("/tmp/ab/model.png", "/tmp/a"));
-    assert(glb_path_within_root("/etc/file", "/"));
-    assert(glb_path_within_root("C:\\work\\file.png", "C:\\work"));
-    assert(glb_path_within_root("C:\\work\\file.png", "C:\\"));
-    assert(!glb_path_within_root("C:\\workshop\\file.png", "C:\\work"));
-    assert(!glb_path_within_root(NULL, "/tmp"));
-    assert(!glb_path_within_root("/tmp/a", ""));
+    assert(gX_Admission_WithinRoot("/tmp/a/model.png", "/tmp/a"));
+    assert(gX_Admission_WithinRoot("/tmp/a", "/tmp/a"));
+    assert(!gX_Admission_WithinRoot("/tmp/ab/model.png", "/tmp/a"));
+    assert(gX_Admission_WithinRoot("/etc/file", "/"));
+    assert(gX_Admission_WithinRoot("C:\\work\\file.png", "C:\\work"));
+    assert(gX_Admission_WithinRoot("C:\\work\\file.png", "C:\\"));
+    assert(!gX_Admission_WithinRoot("C:\\workshop\\file.png", "C:\\work"));
+    assert(!gX_Admission_WithinRoot(NULL, "/tmp"));
+    assert(!gX_Admission_WithinRoot("/tmp/a", ""));
     return 0;
 }
 """

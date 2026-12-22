@@ -27,6 +27,22 @@ dependency should also be reported to that project.
 License, provenance, attribution and trademark concerns are **not** security
 vulnerabilities; follow [`LEGAL.md`](LEGAL.md) for those.
 
+## External content admission
+
+<!-- [ai: idea=GX-I275] shared local-only admission contract for presets/assets. -->
+External presets, resolved asset paths and glTF sidecars pass through the
+shared `gX_Admission_*` helpers (`src/common/admission.h`). The contract
+accepts local paths only: URI/`data:`/`file:` schemes, POSIX `/proc`/`/sys`/
+`/dev` targets, parent traversal in either separator spelling, relative
+colon/drive forms, non-regular file targets, symlink escapes from the
+configured root and files over caller size caps are rejected. Canonical paths
+come from `gX_Platform_RealPath`; glTF sidecar resolution distinguishes
+`ENOENT`/`ENOTDIR` from other canonicalization failures and fails closed on the
+latter. `make external-content-check` audits this wiring and runs native
+boundary probes. This is not a sandbox or TOCTOU guarantee: absolute asset
+paths remain an explicit trusted-input escape hatch, and external presets
+should still be loaded only from trusted sources.
+
 ## Not security boundaries
 
 The local module/Host ABI and the Battle LAN prototype are development

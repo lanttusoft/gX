@@ -24,7 +24,7 @@ Full literal diagnostic-hook references and classes live in
 ## Summary
 
 - Gates: 241 across 3 plans
-- Make targets: 435 (170 non-lane aggregate targets)
+- Make targets: 436 (170 non-lane aggregate targets)
 - Literal `getenv("GX_...")` hooks: 972
 - Checked-in fixtures: 15
 - Source basenames with multiple qualified paths: 54

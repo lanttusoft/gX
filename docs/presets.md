@@ -109,34 +109,48 @@ local scratch variants and redacts source paths from its report.
 
 ## Security guard
 
-- Preset paths must be local, regular `.json` files; URLs and `data:` are
-  rejected.
-- `/proc`, `/sys` and `/dev` (including the exact roots) are rejected for the
-  preset and for `assetRoot`.
-- Relative asset paths with `..`, and symlinks whose canonical target leaves
-  the resolved asset root, are rejected; the loader fails closed instead of
-  falling back to the original relative path. Absolute asset paths remain an
-  explicit trusted-input escape hatch and are not confined to `assetRoot`.
+<!-- [ai: idea=GX-I275] shared external-content admission contract. -->
+- Preset and external asset admission share the `gX_Admission_*` contract in
+  `src/common/admission.h`: local files/directories only, URI/`data:`/`file:`
+  schemes rejected, `/proc`, `/sys` and `/dev` (including the exact roots)
+  rejected for the preset and for `assetRoot`, relative references validated
+  before joining (both separator spellings, no `..`, no colon/drive prefix),
+  and canonical paths checked with regular-file/directory and size rules.
+- Preset paths must be local regular files (not URLs or special files);
+  relative asset paths with `..` or backslash traversal and symlinks whose
+  canonical target leaves the resolved asset root are rejected; the loader
+  fails closed instead of falling back to the original relative path.
+  Absolute asset paths remain an explicit trusted-input escape hatch and are
+  not confined to `assetRoot`.
 - Optional `.dds` sidecars are admitted as regular files only and, under an
-  external `assetRoot`, go through the same containment check as the primary
-  texture. A non-regular or out-of-root sidecar is ignored in favor of the
-  admitted PNG.
+  external `assetRoot`, go through the same `gX_Admission_InRoot` containment
+  check as the primary texture. A non-regular or out-of-root sidecar is ignored
+  in favor of the admitted PNG.
+- glTF external image/buffer URIs use the same shared canonical confinement
+  helper (`gX_Admission_InRoot`), rejecting lexical escapes, colon/drive/URL
+  forms, symlink escapes and failed canonicalization while accepting in-root
+  regular files and embedded `data:` URIs.
 - The preset is capped at 16 MiB; assets are capped at 512 MiB during path
   validation.
 - `comments` and header fields are not trusted as paths; the declared asset
   list is advisory only.
 - The existing shipped-preset save guard and overwrite confirmation remain.
-- Only load external presets you trust: they can reference local models,
+- The contract is not a sandbox or TOCTOU guarantee: only load external
+  presets you trust, since accepted assets can still reference local models,
   textures and shaders that the existing loaders parse.
 
 ## Gate
 
 ```bash
 make gfx-preset-external-check
+make external-content-check
 python3 scripts/gfx_preset_external_check.py
 ```
 
-The gate builds an isolated external tree with the existing cube primitive and
-checks v1/v2 loads, two v2 comments, ancestor asset-root inference, the picker
-accept callback, a rejected `/proc` asset root, and `/dev/null`/`/proc`
-preset rejection. Five display-free fixture/parser tests run first.
+The external-preset gate builds an isolated external tree with the existing
+cube primitive and checks v1/v2 loads, two v2 comments, ancestor asset-root
+inference, the picker accept callback, a rejected `/proc` asset root, and
+`/dev/null`/`/proc` preset rejection. Five display-free fixture/parser tests
+run first. `make external-content-check` audits the shared contract wiring and
+compiles a native harness covering schemes, traversal, pseudo-roots, root
+boundaries, symlink escapes, regular/directory admission and size caps.

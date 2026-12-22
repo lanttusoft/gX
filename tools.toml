@@ -108,6 +108,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I274"]
 
+[tool.external-content]
+path = "scripts/external_content_check.py"
+purpose = "Audit shared external-content path admission and run native boundary probes"
+kind = "analysis"
+gate = ""
+docs = ["SECURITY.md", "docs/presets.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I275"]
+
 [tool.gate-manifest]
 path = "scripts/gates.py"
 purpose = "List, plan, run and explain gates from gates.toml"

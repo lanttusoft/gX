@@ -186,6 +186,8 @@ set(GX_SOURCES
     src/common/profiler.c
     src/common/utils.c
     src/common/shader_compiler.c
+    # [ai: idea=GX-I275] shared external-content admission helpers.
+    src/common/admission.c
     src/common/path.c
     src/common/platform.c
     src/common/msg.c
@@ -867,7 +869,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         src/common/profiler.c
         #ai: GX-I189 — shared path/platform/message helpers are utility paths;
         #   Release favors size for them alongside diagnostics.
-        src/common/path.c src/common/platform.c src/common/msg.c
+        src/common/path.c src/common/platform.c src/common/admission.c src/common/msg.c
         #ai: GX-I189 — enum string tables/name lookup are cold UI/log helpers.
         src/common/enum.c
         #ai: GX-I189 — CSS parsing/reload runs on stylesheet changes, not per

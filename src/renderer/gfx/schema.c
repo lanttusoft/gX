@@ -37,6 +37,7 @@
 
 #include "../../common/schema.h"
 #include "../../common/marshal/schema_json.h"
+#include "../../common/admission.h"
 #include "../../common/log.h"
 #include "../../common/path.h"
 #include "../../common/platform.h"
@@ -1547,37 +1548,7 @@ gX_I32 gX_RendererGFX_Preset_Save_New(gX_RendererGFX *gfx, const gX_I8 *path)
 #define GX_PRESET_MAX_ASSET_BYTES (512 * 1024 * 1024)
 #define GX_PRESET_MAX_DEPTH       8
 
-static gX_I1 gfx_preset_url(const gX_I8 *path)
-{
-    return path && (strstr((const char *)path, "://") != NULL
-        || strncmp((const char *)path, "data:", 5) == 0);
-}
-
-static gX_I1 gfx_preset_forbidden_path(const gX_I8 *path)
-{
-    if (!path) return 1;
-    return strcmp((const char *)path, "/proc") == 0
-        || strncmp((const char *)path, "/proc/", 6) == 0
-        || strcmp((const char *)path, "/sys") == 0
-        || strncmp((const char *)path, "/sys/", 5) == 0
-        || strcmp((const char *)path, "/dev") == 0
-        || strncmp((const char *)path, "/dev/", 5) == 0;
-}
-
-static gX_I1 gfx_preset_regular_file(const gX_I8 *path, gX_I64 maxBytes,
-    gX_I8 *resolved, gX_U32 capacity)
-{
-    if (!path || !path[0] || gfx_preset_url(path) || !resolved
-        || capacity < 2) return 0;
-    if (gX_Platform_RealPath(path, resolved, capacity) != 0) return 0;
-    if (gfx_preset_forbidden_path(resolved)) return 0;
-    struct stat info;
-    if (stat((const char *)resolved, &info) != 0
-        || !S_ISREG(info.st_mode) || info.st_size < 0
-        || (maxBytes > 0 && info.st_size > maxBytes)) return 0;
-    return 1;
-}
-
+//[ai: idea=GX-I275] preset/asset paths use the shared gX_Admission helpers.
 static gX_I1 gfx_preset_asset_ext(const gX_I8 *path)
 {
     if (!path) return 0;
@@ -1597,7 +1568,7 @@ static gX_I1 gfx_preset_asset_file_ok(const gX_I8 *path)
 {
     gX_I8 resolved[1024];
     if (!gfx_preset_asset_ext(path)) return 0;
-    return gfx_preset_regular_file(path, GX_PRESET_MAX_ASSET_BYTES,
+    return gX_Admission_RegularFile(path, GX_PRESET_MAX_ASSET_BYTES,
         resolved, sizeof(resolved));
 }
 
@@ -1610,7 +1581,7 @@ static gX_I1 gfx_preset_sample_value(struct json_object *object,
         || !value || json_object_get_type(value) != json_type_string)
         return 0;
     const gX_I8 *path = (const gX_I8 *)json_object_get_string(value);
-    if (!path || !path[0] || path[0] == '/' || gfx_preset_url(path)
+    if (!path || !path[0] || !gX_Admission_IsRelativeLocal(path)
         || !gfx_preset_asset_ext(path)) return 0;
     snprintf((char *)out, capacity, "%s", (const char *)path);
     return 1;
@@ -1690,16 +1661,11 @@ static gX_I1 gfx_preset_sample_asset(struct json_object *body,
     return 0;
 }
 
-static gX_I1 gfx_preset_dir_real(const gX_I8 *path, gX_I8 *resolved,
-    gX_U32 capacity)
+static char *gfx_preset_last_separator(gX_I8 *path)
 {
-    if (!path || !path[0] || gfx_preset_url(path) || !resolved
-        || capacity < 2) return 0;
-    if (gX_Platform_RealPath(path, resolved, capacity) != 0) return 0;
-    if (gfx_preset_forbidden_path(resolved)) return 0;
-    struct stat info;
-    return stat((const char *)resolved, &info) == 0
-        && S_ISDIR(info.st_mode) ? 1 : 0;
+    char *slash = strrchr((char *)path, '/');
+    char *bslash = strrchr((char *)path, '\\');
+    return bslash && (!slash || bslash > slash) ? bslash : slash;
 }
 
 static gX_I1 gfx_preset_dir_of(const gX_I8 *path, gX_I8 *out,
@@ -1707,7 +1673,7 @@ static gX_I1 gfx_preset_dir_of(const gX_I8 *path, gX_I8 *out,
 {
     if (!path || !out || capacity < 2) return 0;
     snprintf((char *)out, capacity, "%s", (const char *)path);
-    char *slash = strrchr((char *)out, '/');
+    char *slash = gfx_preset_last_separator(out);
     if (!slash) {
         snprintf((char *)out, capacity, ".");
         return 1;
@@ -1733,7 +1699,7 @@ static gX_I1 gfx_preset_asset_root(struct json_object *body,
             if (root && root[0]) {
                 size_t presetLength = strlen((const char *)presetDir);
                 size_t rootLength = strlen((const char *)root);
-                if (root[0] == '/') {
+                if (gX_Admission_IsAbsoluteLocal(root)) {
                     if (rootLength < sizeof(candidate))
                         memcpy(candidate, root, rootLength + 1);
                 } else if (presetLength + 1 + rootLength
@@ -1743,7 +1709,7 @@ static gX_I1 gfx_preset_asset_root(struct json_object *body,
                     memcpy(candidate + presetLength + 1, root,
                         rootLength + 1);
                 }
-                if (gfx_preset_dir_real(candidate, out, capacity)) {
+                if (gX_Admission_Directory(candidate, out, capacity)) {
                     gX_TraceLog_GFX(gX_LOG_INFO,
                         "GFX_PRESET: assetRoot=%s", (const char *)out);
                     return 1;
@@ -1771,20 +1737,20 @@ static gX_I1 gfx_preset_asset_root(struct json_object *body,
                     sampleLength + 1);
             }
             if (candidate[0] && gfx_preset_asset_file_ok(candidate)
-                && gfx_preset_dir_real(ancestor, out, capacity)) {
+                && gX_Admission_Directory(ancestor, out, capacity)) {
                 gX_TraceLog_GFX(gX_LOG_INFO,
                     "GFX_PRESET: asset root inferred at %s",
                     (const char *)out);
                 return 1;
             }
-            char *slash = strrchr((char *)ancestor, '/');
+            char *slash = gfx_preset_last_separator(ancestor);
             if (!slash) break;
             if (slash == (char *)ancestor) ancestor[1] = 0;
             else *slash = 0;
             if (!ancestor[0]) break;
         }
     }
-    return gfx_preset_dir_real(presetDir, out, capacity);
+    return gX_Admission_Directory(presetDir, out, capacity);
 }
 
 static gX_I32 gfx_preset_comment_count(struct json_object *root)
@@ -1826,7 +1792,7 @@ gX_I32 gX_RendererGFX_Preset_Load_New(gX_RendererGFX *gfx, const gX_I8 *path)
 {
     gX_TraceLog_GFX(gX_LOG_INFO, "Loading preset (new schema) from %s", path);
     gX_I8 resolved[1024];
-    if (!gfx_preset_regular_file(path, GX_PRESET_MAX_BYTES, resolved,
+    if (!gX_Admission_RegularFile(path, GX_PRESET_MAX_BYTES, resolved,
             sizeof(resolved))) {
         gX_TraceLog_GFX(gX_LOG_ERROR,
             "GFX_PRESET: unsafe or unreadable preset path '%s'",

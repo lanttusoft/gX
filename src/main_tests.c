@@ -35,6 +35,7 @@
 #include <sys/stat.h>
 #endif
 
+#include "common/admission.h"
 #include "common/alloc.h"
 #include "common/error.h"
 #include "common/hashmap.h"
@@ -7067,10 +7068,33 @@ static gX_I32 gX_Tests_CommonReuse(void)
             (const gX_I8 *)"dir/file.glb"), ".glb") != 0)
         errors++;
     if (!gX_Path_WithinRoot((const gX_I8 *)"/tmp/root/a",
+            (const gX_I8 *)"/tmp/root/")
+        || !gX_Admission_WithinRoot((const gX_I8 *)"/tmp/root/a",
             (const gX_I8 *)"/tmp/root/"))
         errors++;
     if (gX_Path_WithinRoot((const gX_I8 *)"/tmp/rootx/a",
             (const gX_I8 *)"/tmp/root"))
+        errors++;
+    if (!gX_Path_WithinRoot((const gX_I8 *)"/etc/file",
+            (const gX_I8 *)"/")
+        || !gX_Path_WithinRoot((const gX_I8 *)"C:\\work\\file.png",
+            (const gX_I8 *)"C:\\work\\")
+        || gX_Path_WithinRoot((const gX_I8 *)"C:\\workshop\\file.png",
+            (const gX_I8 *)"C:\\work"))
+        errors++;
+    //[ai: idea=GX-I275] shared external-content admission boundaries.
+    if (!gX_Admission_HasScheme((const gX_I8 *)"https://example/a.png")
+        || !gX_Admission_HasScheme((const gX_I8 *)"data:image/png;base64,x")
+        || gX_Admission_HasScheme((const gX_I8 *)"C:\\work\\a.png")
+        || !gX_Admission_IsRelativeLocal((const gX_I8 *)"sub/a.png")
+        || gX_Admission_IsRelativeLocal((const gX_I8 *)"../a.png")
+        || gX_Admission_IsRelativeLocal((const gX_I8 *)"a\\..\\b.png")
+        || gX_Admission_IsRelativeLocal((const gX_I8 *)"a:b.png"))
+        errors++;
+    if (!gX_Admission_IsForbiddenRoot((const gX_I8 *)"/proc/self/status")
+        || !gX_Admission_IsForbiddenRoot((const gX_I8 *)"/dev/null")
+        || !gX_Admission_IsForbiddenRoot((const gX_I8 *)"/sys")
+        || gX_Admission_IsForbiddenRoot((const gX_I8 *)"/tmp/root"))
         errors++;
     if (!gX_Path_Join(joined, sizeof(joined), (const gX_I8 *)"/tmp/root/",
             (const gX_I8 *)"a.glb")

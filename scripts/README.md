@@ -46,6 +46,12 @@ ever reorganized:
   open/write/flush/close/replace failures, durable and non-durable writes,
   previous-content preservation, empty writes, temp cleanup and concurrent
   writers (`make persistence-failure-check`).
+<!-- [ai: idea=GX-I275] external-content admission probe. -->
+- `external_content_check.py` — audits the shared `gX_Admission_*` contract
+  used by GFX presets, path overrides and glTF sidecars, and compiles a native
+  harness for scheme/traversal rejection, pseudo-root refusal, root
+  containment, symlink escapes, regular/directory admission and size caps
+  (`make external-content-check`).
 - `api_definition_check.py` — declared-vs-defined public API baseline across
   executable and engine-core objects (C++ symbols demangled).
 - `smoke_run.py` — bounded scene-smoke runner that retains failure logs under
