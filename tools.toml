@@ -98,6 +98,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I273"]
 
+[tool.persistence-failure]
+path = "scripts/persistence_failure_check.py"
+purpose = "Compile and run atomic-write failure-injection probes for durable saves"
+kind = "analysis"
+gate = ""
+docs = ["docs/release_hardening.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I274"]
+
 [tool.gate-manifest]
 path = "scripts/gates.py"
 purpose = "List, plan, run and explain gates from gates.toml"

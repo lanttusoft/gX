@@ -99,6 +99,11 @@ this source beta.
   `gX_Platform_MonotonicSeconds` / `gX_Platform_ParseUnsigned` /
   `gX_Platform_EnvUnsigned` — shared monotonic-clock and checked
   environment/number parsing helpers
+- `gX_Platform_ReplaceFile` / `gX_Platform_WriteFileAtomic` — shared
+  transactional persistence: a writer-private sibling temp (O_EXCL), checked
+  write/flush/close and optional `fsync`/`_commit`, then POSIX `rename` or
+  Windows `MoveFileExA` replacement; a failed save removes its temp and leaves
+  the previous destination intact (GX-I274)
 - `gX_JSON_Escape` / `gX_JSON_EscapeFile` — bounded UTF-8-aware JSON string
   escaping for diagnostics
 - `gX_Msg_Output_Query` — newest-first bounded on-screen log-history query
@@ -137,7 +142,10 @@ this source beta.
   marshal (custom json_impl, drop-in json-c subset).
   <!-- //ai: file input limits do not constrain programmatically built objects. -->
   File parsing is limited to 16 MiB and 64 nested containers; non-finite numeric
-  overflow, malformed numbers and trailing data reject the document.
+  overflow, malformed numbers and trailing data reject the document. Saves
+  validate the finite tree and serialize into the shared atomic writer, so a
+  failed write or replacement leaves the previous valid file intact; identical
+  saves are a no-op.
 - `gX_Enum*` — X-macro enums (scenes, datatypes, keys, binds, texture
   formats) with `gX_*_String()`
 - `gX_Shader_Compiler_*` — GLSL preprocessor/compiler (hot-reload, ES/VK
@@ -983,9 +991,10 @@ the not-in-slice list live in `docs/scripting.md`.
 ## tools (ImGui suite, deterministic editor chrome)
 
 - `gX_Platform_*` — portable process/filesystem shims: `ExecutablePath`,
-  `MakeDirectory`, `SetEnv`, `RealPath` (Win32 and POSIX implementations in
-  `src/common/platform.h`; `RealPath` lives in `src/common/platform.c` so
-  POSIX feature macros stay out of shared headers)
+  `MakeDirectory`, `SetEnv`, `RealPath`, `ReplaceFile` and
+  `WriteFileAtomic` (Win32 and POSIX implementations in
+  `src/common/platform.h`; these live in `src/common/platform.c` so POSIX
+  feature macros stay out of shared headers)
 - `gX_Tools_*` — runtime open/close + CLI inits (`--tools`, `--theme-editor`)
 - `gX_Tools_UI_*` — bounded ImGui helpers shared by the standalone editors:
   `PresetList`, `Status`, the typed form/row layer (GX-I194) and

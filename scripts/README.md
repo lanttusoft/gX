@@ -41,6 +41,11 @@ ever reorganized:
   development-only CMake opt-in, clean packages reject module binaries, and
   runtime probes distinguish explicit load/ABI/missing failures from
   unavailable optional features.
+- `persistence_failure_check.py` — compiles and runs a native harness for
+  `gX_Platform_WriteFileAtomic`/`gX_Platform_ReplaceFile`: injected
+  open/write/flush/close/replace failures, durable and non-durable writes,
+  previous-content preservation, empty writes, temp cleanup and concurrent
+  writers (`make persistence-failure-check`).
 - `api_definition_check.py` — declared-vs-defined public API baseline across
   executable and engine-core objects (C++ symbols demangled).
 - `smoke_run.py` — bounded scene-smoke runner that retains failure logs under

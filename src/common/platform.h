@@ -100,6 +100,12 @@ gX_U64 gX_Platform_ParseUnsigned(const gX_I8 *text, gX_U64 fallback,
     gX_U64 maximum);
 gX_U64 gX_Platform_EnvUnsigned(const gX_I8 *name, gX_U64 fallback,
     gX_U64 maximum);
+// [ai: idea=GX-I274] transactional persistence helpers: replace a complete
+// file atomically and write data through a writer-private sibling temp.
+gX_I32 gX_Platform_ReplaceFile(const gX_I8 *source,
+    const gX_I8 *destination);
+gX_I32 gX_Platform_WriteFileAtomic(const gX_I8 *path, const void *data,
+    gX_U64 size, gX_I1 durable);
 #ifdef __cplusplus
 }
 #endif

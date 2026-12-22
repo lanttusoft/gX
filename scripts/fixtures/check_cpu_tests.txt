@@ -119,3 +119,4 @@ python3 -m unittest discover -s scripts -p test_api_definition_check.py
 python3 -m unittest discover -s scripts -p test_code_lookup.py
 python3 -m unittest discover -s scripts -p test_hardened_lane.py
 python3 -m unittest discover -s scripts -p test_module_policy_check.py
+python3 -m unittest discover -s scripts -p test_persistence_failure.py

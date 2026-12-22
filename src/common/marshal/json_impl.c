@@ -45,6 +45,7 @@
 #include <limits.h>
 
 #include "json_impl.h"
+#include "../platform.h"
 
 typedef struct json_object_entry {
     char *key;
@@ -805,43 +806,17 @@ static int json_numeric_tree_finite(const struct json_object *obj) {
     }
 }
 
-//ai: GX-I116 K3 — stage the write beside the destination, check flush/close,
-//   then replace. The old direct write could truncate the live file and still
-//   return success when the final close failed. Single-writer contract.
+//ai: GX-I116 K3 / GX-I274 — serialize/validate/no-op then hand the complete
+//   bytes to the platform atomic writer (private sibling temp, write/flush/
+//   close checks, durable option, POSIX rename/Windows MoveFileEx). A failed
+//   write or replacement leaves the previous valid destination untouched.
 int json_object_to_file_ext(const char *filename, struct json_object *obj, int flags) {
     if (!filename || !json_numeric_tree_finite(obj)) return -1;
     const char *str = json_object_to_json_string_ext(obj, flags);
     if (!str) return -1;
     size_t len = strlen(str);
+    if (len > (size_t)GX_JSON_MAX_FILE_BYTES) return -1;
     if (json_file_equals(filename, str, len)) return 0;
-    size_t nameLen = strlen(filename);
-    char *temp = (char *)malloc(nameLen + 5);
-    if (!temp) return -1;
-    memcpy(temp, filename, nameLen);
-    memcpy(temp + nameLen, ".tmp", 5);
-    FILE *f = fopen(temp, "wb");
-    if (!f) {
-        free(temp);
-        return -1;
-    }
-    size_t written = fwrite(str, 1, len, f);
-    int flushStatus = fflush(f);
-    int closeStatus = fclose(f);
-    if (written != len || flushStatus != 0 || closeStatus != 0) {
-        remove(temp);
-        free(temp);
-        return -1;
-    }
-#ifdef _WIN32
-    //ai: rename-over-existing is not portable on Windows; the fully written
-    //    temp file still protects the old content until this point.
-    remove(filename);
-#endif
-    if (rename(temp, filename) != 0) {
-        remove(temp);
-        free(temp);
-        return -1;
-    }
-    free(temp);
-    return 0;
+    return gX_Platform_WriteFileAtomic((const gX_I8 *)filename, str,
+        (gX_U64)len, 1) == 0 ? 0 : -1;
 }

@@ -896,6 +896,11 @@ module-exports:
 module-policy-check: all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/module_policy_check.py --runtime
 
+# [ai: idea=GX-I274] display-free atomic-write failure-injection probes.
+.PHONY: persistence-failure-check
+persistence-failure-check: all
+	python3 scripts/persistence_failure_check.py
+
 #opencode: v0.1.36 — reflection fidelity gates (Phase C). Requires a live
 #   GPU display (DISPLAY=:1); admitted by `make check` and the full gate tier.
 reflect-check: all

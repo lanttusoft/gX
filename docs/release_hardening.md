@@ -117,6 +117,30 @@ the extracted tree. `git archive` writes zeroed gzip mtimes, so the bytes are
 stable across runs; the gate also rejects `.git` metadata and build trees in
 the member list.
 
+## Transactional persistence
+
+<!-- [ai: idea=GX-I274] atomic writes preserve the previous valid file. -->
+Writes that replace user state share `gX_Platform_WriteFileAtomic` /
+`gX_Platform_ReplaceFile` (`src/common/platform.c`). The writer creates a
+unique same-directory temp with `O_EXCL` (`_O_CREAT | _O_EXCL` on Windows),
+checks every write/flush/close result, optionally flushes storage with
+`fsync`/`_commit`, then swaps it into place with `rename` or
+`MoveFileExA(..., MOVEFILE_REPLACE_EXISTING)`. Injection or I/O failure after
+the temp exists removes it and leaves the previous destination untouched.
+`json_object_to_file_ext` validates the finite tree and the 16 MiB bound,
+keeps identical saves as a no-op and delegates to this helper; console save
+slots and GFX editor cookie replacement use the same path.
+
+`make persistence-failure-check` compiles and runs the display-free harness in
+`scripts/persistence_failure_check.py`: `open`/`write`/`flush`/`close`/
+`replace` injection via the Debug-only `GX_T_PERSIST_FAIL` hook (compiled out
+under `GX_LEAN_RELEASE`), durable vs non-durable writes, empty writes, old
+content preservation, temp cleanup and concurrent writer last-complete-wins.
+The helper does not fsync the parent directory, so power-loss durability of
+the directory entry itself is not claimed; concurrent writers may race on
+last-writer-wins ownership, and callers still own single-writer semantics
+where required.
+
 ## Limitations
 
 - Reproducibility is claimed for the Linux Release build with a fixed

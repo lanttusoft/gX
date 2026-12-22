@@ -2115,6 +2115,33 @@ static gX_I32 gX_Tests_JSON(gX_I0) {
         }
     }
 
+    // 10. injected replacement failure preserves the previous valid file
+    {
+        struct json_object *next = json_object_new_object();
+        json_object_object_add(next, "name", json_object_new_string("updated"));
+        int flags = JSON_C_TO_STRING_SPACED | JSON_C_TO_STRING_PRETTY;
+        setenv("GX_T_PERSIST_FAIL", "replace", 1);
+        if (json_object_to_file_ext(path, next, flags) == 0) {
+            gX_TraceLog(gX_LOG_INFO, "JSON test 10: injected replace accepted");
+            errors++;
+        }
+        unsetenv("GX_T_PERSIST_FAIL");
+        json_object_put(next);
+        root = json_object_from_file(path);
+        if (!root) {
+            gX_TraceLog(gX_LOG_INFO, "JSON test 10: previous save lost");
+            errors++;
+        } else {
+            struct json_object *n = json_object_object_get(root, "name");
+            if (!n || strcmp(json_object_get_string(n), "gX") != 0) {
+                gX_TraceLog(gX_LOG_INFO,
+                    "JSON test 10: failed replace changed live file");
+                errors++;
+            }
+            json_object_put(root);
+        }
+    }
+
     remove(path);
     if (errors == 0) gX_TraceLog(gX_LOG_INFO, "GX_TESTS: JSON round-trip done — 0 errors");
     return errors;

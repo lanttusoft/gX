@@ -7442,7 +7442,8 @@ static gX_I1 gfx_cookie_replace_atomic(const gX_I8 *destination,
         && fflush(tempFile) == 0) written = 1;
     if (fclose(tempFile) != 0) written = 0;
     free(bytes);
-    if (!written || rename(tempPath, (const char *)destination) != 0) {
+    if (!written || gX_Platform_ReplaceFile((const gX_I8 *)tempPath,
+            destination) != 0) {
         remove(tempPath);
         return 0;
     }

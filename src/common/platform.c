@@ -31,11 +31,36 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "platform.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #if defined(_WIN32)
+#include <io.h>
+#include <process.h>
 #include <sys/stat.h>
+#include <windows.h>
+#define gX_Platform_Open _open
+#define gX_Platform_Close _close
+#define gX_Platform_FdOpen _fdopen
+#define gX_Platform_Fileno _fileno
+#define gX_Platform_Sync _commit
+#define gX_Platform_GetPid() ((long)_getpid())
+#define GX_TEMP_OPEN_FLAGS (_O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY)
+#define GX_TEMP_OPEN_MODE (_S_IREAD | _S_IWRITE)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define gX_Platform_Open open
+#define gX_Platform_Close close
+#define gX_Platform_FdOpen fdopen
+#define gX_Platform_Fileno fileno
+#define gX_Platform_Sync fsync
+#define gX_Platform_GetPid() ((long)getpid())
+#define GX_TEMP_OPEN_FLAGS (O_WRONLY | O_CREAT | O_EXCL)
+#define GX_TEMP_OPEN_MODE 0666
 #endif
 
 //ai: GX-I189 — shared monotonic clock and checked env/number parsing.
@@ -100,4 +125,115 @@ gX_I32 gX_Platform_RealPath(const gX_I8 *path, gX_I8 *out, gX_U32 size)
     }
     free(resolved);
     return result;
+}
+
+// [ai: idea=GX-I274] debug-only persistence failure injection stages:
+// open/write/flush/close/replace. Release builds compile the hook out.
+static gX_I1 gX_Platform_PersistFail(const gX_I8 *stage)
+{
+#if defined(GX_LEAN_RELEASE)
+    (void)stage;
+    return 0;
+#else
+    const gX_I8 *hook = (const gX_I8 *)getenv("GX_T_PERSIST_FAIL");
+    return (hook && strcmp((const char *)hook, (const char *)stage) == 0)
+        ? 1 : 0;
+#endif
+}
+
+gX_I32 gX_Platform_ReplaceFile(const gX_I8 *source,
+    const gX_I8 *destination)
+{
+    if (!source || !source[0] || !destination || !destination[0]) return -1;
+#if defined(_WIN32)
+    if (MoveFileExA((const char *)source, (const char *)destination,
+            MOVEFILE_REPLACE_EXISTING) == 0) return -1;
+#else
+    if (rename((const char *)source, (const char *)destination) != 0)
+        return -1;
+#endif
+    return 0;
+}
+
+static gX_I32 gX_Platform_OpenPrivateTemp(const gX_I8 *path,
+    gX_I8 **tempOut, gX_I32 *fdOut)
+{
+    size_t length = strlen((const char *)path);
+    size_t capacity = length + 64;
+    gX_I8 *temp = (gX_I8 *)malloc(capacity);
+    if (!temp) return -1;
+    gX_U64 stamp = gX_Platform_MonotonicNs();
+    for (gX_U32 attempt = 0; attempt < 64; attempt++) {
+        int result = snprintf((char *)temp, capacity,
+            "%s.gxtmp.%ld.%llu.%u", (const char *)path,
+            gX_Platform_GetPid(), (unsigned long long)stamp,
+            (unsigned int)attempt);
+        if (result <= 0 || (size_t)result >= capacity) break;
+        gX_I32 fd = gX_Platform_Open((const char *)temp,
+            GX_TEMP_OPEN_FLAGS, GX_TEMP_OPEN_MODE);
+        if (fd >= 0) {
+            *tempOut = temp;
+            *fdOut = fd;
+            return 0;
+        }
+        if (errno != EEXIST) break;
+    }
+    free(temp);
+    return -1;
+}
+
+gX_I32 gX_Platform_WriteFileAtomic(const gX_I8 *path, const void *data,
+    gX_U64 size, gX_I1 durable)
+{
+    if (!path || !path[0] || (!data && size > 0)) return -1;
+    if (size > (gX_U64)(size_t)-1) return -1;
+    gX_I8 *temp = NULL;
+    gX_I32 fd = -1;
+    if (gX_Platform_OpenPrivateTemp(path, &temp, &fd) != 0) return -1;
+    if (gX_Platform_PersistFail("open")) {
+        gX_Platform_Close(fd);
+        remove((const char *)temp);
+        free(temp);
+        return -1;
+    }
+    FILE *file = gX_Platform_FdOpen(fd, "wb");
+    if (!file) {
+        gX_Platform_Close(fd);
+        remove((const char *)temp);
+        free(temp);
+        return -1;
+    }
+    size_t total = (size_t)size;
+    size_t offset = 0;
+    gX_I1 failed = gX_Platform_PersistFail("write");
+    while (!failed && offset < total) {
+        size_t chunk = total - offset;
+        if (chunk > 1024u * 1024u) chunk = 1024u * 1024u;
+        size_t wrote = fwrite((const gX_U8 *)data + offset, 1, chunk, file);
+        if (wrote == 0) failed = 1;
+        else offset += wrote;
+    }
+    if (!failed && gX_Platform_PersistFail("flush")) failed = 1;
+    if (!failed && fflush(file) != 0) failed = 1;
+    if (!failed && durable
+        && gX_Platform_Sync(gX_Platform_Fileno(file)) != 0) failed = 1;
+    if (gX_Platform_PersistFail("close")) failed = 1;
+    if (fclose(file) != 0) failed = 1;
+    if (failed) {
+        remove((const char *)temp);
+        free(temp);
+        return -1;
+    }
+    if (gX_Platform_PersistFail("replace")) {
+        remove((const char *)temp);
+        free(temp);
+        return -1;
+    }
+    if (gX_Platform_ReplaceFile(temp, path) != 0) {
+        remove((const char *)temp);
+        free(temp);
+        return -1;
+    }
+    free(temp);
+    return 0;
 }

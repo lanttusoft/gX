@@ -214,23 +214,10 @@ static gX_I32 console_state_save(gX_I32 slot) {
             json_object_new_double((gX_F64)camera.camera3D.fovy));
         json_object_object_add(root, "camera3d", camera3d);
     }
-    //ai: write a sibling temp then replace the slot; a crash or full disk
-    //   leaves the previous save intact.
-    gX_I8 tempPath[520];
-    gX_I32 written = snprintf((char *)tempPath, sizeof(tempPath), "%s.tmp",
-        (const char *)path);
-    gX_I32 result = -1;
-    if (written > 0 && written < (gX_I32)sizeof(tempPath)) {
-        result = json_object_to_file_ext((const char *)tempPath, root,
-            JSON_C_TO_STRING_PRETTY_TAB);
-        if (result == 0 && rename((const char *)tempPath,
-                (const char *)path) != 0) {
-            remove((const char *)path);
-            if (rename((const char *)tempPath, (const char *)path) != 0)
-                result = -1;
-        }
-        if (result != 0) remove((const char *)tempPath);
-    }
+    //ai: GX-I274 — json_object_to_file_ext stages a private sibling temp,
+    //   flushes and replaces atomically while preserving the previous slot.
+    gX_I32 result = json_object_to_file_ext((const char *)path, root,
+        JSON_C_TO_STRING_PRETTY_TAB);
     json_object_put(root);
     if (result != 0) {
         gX_TraceLog(gX_LOG_ERROR, "CONSOLE_STATE: save failed %s",
