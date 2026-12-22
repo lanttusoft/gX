@@ -38,7 +38,7 @@ extern "C" {
 //[ai: idea=GX-I269] SSR state and helpers live here; there is no ssr.c.
 //    The principal draw is gX_RendererGFX_Draw_SSR in draw.c (draw.h),
 //    dispatched by Pass_Run_Ssr in gfx_pipeline.c; fragment shader:
-//    resources/shader/gfx_ssr.frag.
+//    resources/shader/gfx_ssr.frag
 //opencode: screen-space reflections — ray-marched reflection from depth buffer.
 //   Self-contained sub-struct with RTs, shaders, uniform locations, and tuning.
 typedef struct gX_RendererGFX_SSR {
