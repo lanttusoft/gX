@@ -68,6 +68,16 @@ status = "experimental"
 owner = "tooling"
 ideas = ["GX-I270"]
 
+[tool.code-lookup]
+path = "scripts/code_lookup.py"
+purpose = "Search gate/script/target aliases, hooks, fixtures and qualified source paths"
+kind = "analysis"
+gate = ""
+docs = ["docs/code_lookup_index.md", "docs/hook_inventory.md"]
+status = "experimental"
+owner = "tooling"
+ideas = ["GX-I269"]
+
 [tool.gate-manifest]
 path = "scripts/gates.py"
 purpose = "List, plan, run and explain gates from gates.toml"

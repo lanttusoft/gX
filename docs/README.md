@@ -63,6 +63,10 @@ Start here:
 - [Change-impact index](change_impact_index.md) — generated advisory pilot for
   producer/generated-output links, focused tests, gates/capabilities/profiles
   and paired updates (`change-impact-check`; gates stay authoritative).
+- [Code lookup index](code_lookup_index.md) — generated searchable alias map
+  for gates/scripts/Make targets/tools/plans, fixture locations/purposes and
+  duplicate source basenames; [diagnostic hook inventory](hook_inventory.md)
+  lists literal hook sources/script/docs references with advisory classes.
 - [Scripts index](../scripts/README.md) — stable entry points and the future
   `src/`-mirrored layout for the flat script tree.
 - [Publish readiness](publish_readiness.md) — the release operations contract:

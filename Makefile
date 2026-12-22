@@ -428,6 +428,15 @@ change-impact-check:
 	python3 -m unittest discover -s scripts -p test_change_impact.py
 	python3 scripts/change_impact.py --check
 
+# [ai: idea=GX-I269] report-only code/alias/hook lookup (no build/gates/files).
+code-lookup:
+	@python3 scripts/code_lookup.py $(if $(LOOKUP_GATE),--gate "$(LOOKUP_GATE)",) $(if $(LOOKUP_HOOK),--hook "$(LOOKUP_HOOK)",) $(if $(LOOKUP_PATH),--path "$(LOOKUP_PATH)",) $(if $(LOOKUP_QUERY),--search "$(LOOKUP_QUERY)",) $(if $(filter 1,$(LOOKUP_JSON)),--json,)
+
+code-lookup-check:
+	@echo "== [gX CI] code lookup index =="
+	python3 -m unittest discover -s scripts -p test_code_lookup.py
+	python3 scripts/code_lookup.py --check
+
 check-fast: all
 	#ai: GX-I252 — fail closed on stale shader inventory before the fast lane.
 	python3 scripts/gen_shader_inventory.py --check

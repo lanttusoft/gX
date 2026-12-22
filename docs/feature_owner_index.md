@@ -95,6 +95,9 @@ source-level `scripts/symbol_census.py`.
 - [`tools.md`](tools.md) — generated script/engine-tool registry.
 - [`change_impact_index.md`](change_impact_index.md) — generated advisory
   change-impact/pilot paired-update index.
+- [`code_lookup_index.md`](code_lookup_index.md) — generated gate/script/Make
+  alias, fixture and duplicate-source-basename lookup; [`hook_inventory.md`](hook_inventory.md)
+  lists literal hook references with advisory classes.
 - [`gfx_shader_inventory.md`](gfx_shader_inventory.md) — generated shader
   classification and references.
 - [`gfx_feature_editor_map.md`](gfx_feature_editor_map.md) — renderer feature

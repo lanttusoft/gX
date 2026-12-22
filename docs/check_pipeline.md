@@ -69,6 +69,27 @@ changes selections. `gates.py plan` and `gates.toml` remain authoritative.
 check; the generated change-impact-index document is
 [`docs/change_impact_index.md`](change_impact_index.md).
 
+<!-- [ai: idea=GX-I269] searchable code lookup index: aliases, hooks, fixtures. -->
+## Code lookup index (advisory)
+
+```bash
+make code-lookup LOOKUP_QUERY=bloom
+make code-lookup LOOKUP_HOOK=GX_T_SSR_MARCH_TRACE LOOKUP_JSON=1
+python3 scripts/code_lookup.py --gate gfx-preset-external
+python3 scripts/code_lookup.py --path schema.c
+make code-lookup-check
+```
+
+`scripts/code_lookup.py` joins `gates.toml`, `plans.toml`, `tools.toml` and
+Makefile targets into a searchable alias table (`docs/code_lookup_index.md`),
+including non-lane aggregate targets, checked-in fixture locations/purposes,
+duplicate source basenames and literal diagnostic-hook references/classes
+(`docs/hook_inventory.md`). Hook classes are heuristic labels, not supported
+setting contracts; `gates.toml`, `plans.toml` and execution evidence remain
+authoritative. `code-lookup` and `code-lookup-check` are report-only:
+`--write` regenerates only the two generated docs, and the display-free tests
+are registered in the CPU test manifest.
+
 ## Result states
 
 | State | Meaning |

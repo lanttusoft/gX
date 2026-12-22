@@ -28,6 +28,9 @@ ever reorganized:
 - `change_impact.py` — advisory change-impact lookup from `change_impact.toml`
   (producer/generated output, focused tests, gates/capabilities/profiles and
   paired updates; report-only, `make change-impact`).
+- `code_lookup.py` — searchable gate/script/Make-target/tool/plan alias map,
+  literal hook references, fixture index and duplicate source basenames
+  (generated `docs/code_lookup_index.md` and `docs/hook_inventory.md`).
 - `unit_result.py` — strict native `--test-only` real-suite validator
   (rejects the Release stub; used by Make recipes and evidence wrappers).
 - `api_definition_check.py` — declared-vs-defined public API baseline across

@@ -40,6 +40,10 @@ remain authoritative, and ask/review when a change needs human judgment.
   (or `BASE=origin/main`) prints advisory producer/generated-output,
   focused-test, gate/capability/profile and paired-update metadata from
   `change_impact.toml`; it never runs commands or replaces the gate planner.
+- **Find aliases, hooks and fixtures:** `make code-lookup LOOKUP_QUERY=bloom`
+  (or `LOOKUP_HOOK=GX_T_SSR_MARCH_TRACE`, `LOOKUP_PATH=schema.c`) searches the
+  generated gate/script/Make-target/tool/plan, hook and fixture indexes; it is
+  report-only and `gates.toml`/`plans.toml` stay authoritative.
 - `make check-changed` runs the full `check-cpu` lane before planning and is
   developer-only partial evidence; use `plan-changed` before paying that cost.
 - **Verification ladder:** plan/preview → `./build.sh` +
