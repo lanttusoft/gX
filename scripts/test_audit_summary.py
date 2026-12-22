@@ -233,7 +233,8 @@ class RetryPolicyTests(unittest.TestCase):
         command = [sys.executable,
                    str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
                    "--manifest", str(manifest), "--only", "flaky",
-                   "--jobs", "2", "--json", str(report)]
+                   "--jobs", "2", "--json", str(report),
+                   "--receipt", str(root / "receipt.json")]
         if not cache:
             command.append("--no-cache")
         result = subprocess.run(
@@ -242,6 +243,9 @@ class RetryPolicyTests(unittest.TestCase):
         attempts = int(counter.read_text())
         self.last_root = root
         data = json.loads(report.read_text()) if report.is_file() else {}
+        path = root / "receipt.json"
+        self.last_receipt = (json.loads(path.read_text())
+                             if path.is_file() else {})
         self.assertEqual(
             list((root / "scratch").glob("gx_gate_*")), [],
             result.stdout)
@@ -255,6 +259,7 @@ class RetryPolicyTests(unittest.TestCase):
         self.assertIn("FAIL", record["first_verdict"])
         self.assertIn("first_seconds", record)
         self.assertIn("sequential retry", record["verdict"])
+        self.assertTrue(gate_receipt.verify_strict(self.last_receipt))
 
     def test_two_failures_do_not_get_a_third_attempt(self):
         result, attempts, record = self.run_summary(2)
@@ -592,6 +597,7 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(receipt["counts"]["passed"], 1)
         self.assertEqual(receipt["outcome"], "PASS")
         self.assertTrue(receipt["completed"])
+        self.assertTrue(gate_receipt.verify_strict(receipt))
         self.assertEqual(len(receipt["manifest"]["sha256"]), 64)
         self.assertEqual(len(receipt["binary"]["sha256"]), 64)
         self.assertEqual(summary.get("receipt"), receipt)

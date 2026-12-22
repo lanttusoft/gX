@@ -294,8 +294,8 @@ def load_receipts(paths, manifest_sha256, provenance):
         commit = provenance.get("commit")
         if commit and data["git"].get("head") != commit:
             raise ValueError(f"receipt commit mismatch: {path}")
-        if provenance.get("clean_tree") and data["git"].get("tracked_dirty"):
-            raise ValueError(f"receipt came from a dirty tree: {path}")
+        if provenance.get("clean_tree") and data["git"].get("tracked_dirty") is not False:
+            raise ValueError(f"receipt came from a dirty or unrecorded tree: {path}")
         for gate in data["gates"]:
             name = gate["gate"]
             status = _status(gate["status"])
@@ -359,11 +359,14 @@ def apply_receipt_requirement(record, receipts, plan_name, canonical=None,
             policy = plan
     covering = []
     failed = []
+    invalid = []
     if canonical is None or policy is None:
         record["missing"].append(f"receipt-plan:{plan_name}")
     else:
         for receipt in receipts:
             request = receipt.get("request") or {}
+            receipt_context = receipt.get("context")
+            request_context = request.get("context")
             if request.get("plan") != plan_name:
                 continue
             if list(receipt.get("plan", {}).get("gate_ids", [])) != list(canonical):
@@ -371,16 +374,24 @@ def apply_receipt_requirement(record, receipts, plan_name, canonical=None,
             if (request.get("mode") != "plan"
                     or request.get("strict") is not True
                     or request.get("cache") is not False
-                    or (request.get("context") or receipt.get("context"))
-                        != policy.get("context")
+                    or receipt_context != policy.get("context")
+                    or (request_context is not None
+                        and request_context != receipt_context)
                     or request.get("only") or request.get("exclude")):
                 continue
             if receipt.get("outcome") != "PASS":
                 failed.append(receipt)
                 continue
+            try:
+                gate_receipt.verify_strict(receipt)
+            except ValueError:
+                invalid.append(receipt)
+                continue
             covering.append(receipt)
         if not covering:
-            if failed:
+            if invalid:
+                record["failures"].append(f"receipt-result:{plan_name}")
+            elif failed:
                 record["failures"].append(f"receipt-plan:{plan_name}")
             else:
                 record["missing"].append(f"receipt-plan:{plan_name}")
@@ -522,7 +533,7 @@ def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance,
             missing.append(name)
     for name in resolved["provenance"]:
         if name == "clean_tree":
-            if not provenance.get("clean_tree"):
+            if provenance.get("clean_tree") is not True:
                 missing.append("clean_tree")
         elif name == "environment":
             if not provenance.get("environment"):
@@ -572,7 +583,7 @@ def evaluate(resolved, gates, audit_statuses, evidence_statuses, provenance,
             failures.append(f"evidence-commit:{name}")
         if binding["tree_hash"] != provenance.get("tree_hash"):
             failures.append(f"evidence-tree:{name}")
-        if binding["tracked_dirty"] and provenance.get("clean_tree"):
+        if binding["tracked_dirty"] and provenance.get("clean_tree") is True:
             failures.append(f"evidence-dirty:{name}")
         if binding["binary_sha256"] != provenance.get("binary_hash"):
             failures.append(f"evidence-binary:{name}")
@@ -600,7 +611,7 @@ def certificate(resolved, gates, provenance, audit_statuses, evidence_statuses,
         "tree_hash": provenance["tree_hash"],
         "binary": provenance["binary"],
         "binary_hash": provenance["binary_hash"],
-        "clean_tree": bool(provenance["clean_tree"]),
+        "clean_tree": provenance["clean_tree"] is True,
         "environment": provenance["environment"],
         "requirements": {
             "provenance": resolved["provenance"],

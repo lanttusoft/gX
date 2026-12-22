@@ -35,7 +35,13 @@ feedback summary; both stay private.
 `--commit` must match the checked-out HEAD and `--tree-hash` must belong to the
 commit. A platinum receipt must be the canonical, strict, uncached `release`
 plan expansion for the `release` context; partial, cached, relabelled or pooled
-receipts do not satisfy it.
+receipts do not satisfy it. Strict receipt acceptance validates exact boolean
+flags and finite durations, unique plan-ordered gate IDs, zero cached
+rows/count and dispatcher provenance with no cache key, integer return code 0,
+`timed_out = false`, and complete retry provenance (positive budget, first
+verdict, bounded first duration and recognized retry kind); receipt context
+must match policy and any request context must agree. A clean-tree requirement
+also fails closed when `tracked_dirty` is missing or null.
 
 ## The ladder
 

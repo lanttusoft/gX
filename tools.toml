@@ -20,13 +20,13 @@ ideas = []
 
 [tool.certify]
 path = "scripts/certify.py"
-purpose = "Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts"
+purpose = "Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts with strict receipt/evidence checks"
 kind = "evidence"
 gate = "certify-check"
 docs = ["docs/certification.md"]
 status = "experimental"
 owner = "tooling"
-ideas = ["GX-I071"]
+ideas = ["GX-I071", "GX-I277"]
 
 [tool.dogfood]
 path = "scripts/dogfood.py"

@@ -311,7 +311,10 @@ class ReceiptBindingTests(unittest.TestCase):
         binary.write_bytes(b"binary")
         gates = [
             {"gate": f"gate{index}", "ok": status == "PASS", "status": status,
-             "seconds": 0.1, "verdict": status}
+             "seconds": 0.1, "verdict": status,
+             "timeout": 10.0, "timed_out": False, "retry_budget": 1,
+             "returncode": 0 if status == "PASS" else 1,
+             "provenance_source": "dispatcher"}
             for index, status in enumerate(statuses)
         ]
         started = datetime.datetime(2026, 12, 9, 12, 0, 0,
@@ -380,10 +383,37 @@ class ReceiptBindingTests(unittest.TestCase):
             certify.load_receipts(
                 [path], certify.sha256_file(manifest), provenance)
 
+    def test_missing_dirty_state_is_rejected_for_clean_tree(self):
+        path, _, manifest, provenance = self.make_receipt()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["git"]["tracked_dirty"] = None
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "dirty"):
+            certify.load_receipts(
+                [path], certify.sha256_file(manifest), provenance)
+        data["git"].pop("tracked_dirty", None)
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "dirty"):
+            certify.load_receipts(
+                [path], certify.sha256_file(manifest), provenance)
+
     def test_summary_conflict_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "conflict"):
             certify.merge_receipt_statuses(
                 {"gate0": "FAIL"}, {"gate0": "PASS"})
+
+    def apply_record(self, data, plan_name="release", canonical=None,
+                     policy_context="release"):
+        record = {
+            "gate_results": [{"name": "gate0", "status": "PASS"}],
+            "missing": [], "failures": [], "verdict": "CERTIFIED",
+        }
+        certify.apply_receipt_requirement(
+            record, [data], plan_name,
+            canonical=["gate0"] if canonical is None else canonical,
+            policy={"context": policy_context, "strict": True,
+                    "cache": False})
+        return record
 
     def test_receipt_plan_must_cover_every_gate(self):
         _, data, _, _ = self.make_receipt()
@@ -440,6 +470,40 @@ class ReceiptBindingTests(unittest.TestCase):
             record, [data], "release", canonical=["gate0"],
             policy={"context": "release", "strict": True, "cache": False})
         self.assertIn("receipt-plan:release", record["missing"])
+
+    def test_receipt_plan_rejects_cached_gate_row(self):
+        _, data, _, _ = self.make_receipt()
+        data["gates"][0]["cached"] = True
+        data["counts"]["cached"] = 1
+        record = self.apply_record(data)
+        self.assertIn("receipt-result:release", record["failures"])
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+
+    def test_receipt_plan_rejects_cache_provenance_without_flag(self):
+        _, data, _, _ = self.make_receipt()
+        data["gates"][0]["provenance_source"] = "cache"
+        record = self.apply_record(data)
+        self.assertIn("receipt-result:release", record["failures"])
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+
+    def test_receipt_plan_rejects_nonzero_returncode_and_timeout(self):
+        for field, value in (("returncode", 1), ("timed_out", True)):
+            _, data, _, _ = self.make_receipt()
+            data["gates"][0][field] = value
+            record = self.apply_record(data)
+            self.assertIn("receipt-result:release", record["failures"])
+            self.assertEqual(record["verdict"], "NOT CERTIFIED")
+
+    def test_receipt_plan_rejects_conflicting_request_context(self):
+        _, data, _, _ = self.make_receipt()
+        data["request"]["context"] = "local"
+        record = self.apply_record(data)
+        self.assertIn("receipt-plan:release", record["missing"])
+        self.assertEqual(record["verdict"], "NOT CERTIFIED")
+        _, data, _, _ = self.make_receipt()
+        data["request"]["context"] = "release"
+        record = self.apply_record(data)
+        self.assertEqual(record["verdict"], "CERTIFIED")
 
     def test_receipt_plan_rejects_wrong_context(self):
         _, data, _, _ = self.make_receipt()

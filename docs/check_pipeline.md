@@ -206,12 +206,27 @@ receipt binds:
 
 The summary JSON embeds the same receipt. Verify a standalone receipt with
 `make receipt-check` (or
-`python3 scripts/gate_receipt.py build/receipts/check-gpu.json`). A certificate
-can consume receipts with `certify.py --receipt PATH`; it rejects a receipt
-from another manifest, binary, commit or dirty tree, and rejects summary/receipt
-status conflicts. `--require-receipt-plan NAME` requires that named plan to
-cover every class gate. `platinum` requires the `release` plan receipt, so
-`ONLY`/`SKIP`/cache runs still cannot satisfy that token.
+`python3 scripts/gate_receipt.py build/receipts/check-gpu.json`; add `--strict`
+for canonical uncached dispatcher PASS evidence). A certificate can consume
+receipts with `certify.py --receipt PATH`; it rejects a receipt from another
+manifest, binary, commit or dirty tree, rejects summary/receipt status
+conflicts, and requires a recorded clean tree (`tracked_dirty is False`) when
+clean provenance is required; missing or null dirty state fails closed.
+`--require-receipt-plan NAME` requires that named plan to cover every class
+gate. `platinum` requires the `release` plan receipt, so `ONLY`/`SKIP`/cache
+runs still cannot satisfy that token.
+
+Strict plan receipts consumed by certificates must also pass
+`gate_receipt.verify_strict`: gate IDs are nonempty, unique and ordered like
+the plan; flags (`ok`, `cached`, `retried`, `timed_out`) are exact booleans
+and durations are finite and nonnegative; every gate row is a `PASS` with
+`provenance_source = "dispatcher"`, integer `returncode = 0`,
+`timed_out = false`, no cache row/count/cache key; and any recorded retry has
+a positive `retry_budget`, nonempty first verdict, finite first duration
+bounded by the total gate duration and a recognized retry kind. The receipt
+context must match the plan policy, and a supplied request context must agree
+with it. Generic `gate_receipt.py` verification remains available for
+diagnostic/failed/developer receipts and cached developer runs.
 
 ## Inventory
 

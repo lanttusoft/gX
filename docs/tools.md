@@ -9,7 +9,7 @@ and inputs stay in `gates.toml`.
 |---|---|---|---|---|---|---|---|---|
 | `audit-summary` | runner | Run the curated gate set and report one pass/skip/block table | `scripts/audit_summary.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
 | `balanced-reflection` | gate | Check opt-in balanced reflection mixing against the legacy default | `scripts/balanced_reflection_check.py` | - | ad-hoc | renderer | [reflection_pack.md](reflection_pack.md) | GX-I169 |
-| `certify` | evidence | Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts | `scripts/certify.py` | certify-check | experimental | tooling | [certification.md](certification.md) | GX-I071 |
+| `certify` | evidence | Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts with strict receipt/evidence checks | `scripts/certify.py` | certify-check | experimental | tooling | [certification.md](certification.md) | GX-I071, GX-I277 |
 | `change-impact` | analysis | Validate change_impact.toml and advise paired updates for changed paths | `scripts/change_impact.py` | - | experimental | tooling | [change_impact_index.md](change_impact_index.md), [check_pipeline.md](check_pipeline.md) | GX-I270 |
 | `code-lookup` | analysis | Search gate/script/target aliases, hooks, fixtures and qualified source paths | `scripts/code_lookup.py` | - | experimental | tooling | [code_lookup_index.md](code_lookup_index.md), [hook_inventory.md](hook_inventory.md) | GX-I269 |
 | `comment-audit` | gate | Parse comment attribution tags, classify unmarked/body comments and gate private material | `scripts/comment_audit.py` | comment-audit | experimental | tooling | [comment_attribution.md](comment_attribution.md) | GX-I121 |
