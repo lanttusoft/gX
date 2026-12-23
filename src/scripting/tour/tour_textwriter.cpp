@@ -145,7 +145,13 @@ static gX_I32 TourTextWriter_WordToUtf8(const gX_TextWriter_ProcessedLine *out,
 }
 
 static gX_Font TourTextWriter_WordFont(gX_RendererTextWriter *tw, const gX_TextWriter_Word *w) {
-    if (w->fontPath[0]) return TourTextWriter_FontForPath(w->fontPath);
+    if (w->fontPath[0]) {
+        //ai: GX-I291 — the configured custom font keeps its charset-aware
+        //   glyph set; only inline <font> overrides take the path cache.
+        if (!strcmp(w->fontPath, tw->parseState.fontPath))
+            return TourTextWriter_ActiveFont(tw);
+        return TourTextWriter_FontForPath(w->fontPath);
+    }
     return TourTextWriter_ActiveFont(tw);
 }
 

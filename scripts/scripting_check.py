@@ -1050,6 +1050,82 @@ def probe_opx_bell_demo(workdir, failures):
           f"exit {play.returncode}", failures)
 
 
+def probe_ident_demo(workdir, failures):
+    #ai: GX-I291 — non-GFX broadcast ident demo. The self-test exercises the
+    #   Background look + texture, TextWriter custom font/charset paths,
+    #   Overlay paint list, all three audio engines and a screenshot capture;
+    #   the second run is the interactive boot smoke.
+    presetPath = workdir / "ident_broadcast_bg.json"
+    shotDir = workdir / "ident_shots"
+    shotDir.mkdir()
+    seed = workdir / "ident_selftest_seed.as"
+    seed.write_text(
+        "void main()\n"
+        "{\n"
+        "    ScriptSetInt(\"ident_selftest\", 1);\n"
+        "    ScriptSetInt(\"ident_capture\", 1);\n"
+        "    ScriptSetString(\"ident_preset_path\", \"%s\");\n"
+        "    Quit(0);\n"
+        "}\n" % presetPath)
+    statePath = workdir / "ident_state.json"
+    env = clean_env(GX_FRAMES="600", GX_SCRIPT_STATE=str(statePath),
+                    GX_SCREENSHOT_DIR=str(shotDir))
+    first = subprocess.run([str(BIN), "--script", str(seed)], cwd=str(ROOT),
+                           env=env, capture_output=True, text=True, timeout=TIMEOUT)
+    demo = subprocess.run(
+        [str(BIN), "--script", "resources/script/demo/ident_broadcast.as"],
+        cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=TIMEOUT)
+    log = audit.strip_ansi(demo.stdout + demo.stderr)
+    markers = [
+        "ident demo: default font loaded",
+        "ident demo: text measure",
+        "ident demo: tagged text measure",
+        "ident demo: testcard texture ready",
+        "ident demo: background look",
+        "ident demo: missing font rejected",
+        "ident demo: charset font loaded",
+        "ident demo: charset font measure",
+        "ident demo: tagged draws queued",
+        "ident demo: overlay queued",
+        "ident demo: card select",
+        "ident demo: card look applied",
+        "ident demo: opx bell patch",
+        "ident demo: pad cue",
+        "ident demo: opx cue",
+        "ident demo: synth cue",
+        "ident demo: opx muted by default",
+        "ident demo: pad muted by default",
+        "ident demo: synth muted by default",
+        "ident demo: sound toggle",
+        "ident demo: sound mute restored",
+        "ident demo: backdrop cycle",
+        "ident demo: preset scale restored",
+        "ident demo: preset mode restored",
+        "ident demo: capture requested",
+        "ident demo: selftest ok",
+    ]
+    missing = [m for m in markers if m not in log]
+    shots = sorted(shotDir.glob("*.png"))
+    check("ident demo: self-test (background/fonts/audio/capture)",
+          first.returncode == 0 and demo.returncode == 0
+          and not missing and presetPath.is_file()
+          and any(p.stat().st_size > 1000 for p in shots),
+          f"exit {demo.returncode}, missing={missing}, "
+          f"preset={presetPath.is_file()}, shots={len(shots)}", failures)
+
+    play = subprocess.run(
+        [str(BIN), "--script", "resources/script/demo/ident_broadcast.as"],
+        cwd=str(ROOT),
+        env=clean_env(GX_FRAMES="60",
+                      GX_SCRIPT_STATE=str(workdir / "ident_play_state.json")),
+        capture_output=True, text=True, timeout=TIMEOUT)
+    plog = audit.strip_ansi(play.stdout + play.stderr)
+    check("ident demo: interactive boot smoke (frames cap)",
+          play.returncode == 0 and "failed to add" not in plog
+          and "Build() failed" not in plog and "Script error" not in plog,
+          f"exit {play.returncode}", failures)
+
+
 def probe_camera_rail(workdir, failures):
     #opencode: the rail is shell-owned (module-side); this probe covers the
     #   script API persistence + the module-drawn editor open path. The guard
@@ -1175,9 +1251,10 @@ def probe_textwriter_apis(workdir, failures):
         "    AssertEqual(TextWriter_GetDrawCount(), 0, \"tw draws cleared\");\n"
         "    TextWriter_ResetFont();\n"
         "    AssertTrue(!TextWriter_HasFont(), \"tw font reset\");\n"
-        "    TextWriter_SetFontWithCharset(\"resources/font/EuropeanTeletext.ttf\", \"ABC漢字\");\n"
+        "    TextWriter_SetFontWithCharset(\"resources/font/EuropeanTeletext.ttf\", \"ABC漢字£\");\n"
         "    AssertTrue(TextWriter_HasFont(), \"tw charset font loaded\");\n"
         "    AssertTrue(TextWriter_MeasureText(\"ABC漢字\", 32.0f) > 0.0f, \"tw charset measure\");\n"
+        "    AssertFloat(TextWriter_MeasureTagged(\"<size v='32' />£\", 32.0f), TextWriter_MeasureText(\"£\", 32.0f), 0.001f, \"tw charset tagged width\");\n"
         "    TextWriter_ResetFont();\n"
         "    AssertTrue(!TextWriter_HasFont(), \"tw charset reset\");\n"
         "    TextWriter_SetFont(\"resources/font/definitely_missing.ttf\");\n"
@@ -1202,6 +1279,7 @@ def probe_textwriter_apis(workdir, failures):
           and "tw draws cleared" in log and "tw file unloaded" in log
           and "tw charset font loaded" in log
           and "tw charset measure" in log
+          and "tw charset tagged width" in log
           and "tw charset reset" in log
           and "tw missing font rejected" in log,
           f"exit {result.returncode}", failures)
@@ -1521,6 +1599,7 @@ def main():
         probe_synth_demo(workdir, failures)
         probe_opx_pad_demo(workdir, failures)
         probe_opx_bell_demo(workdir, failures)
+        probe_ident_demo(workdir, failures)
         probe_markup_bridge(workdir, failures)
 
     if failures:

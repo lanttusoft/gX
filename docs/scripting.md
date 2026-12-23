@@ -250,7 +250,9 @@ textwriter, overlay, raymarch, pp — the reel surface is complete.
   paths use the shared bounded CJK-aware font loader (ASCII, kana, built-in
   kanji, punctuation); `TextWriter_SetFontWithCharset(path, charset)` adds
   UTF-8 glyphs from `charset` for custom fonts without atlas-loading an
-  entire CJK face. Fonts stay external/user-supplied unless a license and
+  entire CJK face; the configured custom font keeps that charset-aware glyph
+  set for `DrawTagged`/`MeasureTagged`, while inline `<font>` overrides use
+  the per-word path cache. Fonts stay external/user-supplied unless a license and
   provenance entry permit bundling (for example a local FZKai copy); the
   shipped CC0 fonts remain the deterministic fallback. `MeasureText`/
   `MeasureTagged` return widths and `ClearDraws/GetDrawCount` manage the
@@ -269,6 +271,23 @@ textwriter, overlay, raymarch, pp — the reel surface is complete.
   text stays with `TextWriter_*`), `Overlay_Width/Height` return screen
   pixels, and `Overlay_Clear/Count` manage the list. This is the gX successor
   of gameX's demo paint list (`PaintClear/DrawRect/DrawText/SetColorRGB`).
+- The non-GFX broadcast ident demo: `resources/script/demo/ident_broadcast.as`
+  (run explicitly with `--script`; the flat boot scan leaves it inert) drives
+  `SCENE_RENDERER_BACKGROUND` with the project SMPTE testcard
+  (`resources/texture/misc/testcard.png`) through a dark duotone palette,
+  sinusoid warp and reactions, then layers TextWriter captions with Overlay
+  frame/audio-monitor/card-progress graphics and cues Synth/OPX/PAD on each
+  card. Keys: Space next card, 1-4 select, A auto cycle/hold, M sound mute,
+  F cycle fonts (bundled CC0 fonts + optional external font), B cycle backdrop
+  preset. Engines start muted. Its self-test (state `ident_selftest=1`,
+  optional `ident_preset_path`/`ident_capture=1` with `GX_SCREENSHOT_DIR`)
+  covers the texture, palette look, charset font load/measure path,
+  missing-font fallback, tagged/overlay queues, audio cues/mute toggle and
+  preset round trip. Optional external CJK font: seed
+  `ident_font_path`/`ident_font_charset` shell state keys with a user-supplied
+  font path (for example a local FZKai copy); no proprietary font is bundled
+  and the CC0 fonts stay the deterministic fallback. The gate runs the
+  self-test/capture and an interactive boot smoke.
 - Raymarch (`tour_raymarch.cpp`): the CPU raymarcher
   (`renderer.raymarch.data`; `--raymarch` scene) — terrain/water/fog/sun
   (gameX's `RmSet*` contract; byte colours 0..255), march parameters
@@ -373,8 +392,8 @@ behavior, the tour APIs (camera rail, gfx flags/settings, models/lights,
 audio, the background param surface incl. presets/transition, the synth
 surface incl. note/arp/sequencer/patch/preset, the textwriter file/reveal/
 font surface incl. tagged draws, the overlay paint list, raymarch params/
-objects/presets, postprocess chain/feedback/inject), and markup companion
-lazy-load.
+objects/presets, postprocess chain/feedback/inject), the ident demo
+self-test/capture + boot smoke, and markup companion lazy-load.
 
 ## Not in this slice
 
