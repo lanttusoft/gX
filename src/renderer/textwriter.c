@@ -762,10 +762,25 @@ gX_I32 gX_TextWriter_SelectChoice(gX_RendererTextWriter *writer, gX_U32 index) {
     return 0;
 }
 
+//ai: GX-I290 — shared CJK-aware font loading. The base set is bounded to
+//   ASCII, kana, the built-in kanji sample and punctuation; an optional UTF-8
+//   charset adds the exact extra glyphs a custom-font demo needs without
+//   blindly atlasing a whole CJK font.
+static gX_I1 gX_TextWriter_HasCodepoint(const gX_I32 *codepoints,
+                                        gX_I32 count, gX_I32 codepoint)
+{
+    for (gX_I32 i = 0; i < count; i++)
+    {
+        if (codepoints[i] == codepoint) return 1;
+    }
+    return 0;
+}
+
 //opencode: build a combined codepoint array from data strings for CJK font loading.
 //   Concatenates ASCII + kana + kanji + common punctuation into a single array.
 //   Caller must RL_FREE the result. Returns NULL on failure.
-static gX_I32 *gX_TextWriter_BuildCJKCodepoints(gX_I32 *outCount) {
+static gX_I32 *gX_TextWriter_BuildCJKCodepoints(const gX_I8 *charset,
+                                                 gX_I32 *outCount) {
     //opencode: collect all character source strings
     const gX_I8 *sources[] = {
         gX_Data_String_uppercase,
@@ -792,9 +807,20 @@ static gX_I32 *gX_TextWriter_BuildCJKCodepoints(gX_I32 *outCount) {
             if (cp > 0) total++;
         }
     }
-
-    //opencode: allocate and fill
-    gX_I32 *codepoints = (gX_I32 *)malloc((size_t)total * sizeof(gX_I32));
+    gX_I32 extraMax = 0;
+    if (charset && charset[0])
+    {
+        gX_U32 extraLen = (gX_U32)strlen(charset);
+        gX_U32 extraIndex = 0;
+        while (extraIndex < extraLen)
+        {
+            gX_I32 cp = gX_TextWriter_DecodeUTF8(charset, extraLen,
+                &extraIndex);
+            if (cp > 0) extraMax++;
+        }
+    }
+    gX_I32 capacity = total + extraMax;
+    gX_I32 *codepoints = (gX_I32 *)malloc((size_t)capacity * sizeof(gX_I32));
     if (!codepoints) { *outCount = 0; return NULL; }
     gX_I32 idx = 0;
     for (gX_U32 s = 0; s < numSources; s++) {
@@ -802,13 +828,45 @@ static gX_I32 *gX_TextWriter_BuildCJKCodepoints(gX_I32 *outCount) {
         if (!str) continue;
         gX_U32 ci = 0;
         gX_U32 len = (gX_U32)strlen(str);
-        while (ci < len && idx < total) {
+        while (ci < len && idx < capacity) {
             gX_I32 cp = gX_TextWriter_DecodeUTF8(str, len, &ci);
             if (cp > 0) codepoints[idx++] = cp;
         }
     }
+    if (charset && charset[0])
+    {
+        gX_U32 extraLen = (gX_U32)strlen(charset);
+        gX_U32 extraIndex = 0;
+        while (extraIndex < extraLen && idx <= capacity)
+        {
+            gX_I32 cp = gX_TextWriter_DecodeUTF8(charset, extraLen,
+                &extraIndex);
+            if (cp > 0 && !gX_TextWriter_HasCodepoint(codepoints, idx, cp)
+                    && idx < capacity)
+            {
+                codepoints[idx++] = cp;
+            }
+        }
+    }
     *outCount = idx;
     return codepoints;
+}
+
+gX_Font gX_TextWriter_LoadFont(const gX_I8 *path, const gX_I8 *charset)
+{
+    if (!path || !path[0]) return (gX_Font){0};
+    gX_I32 cpCount = 0;
+    gX_I32 *codepoints = gX_TextWriter_BuildCJKCodepoints(charset, &cpCount);
+    if (!codepoints || cpCount <= 0)
+    {
+        free(codepoints);
+        return gX_Font_Load(path);
+    }
+    gX_Font font = gX_Font_LoadEx(path, GX_TEXTWRITER_FONT_CJK_SIZE,
+        codepoints, cpCount);
+    free(codepoints);
+    if (!gX_Font_IsReady(font)) return gX_Font_Load(path);
+    return font;
 }
 
 //opencode: font cache — find or load a font by path, with CJK glyph support
@@ -826,14 +884,7 @@ static gX_Font gX_TextWriter_GetFont(gX_RendererTextWriter *writer, const gX_I8 
     if (writer->fontCacheCount < GX_TEXTWRITER_FONT_CACHE) {
         gX_TextWriter_FontCacheEntry *e = &writer->fontCache[writer->fontCacheCount++];
         strncpy(e->path, path, sizeof(e->path) - 1);
-        gX_I32 cpCount = 0;
-        gX_I32 *codepoints = gX_TextWriter_BuildCJKCodepoints(&cpCount);
-        if (codepoints && cpCount > 0) {
-            e->font = gX_Font_LoadEx(path, GX_TEXTWRITER_FONT_CJK_SIZE, codepoints, cpCount);
-            free(codepoints);
-        } else {
-            e->font = gX_Font_Load(path);
-        }
+        e->font = gX_TextWriter_LoadFont(path, NULL);
         e->loaded = gX_Font_IsReady(e->font);
         if (e->loaded) return e->font;
     }
@@ -890,6 +941,24 @@ gX_I0 gX_RendererTextWriter_Unload(gX_RendererTextWriter *writer) {
     gX_TRACELOG_PROLOGUE("RendererTextWriter_Unload","RENDERER_TEXTWRITER: Unloading textwriter")
 
     if (writer->textFileLoaded) gX_TextWriter_UnloadFile(writer);
+    if (writer->hasCustomFont)
+    {
+        if (gX_Font_IsReady(writer->customFont))
+            gX_Font_Unload(writer->customFont);
+        writer->customFont = (gX_Font){0};
+        writer->hasCustomFont = false;
+    }
+    for (gX_U32 i = 0; i < writer->fontCacheCount; i++)
+    {
+        if (writer->fontCache[i].loaded
+                && gX_Font_IsReady(writer->fontCache[i].font))
+            gX_Font_Unload(writer->fontCache[i].font);
+        writer->fontCache[i].font = (gX_Font){0};
+        writer->fontCache[i].loaded = false;
+        writer->fontCache[i].path[0] = '\0';
+    }
+    writer->fontCacheCount = 0;
+    writer->fontLoadFailed = false;
     writer->loaded = false;
 
     gX_TRACELOG_EPILOGUE("RENDERER_TEXTWRITER: Unloading done")
@@ -920,7 +989,7 @@ gX_I0 gX_RendererTextWriter_Update(gX_RendererTextWriter *writer) {
     gX_TextWriter_ParseState *ps = &writer->parseState;
     if (ps->fontPath[0] && !writer->hasCustomFont && !writer->fontLoadFailed) {
         if (maindata.backendLoaded) {
-            writer->customFont = gX_Font_Load(ps->fontPath);
+            writer->customFont = gX_TextWriter_LoadFont(ps->fontPath, NULL);
             writer->hasCustomFont = gX_Font_IsReady(writer->customFont);
             if (!writer->hasCustomFont) writer->fontLoadFailed = true;
         }

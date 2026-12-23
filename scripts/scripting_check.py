@@ -37,12 +37,17 @@ TIMEOUT = 120
 
 PASS_RE = re.compile(r"\[SHELL\] PASS:")
 FAIL_RE = re.compile(r"\[SHELL\] FAIL:")
+#ai: GX-I290 — scripting probes own a clean empty settings seed, not the
+#   ignored local resources/settings.json fixture.
+SETTINGS_SEED = None
 
 
 def clean_env(**extra):
     environment = {k: v for k, v in os.environ.items() if not k.startswith("GX_")}
     environment["DISPLAY"] = DISPLAY
     environment["GX_NO_SETTINGS_SAVE"] = "1"
+    if SETTINGS_SEED is not None:
+        environment["GX_SETTINGS_PATH"] = str(SETTINGS_SEED)
     #ai: audit windows stay unmapped and skip the unit suite; the editor
     #   surface is what this gate measures.
     environment["GX_AUDIT_WINDOW"] = "hidden"
@@ -1170,6 +1175,14 @@ def probe_textwriter_apis(workdir, failures):
         "    AssertEqual(TextWriter_GetDrawCount(), 0, \"tw draws cleared\");\n"
         "    TextWriter_ResetFont();\n"
         "    AssertTrue(!TextWriter_HasFont(), \"tw font reset\");\n"
+        "    TextWriter_SetFontWithCharset(\"resources/font/EuropeanTeletext.ttf\", \"ABC漢字\");\n"
+        "    AssertTrue(TextWriter_HasFont(), \"tw charset font loaded\");\n"
+        "    AssertTrue(TextWriter_MeasureText(\"ABC漢字\", 32.0f) > 0.0f, \"tw charset measure\");\n"
+        "    TextWriter_ResetFont();\n"
+        "    AssertTrue(!TextWriter_HasFont(), \"tw charset reset\");\n"
+        "    TextWriter_SetFont(\"resources/font/definitely_missing.ttf\");\n"
+        "    AssertTrue(!TextWriter_HasFont(), \"tw missing font rejected\");\n"
+        "    TextWriter_ResetFont();\n"
         "    TextWriter_UnloadFile();\n"
         "    AssertTrue(!TextWriter_IsLoaded(), \"tw file unloaded\");\n"
         "    Quit(0);\n"
@@ -1186,7 +1199,11 @@ def probe_textwriter_apis(workdir, failures):
           and "tw choice select" in log and "tw choice jump" in log
           and "tw choice cleared" in log
           and "tw measure tagged" in log and "tw draw queued" in log
-          and "tw draws cleared" in log and "tw file unloaded" in log,
+          and "tw draws cleared" in log and "tw file unloaded" in log
+          and "tw charset font loaded" in log
+          and "tw charset measure" in log
+          and "tw charset reset" in log
+          and "tw missing font rejected" in log,
           f"exit {result.returncode}", failures)
 
 
@@ -1463,6 +1480,7 @@ def probe_markup_bridge(workdir, failures):
 
 
 def main():
+    global SETTINGS_SEED
     if not BIN.is_file():
         print("SCRIPTING_CHECK: missing build/scripting/gX_build — run "
               "make check-scripting", file=sys.stderr)
@@ -1474,6 +1492,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="scripting_check_",
                                      dir=str(SCRATCH)) as temporary:
         workdir = Path(temporary)
+        SETTINGS_SEED = workdir / "settings.json"
+        SETTINGS_SEED.write_text("{}\n", encoding="utf-8")
         probe_module(workdir, failures)
         probe_pack(workdir, failures)
         probe_fail(workdir, failures)

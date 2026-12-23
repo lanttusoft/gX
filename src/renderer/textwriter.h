@@ -238,6 +238,10 @@ gX_I32  gX_TextWriter_SelectChoice(  gX_RendererTextWriter *writer, gX_U32 index
 gX_I32 gX_TextWriter_ParseLine(const gX_I8 *line, gX_TextWriter_ProcessedLine *out,
                                gX_TextWriter_ParseState *initial, gX_TextWriter_ParseState *final);
 
+//ai: GX-I290 — bounded CJK-aware custom font loader shared by textwriter and
+//   the scripting overlay; charset adds UTF-8 codepoints to the base set.
+gX_Font gX_TextWriter_LoadFont(const gX_I8 *path, const gX_I8 *charset);
+
 gX_I0 gX_RendererTextWriter_Load(  gX_RendererTextWriter *writer);
 gX_I0 gX_RendererTextWriter_Unload(gX_RendererTextWriter *writer);
 

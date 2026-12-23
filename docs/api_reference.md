@@ -672,7 +672,9 @@ It is inactive by default; paths outside `/tmp/` and faces larger than
   `gX_TextWriter_*` — textwriter internals (tags/effects/ruby, choice
   collection: `<option line='N'>` entries fill the writer list on
   load/next/jump, `SelectChoice` jumps; TXT load/save with the shipped-text
-  harness guard)
+  harness guard; `gX_TextWriter_LoadFont(path, charset)` loads a caller-owned
+  custom TTF with the bounded CJK-aware glyph set plus optional UTF-8 charset
+  glyphs) —
 - `gX_Showcase_*` — interactive demo controller (--showcase): orbit camera,
   effect hotkeys, model focus, HUD legend, serializable camera state
 - `gX_ConsoleState_*` — gX-240 save slots (cartridge id, video profile and

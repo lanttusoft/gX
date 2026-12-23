@@ -149,6 +149,9 @@
     gX_Pad_SetVoiceLayer;
     gX_Pad_SetVoicePan;
     gX_Pad_SetWidth;
+    gX_Path_Basename;
+    gX_Path_Extension;
+    gX_Path_Join;
     gX_RHI_Blend_Func_Separate;
     gX_RHI_Depth_Write;
     gX_RHI_Disable;
@@ -248,6 +251,7 @@
     gX_TextWriter_LoadFile;
     gX_TextWriter_LoadFileTXT;
     gX_TextWriter_LoadFileYAML;
+    gX_TextWriter_LoadFont;
     gX_TextWriter_NextLine;
     gX_TextWriter_ParseLine;
     gX_TextWriter_SelectChoice;
@@ -255,6 +259,7 @@
     gX_Text_ScreenshotEx;
     gX_Tools_RuntimeRailFlag;
     gX_Tools_RuntimeScriptFlag;
+    gX_Tools_UI_AssetPathRow;
     gX_Tools_UI_PresetList;
     gX_Tools_UI_Status;
     gX_TraceLog;

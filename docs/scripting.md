@@ -236,8 +236,8 @@ textwriter, overlay, raymarch, pp — the reel surface is complete.
   `TextWriter_LoadFile/LoadFileTXT/LoadFileYAML/UnloadFile/IsLoaded`, line
   navigation (`GetLine/GetLineCount/GetLineText/NextLine/JumpLine`), the
   reveal cursor (`SetReveal/GetReveal/SetRevealSpeed/GetRevealSpeed/
-  IsRevealComplete`), fonts (`SetFont/ResetFont/HasFont`), colour
-  (`SetColor`) and choices: a line carrying
+  IsRevealComplete`), fonts (`SetFont/SetFontWithCharset/ResetFont/HasFont`),
+  colour (`SetColor`) and choices: a line carrying
   `<choice><option line='N'>text</option>...</choice>` entries exposes
   `HasChoices/GetChoiceCount/GetChoiceText`, and `SelectChoice(i)` jumps to
   option *i*'s target line and clears the list (options are collected at
@@ -246,11 +246,18 @@ textwriter, overlay, raymarch, pp — the reel surface is complete.
   shell draw hook replays after the GUI layer (topmost) (immediate draws
   during update would be erased by the renderer's canvas clear); colour/
   size/`<font path>` tags apply, while layout offsets, effects and matrices
-  belong to the module's own draw path. `MeasureText`/`MeasureTagged`
-  return widths and `ClearDraws/GetDrawCount` manage the overlay list. YAML
-  loading needs `GX_USE_YAML`, which gX does not enable — the shipped demo
-  is TXT. The choice collection completes the subsystem gameX left
-  unfinished (the arrays existed there but nothing ever filled them).
+  belong to the module's own draw path. `TextWriter_SetFont` and `<font>`
+  paths use the shared bounded CJK-aware font loader (ASCII, kana, built-in
+  kanji, punctuation); `TextWriter_SetFontWithCharset(path, charset)` adds
+  UTF-8 glyphs from `charset` for custom fonts without atlas-loading an
+  entire CJK face. Fonts stay external/user-supplied unless a license and
+  provenance entry permit bundling (for example a local FZKai copy); the
+  shipped CC0 fonts remain the deterministic fallback. `MeasureText`/
+  `MeasureTagged` return widths and `ClearDraws/GetDrawCount` manage the
+  overlay list. YAML loading needs `GX_USE_YAML`, which gX does not enable
+  — the shipped demo is TXT. The choice collection completes the subsystem
+  gameX left unfinished (the arrays existed there but nothing ever filled
+  them).
 - Overlay (`tour_overlay.cpp`): a paint list replayed from the draw hook
   (topmost). Ops persist across `Sleep`/`Yield` and draw in call order:
   `Overlay_Text`, `Overlay_Rect`, `Overlay_RectBorder`, `Overlay_Bar`

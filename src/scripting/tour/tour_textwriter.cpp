@@ -93,7 +93,7 @@ static gX_Font TourTextWriter_FontForPath(const gX_I8 *path) {
     for (gX_I32 i = 0; i < TOUR_TW_FONT_CACHE; i++) {
         if (s_twFonts[i].path[0]) continue;
         snprintf((char *)s_twFonts[i].path, sizeof(s_twFonts[i].path), "%s", path);
-        s_twFonts[i].font = gX_Font_Load(path);
+        s_twFonts[i].font = gX_TextWriter_LoadFont(path, NULL);
         s_twFonts[i].loaded = gX_Font_IsReady(s_twFonts[i].font);
         if (!s_twFonts[i].loaded) {
             s_twFonts[i].failed = 1;
@@ -271,20 +271,37 @@ static gX_I1 TourTextWriter_IsRevealComplete(void) {
 // Fonts + colour
 // ===========================================================================
 
-static void TourTextWriter_SetFont(const std::string &path) {
-    gX_RendererTextWriter *tw = TourTextWriter_Instance();
-    if (!tw) return;
+//ai: GX-I290 — custom font paths load through the shared CJK-aware textwriter
+//   loader; an optional UTF-8 charset adds glyphs beyond the bounded base set.
+static void TourTextWriter_ApplyFont(gX_RendererTextWriter *tw,
+    const std::string &path, const std::string &charset)
+{
     if (tw->hasCustomFont) gX_Font_Unload(tw->customFont);
     tw->customFont = (gX_Font){0};
     tw->hasCustomFont = 0;
     tw->fontLoadFailed = 0;
-    snprintf((char *)tw->parseState.fontPath, sizeof(tw->parseState.fontPath), "%s", path.c_str());
-    tw->customFont = gX_Font_Load(path.c_str());
+    snprintf((char *)tw->parseState.fontPath, sizeof(tw->parseState.fontPath),
+        "%s", path.c_str());
+    const gX_I8 *extra = charset.empty() ? NULL : charset.c_str();
+    tw->customFont = gX_TextWriter_LoadFont(path.c_str(), extra);
     tw->hasCustomFont = gX_Font_IsReady(tw->customFont);
     if (!tw->hasCustomFont) {
         tw->fontLoadFailed = 1;
         gX_TraceLog_SCRIPTING(gX_LOG_WARNING, "TextWriter_SetFont: font load failed '%s'", path.c_str());
     }
+}
+
+static void TourTextWriter_SetFont(const std::string &path) {
+    gX_RendererTextWriter *tw = TourTextWriter_Instance();
+    if (!tw) return;
+    TourTextWriter_ApplyFont(tw, path, std::string());
+}
+
+static void TourTextWriter_SetFontWithCharset(const std::string &path,
+    const std::string &charset) {
+    gX_RendererTextWriter *tw = TourTextWriter_Instance();
+    if (!tw) return;
+    TourTextWriter_ApplyFont(tw, path, charset);
 }
 
 static void TourTextWriter_ResetFont(void) {
@@ -476,6 +493,8 @@ gX_I32 gX_TourTextWriter_Register(asIScriptEngine *engine) {
     // --- Fonts + colour ---
     r = engine->RegisterGlobalFunction("void TextWriter_SetFont(const string &in)",
         asFUNCTION(TourTextWriter_SetFont), asCALL_CDECL); AS_CHECK(r);
+    r = engine->RegisterGlobalFunction("void TextWriter_SetFontWithCharset(const string &in, const string &in)",
+        asFUNCTION(TourTextWriter_SetFontWithCharset), asCALL_CDECL); AS_CHECK(r);
     r = engine->RegisterGlobalFunction("void TextWriter_ResetFont()",
         asFUNCTION(TourTextWriter_ResetFont), asCALL_CDECL); AS_CHECK(r);
     r = engine->RegisterGlobalFunction("bool TextWriter_HasFont()",

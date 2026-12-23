@@ -441,7 +441,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SCRIPT_MOD_DIR` | `documented` | `src/scripting.cpp:195` | `scripts/scripting_check.py` | `docs/api_reference.md`, `docs/scripting.md` |
 | `GX_SCRIPT_SCAN` | `documented` | `src/scripting.cpp:185` | `scripts/scripting_check.py`, `scripts/ui_audit.py` | `docs/api_reference.md`, `docs/scripting.md` |
 | `GX_SCRIPT_STATE` | `documented` | `src/scripting/api_state.cpp:143` | `scripts/scripting_check.py` | `docs/scripting.md` |
-| `GX_SETTINGS_PATH` | `documented` | `src/main_tests.c:6395`, `src/settings.c:558` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+9) | `docs/api_reference.md`, `docs/dogfooding.md` (+3) |
+| `GX_SETTINGS_PATH` | `documented` | `src/main_tests.c:6395`, `src/settings.c:558` | `scripts/audit_cache.py`, `scripts/audit_common.py` (+10) | `docs/api_reference.md`, `docs/dogfooding.md` (+4) |
 | `GX_SETTINGS_SAVE_TEST` | `gate-only` | `src/settings.c:842` | `scripts/gfx_ui_domains_check.py` | - |
 | `GX_SHADER_CACHE_DIR` | `documented` | `src/wrappers/shader.c:149` | `scripts/audit_common.py`, `scripts/gfx_performance_audit.py` (+5) | `docs/disk_budget.md`, `docs/ideas.md` (+1) |
 | `GX_SHADER_TIME` | `documented` | `src/wrappers/shader.c:135` | `scripts/shader_cache_check.py` | `docs/shader_cache.md` |
@@ -517,8 +517,8 @@ tests are excluded from references to avoid self-references.
 | `GX_TEMPORAL_CAPTURE` | `documented` | `src/main_update.c:462` | `scripts/cutout_shadow_check.py`, `scripts/temporal_capture.py` (+2) | `docs/ideas.md`, `docs/temporal_capture.md` |
 | `GX_TEXTURE_PROBE` | `documented` | `src/main_load.c:589` | `scripts/gfx_color_decode_check.py`, `scripts/texture_assets_check.py` (+1) | `docs/texture_compression.md` |
 | `GX_TEXTURE_PROBE_SRGB` | `gate-only` | `src/main_load.c:599` | `scripts/gfx_color_decode_check.py`, `scripts/test_color_decode_contract.py` | - |
-| `GX_TEXTWRITER_FILE` | `documented` | `src/renderer/textwriter.c:903` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
-| `GX_TEXTWRITER_LINE` | `documented` | `src/renderer/textwriter.c:909` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
+| `GX_TEXTWRITER_FILE` | `documented` | `src/renderer/textwriter.c:972` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
+| `GX_TEXTWRITER_LINE` | `documented` | `src/renderer/textwriter.c:978` | `scripts/textwriter_render_check.py` | `docs/textwriter_render_tests.md` |
 | `GX_TEXTWRITER_TEST_EDIT` | `gate-only` | `src/tools/textwriter/textwriter_editor.cpp:159` | `scripts/editor_input_check.py` | - |
 | `GX_THEME` | `documented` | `src/main_parse.c:973` | - | `docs/dogfooding.md` |
 | `GX_THEME_EDIT` | `documented` | `src/tools/theme/theme_editor.cpp:446` | - | `docs/theme_editor_tutorial.md`, `docs/themlab.md` |
