@@ -54,6 +54,9 @@ DIAGNOSTIC_TOKENS = ("TRACE", "DEBUG", "DUMP", "STATS", "AUDIT", "PROFILE")
 FIXTURE_PURPOSES = {
     "scripts/fixtures/check_cpu_tests.txt":
         "Checked CPU unittest manifest run in parallel by check-cpu/check-all.",
+    "scripts/fixtures/check_fast_tests.txt":
+        "Audited 70-test fast subset of the CPU unittest manifest run in "
+        "parallel by check-fast.",
     "scripts/fixtures/generated_model_lifecycle_probe.c":
         "Native model lifecycle/allocation-failure probe compiled by "
         "sanitize-check.",

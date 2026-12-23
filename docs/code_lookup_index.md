@@ -26,7 +26,7 @@ Full literal diagnostic-hook references and classes live in
 - Gates: 241 across 3 plans
 - Make targets: 438 (170 non-lane aggregate targets)
 - Literal `getenv("GX_...")` hooks: 972
-- Checked-in fixtures: 15
+- Checked-in fixtures: 16
 - Source basenames with multiple qualified paths: 54
 
 ## Location classes
@@ -489,6 +489,7 @@ user settings remain the authority.
 | Fixture | Purpose |
 |---|---|
 | `scripts/fixtures/check_cpu_tests.txt` | Checked CPU unittest manifest run in parallel by check-cpu/check-all. |
+| `scripts/fixtures/check_fast_tests.txt` | Audited 70-test fast subset of the CPU unittest manifest run in parallel by check-fast. |
 | `scripts/fixtures/generated_model_lifecycle_probe.c` | Native model lifecycle/allocation-failure probe compiled by sanitize-check. |
 | `scripts/fixtures/model_import/README.md` | Offline model-import fixture notes; these files are test inputs, not shipped resources. |
 | `scripts/fixtures/model_import/quad.dae` | One textured COLLADA quad converted offline by model-import-check. |
@@ -563,4 +564,4 @@ user settings remain the authority.
 | `utils.c` | `src/common/utils.c`, `src/gui/utils.c` |
 | `utils.h` | `src/common/utils.h`, `src/gui/utils.h` |
 
-Total: 241 gate rows, 972 hooks, 15 fixtures, 54 duplicate source basenames.
+Total: 241 gate rows, 972 hooks, 16 fixtures, 54 duplicate source basenames.
