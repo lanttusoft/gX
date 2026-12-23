@@ -269,8 +269,11 @@ def main():
                         else float(meta.get("timeout", 1200)))
         use_gate_cache = (allow_cache and use_cache
                           and cache_policy == "content")
-        parts = audit_cache.gate_parts(cache_base, script_path, script_args,
-                                       environment) if use_gate_cache else None
+        manifest_inputs = (gate_manifest.gate_cache_inputs(MANIFEST, meta)
+                           if use_gate_cache and MANIFEST and meta else ())
+        parts = (audit_cache.gate_parts(
+            cache_base, script_path, script_args, environment,
+            inputs=manifest_inputs) if use_gate_cache else None)
         key = audit_cache.key_from_parts(parts) if use_gate_cache else None
         if use_gate_cache:
             entry = audit_cache.lookup(cache, name, key)

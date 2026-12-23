@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import audit_cache
 import audit_summary
 import gate_manifest
 import gate_receipt
@@ -207,7 +208,7 @@ print("CACHE_GATE: PASS")
         self.assertEqual(first_record["status"], "PASS")
         self.assertFalse(first_record.get("cached"))
         repaired = json.loads(cache_path.read_text(encoding="utf-8"))
-        self.assertEqual(repaired["version"], 6)
+        self.assertEqual(repaired["version"], audit_cache.CACHE_VERSION)
         self.assertEqual(len(repaired["gates"]["cachegate"]), 1)
         second = subprocess.run(
             command, cwd=gate_manifest.ROOT, env=environment, text=True,
@@ -221,6 +222,113 @@ print("CACHE_GATE: PASS")
         self.assertEqual(backup.read_text(encoding="utf-8"), corrupt)
         self.assertEqual(
             list(cache.glob(".audit_cache.json.corrupt*")), [backup])
+
+
+#ai: GX-I288 — cache keys must invalidate when a gate's declared manifest
+#   input or shared harness file changes outside the shared build roots.
+class ManifestInputCacheTests(unittest.TestCase):
+    GATE = '''\
+import pathlib
+import sys
+
+counter = pathlib.Path(sys.argv[1])
+attempt = int(counter.read_text()) + 1 if counter.exists() else 1
+counter.write_text(str(attempt))
+print("INPUT_CACHE_GATE: PASS")
+'''
+
+    def run_fixture(self, *, shared=False):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the cache fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "input_cache_gate.py"
+        script.write_text(self.GATE, encoding="utf-8")
+        counter = root / "counter.txt"
+        report = root / "report.json"
+        cache = root / "cache"
+        watched = root / ("shared_harness.txt" if shared else "extra_input.txt")
+        watched.write_text("v1\n", encoding="utf-8")
+        relative_script = os.path.relpath(
+            script, gate_manifest.ROOT / "scripts")
+        relative_watched = os.path.relpath(watched, gate_manifest.ROOT)
+        shared_block = ""
+        if shared:
+            shared_block = (
+                "[shared]\n"
+                f"files = [{json.dumps(relative_watched)}]\n\n")
+            gate_inputs = "[]"
+        else:
+            gate_inputs = f"[{json.dumps(relative_watched)}]"
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+            cache = "content"
+
+            {shared_block}[groups.content]
+            inputs = []
+
+            [gate.cachegate]
+            script = {json.dumps(relative_script)}
+            args = [{json.dumps(str(counter))}]
+            inputs = {gate_inputs}
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        environment["AUDIT_CACHE"] = "1"
+        environment["AUDIT_CACHE_DIR"] = str(cache)
+        command = [sys.executable,
+                   str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+                   "--manifest", str(manifest), "--only", "cachegate",
+                   "--json", str(report)]
+
+        def run_once():
+            result = subprocess.run(
+                command, cwd=gate_manifest.ROOT, env=environment, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            record = json.loads(report.read_text())["gates"][0]
+            attempts = int(counter.read_text(encoding="utf-8"))
+            return result, record, attempts
+
+        return run_once, watched
+
+    def test_declared_gate_input_change_invalidates_cached_pass(self):
+        run_once, watched = self.run_fixture(shared=False)
+        _result, first, attempts = run_once()
+        self.assertEqual(attempts, 1)
+        self.assertFalse(first.get("cached"))
+        _result, second, attempts = run_once()
+        self.assertEqual(attempts, 1)
+        self.assertTrue(second.get("cached"))
+        watched.write_text("v2\n", encoding="utf-8")
+        _result, third, attempts = run_once()
+        self.assertEqual(attempts, 2)
+        self.assertFalse(third.get("cached"))
+        self.assertNotEqual(first["cache_key"], third["cache_key"])
+        _result, fourth, attempts = run_once()
+        self.assertEqual(attempts, 2)
+        self.assertTrue(fourth.get("cached"))
+
+    def test_shared_harness_change_invalidates_cached_pass(self):
+        run_once, watched = self.run_fixture(shared=True)
+        _result, first, attempts = run_once()
+        self.assertEqual(attempts, 1)
+        self.assertFalse(first.get("cached"))
+        _result, second, attempts = run_once()
+        self.assertEqual(attempts, 1)
+        self.assertTrue(second.get("cached"))
+        watched.write_text("v2\n", encoding="utf-8")
+        _result, third, attempts = run_once()
+        self.assertEqual(attempts, 2)
+        self.assertFalse(third.get("cached"))
+        self.assertNotEqual(first["cache_key"], third["cache_key"])
 
 
 #ai: GX-I198 — a zero-exit SKIP is unavailable work, not a cacheable pass.

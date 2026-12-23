@@ -29,10 +29,10 @@ import gate_manifest
 
 
 ROOT = Path(__file__).resolve().parent.parent
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 CACHE_PATH = ROOT / "build" / ".audit_cache.json"
 CORRUPT_SUFFIX = ".corrupt"
-CACHE_PART_FIELDS = ("base", "script", "args", "env", "hardware")
+CACHE_PART_FIELDS = ("base", "script", "args", "env", "hardware", "inputs")
 
 #ai: M3 — fallback when a disposable root has no gates.toml; keep it in sync
 #   with [defaults].build_inputs rather than the old hardcoded subset.
@@ -45,6 +45,7 @@ FALLBACK_BUILD_INPUTS = (
 #ai: process-local memo — audit runs hash hundreds of requests but the inputs
 #   do not change during one run. Tests pass use_cache=False.
 _INPUT_CACHE = {}
+_INPUT_PATTERN_CACHE = {}
 _HARDWARE_DIGEST = None
 
 PROFILE_ENV_KEYS = (
@@ -194,6 +195,82 @@ def base_digest():
     return build_input_digest()
 
 
+#ai: GX-I288 — hash each gate's declared manifest inputs, including patterns
+#   outside [defaults].build_inputs, so cached verdicts cannot outlive their
+#   subject or shared harness files. Missing inputs are explicit markers.
+def _hash_input_path(digest, path, label):
+    if path.is_file():
+        digest.update(f"file:{label}\0".encode())
+        _hash_file(digest, path)
+        return
+    if path.is_dir():
+        digest.update(f"dir:{label}\0".encode())
+        children = sorted(
+            (child for child in path.rglob("*") if child.is_file()),
+            key=lambda child: child.relative_to(path).as_posix())
+        for child in children:
+            relative = child.relative_to(path)
+            if ".git" in relative.parts:
+                continue
+            if ("__pycache__" in relative.parts
+                    or child.name.endswith(".pyc")):
+                continue
+            child_label = f"{label}/{relative.as_posix()}"
+            digest.update(f"entry:{child_label}\0".encode())
+            _hash_file(digest, child)
+        return
+    digest.update(f"missing:{label}\0".encode())
+
+
+def _input_pattern_digest(root, pattern):
+    digest = hashlib.sha256()
+    digest.update(f"pattern:{pattern}\0".encode())
+    if not pattern:
+        digest.update(b"invalid:<empty>\0")
+        return digest.hexdigest()
+    if any(character in pattern for character in "*?["):
+        try:
+            matches = sorted(
+                root.glob(pattern), key=lambda path: path.as_posix())
+        except (ValueError, NotImplementedError):
+            matches = []
+        if not matches:
+            digest.update(f"missing-glob:{pattern}\0".encode())
+            return digest.hexdigest()
+        for match in matches:
+            try:
+                label = match.relative_to(root).as_posix()
+            except ValueError:
+                label = match.as_posix()
+            _hash_input_path(digest, match, f"{pattern}:{label}")
+            digest.update(b"\0")
+        return digest.hexdigest()
+    normalized = pattern.rstrip("/")
+    _hash_input_path(digest, root / normalized, normalized or pattern)
+    return digest.hexdigest()
+
+
+def inputs_digest(inputs, root=None, use_cache=True):
+    """Deterministic digest of a gate's complete manifest input patterns."""
+    root = Path(root or ROOT).resolve()
+    patterns = sorted({str(item) for item in (inputs or ())})
+    digest = hashlib.sha256()
+    digest.update(f"gx-gate-inputs-v{CACHE_VERSION}\0".encode())
+    for pattern in patterns:
+        cache_key = (str(root), pattern)
+        if use_cache and cache_key in _INPUT_PATTERN_CACHE:
+            pattern_digest = _INPUT_PATTERN_CACHE[cache_key]
+        else:
+            pattern_digest = _input_pattern_digest(root, pattern)
+            if use_cache:
+                _INPUT_PATTERN_CACHE[cache_key] = pattern_digest
+        digest.update(pattern.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(pattern_digest.encode("ascii"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def _file_digest(path):
     digest = hashlib.sha256()
     _hash_file(digest, Path(path))
@@ -308,7 +385,8 @@ def hardware_digest():
     return _HARDWARE_DIGEST
 
 
-def gate_parts(base, script_path, args=(), environment=None):
+def gate_parts(base, script_path, args=(), environment=None, inputs=(),
+               root=None, use_cache=True):
     """Return the independently comparable inputs behind one gate key."""
     return {
         "base": str(base),
@@ -317,18 +395,22 @@ def gate_parts(base, script_path, args=(), environment=None):
             json.dumps(list(args), sort_keys=True).encode()).hexdigest(),
         "env": environment_digest(environment),
         "hardware": hardware_digest(),
+        "inputs": inputs_digest(inputs, root=root, use_cache=use_cache),
     }
 
 
 def key_from_parts(parts):
     digest = hashlib.sha256()
-    for name in ("base", "script", "args", "env", "hardware"):
+    for name in CACHE_PART_FIELDS:
         digest.update(f"{name}:{parts[name]}\0".encode())
     return digest.hexdigest()
 
 
-def gate_key(base, script_path, args=(), environment=None):
-    return key_from_parts(gate_parts(base, script_path, args, environment))
+def gate_key(base, script_path, args=(), environment=None, inputs=(),
+             root=None, use_cache=True):
+    return key_from_parts(gate_parts(
+        base, script_path, args, environment, inputs=inputs, root=root,
+        use_cache=use_cache))
 
 
 def _gate_entries(cache, name):
@@ -357,14 +439,14 @@ def explain(cache, name, parts):
             return "no cached pass"
         entry = max(entries.values(), key=lambda item: item.get("when", ""))
         stored = entry.get("parts") or {}
-        for part in ("base", "script", "args", "env", "hardware"):
+        for part in CACHE_PART_FIELDS:
             if stored.get(part) != parts.get(part):
                 return f"{part} changed"
         return "no cached pass for this key"
     if not entry.get("ok"):
         return "cached entry is not a pass"
     stored = entry.get("parts") or {}
-    for part in ("base", "script", "args", "env", "hardware"):
+    for part in CACHE_PART_FIELDS:
         if stored.get(part) != parts.get(part):
             return f"{part} changed"
     return "fresh"
@@ -645,11 +727,20 @@ def main():
         base = base_digest()
         env = environment_digest()
         hardware = hardware_digest()
+        manifest = gate_manifest.load()
         gates = cache.get("gates", {})
+        manifest_gates = ({gate["name"]: gate for gate in manifest["gates"]}
+                          if manifest is not None else {})
+        expected_inputs = {}
         print(f"cache: {cache_path()}")
         total = 0
         current = 0
         for name in sorted(gates):
+            meta = manifest_gates.get(name)
+            if name not in expected_inputs:
+                expected_inputs[name] = (
+                    inputs_digest(gate_manifest.gate_cache_inputs(manifest, meta))
+                    if manifest is not None and meta is not None else None)
             for key, entry in sorted(_gate_entries(cache, name).items()):
                 total += 1
                 script = ROOT / "scripts" / entry.get("script", "")
@@ -664,6 +755,10 @@ def main():
                     reason = "script changed"
                 elif parts.get("env") != env:
                     reason = "env changed"
+                elif expected_inputs[name] is None:
+                    reason = "inputs unknown"
+                elif parts.get("inputs") != expected_inputs[name]:
+                    reason = "inputs changed"
                 elif parts.get("hardware") != hardware:
                     reason = "hardware changed"
                 fresh = not reason

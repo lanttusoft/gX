@@ -139,6 +139,17 @@ def gate_inputs(manifest, gate):
     return inputs
 
 
+#ai: GX-I288 — every manifest input that can affect a gate verdict, including
+#   shared harness files, group/gate patterns and the gate script, enters the
+#   developer cache key.
+def gate_cache_inputs(manifest, gate):
+    inputs = []
+    for pattern in [*manifest.get("shared", []), *gate_inputs(manifest, gate)]:
+        if pattern not in inputs:
+            inputs.append(pattern)
+    return inputs
+
+
 def _git_bytes(root, arguments):
     result = subprocess.run(["git", "-C", str(root), *arguments],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)

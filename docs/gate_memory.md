@@ -65,20 +65,32 @@ A gate result is reusable only when all of these match:
 
 1. **Build inputs** — `src/`, `resources/`, `scripts/`, `cmake/`, top-level
    build files, frozen raylib API headers, selected CMake profile, toolchain
-   identity.
-2. **Gate identity** — the gate script content and its arguments
+   identity (`build_input_digest`).
+2. **Per-gate manifest inputs** — every declaration for that gate in
+   `gates.toml`: `[shared].files`, gate `inputs`, group inputs and the gate
+   script pattern, hashed into the `inputs` part. Directories are content
+   hashed, glob patterns expand deterministically under the repo root, and
+   missing files/globs are explicit markers so creation invalidates. Input
+   order/duplicates do not change the digest. Tooling gates therefore
+   invalidate on `certificates.toml`, `tools.toml`/`docs/tools.md`, `sbom/`,
+   `license/`, paper/citation docs and shared manifest files even though
+   those paths are outside `[defaults].build_inputs` (GX-I288).
+3. **Gate identity** — the gate script content and its arguments
    (`--quick`, `--full`, `--only`, fixture selectors).
-3. **Gate environment** — `GX_*`/`AUDIT_*` knobs, display/session, Mesa/NVIDIA
+4. **Gate environment** — `GX_*`/`AUDIT_*` knobs, display/session, Mesa/NVIDIA
    overrides, locale/timezone, Python import path. Scheduler-only controls
    (`AUDIT_CACHE`, `AUDIT_JOBS`) are excluded.
-4. **Hardware/runtime identity** — OS/kernel/arch, Python and NumPy versions,
+5. **Hardware/runtime identity** — OS/kernel/arch, Python and NumPy versions,
    stable GPU vendor/renderer/driver strings. Live GPU memory counters are
    deliberately excluded because they change between processes.
-5. **Verdict state** — only passes are stored; failures always run again.
+6. **Verdict state** — only passes are stored; failures always run again.
 
 `audit_cache.py --show` compares the stored parts and reports
-`base/script/env/hardware changed`. `audit_summary.py --explain` also compares
-the gate arguments, which it knows from the gate list.
+`base/script/env/inputs/hardware changed` (or `inputs unknown` when the gate
+is not in the available manifest). `audit_summary.py --explain` also compares
+the gate arguments and manifest inputs. `CACHE_VERSION` was bumped for the
+`inputs` part, so older cache files are ignored and rebuilt; strict plans and
+receipts still run without relying on the cache.
 
 ## What should be audited again?
 
@@ -115,7 +127,12 @@ release certificate.
   `[defaults].build_inputs` from `gates.toml`, including `patches/`,
   `modules/` and `external/raylib/`; disposable roots without a manifest use
   the same list as a fallback. VCS metadata is excluded from tree hashes.
-  `license/` and the `proofs/` tree remain outside engine gate caching.
+- Per-gate dependencies used to rely only on the shared roots, so tooling
+  inputs outside them could change without invalidating a cached pass.
+  Fixed in GX-I288: each gate's complete manifest inputs (`[shared].files`,
+  gate/group `inputs`, script and glob/missing markers) enter the `inputs`
+  cache part via `inputs_digest()`. Undeclared files still do not enter the
+  key; declare them in the manifest if a gate depends on them.
 - The planner uses group-level input globs, not per-file dependencies;
   `src/common/` and `resources/tools/` still over-select.
 - `make check` still does not use the gate cache, and `version_check.TIERS`
@@ -260,7 +277,8 @@ document before use. The root must be an object with the current
 `CACHE_VERSION`, `gates` must be an object of gate buckets, and every passing
 entry must have a matching string key, exact boolean `ok: true`, nonempty
 `verdict` and `script`, finite nonnegative `seconds`, optional string `when`,
-and (when present) all five typed `parts` whose derived key matches the entry.
+and (when present) all six typed `parts` (`base`, `script`, `args`, `env`,
+`hardware`, `inputs`) whose derived key matches the entry.
 Any parse, encoding or schema failure ignores the whole cache and returns an
 empty cache; malformed entries can never produce a cached pass or crash
 `--show`, `lookup` or `explain`.
@@ -282,9 +300,10 @@ version gates still run without relying on the cache.
    identity, `--explain`, public `cache-check` fixture.
 2. **Manifest for audit gates** — done: `gates.toml`, `list`/`plan`/`run`/
    `explain`, and `audit_summary.py` loads the manifest.
-3. **Per-gate dependencies** — group inputs and shared harness files are in;
-   per-file globs and the remaining `patches/`, `modules/`, `external/` and
-   proof inputs still need refinement.
+3. **Per-gate dependencies** — done in GX-I288: shared harness, gate/group
+   inputs, script and glob/missing markers are in the cache key; undeclared
+   files remain outside by contract. Proof inputs stay outside unless
+   declared.
 4. **`make check` memory** — pending: cache the deterministic, non-GPU steps
    first (unit tests, math, static audits). Keep Lean/Lake's own build cache
    and never cache release packaging or save/overwrite probes.

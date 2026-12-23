@@ -227,6 +227,19 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue(all("unmapped build input" in item["reason"]
                             for item in selected))
 
+    def test_cache_inputs_include_shared_group_and_script(self):
+        gate = next(item for item in self.manifest["gates"]
+                    if item["name"] == "water")
+        inputs = gate_manifest.gate_cache_inputs(self.manifest, gate)
+        self.assertIn("gates.toml", inputs)
+        self.assertIn("plans.toml", inputs)
+        self.assertIn("scripts/gfx_water_check.py", inputs)
+        for pattern in gate["inputs"]:
+            self.assertIn(pattern, inputs)
+        for pattern in self.manifest["groups"][gate["group"]]["inputs"]:
+            self.assertIn(pattern, inputs)
+        self.assertEqual(len(inputs), len(set(inputs)))
+
     def test_explain(self):
         gate = gate_manifest.explain(self.manifest, "water")
         self.assertIsNotNone(gate)

@@ -322,8 +322,147 @@ class GateKeyTests(unittest.TestCase):
             changed["args"] = "different"
             self.assertEqual(
                 audit_cache.explain(cache, "gate", changed), "args changed")
+            changed = dict(parts)
+            changed["inputs"] = "different"
+            self.assertEqual(
+                audit_cache.explain(cache, "gate", changed),
+                "inputs changed")
             self.assertEqual(
                 audit_cache.explain({}, "gate", parts), "no cached pass")
+
+
+#ai: GX-I288 — complete per-gate manifest input digests, including files and
+#   patterns outside the shared build_inputs roots.
+class ManifestInputDigestTests(unittest.TestCase):
+    def make_root(self, directory):
+        root = Path(directory)
+        (root / "scripts").mkdir()
+        (root / "scripts" / "gate.py").write_text("# gate v1\n")
+        (root / "certificates.toml").write_text("silver = true\n")
+        (root / "tools.toml").write_text("[tool.demo]\n")
+        (root / "docs").mkdir()
+        (root / "docs" / "tools.md").write_text("# tools v1\n")
+        (root / "sbom").mkdir()
+        (root / "sbom" / "spdx.json").write_text("{}\n")
+        (root / "license").mkdir()
+        (root / "license" / "provenance.json").write_text("[]\n")
+        return root
+
+    def digest(self, root, inputs):
+        return audit_cache.inputs_digest(
+            inputs, root=root, use_cache=False)
+
+    def test_unchanged_inputs_are_stable_and_order_independent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            inputs = ["tools.toml", "certificates.toml",
+                      "certificates.toml", "docs/"]
+            first = self.digest(root, inputs)
+            self.assertEqual(first, self.digest(
+                root, ["docs/", "certificates.toml", "tools.toml"]))
+            self.assertNotEqual(
+                first, self.digest(root, ["certificates.toml"]))
+
+    def test_additional_tooling_inputs_change_digest(self):
+        cases = (
+            ("certificates.toml", "certificates.toml", "silver = false\n"),
+            ("tools.toml", "tools.toml", "[tool.demo]\nname = 'x'\n"),
+            ("docs/tools.md", "docs/tools.md", "# tools v2\n"),
+            ("sbom spdx", "sbom/", '{"spdxVersion": "SPDX-2.3"}\n'),
+            ("license", "license/", '[{"asset": "a"}]\n'),
+        )
+        for label, pattern, replacement in cases:
+            with self.subTest(label=label), \
+                    tempfile.TemporaryDirectory() as directory:
+                root = self.make_root(directory)
+                before = self.digest(root, [pattern])
+                target = root / pattern.rstrip("/")
+                if target.is_dir():
+                    target = next(path for path in target.iterdir()
+                                  if path.is_file())
+                target.write_text(replacement, encoding="utf-8")
+                self.assertNotEqual(before, self.digest(root, [pattern]))
+
+    def test_missing_file_and_empty_glob_change_when_created(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            missing = ["docs/citations.md"]
+            before = self.digest(root, missing)
+            (root / "docs" / "citations.md").write_text("doi\n", encoding="utf-8")
+            self.assertNotEqual(before, self.digest(root, missing))
+            glob = ["docs/*.md"]
+            before_glob = self.digest(root, glob)
+            (root / "docs" / "extra.md").write_text("extra\n", encoding="utf-8")
+            self.assertNotEqual(before_glob, self.digest(root, glob))
+            empty_glob = ["docs/*.txt"]
+            before_empty = self.digest(root, empty_glob)
+            (root / "docs" / "note.txt").write_text("note\n", encoding="utf-8")
+            self.assertNotEqual(before_empty, self.digest(root, empty_glob))
+
+    def test_gate_key_includes_manifest_inputs_outside_build_roots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(directory)
+            script = root / "scripts" / "gate.py"
+            with mock.patch.object(audit_cache, "hardware_digest",
+                                   return_value="hardware"):
+                before = audit_cache.gate_key(
+                    "base", script, (), {}, inputs=["docs/tools.md"],
+                    root=root, use_cache=False)
+                (root / "docs" / "tools.md").write_text(
+                    "# tools v2\n", encoding="utf-8")
+                after = audit_cache.gate_key(
+                    "base", script, (), {}, inputs=["docs/tools.md"],
+                    root=root, use_cache=False)
+                unrelated = audit_cache.gate_key(
+                    "base", script, (), {}, inputs=["tools.toml"],
+                    root=root, use_cache=False)
+            self.assertNotEqual(before, after)
+            self.assertNotEqual(before, unrelated)
+
+    def test_show_reports_inputs_changed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict(os.environ,
+                                 {"AUDIT_CACHE_DIR": directory}):
+                script = audit_cache.ROOT / "scripts" / "audit_cache.py"
+                manifest = {
+                    "gates": [{"name": "gate", "script": "audit_cache.py",
+                               "inputs": [], "group": "content"}],
+                    "groups": {"content": {"inputs": []}},
+                    "shared": [],
+                }
+                parts = {
+                    "base": "base",
+                    "script": audit_cache._file_digest(script),
+                    "args": "args",
+                    "env": "env",
+                    "hardware": "hardware",
+                    "inputs": "old-inputs",
+                }
+                key = audit_cache.key_from_parts(parts)
+                audit_cache.save({
+                    "version": audit_cache.CACHE_VERSION,
+                    "gates": {"gate": {key: {
+                        "key": key, "ok": True, "seconds": 1.0,
+                        "verdict": "PASS", "script": "audit_cache.py",
+                        "parts": parts}}},
+                })
+                output = io.StringIO()
+                with mock.patch.object(audit_cache.gate_manifest, "load",
+                                       return_value=manifest), \
+                        mock.patch.object(audit_cache, "base_digest",
+                                          return_value="base"), \
+                        mock.patch.object(audit_cache, "environment_digest",
+                                          return_value="env"), \
+                        mock.patch.object(audit_cache, "hardware_digest",
+                                          return_value="hardware"), \
+                        mock.patch.object(audit_cache, "inputs_digest",
+                                          return_value="new-inputs"), \
+                        mock.patch.object(sys, "argv",
+                                          ["audit_cache.py", "--show"]), \
+                        redirect_stdout(output):
+                    self.assertEqual(audit_cache.main(), 0)
+                self.assertIn("inputs changed", output.getvalue())
+                self.assertIn("0/1 fresh", output.getvalue())
 
 
 # [ai: idea=GX-I280] corrupt cache validation, quarantine and recovery controls.
@@ -359,6 +498,7 @@ class CorruptionRecoveryTests(unittest.TestCase):
             "args": "args-digest",
             "env": "env-digest",
             "hardware": "hardware-digest",
+            "inputs": "inputs-digest",
         }
         key = audit_cache.key_from_parts(parts)
         return key, self.entry(key=key, parts=parts)
@@ -449,6 +589,7 @@ class CorruptionRecoveryTests(unittest.TestCase):
             "args": "args-digest",
             "env": "env-digest",
             "hardware": "hardware-digest",
+            "inputs": "inputs-digest",
         }
         key = audit_cache.key_from_parts(parts)
         cases = (
@@ -508,7 +649,10 @@ class CorruptionRecoveryTests(unittest.TestCase):
         cache, notice = audit_cache.load_with_status()
         self.assertEqual(cache, {"version": audit_cache.CACHE_VERSION,
                                  "gates": {}})
-        self.assertEqual(notice, "ignored stale audit cache (version 5)")
+        self.assertEqual(
+            notice,
+            f"ignored stale audit cache (version "
+            f"{audit_cache.CACHE_VERSION - 1})")
         self.assertTrue(self.path.exists())
         self.assertFalse(self.backup.exists())
         data = {"version": audit_cache.CACHE_VERSION, "gates": {}}
@@ -519,7 +663,8 @@ class CorruptionRecoveryTests(unittest.TestCase):
         self.assertEqual(audit_cache.load(), data)
 
     def test_save_quarantines_corrupt_cache_and_writes_valid(self):
-        corrupt = '{"version": 6, "gates": "broken"}'
+        corrupt = json.dumps(
+            {"version": audit_cache.CACHE_VERSION, "gates": "broken"})
         self.write_cache(corrupt)
         data = {"version": audit_cache.CACHE_VERSION, "gates": {}}
         audit_cache.store(data, "gate", "key-a", 1.0, "PASS", "gate.py")
