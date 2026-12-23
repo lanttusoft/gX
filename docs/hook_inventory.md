@@ -488,7 +488,7 @@ tests are excluded from references to avoid self-references.
 | `GX_SSR_HIZ_LEGACY_FEEDBACK` | `documented` | `src/renderer/gfx/draw.c:5774` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | `docs/ideas.md`, `docs/reflection_audit_2026-11.md` (+1) |
 | `GX_SSR_HIZ_SCRATCH` | `documented` | `src/renderer/gfx/draw.c:5703` | `scripts/ssr_hiz_route_check.py`, `scripts/test_ssr_hiz_route_contract.py` | `docs/ideas.md`, `docs/reflection_audit_2026-11.md` (+1) |
 | `GX_SSR_MAX_STEPS` | `internal-unreferenced` | `src/renderer/gfx/load.c:161` | - | - |
-| `GX_SSR_NORMALS` | `documented` | `src/renderer/gfx/load.c:800` | `scripts/aov_bundle_check.py`, `scripts/gfx_raymarch_reflection_check.py` (+7) | `docs/gfx_raymarch_terrain_audit_2026-11.md`, `docs/pass_bundles.md` (+6) |
+| `GX_SSR_NORMALS` | `documented` | `src/renderer/gfx/load.c:800` | `scripts/aov_bundle_check.py`, `scripts/gfx_raymarch_reflection_check.py` (+7) | `docs/gfx_raymarch_terrain_audit_2026-11.md`, `docs/ideas.md` (+7) |
 | `GX_SSR_NORMAL_ACCEPT_MODE` | `documented` | `src/renderer/gfx/draw.c:6005` | `scripts/ssr_normal_check.py` | `docs/reflection_pack.md` |
 | `GX_SSR_NORMAL_DUMP` | `diagnostic` | `src/renderer/gfx/draw.c:5205` | `scripts/ssr_normal_check.py` | `docs/reflection_pack.md` |
 | `GX_SSR_NORMAL_FALLBACK_DEG` | `documented` | `src/renderer/gfx/draw.c:5977` | `scripts/ssr_normal_check.py` | `docs/reflection_pack.md` |
@@ -740,10 +740,10 @@ tests are excluded from references to avoid self-references.
 | `GX_T_MODEL_PREP_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:1424` | `scripts/obj_async_check.py`, `scripts/obj_ngon_check.py` | - |
 | `GX_T_MODEL_TEXTURE_TRACE` | `diagnostic` | `src/wrappers/model.c:1036,1160,1397` | `scripts/obj_async_check.py`, `scripts/obj_ngon_check.py` (+1) | - |
 | `GX_T_MODEL_UNLOAD_FRAME` | `diagnostic` | `src/renderer/gfx/update.c:2685` | `scripts/gfx_water_check.py`, `scripts/obj_async_check.py` (+2) | - |
-| `GX_T_MODEL_ZERO_VAO_ANY_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2403` | `scripts/cubemap_cache_audit_check.py`, `scripts/reflection_systems_lab_check.py` (+1) | - |
-| `GX_T_MODEL_ZERO_VAO_COVERAGE_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2402` | `scripts/planar_ssr_fallback_check.py`, `scripts/test_planar_ssr_fallback_contract.py` | - |
+| `GX_T_MODEL_ZERO_VAO_ANY_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2403` | `scripts/cubemap_cache_audit_check.py`, `scripts/reflection_systems_lab_check.py` (+1) | `docs/ideas.md` |
+| `GX_T_MODEL_ZERO_VAO_COVERAGE_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2402` | `scripts/planar_ssr_fallback_check.py`, `scripts/test_planar_ssr_fallback_contract.py` | `docs/ideas.md` |
 | `GX_T_MODEL_ZERO_VAO_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2406` | `scripts/aov_bundle_check.py`, `scripts/shadow_admission_check.py` (+2) | `docs/ideas.md` |
-| `GX_T_MODEL_ZERO_VAO_GLASS_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2396` | `scripts/oracle_glass_detail_check.py`, `scripts/test_oracle_glass_contract.py` | - |
+| `GX_T_MODEL_ZERO_VAO_GLASS_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2396` | `scripts/oracle_glass_detail_check.py`, `scripts/test_oracle_glass_contract.py` | `docs/ideas.md` |
 | `GX_T_MODEL_ZERO_VAO_MATERIAL_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2393` | `scripts/ssr_reflection_f0_check.py`, `scripts/test_ssr_reflection_f0_contract.py` | - |
 | `GX_T_MODEL_ZERO_VAO_OWNER_FRAME` | `diagnostic` | `src/renderer/gfx/model.c:2399` | `scripts/planar_owner_gate_check.py`, `scripts/test_planar_owner_gate_contract.py` | - |
 | `GX_T_MOTIONBLUR` | `diagnostic` | `src/renderer/gfx/showcase.c:505,505` | `scripts/bloom_audit.py`, `scripts/compute_feature_check.py` (+41) | `docs/tech_debt_audit_2026-12.md` |
@@ -808,14 +808,14 @@ tests are excluded from references to avoid self-references.
 | `GX_T_PLANAR_OWNER_STATS` | `diagnostic` | `src/renderer/gfx/draw.c:5507` | `scripts/planar_face_fit_check.py`, `scripts/planar_owner_check.py` | - |
 | `GX_T_PLANAR_OWNER_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:5500` | `scripts/planar_owner_check.py` | - |
 | `GX_T_PLANAR_RAW_REJECT` | `diagnostic` | `src/renderer/gfx/draw.c:2135` | `scripts/planar_capture_check.py`, `scripts/test_planar_capture_contract.py` | - |
-| `GX_T_PLANAR_SKY_DRAW_REJECT` | `diagnostic` | `src/renderer/gfx/draw.c:2153` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | - |
+| `GX_T_PLANAR_SKY_DRAW_REJECT` | `diagnostic` | `src/renderer/gfx/draw.c:2153` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | `docs/ideas.md` |
 | `GX_T_PLANAR_SKY_EXTENT_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:3664` | `scripts/jitter_boundary_check.py` | - |
 | `GX_T_PLANAR_SKY_LEGACY` | `diagnostic` | `src/renderer/gfx/draw.c:3652` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | `docs/ideas.md`, `docs/reflection_debt_audit_2026-11.md` (+1) |
 | `GX_T_PLANAR_SSR_FALLBACK` | `diagnostic` | `src/renderer/gfx/load.c:764` | `scripts/planar_owner_gate_check.py`, `scripts/planar_ssr_fallback_check.py` (+2) | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` (+2) |
 | `GX_T_PLANAR_SSR_FALLBACK_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:6528` | - | `docs/lean_headroom_audit_2026-12-13.md` |
 | `GX_T_PLANAR_VIEW_TRACE` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1981` | `scripts/planar_sky_check.py`, `scripts/test_planar_sky_contract.py` | - |
 | `GX_T_PLANAR_WEIGHT_DEBUG` | `diagnostic` | `src/renderer/gfx/model.c:2896` | `scripts/planar_owner_gate_check.py`, `scripts/test_planar_owner_gate_contract.py` | `docs/ideas.md`, `docs/reflection_debt_audit_2026-11.md` (+1) |
-| `GX_T_PLANAR_ZERO_VAO` | `diagnostic` | `src/renderer/gfx/draw.c:2173` | `scripts/planar_capture_check.py`, `scripts/test_planar_capture_contract.py` | - |
+| `GX_T_PLANAR_ZERO_VAO` | `diagnostic` | `src/renderer/gfx/draw.c:2173` | `scripts/planar_capture_check.py`, `scripts/test_planar_capture_contract.py` | `docs/ideas.md` |
 | `GX_T_POINT_SHADOWS` | `diagnostic` | `src/renderer/gfx/showcase.c:496,496` | `scripts/aov_bundle_check.py`, `scripts/bloom_audit.py` (+36) | - |
 | `GX_T_POINT_SHADOWS_FROM` | `diagnostic` | `src/renderer/gfx/update.c:156` | `scripts/cutout_shadow_check.py`, `scripts/test_cutout_shadow_check.py` | `docs/ideas.md` |
 | `GX_T_POINT_SHADOW_FOV_LEGACY` | `diagnostic` | `src/renderer/gfx/light.c:383` | `scripts/cube_projection_check.py`, `scripts/test_cube_projection_contract.py` | `docs/capture_camera_audit_2026-11.md`, `docs/ideas.md` (+3) |
@@ -847,7 +847,7 @@ tests are excluded from references to avoid self-references.
 | `GX_T_REFLECTION_F0` | `diagnostic` | `src/renderer/gfx/load.c:816`, `src/renderer/gfx/shader.c:1568` | `scripts/planar_owner_gate_check.py`, `scripts/planar_ssr_fallback_check.py` (+10) | `docs/gfx_editor_rework.md`, `docs/gfx_pipeline_contract.md` (+2) |
 | `GX_T_REFLECTION_MATERIAL_BIND` | `diagnostic` | `src/renderer/gfx/draw.c:5951` | `scripts/ssr_reflection_f0_check.py`, `scripts/test_ssr_reflection_f0_contract.py` | - |
 | `GX_T_REFLECTION_MATERIAL_TRACE` | `diagnostic` | `src/renderer/gfx/draw.c:5418,5457,5969` | `scripts/reflection_source_map_check.py`, `scripts/ssr_reflection_f0_check.py` | `docs/ideas.md`, `docs/lean_headroom_audit_2026-12-13.md` |
-| `GX_T_REFLECTION_PREPASS_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:3652` | `scripts/reflection_source_roles_check.py`, `scripts/test_reflection_source_roles_contract.py` | - |
+| `GX_T_REFLECTION_PREPASS_TRACE` | `diagnostic` | `src/renderer/gfx/model.c:3652` | `scripts/reflection_source_roles_check.py`, `scripts/test_reflection_source_roles_contract.py` | `docs/ideas.md` |
 | `GX_T_REFLECTION_SOURCE_FAIL_FRAME` | `failure-injection` | `src/renderer/gfx/gfx_pipeline.c:1210` | `scripts/oracle_reflection_detail_check.py`, `scripts/test_oracle_reflection_contract.py` | - |
 | `GX_T_REFLECTION_SOURCE_MAP` | `diagnostic` | `src/renderer/gfx/load.c:817` | `scripts/oracle_reflection_detail_check.py`, `scripts/reflection_source_map_check.py` (+4) | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` |
 | `GX_T_REFLECTION_SOURCE_STATS` | `diagnostic` | `src/renderer/gfx/gfx_pipeline.c:1232` | `scripts/oracle_reflection_detail_check.py`, `scripts/reflection_source_map_check.py` (+3) | `docs/gfx_pipeline_contract.md`, `docs/ideas.md` |
