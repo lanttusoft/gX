@@ -189,6 +189,7 @@ print("CACHE_GATE: PASS")
             '''), encoding="utf-8")
         environment = dict(os.environ)
         environment["GX_SCRATCH"] = str(root / "scratch")
+        environment["AUDIT_CACHE"] = "1"
         environment["AUDIT_CACHE_DIR"] = str(cache)
         command = [sys.executable,
                    str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
