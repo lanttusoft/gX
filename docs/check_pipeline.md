@@ -331,6 +331,24 @@ The default report inspects both lanes. `--target check` or
 target) fails on duplicate test invocations and verifies the nine
 GX-I184 dedup-owned tests are still reachable through their sub-targets.
 
+<!-- [ai: idea=GX-I289] one default build per aggregate invocation; standalone targets keep all. -->
+### Build wrapper ownership
+
+`all` is phony and runs `bash build.sh $(BUILD_TYPE)`. Recursive calls from
+`check`, `check-cpu`, `check-fast`, `check-all` and `check-changed` whose
+child target has an `all` prerequisite pass GNU Make's invocation-local
+`--old-file=all` after the target name (37 audited calls: 2 + 13 + 20 + 1 + 1),
+because the owning aggregate already ran the single default build. Standalone
+targets keep their `: all` prerequisite and an independent invocation runs the
+build wrapper once; no persistent stamp, exported skip flag or `MAKELEVEL`
+heuristic is used. `build.sh` configure-cache behavior, alternate build trees,
+gate order, strict plans and receipts are unchanged. `check-plan-check`
+rejects a missing `--old-file=all` on a build-dependent recursive call and
+rejects the option on a non-build target; `test_check_plan.py` includes a
+disposable GNU Make fixture proving one build per aggregate (including `-j4`),
+standalone builds, detection of a missing suppression, and that a failed
+parent build never launches children.
+
 <!-- [ai: GX-I253 lane profile grouping, metadata and shell timestamps.] -->
 ## Timing
 

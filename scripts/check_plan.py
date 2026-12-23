@@ -23,7 +23,11 @@ ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "Makefile"
 GATES = ROOT / "gates.toml"
 FAST_MANIFEST = ROOT / "scripts" / "fixtures" / "check_fast_tests.txt"
+TARGET_LINE = re.compile(
+    r"^([A-Za-z0-9_./-]+)\s*:(?!=)\s*(.*)$")
 MAKE_CALL = re.compile(r"\$\(MAKE\)\s+-s\s+([A-Za-z0-9_./-]+)")
+BUILD_OWNER_TARGETS = ("check", "check-cpu", "check-fast", "check-all",
+                       "check-changed")
 UNITTEST = re.compile(
     r"python3\s+-m\s+unittest\s+discover\s+-s\s+scripts\s+-p\s+(\S+)")
 SCRIPT = re.compile(r"python3\s+(scripts/[A-Za-z0-9_./-]+\.py)")
@@ -63,6 +67,47 @@ def parse_recipes(text):
         match = re.match(r"^([A-Za-z0-9_./-]+)\s*:", raw)
         current = match.group(1) if match else None
     return recipes
+
+
+#ai: GX-I289 — recursive build-dependent calls must suppress the already
+#   completed `all` wrapper with invocation-local --old-file=all.
+def parse_dependencies(text):
+    dependencies = {}
+    for raw in text.splitlines():
+        if not raw or raw.startswith("\t") or raw.lstrip().startswith("#"):
+            continue
+        match = TARGET_LINE.match(raw)
+        if not match:
+            continue
+        rest = raw[match.end(1):].split("#", 1)[0].strip()
+        if rest.startswith(":"):
+            rest = rest[1:].strip()
+        dependencies[match.group(1)] = [
+            item for item in rest.split() if item]
+    return dependencies
+
+
+def build_wrapper_problems(recipes, dependencies):
+    problems = []
+    for target in BUILD_OWNER_TARGETS:
+        if "all" not in dependencies.get(target, []):
+            problems.append(f"{target}: missing all build prerequisite")
+        for command in recipes.get(target, []):
+            for match in re.finditer(
+                    r"\$\(MAKE\)\s+-s\s+([A-Za-z0-9_./-]+)(.*)$", command):
+                child = match.group(1)
+                suffix = match.group(2).split()
+                suppressed = "--old-file=all" in suffix
+                if "all" in dependencies.get(child, []):
+                    if not suppressed:
+                        problems.append(
+                            f"{target}: recursive build target {child} "
+                            "lacks --old-file=all")
+                elif suppressed:
+                    problems.append(
+                        f"{target}: unexpected --old-file=all on non-build "
+                        f"target {child}")
+    return problems
 
 
 def normalize(command):
@@ -374,7 +419,8 @@ def main():
                         help="fail on duplicate test invocations")
     args = parser.parse_args()
     targets = args.target or ["check", "check-fast"]
-    recipes = parse_recipes(MAKEFILE.read_text())
+    text = MAKEFILE.read_text()
+    recipes = parse_recipes(text)
     result = report(recipes, targets)
     print_report(result)
     if args.json:
@@ -383,6 +429,8 @@ def main():
     if args.check:
         problems = duplicate_tests(result, required=DEDUP_TEST_OWNERS)
         problems.extend(lane_problems(result))
+        problems.extend(build_wrapper_problems(
+            recipes, parse_dependencies(text)))
         try:
             problems.extend(cpu_manifest_problems(result))
         except (OSError, RuntimeError) as error:

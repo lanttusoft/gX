@@ -57,17 +57,20 @@ export GX_AUDIT_WINDOW ?= hidden
 all:
 	bash build.sh $(BUILD_TYPE)
 
+#ai: GX-I289 — recursive build-dependent checks pass `--old-file=all` after
+#   the target name because the owning aggregate already ran the single
+#   default build; standalone targets keep their `: all` prerequisite.
 check: all
 	@echo "== [gX CI] CPU lane =="
-	$(MAKE) -s check-cpu
+	$(MAKE) -s check-cpu --old-file=all
 	@echo "== [gX CI] gate lane =="
-	$(MAKE) -s check-gpu
+	$(MAKE) -s check-gpu --old-file=all
 
 #ai: GX-I199 — full evidence lane; platinum requires its completed receipt.
 .PHONY: check-all
 check-all: all
 	@echo "== [gX CI] full evidence lane =="
-	$(MAKE) -s check-cpu
+	$(MAKE) -s check-cpu --old-file=all
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/audit_summary.py --plan release --jobs $(AUDIT_JOBS) --receipt "$(CHECK_ALL_RECEIPT)" --plan-name check-all
 
 check-cpu: all
@@ -311,7 +314,7 @@ check-cpu: all
 	python3 scripts/sbom.py --check
 	$(MAKE) -s asset-clearance-check
 	$(MAKE) -s paper-attribution-check
-	$(MAKE) -s compiler-check
+	$(MAKE) -s compiler-check --old-file=all
 	@echo "== [gX CI] hardware report =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/hw_report_check.py
 	@echo "== [gX CI] error-handling audit =="
@@ -328,30 +331,30 @@ check-cpu: all
 	python3 scripts/math_property_check.py
 	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
 	#ai: exact stored-float residual bounds with separate measured CPU uncertainty.
-	$(MAKE) -s reprojection-residual-check
+	$(MAKE) -s reprojection-residual-check --old-file=all
 	#ai: depth/UV/jitter input sensitivity with conditional simulated quantization.
-	$(MAKE) -s depth-input-check
+	$(MAKE) -s depth-input-check --old-file=all
 	#ai: source-grounded planar camera/UV geometry and asymmetric convention witnesses.
-	$(MAKE) -s planar-geometry-check
+	$(MAKE) -s planar-geometry-check --old-file=all
 	#ai: native reflected vs rebuilt camera orientation and conditional winding witnesses.
-	$(MAKE) -s reflection-handedness-check
+	$(MAKE) -s reflection-handedness-check --old-file=all
 	#ai: near clipping before perspective divide and mixed-w winding negative controls.
-	$(MAKE) -s projection-clipping-check
+	$(MAKE) -s projection-clipping-check --old-file=all
 	#ai: canonical cubemap geometry and asymmetric negative-X correspondence.
-	$(MAKE) -s cubemap-geometry-check
+	$(MAKE) -s cubemap-geometry-check --old-file=all
 	#ai: radial point-shadow depth, strict comparisons and error-margin witnesses.
-	$(MAKE) -s point-shadow-depth-check
+	$(MAKE) -s point-shadow-depth-check --old-file=all
 	#ai: source-order cascade boundaries and conditional fade/projection witnesses.
-	$(MAKE) -s csm-contract-check
+	$(MAKE) -s csm-contract-check --old-file=all
 	#ai: source-grounded GTAO native/scalar proof witnesses.
-	$(MAKE) -s gtao-contract-check
+	$(MAKE) -s gtao-contract-check --old-file=all
 	#ai: SSGI normalized fallback and tangent predicate correspondence.
-	$(MAKE) -s ssgi-contract-check
+	$(MAKE) -s ssgi-contract-check --old-file=all
 	$(MAKE) -s postprocess-contract-check
 	#ai: offline COLLADA import uses the owned fixture and assimp when available.
-	$(MAKE) -s model-import-check
+	$(MAKE) -s model-import-check --old-file=all
 	#ai: offline editor reports write only on explicit submit; preserve user files.
-	$(MAKE) -s gfx-bug-report-check
+	$(MAKE) -s gfx-bug-report-check --old-file=all
 	@echo "== [gX CI] proofs (Lean specs, ../proofs) =="
 	$(MAKE) -s proofs
 	@echo "== [gX CI] OK =="
@@ -403,7 +406,7 @@ hw-report-check:
 .PHONY: check-changed
 check-changed: all
 	@echo "== [gX dev] changed-feature gate lane =="
-	$(MAKE) -s check-cpu
+	$(MAKE) -s check-cpu --old-file=all
 	python3 scripts/gates.py plan --tier "$${TIER:-quick}" --changed "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked)
 	python3 scripts/gates.py run --tier "$${TIER:-quick}" --changed "$${BASE:-HEAD}" --jobs "$${AUDIT_JOBS:-1}" $(if $(filter 0,$(CHECK_CHANGED_CACHE)),--no-cache) $(if $(GATE_EVIDENCE),--evidence "$(GATE_EVIDENCE)",) $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked)
 
@@ -446,7 +449,7 @@ check-fast: all
 	#ai: GX-I252 — fail closed on stale shader inventory before the fast lane.
 	python3 scripts/gen_shader_inventory.py --check
 	$(MAKE) -s check-plan-check
-	$(MAKE) -s check-fast-gpu
+	$(MAKE) -s check-fast-gpu --old-file=all
 	# [ai: idea=GX-I282] audited fast subset uses the shared CPU runner;
 	#   the three remaining direct tests and sub-targets stay serial.
 	python3 scripts/check_cpu_runner.py --manifest scripts/fixtures/check_fast_tests.txt --jobs $(CPU_TEST_JOBS)
@@ -611,41 +614,41 @@ check-fast: all
 	@echo "== [gX fast] GUI text metric at 100/125/150/175% =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gui_text_metric_check.py
 	@echo "== [gX fast] specular occlusion =="
-	$(MAKE) -s gfx-specular-occlusion-check
+	$(MAKE) -s gfx-specular-occlusion-check --old-file=all
 	@echo "== [gX fast] transparency conformance =="
-	$(MAKE) -s transparency-check
+	$(MAKE) -s transparency-check --old-file=all
 	@echo "== [gX fast] generated material fixtures =="
-	$(MAKE) -s material-fixtures-check
+	$(MAKE) -s material-fixtures-check --old-file=all
 	@echo "== [gX fast] glass refraction capture order =="
-	$(MAKE) -s glass-refraction-check
+	$(MAKE) -s glass-refraction-check --old-file=all
 	@echo "== [gX fast] transparent shadow policy =="
-	$(MAKE) -s transparent-shadow-check
+	$(MAKE) -s transparent-shadow-check --old-file=all
 	@echo "== [gX fast] alpha-tested cutout shadows =="
-	$(MAKE) -s cutout-shadow-check
+	$(MAKE) -s cutout-shadow-check --old-file=all
 	@echo "== [gX fast] generated water fixtures =="
-	$(MAKE) -s water-fixture-check
+	$(MAKE) -s water-fixture-check --old-file=all
 	@echo "== [gX fast] shallow-pool footstep ripples =="
-	$(MAKE) -s water-footstep-check
+	$(MAKE) -s water-footstep-check --old-file=all
 	@echo "== [gX fast] bounded shallow pool =="
-	$(MAKE) -s water-pool-check
+	$(MAKE) -s water-pool-check --old-file=all
 	@echo "== [gX fast] depth shallow tint =="
-	$(MAKE) -s water-depth-tint-check
+	$(MAKE) -s water-depth-tint-check --old-file=all
 	@echo "== [gX fast] physics water entry =="
-	$(MAKE) -s physics-water-entry-check
+	$(MAKE) -s physics-water-entry-check --old-file=all
 	@echo "== [gX fast] wading source =="
-	$(MAKE) -s water-wade-check
+	$(MAKE) -s water-wade-check --old-file=all
 	@echo "== [gX fast] generated glass normals =="
-	$(MAKE) -s glass-normal-check
+	$(MAKE) -s glass-normal-check --old-file=all
 	@echo "== [gX fast] cellular decorative glass =="
-	$(MAKE) -s decorative-glass-check
+	$(MAKE) -s decorative-glass-check --old-file=all
 	@echo "== [gX fast] backlit stained glass =="
-	$(MAKE) -s stained-glass-check
+	$(MAKE) -s stained-glass-check --old-file=all
 	@echo "== [gX fast] reflection independence =="
-	$(MAKE) -s reflection-independence-check
+	$(MAKE) -s reflection-independence-check --old-file=all
 	@echo "== [gX fast] off-screen reflection witness =="
-	$(MAKE) -s offscreen-reflection-check
+	$(MAKE) -s offscreen-reflection-check --old-file=all
 	@echo "== [gX fast] light culling specular =="
-	$(MAKE) -s light-culling-specular-check
+	$(MAKE) -s light-culling-specular-check --old-file=all
 	@echo "== [gX fast] GFX editor hierarchy =="
 	$(MAKE) -s gfx-layout-analyzer-check
 	@echo "== [gX fast] feature -> editor map =="
@@ -665,7 +668,7 @@ check-fast: all
 	@echo "== [gX fast] teapot topology and normals =="
 	$(MAKE) -s teapot-normals-check
 	@echo "== [gX fast] LED cluster LOD =="
-	$(MAKE) -s led-cluster-check
+	$(MAKE) -s led-cluster-check --old-file=all
 	@echo "== [gX fast] reflection regions =="
 	$(MAKE) -s reflection-regions-check
 	@echo "== [gX fast] external presets =="
