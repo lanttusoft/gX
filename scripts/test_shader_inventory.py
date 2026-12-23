@@ -229,8 +229,7 @@ class ShaderInventoryTests(unittest.TestCase):
         preflight = "python3 scripts/gen_shader_inventory.py --check"
         for target, first_work in (
                 ("check-cpu", "$(MAKE) -s check-cpu-tests-parallel"),
-                ("check-fast",
-                 "python3 -m unittest discover -s scripts -p test_check_cpu_runner.py")):
+                ("check-fast", "$(MAKE) -s check-fast-gpu")):
             block = recipe(target)
             self.assertIn(preflight, block)
             self.assertIn(first_work, block)
