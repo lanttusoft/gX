@@ -51,13 +51,27 @@ static const gX_I8 *gX_Error_Names[GX_ERR_COUNT] = {
     "assert",
 };
 
+//[ai: idea=GX-I265] set the assert slot before logging the error.assert event.
 gX_I0 gX_Assert_Fail(const gX_I8 *expression, const gX_I8 *file, gX_I32 line,
     const gX_I8 *function) {
-    gX_TraceLog(gX_LOG_ERROR, "GX_ASSERT: %s at %s:%d (%s)",
-        expression ? expression : "?", file ? file : "?", line,
-        function ? function : "?");
-    gX_Error_Set(GX_ERR_ASSERT, file, line, "assert failed: %s",
-        expression ? expression : "?");
+    gX_I8 fields[96];
+    gX_Error_Slot.code = GX_ERR_ASSERT;
+    snprintf((char *)gX_Error_Slot.file, sizeof(gX_Error_Slot.file), "%s",
+        file ? (const char *)file : "?");
+    gX_Error_Slot.line = line;
+    snprintf((char *)gX_Error_Slot.message, sizeof(gX_Error_Slot.message),
+        "assert failed: %s", expression ? (const char *)expression : "?");
+    snprintf((char *)fields, sizeof(fields), "code=%d name=%s",
+        (gX_I32)GX_ERR_ASSERT, gX_Error_Name(GX_ERR_ASSERT));
+    gX_Log_ScopeBegin("error", "assert", fields);
+    gX_Log_MessageAt(gX_LOG_MODULE_DEFAULT, gX_LOG_ERROR,
+        (const gX_I8 *)__FILE__, __LINE__, (const gX_I8 *)__func__,
+        "GX_ASSERT: %s at %s:%d (%s) code=%d name=%s",
+        expression ? (const char *)expression : "?",
+        file ? (const char *)file : "?", line,
+        function ? (const char *)function : "?", (gX_I32)GX_ERR_ASSERT,
+        gX_Error_Name(GX_ERR_ASSERT));
+    gX_Log_ScopeEnd();
     const char *fatal = getenv("GX_ASSERT_FATAL");
     if (fatal && fatal[0] == '1') abort();
 }

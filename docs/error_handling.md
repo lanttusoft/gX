@@ -33,6 +33,10 @@ position and traces one machine-readable line:
 GX_ERROR: preset not found: resources/tools/nope.json code=1 name=not-found at src/tools/gfx/gfx_editor.cpp:1838
 ```
 
+`GX_ASSERT` sets the structured error slot (`name=assert`, code 10) before
+logging its `error.assert` event, so the error report and log record agree on
+the assert metadata instead of reusing an older slot.
+
 | Code | Name | Typical cause |
 |---|---|---|
 | 0 | none | cleared |

@@ -22,6 +22,9 @@ class LoggingContractTests(unittest.TestCase):
         cls.platform = (ROOT / "src/common/platform.c").read_text()
         cls.debug = (ROOT / "src/common/debug.c").read_text()
         cls.loop = (ROOT / "src/main_loop.c").read_text()
+        cls.json_marshal = (ROOT / "src/common/marshal/json.c").read_text()
+        cls.error = (ROOT / "src/common/error.c").read_text()
+        cls.profiler = (ROOT / "src/common/profiler.c").read_text()
         cls.panel = (ROOT / "src/tools/gfx/debug_panel.cpp").read_text()
         cls.gate = (ROOT / "scripts/debug_check.py").read_text()
         cls.docs = (ROOT / "docs/debugging.md").read_text()
@@ -72,6 +75,41 @@ class LoggingContractTests(unittest.TestCase):
             self.assertIn(token, self.source)
         self.assertIn("gX_Log_ErrorWriteReport", self.header)
 
+    def test_followup_events_noise_and_tail_order(self):
+        for token in (
+                'gX_Log_ScopeBegin("json", "document", detail);',
+                'gX_Log_ScopeBegin("json", "field", detail);',
+                '"JSON_DOCUMENT: %s %s fields=%u"',
+                'gX_JSON_DocumentEvent("load", "ok"',
+                'gX_JSON_DocumentEvent("save"',
+                'gX_Log_MessageAt(gX_LOG_MODULE_COMMON, gX_LOG_TRACE',
+                '"JSON: %s type=%s value=%s"',
+                "action=load status=missing fields=0"):
+            self.assertIn(token, self.json_marshal)
+        self.assertNotIn("<0x%lx>", self.json_marshal)
+        for token in (
+                "gX_Error_Slot.code = GX_ERR_ASSERT;",
+                'gX_Log_ScopeBegin("error", "assert", fields);',
+                "GX_ASSERT: %s at %s:%d (%s) code=%d name=%s",
+                "gX_Error_Name(GX_ERR_ASSERT)"):
+            self.assertIn(token, self.error)
+        self.assertLess(
+            self.error.index("gX_Error_Slot.code = GX_ERR_ASSERT;"),
+            self.error.index('gX_Log_ScopeBegin("error", "assert"'))
+        self.assertLess(
+            self.error.index('gX_Log_ScopeBegin("error", "assert"'),
+            self.error.index('"GX_ASSERT: %s at %s:%d (%s)'))
+        for token in (
+                'gX_Log_ScopeBegin("profiler", "overrun", fields);',
+                'gX_Log_ScopeBegin("profiler", "dump", fields);',
+                "gX_Log_ScopeEnd();"):
+            self.assertIn(token, self.profiler)
+        self.assertLess(self.profiler.index("gX_Log_RingDump();"),
+                        self.profiler.index("gX_Profiler_Dump();"))
+        for token in ("json.document", "json.field", "error.assert",
+                      "profiler.overrun", "profiler.dump"):
+            self.assertIn(token, self.docs)
+
     def test_sinks_rotation_summary_and_counters(self):
         for token in (
                 "GX_LOG_FILE_MAX_BYTES", "GX_LOG_FILE_KEEP",
@@ -107,7 +145,9 @@ class LoggingContractTests(unittest.TestCase):
                 "GX_LOG_FILE_MAX_BYTES", "GX_LOG_FILE_KEEP",
                 "GX_LOG_SUMMARY", "GX_LOG_ERROR_REPORT",
                 "gX_Log_ScopeBegin", "gX_Log_MessageAt",
-                "gX_Log_ErrorWriteReport", "Log filter"):
+                "gX_Log_ErrorWriteReport", "Log filter",
+                "json.document", "json.field", "error.assert",
+                "profiler.overrun", "profiler.dump"):
             self.assertIn(token, self.docs)
         for token in ("gX_Log_MessageAt", "gX_Log_ScopeBegin/End",
                       "gX_Log_GetStats", "gX_Log_ErrorWriteReport"):

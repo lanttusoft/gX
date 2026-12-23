@@ -65,25 +65,55 @@ def crash_leg():
 
 def watchdog_leg():
     #opencode: GX_FRAME_WATCHDOG_MS=1 is below any real frame, so every frame
-    #   flags: the overrun logs, then the zone dump and the log tail. The
+    #   flags: the overrun logs, then the log tail before the zone dump. The
     #   abort variant must crash with the full context.
-    environment = audit.scene_env({
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_FRAMES": "40",
-        "GX_FRAME_WATCHDOG_MS": "1",
-    }, clean=True)
-    with audit.settings_preserved():
-        result = audit.run_scene("--gfx", environment, width=None, height=None,
-            fps=None, frames=40, timeout=120, check=True)
-    output = audit.strip_ansi(result.stdout or "")
-    if "GX_WATCHDOG: frame" not in output:
-        raise RuntimeError("watchdog did not flag the overrun")
-    if "zone dump follows" not in output:
-        raise RuntimeError("watchdog dump missing")
-    if "GX_PROFILE: frame=" not in output:
-        raise RuntimeError("watchdog did not dump the profiler")
-    if "LOG TAIL" not in output:
-        raise RuntimeError("watchdog lost the log tail")
+    with tempfile.TemporaryDirectory(prefix="watch_events_",
+                                     dir="/tmp/opencode") as temporary:
+        jsonl_path = Path(temporary) / "watchdog.jsonl"
+        environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "40",
+            "GX_FRAME_WATCHDOG_MS": "1",
+            "GX_LOG_JSONL": "1",
+            "GX_LOG_FILE": str(jsonl_path),
+        }, clean=True)
+        with audit.settings_preserved():
+            result = audit.run_scene("--gfx", environment, width=None,
+                height=None, fps=None, frames=40, timeout=120, check=True)
+        output = audit.strip_ansi(result.stdout or "")
+        if "GX_WATCHDOG: frame" not in output:
+            raise RuntimeError("watchdog did not flag the overrun")
+        if "zone dump follows" not in output:
+            raise RuntimeError("watchdog dump missing")
+        if "GX_PROFILE: frame=" not in output:
+            raise RuntimeError("watchdog did not dump the profiler")
+        if "LOG TAIL" not in output:
+            raise RuntimeError("watchdog lost the log tail")
+        dump_at = output.find("GX_PROFILE: frame=")
+        tail_at = output.find("LOG TAIL")
+        if dump_at < 0 or tail_at < 0 or tail_at > dump_at:
+            raise RuntimeError("watchdog dumped profiler before the log tail")
+        tail_lines = []
+        for line in output[tail_at:].splitlines()[1:]:
+            if not line.startswith("  "):
+                break
+            tail_lines.append(line)
+        if not any("GX_WATCHDOG: frame" in line for line in tail_lines):
+            raise RuntimeError("watchdog log tail lost the overrun evidence")
+        docs = [json.loads(line) for line in
+                jsonl_path.read_text(encoding="utf-8").splitlines()]
+        overrun = [doc for doc in docs
+                   if doc["section"] == "profiler"
+                   and doc["event"] == "overrun"]
+        dumped = [doc for doc in docs
+                  if doc["section"] == "profiler"
+                  and doc["event"] == "dump"]
+        if not overrun or overrun[0]["level"] != "WARNING" \
+                or "GX_WATCHDOG: frame" not in overrun[0]["msg"]:
+            raise RuntimeError("profiler.overrun event missing")
+        if not dumped or dumped[0]["level"] != "INFO" \
+                or "GX_PROFILE: frame=" not in dumped[0]["msg"]:
+            raise RuntimeError("profiler.dump event missing")
     fatal = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_FRAMES": "40",
@@ -105,21 +135,44 @@ def watchdog_leg():
 
 def assert_leg():
     #opencode: GX_ASSERT must log the expression/file/line/function, set the
-    #   error slot (name=assert) and, under GX_ASSERT_FATAL=1, abort so the
-    #   crash handler captures the full trace.
-    environment = audit.scene_env({
-        "GX_FIXED_DT": "0.0166666667",
-        "GX_FRAMES": "20",
-        "GX_DEBUG_ASSERT_TEST": "5",
-    }, clean=True)
-    with audit.settings_preserved():
-        result = audit.run_scene("--gfx", environment, width=None, height=None,
-            fps=None, frames=20, timeout=120, check=True)
-    output = audit.strip_ansi(result.stdout or "")
-    if "GX_ASSERT: 1 == 2 at " not in output:
-        raise RuntimeError("assert message missing")
-    if "name=assert" not in output:
-        raise RuntimeError("assert error slot missing")
+    #   error slot (name=assert) before logging and, under GX_ASSERT_FATAL=1,
+    #   abort so the crash handler captures the full trace.
+    with tempfile.TemporaryDirectory(prefix="assert_events_",
+                                     dir="/tmp/opencode") as temporary:
+        jsonl_path = Path(temporary) / "assert.jsonl"
+        report_path = Path(temporary) / "assert-error.json"
+        environment = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "20",
+            "GX_DEBUG_ASSERT_TEST": "5",
+            "GX_LOG_JSONL": "1",
+            "GX_LOG_FILE": str(jsonl_path),
+            "GX_LOG_ERROR_REPORT": str(report_path),
+        }, clean=True)
+        with audit.settings_preserved():
+            result = audit.run_scene("--gfx", environment, width=None,
+                height=None, fps=None, frames=20, timeout=120, check=True)
+        output = audit.strip_ansi(result.stdout or "")
+        if "GX_ASSERT: 1 == 2 at " not in output:
+            raise RuntimeError("assert message missing")
+        if "name=assert" not in output:
+            raise RuntimeError("assert error slot missing")
+        docs = [json.loads(line) for line in
+                jsonl_path.read_text(encoding="utf-8").splitlines()]
+        events = [doc for doc in docs
+                  if doc["section"] == "error" and doc["event"] == "assert"]
+        if not events or events[0]["level"] != "ERROR" \
+                or "GX_ASSERT: 1 == 2 at " not in events[0]["msg"] \
+                or "name=assert" not in events[0]["msg"] \
+                or not events[0]["source"].endswith("error.c"):
+            raise RuntimeError("error.assert event missing or malformed")
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        last_error = report.get("last_error", {})
+        if last_error.get("code") != 10 \
+                or "assert failed: 1 == 2" not in last_error.get("message", "") \
+                or not last_error.get("file", "").endswith("debug.c"):
+            raise RuntimeError(
+                f"assert error report association wrong: {last_error}")
     fatal = audit.scene_env({
         "GX_FIXED_DT": "0.0166666667",
         "GX_FRAMES": "20",
@@ -318,6 +371,13 @@ def log_leg():
                 or not scoped["source"].endswith("debug.c") \
                 or scoped["line"] <= 0 or not scoped["func"]:
             raise RuntimeError("extended JSONL call-site/scope fields bad")
+        if not [doc for doc in docs if doc["section"] == "json"
+                and doc["event"] == "document"]:
+            raise RuntimeError("extended JSONL missing json.document event")
+        if any(doc["section"] == "json" and doc["event"] == "field"
+               for doc in docs) or any(doc["msg"].startswith("JSON:")
+               for doc in docs):
+            raise RuntimeError("default debug JSONL leaked trace JSON fields")
         if not report_path.is_file():
             raise RuntimeError("error report file missing")
         report = json.loads(report_path.read_text())
@@ -328,6 +388,34 @@ def log_leg():
                 or not report.get("last_error", {}).get("file", "").endswith(
                     "debug.c"):
             raise RuntimeError(f"error report fields wrong: {report}")
+    #ai: GX-I265 — per-field marshal events are trace-only and pointer-free.
+    with tempfile.TemporaryDirectory(prefix="log_json_fields_",
+                                     dir="/tmp/opencode") as temporary:
+        field_path = Path(temporary) / "fields.jsonl"
+        field_env = audit.scene_env({
+            "GX_FIXED_DT": "0.0166666667",
+            "GX_FRAMES": "5",
+            "GX_LOG_JSONL": "1",
+            "GX_LOG_FILE": str(field_path),
+            "GX_LOG_CONSOLE": "0",
+            "GX_LOG_MODULE_LEVELS": "common=trace",
+        }, clean=True)
+        with audit.settings_preserved():
+            audit.run_scene("--gfx", field_env, width=None, height=None,
+                fps=None, frames=5, timeout=120, check=True)
+        field_docs = [json.loads(line) for line in
+                      field_path.read_text(encoding="utf-8").splitlines()]
+        field_events = [doc for doc in field_docs
+                        if doc["section"] == "json"
+                        and doc["event"] == "field"]
+        if not field_events:
+            raise RuntimeError("trace JSON field events missing")
+        for doc in field_events:
+            if doc["level"] != "TRACE" \
+                    or not doc["fields"].startswith("key="):
+                raise RuntimeError("JSON field event level/fields wrong")
+            if "<0x" in doc["msg"]:
+                raise RuntimeError("JSON field event leaked a raw address")
     #ai: GX-I264 — counters/summary, rotation, independent sink filter
     with tempfile.TemporaryDirectory(prefix="log_summary_",
                                      dir="/tmp/opencode") as temporary:

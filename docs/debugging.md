@@ -6,11 +6,12 @@ Five layers, each with a gate:
    ([`error_handling.md`](error_handling.md)); GL/RHI error recipes in
    [`error_hints.md`](error_hints.md); sentinel colors in
    [`debug_colors.md`](debug_colors.md). `GX_ASSERT(cond)` covers states that
-   must never happen: it logs the expression/file/line/function, sets the
-   error slot (`name=assert`) and, with `GX_ASSERT_FATAL=1`, aborts so the
-   crash handler captures the full trace. Boundary failures keep using
-   `GX_ERROR_SET` with a return. `GX_DEBUG_ASSERT_TEST=<frame>` fires a
-   deliberate failing assert for the gate.
+   must never happen: it sets the error slot (`name=assert`, code 10) before
+   logging the `error.assert` event with the expression/file/line/function,
+   and with `GX_ASSERT_FATAL=1`, aborts so the crash handler captures the full
+   trace. Boundary failures keep using `GX_ERROR_SET` with a return.
+   `GX_DEBUG_ASSERT_TEST=<frame>` fires a deliberate failing assert for the
+   gate.
 2. **Crashes** — `src/common/debug.c`: SIGSEGV/SIGABRT/SIGFPE/SIGBUS/SIGILL
    dump the register file (x86_64 RIP/RSP/RBP, RAX-R15, EFLAGS), the recent
    log lines (`LOG TAIL`), a stack with frames and an
@@ -49,10 +50,11 @@ Five layers, each with a gate:
    `self_ms` args; `GX_PROFILE_TRACE_EVENTS=N` overrides the ring capacity
    (default 65536, oldest events overwritten). `make gfx-profile-check` pins the
    dump hierarchy/rolling fields and the structured trace export.
-   `GX_FRAME_WATCHDOG_MS=<ms>` flags frames over the budget: the overrun logs
-   with a zone dump and the log tail (rate-limited to one dump per 60 frames),
-   and `GX_FRAME_WATCHDOG_ABORT=1` aborts on the first overrun so the crash
-   handler captures everything.
+   `GX_FRAME_WATCHDOG_MS=<ms>` flags frames over the budget: the overrun emits
+   a `profiler.overrun` event, dumps the causal log tail first and then the
+   zone dump (`profiler.dump`) (rate-limited to one dump per 60 frames), and
+   `GX_FRAME_WATCHDOG_ABORT=1` aborts on the first overrun so the crash handler
+   captures everything.
 
 5. **Memory** — `GX_MEM_DEBUG=1` dumps the allocator accounting after the
    unload (`GX_MEM: live=… bytes=… peak=… allocs=… frees=… leaks=…`) plus the
@@ -109,6 +111,17 @@ on-screen `gX_Msg` feed. Env hooks:
   `gX_Log_MessageAt(module, level, file, line, function, fmt, ...)` attaches an
   optional call site with a basename-only `source`. Legacy `gX_TraceLog`/
   `gX_Log_Message` wrappers stay source-less and byte-compatible.
+- Stable structured events use the composite `section.event` IDs:
+  `json.document` (one DEBUG load/save summary with action/status/field
+  count), `json.field` (TRACE-only per-field detail; raw data addresses are
+  omitted), `error.assert` (ERROR, with the error slot set before logging),
+  `profiler.overrun` (watchdog warning/error) and `profiler.dump` (INFO dump
+  header and rows). Per-field `JSON:` INFO lines are gone; default DEBUG
+  logging keeps only the concise document event, while `--logLevel trace`
+  shows field events. `JSON_SCHEMA:` warnings and the `GX_PROFILE:`/
+  `GX_ASSERT:`/`GX_WATCHDOG:` plain-text prefixes stay compatible. Watchdog
+  overruns dump the log ring before the profiler zone dump so the causal tail
+  is not overwritten by the larger dump.
 - `GX_LOG_SUMMARY=1` prints one `GX_LOG_SUMMARY: emitted=… filtered=…
   deduped=… truncated=… ring_overwritten=… sink_errors=… rotations=…` line at
   normal exit (valid JSON event line when JSON/JSONL mode is active);

@@ -74,15 +74,50 @@ gX_I32 gX_JSON_Deinit(gX_I0) {
     return 0;
 }
 
+//[ai: idea=GX-I265] stable marshal events; per-field detail is TRACE-only.
+static gX_I0 gX_JSON_DocumentEvent(const gX_I8 *action, const gX_I8 *status,
+    gX_U32 fields)
+{
+    gX_I8 detail[96];
+    snprintf((char *)detail, sizeof(detail),
+        "action=%s status=%s fields=%u", action ? (const char *)action : "?",
+        status ? (const char *)status : "?", fields);
+    gX_Log_ScopeBegin("json", "document", detail);
+    gX_Log_MessageAt(gX_LOG_MODULE_COMMON, gX_LOG_DEBUG,
+        (const gX_I8 *)__FILE__, __LINE__, (const gX_I8 *)__func__,
+        "JSON_DOCUMENT: %s %s fields=%u",
+        action ? (const char *)action : "?",
+        status ? (const char *)status : "?", fields);
+    gX_Log_ScopeEnd();
+}
+
+static gX_I0 gX_JSON_FieldEvent(const gX_I8 *key, const gX_I8 *type,
+    const gX_I8 *value)
+{
+    gX_I8 detail[96];
+    snprintf((char *)detail, sizeof(detail), "key=%s type=%s",
+        key ? (const char *)key : "?", type ? (const char *)type : "?");
+    gX_Log_ScopeBegin("json", "field", detail);
+    gX_Log_MessageAt(gX_LOG_MODULE_COMMON, gX_LOG_TRACE,
+        (const gX_I8 *)__FILE__, __LINE__, (const gX_I8 *)__func__,
+        "JSON: %s type=%s value=%s", key ? (const char *)key : "?",
+        type ? (const char *)type : "?", value ? (const char *)value : "");
+    gX_Log_ScopeEnd();
+}
+
 gX_I32 gX_JSON_Load(const gX_I8 *path) {
     gX_I32 errors = 0;
     gX_TraceLog_COMMON(gX_LOG_DEBUG,"Loading from path %s",path);
     
     json.root = json_object_from_file(path);
     if (!json.root) {
+        gX_Log_ScopeBegin("json", "document",
+            "action=load status=missing fields=0");
         gX_TraceLog(gX_LOG_WARNING,"file loading failed");
+        gX_Log_ScopeEnd();
         return 1;
     }
+    gX_JSON_DocumentEvent("load", "ok", json.schema->loadedCount);
     
     //gX_JSON_Root_Print();
     
@@ -124,7 +159,7 @@ gX_I32 gX_JSON_Load(const gX_I8 *path) {
                     sprintf(bfr,"%f ",value);
                     strcat(arraytext,bfr);
                 }
-                gX_TraceLog(gX_LOG_INFO,"JSON: %s [array(%i)]: %s <0x%lx>", objectstack, arraylen, arraytext, obj->dataPtr);
+                gX_JSON_FieldEvent(objectstack, "array", arraytext);
                 //opencode: dispatch by datatype instead of arraylen (handle all vector types + Rect + Color)
                 switch (obj->datatype) {
                     case gX_DATATYPE_F32V2: {
@@ -207,7 +242,9 @@ gX_I32 gX_JSON_Load(const gX_I8 *path) {
             }
             case json_type_boolean: {
                 gX_I1 value = json_object_get_boolean(obj->object);
-                gX_TraceLog(gX_LOG_INFO,"JSON: %s [boolean]: %i <0x%lx>", objectstack, value, obj->dataPtr);
+                gX_I8 valueText[8];
+                snprintf((char *)valueText, sizeof(valueText), "%d", value);
+                gX_JSON_FieldEvent(objectstack, "boolean", valueText);
                 //opencode: handle boolean -> I1
                 if (obj->datatype == gX_DATATYPE_I1) {
                     gX_I1 *ptr = obj->dataPtr;
@@ -217,7 +254,9 @@ gX_I32 gX_JSON_Load(const gX_I8 *path) {
             }
             case json_type_double: {
                 gX_F64 value = json_object_get_double(obj->object);
-                gX_TraceLog(gX_LOG_INFO,"JSON: %s [double]: %f <0x%lx>", objectstack, value, obj->dataPtr);
+                gX_I8 valueText[64];
+                snprintf((char *)valueText, sizeof(valueText), "%f", value);
+                gX_JSON_FieldEvent(objectstack, "double", valueText);
                 //opencode: handle F32 and F64
                 if (obj->datatype == gX_DATATYPE_F32) {
                     gX_F32 *ptr = obj->dataPtr;
@@ -230,7 +269,10 @@ gX_I32 gX_JSON_Load(const gX_I8 *path) {
             }
             case json_type_int: {
                 gX_I64 value = json_object_get_int64(obj->object);
-                gX_TraceLog(gX_LOG_INFO,"JSON: %s [int]: %li <0x%lx>", objectstack, value, obj->dataPtr);
+                gX_I8 valueText[32];
+                snprintf((char *)valueText, sizeof(valueText), "%lld",
+                    (long long)value);
+                gX_JSON_FieldEvent(objectstack, "int", valueText);
                 //opencode: handle all int datatypes
                 switch (obj->datatype) {
                     case gX_DATATYPE_I1:  { gX_I1  *p = obj->dataPtr; *p = (gX_I1)value;  break; }
@@ -252,7 +294,7 @@ gX_I32 gX_JSON_Load(const gX_I8 *path) {
             }
             case json_type_string: {
                 const gX_I8 *value = json_object_get_string(obj->object);
-                gX_TraceLog(gX_LOG_INFO,"JSON: %s [string]: %s <0x%lx>", objectstack, value, obj->dataPtr);
+                gX_JSON_FieldEvent(objectstack, "string", value);
                 //opencode: handle string -> STRING (bounded copy — dataSize
                 //   comes from GX_SCHEMAJSON_ADDOBJECT_STRING; fall back to
                 //   255 for legacy STRING registrations without a size).
@@ -420,11 +462,14 @@ gX_I32 gX_JSON_Save(const gX_I8 *path) {
         
     }
     
-    gX_TraceLog_COMMON(gX_LOG_DEBUG,"json.root: %s", json_object_get_string(json.root));
+    gX_TraceLog_COMMON(gX_LOG_TRACE,"json.root: %s", json_object_get_string(json.root));
     if (errors != 0) {
         //ai: GX-I116 K3 — never publish a partially built document.
+        gX_Log_ScopeBegin("json", "document",
+            "action=save status=error fields=0");
         gX_TraceLog_COMMON(gX_LOG_ERROR,
             "json save: object construction failed (%d)", errors);
+        gX_Log_ScopeEnd();
         return errors;
     }
     int flags = 0;
@@ -432,6 +477,8 @@ gX_I32 gX_JSON_Save(const gX_I8 *path) {
     flags |= JSON_C_TO_STRING_PRETTY;
     flags |= JSON_C_TO_STRING_PRETTY_TAB;
     errors = json_object_to_file_ext(path, json.root, flags);
+    gX_JSON_DocumentEvent("save", errors == 0 ? "ok" : "error",
+        json.schema->loadedCount);
     
     return errors;
 }

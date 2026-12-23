@@ -24,6 +24,7 @@
 **********************************************************************************************/
 
 //[ai: idea=GX-I263, reason="hierarchical sections/phases/zones with inclusive/self time and rolling percentiles"]
+//[ai: idea=GX-I265] stable overrun/dump events; dump causal tail before the zone list.
 #include "profiler.h"
 
 #include <stdio.h>
@@ -319,27 +320,36 @@ gX_I0 gX_Profiler_Reset(gX_I0) {
         if (frameMs > gX_Profiler_WatchdogMs) {
             const gX_I8 *abortEnv =
                 (const gX_I8 *)getenv("GX_FRAME_WATCHDOG_ABORT");
+            gX_I8 fields[96];
             gX_Profiler_WatchdogHits++;
+            snprintf((char *)fields, sizeof(fields),
+                "frame=%llu budget_ms=%.2f overruns=%llu",
+                (unsigned long long)gX_Profiler_FrameIndex,
+                gX_Profiler_WatchdogMs,
+                (unsigned long long)gX_Profiler_WatchdogHits);
             if (abortEnv && abortEnv[0] == '1') {
+                gX_Log_ScopeBegin("profiler", "overrun", fields);
                 gX_TraceLog(gX_LOG_ERROR,
                     "GX_WATCHDOG: frame %llu took %.2f ms (budget %.2f ms) "
                     "— aborting",
                     (unsigned long long)gX_Profiler_FrameIndex, frameMs,
                     gX_Profiler_WatchdogMs);
+                gX_Log_ScopeEnd();
                 abort();
             }
             if (gX_Profiler_WatchdogLastDump == 0
                 || gX_Profiler_FrameIndex - gX_Profiler_WatchdogLastDump >= 60) {
                 gX_Profiler_WatchdogLastDump = gX_Profiler_FrameIndex;
+                gX_Log_ScopeBegin("profiler", "overrun", fields);
                 gX_TraceLog(gX_LOG_WARNING,
                     "GX_WATCHDOG: frame %llu took %.2f ms (budget %.2f ms, "
                     "%llu overruns) — zone dump follows",
                     (unsigned long long)gX_Profiler_FrameIndex, frameMs,
                     gX_Profiler_WatchdogMs,
                     (unsigned long long)gX_Profiler_WatchdogHits);
-                gX_Profiler_Dump();
-                extern gX_I0 gX_Log_RingDump(gX_I0);
                 gX_Log_RingDump();
+                gX_Profiler_Dump();
+                gX_Log_ScopeEnd();
             }
         }
     }
@@ -561,6 +571,7 @@ gX_I0 gX_Profiler_Dump(gX_I0) {
     gX_F32 minMs = 0.0f;
     gX_F32 maxMs = 0.0f;
     gX_F64 avgMs = 0.0;
+    gX_I8 fields[96];
     if (gX_Profiler_HistoryCount > 0) {
         minMs = gX_Profiler_History[0];
         for (gX_U32 hi = 0; hi < gX_Profiler_HistoryCount; hi++) {
@@ -571,6 +582,10 @@ gX_I0 gX_Profiler_Dump(gX_I0) {
         }
         avgMs /= (gX_F64)gX_Profiler_HistoryCount;
     }
+    snprintf((char *)fields, sizeof(fields), "frame=%llu entries=%u",
+        (unsigned long long)gX_Profiler_FrameIndex,
+        (unsigned)gX_Profiler_SlotCount);
+    gX_Log_ScopeBegin("profiler", "dump", fields);
     gX_TraceLog(gX_LOG_INFO,
         "GX_PROFILE: frame=%llu total_ms=%.2f min_ms=%.2f avg_ms=%.2f "
         "max_ms=%.2f history=%u entries=%u",
@@ -605,6 +620,7 @@ gX_I0 gX_Profiler_Dump(gX_I0) {
             entry->depth, (gX_I32)entry->parent, i, entry->window,
             (unsigned long long)entry->totalCalls);
     }
+    gX_Log_ScopeEnd();
 }
 
 gX_U32 gX_Profiler_EntryCount(gX_I0) {
