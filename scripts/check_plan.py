@@ -22,6 +22,7 @@ from collections import Counter, defaultdict
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = ROOT / "Makefile"
 GATES = ROOT / "gates.toml"
+FAST_MANIFEST = ROOT / "scripts" / "fixtures" / "check_fast_tests.txt"
 MAKE_CALL = re.compile(r"\$\(MAKE\)\s+-s\s+([A-Za-z0-9_./-]+)")
 UNITTEST = re.compile(
     r"python3\s+-m\s+unittest\s+discover\s+-s\s+scripts\s+-p\s+(\S+)")
@@ -118,6 +119,7 @@ def count_target(name, recipes):
         "repeats": sum(count - 1 for count in duplicates.values()),
         "duplicates": dict(sorted(duplicates.items())),
         "commands": expanded,
+        "direct_commands": list(direct),
     }
 
 
@@ -254,6 +256,79 @@ def cpu_manifest_problems(result, path=None):
     return problems
 
 
+def fast_manifest_tests(path=None):
+    from check_cpu_runner import TEST_FILE, manifest_commands, validate_commands
+    fast_path = Path(path) if path else FAST_MANIFEST
+    commands = manifest_commands(fast_path)
+    validate_commands(commands)
+    names = []
+    for command in commands:
+        match = TEST_FILE.search(command)
+        if not match:
+            raise RuntimeError(
+                f"fast manifest command has no test pattern: {command}")
+        names.append(match.group(1))
+    return names
+
+
+def fast_manifest_problems(result, path=None, cpu_path=None):
+    if "check-fast" not in result["targets"]:
+        return []
+    from check_cpu_runner import (DEFAULT_MANIFEST, TEST_FILE,
+                                  manifest_commands, validate_commands)
+    fast_path = Path(path) if path else FAST_MANIFEST
+    fast = manifest_commands(fast_path)
+    validate_commands(fast)
+    cpu = manifest_commands(Path(cpu_path) if cpu_path else DEFAULT_MANIFEST)
+    fast_names = [TEST_FILE.search(command).group(1) for command in fast]
+    cpu_names = [TEST_FILE.search(command).group(1) for command in cpu]
+    problems = []
+    if len(fast_names) != len(set(fast_names)):
+        problems.append("fast manifest contains duplicate test patterns")
+    cpu_commands = set(cpu)
+    for name, command in zip(fast_names, fast):
+        if command not in cpu_commands:
+            problems.append(
+                f"fast manifest command not in CPU manifest: {name}")
+    target = result["targets"]["check-fast"]
+    direct = target.get("direct_commands", target.get("commands", []))
+    runners = [command for command in direct
+               if "scripts/check_cpu_runner.py" in command]
+    if len(runners) != 1:
+        problems.append(
+            "check-fast: expected one check_cpu_runner.py invocation, "
+            f"found {len(runners)}")
+    else:
+        runner = runners[0]
+        match = re.search(r"--manifest\s+(\S+)", runner)
+        if not match:
+            problems.append("check-fast: runner invocation missing --manifest")
+        else:
+            declared = Path(match.group(1))
+            resolved = declared if declared.is_absolute() else ROOT / declared
+            if resolved.resolve() != fast_path.resolve():
+                problems.append(
+                    "check-fast: runner manifest does not match fast manifest")
+        if "--jobs" not in runner or "$(CPU_TEST_JOBS)" not in runner:
+            problems.append(
+                "check-fast: runner invocation must use "
+                "--jobs $(CPU_TEST_JOBS)")
+    direct_tests = {}
+    for command in direct:
+        match = UNITTEST.search(command)
+        if match:
+            direct_tests[match.group(1)] = command
+    fast_set = set(fast_names)
+    cpu_set = set(cpu_names)
+    for name in sorted(fast_set & set(direct_tests)):
+        problems.append(f"check-fast: runner test also invoked directly: {name}")
+    for name in sorted(direct_tests):
+        if name in cpu_set and name not in fast_set:
+            problems.append(
+                f"check-fast: CPU-matching test missing from fast manifest: {name}")
+    return problems
+
+
 def duplicate_tests(result, required=()):
     problems = []
     for target, data in result["targets"].items():
@@ -312,6 +387,10 @@ def main():
             problems.extend(cpu_manifest_problems(result))
         except (OSError, RuntimeError) as error:
             problems.append(f"CPU manifest unavailable: {error}")
+        try:
+            problems.extend(fast_manifest_problems(result))
+        except (OSError, RuntimeError) as error:
+            problems.append(f"fast manifest unavailable: {error}")
         if problems:
             print("CHECK_PLAN_CHECK: FAIL — " + "; ".join(problems),
                   file=sys.stderr)

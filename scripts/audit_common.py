@@ -24,6 +24,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -569,6 +571,17 @@ def verify_effective_settings(log, source_contains=None, screen=None,
     return True, ""
 
 
+def _env_positive_int(name):
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 class CapturePool:
     """Deterministic scene captures in parallel, one private dir per probe.
 
@@ -588,6 +601,8 @@ class CapturePool:
         self.binary = Path(binary) if binary is not None else None
         self.strict_export = strict_export
         self.logs = {}
+        self.last_capture = None
+        self._stats_lock = threading.Lock()
 
     def _cached(self, key, fingerprint):
         sidecar = self.raw_dir / f"{key}.json"
@@ -601,16 +616,34 @@ class CapturePool:
             pass
         return None
 
+    def _record_capture_event(self, events, key, phase, attempt, outcome,
+                              reason, seconds):
+        with self._stats_lock:
+            events.append({
+                "key": key,
+                "phase": phase,
+                "attempt": attempt,
+                "outcome": outcome,
+                "reason": reason,
+                "seconds": round(seconds, 4),
+            })
+
     def _capture(self, key, scene, env, width, height, fps, shot_frame, retries,
-                 extra_args=()):
+                 extra_args=(), *, stats=None, phase="direct"):
         fingerprint = _fingerprint(scene, env, width, height, fps, shot_frame,
                                    extra_args, self.binary)
         cached = self._cached(key, fingerprint)
         if cached is not None:
+            if stats is not None:
+                self._record_capture_event(
+                    stats, key, "cache", 0, "cached", "", 0.0)
             return cached
         destination = self.raw_dir / f"{key}.png"
-        for _ in range(retries + 1):
+        for attempt in range(1, retries + 2):
+            started = time.monotonic()
             private = Path(tempfile.mkdtemp(prefix=f"{key}_", dir=self.raw_dir))
+            outcome = "failure"
+            reason = ""
             try:
                 result = run_scene(
                     scene, env, binary=self.binary, width=width, height=height,
@@ -619,21 +652,135 @@ class CapturePool:
                 self.logs[key] = result.stdout or ""
                 shot = newest_shot(private)
                 if self.strict_export:
-                    accepted, reason = verify_export_record(
+                    accepted, _detail = verify_export_record(
                         result.stdout, requested=shot_frame, width=width,
                         height=height, path=shot)
                     if not accepted:
-                        continue
-                if shot:
+                        reason = "strict-export"
+                    elif shot:
+                        shutil.copyfile(shot, destination)
+                        (self.raw_dir / f"{key}.json").write_text(
+                            json.dumps({"fingerprint": fingerprint}))
+                        outcome = "success"
+                    else:
+                        reason = "missing-screenshot"
+                elif shot:
                     shutil.copyfile(shot, destination)
                     (self.raw_dir / f"{key}.json").write_text(
                         json.dumps({"fingerprint": fingerprint}))
-                    return destination
-            except (subprocess.SubprocessError, OSError):
-                continue
+                    outcome = "success"
+                else:
+                    reason = "missing-screenshot"
+            except subprocess.TimeoutExpired:
+                reason = "timeout"
+            except subprocess.SubprocessError:
+                reason = "subprocess-error"
+            except OSError:
+                reason = "os-error"
+            except BaseException as error:
+                if stats is not None:
+                    self._record_capture_event(
+                        stats, key, phase, attempt, "failure",
+                        "exception:" + type(error).__name__,
+                        time.monotonic() - started)
+                raise
             finally:
                 shutil.rmtree(private, ignore_errors=True)
+            if stats is not None:
+                self._record_capture_event(
+                    stats, key, phase, attempt, outcome, reason,
+                    time.monotonic() - started)
+            if outcome == "success":
+                return destination
         return None
+
+    def _summarize_capture(self, events, keys, results):
+        order = {"cache": -1, "parallel": 0, "direct": 0, "serial-recovery": 1}
+        by_key = {key: [] for key in keys}
+        for event in events:
+            by_key.setdefault(event["key"], []).append(event)
+        failure_causes = {}
+        first_failure_causes = {}
+        key_summaries = {}
+        cached_keys = []
+        retried_keys = []
+        recovered_keys = []
+        failed_keys = []
+        serial_recovery_keys = []
+        total_attempts = 0
+        parallel_attempts = 0
+        serial_recovery_attempts = 0
+        for key in sorted(keys):
+            key_events = sorted(
+                by_key.get(key, []),
+                key=lambda item: (order.get(item["phase"], 2),
+                                  item["attempt"]))
+            cached = any(event["outcome"] == "cached" for event in key_events)
+            attempts = [event for event in key_events
+                        if event["outcome"] != "cached"]
+            failures = [event for event in attempts
+                        if event["outcome"] == "failure"]
+            first_failure = failures[0]["reason"] if failures else ""
+            if cached:
+                outcome = "cached"
+                cached_keys.append(key)
+            elif key in results:
+                outcome = "success"
+            else:
+                outcome = "failed"
+                failed_keys.append(key)
+            if len(attempts) > 1:
+                retried_keys.append(key)
+            if outcome == "success" and failures:
+                recovered_keys.append(key)
+            if any(event["phase"] == "serial-recovery"
+                   for event in key_events):
+                serial_recovery_keys.append(key)
+            if first_failure:
+                first_failure_causes[first_failure] = (
+                    first_failure_causes.get(first_failure, 0) + 1)
+            for failure in failures:
+                cause = failure["reason"]
+                failure_causes[cause] = failure_causes.get(cause, 0) + 1
+            phases = {}
+            for event in attempts:
+                phase = event["phase"]
+                phases[phase] = phases.get(phase, 0) + 1
+            key_summaries[key] = {
+                "attempts": len(attempts),
+                "phases": dict(sorted(phases.items())),
+                "failures": len(failures),
+                "first_failure": first_failure,
+                "outcome": outcome,
+                "seconds": round(
+                    sum(event["seconds"] for event in attempts), 4),
+            }
+            total_attempts += len(attempts)
+            parallel_attempts += phases.get("parallel", 0)
+            serial_recovery_attempts += phases.get("serial-recovery", 0)
+        outer_jobs = _env_positive_int("GX_AUDIT_OUTER_JOBS")
+        inner_jobs = self.jobs
+        return {
+            "gate": os.environ.get("GX_AUDIT_GATE", ""),
+            "outer_jobs": outer_jobs,
+            "inner_jobs": inner_jobs,
+            "worker_bound": (inner_jobs * outer_jobs
+                             if outer_jobs is not None else inner_jobs),
+            "concurrency_scope": ("outer-and-nested"
+                                  if outer_jobs is not None else "nested-only"),
+            "requests": len(keys),
+            "cached_keys": sorted(cached_keys),
+            "retried_keys": sorted(retried_keys),
+            "recovered_keys": sorted(recovered_keys),
+            "failed_keys": sorted(failed_keys),
+            "serial_recovery_keys": sorted(serial_recovery_keys),
+            "total_attempts": total_attempts,
+            "parallel_attempts": parallel_attempts,
+            "serial_recovery_attempts": serial_recovery_attempts,
+            "first_failure_causes": dict(sorted(first_failure_causes.items())),
+            "failure_causes": dict(sorted(failure_causes.items())),
+            "keys": key_summaries,
+        }
 
     def capture_all(self, requests, *, width=MATRIX_WIDTH, height=MATRIX_HEIGHT,
                     fps=MATRIX_FPS, shot_frame=DEFAULT_SHOT_FRAME, retries=1):
@@ -649,11 +796,13 @@ class CapturePool:
             extra_args = request[2] if len(request) > 2 else ()
             safe[re.sub(r"[^A-Za-z0-9_.-]", "_", key)] = (scene, env, extra_args)
         results = {}
+        events = []
         self.logs.clear()
         with ThreadPoolExecutor(max_workers=self.jobs) as executor:
             futures = {
                 executor.submit(self._capture, key, scene, env, width, height,
-                                fps, shot_frame, retries, extra_args): key
+                                fps, shot_frame, retries, extra_args,
+                                stats=events, phase="parallel"): key
                 for key, (scene, env, extra_args) in safe.items()
             }
             for future in as_completed(futures):
@@ -668,7 +817,10 @@ class CapturePool:
             if key in results:
                 continue
             path = self._capture(key, scene, env, width, height, fps,
-                                 shot_frame, retries + 1, extra_args)
+                                 shot_frame, retries + 1, extra_args,
+                                 stats=events, phase="serial-recovery")
             if path is not None:
                 results[key] = path
+        self.last_capture = self._summarize_capture(events, safe, results)
+        gate_profile.record_capture_stats(self.last_capture)
         return results

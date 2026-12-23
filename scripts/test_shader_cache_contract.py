@@ -70,7 +70,10 @@ class ShaderCacheContract(unittest.TestCase):
 
     def test_gate_and_contract_are_wired(self):
         self.assertIn("shader-cache-check", MAKEFILE)
-        self.assertIn("test_shader_cache_contract.py", MAKEFILE)
+        self.assertIn(
+            "test_shader_cache_contract.py",
+            MAKEFILE
+            + (ROOT / "scripts" / "fixtures" / "check_fast_tests.txt").read_text())
 
 
 if __name__ == "__main__":

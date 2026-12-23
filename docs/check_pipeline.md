@@ -277,7 +277,16 @@ joins continuations and reports:
 
 `check-plan-check` also consumes the CPU test manifest
 (`scripts/fixtures/check_cpu_tests.txt`) and fails if a manifest test also
-appears in the expanded `check` lane.
+appears in the expanded `check` lane. `check-fast` runs its 70 direct unittest
+commands shared with the CPU manifest through `scripts/check_cpu_runner.py`
+using `scripts/fixtures/check_fast_tests.txt`; the remaining three direct
+tests and all sub-target tests keep their original serial recipe positions.
+The check verifies the fast manifest is a unique subset of the CPU manifest,
+every CPU-matching direct fast test is listed, no fast test also runs directly,
+and the single runner invocation uses `--jobs $(CPU_TEST_JOBS)`. Replacing
+those 70 serial test lines with the runner invocation preserves the exact
+ordered non-test recipe; the fast lane still runs one process per test with
+each test's failure visible.
 
 The default report inspects both lanes. `--target check` or
 `--target check-fast` narrows it. `--check` (the `check-plan-check`
@@ -330,8 +339,22 @@ layout/editor engine calls and native compile probes) with label, program,
 elapsed seconds, offset, return code and error, plus total wall time,
 process seconds, wall-minus-process residual seconds and per-label totals.
 `gate_scratch.py` passes the variable to the child gate and detaches the
-wrapper so the child profile is not overwritten. This is a profiling aid, not
-a gate or receipt input; gates, plans, cache policy and receipts are unchanged.
+wrapper so the child profile is not overwritten.
+
+When a script uses `audit_common.CapturePool`, the profile payload also
+includes `capture_pools`: per-call `requests`, cached/retried/recovered/failed
+keys, attempt counts split into `parallel` and `serial-recovery` phases, total
+and per-key first-failure causes, and concurrency metadata. The dispatcher
+sets `GX_AUDIT_GATE` and `GX_AUDIT_OUTER_JOBS` for each child gate, so a pool
+summary records `inner_jobs`, `outer_jobs`, `worker_bound` and
+`concurrency_scope` (`outer-and-nested` or `nested-only`), and the top-level
+`concurrency` object records the gate/outer jobs even without captures.
+Capture retry semantics are unchanged by this diagnostics instrumentation
+(parallel attempts plus serial recovery, up to five attempts at the default
+`retries=1`); attempts are observational profile data, never gate verdicts or
+receipt/cache inputs, and strict receipts remain unchanged. This is a
+profiling aid, not a gate or receipt input; gates, plans, cache policy and
+receipts are unchanged.
 
 <!-- //ai: GX-I186 gate telemetry wrapper. -->
 ## Telemetry wrapper
@@ -392,8 +415,11 @@ The canonical `check-plan` inventory (after the GX-I184 lane slice,
   expanding recursive sub-targets and 218 unique semantic keys.
 - `check-cpu`: 134 direct recipe commands, 220 expanded, 212 unique and 0
   duplicate test invocations.
-- `check-fast`: 224 direct, 320 expanded and 320 unique; it shares direct
-  command lines with `check-cpu` where the fast lane intentionally overlaps.
+- `check-fast`: 170 direct, 272 expanded and 272 unique; its 70 direct
+  unittest commands shared with the CPU manifest run through
+  `scripts/fixtures/check_fast_tests.txt` and `scripts/check_cpu_runner.py`
+  at `CPU_TEST_JOBS`; the remaining three direct tests and sub-target tests
+  retain their serial recipe positions.
 - Nine CPU tests that were invoked directly and through a sub-target run only
   through their owning sub-targets; `check-plan-check` pins that map.
 - `check-gpu` runs 26 console/editor/scene/texture/color, reflection,

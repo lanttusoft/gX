@@ -229,5 +229,161 @@ class SceneEnvironmentTests(unittest.TestCase):
         self.assertEqual(calls[0]["GX_T_HUD"], "0")
 
 
+# [ai: idea=GX-I282] CapturePool nested attempt and concurrency diagnostics.
+class CaptureDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.raw = Path(self.temporary.name)
+
+    def pool(self, **kwargs):
+        kwargs.setdefault("raw_dir", self.raw)
+        return audit_common.CapturePool(**kwargs)
+
+    @staticmethod
+    def writer(log="SHOT: PASS", fail_once_scenes=(), error=None):
+        calls = {}
+        counter = {"n": 0}
+
+        def fake_run_scene(scene, env, *, screenshot_dir=None, **kwargs):
+            counter["n"] += 1
+            calls[scene] = calls.get(scene, 0) + 1
+            if scene in fail_once_scenes and calls[scene] == 1:
+                if error is not None:
+                    raise error
+                raise subprocess.TimeoutExpired(cmd="gX_build", timeout=1)
+            if screenshot_dir is not None:
+                directory = Path(screenshot_dir)
+                directory.mkdir(parents=True, exist_ok=True)
+                (directory / "gXss_0001.png").write_bytes(b"png")
+            return subprocess.CompletedProcess([scene], 0, stdout=log)
+
+        return fake_run_scene, calls, counter
+
+    def test_first_failure_and_recovery_are_recorded(self):
+        fake, _calls, _counter = self.writer(fail_once_scenes=("--title",))
+        with mock.patch.object(audit_common, "run_scene", side_effect=fake), \
+                mock.patch.object(audit_common.gate_profile,
+                                  "record_capture_stats") as recorded:
+            pool = self.pool(jobs=2)
+            results = pool.capture_all({
+                "first": ("--title", {}),
+                "second": ("--showcase", {}),
+            }, width=64, height=64, fps=None, retries=1)
+        self.assertEqual(set(results), {"first", "second"})
+        summary = pool.last_capture
+        self.assertEqual(summary["requests"], 2)
+        self.assertEqual(summary["total_attempts"], 3)
+        self.assertEqual(summary["parallel_attempts"], 3)
+        self.assertEqual(summary["serial_recovery_attempts"], 0)
+        self.assertEqual(summary["retried_keys"], ["first"])
+        self.assertEqual(summary["recovered_keys"], ["first"])
+        self.assertEqual(summary["failed_keys"], [])
+        self.assertEqual(summary["first_failure_causes"], {"timeout": 1})
+        self.assertEqual(summary["failure_causes"], {"timeout": 1})
+        self.assertEqual(summary["keys"]["first"]["first_failure"], "timeout")
+        self.assertEqual(summary["keys"]["first"]["outcome"], "success")
+        self.assertEqual(summary["keys"]["first"]["attempts"], 2)
+        self.assertEqual(summary["keys"]["first"]["phases"], {"parallel": 2})
+        self.assertEqual(summary["keys"]["second"]["first_failure"], "")
+        self.assertEqual(summary["keys"]["second"]["attempts"], 1)
+        recorded.assert_called_once_with(summary)
+
+    def test_serial_recovery_five_attempts_and_missing_shot_causes(self):
+        with mock.patch.object(audit_common, "run_scene",
+                               side_effect=subprocess.TimeoutExpired(
+                                   "gX_build", 1)):
+            pool = self.pool(jobs=1)
+            results = pool.capture_all(
+                {"dead": ("--title", {})}, width=64, height=64, fps=None)
+        self.assertEqual(results, {})
+        summary = pool.last_capture
+        self.assertEqual(summary["total_attempts"], 5)
+        self.assertEqual(summary["parallel_attempts"], 2)
+        self.assertEqual(summary["serial_recovery_attempts"], 3)
+        self.assertEqual(summary["failed_keys"], ["dead"])
+        self.assertEqual(summary["serial_recovery_keys"], ["dead"])
+        self.assertEqual(summary["failure_causes"], {"timeout": 5})
+        self.assertEqual(summary["keys"]["dead"]["attempts"], 5)
+        self.assertEqual(summary["keys"]["dead"]["phases"],
+                         {"parallel": 2, "serial-recovery": 3})
+
+        def no_shot(scene, env, **kwargs):
+            return subprocess.CompletedProcess([scene], 0, stdout="NO SHOT")
+
+        with mock.patch.object(audit_common, "run_scene", side_effect=no_shot):
+            pool = self.pool(jobs=1)
+            results = pool.capture_all(
+                {"blank": ("--title", {})}, width=64, height=64, fps=None,
+                retries=0)
+        self.assertEqual(results, {})
+        self.assertEqual(pool.last_capture["total_attempts"], 3)
+        self.assertEqual(pool.last_capture["failure_causes"],
+                         {"missing-screenshot": 3})
+
+    def test_strict_export_rejection_is_a_cause_and_can_recover(self):
+        fake, _calls, _counter = self.writer()
+        outcomes = [(False, "rejected-export"), (True, "")]
+        with mock.patch.object(audit_common, "run_scene", side_effect=fake), \
+                mock.patch.object(audit_common, "verify_export_record",
+                                  side_effect=outcomes):
+            pool = self.pool(jobs=1, strict_export=True)
+            results = pool.capture_all(
+                {"strict": ("--title", {})}, width=64, height=64, fps=None,
+                retries=0)
+        self.assertIn("strict", results)
+        summary = pool.last_capture
+        self.assertEqual(summary["total_attempts"], 2)
+        self.assertEqual(summary["parallel_attempts"], 1)
+        self.assertEqual(summary["serial_recovery_attempts"], 1)
+        self.assertEqual(summary["keys"]["strict"]["first_failure"],
+                         "strict-export")
+        self.assertEqual(summary["recovered_keys"], ["strict"])
+
+    def test_cache_hit_has_no_attempts(self):
+        fake, _calls, counter = self.writer()
+        with mock.patch.object(audit_common, "run_scene", side_effect=fake):
+            pool = self.pool(jobs=1, cache=True)
+            first = pool.capture_all(
+                {"cached": ("--title", {})}, width=64, height=64, fps=None)
+            second = pool.capture_all(
+                {"cached": ("--title", {})}, width=64, height=64, fps=None)
+        self.assertEqual(set(first), {"cached"})
+        self.assertEqual(set(second), {"cached"})
+        self.assertEqual(counter["n"], 1)
+        self.assertEqual(pool.last_capture["cached_keys"], ["cached"])
+        self.assertEqual(pool.last_capture["total_attempts"], 0)
+        self.assertEqual(pool.last_capture["keys"]["cached"]["outcome"],
+                         "cached")
+
+    def test_outer_and_nested_concurrency_metadata(self):
+        fake, _calls, _counter = self.writer()
+        with mock.patch.object(audit_common, "run_scene", side_effect=fake), \
+                mock.patch.dict(os.environ, {
+                    "GX_AUDIT_GATE": "demo-gate",
+                    "GX_AUDIT_OUTER_JOBS": "4",
+                }):
+            pool = self.pool(jobs=3)
+            pool.capture_all({"k": ("--title", {})}, width=64, height=64,
+                             fps=None)
+        summary = pool.last_capture
+        self.assertEqual(summary["gate"], "demo-gate")
+        self.assertEqual(summary["outer_jobs"], 4)
+        self.assertEqual(summary["inner_jobs"], 3)
+        self.assertEqual(summary["worker_bound"], 12)
+        self.assertEqual(summary["concurrency_scope"], "outer-and-nested")
+        with mock.patch.object(audit_common, "run_scene", side_effect=fake):
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("GX_AUDIT_GATE", None)
+                os.environ.pop("GX_AUDIT_OUTER_JOBS", None)
+                pool = self.pool(jobs=2)
+                pool.capture_all({"k": ("--title", {})}, width=64,
+                                 height=64, fps=None)
+        summary = pool.last_capture
+        self.assertIsNone(summary["outer_jobs"])
+        self.assertEqual(summary["worker_bound"], 2)
+        self.assertEqual(summary["concurrency_scope"], "nested-only")
+
+
 if __name__ == "__main__":
     unittest.main()

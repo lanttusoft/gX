@@ -445,45 +445,13 @@ code-lookup-check:
 check-fast: all
 	#ai: GX-I252 — fail closed on stale shader inventory before the fast lane.
 	python3 scripts/gen_shader_inventory.py --check
-	python3 -m unittest discover -s scripts -p test_check_cpu_runner.py
-	python3 -m unittest discover -s scripts -p test_gate_telemetry.py
-	python3 -m unittest discover -s scripts -p test_isolation_matrix.py
-	python3 -m unittest discover -s scripts -p test_reflection_normal_contract.py
 	$(MAKE) -s check-plan-check
 	$(MAKE) -s check-fast-gpu
-	python3 -m unittest discover -s scripts -p test_empty_scene.py
-	python3 -m unittest discover -s scripts -p test_bug_replay.py
-	python3 -m unittest discover -s scripts -p test_version_suggest.py
-	python3 -m unittest discover -s scripts -p test_gate_manifest.py
-	#ai: GX-I184 — check recipe inventory/expansion controls are display-free.
-	python3 -m unittest discover -s scripts -p test_check_plan.py
-	#ai: GX-I253 — lane profiler grouping, metadata and shell-proxy controls.
-	python3 -m unittest discover -s scripts -p test_check_profile.py
-	#ai: GX-I254 — opt-in gate-internal process profiler and scratch wrappers.
-	python3 -m unittest discover -s scripts -p test_gate_profile.py
-	#ai: GX-I255 — deterministic editor-input frame-budget controls.
-	python3 -m unittest discover -s scripts -p test_editor_input_frames.py
-	#ai: GX-I256 — editor-host combined workspace/tab trace parser controls.
-	python3 -m unittest discover -s scripts -p test_editor_host_check.py
-	#ai: GX-I257 — GUI editor state-probe frame budget controls.
-	python3 -m unittest discover -s scripts -p test_gui_editor_frames.py
-	#ai: GX-I258 — GFX editor layout per-hook frame budget controls.
-	python3 -m unittest discover -s scripts -p test_gfx_editor_layout_frames.py
-	#ai: explicit supersede edges are a DAG; advisory clusters never skip gates.
-	python3 -m unittest discover -s scripts -p test_gate_redundancy_audit.py
-	#ai: GX-I040 — release orchestration is dry-run-first.
-	python3 -m unittest discover -s scripts -p test_release.py
-	python3 -m unittest discover -s scripts -p test_release_archive.py
-	#ai: M4 — one retry, with first-verdict provenance.
-	python3 -m unittest discover -s scripts -p test_audit_summary.py
-	python3 -m unittest discover -s scripts -p test_audit_common.py
-	python3 -m unittest discover -s scripts -p test_gate_scratch.py
-	python3 -m unittest discover -s scripts -p test_disk_report.py
+	# [ai: idea=GX-I282] audited fast subset uses the shared CPU runner;
+	#   the three remaining direct tests and sub-targets stay serial.
+	python3 scripts/check_cpu_runner.py --manifest scripts/fixtures/check_fast_tests.txt --jobs $(CPU_TEST_JOBS)
 	#ai: GX-I178 — RAM-backed tooling paths and no-op saves.
-	python3 -m unittest discover -s scripts -p test_audit_cache.py
 	python3 scripts/test_ssd_wear_contract.py
-	#ai: GX-I171 — shader cache key/header/location negative arms.
-	python3 -m unittest discover -s scripts -p test_shader_cache_contract.py
 	python3 -m unittest discover -s scripts -p test_model_import.py
 	#ai: GX-I177 — recursive asset scans skip symlink loops.
 	python3 scripts/test_asset_symlink_loop_contract.py
@@ -491,30 +459,6 @@ check-fast: all
 	python3 scripts/test_obj_ngon_contract.py
 	#ai: GX-I175 — async OBJ threshold, geometry-only worker, terminal failure.
 	python3 scripts/test_obj_async_contract.py
-	python3 -m unittest discover -s scripts -p test_cylinder_normals.py
-	#ai: display-free rejection controls for console layout and controller traversal.
-	python3 -m unittest discover -s scripts -p test_console_shell_check.py
-	#ai: H3 — GUI capture helpers must reject a failing engine exit.
-	python3 -m unittest discover -s scripts -p test_gui_capture_exit.py
-	#ai: M6 — pause-panel opacity is pinned against the theme and render.
-	python3 -m unittest discover -s scripts -p test_gui_pause_blur.py
-	#ai: 175% text-fit gate reports template clipping but ignores the debug HUD.
-	python3 -m unittest discover -s scripts -p test_gui_layout_check.py
-	#ai: M5 — the plain-launch hint gate checks drawn pixels.
-	python3 -m unittest discover -s scripts -p test_title_flow_check.py
-	python3 -m unittest discover -s scripts -p test_console_osd_check.py
-	python3 -m unittest discover -s scripts -p test_console_playback_check.py
-	python3 -m unittest discover -s scripts -p test_console_ssaa_check.py
-	python3 -m unittest discover -s scripts -p test_console_prism_check.py
-	python3 -m unittest discover -s scripts -p test_console_ray1_check.py
-	python3 -m unittest discover -s scripts -p test_console_particle_check.py
-	python3 -m unittest discover -s scripts -p test_console_ssaa4x_probe.py
-	python3 -m unittest discover -s scripts -p test_console_grain_check.py
-	python3 -m unittest discover -s scripts -p test_reflection_alignment_check.py
-	python3 -m unittest discover -s scripts -p test_probe_nonplanar_reference.py
-	#ai: GX-I173 — box helper/curved exact-flag source contract must stay wired.
-	python3 -m unittest discover -s scripts -p test_probe_box_contract.py
-	python3 -m unittest discover -s scripts -p test_evidence_stamp.py
 	#ai: a double-clicked filepath name must exclude its trailing period.
 	python3 scripts/test_imgui_word_selection.py
 	#ai: GX-I117 I2 — native keyboard/text/camera share one admission snapshot.
@@ -539,22 +483,6 @@ check-fast: all
 	python3 scripts/test_capture_screen_space_contract.py
 	#ai: GX-I176 C06 — planar wrapper scope stays balanced.
 	python3 scripts/test_planar_scope_contract.py
-	#ai: GX-I176 C07 — cubemap/IBL capture state ownership.
-	python3 -m unittest discover -s scripts -p test_cubemap_state_contract.py
-	#ai: GX-I176 C08 — sky LUT wrap/token and fog view freshness.
-	python3 -m unittest discover -s scripts -p test_sky_fog_freshness_contract.py
-	#ai: GX-I176 C09 — shared jitter and planar sky aspect.
-	python3 -m unittest discover -s scripts -p test_jitter_boundary_contract.py
-	#ai: GX-I176 C10 — canonical point-shadow FOV and face-sized cubemap captures.
-	python3 -m unittest discover -s scripts -p test_cube_projection_contract.py
-	#ai: GX-I127 render camera is separate; consumers and UI are pinned.
-	python3 -m unittest discover -s scripts -p test_view_effect_contract.py
-	#ai: GX-I126 canonical model enum plus legacy compatibility resolver.
-	python3 -m unittest discover -s scripts -p test_lighting_model_contract.py
-	#ai: GX-I130 Hi-Z scratch reduction plus fixed-camera SSR route attribution.
-	python3 -m unittest discover -s scripts -p test_ssr_hiz_route_contract.py
-	#ai: GX-I131 one-plane SSR aux guard and multi-plane fallback ownership.
-	python3 -m unittest discover -s scripts -p test_ssr_aux_plane_contract.py
 	#ai: GX-I176 C02 — tagged pair aux tuple stays A-owned.
 	python3 scripts/test_ssr_aux_pair_contract.py
 	#ai: GX-I176 C03 — dynamic cube origin ownership.
@@ -617,18 +545,6 @@ check-fast: all
 	python3 scripts/test_fog_reconstruction_contract.py
 	#ai: sky LUT must be produced, and GFX water uses the unshifted yaw.
 	python3 scripts/test_sky_lut_contract.py
-	#ai: requested 30/60/120/240 Hz matrix stays covered by both temporal suites.
-	python3 -m unittest discover -s scripts -p test_fps_matrix.py
-	#ai: GX-I108 texture identity, dedup and explicit lifetime contract.
-	python3 -m unittest discover -s scripts -p test_texture_registry.py
-	#ai: GX-I111 raymarch vegetation/noise permutation dependency contract.
-	python3 -m unittest discover -s scripts -p test_raymarch_shader_dependencies.py
-	#ai: GX-I176 C04 — hybrid SDF camera/source ownership.
-	python3 -m unittest discover -s scripts -p test_hybrid_camera_contract.py
-	#ai: GX-I112 color/data map interpretation and exact IEC sRGB KAT.
-	python3 -m unittest discover -s scripts -p test_color_decode_contract.py
-	#ai: GX-I112 C4 zero albedo is black, not an absence sentinel.
-	python3 -m unittest discover -s scripts -p test_albedo_black_contract.py
 	#ai: top-face tint replaces colors and reloads on editor changes.
 	python3 scripts/test_top_tint_contract.py
 	#ai: refraction owns its pixels; glass carries its transmission tint.
@@ -639,20 +555,8 @@ check-fast: all
 	python3 scripts/test_planar_ownership_contract.py
 	#ai: procedural mesh upload/unload capacity is tested without a GL context.
 	python3 scripts/test_raylib_mesh_upload.py
-	#ai: inventory regressions use owned disposable repositories, not real worktrees.
-	python3 -m unittest discover -s scripts -p test_worktree_inventory.py
-	#ai: collection archives are deterministic and prune-plan never executes cleanup.
-	python3 -m unittest discover -s scripts -p test_worktree_collection.py
-	#ai: ecosystem discovery is read-only, sanitizes remotes and preserves the local ledger.
-	python3 -m unittest discover -s scripts -p test_repo_ecosystem.py
-	python3 -m unittest discover -s scripts -p test_agent_bus.py
-	#ai: mutation harness result classification and manifest checks are display-free.
-	python3 -m unittest discover -s scripts -p test_bug_injection_check.py
-	#ai: evidence/confidence formulas must keep null, passive 0 and active 0 distinct.
-	python3 -m unittest discover -s scripts -p test_evidence_manifest.py
 	#ai: routine logs stay TRACE and the threshold is never reused as a severity.
 	python3 scripts/log_level_audit.py
-	python3 -m unittest discover -s scripts -p test_log_level_audit.py
 	@echo "== [gX fast] unit tests =="
 #ai: H1 — require the process exit and a real-suite witness; the shared
 #   validator rejects the Release stub instead of trusting the summary alone.
@@ -674,8 +578,6 @@ check-fast: all
 	@echo "== [gX fast] glTF color decode vs data maps =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gate_scratch.py --name gfx_color_decode -- python3 scripts/gfx_color_decode_check.py
 	@echo "== [gX fast] secret scan + SBOM =="
-	python3 -m unittest discover -s scripts -p test_secret_scan.py
-	python3 -m unittest discover -s scripts -p test_sbom.py
 	python3 scripts/secret_scan.py
 	python3 scripts/sbom.py --check
 	@echo "== [gX fast] static-lightmap contract =="
@@ -687,21 +589,14 @@ check-fast: all
 	@echo "== [gX fast] GFX/raymarch embedded preset =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_raymarch_embed_check.py
 	@echo "== [gX fast] math pass (gxmath corpus vs SymPy oracle) =="
-	python3 -m unittest discover -s scripts -p test_math_pass.py
 	python3 scripts/math_pass.py
-	python3 -m unittest discover -s scripts -p test_math_random_check.py
 	python3 scripts/math_random_check.py
-	python3 -m unittest discover -s scripts -p test_math_property_check.py
 	python3 scripts/math_property_check.py
 	#ai: GX-I188 — degenerate calculus strides, vector epsilon and FFT size bounds.
 	python3 -m unittest discover -s scripts -p test_math_boundary_contract.py
 	python3 -m unittest discover -s scripts -p test_math_boundary_native.py
-	#ai: GX-I188 — live synth overwrite ring and TPT filter contract.
-	python3 -m unittest discover -s scripts -p test_audio_synth_contract.py
 	#ai: GX-I188 — named proof guards also run in the fast lane.
 	$(MAKE) -s proof-guards-check
-	#ai: GX-I115 M1 — forced FFT fallback, shifted complex impulse and signed sine.
-	python3 -m unittest discover -s scripts -p test_fourier_fallback_native.py
 	@echo "== [gX fast] devcube lab module =="
 	DISPLAY=$${DISPLAY:-:1} python3 scripts/gfx_devcube_check.py
 	@echo "== [gX fast] editor host toolbar =="

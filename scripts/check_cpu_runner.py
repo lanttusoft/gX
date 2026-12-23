@@ -86,7 +86,7 @@ def run_one(index, command, timeout):
         }
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--jobs", type=int, default=4)
@@ -94,7 +94,7 @@ def main():
     parser.add_argument("--check", action="store_true",
                         help="validate the manifest and exit")
     parser.add_argument("--list", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     try:

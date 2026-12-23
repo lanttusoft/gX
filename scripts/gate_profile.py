@@ -10,6 +10,7 @@
 """Opt-in per-process timing records for gate and check scripts."""
 
 import atexit
+import copy
 import datetime
 import json
 import os
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _STARTED_AT = datetime.datetime.now(datetime.timezone.utc)
 _STARTED_MONO = time.monotonic()
 _EVENTS = []
+_CAPTURES = []
 _LOCK = threading.Lock()
 
 
@@ -39,6 +41,31 @@ def profile_path():
 
 def enabled():
     return profile_path() is not None
+
+
+def _env_positive_int(name):
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def audit_concurrency():
+    return {
+        "gate": os.environ.get("GX_AUDIT_GATE", ""),
+        "outer_jobs": _env_positive_int("GX_AUDIT_OUTER_JOBS"),
+    }
+
+
+def record_capture_stats(summary):
+    if not enabled() or not isinstance(summary, dict):
+        return
+    with _LOCK:
+        _CAPTURES.append(copy.deepcopy(summary))
 
 
 def _iso(value):
@@ -140,6 +167,7 @@ def build_payload():
     wall = time.monotonic() - _STARTED_MONO
     with _LOCK:
         events = sorted(_EVENTS, key=lambda item: item["offset"])
+        captures = copy.deepcopy(_CAPTURES)
     process_seconds = round(
         sum(float(event["seconds"]) for event in events), 4)
     return {
@@ -154,6 +182,8 @@ def build_payload():
         "residual_seconds": round(wall - process_seconds, 4),
         "by_label": _by_label(events),
         "events": events,
+        "concurrency": audit_concurrency(),
+        "capture_pools": captures,
     }
 
 

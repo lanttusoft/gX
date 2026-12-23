@@ -89,6 +89,72 @@ class CheckPlanTests(unittest.TestCase):
                 "check: CPU manifest duplicates test:test_check_plan.py",
                 check_plan.cpu_manifest_problems(result, manifest))
 
+    def test_fast_manifest_is_exact_audited_subset(self):
+        recipes = check_plan.parse_recipes(check_plan.MAKEFILE.read_text())
+        result = check_plan.report(recipes, ["check", "check-fast"])
+        self.assertEqual(check_plan.fast_manifest_problems(result), [])
+        fast = check_plan.fast_manifest_tests()
+        cpu = check_plan.cpu_manifest_tests()
+        self.assertEqual(len(fast), 70)
+        self.assertEqual(len(fast), len(set(fast)))
+        self.assertTrue(set(fast) <= set(cpu))
+        direct = result["targets"]["check-fast"]["direct_commands"]
+        direct_names = set()
+        for command in direct:
+            match = check_plan.UNITTEST.search(command)
+            if match:
+                direct_names.add(match.group(1))
+        self.assertEqual(len(direct_names), 3)
+        self.assertFalse(set(fast) & direct_names)
+        runners = [command for command in direct
+                   if "scripts/check_cpu_runner.py" in command]
+        self.assertEqual(len(runners), 1)
+        self.assertIn("--manifest scripts/fixtures/check_fast_tests.txt",
+                      runners[0])
+        self.assertIn("--jobs $(CPU_TEST_JOBS)", runners[0])
+
+    def test_fast_manifest_problems_fail_closed(self):
+        command_a = ("python3 -m unittest discover -s scripts "
+                     "-p test_check_plan.py")
+        command_b = ("python3 -m unittest discover -s scripts "
+                     "-p test_check_cpu_runner.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fast = root / "fast.txt"
+            cpu = root / "cpu.txt"
+            runner = (
+                "python3 scripts/check_cpu_runner.py --manifest "
+                f"{fast} --jobs $(CPU_TEST_JOBS)")
+            fast.write_text(command_a + "\n" + command_b + "\n")
+            cpu.write_text(command_a + "\n")
+            result = {"targets": {"check-fast": {
+                "direct_commands": [runner, command_a]}}}
+            problems = check_plan.fast_manifest_problems(result, fast, cpu)
+            self.assertIn(
+                "fast manifest command not in CPU manifest: "
+                "test_check_cpu_runner.py", problems)
+            self.assertIn(
+                "check-fast: runner test also invoked directly: "
+                "test_check_plan.py", problems)
+            fast.write_text(command_a + "\n")
+            cpu.write_text(command_a + "\n" + command_b + "\n")
+            result = {"targets": {"check-fast": {
+                "direct_commands": [command_b]}}}
+            problems = check_plan.fast_manifest_problems(result, fast, cpu)
+            self.assertIn(
+                "check-fast: expected one check_cpu_runner.py invocation, "
+                "found 0", problems)
+            self.assertIn(
+                "check-fast: CPU-matching test missing from fast manifest: "
+                "test_check_cpu_runner.py", problems)
+            bad_runner = runner.replace("--jobs $(CPU_TEST_JOBS)", "--jobs 1")
+            result = {"targets": {"check-fast": {
+                "direct_commands": [bad_runner]}}}
+            problems = check_plan.fast_manifest_problems(result, fast, cpu)
+            self.assertIn(
+                "check-fast: runner invocation must use "
+                "--jobs $(CPU_TEST_JOBS)", problems)
+
     def test_clean_fixture_has_no_duplicate_tests(self):
         recipes = check_plan.parse_recipes(
             "check:\n\tpython3 -m unittest discover -s scripts -p test_a.py\n"

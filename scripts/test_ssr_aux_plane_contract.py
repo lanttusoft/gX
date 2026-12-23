@@ -39,7 +39,10 @@ class SsrAuxPlaneContract(unittest.TestCase):
 
     def test_gate_is_registered(self):
         self.assertIn("ssr-aux-plane-check", self.makefile)
-        self.assertIn("test_ssr_aux_plane_contract.py", self.makefile)
+        self.assertIn(
+            "test_ssr_aux_plane_contract.py",
+            self.makefile
+            + (ROOT / "scripts" / "fixtures" / "check_fast_tests.txt").read_text())
 
 
 if __name__ == "__main__":

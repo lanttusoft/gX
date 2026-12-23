@@ -58,7 +58,10 @@ class AlbedoBlackContract(unittest.TestCase):
         self.assertIn("gX_Tests_AlbedoBlackContract()", self.tests)
 
     def test_wiring_and_docs_are_current(self):
-        self.assertIn("test_albedo_black_contract.py", self.makefile)
+        self.assertIn(
+            "test_albedo_black_contract.py",
+            self.makefile
+            + (ROOT / "scripts" / "fixtures" / "check_fast_tests.txt").read_text())
         self.assertIn("valid black", self.contract)
         self.assertIn("AlbedoTint_Apply", self.api)
 

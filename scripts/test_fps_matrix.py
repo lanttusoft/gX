@@ -46,7 +46,10 @@ class FpsMatrixContract(unittest.TestCase):
         gates = (ROOT / "gates.toml").read_text()
         self.assertIn('"240 Hz static floor"', main_tests)
         self.assertIn('"240 Hz authored"', main_tests)
-        self.assertIn("test_fps_matrix.py", makefile)
+        self.assertIn(
+            "test_fps_matrix.py",
+            makefile
+            + (ROOT / "scripts" / "fixtures" / "check_fast_tests.txt").read_text())
         self.assertIn("temporal audit gate: 30/60/120/240 Hz", gates)
         self.assertIn("30/60/120/240 fps repeat", gates)
 

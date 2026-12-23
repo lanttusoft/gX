@@ -74,7 +74,10 @@ class ReflectionNormalContract(unittest.TestCase):
                        "detail-only", "ssr needs the world normal",
                        "transparent ownership", "height/parallax"):
             self.assertIn(phrase, lowered)
-        self.assertIn("test_reflection_normal_contract.py", self.makefile)
+        self.assertIn(
+            "test_reflection_normal_contract.py",
+            self.makefile
+            + (ROOT / "scripts" / "fixtures" / "check_fast_tests.txt").read_text())
 
 
 if __name__ == "__main__":

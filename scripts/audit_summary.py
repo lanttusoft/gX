@@ -304,6 +304,9 @@ def main():
             prefix=f"gx_gate_{name}_", dir=audit.SCRATCH))
         gate_environment = dict(environment)
         gate_environment["GX_SCRATCH"] = str(gate_scratch)
+        #ai: GX-I282 — expose outer dispatcher context without altering receipts.
+        gate_environment["GX_AUDIT_GATE"] = name
+        gate_environment["GX_AUDIT_OUTER_JOBS"] = str(max(1, args.jobs))
         start = time.perf_counter()
         timed_out = False
         try:

@@ -185,6 +185,49 @@ class GateProfileTests(unittest.TestCase):
                 [event["label"] for event in payload["events"]],
                 ["child-run"])
 
+    def test_capture_stats_and_audit_concurrency_in_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "capture_profile_fixture.py"
+            script.write_text(
+                "import gate_profile\n"
+                "summary = {'gate': 'fixture-gate', 'inner_jobs': 3, "
+                "'outer_jobs': 2, 'total_attempts': 5, "
+                "'first_failure_causes': {'timeout': 1}}\n"
+                "gate_profile.record_capture_stats(summary)\n"
+                "gate_profile.record_capture_stats('not-a-dict')\n"
+                "print('CAPTURE_PROFILE: PASS')\n")
+            profile = root / "capture-profile.json"
+            environment = fixture_env(profile)
+            environment["GX_AUDIT_GATE"] = "fixture-gate"
+            environment["GX_AUDIT_OUTER_JOBS"] = "2"
+            result = subprocess.run(
+                [sys.executable, str(script)], env=environment,
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(profile.read_text())
+            self.assertEqual(payload["concurrency"], {
+                "gate": "fixture-gate", "outer_jobs": 2})
+            self.assertEqual(payload["capture_pools"], [{
+                "gate": "fixture-gate", "inner_jobs": 3,
+                "outer_jobs": 2, "total_attempts": 5,
+                "first_failure_causes": {"timeout": 1}}])
+            environment["GX_AUDIT_OUTER_JOBS"] = "invalid"
+            invalid_profile = root / "invalid-concurrency.json"
+            environment[gate_profile.ENV_PATH] = str(invalid_profile)
+            result = subprocess.run(
+                [sys.executable, str(script)], env=environment,
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            invalid_payload = json.loads(invalid_profile.read_text())
+            self.assertEqual(invalid_payload["concurrency"]["outer_jobs"],
+                             None)
+            environment.pop(gate_profile.ENV_PATH, None)
+            result = subprocess.run(
+                [sys.executable, str(script)], env=environment,
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

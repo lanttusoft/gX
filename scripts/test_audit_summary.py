@@ -683,6 +683,64 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(len(receipt["binary"]["sha256"]), 64)
         self.assertEqual(summary.get("receipt"), receipt)
 
+#ai: GX-I282 — dispatcher exposes outer gate/job context without receipt change.
+class DispatcherConcurrencyTests(unittest.TestCase):
+    GATE = '''\
+import os
+import pathlib
+import sys
+
+pathlib.Path(sys.argv[1]).write_text(
+    f"gate={os.environ.get('GX_AUDIT_GATE', '')}\\n"
+    f"outer={os.environ.get('GX_AUDIT_OUTER_JOBS', '')}\\n"
+    f"scratch={bool(os.environ.get('GX_SCRATCH'))}\\n",
+    encoding="utf-8")
+print("ENV_GATE: PASS")
+'''
+
+    def test_gate_receives_outer_metadata_and_strict_receipt_still_passes(self):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the env fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "env_gate.py"
+        script.write_text(self.GATE, encoding="utf-8")
+        output = root / "env.txt"
+        receipt_path = root / "receipt.json"
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.envgate]
+            script = {json.dumps(relative)}
+            args = [{json.dumps(str(output))}]
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        result = subprocess.run(
+            [sys.executable,
+             str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+             "--manifest", str(manifest), "--only", "envgate",
+             "--jobs", "2", "--no-cache", "--receipt", str(receipt_path)],
+            cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(output.read_text(encoding="utf-8"),
+                         "gate=envgate\nouter=2\nscratch=True\n")
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        self.assertTrue(gate_receipt.verify_strict(receipt))
+        self.assertEqual(receipt["request"]["jobs"], 2)
+
+
 #ai: GX-I199 — a named plan fixes scope/context/cache and cannot be narrowed
 #   by developer filters.
 class PlanTests(unittest.TestCase):

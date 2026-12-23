@@ -523,7 +523,10 @@ int main(void) {
             self.assertIn(token, self.color_gate)
 
     def test_gate_and_contract_are_wired(self):
-        self.assertIn("test_color_decode_contract.py", self.makefile)
+        self.assertIn(
+            "test_color_decode_contract.py",
+            self.makefile
+            + (ROOT / "scripts" / "fixtures" / "check_fast_tests.txt").read_text())
         self.assertIn("[gate.gfx-color-decode]", self.gates)
         self.assertIn("gltfColorDecode", self.contract)
         self.assertIn("Texture_DecodeSRGB", self.api)
