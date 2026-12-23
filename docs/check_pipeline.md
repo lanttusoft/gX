@@ -117,6 +117,44 @@ authoritative. `code-lookup` and `code-lookup-check` are report-only:
 `--write` regenerates only the two generated docs, and the display-free tests
 are registered in the CPU test manifest.
 
+<!-- [ai: idea=GX-I287] bounded identical-control reuse pilot. -->
+## Control reuse pilot (opt-in)
+
+`scripts/gfx_post_coverage_check.py` keeps the independent 12-launch
+reference path as its default gate behavior. Two opt-in CLI modes exercise
+the first bounded identical-control reuse pilot:
+
+```bash
+python3 scripts/gfx_post_coverage_check.py --reuse-controls
+python3 scripts/gfx_post_coverage_check.py --compare-controls \
+  --report /tmp/opencode/post-coverage-compare.json
+```
+
+`--reuse-controls` runs 10 launches instead of 12: the palette and interlace
+healthy off-state captures are reused only by their own rejected-copy arms
+(two fewer launches), while both injected rejected-copy launches remain
+distinct and all coverage, alpha, partial-write and rejected-copy assertions
+run independently. Before reuse, the consumer verifies the producer's exact
+request identity (scene, probe environment, extent, frame rate, binary/build
+inputs and frame set), fresh run root and capture directory, `llvmpipe`
+renderer record, producer dump frames, finite frames, content digest and
+mismatched-config rejection; output records the producer role, consumer role,
+request id and frame digest without private paths. Palette and interlace
+injected copy failures must emit and match the `FINAL_FILTER_COPY` trace at
+the target frame with `rejected=1 injected=1`; missing or uninjected traces
+fail.
+
+`--compare-controls` runs the independent 12-launch reference and the
+10-launch reuse path in separate scratch roots and requires exact (within
+`1e-6`) frame agreement between each reference control and its independent
+recapture, between the shared controls and the reference controls, and
+between the distinct reference/reuse rejected-failure launches. `--report`
+writes a local JSON summary with launch counts, wall seconds, producer/
+consumer links, request/frame digests and comparison deltas; it is developer
+evidence, not an admission or receipt input. Default execution, gate/plan
+membership, cache policy and strict receipts are unchanged until comparison
+evidence is reviewed and the default is deliberately changed.
+
 ## Result states
 
 | State | Meaning |

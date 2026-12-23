@@ -2177,9 +2177,18 @@ static gX_I0 Pass_Run_Palette(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     const gX_I8 *failHook = getenv("GX_T_PALETTE_BLIT_FAIL");
     forceFail = failHook && failHook[0] == '1';
 #endif
-    if (!Pass_Copy_For_FinalFilter(target, scratch, targetWidth, targetHeight,
-            scratchWidth, scratchHeight, forceFail))
+    gX_I1 copyAccepted = Pass_Copy_For_FinalFilter(target, scratch,
+        targetWidth, targetHeight, scratchWidth, scratchHeight, forceFail);
+    if (!copyAccepted)
+    {
+#ifndef GX_LEAN_RELEASE
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "FINAL_FILTER_COPY: filter=palette frame=%llu "
+            "rejected=1 injected=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)forceFail);
+#endif
         return;
+    }
     gX_Drawing_BeginTexture(*target);
         gX_Drawing_BeginShader(gfx->paletteShader.shader);
         {
@@ -2242,9 +2251,18 @@ static gX_I0 Pass_Run_Interlace(gX_RendererGFX *gfx, gX_RenderTexture *outputRT)
     const gX_I8 *failHook = getenv("GX_T_INTERLACE_BLIT_FAIL");
     forceFail = failHook && failHook[0] == '1';
 #endif
-    if (!Pass_Copy_For_FinalFilter(target, scratch, targetWidth, targetHeight,
-            scratchWidth, scratchHeight, forceFail))
+    gX_I1 copyAccepted = Pass_Copy_For_FinalFilter(target, scratch,
+        targetWidth, targetHeight, scratchWidth, scratchHeight, forceFail);
+    if (!copyAccepted)
+    {
+#ifndef GX_LEAN_RELEASE
+        gX_TraceLog_GFX(gX_LOG_NOTICE,
+            "FINAL_FILTER_COPY: filter=interlace frame=%llu "
+            "rejected=1 injected=%d",
+            (unsigned long long)maindata.frameCount, (gX_I32)forceFail);
+#endif
         return;
+    }
     gX_Drawing_BeginTexture(*target);
         gX_Drawing_BeginShader(gfx->interlaceShader.shader);
         {

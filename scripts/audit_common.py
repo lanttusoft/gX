@@ -508,6 +508,34 @@ def _fingerprint(scene, env, width, height, fps, shot_frame, extra_args=(), bina
     return digest[:16]
 
 
+#ai: GX-I287 — stable producer/consumer identity for bounded control reuse.
+#   Output-only destination variables are ignored; every input that selects
+#   rendered pixels or files is included.
+CAPTURE_IDENTITY_VERSION = 1
+
+
+def capture_identity(scene, env, *, width, height, fps=MATRIX_FPS,
+                     extra_args=(), binary=None):
+    selected = Path(binary or BIN).resolve()
+    ignored = ("GX_RT_DUMP_DIR", "GX_SCREENSHOT_DIR")
+    canonical_env = sorted(
+        (str(key), str(value)) for key, value in (env or {}).items()
+        if value is not None and str(key) not in ignored)
+    payload = {
+        "version": CAPTURE_IDENTITY_VERSION,
+        "scene": str(scene),
+        "env": canonical_env,
+        "width": int(width),
+        "height": int(height),
+        "fps": None if fps is None else int(fps),
+        "args": [str(arg) for arg in extra_args],
+        "inputs": audit_cache.build_input_digest(binary=selected),
+        "binary_path": str(selected),
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 #ai: GX-I195 — consume the producer's export record instead of trusting a
 #   filename or mtime. Requested and rendered frames must match.
 EXPORT_RE = re.compile(

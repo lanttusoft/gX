@@ -385,5 +385,65 @@ class CaptureDiagnosticsTests(unittest.TestCase):
         self.assertEqual(summary["concurrency_scope"], "nested-only")
 
 
+# [ai: idea=GX-I287] producer/consumer request identity for control reuse.
+class CaptureIdentityTests(unittest.TestCase):
+    def identity(self, **overrides):
+        parameters = {
+            "scene": "--showcase",
+            "env": {"GX_T_HUD": "0"},
+            "width": 640,
+            "height": 480,
+            "fps": 60,
+            "extra_args": (),
+            "binary": "/tmp/opencode/gX_build",
+        }
+        parameters.update(overrides)
+        with mock.patch.object(
+                audit_common.audit_cache, "build_input_digest",
+                return_value="inputs-v1"):
+            return audit_common.capture_identity(**parameters)
+
+    def test_same_request_has_stable_identity(self):
+        first = self.identity()
+        second = self.identity()
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 64)
+
+    def test_output_destination_variables_are_ignored(self):
+        base = self.identity()
+        moved = self.identity(env={
+            "GX_T_HUD": "0",
+            "GX_RT_DUMP_DIR": "/tmp/opencode/a",
+            "GX_SCREENSHOT_DIR": "/tmp/opencode/b",
+            "GX_UNUSED": None,
+        })
+        self.assertEqual(base, moved)
+
+    def test_scene_probe_extent_fps_and_argv_mismatches_change_identity(self):
+        base = self.identity()
+        variants = (
+            {"scene": "--title"},
+            {"env": {"GX_T_HUD": "1"}},
+            {"width": 641},
+            {"height": 481},
+            {"fps": 59},
+            {"extra_args": ("--foo",)},
+            {"binary": "/tmp/opencode/other_build"},
+        )
+        for override in variants:
+            with self.subTest(override=override):
+                self.assertNotEqual(base, self.identity(**override))
+
+    def test_build_input_mismatch_changes_identity(self):
+        base = self.identity()
+        with mock.patch.object(
+                audit_common.audit_cache, "build_input_digest",
+                return_value="inputs-v2"):
+            changed = audit_common.capture_identity(
+                "--showcase", {"GX_T_HUD": "0"}, width=640, height=480,
+                fps=60, binary="/tmp/opencode/gX_build")
+        self.assertNotEqual(base, changed)
+
+
 if __name__ == "__main__":
     unittest.main()
