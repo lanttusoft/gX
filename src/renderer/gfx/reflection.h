@@ -169,9 +169,11 @@ typedef struct gX_RendererGFX_Reflection {
     gX_U64      planarGeneration;
     //ai: GX-I168 — coverage-only depth includes the other planar receivers.
     gX_I1       planarCoverageEnabled;
+    gX_I1       planarCoveragePass;
     gX_U32      planarCoverageDepthTex[GFX_PLANAR_MAX];
     gX_U32      planarCoverageWidth[GFX_PLANAR_MAX];
     gX_U32      planarCoverageHeight[GFX_PLANAR_MAX];
+    gX_U64      planarCoverageFrame[GFX_PLANAR_MAX];
     //ai: opt-in second-bounce target for one receiver plane. It samples only
     //    immutable first-bounce targets, so the hard two-bounce cap holds.
     gX_RendererGFX_RenderTexture planarBounce;

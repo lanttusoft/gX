@@ -102,7 +102,6 @@ const gX_F32v3 gX_CUBEMAP_UPS[6] = {
     {0,-1,0}, {0,-1,0}, {0,0, 1}, {0,0,-1}, {0,-1,0}, {0,-1,0}
 };
 
-#ifndef GX_LEAN_RELEASE
 static gX_I1 gx_cubemap_face_accepted = 1;
 
 gX_I0 gX_Cubemap_FaceAcceptReset(gX_I0)
@@ -119,7 +118,6 @@ gX_I1 gX_Cubemap_FaceAccepted(gX_I0)
 {
     return gx_cubemap_face_accepted;
 }
-#endif
 
 gX_Texture gX_Cubemap_Create(gX_U32 size) {
     gX_Texture tex = {0};
@@ -278,9 +276,7 @@ gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
         {1.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 1.0f}
     };
     gX_I1 seamless = gX_RHI_IsEnabled(gX_RHI_TEXTURE_CUBE_MAP_SEAMLESS);
-#ifndef GX_LEAN_RELEASE
     gX_Cubemap_FaceAcceptReset();
-#endif
     for (int face = 0; face < 6; face++) {
         gX_RHI_FBO_AttachCubeFace(cubemap.id, face);
         if (!gX_RHI_FBO_IsComplete()) {
@@ -316,12 +312,10 @@ gX_I1 gX_Cubemap_RenderEx(gX_Texture cubemap, gX_U32 size,
             continue;
         }
         drawFn(&faceCam, face);
-#ifndef GX_LEAN_RELEASE
         if (!gX_Cubemap_FaceAccepted()) {
             success = 0;
             break;
         }
-#endif
         gx_cubemap_hdr_dump(size, face);
     }
 

@@ -265,6 +265,11 @@ def checks(out, binary):
         raw_reject_img, raw_reject_log = fixture(
             run, "raw_reject", white_cookie, black_cookie,
             {"GX_T_CUBEMAP_FACE_RAW_REJECT": str(REJECT_FRAME)})
+        #ai: GX-I283 — model-level rejection before RHI submission must also
+        #    fail every cube face and recover without changing the next shot.
+        model_reject_img, model_reject_log = fixture(
+            run, "model_reject", white_cookie, black_cookie,
+            {"GX_T_MODEL_ZERO_VAO_ANY_FRAME": str(REJECT_FRAME)})
         zero_clean_img, _ = fixture(
             run, "zero_clean", white_cookie, black_cookie,
             frames=REJECT_FRAME + 1, shot=REJECT_FRAME, local_model=False)
@@ -368,6 +373,21 @@ def checks(out, binary):
         reference = sky_clean_img if tag == "sky" else base_img
         require(delta(reference, image)["max"] == 0.0,
                 f"{tag} rejection recovery image differs from clean control")
+    model_rows = cache_rows(model_reject_log)
+    model_reject_rows = [row for row in model_rows
+                         if row["frame"] == REJECT_FRAME]
+    require(model_reject_rows and model_reject_rows[0]["ok"] == 0
+            and model_reject_rows[0]["callbacks"] == 1,
+            f"model rejection frame not rejected once: {model_reject_rows}")
+    model_recovered = [row for row in model_rows
+                       if row["frame"] > REJECT_FRAME]
+    require(model_recovered and all(row["ok"] == 1
+                                    for row in model_recovered),
+            "model rejection did not recover")
+    require(any(row["reused"] == 1 for row in model_recovered),
+            "model rejection did not return to reuse")
+    require(delta(base_img, model_reject_img)["max"] == 0.0,
+            "model rejection recovery image differs from clean control")
     zero_rows = cache_rows(zero_reject_log)
     injected_zero = [row for row in zero_rows
                      if row["frame"] == REJECT_FRAME]
@@ -394,8 +414,11 @@ def checks(out, binary):
         "rejections": {
             "sky_frame": REJECT_FRAME,
             "raw_frame": REJECT_FRAME,
+            "model_frame": REJECT_FRAME,
             "sky_recovered_max": delta(sky_clean_img, sky_reject_img)["max"],
             "raw_recovered_max": delta(base_img, raw_reject_img)["max"],
+            "model_recovered_max":
+                delta(base_img, model_reject_img)["max"],
             "zero_eligible_max": delta(zero_clean_img, zero_reject_img)["max"],
         },
     }
@@ -405,7 +428,8 @@ def checks(out, binary):
           f"cookie_px={metrics['cookie_reload']['changed_pixels_vs_base']} "
           f"diagnostics={metrics['diagnostic_variants']} "
           f"reject_sky={metrics['rejections']['sky_frame']} "
-          f"reject_raw={metrics['rejections']['raw_frame']}")
+          f"reject_raw={metrics['rejections']['raw_frame']} "
+          f"reject_model={metrics['rejections']['model_frame']}")
 
 
 def main():

@@ -213,7 +213,9 @@ gX_I0 gX_RendererGFX_Load_SetDefaults(gX_RendererGFX *gfx)
         gfx->reflection.planarCoverageDepthTex[plane] = 0;
         gfx->reflection.planarCoverageWidth[plane] = 0;
         gfx->reflection.planarCoverageHeight[plane] = 0;
+        gfx->reflection.planarCoverageFrame[plane] = 0;
     }
+    gfx->reflection.planarCoveragePass = 0;
     gfx->reflection.planarGeneration = 1;
     gfx->reflection.planarCoverageEnabled = 0;
     //opencode: initialize SSR uniform locations to -1 (avoid uploading to loc 0 before caching)
@@ -820,6 +822,7 @@ gX_I32 gX_RendererGFX_Load_InitRTs(gX_RendererGFX *gfx)
         gfx->ssr.materialBufferEnabled = gfx->ssr.materialF0Enabled
             || gfx->ssr.sourceMapEnabled;
         gfx->ssr.materialPass = false;
+        gfx->ssr.materialMapFrame = 0;
         gX_RendererGFX_RenderTexture_Init(&gfx->ssr.materialMap);
         gfx->ssr.materialMap.wrapper.width = maindata.renderWidth;
         gfx->ssr.materialMap.wrapper.height = maindata.renderHeight;

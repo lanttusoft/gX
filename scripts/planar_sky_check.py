@@ -53,7 +53,7 @@ DEPTH_RE = re.compile(
     r"geometry=(\d+) finite=(\d+) coverage_geometry=(\d+) holes=(\d+)")
 
 
-def capture(run, tag, legacy=False, fail=False, view=True):
+def capture(run, tag, legacy=False, fail=False, fail_sky=False, view=True):
     directory = run / tag
     directory.mkdir()
     environment = {
@@ -71,6 +71,8 @@ def capture(run, tag, legacy=False, fail=False, view=True):
         environment["GX_T_PLANAR_SKY_LEGACY"] = "1"
     if fail:
         environment["GX_T_PLANAR_CAPTURE_FAIL"] = "0"
+    if fail_sky:
+        environment["GX_T_PLANAR_SKY_DRAW_REJECT"] = f"0:{FRAME + 1}"
     result = audit.run_scene(
         "--showcase-planar", audit.scene_env(environment, clean=True),
         binary=audit.BIN, width=WIDTH, height=HEIGHT, frames=FRAME + 1,
@@ -431,6 +433,8 @@ def main():
         staleView, staleRows = capture(run, "stale_view", fail=True)
         staleBase, staleLogRows = capture(
             run, "stale_normal", fail=True, view=False)
+        skyRejectView, skyRejectRows = capture(
+            run, "sky_reject_view", fail_sky=True)
         if staleLogRows:
             raise RuntimeError("stale_normal: diagnostic trace was emitted")
         exactRow = assert_current(exactRows, "exact")
@@ -448,6 +452,16 @@ def main():
             raise RuntimeError(
                 "stale diagnostic did not fall back to the composite: "
                 f"mean={staleMean} max={staleMax} pixels={stalePixels}")
+        #ai: GX-I285 — rejected requested planar sky invalidates the capture
+        #    and falls back to the composite, like the disabled-sky control.
+        assert_stale(skyRejectRows, "sky_reject_view")
+        skyRejectMean, skyRejectMax, skyRejectPixels = pixel_delta(
+            skyRejectView, staleBase)
+        if skyRejectMax != 0 or skyRejectPixels != 0:
+            raise RuntimeError(
+                "sky-reject diagnostic did not fall back to the composite: "
+                f"mean={skyRejectMean} max={skyRejectMax} "
+                f"pixels={skyRejectPixels}")
         viewMean, viewMax, viewPixels = pixel_delta(exact, staleBase)
         if viewMax < 16 or viewPixels < WIDTH * HEIGHT // 100:
             raise RuntimeError(
@@ -470,7 +484,7 @@ def main():
         print("PLANAR_SKY_CHECK: PASS "
               f"exact_b-g={exactBlue:.1f} "
               f"legacy_g-b={legacyGreen:.1f} "
-              f"repeat=pixelwise stale=fallback "
+              f"repeat=pixelwise stale=fallback sky_reject=fallback "
               f"source={exactRow['source'][0]}x{exactRow['source'][1]} "
               f"roll={ROLL:.0f} marker={rolled['marker']:.2f}px "
               f"ghost={rolled['ghost']:.2f}px "

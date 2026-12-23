@@ -189,7 +189,10 @@ def checks(run):
                    "projection": 0},
     }
     capture_preset(run, "glb_blend", blend_doc,
-                   {"GX_MATERIAL_UNIFORM_TRACE": "1"},
+                   {"GX_MATERIAL_UNIFORM_TRACE": "1",
+                    "GX_SSR_NORMALS": "1",
+                    "GX_T_REFLECTION_F0": "1",
+                    "GX_T_REFLECTION_PREPASS_TRACE": "1"},
                    frames=61, shot_frame=60)
     blend_log = (run / "glb_blend" / "renderer.log").read_text()
     blend_rows = GLB_BLEND_RE.findall(blend_log)
@@ -206,6 +209,13 @@ def checks(run):
         if not need_blend and (receive != 1 or planar != 1):
             raise RuntimeError(
                 f"GLB opaque primitive lost SSR/planar: {row}")
+    #ai: GX-I284 — mixed GLB BLEND primitives must also stay out of the
+    #    SSR normal/material data prepasses (not only forward receivers).
+    for pass_name in ("normal", "material"):
+        if f"REFLECTION_PREPASS_EXCLUDE:" not in blend_log \
+                or f"pass={pass_name}" not in blend_log:
+            raise RuntimeError(
+                f"GLB BLEND primitive entered the {pass_name} prepass")
 
     #ai: GX-I209 P1-1 — a fill-only/planar-flagged source with forward planar
     #    off must not set the SSR defer owner. The disabled arm is byte-

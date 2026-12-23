@@ -773,6 +773,11 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->reflection.planarOwner.wrapper.height = maindata.renderHeight;
             gfx->reflection.planarOwnerFrame = 0;
         }
+        for (gX_I32 plane = 0; plane < GFX_PLANAR_MAX; plane++) {
+            gfx->reflection.planarCoverageFrame[plane] = 0;
+            gfx->reflection.planarCaptureFrame[plane] = 0;
+            gfx->reflection.planarCaptureGeneration[plane] = 0;
+        }
         GX_GFX_RT_RELOAD(gfx, ssr.map);
         {
             gX_I32 ssrDivisor = gfx->ssr.resolutionDivisor;
@@ -791,6 +796,7 @@ gX_I0 gX_RendererGFX_Update(gX_RendererGFX *gfx)
             gfx->ssr.materialMap.wrapper.width = maindata.renderWidth;
             gfx->ssr.materialMap.wrapper.height = maindata.renderHeight;
         }
+        gfx->ssr.materialMapFrame = 0;
         if (gfx->ssr.sourceMapEnabled) {
             GX_GFX_RT_RELOAD(gfx, ssr.sourceMap);
             gfx->ssr.sourceMap.wrapper.width = maindata.renderWidth;

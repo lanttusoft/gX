@@ -2372,11 +2372,10 @@ static gX_I1 gfx_model_draw_instanced(gX_RendererGFX *gfx,
     const gX_U32 *injectedMaps, gX_Texture modelCubemap);
 
 #ifndef GX_LEAN_RELEASE
-//ai: GX-I241 — fault witness for the zero-VAO branch in shadow/SSR-normal passes.
-static gX_I1 gfx_model_zero_vao_forced(gX_RendererGFX *gfx, gX_I1 depthMode)
+//ai: GX-I241 — fault witnesses for zero-VAO prepasses; GX-I283 adds
+//   model-return witness scopes for cubemap/probe and producer passes.
+static gX_I1 gfx_frame_hook_matches(const gX_I8 *hook)
 {
-    if (!depthMode && !(gfx && gfx->ssr.normalPass)) return 0;
-    const gX_I8 *hook = getenv("GX_T_MODEL_ZERO_VAO_FRAME");
     if (!hook || !hook[0]) return 0;
     gX_U64 start = strtoull((const char *)hook, NULL, 10);
     const gX_I8 *sep = strchr((const char *)hook, ':');
@@ -2385,6 +2384,26 @@ static gX_I1 gfx_model_zero_vao_forced(gX_RendererGFX *gfx, gX_I1 depthMode)
         return maindata.frameCount >= start && maindata.frameCount < end;
     }
     return maindata.frameCount == start;
+}
+
+static gX_I1 gfx_model_zero_vao_forced(gX_RendererGFX *gfx, gX_I1 depthMode)
+{
+    if (gfx && gfx->ssr.materialPass
+        && gfx_frame_hook_matches(
+            getenv("GX_T_MODEL_ZERO_VAO_MATERIAL_FRAME"))) return 1;
+    if (gfx && gfx->state.glassRecordPass
+        && gfx_frame_hook_matches(
+            getenv("GX_T_MODEL_ZERO_VAO_GLASS_FRAME"))) return 1;
+    if (gfx && gfx->reflection.planarOwnerPass
+        && gfx_frame_hook_matches(
+            getenv("GX_T_MODEL_ZERO_VAO_OWNER_FRAME"))) return 1;
+    if (gfx && gfx->reflection.planarCoveragePass
+        && gfx_frame_hook_matches(
+            getenv("GX_T_MODEL_ZERO_VAO_COVERAGE_FRAME"))) return 1;
+    if (gfx_frame_hook_matches(getenv("GX_T_MODEL_ZERO_VAO_ANY_FRAME")))
+        return 1;
+    if (!depthMode && !(gfx && gfx->ssr.normalPass)) return 0;
+    return gfx_frame_hook_matches(getenv("GX_T_MODEL_ZERO_VAO_FRAME"));
 }
 #endif
 
@@ -3624,8 +3643,22 @@ gX_I1 gX_RendererGFX_Model_Draw(gX_RendererGFX_Model *model, gX_RendererGFX *gfx
                                 && model->params.nonPlanarReflection) ? 1 : 0));
                 receiverOverride = primitiveBlend;
             }
-            if ((depthMode || gfx->reflection.planarOwnerPass)
-                && primitiveBlend) continue;
+            gX_I1 prepassSkip = depthMode
+                || (gfx && (gfx->ssr.normalPass || gfx->ssr.materialPass))
+                || (gfx && gfx->reflection.planarOwnerPass);
+            if (prepassSkip && primitiveBlend) {
+#ifndef GX_LEAN_RELEASE
+                if (gfx && (gfx->ssr.normalPass || gfx->ssr.materialPass)
+                    && getenv("GX_T_REFLECTION_PREPASS_TRACE"))
+                    gX_TraceLog_GFX(gX_LOG_NOTICE,
+                        "REFLECTION_PREPASS_EXCLUDE: frame=%llu path=%s "
+                        "mesh=%d pass=%s",
+                        (unsigned long long)maindata.frameCount,
+                        model->path, mi,
+                        gfx->ssr.normalPass ? "normal" : "material");
+#endif
+                continue;
+            }
             if (BlendedMaterials && (!HaveOpacity || PreviousOpacity != Opacity))
             {
                 gX_Shader_SetValue_Float(shaderProg, rshader->locations.blendOpacityLoc, Opacity);

@@ -117,11 +117,51 @@ class ReflectionSourceMapTests(unittest.TestCase):
             self.assertIn(token, gate)
         self.assertIn("fallback[\"fallback\"] < MIN_FALLBACK", gate)
         self.assertIn("ID 8 pixels outside the committed bit", gate)
-        self.assertIn("visible = committed & (confidence > 0.01)", gate)
+        self.assertIn("visible_set(committed, raw_confidence)", gate)
+        self.assertIn("publication_mismatches(", gate)
+        self.assertIn("CONFIDENCE_THRESHOLD = 0.01", gate)
+        self.assertIn("CONFIDENCE_QUANTIZATION", gate)
+        self.assertIn("subthreshold on committed pixels", gate)
+        self.assertIn("raw confidence", gate)
         self.assertIn("MIN_ROUTE_OVERLAP", gate)
         self.assertIn("palette lost the ID 8 color", gate)
         self.assertIn("palette_outside > MAX_PALETTE_BOUNDARY", gate)
+        self.assertIn("palette_low_confidence_errors", gate)
         self.assertIn("published ID 8 set", gate)
+
+    def test_low_confidence_publication_and_precision_policy(self):
+        committed = np.zeros((2, 5), dtype=bool)
+        committed[0, :] = True
+        confidence = np.zeros((2, 5), dtype=np.float64)
+        confidence[0] = [0.0, 0.01, 0.0101, 0.2, 1.0]
+        visible = check.visible_set(committed, confidence)
+        self.assertEqual(visible[0].tolist(),
+                         [False, False, True, True, True])
+        published = visible.copy()
+        mismatches = check.publication_mismatches(
+            committed, confidence, published)
+        self.assertEqual(mismatches, {
+            "extra": 0, "missing": 0, "outside": 0, "low_confidence": 0})
+        #ai: GX-I286 — a single subthreshold committed ID 8 is rejected even
+        #    when the high-confidence region is large.
+        injected = published.copy()
+        injected[0, 0] = True
+        errors = check.publication_mismatches(
+            committed, confidence, injected)
+        self.assertEqual(errors["extra"], 1)
+        self.assertEqual(errors["low_confidence"], 1)
+        self.assertEqual(errors["outside"], 0)
+        palette = np.zeros_like(committed)
+        palette[0, 1] = True
+        palette[0, 2] = True
+        palette_errors = check.palette_low_confidence_errors(
+            committed, confidence, palette)
+        self.assertEqual(palette_errors["strict_low"], 0)
+        self.assertEqual(palette_errors["boundary_extra"], 1)
+        palette[0, 0] = True
+        palette_errors = check.palette_low_confidence_errors(
+            committed, confidence, palette)
+        self.assertEqual(palette_errors["strict_low"], 1)
 
     def test_gate_fixture_and_thresholds(self):
         document = check.lab_fixture(True)

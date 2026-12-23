@@ -20,7 +20,8 @@ class PlanarOwnerTests(unittest.TestCase):
                       "planarDepthTex", "planarDepthWidth",
                       "planarDepthHeight", "planarCoverageEnabled",
                       "planarCoverageDepthTex", "planarCoverageWidth",
-                      "planarCoverageHeight"):
+                      "planarCoverageHeight", "planarCoverageFrame",
+                      "planarCoveragePass"):
             self.assertIn(token, reflection)
         shader = (ROOT / "src/renderer/gfx/shader.h").read_text()
         for token in ("planarOwnerPassLoc", "planarOwnerIdLoc"):

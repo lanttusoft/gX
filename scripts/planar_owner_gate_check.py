@@ -166,6 +166,18 @@ def main():
         raise RuntimeError(
             "adjacent owner id survived the exact gate: "
             f"pixels={owner_offset['pixels']}")
+    #ai: GX-I285 — a rejected owner producer must not stamp a current frame.
+    owner_failed, owner_failed_log = capture(
+        run, "flat_owner_failed", owner.fixture(), gate=True,
+        extra_env={"GX_T_MODEL_ZERO_VAO_OWNER_FRAME": str(owner.FRAME)})
+    owner_failed_delta = diff(flat_on, owner_failed)
+    if owner_failed_delta["pixels"] < MIN_CURVED_PIXELS:
+        raise RuntimeError(
+            "rejected owner producer stayed current: "
+            f"pixels={owner_failed_delta['pixels']}")
+    if not any("PLANAR_OWNER:" in line and "accepted=0" in line
+               for line in owner_failed_log.splitlines()):
+        raise RuntimeError("owner producer rejection trace missing")
 
     curved_off, curved_off_log = capture(run, "curved_off",
         curved_fixture(True, False), gate=False)

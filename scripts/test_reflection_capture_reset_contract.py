@@ -54,7 +54,7 @@ class ReflectionCaptureResetContract(unittest.TestCase):
             "gX_RendererGFX_Reflection_InvalidateScene(gfx)", start)
         self.assertGreater(reset, start)
 
-    def test_cubemap_render_publishes_success_only_after_faces(self):
+    def test_cubemap_render_error_owner_and_face_acceptance(self):
         self.assertIn("gX_I1 gX_Cubemap_RenderEx", self.cubemap)
         self.assertIn("gX_I1 success = 1;", self.cubemap)
         self.assertIn("if (!gX_RHI_FBO_IsComplete())", self.cubemap)
@@ -63,6 +63,21 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertIn("if (success)\n        gX_RHI_Tex_GenMipmap", self.cubemap)
         self.assertIn("return success;", self.cubemap)
         self.assertIn("typedef gX_I0 (*gX_Cubemap_DrawFace)", self.cubemap_h)
+        self.assertNotIn(
+            "#ifndef GX_LEAN_RELEASE\nstatic gX_I1 gx_cubemap_face_accepted",
+            self.cubemap)
+        self.assertNotIn(
+            "#ifndef GX_LEAN_RELEASE\ngX_I0 gX_Cubemap_FaceAcceptReset",
+            self.cubemap_h)
+        face_start = self.draw.index("static gX_I0 gfx_cubemap_draw_face")
+        face_end = self.draw.index(
+            "//opencode: render a one-time, sky-only cubemap", face_start)
+        face = self.draw[face_start:face_end]
+        self.assertIn("gX_I1 accepted = 1;", face)
+        self.assertIn("gX_I1 modelAccepted = gX_RendererGFX_Model_Draw("
+                      "m, cgfx, false);", face)
+        self.assertIn("if (!modelAccepted) accepted = 0;", face)
+        self.assertIn("gX_Cubemap_FaceAccept(accepted);", face)
 
     def test_probe_readiness_requires_generation(self):
         self.assertIn("probeGeneration", self.draw)
@@ -85,6 +100,12 @@ class ReflectionCaptureResetContract(unittest.TestCase):
         self.assertIn("PROBE_STATE", self.gate)
         self.assertIn("probe_state", self.gate)
         self.assertIn("probe_gen=", self.gate)
+        #ai: GX-I283 — model-level capture rejection witness for probes and cube.
+        self.assertIn("GX_T_MODEL_ZERO_VAO_ANY_FRAME", self.gate)
+        self.assertIn("model rejection did not block the probe bake", self.gate)
+        self.assertIn("failed probe was not retried", self.gate)
+        self.assertIn("model rejection did not reject the dynamic cube", self.gate)
+        self.assertIn("CUBEMAP_CACHE", self.gate)
 
     def test_dynamic_cube_reuse_has_complete_key_and_invalidation(self):
         start = self.draw.index("static gX_U64 gfx_cube_cache_signature")
@@ -194,6 +215,10 @@ class ReflectionCaptureResetContract(unittest.TestCase):
             "GX_T_CAPTURE_SCREEN_SPACE_TRACE",
             "GX_T_CUBEMAP_FACE_SKY_REJECT",
             "GX_T_CUBEMAP_FACE_RAW_REJECT",
+            "GX_T_MODEL_ZERO_VAO_ANY_FRAME",
+            "model rejection frame not rejected once",
+            "model rejection did not recover",
+            "model rejection recovery image differs from clean control",
             'delta(reload_on_img, reload_off_img)["max"] == 0.0',
             'delta(base_img, off_img)["max"] == 0.0',
             "rejection did not return to reuse",

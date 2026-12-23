@@ -49,7 +49,15 @@ class PlanarSkyContract(unittest.TestCase):
         self.assertIn("MIN_LEGACY_GREEN", GATE)
         self.assertIn("repeat=pixelwise", GATE)
         self.assertIn("GX_T_PLANAR_CAPTURE_FAIL", GATE)
+        self.assertIn("GX_T_PLANAR_SKY_DRAW_REJECT", GATE)
+        self.assertIn("fail_sky", GATE)
+        self.assertIn("sky_reject_view", GATE)
         self.assertIn("assert_stale", GATE)
+        self.assertIn("GX_T_PLANAR_SKY_DRAW_REJECT", DRAW)
+        self.assertIn("gfx_planar_sky_reject_frame", DRAW)
+        self.assertIn("gX_I1 skyAccepted = gfx_sky_draw_to_camera", DRAW)
+        self.assertIn("ENABLE_PROCEDURAL_SKY && !skyAccepted", DRAW)
+        self.assertIn("sky_reject=fallback", GATE)
         self.assertIn("[gate.planar-sky]", MANIFEST)
 
     def test_rolled_odd_aspect_oracle_is_gated(self):

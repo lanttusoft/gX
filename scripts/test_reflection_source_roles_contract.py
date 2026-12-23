@@ -46,7 +46,15 @@ class ReflectionSourceRolesContract(unittest.TestCase):
                       "planarOwnerPass", "gX_RHI_ZERO, gX_RHI_ONE",
                       "HDR alpha carries"):
             self.assertIn(token, MODEL)
-        for token in ("GLB_BLEND_RE", "tubetech_vt.glb", "blend_prims"):
+        #ai: GX-I284 — mixed GLB BLEND primitives stay out of normal/material
+        #    prepasses, not only the forward receiver/owner paths.
+        self.assertIn("ssr.normalPass", MODEL)
+        self.assertIn("ssr.materialPass", MODEL)
+        self.assertIn("REFLECTION_PREPASS_EXCLUDE:", MODEL)
+        self.assertIn("GX_T_REFLECTION_PREPASS_TRACE", MODEL)
+        for token in ("GLB_BLEND_RE", "tubetech_vt.glb", "blend_prims",
+                      "REFLECTION_PREPASS_EXCLUDE:", "pass={pass_name}",
+                      "GX_SSR_NORMALS", "GX_T_REFLECTION_F0"):
             self.assertIn(token, GATE)
 
     def test_tagged_pair_owns_both_forward_receivers(self):

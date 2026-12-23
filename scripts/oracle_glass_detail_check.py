@@ -107,7 +107,7 @@ def decode(image):
     }
 
 
-def capture(directory, preset, fail_blit=False):
+def capture(directory, preset, fail_blit=False, fail_model=False):
     directory.mkdir(parents=True, exist_ok=True)
     source = directory / "input.json"
     source.write_text(json.dumps(preset))
@@ -126,6 +126,8 @@ def capture(directory, preset, fail_blit=False):
     }
     if fail_blit:
         hooks["GX_T_REFRACTION_BLIT_FAIL_FRAME"] = str(FRAME)
+    if fail_model:
+        hooks["GX_T_MODEL_ZERO_VAO_GLASS_FRAME"] = str(FRAME)
     result = audit.run_scene(
         "--gfx", audit.scene_env(hooks, clean=True),
         width=WIDTH, height=HEIGHT, fps=None, frames=FRAME + 1,
@@ -138,6 +140,22 @@ def capture(directory, preset, fail_blit=False):
     require("gl_invalid" not in lowered and "compile failed" not in lowered
             and "link failed" not in lowered,
             "glass capture reported a GL/shader error")
+    if fail_model:
+        #ai: GX-I286 — a rejected refractive model must not publish a record.
+        accepted = 0
+        require(f"REFRACTION_BG: frame={FRAME} accepted=1" in log,
+                "model-reject arm lost the accepted pre-glass copy")
+        matching = [line for line in log.splitlines()
+                    if f"GLASS_RECORD: frame={FRAME}" in line]
+        require(matching and "copy=1 clear=1 depth=1 draws=1" in matching[-1]
+                and "accepted=0" in matching[-1],
+                "model-rejected glass record was not rejected")
+        require(f"RT_DUMP: glass_record frame={FRAME}" not in log,
+                "model-rejected glass record was still dumped")
+        path = dump_dir / f"glass_record_{FRAME:06d}.gxrt"
+        require(not path.is_file(),
+                "model-rejected glass record file exists")
+        return None, log
     accepted = 0 if fail_blit else 1
     require(f"REFRACTION_BG: frame={FRAME} accepted={accepted}" in log,
             "pre-glass copy acceptance trace missing")
@@ -440,6 +458,12 @@ def main():
                     failures.append("isolated record leaked into beauty")
                 rejected, rejected_log = capture(
                     run / "rejected", preset, fail_blit=True)
+                _, rejected_model_log = capture(
+                    run / "rejected_model", preset, fail_model=True)
+                if "GLASS_RECORD:" not in rejected_model_log:
+                    failures.append("model-rejected glass record trace missing")
+                if "accepted=0" not in rejected_model_log:
+                    failures.append("model-rejected glass record was accepted")
                 if not np.array_equal(first, repeat):
                     failures.append("glass record repeat is not exact")
                 record = decode(first)
@@ -477,6 +501,7 @@ def main():
                     "accepted_trace": "REFRACTION_BG" in first_log,
                     "rejected_matches": rejected_matches,
                     "rejected_zero": bool(np.all(rejected == 0.0)),
+                    "model_rejected_record": "accepted=0" in rejected_model_log,
                     "beauty_isolated": bool(
                         np.array_equal(beauty_plain, beauty_debug)),
                     "pass": not failures,

@@ -46,6 +46,9 @@ MAX_PALETTE_BOUNDARY = 16
 #    map-only draws; measured 1 pixel/1 level at 1024x768.
 MAX_MAP_QUANTIZATION = 1.0
 MAX_MAP_QUANTIZED_PIXELS = 4
+CONFIDENCE_THRESHOLD = 0.01
+CONFIDENCE_QUANTIZATION = 1.0 / 255.0
+MAX_PALETTE_LOW_CONFIDENCE = 0
 STATS = re.compile(
     r"REFLECTION_SOURCE_MAP: frame=(\d+) none=(\d+) planar=(\d+) "
     r"ssr=(\d+) probeA=(\d+) probeB=(\d+) dynamic=(\d+) sky=(\d+) "
@@ -120,6 +123,48 @@ def source_stats(log, tag):
     keys = ("none", "planar", "ssr", "probeA", "probeB", "dynamic",
             "sky", "ibl", "fallback")
     return {key: int(value) for key, value in zip(keys, values[1:])}
+
+
+def visible_set(committed, confidence):
+    committed = np.asarray(committed, dtype=bool)
+    confidence = np.asarray(confidence, dtype=np.float64)
+    if committed.shape != confidence.shape:
+        raise RuntimeError("confidence and committed shapes differ")
+    if not np.isfinite(confidence).all():
+        raise RuntimeError("non-finite confidence")
+    return committed & (confidence > CONFIDENCE_THRESHOLD)
+
+
+def publication_mismatches(committed, confidence, published):
+    committed = np.asarray(committed, dtype=bool)
+    published = np.asarray(published, dtype=bool)
+    confidence = np.asarray(confidence, dtype=np.float64)
+    if published.shape != committed.shape:
+        raise RuntimeError("published and committed shapes differ")
+    visible = visible_set(committed, confidence)
+    return {
+        "extra": int((published & ~visible).sum()),
+        "missing": int((visible & ~published).sum()),
+        "outside": int((published & ~committed).sum()),
+        "low_confidence": int((published & committed
+                               & (confidence <= CONFIDENCE_THRESHOLD)).sum()),
+    }
+
+
+def palette_low_confidence_errors(committed, confidence, palette_red):
+    committed = np.asarray(committed, dtype=bool)
+    red = np.asarray(palette_red, dtype=bool)
+    confidence = np.asarray(confidence, dtype=np.float64)
+    if red.shape != committed.shape:
+        raise RuntimeError("palette and committed shapes differ")
+    visible = visible_set(committed, confidence)
+    boundary = committed & (np.abs(confidence - CONFIDENCE_THRESHOLD)
+                            <= CONFIDENCE_QUANTIZATION)
+    strict_low = committed & ~visible & ~boundary
+    return {
+        "strict_low": int((red & strict_low).sum()),
+        "boundary_extra": int((red & committed & ~visible & boundary).sum()),
+    }
 
 
 def read_rt(path):
@@ -267,12 +312,36 @@ def checks(out, binary):
     if source_pixels.shape[:2] != committed.shape:
         raise RuntimeError(
             "fallback: source map and committed bit extents differ")
+    raw_dir = run / "fallback_raw_confidence"
+    capture(
+        run, "fallback_raw_confidence", document=fallback_doc,
+        environment={
+            **fallback_environment,
+            "GX_RT_VIEW": "ssr",
+            "GX_RT_DUMP_DIR": str(raw_dir),
+            "GX_RT_DUMP_FRAME": str(FRAME),
+            "GX_RT_DUMP_COUNT": "1",
+        })
+    raw_dumps = sorted(raw_dir.glob("*.gxrt"))
+    if not raw_dumps:
+        raise RuntimeError("fallback: raw confidence dump missing")
+    raw_pixels = read_rt(raw_dumps[-1])
+    if raw_pixels.shape[:2] != committed.shape:
+        raise RuntimeError(
+            "fallback: raw confidence and committed bit extents differ")
+    raw_confidence = np.clip(raw_pixels[:, :, 3], 0.0, 1.0)
+    source_confidence = np.clip(source_pixels[:, :, 1], 0.0, 1.0)
+    confidence_error = float(
+        np.abs(raw_confidence - source_confidence).max())
+    if confidence_error > CONFIDENCE_QUANTIZATION + 1.0e-6:
+        raise RuntimeError(
+            "fallback: source-map confidence disagrees with raw SSR "
+            f"confidence ({confidence_error:.6f})")
     source_id = np.rint(
         np.clip(source_pixels[:, :, 0], 0.0, 1.0) * 255.0).astype(int)
-    #ai: the source-map shader publishes ID 8 only above its visibility
-    #    confidence gate; compare against that same visible committed set.
-    confidence = source_pixels[:, :, 1]
-    visible = committed & (confidence > 0.01)
+    #ai: GX-I286 — compare the published ID 8 set against the independent raw
+    #    SSR confidence, not a reconstruction from the quantized source map.
+    visible = visible_set(committed, raw_confidence)
     visible_count = int(visible.sum())
     if visible_count < MIN_FALLBACK:
         raise RuntimeError(
@@ -281,10 +350,19 @@ def checks(out, binary):
     if int(published.sum()) < MIN_FALLBACK:
         raise RuntimeError(
             f"fallback: numeric ID 8 too weak ({int(published.sum())})")
-    outside = int((published & ~committed).sum())
-    if outside:
+    mismatch = publication_mismatches(
+        committed, raw_confidence, published)
+    if mismatch["outside"]:
         raise RuntimeError(
-            f"fallback: {outside} ID 8 pixels outside the committed bit")
+            f"fallback: {mismatch['outside']} ID 8 pixels outside the committed bit")
+    if mismatch["low_confidence"]:
+        raise RuntimeError(
+            f"fallback: {mismatch['low_confidence']} ID 8 pixels are "
+            "subthreshold on committed pixels")
+    if mismatch["extra"] or mismatch["missing"]:
+        raise RuntimeError(
+            "fallback: ID 8 publication disagrees with raw confidence "
+            f"(extra={mismatch['extra']} missing={mismatch['missing']})")
     overlap = int((published & visible).sum())
     if overlap < int(visible_count * MIN_ROUTE_OVERLAP):
         raise RuntimeError(
@@ -320,6 +398,12 @@ def checks(out, binary):
     if int((red & ~committed).sum()):
         raise RuntimeError(
             "fallback: palette colored non-committed pixels as ID 8")
+    palette_low = palette_low_confidence_errors(
+        committed, raw_confidence, red)
+    if palette_low["strict_low"] > MAX_PALETTE_LOW_CONFIDENCE:
+        raise RuntimeError(
+            f"fallback: palette colored {palette_low['strict_low']} "
+            "low-confidence committed pixels as ID 8")
     palette_outside = int((red & ~published).sum())
     if palette_outside > MAX_PALETTE_BOUNDARY:
         raise RuntimeError(

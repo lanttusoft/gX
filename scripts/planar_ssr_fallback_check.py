@@ -172,6 +172,18 @@ def main():
             "GX_T_PLANAR_FALLBACK_NOCOVERAGE": "1"})
         require_exact("missing coverage depth", no_coverage, base)
 
+        #ai: GX-I285 — allocated coverage depth without a current successful
+        #    write must not admit the terminal fallback.
+        coverage_failed, coverage_failed_log = capture(
+            run, "coverage_failed", fixture(), {
+                "GX_T_PLANAR_SSR_FALLBACK": FALLBACK,
+                "GX_T_MODEL_ZERO_VAO_COVERAGE_FRAME": str(FRAME),
+                "GX_T_PLANAR_COVERAGE_TRACE": "1"})
+        require_exact("coverage producer failure", coverage_failed, base)
+        if not any("PLANAR_COVERAGE_DRAW:" in line and "accepted=0" in line
+                   for line in coverage_failed_log.splitlines()):
+            raise RuntimeError("coverage producer failure trace missing")
+
         no_f0_base, _ = capture(run, "no_f0_base", fixture(), {
             "GX_T_REFLECTION_F0": "0"})
         no_f0_fallback, _ = capture(run, "no_f0_fallback", fixture(), {
@@ -258,7 +270,8 @@ def main():
               f"changed={delta['pixels']} mean={delta['mean']:.4f} "
               f"max={delta['max']:.4f} route={int(route.sum())} "
               f"zero_owner={zero_owner} repeat=identity "
-              f"mask0=identity nomap=identity nocov=identity f0_off=identity "
+              f"mask0=identity nomap=identity nocov=identity "
+              f"cov_fail=identity f0_off=identity "
               f"planar_off=identity ssr_off=identity same_plane={same_delta['pixels']} "
               f"wrong_cov={wrong_delta['pixels']} "
               f"landmark={tinted_pixels}/{tinted_off_pixels} "

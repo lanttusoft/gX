@@ -40,6 +40,9 @@ PROBE_STATE = re.compile(
     r"generation=(\d+)")
 PROBE_RESET = re.compile(
     r"REFLECTION_CAPTURE_RESET: frame=(\d+) probes=0 cube=0 generation=(\d+)")
+CUBEMAP_CACHE = re.compile(
+    r"CUBEMAP_CACHE: frame=(\d+) reused=(\d) eligible=(\d) ok=(\d) "
+    r"callbacks=(\d+)")
 
 
 def capture(run, tag="lab", extra_env=None, frame=FRAME):
@@ -165,11 +168,62 @@ def main():
             raise RuntimeError(
                 f"reload environment tier too weak ({stale_env})")
 
+        #ai: GX-I283 — a model-level rejection before RHI submission (zero
+        #    VAO) must fail the probe bake and dynamic cube face without raw
+        #    rejection counters changing; recovery retries and restores reuse.
+        _reject_stats, reject_log = capture(
+            run, "model_reject",
+            {
+                "GX_PROBE_GRID": "1",
+                "GX_T_CUBEMAP_REUSE": "0",
+                "GX_T_CUBEMAP_REUSE_TRACE": "1",
+                "GX_T_MODEL_ZERO_VAO_ANY_FRAME": "32",
+            }, frame=45)
+        reject_generation = reset_generation(reject_log)
+        probe_rows = [(int(frame), int(index), int(ok), int(ready),
+                       int(generation))
+            for frame, index, ok, ready, generation
+            in PROBE_STATE.findall(reject_log)]
+        current = [row for row in probe_rows
+                   if row[4] == reject_generation]
+        failed_probe = [row for row in current if row[2] == 0]
+        if not failed_probe or failed_probe[0][0] != 32:
+            raise RuntimeError(
+                "model rejection did not block the probe bake at frame 32")
+        ready_rows = [row for row in current if row[3] == 1]
+        if not ready_rows or ready_rows[0][0] <= failed_probe[0][0]:
+            raise RuntimeError(
+                "probe grid became ready despite the rejected model capture")
+        if not current or current[-1][3] != 1:
+            raise RuntimeError(
+                "probe grid did not recover after model rejection")
+        if sum(1 for row in current if row[2] == 1) < 5:
+            raise RuntimeError(
+                "failed probe was not retried after model rejection")
+        cube_rows = [{
+            "frame": int(match[0]), "reused": int(match[1]),
+            "eligible": int(match[2]), "ok": int(match[3]),
+            "callbacks": int(match[4]),
+        } for match in CUBEMAP_CACHE.findall(reject_log)]
+        if not cube_rows:
+            raise RuntimeError("model reject arm: cubemap trace missing")
+        rejected_cube = [row for row in cube_rows if row["frame"] == 32]
+        if not rejected_cube or rejected_cube[0]["ok"] != 0:
+            raise RuntimeError(
+                "model rejection did not reject the dynamic cube capture")
+        recovered_cube = [row for row in cube_rows
+                          if row["frame"] > 32 and row["ok"] == 1]
+        if not recovered_cube or not any(
+                row["callbacks"] == 6 for row in recovered_cube):
+            raise RuntimeError(
+                "dynamic cube did not recover after model rejection")
+
         print("REFLECTION_SYSTEMS_LAB_CHECK: PASS "
               f"planar={stats['planar']} ssr={stats['ssr']} "
               f"dynamic={stats['dynamic']} fallback={stats['fallback']} "
               f"probe_gen={lab_generation}/{reload_generation} "
               f"probe_states={reload_states} "
+              f"model_reject_frame=32 "
               "reset=1 rebaked=1")
         return 0
     except (OSError, RuntimeError) as error:

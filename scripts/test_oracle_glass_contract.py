@@ -74,8 +74,12 @@ class OracleGlassContract(unittest.TestCase):
         for token in ("glass_record", "glassRecordFrame == maindata.frameCount"):
             self.assertIn(token, pipeline)
         for token in ("GX_T_REFRACTION_BLIT_FAIL_FRAME", "glass_record",
-                      "parity", "rejected_zero", "edge"):
+                      "parity", "rejected_zero", "edge",
+                      "GX_T_MODEL_ZERO_VAO_GLASS_FRAME", "fail_model",
+                      "rejected_model", "model-rejected glass record"):
             self.assertIn(token, gate)
+        self.assertIn("recordDrawOk = 0", draw)
+        self.assertIn("GX_T_MODEL_ZERO_VAO_GLASS_FRAME", model)
 
 
 if __name__ == "__main__":

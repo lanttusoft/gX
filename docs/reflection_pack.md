@@ -205,6 +205,9 @@ Opt-in extensions:
 Other capture rules:
 
 - The planar fill clips fragments on the back side of the capturing plane.
+- A zero-VAO mesh in the planar fill, or a rejected requested procedural-sky
+  submission, invalidates the whole plane capture instead of publishing a
+  partial image.
 - The planar capture is unjittered; the main jitter is restored before the
   forward pass.
 - The capture owns its FBO attachments, draw/read buffers, depth clear and
@@ -214,10 +217,15 @@ Other capture rules:
 - SSR owns its own reduced-resolution map, current scene-color mips, depth and
   Hi-Z. The default resolve is pre-bloom linear HDR; the legacy post-display
   composite remains selectable.
+- Mixed GLB BLEND primitives are excluded from the SSR normal and material
+  data prepasses as well as the depth/owner prepasses and forward SSR/planar
+  reception.
 - Probes are up to four baked cubes, baked after settle with a consumer,
   generation-tagged and crossfaded nearest-two. They are opt-in.
 - The dynamic cubemap is six faces plus mips, excluding planar/reflective
-  sources to avoid recursion. It is current-frame gated.
+  sources to avoid recursion. Face acceptance propagates model-draw failures
+  in all builds (including Lean); a rejected face set publishes neither cube
+  mips nor probe generation state. It is current-frame gated.
 - The sky LUT is per-frame for SSR; water may accept the previous LUT by its
   own contract. IBL is separate forward lighting, not an SSR sampler.
 
@@ -228,10 +236,20 @@ A source is usable only when its whole tuple is current:
 - Planar: color, sampleable depth, extent, VP, writer frame and generation.
   Any mismatch means no capture. No plane-0 fallback.
 - Owner gate: exact receiver plane id plus G*B confidence. Missing/stale owner data
-  fails closed.
+  fails closed. The owner prepass publishes the current frame only after its
+  render call is accepted.
+- Receiver F0/material: the material prepass publishes the current frame only
+  after its render call is accepted; binding, source-map material input and
+  terminal-fallback F0 require that current material frame.
+- Coverage-only planar depth: the terminal fallback requires a current-frame
+  successful coverage-pass write, not merely an allocated texture.
+- Glass interface record: the record frame is current only when the pre-glass
+  copy and every refractive model draw in the record pass are accepted.
 - SSR: current map and Hi-Z at the expected size.
-- Probes: current generation and a complete six-face bake.
-- Dynamic cube: current write flag and a successful face set.
+- Probes: current generation and a complete six-face bake whose callbacks
+  report model-draw acceptance.
+- Dynamic cube: current write flag and a successful face set; model-return
+  rejection in a callback fails the face set, including Lean builds.
 - A rejected source contributes zero weight. It never contributes a retained
   color as if it were current.
 

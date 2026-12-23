@@ -101,6 +101,13 @@ class PlanarOwnerGateContract(unittest.TestCase):
         self.assertIn("planar_owner_gate_check.py", self.makefile)
         self.assertIn("GX_T_PLANAR_OWNER_GATE", self.gate)
         self.assertIn("nonPlanarReflection", self.gate)
+        self.assertIn("GX_T_MODEL_ZERO_VAO_OWNER_FRAME", self.gate)
+        self.assertIn("flat_owner_failed", self.gate)
+        self.assertIn("accepted=0", self.gate)
+        self.assertIn("ownerAccepted", self.draw)
+        self.assertIn("planarOwnerFrame = ownerAccepted", self.draw)
+        self.assertIn("PLANAR_OWNER: frame=%llu size=%ux%u accepted=%d",
+                      self.draw)
 
     def test_curved_weight_witness_is_diagnostic(self):
         #ai: GX-I173 — the weight hook records native planar confidence but

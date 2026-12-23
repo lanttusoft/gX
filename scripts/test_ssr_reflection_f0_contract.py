@@ -16,16 +16,19 @@ class SsrReflectionF0Tests(unittest.TestCase):
     def test_material_target_and_lifetime(self):
         ssr = (ROOT / "src/renderer/gfx/ssr.h").read_text()
         for token in ("materialMap", "materialBufferEnabled", "materialPass",
-                      "materialMapLoc", "hasMaterialMapLoc",
-                      "receiverF0ResponseLoc"):
+                      "materialMapFrame", "materialMapLoc", "hasMaterialMapLoc",
+                      "receiverF0ResponseLoc",
+                      "gX_RendererGFX_SSR_MaterialCurrent"):
             self.assertIn(token, ssr)
         load = (ROOT / "src/renderer/gfx/load.c").read_text()
         self.assertIn("GX_T_REFLECTION_F0", load)
         self.assertIn("materialMap.wrapper.loadingState.loadAsap", load)
         self.assertIn("GX_GFX_RT_UNLOAD(gfx, ssr.materialMap)", load)
+        self.assertIn("materialMapFrame = 0", load)
         update = (ROOT / "src/renderer/gfx/update.c").read_text()
         self.assertIn("ssr.materialMap", update)
         self.assertIn("materialMapLoc", update)
+        self.assertIn("materialMapFrame = 0", update)
         self.assertIn("receiverF0Response", update)
 
     def test_prepass_and_ssr_consumption(self):
@@ -35,11 +38,19 @@ class SsrReflectionF0Tests(unittest.TestCase):
         self.assertIn("gX_GL_State_Push();", draw)
         self.assertIn("TEXUNIT_SSR_MATERIAL", draw)
         self.assertIn("GX_T_REFLECTION_MATERIAL_BIND", draw)
+        self.assertIn("gX_RendererGFX_SSR_MaterialCurrent", draw)
         self.assertIn("receiverF0ResponseLoc", draw)
+        self.assertIn("GX_T_MODEL_ZERO_VAO_MATERIAL_FRAME",
+                      (ROOT / "src/renderer/gfx/model.c").read_text())
         pipeline = (ROOT / "src/renderer/gfx/gfx_pipeline.c").read_text()
         self.assertIn("gX_RendererGFX_SSR_DrawMaterial(gfx);", pipeline)
         self.assertIn("gfx->ssr.materialF0Enabled", pipeline)
+        self.assertIn("gX_RendererGFX_SSR_MaterialCurrent", pipeline)
         self.assertIn("gX_RHI_ONE_MINUS_SRC_ALPHA", pipeline)
+        gate = (ROOT / "scripts/ssr_reflection_f0_check.py").read_text()
+        self.assertIn("GX_T_MODEL_ZERO_VAO_MATERIAL_FRAME", gate)
+        self.assertIn("accepted=0", gate)
+        self.assertIn("material consumer admitted rejected F0 pass", gate)
         standard = (ROOT / "resources/shader/standard.frag").read_text()
         self.assertIn("ssrMaterialPass == 1", standard)
         self.assertIn("float(reflectionSource) / 255.0", standard)

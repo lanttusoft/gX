@@ -157,6 +157,18 @@ def checks(out, binary):
         raise RuntimeError(
             f"SSR beauty F0 response too weak (mean {beauty_mean:.3f}, "
             f"pixels {beauty_pixels})")
+    #ai: GX-I285 — rejected material producer must not publish current F0.
+    _f0_rejected, f0_rejected_log = capture(run, "f0_rejected", document, {
+        "GX_T_REFLECTION_F0": "1",
+        "GX_T_MODEL_ZERO_VAO_MATERIAL_FRAME": str(FRAME),
+    })
+    if not any("SSR_MATERIAL:" in line and "accepted=0" in line
+               for line in f0_rejected_log.splitlines()):
+        raise RuntimeError("material producer rejection trace missing")
+    if not any("SSR_MATERIAL_BIND:" in line and "has=0" in line
+               and "f0=0" in line
+               for line in f0_rejected_log.splitlines()):
+        raise RuntimeError("material consumer admitted rejected F0 pass")
 
     bound_map, bound_log = capture(run, "f0_map", document, {
         "GX_T_REFLECTION_F0": "1", "GX_T_SSRDEBUG": "34",

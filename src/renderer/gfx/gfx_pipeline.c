@@ -1109,7 +1109,10 @@ static gX_I0 Pass_Run_SsrComposite(gX_RendererGFX *gfx, gX_RenderTexture *target
     gX_RHI_Enable(gX_RHI_BLEND);
     //ai: GX-I156 — the corrected F0 path stores premultiplied radiance; the
     //    legacy F0-off path keeps its historical SRC_ALPHA composite.
-    if (gfx->ssr.materialF0Enabled)
+    gX_I1 materialResponse = gfx->ssr.materialF0Enabled
+        && gX_RendererGFX_SSR_MaterialCurrent(&gfx->ssr,
+            maindata.frameCount);
+    if (materialResponse)
         gX_RHI_Blend_Func_Separate(gX_RHI_ONE, gX_RHI_ONE_MINUS_SRC_ALPHA,
             gX_RHI_ONE, gX_RHI_ONE_MINUS_SRC_ALPHA);
     else
@@ -1159,8 +1162,8 @@ static gX_I0 Pass_Run_ReflectionSource(gX_RendererGFX *gfx, gX_RenderTexture *)
         || !gfx->ssr.sourceMap.wrapper.loadingState.loaded
         || !gfx->ssr.sourceMapShader.loaded
         || gfx->ssr.sourceMapShader.shader.id == 0) return;
-    gX_I1 hasMaterial = gfx->ssr.materialBufferEnabled
-        && gfx->ssr.materialMap.wrapper.loadingState.loaded;
+    gX_I1 hasMaterial = gX_RendererGFX_SSR_MaterialCurrent(
+        &gfx->ssr, maindata.frameCount);
     gX_I1 hasSsr = gfx->ssr.drewThisFrame
         && gfx->ssr.map.wrapper.loadingState.loaded;
     gX_Shader shader = gfx->ssr.sourceMapShader.shader;

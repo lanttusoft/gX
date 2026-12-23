@@ -52,8 +52,11 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         self.assertIn("planarCaptureVPLoc", self.ssr)
         self.assertIn("planarCoverageLoc[6]", self.ssr)
         self.assertIn("GX_T_PLANAR_FALLBACK_NOCOVERAGE", self.load)
+        self.assertIn("planarCoverageFrame", self.reflection)
         self.assertIn("PLANAR_COVERAGE_BASE 14",
             (ROOT / "src/renderer/gfx/constants.h").read_text())
+        self.assertIn("planarCoverageFrame[plane]",
+                      (ROOT / "src/renderer/gfx/draw.c").read_text())
 
     def test_shader_route(self):
         self.assertIn("uniform int   planarSsrFallback = 0;", self.shader)
@@ -115,6 +118,10 @@ class PlanarSsrFallbackContract(unittest.TestCase):
         self.assertIn("PLANAR_SSR_FALLBACK_CHECK: PASS", gate)
         self.assertIn("albedoTint", gate)
         self.assertIn("landmark", gate)
+        self.assertIn("GX_T_MODEL_ZERO_VAO_COVERAGE_FRAME", gate)
+        self.assertIn("coverage_failed", gate)
+        self.assertIn("accepted=0", gate)
+        self.assertIn("cov_fail=identity", gate)
 
     def test_route_and_diff_reject_nonfinite_payloads(self):
         width, height = 128, 128

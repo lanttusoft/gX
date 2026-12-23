@@ -409,9 +409,9 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
 {
     gX_RendererGFX *cgfx = g_cubemap_gfx;
     if (!cgfx) return;
+    gX_I1 accepted = 1;
 #ifndef GX_LEAN_RELEASE
     g_cubemap_face_calls++;
-    gX_I1 accepted = 1;
     gX_I1 faceLocal = 0;
     gX_U32 rejectsBefore = gX_RHI_Validate_DrawRejects();
     gX_U32 rawRejectsBefore = gX_RHI_RawDrawRejects();
@@ -454,18 +454,13 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
         if (gfx_cubemap_face_reject_frame(
                 (const gX_I8 *)"GX_T_CUBEMAP_FACE_SKY_REJECT", faceIndex))
             gX_Drawing_RejectNextScreenQuad();
+#endif
         gX_I1 skyAccepted = gfx_sky_upload_and_draw(cgfx, captureSize,
                                 captureSize, 0,
                                 (gX_F32v3){0.0f, 0.0f, 0.0f},
                                 gX_CUBEMAP_TARGETS[faceIndex],
                                 gX_CUBEMAP_UPS[faceIndex], 90.0f, 0);
         if (!skyAccepted) accepted = 0;
-#else
-        gfx_sky_upload_and_draw(cgfx, captureSize, captureSize, 0,
-                                (gX_F32v3){0.0f, 0.0f, 0.0f},
-                                gX_CUBEMAP_TARGETS[faceIndex],
-                                gX_CUBEMAP_UPS[faceIndex], 90.0f, 0);
-#endif
         gX_RHI_Enable(gX_RHI_DEPTH_TEST);
         gX_RHI_Depth_Write(1);
     }
@@ -477,8 +472,8 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
 #ifndef GX_LEAN_RELEASE
         if (gX_RHI_Validate_DrawRejects() != rejectsBefore
             || gX_RHI_RawDrawRejects() != rawRejectsBefore) accepted = 0;
-        gX_Cubemap_FaceAccept(accepted);
 #endif
+        gX_Cubemap_FaceAccept(accepted);
         return;
     }
 
@@ -537,7 +532,8 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
 #else
         g_cubemap_hasLocal = 1;
 #endif
-        gX_RendererGFX_Model_Draw(m, cgfx, false);
+        gX_I1 modelAccepted = gX_RendererGFX_Model_Draw(m, cgfx, false);
+        if (!modelAccepted) accepted = 0;
     }
     cgfx->state.ENABLE_FRUSTUM_CULLING = frustumCulling;
     camera.render3D = mainRenderCam;
@@ -571,9 +567,7 @@ static gX_I0 gfx_cubemap_draw_face(gX_Camera3D *faceCam, gX_I32 faceIndex)
         gX_GL_Matrix_SetModelView(mainView);
         gX_GL_Matrix_SetProjection(mainProjection);
     }
-#ifndef GX_LEAN_RELEASE
     gX_Cubemap_FaceAccept(accepted);
-#endif
 }
 
 //opencode: render a one-time, sky-only cubemap for PBR image-based lighting.
@@ -2152,6 +2146,44 @@ static gX_I1 gfx_planar_raw_rejected(gX_I32 plane)
     return 0;
 }
 
+//ai: GX-I285 — a rejected requested planar sky quad invalidates the capture.
+static gX_I1 gfx_planar_sky_reject_frame(void)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_PLANAR_SKY_DRAW_REJECT");
+    if (hook && hook[0]) {
+        gX_U64 start = strtoull((const char *)hook, NULL, 10);
+        const gX_I8 *sep = strchr((const char *)hook, ':');
+        if (sep) {
+            gX_U64 end = strtoull((const char *)sep + 1, NULL, 10);
+            return maindata.frameCount >= start
+                && maindata.frameCount < end;
+        }
+        return maindata.frameCount == start;
+    }
+#endif
+    return 0;
+}
+
+//ai: GX-I283 — a zero-VAO mesh in the raw planar capture traversal rejects
+//    the whole plane capture instead of silently publishing a partial image.
+static gX_I1 gfx_planar_zero_vao_forced(gX_I32 plane)
+{
+#ifndef GX_LEAN_RELEASE
+    const gX_I8 *hook = getenv("GX_T_PLANAR_ZERO_VAO");
+    if (hook && hook[0]) {
+        const gX_I8 *at = strchr((const char *)hook, '@');
+        if (at) {
+            gX_U64 frame = strtoull((const char *)at + 1, NULL, 10);
+            if (maindata.frameCount != frame) return 0;
+        }
+        return atoi((const char *)hook) == plane;
+    }
+#endif
+    (void)plane;
+    return 0;
+}
+
 //ai: GX-I168 phase 2 — a capture is usable only while its color, sampleable
 //    depth, extent, VP and writer generation all describe the same current
 //    plane. No fallback to plane 0 and no retained partial tuple.
@@ -2727,6 +2759,7 @@ gX_I0 gX_RendererGFX_Planar_DepthCleanup(gX_RendererGFX *gfx)
         gfx->reflection.planarCaptureGeneration[plane] = 0;
         gfx->reflection.planarCoverageWidth[plane] = 0;
         gfx->reflection.planarCoverageHeight[plane] = 0;
+        gfx->reflection.planarCoverageFrame[plane] = 0;
     }
     gfx->reflection.planarGeneration++;
     if (gfx->reflection.planarGeneration == 0)
@@ -3594,6 +3627,7 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         coverageDepth;
                     gfx->reflection.planarCoverageWidth[planeIndex] = (gX_U32)cw;
                     gfx->reflection.planarCoverageHeight[planeIndex] = (gX_U32)ch;
+                    gfx->reflection.planarCoverageFrame[planeIndex] = 0;
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "PLANAR_COVERAGE_DEPTH: plane=%d tex=%u size=%dx%d",
                         planeIndex, coverageDepth, cw, ch);
@@ -3618,7 +3652,14 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 const gX_I8 *legacySky = getenv("GX_T_PLANAR_SKY_LEGACY");
                 gX_Camera3D *skyCam = (legacySky && legacySky[0] == '1')
                     ? &camera.render3D : &mirrorCam;
-                gfx_sky_draw_to_camera(gfx, *planeRT, 0, skyCam, 0);
+#ifndef GX_LEAN_RELEASE
+                if (gfx_planar_sky_reject_frame())
+                    gX_Drawing_RejectNextScreenQuad();
+#endif
+                gX_I1 skyAccepted = gfx_sky_draw_to_camera(gfx, *planeRT,
+                    0, skyCam, 0);
+                if (gfx->state.ENABLE_PROCEDURAL_SKY && !skyAccepted)
+                    planarDrawOk = 0;
             }
             if (getenv("GX_T_PLANAR_SKY_EXTENT_TRACE"))
                 gX_TraceLog_GFX(gX_LOG_NOTICE,
@@ -3677,8 +3718,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                 gX_I1 covSavedOcclusion = gfx->state.ENABLE_OCCLUSION_CULLING;
                 gfx->state.ENABLE_FRUSTUM_CULLING = 0;
                 gfx->state.ENABLE_OCCLUSION_CULLING = 0;
+                gfx->reflection.planarCoverageFrame[planeIndex] = 0;
+                gfx->reflection.planarCoveragePass = 1;
                 gX_I32 covDrawn = 0;
                 gX_I32 covSkipped = 0;
+                gX_I1 covOk = 1;
                 GX_HEAP_FOREACH(gfx->models, gX_RendererGFX_Model, cmodel) {
                     if (!cmodel->loaded) continue;
                     gX_I32 covPlane =
@@ -3696,14 +3740,20 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                         continue;
                     }
                     covDrawn++;
-                    gX_RendererGFX_Model_Draw(cmodel, gfx, true);
+                    if (!gX_RendererGFX_Model_Draw(cmodel, gfx, true))
+                        covOk = 0;
                 }
+                gfx->reflection.planarCoveragePass = 0;
+                if (covOk)
+                    gfx->reflection.planarCoverageFrame[planeIndex] =
+                        maindata.frameCount;
                 if (getenv("GX_T_PLANAR_COVERAGE_TRACE"))
                     gX_TraceLog_GFX(gX_LOG_NOTICE,
                         "PLANAR_COVERAGE_DRAW: frame=%llu plane=%d "
-                        "fbo=%u depth=%u drawn=%d skipped=%d",
+                        "fbo=%u depth=%u drawn=%d skipped=%d accepted=%d",
                         (unsigned long long)maindata.frameCount, planeIndex,
-                        captureFbo, coverageDepth, covDrawn, covSkipped);
+                        captureFbo, coverageDepth, covDrawn, covSkipped,
+                        (gX_I32)covOk);
                 gfx->state.ENABLE_FRUSTUM_CULLING = covSavedFrustum;
                 gfx->state.ENABLE_OCCLUSION_CULLING = covSavedOcclusion;
                 gfx->sun.camera.viewProjection = covSavedSunVP;
@@ -3834,7 +3884,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     if (mmL >= 0) gX_RHI_UniformMatrix(mmL, 1, 1, &trs.m0);
                     gX_Model m = rmodel->model;
                     for (gX_I32 mi = 0; mi < m.meshCount; mi++) {
-                        if (m.meshes[mi].vaoId == 0) continue;
+                        if (m.meshes[mi].vaoId == 0
+                            || gfx_planar_zero_vao_forced(planeIndex)) {
+                            planarDrawOk = 0;
+                            continue;
+                        }
                         if (gfx_planar_raw_rejected(planeIndex)
                             || !gX_Raw_Mesh_Draw(m.meshes[mi]))
                             planarDrawOk = 0;
@@ -4267,7 +4321,11 @@ gX_I0 gX_RendererGFX_Draw_Reflections(gX_RendererGFX *gfx)
                     //   this per mesh-material; one upload per model tinted
                     //   multi-material models monochrome).
                     for (gX_I32 mi = 0; mi < md.meshCount; mi++) {
-                        if (md.meshes[mi].vaoId == 0) continue;
+                        if (md.meshes[mi].vaoId == 0
+                            || gfx_planar_zero_vao_forced(planeIndex)) {
+                            planarDrawOk = 0;
+                            continue;
+                        }
                         //opencode: per-mesh file base color (also the base
                         //   for the sidecar surface override below).
                         gX_Color dc = (gX_Color){200, 200, 200, 255};
@@ -5384,8 +5442,11 @@ gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx)
     gX_RHI_Disable(gX_RHI_BLEND);
     gX_GL_State_Push();
     gfx->ssr.materialPass = true;
-    gX_RendererGFX_Render_Draw(&materialRender, gfx);
+    gX_I1 materialAccepted = gX_RendererGFX_Render_Draw(
+        &materialRender, gfx);
     gfx->ssr.materialPass = false;
+    gfx->ssr.materialMapFrame = materialAccepted
+        ? maindata.frameCount : 0;
     //ai: GX-I165 — clear the program-side flag after the data prepass; a
     //    later draw that does not re-upload it must not render F0/source data.
     if (gfx->shader.locations.ssrMaterialPassLoc >= 0)
@@ -5395,10 +5456,12 @@ gX_I0 gX_RendererGFX_SSR_DrawMaterial(gX_RendererGFX *gfx)
     if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
     if (getenv("GX_T_REFLECTION_MATERIAL_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
-            "SSR_MATERIAL: frame=%llu enabled=%d loaded=%d tex=%u",
+            "SSR_MATERIAL: frame=%llu enabled=%d loaded=%d tex=%u "
+            "accepted=%d",
             (unsigned long long)maindata.frameCount,
             (gX_I32)gfx->ssr.materialBufferEnabled, 1,
-            gfx->ssr.materialMap.wrapper.rt.texture.id);
+            gfx->ssr.materialMap.wrapper.rt.texture.id,
+            (gX_I32)materialAccepted);
 }
 
 //ai: GX-I168 — visible planar receiver/plane ownership probe. Draws every
@@ -5424,21 +5487,23 @@ gX_I0 gX_RendererGFX_Planar_DrawOwner(gX_RendererGFX *gfx)
     gX_RHI_Disable(gX_RHI_BLEND);
     gX_GL_State_Push();
     gfx->reflection.planarOwnerPass = true;
-    gX_RendererGFX_Render_Draw(&ownerRender, gfx);
+    gX_I1 ownerAccepted = gX_RendererGFX_Render_Draw(&ownerRender, gfx);
     gfx->reflection.planarOwnerPass = false;
     if (gfx->shader.locations.planarOwnerPassLoc >= 0)
         gX_Shader_SetValue_Int(gfx->shader.shader,
             gfx->shader.locations.planarOwnerPassLoc, 0);
     gX_GL_State_Pop();
     if (blendWasEnabled) gX_RHI_Enable(gX_RHI_BLEND);
-    gfx->reflection.planarOwnerFrame = maindata.frameCount;
+    gfx->reflection.planarOwnerFrame = ownerAccepted
+        ? maindata.frameCount : 0;
 
     if (getenv("GX_T_PLANAR_OWNER_TRACE"))
         gX_TraceLog_GFX(gX_LOG_NOTICE,
-            "PLANAR_OWNER: frame=%llu size=%ux%u",
+            "PLANAR_OWNER: frame=%llu size=%ux%u accepted=%d",
             (unsigned long long)maindata.frameCount,
             gfx->reflection.planarOwner.wrapper.width,
-            gfx->reflection.planarOwner.wrapper.height);
+            gfx->reflection.planarOwner.wrapper.height,
+            (gX_I32)ownerAccepted);
     if (getenv("GX_T_PLANAR_OWNER_STATS")) {
         gX_U32 width = gfx->reflection.planarOwner.wrapper.width;
         gX_U32 height = gfx->reflection.planarOwner.wrapper.height;
@@ -5884,9 +5949,10 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
 #endif
             //ai: GX-I164 — receiver F0/source prepass.
             const gX_I8 *materialBindHook = getenv("GX_T_REFLECTION_MATERIAL_BIND");
+            gX_I1 materialFresh = gX_RendererGFX_SSR_MaterialCurrent(
+                &gfx->ssr, maindata.frameCount);
             gX_I1 materialBound = gfx->ssr.materialF0Enabled
-                && gfx->ssr.materialBufferEnabled
-                && gfx->ssr.materialMap.wrapper.loadingState.loaded
+                && materialFresh
                 && !(materialBindHook && materialBindHook[0] == '0');
             if (materialBound && gfx->ssr.materialMapLoc >= 0) {
                 gX_RHI_Tex_BindOnUnit(gfx->ssr.materialMap.wrapper.rt.texture.id,
@@ -5905,7 +5971,7 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                     "SSR_MATERIAL_BIND: frame=%llu has=%d f0=%d tex=%u",
                     (unsigned long long)maindata.frameCount,
                     (gX_I32)materialBound,
-                    (gX_I32)gfx->ssr.materialF0Enabled,
+                    (gX_I32)(gfx->ssr.materialF0Enabled && materialFresh),
                     gfx->ssr.materialMap.wrapper.rt.texture.id);
             if (gfx->ssr.normalFallbackAngleLoc >= 0) {
                 const gX_I8 *fallbackHook = getenv("GX_SSR_NORMAL_FALLBACK_DEG");
@@ -6394,11 +6460,16 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
                         || gfx->reflection.planarCoverageWidth[plane]
                             != capture.width
                         || gfx->reflection.planarCoverageHeight[plane]
-                            != capture.height)
+                            != capture.height
+                        || gfx->reflection.planarCoverageFrame[plane]
+                            != maindata.frameCount)
                         coverageReady = 0;
                 }
                 gX_I1 fallbackEffective = fallbackOn && ownerMapReady
-                    && gfx->ssr.materialF0Enabled && coverageReady;
+                    && gfx->ssr.materialF0Enabled
+                    && gX_RendererGFX_SSR_MaterialCurrent(
+                        &gfx->ssr, maindata.frameCount)
+                    && coverageReady;
                 if (gfx->ssr.planarSsrFallbackLoc >= 0)
                     gX_Shader_SetValue_Int(sha,
                         gfx->ssr.planarSsrFallbackLoc,
@@ -6469,7 +6540,9 @@ gX_I0 gX_RendererGFX_Draw_SSR(gX_RendererGFX *gfx)
             }
             if (gfx->ssr.receiverF0ResponseLoc >= 0)
                 gX_Shader_SetValue_Int(sha, gfx->ssr.receiverF0ResponseLoc,
-                    gfx->ssr.materialF0Enabled ? 1 : 0);
+                    (gfx->ssr.materialF0Enabled
+                        && gX_RendererGFX_SSR_MaterialCurrent(
+                            &gfx->ssr, maindata.frameCount)) ? 1 : 0);
             if (gfx->ssr.captureExposureLoc >= 0)
                 gX_Shader_SetValue_Float(sha, gfx->ssr.captureExposureLoc,
                     gfx->reflection.captureExposureEnabled
@@ -6950,13 +7023,16 @@ gX_I0 gX_RendererGFX_Draw_Transparent(gX_RendererGFX *gfx)
                     {
                         gX_U32 mi = transparentIndices[ti];
                         if (!modelPtrs[mi].params.enableRefraction) continue;
-                        gX_RendererGFX_Model_Draw(&modelPtrs[mi], gfx, false);
+                        if (!gX_RendererGFX_Model_Draw(
+                                &modelPtrs[mi], gfx, false))
+                            recordDrawOk = 0;
                         recordDraws++;
                     }
                     gX_Drawing_End3D();
                 gX_Drawing_EndTexture();
                 gfx->state.glassRecordPass = 0;
-                recordDrawOk = gX_RHI_GetError() == gX_RHI_NO_ERROR;
+                recordDrawOk = recordDrawOk
+                    && gX_RHI_GetError() == gX_RHI_NO_ERROR;
                 gX_RHI_Blend_Restore(&prevBlend);
                 gX_RHI_Depth_Write(prevDepthMask);
                 if (!prevDepthTest) gX_RHI_Disable(gX_RHI_DEPTH_TEST);

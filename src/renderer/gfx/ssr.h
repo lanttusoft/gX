@@ -93,6 +93,7 @@ typedef struct gX_RendererGFX_SSR {
     //ai: GX-I226 P2-3 — current-frame normal pass write stamp; allocation
     //    alone is not proof this frame's normals were accepted.
     gX_U64      normalMapFrame;
+    gX_U64      materialMapFrame;
     //ai: GX-I164 — opt-in receiver material prepass for SSR F0 identity.
     gX_I1       materialBufferEnabled;
     //ai: GX-I165 — F0 is consumed only with the explicit F0 opt-in; the
@@ -273,6 +274,17 @@ static inline gX_I1 gX_RendererGFX_SSR_NormalCurrent(
         && Ssr->normalMap.wrapper.loadingState.loaded
         && Ssr->normalMap.wrapper.rt.id != 0
         && Ssr->normalMap.wrapper.rt.texture.id != 0;
+}
+
+//ai: GX-I285 — material prepass consumers require this frame's accepted pass.
+static inline gX_I1 gX_RendererGFX_SSR_MaterialCurrent(
+    const gX_RendererGFX_SSR *Ssr, gX_U64 Frame)
+{
+    return Ssr != 0 && Frame != 0 && Ssr->materialBufferEnabled
+        && Ssr->materialMapFrame != 0 && Ssr->materialMapFrame == Frame
+        && Ssr->materialMap.wrapper.loadingState.loaded
+        && Ssr->materialMap.wrapper.rt.id != 0
+        && Ssr->materialMap.wrapper.rt.texture.id != 0;
 }
 
 //[ai: idea=GX-I269] Declaration only; known missing definition tracked by
