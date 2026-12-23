@@ -19,6 +19,7 @@ and inputs stay in `gates.toml`.
 | `evidence-capture` | evidence | Capture command exit status and hashed logs into an evidence bundle | `scripts/evidence_capture.py` | - | experimental | tooling | [certification.md](certification.md) | GX-I071 |
 | `external-content` | analysis | Audit shared external-content path admission and run native boundary probes | `scripts/external_content_check.py` | - | experimental | tooling | [SECURITY.md](SECURITY.md), [presets.md](presets.md) | GX-I275 |
 | `gate-capabilities` | analysis | Probe optional gate capabilities without installing dependencies | `scripts/gate_capabilities.py` | - | experimental | tooling | [gate_memory.md](gate_memory.md) | GX-I071 |
+| `gate-importance` | analysis | Report advisory gate importance, relevance, plan/certificate/group/capability membership and receipt timings | `scripts/gate_importance.py` | - | experimental | tooling | [check_pipeline.md](check_pipeline.md) | GX-I281 |
 | `gate-manifest` | runner | List, plan, run and explain gates from gates.toml | `scripts/gates.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
 | `gate-scratch` | runner | Run one gate against a per-run GX_SCRATCH and clean it on success | `scripts/gate_scratch.py` | - | experimental | tooling | [disk_budget.md](disk_budget.md) | GX-I123 |
 | `gfx-feature-editor-map` | analysis | Map renderer features to GFX editor controls, schema keys and UI tiers | `scripts/gfx_feature_editor_map.py` | gfx-feature-editor-map | experimental | gui | [gfx_feature_editor_map.md](gfx_feature_editor_map.md), [ui_maturity.md](ui_maturity.md) | GX-I073 |
@@ -49,4 +50,4 @@ and inputs stay in `gates.toml`.
 | `type-audit` | gate | Audit the gX type contract through libclang's typed AST | `scripts/type_audit.py` | type-audit | stable | tooling | [static_analysis.md](static_analysis.md) | - |
 | `vendor-health` | analysis | Audit vendored dependency versions, licenses, SBOM/NOTICE sync, patches and lock digests | `scripts/vendor_health_check.py` | - | experimental | tooling | [vendor_health.md](vendor_health.md) | GX-I276 |
 
-Total: 41 tools.
+Total: 42 tools.

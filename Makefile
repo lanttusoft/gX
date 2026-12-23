@@ -419,6 +419,11 @@ env-preview:
 verify-advice:
 	@python3 scripts/verify_advice.py --stage "$${STAGE:-commit}" --tier "$${TIER:-quick}" --base "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked) $(if $(filter 1,$(ADVICE_JSON)),--json,)
 
+# [ai: idea=GX-I281] report-only gate importance/relevance inventory.
+.PHONY: gate-importance
+gate-importance:
+	@python3 scripts/gate_importance.py --tier "$${TIER:-quick}" $(if $(PATHS),--files "$(PATHS)",) $(if $(CHANGED),--changed "$(CHANGED)",) $(if $(RECEIPT),--receipt "$(RECEIPT)",) $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked) $(if $(filter 1,$(IMPORTANCE_JSON)),--json,)
+
 # [ai: idea=GX-I270] advisory change-impact lookup (no build/gates/files).
 change-impact:
 	@python3 scripts/change_impact.py $(if $(PATHS),--files "$(PATHS)",--base "$${BASE:-HEAD}" $(if $(filter 1,$(CHECK_CHANGED_UNTRACKED)),,--no-untracked)) $(if $(filter 1,$(IMPACT_JSON)),--json,)

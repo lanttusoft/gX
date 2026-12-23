@@ -1,0 +1,589 @@
+# gX advisory gate importance metadata (GX-I281 report-only slice).
+#
+# This file is NOT authoritative for selection, admission, certification or
+# receipts. gates.toml, plans.toml and certificates.toml remain authoritative.
+# Unlisted gates are reported as unclassified; no label changes execution.
+# Levels: I0 critical trust/safety/integrity, I1 high-value regression,
+# I2 feature witness, I3 advisory/specialized evidence.
+#
+# Seed sample (proposed, pending owner review): all admission-plan gates,
+# top timed gates from the latest full receipt, supersession-pair gates,
+# representative tooling/integrity/never-cache gates and mutation-pilot
+# witnesses. Remaining gates deliberately stay unclassified.
+schema_version = 1
+
+[gate.cache]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["gate-cache", "verification-integrity"]
+failure_classes = ["stale-pass", "cache-corruption"]
+cadence = ["affected", "periodic"]
+
+[gate.certify-check]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["certificates", "gate-coverage"]
+failure_classes = ["certificate-false-positive", "missing-class-evidence"]
+cadence = ["affected", "release"]
+
+[gate.compiler]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["compiler", "build-probes"]
+failure_classes = ["toolchain-mismatch", "flag-misdetection"]
+cadence = ["affected", "release"]
+
+[gate.secret-scan]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["privacy", "release-integrity"]
+failure_classes = ["private-material-leak", "secret-leak"]
+cadence = ["affected", "release"]
+
+[gate.sbom]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["sbom", "license"]
+failure_classes = ["sbom-drift", "missing-notice"]
+cadence = ["affected", "release"]
+
+[gate.reproducible-build]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["reproducibility", "release"]
+failure_classes = ["build-nondeterminism", "stale-artifact"]
+cadence = ["affected", "release"]
+
+[gate.release-archive]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["release-archive", "provenance"]
+failure_classes = ["archive-drift", "missing-member"]
+cadence = ["affected", "release"]
+
+[gate.gfx-preset-external]
+importance = "I0"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["preset-admission", "security"]
+failure_classes = ["traversal", "external-path-escape"]
+cadence = ["affected", "integration", "release"]
+
+[gate.console-shell]
+importance = "I1"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-shell", "routing"]
+failure_classes = ["menu-routing", "save-load-regression"]
+cadence = ["affected", "integration", "release"]
+
+[gate.gfx-color-decode]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["color-pipeline"]
+failure_classes = ["color-space-decode"]
+cadence = ["affected", "integration", "release"]
+
+[gate.texture-assets]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["textures", "assets"]
+failure_classes = ["asset-resolution", "missing-texture"]
+cadence = ["affected", "integration", "release"]
+
+[gate.reflection-suite]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["reflection", "camera-fit"]
+failure_classes = ["reflection-orientation", "fallback-mismatch"]
+cadence = ["affected", "integration", "release"]
+
+[gate.reflection-alignment]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["reflection", "camera-alignment"]
+failure_classes = ["planar-projection", "alignment"]
+cadence = ["affected", "integration", "release"]
+
+[gate.ssr-prebloom]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["ssr", "prebloom"]
+failure_classes = ["ssr-routing", "prebloom-order"]
+cadence = ["affected", "integration", "release"]
+
+[gate.optical-hdr]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["display", "hdr"]
+failure_classes = ["bloom-display", "hdr-extinction"]
+cadence = ["affected", "integration", "release"]
+
+[gate.display-raw]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["display", "raw-output"]
+failure_classes = ["raw-tone", "display-path"]
+cadence = ["affected", "integration", "release"]
+
+[gate.postprocess]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["postprocess"]
+failure_classes = ["chain-order", "postprocess-output"]
+cadence = ["affected", "integration", "release"]
+
+[gate.pp-routing]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["postprocess", "routing"]
+failure_classes = ["fixture-routing", "pre-draw-reject"]
+cadence = ["affected", "integration", "release"]
+
+[gate.gfx-post-reject]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["postprocess", "failure-handling"]
+failure_classes = ["rejected-copy", "state-restore"]
+cadence = ["affected", "integration", "release"]
+
+[gate.gfx-post-coverage]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["postprocess", "coverage"]
+failure_classes = ["partial-write", "alpha-drift"]
+cadence = ["affected", "integration", "release"]
+
+[gate.gfx-draw-acceptance]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["draw-admission"]
+failure_classes = ["invalid-draw-submitted", "stale-draw"]
+cadence = ["affected", "integration", "release"]
+
+[gate.temporal]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["temporal", "history"]
+failure_classes = ["history-stale", "temporal-invalidation"]
+cadence = ["affected", "integration", "release"]
+
+[gate.planar-material]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["reflection", "material"]
+failure_classes = ["planar-owner", "material-fallback"]
+cadence = ["affected", "integration", "release"]
+
+[gate.shadow-admission]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["shadows", "admission"]
+failure_classes = ["shadow-layering", "cascade-gap"]
+cadence = ["affected", "integration", "release"]
+
+[gate.planar-ssr-fallback]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["reflection", "ssr-fallback"]
+failure_classes = ["coverage-mismatch", "fallback-selection"]
+cadence = ["affected", "integration", "release"]
+
+[gate.title-flow]
+importance = "I1"
+review_status = "proposed"
+owner = "gui"
+subjects = ["title", "startup"]
+failure_classes = ["startup-flow", "save-slot-routing"]
+cadence = ["affected", "integration", "release"]
+
+[gate.editor-input]
+importance = "I1"
+review_status = "proposed"
+owner = "gui"
+subjects = ["editor-input"]
+failure_classes = ["input-routing", "editor-focus"]
+cadence = ["affected", "integration", "release"]
+
+[gate.material-maps]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["materials", "maps"]
+failure_classes = ["map-binding", "fallback-map"]
+cadence = ["affected", "integration", "release"]
+
+[gate.editor-system]
+importance = "I1"
+review_status = "proposed"
+owner = "gui"
+subjects = ["editor-system"]
+failure_classes = ["editor-panel", "preset-flow"]
+cadence = ["affected", "integration", "release"]
+
+[gate.tools-check]
+importance = "I1"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["tools-registry"]
+failure_classes = ["tools-manifest-drift"]
+cadence = ["affected", "integration", "release"]
+
+[gate.symbol-census]
+importance = "I1"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["symbol-census", "api-baseline"]
+failure_classes = ["public-api-removal", "symbol-drift"]
+cadence = ["affected", "release"]
+
+[gate.type-audit]
+importance = "I1"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["type-contract"]
+failure_classes = ["raw-type-leak", "type-audit-drift"]
+cadence = ["affected", "release"]
+
+[gate.animation]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["animation"]
+failure_classes = ["animation-playback"]
+cadence = ["affected", "integration", "periodic"]
+
+[gate.bijection]
+importance = "I2"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["bijection", "ui-rendering"]
+failure_classes = ["image-mismatch"]
+cadence = ["affected", "integration", "periodic"]
+
+[gate.matrix]
+importance = "I2"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["feature-matrix"]
+failure_classes = ["visible-effect-floor"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.motion-path]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["motion-path"]
+failure_classes = ["path-authoring"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.reflection-ui]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["reflection-ui"]
+failure_classes = ["reflection-editor-flow"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.console-prism]
+importance = "I2"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-prism"]
+failure_classes = ["prism-optics", "routing"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.console-osd]
+importance = "I2"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-osd"]
+failure_classes = ["osd-bounds", "save-load-ui"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.diffraction]
+importance = "I2"
+review_status = "proposed"
+owner = "console"
+subjects = ["diffraction"]
+failure_classes = ["diffraction-shape", "threshold"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.fog-sky]
+importance = "I2"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["fog", "sky"]
+failure_classes = ["fog-sky-blend"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.gfx-scene-audit]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["scene-audit", "scene-classifier"]
+failure_classes = ["scene-classification"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.gfx-scene-audit-live]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["scene-audit", "live-scene"]
+failure_classes = ["live-scene-trace"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.gfx-editor-guide]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["editor-guide"]
+failure_classes = ["guide-layout"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.gfx-editor-layout]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["editor-layout"]
+failure_classes = ["layout-clipping"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.gfx-ui-domains]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["ui-domains"]
+failure_classes = ["domain-tier-leak"]
+cadence = ["affected", "periodic", "release"]
+
+[gate.gui-quick]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["gui-templates"]
+failure_classes = ["quick-template-subset"]
+cadence = ["affected", "integration"]
+
+[gate.gui-layout-quick]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["gui-layout"]
+failure_classes = ["quick-layout-subset"]
+cadence = ["affected", "integration"]
+
+[gate.matrix-quick]
+importance = "I2"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["feature-matrix"]
+failure_classes = ["quick-matrix-subset"]
+cadence = ["affected", "integration"]
+
+[gate.planar-capture]
+importance = "I3"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["reflection", "planar-capture"]
+failure_classes = ["capture-freshness"]
+cadence = ["periodic", "on-demand"]
+
+[gate.reflection-source-roles]
+importance = "I3"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["reflection", "source-roles"]
+failure_classes = ["role-mapping"]
+cadence = ["periodic", "on-demand"]
+
+[gate.gx-diagnose]
+importance = "I3"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["diagnostics", "anonymous-report"]
+failure_classes = ["diagnostic-schema", "privacy"]
+cadence = ["periodic", "on-demand"]
+
+[gate.taa-video]
+importance = "I3"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["taa", "video-capture"]
+failure_classes = ["video-harness"]
+cadence = ["on-demand"]
+
+[gate.aov-bundle]
+importance = "I3"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["aov", "artifact-bundle"]
+failure_classes = ["aov-artifact"]
+cadence = ["on-demand"]
+
+[gate.pass-bundle]
+importance = "I3"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["pass-bundle", "profiler"]
+failure_classes = ["bundle-integrity"]
+cadence = ["on-demand"]
+
+[gate.gfx-shader-reload]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["shader-reload", "pipeline-state"]
+failure_classes = ["stale-shader-program", "bad-reload-publication"]
+cadence = ["affected", "integration", "release"]
+
+[gate.raymarch-reload]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["raymarch", "shader-reload"]
+failure_classes = ["raymarch-reload-loss", "stale-program"]
+cadence = ["affected", "integration", "release"]
+
+[gate.reflection-regions]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["reflection", "regions"]
+failure_classes = ["tile-region-mismatch", "source-chain"]
+cadence = ["affected", "integration", "release"]
+
+[gate.led-cluster]
+importance = "I2"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["led-cluster", "light-lod"]
+failure_classes = ["cluster-lod"]
+cadence = ["affected", "integration", "release"]
+
+[gate.console-playback]
+importance = "I1"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-playback"]
+failure_classes = ["playback-timing", "pause-step"]
+cadence = ["affected", "integration", "release"]
+
+[gate.console-ssaa]
+importance = "I2"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-ssaa"]
+failure_classes = ["ssaa-resolve"]
+cadence = ["affected", "integration", "release"]
+
+[gate.console-ray1]
+importance = "I1"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-ray1", "cartridge"]
+failure_classes = ["ray1-quality", "save-flow"]
+cadence = ["affected", "integration", "release"]
+
+[gate.console-particle]
+importance = "I2"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-particle", "cartridge"]
+failure_classes = ["particle-cartridge"]
+cadence = ["affected", "integration", "release"]
+
+[gate.console-grain]
+importance = "I2"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-grain"]
+failure_classes = ["film-grain-output"]
+cadence = ["affected", "integration", "release"]
+
+[gate.console-cartridge]
+importance = "I1"
+review_status = "proposed"
+owner = "console"
+subjects = ["console-cartridge", "y2k-profile"]
+failure_classes = ["cartridge-profile", "diffraction"]
+cadence = ["affected", "integration", "release"]
+
+[gate.gui-matrix]
+importance = "I1"
+review_status = "proposed"
+owner = "gui"
+subjects = ["gui-matrix", "templates"]
+failure_classes = ["forced-template-mismatch", "canvas2-routing"]
+cadence = ["affected", "integration", "release"]
+
+[gate.gui-layout]
+importance = "I1"
+review_status = "proposed"
+owner = "gui"
+subjects = ["gui-layout"]
+failure_classes = ["layout-clipping"]
+cadence = ["affected", "integration", "release"]
+
+[gate.mirror]
+importance = "I1"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["mirror", "reflection"]
+failure_classes = ["mirror-pair-mapping", "history-ownership"]
+cadence = ["affected", "integration", "release"]
+
+[gate.gui-editor]
+importance = "I2"
+review_status = "proposed"
+owner = "gui"
+subjects = ["gui-editor", "usability"]
+failure_classes = ["tour-layout", "control-clipping"]
+cadence = ["affected", "integration", "periodic"]
+
+[gate.uniform-trace]
+importance = "I2"
+review_status = "proposed"
+owner = "renderer"
+subjects = ["uniforms", "shader-interface"]
+failure_classes = ["uniform-type-mismatch"]
+cadence = ["affected", "periodic"]
+
+[gate.gfx-state-machine]
+importance = "I1"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["frame-freshness", "shader-reload", "display-publish"]
+failure_classes = ["state-transition-invalid"]
+cadence = ["affected", "periodic"]
+
+[gate.cppcheck]
+importance = "I1"
+review_status = "proposed"
+owner = "tooling"
+subjects = ["static-analysis"]
+failure_classes = ["c-static-defect"]
+cadence = ["affected", "periodic"]

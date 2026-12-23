@@ -47,6 +47,33 @@ It never builds, runs gates, edits files/caps/baselines/receipts. The output is
 guidance, not PASS evidence; follow it with `plan-changed`/`env-preview`,
 focused gates, `check-fast`, `check` or `check-all` as advised.
 
+<!-- [ai: idea=GX-I281] report-only gate importance/relevance inventory. -->
+## Gate importance and relevance (advisory)
+
+```bash
+make gate-importance
+make gate-importance PATHS=src/renderer/gfx/taa.c TIER=quick
+make gate-importance CHANGED=origin/main
+IMPORTANCE_JSON=1 make gate-importance RECEIPT=build/receipts/check-all.json
+```
+
+`scripts/gate_importance.py` joins the authoritative `gates.toml`,
+`plans.toml`, `certificates.toml`, group/capability metadata and an optional
+receipt with the separate advisory `gate_importance.toml` (`I0` critical,
+`I1` high-value regression, `I2` feature witness, `I3` advisory/specialized;
+`proposed` or `reviewed` status). It reports plan, certificate, group and
+capability membership plus per-gate inputs, selection reasons, full-only gates
+matched by changed paths but excluded by the requested tier, shared-harness
+and unmapped-build-input flags, per-gate receipt timings and explicit
+unclassified gates. The checked-in metadata is a bounded proposed sample (all
+admission-plan gates, top timed gates, supersession pairs and representative
+tooling/integrity/never-cache/mutation witnesses); every other gate stays
+unclassified until evidence-based review. Gate importance levels are advisory
+metadata, not a second selection engine: editing a label or leaving a gate
+unclassified never changes gate selection, cache, plans, receipts or
+certificates, and the tool never runs gates. Review importance levels with
+mutation/coverage/cost evidence rather than pruning by intuition.
+
 <!-- [ai: idea=GX-I270] advisory change-impact index pilot. -->
 ## Change-impact index (advisory)
 

@@ -64,6 +64,10 @@ ever reorganized:
 - `verify_advice.py` — report-only verification ladder advice
   (`make verify-advice`; combines plan context, touched surfaces and local
   capability probes; never builds/runs gates/edits files).
+- `gate_importance.py` — report-only gate importance/relevance inventory
+  (`make gate-importance`; joins plans, certificates, capabilities, selection
+  reasons and receipt timings with advisory `gate_importance.toml`; never
+  alters selection, cache, plans, receipts or certificates).
 - `tool_index.py` — validate `tools.toml` and generate `docs/tools.md`.
 - `repo_ecosystem.py` — local multi-repo inventory and ledger.
 - `worktree_inventory.py` — per-repository branch/worktree inventory.
