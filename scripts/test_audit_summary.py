@@ -142,6 +142,86 @@ print("EXCLUDE_GATE: PASS")
         self.assertIn("1 excluded", result.stdout)
 
 
+# [ai: idea=GX-I280] corrupt developer cache must recover, re-run and cache again.
+class CacheRecoveryTests(unittest.TestCase):
+    GATE = '''\
+import pathlib
+import sys
+
+counter = pathlib.Path(sys.argv[1])
+attempt = int(counter.read_text()) + 1 if counter.exists() else 1
+counter.write_text(str(attempt))
+print("CACHE_GATE: PASS")
+'''
+
+    def test_corrupt_shared_cache_is_quarantined_repaired_and_reused(self):
+        binary = gate_manifest.ROOT / "build" / "gX_build"
+        if not binary.is_file():
+            self.skipTest("engine binary is required for the cache fixture")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        script = root / "cache_gate.py"
+        script.write_text(self.GATE, encoding="utf-8")
+        counter = root / "counter.txt"
+        report = root / "report.json"
+        cache = root / "cache"
+        cache.mkdir()
+        cache_path = cache / ".audit_cache.json"
+        corrupt = '["not", "a", "cache"]'
+        cache_path.write_text(corrupt, encoding="utf-8")
+        backup = cache / ".audit_cache.json.corrupt"
+        relative = os.path.relpath(script, gate_manifest.ROOT / "scripts")
+        manifest = root / "gates.toml"
+        manifest.write_text(textwrap.dedent(f'''\
+            [defaults]
+            timeout = 30
+            cache = "content"
+
+            [groups.content]
+            inputs = ["docs/"]
+
+            [gate.cachegate]
+            script = {json.dumps(relative)}
+            args = [{json.dumps(str(counter))}]
+            tier = "full"
+            group = "content"
+            '''), encoding="utf-8")
+        environment = dict(os.environ)
+        environment["GX_SCRATCH"] = str(root / "scratch")
+        environment["AUDIT_CACHE_DIR"] = str(cache)
+        command = [sys.executable,
+                   str(gate_manifest.ROOT / "scripts" / "audit_summary.py"),
+                   "--manifest", str(manifest), "--only", "cachegate",
+                   "--json", str(report)]
+        first = subprocess.run(
+            command, cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(first.returncode, 0, first.stdout)
+        self.assertIn("AUDIT_CACHE: quarantined corrupt audit cache",
+                      first.stdout)
+        self.assertEqual(counter.read_text(encoding="utf-8"), "1")
+        self.assertEqual(backup.read_text(encoding="utf-8"), corrupt)
+        first_record = json.loads(report.read_text())["gates"][0]
+        self.assertEqual(first_record["status"], "PASS")
+        self.assertFalse(first_record.get("cached"))
+        repaired = json.loads(cache_path.read_text(encoding="utf-8"))
+        self.assertEqual(repaired["version"], 6)
+        self.assertEqual(len(repaired["gates"]["cachegate"]), 1)
+        second = subprocess.run(
+            command, cwd=gate_manifest.ROOT, env=environment, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(second.returncode, 0, second.stdout)
+        self.assertEqual(counter.read_text(encoding="utf-8"), "1")
+        second_record = json.loads(report.read_text())["gates"][0]
+        self.assertTrue(second_record.get("cached"))
+        self.assertEqual(second_record["status"], "PASS")
+        self.assertIn("1 cached", second.stdout)
+        self.assertEqual(backup.read_text(encoding="utf-8"), corrupt)
+        self.assertEqual(
+            list(cache.glob(".audit_cache.json.corrupt*")), [backup])
+
+
 #ai: GX-I198 — a zero-exit SKIP is unavailable work, not a cacheable pass.
 class SkipPolicyTests(unittest.TestCase):
     GATE = """import sys

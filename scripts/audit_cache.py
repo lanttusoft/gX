@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
@@ -30,6 +31,8 @@ import gate_manifest
 ROOT = Path(__file__).resolve().parent.parent
 CACHE_VERSION = 6
 CACHE_PATH = ROOT / "build" / ".audit_cache.json"
+CORRUPT_SUFFIX = ".corrupt"
+CACHE_PART_FIELDS = ("base", "script", "args", "env", "hardware")
 
 #ai: M3 — fallback when a disposable root has no gates.toml; keep it in sync
 #   with [defaults].build_inputs rather than the old hardcoded subset.
@@ -329,10 +332,19 @@ def gate_key(base, script_path, args=(), environment=None):
 
 
 def _gate_entries(cache, name):
-    entries = cache.get("gates", {}).get(name, {})
+    if not isinstance(cache, dict):
+        return {}
+    gates = cache.get("gates")
+    if not isinstance(gates, dict):
+        return {}
+    entries = gates.get(name, {})
     if isinstance(entries, dict) and "key" in entries and "ok" in entries:
-        return {entries.get("key"): entries}
-    return entries if isinstance(entries, dict) else {}
+        key = entries.get("key")
+        return {key: entries} if _valid_entry(key, entries) else {}
+    if not isinstance(entries, dict):
+        return {}
+    return {key: entry for key, entry in entries.items()
+            if _valid_entry(key, entry)}
 
 
 def explain(cache, name, parts):
@@ -362,6 +374,130 @@ def _empty_cache():
     return {"version": CACHE_VERSION, "gates": {}}
 
 
+# [ai: idea=GX-I280] validate the complete cache schema and quarantine corrupt
+#   developer cache files under the lock so the next save rebuilds a valid file.
+def _corrupt_path(path):
+    return path.with_name(path.name + CORRUPT_SUFFIX)
+
+
+def _valid_entry(key, entry):
+    if not isinstance(key, str) or not key or not isinstance(entry, dict):
+        return False
+    if entry.get("key") != key or entry.get("ok") is not True:
+        return False
+    for field in ("verdict", "script"):
+        value = entry.get(field)
+        if not isinstance(value, str) or not value:
+            return False
+    seconds = entry.get("seconds")
+    if (isinstance(seconds, bool)
+            or not isinstance(seconds, (int, float))
+            or not math.isfinite(seconds) or seconds < 0):
+        return False
+    if "when" in entry and not isinstance(entry["when"], str):
+        return False
+    if "parts" in entry:
+        parts = entry["parts"]
+        if not isinstance(parts, dict):
+            return False
+        if set(parts) != set(CACHE_PART_FIELDS):
+            return False
+        if not all(isinstance(parts[field], str)
+                   for field in CACHE_PART_FIELDS):
+            return False
+        if key_from_parts(parts) != key:
+            return False
+    return True
+
+
+def _read_cache(path):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return _empty_cache(), "missing", ""
+    except UnicodeError:
+        return _empty_cache(), "corrupt", "invalid UTF-8"
+    except OSError as error:
+        return _empty_cache(), "unreadable", type(error).__name__
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        return _empty_cache(), "corrupt", "invalid JSON"
+    if not isinstance(data, dict):
+        return _empty_cache(), "corrupt", "invalid root"
+    version = data.get("version")
+    if isinstance(version, bool) or not isinstance(version, int):
+        return _empty_cache(), "corrupt", "invalid version"
+    if version != CACHE_VERSION:
+        return _empty_cache(), "version", f"version {version}"
+    gates = data.get("gates")
+    if not isinstance(gates, dict):
+        return _empty_cache(), "corrupt", "invalid gates"
+    normalized = {}
+    for name, entries in gates.items():
+        if not isinstance(name, str) or not name:
+            return _empty_cache(), "corrupt", "invalid gate name"
+        if (isinstance(entries, dict) and "key" in entries
+                and "ok" in entries):
+            key = entries.get("key")
+            if not _valid_entry(key, entries):
+                return _empty_cache(), "corrupt", "invalid gate entry"
+            normalized[name] = {key: entries}
+            continue
+        if not isinstance(entries, dict):
+            return _empty_cache(), "corrupt", "invalid gate bucket"
+        bucket = {}
+        for key, entry in entries.items():
+            if not _valid_entry(key, entry):
+                return _empty_cache(), "corrupt", "invalid gate entry"
+            bucket[key] = entry
+        normalized[name] = bucket
+    return {"version": CACHE_VERSION, "gates": normalized}, "ok", ""
+
+
+def _status_notice(status, detail):
+    if status == "version":
+        return f"ignored stale audit cache ({detail})"
+    if status == "unreadable":
+        return f"ignored unreadable audit cache ({detail})"
+    return ""
+
+
+def _quarantine_corrupt(path, detail):
+    backup = _corrupt_path(path)
+    try:
+        os.replace(path, backup)
+    except OSError as error:
+        return (f"corrupt audit cache ignored ({detail}); "
+                f"quarantine failed ({type(error).__name__})")
+    return f"quarantined corrupt audit cache as {backup.name} ({detail})"
+
+
+def _recover_corrupt(path):
+    with _cache_lock(path):
+        cache, status, detail = _read_cache(path)
+        if status == "ok":
+            return cache, ""
+        if status == "missing":
+            return _empty_cache(), ""
+        if status != "corrupt":
+            return _empty_cache(), _status_notice(status, detail)
+        return _empty_cache(), _quarantine_corrupt(path, detail)
+
+
+def load_with_status():
+    """Return (cache, notice); corrupt files are quarantined and ignored."""
+    path = cache_path()
+    cache, status, detail = _read_cache(path)
+    if status == "ok":
+        return cache, ""
+    if status == "missing":
+        return _empty_cache(), ""
+    if status == "corrupt":
+        return _recover_corrupt(path)
+    return _empty_cache(), _status_notice(status, detail)
+
+
 def _lock_path(path):
     return path.with_suffix(path.suffix + ".lock")
 
@@ -370,8 +506,8 @@ def _lock_path(path):
 def _cache_lock(path):
     """Best-effort process lock for shared-cache merge/write."""
     lock_path = _lock_path(path)
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
         import fcntl
         #ai: GX-I178 — opening in append mode locks without truncating/writing.
         with open(lock_path, "a") as handle:
@@ -382,49 +518,84 @@ def _cache_lock(path):
 
 
 def _merge_cache(target, source):
-    for name, entries in source.get("gates", {}).items():
-        if not isinstance(entries, dict):
+    if not isinstance(target, dict) or not isinstance(source, dict):
+        return
+    source_gates = source.get("gates")
+    if not isinstance(source_gates, dict):
+        return
+    target["version"] = CACHE_VERSION
+    gates = target.setdefault("gates", {})
+    if not isinstance(gates, dict):
+        gates = {}
+        target["gates"] = gates
+    for name, entries in source_gates.items():
+        if (not isinstance(name, str) or not name
+                or not isinstance(entries, dict)):
             continue
-        bucket = target.setdefault("gates", {}).setdefault(name, {})
-        for key, entry in entries.items():
-            if isinstance(entry, dict):
-                bucket[key] = entry
+        if "key" in entries and "ok" in entries:
+            key = entries.get("key")
+            if not _valid_entry(key, entries):
+                continue
+            entries = {key: entries}
+        valid = [(key, entry) for key, entry in entries.items()
+                 if _valid_entry(key, entry)]
+        if not valid:
+            continue
+        bucket = gates.setdefault(name, {})
+        if not isinstance(bucket, dict):
+            bucket = {}
+            gates[name] = bucket
+        for key, entry in valid:
+            bucket[key] = entry
 
 
 def load():
-    path = cache_path()
-    try:
-        data = json.loads(path.read_text())
-        if data.get("version") != CACHE_VERSION:
-            return _empty_cache()
-        if not isinstance(data.get("gates"), dict):
-            return _empty_cache()
-        return data
-    except (OSError, ValueError):
-        return _empty_cache()
+    return load_with_status()[0]
 
 
 def save(data):
     path = cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        return f"cannot write audit cache ({type(error).__name__})"
+    notice = ""
     with _cache_lock(path):
-        disk = load()
+        disk, status, detail = _read_cache(path)
+        if status == "ok":
+            pass
+        elif status == "corrupt":
+            notice = _quarantine_corrupt(path, detail)
+            disk = _empty_cache()
+        elif status in ("version", "unreadable"):
+            notice = _status_notice(status, detail)
+            disk = _empty_cache()
+        else:
+            disk = _empty_cache()
         _merge_cache(disk, data)
-        disk["version"] = CACHE_VERSION
         text = json.dumps(disk, indent=2, sort_keys=True)
         try:
             if path.read_text() == text:
-                return
-        except (OSError, ValueError):
+                return notice or None
+        except (OSError, UnicodeError):
             pass
         temp = path.with_name(path.name + f".tmp.{os.getpid()}")
-        temp.write_text(text)
-        os.replace(temp, path)
+        try:
+            temp.write_text(text, encoding="utf-8")
+            os.replace(temp, path)
+        except OSError as error:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            warning = f"write failed ({type(error).__name__})"
+            return f"{notice}; {warning}" if notice else warning
+    return notice or None
 
 
 def clear():
     path = cache_path()
-    for candidate in (path, _lock_path(path)):
+    for candidate in (path, _lock_path(path), _corrupt_path(path)):
         try:
             candidate.unlink()
         except OSError:
@@ -468,7 +639,9 @@ def main():
         print("audit cache cleared")
         return 0
     if arguments.show:
-        cache = load()
+        cache, notice = load_with_status()
+        if notice:
+            print(f"AUDIT_CACHE: {notice}", file=sys.stderr)
         base = base_digest()
         env = environment_digest()
         hardware = hardware_digest()

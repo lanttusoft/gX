@@ -10,13 +10,13 @@ schema_version = 1
 
 [tool.audit-summary]
 path = "scripts/audit_summary.py"
-purpose = "Run the curated gate set and report one pass/skip/block table"
+purpose = "Run the curated gate set and report one pass/skip/block table with corrupt-cache recovery"
 kind = "runner"
 gate = ""
 docs = ["docs/gate_memory.md"]
 status = "stable"
 owner = "tooling"
-ideas = []
+ideas = ["GX-I280"]
 
 [tool.certify]
 path = "scripts/certify.py"

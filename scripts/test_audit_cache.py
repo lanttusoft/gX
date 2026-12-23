@@ -4,7 +4,11 @@
 # This file is part of gX. See LICENSE.
 
 #ai: focused regressions for the source-input audit cache (AUD-06).
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -257,7 +261,7 @@ class GateKeyTests(unittest.TestCase):
     def test_store_and_lookup_are_per_key(self):
         cache = {"version": audit_cache.CACHE_VERSION, "gates": {}}
         audit_cache.store(cache, "gate", "key-a", 1.0, "PASS",
-                          "gate.py", {"base": "a"})
+                          "gate.py")
         self.assertIsNotNone(audit_cache.lookup(cache, "gate", "key-a"))
         self.assertIsNone(audit_cache.lookup(cache, "gate", "key-b"))
 
@@ -310,8 +314,9 @@ class GateKeyTests(unittest.TestCase):
             parts = audit_cache.gate_parts(
                 "base", script, ["--quick"], {"DISPLAY": ":1"})
             key = audit_cache.key_from_parts(parts)
-            cache = {"gates": {"gate": {key: {
-                "key": key, "ok": True, "parts": parts}}}}
+            cache = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+            audit_cache.store(cache, "gate", key, 1.0, "PASS",
+                              "gate.py", parts)
             self.assertEqual(audit_cache.explain(cache, "gate", parts), "fresh")
             changed = dict(parts)
             changed["args"] = "different"
@@ -319,6 +324,294 @@ class GateKeyTests(unittest.TestCase):
                 audit_cache.explain(cache, "gate", changed), "args changed")
             self.assertEqual(
                 audit_cache.explain({}, "gate", parts), "no cached pass")
+
+
+# [ai: idea=GX-I280] corrupt cache validation, quarantine and recovery controls.
+class CorruptionRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="gx_audit_cache_")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.environment = mock.patch.dict(
+            os.environ, {"AUDIT_CACHE_DIR": str(self.root)})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        self.path = self.root / ".audit_cache.json"
+        self.backup = self.root / ".audit_cache.json.corrupt"
+
+    def entry(self, **overrides):
+        entry = {
+            "key": "key-a",
+            "ok": True,
+            "seconds": 1.25,
+            "verdict": "PASS",
+            "script": "gate.py",
+            "when": "2026-12-23 00:00:00",
+        }
+        entry.update(overrides)
+        return entry
+
+    def full_entry(self):
+        parts = {
+            "base": "base-digest",
+            "script": "script-digest",
+            "args": "args-digest",
+            "env": "env-digest",
+            "hardware": "hardware-digest",
+        }
+        key = audit_cache.key_from_parts(parts)
+        return key, self.entry(key=key, parts=parts)
+
+    def payload(self, entry=None, bucket_key=None):
+        if entry is None:
+            entry = self.entry()
+        key = bucket_key
+        if key is None:
+            key = entry.get("key") if isinstance(entry.get("key"), str) else ""
+            key = key or "key-a"
+        return json.dumps({
+            "version": audit_cache.CACHE_VERSION,
+            "gates": {"gate": {key: entry}},
+        })
+
+    def write_cache(self, content):
+        for path in (self.path, self.backup):
+            if path.exists():
+                path.unlink()
+        if isinstance(content, bytes):
+            self.path.write_bytes(content)
+        else:
+            self.path.write_text(content, encoding="utf-8")
+
+    def assert_quarantined(self, content, notice):
+        self.assertIn("quarantined corrupt audit cache", notice)
+        self.assertFalse(self.path.exists())
+        self.assertTrue(self.backup.exists())
+        if isinstance(content, bytes):
+            self.assertEqual(self.backup.read_bytes(), content)
+        else:
+            self.assertEqual(self.backup.read_text(encoding="utf-8"),
+                             content)
+
+    def test_missing_cache_returns_empty_without_creating_files(self):
+        self.assertEqual(audit_cache.load(),
+                         {"version": audit_cache.CACHE_VERSION, "gates": {}})
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_invalid_json_load_recovers_and_quarantines_latest(self):
+        empty = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+        self.write_cache('{"version": 6, "gates": {')
+        self.assertEqual(audit_cache.load(), empty)
+        self.assertEqual(self.backup.read_text(encoding="utf-8"),
+                         '{"version": 6, "gates": {')
+        self.path.write_text("still not json\n", encoding="utf-8")
+        cache, notice = audit_cache.load_with_status()
+        self.assertEqual(cache, empty)
+        self.assertIn("invalid JSON", notice)
+        self.assertEqual(self.backup.read_text(encoding="utf-8"),
+                         "still not json\n")
+        self.assertEqual(
+            list(self.root.glob(".audit_cache.json.corrupt*")),
+            [self.backup])
+
+    def test_malformed_root_and_schema_are_quarantined(self):
+        payloads = (
+            "[]",
+            "null",
+            '"cache"',
+            "42",
+            json.dumps({"gates": {}}),
+            json.dumps({"version": True, "gates": {}}),
+            json.dumps({"version": "6", "gates": {}}),
+            json.dumps({"version": audit_cache.CACHE_VERSION, "gates": []}),
+            json.dumps({"version": audit_cache.CACHE_VERSION,
+                        "gates": {"": {}}}),
+            json.dumps({"version": audit_cache.CACHE_VERSION,
+                        "gates": {"gate": "bad"}}),
+            json.dumps({"version": audit_cache.CACHE_VERSION,
+                        "gates": {"gate": {"key-a": "bad"}}}),
+            b"\xff\xfe",
+        )
+        empty = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+        for payload in payloads:
+            with self.subTest(payload=repr(payload)):
+                self.write_cache(payload)
+                cache, notice = audit_cache.load_with_status()
+                self.assertEqual(cache, empty)
+                self.assert_quarantined(payload, notice)
+
+    def test_malformed_entry_fields_are_rejected(self):
+        base = self.entry()
+        parts = {
+            "base": "base-digest",
+            "script": "script-digest",
+            "args": "args-digest",
+            "env": "env-digest",
+            "hardware": "hardware-digest",
+        }
+        key = audit_cache.key_from_parts(parts)
+        cases = (
+            ("ok string", dict(base, ok="true")),
+            ("ok int", dict(base, ok=1)),
+            ("ok false", dict(base, ok=False)),
+            ("key mismatch", dict(base, key="other")),
+            ("missing key", {k: v for k, v in base.items() if k != "key"}),
+            ("missing verdict",
+             {k: v for k, v in base.items() if k != "verdict"}),
+            ("empty verdict", dict(base, verdict="")),
+            ("bad verdict", dict(base, verdict=5)),
+            ("bad script", dict(base, script=5)),
+            ("empty script", dict(base, script="")),
+            ("bool seconds", dict(base, seconds=True)),
+            ("negative seconds", dict(base, seconds=-1)),
+            ("nan seconds", dict(base, seconds=float("nan"))),
+            ("bad when", dict(base, when=12)),
+            ("partial parts", dict(base, parts={"base": "x"})),
+            ("bad parts type", dict(base, parts=[])),
+            ("parts int", dict(base, key=key,
+                               parts=dict(parts, env=5))),
+            ("mismatched parts", dict(base, key=key,
+                                      parts=dict(parts, env="other"))),
+        )
+        empty = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+        for label, entry in cases:
+            with self.subTest(label=label):
+                if "key" not in entry:
+                    payload = json.dumps({
+                        "version": audit_cache.CACHE_VERSION,
+                        "gates": {"gate": {"key-a": entry}}})
+                elif label == "key mismatch":
+                    payload = self.payload(entry, bucket_key="key-a")
+                else:
+                    payload = self.payload(entry)
+                self.write_cache(payload)
+                cache, notice = audit_cache.load_with_status()
+                self.assertEqual(cache, empty)
+                self.assert_quarantined(payload, notice)
+
+    def test_valid_entry_with_parts_loads_cleanly(self):
+        key, entry = self.full_entry()
+        payload = json.dumps({
+            "version": audit_cache.CACHE_VERSION,
+            "gates": {"gate": {key: entry}},
+        })
+        self.write_cache(payload)
+        cache, notice = audit_cache.load_with_status()
+        self.assertEqual(notice, "")
+        self.assertEqual(cache["gates"]["gate"][key], entry)
+        self.assertEqual(audit_cache.lookup(cache, "gate", key), entry)
+
+    def test_stale_version_is_ignored_then_replaced_without_quarantine(self):
+        self.write_cache(json.dumps({
+            "version": audit_cache.CACHE_VERSION - 1, "gates": {}}))
+        cache, notice = audit_cache.load_with_status()
+        self.assertEqual(cache, {"version": audit_cache.CACHE_VERSION,
+                                 "gates": {}})
+        self.assertEqual(notice, "ignored stale audit cache (version 5)")
+        self.assertTrue(self.path.exists())
+        self.assertFalse(self.backup.exists())
+        data = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+        audit_cache.store(data, "gate", "key-a", 1.0, "PASS", "gate.py")
+        notice = audit_cache.save(data)
+        self.assertIn("ignored stale audit cache", notice)
+        self.assertFalse(self.backup.exists())
+        self.assertEqual(audit_cache.load(), data)
+
+    def test_save_quarantines_corrupt_cache_and_writes_valid(self):
+        corrupt = '{"version": 6, "gates": "broken"}'
+        self.write_cache(corrupt)
+        data = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+        audit_cache.store(data, "gate", "key-a", 1.0, "PASS", "gate.py")
+        notice = audit_cache.save(data)
+        self.assertIn("quarantined corrupt audit cache", notice)
+        self.assertEqual(self.backup.read_text(encoding="utf-8"), corrupt)
+        self.assertEqual(audit_cache.load(), data)
+
+    def test_save_ignores_malformed_source_entries(self):
+        data = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+        audit_cache.store(data, "gate", "key-a", 1.0, "PASS", "gate.py")
+        data["gates"]["bad"] = {"key": "bad", "ok": True}
+        data["gates"]["gate"]["bad-key"] = {"ok": 1}
+        data["gates"]["gate"]["partial"] = {
+            "key": "partial", "ok": True, "verdict": "PASS",
+            "script": "gate.py", "seconds": 1.0,
+            "parts": {"base": "only"},
+        }
+        audit_cache.save(data)
+        loaded = audit_cache.load()
+        self.assertEqual(set(loaded["gates"]), {"gate"})
+        self.assertEqual(set(loaded["gates"]["gate"]), {"key-a"})
+
+    def test_malformed_entries_never_lookup_or_explain(self):
+        cache = {
+            "version": audit_cache.CACHE_VERSION,
+            "gates": {"gate": {
+                "key-a": {"key": "key-a", "ok": 1, "verdict": "PASS",
+                          "script": "gate.py", "seconds": 1.0},
+                "key-b": {"key": "wrong", "ok": True, "verdict": "PASS",
+                          "script": "gate.py", "seconds": 1.0},
+                "key-c": {"key": "key-c", "ok": True, "verdict": "PASS",
+                          "script": "gate.py", "seconds": 1.0,
+                          "parts": {"base": "only"}},
+                "key-d": "not-an-entry",
+            }},
+        }
+        for key in ("key-a", "key-b", "key-c", "key-d"):
+            self.assertIsNone(audit_cache.lookup(cache, "gate", key))
+        script = self.root / "gate.py"
+        script.write_text("# gate\n", encoding="utf-8")
+        parts = audit_cache.gate_parts("base", script, (), {})
+        self.assertEqual(audit_cache.explain(cache, "gate", parts),
+                         "no cached pass")
+        self.assertIsNone(audit_cache.lookup([], "gate", "key-a"))
+        self.assertEqual(audit_cache.explain({"gates": []}, "gate", parts),
+                         "no cached pass")
+
+    def test_show_quarantines_corrupt_cache_and_warns(self):
+        corrupt = "not json\n"
+        self.write_cache(corrupt)
+        output = io.StringIO()
+        error = io.StringIO()
+        with mock.patch.object(audit_cache, "base_digest",
+                               return_value="base"), \
+                mock.patch.object(audit_cache, "hardware_digest",
+                                  return_value="hardware"), \
+                mock.patch.object(sys, "argv",
+                                  ["audit_cache.py", "--show"]), \
+                redirect_stdout(output), redirect_stderr(error):
+            self.assertEqual(audit_cache.main(), 0)
+        self.assertIn("AUDIT_CACHE: quarantined corrupt audit cache",
+                      error.getvalue())
+        self.assertIn("audit cache: 0/0 fresh", output.getvalue())
+        self.assert_quarantined(corrupt, error.getvalue())
+
+    def test_unreadable_path_and_write_failure_warn_without_raising(self):
+        self.path.mkdir()
+        cache, notice = audit_cache.load_with_status()
+        self.assertEqual(cache, {"version": audit_cache.CACHE_VERSION,
+                                 "gates": {}})
+        self.assertIn("ignored unreadable audit cache", notice)
+        self.assertFalse(self.backup.exists())
+        data = {"version": audit_cache.CACHE_VERSION, "gates": {}}
+        audit_cache.store(data, "gate", "key-a", 1.0, "PASS", "gate.py")
+        warning = audit_cache.save(data)
+        self.assertIn("ignored unreadable audit cache", warning)
+        self.assertIn("write failed", warning)
+        self.assertEqual(
+            list(self.root.glob(".audit_cache.json.tmp.*")), [])
+        self.assertTrue(self.path.is_dir())
+
+    def test_clear_removes_cache_quarantine_lock_and_temp(self):
+        for name in (".audit_cache.json", ".audit_cache.json.corrupt",
+                     ".audit_cache.json.lock",
+                     ".audit_cache.json.tmp.123"):
+            (self.root / name).write_text("x", encoding="utf-8")
+        audit_cache.clear()
+        for name in (".audit_cache.json", ".audit_cache.json.corrupt",
+                     ".audit_cache.json.lock",
+                     ".audit_cache.json.tmp.123"):
+            self.assertFalse((self.root / name).exists())
 
 
 if __name__ == "__main__":

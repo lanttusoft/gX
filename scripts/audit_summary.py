@@ -110,6 +110,7 @@ def run_process_group(command, cwd, environment, timeout):
         return process.returncode, output, True
 
 
+# [ai: idea=GX-I280] surface cache recovery warnings without failing the run.
 def main():
     parser = argparse.ArgumentParser(
         description="Run the curated GPU audit gates and report a summary.")
@@ -240,8 +241,12 @@ def main():
         use_cache = False
     if args.cache_clear:
         audit_cache.clear()
-    cache = audit_cache.load() if use_cache else {
-        "version": audit_cache.CACHE_VERSION, "gates": {}}
+    if use_cache:
+        cache, cache_notice = audit_cache.load_with_status()
+        if cache_notice:
+            print(f"AUDIT_CACHE: {cache_notice}", file=sys.stderr)
+    else:
+        cache = {"version": audit_cache.CACHE_VERSION, "gates": {}}
     cache_base = audit_cache.base_digest() if use_cache else None
 
     def run_gate(gate, allow_cache=True):
@@ -443,7 +448,9 @@ def main():
                   flush=True)
     wall = time.perf_counter() - summary_start
     if use_cache:
-        audit_cache.save(cache)
+        cache_notice = audit_cache.save(cache)
+        if cache_notice:
+            print(f"AUDIT_CACHE: {cache_notice}", file=sys.stderr)
     failures = [record["gate"] for record in results
                 if record.get("status") == "FAIL"]
     blocked = [record["gate"] for record in results

@@ -252,6 +252,30 @@ environment fingerprint. The shared cache is an optimization, not release
 evidence: `AUDIT_CACHE_DIR` must not be used for the
 version/release gate.
 
+<!-- [ai: idea=GX-I280] corrupt audit-cache validation and quarantine recovery. -->
+## Corrupt-cache recovery
+
+The audit cache is untrusted local state: `load()` validates the complete JSON
+document before use. The root must be an object with the current
+`CACHE_VERSION`, `gates` must be an object of gate buckets, and every passing
+entry must have a matching string key, exact boolean `ok: true`, nonempty
+`verdict` and `script`, finite nonnegative `seconds`, optional string `when`,
+and (when present) all five typed `parts` whose derived key matches the entry.
+Any parse, encoding or schema failure ignores the whole cache and returns an
+empty cache; malformed entries can never produce a cached pass or crash
+`--show`, `lookup` or `explain`.
+
+A corrupt file is quarantined under the cache lock by atomically renaming it
+to the sibling `.audit_cache.json.corrupt` file (latest corrupt copy only;
+an existing backup is replaced) before the next save writes a fresh valid
+cache. Warnings are printed as `AUDIT_CACHE: ...`; `make audit-cache-show`
+reports an empty cache after recovery and `make audit-cache-clear` removes
+the cache, lock, quarantine and temporary files. A version mismatch is
+ignored and replaced without quarantine. Missing files are clean; unreadable
+cache paths and cache write failures are reported as warnings instead of
+failing a gate run because the cache is only an optimization. Release and
+version gates still run without relying on the cache.
+
 ## Rollout
 
 1. **Cache correctness** (this slice): args, gate environment, stable hardware
@@ -291,10 +315,13 @@ version/release gate.
 
 ## References
 
-- `scripts/audit_cache.py` — key, cache file, `--show`.
+- `scripts/audit_cache.py` — key, cache file, `--show`, corrupt-cache recovery.
 - `scripts/audit_summary.py` — gate list, scheduler, `--explain`.
 - `scripts/gate_redundancy_audit.py` — explicit-edge and redundancy audit.
 - `scripts/test_gate_redundancy_audit.py` — edge, duplicate and overlap controls.
 - `scripts/audit_cache_check.py` — clean/repeat/no-cache contract.
-- `scripts/test_audit_cache.py` — input, args, environment and explain tests.
+- `scripts/test_audit_cache.py` — input, args, environment, explain and
+  corrupt-cache recovery tests.
+- `scripts/test_audit_summary.py` — cache policy and end-to-end cache recovery
+  tests.
 - `docs/architecture.md` — audit runner context.

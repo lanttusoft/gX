@@ -7,7 +7,7 @@ and inputs stay in `gates.toml`.
 
 | Tool | Kind | Purpose | Entry point | Gate | Status | Owner | Docs | Ideas |
 |---|---|---|---|---|---|---|---|---|
-| `audit-summary` | runner | Run the curated gate set and report one pass/skip/block table | `scripts/audit_summary.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | - |
+| `audit-summary` | runner | Run the curated gate set and report one pass/skip/block table with corrupt-cache recovery | `scripts/audit_summary.py` | - | stable | tooling | [gate_memory.md](gate_memory.md) | GX-I280 |
 | `balanced-reflection` | gate | Check opt-in balanced reflection mixing against the legacy default | `scripts/balanced_reflection_check.py` | - | ad-hoc | renderer | [reflection_pack.md](reflection_pack.md) | GX-I169 |
 | `certify` | evidence | Resolve certificate classes and issue CERTIFIED / NOT CERTIFIED artifacts with strict receipt/evidence checks | `scripts/certify.py` | certify-check | experimental | tooling | [certification.md](certification.md) | GX-I071, GX-I277 |
 | `change-impact` | analysis | Validate change_impact.toml and advise paired updates for changed paths | `scripts/change_impact.py` | - | experimental | tooling | [change_impact_index.md](change_impact_index.md), [check_pipeline.md](check_pipeline.md) | GX-I270 |
